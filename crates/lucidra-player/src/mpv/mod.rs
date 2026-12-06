@@ -397,6 +397,10 @@ fn cstring(s: &str) -> CString {
 // make one) is converted lossily and fails to open with mpv's message; pass it as a
 // `\\?\` wide path once mpv's API takes one.
 fn path_c(path: &Path) -> CString {
+    // mpv opens the file later on its own thread; resolve a relative path against the caller's
+    // working directory now, so a later directory change cannot break it (CI run 47661723831).
+    let abs = std::path::absolute(path);
+    let path = abs.as_deref().unwrap_or(path);
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
