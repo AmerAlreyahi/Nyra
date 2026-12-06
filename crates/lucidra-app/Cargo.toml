@@ -7,6 +7,9 @@ rust-version.workspace = true
 publish = false
 default-run = "lucidra"
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "lucidra"
 path = "src/main.rs"
@@ -20,6 +23,12 @@ lucidra-library = { path = "../lucidra-library" }
 lucidra-platform = { path = "../lucidra-platform" }
 lucidra-sources = { path = "../lucidra-sources" }
 lucidra-ext = { path = "../lucidra-ext" }
+# The UI toolkit (ADR 0001): the same iced the kit builds, with the kit's features (wgpu +
+# tiny-skia fallback, x11, wayland, thread-pool executor, linux theme detection). No new crate,
+# no size impact. MIT.
+iced = { version = "0.14", default-features = false }
 
 [dev-dependencies]
 serde_json = "1"
+# The shell's goldens draw its view headlessly (kit `testing::render_png`); never in the binary.
+lucidra-kit = { path = "../lucidra-kit", features = ["testing"] }

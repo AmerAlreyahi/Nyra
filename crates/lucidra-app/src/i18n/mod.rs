@@ -1,0 +1,249 @@
+// Pattern ported from OpenCircle (https://github.com/AmerAlreyahi/OpenCircle), src/shared/app_language. MIT License, Copyright (c) 2026 Amer Zuher Alreyahi — see LICENSES/MIT-OpenCircle.txt. Lucidra modifications: GPL-3.0-or-later.
+//! The shell's words, one table per language (PLAN.md §5.3: all strings through one module).
+//!
+//! A language is a [`Strings`] value (`en.rs`, `ar.rs`): a struct with one field per string, so a
+//! missing string does not compile. Adding a language is adding one file with its table and one
+//! entry in [`LANGUAGES`]; the tests then hold it to the same rules as the others (every string
+//! filled, the same `{}` values). A lookup is a field read (no hashing, no file, no network).
+//!
+//! The language is per UI thread, like the kit's theme (goldens draw English and Arabic side by
+//! side): `set` it, read it with `s()`. Arabic text gets its right-to-left base from the kit
+//! (`kit::text` adds the mark in a right-to-left view), so the tables carry no bidi controls.
+mod ar;
+mod en;
+
+use std::cell::Cell;
+
+macro_rules! strings {
+    ($($key:ident),* $(,)?) => {
+        /// Every string of the shell in one language.
+        #[derive(Debug)]
+        pub struct Strings {
+            $(pub $key: &'static str,)*
+        }
+
+        impl Strings {
+            /// Every (key, string) pair, in declaration order (the tests).
+            pub fn all(&self) -> Vec<(&'static str, &'static str)> {
+                vec![$((stringify!($key), self.$key)),*]
+            }
+        }
+    };
+}
+
+strings! {
+    // window and top bar
+    back, forward, search_label, search_placeholder,
+    // sidebar
+    g_library, g_smart, g_media, g_organise,
+    timeline, folders, albums, favorites, smart_albums, ultrawide, four_k, new_smart_album,
+    music, videos, duplicates, wallpapers, storage, trash, settings,
+    collapse_sidebar, expand_sidebar, storage_meter, storage_unknown,
+    // placeholder pages
+    arrives_library, arrives_player, arrives_organise, placeholder_body,
+    // settings modal
+    close, settings_general, settings_appearance, settings_library, settings_sources,
+    settings_viewer, settings_player, settings_shortcuts, settings_network, settings_about,
+    page_general, page_appearance, page_library, page_sources, page_viewer, page_player,
+    page_shortcuts, page_network, page_about, arrives_later,
+    // appearance
+    sec_theme, mode, mode_d, mode_light, mode_light_d, mode_dark, mode_dark_d, mode_system,
+    mode_system_d, colour_theme, colour_theme_d, when_light, when_dark, themes_n,
+    sec_language, app_language, app_language_d,
+    sec_motion, reduce_motion, reduce_motion_d, off, on,
+    sec_layout, density, density_d, comfortable, compact,
+    // theme names (kit theme ids)
+    th_sapphire, th_obsidian, th_mica, th_titanium, th_amethyst, th_emerald, th_rose,
+    th_graphite, th_midnight, th_frost, th_daylight, th_sandstone,
+    // sources page
+    sec_servers, not_connected, connect, sources_note,
+    // shortcut sheet
+    shortcuts_title, shortcuts_sub, k_back, k_forward, k_sidebar, k_search, k_settings,
+    k_sheet, k_close,
+}
+
+/// A UI language: its code (settings file), its name in itself (the language list), its
+/// direction and its table.
+#[derive(Debug)]
+pub struct Language {
+    pub code: &'static str,
+    pub endonym: &'static str,
+    pub rtl: bool,
+    pub strings: &'static Strings,
+}
+
+/// The shell's languages, in the order Settings lists them. Only fully translated ones are
+/// listed (`every_language_has_every_string`).
+const LANGUAGES_N: usize = 2;
+
+pub static LANGUAGES: [Language; LANGUAGES_N] = [
+    Language {
+        code: "en",
+        endonym: "English",
+        rtl: false,
+        strings: &en::EN,
+    },
+    Language {
+        code: "ar",
+        endonym: "العربية",
+        rtl: true,
+        strings: &ar::AR,
+    },
+];
+
+/// A language as an index into [`LANGUAGES`] (the language list's option: the kit dropdown
+/// wants `Clone + PartialEq + Display`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lang(usize);
+
+/// Every language, as the language list shows them.
+pub static CHOICES: [Lang; LANGUAGES_N] = {
+    let mut all = [Lang(0); LANGUAGES_N];
+    let mut i = 0;
+    while i < LANGUAGES_N {
+        all[i] = Lang(i);
+        i += 1;
+    }
+    all
+};
+
+impl Lang {
+    pub const EN: Lang = Lang(0);
+
+    /// The language of a code ("ar", "ar-SA"); English for one the shell does not have.
+    pub fn of(code: &str) -> Lang {
+        let base = code.split(['-', '_']).next().unwrap_or_default();
+        (LANGUAGES.iter())
+            .position(|l| l.code.eq_ignore_ascii_case(base))
+            .map_or(Lang::EN, Lang)
+    }
+
+    pub fn language(self) -> &'static Language {
+        &LANGUAGES[self.0]
+    }
+
+    pub fn code(self) -> &'static str {
+        self.language().code
+    }
+
+    pub fn rtl(self) -> bool {
+        self.language().rtl
+    }
+}
+
+impl std::fmt::Display for Lang {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.language().endonym)
+    }
+}
+
+thread_local! {
+    static CURRENT: Cell<Lang> = const { Cell::new(Lang::EN) };
+}
+
+/// Speak `lang` on this thread from now on.
+pub fn set(lang: Lang) {
+    CURRENT.set(lang);
+}
+
+/// The language this thread speaks.
+pub fn current() -> Lang {
+    CURRENT.get()
+}
+
+/// The strings of the current language.
+pub fn s() -> &'static Strings {
+    current().language().strings
+}
+
+/// `template` with each `{}` replaced by the next of `args`.
+pub fn fmt(template: &str, args: &[&dyn std::fmt::Display]) -> String {
+    let mut out = String::with_capacity(template.len() + 8);
+    let mut args = args.iter();
+    let mut parts = template.split("{}");
+    out.push_str(parts.next().unwrap_or_default());
+    for part in parts {
+        if let Some(a) = args.next() {
+            out.push_str(&a.to_string());
+        }
+        out.push_str(part);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BIDI: [char; 11] = [
+        '\u{200E}', '\u{200F}', '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}',
+        '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
+    ];
+
+    /// Every listed language has every string (none empty, none left in English where English
+    /// has words), with the same `{}` values, and no bidi control of its own.
+    #[test]
+    fn every_language_has_every_string() {
+        let en = LANGUAGES[0].strings.all();
+        for lang in &LANGUAGES {
+            let all = lang.strings.all();
+            assert_eq!(all.len(), en.len());
+            for ((key, s), (_, e)) in all.iter().zip(&en) {
+                assert!(!s.trim().is_empty(), "{}: {key} is empty", lang.code);
+                assert_eq!(
+                    s.matches("{}").count(),
+                    e.matches("{}").count(),
+                    "{}: {key} has other values than English",
+                    lang.code
+                );
+                assert!(
+                    !s.contains(BIDI),
+                    "{}: {key} holds a bidi control",
+                    lang.code
+                );
+                if lang.rtl {
+                    assert!(
+                        s.chars().any(lucidra_kit::dir::rtl_letter),
+                        "{}: {key} is not translated: {s:?}",
+                        lang.code
+                    );
+                }
+            }
+        }
+    }
+
+    /// Every string is used by the shell (a dead string is deleted, not kept).
+    #[test]
+    fn every_string_is_used() {
+        let mut src = String::new();
+        for dir in ["src", "src/view"] {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.extension().is_some_and(|x| x == "rs") {
+                    src.push_str(&std::fs::read_to_string(&p).unwrap());
+                }
+            }
+        }
+        let unused: Vec<_> = (LANGUAGES[0].strings.all().into_iter())
+            .map(|(k, _)| k)
+            .filter(|k| !src.contains(&format!("s.{k}")) && !src.contains(&format!("s().{k}")))
+            .collect();
+        assert!(unused.is_empty(), "unused strings: {unused:?}");
+    }
+
+    #[test]
+    fn codes_pick_a_language_and_unknown_ones_fall_back_to_english() {
+        assert_eq!(Lang::of("ar").code(), "ar");
+        assert_eq!(Lang::of("ar-SA").code(), "ar");
+        assert_eq!(Lang::of("EN_gb").code(), "en");
+        assert_eq!(Lang::of("xx").code(), "en");
+        assert_eq!(Lang::of("").code(), "en");
+        assert!(Lang::of("ar").rtl());
+        set(Lang::of("ar"));
+        assert_eq!(s().settings, "الإعدادات");
+        set(Lang::EN);
+        assert_eq!(s().settings, "Settings");
+        assert_eq!(fmt("{} themes", &[&9]), "9 themes");
+        assert_eq!(Lang::of("ar").to_string(), "العربية");
+    }
+}

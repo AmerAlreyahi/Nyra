@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Lucidra's app shell: the library window (sidebar, top bar, content card), navigation with a
+//! back / forward stack, the Settings dialog, the shortcut sheet, i18n and remembered settings.
+//! The binary (`main.rs`) only parses its flags and runs [`run`].
+pub mod app;
+pub mod i18n;
+pub mod route;
+pub mod view;
+
+pub use app::{Message, Options, State};
+
+/// Runs the library window until it closes.
+pub fn run(options: Options) -> iced::Result {
+    // the bundled faces (Inter, Noto Sans Arabic, JetBrains Mono, the icons) into iced's font system
+    lucidra_kit::text::load();
+    let start = app::load(&options);
+    let window = State::window_settings(&start.settings);
+    let boot_options = options.clone();
+    let boot = move || State::start(start.clone(), &boot_options);
+    iced::application(boot, State::update, view::view)
+        .title(|_: &State| lucidra_core::APP_NAME.to_string())
+        .subscription(State::subscription)
+        .theme(State::iced_theme)
+        .style(|_: &State, _| iced::theme::Style {
+            background_color: lucidra_kit::themes::c().sidebar,
+            text_color: lucidra_kit::themes::c().text,
+        })
+        .window(window)
+        .default_font(lucidra_kit::text::ui_font())
+        .antialiasing(true)
+        .run()
+}

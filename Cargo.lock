@@ -1695,6 +1695,7 @@ checksum = "7f66e8d5d03f609abc3a39e6f08e4164ebf1447a732906d39eb9b99b7919ef39"
 name = "lucidra-app"
 version = "0.0.0"
 dependencies = [
+ "iced",
  "lucidra-core",
  "lucidra-ext",
  "lucidra-kit",
