@@ -32,7 +32,7 @@ needs libmpv headers and an import library just to run clippy and the unit tests
    - `mpv::Mpv` — the libmpv implementation.
 
 2. **libmpv is loaded at run time** (`libloading`, already in the tree via wgpu; ISC), through our
-   own 17-function FFI in `lucidra-player/src/mpv/ffi.rs` (the stable client API: create,
+   own 13-function FFI in `lucidra-player/src/mpv/ffi.rs` (the stable client API: create,
    initialize, set_option_string, command_async, set_property_async, get_property, observe_property,
    wait_event, wakeup, terminate_destroy, error_string, free, client_api_version, …). It looks next
    to the executable first (Windows `libmpv-2.dll`, macOS `../libs/` and `../Frameworks/`, Linux

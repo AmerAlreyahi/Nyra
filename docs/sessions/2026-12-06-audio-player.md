@@ -5,7 +5,7 @@ Branch `claude/sleepy-cannon-e4uhiu`. Owner order: shell → **audio** → video
 ## Done
 - Spec `docs/specs/audio-player.md`: AC-AUDIO-1…12, out of scope (media keys, mini player, Open
   with, playlists…), differences from the designs, test map.
-- ADR 0010: `PlaybackEngine` in `lucidra-player`; libmpv **loaded at run time** (own 12-function
+- ADR 0010: `PlaybackEngine` in `lucidra-player`; libmpv **loaded at run time** (own 13-function
   FFI over `libloading`) so the app starts without libmpv and no gate job needs it; audio-only mpv
   made on the first play, dropped after 10 min idle; one blocking event thread, position ≤ 4 Hz
   only while playing and visible; gapless via mpv's playlist of two.
