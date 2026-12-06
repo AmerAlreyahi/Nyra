@@ -1747,14 +1747,25 @@ mod tests {
         let first = pl.wave_jobs[0].1.clone();
         go(&mut pl, &mut p, Msg::Press(Press::Row(2)));
         let _ = pl.ask_waves();
-        assert!(first.load(std::sync::atomic::Ordering::Relaxed), "0.flac cancelled");
+        assert!(
+            first.load(std::sync::atomic::Ordering::Relaxed),
+            "0.flac cancelled"
+        );
         let jobs: Vec<String> = pl.wave_jobs.iter().map(|(p, _)| name(p)).collect();
         assert_eq!(jobs, ["2.flac", "3.flac"]);
-        go(&mut pl, &mut p, Msg::Wave("/m/2.flac".into(), Some(vec![7; 84])));
+        go(
+            &mut pl,
+            &mut p,
+            Msg::Wave("/m/2.flac".into(), Some(vec![7; 84])),
+        );
         go(&mut pl, &mut p, Msg::Wave("/m/3.flac".into(), None));
         assert_eq!(pl.wave(Path::new("/m/2.flac")).map(<[u8]>::len), Some(84));
         let _ = pl.ask_waves();
-        assert!(pl.wave_jobs.is_empty(), "nothing asked again: {:?}", pl.wave_jobs.len());
+        assert!(
+            pl.wave_jobs.is_empty(),
+            "nothing asked again: {:?}",
+            pl.wave_jobs.len()
+        );
     }
 
     #[test]
