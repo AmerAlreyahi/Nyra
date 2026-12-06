@@ -11,8 +11,9 @@ publish = false
 # On by default; off falls back to zune-jpeg through `image` (no scaled decode).
 default = ["turbo"]
 turbo = ["dep:turbojpeg"]
-# AVIF through dav1d (`image`'s avif-native). Needs the system's libdav1d (pkg-config); on in the
-# Linux and macOS builds, Windows comes with the HEIC/AVIF bundling PR (spec out-of-scope 1).
+# AVIF through dav1d (`image`'s avif-native). Needs the system's libdav1d (pkg-config): off in
+# every shipped build (CI lints it and runs its decode test on Linux only); AVIF ships with the
+# HEIC/AVIF bundling PR (spec out-of-scope 1).
 avif = ["image/avif-native"]
 # `image::testing`: tiny generated fixtures for other crates' tests (never in the binary).
 testing = []

@@ -56,12 +56,12 @@ jobs:
       - name: libmpv and nasm (macOS, Homebrew)
         if: runner.os == 'macOS'
         run: brew install mpv nasm
+      # (pinned action and nasm version, as spikes.yml; review should-fix 11: choco was unpinned)
       - name: nasm (Windows, libjpeg-turbo's SIMD)
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          choco install nasm -y --no-progress
-          "$env:ProgramFiles\NASM" >> $env:GITHUB_PATH
+        uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+        with:
+          version: 2.16.01
       - name: libmpv (Windows, pinned shinchiro build, checksum-verified)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -199,12 +199,12 @@ jobs:
       - name: libmpv (macOS, Homebrew, bundled into the .app) and nasm
         if: runner.os == 'macOS'
         run: brew install mpv dylibbundler nasm
+      # (pinned action and nasm version, as spikes.yml; review should-fix 11: choco was unpinned)
       - name: nasm (Windows, libjpeg-turbo's SIMD)
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          choco install nasm -y --no-progress
-          "$env:ProgramFiles\NASM" >> $env:GITHUB_PATH
+        uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+        with:
+          version: 2.16.01
       - name: libmpv (Windows, pinned shinchiro build, checksum-verified)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -218,7 +218,7 @@ jobs:
         shell: bash
         run: |
           py=$(command -v python3 || command -v python)
-          "$py" -m pip install --quiet --disable-pip-version-check pillow
+          "$py" -m pip install --quiet --disable-pip-version-check pillow==12.1.1
           "$py" scripts/test-image.py photo.jpg
       - name: Build lucidra (release)
         run: cargo build --release --locked -p lucidra-app --bin lucidra
