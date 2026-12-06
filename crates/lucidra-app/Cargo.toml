@@ -28,6 +28,12 @@ lucidra-ext = { path = "../lucidra-ext" }
 # tiny-skia fallback, x11, wayland, thread-pool executor, linux theme detection). No new crate,
 # no size impact. MIT.
 iced = { version = "0.14", default-features = false }
+# The system's open dialog (Ctrl+O, AC-AUDIO-1). MIT. 0.17 (0.18 needs Rust 1.92 > MSRV 1.88).
+# No default features: `xdg-portal` alone — the portal over a run-time-loaded libdbus, zenity as
+# the fallback; no GTK at build or run time, no async runtime. Windows/macOS: the native dialogs
+# (windows-sys / objc2, already in the tree through winit). +2 crates on Linux (pollster,
+# percent-encoding). Binary size: docs/perf.md.
+rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"] }
 
 # Windows: the window's HWND for the snap-layout hit test (lucidra_platform::snap). The
 # raw-window-handle iced and winit already build (0.6); no new crate. MIT OR Apache-2.0 OR Zlib.

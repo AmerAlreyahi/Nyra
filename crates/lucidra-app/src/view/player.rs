@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Now playing on the Music page and the bar docked under the other pages
+//! (docs/specs/audio-player.md AC-AUDIO-6/7): the kit's `now_playing` parts, fed by the app's
+//! player state. Pure: no IO, no clock.
+use iced::widget::{container, stack};
+use iced::{Element, Fill, Padding};
+use lucidra_kit::dir;
+use lucidra_kit::empty_state::{self, EmptyState};
+use lucidra_kit::error_card::{self, ErrorCard};
+use lucidra_kit::floating_card;
+use lucidra_kit::icon::Icon;
+use lucidra_kit::now_playing::{
+    self, Dock, DockWords, Press, Queue, Repeat as KitRepeat, Row, Stage, Words,
+};
+use lucidra_kit::option_list;
+use lucidra_kit::popover::{self, Corner};
+use lucidra_kit::scrubber::{Hover, Scrubber};
+use lucidra_kit::tokens::player as p;
+
+use crate::app::{Message, State};
+use crate::i18n::Strings;
+use crate::player::{Failure, Msg, Player, Track};
+
+/// Below this window width the queue folds into a toggle (`now_playing.md`).
+pub const NARROW: f32 = 1100.0;
+/// From this window size the art is `ART_WIDE` (480; `now_playing.md`: 1920 × 1080).
+pub const WIDE: (f32, f32) = (1800.0, 1000.0);
+/// The stage's room around the art (title, byline, progress, transport, volume, padding):
+/// the art is at most the stage card's height minus this (`now_playing.md`).
+const STAGE_ROOM: f32 = 300.0;
+
+fn on(press: Press) -> Message {
+    Message::Player(Msg::Press(press))
+}
+
+/// The kit's words in the UI language.
+pub fn words(s: &'static Strings) -> Words {
+    Words {
+        shuffle: s.w_shuffle,
+        previous: s.w_previous,
+        play: s.w_play,
+        pause: s.w_pause,
+        next: s.w_next,
+        repeat: s.w_repeat,
+        mute: s.w_mute,
+        favourite: s.w_favourite,
+        up_next: s.up_next,
+        more: s.w_more,
+        queue: s.w_queue,
+    }
+}
+
+fn repeat(pl: &Player) -> KitRepeat {
+    match pl.queue.repeat() {
+        lucidra_player::Repeat::Off => KitRepeat::Off,
+        lucidra_player::Repeat::All => KitRepeat::All,
+        lucidra_player::Repeat::One => KitRepeat::One,
+    }
+}
+
+/// The track shown: the current one, else the first.
+fn shown(pl: &Player) -> Option<&Track> {
+    pl.current().or_else(|| pl.queue.get(0))
+}
+
+/// The scrubber for the state (`--:--` until the length is known).
+fn progress<'a>(pl: &Player) -> Scrubber<'a, Message> {
+    let duration = pl.duration.unwrap_or(0.0) as f32;
+    let mut sc = Scrubber::new(duration, pl.position as f32)
+        .handle(pl.hover.is_some())
+        .on_seek(|t| Message::Player(Msg::Seek(t)))
+        .on_hover(|h| Message::Player(Msg::Hover(h)));
+    if let Some(at) = pl.hover {
+        sc = sc.hover(Hover {
+            at,
+            chapter: None,
+            thumb: None,
+        });
+    }
+    sc
+}
+
+/// The Music page in place of the content card: Now playing (stage + queue cards), or
+/// nothing playing.
+pub fn music<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let pl = &state.player;
+    let Some(track) = shown(pl) else {
+        return nothing_playing(pl, s);
+    };
+    let narrow = state.window_size.width < NARROW;
+    let stage_content: Element<'a, Message> = match &pl.failure {
+        Some(f) => failure(f, pl.details, s),
+        None => stage(state, track, s),
+    };
+    let stage_content = match narrow {
+        false => stage_content,
+        true => stack![
+            stage_content,
+            container(now_playing::queue_toggle(pl.queue_open, words(s), on))
+                .width(Fill)
+                .align_x(dir::end())
+                .padding(10),
+        ]
+        .into(),
+    };
+    let tint = track.art_key().and_then(|k| pl.row_art(&k)).map(|a| a.tint);
+    let stage_card = now_playing::stage_card(stage_content, tint);
+    match (narrow, pl.queue_open) {
+        (false, _) => now_playing::cards(stage_card, Some(queue(pl, s))),
+        // ponytail: the narrow window swaps the stage for the queue instead of a slide-over;
+        // make it the kit's slide_over once the Player window (video PR) has one.
+        (true, true) => floating_card::floating_card(stack![
+            queue(pl, s),
+            container(now_playing::queue_toggle(true, words(s), on))
+                .width(Fill)
+                .align_x(dir::end())
+                .padding(Padding {
+                    top: 10.0,
+                    right: 52.0,
+                    bottom: 0.0,
+                    left: 52.0,
+                })
+        ])
+        .width(Fill)
+        .height(Fill)
+        .into(),
+        (true, false) => now_playing::cards(stage_card, None),
+    }
+}
+
+/// The art's side for the window (`ART`, `ART_WIDE` on a large window; never more than the
+/// stage card leaves for it).
+pub fn art_px(state: &State) -> f32 {
+    let size = state.window_size;
+    let want = match size.width >= WIDE.0 && size.height >= WIDE.1 {
+        true => p::ART_WIDE,
+        false => p::ART,
+    };
+    // the stage card: the window less the title bar and the gutter
+    let card_h = size.height - lucidra_kit::tokens::settings::HEADER - 2.0 * 12.0;
+    want.min(card_h - STAGE_ROOM).max(120.0)
+}
+
+fn stage<'a>(state: &'a State, t: &'a Track, s: &'static Strings) -> Element<'a, Message> {
+    let pl = &state.player;
+    let art = pl
+        .stage_art
+        .as_ref()
+        .and_then(|(k, h)| (t.art_key().as_deref() == Some(k.as_str())).then(|| h.clone()));
+    now_playing::stage(
+        Stage {
+            art,
+            art_px: art_px(state),
+            title: &t.title,
+            artist: t.artist().unwrap_or(s.unknown_artist),
+            album: t.album().unwrap_or(s.unknown_album),
+            progress: progress(pl),
+            playing: pl.playing(),
+            shuffle: pl.queue.shuffle(),
+            repeat: repeat(pl),
+            favourite: t.favourite,
+            volume: state.settings.player.volume(),
+            previous: pl.has_previous(),
+            words: words(s),
+        },
+        on,
+    )
+}
+
+/// The queue card's content (`Up next`, the rows, the total), with its `⋯` menu when open.
+fn queue<'a>(pl: &'a Player, s: &'static Strings) -> Element<'a, Message> {
+    let rows = (pl.queue.items().iter())
+        .map(|t| Row {
+            art: t
+                .art_key()
+                .and_then(|k| pl.row_art(&k))
+                .map(|a| a.row.clone()),
+            title: &t.title,
+            artist: t.artist().unwrap_or(s.unknown_artist),
+            seconds: t.seconds().unwrap_or(0.0).round() as u32,
+            failed: t.failed,
+        })
+        .collect();
+    let q = now_playing::queue(
+        Queue {
+            rows,
+            current: pl.queue.current().unwrap_or(usize::MAX),
+            focused: pl.focus,
+            summary: crate::player::summary(&pl.queue, s),
+            words: words(s),
+        },
+        on,
+    );
+    if !pl.menu {
+        return q;
+    }
+    let mut items = Vec::new();
+    if pl.focus.is_some() {
+        items.push(option_list::item(
+            s.play_next,
+            false,
+            Some("Shift+Enter".into()),
+            false,
+            Message::Player(Msg::MenuPlayNext),
+        ));
+        items.push(option_list::item(
+            s.remove_from_queue,
+            false,
+            Some("Del".into()),
+            false,
+            Message::Player(Msg::MenuRemove),
+        ));
+        items.push(option_list::separator());
+    }
+    items.push(option_list::item(
+        s.clear_queue,
+        false,
+        None,
+        false,
+        Message::Player(Msg::Clear),
+    ));
+    popover::over_bare(
+        q,
+        option_list::floating_menu(items),
+        Corner::TopEnd,
+        Padding {
+            top: 46.0,
+            right: 8.0,
+            bottom: 0.0,
+            left: 8.0,
+        },
+        Message::Player(Msg::MenuClose),
+    )
+}
+
+/// Nothing queued: the kit render's empty state (`player-now-playing-empty`). "Go to Music" is
+/// left out: this is the Music page.
+fn nothing_playing<'a>(pl: &'a Player, s: &'static Strings) -> Element<'a, Message> {
+    let body: Element<'a, Message> = match &pl.failure {
+        Some(f) => failure(f, pl.details, s),
+        None => empty_state::placed(empty_state::empty_state(EmptyState {
+            glyph: Icon::Music,
+            headline: s.nothing_playing,
+            body: s.nothing_playing_d,
+            primary: Some((s.open_music, Message::Player(Msg::OpenFiles))),
+            secondary: None,
+            keys: &["Ctrl", "O"],
+        })),
+    };
+    floating_card::floating_card(body)
+        .width(Fill)
+        .height(Fill)
+        .into()
+}
+
+/// The error card (AC-AUDIO-10 / 11), centred in the stage.
+fn failure<'a>(f: &'a Failure, open: bool, s: &'static Strings) -> Element<'a, Message> {
+    let (hint, detail) = match f {
+        Failure::Missing(why) => (s.err_missing_hint, why.as_str()),
+        Failure::Start(why) => (s.err_start_hint, why.as_str()),
+        Failure::Unplayable(why) => (s.err_unplayable_hint, why.as_str()),
+    };
+    let headline = match f {
+        Failure::Unplayable(_) => s.err_unplayable,
+        _ => s.err_audio,
+    };
+    let card = error_card::error_card(ErrorCard {
+        headline: headline.to_string(),
+        hint: hint.to_string(),
+        detail: detail.to_string(),
+        width: CARD_W,
+        open,
+        on_details: Message::Player(Msg::Details),
+        fix: Some((s.try_again, Message::Player(Msg::Retry))),
+        retry: None,
+        words: error_card::Words {
+            show: s.show_details,
+            hide: s.hide_details,
+            retry: s.try_again,
+        },
+    });
+    container(container(card).width(CARD_W)).center(Fill).into()
+}
+
+const CARD_W: f32 = 420.0;
+
+/// The bar docked at the bottom of the content card while something is queued (every page
+/// but Music).
+pub fn dock<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
+    let pl = &state.player;
+    let t = shown(pl)?;
+    Some(now_playing::dock(
+        Dock {
+            art: t
+                .art_key()
+                .and_then(|k| pl.row_art(&k))
+                .map(|a| a.row.clone()),
+            title: &t.title,
+            byline: t.byline.as_deref().unwrap_or(s.unknown_artist),
+            progress: progress(pl),
+            position: pl.position as f32,
+            duration: pl.duration.unwrap_or(0.0) as f32,
+            playing: pl.playing(),
+            shuffle: pl.queue.shuffle(),
+            repeat: repeat(pl),
+            previous: pl.has_previous(),
+            volume: state.settings.player.volume(),
+            words: words(s),
+            dock_words: DockWords {
+                volume: s.volume,
+                queue: s.w_queue,
+                open: s.open_now_playing,
+            },
+        },
+        on,
+    ))
+}

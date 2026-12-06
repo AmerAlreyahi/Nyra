@@ -15,7 +15,7 @@ use std::borrow::Cow;
 
 use iced::widget::{Space, button, column, container, opaque, stack, text_input};
 use iced::{Border, Center, Color, Element, Fill, Padding};
-use lucidra_core::settings::{Density, ThemeMode};
+use lucidra_core::settings::{Density, ReplayGain, ThemeMode};
 use lucidra_kit::button::Kind;
 use lucidra_kit::card::grid_spaced;
 use lucidra_kit::icon::{self, Icon};
@@ -32,6 +32,7 @@ use lucidra_kit::{dir, empty_state, focus};
 
 use crate::app::{Message, SETTINGS_PAGE_ID, SETTINGS_SEARCH_ID, SettingsPage, State};
 use crate::i18n::{self, Strings};
+use crate::player::Msg as PlayerMsg;
 use crate::settings_search::{self, Entry, SERVERS, Spot};
 
 /// The frame at its largest (it shrinks with the window), its corners and padding, the gap
@@ -519,6 +520,7 @@ fn body<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Elemen
     let sections = match page {
         SettingsPage::Appearance => appearance(state, mark, s),
         SettingsPage::Sources => sources(mark, s),
+        SettingsPage::Player => player(state, mark, s),
         _ => vec![
             container(empty_state::small(glyph_of(page), s.arrives_later, None))
                 .padding([8.0, 0.0])
@@ -815,6 +817,89 @@ fn appearance<'a>(
         mark == Some(Spot::Density),
     );
     vec![mode, themes, language, motion, layout]
+}
+
+/// Player (AC-AUDIO-8): the audio settings that exist now — gapless, ReplayGain, the volume
+/// and the skip interval — one section, a row each (the canvas `SettingsModal-Player`'s Audio
+/// group; video and subtitles arrive with the video player).
+fn player<'a>(
+    state: &'a State,
+    mark: Option<Spot>,
+    s: &'static Strings,
+) -> Vec<Element<'a, Message>> {
+    let p = &state.settings.player;
+    let pm = |m: PlayerMsg| Message::Player(m);
+    let line = |name: &'a str, desc: &'a str, control: Element<'a, Message>, spot: Spot| {
+        markable(
+            dir::row([
+                column![text::text(CHOICE, name), lines(sub(DESC, desc))]
+                    .spacing(2)
+                    .width(Fill)
+                    .align_x(dir::start())
+                    .into(),
+                control,
+            ])
+            .spacing(16)
+            .align_y(Center),
+            mark == Some(spot),
+        )
+    };
+    let gapless = line(
+        s.gapless,
+        s.gapless_d,
+        container(segmented::boolean(
+            s.gapless,
+            [s.off, s.on],
+            p.gapless,
+            move |on| pm(PlayerMsg::Gapless(on)),
+        ))
+        .width(56)
+        .into(),
+        Spot::Gapless,
+    );
+    let gain = line(
+        s.replaygain,
+        s.replaygain_d,
+        segmented::segmented(
+            &[
+                (ReplayGain::Off, s.off),
+                (ReplayGain::Track, s.rg_track),
+                (ReplayGain::Album, s.rg_album),
+            ],
+            p.replaygain,
+            p.replaygain,
+            1.0,
+            move |rg| pm(PlayerMsg::ReplayGain(rg)),
+        ),
+        Spot::ReplayGain,
+    );
+    let volume = line(
+        s.default_volume,
+        s.default_volume_d,
+        lucidra_kit::slider::slider(0..=100, p.volume(), "%", move |v| pm(PlayerMsg::Volume(v))),
+        Spot::Volume,
+    );
+    let skip = line(
+        s.skip_interval,
+        s.skip_interval_d,
+        segmented::segmented(
+            &[(5u8, s.secs_5), (10u8, s.secs_10)],
+            p.skip(),
+            p.skip(),
+            1.0,
+            move |v| pm(PlayerMsg::Skip(v)),
+        ),
+        Spot::Skip,
+    );
+    let heading = container(text::text(H2, s.sec_audio))
+        .width(Fill)
+        .align_x(dir::start())
+        .padding(MARK_PAD);
+    vec![
+        column![heading, gapless, gain, volume, skip]
+            .spacing(4)
+            .into(),
+    ]
 }
 
 /// The kit theme a mode shows with the current picks.

@@ -11,7 +11,7 @@ mod ffi;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -21,6 +21,9 @@ use crate::engine::{AudioOptions, Event, PlaybackEngine};
 pub const POSITION_EVERY: Duration = Duration::from_millis(250);
 /// Nothing playing this long: [`Event::IdleTimeout`] (ADR 0010 §3).
 pub const IDLE_AFTER: Duration = Duration::from_secs(600);
+
+/// Names the one libmpv to load instead of searching for it.
+pub const LIBMPV_ENV: &str = "LUCIDRA_LIBMPV";
 
 /// Why there is no engine.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,21 +48,35 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// libmpv, loaded once per process (the first play), or why not.
+/// libmpv, loaded once per process (the first play), or why not. A failure is not kept: the
+/// next play looks again (the user may have installed it meanwhile).
 pub fn library() -> Result<&'static ffi::Lib, Error> {
-    static LIB: OnceLock<Result<ffi::Lib, Error>> = OnceLock::new();
-    LIB.get_or_init(|| {
-        let exe = std::env::current_exe().ok();
-        let dir = exe.as_deref().and_then(Path::parent);
-        let lib = ffi::load(&ffi::candidates(dir)).map_err(Error::Missing)?;
-        match lib.api {
-            (1, minor) if minor < 108 => Err(Error::TooOld(format!("API 1.{minor}"))),
-            (0, minor) => Err(Error::TooOld(format!("API 0.{minor}"))),
-            _ => Ok(lib),
+    static LIB: Mutex<Option<&'static ffi::Lib>> = Mutex::new(None);
+    let mut slot = LIB.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(lib) = *slot {
+        return Ok(lib);
+    }
+    // `LUCIDRA_LIBMPV`: one library to use instead of the search (a custom mpv build; tests)
+    let candidates = match std::env::var_os(LIBMPV_ENV) {
+        Some(path) if !path.is_empty() => vec![PathBuf::from(path)],
+        _ => {
+            let exe = std::env::current_exe().ok();
+            ffi::candidates(exe.as_deref().and_then(Path::parent))
         }
-    })
-    .as_ref()
-    .map_err(Clone::clone)
+    };
+    let lib = ffi::load(&candidates).map_err(|tried| match tried.is_empty() {
+        true => Error::Missing(format!("{}: not found", candidates[0].display())),
+        false => Error::Missing(tried),
+    })?;
+    match lib.api {
+        (1, minor) if minor < 108 => return Err(Error::TooOld(format!("API 1.{minor}"))),
+        (0, minor) => return Err(Error::TooOld(format!("API 0.{minor}"))),
+        _ => {}
+    }
+    // (loaded for the life of the process: the engine's function pointers point into it)
+    let lib: &'static ffi::Lib = Box::leak(Box::new(lib));
+    *slot = Some(lib);
+    Ok(lib)
 }
 
 /// Where libmpv was loaded from and its client API version (Settings › About, logs).

@@ -30,13 +30,21 @@ pub enum Spot {
     Density,
     /// The Sources page's servers, by their order there.
     Server(u8),
+    /// Player › Audio's rows.
+    Gapless,
+    ReplayGain,
+    Volume,
+    Skip,
 }
 
 impl Spot {
     /// About where the row sits down its page, 0 (top) to 1 (bottom): the scroll to it.
     pub fn at(self) -> f32 {
         match self {
-            Spot::Page | Spot::Mode | Spot::Server(_) => 0.0,
+            Spot::Page | Spot::Mode | Spot::Server(_) | Spot::Gapless => 0.0,
+            Spot::ReplayGain => 0.3,
+            Spot::Volume => 0.6,
+            Spot::Skip => 1.0,
             Spot::Themes => 0.2,
             Spot::Language => 0.72,
             Spot::Motion => 0.86,
@@ -77,7 +85,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 17] = [
+pub static INDEX: [Entry; 21] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -146,6 +154,34 @@ pub static INDEX: [Entry; 17] = [
         |_| SERVERS[2],
         |s| s.not_connected,
         |s| s.kw_server,
+    ),
+    row(
+        P::Player,
+        Spot::Gapless,
+        |s| s.gapless,
+        |s| s.gapless_d,
+        |s| s.kw_gapless,
+    ),
+    row(
+        P::Player,
+        Spot::ReplayGain,
+        |s| s.replaygain,
+        |s| s.replaygain_d,
+        |s| s.kw_replaygain,
+    ),
+    row(
+        P::Player,
+        Spot::Volume,
+        |s| s.default_volume,
+        |s| s.default_volume_d,
+        |s| s.kw_volume,
+    ),
+    row(
+        P::Player,
+        Spot::Skip,
+        |s| s.skip_interval,
+        |s| s.skip_interval_d,
+        |s| s.kw_skip,
     ),
 ];
 

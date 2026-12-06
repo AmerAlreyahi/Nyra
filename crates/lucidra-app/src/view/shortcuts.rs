@@ -11,8 +11,8 @@ use lucidra_kit::{dir, keycap, modal};
 use crate::app::{Message, State};
 use crate::i18n::Strings;
 
-/// The sheet's width.
-pub const WIDTH: f32 = 440.0;
+/// The sheet's width: the shell's keys and the player's side by side.
+pub const WIDTH: f32 = 860.0;
 
 pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // the arrows as seen: right to left, the back button is at the right
@@ -29,7 +29,25 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         (s.k_sheet, &["?"]),
         (s.k_close, &["Esc"]),
     ];
-    let list = column(rows.into_iter().map(|(label, keys)| row(label, keys))).spacing(2);
+    let player: [(&'static str, &[&'static str]); 11] = [
+        (s.k_play, &["Space"]),
+        (s.k_seek, &["←", "→"]),
+        (s.k_track, &["N", "Shift N"]),
+        (s.k_volume, &["↑", "↓"]),
+        (s.k_mute, &["M"]),
+        (s.k_shuffle, &["Alt", "S"]),
+        (s.k_repeat, &["Alt", "R"]),
+        (s.k_open, &["Ctrl", "O"]),
+        (s.k_open_folder, &["Ctrl", "Shift", "O"]),
+        (s.k_queue, &["Q"]),
+        (s.k_queue_edit, &["Alt ↑↓", "Del"]),
+    ];
+    let column_of = |rows: &[(&'static str, &[&'static str])]| {
+        column(rows.iter().map(|(label, keys)| row(label, keys)))
+            .spacing(2)
+            .width(Fill)
+    };
+    let list = dir::row([column_of(&rows).into(), column_of(&player).into()]).spacing(28);
     let body = column![
         modal::header(
             s.shortcuts_title,

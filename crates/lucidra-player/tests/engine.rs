@@ -120,7 +120,11 @@ fn ac_audio_9_no_position_events_while_paused() {
         Some(Event::Position(t)) => assert!((t - 1.0).abs() < 0.2, "{t}"),
         other => panic!("no position after the start seek: {other:?}"),
     }
-    let (more, seen) = wait_for(&rx, 1, |e| matches!(e, Event::Position(_)));
+    // (the load and the start seek each end in a playback restart, which reports the position
+    // once: let those settle, then a paused engine must stay silent)
+    std::thread::sleep(Duration::from_millis(600));
+    while rx.try_recv().is_ok() {}
+    let (more, seen) = wait_for(&rx, 2, |e| matches!(e, Event::Position(_)));
     assert_eq!(more, None, "paused, yet: {seen:?}");
     // playing again: positions come back
     mpv.set_paused(false);

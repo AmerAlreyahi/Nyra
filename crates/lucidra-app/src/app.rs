@@ -16,6 +16,7 @@ use lucidra_kit::header::{Caption, Event as Chrome};
 use lucidra_kit::themes::{self, Theme};
 
 use crate::i18n::{self, Lang};
+use crate::player::{self, Key as PlayerKey, Player};
 use crate::route::{History, Route};
 use crate::settings_search::{self, Entry, Find, Spot};
 
@@ -132,6 +133,10 @@ pub enum Message {
     FocusedBefore(Id),
     /// A frame was drawn (`--measure-startup` only).
     Frame,
+    /// The audio player (`player.rs`).
+    Player(player::Msg),
+    /// A player key (acts only with no dialog open and something queued).
+    PlayerKey(PlayerKey),
 }
 
 /// Start-up options from the command line.
@@ -191,6 +196,10 @@ pub struct State {
     pub maximise_hot: bool,
     saver: Option<Saver>,
     measure: Option<Instant>,
+    /// The audio player: the queue, the engine (made on the first play), the workers.
+    pub player: Player,
+    /// The window's size (logical px): Now playing's layout follows it.
+    pub window_size: Size,
 }
 
 impl State {
@@ -211,6 +220,13 @@ impl State {
             maximise_hot: false,
             saver: None,
             measure: None,
+            player: Player::default(),
+            window_size: Size::new(0.0, 0.0),
+        };
+        let (w, h) = state.settings.window.size();
+        let state = State {
+            window_size: Size::new(w, h),
+            ..state
         };
         state.apply();
         state
@@ -227,7 +243,16 @@ impl State {
                 matches!(start.found, Found::Corrupt(_)),
             )
         });
-        (state, iced::system::theme().map(Message::OsTheme))
+        // the queue as the last run left it, paused; mpv is made on the first play (ADR 0010)
+        let (player, tags) = Player::restore(&state.settings.player);
+        state.player = player;
+        (
+            state,
+            Task::batch([
+                iced::system::theme().map(Message::OsTheme),
+                tags.map(Message::Player),
+            ]),
+        )
     }
 
     /// The window to open for `settings` on `monitors` (`lucidra_platform::monitors`): the
@@ -318,8 +343,23 @@ impl State {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.step(message);
+        // position events only while Now playing or the bar can be seen (AC-AUDIO-9)
+        let seen = !self.player.queue.is_empty() && self.modal == Modal::None;
+        self.player.want_position(seen);
         self.apply();
         task
+    }
+
+    /// A message for the player; what it asks of the app (save, show Music) is done here.
+    fn player_msg(&mut self, msg: player::Msg) -> Task<Message> {
+        let (task, fx) = self.player.update(msg, &mut self.settings.player);
+        if fx.save {
+            self.remember();
+        }
+        if fx.go_music && self.route() != Route::Music {
+            self.go(Route::Music);
+        }
+        task.map(Message::Player)
     }
 
     fn step(&mut self, message: Message) -> Task<Message> {
@@ -385,6 +425,14 @@ impl State {
             Message::SearchMove(by) => {
                 if matches!(self.modal, Modal::Settings(_)) && self.find.open() {
                     self.find.step(by);
+                } else if self.modal == Modal::None && !self.player.queue.is_empty() {
+                    // (↑ / ↓ with no search open: the queue's cursor or the volume)
+                    let key = if by < 0 {
+                        PlayerKey::Up
+                    } else {
+                        PlayerKey::Down
+                    };
+                    return self.player_msg(player::Msg::Key(key));
                 }
             }
             Message::SettingsSearchGo => {
@@ -413,6 +461,12 @@ impl State {
                 Modal::Settings(_) => self.modal = Modal::Shortcuts,
             },
             Message::CloseModal => return self.close_modal(),
+            Message::Escape if self.modal == Modal::None && self.player.menu => {
+                return self.player_msg(player::Msg::MenuClose);
+            }
+            Message::Escape if self.modal == Modal::None && self.player.focus.is_some() => {
+                self.player.focus = None;
+            }
             Message::Escape => {
                 if matches!(self.modal, Modal::Settings(_)) && self.find.open() {
                     self.find.clear();
@@ -483,6 +537,7 @@ impl State {
                 }
             }
             Message::WindowResized(id, size) => {
+                self.window_size = size;
                 return window::is_maximized(id).map(move |m| Message::Maximized(size, m));
             }
             Message::Maximized(size, maximized) => {
@@ -497,6 +552,12 @@ impl State {
             }
             Message::CloseRequested(id) => return self.close(id),
             Message::FocusedBefore(id) => self.focus_before = Some(id),
+            Message::Player(msg) => return self.player_msg(msg),
+            Message::PlayerKey(key) => {
+                if self.modal == Modal::None && !self.player.queue.is_empty() {
+                    return self.player_msg(player::Msg::Key(key));
+                }
+            }
             Message::Frame => {
                 if let Some(start) = self.measure.take() {
                     println!(
@@ -512,6 +573,9 @@ impl State {
 
     /// Saves what is pending (at most a second), then closes the window and exits.
     fn close(&mut self, id: window::Id) -> Task<Message> {
+        // where the queue is, then everything pending, saved
+        self.player.remember(&mut self.settings.player);
+        self.remember();
         if let Some(saver) = &self.saver {
             saver.flush(Duration::from_secs(1));
         }
@@ -602,6 +666,10 @@ impl State {
         // (a marked setting fades back after a moment: a 250 ms beat only while one is marked)
         if self.mark.is_some() {
             subs.push(lucidra_kit::motion::beats().map(Message::MarkTick));
+        }
+        // (the audio engine's events: a channel, only while an engine exists; no timer)
+        if let Some(engine) = self.player.subscription() {
+            subs.push(engine.map(Message::Player));
         }
         Subscription::batch(subs)
     }
@@ -741,6 +809,14 @@ fn to_top() -> Task<Message> {
     )
 }
 
+fn only_alt(m: keyboard::Modifiers) -> bool {
+    m == keyboard::Modifiers::ALT
+}
+
+fn only_command(m: keyboard::Modifiers) -> bool {
+    m == keyboard::Modifiers::COMMAND
+}
+
 /// The shell's keys and window events (a plain `fn`: `listen_with` keys its subscription by it).
 fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Message> {
     let free = status == event::Status::Ignored;
@@ -748,6 +824,37 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
         Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => match key.as_ref() {
             Key::Named(Named::ArrowLeft) if modifiers.alt() => Some(Message::ArrowKey(true)),
             Key::Named(Named::ArrowRight) if modifiers.alt() => Some(Message::ArrowKey(false)),
+            Key::Named(Named::ArrowUp) if free && only_alt(modifiers) => {
+                Some(Message::PlayerKey(PlayerKey::MoveUp))
+            }
+            Key::Named(Named::ArrowDown) if free && only_alt(modifiers) => {
+                Some(Message::PlayerKey(PlayerKey::MoveDown))
+            }
+            // the player (spec §10.3; never mirrored: ← always seeks back)
+            Key::Named(Named::Space) if free && modifiers.is_empty() => {
+                Some(Message::PlayerKey(PlayerKey::PlayPause))
+            }
+            Key::Named(Named::ArrowLeft) if free && modifiers.is_empty() => {
+                Some(Message::PlayerKey(PlayerKey::SeekBack))
+            }
+            Key::Named(Named::ArrowRight) if free && modifiers.is_empty() => {
+                Some(Message::PlayerKey(PlayerKey::SeekForward))
+            }
+            Key::Named(Named::ArrowLeft) if free && only_command(modifiers) => {
+                Some(Message::PlayerKey(PlayerKey::Previous))
+            }
+            Key::Named(Named::ArrowRight) if free && only_command(modifiers) => {
+                Some(Message::PlayerKey(PlayerKey::Next))
+            }
+            Key::Named(Named::Delete) if free && modifiers.is_empty() => {
+                Some(Message::PlayerKey(PlayerKey::Remove))
+            }
+            Key::Named(Named::Enter) if free && modifiers.is_empty() => {
+                Some(Message::PlayerKey(PlayerKey::Enter))
+            }
+            Key::Named(Named::Enter) if free && modifiers == keyboard::Modifiers::SHIFT => {
+                Some(Message::PlayerKey(PlayerKey::PlayNext))
+            }
             Key::Named(Named::Escape) => Some(match free {
                 true => Message::Escape,
                 false => Message::EscapeCaptured,
@@ -763,10 +870,28 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
                     "b" => Some(Message::ToggleSidebar),
                     "," => Some(Message::OpenSettings),
                     "k" => Some(Message::FocusSearch),
+                    "o" if modifiers.shift() => Some(Message::Player(player::Msg::OpenFolder)),
+                    "o" => Some(Message::Player(player::Msg::OpenFiles)),
                     _ => None,
                 }
             }
             Key::Character("?") if free && !modifiers.command() => Some(Message::ToggleShortcuts),
+            Key::Character(c) if free && !modifiers.command() => {
+                let k = match (
+                    c.to_lowercase().as_str(),
+                    modifiers.alt(),
+                    modifiers.shift(),
+                ) {
+                    ("n", false, false) => PlayerKey::Next,
+                    ("n", false, true) => PlayerKey::Previous,
+                    ("m", false, false) => PlayerKey::Mute,
+                    ("q", false, false) => PlayerKey::FocusQueue,
+                    ("s", true, false) => PlayerKey::Shuffle,
+                    ("r", true, false) => PlayerKey::Repeat,
+                    _ => return None,
+                };
+                Some(Message::PlayerKey(k))
+            }
             _ => None,
         },
         Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => Some(Message::Back),
@@ -775,6 +900,9 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
         Event::Window(window::Event::Moved(p)) => Some(Message::WindowMoved(p)),
         Event::Window(window::Event::Resized(size)) => Some(Message::WindowResized(id, size)),
         Event::Window(window::Event::CloseRequested) => Some(Message::CloseRequested(id)),
+        Event::Window(window::Event::FileDropped(path)) => {
+            Some(Message::Player(player::Msg::Dropped(path)))
+        }
         _ => None,
     }
 }
@@ -829,9 +957,10 @@ mod tests {
             ),
             "Some(ArrowKey(true))",
         );
+        // Ctrl+← / Ctrl+→: previous / next track (the player)
         is(
             msg(key(Key::Named(Named::ArrowLeft), ctrl), Ignored),
-            "None",
+            "Some(PlayerKey(Previous))",
         );
         is(
             msg(

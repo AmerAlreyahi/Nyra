@@ -6,6 +6,7 @@
 //! A pure function of `State`: no IO, no clock. The 48 px bar is the window's title bar (ADR 0009):
 //! Lucidra draws it (logo, name, back / forward, the search field centred, the window buttons),
 //! drags the window from its free space and resizes it from invisible edges.
+mod player;
 mod settings;
 mod shortcuts;
 
@@ -362,6 +363,10 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
 /// The content card: the page's title and, until its feature lands, an honest placeholder.
 fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let route = state.route();
+    // the Music page is Now playing until the music library arrives (AC-AUDIO-6)
+    if route == Route::Music {
+        return player::music(state, s);
+    }
     let headline = match route.arrives() {
         Arrives::Library => s.arrives_library,
         Arrives::Player => s.arrives_player,
@@ -384,7 +389,12 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         secondary: None,
         keys: &[],
     }));
-    container(column![title, empty])
+    // while music is queued, its bar docks at the card's bottom (AC-AUDIO-7)
+    let page = match player::dock(state, s) {
+        Some(bar) => column![title, empty, bar],
+        None => column![title, empty],
+    };
+    container(page)
         .width(Fill)
         .height(Fill)
         .style(|_| container::Style {

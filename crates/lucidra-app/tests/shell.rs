@@ -228,3 +228,152 @@ fn title_bar_drags_resizes_and_its_buttons_act() {
     lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
     lucidra_kit::dir::set_default(false);
 }
+
+/// The kit render's queue (`lucidra-design` mock A2): title, artist, album, seconds.
+const QUEUE: [(&str, &str, &str, u32); 12] = [
+    ("Low Tide", "Nadia Haddad", "Coastlines", 214),
+    ("سهر الليالي", "فرقة الطريق", "مدن", 247),
+    ("Glass Harbour", "Nadia Haddad", "Coastlines", 198),
+    ("Night Market", "The Northern Line", "Lanterns", 263),
+    ("على البال", "ليلى منصور", "رسائل", 231),
+    ("Paper Planes", "Ola & the Tides", "Small Hours", 189),
+    ("Desert Bloom", "Karim Aziz", "Wadi", 305),
+    ("Saltwater", "Nadia Haddad", "Coastlines", 222),
+    ("يا بحر", "ليلى منصور", "رسائل", 276),
+    ("Afterglow", "The Northern Line", "Lanterns", 241),
+    ("Static Bloom", "Ola & the Tides", "Small Hours", 207),
+    ("Long Way Home", "Karim Aziz", "Wadi", 318),
+];
+
+/// The design render's cover seed per album.
+fn seed(album: &str) -> u64 {
+    match album {
+        "Coastlines" => 21,
+        "مدن" => 23,
+        "Lanterns" => 24,
+        "رسائل" => 25,
+        "Small Hours" => 26,
+        _ => 27,
+    }
+}
+
+/// The player as the design render shows it: the twelve tracks, the third playing at 1:12,
+/// shuffle off, repeat all, the heart on, volume 72.
+fn playing(s: &mut State) {
+    use lucidra_app::player::{Msg, RowArt, Track};
+    use lucidra_kit::testing::mock::{self, Scene};
+    use lucidra_player::tags::{Art, Tags};
+    let p = &mut s.player;
+    p.queue
+        .add(QUEUE.iter().map(|(title, artist, album, secs)| {
+            let path = PathBuf::from(format!("/music/{album}/{title}.flac"));
+            let mut t = Track::new(path);
+            t.tagged(Tags {
+                title: Some(title.to_string()),
+                artist: Some(artist.to_string()),
+                album: Some(album.to_string()),
+                seconds: Some(f64::from(*secs)),
+                art: Some(Art::Folder(format!("/music/{album}/cover.jpg").into())),
+                ..Tags::default()
+            });
+            t
+        }));
+    p.queue.set_repeat(lucidra_player::Repeat::All);
+    p.queue.play(2);
+    if let Some(t) = p.queue.get_mut(2) {
+        t.favourite = true;
+    }
+    let path = p.queue.get(2).unwrap().path.clone();
+    s.settings.player.volume = 72;
+    let _ = s.update(Message::Player(Msg::Engine(
+        lucidra_player::Event::Started {
+            path: path.clone(),
+            duration: Some(198.0),
+        },
+    )));
+    s.player.paused = false;
+    s.player.position = 72.0;
+    // the covers, as the cover worker would hand them over (mean colour = the stage's tint)
+    for (_, _, album, _) in QUEUE {
+        let px = mock::rgba(Scene::Abstract, 32, 32, seed(album));
+        let n = (px.len() / 4) as f32;
+        let sum = px.chunks(4).fold([0f32; 3], |a, p| {
+            [
+                a[0] + f32::from(p[0]),
+                a[1] + f32::from(p[1]),
+                a[2] + f32::from(p[2]),
+            ]
+        });
+        let tint =
+            iced::Color::from_rgb(sum[0] / n / 255.0, sum[1] / n / 255.0, sum[2] / n / 255.0);
+        let key = format!("/music/{album}/cover.jpg");
+        let row = RowArt {
+            row: mock::handle(Scene::Abstract, 80, 80, seed(album)),
+            tint,
+        };
+        let stage = mock::handle(Scene::Abstract, 720, 720, seed(album));
+        let _ = s.update(Message::Player(Msg::Cover(key, Some((row, stage)))));
+    }
+    // the stage image is kept for the current track only: ask for it last
+    let key = "/music/Coastlines/cover.jpg".to_string();
+    let row = s.player.row_art(&key).cloned().unwrap();
+    let stage = mock::handle(Scene::Abstract, 720, 720, seed("Coastlines"));
+    let _ = s.update(Message::Player(Msg::Cover(key, Some((row, stage)))));
+}
+
+/// AC-AUDIO-6: Now playing on the Music page (`design/screens/player-now-playing/`).
+#[test]
+fn ac_audio_6_now_playing() {
+    check("now-playing", &[1.0], |s| {
+        let _ = s.update(Message::Go(Route::Music));
+        playing(s);
+    });
+}
+
+/// AC-AUDIO-6: nothing queued (`design/screens/player-now-playing-empty/`).
+#[test]
+fn ac_audio_6_now_playing_empty() {
+    check("now-playing-empty", &[1.0], |s| {
+        let _ = s.update(Message::Go(Route::Music));
+    });
+}
+
+/// AC-AUDIO-7: the bar docked under another page (`LibraryMusic.dc.html`).
+#[test]
+fn ac_audio_7_docked_bar() {
+    check("dock", &[1.0], |s| {
+        let _ = s.update(Message::Go(Route::Videos));
+        playing(s);
+    });
+}
+
+/// AC-AUDIO-8: Settings › Player.
+#[test]
+fn ac_audio_8_settings_player() {
+    check("settings-player", &[1.0], |s| {
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::SettingsPage(SettingsPage::Player));
+    });
+}
+
+/// AC-AUDIO-10: libmpv missing — the error card on the stage, the details folded.
+#[test]
+fn ac_audio_10_libmpv_missing_card() {
+    use lucidra_app::player::Msg;
+    use lucidra_player::mpv::Error;
+    check_cases(
+        "now-playing-missing",
+        &[
+            (ThemeId::Sapphire, Direction::Ltr),
+            (ThemeId::Daylight, Direction::Rtl),
+        ],
+        &[1.0],
+        |s| {
+            let _ = s.update(Message::Go(Route::Music));
+            playing(s);
+            let _ = s.update(Message::Player(Msg::Started(Err(Error::Missing(
+                "libmpv.so.2: cannot open shared object file".into(),
+            )))));
+        },
+    );
+}
