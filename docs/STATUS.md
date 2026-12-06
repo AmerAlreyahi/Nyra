@@ -12,7 +12,7 @@ Audio player + image viewer (review and breaker fixes) on the approved shell (co
 [Windows x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47671685284/artifacts/15996714563) (Lucidra-Setup-x64.exe, Lucidra-x64.msix + test cert, portable zip) ·
 [Linux x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47671685284/artifacts/15997456403) (AppImage + tarball) ·
 [macOS arm64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47671685284/artifacts/15997033291) (Lucidra.app in a .dmg)
-(unsigned test builds, 14-day retention; what to test: `docs/manual-tests/audio.md` and `docs/manual-tests/image-viewer.md`).
+(unsigned test builds, 14-day retention; what to test: `docs/manual-tests/audio.md` and `docs/manual-tests/viewer.md`).
 
 ## ✅ Done
 
