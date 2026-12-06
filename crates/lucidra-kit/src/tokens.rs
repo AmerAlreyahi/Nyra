@@ -633,6 +633,18 @@ pub mod player {
     pub const TOGGLE_ROOM: f32 = 52.0;
     /// The error card on the stage.
     pub const ERROR_CARD_W: f32 = 420.0;
+    /// Now playing's waveform (canvas NowPlaying.dc.html: an SVG 420 × 40, 84 round-capped
+    /// 3 px bars every 5 px from x = 1.5, 6 to 28 px tall round the middle), and the room to the
+    /// times under it.
+    pub const WAVE_W: f32 = 420.0;
+    pub const WAVE_H: f32 = 40.0;
+    pub const WAVE_BARS: usize = 84;
+    pub const WAVE_PITCH: f32 = 5.0;
+    pub const WAVE_FIRST: f32 = 1.5;
+    pub const WAVE_BAR_W: f32 = 3.0;
+    pub const WAVE_BAR_MIN: f32 = 6.0;
+    pub const WAVE_BAR_MAX: f32 = 28.0;
+    pub const WAVE_TIME_GAP: f32 = 6.0;
 }
 
 #[cfg(test)]

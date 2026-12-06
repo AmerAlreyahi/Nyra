@@ -355,6 +355,14 @@ impl State {
         let seen = !self.player.queue.is_empty() && self.modal == Modal::None && self.focused;
         self.player.want_position(seen);
         self.apply();
+        // the waveform, only while Now playing is on screen (lazily, current + next track)
+        if self.route() == Route::Music
+            && self.modal == Modal::None
+            && !self.player.queue.is_empty()
+        {
+            let waves = self.player.ask_waves().map(Message::Player);
+            return Task::batch([task, waves]);
+        }
         task
     }
 

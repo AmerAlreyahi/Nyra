@@ -28,6 +28,8 @@ pub const MAX_FILES: usize = 10_000;
 const DROP_BATCH: Duration = Duration::from_millis(600);
 /// Cover rows kept decoded (AC-AUDIO-5).
 const ART_CACHE: usize = 32;
+/// Waveforms kept (84 bytes each; the current track, the next and a few played ones).
+const WAVE_CACHE: usize = 8;
 
 /// A queued file.
 #[derive(Debug, Clone)]
@@ -176,6 +178,8 @@ pub enum Msg {
     Found(Vec<PathBuf>, bool),
     /// Tags read for these files (a batch): the row each was read for, its path, its tags.
     Tagged(Vec<(usize, PathBuf, Tags)>),
+    /// A track's waveform peaks (`None`: it cannot be decoded here, or the job was cancelled).
+    Wave(PathBuf, Option<Vec<u8>>),
     /// A cover decoded for its key: the row art, and the stage's image (for the current track).
     Cover(String, Option<(RowArt, image::Handle)>),
     /// The engine started (or why not).
@@ -248,6 +252,12 @@ pub struct Player {
     art_failed: Vec<String>,
     /// The window's scale factor: covers are decoded for the pixels they fill.
     pub scale: f32,
+    /// Waveform peaks by file, most recent first.
+    waves: Vec<(PathBuf, Vec<u8>)>,
+    /// Waveforms being computed, each with its cancel flag.
+    wave_jobs: Vec<(PathBuf, Arc<std::sync::atomic::AtomicBool>)>,
+    /// Files with no waveform here (Opus, broken): drawn flat, not asked again.
+    wave_none: Vec<PathBuf>,
     /// Position events are wanted (told to the engine when it changes).
     wanted: bool,
     /// Files dropped in the current burst (one OS event each), queued together.
@@ -281,6 +291,9 @@ impl Default for Player {
             art_asked: Vec::new(),
             art_failed: Vec::new(),
             scale: 1.0,
+            waves: Vec::new(),
+            wave_jobs: Vec::new(),
+            wave_none: Vec::new(),
             wanted: false,
             dropping: Vec::new(),
             saved_at: Vec::new(),
@@ -380,6 +393,65 @@ impl Player {
     /// Previous is live: more of the track played than `RESTART_AFTER`, or a track before it.
     pub fn has_previous(&self) -> bool {
         self.position > RESTART_AFTER || self.queue.has_previous()
+    }
+
+    /// The waveform peaks of `path`, if computed.
+    pub fn wave(&self, path: &Path) -> Option<&[u8]> {
+        self.waves
+            .iter()
+            .find(|(p, _)| p == path)
+            .map(|(_, w)| w.as_slice())
+    }
+
+    /// Waveforms for the current track and the preloaded next one, computed on worker threads
+    /// (only while Now playing is on screen: the app calls this then); jobs for anything else
+    /// are cancelled.
+    pub fn ask_waves(&mut self) -> Task<Msg> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let mut wanted: Vec<PathBuf> = Vec::with_capacity(2);
+        for i in [self.queue.current(), self.next_playable(Advance::Auto)]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(t) = self.queue.get(i)
+                && !wanted.contains(&t.path)
+            {
+                wanted.push(t.path.clone());
+            }
+        }
+        // (a job for a track that is no longer current or next: stopped)
+        self.wave_jobs.retain(|(p, flag)| {
+            let keep = wanted.contains(p);
+            if !keep {
+                flag.store(true, Ordering::Relaxed);
+            }
+            keep
+        });
+        let mut tasks = Vec::new();
+        for path in wanted {
+            if self.wave(&path).is_some()
+                || self.wave_none.contains(&path)
+                || self.wave_jobs.iter().any(|(p, _)| *p == path)
+            {
+                continue;
+            }
+            let cancel = Arc::new(AtomicBool::new(false));
+            self.wave_jobs.push((path.clone(), cancel.clone()));
+            tasks.push(Task::perform(
+                blocking({
+                    let path = path.clone();
+                    move || {
+                        lucidra_media::waveform::peaks(
+                            &path,
+                            lucidra_media::waveform::BARS,
+                            &cancel,
+                        )
+                    }
+                }),
+                move |peaks| Msg::Wave(path, peaks.flatten()),
+            ));
+        }
+        Task::batch(tasks)
     }
 
     /// A decoded cover's row art.
@@ -509,6 +581,19 @@ impl Player {
                     self.duration = self.current().and_then(Track::seconds);
                 }
                 return self.ask_art();
+            }
+            Msg::Wave(path, peaks) => {
+                let cancelled = !self.wave_jobs.iter().any(|(p, _)| *p == path);
+                self.wave_jobs.retain(|(p, _)| *p != path);
+                match peaks {
+                    Some(peaks) => {
+                        self.waves.retain(|(p, _)| *p != path);
+                        self.waves.insert(0, (path, peaks));
+                        self.waves.truncate(WAVE_CACHE);
+                    }
+                    None if !cancelled => self.wave_none.push(path),
+                    None => {}
+                }
             }
             Msg::Cover(key, images) => {
                 self.art_asked.retain(|k| *k != key);
@@ -1647,6 +1732,29 @@ mod tests {
         assert!(pl.queue.items().iter().all(|t| t.tags.is_some()));
         assert!(tagged < Duration::from_secs(2), "{tagged:?}");
         assert!(saves < Duration::from_millis(500), "{saves:?}");
+    }
+
+    /// AC-AUDIO-6: waveforms are computed for the current and the next track only; a track
+    /// change cancels the job that is no longer needed; a computed one is kept (small LRU) and
+    /// one that cannot be decoded is not asked again.
+    #[test]
+    fn ac_audio_6_waveforms_for_current_and_next_only_cancelled_on_change() {
+        let (mut pl, _fake, mut p) = player(4);
+        go(&mut pl, &mut p, Msg::Press(Press::Row(0)));
+        let _ = pl.ask_waves();
+        let jobs: Vec<String> = pl.wave_jobs.iter().map(|(p, _)| name(p)).collect();
+        assert_eq!(jobs, ["0.flac", "1.flac"]);
+        let first = pl.wave_jobs[0].1.clone();
+        go(&mut pl, &mut p, Msg::Press(Press::Row(2)));
+        let _ = pl.ask_waves();
+        assert!(first.load(std::sync::atomic::Ordering::Relaxed), "0.flac cancelled");
+        let jobs: Vec<String> = pl.wave_jobs.iter().map(|(p, _)| name(p)).collect();
+        assert_eq!(jobs, ["2.flac", "3.flac"]);
+        go(&mut pl, &mut p, Msg::Wave("/m/2.flac".into(), Some(vec![7; 84])));
+        go(&mut pl, &mut p, Msg::Wave("/m/3.flac".into(), None));
+        assert_eq!(pl.wave(Path::new("/m/2.flac")).map(<[u8]>::len), Some(84));
+        let _ = pl.ask_waves();
+        assert!(pl.wave_jobs.is_empty(), "nothing asked again: {:?}", pl.wave_jobs.len());
     }
 
     #[test]

@@ -4,6 +4,7 @@
 //! player state. Pure: no IO, no clock.
 use iced::widget::{container, stack};
 use iced::{Element, Fill, Padding};
+use lucidra_core::settings::ReplayGain;
 use lucidra_kit::dir;
 use lucidra_kit::empty_state::{self, EmptyState};
 use lucidra_kit::error_card::{self, ErrorCard};
@@ -14,6 +15,7 @@ use lucidra_kit::now_playing::{
 };
 use lucidra_kit::scrubber::{Hover, Scrubber};
 use lucidra_kit::tokens::player as p;
+use lucidra_kit::waveform::{Detail, Waveform};
 
 use crate::app::{Message, State};
 use crate::i18n::Strings;
@@ -69,6 +71,50 @@ fn progress<'a>(pl: &Player) -> Scrubber<'a, Message> {
         });
     }
     sc
+}
+
+/// The format line (canvas NowPlaying.dc.html): `FLAC 24-bit · 96 kHz · ● Gapless · ReplayGain
+/// album −6.2 dB`, each part only when known / on.
+pub fn details(state: &State, t: &Track, s: &'static Strings) -> Vec<Detail> {
+    let mut out = Vec::new();
+    let Some(tags) = &t.tags else {
+        return out;
+    };
+    let lossless = matches!(tags.codec, Some("FLAC" | "ALAC" | "WAV" | "AIFF"));
+    match (tags.codec, tags.bit_depth.filter(|_| lossless)) {
+        (Some(codec), Some(bits)) => {
+            let bits = s.wf_bits.replacen("{}", &bits.to_string(), 1);
+            out.push(Detail::Text(format!("{codec} {bits}")));
+        }
+        (Some(codec), None) => out.push(Detail::Text(codec.to_string())),
+        _ => {}
+    }
+    if let Some(rate) = tags.sample_rate.filter(|r| *r > 0) {
+        let khz = match rate % 1000 {
+            0 => (rate / 1000).to_string(),
+            _ => format!("{:.1}", f64::from(rate) / 1000.0),
+        };
+        out.push(Detail::Text(s.wf_khz.replacen("{}", &khz, 1)));
+    }
+    let p = &state.settings.player;
+    if p.gapless {
+        out.push(Detail::On(s.wf_gapless.to_string()));
+    }
+    // what mpv applies: the chosen mode's gain, album falling back to track
+    let gain = match p.replaygain {
+        ReplayGain::Off => None,
+        ReplayGain::Track => tags.gain_track.map(|g| (s.wf_rg_track, g)),
+        ReplayGain::Album => (tags.gain_album.map(|g| (s.wf_rg_album, g)))
+            .or_else(|| tags.gain_track.map(|g| (s.wf_rg_track, g))),
+    };
+    if let Some((words, g)) = gain {
+        let db = match g < 0.0 {
+            true => format!("\u{2212}{:.1} dB", -g),
+            false => format!("+{g:.1} dB"),
+        };
+        out.push(Detail::Text(words.replacen("{}", &db, 1)));
+    }
+    out
 }
 
 /// The Music page in place of the content card: Now playing (stage + queue cards), or
@@ -148,7 +194,15 @@ fn stage<'a>(state: &'a State, t: &'a Track, s: &'static Strings) -> Element<'a,
             artist: t.artist().unwrap_or(s.unknown_artist),
             album: t.album().unwrap_or(s.unknown_album),
             year: t.year.as_deref(),
-            progress: progress(pl),
+            // the waveform (flat until its peaks are computed, or for a format without them)
+            progress: Waveform::new(
+                pl.wave(&t.path),
+                pl.duration.unwrap_or(0.0) as f32,
+                pl.position as f32,
+            )
+            .on_seek(|at| Message::Player(Msg::Seek(at)))
+            .view(),
+            details: details(state, t, s),
             playing: pl.playing(),
             shuffle: pl.queue.shuffle(),
             repeat: repeat(pl),

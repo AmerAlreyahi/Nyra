@@ -192,4 +192,9 @@ pub static EN: Strings = Strings {
     k_queue: "Go to the queue",
     k_queue_edit: "In the queue: move or remove a row",
     sec_audio: "Audio",
+    wf_bits: "{}-bit",
+    wf_khz: "{} kHz",
+    wf_gapless: "Gapless",
+    wf_rg_track: "ReplayGain track {}",
+    wf_rg_album: "ReplayGain album {}",
 };

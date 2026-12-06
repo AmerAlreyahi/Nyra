@@ -193,4 +193,9 @@ pub static AR: Strings = Strings {
     k_queue: "الانتقال إلى القائمة",
     k_queue_edit: "في القائمة: نقل صف أو إزالته",
     sec_audio: "الصوت",
+    wf_bits: "{} بت",
+    wf_khz: "{} كيلوهرتز",
+    wf_gapless: "بلا فواصل",
+    wf_rg_track: "موازنة المقطع {}",
+    wf_rg_album: "موازنة الألبوم {}",
 };

@@ -68,7 +68,8 @@ strings! {
     shortcuts_title, shortcuts_sub, k_back, k_forward, k_sidebar, k_search, k_settings,
     k_sheet, k_close,
     // the audio player (docs/specs/audio-player.md)
-    sec_audio, dialog_files, dialog_folder, dialog_filter, hours_minutes, minutes, tracks_one, tracks_many, w_shuffle,
+    sec_audio, wf_bits, wf_khz, wf_gapless, wf_rg_track, wf_rg_album,
+    dialog_files, dialog_folder, dialog_filter, hours_minutes, minutes, tracks_one, tracks_many, w_shuffle,
     w_previous, w_play, w_pause, w_next, w_repeat, w_mute, w_favourite, up_next,
     w_more, w_queue, unknown_artist, unknown_album, nothing_playing, nothing_playing_d, open_music,
     clear_queue, err_audio, err_missing_hint, err_start_hint, err_unplayable, err_unplayable_hint, show_details,

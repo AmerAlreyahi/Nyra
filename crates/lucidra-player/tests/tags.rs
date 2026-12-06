@@ -128,6 +128,15 @@ fn ac_audio_5_tags_of_mp3_flac_ogg_opus_m4a_via_ffmpeg() {
         assert_eq!(t.album.as_deref(), Some("Coastlines"), "{ext}");
         let secs = t.seconds.unwrap_or(0.0);
         assert!((0.9..1.2).contains(&secs), "{ext}: {secs}");
+        // the format line's codec name (AC-AUDIO-6)
+        let codec = match ext {
+            "mp3" => "MP3",
+            "flac" => "FLAC",
+            "ogg" => "Vorbis",
+            "opus" => "Opus",
+            _ => "AAC",
+        };
+        assert_eq!(t.codec, Some(codec), "{ext}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

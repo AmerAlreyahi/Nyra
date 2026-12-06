@@ -97,7 +97,10 @@ pub struct Stage<'a, M> {
     pub album: &'a str,
     /// The release year (the byline's end), when the tags know it.
     pub year: Option<&'a str>,
-    pub progress: Scrubber<'a, M>,
+    /// The progress: the waveform (`waveform::Waveform::view`) or the scrubber's stacked form.
+    pub progress: Element<'a, M>,
+    /// The format line under the transport (`FLAC 24-bit · 96 kHz · ● Gapless · …`); empty: none.
+    pub details: Vec<super::waveform::Detail>,
     pub playing: bool,
     pub shuffle: bool,
     pub repeat: Repeat,
@@ -231,11 +234,17 @@ pub fn stage<'a, M: Clone + 'a>(s: Stage<'a, M>, on: impl Fn(Press) -> M + 'a) -
         Space::new().height(len(4.0)),
         byline,
         Space::new().height(len(20.0)),
-        container(s.progress.stacked()).width(width),
+        container(s.progress).width(width).center_x(width),
         Space::new().height(len(6.0)),
         transport,
         Space::new().height(len(10.0)),
         extras,
+        Space::new().height(len(if s.details.is_empty() {
+            0.0
+        } else {
+            DETAILS_GAP
+        })),
+        super::waveform::details(s.details),
     ]
     .align_x(Center);
     container(body).center(Fill).padding(len(24.0)).into()
@@ -399,6 +408,9 @@ fn row<'a, M: Clone + 'a>(
 }
 
 /// The queue card's content: `Up next` with `⋯`, the rows (scrolling), the total.
+/// Between the volume row and the format line.
+const DETAILS_GAP: f32 = 14.0;
+
 /// The playing row's ▶ (the canvas' 11 px mark).
 const CURRENT_MARK: f32 = 11.0;
 

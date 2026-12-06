@@ -52,6 +52,11 @@ pub struct Tags {
     pub seconds: Option<f64>,
     pub sample_rate: Option<u32>,
     pub bit_depth: Option<u8>,
+    /// The codec as people name it (`FLAC`, `MP3`, `AAC`, `ALAC`, `Opus`, `Vorbis`, `WAV`).
+    pub codec: Option<&'static str>,
+    /// ReplayGain from the tags (dB): per track and per album.
+    pub gain_track: Option<f32>,
+    pub gain_album: Option<f32>,
     pub art: Option<Art>,
 }
 
@@ -88,6 +93,20 @@ pub fn read(path: &Path, folder_art: Option<&Path>) -> Tags {
         tags.seconds = (secs > 0.0).then_some(secs);
         tags.sample_rate = props.sample_rate();
         tags.bit_depth = props.bit_depth();
+        use lofty::file::FileType as F;
+        tags.codec = match file.file_type() {
+            F::Flac => Some("FLAC"),
+            F::Mpeg => Some("MP3"),
+            F::Aac => Some("AAC"),
+            // (MP4 audio with a bit depth is lossless: ALAC; without, AAC)
+            F::Mp4 if props.bit_depth().is_some() => Some("ALAC"),
+            F::Mp4 => Some("AAC"),
+            F::Opus => Some("Opus"),
+            F::Vorbis => Some("Vorbis"),
+            F::Wav => Some("WAV"),
+            F::Aiff => Some("AIFF"),
+            _ => None,
+        };
         if let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) {
             let clean = |s: Option<std::borrow::Cow<'_, str>>| {
                 s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
@@ -101,6 +120,9 @@ pub fn read(path: &Path, folder_art: Option<&Path>) -> Tags {
             });
             tags.album = clean(tag.album());
             tags.track = tag.track();
+            let gain = |key: &ItemKey| tag.get_string(key).and_then(parse_gain);
+            tags.gain_track = gain(&ItemKey::ReplayGainTrackGain);
+            tags.gain_album = gain(&ItemKey::ReplayGainAlbumGain);
             tags.year = tag.year().filter(|y| (1..=9999).contains(y));
             if !tag.pictures().is_empty() {
                 tags.art = Some(Art::Embedded(path.to_path_buf()));
@@ -111,6 +133,18 @@ pub fn read(path: &Path, folder_art: Option<&Path>) -> Tags {
         tags.art = folder_art.map(|p| Art::Folder(p.to_path_buf()));
     }
     tags
+}
+
+/// A ReplayGain tag value (`-6.20 dB`, `+1.5dB`, `-6.2`) in dB; junk and absurd values: none.
+pub fn parse_gain(s: &str) -> Option<f32> {
+    let t = s.trim();
+    let t = t
+        .strip_suffix("dB")
+        .or_else(|| t.strip_suffix("db"))
+        .unwrap_or(t)
+        .trim();
+    let v: f32 = t.replace('\u{2212}', "-").parse().ok()?;
+    (v.is_finite() && (-60.0..=60.0).contains(&v)).then_some(v)
 }
 
 /// The names a folder's cover goes by (any case), most usual first.
@@ -189,6 +223,16 @@ mod tests {
         }
         for no in ["a.jpg", "b", "c.mp4", ".mp3x", "notes.txt"] {
             assert!(!is_audio(Path::new(no)), "{no}");
+        }
+    }
+
+    #[test]
+    fn ac_audio_6_replaygain_values_parse_and_junk_does_not() {
+        assert_eq!(parse_gain("-6.20 dB"), Some(-6.2));
+        assert_eq!(parse_gain("+1.5dB"), Some(1.5));
+        assert_eq!(parse_gain(" -0.3 "), Some(-0.3));
+        for junk in ["", "garbage", "+999 dB", "-inf dB", "nan", "NaN dB"] {
+            assert_eq!(parse_gain(junk), None, "{junk:?}");
         }
     }
 
