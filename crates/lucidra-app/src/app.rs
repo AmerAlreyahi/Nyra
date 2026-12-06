@@ -15,9 +15,13 @@ use lucidra_kit::themes::{self, Theme};
 
 use crate::i18n::{self, Lang};
 use crate::route::{History, Route};
+use crate::settings_search::{self, Entry, Find, Spot};
 
 /// The search field's focus id (Ctrl+K).
 pub const SEARCH_ID: &str = "search";
+/// The Settings dialog's search field (Ctrl+, while the dialog is open) and its page's scroll area.
+pub const SETTINGS_SEARCH_ID: &str = "settings-search";
+pub const SETTINGS_PAGE_ID: &str = "settings-page";
 
 /// A sidebar group (its open / closed state is remembered by `id`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,7 +94,17 @@ pub enum Message {
     SettingsPage(SettingsPage),
     ToggleShortcuts,
     CloseModal,
+    /// Esc that no widget took.
     Escape,
+    /// Esc a widget took (a text field lets go of the focus): the Settings search still clears.
+    EscapeCaptured,
+    /// The Settings search: typed, ↑ (-1) / ↓ (+1), Enter, a hit clicked.
+    SettingsSearch(String),
+    SearchMove(i32),
+    SettingsSearchGo,
+    SettingsSearchPick(usize),
+    /// The slow beat while an opened setting is marked (only then).
+    MarkTick(Instant),
     FocusSearch,
     Search(String),
     Mode(ThemeMode),
@@ -155,6 +169,10 @@ pub struct State {
     pub os_dark: Option<bool>,
     pub modal: Modal,
     pub search: String,
+    /// The Settings dialog's search.
+    pub find: Find,
+    /// The setting a search hit opened, marked until `settings_search::MARK` has passed.
+    pub mark: Option<(Spot, Instant)>,
     focus_before: Option<Id>,
     saver: Option<Saver>,
     measure: Option<Instant>,
@@ -170,6 +188,8 @@ impl State {
             os_dark: None,
             modal: Modal::None,
             search: String::new(),
+            find: Find::default(),
+            mark: None,
             focus_before: None,
             saver: None,
             measure: None,
@@ -319,14 +339,50 @@ impl State {
             }
             Message::OpenSettings => {
                 let was_open = !matches!(self.modal, Modal::None);
-                if !matches!(self.modal, Modal::Settings(_)) {
-                    self.modal = Modal::Settings(SettingsPage::Appearance);
+                if matches!(self.modal, Modal::Settings(_)) {
+                    // open already: Ctrl+, goes to its search
+                    return iced::widget::operation::focus(SETTINGS_SEARCH_ID);
                 }
+                self.modal = Modal::Settings(SettingsPage::Appearance);
+                self.find.clear();
+                self.mark = None;
                 if !was_open {
                     return self.remember_focus();
                 }
             }
-            Message::SettingsPage(p) => self.modal = Modal::Settings(p),
+            Message::SettingsPage(p) => {
+                self.modal = Modal::Settings(p);
+                self.find.clear();
+                self.mark = None;
+                return to_top();
+            }
+            Message::SettingsSearch(query) => {
+                if matches!(self.modal, Modal::Settings(_)) {
+                    self.find.typed(query);
+                }
+            }
+            Message::SearchMove(by) => {
+                if matches!(self.modal, Modal::Settings(_)) && self.find.open() {
+                    self.find.step(by);
+                }
+            }
+            Message::SettingsSearchGo => {
+                if let Some(hit) = self.find.open().then(|| self.find.hit(self.find.at)) {
+                    return hit.map_or(Task::none(), |e| self.open_hit(e));
+                }
+            }
+            Message::SettingsSearchPick(i) => {
+                if let Some(e) = self.find.hit(i) {
+                    return self.open_hit(e);
+                }
+            }
+            Message::MarkTick(now) => {
+                if let Some((_, since)) = self.mark
+                    && now.duration_since(since) >= settings_search::MARK
+                {
+                    self.mark = None;
+                }
+            }
             Message::ToggleShortcuts => match self.modal {
                 Modal::Shortcuts => return self.close_modal(),
                 Modal::None => {
@@ -337,7 +393,20 @@ impl State {
             },
             Message::CloseModal => return self.close_modal(),
             Message::Escape => {
-                if self.modal != Modal::None {
+                if matches!(self.modal, Modal::Settings(_)) && self.find.open() {
+                    self.find.clear();
+                } else if self.modal != Modal::None {
+                    return self.close_modal();
+                }
+            }
+            // (the Settings search field let go of the focus: Esc clears the results and the field
+            // keeps the caret; with nothing typed it closes the dialog, as a free Esc)
+            Message::EscapeCaptured => {
+                if matches!(self.modal, Modal::Settings(_)) {
+                    if self.find.open() {
+                        self.find.clear();
+                        return iced::widget::operation::focus(SETTINGS_SEARCH_ID);
+                    }
                     return self.close_modal();
                 }
             }
@@ -360,6 +429,8 @@ impl State {
             }
             Message::Language(lang) => {
                 self.settings.appearance.language = lang.code().to_string();
+                i18n::set(self.lang());
+                self.find.refresh();
                 self.remember();
             }
             Message::ReduceMotion(on) => {
@@ -417,6 +488,20 @@ impl State {
         Task::none()
     }
 
+    /// A search hit: its page, the row marked for a moment, scrolled to it; the search clears.
+    fn open_hit(&mut self, e: &'static Entry) -> Task<Message> {
+        self.modal = Modal::Settings(e.page);
+        self.find.clear();
+        self.mark = (e.spot != Spot::Page).then(|| (e.spot, Instant::now()));
+        iced::widget::operation::snap_to(
+            SETTINGS_PAGE_ID,
+            iced::widget::operation::RelativeOffset {
+                x: 0.0,
+                y: e.spot.at(),
+            },
+        )
+    }
+
     /// Notes what has the keyboard focus (a dialog opened over it).
     fn remember_focus(&mut self) -> Task<Message> {
         self.focus_before = None;
@@ -427,6 +512,8 @@ impl State {
     /// Closes the dialog; the focus goes back where it was.
     fn close_modal(&mut self) -> Task<Message> {
         self.modal = Modal::None;
+        self.find.clear();
+        self.mark = None;
         match self.focus_before.take() {
             Some(id) => iced::widget::operation::focus(id),
             None => Task::none(),
@@ -444,6 +531,10 @@ impl State {
         if self.measure.is_some() {
             subs.push(window::frames().map(|_| Message::Frame));
         }
+        // (a marked setting fades back after a moment: a 250 ms beat only while one is marked)
+        if self.mark.is_some() {
+            subs.push(lucidra_kit::motion::beats().map(Message::MarkTick));
+        }
         Subscription::batch(subs)
     }
 
@@ -456,6 +547,14 @@ impl State {
     }
 }
 
+/// The Settings page's scroll area back at its top (another page).
+fn to_top() -> Task<Message> {
+    iced::widget::operation::snap_to(
+        SETTINGS_PAGE_ID,
+        iced::widget::operation::RelativeOffset::START,
+    )
+}
+
 /// The shell's keys and window events (a plain `fn`: `listen_with` keys its subscription by it).
 fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Message> {
     let free = status == event::Status::Ignored;
@@ -463,7 +562,16 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
         Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => match key.as_ref() {
             Key::Named(Named::ArrowLeft) if modifiers.alt() => Some(Message::ArrowKey(true)),
             Key::Named(Named::ArrowRight) if modifiers.alt() => Some(Message::ArrowKey(false)),
-            Key::Named(Named::Escape) if free => Some(Message::Escape),
+            Key::Named(Named::Escape) => Some(match free {
+                true => Message::Escape,
+                false => Message::EscapeCaptured,
+            }),
+            Key::Named(Named::ArrowUp) if free && modifiers.is_empty() => {
+                Some(Message::SearchMove(-1))
+            }
+            Key::Named(Named::ArrowDown) if free && modifiers.is_empty() => {
+                Some(Message::SearchMove(1))
+            }
             Key::Character(c) if modifiers.command() && !modifiers.alt() => {
                 match c.to_lowercase().as_str() {
                     "b" => Some(Message::ToggleSidebar),
@@ -509,7 +617,8 @@ mod tests {
     #[test]
     fn the_shell_keys_map_to_their_messages() {
         use event::Status::{Captured, Ignored};
-        let ctrl = keyboard::Modifiers::CTRL;
+        // Ctrl on Windows and Linux, ⌘ on macOS (`modifiers.command()`)
+        let ctrl = keyboard::Modifiers::COMMAND;
         let ch = |c: &str| Key::Character(c.into());
         let is = |m: Option<Message>, want: &str| {
             assert_eq!(format!("{m:?}"), want);
@@ -544,6 +653,28 @@ mod tests {
             ),
             "Some(Escape)",
         );
+        is(
+            msg(
+                key(Key::Named(Named::Escape), keyboard::Modifiers::empty()),
+                Captured,
+            ),
+            "Some(EscapeCaptured)",
+        );
+        is(
+            msg(
+                key(Key::Named(Named::ArrowDown), keyboard::Modifiers::empty()),
+                Ignored,
+            ),
+            "Some(SearchMove(1))",
+        );
+        is(
+            msg(
+                key(Key::Named(Named::ArrowUp), keyboard::Modifiers::empty()),
+                Ignored,
+            ),
+            "Some(SearchMove(-1))",
+        );
+        is(msg(key(Key::Named(Named::ArrowUp), ctrl), Ignored), "None");
         is(
             msg(
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)),
@@ -611,6 +742,43 @@ mod tests {
         assert_eq!(s.modal, Modal::Shortcuts);
         let _ = s.update(Message::ToggleShortcuts);
         assert_eq!(s.modal, Modal::None);
+    }
+
+    #[test]
+    fn settings_search_opens_hits_and_esc_clears_before_it_closes() {
+        crate::i18n::set(Lang::EN);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::SettingsSearch("motion".into()));
+        assert!(s.find.open());
+        let first = s.find.hit(0).unwrap();
+        assert_eq!((first.title)(i18n::s()), "Reduce motion");
+        // Esc taken by the field: the results clear, the dialog stays
+        let _ = s.update(Message::EscapeCaptured);
+        assert!(!s.find.open());
+        assert!(matches!(s.modal, Modal::Settings(_)));
+        // ↓ then Enter opens the second hit's page and marks its row
+        let _ = s.update(Message::SettingsPage(SettingsPage::Sources));
+        let _ = s.update(Message::SettingsSearch("density".into()));
+        let _ = s.update(Message::SearchMove(1));
+        let _ = s.update(Message::SearchMove(-1));
+        let _ = s.update(Message::SettingsSearchGo);
+        assert_eq!(s.modal, Modal::Settings(SettingsPage::Appearance));
+        assert_eq!(s.mark.map(|m| m.0), Some(Spot::Density));
+        assert!(!s.find.open());
+        // the mark goes after a moment (the beat runs only while it is there)
+        let later = Instant::now() + settings_search::MARK;
+        let _ = s.update(Message::MarkTick(later));
+        assert_eq!(s.mark, None);
+        // a click on a hit
+        let _ = s.update(Message::SettingsSearch("jellyfin".into()));
+        let _ = s.update(Message::SettingsSearchPick(0));
+        assert_eq!(s.modal, Modal::Settings(SettingsPage::Sources));
+        assert_eq!(s.mark.map(|m| m.0), Some(Spot::Server(2)));
+        // nothing typed: Esc closes the dialog
+        let _ = s.update(Message::Escape);
+        assert_eq!(s.modal, Modal::None);
+        assert_eq!(s.mark, None);
     }
 
     #[test]

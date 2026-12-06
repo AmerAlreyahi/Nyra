@@ -35,12 +35,17 @@ fn file(name: &str) -> PathBuf {
 
 /// Draws `prepare`d states in every theme and direction (`scales` per case) and compares them.
 fn check(name: &str, scales: &[f32], prepare: impl Fn(&mut State)) {
+    check_in(name, &ThemeId::ALL, scales, prepare);
+}
+
+/// `check` in `themes` only.
+fn check_in(name: &str, themes: &[ThemeId], scales: &[f32], prepare: impl Fn(&mut State)) {
     if !testing::goldens_comparable() {
         return;
     }
     let update = std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some();
     let mut failed = Vec::new();
-    for theme in ThemeId::ALL {
+    for &theme in themes {
         for dir in Direction::ALL {
             let mut s = state(theme, dir);
             prepare(&mut s);
@@ -111,6 +116,18 @@ fn settings_appearance() {
     check("settings-appearance", &[1.0], |s| {
         let _ = s.update(Message::OpenSettings);
         assert_eq!(s.modal, Modal::Settings(SettingsPage::Appearance));
+    });
+}
+
+/// The search's results card hanging from the field (ADR 0007, the pop-over): English matches
+/// in the Arabic window too.
+#[test]
+fn settings_search_popover() {
+    check_in("settings-search", &[ThemeId::Sapphire], &[1.0], |s| {
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::SettingsSearch("language".into()));
+        assert!(s.find.open());
+        assert!(s.find.total() >= 1);
     });
 }
 

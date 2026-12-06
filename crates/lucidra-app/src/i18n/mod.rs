@@ -46,10 +46,15 @@ strings! {
     settings_viewer, settings_player, settings_shortcuts, settings_network, settings_about,
     page_general, page_appearance, page_library, page_sources, page_viewer, page_player,
     page_shortcuts, page_network, page_about, arrives_later,
+    grp_app, grp_library, grp_playback, grp_system,
+    // settings search
+    settings_search, search_clear, search_keys, search_none,
+    results_one, results_two, results_few, results_many,
+    kw_mode, kw_theme, kw_language, kw_motion, kw_density, kw_server,
     // appearance
-    sec_theme, mode, mode_d, mode_light, mode_light_d, mode_dark, mode_dark_d, mode_system,
+    mode, mode_d, mode_light, mode_light_d, mode_dark, mode_dark_d, mode_system,
     mode_system_d, colour_theme, colour_theme_d, when_light, when_dark, themes_n,
-    sec_language, app_language, app_language_d,
+    sec_language, app_language, app_language_d, lang_english, lang_arabic,
     sec_motion, reduce_motion, reduce_motion_d, off, on,
     sec_layout, density, density_d, comfortable, compact,
     // theme names (kit theme ids)

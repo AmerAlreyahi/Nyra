@@ -40,7 +40,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
     // a dialog traps the keyboard focus: only its own content is a focus scope then
     match state.modal {
         Modal::None => focus::scope(base),
-        Modal::Settings(page) => modal::over_sized(
+        Modal::Settings(page) => over_dimmed(
             base,
             focus::scope(settings::view(state, page, s)),
             Message::CloseModal,
@@ -51,6 +51,36 @@ pub fn view(state: &State) -> Element<'_, Message> {
             Message::CloseModal,
         ),
     }
+}
+
+/// `base` darkened to almost nothing behind the Settings frame (ADR 0007: ~93 %, no media readable
+/// through it), the frame over it; a press on the dim closes, as `modal::over_sized`.
+fn over_dimmed<'a>(
+    base: Element<'a, Message>,
+    dialog: Element<'a, Message>,
+    close: Message,
+) -> Element<'a, Message> {
+    use iced::widget::{mouse_area, stack};
+    // the pane's own colour, deepened: dark themes nearly black, light ones a grey of the pane
+    let pane = c().sidebar;
+    let (shade, alpha) = match lucidra_kit::themes::current().light {
+        true => (0.89, 0.94),
+        false => (0.5, 0.93),
+    };
+    let scrim = iced::Color {
+        r: pane.r * shade,
+        g: pane.g * shade,
+        b: pane.b * shade,
+        a: alpha,
+    };
+    let dim = mouse_area(
+        container(Space::new())
+            .width(Fill)
+            .height(Fill)
+            .style(move |_| container::Style::default().background(scrim)),
+    )
+    .on_press(close); // mouse only: Esc is the host's
+    stack![base, dim, dialog].into()
 }
 
 /// The window's calm pane (`sidebar`), the colour the cards float on.

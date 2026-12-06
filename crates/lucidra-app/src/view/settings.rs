@@ -1,105 +1,125 @@
 // Composition ported from OpenCircle (https://github.com/AmerAlreyahi/OpenCircle), src/features/settings/window.rs and pages/appearance.rs. MIT License, Copyright (c) 2026 Amer Zuher Alreyahi — see LICENSES/MIT-OpenCircle.txt. Lucidra modifications: GPL-3.0-or-later.
-//! The Settings dialog (owner, 2026-12-06): a floating card centred over the window, the window
-//! dimmed behind it. Its inner nav at the start side, the chosen page beside it: OpenCircle's page
-//! header (accent tile, title, one line) over section cards of setting rows. Appearance works
-//! (OpenCircle's model: a mode, and a colour theme for light and one for dark); Language, Motion
-//! and Density sit on it too. The other pages are placeholders.
-use iced::widget::{Space, column, container};
-use iced::{Border, Center, Element, Fill, Length, Padding};
+//! The Settings dialog (ADR 0007, `design/canvas/SettingsIdea2-TwinCards*.dc.html`): one rounded
+//! frame centred over the dimmed window, two cards in it. The left card: the "Settings" title, the
+//! search field under it, the grouped page list, About and the version at its foot. The right
+//! card: the chosen page (title, one line, sections parted by spacing and one hairline), the close
+//! button in its corner. Typing in the field drops the results card from it, over the page
+//! (`design/canvas/SettingsIdea2-Search-Popover.dc.html`). One selection language throughout: an
+//! accent outline and a small check.
+//!
+//! Tab walks the tree in order: the search field, the page list, the page, the close button (it is
+//! the last layer of the right card).
+use iced::font::Weight;
+use iced::widget::{Space, button, column, container, opaque, stack, text_input};
+use iced::{Border, Center, Color, Element, Fill, Padding};
 use lucidra_core::settings::{Density, ThemeMode};
 use lucidra_kit::button::Kind;
 use lucidra_kit::card::grid_spaced;
-use lucidra_kit::icon::Icon;
+use lucidra_kit::icon::{self, Icon};
 use lucidra_kit::icon_button;
-use lucidra_kit::nav_card::{self, Entry};
-use lucidra_kit::page_head::page_head;
 use lucidra_kit::scroll::scroll;
-use lucidra_kit::section::section;
 use lucidra_kit::segmented;
-use lucidra_kit::setting_row::{self, title};
+use lucidra_kit::setting_row;
 use lucidra_kit::text::{self, sub};
-use lucidra_kit::theme_preview::{mode_card, theme_mini_card};
-use lucidra_kit::themes::{self, THEMES, Theme, c};
-use lucidra_kit::tokens::settings::{CARD_GAP, SECTION_GAP};
-use lucidra_kit::tokens::{Role, space};
+use lucidra_kit::theme_preview::mini_window;
+use lucidra_kit::themes::{self, THEMES, Theme, c, on};
+use lucidra_kit::tokens::Role;
 use lucidra_kit::tooltip::{Why, hint};
-use lucidra_kit::{dir, dropdown, empty_state};
+use lucidra_kit::{dir, empty_state, focus};
 
-use crate::app::{Message, SettingsPage, State};
+use crate::app::{Message, SETTINGS_PAGE_ID, SETTINGS_SEARCH_ID, SettingsPage, State};
 use crate::i18n::{self, Strings};
+use crate::settings_search::{self, Entry, SERVERS, Spot};
 
-/// The dialog's size (it shrinks with a smaller window), corners and inner nav width.
-pub const SIZE: (f32, f32) = (920.0, 660.0);
-const RADIUS: f32 = 20.0;
-const NAV_W: f32 = 212.0;
-/// Room kept round the dialog inside the window.
+/// The frame at its largest (it shrinks with the window), its corners and padding, the gap
+/// between its cards, and the room kept round it.
+const FRAME: (f32, f32) = (1044.0, 780.0);
+const FRAME_RADIUS: f32 = 24.0;
+const FRAME_PAD: f32 = 12.0;
+const GAP: f32 = 12.0;
 const MARGIN: f32 = 24.0;
-/// The theme cards' columns (OpenCircle: 3 modes, 5 colour themes a row).
+/// The cards: the page list's width, their corners and the list card's padding.
+const NAV_W: f32 = 240.0;
+const CARD_RADIUS: f32 = 18.0;
+const NAV_PAD: f32 = 8.0;
+/// The search field's height and the results card's width.
+const FIELD_H: f32 = 36.0;
+const RESULTS_W: f32 = 440.0;
+/// Where the results card hangs, from the frame's top and start: just under the field.
+const RESULTS_TOP: f32 = FRAME_PAD + NAV_PAD + TITLE_H + 4.0 + FIELD_H + 4.0;
+const RESULTS_START: f32 = 16.0;
+const TITLE_H: f32 = 44.0;
+/// The page's side padding and a section's room above and below (a section's own 8 px
+/// highlight padding inside it).
+const PAGE_X: f32 = 40.0;
+const MARK_PAD: f32 = 8.0;
+const SECTION_Y: f32 = 32.0;
+/// The theme cards' columns and preview heights, the gap between cards.
 const MODE_COLUMNS: usize = 3;
-const MINI_COLUMNS: usize = 5;
+const THEME_COLUMNS: usize = 5;
+const MODE_PREVIEW_H: f32 = 104.0;
+const THEME_PREVIEW_H: f32 = 68.0;
+const CARD_GAP: f32 = 16.0;
 
-pub fn view<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
-    let card = container(
-        dir::row([
-            nav(page, s),
-            container(Space::new().width(1).height(Fill))
-                .style(|_| container::Style::default().background(c().divider))
-                .into(),
-            body(state, page, s),
-        ])
-        .height(Fill),
-    )
-    .width(SIZE.0)
-    .height(SIZE.1)
-    .style(|_| container::Style {
-        background: Some(c().widget.into()),
-        border: Border::default().rounded(RADIUS).width(1).color(c().rim),
-        ..container::Style::default()
-    });
-    container(card).padding(MARGIN).into()
-}
-
-fn entry(page: SettingsPage, s: &'static Strings) -> Entry<'static> {
-    let (label, glyph, group) = match page {
-        SettingsPage::General => (s.settings_general, Icon::Settings, 0),
-        SettingsPage::Appearance => (s.settings_appearance, Icon::Palette, 0),
-        SettingsPage::Library => (s.settings_library, Icon::Library, 1),
-        SettingsPage::Sources => (s.settings_sources, Icon::Server, 1),
-        SettingsPage::Viewer => (s.settings_viewer, Icon::Picture, 1),
-        SettingsPage::Player => (s.settings_player, Icon::Play, 1),
-        SettingsPage::Shortcuts => (s.settings_shortcuts, Icon::Keyboard, 2),
-        SettingsPage::Network => (s.settings_network, Icon::Shield, 2),
-        SettingsPage::About => (s.settings_about, Icon::Info, 2),
-    };
-    Entry {
-        label,
-        glyph: glyph.glyph(),
-        tail: None,
-        group,
+const fn role(size: f32, weight: Weight) -> Role {
+    Role {
+        size,
+        weight,
+        mono: false,
     }
 }
 
-/// The inner nav: OpenCircle's page list (groups between hairlines, the open one marked).
-fn nav<'a>(page: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
-    let entries: Vec<Entry<'static>> = SettingsPage::ALL.iter().map(|p| entry(*p, s)).collect();
-    let active = SettingsPage::ALL
-        .iter()
-        .position(|p| *p == page)
-        .unwrap_or(0);
-    let list = nav_card::entry_list(&entries, active, false, |i| {
-        Message::SettingsPage(SettingsPage::ALL[i])
-    });
-    container(scroll(list).height(Fill))
-        .width(NAV_W)
-        .height(Fill)
-        .padding([14.0, 8.0])
-        .into()
+/// The design's type (`.an`, `.pg h1`, `.lead`, `.sec h2`, `.sd`, `.op`, `.lr`, the results).
+const DIALOG_TITLE: Role = role(16.0, Weight::Semibold);
+const NAV: Role = role(14.0, Weight::Normal);
+const NAV_ON: Role = role(14.0, Weight::Medium);
+const GROUP: Role = role(11.0, Weight::Semibold);
+const PAGE_TITLE: Role = role(22.0, Weight::Semibold);
+const LEAD: Role = role(14.0, Weight::Normal);
+const H2: Role = role(15.0, Weight::Semibold);
+const DESC: Role = role(13.0, Weight::Normal);
+const OPTION: Role = role(13.0, Weight::Medium);
+const CHOICE: Role = role(14.0, Weight::Medium);
+const FIELD: Role = role(14.0, Weight::Normal);
+const SMALL: Role = role(12.0, Weight::Normal);
+
+/// The page list's groups (ADR 0007): App · Library · Playback · System; About sits at the foot.
+fn groups(s: &'static Strings) -> [(&'static str, [SettingsPage; 2]); 4] {
+    use SettingsPage::*;
+    [
+        (s.grp_app, [General, Appearance]),
+        (s.grp_library, [Library, Sources]),
+        (s.grp_playback, [Viewer, Player]),
+        (s.grp_system, [Shortcuts, Network]),
+    ]
 }
 
-/// The page: its header (and the dialog's close button at the end) fixed, its sections scrolling.
-fn body<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
-    let e = entry(page, s);
-    let line = match page {
+fn group_of(page: SettingsPage, s: &'static Strings) -> &'static str {
+    use SettingsPage::*;
+    match page {
+        General | Appearance | About => s.grp_app,
+        Library | Sources => s.grp_library,
+        Viewer | Player => s.grp_playback,
+        Shortcuts | Network => s.grp_system,
+    }
+}
+
+fn glyph_of(page: SettingsPage) -> Icon {
+    match page {
+        SettingsPage::General => Icon::SlidersHorizontal,
+        SettingsPage::Appearance => Icon::Palette,
+        SettingsPage::Library => Icon::Folder,
+        SettingsPage::Sources => Icon::Server,
+        SettingsPage::Viewer => Icon::Picture,
+        SettingsPage::Player => Icon::Play,
+        SettingsPage::Shortcuts => Icon::Keyboard,
+        SettingsPage::Network => Icon::Shield,
+        SettingsPage::About => Icon::Info,
+    }
+}
+
+fn lead_of(page: SettingsPage, s: &'static Strings) -> &'static str {
+    match page {
         SettingsPage::General => s.page_general,
         SettingsPage::Appearance => s.page_appearance,
         SettingsPage::Library => s.page_library,
@@ -109,7 +129,372 @@ fn body<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Elemen
         SettingsPage::Shortcuts => s.page_shortcuts,
         SettingsPage::Network => s.page_network,
         SettingsPage::About => s.page_about,
+    }
+}
+
+/// The page list's colour for a page that is not open (`--nav`: a little softer than the text).
+fn nav_ink() -> Color {
+    Color {
+        a: 0.85,
+        ..c().text
+    }
+}
+
+/// A card's look: `fill`, the 1 px rim, `radius`.
+fn card(fill: Color, radius: f32) -> container::Style {
+    container::Style {
+        background: Some(fill.into()),
+        border: Border::default().rounded(radius).width(1).color(c().rim),
+        ..container::Style::default()
+    }
+}
+
+/// The dialog: the frame (centred, at most `FRAME`), its two cards, and the results card over
+/// them while something is typed.
+pub fn view<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
+    let cards = dir::row([nav(state, page, s), body(state, page, s)])
+        .spacing(GAP)
+        .height(Fill);
+    let mut layers: Vec<Element<'a, Message>> = vec![
+        container(cards)
+            .padding(FRAME_PAD)
+            .width(Fill)
+            .height(Fill)
+            .into(),
+    ];
+    if state.find.open() {
+        layers.push(results(state, s));
+    }
+    let frame = container(stack(layers).width(Fill).height(Fill))
+        .width(Fill)
+        .height(Fill)
+        .max_width(FRAME.0)
+        .max_height(FRAME.1)
+        .style(|_| card(c().sidebar, FRAME_RADIUS));
+    // (only the frame takes presses: one on the dim round it closes the dialog)
+    container(opaque(frame)).padding(MARGIN).center(Fill).into()
+}
+
+/// The left card: title, search, the grouped page list, About at the foot.
+fn nav<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
+    let title = container(text::text(DIALOG_TITLE, s.settings))
+        .height(TITLE_H)
+        .width(Fill)
+        .padding([0.0, 12.0])
+        .align_x(dir::start())
+        .align_y(Center);
+    let field = container(search_field(state, s)).padding(Padding {
+        top: 4.0,
+        right: 4.0,
+        bottom: 8.0,
+        left: 4.0,
+    });
+    let mut list = column![];
+    for (i, (label, pages)) in groups(s).into_iter().enumerate() {
+        let head = text::text(GROUP, label.to_uppercase()).color(c().text_sub);
+        list = list.push(
+            container(head)
+                .height(28)
+                .width(Fill)
+                .padding([0.0, 10.0])
+                .align_x(dir::start())
+                .align_y(Center),
+        );
+        for p in pages {
+            list = list.push(page_item(p, page, s));
+        }
+        if i + 1 < 4 {
+            list = list.push(Space::new().height(12));
+        }
+    }
+    let about = nav_item(
+        glyph_of(SettingsPage::About),
+        s.settings_about,
+        page == SettingsPage::About,
+        Some(concat!(env!("CARGO_PKG_VERSION"))),
+        Message::SettingsPage(SettingsPage::About),
+    );
+    let foot = column![hairline(), container(about).padding(Padding::ZERO.top(8.0))];
+    container(column![title, field, scroll(list).height(Fill), foot])
+        .width(NAV_W)
+        .height(Fill)
+        .padding(NAV_PAD)
+        .style(|_| card(c().widget, CARD_RADIUS))
+        .into()
+}
+
+fn page_item<'a>(p: SettingsPage, open: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
+    let name = (settings_search::page_name(p))(s);
+    nav_item(glyph_of(p), name, p == open, None, Message::SettingsPage(p))
+}
+
+/// A row of the page list: icon, name (and a quiet tail: the version); the open one on the
+/// accent's soft fill, its icon in the accent.
+fn nav_item<'a>(
+    glyph: Icon,
+    label: &'a str,
+    active: bool,
+    tail: Option<&'a str>,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let mut parts: Vec<Element<'a, Message>> = vec![
+        icon::icon(glyph, 18.0)
+            .color(if active { c().accent } else { c().text_sub })
+            .into(),
+        container(
+            text::text(if active { NAV_ON } else { NAV }, label).color(match active {
+                true => c().text,
+                false => nav_ink(),
+            }),
+        )
+        .width(Fill)
+        .align_x(dir::start())
+        .into(),
+    ];
+    if let Some(tail) = tail {
+        parts.push(text::own(SMALL, tail).color(c().text_sub).into());
+    }
+    let line = container(dir::row(parts).spacing(10).align_y(Center))
+        .height(34)
+        .align_y(Center);
+    focus::press(
+        button(line)
+            .width(Fill)
+            .padding([0.0, 10.0])
+            .style(move |_, status| {
+                let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: match (active, hot) {
+                        (true, _) => Some(c().accent_soft.into()),
+                        (false, true) => Some(c().hover.into()),
+                        _ => None,
+                    },
+                    border: Border::default().rounded(8),
+                    ..button::Style::default()
+                }
+            }),
+        8.0,
+        Some(on_press),
+    )
+    .into()
+}
+
+/// The search field: the glyph, the query, and at its end the key that reaches it (Ctrl+,) or,
+/// once something is typed, the clear button; the rim turns to the accent while results show.
+fn search_field<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let query = state.find.query.as_str();
+    let typed = state.find.open();
+    let input = text_input(s.settings_search, query)
+        .id(SETTINGS_SEARCH_ID)
+        .on_input(Message::SettingsSearch)
+        .on_submit(Message::SettingsSearchGo)
+        .font(text::font(FIELD))
+        .size(text::size(FIELD))
+        .line_height(text::LINE)
+        .padding(0)
+        // the glyph inside the field (as `kit::field::search`): an Arabic placeholder's first
+        // letter may ink past the text's box into the glyph's gap instead of being cut
+        .icon(text_input::Icon {
+            font: icon::FONT,
+            code_point: Icon::Search.glyph(),
+            size: Some(16.0.into()),
+            spacing: 8.0,
+            side: match dir::rtl() {
+                true => text_input::Side::Right,
+                false => text_input::Side::Left,
+            },
+        })
+        .align_x(dir::start())
+        .style(|_, _| text_input::Style {
+            background: Color::TRANSPARENT.into(),
+            border: Border::default(),
+            icon: c().text_sub,
+            placeholder: c().text_sub,
+            value: c().text,
+            selection: c().accent_soft,
+        });
+    let end: Element<'a, Message> = match query.is_empty() {
+        true => container(text::own(SMALL, "Ctrl ,").color(c().text_sub))
+            .padding([1.0, 6.0])
+            .style(|_| container::Style {
+                border: Border::default().rounded(6).width(1).color(c().rim),
+                ..container::Style::default()
+            })
+            .into(),
+        false => hint(
+            focus::press(
+                button(icon::icon(Icon::Close, 16.0).color(c().text_sub))
+                    .padding(0)
+                    .style(|_, _| button::Style::default()),
+                6.0,
+                Some(Message::SettingsSearch(String::new())),
+            ),
+            s.search_clear,
+            Why::Keys("Esc"),
+            iced::widget::tooltip::Position::Bottom,
+        ),
     };
+    container(
+        dir::row([container(input).width(Fill).into(), end])
+            .spacing(8)
+            .align_y(Center),
+    )
+    .height(FIELD_H)
+    .width(Fill)
+    .padding([0.0, 12.0])
+    .align_y(Center)
+    .style(move |_| container::Style {
+        background: Some(c().bg.into()),
+        border: Border::default().rounded(12).width(1).color(if typed {
+            c().accent
+        } else {
+            c().rim
+        }),
+        ..container::Style::default()
+    })
+    .into()
+}
+
+/// The results card hanging from the field over the page (`RESULTS_W` wide): the hits, or the
+/// empty line; the keys and the count at its foot.
+fn results<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let find = &state.find;
+    let mut list = column![].spacing(2);
+    let total = find.total();
+    if total == 0 {
+        let none = i18n::fmt(s.search_none, &[&find.query.trim()]);
+        list = list.push(
+            container(sub(LEAD, none))
+                .width(Fill)
+                .align_x(dir::start())
+                .padding([10.0, 10.0]),
+        );
+    }
+    for (i, e) in find.shown().enumerate() {
+        list = list.push(hit(i, e, i == find.at, &find.query, s));
+    }
+    let mut foot = vec![
+        sub(SMALL, s.search_keys).into(),
+        Space::new().width(Fill).into(),
+    ];
+    if total > 0 {
+        foot.push(sub(SMALL, settings_search::results(total, s)).into());
+    }
+    let foot = container(dir::row(foot).align_y(Center)).padding(Padding {
+        top: 10.0,
+        right: 10.0,
+        bottom: 4.0,
+        left: 10.0,
+    });
+    let card = container(column![list, hairline(), foot])
+        .padding(8)
+        .width(Fill)
+        .max_width(RESULTS_W)
+        .style(|_| card(c().widget, 16.0));
+    container(opaque(card))
+        .padding(dir::pad(Padding {
+            top: RESULTS_TOP,
+            left: RESULTS_START,
+            right: RESULTS_START,
+            bottom: 0.0,
+        }))
+        .width(Fill)
+        .height(Fill)
+        .align_x(dir::start())
+        .align_y(iced::alignment::Vertical::Top)
+        .into()
+}
+
+/// One hit: the page's icon in a tile, the title with the matched words in the accent, where it
+/// lives (a setting: its page; a page: its group), an arrow; the chosen one on the soft accent.
+fn hit<'a>(
+    i: usize,
+    e: &'static Entry,
+    chosen: bool,
+    query: &str,
+    s: &'static Strings,
+) -> Element<'a, Message> {
+    let tile = container(icon::icon(glyph_of(e.page), 16.0).color(match chosen {
+        true => c().accent,
+        false => c().text_sub,
+    }))
+    .center(30)
+    .style(|_| container::Style {
+        background: Some(c().bg.into()),
+        border: Border::default().rounded(8).width(1).color(c().divider),
+        ..container::Style::default()
+    });
+    let title = (e.title)(s);
+    let marks = settings_search::marks(title, query);
+    let crumb = match e.spot {
+        Spot::Page => group_of(e.page, s),
+        _ => (settings_search::page_name(e.page))(s),
+    };
+    let words = column![text::marked(FIELD, title, &marks), sub(SMALL, crumb)]
+        .spacing(2)
+        .align_x(dir::start());
+    let row = dir::row([
+        tile.into(),
+        container(words).width(Fill).align_x(dir::start()).into(),
+        icon::icon(Icon::Forward.directed(), 14.0)
+            .color(c().text_sub)
+            .into(),
+    ])
+    .spacing(10)
+    .align_y(Center);
+    focus::press(
+        button(row)
+            .width(Fill)
+            .padding([8.0, 10.0])
+            .style(move |_, status| {
+                let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: match (chosen, hot) {
+                        (true, _) => Some(c().accent_soft.into()),
+                        (false, true) => Some(c().hover.into()),
+                        _ => None,
+                    },
+                    border: Border::default().rounded(10),
+                    ..button::Style::default()
+                }
+            }),
+        10.0,
+        Some(Message::SettingsSearchPick(i)),
+    )
+    .into()
+}
+
+/// The right card: the page scrolling under its title, the close button in the top end corner
+/// (the card's last layer: the last Tab stop).
+fn body<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
+    let name = (settings_search::page_name(page))(s);
+    let head = container(
+        column![
+            text::text(PAGE_TITLE, name),
+            lines(sub(LEAD, lead_of(page, s)))
+        ]
+        .spacing(4)
+        .align_x(dir::start()),
+    )
+    .width(Fill)
+    .padding(Padding {
+        top: 24.0,
+        right: PAGE_X,
+        bottom: 0.0,
+        left: PAGE_X,
+    });
+    let mark = state.mark.map(|(spot, _)| spot);
+    let sections = match page {
+        SettingsPage::Appearance => appearance(state, mark, s),
+        SettingsPage::Sources => sources(mark, s),
+        _ => vec![
+            container(empty_state::small(glyph_of(page), s.arrives_later, None))
+                .padding([8.0, 0.0])
+                .into(),
+        ],
+    };
+    let page_body = column![head, parted(sections)].padding(Padding::ZERO.bottom(SECTION_Y));
+    let scrolled = scroll(page_body).id(SETTINGS_PAGE_ID).height(Fill);
     let close = hint(
         icon_button::icon_button(
             Icon::Close.glyph(),
@@ -120,106 +505,284 @@ fn body<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Elemen
         Why::Keys("Esc"),
         iced::widget::tooltip::Position::Bottom,
     );
-    let head = dir::row([
-        container(page_head(e.glyph, e.label, line, None))
-            .width(Fill)
-            .into(),
-        close,
-    ])
-    .align_y(iced::Alignment::Start)
-    .padding([20.0, 24.0]);
-    let sections: Element<'a, Message> = match page {
-        SettingsPage::Appearance => appearance(state, s),
-        SettingsPage::Sources => sources(s),
-        _ => section(None, None, || {
-            vec![
-                container(empty_state::small(e_icon(page), s.arrives_later, None))
-                    .padding([14.0, 0.0])
-                    .into(),
-            ]
-        }),
-    };
-    let scrolled = scroll(container(sections).padding(Padding {
-        top: 0.0,
-        right: 24.0,
-        bottom: 28.0,
-        left: 24.0,
-    }))
-    .height(Fill);
-    column![head, scrolled].width(Fill).height(Fill).into()
-}
-
-fn e_icon(page: SettingsPage) -> Icon {
-    match page {
-        SettingsPage::General => Icon::Settings,
-        SettingsPage::Library => Icon::Library,
-        SettingsPage::Viewer => Icon::Picture,
-        SettingsPage::Player => Icon::Play,
-        SettingsPage::Shortcuts => Icon::Keyboard,
-        SettingsPage::Network => Icon::Shield,
-        SettingsPage::About => Icon::Info,
-        SettingsPage::Appearance => Icon::Palette,
-        SettingsPage::Sources => Icon::Server,
-    }
-}
-
-/// Appearance (OpenCircle `pages/appearance.rs`): Theme (mode cards, then the colour theme of
-/// each mode), Language, Motion, Layout.
-fn appearance<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    let a = &state.settings.appearance;
-    let theme = section(Some(s.sec_theme), None, || {
-        vec![
-            mode_row(state, s),
-            setting_row::block(
-                title(s.colour_theme),
-                s.colour_theme_d,
-                column![
-                    themes_group(&a.light_theme, true, s.when_light, s),
-                    themes_group(&a.dark_theme, false, s.when_dark, s),
-                ]
-                .spacing(space::PAGE[1]),
-            ),
-        ]
-    });
-    let language = section(Some(s.sec_language), None, || {
-        vec![setting_row::row(
-            title(s.app_language),
-            s.app_language_d,
-            dropdown::dropdown(&i18n::CHOICES, Some(state.lang()), "", Message::Language),
-        )]
-    });
-    let motion = section(Some(s.sec_motion), None, || {
-        vec![setting_row::row(
-            title(s.reduce_motion),
-            s.reduce_motion_d,
-            segmented::boolean(
-                s.reduce_motion,
-                [s.off, s.on],
-                a.reduce_motion,
-                Message::ReduceMotion,
-            ),
-        )]
-    });
-    // Density is stored; the kit has no density scope yet (spec §7), so nothing changes size.
-    let layout = section(Some(s.sec_layout), None, || {
-        vec![setting_row::row(
-            title(s.density),
-            s.density_d,
-            segmented::segmented(
-                &[
-                    (Density::Comfortable, s.comfortable),
-                    (Density::Compact, s.compact),
-                ],
-                a.density,
-                a.density,
-                1.0,
-                Message::Density,
-            ),
-        )]
-    });
-    column![theme, language, motion, layout]
-        .spacing(SECTION_GAP)
+    let close = container(close).padding(12).width(Fill).align_x(dir::end());
+    container(stack![scrolled, close].width(Fill).height(Fill))
+        .width(Fill)
+        .height(Fill)
+        .style(|_| card(c().bg, CARD_RADIUS))
         .into()
+}
+
+/// The page's sections, each with its room above and below, one hairline between them.
+fn parted<'a>(sections: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    let x = PAGE_X - MARK_PAD;
+    let y = SECTION_Y - MARK_PAD;
+    let mut out = column![];
+    for (i, section) in sections.into_iter().enumerate() {
+        if i > 0 {
+            out = out.push(container(hairline()).padding([0.0, PAGE_X]));
+        }
+        out = out.push(container(section).width(Fill).padding([y, x]));
+    }
+    out.into()
+}
+
+/// Wrapped lines at the reading start (right to left: at the right edge, each line in its own
+/// direction). Not `kit::text::paragraph` here: inside the page's scroll area its right alignment
+/// was applied twice and pushed the lines off the card.
+fn lines<'a>(line: iced::widget::Text<'a>) -> Element<'a, Message> {
+    container(line).width(Fill).align_x(dir::start()).into()
+}
+
+/// The 1 px divider line.
+fn hairline<'a>() -> Element<'a, Message> {
+    container(Space::new().width(Fill).height(1))
+        .style(|_| container::Style::default().background(c().divider))
+        .into()
+}
+
+/// A block a search hit may mark: its 8 px of room, the soft accent behind it while marked.
+fn markable<'a>(content: impl Into<Element<'a, Message>>, marked: bool) -> Element<'a, Message> {
+    container(content)
+        .width(Fill)
+        .padding(MARK_PAD)
+        .style(move |_| container::Style {
+            background: marked.then(|| c().accent_soft.into()),
+            border: Border::default().rounded(12),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// A section: its heading, its line, then what it holds.
+fn section<'a>(
+    title: &'a str,
+    desc: Option<&'a str>,
+    content: Element<'a, Message>,
+    marked: bool,
+) -> Element<'a, Message> {
+    let mut words = column![text::text(H2, title)]
+        .spacing(4)
+        .align_x(dir::start())
+        .width(Fill);
+    if let Some(desc) = desc {
+        words = words.push(lines(sub(DESC, desc)));
+    }
+    markable(column![words, content].spacing(16), marked)
+}
+
+/// The small check of the one chosen (accent disc, check in the colour on it).
+fn check<'a>() -> Element<'a, Message> {
+    container(icon::icon(Icon::Check, 11.0).color(on(c().accent)))
+        .center(16)
+        .style(|_| container::Style {
+            background: Some(c().accent.into()),
+            border: Border::default().rounded(8),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// The outlined choice every picker uses: the accent outline round the chosen one, a soft fill
+/// under the cursor.
+fn chooser<'a>(
+    content: impl Into<Element<'a, Message>>,
+    padding: Padding,
+    radius: f32,
+    chosen: bool,
+    on_press: Message,
+) -> Element<'a, Message> {
+    focus::press(
+        button(content)
+            .width(Fill)
+            .padding(padding)
+            .style(move |_, status| {
+                let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: (hot && !chosen).then(|| c().hover.into()),
+                    border: Border::default()
+                        .rounded(radius)
+                        .width(1.5)
+                        .color(match chosen {
+                            true => c().accent,
+                            false => Color::TRANSPARENT,
+                        }),
+                    ..button::Style::default()
+                }
+            }),
+        radius,
+        Some(on_press),
+    )
+    .into()
+}
+
+/// A preview card (`.op`): the tiny window, then its name (and a quiet line), the check.
+fn preview_card<'a>(
+    preview: Element<'a, Message>,
+    name: &'a str,
+    desc: Option<&'a str>,
+    chosen: bool,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let mut words: Vec<Element<'a, Message>> = vec![text::text(OPTION, name).into()];
+    if let Some(desc) = desc {
+        words.push(sub(DESC, desc).into());
+    }
+    words.push(Space::new().width(Fill).into());
+    if chosen {
+        words.push(check());
+    }
+    let label = container(dir::row(words).spacing(6).align_y(Center))
+        .height(28)
+        .padding(Padding {
+            top: 0.0,
+            right: 6.0,
+            bottom: 4.0,
+            left: 6.0,
+        })
+        .align_y(Center);
+    chooser(
+        column![preview, label].spacing(6),
+        Padding {
+            top: 4.0,
+            right: 4.0,
+            bottom: 0.0,
+            left: 4.0,
+        },
+        14.0,
+        chosen,
+        on_press,
+    )
+}
+
+/// A choice row (`.lr`): its name, a quiet second name, the check.
+fn choice_row<'a>(
+    name: &'a str,
+    second: Option<&'a str>,
+    chosen: bool,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let mut parts: Vec<Element<'a, Message>> = vec![text::own(CHOICE, name).into()];
+    if let Some(second) = second {
+        parts.push(sub(DESC, second).into());
+    }
+    parts.push(Space::new().width(Fill).into());
+    if chosen {
+        parts.push(check());
+    }
+    chooser(
+        container(dir::row(parts).spacing(10).align_y(Center))
+            .height(40)
+            .align_y(Center),
+        Padding::from([0.0, 12.0]),
+        12.0,
+        chosen,
+        on_press,
+    )
+}
+
+/// Choice rows two to a line.
+fn pairs<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    let mut out = column![].spacing(8);
+    let mut rows = rows.into_iter().peekable();
+    while rows.peek().is_some() {
+        let mut line: Vec<Element<'a, Message>> = rows.by_ref().take(2).collect();
+        if line.len() < 2 {
+            line.push(Space::new().width(Fill).into());
+        }
+        out = out.push(dir::row(line).spacing(16));
+    }
+    out.into()
+}
+
+/// Appearance (OpenCircle `pages/appearance.rs`, ADR 0007): Mode, Colour theme (one for light,
+/// one for dark), Language, Motion, Layout. No Accent section: the accent belongs to the colour
+/// theme (`kit::themes::accent`), there is no accent of its own to pick.
+fn appearance<'a>(
+    state: &'a State,
+    mark: Option<Spot>,
+    s: &'static Strings,
+) -> Vec<Element<'a, Message>> {
+    let a = &state.settings.appearance;
+    let mode = section(
+        s.mode,
+        Some(s.mode_d),
+        mode_cards(state, s),
+        mark == Some(Spot::Mode),
+    );
+    let themes = section(
+        s.colour_theme,
+        Some(s.colour_theme_d),
+        column![
+            themes_group(&a.light_theme, true, s.when_light, s),
+            themes_group(&a.dark_theme, false, s.when_dark, s),
+        ]
+        .spacing(24)
+        .into(),
+        mark == Some(Spot::Themes),
+    );
+    let now = state.lang();
+    let languages = i18n::CHOICES
+        .iter()
+        .map(|l| {
+            let own = l.language().endonym;
+            let named = match l.code() {
+                "ar" => s.lang_arabic,
+                _ => s.lang_english,
+            };
+            let second = (named != own).then_some(named);
+            choice_row(own, second, *l == now, Message::Language(*l))
+        })
+        .collect();
+    let language = section(
+        s.sec_language,
+        Some(s.app_language_d),
+        pairs(languages),
+        mark == Some(Spot::Language),
+    );
+    let motion_row = dir::row([
+        column![
+            text::text(CHOICE, s.reduce_motion),
+            lines(sub(DESC, s.reduce_motion_d))
+        ]
+        .spacing(2)
+        .width(Fill)
+        .align_x(dir::start())
+        .into(),
+        container(segmented::boolean(
+            s.reduce_motion,
+            [s.off, s.on],
+            a.reduce_motion,
+            Message::ReduceMotion,
+        ))
+        .width(56)
+        .into(),
+    ])
+    .spacing(16)
+    .align_y(Center);
+    let motion = section(
+        s.sec_motion,
+        None,
+        motion_row.into(),
+        mark == Some(Spot::Motion),
+    );
+    // Density is stored; the kit has no density scope yet (spec §7), so nothing changes size.
+    let density = pairs(
+        [
+            (Density::Comfortable, s.comfortable),
+            (Density::Compact, s.compact),
+        ]
+        .into_iter()
+        .map(|(d, name)| choice_row(name, None, a.density == d, Message::Density(d)))
+        .collect(),
+    );
+    let layout = section(
+        s.sec_layout,
+        Some(s.density_d),
+        density,
+        mark == Some(Spot::Density),
+    );
+    vec![mode, themes, language, motion, layout]
 }
 
 /// The kit theme a mode shows with the current picks.
@@ -228,8 +791,8 @@ fn pick(state: &State, mode: themes::Mode, os_dark: bool) -> &'static Theme {
     themes::resolve(mode, &a.dark_theme, &a.light_theme, os_dark)
 }
 
-/// Mode: Light / Dark / System as tiny-window cards (System: light and dark cut diagonally).
-fn mode_row<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+/// Light / Dark / System as tiny windows (System: light and dark cut diagonally).
+fn mode_cards<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let now = state.settings.appearance.mode;
     let light = pick(state, themes::Mode::Light, false);
     let dark = pick(state, themes::Mode::Dark, true);
@@ -249,14 +812,16 @@ fn mode_row<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         ),
     ]
     .into_iter()
-    .map(|(mode, minis, name, desc)| {
-        mode_card(minis, name, desc, now == mode, Message::Mode(mode))
+    .map(|(mode, (a, b), name, desc)| {
+        preview_card(
+            mini_window(a, b, MODE_PREVIEW_H),
+            name,
+            Some(desc),
+            now == mode,
+            Message::Mode(mode),
+        )
     });
-    setting_row::block(
-        title(s.mode),
-        s.mode_d,
-        grid_spaced(MODE_COLUMNS, CARD_GAP, cards),
-    )
+    grid_spaced(MODE_COLUMNS, CARD_GAP, cards)
 }
 
 /// The colour themes of one mode under its heading and count; the chosen one is the mode's pick.
@@ -266,32 +831,34 @@ fn themes_group<'a>(
     heading: &'a str,
     s: &'static Strings,
 ) -> Element<'a, Message> {
-    let items: Vec<&'static Theme> = THEMES.into_iter().filter(|t| t.light == light).collect();
+    // the mode's own default first (the design's order: Daylight, then the other light themes)
+    let mut items: Vec<&'static Theme> = THEMES.into_iter().filter(|t| t.light == light).collect();
+    items.sort_by_key(|t| t.id != themes::DAYLIGHT.id && t.id != themes::SAPPHIRE.id);
     // an unknown pick shows the theme it falls back to as chosen
-    let shown = themes::resolve(
-        if light {
-            themes::Mode::Light
-        } else {
-            themes::Mode::Dark
-        },
-        chosen,
-        chosen,
-        !light,
-    )
-    .id;
+    let mode = match light {
+        true => themes::Mode::Light,
+        false => themes::Mode::Dark,
+    };
+    let shown = themes::resolve(mode, chosen, chosen, !light).id;
     let count = i18n::fmt(s.themes_n, &[&items.len()]);
     let cards = items.into_iter().map(|t| {
         let pick = match light {
             true => Message::LightTheme(t.id),
             false => Message::DarkTheme(t.id),
         };
-        theme_mini_card(t, theme_name(t.id, s), t.id == shown, pick)
+        preview_card(
+            mini_window(t, t, THEME_PREVIEW_H),
+            theme_name(t.id, s),
+            None,
+            t.id == shown,
+            pick,
+        )
     });
-    let head = dir::row([title(heading), sub(Role::ROW_DESC, count).into()])
-        .spacing(space::ROW_Y)
-        .align_y(iced::Alignment::End);
-    column![head, grid_spaced(MINI_COLUMNS, CARD_GAP, cards)]
-        .spacing(space::ROW_Y)
+    let head = dir::row([text::text(OPTION, heading).into(), sub(DESC, count).into()])
+        .spacing(6)
+        .align_y(Center);
+    column![head, grid_spaced(THEME_COLUMNS, CARD_GAP, cards)]
+        .spacing(8)
         .into()
 }
 
@@ -316,26 +883,31 @@ fn theme_name(id: &str, s: &'static Strings) -> &'static str {
 
 /// Sources (owner, 2026-12-06): server connections live here, not in the sidebar. Placeholders
 /// until Phase 5: each server "Not connected", its Connect disabled.
-fn sources<'a>(s: &'static Strings) -> Element<'a, Message> {
-    let servers = section(Some(s.sec_servers), None, || {
-        ["Immich", "Navidrome · OpenSubsonic", "Jellyfin"]
-            .into_iter()
-            .map(|name| {
-                setting_row::row(
-                    title(name),
-                    s.not_connected,
-                    setting_row::action(s.connect, Kind::Elevated, None),
-                )
-            })
-            .collect()
-    });
-    let note = container(text::paragraph(sub(Role::ROW_DESC, s.sources_note)))
+fn sources<'a>(mark: Option<Spot>, s: &'static Strings) -> Vec<Element<'a, Message>> {
+    let mut rows = column![
+        container(text::text(H2, s.sec_servers))
+            .width(Fill)
+            .align_x(dir::start())
+            .padding(MARK_PAD)
+    ];
+    for (i, name) in SERVERS.into_iter().enumerate() {
+        let row = dir::row([
+            column![text::own(CHOICE, name), sub(DESC, s.not_connected)]
+                .spacing(2)
+                .width(Fill)
+                .align_x(dir::start())
+                .into(),
+            // (the kit's action fills its room: a button's width here)
+            container(setting_row::action(s.connect, Kind::Elevated, None))
+                .width(120)
+                .into(),
+        ])
+        .spacing(16)
+        .align_y(Center);
+        rows = rows.push(markable(row, mark == Some(Spot::Server(i as u8))));
+    }
+    let note = container(lines(sub(DESC, s.sources_note)))
         .width(Fill)
-        .align_x(dir::start())
-        .padding([0.0, 4.0]);
-    column![servers, note]
-        .spacing(10)
-        .width(Length::Fill)
-        .align_x(Center)
-        .into()
+        .padding(MARK_PAD);
+    vec![rows.push(note).into()]
 }

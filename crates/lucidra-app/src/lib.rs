@@ -5,6 +5,7 @@
 pub mod app;
 pub mod i18n;
 pub mod route;
+pub mod settings_search;
 pub mod view;
 
 pub use app::{Message, Options, State};
