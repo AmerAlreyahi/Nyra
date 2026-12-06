@@ -3,9 +3,8 @@
      Lucidra's MSIX manifest (ADR 0004): a full-trust desktop app. CI (app-build) fills in
      @PUBLISHER@ (the signing certificate's subject: they must be equal) and @VERSION@ (Cargo's
      version + the CI run number as the fourth part, so each test build upgrades the last).
-     File-type associations are not declared yet: Lucidra opens no file from the command line
-     until the viewer and player land (ADR 0004); declaring them now would offer "Open with
-     Lucidra" for files it cannot open. -->
+     File-type associations: the image types the Viewer opens (Open with; the user keeps the
+     choice of default app). -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
@@ -33,6 +32,36 @@
         Square44x44Logo="Assets\Square44x44Logo.png">
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
       </uap:VisualElements>
+      <Extensions>
+        <!-- "Open with" for the image types the Viewer opens (AC-VIEW-1); the same list as the
+             Inno Setup installer and lucidra_media::image::format::extensions() (test
+             crates/lucidra-app/tests/associations.rs). -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="lucidra.image">
+            <uap:DisplayName>Image</uap:DisplayName>
+            <uap:Logo>Assets\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.jpg</uap:FileType>
+              <uap:FileType>.jpeg</uap:FileType>
+              <uap:FileType>.jpe</uap:FileType>
+              <uap:FileType>.jfif</uap:FileType>
+              <uap:FileType>.png</uap:FileType>
+              <uap:FileType>.apng</uap:FileType>
+              <uap:FileType>.gif</uap:FileType>
+              <uap:FileType>.webp</uap:FileType>
+              <uap:FileType>.bmp</uap:FileType>
+              <uap:FileType>.dib</uap:FileType>
+              <uap:FileType>.tif</uap:FileType>
+              <uap:FileType>.tiff</uap:FileType>
+              <uap:FileType>.ico</uap:FileType>
+              <uap:FileType>.tga</uap:FileType>
+              <uap:FileType>.qoi</uap:FileType>
+              <uap:FileType>.jxl</uap:FileType>
+              <uap:FileType>.svg</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
     </Application>
   </Applications>
   <Capabilities>

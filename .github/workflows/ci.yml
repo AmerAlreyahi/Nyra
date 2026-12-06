@@ -50,11 +50,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
-            libvulkan-dev libfontconfig1-dev libmpv-dev ffmpeg
-      # libmpv is loaded at run time (ADR 0010): the build never needs it, the engine tests do
-      - name: libmpv (macOS, Homebrew)
+            libvulkan-dev libfontconfig1-dev libmpv-dev ffmpeg nasm libdav1d-dev
+      # libmpv is loaded at run time (ADR 0010): the build never needs it, the engine tests do.
+      # nasm: libjpeg-turbo's SIMD (ADR 0011 §8; cmake is on every runner).
+      - name: libmpv and nasm (macOS, Homebrew)
         if: runner.os == 'macOS'
-        run: brew install mpv
+        run: brew install mpv nasm
+      - name: nasm (Windows, libjpeg-turbo's SIMD)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nasm -y --no-progress
+          "$env:ProgramFiles\NASM" >> $env:GITHUB_PATH
       - name: libmpv (Windows, pinned shinchiro build, checksum-verified)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -69,6 +76,13 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: clippy (lucidra-kit, all features)
         run: cargo clippy -p lucidra-kit --all-targets --all-features -- -D warnings
+      # AVIF (the `avif` feature, system dav1d): linted and its decode test run on Linux; the
+      # shipped builds get it with the bundling PR (docs/specs/image-viewer.md, out of scope 1)
+      - name: clippy + test (lucidra-media, all features)
+        if: runner.os == 'Linux'
+        run: |
+          cargo clippy -p lucidra-media --all-targets --all-features -- -D warnings
+          cargo test -p lucidra-media --all-features
       - name: test
         run: cargo test --workspace
         env:
@@ -126,7 +140,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
-            libvulkan-dev libfontconfig1-dev
+            libvulkan-dev libfontconfig1-dev nasm
       - name: cargo check on the MSRV
         # rust-toolchain.toml says stable; the explicit +toolchain overrides it.
         run: cargo +${{ steps.msrv.outputs.version }} check --workspace --all-targets --locked
@@ -181,10 +195,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
-            libvulkan-dev libfontconfig1-dev desktop-file-utils libmpv-dev
-      - name: libmpv (macOS, Homebrew, bundled into the .app)
+            libvulkan-dev libfontconfig1-dev desktop-file-utils libmpv-dev nasm
+      - name: libmpv (macOS, Homebrew, bundled into the .app) and nasm
         if: runner.os == 'macOS'
-        run: brew install mpv dylibbundler
+        run: brew install mpv dylibbundler nasm
+      - name: nasm (Windows, libjpeg-turbo's SIMD)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nasm -y --no-progress
+          "$env:ProgramFiles\NASM" >> $env:GITHUB_PATH
       - name: libmpv (Windows, pinned shinchiro build, checksum-verified)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -194,6 +214,12 @@ jobs:
       - name: A 1-second test tone (the audio smoke's input)
         shell: bash
         run: python3 scripts/tone.py tone.wav 1.0 2>/dev/null || python scripts/tone.py tone.wav 1.0
+      - name: A test photo (the image smoke's input, AC-VIEW-12)
+        shell: bash
+        run: |
+          py=$(command -v python3 || command -v python)
+          "$py" -m pip install --quiet --disable-pip-version-check pillow
+          "$py" scripts/test-image.py photo.jpg
       - name: Build lucidra (release)
         run: cargo build --release --locked -p lucidra-app --bin lucidra
       - name: Version
@@ -203,9 +229,11 @@ jobs:
           v=$(cargo pkgid -p lucidra-app); v=${v##*[#@]}
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "Lucidra $v, run ${{ github.run_number }}"
-      - name: Smoke (--version)
+      - name: Smoke (--version, and an image through the Viewer's decoders)
         shell: bash
-        run: ./target/release/${{ matrix.bin }} --version
+        run: |
+          ./target/release/${{ matrix.bin }} --version
+          ./target/release/${{ matrix.bin }} --self-test-image photo.jpg
       - name: Binary size
         shell: bash
         run: |
@@ -390,10 +418,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/unzip"
           7z x dist/upload/lucidra-windows-x64.zip -o"$RUNNER_TEMP/unzip" >/dev/null
           "$RUNNER_TEMP/unzip/lucidra-windows-x64/lucidra.exe" --self-test-audio tone.wav
+          "$RUNNER_TEMP/unzip/lucidra-windows-x64/lucidra.exe" --self-test-image photo.jpg
           dist/upload/Lucidra-Setup-x64.exe //VERYSILENT //SUPPRESSMSGBOXES //CURRENTUSER //NORESTART
           app="$(cygpath -u "$LOCALAPPDATA")/Programs/Lucidra"
           ls -l "$app"
           "$app/lucidra.exe" --self-test-audio tone.wav
+          "$app/lucidra.exe" --self-test-image photo.jpg
+          # AC-VIEW-1: Setup.exe registered "Open with" for the image types
+          reg query 'HKCU\Software\Classes\.jpg\OpenWithProgids' //v Lucidra.Image
+          reg query 'HKCU\Software\Classes\Applications\lucidra.exe\SupportedTypes' //v .jxl
           "$app/unins000.exe" //VERYSILENT //SUPPRESSMSGBOXES || true
 
       # ---- Linux: AppImage + tarball (archived so the executable bit survives) ----
@@ -409,6 +442,7 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/lucidra-x86_64.AppImage --version
           # AC-AUDIO-10 (the AppImage uses the system's libmpv: ADR 0010 §8)
           APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/lucidra-x86_64.AppImage --self-test-audio "$PWD/tone.wav"
+          APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/lucidra-x86_64.AppImage --self-test-image "$PWD/photo.jpg"
           tar -C dist -czf dist/upload/lucidra-linux-x64.tar.gz lucidra-linux-x64
           ls -l dist/upload
 
@@ -425,6 +459,7 @@ jobs:
             /tmp/lucidra-dmg/Lucidra.app/Contents/MacOS/lucidra --self-test-audio "$PWD/tone.wav")
           echo "$out"
           echo "$out" | grep -q 'Lucidra.app/Contents/' || { echo "::error::libmpv did not load from the bundle"; exit 1; }
+          /tmp/lucidra-dmg/Lucidra.app/Contents/MacOS/lucidra --self-test-image "$PWD/photo.jpg"
           hdiutil detach /tmp/lucidra-dmg
           ls -l dist/upload
 
