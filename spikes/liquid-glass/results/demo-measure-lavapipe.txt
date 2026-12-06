@@ -1,0 +1,8 @@
+# glass-demo --measure 8 under Xvfb + lavapipe (software Vulkan, 4 CPUs), 1440x900, 2026-12-06.
+# Software rasterizer: real GPUs are 10-100x faster. Compare glass vs flat, not absolute values.
+glass-demo: size 1440x900 px, surface format Some(Bgra8UnormSrgb), backdrop alpine
+  glass: 154 frames, 19.5 fps, frame ms p50 47.85 p95 62.05 p99 75.50 max 378.07; primitive prepare (CPU) p50 5.6 us
+  flat : 342 frames, 42.8 fps, frame ms p50 22.25 p95 29.87 p99 41.06 max 97.12; primitive prepare (CPU) p50 2.6 us
+glass-demo: size 1440x900 px, surface format Some(Bgra8UnormSrgb), backdrop video
+  glass: 99 frames, 12.6 fps, frame ms p50 71.11 p95 117.60 p99 389.26 max 389.26; primitive prepare (CPU) p50 28.4 us
+  flat : 189 frames, 23.7 fps, frame ms p50 39.88 p95 58.97 p99 71.74 max 72.93; primitive prepare (CPU) p50 24.8 us

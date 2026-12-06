@@ -1,0 +1,16 @@
+{
+  "adapter": "llvmpipe (LLVM 20.1.2, 256 bits) (Cpu, Vulkan)",
+  "contrast_1440x900_alpine_toolbar": {"glass_median": 7.34, "glass_worst": 6.70, "flat_median": 11.18, "flat_worst": 10.67},
+  "contrast_1440x900_alpine_panel": {"glass_median": 13.68, "glass_worst": 12.29, "flat_median": 11.39, "flat_worst": 8.74},
+  "contrast_1440x900_night_toolbar": {"glass_median": 15.80, "glass_worst": 14.71, "flat_median": 18.00, "flat_worst": 17.35},
+  "contrast_1440x900_night_panel": {"glass_median": 16.63, "glass_worst": 15.70, "flat_median": 18.01, "flat_worst": 17.28},
+  "contrast_1440x900_video_toolbar": {"glass_median": 9.01, "glass_worst": 8.81, "flat_median": 13.42, "flat_worst": 13.03},
+  "contrast_1440x900_video_panel": {"glass_median": 13.14, "glass_worst": 11.99, "flat_median": 10.63, "flat_worst": 8.27},
+  "contrast_2880x1800_alpine_toolbar": {"glass_median": 7.35, "glass_worst": 6.70, "flat_median": 11.18, "flat_worst": 10.67},
+  "contrast_2880x1800_alpine_panel": {"glass_median": 13.68, "glass_worst": 12.29, "flat_median": 11.39, "flat_worst": 8.74},
+  "contrast_2880x1800_night_toolbar": {"glass_median": 15.80, "glass_worst": 14.67, "flat_median": 18.00, "flat_worst": 17.35},
+  "contrast_2880x1800_night_panel": {"glass_median": 16.63, "glass_worst": 15.70, "flat_median": 18.01, "flat_worst": 17.27},
+  "contrast_2880x1800_video_toolbar": {"glass_median": 9.01, "glass_worst": 8.81, "flat_median": 13.42, "flat_worst": 13.03},
+  "contrast_2880x1800_video_panel": {"glass_median": 13.14, "glass_worst": 11.99, "flat_median": 10.63, "flat_worst": 8.27},
+  "end": true
+}

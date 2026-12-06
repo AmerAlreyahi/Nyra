@@ -513,3 +513,72 @@ jobs:
             spikes/grid/target/release/layout-bench.exe
           if-no-files-found: error
           retention-days: 14
+
+  # ---------------------------------------------------------------------------------------
+  # Spike D – Liquid Glass (spikes/liquid-glass): liquid-rust's shaders ported to wgpu 27.
+  # Builds everywhere. The headless render runs on a CPU rasterizer in CI (lavapipe on
+  # Ubuntu, WARP / paravirtual GPU elsewhere): its timings are NOT real-GPU numbers.
+  # ---------------------------------------------------------------------------------------
+  liquid_glass:
+    name: glass · ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: spikes/liquid-glass
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: spikes/liquid-glass
+      - name: System libs (Linux; mesa-vulkan-drivers = lavapipe)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libxcursor-dev libxi-dev \
+            libxrandr-dev libvulkan-dev libfontconfig1-dev xvfb mesa-vulkan-drivers
+      - name: clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: build (release)
+        run: cargo build --release
+      - name: headless render + costs (Linux, lavapipe)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p ci-results
+          target/release/glass-render --out ci-results --scales 1,2 --measure --iters 20
+          { echo "### liquid-glass (lavapipe, software rasterizer)"; echo '```'; cat ci-results/report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: headless render (Windows / macOS, best effort)
+        if: runner.os != 'Linux'
+        continue-on-error: true
+        run: |
+          mkdir -p ci-results
+          bin=target/release/glass-render; [ "$RUNNER_OS" = Windows ] && bin=$bin.exe
+          "$bin" --out ci-results --scales 1 --measure --iters 10
+          { echo "### liquid-glass ($RUNNER_OS)"; echo '```'; cat ci-results/report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: windowed smoke (Linux, Xvfb + lavapipe)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          timeout 180 xvfb-run -a -s '-screen 0 1440x900x24' target/release/glass-demo \
+            --screenshot ci-results/demo-glass-window.png --measure 5 | tee ci-results/demo-measure.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: liquid-glass-${{ matrix.os }}
+          path: |
+            spikes/liquid-glass/ci-results/
+            spikes/liquid-glass/target/release/glass-demo
+            spikes/liquid-glass/target/release/glass-demo.exe
+            spikes/liquid-glass/target/release/glass-render
+            spikes/liquid-glass/target/release/glass-render.exe
+          if-no-files-found: ignore
+          retention-days: 14
