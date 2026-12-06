@@ -34,6 +34,11 @@ iced_tiny_skia = { version = "0.14", optional = true }
 iced_runtime = { version = "0.14", optional = true }
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"], optional = true }
 
+[target.'cfg(windows)'.dependencies]
+# motion::os_animates reads Windows' "show animations" setting (reduced motion). Same version
+# iced/winit already build (MIT OR Apache-2.0); one feature.
+windows = { version = "0.62", features = ["Win32_UI_WindowsAndMessaging"] }
+
 [dev-dependencies]
 # The kit's own tests and examples use the headless renderer.
 lucidra-kit = { path = ".", features = ["testing"] }
