@@ -296,7 +296,10 @@ pub fn options(p: &settings::Player) -> AudioOptions {
         },
         volume: p.volume(),
         muted: p.muted,
-        audio_out: None,
+        // `LUCIDRA_AUDIO_OUT=null`: mpv's audio output by name (headless measurements, CI)
+        audio_out: std::env::var("LUCIDRA_AUDIO_OUT")
+            .ok()
+            .filter(|ao| !ao.is_empty()),
     }
 }
 
