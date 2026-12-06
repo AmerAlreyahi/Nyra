@@ -196,7 +196,7 @@ impl Find {
         self.at = 0;
     }
 
-    /// The results card is open (something is typed).
+    /// The results show in the left card (something is typed).
     pub fn open(&self) -> bool {
         self.query.chars().any(|c| !c.is_whitespace())
     }

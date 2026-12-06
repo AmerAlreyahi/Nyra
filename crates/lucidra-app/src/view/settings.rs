@@ -3,13 +3,16 @@
 //! frame centred over the dimmed window, two cards in it. The left card: the "Settings" title, the
 //! search field under it, the grouped page list, About and the version at its foot. The right
 //! card: the chosen page (title, one line, sections parted by spacing and one hairline), the close
-//! button in its corner. Typing in the field drops the results card from it, over the page
-//! (`design/canvas/SettingsIdea2-Search-Popover.dc.html`). One selection language throughout: an
+//! button in its corner. While the field holds a query its results take the page list's place in
+//! the left card, never over the page (owner, 2026-12-06:
+//! `design/canvas/SettingsIdea2-Search-InCard.dc.html`). One selection language throughout: an
 //! accent outline and a small check.
 //!
 //! Tab walks the tree in order: the search field, the page list, the page, the close button (it is
 //! the last layer of the right card).
 use iced::font::Weight;
+use std::borrow::Cow;
+
 use iced::widget::{Space, button, column, container, opaque, stack, text_input};
 use iced::{Border, Center, Color, Element, Fill, Padding};
 use lucidra_core::settings::{Density, ThemeMode};
@@ -42,13 +45,17 @@ const MARGIN: f32 = 24.0;
 const NAV_W: f32 = 240.0;
 const CARD_RADIUS: f32 = 18.0;
 const NAV_PAD: f32 = 8.0;
-/// The search field's height and the results card's width.
+/// The search field's height, the title's.
 const FIELD_H: f32 = 36.0;
-const RESULTS_W: f32 = 440.0;
-/// Where the results card hangs, from the frame's top and start: just under the field.
-const RESULTS_TOP: f32 = FRAME_PAD + NAV_PAD + TITLE_H + 4.0 + FIELD_H + 4.0;
-const RESULTS_START: f32 = 16.0;
 const TITLE_H: f32 = 44.0;
+/// A result row: its icon tile, its padding across, the gap after the tile, and the most lines
+/// its title takes (then "…").
+const TILE: f32 = 32.0;
+const HIT_PAD_X: f32 = 10.0;
+const HIT_GAP: f32 = 10.0;
+const HIT_LINES: usize = 2;
+/// The room a result's title wraps in: the card's inside less the row's padding and tile.
+const HIT_TEXT_W: f32 = NAV_W - 2.0 * NAV_PAD - 2.0 * HIT_PAD_X - TILE - HIT_GAP;
 /// The page's side padding and a section's room above and below (a section's own 8 px
 /// highlight padding inside it).
 const PAGE_X: f32 = 40.0;
@@ -149,23 +156,13 @@ fn card(fill: Color, radius: f32) -> container::Style {
     }
 }
 
-/// The dialog: the frame (centred, at most `FRAME`), its two cards, and the results card over
-/// them while something is typed.
+/// The dialog: the frame (centred, at most `FRAME`) and its two cards.
 pub fn view<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
     let cards = dir::row([nav(state, page, s), body(state, page, s)])
         .spacing(GAP)
         .height(Fill);
-    let mut layers: Vec<Element<'a, Message>> = vec![
-        container(cards)
-            .padding(FRAME_PAD)
-            .width(Fill)
-            .height(Fill)
-            .into(),
-    ];
-    if state.find.open() {
-        layers.push(results(state, s));
-    }
-    let frame = container(stack(layers).width(Fill).height(Fill))
+    let frame = container(cards)
+        .padding(FRAME_PAD)
         .width(Fill)
         .height(Fill)
         .max_width(FRAME.0)
@@ -175,7 +172,8 @@ pub fn view<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> El
     container(opaque(frame)).padding(MARGIN).center(Fill).into()
 }
 
-/// The left card: title, search, the grouped page list, About at the foot.
+/// The left card: title, search, the grouped page list (or, while a query is typed, its
+/// results), About at the foot.
 fn nav<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
     let title = container(text::text(DIALOG_TITLE, s.settings))
         .height(TITLE_H)
@@ -189,24 +187,10 @@ fn nav<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element
         bottom: 8.0,
         left: 4.0,
     });
-    let mut list = column![];
-    for (i, (label, pages)) in groups(s).into_iter().enumerate() {
-        let head = text::text(GROUP, label.to_uppercase()).color(c().text_sub);
-        list = list.push(
-            container(head)
-                .height(28)
-                .width(Fill)
-                .padding([0.0, 10.0])
-                .align_x(dir::start())
-                .align_y(Center),
-        );
-        for p in pages {
-            list = list.push(page_item(p, page, s));
-        }
-        if i + 1 < 4 {
-            list = list.push(Space::new().height(12));
-        }
-    }
+    let list = match state.find.open() {
+        true => results(state, s),
+        false => pages(page, s),
+    };
     let about = nav_item(
         glyph_of(SettingsPage::About),
         s.settings_about,
@@ -221,6 +205,32 @@ fn nav<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element
         .padding(NAV_PAD)
         .style(|_| card(c().widget, CARD_RADIUS))
         .into()
+}
+
+/// A group's head: its name in small capitals, in the secondary colour.
+fn group_head<'a>(label: &str) -> Element<'a, Message> {
+    container(text::text(GROUP, label.to_uppercase()).color(c().text_sub))
+        .height(28)
+        .width(Fill)
+        .padding([0.0, 10.0])
+        .align_x(dir::start())
+        .align_y(Center)
+        .into()
+}
+
+/// The grouped page list.
+fn pages<'a>(page: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
+    let mut list = column![];
+    for (i, (label, pages)) in groups(s).into_iter().enumerate() {
+        list = list.push(group_head(label));
+        for p in pages {
+            list = list.push(page_item(p, page, s));
+        }
+        if i + 1 < 4 {
+            list = list.push(Space::new().height(12));
+        }
+    }
+    list.into()
 }
 
 fn page_item<'a>(p: SettingsPage, open: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
@@ -355,19 +365,19 @@ fn search_field<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
     .into()
 }
 
-/// The results card hanging from the field over the page (`RESULTS_W` wide): the hits, or the
-/// empty line; the keys and the count at its foot.
+/// The results in the page list's place: the "Results" head, the hits (or the empty line), a
+/// hairline, then the keys and the count. Rows keep their height; the card's scroll takes any
+/// overflow.
 fn results<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let find = &state.find;
-    let mut list = column![].spacing(2);
     let total = find.total();
+    let mut list = column![].spacing(2);
     if total == 0 {
         let none = i18n::fmt(s.search_none, &[&find.query.trim()]);
         list = list.push(
-            container(sub(LEAD, none))
+            container(lines(sub(DESC, none)))
                 .width(Fill)
-                .align_x(dir::start())
-                .padding([10.0, 10.0]),
+                .padding([8.0, 10.0]),
         );
     }
     for (i, e) in find.shown().enumerate() {
@@ -380,33 +390,24 @@ fn results<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     if total > 0 {
         foot.push(sub(SMALL, settings_search::results(total, s)).into());
     }
-    let foot = container(dir::row(foot).align_y(Center)).padding(Padding {
+    let foot = container(dir::row(foot).spacing(6).align_y(Center)).padding(Padding {
         top: 10.0,
         right: 10.0,
         bottom: 4.0,
         left: 10.0,
     });
-    let card = container(column![list, hairline(), foot])
-        .padding(8)
-        .width(Fill)
-        .max_width(RESULTS_W)
-        .style(|_| card(c().widget, 16.0));
-    container(opaque(card))
-        .padding(dir::pad(Padding {
-            top: RESULTS_TOP,
-            left: RESULTS_START,
-            right: RESULTS_START,
-            bottom: 0.0,
-        }))
-        .width(Fill)
-        .height(Fill)
-        .align_x(dir::start())
-        .align_y(iced::alignment::Vertical::Top)
-        .into()
+    column![
+        container(group_head(s.search_results)).padding(Padding::ZERO.top(4.0)),
+        list,
+        container(hairline()).padding(Padding::ZERO.top(4.0)),
+        foot
+    ]
+    .into()
 }
 
-/// One hit: the page's icon in a tile, the title with the matched words in the accent, where it
-/// lives (a setting: its page; a page: its group), an arrow; the chosen one on the soft accent.
+/// One hit: the page's icon in a tile, the title with the matched words in the accent (two lines
+/// at most, then "…"), where it lives below (a setting: its page; a page: its group); the chosen
+/// one on the soft accent, its icon in the accent.
 fn hit<'a>(
     i: usize,
     e: &'static Entry,
@@ -418,34 +419,41 @@ fn hit<'a>(
         true => c().accent,
         false => c().text_sub,
     }))
-    .center(30)
+    .center(TILE)
     .style(|_| container::Style {
         background: Some(c().bg.into()),
         border: Border::default().rounded(8).width(1).color(c().divider),
         ..container::Style::default()
     });
-    let title = (e.title)(s);
-    let marks = settings_search::marks(title, query);
+    let full = (e.title)(s);
+    let title = clamp_lines(full, HIT_TEXT_W);
+    let mut marks = settings_search::marks(full, query);
+    // (a cut title keeps the marks that start before the cut, ended at it)
+    let kept = title.len()
+        - if title.len() < full.len() {
+            '…'.len_utf8()
+        } else {
+            0
+        };
+    marks.retain_mut(|m| {
+        m.1 = m.1.min(kept);
+        m.0 < m.1
+    });
     let crumb = match e.spot {
         Spot::Page => group_of(e.page, s),
         _ => (settings_search::page_name(e.page))(s),
     };
-    let words = column![text::marked(FIELD, title, &marks), sub(SMALL, crumb)]
+    let words = column![text::marked(FIELD, &title, &marks), sub(SMALL, crumb)]
         .spacing(2)
+        .width(Fill)
         .align_x(dir::start());
-    let row = dir::row([
-        tile.into(),
-        container(words).width(Fill).align_x(dir::start()).into(),
-        icon::icon(Icon::Forward.directed(), 14.0)
-            .color(c().text_sub)
-            .into(),
-    ])
-    .spacing(10)
-    .align_y(Center);
+    let row = dir::row([tile.into(), words.into()])
+        .spacing(HIT_GAP)
+        .align_y(Center);
     focus::press(
         button(row)
             .width(Fill)
-            .padding([8.0, 10.0])
+            .padding([8.0, HIT_PAD_X])
             .style(move |_, status| {
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
@@ -462,6 +470,30 @@ fn hit<'a>(
         Some(Message::SettingsSearchPick(i)),
     )
     .into()
+}
+
+/// `title` as it fits in `HIT_LINES` lines `room` px wide (measured in the marks' bold, so a
+/// marked title never takes a line more): as it is, or its longest start that does with "…".
+fn clamp_lines(title: &str, room: f32) -> Cow<'_, str> {
+    let bold = text::weight(Weight::Bold);
+    let size = text::size(FIELD);
+    let fits = |t: &str| text::lines(t, size, bold, room) <= HIT_LINES;
+    if fits(title) {
+        return Cow::Borrowed(title);
+    }
+    let ends: Vec<usize> = title.char_indices().map(|(at, _)| at).collect();
+    let with = |n: usize| format!("{}…", title[..ends[n]].trim_end());
+    // the longest start that fits, by halving (shaping is the cost)
+    let (mut lo, mut hi) = (0, ends.len() - 1);
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if fits(&with(mid)) {
+            lo = mid
+        } else {
+            hi = mid - 1
+        }
+    }
+    Cow::Owned(with(lo))
 }
 
 /// The right card: the page scrolling under its title, the close button in the top end corner
@@ -910,4 +942,28 @@ fn sources<'a>(mark: Option<Spot>, s: &'static Strings) -> Vec<Element<'a, Messa
         .width(Fill)
         .padding(MARK_PAD);
     vec![rows.push(note).into()]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A long title takes two lines at most, then "…"; a short one is drawn as it is (no copy).
+    #[test]
+    fn a_hit_title_takes_two_lines_at_most() {
+        let short = "App language";
+        assert!(matches!(clamp_lines(short, HIT_TEXT_W), Cow::Borrowed(t) if t == short));
+        let long =
+            "Use the hardware decoder for every video stream when the graphics card offers one";
+        let cut = clamp_lines(long, HIT_TEXT_W);
+        assert!(cut.ends_with('…') && long.starts_with(cut.trim_end_matches('…')));
+        let bold = text::weight(Weight::Bold);
+        let lines = |t: &str| text::lines(t, text::size(FIELD), bold, HIT_TEXT_W);
+        assert_eq!(lines(&cut), HIT_LINES);
+        let arabic = "استخدم مفكك الترميز في بطاقة الرسوميات لكل مقطع فيديو حين تتيحه البطاقة ويعمل بلا أخطاء";
+        assert!(lines(&clamp_lines(arabic, HIT_TEXT_W)) <= HIT_LINES);
+        // one word wider than the room: still cut, never past the two lines
+        let word = "Supercalifragilisticexpialidocious".repeat(4);
+        assert!(lines(&clamp_lines(&word, HIT_TEXT_W)) <= HIT_LINES);
+    }
 }

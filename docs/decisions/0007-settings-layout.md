@@ -20,5 +20,10 @@ mirroring the main window:
 
 Search results (OpenCircle behaviour: match highlighted, page shown, Enter opens, ↑↓ move, Esc
 clears): two drawn options — results in the left card replacing the page list, or an
-OpenCircle-style pop-over under the field. The owner approved the design on 2026-12-06; the **pop-over** (identical to OpenCircle) is
-implemented. The in-card variant stays on the canvas as the alternative.
+OpenCircle-style pop-over under the field. The owner chose the **in-card results** on 2026-12-06
+("search should show only in the left side, not overlapping the right card"; the pop-over built
+first was not approved): while the field holds a query, a "Results" head, the hits (icon tile, title
+with the match in the accent — two lines at most, then "…" —, page below), a hairline and "Enter
+opens · Esc clears" + the count replace the page list inside the same 240 px card, scrolling there
+if they overflow; About stays at the foot; nothing is drawn over the right card. Clearing the query
+(✕ or Esc) brings the page list back. Source: `design/canvas/SettingsIdea2-Search-InCard.dc.html`.

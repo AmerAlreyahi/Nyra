@@ -48,7 +48,7 @@ strings! {
     page_shortcuts, page_network, page_about, arrives_later,
     grp_app, grp_library, grp_playback, grp_system,
     // settings search
-    settings_search, search_clear, search_keys, search_none,
+    settings_search, search_clear, search_keys, search_results, search_none,
     results_one, results_two, results_few, results_many,
     kw_mode, kw_theme, kw_language, kw_motion, kw_density, kw_server,
     // appearance
