@@ -14,3 +14,12 @@ strip = true
 lto = "thin"
 codegen-units = 1
 # panic stays "unwind": a worker thread's panic must not kill the app (PLAN.md §14).
+
+# Design renders (`crates/lucidra-design`, `cargo render-screens`): optimised like release, but
+# no LTO and parallel codegen, so a change to a screen relinks in seconds.
+[profile.design]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
