@@ -217,3 +217,10 @@ xvfb-run -a -s '-screen 0 1440x900x24' target/release/glass-demo --exit-after 4 
 CI: job `liquid_glass` in `.github/workflows/spikes.yml` builds on Windows/Ubuntu/macOS, renders
 headless on Ubuntu with lavapipe (`mesa-vulkan-drivers`), runs the windowed smoke under Xvfb and
 uploads PNGs, reports and binaries.
+
+## Owner tuning (2026-12-06)
+
+The owner liked the glass ("left is greater") and asked for "a little more blur, similar to macOS
+Liquid Glass": `lucidra_glass().frost` 8 → **13 pt**, and the drop shadow under the glass removed
+(Lucidra draws no shadows). Before/after: `results/frost-before-after.png`. Contrast after the change
+(2×, video): toolbar 8.8:1 worst, panel 12.0:1 worst — still AAA for the panel, AA+ for the toolbar.

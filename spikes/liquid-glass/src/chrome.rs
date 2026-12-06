@@ -39,11 +39,12 @@ pub fn layout() -> Layout {
 }
 
 /// Lucidra's dark chrome glass: liquid-rust's `regular` preset, kept dark (labels are white in
-/// Lucidra's dark media chrome, so the glass must not flip light over bright media), a little
-/// more frost and a deeper dark face so white text stays legible over snow and sky.
+/// Lucidra's dark media chrome, so the glass must not flip light over bright media), more frost
+/// (owner, 2026-12-06: "a little more blur, similar to macOS Liquid Glass": 8 → 13 pt) and a deeper
+/// dark face so white text stays legible over snow and sky. No drop shadow (Lucidra draws none).
 pub fn lucidra_glass() -> Material {
     Material {
-        frost: 8.0,
+        frost: 13.0,
         dark_tone: Tone {
             lift: 0.02,
             luminance: 0.2,
@@ -53,9 +54,9 @@ pub fn lucidra_glass() -> Material {
             darken: 0.5,
         },
         shadow: Shadow {
-            offset_y: 8.0,
-            blur: 20.0,
-            opacity: 0.18,
+            offset_y: 0.0,
+            blur: 0.0,
+            opacity: 0.0,
         },
         ..Material::regular()
     }

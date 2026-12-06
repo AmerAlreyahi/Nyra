@@ -19,18 +19,19 @@ Once the GitHub Project board exists (steps in roadmap.md), the board takes over
 | Kit-rendered screens: 16 Viewer + 19 Player | `design/screens/` |
 | Whole-app mockups (canvas): 34 screens, sidebar options, rounded corners | `design/canvas/`, [canvas](https://claude.ai/artifact/WuusPdVmhMhJ97KFsEtHRY) |
 | Spike A video (mpv-engine export + own wgpu import): Windows + Ubuntu CI green incl. packaging | `spikes/mpv-iced/` |
+| Liquid Glass spike: works on iced/wgpu 27; owner approved (ADR 0008), frost 13, no shadow | `spikes/liquid-glass/` |
 | Spike B images (decoder bench), Spike C grid (100k), perf harness, fixture generator | `spikes/images/`, `spikes/grid/`, `scripts/` |
 | Design review PR 1 opened | [#50](https://github.com/AmerAlreyahi/lucidra/pull/50) |
 | **App shell** ([#51](https://github.com/AmerAlreyahi/lucidra/issues/51)): window, sidebar A (collapsible), navigation + back/forward, Settings dialog with OpenCircle mode + 12 themes, EN/AR live, saved settings, shortcuts; 15.5 MB binary; idle CPU 0 | `crates/lucidra-app`, goldens `crates/lucidra-app/tests/fixtures/`, picture `design/screens/_sheets/shell.png` |
 
-**Owner decisions taken:** spikes in parallel · staged review · adapted video path (ADR 0002) · sidebar A (ADR 0003) · Sources moved to Settings · Windows MSIX via Store + signed .msix + zip (ADR 0004) · image decoders (ADR 0005) · logo deferred (owner) · accent Iris for now · build order shell → audio → video → viewer → library · performance first · no sharp edges · 12 themes with OpenCircle's mode + per-mode theme logic.
+**Owner decisions taken:** Liquid Glass for media chrome (ADR 0008) · Settings concept 2 (ADR 0007) · SIQE becomes AI-focused · spikes in parallel · staged review · adapted video path (ADR 0002) · sidebar A (ADR 0003) · Sources moved to Settings · Windows MSIX via Store + signed .msix + zip (ADR 0004) · image decoders (ADR 0005) · logo deferred (owner) · accent Iris for now · build order shell → audio → video → viewer → library · performance first · no sharp edges · 12 themes with OpenCircle's mode + per-mode theme logic.
 
 ## 🔄 In progress
 
 | What | Status |
 |---|---|
 | **Settings layout** (ADR 0007, concept 2 chosen): implementing in the app | `crates/lucidra-app/src/view/settings.rs` |
-| **Liquid Glass spike** (port of liquid-rust to iced/wgpu 27) | being built; glass vs flat renders + cost numbers |
+| **SIQE refocus plan** (AI engine for Lucidra; trim duplicated features; integration contract) | being written in the SIQE repo + `docs/integrations/siqe.md` |
 
 ## ⏳ Waiting on the owner
 
