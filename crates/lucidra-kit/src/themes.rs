@@ -134,6 +134,28 @@ pub fn resolve(mode: Mode, dark: &str, light: &str, os_dark: bool) -> &'static T
         .unwrap_or(fallback)
 }
 
+/// Lucidra's accent, Iris (owner pick, `design/brand/README.md` option A): ONE token per theme
+/// kind, so a later change of accent is a change here. Daylight's (light) and Sapphire's (dark)
+/// accent, `accent_soft` and light `card_ring` are all derived from these.
+pub mod accent {
+    /// Daylight: `#6a3fe0` (white text on it: 6.2:1).
+    pub const LIGHT: (u8, u8, u8) = (0x6a, 0x3f, 0xe0);
+    /// Sapphire: `#b197ff` (`ON_ACCENT` text on it: 8.4:1).
+    pub const DARK: (u8, u8, u8) = (0xb1, 0x97, 0xff);
+    /// `accent_soft`'s alpha on a light and a dark theme, and a light theme's card ring.
+    pub const SOFT_LIGHT: f32 = 0.12;
+    pub const SOFT_DARK: f32 = 0.18;
+    pub const RING_LIGHT: f32 = 0.18;
+}
+
+const fn rgb((r, g, b): (u8, u8, u8)) -> Color {
+    Color::from_rgb8(r, g, b)
+}
+
+const fn rgba((r, g, b): (u8, u8, u8), a: f32) -> Color {
+    Color::from_rgba8(r, g, b, a)
+}
+
 pub const OBSIDIAN: Theme = Theme {
     id: "obsidian",
     name: "Obsidian",
@@ -256,7 +278,7 @@ pub const SAPPHIRE: Theme = Theme {
     swatch: [
         Color::from_rgb8(0x0c, 0x17, 0x2e),
         Color::from_rgb8(0x1c, 0x36, 0x64),
-        Color::from_rgb8(0x38, 0xbd, 0xf8),
+        rgb(accent::DARK),
     ],
     c: Colours {
         bg: Color::from_rgb8(0x0c, 0x17, 0x2e),
@@ -280,8 +302,8 @@ pub const SAPPHIRE: Theme = Theme {
         text: Color::from_rgb8(0xf0, 0xf7, 0xff),
         text_sub: Color::from_rgba8(198, 222, 255, 0.66),
         text_muted: Color::from_rgba8(198, 222, 255, 0.42),
-        accent: Color::from_rgb8(0x38, 0xbd, 0xf8),
-        accent_soft: Color::from_rgba8(56, 189, 248, 0.18),
+        accent: rgb(accent::DARK),
+        accent_soft: rgba(accent::DARK, accent::SOFT_DARK),
         card_ring: None,
     },
 };
@@ -522,7 +544,7 @@ pub const DAYLIGHT: Theme = Theme {
     swatch: [
         Color::from_rgb8(0xf5, 0xf7, 0xfa),
         Color::from_rgb8(0xff, 0xff, 0xff),
-        Color::from_rgb8(0x25, 0x63, 0xeb),
+        rgb(accent::LIGHT),
     ],
     c: Colours {
         bg: Color::from_rgb8(0xf5, 0xf7, 0xfa),
@@ -546,9 +568,9 @@ pub const DAYLIGHT: Theme = Theme {
         text: Color::from_rgb8(0x0f, 0x14, 0x1e),
         text_sub: Color::from_rgba8(15, 20, 30, 0.62),
         text_muted: Color::from_rgba8(15, 20, 30, 0.42),
-        accent: Color::from_rgb8(0x25, 0x63, 0xeb),
-        accent_soft: Color::from_rgba8(37, 99, 235, 0.12),
-        card_ring: Some(Color::from_rgba8(37, 99, 235, 0.18)),
+        accent: rgb(accent::LIGHT),
+        accent_soft: rgba(accent::LIGHT, accent::SOFT_LIGHT),
+        card_ring: Some(rgba(accent::LIGHT, accent::RING_LIGHT)),
     },
 };
 

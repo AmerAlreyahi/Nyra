@@ -148,7 +148,8 @@ mod tests {
         assert_eq!(THEMES.iter().filter(|t| t.light).count(), 3);
     }
 
-    /// The setup's tokens (before the kit) are the kit's Sapphire and Daylight.
+    /// The setup's tokens (before the kit) are the kit's Sapphire and Daylight, with Lucidra's Iris
+    /// accent (`themes::accent`, owner pick).
     #[test]
     fn sapphire_and_daylight_keep_the_setup_tokens() {
         let rgb = Color::from_rgb8;
@@ -169,8 +170,8 @@ mod tests {
                     rgb(0xf0, 0xf7, 0xff),
                     rgba(198, 222, 255, 0.66),
                     rgba(198, 222, 255, 0.42),
-                    rgb(0x38, 0xbd, 0xf8),
-                    rgba(56, 189, 248, 0.18),
+                    rgb(0xb1, 0x97, 0xff),
+                    rgba(177, 151, 255, 0.18),
                 ],
             ),
             (
@@ -188,8 +189,8 @@ mod tests {
                     rgb(0x0f, 0x14, 0x1e),
                     rgba(15, 20, 30, 0.62),
                     rgba(15, 20, 30, 0.42),
-                    rgb(0x25, 0x63, 0xeb),
-                    rgba(37, 99, 235, 0.12),
+                    rgb(0x6a, 0x3f, 0xe0),
+                    rgba(106, 63, 224, 0.12),
                 ],
             ),
         ];
