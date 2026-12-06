@@ -12,3 +12,6 @@ AGENTS.local.md
 .claude/visual/
 .claude/settings.local.json
 builds/
+
+# Isolated worktrees of parallel agents (never committed)
+/.claude/worktrees/
