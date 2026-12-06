@@ -6,6 +6,14 @@ Detail per task: [issues](https://github.com/AmerAlreyahi/lucidra/issues) · pla
 roadmap: [roadmap.md](roadmap.md) · handover: [NEXT_SESSION.md](NEXT_SESSION.md).
 Once the GitHub Project board exists (steps in roadmap.md), the board takes over and this page mirrors it.
 
+## 📦 Latest test build
+
+Shell + Settings (commit `4807b45`, CI run [47643597110](https://github.com/AmerAlreyahi/lucidra/actions/runs/47643597110), all jobs green):
+[Windows x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47643597110/artifacts/15985670429) ·
+[Linux x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47643597110/artifacts/15984603595) ·
+[macOS arm64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47643597110/artifacts/15984704879)
+(unsigned, 14-day retention; what to test: `docs/manual-tests/shell.md`).
+
 ## ✅ Done
 
 | What | Where |
