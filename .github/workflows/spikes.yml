@@ -273,3 +273,238 @@ jobs:
           path: spikes/mpv-iced/dist/
           if-no-files-found: error
           retention-days: 14
+
+  # ---------------------------------------------------------------------------------------
+  # Spike B – images (spikes/images) and Spike C – grid (spikes/grid)
+  # Headless benches run everywhere; windowed runs are best effort (CI has no real GPU).
+  # ---------------------------------------------------------------------------------------
+  media_fixtures:
+    name: images · fixtures
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Encoders (ffmpeg, exiftool, cjxl, heif-enc)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg libimage-exiftool-perl \
+            libjxl-tools libheif-examples libheif-plugin-x265 imagemagick
+      - name: Generate image fixtures (+ one CC0 RAW from raw.pixls.us)
+        run: scripts/fixtures.sh --images-only --raw
+      - uses: actions/upload-artifact@v4
+        with:
+          name: media-fixtures-images
+          path: tests/fixtures/media/
+          retention-days: 7
+
+  images:
+    name: images · ${{ matrix.os }}
+    needs: media_fixtures
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            features: heif,raw,avif-native,turbo,viewer
+          - os: macos-latest
+            features: heif,raw,avif-native,turbo,viewer
+          # Windows: libheif only via vcpkg (separate best-effort step below); no pkg-config dav1d.
+          - os: windows-latest
+            features: raw,turbo,viewer
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: spikes/images
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: spikes/images
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-fixtures-images
+          path: fixtures
+      - name: System libs (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake nasm pkg-config time \
+            libheif-dev libheif-plugin-libde265 libheif-plugin-dav1d libdav1d-dev \
+            libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libxcursor-dev libxi-dev \
+            libxrandr-dev libvulkan-dev libfontconfig1-dev xvfb mesa-vulkan-drivers
+      - name: System libs (macOS)
+        if: runner.os == 'macOS'
+        run: brew install libheif dav1d nasm pkg-config
+      - uses: ilammy/setup-nasm@v1
+        if: runner.os == 'Windows'
+      - name: clippy
+        run: cargo clippy --all-targets --features ${{ matrix.features }} -- -D warnings
+      - name: build (release)
+        run: cargo build --release --features ${{ matrix.features }}
+      - name: libheif via vcpkg (Windows, best effort; records how hard bundling is)
+        if: runner.os == 'Windows'
+        id: heifwin
+        continue-on-error: true
+        timeout-minutes: 45
+        run: |
+          start=$(date +%s)
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install libheif:x64-windows-static-md
+          echo "vcpkg libheif install took $(( $(date +%s) - start )) s" | tee -a "$GITHUB_STEP_SUMMARY"
+          VCPKG_ROOT="$VCPKG_INSTALLATION_ROOT" VCPKGRS_TRIPLET=x64-windows-static-md \
+            cargo build --release --features heif,${{ matrix.features }}
+      - name: headless decode bench (imgbench)
+        run: |
+          mkdir -p reports
+          os=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
+          bin=target/release/imgbench; [ "$RUNNER_OS" = Windows ] && bin=$bin.exe
+          "$bin" run ../../fixtures/images --iters 5 --json "reports/imgbench-$os.json"
+          t=target/release/tiles; [ "$RUNNER_OS" = Windows ] && t=$t.exe
+          for ts in 512 1024; do "$t" ../../fixtures/images/photo-24mp.jpg --tile $ts --bench-pyramid | grep '^{' >> "reports/pyramid-$os.jsonl"; done
+      - name: open-to-preview, process level (perf harness, bash)
+        if: runner.os != 'Windows'
+        run: |
+          os=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
+          for d in preview-exif-thumb preview-turbo-dct turbojpeg zune-jpeg; do
+            ../../scripts/perf/run.sh -n 10 -l "CI $RUNNER_OS" -j "reports/perf-$d-$os.json" -- \
+              target/release/imgbench one $d ../../fixtures/images/photo-24mp.jpg --iters 1
+          done
+      - name: open-to-preview, process level (perf harness, PowerShell)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($d in 'preview-exif-thumb','preview-turbo-dct','turbojpeg','zune-jpeg') {
+            ../../scripts/perf/run.ps1 -N 10 -Label "CI Windows" -Json "reports/perf-$d-windows.json" -- `
+              target/release/imgbench.exe one $d ../../fixtures/images/photo-24mp.jpg --iters 1
+          }
+      - name: windowed tiles run (Linux, Xvfb + lavapipe; CPU Vulkan, numbers not representative)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          timeout 180 xvfb-run -a -s '-screen 0 1600x900x24' target/release/tiles \
+            ../../fixtures/images/photo-24mp.jpg --autopan --exit-after 300 --json reports/tiles-window-linux.json
+      - name: windowed tiles run (Windows / macOS desktop session)
+        if: runner.os != 'Linux'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          os=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
+          t=target/release/tiles; [ "$RUNNER_OS" = Windows ] && t=$t.exe
+          "$t" ../../fixtures/images/photo-24mp.jpg --autopan --exit-after 300 --json "reports/tiles-window-$os.json"
+      - name: report summary
+        if: always()
+        run: |
+          {
+            echo "### images reports ($RUNNER_OS)"
+            for f in reports/*; do
+              [ -f "$f" ] || continue
+              echo "<details><summary>$(basename "$f")</summary>"; echo; echo '```json'; cat "$f"; echo '```'; echo "</details>"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: images-reports-${{ matrix.os }}
+          path: spikes/images/reports/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: images-spike-${{ matrix.os }}
+          path: |
+            spikes/images/target/release/imgbench
+            spikes/images/target/release/imgbench.exe
+            spikes/images/target/release/tiles
+            spikes/images/target/release/tiles.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  grid:
+    name: grid · ${{ matrix.os }}
+    needs: media_fixtures
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: spikes/grid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: spikes/grid
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-fixtures-images
+          path: fixtures
+      - name: System libs (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libxcursor-dev libxi-dev \
+            libxrandr-dev libvulkan-dev libfontconfig1-dev xvfb mesa-vulkan-drivers
+      - name: clippy
+        run: cargo clippy --all-targets --features gui -- -D warnings
+      - name: test (layout math)
+        run: cargo test --release --lib
+      - name: build (release)
+        run: cargo build --release --features gui
+      - name: headless layout bench (100k and 1M items)
+        run: |
+          mkdir -p reports
+          os=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
+          b=target/release/layout-bench; [ "$RUNNER_OS" = Windows ] && b=$b.exe
+          "$b" --json "reports/layout-$os.json" > /dev/null
+          "$b" --items 1000000 --json "reports/layout-1m-$os.json" > /dev/null
+      - name: windowed autoscroll (Linux, Xvfb + lavapipe; CPU Vulkan, numbers not representative)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          for mode in justified square; do
+            timeout 180 xvfb-run -a -s '-screen 0 1600x1000x24' target/release/grid --mode $mode \
+              --thumbs-dir ../../fixtures/images --autoscroll --exit-after 600 --json reports/grid-window-linux-$mode.json
+          done
+      - name: windowed autoscroll (Windows / macOS desktop session)
+        if: runner.os != 'Linux'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          os=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
+          g=target/release/grid; [ "$RUNNER_OS" = Windows ] && g=$g.exe
+          "$g" --thumbs-dir ../../fixtures/images --autoscroll --exit-after 600 --json "reports/grid-window-$os.json"
+      - name: report summary
+        if: always()
+        run: |
+          {
+            echo "### grid reports ($RUNNER_OS)"
+            for f in reports/*; do
+              [ -f "$f" ] || continue
+              echo "<details><summary>$(basename "$f")</summary>"; echo; echo '```json'; cat "$f"; echo '```'; echo "</details>"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: grid-reports-${{ matrix.os }}
+          path: spikes/grid/reports/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grid-spike-${{ matrix.os }}
+          path: |
+            spikes/grid/target/release/grid
+            spikes/grid/target/release/grid.exe
+            spikes/grid/target/release/layout-bench
+            spikes/grid/target/release/layout-bench.exe
+          if-no-files-found: error
+          retention-days: 14

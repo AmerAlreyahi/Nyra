@@ -1,0 +1,72 @@
+# Performance: budgets and measurements
+
+Budgets come from PLAN.md §2 (starting targets; change them only with measured evidence and a
+note here). Measurements are appended, never edited away. Every row says **where** it was
+measured: the cloud container has no GPU and shared CPUs, so its numbers are for CPU-side work
+and trends only — budgets are judged on the owner's machines (Windows 11, Ubuntu).
+
+## Budgets (PLAN.md §2)
+
+| Metric | Target (tier 1, mid-range laptop, SSD) | How we measure |
+|---|---|---|
+| Cold start → first painted window | ≤ 300 ms | `scripts/perf/run.{sh,ps1}` on the app with an exit-after-first-frame flag; `PERF first_frame_ms` |
+| Open a 24 MP JPEG → visible | ≤ 150 ms (preview first, full-res after) | `imgbench one <path> photo-24mp.jpg` via the harness; later the app's `PERF open_ms` |
+| Next/previous image (neighbours preloaded) | ≤ 16 ms perceived | app instrumentation (Phase 1) |
+| Video: open → first frame | ≤ 400 ms (local file, hardware decode) | `spikes/mpv-iced` TTFF (Spike A) |
+| Library grid scroll, 100k items | steady at display refresh, no hitches > 2 frames | `grid --autoscroll --exit-after N --json` (Spike C) |
+| Search/filter on 100k items | ≤ 50 ms to first results | Phase 3 query bench |
+| Idle RAM, viewer only | ≤ 80 MB | `run.sh -i 5` / `run.ps1 -IdleSeconds 5` (RSS after 5 s idle) |
+| Idle CPU | ~0 % | OS tools on the owner's machines |
+| Indexing throughput (metadata only) | ≥ 2,000 files/s on SSD | Phase 3 indexer bench |
+| Binary size (without libmpv) | track per release; flag any +2 MB jump | CI artifact sizes |
+
+## Harness
+
+`scripts/perf/run.sh` (Linux/macOS) and `scripts/perf/run.ps1` (Windows) run a binary N times
+(after warm-up runs) and print min / median / p95 / max of:
+
+- `wall_ms` — process start → exit;
+- `rss_mb` — peak RSS / working set (`/usr/bin/time` on Linux/macOS, sampled
+  `PeakWorkingSet64` on Windows);
+- `idle_rss_mb` — with `-i S` / `-IdleSeconds S`: RSS after S seconds, then the process is
+  stopped (idle-RAM budget);
+- any `PERF <key>=<number>` line the binary prints on stdout (in-process timings such as
+  `first_frame_ms`, `open_ms`, `decode_ms`). The spikes print these; the app will too.
+
+```bash
+scripts/perf/run.sh -n 20 -l "<machine, build>" -j out.json -- <binary> [args]
+```
+
+```powershell
+scripts\perf\run.ps1 -N 20 -Label "<machine, build>" -Json out.json -- <binary> [args]
+```
+
+`-j/-Json` writes a JSON summary (date, OS, arch, label, command, metrics) for this file's table.
+
+## Measured
+
+Columns: date · machine · build · metric · number · notes. "Cloud" = **cloud container, CPU
+only**: 4 vCPU Intel Xeon @ 2.1 GHz shared with other agents' builds (load average 4–7), 15 GB
+RAM, Ubuntu 24.04, no GPU, page cache warm. Not representative of a laptop; the owner's runs
+replace these for budget decisions.
+
+| Date | Machine | Build | Metric | Number | Notes |
+|---|---|---|---|---|---|
+| 2026-12-06 | Cloud container, CPU only | spike-images release | 24 MP JPEG (9.6 MB, heavy grain) → EXIF thumbnail visible (160×107) | 6.3 ms in-process; 18.5 ms process wall (median of 10) | ✅ ≤ 150 ms, but only a placeholder-quality preview |
+| 2026-12-06 | Cloud container, CPU only | spike-images release | 24 MP JPEG → screen preview 2160×1440 (libjpeg-turbo DCT 1/2 + resize) | 170 ms min / 173 median in-process; 225 ms process wall median, 69 MB peak RSS | ⚠️ 13 % over budget here; estimate ~90–110 ms on a laptop (unmeasured) |
+| 2026-12-06 | Cloud container, CPU only | spike-images release | 24 MP JPEG full decode to RGBA (libjpeg-turbo / zune-jpeg / image) | 202 / 211 / 290 ms (min of 7); 108 / 109 / 188 MB peak RSS | full-res stage, after the preview |
+| 2026-12-06 | Cloud container, CPU only | spike-images release | 12 MP JPEG (0.6 MB, light grain) full decode, libjpeg-turbo / zune-jpeg | 42 / 49 ms | entropy matters: ~4× faster per pixel than the grainy 24 MP |
+| 2026-12-06 | Cloud container, CPU only | spike-images release | CR3 24 MP → embedded preview decoded (rawler) | 145 ms min | full RAW develop 2.0 s, 0.8 GB |
+| 2026-12-06 | Cloud container, CPU only | spike-images release | 24 MP tile pyramid on CPU (512 px tiles, 5 levels, 129 tiles) | 198–233 ms | can mostly be avoided: upload level 0 straight from the decoded buffer |
+| 2026-12-06 | Cloud container, CPU only | spike-grid release | Justified layout, 100k items, width 1280–3840 | 0.25–0.45 ms (min), 0.33–0.58 ms (median) | square layout 0.11–0.14 ms |
+| 2026-12-06 | Cloud container, CPU only | spike-grid release | Relayout per frame during a window-resize drag, 100k justified | 0.42–0.53 ms | ≪ 16 ms frame budget |
+| 2026-12-06 | Cloud container, CPU only | spike-grid release | Visible-range query, 100k items (1440 px viewport) | 59–79 ns | binary search over rows |
+| 2026-12-06 | Cloud container, CPU only | spike-grid release | Justified layout, **1M** items | 3.2–5.3 ms | f32 y-coords lose precision at 37 M px: use f64 before 1M |
+
+| 2026-12-06 | Cloud container, Xvfb + lavapipe (CPU Vulkan) | spike-grid release | Process start → first frame, 100k grid (procedural thumbs) | 166 / 204 / 211 ms (min / median / max, n=5) | plumbing only; includes 100k layout |
+| 2026-12-06 | Cloud container, Xvfb + lavapipe (CPU Vulkan) | spike-images `tiles` release | Process start → first frame, 24 MP JPEG | 605 / 704 / 794 ms (n=5) | = decode + CPU pyramid + window; the viewer must show a preview first |
+| 2026-12-06 | Cloud container, CPU only | spike-images release | Binary size, stripped: pure-Rust decode stack / + libjpeg-turbo / + rawler | 14.10 / +0.39 / +4.30 MB | rawler trips the +2 MB flag |
+
+GPU-side numbers (frame times while scrolling/zooming, first frame of a real window, idle RAM
+with a real driver) are **pending**: CI windowed runs use software rasterisers (lavapipe/WARP),
+so they only prove the plumbing; the owner's runs (`spikes/*/MANUAL_TEST.md`) fill them in.
