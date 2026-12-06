@@ -29,14 +29,14 @@ Once the GitHub Project board exists (steps in roadmap.md), the board takes over
 
 | What | Status |
 |---|---|
-| **Settings design**: owner choosing between 1 (Calm sheet) and 2 (Twin cards, search in the left card) | canvas "Settings" page |
+| **Settings layout** (ADR 0007, concept 2 chosen): implementing in the app | `crates/lucidra-app/src/view/settings.rs` |
 | **Liquid Glass spike** (port of liquid-rust to iced/wgpu 27) | being built; glass vs flat renders + cost numbers |
 
 ## ⏳ Waiting on the owner
 
 | What | Note |
 |---|---|
-| Pick a Settings concept | after the 5 concepts are on the canvas |
+| Settings search: results in the card, or pop-over? | canvas "Settings" page |
 | Merge PR #50 (design + spikes) | then the shell gets its own PR |
 | Create the "Lucidra Roadmap" board, pin #32 | steps in `docs/roadmap.md` |
 | Apply repo settings | `docs/repo-settings.md` |

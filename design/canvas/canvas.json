@@ -499,6 +499,22 @@
 "h": 900,
 "title": "2b \u00b7 Twin cards + header card",
 "page": "settings"
+},
+"SettingsIdea2-Search-InCard.dc.html": {
+"x": 7600,
+"y": -2900,
+"w": 1440,
+"h": 900,
+"title": "2 \u00b7 search open: results in the card",
+"page": "settings"
+},
+"SettingsIdea2-Search-Popover.dc.html": {
+"x": 9120,
+"y": -2900,
+"w": 1440,
+"h": 900,
+"title": "2 \u00b7 search open: OpenCircle-style pop-over",
+"page": "settings"
 }
 },
 "order": [
@@ -560,7 +576,9 @@
 "SettingsIdea4-FullView.dc.html",
 "SettingsIdea5-Spotlight-Home.dc.html",
 "SettingsIdea5-Spotlight.dc.html",
-"SettingsIdea2b-HeaderCard.dc.html"
+"SettingsIdea2b-HeaderCard.dc.html",
+"SettingsIdea2-Search-InCard.dc.html",
+"SettingsIdea2-Search-Popover.dc.html"
 ],
 "notes": {
 "t1": {
@@ -662,9 +680,9 @@
 "si": {
 "x": 0,
 "y": -3200,
-"text": "New Settings concepts: pick one",
+"text": "Settings: concept 2 chosen (Twin cards, search in the left card)",
 "kind": "title1",
-"maxW": 7520,
+"maxW": 10560,
 "page": "settings"
 }
 },
