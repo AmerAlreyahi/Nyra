@@ -38,6 +38,7 @@ Shell + Settings (commit `4807b45`, CI run [47643597110](https://github.com/Amer
 
 | What | Status |
 |---|---|
+| **Real install + own title bar** (owner's Windows test: console window, window off-screen, bright OS bar): no console, window clamped onto a screen, custom 48 px title bar with snap layouts (ADR 0009), Inno Setup exe + test-signed MSIX + AppImage + dmg (ADR 0004 amendment) | committed on the branch; needs CI green on all three OS and the owner's Windows 11 / Ubuntu run of `docs/manual-tests/shell.md` (snap flyout, drag, resize, installers) |
 | **Settings layout** (ADR 0007, concept 2 chosen): implementing in the app | `crates/lucidra-app/src/view/settings.rs` |
 | **Pro SDLC** (owner's SDLC Kit adopted; CI: `deny`, `msrv`, `typos`, installable `app-build` on every push) | `AGENTS.md` "Pro SDLC for every worker", `.github/workflows/ci.yml`, `deny.toml`, `_typos.toml`, `docs/roadmap.json` |
 | **SIQE refocus plan** (AI engine for Lucidra; trim duplicated features; integration contract) | being written in the SIQE repo + `docs/integrations/siqe.md` |
@@ -54,6 +55,7 @@ Shell + Settings (commit `4807b45`, CI run [47643597110](https://github.com/Amer
 | Approve `docs/roadmap.json` (release-level roadmap, draft) | kit question Q-01 inside it |
 | SDLC Kit rule GIT-01 (no AI attribution) vs this environment's required `Co-Authored-By` trailers | kit hooks left off until you decide (Q-02); details in `AGENTS.md` "Kit adoption" |
 | Milestone numbers vs build order (player before viewer) | Q-03 in `docs/roadmap.json` |
+| Optional: a stable MSIX test certificate, so test MSIX builds are trusted once | repository secrets `MSIX_TEST_PFX` + `MSIX_TEST_PFX_PASSWORD`; PowerShell snippet in ADR 0004 |
 
 ## 📦 How to install a test build
 
@@ -62,11 +64,14 @@ Every push and PR builds the app on Windows, Linux and macOS (CI job `app-build`
 1. GitHub → **Actions** → workflow **CI** → the latest run on the branch (e.g. `claude/sleepy-cannon-e4uhiu`;
    a green check means the gate passed too).
 2. Scroll to **Artifacts** and download yours (needs a GitHub login):
-   - `lucidra-windows-x64` → unzip → `lucidra.exe` (SmartScreen: *More info* → *Run anyway*).
-   - `lucidra-linux-x64` → unzip → `tar -xzf lucidra-linux-x64.tar.gz` → `./lucidra-linux-x64/lucidra`
-     (Ubuntu 22.04+ / glibc 2.35+, Vulkan or OpenGL drivers; libs listed in `README-run.txt`).
-   - `lucidra-macos-arm64` (Apple silicon) → unzip twice → `./lucidra-macos-arm64/lucidra`; first time:
-     System Settings → Privacy & Security → *Open Anyway*.
+   - `lucidra-windows-x64` → unzip → double-click **`Lucidra-Setup-x64.exe`** (per user, no admin;
+     SmartScreen: *More info* → *Run anyway*). Also inside: `Lucidra-x64.msix` (release-format preview:
+     run `Install-Lucidra-MSIX.ps1` once to trust its test certificate) and the portable zip.
+   - `lucidra-linux-x64` → unzip → make **`lucidra-x86_64.AppImage`** executable and double-click it
+     (Ubuntu 22.04+ / glibc 2.35+, Vulkan or OpenGL drivers; libs listed in `README-run.txt`); the
+     tarball is there too.
+   - `lucidra-macos-arm64` (Apple silicon) → unzip → open **`Lucidra-macos-arm64.dmg`** → drag Lucidra to
+     Applications; first time: System Settings → Privacy & Security → *Open Anyway*.
 3. Each archive has `README-run.txt` with the commit it was built from. What to try: `docs/manual-tests/`.
 
 ## ⏭ Next (in order)

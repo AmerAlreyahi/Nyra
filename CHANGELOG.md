@@ -20,3 +20,15 @@ All notable changes to Lucidra are documented here. The format follows
   live right-to-left, reduce motion, density stored); settings, window and sidebar state
   remembered in `settings.toml`; `lucidra --version`.
 - Kit: Lucidra's Iris accent in Daylight and Sapphire; the `sidebar` component.
+- Lucidra's own title bar (ADR 0009): the mark and name, back / forward, search, rounded window
+  buttons (mirrored in Arabic); drag, double-click to maximise, resize from every edge; Windows 11
+  snap layouts on the maximise button, rounded corners; macOS traffic lights over the bar.
+- Installable test builds: Windows `Lucidra-Setup-x64.exe` (per user, Start menu, uninstaller) and
+  a test-signed `Lucidra-x64.msix`; Linux `lucidra-x86_64.AppImage`; macOS `Lucidra.app` in a
+  `.dmg`. App icon (placeholder mark) in the exe, installers and bundles.
+
+### Fixed
+- Windows: no console window opens next to the app (release builds are GUI programs; from a
+  terminal `--version` still prints there).
+- The window opened partly off-screen: it is now clamped onto a monitor's work area, and the first
+  run is centred on the primary monitor at up to 1440 × 900 (90 % of the work area).
