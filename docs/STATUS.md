@@ -8,11 +8,11 @@ Once the GitHub Project board exists (steps in roadmap.md), the board takes over
 
 ## 📦 Latest test build
 
-Audio player (waveform, format line, review fixes) on top of the approved shell (commit `09618c5`, CI run [47665133002](https://github.com/AmerAlreyahi/lucidra/actions/runs/47665133002), all 12 jobs green):
-[Windows x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47665133002/artifacts/15994516681) (Lucidra-Setup-x64.exe, Lucidra-x64.msix + test cert, portable zip) ·
-[Linux x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47665133002/artifacts/15994237350) (AppImage + tarball) ·
-[macOS arm64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47665133002/artifacts/15994132902) (Lucidra.app in a .dmg)
-(unsigned test builds, 14-day retention; what to test: `docs/manual-tests/audio.md`).
+Audio player + image viewer (review and breaker fixes) on the approved shell (commit `5d82dff`, CI run [47671685284](https://github.com/AmerAlreyahi/lucidra/actions/runs/47671685284), all 12 jobs green):
+[Windows x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47671685284/artifacts/15996714563) (Lucidra-Setup-x64.exe, Lucidra-x64.msix + test cert, portable zip) ·
+[Linux x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47671685284/artifacts/15997456403) (AppImage + tarball) ·
+[macOS arm64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47671685284/artifacts/15997033291) (Lucidra.app in a .dmg)
+(unsigned test builds, 14-day retention; what to test: `docs/manual-tests/audio.md` and `docs/manual-tests/image-viewer.md`).
 
 ## ✅ Done
 
