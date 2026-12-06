@@ -229,6 +229,7 @@ pub static EN: Strings = Strings {
     v_missing: "This file was moved or deleted. The others in this folder still open.",
     v_denied: "Lucidra doesn't have permission to read this file.",
     v_too_large: "This image is too large to open.",
+    v_empty: "The file is empty. The others in this folder still open.",
     v_unsupported: "Lucidra can't show .{} files yet",
     v_unsupported_d: "Other photos in this folder still open.",
     v_show_folder: "Show in folder",

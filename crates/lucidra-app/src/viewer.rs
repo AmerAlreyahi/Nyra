@@ -76,7 +76,8 @@ pub enum Done {
         histogram: Option<Histogram>,
     },
     Meta(PathBuf, u64, Meta),
-    Failed(PathBuf, u64, Error),
+    /// A job failed: the open (`Stage::Screen`: header, preview, screen level) or the full level.
+    Failed(PathBuf, u64, Error, Stage),
 }
 
 /// One image the Viewer holds (the current one, a neighbour, or one kept for going back).
@@ -89,11 +90,15 @@ pub struct Slot {
     asked: (u32, u32),
     full_asked: bool,
     flip_asked: bool,
-    /// Its jobs were cancelled: the next request gets a new generation (late results dropped).
+    /// Its jobs were cancelled: results still in flight are dropped, and the next request gets
+    /// a new generation.
     stale: bool,
     pub header: Option<Header>,
     /// The best level on the GPU (what is drawn).
     pub level: Option<Level>,
+    /// The screen level, kept while the full level is drawn: the slot goes back to it when it
+    /// stops being current (review should-fix 6).
+    spare: Option<Level>,
     pub meta: Option<Meta>,
     pub histogram: Option<Histogram>,
     pub alpha: bool,
@@ -101,6 +106,8 @@ pub struct Slot {
 }
 
 impl Slot {
+    /// Its jobs stop (queued ones are skipped, running ones stop between stages, results in
+    /// flight are dropped) and an error is forgotten: the next visit tries again (breaker 8).
     fn cancel(&mut self) {
         for t in [self.ticket.take(), self.full_ticket.take()]
             .into_iter()
@@ -111,10 +118,28 @@ impl Slot {
         self.full_asked = false;
         self.flip_asked = false;
         self.stale = true;
+        self.error = None;
+    }
+
+    /// Not current any more: no full-level job, and the full level gives way to the screen level
+    /// (or to none: the window asks for the screen level again).
+    fn leave_full(&mut self) {
+        if let Some(t) = self.full_ticket.take() {
+            t.cancel();
+        }
+        self.full_asked = false;
+        if self.level.as_ref().is_some_and(|l| l.stage == Stage::Full) {
+            self.level = self.spare.take();
+            self.asked = (0, 0);
+        }
     }
 
     fn bytes(&self) -> usize {
-        self.level.as_ref().map_or(0, Level::bytes)
+        [&self.level, &self.spare]
+            .into_iter()
+            .flatten()
+            .map(Level::bytes)
+            .sum()
     }
 }
 
@@ -195,8 +220,6 @@ pub enum Msg {
     Library,
     ShowInFolder,
     CopyPath,
-    /// The error card's "Show details".
-    Details,
 }
 
 /// What an update asks of the app beyond its task.
@@ -225,8 +248,6 @@ pub struct Viewer {
     last_at: Option<Point>,
     pub over: bool,
     pub menu: bool,
-    /// The error card's details are open.
-    pub details: bool,
     pub zen: bool,
     pub fullscreen: bool,
     window: Option<window::Id>,
@@ -254,7 +275,6 @@ impl Default for Viewer {
             last_at: None,
             over: false,
             menu: false,
-            details: false,
             zen: false,
             fullscreen: false,
             window: None,
@@ -300,10 +320,15 @@ impl Viewer {
         })
     }
 
-    /// The zoom shown (device px per image px), once the size is known.
+    /// The zoom shown (device px per image px), once the size is known (`None` over the error
+    /// card: the zoom is dimmed there).
     pub fn zoom(&self) -> Option<f32> {
         let image = self.turned()?;
-        self.slot()?.level.as_ref()?;
+        let slot = self.slot()?;
+        slot.level.as_ref()?;
+        if slot.error.is_some() {
+            return None;
+        }
         Some(self.view.zoom(image, self.viewport, self.scale))
     }
 
@@ -340,7 +365,6 @@ impl Viewer {
         self.shown = true;
         self.zen = false;
         self.menu = false;
-        self.details = false;
         self.chrome = true;
         self.last_move = Instant::now();
         self.view = zoom::View::default();
@@ -565,7 +589,6 @@ impl Viewer {
                     );
                 }
             }
-            Msg::Details => self.details = !self.details,
             Msg::CopyPath => {
                 if let Some(path) = self.current() {
                     return iced::clipboard::write(path.to_string_lossy().into_owned());
@@ -677,7 +700,6 @@ impl Viewer {
         };
         self.view.set(mode);
         self.menu = false;
-        self.details = false;
         self.want()
     }
 
@@ -715,13 +737,22 @@ impl Viewer {
         }
         let window = self.window();
         let room = self.room();
-        // what left the window: cancelled (queued jobs are skipped, running ones stop)
+        let current = self.current().cloned();
+        // what left the window: cancelled (queued jobs are skipped, running ones stop); the
+        // neighbours keep no full level
         for (path, slot) in self.images.iter_mut() {
             if !window.iter().any(|(p, _)| p == path) {
                 slot.cancel();
             }
+            if current.as_ref() != Some(path) {
+                slot.leave_full();
+            }
         }
-        let current = self.current().cloned();
+        // what left the window holding no pixels is let go (holding → through a big folder
+        // left one empty entry per image, review should-fix 7)
+        self.images
+            .retain(|p, slot| slot.level.is_some() || window.iter().any(|(w, _)| w == p));
+        self.images.reweigh(Slot::bytes);
         let mut jobs = Vec::new();
         for (path, priority) in &window {
             if !self.images.contains(path) {
@@ -794,8 +825,13 @@ impl Viewer {
             return false;
         };
         // (a preview alone says nothing: the screen level is on its way; the full one is never
-        // asked for before it)
-        if level.stage != Stage::Screen || level.width.max(level.height) >= h.width.max(h.height) {
+        // asked for before it; nor when it would give no more pixels than the screen level)
+        let long = level.width.max(level.height);
+        if level.stage != Stage::Screen
+            || slot.error.is_some()
+            || long >= h.width.max(h.height)
+            || long >= media::decode::full_long_side(&h)
+        {
             return false;
         }
         let z = self.view.zoom(image, self.viewport, self.scale);
@@ -843,14 +879,18 @@ impl Viewer {
                         Ok(Step::Full(px)) => {
                             level(&path, generation, Stage::Full, px, flip, false)
                         }
-                        Err(e) => Done::Failed(path.clone(), generation, e),
+                        Err(e) => Done::Failed(path.clone(), generation, e, Stage::Screen),
                     };
                     let _ = to.unbounded_send(done);
                 });
             },
             move || {
-                let _ =
-                    failed_to.unbounded_send(Done::Failed(failed_path, generation, Error::Crashed));
+                let _ = failed_to.unbounded_send(Done::Failed(
+                    failed_path,
+                    generation,
+                    Error::Crashed,
+                    Stage::Screen,
+                ));
             },
         )
     }
@@ -869,14 +909,18 @@ impl Viewer {
                             level(&path, generation, Stage::Full, px, flip, false)
                         }
                         Ok(_) => return,
-                        Err(e) => Done::Failed(path.clone(), generation, e),
+                        Err(e) => Done::Failed(path.clone(), generation, e, Stage::Full),
                     };
                     let _ = to.unbounded_send(done);
                 });
             },
             move || {
-                let _ =
-                    failed_to.unbounded_send(Done::Failed(failed_path, generation, Error::Crashed));
+                let _ = failed_to.unbounded_send(Done::Failed(
+                    failed_path,
+                    generation,
+                    Error::Crashed,
+                    Stage::Full,
+                ));
             },
         )
     }
@@ -934,14 +978,25 @@ impl Viewer {
                     slot.meta = Some(meta);
                 }
             }
-            Done::Failed(path, generation, error) => {
+            Done::Failed(path, generation, error, stage) => {
                 if let Some(slot) = self.live_slot(&path, generation) {
-                    slot.ticket = None;
-                    slot.full_ticket = None;
-                    // a failed full level keeps the screen level (it is still the image)
                     eprintln!("lucidra: {}: {error}", path.display());
-                    if slot.level.is_none() {
-                        slot.error = Some(error);
+                    match stage {
+                        // a failed full level keeps the screen level (it is still the image),
+                        // and is not asked again for this visit
+                        Stage::Full => slot.full_ticket = None,
+                        // the open failed: the card, even over an embedded preview (it is not
+                        // the photo; review should-fix 4); it is not asked again while shown
+                        _ => {
+                            slot.ticket = None;
+                            if slot
+                                .level
+                                .as_ref()
+                                .is_none_or(|l| l.stage == Stage::Preview)
+                            {
+                                slot.error = Some(error);
+                            }
+                        }
                     }
                 }
             }
@@ -1017,18 +1072,28 @@ impl Viewer {
         };
         if better {
             slot.flip_asked = false;
-            slot.level = Some(level);
+            let old = slot.level.replace(level);
+            let now = slot.level.as_ref().expect("just put");
+            // the screen level stays beside the full one (same flip); anything else is let go
+            slot.spare = match (now.stage, old) {
+                (Stage::Full, Some(o)) if o.stage == Stage::Screen && o.flipped == now.flipped => {
+                    Some(o)
+                }
+                (Stage::Full, _) => slot.spare.take().filter(|s| s.flipped == now.flipped),
+                _ => None,
+            };
             let bytes = slot.bytes();
             self.images.set_bytes(path, bytes);
             let _ = self.want();
         }
     }
 
-    /// The slot of `path` if `generation` is still its generation.
+    /// The slot of `path` if `generation` is still its generation and its jobs were not
+    /// cancelled since (a result in flight at the cancel is dropped, breaker 9).
     fn live_slot(&mut self, path: &PathBuf, generation: u64) -> Option<&mut Slot> {
         self.images
             .get_mut(path)
-            .filter(|s| s.generation == generation)
+            .filter(|s| s.generation == generation && !s.stale)
     }
 
     /// A test or a golden: `path` shown with `level` (as if decoded and uploaded), `header`,
@@ -1168,16 +1233,9 @@ fn level(
     }
 }
 
-/// `px` mirrored left to right.
+/// `px` mirrored left to right (in place).
 fn mirror(mut px: media::Rgba) -> media::Rgba {
-    let w = px.width as usize;
-    for row in px.pixels.chunks_exact_mut(w * 4) {
-        for x in 0..w / 2 {
-            for c in 0..4 {
-                row.swap(x * 4 + c, (w - 1 - x) * 4 + c);
-            }
-        }
-    }
+    media::orient::mirror(&mut px.pixels, px.width);
     px
 }
 
@@ -1730,5 +1788,186 @@ mod tests {
         let _ = v.update(Msg::Go(Go::Next), &mut settings::Viewer::default(), false);
         pump(&mut v, &mut rx, |v| decoded(v, &good));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ---- review and breaker findings (docs/reviews/2026-12-06-image-viewer.md) ----
+
+    /// A `stage` level of `w × h` (no pixels uploaded: a test).
+    fn lvl(stage: Stage, w: u32, h: u32) -> Level {
+        Level {
+            stage,
+            handle: Handle::from_rgba(1, 1, vec![0; 4]),
+            width: w,
+            height: h,
+            flipped: false,
+            alloc: None,
+        }
+    }
+
+    /// `n` files that are never read (`/p/0.jpg` …) shown at `index`, with no slot yet.
+    fn listed(n: usize, index: usize) -> Viewer {
+        let mut v = Viewer {
+            viewport: Size::new(1280.0, 800.0),
+            ..Viewer::default()
+        };
+        v.shown = true;
+        v.files = (0..n)
+            .map(|i| PathBuf::from(format!("/p/{i}.jpg")))
+            .collect();
+        v.index = index;
+        v
+    }
+
+    fn generation(v: &Viewer, p: &Path) -> u64 {
+        v.images.peek(&p.to_path_buf()).unwrap().generation
+    }
+
+    #[test]
+    fn s4_a_failed_open_after_the_preview_shows_the_card_and_is_not_retried() {
+        let _one = serial();
+        let mut v = listed(1, 0);
+        let p = PathBuf::from("/p/0.jpg");
+        let _ = v.want();
+        let g = generation(&v, &p);
+        feed(&mut v, Done::Header(p.clone(), g, header(4000, 3000)));
+        v.allocated(&p, g, lvl(Stage::Preview, 160, 120));
+        assert!(v.zoom().is_some());
+        feed(
+            &mut v,
+            Done::Failed(p.clone(), g, Error::Damaged("x".into()), Stage::Screen),
+        );
+        assert_eq!(v.slot().unwrap().error, Some(Error::Damaged("x".into())));
+        assert_eq!(v.zoom(), None, "the zoom is dimmed over the card");
+        // the next resize, zoom or step asks for nothing again
+        let _ = v.update(
+            Msg::Viewport(Size::new(1000.0, 700.0)),
+            &mut settings::Viewer::default(),
+            false,
+        );
+        assert!(v.slot().unwrap().ticket.is_none(), "not retried");
+        // a preview that lands after the failure does not hide the card either
+        v.allocated(&p, g, lvl(Stage::Preview, 160, 120));
+        assert!(v.slot().unwrap().error.is_some() && v.zoom().is_none());
+    }
+
+    #[test]
+    fn s4_a_failed_full_level_keeps_the_screen_level() {
+        let _one = serial();
+        let mut v = shown(1, 0);
+        let p = PathBuf::from("/p/0.jpg");
+        let g = generation(&v, &p);
+        feed(
+            &mut v,
+            Done::Failed(p.clone(), g, Error::TooLarge, Stage::Full),
+        );
+        assert!(v.slot().unwrap().error.is_none());
+        assert_eq!(
+            v.slot().unwrap().level.as_ref().unwrap().stage,
+            Stage::Screen
+        );
+    }
+
+    #[test]
+    fn s7_entries_with_no_pixels_leave_with_the_window() {
+        let _one = serial();
+        let mut v = listed(200, 0);
+        let mut s = settings::Viewer::default();
+        let _ = v.want();
+        for _ in 0..199 {
+            let _ = v.update(Msg::Go(Go::Next), &mut s, false);
+        }
+        // the window (199, 198, 197) and nothing else: no level arrived for any of them
+        assert!(
+            v.images.len() <= 2 * NEIGHBOURS + 1,
+            "{} entries",
+            v.images.len()
+        );
+    }
+
+    #[test]
+    fn breaker8_an_error_is_tried_again_on_a_later_visit() {
+        let _one = serial();
+        let mut v = listed(10, 0);
+        let p = PathBuf::from("/p/0.jpg");
+        let _ = v.want();
+        let g = generation(&v, &p);
+        feed(
+            &mut v,
+            Done::Failed(p.clone(), g, Error::Empty, Stage::Screen),
+        );
+        assert_eq!(v.slot().unwrap().error, Some(Error::Empty));
+        let mut s = settings::Viewer::default();
+        let _ = v.update(Msg::Go(Go::Last), &mut s, false);
+        let _ = v.update(Msg::Go(Go::First), &mut s, false);
+        let slot = v.slot().unwrap();
+        assert!(slot.error.is_none(), "the card is not permanent");
+        assert!(slot.ticket.is_some(), "read again");
+    }
+
+    #[test]
+    fn breaker9_a_result_in_flight_at_the_cancel_is_dropped() {
+        let _one = serial();
+        let mut v = shown(10, 0);
+        let p = PathBuf::from("/p/0.jpg");
+        let g = generation(&v, &p);
+        // it leaves the window while its full level is decoding
+        let mut s = settings::Viewer::default();
+        let _ = v.update(Msg::Go(Go::Last), &mut s, false);
+        feed(
+            &mut v,
+            Done::Level {
+                path: p.clone(),
+                generation: g,
+                level: lvl(Stage::Full, 4000, 3000),
+                alpha: None,
+                histogram: None,
+            },
+        );
+        let kept = v.images.peek(&p).expect("kept for going back");
+        assert_eq!(kept.level.as_ref().unwrap().stage, Stage::Screen, "dropped");
+    }
+
+    #[test]
+    fn s6_the_full_level_gives_way_to_the_screen_level_when_not_current() {
+        let _one = serial();
+        let mut v = shown(3, 0);
+        let p = PathBuf::from("/p/0.jpg");
+        let g = generation(&v, &p);
+        v.allocated(&p, g, lvl(Stage::Full, 4000, 3000));
+        assert_eq!(v.slot().unwrap().level.as_ref().unwrap().stage, Stage::Full);
+        let _ = v.update(Msg::Go(Go::Next), &mut settings::Viewer::default(), false);
+        let back = v.images.peek(&p).unwrap();
+        assert_eq!(back.level.as_ref().unwrap().stage, Stage::Screen);
+        assert_eq!(
+            back.bytes(),
+            40 * 30 * 4,
+            "the full level's pixels are let go"
+        );
+    }
+
+    #[test]
+    fn breaker4_no_full_decode_that_gives_the_screen_level_again() {
+        let _one = serial();
+        // a 20000 × 10000 PNG: the full level is 8192 wide; a screen level that wide is all
+        let mut v = Viewer {
+            viewport: Size::new(1280.0, 800.0),
+            ..Viewer::default()
+        };
+        v.show_decoded(
+            vec![PathBuf::from("/p/0.png")],
+            0,
+            Header {
+                format: Format::Png,
+                ..header(20_000, 10_000)
+            },
+            (8192, 4096, vec![0; 4]),
+            None,
+        );
+        let _ = v.update(
+            Msg::Key(Key::Actual),
+            &mut settings::Viewer::default(),
+            false,
+        );
+        assert!(!v.needs_full());
     }
 }

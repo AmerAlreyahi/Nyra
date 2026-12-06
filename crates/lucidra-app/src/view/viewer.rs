@@ -49,7 +49,9 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         false => Stage::Theme,
     };
     let docked = settings.info && settings.docked && !vw.files.is_empty();
-    let panel_room = info::WIDTH + 2.0 * layout::GUTTER;
+    // (the window's edge to the panel's far side: the edge button keeps its own inset from there,
+    // as in the design: 16 px clear of the panel, review nit)
+    let panel_room = info::WIDTH + layout::GUTTER;
     // the photo's area as its stage widget last reported it (beside a docked panel: narrower)
     let area = vw.viewport;
     let mut layers: Vec<Element<'a, Message>> = vec![media::stage(stage_kind, Space::new())];
@@ -69,7 +71,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     match slot {
         Some(slot) if slot.error.is_some() => {
             let e = slot.error.as_ref().expect("checked");
-            area_layers.push(container(error(e, state, s)).center(Fill).into());
+            area_layers.push(container(error(e, s)).center(Fill).into());
         }
         Some(slot) if slot.level.is_some() => {
             let level = slot.level.as_ref().expect("checked");
@@ -436,7 +438,7 @@ fn sides<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
 }
 
 /// The error card on the stage (design `viewer/error`).
-fn error<'a>(e: &Error, state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+fn error<'a>(e: &Error, s: &'static Strings) -> Element<'a, Message> {
     let (headline, hint) = match e {
         Error::Unsupported(ext) => (
             i18n::fmt(s.v_unsupported, &[&ext]),
@@ -445,6 +447,7 @@ fn error<'a>(e: &Error, state: &'a State, s: &'static Strings) -> Element<'a, Me
         Error::Missing => (s.v_cant_open.to_string(), s.v_missing.to_string()),
         Error::Denied => (s.v_cant_open.to_string(), s.v_denied.to_string()),
         Error::TooLarge => (s.v_cant_open.to_string(), s.v_too_large.to_string()),
+        Error::Empty => (s.v_cant_open.to_string(), s.v_empty.to_string()),
         _ => (s.v_cant_open.to_string(), s.v_damaged.to_string()),
     };
     let reveal = !matches!(e, Error::Missing);
@@ -452,11 +455,11 @@ fn error<'a>(e: &Error, state: &'a State, s: &'static Strings) -> Element<'a, Me
         headline,
         hint,
         // the design's card: the cause in words, no "Show details" (the decoder's words go to
-        // the log)
+        // the log; with no detail the card has no details button, so this is never sent)
         detail: String::new(),
         width: CARD_W,
-        open: state.viewer.details,
-        on_details: vm(Msg::Details),
+        open: false,
+        on_details: vm(Msg::MenuClose),
         fix: reveal.then_some((s.v_show_folder, vm(Msg::ShowInFolder))),
         retry: None,
         words: error_card::Words {
