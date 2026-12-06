@@ -1,3 +1,7 @@
+> **Owner decision (2026-12-06):** none of the three logos. The owner will make the logo separately
+> (with Gemini). Logo A stays only as a placeholder in renders until the real logo arrives.
+> Accent: Iris stays the working accent until the owner says otherwise.
+
 # Lucidra brand proposals: accent colour and logo
 
 Status: **proposals for the owner to choose from** (PLAN §16, design quality bar). Until the
