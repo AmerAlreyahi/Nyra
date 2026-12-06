@@ -7,4 +7,37 @@ license = "GPL-3.0-or-later AND MIT"
 rust-version.workspace = true
 publish = false
 
+[features]
+# The headless renderer (`testing::render_png`, goldens, the gallery). On for the kit's own tests
+# (dev-dependency on itself below) and as a dev-dependency of other crates; the app binary never
+# ships it.
+testing = ["dep:iced_tiny_skia", "dep:iced_runtime", "dep:tiny-skia"]
+
 [dependencies]
+# ADR 0001: iced 0.14 (stock crates.io, no patches) with wgpu, tiny-skia as its fallback renderer.
+iced = { version = "0.14", default-features = false, features = [
+    "wgpu", # the app's renderer (D3D12 / Vulkan / Metal / GL)
+    "tiny-skia", # the fallback renderer, and the goldens' CPU renderer (ADR 0001)
+    "x11",
+    "wayland",
+    "thread-pool", # iced's executor without tokio
+    "canvas", # spinner, progress ring, dotted rules
+    "image-without-codecs", # `image::Handle::from_rgba` (thumbs); decoding lives in lucidra-media
+    "advanced", # custom widgets (`iced::advanced`) and the font system
+    "linux-theme-detection", # System theme follows the OS on Linux
+] }
+# Decodes the bundled logo/tone PNGs and writes goldens (pure Rust; already in iced's tree via
+# `image`/`resvg` paths on most builds; MIT OR Apache-2.0).
+png = "0.18"
+# testing: the CPU renderer drawn into a pixmap headlessly (the versions iced already builds).
+iced_tiny_skia = { version = "0.14", optional = true }
+iced_runtime = { version = "0.14", optional = true }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"], optional = true }
+
+[dev-dependencies]
+# The kit's own tests and examples use the headless renderer.
+lucidra-kit = { path = ".", features = ["testing"] }
+
+[[example]]
+name = "gallery"
+required-features = ["testing"]
