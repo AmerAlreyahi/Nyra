@@ -168,19 +168,29 @@ fn text_sheet() {
 #[test]
 fn icon_sheet() {
     use super::super::icon::{Icon, icon};
+    // Lucidra: a row holds `PER_ROW` icons in `Icon::ALL` order (the sheet grew past 150).
+    const PER_ROW: usize = 12;
+    const STATES: [&str; 13] = [
+        "1-12", "13-24", "25-36", "37-48", "49-60", "61-72", "73-84", "85-96", "97-108", "109-120",
+        "121-132", "133-144", "145-156",
+    ];
+    assert!(
+        Icon::ALL.len() <= PER_ROW * STATES.len(),
+        "add a state name"
+    );
     let mut rows = Vec::new();
-    for i in Icon::ALL {
+    for (n, chunk) in Icon::ALL.chunks(PER_ROW).enumerate() {
         for px in [14.0, 16.0] {
-            let state = match px == 14.0 {
-                true => "14 px",
-                false => "16 px",
-            };
-            rows.push(row(state, Act::Rest, move |_| {
-                icon(i, px).color(c().text).into()
+            let chunk = chunk.to_vec();
+            rows.push(row(STATES[n], Act::Rest, move |_| {
+                let glyphs = chunk
+                    .iter()
+                    .map(|&i| container(icon(i, px).color(c().text)).center_x(24).into());
+                iced::widget::Row::with_children(glyphs).into()
             }));
         }
     }
-    sheet("icon", Size::new(80.0, 36.0), &rows);
+    sheet("icon", Size::new(320.0, 36.0), &rows);
 }
 
 #[test]
@@ -1891,4 +1901,114 @@ fn search_card_sheet() {
         )
     })];
     sheet("search_card", Size::new(420.0, 190.0), &rows);
+}
+
+/// Lucidra's media surfaces (`media`): stages, scrims, the card over media, the glass pill, the
+/// selection ring, the primary button, the Player's dark chrome, over generated photos.
+#[test]
+fn media_sheet() {
+    use super::super::icon::Icon;
+    use super::super::media::{self, Stage};
+    use super::super::tokens::media as m;
+    use super::mock::{self, Scene};
+    const W: f32 = 300.0;
+    const H: f32 = 200.0;
+    fn photo(scene: Scene, seed: u64) -> Element<'static, ()> {
+        let px = |v: f32| (v * 2.0) as u32;
+        media::cover(mock::handle(scene, px(W), px(H), seed))
+    }
+    fn label(ar: bool) -> Element<'static, ()> {
+        text::text(
+            Role::ROW_TITLE,
+            s(ar, "IMG_2041.HEIC  3 / 128", "رحلة العقبة.jpg  3 / 128"),
+        )
+        .color(m::ON_GLASS)
+        .into()
+    }
+    fn on_card(ar: bool) -> Element<'static, ()> {
+        media::card(
+            dir::row(vec![
+                media::primary_button(Icon::Play, Some(())),
+                text::text(
+                    Role::ROW_TITLE,
+                    s(ar, "Episode 3 · The Pass", "الحلقة 3 · الممر"),
+                )
+                .color(c().text)
+                .into(),
+            ])
+            .spacing(10)
+            .align_y(iced::Center),
+        )
+        .padding(8)
+        .into()
+    }
+    use super::super::{dir, text};
+    let rows = vec![
+        row("stage theme", Act::Rest, |_| {
+            media::stage(
+                Stage::Theme,
+                container(photo(Scene::Portrait, 3)).width(90).height(H),
+            )
+        }),
+        row("stage checker", Act::Rest, |_| {
+            media::stage(Stage::Checker, iced::widget::Space::new())
+        }),
+        row("scrims", Act::Rest, |_| {
+            media::scrims(photo(Scene::Mountains, 1), true, true)
+        }),
+        row("card over photo", Act::Rest, |ar| {
+            iced::widget::stack![
+                media::scrims(photo(Scene::Mountains, 1), false, true),
+                container(on_card(ar))
+                    .center_x(Fill)
+                    .align_bottom(Fill)
+                    .padding(12),
+            ]
+            .into()
+        }),
+        row("glass pill", Act::Rest, |ar| {
+            iced::widget::stack![
+                media::scrims(photo(Scene::Beach, 2), true, false),
+                container(media::glass_pill(label(ar)))
+                    .center_x(Fill)
+                    .padding(12),
+            ]
+            .into()
+        }),
+        row("select ring", Act::Rest, |_| {
+            media::select_ring(
+                container(photo(Scene::Sunset, 4))
+                    .width(120)
+                    .height(80)
+                    .clip(true)
+                    .style(|_| {
+                        container::Style::default()
+                            .border(iced::Border::default().rounded(m::TILE_RADIUS))
+                    }),
+            )
+        }),
+        row("primary", Act::Rest, |_| {
+            dir::row(vec![
+                media::primary_button(Icon::Play, Some(())),
+                media::primary_button(Icon::Pause, Some(())),
+                media::primary_button(Icon::Play, None),
+            ])
+            .spacing(12)
+            .into()
+        }),
+        row("primary hover", Act::Hover, |_| {
+            media::primary_button(Icon::Pause, Some(()))
+        }),
+        row("chrome dark", Act::Rest, |ar| {
+            iced::widget::stack![
+                media::stage(Stage::Video, photo(Scene::CityNight, 5)),
+                container(media::chrome_dark(|| on_card(ar)))
+                    .center_x(Fill)
+                    .align_bottom(Fill)
+                    .padding(12),
+            ]
+            .into()
+        }),
+    ];
+    sheet("media", Size::new(W, H), &rows);
 }

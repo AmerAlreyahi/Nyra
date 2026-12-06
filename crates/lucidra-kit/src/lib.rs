@@ -34,6 +34,7 @@ pub mod icon_button;
 pub mod key_hint;
 pub mod keycap;
 pub mod logo;
+pub mod media;
 pub mod modal;
 pub mod nav_card;
 pub mod option_bar;

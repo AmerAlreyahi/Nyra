@@ -27,6 +27,7 @@
 //! .unwrap();
 //! ```
 pub mod golden;
+pub mod mock;
 pub mod shot;
 
 #[cfg(test)]
@@ -112,8 +113,20 @@ pub fn render_rgba<'a, Message: 'a>(
     theme: ThemeId,
     direction: Direction,
 ) -> (u32, u32, Vec<u8>) {
+    render_rgba_in(view, logical_size, scale, theme.theme(), direction)
+}
+
+/// [`render_rgba`] in any kit `Theme` (a design render with a proposed accent: a copy of
+/// Daylight or Sapphire with other accent colours, `&'static`).
+pub fn render_rgba_in<'a, Message: 'a>(
+    view: impl FnOnce() -> Element<'a, Message>,
+    logical_size: Size,
+    scale: f32,
+    theme: &'static Theme,
+    direction: Direction,
+) -> (u32, u32, Vec<u8>) {
     let before = themes::current();
-    themes::set(theme.theme());
+    themes::set(theme);
     let _dir = super::dir::scope(direction.is_rtl());
     let (w, h) = (
         (logical_size.width * scale).round() as u32,

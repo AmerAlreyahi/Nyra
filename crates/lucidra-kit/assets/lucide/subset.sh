@@ -1,5 +1,7 @@
 #!/bin/sh
-# Rebuilds lucide-subset.ttf: only the Lucide icons OpenCircle uses (ISC, see LICENSE).
+# Rebuilds lucide-subset.ttf: only the Lucide icons the kit uses (ISC, see LICENSE).
+# Lucidra: `LUCIDE_TTF=<path>` uses a local lucide.ttf instead of unpkg (e.g. from
+# `npm pack lucide-static@0.469.0` -> package/font/lucide.ttf).
 # To add an icon: look up its code in the font's info.json (e.g. "copy" -> \e0a2),
 # add it below with a comment, run this script, commit the new .ttf.
 # Needs uv (or: pip install fonttools, then call pyftsubset directly).
@@ -8,7 +10,11 @@ cd "$(dirname "$0")"
 VERSION=0.469.0
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-curl -sfL "https://unpkg.com/lucide-static@$VERSION/font/lucide.ttf" -o "$tmp/lucide.ttf"
+if [ -n "${LUCIDE_TTF:-}" ]; then
+  cp "$LUCIDE_TTF" "$tmp/lucide.ttf"
+else
+  curl -sfL "https://unpkg.com/lucide-static@$VERSION/font/lucide.ttf" -o "$tmp/lucide.ttf"
+fi
 ICONS=$(printf '%s,' \
   U+E0A2 `# copy` \
   U+E0B6 `# download` \
@@ -117,6 +123,73 @@ ICONS=$(printf '%s,' \
   U+E1AB `# volume-x (recording bar: PC sound off)` \
   U+E044 `# aperture (Capture: the Settings page, the bar button)` \
   U+E116 `# maximize-2 (Settings preview: show bigger)` \
+  U+E162 `# skip-back (Lucidra: previous item)` \
+  U+E163 `# skip-forward (Lucidra: next item)` \
+  U+E3EC `# step-back (Lucidra: frame back)` \
+  U+E3ED `# step-forward (Lucidra: frame forward)` \
+  U+E14A `# rewind (Lucidra: seek back)` \
+  U+E0C1 `# fast-forward (Lucidra: seek forward)` \
+  U+E14C `# rotate-cw (Lucidra: rotate, seek +10 s)` \
+  U+E1A8 `# volume (Lucidra: volume 0)` \
+  U+E1A9 `# volume-1 (Lucidra: volume low)` \
+  U+E3A7 `# captions (Lucidra: subtitles)` \
+  U+E5C5 `# captions-off (Lucidra: subtitles off)` \
+  U+E115 `# maximize (Lucidra: fullscreen)` \
+  U+E11D `# minimize (Lucidra: exit fullscreen)` \
+  U+E1BE `# gauge (Lucidra: speed)` \
+  U+E149 `# repeat (Lucidra: loop)` \
+  U+E1FC `# repeat-1 (Lucidra: repeat one)` \
+  U+E161 `# shuffle (Lucidra)` \
+  U+E2DF `# list-music (Lucidra: queue)` \
+  U+E2E1 `# list-video (Lucidra: playlist)` \
+  U+E064 `# bookmark (Lucidra: chapters)` \
+  U+E0F5 `# heart (Lucidra: favourite)` \
+  U+E072 `# chevron-left (Lucidra: previous, breadcrumbs)` \
+  U+E073 `# chevron-right (Lucidra: next, breadcrumbs)` \
+  U+E1B6 `# zoom-out (Lucidra)` \
+  U+E256 `# scan (Lucidra: zoom to fit)` \
+  U+E361 `# flip-horizontal-2 (Lucidra)` \
+  U+E363 `# flip-vertical-2 (Lucidra)` \
+  U+E503 `# grid-2x2 (Lucidra: compare 4-up)` \
+  U+E107 `# link (Lucidra: compare sync)` \
+  U+E4B2 `# presentation (Lucidra: slideshow)` \
+  U+E44F `# wallpaper (Lucidra)` \
+  U+E5C8 `# images (Lucidra: library photos)` \
+  U+E0D4 `# film (Lucidra: videos)` \
+  U+E0DC `# folder (Lucidra)` \
+  U+E0DE `# folder-plus (Lucidra: add folder)` \
+  U+E03B `# album (Lucidra: albums)` \
+  U+E105 `# library (Lucidra)` \
+  U+E067 `# calendar (Lucidra: timeline, dates)` \
+  U+E08B `# clock (Lucidra: recent)` \
+  U+E1F4 `# history (Lucidra: continue watching)` \
+  U+E498 `# disc-3 (Lucidra: music albums)` \
+  U+E299 `# sliders-horizontal (Lucidra: filters)` \
+  U+E0D5 `# filter (Lucidra: funnel; renamed funnel after 0.469.0)` \
+  U+E464 `# list-filter (Lucidra: smart album)` \
+  U+E114 `# map-pin (Lucidra: location)` \
+  U+E113 `# map (Lucidra)` \
+  U+E225 `# circle-check (Lucidra: selected)` \
+  U+E0F0 `# hard-drive (Lucidra: drives)` \
+  U+E461 `# unplug (Lucidra: offline drive)` \
+  U+E156 `# server (Lucidra: sources)` \
+  U+E08C `# cloud (Lucidra: sources)` \
+  U+E091 `# cloud-off (Lucidra: source offline)` \
+  U+E0BF `# eye-off (Lucidra: hidden)` \
+  U+E380 `# arrow-up-down (Lucidra: sort)` \
+  U+E06F `# chart-pie (Lucidra: storage)` \
+  U+E09E `# command (Lucidra: shortcuts)` \
+  U+E19D `# upload (Lucidra)` \
+  U+E10E `# lock (Lucidra: privacy)` \
+  U+E0F8 `# house (Lucidra: home)` \
+  U+E52D `# layers (Lucidra: stacks)` \
+  U+E166 `# smartphone (Lucidra: device source)` \
+  U+E194 `# tv (Lucidra: Jellyfin, shows)` \
+  U+E06A `# cast (Lucidra)` \
+  U+E29A `# clapperboard (Lucidra: movies)` \
+  U+E192 `# triangle-alert (Lucidra: warnings)` \
+  U+E1D6 `# hand (Lucidra: pan)` \
+  U+E045 `# archive (Lucidra: trash/archive)` \
 )
 uvx --from fonttools pyftsubset "$tmp/lucide.ttf" --unicodes="${ICONS%,}" \
   --output-file=lucide-subset.ttf --no-hinting --layout-features='' --name-IDs='*'

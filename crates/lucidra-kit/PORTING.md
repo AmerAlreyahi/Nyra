@@ -133,7 +133,33 @@ cargo run -p lucidra-kit --example gallery --features testing
 It has theme and direction toggles. With no display, render the same view headlessly with
 `-- --png <dir>`.
 
+## Lucidra additions
+
+- **Icons:** the subset font now holds 174 Lucide 0.469.0 glyphs (media transport, viewer,
+  library, sources; `subset.sh`, rebuilt from `npm pack lucide-static@0.469.0` with
+  `LUCIDE_TTF=<path> sh subset.sh`; the 107 earlier glyphs are byte-identical). `Icon` has 155
+  variants (`Icon::ALL` is public); `directed()` also swaps `ChevronLeft`/`ChevronRight`.
+  Lucide 0.469.0 has no `funnel`: `Icon::Filter` is the older `filter`. The icon sheet is now a
+  grid, 12 icons a row.
+- **`media`** (spec §3.4, §9): `stage` (Theme / Black / Grey / Checker / Video), `checker`,
+  `scrim_top` / `scrim_bottom` / `scrims` (linear gradients, no shadow), `card` and `card_edge`
+  (floating card over media), `select_ring`, `glass_pill`, `primary_button` (44 px, 20 px
+  glyph), `cover` / `contain` / `clip`, and `themed` / `chrome_dark` (a subtree built, laid out
+  and drawn in another theme, overlays included: the Player's always-dark chrome). Tokens:
+  `tokens::media`.
+- **`testing::mock`**: generated placeholder photos (`Scene`: Sunset, Mountains, CityNight,
+  Portrait, Dunes, Beach, Abstract) as RGBA or a cached `image::Handle`, deterministic by seed.
+- **`testing::render_rgba_in`**: `render_rgba` in any `&'static Theme` (design renders with a
+  proposed accent).
+
 ## Known gaps
+
+- **No group fade.** iced 0.14 has no subtree opacity, so spec §4.7's `fade::scoped(alpha, ..)`
+  is not built: it needs every kit style closure to read a fade factor. Static design renders
+  show chrome either fully shown or hidden.
+- **Image clipping on tiny-skia.** `container::clip(true)` only narrows the viewport, which the
+  image widget ignores: a `ContentFit::Cover` image spills over its neighbours. Use
+  `media::cover` / `media::clip` (a layer of the widget's bounds).
 
 - **Stock text stack, RTL:** OpenCircle patched cosmic-text (a wrapped line broke only inside
   a one-direction run) and iced_graphics (a one-line RTL text with an alignment was placed

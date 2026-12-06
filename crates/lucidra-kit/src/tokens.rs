@@ -467,6 +467,55 @@ pub mod widget_e {
 }
 // === end widgets style E ===
 
+/// Lucidra's media tokens: chrome over arbitrary photos and video
+/// (`docs/design/README.md` §3.4 "NEW media tokens", §4.5, §5.1, §8.2, §9). The theme-dependent
+/// ones (the image stage, the card edge over media) are read through `media::`.
+pub mod media {
+    use iced::Color;
+
+    /// Player letterbox in both themes (§3.4 `STAGE_VIDEO`): video is mastered for black.
+    pub const STAGE_VIDEO: Color = Color::BLACK;
+    /// The Viewer's user stage options besides Theme (§3.4 `STAGE_IMAGE`): Black, Grey.
+    pub const STAGE_BLACK: Color = Color::BLACK;
+    pub const STAGE_GREY: Color = Color::from_rgb8(0x80, 0x80, 0x80);
+    /// The transparency checker's two squares and their side (§3.3 `CHECKER`, §3.4).
+    pub const CHECKER: (Color, Color) = (
+        Color::from_rgb8(0xf4, 0xf4, 0xf5),
+        Color::from_rgb8(0xd4, 0xd4, 0xd8),
+    );
+    pub const CHECKER_SQUARE: f32 = 16.0;
+    /// The scrims' colour at full strength (black; §3.4 `SCRIM_TOP` / `SCRIM_BOTTOM`).
+    pub const SCRIM: Color = Color::BLACK;
+    /// `SCRIM_TOP`: 40 % black at the top edge to clear at 112 px.
+    pub const SCRIM_TOP_ALPHA: f32 = 0.40;
+    pub const SCRIM_TOP_H: f32 = 112.0;
+    /// `SCRIM_BOTTOM`: clear to 45 % black at the bottom edge, 176 px tall.
+    pub const SCRIM_BOTTOM_ALPHA: f32 = 0.45;
+    pub const SCRIM_BOTTOM_H: f32 = 176.0;
+    /// `CARD_EDGE` on light themes (Daylight): a floating card's 1 px edge over media (dark
+    /// themes use `rim`).
+    pub const CARD_EDGE_LIGHT: Color = Color::from_rgba8(15, 23, 42, 0.18);
+    /// `SELECT_RING` (§8.2): a 2 px `accent` ring outside a 2 px `widget` gap, round a tile of
+    /// `TILE_RADIUS` (the ring's radius is the tile's + 4).
+    pub const SELECT_RING: f32 = 2.0;
+    pub const SELECT_GAP: f32 = 2.0;
+    pub const TILE_RADIUS: f32 = 6.0;
+    /// `CONTROL_PRIMARY` (§4.5): the round play / pause button, with an `ICON_PRIMARY` glyph
+    /// (§5.1: 20 px, also the Viewer's previous / next).
+    pub const CONTROL_PRIMARY: f32 = 44.0;
+    pub const ICON_PRIMARY: f32 = 20.0;
+    /// A floating card over media: radius 18 (§4.6 level 2).
+    pub const CARD_RADIUS: f32 = 18.0;
+    /// `SUBTITLE` (§3.4): white text, a 2 px outline of 85 % black, no box (mpv's defaults).
+    pub const SUBTITLE: Color = Color::WHITE;
+    pub const SUBTITLE_OUTLINE: Color = Color::from_rgba8(0, 0, 0, 0.85);
+    pub const SUBTITLE_OUTLINE_W: f32 = 2.0;
+    /// Text on `fixed::GLASS` over media (the title pill, badges: §9.3).
+    pub const ON_GLASS: Color = Color::WHITE;
+    /// The title pill on `GLASS` over media: padding [6, 10] (§9.3).
+    pub const GLASS_PAD: [f32; 2] = [6.0, 10.0];
+}
+
 #[cfg(test)]
 mod tests {
     use super::fixed::*;
