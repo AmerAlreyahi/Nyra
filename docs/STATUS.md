@@ -36,7 +36,6 @@ Once the GitHub Project board exists (steps in roadmap.md), the board takes over
 
 | What | Note |
 |---|---|
-| Settings search: results in the card, or pop-over? | canvas "Settings" page |
 | Merge PR #50 (design + spikes) | then the shell gets its own PR |
 | Create the "Lucidra Roadmap" board, pin #32 | steps in `docs/roadmap.md` |
 | Apply repo settings | `docs/repo-settings.md` |

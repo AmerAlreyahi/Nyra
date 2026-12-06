@@ -20,5 +20,5 @@ mirroring the main window:
 
 Search results (OpenCircle behaviour: match highlighted, page shown, Enter opens, ↑↓ move, Esc
 clears): two drawn options — results in the left card replacing the page list, or an
-OpenCircle-style pop-over under the field. Owner to confirm which; default to the pop-over
-(identical to OpenCircle) if no preference.
+OpenCircle-style pop-over under the field. The owner approved the design on 2026-12-06; the **pop-over** (identical to OpenCircle) is
+implemented. The in-card variant stays on the canvas as the alternative.
