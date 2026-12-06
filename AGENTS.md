@@ -114,6 +114,19 @@ Conflicts kept open for the owner (not enabled, see `docs/STATUS.md` "Waiting on
 4. **`sdlc tracker sync`** would create board cards from `docs/roadmap.json` next to the 51 existing
    issues: don't run it until the owner picks one source for the board.
 
+## Design fidelity (owner, 2026-12-06): "everything exactly like the design"
+
+- The approved designs are the reference (kit rules UI-01, ARC-07): the canvas mockups in
+  `design/canvas/` (approved screens and decisions in `docs/decisions/`) and the kit renders in
+  `design/screens/`. Copy layout, spacing, sizes, element order, states, copy text and behaviour
+  exactly. Do not invent elements or styles.
+- Before reporting a UI change done, put the new goldens next to the design renders and compare
+  element by element; fix every mismatch. Render a canvas board with
+  `node <scratchpad>/shots/shoot.js <canvas project dir> <out dir> <BoardName>` (Playwright).
+- Where the design is silent, impossible yet, or conflicts with a rule (performance, a11y), keep
+  it minimal and list each difference with its reason in the PR and the feature spec. The owner
+  approves differences; an unlisted difference is a bug.
+
 ## Where artifacts live (PLAN.md §15.3) — nothing lives only in a chat or a session
 
 | Artifact | Where |
