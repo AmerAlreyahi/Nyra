@@ -75,7 +75,6 @@ def main():
     for name, (w, h) in {
         "StoreLogo.png": (50, 50),
         "Square44x44Logo.png": (44, 44),
-        "Square44x44Logo.targetsize-256.png": (256, 256),
         "Square150x150Logo.png": (150, 150),
         "Wide310x150Logo.png": (310, 150),
     }.items():

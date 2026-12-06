@@ -126,6 +126,10 @@ jobs:
   # install"). Unsigned, not a release: no tags, no publishing. Download: Actions → this run →
   # Artifacts (kept 14 days). How to run each: README-run.txt inside.
   app-build:
+    # Installable TEST builds, never published (AGENTS.md rule 3): artifacts only, unsigned (the
+    # MSIX test-signed). Windows: Lucidra-Setup-x64.exe (Inno Setup, per user), Lucidra-x64.msix
+    # (the release format preview, ADR 0004) and the portable zip. Linux: lucidra-x86_64.AppImage
+    # and the tarball. macOS: Lucidra-macos-arm64.dmg (Lucidra.app).
     name: app-build (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -152,36 +156,67 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: release
-      - name: Linux system libraries (windowing, fonts)
+      - name: Linux system libraries (windowing, fonts) and AppImage tools
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
-            libvulkan-dev libfontconfig1-dev
+            libvulkan-dev libfontconfig1-dev desktop-file-utils
       - name: Build lucidra (release)
         run: cargo build --release --locked -p lucidra-app --bin lucidra
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          v=$(cargo pkgid -p lucidra-app); v=${v##*[#@]}
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Lucidra $v, run ${{ github.run_number }}"
+      - name: Smoke (--version)
+        shell: bash
+        run: ./target/release/${{ matrix.bin }} --version
       - name: Stage files
         shell: bash
         run: |
           d="dist/lucidra-${{ matrix.name }}"
-          mkdir -p "$d/LICENSES"
+          mkdir -p "$d/LICENSES" dist/upload
           cp "target/release/${{ matrix.bin }}" "$d/"
           cp LICENSE "$d/LICENSE.txt"
           cp LICENSES/* "$d/LICENSES/"
           sha=$(git rev-parse --short HEAD)
           {
-            echo "Lucidra test build ${{ matrix.name }}, commit $sha (branch ${{ github.ref_name }}), built $(date -u +%Y-%m-%d)."
+            echo "Lucidra ${{ steps.version.outputs.version }} test build ${{ matrix.name }}, commit $sha (branch ${{ github.ref_name }}), built $(date -u +%Y-%m-%d)."
             echo "Unsigned and not a release: for testing only. Licence: GPL-3.0-or-later (LICENSE.txt);"
             echo "bundled assets keep their own licences (LICENSES/)."
             echo
             case "${{ matrix.name }}" in
               windows-x64)
-                echo "Run: unzip, double-click lucidra.exe."
-                echo "SmartScreen may say 'Windows protected your PC' (unsigned build):"
-                echo "click 'More info' -> 'Run anyway'." ;;
+                echo "INSTALL (recommended): double-click Lucidra-Setup-x64.exe."
+                echo "  Installs for you only (no admin) into %LOCALAPPDATA%\\Programs\\Lucidra, adds Lucidra to"
+                echo "  the Start menu (a desktop shortcut if you tick it) and an uninstaller in"
+                echo "  Settings > Apps > Installed apps. A newer test build installs over it."
+                echo "  SmartScreen may say 'Windows protected your PC' (unsigned build):"
+                echo "  click 'More info' -> 'Run anyway'."
+                echo
+                echo "MSIX (release format preview): trust the test certificate once, then double-click the .msix."
+                echo "  Right-click Install-Lucidra-MSIX.ps1 -> 'Run with PowerShell': it asks for admin once"
+                echo "  (UAC) to put Lucidra-test.cer into Local Machine > Trusted People (Windows only trusts"
+                echo "  MSIX signers there), then installs Lucidra-x64.msix for you. Later builds signed with the"
+                echo "  same certificate install with a double-click; builds without the owner's stable test"
+                echo "  certificate are signed with a new one each time (trust that one once too)."
+                echo "  Remove: Settings > Apps > Installed apps > Lucidra > Uninstall."
+                echo
+                echo "PORTABLE: unzip lucidra-windows-x64.zip anywhere and double-click lucidra.exe."
+                echo
+                echo "From a terminal, lucidra --version prints there; double-clicked, no console window opens." ;;
               linux-x64)
-                echo "Run: tar -xzf lucidra-linux-x64.tar.gz && ./lucidra-linux-x64/lucidra"
+                echo "RUN: make it executable and double-click it (or: chmod +x lucidra-x86_64.AppImage &&"
+                echo "  ./lucidra-x86_64.AppImage). No install needed; AppImageLauncher or Gear Lever can add"
+                echo "  it to the menu. Ubuntu 22.04+ needs FUSE 2 for AppImages: sudo apt install libfuse2"
+                echo "  (24.04: libfuse2t64), or run it with --appimage-extract-and-run."
+                echo
+                echo "TARBALL: tar -xzf lucidra-linux-x64.tar.gz && ./lucidra-linux-x64/lucidra"
+                echo
                 echo "Needs glibc 2.35+ (Ubuntu 22.04 or newer) and a desktop with Vulkan or OpenGL drivers"
                 echo "(Mesa or the vendor driver), libxkbcommon, libwayland-client or libX11/libXcursor/"
                 echo "libXi/libXrandr, and fontconfig: present on any normal desktop install."
@@ -191,26 +226,125 @@ jobs:
                 echo "Shared libraries the binary links directly (ldd at build time):"
                 ldd "$d/lucidra" | sed 's/^/  /' ;;
               macos-arm64)
-                echo "Run (Apple silicon): unzip lucidra-macos-arm64.zip, then in Terminal:"
-                echo "  ./lucidra-macos-arm64/lucidra"
-                echo "Gatekeeper blocks unsigned downloads the first time: open System Settings ->"
-                echo "Privacy & Security -> 'lucidra was blocked' -> 'Open Anyway', then run it again."
-                echo "Or, in Terminal: xattr -dr com.apple.quarantine lucidra-macos-arm64" ;;
+                echo "INSTALL (Apple silicon): open Lucidra-macos-arm64.dmg and drag Lucidra to Applications."
+                echo "Gatekeeper blocks unsigned downloads the first time: open Lucidra once, then"
+                echo "System Settings -> Privacy & Security -> 'Lucidra was blocked' -> 'Open Anyway'."
+                echo "Or, in Terminal: xattr -dr com.apple.quarantine /Applications/Lucidra.app" ;;
             esac
-          } > "$d/README-run.txt"
+          } > dist/upload/README-run.txt
           ls -l "$d"
-      # Linux and macOS are archived here so the executable bit survives (artifact zips drop it);
-      # the Windows folder is uploaded as-is, so it downloads as lucidra-windows-x64.zip.
-      - name: Collect the upload
-        shell: bash
+
+      # ---- Windows: Inno Setup installer, MSIX (test-signed, installed on the runner), zip ----
+      - name: Windows installer (Inno Setup)
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          mkdir -p dist/upload
-          case "${{ runner.os }}" in
-            Windows) cp -r dist/lucidra-windows-x64/. dist/upload/ ;;
-            Linux) tar -C dist -czf dist/upload/lucidra-linux-x64.tar.gz lucidra-linux-x64 ;;
-            macOS) (cd dist && zip -qry upload/lucidra-macos-arm64.zip lucidra-macos-arm64) ;;
-          esac
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc /Qp "/DAppVersion=${{ steps.version.outputs.version }}" `
+            "/DSource=$PWD\dist\lucidra-windows-x64" "/DOutDir=$PWD\dist\upload" `
+            packaging\windows\lucidra.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item dist\upload\Lucidra-Setup-x64.exe
+      - name: Windows MSIX (test-signed)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          # The owner's stable test certificate (ADR 0004), when set; else a new one per build.
+          MSIX_TEST_PFX: ${{ secrets.MSIX_TEST_PFX }}
+          MSIX_TEST_PFX_PASSWORD: ${{ secrets.MSIX_TEST_PFX_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $kit = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64" -Directory |
+            Sort-Object Name -Descending | Select-Object -First 1
+          $makeappx = Join-Path $kit.FullName 'makeappx.exe'
+          $signtool = Join-Path $kit.FullName 'signtool.exe'
+          $pfx = Join-Path $env:RUNNER_TEMP 'lucidra-test.pfx'
+          if ($env:MSIX_TEST_PFX) {
+            Write-Host 'Signing with the stable test certificate (repository secret).'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:MSIX_TEST_PFX))
+            $password = $env:MSIX_TEST_PFX_PASSWORD
+          } else {
+            Write-Host 'No MSIX_TEST_PFX secret: signing with a new self-signed certificate.'
+            $password = [Guid]::NewGuid().ToString()
+            Write-Host "::add-mask::$password"
+            $made = New-SelfSignedCertificate -Type Custom -Subject 'CN=Lucidra Test' `
+              -FriendlyName 'Lucidra test signing' -KeyUsage DigitalSignature `
+              -CertStoreLocation Cert:\CurrentUser\My `
+              -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+            $secure = ConvertTo-SecureString $password -AsPlainText -Force
+            Export-PfxCertificate -Cert $made -FilePath $pfx -Password $secure | Out-Null
+            Remove-Item "Cert:\CurrentUser\My\$($made.Thumbprint)"
+          }
+          $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new($pfx, $password)
+          [IO.File]::WriteAllBytes("$PWD\dist\upload\Lucidra-test.cer", $cert.Export('Cert'))
+          Write-Host "Publisher: $($cert.Subject), thumbprint $($cert.Thumbprint)"
+          # the package layout: the manifest's Publisher must equal the certificate's subject
+          $layout = Join-Path $env:RUNNER_TEMP 'msix'
+          New-Item -ItemType Directory -Force "$layout\LICENSES" | Out-Null
+          Copy-Item dist\lucidra-windows-x64\lucidra.exe, dist\lucidra-windows-x64\LICENSE.txt $layout
+          Copy-Item dist\lucidra-windows-x64\LICENSES\* "$layout\LICENSES"
+          Copy-Item -Recurse packaging\msix\Assets $layout
+          $v = '${{ steps.version.outputs.version }}'.Split('-')[0]
+          $version = "$v.$([int]'${{ github.run_number }}' % 65536)"
+          $subject = [Security.SecurityElement]::Escape($cert.Subject)
+          (Get-Content packaging\msix\AppxManifest.xml -Raw).
+            Replace('@PUBLISHER@', $subject).Replace('@VERSION@', $version) |
+            Set-Content "$layout\AppxManifest.xml" -Encoding utf8
+          & $makeappx pack /o /d $layout /p dist\upload\Lucidra-x64.msix
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $signtool sign /fd SHA256 /f $pfx /p $password dist\upload\Lucidra-x64.msix
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item $pfx
+          Copy-Item packaging\msix\Install-Lucidra-MSIX.ps1 dist\upload\
+          Get-Item dist\upload\Lucidra-x64.msix, dist\upload\Lucidra-test.cer
+      - name: Smoke (MSIX installs on the runner)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Import-Certificate -FilePath dist\upload\Lucidra-test.cer `
+            -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Add-AppxPackage -Path dist\upload\Lucidra-x64.msix
+          $p = Get-AppxPackage Lucidra*
+          if (-not $p) { throw 'Lucidra is not installed' }
+          $p | Select-Object Name, Version, Publisher, InstallLocation | Format-List
+          if (-not (Test-Path (Join-Path $p.InstallLocation 'lucidra.exe'))) { throw 'no lucidra.exe' }
+          Remove-AppxPackage $p.PackageFullName
+      - name: Windows portable zip
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist\lucidra-windows-x64 -DestinationPath dist\upload\lucidra-windows-x64.zip
+          Get-ChildItem dist\upload
+
+      # ---- Linux: AppImage + tarball (archived so the executable bit survives) ----
+      - name: Linux AppImage
+        if: runner.os == 'Linux'
+        run: |
+          # appimagetool 1.9.0, pinned by hash (it fetches its runtime from AppImage's GitHub)
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
+            https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage
+          echo "46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1  $RUNNER_TEMP/appimagetool" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          packaging/linux/build-appimage.sh target/release/lucidra dist/upload "$RUNNER_TEMP/appimagetool"
+          APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/lucidra-x86_64.AppImage --version
+          tar -C dist -czf dist/upload/lucidra-linux-x64.tar.gz lucidra-linux-x64
           ls -l dist/upload
+
+      # ---- macOS: Lucidra.app in a .dmg ----
+      - name: macOS app bundle and dmg
+        if: runner.os == 'macOS'
+        run: |
+          packaging/macos/build-dmg.sh target/release/lucidra dist/upload \
+            "${{ steps.version.outputs.version }}" "${{ github.run_number }}"
+          hdiutil attach -nobrowse -mountpoint /tmp/lucidra-dmg dist/upload/Lucidra-macos-arm64.dmg
+          /tmp/lucidra-dmg/Lucidra.app/Contents/MacOS/lucidra --version
+          hdiutil detach /tmp/lucidra-dmg
+          ls -l dist/upload
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: lucidra-${{ matrix.name }}

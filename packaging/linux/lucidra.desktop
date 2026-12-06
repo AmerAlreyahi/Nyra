@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Lucidra
+GenericName=Media library
+GenericName[ar]=مكتبة الوسائط
+Comment=Photos, videos and music, fast and offline
+Comment[ar]=الصور والفيديو والموسيقى، بسرعة ودون اتصال
+Exec=lucidra
+Icon=lucidra
+Terminal=false
+Categories=Graphics;Photography;Viewer;
+StartupWMClass=lucidra
