@@ -40,6 +40,8 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
+; Explorer refreshes "Open with" at once (review should-fix 10)
+ChangesAssociations=yes
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
@@ -55,6 +57,51 @@ Source: "{#Source}\LICENSES\*"; DestDir: "{app}\LICENSES"; Flags: ignoreversion 
 ; libmpv for audio and video (ADR 0010), next to lucidra.exe, and its notice
 Source: "{#Source}\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\NOTICE-libmpv.txt"; DestDir: "{app}"; Flags: ignoreversion
+
+[Registry]
+; "Open with" Lucidra for the image types the Viewer opens (AC-VIEW-1), per user (HKA = HKCU
+; here). Lucidra is only added to each type's Open with list (OpenWithProgids): the default
+; app stays the user's choice. The list equals lucidra_media::image::format::extensions()
+; (test crates/lucidra-app/tests/associations.rs).
+Root: HKA; Subkey: "Software\Classes\Lucidra.Image"; ValueType: string; ValueName: ""; ValueData: "Image (Lucidra)"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Lucidra.Image\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\lucidra.exe,0"
+Root: HKA; Subkey: "Software\Classes\Lucidra.Image\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\lucidra.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "Lucidra"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\lucidra.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".jpg"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".jpeg"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".jpe"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".jfif"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".png"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".apng"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".gif"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".webp"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".bmp"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".dib"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".tif"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".tiff"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".ico"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".tga"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".qoi"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".jxl"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".svg"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.jpg\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.jpeg\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.jpe\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.jfif\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.png\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.apng\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.gif\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.webp\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.bmp\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.dib\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.tif\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.tiff\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.ico\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.tga\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.qoi\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.jxl\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.svg\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
 
 [Icons]
 Name: "{autoprograms}\Lucidra"; Filename: "{app}\lucidra.exe"

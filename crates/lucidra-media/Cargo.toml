@@ -6,12 +6,50 @@ license.workspace = true
 rust-version.workspace = true
 publish = false
 
+[features]
+# libjpeg-turbo (ADR 0005, 0011): the DCT-scaled JPEG decode that meets the 150 ms open budget.
+# On by default; off falls back to zune-jpeg through `image` (no scaled decode).
+default = ["turbo"]
+turbo = ["dep:turbojpeg"]
+# AVIF through dav1d (`image`'s avif-native). Needs the system's libdav1d (pkg-config): off in
+# every shipped build (CI lints it and runs its decode test on Linux only); AVIF ships with the
+# HEIC/AVIF bundling PR (spec out-of-scope 1).
+avif = ["image/avif-native"]
+# `image::testing`: tiny generated fixtures for other crates' tests (never in the binary).
+testing = []
+
 [dependencies]
 lucidra-core = { path = "../lucidra-core" }
-# Cover art (JPEG + PNG only) for the audio player. MIT OR Apache-2.0; already in the tree
-# through iced (same version). png is in the tree; the jpeg feature adds zune-jpeg 0.5 + zune-core
-# 0.5 (the tree has 0.4 through resvg). Binary size: docs/perf.md.
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# Cover art (audio player) and the Viewer's formats (ADR 0005): JPEG (fallback), PNG, GIF (first
+# frame), WebP, BMP, TIFF, ICO, TGA, QOI. Pure Rust, MIT OR Apache-2.0, already in the tree through
+# iced (same version). New in the tree for the Viewer: `tiff` and `qoi` (small); size in
+# docs/perf.md. No rayon (the Viewer's pool decodes several images at once).
+image = { version = "0.25", default-features = false, features = [
+    "jpeg",
+    "png",
+    "gif",
+    "webp",
+    "bmp",
+    "tiff",
+    "ico",
+    "tga",
+    "qoi",
+] }
+# libjpeg-turbo, built from its vendored source by cmake and linked statically (nasm enables the
+# SIMD paths; without it the build still works, slower). The only fast reduced-size JPEG decode
+# (spike: 24 MP to screen size 170 ms vs 250 ms full + resize). +0.4 MB. turbojpeg: MIT OR
+# Unlicense; libjpeg-turbo: BSD-3-Clause / IJG / Zlib. `cmake` only: never a system library.
+turbojpeg = { version = "1.5", default-features = false, features = ["cmake"], optional = true }
+# JPEG XL (ADR 0005): pure Rust, MIT OR Apache-2.0. No rayon (one thread per image; the pool runs
+# several). Rare format, slow but correct (spike).
+jxl-oxide = { version = "0.12", default-features = false }
+# SVG: the resvg iced already builds (0.45; iced turns on its default features, which include
+# these two: no new crate in the app). Text in SVGs uses the system fonts, loaded on the first SVG
+# with text. MPL-2.0 (resvg) / Apache-2.0 OR MIT.
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
+# EXIF (orientation, the embedded preview, the info panel): already in the tree through iced.
+# BSD-2-Clause.
+kamadak-exif = "0.6"
 # Waveform peaks for Now playing (decoded off the UI thread, current track only). MPL-2.0
 # (GPL-compatible). No default features: only the containers and codecs Lucidra opens (FLAC,
 # MP3, Ogg Vorbis, AAC and ALAC in MP4, WAV/PCM); no metadata readers (lofty reads tags), no

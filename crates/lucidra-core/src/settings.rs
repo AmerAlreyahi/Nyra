@@ -153,6 +153,17 @@ pub struct Sidebar {
     pub closed_groups: Vec<String>,
 }
 
+/// The image viewer (docs/specs/image-viewer.md, AC-VIEW-8): the info panel open, and docked
+/// beside the image rather than over it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Viewer {
+    #[serde(deserialize_with = "lenient")]
+    pub info: bool,
+    #[serde(deserialize_with = "lenient")]
+    pub docked: bool,
+}
+
 /// Settings › Player › ReplayGain (mpv `replaygain`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -279,6 +290,7 @@ pub struct Settings {
     pub window: Window,
     pub sidebar: Sidebar,
     pub player: Player,
+    pub viewer: Viewer,
     /// The last page shown (a route id; the app ignores one it does not know).
     #[serde(deserialize_with = "lenient")]
     pub last_route: String,
@@ -551,6 +563,18 @@ mod tests {
         assert!(s.sidebar.collapsed);
         assert_eq!(s.last_route, "");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn ac_view_8_the_info_panel_is_remembered_and_junk_falls_back() {
+        let mut s = Settings::default();
+        s.viewer.info = true;
+        s.viewer.docked = true;
+        let text = toml::to_string(&s).unwrap();
+        let back: Settings = toml::from_str(&text).unwrap();
+        assert_eq!(back.viewer, s.viewer);
+        let junk: Settings = toml::from_str("[viewer]\ninfo = \"yes\"\ndocked = true\n").unwrap();
+        assert!(!junk.viewer.info && junk.viewer.docked);
     }
 
     #[test]

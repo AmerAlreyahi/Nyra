@@ -139,3 +139,78 @@ Under the +2 MB flag; almost all of it is symphonia's decoders (FLAC, MP3, AAC, 
 GPU-side numbers (frame times while scrolling/zooming, first frame of a real window, idle RAM
 with a real driver) are **pending**: CI windowed runs use software rasterisers (lavapipe/WARP),
 so they only prove the plumbing; the owner's runs (`spikes/*/MANUAL_TEST.md`) fill them in.
+
+### Image viewer (2026-12-06, `docs/specs/image-viewer.md`, ADR 0011)
+
+Cloud container, **CPU only** (4 vCPU Xeon 2.1 GHz shared with other agents' builds, load 1–8
+during the runs), release builds: "before" = the audio-branch binary (`b125369`, no viewer),
+"after" = branch `claude/image-viewer`. Decode times from `lucidra --self-test-image`
+(in-process, page cache warm, 2560 × 1440 stage); windowed numbers under **Xvfb + lavapipe** (CPU
+Vulkan: textures live in process RAM there, so RSS includes what a real GPU keeps in VRAM).
+Fixtures: `scripts/fixtures.sh` (`photo-24mp.jpg`: 6000 × 4000, 9.6 MB, heavy grain, 160 px EXIF
+thumbnail).
+
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| 24 MP JPEG: open → first pixels (EXIF preview, 160 × 107) | — (no viewer) | **5.2 / 6.3 ms** (min / median, n=10) | — | — | ✅ ≤ 150 ms: visible at once (soft) |
+| 24 MP JPEG: open → sharp screen level (libjpeg-turbo DCT 3/8 → 2250 × 1500) | 170 / 173 ms (spike: DCT 1/2 + resize, other load) | **137.6 / 172.9 ms** (n=10, max 203) | −19 % / 0 % | 0.81× / 1.00× | ⚠️ the median is over 150 ms on this contended vCPU, as in the spike; the preview carries the budget; laptop estimate ~90–110 ms (unmeasured) |
+| 24 MP JPEG: full level 6000 × 4000 (only when zoomed past the screen level) | 202 / 210 ms (spike) | 192.4 / 207.4 ms | −5 % / −1 % | 0.95× / 0.99× | decoded only on demand |
+| 12 MP phone JPEG (0.6 MB): screen / full | — | 23.6 / 43.1 ms (min) | — | — | no EXIF thumbnail in this file |
+| 96 MP JPEG: screen (DCT 1/4) / full (capped 7500 × 5000, DCT 5/8) | — | 511 / 785 ms (min, n=3); peak RSS 193 MB | — | — | > 64 MP: tiles later (ADR 0011 §6) |
+| 24 MP PNG / 12 MP WebP / 24 MP JXL: screen level | — | 421 / 294 / 2242 ms (min, n=3) | — | — | whole decode then halving; JXL single-threaded (rare format) |
+| Step to a preloaded neighbour: `update` + `view` (release, n=200) | — | **p50 0.022 ms, p95 0.031 ms**, max 4.1 ms (first) | — | — | ✅ ≤ 16 ms; the texture is already on the GPU (`image::allocate`), the frame draws one quad (GPU frame time: owner) |
+| RSS, viewer open on 1 of 7 × 24 MP (5 screen levels decoded + uploaded), wgpu on lavapipe | 159.2 MB (library idle) | **272.7 MB** | +113.5 MB | 1.71× | 5 × 13.5 MB pixels held by the app + their textures (in RAM on lavapipe); a single image: 170.2 MB |
+| Same, `--tiny-skia` | 25.0 MB (library idle) | 128.2 MB | +103 MB | 5.1× | pixels + tiny-skia's own copies |
+| RSS before the fix in `30a6c4f` (full level decoded on every open) | — | 574.5 MB → 272.7 MB | −301.8 MB (−53 %) | 0.47× | the bug the measurement found |
+| Idle CPU, 10 s, viewer open, pointer still (chrome hidden after 2 s) | 0–1 tick | 0–1 tick | — | — | ✅ no clock once the chrome is hidden; the pool sleeps on a condvar |
+| Threads (wgpu) | 32 | 35 | +3 | — | the decode pool (available_parallelism − 1), started on the first open |
+| `main` → first frame (`--measure-startup`, lavapipe, 2 × 7 runs, interleaved) median | 223.6 / 199.1 ms | 198.6 / 188.8 ms | within noise | ~0.9× | ✅ no viewer work at start without a file |
+| Binary size, stripped x86-64 Linux | 17,539,576 B | 23,283,992 B | **+5,744,416 B (+32.8 %)** | 1.33× | ⚠️ over the +2 MB flag. Symbol estimate: JPEG XL (jxl-oxide + brotli) ~1.6 MB, SVG (usvg, rustybuzz, roxmltree, resvg) ~1.0 MB, `image` codecs (WebP, TIFF, GIF, QOI, …) ~0.8 MB, libjpeg-turbo ~0.4 MB, the viewer code; owner decision in STATUS |
+
+Reading: the open budget holds through the embedded preview (5 ms); the sharp screen level lands
+at 140–200 ms on this shared vCPU, exactly where the spike predicted, and needs the owner's laptop
+numbers (`docs/manual-tests/viewer.md` step 6). Stepping is ~1000× under the frame budget on the
+CPU side. Memory per preloaded 24 MP neighbour is ~13.5 MB of pixels plus its texture; a real GPU
+keeps the texture in VRAM.
+
+### Image viewer — review fixes (2026-12-06, `docs/reviews/2026-12-06-image-viewer.md`)
+
+Same container (4 vCPU, load ≈ 2.5 during the runs), release build. "Before" = the breaker's
+numbers on `5482b5f` (its driver / app harness); "after" = this branch. Decode rows:
+`lucidra --self-test-image` (header → preview → screen for 2560 × 1440 → full), each run under
+`prlimit --as=3 GB`, time and peak RSS from `/usr/bin/time`. App rows: Xvfb + lavapipe,
+`prlimit --as=8 GB`, VmHWM after 8–25 s. Media: the breaker's generators (scratch, not committed).
+
+| Input | Before | After | Change |
+|---|---|---|---|
+| `deep_4000.svg` beside a JPEG (app) | **abort** (decode thread stack overflow) | error card on the SVG, app alive, 184 MB | crash → card |
+| `deep_30000.svg` (self-test, 8 MB main thread) | stack overflow | "too large" in 0.01 s, 6 MB | crash → error |
+| `svg_devzero.svg` (`href=/dev/zero`) | 2.0–2.2 GB peak; OOM-killed uncapped | 0.02 s, 7 MB (the image is not drawn) | −99.7 % RSS |
+| gzip `.svg`, 2 MB | 2.09 GB peak in 2.5 s | refused at once ("can't show .svgz") | — |
+| `bomb_12k.jxl` (4.6 KB, 12000²) | 16.4 s to screen, 31 s total, 4.3 GB; abort when short | "too large" after the 2 ms header, 7.9 MB | −99.8 % RSS, 31 s → 0.002 s |
+| `bigjxl/` (7 × 12000² JXL, app) | not run (would be ~5 × 4.3 GB) | card, 154 MB | — |
+| `bomb_rgb_18k.png` (3.8 MB, 18000² RGB) | 3.8 s to screen, 2.2 GB | "too large" from the header, 0 ms, 10.7 MB | refused |
+| `p200mp.png` (20000 × 10000) | screen 1.9 s, 1.34 GB; full level 5000 × 2500 (= screen, wasted 2 s) | screen 1.8 s; full **8192 × 4096** in 2.3 s; 1.38 GB peak (one image; others wait on the budget) | full level 4× the pixels, as designed |
+| `rgba_16k.png` (16000² RGBA) | 1.2 GB, full level 8000² | full 8192² in 2.4 s, 1.27 GB peak | (an `imageops::resize` last step aborted at the 3 GB cap: replaced by a row-streaming area average) |
+| `bigpng/` (7 × 200 MP PNG, app, 3 decode threads) | VmHWM 3.7–4.2 GB | **VmHWM 1.69 GB**, 396 MB after | −57 % peak |
+| `trunc_100mp.jpg` (truncated) | screen 1144 ms, 696 MB | screen **64.8 ms**, whole run 0.40 s / 162 MB | 17.7× faster, −77 % RSS |
+| `huge_claim_16k.jpg` (header claims 16000²) | 7.2 s, 1.7 GB | screen 110 ms, whole run 0.45 s / 257 MB | 16× faster, −85 % |
+| `huge_claim_65500.jpg` (claims 65500²) | 2.2 s, then "too large" | screen 2047² in 2.6 s, full 8188² in 2.6 s, 335 MB (the grey of a truncated file) | ⚠️ slower: turbo decodes the claimed size at 1/8 (libjpeg fills the missing rows); bounded by MAX_SIDE and the budget |
+| `exif_hugethumb32.jpg` (thumb claims 18000 × 12000, app) | VmHWM 3.6 GB, 1 GB steady | **VmHWM 174 MB**; self-test 0.02 s, 11 MB | −95 % |
+| `exif_hugethumb.jpg` (4:3 thumb on 3:2) | 1.5 s, 1.3 GB decoding a thumb then thrown away | 0.02 s, 11.5 MB (aspect read from its header) | −99 % |
+| 1 GB file named `.jpg` | 2.6 s, 2.05 GB | "too large" from `stat`, 0 ms, 6 MB | refused unread |
+| FIFO `.png`, `/dev/zero` | worker blocked forever / read until OOM | "not a regular file", 0 ms, 6 MB | — |
+| `tall_1x65535.png`, `wide_65535x1.png`, `tall_3x40000.png` | levels 1 × 65535, 1 × 20000 (past MAX_SIDE) | 1 × 8192, 8192 × 1, 1 × 8192 | within MAX_SIDE |
+| Threads (app) | 34–36 | 34 | pool ≤ 6 |
+
+24 MP JPEG (`photo-24mp.jpg`, n = 10, warm cache, same load):
+
+| Step | Before (`5482b5f`, this table above) | After | Change |
+|---|---|---|---|
+| Open → EXIF preview | 5.2 / 6.3 ms (min / median) | 5.7 / **6.1 ms** | within noise; ✅ ≤ 150 ms |
+| Open → sharp screen level (DCT 3/8) | 137.6 / 172.9 ms | 152.5 / **177.1 ms** (max 240) | +2 % median, within this vCPU's noise (load 2.5 vs 1–8); the per-open additions are a stat, a budget lock and a header estimate (µs) |
+| Full level 6000 × 4000 | 192.4 / 207.4 ms | 197.1 / 213.8 ms | +3 %, noise |
+
+Known: a JPEG that libjpeg-turbo cannot decode (CMYK) and that zune-jpeg reads is copied whole by
+`image`'s JPEG decoder (its reader takes a `Vec`): a 300 MB junk `.jpg` peaks at 621 MB before
+the error. Bounded by the 512 MB file cap and the decode budget.

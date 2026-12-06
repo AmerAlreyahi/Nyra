@@ -8,6 +8,7 @@ pub mod player;
 pub mod route;
 pub mod settings_search;
 pub mod view;
+pub mod viewer;
 
 pub use app::{Message, Options, State};
 

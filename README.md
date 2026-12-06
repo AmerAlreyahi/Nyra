@@ -140,3 +140,7 @@ Design-kit files ported from [OpenCircle](https://github.com/AmerAlreyahi/OpenCi
 their MIT notice ([LICENSES/MIT-OpenCircle.txt](LICENSES/MIT-OpenCircle.txt)). Third-party
 assets (fonts, icons) carry their own licences in [LICENSES/](LICENSES/). Video and audio
 playback uses [libmpv](https://mpv.io) (GPLv2+).
+
+JPEG decoding uses [libjpeg-turbo](https://libjpeg-turbo.org), linked statically (Modified BSD
+and IJG licences, [LICENSES/libjpeg-turbo.txt](LICENSES/libjpeg-turbo.txt)). This software is
+based in part on the work of the Independent JPEG Group.

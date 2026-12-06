@@ -1,0 +1,337 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Golden snapshots of the image viewer (docs/specs/image-viewer.md, AC-VIEW-11): the window's
+//! real `view` with decoded images put in place (no pool, no disk), drawn headlessly by the kit's
+//! CPU renderer at 1280 × 800 like the design renders in `design/screens/viewer-*` (same mock
+//! photos, names and EXIF), in Daylight and Sapphire, English (LTR) and Arabic (RTL). Maximised,
+//! as the design renders (no window rim). Compared on Linux only; `LUCIDRA_UPDATE_GOLDEN=1` writes
+//! them anew. Files: `tests/fixtures/viewer-<name>-<theme>-<dir>@1x.png`.
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+use iced::{Size, Vector};
+use lucidra_app::app::State;
+use lucidra_app::viewer::zoom::{Mode, View};
+use lucidra_core::settings::{Settings, ThemeMode};
+use lucidra_kit::testing::mock::{Scene, rgba};
+use lucidra_kit::testing::{self, Direction, ThemeId};
+use lucidra_media::image::orient::Orientation;
+use lucidra_media::image::{Error, Format, Header, Meta};
+
+const SIZE: Size = Size::new(1280.0, 800.0);
+
+fn state(theme: ThemeId, dir: Direction) -> State {
+    let mut settings = Settings::default();
+    settings.appearance.mode = match theme {
+        ThemeId::Daylight => ThemeMode::Light,
+        ThemeId::Sapphire => ThemeMode::Dark,
+    };
+    settings.appearance.language = match dir {
+        Direction::Ltr => "en".into(),
+        Direction::Rtl => "ar".into(),
+    };
+    settings.window.maximized = true;
+    let mut s = State::new(settings);
+    s.viewer.viewport = SIZE;
+    s
+}
+
+fn file(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(format!("{name}.png"))
+}
+
+/// Draws `prepare`d states in the (theme, direction) `cases` and compares them.
+fn check(name: &str, cases: &[(ThemeId, Direction)], prepare: impl Fn(&mut State, Direction)) {
+    if !testing::goldens_comparable() {
+        return;
+    }
+    let update = std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some();
+    let mut failed = Vec::new();
+    for &(theme, dir) in cases {
+        let mut s = state(theme, dir);
+        prepare(&mut s, dir);
+        let (w, h, px) =
+            testing::render_rgba(|| lucidra_app::view::view(&s), SIZE, 1.0, theme, dir);
+        let path = file(&format!("viewer-{name}-{}-{}@1x", theme.id(), dir.id()));
+        if update {
+            testing::write_png(&path, w, h, &px).unwrap();
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&path) else {
+            failed.push(format!("{}: no golden", path.display()));
+            continue;
+        };
+        let (gw, gh, golden) = testing::decode_png(&bytes).unwrap();
+        if (gw, gh) != (w, h) {
+            failed.push(format!("{}: {w}x{h}, golden {gw}x{gh}", path.display()));
+            continue;
+        }
+        let off = (px.chunks(4).zip(golden.chunks(4)))
+            .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 24))
+            .count();
+        if off * 1000 > (w * h) as usize {
+            if let Some(out) = std::env::var_os("LUCIDRA_GOLDEN_OUT") {
+                let p = PathBuf::from(out).join(path.file_name().unwrap());
+                let _ = testing::write_png(&p, w, h, &px);
+            }
+            failed.push(format!("{}: {off} pixels differ", path.display()));
+        }
+    }
+    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
+const ALL: [(ThemeId, Direction); 4] = [
+    (ThemeId::Daylight, Direction::Ltr),
+    (ThemeId::Daylight, Direction::Rtl),
+    (ThemeId::Sapphire, Direction::Ltr),
+    (ThemeId::Sapphire, Direction::Rtl),
+];
+
+// --- the design's mock data (crates/lucidra-design/src/mock.rs) ---
+
+/// M1: 4080 × 3072 (Pixel 8 Pro), the landscape with the high-key sky; decoded at 1920 px.
+fn m1() -> (u32, u32, Vec<u8>) {
+    static PX: OnceLock<Vec<u8>> = OnceLock::new();
+    let (w, h) = (1920, (1920.0 * 3072.0 / 4080.0_f32).round() as u32);
+    (
+        w,
+        h,
+        PX.get_or_init(|| rgba(Scene::Mountains, w, h, 1)).clone(),
+    )
+}
+
+fn header(w: u32, h: u32, format: Format) -> Header {
+    Header {
+        format,
+        width: w,
+        height: h,
+        orientation: Orientation::UPRIGHT,
+        file_bytes: 3_100_000,
+    }
+}
+
+/// The M1 file name in this direction (`IMG_2041.HEIC`, an Arabic name in RTL) and its folder of
+/// 128 (it is the 3rd).
+fn m1_files(dir: Direction) -> (Vec<PathBuf>, usize) {
+    let name = match dir {
+        Direction::Ltr => "IMG_2041.HEIC",
+        Direction::Rtl => "رحلة العقبة.jpg",
+    };
+    let files = (0..128)
+        .map(|i| match i {
+            2 => PathBuf::from(format!("D:/Photos/2025/Aqaba/{name}")),
+            i => PathBuf::from(format!("D:/Photos/2025/Aqaba/IMG_{i}.jpg")),
+        })
+        .collect();
+    (files, 2)
+}
+
+/// M4: the info panel's EXIF.
+fn m4() -> Meta {
+    Meta {
+        taken: Some("2025-06-14 18:42".into()),
+        camera: Some("Google Pixel 8 Pro".into()),
+        f_number: Some(1.7),
+        exposure: Some(1.0 / 120.0),
+        iso: Some(64),
+        focal_mm: Some(6.9),
+        gps: Some((31.9539, 35.9106)),
+    }
+}
+
+fn m1_shown(s: &mut State, dir: Direction) {
+    let (files, index) = m1_files(dir);
+    s.viewer.show_decoded(
+        files,
+        index,
+        header(4080, 3072, Format::Jpeg),
+        m1(),
+        Some(m4()),
+    );
+}
+
+/// The design's transparent lens mark (`viewer/transparent`), `px` square.
+fn transparent_mark(px: u32) -> Vec<u8> {
+    let n = px as f32;
+    let mut out = Vec::with_capacity((px * px * 4) as usize);
+    let smooth = |e0: f32, e1: f32, x: f32| ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    for y in 0..px {
+        for x in 0..px {
+            let (u, v) = ((x as f32 + 0.5) / n - 0.5, (y as f32 + 0.5) / n - 0.5);
+            let r = (u * u + v * v).sqrt();
+            let aa = 1.0 / n;
+            let ring = smooth(0.30 - aa, 0.30 + aa, r) * (1.0 - smooth(0.40 - aa, 0.40 + aa, r));
+            let disc = 1.0 - smooth(0.22 - aa, 0.22 + aa, r);
+            let glow = (1.0 - smooth(0.40, 0.48, r)) * smooth(0.22, 0.30, r) * 0.35;
+            let t = (u + v + 1.0) / 2.0;
+            let base = [0.42 + 0.10 * t, 0.25 + 0.20 * t, 0.88 - 0.10 * t];
+            let hi =
+                (1.0 - smooth(0.0, 0.09, ((u + 0.08).powi(2) + (v + 0.08).powi(2)).sqrt())) * disc;
+            let a = ring.max(disc * 0.92).max(glow);
+            let mix = |c: f32| (c * (1.0 - hi) + hi).clamp(0.0, 1.0);
+            out.extend_from_slice(&[
+                (mix(base[0]) * 255.0) as u8,
+                (mix(base[1]) * 255.0) as u8,
+                (mix(base[2]) * 255.0) as u8,
+                (a * 255.0).round() as u8,
+            ]);
+        }
+    }
+    out
+}
+
+fn folder_of(n: usize, at: usize, name: &str) -> (Vec<PathBuf>, usize) {
+    let files = (0..n)
+        .map(|i| match i == at {
+            true => PathBuf::from(format!("/photos/{name}")),
+            false => PathBuf::from(format!("/photos/{i:03}.jpg")),
+        })
+        .collect();
+    (files, at)
+}
+
+// --- states ---
+
+/// viewer/toolbar ◆: M1 fitted with all chrome (AC-VIEW-4, -5, -11).
+#[test]
+fn ac_view_11_toolbar() {
+    check("toolbar", &ALL, m1_shown);
+}
+
+/// viewer/zen: the same photo, no chrome (AC-VIEW-7).
+#[test]
+fn ac_view_7_zen() {
+    check("zen", &ALL[..1], |s, dir| {
+        m1_shown(s, dir);
+        s.viewer.zen = true;
+        s.viewer.chrome = false;
+    });
+}
+
+/// viewer/info: the panel over the media (AC-VIEW-8).
+#[test]
+fn ac_view_8_info() {
+    check("info", &ALL, |s, dir| {
+        m1_shown(s, dir);
+        s.settings.viewer.info = true;
+    });
+}
+
+/// viewer/info-docked: the image refitted beside the docked panel.
+#[test]
+fn ac_view_8_info_docked() {
+    check(
+        "info-docked",
+        &[
+            (ThemeId::Daylight, Direction::Ltr),
+            (ThemeId::Sapphire, Direction::Rtl),
+        ],
+        |s, dir| {
+            m1_shown(s, dir);
+            s.settings.viewer.info = true;
+            s.settings.viewer.docked = true;
+            s.viewer.viewport = Size::new(SIZE.width - 380.0 - 24.0, SIZE.height);
+        },
+    );
+}
+
+/// viewer/zoom-100: a 24 MP night photo at 100 %, the zoom menu open, the minimap (AC-VIEW-5).
+#[test]
+fn ac_view_5_zoom_100() {
+    check(
+        "zoom-100",
+        &[
+            (ThemeId::Sapphire, Direction::Ltr),
+            (ThemeId::Daylight, Direction::Rtl),
+        ],
+        |s, _| {
+            static PX: OnceLock<Vec<u8>> = OnceLock::new();
+            let (w, h) = (6000, 4000);
+            let px = PX.get_or_init(|| rgba(Scene::CityNight, w, h, 5)).clone();
+            let (files, index) = folder_of(128, 16, "IMG_0007.DNG");
+            s.viewer
+                .show_decoded(files, index, header(w, h, Format::Jpeg), (w, h, px), None);
+            // the part right of the centre the design shows (its top-left at 30 %, 64 %)
+            s.viewer.view = View {
+                mode: Mode::Scale(1.0),
+                pan: Vector::new(560.0, -960.0),
+            };
+            s.viewer.menu = true;
+        },
+    );
+}
+
+/// viewer/transparent: a PNG with alpha on the checker (AC-VIEW-9).
+#[test]
+fn ac_view_9_transparent() {
+    check("transparent", &ALL, |s, _| {
+        let (files, index) = folder_of(40, 11, "lucidra-mark.png");
+        s.viewer.show_decoded(
+            files,
+            index,
+            header(900, 900, Format::Png),
+            (900, 900, transparent_mark(900)),
+            None,
+        );
+    });
+}
+
+/// viewer/error: a damaged file, the kit's error card on the stage (AC-VIEW-10).
+#[test]
+fn ac_view_10_error() {
+    check("error", &ALL, |s, _| {
+        let (files, index) = folder_of(128, 4, "DSC_0193.NEF");
+        s.viewer.show_state(
+            files,
+            index,
+            None,
+            Some(Error::Damaged("unexpected end of file".into())),
+        );
+    });
+}
+
+/// viewer/loading: the header is read, no pixel yet: a placeholder at the final aspect,
+/// readout `—` (AC-VIEW-4).
+#[test]
+fn ac_view_4_loading() {
+    check("loading", &ALL, |s, dir| {
+        let (files, index) = m1_files(dir);
+        s.viewer
+            .show_state(files, index, Some(header(4080, 3072, Format::Jpeg)), None);
+    });
+}
+
+/// viewer/empty: an opened folder with no image.
+#[test]
+fn ac_view_1_empty() {
+    check("empty", &ALL, |s, _| {
+        s.viewer.shown = true;
+    });
+}
+
+/// viewer/portrait-dark: a low-key portrait letterboxed on the stage.
+#[test]
+fn ac_view_11_portrait() {
+    check(
+        "portrait",
+        &[
+            (ThemeId::Daylight, Direction::Ltr),
+            (ThemeId::Sapphire, Direction::Ltr),
+        ],
+        |s, _| {
+            static PX: OnceLock<Vec<u8>> = OnceLock::new();
+            let (w, h) = (1440, 1920);
+            let px = PX.get_or_init(|| rgba(Scene::Portrait, w, h, 3)).clone();
+            let (files, index) = folder_of(128, 3, "PXL_20250614_184233.jpg");
+            s.viewer.show_decoded(
+                files,
+                index,
+                header(3024, 4032, Format::Jpeg),
+                (w, h, px),
+                None,
+            );
+        },
+    );
+}

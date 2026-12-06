@@ -19,6 +19,7 @@ use crate::i18n::{self, Lang};
 use crate::player::{self, Key as PlayerKey, Player};
 use crate::route::{History, Route};
 use crate::settings_search::{self, Entry, Find, Spot};
+use crate::viewer::{self, Viewer};
 
 /// The search field's focus id (Ctrl+K).
 pub const SEARCH_ID: &str = "search";
@@ -141,6 +142,14 @@ pub enum Message {
     Player(player::Msg),
     /// A player key (acts only with no dialog open and something queued).
     PlayerKey(PlayerKey),
+    /// The image viewer (`viewer.rs`).
+    Viewer(viewer::Msg),
+    /// Ctrl+O and the Viewer's "Open file…": the system dialog for images and music.
+    Open,
+    /// What the dialog picked (images to the Viewer, music to the player).
+    Picked(Vec<std::path::PathBuf>),
+    /// A file dropped on the window (images to the Viewer, the rest to the player as before).
+    Dropped(std::path::PathBuf),
 }
 
 /// Start-up options from the command line.
@@ -150,6 +159,17 @@ pub struct Options {
     pub measure_startup: Option<Instant>,
     /// Neither read nor write the settings file (smoke tests, `--measure-startup`).
     pub no_settings: bool,
+    /// A file or folder from the command line (`lucidra <path>`, the OS's "Open with"):
+    /// images and folders open in the Viewer, music in the player.
+    pub open: Option<Opened>,
+}
+
+/// What the command line opened (a folder is known before the window exists: one `stat` in
+/// `main`, never on the UI thread).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Opened {
+    File(std::path::PathBuf),
+    Folder(std::path::PathBuf),
 }
 
 /// What start-up read: the settings, what was found, and the file (none: not saved).
@@ -204,6 +224,8 @@ pub struct State {
     pub player: Player,
     /// The window's size (logical px): Now playing's layout follows it.
     pub window_size: Size,
+    /// The image viewer (shown over the library while an image is open).
+    pub viewer: Viewer,
     /// The window has the keyboard focus (minimised or behind another app: it has not).
     pub focused: bool,
 }
@@ -228,6 +250,7 @@ impl State {
             measure: None,
             player: Player::default(),
             window_size: Size::new(0.0, 0.0),
+            viewer: Viewer::default(),
             focused: true,
         };
         let (w, h) = state.settings.window.size();
@@ -253,11 +276,21 @@ impl State {
         // the queue as the last run left it, paused; mpv is made on the first play (ADR 0010)
         let (player, tags) = Player::restore(&state.settings.player);
         state.player = player;
+        // a file from the command line: its decode starts now, before the window opens
+        let opened = match options.open.clone() {
+            Some(Opened::Folder(dir)) => {
+                let size = state.window_size;
+                state.viewer.open_folder(dir, size).map(Message::Viewer)
+            }
+            Some(Opened::File(file)) => state.open_paths(vec![file], true, true),
+            None => Task::none(),
+        };
         (
             state,
             Task::batch([
                 iced::system::theme().map(Message::OsTheme),
                 tags.map(Message::Player),
+                opened,
             ]),
         )
     }
@@ -366,6 +399,46 @@ impl State {
         task
     }
 
+    /// A message for the Viewer; a save it asks for is done here.
+    fn viewer_msg(&mut self, msg: viewer::Msg) -> Task<Message> {
+        let rtl = self.rtl();
+        let (task, fx) = self.viewer.update(msg, &mut self.settings.viewer, rtl);
+        if fx.save {
+            self.remember();
+        }
+        task.map(Message::Viewer)
+    }
+
+    /// Opens `paths`: the first image in the Viewer, the music in the player (playing when
+    /// `play` and no image was opened). `unknown`: a file of another type opens in the Viewer
+    /// too (its "can't show .xyz" card: the command line), else it is ignored (a drop).
+    pub fn open_paths(
+        &mut self,
+        paths: Vec<std::path::PathBuf>,
+        play: bool,
+        unknown: bool,
+    ) -> Task<Message> {
+        use lucidra_media::image::format::is_image;
+        let first_image = paths.iter().position(|p| is_image(p));
+        let music: Vec<_> = paths
+            .iter()
+            .filter(|p| lucidra_player::tags::is_audio(p))
+            .cloned()
+            .collect();
+        let shown = first_image
+            .or_else(|| (unknown && music.is_empty()).then_some(0))
+            .and_then(|i| paths.get(i).cloned());
+        let mut tasks = Vec::new();
+        if let Some(path) = shown.clone() {
+            let size = self.window_size;
+            tasks.push(self.viewer.open(path, size).map(Message::Viewer));
+        }
+        if !music.is_empty() {
+            tasks.push(self.player_msg(player::Msg::Open(music, play && shown.is_none())));
+        }
+        Task::batch(tasks)
+    }
+
     /// A message for the player; what it asks of the app (save, show Music) is done here.
     fn player_msg(&mut self, msg: player::Msg) -> Task<Message> {
         let (task, fx) = self.player.update(msg, &mut self.settings.player);
@@ -381,6 +454,9 @@ impl State {
     fn step(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Go(to) => self.go(to),
+            Message::Back if self.viewer.shown && self.modal == Modal::None => {
+                self.viewer.close();
+            }
             Message::Back => {
                 if self.history.back() {
                     self.arrived();
@@ -441,7 +517,10 @@ impl State {
             Message::SearchMove(by) => {
                 if matches!(self.modal, Modal::Settings(_)) && self.find.open() {
                     self.find.step(by);
-                } else if self.modal == Modal::None && !self.player.queue.is_empty() {
+                } else if self.modal == Modal::None
+                    && !self.player.queue.is_empty()
+                    && !self.viewer.shown
+                {
                     // (↑ / ↓ with no search open: the queue's cursor or the volume)
                     let key = if by < 0 {
                         PlayerKey::Up
@@ -477,6 +556,14 @@ impl State {
                 Modal::Settings(_) => self.modal = Modal::Shortcuts,
             },
             Message::CloseModal => return self.close_modal(),
+            Message::Escape if self.modal == Modal::None && self.viewer.shown => {
+                if let Some((task, fx)) = self.viewer.escape(&mut self.settings.viewer) {
+                    if fx.save {
+                        self.remember();
+                    }
+                    return task.map(Message::Viewer);
+                }
+            }
             Message::Escape if self.modal == Modal::None && self.player.focus.is_some() => {
                 self.player.focus = None;
             }
@@ -541,6 +628,7 @@ impl State {
                 self.window = Some(id);
                 return Task::batch([
                     snap::install(id),
+                    self.viewer.opened_window(id).map(Message::Viewer),
                     window::scale_factor(id).map(Message::Scale),
                 ]);
             }
@@ -573,9 +661,26 @@ impl State {
             Message::FocusedBefore(id) => self.focus_before = Some(id),
             Message::Player(msg) => return self.player_msg(msg),
             Message::PlayerKey(key) => {
-                if self.modal == Modal::None && !self.player.queue.is_empty() {
+                // (the Viewer's keys take ← → Space while it is shown)
+                if self.modal == Modal::None && !self.player.queue.is_empty() && !self.viewer.shown
+                {
                     return self.player_msg(player::Msg::Key(key));
                 }
+            }
+            Message::Viewer(msg) => {
+                // a dialog over the Viewer keeps its keys from it
+                if self.modal != Modal::None && matches!(msg, viewer::Msg::Key(_)) {
+                    return Task::none();
+                }
+                return self.viewer_msg(msg);
+            }
+            Message::Open => return pick_media(),
+            Message::Picked(paths) => return self.open_paths(paths, true, false),
+            Message::Dropped(path) => {
+                if lucidra_media::image::format::is_image(&path) {
+                    return self.open_paths(vec![path], false, false);
+                }
+                return self.player_msg(player::Msg::Dropped(path));
             }
             Message::Frame => {
                 if let Some(start) = self.measure.take() {
@@ -690,6 +795,19 @@ impl State {
         if let Some(engine) = self.player.subscription() {
             subs.push(engine.map(Message::Player));
         }
+        // (the Viewer: the decode pool's channel while the pool exists; its keys and the
+        // pointer while it is shown; the chrome's 250 ms beat only while it may hide)
+        if let Some(done) = self.viewer.subscription() {
+            subs.push(done.map(Message::Viewer));
+        }
+        if self.viewer.shown {
+            subs.push(event::listen_with(viewer::on_event).map(Message::Viewer));
+            if self.viewer.may_hide(self.settings.viewer.info) {
+                subs.push(
+                    lucidra_kit::motion::beats().map(|t| Message::Viewer(viewer::Msg::Beat(t))),
+                );
+            }
+        }
         Subscription::batch(subs)
     }
 
@@ -700,6 +818,30 @@ impl State {
             false => iced::Theme::Dark,
         }
     }
+}
+
+/// The system's open dialog for images and music (rfd, as the player's): images open in the
+/// Viewer, music goes to the player (AC-VIEW-1).
+// ponytail: the dialog has no parent window (not modal to Lucidra's), as the player's.
+fn pick_media() -> Task<Message> {
+    let s = i18n::s();
+    let images = lucidra_media::image::format::extensions();
+    let music = lucidra_player::tags::EXTENSIONS;
+    let both: Vec<&str> = images.iter().chain(music.iter()).copied().collect();
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_title(s.dialog_open)
+        .add_filter(s.dialog_media, &both)
+        .add_filter(s.dialog_images, &images)
+        .add_filter(s.dialog_filter, music);
+    Task::perform(
+        async move {
+            dialog
+                .pick_files()
+                .await
+                .map(|h| h.into_iter().map(|h| h.path().to_path_buf()).collect())
+        },
+        |picked: Option<Vec<std::path::PathBuf>>| Message::Picked(picked.unwrap_or_default()),
+    )
 }
 
 /// Two presses on the title bar within this are a double-click (Windows' default is 500 ms;
@@ -890,7 +1032,7 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
                     "," => Some(Message::OpenSettings),
                     "k" => Some(Message::FocusSearch),
                     "o" if modifiers.shift() => Some(Message::Player(player::Msg::OpenFolder)),
-                    "o" => Some(Message::Player(player::Msg::OpenFiles)),
+                    "o" => Some(Message::Open),
                     _ => None,
                 }
             }
@@ -922,9 +1064,7 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
         Event::Window(window::Event::Rescaled(f)) => Some(Message::Scale(f)),
         Event::Window(window::Event::Focused) => Some(Message::Focus(true)),
         Event::Window(window::Event::Unfocused) => Some(Message::Focus(false)),
-        Event::Window(window::Event::FileDropped(path)) => {
-            Some(Message::Player(player::Msg::Dropped(path)))
-        }
+        Event::Window(window::Event::FileDropped(path)) => Some(Message::Dropped(path)),
         _ => None,
     }
 }

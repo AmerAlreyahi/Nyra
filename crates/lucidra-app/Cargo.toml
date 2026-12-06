@@ -8,6 +8,14 @@ publish = false
 default-run = "lucidra"
 build = "build.rs"
 
+[features]
+# The Viewer's decoders (ADR 0011 §8): libjpeg-turbo on by default (needs cmake; nasm for SIMD);
+# AVIF needs the system's libdav1d (on in the Linux and macOS builds). A Windows-target clippy from
+# Linux runs with `--no-default-features` (no cross C build).
+default = ["turbo"]
+turbo = ["lucidra-media/turbo"]
+avif = ["lucidra-media/avif"]
+
 [lib]
 path = "src/lib.rs"
 
@@ -18,7 +26,7 @@ path = "src/main.rs"
 [dependencies]
 lucidra-core = { path = "../lucidra-core" }
 lucidra-kit = { path = "../lucidra-kit" }
-lucidra-media = { path = "../lucidra-media" }
+lucidra-media = { path = "../lucidra-media", default-features = false }
 lucidra-player = { path = "../lucidra-player" }
 lucidra-library = { path = "../lucidra-library" }
 lucidra-platform = { path = "../lucidra-platform" }
@@ -28,6 +36,10 @@ lucidra-ext = { path = "../lucidra-ext" }
 # tiny-skia fallback, x11, wayland, thread-pool executor, linux theme detection). No new crate,
 # no size impact. MIT.
 iced = { version = "0.14", default-features = false }
+# `image::allocate` (the Viewer uploads a decoded level and swaps it in once it is on the GPU,
+# ADR 0011 §5): iced re-exports it only with its `image` feature, which would also build `image`'s
+# default codecs. The same iced_runtime iced already builds: no new crate. MIT.
+iced_runtime = "0.14"
 # The system's open dialog (Ctrl+O, AC-AUDIO-1). MIT. 0.17 (0.18 needs Rust 1.92 > MSRV 1.88).
 # No default features: `xdg-portal` alone — the portal over a run-time-loaded libdbus, zenity as
 # the fallback; no GTK at build or run time, no async runtime. Windows/macOS: the native dialogs
@@ -50,3 +62,5 @@ winresource = { version = "0.1", default-features = false }
 serde_json = "1"
 # The shell's goldens draw its view headlessly (kit `testing::render_png`); never in the binary.
 lucidra-kit = { path = "../lucidra-kit", features = ["testing"] }
+# The Viewer's tests: tiny images generated in the test (never in the binary).
+lucidra-media = { path = "../lucidra-media", default-features = false, features = ["testing"] }

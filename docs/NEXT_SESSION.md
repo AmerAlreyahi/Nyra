@@ -18,6 +18,30 @@ No feature code until the owner approves the designs.
   manual run; then media keys / MPRIS / SMTC (`souvlaki`) and the mini-player window.
 - Owner decisions: ADR 0010 §2 (runtime loading) and §8 (AppImage without libmpv).
 
+## Image viewer (2026-12-06, builder, branch `claude/image-viewer`)
+- Done on the branch: spec `docs/specs/image-viewer.md` (AC-VIEW-1…12, out of scope, design
+  differences, test map), ADR 0011 (pool, tickets, preview first, `image::allocate`, no tiles yet,
+  sRGB assumed), `lucidra-media::image` (formats, natural sort, folder, decoders: libjpeg-turbo DCT,
+  `image`, jxl-oxide, resvg, AVIF feature; EXIF orientation / preview / facts; pool; LRU), the app
+  (`viewer.rs`, `viewer/zoom.rs`, `view/viewer.rs`, `view/photo.rs`; Ctrl+O for images and music,
+  drops, `lucidra <file|folder>`, `--self-test-image`), `[viewer]` settings, Show in folder
+  (`lucidra-platform::reveal`), goldens `viewer-*` vs `design/screens/viewer-*`, Open with in Inno +
+  MSIX + the desktop file (test keeps them equal), CI nasm / AVIF test / image smokes, docs.
+- Review + breaker done; every blocker / should-fix / breaker finding fixed with a named test
+  (`docs/reviews/2026-12-06-image-viewer.md`, session log `docs/sessions/2026-12-06-image-viewer-fixes.md`);
+  `claude/sleepy-cannon-e4uhiu` merged in (c668261). Gate green locally; numbers in `docs/perf.md`
+  "Image viewer — review fixes".
+- Next: push, CI green on all OS (first run of the pinned setup-nasm, Inno ChangesAssociations,
+  Pillow pin); the owner's run of `docs/manual-tests/viewer.md` incl. step 7b (real-GPU upload
+  burst, breaker 10).
+- Known, not in this PR: folder refresh / file watching (spec out of scope 11), several CLI paths
+  (12), HiDPI first decode at 1× (spec differences).
+- Then (separate PRs): HEIC + AVIF bundled, RAW, ICC → sRGB (moxcms), animation, tiles > 64 MP,
+  compare / slideshow / trash + Undo / rename / wallpaper, single-instance forwarding, macOS
+  "Open with" (Apple events), Settings › Viewer.
+- Owner decisions: ADR 0011 §6 (no tiles yet) and §7 (sRGB assumed); dimmed vs hidden toolbar
+  actions; AVIF only once dav1d is bundled.
+
 ## Next
 1. Apply the owner's picks (accent, logo, sidebar) to the kit, the canvas mockups and renders.
 2. Iterate PR 1 on feedback; then PR 2: render Library, Organise, Settings, Sources screens with the

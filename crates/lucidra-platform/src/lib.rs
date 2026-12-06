@@ -6,6 +6,8 @@
 //! - [`monitors`]: the monitors' work areas before the window exists, for
 //!   `lucidra_core::placement`.
 //! - [`snap`]: Windows 11's snap-layout flyout on Lucidra's own maximise button (ADR 0009).
+//! - [`reveal`]: "Show in folder" (the Viewer's error card).
 pub mod console;
 pub mod monitors;
+pub mod reveal;
 pub mod snap;
