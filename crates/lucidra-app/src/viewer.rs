@@ -746,14 +746,15 @@ impl Viewer {
             let fit = slot
                 .header
                 .map(|h| media::decode::fit_size(h.width, h.height, room));
-            let covered = match (&slot.level, fit) {
-                (Some(l), Some(f)) if l.stage >= Stage::Screen => {
-                    l.width.max(l.height) as f32 >= 0.98 * f.0.max(f.1) as f32
-                }
+            let screen = slot.level.as_ref().filter(|l| l.stage >= Stage::Screen);
+            let covered = match (screen, fit) {
+                (Some(l), Some(f)) => l.width.max(l.height) as f32 >= 0.98 * f.0.max(f.1) as f32,
                 _ => false,
             };
+            // (a screen level decoded for this stage already: never asked again, even if a
+            // decoder gave fewer pixels than the fit; a preview alone is always followed up)
             let asked_enough = slot.asked.0 >= room.0 && slot.asked.1 >= room.1;
-            if covered || (slot.level.is_some() && asked_enough) {
+            if covered || (screen.is_some() && asked_enough) {
                 continue;
             }
             slot.asked = room;
@@ -792,7 +793,9 @@ impl Viewer {
         let (Some(level), Some(h)) = (&slot.level, slot.header) else {
             return false;
         };
-        if level.stage == Stage::Full || level.width.max(level.height) >= h.width.max(h.height) {
+        // (a preview alone says nothing: the screen level is on its way; the full one is never
+        // asked for before it)
+        if level.stage != Stage::Screen || level.width.max(level.height) >= h.width.max(h.height) {
             return false;
         }
         let z = self.view.zoom(image, self.viewport, self.scale);
@@ -1422,6 +1425,62 @@ mod tests {
         );
         v.allocated(&path, generation, full);
         assert_eq!(v.slot().unwrap().level.as_ref().unwrap().stage, Stage::Full);
+    }
+
+    #[test]
+    fn ac_view_4_a_preview_alone_is_followed_by_the_screen_level() {
+        let _one = serial();
+        let mut v = shown(1, 0);
+        let path = PathBuf::from("/p/0.jpg");
+        // its job was cancelled after the preview (it left the window and came back)
+        if let Some(s) = v.images.get_mut(&path) {
+            if let Some(l) = &mut s.level {
+                l.stage = Stage::Preview;
+            }
+            s.asked = (4000, 4000);
+        }
+        let _ = v.want();
+        assert!(v.slot().unwrap().ticket.is_some(), "asked again");
+        // a screen level decoded for this stage is never asked again
+        let mut w = shown(1, 0);
+        if let Some(s) = w.images.get_mut(&path) {
+            s.asked = (1280, 800);
+        }
+        let _ = w.want();
+        assert!(w.slot().unwrap().ticket.is_none());
+    }
+
+    #[test]
+    fn ac_view_4_the_full_level_waits_for_the_screen_level_and_the_zoom() {
+        let _one = serial();
+        let path = PathBuf::from("/p/0.jpg");
+        // a 1600 × 1200 screen level of a 4000 × 3000 photo: fit (27 %) needs no more pixels
+        let mut v = Viewer {
+            viewport: Size::new(1280.0, 800.0),
+            ..Viewer::default()
+        };
+        v.show_decoded(
+            vec![path.clone()],
+            0,
+            header(4000, 3000),
+            (1600, 1200, vec![0; 1600 * 1200 * 4]),
+            None,
+        );
+        assert!(!v.needs_full(), "fit is covered by the screen level");
+        let _ = v.update(
+            Msg::Key(Key::Actual),
+            &mut settings::Viewer::default(),
+            false,
+        );
+        assert!(v.needs_full(), "100 % shows more pixels than it has");
+        assert!(v.slot().unwrap().full_ticket.is_some(), "asked for");
+        // a preview alone never asks for the full level (the screen level comes first)
+        if let Some(s) = v.images.get_mut(&path)
+            && let Some(l) = &mut s.level
+        {
+            l.stage = Stage::Preview;
+        }
+        assert!(!v.needs_full());
     }
 
     #[test]
