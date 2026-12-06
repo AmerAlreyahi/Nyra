@@ -1,0 +1,474 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The user's settings file (`settings.toml` in the platform config dir), PLAN.md §5.3
+//! "remember everything" and design spec §11.
+//!
+//! - **Load** once at startup, synchronously (one small file, before the first frame).
+//!   A missing file, a missing dir or a file that does not parse gives the defaults, never a
+//!   panic; a value of the wrong type falls back to its own default and keeps the rest.
+//! - **Save** off the UI thread: [`Saver`] owns one thread that waits on a channel (no timer,
+//!   no polling), keeps only the newest snapshot of a burst (debounce) and writes it
+//!   atomically (temp file in the same folder, `fsync`, rename).
+//!
+//! The atomic write follows OpenCircle's `Config::save_to` (MIT, Copyright (c) 2026 Amer Zuher
+//! Alreyahi, `LICENSES/MIT-OpenCircle.txt`).
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::Duration;
+
+use serde::{Deserialize, Deserializer, Serialize};
+
+/// Overrides the config folder (tests, a portable install).
+pub const CONFIG_DIR_ENV: &str = "LUCIDRA_CONFIG_DIR";
+
+/// `<platform config dir>/lucidra`: `$XDG_CONFIG_HOME/lucidra` (or `~/.config/lucidra`) on
+/// Linux, `%APPDATA%\lucidra` on Windows, `~/Library/Application Support/lucidra` on macOS.
+/// `LUCIDRA_CONFIG_DIR` wins when set. `None` when the OS reports no home at all.
+pub fn config_dir() -> Option<PathBuf> {
+    match std::env::var_os(CONFIG_DIR_ENV) {
+        Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
+        _ => dirs::config_dir().map(|d| d.join("lucidra")),
+    }
+}
+
+/// The settings file: `config_dir()/settings.toml`.
+pub fn settings_file() -> Option<PathBuf> {
+    config_dir().map(|d| d.join("settings.toml"))
+}
+
+/// Theme choice (Settings › Appearance). `System` follows the OS (light → Daylight,
+/// dark → Sapphire).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeChoice {
+    #[default]
+    System,
+    Daylight,
+    Sapphire,
+}
+
+/// Density (design spec §7). Stored now; applied once the kit has a density scope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Density {
+    #[default]
+    Comfortable,
+    Compact,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Appearance {
+    #[serde(deserialize_with = "lenient")]
+    pub theme: ThemeChoice,
+    /// A UI language code (`en`, `ar`); the app falls back to English for one it lacks.
+    #[serde(deserialize_with = "lenient")]
+    pub language: String,
+    #[serde(deserialize_with = "lenient")]
+    pub reduce_motion: bool,
+    #[serde(deserialize_with = "lenient")]
+    pub density: Density,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Appearance {
+            theme: ThemeChoice::System,
+            language: "en".into(),
+            reduce_motion: false,
+            density: Density::Comfortable,
+        }
+    }
+}
+
+/// The main window's last size (logical px) and position (screen px), and maximised state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Window {
+    #[serde(deserialize_with = "lenient")]
+    pub width: f32,
+    #[serde(deserialize_with = "lenient")]
+    pub height: f32,
+    #[serde(deserialize_with = "lenient")]
+    pub x: Option<i32>,
+    #[serde(deserialize_with = "lenient")]
+    pub y: Option<i32>,
+    #[serde(deserialize_with = "lenient")]
+    pub maximized: bool,
+}
+
+impl Window {
+    /// Design spec §10: the minimum window, and the review size as the default.
+    pub const MIN: (f32, f32) = (720.0, 480.0);
+    pub const DEFAULT: (f32, f32) = (1280.0, 800.0);
+    /// Larger than any screen: a value past it is junk.
+    const MAX: f32 = 16_384.0;
+
+    /// The size to open at: the stored one when it is sane, else the default.
+    pub fn size(&self) -> (f32, f32) {
+        let ok = |v: f32, min: f32| v.is_finite() && (min..=Self::MAX).contains(&v);
+        match ok(self.width, Self::MIN.0) && ok(self.height, Self::MIN.1) {
+            true => (self.width, self.height),
+            false => Self::DEFAULT,
+        }
+    }
+
+    /// The position to open at, when both coordinates are stored and plausible.
+    pub fn position(&self) -> Option<(i32, i32)> {
+        let ok = |v: i32| (-(Self::MAX as i32)..=Self::MAX as i32).contains(&v);
+        match (self.x, self.y) {
+            (Some(x), Some(y)) if ok(x) && ok(y) => Some((x, y)),
+            _ => None,
+        }
+    }
+}
+
+impl Default for Window {
+    fn default() -> Self {
+        Window {
+            width: Self::DEFAULT.0,
+            height: Self::DEFAULT.1,
+            x: None,
+            y: None,
+            maximized: false,
+        }
+    }
+}
+
+/// The sidebar: collapsed to its icon rail, and the groups the user closed (by id).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sidebar {
+    #[serde(deserialize_with = "lenient")]
+    pub collapsed: bool,
+    #[serde(deserialize_with = "lenient")]
+    pub closed_groups: Vec<String>,
+}
+
+/// Everything Lucidra remembers between runs (global scope, spec §11).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub appearance: Appearance,
+    pub window: Window,
+    pub sidebar: Sidebar,
+    /// The last page shown (a route id; the app ignores one it does not know).
+    #[serde(deserialize_with = "lenient")]
+    pub last_route: String,
+}
+
+/// A value of the wrong type is its default; the rest of the file still counts.
+fn lenient<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
+    let value = toml::Value::deserialize(d)?;
+    Ok(T::deserialize(value).unwrap_or_default())
+}
+
+/// What `load` found.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Found {
+    /// The file was read.
+    File,
+    /// No file (first run) or no config dir: the defaults.
+    Missing,
+    /// The file is there but is not TOML: the defaults; the first save keeps a copy of it
+    /// (`settings.toml.corrupt`) before writing over it.
+    Corrupt(String),
+}
+
+/// Reads `path`: the settings and what was found. Never fails.
+pub fn load(path: &Path) -> (Settings, Found) {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return (Settings::default(), Found::Missing);
+        }
+        Err(e) => return (Settings::default(), Found::Corrupt(e.to_string())),
+    };
+    match toml::from_str(&text) {
+        Ok(settings) => (settings, Found::File),
+        Err(e) => (Settings::default(), Found::Corrupt(e.message().to_string())),
+    }
+}
+
+/// Writes `settings` to `path` atomically: a uniquely named temp file in the same folder
+/// (made if missing), flushed to disk, then renamed over `path`. On failure the temp file is
+/// removed and `path` is untouched.
+pub fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
+    let body = toml::to_string_pretty(settings).map_err(std::io::Error::other)?;
+    let text = format!(
+        "# Lucidra settings. A value that does not read falls back to its default.\n\n{body}"
+    );
+    let dir = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_extension(format!("toml.tmp{}-{n}", std::process::id()));
+    let written = std::fs::File::create(&tmp).and_then(|mut f| {
+        f.write_all(text.as_bytes())?;
+        f.sync_all()
+    });
+    written
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
+}
+
+/// Keeps a corrupt settings file as `settings.toml.corrupt` (replacing an older copy).
+fn keep_corrupt(path: &Path) {
+    let _ = std::fs::rename(path, path.with_extension("toml.corrupt"));
+}
+
+enum Job {
+    Save(Box<Settings>),
+    /// Write what is pending now, then answer.
+    Flush(mpsc::Sender<()>),
+}
+
+/// Saves settings on its own thread, debounced: a burst of changes (a window drag, a theme
+/// clicked through) becomes one write `delay` after the last change. The thread blocks on its
+/// channel while nothing changes (no timer, no polling) and ends when the `Saver` drops,
+/// writing what is pending first.
+pub struct Saver {
+    tx: mpsc::Sender<Job>,
+}
+
+/// The default quiet time before a write.
+pub const DEBOUNCE: Duration = Duration::from_millis(400);
+
+impl Saver {
+    /// A saver for `path`. `corrupt`: the file there did not read (`Found::Corrupt`); its
+    /// first write keeps a copy of it first.
+    pub fn spawn(path: PathBuf, delay: Duration, corrupt: bool) -> Saver {
+        let (tx, rx) = mpsc::channel::<Job>();
+        let spawned = std::thread::Builder::new()
+            .name("settings-saver".into())
+            .spawn(move || run(&path, delay, corrupt, &rx));
+        if let Err(e) = spawned {
+            eprintln!("lucidra: settings will not be saved (no thread: {e})");
+        }
+        Saver { tx }
+    }
+
+    /// Queues `settings` to be written (the newest of a burst wins).
+    pub fn save(&self, settings: &Settings) {
+        let _ = self.tx.send(Job::Save(Box::new(settings.clone())));
+    }
+
+    /// Writes what is pending now and waits for it (at most `timeout`): on exit.
+    pub fn flush(&self, timeout: Duration) {
+        let (done, wait) = mpsc::channel();
+        if self.tx.send(Job::Flush(done)).is_ok() {
+            let _ = wait.recv_timeout(timeout);
+        }
+    }
+}
+
+fn run(path: &Path, delay: Duration, mut corrupt: bool, rx: &mpsc::Receiver<Job>) {
+    let mut pending: Option<Box<Settings>> = None;
+    let mut write = |pending: &mut Option<Box<Settings>>| {
+        if let Some(s) = pending.take() {
+            if std::mem::take(&mut corrupt) {
+                keep_corrupt(path);
+            }
+            if let Err(e) = save(path, &s) {
+                eprintln!("lucidra: could not save {}: {e}", path.display());
+            }
+        }
+    };
+    loop {
+        // idle: block until something changes; then wait out the burst
+        let job = match pending {
+            None => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+            Some(_) => rx.recv_timeout(delay),
+        };
+        match job {
+            Ok(Job::Save(s)) => pending = Some(s),
+            Ok(Job::Flush(done)) => {
+                write(&mut pending);
+                let _ = done.send(());
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => write(&mut pending),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                write(&mut pending);
+                return;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "lucidra-settings-{name}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn changed() -> Settings {
+        let mut s = Settings::default();
+        s.appearance.theme = ThemeChoice::Daylight;
+        s.appearance.language = "ar".into();
+        s.appearance.reduce_motion = true;
+        s.appearance.density = Density::Compact;
+        s.window = Window {
+            width: 1500.0,
+            height: 900.0,
+            x: Some(-1200),
+            y: Some(40),
+            maximized: true,
+        };
+        s.sidebar.collapsed = true;
+        s.sidebar.closed_groups = vec!["organise".into()];
+        s.last_route = "music".into();
+        s
+    }
+
+    #[test]
+    fn save_then_load_round_trips() {
+        let dir = temp("round");
+        let path = dir.join("settings.toml");
+        let s = changed();
+        save(&path, &s).unwrap();
+        assert_eq!(load(&path), (s, Found::File));
+        // nothing left behind but the file
+        let names: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+        assert_eq!(names.len(), 1, "{names:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_missing_dir_or_file_gives_the_defaults_and_save_makes_the_dir() {
+        let dir = temp("missing").join("nested/deeper");
+        let path = dir.join("settings.toml");
+        assert_eq!(load(&path), (Settings::default(), Found::Missing));
+        save(&path, &Settings::default()).unwrap();
+        assert_eq!(load(&path).1, Found::File);
+        let _ = std::fs::remove_dir_all(temp("missing"));
+    }
+
+    #[test]
+    fn a_corrupt_file_gives_the_defaults_never_a_panic() {
+        let dir = temp("corrupt");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.toml");
+        for junk in [
+            "this is [not toml",
+            "\u{0}\u{1}\u{2}",
+            "[appearance]\ntheme = = 3",
+        ] {
+            std::fs::write(&path, junk).unwrap();
+            let (s, found) = load(&path);
+            assert_eq!(s, Settings::default());
+            assert!(matches!(found, Found::Corrupt(_)), "{junk:?}: {found:?}");
+        }
+        // bytes that are not UTF-8 at all
+        std::fs::write(&path, [0xff, 0xfe, 0x00, 0x80]).unwrap();
+        assert!(matches!(load(&path).1, Found::Corrupt(_)));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_wrong_value_falls_back_alone() {
+        let dir = temp("lenient");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.toml");
+        std::fs::write(
+            &path,
+            "last_route = 7\n[appearance]\ntheme = \"neon\"\nlanguage = \"ar\"\nreduce_motion = \"yes\"\n\
+             [window]\nwidth = \"wide\"\nheight = 700.0\n[sidebar]\ncollapsed = true\nunknown = 1\n",
+        )
+        .unwrap();
+        let (s, found) = load(&path);
+        assert_eq!(found, Found::File);
+        assert_eq!(s.appearance.theme, ThemeChoice::System);
+        assert_eq!(s.appearance.language, "ar");
+        assert!(!s.appearance.reduce_motion);
+        assert_eq!(s.window.width, 0.0, "wrong type: its own default");
+        assert_eq!(
+            s.window.size(),
+            Window::DEFAULT,
+            "an insane size opens at the default"
+        );
+        assert!(s.sidebar.collapsed);
+        assert_eq!(s.last_route, "");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn window_values_are_checked() {
+        let mut w = Window::default();
+        assert_eq!(w.size(), Window::DEFAULT);
+        assert_eq!(w.position(), None);
+        w.width = 300.0;
+        assert_eq!(w.size(), Window::DEFAULT, "below the minimum");
+        w.width = f32::NAN;
+        assert_eq!(w.size(), Window::DEFAULT);
+        w.width = 2000.0;
+        w.height = 1000.0;
+        w.x = Some(10);
+        assert_eq!(w.size(), (2000.0, 1000.0));
+        assert_eq!(w.position(), None, "one coordinate is not a position");
+        w.y = Some(20);
+        assert_eq!(w.position(), Some((10, 20)));
+    }
+
+    #[test]
+    fn the_saver_writes_the_last_of_a_burst_and_flushes() {
+        let dir = temp("saver");
+        let path = dir.join("settings.toml");
+        let saver = Saver::spawn(path.clone(), Duration::from_secs(60), false);
+        let mut s = Settings::default();
+        for i in 0..50 {
+            s.window.width = 800.0 + i as f32;
+            saver.save(&s);
+        }
+        assert!(!path.exists(), "debounced: nothing written yet");
+        saver.flush(Duration::from_secs(5));
+        assert_eq!(load(&path).0.window.width, 849.0);
+        // dropping the saver writes what is pending
+        s.last_route = "videos".into();
+        saver.save(&s);
+        drop(saver);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while load(&path).0.last_route != "videos" && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(load(&path).0.last_route, "videos");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_saver_keeps_a_corrupt_file_before_its_first_write() {
+        let dir = temp("keep");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.toml");
+        std::fs::write(&path, "not [toml").unwrap();
+        let saver = Saver::spawn(path.clone(), Duration::from_millis(1), true);
+        saver.save(&changed());
+        saver.flush(Duration::from_secs(5));
+        assert_eq!(
+            std::fs::read_to_string(path.with_extension("toml.corrupt")).unwrap(),
+            "not [toml"
+        );
+        assert_eq!(load(&path), (changed(), Found::File));
+        drop(saver);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_env_override_names_the_config_dir() {
+        // (read only: setting the variable would race other tests)
+        if let Some(d) = std::env::var_os(CONFIG_DIR_ENV) {
+            assert_eq!(config_dir(), Some(PathBuf::from(d)));
+        } else if let Some(d) = config_dir() {
+            assert!(d.ends_with("lucidra"), "{d:?}");
+        }
+    }
+}

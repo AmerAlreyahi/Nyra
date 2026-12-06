@@ -7,3 +7,13 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# Settings (de)serialisation. serde is already in the tree (iced's deps); derive only.
+# MIT OR Apache-2.0.
+serde = { version = "1", default-features = false, features = ["std", "derive"] }
+# The settings file format (settings.toml). toml 1.x shares toml_parser/toml_datetime with the
+# toml_edit iced already builds; parse + display only (no preserve-order, no edit). ~100 KB.
+# MIT OR Apache-2.0.
+toml = { version = "1", default-features = false, features = ["std", "serde", "parse", "display"] }
+# The platform config dir (XDG on Linux, %APPDATA% on Windows, Application Support on macOS).
+# Tiny (dirs + dirs-sys + option-ext), no default features to turn off. MIT OR Apache-2.0.
+dirs = "6"
