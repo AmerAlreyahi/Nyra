@@ -44,6 +44,10 @@ jobs:
           toolchain: stable
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # one cache per OS image: ubuntu-latest's C objects (libjpeg-turbo) need glibc 2.38+
+          # and fail to link on 22.04 (run 47671021842)
+          key: ${{ matrix.os }}
       - name: Linux system libraries (windowing, fonts) and libmpv + ffmpeg for the audio tests
         if: runner.os == 'Linux'
         run: |
@@ -189,7 +193,7 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: release
+          key: release-${{ matrix.name }}
       - name: Linux system libraries (windowing, fonts) and AppImage tools
         if: runner.os == 'Linux'
         run: |
