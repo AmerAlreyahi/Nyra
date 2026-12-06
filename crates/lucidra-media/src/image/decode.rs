@@ -703,11 +703,15 @@ fn jxl_rgba(bytes: &[u8]) -> Result<Rgba, Error> {
     let pixels = match ch {
         4 => buf,
         3 => buf
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .flat_map(|p| [p[0], p[1], p[2], 255])
             .collect(),
         2 => buf
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .flat_map(|p| [p[0], p[0], p[0], p[1]])
             .collect(),
         1 => buf.iter().flat_map(|&v| [v, v, v, 255]).collect(),
@@ -909,7 +913,7 @@ fn svg(bytes: &[u8], size: (u32, u32)) -> Result<Rgba, Error> {
         &mut pixmap.as_mut(),
     );
     let mut pixels = pixmap.take();
-    for p in pixels.chunks_exact_mut(4) {
+    for p in pixels.as_chunks_mut::<4>().0 {
         let a = u16::from(p[3]);
         if a != 0 && a != 255 {
             for c in &mut p[..3] {
@@ -926,7 +930,7 @@ fn svg(bytes: &[u8], size: (u32, u32)) -> Result<Rgba, Error> {
 
 /// Any pixel is not fully opaque (the checker stage, AC-VIEW-9).
 pub fn has_alpha(rgba: &Rgba) -> bool {
-    rgba.pixels.chunks_exact(4).any(|p| p[3] != 255)
+    rgba.pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 255)
 }
 
 #[cfg(test)]
@@ -1399,7 +1403,13 @@ mod tests {
         };
         let out = halve_to(tall, None, 80);
         assert_eq!((out.width, out.height), (1, 80));
-        assert!(out.pixels.chunks_exact(4).all(|p| p == [9, 9, 9, 255]));
+        assert!(
+            out.pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| *p == [9, 9, 9, 255])
+        );
     }
 
     #[test]

@@ -1111,7 +1111,7 @@ impl Viewer {
         self.files = files;
         self.index = index;
         let path = self.files[index].clone();
-        let alpha = pixels.2.chunks_exact(4).any(|p| p[3] != 255);
+        let alpha = pixels.2.as_chunks::<4>().0.iter().any(|p| p[3] != 255);
         let histogram = Some(Histogram::of_rgba(&pixels.2));
         let (w, h, px) = pixels;
         let level = Level {
