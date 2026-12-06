@@ -9,6 +9,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
+/// The most threads a pool starts: the ±2 window (5 jobs) and a full level.
+pub const MAX_THREADS: usize = 6;
+/// A worker's stack (the parsers recurse: SVG depth is capped by `decode::MAX_SVG_DEPTH`, which
+/// fits the 2 MiB default; this is the margin). Virtual memory: only the pages used are touched.
+pub const STACK_BYTES: usize = 8 << 20;
+
 /// A job's cancel flag, shared by the job and whoever may cancel it.
 #[derive(Debug, Clone, Default)]
 pub struct Ticket(Arc<AtomicBool>);
@@ -59,12 +65,13 @@ pub struct Pool {
 }
 
 impl Pool {
-    /// The Viewer's size: one thread less than the machine has (the UI keeps a core), at least 1.
+    /// The Viewer's size: one thread less than the machine has (the UI keeps a core), at least 1,
+    /// at most [`MAX_THREADS`] (the window never queues more jobs than that).
     pub fn threads_for_this_machine() -> usize {
         std::thread::available_parallelism()
             .map(|n| n.get().saturating_sub(1))
             .unwrap_or(1)
-            .max(1)
+            .clamp(1, MAX_THREADS)
     }
 
     /// A pool of `threads` (at least 1) named `lucidra-decode-N`.
@@ -78,6 +85,7 @@ impl Pool {
                 let shared = shared.clone();
                 std::thread::Builder::new()
                     .name(format!("lucidra-decode-{i}"))
+                    .stack_size(STACK_BYTES)
                     .spawn(move || work(&shared))
                     .ok()
             })
@@ -261,7 +269,11 @@ mod tests {
 
     #[test]
     fn ac_view_3_size_and_shutdown() {
-        assert!(Pool::threads_for_this_machine() >= 1);
+        let n = Pool::threads_for_this_machine();
+        assert!(
+            (1..=MAX_THREADS).contains(&n),
+            "{n}: at least one, at most the window's jobs"
+        );
         let pool = Pool::new(0);
         assert_eq!(pool.size(), 1, "at least one thread");
         pool.submit(0, |_| {}, || {});

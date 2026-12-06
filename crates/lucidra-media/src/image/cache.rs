@@ -124,6 +124,18 @@ impl<K: PartialEq, V> ByteLru<K, V> {
         out
     }
 
+    /// Keeps only the entries `keep` keeps (in place, no order change for the rest).
+    pub fn retain(&mut self, mut keep: impl FnMut(&K, &V) -> bool) {
+        self.entries.retain(|e| keep(&e.key, &e.value));
+    }
+
+    /// Sets every entry's weight from its value.
+    pub fn reweigh(&mut self, bytes: impl Fn(&V) -> usize) {
+        for e in &mut self.entries {
+            e.bytes = bytes(&e.value);
+        }
+    }
+
     /// Every key and value (no order).
     pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
         self.entries.iter().map(|e| (&e.key, &e.value))

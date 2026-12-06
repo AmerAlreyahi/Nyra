@@ -34,9 +34,13 @@ impl Orientation {
     }
 
     /// The upright RGBA of `pixels` (stored, `w × h`, 4 bytes a pixel) and its size. 1 returns
-    /// the input unchanged (no copy).
-    pub fn apply(self, pixels: Vec<u8>, w: u32, h: u32) -> (Vec<u8>, u32, u32) {
+    /// the input unchanged and 2 mirrors it in place (no copy); the turns write a new buffer.
+    pub fn apply(self, mut pixels: Vec<u8>, w: u32, h: u32) -> (Vec<u8>, u32, u32) {
         if self.tag() == 1 || w == 0 || h == 0 {
+            return (pixels, w, h);
+        }
+        if self.0 == 2 {
+            mirror(&mut pixels, w);
             return (pixels, w, h);
         }
         let (ow, oh) = self.shown(w, h);
@@ -60,6 +64,22 @@ impl Orientation {
             }
         }
         (out, ow, oh)
+    }
+}
+
+/// Mirrors RGBA rows of `w` pixels left to right, in place (EXIF 2 and the Viewer's flip).
+pub fn mirror(pixels: &mut [u8], w: u32) {
+    let w = w as usize;
+    if w == 0 {
+        return;
+    }
+    for row in pixels.chunks_exact_mut(w * 4) {
+        for x in 0..w / 2 {
+            let (a, b) = (x * 4, (w - 1 - x) * 4);
+            for c in 0..4 {
+                row.swap(a + c, b + c);
+            }
+        }
     }
 }
 

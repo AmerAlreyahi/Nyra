@@ -2,6 +2,7 @@
 //! Images for the Viewer (docs/specs/image-viewer.md, ADR 0011): formats, the folder in natural
 //! order, the decoders and their levels, EXIF orientation and facts, the decode pool and a
 //! byte-budget LRU. No iced here (dependency rule): the app turns [`decode::Rgba`] into textures.
+pub mod budget;
 pub mod cache;
 pub mod decode;
 pub mod folder;
