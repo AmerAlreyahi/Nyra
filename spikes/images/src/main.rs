@@ -240,14 +240,16 @@ fn expand_to_rgba(buf: Vec<u8>, ch: usize) -> Vec<u8> {
         4 => buf,
         3 => {
             let mut out = Vec::with_capacity(buf.len() / 3 * 4);
-            for p in buf.chunks_exact(3) {
+            for p in buf.as_chunks::<3>().0 {
                 out.extend_from_slice(&[p[0], p[1], p[2], 255]);
             }
             out
         }
         1 => buf.iter().flat_map(|&g| [g, g, g, 255]).collect(),
         2 => buf
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .flat_map(|p| [p[0], p[0], p[0], p[1]])
             .collect(),
         _ => buf,

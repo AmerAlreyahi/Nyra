@@ -240,6 +240,11 @@ jobs:
           </dict></plist>
           PLIST
           dylibbundler -od -b -x "$app/Contents/MacOS/mpv-iced-spike" -d "$app/Contents/libs" -p @executable_path/../libs/
+          # dylibbundler adds the rpath once per Homebrew path it rewrites; dyld refuses duplicate LC_RPATHs.
+          for f in "$app/Contents/MacOS/mpv-iced-spike" "$app"/Contents/libs/*.dylib; do
+            n=$(otool -l "$f" | grep -c "path @executable_path/../libs/ " || true)
+            while [ "$n" -gt 1 ]; do install_name_tool -delete_rpath @executable_path/../libs/ "$f"; n=$((n-1)); done
+          done
           codesign --force --deep -s - "$app"
           echo "linked libs:"; otool -L "$app/Contents/MacOS/mpv-iced-spike" | head -20
           if otool -L "$app/Contents/MacOS/mpv-iced-spike" "$app"/Contents/libs/*.dylib | grep -E '/(opt/homebrew|usr/local)/'; then
