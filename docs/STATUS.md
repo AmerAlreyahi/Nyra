@@ -8,11 +8,11 @@ Once the GitHub Project board exists (steps in roadmap.md), the board takes over
 
 ## 📦 Latest test build
 
-Shell + Settings (commit `4807b45`, CI run [47643597110](https://github.com/AmerAlreyahi/lucidra/actions/runs/47643597110), all jobs green):
-[Windows x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47643597110/artifacts/15985670429) ·
-[Linux x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47643597110/artifacts/15984603595) ·
-[macOS arm64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47643597110/artifacts/15984704879)
-(unsigned, 14-day retention; what to test: `docs/manual-tests/shell.md`).
+Shell + Settings + own title bar + real installers (commit `9d4bda6`, CI run [47647725016](https://github.com/AmerAlreyahi/lucidra/actions/runs/47647725016), all 12 jobs green):
+[Windows x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47647725016/artifacts/15987156785) (Lucidra-Setup-x64.exe, Lucidra-x64.msix + test cert, portable zip) ·
+[Linux x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47647725016/artifacts/15986753161) (AppImage + tarball) ·
+[macOS arm64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47647725016/artifacts/15986364958) (Lucidra.app in a .dmg)
+(unsigned test builds, 14-day retention; what to test: `docs/manual-tests/shell.md`).
 
 ## ✅ Done
 
