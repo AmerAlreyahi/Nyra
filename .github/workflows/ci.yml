@@ -257,8 +257,13 @@ jobs:
           MSIX_TEST_PFX_PASSWORD: ${{ secrets.MSIX_TEST_PFX_PASSWORD }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $kit = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64" -Directory |
-            Sort-Object Name -Descending | Select-Object -First 1
+          # The newest SDK whose x64 bin has makeappx (every x64 folder has the same name, so sort
+          # by the SDK version folder above it, as a version, not by the folder name).
+          $kit = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe" |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1 |
+            ForEach-Object { $_.Directory }
+          if (-not $kit) { throw 'No Windows SDK with makeappx.exe found' }
+          Write-Host "Windows SDK tools: $($kit.FullName)"
           $makeappx = Join-Path $kit.FullName 'makeappx.exe'
           $signtool = Join-Path $kit.FullName 'signtool.exe'
           $pfx = Join-Path $env:RUNNER_TEMP 'lucidra-test.pfx'

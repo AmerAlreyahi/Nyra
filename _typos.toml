@@ -23,6 +23,8 @@ extend-ignore-re = [
 ]
 
 [default.extend-words]
+# Win32 TrackMouseEvent flags (TME_LEAVE, TME_NONCLIENT)
+TME = "TME"
 # "PNGs" splits into PN + Gs
 PN = "PN"
 # level of detail
