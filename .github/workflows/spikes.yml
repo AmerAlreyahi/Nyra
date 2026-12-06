@@ -98,6 +98,8 @@ jobs:
         run: |
           brew install mpv dylibbundler
           pkg-config --modversion mpv
+          # rsmpv-sys links `-lmpv` without a search path; Homebrew's lib dir is not a default one.
+          echo "LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV"
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
       # Git for Windows' coreutils `link` shadows MSVC's link.exe once msvc-dev-cmd sets up the
