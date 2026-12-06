@@ -18,6 +18,23 @@ No feature code until the owner approves the designs.
   manual run; then media keys / MPRIS / SMTC (`souvlaki`) and the mini-player window.
 - Owner decisions: ADR 0010 §2 (runtime loading) and §8 (AppImage without libmpv).
 
+## Image viewer (2026-12-06, builder, branch `claude/image-viewer`)
+- Done on the branch: spec `docs/specs/image-viewer.md` (AC-VIEW-1…12, out of scope, design
+  differences, test map), ADR 0011 (pool, tickets, preview first, `image::allocate`, no tiles yet,
+  sRGB assumed), `lucidra-media::image` (formats, natural sort, folder, decoders: libjpeg-turbo DCT,
+  `image`, jxl-oxide, resvg, AVIF feature; EXIF orientation / preview / facts; pool; LRU), the app
+  (`viewer.rs`, `viewer/zoom.rs`, `view/viewer.rs`, `view/photo.rs`; Ctrl+O for images and music,
+  drops, `lucidra <file|folder>`, `--self-test-image`), `[viewer]` settings, Show in folder
+  (`lucidra-platform::reveal`), goldens `viewer-*` vs `design/screens/viewer-*`, Open with in Inno +
+  MSIX + the desktop file (test keeps them equal), CI nasm / AVIF test / image smokes, docs.
+- Next: reviewer + breaker; CI green on all OS (first run of the Windows nasm + Inno registry
+  steps); the owner's run of `docs/manual-tests/viewer.md` (real GPU: open time, step time, RSS).
+- Then (separate PRs): HEIC + AVIF bundled, RAW, ICC → sRGB (moxcms), animation, tiles > 64 MP,
+  compare / slideshow / trash + Undo / rename / wallpaper, single-instance forwarding, macOS
+  "Open with" (Apple events), Settings › Viewer.
+- Owner decisions: ADR 0011 §6 (no tiles yet) and §7 (sRGB assumed); dimmed vs hidden toolbar
+  actions; AVIF only once dav1d is bundled.
+
 ## Next
 1. Apply the owner's picks (accent, logo, sidebar) to the kit, the canvas mockups and renders.
 2. Iterate PR 1 on feedback; then PR 2: render Library, Organise, Settings, Sources screens with the

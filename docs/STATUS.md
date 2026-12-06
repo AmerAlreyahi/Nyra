@@ -39,6 +39,7 @@ Shell + Settings + own title bar + real installers (commit `9d4bda6`, CI run [47
 | What | Status |
 |---|---|
 | **Audio player** (Phase 2 audio; spec `docs/specs/audio-player.md`, ADR 0010): open files / folders / drops, queue, transport, gapless, ReplayGain, tags + covers, Now playing on Music, docked bar, Settings › Player, memory; libmpv loaded at run time (error card when missing); libmpv in the Windows installers and the macOS .app | built and tested locally (gate green; real-engine tests with libmpv); next: review → break → CI green on all OS → the owner's run of `docs/manual-tests/audio.md` |
+| **Image viewer** (Phase 1 → v0.1; spec `docs/specs/image-viewer.md`, ADR 0011): open (CLI, Open with in Inno + MSIX, Ctrl+O, drop), folder in natural order with ±2 preloaded and cancelled decodes, EXIF preview → screen (libjpeg-turbo DCT) → full, zoom / pan / minimap, rotate / flip, zen, fullscreen, info panel, 11 formats (+ AVIF behind a feature), error card, EN + AR, goldens vs the design renders | built and tested locally on branch `claude/image-viewer` (gate green); next: review → break → CI green on all OS → the owner's run of `docs/manual-tests/viewer.md`; owner decisions in ADR 0011 §6–7 |
 | **Real install + own title bar** (owner's Windows test: console window, window off-screen, bright OS bar): no console, window clamped onto a screen, custom 48 px title bar with snap layouts (ADR 0009), Inno Setup exe + test-signed MSIX + AppImage + dmg (ADR 0004 amendment) | committed on the branch; needs CI green on all three OS and the owner's Windows 11 / Ubuntu run of `docs/manual-tests/shell.md` (snap flyout, drag, resize, installers) |
 | **Settings layout** (ADR 0007, concept 2 chosen): implementing in the app | `crates/lucidra-app/src/view/settings.rs` |
 | **Pro SDLC** (owner's SDLC Kit adopted; CI: `deny`, `msrv`, `typos`, installable `app-build` on every push) | `AGENTS.md` "Pro SDLC for every worker", `.github/workflows/ci.yml`, `deny.toml`, `_typos.toml`, `docs/roadmap.json` |
@@ -58,6 +59,10 @@ Shell + Settings + own title bar + real installers (commit `9d4bda6`, CI run [47
 | Milestone numbers vs build order (player before viewer) | Q-03 in `docs/roadmap.json` |
 | Audio: libmpv loaded at run time (amends how ADR 0002 links it) | ADR 0010 §2 — keeps Lucidra starting without libmpv; the video PR must reconcile `mpv-engine` |
 | Audio: Linux AppImage without libmpv for now (system `libmpv2`) | ADR 0010 §8 — bundling Ubuntu's mpv measured 7.7 → 101 MB; options (a) system, (b) bundle anyway, (c) lean decode-only build |
+| Viewer: no tiles yet (full level capped at 8192 px) and no ICC → sRGB in the first PR | ADR 0011 §6–7 |
+| Viewer: toolbar actions of later PRs (favourite, compare, slideshow, trash, more) dimmed in place, or hidden? | spec "Differences from the designs" |
+| Viewer: binary +5.74 MB (17.5 → 23.3 MB, over the +2 MB flag): JPEG XL ~1.6 MB, SVG ~1.0 MB, codecs ~0.8 MB, libjpeg-turbo ~0.4 MB — accept, or put JXL / SVG behind features? | `docs/perf.md` "Image viewer" |
+| Viewer: AVIF ships only once dav1d is bundled (a system libdav1d would tie the binary to one distro) | spec out-of-scope 1 |
 | Pin `MPV_WIN_SHA256` (Windows libmpv) | the first green CI run prints it in the job summary (`ci.yml` env) |
 | Optional: a stable MSIX test certificate, so test MSIX builds are trusted once | repository secrets `MSIX_TEST_PFX` + `MSIX_TEST_PFX_PASSWORD`; PowerShell snippet in ADR 0004 |
 
@@ -83,7 +88,8 @@ Every push and PR builds the app on Windows, Linux and macOS (CI job `app-build`
 1. Shell done — owner's real-machine test (`docs/manual-tests/shell.md`); idle RAM on a real GPU vs the 80 MB budget.
 2. Apply the chosen Settings concept to the canvas and the shell.
 3. **Audio player** — built (in review). Next PR: media keys + OS now playing (`souvlaki`), then the mini-player window.
-4. Video player → image viewer → library, one at a time, each measured and tested.
+4. **Image viewer** — built (in review). Next PRs: HEIC + AVIF bundled (one PR), RAW, ICC → sRGB, animation, tiles > 64 MP, then compare / slideshow / trash with Undo.
+5. Video player → library, one at a time, each measured and tested.
 
 ## Known gaps
 

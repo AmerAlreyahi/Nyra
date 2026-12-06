@@ -49,8 +49,8 @@ window stay in an LRU with a memory budget (256 MB of pixels) for going back; th
 never evicted.
 
 **AC-VIEW-4 Progressive display.** Given an image opens, then in this order and never blank or
-shifting: (a) a placeholder at the image's final aspect (from the header, read first) with the zoom
-readout `—`; (b) the embedded EXIF preview when the file has one; (c) a screen-sized decode
+shifting: (a) a placeholder at the image's final aspect (from the header, read first; a `track` block)
+with the zoom readout `—`; (b) the embedded EXIF preview when the file has one; (c) a screen-sized decode
 (libjpeg-turbo DCT scaling for JPEG: the smallest scale that still covers the stage in device pixels;
 other formats decode whole and are halved down to the stage); (d) the full-resolution decode, only
 when the zoom asks for more pixels than (c) has. Each level replaces the previous one only once it is
@@ -58,10 +58,10 @@ uploaded. Budget: a 24 MP JPEG is visible (b or c) ≤ 150 ms after the open (PL
 with `--self-test-image` (see `docs/perf.md`).
 
 **AC-VIEW-5 Zoom and pan.** The wheel zooms about the pointer (one notch = one step of the ladder
-1 %…3200 %), + / − step from the shown zoom, `0` fits, `1` shows 100 %, the readout opens the zoom
+1 %…3200 %), + / − step from the shown zoom, `0` fits, `1` shows 100 %, `2` 200 %, the readout opens the zoom
 menu (Fit, Fill, 100 %, 200 %), a double-click toggles fit ↔ 100 % about the pointer. Drag pans; the
 pan is clamped so the image never leaves an empty gap where it is larger than the stage, and it is
-centred where it is smaller. The readout shows the effective zoom (`89%`). While the image is larger
+centred where it is smaller. Fit never enlarges a small image past 100 %. The readout shows the effective zoom (`89%`). While the image is larger
 than the stage the minimap shows the part in view (bottom end corner). Fit zoom is kept when stepping
 to another image; a custom zoom resets to fit.
 
@@ -87,8 +87,9 @@ length) and **Location** (coordinates), each read from EXIF off the UI thread. U
 sections are omitted (never "Unknown"). Open / docked is remembered.
 
 **AC-VIEW-9 Formats.** JPEG, PNG, WebP, GIF (first frame), BMP, TIFF, ICO, TGA, QOI, JXL and SVG
-decode in every build; AVIF behind the `avif` cargo feature (system dav1d; on in the Linux and macOS
-builds, Windows in the HEIC/AVIF bundling PR). Images with alpha sit on the checker stage. Every
+decode in every build; AVIF behind the `avif` cargo feature (the system's dav1d: decoded and tested
+in CI on Linux; the shipped builds get it with the HEIC/AVIF bundling PR, because linking a
+distribution's libdav1d would tie the binary to that distribution's soname). Images with alpha sit on the checker stage. Every
 format has a decode test on a tiny fixture generated in the test.
 
 **AC-VIEW-10 Errors.** A file that does not decode (damaged, truncated, 0 bytes, permission denied,
@@ -138,8 +139,11 @@ Compared element by element: goldens `crates/lucidra-app/tests/fixtures/viewer-*
 | Info panel: Camera as `model` + `f/1.7 · 1/120 s · ISO 64` rows | Same, plus a Focal length row when known | Design text (`info_panel.md`) lists the focal length; the render had no room for it |
 | Location: place name ("Amman, Jordan") | Coordinates only | Reverse geocoding needs a network service or a gazetteer; no network by default (rule 4) |
 | Zoom menu: Fit, Fill, 100 %, 200 %, Custom… | Without "Custom…" | A typed zoom field is not built yet; wheel and +/− reach any step |
-| Error card: "Open with…" | Not shown; Show in folder only | Needs the OS "Open with" dialog per platform (later) |
-| Loading: placeholder in the photo's dominant colour | The stage's own colour at the final aspect | The dominant colour is only known after a decode; the EXIF preview (when present) is shown right after the header instead |
+| Loading: placeholder in the photo's dominant colour | A `track` block at the final aspect | The dominant colour is only known after a decode; the EXIF preview (when present) replaces it right after the header |
+| Error card: "Open with…" beside Show in folder | Show in folder only; the decoder's words go to the log, not behind "Show details" (the design's card has none) | "Open with…" needs the OS dialog per platform (later) |
+| Window rim (ADR 0009, 1 px when not maximised) | Goldens drawn maximised, like the design renders | The rim belongs to the window, not the Viewer; unmaximised it shows as on every page |
+| Info panel's path ellipsis, dates | As the design (`D:/Photos/2025/Aqa…041.HEIC`, `14 Jun 2025, 18:42`, Arabic month names) | — |
+| Design renders at 1x and 2x | App goldens at 1x only | 2x photo states are ~2.7 MB each; the kit renders keep the 2x reference |
 | Chrome fades 150 / 200 ms | Shown / hidden at once | iced 0.14 has no group opacity (kit note in `floating_toolbar.rs`) |
 | Glass chrome (ADR 0008) | Flat kit chrome, as in the kit renders | See out of scope 10 |
 | Empty viewer (`viewer-empty`) | Shown when an opened folder has no images | The Viewer only opens with a file; with no file Lucidra starts on the library |

@@ -30,7 +30,8 @@ D. In a terminal: `lucidra --self-test-audio <a song>` plays it silently and exi
    (2 before 10), sub-folders after; `cover.jpg` / `folder.jpg` or the embedded art shows on the
    stage and on the rows.
 4. Drag files and a folder from Explorer / Files onto the window: they queue; the first plays.
-5. Files that are not audio (a `.txt`, a `.jpg`) are ignored.
+5. Files that are not audio are ignored (a `.txt`); images open in the Viewer instead
+   (`docs/manual-tests/viewer.md`).
 
 ## Play
 6. Space plays / pauses; ← / → seek 5 s (Settings › Player › Skip interval 10 s makes it 10);

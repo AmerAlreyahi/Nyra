@@ -53,7 +53,7 @@ and are never imported.
 | Thread / pool | Does | Never does |
 |---|---|---|
 | UI (iced event loop) | `update` / `view`, sends `Task`s, receives messages | disk IO, decoding, hashing, synchronous SQLite |
-| Decode pool (`rayon`, `num_cpus - 1`) | image decode, thumbnails, hashing | — |
+| Decode pool (`lucidra-media::image::pool`, `available_parallelism − 1`, ADR 0011) | the Viewer's decodes (priority: current, ±1, ±2, full level), EXIF, histograms; later thumbnails, hashing | — |
 | IO pool (small) | directory walks, file reads | — |
 | DB writer (1) + read pool | single WAL writer; read-only query connections | — |
 | mpv (libmpv-owned) | demux, decode, audio out; video later: render callback → iced `Subscription` | — |
@@ -68,8 +68,9 @@ crate needs it.
 
 - iced 0.14, **wgpu** renderer (D3D12 / Vulkan / Metal, GL fallback), tiny-skia as fallback
   renderer and as the offscreen golden renderer ([ADR 0001](decisions/0001-iced-wgpu.md)).
-- **Images:** RGBA8 textures; large images as 512–1024 px tiles with mip levels; LRU texture cache
-  with a VRAM budget; progressive: thumbnail → preview → full.
+- **Images:** RGBA8 textures through iced's image pipeline (`image::allocate`: uploaded off the
+  render thread, swapped in once on the GPU); progressive: EXIF preview → screen level → full level
+  on zoom (ADR 0011). Tiles for images above 64 MP come later (the full level is capped at 8192 px).
 - **Grid:** fixed thumbnail sizes (256 / 512 px) from a disk cache, packed into a texture atlas.
 - **Video:** mpv renders into a texture shared with wgpu (D3D11 shared texture / DMA-BUF /
   IOSurface); software readback only as a fallback. See ADR 0002 (in progress).
@@ -133,3 +134,28 @@ graph LR
 - Views: `view/player.rs` (Now playing on the Music page, the docked bar elsewhere), kit
   `now_playing` (`stage`, `queue`, `cards`, `dock`).
 - Remembered in `settings.toml` `[player]`: options, volume, queue, place.
+
+## Image viewer (ADR 0011)
+
+```mermaid
+graph LR
+  ui[UI thread: app::State / viewer::Viewer] -- submit job, priority + ticket --> pool[decode pool: lucidra-decode-N]
+  pool -- read, header, EXIF preview, screen level, histogram --> ch[futures channel]
+  ch -- Subscription::run_with channel --> ui
+  ui -- image::allocate --> gpu[iced image worker: upload off the render thread]
+  gpu -- Allocated --> ui
+  ui -- Task --> list[worker thread: folder listing, show in folder]
+```
+
+- `lucidra-media::image`: `format` (by extension and signature), `natural` sort, `folder`
+  (siblings), `decode` (libjpeg-turbo DCT-scaled JPEG, `image`, jxl-oxide, resvg; AVIF behind a
+  feature), `orient` (EXIF 1–8), `meta` (EXIF facts), `pool` (priority queue, cancel tickets,
+  caught panics), `cache::ByteLru`. No iced.
+- `lucidra-app::viewer`: the opened folder and index, the ±2 window (an LRU of slots with a 256 MB
+  pixel budget; the window is never evicted), generations per slot (late results dropped), the
+  view (`viewer::zoom`: fit / fill / scale, pan, quarter turns, flip), the chrome's auto-hide (a
+  250 ms beat only while it may hide), zen, fullscreen, the info panel.
+- Views: `view/viewer.rs` (the window: stage, chrome, menu, minimap, info panel, error card, empty
+  state) and `view/photo.rs` (the stage widget: draws one texture at the view's transform, turns
+  wheel / drag / double-click into messages, reports the stage size).
+- Remembered in `settings.toml` `[viewer]`: the info panel open and docked.

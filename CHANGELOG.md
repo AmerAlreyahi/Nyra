@@ -34,6 +34,18 @@ All notable changes to Lucidra are documented here. The format follows
   every other page; Settings › Player (gapless, ReplayGain, default volume, skip interval);
   volume, queue and place remembered; player keys in the shortcut sheet; English and Arabic.
   `lucidra --self-test-audio <file>`. Installers carry libmpv on Windows and macOS.
+- **Image viewer** (`docs/specs/image-viewer.md`, ADR 0011): open photos from the command line,
+  "Open with" (Windows installers and the MSIX declare the image types; Linux desktop file), Ctrl+O
+  (images and music in one dialog) and drag and drop; browse the folder in natural order (← / →,
+  Home / End, edge buttons) with ±2 neighbours decoded and uploaded ahead and stale decodes
+  cancelled; the embedded EXIF preview, then a screen-sized decode (libjpeg-turbo DCT scaling),
+  then full resolution when zoomed; zoom (wheel about the pointer, + / − / 0 / 1 / 2, menu,
+  double-click) and pan with a minimap; rotate / flip the view; EXIF orientation; auto-hiding
+  chrome, zen (Z), fullscreen (F); the info panel (file, camera, location, histogram), over the
+  photo or docked, remembered; JPEG, PNG, WebP, GIF (first frame), BMP, TIFF, ICO, TGA, QOI, JPEG
+  XL, SVG (AVIF behind a build feature); transparent images on the checker; a friendly card for
+  files that do not open, with Show in folder; English and Arabic. `lucidra --self-test-image
+  <file>`.
 
 ### Fixed
 - Windows: no console window opens next to the app (release builds are GUI programs; from a
