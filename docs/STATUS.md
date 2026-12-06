@@ -38,6 +38,7 @@ Shell + Settings + own title bar + real installers (commit `9d4bda6`, CI run [47
 
 | What | Status |
 |---|---|
+| **Audio player** (Phase 2 audio; spec `docs/specs/audio-player.md`, ADR 0010): open files / folders / drops, queue, transport, gapless, ReplayGain, tags + covers, Now playing on Music, docked bar, Settings › Player, memory; libmpv loaded at run time (error card when missing); libmpv in the Windows installers and the macOS .app | built and tested locally (gate green; real-engine tests with libmpv); next: review → break → CI green on all OS → the owner's run of `docs/manual-tests/audio.md` |
 | **Real install + own title bar** (owner's Windows test: console window, window off-screen, bright OS bar): no console, window clamped onto a screen, custom 48 px title bar with snap layouts (ADR 0009), Inno Setup exe + test-signed MSIX + AppImage + dmg (ADR 0004 amendment) | committed on the branch; needs CI green on all three OS and the owner's Windows 11 / Ubuntu run of `docs/manual-tests/shell.md` (snap flyout, drag, resize, installers) |
 | **Settings layout** (ADR 0007, concept 2 chosen): implementing in the app | `crates/lucidra-app/src/view/settings.rs` |
 | **Pro SDLC** (owner's SDLC Kit adopted; CI: `deny`, `msrv`, `typos`, installable `app-build` on every push) | `AGENTS.md` "Pro SDLC for every worker", `.github/workflows/ci.yml`, `deny.toml`, `_typos.toml`, `docs/roadmap.json` |
@@ -55,6 +56,9 @@ Shell + Settings + own title bar + real installers (commit `9d4bda6`, CI run [47
 | Approve `docs/roadmap.json` (release-level roadmap, draft) | kit question Q-01 inside it |
 | SDLC Kit rule GIT-01 (no AI attribution) vs this environment's required `Co-Authored-By` trailers | kit hooks left off until you decide (Q-02); details in `AGENTS.md` "Kit adoption" |
 | Milestone numbers vs build order (player before viewer) | Q-03 in `docs/roadmap.json` |
+| Audio: libmpv loaded at run time (amends how ADR 0002 links it) | ADR 0010 §2 — keeps Lucidra starting without libmpv; the video PR must reconcile `mpv-engine` |
+| Audio: Linux AppImage without libmpv for now (system `libmpv2`) | ADR 0010 §8 — bundling Ubuntu's mpv measured 7.7 → 101 MB; options (a) system, (b) bundle anyway, (c) lean decode-only build |
+| Pin `MPV_WIN_SHA256` (Windows libmpv) | the first green CI run prints it in the job summary (`ci.yml` env) |
 | Optional: a stable MSIX test certificate, so test MSIX builds are trusted once | repository secrets `MSIX_TEST_PFX` + `MSIX_TEST_PFX_PASSWORD`; PowerShell snippet in ADR 0004 |
 
 ## 📦 How to install a test build
@@ -78,10 +82,11 @@ Every push and PR builds the app on Windows, Linux and macOS (CI job `app-build`
 
 1. Shell done — owner's real-machine test (`docs/manual-tests/shell.md`); idle RAM on a real GPU vs the 80 MB budget.
 2. Apply the chosen Settings concept to the canvas and the shell.
-3. **Audio player** (Phase 2 audio first): open files/folders, queue, now playing, mpv audio, gapless, media keys.
+3. **Audio player** — built (in review). Next PR: media keys + OS now playing (`souvlaki`), then the mini-player window.
 4. Video player → image viewer → library, one at a time, each measured and tested.
 
 ## Known gaps
 
 - Kit-rendered screens still have square photo corners (fix after the shell lands).
-- Pinned libmpv checksum for Windows CI not set yet; mirror the libmpv build before Phase 2 video.
+- Pinned libmpv checksum for Windows CI not set yet (printed by the first green run); mirror the libmpv build before Phase 2 video.
+- Audio: CPU while playing with Now playing visible is 15.9 % of a core on lavapipe (4 redraws/s on a CPU renderer); needs a real-GPU number (owner, `docs/perf.md`).

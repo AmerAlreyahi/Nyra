@@ -8,6 +8,16 @@ Phase D (design) and Phase 0 spikes in progress on branch `claude/sleepy-cannon-
 Design review PR 1 (kit port, spec, brand options, Viewer + Player screens) opened for the owner.
 No feature code until the owner approves the designs.
 
+## Audio player (2026-12-06, builder)
+- Done on the branch: spec `docs/specs/audio-player.md` (AC-AUDIO-1…12, test map), ADR 0010,
+  `lucidra-player` (queue, runtime-loaded mpv engine, lofty tags), `lucidra-media::cover`, the app
+  (Music = Now playing, docked bar, Settings › Player, keys, memory), kit `now_playing::dock`,
+  goldens, CI (libmpv in gate + installers, `--self-test-audio` smokes), `docs/perf.md`,
+  `docs/manual-tests/audio.md`.
+- Next: reviewer + breaker on the audio PR; CI green on all OS; pin `MPV_WIN_SHA256`; owner's
+  manual run; then media keys / MPRIS / SMTC (`souvlaki`) and the mini-player window.
+- Owner decisions: ADR 0010 §2 (runtime loading) and §8 (AppImage without libmpv).
+
 ## Next
 1. Apply the owner's picks (accent, logo, sidebar) to the kit, the canvas mockups and renders.
 2. Iterate PR 1 on feedback; then PR 2: render Library, Organise, Settings, Sources screens with the

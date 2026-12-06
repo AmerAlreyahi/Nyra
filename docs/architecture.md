@@ -56,7 +56,9 @@ and are never imported.
 | Decode pool (`rayon`, `num_cpus - 1`) | image decode, thumbnails, hashing | — |
 | IO pool (small) | directory walks, file reads | — |
 | DB writer (1) + read pool | single WAL writer; read-only query connections | — |
-| mpv (libmpv-owned) | demux, decode, render callback → iced `Subscription` | — |
+| mpv (libmpv-owned) | demux, decode, audio out; video later: render callback → iced `Subscription` | — |
+| `lucidra-mpv-events` (1 per engine) | blocks in `mpv_wait_event` (no wake-ups while paused), turns mpv events into `Event`s, reads the position ≤ 4 Hz only while playing and visible | touch the UI |
+| player jobs (short-lived) | the open dialog's wait, folder walks, tag reading (`lofty`), cover decode (`lucidra-media::cover`) | — |
 
 Every background job carries a **generation token**; navigating or scrolling away cancels stale
 jobs. No global async runtime in the core; `lucidra-sources` may own a small one if a client
@@ -111,3 +113,23 @@ actions show an 8-second Undo toast.
 | Platform calls | `lucidra-platform` | `console::attach_parent` (a Windows release exe is GUI-subsystem; from a terminal it prints there), `monitors::work_areas` (Win32, before the window exists), `snap` (subclassed window procedure answering `HTMAXBUTTON` over the maximise button: Windows 11 snap layouts; its hover comes back through a channel subscription). |
 | Packaging | `packaging/`, CI `app-build` | Test builds only: Windows Inno Setup `Lucidra-Setup-x64.exe` + test-signed `Lucidra-x64.msix` (ADR 0004) + zip; Linux `lucidra-x86_64.AppImage` + tarball; macOS `Lucidra.app` in a `.dmg`. Icons from `packaging/icons/make-icons.py`; the exe's icon and version via `build.rs` (winresource). |
 
+
+## Audio playback (ADR 0010)
+
+```mermaid
+graph LR
+  ui[UI thread: app::State / player::Player] -- async mpv calls --> mpv[libmpv, loaded at run time]
+  mpv -- mpv_wait_event --> ev[lucidra-mpv-events thread]
+  ev -- futures channel --> sub[Subscription::run_with generation]
+  sub -- player::Msg::Engine --> ui
+  ui -- Task --> jobs[worker threads: dialog, folder walk, tags, covers]
+  jobs -- messages --> ui
+```
+
+- `lucidra-player`: `PlaybackEngine` (trait), `mpv::Mpv` (libmpv via `libloading`, audio only),
+  `queue::Queue` (pure state machine), `tags` (lofty). No iced.
+- `lucidra-app::player`: the app's player state; the engine is made on the first play (worker
+  thread) and dropped after 10 min idle; gapless = mpv's playlist of two (current + next).
+- Views: `view/player.rs` (Now playing on the Music page, the docked bar elsewhere), kit
+  `now_playing` (`stage`, `queue`, `cards`, `dock`).
+- Remembered in `settings.toml` `[player]`: options, volume, queue, place.

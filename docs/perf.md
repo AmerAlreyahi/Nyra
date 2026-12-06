@@ -72,6 +72,31 @@ replace these for budget decisions.
 | 2026-12-06 | Cloud container, Xvfb | `lucidra` 0.0.0 release (app shell) | Idle CPU, 10 s after start | 0 ticks (wgpu and tiny-skia) | no timers or polling while idle |
 | 2026-12-06 | Cloud container | `lucidra` 0.0.0 release (app shell) | Binary size, stripped (x86-64 Linux) | 15.48 MB (15,479,008 B) | first app build (iced wgpu + tiny-skia, bundled fonts); baseline for the +2 MB flag |
 
+### Audio player (2026-12-06, `docs/specs/audio-player.md`, ADR 0010)
+
+Cloud container, **Xvfb + lavapipe (CPU Vulkan)**, release builds of `b0d83f7` (before) and the
+audio branch (after), same machine, interleaved runs. Three ways: before → after, change, ratio.
+
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| `main` → first frame (`--measure-startup`, n=20 ×2 runs) median | 174.3 / 176.2 ms | 167.1 / 173.6 ms | −3.0 % / −1.5 % | 0.96× / 0.99× | ✅ unchanged within noise: mpv is not created at start (AC-AUDIO-9) |
+| Peak RSS of that run (median) | 148.4 / 148.2 MB | 149.3 / 149.3 MB | +0.9 / +1.1 MB (+0.6 %) | 1.01× | the larger binary |
+| Idle RSS 15 s after start, the same `settings.toml` (3-track queue restored) | 153.2 MB | 156.9 MB | +3.7 MB (+2.4 %) | 1.02× | queue restored paused, tags read on a worker; **no mpv** |
+| Idle CPU, 10 s, queue restored | 1 tick | 0 ticks | — | — | ✅ no timer, no polling |
+| Threads at idle | 32 | 32 | 0 | 1.00× | no player thread until the first play |
+| RSS: idle (no engine) → playing (after the first play) | 156.7 MB | 205.4 MB | **+48.7 MB (+31 %)** | 1.31× | libmpv + FFmpeg mapped and mpv's 7 threads; the engine is dropped after 10 min without playback (ADR 0010 §3; the drop itself not measured here) |
+| CPU while playing, Now playing visible (4 Hz position) | — | 15.9 % of a core | — | — | ⚠️ almost all of it is the 4 redraws/s of the whole window on **lavapipe** (CPU rendering): |
+| CPU while playing, position not wanted (Settings open) | — | 0.8 % of a core | — | — | = mpv decoding + `ao=null`; `--self-test-audio` (no UI) measures 1.5 % (0.15 s CPU per 10 s) |
+| CPU while paused, 10 s | — | 0–1 tick (~0 %) | — | — | ✅ the event thread blocks in `mpv_wait_event(-1)`; no position events (AC-AUDIO-9, `tests/engine.rs`) |
+| Binary size, stripped x86-64 Linux | 15,679,072 B | 17,538,040 B | +1,858,968 B (+11.9 %) | 1.12× | under the +2 MB flag; lofty, rfd, image (jpeg/png), the player |
+| AppImage | 7.7 MB | 7.7 MB (system libmpv) / 101 MB (bundled Ubuntu libmpv) | — / +93 MB | — / 13× | why it does not bundle yet: ADR 0010 §8 |
+
+Reading: the budgets the owner set hold here (start-up, idle CPU, no work while paused). The
+playing-and-visible CPU is a GPU-renderer question: on a real GPU a redraw costs a fraction of a
+millisecond of CPU; it must be measured on the owner's machines before judging. If it shows, the
+next step is to redraw only the progress row (iced has no partial redraw today) or drop the
+position rate to 1–2 Hz while the window is not focused.
+
 GPU-side numbers (frame times while scrolling/zooming, first frame of a real window, idle RAM
 with a real driver) are **pending**: CI windowed runs use software rasterisers (lavapipe/WARP),
 so they only prove the plumbing; the owner's runs (`spikes/*/MANUAL_TEST.md`) fill them in.

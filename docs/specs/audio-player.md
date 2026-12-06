@@ -1,6 +1,6 @@
 # AUDIO — the audio player (Phase 2, audio part)
 
-- Status: building (builder, branch `claude/sleepy-cannon-e4uhiu`). Owner order: shell → **audio** →
+- Status: built, in review (builder, branch `claude/sleepy-cannon-e4uhiu`). Owner order: shell → **audio** →
   video → viewer → library.
 - Plan: PLAN.md §8 Phase 2 "Audio", §2 budgets, §4.2 threads. Design: ADR 0010 (engine),
   `docs/design/components/{now_playing,scrubber}.md`, kit renders `design/screens/player-now-playing*/`,
@@ -26,8 +26,9 @@ starts at the first opened file, and the Music page is shown. Non-audio files ar
 pick with no audio changes nothing. The dialog and the folder walk never run on the UI thread.
 
 **AC-AUDIO-2 Queue.** Given a queue, the user can: play a row (click / Enter), *play next*
-(queue menu `⋯` → "Play next" on the focused row moves it after the current one), remove a row
-(Del), move a row up / down (Alt+↑ / Alt+↓), clear the queue (`⋯` → "Clear queue"). The current
+(Shift+Enter, or the queue menu `⋯` → "Play next", on the row the keyboard is on (Q gives the
+queue the keyboard) moves it after the current one), remove a row (Del, or `⋯` → "Remove from
+queue"), move a row up / down (Alt+↑ / Alt+↓), clear the queue (`⋯` → "Clear queue"). The current
 track stays the current track through every edit (removing the current one plays the next). The
 queue is a pure state machine in `lucidra-player::queue`, unit-tested per operation.
 
@@ -53,8 +54,8 @@ small LRU (32 albums). A file without tags or art still plays and shows the `dis
 
 **AC-AUDIO-6 Now playing (Music page).** The Music page shows the kit's Now playing exactly as
 `design/screens/player-now-playing/` inside the shell (the stage card and the 380 px queue card in
-place of the content card, sidebar and title bar as everywhere): art 360 (480 when the content area
-is ≥ 1500 × 900), title, `artist · album`, scrubber with timecodes, transport, favourite + volume,
+place of the content card, sidebar and title bar as everywhere): art 360 (480 when the window is
+≥ 1800 × 1000; never more than the stage card's height − 300), title, `artist · album`, scrubber with timecodes, transport, favourite + volume,
 queue rows (number or the `audio-lines` glyph, 40 px art, title, artist, length) with the current row
 marked, `N songs · M min` at the foot. Below 1100 px of window width the queue folds into the
 `list-music` toggle. Nothing queued: the empty state of `design/screens/player-now-playing-empty/`
@@ -111,3 +112,24 @@ the bar and Settings › Player mirror per the component specs (progress and tra
 | Empty state: "Go to Music" | Not shown on the Music page itself (it is already there) | The button would lead to the page it is on |
 | Docked bar: "Lyrics" button | Not shown | No lyrics feature (out of scope); a dead button is not allowed (UX rules) |
 | Favourite heart | Shown, toggles for the session only | Favourites storage is a library feature (Phase 3) |
+| Docked bar progress: 4 px rail, 11 px sans timecodes; volume fill in `text` | The kit scrubber's thin form (3 px, 6 under the pointer) between `META` (11 px) timecodes; the kit slider (`accent` fill) | One scrubber and one slider look across the app (kit rule); seek by click/drag works the same as on the stage |
+| Narrow window (< 1100): queue as a slide-over | The `list-music` toggle swaps the stage card for the queue card | `ponytail:` in `view/player.rs`; the kit slide-over comes with the Player window (video PR) |
+| Kit render: art with rounded corners | Goldens show square art | The headless renderer ignores `image::border_radius` (kit note in `mini_player.md`); the GPU renderer rounds it |
+| Queue total "48 min" | Same (whole minutes, as the design) | — |
+
+## Test map
+
+| Criterion | Tests |
+|---|---|
+| AC-AUDIO-1 | `lucidra-player` `tags::tests::ac_audio_1_*`; app `player::tests::ac_audio_1_folders_are_walked_*` |
+| AC-AUDIO-2 | `queue::tests::ac_audio_2_*` (add, remove, move, play next, clear); app `ac_audio_2_removing_the_playing_row_*` |
+| AC-AUDIO-3 | `queue::tests::ac_audio_3_*` (next/previous, repeat, shuffle); app `ac_audio_3_*` (load + gapless link, restart after 3 s, skip interval); `app::tests::the_shell_keys_map_to_their_messages` |
+| AC-AUDIO-4 | `tests/engine.rs` `ac_audio_4_plays_two_tracks_gaplessly_*` (real mpv, `ao=null`) |
+| AC-AUDIO-5 | `tests/tags.rs` `ac_audio_5_*` (generated tagged WAV with embedded PNG, folder covers, ffmpeg formats); `lucidra-media` `cover::tests::ac_audio_5_*` |
+| AC-AUDIO-6 | goldens `shell-now-playing-*`, `shell-now-playing-empty-*` (`tests/shell.rs`) |
+| AC-AUDIO-7 | goldens `shell-dock-*`; kit gallery `now_playing_dock` |
+| AC-AUDIO-8 | core `settings::tests::ac_audio_8_*`; app `ac_audio_8_*` (place restored, settings reach the engine); golden `shell-settings-player-*`; settings search entries |
+| AC-AUDIO-9 | `tests/engine.rs` `ac_audio_9_no_position_events_while_paused`; app `ac_audio_9_an_idle_engine_is_dropped_*` (no subscription without an engine); `docs/perf.md` |
+| AC-AUDIO-10 | `tests/missing.rs`; golden `shell-now-playing-missing-*`; CI `--self-test-audio` smokes |
+| AC-AUDIO-11 | `tests/engine.rs` `ac_audio_11_*`; app `ac_audio_11_*`; Arabic file names in `tests/engine.rs` and `tests/tags.rs` |
+| AC-AUDIO-12 | `i18n::tests::every_language_has_every_string`, `every_string_is_used`; RTL goldens |

@@ -105,3 +105,13 @@ art's colour at `ART_TINT` 12 % over the card), `queue`, `queue_toggle`, `cards`
   (right), next to its art: aligned to its own start it floated away from the art.
 - Under the transport: favourite at the start, volume (+ 96 px slider) at the end, 480 wide.
 - Narrow (< 1100): the `list-music` toggle sits at the stage card's top end.
+
+## Docked bar (audio player PR)
+
+`now_playing::dock(Dock, on)`: the canvas `LibraryMusic.dc.html` bar (76 high, 12 px from the
+content card's sides and bottom, radius 16): art 48 (corner 6), title (`CARD_HEADING`) over
+`artist · album` (`NOTE`, 200 wide), the transport (34 px round actions, the 44 px play) over the
+progress (the scrubber's thin form between `META` timecodes, at most 440 wide), then the volume
+glyph, an 80 px slider, the queue (`list-music`) and "Open now playing" (`maximize-2`). The
+canvas' Lyrics button is left out (no lyrics feature). A queue row that could not be played
+shows the `alert` glyph in `WARN` in place of its number. Gallery: `now_playing_dock`.

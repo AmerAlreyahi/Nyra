@@ -26,6 +26,14 @@ All notable changes to Lucidra are documented here. The format follows
 - Installable test builds: Windows `Lucidra-Setup-x64.exe` (per user, Start menu, uninstaller) and
   a test-signed `Lucidra-x64.msix`; Linux `lucidra-x86_64.AppImage`; macOS `Lucidra.app` in a
   `.dmg`. App icon (placeholder mark) in the exe, installers and bundles.
+- **Audio player** (`docs/specs/audio-player.md`, ADR 0010): open songs and folders (Ctrl+O,
+  Ctrl+Shift+O, drag and drop); mp3, FLAC, Ogg/Opus, M4A/AAC/ALAC, WAV through libmpv (loaded at
+  run time: Lucidra starts without it and says what is missing); a queue (play next, remove,
+  reorder by keyboard, clear), shuffle and repeat; gapless playback and ReplayGain; tags and cover
+  art (embedded or `cover.jpg`); Now playing on the Music page and a now-playing bar docked under
+  every other page; Settings › Player (gapless, ReplayGain, default volume, skip interval);
+  volume, queue and place remembered; player keys in the shortcut sheet; English and Arabic.
+  `lucidra --self-test-audio <file>`. Installers carry libmpv on Windows and macOS.
 
 ### Fixed
 - Windows: no console window opens next to the app (release builds are GUI programs; from a
