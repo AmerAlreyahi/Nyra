@@ -2513,18 +2513,21 @@ fn now_playing_sheet() {
                     title: "Low Tide",
                     artist: "Nadia Haddad",
                     seconds: 214,
+                    failed: false,
                 },
                 Row {
                     art: None,
                     title: "سهر الليالي",
                     artist: "فرقة الطريق",
                     seconds: 247,
+                    failed: false,
                 },
                 Row {
                     art: Some(mock::handle(Scene::Abstract, 80, 80, 24)),
                     title: "Night Market",
                     artist: "The Northern Line",
                     seconds: 263,
+                    failed: false,
                 },
             ];
             let q = Queue {
@@ -2542,6 +2545,67 @@ fn now_playing_sheet() {
         row("focus 3", Act::Rest, list(1, Some(2))),
     ];
     sheet("now_playing", Size::new(360.0, 300.0), &rows);
+}
+
+/// The now-playing bar docked under a page (`now_playing::dock`), and a queue row that could
+/// not be played (`failed`: the `alert` glyph).
+#[test]
+fn now_playing_dock_sheet() {
+    use super::super::now_playing::{Dock, DockWords, Queue, Repeat, Row, Words, dock, queue};
+    use super::super::scrubber::Scrubber;
+    use super::mock::{self, Scene};
+    let bar = |art: bool, playing: bool| {
+        move |ar: bool| -> Element<'static, ()> {
+            let d = Dock {
+                art: art.then(|| mock::handle(Scene::Abstract, 96, 96, 21)),
+                title: s(ar, "Salt Roads", "سهر الليالي"),
+                byline: s(ar, "Nour Khalil · Desert Glass", "فرقة الطريق · مدن"),
+                progress: Scrubber::new(258.0, 102.0),
+                position: 102.0,
+                duration: 258.0,
+                playing,
+                shuffle: !playing,
+                repeat: if playing { Repeat::Off } else { Repeat::One },
+                previous: playing,
+                volume: 70,
+                words: Words::EN,
+                dock_words: DockWords::EN,
+            };
+            container(dock(d, |_| ())).center_y(Fill).into()
+        }
+    };
+    let failed = |ar: bool| -> Element<'static, ()> {
+        let rows = vec![
+            Row {
+                art: None,
+                title: s(ar, "Broken file", "ملف تالف"),
+                artist: s(ar, "Unknown artist", "فنان غير معروف"),
+                seconds: 0,
+                failed: true,
+            },
+            Row {
+                art: Some(mock::handle(Scene::Abstract, 80, 80, 24)),
+                title: "Night Market",
+                artist: "The Northern Line",
+                seconds: 263,
+                failed: false,
+            },
+        ];
+        let q = Queue {
+            rows,
+            current: 1,
+            focused: None,
+            summary: s(ar, "2 songs · 4 min", "أغنيتان · 4 دقائق").into(),
+            words: Words::EN,
+        };
+        container(queue(q, |_| ())).height(170).into()
+    };
+    let rows = vec![
+        row("playing", Act::Rest, bar(true, true)),
+        row("paused, no art", Act::Rest, bar(false, false)),
+        row("failed row", Act::Rest, failed),
+    ];
+    sheet("now_playing_dock", Size::new(1000.0, 170.0), &rows);
 }
 
 /// Now playing's stage card (`now_playing::stage`): art, title, progress, transport.

@@ -76,6 +76,8 @@ pub enum Press {
     More,
     /// A queue row (its index).
     Row(usize),
+    /// The docked bar's "Open now playing".
+    Open,
 }
 
 /// The stage card's state.
@@ -249,6 +251,8 @@ pub struct Row<'a> {
     pub title: &'a str,
     pub artist: &'a str,
     pub seconds: u32,
+    /// It could not be played (skipped): a `WARN` `alert` glyph in place of its number.
+    pub failed: bool,
 }
 
 /// The queue card's state.
@@ -272,11 +276,14 @@ fn row<'a, M: Clone + 'a>(
     focused: bool,
     on: &impl Fn(Press) -> M,
 ) -> Element<'a, M> {
-    let lead: Element<'a, M> = match current {
-        true => icon::icon(Icon::AudioLines, size::ICON_SMALL)
+    let lead: Element<'a, M> = match (current, r.failed) {
+        (true, _) => icon::icon(Icon::AudioLines, size::ICON_SMALL)
             .color(c().accent)
             .into(),
-        false => text::own(Role::META, (i + 1).to_string())
+        (false, true) => icon::icon(Icon::Alert, size::ICON_SMALL)
+            .color(super::tokens::fixed::WARN)
+            .into(),
+        (false, false) => text::own(Role::META, (i + 1).to_string())
             .font(text::mono(iced::font::Weight::Normal))
             .color(c().text_sub)
             .into(),
@@ -434,4 +441,158 @@ pub fn cards<'a, M: 'a>(stage: Element<'a, M>, queue: Option<Element<'a, M>>) ->
         .width(Fill)
         .height(Fill)
         .into()
+}
+
+/// The words on the docked bar beyond the transport's.
+#[derive(Debug, Clone, Copy)]
+pub struct DockWords {
+    pub volume: &'static str,
+    /// The queue button (`list-music`): opens Now playing at the queue.
+    pub queue: &'static str,
+    pub open: &'static str,
+}
+
+impl DockWords {
+    pub const EN: DockWords = DockWords {
+        volume: "Volume",
+        queue: "Queue",
+        open: "Open now playing",
+    };
+}
+
+/// The now-playing bar's state (`LibraryMusic.dc.html`, docked under a page while music plays).
+pub struct Dock<'a, M> {
+    pub art: Option<image::Handle>,
+    pub title: &'a str,
+    /// `Artist · Album`.
+    pub byline: &'a str,
+    /// The progress: the kit scrubber's thin form between the two timecodes.
+    pub progress: Scrubber<'a, M>,
+    pub position: f32,
+    pub duration: f32,
+    pub playing: bool,
+    pub shuffle: bool,
+    pub repeat: Repeat,
+    pub previous: bool,
+    pub volume: u8,
+    pub words: Words,
+    pub dock_words: DockWords,
+}
+
+/// The docked bar: a 76 px card 12 px in from the content card's sides and bottom — art 48,
+/// title over byline (200 wide), the transport with the progress under it (centred, at most 440
+/// wide), then volume, queue and "Open now playing" at the end. Mirrors in RTL except the
+/// transport and the progress (spec §6.2).
+pub fn dock<'a, M: Clone + 'a>(d: Dock<'a, M>, on: impl Fn(Press) -> M + 'a) -> Element<'a, M> {
+    let on = std::rc::Rc::new(on);
+    let w = d.words;
+    let a = |icon, label, keys, press: Press| Action::new(icon, label, keys, Some(on(press)));
+    let start = dir::start();
+    let line = |t: iced::widget::Text<'a>| {
+        container(t.wrapping(iced::widget::text::Wrapping::None))
+            .width(Fill)
+            .align_x(start)
+            .clip(true)
+    };
+    let words = column![
+        line(text::own(Role::CARD_HEADING, d.title)),
+        line(text::own(Role::NOTE, d.byline).color(c().text_sub)),
+    ]
+    .spacing(len(2.0))
+    .width(len(p::DOCK_TEXT_W));
+    let centre = {
+        // tape direction and the timeline: never mirrored
+        let _ltr = dir::scope(false);
+        let repeat = match d.repeat {
+            Repeat::One => Icon::Repeat1,
+            _ => Icon::Repeat,
+        };
+        let play = super::tooltip::hint(
+            media::primary_button(
+                if d.playing { Icon::Pause } else { Icon::Play },
+                Some(on(Press::PlayPause)),
+            ),
+            if d.playing { w.pause } else { w.play },
+            super::tooltip::Why::Keys("Space"),
+            iced::widget::tooltip::Position::Top,
+        );
+        let transport = iced::widget::row![
+            ft::action(a(Icon::Shuffle, w.shuffle, "Alt+S", Press::Shuffle).on(d.shuffle)),
+            ft::action(Action::new(
+                Icon::SkipBack,
+                w.previous,
+                "Shift+N",
+                d.previous.then(|| on(Press::Previous)),
+            )),
+            play,
+            ft::action(a(Icon::SkipForward, w.next, "N", Press::Next)),
+            ft::action(a(repeat, w.repeat, "Alt+R", Press::Repeat).on(d.repeat != Repeat::Off)),
+        ]
+        .spacing(len(8.0))
+        .align_y(Center);
+        let time = |s: String| text::own(Role::META, s).color(c().text_sub);
+        let progress = iced::widget::row![
+            time(timecode(d.position, d.duration)),
+            container(d.progress.thin()).width(Fill),
+            time(timecode(d.duration, d.duration)),
+        ]
+        .spacing(len(10.0))
+        .align_y(Center)
+        .width(Fill);
+        column![
+            transport,
+            container(progress).max_width(len(p::DOCK_PROGRESS_MAX))
+        ]
+        .spacing(len(4.0))
+        .align_x(Center)
+        .width(Fill)
+    };
+    let volume_glyph = match d.volume {
+        0 => Icon::VolumeX,
+        1..=40 => Icon::Volume1,
+        _ => Icon::Volume2,
+    };
+    let end = dir::row(vec![
+        icon::icon(volume_glyph, size::ICON)
+            .color(c().text_sub)
+            .into(),
+        slider::bare(0..=100, d.volume, len(p::DOCK_VOLUME_W), false, {
+            let on = on.clone();
+            move |v| on(Press::Volume(v))
+        }),
+        ft::action(a(Icon::ListMusic, d.dock_words.queue, "Q", Press::Queue)),
+        ft::action(a(Icon::Maximize2, d.dock_words.open, "", Press::Open)),
+    ])
+    .spacing(len(8.0))
+    .align_y(Center);
+    let bar = dir::row(vec![
+        art(d.art, p::DOCK_ART, p::DOCK_ART_RADIUS),
+        words.into(),
+        centre.into(),
+        end.into(),
+    ])
+    .spacing(len(p::DOCK_GAP))
+    .align_y(Center)
+    .padding([0.0, len(p::DOCK_PAD)]);
+    container(
+        container(bar)
+            .center_y(len(p::DOCK_H))
+            .width(Fill)
+            .style(|_| {
+                container::Style::default().background(c().widget).border(
+                    Border::default()
+                        .rounded(half(p::DOCK_RADIUS))
+                        .width(len(1.0))
+                        .color(c().rim),
+                )
+            }),
+    )
+    .padding(Padding {
+        top: 0.0,
+        right: len(p::DOCK_MARGIN),
+        bottom: len(p::DOCK_MARGIN),
+        left: len(p::DOCK_MARGIN),
+    })
+    .width(Fill)
+    .into()
 }

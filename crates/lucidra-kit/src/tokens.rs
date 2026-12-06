@@ -607,6 +607,19 @@ pub mod player {
     pub const QUEUE_W: f32 = 380.0;
     /// The stage card's fill: the art's dominant colour at this strength over `widget`.
     pub const ART_TINT: f32 = 0.12;
+    /// The now-playing bar docked under a page (`LibraryMusic.dc.html`): its height, corner,
+    /// room from the content card's edges and side padding; the art (and its corner); the
+    /// title column; the progress row's widest; the volume rail.
+    pub const DOCK_H: f32 = 76.0;
+    pub const DOCK_RADIUS: f32 = 16.0;
+    pub const DOCK_MARGIN: f32 = 12.0;
+    pub const DOCK_PAD: f32 = 18.0;
+    pub const DOCK_GAP: f32 = 16.0;
+    pub const DOCK_ART: f32 = 48.0;
+    pub const DOCK_ART_RADIUS: f32 = 6.0;
+    pub const DOCK_TEXT_W: f32 = 200.0;
+    pub const DOCK_PROGRESS_MAX: f32 = 440.0;
+    pub const DOCK_VOLUME_W: f32 = 80.0;
 }
 
 #[cfg(test)]

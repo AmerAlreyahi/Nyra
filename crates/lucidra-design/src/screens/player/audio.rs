@@ -162,6 +162,7 @@ fn queue() -> Element<'static, ()> {
             title: tr.0,
             artist: tr.1,
             seconds: tr.3,
+            failed: false,
         })
         .collect();
     let total: u32 = A2.iter().map(|tr| tr.3).sum();
