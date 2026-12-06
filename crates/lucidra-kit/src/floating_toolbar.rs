@@ -21,7 +21,7 @@ use super::button::faded;
 use super::icon::{self, Icon};
 use super::icon_button::quiet_style;
 use super::scale::{half, len};
-use super::themes::{self, c};
+use super::themes::c;
 use super::tokens::{Role, fixed, media as m, radius, size, viewer as v, widget_e};
 use super::tooltip::{self, Why};
 use super::{dir, focus, media, text};
@@ -331,7 +331,7 @@ fn glass_style(live: bool, on: bool, corner: f32, status: button::Status) -> but
     };
     let ink = match () {
         _ if !live => m::ON_GLASS.scale_alpha(0.45),
-        _ if on => themes::SAPPHIRE.c.accent,
+        _ if on => super::media::chrome().c.accent,
         _ => m::ON_GLASS,
     };
     button::Style {
