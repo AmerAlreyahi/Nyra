@@ -7,6 +7,8 @@
 > **Order of work:** skeleton + CI → **Phase D: Design (§16)** → Phase 0 spikes → Phase 1 … Tracking, versions and where to save artifacts: §15. Start at §17.
 >
 > **Owner amendment (2026-12-06, first session):** Phase 0 spikes run **in parallel** with Phase D (spikes stay throwaway code in `spikes/`; both are reviewed before Phase 1). The design review is **staged**: PR 1 = kit port + design spec + accent/logo options + Viewer and Player screens; PR 2 = Library, Organise, Settings, Sources screens.
+>
+> **Owner amendment (2026-12-06, ADR 0002):** `mpv-engine` (0.2.1) has no iced adapter and its wgpu feature targets wgpu 30, not iced 0.14's wgpu 27. Accepted path: use `mpv-engine`'s toolkit-free `export` core (DMA-BUF / D3D11 shared texture / IOSurface) and import frames into iced's wgpu device with Lucidra's own code; software rendering is the automatic fallback. `libmpv2` is no longer the fallback. iced stays at 0.14.
 
 ---
 
