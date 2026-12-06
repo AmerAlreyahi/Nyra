@@ -163,7 +163,7 @@ pub enum ReplayGain {
     Album,
 }
 
-/// Repeat, as remembered: off, the whole queue, one track.
+/// Repeat: off, the whole queue, one track (the player's and the settings file's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Repeat {
@@ -171,6 +171,17 @@ pub enum Repeat {
     Off,
     All,
     One,
+}
+
+impl Repeat {
+    /// Off → All → One → Off (the button and Alt+R).
+    pub fn cycled(self) -> Repeat {
+        match self {
+            Repeat::Off => Repeat::All,
+            Repeat::All => Repeat::One,
+            Repeat::One => Repeat::Off,
+        }
+    }
 }
 
 /// The audio player (docs/specs/audio-player.md, AC-AUDIO-8): Settings › Player's audio

@@ -3,24 +3,7 @@
 //! No toolkit here; the app bridges [`Event`]s into its own loop.
 use std::path::{Path, PathBuf};
 
-/// ReplayGain: off, per track, per album (mpv `replaygain`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum ReplayGain {
-    Off,
-    Track,
-    #[default]
-    Album,
-}
-
-impl ReplayGain {
-    pub fn mpv(self) -> &'static str {
-        match self {
-            ReplayGain::Off => "no",
-            ReplayGain::Track => "track",
-            ReplayGain::Album => "album",
-        }
-    }
-}
+pub use lucidra_core::settings::ReplayGain;
 
 /// The audio options the engine applies (mpv options, AC-AUDIO-4).
 #[derive(Debug, Clone, PartialEq)]

@@ -16,10 +16,15 @@ sed -e "s/@VERSION@/$version/" -e "s/@BUILD@/$build/" "$root/packaging/macos/Inf
 plutil -lint "$app/Contents/Info.plist"
 install -m 644 "$root/packaging/icons/lucidra.icns" "$app/Contents/Resources/lucidra.icns"
 printf 'APPL????' > "$app/Contents/PkgInfo"
+mkdir -p "$app/Contents/Resources/LICENSES" "$stage/LICENSES"
+cp "$root"/LICENSES/* "$app/Contents/Resources/LICENSES/"
+cp "$root"/LICENSES/* "$stage/LICENSES/"
 if [ "${BUNDLE_LIBMPV:-0}" = 1 ]; then
   "$root/packaging/macos/bundle-libmpv.sh" "$app"
-  printf 'Contents/libs: libmpv and its libraries from Homebrew (mpv %s; GPLv2+ / LGPL; sources:\nhttps://github.com/mpv-player/mpv and https://ffmpeg.org).\n' \
-    "$(brew list --versions mpv | awk '{print $2}')" > "$stage/NOTICE-libmpv.txt"
+  built="Lucidra.app/Contents/libs: Homebrew $(brew list --versions mpv) ($(brew list --versions ffmpeg)), bundled with dylibbundler $(brew list --versions dylibbundler | awk '{print $2}')"
+  echo "$built"
+  sed "s|@BUILD@|$built|" "$root/packaging/NOTICE-libmpv.txt" > "$stage/NOTICE-libmpv.txt"
+  cp "$stage/NOTICE-libmpv.txt" "$app/Contents/Resources/"
 fi
 # ad hoc signature over the whole bundle (the bundled dylibs were rewritten)
 codesign --force --deep -s - "$app"

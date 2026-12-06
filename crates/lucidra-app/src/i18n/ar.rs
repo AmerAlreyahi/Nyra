@@ -158,7 +158,7 @@ pub static AR: Strings = Strings {
     remove_from_queue: "إزالة من القائمة",
     clear_queue: "مسح القائمة",
     err_audio: "تعذّر تشغيل الصوت",
-    err_missing_hint: "يشغّل Lucidra الموسيقى عبر libmpv، وهي غير موجودة على هذا الحاسوب. ثبّت mpv (في أوبونتو: sudo apt install libmpv2، وفي macOS: brew install mpv)، أو استخدم مثبّت Lucidra الذي يتضمنها.",
+    err_missing_hint: "يشغّل Lucidra الموسيقى عبر libmpv، وهي غير موجودة على هذا الحاسوب. ثبّت mpv (في أوبونتو: sudo apt install libmpv2، وفي 22.04: libmpv1، وفي macOS: brew install mpv)، أو استخدم مثبّت Lucidra الذي يتضمنها.",
     err_start_hint: "لم يبدأ محرك الصوت. تأكد من توصيل جهاز صوت، ثم حاول مجددًا.",
     err_unplayable: "تعذّر تشغيل القائمة",
     err_unplayable_hint: "تعذّر تشغيل كل ملفاتها. قد تكون تالفة أو بصيغة لا يستطيع Lucidra تشغيلها.",

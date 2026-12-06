@@ -17,10 +17,10 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   # Windows libmpv (ADR 0002, ADR 0010): shinchiro/mpv-winbuild-cmake release tag and the SHA256
-  # of its mpv-dev-x86_64-*.7z. Always checked against GitHub's own asset digest; pin
-  # MPV_WIN_SHA256 from the first green run's job summary (packaging/windows/fetch-libmpv.ps1).
+  # of its mpv-dev-x86_64-20261204-git-97f1d50712.7z (pinned from CI run 47654146735, equal to
+  # GitHub's asset digest; packaging/windows/fetch-libmpv.ps1 checks both).
   MPV_WIN_TAG: "20261204"
-  MPV_WIN_SHA256: ""
+  MPV_WIN_SHA256: "eab23d8f7ccdc68e09c12372338a23fee8e279e6f74ddccc5b449cf2919ad201"
 
 # Actions are pinned by commit SHA (sdlc-kit releases-ci); the tag is in the comment.
 # Linux system libraries for building the iced/wgpu stack (windowing, fonts) are installed by the
@@ -225,8 +225,8 @@ jobs:
           if [ "${{ runner.os }}" = Windows ]; then
             # libmpv beside lucidra.exe (zip, Setup.exe and MSIX all take it from here)
             cp "$MPV_DLL" "$d/"
-            printf 'libmpv-2.dll: shinchiro/mpv-winbuild-cmake release %s, asset %s (GPLv2+; source:\r\nhttps://github.com/mpv-player/mpv and the build recipe https://github.com/shinchiro/mpv-winbuild-cmake).\r\n' \
-              "$MPV_WIN_TAG" "$MPV_ASSET" > "$d/NOTICE-libmpv.txt"
+            build="libmpv-2.dll: shinchiro/mpv-winbuild-cmake release $MPV_WIN_TAG, asset $MPV_ASSET (sha256 $MPV_WIN_SHA256)"
+            sed "s|@BUILD@|$build|" packaging/NOTICE-libmpv.txt | sed 's/$/\r/' > "$d/NOTICE-libmpv.txt"
           fi
           sha=$(git rev-parse --short HEAD)
           {

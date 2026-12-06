@@ -31,8 +31,8 @@ if [ -n "$deploy" ]; then
   NO_STRIP=1 "$deploy" --appimage-extract-and-run --appdir "$app" --library "$libmpv"
   ls "$app/usr/lib" | sed 's/^/  bundled: /'
   du -sh "$app/usr/lib"
-  printf 'usr/lib: libmpv (%s) and its libraries from Ubuntu %s packages (GPLv2+ / LGPL; sources:\nhttps://github.com/mpv-player/mpv, https://ffmpeg.org, and the Ubuntu source packages).\n' \
-    "$(basename "$libmpv")" "$(. /etc/os-release && echo "$VERSION_ID")" \
+  build="usr/lib: $(basename "$libmpv") and its libraries from Ubuntu $(. /etc/os-release && echo "$VERSION_ID") ($(dpkg-query -W -f='${Package} ${Version}' "$(dpkg -S "$libmpv" | cut -d: -f1)"))"
+  sed "s|@BUILD@|$build|" "$root/packaging/NOTICE-libmpv.txt" \
     > "$app/usr/share/licenses/lucidra/NOTICE-libmpv.txt"
 fi
 # (linuxdeploy leaves an AppRun symlink to the binary: replace the link, never write through it)

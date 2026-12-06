@@ -163,23 +163,18 @@ unsafe impl Sync for Lib {}
 /// then the system's.
 pub fn candidates(exe_dir: Option<&Path>) -> Vec<PathBuf> {
     let mut out = Vec::new();
+    // Windows: only next to lucidra.exe — never the working folder or PATH, where anyone
+    // could plant a libmpv-2.dll (`open` restricts the search the same way)
     #[cfg(windows)]
-    let (local, system): (&[&str], &[&str]) = (
-        &["libmpv-2.dll", "mpv-2.dll", "mpv-1.dll"],
-        &["libmpv-2.dll", "mpv-2.dll", "mpv-1.dll"],
-    );
+    let (local, system): (&[&str], &[&str]) = (&["libmpv-2.dll", "mpv-2.dll"], &[]);
     #[cfg(target_os = "macos")]
     let (local, system): (&[&str], &[&str]) = (
+        &["../libs/libmpv.2.dylib", "../Frameworks/libmpv.2.dylib"],
+        // (absolute paths only: no bare name for dyld to look up)
         &[
-            "../libs/libmpv.2.dylib",
-            "../Frameworks/libmpv.2.dylib",
-            "libmpv.2.dylib",
-        ],
-        &[
-            "libmpv.2.dylib",
-            "libmpv.dylib",
             "/opt/homebrew/lib/libmpv.2.dylib",
             "/usr/local/lib/libmpv.2.dylib",
+            "/opt/local/lib/libmpv.2.dylib",
         ],
     );
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -208,9 +203,7 @@ pub fn load(candidates: &[PathBuf]) -> Result<Lib, String> {
         if path.is_absolute() && !path.exists() {
             continue;
         }
-        // SAFETY: loading libmpv runs its (and FFmpeg's) initialisers, which have no
-        // preconditions on our side.
-        match unsafe { Library::new(path) } {
+        match open(path) {
             Ok(lib) => match resolve(lib, path) {
                 Ok(lib) => return Ok(lib),
                 Err(e) => tried.push(format!("{}: {e}", path.display())),
@@ -219,6 +212,26 @@ pub fn load(candidates: &[PathBuf]) -> Result<Lib, String> {
         }
     }
     Err(tried.join("\n"))
+}
+
+/// Opens one candidate. Windows: the DLL's own folder, the app's folder and System32 only
+/// (`LOAD_LIBRARY_SEARCH_*`), for it and for the DLLs it needs.
+fn open(path: &Path) -> Result<Library, libloading::Error> {
+    #[cfg(windows)]
+    {
+        use libloading::os::windows as win;
+        let flags = win::LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+            | win::LOAD_LIBRARY_SEARCH_APPLICATION_DIR
+            | win::LOAD_LIBRARY_SEARCH_SYSTEM32;
+        // SAFETY: loading libmpv runs its (and FFmpeg's) initialisers, which have no
+        // preconditions on our side.
+        unsafe { win::Library::load_with_flags(path, flags) }.map(Library::from)
+    }
+    #[cfg(not(windows))]
+    // SAFETY: as above.
+    unsafe {
+        Library::new(path)
+    }
 }
 
 fn resolve(lib: Library, from: &Path) -> Result<Lib, libloading::Error> {

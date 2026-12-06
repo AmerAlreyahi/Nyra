@@ -7,25 +7,7 @@
 //! current item current (removing it moves on to the one after it).
 use std::ops::Range;
 
-/// Repeat: off, the whole queue, one item.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Repeat {
-    #[default]
-    Off,
-    All,
-    One,
-}
-
-impl Repeat {
-    /// Off → All → One → Off (the button and Alt+R).
-    pub fn cycled(self) -> Repeat {
-        match self {
-            Repeat::Off => Repeat::All,
-            Repeat::All => Repeat::One,
-            Repeat::One => Repeat::Off,
-        }
-    }
-}
+pub use lucidra_core::settings::Repeat;
 
 /// Why the queue moves on: the track ended by itself, or the user asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

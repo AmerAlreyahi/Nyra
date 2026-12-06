@@ -157,7 +157,7 @@ pub static EN: Strings = Strings {
     remove_from_queue: "Remove from queue",
     clear_queue: "Clear queue",
     err_audio: "Can't play audio",
-    err_missing_hint: "Lucidra plays music through libmpv, which isn't on this computer. Install mpv (Ubuntu: sudo apt install libmpv2; macOS: brew install mpv), or use the Lucidra installer, which includes it.",
+    err_missing_hint: "Lucidra plays music through libmpv, which isn't on this computer. Install mpv (Ubuntu: sudo apt install libmpv2, on 22.04 libmpv1; macOS: brew install mpv), or use the Lucidra installer, which includes it.",
     err_start_hint: "The audio engine didn't start. Check that a sound device is connected, then try again.",
     err_unplayable: "Couldn't play the queue",
     err_unplayable_hint: "None of its files could be played. They may be damaged or in a format Lucidra can't play.",

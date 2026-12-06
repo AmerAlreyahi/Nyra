@@ -15,7 +15,7 @@ use lucidra_core::settings;
 use lucidra_kit::now_playing::Press;
 use lucidra_player::mpv;
 use lucidra_player::tags::{self, Art, Tags};
-use lucidra_player::{Advance, AudioOptions, Event, PlaybackEngine, Queue, Repeat, ReplayGain};
+use lucidra_player::{Advance, AudioOptions, Event, PlaybackEngine, Queue};
 
 /// "Previous" restarts the track once this much of it has played.
 pub const RESTART_AFTER: f64 = 3.0;
@@ -310,11 +310,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 pub fn options(p: &settings::Player) -> AudioOptions {
     AudioOptions {
         gapless: p.gapless,
-        replaygain: match p.replaygain {
-            settings::ReplayGain::Off => ReplayGain::Off,
-            settings::ReplayGain::Track => ReplayGain::Track,
-            settings::ReplayGain::Album => ReplayGain::Album,
-        },
+        replaygain: p.replaygain,
         volume: p.volume(),
         muted: p.muted,
         // `LUCIDRA_AUDIO_OUT=null`: mpv's audio output by name (headless measurements, CI)
@@ -325,29 +321,13 @@ pub fn options(p: &settings::Player) -> AudioOptions {
     }
 }
 
-fn to_repeat(r: settings::Repeat) -> Repeat {
-    match r {
-        settings::Repeat::Off => Repeat::Off,
-        settings::Repeat::All => Repeat::All,
-        settings::Repeat::One => Repeat::One,
-    }
-}
-
-fn from_repeat(r: Repeat) -> settings::Repeat {
-    match r {
-        Repeat::Off => settings::Repeat::Off,
-        Repeat::All => settings::Repeat::All,
-        Repeat::One => settings::Repeat::One,
-    }
-}
-
 impl Player {
     /// The player as the last run left it: the queue, the track and the place, paused, no
     /// engine (AC-AUDIO-8). The task reads the tags.
     pub fn restore(p: &settings::Player) -> (Player, Task<Msg>) {
         let mut player = Player::default();
         player.queue.seed(seed());
-        player.queue.set_repeat(to_repeat(p.repeat));
+        player.queue.set_repeat(p.repeat);
         // (an entry that did not read as text is "": skipped, the index follows the others)
         let resume = p.resume();
         let mut current = None;
@@ -456,7 +436,7 @@ impl Player {
             false => self.position,
         };
         p.shuffle = self.queue.shuffle();
-        p.repeat = from_repeat(self.queue.repeat());
+        p.repeat = self.queue.repeat();
     }
 
     pub fn update(&mut self, msg: Msg, p: &mut settings::Player) -> (Task<Msg>, Effects) {
@@ -1700,7 +1680,7 @@ mod tests {
         assert_eq!(back.queue.current(), Some(2));
         assert_eq!(back.position, 42.5);
         assert!(back.paused && !back.has_engine() && !back.starting);
-        assert_eq!(back.queue.repeat(), Repeat::All);
+        assert_eq!(back.queue.repeat(), settings::Repeat::All);
     }
 
     #[test]

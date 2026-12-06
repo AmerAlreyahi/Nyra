@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crate::engine::{AudioOptions, Event, PlaybackEngine};
+use crate::engine::{AudioOptions, Event, PlaybackEngine, ReplayGain};
 
 /// Names the one libmpv to load instead of searching for it.
 pub const LIBMPV_ENV: &str = "LUCIDRA_LIBMPV";
@@ -372,10 +372,19 @@ fn option_values(o: &AudioOptions) -> Vec<(&'static CStr, CString)> {
             CString::from(if o.gapless { c"weak" } else { c"no" }),
         ),
         (c"prefetch-playlist", yes_no(o.gapless)),
-        (c"replaygain", cstring(o.replaygain.mpv())),
+        (c"replaygain", CString::from(replaygain(o.replaygain))),
         (c"volume", cstring(&o.volume.min(100).to_string())),
         (c"mute", yes_no(o.muted)),
     ]
+}
+
+/// mpv's `replaygain` value.
+fn replaygain(rg: ReplayGain) -> &'static CStr {
+    match rg {
+        ReplayGain::Off => c"no",
+        ReplayGain::Track => c"track",
+        ReplayGain::Album => c"album",
+    }
 }
 
 fn cstring(s: &str) -> CString {
@@ -384,6 +393,9 @@ fn cstring(s: &str) -> CString {
 
 /// A path as mpv takes it: the bytes on Unix (any file name works), UTF-8 on Windows (mpv
 /// converts to UTF-16 itself).
+// ponytail: a Windows name with an unpaired UTF-16 surrogate (not valid Unicode; Explorer cannot
+// make one) is converted lossily and fails to open with mpv's message; pass it as a
+// `\\?\` wide path once mpv's API takes one.
 fn path_c(path: &Path) -> CString {
     #[cfg(unix)]
     {

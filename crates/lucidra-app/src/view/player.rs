@@ -21,14 +21,6 @@ use crate::app::{Message, State};
 use crate::i18n::Strings;
 use crate::player::{Failure, Msg, Player, Track};
 
-/// Below this window width the queue folds into a toggle (`now_playing.md`).
-pub const NARROW: f32 = 1100.0;
-/// From this window size the art is `ART_WIDE` (480; `now_playing.md`: 1920 × 1080).
-pub const WIDE: (f32, f32) = (1800.0, 1000.0);
-/// The stage's room around the art (title, byline, progress, transport, volume, padding):
-/// the art is at most the stage card's height minus this (`now_playing.md`).
-const STAGE_ROOM: f32 = 300.0;
-
 fn on(press: Press) -> Message {
     Message::Player(Msg::Press(press))
 }
@@ -87,7 +79,7 @@ pub fn music<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
     let Some(track) = shown(pl) else {
         return nothing_playing(pl, s);
     };
-    let narrow = state.window_size.width < NARROW;
+    let narrow = state.window_size.width < p::NARROW_W;
     let stage_content: Element<'a, Message> = match &pl.failure {
         Some(f) => failure(f, pl.details, s),
         None => stage(state, track, s),
@@ -99,7 +91,7 @@ pub fn music<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
             container(now_playing::queue_toggle(pl.queue_open, words(s), on))
                 .width(Fill)
                 .align_x(dir::end())
-                .padding(10),
+                .padding(p::TOGGLE_INSET),
         ]
         .into(),
     };
@@ -115,10 +107,10 @@ pub fn music<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
                 .width(Fill)
                 .align_x(dir::end())
                 .padding(Padding {
-                    top: 10.0,
-                    right: 52.0,
+                    top: p::TOGGLE_INSET,
+                    right: p::TOGGLE_ROOM,
                     bottom: 0.0,
-                    left: 52.0,
+                    left: p::TOGGLE_ROOM,
                 })
         ])
         .width(Fill)
@@ -132,13 +124,15 @@ pub fn music<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
 /// stage card leaves for it).
 pub fn art_px(state: &State) -> f32 {
     let size = state.window_size;
-    let want = match size.width >= WIDE.0 && size.height >= WIDE.1 {
+    let want = match size.width >= p::WIDE.0 && size.height >= p::WIDE.1 {
         true => p::ART_WIDE,
         false => p::ART,
     };
     // the stage card: the window less the title bar and the gutter
-    let card_h = size.height - lucidra_kit::tokens::settings::HEADER - 2.0 * 12.0;
-    want.min(card_h - STAGE_ROOM).max(120.0)
+    let card_h = size.height
+        - lucidra_kit::tokens::settings::HEADER
+        - 2.0 * lucidra_kit::tokens::settings::GUTTER;
+    want.min(card_h - p::STAGE_ROOM).max(p::ART_MIN)
 }
 
 fn stage<'a>(state: &'a State, t: &'a Track, s: &'static Strings) -> Element<'a, Message> {
@@ -273,7 +267,7 @@ fn failure<'a>(f: &'a Failure, open: bool, s: &'static Strings) -> Element<'a, M
         headline: headline.to_string(),
         hint: hint.to_string(),
         detail: detail.to_string(),
-        width: CARD_W,
+        width: p::ERROR_CARD_W,
         open,
         on_details: Message::Player(Msg::Details),
         fix: Some((s.try_again, Message::Player(Msg::Retry))),
@@ -284,10 +278,10 @@ fn failure<'a>(f: &'a Failure, open: bool, s: &'static Strings) -> Element<'a, M
             retry: s.try_again,
         },
     });
-    container(container(card).width(CARD_W)).center(Fill).into()
+    container(container(card).width(p::ERROR_CARD_W))
+        .center(Fill)
+        .into()
 }
-
-const CARD_W: f32 = 420.0;
 
 /// The bar docked at the bottom of the content card while something is queued (every page
 /// but Music).
