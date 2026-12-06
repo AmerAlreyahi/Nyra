@@ -15,7 +15,7 @@ libloading = "0.8"
 # builds on the MSRV 1.88 (0.24 claims 1.85 but uses `Take::seek`, stable in 1.89; 0.25+ needs
 # 1.89). ponytail: lofty 0.22; move to the newest once the MSRV reaches 1.89. No default features: drops the ID3v2 compressed-frame support
 # (flate2) — compressed frames are vanishingly rare. +4 small crates (ogg_pager, byteorder,
-# data-encoding, lofty_attr); ~0.5 MB of release code.
+# data-encoding, lofty_attr). Binary size: docs/perf.md.
 lofty = { version = "=0.22.4", default-features = false }
 
 [target.'cfg(unix)'.dependencies]

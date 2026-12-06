@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Cover art (AC-AUDIO-5): JPEG / PNG bytes decoded and scaled to the sizes the player draws
+//! (the stage, ≤ 480 px, and a queue row, 40 px), plus the stage card's tint (the art's mean
+//! colour). Blocking: call from a worker thread.
+use image::imageops::FilterType;
+
+/// One decoded size, RGBA8, straight alpha.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rgba {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
+}
+
+/// A cover at the player's two sizes and its mean colour (0–255 RGB).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cover {
+    pub stage: Rgba,
+    pub row: Rgba,
+    pub mean: [u8; 3],
+}
+
+/// The stage's largest art (`now_playing` `ART_WIDE`) and a queue row's (`QUEUE_ART`), in
+/// physical px at scale 1; the caller passes its scale factor.
+pub const STAGE_PX: u32 = 480;
+pub const ROW_PX: u32 = 40;
+
+/// Decodes `bytes` (JPEG or PNG) and makes the two sizes at `scale` (HiDPI), each a centred
+/// square crop. `None` for anything that does not decode or is absurdly large (> 64 MP).
+pub fn decode(bytes: &[u8], scale: f32) -> Option<Cover> {
+    let format = image::guess_format(bytes).ok()?;
+    if !matches!(format, image::ImageFormat::Jpeg | image::ImageFormat::Png) {
+        return None;
+    }
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    reader.limits(limits);
+    let img = reader.decode().ok()?;
+    let (w, h) = (img.width(), img.height());
+    if w == 0 || h == 0 {
+        return None;
+    }
+    // the centred square
+    let side = w.min(h);
+    let square = img.crop_imm((w - side) / 2, (h - side) / 2, side, side);
+    let size = |px: u32| ((px as f32 * scale.clamp(1.0, 4.0)).round() as u32).min(side);
+    // the stage size first (Triangle: smooth, fast), the row from it (fewer pixels to read)
+    let stage = square.resize_exact(size(STAGE_PX), size(STAGE_PX), FilterType::Triangle);
+    let row = stage.resize_exact(size(ROW_PX), size(ROW_PX), FilterType::Triangle);
+    let rgba = |i: image::DynamicImage| {
+        let i = i.into_rgba8();
+        Rgba {
+            width: i.width(),
+            height: i.height(),
+            pixels: i.into_raw(),
+        }
+    };
+    let row = rgba(row);
+    let mean = mean(&row.pixels);
+    Some(Cover {
+        stage: rgba(stage),
+        row,
+        mean,
+    })
+}
+
+/// The mean RGB of RGBA pixels.
+fn mean(px: &[u8]) -> [u8; 3] {
+    let n = (px.len() / 4).max(1) as u64;
+    let mut sum = [0u64; 3];
+    for p in px.chunks_exact(4) {
+        for (s, v) in sum.iter_mut().zip(p) {
+            *s += u64::from(*v);
+        }
+    }
+    sum.map(|s| (s / n) as u8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
+        let img = image::RgbaImage::from_pixel(w, h, image::Rgba([rgb[0], rgb[1], rgb[2], 255]));
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn ac_audio_5_a_cover_decodes_to_the_stage_and_row_sizes_with_its_colour() {
+        let c = decode(&png(1200, 1000, [200, 100, 50]), 1.0).unwrap();
+        assert_eq!((c.stage.width, c.stage.height), (480, 480));
+        assert_eq!((c.row.width, c.row.height), (40, 40));
+        assert_eq!(c.row.pixels.len(), 40 * 40 * 4);
+        assert_eq!(c.mean, [200, 100, 50]);
+        // HiDPI: twice the pixels; a small cover is never scaled up
+        let c = decode(&png(600, 600, [0, 0, 0]), 2.0).unwrap();
+        assert_eq!(c.stage.width, 600);
+        assert_eq!(c.row.width, 80);
+    }
+
+    #[test]
+    fn ac_audio_5_junk_and_other_formats_give_nothing() {
+        assert_eq!(decode(b"not an image", 1.0), None);
+        assert_eq!(decode(&[], 1.0), None);
+        // a GIF header: not a cover format Lucidra decodes here
+        assert_eq!(decode(b"GIF89a\x01\x00\x01\x00\x00\x00\x00", 1.0), None);
+        // a PNG cut short
+        let mut cut = png(64, 64, [1, 2, 3]);
+        cut.truncate(cut.len() / 2);
+        assert_eq!(decode(&cut, 1.0), None);
+    }
+}

@@ -8,3 +8,7 @@ publish = false
 
 [dependencies]
 lucidra-core = { path = "../lucidra-core" }
+# Cover art (JPEG + PNG only) for the audio player. MIT OR Apache-2.0; already in the tree
+# through iced (same version). png is in the tree; the jpeg feature adds zune-jpeg 0.5 + zune-core
+# 0.5 (the tree has 0.4 through resvg). Binary size: docs/perf.md.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
