@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 publish = false
 default-run = "lucidra"
+build = "build.rs"
 
 [lib]
 path = "src/lib.rs"
@@ -32,6 +33,12 @@ iced = { version = "0.14", default-features = false }
 # raw-window-handle iced and winit already build (0.6); no new crate. MIT OR Apache-2.0 OR Zlib.
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
+
+# The exe's icon and version info (build.rs; Windows hosts only, so Linux/macOS never build it).
+# Writes an .rc and runs the SDK's rc.exe; no runtime code, nothing in the binary but the resource.
+# default-features off: no toml (it reads nothing from Cargo.toml). MIT.
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 serde_json = "1"
