@@ -1,0 +1,467 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The library window's sidebar (ADR 0003, sidebar A; `design/canvas/SidebarA*.dc.html`): one
+//! floating nav card, icon + label rows under collapsible group headers, and a footer with the
+//! storage meter, Trash and Settings. Collapsed it is a 64 px icon rail: one icon per item (or one
+//! for a whole group, `Group::rail`), hairlines between groups, each icon's name as a tooltip.
+//!
+//! A pure view of data: the caller says what is open, active and counted; the sidebar does no IO
+//! and keeps no state. The open row is a soft accent fill with its glyph in the accent (in the
+//! rail also a 3 px accent bar at the card's start edge). Every row, header and toggle is a
+//! keyboard focus stop (`focus::press`), in reading order. Right to left the rows mirror and the
+//! closed-group chevron points left (`Icon::directed`); the caller puts the card on the right
+//! (a `dir::row`).
+use iced::widget::tooltip::Position;
+use iced::widget::{Space, button, column, container};
+use iced::{Border, Center, Element, Fill, Padding};
+
+use super::divider::divider;
+use super::focus;
+use super::icon::{self, Icon};
+use super::scroll::scroll;
+use super::text::{self, sub};
+use super::themes::c;
+use super::tokens::{Role, radius, size};
+use super::tooltip::{Why, hint};
+use super::{dir, floating_card};
+
+/// The card's width, expanded and as the icon rail.
+pub const WIDTH: f32 = 256.0;
+pub const RAIL: f32 = 64.0;
+/// The card's inner padding (expanded; the rail pads 8 top and bottom only).
+const PAD: f32 = 8.0;
+/// A group header's height, and the room above every header but the first.
+const HEAD_H: f32 = 28.0;
+const HEAD_GAP: f32 = 12.0;
+/// A row: its height, side padding, the gap between its parts, its corners.
+const ROW_H: f32 = 34.0;
+const ROW_PAD_X: f32 = 10.0;
+const ROW_GAP: f32 = 10.0;
+const ROW_RADIUS: f32 = radius::MENU;
+/// The header's chevron and its gap to the label.
+const CHEVRON: f32 = 14.0;
+/// The collapse / expand toggle (a square icon button).
+const TOGGLE: f32 = size::ICON_BUTTON;
+/// The rail's items, their corners, the active bar and the hairline between groups.
+const RAIL_ITEM: (f32, f32) = (44.0, 40.0);
+const RAIL_RADIUS: f32 = radius::TRACK;
+const BAR: (f32, f32) = (3.0, 20.0);
+const RAIL_RULE: f32 = 28.0;
+/// The storage meter's bar.
+const METER_H: f32 = 4.0;
+
+/// One destination.
+pub struct Item<'a, M> {
+    pub icon: Icon,
+    pub label: &'a str,
+    /// A count at the row's end ("12,480"), already formatted; none while unknown.
+    pub count: Option<&'a str>,
+    /// The page shown now.
+    pub active: bool,
+    /// An action row in the quiet colour ("+ New smart album"); not shown in the rail.
+    pub quiet: bool,
+    pub on_press: M,
+    /// Its focus id (`iced::widget::operation::focus` finds it: focus restored after a dialog).
+    pub id: Option<&'static str>,
+}
+
+/// A titled group of rows.
+pub struct Group<'a, M> {
+    pub label: &'a str,
+    /// Its rows show (expanded card only: the rail always shows them).
+    pub open: bool,
+    /// A press on the header.
+    pub on_toggle: M,
+    pub items: Vec<Item<'a, M>>,
+    /// In the rail, one icon standing for the whole group (Smart albums) instead of its rows.
+    pub rail: Option<Item<'a, M>>,
+}
+
+/// The footer's storage meter: "Storage", "412 GB of 1 TB" and the share used (0..=1).
+pub struct Storage<'a> {
+    pub label: &'a str,
+    pub value: &'a str,
+    pub share: f32,
+}
+
+/// What the sidebar shows.
+pub struct Sidebar<'a, M> {
+    pub groups: Vec<Group<'a, M>>,
+    pub storage: Option<Storage<'a>>,
+    pub trash: Item<'a, M>,
+    pub settings: Item<'a, M>,
+    /// The icon rail instead of the card.
+    pub collapsed: bool,
+    /// The toggle's name ("Collapse sidebar" / "Expand sidebar"), its keys ("Ctrl+B") and press.
+    pub toggle_label: &'a str,
+    pub toggle_keys: &'a str,
+    pub on_toggle: M,
+}
+
+/// The sidebar, as tall as its room.
+pub fn sidebar<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
+    match s.collapsed {
+        false => expanded(s),
+        true => rail(s),
+    }
+}
+
+fn expanded<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
+    let toggle = toggle(Icon::PanelLeft, s.toggle_label, s.toggle_keys, s.on_toggle);
+    let mut list = column![].spacing(0);
+    let mut toggle = Some(toggle);
+    for g in s.groups {
+        let head = header(g.label, g.open, g.on_toggle);
+        // the first header shares its line with the toggle, at the line's end
+        let line: Element<'a, M> = match toggle.take() {
+            Some(t) => dir::row([head, Space::new().width(Fill).into(), t])
+                .align_y(iced::Bottom)
+                .into(),
+            None => column![
+                Space::new().height(HEAD_GAP),
+                container(head).width(Fill).align_x(dir::start())
+            ]
+            .into(),
+        };
+        list = list.push(line);
+        if g.open {
+            for it in g.items {
+                list = list.push(row(it));
+            }
+        }
+    }
+    let mut foot = column![container(divider()).padding([0.0, 2.0])].spacing(0);
+    if let Some(st) = s.storage {
+        foot = foot.push(meter(st));
+    } else {
+        foot = foot.push(Space::new().height(6.0));
+    }
+    let settings = rail_icon(s.settings, TOGGLE, TOGGLE, ROW_RADIUS);
+    foot = foot.push(
+        dir::row([
+            container(row(s.trash)).width(Fill).into(),
+            Space::new().width(4.0).into(),
+            settings,
+        ])
+        .align_y(Center),
+    );
+    floating_card::floating_card(column![scroll(list).height(Fill), foot].spacing(4))
+        .padding(PAD)
+        .width(WIDTH)
+        .height(Fill)
+        .into()
+}
+
+fn rail<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
+    let mut list = column![
+        toggle(Icon::PanelLeft, s.toggle_label, s.toggle_keys, s.on_toggle),
+        rule()
+    ]
+    .spacing(2)
+    .align_x(Center)
+    .width(Fill);
+    let n = s.groups.len();
+    for (i, g) in s.groups.into_iter().enumerate() {
+        match g.rail {
+            Some(one) => list = list.push(railed(one)),
+            None => {
+                for it in g.items.into_iter().filter(|it| !it.quiet) {
+                    list = list.push(railed(it));
+                }
+            }
+        }
+        if i + 1 < n {
+            list = list.push(rule());
+        }
+    }
+    let foot = column![railed(s.trash), railed(s.settings)]
+        .spacing(2)
+        .align_x(Center)
+        .width(Fill);
+    floating_card::floating_card(column![scroll(list).height(Fill), foot].spacing(2))
+        .padding([PAD, 0.0])
+        .width(RAIL)
+        .height(Fill)
+        .into()
+}
+
+/// A group header: the chevron (down while open, toward the reading direction while closed)
+/// and the upper-case label, in `text_sub` (spec §12 gap 5: `text_muted` fails AA).
+fn header<'a, M: Clone + 'a>(label: &'a str, open: bool, on: M) -> Element<'a, M> {
+    let chevron = match open {
+        true => Icon::ChevronDown,
+        false => Icon::ChevronRight.directed(),
+    };
+    let line = dir::row([
+        icon::icon(chevron, CHEVRON).color(c().text_sub).into(),
+        text::text(Role::SECTION, label).color(c().text_sub).into(),
+    ])
+    .spacing(6)
+    .align_y(Center)
+    .height(Fill);
+    let b = button(line)
+        .height(HEAD_H)
+        .padding(dir::pad(Padding::ZERO.left(ROW_PAD_X).right(ROW_PAD_X)))
+        .style(move |_, status| quiet(false, status));
+    focus::press(b, ROW_RADIUS, Some(on)).into()
+}
+
+/// An expanded row: glyph, label, count.
+fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
+    let tint = match (it.active, it.quiet) {
+        (true, _) => c().accent,
+        _ => c().text_sub,
+    };
+    let glyph = match it.quiet {
+        true => Icon::Plus,
+        false => it.icon,
+    };
+    let label = match it.active {
+        true => text::text(Role::NAV, it.label),
+        false => sub(Role::NAV, it.label),
+    };
+    let mut parts: Vec<Element<'a, M>> = vec![
+        icon::icon(glyph, size::ICON).color(tint).into(),
+        label.into(),
+        Space::new().width(Fill).into(),
+    ];
+    if let Some(count) = it.count {
+        parts.push(figure(count));
+    }
+    let active = it.active;
+    let b = button(
+        dir::row(parts)
+            .spacing(ROW_GAP)
+            .align_y(Center)
+            .height(Fill),
+    )
+    .width(Fill)
+    .height(ROW_H)
+    .padding([0.0, ROW_PAD_X])
+    .style(move |_, status| quiet(active, status));
+    stop(b, ROW_RADIUS, it.on_press, it.id)
+}
+
+/// A rail item: its glyph centred on a 44 x 40 tile, the active bar at the card's start edge,
+/// its name as a tooltip.
+fn railed<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
+    let active = it.active;
+    let tile = rail_icon(it, RAIL_ITEM.0, RAIL_ITEM.1, RAIL_RADIUS);
+    let bar = container(Space::new().width(BAR.0).height(BAR.1)).style(move |_| container::Style {
+        background: active.then(|| c().accent.into()),
+        border: Border::default().rounded(radius::FULL),
+        ..container::Style::default()
+    });
+    // (64 = bar slot 10 + tile 44 + 10; the bar hugs the card's start edge)
+    dir::row([
+        container(bar).width(10.0).into(),
+        tile,
+        Space::new().width(10.0).into(),
+    ])
+    .align_y(Center)
+    .into()
+}
+
+/// A glyph-only button (`w` x `h`, `corner`) with its label as the tooltip.
+fn rail_icon<'a, M: Clone + 'a>(it: Item<'a, M>, w: f32, h: f32, corner: f32) -> Element<'a, M> {
+    let active = it.active;
+    let tint = match active {
+        true => c().accent,
+        false => c().text_sub,
+    };
+    let b = button(container(icon::icon(it.icon, size::ICON).color(tint)).center(Fill))
+        .width(w)
+        .height(h)
+        .padding(0)
+        .style(move |_, status| quiet_with(active, corner, status));
+    let label = it.label;
+    hint(
+        stop(b, corner, it.on_press, it.id),
+        label,
+        Why::Icon,
+        side(),
+    )
+}
+
+/// The collapse / expand toggle: its name and keys as the tooltip.
+fn toggle<'a, M: Clone + 'a>(glyph: Icon, label: &'a str, keys: &'a str, on: M) -> Element<'a, M> {
+    let b = button(container(icon::icon(glyph, size::ICON).color(c().text_sub)).center(Fill))
+        .width(TOGGLE)
+        .height(TOGGLE)
+        .padding(0)
+        .style(move |_, status| quiet(false, status));
+    hint(
+        focus::press(b, ROW_RADIUS, Some(on)),
+        label,
+        Why::Keys(keys),
+        side(),
+    )
+}
+
+/// The storage meter: label and value on one line, a 4 px pill bar under it.
+fn meter<'a, M: 'a>(st: Storage<'a>) -> Element<'a, M> {
+    let share = st.share.clamp(0.0, 1.0);
+    let line = dir::row([
+        sub(Role::ROW_DESC, st.label).into(),
+        Space::new().width(Fill).into(),
+        figure(st.value),
+    ])
+    .align_y(Center);
+    let pill = |colour: fn() -> iced::Color| {
+        move |_: &iced::Theme| container::Style {
+            background: Some(colour().into()),
+            border: Border::default().rounded(radius::FULL),
+            ..container::Style::default()
+        }
+    };
+    let used = container(Space::new())
+        .width(iced::Length::FillPortion((share * 1000.0).round() as u16))
+        .height(METER_H)
+        .style(pill(|| c().accent));
+    let rest = Space::new()
+        .width(iced::Length::FillPortion(
+            ((1.0 - share) * 1000.0).round() as u16
+        ))
+        .height(METER_H);
+    let bar = container(dir::row([used.into(), rest.into()]))
+        .width(Fill)
+        .height(METER_H)
+        .style(pill(|| c().track));
+    container(column![line, bar].spacing(6))
+        .padding(Padding {
+            top: 8.0,
+            right: ROW_PAD_X,
+            bottom: 10.0,
+            left: ROW_PAD_X,
+        })
+        .into()
+}
+
+/// A count or a size ("12,480", "412 GB / 1 TB"): `text_sub`, in its own (left to right)
+/// direction in both languages (spec §6.2: numbers never mirror).
+fn figure<'a, M: 'a>(s: &'a str) -> Element<'a, M> {
+    text::own(Role::ROW_DESC, s).color(c().text_sub).into()
+}
+
+/// The rail's hairline between groups.
+fn rule<'a, M: 'a>() -> Element<'a, M> {
+    container(container(divider()).width(RAIL_RULE))
+        .padding([6.0, 0.0])
+        .into()
+}
+
+/// Tooltips open toward the content: right of the card, left of it in RTL.
+fn side() -> Position {
+    match dir::rtl() {
+        true => Position::Left,
+        false => Position::Right,
+    }
+}
+
+fn stop<'a, M: Clone + 'a>(
+    b: iced::widget::Button<'a, M>,
+    corner: f32,
+    on: M,
+    id: Option<&'static str>,
+) -> Element<'a, M> {
+    let s = focus::press(b, corner, Some(on));
+    match id {
+        Some(id) => s.id(id).into(),
+        None => s.into(),
+    }
+}
+
+fn quiet(active: bool, status: button::Status) -> button::Style {
+    quiet_with(active, ROW_RADIUS, status)
+}
+
+/// Rest: clear; under the cursor: `hover`; active: `accent_soft`.
+fn quiet_with(active: bool, corner: f32, status: button::Status) -> button::Style {
+    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    button::Style {
+        background: match (active, hot) {
+            (true, _) => Some(c().accent_soft.into()),
+            (false, true) => Some(c().hover.into()),
+            _ => None,
+        },
+        border: Border::default().rounded(corner),
+        ..button::Style::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::shot;
+    use iced::Size;
+
+    #[derive(Debug, Clone, PartialEq)]
+    enum Msg {
+        Go(&'static str),
+        Group(usize),
+        Toggle,
+    }
+
+    fn item(label: &'static str, active: bool) -> Item<'static, Msg> {
+        Item {
+            icon: Icon::Folder,
+            label,
+            count: Some("3"),
+            active,
+            quiet: false,
+            on_press: Msg::Go(label),
+            id: None,
+        }
+    }
+
+    fn data(collapsed: bool, open: bool) -> Sidebar<'static, Msg> {
+        Sidebar {
+            groups: vec![
+                Group {
+                    label: "Library",
+                    open: true,
+                    on_toggle: Msg::Group(0),
+                    items: vec![item("Timeline", true), item("Folders", false)],
+                    rail: None,
+                },
+                Group {
+                    label: "Organise",
+                    open,
+                    on_toggle: Msg::Group(1),
+                    items: vec![item("Duplicates", false)],
+                    rail: None,
+                },
+            ],
+            storage: None,
+            trash: item("Trash", false),
+            settings: item("Settings", false),
+            collapsed,
+            toggle_label: "Collapse sidebar",
+            toggle_keys: "Ctrl+B",
+            on_toggle: Msg::Toggle,
+        }
+    }
+
+    #[test]
+    fn a_closed_group_hides_its_rows_but_the_rail_shows_them() {
+        let open = shot::texts(sidebar(data(false, true)));
+        let closed = shot::texts(sidebar(data(false, false)));
+        assert!(open.iter().any(|t| t == "Duplicates"), "{open:?}");
+        assert!(!closed.iter().any(|t| t == "Duplicates"), "{closed:?}");
+        assert!(closed.iter().any(|t| t == "ORGANISE"), "{closed:?}");
+    }
+
+    #[test]
+    fn rows_send_their_message_and_the_card_is_its_width() {
+        let size = Size::new(400.0, 600.0);
+        // the second Library row: header 34 (toggle line) + one row 34, in its middle
+        let got = shot::click(
+            sidebar(data(false, true)),
+            size,
+            iced::Point::new(60.0, 8.0 + 34.0 + 34.0 + 17.0),
+        );
+        assert_eq!(got, vec![Msg::Go("Folders")]);
+        let right = shot::right_edge(sidebar(data(false, true)), size);
+        assert_eq!(right, WIDTH);
+        assert_eq!(shot::right_edge(sidebar(data(true, true)), size), RAIL);
+    }
+}

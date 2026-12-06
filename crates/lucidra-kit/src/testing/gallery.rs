@@ -2547,3 +2547,127 @@ fn now_playing_stage_sheet() {
     ];
     sheet("now_playing_stage", Size::new(560.0, 520.0), &rows);
 }
+
+/// Lucidra: the library sidebar (ADR 0003): expanded with one group closed, collapsed to the rail,
+/// and the rail with a smart-album group standing as one icon; Latin and Arabic (mirrored).
+#[test]
+fn sidebar_sheet() {
+    use super::super::icon::Icon;
+    use super::super::sidebar::{self, Group, Item, Sidebar, Storage};
+    fn item(
+        icon: Icon,
+        label: &'static str,
+        count: Option<&'static str>,
+        active: bool,
+    ) -> Item<'static, ()> {
+        Item {
+            icon,
+            label,
+            count,
+            active,
+            quiet: false,
+            on_press: (),
+            id: None,
+        }
+    }
+    fn data(ar: bool, collapsed: bool) -> Sidebar<'static, ()> {
+        let smart = Item {
+            quiet: true,
+            ..item(
+                Icon::Plus,
+                s(ar, "New smart album", "ألبوم ذكي جديد"),
+                None,
+                false,
+            )
+        };
+        Sidebar {
+            groups: vec![
+                Group {
+                    label: s(ar, "Library", "المكتبة"),
+                    open: true,
+                    on_toggle: (),
+                    items: vec![
+                        item(
+                            Icon::Picture,
+                            s(ar, "Timeline", "الخط الزمني"),
+                            Some("12,480"),
+                            true,
+                        ),
+                        item(Icon::Folder, s(ar, "Folders", "المجلدات"), Some("3"), false),
+                        item(Icon::Album, s(ar, "Albums", "الألبومات"), Some("24"), false),
+                        item(
+                            Icon::Heart,
+                            s(ar, "Favorites", "المفضلة"),
+                            Some("312"),
+                            false,
+                        ),
+                    ],
+                    rail: None,
+                },
+                Group {
+                    label: s(ar, "Smart albums", "الألبومات الذكية"),
+                    open: true,
+                    on_toggle: (),
+                    items: vec![
+                        item(
+                            Icon::Sparkles,
+                            s(ar, "Ultrawide", "عريضة جدًا"),
+                            Some("186"),
+                            false,
+                        ),
+                        smart,
+                    ],
+                    rail: Some(item(
+                        Icon::Sparkles,
+                        s(ar, "Smart albums", "الألبومات الذكية"),
+                        None,
+                        false,
+                    )),
+                },
+                Group {
+                    label: s(ar, "Media", "الوسائط"),
+                    open: true,
+                    on_toggle: (),
+                    items: vec![
+                        item(Icon::Music, s(ar, "Music", "الموسيقى"), None, false),
+                        item(Icon::Film, s(ar, "Videos", "الفيديو"), None, false),
+                    ],
+                    rail: None,
+                },
+                Group {
+                    label: s(ar, "Organise", "التنظيم"),
+                    open: false,
+                    on_toggle: (),
+                    items: vec![item(
+                        Icon::Copy,
+                        s(ar, "Duplicates", "المكررات"),
+                        None,
+                        false,
+                    )],
+                    rail: None,
+                },
+            ],
+            storage: Some(Storage {
+                label: s(ar, "Storage", "التخزين"),
+                value: "412 GB / 1 TB",
+                share: 0.41,
+            }),
+            trash: item(Icon::Trash, s(ar, "Trash", "المهملات"), Some("62"), false),
+            settings: item(Icon::Settings, s(ar, "Settings", "الإعدادات"), None, false),
+            collapsed,
+            toggle_label: s(ar, "Collapse sidebar", "طي الشريط الجانبي"),
+            toggle_keys: "Ctrl+B",
+            on_toggle: (),
+        }
+    }
+    let rows = vec![
+        row("expanded", Act::Rest, |ar| {
+            sidebar::sidebar(data(ar, false))
+        }),
+        row("rail", Act::Rest, |ar| sidebar::sidebar(data(ar, true))),
+        row("tab focus", Act::Tab, |ar| {
+            sidebar::sidebar(data(ar, false))
+        }),
+    ];
+    sheet("sidebar", Size::new(300.0, 640.0), &rows);
+}
