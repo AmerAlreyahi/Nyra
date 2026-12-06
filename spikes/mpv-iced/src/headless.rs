@@ -182,7 +182,6 @@ pub fn run(args: &Args, t_start: Instant) -> i32 {
 /// True if the RGBA buffer is not a single flat colour (a test pattern has many colours).
 fn has_content(buf: &[u8]) -> bool {
     let first = &buf[..4.min(buf.len())];
-    buf.chunks_exact(4)
-        .step_by(97)
-        .any(|px| px[..3] != first[..3])
+    let (pixels, _) = buf.as_chunks::<4>();
+    pixels.iter().step_by(97).any(|px| px[..3] != first[..3])
 }

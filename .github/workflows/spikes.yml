@@ -100,6 +100,12 @@ jobs:
           pkg-config --modversion mpv
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
+      # Git for Windows' coreutils `link` shadows MSVC's link.exe once msvc-dev-cmd sets up the
+      # environment; rustc then calls the wrong one.
+      - name: Remove Git's coreutils link (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: rm -f /usr/bin/link.exe
       - name: libmpv (Windows, shinchiro/mpv-winbuild-cmake, checksum-verified)
         if: runner.os == 'Windows'
         shell: pwsh
