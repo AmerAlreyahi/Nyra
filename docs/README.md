@@ -13,3 +13,4 @@
 | [research/](research/) | Library comparisons and notes |
 | [sessions/](sessions/) | Per-session work logs |
 | [NEXT_SESSION.md](NEXT_SESSION.md) | Handover for the next working session |
+| [repo-settings.md](repo-settings.md) | GitHub settings the owner applies by hand |
