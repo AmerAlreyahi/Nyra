@@ -42,12 +42,32 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         (s.k_queue, &["Q"]),
         (s.k_queue_edit, &["Alt ↑↓", "Del"]),
     ];
+    // with an image open the sheet lists the Viewer's keys in the player's place (§10.3)
+    let (prev, next) = match state.rtl() {
+        false => ("←", "→"),
+        true => ("→", "←"),
+    };
+    let viewer: [(&'static str, &[&'static str]); 9] = [
+        (s.k_v_browse, &[prev, next]),
+        (s.k_v_ends, &["Home", "End"]),
+        (s.k_v_zoom, &["+", "−"]),
+        (s.k_v_fit, &["0", "1"]),
+        (s.k_v_rotate, &["R", "Shift R"]),
+        (s.k_v_info, &["I", "Shift I"]),
+        (s.k_v_zen, &["Z"]),
+        (s.k_v_fullscreen, &["F"]),
+        (s.k_open, &["Ctrl", "O"]),
+    ];
+    let player: &[(&'static str, &[&'static str])] = match state.viewer.shown {
+        true => &viewer,
+        false => &player,
+    };
     let column_of = |rows: &[(&'static str, &[&'static str])]| {
         column(rows.iter().map(|(label, keys)| row(label, keys)))
             .spacing(2)
             .width(Fill)
     };
-    let list = dir::row([column_of(&rows).into(), column_of(&player).into()]).spacing(28);
+    let list = dir::row([column_of(&rows).into(), column_of(player).into()]).spacing(28);
     let body = column![
         modal::header(
             s.shortcuts_title,

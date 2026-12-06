@@ -76,6 +76,8 @@ strings! {
     rg_track, rg_album, default_volume, default_volume_d, skip_interval, skip_interval_d, secs_5, secs_10,
     kw_gapless, kw_replaygain, kw_volume, kw_skip, k_play, k_seek, k_track, k_volume,
     k_mute, k_shuffle, k_repeat, k_open, k_open_folder, k_queue, k_queue_edit,
+    // the image viewer (docs/specs/image-viewer.md)
+    v_back, v_previous, v_next, v_zoom_out, v_zoom, v_zoom_in, v_rotate, v_flip, v_info, v_compare, v_slideshow, v_trash, v_fit, v_fill, v_dock, sec_file, v_taken, v_size, v_path, v_copy_path, sec_camera, v_camera, v_exposure, v_focal, sec_location, v_coordinates, v_months, v_open_photo, v_open_photo_d, v_open_file, v_go_library, v_cant_open, v_damaged, v_missing, v_denied, v_too_large, v_unsupported, v_unsupported_d, v_show_folder, dialog_open, dialog_images, dialog_media, k_v_browse, k_v_ends, k_v_zoom, k_v_fit, k_v_rotate, k_v_info, k_v_zen, k_v_fullscreen,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

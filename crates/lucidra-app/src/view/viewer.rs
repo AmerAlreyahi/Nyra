@@ -1,0 +1,570 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The image viewer's window (docs/specs/image-viewer.md; kit renders `design/screens/viewer-*`,
+//! drawn by `crates/lucidra-design/src/screens/viewer`): the photo on the stage, fitted or zoomed
+//! (`photo::Photo`), and the floating chrome over it — the top bar (back, the title pill, the
+//! caption buttons), the previous / next edge buttons and the toolbar, with both scrims — plus the
+//! zoom menu, the minimap, the info panel (over the media or docked), the loading placeholder, the
+//! error card and the empty state. Pure: a function of `State`.
+use iced::widget::{Space, column, container, mouse_area, stack};
+use iced::{Element, Fill, Length, Padding, Rectangle, Size};
+use lucidra_kit::empty_state::{self, EmptyState};
+use lucidra_kit::error_card::{self, ErrorCard};
+use lucidra_kit::floating_toolbar::{self as bar, Action};
+use lucidra_kit::header::{Caption, Event as Chrome};
+use lucidra_kit::icon::Icon;
+use lucidra_kit::info_panel::{self as info};
+use lucidra_kit::media::{self, Stage};
+use lucidra_kit::option_list;
+use lucidra_kit::themes::c;
+use lucidra_kit::tokens::{settings as layout, viewer as v, widget_e};
+use lucidra_kit::{dir, focus};
+use lucidra_media::image::Error;
+
+use super::photo::Photo;
+use crate::app::{Message, State};
+use crate::i18n::{self, Strings};
+use crate::viewer::{Go, Msg, Stage as Level, zoom};
+
+/// The title pill's widest name (the design's 420 px room).
+const TITLE_ROOM: f32 = 420.0;
+/// The zoom menu's width and the minimap's.
+const MENU_W: f32 = 200.0;
+const MINIMAP_W: f32 = 168.0;
+/// The error card's width (design `viewer/error`).
+const CARD_W: f32 = 420.0;
+
+fn vm(m: Msg) -> Message {
+    Message::Viewer(m)
+}
+
+/// The whole Viewer window.
+pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let vw = &state.viewer;
+    let settings = &state.settings.viewer;
+    let slot = vw.slot();
+    let chrome = vw.chrome && !vw.zen;
+    // the stage: what lies under the photo (the checker for a transparent one)
+    let stage_kind = match slot.is_some_and(|s| s.alpha && s.level.is_some()) {
+        true => Stage::Checker,
+        false => Stage::Theme,
+    };
+    let docked = settings.info && settings.docked && !vw.files.is_empty();
+    let panel_room = info::WIDTH + 2.0 * layout::GUTTER;
+    // the photo's area as its stage widget last reported it (beside a docked panel: narrower)
+    let area = vw.viewport;
+    let mut layers: Vec<Element<'a, Message>> = vec![media::stage(stage_kind, Space::new())];
+    if vw.files.is_empty() {
+        layers.push(empty_state::placed(empty_state::empty_state(EmptyState {
+            glyph: Icon::ImagePlus,
+            headline: s.v_open_photo,
+            body: s.v_open_photo_d,
+            primary: Some((s.v_open_file, Message::Open)),
+            secondary: Some((s.v_go_library, vm(Msg::Library))),
+            keys: &["Ctrl", "O"],
+        })));
+        layers.push(container(top(state, s, "", None)).align_top(Fill).into());
+        return stack(layers).width(Fill).height(Fill).into();
+    }
+    let mut area_layers: Vec<Element<'a, Message>> = Vec::new();
+    match slot {
+        Some(slot) if slot.error.is_some() => {
+            let e = slot.error.as_ref().expect("checked");
+            area_layers.push(container(error(e, state, s)).center(Fill).into());
+        }
+        Some(slot) if slot.level.is_some() => {
+            let level = slot.level.as_ref().expect("checked");
+            let header = slot.header;
+            let image = header.map_or(Size::new(level.width as f32, level.height as f32), |h| {
+                Size::new(h.width as f32, h.height as f32)
+            });
+            let turn = vw.turn();
+            let z = vw.zoom().unwrap_or(1.0);
+            area_layers.push(
+                Photo {
+                    handle: Some(level.handle.clone()),
+                    image,
+                    view: vw.view,
+                    turns: turn.quarters,
+                    scale: vw.scale,
+                    sharp: level.stage == Level::Full && z >= 2.0,
+                    hide_pointer: !chrome && !vw.over,
+                }
+                .into(),
+            );
+            // the scrims over the photo only (where it is), while the chrome shows
+            if chrome && let Some(turned) = vw.turned() {
+                let r = vw.view.rect(turned, area, vw.scale);
+                area_layers.push(scrims_over(r, area));
+            }
+        }
+        Some(slot) if slot.header.is_some() => {
+            // loading: a placeholder at the final aspect (the stage's colour, no spinner)
+            let h = slot.header.expect("checked");
+            let fit =
+                zoom::fit(Size::new(h.width as f32, h.height as f32), area, vw.scale) / vw.scale;
+            let (w, hh) = (
+                (h.width as f32 * fit).round(),
+                (h.height as f32 * fit).round(),
+            );
+            let hold = container(Space::new())
+                .width(w)
+                .height(hh)
+                .style(|_| container::Style::default().background(c().track));
+            area_layers.push(container(hold).center(Fill).into());
+            area_layers.push(Photo::empty().into());
+        }
+        _ => area_layers.push(Photo::empty().into()),
+    }
+    let several = vw.files.len() > 1;
+    if chrome && several {
+        let sides = sides(state, s);
+        area_layers.push(match settings.info && !docked {
+            // the next button moves clear of the panel over the media
+            true => container(sides)
+                .padding(dir::pad(Padding::ZERO.right(panel_room)))
+                .into(),
+            false => sides,
+        });
+    }
+    if chrome {
+        area_layers.push(toolbar_layer(state, s));
+        if let Some(map) = minimap(state) {
+            area_layers.push(map);
+        }
+    }
+    let area_stack: Element<'a, Message> = stack(area_layers).width(Fill).height(Fill).into();
+    match docked {
+        true => {
+            let g = layout::GUTTER;
+            layers.push(
+                dir::row(vec![
+                    area_stack,
+                    container(panel(state, s, true))
+                        .padding(dir::pad(Padding {
+                            top: v::TOP_BAR,
+                            right: g,
+                            bottom: g,
+                            left: g,
+                        }))
+                        .height(Fill)
+                        .into(),
+                ])
+                .width(Fill)
+                .height(Fill)
+                .into(),
+            );
+        }
+        false => layers.push(area_stack),
+    }
+    if chrome {
+        let name = vw
+            .current()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let position = several.then(|| (vw.index + 1, vw.files.len()));
+        layers.push(
+            container(top(state, s, &name, position))
+                .align_top(Fill)
+                .into(),
+        );
+    }
+    if settings.info && !docked {
+        layers.push(panel_at_end(state, s));
+    }
+    focus::scope(stack(layers).width(Fill).height(Fill))
+}
+
+impl Photo {
+    /// A stage with no texture yet (it still reports its size and takes the pointer).
+    fn empty() -> Photo {
+        Photo {
+            handle: None,
+            image: Size::new(1.0, 1.0),
+            view: zoom::View::default(),
+            turns: 0,
+            scale: 1.0,
+            sharp: false,
+            hide_pointer: false,
+        }
+    }
+}
+
+/// The kit's scrims laid over the part of the stage the photo covers (`r`, stage px).
+fn scrims_over<'a>(r: Rectangle, area: Size) -> Element<'a, Message> {
+    let x0 = r.x.max(0.0);
+    let y0 = r.y.max(0.0);
+    let x1 = (r.x + r.width).min(area.width);
+    let y1 = (r.y + r.height).min(area.height);
+    let (w, h) = ((x1 - x0).max(0.0), (y1 - y0).max(0.0));
+    container(
+        container(media::scrims(Space::new().width(w).height(h), true, true))
+            .width(w)
+            .height(h),
+    )
+    .padding(Padding {
+        top: y0,
+        left: x0,
+        right: 0.0,
+        bottom: 0.0,
+    })
+    .width(Fill)
+    .height(Fill)
+    .into()
+}
+
+/// The Viewer toolbar (design `viewer_bar`): [− zoom +] [rotate flip ♡] [info compare
+/// slideshow] [trash more]. The actions of later PRs stay in place, dimmed (spec differences).
+fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let vw = &state.viewer;
+    let live = vw.zoom().is_some();
+    let when = |m: Msg| live.then(|| vm(m));
+    let readout = match vw.zoom() {
+        Some(z) => zoom::percent(z),
+        None => "—".into(),
+    };
+    let turn = vw.turn();
+    bar::tray(vec![
+        bar::segment(vec![
+            bar::action(Action::new(
+                Icon::ZoomOut,
+                s.v_zoom_out,
+                "−",
+                when(Msg::ZoomOut),
+            )),
+            bar::readout(readout, s.v_zoom, when(Msg::Menu)),
+            bar::action(Action::new(
+                Icon::ZoomIn,
+                s.v_zoom_in,
+                "+",
+                when(Msg::ZoomIn),
+            )),
+        ]),
+        bar::segment(vec![
+            bar::action(Action::new(
+                Icon::RotateCw,
+                s.v_rotate,
+                "R",
+                when(Msg::Rotate(true)),
+            )),
+            bar::action(
+                Action::new(Icon::FlipHorizontal, s.v_flip, "", when(Msg::Flip)).on(turn.flip),
+            ),
+            bar::action(Action::new(Icon::Heart, s.w_favourite, "Ctrl+D", None)),
+        ]),
+        bar::segment(vec![
+            bar::action(
+                Action::new(Icon::Info, s.v_info, "I", Some(vm(Msg::Info)))
+                    .on(state.settings.viewer.info),
+            ),
+            bar::action(Action::new(Icon::Columns2, s.v_compare, "", None)),
+            bar::action(Action::new(
+                Icon::Presentation,
+                s.v_slideshow,
+                "Space",
+                None,
+            )),
+        ]),
+        bar::segment(vec![
+            bar::action(Action::new(Icon::Trash, s.v_trash, "Del", None)),
+            bar::action(Action::new(Icon::More, s.w_more, "", None)),
+        ]),
+    ])
+}
+
+/// The toolbar at the bottom centre (the zoom menu above it while open); hovering it keeps
+/// the chrome shown.
+fn toolbar_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let vw = &state.viewer;
+    let bar_el = toolbar(state, s);
+    let body: Element<'a, Message> = match vw.menu {
+        true => column![
+            container(zoom_menu(state, s))
+                .width(Fill)
+                .align_x(dir::start()),
+            bar_el,
+        ]
+        .spacing(widget_e::WIDGET_GAP)
+        .width(Length::Shrink)
+        .into(),
+        false => bar_el,
+    };
+    bar::bottom(
+        mouse_area(body)
+            .on_enter(vm(Msg::Over(true)))
+            .on_exit(vm(Msg::Over(false))),
+    )
+}
+
+/// The zoom menu (design `viewer/zoom-100`): Fit, Fill, 100 %, 200 % (the shown one checked).
+fn zoom_menu<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let vw = &state.viewer;
+    let z = vw.zoom().unwrap_or(1.0);
+    let is = |m: zoom::Mode| vw.view.mode == m;
+    let near = |t: f32| matches!(vw.view.mode, zoom::Mode::Scale(_)) && (z - t).abs() < 1e-3;
+    option_list::floating_menu_width(
+        MENU_W,
+        vec![
+            option_list::floating_item(
+                s.v_fit,
+                is(zoom::Mode::Fit),
+                Some("0".into()),
+                false,
+                is(zoom::Mode::Fit),
+                vm(Msg::Zoom(zoom::Mode::Fit)),
+            ),
+            option_list::floating_item(
+                s.v_fill,
+                is(zoom::Mode::Fill),
+                None,
+                false,
+                is(zoom::Mode::Fill),
+                vm(Msg::Zoom(zoom::Mode::Fill)),
+            ),
+            option_list::floating_item(
+                "100%",
+                near(1.0),
+                Some("1".into()),
+                false,
+                near(1.0),
+                vm(Msg::Zoom(zoom::Mode::Scale(1.0))),
+            ),
+            option_list::floating_item(
+                "200%",
+                near(2.0),
+                None,
+                false,
+                near(2.0),
+                vm(Msg::Zoom(zoom::Mode::Scale(2.0))),
+            ),
+        ],
+    )
+}
+
+/// The minimap while the image is larger than the stage (not while it is turned: the map shows
+/// the image as stored).
+fn minimap<'a>(state: &'a State) -> Option<Element<'a, Message>> {
+    let vw = &state.viewer;
+    let image = vw.turned()?;
+    if vw.turn().quarters % 2 == 1 || !vw.view.overflows(image, vw.viewport, vw.scale) {
+        return None;
+    }
+    let level = vw.slot()?.level.as_ref()?;
+    let visible = vw.view.visible(image, vw.viewport, vw.scale);
+    Some(
+        container(bar::minimap(
+            level.handle.clone(),
+            image.width / image.height,
+            MINIMAP_W,
+            visible,
+        ))
+        .padding(dir::pad(Padding {
+            top: 0.0,
+            right: v::EDGE,
+            bottom: v::EDGE,
+            left: 0.0,
+        }))
+        .width(Fill)
+        .height(Fill)
+        .align_x(dir::end())
+        .align_y(iced::alignment::Vertical::Bottom)
+        .into(),
+    )
+}
+
+/// The top bar: back and the title pill at the start, the caption buttons at the end; its free
+/// space drags the window (ADR 0009). macOS keeps its own traffic lights.
+fn top<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    name: &str,
+    position: Option<(usize, usize)>,
+) -> Element<'a, Message> {
+    let mut start: Vec<Element<'a, Message>> = Vec::new();
+    if cfg!(target_os = "macos") {
+        start.push(Space::new().width(super::TRAFFIC_LIGHTS_W - 12.0).into());
+    }
+    start.push(bar::glass(Action::new(
+        Icon::Back.directed(),
+        s.v_back,
+        if state.rtl() { "Alt+→" } else { "Alt+←" },
+        Some(vm(Msg::Library)),
+    )));
+    if !name.is_empty() {
+        start.push(bar::title(name, position, TITLE_ROOM));
+    }
+    let end: Vec<Element<'a, Message>> = match cfg!(target_os = "macos") {
+        true => Vec::new(),
+        false => {
+            let maximised = state.settings.window.maximized;
+            vec![bar::captions(
+                [
+                    s.minimise,
+                    if maximised { s.restore } else { s.maximise },
+                    s.close_window,
+                ],
+                [
+                    Some(Message::Chrome(Chrome::Caption(Caption::Minimise))),
+                    Some(Message::Chrome(Chrome::Caption(Caption::Maximise))),
+                    Some(Message::Chrome(Chrome::Caption(Caption::Close))),
+                ],
+            )]
+        }
+    };
+    mouse_area(bar::top_bar(start, end))
+        .on_press(Message::Chrome(Chrome::Caption(Caption::Drag)))
+        .on_enter(vm(Msg::Over(true)))
+        .on_exit(vm(Msg::Over(false)))
+        .into()
+}
+
+/// The previous / next edge buttons (dimmed at the ends: no wrap).
+fn sides<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let vw = &state.viewer;
+    let (back_key, next_key) = match state.rtl() {
+        false => ("←", "→"),
+        true => ("→", "←"),
+    };
+    let to = |go: Go| vw.target(go).map(|_| vm(Msg::Go(go)));
+    bar::sides(
+        Some(bar::nav(false, s.v_previous, back_key, to(Go::Previous))),
+        Some(bar::nav(true, s.v_next, next_key, to(Go::Next))),
+    )
+}
+
+/// The error card on the stage (design `viewer/error`).
+fn error<'a>(e: &Error, state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let (headline, hint) = match e {
+        Error::Unsupported(ext) => (
+            i18n::fmt(s.v_unsupported, &[&ext]),
+            s.v_unsupported_d.to_string(),
+        ),
+        Error::Missing => (s.v_cant_open.to_string(), s.v_missing.to_string()),
+        Error::Denied => (s.v_cant_open.to_string(), s.v_denied.to_string()),
+        Error::TooLarge => (s.v_cant_open.to_string(), s.v_too_large.to_string()),
+        _ => (s.v_cant_open.to_string(), s.v_damaged.to_string()),
+    };
+    let reveal = !matches!(e, Error::Missing);
+    let card = error_card::error_card(ErrorCard {
+        headline,
+        hint,
+        detail: e.to_string(),
+        width: CARD_W,
+        open: state.viewer.details,
+        on_details: vm(Msg::Details),
+        fix: reveal.then_some((s.v_show_folder, vm(Msg::ShowInFolder))),
+        retry: None,
+        words: error_card::Words {
+            show: s.show_details,
+            hide: s.hide_details,
+            retry: s.try_again,
+        },
+    });
+    container(card).width(CARD_W).into()
+}
+
+/// The info panel at the window's end edge, over the media.
+fn panel_at_end<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let g = layout::GUTTER;
+    container(panel(state, s, false))
+        .padding(dir::pad(Padding {
+            top: v::TOP_BAR,
+            right: g,
+            bottom: g,
+            left: 0.0,
+        }))
+        .width(Fill)
+        .height(Fill)
+        .align_x(dir::end())
+        .into()
+}
+
+/// The info panel (design `viewer/info`): the name, the histogram, File, Camera, Location; rows
+/// that are not known are left out, and sections with no row.
+fn panel<'a>(state: &'a State, s: &'static Strings, docked: bool) -> Element<'a, Message> {
+    let vw = &state.viewer;
+    let slot = vw.slot();
+    let name = vw
+        .current()
+        .and_then(|p| p.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let meta = slot.and_then(|s| s.meta.clone()).unwrap_or_default();
+    let mut body: Vec<Element<'a, Message>> = vec![info::name(&name, None)];
+    body.push(info::histogram(slot.and_then(|s| s.histogram.clone())));
+    let mut file = Vec::new();
+    if let Some(taken) = meta
+        .taken
+        .as_deref()
+        .and_then(|t| taken_text(t, s, state.rtl()))
+    {
+        file.push(info::row(s.v_taken, info::value(taken, false)));
+    }
+    if let Some(h) = slot.and_then(|s| s.header) {
+        file.push(info::row(
+            s.v_size,
+            info::value(
+                format!("{} × {} · {}", h.width, h.height, megabytes(h.file_bytes)),
+                true,
+            ),
+        ));
+    }
+    if let Some(path) = vw.current() {
+        file.push(info::row(
+            s.v_path,
+            info::path(
+                &path.to_string_lossy(),
+                Action::new(Icon::Copy, s.v_copy_path, "", Some(vm(Msg::CopyPath))),
+            ),
+        ));
+    }
+    body.push(info::section(s.sec_file, file));
+    let mut camera = Vec::new();
+    if let Some(c) = meta.camera.clone() {
+        camera.push(info::row(s.v_camera, info::value(c, false)));
+    }
+    if let Some(e) = meta.exposure_line() {
+        camera.push(info::row(s.v_exposure, info::value(e, true)));
+    }
+    if let Some(f) = meta.focal_line() {
+        camera.push(info::row(s.v_focal, info::value(f, true)));
+    }
+    if !camera.is_empty() {
+        body.push(info::section(s.sec_camera, camera));
+    }
+    if let Some(g) = meta.gps_line() {
+        body.push(info::section(
+            s.sec_location,
+            vec![info::row(s.v_coordinates, info::value(g, true))],
+        ));
+    }
+    info::panel(
+        s.v_info,
+        Action::new(Icon::PanelRight, s.v_dock, "Shift+I", Some(vm(Msg::Dock))).chosen(docked),
+        Action::new(Icon::Close, s.close, "Esc", Some(vm(Msg::CloseInfo))),
+        body,
+    )
+}
+
+/// `3.1 MB` (decimal megabytes, one decimal; kilobytes below 1 MB).
+pub fn megabytes(bytes: u64) -> String {
+    match bytes < 1_000_000 {
+        true => format!("{} KB", bytes.div_ceil(1000)),
+        false => format!("{:.1} MB", bytes as f64 / 1e6),
+    }
+}
+
+/// `2025-06-14 18:42` as the design writes it: `14 Jun 2025, 18:42` (Arabic: the month's name,
+/// Western digits, the Arabic comma; spec §6.3).
+pub fn taken_text(t: &str, s: &'static Strings, rtl: bool) -> Option<String> {
+    let (date, time) = t.split_once(' ')?;
+    let mut parts = date.split('-');
+    let (y, m, d) = (parts.next()?, parts.next()?, parts.next()?);
+    let months = s.v_months;
+    let month = months
+        .split(' ')
+        .nth(m.parse::<usize>().ok()?.checked_sub(1)?)?;
+    let day = d.trim_start_matches('0');
+    let comma = if rtl { '،' } else { ',' };
+    Some(format!("{day} {month} {y}{comma} {time}"))
+}

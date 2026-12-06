@@ -2067,6 +2067,7 @@ name = "lucidra-app"
 version = "0.0.0"
 dependencies = [
  "iced",
+ "iced_runtime",
  "lucidra-core",
  "lucidra-ext",
  "lucidra-kit",

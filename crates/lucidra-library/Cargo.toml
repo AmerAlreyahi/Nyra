@@ -8,4 +8,4 @@ publish = false
 
 [dependencies]
 lucidra-core = { path = "../lucidra-core" }
-lucidra-media = { path = "../lucidra-media" }
+lucidra-media = { path = "../lucidra-media", default-features = false }

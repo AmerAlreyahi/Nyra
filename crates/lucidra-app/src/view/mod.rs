@@ -6,9 +6,11 @@
 //! A pure function of `State`: no IO, no clock. The 48 px bar is the window's title bar (ADR 0009):
 //! Lucidra draws it (logo, name, back / forward, the search field centred, the window buttons),
 //! drags the window from its free space and resizes it from invisible edges.
+mod photo;
 mod player;
 mod settings;
 mod shortcuts;
+pub mod viewer;
 
 use iced::widget::{Space, column, container, image, mouse_area, stack};
 use iced::{Border, Center, Element, Fill, Padding};
@@ -34,11 +36,15 @@ pub fn view(state: &State) -> Element<'_, Message> {
     state.apply();
     let _dir = dir::scope(state.rtl());
     let s = i18n::s();
-    let base = pane(
-        column![top_bar(state, s), body(state, s)]
-            .width(Fill)
-            .height(Fill),
-    );
+    // an open image covers the library (the Viewer is its own full-window page)
+    let base = match state.viewer.shown {
+        true => viewer::view(state, s),
+        false => pane(
+            column![top_bar(state, s), body(state, s)]
+                .width(Fill)
+                .height(Fill),
+        ),
+    };
     // a dialog traps the keyboard focus: only its own content is a focus scope then; the window
     // buttons stay over its dim
     let window = match state.modal {
@@ -81,7 +87,8 @@ fn frame<'a>(state: &'a State, window: Element<'a, Message>) -> Element<'a, Mess
     if NATIVE_BUTTONS {
         return window;
     }
-    let maximised = state.settings.window.maximized;
+    // (fullscreen: no rim, no resize edges, as maximised)
+    let maximised = state.settings.window.maximized || state.viewer.fullscreen;
     let rimmed = container(window)
         .width(Fill)
         .height(Fill)
