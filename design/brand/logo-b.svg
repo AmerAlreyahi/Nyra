@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Lucidra logo, option B: Lucid lens</title>
+  <rect x="0" y="0" width="512" height="512" rx="116" fill="#6a3fe0"/>
+  <!-- A lens ring: the eye, the aperture, the screen. -->
+  <circle cx="256" cy="256" r="148" fill="none" stroke="#ffffff" stroke-width="48"/>
+  <!-- Clarity: a pupil of tinted light and a bright glint. -->
+  <circle cx="256" cy="256" r="62" fill="#d8ccff"/>
+  <circle cx="300" cy="212" r="30" fill="#ffffff"/>
+</svg>

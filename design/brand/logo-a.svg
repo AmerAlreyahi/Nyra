@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Lucidra logo, option A: Prism play</title>
+  <!-- App tile in the Iris accent (Daylight value). -->
+  <rect x="0" y="0" width="512" height="512" rx="116" fill="#6a3fe0"/>
+  <!-- A beam of light entering the prism (dropped at 24 px and below). -->
+  <polygon points="56,236 196,250 196,262 56,276" fill="#ffffff" fill-opacity="0.55"/>
+  <!-- The play triangle as a prism: a white upper facet, a lavender lower facet. -->
+  <polygon points="188,136 188,376 396,256" fill="#ffffff"/>
+  <polygon points="188,256 188,376 396,256" fill="#d8ccff"/>
+</svg>

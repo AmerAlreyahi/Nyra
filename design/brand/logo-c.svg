@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Lucidra logo, option C: Frame of light</title>
+  <rect x="0" y="0" width="512" height="512" rx="116" fill="#6a3fe0"/>
+  <!-- An L that is also the corner of a photo frame. -->
+  <polygon points="136,128 210,128 210,302 384,302 384,376 136,376" fill="#ffffff"/>
+  <!-- The light the frame holds. -->
+  <circle cx="318" cy="196" r="54" fill="#d8ccff"/>
+</svg>
