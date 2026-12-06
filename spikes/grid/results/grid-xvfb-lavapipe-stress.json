@@ -1,0 +1,30 @@
+{
+  "atlas_cells": 256,
+  "autoscroll_px_s": 100000.0,
+  "cancelled": 0,
+  "decoded": 2025,
+  "evictions": 1768,
+  "frame_ms": {
+    "max": 17.794907,
+    "p50": 5.935016,
+    "p95": 8.456423,
+    "p99": 10.556579
+  },
+  "frames": 2000,
+  "hitches_over_2_frames": 9,
+  "items": 100000,
+  "last_instances": 37,
+  "mode": "Justified { row_h: 220.0 }",
+  "os": "linux",
+  "prepare_ms": {
+    "p50": 0.075,
+    "p95": 0.362,
+    "p99": 0.577
+  },
+  "relayout_ms": [],
+  "thumbs": 5000,
+  "tool": "spike-grid grid",
+  "uploads": 2024,
+  "warmup_frames": 30,
+  "warmup_max_frame_ms": 69.06566
+}
