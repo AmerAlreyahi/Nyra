@@ -28,6 +28,11 @@ lucidra-ext = { path = "../lucidra-ext" }
 # no size impact. MIT.
 iced = { version = "0.14", default-features = false }
 
+# Windows: the window's HWND for the snap-layout hit test (lucidra_platform::snap). The
+# raw-window-handle iced and winit already build (0.6); no new crate. MIT OR Apache-2.0 OR Zlib.
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+
 [dev-dependencies]
 serde_json = "1"
 # The shell's goldens draw its view headlessly (kit `testing::render_png`); never in the binary.

@@ -3,12 +3,13 @@
 //! a 48 px bar of rounded controls (back, forward, search), the sidebar card and the content
 //! card; Settings and the shortcut sheet float over it as dialogs.
 //!
-//! A pure function of `State`: no IO, no clock. The OS draws the title bar (native decorations),
-//! so the 48 px bar sits inside the window, under it.
+//! A pure function of `State`: no IO, no clock. The 48 px bar is the window's title bar (ADR 0009):
+//! Lucidra draws it (logo, name, back / forward, the search field centred, the window buttons),
+//! drags the window from its free space and resizes it from invisible edges.
 mod settings;
 mod shortcuts;
 
-use iced::widget::{Space, column, container};
+use iced::widget::{Space, column, container, image, mouse_area, stack};
 use iced::{Border, Center, Element, Fill, Padding};
 use lucidra_kit::empty_state::{self, EmptyState};
 use lucidra_kit::icon::Icon;
@@ -18,7 +19,7 @@ use lucidra_kit::text;
 use lucidra_kit::themes::c;
 use lucidra_kit::tokens::{Role, settings::CARD_RADIUS, settings::GUTTER, settings::HEADER};
 use lucidra_kit::tooltip::{Why, hint};
-use lucidra_kit::{dir, field, focus, modal};
+use lucidra_kit::{dir, field, focus, header, logo, modal};
 
 use crate::app::{Group, Message, Modal, SEARCH_ID, State};
 use crate::i18n::{self, Strings};
@@ -37,20 +38,109 @@ pub fn view(state: &State) -> Element<'_, Message> {
             .width(Fill)
             .height(Fill),
     );
-    // a dialog traps the keyboard focus: only its own content is a focus scope then
-    match state.modal {
+    // a dialog traps the keyboard focus: only its own content is a focus scope then; the window
+    // buttons stay over its dim
+    let window = match state.modal {
         Modal::None => focus::scope(base),
-        Modal::Settings(page) => over_dimmed(
-            base,
-            focus::scope(settings::view(state, page, s)),
-            Message::CloseModal,
-        ),
-        Modal::Shortcuts => modal::over_sized(
-            base,
-            focus::scope(shortcuts::view(state, s)),
-            Message::CloseModal,
-        ),
+        Modal::Settings(page) => stack![
+            over_dimmed(
+                base,
+                focus::scope(settings::view(state, page, s)),
+                Message::CloseModal,
+            ),
+            caption_layer(state, s)
+        ]
+        .into(),
+        Modal::Shortcuts => stack![
+            modal::over_sized(
+                base,
+                focus::scope(shortcuts::view(state, s)),
+                Message::CloseModal,
+            ),
+            caption_layer(state, s)
+        ]
+        .into(),
+    };
+    frame(state, window)
+}
+
+/// Lucidra draws the window buttons (Windows, Linux); macOS keeps its native traffic lights,
+/// which float over the bar's start (`titlebar_transparent`, ADR 0009).
+const NATIVE_BUTTONS: bool = cfg!(target_os = "macos");
+/// What macOS's traffic lights take at the bar's left.
+const TRAFFIC_LIGHTS_W: f32 = 72.0;
+/// The bar's two sides are this wide, so the search field is centred on the window.
+const BAR_SIDE: f32 = 208.0;
+/// Windows 11 rounds a window's corners by 8 px: the rim follows them.
+const WINDOW_RADIUS: f32 = 8.0;
+
+/// The window's 1 px rim (not while maximised) and the resize edges over everything (macOS:
+/// the OS resizes and draws the edge).
+fn frame<'a>(state: &'a State, window: Element<'a, Message>) -> Element<'a, Message> {
+    if NATIVE_BUTTONS {
+        return window;
     }
+    let maximised = state.settings.window.maximized;
+    let rimmed = container(window)
+        .width(Fill)
+        .height(Fill)
+        .padding(if maximised { 0.0 } else { RIM })
+        .style(move |_| container::Style {
+            background: Some(c().sidebar.into()),
+            border: match maximised {
+                true => Border::default(),
+                false => Border::default()
+                    .rounded(WINDOW_RADIUS)
+                    .width(1)
+                    .color(c().rim),
+            },
+            ..container::Style::default()
+        });
+    header::with_edges(
+        rimmed,
+        header::Mode {
+            resizable: true,
+            maximised,
+        },
+        Message::Chrome,
+    )
+}
+
+/// The window buttons in the UI language, acting on the window.
+fn window_buttons<'a>(state: &State, s: &'static Strings) -> Element<'a, Message> {
+    header::window_buttons(
+        state.settings.window.maximized,
+        state.maximise_hot,
+        header::WindowButtonNames {
+            minimise: s.minimise,
+            maximise: s.maximise,
+            restore: s.restore,
+            close: s.close_window,
+        },
+        |c| Message::Chrome(c.into()),
+    )
+}
+
+/// Over a dialog's dim: the window buttons, still working (the window can be minimised,
+/// maximised or closed while a dialog is open). No drag space: a press on the dim closes the
+/// dialog, as everywhere else on it.
+fn caption_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let buttons: Element<'a, Message> = match NATIVE_BUTTONS {
+        true => Space::new().into(),
+        false => window_buttons(state, s),
+    };
+    dir::row([Space::new().width(Fill).into(), buttons])
+        .height(HEADER)
+        .padding([0.0, BAR_PAD])
+        .align_y(Center)
+        .into()
+}
+
+/// `bar`, its free space dragging the window (a press its controls do not take).
+fn drag_space<'a>(bar: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    mouse_area(bar)
+        .on_press(Message::Chrome(header::Caption::Drag.into())) // mouse only: moves the window
+        .into()
 }
 
 /// `base` darkened to almost nothing behind the Settings frame (ADR 0007: ~93 %, no media readable
@@ -92,8 +182,9 @@ fn pane<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
         .into()
 }
 
-/// Back and forward at the start, the search field centred. Rounded controls on the pane, no
-/// band of its own.
+/// The title bar (ADR 0009, `LibraryTimeline.dc.html`): the Lucidra mark and name, back and
+/// forward at the start, the search field centred, the window buttons at the end. Rounded
+/// controls on the pane, no band of its own; its free space drags the window.
 fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let rtl = state.rtl();
     // the keys as seen: in RTL the back button is at the right, so Alt+→ goes back
@@ -118,22 +209,53 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         .on_input(Message::Search)
         .width(Fill);
     let search = hint(search, s.search_label, Why::Keys("Ctrl+K"), tooltip_below());
-    let buttons = dir::row([back, forward]).spacing(4).align_y(Center);
-    // (the end side holds as much room as the buttons, so the field is centred on the window)
-    let side = 2.0 * lucidra_kit::tokens::size::ICON_BUTTON + 4.0;
-    dir::row([
-        container(buttons).width(side).into(),
-        container(container(search).max_width(SEARCH_W))
-            .center_x(Fill)
-            .padding([0.0, 16.0])
-            .into(),
-        Space::new().width(side).into(),
+    let mark = image(logo::logo(LOGO)).width(LOGO).height(LOGO);
+    let name = text::text(Role::CARD_HEADING, lucidra_core::APP_NAME);
+    let start = dir::row([
+        mark.into(),
+        name.into(),
+        Space::new().width(4).into(),
+        back,
+        forward,
     ])
-    .height(HEADER)
-    .padding([0.0, GUTTER])
-    .align_y(Center)
-    .into()
+    .spacing(8)
+    .align_y(Center);
+    // macOS: the traffic lights sit at the left (in either language), Lucidra's buttons nowhere
+    let start: Element<'a, Message> = match NATIVE_BUTTONS {
+        true => iced::widget::row![Space::new().width(TRAFFIC_LIGHTS_W), start]
+            .align_y(Center)
+            .into(),
+        false => start.into(),
+    };
+    let end: Element<'a, Message> = match NATIVE_BUTTONS {
+        true => Space::new().into(),
+        false => window_buttons(state, s),
+    };
+    // (both sides as wide, so the field is centred on the window)
+    drag_space(
+        dir::row([
+            container(start)
+                .width(BAR_SIDE)
+                .align_x(dir::start())
+                .into(),
+            container(container(search).max_width(SEARCH_W))
+                .center_x(Fill)
+                .padding([0.0, 16.0])
+                .into(),
+            container(end).width(BAR_SIDE).align_x(dir::end()).into(),
+        ])
+        .height(HEADER)
+        .padding([0.0, BAR_PAD])
+        .align_y(Center),
+    )
 }
+
+/// The mark in the bar (the design's 22 px).
+const LOGO: u32 = 22;
+/// The bar's side padding: the window buttons sit 8 px from the window's edge (inside the rim).
+pub const BAR_PAD: f32 = 8.0;
+/// The window's rim while it is not maximised.
+pub const RIM: f32 = 1.0;
 
 fn tooltip_below() -> iced::widget::tooltip::Position {
     iced::widget::tooltip::Position::Bottom

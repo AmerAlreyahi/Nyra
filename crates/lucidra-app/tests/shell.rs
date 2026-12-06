@@ -177,3 +177,54 @@ fn shortcut_sheet() {
         let _ = s.update(Message::ToggleShortcuts);
     });
 }
+
+/// ADR 0009: the title bar's free space drags, its window buttons act, the invisible edges
+/// resize; in Arabic the window buttons are mirrored to the left (as Windows mirrors an RTL
+/// window's caption and GTK an RTL header bar); a maximised window has no edges. A dialog's dim
+/// keeps the window buttons. (macOS: native traffic lights, none of Lucidra's.)
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn title_bar_drags_resizes_and_its_buttons_act() {
+    use iced::Point;
+    use lucidra_kit::testing::shot;
+    let at = |s: &State, x: f32, y: f32| -> Vec<String> {
+        let messages = shot::click(lucidra_app::view::view(s), SIZE, Point::new(x, y));
+        messages.iter().map(|m| format!("{m:?}")).collect()
+    };
+    let is = |got: Vec<String>, want: &str| assert_eq!(got, [want], "{want}");
+    let caption = |c: &str| format!("Chrome(Caption({c}))");
+    let resize = |d: &str| format!("Chrome(Resize({d}))");
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    // the window buttons at the right, 8 px in: close, maximise, minimise (40 px each, 2 apart)
+    is(at(&s, 1250.0, 24.0), &caption("Close"));
+    is(at(&s, 1208.0, 24.0), &caption("Maximise"));
+    is(at(&s, 1166.0, 24.0), &caption("Minimise"));
+    // the free space and the mark / name drag
+    is(at(&s, 300.0, 24.0), &caption("Drag"));
+    is(at(&s, 1000.0, 24.0), &caption("Drag"));
+    is(at(&s, 20.0, 24.0), &caption("Drag"));
+    // the search field does not
+    assert!(!at(&s, 640.0, 24.0).contains(&caption("Drag")));
+    // the edges and corners
+    is(at(&s, 2.0, 400.0), &resize("West"));
+    is(at(&s, 1277.0, 400.0), &resize("East"));
+    is(at(&s, 640.0, 2.0), &resize("North"));
+    is(at(&s, 640.0, 797.0), &resize("South"));
+    is(at(&s, 2.0, 2.0), &resize("NorthWest"));
+    is(at(&s, 1277.0, 797.0), &resize("SouthEast"));
+    // Arabic: the window buttons at the left, close outermost
+    let ar = state(ThemeId::Sapphire, Direction::Rtl);
+    is(at(&ar, 30.0, 24.0), &caption("Close"));
+    is(at(&ar, 114.0, 24.0), &caption("Minimise"));
+    is(at(&ar, 1260.0, 24.0), &caption("Drag"));
+    // maximised: no edges
+    let _ = s.update(Message::Maximized(SIZE, true));
+    assert!(at(&s, 2.0, 400.0).is_empty());
+    is(at(&s, 1208.0, 24.0), &caption("Maximise"));
+    // a dialog open: its dim does not drag, the window buttons still act
+    let _ = s.update(Message::OpenSettings);
+    is(at(&s, 1250.0, 24.0), &caption("Close"));
+    assert!(!at(&s, 300.0, 24.0).contains(&caption("Drag")));
+    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+    lucidra_kit::dir::set_default(false);
+}

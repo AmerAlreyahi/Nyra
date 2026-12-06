@@ -253,6 +253,97 @@ fn caption<'a, Message: Clone + 'a>(
         .into()
 }
 
+/// Lucidra: the main window's own minimise / maximise-restore / close (ADR 0009), each a
+/// rounded button on the pane (the owner's "no sharp edges": no full-height caption slabs):
+/// `WINDOW_BUTTON` large, `radius::CONTROL` corners, the glyph in `text_sub`; under the cursor
+/// `hover` with `text`, Close red with a white glyph (what Windows users expect). Each has its
+/// name as a tooltip. Mirrored with the language, as Windows mirrors an RTL window's caption
+/// buttons and GTK an RTL header bar: Close is at the end side (right in LTR, left in RTL).
+/// Mouse only, as native caption buttons (Alt+F4 and Win+arrows are the OS's).
+///
+/// `maximise_hot`: draw Maximise as under the cursor although iced does not see the cursor there
+/// (Windows: the snap-layout hit test makes it a non-client part, `lucidra_platform::snap`).
+pub fn window_buttons<'a, Message: Clone + 'a>(
+    maximised: bool,
+    maximise_hot: bool,
+    names: WindowButtonNames<'a>,
+    on: impl Fn(Caption) -> Message,
+) -> Element<'a, Message> {
+    use super::tooltip::{Why, hint};
+    let below = iced::widget::tooltip::Position::Bottom;
+    let (glyph, name) = match maximised {
+        true => (Icon::Restore, names.restore),
+        false => (Icon::Maximise, names.maximise),
+    };
+    let one = |glyph, close, hot, name, message| {
+        hint(
+            rounded_caption(glyph, close, hot, message),
+            name,
+            Why::Icon,
+            below,
+        )
+    };
+    super::dir::row([
+        one(
+            Icon::Minimise,
+            false,
+            false,
+            names.minimise,
+            on(Caption::Minimise),
+        ),
+        one(glyph, false, maximise_hot, name, on(Caption::Maximise)),
+        one(Icon::Close, true, false, names.close, on(Caption::Close)),
+    ])
+    .spacing(WINDOW_BUTTON_GAP)
+    .align_y(Center)
+    .into()
+}
+
+/// The window buttons' names, in the UI language.
+#[derive(Debug, Clone, Copy)]
+pub struct WindowButtonNames<'a> {
+    pub minimise: &'a str,
+    pub maximise: &'a str,
+    pub restore: &'a str,
+    pub close: &'a str,
+}
+
+/// One window button (`window_buttons`): width x height.
+pub const WINDOW_BUTTON: (f32, f32) = (40.0, 32.0);
+/// Between two window buttons.
+pub const WINDOW_BUTTON_GAP: f32 = 2.0;
+/// The three window buttons side by side.
+pub const WINDOW_BUTTONS_W: f32 = 3.0 * WINDOW_BUTTON.0 + 2.0 * WINDOW_BUTTON_GAP;
+
+fn rounded_caption<'a, Message: Clone + 'a>(
+    glyph: Icon,
+    close: bool,
+    hot: bool,
+    on_press: Message,
+) -> Element<'a, Message> {
+    const GLYPH: f32 = 12.0;
+    button(container(icon(glyph, GLYPH)).center(Fill))
+        .width(WINDOW_BUTTON.0)
+        .height(WINDOW_BUTTON.1)
+        .padding(0)
+        .on_press(on_press) // mouse only: not in the Tab order (as native caption buttons)
+        .style(move |_, status| {
+            let hot = hot || matches!(status, button::Status::Hovered | button::Status::Pressed);
+            let (background, text_color) = match (hot, close) {
+                (true, true) => (Some(fixed::CLOSE_HOVER.into()), fixed::ON_CLOSE),
+                (true, false) => (Some(c().hover.into()), c().text),
+                (false, _) => (None, c().text_sub),
+            };
+            button::Style {
+                background,
+                text_color,
+                border: Border::default().rounded(super::tokens::radius::CONTROL),
+                ..button::Style::default()
+            }
+        })
+        .into()
+}
+
 /// The resize strip along each edge of a normal window (logical px).
 pub const EDGE: f32 = 6.0;
 

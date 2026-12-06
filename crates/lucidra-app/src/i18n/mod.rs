@@ -34,6 +34,8 @@ macro_rules! strings {
 strings! {
     // window and top bar
     back, forward, search_label, search_placeholder,
+    // the window buttons' tooltips (ADR 0009)
+    minimise, maximise, restore, close_window,
     // sidebar
     g_library, g_smart, g_media, g_organise,
     timeline, folders, albums, favorites, smart_albums, ultrawide, four_k, new_smart_album,

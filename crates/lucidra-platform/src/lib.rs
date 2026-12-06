@@ -5,5 +5,7 @@
 //!   double-click); started from a terminal it writes its `--version` / `PERF` lines there.
 //! - [`monitors`]: the monitors' work areas before the window exists, for
 //!   `lucidra_core::placement`.
+//! - [`snap`]: Windows 11's snap-layout flyout on Lucidra's own maximise button (ADR 0009).
 pub mod console;
 pub mod monitors;
+pub mod snap;

@@ -1,6 +1,7 @@
 # 0006 — Shell window: native decorations, Settings as a dialog
 
-- Status: accepted (decorations: lead's brief for the shell; Settings dialog: owner, 2026-12-06)
+- Status: point 1 (native decorations) **superseded by [0009](0009-custom-title-bar.md)**; point 2
+  (Settings dialog) accepted (owner, 2026-12-06)
 - Date: 2026-12-06
 
 ## Context

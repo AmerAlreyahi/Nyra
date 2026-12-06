@@ -4,7 +4,7 @@
 //! `view` (in `view/`) is a pure function of [`State`]: the goldens draw it headlessly. Nothing
 //! here touches the disk on the UI thread except the one settings read before the first frame;
 //! saves go to `settings::Saver`'s thread.
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use iced::event::{self, Event};
 use iced::keyboard::{self, Key, key::Named};
@@ -12,6 +12,7 @@ use iced::widget::Id;
 use iced::{Point, Size, Subscription, Task, mouse, window};
 use lucidra_core::placement::{self, Monitor};
 use lucidra_core::settings::{self, Density, Found, Saver, Settings, ThemeMode};
+use lucidra_kit::header::{Caption, Event as Chrome};
 use lucidra_kit::themes::{self, Theme};
 
 use crate::i18n::{self, Lang};
@@ -116,6 +117,13 @@ pub enum Message {
     Density(Density),
     /// The OS's light / dark preference (at start and when it changes).
     OsTheme(iced::theme::Mode),
+    /// The title bar (a press on its free space, a window button) or a resize edge.
+    Chrome(Chrome),
+    /// The window opened (its id: the title bar's drag, resize and buttons act on it).
+    Opened(window::Id),
+    /// Windows: the pointer came to (`true`) or left the maximise button, which is a non-client
+    /// part to the OS for its snap-layout flyout (`lucidra_platform::snap`).
+    SnapHot(bool),
     WindowMoved(Point),
     WindowResized(window::Id, Size),
     Maximized(Size, bool),
@@ -175,6 +183,12 @@ pub struct State {
     /// The setting a search hit opened, marked until `settings_search::MARK` has passed.
     pub mark: Option<(Spot, Instant)>,
     focus_before: Option<Id>,
+    /// The library window (from its `Opened` event).
+    window: Option<window::Id>,
+    /// When the title bar's free space was last pressed (a second press soon after maximises).
+    last_bar_press: Option<Instant>,
+    /// The maximise button is under the pointer (Windows: iced does not see it there).
+    pub maximise_hot: bool,
     saver: Option<Saver>,
     measure: Option<Instant>,
 }
@@ -192,6 +206,9 @@ impl State {
             find: Find::default(),
             mark: None,
             focus_before: None,
+            window: None,
+            last_bar_press: None,
+            maximise_hot: false,
             saver: None,
             measure: None,
         };
@@ -226,9 +243,10 @@ impl State {
                 None => window::Position::Centered,
             },
             maximized: at.maximized,
-            // native decorations: OS snap layouts (Windows), server-side decorations (Wayland)
-            decorations: true,
+            // ADR 0009: Lucidra draws its own title bar (macOS keeps its traffic lights over it)
+            decorations: cfg!(target_os = "macos"),
             exit_on_close_request: false,
+            platform_specific: platform_window(),
             ..window::Settings::default()
         }
     }
@@ -277,6 +295,7 @@ impl State {
         lucidra_kit::dir::set_default(self.rtl());
         i18n::set(self.lang());
         lucidra_kit::motion::prefer_reduced(self.settings.appearance.reduce_motion);
+        lucidra_platform::snap::set_rtl(self.rtl());
     }
 
     /// Something remembered changed: queue a save (the saver's thread writes it, debounced).
@@ -450,6 +469,12 @@ impl State {
                     iced::theme::Mode::None => None,
                 };
             }
+            Message::Chrome(event) => return self.chrome(event, Instant::now()),
+            Message::Opened(id) => {
+                self.window = Some(id);
+                return snap::install(id);
+            }
+            Message::SnapHot(hot) => self.maximise_hot = hot,
             Message::WindowMoved(p) => {
                 if !self.settings.window.maximized {
                     self.settings.window.x = Some(p.x.round() as i32);
@@ -470,12 +495,7 @@ impl State {
                 w.maximized = maximized;
                 self.remember();
             }
-            Message::CloseRequested(id) => {
-                if let Some(saver) = &self.saver {
-                    saver.flush(std::time::Duration::from_secs(1));
-                }
-                return window::close(id).chain(iced::exit());
-            }
+            Message::CloseRequested(id) => return self.close(id),
             Message::FocusedBefore(id) => self.focus_before = Some(id),
             Message::Frame => {
                 if let Some(start) = self.measure.take() {
@@ -488,6 +508,47 @@ impl State {
             }
         }
         Task::none()
+    }
+
+    /// Saves what is pending (at most a second), then closes the window and exits.
+    fn close(&mut self, id: window::Id) -> Task<Message> {
+        if let Some(saver) = &self.saver {
+            saver.flush(Duration::from_secs(1));
+        }
+        window::close(id).chain(iced::exit())
+    }
+
+    /// The title bar and the resize edges (ADR 0009). A press on the bar's free space drags the
+    /// window (the OS's move: snapping to screen edges and Win+arrows stay the OS's); a second
+    /// press within `DOUBLE_CLICK` maximises or restores instead. Edges resize through the OS
+    /// (`drag_resize`: Win32 sizing, Wayland's xdg resize request, X11 _NET_WM_MOVERESIZE).
+    fn chrome(&mut self, event: Chrome, now: Instant) -> Task<Message> {
+        let press = match event {
+            Chrome::Caption(Caption::Drag) => match is_double_click(self.last_bar_press, now) {
+                true => {
+                    self.last_bar_press = None;
+                    WindowAct::ToggleMaximise
+                }
+                false => {
+                    self.last_bar_press = Some(now);
+                    WindowAct::Drag
+                }
+            },
+            Chrome::Caption(Caption::Minimise) => WindowAct::Minimise,
+            Chrome::Caption(Caption::Maximise) => WindowAct::ToggleMaximise,
+            Chrome::Caption(Caption::Close) => WindowAct::Close,
+            Chrome::Resize(_) if self.settings.window.maximized => return Task::none(),
+            Chrome::Resize(direction) => WindowAct::Resize(direction),
+        };
+        match (press, self.window) {
+            (WindowAct::Close, Some(id)) => self.close(id),
+            (act, Some(id)) => act.on(id),
+            // (no Opened event seen yet: ask iced for the window)
+            (act, None) => window::oldest().and_then(move |id| match act {
+                WindowAct::Close => window::close(id).chain(iced::exit()),
+                act => act.on(id),
+            }),
+        }
     }
 
     /// A search hit: its page, the row marked for a moment, scrolled to it; the search clears.
@@ -533,6 +594,11 @@ impl State {
         if self.measure.is_some() {
             subs.push(window::frames().map(|_| Message::Frame));
         }
+        // (Windows: the maximise button's hover while it is the snap layouts' non-client part;
+        // a channel that wakes only when the pointer comes or goes)
+        if cfg!(windows) {
+            subs.push(Subscription::run(snap::hover));
+        }
         // (a marked setting fades back after a moment: a 250 ms beat only while one is marked)
         if self.mark.is_some() {
             subs.push(lucidra_kit::motion::beats().map(Message::MarkTick));
@@ -547,6 +613,124 @@ impl State {
             false => iced::Theme::Dark,
         }
     }
+}
+
+/// Two presses on the title bar within this are a double-click (Windows' default is 500 ms;
+/// OpenCircle's 400 ms feels the same and never turns two separate drags into a maximise).
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+
+fn is_double_click(last: Option<Instant>, now: Instant) -> bool {
+    last.is_some_and(|t| now.saturating_duration_since(t) <= DOUBLE_CLICK)
+}
+
+/// What the title bar asks of the window.
+#[derive(Debug, Clone, Copy)]
+enum WindowAct {
+    Drag,
+    ToggleMaximise,
+    Minimise,
+    Close,
+    Resize(window::Direction),
+}
+
+impl WindowAct {
+    fn on(self, id: window::Id) -> Task<Message> {
+        match self {
+            WindowAct::Drag => window::drag(id),
+            WindowAct::ToggleMaximise => window::toggle_maximize(id),
+            WindowAct::Minimise => window::minimize(id, true),
+            WindowAct::Close => window::close(id),
+            WindowAct::Resize(direction) => window::drag_resize(id, direction),
+        }
+    }
+}
+
+/// Windows 11's snap-layout flyout on the maximise button (ADR 0009, `lucidra_platform::snap`).
+mod snap {
+    use std::sync::Mutex;
+
+    use iced::futures::Stream;
+    use iced::futures::channel::mpsc;
+    use iced::{Task, window};
+
+    use super::Message;
+
+    /// Where the platform's hover changes go (the subscription's channel).
+    static TO_APP: Mutex<Option<mpsc::UnboundedSender<()>>> = Mutex::new(None);
+
+    /// The title bar's layout, as `view` lays it out.
+    #[cfg(windows)]
+    fn geometry() -> lucidra_platform::snap::Geometry {
+        use lucidra_kit::header::{WINDOW_BUTTON, WINDOW_BUTTON_GAP};
+        lucidra_platform::snap::Geometry {
+            end_inset: crate::view::BAR_PAD,
+            button: WINDOW_BUTTON,
+            gap: WINDOW_BUTTON_GAP,
+            bar: lucidra_kit::tokens::settings::HEADER,
+            rim: crate::view::RIM,
+        }
+    }
+
+    /// Subclasses the window `id` (Windows; elsewhere nothing).
+    #[cfg(windows)]
+    pub fn install(id: window::Id) -> Task<Message> {
+        window::run(id, |w| {
+            use raw_window_handle::RawWindowHandle;
+            if let Ok(handle) = w.window_handle()
+                && let RawWindowHandle::Win32(h) = handle.as_raw()
+            {
+                lucidra_platform::snap::install(h.hwnd.get(), geometry(), changed);
+            }
+        })
+        .discard()
+    }
+
+    #[cfg(not(windows))]
+    pub fn install(_: window::Id) -> Task<Message> {
+        Task::none()
+    }
+
+    /// The window's thread: the pointer came or went.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn changed() {
+        if let Some(to) = TO_APP.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            let _ = to.unbounded_send(());
+        }
+    }
+
+    /// The hover changes, as messages.
+    pub fn hover() -> impl Stream<Item = Message> {
+        use iced::futures::StreamExt;
+        let (to, from) = mpsc::unbounded();
+        *TO_APP.lock().unwrap_or_else(|e| e.into_inner()) = Some(to);
+        from.map(|()| Message::SnapHot(lucidra_platform::snap::hot()))
+    }
+}
+
+/// The OS-specific window settings (ADR 0009).
+fn platform_window() -> window::settings::PlatformSpecific {
+    #[cfg(target_os = "windows")]
+    return window::settings::PlatformSpecific {
+        // Windows 11 rounds an undecorated window's corners and keeps its shadow (10 ignores it)
+        corner_preference: window::settings::platform::CornerPreference::Round,
+        undecorated_shadow: true,
+        ..Default::default()
+    };
+    #[cfg(target_os = "macos")]
+    return window::settings::PlatformSpecific {
+        // the traffic lights float over Lucidra's own bar
+        title_hidden: true,
+        titlebar_transparent: true,
+        fullsize_content_view: true,
+    };
+    #[cfg(target_os = "linux")]
+    return window::settings::PlatformSpecific {
+        // Wayland's app id / X11's class: the desktop file's name, so the dock shows its icon
+        application_id: "lucidra".into(),
+        ..Default::default()
+    };
+    #[allow(unreachable_code)]
+    window::settings::PlatformSpecific::default()
 }
 
 /// The Settings page's scroll area back at its top (another page).
@@ -587,6 +771,7 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
         },
         Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => Some(Message::Back),
         Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => Some(Message::Forward),
+        Event::Window(window::Event::Opened { .. }) => Some(Message::Opened(id)),
         Event::Window(window::Event::Moved(p)) => Some(Message::WindowMoved(p)),
         Event::Window(window::Event::Resized(size)) => Some(Message::WindowResized(id, size)),
         Event::Window(window::Event::CloseRequested) => Some(Message::CloseRequested(id)),
@@ -848,6 +1033,23 @@ mod tests {
         assert!(
             matches!(w.position, window::Position::Specific(p) if p == Point::new(722.0, 100.0))
         );
+    }
+
+    #[test]
+    fn a_second_bar_press_soon_after_maximises_instead_of_dragging() {
+        let t = Instant::now();
+        assert!(!is_double_click(None, t));
+        assert!(is_double_click(Some(t), t + Duration::from_millis(300)));
+        assert!(!is_double_click(Some(t), t + Duration::from_millis(900)));
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Opened(window::Id::unique()));
+        let drag = Chrome::Caption(Caption::Drag);
+        let _ = s.chrome(drag, t);
+        assert_eq!(s.last_bar_press, Some(t), "the first press drags");
+        let _ = s.chrome(drag, t + Duration::from_millis(250));
+        assert_eq!(s.last_bar_press, None, "the second one maximises");
+        let _ = s.chrome(drag, t + Duration::from_millis(500));
+        assert!(s.last_bar_press.is_some(), "a third one drags again");
     }
 
     #[test]

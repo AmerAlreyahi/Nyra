@@ -521,6 +521,38 @@ fn progress_sheet() {
     sheet("progress", Size::new(240.0, 36.0), &rows);
 }
 
+/// Lucidra's window buttons (ADR 0009): rounded, Close red under the cursor; mirrored in RTL
+/// (the right one is Minimise there).
+#[test]
+fn window_buttons_sheet() {
+    const SIZE: Size = Size::new(140.0, 44.0);
+    let names = |ar| header::WindowButtonNames {
+        minimise: s(ar, "Minimise", "تصغير"),
+        maximise: s(ar, "Maximise", "تكبير"),
+        restore: s(ar, "Restore", "استعادة"),
+        close: s(ar, "Close", "إغلاق"),
+    };
+    let buttons = move |maximised, hot| {
+        move |ar| {
+            on_bg(container(header::window_buttons(maximised, hot, names(ar), |_| ())).center(Fill))
+        }
+    };
+    let rows = vec![
+        row("rest", Act::Rest, buttons(false, false)),
+        Row {
+            x: Some(70.0),
+            ..row("middle hover", Act::Hover, buttons(false, false))
+        },
+        Row {
+            x: Some(112.0),
+            ..row("right hover", Act::Hover, buttons(false, false))
+        },
+        row("snap hot", Act::Rest, buttons(false, true)),
+        row("maximised", Act::Rest, buttons(true, false)),
+    ];
+    sheet("window-buttons", SIZE, &rows);
+}
+
 #[test]
 fn header_sheet() {
     const SIZE: Size = Size::new(360.0, 52.0);
