@@ -153,6 +153,106 @@ pub struct Sidebar {
     pub closed_groups: Vec<String>,
 }
 
+/// Settings › Player › ReplayGain (mpv `replaygain`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReplayGain {
+    Off,
+    Track,
+    #[default]
+    Album,
+}
+
+/// Repeat, as remembered: off, the whole queue, one track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Repeat {
+    #[default]
+    Off,
+    All,
+    One,
+}
+
+/// The audio player (docs/specs/audio-player.md, AC-AUDIO-8): Settings › Player's audio
+/// options, the volume, and where the queue was (restored paused at start).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Player {
+    #[serde(deserialize_with = "lenient")]
+    pub gapless: bool,
+    #[serde(deserialize_with = "lenient")]
+    pub replaygain: ReplayGain,
+    /// The volume (0–100 %): where playback starts, and what the player's slider last set.
+    /// (Junk gives the default 80, not a silent 0.)
+    #[serde(deserialize_with = "lenient_volume")]
+    pub volume: u8,
+    #[serde(deserialize_with = "lenient")]
+    pub muted: bool,
+    /// ← / → and the skip keys: 5 or 10 s.
+    #[serde(deserialize_with = "lenient")]
+    pub skip_seconds: u8,
+    #[serde(deserialize_with = "lenient")]
+    pub shuffle: bool,
+    #[serde(deserialize_with = "lenient")]
+    pub repeat: Repeat,
+    /// The queue's files (at most [`Player::MAX_QUEUE`]).
+    /// ponytail: paths stored as UTF-8 text; a non-UTF-8 Linux file name is not remembered
+    /// (it still plays). Store bytes once the library's database holds the queue.
+    #[serde(deserialize_with = "lenient")]
+    pub queue: Vec<String>,
+    /// The current track's index in `queue`, and how far into it (s).
+    #[serde(deserialize_with = "lenient")]
+    pub queue_index: Option<usize>,
+    #[serde(deserialize_with = "lenient")]
+    pub queue_position: f64,
+}
+
+impl Player {
+    pub const MAX_QUEUE: usize = 2000;
+    pub const SKIPS: [u8; 2] = [5, 10];
+
+    /// The skip interval (s), 5 for a value that is not one of [`Player::SKIPS`].
+    pub fn skip(&self) -> u8 {
+        match Self::SKIPS.contains(&self.skip_seconds) {
+            true => self.skip_seconds,
+            false => 5,
+        }
+    }
+
+    /// The volume, at most 100.
+    pub fn volume(&self) -> u8 {
+        self.volume.min(100)
+    }
+
+    /// The remembered place in the queue: its index when it points into the queue, and a
+    /// position that is a real, non-negative number.
+    pub fn resume(&self) -> Option<(usize, f64)> {
+        let i = self.queue_index.filter(|&i| i < self.queue.len())?;
+        let at = match self.queue_position.is_finite() && self.queue_position > 0.0 {
+            true => self.queue_position,
+            false => 0.0,
+        };
+        Some((i, at))
+    }
+}
+
+impl Default for Player {
+    fn default() -> Self {
+        Player {
+            gapless: true,
+            replaygain: ReplayGain::Album,
+            volume: 80,
+            muted: false,
+            skip_seconds: 5,
+            shuffle: false,
+            repeat: Repeat::Off,
+            queue: Vec::new(),
+            queue_index: None,
+            queue_position: 0.0,
+        }
+    }
+}
+
 /// Everything Lucidra remembers between runs (global scope, spec §11).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -160,6 +260,7 @@ pub struct Settings {
     pub appearance: Appearance,
     pub window: Window,
     pub sidebar: Sidebar,
+    pub player: Player,
     /// The last page shown (a route id; the app ignores one it does not know).
     #[serde(deserialize_with = "lenient")]
     pub last_route: String,
@@ -169,6 +270,12 @@ pub struct Settings {
 fn lenient<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
     let value = toml::Value::deserialize(d)?;
     Ok(T::deserialize(value).unwrap_or_default())
+}
+
+/// The volume, or 80 for a value that is not a number 0–255.
+fn lenient_volume<'de, D: Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    let value = toml::Value::deserialize(d)?;
+    Ok(u8::deserialize(value).unwrap_or(Player::default().volume))
 }
 
 /// What `load` found.
@@ -410,6 +517,41 @@ mod tests {
         assert!(s.sidebar.collapsed);
         assert_eq!(s.last_route, "");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn ac_audio_8_the_player_round_trips_and_bad_values_fall_back() {
+        let dir = temp("player");
+        let path = dir.join("settings.toml");
+        let mut s = Settings::default();
+        s.player.volume = 35;
+        s.player.replaygain = ReplayGain::Track;
+        s.player.repeat = Repeat::One;
+        s.player.queue = vec!["/music/a.flac".into(), "/موسيقى/ب.mp3".into()];
+        s.player.queue_index = Some(1);
+        s.player.queue_position = 61.5;
+        save(&path, &s).unwrap();
+        let (back, _) = load(&path);
+        assert_eq!(back.player, s.player);
+        assert_eq!(back.player.resume(), Some((1, 61.5)));
+        // junk: each value alone falls back
+        std::fs::write(
+            &path,
+            "[player]\nvolume = \"loud\"\nskip_seconds = 7\nqueue_index = 9\nqueue = [\"x\"]\nqueue_position = -3.0\n",
+        )
+        .unwrap();
+        let (back, _) = load(&path);
+        assert_eq!(back.player.volume(), 80);
+        assert_eq!(back.player.skip(), 5);
+        assert_eq!(back.player.resume(), None, "index past the queue");
+        let mut p = back.player.clone();
+        p.queue_index = Some(0);
+        assert_eq!(
+            p.resume(),
+            Some((0, 0.0)),
+            "a negative position starts at 0"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
