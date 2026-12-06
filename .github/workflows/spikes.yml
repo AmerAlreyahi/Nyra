@@ -1,0 +1,267 @@
+name: Spikes
+
+# Phase 0 spikes (PLAN.md §8). Throwaway code under spikes/, each its own cargo workspace.
+# Jobs are prefixed per spike; other spikes add their own jobs to this file.
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "spikes/**"
+      - ".github/workflows/spikes.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: spikes-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Windows libmpv: shinchiro/mpv-winbuild-cmake release tag (pinned) and the SHA256 of its
+  # mpv-dev-x86_64-*.7z. Leave MPV_WIN_SHA256 empty only until the first green run prints it
+  # (job summary), then pin it here. The download is ALWAYS checked against GitHub's own asset
+  # digest as well.
+  MPV_WIN_TAG: "20261204"
+  MPV_WIN_SHA256: ""
+
+jobs:
+  # ---------------------------------------------------------------------------------------
+  # Spike A – video (spikes/mpv-iced)
+  # ---------------------------------------------------------------------------------------
+  mpv_clips:
+    name: mpv · test clips
+    runs-on: ubuntu-latest
+    steps:
+      - name: ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Generate clips (test patterns, no media committed)
+        run: |
+          mkdir clips && cd clips
+          q="-hide_banner -loglevel error -y"
+          ffmpeg $q -f lavfi -i testsrc2=size=1920x1080:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 \
+            -t 5 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest h264_1080p.mp4
+          ffmpeg $q -f lavfi -i testsrc2=size=1920x1080:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 \
+            -t 5 -c:v libx265 -preset ultrafast -pix_fmt yuv420p -tag:v hvc1 -x265-params log-level=error \
+            -c:a aac -shortest hevc_1080p.mp4
+          ffmpeg $q -f lavfi -i testsrc2=size=3840x2160:rate=30 -t 5 -c:v libx265 -preset ultrafast \
+            -pix_fmt yuv420p10le -x265-params log-level=error hevc10_2160p.mkv
+          ffmpeg $q -f lavfi -i testsrc2=size=1920x1080:rate=30 -t 5 -c:v libsvtav1 -preset 12 \
+            -pix_fmt yuv420p av1_1080p.mkv 2>/dev/null
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpv-clips
+          path: clips/
+          retention-days: 7
+
+  mpv_iced:
+    name: mpv · ${{ matrix.os }}
+    needs: mpv_clips
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: spikes/mpv-iced
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: spikes/mpv-iced
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpv-clips
+          path: clips
+
+      # ---- libmpv per OS ----------------------------------------------------------------
+      - name: libmpv + system libs (Linux, apt)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libmpv-dev libegl-dev libgbm-dev \
+            libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libxcursor-dev libxi-dev \
+            libxrandr-dev libvulkan-dev libfontconfig1-dev \
+            xvfb mesa-vulkan-drivers
+          pkg-config --modversion mpv
+      - name: libmpv (macOS, Homebrew)
+        if: runner.os == 'macOS'
+        run: |
+          brew install mpv dylibbundler
+          pkg-config --modversion mpv
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - name: libmpv (Windows, shinchiro/mpv-winbuild-cmake, checksum-verified)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $rel = gh api "repos/shinchiro/mpv-winbuild-cmake/releases/tags/$env:MPV_WIN_TAG" | ConvertFrom-Json
+          $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-\d{8}-git-[0-9a-f]+\.7z$' } | Select-Object -First 1
+          if (-not $asset) { throw "no mpv-dev-x86_64 asset in release $env:MPV_WIN_TAG" }
+          Invoke-WebRequest $asset.browser_download_url -OutFile mpv-dev.7z
+          $sha = (Get-FileHash mpv-dev.7z -Algorithm SHA256).Hash.ToLower()
+          Write-Host "asset $($asset.name) sha256 $sha (GitHub digest: $($asset.digest))"
+          if ($asset.digest -and $asset.digest -ne "sha256:$sha") { throw "SHA256 differs from GitHub's asset digest" }
+          if ($env:MPV_WIN_SHA256 -and $env:MPV_WIN_SHA256 -ne $sha) { throw "SHA256 differs from the pinned MPV_WIN_SHA256" }
+          if (-not $env:MPV_WIN_SHA256) { Write-Host "::warning::MPV_WIN_SHA256 not pinned yet; pin $sha" }
+          "### libmpv (Windows)`n| tag | asset | sha256 |`n|---|---|---|`n| $env:MPV_WIN_TAG | $($asset.name) | ``$sha`` |" >> $env:GITHUB_STEP_SUMMARY
+          7z x mpv-dev.7z -ompv-dev -y | Out-Null
+          Get-ChildItem mpv-dev
+          Set-Location mpv-dev
+          # MSVC import library for libmpv-2.dll (rsmpv-sys links `mpv.lib` from MPV_LIBRARY_DIR).
+          if (-not (Test-Path mpv.def)) {
+            $names = dumpbin /nologo /exports libmpv-2.dll |
+              Select-String '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(mpv_\w+)' |
+              ForEach-Object { $_.Matches[0].Groups[1].Value }
+            @('EXPORTS') + $names | Set-Content mpv.def
+          }
+          lib /nologo /def:mpv.def /name:libmpv-2.dll /machine:x64 /out:mpv.lib
+          "MPV_LIBRARY_DIR=$PWD" >> $env:GITHUB_ENV
+          "MPV_DLL=$(($PWD.Path -replace '\\','/'))/libmpv-2.dll" >> $env:GITHUB_ENV
+          "MPV_ASSET=$($asset.name)" >> $env:GITHUB_ENV
+
+      # ---- build ------------------------------------------------------------------------
+      - name: clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: build (release)
+        run: cargo build --release
+      - name: Put libmpv next to the binary (Windows)
+        if: runner.os == 'Windows'
+        run: cp "$MPV_DLL" target/release/
+
+      # ---- headless smoke: libmpv loads, decodes, renders (SW render API, no GPU) --------
+      - name: headless smoke (--headless --exit-after 5)
+        run: |
+          mkdir -p reports
+          bin=target/release/mpv-iced-spike
+          [ "$RUNNER_OS" = Windows ] && bin=$bin.exe
+          os=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
+          fail=0
+          for clip in h264_1080p.mp4 hevc_1080p.mp4 hevc10_2160p.mkv av1_1080p.mkv; do
+            [ -f "../../clips/$clip" ] || { echo "missing $clip"; continue; }
+            echo "::group::$clip"
+            "$bin" --headless --exit-after 5 --json "reports/headless-$os-$clip.json" "../../clips/$clip" || fail=1
+            echo "::endgroup::"
+          done
+          exit $fail
+
+      # ---- windowed smoke (best effort: CI has no real GPU; expect the SW fallback) ------
+      - name: windowed smoke (Linux, Xvfb + lavapipe)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          for clip in hevc_1080p.mp4 hevc10_2160p.mkv; do
+            timeout 120 xvfb-run -a -s '-screen 0 1280x800x24' target/release/mpv-iced-spike \
+              --exit-after 5 --json "reports/window-linux-$clip.json" "../../clips/$clip"
+          done
+      - name: windowed smoke (Windows / macOS desktop session)
+        if: runner.os != 'Linux'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          bin=target/release/mpv-iced-spike
+          [ "$RUNNER_OS" = Windows ] && bin=$bin.exe
+          os=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
+          "$bin" --exit-after 5 --json "reports/window-$os-hevc_1080p.mp4.json" ../../clips/hevc_1080p.mp4
+
+      # ---- packaging smoke (PLAN §8 Phase 0 task 9, video part) --------------------------
+      - name: package (Windows portable zip)
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p dist/mpv-iced-spike
+          cp target/release/mpv-iced-spike.exe target/release/libmpv-2.dll dist/mpv-iced-spike/
+          printf 'libmpv-2.dll: shinchiro/mpv-winbuild-cmake release %s, asset %s (GPLv2+; source: https://github.com/mpv-player/mpv and the build recipe at https://github.com/shinchiro/mpv-winbuild-cmake).\r\n' \
+            "$MPV_WIN_TAG" "$MPV_ASSET" > dist/mpv-iced-spike/NOTICE-libmpv.txt
+          cd dist && 7z a -tzip mpv-iced-spike-windows-x64.zip mpv-iced-spike >/dev/null
+          # the zip must run on its own: smoke it from a clean folder
+          mkdir unzip && cd unzip && 7z x ../mpv-iced-spike-windows-x64.zip >/dev/null
+          ./mpv-iced-spike/mpv-iced-spike.exe --headless --exit-after 3 --no-json ../../../../clips/h264_1080p.mp4
+      - name: package (Linux tarball; needs system libmpv2 at runtime)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist
+          tar -C target/release -czf dist/mpv-iced-spike-linux-x64.tar.gz mpv-iced-spike
+      - name: AppImage (stretch goal, best effort)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y --no-install-recommends libfuse2 || true
+          cd dist
+          curl -fsSLo linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy
+          mkdir -p AppDir/usr/bin
+          cp ../target/release/mpv-iced-spike AppDir/usr/bin/
+          printf '[Desktop Entry]\nType=Application\nName=mpv-iced-spike\nExec=mpv-iced-spike\nIcon=mpv-iced-spike\nCategories=AudioVideo;\n' > mpv-iced-spike.desktop
+          ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=0x3355ff:s=256x256 -frames:v 1 mpv-iced-spike.png 2>/dev/null \
+            || python3 -c "import zlib,struct;w=h=256;raw=b''.join(b'\x00'+b'\x33\x55\xff'*w for _ in range(h));c=lambda t,d:struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d));open('mpv-iced-spike.png','wb').write(b'\x89PNG\r\n\x1a\n'+c(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+c(b'IDAT',zlib.compress(raw))+c(b'IEND',b''))"
+          ./linuxdeploy --appimage-extract-and-run --appdir AppDir -e AppDir/usr/bin/mpv-iced-spike \
+            -d mpv-iced-spike.desktop -i mpv-iced-spike.png --output appimage
+          ls -la
+          app=$(ls mpv-iced-spike*.AppImage | head -1)
+          "./$app" --appimage-extract-and-run --headless --exit-after 3 --no-json ../../../clips/h264_1080p.mp4
+          rm -rf AppDir linuxdeploy squashfs-root
+      - name: package (macOS .app with bundled dylibs)
+        if: runner.os == 'macOS'
+        run: |
+          app=dist/MpvIcedSpike.app
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/libs"
+          cp target/release/mpv-iced-spike "$app/Contents/MacOS/"
+          cat > "$app/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>mpv-iced-spike</string>
+            <key>CFBundleIdentifier</key><string>dev.lucidra.spike.mpv-iced</string>
+            <key>CFBundleName</key><string>MpvIcedSpike</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>0.0.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+          dylibbundler -od -b -x "$app/Contents/MacOS/mpv-iced-spike" -d "$app/Contents/libs" -p @executable_path/../libs/
+          codesign --force --deep -s - "$app"
+          echo "linked libs:"; otool -L "$app/Contents/MacOS/mpv-iced-spike" | head -20
+          if otool -L "$app/Contents/MacOS/mpv-iced-spike" "$app"/Contents/libs/*.dylib | grep -E '/(opt/homebrew|usr/local)/'; then
+            echo "::error::bundle still references Homebrew paths"; exit 1
+          fi
+          # smoke the bundled binary (DYLD paths cleared so only the bundle can satisfy libmpv)
+          env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH \
+            "$app/Contents/MacOS/mpv-iced-spike" --headless --exit-after 3 --no-json ../../clips/h264_1080p.mp4
+          (cd dist && ditto -c -k --keepParent MpvIcedSpike.app mpv-iced-spike-macos-arm64.zip && rm -rf MpvIcedSpike.app)
+
+      # ---- artifacts --------------------------------------------------------------------
+      - name: report summary
+        if: always()
+        run: |
+          {
+            echo "### mpv-iced reports ($RUNNER_OS)"
+            for f in reports/*.json; do
+              [ -f "$f" ] || continue
+              echo "<details><summary>$(basename "$f")</summary>"; echo; echo '```json'; cat "$f"; echo '```'; echo "</details>"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpv-iced-reports-${{ matrix.os }}
+          path: spikes/mpv-iced/reports/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpv-iced-spike-${{ matrix.os }}
+          path: spikes/mpv-iced/dist/
+          if-no-files-found: error
+          retention-days: 14
