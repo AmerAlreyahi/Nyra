@@ -323,7 +323,7 @@ impl Histogram {
     pub fn of_rgba(rgba: &[u8]) -> Histogram {
         let mut counts = [[0u32; Self::BINS]; 4];
         let bin = |v: u8| usize::from(v) * Self::BINS / 256;
-        for p in rgba.chunks_exact(4) {
+        for p in rgba.as_chunks::<4>().0 {
             if p[3] == 0 {
                 continue;
             }
