@@ -2,6 +2,8 @@
 
 > **Source of truth:** once the GitHub Project "Lucidra Roadmap" exists, the board is the source of truth for status (PLAN.md §15.1). This file is a snapshot mirror for sessions that cannot read the board; refresh it when issues are added or closed. Status here is only `Backlog` (open) or `Done` (closed).
 
+Release-level plan for the SDLC Kit (`sdlc status`): [`roadmap.json`](roadmap.json) (draft until the owner approves it); this file stays the issue-level mirror.
+
 Snapshot: 2026-12-06. Issues: https://github.com/AmerAlreyahi/lucidra/issues · Milestones: https://github.com/AmerAlreyahi/lucidra/milestones
 
 ## Board setup (manual, owner)

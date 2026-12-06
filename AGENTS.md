@@ -42,6 +42,78 @@ nothing that adds delay or weight without a measured reason gets merged.
 - **Measure, don't guess:** a claimed speed-up comes with a number; a regression found later is
   fixed before new features.
 
+## Pro SDLC for every worker (owner, 2026-12-06) — binding
+
+Lucidra follows the owner's **SDLC Kit** (`AmerAlreyahi/sdlc-kit`, rule IDs from its `RULES.md`, cited
+as e.g. TST-01). Where the kit and this file differ, this file wins for Lucidra (see "Kit adoption" below).
+
+### Per-feature flow (one feature at a time, in this order)
+
+| Step | Who | Output | Skill to load | Kit rules |
+|---|---|---|---|---|
+| 1. Spec | lead | issue or `docs/specs/<ID>.md` with 3–8 acceptance criteria `AC-<ID>-<n>` (Given/when/then; empty, error, RTL, perf budget as numbers), out-of-scope list | — | ENG-01, PLAT-02 |
+| 2. Design | architect | ADR in `docs/decisions/` if it is architectural; design screens + owner OK if visible | `rust-design`; `code-graph` (graphify) to map an unfamiliar subsystem first | ARC-*, COM-08 |
+| 3. Build | builder | code + a test per criterion (criterion ID in the test name/comment), test first; goldens; perf numbers | `rust-implement`, `rust-idiomatic`, `rust-errors`; threads/jobs/cancel → `rust-concurrency`; disk/paths/trash → `rust-filesystem`; mpv/extension processes → `rust-processes`; streams/parsers → `rust-io` | TST-01, TST-02, ENG-03, ENG-08 |
+| 4. Review | reviewer (**cannot edit**) | table `Severity · file:line · finding · rule · evidence`, then "merge" or "fix first" | `code-review` | VER-01, VER-03, ENG-10 |
+| 5. Break | breaker (**cannot edit**) | tries hostile input (0-byte/truncated/huge files, Arabic/mixed RTL names, non-UTF-8 paths), fuzz targets for parsers, offline, 100k items, budgets in PLAN.md §2; "nothing open" or findings | `rust-testing`, `rust-performance`, `rust-memory` | polish-pass "Attacked" |
+| 6. Owner | owner | approval of the PR (and of screens / manual test on a real machine) | — | SEC-11, PLAT-04 |
+| 7. Ship | lead | small PR, one feature, squash-merge by the owner | `rust-distribution` for packaging | GIT-03 |
+
+Bugs: `rust-debugging` first (reproduce → root cause where every caller passes through, ENG-10), then the
+same flow with a test that fails without the fix (TST-01). The `rust-cli-skills` are written for CLIs:
+apply their principles (errors, cancellation, bounded buffers, filesystem safety, measurement) to the
+GUI app; ignore CLI-only advice (argument parsing, exit codes) unless it is a CLI (`render-screens`).
+Orientation in code: `code-graph` / graphify for a subsystem map, Serena-style symbol navigation or
+rust-analyzer if available, else `cargo metadata`, `cargo tree -p <crate>` and `rg`.
+
+### Definition of Done (all of it, with evidence — VER-01, COM-05)
+
+- [ ] Every acceptance criterion has a test naming it; the full gate (`sdlc.json` `gate`) is green locally.
+- [ ] **CI green on all three OS** (Windows, Ubuntu latest + 22.04, macOS) plus `deny`, `msrv`, `typos`
+      and `app-build`. **Never report "done" on red or still-running CI** — say "pushed, CI running" instead.
+- [ ] UI: goldens updated in the same PR (Daylight + Sapphire, LTR + RTL), before/after images in the PR.
+- [ ] Perf: measured numbers against PLAN.md §2 for anything on a hot path, reported before → after, %, ratio (COM-11).
+- [ ] PLAN.md §14 holds (keyboard, RTL, both themes, EN + AR strings, no UI-thread blocking, friendly errors).
+- [ ] Docs: ADR if architectural, `docs/` updated, `docs/STATUS.md` and `docs/NEXT_SESSION.md` updated.
+- [ ] A test build the owner can install is linked in the PR (Actions → run → Artifacts), plus a short
+      manual test script when it needs a real GPU/window (COM-06, PLAT-04).
+
+### Branches and PRs
+
+- One branch per task, conventional commits, one logical change per commit (GIT-03). Commit only your
+  own paths (`git commit -- <paths>`); never `git add -A` while other workers share the tree (ORC-05).
+- **After PR #50 merges: one feature per PR**, small, from a fresh branch off `main`. Nothing lands on
+  `main` except through a PR the owner approves. Never force-push a shared branch; never push tags.
+- Don't push while CI is checking a fix you need (GIT-05); batch small commits.
+
+### ponytail: mark every deliberate simplification
+
+Every shortcut taken on purpose is marked where it lives (ENG-11):
+`// ponytail: <what is simplified>; <when/how to upgrade>` — e.g.
+`// ponytail: innermost focus area only; walk the chain when nested areas exist.`
+Reviewers treat an unmarked shortcut as a finding; `rg "ponytail:"` is the list of known debts.
+
+### Kit adoption (2026-12-06) — mapping and known conflicts
+
+| Kit expects | Lucidra has (source of truth) |
+|---|---|
+| `docs/PROJECT_BRIEF.md` (brief) | `PLAN.md` §0–§2; the brief file is a pointer with `Profile: app` |
+| `docs/roadmap.json` (roadmap, `sdlc status`) | release-level roadmap generated from PLAN.md §8/§15.2 + `docs/STATUS.md`; `docs/roadmap.md` stays the issue-level board mirror. `draft` until the owner approves it; `sdlc status` then says "design", but work the owner already approved (PLAN.md amendments, STATUS.md "Next") continues |
+| handover `docs/internal/NEXT_SESSION.md` | `docs/NEXT_SESSION.md`, **committed** (PLAN.md §15.3: nothing lives only in a session) |
+| ADRs `docs/adr/` | `docs/decisions/` |
+| gate in `sdlc.json` | same command as CI's gate job |
+
+Conflicts kept open for the owner (not enabled, see `docs/STATUS.md` "Waiting on the owner"):
+1. **GIT-01 (no AI attribution) vs this environment.** Commits here are authored by the agent and must
+   carry `Co-Authored-By`/`Claude-Session` trailers. The kit's `commit-msg` and `pre-commit` hooks
+   (`sdlc hooks install`) and its reusable CI check would reject every commit, so they are **not
+   installed**. `sdlc check` reports this as a FAIL until the owner decides.
+2. **DOC-03 (internal docs gitignored) vs PLAN.md §15.3.** `docs/internal/` is gitignored for kit
+   tooling, but Lucidra's handover and session logs stay committed in `docs/`.
+3. **GIT-02 (work on the default branch)** — Lucidra uses branch + PR (rule 2 above), which wins.
+4. **`sdlc tracker sync`** would create board cards from `docs/roadmap.json` next to the 51 existing
+   issues: don't run it until the owner picks one source for the board.
+
 ## Where artifacts live (PLAN.md §15.3) — nothing lives only in a chat or a session
 
 | Artifact | Where |

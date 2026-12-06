@@ -31,6 +31,7 @@ Once the GitHub Project board exists (steps in roadmap.md), the board takes over
 | What | Status |
 |---|---|
 | **Settings layout** (ADR 0007, concept 2 chosen): implementing in the app | `crates/lucidra-app/src/view/settings.rs` |
+| **Pro SDLC** (owner's SDLC Kit adopted; CI: `deny`, `msrv`, `typos`, installable `app-build` on every push) | `AGENTS.md` "Pro SDLC for every worker", `.github/workflows/ci.yml`, `deny.toml`, `_typos.toml`, `docs/roadmap.json` |
 | **SIQE refocus plan** (AI engine for Lucidra; trim duplicated features; integration contract) | being written in the SIQE repo + `docs/integrations/siqe.md` |
 
 ## ⏳ Waiting on the owner
@@ -42,6 +43,23 @@ Once the GitHub Project board exists (steps in roadmap.md), the board takes over
 | Apply repo settings | `docs/repo-settings.md` |
 | Run the spikes' manual tests on Windows 11 / Ubuntu | `spikes/*/MANUAL_TEST.md` |
 | Logo | owner makes it |
+| Approve `docs/roadmap.json` (release-level roadmap, draft) | kit question Q-01 inside it |
+| SDLC Kit rule GIT-01 (no AI attribution) vs this environment's required `Co-Authored-By` trailers | kit hooks left off until you decide (Q-02); details in `AGENTS.md` "Kit adoption" |
+| Milestone numbers vs build order (player before viewer) | Q-03 in `docs/roadmap.json` |
+
+## 📦 How to install a test build
+
+Every push and PR builds the app on Windows, Linux and macOS (CI job `app-build`, unsigned, kept 14 days):
+
+1. GitHub → **Actions** → workflow **CI** → the latest run on the branch (e.g. `claude/sleepy-cannon-e4uhiu`;
+   a green check means the gate passed too).
+2. Scroll to **Artifacts** and download yours (needs a GitHub login):
+   - `lucidra-windows-x64` → unzip → `lucidra.exe` (SmartScreen: *More info* → *Run anyway*).
+   - `lucidra-linux-x64` → unzip → `tar -xzf lucidra-linux-x64.tar.gz` → `./lucidra-linux-x64/lucidra`
+     (Ubuntu 22.04+ / glibc 2.35+, Vulkan or OpenGL drivers; libs listed in `README-run.txt`).
+   - `lucidra-macos-arm64` (Apple silicon) → unzip twice → `./lucidra-macos-arm64/lucidra`; first time:
+     System Settings → Privacy & Security → *Open Anyway*.
+3. Each archive has `README-run.txt` with the commit it was built from. What to try: `docs/manual-tests/`.
 
 ## ⏭ Next (in order)
 

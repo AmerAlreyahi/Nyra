@@ -4,6 +4,6 @@
     "repo": "AmerAlreyahi/lucidra",
     "project": "Lucidra Roadmap"
   },
-  "gate": "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test",
-  "build": "cargo build --release"
+  "gate": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
+  "build": "cargo build --release --locked -p lucidra-app --bin lucidra"
 }

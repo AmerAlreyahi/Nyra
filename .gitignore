@@ -3,3 +3,12 @@
 *.orig
 .DS_Store
 /tests/fixtures/media/
+# SDLC Kit: local only (Lucidra keeps its handover committed in docs/, see AGENTS.md)
+docs/internal/
+AGENTS.local.md
+# kit logs/artifacts only; .claude/settings.json (project hooks) stays committable
+.claude/logs/
+.claude/artifacts/
+.claude/visual/
+.claude/settings.local.json
+builds/
