@@ -18,10 +18,12 @@ pub struct mpv_handle {
 
 pub const FORMAT_STRING: c_int = 1;
 pub const FORMAT_FLAG: c_int = 3;
+pub const FORMAT_INT64: c_int = 4;
 pub const FORMAT_DOUBLE: c_int = 5;
+pub const FORMAT_NODE_MAP: c_int = 8;
 
-pub const EVENT_NONE: c_int = 0;
 pub const EVENT_SHUTDOWN: c_int = 1;
+pub const EVENT_COMMAND_REPLY: c_int = 5;
 pub const EVENT_START_FILE: c_int = 6;
 pub const EVENT_END_FILE: c_int = 7;
 pub const EVENT_FILE_LOADED: c_int = 8;
@@ -46,11 +48,72 @@ pub struct mpv_event_property {
     pub data: *mut c_void,
 }
 
-/// The leading fields of `mpv_event_end_file` (the only ones read; stable since 1.0).
+/// The leading fields of `mpv_event_end_file` (the only ones read; `playlist_entry_id` since
+/// client API 1.108).
 #[repr(C)]
 pub struct mpv_event_end_file {
     pub reason: c_int,
     pub error: c_int,
+    pub playlist_entry_id: i64,
+}
+
+/// `mpv_event_start_file` (client API 1.108).
+#[repr(C)]
+pub struct mpv_event_start_file {
+    pub playlist_entry_id: i64,
+}
+
+/// `mpv_node`: a tagged union (8 bytes of value, then the format).
+#[repr(C)]
+pub struct mpv_node {
+    pub u: mpv_node_value,
+    pub format: c_int,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union mpv_node_value {
+    pub string: *mut c_char,
+    pub flag: c_int,
+    pub int64: i64,
+    pub double_: f64,
+    pub list: *mut mpv_node_list,
+}
+
+/// `mpv_node_list` (arrays and maps; `keys` only for maps).
+#[repr(C)]
+pub struct mpv_node_list {
+    pub num: c_int,
+    pub values: *mut mpv_node,
+    pub keys: *mut *mut c_char,
+}
+
+/// `mpv_event_command`: a command's result (`loadfile` gives `{playlist_entry_id}`).
+#[repr(C)]
+pub struct mpv_event_command {
+    pub result: mpv_node,
+}
+
+/// The `int64` under `key` in a node map, if any.
+///
+/// # Safety
+/// `node` must be a node mpv handed over (valid until the next `mpv_wait_event`).
+pub unsafe fn node_map_i64(node: &mpv_node, key: &std::ffi::CStr) -> Option<i64> {
+    if node.format != FORMAT_NODE_MAP {
+        return None;
+    }
+    // SAFETY: a NODE_MAP's `list` is a valid mpv_node_list with `num` values and keys.
+    unsafe {
+        let list = node.u.list.as_ref()?;
+        for i in 0..usize::try_from(list.num).ok()? {
+            let k = *list.keys.add(i);
+            let v = &*list.values.add(i);
+            if !k.is_null() && std::ffi::CStr::from_ptr(k) == key && v.format == FORMAT_INT64 {
+                return Some(v.u.int64);
+            }
+        }
+    }
+    None
 }
 
 type Create = unsafe extern "C" fn() -> *mut mpv_handle;

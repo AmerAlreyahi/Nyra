@@ -32,6 +32,8 @@ pub struct AudioOptions {
     pub muted: bool,
     /// mpv's audio output (`None`: its default). Tests and `--self-test-audio` use `"null"`.
     pub audio_out: Option<String>,
+    /// Nothing playing this long: [`Event::IdleTimeout`] (ADR 0010 §3; 10 min; tests shorten it).
+    pub idle_after: std::time::Duration,
 }
 
 impl Default for AudioOptions {
@@ -42,6 +44,7 @@ impl Default for AudioOptions {
             volume: 80,
             muted: false,
             audio_out: None,
+            idle_after: std::time::Duration::from_secs(600),
         }
     }
 }

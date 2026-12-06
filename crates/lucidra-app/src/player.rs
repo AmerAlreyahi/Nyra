@@ -300,6 +300,7 @@ pub fn options(p: &settings::Player) -> AudioOptions {
         audio_out: std::env::var("LUCIDRA_AUDIO_OUT")
             .ok()
             .filter(|ao| !ao.is_empty()),
+        ..AudioOptions::default()
     }
 }
 
@@ -436,7 +437,10 @@ impl Player {
                 fx.go_music = play;
                 let tags = read_tags(paths);
                 let start = match play {
-                    true => self.play_index(added.start, 0.0, false, p),
+                    true => {
+                        self.queue.play(added.start);
+                        self.play_index(added.start, 0.0, false, p)
+                    }
                     false => {
                         self.relink();
                         Task::none()
@@ -582,6 +586,7 @@ impl Player {
             Press::Row(i) => {
                 self.focus = Some(i);
                 fx.save = true;
+                self.queue.play(i);
                 return self.play_index(i, 0.0, false, p);
             }
         }
@@ -594,10 +599,11 @@ impl Player {
             Key::PlayPause => return self.play_pause(p, fx),
             Key::Next => {
                 fx.save = true;
-                return match self.queue.next(Advance::User) {
+                return match self.next_playable(Advance::User) {
                     Some(i) => self.play_index(i, 0.0, false, p),
+                    // the end (repeat off): stop on the last track, which stays current
                     None => {
-                        self.finish();
+                        self.finish(true);
                         Task::none()
                     }
                 };
@@ -607,7 +613,7 @@ impl Player {
                     self.seek(0.0);
                     return Task::none();
                 }
-                if let Some(i) = self.queue.previous() {
+                if let Some(i) = self.queue.peek_previous() {
                     fx.save = true;
                     return self.play_index(i, 0.0, false, p);
                 }
@@ -698,6 +704,7 @@ impl Player {
             Key::Enter => {
                 if let Some(f) = self.focus {
                     fx.save = true;
+                    self.queue.play(f);
                     return self.play_index(f, 0.0, false, p);
                 }
             }
@@ -748,7 +755,8 @@ impl Player {
         paused: bool,
         p: &settings::Player,
     ) -> Task<Msg> {
-        if !self.queue.play(i) {
+        // (the play order is kept: a row the user picks was `queue.play`ed by the caller)
+        if !self.queue.set_current(i) {
             return Task::none();
         }
         self.ended = false;
@@ -806,9 +814,8 @@ impl Player {
         if let Some(e) = &self.engine
             && self.queue.current().is_some()
         {
-            let next = (self.queue.peek_next(Advance::Auto))
+            let next = (self.next_playable(Advance::Auto))
                 .and_then(|n| self.queue.get(n))
-                .filter(|t| !t.failed)
                 .map(|t| t.path.as_path());
             e.set_next(next);
         }
@@ -832,15 +839,22 @@ impl Player {
         }
     }
 
-    /// The end of the queue: stopped on the last track, its progress full.
-    fn finish(&mut self) {
+    /// The next row that can play (failed rows skipped; repeat all wraps once around).
+    fn next_playable(&self, why: Advance) -> Option<usize> {
+        self.queue.peek_next_matching(why, |t| !t.failed)
+    }
+
+    /// The end of the queue: stopped on the last track, its progress full. `stop`: the user
+    /// asked (Next at the end); after mpv's own end there is nothing to stop — a `stop` then
+    /// could cut the audio still in the output's buffer.
+    fn finish(&mut self, stop: bool) {
         self.ended = true;
         self.paused = true;
         self.loaded = false;
         if let Some(d) = self.duration {
             self.position = d;
         }
-        if let Some(e) = &self.engine {
+        if stop && let Some(e) = &self.engine {
             e.stop();
         }
     }
@@ -866,13 +880,13 @@ impl Player {
                 }
             }
             Event::Advanced { path, duration } => {
-                let i = match self.queue.next(Advance::Auto) {
+                let i = match self.next_playable(Advance::Auto) {
                     Some(i) if self.queue.get(i).is_some_and(|t| t.path == path) => Some(i),
                     _ => (0..self.queue.len())
                         .find(|&i| self.queue.get(i).is_some_and(|t| t.path == path)),
                 };
                 if let Some(i) = i {
-                    self.queue.play(i);
+                    self.queue.set_current(i);
                 }
                 self.loaded = true;
                 self.position = 0.0;
@@ -882,7 +896,8 @@ impl Player {
                 return self.ask_art();
             }
             Event::Duration(d) => self.duration = Some(d),
-            Event::Position(t) => self.position = t,
+            Event::Position(t) if t.is_finite() => self.position = t.max(0.0),
+            Event::Position(_) => {}
             Event::Paused(paused) => {
                 if self.loaded && paused != self.paused {
                     self.paused = paused;
@@ -890,7 +905,7 @@ impl Player {
                 }
             }
             Event::Ended => {
-                self.finish();
+                self.finish(false);
                 fx.save = true;
             }
             Event::Failed { path, message } => {
@@ -906,19 +921,15 @@ impl Player {
                     return Task::none();
                 }
                 // skip to the next playable one; none: the error card
-                for _ in 0..self.queue.len() {
-                    match self.queue.next(Advance::User) {
-                        Some(i) if self.queue.get(i).is_some_and(|t| !t.failed) => {
-                            return self.play_index(i, 0.0, false, p);
-                        }
-                        Some(_) => continue,
-                        None => break,
-                    }
+                if let Some(i) = self.next_playable(Advance::User) {
+                    return self.play_index(i, 0.0, false, p);
                 }
                 self.stop_engine();
                 self.failure = Some(Failure::Unplayable(message));
                 fx.go_music = true;
             }
+            // (a resume that raced the idle timeout: keep the engine)
+            Event::IdleTimeout if self.playing() || self.pending.is_some() => {}
             Event::IdleTimeout => {
                 // drop mpv (its reaper thread closes it); the next play makes a new one
                 self.engine = None;
@@ -1339,6 +1350,97 @@ mod tests {
             pl.failure,
             Some(Failure::Unplayable("unrecognized file format".into()))
         );
+    }
+
+    /// Review B2: a broken preloaded next — the engine says Advanced then Failed; the app moves
+    /// to that row, marks it and plays the one after (no stall).
+    #[test]
+    fn ac_audio_11_a_broken_next_that_took_over_is_skipped() {
+        let (mut pl, fake, mut p) = player(3);
+        go(&mut pl, &mut p, Msg::Press(Press::Row(0)));
+        fake.take();
+        go(
+            &mut pl,
+            &mut p,
+            Msg::Engine(Event::Advanced {
+                path: "/m/1.flac".into(),
+                duration: None,
+            }),
+        );
+        assert_eq!(pl.queue.current(), Some(1));
+        fake.take();
+        go(
+            &mut pl,
+            &mut p,
+            Msg::Engine(Event::Failed {
+                path: "/m/1.flac".into(),
+                message: "unrecognized file format".into(),
+            }),
+        );
+        assert!(pl.queue.get(1).unwrap().failed);
+        assert_eq!(fake.take(), ["load 2.flac 0 false", "next -"]);
+        assert_eq!(pl.failure, None);
+    }
+
+    /// Review B2: with repeat all, a row that failed before is skipped by the gapless preload
+    /// (it does not end playback there).
+    #[test]
+    fn ac_audio_11_repeat_all_preloads_past_a_failed_row() {
+        let (mut pl, fake, mut p) = player(3);
+        pl.queue.get_mut(1).unwrap().failed = true;
+        go(&mut pl, &mut p, Msg::Key(Key::Repeat)); // off → all
+        go(&mut pl, &mut p, Msg::Press(Press::Row(0)));
+        assert_eq!(fake.take(), ["load 0.flac 0 false", "next 2.flac"]);
+        go(
+            &mut pl,
+            &mut p,
+            Msg::Engine(Event::Advanced {
+                path: "/m/2.flac".into(),
+                duration: Some(1.0),
+            }),
+        );
+        assert_eq!(
+            fake.take(),
+            ["next 0.flac"],
+            "wraps past the failed row to the start"
+        );
+    }
+
+    /// Review should-fix 5 and the tail check: Next on the last track keeps it current; mpv's
+    /// own end is not followed by a stop (it would cut the buffered tail).
+    #[test]
+    fn ac_audio_3_next_at_the_end_keeps_the_last_track_and_ended_does_not_stop() {
+        let (mut pl, fake, mut p) = player(2);
+        go(&mut pl, &mut p, Msg::Press(Press::Row(1)));
+        fake.take();
+        go(&mut pl, &mut p, Msg::Engine(Event::Ended));
+        assert!(fake.take().is_empty(), "no stop after mpv's own end");
+        assert_eq!(pl.queue.current(), Some(1));
+        go(&mut pl, &mut p, Msg::Press(Press::Row(1)));
+        fake.take();
+        go(&mut pl, &mut p, Msg::Key(Key::Next));
+        assert_eq!(pl.queue.current(), Some(1), "the last track stays current");
+        assert!(pl.ended);
+        assert_eq!(fake.take(), ["stop"]);
+    }
+
+    /// Review should-fix 3: an idle timeout that races a resume keeps the engine.
+    #[test]
+    fn ac_audio_9_an_idle_timeout_while_playing_is_ignored() {
+        let (mut pl, _fake, mut p) = player(1);
+        go(&mut pl, &mut p, Msg::Press(Press::Row(0)));
+        go(
+            &mut pl,
+            &mut p,
+            Msg::Engine(Event::Started {
+                path: "/m/0.flac".into(),
+                duration: Some(10.0),
+            }),
+        );
+        go(&mut pl, &mut p, Msg::Engine(Event::IdleTimeout));
+        assert!(pl.has_engine());
+        go(&mut pl, &mut p, Msg::Engine(Event::Position(-0.3)));
+        assert_eq!(pl.position, 0.0, "never negative");
     }
 
     #[test]

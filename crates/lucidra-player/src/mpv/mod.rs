@@ -17,11 +17,6 @@ use std::time::{Duration, Instant};
 
 use crate::engine::{AudioOptions, Event, PlaybackEngine};
 
-/// The most position events a second (ADR 0010 §4).
-pub const POSITION_EVERY: Duration = Duration::from_millis(250);
-/// Nothing playing this long: [`Event::IdleTimeout`] (ADR 0010 §3).
-pub const IDLE_AFTER: Duration = Duration::from_secs(600);
-
 /// Names the one libmpv to load instead of searching for it.
 pub const LIBMPV_ENV: &str = "LUCIDRA_LIBMPV";
 
@@ -40,7 +35,10 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Missing(tried) => write!(f, "libmpv was not found. Tried:\n{tried}"),
-            Error::TooOld(v) => write!(f, "libmpv {v} is too old (client API 1.108 or newer)"),
+            Error::TooOld(v) => write!(
+                f,
+                "libmpv {v} is not supported (client API 1.108 or newer, or 2.x)"
+            ),
             Error::Init(why) => write!(f, "mpv did not start: {why}"),
         }
     }
@@ -68,10 +66,10 @@ pub fn library() -> Result<&'static ffi::Lib, Error> {
         true => Error::Missing(format!("{}: not found", candidates[0].display())),
         false => Error::Missing(tried),
     })?;
+    // client API 1.108+ (mpv 0.33, playlist entry ids) or 2.x (mpv 0.35+); nothing else is known
     match lib.api {
-        (1, minor) if minor < 108 => return Err(Error::TooOld(format!("API 1.{minor}"))),
-        (0, minor) => return Err(Error::TooOld(format!("API 0.{minor}"))),
-        _ => {}
+        (1, 108..) | (2, _) => {}
+        (major, minor) => return Err(Error::TooOld(format!("API {major}.{minor}"))),
     }
     // (loaded for the life of the process: the engine's function pointers point into it)
     let lib: &'static ffi::Lib = Box::leak(Box::new(lib));
@@ -79,23 +77,60 @@ pub fn library() -> Result<&'static ffi::Lib, Error> {
     Ok(lib)
 }
 
+/// Sets the C numeric locale, which mpv requires (it parses numbers with `strtod`). Call it
+/// once from `main` before any other thread exists (`setlocale` is not thread-safe); Lucidra
+/// never sets another locale, so this only guards against a toolkit or library that did.
+pub fn use_c_numeric_locale() {
+    #[cfg(unix)]
+    // SAFETY: called from `main` before threads start (documented contract above).
+    unsafe {
+        libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr());
+    }
+}
+
 /// Where libmpv was loaded from and its client API version (Settings › About, logs).
 pub fn library_info() -> Option<(PathBuf, (u32, u32))> {
     library().ok().map(|l| (l.from.clone(), l.api))
+}
+
+/// A file the caller asked mpv to play (`load`) or to continue with (`set_next`), matched to
+/// mpv's playlist entry by the id `loadfile` replies with, so every event names the right file
+/// even when loads race mpv (fast next / previous, a broken file replaced at once).
+#[derive(Debug, Clone)]
+struct Asked {
+    /// The `reply_userdata` of its `loadfile`.
+    reply: u64,
+    path: CString,
+    /// mpv's playlist entry id: from the command's reply (or, for an mpv that does not return
+    /// it, the next `START_FILE` after the reply).
+    id: Option<i64>,
+    replied: bool,
+    /// Where to start (loads only).
+    start: f64,
+}
+
+impl Asked {
+    fn is(&self, id: Option<i64>) -> bool {
+        id.is_some() && self.id == id
+    }
 }
 
 /// What the event thread and the callers share.
 struct Shared {
     want_position: bool,
     paused: bool,
-    /// A file is loaded (playing or paused).
+    /// A file is loaded (between its `FILE_LOADED` and its `END_FILE`).
     loaded: bool,
-    /// The file the caller loaded last, until mpv reports it loaded (`Started`), with where to
-    /// start it.
-    pending: Option<(CString, f64)>,
-    /// What plays now (from mpv) and the preloaded next one.
-    current: Option<CString>,
-    next: Option<CString>,
+    /// The last `reply_userdata` handed out.
+    replies: u64,
+    /// The latest load, until mpv reports it loaded or failed.
+    load: Option<Asked>,
+    /// The preloaded next file (gapless), until it takes over or is replaced.
+    next: Option<Asked>,
+    /// What mpv plays now (entry id and path).
+    current: Option<(i64, CString)>,
+    /// The entry of the last `START_FILE`.
+    starting: Option<i64>,
 }
 
 struct Core {
@@ -114,12 +149,17 @@ impl Core {
         self.shared.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// `mpv_command_async` (queued; mpv copies the arguments).
+    /// `mpv_command_async` (queued; mpv copies the arguments); no reply wanted.
     fn command(&self, args: &[&CStr]) {
+        self.command_with(0, args);
+    }
+
+    /// `mpv_command_async` whose `COMMAND_REPLY` carries `reply`.
+    fn command_with(&self, reply: u64, args: &[&CStr]) {
         let mut ptrs: Vec<*const c_char> = args.iter().map(|a| a.as_ptr()).collect();
         ptrs.push(std::ptr::null());
         // SAFETY: a NULL-terminated array of valid C strings that outlive the call.
-        unsafe { (self.lib.command_async)(self.handle, 0, ptrs.as_mut_ptr()) };
+        unsafe { (self.lib.command_async)(self.handle, reply, ptrs.as_mut_ptr()) };
     }
 
     fn set_flag(&self, name: &CStr, on: bool) {
@@ -179,31 +219,14 @@ impl Core {
         (r >= 0 && v.is_finite()).then_some(v)
     }
 
-    /// A string property, read now (event thread only).
-    fn get_string(&self, name: &CStr) -> Option<CString> {
-        let mut p: *mut c_char = std::ptr::null_mut();
-        // SAFETY: STRING writes a `char *` mpv allocated; we copy it and give it back to mpv.
-        unsafe {
-            let r = (self.lib.get_property)(
-                self.handle,
-                name.as_ptr(),
-                ffi::FORMAT_STRING,
-                (&raw mut p).cast::<c_void>(),
-            );
-            if r < 0 || p.is_null() {
-                return None;
-            }
-            let s = CStr::from_ptr(p).to_owned();
-            (self.lib.free)(p.cast());
-            Some(s)
-        }
-    }
-
     fn error_text(&self, code: c_int) -> String {
-        // SAFETY: mpv_error_string returns a static string for any code.
-        unsafe { CStr::from_ptr((self.lib.error_string)(code)) }
-            .to_string_lossy()
-            .into_owned()
+        // SAFETY: mpv_error_string returns a static string (checked for NULL all the same).
+        let p = unsafe { (self.lib.error_string)(code) };
+        if p.is_null() {
+            return format!("mpv error {code}");
+        }
+        // SAFETY: a NUL-terminated static string.
+        unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
     }
 }
 
@@ -221,12 +244,6 @@ impl Mpv {
         on_event: impl Fn(Event) + Send + 'static,
     ) -> Result<Mpv, Error> {
         let lib = library()?;
-        #[cfg(unix)]
-        // SAFETY: mpv refuses a non-C numeric locale (it parses numbers with strtod); Lucidra
-        // never sets one, this only undoes a toolkit that did. Called before mpv exists.
-        unsafe {
-            libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr());
-        }
         // SAFETY: mpv_create has no preconditions; NULL means it failed.
         let handle = unsafe { (lib.create)() };
         if handle.is_null() {
@@ -239,9 +256,11 @@ impl Mpv {
                 want_position: false,
                 paused: false,
                 loaded: false,
-                pending: None,
-                current: None,
+                replies: 0,
+                load: None,
                 next: None,
+                current: None,
+                starting: None,
             }),
         });
         let mut opts: Vec<(&CStr, CString)> = vec![
@@ -259,6 +278,14 @@ impl Mpv {
             (c"audio-client-name", c"Lucidra".into()),
             (c"replaygain-clip", c"yes".into()),
             (c"volume-max", c"100".into()),
+            // nothing looked up or loaded beside the file: no subtitle, audio or cover-art
+            // files next to it, no stats / console scripts, no auto profiles
+            (c"sub-auto", c"no".into()),
+            (c"audio-file-auto", c"no".into()),
+            (c"cover-art-auto", c"no".into()),
+            (c"load-stats-overlay", c"no".into()),
+            (c"load-osd-console", c"no".into()),
+            (c"load-auto-profiles", c"no".into()),
         ];
         opts.extend(option_values(options));
         if let Some(ao) = &options.audio_out {
@@ -276,17 +303,26 @@ impl Mpv {
             unsafe { (lib.terminate_destroy)(handle) };
             return Err(Error::Init(why));
         }
-        // SAFETY: valid names; observation ids 1 and 2.
+        // SAFETY: valid names; observation ids 1–3.
         unsafe {
             (lib.observe_property)(handle, 1, c"pause".as_ptr(), ffi::FORMAT_FLAG);
             (lib.observe_property)(handle, 2, c"duration".as_ptr(), ffi::FORMAT_DOUBLE);
+            (lib.observe_property)(handle, 3, c"idle-active".as_ptr(), ffi::FORMAT_FLAG);
         }
-        let thread = {
+        let idle_after = options.idle_after;
+        let spawned = {
             let core = core.clone();
             std::thread::Builder::new()
                 .name("lucidra-mpv-events".into())
-                .spawn(move || events(&core, &on_event))
-                .map_err(|e| Error::Init(e.to_string()))?
+                .spawn(move || events(&core, idle_after, &on_event))
+        };
+        let thread = match spawned {
+            Ok(t) => t,
+            Err(e) => {
+                // SAFETY: no event thread exists; nothing else uses the handle.
+                unsafe { (lib.terminate_destroy)(handle) };
+                return Err(Error::Init(e.to_string()));
+            }
         };
         Ok(Mpv {
             core,
@@ -294,8 +330,10 @@ impl Mpv {
         })
     }
 
-    /// Asks mpv to quit and waits for the event thread and the handle to be gone (tests,
-    /// `--self-test-audio`, app exit). `Drop` does the same off the caller's thread.
+    /// Asks mpv to quit, waits for the event thread to end, then frees the handle; blocks for
+    /// as long as mpv takes to close its audio output (tens of ms). For tests,
+    /// `--self-test-audio` and app exit; dropping an [`Mpv`] does the same on a reaper thread,
+    /// so the UI thread never waits for it.
     pub fn shutdown(mut self) {
         self.core.command(&[c"quit"]);
         if let Some(t) = self.thread.take() {
@@ -373,22 +411,47 @@ fn c_path(c: &CStr) -> PathBuf {
 impl PlaybackEngine for Mpv {
     fn load(&self, path: &Path, start: f64, paused: bool) {
         let p = path_c(path);
-        {
+        let reply = {
             let mut s = self.core.shared();
-            s.pending = Some((p.clone(), start.max(0.0)));
+            s.replies += 1;
+            s.load = Some(Asked {
+                reply: s.replies,
+                path: p.clone(),
+                id: None,
+                replied: false,
+                start: if start.is_finite() {
+                    start.max(0.0)
+                } else {
+                    0.0
+                },
+            });
             s.next = None;
-        }
+            s.replies
+        };
         self.core.set_flag(c"pause", paused);
-        self.core.command(&[c"loadfile", &p, c"replace"]);
+        self.core
+            .command_with(reply, &[c"loadfile", &p, c"replace"]);
     }
 
     fn set_next(&self, path: Option<&Path>) {
         let next = path.map(path_c);
-        self.core.shared().next = next.clone();
+        let reply = {
+            let mut s = self.core.shared();
+            s.replies += 1;
+            let reply = s.replies;
+            s.next = next.clone().map(|path| Asked {
+                reply,
+                path,
+                id: None,
+                replied: false,
+                start: 0.0,
+            });
+            reply
+        };
         // mpv's playlist: what plays, then the next one (ADR 0010 §6)
         self.core.command(&[c"playlist-clear"]);
         if let Some(n) = &next {
-            self.core.command(&[c"loadfile", n, c"append"]);
+            self.core.command_with(reply, &[c"loadfile", n, c"append"]);
         }
     }
 
@@ -397,6 +460,9 @@ impl PlaybackEngine for Mpv {
     }
 
     fn seek(&self, secs: f64) {
+        if !secs.is_finite() {
+            return;
+        }
         let to = cstring(&format!("{:.3}", secs.max(0.0)));
         self.core.command(&[c"seek", &to, c"absolute"]);
     }
@@ -428,15 +494,27 @@ impl PlaybackEngine for Mpv {
     }
 
     fn stop(&self) {
-        self.core.shared().next = None;
+        {
+            let mut s = self.core.shared();
+            s.next = None;
+            s.load = None;
+        }
         self.core.command(&[c"stop"]);
     }
 }
 
+/// How long until the position's next whole second (a timecode changes then), at least 50 ms.
+fn to_next_second(t: f64) -> Duration {
+    let left = (t.floor() + 1.0 - t).max(0.05) + 0.005;
+    Duration::from_secs_f64(left)
+}
+
 /// The event thread: waits for mpv's events (blocking while nothing plays), turns them into
-/// [`Event`]s, and reads the position while playing and wanted (at most every 250 ms).
-fn events(core: &Core, on_event: &dyn Fn(Event)) {
-    let mut last_position = Instant::now();
+/// [`Event`]s, and — while playing and wanted — reads the position when its whole second
+/// changes (about once a second; ADR 0010 §4). Never spins: every wait has a future deadline or
+/// none.
+fn events(core: &Core, idle_after: Duration, on_event: &dyn Fn(Event)) {
+    let mut next_position: Option<Instant> = None;
     let mut idle_since = Some(Instant::now());
     let mut idle_told = false;
     loop {
@@ -444,12 +522,16 @@ fn events(core: &Core, on_event: &dyn Fn(Event)) {
             let s = core.shared();
             (s.loaded && !s.paused, s.want_position)
         };
+        if !(playing && wanted) {
+            next_position = None;
+        }
+        let now = Instant::now();
         let timeout = match (playing, wanted, idle_since) {
-            (true, true, _) => POSITION_EVERY
-                .saturating_sub(last_position.elapsed())
-                .as_secs_f64(),
+            (true, true, _) => {
+                next_position.map_or(0.0, |t| t.saturating_duration_since(now).as_secs_f64())
+            }
             (false, _, Some(since)) if !idle_told => {
-                IDLE_AFTER.saturating_sub(since.elapsed()).as_secs_f64()
+                idle_after.saturating_sub(since.elapsed()).as_secs_f64()
             }
             _ => -1.0,
         };
@@ -457,86 +539,144 @@ fn events(core: &Core, on_event: &dyn Fn(Event)) {
         let ev = unsafe { &*(core.lib.wait_event)(core.handle, timeout) };
         match ev.event_id {
             ffi::EVENT_SHUTDOWN => return,
-            ffi::EVENT_NONE => {}
-            ffi::EVENT_START_FILE => {
-                let path = core.get_string(c"path");
-                core.shared().current = path;
+            ffi::EVENT_COMMAND_REPLY if ev.reply_userdata != 0 => {
+                // SAFETY: COMMAND_REPLY carries an mpv_event_command (or NULL on old mpv).
+                let id = (!ev.data.is_null())
+                    .then(|| unsafe {
+                        ffi::node_map_i64(
+                            &(*(ev.data as *const ffi::mpv_event_command)).result,
+                            c"playlist_entry_id",
+                        )
+                    })
+                    .flatten();
+                let mut s = core.shared();
+                let failed = ev.error < 0;
+                if let Some(l) = s.load.as_mut().filter(|l| l.reply == ev.reply_userdata) {
+                    l.replied = true;
+                    l.id = id;
+                    if failed {
+                        let path = l.path.clone();
+                        s.load = None;
+                        drop(s);
+                        on_event(Event::Failed {
+                            path: c_path(&path),
+                            message: core.error_text(ev.error),
+                        });
+                        continue;
+                    }
+                } else if let Some(n) = s.next.as_mut().filter(|n| n.reply == ev.reply_userdata) {
+                    n.replied = true;
+                    n.id = id;
+                    if failed {
+                        s.next = None; // nothing preloaded: the end of the current file ends it
+                    }
+                }
+            }
+            ffi::EVENT_START_FILE if !ev.data.is_null() => {
+                // SAFETY: START_FILE carries an mpv_event_start_file.
+                let id =
+                    unsafe { (*(ev.data as *const ffi::mpv_event_start_file)).playlist_entry_id };
+                let mut s = core.shared();
+                s.starting = Some(id);
+                // (an mpv whose loadfile does not reply with the entry id: the first entry that
+                // starts after the reply is that load's — a replace starts at once)
+                if let Some(l) = s.load.as_mut().filter(|l| l.replied && l.id.is_none()) {
+                    l.id = Some(id);
+                } else if let Some(n) = s.next.as_mut().filter(|n| n.replied && n.id.is_none()) {
+                    n.id = Some(id);
+                }
             }
             ffi::EVENT_FILE_LOADED => {
-                let path = core.get_string(c"path");
-                let duration = core.get_double(c"duration");
                 let mut s = core.shared();
-                s.loaded = true;
-                let is_pending = matches!((&s.pending, &path), (Some((p, _)), Some(q)) if p == q);
-                let event = match path {
-                    Some(p) if is_pending => {
-                        let start = s.pending.take().map_or(0.0, |(_, start)| start);
-                        if start > 0.0 {
-                            let to = cstring(&format!("{start:.3}"));
-                            core.command(&[c"seek", &to, c"absolute"]);
-                        }
-                        s.current = Some(p.clone());
-                        Event::Started {
-                            path: c_path(&p),
-                            duration,
-                        }
+                let id = s.starting;
+                let duration = core.get_double(c"duration");
+                let event = if let Some(l) = s.load.clone().filter(|l| l.is(id)) {
+                    s.load = None;
+                    s.loaded = true;
+                    s.current = id.map(|i| (i, l.path.clone()));
+                    if l.start > 0.0 {
+                        let to = cstring(&format!("{:.3}", l.start));
+                        core.command(&[c"seek", &to, c"absolute"]);
                     }
-                    Some(p) if s.next.as_ref() == Some(&p) => {
-                        s.next = None;
-                        s.current = Some(p.clone());
-                        Event::Advanced {
-                            path: c_path(&p),
-                            duration,
-                        }
-                    }
-                    Some(p) => Event::Started {
-                        path: c_path(&p),
+                    Event::Started {
+                        path: c_path(&l.path),
                         duration,
-                    },
-                    None => continue,
+                    }
+                } else if s.load.is_none()
+                    && let Some(n) = s.next.clone().filter(|n| n.is(id))
+                {
+                    s.next = None;
+                    s.loaded = true;
+                    s.current = id.map(|i| (i, n.path.clone()));
+                    Event::Advanced {
+                        path: c_path(&n.path),
+                        duration,
+                    }
+                } else {
+                    // a file replaced before it loaded (a newer load is on its way): nothing to say
+                    continue;
                 };
                 drop(s);
-                last_position = Instant::now();
+                next_position = None;
                 on_event(event);
             }
             ffi::EVENT_END_FILE if !ev.data.is_null() => {
                 // SAFETY: END_FILE carries an mpv_event_end_file.
                 let end = unsafe { &*(ev.data as *const ffi::mpv_event_end_file) };
+                let id = Some(end.playlist_entry_id);
                 let mut s = core.shared();
-                match end.reason {
-                    ffi::END_EOF => {
-                        if s.next.is_none() && s.pending.is_none() {
-                            s.loaded = false;
-                            drop(s);
-                            on_event(Event::Ended);
-                        }
+                let error = end.reason == ffi::END_ERROR;
+                let message = || core.error_text(end.error);
+                let mut out = Vec::new();
+                if let Some(l) = s.load.clone().filter(|l| l.is(id)) {
+                    // the load itself ended before it loaded (it could not be opened)
+                    s.load = None;
+                    s.loaded = false;
+                    if error || end.reason == ffi::END_EOF {
+                        out.push(Event::Failed {
+                            path: c_path(&l.path),
+                            message: message(),
+                        });
                     }
-                    ffi::END_ERROR => {
-                        s.loaded = false;
-                        let path = s
-                            .pending
-                            .take()
-                            .map(|(p, _)| p)
-                            .or_else(|| s.current.clone());
-                        if s.next.is_some() && s.next == path {
-                            s.next = None; // the preloaded one failed as it took over
+                } else if let Some((_, path)) = s.current.clone().filter(|(c, _)| Some(*c) == id) {
+                    s.loaded = false;
+                    match end.reason {
+                        ffi::END_EOF if s.next.is_none() && s.load.is_none() => {
+                            out.push(Event::Ended)
                         }
-                        drop(s);
-                        if let Some(p) = path {
-                            on_event(Event::Failed {
-                                path: c_path(&p),
-                                message: core.error_text(end.error),
-                            });
-                        }
+                        ffi::END_ERROR => out.push(Event::Failed {
+                            path: c_path(&path),
+                            message: message(),
+                        }),
+                        _ => {}
                     }
-                    _ => {}
+                } else if let Some(n) = s.next.clone().filter(|n| n.is(id)) {
+                    // the preloaded next one could not take over: say it did, then that it failed
+                    // (the app moves to its row, marks it and skips on)
+                    s.next = None;
+                    s.loaded = false;
+                    s.current = id.map(|i| (i, n.path.clone()));
+                    if error {
+                        out.push(Event::Advanced {
+                            path: c_path(&n.path),
+                            duration: None,
+                        });
+                        out.push(Event::Failed {
+                            path: c_path(&n.path),
+                            message: message(),
+                        });
+                    }
+                }
+                drop(s);
+                for e in out {
+                    on_event(e);
                 }
             }
             ffi::EVENT_PLAYBACK_RESTART => {
                 // a seek finished (or playback began): one position, whatever the state
                 if let Some(t) = core.get_double(c"time-pos") {
-                    last_position = Instant::now();
-                    on_event(Event::Position(t));
+                    next_position = Some(Instant::now() + to_next_second(t));
+                    on_event(Event::Position(t.max(0.0)));
                 }
             }
             ffi::EVENT_PROPERTY_CHANGE if !ev.data.is_null() => {
@@ -557,6 +697,13 @@ fn events(core: &Core, on_event: &dyn Fn(Event)) {
                             on_event(Event::Duration(d));
                         }
                     }
+                    // SAFETY: FLAG data points at an int.
+                    (3, ffi::FORMAT_FLAG)
+                        if !p.data.is_null() && unsafe { *(p.data as *const c_int) } != 0 =>
+                    {
+                        // mpv has nothing to play (stopped, or the playlist ran out)
+                        core.shared().loaded = false;
+                    }
                     _ => {}
                 }
             }
@@ -570,16 +717,22 @@ fn events(core: &Core, on_event: &dyn Fn(Event)) {
         if playing {
             idle_since = None;
             idle_told = false;
-            if wanted
-                && last_position.elapsed() >= POSITION_EVERY
-                && let Some(t) = core.get_double(c"time-pos")
-            {
-                last_position = Instant::now();
-                on_event(Event::Position(t));
+            let now = Instant::now();
+            if wanted && next_position.is_none_or(|t| now >= t) {
+                // (a failed read waits a second too: never a zero-timeout loop)
+                next_position = Some(
+                    now + match core.get_double(c"time-pos") {
+                        Some(t) => {
+                            on_event(Event::Position(t.max(0.0)));
+                            to_next_second(t)
+                        }
+                        None => Duration::from_secs(1),
+                    },
+                );
             }
         } else {
             let since = *idle_since.get_or_insert_with(Instant::now);
-            if !idle_told && since.elapsed() >= IDLE_AFTER {
+            if !idle_told && since.elapsed() >= idle_after {
                 idle_told = true;
                 on_event(Event::IdleTimeout);
             }
