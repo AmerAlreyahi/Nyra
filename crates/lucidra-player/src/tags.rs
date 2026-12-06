@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Tags and cover art (AC-AUDIO-5), read with `lofty`. Blocking file IO: call from a worker
+//! thread, never the UI thread.
+use std::path::{Path, PathBuf};
+
+use lofty::config::ParseOptions;
+use lofty::picture::PictureType;
+use lofty::prelude::*;
+use lofty::probe::Probe;
+use lofty::tag::ItemKey;
+
+/// The file extensions Lucidra opens as audio (AC-AUDIO-1); mpv decides whether it plays.
+pub const EXTENSIONS: &[&str] = &[
+    "mp3", "flac", "ogg", "oga", "opus", "m4a", "m4b", "aac", "alac", "wav", "wave",
+];
+
+/// `path` looks like audio Lucidra opens (by its extension, any case).
+pub fn is_audio(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(e)))
+}
+
+/// Where a track's cover comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Art {
+    /// A picture inside the file (this file).
+    Embedded(PathBuf),
+    /// An image beside it (`cover.jpg`, `folder.png`, …).
+    Folder(PathBuf),
+}
+
+impl Art {
+    /// The file the art is read from (the cache key).
+    pub fn source(&self) -> &Path {
+        match self {
+            Art::Embedded(p) | Art::Folder(p) => p,
+        }
+    }
+}
+
+/// What the queue shows of a track.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Tags {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub track: Option<u32>,
+    /// Length (s), from the stream's properties.
+    pub seconds: Option<f64>,
+    pub sample_rate: Option<u32>,
+    pub bit_depth: Option<u8>,
+    pub art: Option<Art>,
+}
+
+impl Tags {
+    /// The title, or the file name without its extension.
+    pub fn title_or(&self, path: &Path) -> String {
+        self.title.clone().unwrap_or_else(|| file_title(path))
+    }
+}
+
+/// A file's name without its extension (a track without a title tag).
+pub fn file_title(path: &Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Reads `path`'s tags (and notes where its art is; the picture itself is not kept: see
+/// [`cover`]). A file lofty cannot parse gives empty tags and, maybe, folder art: it may still
+/// play. `folder_art` is the folder's cover image when the caller has looked it up already
+/// (one lookup per folder).
+pub fn read(path: &Path, folder_art: Option<&Path>) -> Tags {
+    let mut tags = Tags::default();
+    let parsed = Probe::open(path)
+        .and_then(|p| Ok(p.guess_file_type()?))
+        .and_then(|p| p.options(ParseOptions::new()).read());
+    if let Ok(file) = parsed {
+        let props = file.properties();
+        let secs = props.duration().as_secs_f64();
+        tags.seconds = (secs > 0.0).then_some(secs);
+        tags.sample_rate = props.sample_rate();
+        tags.bit_depth = props.bit_depth();
+        if let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) {
+            let clean = |s: Option<std::borrow::Cow<'_, str>>| {
+                s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+            };
+            tags.title = clean(tag.title());
+            tags.artist = clean(tag.artist()).or_else(|| {
+                tag.get_string(&ItemKey::AlbumArtist)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+            });
+            tags.album = clean(tag.album());
+            tags.track = tag.track();
+            if !tag.pictures().is_empty() {
+                tags.art = Some(Art::Embedded(path.to_path_buf()));
+            }
+        }
+    }
+    if tags.art.is_none() {
+        tags.art = folder_art.map(|p| Art::Folder(p.to_path_buf()));
+    }
+    tags
+}
+
+/// The names a folder's cover goes by (any case), most usual first.
+const COVER_NAMES: &[&str] = &["cover", "folder", "front", "album"];
+const COVER_EXTS: &[&str] = &["jpg", "jpeg", "png"];
+
+/// The cover image in folder `dir`, if any (one directory listing).
+pub fn folder_cover(dir: &Path) -> Option<PathBuf> {
+    let mut best: Option<(usize, PathBuf)> = None;
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        let (Some(stem), Some(ext)) = (
+            path.file_stem().and_then(|s| s.to_str()),
+            path.extension().and_then(|s| s.to_str()),
+        ) else {
+            continue;
+        };
+        if !COVER_EXTS.iter().any(|e| e.eq_ignore_ascii_case(ext)) {
+            continue;
+        }
+        if let Some(rank) = COVER_NAMES
+            .iter()
+            .position(|n| n.eq_ignore_ascii_case(stem))
+            && best.as_ref().is_none_or(|(r, _)| rank < *r)
+        {
+            best = Some((rank, path));
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
+/// The art's encoded bytes (JPEG / PNG): the front cover inside the file, else its first
+/// picture; or the folder image. `None` when it is gone or unreadable.
+pub fn cover(art: &Art) -> Option<Vec<u8>> {
+    match art {
+        Art::Folder(p) => std::fs::read(p).ok(),
+        Art::Embedded(p) => {
+            let file = Probe::open(p)
+                .and_then(|p| Ok(p.guess_file_type()?))
+                .and_then(|p| p.read())
+                .ok()?;
+            let tag = file.primary_tag().or_else(|| file.first_tag())?;
+            let pictures = tag.pictures();
+            let front = pictures
+                .iter()
+                .find(|p| p.pic_type() == PictureType::CoverFront)
+                .or_else(|| pictures.first())?;
+            Some(front.data().to_vec())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ac_audio_1_audio_is_known_by_its_extension() {
+        for ok in [
+            "a.mp3",
+            "b.FLAC",
+            "c.ogg",
+            "d.opus",
+            "e.m4a",
+            "f.aac",
+            "g.wav",
+            "سهر.mp3",
+        ] {
+            assert!(is_audio(Path::new(ok)), "{ok}");
+        }
+        for no in ["a.jpg", "b", "c.mp4", ".mp3x", "notes.txt"] {
+            assert!(!is_audio(Path::new(no)), "{no}");
+        }
+    }
+
+    #[test]
+    fn ac_audio_5_a_file_that_is_not_audio_gives_empty_tags_and_its_name() {
+        let dir = std::env::temp_dir().join(format!("lucidra-tags-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let junk = dir.join("Not really.mp3");
+        std::fs::write(&junk, b"\0\0\0 not audio at all").unwrap();
+        let t = read(&junk, None);
+        assert_eq!(t.title, None);
+        assert_eq!(t.title_or(&junk), "Not really");
+        assert_eq!(t.art, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

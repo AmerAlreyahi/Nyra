@@ -8,3 +8,16 @@ publish = false
 
 [dependencies]
 lucidra-core = { path = "../lucidra-core" }
+# Loads libmpv at run time (ADR 0010 §2): the app starts and shows an error card where libmpv is
+# missing, and no build needs libmpv. ISC; already in the tree (wgpu, winit), +0 crates.
+libloading = "0.8"
+# Tags and embedded cover art (AC-AUDIO-5). MIT OR Apache-2.0. Pinned to 0.22.4: the newest that
+# builds on the MSRV 1.88 (0.24 claims 1.85 but uses `Take::seek`, stable in 1.89; 0.25+ needs
+# 1.89). ponytail: lofty 0.22; move to the newest once the MSRV reaches 1.89. No default features: drops the ID3v2 compressed-frame support
+# (flate2) — compressed frames are vanishingly rare. +4 small crates (ogg_pager, byteorder,
+# data-encoding, lofty_attr); ~0.5 MB of release code.
+lofty = { version = "=0.22.4", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+# setlocale(LC_NUMERIC, "C") before mpv_create (mpv refuses other numeric locales). In the tree.
+libc = "0.2"
