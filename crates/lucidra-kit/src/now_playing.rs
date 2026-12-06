@@ -78,6 +78,8 @@ pub enum Press {
     Row(usize),
     /// The docked bar's "Open now playing".
     Open,
+    /// The queue list scrolled to this offset (px from its top).
+    Scrolled(u32),
 }
 
 /// The stage card's state.
@@ -255,9 +257,13 @@ pub struct Row<'a> {
     pub failed: bool,
 }
 
-/// The queue card's state.
+/// The queue card's state. Only the rows on screen are built (`rows` from index `start` of
+/// `total`); the list keeps the full height, so the scroll bar and offsets are true.
 pub struct Queue<'a> {
     pub rows: Vec<Row<'a>>,
+    /// The index of `rows[0]` in the queue, and the queue's length.
+    pub start: usize,
+    pub total: usize,
     /// The playing row.
     pub current: usize,
     /// A row the keyboard is on (its focus shade).
@@ -373,7 +379,27 @@ fn row<'a, M: Clone + 'a>(
 }
 
 /// The queue card's content: `Up next` with `⋯`, the rows (scrolling), the total.
-pub fn queue<'a, M: Clone + 'a>(q: Queue<'a>, on: impl Fn(Press) -> M) -> Element<'a, M> {
+/// The room between two queue rows.
+pub const ROW_GAP: f32 = 2.0;
+
+/// Which queue rows a list scrolled to `offset` px shows in `height` px (with a few rows to
+/// spare either side): `(start, count)`.
+pub fn visible_rows(offset: f32, height: f32, total: usize) -> (usize, usize) {
+    let step = len(p::QUEUE_ROW + ROW_GAP);
+    let first = ((offset.max(0.0) / step) as usize)
+        .saturating_sub(4)
+        .min(total);
+    let count = ((height.max(0.0) / step).ceil() as usize + 8).min(total - first);
+    (first, count)
+}
+
+pub fn queue<'a, M: Clone + 'a>(q: Queue<'a>, on: impl Fn(Press) -> M + 'a) -> Element<'a, M> {
+    let on = std::rc::Rc::new(on);
+    let on_scroll = {
+        let on = on.clone();
+        move |y: f32| on(Press::Scrolled(y.max(0.0) as u32))
+    };
+    let on = move |p: Press| on(p);
     let w = q.words;
     let head = dir::row(vec![
         container(text::text(Role::PAGE_TITLE, w.up_next))
@@ -391,11 +417,32 @@ pub fn queue<'a, M: Clone + 'a>(q: Queue<'a>, on: impl Fn(Press) -> M) -> Elemen
     }));
     let current = q.current;
     let focused = q.focused;
-    let rows: Vec<Element<'a, M>> = (q.rows.into_iter().enumerate())
-        .map(|(i, r)| row(i, r, i == current, focused == Some(i), &on))
-        .collect();
-    let list = scroll::scroll(container(column(rows).spacing(len(2.0))).padding([0.0, len(8.0)]))
-        .height(Fill);
+    let step = len(p::QUEUE_ROW + ROW_GAP);
+    let shown = q.rows.len();
+    let mut rows: Vec<Element<'a, M>> = Vec::with_capacity(shown + 2);
+    if q.start > 0 {
+        rows.push(
+            Space::new()
+                .height(step * q.start as f32 - len(ROW_GAP))
+                .into(),
+        );
+    }
+    rows.extend((q.rows.into_iter().enumerate()).map(|(k, r)| {
+        let i = q.start + k;
+        row(i, r, i == current, focused == Some(i), &on)
+    }));
+    let after = q.total.saturating_sub(q.start + shown);
+    if after > 0 {
+        rows.push(
+            Space::new()
+                .height(step * after as f32 - len(ROW_GAP))
+                .into(),
+        );
+    }
+    let list =
+        scroll::scroll(container(column(rows).spacing(len(ROW_GAP))).padding([0.0, len(8.0)]))
+            .on_scroll(move |v| on_scroll(v.absolute_offset().y))
+            .height(Fill);
     let foot = container(text::sub(Role::META, q.summary))
         .width(Fill)
         .align_x(dir::start())
@@ -595,4 +642,26 @@ pub fn dock<'a, M: Clone + 'a>(d: Dock<'a, M>, on: impl Fn(Press) -> M + 'a) -> 
     })
     .width(Fill)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_rows_on_screen_are_built() {
+        let step = p::QUEUE_ROW + ROW_GAP;
+        // the top of a 10,000-row queue in a 700 px card: a screenful and a few spare
+        let (first, count) = visible_rows(0.0, 700.0, 10_000);
+        assert_eq!(first, 0);
+        assert!(count <= (700.0 / step).ceil() as usize + 8);
+        // scrolled to row 5,000: the window starts a few rows above it
+        let (first, count) = visible_rows(5_000.0 * step, 700.0, 10_000);
+        assert_eq!(first, 4_996);
+        assert!(count < 30);
+        // near the end: never past it
+        let (first, count) = visible_rows(1e9, 700.0, 10_000);
+        assert_eq!(first + count, 10_000);
+        assert_eq!(visible_rows(0.0, 700.0, 0), (0, 0));
+    }
 }

@@ -173,6 +173,8 @@ fn queue() -> Element<'static, ()> {
     now_playing::queue(
         Queue {
             rows,
+            start: 0,
+            total: 0,
             current: CURRENT,
             focused: None,
             summary,

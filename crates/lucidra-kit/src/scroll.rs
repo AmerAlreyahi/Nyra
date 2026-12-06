@@ -46,6 +46,15 @@ impl<'a, Message: 'a> Scroll<'a, Message> {
         self
     }
     /// For `operation::snap_to` / `scroll_to`.
+    /// What scrolling sends (the viewport: its offset and sizes).
+    pub fn on_scroll(
+        mut self,
+        f: impl Fn(iced::widget::scrollable::Viewport) -> Message + 'a,
+    ) -> Self {
+        self.inner = self.inner.on_scroll(f);
+        self
+    }
+
     pub fn id(mut self, id: impl Into<iced::widget::Id>) -> Self {
         self.inner = self.inner.id(id);
         self

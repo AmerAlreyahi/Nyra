@@ -2532,6 +2532,8 @@ fn now_playing_sheet() {
             ];
             let q = Queue {
                 rows,
+                start: 0,
+                total: 0,
                 current,
                 focused,
                 summary: s(ar, "3 songs · 12 min", "3 أغاني · 12 دقيقة").into(),
@@ -2593,6 +2595,8 @@ fn now_playing_dock_sheet() {
         ];
         let q = Queue {
             rows,
+            start: 0,
+            total: 0,
             current: 1,
             focused: None,
             summary: s(ar, "2 songs · 4 min", "أغنيتان · 4 دقائق").into(),

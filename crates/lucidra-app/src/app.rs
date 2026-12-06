@@ -135,6 +135,8 @@ pub enum Message {
     Frame,
     /// The window's scale factor (at start and when it changes): covers decode for it.
     Scale(f32),
+    /// The window got (`true`) or lost the focus.
+    Focus(bool),
     /// The audio player (`player.rs`).
     Player(player::Msg),
     /// A player key (acts only with no dialog open and something queued).
@@ -202,6 +204,8 @@ pub struct State {
     pub player: Player,
     /// The window's size (logical px): Now playing's layout follows it.
     pub window_size: Size,
+    /// The window has the keyboard focus (minimised or behind another app: it has not).
+    pub focused: bool,
 }
 
 impl State {
@@ -224,6 +228,7 @@ impl State {
             measure: None,
             player: Player::default(),
             window_size: Size::new(0.0, 0.0),
+            focused: true,
         };
         let (w, h) = state.settings.window.size();
         let state = State {
@@ -345,8 +350,9 @@ impl State {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.step(message);
-        // position events only while Now playing or the bar can be seen (AC-AUDIO-9)
-        let seen = !self.player.queue.is_empty() && self.modal == Modal::None;
+        // position events only while Now playing or the bar can be seen and the window has
+        // the user's attention (not minimised, not behind another app; AC-AUDIO-9)
+        let seen = !self.player.queue.is_empty() && self.modal == Modal::None && self.focused;
         self.player.want_position(seen);
         self.apply();
         task
@@ -535,6 +541,7 @@ impl State {
             }
             Message::Scale(f) if f.is_finite() && f > 0.0 => self.player.scale = f,
             Message::Scale(_) => {}
+            Message::Focus(on) => self.focused = on,
             Message::SnapHot(hot) => self.maximise_hot = hot,
             Message::WindowMoved(p) => {
                 if !self.settings.window.maximized {
@@ -908,6 +915,8 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
         Event::Window(window::Event::Resized(size)) => Some(Message::WindowResized(id, size)),
         Event::Window(window::Event::CloseRequested) => Some(Message::CloseRequested(id)),
         Event::Window(window::Event::Rescaled(f)) => Some(Message::Scale(f)),
+        Event::Window(window::Event::Focused) => Some(Message::Focus(true)),
+        Event::Window(window::Event::Unfocused) => Some(Message::Focus(false)),
         Event::Window(window::Event::FileDropped(path)) => {
             Some(Message::Player(player::Msg::Dropped(path)))
         }

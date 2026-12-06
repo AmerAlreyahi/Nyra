@@ -103,14 +103,14 @@ pub fn music<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
         ]
         .into(),
     };
-    let tint = track.art_key().and_then(|k| pl.row_art(&k)).map(|a| a.tint);
+    let tint = track.art_key().and_then(|k| pl.row_art(k)).map(|a| a.tint);
     let stage_card = now_playing::stage_card(stage_content, tint);
     match (narrow, pl.queue_open) {
-        (false, _) => now_playing::cards(stage_card, Some(queue(pl, s))),
+        (false, _) => now_playing::cards(stage_card, Some(queue(pl, state.window_size.height, s))),
         // ponytail: the narrow window swaps the stage for the queue instead of a slide-over;
         // make it the kit's slide_over once the Player window (video PR) has one.
         (true, true) => floating_card::floating_card(stack![
-            queue(pl, s),
+            queue(pl, state.window_size.height, s),
             container(now_playing::queue_toggle(true, words(s), on))
                 .width(Fill)
                 .align_x(dir::end())
@@ -146,7 +146,7 @@ fn stage<'a>(state: &'a State, t: &'a Track, s: &'static Strings) -> Element<'a,
     let art = pl
         .stage_art
         .as_ref()
-        .and_then(|(k, h)| (t.art_key().as_deref() == Some(k.as_str())).then(|| h.clone()));
+        .and_then(|(k, h)| (t.art_key() == Some(k.as_str())).then(|| h.clone()));
     now_playing::stage(
         Stage {
             art,
@@ -168,12 +168,15 @@ fn stage<'a>(state: &'a State, t: &'a Track, s: &'static Strings) -> Element<'a,
 }
 
 /// The queue card's content (`Up next`, the rows, the total), with its `⋯` menu when open.
-fn queue<'a>(pl: &'a Player, s: &'static Strings) -> Element<'a, Message> {
-    let rows = (pl.queue.items().iter())
+/// Only the rows on screen are built (a 10,000-track queue costs what a screenful does).
+fn queue<'a>(pl: &'a Player, height: f32, s: &'static Strings) -> Element<'a, Message> {
+    let total = pl.queue.len();
+    let (start, count) = now_playing::visible_rows(pl.queue_scroll, height, total);
+    let rows = (pl.queue.items()[start..start + count].iter())
         .map(|t| Row {
             art: t
                 .art_key()
-                .and_then(|k| pl.row_art(&k))
+                .and_then(|k| pl.row_art(k))
                 .map(|a| a.row.clone()),
             title: &t.title,
             artist: t.artist().unwrap_or(s.unknown_artist),
@@ -184,6 +187,8 @@ fn queue<'a>(pl: &'a Player, s: &'static Strings) -> Element<'a, Message> {
     let q = now_playing::queue(
         Queue {
             rows,
+            start,
+            total,
             current: pl.queue.current().unwrap_or(usize::MAX),
             focused: pl.focus,
             summary: crate::player::summary(&pl.queue, s),
@@ -293,7 +298,7 @@ pub fn dock<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Mes
         Dock {
             art: t
                 .art_key()
-                .and_then(|k| pl.row_art(&k))
+                .and_then(|k| pl.row_art(k))
                 .map(|a| a.row.clone()),
             title: &t.title,
             byline: t.byline.as_deref().unwrap_or(s.unknown_artist),

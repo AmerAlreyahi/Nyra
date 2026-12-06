@@ -39,6 +39,7 @@ pub struct Track {
     pub byline: Option<String>,
     /// `None` until the tag worker has read it.
     pub tags: Option<Tags>,
+    art_key: Option<String>,
     /// mpv could not play it (skipped).
     pub failed: bool,
     /// The heart (this session only: favourites are stored once the library exists).
@@ -52,6 +53,7 @@ impl Track {
             byline: None,
             path,
             tags: None,
+            art_key: None,
             failed: false,
             favourite: false,
         }
@@ -65,6 +67,7 @@ impl Track {
             (Some(x), None) | (None, Some(x)) => Some(x.clone()),
             (None, None) => None,
         };
+        self.art_key = art_key(&t);
         self.tags = Some(t);
     }
 
@@ -81,8 +84,9 @@ impl Track {
     }
 
     /// The key its cover is cached under (one per album folder, not per file).
-    pub fn art_key(&self) -> Option<String> {
-        art_key(self.tags.as_ref()?)
+    /// The key its cover is cached under (set when the tags arrive; one per album folder).
+    pub fn art_key(&self) -> Option<&str> {
+        self.art_key.as_deref()
     }
 }
 
@@ -166,8 +170,8 @@ pub enum Msg {
     DropDone,
     /// The audio files found (folders walked, sorted, filtered).
     Found(Vec<PathBuf>, bool),
-    /// Tags read for these files (a batch).
-    Tagged(Vec<(PathBuf, Tags)>),
+    /// Tags read for these files (a batch): the row each was read for, its path, its tags.
+    Tagged(Vec<(usize, PathBuf, Tags)>),
     /// A cover decoded for its key: the row art, and the stage's image (for the current track).
     Cover(String, Option<(RowArt, image::Handle)>),
     /// The engine started (or why not).
@@ -233,6 +237,8 @@ pub struct Player {
     pub queue_open: bool,
     /// The pointer over the scrubber (its handle shows).
     pub hover: Option<f32>,
+    /// How far the queue list is scrolled (px): only its visible rows are built.
+    pub queue_scroll: f32,
     /// Decoded covers, most recent first.
     art: Vec<(String, RowArt)>,
     /// The current track's stage image (only the current one is kept at that size).
@@ -270,6 +276,7 @@ impl Default for Player {
             menu: false,
             queue_open: false,
             hover: None,
+            queue_scroll: 0.0,
             art: Vec::new(),
             stage_art: None,
             art_asked: Vec::new(),
@@ -360,7 +367,7 @@ impl Player {
             player.position = at;
         }
         player.queue.set_shuffle(p.shuffle);
-        let task = read_tags(paths);
+        let task = read_tags(paths, 0);
         (player, task)
     }
 
@@ -493,7 +500,7 @@ impl Player {
                 self.queue_dirty = true;
                 fx.save = true;
                 fx.go_music = play;
-                let tags = read_tags(paths);
+                let tags = read_tags(paths, added.start);
                 let start = match play {
                     true => {
                         self.queue.play(added.start);
@@ -507,13 +514,16 @@ impl Player {
                 return Task::batch([tags, start]);
             }
             Msg::Tagged(batch) => {
-                for (path, t) in batch {
-                    for i in 0..self.queue.len() {
-                        if let Some(track) = self.queue.get_mut(i)
-                            && track.path == path
-                        {
-                            track.tagged(t.clone());
-                        }
+                for (i, path, t) in batch {
+                    // (the row it was read for; if the queue changed meanwhile, the row with
+                    // that path)
+                    let at = match self.queue.get(i) {
+                        Some(track) if track.path == path => Some(i),
+                        _ => (0..self.queue.len())
+                            .find(|&j| self.queue.get(j).is_some_and(|t| t.path == path)),
+                    };
+                    if let Some(track) = at.and_then(|j| self.queue.get_mut(j)) {
+                        track.tagged(t);
                     }
                 }
                 if !self.loaded && self.duration.is_none() {
@@ -527,7 +537,12 @@ impl Player {
                     self.art_failed.push(key.clone());
                 }
                 if let Some((row, stage)) = images {
-                    if self.current().and_then(Track::art_key).as_deref() == Some(&key) {
+                    if self
+                        .current()
+                        .and_then(|t| t.art_key().map(String::from))
+                        .as_deref()
+                        == Some(&key)
+                    {
                         self.stage_art = Some((key.clone(), stage));
                     }
                     self.art.retain(|(k, _)| *k != key);
@@ -645,6 +660,10 @@ impl Player {
             }
             Press::Open => fx.go_music = true,
             Press::More => self.menu ^= true,
+            Press::Scrolled(y) => {
+                self.queue_scroll = y as f32;
+                return self.ask_art();
+            }
             Press::Row(i) => {
                 self.focus = Some(i);
                 fx.save = true;
@@ -829,7 +848,7 @@ impl Player {
         self.loaded = false;
         self.paused = paused;
         self.duration = self.current().and_then(Track::seconds);
-        let key = self.current().and_then(Track::art_key);
+        let key = self.current().and_then(|t| t.art_key().map(String::from));
         if self.stage_art.as_ref().map(|(k, _)| k) != key.as_ref() {
             self.stage_art = None;
         }
@@ -1006,16 +1025,19 @@ impl Player {
         Task::none()
     }
 
-    /// Asks for the covers not yet decoded: the current track's (stage size too) and the rows
-    /// around it.
-    // ponytail: rows near the current one (−4…+24), not the scrolled-to ones; follow the
-    // queue's scroll offset when long queues show blank art while scrolling.
+    /// Asks for the covers not yet decoded: the current track's (stage size too), the rows
+    /// around it and the rows the queue is scrolled to.
     fn ask_art(&mut self) -> Task<Msg> {
         let current = self.queue.current().unwrap_or(0);
-        let from = current.saturating_sub(4);
-        let to = (current + 24).min(self.queue.len());
+        let n = self.queue.len();
+        let (shown, count) = lucidra_kit::now_playing::visible_rows(self.queue_scroll, 1200.0, n);
+        let near = current.saturating_sub(4)..(current + 24).min(n);
+        let rows = near.chain(
+            (shown..shown + count)
+                .filter(|i| !(current.saturating_sub(4)..current + 24).contains(i)),
+        );
         let mut wanted: Vec<(String, Art, bool)> = Vec::new();
-        for i in from..to {
+        for i in rows {
             let Some(t) = self.queue.get(i) else { continue };
             let Some(tags) = &t.tags else { continue };
             let (Some(key), Some(art)) = (art_key(tags), tags.art.clone()) else {
@@ -1189,7 +1211,7 @@ fn natural_key(p: &Path) -> Vec<(u64, String)> {
 
 /// Reads the tags of `paths` on one worker thread, in order, in batches (one folder lookup
 /// for cover images per folder).
-fn read_tags(paths: Vec<PathBuf>) -> Task<Msg> {
+fn read_tags(paths: Vec<PathBuf>, first: usize) -> Task<Msg> {
     if paths.is_empty() {
         return Task::none();
     }
@@ -1199,7 +1221,7 @@ fn read_tags(paths: Vec<PathBuf>) -> Task<Msg> {
         .spawn(move || {
             let mut folder: Option<(PathBuf, Option<PathBuf>)> = None;
             let mut batch = Vec::with_capacity(32);
-            for path in paths {
+            for (k, path) in paths.into_iter().enumerate() {
                 let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
                 if folder.as_ref().is_none_or(|(d, _)| *d != dir) {
                     let cover = tags::folder_cover(&dir);
@@ -1207,7 +1229,7 @@ fn read_tags(paths: Vec<PathBuf>) -> Task<Msg> {
                 }
                 let cover = folder.as_ref().and_then(|(_, c)| c.as_deref());
                 let t = tags::read(&path, cover);
-                batch.push((path, t));
+                batch.push((first + k, path, t));
                 if batch.len() == 32 && to.unbounded_send(std::mem::take(&mut batch)).is_err() {
                     return;
                 }
@@ -1602,6 +1624,53 @@ mod tests {
             "not asked again: {:?}",
             pl.art_asked
         );
+    }
+
+    /// Review perf 12/13: 10,000 queued files cost the UI thread little — the tag batches are
+    /// matched by row, saves do not rebuild an unchanged queue. (Prints the numbers; the bound
+    /// is loose enough for a debug build on a busy runner.)
+    #[test]
+    fn ac_audio_9_ten_thousand_files_cost_the_ui_thread_little() {
+        let n: usize = 10_000;
+        let (mut pl, _fake, mut p) = player(0);
+        let paths: Vec<PathBuf> = (0..n)
+            .map(|i| format!("/big/d/track {i}.mp3").into())
+            .collect();
+        let t = std::time::Instant::now();
+        let _ = pl.update(Msg::Found(paths.clone(), true), &mut p);
+        let found = t.elapsed();
+        let mut worst = Duration::ZERO;
+        let t = std::time::Instant::now();
+        for (k, chunk) in paths.chunks(32).enumerate() {
+            let batch = (chunk.iter().enumerate())
+                .map(|(j, path)| {
+                    let tags = Tags {
+                        title: Some("T".into()),
+                        artist: Some("A".into()),
+                        album: Some("Alb".into()),
+                        seconds: Some(1.0),
+                        ..Tags::default()
+                    };
+                    (k * 32 + j, path.clone(), tags)
+                })
+                .collect();
+            let b = std::time::Instant::now();
+            let _ = pl.update(Msg::Tagged(batch), &mut p);
+            worst = worst.max(b.elapsed());
+        }
+        let tagged = t.elapsed();
+        let t = std::time::Instant::now();
+        for _ in 0..100 {
+            pl.remember(&mut p);
+        }
+        let saves = t.elapsed();
+        eprintln!(
+            "10k files: Found {found:?}; {} tag batches {tagged:?} (worst {worst:?}); 100 saves {saves:?}",
+            n.div_ceil(32)
+        );
+        assert!(pl.queue.items().iter().all(|t| t.tags.is_some()));
+        assert!(tagged < Duration::from_secs(2), "{tagged:?}");
+        assert!(saves < Duration::from_millis(500), "{saves:?}");
     }
 
     #[test]
