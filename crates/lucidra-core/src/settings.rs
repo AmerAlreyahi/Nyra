@@ -195,10 +195,11 @@ pub struct Player {
     pub shuffle: bool,
     #[serde(deserialize_with = "lenient")]
     pub repeat: Repeat,
-    /// The queue's files (at most [`Player::MAX_QUEUE`]).
+    /// The queue's files (at most [`Player::MAX_QUEUE`]). An entry that is not text reads as
+    /// "" (kept, so the index still points at the same track; the player skips it).
     /// ponytail: paths stored as UTF-8 text; a non-UTF-8 Linux file name is not remembered
     /// (it still plays). Store bytes once the library's database holds the queue.
-    #[serde(deserialize_with = "lenient")]
+    #[serde(deserialize_with = "lenient_paths")]
     pub queue: Vec<String>,
     /// The current track's index in `queue`, and how far into it (s).
     #[serde(deserialize_with = "lenient")]
@@ -209,6 +210,8 @@ pub struct Player {
 
 impl Player {
     pub const MAX_QUEUE: usize = 2000;
+    /// A remembered position past this (s) is junk and starts the track at 0.
+    pub const MAX_POSITION: f64 = 7.0 * 24.0 * 3600.0;
     pub const SKIPS: [u8; 2] = [5, 10];
 
     /// The skip interval (s), 5 for a value that is not one of [`Player::SKIPS`].
@@ -227,8 +230,12 @@ impl Player {
     /// The remembered place in the queue: its index when it points into the queue, and a
     /// position that is a real, non-negative number.
     pub fn resume(&self) -> Option<(usize, f64)> {
-        let i = self.queue_index.filter(|&i| i < self.queue.len())?;
-        let at = match self.queue_position.is_finite() && self.queue_position > 0.0 {
+        let i =
+            (self.queue_index).filter(|&i| i < self.queue.len() && !self.queue[i].is_empty())?;
+        // (a week is longer than any track: a larger number is junk)
+        let at = match self.queue_position.is_finite()
+            && (0.0..Self::MAX_POSITION).contains(&self.queue_position)
+        {
             true => self.queue_position,
             false => 0.0,
         };
@@ -270,6 +277,22 @@ pub struct Settings {
 fn lenient<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
     let value = toml::Value::deserialize(d)?;
     Ok(T::deserialize(value).unwrap_or_default())
+}
+
+/// The queue's paths: an entry that is not text becomes "" (its place kept), at most
+/// [`Player::MAX_QUEUE`]; anything that is not a list is an empty queue.
+fn lenient_paths<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let value = toml::Value::deserialize(d)?;
+    Ok(match value {
+        toml::Value::Array(items) => (items.into_iter())
+            .take(Player::MAX_QUEUE)
+            .map(|v| match v {
+                toml::Value::String(s) => s,
+                _ => String::new(),
+            })
+            .collect(),
+        _ => Vec::new(),
+    })
 }
 
 /// The volume, or 80 for a value that is not a number 0–255.
@@ -551,6 +574,44 @@ mod tests {
             Some((0, 0.0)),
             "a negative position starts at 0"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ac_audio_8_odd_saved_queues_keep_their_place() {
+        let dir = temp("player-odd");
+        let path = dir.join("settings.toml");
+        std::fs::create_dir_all(&dir).unwrap();
+        // one entry that is not text: the rest and the index still line up
+        std::fs::write(
+            &path,
+            "[player]\nqueue = [\"/a.flac\", 5, \"/c.flac\"]\nqueue_index = 2\nqueue_position = 1e300\n",
+        )
+        .unwrap();
+        let (s, _) = load(&path);
+        assert_eq!(s.player.queue, ["/a.flac", "", "/c.flac"]);
+        assert_eq!(
+            s.player.resume(),
+            Some((2, 0.0)),
+            "junk position starts at 0"
+        );
+        // 5000 entries: the first 2000 kept, an index past them forgotten
+        let many = vec!["\"/x.mp3\""; 5000].join(",");
+        std::fs::write(
+            &path,
+            format!("[player]\nqueue = [{many}]\nqueue_index = 4999\n"),
+        )
+        .unwrap();
+        let (s, _) = load(&path);
+        assert_eq!(s.player.queue.len(), Player::MAX_QUEUE);
+        assert_eq!(s.player.resume(), None);
+        // the index on a non-text entry: nothing to resume
+        std::fs::write(
+            &path,
+            "[player]\nqueue = [1, \"/b.mp3\"]\nqueue_index = 0\n",
+        )
+        .unwrap();
+        assert_eq!(load(&path).0.player.resume(), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

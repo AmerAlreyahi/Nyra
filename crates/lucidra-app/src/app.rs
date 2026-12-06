@@ -133,6 +133,8 @@ pub enum Message {
     FocusedBefore(Id),
     /// A frame was drawn (`--measure-startup` only).
     Frame,
+    /// The window's scale factor (at start and when it changes): covers decode for it.
+    Scale(f32),
     /// The audio player (`player.rs`).
     Player(player::Msg),
     /// A player key (acts only with no dialog open and something queued).
@@ -526,8 +528,13 @@ impl State {
             Message::Chrome(event) => return self.chrome(event, Instant::now()),
             Message::Opened(id) => {
                 self.window = Some(id);
-                return snap::install(id);
+                return Task::batch([
+                    snap::install(id),
+                    window::scale_factor(id).map(Message::Scale),
+                ]);
             }
+            Message::Scale(f) if f.is_finite() && f > 0.0 => self.player.scale = f,
+            Message::Scale(_) => {}
             Message::SnapHot(hot) => self.maximise_hot = hot,
             Message::WindowMoved(p) => {
                 if !self.settings.window.maximized {
@@ -900,6 +907,7 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
         Event::Window(window::Event::Moved(p)) => Some(Message::WindowMoved(p)),
         Event::Window(window::Event::Resized(size)) => Some(Message::WindowResized(id, size)),
         Event::Window(window::Event::CloseRequested) => Some(Message::CloseRequested(id)),
+        Event::Window(window::Event::Rescaled(f)) => Some(Message::Scale(f)),
         Event::Window(window::Event::FileDropped(path)) => {
             Some(Message::Player(player::Msg::Dropped(path)))
         }

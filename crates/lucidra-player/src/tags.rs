@@ -73,6 +73,10 @@ pub fn file_title(path: &Path) -> String {
 /// (one lookup per folder).
 pub fn read(path: &Path, folder_art: Option<&Path>) -> Tags {
     let mut tags = Tags::default();
+    // (a FIFO, socket or device named like audio would block the read: regular files only)
+    if !path.is_file() {
+        return tags;
+    }
     let parsed = Probe::open(path)
         .and_then(|p| Ok(p.guess_file_type()?))
         .and_then(|p| p.options(ParseOptions::new()).read());
@@ -139,7 +143,12 @@ pub fn folder_cover(dir: &Path) -> Option<PathBuf> {
 /// picture; or the folder image. `None` when it is gone or unreadable.
 pub fn cover(art: &Art) -> Option<Vec<u8>> {
     match art {
-        Art::Folder(p) => std::fs::read(p).ok(),
+        Art::Folder(p) => {
+            let size = std::fs::metadata(p).ok().filter(|m| m.is_file())?.len();
+            (size <= 24 * 1024 * 1024)
+                .then(|| std::fs::read(p).ok())
+                .flatten()
+        }
         Art::Embedded(p) => {
             let file = Probe::open(p)
                 .and_then(|p| Ok(p.guess_file_type()?))
@@ -151,7 +160,8 @@ pub fn cover(art: &Art) -> Option<Vec<u8>> {
                 .iter()
                 .find(|p| p.pic_type() == PictureType::CoverFront)
                 .or_else(|| pictures.first())?;
-            Some(front.data().to_vec())
+            // (a picture past 24 MB is not a cover worth reading into memory)
+            (front.data().len() <= 24 * 1024 * 1024).then(|| front.data().to_vec())
         }
     }
 }
