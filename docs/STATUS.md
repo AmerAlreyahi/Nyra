@@ -21,6 +21,7 @@ Once the GitHub Project board exists (steps in roadmap.md), the board takes over
 | Spike A video (mpv-engine export + own wgpu import): Windows + Ubuntu CI green incl. packaging | `spikes/mpv-iced/` |
 | Spike B images (decoder bench), Spike C grid (100k), perf harness, fixture generator | `spikes/images/`, `spikes/grid/`, `scripts/` |
 | Design review PR 1 opened | [#50](https://github.com/AmerAlreyahi/lucidra/pull/50) |
+| **App shell** ([#51](https://github.com/AmerAlreyahi/lucidra/issues/51)): window, sidebar A (collapsible), navigation + back/forward, Settings dialog with OpenCircle mode + 12 themes, EN/AR live, saved settings, shortcuts; 15.5 MB binary; idle CPU 0 | `crates/lucidra-app`, goldens `crates/lucidra-app/tests/fixtures/`, picture `design/screens/_sheets/shell.png` |
 
 **Owner decisions taken:** spikes in parallel · staged review · adapted video path (ADR 0002) · sidebar A (ADR 0003) · Sources moved to Settings · Windows MSIX via Store + signed .msix + zip (ADR 0004) · image decoders (ADR 0005) · logo deferred (owner) · accent Iris for now · build order shell → audio → video → viewer → library · performance first · no sharp edges · 12 themes with OpenCircle's mode + per-mode theme logic.
 
@@ -28,8 +29,7 @@ Once the GitHub Project board exists (steps in roadmap.md), the board takes over
 
 | What | Status |
 |---|---|
-| **App shell** ([#51](https://github.com/AmerAlreyahi/lucidra/issues/51)): window, sidebar A, navigation, Settings logic, i18n EN/AR, persistence | being built; goldens + perf numbers on completion |
-| **Settings design**: not approved; 5 new calmer concepts being drawn | canvas "Settings" page when ready |
+| **Settings design**: owner choosing between 1 (Calm sheet) and 2 (Twin cards, search in the left card) | canvas "Settings" page |
 | **Liquid Glass spike** (port of liquid-rust to iced/wgpu 27) | being built; glass vs flat renders + cost numbers |
 
 ## ⏳ Waiting on the owner
@@ -45,7 +45,7 @@ Once the GitHub Project board exists (steps in roadmap.md), the board takes over
 
 ## ⏭ Next (in order)
 
-1. Finish the shell → its own PR with goldens, startup time, idle RAM, binary size.
+1. Shell done — owner's real-machine test (`docs/manual-tests/shell.md`); idle RAM on a real GPU vs the 80 MB budget.
 2. Apply the chosen Settings concept to the canvas and the shell.
 3. **Audio player** (Phase 2 audio first): open files/folders, queue, now playing, mpv audio, gapless, media keys.
 4. Video player → image viewer → library, one at a time, each measured and tested.
