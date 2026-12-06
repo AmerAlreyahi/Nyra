@@ -7,12 +7,16 @@
 "title": "Lucidra Design v0.0",
 "launch": {
 "view": "canvas",
-"page": "app"
+"page": "settings"
 },
 "pages": [
 {
 "id": "app",
 "name": "App design"
+},
+{
+"id": "settings",
+"name": "Settings"
 },
 {
 "id": "sidebar",
@@ -184,32 +188,16 @@
 "title": "Trash + Undo toast",
 "page": "app"
 },
-"Settings.dc.html": {
-"x": 0,
-"y": 6500,
-"w": 1440,
-"h": 900,
-"title": "Settings \u00b7 appearance",
-"page": "app"
-},
 "Onboarding.dc.html": {
-"x": 1520,
+"x": 0,
 "y": 6500,
 "w": 1440,
 "h": 900,
 "title": "First run",
 "page": "app"
 },
-"Sources.dc.html": {
-"x": 3040,
-"y": 6500,
-"w": 1440,
-"h": 900,
-"title": "Sources \u00b7 connect Immich",
-"page": "app"
-},
 "EmptyStates.dc.html": {
-"x": 4560,
+"x": 1520,
 "y": 6500,
 "w": 1440,
 "h": 900,
@@ -359,6 +347,86 @@
 "h": 900,
 "title": "E \u00b7 Floating overlay (peek)",
 "page": "sidebar"
+},
+"SettingsModal-Appearance.dc.html": {
+"x": 0,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Appearance \u00b7 mode + colour theme",
+"page": "settings"
+},
+"SettingsModal-AppearanceLanguage.dc.html": {
+"x": 1520,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Appearance \u00b7 language, accent, motion",
+"page": "settings"
+},
+"SettingsModal-General.dc.html": {
+"x": 3040,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "General",
+"page": "settings"
+},
+"SettingsModal-Search.dc.html": {
+"x": 4560,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Search in settings",
+"page": "settings"
+},
+"SettingsModal-Library.dc.html": {
+"x": 0,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Library",
+"page": "settings"
+},
+"SettingsModal-Sources.dc.html": {
+"x": 1520,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Sources (servers)",
+"page": "settings"
+},
+"SettingsModal-Player.dc.html": {
+"x": 3040,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Player",
+"page": "settings"
+},
+"SettingsModal-Privacy.dc.html": {
+"x": 4560,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Network & privacy",
+"page": "settings"
+},
+"SettingsModal-Shortcuts.dc.html": {
+"x": 0,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "Shortcuts",
+"page": "settings"
+},
+"SettingsModal-About.dc.html": {
+"x": 1520,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "About",
+"page": "settings"
 }
 },
 "order": [
@@ -382,9 +450,7 @@
 "Wallpapers.dc.html",
 "Storage.dc.html",
 "Trash.dc.html",
-"Settings.dc.html",
 "Onboarding.dc.html",
-"Sources.dc.html",
 "EmptyStates.dc.html",
 "AppMap.dc.html",
 "LibraryTimelineRTL.dc.html",
@@ -403,7 +469,17 @@
 "SidebarC-Collapsed.dc.html",
 "SidebarD.dc.html",
 "SidebarD-Collapsed.dc.html",
-"SidebarE.dc.html"
+"SidebarE.dc.html",
+"SettingsModal-Appearance.dc.html",
+"SettingsModal-AppearanceLanguage.dc.html",
+"SettingsModal-General.dc.html",
+"SettingsModal-Search.dc.html",
+"SettingsModal-Library.dc.html",
+"SettingsModal-Sources.dc.html",
+"SettingsModal-Player.dc.html",
+"SettingsModal-Privacy.dc.html",
+"SettingsModal-Shortcuts.dc.html",
+"SettingsModal-About.dc.html"
 ],
 "notes": {
 "t1": {
@@ -457,7 +533,7 @@
 "a6": {
 "x": 0,
 "y": 6200,
-"text": "Settings, first run, sources",
+"text": "First run and empty states",
 "kind": "title1",
 "maxW": 5920,
 "page": "app"
@@ -493,6 +569,14 @@
 "kind": "title1",
 "maxW": 7520,
 "page": "sidebar"
+},
+"st": {
+"x": 0,
+"y": -300,
+"text": "Settings: floating panel over the app (Ctrl+,)",
+"kind": "title1",
+"maxW": 5920,
+"page": "settings"
 }
 },
 "designSystems": []
