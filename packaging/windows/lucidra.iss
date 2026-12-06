@@ -52,6 +52,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#Source}\lucidra.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\LICENSES\*"; DestDir: "{app}\LICENSES"; Flags: ignoreversion recursesubdirs
+; libmpv for audio and video (ADR 0010), next to lucidra.exe, and its notice
+Source: "{#Source}\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Source}\NOTICE-libmpv.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Lucidra"; Filename: "{app}\lucidra.exe"

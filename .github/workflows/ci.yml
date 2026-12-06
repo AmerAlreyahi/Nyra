@@ -16,6 +16,11 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  # Windows libmpv (ADR 0002, ADR 0010): shinchiro/mpv-winbuild-cmake release tag and the SHA256
+  # of its mpv-dev-x86_64-*.7z. Always checked against GitHub's own asset digest; pin
+  # MPV_WIN_SHA256 from the first green run's job summary (packaging/windows/fetch-libmpv.ps1).
+  MPV_WIN_TAG: "20261204"
+  MPV_WIN_SHA256: ""
 
 # Actions are pinned by commit SHA (sdlc-kit releases-ci); the tag is in the comment.
 # Linux system libraries for building the iced/wgpu stack (windowing, fonts) are installed by the
@@ -39,13 +44,25 @@ jobs:
           toolchain: stable
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: Linux system libraries (windowing, fonts)
+      - name: Linux system libraries (windowing, fonts) and libmpv + ffmpeg for the audio tests
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
-            libvulkan-dev libfontconfig1-dev
+            libvulkan-dev libfontconfig1-dev libmpv-dev ffmpeg
+      # libmpv is loaded at run time (ADR 0010): the build never needs it, the engine tests do
+      - name: libmpv (macOS, Homebrew)
+        if: runner.os == 'macOS'
+        run: brew install mpv
+      - name: libmpv (Windows, pinned shinchiro build, checksum-verified)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pwsh packaging/windows/fetch-libmpv.ps1 "$env:RUNNER_TEMP\libmpv"
+          "LUCIDRA_LIBMPV=$env:RUNNER_TEMP\libmpv\libmpv-2.dll" >> $env:GITHUB_ENV
       - name: fmt
         run: cargo fmt --all --check
       - name: clippy
@@ -57,6 +74,8 @@ jobs:
         env:
           # a golden that differs is written here as drawn (lucidra-kit testing::golden)
           LUCIDRA_GOLDEN_OUT: ${{ github.workspace }}/golden-out
+          # the real-engine audio tests must run (libmpv installed above), never skip
+          LUCIDRA_REQUIRE_MPV: "1"
       - name: Upload golden diffs on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -162,7 +181,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
-            libvulkan-dev libfontconfig1-dev desktop-file-utils
+            libvulkan-dev libfontconfig1-dev desktop-file-utils libmpv-dev
+      - name: libmpv (macOS, Homebrew, bundled into the .app)
+        if: runner.os == 'macOS'
+        run: brew install mpv dylibbundler
+      - name: libmpv (Windows, pinned shinchiro build, checksum-verified)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pwsh packaging/windows/fetch-libmpv.ps1 "$env:RUNNER_TEMP\libmpv"
+      - name: A 1-second test tone (the audio smoke's input)
+        shell: bash
+        run: python3 scripts/tone.py tone.wav 1.0 2>/dev/null || python scripts/tone.py tone.wav 1.0
       - name: Build lucidra (release)
         run: cargo build --release --locked -p lucidra-app --bin lucidra
       - name: Version
@@ -175,6 +206,14 @@ jobs:
       - name: Smoke (--version)
         shell: bash
         run: ./target/release/${{ matrix.bin }} --version
+      - name: Binary size
+        shell: bash
+        run: |
+          b=target/release/${{ matrix.bin }}
+          n=$(wc -c < "$b")
+          echo "lucidra binary: $n bytes"
+          echo "### Binary size (${{ matrix.name }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`${{ matrix.bin }}\`: $n bytes (without libmpv)" >> "$GITHUB_STEP_SUMMARY"
       - name: Stage files
         shell: bash
         run: |
@@ -183,6 +222,12 @@ jobs:
           cp "target/release/${{ matrix.bin }}" "$d/"
           cp LICENSE "$d/LICENSE.txt"
           cp LICENSES/* "$d/LICENSES/"
+          if [ "${{ runner.os }}" = Windows ]; then
+            # libmpv beside lucidra.exe (zip, Setup.exe and MSIX all take it from here)
+            cp "$MPV_DLL" "$d/"
+            printf 'libmpv-2.dll: shinchiro/mpv-winbuild-cmake release %s, asset %s (GPLv2+; source:\r\nhttps://github.com/mpv-player/mpv and the build recipe https://github.com/shinchiro/mpv-winbuild-cmake).\r\n' \
+              "$MPV_WIN_TAG" "$MPV_ASSET" > "$d/NOTICE-libmpv.txt"
+          fi
           sha=$(git rev-parse --short HEAD)
           {
             echo "Lucidra ${{ steps.version.outputs.version }} test build ${{ matrix.name }}, commit $sha (branch ${{ github.ref_name }}), built $(date -u +%Y-%m-%d)."
@@ -208,7 +253,10 @@ jobs:
                 echo
                 echo "PORTABLE: unzip lucidra-windows-x64.zip anywhere and double-click lucidra.exe."
                 echo
-                echo "From a terminal, lucidra --version prints there; double-clicked, no console window opens." ;;
+                echo "From a terminal, lucidra --version prints there; double-clicked, no console window opens."
+                echo
+                echo "Audio: libmpv-2.dll (shinchiro build, NOTICE-libmpv.txt) ships next to lucidra.exe in every"
+                echo "format. Check it: lucidra --self-test-audio <a song> exits 0 after playing it silently." ;;
               linux-x64)
                 echo "RUN: make it executable and double-click it (or: chmod +x lucidra-x86_64.AppImage &&"
                 echo "  ./lucidra-x86_64.AppImage). No install needed; AppImageLauncher or Gear Lever can add"
@@ -223,13 +271,20 @@ jobs:
                 echo "Ubuntu/Debian if something is missing:"
                 echo "  sudo apt install libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libvulkan1 mesa-vulkan-drivers libfontconfig1"
                 echo
+                echo "AUDIO needs the system's libmpv (not bundled in this test build, see ADR 0010):"
+                echo "  Ubuntu 24.04+ / Debian 12+: sudo apt install libmpv2    Ubuntu 22.04: sudo apt install libmpv1"
+                echo "  Fedora: sudo dnf install mpv-libs (RPM Fusion)          Arch: sudo pacman -S mpv"
+                echo "Without it Lucidra starts as usual and the Music page says what is missing."
+                echo
                 echo "Shared libraries the binary links directly (ldd at build time):"
                 ldd "$d/lucidra" | sed 's/^/  /' ;;
               macos-arm64)
                 echo "INSTALL (Apple silicon): open Lucidra-macos-arm64.dmg and drag Lucidra to Applications."
                 echo "Gatekeeper blocks unsigned downloads the first time: open Lucidra once, then"
                 echo "System Settings -> Privacy & Security -> 'Lucidra was blocked' -> 'Open Anyway'."
-                echo "Or, in Terminal: xattr -dr com.apple.quarantine /Applications/Lucidra.app" ;;
+                echo "Or, in Terminal: xattr -dr com.apple.quarantine /Applications/Lucidra.app"
+                echo
+                echo "Audio: libmpv and its libraries (Homebrew's, NOTICE-libmpv.txt) are inside Lucidra.app." ;;
             esac
           } > dist/upload/README-run.txt
           ls -l "$d"
@@ -290,6 +345,7 @@ jobs:
           $layout = Join-Path $env:RUNNER_TEMP 'msix'
           New-Item -ItemType Directory -Force "$layout\LICENSES" | Out-Null
           Copy-Item dist\lucidra-windows-x64\lucidra.exe, dist\lucidra-windows-x64\LICENSE.txt $layout
+          Copy-Item dist\lucidra-windows-x64\libmpv-2.dll, dist\lucidra-windows-x64\NOTICE-libmpv.txt $layout
           Copy-Item dist\lucidra-windows-x64\LICENSES\* "$layout\LICENSES"
           Copy-Item -Recurse packaging\msix\Assets $layout
           $v = '${{ steps.version.outputs.version }}'.Split('-')[0]
@@ -317,6 +373,7 @@ jobs:
           if (-not $p) { throw 'Lucidra is not installed' }
           $p | Select-Object Name, Version, Publisher, InstallLocation | Format-List
           if (-not (Test-Path (Join-Path $p.InstallLocation 'lucidra.exe'))) { throw 'no lucidra.exe' }
+          if (-not (Test-Path (Join-Path $p.InstallLocation 'libmpv-2.dll'))) { throw 'no libmpv-2.dll in the MSIX' }
           Remove-AppxPackage $p.PackageFullName
       - name: Windows portable zip
         if: runner.os == 'Windows'
@@ -324,6 +381,20 @@ jobs:
         run: |
           Compress-Archive -Path dist\lucidra-windows-x64 -DestinationPath dist\upload\lucidra-windows-x64.zip
           Get-ChildItem dist\upload
+      # AC-AUDIO-10: the shipped copies play a tone with the libmpv they carry (no other on the runner)
+      - name: Smoke (audio, from the unzipped zip and the installed Setup.exe)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/unzip"
+          7z x dist/upload/lucidra-windows-x64.zip -o"$RUNNER_TEMP/unzip" >/dev/null
+          "$RUNNER_TEMP/unzip/lucidra-windows-x64/lucidra.exe" --self-test-audio tone.wav
+          dist/upload/Lucidra-Setup-x64.exe //VERYSILENT //SUPPRESSMSGBOXES //CURRENTUSER //NORESTART
+          app="$(cygpath -u "$LOCALAPPDATA")/Programs/Lucidra"
+          ls -l "$app"
+          "$app/lucidra.exe" --self-test-audio tone.wav
+          "$app/unins000.exe" //VERYSILENT //SUPPRESSMSGBOXES || true
 
       # ---- Linux: AppImage + tarball (archived so the executable bit survives) ----
       - name: Linux AppImage
@@ -336,6 +407,8 @@ jobs:
           chmod +x "$RUNNER_TEMP/appimagetool"
           packaging/linux/build-appimage.sh target/release/lucidra dist/upload "$RUNNER_TEMP/appimagetool"
           APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/lucidra-x86_64.AppImage --version
+          # AC-AUDIO-10 (the AppImage uses the system's libmpv: ADR 0010 §8)
+          APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/lucidra-x86_64.AppImage --self-test-audio "$PWD/tone.wav"
           tar -C dist -czf dist/upload/lucidra-linux-x64.tar.gz lucidra-linux-x64
           ls -l dist/upload
 
@@ -343,10 +416,15 @@ jobs:
       - name: macOS app bundle and dmg
         if: runner.os == 'macOS'
         run: |
-          packaging/macos/build-dmg.sh target/release/lucidra dist/upload \
+          BUNDLE_LIBMPV=1 packaging/macos/build-dmg.sh target/release/lucidra dist/upload \
             "${{ steps.version.outputs.version }}" "${{ github.run_number }}"
           hdiutil attach -nobrowse -mountpoint /tmp/lucidra-dmg dist/upload/Lucidra-macos-arm64.dmg
           /tmp/lucidra-dmg/Lucidra.app/Contents/MacOS/lucidra --version
+          # AC-AUDIO-10: the bundled libmpv, not Homebrew's
+          out=$(env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH \
+            /tmp/lucidra-dmg/Lucidra.app/Contents/MacOS/lucidra --self-test-audio "$PWD/tone.wav")
+          echo "$out"
+          echo "$out" | grep -q 'Lucidra.app/Contents/' || { echo "::error::libmpv did not load from the bundle"; exit 1; }
           hdiutil detach /tmp/lucidra-dmg
           ls -l dist/upload
 

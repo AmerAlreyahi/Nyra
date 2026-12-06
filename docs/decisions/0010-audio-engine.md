@@ -1,8 +1,8 @@
 # 0010 — Audio engine: `PlaybackEngine` over a runtime-loaded libmpv, lazy and event-driven
 
 - Status: **proposed** (builder, 2026-12-06), for the audio player (`docs/specs/audio-player.md`).
-  Needs the owner's OK on point 2 (it amends how ADR 0002 links libmpv) and point 8 (Linux AppImage
-  bundles libmpv).
+  Needs the owner's OK on point 2 (it amends how ADR 0002 links libmpv) and point 8 (the AppImage
+  uses the system's libmpv for now: bundling Ubuntu's mpv makes it 13× bigger).
 - Builds on: ADR 0002 (libmpv), ADR 0007 (settings), PLAN.md §2 budgets, §4.2 threads.
 
 ## Context
@@ -81,11 +81,21 @@ needs libmpv headers and an import library just to run clippy and the unit tests
    | OS | Bundle | Verification |
    |---|---|---|
    | Windows (Setup.exe, MSIX, zip) | `libmpv-2.dll` from the pinned shinchiro build (ADR 0002), next to `lucidra.exe`, + `NOTICE-libmpv.txt` | SHA256 of the 7z checked against GitHub's asset digest and `MPV_WIN_SHA256` (to be pinned from the first green run); `lucidra --self-test-audio tone.wav` from the installed / unzipped copy |
-   | Linux AppImage | `libmpv.so.*` and its non-system dependencies from Ubuntu 22.04 (linuxdeploy, `--library`), in `usr/lib` | `--self-test-audio` from the AppImage (extract-and-run) |
+   | Linux AppImage | **none for now** (ponytail): the system's `libmpv2` (`libmpv1` on 22.04), like the tarball; the error card and `README-run.txt` say how to install it. `packaging/linux/build-appimage.sh … <linuxdeploy>` can bundle it (tested: works, loads `usr/lib/libmpv.so.2`) | `--self-test-audio` from the AppImage on the runner (system libmpv) |
    | Linux tarball | none: needs the distro `libmpv2` (or `libmpv1` on 22.04); the error card says so | — |
    | macOS .app | Homebrew `libmpv.2.dylib` and its dylibs in `Contents/libs` (dylibbundler, `@loader_path`), re-signed ad hoc | `otool -L` shows no Homebrew path; `--self-test-audio` from the mounted dmg |
 
    Licence duties as ADR 0002: mpv's and FFmpeg's licence texts and a notice with the exact build.
+
+   **Why the AppImage does not bundle libmpv yet (measured, 2026-12-06, Ubuntu 24.04 container):**
+   the AppImage is 7.7 MB without libmpv and **101 MB** with Ubuntu's libmpv and the 197 libraries
+   linuxdeploy pulls in (distro FFmpeg links every encoder: x265 16 MB, codec2 17 MB, ICU data 31 MB,
+   SVT-AV1, flite voices, LAPACK…). That is 13× the app for features Lucidra never uses. Options for
+   the owner: (a) keep the system libmpv (now; every mainstream distro packages it), (b) bundle
+   anyway (one flag in CI), (c) build a lean decode-only libmpv + FFmpeg for the AppImage and
+   Flatpak (the right end state; a packaging task of its own). The same bloat applies to the
+   macOS bundle (Homebrew's FFmpeg); it is bundled because macOS has no system libmpv; its size
+   is printed by CI (`du -sh Contents/libs`).
 
 ## Consequences
 

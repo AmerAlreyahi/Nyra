@@ -70,6 +70,14 @@ fn main() -> ExitCode {
     }
 }
 
+/// `println!` that ignores a closed stdout (`| head`): the self-test never panics on output.
+macro_rules! out {
+    ($($t:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stdout(), $($t)*);
+    }};
+}
+
 /// `--self-test-audio <file>`: libmpv loads, the file plays to its end on a null output.
 fn self_test_audio(file: &std::path::Path) -> ExitCode {
     use lucidra_player::mpv::{self, Mpv};
@@ -90,17 +98,17 @@ fn self_test_audio(file: &std::path::Path) -> ExitCode {
         }
     };
     if let Some((from, (major, minor))) = mpv::library_info() {
-        println!("libmpv {} (client API {major}.{minor})", from.display());
+        out!("libmpv {} (client API {major}.{minor})", from.display());
     }
     engine.load(file, 0.0, false);
     let deadline = std::time::Duration::from_secs(30);
     let code = loop {
         match events.recv_timeout(deadline.saturating_sub(started.elapsed())) {
             Ok(Event::Started { duration, .. }) => {
-                println!("started ({:.2} s)", duration.unwrap_or(0.0));
+                out!("started ({:.2} s)", duration.unwrap_or(0.0));
             }
             Ok(Event::Ended) => {
-                println!(
+                out!(
                     "PERF self_test_audio_ms={:.1}",
                     started.elapsed().as_secs_f64() * 1e3
                 );
