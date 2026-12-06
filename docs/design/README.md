@@ -62,11 +62,11 @@ approval. Names in `code` are the kit's Rust names (`tokens::radius::CARD`, `c()
 
 ## 2. Themes in scope
 
-Lucidra ships **two themes: Daylight (light) and Sapphire (dark)**, plus a "System" mode
-(`themes::Mode::System`, resolved by `themes::resolve`). OpenCircle's other ten themes (Obsidian,
-Mica Slate, Titanium, Amethyst, Emerald, Rose Quartz, Graphite, Midnight OLED, Arctic Frost,
-Sandstone) are **not offered** in Lucidra. Whether the port keeps them as dormant data is the kit
-porter's call. Goldens and screens are rendered in Daylight and Sapphire only.
+Lucidra offers **all 12 OpenCircle themes with OpenCircle's logic** (owner, 2026-12-06): a **Mode**
+(Light / Dark / System, `themes::Mode`, resolved by `themes::resolve`) plus **one colour theme per
+mode** — light: Daylight (default), Arctic Frost, Sandstone; dark: Sapphire (default), Obsidian,
+Mica Slate, Titanium, Amethyst, Emerald, Rose Quartz, Graphite, Midnight OLED. Reference:
+`ref-opencircle-settings-appearance.png`. Goldens and screens are rendered in the two defaults, Daylight and Sapphire.
 
 **Accent: NEW.** Lucidra replaces OpenCircle's accent (Daylight `#2563eb`, Sapphire `#38bdf8`)
 with its own. The three options are in `design/brand/README.md`. **Option A (Iris) is the

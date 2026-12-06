@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings ideas · comparison</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.ph{background-size:cover}
+.sunset{background:radial-gradient(circle at 70% 62%,#ffd27a 0 7%,transparent 8%),linear-gradient(180deg,#2b1b4f 0%,#c2456b 45%,#f39a5b 62%,#3a2140 63%,#1b1230 100%)}
+.mount{background:linear-gradient(160deg,transparent 55%,#2f4a5c 56%),linear-gradient(200deg,transparent 50%,#4b6b7d 51%),linear-gradient(180deg,#a9d3f0 0%,#e8f3fb 60%,#c9d8e2 100%)}
+.city{background:radial-gradient(circle at 20% 30%,#ffe08a 0 1%,transparent 2%),repeating-linear-gradient(90deg,#141a33 0 18px,#1d2647 18px 30px,#0e1328 30px 44px),linear-gradient(180deg,#0b1026,#2a2d5c)}
+.dunes{background:linear-gradient(170deg,transparent 58%,#b8642e 59%),linear-gradient(190deg,transparent 52%,#d9894a 53%),linear-gradient(180deg,#f6c58a 0%,#f2a86b 50%,#e9b47c 100%)}
+.beach{background:linear-gradient(180deg,#7cc8f2 0%,#bfe6fb 45%,#2fa3c7 46%,#3fb6cf 62%,#f1dfb2 63%,#e8cf98 100%)}
+.port{background:radial-gradient(ellipse at 50% 40%,#e3b7a0 0 18%,transparent 19%),radial-gradient(ellipse at 50% 95%,#3c5a8a 0 38%,transparent 39%),linear-gradient(180deg,#d8cfc4,#a99a8c)}
+.forest{background:repeating-linear-gradient(100deg,#1f3b2c 0 14px,#2d5a3e 14px 26px,#16301f 26px 40px),linear-gradient(180deg,#86b48d,#2c4a34)}
+.abstract{background:radial-gradient(circle at 30% 30%,#b197ff 0 22%,transparent 23%),radial-gradient(circle at 70% 65%,#3fdcc4 0 26%,transparent 27%),linear-gradient(135deg,#1c1446,#0d2a3a)}
+svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button{font-family:inherit;cursor:pointer}
+.win{position:relative;width:1440px;height:900px;box-sizing:border-box;background:var(--pane);font-family:Inter,system-ui,sans-serif;color:var(--tx);display:flex;flex-direction:column;border-radius:16px;overflow:hidden;border:1px solid var(--rim)}
+.tb{height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px}
+.an{width:256px;flex:none;box-sizing:border-box;background:var(--card);border:1px solid var(--rim);border-radius:18px;padding:8px;display:flex;flex-direction:column;font-size:14px}
+.an a,.nv a{display:flex;align-items:center;gap:10px;height:34px;flex:none;padding:0 10px;border-radius:8px;color:var(--nav);text-decoration:none;font-size:14px}
+.an a svg,.nv a svg{color:var(--sub)}
+.an small{margin-left:auto;color:var(--sub);font-size:12px}
+.an a[aria-current],.nv a[aria-current]{background:var(--accs);color:var(--tx);font-weight:500}
+.an a[aria-current] svg,.nv a[aria-current] svg{color:var(--acc)}
+.gl{display:flex;align-items:center;gap:6px;height:28px;margin-top:12px;padding:0 10px;color:var(--sub);font:600 11px Inter;letter-spacing:.06em;text-transform:uppercase}
+.gl:first-child{margin-top:2px}
+.mc{flex:1;min-width:0;background:var(--body);border:1px solid var(--rim);border-radius:18px;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.row{display:flex;gap:6px}.row>div{height:168px;border-radius:8px}
+.scrim{position:absolute;inset:0;background:var(--scrim)}
+.sf{display:flex;align-items:center;gap:10px;box-sizing:border-box;height:40px;padding:0 14px;border:1px solid var(--rim);border-radius:12px;color:var(--sub);font-size:14px}
+.sf input{flex:1;min-width:0;background:none;border:none;color:var(--tx);font:inherit;outline:none}
+.sf input::placeholder{color:var(--sub)}
+.kb{font-size:12px;border:1px solid var(--rim);border-radius:6px;padding:1px 6px;color:var(--sub)}
+.x{width:34px;height:34px;flex:none;display:inline-flex;align-items:center;justify-content:center;border:none;border-radius:10px;background:none;color:var(--sub)}
+.pg h1{margin:0;font-size:22px;font-weight:600;letter-spacing:-.01em}
+.lead{margin:4px 0 0;font-size:14px;color:var(--sub)}
+.sec{padding:32px 0}.sec+.sec{border-top:1px solid var(--div)}
+.sec h2{margin:0;font-size:15px;font-weight:600}
+.sd{margin:4px 0 16px;font-size:13px;color:var(--sub);line-height:1.45}
+.sub{margin:24px 0 8px;font-size:13px;font-weight:500}.sub span{font-weight:400;color:var(--sub);margin-left:6px}
+.grid{display:flex;flex-wrap:wrap;gap:16px}
+.op{box-sizing:border-box;padding:4px 4px 0;border:1.5px solid transparent;border-radius:14px;background:none;color:var(--tx);text-align:left;display:flex;flex-direction:column;gap:6px;font:500 13px Inter}
+.op[aria-checked=true]{border-color:var(--acc)}
+.op b{display:flex;align-items:center;gap:6px;height:28px;padding:0 6px 4px;font-weight:500;box-sizing:border-box}
+.op b i{font-style:normal;font-weight:400;color:var(--sub)}
+.op b .ck{margin-left:auto}
+.ck{width:16px;height:16px;flex:none;border-radius:999px;background:var(--acc);color:var(--on);display:inline-flex;align-items:center;justify-content:center}
+.mw{display:flex;gap:8px;box-sizing:border-box;padding:14px 8px 8px;border-radius:9px;border:1px solid var(--div);background:radial-gradient(var(--b) 1.4px,transparent 1.8px) 5px 3px/4px 4px no-repeat,radial-gradient(var(--b) 1.4px,transparent 1.8px) 10px 3px/4px 4px no-repeat,radial-gradient(var(--b) 1.4px,transparent 1.8px) 15px 3px/4px 4px no-repeat,var(--s)}
+.mw i{width:26%;background:linear-gradient(var(--a),var(--a)) 0 2px/100% 3px no-repeat,linear-gradient(var(--b),var(--b)) 0 9px/90% 3px no-repeat,linear-gradient(var(--b),var(--b)) 0 16px/90% 3px no-repeat}
+.mw u{flex:1;position:relative;border-radius:6px;background:linear-gradient(var(--b),var(--b)) 6px 5px/45% 3px no-repeat,linear-gradient(var(--b),var(--b)) 6px 12px/80% 3px no-repeat,var(--p)}
+.mw s{position:absolute;left:6px;bottom:5px;width:30%;height:5px;border-radius:9px;background:var(--a)}
+.lg{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px}
+.lr{display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border:1.5px solid transparent;border-radius:12px;font-size:14px}
+.lr[aria-checked=true]{border-color:var(--acc)}
+.lr span{font-size:13px;color:var(--sub)}.lr em{font-style:normal;font-size:11px;color:var(--sub);margin-left:auto}
+.sw{display:flex;gap:16px}
+.sw button{display:flex;align-items:center;gap:8px;height:40px;padding:0 14px 0 8px;border:1.5px solid transparent;border-radius:999px;background:none;color:var(--tx);font:500 14px Inter}
+.sw button[aria-checked=true]{border-color:var(--acc)}
+.sw button>span{width:24px;height:24px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;color:#020617}
+.nv{display:flex;flex-direction:column;gap:2px}
+.nv hr{border:0;border-top:1px solid var(--div);margin:8px 10px}
+</style>
+</helmet>
+<div class="win" style="--pane:#091224;--card:#101f3d;--body:#0c172e;--track:#071021;--el:#1c3664;--rim:#9bcdff2b;--div:#9bcdff16;--hov:#9bcdff0d;--tx:#f0f7ff;--sub:#879ab8;--nav:#c6deff;--acc:#b197ff;--accs:#b197ff2e;--on:#020617;--scrim:rgba(4,8,18,0.93);height:900px">
+<div style="padding:40px 48px;display:flex;flex-direction:column;gap:24px;height:100%;box-sizing:border-box"><div><h1 style="margin:0;font-size:24px;font-weight:600">Settings · six calmer ideas</h1><p class="lead">Same Appearance page in each. Shared rules: two surface levels at most, one rim weight, hairlines instead of boxes, 8-pt spacing, one selection mark (accent outline + check), a calm flat scrim.</p></div><div role="radiogroup" aria-label="Concepts" style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px"><article role="radio" aria-checked="false" style="box-sizing:border-box;padding:24px;border-radius:18px;background:var(--card);border:1px solid var(--rim);display:flex;flex-direction:column;gap:8px"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:13px;color:var(--sub)">1</span><h2 style="margin:0;font-size:17px;font-weight:600">Calm sheet</h2></div><p style="margin:0;font-size:12px;color:var(--sub)">SettingsIdea1-CalmSheet.dc.html</p><p style="margin:8px 0 8px;font-size:14px;line-height:1.5">One centred 960 × 720 surface, radius 24. Quiet text list on the left, sections split by hairlines.</p><p style="margin:0;padding-top:16px;border-top:1px solid var(--div);font-size:13px;line-height:1.5"><b style="display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);font-weight:600;margin-bottom:4px">Pro</b>The fewest parts: one surface, no icons, no boxes. Very quiet.</p><p style="margin:8px 0 0;font-size:13px;line-height:1.5"><b style="display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);font-weight:600;margin-bottom:4px">Con</b>Text-only nav is slower to scan than icons; still a modal over the library.</p></article><article role="radio" aria-checked="false" style="box-sizing:border-box;padding:24px;border-radius:18px;background:var(--card);border:1px solid var(--rim);display:flex;flex-direction:column;gap:8px"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:13px;color:var(--sub)">2</span><h2 style="margin:0;font-size:17px;font-weight:600">Twin cards</h2></div><p style="margin:0;font-size:12px;color:var(--sub)">SettingsIdea2-TwinCards.dc.html</p><p style="margin:8px 0 8px;font-size:14px;line-height:1.5">A nav card and a content card side by side, 12 px apart: the main window’s sidebar and content language.</p><p style="margin:0;padding-top:16px;border-top:1px solid var(--div);font-size:13px;line-height:1.5"><b style="display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);font-weight:600;margin-bottom:4px">Pro</b>Most consistent: same nav rows, same cards, same search. Reuses kit parts as they are.</p><p style="margin:8px 0 0;font-size:13px;line-height:1.5"><b style="display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);font-weight:600;margin-bottom:4px">Con</b>Two cards over a dimmed app is still an overlay; content is 768 px wide.</p></article><article role="radio" aria-checked="false" style="box-sizing:border-box;padding:24px;border-radius:18px;background:var(--card);border:1px solid var(--rim);display:flex;flex-direction:column;gap:8px"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:13px;color:var(--sub)">3</span><h2 style="margin:0;font-size:17px;font-weight:600">Top tabs</h2></div><p style="margin:0;font-size:12px;color:var(--sub)">SettingsIdea3-TopTabs.dc.html</p><p style="margin:8px 0 8px;font-size:14px;line-height:1.5">A compact 760 px panel. Search on top, categories as a segmented tab row, one airy column.</p><p style="margin:0;padding-top:16px;border-top:1px solid var(--div);font-size:13px;line-height:1.5"><b style="display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);font-weight:600;margin-bottom:4px">Pro</b>Smallest footprint; every page one click away without a side column.</p><p style="margin:8px 0 0;font-size:13px;line-height:1.5"><b style="display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);font-weight:600;margin-bottom:4px">Con</b>Nine tabs fill the row; a tenth page will not fit, and the header eats height.</p></article><article role="radio" aria-checked="true" style="box-sizing:border-box;padding:24px;border-radius:18px;background:var(--card);border:1.5px solid var(--acc);display:flex;flex-direction:column;gap:8px"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:13px;color:var(--sub)">4</span><h2 style="margin:0;font-size:17px;font-weight:600">Full view</h2><span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:var(--acc)">Recommended<span class="ck" aria-hidden="true"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" style="stroke-width:3"><path d="m5 12 5 5 9-10"/></svg></span></span></div><p style="margin:0;font-size:12px;color:var(--sub)">SettingsIdea4-FullView.dc.html</p><p style="margin:8px 0 8px;font-size:14px;line-height:1.5">Settings replaces the content card. The sidebar stays, no overlay, a centred 704 px column.</p><p style="margin:0;padding-top:16px;border-top:1px solid var(--div);font-size:13px;line-height:1.5"><b style="display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);font-weight:600;margin-bottom:4px">Pro</b>Calmest and roomiest: nothing behind it, no scrim, shows the most. Like the reference.</p><p style="margin:8px 0 0;font-size:13px;line-height:1.5"><b style="display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);font-weight:600;margin-bottom:4px">Con</b>Two navigation columns side by side; leaving Settings is a sidebar click, not Esc.</p></article><article role="radio" aria-checked="false" style="box-sizing:border-box;padding:24px;border-radius:18px;background:var(--card);border:1px solid var(--rim);display:flex;flex-direction:column;gap:8px"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:13px;color:var(--sub)">5</span><h2 style="margin:0;font-size:17px;font-weight:600">Spotlight</h2></div><p style="margin:0;font-size:12px;color:var(--sub)">SettingsIdea5-Spotlight.dc.html</p><p style="margin:8px 0 8px;font-size:14px;line-height:1.5">Opens as a big search over 8 category tiles; a tile slides to its page with a back arrow.</p><p style="margin:0;padding-top:16px;border-top:1px solid var(--div);font-size:13px;line-height:1.5"><b style="display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);font-weight:600;margin-bottom:4px">Pro</b>Search-first and friendly; the home doubles as an overview of what can be set.</p><p style="margin:8px 0 0;font-size:13px;line-height:1.5"><b style="display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);font-weight:600;margin-bottom:4px">Con</b>One extra step to reach any page; two states to design and test.</p></article><article role="radio" aria-checked="false" style="box-sizing:border-box;padding:24px;border-radius:18px;background:var(--card);border:1px solid var(--rim);display:flex;flex-direction:column;gap:8px"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:13px;color:var(--sub)">6</span><h2 style="margin:0;font-size:17px;font-weight:600">Twin cards · Daylight</h2></div><p style="margin:0;font-size:12px;color:var(--sub)">SettingsIdea2-TwinCards-Daylight.dc.html</p><p style="margin:8px 0 8px;font-size:14px;line-height:1.5">Idea 2 in the Daylight theme, to check that the same structure stays calm in light mode.</p><p style="margin:0;padding-top:16px;border-top:1px solid var(--div);font-size:13px;line-height:1.5"><b style="display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);font-weight:600;margin-bottom:4px">Pro</b>White cards on a pale pane read exactly like the app; light previews keep their edge.</p><p style="margin:8px 0 0;font-size:13px;line-height:1.5"><b style="display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);font-weight:600;margin-bottom:4px">Con</b>A light scrim is a weaker “this is on top” cue than the dark one.</p></article></div><div style="display:flex;gap:16px;align-items:baseline;padding-top:8px"><b style="flex:none;width:180px;font-size:15px;font-weight:600">Recommendation: 4</b><p style="margin:0;font-size:14px;line-height:1.6;color:var(--sub)">Full view is the calmest: no layer, no scrim, no rim over rim, and the most room, so the page reads like the OpenCircle reference. It is also the lightest to build: one more page in the content card, no modal layer or focus trap. If Settings must float over the library, take 2 (Twin cards).</p></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

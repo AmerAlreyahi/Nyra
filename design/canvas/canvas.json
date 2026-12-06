@@ -427,6 +427,70 @@
 "h": 900,
 "title": "About",
 "page": "settings"
+},
+"SettingsIdeasCompare.dc.html": {
+"x": 0,
+"y": -2900,
+"w": 1440,
+"h": 900,
+"title": "All concepts compared",
+"page": "settings"
+},
+"SettingsIdea1-CalmSheet.dc.html": {
+"x": 1520,
+"y": -2900,
+"w": 1440,
+"h": 900,
+"title": "1 \u00b7 Calm sheet",
+"page": "settings"
+},
+"SettingsIdea2-TwinCards.dc.html": {
+"x": 3040,
+"y": -2900,
+"w": 1440,
+"h": 900,
+"title": "2 \u00b7 Twin cards",
+"page": "settings"
+},
+"SettingsIdea2-TwinCards-Daylight.dc.html": {
+"x": 4560,
+"y": -2900,
+"w": 1440,
+"h": 900,
+"title": "2 \u00b7 Twin cards (Daylight)",
+"page": "settings"
+},
+"SettingsIdea3-TopTabs.dc.html": {
+"x": 0,
+"y": -1600,
+"w": 1440,
+"h": 900,
+"title": "3 \u00b7 Top tabs",
+"page": "settings"
+},
+"SettingsIdea4-FullView.dc.html": {
+"x": 1520,
+"y": -1600,
+"w": 1440,
+"h": 900,
+"title": "4 \u00b7 Full view (recommended)",
+"page": "settings"
+},
+"SettingsIdea5-Spotlight-Home.dc.html": {
+"x": 3040,
+"y": -1600,
+"w": 1440,
+"h": 900,
+"title": "5 \u00b7 Spotlight (first screen)",
+"page": "settings"
+},
+"SettingsIdea5-Spotlight.dc.html": {
+"x": 4560,
+"y": -1600,
+"w": 1440,
+"h": 900,
+"title": "5 \u00b7 Spotlight (Appearance)",
+"page": "settings"
 }
 },
 "order": [
@@ -479,7 +543,15 @@
 "SettingsModal-Player.dc.html",
 "SettingsModal-Privacy.dc.html",
 "SettingsModal-Shortcuts.dc.html",
-"SettingsModal-About.dc.html"
+"SettingsModal-About.dc.html",
+"SettingsIdeasCompare.dc.html",
+"SettingsIdea1-CalmSheet.dc.html",
+"SettingsIdea2-TwinCards.dc.html",
+"SettingsIdea2-TwinCards-Daylight.dc.html",
+"SettingsIdea3-TopTabs.dc.html",
+"SettingsIdea4-FullView.dc.html",
+"SettingsIdea5-Spotlight-Home.dc.html",
+"SettingsIdea5-Spotlight.dc.html"
 ],
 "notes": {
 "t1": {
@@ -573,7 +645,15 @@
 "st": {
 "x": 0,
 "y": -300,
-"text": "Settings: floating panel over the app (Ctrl+,)",
+"text": "First attempt (not approved)",
+"kind": "title1",
+"maxW": 5920,
+"page": "settings"
+},
+"si": {
+"x": 0,
+"y": -3200,
+"text": "New Settings concepts: pick one",
 "kind": "title1",
 "maxW": 5920,
 "page": "settings"
