@@ -3,4 +3,7 @@
 //!
 //! - [`console::attach_parent`]: a Windows release build is a GUI program (no console window on a
 //!   double-click); started from a terminal it writes its `--version` / `PERF` lines there.
+//! - [`monitors`]: the monitors' work areas before the window exists, for
+//!   `lucidra_core::placement`.
 pub mod console;
+pub mod monitors;

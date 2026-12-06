@@ -10,6 +10,7 @@ use iced::event::{self, Event};
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::Id;
 use iced::{Point, Size, Subscription, Task, mouse, window};
+use lucidra_core::placement::{self, Monitor};
 use lucidra_core::settings::{self, Density, Found, Saver, Settings, ThemeMode};
 use lucidra_kit::themes::{self, Theme};
 
@@ -212,18 +213,19 @@ impl State {
         (state, iced::system::theme().map(Message::OsTheme))
     }
 
-    /// The window to open for `settings`: the remembered size, place and maximised state.
-    pub fn window_settings(settings: &Settings) -> window::Settings {
-        let w = &settings.window;
-        let (width, height) = w.size();
+    /// The window to open for `settings` on `monitors` (`lucidra_platform::monitors`): the
+    /// remembered size, place and maximised state, pulled back onto a screen when it is not
+    /// fully on one (`lucidra_core::placement`).
+    pub fn window_settings(settings: &Settings, monitors: &[Monitor]) -> window::Settings {
+        let at = placement::place(&settings.window, monitors);
         window::Settings {
-            size: Size::new(width, height),
+            size: Size::new(at.width, at.height),
             min_size: Some(Size::new(settings::Window::MIN.0, settings::Window::MIN.1)),
-            position: match w.position() {
-                Some((x, y)) => window::Position::Specific(Point::new(x as f32, y as f32)),
+            position: match at.at {
+                Some((x, y)) => window::Position::Specific(Point::new(x, y)),
                 None => window::Position::Centered,
             },
-            maximized: w.maximized,
+            maximized: at.maximized,
             // native decorations: OS snap layouts (Windows), server-side decorations (Wayland)
             decorations: true,
             exit_on_close_request: false,
@@ -823,6 +825,28 @@ mod tests {
         assert_eq!(
             s.settings.window.x, None,
             "a maximised window's place is not its own"
+        );
+    }
+
+    #[test]
+    fn the_window_opens_on_a_screen_even_when_it_was_saved_off_one() {
+        use lucidra_core::placement::Rect;
+        let mut settings = Settings::default();
+        (settings.window.x, settings.window.y) = (Some(722), Some(100));
+        (settings.window.width, settings.window.height) = (1440.0, 900.0);
+        let hd = Monitor {
+            work: Rect::new(0.0, 0.0, 1920.0, 1032.0),
+            primary: true,
+        };
+        let w = State::window_settings(&settings, &[hd]);
+        assert!(
+            matches!(w.position, window::Position::Specific(p) if p == Point::new(480.0, 100.0))
+        );
+        assert_eq!(w.size, Size::new(1440.0, 900.0));
+        // the platform knows no monitors: as saved
+        let w = State::window_settings(&settings, &[]);
+        assert!(
+            matches!(w.position, window::Position::Specific(p) if p == Point::new(722.0, 100.0))
         );
     }
 

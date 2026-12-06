@@ -15,7 +15,7 @@ pub fn run(options: Options) -> iced::Result {
     // the bundled faces (Inter, Noto Sans Arabic, JetBrains Mono, the icons) into iced's font system
     lucidra_kit::text::load();
     let start = app::load(&options);
-    let window = State::window_settings(&start.settings);
+    let window = State::window_settings(&start.settings, &lucidra_platform::monitors::work_areas());
     let boot_options = options.clone();
     let boot = move || State::start(start.clone(), &boot_options);
     iced::application(boot, State::update, view::view)
