@@ -1,0 +1,10 @@
+[package]
+name = "lucidra-kit"
+version.workspace = true
+edition.workspace = true
+# Ported from OpenCircle (MIT, LICENSES/MIT-OpenCircle.txt); Lucidra's changes GPL-3.0-or-later.
+license = "GPL-3.0-or-later AND MIT"
+rust-version.workspace = true
+publish = false
+
+[dependencies]

@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! PLAN.md §3: the crate dependency direction, checked from `cargo metadata`.
+use std::collections::{BTreeMap, BTreeSet};
+use std::process::Command;
+
+/// Which Lucidra crates each Lucidra crate may depend on (normal deps).
+fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
+    BTreeMap::from([
+        (
+            "lucidra-app",
+            &[
+                "lucidra-kit",
+                "lucidra-core",
+                "lucidra-media",
+                "lucidra-player",
+                "lucidra-library",
+                "lucidra-platform",
+                "lucidra-sources",
+                "lucidra-ext",
+            ][..],
+        ),
+        ("lucidra-kit", &[][..]),
+        ("lucidra-core", &[][..]),
+        ("lucidra-media", &["lucidra-core"][..]),
+        ("lucidra-player", &["lucidra-core"][..]),
+        ("lucidra-library", &["lucidra-core", "lucidra-media"][..]),
+        ("lucidra-platform", &["lucidra-core"][..]),
+        ("lucidra-sources", &["lucidra-core"][..]),
+        ("lucidra-ext", &["lucidra-core"][..]),
+    ])
+}
+
+/// Only these crates may depend on iced (PLAN.md §3).
+const MAY_USE_ICED: &[&str] = &["lucidra-app", "lucidra-kit"];
+
+#[test]
+fn crates_depend_only_downwards() {
+    let out = Command::new(env!("CARGO"))
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--offline",
+        ])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("cargo metadata runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let meta: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let allowed = allowed();
+    let mut seen = BTreeSet::new();
+    let mut wrong = Vec::new();
+    for pkg in meta["packages"].as_array().unwrap() {
+        let name = pkg["name"].as_str().unwrap();
+        let Some(ok) = allowed.get(name) else {
+            wrong.push(format!(
+                "{name}: not in the allowed map (add it to PLAN.md §3 first)"
+            ));
+            continue;
+        };
+        seen.insert(name);
+        for dep in pkg["dependencies"].as_array().unwrap() {
+            let dep_name = dep["name"].as_str().unwrap();
+            let normal = dep["kind"].is_null();
+            if dep_name.starts_with("lucidra-") && normal && !ok.contains(&dep_name) {
+                wrong.push(format!("{name} -> {dep_name}"));
+            }
+            if dep_name.starts_with("iced") && !MAY_USE_ICED.contains(&name) {
+                wrong.push(format!(
+                    "{name} -> {dep_name} (only app and kit may use iced)"
+                ));
+            }
+        }
+    }
+    assert_eq!(seen.len(), allowed.len(), "every crate in the map exists");
+    assert!(
+        wrong.is_empty(),
+        "dependency direction broken:\n{}",
+        wrong.join("\n")
+    );
+}

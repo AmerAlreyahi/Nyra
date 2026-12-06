@@ -1,0 +1,25 @@
+[package]
+name = "lucidra-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+default-run = "lucidra"
+
+[[bin]]
+name = "lucidra"
+path = "src/main.rs"
+
+[dependencies]
+lucidra-core = { path = "../lucidra-core" }
+lucidra-kit = { path = "../lucidra-kit" }
+lucidra-media = { path = "../lucidra-media" }
+lucidra-player = { path = "../lucidra-player" }
+lucidra-library = { path = "../lucidra-library" }
+lucidra-platform = { path = "../lucidra-platform" }
+lucidra-sources = { path = "../lucidra-sources" }
+lucidra-ext = { path = "../lucidra-ext" }
+
+[dev-dependencies]
+serde_json = "1"
