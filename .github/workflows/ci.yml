@@ -10,11 +10,19 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
 
+# Actions are pinned by commit SHA (sdlc-kit releases-ci); the tag is in the comment.
+# Linux system libraries for building the iced/wgpu stack (windowing, fonts) are installed by the
+# same step in every Linux job.
+
 jobs:
+  # The gate (sdlc.json `gate`) on every OS. Never report "done" while one of these is red.
   gate:
     name: gate (${{ matrix.os }})
     strategy:
@@ -23,11 +31,14 @@ jobs:
         os: [windows-latest, ubuntu-latest, ubuntu-22.04, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Linux system libraries (windowing, fonts)
         if: runner.os == 'Linux'
         run: |
@@ -48,8 +59,161 @@ jobs:
           LUCIDRA_GOLDEN_OUT: ${{ github.workspace }}/golden-out
       - name: Upload golden diffs on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: golden-diffs-${{ matrix.os }}
           path: golden-out/
           if-no-files-found: ignore
+
+  # Licences (GPL-3.0-compatible only), RustSec advisories (replaces cargo-audit), duplicate
+  # versions (warn) and sources (crates.io only). Policy: deny.toml.
+  deny:
+    name: deny (${{ matrix.checks }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        checks: [advisories, "licenses bans sources"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          command: check ${{ matrix.checks }}
+
+  # The oldest Rust that must build Lucidra: `rust-version` in the workspace Cargo.toml (one
+  # source of truth; this job reads it).
+  msrv:
+    name: msrv
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Read rust-version
+        id: msrv
+        run: |
+          v=$(sed -n 's/^rust-version *= *"\(.*\)"/\1/p' Cargo.toml | head -n1)
+          test -n "$v" || { echo "rust-version missing in Cargo.toml"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "MSRV: $v"
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Linux system libraries (windowing, fonts)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libvulkan-dev libfontconfig1-dev
+      - name: cargo check on the MSRV
+        # rust-toolchain.toml says stable; the explicit +toolchain overrides it.
+        run: cargo +${{ steps.msrv.outputs.version }} check --workspace --all-targets --locked
+
+  # Spelling in code, docs and comments. Config (exclusions: goldens, binaries, Arabic): _typos.toml.
+  typos:
+    name: typos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
+
+  # Installable test builds of `lucidra` on every push and PR (AGENTS.md: "drop it for me to
+  # install"). Unsigned, not a release: no tags, no publishing. Download: Actions → this run →
+  # Artifacts (kept 14 days). How to run each: README-run.txt inside.
+  app-build:
+    name: app-build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            bin: lucidra.exe
+          # 22.04's older glibc (2.35) lets the binary run on more Linux distributions.
+          - name: linux-x64
+            os: ubuntu-22.04
+            bin: lucidra
+          - name: macos-arm64
+            os: macos-latest
+            bin: lucidra
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: release
+      - name: Linux system libraries (windowing, fonts)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libvulkan-dev libfontconfig1-dev
+      - name: Build lucidra (release)
+        run: cargo build --release --locked -p lucidra-app --bin lucidra
+      - name: Stage files
+        shell: bash
+        run: |
+          d="dist/lucidra-${{ matrix.name }}"
+          mkdir -p "$d/LICENSES"
+          cp "target/release/${{ matrix.bin }}" "$d/"
+          cp LICENSE "$d/LICENSE.txt"
+          cp LICENSES/* "$d/LICENSES/"
+          sha=$(git rev-parse --short HEAD)
+          {
+            echo "Lucidra test build ${{ matrix.name }}, commit $sha (branch ${{ github.ref_name }}), built $(date -u +%Y-%m-%d)."
+            echo "Unsigned and not a release: for testing only. Licence: GPL-3.0-or-later (LICENSE.txt);"
+            echo "bundled assets keep their own licences (LICENSES/)."
+            echo
+            case "${{ matrix.name }}" in
+              windows-x64)
+                echo "Run: unzip, double-click lucidra.exe."
+                echo "SmartScreen may say 'Windows protected your PC' (unsigned build):"
+                echo "click 'More info' -> 'Run anyway'." ;;
+              linux-x64)
+                echo "Run: tar -xzf lucidra-linux-x64.tar.gz && ./lucidra-linux-x64/lucidra"
+                echo "Needs glibc 2.35+ (Ubuntu 22.04 or newer) and a desktop with Vulkan or OpenGL drivers"
+                echo "(Mesa or the vendor driver), libxkbcommon, libwayland-client or libX11/libXcursor/"
+                echo "libXi/libXrandr, and fontconfig: present on any normal desktop install."
+                echo "Ubuntu/Debian if something is missing:"
+                echo "  sudo apt install libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libvulkan1 mesa-vulkan-drivers libfontconfig1"
+                echo
+                echo "Shared libraries the binary links directly (ldd at build time):"
+                ldd "$d/lucidra" | sed 's/^/  /' ;;
+              macos-arm64)
+                echo "Run (Apple silicon): unzip lucidra-macos-arm64.zip, then in Terminal:"
+                echo "  ./lucidra-macos-arm64/lucidra"
+                echo "Gatekeeper blocks unsigned downloads the first time: open System Settings ->"
+                echo "Privacy & Security -> 'lucidra was blocked' -> 'Open Anyway', then run it again."
+                echo "Or, in Terminal: xattr -dr com.apple.quarantine lucidra-macos-arm64" ;;
+            esac
+          } > "$d/README-run.txt"
+          ls -l "$d"
+      # Linux and macOS are archived here so the executable bit survives (artifact zips drop it);
+      # the Windows folder is uploaded as-is, so it downloads as lucidra-windows-x64.zip.
+      - name: Collect the upload
+        shell: bash
+        run: |
+          mkdir -p dist/upload
+          case "${{ runner.os }}" in
+            Windows) cp -r dist/lucidra-windows-x64/. dist/upload/ ;;
+            Linux) tar -C dist -czf dist/upload/lucidra-linux-x64.tar.gz lucidra-linux-x64 ;;
+            macOS) (cd dist && zip -qry upload/lucidra-macos-arm64.zip lucidra-macos-arm64) ;;
+          esac
+          ls -l dist/upload
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lucidra-${{ matrix.name }}
+          path: dist/upload/
+          if-no-files-found: error
+          retention-days: 14

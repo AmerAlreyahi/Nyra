@@ -1,0 +1,74 @@
+# cargo-deny policy (CI job `deny`; run locally with `cargo deny check`).
+# Lucidra is GPL-3.0-or-later: every dependency must be GPL-3.0-compatible, come from crates.io and
+# carry no open RustSec advisory. Add an exception only with a comment saying why and until when.
+
+[graph]
+# Check what every target platform would build (Windows, Linux, macOS), all features (the kit's
+# `testing` feature too), dev-dependencies included.
+all-features = true
+
+[advisories]
+# RustSec database (covers what `cargo audit` checks; no separate cargo-audit job).
+# Vulnerabilities always fail. Unmaintained / unsound notices fail for crates we pick directly and
+# for transitive ones too; ignore one only with a reason below.
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+# Every entry below comes in through iced 0.14 (ADR 0001), not through a crate Lucidra picks. None is
+# a vulnerability. Revisit each when iced moves past 0.14 (`cargo deny check advisories` tells which
+# ones are no longer needed: an unused ignore is reported).
+ignore = [
+    # { id = "RUSTSEC-YYYY-NNNN", reason = "why it does not apply / what replaces it, revisit when" },
+    { id = "RUSTSEC-2024-0436", reason = "paste (unmaintained, proc-macro, build time only) via wgpu-hal -> metal; no runtime code" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained, via cosmic-text/fontdb (iced text); parses our bundled fonts and system fonts; no fix upstream yet" },
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz unmaintained, via resvg/usvg (iced SVG + tiny-skia); our own SVG icons only" },
+    { id = "RUSTSEC-2026-0253", reason = "lru < 0.18.2 unsound only if a key's Drop panics during pop(); iced_wgpu -> cryoglyph pins lru 0.16 and its glyph keys have trivial Drop" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained (merged into zbus 6), via iced_winit -> mundy -> zbus 5 (Linux theme detection over D-Bus)" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained (merged into zbus 6), same path as RUSTSEC-2026-0370" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained (merged into zbus 6), same path as RUSTSEC-2026-0370" },
+]
+
+[licenses]
+# GPL-3.0-or-later compatible licences only (PLAN.md §0, AGENTS.md rule 9).
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "BSL-1.0",
+    "CC0-1.0",
+    "0BSD",
+    "Unlicense",
+    # LGPL is fine for a GPL-3.0 program (static or dynamic); listed for future system-library bindings.
+    "LGPL-2.1-or-later",
+    "LGPL-3.0-or-later",
+    "GPL-2.0-or-later",
+    "GPL-3.0-or-later",
+    # Fonts are assets (LICENSES/OFL-*.txt); listed for font crates such as bundled Noto/Inter.
+    "OFL-1.1",
+]
+confidence-threshold = 0.93
+# The allow list is policy, not an inventory: a licence nobody uses today is not an error.
+unused-allowed-license = "allow"
+# Lucidra's own crates (publish = false) are GPL-3.0-or-later (kit: "AND MIT"); not re-checked here.
+private = { ignore = true }
+
+[bans]
+# Two versions of one crate cost size and build time: shown as warnings, fixed when cheap.
+multiple-versions = "warn"
+wildcards = "deny"
+# Path dependencies between Lucidra's own crates have no version, by design.
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

@@ -1,0 +1,31 @@
+# Spell check (CI job `typos`; locally: `typos`). Add a word here only when it is a real term,
+# never to hide a typo.
+
+[files]
+extend-exclude = [
+    "*.png", "*.jpg", "*.svg", "*.ttf", "*.otf", "*.woff2", "*.ico", "*.lock",
+    "LICENSES/",
+    # Arabic UI strings and Arabic test text: not English.
+    "crates/lucidra-app/src/i18n/ar.rs",
+    # Golden snapshots and rendered screens (binary or generated).
+    "**/tests/fixtures/",
+    "design/screens/",
+    "design/canvas/",
+]
+
+[default]
+extend-ignore-re = [
+    # Unicode escapes and code points for icon glyphs: '\u{e0ba}', U+E0BA
+    "\\\\u\\{[0-9a-fA-F]+\\}",
+    "U\\+[0-9A-Fa-f]{4,6}",
+    # ffmpeg filter options (noise=alls=18)
+    "alls=",
+]
+
+[default.extend-words]
+# "PNGs" splits into PN + Gs
+PN = "PN"
+# level of detail
+LOD = "LOD"
+# image row coordinate (ix, iy)
+iy = "iy"
