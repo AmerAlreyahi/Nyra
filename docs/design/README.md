@@ -280,6 +280,21 @@ in-between values.
 | `DRAWER` | 18 | Drawers |
 | `FULL` | 999 | Round: icon buttons (34 px), scrubber handle, dots |
 
+#### Corners: no sharp edges
+
+Owner rule (2026-12-06): every visible element has rounded corners. Nothing square, anywhere.
+
+- **Media:** the main photo or video in the viewer and player 16, inset from the window by the
+  12 px gutter so its corner and the window's 16 px corner never meet (the stage shows as a calm
+  frame around it); zen mode too. Tiles and thumbnails 8–10; small thumbnails (≤ 48 px) 6.
+- **Bars and tracks** (scrubber, progress, storage bar, sliders) are pills (`FULL`); segments
+  inside a stacked bar keep a small radius of their own.
+- **Bands become floating cards:** no full-width strip touches a window edge. The viewer/player
+  title band, bottom bars and now-playing bars float as cards (14–18) inset by the 12 px gutter;
+  banners 12; list rows with a fill 8.
+- Menus, popovers, tooltips, toasts, inputs, chips and buttons keep 8–12, or `FULL` for pills.
+  Still 1 px rims and no shadows.
+
 ### 4.5 Sizes (kit)
 
 | Token | Value | Use |
