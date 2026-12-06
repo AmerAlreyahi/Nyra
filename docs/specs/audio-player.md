@@ -111,8 +111,7 @@ the bar and Settings › Player mirror per the component specs (progress and tra
 |---|---|---|
 | Kit render: a Player window with its own "← Now playing" title bar, no sidebar | The shell's title bar and sidebar stay; the two cards replace the content card | The owner's task puts Now playing on the Music route of the one window; canvas `NowPlaying.dc.html` shows it with the sidebar |
 | Canvas `NowPlaying`: remaining time under the rail, album in accent + year, header "album · N tracks · M min", "Clear queue" footer, ▶ on the current row | **Matched** (review fidelity round): scrubber `stacked` form (`1:12 … −2:06` under the rail), byline `Artist · Album · Year`, header summary, Clear queue button, drawn ▶ | — |
-| Canvas `NowPlaying`: waveform | The plain rail | The kit component's open question 1 (`now_playing.md`); a waveform needs decoded audio peaks — a later PR |
-| Canvas `NowPlaying`: format line (FLAC 24-bit · 96 kHz · Gapless · ReplayGain −6.2 dB) | Not shown | Not in the lead's fidelity list; needs the ReplayGain value read from mpv — a later PR |
+| Canvas `NowPlaying`: waveform (420 × 40, 84 bars) and the format line (`FLAC 24-bit · 96 kHz · ● Gapless · ReplayGain album −6.2 dB`) | **Matched**: kit `waveform` (peaks from symphonia, lazily for the current + next track), the format line from the tags and Settings › Player | Opus has no symphonia decoder: its waveform stays flat (shortest bars); the format line shows only what is known (no gain tag: no ReplayGain part; gapless off: no Gapless part) |
 | Canvas `NowPlaying`: no volume / favourite row, rows without art, 40 px rows, current title bold in `text` | Kit render: volume + favourite row, rows with 40 px art and artist (52 px), current title in `accent` | The kit component (`now_playing.md`, approved in review PR 1) for these; the lead's list did not include them |
 | Canvas `NowPlaying`: "Save as playlist" | Not shown | Saved playlists are out of scope (next PRs) |
 | Kit render: queue `⋯` menu | Removed | Not in the canvas; play next / remove are keys (Shift+Enter, Del), clear is the footer button |
@@ -134,7 +133,7 @@ the bar and Settings › Player mirror per the component specs (progress and tra
 | AC-AUDIO-3 | `queue::tests::ac_audio_3_*` (next/previous, repeat, shuffle); app `ac_audio_3_*` (load + gapless link, restart after 3 s, skip interval); `app::tests::the_shell_keys_map_to_their_messages` |
 | AC-AUDIO-4 | `tests/engine.rs` `ac_audio_4_plays_two_tracks_gaplessly_*` (real mpv, `ao=null`) |
 | AC-AUDIO-5 | `tests/tags.rs` `ac_audio_5_*` (generated tagged WAV with embedded PNG, folder covers, ffmpeg formats); `lucidra-media` `cover::tests::ac_audio_5_*` |
-| AC-AUDIO-6 | goldens `shell-now-playing-*`, `shell-now-playing-empty-*` (`tests/shell.rs`) |
+| AC-AUDIO-6 | goldens `shell-now-playing-*`, `shell-now-playing-empty-*` (`tests/shell.rs`); media `waveform::tests::ac_audio_6_*`; app `ac_audio_6_waveforms_for_current_and_next_only_cancelled_on_change`; tags `ac_audio_6_replaygain_values_parse_and_junk_does_not`, codec names in `tests/tags.rs` |
 | AC-AUDIO-7 | goldens `shell-dock-*`; kit gallery `now_playing_dock` |
 | AC-AUDIO-8 | core `settings::tests::ac_audio_8_*`; app `ac_audio_8_*` (place restored, settings reach the engine); golden `shell-settings-player-*`; settings search entries |
 | AC-AUDIO-9 | `tests/engine.rs` `ac_audio_9_no_position_events_while_paused`, `ac_audio_9_after_stop_the_thread_blocks_and_the_idle_drop_comes`; app `ac_audio_9_an_idle_engine_is_dropped_*`, `ac_audio_9_an_idle_timeout_while_playing_is_ignored`, `ac_audio_9_ten_thousand_files_cost_the_ui_thread_little`; kit `only_the_rows_on_screen_are_built`; `docs/perf.md` |

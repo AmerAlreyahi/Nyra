@@ -41,6 +41,10 @@ D. In a terminal: `lucidra --self-test-audio <a song>` plays it silently and exi
    Settings › Player › Gapless playback off: a short gap appears at the next change.
 8. **ReplayGain**: with a loud and a quiet album tagged with ReplayGain, Album (default) evens them
    out; Off makes the difference audible; Track evens each song.
+8a. **Waveform and format line**: on the Music page the progress is a waveform (a moment after a
+    track starts; flat for Opus files); the played part is purple; click and drag on it seek.
+    Under the controls: e.g. `FLAC 24-bit · 96 kHz · ● Gapless · ReplayGain album −6.2 dB`
+    (Gapless only when on; ReplayGain only when the file has the tag and the setting is not Off).
 8b. **The very end of an album**: play the last track of an album (repeat off) and listen to its
     final second: it must play out to silence, not stop short (a cut tail would be ~0.3–0.5 s).
     Also: let a track with a missing next file (delete the next file while the first plays) run

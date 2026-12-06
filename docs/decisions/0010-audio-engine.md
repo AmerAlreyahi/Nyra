@@ -142,3 +142,11 @@ needs libmpv headers and an import library just to run clippy and the unit tests
   `LICENSES/LGPL-2.1-FFmpeg.txt` and `NOTICE-libmpv.txt` (the exact build: shinchiro tag + asset +
   sha256, or Homebrew mpv/ffmpeg/dylibbundler versions, or the Ubuntu package) with a written
   offer for the corresponding source. `MPV_WIN_SHA256` is pinned.
+- **Waveform (owner: everything exactly like the design).** Now playing draws the canvas
+  waveform. Peaks are decoded with `symphonia` 0.5 (MPL-2.0; pure Rust; no default features:
+  FLAC, MP3, Ogg Vorbis, AAC/ALAC in MP4, WAV) on a worker thread, only while Now playing is
+  on screen, for the current and the preloaded next track (other jobs cancelled), reduced to
+  84 bars, 8 kept. mpv is not used for it: its client API gives no decoded samples without a
+  second audio-only instance writing PCM somewhere, which costs more. Measured: 0.26–0.40 s to
+  the first waveform of a 4-minute file, 0.16–0.34 s of CPU, ~4 MB peak, +1.69 MB binary
+  (`docs/perf.md`). Opus (no symphonia decoder) stays flat.

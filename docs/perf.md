@@ -115,6 +115,27 @@ then Settings, then pause).
 | Event-thread wake-ups in 1 s after `stop()` | spinning (`mpv_wait_event(0)` loop, ~40 % of a core per the breaker) | ≤ 3 | — | — | `ac_audio_9_after_stop_the_thread_blocks_and_the_idle_drop_comes` |
 | Largest cover decoded | 8192² (8000² PNG: ~490 MB peak) | 4096², ≤ 96 MB, ≤ 24 MB encoded | — | — | `cover::MAX_*` |
 
+### Waveform and format line (2026-12-06)
+
+Cloud container, CPU only, release (`cargo run --release -p lucidra-media --example
+waveform_time`; generated 4-minute pink noise, stereo). One worker thread per job.
+
+| File | Time to the waveform | CPU | Peak RSS (whole process) |
+|---|---|---|---|
+| FLAC 16-bit 44.1 kHz (15.5 MB) | 263 ms | 0.16 s | 3.5 MB |
+| FLAC 24-bit 96 kHz (45.8 MB) | 396 ms | 0.29 s | 3.9 MB |
+| MP3 320 kb/s (9.6 MB) | 371 ms | 0.31 s | 3.8 MB |
+| AAC 256 kb/s in M4A (6.7 MB) | 389 ms | 0.34 s | 4.2 MB |
+
+Kept: 84 bytes per track, 8 tracks. Asked only while Now playing is on screen, for the current
+and the next track; a track change cancels a job between packets. Nothing on the UI thread.
+
+| Metric | Before (`3e4823e`) | After (`96666db`) | Change | Ratio |
+|---|---|---|---|---|
+| Binary size, stripped x86-64 Linux | 17,562,360 B | 19,254,616 B | +1,692,256 B (+9.6 %) | 1.10× |
+
+Under the +2 MB flag; almost all of it is symphonia's decoders (FLAC, MP3, AAC, ALAC, Vorbis).
+
 GPU-side numbers (frame times while scrolling/zooming, first frame of a real window, idle RAM
 with a real driver) are **pending**: CI windowed runs use software rasterisers (lavapipe/WARP),
 so they only prove the plumbing; the owner's runs (`spikes/*/MANUAL_TEST.md`) fill them in.
