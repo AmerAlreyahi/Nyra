@@ -491,6 +491,14 @@
 "h": 900,
 "title": "5 \u00b7 Spotlight (Appearance)",
 "page": "settings"
+},
+"SettingsIdea2b-HeaderCard.dc.html": {
+"x": 6080,
+"y": -2900,
+"w": 1440,
+"h": 900,
+"title": "2b \u00b7 Twin cards + header card",
+"page": "settings"
 }
 },
 "order": [
@@ -551,7 +559,8 @@
 "SettingsIdea3-TopTabs.dc.html",
 "SettingsIdea4-FullView.dc.html",
 "SettingsIdea5-Spotlight-Home.dc.html",
-"SettingsIdea5-Spotlight.dc.html"
+"SettingsIdea5-Spotlight.dc.html",
+"SettingsIdea2b-HeaderCard.dc.html"
 ],
 "notes": {
 "t1": {
@@ -655,7 +664,7 @@
 "y": -3200,
 "text": "New Settings concepts: pick one",
 "kind": "title1",
-"maxW": 5920,
+"maxW": 7520,
 "page": "settings"
 }
 },
