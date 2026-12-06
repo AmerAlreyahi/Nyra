@@ -426,6 +426,7 @@ Exit gate: each adapter tested against a local Docker instance of the server (sc
 - **Reference extensions** (separate repos, not in the core binary):
   1. `lucidra-ext-upscale`: ONNX Runtime with `load-dynamic` (exactly like OpenCircle's OCR worker: the runtime and models download on first use, user-confirmed).
   2. `lucidra-ext-siqe`: client to the SIQE AI server (self-hosted/VPS) for heavy models.
+     Contract, settings (Settings › AI server, off by default), keyring, "Enhance…", versions, progress, cancel and offline behaviour: [`docs/integrations/siqe.md`](docs/integrations/siqe.md) (owner, 2026-12-06; SIQE side: its `docs/plan/ai-focus.md` §5).
 - Extension store = a static JSON index the user can add (no central server required).
 
 Exit gate: installing, running, cancelling and uninstalling an extension works on all tier-1 OSes; a crashing extension shows an error card and Lucidra stays up.
