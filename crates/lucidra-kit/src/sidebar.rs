@@ -313,16 +313,30 @@ fn meter<'a, M: 'a>(st: Storage<'a>) -> Element<'a, M> {
             ..container::Style::default()
         }
     };
-    let used = container(Space::new())
-        .width(iced::Length::FillPortion((share * 1000.0).round() as u16))
-        .height(METER_H)
-        .style(pill(|| c().accent));
-    let rest = Space::new()
-        .width(iced::Length::FillPortion(
-            ((1.0 - share) * 1000.0).round() as u16
-        ))
-        .height(METER_H);
-    let bar = container(dir::row([used.into(), rest.into()]))
+    let (used, rest) = (
+        (share * 1000.0).round() as u16,
+        ((1.0 - share) * 1000.0).round() as u16,
+    );
+    // (a portion of 0 would still take room: an empty part is left out)
+    let mut parts: Vec<Element<'a, M>> = Vec::new();
+    if used > 0 {
+        parts.push(
+            container(Space::new())
+                .width(iced::Length::FillPortion(used))
+                .height(METER_H)
+                .style(pill(|| c().accent))
+                .into(),
+        );
+    }
+    if rest > 0 {
+        parts.push(
+            Space::new()
+                .width(iced::Length::FillPortion(rest))
+                .height(METER_H)
+                .into(),
+        );
+    }
+    let bar = container(dir::row(parts))
         .width(Fill)
         .height(METER_H)
         .style(pill(|| c().track));

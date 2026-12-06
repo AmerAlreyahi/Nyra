@@ -256,17 +256,25 @@ pub fn set_reduced(reduced: bool) {
     TEST_REDUCED.set(reduced);
 }
 
+/// Lucidra: the user's own "Reduce motion" (Settings › Appearance), on top of the OS's.
+static USER_REDUCED: AtomicBool = AtomicBool::new(false);
+
+/// Lucidra: the user asks for reduced motion (or stops asking); the OS's setting still counts.
+pub fn prefer_reduced(on: bool) {
+    USER_REDUCED.store(on, Ordering::Relaxed);
+}
+
 /// Reads the OS's animation setting again (when the overlay or a window opens).
 pub fn refresh() {
     REDUCED.store(!os_animates(), Ordering::Relaxed);
 }
 
-/// The OS asks for no animations: motions are instant.
+/// The OS or the user asks for no animations: motions are instant.
 pub fn reduced() -> bool {
     #[cfg(test)]
     return TEST_REDUCED.get();
     #[cfg(not(test))]
-    REDUCED.load(Ordering::Relaxed)
+    (REDUCED.load(Ordering::Relaxed) || USER_REDUCED.load(Ordering::Relaxed))
 }
 
 /// How much of a motion `length` long begun at `start` is done at `now`
