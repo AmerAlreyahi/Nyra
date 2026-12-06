@@ -1,0 +1,56 @@
+# Lucidra — live status
+
+_The one place to see what is done, in progress and waiting. Updated by the agent after every
+step (and at the end of every session). Last update: 2026-12-06._
+Detail per task: [issues](https://github.com/AmerAlreyahi/lucidra/issues) · plan: [PLAN.md](../PLAN.md) ·
+roadmap: [roadmap.md](roadmap.md) · handover: [NEXT_SESSION.md](NEXT_SESSION.md).
+Once the GitHub Project board exists (steps in roadmap.md), the board takes over and this page mirrors it.
+
+## ✅ Done
+
+| What | Where |
+|---|---|
+| Plan, agent rules (incl. performance-first), ADRs 0001–0005 | `PLAN.md`, `AGENTS.md`, `docs/decisions/` |
+| Workspace skeleton, CI on Windows / Ubuntu (latest + 22.04) / macOS, dependency-direction test | `crates/`, `.github/workflows/ci.yml` |
+| Repo docs: README, contributing, security, privacy, code of conduct, changelog, architecture, query language | root, `docs/` |
+| Tracking: 19 labels, 10 milestones, 51 issues, roadmap mirror | GitHub, `docs/roadmap.md` |
+| Design kit ported from OpenCircle (both themes, Arabic RTL, 155 icons, media parts, goldens, design guards) | `crates/lucidra-kit` |
+| Design spec, 10 component specs, 6 flows, "no sharp edges" rule | `docs/design/` |
+| Kit-rendered screens: 16 Viewer + 19 Player | `design/screens/` |
+| Whole-app mockups (canvas): 34 screens, sidebar options, rounded corners | `design/canvas/`, [canvas](https://claude.ai/artifact/WuusPdVmhMhJ97KFsEtHRY) |
+| Spike A video (mpv-engine export + own wgpu import): Windows + Ubuntu CI green incl. packaging | `spikes/mpv-iced/` |
+| Spike B images (decoder bench), Spike C grid (100k), perf harness, fixture generator | `spikes/images/`, `spikes/grid/`, `scripts/` |
+| Design review PR 1 opened | [#50](https://github.com/AmerAlreyahi/lucidra/pull/50) |
+
+**Owner decisions taken:** spikes in parallel · staged review · adapted video path (ADR 0002) · sidebar A (ADR 0003) · Sources moved to Settings · Windows MSIX via Store + signed .msix + zip (ADR 0004) · image decoders (ADR 0005) · logo deferred (owner) · accent Iris for now · build order shell → audio → video → viewer → library · performance first · no sharp edges · 12 themes with OpenCircle's mode + per-mode theme logic.
+
+## 🔄 In progress
+
+| What | Status |
+|---|---|
+| **App shell** ([#51](https://github.com/AmerAlreyahi/lucidra/issues/51)): window, sidebar A, navigation, Settings logic, i18n EN/AR, persistence | being built; goldens + perf numbers on completion |
+| **Settings design**: not approved; 5 new calmer concepts being drawn | canvas "Settings" page when ready |
+| **Liquid Glass spike** (port of liquid-rust to iced/wgpu 27) | being built; glass vs flat renders + cost numbers |
+
+## ⏳ Waiting on the owner
+
+| What | Note |
+|---|---|
+| Pick a Settings concept | after the 5 concepts are on the canvas |
+| Merge PR #50 (design + spikes) | then the shell gets its own PR |
+| Create the "Lucidra Roadmap" board, pin #32 | steps in `docs/roadmap.md` |
+| Apply repo settings | `docs/repo-settings.md` |
+| Run the spikes' manual tests on Windows 11 / Ubuntu | `spikes/*/MANUAL_TEST.md` |
+| Logo | owner makes it |
+
+## ⏭ Next (in order)
+
+1. Finish the shell → its own PR with goldens, startup time, idle RAM, binary size.
+2. Apply the chosen Settings concept to the canvas and the shell.
+3. **Audio player** (Phase 2 audio first): open files/folders, queue, now playing, mpv audio, gapless, media keys.
+4. Video player → image viewer → library, one at a time, each measured and tested.
+
+## Known gaps
+
+- Kit-rendered screens still have square photo corners (fix after the shell lands).
+- Pinned libmpv checksum for Windows CI not set yet; mirror the libmpv build before Phase 2 video.

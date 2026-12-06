@@ -14,7 +14,7 @@ beautiful, searchable library. No cloud. No import step. No account.**
 
 > **Status: pre-alpha, design phase.** There is nothing to install yet. The design system,
 > screen designs and technical spikes are being built now — follow the
-> [roadmap](docs/roadmap.md). Releases will appear on the
+> [live status](docs/STATUS.md) and the [roadmap](docs/roadmap.md). Releases will appear on the
 > [Releases page](https://github.com/AmerAlreyahi/lucidra/releases) once Phase 1 ships.
 
 ## What Lucidra is

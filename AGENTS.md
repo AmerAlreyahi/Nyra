@@ -47,6 +47,7 @@ nothing that adds delay or weight without a measured reason gets merged.
 | Artifact | Where |
 |---|---|
 | Plan, roadmap mirror | `PLAN.md`, `docs/roadmap.md` |
+| Live status (done / in progress / waiting / next) | `docs/STATUS.md` (updated after every step) |
 | Session handover | `docs/NEXT_SESSION.md` (updated at the end of every session) |
 | Session log | `docs/sessions/YYYY-MM-DD-<topic>.md` |
 | Decisions | `docs/decisions/NNNN-title.md` (ADRs) |

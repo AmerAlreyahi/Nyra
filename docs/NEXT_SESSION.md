@@ -3,6 +3,7 @@
 _Read with `AGENTS.md` and `PLAN.md`. Last session: `docs/sessions/2026-12-06-kickoff.md`._
 
 ## Status
+Live status: `docs/STATUS.md` (read it first).
 Phase D (design) and Phase 0 spikes in progress on branch `claude/sleepy-cannon-e4uhiu`.
 Design review PR 1 (kit port, spec, brand options, Viewer + Player screens) opened for the owner.
 No feature code until the owner approves the designs.
