@@ -32,7 +32,7 @@ Shell + Settings + own title bar + real installers (commit `9d4bda6`, CI run [47
 | Design review PR 1 opened | [#50](https://github.com/AmerAlreyahi/lucidra/pull/50) |
 | **App shell** ([#51](https://github.com/AmerAlreyahi/lucidra/issues/51)): window, sidebar A (collapsible), navigation + back/forward, Settings dialog with OpenCircle mode + 12 themes, EN/AR live, saved settings, shortcuts; 15.5 MB binary; idle CPU 0 | `crates/lucidra-app`, goldens `crates/lucidra-app/tests/fixtures/`, picture `design/screens/_sheets/shell.png` |
 
-**Owner decisions taken:** Liquid Glass for media chrome (ADR 0008) · Settings concept 2 (ADR 0007) · SIQE becomes AI-focused · spikes in parallel · staged review · adapted video path (ADR 0002) · sidebar A (ADR 0003) · Sources moved to Settings · Windows MSIX via Store + signed .msix + zip (ADR 0004) · image decoders (ADR 0005) · logo deferred (owner) · accent Iris for now · build order shell → audio → video → viewer → library · performance first · no sharp edges · 12 themes with OpenCircle's mode + per-mode theme logic.
+**Owner decisions taken:** app shell approved after a real install test (2026-12-06) · Liquid Glass for media chrome (ADR 0008) · Settings concept 2 (ADR 0007) · SIQE becomes AI-focused · spikes in parallel · staged review · adapted video path (ADR 0002) · sidebar A (ADR 0003) · Sources moved to Settings · Windows MSIX via Store + signed .msix + zip (ADR 0004) · image decoders (ADR 0005) · logo deferred (owner) · accent Iris for now · build order shell → audio → video → viewer → library · performance first · no sharp edges · 12 themes with OpenCircle's mode + per-mode theme logic.
 
 ## 🔄 In progress
 
