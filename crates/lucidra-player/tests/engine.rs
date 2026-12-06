@@ -126,12 +126,14 @@ fn ac_audio_9_no_position_events_while_paused() {
     mpv.load(&a, 1.0, true);
     let (started, _) = wait_for(&rx, 10, |e| matches!(e, Event::Started { .. }));
     assert!(started.is_some(), "loaded, paused");
-    // the start seek reports its position once; then nothing while paused
-    let (pos, _) = wait_for(&rx, 5, |e| matches!(e, Event::Position(_)));
-    match pos {
-        Some(Event::Position(t)) => assert!((t - 1.0).abs() < 0.2, "{t}"),
-        other => panic!("no position after the start seek: {other:?}"),
-    }
+    // the start seek reports its position (the load's own restart may report 0 first: macOS
+    // CI run 47670090346); then nothing while paused
+    let (pos, seen) = wait_for(
+        &rx,
+        5,
+        |e| matches!(e, Event::Position(t) if (t - 1.0).abs() < 0.2),
+    );
+    assert!(pos.is_some(), "no position after the start seek: {seen:?}");
     // (the load and the start seek each end in a playback restart, which reports the position
     // once: let those settle, then a paused engine must stay silent)
     std::thread::sleep(Duration::from_millis(600));
