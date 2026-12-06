@@ -12,7 +12,9 @@
 //!   preview, screen level for a 2560 × 1440 stage, full level), prints `PERF` lines and exits 0
 //!   (1 when it does not decode); no window (CI's smoke, AC-VIEW-12).
 //! - `<path>`: opens an image (the Viewer, with its folder), a folder (its first image) or music
-//!   (the player). This is how the OS's "Open with" and file associations start Lucidra.
+//!   (the player). This is how the OS's "Open with" and file associations start Lucidra. A
+//!   relative path is made absolute against the working directory. After `--` every argument is
+//!   a path (`lucidra -- --odd-name.jpg`).
 //!
 //! A Windows release build is a GUI program: a double-click opens no console window. Started
 //! from a terminal, it writes its output there (`lucidra_platform::console::attach_parent`).
@@ -23,7 +25,7 @@ use std::time::Instant;
 
 use lucidra_app::Options;
 
-const HELP: &str = "usage: lucidra [--version] [--measure-startup] [--tiny-skia] [--no-settings]\n               [--self-test-audio <file>] [--self-test-image <file>] [<file or folder>]";
+const HELP: &str = "usage: lucidra [--version] [--measure-startup] [--tiny-skia] [--no-settings]\n               [--self-test-audio <file>] [--self-test-image <file>] [--] [<file or folder>]";
 
 fn main() -> ExitCode {
     let started = Instant::now();
@@ -34,9 +36,15 @@ fn main() -> ExitCode {
     let mut options = Options::default();
     let mut cpu = false;
     let mut args = std::env::args_os().skip(1);
+    let mut paths = Vec::new();
     while let Some(arg_os) = args.next() {
         let arg = arg_os.to_string_lossy().into_owned();
         match arg.as_str() {
+            // the end of the options: the rest are paths, even ones that start with "-"
+            "--" => {
+                paths.extend(args.by_ref());
+                break;
+            }
             "--self-test-image" => {
                 let Some(file) = args.next() else {
                     eprintln!("lucidra: --self-test-image needs a file\n{HELP}");
@@ -70,15 +78,25 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             }
             // a path (kept as the OS gave it: non-UTF-8 names open too)
-            _ => {
-                let path = std::path::PathBuf::from(&arg_os);
-                // one stat before the window exists (never on the UI thread)
-                options.open = Some(match path.is_dir() {
-                    true => lucidra_app::app::Opened::Folder(path),
-                    false => lucidra_app::app::Opened::File(path),
-                });
-            }
+            _ => paths.push(arg_os),
         }
+    }
+    // ponytail: one path opens (the first); the others are named and left. Open them as the
+    // Viewer's list (or the player's queue) when "Open with" on a multi-selection needs it.
+    if let Some((first, rest)) = paths.split_first() {
+        if !rest.is_empty() {
+            eprintln!(
+                "lucidra: opening {}; {} more path(s) left unopened",
+                std::path::Path::new(first).display(),
+                rest.len()
+            );
+        }
+        let path = absolute(first);
+        // one stat before the window exists (never on the UI thread)
+        options.open = Some(match path.is_dir() {
+            true => lucidra_app::app::Opened::Folder(path),
+            false => lucidra_app::app::Opened::File(path),
+        });
     }
     if cpu {
         // SAFETY: set before any other thread exists (iced reads it when it makes the renderer).
@@ -91,6 +109,14 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `arg` as an absolute path (review should-fix 5: `lucidra photo.jpg` listed its folder as
+/// `./photo.jpg`, lost the shown image and decoded it twice; Explorer and `xdg-open` got a path
+/// relative to another directory). No symlink is resolved (the folder is the one named).
+fn absolute(arg: &std::ffi::OsStr) -> std::path::PathBuf {
+    let path = std::path::Path::new(arg);
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// `println!` that ignores a closed stdout (`| head`): the self-test never panics on output.
@@ -210,4 +236,16 @@ fn self_test_audio(file: &std::path::Path) -> ExitCode {
     };
     engine.shutdown();
     code
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn s5_a_relative_path_is_made_absolute() {
+        let p = super::absolute(std::ffi::OsStr::new("photo.jpg"));
+        assert!(p.is_absolute());
+        assert_eq!(p, std::env::current_dir().unwrap().join("photo.jpg"));
+        let abs = std::env::temp_dir().join("x.jpg");
+        assert_eq!(super::absolute(abs.as_os_str()), abs);
+    }
 }
