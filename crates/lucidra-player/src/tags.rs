@@ -46,6 +46,8 @@ pub struct Tags {
     pub artist: Option<String>,
     pub album: Option<String>,
     pub track: Option<u32>,
+    /// The release year.
+    pub year: Option<u32>,
     /// Length (s), from the stream's properties.
     pub seconds: Option<f64>,
     pub sample_rate: Option<u32>,
@@ -99,6 +101,7 @@ pub fn read(path: &Path, folder_art: Option<&Path>) -> Tags {
             });
             tags.album = clean(tag.album());
             tags.track = tag.track();
+            tags.year = tag.year().filter(|y| (1..=9999).contains(y));
             if !tag.pictures().is_empty() {
                 tags.art = Some(Art::Embedded(path.to_path_buf()));
             }

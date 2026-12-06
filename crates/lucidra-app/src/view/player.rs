@@ -12,8 +12,6 @@ use lucidra_kit::icon::Icon;
 use lucidra_kit::now_playing::{
     self, Dock, DockWords, Press, Queue, Repeat as KitRepeat, Row, Stage, Words,
 };
-use lucidra_kit::option_list;
-use lucidra_kit::popover::{self, Corner};
 use lucidra_kit::scrubber::{Hover, Scrubber};
 use lucidra_kit::tokens::player as p;
 
@@ -39,6 +37,7 @@ pub fn words(s: &'static Strings) -> Words {
         up_next: s.up_next,
         more: s.w_more,
         queue: s.w_queue,
+        clear: s.clear_queue,
     }
 }
 
@@ -148,6 +147,7 @@ fn stage<'a>(state: &'a State, t: &'a Track, s: &'static Strings) -> Element<'a,
             title: &t.title,
             artist: t.artist().unwrap_or(s.unknown_artist),
             album: t.album().unwrap_or(s.unknown_album),
+            year: t.year.as_deref(),
             progress: progress(pl),
             playing: pl.playing(),
             shuffle: pl.queue.shuffle(),
@@ -161,7 +161,7 @@ fn stage<'a>(state: &'a State, t: &'a Track, s: &'static Strings) -> Element<'a,
     )
 }
 
-/// The queue card's content (`Up next`, the rows, the total), with its `⋯` menu when open.
+/// The queue card's content (`Up next` with the summary, the rows, Clear queue).
 /// Only the rows on screen are built (a 10,000-track queue costs what a screenful does).
 fn queue<'a>(pl: &'a Player, height: f32, s: &'static Strings) -> Element<'a, Message> {
     let total = pl.queue.len();
@@ -178,7 +178,7 @@ fn queue<'a>(pl: &'a Player, height: f32, s: &'static Strings) -> Element<'a, Me
             failed: t.failed,
         })
         .collect();
-    let q = now_playing::queue(
+    now_playing::queue(
         Queue {
             rows,
             start,
@@ -189,46 +189,6 @@ fn queue<'a>(pl: &'a Player, height: f32, s: &'static Strings) -> Element<'a, Me
             words: words(s),
         },
         on,
-    );
-    if !pl.menu {
-        return q;
-    }
-    let mut items = Vec::new();
-    if pl.focus.is_some() {
-        items.push(option_list::item(
-            s.play_next,
-            false,
-            Some("Shift+Enter".into()),
-            false,
-            Message::Player(Msg::MenuPlayNext),
-        ));
-        items.push(option_list::item(
-            s.remove_from_queue,
-            false,
-            Some("Del".into()),
-            false,
-            Message::Player(Msg::MenuRemove),
-        ));
-        items.push(option_list::separator());
-    }
-    items.push(option_list::item(
-        s.clear_queue,
-        false,
-        None,
-        false,
-        Message::Player(Msg::Clear),
-    ));
-    popover::over_bare(
-        q,
-        option_list::floating_menu(items),
-        Corner::TopEnd,
-        Padding {
-            top: 46.0,
-            right: 8.0,
-            bottom: 0.0,
-            left: 8.0,
-        },
-        Message::Player(Msg::MenuClose),
     )
 }
 

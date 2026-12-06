@@ -34,6 +34,7 @@ fn words() -> Words {
             up_next: "التالي في القائمة",
             more: "المزيد",
             queue: "قائمة التشغيل",
+            clear: "مسح القائمة",
         },
     }
 }
@@ -125,6 +126,7 @@ fn stage(art_px: f32, toggle: bool) -> Element<'static, ()> {
             title: track.0,
             artist: track.1,
             album: track.2,
+            year: None,
             progress,
             playing: true,
             shuffle: false,

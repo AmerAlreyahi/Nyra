@@ -273,6 +273,7 @@ fn playing(s: &mut State) {
                 artist: Some(artist.to_string()),
                 album: Some(album.to_string()),
                 seconds: Some(f64::from(*secs)),
+                year: Some(2025),
                 art: Some(Art::Folder(format!("/music/{album}/cover.jpg").into())),
                 ..Tags::default()
             });

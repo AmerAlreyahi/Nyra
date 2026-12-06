@@ -39,6 +39,8 @@ pub struct Track {
     pub byline: Option<String>,
     /// `None` until the tag worker has read it.
     pub tags: Option<Tags>,
+    /// The release year, as shown.
+    pub year: Option<String>,
     art_key: Option<String>,
     /// mpv could not play it (skipped).
     pub failed: bool,
@@ -53,6 +55,7 @@ impl Track {
             byline: None,
             path,
             tags: None,
+            year: None,
             art_key: None,
             failed: false,
             favourite: false,
@@ -68,6 +71,7 @@ impl Track {
             (None, None) => None,
         };
         self.art_key = art_key(&t);
+        self.year = t.year.map(|y| y.to_string());
         self.tags = Some(t);
     }
 
@@ -181,10 +185,7 @@ pub enum Msg {
     Seek(f32),
     Hover(Option<f32>),
     Key(Key),
-    /// The queue menu: closed, "Play next", "Remove", "Clear queue".
-    MenuClose,
-    MenuPlayNext,
-    MenuRemove,
+    /// The queue card's "Clear queue".
     Clear,
     /// The error card: show / hide the details, try again.
     Details,
@@ -232,7 +233,6 @@ pub struct Player {
     pub details: bool,
     /// The queue row the keyboard is on (Q gives the queue the keyboard).
     pub focus: Option<usize>,
-    pub menu: bool,
     /// A narrow window: the queue shown instead of the stage.
     pub queue_open: bool,
     /// The pointer over the scrubber (its handle shows).
@@ -273,7 +273,6 @@ impl Default for Player {
             failure: None,
             details: false,
             focus: None,
-            menu: false,
             queue_open: false,
             hover: None,
             queue_scroll: 0.0,
@@ -554,17 +553,7 @@ impl Player {
             Msg::Seek(to) => self.seek(f64::from(to)),
             Msg::Hover(at) => self.hover = at,
             Msg::Key(k) => return self.key(k, p, fx),
-            Msg::MenuClose => self.menu = false,
-            Msg::MenuPlayNext => {
-                self.menu = false;
-                return self.key(Key::PlayNext, p, fx);
-            }
-            Msg::MenuRemove => {
-                self.menu = false;
-                return self.key(Key::Remove, p, fx);
-            }
             Msg::Clear => {
-                self.menu = false;
                 self.queue.clear();
                 self.queue_dirty = true;
                 self.focus = None;
@@ -639,7 +628,9 @@ impl Player {
                 fx.go_music = true;
             }
             Press::Open => fx.go_music = true,
-            Press::More => self.menu ^= true,
+            Press::Clear => return self.step(Msg::Clear, p, fx),
+            // (no ⋯ menu in the design: play next is Shift+Enter, remove is Del)
+            Press::More => {}
             Press::Scrolled(y) => {
                 self.queue_scroll = y as f32;
                 return self.ask_art();
@@ -1228,7 +1219,8 @@ fn seed() -> u64 {
         .map_or(1, |d| d.as_nanos() as u64)
 }
 
-/// `N songs · M min` (or `· H h M min`).
+/// `Album · N tracks · M min` (the queue card's header; the album is the current track's,
+/// left out when unknown).
 pub fn summary(q: &Queue<Track>, s: &crate::i18n::Strings) -> String {
     let n = q.len();
     let secs: f64 = q.items().iter().filter_map(Track::seconds).sum();
@@ -1240,11 +1232,15 @@ pub fn summary(q: &Queue<Track>, s: &crate::i18n::Strings) -> String {
             .replacen("{}", &(mins % 60).to_string(), 1),
         false => minutes.replacen("{}", &mins.to_string(), 1),
     };
-    let songs = match n {
-        1 => s.songs_one,
-        _ => s.songs_many,
+    let tracks = match n {
+        1 => s.tracks_one,
+        _ => s.tracks_many,
     };
-    format!("{} · {length}", songs.replacen("{}", &n.to_string(), 1))
+    let count = tracks.replacen("{}", &n.to_string(), 1);
+    match q.current_item().and_then(Track::album) {
+        Some(album) => format!("{album} · {count} · {length}"),
+        None => format!("{count} · {length}"),
+    }
 }
 
 #[cfg(test)]

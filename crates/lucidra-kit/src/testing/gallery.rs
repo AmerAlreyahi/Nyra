@@ -2626,6 +2626,7 @@ fn now_playing_stage_sheet() {
                 title: s(ar, "Glass Harbour", "سهر الليالي"),
                 artist: s(ar, "Nadia Haddad", "فرقة الطريق"),
                 album: s(ar, "Coastlines", "مدن"),
+                year: None,
                 progress: Scrubber::new(198.0, 72.0),
                 playing: true,
                 shuffle: true,

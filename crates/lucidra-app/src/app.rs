@@ -469,9 +469,6 @@ impl State {
                 Modal::Settings(_) => self.modal = Modal::Shortcuts,
             },
             Message::CloseModal => return self.close_modal(),
-            Message::Escape if self.modal == Modal::None && self.player.menu => {
-                return self.player_msg(player::Msg::MenuClose);
-            }
             Message::Escape if self.modal == Modal::None && self.player.focus.is_some() => {
                 self.player.focus = None;
             }
