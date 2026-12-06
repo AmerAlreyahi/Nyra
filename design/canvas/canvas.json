@@ -1,0 +1,381 @@
+{
+"v": 3,
+"createdOnFiles": {
+"v": 1,
+"at": "2026-12-06T09:40:00Z"
+},
+"title": "Lucidra Design v0.0",
+"launch": {
+"view": "canvas",
+"page": "app"
+},
+"pages": [
+{
+"id": "app",
+"name": "App design"
+},
+{
+"id": "kit",
+"name": "Kit and brand"
+}
+],
+"boards": {
+"Main.dc.html": {
+"x": 0,
+"y": 0,
+"w": 1360,
+"h": 900,
+"title": "Overview",
+"page": "kit"
+},
+"Brand.dc.html": {
+"x": 1440,
+"y": 0,
+"w": 1360,
+"h": 1840,
+"title": "Brand options: accent + logo",
+"page": "kit"
+},
+"Mocks.dc.html": {
+"x": 2880,
+"y": 0,
+"w": 1360,
+"h": 900,
+"title": "Generated mock media",
+"page": "kit"
+},
+"KitMedia.dc.html": {
+"x": 0,
+"y": 1300,
+"w": 1544,
+"h": 1960,
+"title": "Kit: media surfaces",
+"page": "kit"
+},
+"KitIcons.dc.html": {
+"x": 1624,
+"y": 1300,
+"w": 1624,
+"h": 1100,
+"title": "Kit: icons (155)",
+"page": "kit"
+},
+"KitButtons.dc.html": {
+"x": 3328,
+"y": 1300,
+"w": 1384,
+"h": 2140,
+"title": "Kit: buttons",
+"page": "kit"
+},
+"LibraryTimeline.dc.html": {
+"x": 1520,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Library \u00b7 Timeline",
+"page": "app"
+},
+"Viewer.dc.html": {
+"x": 0,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "Viewer",
+"page": "app"
+},
+"ViewerInfo.dc.html": {
+"x": 1520,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "Viewer \u00b7 info panel",
+"page": "app"
+},
+"ViewerCompare.dc.html": {
+"x": 3040,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "Viewer \u00b7 compare",
+"page": "app"
+},
+"ViewerZen.dc.html": {
+"x": 4560,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "Viewer \u00b7 zen mode",
+"page": "app"
+},
+"Player.dc.html": {
+"x": 0,
+"y": 3900,
+"w": 1440,
+"h": 900,
+"title": "Player \u00b7 video",
+"page": "app"
+},
+"PlayerMenus.dc.html": {
+"x": 1520,
+"y": 3900,
+"w": 1440,
+"h": 900,
+"title": "Player \u00b7 subtitles and audio",
+"page": "app"
+},
+"PlayerResume.dc.html": {
+"x": 3040,
+"y": 3900,
+"w": 1440,
+"h": 900,
+"title": "Player \u00b7 resume + A-B loop",
+"page": "app"
+},
+"NowPlaying.dc.html": {
+"x": 4560,
+"y": 3900,
+"w": 1440,
+"h": 900,
+"title": "Music \u00b7 now playing",
+"page": "app"
+},
+"MiniPlayer.dc.html": {
+"x": 6080,
+"y": 3900,
+"w": 1440,
+"h": 900,
+"title": "Mini player (PiP)",
+"page": "app"
+},
+"Duplicates.dc.html": {
+"x": 0,
+"y": 5200,
+"w": 1440,
+"h": 900,
+"title": "Organise \u00b7 duplicates",
+"page": "app"
+},
+"Wallpapers.dc.html": {
+"x": 1520,
+"y": 5200,
+"w": 1440,
+"h": 900,
+"title": "Organise \u00b7 wallpapers",
+"page": "app"
+},
+"Storage.dc.html": {
+"x": 3040,
+"y": 5200,
+"w": 1440,
+"h": 900,
+"title": "Organise \u00b7 storage",
+"page": "app"
+},
+"Trash.dc.html": {
+"x": 4560,
+"y": 5200,
+"w": 1440,
+"h": 900,
+"title": "Trash + Undo toast",
+"page": "app"
+},
+"Settings.dc.html": {
+"x": 0,
+"y": 6500,
+"w": 1440,
+"h": 900,
+"title": "Settings \u00b7 appearance",
+"page": "app"
+},
+"Onboarding.dc.html": {
+"x": 1520,
+"y": 6500,
+"w": 1440,
+"h": 900,
+"title": "First run",
+"page": "app"
+},
+"Sources.dc.html": {
+"x": 3040,
+"y": 6500,
+"w": 1440,
+"h": 900,
+"title": "Sources \u00b7 connect Immich",
+"page": "app"
+},
+"EmptyStates.dc.html": {
+"x": 4560,
+"y": 6500,
+"w": 1440,
+"h": 900,
+"title": "Empty states",
+"page": "app"
+},
+"AppMap.dc.html": {
+"x": 0,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "How Lucidra is organised",
+"page": "app"
+},
+"LibraryTimelineRTL.dc.html": {
+"x": 3040,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Library \u00b7 Timeline (Arabic, RTL)",
+"page": "app"
+},
+"LibrarySearch.dc.html": {
+"x": 4560,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Library \u00b7 search + autocomplete",
+"page": "app"
+},
+"LibraryFolders.dc.html": {
+"x": 0,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Library \u00b7 folders",
+"page": "app"
+},
+"LibraryAlbums.dc.html": {
+"x": 1520,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Library \u00b7 albums + smart albums",
+"page": "app"
+},
+"LibrarySelection.dc.html": {
+"x": 3040,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Library \u00b7 selection",
+"page": "app"
+},
+"LibraryMusic.dc.html": {
+"x": 4560,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Music \u00b7 artists",
+"page": "app"
+},
+"LibraryVideos.dc.html": {
+"x": 6080,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Videos",
+"page": "app"
+}
+},
+"order": [
+"Main.dc.html",
+"Brand.dc.html",
+"Mocks.dc.html",
+"KitMedia.dc.html",
+"KitIcons.dc.html",
+"KitButtons.dc.html",
+"LibraryTimeline.dc.html",
+"Viewer.dc.html",
+"ViewerInfo.dc.html",
+"ViewerCompare.dc.html",
+"ViewerZen.dc.html",
+"Player.dc.html",
+"PlayerMenus.dc.html",
+"PlayerResume.dc.html",
+"NowPlaying.dc.html",
+"MiniPlayer.dc.html",
+"Duplicates.dc.html",
+"Wallpapers.dc.html",
+"Storage.dc.html",
+"Trash.dc.html",
+"Settings.dc.html",
+"Onboarding.dc.html",
+"Sources.dc.html",
+"EmptyStates.dc.html",
+"AppMap.dc.html",
+"LibraryTimelineRTL.dc.html",
+"LibrarySearch.dc.html",
+"LibraryFolders.dc.html",
+"LibraryAlbums.dc.html",
+"LibrarySelection.dc.html",
+"LibraryMusic.dc.html",
+"LibraryVideos.dc.html"
+],
+"notes": {
+"t1": {
+"x": 0,
+"y": -300,
+"text": "Lucidra \u00b7 Phase D design (in progress)",
+"kind": "title1",
+"maxW": 4240,
+"page": "kit"
+},
+"t2": {
+"x": 0,
+"y": 1000,
+"text": "Design kit (ported from OpenCircle)",
+"kind": "title1",
+"maxW": 4712,
+"page": "kit"
+},
+"a1": {
+"x": 0,
+"y": -300,
+"text": "Lucidra \u00b7 the app (Sapphire theme)",
+"kind": "title1",
+"maxW": 5920,
+"page": "app"
+},
+"a3": {
+"x": 0,
+"y": 2300,
+"text": "Viewer",
+"kind": "title1",
+"maxW": 5920,
+"page": "app"
+},
+"a4": {
+"x": 0,
+"y": 3600,
+"text": "Player and music",
+"kind": "title1",
+"maxW": 7520,
+"page": "app"
+},
+"a5": {
+"x": 0,
+"y": 4900,
+"text": "Organise",
+"kind": "title1",
+"maxW": 5920,
+"page": "app"
+},
+"a6": {
+"x": 0,
+"y": 6200,
+"text": "Settings, first run, sources",
+"kind": "title1",
+"maxW": 5920,
+"page": "app"
+},
+"a2": {
+"x": 0,
+"y": 1000,
+"text": "Library",
+"kind": "title1",
+"maxW": 7520,
+"page": "app"
+}
+},
+"designSystems": []
+}

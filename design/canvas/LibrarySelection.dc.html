@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library · Timeline · Selection</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#b197ff}a:hover{color:#d4c6ff}
+.ph{background-size:cover}
+.sunset{background:radial-gradient(circle at 70% 62%,#ffd27a 0 7%,transparent 8%),linear-gradient(180deg,#2b1b4f 0%,#c2456b 45%,#f39a5b 62%,#3a2140 63%,#1b1230 100%)}
+.mount{background:linear-gradient(160deg,transparent 55%,#2f4a5c 56%),linear-gradient(200deg,transparent 50%,#4b6b7d 51%),linear-gradient(180deg,#a9d3f0 0%,#e8f3fb 60%,#c9d8e2 100%)}
+.city{background:radial-gradient(circle at 20% 30%,#ffe08a 0 1%,transparent 2%),repeating-linear-gradient(90deg,#141a33 0 18px,#1d2647 18px 30px,#0e1328 30px 44px),linear-gradient(180deg,#0b1026,#2a2d5c)}
+.dunes{background:linear-gradient(170deg,transparent 58%,#b8642e 59%),linear-gradient(190deg,transparent 52%,#d9894a 53%),linear-gradient(180deg,#f6c58a 0%,#f2a86b 50%,#e9b47c 100%)}
+.beach{background:linear-gradient(180deg,#7cc8f2 0%,#bfe6fb 45%,#2fa3c7 46%,#3fb6cf 62%,#f1dfb2 63%,#e8cf98 100%)}
+.port{background:radial-gradient(ellipse at 50% 40%,#e3b7a0 0 18%,transparent 19%),radial-gradient(ellipse at 50% 95%,#3c5a8a 0 38%,transparent 39%),linear-gradient(180deg,#d8cfc4,#a99a8c)}
+.forest{background:repeating-linear-gradient(100deg,#1f3b2c 0 14px,#2d5a3e 14px 26px,#16301f 26px 40px),linear-gradient(180deg,#86b48d,#2c4a34)}
+.abstract{background:radial-gradient(circle at 30% 30%,#b197ff 0 22%,transparent 23%),radial-gradient(circle at 70% 65%,#3fdcc4 0 26%,transparent 27%),linear-gradient(135deg,#1c1446,#0d2a3a)}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #091224; font-family: Inter, system-ui, sans-serif; color: #f0f7ff; display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; border: 1px solid rgba(155,205,255,0.17)">
+<div style="height: 48px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px">
+<span style="width: 22px; height: 22px; border-radius: 6px; background: #b197ff; display: inline-flex; align-items: center; justify-content: center; color: #020617; font-size: 12px; font-weight: 700">▶</span>
+<span style="font-size: 14px; font-weight: 600">Lucidra</span>
+<div style="display: flex; gap: 4px; margin-left: 12px"><button aria-label="Back" style="width: 28px; height: 28px; border: none; border-radius: 8px; background: transparent; color: #879ab8; font-size: 16px">‹</button><button aria-label="Forward" style="width: 28px; height: 28px; border: none; border-radius: 8px; background: transparent; color: #5a6b86; font-size: 16px">›</button></div>
+<div style="flex: 1"></div>
+<span style="font-size: 12px; color: #879ab8">Indexing 2 of 3 folders · 84%</span>
+<div style="width: 120px; height: 4px; border-radius: 999px; background: #071021"><div style="width: 84%; height: 4px; border-radius: 999px; background: #b197ff"></div></div>
+<div style="display: flex; gap: 14px; margin-left: 16px; color: #879ab8; font-size: 14px"><span>—</span><span>▢</span><span>✕</span></div>
+</div>
+<div style="flex: 1; display: flex; gap: 12px; padding: 0 12px 12px; min-height: 0">
+<nav aria-label="Main" style="width:246px;flex:none;background:#101f3d;border:1px solid rgba(155,205,255,0.17);border-radius:18px;padding:8px;display:flex;flex-direction:column;overflow:hidden">
+<p style="margin:14px 10px 4px;font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#879ab8">Library</p>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;background:rgba(177,151,255,0.18);color:#f0f7ff;"><span>Timeline</span><span style="font-size:12px;color:#879ab8">12,480</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Folders</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Albums</span><span style="font-size:12px;color:#879ab8">24</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Favorites</span><span style="font-size:12px;color:#879ab8">312</span></a>
+<p style="margin:14px 10px 4px;font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#879ab8">Smart albums</p>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Ultrawide</span><span style="font-size:12px;color:#879ab8">186</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Screenshots</span><span style="font-size:12px;color:#879ab8">1,204</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>4K and above</span><span style="font-size:12px;color:#879ab8">2,031</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Continue watching</span><span style="font-size:12px;color:#879ab8">3</span></a>
+<p style="margin:14px 10px 4px;font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#879ab8">Media</p>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Music</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Videos</span></a>
+<p style="margin:14px 10px 4px;font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#879ab8">Organise</p>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Duplicates</span><span style="font-size:12px;color:#879ab8">148</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Wallpapers</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Storage</span></a>
+<p style="margin:14px 10px 4px;font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#879ab8">Sources</p>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Immich</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Navidrome</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Jellyfin</span></a>
+<div style="flex:1"></div>
+<div style="border-top:1px solid rgba(155,205,255,0.085);padding-top:6px">
+<a href="#" style="display:flex;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff">Trash</a>
+<a href="#" style="display:flex;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff">Settings</a>
+</div>
+</nav>
+<main style="flex: 1; min-width: 0; background: #0c172e; border: 1px solid rgba(155,205,255,0.17); border-radius: 18px; display: flex; flex-direction: column; overflow: hidden; position: relative">
+<div style="display: flex; align-items: center; gap: 12px; padding: 16px 20px 8px">
+<h1 style="margin: 0; font-size: 22px; font-weight: 600; flex: none">Timeline</h1>
+<div style="flex: 1; display: flex; justify-content: center"></div>
+<div style="display:flex;gap:8px;align-items:center"><span style="font-size:13px;color:#879ab8">Shift-click to select a range</span><button style="height: 32px; padding: 0 14px; border: 1px solid rgba(155,205,255,0.17); border-radius: 10px; background: #1c3664; color: #f0f7ff; font: 500 13px Inter">Select all</button><button style="height: 32px; padding: 0 14px; border: none; border-radius: 10px; background: #b197ff; color: #020617; font: 600 13px Inter">Done</button></div></div>
+<div style="height:12px"></div>
+<div style="flex:1;overflow:hidden;padding:0 56px 0 20px;display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;align-items:baseline;gap:10px;padding:6px 0"><h2 style="margin:0;font-size:16px;font-weight:600">Today</h2><span style="font-size:13px;color:#879ab8">Saturday 6 December · 7 items · 3 selected</span><a href="#" style="margin-left:auto;font-size:13px;text-decoration:none">Deselect day</a></div>
+<div style="display:flex;gap:6px"><div class="ph sunset" style="position: relative; height: 168px; flex: 1.5 1 252px; border-radius: 8px; overflow: hidden;outline:3px solid #b197ff;outline-offset:-3px"><span aria-hidden="true" style="position:absolute;left:8px;top:8px;width:22px;height:22px;border-radius:999px;background:#b197ff;color:#020617;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center">✓</span></div><div class="ph port" style="position: relative; height: 168px; flex: 0.667 1 112px; border-radius: 8px; overflow: hidden;"><span aria-hidden="true" style="position:absolute;left:8px;top:8px;width:18px;height:18px;border-radius:999px;border:2px solid rgba(240,247,255,0.9);background:rgba(8,12,24,0.35)"></span></div><div class="ph beach" style="position: relative; height: 168px; flex: 1.778 1 298px; border-radius: 8px; overflow: hidden;outline:3px solid #b197ff;outline-offset:-3px"><span aria-hidden="true" style="position:absolute;left:8px;top:8px;width:22px;height:22px;border-radius:999px;background:#b197ff;color:#020617;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center">✓</span><span style="position: absolute; right: 8px; bottom: 8px; background: rgba(8,12,24,0.72); color: #f0f7ff; font-size: 12px; font-weight: 600; padding: 3px 7px; border-radius: 999px">▶ 0:42</span></div><div class="ph forest" style="position: relative; height: 168px; flex: 1 1 168px; border-radius: 8px; overflow: hidden;"><span aria-hidden="true" style="position:absolute;left:8px;top:8px;width:18px;height:18px;border-radius:999px;border:2px solid rgba(240,247,255,0.9);background:rgba(8,12,24,0.35)"></span></div></div>
+<div style="display:flex;gap:6px"><div class="ph dunes" style="position: relative; height: 168px; flex: 2.333 1 392px; border-radius: 8px; overflow: hidden;outline:3px solid #b197ff;outline-offset:-3px"><span aria-hidden="true" style="position:absolute;left:8px;top:8px;width:22px;height:22px;border-radius:999px;background:#b197ff;color:#020617;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center">✓</span></div><div class="ph mount" style="position: relative; height: 168px; flex: 1.5 1 252px; border-radius: 8px; overflow: hidden;"><span aria-hidden="true" style="position:absolute;left:8px;top:8px;width:18px;height:18px;border-radius:999px;border:2px solid rgba(240,247,255,0.9);background:rgba(8,12,24,0.35)"></span></div><div class="ph city" style="position: relative; height: 168px; flex: 0.667 1 112px; border-radius: 8px; overflow: hidden;"><span aria-hidden="true" style="position:absolute;left:8px;top:8px;width:18px;height:18px;border-radius:999px;border:2px solid rgba(240,247,255,0.9);background:rgba(8,12,24,0.35)"></span></div></div>
+<div style="display:flex;align-items:baseline;gap:10px;padding:14px 0 6px"><h2 style="margin:0;font-size:16px;font-weight:600">Thursday</h2><span style="font-size:13px;color:#879ab8">4 December · Amman · 4 items · 2 selected</span><a href="#" style="margin-left:auto;font-size:13px;text-decoration:none">Select day</a></div>
+<div style="display:flex;gap:6px"><div class="ph mount" style="position: relative; height: 168px; flex: 1.333 1 224px; border-radius: 8px; overflow: hidden;"><span aria-hidden="true" style="position:absolute;left:8px;top:8px;width:18px;height:18px;border-radius:999px;border:2px solid rgba(240,247,255,0.9);background:rgba(8,12,24,0.35)"></span></div><div class="ph abstract" style="position: relative; height: 168px; flex: 1.5 1 252px; border-radius: 8px; overflow: hidden;outline:3px solid #b197ff;outline-offset:-3px"><span aria-hidden="true" style="position:absolute;left:8px;top:8px;width:22px;height:22px;border-radius:999px;background:#b197ff;color:#020617;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center">✓</span><span style="position: absolute; right: 8px; bottom: 8px; background: rgba(8,12,24,0.72); color: #f0f7ff; font-size: 12px; font-weight: 600; padding: 3px 7px; border-radius: 999px">▶ 12:08</span></div><div class="ph sunset" style="position: relative; height: 168px; flex: 0.667 1 112px; border-radius: 8px; overflow: hidden;outline:3px solid #b197ff;outline-offset:-3px"><span aria-hidden="true" style="position:absolute;left:8px;top:8px;width:22px;height:22px;border-radius:999px;background:#b197ff;color:#020617;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center">✓</span></div><div class="ph city" style="position: relative; height: 168px; flex: 1.778 1 298px; border-radius: 8px; overflow: hidden;"><span aria-hidden="true" style="position:absolute;left:8px;top:8px;width:18px;height:18px;border-radius:999px;border:2px solid rgba(240,247,255,0.9);background:rgba(8,12,24,0.35)"></span></div></div>
+</div>
+<div aria-label="Timeline rail" style="position:absolute;right:10px;top:112px;bottom:16px;width:36px;display:flex;flex-direction:column;align-items:center;font-size:11px;color:#879ab8"><span style="color:#f0f7ff;font-weight:600">2026</span><span style="flex:1;width:2px;background:#071021;margin:6px 0;position:relative"><span style="position:absolute;left:-3px;top:0;width:8px;height:26px;border-radius:999px;background:#b197ff"></span></span><span>2025</span><span style="flex:1;width:2px;background:#071021;margin:6px 0"></span><span>2024</span><span style="flex:1;width:2px;background:#071021;margin:6px 0"></span><span>2019</span></div>
+<div role="toolbar" aria-label="Selection actions" style="position:absolute;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:2px;height:52px;box-sizing:border-box;padding:0 8px 0 18px;background:#1c3664;border:1px solid rgba(155,205,255,0.17);border-radius:999px;white-space:nowrap"><span style="font-size:14px;font-weight:600;margin-right:8px">5 selected</span><span style="width:1px;height:22px;background:rgba(155,205,255,0.17);margin:0 6px"></span><button style="height:36px;padding:0 12px;border:none;border-radius:999px;background:transparent;color:#f0f7ff;font:500 13px Inter">+ Add to album</button><button style="height:36px;padding:0 12px;border:none;border-radius:999px;background:transparent;color:#f0f7ff;font:500 13px Inter">Tag</button><button style="height:36px;padding:0 12px;border:none;border-radius:999px;background:transparent;color:#f0f7ff;font:500 13px Inter">♥ Favorite</button><button style="height:36px;padding:0 12px;border:none;border-radius:999px;background:transparent;color:#f0f7ff;font:500 13px Inter">Hide</button><button style="height:36px;padding:0 12px;border:none;border-radius:999px;background:transparent;color:#f0f7ff;font:500 13px Inter">Move</button><button style="height:36px;padding:0 12px;border:none;border-radius:999px;background:transparent;color:#fb7185;font:500 13px Inter">Trash</button><span style="width:1px;height:22px;background:rgba(155,205,255,0.17);margin:0 6px"></span><button aria-label="Clear selection" style="width:34px;height:34px;border:none;border-radius:999px;background:#23427a;color:#f0f7ff;font-size:13px">✕</button></div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

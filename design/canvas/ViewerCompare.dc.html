@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Viewer · Compare</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#b197ff}a:hover{color:#d4c6ff}
+.ph{background-size:cover}
+.sunset{background:radial-gradient(circle at 70% 62%,#ffd27a 0 7%,transparent 8%),linear-gradient(180deg,#2b1b4f 0%,#c2456b 45%,#f39a5b 62%,#3a2140 63%,#1b1230 100%)}
+.mount{background:linear-gradient(160deg,transparent 55%,#2f4a5c 56%),linear-gradient(200deg,transparent 50%,#4b6b7d 51%),linear-gradient(180deg,#a9d3f0 0%,#e8f3fb 60%,#c9d8e2 100%)}
+.city{background:radial-gradient(circle at 20% 30%,#ffe08a 0 1%,transparent 2%),repeating-linear-gradient(90deg,#141a33 0 18px,#1d2647 18px 30px,#0e1328 30px 44px),linear-gradient(180deg,#0b1026,#2a2d5c)}
+.dunes{background:linear-gradient(170deg,transparent 58%,#b8642e 59%),linear-gradient(190deg,transparent 52%,#d9894a 53%),linear-gradient(180deg,#f6c58a 0%,#f2a86b 50%,#e9b47c 100%)}
+.beach{background:linear-gradient(180deg,#7cc8f2 0%,#bfe6fb 45%,#2fa3c7 46%,#3fb6cf 62%,#f1dfb2 63%,#e8cf98 100%)}
+.port{background:radial-gradient(ellipse at 50% 40%,#e3b7a0 0 18%,transparent 19%),radial-gradient(ellipse at 50% 95%,#3c5a8a 0 38%,transparent 39%),linear-gradient(180deg,#d8cfc4,#a99a8c)}
+.forest{background:repeating-linear-gradient(100deg,#1f3b2c 0 14px,#2d5a3e 14px 26px,#16301f 26px 40px),linear-gradient(180deg,#86b48d,#2c4a34)}
+.abstract{background:radial-gradient(circle at 30% 30%,#b197ff 0 22%,transparent 23%),radial-gradient(circle at 70% 65%,#3fdcc4 0 26%,transparent 27%),linear-gradient(135deg,#1c1446,#0d2a3a)}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; position: relative; overflow: hidden; background: #08101f; font-family: Inter, system-ui, sans-serif; color: #f0f7ff; border-radius: 16px; border: 1px solid rgba(155,205,255,0.17)">
+<header style="position: absolute; left: 0; top: 0; right: 0; height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: rgba(8,12,24,0.72); backdrop-filter: blur(24px); border-bottom: 1px solid rgba(155,205,255,0.085); z-index: 2">
+<span style="width: 22px; height: 22px; border-radius: 6px; background: #b197ff; display: inline-flex; align-items: center; justify-content: center; color: #020617; font-size: 12px; font-weight: 700">▶</span>
+<a href="#" style="display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 6px; border-radius: 8px; color: #c6deff; text-decoration: none; font-size: 13px"><span style="font-size: 16px">‹</span>Library</a>
+<div style="flex: 1; display: flex; flex-direction: column; align-items: center; line-height: 1.25"><span style="font-size: 13px; font-weight: 600">Compare 2 photos</span><span style="font-size: 12px; color: #879ab8">Wadi Rum · burst of 4 · 4 December 16:42</span></div>
+<div style="display: flex; gap: 14px; color: #879ab8; font-size: 14px"><span>—</span><span>▢</span><span>✕</span></div>
+</header>
+<div style="position: absolute; left: 12px; top: 60px; width: 702px; height: 752px; border-radius: 14px; overflow: hidden; border: 1px solid rgba(155,205,255,0.17); background: #08101f">
+<div class="ph mount" style="position: absolute; inset: 0; background-size: 200% 200%; background-position: 34% 46%; "></div>
+<div style="position: absolute; left: 12px; top: 12px; display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; background: rgba(8,12,24,0.72); backdrop-filter: blur(20px); border: 1px solid rgba(155,205,255,0.17); border-radius: 12px"><div style="line-height: 1.3"><div style="font-size: 13px; font-weight: 600">IMG_2041.HEIC</div><div style="font-size: 12px; color: #879ab8">4032 × 3024 · 3.4 MB · 1/250 s</div></div><span style="height: 22px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: 999px; background: rgba(52,211,153,0.18); color: #34d399; font-size: 12px; font-weight: 600">✓ Sharper</span></div>
+<div aria-label="Zoom position" style="position: absolute; right: 12px; bottom: 12px; width: 96px; height: 72px; border-radius: 8px; overflow: hidden; border: 1px solid rgba(155,205,255,0.17)"><div class="ph mount" style="position: absolute; inset: 0; opacity: 0.7"></div><div style="position: absolute; left: 18px; top: 20px; width: 46px; height: 34px; border: 1.5px solid #f0f7ff; border-radius: 3px"></div></div>
+</div>
+<div style="position: absolute; left: 726px; top: 60px; width: 702px; height: 752px; border-radius: 14px; overflow: hidden; border: 1px solid rgba(155,205,255,0.17); background: #08101f">
+<div class="ph mount" style="position: absolute; inset: 0; background-size: 200% 200%; background-position: 34% 46%; filter: blur(0.8px)"></div>
+<div style="position: absolute; left: 12px; top: 12px; display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; background: rgba(8,12,24,0.72); backdrop-filter: blur(20px); border: 1px solid rgba(155,205,255,0.17); border-radius: 12px"><div style="line-height: 1.3"><div style="font-size: 13px; font-weight: 600">IMG_2042.HEIC</div><div style="font-size: 12px; color: #879ab8">4032 × 3024 · 3.1 MB · 1/120 s</div></div></div>
+<div aria-label="Zoom position" style="position: absolute; right: 12px; bottom: 12px; width: 96px; height: 72px; border-radius: 8px; overflow: hidden; border: 1px solid rgba(155,205,255,0.17)"><div class="ph mount" style="position: absolute; inset: 0; opacity: 0.7"></div><div style="position: absolute; left: 18px; top: 20px; width: 46px; height: 34px; border: 1.5px solid #f0f7ff; border-radius: 3px"></div></div>
+</div>
+<div style="position: absolute; left: 720px; top: 72px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 4px 0 12px; box-sizing: border-box; background: rgba(8,12,24,0.72); backdrop-filter: blur(20px); border: 1px solid rgba(155,205,255,0.17); border-radius: 999px; z-index: 2"><span style="color: #b197ff; display: inline-flex"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5l3-3M7 4.5l1.2-1.2a2.6 2.6 0 0 1 3.7 3.7L10.7 8.2M9 11.5l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7L5.3 7.8"></path></svg></span><span style="font-size: 13px; font-weight: 600; margin: 0 6px 0 2px">Synced zoom 200%</span><button aria-label="Zoom out" style="width: 28px; height: 28px; border: none; border-radius: 999px; background: transparent; color: #c6deff; display: inline-flex; align-items: center; justify-content: center; font: 500 15px Inter; padding: 0; font-size: 16px">−</button><button aria-label="Zoom in" style="width: 28px; height: 28px; border: none; border-radius: 999px; background: transparent; color: #c6deff; display: inline-flex; align-items: center; justify-content: center; font: 500 15px Inter; padding: 0; font-size: 16px">+</button></div>
+<div role="toolbar" aria-label="Compare actions" style="position: absolute; left: 720px; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px; background: rgba(8,12,24,0.72); backdrop-filter: blur(24px); border: 1px solid rgba(155,205,255,0.17); border-radius: 18px; z-index: 2">
+<button aria-label="Swap sides" style="width: 34px; height: 34px; border: none; border-radius: 9px; background: transparent; color: #c6deff; display: inline-flex; align-items: center; justify-content: center; font: 500 15px Inter; padding: 0; "><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h11M10 2l3 3-3 3M14 11H3M6 8l-3 3 3 3"></path></svg></button><span style="width: 1px; height: 20px; background: rgba(155,205,255,0.17); margin: 0 6px"></span>
+<button style="height: 36px; padding: 0 16px; border-radius: 10px; border: none; background: #b197ff; color: #020617; font: 600 13px Inter; ">Keep left</button><button style="height: 36px; padding: 0 16px; border-radius: 10px; border: none; background: #1c3664; color: #f0f7ff; font: 600 13px Inter; ">Keep right</button><button style="height: 36px; padding: 0 16px; border-radius: 10px; border: none; background: transparent; color: #c6deff; font: 600 13px Inter; border: 1px solid rgba(155,205,255,0.17);">Keep both</button>
+<span style="width: 1px; height: 20px; background: rgba(155,205,255,0.17); margin: 0 6px"></span><span style="font-size: 12px; color: #879ab8; padding: 0 6px">The other goes to Trash for 30 days</span><button aria-label="Exit compare" style="width: 34px; height: 34px; border: none; border-radius: 9px; background: transparent; color: #879ab8; display: inline-flex; align-items: center; justify-content: center; font: 500 15px Inter; padding: 0; ">✕</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

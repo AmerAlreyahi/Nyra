@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library · Albums</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#b197ff}a:hover{color:#d4c6ff}
+.ph{background-size:cover}
+.sunset{background:radial-gradient(circle at 70% 62%,#ffd27a 0 7%,transparent 8%),linear-gradient(180deg,#2b1b4f 0%,#c2456b 45%,#f39a5b 62%,#3a2140 63%,#1b1230 100%)}
+.mount{background:linear-gradient(160deg,transparent 55%,#2f4a5c 56%),linear-gradient(200deg,transparent 50%,#4b6b7d 51%),linear-gradient(180deg,#a9d3f0 0%,#e8f3fb 60%,#c9d8e2 100%)}
+.city{background:radial-gradient(circle at 20% 30%,#ffe08a 0 1%,transparent 2%),repeating-linear-gradient(90deg,#141a33 0 18px,#1d2647 18px 30px,#0e1328 30px 44px),linear-gradient(180deg,#0b1026,#2a2d5c)}
+.dunes{background:linear-gradient(170deg,transparent 58%,#b8642e 59%),linear-gradient(190deg,transparent 52%,#d9894a 53%),linear-gradient(180deg,#f6c58a 0%,#f2a86b 50%,#e9b47c 100%)}
+.beach{background:linear-gradient(180deg,#7cc8f2 0%,#bfe6fb 45%,#2fa3c7 46%,#3fb6cf 62%,#f1dfb2 63%,#e8cf98 100%)}
+.port{background:radial-gradient(ellipse at 50% 40%,#e3b7a0 0 18%,transparent 19%),radial-gradient(ellipse at 50% 95%,#3c5a8a 0 38%,transparent 39%),linear-gradient(180deg,#d8cfc4,#a99a8c)}
+.forest{background:repeating-linear-gradient(100deg,#1f3b2c 0 14px,#2d5a3e 14px 26px,#16301f 26px 40px),linear-gradient(180deg,#86b48d,#2c4a34)}
+.abstract{background:radial-gradient(circle at 30% 30%,#b197ff 0 22%,transparent 23%),radial-gradient(circle at 70% 65%,#3fdcc4 0 26%,transparent 27%),linear-gradient(135deg,#1c1446,#0d2a3a)}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #091224; font-family: Inter, system-ui, sans-serif; color: #f0f7ff; display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; border: 1px solid rgba(155,205,255,0.17)">
+<div style="height: 48px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px">
+<span style="width: 22px; height: 22px; border-radius: 6px; background: #b197ff; display: inline-flex; align-items: center; justify-content: center; color: #020617; font-size: 12px; font-weight: 700">▶</span>
+<span style="font-size: 14px; font-weight: 600">Lucidra</span>
+<div style="display: flex; gap: 4px; margin-left: 12px"><button aria-label="Back" style="width: 28px; height: 28px; border: none; border-radius: 8px; background: transparent; color: #879ab8; font-size: 16px">‹</button><button aria-label="Forward" style="width: 28px; height: 28px; border: none; border-radius: 8px; background: transparent; color: #5a6b86; font-size: 16px">›</button></div>
+<div style="flex: 1"></div>
+<span style="font-size: 12px; color: #879ab8">Indexing 2 of 3 folders · 84%</span>
+<div style="width: 120px; height: 4px; border-radius: 999px; background: #071021"><div style="width: 84%; height: 4px; border-radius: 999px; background: #b197ff"></div></div>
+<div style="display: flex; gap: 14px; margin-left: 16px; color: #879ab8; font-size: 14px"><span>—</span><span>▢</span><span>✕</span></div>
+</div>
+<div style="flex: 1; display: flex; gap: 12px; padding: 0 12px 12px; min-height: 0">
+<nav aria-label="Main" style="width:246px;flex:none;background:#101f3d;border:1px solid rgba(155,205,255,0.17);border-radius:18px;padding:8px;display:flex;flex-direction:column;overflow:hidden">
+<p style="margin:14px 10px 4px;font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#879ab8">Library</p>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Timeline</span><span style="font-size:12px;color:#879ab8">12,480</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Folders</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;background:rgba(177,151,255,0.18);color:#f0f7ff;"><span>Albums</span><span style="font-size:12px;color:#879ab8">24</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Favorites</span><span style="font-size:12px;color:#879ab8">312</span></a>
+<p style="margin:14px 10px 4px;font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#879ab8">Smart albums</p>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Ultrawide</span><span style="font-size:12px;color:#879ab8">186</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Screenshots</span><span style="font-size:12px;color:#879ab8">1,204</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>4K and above</span><span style="font-size:12px;color:#879ab8">2,031</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Continue watching</span><span style="font-size:12px;color:#879ab8">3</span></a>
+<p style="margin:14px 10px 4px;font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#879ab8">Media</p>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Music</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Videos</span></a>
+<p style="margin:14px 10px 4px;font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#879ab8">Organise</p>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Duplicates</span><span style="font-size:12px;color:#879ab8">148</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Wallpapers</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Storage</span></a>
+<p style="margin:14px 10px 4px;font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#879ab8">Sources</p>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Immich</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Navidrome</span></a>
+<a href="#" style="display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff;"><span>Jellyfin</span></a>
+<div style="flex:1"></div>
+<div style="border-top:1px solid rgba(155,205,255,0.085);padding-top:6px">
+<a href="#" style="display:flex;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff">Trash</a>
+<a href="#" style="display:flex;align-items:center;height:32px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;color:#c6deff">Settings</a>
+</div>
+</nav>
+<main style="flex: 1; min-width: 0; background: #0c172e; border: 1px solid rgba(155,205,255,0.17); border-radius: 18px; display: flex; flex-direction: column; overflow: hidden; position: relative">
+<div style="display: flex; align-items: center; gap: 12px; padding: 16px 20px 8px">
+<h1 style="margin: 0; font-size: 22px; font-weight: 600; flex: none">Albums</h1>
+<div style="flex: 1; display: flex; justify-content: center"><label style="width: 560px; height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: #101f3d; border: 1px solid rgba(155,205,255,0.17); border-radius: 12px; color: #879ab8; font-size: 14px"><span aria-hidden="true">⌕</span><input aria-label="Search" placeholder="Search photos, videos, music…  try is:ultrawide" style="flex: 1; background: transparent; border: none; color: #f0f7ff; font: inherit; outline: none"><span style="font-size: 12px; border: 1px solid rgba(155,205,255,0.17); border-radius: 6px; padding: 1px 6px">Ctrl K</span></label></div>
+<button style="height: 36px; padding: 0 14px; border: none; border-radius: 10px; background: #b197ff; color: #020617; font: 600 13px Inter">+ New album</button></div>
+<div style="flex:1;overflow:hidden;padding:12px 20px 16px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:baseline;gap:10px"><h2 style="margin:0;font-size:16px;font-weight:600">Smart albums</h2><span style="font-size:13px;color:#879ab8">Saved searches · pinned ones also appear in the sidebar</span></div>
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px">
+<a href="#" style="display:flex;flex-direction:column;gap:10px;padding:14px;background:#101f3d;border:1px solid rgba(155,205,255,0.17);border-radius:12px;text-decoration:none;color:#f0f7ff"><span style="display:flex;font-size:14px;font-weight:600"><span style="flex:1">Ultrawide</span><span role="img" aria-label="Pinned to sidebar" style="color:#b197ff;display:inline-flex"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"></path><path d="M8 8.5V14"></path></svg></span></span><span style="display:flex;gap:6px"><code style="font:500 12px ui-monospace,Consolas,monospace;color:#d4c6ff;background:#071021;border:1px solid rgba(155,205,255,0.17);border-radius:6px;padding:2px 6px">is:ultrawide</code></span><span style="font-size:12px;color:#879ab8">186 items · updates live</span></a>
+<a href="#" style="display:flex;flex-direction:column;gap:10px;padding:14px;background:#101f3d;border:1px solid rgba(155,205,255,0.17);border-radius:12px;text-decoration:none;color:#f0f7ff"><span style="display:flex;font-size:14px;font-weight:600"><span style="flex:1">Screenshots</span><span role="img" aria-label="Pinned to sidebar" style="color:#b197ff;display:inline-flex"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"></path><path d="M8 8.5V14"></path></svg></span></span><span style="display:flex;gap:6px"><code style="font:500 12px ui-monospace,Consolas,monospace;color:#d4c6ff;background:#071021;border:1px solid rgba(155,205,255,0.17);border-radius:6px;padding:2px 6px">type:screenshot</code></span><span style="font-size:12px;color:#879ab8">1,204 items · updates live</span></a>
+<a href="#" style="display:flex;flex-direction:column;gap:10px;padding:14px;background:#101f3d;border:1px solid rgba(155,205,255,0.17);border-radius:12px;text-decoration:none;color:#f0f7ff"><span style="display:flex;font-size:14px;font-weight:600"><span style="flex:1">4K and above</span><span role="img" aria-label="Pinned to sidebar" style="color:#b197ff;display:inline-flex"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"></path><path d="M8 8.5V14"></path></svg></span></span><span style="display:flex;gap:6px"><code style="font:500 12px ui-monospace,Consolas,monospace;color:#d4c6ff;background:#071021;border:1px solid rgba(155,205,255,0.17);border-radius:6px;padding:2px 6px">res:&gt;=4k</code></span><span style="font-size:12px;color:#879ab8">2,031 items · updates live</span></a>
+<a href="#" style="display:flex;flex-direction:column;gap:10px;padding:14px;background:#101f3d;border:1px solid rgba(155,205,255,0.17);border-radius:12px;text-decoration:none;color:#f0f7ff"><span style="display:flex;font-size:14px;font-weight:600"><span style="flex:1">Long videos</span><span role="img" aria-label="Pinned to sidebar" style="color:#b197ff;display:inline-flex"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"></path><path d="M8 8.5V14"></path></svg></span></span><span style="display:flex;gap:6px"><code style="font:500 12px ui-monospace,Consolas,monospace;color:#d4c6ff;background:#071021;border:1px solid rgba(155,205,255,0.17);border-radius:6px;padding:2px 6px">type:video</code><code style="font:500 12px ui-monospace,Consolas,monospace;color:#d4c6ff;background:#071021;border:1px solid rgba(155,205,255,0.17);border-radius:6px;padding:2px 6px">duration:&gt;10m</code></span><span style="font-size:12px;color:#879ab8">42 items · updates live</span></a>
+</div>
+<div style="height:6px"></div><div style="display:flex;align-items:baseline;gap:10px"><h2 style="margin:0;font-size:16px;font-weight:600">Albums</h2><span style="font-size:13px;color:#879ab8">24 albums · last added first</span></div>
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px 14px">
+<a href="#" style="text-decoration:none;color:#f0f7ff"><div class="ph dunes" style="height:150px;border-radius:8px"></div><div style="margin-top:8px;font-size:14px;font-weight:600">Wadi Rum trip</div><div style="font-size:12px;color:#879ab8">86 items · 21–23 Nov 2026</div></a>
+<a href="#" style="text-decoration:none;color:#f0f7ff"><div class="ph city" style="height:150px;border-radius:8px"></div><div style="margin-top:8px;font-size:14px;font-weight:600">Amman nights</div><div style="font-size:12px;color:#879ab8">142 items · Sep–Nov 2026</div></a>
+<a href="#" style="text-decoration:none;color:#f0f7ff"><div class="ph beach" style="height:150px;border-radius:8px"></div><div style="margin-top:8px;font-size:14px;font-weight:600">Aqaba weekend</div><div style="font-size:12px;color:#879ab8">139 items · 10–12 Oct 2026</div></a>
+<a href="#" style="text-decoration:none;color:#f0f7ff"><div class="ph port" style="height:150px;border-radius:8px"></div><div style="margin-top:8px;font-size:14px;font-weight:600">Family</div><div style="font-size:12px;color:#879ab8">1,086 items · 2019–2026</div></a>
+<a href="#" style="text-decoration:none;color:#f0f7ff"><div class="ph mount" style="height:150px;border-radius:8px"></div><div style="margin-top:8px;font-size:14px;font-weight:600">Dana trek</div><div style="font-size:12px;color:#879ab8">64 items · Apr 2026</div></a>
+<a href="#" style="text-decoration:none;color:#f0f7ff"><div class="ph forest" style="height:150px;border-radius:8px"></div><div style="margin-top:8px;font-size:14px;font-weight:600">Ajloun forest</div><div style="font-size:12px;color:#879ab8">57 items · Mar 2026</div></a>
+<a href="#" style="text-decoration:none;color:#f0f7ff"><div class="ph sunset" style="height:150px;border-radius:8px"></div><div style="margin-top:8px;font-size:14px;font-weight:600">Dead Sea sunsets</div><div style="font-size:12px;color:#879ab8">33 items · 2024–2026</div></a>
+<a href="#" style="text-decoration:none;color:#f0f7ff"><div class="ph abstract" style="height:150px;border-radius:8px"></div><div style="margin-top:8px;font-size:14px;font-weight:600">Desktop wallpapers</div><div style="font-size:12px;color:#879ab8">412 items · 2023–2026</div></a>
+</div>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
