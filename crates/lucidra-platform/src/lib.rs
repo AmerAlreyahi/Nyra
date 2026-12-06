@@ -1,2 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! lucidra-platform. Skeleton only: see PLAN.md §3 for what lives here.
+//! lucidra-platform: the few OS calls the toolkit does not make for us (PLAN.md §3).
+//!
+//! - [`console::attach_parent`]: a Windows release build is a GUI program (no console window on a
+//!   double-click); started from a terminal it writes its `--version` / `PERF` lines there.
+pub mod console;

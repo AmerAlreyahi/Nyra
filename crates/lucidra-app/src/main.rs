@@ -6,6 +6,11 @@
 //!   frame) and exits; reads and writes no settings (`scripts/perf/run.sh`).
 //! - `--tiny-skia`: draws with the CPU renderer (iced's fallback, ADR 0001) instead of wgpu.
 //! - `--no-settings`: neither reads nor writes the settings file.
+//!
+//! A Windows release build is a GUI program: a double-click opens no console window. Started
+//! from a terminal, it writes its output there (`lucidra_platform::console::attach_parent`).
+//! Debug builds keep the console.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -15,6 +20,8 @@ const HELP: &str = "usage: lucidra [--version] [--measure-startup] [--tiny-skia]
 
 fn main() -> ExitCode {
     let started = Instant::now();
+    #[cfg(all(windows, not(debug_assertions)))]
+    lucidra_platform::console::attach_parent();
     let mut options = Options::default();
     let mut cpu = false;
     for arg in std::env::args().skip(1) {
