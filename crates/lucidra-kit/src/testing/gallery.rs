@@ -2532,6 +2532,8 @@ fn now_playing_sheet() {
             ];
             let q = Queue {
                 rows,
+                start: 0,
+                total: 0,
                 current,
                 focused,
                 summary: s(ar, "3 songs · 12 min", "3 أغاني · 12 دقيقة").into(),
@@ -2593,6 +2595,8 @@ fn now_playing_dock_sheet() {
         ];
         let q = Queue {
             rows,
+            start: 0,
+            total: 0,
             current: 1,
             focused: None,
             summary: s(ar, "2 songs · 4 min", "أغنيتان · 4 دقائق").into(),
@@ -2608,6 +2612,21 @@ fn now_playing_dock_sheet() {
     sheet("now_playing_dock", Size::new(1000.0, 170.0), &rows);
 }
 
+/// Waveform levels for the gallery: a smooth, music-like curve.
+static WAVE: [u8; 84] = {
+    let mut v = [0u8; 84];
+    let mut i = 0;
+    while i < 84 {
+        // (a triangle-ish envelope with a ripple; const-evaluable)
+        let base = if i < 42 { i * 4 } else { (84 - i) * 4 };
+        let ripple = (i * 37) % 60;
+        let x = base + ripple;
+        v[i] = if x > 255 { 255 } else { x as u8 };
+        i += 1;
+    }
+    v
+};
+
 /// Now playing's stage card (`now_playing::stage`): art, title, progress, transport.
 #[test]
 fn now_playing_stage_sheet() {
@@ -2622,7 +2641,18 @@ fn now_playing_stage_sheet() {
                 title: s(ar, "Glass Harbour", "سهر الليالي"),
                 artist: s(ar, "Nadia Haddad", "فرقة الطريق"),
                 album: s(ar, "Coastlines", "مدن"),
-                progress: Scrubber::new(198.0, 72.0),
+                year: None,
+                progress: if art {
+                    crate::waveform::Waveform::new(Some(&WAVE), 198.0, 72.0).view()
+                } else {
+                    Scrubber::new(198.0, 72.0).stacked()
+                },
+                details: vec![
+                    crate::waveform::Detail::Text("FLAC 24-bit".into()),
+                    crate::waveform::Detail::Text("96 kHz".into()),
+                    crate::waveform::Detail::On("Gapless".into()),
+                    crate::waveform::Detail::Text("ReplayGain album −6.2 dB".into()),
+                ],
                 playing: true,
                 shuffle: true,
                 repeat: Repeat::One,

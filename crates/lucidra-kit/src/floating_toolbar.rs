@@ -112,6 +112,110 @@ fn round<'a, M: Clone + 'a>(a: Action<'a, M>, side: Position) -> Element<'a, M> 
     named(stop, a.label, a.keys, side)
 }
 
+/// Glyphs the icon font has no form for, drawn on Lucide's 24 grid: the canvas designs'
+/// filled skip marks (⏮ ⏭), the queue's `≡` and the current row's ▶.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drawn {
+    SkipBack,
+    SkipForward,
+    Lines,
+    Play,
+}
+
+/// `shape` `px` square in `ink`.
+pub fn drawn<'a, M: 'a>(shape: Drawn, px: f32, ink: iced::Color) -> Element<'a, M> {
+    iced::widget::canvas(DrawnGlyph(shape, ink))
+        .width(len(px))
+        .height(len(px))
+        .into()
+}
+
+struct DrawnGlyph(Drawn, iced::Color);
+
+impl<M> iced::widget::canvas::Program<M> for DrawnGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _: &(),
+        renderer: &iced::Renderer,
+        _: &iced::Theme,
+        bounds: iced::Rectangle,
+        _: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::Point;
+        use iced::widget::canvas::{Frame, LineCap, LineJoin, Path, Stroke};
+        let mut frame = Frame::new(renderer, bounds.size());
+        let k = bounds.width / 24.0;
+        let p = |x: f32, y: f32| Point::new(x * k, y * k);
+        let ink = self.1;
+        let round = |w: f32| {
+            Stroke::default()
+                .with_width(w * k)
+                .with_color(ink)
+                .with_line_cap(LineCap::Round)
+                .with_line_join(LineJoin::Round)
+        };
+        let triangle = |a: Point, b: Point, c: Point| {
+            Path::new(|path| {
+                path.move_to(a);
+                path.line_to(b);
+                path.line_to(c);
+                path.close();
+            })
+        };
+        match self.0 {
+            // lucide "skip-back" / "skip-forward", the triangle filled
+            Drawn::SkipBack | Drawn::SkipForward => {
+                let back = self.0 == Drawn::SkipBack;
+                let x = |v: f32| if back { v } else { 24.0 - v };
+                let t = triangle(p(x(19.0), 20.0), p(x(9.0), 12.0), p(x(19.0), 4.0));
+                frame.fill(&t, ink);
+                frame.stroke(&t, round(2.0));
+                frame.stroke(&Path::line(p(x(5.0), 19.0), p(x(5.0), 5.0)), round(2.0));
+            }
+            // three lines (lucide "menu")
+            Drawn::Lines => {
+                for y in [6.0, 12.0, 18.0] {
+                    frame.stroke(&Path::line(p(4.0, y), p(20.0, y)), round(2.0));
+                }
+            }
+            Drawn::Play => {
+                let t = triangle(p(6.0, 4.0), p(20.0, 12.0), p(6.0, 20.0));
+                frame.fill(&t, ink);
+                frame.stroke(&t, round(1.5));
+            }
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+/// [`action`] with a [`Drawn`] glyph: the same round 34 px quiet button, tooltip and focus.
+pub fn drawn_action<'a, M: Clone + 'a>(
+    shape: Drawn,
+    label: &'a str,
+    keys: &'a str,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let live = on_press.is_some();
+    let edge = len(size::ICON_BUTTON);
+    let corner = edge / 2.0;
+    let ink = match live {
+        true => c().text_sub,
+        false => faded(c().text_muted, 0.6),
+    };
+    let b = button(container(drawn::<M>(shape, size::ICON, ink)).center(Fill))
+        .width(edge)
+        .height(edge)
+        .padding(0)
+        .style(move |_, status| {
+            let status = if live { status } else { button::Status::Active };
+            quiet_style(false, false, corner, ink, status)
+        });
+    let stop = focus::press(b, corner, on_press);
+    named(stop, label, keys, Position::Top)
+}
+
 /// Lucide is outline only (spec §12 gap 3): the heart and the star have a filled form, drawn.
 pub fn filled(icon: Icon) -> bool {
     matches!(icon, Icon::Heart | Icon::Star)

@@ -54,10 +54,33 @@ pub fn bare<'a, Message: Clone + 'a>(
         .into()
 }
 
+/// The rail alone with no knob, filled in `text_sub` (the docked player's volume, canvas
+/// `LibraryMusic.dc.html`); dragging and the arrows still set it.
+pub fn plain<'a, Message: Clone + 'a>(
+    range: RangeInclusive<u8>,
+    value: u8,
+    width: f32,
+    on_change: impl Fn(u8) -> Message + 'a,
+) -> Element<'a, Message> {
+    container(line_with(range, value, false, true, on_change))
+        .width(width)
+        .into()
+}
+
 fn line<'a, Message: Clone + 'a>(
     range: RangeInclusive<u8>,
     value: u8,
     dim: bool,
+    on_change: impl Fn(u8) -> Message + 'a,
+) -> Element<'a, Message> {
+    line_with(range, value, dim, false, on_change)
+}
+
+fn line_with<'a, Message: Clone + 'a>(
+    range: RangeInclusive<u8>,
+    value: u8,
+    dim: bool,
+    plain: bool,
     on_change: impl Fn(u8) -> Message + 'a,
 ) -> Element<'a, Message> {
     let alpha = if dim { 0.45 } else { 1.0 };
@@ -70,7 +93,14 @@ fn line<'a, Message: Clone + 'a>(
         true => hi - (v - lo),
         false => v,
     };
-    let filled = (fade(c().accent).into(), c().track.into());
+    let fill = match plain {
+        true => Color {
+            a: 1.0,
+            ..c().text_sub
+        },
+        false => c().accent,
+    };
+    let filled = (fade(fill).into(), c().track.into());
     let backgrounds = match rtl {
         true => (filled.1, filled.0),
         false => filled,
@@ -86,7 +116,9 @@ fn line<'a, Message: Clone + 'a>(
                 border: Border::default().rounded(radius::FULL),
             },
             handle: Handle {
-                shape: HandleShape::Circle { radius: HANDLE },
+                shape: HandleShape::Circle {
+                    radius: if plain { 0.0 } else { HANDLE },
+                },
                 background: fade(match status {
                     rail::Status::Active => c().text,
                     _ => c().accent,

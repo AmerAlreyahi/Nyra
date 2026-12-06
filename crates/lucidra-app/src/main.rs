@@ -27,6 +27,8 @@ const HELP: &str = "usage: lucidra [--version] [--measure-startup] [--tiny-skia]
 
 fn main() -> ExitCode {
     let started = Instant::now();
+    // mpv needs the C numeric locale; set once, before any thread exists
+    lucidra_player::mpv::use_c_numeric_locale();
     #[cfg(all(windows, not(debug_assertions)))]
     lucidra_platform::console::attach_parent();
     let mut options = Options::default();

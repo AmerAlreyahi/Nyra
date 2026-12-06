@@ -32,6 +32,9 @@ use super::tokens::{Role, radius};
 type R = iced::Renderer;
 type T = iced::Theme;
 
+/// Between the rail and the times under it (`stacked`).
+const STACK_GAP: f32 = 2.0;
+
 /// `seconds` as the Player writes it: `h:mm:ss` when the media is an hour or longer (so the
 /// two timecodes of a film have one width), else `m:ss`. Never translated, Western digits.
 pub fn timecode(seconds: f32, total: f32) -> String {
@@ -170,6 +173,34 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
             .height(len(p::ROW))
             .align_y(Center)
             .into()
+    }
+
+    /// Now playing's form (canvas `NowPlaying.dc.html`): the rail, and under it the elapsed
+    /// time at the start and the time left (`−2:16`) at the end, 12 px, quiet.
+    pub fn stacked(self) -> Element<'a, M> {
+        let _ltr = dir::scope(false);
+        let known = self.duration > 0.0;
+        let (elapsed, left) = match known {
+            true => (
+                timecode(self.position, self.duration),
+                format!(
+                    "−{}",
+                    timecode((self.duration - self.position).max(0.0), self.duration)
+                ),
+            ),
+            false => ("--:--".to_string(), "--:--".to_string()),
+        };
+        let time = |s: String| text::own(Role::NOTE, s).color(c().text_muted);
+        iced::widget::column![
+            self.rail(Look::FULL),
+            row![
+                time(elapsed),
+                iced::widget::Space::new().width(iced::Fill),
+                time(left)
+            ],
+        ]
+        .spacing(len(STACK_GAP))
+        .into()
     }
 
     /// The mini player's bar: the rail alone, 3 px (6 under the pointer), its preview the

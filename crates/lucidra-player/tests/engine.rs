@@ -12,7 +12,21 @@ use std::time::Duration;
 use lucidra_player::mpv::{self, Mpv};
 use lucidra_player::{AudioOptions, Event, PlaybackEngine};
 
+/// One engine at a time in this test process (the thread checks look for its thread by name,
+/// and parallel engines would share the CPU the timings assume).
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn engine() -> Option<(Mpv, mpsc::Receiver<Event>)> {
+    engine_with(AudioOptions {
+        audio_out: Some("null".into()),
+        ..AudioOptions::default()
+    })
+}
+
+fn engine_with(options: AudioOptions) -> Option<(Mpv, mpsc::Receiver<Event>)> {
     if let Err(e) = mpv::library() {
         if std::env::var_os("LUCIDRA_REQUIRE_MPV").is_some_and(|v| v == "1") {
             panic!("LUCIDRA_REQUIRE_MPV=1 but libmpv did not load: {e}");
@@ -21,10 +35,6 @@ fn engine() -> Option<(Mpv, mpsc::Receiver<Event>)> {
         return None;
     }
     let (to, from) = mpsc::channel();
-    let options = AudioOptions {
-        audio_out: Some("null".into()),
-        ..AudioOptions::default()
-    };
     let mpv = Mpv::new(&options, move |e| {
         let _ = to.send(e);
     })
@@ -52,6 +62,7 @@ fn wait_for(
 
 #[test]
 fn ac_audio_4_plays_two_tracks_gaplessly_with_positions_then_ends() {
+    let _serial = serial();
     let Some((mpv, rx)) = engine() else { return };
     let dir = support::temp_dir("engine-gapless");
     // Arabic names: paths pass to mpv as bytes / UTF-8 (AC-AUDIO-11)
@@ -106,6 +117,7 @@ fn ac_audio_4_plays_two_tracks_gaplessly_with_positions_then_ends() {
 
 #[test]
 fn ac_audio_9_no_position_events_while_paused() {
+    let _serial = serial();
     let Some((mpv, rx)) = engine() else { return };
     let dir = support::temp_dir("engine-paused");
     let a = dir.join("tone.wav");
@@ -136,6 +148,7 @@ fn ac_audio_9_no_position_events_while_paused() {
 
 #[test]
 fn ac_audio_11_an_unplayable_file_fails_with_a_message() {
+    let _serial = serial();
     let Some((mpv, rx)) = engine() else { return };
     let dir = support::temp_dir("engine-bad");
     let bad = dir.join("broken.mp3");
@@ -149,6 +162,180 @@ fn ac_audio_11_an_unplayable_file_fails_with_a_message() {
         }
         other => panic!("no Failed: {other:?} after {seen:?}"),
     }
+    mpv.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The event thread's voluntary context switches (Linux): how often it woke up.
+#[cfg(target_os = "linux")]
+fn event_thread_wakeups() -> u64 {
+    for e in std::fs::read_dir("/proc/self/task").unwrap().flatten() {
+        let comm = std::fs::read_to_string(e.path().join("comm")).unwrap_or_default();
+        if comm.trim().starts_with("lucidra-mpv-eve") {
+            let status = std::fs::read_to_string(e.path().join("status")).unwrap_or_default();
+            return (status.lines())
+                .find(|l| l.starts_with("voluntary_ctxt_switches"))
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0);
+        }
+    }
+    0
+}
+
+/// Review B1: after `stop()` the engine is idle — its thread blocks (no spinning on a position
+/// it cannot read) and the idle clock runs, so the engine can be dropped (AC-AUDIO-9).
+#[test]
+fn ac_audio_9_after_stop_the_thread_blocks_and_the_idle_drop_comes() {
+    let _serial = serial();
+    let Some((mpv, rx)) = engine_with(AudioOptions {
+        audio_out: Some("null".into()),
+        idle_after: Duration::from_secs(2),
+        ..AudioOptions::default()
+    }) else {
+        return;
+    };
+    let dir = support::temp_dir("engine-stop");
+    let a = dir.join("long.wav");
+    support::wav_tone(&a, 30.0, 440.0);
+    mpv.want_position(true);
+    mpv.load(&a, 0.0, false);
+    let (started, _) = wait_for(&rx, 10, |e| matches!(e, Event::Started { .. }));
+    assert!(started.is_some());
+    std::thread::sleep(Duration::from_millis(300));
+    mpv.stop();
+    std::thread::sleep(Duration::from_millis(300));
+    #[cfg(target_os = "linux")]
+    {
+        let before = event_thread_wakeups();
+        std::thread::sleep(Duration::from_secs(1));
+        let woke = event_thread_wakeups().saturating_sub(before);
+        assert!(
+            woke <= 3,
+            "the stopped engine's thread woke {woke} times in 1 s"
+        );
+    }
+    let (idle, seen) = wait_for(&rx, 5, |e| matches!(e, Event::IdleTimeout));
+    assert_eq!(idle, Some(Event::IdleTimeout), "after {seen:?}");
+    mpv.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Review B2: a preloaded next file that cannot play is reported as taking over and failing,
+/// so the app moves on instead of stalling.
+#[test]
+fn ac_audio_11_a_broken_preloaded_next_reports_advanced_then_failed() {
+    let _serial = serial();
+    let Some((mpv, rx)) = engine() else { return };
+    let dir = support::temp_dir("engine-broken-next");
+    let a = dir.join("short.wav");
+    let broken = dir.join("broken.mp3");
+    support::wav_tone(&a, 0.5, 440.0);
+    std::fs::write(&broken, b"").unwrap();
+    mpv.load(&a, 0.0, false);
+    mpv.set_next(Some(&broken));
+    let (failed, seen) = wait_for(&rx, 10, |e| matches!(e, Event::Failed { .. }));
+    match failed {
+        Some(Event::Failed { path, .. }) => assert_eq!(path, broken),
+        other => panic!("no Failed: {other:?} after {seen:?}"),
+    }
+    assert!(
+        seen.iter()
+            .any(|e| matches!(e, Event::Advanced { path, .. } if *path == broken)),
+        "Advanced(broken) before Failed: {seen:?}"
+    );
+    assert!(!seen.iter().any(|e| matches!(e, Event::Ended)), "{seen:?}");
+    mpv.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Review should-fix 1: a broken file replaced at once by a good one — the failure names the
+/// broken file, never the good one, and the good one starts.
+#[test]
+fn ac_audio_11_a_failure_names_the_file_that_failed_even_when_replaced_at_once() {
+    let _serial = serial();
+    let Some((mpv, rx)) = engine() else { return };
+    let dir = support::temp_dir("engine-misattr");
+    let broken = dir.join("zero.mp3");
+    let good = dir.join("good.wav");
+    let nexts = [dir.join("n1.wav"), dir.join("n2.wav")];
+    std::fs::write(&broken, b"").unwrap();
+    support::wav_tone(&good, 1.0, 440.0);
+    for n in &nexts {
+        support::wav_tone(n, 1.0, 550.0);
+    }
+    for trial in 0..40u64 {
+        mpv.load(&broken, 0.0, false);
+        mpv.set_next(Some(&nexts[0]));
+        std::thread::sleep(Duration::from_millis(trial % 20));
+        mpv.load(&good, 0.0, false);
+        mpv.set_next(Some(&nexts[1]));
+        let (started, seen) = wait_for(&rx, 5, |e| matches!(e, Event::Started { .. }));
+        assert!(
+            matches!(&started, Some(Event::Started { path, .. }) if *path == good),
+            "trial {trial}: {started:?} after {seen:?}"
+        );
+        for e in &seen {
+            if let Event::Failed { path, .. } = e {
+                assert_eq!(*path, broken, "trial {trial}: a failure blamed on {path:?}");
+            }
+        }
+    }
+    mpv.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Review should-fix 2: next then previous in quick succession — a file replaced before it
+/// loaded is never reported as a gapless `Advanced`.
+#[test]
+fn ac_audio_4_no_spurious_advanced_when_loads_race() {
+    let _serial = serial();
+    let Some((mpv, rx)) = engine() else { return };
+    let dir = support::temp_dir("engine-race");
+    let p: Vec<_> = (1..=3).map(|i| dir.join(format!("s{i}.wav"))).collect();
+    for (i, f) in p.iter().enumerate() {
+        support::wav_tone(f, 1.5, 300.0 + 100.0 * i as f32);
+    }
+    for trial in 0..40u64 {
+        mpv.load(&p[1], 0.0, false);
+        mpv.set_next(Some(&p[2]));
+        std::thread::sleep(Duration::from_millis(trial % 30));
+        mpv.load(&p[0], 0.0, false);
+        mpv.set_next(Some(&p[1]));
+        let (started, seen) = wait_for(
+            &rx,
+            5,
+            |e| matches!(e, Event::Started { path, .. } if *path == p[0]),
+        );
+        assert!(started.is_some(), "trial {trial}: {seen:?}");
+        let (_, more) = wait_for(&rx, 0, |_| false);
+        assert!(
+            !seen
+                .iter()
+                .chain(&more)
+                .any(|e| matches!(e, Event::Advanced { .. })),
+            "trial {trial}: spurious Advanced in {seen:?}"
+        );
+    }
+    mpv.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// CI run 47654146735 (Windows): `--self-test-audio tone.wav` started and never ended. The
+/// engine now ties events to mpv's playlist entry ids, not to how mpv spells the path; a
+/// relative path plays to its end.
+#[test]
+fn ac_audio_10_a_relative_path_plays_to_its_end() {
+    let _serial = serial();
+    let Some((mpv, rx)) = engine() else { return };
+    let dir = support::temp_dir("engine-relative");
+    support::wav_tone(&dir.join("tone.wav"), 0.5, 440.0);
+    let back = std::env::current_dir().unwrap();
+    std::env::set_current_dir(&dir).unwrap();
+    mpv.load(std::path::Path::new("tone.wav"), 0.0, false);
+    let (ended, seen) = wait_for(&rx, 10, |e| matches!(e, Event::Ended));
+    std::env::set_current_dir(back).unwrap();
+    assert_eq!(ended, Some(Event::Ended), "after {seen:?}");
     mpv.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }

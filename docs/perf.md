@@ -97,6 +97,45 @@ millisecond of CPU; it must be measured on the owner's machines before judging. 
 next step is to redraw only the progress row (iced has no partial redraw today) or drop the
 position rate to 1–2 Hz while the window is not focused.
 
+### Audio player after the review (2026-12-06)
+
+Same container (Xvfb + lavapipe), release builds of `95b1136` (reviewed) and `aa52e0f` (after the
+fixes), interleaved, n = 2 runs of 10 s each (`measure2.sh`: queue of three tones restored, Space,
+then Settings, then pause).
+
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| CPU playing, Now playing visible (ticks / 10 s) | 159 / 172 (median 165.5 = 16.6 % of a core) | 60 / 66 (median 63 = 6.3 %) | −62 % | 0.38× | position on the whole second (≈1/s) instead of 4 Hz; what is left is ≈1 lavapipe redraw a second (a CPU renderer) |
+| CPU playing, position not wanted (Settings open) | 8 / 7 | 8 / 4 | — | — | mpv decoding + null output |
+| CPU paused, 10 s | 0 / 0 | 0 / 1 tick | — | — | ✅ ~0 |
+| CPU playing, window unfocused | (= visible) | = "not wanted" row | — | — | position events stop while the window has no focus |
+| 10,000 queued files: UI-thread time applying their tags (313 batches, release) | 5.04 s, worst batch 23.2 ms | 2.8 ms, worst 31 µs | −99.94 % | 1/1,793 | batches matched by row (`ac_audio_9_ten_thousand_files_cost_the_ui_thread_little`) |
+| 100 saves of that queue | 9.77 ms | 0.87 µs | −99.99 % | 1/11,230 | the saved list is rebuilt only when the list changed |
+| Queue rows built per frame (10,000 queued) | 10,000 | ≈ 21 (a screenful + 8) | −99.8 % | 1/476 | kit `visible_rows` |
+| Event-thread wake-ups in 1 s after `stop()` | spinning (`mpv_wait_event(0)` loop, ~40 % of a core per the breaker) | ≤ 3 | — | — | `ac_audio_9_after_stop_the_thread_blocks_and_the_idle_drop_comes` |
+| Largest cover decoded | 8192² (8000² PNG: ~490 MB peak) | 4096², ≤ 96 MB, ≤ 24 MB encoded | — | — | `cover::MAX_*` |
+
+### Waveform and format line (2026-12-06)
+
+Cloud container, CPU only, release (`cargo run --release -p lucidra-media --example
+waveform_time`; generated 4-minute pink noise, stereo). One worker thread per job.
+
+| File | Time to the waveform | CPU | Peak RSS (whole process) |
+|---|---|---|---|
+| FLAC 16-bit 44.1 kHz (15.5 MB) | 263 ms | 0.16 s | 3.5 MB |
+| FLAC 24-bit 96 kHz (45.8 MB) | 396 ms | 0.29 s | 3.9 MB |
+| MP3 320 kb/s (9.6 MB) | 371 ms | 0.31 s | 3.8 MB |
+| AAC 256 kb/s in M4A (6.7 MB) | 389 ms | 0.34 s | 4.2 MB |
+
+Kept: 84 bytes per track, 8 tracks. Asked only while Now playing is on screen, for the current
+and the next track; a track change cancels a job between packets. Nothing on the UI thread.
+
+| Metric | Before (`3e4823e`) | After (`96666db`) | Change | Ratio |
+|---|---|---|---|---|
+| Binary size, stripped x86-64 Linux | 17,562,360 B | 19,254,616 B | +1,692,256 B (+9.6 %) | 1.10× |
+
+Under the +2 MB flag; almost all of it is symphonia's decoders (FLAC, MP3, AAC, ALAC, Vorbis).
+
 GPU-side numbers (frame times while scrolling/zooming, first frame of a real window, idle RAM
 with a real driver) are **pending**: CI windowed runs use software rasterisers (lavapipe/WARP),
 so they only prove the plumbing; the owner's runs (`spikes/*/MANUAL_TEST.md`) fill them in.

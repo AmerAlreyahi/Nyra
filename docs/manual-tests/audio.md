@@ -42,13 +42,22 @@ D. In a terminal: `lucidra --self-test-audio <a song>` plays it silently and exi
    Settings › Player › Gapless playback off: a short gap appears at the next change.
 8. **ReplayGain**: with a loud and a quiet album tagged with ReplayGain, Album (default) evens them
    out; Off makes the difference audible; Track evens each song.
+8a. **Waveform and format line**: on the Music page the progress is a waveform (a moment after a
+    track starts; flat for Opus files); the played part is purple; click and drag on it seek.
+    Under the controls: e.g. `FLAC 24-bit · 96 kHz · ● Gapless · ReplayGain album −6.2 dB`
+    (Gapless only when on; ReplayGain only when the file has the tag and the setting is not Off).
+8b. **The very end of an album**: play the last track of an album (repeat off) and listen to its
+    final second: it must play out to silence, not stop short (a cut tail would be ~0.3–0.5 s).
+    Also: let a track with a missing next file (delete the next file while the first plays) run
+    out — the missing one gets a ⚠ and the one after it plays.
 9. Go to Timeline: the **bar docked at the bottom** of the page keeps playing and works (transport,
    progress, volume); its list button and ⤢ go back to Music.
 
 ## Queue
 10. Press **Q**: a row of the queue gets the keyboard; ↑ / ↓ move it, Enter plays it, Alt+↑ /
     Alt+↓ move the row, Del removes it (the file stays on disk), Shift+Enter makes it play next.
-    The `⋯` menu has Play next, Remove from queue and Clear queue. Esc leaves the queue.
+    "Clear queue" at the foot of the queue empties it. Esc leaves the queue. A queue of
+    thousands of files scrolls smoothly and the covers of the rows you scroll to appear.
 11. Remove the playing row: the next one plays. Clear queue: "Nothing playing".
 12. Queue the broken file between two good ones: it is skipped (a ⚠ on its row), the next plays.
     A queue of only broken files ends on the card "Couldn't play the queue".

@@ -3,24 +3,7 @@
 //! No toolkit here; the app bridges [`Event`]s into its own loop.
 use std::path::{Path, PathBuf};
 
-/// ReplayGain: off, per track, per album (mpv `replaygain`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum ReplayGain {
-    Off,
-    Track,
-    #[default]
-    Album,
-}
-
-impl ReplayGain {
-    pub fn mpv(self) -> &'static str {
-        match self {
-            ReplayGain::Off => "no",
-            ReplayGain::Track => "track",
-            ReplayGain::Album => "album",
-        }
-    }
-}
+pub use lucidra_core::settings::ReplayGain;
 
 /// The audio options the engine applies (mpv options, AC-AUDIO-4).
 #[derive(Debug, Clone, PartialEq)]
@@ -32,6 +15,8 @@ pub struct AudioOptions {
     pub muted: bool,
     /// mpv's audio output (`None`: its default). Tests and `--self-test-audio` use `"null"`.
     pub audio_out: Option<String>,
+    /// Nothing playing this long: [`Event::IdleTimeout`] (ADR 0010 §3; 10 min; tests shorten it).
+    pub idle_after: std::time::Duration,
 }
 
 impl Default for AudioOptions {
@@ -42,6 +27,7 @@ impl Default for AudioOptions {
             volume: 80,
             muted: false,
             audio_out: None,
+            idle_after: std::time::Duration::from_secs(600),
         }
     }
 }

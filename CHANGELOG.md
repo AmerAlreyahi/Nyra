@@ -33,7 +33,9 @@ All notable changes to Lucidra are documented here. The format follows
   art (embedded or `cover.jpg`); Now playing on the Music page and a now-playing bar docked under
   every other page; Settings › Player (gapless, ReplayGain, default volume, skip interval);
   volume, queue and place remembered; player keys in the shortcut sheet; English and Arabic.
-  `lucidra --self-test-audio <file>`. Installers carry libmpv on Windows and macOS.
+  Now playing draws the track's waveform and its format line (codec, bit depth, sample rate,
+  gapless, ReplayGain). `lucidra --self-test-audio <file>`. Installers carry libmpv on Windows and macOS, with the
+  GPL/LGPL texts and a written offer for the source.
 - **Image viewer** (`docs/specs/image-viewer.md`, ADR 0011): open photos from the command line,
   "Open with" (Windows installers and the MSIX declare the image types; Linux desktop file), Ctrl+O
   (images and music in one dialog) and drag and drop; browse the folder in natural order (← / →,
@@ -48,6 +50,11 @@ All notable changes to Lucidra are documented here. The format follows
   <file>`.
 
 ### Fixed
+- Audio (review): a stopped player no longer spins a core; a broken or deleted next track no
+  longer stalls gapless playback; failures name the right file; quick next/previous no longer
+  shows the wrong track; the remembered place survives odd file names; drops queue in name
+  order; FIFOs are ignored; huge covers are refused; the end of an album is not cut short;
+  `--self-test-audio` no longer hangs with a relative path on Windows.
 - Windows: no console window opens next to the app (release builds are GUI programs; from a
   terminal `--version` still prints there).
 - The window opened partly off-screen: it is now clamped onto a monitor's work area, and the first

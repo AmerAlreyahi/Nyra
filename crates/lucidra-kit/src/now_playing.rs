@@ -42,6 +42,8 @@ pub struct Words {
     pub up_next: &'static str,
     pub more: &'static str,
     pub queue: &'static str,
+    /// The queue card's footer button.
+    pub clear: &'static str,
 }
 
 impl Words {
@@ -57,6 +59,7 @@ impl Words {
         up_next: "Up next",
         more: "More",
         queue: "Queue",
+        clear: "Clear queue",
     };
 }
 
@@ -78,6 +81,10 @@ pub enum Press {
     Row(usize),
     /// The docked bar's "Open now playing".
     Open,
+    /// The queue list scrolled to this offset (px from its top).
+    Scrolled(u32),
+    /// The queue card's "Clear queue".
+    Clear,
 }
 
 /// The stage card's state.
@@ -88,7 +95,12 @@ pub struct Stage<'a, M> {
     pub title: &'a str,
     pub artist: &'a str,
     pub album: &'a str,
-    pub progress: Scrubber<'a, M>,
+    /// The release year (the byline's end), when the tags know it.
+    pub year: Option<&'a str>,
+    /// The progress: the waveform (`waveform::Waveform::view`) or the scrubber's stacked form.
+    pub progress: Element<'a, M>,
+    /// The format line under the transport (`FLAC 24-bit · 96 kHz · ● Gapless · …`); empty: none.
+    pub details: Vec<super::waveform::Detail>,
     pub playing: bool,
     pub shuffle: bool,
     pub repeat: Repeat,
@@ -138,8 +150,22 @@ pub fn stage<'a, M: Clone + 'a>(s: Stage<'a, M>, on: impl Fn(Press) -> M + 'a) -
     let w = s.words;
     let width = len(p::PROGRESS_MAX);
     let title = text::own(Role::PREVIEW_MAX_TITLE, s.title.to_string());
-    let byline =
-        text::own(Role::ROW_TITLE, format!("{} · {}", s.artist, s.album)).color(c().text_sub);
+    // `Artist · Album · Year` (canvas NowPlaying.dc.html): the album in `accent`, the dots and
+    // the year quiet
+    let byline = {
+        let part = |t: &'a str, colour: Color| text::own(Role::ROW_TITLE, t).color(colour);
+        let dot = || part("·", c().text_muted).into();
+        let mut parts: Vec<Element<'a, M>> = vec![
+            part(s.artist, c().text_sub).into(),
+            dot(),
+            part(s.album, c().accent).into(),
+        ];
+        if let Some(year) = s.year {
+            parts.push(dot());
+            parts.push(part(year, c().text_muted).into());
+        }
+        dir::row(parts).spacing(len(5.0)).align_y(Center)
+    };
     let transport = {
         // tape direction: never mirrored (spec §6.2)
         let _ltr = dir::scope(false);
@@ -208,11 +234,17 @@ pub fn stage<'a, M: Clone + 'a>(s: Stage<'a, M>, on: impl Fn(Press) -> M + 'a) -
         Space::new().height(len(4.0)),
         byline,
         Space::new().height(len(20.0)),
-        container(s.progress.full()).width(width),
+        container(s.progress).width(width).center_x(width),
         Space::new().height(len(6.0)),
         transport,
         Space::new().height(len(10.0)),
         extras,
+        Space::new().height(len(if s.details.is_empty() {
+            0.0
+        } else {
+            DETAILS_GAP
+        })),
+        super::waveform::details(s.details),
     ]
     .align_x(Center);
     container(body).center(Fill).padding(len(24.0)).into()
@@ -255,14 +287,18 @@ pub struct Row<'a> {
     pub failed: bool,
 }
 
-/// The queue card's state.
+/// The queue card's state. Only the rows on screen are built (`rows` from index `start` of
+/// `total`); the list keeps the full height, so the scroll bar and offsets are true.
 pub struct Queue<'a> {
     pub rows: Vec<Row<'a>>,
+    /// The index of `rows[0]` in the queue, and the queue's length.
+    pub start: usize,
+    pub total: usize,
     /// The playing row.
     pub current: usize,
     /// A row the keyboard is on (its focus shade).
     pub focused: Option<usize>,
-    /// `24 songs · 1 h 32 min`.
+    /// `Coastlines · 24 tracks · 1 h 32 min` (in the header).
     pub summary: String,
     pub words: Words,
 }
@@ -277,9 +313,8 @@ fn row<'a, M: Clone + 'a>(
     on: &impl Fn(Press) -> M,
 ) -> Element<'a, M> {
     let lead: Element<'a, M> = match (current, r.failed) {
-        (true, _) => icon::icon(Icon::AudioLines, size::ICON_SMALL)
-            .color(c().accent)
-            .into(),
+        // the playing row: ▶ in `accent` (canvas NowPlaying.dc.html)
+        (true, _) => ft::drawn(ft::Drawn::Play, CURRENT_MARK, c().accent),
         (false, true) => icon::icon(Icon::Alert, size::ICON_SMALL)
             .color(super::tokens::fixed::WARN)
             .into(),
@@ -373,33 +408,84 @@ fn row<'a, M: Clone + 'a>(
 }
 
 /// The queue card's content: `Up next` with `⋯`, the rows (scrolling), the total.
-pub fn queue<'a, M: Clone + 'a>(q: Queue<'a>, on: impl Fn(Press) -> M) -> Element<'a, M> {
+/// Between the volume row and the format line.
+const DETAILS_GAP: f32 = 14.0;
+
+/// The playing row's ▶ (the canvas' 11 px mark).
+const CURRENT_MARK: f32 = 11.0;
+
+/// The room between two queue rows.
+pub const ROW_GAP: f32 = 2.0;
+
+/// Which queue rows a list scrolled to `offset` px shows in `height` px (with a few rows to
+/// spare either side): `(start, count)`.
+pub fn visible_rows(offset: f32, height: f32, total: usize) -> (usize, usize) {
+    let step = len(p::QUEUE_ROW + ROW_GAP);
+    let first = ((offset.max(0.0) / step) as usize)
+        .saturating_sub(4)
+        .min(total);
+    let count = ((height.max(0.0) / step).ceil() as usize + 8).min(total - first);
+    (first, count)
+}
+
+pub fn queue<'a, M: Clone + 'a>(q: Queue<'a>, on: impl Fn(Press) -> M + 'a) -> Element<'a, M> {
+    let on = std::rc::Rc::new(on);
+    let on_scroll = {
+        let on = on.clone();
+        move |y: f32| on(Press::Scrolled(y.max(0.0) as u32))
+    };
+    let on = move |p: Press| on(p);
     let w = q.words;
+    // `Up next` and `album · N tracks · M min` (canvas NowPlaying.dc.html)
     let head = dir::row(vec![
         container(text::text(Role::PAGE_TITLE, w.up_next))
             .width(Fill)
             .align_x(dir::start())
             .into(),
-        ft::action(Action::new(Icon::More, w.more, "", Some(on(Press::More)))),
+        text::own(Role::NOTE, q.summary)
+            .color(c().text_muted)
+            .wrapping(iced::widget::text::Wrapping::None)
+            .into(),
     ])
+    .spacing(len(12.0))
     .align_y(Center)
-    .padding(dir::pad(Padding {
-        left: len(16.0),
-        right: len(8.0),
-        top: 0.0,
-        bottom: 0.0,
-    }));
+    .padding([0.0, len(16.0)]);
     let current = q.current;
     let focused = q.focused;
-    let rows: Vec<Element<'a, M>> = (q.rows.into_iter().enumerate())
-        .map(|(i, r)| row(i, r, i == current, focused == Some(i), &on))
-        .collect();
-    let list = scroll::scroll(container(column(rows).spacing(len(2.0))).padding([0.0, len(8.0)]))
-        .height(Fill);
-    let foot = container(text::sub(Role::META, q.summary))
-        .width(Fill)
-        .align_x(dir::start())
-        .padding([len(12.0), len(16.0)]);
+    let step = len(p::QUEUE_ROW + ROW_GAP);
+    let shown = q.rows.len();
+    let mut rows: Vec<Element<'a, M>> = Vec::with_capacity(shown + 2);
+    if q.start > 0 {
+        rows.push(
+            Space::new()
+                .height(step * q.start as f32 - len(ROW_GAP))
+                .into(),
+        );
+    }
+    rows.extend((q.rows.into_iter().enumerate()).map(|(k, r)| {
+        let i = q.start + k;
+        row(i, r, i == current, focused == Some(i), &on)
+    }));
+    let after = q.total.saturating_sub(q.start + shown);
+    if after > 0 {
+        rows.push(
+            Space::new()
+                .height(step * after as f32 - len(ROW_GAP))
+                .into(),
+        );
+    }
+    let list =
+        scroll::scroll(container(column(rows).spacing(len(ROW_GAP))).padding([0.0, len(8.0)]))
+            .on_scroll(move |v| on_scroll(v.absolute_offset().y))
+            .height(Fill);
+    let foot = container(super::button::button(
+        super::button::label(w.clear),
+        super::button::Kind::Quiet,
+        Some(on(Press::Clear)),
+    ))
+    .width(Fill)
+    .align_x(dir::start())
+    .padding([len(8.0), len(12.0)]);
     column![
         container(head).height(len(52.0)).center_y(len(52.0)),
         container(divider::divider()).padding([0.0, len(16.0)]),
@@ -503,9 +589,10 @@ pub fn dock<'a, M: Clone + 'a>(d: Dock<'a, M>, on: impl Fn(Press) -> M + 'a) -> 
     let centre = {
         // tape direction and the timeline: never mirrored
         let _ltr = dir::scope(false);
+        // the canvas' circular ↻ (repeat one keeps `repeat-1`: the state must show)
         let repeat = match d.repeat {
             Repeat::One => Icon::Repeat1,
-            _ => Icon::Repeat,
+            _ => Icon::RotateCw,
         };
         let play = super::tooltip::hint(
             media::primary_button(
@@ -518,14 +605,14 @@ pub fn dock<'a, M: Clone + 'a>(d: Dock<'a, M>, on: impl Fn(Press) -> M + 'a) -> 
         );
         let transport = iced::widget::row![
             ft::action(a(Icon::Shuffle, w.shuffle, "Alt+S", Press::Shuffle).on(d.shuffle)),
-            ft::action(Action::new(
-                Icon::SkipBack,
+            ft::drawn_action(
+                ft::Drawn::SkipBack,
                 w.previous,
                 "Shift+N",
                 d.previous.then(|| on(Press::Previous)),
-            )),
+            ),
             play,
-            ft::action(a(Icon::SkipForward, w.next, "N", Press::Next)),
+            ft::drawn_action(ft::Drawn::SkipForward, w.next, "N", Some(on(Press::Next))),
             ft::action(a(repeat, w.repeat, "Alt+R", Press::Repeat).on(d.repeat != Repeat::Off)),
         ]
         .spacing(len(8.0))
@@ -556,11 +643,17 @@ pub fn dock<'a, M: Clone + 'a>(d: Dock<'a, M>, on: impl Fn(Press) -> M + 'a) -> 
         icon::icon(volume_glyph, size::ICON)
             .color(c().text_sub)
             .into(),
-        slider::bare(0..=100, d.volume, len(p::DOCK_VOLUME_W), false, {
+        // a plain rail, no knob (canvas LibraryMusic.dc.html)
+        slider::plain(0..=100, d.volume, len(p::DOCK_VOLUME_W), {
             let on = on.clone();
             move |v| on(Press::Volume(v))
         }),
-        ft::action(a(Icon::ListMusic, d.dock_words.queue, "Q", Press::Queue)),
+        ft::drawn_action(
+            ft::Drawn::Lines,
+            d.dock_words.queue,
+            "Q",
+            Some(on(Press::Queue)),
+        ),
         ft::action(a(Icon::Maximize2, d.dock_words.open, "", Press::Open)),
     ])
     .spacing(len(8.0))
@@ -595,4 +688,26 @@ pub fn dock<'a, M: Clone + 'a>(d: Dock<'a, M>, on: impl Fn(Press) -> M + 'a) -> 
     })
     .width(Fill)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_rows_on_screen_are_built() {
+        let step = p::QUEUE_ROW + ROW_GAP;
+        // the top of a 10,000-row queue in a 700 px card: a screenful and a few spare
+        let (first, count) = visible_rows(0.0, 700.0, 10_000);
+        assert_eq!(first, 0);
+        assert!(count <= (700.0 / step).ceil() as usize + 8);
+        // scrolled to row 5,000: the window starts a few rows above it
+        let (first, count) = visible_rows(5_000.0 * step, 700.0, 10_000);
+        assert_eq!(first, 4_996);
+        assert!(count < 30);
+        // near the end: never past it
+        let (first, count) = visible_rows(1e9, 700.0, 10_000);
+        assert_eq!(first + count, 10_000);
+        assert_eq!(visible_rows(0.0, 700.0, 0), (0, 0));
+    }
 }

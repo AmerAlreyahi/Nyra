@@ -5,7 +5,7 @@
 //! the engine's thread to iced (one channel, one subscription, no timer).
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use iced::futures::channel::{mpsc, oneshot};
 use iced::futures::{Stream, StreamExt};
@@ -15,7 +15,7 @@ use lucidra_core::settings;
 use lucidra_kit::now_playing::Press;
 use lucidra_player::mpv;
 use lucidra_player::tags::{self, Art, Tags};
-use lucidra_player::{Advance, AudioOptions, Event, PlaybackEngine, Queue, Repeat, ReplayGain};
+use lucidra_player::{Advance, AudioOptions, Event, PlaybackEngine, Queue};
 
 /// "Previous" restarts the track once this much of it has played.
 pub const RESTART_AFTER: f64 = 3.0;
@@ -28,6 +28,8 @@ pub const MAX_FILES: usize = 10_000;
 const DROP_BATCH: Duration = Duration::from_millis(600);
 /// Cover rows kept decoded (AC-AUDIO-5).
 const ART_CACHE: usize = 32;
+/// Waveforms kept (84 bytes each; the current track, the next and a few played ones).
+const WAVE_CACHE: usize = 8;
 
 /// A queued file.
 #[derive(Debug, Clone)]
@@ -39,6 +41,9 @@ pub struct Track {
     pub byline: Option<String>,
     /// `None` until the tag worker has read it.
     pub tags: Option<Tags>,
+    /// The release year, as shown.
+    pub year: Option<String>,
+    art_key: Option<String>,
     /// mpv could not play it (skipped).
     pub failed: bool,
     /// The heart (this session only: favourites are stored once the library exists).
@@ -52,6 +57,8 @@ impl Track {
             byline: None,
             path,
             tags: None,
+            year: None,
+            art_key: None,
             failed: false,
             favourite: false,
         }
@@ -65,6 +72,8 @@ impl Track {
             (Some(x), None) | (None, Some(x)) => Some(x.clone()),
             (None, None) => None,
         };
+        self.art_key = art_key(&t);
+        self.year = t.year.map(|y| y.to_string());
         self.tags = Some(t);
     }
 
@@ -81,8 +90,9 @@ impl Track {
     }
 
     /// The key its cover is cached under (one per album folder, not per file).
-    pub fn art_key(&self) -> Option<String> {
-        art_key(self.tags.as_ref()?)
+    /// The key its cover is cached under (set when the tags arrive; one per album folder).
+    pub fn art_key(&self) -> Option<&str> {
+        self.art_key.as_deref()
     }
 }
 
@@ -162,10 +172,14 @@ pub enum Msg {
     Open(Vec<PathBuf>, bool),
     /// A file dropped on the window (one event per file).
     Dropped(PathBuf),
+    /// The drop burst is over: its files are opened together.
+    DropDone,
     /// The audio files found (folders walked, sorted, filtered).
     Found(Vec<PathBuf>, bool),
-    /// Tags read for these files (a batch).
-    Tagged(Vec<(PathBuf, Tags)>),
+    /// Tags read for these files (a batch): the row each was read for, its path, its tags.
+    Tagged(Vec<(usize, PathBuf, Tags)>),
+    /// A track's waveform peaks (`None`: it cannot be decoded here, or the job was cancelled).
+    Wave(PathBuf, Option<Vec<u8>>),
     /// A cover decoded for its key: the row art, and the stage's image (for the current track).
     Cover(String, Option<(RowArt, image::Handle)>),
     /// The engine started (or why not).
@@ -175,10 +189,7 @@ pub enum Msg {
     Seek(f32),
     Hover(Option<f32>),
     Key(Key),
-    /// The queue menu: closed, "Play next", "Remove", "Clear queue".
-    MenuClose,
-    MenuPlayNext,
-    MenuRemove,
+    /// The queue card's "Clear queue".
     Clear,
     /// The error card: show / hide the details, try again.
     Details,
@@ -226,19 +237,34 @@ pub struct Player {
     pub details: bool,
     /// The queue row the keyboard is on (Q gives the queue the keyboard).
     pub focus: Option<usize>,
-    pub menu: bool,
     /// A narrow window: the queue shown instead of the stage.
     pub queue_open: bool,
     /// The pointer over the scrubber (its handle shows).
     pub hover: Option<f32>,
+    /// How far the queue list is scrolled (px): only its visible rows are built.
+    pub queue_scroll: f32,
     /// Decoded covers, most recent first.
     art: Vec<(String, RowArt)>,
     /// The current track's stage image (only the current one is kept at that size).
     pub stage_art: Option<(String, image::Handle)>,
     art_asked: Vec<String>,
+    /// Covers that did not decode (never asked again this session).
+    art_failed: Vec<String>,
+    /// The window's scale factor: covers are decoded for the pixels they fill.
+    pub scale: f32,
+    /// Waveform peaks by file, most recent first.
+    waves: Vec<(PathBuf, Vec<u8>)>,
+    /// Waveforms being computed, each with its cancel flag.
+    wave_jobs: Vec<(PathBuf, Arc<std::sync::atomic::AtomicBool>)>,
+    /// Files with no waveform here (Opus, broken): drawn flat, not asked again.
+    wave_none: Vec<PathBuf>,
     /// Position events are wanted (told to the engine when it changes).
     wanted: bool,
-    last_drop: Option<Instant>,
+    /// Files dropped in the current burst (one OS event each), queued together.
+    dropping: Vec<PathBuf>,
+    /// Where each queue row went in the saved queue (rebuilt only when the list changed).
+    saved_at: Vec<Option<u32>>,
+    queue_dirty: bool,
 }
 
 impl Default for Player {
@@ -257,14 +283,21 @@ impl Default for Player {
             failure: None,
             details: false,
             focus: None,
-            menu: false,
             queue_open: false,
             hover: None,
+            queue_scroll: 0.0,
             art: Vec::new(),
             stage_art: None,
             art_asked: Vec::new(),
+            art_failed: Vec::new(),
+            scale: 1.0,
+            waves: Vec::new(),
+            wave_jobs: Vec::new(),
+            wave_none: Vec::new(),
             wanted: false,
-            last_drop: None,
+            dropping: Vec::new(),
+            saved_at: Vec::new(),
+            queue_dirty: true,
         }
     }
 }
@@ -289,33 +322,14 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 pub fn options(p: &settings::Player) -> AudioOptions {
     AudioOptions {
         gapless: p.gapless,
-        replaygain: match p.replaygain {
-            settings::ReplayGain::Off => ReplayGain::Off,
-            settings::ReplayGain::Track => ReplayGain::Track,
-            settings::ReplayGain::Album => ReplayGain::Album,
-        },
+        replaygain: p.replaygain,
         volume: p.volume(),
         muted: p.muted,
         // `LUCIDRA_AUDIO_OUT=null`: mpv's audio output by name (headless measurements, CI)
         audio_out: std::env::var("LUCIDRA_AUDIO_OUT")
             .ok()
             .filter(|ao| !ao.is_empty()),
-    }
-}
-
-fn to_repeat(r: settings::Repeat) -> Repeat {
-    match r {
-        settings::Repeat::Off => Repeat::Off,
-        settings::Repeat::All => Repeat::All,
-        settings::Repeat::One => Repeat::One,
-    }
-}
-
-fn from_repeat(r: Repeat) -> settings::Repeat {
-    match r {
-        Repeat::Off => settings::Repeat::Off,
-        Repeat::All => settings::Repeat::All,
-        Repeat::One => settings::Repeat::One,
+        ..AudioOptions::default()
     }
 }
 
@@ -325,16 +339,35 @@ impl Player {
     pub fn restore(p: &settings::Player) -> (Player, Task<Msg>) {
         let mut player = Player::default();
         player.queue.seed(seed());
-        player.queue.set_repeat(to_repeat(p.repeat));
-        let paths: Vec<PathBuf> = p.queue.iter().map(PathBuf::from).collect();
+        player.queue.set_repeat(p.repeat);
+        // (an entry that did not read as text is "": skipped, the index follows the others)
+        let resume = p.resume();
+        let mut current = None;
+        let mut paths = Vec::with_capacity(p.queue.len());
+        for (i, entry) in p.queue.iter().enumerate() {
+            if entry.is_empty() {
+                continue;
+            }
+            if resume.is_some_and(|(at, _)| at == i) {
+                current = Some(paths.len());
+            }
+            paths.push(PathBuf::from(entry));
+        }
         player.queue.add(paths.iter().cloned().map(Track::new));
-        if let Some((i, at)) = p.resume() {
+        if let (Some(i), Some((_, at))) = (current, resume) {
             player.queue.play(i);
             player.position = at;
         }
         player.queue.set_shuffle(p.shuffle);
-        let task = read_tags(paths);
+        let task = read_tags(paths, 0);
         (player, task)
+    }
+
+    /// The dropped burst, in name order (AC-AUDIO-1).
+    fn take_drops(&mut self) -> Vec<PathBuf> {
+        let mut paths = std::mem::take(&mut self.dropping);
+        paths.sort_by_cached_key(|p| natural_key(p));
+        paths
     }
 
     /// A player driving `engine` (tests: a recording fake).
@@ -362,6 +395,65 @@ impl Player {
         self.position > RESTART_AFTER || self.queue.has_previous()
     }
 
+    /// The waveform peaks of `path`, if computed.
+    pub fn wave(&self, path: &Path) -> Option<&[u8]> {
+        self.waves
+            .iter()
+            .find(|(p, _)| p == path)
+            .map(|(_, w)| w.as_slice())
+    }
+
+    /// Waveforms for the current track and the preloaded next one, computed on worker threads
+    /// (only while Now playing is on screen: the app calls this then); jobs for anything else
+    /// are cancelled.
+    pub fn ask_waves(&mut self) -> Task<Msg> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let mut wanted: Vec<PathBuf> = Vec::with_capacity(2);
+        for i in [self.queue.current(), self.next_playable(Advance::Auto)]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(t) = self.queue.get(i)
+                && !wanted.contains(&t.path)
+            {
+                wanted.push(t.path.clone());
+            }
+        }
+        // (a job for a track that is no longer current or next: stopped)
+        self.wave_jobs.retain(|(p, flag)| {
+            let keep = wanted.contains(p);
+            if !keep {
+                flag.store(true, Ordering::Relaxed);
+            }
+            keep
+        });
+        let mut tasks = Vec::new();
+        for path in wanted {
+            if self.wave(&path).is_some()
+                || self.wave_none.contains(&path)
+                || self.wave_jobs.iter().any(|(p, _)| *p == path)
+            {
+                continue;
+            }
+            let cancel = Arc::new(AtomicBool::new(false));
+            self.wave_jobs.push((path.clone(), cancel.clone()));
+            tasks.push(Task::perform(
+                blocking({
+                    let path = path.clone();
+                    move || {
+                        lucidra_media::waveform::peaks(
+                            &path,
+                            lucidra_media::waveform::BARS,
+                            &cancel,
+                        )
+                    }
+                }),
+                move |peaks| Msg::Wave(path, peaks.flatten()),
+            ));
+        }
+        Task::batch(tasks)
+    }
+
     /// A decoded cover's row art.
     pub fn row_art(&self, key: &str) -> Option<&RowArt> {
         self.art.iter().find(|(k, _)| k == key).map(|(_, a)| a)
@@ -384,20 +476,38 @@ impl Player {
     }
 
     /// Writes where the queue is into the settings (saved by the caller).
-    pub fn remember(&self, p: &mut settings::Player) {
-        p.queue.clear();
-        p.queue.extend(
-            (self.queue.items().iter())
-                .filter_map(|t| t.path.to_str().map(String::from))
-                .take(settings::Player::MAX_QUEUE),
-        );
-        p.queue_index = self.queue.current().filter(|&i| i < p.queue.len());
+    /// The saved list is rebuilt only when the queue's list changed; a long queue keeps the
+    /// `MAX_QUEUE` rows around the current one; a row whose path is not text is left out and
+    /// the index still names the current track.
+    pub fn remember(&mut self, p: &mut settings::Player) {
+        let n = self.queue.len();
+        if self.queue_dirty || self.saved_at.len() != n {
+            self.queue_dirty = false;
+            let max = settings::Player::MAX_QUEUE;
+            let current = self.queue.current().unwrap_or(0);
+            let start = match n > max {
+                true => current.saturating_sub(max / 2).min(n - max),
+                false => 0,
+            };
+            p.queue.clear();
+            self.saved_at.clear();
+            self.saved_at.resize(n, None);
+            for (i, t) in self.queue.items().iter().enumerate().skip(start).take(max) {
+                if let Some(text) = t.path.to_str() {
+                    self.saved_at[i] = Some(p.queue.len() as u32);
+                    p.queue.push(text.to_string());
+                }
+            }
+        }
+        p.queue_index = (self.queue.current())
+            .and_then(|i| self.saved_at.get(i).copied().flatten())
+            .map(|i| i as usize);
         p.queue_position = match self.ended {
             true => 0.0,
             false => self.position,
         };
         p.shuffle = self.queue.shuffle();
-        p.repeat = from_repeat(self.queue.repeat());
+        p.repeat = self.queue.repeat();
     }
 
     pub fn update(&mut self, msg: Msg, p: &mut settings::Player) -> (Task<Msg>, Effects) {
@@ -419,24 +529,34 @@ impl Player {
                 });
             }
             Msg::Dropped(path) => {
-                // one OS event per file: the first of a burst plays, the rest queue after it
-                let now = Instant::now();
-                let play = self
-                    .last_drop
-                    .is_none_or(|t| now.duration_since(t) > DROP_BATCH);
-                self.last_drop = Some(now);
-                return self.step(Msg::Open(vec![path], play), p, fx);
+                // one OS event per file: the burst is gathered, then opened as one, in name
+                // order (the first audio file in it plays)
+                self.dropping.push(path);
+                if self.dropping.len() == 1 {
+                    // (one short wait per drop, not a timer: nothing runs when nothing drops)
+                    return Task::perform(blocking(|| std::thread::sleep(DROP_BATCH)), |_| {
+                        Msg::DropDone
+                    });
+                }
+            }
+            Msg::DropDone => {
+                let paths = self.take_drops();
+                return self.step(Msg::Open(paths, true), p, fx);
             }
             Msg::Found(paths, play) => {
                 if paths.is_empty() {
                     return Task::none();
                 }
                 let added = self.queue.add(paths.iter().cloned().map(Track::new));
+                self.queue_dirty = true;
                 fx.save = true;
                 fx.go_music = play;
-                let tags = read_tags(paths);
+                let tags = read_tags(paths, added.start);
                 let start = match play {
-                    true => self.play_index(added.start, 0.0, false, p),
+                    true => {
+                        self.queue.play(added.start);
+                        self.play_index(added.start, 0.0, false, p)
+                    }
                     false => {
                         self.relink();
                         Task::none()
@@ -445,13 +565,16 @@ impl Player {
                 return Task::batch([tags, start]);
             }
             Msg::Tagged(batch) => {
-                for (path, t) in batch {
-                    for i in 0..self.queue.len() {
-                        if let Some(track) = self.queue.get_mut(i)
-                            && track.path == path
-                        {
-                            track.tagged(t.clone());
-                        }
+                for (i, path, t) in batch {
+                    // (the row it was read for; if the queue changed meanwhile, the row with
+                    // that path)
+                    let at = match self.queue.get(i) {
+                        Some(track) if track.path == path => Some(i),
+                        _ => (0..self.queue.len())
+                            .find(|&j| self.queue.get(j).is_some_and(|t| t.path == path)),
+                    };
+                    if let Some(track) = at.and_then(|j| self.queue.get_mut(j)) {
+                        track.tagged(t);
                     }
                 }
                 if !self.loaded && self.duration.is_none() {
@@ -459,10 +582,31 @@ impl Player {
                 }
                 return self.ask_art();
             }
+            Msg::Wave(path, peaks) => {
+                let cancelled = !self.wave_jobs.iter().any(|(p, _)| *p == path);
+                self.wave_jobs.retain(|(p, _)| *p != path);
+                match peaks {
+                    Some(peaks) => {
+                        self.waves.retain(|(p, _)| *p != path);
+                        self.waves.insert(0, (path, peaks));
+                        self.waves.truncate(WAVE_CACHE);
+                    }
+                    None if !cancelled => self.wave_none.push(path),
+                    None => {}
+                }
+            }
             Msg::Cover(key, images) => {
                 self.art_asked.retain(|k| *k != key);
+                if images.is_none() && !self.art_failed.contains(&key) {
+                    self.art_failed.push(key.clone());
+                }
                 if let Some((row, stage)) = images {
-                    if self.current().and_then(Track::art_key).as_deref() == Some(&key) {
+                    if self
+                        .current()
+                        .and_then(|t| t.art_key().map(String::from))
+                        .as_deref()
+                        == Some(&key)
+                    {
                         self.stage_art = Some((key.clone(), stage));
                     }
                     self.art.retain(|(k, _)| *k != key);
@@ -494,18 +638,9 @@ impl Player {
             Msg::Seek(to) => self.seek(f64::from(to)),
             Msg::Hover(at) => self.hover = at,
             Msg::Key(k) => return self.key(k, p, fx),
-            Msg::MenuClose => self.menu = false,
-            Msg::MenuPlayNext => {
-                self.menu = false;
-                return self.key(Key::PlayNext, p, fx);
-            }
-            Msg::MenuRemove => {
-                self.menu = false;
-                return self.key(Key::Remove, p, fx);
-            }
             Msg::Clear => {
-                self.menu = false;
                 self.queue.clear();
+                self.queue_dirty = true;
                 self.focus = None;
                 self.stop_engine();
                 self.position = 0.0;
@@ -578,10 +713,17 @@ impl Player {
                 fx.go_music = true;
             }
             Press::Open => fx.go_music = true,
-            Press::More => self.menu ^= true,
+            Press::Clear => return self.step(Msg::Clear, p, fx),
+            // (no ⋯ menu in the design: play next is Shift+Enter, remove is Del)
+            Press::More => {}
+            Press::Scrolled(y) => {
+                self.queue_scroll = y as f32;
+                return self.ask_art();
+            }
             Press::Row(i) => {
                 self.focus = Some(i);
                 fx.save = true;
+                self.queue.play(i);
                 return self.play_index(i, 0.0, false, p);
             }
         }
@@ -594,10 +736,11 @@ impl Player {
             Key::PlayPause => return self.play_pause(p, fx),
             Key::Next => {
                 fx.save = true;
-                return match self.queue.next(Advance::User) {
+                return match self.next_playable(Advance::User) {
                     Some(i) => self.play_index(i, 0.0, false, p),
+                    // the end (repeat off): stop on the last track, which stays current
                     None => {
-                        self.finish();
+                        self.finish(true);
                         Task::none()
                     }
                 };
@@ -607,7 +750,7 @@ impl Player {
                     self.seek(0.0);
                     return Task::none();
                 }
-                if let Some(i) = self.queue.previous() {
+                if let Some(i) = self.queue.peek_previous() {
                     fx.save = true;
                     return self.play_index(i, 0.0, false, p);
                 }
@@ -668,6 +811,7 @@ impl Player {
                 if let Some(f) = self.focus {
                     let by = if key == Key::MoveUp { -1 } else { 1 };
                     self.focus = self.queue.move_by(f, by);
+                    self.queue_dirty = true;
                     self.relink();
                     fx.save = true;
                 }
@@ -676,6 +820,7 @@ impl Player {
                 if let Some(f) = self.focus
                     && let Some((_, was_current)) = self.queue.remove(f)
                 {
+                    self.queue_dirty = true;
                     self.focus = match self.queue.len() {
                         0 => None,
                         n => Some(f.min(n - 1)),
@@ -698,6 +843,7 @@ impl Player {
             Key::Enter => {
                 if let Some(f) = self.focus {
                     fx.save = true;
+                    self.queue.play(f);
                     return self.play_index(f, 0.0, false, p);
                 }
             }
@@ -705,6 +851,7 @@ impl Player {
                 if let Some(f) = self.focus
                     && let Some(at) = self.queue.play_next(f)
                 {
+                    self.queue_dirty = true;
                     self.focus = Some(at);
                     self.relink();
                     fx.save = true;
@@ -748,7 +895,8 @@ impl Player {
         paused: bool,
         p: &settings::Player,
     ) -> Task<Msg> {
-        if !self.queue.play(i) {
+        // (the play order is kept: a row the user picks was `queue.play`ed by the caller)
+        if !self.queue.set_current(i) {
             return Task::none();
         }
         self.ended = false;
@@ -756,7 +904,7 @@ impl Player {
         self.loaded = false;
         self.paused = paused;
         self.duration = self.current().and_then(Track::seconds);
-        let key = self.current().and_then(Track::art_key);
+        let key = self.current().and_then(|t| t.art_key().map(String::from));
         if self.stage_art.as_ref().map(|(k, _)| k) != key.as_ref() {
             self.stage_art = None;
         }
@@ -806,9 +954,8 @@ impl Player {
         if let Some(e) = &self.engine
             && self.queue.current().is_some()
         {
-            let next = (self.queue.peek_next(Advance::Auto))
+            let next = (self.next_playable(Advance::Auto))
                 .and_then(|n| self.queue.get(n))
-                .filter(|t| !t.failed)
                 .map(|t| t.path.as_path());
             e.set_next(next);
         }
@@ -832,15 +979,22 @@ impl Player {
         }
     }
 
-    /// The end of the queue: stopped on the last track, its progress full.
-    fn finish(&mut self) {
+    /// The next row that can play (failed rows skipped; repeat all wraps once around).
+    fn next_playable(&self, why: Advance) -> Option<usize> {
+        self.queue.peek_next_matching(why, |t| !t.failed)
+    }
+
+    /// The end of the queue: stopped on the last track, its progress full. `stop`: the user
+    /// asked (Next at the end); after mpv's own end there is nothing to stop — a `stop` then
+    /// could cut the audio still in the output's buffer.
+    fn finish(&mut self, stop: bool) {
         self.ended = true;
         self.paused = true;
         self.loaded = false;
         if let Some(d) = self.duration {
             self.position = d;
         }
-        if let Some(e) = &self.engine {
+        if stop && let Some(e) = &self.engine {
             e.stop();
         }
     }
@@ -866,13 +1020,13 @@ impl Player {
                 }
             }
             Event::Advanced { path, duration } => {
-                let i = match self.queue.next(Advance::Auto) {
+                let i = match self.next_playable(Advance::Auto) {
                     Some(i) if self.queue.get(i).is_some_and(|t| t.path == path) => Some(i),
                     _ => (0..self.queue.len())
                         .find(|&i| self.queue.get(i).is_some_and(|t| t.path == path)),
                 };
                 if let Some(i) = i {
-                    self.queue.play(i);
+                    self.queue.set_current(i);
                 }
                 self.loaded = true;
                 self.position = 0.0;
@@ -882,7 +1036,8 @@ impl Player {
                 return self.ask_art();
             }
             Event::Duration(d) => self.duration = Some(d),
-            Event::Position(t) => self.position = t,
+            Event::Position(t) if t.is_finite() => self.position = t.max(0.0),
+            Event::Position(_) => {}
             Event::Paused(paused) => {
                 if self.loaded && paused != self.paused {
                     self.paused = paused;
@@ -890,7 +1045,7 @@ impl Player {
                 }
             }
             Event::Ended => {
-                self.finish();
+                self.finish(false);
                 fx.save = true;
             }
             Event::Failed { path, message } => {
@@ -906,19 +1061,15 @@ impl Player {
                     return Task::none();
                 }
                 // skip to the next playable one; none: the error card
-                for _ in 0..self.queue.len() {
-                    match self.queue.next(Advance::User) {
-                        Some(i) if self.queue.get(i).is_some_and(|t| !t.failed) => {
-                            return self.play_index(i, 0.0, false, p);
-                        }
-                        Some(_) => continue,
-                        None => break,
-                    }
+                if let Some(i) = self.next_playable(Advance::User) {
+                    return self.play_index(i, 0.0, false, p);
                 }
                 self.stop_engine();
                 self.failure = Some(Failure::Unplayable(message));
                 fx.go_music = true;
             }
+            // (a resume that raced the idle timeout: keep the engine)
+            Event::IdleTimeout if self.playing() || self.pending.is_some() => {}
             Event::IdleTimeout => {
                 // drop mpv (its reaper thread closes it); the next play makes a new one
                 self.engine = None;
@@ -930,16 +1081,19 @@ impl Player {
         Task::none()
     }
 
-    /// Asks for the covers not yet decoded: the current track's (stage size too) and the rows
-    /// around it.
-    // ponytail: rows near the current one (−4…+24), not the scrolled-to ones; follow the
-    // queue's scroll offset when long queues show blank art while scrolling.
+    /// Asks for the covers not yet decoded: the current track's (stage size too), the rows
+    /// around it and the rows the queue is scrolled to.
     fn ask_art(&mut self) -> Task<Msg> {
         let current = self.queue.current().unwrap_or(0);
-        let from = current.saturating_sub(4);
-        let to = (current + 24).min(self.queue.len());
+        let n = self.queue.len();
+        let (shown, count) = lucidra_kit::now_playing::visible_rows(self.queue_scroll, 1200.0, n);
+        let near = current.saturating_sub(4)..(current + 24).min(n);
+        let rows = near.chain(
+            (shown..shown + count)
+                .filter(|i| !(current.saturating_sub(4)..current + 24).contains(i)),
+        );
         let mut wanted: Vec<(String, Art, bool)> = Vec::new();
-        for i in from..to {
+        for i in rows {
             let Some(t) = self.queue.get(i) else { continue };
             let Some(tags) = &t.tags else { continue };
             let (Some(key), Some(art)) = (art_key(tags), tags.art.clone()) else {
@@ -950,6 +1104,7 @@ impl Player {
             let have_stage = self.stage_art.as_ref().is_some_and(|(k, _)| *k == key);
             if (have_row && (!is_current || have_stage))
                 || self.art_asked.contains(&key)
+                || self.art_failed.contains(&key)
                 || wanted.iter().any(|(k, ..)| *k == key)
             {
                 continue;
@@ -962,12 +1117,13 @@ impl Player {
         self.art_asked
             .extend(wanted.iter().map(|(k, ..)| k.clone()));
         let (to, from) = mpsc::unbounded();
+        let scale = self.scale;
         let _ = std::thread::Builder::new()
             .name("lucidra-cover".into())
             .spawn(move || {
                 for (key, art, _) in wanted {
                     let images = tags::cover(&art)
-                        .and_then(|bytes| lucidra_media::cover::decode(&bytes, 2.0))
+                        .and_then(|bytes| lucidra_media::cover::decode(&bytes, scale))
                         .map(|c| {
                             let handle = |r: lucidra_media::cover::Rgba| {
                                 image::Handle::from_rgba(r.width, r.height, r.pixels)
@@ -1037,7 +1193,8 @@ pub fn find_audio(paths: &[PathBuf]) -> Vec<PathBuf> {
         }
         if path.is_dir() {
             walk(path, 0, &mut out);
-        } else if tags::is_audio(path) {
+        } else if path.is_file() && tags::is_audio(path) {
+            // (regular files only: a FIFO or a device named .mp3 would block the readers)
             out.push(path.clone());
         }
     }
@@ -1051,11 +1208,14 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     let (mut files, mut dirs) = (Vec::new(), Vec::new());
     for e in entries.flatten() {
         let Ok(kind) = e.file_type() else { continue };
-        // (symlinked folders are not followed: no loops)
+        // (symlinked folders are not followed: no loops; a symlinked file counts when it points
+        // at a regular file; FIFOs, sockets and devices never)
+        let path = e.path();
         if kind.is_dir() {
-            dirs.push(e.path());
-        } else if tags::is_audio(&e.path()) {
-            files.push(e.path());
+            dirs.push(path);
+        } else if tags::is_audio(&path) && (kind.is_file() || (kind.is_symlink() && path.is_file()))
+        {
+            files.push(path);
         }
     }
     files.sort_by_cached_key(|p| natural_key(p));
@@ -1107,7 +1267,7 @@ fn natural_key(p: &Path) -> Vec<(u64, String)> {
 
 /// Reads the tags of `paths` on one worker thread, in order, in batches (one folder lookup
 /// for cover images per folder).
-fn read_tags(paths: Vec<PathBuf>) -> Task<Msg> {
+fn read_tags(paths: Vec<PathBuf>, first: usize) -> Task<Msg> {
     if paths.is_empty() {
         return Task::none();
     }
@@ -1117,7 +1277,7 @@ fn read_tags(paths: Vec<PathBuf>) -> Task<Msg> {
         .spawn(move || {
             let mut folder: Option<(PathBuf, Option<PathBuf>)> = None;
             let mut batch = Vec::with_capacity(32);
-            for path in paths {
+            for (k, path) in paths.into_iter().enumerate() {
                 let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
                 if folder.as_ref().is_none_or(|(d, _)| *d != dir) {
                     let cover = tags::folder_cover(&dir);
@@ -1125,7 +1285,7 @@ fn read_tags(paths: Vec<PathBuf>) -> Task<Msg> {
                 }
                 let cover = folder.as_ref().and_then(|(_, c)| c.as_deref());
                 let t = tags::read(&path, cover);
-                batch.push((path, t));
+                batch.push((first + k, path, t));
                 if batch.len() == 32 && to.unbounded_send(std::mem::take(&mut batch)).is_err() {
                     return;
                 }
@@ -1144,7 +1304,8 @@ fn seed() -> u64 {
         .map_or(1, |d| d.as_nanos() as u64)
 }
 
-/// `N songs · M min` (or `· H h M min`).
+/// `Album · N tracks · M min` (the queue card's header; the album is the current track's,
+/// left out when unknown).
 pub fn summary(q: &Queue<Track>, s: &crate::i18n::Strings) -> String {
     let n = q.len();
     let secs: f64 = q.items().iter().filter_map(Track::seconds).sum();
@@ -1156,11 +1317,15 @@ pub fn summary(q: &Queue<Track>, s: &crate::i18n::Strings) -> String {
             .replacen("{}", &(mins % 60).to_string(), 1),
         false => minutes.replacen("{}", &mins.to_string(), 1),
     };
-    let songs = match n {
-        1 => s.songs_one,
-        _ => s.songs_many,
+    let tracks = match n {
+        1 => s.tracks_one,
+        _ => s.tracks_many,
     };
-    format!("{} · {length}", songs.replacen("{}", &n.to_string(), 1))
+    let count = tracks.replacen("{}", &n.to_string(), 1);
+    match q.current_item().and_then(Track::album) {
+        Some(album) => format!("{album} · {count} · {length}"),
+        None => format!("{count} · {length}"),
+    }
 }
 
 #[cfg(test)]
@@ -1341,6 +1506,268 @@ mod tests {
         );
     }
 
+    /// Review B2: a broken preloaded next — the engine says Advanced then Failed; the app moves
+    /// to that row, marks it and plays the one after (no stall).
+    #[test]
+    fn ac_audio_11_a_broken_next_that_took_over_is_skipped() {
+        let (mut pl, fake, mut p) = player(3);
+        go(&mut pl, &mut p, Msg::Press(Press::Row(0)));
+        fake.take();
+        go(
+            &mut pl,
+            &mut p,
+            Msg::Engine(Event::Advanced {
+                path: "/m/1.flac".into(),
+                duration: None,
+            }),
+        );
+        assert_eq!(pl.queue.current(), Some(1));
+        fake.take();
+        go(
+            &mut pl,
+            &mut p,
+            Msg::Engine(Event::Failed {
+                path: "/m/1.flac".into(),
+                message: "unrecognized file format".into(),
+            }),
+        );
+        assert!(pl.queue.get(1).unwrap().failed);
+        assert_eq!(fake.take(), ["load 2.flac 0 false", "next -"]);
+        assert_eq!(pl.failure, None);
+    }
+
+    /// Review B2: with repeat all, a row that failed before is skipped by the gapless preload
+    /// (it does not end playback there).
+    #[test]
+    fn ac_audio_11_repeat_all_preloads_past_a_failed_row() {
+        let (mut pl, fake, mut p) = player(3);
+        pl.queue.get_mut(1).unwrap().failed = true;
+        go(&mut pl, &mut p, Msg::Key(Key::Repeat)); // off → all
+        go(&mut pl, &mut p, Msg::Press(Press::Row(0)));
+        assert_eq!(fake.take(), ["load 0.flac 0 false", "next 2.flac"]);
+        go(
+            &mut pl,
+            &mut p,
+            Msg::Engine(Event::Advanced {
+                path: "/m/2.flac".into(),
+                duration: Some(1.0),
+            }),
+        );
+        assert_eq!(
+            fake.take(),
+            ["next 0.flac"],
+            "wraps past the failed row to the start"
+        );
+    }
+
+    /// Review should-fix 5 and the tail check: Next on the last track keeps it current; mpv's
+    /// own end is not followed by a stop (it would cut the buffered tail).
+    #[test]
+    fn ac_audio_3_next_at_the_end_keeps_the_last_track_and_ended_does_not_stop() {
+        let (mut pl, fake, mut p) = player(2);
+        go(&mut pl, &mut p, Msg::Press(Press::Row(1)));
+        fake.take();
+        go(&mut pl, &mut p, Msg::Engine(Event::Ended));
+        assert!(fake.take().is_empty(), "no stop after mpv's own end");
+        assert_eq!(pl.queue.current(), Some(1));
+        go(&mut pl, &mut p, Msg::Press(Press::Row(1)));
+        fake.take();
+        go(&mut pl, &mut p, Msg::Key(Key::Next));
+        assert_eq!(pl.queue.current(), Some(1), "the last track stays current");
+        assert!(pl.ended);
+        assert_eq!(fake.take(), ["stop"]);
+    }
+
+    /// Review should-fix 3: an idle timeout that races a resume keeps the engine.
+    #[test]
+    fn ac_audio_9_an_idle_timeout_while_playing_is_ignored() {
+        let (mut pl, _fake, mut p) = player(1);
+        go(&mut pl, &mut p, Msg::Press(Press::Row(0)));
+        go(
+            &mut pl,
+            &mut p,
+            Msg::Engine(Event::Started {
+                path: "/m/0.flac".into(),
+                duration: Some(10.0),
+            }),
+        );
+        go(&mut pl, &mut p, Msg::Engine(Event::IdleTimeout));
+        assert!(pl.has_engine());
+        go(&mut pl, &mut p, Msg::Engine(Event::Position(-0.3)));
+        assert_eq!(pl.position, 0.0, "never negative");
+    }
+
+    /// Review should-fix 7: a drop burst is one ordered batch (one wait, not a task per file).
+    #[test]
+    fn ac_audio_1_a_drop_burst_is_one_batch_in_name_order() {
+        let (mut pl, _fake, mut p) = player(0);
+        let _ = pl.update(Msg::Dropped("/d/10 b.flac".into()), &mut p);
+        let _ = pl.update(Msg::Dropped("/d/notes.txt".into()), &mut p);
+        let _ = pl.update(Msg::Dropped("/d/2 a.flac".into()), &mut p);
+        assert_eq!(pl.dropping.len(), 3);
+        let batch: Vec<String> = pl
+            .take_drops()
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(batch, ["/d/2 a.flac", "/d/10 b.flac", "/d/notes.txt"]);
+        assert!(pl.dropping.is_empty());
+    }
+
+    /// Review should-fix 8: FIFOs (and other non-regular files) named like audio are never
+    /// queued or read.
+    #[cfg(unix)]
+    #[test]
+    fn ac_audio_1_fifos_are_not_queued_or_read() {
+        let dir = std::env::temp_dir().join(format!("lucidra-fifo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let fifo = dir.join("01 pipe.mp3");
+        let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+        if !made.is_ok_and(|s| s.success()) {
+            eprintln!("SKIP: no mkfifo here");
+            return;
+        }
+        std::fs::write(dir.join("02 good.flac"), b"x").unwrap();
+        let found = find_audio(std::slice::from_ref(&dir));
+        assert_eq!(found, [dir.join("02 good.flac")]);
+        assert!(find_audio(std::slice::from_ref(&fifo)).is_empty());
+        // the tag reader returns at once instead of blocking on the pipe
+        let t = std::time::Instant::now();
+        assert_eq!(tags::read(&fifo, None), Tags::default());
+        assert!(t.elapsed() < Duration::from_secs(1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Review should-fix 6: the remembered index names the current track even when an earlier
+    /// path is not text, and a long queue keeps the rows around the current one.
+    #[cfg(unix)]
+    #[test]
+    fn ac_audio_8_the_remembered_index_survives_odd_paths_and_long_queues() {
+        use std::os::unix::ffi::OsStrExt;
+        let (mut pl, _fake, mut p) = player(0);
+        pl.queue.add([
+            Track::new(PathBuf::from(std::ffi::OsStr::from_bytes(
+                b"/m/bad \xff.flac",
+            ))),
+            Track::new("/m/b.flac".into()),
+            Track::new("/m/c.flac".into()),
+        ]);
+        pl.queue.play(2);
+        pl.remember(&mut p);
+        assert_eq!(p.queue, ["/m/b.flac", "/m/c.flac"]);
+        assert_eq!(p.queue_index, Some(1), "still c.flac");
+        // 2,500 rows, the current one at 2,400: it is in the saved window
+        let (mut pl, _fake, mut p) = player(2500);
+        pl.queue.play(2400);
+        pl.remember(&mut p);
+        assert_eq!(p.queue.len(), settings::Player::MAX_QUEUE);
+        let i = p.queue_index.expect("the current row is saved");
+        assert_eq!(p.queue[i], "/m/2400.flac");
+        // and it restores there; an entry that was not text is skipped, the index follows
+        p.queue[0] = String::new();
+        let (back, _) = Player::restore(&p);
+        assert_eq!(back.current().unwrap().path, PathBuf::from("/m/2400.flac"));
+    }
+
+    /// Review should-fix 9: a cover that did not decode is not asked for again.
+    #[test]
+    fn ac_audio_5_an_undecodable_cover_is_asked_once() {
+        let (mut pl, _fake, mut p) = player(1);
+        pl.queue.get_mut(0).unwrap().tagged(Tags {
+            art: Some(Art::Folder("/m/cover.jpg".into())),
+            ..Tags::default()
+        });
+        let _ = pl.update(Msg::Cover("/m/cover.jpg".into(), None), &mut p);
+        let _ = pl.ask_art();
+        assert!(
+            pl.art_asked.is_empty(),
+            "not asked again: {:?}",
+            pl.art_asked
+        );
+    }
+
+    /// Review perf 12/13: 10,000 queued files cost the UI thread little — the tag batches are
+    /// matched by row, saves do not rebuild an unchanged queue. (Prints the numbers; the bound
+    /// is loose enough for a debug build on a busy runner.)
+    #[test]
+    fn ac_audio_9_ten_thousand_files_cost_the_ui_thread_little() {
+        let n: usize = 10_000;
+        let (mut pl, _fake, mut p) = player(0);
+        let paths: Vec<PathBuf> = (0..n)
+            .map(|i| format!("/big/d/track {i}.mp3").into())
+            .collect();
+        let t = std::time::Instant::now();
+        let _ = pl.update(Msg::Found(paths.clone(), true), &mut p);
+        let found = t.elapsed();
+        let mut worst = Duration::ZERO;
+        let t = std::time::Instant::now();
+        for (k, chunk) in paths.chunks(32).enumerate() {
+            let batch = (chunk.iter().enumerate())
+                .map(|(j, path)| {
+                    let tags = Tags {
+                        title: Some("T".into()),
+                        artist: Some("A".into()),
+                        album: Some("Alb".into()),
+                        seconds: Some(1.0),
+                        ..Tags::default()
+                    };
+                    (k * 32 + j, path.clone(), tags)
+                })
+                .collect();
+            let b = std::time::Instant::now();
+            let _ = pl.update(Msg::Tagged(batch), &mut p);
+            worst = worst.max(b.elapsed());
+        }
+        let tagged = t.elapsed();
+        let t = std::time::Instant::now();
+        for _ in 0..100 {
+            pl.remember(&mut p);
+        }
+        let saves = t.elapsed();
+        eprintln!(
+            "10k files: Found {found:?}; {} tag batches {tagged:?} (worst {worst:?}); 100 saves {saves:?}",
+            n.div_ceil(32)
+        );
+        assert!(pl.queue.items().iter().all(|t| t.tags.is_some()));
+        assert!(tagged < Duration::from_secs(2), "{tagged:?}");
+        assert!(saves < Duration::from_millis(500), "{saves:?}");
+    }
+
+    /// AC-AUDIO-6: waveforms are computed for the current and the next track only; a track
+    /// change cancels the job that is no longer needed; a computed one is kept (small LRU) and
+    /// one that cannot be decoded is not asked again.
+    #[test]
+    fn ac_audio_6_waveforms_for_current_and_next_only_cancelled_on_change() {
+        let (mut pl, _fake, mut p) = player(4);
+        go(&mut pl, &mut p, Msg::Press(Press::Row(0)));
+        let _ = pl.ask_waves();
+        let jobs: Vec<String> = pl.wave_jobs.iter().map(|(p, _)| name(p)).collect();
+        assert_eq!(jobs, ["0.flac", "1.flac"]);
+        let first = pl.wave_jobs[0].1.clone();
+        go(&mut pl, &mut p, Msg::Press(Press::Row(2)));
+        let _ = pl.ask_waves();
+        assert!(
+            first.load(std::sync::atomic::Ordering::Relaxed),
+            "0.flac cancelled"
+        );
+        let jobs: Vec<String> = pl.wave_jobs.iter().map(|(p, _)| name(p)).collect();
+        assert_eq!(jobs, ["2.flac", "3.flac"]);
+        go(
+            &mut pl,
+            &mut p,
+            Msg::Wave("/m/2.flac".into(), Some(vec![7; 84])),
+        );
+        go(&mut pl, &mut p, Msg::Wave("/m/3.flac".into(), None));
+        assert_eq!(pl.wave(Path::new("/m/2.flac")).map(<[u8]>::len), Some(84));
+        let _ = pl.ask_waves();
+        assert!(
+            pl.wave_jobs.is_empty(),
+            "nothing asked again: {:?}",
+            pl.wave_jobs.len()
+        );
+    }
+
     #[test]
     fn ac_audio_9_an_idle_engine_is_dropped_and_the_next_play_makes_one() {
         let (mut pl, _fake, mut p) = player(1);
@@ -1368,7 +1795,7 @@ mod tests {
         assert_eq!(back.queue.current(), Some(2));
         assert_eq!(back.position, 42.5);
         assert!(back.paused && !back.has_engine() && !back.starting);
-        assert_eq!(back.queue.repeat(), Repeat::All);
+        assert_eq!(back.queue.repeat(), settings::Repeat::All);
     }
 
     #[test]

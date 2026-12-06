@@ -49,3 +49,9 @@ resvg = { version = "0.45", default-features = false, features = ["text", "syste
 # EXIF (orientation, the embedded preview, the info panel): already in the tree through iced.
 # BSD-2-Clause.
 kamadak-exif = "0.6"
+# Waveform peaks for Now playing (decoded off the UI thread, current track only). MPL-2.0
+# (GPL-compatible). No default features: only the containers and codecs Lucidra opens (FLAC,
+# MP3, Ogg Vorbis, AAC and ALAC in MP4, WAV/PCM); no metadata readers (lofty reads tags), no
+# SIMD feature (it pulls a SIMD FFT; the decoders here do not need it). Opus has no symphonia
+# decoder: its waveform stays flat. Size: docs/perf.md.
+symphonia = { version = "0.5", default-features = false, features = ["flac", "mp3", "ogg", "vorbis", "isomp4", "aac", "alac", "wav", "pcm"] }

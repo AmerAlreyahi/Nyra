@@ -7,25 +7,7 @@
 //! current item current (removing it moves on to the one after it).
 use std::ops::Range;
 
-/// Repeat: off, the whole queue, one item.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Repeat {
-    #[default]
-    Off,
-    All,
-    One,
-}
-
-impl Repeat {
-    /// Off → All → One → Off (the button and Alt+R).
-    pub fn cycled(self) -> Repeat {
-        match self {
-            Repeat::Off => Repeat::All,
-            Repeat::All => Repeat::One,
-            Repeat::One => Repeat::Off,
-        }
-    }
-}
+pub use lucidra_core::settings::Repeat;
 
 /// Why the queue moves on: the track ended by itself, or the user asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,6 +128,40 @@ impl<T> Queue<T> {
             self.order.insert(0, i);
         }
         true
+    }
+
+    /// Makes `i` current without touching the play order (next / previous / a gapless
+    /// switch; a row the user picks goes through [`play`](Self::play)). `false`: no such item.
+    pub fn set_current(&mut self, i: usize) -> bool {
+        if i >= self.items.len() {
+            return false;
+        }
+        self.current = Some(i);
+        true
+    }
+
+    /// The first item after the current one in the play order that `ok` accepts: on `Auto`,
+    /// repeat one gives the current item (if `ok`); repeat all wraps around once; off stops at
+    /// the end. Nothing current: the first acceptable item of the order.
+    pub fn peek_next_matching(&self, why: Advance, ok: impl Fn(&T) -> bool) -> Option<usize> {
+        let n = self.order.len();
+        let Some(p) = self.order_pos() else {
+            return self.order.iter().copied().find(|&i| ok(&self.items[i]));
+        };
+        if why == Advance::Auto
+            && self.repeat == Repeat::One
+            && let Some(c) = self.current
+            && ok(&self.items[c])
+        {
+            return Some(c);
+        }
+        let steps = match self.repeat {
+            Repeat::Off => n - 1 - p,
+            _ => n - 1,
+        };
+        (1..=steps)
+            .map(|k| self.order[(p + k) % n])
+            .find(|&i| ok(&self.items[i]))
     }
 
     /// Stops: nothing current (the items stay).
@@ -465,6 +481,42 @@ mod tests {
         let i = q.play_next(4).unwrap();
         assert_eq!(q.items()[i], 3);
         assert_eq!(q.peek_next(Advance::User), Some(i));
+    }
+
+    #[test]
+    fn ac_audio_11_next_matching_skips_rows_and_wraps_with_repeat_all() {
+        let mut q = q(4);
+        q.play(1);
+        let odd_bad = |v: &usize| *v != 2;
+        assert_eq!(q.peek_next_matching(Advance::Auto, odd_bad), Some(3));
+        q.set_current(3);
+        assert_eq!(
+            q.peek_next_matching(Advance::Auto, odd_bad),
+            None,
+            "end, repeat off"
+        );
+        q.set_repeat(Repeat::All);
+        assert_eq!(q.peek_next_matching(Advance::Auto, odd_bad), Some(0));
+        q.set_current(1);
+        assert_eq!(
+            q.peek_next_matching(Advance::Auto, |v| *v == 1),
+            None,
+            "only the current one is fine: once around, not itself"
+        );
+        q.set_repeat(Repeat::One);
+        assert_eq!(q.peek_next_matching(Advance::Auto, |_| true), Some(1));
+        assert_eq!(q.peek_next_matching(Advance::User, |_| true), Some(2));
+    }
+
+    #[test]
+    fn ac_audio_3_set_current_keeps_the_shuffled_order() {
+        let mut q = q(10);
+        q.play(0);
+        q.set_shuffle(true);
+        let order = q.play_order().to_vec();
+        let n = q.peek_next(Advance::User).unwrap();
+        q.set_current(n);
+        assert_eq!(q.play_order(), order.as_slice());
     }
 
     #[test]

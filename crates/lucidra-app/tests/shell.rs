@@ -273,6 +273,11 @@ fn playing(s: &mut State) {
                 artist: Some(artist.to_string()),
                 album: Some(album.to_string()),
                 seconds: Some(f64::from(*secs)),
+                year: Some(2025),
+                codec: Some("FLAC"),
+                bit_depth: Some(24),
+                sample_rate: Some(96_000),
+                gain_album: Some(-6.2),
                 art: Some(Art::Folder(format!("/music/{album}/cover.jpg").into())),
                 ..Tags::default()
             });
@@ -293,6 +298,15 @@ fn playing(s: &mut State) {
     )));
     s.player.paused = false;
     s.player.position = 72.0;
+    // the waveform, as the worker would hand it over (a music-like envelope, 84 bars)
+    let peaks: Vec<u8> = (0..84u32)
+        .map(|i| {
+            let wave =
+                ((i as f32 * 0.55).sin() * 0.35 + (i as f32 * 0.13).sin() * 0.4 + 0.25).abs();
+            (wave.min(1.0) * 255.0) as u8
+        })
+        .collect();
+    let _ = s.update(Message::Player(Msg::Wave(path.clone(), Some(peaks))));
     // the covers, as the cover worker would hand them over (mean colour = the stage's tint)
     for (_, _, album, _) in QUEUE {
         let px = mock::rgba(Scene::Abstract, 32, 32, seed(album));

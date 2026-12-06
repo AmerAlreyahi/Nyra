@@ -134,6 +134,10 @@ pub enum Message {
     FocusedBefore(Id),
     /// A frame was drawn (`--measure-startup` only).
     Frame,
+    /// The window's scale factor (at start and when it changes): covers decode for it.
+    Scale(f32),
+    /// The window got (`true`) or lost the focus.
+    Focus(bool),
     /// The audio player (`player.rs`).
     Player(player::Msg),
     /// A player key (acts only with no dialog open and something queued).
@@ -222,6 +226,8 @@ pub struct State {
     pub window_size: Size,
     /// The image viewer (shown over the library while an image is open).
     pub viewer: Viewer,
+    /// The window has the keyboard focus (minimised or behind another app: it has not).
+    pub focused: bool,
 }
 
 impl State {
@@ -245,6 +251,7 @@ impl State {
             player: Player::default(),
             window_size: Size::new(0.0, 0.0),
             viewer: Viewer::default(),
+            focused: true,
         };
         let (w, h) = state.settings.window.size();
         let state = State {
@@ -376,10 +383,19 @@ impl State {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.step(message);
-        // position events only while Now playing or the bar can be seen (AC-AUDIO-9)
-        let seen = !self.player.queue.is_empty() && self.modal == Modal::None;
+        // position events only while Now playing or the bar can be seen and the window has
+        // the user's attention (not minimised, not behind another app; AC-AUDIO-9)
+        let seen = !self.player.queue.is_empty() && self.modal == Modal::None && self.focused;
         self.player.want_position(seen);
         self.apply();
+        // the waveform, only while Now playing is on screen (lazily, current + next track)
+        if self.route() == Route::Music
+            && self.modal == Modal::None
+            && !self.player.queue.is_empty()
+        {
+            let waves = self.player.ask_waves().map(Message::Player);
+            return Task::batch([task, waves]);
+        }
         task
     }
 
@@ -548,9 +564,6 @@ impl State {
                     return task.map(Message::Viewer);
                 }
             }
-            Message::Escape if self.modal == Modal::None && self.player.menu => {
-                return self.player_msg(player::Msg::MenuClose);
-            }
             Message::Escape if self.modal == Modal::None && self.player.focus.is_some() => {
                 self.player.focus = None;
             }
@@ -616,8 +629,12 @@ impl State {
                 return Task::batch([
                     snap::install(id),
                     self.viewer.opened_window(id).map(Message::Viewer),
+                    window::scale_factor(id).map(Message::Scale),
                 ]);
             }
+            Message::Scale(f) if f.is_finite() && f > 0.0 => self.player.scale = f,
+            Message::Scale(_) => {}
+            Message::Focus(on) => self.focused = on,
             Message::SnapHot(hot) => self.maximise_hot = hot,
             Message::WindowMoved(p) => {
                 if !self.settings.window.maximized {
@@ -1044,6 +1061,9 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
         Event::Window(window::Event::Moved(p)) => Some(Message::WindowMoved(p)),
         Event::Window(window::Event::Resized(size)) => Some(Message::WindowResized(id, size)),
         Event::Window(window::Event::CloseRequested) => Some(Message::CloseRequested(id)),
+        Event::Window(window::Event::Rescaled(f)) => Some(Message::Scale(f)),
+        Event::Window(window::Event::Focused) => Some(Message::Focus(true)),
+        Event::Window(window::Event::Unfocused) => Some(Message::Focus(false)),
         Event::Window(window::Event::FileDropped(path)) => Some(Message::Dropped(path)),
         _ => None,
     }

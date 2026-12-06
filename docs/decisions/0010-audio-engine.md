@@ -115,3 +115,38 @@ needs libmpv headers and an import library just to run clippy and the unit tests
   work, and a second engine next to mpv for video. Rejected (PLAN §0: one engine).
 - **A polling timer for position**: violates "no timers when idle"; the event-thread timeout
   only exists while playing.
+
+## Amendments (review, 2026-12-06)
+
+- **Events by playlist entry id (§4, §6).** Each `loadfile` carries a reply id; its reply gives
+  mpv's playlist entry id, and `START_FILE` / `FILE_LOADED` / `END_FILE` are matched to what was
+  asked by that id (not by mpv's `path` property, which differed from the given string for a
+  relative path on Windows and left a load "pending" forever). A file replaced before it loaded
+  is never reported; a failure names the file that failed; a preloaded next that fails while
+  taking over is reported as `Advanced` then `Failed`.
+- **Position on the whole second (§4).** While playing and wanted, the event thread wakes when
+  the position's whole second changes (≈ 1/s; the shown m:ss is exact), not at 4 Hz; a failed
+  read waits a second (never a zero-timeout loop); after `stop` / at idle the thread blocks.
+  The app wants positions only while the window has the focus.
+- **Idle drop (§3)** follows `stop` and an emptied queue too (`idle-active`); the time is
+  `AudioOptions::idle_after` (10 min; tests shorten it); an idle timeout that races a resume is
+  ignored.
+- **Library search (§2).** Windows: only lucidra.exe's folder, loaded with
+  `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | APPLICATION_DIR | SYSTEM32` (no working-folder / PATH
+  DLL planting); macOS: absolute paths only. Client API 1.108+ or 2.x only.
+- **mpv options:** `sub-auto`, `audio-file-auto`, `cover-art-auto`, `load-stats-overlay`,
+  `load-osd-console`, `load-auto-profiles` off: nothing looked up beside the file.
+- **Locale:** `LC_NUMERIC=C` is set once in `main` before any thread (`setlocale` is not
+  thread-safe), not when the engine is made.
+- **Licences (§8):** every installer ships `LICENSES/GPL-2.0-libmpv.txt` and
+  `LICENSES/LGPL-2.1-FFmpeg.txt` and `NOTICE-libmpv.txt` (the exact build: shinchiro tag + asset +
+  sha256, or Homebrew mpv/ffmpeg/dylibbundler versions, or the Ubuntu package) with a written
+  offer for the corresponding source. `MPV_WIN_SHA256` is pinned.
+- **Waveform (owner: everything exactly like the design).** Now playing draws the canvas
+  waveform. Peaks are decoded with `symphonia` 0.5 (MPL-2.0; pure Rust; no default features:
+  FLAC, MP3, Ogg Vorbis, AAC/ALAC in MP4, WAV) on a worker thread, only while Now playing is
+  on screen, for the current and the preloaded next track (other jobs cancelled), reduced to
+  84 bars, 8 kept. mpv is not used for it: its client API gives no decoded samples without a
+  second audio-only instance writing PCM somewhere, which costs more. Measured: 0.26–0.40 s to
+  the first waveform of a 4-minute file, 0.16–0.34 s of CPU, ~4 MB peak, +1.69 MB binary
+  (`docs/perf.md`). Opus (no symphonia decoder) stays flat.

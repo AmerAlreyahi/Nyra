@@ -25,18 +25,29 @@ pub struct Cover {
 pub const STAGE_PX: u32 = 480;
 pub const ROW_PX: u32 = 40;
 
+/// The largest cover decoded (each side) and the most memory a decode may take: a cover is
+/// shown at most 480 pt (×4 at the highest scale), so anything bigger is wasted work.
+pub const MAX_SIDE: u32 = 4096;
+pub const MAX_ALLOC: u64 = 96 * 1024 * 1024;
+/// Encoded covers past this are not read at all.
+pub const MAX_BYTES: usize = 24 * 1024 * 1024;
+
 /// Decodes `bytes` (JPEG or PNG) and makes the two sizes at `scale` (HiDPI), each a centred
-/// square crop. `None` for anything that does not decode or is absurdly large (> 64 MP).
+/// square crop. `None` for anything that does not decode, or is larger than [`MAX_SIDE`] /
+/// [`MAX_ALLOC`] / [`MAX_BYTES`] (an 8000 × 8000 PNG would take ~490 MB).
 pub fn decode(bytes: &[u8], scale: f32) -> Option<Cover> {
+    if bytes.len() > MAX_BYTES {
+        return None;
+    }
     let format = image::guess_format(bytes).ok()?;
     if !matches!(format, image::ImageFormat::Jpeg | image::ImageFormat::Png) {
         return None;
     }
     let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
     let mut limits = image::Limits::default();
-    limits.max_image_width = Some(8192);
-    limits.max_image_height = Some(8192);
-    limits.max_alloc = Some(256 * 1024 * 1024);
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_ALLOC);
     reader.limits(limits);
     let img = reader.decode().ok()?;
     let (w, h) = (img.width(), img.height());
@@ -71,7 +82,7 @@ pub fn decode(bytes: &[u8], scale: f32) -> Option<Cover> {
 fn mean(px: &[u8]) -> [u8; 3] {
     let n = (px.len() / 4).max(1) as u64;
     let mut sum = [0u64; 3];
-    for p in px.chunks_exact(4) {
+    for p in px.as_chunks::<4>().0 {
         for (s, v) in sum.iter_mut().zip(p) {
             *s += u64::from(*v);
         }
@@ -101,6 +112,14 @@ mod tests {
         let c = decode(&png(600, 600, [0, 0, 0]), 2.0).unwrap();
         assert_eq!(c.stage.width, 600);
         assert_eq!(c.row.width, 80);
+    }
+
+    /// Review should-fix 9: a huge cover is refused before it takes hundreds of MB.
+    #[test]
+    fn ac_audio_5_an_oversized_cover_is_refused() {
+        let big = png(MAX_SIDE + 1, 8, [9, 9, 9]);
+        assert_eq!(decode(&big, 1.0), None);
+        assert!(decode(&png(MAX_SIDE, 8, [9, 9, 9]), 1.0).is_some());
     }
 
     #[test]

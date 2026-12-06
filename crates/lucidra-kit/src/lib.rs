@@ -69,6 +69,7 @@ pub mod text_area;
 pub mod theme_preview;
 pub mod toast;
 pub mod tooltip;
+pub mod waveform;
 pub mod wrap;
 
 #[cfg(feature = "testing")]
