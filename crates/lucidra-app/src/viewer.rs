@@ -146,6 +146,7 @@ pub enum Key {
     ZoomOut,
     Fit,
     Actual,
+    Double,
     RotateCw,
     RotateCcw,
     Info,
@@ -641,6 +642,7 @@ impl Viewer {
             Key::ZoomOut => Msg::ZoomOut,
             Key::Fit => Msg::Zoom(zoom::Mode::Fit),
             Key::Actual => Msg::Zoom(zoom::Mode::Scale(1.0)),
+            Key::Double => Msg::Zoom(zoom::Mode::Scale(2.0)),
             Key::RotateCw => Msg::Rotate(true),
             Key::RotateCcw => Msg::Rotate(false),
             Key::Info => Msg::Info,
@@ -934,10 +936,9 @@ impl Viewer {
                     slot.ticket = None;
                     slot.full_ticket = None;
                     // a failed full level keeps the screen level (it is still the image)
+                    eprintln!("lucidra: {}: {error}", path.display());
                     if slot.level.is_none() {
                         slot.error = Some(error);
-                    } else {
-                        eprintln!("lucidra: {}: {error}", path.display());
                     }
                 }
             }
@@ -1107,6 +1108,7 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                     ("-" | "_", _) => Key::ZoomOut,
                     ("0", false) => Key::Fit,
                     ("1", false) => Key::Actual,
+                    ("2", false) => Key::Double,
                     ("r", false) => Key::RotateCw,
                     ("R" | "r", true) => Key::RotateCcw,
                     ("i", false) => Key::Info,

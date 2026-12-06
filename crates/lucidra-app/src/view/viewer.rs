@@ -92,7 +92,10 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 .into(),
             );
             // the scrims over the photo only (where it is), while the chrome shows
-            if chrome && let Some(turned) = vw.turned() {
+            if chrome
+                && !slot.alpha
+                && let Some(turned) = vw.turned()
+            {
                 let r = vw.view.rect(turned, area, vw.scale);
                 area_layers.push(scrims_over(r, area));
             }
@@ -332,7 +335,7 @@ fn zoom_menu<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
             option_list::floating_item(
                 "200%",
                 near(2.0),
-                None,
+                Some("2".into()),
                 false,
                 near(2.0),
                 vm(Msg::Zoom(zoom::Mode::Scale(2.0))),
@@ -448,7 +451,9 @@ fn error<'a>(e: &Error, state: &'a State, s: &'static Strings) -> Element<'a, Me
     let card = error_card::error_card(ErrorCard {
         headline,
         hint,
-        detail: e.to_string(),
+        // the design's card: the cause in words, no "Show details" (the decoder's words go to
+        // the log)
+        detail: String::new(),
         width: CARD_W,
         open: state.viewer.details,
         on_details: vm(Msg::Details),
