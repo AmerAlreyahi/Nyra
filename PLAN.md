@@ -10,6 +10,9 @@
 >
 > **Owner amendment (2026-12-06, ADR 0002):** `mpv-engine` (0.2.1) has no iced adapter and its wgpu feature targets wgpu 30, not iced 0.14's wgpu 27. Accepted path: use `mpv-engine`'s toolkit-free `export` core (DMA-BUF / D3D11 shared texture / IOSurface) and import frames into iced's wgpu device with Lucidra's own code; software rendering is the automatic fallback. `libmpv2` is no longer the fallback. iced stays at 0.14.
 
+>
+> **Owner amendment (2026-12-06, build order):** the owner approved starting implementation step by step, solid over fast: **1. app shell** (window, sidebar A, navigation, settings, i18n) → **2. audio player** (open files/folders, queue, now playing, mpv audio) → **3. video player** → **4. image viewer** → **5. library**, one feature at a time, each measured and tested before the next. Decisions since: sidebar A (ADR 0003), Windows MSIX via Store + signed .msix + zip (ADR 0004), image decoders (ADR 0005), logo deferred (owner makes it), accent Iris for now. Liquid Glass via a port of `liquid-rust` is being spiked (`spikes/liquid-glass/`); flat panels stay the default until it passes the budgets.
+
 ---
 
 ## 0. Locked decisions (do not re-litigate without the owner)
