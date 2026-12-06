@@ -20,3 +20,12 @@ Jellyfin with connection dots); footer with storage meter, Trash and Settings.
 - All screens, the kit nav component and `docs/design/README.md` follow A.
 - Performance: the nav is static layout; counts come from cached library stats, never a query on
   the UI thread.
+
+## Amendment (owner, 2026-12-06): Sources move to Settings
+
+Connected servers (Immich, Navidrome/OpenSubsonic, Jellyfin) merge their media into the normal
+views (Timeline, Music, Videos) with a source badge (PLAN.md §8 Phase 5), so the sidebar's Sources
+group was only a setup screen. It is removed; connections are managed in Settings › Sources.
+Sidebar groups: Library, Smart albums, Media, Organise; footer: storage meter, Trash, Settings.
+If a server later offers views with no local equivalent (e.g. Jellyfin series, Immich shared
+albums), they can be pinned into the sidebar as individual items, not as a permanent group.
