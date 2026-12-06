@@ -100,3 +100,16 @@ shown by colour alone (underline + the values themselves).
    for edits. Add it as a third layout in Phase 4?
 2. For video duplicates, compare first frames only, or play both synced? Proposed: first frames
    + metadata in v1.
+
+## Implemented (review PR 1, `crates/lucidra-kit/src/compare_view.rs`)
+
+- **Labels** sit below the window's top bar in the top panes (`panes(layout, top, ..)`). The
+  letter is an `accent` disc; differing values are white with a 2 px `accent` underline. A long
+  name is cut in the middle at 200 px, and each pane clips its own layers.
+- **Best chip** sits under the label (start edge), not at the bottom: the toolbar owns the
+  bottom centre.
+- **Toolbar:** the layouts are two icon buttons (`columns-2`, `grid-2x2`, chosen =
+  `accent_soft`), not the kit's `segmented` (a recessed track inside a raised segment read as
+  a third level). Swap uses `repeat` until `arrow-left-right` is added to the subset font.
+- **No scrims** in Compare: the panes' letterbox is mostly stage, and the labels are on
+  `GLASS`.

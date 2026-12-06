@@ -104,3 +104,18 @@ rating is a radio group of 0–5 with keys 0–5.
    images, computed lazily on panel open.
 2. Docked by default on wide windows (≥ 1600 px)? Proposed: remember the last choice; default
    overlay.
+
+## Implemented (review PR 1, `crates/lucidra-kit/src/info_panel.rs`)
+
+- **Placement:** over media the panel starts **below the top bar** (48 px), not 12 px from the
+  top, so the caption buttons stay reachable; 12 px from the end and bottom edges. The next
+  edge button moves clear of it. Docked: the image refits into window − 380 − 24.
+- **Rows** (Viewer): File (Taken, Size = `4080 × 3072 · 3.1 MB`, Path cut in the middle + copy),
+  Camera (model, one Exposure line `f/1.7 · 1/120 s · ISO 64`), Location (place, coordinates,
+  Open in map), Tags, Albums. Lens and a separate Dimensions row were dropped so the panel fits
+  800 px without scrolling.
+- **Rating:** set stars and the favourite are drawn filled in `accent`; unset ones are outlines
+  in `text_sub` (3:1 as graphics; `text_muted` is not).
+- **Histogram:** `Histogram::of_rgba` (64 bins, square-root scaled, a light 3-tap smoothing),
+  R/G/B filled at 35 %, luminance as a 1.5 px line in `text_sub` at 60 %, on `track` with
+  radius 10. Not mirrored. `None` = the empty block of the final size (loading).

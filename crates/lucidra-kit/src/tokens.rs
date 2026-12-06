@@ -516,6 +516,42 @@ pub mod media {
     pub const GLASS_PAD: [f32; 2] = [6.0, 10.0];
 }
 
+/// Lucidra's Viewer parts (`docs/design/components/{floating_toolbar,info_panel,compare_view,
+/// empty_state}.md`).
+pub mod viewer {
+    use iced::Color;
+
+    /// A floating card's inset from the window's edge over media (`media::EDGE`, §4.3).
+    pub const EDGE: f32 = 16.0;
+    /// The media top bar's height (§10.2) and its side padding.
+    pub const TOP_BAR: f32 = 48.0;
+    /// Info panel: the key column, a row's vertical padding, the histogram's height.
+    pub const KEY_W: f32 = 96.0;
+    pub const ROW_PAD_Y: f32 = 5.0;
+    pub const HISTOGRAM_H: f32 = 64.0;
+    /// The histogram's channels (theme-independent) and their alpha; luminance is `text_sub`
+    /// at `HISTOGRAM_LUMA_ALPHA`.
+    pub const HISTOGRAM_RGB: [Color; 3] = [
+        Color::from_rgb8(0xf8, 0x71, 0x71),
+        Color::from_rgb8(0x4a, 0xde, 0x80),
+        Color::from_rgb8(0x60, 0xa5, 0xfa),
+    ];
+    pub const HISTOGRAM_ALPHA: f32 = 0.35;
+    pub const HISTOGRAM_LUMA_ALPHA: f32 = 0.6;
+    /// Compare view: the divider between panes, the focused pane's ring inset, a label's
+    /// inset from its pane's top start, the difference underline.
+    pub const PANE_DIVIDER: f32 = 2.0;
+    pub const PANE_RING_INSET: f32 = 4.0;
+    pub const PANE_LABEL_INSET: f32 = 12.0;
+    pub const DIFF_LINE: f32 = 2.0;
+    /// Empty state: the block's widest, the glyph tile and its glyph, the gaps (tile →
+    /// headline, headline → body, body → buttons, between buttons).
+    pub const EMPTY_MAX_W: f32 = 420.0;
+    pub const EMPTY_TILE: f32 = 56.0;
+    pub const EMPTY_GLYPH: f32 = 24.0;
+    pub const EMPTY_GAPS: [f32; 4] = [16.0, 6.0, 18.0, 8.0];
+}
+
 #[cfg(test)]
 mod tests {
     use super::fixed::*;

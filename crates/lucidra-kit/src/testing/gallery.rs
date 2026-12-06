@@ -2012,3 +2012,330 @@ fn media_sheet() {
     ];
     sheet("media", Size::new(W, H), &rows);
 }
+
+/// Lucidra's floating chrome over media (`floating_toolbar`): the Viewer toolbar at rest, hovered,
+/// with Tab's focus (shade + accent glyph), dimmed, with toggles on, the edge and top-bar
+/// buttons, the title pill and the minimap over a photo.
+#[test]
+fn floating_toolbar_sheet() {
+    use super::super::floating_toolbar::{self as bar, Action};
+    use super::super::icon::Icon;
+    use super::mock::{self, Scene};
+    const W: f32 = 560.0;
+    const H: f32 = 84.0;
+    fn viewer(ar: bool, live: bool, on: bool) -> Element<'static, ()> {
+        let l = live.then_some(());
+        bar::tray(vec![
+            bar::segment(vec![
+                bar::action(Action::new(
+                    Icon::ZoomOut,
+                    s(ar, "Zoom out", "تصغير"),
+                    "−",
+                    l,
+                )),
+                bar::readout(if live { "26%".into() } else { "—".into() }, "Zoom", l),
+                bar::action(Action::new(Icon::ZoomIn, s(ar, "Zoom in", "تكبير"), "+", l)),
+            ]),
+            bar::segment(vec![
+                bar::action(Action::new(
+                    Icon::RotateCw,
+                    s(ar, "Rotate", "تدوير"),
+                    "R",
+                    l,
+                )),
+                bar::action(Action::new(
+                    Icon::FlipHorizontal,
+                    s(ar, "Flip", "قلب"),
+                    "",
+                    l,
+                )),
+                bar::action(
+                    Action::new(
+                        Icon::Heart,
+                        s(ar, "Favourite", "المفضلة"),
+                        "Ctrl+D",
+                        Some(()),
+                    )
+                    .on(on),
+                ),
+            ]),
+            bar::segment(vec![
+                bar::action(
+                    Action::new(Icon::Info, s(ar, "Info", "المعلومات"), "I", Some(())).on(on),
+                ),
+                bar::action(
+                    Action::new(Icon::Columns2, s(ar, "Compare", "مقارنة"), "", l).chosen(on),
+                ),
+            ]),
+            bar::segment(vec![bar::action(Action::new(
+                Icon::More,
+                s(ar, "More", "المزيد"),
+                "",
+                Some(()),
+            ))]),
+        ])
+    }
+    fn photo() -> Element<'static, ()> {
+        super::super::media::cover(mock::handle(Scene::Mountains, 1120, 168, 1))
+    }
+    let rows = vec![
+        row("viewer", Act::Rest, |ar| viewer(ar, true, false)),
+        row("hover", Act::Hover, |ar| viewer(ar, true, false)),
+        row("tab focus", Act::Tab, |ar| viewer(ar, true, false)),
+        row("on / chosen", Act::Rest, |ar| viewer(ar, true, true)),
+        row("disabled", Act::Rest, |ar| viewer(ar, false, false)),
+        row("over photo", Act::Rest, |ar| {
+            iced::widget::stack![photo(), container(viewer(ar, true, false)).center(Fill)].into()
+        }),
+        row("top bar", Act::Rest, |ar| {
+            iced::widget::stack![
+                photo(),
+                bar::top_bar(
+                    vec![
+                        bar::glass(Action::new(
+                            Icon::Back.directed(),
+                            s(ar, "Back", "رجوع"),
+                            "Alt+←",
+                            Some(()),
+                        )),
+                        bar::title(
+                            s(ar, "IMG_2041.HEIC", "رحلة العقبة.jpg"),
+                            Some((3, 128)),
+                            240.0,
+                        ),
+                    ],
+                    vec![bar::captions(
+                        ["Minimise", "Maximise", "Close"],
+                        [Some(()); 3]
+                    )],
+                ),
+            ]
+            .into()
+        }),
+        row("nav", Act::Rest, |ar| {
+            iced::widget::stack![
+                photo(),
+                bar::sides(
+                    Some(bar::nav(false, s(ar, "Previous", "السابقة"), "←", Some(()))),
+                    Some(bar::nav(true, s(ar, "Next", "التالية"), "→", None)),
+                ),
+            ]
+            .into()
+        }),
+        row("minimap", Act::Rest, |_| {
+            let view = iced::Rectangle {
+                x: 0.3,
+                y: 0.55,
+                width: 0.25,
+                height: 0.3,
+            };
+            container(bar::minimap(
+                mock::handle(Scene::CityNight, 300, 200, 5),
+                1.5,
+                96.0,
+                view,
+            ))
+            .center(Fill)
+            .into()
+        }),
+    ];
+    sheet("floating_toolbar", Size::new(W, H), &rows);
+}
+
+/// The info panel's parts (`info_panel`): name and rating (filled stars), key / value sections,
+/// tags, the histogram and its loading block, and the whole panel.
+#[test]
+fn info_panel_sheet() {
+    use super::super::floating_toolbar::Action;
+    use super::super::icon::Icon;
+    use super::super::info_panel::{self as info, Histogram};
+    use super::mock::{self, Scene};
+    const W: f32 = 400.0;
+    fn hist() -> Histogram {
+        Histogram::of_rgba(&mock::rgba(Scene::Mountains, 160, 120, 1))
+    }
+    let rows = vec![
+        row("name, rating", Act::Rest, |ar| {
+            iced::widget::column![
+                info::name(
+                    s(ar, "IMG_2041.HEIC", "رحلة العقبة.jpg"),
+                    Some(Action::new(Icon::Pencil, "Rename", "F2", Some(()))),
+                ),
+                info::rating(
+                    4,
+                    ["1", "2", "3", "4", "5"],
+                    |_| Some(()),
+                    Action::new(Icon::Heart, "Favourite", "Ctrl+D", Some(())).on(true),
+                ),
+            ]
+            .spacing(6)
+            .into()
+        }),
+        row("section", Act::Rest, |ar| {
+            info::section(
+                s(ar, "File", "الملف"),
+                vec![
+                    info::row(
+                        s(ar, "Taken", "تاريخ الالتقاط"),
+                        info::value(s(ar, "14 Jun 2025, 18:42", "14 يونيو 2025، 18:42"), false),
+                    ),
+                    info::row(
+                        s(ar, "Size", "الحجم"),
+                        info::value("4080 × 3072 · 3.1 MB", true),
+                    ),
+                    info::row(
+                        s(ar, "Path", "المسار"),
+                        info::path(
+                            "D:/Photos/2025/Aqaba/IMG_2041.HEIC",
+                            Action::new(Icon::Copy, "Copy path", "", Some(())),
+                        ),
+                    ),
+                ],
+            )
+        }),
+        row("tags", Act::Rest, |ar| {
+            info::pills(vec![
+                info::tag(
+                    s(ar, "sunset", "غروب"),
+                    Some(Action::new(Icon::Close, "Remove tag", "", Some(()))),
+                ),
+                info::tag(s(ar, "Aqaba 2025", "العقبة 2025"), None),
+                info::add(s(ar, "Tag", "وسم"), "T", Some(())),
+            ])
+        }),
+        row("tags hover", Act::Hover, |ar| {
+            info::pills(vec![info::add(s(ar, "Tag", "وسم"), "T", Some(()))])
+        }),
+        row("histogram", Act::Rest, |_| info::histogram(Some(hist()))),
+        row("loading", Act::Rest, |_| info::histogram(None)),
+        row("panel", Act::Rest, |ar| {
+            container(info::panel(
+                s(ar, "Info", "المعلومات"),
+                Action::new(Icon::PanelRight, "Dock", "Shift+I", Some(())),
+                Action::new(Icon::Close, "Close", "Esc", Some(())),
+                vec![info::histogram(Some(hist()))],
+            ))
+            .height(150)
+            .into()
+        }),
+    ];
+    sheet("info_panel", Size::new(W, 160.0), &rows);
+}
+
+/// The compare view (`compare_view`): 2-up with a differing value, 4-up with a focused pane and
+/// the Best chip, and its toolbar.
+#[test]
+fn compare_view_sheet() {
+    use super::super::compare_view::{self as cv, Layout, Pane};
+    use super::super::media::Stage;
+    use super::mock::{self, Scene};
+    fn panes(n: usize, focused: Option<usize>, best: bool) -> Vec<Pane<'static>> {
+        let data = [
+            ('A', "IMG_1187.JPG", "4032 × 3024", "3.1 MB"),
+            ('B', "IMG_1187 (1).JPG", "4032 × 3024", "2.9 MB"),
+            ('C', "IMG_1188.JPG", "2016 × 1512", "0.9 MB"),
+            ('D', "IMG_1189.JPG", "4032 × 3024", "3.1 MB"),
+        ];
+        (data.into_iter().take(n).enumerate())
+            .map(|(i, (letter, name, dims, size))| Pane {
+                image: mock::handle(Scene::Sunset, 400, 300, 9),
+                letter,
+                name,
+                dimensions: dims,
+                size,
+                differs: (dims != data[0].2, size != data[0].3),
+                focused: focused == Some(i),
+                best: (best && i == 0).then_some("Best"),
+                stage: Stage::Theme,
+            })
+            .collect()
+    }
+    let words = || cv::Words {
+        two: "2-up",
+        four: "4-up",
+        sync: "Sync",
+        zoom_out: "Zoom out",
+        zoom: "Zoom",
+        zoom_in: "Zoom in",
+        swap: "Swap",
+    };
+    let sends = || cv::Sends {
+        layout: [Some(()), Some(())],
+        sync: Some(()),
+        zoom_out: Some(()),
+        zoom: Some(()),
+        zoom_in: Some(()),
+        swap: Some(()),
+    };
+    let rows = vec![
+        row("2-up", Act::Rest, |_| {
+            container(cv::panes(Layout::Two, 0.0, panes(2, None, false)))
+                .height(Fill)
+                .into()
+        }),
+        row("4-up focus", Act::Rest, |_| {
+            cv::panes(Layout::Four, 0.0, panes(4, Some(2), true))
+        }),
+        row("toolbar", Act::Rest, move |_| {
+            container(cv::toolbar(
+                Layout::Two,
+                true,
+                "16%".into(),
+                words(),
+                sends(),
+                None,
+            ))
+            .center(Fill)
+            .into()
+        }),
+    ];
+    sheet("compare_view", Size::new(760.0, 260.0), &rows);
+}
+
+/// The empty state (`empty_state`): first run with its CTA, a quiet second action and the
+/// shortcut, a zero-results state, the hovered CTA, and the small variant.
+#[test]
+fn empty_state_sheet() {
+    use super::super::empty_state::{self as empty, EmptyState};
+    use super::super::icon::Icon;
+    let first = |ar: bool| {
+        empty::empty_state(EmptyState {
+            glyph: Icon::FolderPlus,
+            headline: s(ar, "Add your first folder", "أضف مجلدك الأول"),
+            body: s(
+                ar,
+                "Lucidra reads the folders you already have. Nothing is copied or uploaded.",
+                "يقرأ Lucidra المجلدات الموجودة لديك. لا يُنسخ أو يُرفع أي شيء.",
+            ),
+            primary: Some((s(ar, "Add folder", "إضافة مجلد"), ())),
+            secondary: Some((s(ar, "Learn how", "اعرف كيف"), ())),
+            keys: &["Ctrl", "O"],
+        })
+    };
+    let rows = vec![
+        row("first run", Act::Rest, first),
+        row("tab focus", Act::Tab, first),
+        row("zero results", Act::Rest, |ar| {
+            empty::empty_state(EmptyState {
+                glyph: Icon::Search,
+                headline: s(ar, "No results", "لا نتائج"),
+                body: s(
+                    ar,
+                    "Nothing matches type:video ratio:>3.4.",
+                    "لا شيء يطابق type:video ratio:>3.4.",
+                ),
+                primary: Some((s(ar, "Clear filters", "مسح عوامل التصفية"), ())),
+                secondary: None,
+                keys: &["Esc"],
+            })
+        }),
+        row("small", Act::Rest, |ar| {
+            empty::small(
+                Icon::Tag,
+                s(ar, "No tags yet", "لا وسوم بعد"),
+                Some((s(ar, "Add tag", "إضافة وسم"), ())),
+            )
+        }),
+    ];
+    sheet("empty_state", Size::new(480.0, 260.0), &rows);
+}

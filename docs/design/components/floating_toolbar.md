@@ -122,3 +122,29 @@ the one width animation; it grows away from the cursor. Reduced motion: all inst
    a floating card? Spec: floating card (pillar 3). Owner to confirm on the PR 1 renders.
 3. Does crop (Phase 4) belong in the Viewer toolbar or in a later "Edit" mode? Rendered greyed
    out in PR 1, or omitted?
+
+## Implemented (review PR 1, `crates/lucidra-kit/src/floating_toolbar.rs`)
+
+Where the kit differs from the text above:
+
+- **Viewer body as rendered:** `[− zoom +] [rotate · flip · ♡] [info · compare · slideshow]
+  [trash · more]`. Crop is **omitted** (open question 3), not greyed out. Info and More are in
+  the toolbar only; the top bar keeps just Back, the title pill and the caption buttons, so the
+  same action is never shown twice.
+- **Top bar:** its buttons are 34 px round on `GLASS` (white glyph), like the title pill; the
+  three caption buttons share one `GLASS` pill (Close turns `CLOSE_HOVER`). Glyphs straight on a
+  scrim fail contrast over a white sky (§9.3).
+- **Chosen mode** (2-up / 4-up, Dock): `accent_soft` behind an `accent` glyph, not `elevated`
+  (a white raised button on a white segment is invisible in Daylight). Toggles that are on
+  (favourite, info open, sync) only colour the glyph.
+- **Focus:** the kit shade plus the glyph in `accent` (§8.1 NEW), via `focus::Stop::glyph`.
+- **Heart and star on** are drawn filled (`glyph_filled`, a canvas path on Lucide's grid):
+  spec §12 gap 3, resolved.
+- **Scrims cover the photo only** (`fitted`), not the letterbox: a full-width scrim over the
+  Daylight canvas only greys it, and the cards there already have their edge. Over a photo
+  they are as specified.
+- **Edge buttons** (`nav`): 44 px round on the card fill with `card_edge`, 20 px chevrons,
+  `directed()` (next on the left in RTL, keys as seen).
+- **Minimap** (`minimap`) for zoomed images: bottom end corner, `EDGE` in, the part in view in
+  `accent`, the rest under `GLASS`.
+- No fade: chrome is rendered shown or hidden (iced 0.14 has no group opacity, §4.7).

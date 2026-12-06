@@ -100,3 +100,13 @@ decorative.
 
 1. A one-line "tip" link under the first-run state ("Try `is:ultrawide`")? Proposed: only in the
    zero-results state, as a suggestion built from the user's data.
+
+## Implemented (review PR 1, `crates/lucidra-kit/src/empty_state.rs`)
+
+- The body is broken into lines by the kit (greedy, at the block's width) and each line is
+  centred on its own: on stock iced a centred RTL line is placed twice and a mixed Arabic /
+  Latin line can be laid out wider than its room (PORTING.md, known gaps).
+- The primary CTA is built here (44 high, label + 22 px each side, `themes::on(accent)` text):
+  the kit's `compact_accent` hard-codes `ON_ACCENT`, which fails on Iris in Daylight.
+- `placed` centres the block at 40 % of the height (2 : 3 space above and below).
+- Viewer use: "Open a photo" (`image-plus`), Open file… (Ctrl+O), Go to library.
