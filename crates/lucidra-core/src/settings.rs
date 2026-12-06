@@ -36,15 +36,15 @@ pub fn settings_file() -> Option<PathBuf> {
     config_dir().map(|d| d.join("settings.toml"))
 }
 
-/// Theme choice (Settings › Appearance). `System` follows the OS (light → Daylight,
-/// dark → Sapphire).
+/// Appearance › Mode (OpenCircle's model): always light, always dark, or follow the OS. Each
+/// mode shows its own colour theme (`Appearance::light_theme`, `dark_theme`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum ThemeChoice {
+pub enum ThemeMode {
     #[default]
     System,
-    Daylight,
-    Sapphire,
+    Light,
+    Dark,
 }
 
 /// Density (design spec §7). Stored now; applied once the kit has a density scope.
@@ -60,7 +60,13 @@ pub enum Density {
 #[serde(default)]
 pub struct Appearance {
     #[serde(deserialize_with = "lenient")]
-    pub theme: ThemeChoice,
+    pub mode: ThemeMode,
+    /// The colour theme shown when it is light / dark (kit theme ids; the app falls back to
+    /// Daylight / Sapphire for an id it does not know).
+    #[serde(deserialize_with = "lenient")]
+    pub light_theme: String,
+    #[serde(deserialize_with = "lenient")]
+    pub dark_theme: String,
     /// A UI language code (`en`, `ar`); the app falls back to English for one it lacks.
     #[serde(deserialize_with = "lenient")]
     pub language: String,
@@ -73,7 +79,9 @@ pub struct Appearance {
 impl Default for Appearance {
     fn default() -> Self {
         Appearance {
-            theme: ThemeChoice::System,
+            mode: ThemeMode::System,
+            light_theme: "daylight".into(),
+            dark_theme: "sapphire".into(),
             language: "en".into(),
             reduce_motion: false,
             density: Density::Comfortable,
@@ -313,7 +321,8 @@ mod tests {
 
     fn changed() -> Settings {
         let mut s = Settings::default();
-        s.appearance.theme = ThemeChoice::Daylight;
+        s.appearance.mode = ThemeMode::Light;
+        s.appearance.light_theme = "sandstone".into();
         s.appearance.language = "ar".into();
         s.appearance.reduce_motion = true;
         s.appearance.density = Density::Compact;
@@ -381,13 +390,15 @@ mod tests {
         let path = dir.join("settings.toml");
         std::fs::write(
             &path,
-            "last_route = 7\n[appearance]\ntheme = \"neon\"\nlanguage = \"ar\"\nreduce_motion = \"yes\"\n\
+            "last_route = 7\n[appearance]\nmode = \"neon\"\ndark_theme = \"emerald\"\nlanguage = \"ar\"\nreduce_motion = \"yes\"\n\
              [window]\nwidth = \"wide\"\nheight = 700.0\n[sidebar]\ncollapsed = true\nunknown = 1\n",
         )
         .unwrap();
         let (s, found) = load(&path);
         assert_eq!(found, Found::File);
-        assert_eq!(s.appearance.theme, ThemeChoice::System);
+        assert_eq!(s.appearance.mode, ThemeMode::System);
+        assert_eq!(s.appearance.dark_theme, "emerald");
+        assert_eq!(s.appearance.light_theme, "daylight", "missing: the default");
         assert_eq!(s.appearance.language, "ar");
         assert!(!s.appearance.reduce_motion);
         assert_eq!(s.window.width, 0.0, "wrong type: its own default");
