@@ -13,3 +13,10 @@ All notable changes to Lucidra are documented here. The format follows
 - Design system port from OpenCircle (in progress).
 - Design spec, component specs and flows (in progress).
 - Phase 0 spikes: video (mpv in iced), image decoding, 100k-item grid (in progress).
+- App shell: the library window with sidebar A (grouped, collapsible to an icon rail), a top bar
+  (back, forward, search field), placeholder pages, back/forward navigation, keyboard shortcuts
+  (Ctrl+B, Ctrl+,, Ctrl+K, ?, Alt+arrows, Esc) and a shortcut sheet; Settings as a centred
+  dialog with a working Appearance page (mode + colour theme per mode, English / Arabic with
+  live right-to-left, reduce motion, density stored); settings, window and sidebar state
+  remembered in `settings.toml`; `lucidra --version`.
+- Kit: Lucidra's Iris accent in Daylight and Sapphire; the `sidebar` component.

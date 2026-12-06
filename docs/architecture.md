@@ -95,3 +95,17 @@ crate needs it.
 Elm architecture per screen (`State`, `Message`, `update`, `view`), composed in `lucidra-app`.
 A browser-like navigation stack restores scroll position, selection and filters. Destructive
 actions show an 8-second Undo toast.
+
+**The shell (landed):**
+
+| Part | Where | What |
+|---|---|---|
+| `State` / `Message` / `update` | `crates/lucidra-app/src/app.rs` | One state for the library window. `view` (`src/view/`) is a pure function of it: the goldens draw it headlessly. `State::apply` puts the theme, direction, language and reduced motion into the kit's per-thread scopes before a build. |
+| Routes | `src/route.rs` | `Route`: one per sidebar destination (Timeline … Trash). Settings is **not** a route: it is a dialog over the current page (`Modal::Settings(page)`), as is the shortcut sheet. |
+| Back / forward | `route::History` | Browser-like: going somewhere new drops what was ahead; bounded at 100 steps. Alt+← / Alt+→ as seen (mirrored in RTL), the mouse's back / forward buttons, the bar's buttons. Per-entry scroll / selection / filters join with the views that have them. |
+| Dialogs | `src/view/mod.rs` | `kit::modal::over_sized`: the window dimmed, the dialog centred; while open only the dialog is a focus scope (Tab stays inside), and the focus found before it opened is restored on close. Esc and a press on the dim close it. |
+| Strings | `src/i18n/` | One `Strings` struct, one static table per language (`en.rs`, `ar.rs`); a missing string does not compile; tests check completeness and use. The language is per UI thread (`i18n::set` / `s()`). |
+| Settings file | `lucidra_core::settings` | `settings.toml` in the platform config dir (`dirs`; `LUCIDRA_CONFIG_DIR` overrides). Read once before the first frame; missing / corrupt → defaults (a corrupt file is kept as `.corrupt` before the first overwrite); a wrong value falls back alone. Saved by one `Saver` thread: blocks on a channel when idle, writes the newest snapshot of a burst 400 ms after it, atomically (temp + fsync + rename); flushed on window close. |
+| Subscriptions | `State::subscription` | Events only: keys, mouse back/forward, window moved / resized / close, OS theme changes (System mode). No timer while idle; the frame clock runs only with `--measure-startup`. |
+| Window | `State::window_settings` | Native OS decorations (Windows snap layouts, Wayland server-side decorations); the 48 px bar is inside the window under the OS title bar. Size, position and maximised state restored. |
+

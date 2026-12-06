@@ -66,6 +66,11 @@ replace these for budget decisions.
 | 2026-12-06 | Cloud container, Xvfb + lavapipe (CPU Vulkan) | spike-grid release | Process start → first frame, 100k grid (procedural thumbs) | 166 / 204 / 211 ms (min / median / max, n=5) | plumbing only; includes 100k layout |
 | 2026-12-06 | Cloud container, Xvfb + lavapipe (CPU Vulkan) | spike-images `tiles` release | Process start → first frame, 24 MP JPEG | 605 / 704 / 794 ms (n=5) | = decode + CPU pyramid + window; the viewer must show a preview first |
 | 2026-12-06 | Cloud container, CPU only | spike-images release | Binary size, stripped: pure-Rust decode stack / + libjpeg-turbo / + rawler | 14.10 / +0.39 / +4.30 MB | rawler trips the +2 MB flag |
+| 2026-12-06 | Cloud container, **Xvfb + lavapipe (CPU Vulkan)** | `lucidra` 0.0.0 release (app shell) | `main` → first frame (`--measure-startup`, wgpu on lavapipe) | 143.5 / **150.3** / 161.5 ms (min / median / max, n=7); process wall 182 ms median; peak RSS 144.7 MB | ✅ ≤ 300 ms here; lavapipe is a CPU Vulkan, not representative of a GPU |
+| 2026-12-06 | Cloud container, Xvfb (CPU) | `lucidra` 0.0.0 release (app shell) | `main` → first frame, `--tiny-skia` | 28.4 / **32.3** / 37.1 ms (n=7); wall 45 ms; peak RSS 21.1 MB | the fallback renderer |
+| 2026-12-06 | Cloud container, Xvfb + lavapipe | `lucidra` 0.0.0 release (app shell) | Idle RSS after 5 s (`run.sh -i 5`), wgpu / tiny-skia | **149.0** / **21.3** MB (median, n=5) | ⚠️ wgpu on lavapipe is over the 80 MB budget; must be measured with a real GPU driver (owner) before judging |
+| 2026-12-06 | Cloud container, Xvfb | `lucidra` 0.0.0 release (app shell) | Idle CPU, 10 s after start | 0 ticks (wgpu and tiny-skia) | no timers or polling while idle |
+| 2026-12-06 | Cloud container | `lucidra` 0.0.0 release (app shell) | Binary size, stripped (x86-64 Linux) | 15.48 MB (15,479,008 B) | first app build (iced wgpu + tiny-skia, bundled fonts); baseline for the +2 MB flag |
 
 GPU-side numbers (frame times while scrolling/zooming, first frame of a real window, idle RAM
 with a real driver) are **pending**: CI windowed runs use software rasterisers (lavapipe/WARP),
