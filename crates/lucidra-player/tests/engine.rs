@@ -320,3 +320,22 @@ fn ac_audio_4_no_spurious_advanced_when_loads_race() {
     mpv.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// CI run 47654146735 (Windows): `--self-test-audio tone.wav` started and never ended. The
+/// engine now ties events to mpv's playlist entry ids, not to how mpv spells the path; a
+/// relative path plays to its end.
+#[test]
+fn ac_audio_10_a_relative_path_plays_to_its_end() {
+    let _serial = serial();
+    let Some((mpv, rx)) = engine() else { return };
+    let dir = support::temp_dir("engine-relative");
+    support::wav_tone(&dir.join("tone.wav"), 0.5, 440.0);
+    let back = std::env::current_dir().unwrap();
+    std::env::set_current_dir(&dir).unwrap();
+    mpv.load(std::path::Path::new("tone.wav"), 0.0, false);
+    let (ended, seen) = wait_for(&rx, 10, |e| matches!(e, Event::Ended));
+    std::env::set_current_dir(back).unwrap();
+    assert_eq!(ended, Some(Event::Ended), "after {seen:?}");
+    mpv.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}

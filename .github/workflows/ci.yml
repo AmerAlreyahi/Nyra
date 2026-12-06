@@ -385,15 +385,22 @@ jobs:
       - name: Smoke (audio, from the unzipped zip and the installed Setup.exe)
         if: runner.os == 'Windows'
         shell: bash
+        # (--self-test-audio already plays to mpv's null output; the variable keeps any other
+        # path of the app off the runner's sound device too)
+        env:
+          LUCIDRA_AUDIO_OUT: "null"
         run: |
           set -euo pipefail
+          tone="$(cygpath -w "$PWD/tone.wav")"
           mkdir -p "$RUNNER_TEMP/unzip"
           7z x dist/upload/lucidra-windows-x64.zip -o"$RUNNER_TEMP/unzip" >/dev/null
+          # a relative path (the case that hung on run 47654146735: the old engine matched mpv's
+          # `path` property; it now matches playlist entry ids) and an absolute one
           "$RUNNER_TEMP/unzip/lucidra-windows-x64/lucidra.exe" --self-test-audio tone.wav
           dist/upload/Lucidra-Setup-x64.exe //VERYSILENT //SUPPRESSMSGBOXES //CURRENTUSER //NORESTART
           app="$(cygpath -u "$LOCALAPPDATA")/Programs/Lucidra"
           ls -l "$app"
-          "$app/lucidra.exe" --self-test-audio tone.wav
+          "$app/lucidra.exe" --self-test-audio "$tone"
           "$app/unins000.exe" //VERYSILENT //SUPPRESSMSGBOXES || true
 
       # ---- Linux: AppImage + tarball (archived so the executable bit survives) ----
