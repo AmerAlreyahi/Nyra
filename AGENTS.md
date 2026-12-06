@@ -21,6 +21,27 @@ End of every session: update `docs/NEXT_SESSION.md` (done, in progress, next, bl
 13. If something in this plan is wrong or blocked, stop and write the problem + options to the owner instead of silently changing direction.
 14. Ask before anything irreversible (deleting branches, rewriting history, changing the license, renaming crates, publishing).
 
+## Performance is the first rule (owner, 2026-12-06)
+
+Lucidra is written in Rust to be fast. Every feature must be as fast and light as it can be;
+nothing that adds delay or weight without a measured reason gets merged.
+
+- **Budgets are gates, not goals.** PLAN.md §2 numbers (cold start ≤ 300 ms, next image ≤ 16 ms,
+  first video frame ≤ 400 ms, search ≤ 50 ms, idle CPU ~0 %, idle RAM ≤ 80 MB) block a merge when a
+  change makes them worse. Perf-sensitive PRs show before/after numbers (`scripts/perf/`, criterion).
+- **Nothing on the UI thread** but layout and drawing: no disk, decode, hash, SQLite or network.
+- **Show something immediately, refine later:** embedded preview → screen-sized decode → full;
+  cached thumbnails first. Never a spinner where a lower-quality frame can be shown.
+- **Do no work nobody asked for:** no polling, no timers when idle, no eager loading of things
+  off screen, cancel stale jobs (generation tokens), lazy-init heavy subsystems (mpv, GPU
+  pipelines, decoders) on first use.
+- **No dependency without a reason:** each one justified with size and speed impact;
+  `default-features = false`; prefer what is already in the tree; no async runtime in the core.
+- **Allocate deliberately:** reuse buffers on hot paths (decode, thumbnails, grid), no per-frame
+  allocations in widgets, zero-copy where the platform allows (video frames, textures).
+- **Measure, don't guess:** a claimed speed-up comes with a number; a regression found later is
+  fixed before new features.
+
 ## Where artifacts live (PLAN.md §15.3) — nothing lives only in a chat or a session
 
 | Artifact | Where |
