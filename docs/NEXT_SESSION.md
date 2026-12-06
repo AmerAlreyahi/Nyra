@@ -27,8 +27,15 @@ No feature code until the owner approves the designs.
   drops, `lucidra <file|folder>`, `--self-test-image`), `[viewer]` settings, Show in folder
   (`lucidra-platform::reveal`), goldens `viewer-*` vs `design/screens/viewer-*`, Open with in Inno +
   MSIX + the desktop file (test keeps them equal), CI nasm / AVIF test / image smokes, docs.
-- Next: reviewer + breaker; CI green on all OS (first run of the Windows nasm + Inno registry
-  steps); the owner's run of `docs/manual-tests/viewer.md` (real GPU: open time, step time, RSS).
+- Review + breaker done; every blocker / should-fix / breaker finding fixed with a named test
+  (`docs/reviews/2026-12-06-image-viewer.md`, session log `docs/sessions/2026-12-06-image-viewer-fixes.md`);
+  `claude/sleepy-cannon-e4uhiu` merged in (c668261). Gate green locally; numbers in `docs/perf.md`
+  "Image viewer — review fixes".
+- Next: push, CI green on all OS (first run of the pinned setup-nasm, Inno ChangesAssociations,
+  Pillow pin); the owner's run of `docs/manual-tests/viewer.md` incl. step 7b (real-GPU upload
+  burst, breaker 10).
+- Known, not in this PR: folder refresh / file watching (spec out of scope 11), several CLI paths
+  (12), HiDPI first decode at 1× (spec differences).
 - Then (separate PRs): HEIC + AVIF bundled, RAW, ICC → sRGB (moxcms), animation, tiles > 64 MP,
   compare / slideshow / trash + Undo / rename / wallpaper, single-instance forwarding, macOS
   "Open with" (Apple events), Settings › Viewer.

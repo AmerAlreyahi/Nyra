@@ -172,3 +172,45 @@ at 140–200 ms on this shared vCPU, exactly where the spike predicted, and need
 numbers (`docs/manual-tests/viewer.md` step 6). Stepping is ~1000× under the frame budget on the
 CPU side. Memory per preloaded 24 MP neighbour is ~13.5 MB of pixels plus its texture; a real GPU
 keeps the texture in VRAM.
+
+### Image viewer — review fixes (2026-12-06, `docs/reviews/2026-12-06-image-viewer.md`)
+
+Same container (4 vCPU, load ≈ 2.5 during the runs), release build. "Before" = the breaker's
+numbers on `5482b5f` (its driver / app harness); "after" = this branch. Decode rows:
+`lucidra --self-test-image` (header → preview → screen for 2560 × 1440 → full), each run under
+`prlimit --as=3 GB`, time and peak RSS from `/usr/bin/time`. App rows: Xvfb + lavapipe,
+`prlimit --as=8 GB`, VmHWM after 8–25 s. Media: the breaker's generators (scratch, not committed).
+
+| Input | Before | After | Change |
+|---|---|---|---|
+| `deep_4000.svg` beside a JPEG (app) | **abort** (decode thread stack overflow) | error card on the SVG, app alive, 184 MB | crash → card |
+| `deep_30000.svg` (self-test, 8 MB main thread) | stack overflow | "too large" in 0.01 s, 6 MB | crash → error |
+| `svg_devzero.svg` (`href=/dev/zero`) | 2.0–2.2 GB peak; OOM-killed uncapped | 0.02 s, 7 MB (the image is not drawn) | −99.7 % RSS |
+| gzip `.svg`, 2 MB | 2.09 GB peak in 2.5 s | refused at once ("can't show .svgz") | — |
+| `bomb_12k.jxl` (4.6 KB, 12000²) | 16.4 s to screen, 31 s total, 4.3 GB; abort when short | "too large" after the 2 ms header, 7.9 MB | −99.8 % RSS, 31 s → 0.002 s |
+| `bigjxl/` (7 × 12000² JXL, app) | not run (would be ~5 × 4.3 GB) | card, 154 MB | — |
+| `bomb_rgb_18k.png` (3.8 MB, 18000² RGB) | 3.8 s to screen, 2.2 GB | "too large" from the header, 0 ms, 10.7 MB | refused |
+| `p200mp.png` (20000 × 10000) | screen 1.9 s, 1.34 GB; full level 5000 × 2500 (= screen, wasted 2 s) | screen 1.8 s; full **8192 × 4096** in 2.3 s; 1.38 GB peak (one image; others wait on the budget) | full level 4× the pixels, as designed |
+| `rgba_16k.png` (16000² RGBA) | 1.2 GB, full level 8000² | full 8192² in 2.4 s, 1.27 GB peak | (an `imageops::resize` last step aborted at the 3 GB cap: replaced by a row-streaming area average) |
+| `bigpng/` (7 × 200 MP PNG, app, 3 decode threads) | VmHWM 3.7–4.2 GB | **VmHWM 1.69 GB**, 396 MB after | −57 % peak |
+| `trunc_100mp.jpg` (truncated) | screen 1144 ms, 696 MB | screen **64.8 ms**, whole run 0.40 s / 162 MB | 17.7× faster, −77 % RSS |
+| `huge_claim_16k.jpg` (header claims 16000²) | 7.2 s, 1.7 GB | screen 110 ms, whole run 0.45 s / 257 MB | 16× faster, −85 % |
+| `huge_claim_65500.jpg` (claims 65500²) | 2.2 s, then "too large" | screen 2047² in 2.6 s, full 8188² in 2.6 s, 335 MB (the grey of a truncated file) | ⚠️ slower: turbo decodes the claimed size at 1/8 (libjpeg fills the missing rows); bounded by MAX_SIDE and the budget |
+| `exif_hugethumb32.jpg` (thumb claims 18000 × 12000, app) | VmHWM 3.6 GB, 1 GB steady | **VmHWM 174 MB**; self-test 0.02 s, 11 MB | −95 % |
+| `exif_hugethumb.jpg` (4:3 thumb on 3:2) | 1.5 s, 1.3 GB decoding a thumb then thrown away | 0.02 s, 11.5 MB (aspect read from its header) | −99 % |
+| 1 GB file named `.jpg` | 2.6 s, 2.05 GB | "too large" from `stat`, 0 ms, 6 MB | refused unread |
+| FIFO `.png`, `/dev/zero` | worker blocked forever / read until OOM | "not a regular file", 0 ms, 6 MB | — |
+| `tall_1x65535.png`, `wide_65535x1.png`, `tall_3x40000.png` | levels 1 × 65535, 1 × 20000 (past MAX_SIDE) | 1 × 8192, 8192 × 1, 1 × 8192 | within MAX_SIDE |
+| Threads (app) | 34–36 | 34 | pool ≤ 6 |
+
+24 MP JPEG (`photo-24mp.jpg`, n = 10, warm cache, same load):
+
+| Step | Before (`5482b5f`, this table above) | After | Change |
+|---|---|---|---|
+| Open → EXIF preview | 5.2 / 6.3 ms (min / median) | 5.7 / **6.1 ms** | within noise; ✅ ≤ 150 ms |
+| Open → sharp screen level (DCT 3/8) | 137.6 / 172.9 ms | 152.5 / **177.1 ms** (max 240) | +2 % median, within this vCPU's noise (load 2.5 vs 1–8); the per-open additions are a stat, a budget lock and a header estimate (µs) |
+| Full level 6000 × 4000 | 192.4 / 207.4 ms | 197.1 / 213.8 ms | +3 %, noise |
+
+Known: a JPEG that libjpeg-turbo cannot decode (CMYK) and that zune-jpeg reads is copied whole by
+`image`'s JPEG decoder (its reader takes a `Vec`): a 300 MB junk `.jpg` peaks at 621 MB before
+the error. Bounded by the 512 MB file cap and the decode budget.

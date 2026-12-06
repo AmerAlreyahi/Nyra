@@ -126,6 +126,27 @@ same pipeline (header → preview → screen → full) without a window, prints 
    show controls).
 10. Liquid Glass chrome (ADR 0008): the flat kit chrome ships here; glass integration needs the
     spike's backdrop pass inside the app's renderer, a separate PR.
+11. Folder refresh / file watching: the listing is read once per open; a file added later does not
+    appear until the folder is opened again, and a file deleted while its pixels are cached keeps
+    showing them until it leaves the LRU (breaker 8; `notify` watcher with a debounce, later).
+12. Several paths on the command line or an "Open with" multi-selection: the first opens, the rest
+    are named on stderr (ponytail in `main.rs`).
+
+### Limits this PR enforces (review and breaker fixes, `docs/reviews/2026-12-06-image-viewer.md`)
+
+- Files: regular files only (FIFOs, devices refused before they are opened), at most 512 MB.
+- Memory: every decode reserves its file and its decode (estimated from the header) from a shared
+  1.5 GiB budget and waits while others hold too much; one larger job runs alone.
+- An `image` decode whose RGBA8 result passes 1 GiB (e.g. 18000² RGB) and a JPEG XL above ≈ 50 MP
+  (jxl-oxide renders in f32) are refused as "too large" from their headers.
+- SVG: gzip (`.svgz` named `.svg`) is "can't show .svgz"; nesting deeper than 256 elements and DTD
+  entities holding markup are refused; `<image href>` takes only `data:` rasters (≤ 64 MB decoded),
+  never a file; reported sizes are clamped to 65535 px.
+- JPEG: progressive scans capped at 500; a truncated file shows what it has, DCT-scaled.
+- EXIF thumbnails: ≤ 1024 px, the aspect checked from the header before decoding.
+- The window keeps no full level for a neighbour (it goes back to its screen level) and no entry
+  without pixels outside the ±2 window; an error is tried again on a later visit.
+- Real-GPU upload burst (breaker 10, seen only on lavapipe): `docs/manual-tests/viewer.md` step 7b.
 
 ## Differences from the designs (and why)
 
@@ -147,6 +168,9 @@ Compared element by element: goldens `crates/lucidra-app/tests/fixtures/viewer-*
 | Chrome fades 150 / 200 ms | Shown / hidden at once | iced 0.14 has no group opacity (kit note in `floating_toolbar.rs`) |
 | Glass chrome (ADR 0008) | Flat kit chrome, as in the kit renders | See out of scope 10 |
 | Empty viewer (`viewer-empty`) | Shown when an opened folder has no images | The Viewer only opens with a file; with no file Lucidra starts on the library |
+| Info panel's Path row (RTL render): `D:/Photos/2025/A…041.HEIC` | `D:/Photos/2025/Aq…عقبة.jpg` | The golden shows the path of the file it names (`رحلة العقبة.jpg`); the design's RTL render names one file and shows another's path |
+| Fixture file names `IMG_2041.HEIC` (LTR render), `.NEF` | Kept as in the design | Cosmetic: the goldens copy the design's names; this build cannot open HEIC / RAW (out of scope 1–2) |
+| — | HiDPI: the first screen level is decoded at scale 1 when a file is opened before the window reports its scale factor, then again at 2× | Shows the photo sooner (no blank while the window comes up); a second decode at the right scale refines it. Deferring would delay every open on a 1× display |
 
 ## Test map
 
@@ -161,6 +185,6 @@ Compared element by element: goldens `crates/lucidra-app/tests/fixtures/viewer-*
 | AC-VIEW-7 | app `ac_view_7_*` (idle hide, never while hovered / menu / panel / error, zen, Esc order, no clock when hidden) |
 | AC-VIEW-8 | `image::meta::tests::ac_view_8_*` (EXIF read from a generated file); app `ac_view_8_*`; goldens `viewer-info-*`, `viewer-info-docked-*` |
 | AC-VIEW-9 | `image::decode::tests::ac_view_9_*` (one per format, generated in the test; AVIF with `--features avif`) |
-| AC-VIEW-10 | `image::decode::tests::ac_view_10_*` (0-byte, truncated, junk); `pool` panic test; golden `viewer-error-*` |
+| AC-VIEW-10 | `image::decode::tests::ac_view_10_*` (0-byte, truncated, junk); `pool` panic test; golden `viewer-error-*`; the review and breaker tests (`b1_*`, `b2_*`, `s1_*`–`s7_*`, `breaker1_*`–`breaker9_*`, `nit_*`; map in `docs/reviews/2026-12-06-image-viewer.md`) |
 | AC-VIEW-11 | `i18n::tests::*` (every string in both languages); goldens `viewer-*` Daylight / Sapphire × LTR / RTL |
 | AC-VIEW-12 | CI smoke `--self-test-image` (all OS); `docs/perf.md` |

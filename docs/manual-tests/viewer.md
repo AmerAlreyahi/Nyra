@@ -30,6 +30,13 @@ file (`empty.jpg`, 0 bytes). Keep a stopwatch (or a phone's slow-motion video) f
 7. Hold → for a few seconds, then let go: each step shows a picture at once (no blank frames); the
    one you stop on becomes sharp. Press ← and → slowly: the neighbours appear instantly
    (≤ 16 ms: no visible load).
+7b. **Upload burst on a real GPU** (breaker 10; on lavapipe the stage went blank for ~1.2 s and
+   RSS reached 1.2 GB after 60 fast → presses, clean with `--tiny-skia`): open a folder of 60+
+   6–24 MP JPEGs, press → about 60 times as fast as you can, then stop. Expected: the photo you
+   stop on shows within a moment (no blank stage for more than a few frames); Task Manager /
+   `top` shows Lucidra's CPU back to ~0 % within 1 s and its memory (RAM, and GPU memory in Task
+   Manager › Performance › GPU) settling under ~400 MB. Note the peak RAM / GPU memory and how
+   long the stage stays blank, if at all.
 8. Home / End go to the first / last photo; at the last one → does nothing and the › edge button
    is dimmed. Arabic UI (Settings › Appearance › Language): ← goes to the next photo.
 9. Portrait photos (EXIF orientation 6/8) stand upright. A PNG with transparency shows on the
