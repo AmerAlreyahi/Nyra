@@ -114,6 +114,13 @@ fn ac_audio_5_tags_of_mp3_flac_ogg_opus_m4a_via_ffmpeg() {
                 "artist=Nadia",
             ])
             .args(["-metadata", "album=Coastlines"])
+            // name the codec: an ffmpeg without libvorbis (Homebrew on the macOS runner) puts
+            // FLAC or Opus into `.ogg`, which is not what this case tests
+            .args(match ext {
+                "ogg" => &["-c:a", "libvorbis"][..],
+                "opus" => &["-c:a", "libopus"][..],
+                _ => &[][..],
+            })
             .arg(&path)
             .status()
             .map(|s| s.success())
