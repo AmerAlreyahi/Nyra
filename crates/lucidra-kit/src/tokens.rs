@@ -262,6 +262,12 @@ impl Role {
     /// Upper case, muted text (`kit::text` applies both).
     pub const SECTION: Role = role(10.5, Weight::Semibold);
     pub const APP_NAME: Role = role(18.0, Weight::Semibold);
+    /// Lucidra (spec §4.2 NEW): the Player's elapsed / total time (`1:02:03`), mono so the
+    /// scrubber row never jitters.
+    pub const TIMECODE: Role = Role {
+        mono: true,
+        ..role(12.5, Weight::Medium)
+    };
 }
 
 /// Colours that stay the same in every theme.
@@ -550,6 +556,57 @@ pub mod viewer {
     pub const EMPTY_TILE: f32 = 56.0;
     pub const EMPTY_GLYPH: f32 = 24.0;
     pub const EMPTY_GAPS: [f32; 4] = [16.0, 6.0, 18.0, 8.0];
+}
+
+/// Lucidra's Player parts (`docs/design/components/{scrubber,mini_player,now_playing}.md`):
+/// the scrubber, the mini player and the audio now-playing view.
+pub mod player {
+    /// Scrubber: the rail (4 px, the hovered chapter segment 6), the 2 px gaps cut between
+    /// chapters, the hit height (24; the full row is 32 with the timecodes).
+    pub const RAIL: f32 = 4.0;
+    pub const RAIL_HOT: f32 = 6.0;
+    pub const CHAPTER_GAP: f32 = 2.0;
+    pub const HIT: f32 = 24.0;
+    pub const ROW: f32 = 32.0;
+    /// The handle (14 px; 16 while dragged) and the hover line (2 px, the rail + 4 tall).
+    pub const HANDLE: f32 = 14.0;
+    pub const HANDLE_HELD: f32 = 16.0;
+    pub const HOVER_LINE: f32 = 2.0;
+    pub const HOVER_LINE_ALPHA: f32 = 0.6;
+    /// The buffered range: `text_sub` at this alpha.
+    pub const BUFFERED_ALPHA: f32 = 0.35;
+    /// A-B loop: the `accent_soft` band's height and the two `accent` marks (2 × 10).
+    pub const AB_BAND: f32 = 10.0;
+    pub const AB_MARK: [f32; 2] = [2.0, 10.0];
+    /// Between a timecode and the rail.
+    pub const TIME_GAP: f32 = 12.0;
+    /// The hover preview: the thumbnail's width (height by aspect, clamped), its card's frame
+    /// and corner, the gap above the rail and the least room kept from the window's edges.
+    pub const PREVIEW_W: f32 = 160.0;
+    pub const PREVIEW_H: (f32, f32) = (68.0, 120.0);
+    pub const PREVIEW_FRAME: f32 = 3.0;
+    pub const PREVIEW_GAP: f32 = 10.0;
+    pub const PREVIEW_EDGE: f32 = 6.0;
+    /// The mini player's thin scrubber: 3 px at rest, 6 under the pointer.
+    pub const THIN: f32 = 3.0;
+    pub const THIN_HOT: f32 = 6.0;
+    pub const THIN_HIT: f32 = 14.0;
+    /// Mini player sizes: video default 400 × 225, audio 360 × 88; its round buttons over
+    /// video, the art of the audio body.
+    pub const MINI_VIDEO: (f32, f32) = (400.0, 225.0);
+    pub const MINI_AUDIO: (f32, f32) = (360.0, 88.0);
+    pub const MINI_ART: f32 = 64.0;
+    pub const MINI_PAD: f32 = 12.0;
+    /// Now playing: the art at most (480 on wide windows), the progress' widest, a queue
+    /// row's height and art, the queue card's width.
+    pub const ART: f32 = 360.0;
+    pub const ART_WIDE: f32 = 480.0;
+    pub const PROGRESS_MAX: f32 = 480.0;
+    pub const QUEUE_ROW: f32 = 52.0;
+    pub const QUEUE_ART: f32 = 40.0;
+    pub const QUEUE_W: f32 = 380.0;
+    /// The stage card's fill: the art's dominant colour at this strength over `widget`.
+    pub const ART_TINT: f32 = 0.12;
 }
 
 #[cfg(test)]

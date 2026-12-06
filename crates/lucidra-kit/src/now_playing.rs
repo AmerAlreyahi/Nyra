@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The audio view of the Player (`docs/design/components/now_playing.md`): the stage card (cover
+//! art, title, artist · album, the scrubber, the transport, volume and favourite) and the queue
+//! card (Up next, its rows, the total). Two floating cards on the window's pane; it follows the
+//! theme (a library-like screen, not media chrome) and nothing auto-hides.
+//!
+//! RTL: the cards and the rows mirror (queue on the left, the current row's bar at the right);
+//! the progress and the transport keep their left-to-right order (spec §6.2). Titles keep their
+//! own direction (an English title in an Arabic list is shaped left to right) and line up with
+//! the row's start.
+use iced::widget::{Space, column, container, image, stack};
+use iced::{Border, Center, Color, Element, Fill, Padding};
+
+use super::floating_toolbar::{self as ft, Action};
+use super::icon::{self, Icon};
+use super::scale::{half, len};
+use super::scrubber::{Scrubber, timecode};
+use super::themes::c;
+use super::tokens::{Role, player as p, radius, size, widget_e};
+use super::{dir, divider, media, scroll, slider, text};
+
+/// Repeat: off, the whole queue, one track (`repeat-1`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Repeat {
+    #[default]
+    Off,
+    All,
+    One,
+}
+
+/// The words on the view, in the app's language.
+#[derive(Debug, Clone, Copy)]
+pub struct Words {
+    pub shuffle: &'static str,
+    pub previous: &'static str,
+    pub play: &'static str,
+    pub pause: &'static str,
+    pub next: &'static str,
+    pub repeat: &'static str,
+    pub mute: &'static str,
+    pub favourite: &'static str,
+    pub up_next: &'static str,
+    pub more: &'static str,
+    pub queue: &'static str,
+}
+
+impl Words {
+    pub const EN: Words = Words {
+        shuffle: "Shuffle",
+        previous: "Previous",
+        play: "Play",
+        pause: "Pause",
+        next: "Next",
+        repeat: "Repeat",
+        mute: "Mute",
+        favourite: "Favourite",
+        up_next: "Up next",
+        more: "More",
+        queue: "Queue",
+    };
+}
+
+/// What a control sends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Press {
+    Shuffle,
+    Previous,
+    PlayPause,
+    Next,
+    Repeat,
+    Mute,
+    Favourite,
+    /// The volume slider's new value.
+    Volume(u8),
+    Queue,
+    More,
+    /// A queue row (its index).
+    Row(usize),
+}
+
+/// The stage card's state.
+pub struct Stage<'a, M> {
+    pub art: Option<image::Handle>,
+    /// The art's side (`ART` 360; `ART_WIDE` 480 on a wide window).
+    pub art_px: f32,
+    pub title: &'a str,
+    pub artist: &'a str,
+    pub album: &'a str,
+    pub progress: Scrubber<'a, M>,
+    pub playing: bool,
+    pub shuffle: bool,
+    pub repeat: Repeat,
+    pub favourite: bool,
+    pub volume: u8,
+    /// Previous exists (at the queue's start with repeat off it dims).
+    pub previous: bool,
+    pub words: Words,
+}
+
+/// The art (or a `track` square with a `disc` glyph), radius `CARD`, a 1 px rim.
+fn art<'a, M: 'a>(handle: Option<image::Handle>, px: f32, corner: f32) -> Element<'a, M> {
+    let px = len(px);
+    let face: Element<'a, M> = match handle {
+        Some(h) => image(h)
+            .width(px)
+            .height(px)
+            .content_fit(iced::ContentFit::Cover)
+            .border_radius(half(corner))
+            .into(),
+        None => {
+            container(icon::icon(Icon::Disc, (px * 0.3).clamp(16.0, 48.0)).color(c().text_muted))
+                .center(px)
+                .style(move |_| {
+                    container::Style::default()
+                        .background(c().track)
+                        .border(Border::default().rounded(half(corner)))
+                })
+                .into()
+        }
+    };
+    let rim = container(Space::new().width(px).height(px)).style(move |_| container::Style {
+        border: Border {
+            color: c().rim,
+            width: len(1.0),
+            radius: half(corner).into(),
+        },
+        ..container::Style::default()
+    });
+    stack![face, rim].into()
+}
+
+/// The stage card's content: art, title, byline, progress, transport, then favourite and
+/// volume, centred in the card.
+pub fn stage<'a, M: Clone + 'a>(s: Stage<'a, M>, on: impl Fn(Press) -> M + 'a) -> Element<'a, M> {
+    let on = std::rc::Rc::new(on);
+    let w = s.words;
+    let width = len(p::PROGRESS_MAX);
+    let title = text::own(Role::PREVIEW_MAX_TITLE, s.title.to_string());
+    let byline =
+        text::own(Role::ROW_TITLE, format!("{} · {}", s.artist, s.album)).color(c().text_sub);
+    let transport = {
+        // tape direction: never mirrored (spec §6.2)
+        let _ltr = dir::scope(false);
+        let glyph = if s.playing { Icon::Pause } else { Icon::Play };
+        let repeat = match s.repeat {
+            Repeat::One => Icon::Repeat1,
+            _ => Icon::Repeat,
+        };
+        let a = |icon, label, keys, press| Action::new(icon, label, keys, Some(on(press)));
+        let play = super::tooltip::hint(
+            media::primary_button(glyph, Some(on(Press::PlayPause))),
+            if s.playing { w.pause } else { w.play },
+            super::tooltip::Why::Keys("Space"),
+            iced::widget::tooltip::Position::Top,
+        );
+        let previous = Action::new(
+            Icon::SkipBack,
+            w.previous,
+            "Shift+N",
+            s.previous.then(|| on(Press::Previous)),
+        );
+        dir::row(vec![
+            ft::action(a(Icon::Shuffle, w.shuffle, "Alt+S", Press::Shuffle).on(s.shuffle)),
+            ft::action(previous),
+            container(play).padding([0.0, len(10.0)]).into(),
+            ft::action(a(Icon::SkipForward, w.next, "N", Press::Next)),
+            ft::action(a(repeat, w.repeat, "Alt+R", Press::Repeat).on(s.repeat != Repeat::Off)),
+        ])
+        .spacing(len(12.0))
+        .align_y(Center)
+    };
+    let heart = ft::action(
+        Action::new(
+            Icon::Heart,
+            w.favourite,
+            "Ctrl+D",
+            Some(on(Press::Favourite)),
+        )
+        .on(s.favourite),
+    );
+    let volume = dir::row(vec![
+        ft::action(Action::new(
+            match s.volume {
+                0 => Icon::VolumeX,
+                1..=40 => Icon::Volume1,
+                _ => Icon::Volume2,
+            },
+            w.mute,
+            "M",
+            Some(on(Press::Mute)),
+        )),
+        slider::bare(0..=100, s.volume, len(96.0), false, {
+            let on = on.clone();
+            move |v| on(Press::Volume(v))
+        }),
+    ])
+    .spacing(len(4.0))
+    .align_y(Center);
+    let extras = dir::row(vec![heart, Space::new().width(Fill).into(), volume.into()])
+        .align_y(Center)
+        .width(width);
+    let body = column![
+        art(s.art, s.art_px, radius::CARD),
+        Space::new().height(len(28.0)),
+        title,
+        Space::new().height(len(4.0)),
+        byline,
+        Space::new().height(len(20.0)),
+        container(s.progress.full()).width(width),
+        Space::new().height(len(6.0)),
+        transport,
+        Space::new().height(len(10.0)),
+        extras,
+    ]
+    .align_x(Center);
+    container(body).center(Fill).padding(len(24.0)).into()
+}
+
+/// The stage card: a floating card tinted with the art's colour (`ART_TINT` over `widget`).
+pub fn stage_card<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    tint: Option<Color>,
+) -> Element<'a, M> {
+    let tint = tint.map(|t| Color {
+        a: p::ART_TINT,
+        ..t
+    });
+    stack![
+        super::floating_card::floating_card(Space::new().width(Fill).height(Fill))
+            .width(Fill)
+            .height(Fill),
+        container(content.into())
+            .width(Fill)
+            .height(Fill)
+            .style(move |_| container::Style {
+                background: tint.map(Into::into),
+                border: Border::default().rounded(half(super::tokens::settings::CARD_RADIUS)),
+                ..container::Style::default()
+            }),
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
+}
+
+/// A queue row: its art, title, artist and length.
+pub struct Row<'a> {
+    pub art: Option<image::Handle>,
+    pub title: &'a str,
+    pub artist: &'a str,
+    pub seconds: u32,
+}
+
+/// The queue card's state.
+pub struct Queue<'a> {
+    pub rows: Vec<Row<'a>>,
+    /// The playing row.
+    pub current: usize,
+    /// A row the keyboard is on (its focus shade).
+    pub focused: Option<usize>,
+    /// `24 songs · 1 h 32 min`.
+    pub summary: String,
+    pub words: Words,
+}
+
+/// One row (52 high): the number (the playing one: an `accent` bars glyph and the 3 × 16
+/// `accent` bar at the start edge, on `accent_soft`), the art, title over artist, the length.
+fn row<'a, M: Clone + 'a>(
+    i: usize,
+    r: Row<'a>,
+    current: bool,
+    focused: bool,
+    on: &impl Fn(Press) -> M,
+) -> Element<'a, M> {
+    let lead: Element<'a, M> = match current {
+        true => icon::icon(Icon::AudioLines, size::ICON_SMALL)
+            .color(c().accent)
+            .into(),
+        false => text::own(Role::META, (i + 1).to_string())
+            .font(text::mono(iced::font::Weight::Normal))
+            .color(c().text_sub)
+            .into(),
+    };
+    let lead = container(lead).center_x(len(22.0));
+    let start = dir::start();
+    let line = |role: Role, s: &'a str, colour: Color| {
+        container(
+            text::own(role, s)
+                .color(colour)
+                .wrapping(iced::widget::text::Wrapping::None),
+        )
+        .width(Fill)
+        .align_x(start)
+        .clip(true)
+    };
+    let words = column![
+        line(
+            Role::ROW_TITLE,
+            r.title,
+            if current { c().accent } else { c().text }
+        ),
+        line(Role::META, r.artist, c().text_sub),
+    ]
+    .spacing(len(2.0))
+    .width(Fill);
+    let length = {
+        let _ltr = dir::scope(false);
+        text::own(Role::META, timecode(r.seconds as f32, r.seconds as f32))
+            .font(text::mono(iced::font::Weight::Normal))
+            .color(c().text_sub)
+    };
+    let bar: Element<'a, M> = match current {
+        true => container(
+            Space::new()
+                .width(len(widget_e::CURRENT_BAR_W))
+                .height(len(widget_e::CURRENT_BAR_H)),
+        )
+        .style(|_| {
+            container::Style::default()
+                .background(c().accent)
+                .border(Border::default().rounded(half(2.0)))
+        })
+        .into(),
+        false => Space::new().width(len(widget_e::CURRENT_BAR_W)).into(),
+    };
+    let content = dir::row(vec![
+        bar,
+        lead.into(),
+        art(r.art, p::QUEUE_ART, radius::MENU_ITEM),
+        words.into(),
+        length.into(),
+    ])
+    .spacing(len(10.0))
+    .align_y(Center)
+    .padding(dir::pad(Padding {
+        left: 0.0,
+        right: len(12.0),
+        top: 0.0,
+        bottom: 0.0,
+    }));
+    let press = on(Press::Row(i));
+    let corner = half(radius::TRACK);
+    let b = iced::widget::button(container(content).center_y(Fill))
+        .width(Fill)
+        .height(len(p::QUEUE_ROW))
+        .padding(0)
+        .style(move |_, status| {
+            let hot = matches!(
+                status,
+                iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
+            );
+            let fill = match () {
+                _ if current => Some(c().accent_soft),
+                _ if focused => Some(c().accent_soft),
+                _ if hot => Some(c().hover),
+                _ => None,
+            };
+            iced::widget::button::Style {
+                background: fill.map(Into::into),
+                text_color: c().text,
+                border: Border::default().rounded(corner),
+                ..iced::widget::button::Style::default()
+            }
+        });
+    super::focus::press(b, corner, Some(press)).into()
+}
+
+/// The queue card's content: `Up next` with `⋯`, the rows (scrolling), the total.
+pub fn queue<'a, M: Clone + 'a>(q: Queue<'a>, on: impl Fn(Press) -> M) -> Element<'a, M> {
+    let w = q.words;
+    let head = dir::row(vec![
+        container(text::text(Role::PAGE_TITLE, w.up_next))
+            .width(Fill)
+            .align_x(dir::start())
+            .into(),
+        ft::action(Action::new(Icon::More, w.more, "", Some(on(Press::More)))),
+    ])
+    .align_y(Center)
+    .padding(dir::pad(Padding {
+        left: len(16.0),
+        right: len(8.0),
+        top: 0.0,
+        bottom: 0.0,
+    }));
+    let current = q.current;
+    let focused = q.focused;
+    let rows: Vec<Element<'a, M>> = (q.rows.into_iter().enumerate())
+        .map(|(i, r)| row(i, r, i == current, focused == Some(i), &on))
+        .collect();
+    let list = scroll::scroll(container(column(rows).spacing(len(2.0))).padding([0.0, len(8.0)]))
+        .height(Fill);
+    let foot = container(text::sub(Role::META, q.summary))
+        .width(Fill)
+        .align_x(dir::start())
+        .padding([len(12.0), len(16.0)]);
+    column![
+        container(head).height(len(52.0)).center_y(len(52.0)),
+        container(divider::divider()).padding([0.0, len(16.0)]),
+        Space::new().height(len(6.0)),
+        list,
+        container(divider::divider()).padding([0.0, len(16.0)]),
+        foot,
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
+}
+
+/// The narrow window's way to the queue (below 1100 px it is a slide-over): a round
+/// `list-music` button, `on` while the queue is open.
+pub fn queue_toggle<'a, M: Clone + 'a>(
+    open: bool,
+    words: Words,
+    on: impl Fn(Press) -> M,
+) -> Element<'a, M> {
+    ft::action(Action::new(Icon::ListMusic, words.queue, "Q", Some(on(Press::Queue))).on(open))
+}
+
+/// The two cards on the pane, `GUTTER` apart: the stage, then (wide enough) the queue, which
+/// is `QUEUE_W` wide at the end edge.
+pub fn cards<'a, M: 'a>(stage: Element<'a, M>, queue: Option<Element<'a, M>>) -> Element<'a, M> {
+    let gutter = len(super::tokens::settings::GUTTER);
+    let mut items = vec![stage];
+    if let Some(q) = queue {
+        items.push(
+            super::floating_card::floating_card(q)
+                .width(len(p::QUEUE_W))
+                .height(Fill)
+                .into(),
+        );
+    }
+    dir::row(items)
+        .spacing(gutter)
+        .width(Fill)
+        .height(Fill)
+        .into()
+}

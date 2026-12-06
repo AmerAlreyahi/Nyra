@@ -2339,3 +2339,211 @@ fn empty_state_sheet() {
     ];
     sheet("empty_state", Size::new(480.0, 260.0), &rows);
 }
+
+/// Lucidra: the scrubber's rows (`scrubber`): rest, handle, dragged, focused, A-B, loading,
+/// and the thin bar; never mirrored (the Arabic column's rail runs left to right too).
+#[test]
+fn scrubber_sheet() {
+    use super::super::scrubber::Scrubber;
+    const CHAPTERS: [f32; 5] = [412.0, 1530.0, 2467.0, 4105.0, 5820.0];
+    fn film() -> Scrubber<'static, ()> {
+        Scrubber::new(6482.0, 761.0)
+            .buffered(1200.0)
+            .chapters(CHAPTERS)
+            .on_seek(|_| ())
+    }
+    let rows = vec![
+        row("rest", Act::Rest, |_| film().full()),
+        row("handle", Act::Rest, |_| film().handle(true).full()),
+        row("dragged", Act::Rest, |_| film().dragging(true).full()),
+        row("focused", Act::Rest, |_| film().focused(true).full()),
+        row("a-b loop", Act::Rest, |_| {
+            film().ab(600.0, 690.0).handle(true).full()
+        }),
+        row("remaining", Act::Rest, |_| film().remaining(true).full()),
+        row("loading", Act::Rest, |_| {
+            Scrubber::<()>::new(0.0, 0.0).full()
+        }),
+        row("song", Act::Rest, |_| {
+            Scrubber::<()>::new(198.0, 72.0).full()
+        }),
+        row("thin", Act::Rest, |_| film().thin()),
+    ];
+    sheet("scrubber", Size::new(420.0, 40.0), &rows);
+}
+
+/// The scrubber's hover preview: thumbnail, chapter, timecode; without a cached thumbnail the
+/// timecode alone; at the rail's start the card stays inside.
+#[test]
+fn scrubber_preview_sheet() {
+    use super::super::scrubber::{Hover, Scrubber};
+    use super::mock::{self, Scene};
+    let hover = |ar: bool, at: f32, thumb: bool| Hover {
+        at,
+        chapter: Some(match at < 412.0 {
+            true => s(ar, "Cold open", "البداية").to_string(),
+            false => s(ar, "The storm", "العاصفة").to_string(),
+        }),
+        thumb: thumb.then(|| (mock::handle(Scene::Beach, 320, 180, 31), 16.0 / 9.0)),
+    };
+    let film = |h: Hover| -> Element<'static, ()> {
+        let bar = Scrubber::new(6482.0, 761.0)
+            .buffered(1200.0)
+            .chapters([412.0, 1530.0, 2467.0, 4105.0, 5820.0])
+            .handle(true)
+            .hover(h)
+            .full();
+        container(bar).align_bottom(Fill).padding([10, 0]).into()
+    };
+    let rows = vec![
+        row("thumbnail", Act::Rest, move |ar| {
+            film(hover(ar, 2467.0, true))
+        }),
+        row("time only", Act::Rest, move |ar| {
+            film(hover(ar, 4400.0, false))
+        }),
+        row("at the start", Act::Rest, move |ar| {
+            film(hover(ar, 120.0, true))
+        }),
+    ];
+    sheet("scrubber_preview", Size::new(420.0, 210.0), &rows);
+}
+
+/// The mini player over video (`mini_player::video`): hovered, at rest, paused, dragged.
+#[test]
+fn mini_player_sheet() {
+    use super::super::mini_player::{Video, Words, video};
+    use super::super::scrubber::Scrubber;
+    use super::mock::{self, Scene};
+    let pip = |chrome: bool, playing: bool, held: bool| {
+        move |_ar| -> Element<'static, ()> {
+            let v = Video {
+                frame: mock::handle(Scene::Beach, 640, 360, 11),
+                chrome,
+                playing,
+                held,
+                progress: Scrubber::new(6482.0, 761.0).chapters([412.0, 1530.0]),
+                siblings: (true, false),
+                words: Words::EN,
+            };
+            container(video(v, |_| ())).width(320).height(180).into()
+        }
+    };
+    let rows = vec![
+        row("hover", Act::Rest, pip(true, true, false)),
+        row("rest", Act::Rest, pip(false, true, false)),
+        row("paused", Act::Rest, pip(false, false, false)),
+        row("held", Act::Rest, pip(false, true, true)),
+    ];
+    sheet("mini_player", Size::new(352.0, 200.0), &rows);
+}
+
+/// The audio mini player (`mini_player::audio`): playing, paused at the queue's end, no art.
+#[test]
+fn mini_player_audio_sheet() {
+    use super::super::mini_player::{Audio, Words, audio};
+    use super::mock::{self, Scene};
+    let body = |playing: bool, art: bool, last: bool| {
+        move |ar: bool| -> Element<'static, ()> {
+            let a = Audio {
+                art: art.then(|| mock::handle(Scene::Abstract, 128, 128, 21)),
+                title: s(ar, "Glass Harbour", "سهر الليالي"),
+                byline: s(ar, "Nadia Haddad · Coastlines", "فرقة الطريق · مدن"),
+                position: 72.0,
+                duration: 198.0,
+                playing,
+                siblings: (true, !last),
+                held: false,
+                words: Words::EN,
+                on_seek: None,
+            };
+            container(audio(a, |_| ())).width(360).height(88).into()
+        }
+    };
+    let rows = vec![
+        row("playing", Act::Rest, body(true, true, false)),
+        row("paused, last", Act::Rest, body(false, true, true)),
+        row("no art", Act::Rest, body(true, false, false)),
+    ];
+    sheet("mini_player_audio", Size::new(392.0, 104.0), &rows);
+}
+
+/// Now playing's queue rows (`now_playing::queue`) and its stage card.
+#[test]
+fn now_playing_sheet() {
+    use super::super::now_playing::{Queue, Row, Words, queue};
+    use super::mock::{self, Scene};
+    let list = |current: usize, focused: Option<usize>| {
+        move |ar: bool| -> Element<'static, ()> {
+            let rows = vec![
+                Row {
+                    art: Some(mock::handle(Scene::Abstract, 80, 80, 21)),
+                    title: "Low Tide",
+                    artist: "Nadia Haddad",
+                    seconds: 214,
+                },
+                Row {
+                    art: None,
+                    title: "سهر الليالي",
+                    artist: "فرقة الطريق",
+                    seconds: 247,
+                },
+                Row {
+                    art: Some(mock::handle(Scene::Abstract, 80, 80, 24)),
+                    title: "Night Market",
+                    artist: "The Northern Line",
+                    seconds: 263,
+                },
+            ];
+            let q = Queue {
+                rows,
+                current,
+                focused,
+                summary: s(ar, "3 songs · 12 min", "3 أغاني · 12 دقيقة").into(),
+                words: Words::EN,
+            };
+            container(queue(q, |_| ())).height(300).into()
+        }
+    };
+    let rows = vec![
+        row("current 1", Act::Rest, list(0, None)),
+        row("focus 3", Act::Rest, list(1, Some(2))),
+    ];
+    sheet("now_playing", Size::new(360.0, 300.0), &rows);
+}
+
+/// Now playing's stage card (`now_playing::stage`): art, title, progress, transport.
+#[test]
+fn now_playing_stage_sheet() {
+    use super::super::now_playing::{Repeat, Stage, Words, stage, stage_card};
+    use super::super::scrubber::Scrubber;
+    use super::mock::{self, Scene};
+    let view = |art: bool| {
+        move |ar: bool| -> Element<'static, ()> {
+            let st = Stage {
+                art: art.then(|| mock::handle(Scene::Abstract, 400, 400, 21)),
+                art_px: 200.0,
+                title: s(ar, "Glass Harbour", "سهر الليالي"),
+                artist: s(ar, "Nadia Haddad", "فرقة الطريق"),
+                album: s(ar, "Coastlines", "مدن"),
+                progress: Scrubber::new(198.0, 72.0),
+                playing: true,
+                shuffle: true,
+                repeat: Repeat::One,
+                favourite: false,
+                volume: 30,
+                previous: false,
+                words: Words::EN,
+            };
+            stage_card(stage(st, |_| ()), st_tint(art))
+        }
+    };
+    fn st_tint(art: bool) -> Option<iced::Color> {
+        art.then(|| iced::Color::from_rgb(0.8, 0.5, 0.7))
+    }
+    let rows = vec![
+        row("art", Act::Rest, view(true)),
+        row("no art", Act::Rest, view(false)),
+    ];
+    sheet("now_playing_stage", Size::new(560.0, 520.0), &rows);
+}

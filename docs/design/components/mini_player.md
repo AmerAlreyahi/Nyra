@@ -96,3 +96,17 @@ decides). Show "Keep on top isn't available on this desktop" in the menu, disabl
 1. Separate OS window (proposed: necessary to float over other apps) vs an in-window mini
    overlay when Lucidra's main window stays open? Proposed: OS window only.
 2. Audio mini player: always-on-top by default too? Proposed: off for audio, on for video.
+
+## Implemented (review PR 1)
+
+`crates/lucidra-kit/src/mini_player.rs`: `video(Video, on)` and `audio(Audio, on)`, both always
+dark (`media::chrome_dark`). Gallery: `mini_player`, `mini_player_audio`. Differences:
+
+- Over video the scrims are shorter than the window-size tokens (72 top, 88 bottom; same
+  strengths) and follow the window's corners (`media::scrim_edge`).
+- Back to the player is `maximize-2` (⤢); its tooltip says "Back to player · P".
+- Audio body: title and byline with the transport (previous, a 34 px accent play —
+  `media::primary_button_sized`, 44 does not fit two text lines — next) on the first line; the
+  thin progress, `1:12 / 3:40` (mono) and a 22 px quiet back-to-player button on the second.
+- Frames and art are rounded with `image::border_radius` (drawn by the GPU renderer; the
+  headless one ignores it, so the design renders pre-round their mock frames).

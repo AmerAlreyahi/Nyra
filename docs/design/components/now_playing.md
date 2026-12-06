@@ -91,3 +91,17 @@ The title and artist are announced on track change (polite). The queue is a list
    PR 1 renders the plain rail.
 2. A blurred art backdrop behind the stage (very common)? It conflicts with "no glass". Proposed:
    no; use the art's dominant colour at 12 % over `widget` as the stage card's fill instead.
+
+## Implemented (review PR 1)
+
+`crates/lucidra-kit/src/now_playing.rs`: `stage`, `stage_card` (open question 2 as proposed: the
+art's colour at `ART_TINT` 12 % over the card), `queue`, `queue_toggle`, `cards`. Gallery:
+`now_playing`, `now_playing_stage`. Differences:
+
+- The queue header has only `⋯`: shuffle and repeat live in the stage's transport, not twice.
+- A row leads with its number (mono `META`); the playing row shows an `accent` `audio-lines`
+  glyph and its title in `accent`, on `accent_soft` with the start bar.
+- In an Arabic UI an English title is shaped left to right but lines up with the row's start
+  (right), next to its art: aligned to its own start it floated away from the art.
+- Under the transport: favourite at the start, volume (+ 96 px slider) at the end, 480 wide.
+- Narrow (< 1100): the `list-music` toggle sits at the stage card's top end.

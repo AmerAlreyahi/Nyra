@@ -103,3 +103,24 @@ Reduced motion: no change except the growth, which becomes instant.
    background after playback starts? Proposed: lazy plus prefetch of ±5 slots around the hover.
 2. Show chapter titles as a list in a menu as well (`bookmark` icon)? Proposed: yes, in the `⋯`
    menu → Chapters.
+
+## Implemented (review PR 1)
+
+`crates/lucidra-kit/src/scrubber.rs` (`Scrubber::new(duration, position)` + builder, `.full()` for
+the Player row, `.thin()` for the mini player; `timecode`). Gallery: `scrubber`,
+`scrubber_preview`. Differences from the anatomy above:
+
+- **Preview = one card.** The thumbnail sits in a card (`widget`, `card_edge`, radius 12, 3 px
+  frame) with the chapter title (`META_STRONG`, `text_sub`) and the timecode (`TIMECODE`) under
+  it on the card's own opaque fill, instead of a separate `GLASS` pill: one object, and text never
+  sits on media. Without a cached thumbnail the card holds the two lines only.
+- The preview is drawn by the scrubber in a layer of its own above its bounds (not an iced
+  overlay), clamped to the rail's span. A host whose rail sits inside a card passes `.lift(px)`
+  so the preview clears the card's top edge (the Player: the rail's distance to the edge + 10).
+- The look of each state is data (`hover`, `handle`, `dragging`, `focused`, `remaining`); the
+  pointer sends `on_hover` / `on_seek`, the wheel and the arrows seek 5 s. Snapping to chapters,
+  Ctrl+wheel and the Page/Home/0–9 keys are the Player's global keys, not yet on the stop.
+- Each chapter segment has the `rim` edge on its `track` (it reads on the dark card).
+- Unknown duration (loading, error): the whole rail without chapters, `--:--`.
+- Thin form: rail 3 (6 hovered) centred in a 14 px hit area; the mini player insets it 12 px from
+  the sides and 8 from the bottom (its 16 px window corners would cut a rail at the very edge).

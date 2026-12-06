@@ -154,14 +154,49 @@ impl<M> canvas::Program<M> for Checker {
 
 /// A vertical band from `top` to `bottom` (iced's angle π runs top -> bottom).
 fn band<'a, M: 'a>(top: Color, bottom: Color, height: f32) -> Element<'a, M> {
+    band_in(top, bottom, height, iced::border::Radius::default())
+}
+
+/// `band` with rounded corners (a scrim inside a rounded window: the mini player).
+fn band_in<'a, M: 'a>(
+    top: Color,
+    bottom: Color,
+    height: f32,
+    corners: iced::border::Radius,
+) -> Element<'a, M> {
     let fill = gradient::Linear::new(PI)
         .add_stop(0.0, top)
         .add_stop(1.0, bottom);
     container(Space::new())
         .width(Fill)
         .height(len(height))
-        .style(move |_| container::Style::default().background(Background::Gradient(fill.into())))
+        .style(move |_| {
+            container::Style::default()
+                .background(Background::Gradient(fill.into()))
+                .border(Border::default().rounded(corners))
+        })
         .into()
+}
+
+/// A scrim of `height` at the top (`top`) or bottom edge of a window with `radius` corners
+/// (the mini player: the full-size scrims are taller than its window). Same strengths as
+/// `SCRIM_TOP` / `SCRIM_BOTTOM`.
+pub fn scrim_edge<'a, M: 'a>(top: bool, height: f32, radius: f32) -> Element<'a, M> {
+    let r = half(radius);
+    match top {
+        true => band_in(
+            m::SCRIM.scale_alpha(m::SCRIM_TOP_ALPHA),
+            Color::TRANSPARENT,
+            height,
+            iced::border::Radius::default().top(r),
+        ),
+        false => band_in(
+            Color::TRANSPARENT,
+            m::SCRIM.scale_alpha(m::SCRIM_BOTTOM_ALPHA),
+            height,
+            iced::border::Radius::default().bottom(r),
+        ),
+    }
 }
 
 /// `SCRIM_TOP`: 40 % black at the top edge to clear at 112 px. It quiets the media under the
@@ -266,10 +301,21 @@ pub fn glass_pill<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, 
 /// The round primary media button (`CONTROL_PRIMARY` 44, a 20 px glyph): play / pause in the
 /// Player, on an `accent` fill. No `on_press`: dimmed.
 pub fn primary_button<'a, M: Clone + 'a>(glyph: Icon, on_press: Option<M>) -> Element<'a, M> {
-    let side = len(m::CONTROL_PRIMARY);
+    primary_button_sized(glyph, m::CONTROL_PRIMARY, m::ICON_PRIMARY, on_press)
+}
+
+/// `primary_button` at another size: `side` round with a `glyph_px` glyph (the audio mini
+/// player's 34 px play, where 44 does not fit its rows).
+pub fn primary_button_sized<'a, M: Clone + 'a>(
+    glyph: Icon,
+    side: f32,
+    glyph_px: f32,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let side = len(side);
     let live = on_press.is_some();
     let on = themes::on(c().accent);
-    let face = container(icon::icon(glyph, m::ICON_PRIMARY).color(on))
+    let face = container(icon::icon(glyph, glyph_px).color(on))
         .center(Fill)
         .width(side)
         .height(side);
@@ -294,8 +340,29 @@ pub fn primary_button<'a, M: Clone + 'a>(glyph: Icon, on_press: Option<M>) -> El
 }
 
 /// The Player's chrome in Sapphire whatever the app theme (`CHROME_DARK`, §9.4): see `themed`.
+/// The dark theme is the app's (`set_chrome`: Sapphire with the app's accent), else the kit's.
 pub fn chrome_dark<'a, M: 'a>(build: impl FnOnce() -> Element<'a, M>) -> Element<'a, M> {
-    themed(&themes::SAPPHIRE, build)
+    themed(chrome(), build)
+}
+
+/// The theme of the always-dark Player chrome, as the app set it (`set_chrome`).
+static CHROME: std::sync::RwLock<Option<&'static Theme>> = std::sync::RwLock::new(None);
+
+/// Sets the dark theme the Player chrome is drawn in (the app's Sapphire, with its accent: a
+/// light window's Player keeps the accent the user chose for the dark theme).
+pub fn set_chrome(theme: &'static Theme) {
+    if let Ok(mut t) = CHROME.write() {
+        *t = Some(theme);
+    }
+}
+
+/// The Player chrome's theme: `set_chrome`'s, else `SAPPHIRE`.
+pub fn chrome() -> &'static Theme {
+    CHROME
+        .read()
+        .ok()
+        .and_then(|t| *t)
+        .unwrap_or(&themes::SAPPHIRE)
 }
 
 /// `build`'s view built AND laid out, updated and drawn in `theme` (kit parts read the theme

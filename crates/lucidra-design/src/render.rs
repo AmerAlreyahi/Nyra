@@ -58,6 +58,8 @@ pub fn rgba(
     dir: Direction,
     scale: f32,
 ) -> (u32, u32, Vec<u8>) {
+    // the Player's always-dark chrome takes the accent's Sapphire in both themes (spec §9.4)
+    lucidra_kit::media::set_chrome(accent.theme(ThemeId::Sapphire));
     testing::render_rgba_in(screen.view, screen.size, scale, accent.theme(theme), dir)
 }
 
