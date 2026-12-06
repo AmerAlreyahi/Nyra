@@ -427,16 +427,62 @@ pub fn halve_to(mut rgba: Rgba, min: Option<(u32, u32)>, max_side: u32) -> Rgba 
     }
     if rgba.width.max(rgba.height) > max_side {
         let (w, h) = fit_size(rgba.width, rgba.height, (max_side, max_side));
-        let img = image::RgbaImage::from_raw(rgba.width, rgba.height, rgba.pixels)
-            .expect("an Rgba holds width × height × 4 bytes");
-        let out = image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle);
-        rgba = Rgba {
-            width: w,
-            height: h,
-            pixels: out.into_raw(),
-        };
+        rgba = shrink(&rgba, w, h);
     }
     rgba
+}
+
+/// For each of `n_out` cells, the first of `n_in` source pixels it covers and their weights (the
+/// overlap, summing to 1): an area average.
+fn area_weights(n_in: u32, n_out: u32) -> Vec<(usize, Vec<f32>)> {
+    let scale = f64::from(n_in) / f64::from(n_out);
+    (0..n_out)
+        .map(|o| {
+            let (a, b) = (f64::from(o) * scale, (f64::from(o) + 1.0) * scale);
+            let first = a.floor() as usize;
+            let last = (b.ceil() as usize).min(n_in as usize);
+            let weights = (first..last)
+                .map(|i| ((b.min(i as f64 + 1.0) - a.max(i as f64)) / scale) as f32)
+                .collect();
+            (first, weights)
+        })
+        .collect()
+}
+
+/// `src` area-averaged down to `w × h`, one output row at a time (two rows of f32 beside the
+/// output: `image`'s resize held an f32 copy of the whole picture, 2 GB for a 16000² PNG).
+fn shrink(src: &Rgba, w: u32, h: u32) -> Rgba {
+    let (sw, ow) = (src.width as usize, w as usize);
+    let across = area_weights(src.width, w);
+    let down = area_weights(src.height, h);
+    let mut out = Vec::with_capacity(ow * h as usize * 4);
+    let mut row = vec![0f32; ow * 4];
+    let mut acc = vec![0f32; ow * 4];
+    for (y0, wy) in &down {
+        acc.fill(0.0);
+        for (k, &weight_y) in wy.iter().enumerate() {
+            let line = &src.pixels[(y0 + k) * sw * 4..][..sw * 4];
+            for (x, (x0, wx)) in across.iter().enumerate() {
+                let mut px = [0f32; 4];
+                for (j, &weight_x) in wx.iter().enumerate() {
+                    let p = &line[(x0 + j) * 4..][..4];
+                    for c in 0..4 {
+                        px[c] += f32::from(p[c]) * weight_x;
+                    }
+                }
+                row[x * 4..][..4].copy_from_slice(&px);
+            }
+            for (a, r) in acc.iter_mut().zip(&row) {
+                *a += r * weight_y;
+            }
+        }
+        out.extend(acc.iter().map(|v| v.round().clamp(0.0, 255.0) as u8));
+    }
+    Rgba {
+        width: w,
+        height: h,
+        pixels: out,
+    }
 }
 
 /// One 2 × 2 box step (an odd last row / column is dropped; a side of 1 stays 1).
@@ -599,7 +645,14 @@ fn reader(bytes: &[u8], format: Format) -> Result<image::ImageReader<Cursor<&[u8
 
 /// A whole image through `image` (GIF: its first frame), as RGBA8 (an RGBA8 file is not copied).
 fn decode_image(bytes: &[u8], format: Format) -> Result<Rgba, Error> {
-    let img = reader(bytes, format)?.decode().map_err(image_error)?;
+    use image::ImageDecoder;
+    let decoder = reader(bytes, format)?.into_decoder().map_err(image_error)?;
+    // the RGBA8 copy is past `image`'s limit too (breaker 4: an 18000² RGB PNG peaked at 2.2 GB)
+    let (w, h) = decoder.dimensions();
+    if u64::from(w) * u64::from(h) * 4 > MAX_ALLOC {
+        return Err(Error::TooLarge);
+    }
+    let img = image::DynamicImage::from_decoder(decoder).map_err(image_error)?;
     let rgba = img.into_rgba8();
     Ok(Rgba {
         width: rgba.width(),
@@ -1291,6 +1344,33 @@ mod tests {
             br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4000000000 2000000000"/>"#;
         let head = header(&src(svg.to_vec())).unwrap();
         assert_eq!((head.width, head.height), (65_535, 32_768));
+    }
+
+    #[test]
+    fn breaker4_an_image_whose_rgba_copy_passes_the_limit_is_refused() {
+        // a 1 × 1 PNG whose header claims 18000 × 18000: refused from the header, at once
+        let png = testing::encode(&[1, 2, 3, 255], 1, 1, F::Png);
+        let mut big = png.clone();
+        // IHDR's width and height (big-endian) right after the signature and the chunk head
+        big[16..20].copy_from_slice(&18_000u32.to_be_bytes());
+        big[20..24].copy_from_slice(&18_000u32.to_be_bytes());
+        // (the chunk's CRC-32 over its type and data)
+        let crc = big[12..29].iter().fold(!0u32, |mut c, &byte| {
+            c ^= u32::from(byte);
+            for _ in 0..8 {
+                c = if c & 1 == 1 {
+                    (c >> 1) ^ 0xedb8_8320
+                } else {
+                    c >> 1
+                };
+            }
+            c
+        });
+        big[29..33].copy_from_slice(&(!crc).to_be_bytes());
+        let started = std::time::Instant::now();
+        assert_eq!(decode_image(&big, Format::Png).err(), Some(Error::TooLarge));
+        assert!(started.elapsed().as_millis() < 100);
+        assert!(decode_image(&png, Format::Png).is_ok());
     }
 
     #[test]
