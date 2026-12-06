@@ -38,7 +38,7 @@ Shell + Settings + own title bar + real installers (commit `9d4bda6`, CI run [47
 
 | What | Status |
 |---|---|
-| **Audio player** (Phase 2 audio; spec `docs/specs/audio-player.md`, ADR 0010): open files / folders / drops, queue, transport, gapless, ReplayGain, tags + covers, Now playing on Music, docked bar, Settings › Player, memory; libmpv loaded at run time (error card when missing); libmpv in the Windows installers and the macOS .app | built and tested locally (gate green; real-engine tests with libmpv); next: review → break → CI green on all OS → the owner's run of `docs/manual-tests/audio.md` |
+| **Audio player** (Phase 2 audio; spec `docs/specs/audio-player.md`, ADR 0010): open files / folders / drops, queue, transport, gapless, ReplayGain, tags + covers, Now playing on Music, docked bar, Settings › Player, memory; libmpv loaded at run time (error card when missing); libmpv in the Windows installers and the macOS .app | review + breaker findings fixed (`docs/reviews/2026-12-06-audio-player.md`: B1, B2, should-fix 1–20, design fidelity, CI); gate green locally; next: CI green on all OS → the owner's run of `docs/manual-tests/audio.md` |
 | **Real install + own title bar** (owner's Windows test: console window, window off-screen, bright OS bar): no console, window clamped onto a screen, custom 48 px title bar with snap layouts (ADR 0009), Inno Setup exe + test-signed MSIX + AppImage + dmg (ADR 0004 amendment) | committed on the branch; needs CI green on all three OS and the owner's Windows 11 / Ubuntu run of `docs/manual-tests/shell.md` (snap flyout, drag, resize, installers) |
 | **Settings layout** (ADR 0007, concept 2 chosen): implementing in the app | `crates/lucidra-app/src/view/settings.rs` |
 | **Pro SDLC** (owner's SDLC Kit adopted; CI: `deny`, `msrv`, `typos`, installable `app-build` on every push) | `AGENTS.md` "Pro SDLC for every worker", `.github/workflows/ci.yml`, `deny.toml`, `_typos.toml`, `docs/roadmap.json` |
@@ -58,7 +58,6 @@ Shell + Settings + own title bar + real installers (commit `9d4bda6`, CI run [47
 | Milestone numbers vs build order (player before viewer) | Q-03 in `docs/roadmap.json` |
 | Audio: libmpv loaded at run time (amends how ADR 0002 links it) | ADR 0010 §2 — keeps Lucidra starting without libmpv; the video PR must reconcile `mpv-engine` |
 | Audio: Linux AppImage without libmpv for now (system `libmpv2`) | ADR 0010 §8 — bundling Ubuntu's mpv measured 7.7 → 101 MB; options (a) system, (b) bundle anyway, (c) lean decode-only build |
-| Pin `MPV_WIN_SHA256` (Windows libmpv) | the first green CI run prints it in the job summary (`ci.yml` env) |
 | Optional: a stable MSIX test certificate, so test MSIX builds are trusted once | repository secrets `MSIX_TEST_PFX` + `MSIX_TEST_PFX_PASSWORD`; PowerShell snippet in ADR 0004 |
 
 ## 📦 How to install a test build
@@ -89,4 +88,4 @@ Every push and PR builds the app on Windows, Linux and macOS (CI job `app-build`
 
 - Kit-rendered screens still have square photo corners (fix after the shell lands).
 - Pinned libmpv checksum for Windows CI not set yet (printed by the first green run); mirror the libmpv build before Phase 2 video.
-- Audio: CPU while playing with Now playing visible is 15.9 % of a core on lavapipe (4 redraws/s on a CPU renderer); needs a real-GPU number (owner, `docs/perf.md`).
+- Audio: CPU while playing with Now playing visible is 6.3 % of a core on lavapipe (≈1 redraw/s on a CPU renderer; was 16.6 % at 4 Hz); needs a real-GPU number (owner, `docs/perf.md`).

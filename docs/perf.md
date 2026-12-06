@@ -97,6 +97,24 @@ millisecond of CPU; it must be measured on the owner's machines before judging. 
 next step is to redraw only the progress row (iced has no partial redraw today) or drop the
 position rate to 1–2 Hz while the window is not focused.
 
+### Audio player after the review (2026-12-06)
+
+Same container (Xvfb + lavapipe), release builds of `95b1136` (reviewed) and `aa52e0f` (after the
+fixes), interleaved, n = 2 runs of 10 s each (`measure2.sh`: queue of three tones restored, Space,
+then Settings, then pause).
+
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| CPU playing, Now playing visible (ticks / 10 s) | 159 / 172 (median 165.5 = 16.6 % of a core) | 60 / 66 (median 63 = 6.3 %) | −62 % | 0.38× | position on the whole second (≈1/s) instead of 4 Hz; what is left is ≈1 lavapipe redraw a second (a CPU renderer) |
+| CPU playing, position not wanted (Settings open) | 8 / 7 | 8 / 4 | — | — | mpv decoding + null output |
+| CPU paused, 10 s | 0 / 0 | 0 / 1 tick | — | — | ✅ ~0 |
+| CPU playing, window unfocused | (= visible) | = "not wanted" row | — | — | position events stop while the window has no focus |
+| 10,000 queued files: UI-thread time applying their tags (313 batches, release) | 5.04 s, worst batch 23.2 ms | 2.8 ms, worst 31 µs | −99.94 % | 1/1,793 | batches matched by row (`ac_audio_9_ten_thousand_files_cost_the_ui_thread_little`) |
+| 100 saves of that queue | 9.77 ms | 0.87 µs | −99.99 % | 1/11,230 | the saved list is rebuilt only when the list changed |
+| Queue rows built per frame (10,000 queued) | 10,000 | ≈ 21 (a screenful + 8) | −99.8 % | 1/476 | kit `visible_rows` |
+| Event-thread wake-ups in 1 s after `stop()` | spinning (`mpv_wait_event(0)` loop, ~40 % of a core per the breaker) | ≤ 3 | — | — | `ac_audio_9_after_stop_the_thread_blocks_and_the_idle_drop_comes` |
+| Largest cover decoded | 8192² (8000² PNG: ~490 MB peak) | 4096², ≤ 96 MB, ≤ 24 MB encoded | — | — | `cover::MAX_*` |
+
 GPU-side numbers (frame times while scrolling/zooming, first frame of a real window, idle RAM
 with a real driver) are **pending**: CI windowed runs use software rasterisers (lavapipe/WARP),
 so they only prove the plumbing; the owner's runs (`spikes/*/MANUAL_TEST.md`) fill them in.

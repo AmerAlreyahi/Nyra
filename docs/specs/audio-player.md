@@ -26,9 +26,9 @@ starts at the first opened file, and the Music page is shown. Non-audio files ar
 pick with no audio changes nothing. The dialog and the folder walk never run on the UI thread.
 
 **AC-AUDIO-2 Queue.** Given a queue, the user can: play a row (click / Enter), *play next*
-(Shift+Enter, or the queue menu `⋯` → "Play next", on the row the keyboard is on (Q gives the
-queue the keyboard) moves it after the current one), remove a row (Del, or `⋯` → "Remove from
-queue"), move a row up / down (Alt+↑ / Alt+↓), clear the queue (`⋯` → "Clear queue"). The current
+(Shift+Enter on the row the keyboard is on — Q gives the queue the keyboard — moves it after the
+current one), remove a row (Del), move a row up / down (Alt+↑ / Alt+↓), clear the queue (the
+queue card's "Clear queue" button). The current
 track stays the current track through every edit (removing the current one plays the next). The
 queue is a pure state machine in `lucidra-player::queue`, unit-tested per operation.
 
@@ -77,7 +77,9 @@ paused: the next start shows the same track at the same place without creating m
 10 min with nothing playing. Cold start to first frame is unchanged within noise (≤ +5 %) with a
 saved queue. While paused or idle there is no timer and no position work (the player adds no
 subscription that ticks; the engine thread blocks in `mpv_wait_event(-1)`); while playing, position
-reaches the UI at most 4 times a second and only while the Now playing page or the bar is visible.
+reaches the UI when its whole second changes (about once a second, so the m:ss shown is exact) and
+only while the Now playing page or the bar is visible and the window has the focus. After `stop`
+the engine thread blocks too and the idle drop follows (review B1).
 CPU while paused ~0 %. No UI-thread disk, tag, decode or mpv waits.
 
 **AC-AUDIO-10 libmpv missing.** When libmpv cannot be loaded (portable copy without it), the app
@@ -108,11 +110,17 @@ the bar and Settings › Player mirror per the component specs (progress and tra
 | Design | Here | Why |
 |---|---|---|
 | Kit render: a Player window with its own "← Now playing" title bar, no sidebar | The shell's title bar and sidebar stay; the two cards replace the content card | The owner's task puts Now playing on the Music route of the one window; canvas `NowPlaying.dc.html` shows it with the sidebar |
-| Canvas `NowPlaying`: waveform, format line, no volume row, rows without art, "Save as playlist" | Kit render: plain rail, volume + favourite row, rows with art, total at the foot | The kit component (`now_playing.md`, approved in review PR 1) is the exact spec; waveform is its open question 1; playlists are out of scope |
+| Canvas `NowPlaying`: remaining time under the rail, album in accent + year, header "album · N tracks · M min", "Clear queue" footer, ▶ on the current row | **Matched** (review fidelity round): scrubber `stacked` form (`1:12 … −2:06` under the rail), byline `Artist · Album · Year`, header summary, Clear queue button, drawn ▶ | — |
+| Canvas `NowPlaying`: waveform | The plain rail | The kit component's open question 1 (`now_playing.md`); a waveform needs decoded audio peaks — a later PR |
+| Canvas `NowPlaying`: format line (FLAC 24-bit · 96 kHz · Gapless · ReplayGain −6.2 dB) | Not shown | Not in the lead's fidelity list; needs the ReplayGain value read from mpv — a later PR |
+| Canvas `NowPlaying`: no volume / favourite row, rows without art, 40 px rows, current title bold in `text` | Kit render: volume + favourite row, rows with 40 px art and artist (52 px), current title in `accent` | The kit component (`now_playing.md`, approved in review PR 1) for these; the lead's list did not include them |
+| Canvas `NowPlaying`: "Save as playlist" | Not shown | Saved playlists are out of scope (next PRs) |
+| Kit render: queue `⋯` menu | Removed | Not in the canvas; play next / remove are keys (Shift+Enter, Del), clear is the footer button |
 | Empty state: "Go to Music" | Not shown on the Music page itself (it is already there) | The button would lead to the page it is on |
 | Docked bar: "Lyrics" button | Not shown | No lyrics feature (out of scope); a dead button is not allowed (UX rules) |
 | Favourite heart | Shown, toggles for the session only | Favourites storage is a library feature (Phase 3) |
-| Docked bar progress: 4 px rail, 11 px sans timecodes; volume fill in `text` | The kit scrubber's thin form (3 px, 6 under the pointer) between `META` (11 px) timecodes; the kit slider (`accent` fill) | One scrubber and one slider look across the app (kit rule); seek by click/drag works the same as on the stage |
+| Docked bar: filled ⏮ ⏭, circular ↻, `≡` queue, volume as a plain rail | **Matched**: kit drawn glyphs (`floating_toolbar::Drawn`), `rotate-cw`, `slider::plain` (no knob, `text_sub` fill) | Repeat one keeps `repeat-1` (the state must show; the canvas has no repeat-one glyph) |
+| Docked bar progress: 4 px rail | The kit scrubber's thin form (3 px, 6 under the pointer) between `META` (11 px) timecodes | One scrubber look across the app (kit rule) |
 | Narrow window (< 1100): queue as a slide-over | The `list-music` toggle swaps the stage card for the queue card | `ponytail:` in `view/player.rs`; the kit slide-over comes with the Player window (video PR) |
 | Kit render: art with rounded corners | Goldens show square art | The headless renderer ignores `image::border_radius` (kit note in `mini_player.md`); the GPU renderer rounds it |
 | Queue total "48 min" | Same (whole minutes, as the design) | — |
@@ -129,7 +137,8 @@ the bar and Settings › Player mirror per the component specs (progress and tra
 | AC-AUDIO-6 | goldens `shell-now-playing-*`, `shell-now-playing-empty-*` (`tests/shell.rs`) |
 | AC-AUDIO-7 | goldens `shell-dock-*`; kit gallery `now_playing_dock` |
 | AC-AUDIO-8 | core `settings::tests::ac_audio_8_*`; app `ac_audio_8_*` (place restored, settings reach the engine); golden `shell-settings-player-*`; settings search entries |
-| AC-AUDIO-9 | `tests/engine.rs` `ac_audio_9_no_position_events_while_paused`; app `ac_audio_9_an_idle_engine_is_dropped_*` (no subscription without an engine); `docs/perf.md` |
+| AC-AUDIO-9 | `tests/engine.rs` `ac_audio_9_no_position_events_while_paused`, `ac_audio_9_after_stop_the_thread_blocks_and_the_idle_drop_comes`; app `ac_audio_9_an_idle_engine_is_dropped_*`, `ac_audio_9_an_idle_timeout_while_playing_is_ignored`, `ac_audio_9_ten_thousand_files_cost_the_ui_thread_little`; kit `only_the_rows_on_screen_are_built`; `docs/perf.md` |
 | AC-AUDIO-10 | `tests/missing.rs`; golden `shell-now-playing-missing-*`; CI `--self-test-audio` smokes |
-| AC-AUDIO-11 | `tests/engine.rs` `ac_audio_11_*`; app `ac_audio_11_*`; Arabic file names in `tests/engine.rs` and `tests/tags.rs` |
+| AC-AUDIO-11 | `tests/engine.rs` `ac_audio_11_*` (incl. broken preloaded next, failures named by entry id), `ac_audio_4_no_spurious_advanced_when_loads_race`; app `ac_audio_11_*` (skip failed rows, repeat all past a failed row); Arabic file names in `tests/engine.rs` and `tests/tags.rs` |
+| AC-AUDIO-10 (Windows hang) | `tests/engine.rs` `ac_audio_10_a_relative_path_plays_to_its_end`; CI smoke with a relative path |
 | AC-AUDIO-12 | `i18n::tests::every_language_has_every_string`, `every_string_is_used`; RTL goldens |
