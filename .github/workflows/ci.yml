@@ -39,12 +39,17 @@ jobs:
         run: cargo fmt --all --check
       - name: clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: clippy (lucidra-kit, all features)
+        run: cargo clippy -p lucidra-kit --all-targets --all-features -- -D warnings
       - name: test
         run: cargo test --workspace
+        env:
+          # a golden that differs is written here as drawn (lucidra-kit testing::golden)
+          LUCIDRA_GOLDEN_OUT: ${{ github.workspace }}/golden-out
       - name: Upload golden diffs on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: golden-diffs-${{ matrix.os }}
-          path: "**/tests/fixtures/**/*.actual.png"
+          path: golden-out/
           if-no-files-found: ignore

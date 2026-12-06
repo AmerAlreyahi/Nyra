@@ -1,8 +1,8 @@
 // Ported from OpenCircle (https://github.com/AmerAlreyahi/OpenCircle), src/shared/kit/testing/golden.rs. MIT License, Copyright (c) 2026 Amer Zuher Alreyahi — see LICENSES/MIT-OpenCircle.txt. Lucidra modifications: GPL-3.0-or-later.
 //! Golden images: a view rendered as its window draws it, compared with a PNG
 //! under `tests/fixtures/<dir>/`. `LUCIDRA_UPDATE_GOLDEN=1` writes them
-//! anew (then look at every one). Drawn with the bundled Inter only (CI
-//! Linux); where the UI font is Segoe UI (Windows) nothing is compared.
+//! anew (then look at every one). Drawn with the bundled faces only and compared on
+//! Linux (`enabled`); elsewhere nothing is compared.
 use std::path::{Path, PathBuf};
 
 use iced::{Element, Size};
@@ -10,8 +10,11 @@ use iced::{Element, Size};
 use super::super::themes::{self, DAYLIGHT, SAPPHIRE, Theme};
 use super::shot;
 
+/// Lucidra (ADR 0001): compared on Linux only, where the bundled Inter is the UI
+/// font and the CI runners are x86-64 (macOS draws with Inter too, but its arm64
+/// rasteriser paths differ in anti-aliasing; Windows' UI font is Segoe UI).
 pub fn enabled() -> bool {
-    super::super::text::ui_font_name() == "Inter"
+    cfg!(target_os = "linux") && super::super::text::ui_font_name() == "Inter"
 }
 
 fn file(dir: &str, name: &str) -> PathBuf {
