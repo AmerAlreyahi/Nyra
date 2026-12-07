@@ -389,6 +389,18 @@ impl Viewer {
         )
     }
 
+    /// Shows `files[index]` with `files` as the sequence ← / → step through (the library's
+    /// Timeline or folder order, AC-LIB-12); no folder listing.
+    pub fn open_list(&mut self, files: Vec<PathBuf>, index: usize, window: Size) -> Task<Msg> {
+        if files.is_empty() {
+            return Task::none();
+        }
+        let _ = self.begin(window);
+        self.index = index.min(files.len() - 1);
+        self.files = files;
+        self.want()
+    }
+
     /// Shows the file `path` (the window size until the stage reports its own).
     pub fn open(&mut self, path: PathBuf, window: Size) -> Task<Msg> {
         let opened = self.begin(window);

@@ -3,7 +3,9 @@
 //! back / forward stack, the Settings dialog, the shortcut sheet, i18n and remembered settings.
 //! The binary (`main.rs`) only parses its flags and runs [`run`].
 pub mod app;
+pub mod grid;
 pub mod i18n;
+pub mod library;
 pub mod player;
 pub mod route;
 pub mod settings_search;

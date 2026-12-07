@@ -49,7 +49,7 @@ pub struct Dir {
     pub parent: Option<u32>,
     /// Its name (a root's folder: empty).
     pub name: OsString,
-    /// Subfolders, by name (natural order).
+    /// Subfolders, newest first (their newest item), then by name.
     pub children: Vec<u32>,
     /// Its own items, newest first.
     pub items: Vec<u32>,
@@ -222,13 +222,34 @@ fn finish(cat: &mut Catalog) {
     for d in &mut cat.dirs {
         d.items.sort_unstable_by(newest_first);
     }
+    // each folder's newest item, itself and below (children come after their parent)
+    let mut newest: Vec<i64> = cat
+        .dirs
+        .iter()
+        .map(|d| {
+            d.items
+                .iter()
+                .map(|&i| items[i as usize].date)
+                .max()
+                .unwrap_or(i64::MIN)
+        })
+        .collect();
+    for i in (0..cat.dirs.len()).rev() {
+        if let Some(p) = cat.dirs[i].parent {
+            newest[p as usize] = newest[p as usize].max(newest[i]);
+        }
+    }
+    // subfolders newest first (the board's `2026, 2025`; `Wadi Rum trip, Amman, …`), then by
+    // name in natural order
     let names: Vec<OsString> = cat.dirs.iter().map(|d| d.name.clone()).collect();
     for d in &mut cat.dirs {
         d.children.sort_by(|a, b| {
-            lucidra_media::image::natural::cmp(
-                &names[*a as usize].to_string_lossy(),
-                &names[*b as usize].to_string_lossy(),
-            )
+            newest[*b as usize].cmp(&newest[*a as usize]).then_with(|| {
+                lucidra_media::image::natural::cmp(
+                    &names[*a as usize].to_string_lossy(),
+                    &names[*b as usize].to_string_lossy(),
+                )
+            })
         });
     }
     // totals bottom up (children always come after their parent)
@@ -307,6 +328,7 @@ mod tests {
             .iter()
             .map(|&d| cat.dirs[d as usize].name.to_str().unwrap())
             .collect();
+        // newest first (both hold a file dated by its mtime, 1000 s), then by name
         assert_eq!(kids, ["2026", "music"]);
         let b = cat.items.iter().position(|i| &*i.name == "b.jpg").unwrap() as u32;
         assert_eq!(cat.path(b).unwrap(), Path::new("/pics/2026/Wadi Rum/b.jpg"));

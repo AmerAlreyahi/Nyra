@@ -16,6 +16,7 @@ use lucidra_kit::header::{Caption, Event as Chrome};
 use lucidra_kit::themes::{self, Theme};
 
 use crate::i18n::{self, Lang};
+use crate::library::{self, Library, Which};
 use crate::player::{self, Key as PlayerKey, Player};
 use crate::route::{History, Route};
 use crate::settings_search::{self, Entry, Find, Spot};
@@ -147,6 +148,8 @@ pub enum Message {
     Viewer(viewer::Msg),
     /// The video Player (`video.rs`).
     Video(video::Msg),
+    /// The library (`library.rs`): its events, its pages and Settings › Library.
+    Library(library::Msg),
     /// Settings › Player › Hardware decoding (AC-VIDEO-12).
     Hwdec(bool),
     /// Ctrl+O and the Viewer's "Open file…": the system dialog for images and music.
@@ -235,6 +238,10 @@ pub struct State {
     pub video: Video,
     /// The window has the keyboard focus (minimised or behind another app: it has not).
     pub focused: bool,
+    /// The library: its catalog snapshot, scans, thumbnails and the views' state.
+    pub library: Library,
+    /// What the thumbnail requests were last made for (they are made again only when it changes).
+    wanted: Option<(Option<Which>, u64, u32, u32, u32, u64)>,
 }
 
 impl State {
@@ -260,6 +267,8 @@ impl State {
             viewer: Viewer::default(),
             video: Video::default(),
             focused: true,
+            library: Library::default(),
+            wanted: None,
         };
         let (w, h) = state.settings.window.size();
         let state = State {
@@ -281,6 +290,14 @@ impl State {
                 matches!(start.found, Found::Corrupt(_)),
             )
         });
+        // the library: its catalog opens and loads on its own threads (AC-LIB-2, AC-LIB-13); the
+        // first frame never waits for it
+        if !options.no_settings
+            && let Some(data) = lucidra_core::paths::data_dir()
+        {
+            let cache = lucidra_core::paths::cache_dir();
+            state.library.start(data, cache, &state.settings.library);
+        }
         // the queue as the last run left it, paused; mpv is made on the first play (ADR 0010)
         let (player, tags) = Player::restore(&state.settings.player);
         state.player = player;
@@ -401,6 +418,7 @@ impl State {
             && !self.video.shown;
         self.player.want_position(seen);
         self.apply();
+        self.want_thumbs();
         // the waveform, only while Now playing is on screen (lazily, current + next track)
         if self.route() == Route::Music
             && self.modal == Modal::None
@@ -509,6 +527,67 @@ impl State {
             self.go(Route::Music);
         }
         task.map(Message::Player)
+    }
+
+    /// The library grid on screen (none while a dialog, the Viewer or the Player covers it).
+    pub fn library_grid(&self) -> Option<Which> {
+        if self.viewer.shown || self.video.shown || self.modal != Modal::None {
+            return None;
+        }
+        match self.route() {
+            Route::Timeline => Some(Which::Timeline),
+            Route::Folders => self.library.folder.map(Which::Folder),
+            _ => None,
+        }
+    }
+
+    /// Asks for the thumbnails of the grid on screen when what is on screen changed (AC-LIB-6).
+    fn want_thumbs(&mut self) {
+        let which = self.library_grid();
+        let (y, h, w) = which
+            .and_then(|w| self.library.scroll.get(&w).copied())
+            .unwrap_or((0.0, 0.0, 0.0));
+        let key = (
+            which,
+            self.library.generation,
+            y as u32,
+            h as u32,
+            w as u32,
+            self.library.filter as u64 * 2 + self.settings.library.layout as u64,
+        );
+        if self.wanted == Some(key) {
+            return;
+        }
+        self.wanted = Some(key);
+        // (until the grid reports its width: the window's, less the sidebar and the gutters)
+        let fallback = crate::view::library::grid_width(
+            self.window_size.width - lucidra_kit::sidebar::WIDTH - 3.0 * 12.0 - 2.0,
+            true,
+        );
+        let mode = match which {
+            Some(Which::Folder(_)) => lucidra_core::settings::GridLayout::Square,
+            _ => self.settings.library.layout,
+        };
+        self.library.want(which, mode, fallback);
+    }
+
+    /// A message for the library; what it asks of the app (open, save) is done here.
+    fn library_msg(&mut self, msg: library::Msg) -> Task<Message> {
+        let (task, fx) = self.library.update(msg, &mut self.settings.library);
+        if fx.save {
+            self.remember();
+        }
+        let task = task.map(Message::Library);
+        let open = match fx.open {
+            Some(library::Open::Photos(files, at)) => {
+                let size = self.window_size;
+                self.viewer.open_list(files, at, size).map(Message::Viewer)
+            }
+            Some(library::Open::Video(path)) => self.open_video(path),
+            Some(library::Open::Music(paths)) => self.player_msg(player::Msg::Open(paths, true)),
+            None => Task::none(),
+        };
+        Task::batch([task, open])
     }
 
     fn step(&mut self, message: Message) -> Task<Message> {
@@ -760,6 +839,7 @@ impl State {
                 }
                 return self.video_msg(msg);
             }
+            Message::Library(msg) => return self.library_msg(msg),
             Message::Hwdec(on) => {
                 self.settings.player.hwdec = on;
                 self.video.set_hwdec(on);
@@ -778,6 +858,15 @@ impl State {
                 }
                 if lucidra_media::image::format::is_image(&path) {
                     return self.open_paths(vec![path], false, false);
+                }
+                // on a library page, a folder (anything that is not media) becomes a library
+                // folder (AC-LIB-1; the library checks it is one, off this thread)
+                if matches!(self.route(), Route::Timeline | Route::Folders)
+                    && !self.video.shown
+                    && !self.viewer.shown
+                    && !lucidra_player::tags::is_audio(&path)
+                {
+                    return self.library_msg(library::Msg::Add(path));
                 }
                 // music dropped on a film: the Player closes first (breaker 3: no double audio)
                 let mut tasks = Vec::new();
@@ -915,6 +1004,10 @@ impl State {
                     lucidra_kit::motion::beats().map(|t| Message::Video(video::Msg::Beat(t))),
                 );
             }
+        }
+        // (the library's channel: events, thumbnails; it wakes only when something is sent)
+        if let Some(lib) = self.library.subscription() {
+            subs.push(lib.map(Message::Library));
         }
         if let Some(done) = self.viewer.subscription() {
             subs.push(done.map(Message::Viewer));

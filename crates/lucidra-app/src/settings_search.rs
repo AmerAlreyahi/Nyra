@@ -36,13 +36,19 @@ pub enum Spot {
     ReplayGain,
     Volume,
     Skip,
+    /// Library's rows.
+    LibraryFolders,
+    SkipHidden,
+    ThumbCache,
 }
 
 impl Spot {
     /// About where the row sits down its page, 0 (top) to 1 (bottom): the scroll to it.
     pub fn at(self) -> f32 {
         match self {
-            Spot::Page | Spot::Mode | Spot::Server(_) | Spot::Hwdec => 0.0,
+            Spot::Page | Spot::Mode | Spot::Server(_) | Spot::Hwdec | Spot::LibraryFolders => 0.0,
+            Spot::SkipHidden => 0.6,
+            Spot::ThumbCache => 1.0,
             Spot::Gapless => 0.15,
             Spot::ReplayGain => 0.3,
             Spot::Volume => 0.6,
@@ -87,7 +93,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 22] = [
+pub static INDEX: [Entry; 25] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -135,6 +141,27 @@ pub static INDEX: [Entry; 22] = [
         |s| s.density,
         |s| s.density_d,
         |s| s.kw_density,
+    ),
+    row(
+        P::Library,
+        Spot::LibraryFolders,
+        |s| s.sec_library_folders,
+        |s| s.l_no_folders,
+        |s| s.kw_library_folders,
+    ),
+    row(
+        P::Library,
+        Spot::SkipHidden,
+        |s| s.skip_hidden,
+        |s| s.skip_hidden_d,
+        |s| s.kw_skip_hidden,
+    ),
+    row(
+        P::Library,
+        Spot::ThumbCache,
+        |s| s.thumb_cache,
+        |s| s.thumb_cache,
+        |s| s.kw_thumb_cache,
     ),
     row(
         P::Sources,

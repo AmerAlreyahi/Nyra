@@ -164,6 +164,59 @@ pub struct Viewer {
     pub docked: bool,
 }
 
+/// The library grid's layout (docs/specs/library-1.md AC-LIB-10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GridLayout {
+    #[default]
+    Justified,
+    Square,
+}
+
+/// The library (docs/specs/library-1.md): Settings › Library's scanning switch and cache size,
+/// and the grid's layout. The library folders themselves live in the catalog (ADR 0013).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Library {
+    /// Skip hidden and system folders while indexing (AC-LIB-3).
+    #[serde(deserialize_with = "lenient_true")]
+    pub skip_hidden: bool,
+    /// The thumbnail cache's cap in GB (AC-LIB-6): one of [`Library::CACHE_GB`].
+    #[serde(deserialize_with = "lenient_cache")]
+    pub thumb_cache_gb: u8,
+    #[serde(deserialize_with = "lenient")]
+    pub layout: GridLayout,
+}
+
+impl Library {
+    /// The cache sizes Settings offers.
+    pub const CACHE_GB: [u8; 5] = [1, 2, 4, 8, 16];
+
+    /// The cap in bytes.
+    pub fn cache_bytes(&self) -> u64 {
+        u64::from(self.thumb_cache_gb) << 30
+    }
+}
+
+impl Default for Library {
+    fn default() -> Library {
+        Library {
+            skip_hidden: true,
+            thumb_cache_gb: 4,
+            layout: GridLayout::Justified,
+        }
+    }
+}
+
+/// A cache size Settings offers, else the default 4 GB.
+fn lenient_cache<'de, D: Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    let value = toml::Value::deserialize(d)?;
+    Ok(u8::deserialize(value)
+        .ok()
+        .filter(|v| Library::CACHE_GB.contains(v))
+        .unwrap_or(4))
+}
+
 /// Settings › Player › ReplayGain (mpv `replaygain`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -343,6 +396,7 @@ pub struct Settings {
     pub player: Player,
     pub viewer: Viewer,
     pub video: Video,
+    pub library: Library,
     /// The last page shown (a route id; the app ignores one it does not know).
     #[serde(deserialize_with = "lenient")]
     pub last_route: String,
@@ -596,6 +650,29 @@ mod tests {
         assert!(s.player.hwdec);
         assert_eq!(s.video.resume_at("/a.mkv"), Some(12.5));
         assert_eq!(s.video.resume.len(), 1);
+    }
+
+    #[test]
+    fn ac_lib_6_library_settings_round_trip_and_junk_falls_back() {
+        let dir = temp("library");
+        let path = dir.join("settings.toml");
+        let mut s = Settings::default();
+        assert!(s.library.skip_hidden && s.library.thumb_cache_gb == 4);
+        s.library = Library {
+            skip_hidden: false,
+            thumb_cache_gb: 16,
+            layout: GridLayout::Square,
+        };
+        save(&path, &s).unwrap();
+        assert_eq!(load(&path).0.library, s.library);
+        assert_eq!(s.library.cache_bytes(), 16 << 30);
+        std::fs::write(
+            &path,
+            "[library]\nthumb_cache_gb = 3\nskip_hidden = \"x\"\nlayout = 7\n",
+        )
+        .unwrap();
+        assert_eq!(load(&path).0.library, Library::default());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

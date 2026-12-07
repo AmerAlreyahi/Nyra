@@ -1,0 +1,962 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The library in the app (docs/specs/library-1.md): the `lucidra-library` handle and its events
+//! (one channel back to iced), the catalog snapshot the views draw, the Timeline's order and day
+//! sections, the grid layouts (cached per width), the thumbnails (a pool, visible first, stale
+//! requests cancelled, a byte-bounded LRU of textures) and the Folders view's choice. Nothing here
+//! touches the disk on the UI thread: the catalog, the scans and the thumbnails all live on
+//! library threads; this holds what they sent.
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+use iced::futures::channel::mpsc;
+use iced::futures::{Stream, StreamExt};
+use iced::widget::image::Handle;
+use iced::{Subscription, Task};
+use lucidra_core::settings::{self, GridLayout};
+use lucidra_library::ident::Id;
+use lucidra_library::{Catalog, Cmd, Event, Kind, Progress, Refusal, RootState, thumbs};
+use lucidra_media::image::{Pool, Rgba, Ticket};
+
+use crate::grid::{Grid, Metrics, Section};
+
+/// The textures kept in memory (the rest are on disk: a cached thumbnail decodes in ~1 ms).
+pub const THUMB_BUDGET: usize = 48 << 20;
+/// Thumbnail threads (ADR 0013 §5: at most 3; the Viewer keeps its own pool).
+pub const THUMB_THREADS: usize = 3;
+/// Bytes the generator writes between two cache trims.
+const TRIM_EVERY: u64 = 64 << 20;
+/// The Timeline's grid: target row height / cell, gap, heading row (`LibraryTimeline.dc.html`:
+/// rows of 168 px, 6 px apart, a 44 px heading line).
+pub const TIMELINE: Metrics = Metrics {
+    mode: GridLayout::Justified,
+    target: 168.0,
+    gap: 6.0,
+    header: 44.0,
+    label: 0.0,
+    cell: 1.0,
+};
+/// The Folders view's square grid (`LibraryFolders.dc.html`: 154 px cells, 10 px apart, names
+/// under the tiles in a 26 px line; cells of the board's 154 × 136 shape).
+pub const FOLDER: Metrics = Metrics {
+    mode: GridLayout::Square,
+    target: 150.0,
+    gap: 10.0,
+    header: 0.0,
+    label: 26.0,
+    cell: 154.0 / 136.0,
+};
+/// Photos the Viewer gets around the one opened from the Timeline (its sequence; ±500).
+pub const VIEWER_SPAN: usize = 500;
+
+/// Which media the Timeline shows (its chips).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Filter {
+    #[default]
+    All,
+    Photos,
+    Videos,
+}
+
+/// Where a tile was opened from (its sequence for the Viewer).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum From {
+    Timeline,
+    Folder,
+}
+
+/// A grid the view and the thumbnail requests share.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Which {
+    Timeline,
+    Folder(u32),
+}
+
+#[derive(Debug, Clone)]
+pub enum Msg {
+    /// From the library's threads (events, thumbnails, the cache's size).
+    In(Inbox),
+    /// The Timeline / folder grid scrolled or was laid out: offset, viewport height and width.
+    Scrolled(Which, f32, f32, f32),
+    Filter(Filter),
+    Layout(GridLayout),
+    /// Open the item (an index into the catalog's items).
+    Open(u32, From),
+    /// The year rail: scroll the Timeline to `y`.
+    Jump(f32),
+    /// Settings / empty state / tree: the system's folder dialog; what it picked.
+    PickFolder,
+    Picked(Option<PathBuf>),
+    Add(PathBuf),
+    Remove(i64),
+    Rescan(i64),
+    SkipHidden(bool),
+    CacheSize(u8),
+    ClearCache,
+    /// The Folders view: show a folder; open or close it in the tree.
+    Select(u32),
+    Toggle(u32),
+}
+
+/// What the library threads send (one channel for all of it).
+#[derive(Debug, Clone)]
+pub enum Inbox {
+    Event(Event),
+    /// A thumbnail: the item's id, the picture (none: a placeholder tile), whether it is the
+    /// final one (an EXIF preview comes first), and the bytes it wrote to the disk cache.
+    Thumb(Id, Option<Arc<Rgba>>, bool, u64),
+    /// The disk cache's size after a trim or a clear.
+    CacheUsed(u64),
+}
+
+/// What the app does for the library (it owns the Viewer, the Player and the settings).
+#[derive(Debug, Default)]
+pub struct Effects {
+    pub save: bool,
+    pub open: Option<Open>,
+}
+
+/// An item to open.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Open {
+    /// Photos for the Viewer and which one.
+    Photos(Vec<PathBuf>, usize),
+    Video(PathBuf),
+    /// Music for the player (played from the first).
+    Music(Vec<PathBuf>),
+}
+
+/// A thumbnail in memory.
+#[derive(Debug, Clone)]
+pub enum Thumb {
+    Picture {
+        handle: Handle,
+        w: u32,
+        h: u32,
+        final_: bool,
+    },
+    /// Nothing to show (video, audio without a cover, a file that does not decode).
+    None,
+}
+
+/// The thumbnails in memory: a map with a byte budget, least recently used out first (trimmed to
+/// 90 % when it passes the budget, so a trim's sort is paid once per many inserts). Lookups are
+/// O(1) (the view peeks every tile it draws).
+#[derive(Debug)]
+pub struct Thumbs {
+    map: HashMap<Id, (Thumb, usize, u64)>,
+    bytes: usize,
+    budget: usize,
+    clock: u64,
+}
+
+impl Thumbs {
+    pub fn new(budget: usize) -> Thumbs {
+        Thumbs {
+            map: HashMap::new(),
+            bytes: 0,
+            budget,
+            clock: 0,
+        }
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+
+    /// The thumbnail of `id` (not marked used: the view only reads).
+    pub fn peek(&self, id: &Id) -> Option<&Thumb> {
+        self.map.get(id).map(|e| &e.0)
+    }
+
+    /// The thumbnail of `id`, marked as just used.
+    pub fn get_mut(&mut self, id: &Id) -> Option<&mut Thumb> {
+        self.clock += 1;
+        let now = self.clock;
+        self.map.get_mut(id).map(|e| {
+            e.2 = now;
+            &mut e.0
+        })
+    }
+
+    /// Puts `thumb` (weighing `bytes`) under `id`; the oldest leave once past the budget.
+    pub fn insert(&mut self, id: Id, thumb: Thumb, bytes: usize) {
+        self.clock += 1;
+        if let Some(old) = self.map.insert(id, (thumb, bytes, self.clock)) {
+            self.bytes -= old.1;
+        }
+        self.bytes += bytes;
+        if self.bytes > self.budget {
+            let mut by_age: Vec<(u64, Id)> = self.map.iter().map(|(k, v)| (v.2, *k)).collect();
+            by_age.sort_unstable();
+            let goal = self.budget / 10 * 9;
+            for (_, k) in by_age {
+                if self.bytes <= goal {
+                    break;
+                }
+                if let Some(v) = self.map.remove(&k) {
+                    self.bytes -= v.1;
+                }
+            }
+        }
+    }
+}
+
+/// The cached layout of one grid.
+struct Cached {
+    key: (Which, u64, Filter, GridLayout, u32),
+    grid: Rc<Grid>,
+}
+
+pub struct Library {
+    handle: Option<lucidra_library::Library>,
+    /// `None` until the first catalog arrives (the views draw nothing yet: no empty state flashes).
+    pub catalog: Option<Arc<Catalog>>,
+    /// Bumped per catalog (the layout cache's key).
+    pub generation: u64,
+    /// The sidebar's counts, formatted once per catalog: Timeline, Folders, Music, Videos.
+    pub counts: [String; 4],
+    /// The catalog failed to open (its words), or was replaced (the notice shows once).
+    pub notice: Option<String>,
+    pub states: HashMap<i64, RootState>,
+    pub progress: Option<Progress>,
+    pub refusal: Option<Refusal>,
+    pub filter: Filter,
+    /// The Timeline's order (items of the filter, newest first) and its day sections.
+    pub order: Vec<u32>,
+    pub sections: Vec<Section>,
+    /// Each section's day (days since 1970-01-01).
+    pub days: Vec<i64>,
+    /// Today (days since 1970-01-01, UTC; set by `update`, never read from a clock in `view`).
+    pub today: i64,
+    /// Scroll offset, viewport height and width per grid.
+    pub scroll: HashMap<Which, (f32, f32, f32)>,
+    /// The Folders view's folder and the tree's open folders.
+    pub folder: Option<u32>,
+    pub open_dirs: HashSet<u32>,
+    pub thumbs: Thumbs,
+    pending: HashMap<Id, Ticket>,
+    pool: Option<Pool>,
+    cache: Option<PathBuf>,
+    pub cache_used: Option<u64>,
+    written: u64,
+    to_app: Option<mpsc::UnboundedSender<Inbox>>,
+    channel: u64,
+    layouts: RefCell<Vec<Cached>>,
+}
+
+impl Default for Library {
+    fn default() -> Library {
+        Library {
+            handle: None,
+            catalog: None,
+            generation: 0,
+            counts: Default::default(),
+            notice: None,
+            states: HashMap::new(),
+            progress: None,
+            refusal: None,
+            filter: Filter::All,
+            order: Vec::new(),
+            sections: Vec::new(),
+            days: Vec::new(),
+            today: today(),
+            scroll: HashMap::new(),
+            folder: None,
+            open_dirs: HashSet::new(),
+            thumbs: Thumbs::new(THUMB_BUDGET),
+            pending: HashMap::new(),
+            pool: None,
+            cache: None,
+            cache_used: None,
+            written: 0,
+            to_app: None,
+            channel: 0,
+            layouts: RefCell::new(Vec::new()),
+        }
+    }
+}
+
+/// The library's events for the subscription to pick up: (channel id, receiver).
+static INBOX: Mutex<Option<(u64, mpsc::UnboundedReceiver<Inbox>)>> = Mutex::new(None);
+static NEXT_CHANNEL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Days since 1970-01-01 now (UTC).
+pub fn today() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+        .div_euclid(86_400)
+}
+
+impl Library {
+    /// Starts the library: the catalog in `data`, thumbnails in `cache` (both off the UI thread
+    /// from here on). Called once, from `State::start`.
+    pub fn start(&mut self, data: PathBuf, cache: Option<PathBuf>, s: &settings::Library) {
+        let (to, from) = mpsc::unbounded();
+        self.channel = NEXT_CHANNEL.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        *INBOX.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.channel, from));
+        let events = to.clone();
+        self.handle = Some(lucidra_library::Library::start(
+            data,
+            lucidra_library::Options {
+                skip_hidden: s.skip_hidden,
+                ..lucidra_library::Options::default()
+            },
+            move |e| {
+                let _ = events.unbounded_send(Inbox::Event(e));
+            },
+        ));
+        if let Some(dir) = &cache {
+            trim_later(dir.clone(), s.cache_bytes(), to.clone());
+        }
+        self.cache = cache;
+        self.to_app = Some(to);
+    }
+
+    /// The library's channel, while it runs (no timer: it wakes only when something is sent).
+    pub fn subscription(&self) -> Option<Subscription<Msg>> {
+        (self.channel != 0).then(|| Subscription::run_with(self.channel, inbox).map(Msg::In))
+    }
+
+    /// Shows `catalog` (tests and goldens; the app gets it from the library).
+    pub fn show(&mut self, catalog: Catalog) {
+        self.set_catalog(Arc::new(catalog));
+    }
+
+    fn set_catalog(&mut self, cat: Arc<Catalog>) {
+        self.generation += 1;
+        self.today = today().max(self.today);
+        // a folder that is gone (a root removed) is no longer chosen
+        if self.folder.is_some_and(|d| d as usize >= cat.dirs.len()) {
+            self.folder = None;
+        }
+        if self.folder.is_none() {
+            self.folder = cat.root_dirs.first().copied();
+        }
+        if self.open_dirs.is_empty() || self.catalog.is_none() {
+            self.open_dirs = cat.root_dirs.iter().copied().collect();
+        }
+        let g = |n: usize| crate::view::library::group(n as u64);
+        self.counts = [
+            g(cat.timeline.len()),
+            g(cat.roots.len()),
+            g(cat.audio as usize),
+            g(cat.videos as usize),
+        ];
+        self.catalog = Some(cat);
+        self.reorder();
+    }
+
+    /// The Timeline's order and sections for the filter.
+    fn reorder(&mut self) {
+        self.order.clear();
+        self.sections.clear();
+        self.days.clear();
+        let Some(cat) = &self.catalog else { return };
+        let keep = |k: Kind| match self.filter {
+            Filter::All => k != Kind::Audio,
+            Filter::Photos => k == Kind::Image,
+            Filter::Videos => k == Kind::Video,
+        };
+        for &i in &cat.timeline {
+            let it = &cat.items[i as usize];
+            if !keep(it.kind) {
+                continue;
+            }
+            let day = it.date.div_euclid(86_400);
+            if self.days.last() != Some(&day) {
+                self.days.push(day);
+                self.sections.push(Section {
+                    start: self.order.len() as u32,
+                    len: 0,
+                });
+            }
+            if let Some(s) = self.sections.last_mut() {
+                s.len += 1;
+            }
+            self.order.push(i);
+        }
+    }
+
+    /// Whether the library has no root (the empty state shows only once the catalog says so, or
+    /// when the library is off: `--no-settings`, no data folder).
+    pub fn empty(&self) -> bool {
+        match &self.catalog {
+            Some(c) => c.roots.is_empty(),
+            None => self.handle.is_none(),
+        }
+    }
+
+    /// The catalog is on its way (started, not loaded yet): the page waits, empty, no spinner.
+    pub fn loading(&self) -> bool {
+        self.catalog.is_none() && self.handle.is_some()
+    }
+
+    /// The items of grid `which`, in order.
+    pub fn items_of(&self, which: Which) -> &[u32] {
+        match which {
+            Which::Timeline => &self.order,
+            Which::Folder(d) => self
+                .catalog
+                .as_ref()
+                .and_then(|c| c.dirs.get(d as usize))
+                .map_or(&[][..], |d| &d.items[..]),
+        }
+    }
+
+    /// The layout of grid `which` at `width` (cached: a relayout only when the catalog, the
+    /// filter, the mode or the width changes).
+    pub fn layout(&self, which: Which, width: f32, mode: GridLayout) -> Rc<Grid> {
+        let width = width.max(1.0).floor();
+        let key = (which, self.generation, self.filter, mode, width as u32);
+        let mut cache = self.layouts.borrow_mut();
+        if let Some(c) = cache.iter().find(|c| c.key == key) {
+            return c.grid.clone();
+        }
+        let items = self.items_of(which);
+        let grid = match (&self.catalog, which) {
+            (Some(cat), Which::Timeline) => Grid::build(
+                items.len(),
+                |i| cat.items[items[i] as usize].aspect(),
+                &self.sections,
+                width,
+                Metrics { mode, ..TIMELINE },
+            ),
+            (Some(_), Which::Folder(_)) => Grid::build(items.len(), |_| 1.0, &[], width, FOLDER),
+            (None, _) => Grid::default(),
+        };
+        let grid = Rc::new(grid);
+        // (two grids are on screen at most: the Timeline and one folder)
+        cache.retain(|c| c.key.0 != which);
+        cache.push(Cached {
+            key,
+            grid: grid.clone(),
+        });
+        if cache.len() > 4 {
+            cache.remove(0);
+        }
+        grid
+    }
+
+    /// Whether the item's root is offline (its tile is dimmed).
+    pub fn offline(&self, item: u32) -> bool {
+        let Some(cat) = &self.catalog else {
+            return false;
+        };
+        let Some(it) = cat.items.get(item as usize) else {
+            return false;
+        };
+        let root = cat.dirs[it.dir as usize].root as usize;
+        cat.roots
+            .get(root)
+            .is_some_and(|r| self.states.get(&r.id) == Some(&RootState::Offline))
+    }
+
+    pub fn send(&self, cmd: Cmd) {
+        if let Some(h) = &self.handle {
+            h.send(cmd);
+        }
+    }
+
+    pub fn update(&mut self, msg: Msg, settings: &mut settings::Library) -> (Task<Msg>, Effects) {
+        let mut fx = Effects::default();
+        let task = match msg {
+            Msg::In(Inbox::Event(e)) => {
+                self.event(e);
+                Task::none()
+            }
+            Msg::In(Inbox::Thumb(id, rgba, final_, wrote)) => {
+                self.thumb(id, rgba, final_, wrote, settings.cache_bytes());
+                Task::none()
+            }
+            Msg::In(Inbox::CacheUsed(n)) => {
+                self.cache_used = Some(n);
+                Task::none()
+            }
+            Msg::Scrolled(which, y, h, w) => {
+                self.scroll.insert(which, (y, h, w));
+                Task::none()
+            }
+            Msg::Filter(f) => {
+                if self.filter != f {
+                    self.filter = f;
+                    self.reorder();
+                    self.scroll.remove(&Which::Timeline);
+                    return (to_top(), fx);
+                }
+                Task::none()
+            }
+            Msg::Layout(l) => {
+                settings.layout = l;
+                fx.save = true;
+                Task::none()
+            }
+            Msg::Open(item, from) => {
+                fx.open = self.open(item, from);
+                Task::none()
+            }
+            Msg::Jump(y) => {
+                return (
+                    iced::widget::operation::scroll_to(
+                        TIMELINE_ID,
+                        iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
+                    ),
+                    fx,
+                );
+            }
+            Msg::PickFolder => pick_folder(),
+            Msg::Picked(Some(p)) | Msg::Add(p) => {
+                self.refusal = None;
+                self.send(Cmd::AddRoot(p));
+                Task::none()
+            }
+            Msg::Picked(None) => Task::none(),
+            Msg::Remove(id) => {
+                self.refusal = None;
+                self.send(Cmd::RemoveRoot(id));
+                Task::none()
+            }
+            Msg::Rescan(id) => {
+                self.send(Cmd::Rescan(Some(id)));
+                Task::none()
+            }
+            Msg::SkipHidden(on) => {
+                settings.skip_hidden = on;
+                fx.save = true;
+                self.send(Cmd::SkipHidden(on));
+                Task::none()
+            }
+            Msg::CacheSize(gb) => {
+                if settings::Library::CACHE_GB.contains(&gb) {
+                    settings.thumb_cache_gb = gb;
+                    fx.save = true;
+                    if let (Some(dir), Some(to)) = (&self.cache, &self.to_app) {
+                        trim_later(dir.clone(), settings.cache_bytes(), to.clone());
+                    }
+                }
+                Task::none()
+            }
+            Msg::ClearCache => {
+                if let (Some(dir), Some(to)) = (&self.cache, &self.to_app) {
+                    let (dir, to) = (dir.clone(), to.clone());
+                    let _ = std::thread::Builder::new()
+                        .name("lucidra-cache-clear".into())
+                        .spawn(move || {
+                            thumbs::clear(&dir);
+                            let _ = to.unbounded_send(Inbox::CacheUsed(0));
+                        });
+                }
+                // (the textures on screen stay; new ones are made again from the files)
+                Task::none()
+            }
+            Msg::Select(d) => {
+                self.folder = Some(d);
+                let mut at = d;
+                // the chosen folder's parents open in the tree
+                while let Some(p) = self
+                    .catalog
+                    .as_ref()
+                    .and_then(|c| c.dirs.get(at as usize))
+                    .and_then(|x| x.parent)
+                {
+                    self.open_dirs.insert(p);
+                    at = p;
+                }
+                self.scroll.remove(&Which::Folder(d));
+                Task::none()
+            }
+            Msg::Toggle(d) => {
+                if !self.open_dirs.remove(&d) {
+                    self.open_dirs.insert(d);
+                }
+                Task::none()
+            }
+        };
+        (task, fx)
+    }
+
+    fn event(&mut self, e: Event) {
+        match e {
+            Event::Opened(Ok(None)) => {}
+            Event::Opened(Ok(Some(_))) => {
+                self.notice = Some(crate::i18n::s().l_catalog_replaced.to_string());
+            }
+            Event::Opened(Err(why)) => {
+                self.notice = Some(crate::i18n::fmt(crate::i18n::s().l_catalog_failed, &[&why]));
+                // the library is off this run: no root, the empty state
+                self.set_catalog(Arc::new(Catalog::default()));
+            }
+            Event::Catalog(c) => self.set_catalog(c),
+            Event::Roots(states) => self.states = states.into_iter().collect(),
+            Event::Progress(p) => self.progress = Some(p),
+            Event::Idle => self.progress = None,
+            Event::Refused(r) => self.refusal = Some(r),
+        }
+    }
+
+    /// What opening `item` means.
+    fn open(&self, item: u32, from: From) -> Option<Open> {
+        let cat = self.catalog.as_ref()?;
+        let it = cat.items.get(item as usize)?;
+        let path = cat.path(item)?;
+        match it.kind {
+            Kind::Video => Some(Open::Video(path)),
+            Kind::Audio => {
+                // the folder's music in its order, from this song
+                let dir = &cat.dirs[it.dir as usize];
+                let songs: Vec<u32> = dir
+                    .items
+                    .iter()
+                    .copied()
+                    .filter(|&i| cat.items[i as usize].kind == Kind::Audio)
+                    .collect();
+                let at = songs.iter().position(|&i| i == item).unwrap_or(0);
+                Some(Open::Music(
+                    songs[at..].iter().filter_map(|&i| cat.path(i)).collect(),
+                ))
+            }
+            Kind::Image => {
+                let seq: &[u32] = match from {
+                    From::Timeline => &self.order,
+                    From::Folder => &cat.dirs[it.dir as usize].items,
+                };
+                let photos: Vec<u32> = seq
+                    .iter()
+                    .copied()
+                    .filter(|&i| cat.items[i as usize].kind == Kind::Image)
+                    .collect();
+                let at = photos.iter().position(|&i| i == item).unwrap_or(0);
+                // ponytail: the Viewer gets the ±500 photos around this one (its list is paths);
+                // give it a lazy sequence over the whole order when people step that far.
+                let lo = at.saturating_sub(VIEWER_SPAN);
+                let hi = (at + VIEWER_SPAN + 1).min(photos.len());
+                let paths: Vec<PathBuf> =
+                    photos[lo..hi].iter().filter_map(|&i| cat.path(i)).collect();
+                Some(Open::Photos(paths, at - lo))
+            }
+        }
+    }
+
+    fn thumb(&mut self, id: Id, rgba: Option<Arc<Rgba>>, final_: bool, wrote: u64, cap: u64) {
+        if final_ {
+            self.pending.remove(&id);
+        }
+        let entry = match rgba {
+            Some(px) => {
+                // a preview never replaces a final picture
+                if !final_
+                    && matches!(
+                        self.thumbs.peek(&id),
+                        Some(Thumb::Picture { final_: true, .. })
+                    )
+                {
+                    return;
+                }
+                let bytes = px.pixels.len();
+                let px = Arc::try_unwrap(px).unwrap_or_else(|a| (*a).clone());
+                let (w, h) = (px.width, px.height);
+                (
+                    Thumb::Picture {
+                        handle: Handle::from_rgba(w, h, px.pixels),
+                        w,
+                        h,
+                        final_,
+                    },
+                    bytes,
+                )
+            }
+            None => (Thumb::None, 64),
+        };
+        self.thumbs.insert(id, entry.0, entry.1);
+        self.written += wrote;
+        if self.written >= TRIM_EVERY {
+            self.written = 0;
+            if let (Some(dir), Some(to)) = (&self.cache, &self.to_app) {
+                trim_later(dir.clone(), cap, to.clone());
+            }
+        }
+    }
+
+    /// Asks for the thumbnails of what `which` shows (and one screen ahead), cancels what left
+    /// it (AC-LIB-6). Called after every update that may change what is on screen.
+    pub fn want(&mut self, which: Option<Which>, mode: GridLayout, fallback_width: f32) {
+        let Some(which) = which else {
+            self.cancel_all();
+            return;
+        };
+        let Some(cat) = self.catalog.clone() else {
+            return;
+        };
+        let Some(cache) = self.cache.clone() else {
+            return;
+        };
+        let (y, h, w) = self
+            .scroll
+            .get(&which)
+            .copied()
+            .unwrap_or((0.0, 900.0, fallback_width));
+        let grid = self.layout(which, w, mode);
+        let screen = grid.items_in(y, y + h);
+        let ahead = grid.items_in((y - h).max(0.0), y + 2.0 * h);
+        let items: Vec<u32> = self.items_of(which)[ahead.clone()].to_vec();
+        let wanted: HashSet<Id> = items.iter().map(|&i| cat.items[i as usize].id).collect();
+        // stale requests: cancelled before they start
+        self.pending.retain(|id, t| {
+            let keep = wanted.contains(id);
+            if !keep {
+                t.cancel();
+            }
+            keep
+        });
+        let Some(to) = self.to_app.clone() else {
+            return;
+        };
+        if self.pool.is_none() {
+            self.pool = Some(Pool::new(
+                THUMB_THREADS.min(Pool::threads_for_this_machine()),
+            ));
+        }
+        let pool = self.pool.as_ref().expect("made above");
+        for (k, &item) in items.iter().enumerate() {
+            let it = &cat.items[item as usize];
+            let has_final = matches!(
+                self.thumbs.get_mut(&it.id),
+                Some(Thumb::None | Thumb::Picture { final_: true, .. })
+            );
+            if has_final || self.pending.contains_key(&it.id) {
+                continue;
+            }
+            let Some(path) = cat.path(item) else { continue };
+            let on_screen = screen.contains(&(ahead.start + k));
+            let (id, kind, cache, to, to_panic) =
+                (it.id, it.kind, cache.clone(), to.clone(), to.clone());
+            let ticket = pool.submit(
+                if on_screen { 0 } else { 1 },
+                move |ticket| {
+                    if ticket.cancelled() {
+                        return;
+                    }
+                    let before = thumbs::file(&cache, &id).exists();
+                    let preview_to = to.clone();
+                    let made = thumbs::load_or_make(&cache, &id, &path, kind, ticket, |p| {
+                        let _ = preview_to.unbounded_send(Inbox::Thumb(
+                            id,
+                            Some(Arc::new(p)),
+                            false,
+                            0,
+                        ));
+                    });
+                    let wrote = match (&made, before) {
+                        (thumbs::Made::Picture(_), false) => {
+                            std::fs::metadata(thumbs::file(&cache, &id)).map_or(0, |m| m.len())
+                        }
+                        _ => 0,
+                    };
+                    let px = match made {
+                        thumbs::Made::Picture(p) => Some(Arc::new(p)),
+                        thumbs::Made::None => None,
+                    };
+                    let _ = to.unbounded_send(Inbox::Thumb(id, px, true, wrote));
+                },
+                move || {
+                    let _ = to_panic.unbounded_send(Inbox::Thumb(id, None, true, 0));
+                },
+            );
+            self.pending.insert(it.id, ticket);
+        }
+    }
+
+    fn cancel_all(&mut self) {
+        for (_, t) in self.pending.drain() {
+            t.cancel();
+        }
+    }
+
+    /// The Timeline's year rail: (year, y) for the first section of each year, newest first.
+    pub fn years(&self, grid: &Grid) -> Vec<(i64, f32)> {
+        let mut out: Vec<(i64, f32)> = Vec::new();
+        for (s, &day) in self.days.iter().enumerate() {
+            let year = crate::view::library::civil(day).0;
+            if out.last().is_none_or(|l| l.0 != year)
+                && let Some(y) = grid.section_y(s as u32)
+            {
+                out.push((year, y));
+            }
+        }
+        out
+    }
+}
+
+/// The Timeline's scroll area (the rail scrolls it).
+pub const TIMELINE_ID: &str = "library-timeline";
+
+fn to_top() -> Task<Msg> {
+    iced::widget::operation::scroll_to(
+        TIMELINE_ID,
+        iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 0.0 },
+    )
+}
+
+/// Trims the cache to `cap` on a thread of its own, then reports its size.
+fn trim_later(dir: PathBuf, cap: u64, to: mpsc::UnboundedSender<Inbox>) {
+    let _ = std::thread::Builder::new()
+        .name("lucidra-cache-trim".into())
+        .spawn(move || {
+            let used = thumbs::trim(&dir, cap);
+            let _ = to.unbounded_send(Inbox::CacheUsed(used));
+        });
+}
+
+/// The library's events for the subscription keyed `channel` (an empty stream once taken).
+fn inbox(channel: &u64) -> impl Stream<Item = Inbox> + use<> {
+    let mut slot = INBOX.lock().unwrap_or_else(|e| e.into_inner());
+    let rx = match slot.take() {
+        Some((c, rx)) if c == *channel => Some(rx),
+        other => {
+            *slot = other;
+            None
+        }
+    };
+    iced::futures::stream::iter(rx).flatten()
+}
+
+/// The system's folder dialog (rfd, as Ctrl+O's): the picked folder becomes a root.
+// ponytail: the dialog has no parent window (not modal to Lucidra's), as Ctrl+O's.
+fn pick_folder() -> Task<Msg> {
+    let dialog = rfd::AsyncFileDialog::new().set_title(crate::i18n::s().dialog_add_folder);
+    Task::perform(
+        async move { dialog.pick_folder().await.map(|h| h.path().to_path_buf()) },
+        Msg::Picked,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lucidra_library::db::Root;
+    use lucidra_library::{Dir, Item};
+    use std::ffi::OsString;
+
+    /// A catalog of `n` photos (a few videos), one per hour back from day 20000.
+    pub(crate) fn catalog(n: usize) -> Catalog {
+        let mut cat = Catalog {
+            roots: vec![Root {
+                id: 1,
+                path: PathBuf::from("/pics"),
+                added_at: 0,
+                last_scan_at: Some(0),
+            }],
+            root_dirs: vec![0],
+            dirs: vec![Dir {
+                root: 0,
+                parent: None,
+                name: OsString::new(),
+                children: Vec::new(),
+                items: Vec::new(),
+                total: n as u32,
+                bytes: 0,
+            }],
+            ..Catalog::default()
+        };
+        for i in 0..n {
+            let kind = if i % 10 == 3 {
+                Kind::Video
+            } else {
+                Kind::Image
+            };
+            cat.items.push(Item {
+                id: {
+                    let mut id = [0u8; 32];
+                    id[..8].copy_from_slice(&(i as u64).to_le_bytes());
+                    id
+                },
+                kind,
+                dir: 0,
+                name: OsString::from(format!("IMG_{i:05}.jpg")).into_boxed_os_str(),
+                size: 1000,
+                width: [4000, 3000, 1920][i % 3],
+                height: [3000, 4000, 1080][i % 3],
+                date: 20_000 * 86_400 - i as i64 * 3600,
+                duration_ms: if kind == Kind::Video { 42_000 } else { 0 },
+            });
+            cat.dirs[0].items.push(i as u32);
+            cat.timeline.push(i as u32);
+        }
+        cat
+    }
+
+    #[test]
+    fn ac_lib_10_days_make_sections_and_the_filter_reorders() {
+        let mut l = Library::default();
+        l.show(catalog(100));
+        assert_eq!(l.order.len(), 100);
+        // one per hour: 24 a day, the first day starts at midnight
+        assert_eq!(l.sections[0].len, 1);
+        assert_eq!(l.sections[1].len, 24);
+        assert_eq!(l.days[0] - l.days[1], 1);
+        let mut s = settings::Library::default();
+        let _ = l.update(Msg::Filter(Filter::Videos), &mut s);
+        assert_eq!(l.order.len(), 10);
+        assert!(l.order.iter().all(|&i| i % 10 == 3));
+    }
+
+    #[test]
+    fn ac_lib_12_a_photo_opens_with_its_neighbours_a_video_alone() {
+        let mut l = Library::default();
+        l.show(catalog(2000));
+        let Some(Open::Photos(paths, at)) = l.open(1500, From::Timeline) else {
+            panic!("photos")
+        };
+        assert_eq!(paths[at], PathBuf::from("/pics/IMG_01500.jpg"));
+        assert!(paths.len() <= 2 * VIEWER_SPAN + 1);
+        assert!(
+            paths
+                .iter()
+                .all(|p| !p.to_string_lossy().ends_with("3.jpg")),
+            "photos only"
+        );
+        assert_eq!(
+            l.open(3, From::Timeline),
+            Some(Open::Video(PathBuf::from("/pics/IMG_00003.jpg")))
+        );
+    }
+
+    #[test]
+    fn ac_lib_6_only_what_is_on_screen_and_ahead_is_asked_and_stale_is_cancelled() {
+        let mut l = Library::default();
+        l.show(catalog(5000));
+        let dir = std::env::temp_dir().join(format!("lucidra-app-thumbs-{}", std::process::id()));
+        l.cache = Some(dir.clone());
+        let (to, _from) = mpsc::unbounded();
+        l.to_app = Some(to);
+        l.scroll.insert(Which::Timeline, (0.0, 900.0, 1200.0));
+        l.want(Some(Which::Timeline), GridLayout::Justified, 1200.0);
+        let first: HashSet<Id> = l.pending.keys().copied().collect();
+        assert!(
+            !first.is_empty() && first.len() < 200,
+            "{} asked",
+            first.len()
+        );
+        // far down: the first screen's requests are cancelled, new ones asked
+        let tickets: Vec<Ticket> = l.pending.values().cloned().collect();
+        l.scroll.insert(Which::Timeline, (200_000.0, 900.0, 1200.0));
+        l.want(Some(Which::Timeline), GridLayout::Justified, 1200.0);
+        assert!(l.pending.keys().all(|id| !first.contains(id)));
+        assert!(tickets.iter().all(Ticket::cancelled));
+        // leaving the page cancels everything
+        l.want(None, GridLayout::Justified, 1200.0);
+        assert!(l.pending.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

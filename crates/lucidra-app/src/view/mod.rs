@@ -6,6 +6,7 @@
 //! A pure function of `State`: no IO, no clock. The 48 px bar is the window's title bar (ADR 0009):
 //! Lucidra draws it (logo, name, back / forward, the search field centred, the window buttons),
 //! drags the window from its free space and resizes it from invisible edges.
+pub mod library;
 mod photo;
 mod player;
 mod settings;
@@ -84,6 +85,8 @@ const NATIVE_BUTTONS: bool = cfg!(target_os = "macos");
 const TRAFFIC_LIGHTS_W: f32 = 72.0;
 /// The bar's two sides are this wide, so the search field is centred on the window.
 const BAR_SIDE: f32 = 208.0;
+/// The sides while the indexing line shows (it needs ~280 px before the window buttons).
+const BAR_SIDE_INDEXING: f32 = 400.0;
 /// Windows 11 rounds a window's corners by 8 px: the rim follows them.
 const WINDOW_RADIUS: f32 = 8.0;
 
@@ -242,22 +245,32 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             .into(),
         false => start.into(),
     };
-    let end: Element<'a, Message> = match NATIVE_BUTTONS {
+    let progress = library::progress(state, s);
+    // (while indexing, the line and its bar sit before the window buttons; both sides widen so
+    // the field stays centred, spec difference 11)
+    let side = match progress.is_some() {
+        true => BAR_SIDE_INDEXING,
+        false => BAR_SIDE,
+    };
+    let buttons: Element<'a, Message> = match NATIVE_BUTTONS {
         true => Space::new().into(),
         false => window_buttons(state, s),
+    };
+    let end: Element<'a, Message> = match progress {
+        Some(line) => dir::row([line, Space::new().width(16).into(), buttons])
+            .align_y(Center)
+            .into(),
+        None => buttons,
     };
     // (both sides as wide, so the field is centred on the window)
     drag_space(
         dir::row([
-            container(start)
-                .width(BAR_SIDE)
-                .align_x(dir::start())
-                .into(),
+            container(start).width(side).align_x(dir::start()).into(),
             container(container(search).max_width(SEARCH_W))
                 .center_x(Fill)
                 .padding([0.0, 16.0])
                 .into(),
-            container(end).width(BAR_SIDE).align_x(dir::end()).into(),
+            container(end).width(side).align_x(dir::end()).into(),
         ])
         .height(HEADER)
         .padding([0.0, BAR_PAD])
@@ -333,15 +346,45 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         ..group(Group::Smart, s.g_smart, &[Ultrawide, FourK, NewSmartAlbum])
     };
     let collapsed = state.settings.sidebar.collapsed;
+    // (counts from the catalog snapshot, formatted once per catalog; none until it is there)
+    let counted = |route: Route, it: Item<'a, Message>| -> Item<'a, Message> {
+        let lib = &state.library;
+        let at = match route {
+            Timeline => 0,
+            Folders => 1,
+            Music => 2,
+            Videos => 3,
+            _ => return it,
+        };
+        Item {
+            count: lib.catalog.is_some().then(|| lib.counts[at].as_str()),
+            ..it
+        }
+    };
+    let counted_group = |g: SideGroup<'a, Message>, routes: &[Route]| SideGroup {
+        items: g
+            .items
+            .into_iter()
+            .zip(routes)
+            .map(|(it, r)| counted(*r, it))
+            .collect(),
+        ..g
+    };
     sidebar::sidebar(Sidebar {
         groups: vec![
-            group(
-                Group::Library,
-                s.g_library,
+            counted_group(
+                group(
+                    Group::Library,
+                    s.g_library,
+                    &[Timeline, Folders, Albums, Favorites],
+                ),
                 &[Timeline, Folders, Albums, Favorites],
             ),
             smart,
-            group(Group::Media, s.g_media, &[Music, Videos]),
+            counted_group(
+                group(Group::Media, s.g_media, &[Music, Videos]),
+                &[Music, Videos],
+            ),
             group(
                 Group::Organise,
                 s.g_organise,
@@ -381,6 +424,21 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     if route == Route::Music {
         return player::music(state, s);
     }
+    if matches!(route, Route::Timeline | Route::Folders) {
+        let body = match route {
+            Route::Timeline => library::timeline(state, s),
+            _ => library::folders(state, s),
+        };
+        let body = match library::notice(state, s) {
+            Some(line) => column![body, line].into(),
+            None => body,
+        };
+        let page = match player::dock(state, s) {
+            Some(bar) => column![body, bar],
+            None => column![body],
+        };
+        return card(page);
+    }
     let headline = match route.arrives() {
         Arrives::Library => s.arrives_library,
         Arrives::Player => s.arrives_player,
@@ -408,6 +466,11 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         Some(bar) => column![title, empty, bar],
         None => column![title, empty],
     };
+    card(page)
+}
+
+/// The content card (the page on `bg`, rounded, its rim).
+fn card<'a>(page: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(page)
         .width(Fill)
         .height(Fill)

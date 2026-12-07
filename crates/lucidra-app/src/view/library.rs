@@ -1,0 +1,1000 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The library's pages (docs/specs/library-1.md): Timeline (`design/canvas/LibraryTimeline.dc.html`,
+//! `LibraryTimelineRTL.dc.html`), Folders (`LibraryFolders.dc.html`), the empty state
+//! (`EmptyStates.dc.html`) and the title bar's indexing line. A pure function of the state: the
+//! grid is virtualised (only the rows on screen and one screen around them are built; the rest
+//! of the height is empty space), thumbnails are the textures `library::Library` holds.
+use iced::widget::{Space, button, column, container, image, mouse_area, responsive, row, stack};
+use iced::{Alignment, Border, Center, Element, Fill, Length, Padding};
+use lucidra_core::settings::GridLayout;
+use lucidra_kit::empty_state::{self, EmptyState};
+use lucidra_kit::icon::{self, Icon};
+use lucidra_kit::scroll::scroll;
+use lucidra_kit::text;
+use lucidra_kit::themes::c;
+use lucidra_kit::tokens::{Role, fixed, media as m, radius};
+use lucidra_kit::{dir, focus, media, segmented, setting_row};
+use lucidra_library::{Kind, RootState};
+
+use crate::app::{Message, State};
+use crate::grid::{Grid, Kind as RowKind};
+use crate::i18n::{self, Strings};
+use crate::library::{self, Filter, From, Msg, Thumb, Which};
+
+/// The page's side padding (the title's, `view::content`'s).
+pub const PAD_X: f32 = 24.0;
+/// The year rail's width at the grid's end.
+pub const RAIL_W: f32 = 44.0;
+/// Room kept for the floating scrollbar at the grid's end.
+pub const BAR_ROOM: f32 = 8.0;
+/// The Folders view's tree column.
+pub const TREE_W: f32 = 292.0;
+
+fn lm(msg: Msg) -> Message {
+    Message::Library(msg)
+}
+
+/// Days since 1970-01-01 as (year, month 1–12, day 1–31) (H. Hinnant's `civil_from_days`).
+pub fn civil(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d)
+}
+
+/// The weekday of a day (0 = Sunday; 1970-01-01 was a Thursday).
+pub fn weekday(day: i64) -> usize {
+    (day + 4).rem_euclid(7) as usize
+}
+
+fn nth(list: &'static str, i: usize) -> &'static str {
+    list.split(' ').nth(i).unwrap_or("")
+}
+
+/// A section's heading and its line (`Today` / `Saturday 6 December · 7 items`; older than a
+/// week: `4 December 2025` / `12 items`).
+pub fn section_words(day: i64, today: i64, n: usize, s: &Strings) -> (String, String) {
+    let (y, mo, d) = civil(day);
+    let wd = nth(s.l_weekdays, weekday(day));
+    let month = nth(s.l_months, mo as usize - 1);
+    let count = items(n, s);
+    // (the same order in both languages: `Saturday 6 December`, `السبت 6 ديسمبر`)
+    let date = format!("{wd} {d} {month}");
+    let ago = today - day;
+    let head = match ago {
+        0 => s.l_today.to_string(),
+        1 => s.l_yesterday.to_string(),
+        2..=6 => wd.to_string(),
+        _ if civil(today).0 == y => format!("{d} {month}"),
+        _ => format!("{d} {month} {y}"),
+    };
+    let line = match ago {
+        0..=6 => format!("{date} · {count}"),
+        _ => count,
+    };
+    (head, line)
+}
+
+/// "N items" (Arabic counts one, two, a few and many apart).
+pub fn items(n: usize, s: &Strings) -> String {
+    match n {
+        1 => s.l_items_one.to_string(),
+        2 => s.l_items_two.to_string(),
+        3..=10 => i18n::fmt(s.l_items_few, &[&group(n as u64)]),
+        _ => i18n::fmt(s.l_items_many, &[&group(n as u64)]),
+    }
+}
+
+/// `12,480` (the design's grouping, in both languages).
+pub fn group(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// `1.4 GB`, `412 MB`, `86 KB` (Arabic: its own unit words, so the figure stays before them in a
+/// right-to-left line).
+pub fn bytes(n: u64, s: &Strings) -> String {
+    let units = [(s.u_gb, 1u64 << 30), (s.u_mb, 1 << 20), (s.u_kb, 1 << 10)];
+    for (unit, size) in units {
+        if n >= size {
+            let v = n as f64 / size as f64;
+            let figure = match v < 10.0 {
+                true => format!("{v:.1}"),
+                false => format!("{v:.0}"),
+            };
+            return i18n::fmt(unit, &[&figure]);
+        }
+    }
+    i18n::fmt(s.u_b, &[&n])
+}
+
+/// `0:42`, `12:08`, `1:02:03`.
+pub fn duration(ms: u32) -> String {
+    let s = ms / 1000;
+    match s >= 3600 {
+        true => format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60),
+        false => format!("{}:{:02}", s / 60, s % 60),
+    }
+}
+
+/// The card's page: the title row, then `body`.
+fn page<'a>(
+    title: &'a str,
+    end: Option<Element<'a, Message>>,
+    body: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let head = dir::row([
+        text::text(Role::PAGE_HEAD, title).into(),
+        Space::new().width(Fill).into(),
+        end.unwrap_or_else(|| Space::new().into()),
+    ])
+    .align_y(Center)
+    .padding(Padding {
+        top: 18.0,
+        right: PAD_X,
+        bottom: 8.0,
+        left: PAD_X,
+    });
+    column![head, body].width(Fill).height(Fill).into()
+}
+
+/// The empty state (`EmptyStates.dc.html`): no library folder yet.
+pub fn empty<'a>(title: &'a str, s: &'static Strings) -> Element<'a, Message> {
+    let block = empty_state::empty_state(EmptyState {
+        glyph: Icon::Folder,
+        headline: s.l_empty_title,
+        body: s.l_empty_body,
+        primary: Some((s.l_add_folder, lm(Msg::PickFolder))),
+        secondary: Some((s.l_open_file, Message::Open)),
+        keys: &[],
+    });
+    let block = column![
+        block,
+        container(text::sub(Role::META, s.l_drop_hint)).center_x(Fill)
+    ]
+    .spacing(16)
+    .max_width(420);
+    page(title, None, empty_state::placed(block))
+}
+
+/// The page while the catalog is not there yet (the first frame): the title alone, no spinner,
+/// no empty state (it shows only once the catalog says there is no folder).
+fn waiting<'a>(title: &'a str) -> Element<'a, Message> {
+    page(title, None, Space::new().width(Fill).height(Fill).into())
+}
+
+/// A chip of the Timeline's filter row (`LibraryTimeline.dc.html`: 28 px, round, a divider edge;
+/// the chosen one on `accent_soft`).
+fn chip<'a>(label: &'a str, on: bool, msg: Message) -> Element<'a, Message> {
+    let b = button(text::text(Role::CONTROL, label))
+        .padding([6.0, 12.0])
+        .style(move |_, status| button::Style {
+            background: Some(
+                match (on, status) {
+                    (true, _) => c().accent_soft,
+                    (false, button::Status::Hovered | button::Status::Pressed) => c().hover,
+                    (false, _) => iced::Color::TRANSPARENT,
+                }
+                .into(),
+            ),
+            text_color: c().text,
+            border: Border::default()
+                .rounded(radius::FULL)
+                .width(1)
+                .color(if on { c().accent_soft } else { c().divider }),
+            ..button::Style::default()
+        });
+    focus::press(b, radius::FULL, Some(msg)).into()
+}
+
+/// Timeline (AC-LIB-10).
+pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let lib = &state.library;
+    let title = s.timeline;
+    if lib.loading() {
+        return waiting(title);
+    }
+    if lib.empty() {
+        return empty(title, s);
+    }
+    let mode = state.settings.library.layout;
+    let switch = segmented::inline(
+        &[
+            (GridLayout::Justified, s.l_justified),
+            (GridLayout::Square, s.l_square),
+        ],
+        mode,
+        mode,
+        1.0,
+        |l| lm(Msg::Layout(l)),
+    );
+    let chips = dir::row([
+        chip(
+            s.l_all_media,
+            lib.filter == Filter::All,
+            lm(Msg::Filter(Filter::All)),
+        ),
+        chip(
+            s.l_photos,
+            lib.filter == Filter::Photos,
+            lm(Msg::Filter(Filter::Photos)),
+        ),
+        chip(
+            s.videos,
+            lib.filter == Filter::Videos,
+            lm(Msg::Filter(Filter::Videos)),
+        ),
+    ])
+    .spacing(8);
+    let chips = container(chips)
+        .width(Fill)
+        .align_x(dir::start())
+        .padding([0.0, PAD_X]);
+    let grid = responsive(move |size| timeline_grid(state, s, size.width, mode));
+    let body = column![chips, Space::new().height(8), grid]
+        .width(Fill)
+        .height(Fill)
+        .into();
+    page(title, Some(switch), body)
+}
+
+/// The Timeline's scroll area and year rail at `width` (the card's inner width).
+fn timeline_grid<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    width: f32,
+    mode: GridLayout,
+) -> Element<'a, Message> {
+    let lib = &state.library;
+    let grid_w = grid_width(width, true);
+    let grid = lib.layout(Which::Timeline, grid_w, mode);
+    let (y, h, _) = lib
+        .scroll
+        .get(&Which::Timeline)
+        .copied()
+        .unwrap_or((0.0, 900.0, grid_w));
+    let rows = virtual_rows(state, s, &grid, Which::Timeline, y, h);
+    // (no scrollbar: the year rail is the Timeline's scroll indicator, as the design draws it;
+    // the wheel, the keys and the rail scroll it)
+    let area = iced::widget::scrollable(container(rows).padding(Padding::ZERO.bottom(16)))
+        .direction(iced::widget::scrollable::Direction::Vertical(
+            iced::widget::scrollable::Scrollbar::hidden(),
+        ))
+        .id(library::TIMELINE_ID)
+        .on_scroll(|v| {
+            lm(Msg::Scrolled(
+                Which::Timeline,
+                v.absolute_offset().y,
+                v.bounds().height,
+                v.bounds().width,
+            ))
+        })
+        .width(Fill)
+        .height(Fill);
+    let rail = rail(state, s, &grid, y, h);
+    container(dir::row([area.into(), rail]))
+        .padding(dir::pad(Padding {
+            top: 0.0,
+            right: RAIL_END,
+            bottom: 0.0,
+            left: PAD_X,
+        }))
+        .into()
+}
+
+/// The room after the year rail (the card's end edge).
+const RAIL_END: f32 = 8.0;
+
+/// The Timeline grid's width in a card `outer` wide (the page's padding and the rail out).
+pub fn grid_width(outer: f32, rail: bool) -> f32 {
+    let rail = if rail { RAIL_W + RAIL_END } else { PAD_X };
+    (outer - rail - PAD_X).max(120.0)
+}
+
+/// The rows of `grid` around `[y, y + h)` (one screen above and below), the empty space before
+/// and after them keeping the scroll area's height.
+fn virtual_rows<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    grid: &Grid,
+    which: Which,
+    y: f32,
+    h: f32,
+) -> Element<'a, Message> {
+    let lib = &state.library;
+    let shown = grid.visible((y - h).max(0.0), y + 2.0 * h);
+    let mut out = column![].width(Fill).align_x(dir::start());
+    let top = shown.clone().next().map_or(grid.height, |i| grid.rows[i].y);
+    out = out.push(Space::new().height(top));
+    let mut bottom = top;
+    for i in shown {
+        let r = grid.rows[i];
+        // (rows sit at their computed places: the gap is the space before the next one)
+        if r.y > bottom {
+            out = out.push(Space::new().height(r.y - bottom));
+        }
+        out = out.push(match r.kind {
+            RowKind::Header(sec) => section_head(lib, sec, r.h, s),
+            RowKind::Tiles { items } => {
+                let ids = lib.items_of(which);
+                let from = match which {
+                    Which::Timeline => From::Timeline,
+                    Which::Folder(_) => From::Folder,
+                };
+                let label = matches!(which, Which::Folder(_));
+                let tiles: Vec<Element<'a, Message>> = (items.0..items.1)
+                    .map(|k| {
+                        let item = ids[k as usize];
+                        tile(state, item, grid.widths[k as usize], r.h, from, label, s)
+                    })
+                    .collect();
+                dir::row(tiles)
+                    .spacing(match which {
+                        Which::Timeline => library::TIMELINE.gap,
+                        Which::Folder(_) => library::FOLDER.gap,
+                    })
+                    .height(r.h)
+                    .into()
+            }
+        });
+        bottom = r.y + r.h;
+    }
+    out = out.push(Space::new().height((grid.height - bottom).max(0.0)));
+    out.into()
+}
+
+/// A day's heading row: `Today  Saturday 6 December · 7 items`.
+fn section_head<'a>(
+    lib: &'a library::Library,
+    sec: u32,
+    h: f32,
+    s: &'static Strings,
+) -> Element<'a, Message> {
+    let day = lib.days.get(sec as usize).copied().unwrap_or(0);
+    let n = lib.sections.get(sec as usize).map_or(0, |x| x.len as usize);
+    let (head, line) = section_words(day, lib.today, n, s);
+    container(
+        dir::row([
+            text::text(SECTION_HEAD, head).into(),
+            text::sub(Role::NOTE, line).into(),
+        ])
+        .spacing(10)
+        .align_y(Alignment::End),
+    )
+    .height(h)
+    .width(Fill)
+    .align_x(dir::start())
+    .align_y(Alignment::End)
+    .padding(Padding::ZERO.bottom(10))
+    .into()
+}
+
+/// A section heading's role (the canvas's 17 px semibold; the kit's nearest, 16 px).
+const SECTION_HEAD: Role = Role::PAGE_TITLE;
+
+/// One tile: the thumbnail cropped to the tile (or the kind's placeholder), a video's `▶ 0:42`
+/// pill at its bottom end, dimmed while its root is offline; a press (or Enter) opens it.
+fn tile<'a>(
+    state: &'a State,
+    item: u32,
+    w: f32,
+    h: f32,
+    from: From,
+    label: bool,
+    s: &'static Strings,
+) -> Element<'a, Message> {
+    let lib = &state.library;
+    let Some(cat) = lib.catalog.as_ref() else {
+        return Space::new().width(w).height(h).into();
+    };
+    let it = &cat.items[item as usize];
+    let pic_h = if label { h - library::FOLDER.label } else { h };
+    let dim = lib.offline(item);
+    let opacity = if dim { 0.4 } else { 1.0 };
+    let pic: Element<'a, Message> = match lib.thumbs.peek(&it.id) {
+        Some(Thumb::Picture {
+            handle,
+            w: tw,
+            h: th,
+            ..
+        }) => {
+            let tile_a = w / pic_h.max(1.0);
+            let thumb_a = *tw as f32 / (*th).max(1) as f32;
+            let img = image(handle.clone())
+                .width(w)
+                .height(pic_h)
+                .border_radius(m::TILE_RADIUS)
+                .opacity(opacity);
+            match ((thumb_a - tile_a) / tile_a).abs() < 0.03 {
+                // a justified tile has the thumbnail's own aspect: drawn as it is
+                true => img.content_fit(iced::ContentFit::Fill).into(),
+                // a square cell: cropped to it in a layer of its own (the CPU renderer ignores
+                // an image's own clip; `media::cover`'s note)
+                false => media::clip(img.content_fit(iced::ContentFit::Cover)),
+            }
+        }
+        _ => {
+            let glyph = match it.kind {
+                Kind::Video => Some(Icon::Film),
+                Kind::Audio => Some(Icon::Music),
+                // (a photo still loading: the plain tile, no glyph flashing by)
+                Kind::Image => {
+                    matches!(lib.thumbs.peek(&it.id), Some(Thumb::None)).then_some(Icon::Picture)
+                }
+            };
+            let inner: Element<'a, Message> = match glyph {
+                Some(g) => icon::icon(g, 22.0).color(c().text_muted).into(),
+                None => Space::new().into(),
+            };
+            container(inner)
+                .center_x(w)
+                .center_y(pic_h)
+                .style(move |_| container::Style {
+                    background: Some(
+                        iced::Color {
+                            a: c().hover.a * opacity,
+                            ..c().hover
+                        }
+                        .into(),
+                    ),
+                    border: Border::default().rounded(m::TILE_RADIUS),
+                    ..container::Style::default()
+                })
+                .into()
+        }
+    };
+    let pic: Element<'a, Message> = match (it.kind, it.duration_ms) {
+        (Kind::Video, ms) if ms > 0 => {
+            let pill = media::glass_pill(
+                row![
+                    icon::icon(Icon::Play, 10.0).color(m::ON_GLASS),
+                    text::text(Role::META_STRONG, duration(ms)).color(m::ON_GLASS)
+                ]
+                .spacing(4)
+                .align_y(Center),
+            );
+            stack![
+                pic,
+                container(pill)
+                    .width(w)
+                    .height(pic_h)
+                    .align_x(dir::end())
+                    .align_y(Alignment::End)
+                    .padding(8)
+            ]
+            .into()
+        }
+        _ => pic,
+    };
+    let content: Element<'a, Message> = match label {
+        true => column![
+            pic,
+            container(
+                text::own(Role::LABEL, it.name.to_string_lossy().into_owned())
+                    .wrapping(iced::widget::text::Wrapping::None)
+            )
+            .width(w)
+            .height(library::FOLDER.label)
+            .clip(true)
+            .align_x(dir::start())
+            .align_y(Alignment::End)
+        ]
+        .into(),
+        false => pic,
+    };
+    let name = it.name.to_string_lossy();
+    let what = match it.kind {
+        Kind::Image => s.l_photo_tile,
+        Kind::Video => s.l_video_tile,
+        Kind::Audio => s.l_audio_tile,
+    };
+    let b = button(content)
+        .padding(0)
+        .width(w)
+        .height(h)
+        .style(|_, _| button::Style::default());
+    let stop = focus::press(b, m::TILE_RADIUS, Some(lm(Msg::Open(item, from))));
+    lucidra_kit::tooltip::tip(
+        stop,
+        i18n::fmt(what, &[&name]),
+        iced::widget::tooltip::Position::Bottom,
+    )
+}
+
+/// The year rail (`LibraryTimeline.dc.html`'s end column): each year at its place down the
+/// grid, the thumb at the scroll position; a click on a year jumps there.
+fn rail<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    grid: &Grid,
+    y: f32,
+    h: f32,
+) -> Element<'a, Message> {
+    let lib = &state.library;
+    let years = lib.years(grid);
+    let total = grid.height.max(1.0);
+    let room = (h - 40.0).max(40.0);
+    // the year shown at the top of the view (bold)
+    let now = years
+        .iter()
+        .rev()
+        .find(|(_, at)| *at <= y + 1.0)
+        .map(|(yr, _)| *yr);
+    let mut col = column![].width(RAIL_W);
+    let mut at = 0.0f32;
+    for (year, top) in years {
+        let want = 8.0 + top / total * room;
+        if want < at {
+            continue; // (too close to the one above: skipped)
+        }
+        col = col.push(Space::new().height(want - at));
+        let role = if Some(year) == now {
+            Role::META_STRONG
+        } else {
+            Role::META
+        };
+        let label = mouse_area(
+            container(
+                container(
+                    text::text(role, year.to_string()).color(if Some(year) == now {
+                        c().text
+                    } else {
+                        c().text_sub
+                    }),
+                )
+                .padding([1.0, 2.0])
+                .style(|_| container::Style::default().background(c().bg)),
+            )
+            .center_x(RAIL_W)
+            .height(18),
+        )
+        .on_press(lm(Msg::Jump(top))) // mouse only: the keyboard scrolls the grid itself
+        .interaction(iced::mouse::Interaction::Pointer);
+        col = col.push(label);
+        at = want + 18.0;
+    }
+    // (the thumb starts under the first year, as the design draws it; a year it passes is drawn
+    // over it)
+    let thumb_y = 8.0 + 20.0 + (y / total).clamp(0.0, 1.0) * (room - 20.0);
+    let thumb = container(Space::new().width(6).height(22)).style(|_| {
+        container::Style::default()
+            .background(c().accent)
+            .border(Border::default().rounded(3))
+    });
+    let thumb = column![
+        Space::new().height(thumb_y),
+        container(thumb).center_x(RAIL_W)
+    ];
+    let line = container(Space::new().width(1).height(Fill))
+        .style(|_| container::Style::default().background(c().divider));
+    let track = container(line).center_x(RAIL_W).padding([8.0, 0.0]);
+    let rail = stack![track, thumb, col].width(RAIL_W).height(Fill);
+    lucidra_kit::tooltip::tip(rail, s.l_year_rail, iced::widget::tooltip::Position::Left)
+}
+
+/// Folders (AC-LIB-11): the tree as on disk, the chosen folder's breadcrumb, line, subfolders and
+/// grid.
+pub fn folders<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let lib = &state.library;
+    let title = s.folders;
+    if lib.loading() {
+        return waiting(title);
+    }
+    if lib.empty() {
+        return empty(title, s);
+    }
+    let Some(cat) = lib.catalog.as_ref() else {
+        return empty(title, s);
+    };
+    let tree = tree(state, s);
+    let side: Element<'a, Message> = match lib.folder.filter(|d| (*d as usize) < cat.dirs.len()) {
+        Some(dir) => folder_side(state, s, dir),
+        None => Space::new().width(Fill).into(),
+    };
+    let divider = container(Space::new().width(1).height(Fill))
+        .style(|_| container::Style::default().background(c().divider));
+    let body = dir::row([tree, divider.into(), side]).height(Fill).into();
+    page(title, None, body)
+}
+
+/// The tree column: per root a heading (name, path, Offline / Online), its folders (open ones
+/// show their children), **+ Add folder** at the bottom.
+fn tree<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let lib = &state.library;
+    let cat = lib.catalog.as_ref().expect("checked by the caller");
+    let mut col = column![].spacing(2).width(Fill);
+    for (ri, root) in cat.roots.iter().enumerate() {
+        let st = lib.states.get(&root.id).copied();
+        let offline = st == Some(RootState::Offline);
+        let name = root
+            .path
+            .file_name()
+            .map_or_else(|| root.path.to_string_lossy(), |n| n.to_string_lossy())
+            .into_owned();
+        let badge: Element<'a, Message> = match offline {
+            true => status_pill(s.l_offline, fixed::WARN, true),
+            false => status_pill(s.l_online, fixed::SUCCESS, false),
+        };
+        let head = dir::row([
+            column![
+                text::own(Role::CARD_HEADING, name).color(if offline {
+                    c().text_sub
+                } else {
+                    c().text
+                }),
+                text::own(Role::META, root.path.to_string_lossy().into_owned())
+                    .color(c().text_muted),
+            ]
+            .spacing(2)
+            .width(Fill)
+            .align_x(dir::start())
+            .into(),
+            badge,
+        ])
+        .align_y(Center)
+        .padding(Padding {
+            top: if ri == 0 { 4.0 } else { 14.0 },
+            right: 8.0,
+            bottom: 6.0,
+            left: 8.0,
+        });
+        col = col.push(head);
+        let rd = cat.root_dirs[ri];
+        let mut stack: Vec<(u32, u16)> = cat.dirs[rd as usize]
+            .children
+            .iter()
+            .rev()
+            .map(|&d| (d, 0u16))
+            .collect();
+        while let Some((d, depth)) = stack.pop() {
+            col = col.push(tree_row(state, d, depth, offline));
+            if lib.open_dirs.contains(&d) {
+                stack.extend(
+                    cat.dirs[d as usize]
+                        .children
+                        .iter()
+                        .rev()
+                        .map(|&c| (c, depth + 1)),
+                );
+            }
+        }
+        // a root with media of its own (no subfolder holds them): the root's own row
+        if !cat.dirs[rd as usize].items.is_empty() {
+            col = col.push(tree_row(state, rd, 0, offline));
+        }
+    }
+    let list = scroll(container(col).padding([8.0, 8.0])).height(Fill);
+    let add = container(setting_row::action(
+        s.l_add_folder_btn,
+        lucidra_kit::button::Kind::Elevated,
+        Some(lm(Msg::PickFolder)),
+    ))
+    .padding(12);
+    column![list, add].width(TREE_W).height(Fill).into()
+}
+
+/// A round status pill (`Offline` amber with a warning glyph, `Online` green with a dot).
+fn status_pill<'a>(label: &'a str, tone: iced::Color, warn: bool) -> Element<'a, Message> {
+    let mark: Element<'a, Message> = match warn {
+        true => icon::icon(Icon::TriangleAlert, 11.0).color(tone).into(),
+        false => lucidra_kit::chip::dot(tone),
+    };
+    let inner = dir::row([
+        mark,
+        text::text(Role::META_STRONG, label).color(tone).into(),
+    ])
+    .spacing(4)
+    .align_y(Center);
+    container(inner)
+        .padding([2.0, 8.0])
+        .style(move |_| container::Style {
+            background: warn.then(|| iced::Color { a: 0.12, ..tone }.into()),
+            border: Border::default()
+                .rounded(radius::FULL)
+                .width(if warn { 1.0 } else { 0.0 })
+                .color(iced::Color { a: 0.5, ..tone }),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// A folder's row in the tree: ▸ / ▾ (when it has subfolders), its name, its count.
+fn tree_row<'a>(state: &'a State, d: u32, depth: u16, offline: bool) -> Element<'a, Message> {
+    let lib = &state.library;
+    let cat = lib.catalog.as_ref().expect("checked by the caller");
+    let dir_ = &cat.dirs[d as usize];
+    let chosen = lib.folder == Some(d);
+    let open = lib.open_dirs.contains(&d);
+    let chevron: Element<'a, Message> = match dir_.children.is_empty() {
+        true => Space::new().width(16).into(),
+        false => {
+            let g = if open {
+                Icon::ChevronDown
+            } else {
+                Icon::ChevronRight.directed()
+            };
+            mouse_area(container(icon::icon(g, 12.0).color(c().text_muted)).center(16))
+                .on_press(lm(Msg::Toggle(d))) // mouse only: Enter on the row opens the folder
+                .into()
+        }
+    };
+    let name = match dir_.parent {
+        Some(_) => dir_.name.to_string_lossy().into_owned(),
+        None => "·".to_string(),
+    };
+    let ink = if offline { c().text_muted } else { c().text };
+    let line = dir::row([
+        Space::new().width(f32::from(depth) * 16.0).into(),
+        chevron,
+        icon::icon(Icon::Folder, 13.0).color(c().text_muted).into(),
+        text::own(Role::NOTE, name).color(ink).width(Fill).into(),
+        text::sub(Role::META, group(u64::from(dir_.total))).into(),
+    ])
+    .spacing(8)
+    .align_y(Center)
+    .height(30)
+    .padding([0.0, 8.0]);
+    let b = button(line)
+        .padding(0)
+        .width(Fill)
+        .style(move |_, status| button::Style {
+            background: match (chosen, status) {
+                (true, _) => Some(c().accent_soft.into()),
+                (false, button::Status::Hovered) => Some(c().hover.into()),
+                _ => None,
+            },
+            border: Border::default().rounded(radius::MENU),
+            text_color: c().text,
+            ..button::Style::default()
+        });
+    focus::press(b, radius::MENU, Some(lm(Msg::Select(d)))).into()
+}
+
+/// The chosen folder's side: breadcrumb, `86 items · 1.4 GB · Date taken ↓`, subfolder chips and
+/// its own items in a square grid.
+fn folder_side<'a>(state: &'a State, s: &'static Strings, d: u32) -> Element<'a, Message> {
+    let lib = &state.library;
+    let cat = lib.catalog.as_ref().expect("checked by the caller");
+    let trail = cat.trail(d);
+    let mut crumbs: Vec<Element<'a, Message>> = Vec::new();
+    for (k, &t) in trail.iter().enumerate() {
+        let x = &cat.dirs[t as usize];
+        let name = match x.parent {
+            Some(_) => x.name.to_string_lossy().into_owned(),
+            None => cat.roots[x.root as usize]
+                .path
+                .file_name()
+                .map_or_else(
+                    || cat.roots[x.root as usize].path.to_string_lossy(),
+                    |n| n.to_string_lossy(),
+                )
+                .into_owned(),
+        };
+        if k > 0 {
+            crumbs.push(
+                icon::icon(Icon::ChevronRight.directed(), 11.0)
+                    .color(c().text_muted)
+                    .into(),
+            );
+        }
+        let last = k + 1 == trail.len();
+        let role = if last { Role::CARD_HEADING } else { Role::NOTE };
+        let label = text::own(role, name).color(if last { c().text } else { c().text_sub });
+        crumbs.push(
+            mouse_area(label)
+                .on_press(lm(Msg::Select(t))) // mouse only: the tree is the keyboard's way
+                .into(),
+        );
+    }
+    let dir_ = &cat.dirs[d as usize];
+    let info = format!(
+        "{} · {} · {}",
+        items(dir_.items.len(), s),
+        bytes(dir_.bytes, s),
+        s.l_date_taken
+    );
+    let head = dir::row([
+        dir::row(crumbs)
+            .spacing(6)
+            .align_y(Center)
+            .width(Fill)
+            .into(),
+        text::sub(Role::META, info).into(),
+    ])
+    .align_y(Center)
+    .spacing(12);
+    let chips: Vec<Element<'a, Message>> = dir_
+        .children
+        .iter()
+        .map(|&k| {
+            let x = &cat.dirs[k as usize];
+            let label = format!(
+                "{} · {}",
+                x.name.to_string_lossy(),
+                group(u64::from(x.total))
+            );
+            lucidra_kit::chip::action(label, lm(Msg::Select(k)))
+        })
+        .collect();
+    let mut col = column![head].spacing(14).width(Fill);
+    if !chips.is_empty() {
+        // ponytail: wrapped chips flow left to right in Arabic too (iced's wrapping row); a
+        // mirrored wrap needs a kit `dir` wrapping row.
+        col = col.push(iced::widget::Row::with_children(chips).spacing(8).wrap());
+    }
+    let which = Which::Folder(d);
+    let grid = responsive(move |size| folder_grid(state, s, which, size.width));
+    col = col.push(grid);
+    container(col)
+        .padding(Padding {
+            top: 4.0,
+            right: PAD_X,
+            bottom: 0.0,
+            left: PAD_X,
+        })
+        .width(Fill)
+        .height(Fill)
+        .into()
+}
+
+fn folder_grid<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    which: Which,
+    width: f32,
+) -> Element<'a, Message> {
+    let lib = &state.library;
+    let grid_w = (width - BAR_ROOM).max(120.0);
+    let grid = lib.layout(which, grid_w, GridLayout::Square);
+    let (y, h, _) = lib
+        .scroll
+        .get(&which)
+        .copied()
+        .unwrap_or((0.0, 900.0, grid_w));
+    let rows = virtual_rows(state, s, &grid, which, y, h);
+    scroll(container(rows).padding(Padding {
+        top: 0.0,
+        right: if dir::rtl() { 0.0 } else { BAR_ROOM },
+        bottom: 16.0,
+        left: if dir::rtl() { BAR_ROOM } else { 0.0 },
+    }))
+    .on_scroll(move |v| {
+        lm(Msg::Scrolled(
+            which,
+            v.absolute_offset().y,
+            v.bounds().height,
+            (v.bounds().width - BAR_ROOM).max(120.0),
+        ))
+    })
+    .width(Fill)
+    .height(Length::Fill)
+    .into()
+}
+
+/// Why a folder was not added, in words (AC-LIB-1).
+pub fn refusal(r: &lucidra_library::Refusal, s: &'static Strings) -> String {
+    use lucidra_library::Refusal as R;
+    let p = |p: &std::path::Path| p.to_string_lossy().into_owned();
+    match r {
+        R::NotAFolder(x) => i18n::fmt(s.r_not_folder, &[&p(x)]),
+        R::Duplicate(x) => i18n::fmt(s.r_duplicate, &[&p(x)]),
+        R::Nested { path, other } => i18n::fmt(s.r_nested, &[&p(path), &p(other)]),
+        R::Failed(why) => i18n::fmt(s.r_failed, &[why]),
+    }
+}
+
+/// The page's notice line (a folder that was not added, a catalog that was replaced or did not
+/// open), at the card's bottom in the warning colour; none when all is well.
+pub fn notice<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
+    let lib = &state.library;
+    let words = match (&lib.refusal, &lib.notice) {
+        (Some(r), _) => refusal(r, s),
+        (None, Some(n)) => n.clone(),
+        (None, None) => return None,
+    };
+    Some(
+        container(
+            dir::row([
+                icon::icon(Icon::TriangleAlert, 13.0)
+                    .color(fixed::WARN)
+                    .into(),
+                text::text(Role::NOTE, words).color(c().text_sub).into(),
+            ])
+            .spacing(8)
+            .align_y(Center),
+        )
+        .width(Fill)
+        .align_x(dir::start())
+        .padding([10.0, PAD_X])
+        .into(),
+    )
+}
+
+/// The title bar's line while indexing (`Indexing 2 of 3 folders · 84%` and a 100 px bar).
+pub fn progress<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
+    let p = state.library.progress.as_ref()?;
+    let n = (p.done_roots + 1).min(p.of.max(1));
+    let pct = (p.share() * 100.0).round() as u32;
+    let line = i18n::fmt(s.l_indexing, &[&n, &p.of.max(1), &pct]);
+    let bar = container(lucidra_kit::progress::bar(p.share())).width(100);
+    Some(
+        dir::row([text::sub(Role::META, line).into(), bar.into()])
+            .spacing(10)
+            .align_y(Center)
+            .into(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::{LANGUAGES, Lang};
+
+    #[test]
+    fn civil_dates_round_trip() {
+        for day in [-1000i64, 0, 59, 10_957, 20_428, 30_000] {
+            let (y, m, d) = civil(day);
+            assert_eq!(
+                lucidra_media::image::probe::days_from_civil(y, i64::from(m), i64::from(d)),
+                day
+            );
+        }
+        assert_eq!(civil(0), (1970, 1, 1));
+        assert_eq!(weekday(0), 4, "1970-01-01 was a Thursday");
+        let day = lucidra_media::image::probe::days_from_civil(2026, 12, 6);
+        assert_eq!(weekday(day), 0, "6 December 2026 is a Sunday");
+    }
+
+    #[test]
+    fn ac_lib_10_section_words_in_both_languages() {
+        let today = lucidra_media::image::probe::days_from_civil(2026, 12, 7);
+        i18n::set(Lang::EN);
+        let s = i18n::s();
+        assert_eq!(section_words(today, today, 7, s).0, "Today");
+        assert_eq!(
+            section_words(today - 1, today, 7, s),
+            ("Yesterday".into(), "Sunday 6 December · 7 items".into())
+        );
+        assert_eq!(section_words(today - 3, today, 4, s).0, "Friday");
+        assert_eq!(
+            section_words(today - 30, today, 12, s),
+            ("7 November".into(), "12 items".into())
+        );
+        assert_eq!(section_words(today - 400, today, 1, s).1, "1 item");
+        assert!(section_words(today - 400, today, 1, s).0.ends_with("2025"));
+        let ar = LANGUAGES[1].strings;
+        assert_eq!(
+            section_words(today, today, 2, ar).1,
+            "الاثنين 7 ديسمبر · عنصران"
+        );
+        assert_eq!(items(7, ar), "7 عناصر");
+        assert_eq!(items(12_480, ar), "12,480 عنصرًا");
+    }
+
+    #[test]
+    fn numbers_sizes_and_durations() {
+        assert_eq!(group(12_480), "12,480");
+        assert_eq!(group(3), "3");
+        assert_eq!(group(1_234_567), "1,234,567");
+        i18n::set(Lang::EN);
+        assert_eq!(bytes(1_503_238_553, i18n::s()), "1.4 GB");
+        assert_eq!(bytes(412 << 20, i18n::s()), "412 MB");
+        assert_eq!(bytes(412 << 20, LANGUAGES[1].strings), "412 ميغابايت");
+        assert_eq!(duration(42_000), "0:42");
+        assert_eq!(duration(728_000), "12:08");
+        assert_eq!(duration(3_723_000), "1:02:03");
+    }
+}
