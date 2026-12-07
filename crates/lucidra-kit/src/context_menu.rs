@@ -409,6 +409,19 @@ impl<M: Clone> Hook<M> for Outside<'_, M> {
         if shell.is_event_captured() {
             return;
         }
+        // (`opaque` takes presses over a card but not every release: on Windows, where the menu
+        // turns on the release, a right release on the card itself must not close it; CI run
+        // 47894603393)
+        let over_card = layout
+            .children()
+            .filter_map(|padded| padded.children().next())
+            .any(|card| cursor.is_over(card.bounds()));
+        if over_card {
+            if matches!(event, Event::Mouse(_)) {
+                shell.capture_event();
+            }
+            return;
+        }
         match outside(event) {
             Out::Close => {
                 shell.publish(self.dismiss.clone());
