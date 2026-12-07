@@ -52,7 +52,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         (s.k_v_zoom, &["+", "−"]),
         (s.k_v_fit, &["0", "1"]),
         (s.k_v_rotate, &["R", "Shift R"]),
-        (s.k_v_info, &["I", "Shift I"]),
+        (s.k_v_info, &["I"]),
         (s.k_v_zen, &["Z"]),
         (s.k_v_fullscreen, &["F"]),
         (s.k_open, &["Ctrl", "O"]),

@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Liquid Glass behind the floating chrome over media (ADR 0008, owner 2026-12-07: "real Liquid
+//! Glass, not dimming"). The chrome surface (`chrome::surface`) asks for glass while it draws;
+//! this module decides whether it gets it and hands the GPU effect (`gpu`) what lies behind.
+//!
+//! - **What lies behind** is registered by the media stage while it draws ([`behind`]: the
+//!   Viewer's photo with its small backdrop copy and the rectangle it is shown in; the Player's
+//!   video surface), inside a [`scope`] round the media window. Chrome drawn later in the same
+//!   frame picks it up. No media registered (the empty Viewer, a loading photo): no glass.
+//! - **Who gets glass:** wgpu only. The CPU renderer (tiny-skia: `--tiny-skia`, no adapter, the
+//!   goldens) cannot run shaders, so the surface keeps its flat translucent fill there — which
+//!   is also what users see with "Reduce transparency" on ([`set_enabled`]), and on a device
+//!   without storage buffers in fragment shaders (`gpu::Pipeline::supported`).
+//! - **Cost:** see `gpu`: over a still photo the blur is computed once and only the glass quads
+//!   are drawn while something else moves; nothing at all when nothing moves (no redraw).
+//!
+//! The kit is renderer-agnostic (ADR 0001) everywhere but here: this folder is the one place that
+//! names wgpu (`tests/architecture.rs`).
+pub mod gpu;
+pub mod material;
+
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use iced::advanced::Widget;
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::renderer;
+use iced::advanced::widget::{Tree, tree};
+use iced::widget::image::Handle;
+use iced::{Color, Element, Rectangle, mouse};
+
+use super::wrap;
+
+/// What the media stage shows behind the chrome.
+#[derive(Debug, Clone)]
+pub enum Source {
+    /// The photo: a small copy of the drawn level (≤ `BACKDROP_MAX` px on its long side, made off
+    /// the UI thread), sRGB RGBA. Glass only needs a frosted, refracted backdrop.
+    Image(Handle),
+    /// The Player's video frame (its surface publishes the texture: `gpu::publish_video`).
+    Video,
+}
+
+/// The long side of the photo's backdrop copy (px): glass frosts it by 13 pt and composes it at
+/// half the window's resolution, so more would only cost memory.
+pub const BACKDROP_MAX: u32 = 1024;
+
+/// The media behind the chrome this frame.
+#[derive(Debug, Clone)]
+pub struct Backdrop {
+    pub source: Source,
+    /// Where the media is drawn (logical px, window coordinates; a video's surface bounds: the
+    /// frame is letterboxed into them).
+    pub at: Rectangle,
+    /// Quarter turns clockwise the stage draws the image with.
+    pub turns: u8,
+    /// The stage's colour round the media.
+    pub stage: Color,
+}
+
+thread_local! {
+    static BEHIND: RefCell<Option<Backdrop>> = const { RefCell::new(None) };
+    static IN_SCOPE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The frame being drawn (each `scope` draw starts one).
+static EPOCH: AtomicU64 = AtomicU64::new(1);
+/// Glass is allowed (Settings › Appearance › Reduce transparency off).
+static ENABLED: AtomicBool = AtomicBool::new(true);
+
+/// Counters of the GPU work done (tests and `docs/perf.md` read them).
+pub struct Stats {
+    /// Pipelines made (1 per run: lazily, on the first glass drawn).
+    pub pipelines: AtomicU64,
+    /// Photo backdrop copies uploaded.
+    pub uploads: AtomicU64,
+    /// Frames that recomposed and re-blurred part of the backdrop.
+    pub rebuilds: AtomicU64,
+    /// Target pixels recomposed and re-blurred, summed.
+    pub rebuilt_px: AtomicU64,
+    /// Glass surfaces drawn.
+    pub draws: AtomicU64,
+}
+
+pub static STATS: Stats = Stats {
+    pipelines: AtomicU64::new(0),
+    uploads: AtomicU64::new(0),
+    rebuilds: AtomicU64::new(0),
+    rebuilt_px: AtomicU64::new(0),
+    draws: AtomicU64::new(0),
+};
+
+/// Turns glass on or off (Reduce transparency): off, every surface keeps its flat fill.
+pub fn set_enabled(on: bool) {
+    ENABLED.store(on, Ordering::Relaxed);
+}
+
+pub fn enabled() -> bool {
+    ENABLED.load(Ordering::Relaxed)
+}
+
+/// The media stage tells the chrome what lies behind it (call while drawing, inside a `scope`).
+pub fn behind(backdrop: Backdrop) {
+    if IN_SCOPE.get() {
+        BEHIND.with_borrow_mut(|b| *b = Some(backdrop));
+    }
+}
+
+/// What lies behind the chrome being drawn now, if any.
+pub fn current() -> Option<Backdrop> {
+    BEHIND.with_borrow(|b| b.clone())
+}
+
+/// A media window (`content`): each draw is one frame of glass, and what its stage registers
+/// ([`behind`]) is forgotten when the draw ends.
+pub fn scope<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    wrap::wrap(content, Scope)
+}
+
+struct Scope;
+
+impl<M> wrap::Hook<M> for Scope {
+    fn draw(
+        &self,
+        content: &Element<'_, M>,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        struct Close;
+        impl Drop for Close {
+            fn drop(&mut self) {
+                BEHIND.with_borrow_mut(|b| *b = None);
+                IN_SCOPE.set(false);
+            }
+        }
+        EPOCH.fetch_add(1, Ordering::Relaxed);
+        BEHIND.with_borrow_mut(|b| *b = None);
+        IN_SCOPE.set(true);
+        let _close = Close;
+        content
+            .as_widget()
+            .draw(tree, renderer, theme, style, layout, cursor, viewport);
+    }
+}
+
+/// Glass for a surface at `bounds` with corner `radius` (logical px), when this frame has a
+/// backdrop, glass is on and the renderer is wgpu. `true`: a glass primitive was drawn (over the
+/// caller's flat fill, which stays as the fallback underneath). The caller draws its content in
+/// a layer of its own after this (iced draws a layer's quads before its primitives).
+pub fn draw(
+    renderer: &mut iced::Renderer,
+    theme: &iced::Theme,
+    style: &renderer::Style,
+    bounds: Rectangle,
+    radius: f32,
+    dark: bool,
+) -> bool {
+    if !enabled() || !matches!(renderer, iced::Renderer::Primary(_)) {
+        return false;
+    }
+    let Some(backdrop) = current() else {
+        return false;
+    };
+    let epoch = EPOCH.load(Ordering::Relaxed);
+    // (2 px round it: the glass's darkened outer hairline sits just outside its shape)
+    let room = bounds.expand(2.0);
+    // iced hands a primitive to the renderer through its shader widget only: draw one, once
+    let shader = iced::widget::Shader::<(), _>::new(Once(Cell::new(Some(gpu::Primitive::new(
+        epoch, bounds, radius, dark, backdrop,
+    )))));
+    let tree = Tree {
+        tag: tree::Tag::of::<()>(),
+        state: tree::State::new(()),
+        children: Vec::new(),
+    };
+    let node = layout::Node::new(room.size()).move_to(room.position());
+    Widget::<(), iced::Theme, iced::Renderer>::draw(
+        &shader,
+        &tree,
+        renderer,
+        theme,
+        style,
+        Layout::new(&node),
+        mouse::Cursor::Unavailable,
+        &room,
+    );
+    true
+}
+
+/// A shader program that hands over one primitive.
+struct Once(Cell<Option<gpu::Primitive>>);
+
+impl<M> iced::widget::shader::Program<M> for Once {
+    type State = ();
+    type Primitive = gpu::Primitive;
+
+    fn draw(&self, _: &(), _: mouse::Cursor, bounds: Rectangle) -> gpu::Primitive {
+        self.0.take().unwrap_or_else(|| {
+            // (drawn twice: an empty surface, which `prepare` skips)
+            gpu::Primitive::new(
+                0,
+                bounds,
+                0.0,
+                true,
+                Backdrop {
+                    source: Source::Video,
+                    at: bounds,
+                    turns: 0,
+                    stage: Color::BLACK,
+                },
+            )
+        })
+    }
+}
+
+/// A still picture fitted whole in its space (`media::contain`) that is also what lies behind the
+/// chrome (the Player's still frame in renders and tests, where no video surface runs).
+// ponytail: registers the still itself (any size) as the backdrop; give it a small copy if a
+// shipped path ever shows a still under glass.
+pub fn contained<'a, M: 'a>(handle: Handle, stage: Color) -> Element<'a, M> {
+    wrap::wrap(
+        super::media::contain(handle.clone()),
+        Contained { handle, stage },
+    )
+}
+
+struct Contained {
+    handle: Handle,
+    stage: Color,
+}
+
+impl<M> wrap::Hook<M> for Contained {
+    fn draw(
+        &self,
+        content: &Element<'_, M>,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        content
+            .as_widget()
+            .draw(tree, renderer, theme, style, layout, cursor, viewport);
+        let Handle::Rgba { width, height, .. } = &self.handle else {
+            return;
+        };
+        let b = layout.bounds();
+        let (fw, fh) = (*width.max(&1) as f32, *height.max(&1) as f32);
+        let z = (b.width / fw).min(b.height / fh);
+        let (w, h) = (fw * z, fh * z);
+        behind(Backdrop {
+            source: Source::Image(self.handle.clone()),
+            at: Rectangle {
+                x: b.x + (b.width - w) / 2.0,
+                y: b.y + (b.height - h) / 2.0,
+                width: w,
+                height: h,
+            },
+            turns: 0,
+            stage: self.stage,
+        });
+    }
+}
+
+/// A small copy of `rgba` (`w` × `h`) at most [`BACKDROP_MAX`] px on its long side, by box
+/// averaging: the photo's backdrop for glass. Off the UI thread (the decode pool calls it).
+pub fn backdrop_copy(rgba: &[u8], w: u32, h: u32) -> Handle {
+    let (w, h) = (w.max(1), h.max(1));
+    let step = w.max(h).div_ceil(BACKDROP_MAX).max(1);
+    let (ow, oh) = (w.div_ceil(step), h.div_ceil(step));
+    let mut out = vec![0u8; (ow * oh * 4) as usize];
+    for oy in 0..oh {
+        for ox in 0..ow {
+            let (x0, y0) = (ox * step, oy * step);
+            let (x1, y1) = ((x0 + step).min(w), (y0 + step).min(h));
+            let mut sum = [0u32; 4];
+            for y in y0..y1 {
+                let row = (y * w) as usize * 4;
+                for x in x0..x1 {
+                    let i = row + x as usize * 4;
+                    if let Some(px) = rgba.get(i..i + 4) {
+                        for (s, v) in sum.iter_mut().zip(px) {
+                            *s += u32::from(*v);
+                        }
+                    }
+                }
+            }
+            let n = ((x1 - x0) * (y1 - y0)).max(1);
+            let o = ((oy * ow + ox) * 4) as usize;
+            for (k, s) in sum.iter().enumerate() {
+                out[o + k] = (s / n) as u8;
+            }
+        }
+    }
+    Handle::from_rgba(ow, oh, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// AC-CHROME-6: the photo's backdrop copy is small (≤ 1024 px long side, so ≤ 4 MB on the
+    /// GPU however large the photo) and keeps the picture's colours.
+    #[test]
+    fn ac_chrome_6_backdrop_copy_is_small_and_faithful() {
+        let (w, h) = (4000u32, 3000u32);
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        for (i, p) in px.chunks_mut(4).enumerate() {
+            let x = (i as u32) % w;
+            let v = if x < w / 2 { 40 } else { 220 };
+            p.copy_from_slice(&[v, v, v, 255]);
+        }
+        let Handle::Rgba {
+            width,
+            height,
+            pixels,
+            ..
+        } = backdrop_copy(&px, w, h)
+        else {
+            panic!("an RGBA handle");
+        };
+        assert!(width <= BACKDROP_MAX && height <= BACKDROP_MAX);
+        assert_eq!((width, height), (1000, 750));
+        assert_eq!(pixels[0], 40, "the left half stays dark");
+        let right = ((width - 1) * 4) as usize;
+        assert_eq!(pixels[right], 220, "the right half stays light");
+        // a small photo is copied as it is
+        let Handle::Rgba { width, height, .. } = backdrop_copy(&[9; 4 * 6], 3, 2) else {
+            panic!("an RGBA handle");
+        };
+        assert_eq!((width, height), (3, 2));
+    }
+
+    /// AC-CHROME-5: no backdrop is kept past the frame that registered it, and none outside a
+    /// media window's scope (the empty Viewer gets the flat fill, never an old photo).
+    #[test]
+    fn ac_chrome_5_backdrop_lives_for_one_frame_inside_a_scope() {
+        let b = Backdrop {
+            source: Source::Video,
+            at: Rectangle::new(iced::Point::ORIGIN, iced::Size::new(10.0, 10.0)),
+            turns: 0,
+            stage: Color::BLACK,
+        };
+        behind(b.clone());
+        assert!(current().is_none(), "outside a scope nothing is registered");
+        IN_SCOPE.set(true);
+        behind(b);
+        assert!(current().is_some());
+        IN_SCOPE.set(false);
+        BEHIND.with_borrow_mut(|x| *x = None);
+        assert!(current().is_none());
+    }
+}

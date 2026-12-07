@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The floating chrome over media (`docs/design/components/floating_toolbar.md`, spec §9, §10.2):
-//! the toolbar (a style E tray of raised segments of round icon buttons, `tray`, `segment`,
-//! `action`, `readout`), the edge buttons for the previous / next item (`nav`), and the media
-//! top bar (`top_bar`: glass buttons and the title pill, the caption buttons).
+//! The floating chrome over media (`docs/design/components/floating_toolbar.md`, spec §9, §10.2;
+//! `docs/specs/chrome-and-scale.md`): the toolbar (`tray` of `segment`s of round icon buttons,
+//! `action`, `readout`), the edge buttons for the previous / next item (`nav`), the media top bar
+//! (`top_bar`: the round back button, the title pill, the caption buttons) and the minimap.
 //!
-//! Everything sits on an opaque fill (no glass, no blur, no drawn shadow): over media the tray's
-//! edge is `media::card_edge`. Text over media is on `GLASS` (`title`, `glass`), never on a
-//! scrim alone (§9.3). The whole toolbar is a set of `focus` stops in reading order: wrap the
-//! window in `focus::scope` and Tab walks it. Every icon button names its action in a tooltip
-//! with its shortcut (`Rotate · R`). A focused stop shows the kit's shade AND its glyph in
-//! `accent` (§8.1: the shade alone is under 3:1).
+//! Every one of them is the kit's ONE floating widget, `chrome::surface` (owner 2026-12-07):
+//! Liquid Glass where wgpu draws it, the flat `GLASS` fill elsewhere; one corner, one bar height,
+//! one hairline, one inset; the toolbar is one surface whose groups are parted by dividers. Text
+//! over media is on that surface, never on a scrim alone (§9.3). Build the chrome inside
+//! `media::chrome_dark` (white labels on the dark glass, both themes). The whole toolbar is a set
+//! of `focus` stops in reading order: wrap the window in `focus::scope` and Tab walks it. Every
+//! icon button names its action in a tooltip with its shortcut (`Rotate · R`). A focused stop
+//! shows the kit's shade AND its glyph in `accent` (§8.1: the shade alone is under 3:1).
 //!
 //! Show / hide: there is no group fade in iced 0.14 (`media.rs`), so the screen builds the
 //! chrome or leaves it out.
@@ -22,9 +24,9 @@ use super::icon::{self, Icon};
 use super::icon_button::quiet_style;
 use super::scale::{half, len};
 use super::themes::c;
-use super::tokens::{Role, fixed, media as m, radius, size, viewer as v, widget_e};
+use super::tokens::{Role, chrome as ck, fixed, media as m, radius, size, viewer as v, widget_e};
 use super::tooltip::{self, Why};
-use super::{dir, focus, media, text};
+use super::{chrome, dir, focus, media, text};
 
 /// One toolbar action: its glyph, its name and shortcut (the tooltip `Rotate · R`), what it
 /// sends (`None`: dimmed, same place), and its state.
@@ -83,10 +85,16 @@ fn named<'a, M: 'a>(
 /// A round 34 px icon button of the toolbar (16 px glyph): quiet at rest (`text_sub`), the
 /// `hover` wash under the cursor, the 2 px inset edge while pressed (`icon_button`'s rule).
 pub fn action<'a, M: Clone + 'a>(a: Action<'a, M>) -> Element<'a, M> {
-    round(a, Position::Top)
+    round(a, Some(Position::Top))
 }
 
-fn round<'a, M: Clone + 'a>(a: Action<'a, M>, side: Position) -> Element<'a, M> {
+/// [`action`] with no tooltip: for a control everyone knows (a close ×, zoom ±, play / pause;
+/// owner 2026-12-07: "don't over-exaggerate").
+pub fn bare<'a, M: Clone + 'a>(a: Action<'a, M>) -> Element<'a, M> {
+    round(a, None)
+}
+
+fn round<'a, M: Clone + 'a>(a: Action<'a, M>, side: Option<Position>) -> Element<'a, M> {
     let live = a.on_press.is_some();
     let (on, chosen) = (a.on, a.chosen);
     let edge = len(size::ICON_BUTTON);
@@ -114,7 +122,10 @@ fn round<'a, M: Clone + 'a>(a: Action<'a, M>, side: Position) -> Element<'a, M> 
         });
     let stop =
         focus::press(b, corner, a.on_press).glyph(a.icon.glyph(), len(size::ICON), c().accent);
-    named(Some(a.icon), stop, a.label, a.keys, side)
+    match side {
+        Some(side) => named(Some(a.icon), stop, a.label, a.keys, side),
+        None => stop.into(),
+    }
 }
 
 /// Glyphs the icon font has no form for, drawn on Lucide's 24 grid: the canvas designs'
@@ -319,30 +330,16 @@ pub fn fitted<'a, M: 'a>(
     media::stage(stage, pic)
 }
 
-/// A raised segment (`surface::segment_row`): a group of `action`s in reading order.
-pub fn segment<'a, M: 'a>(items: Vec<Element<'a, M>>) -> Element<'a, M> {
-    super::surface::segment_row(items)
+/// A group of the toolbar: its `action`s in reading order (no surface of its own: the toolbar
+/// is ONE chrome surface, its groups parted by dividers; owner 2026-12-07).
+pub fn segment<'a, M: 'a>(items: Vec<Element<'a, M>>) -> Vec<Element<'a, M>> {
+    items
 }
 
-/// The toolbar: `segments` side by side (8 px apart, `WIDGET_GAP`) on a style E tray (`track`
-/// fill, `media::card_edge`, outer radius 18 = `CARD` 12 + `TRAY_PAD` 6). 56 px tall with
-/// `segment`s of 34 px buttons. The groups' order mirrors in RTL.
-pub fn tray<'a, M: 'a>(segments: Vec<Element<'a, M>>) -> Element<'a, M> {
-    container(
-        dir::row(segments)
-            .spacing(len(widget_e::WIDGET_GAP))
-            .align_y(Center),
-    )
-    .padding([len(widget_e::TRAY_PAD_Y), len(widget_e::TRAY_PAD_X)])
-    .style(|_| container::Style {
-        background: Some(c().track.into()),
-        border: Border::default()
-            .rounded(half(radius::CARD + widget_e::TRAY_PAD_X))
-            .width(len(1.0))
-            .color(media::card_edge()),
-        ..container::Style::default()
-    })
-    .into()
+/// The toolbar: its groups (`segment`s) on ONE chrome bar (`chrome::bar`: 44 px, a capsule,
+/// Liquid Glass), parted by dividers. The groups' order mirrors in RTL.
+pub fn tray<'a, M: 'a>(segments: Vec<Vec<Element<'a, M>>>) -> Element<'a, M> {
+    chrome::bar(segments)
 }
 
 /// A mono figure in the toolbar (the zoom readout `100%`, `—` while decoding): 44 px wide
@@ -384,88 +381,72 @@ pub fn readout<'a, M: Clone + 'a>(
     )
 }
 
-/// The edge button for the previous (`forward: false`) or next item: 44 px round
-/// (`CONTROL_PRIMARY`), a 20 px chevron, on a floating card's fill and edge. In RTL the next
-/// item is on the left (`Icon::directed`, §6.1): put `nav(false, ..)` first in a `dir::row`.
+/// The edge button for the previous (`forward: false`) or next item: a round chrome surface
+/// (`chrome::HEIGHT` 44, Liquid Glass), a 20 px chevron. In RTL the next item is on the left
+/// (`Icon::directed`, §6.1): put `nav(false, ..)` first in a `dir::row`. No tooltip: everyone
+/// knows a chevron (owner 2026-12-07: "don't over-exaggerate"); `label` and `keys` stay for the
+/// screen reader iced does not have yet.
 pub fn nav<'a, M: Clone + 'a>(
     forward: bool,
     label: &'a str,
     keys: &'a str,
     on_press: Option<M>,
 ) -> Element<'a, M> {
+    let _ = (label, keys);
     let glyph = match forward {
         true => Icon::ChevronRight,
         false => Icon::ChevronLeft,
     }
     .directed();
-    let live = on_press.is_some();
-    let edge = len(m::CONTROL_PRIMARY);
-    let b = button(container(icon::icon(glyph, m::ICON_PRIMARY)).center(Fill))
-        .width(edge)
-        .height(edge)
-        .padding(0)
-        .style(move |_, status| {
-            let hot = live && matches!(status, button::Status::Hovered | button::Status::Pressed);
-            button::Style {
-                background: Some(if hot { c().elevated_hover } else { c().widget }.into()),
-                text_color: match live {
-                    true => c().text,
-                    false => faded(c().text_muted, 0.6),
-                },
-                border: Border::default()
-                    .rounded(edge / 2.0)
-                    .width(len(1.0))
-                    .color(media::card_edge()),
-                ..button::Style::default()
-            }
-        });
-    let stop = focus::press(b, edge / 2.0, on_press).glyph(
-        glyph.glyph(),
-        len(m::ICON_PRIMARY),
-        c().accent,
-    );
-    named(Some(glyph), stop, label, keys, Position::Top)
+    round_on_glass(glyph, m::ICON_PRIMARY, on_press, false)
 }
 
-/// A round 34 px button of the media top bar on `GLASS` (white glyph, ≥ 8:1 over any photo):
-/// back, info, more. Its tooltip opens below.
+/// A round chrome button of the media top bar (back): the same round chrome surface as the edge
+/// buttons, a 16 px white glyph. No tooltip (a back arrow needs none).
 pub fn glass<'a, M: Clone + 'a>(a: Action<'a, M>) -> Element<'a, M> {
-    let live = a.on_press.is_some();
-    let on = a.on;
-    let edge = len(size::ICON_BUTTON);
-    let b = button(container(icon::icon(a.icon, size::ICON)).center(Fill))
+    round_on_glass(a.icon, size::ICON, a.on_press, a.on)
+}
+
+/// A `chrome::HEIGHT` round button on its own round chrome surface: the glyph white (`accent`
+/// while `on`, faded while it has no action), the chrome's hover wash under the cursor.
+fn round_on_glass<'a, M: Clone + 'a>(
+    glyph: Icon,
+    glyph_px: f32,
+    on_press: Option<M>,
+    on: bool,
+) -> Element<'a, M> {
+    let live = on_press.is_some();
+    let edge = len(ck::HEIGHT);
+    let b = button(container(icon::icon(glyph, glyph_px)).center(Fill))
         .width(edge)
         .height(edge)
         .padding(0)
-        .style(move |_, status| glass_style(live, on, edge / 2.0, status));
-    let stop = focus::press(b, edge / 2.0, a.on_press);
-    named(Some(a.icon), stop, a.label, a.keys, Position::Bottom)
+        .style(move |_, status| on_glass_style(live, on, edge / 2.0, status));
+    let stop =
+        focus::press(b, edge / 2.0, on_press).glyph(glyph.glyph(), len(glyph_px), c().accent);
+    chrome::round(stop)
 }
 
-/// `GLASS` under a white glyph; deeper under the cursor; an `on` toggle in `accent`'s
-/// lightest readable tint (`on` of a dark fill is the white glyph with an accent dot: kept
-/// simple here as the accent itself on Sapphire's, white otherwise).
-fn glass_style(live: bool, on: bool, corner: f32, status: button::Status) -> button::Style {
+/// A button's face on the chrome surface: no fill at rest (the glass shows), the theme's hover
+/// wash under the cursor, the theme's text colour (`accent` while `on`): the glass face follows
+/// the theme, so do its labels.
+fn on_glass_style(live: bool, on: bool, corner: f32, status: button::Status) -> button::Style {
     let hot = live && matches!(status, button::Status::Hovered | button::Status::Pressed);
-    let fill = match hot {
-        true => fixed::GLASS.scale_alpha(1.25),
-        false => fixed::GLASS,
-    };
     let ink = match () {
-        _ if !live => m::ON_GLASS.scale_alpha(0.45),
-        _ if on => super::media::chrome().c.accent,
-        _ => m::ON_GLASS,
+        _ if !live => faded(c().text_muted, 0.6),
+        _ if on => c().accent,
+        _ => c().text,
     };
     button::Style {
-        background: Some(fill.into()),
+        background: hot.then(|| c().hover.into()),
         text_color: ink,
         border: Border::default().rounded(corner),
         ..button::Style::default()
     }
 }
 
-/// The window's caption buttons on one `GLASS` pill (minimise, maximise, close): a media
-/// window draws its own title bar. Close takes `CLOSE_HOVER` under the cursor.
+/// The window's caption buttons (minimise, maximise, close) on one chrome bar: a media window
+/// draws its own title bar. Close takes `CLOSE_HOVER` under the cursor.
 pub fn captions<'a, M: Clone + 'a>(
     labels: [&'a str; 3],
     on_press: [Option<M>; 3],
@@ -487,10 +468,10 @@ pub fn captions<'a, M: Clone + 'a>(
                 .style(move |_, status| {
                     let hot =
                         live && matches!(status, button::Status::Hovered | button::Status::Pressed);
-                    let mut s = glass_style(live, false, edge / 2.0, button::Status::Active);
+                    let mut s = on_glass_style(live, false, edge / 2.0, button::Status::Active);
                     s.background = match (hot, close) {
                         (true, true) => Some(fixed::CLOSE_HOVER.into()),
-                        (true, false) => Some(m::ON_GLASS.scale_alpha(0.14).into()),
+                        (true, false) => Some(c().hover.into()),
                         _ => None,
                     };
                     s
@@ -504,39 +485,33 @@ pub fn captions<'a, M: Clone + 'a>(
             )
         })
         .collect::<Vec<_>>();
-    container(dir::row(buttons).spacing(0).align_y(Center))
-        .style(|_| {
-            container::Style::default()
-                .background(fixed::GLASS)
-                .border(Border::default().rounded(len(size::ICON_BUTTON) / 2.0))
-        })
-        .into()
+    chrome::bar(vec![buttons])
 }
 
-/// The title pill on `GLASS` (§9.3): the file name (its own direction, ellipsised in the middle
-/// past `room` px) and the position in its folder (`3 / 128`, mono, never mirrored).
+/// The title pill on a chrome bar (§9.3): the file name (its own direction, ellipsised in the
+/// middle past `room` px) and the position in its folder (`3 / 128`, mono, never mirrored).
 pub fn title<'a, M: 'a>(name: &str, position: Option<(usize, usize)>, room: f32) -> Element<'a, M> {
     let font = text::font(Role::ROW_TITLE);
     let shown = text::cut_middle(name, text::size(Role::ROW_TITLE), font, room);
     let mut line = vec![
         text::own(Role::ROW_TITLE, shown)
-            .color(m::ON_GLASS)
+            .color(c().text)
             .wrapping(iced::widget::text::Wrapping::None)
             .into(),
     ];
     if let Some((at, of)) = position {
         line.push(
             text::own(Role::FIGURE, format!("{at} / {of}"))
-                .color(m::ON_GLASS.scale_alpha(0.72))
+                .color(c().text_sub)
                 .wrapping(iced::widget::text::Wrapping::None)
                 .into(),
         );
     }
-    media::glass_pill(dir::row(line).spacing(len(10.0)).align_y(Center))
+    chrome::text_bar(dir::row(line).spacing(len(10.0)).align_y(Center))
 }
 
-/// The media window's top bar (§10.2, 48 px, no card): `start` (back, the title) at the start
-/// edge, `end` (info, more, the captions) at the end, over `SCRIM_TOP`.
+/// The media window's top bar (§10.2, no band): `start` (back, the title) at the start edge,
+/// `end` (the captions) at the end, each a chrome surface `EDGE` in from the window's edges.
 pub fn top_bar<'a, M: 'a>(start: Vec<Element<'a, M>>, end: Vec<Element<'a, M>>) -> Element<'a, M> {
     let gap = len(widget_e::WIDGET_GAP);
     let mut items = start;
@@ -544,8 +519,7 @@ pub fn top_bar<'a, M: 'a>(start: Vec<Element<'a, M>>, end: Vec<Element<'a, M>>) 
     items.extend(end);
     container(dir::row(items).spacing(gap).align_y(Center).width(Fill))
         .height(len(v::TOP_BAR))
-        .center_y(len(v::TOP_BAR))
-        .padding([0.0, len(12.0)])
+        .padding([len(v::EDGE), len(v::EDGE)])
         .width(Fill)
         .into()
 }
@@ -567,8 +541,8 @@ pub fn sides<'a, M: 'a>(
 ) -> Element<'a, M> {
     let hole = || -> Element<'a, M> {
         Space::new()
-            .width(len(m::CONTROL_PRIMARY))
-            .height(len(m::CONTROL_PRIMARY))
+            .width(len(ck::HEIGHT))
+            .height(len(ck::HEIGHT))
             .into()
     };
     let items = vec![
@@ -583,10 +557,10 @@ pub fn sides<'a, M: 'a>(
         .into()
 }
 
-/// The minimap of a zoomed image (bottom end corner, `EDGE` in): the whole image fitted in a
-/// floating card `width` wide, the part in view outlined in `accent` and the rest dimmed with
-/// `GLASS`. `view` is the visible part in image-relative coordinates (0..1). Never mirrored
-/// (content).
+/// The minimap of a zoomed image (bottom end corner, `EDGE` in): the whole image fitted on a
+/// chrome surface `width` wide (`PAD` round it, its corners following the surface's), the part
+/// in view outlined in `accent` and the rest dimmed with `GLASS`. `view` is the visible part in
+/// image-relative coordinates (0..1). Never mirrored (content).
 pub fn minimap<'a, M: 'a>(
     image: iced::widget::image::Handle,
     aspect: f32,
@@ -594,17 +568,18 @@ pub fn minimap<'a, M: 'a>(
     view: iced::Rectangle,
 ) -> Element<'a, M> {
     let (w, h) = (len(width), (len(width) / aspect).round());
+    let inner = (half(ck::RADIUS) - len(ck::PAD)).max(0.0);
     let pic = iced::widget::image(image)
         .width(w)
         .height(h)
+        .border_radius(inner)
         .content_fit(iced::ContentFit::Fill);
-    let mark = iced::widget::canvas(InView(view)).width(w).height(h);
-    media::card(media::clip(iced::widget::stack![pic, mark]))
-        .padding(len(3.0))
-        .into()
+    let mark = iced::widget::canvas(InView(view, inner)).width(w).height(h);
+    chrome::surface(container(media::clip(iced::widget::stack![pic, mark])).padding(len(ck::PAD)))
 }
 
-struct InView(iced::Rectangle);
+/// The part in view (image-relative) and the picture's corner radius.
+struct InView(iced::Rectangle, f32);
 
 impl<M> iced::widget::canvas::Program<M> for InView {
     type State = ();
@@ -617,8 +592,8 @@ impl<M> iced::widget::canvas::Program<M> for InView {
         bounds: iced::Rectangle,
         _: iced::mouse::Cursor,
     ) -> Vec<iced::widget::canvas::Geometry> {
-        use iced::widget::canvas::{Frame, Path, Stroke};
-        use iced::{Point, Size};
+        use iced::Point;
+        use iced::widget::canvas::{Fill as Paint, Frame, Path, Stroke, fill};
         let mut frame = Frame::new(renderer, bounds.size());
         let (bw, bh) = (bounds.width, bounds.height);
         let r = iced::Rectangle {
@@ -628,18 +603,17 @@ impl<M> iced::widget::canvas::Program<M> for InView {
             height: self.0.height * bh,
         };
         let dim = fixed::GLASS.scale_alpha(0.7);
-        // four bands round the part in view
-        frame.fill_rectangle(Point::ORIGIN, Size::new(bw, r.y), dim);
-        frame.fill_rectangle(
-            Point::new(0.0, r.y + r.height),
-            Size::new(bw, bh - r.y - r.height),
-            dim,
-        );
-        frame.fill_rectangle(Point::new(0.0, r.y), Size::new(r.x, r.height), dim);
-        frame.fill_rectangle(
-            Point::new(r.x + r.width, r.y),
-            Size::new(bw - r.x - r.width, r.height),
-            dim,
+        // the picture's rounded face less the part in view (even-odd: the hole stays clear)
+        let veil = Path::new(|b| {
+            b.rounded_rectangle(Point::ORIGIN, bounds.size(), self.1.into());
+            b.rectangle(r.position(), r.size());
+        });
+        frame.fill(
+            &veil,
+            Paint {
+                style: iced::widget::canvas::Style::Solid(dim),
+                rule: fill::Rule::EvenOdd,
+            },
         );
         frame.stroke(
             &Path::rectangle(r.position(), r.size()),

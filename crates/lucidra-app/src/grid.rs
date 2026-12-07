@@ -55,6 +55,8 @@ pub struct Grid {
     pub widths: Vec<f32>,
     pub height: f32,
     pub width: f32,
+    /// Per section: the index of its heading row (the year rail's lookups, O(1)).
+    pub heads: Vec<u32>,
 }
 
 /// The most a justified row may grow past its target (a row of few items).
@@ -76,6 +78,7 @@ impl Grid {
             widths: vec![0.0; n],
             height: 0.0,
             width,
+            heads: Vec::new(),
         };
         let whole = [Section {
             start: 0,
@@ -88,6 +91,7 @@ impl Grid {
         let mut y = 0.0f32;
         for (si, s) in sections.iter().enumerate() {
             if headed {
+                g.heads.push(g.rows.len() as u32);
                 g.rows.push(Row {
                     y,
                     h: m.header,
@@ -163,9 +167,7 @@ impl Grid {
         let mut first = items.start;
         while first < items.end {
             let last = (first + cols).min(items.end);
-            for i in first..last {
-                self.widths[i] = cell;
-            }
+            self.widths[first..last].fill(cell);
             self.rows.push(Row {
                 y,
                 h: cell_h + m.label,
@@ -206,10 +208,8 @@ impl Grid {
 
     /// The top of section `s`'s heading (or its first row).
     pub fn section_y(&self, s: u32) -> Option<f32> {
-        self.rows.iter().find_map(|r| match r.kind {
-            Kind::Header(i) if i == s => Some(r.y),
-            _ => None,
-        })
+        let row = *self.heads.get(s as usize)?;
+        self.rows.get(row as usize).map(|r| r.y)
     }
 }
 

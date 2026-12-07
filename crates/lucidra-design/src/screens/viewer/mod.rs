@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Viewer states (`docs/design/screens.md`, Review PR 1): toolbar, zen, portrait-dark, info,
-//! info-docked, zoom-100, transparent, error, loading, compare-2up, compare-4up, plus the empty
+//! zoom-100, transparent, error, loading, compare-2up, compare-4up, plus the empty
 //! window, the Undo toast after a trash and an ultrawide photo.
 //!
 //! Every state is the same window: the photo on the stage, fitted (letterboxed, never cropped),
@@ -31,7 +31,6 @@ pub fn screens() -> Vec<Screen> {
         Screen::new("viewer", "zen", REVIEW, zen),
         Screen::new("viewer", "portrait-dark", REVIEW, portrait_dark),
         Screen::new("viewer", "info", REVIEW, info_open),
-        Screen::new("viewer", "info-docked", REVIEW, info_docked),
         Screen::new("viewer", "zoom-100", REVIEW, zoom_100),
         Screen::new("viewer", "transparent", REVIEW, transparent),
         Screen::new("viewer", "error", REVIEW, error),
@@ -316,8 +315,9 @@ fn portrait_dark() -> Element<'static, ()> {
     )
 }
 
-/// The info panel for M1 (M4's EXIF), `docked` or over the media.
-fn panel(docked: bool) -> Element<'static, ()> {
+/// The info panel for M1 (M4's EXIF), over the media (the docked mode is gone, owner
+/// 2026-12-07).
+fn panel() -> Element<'static, ()> {
     let exif = |i: usize| mock::M4_EXIF[i];
     let key = |i: usize| t(exif(i).0, exif(i).1);
     let val = |i: usize, mono: bool| info::value(exif(i).2, mono);
@@ -433,16 +433,15 @@ fn panel(docked: bool) -> Element<'static, ()> {
     ];
     info::panel(
         t("Info", "المعلومات"),
-        Action::new(Icon::PanelRight, t("Dock", "تثبيت"), "Shift+I", Some(())).chosen(docked),
         Action::new(Icon::Close, t("Close", "إغلاق"), "Esc", Some(())),
         body,
     )
 }
 
 /// The panel at the window's end edge: below the top bar, `GUTTER` from the end and bottom.
-fn panel_at_end(docked: bool) -> Element<'static, ()> {
+fn panel_at_end() -> Element<'static, ()> {
     let g = settings::GUTTER;
-    container(panel(docked))
+    container(panel())
         .padding(dir::pad(Padding {
             top: v::TOP_BAR,
             right: g,
@@ -466,48 +465,7 @@ fn info_open() -> Element<'static, ()> {
         container(sides()).padding(dir::pad(Padding::ZERO.right(clear))),
         container(top(m1_name(), Some(M2_INDEX))).align_top(Fill),
         bar::bottom(viewer_bar(&b)),
-        panel_at_end(false),
-    ]
-    .width(Fill)
-    .height(Fill)
-    .into()
-}
-
-/// viewer/info-docked: the image refitted beside the docked panel.
-fn info_docked() -> Element<'static, ()> {
-    let room = Size::new(
-        REVIEW.width - info::WIDTH - 2.0 * settings::GUTTER,
-        REVIEW.height,
-    );
-    let mut b = Bar::fitted(fit_percent(M1_PX.width, M1_PX.height, room));
-    b.info_open = true;
-    b.favourite = true;
-    let area = stack![
-        fitted(Stage::Theme, m1(), M1_PX, room, true),
-        sides(),
-        bar::bottom(viewer_bar(&b)),
-    ]
-    .width(Fill)
-    .height(Fill);
-    let g = settings::GUTTER;
-    let row = dir::row(vec![
-        area.into(),
-        container(panel(true))
-            .padding(dir::pad(Padding {
-                top: v::TOP_BAR,
-                right: g,
-                bottom: g,
-                left: g,
-            }))
-            .height(Fill)
-            .into(),
-    ])
-    .width(Fill)
-    .height(Fill);
-    stack![
-        media::stage(Stage::Theme, Space::new()),
-        row,
-        container(top(m1_name(), Some(M2_INDEX))).align_top(Fill),
+        panel_at_end(),
     ]
     .width(Fill)
     .height(Fill)

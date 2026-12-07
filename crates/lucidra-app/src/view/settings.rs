@@ -764,6 +764,16 @@ fn choice_row<'a>(
     )
 }
 
+/// `p` % as the interface size rows write it (Auto's 90–150 in 5 % steps: static text).
+fn percent_label(p: u32) -> &'static str {
+    const LABELS: [&str; 13] = [
+        "90%", "95%", "100%", "105%", "110%", "115%", "120%", "125%", "130%", "135%", "140%",
+        "145%", "150%",
+    ];
+    let i = (p.clamp(90, 150) - 90) / 5;
+    LABELS[i as usize]
+}
+
 /// Choice rows two to a line.
 fn pairs<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     let mut out = column![].spacing(8);
@@ -843,10 +853,31 @@ fn appearance<'a>(
     ])
     .spacing(16)
     .align_y(Center);
+    // (Reduce transparency: the chrome over media keeps its flat fill, no Liquid Glass)
+    let transparency_row = dir::row([
+        column![
+            text::text(CHOICE, s.reduce_transparency),
+            lines(sub(DESC, s.reduce_transparency_d))
+        ]
+        .spacing(2)
+        .width(Fill)
+        .align_x(dir::start())
+        .into(),
+        container(segmented::boolean(
+            s.reduce_transparency,
+            [s.off, s.on],
+            a.reduce_transparency,
+            Message::ReduceTransparency,
+        ))
+        .width(56)
+        .into(),
+    ])
+    .spacing(16)
+    .align_y(Center);
     let motion = section(
         s.sec_motion,
         None,
-        motion_row.into(),
+        column![motion_row, transparency_row].spacing(16).into(),
         mark == Some(Spot::Motion),
     );
     // Density is stored; the kit has no density scope yet (spec §7), so nothing changes size.
@@ -865,7 +896,31 @@ fn appearance<'a>(
         density,
         mark == Some(Spot::Density),
     );
-    vec![mode, themes, language, motion, layout]
+    // Interface size (owner 2026-12-07): Auto (the percent it gives on this screen as its second
+    // line), or a fixed percent. The design has no row for it: a listed difference.
+    use lucidra_core::scale::InterfaceSize;
+    let auto = a.interface_size == InterfaceSize::Auto;
+    let mut sizes = vec![choice_row(
+        s.size_auto,
+        auto.then(|| percent_label(state.ui_percent())),
+        auto,
+        Message::InterfaceSize(InterfaceSize::Auto),
+    )];
+    for p in InterfaceSize::CHOICES {
+        sizes.push(choice_row(
+            percent_label(p),
+            None,
+            a.interface_size == InterfaceSize::Percent(p),
+            Message::InterfaceSize(InterfaceSize::Percent(p)),
+        ));
+    }
+    let size = section(
+        s.interface_size,
+        Some(s.interface_size_d),
+        pairs(sizes),
+        mark == Some(Spot::InterfaceSize),
+    );
+    vec![mode, themes, language, motion, layout, size]
 }
 
 /// Player (AC-AUDIO-8, AC-VIDEO-12): the canvas `SettingsModal-Player`'s Video group (hardware

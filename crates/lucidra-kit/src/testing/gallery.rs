@@ -2056,6 +2056,10 @@ fn floating_toolbar_sheet() {
     const W: f32 = 560.0;
     const H: f32 = 84.0;
     fn viewer(ar: bool, live: bool, on: bool) -> Element<'static, ()> {
+        // (built as the app builds its chrome: in the chrome's dark colours)
+        super::super::media::chrome_dark(move || viewer_bar(ar, live, on))
+    }
+    fn viewer_bar(ar: bool, live: bool, on: bool) -> Element<'static, ()> {
         let l = live.then_some(());
         bar::tray(vec![
             bar::segment(vec![
@@ -2174,6 +2178,75 @@ fn floating_toolbar_sheet() {
     sheet("floating_toolbar", Size::new(W, H), &rows);
 }
 
+/// The one floating widget over media (`chrome`): a bar of two groups parted by a divider, a
+/// round button, a text bar, a panel and a menu, each over a bright photo (the goldens show the
+/// flat fallback: the CPU renderer draws no glass), in the chrome's dark colours in both themes.
+#[test]
+fn chrome_sheet() {
+    use super::super::chrome;
+    use super::super::floating_toolbar::{self as bar, Action};
+    use super::super::icon::Icon;
+    use super::super::media::chrome_dark;
+    use super::mock::{self, Scene};
+    const W: f32 = 420.0;
+    const H: f32 = 84.0;
+    fn photo() -> Element<'static, ()> {
+        super::super::media::cover(mock::handle(Scene::Mountains, 840, 168, 1))
+    }
+    fn over(content: impl FnOnce() -> Element<'static, ()>) -> Element<'static, ()> {
+        iced::widget::stack![photo(), container(chrome_dark(content)).center(Fill)].into()
+    }
+    let rows = vec![
+        row("bar", Act::Rest, |ar| {
+            over(|| {
+                chrome::bar(vec![
+                    vec![
+                        bar::bare(Action::new(Icon::ZoomOut, "", "", Some(()))),
+                        bar::bare(Action::new(Icon::ZoomIn, "", "", Some(()))),
+                    ],
+                    vec![bar::action(Action::new(
+                        Icon::RotateCw,
+                        s(ar, "Rotate", "تدوير"),
+                        "R",
+                        Some(()),
+                    ))],
+                ])
+            })
+        }),
+        row("bar hover", Act::Hover, |ar| {
+            over(|| {
+                chrome::bar(vec![vec![bar::action(Action::new(
+                    Icon::Info,
+                    s(ar, "Info", "المعلومات"),
+                    "I",
+                    Some(()),
+                ))]])
+            })
+        }),
+        row("round", Act::Rest, |_| {
+            over(|| bar::glass(Action::new(Icon::Back.directed(), "", "", Some(()))))
+        }),
+        row("text bar", Act::Rest, |ar| {
+            over(|| {
+                bar::title(
+                    s(ar, "IMG_2041.HEIC", "رحلة العقبة.jpg"),
+                    Some((3, 128)),
+                    200.0,
+                )
+            })
+        }),
+        row("panel", Act::Rest, |ar| {
+            over(|| {
+                chrome::panel(super::super::text::text(
+                    Role::ROW_TITLE,
+                    s(ar, "Resume from 0:12:41?", "متابعة من 0:12:41؟"),
+                ))
+            })
+        }),
+    ];
+    sheet("chrome", Size::new(W, H), &rows);
+}
+
 /// The info panel's parts (`info_panel`): name and rating (filled stars), key / value sections,
 /// tags, the histogram and its loading block, and the whole panel.
 #[test]
@@ -2243,7 +2316,6 @@ fn info_panel_sheet() {
         row("panel", Act::Rest, |ar| {
             container(info::panel(
                 s(ar, "Info", "المعلومات"),
-                Action::new(Icon::PanelRight, "Dock", "Shift+I", Some(())),
                 Action::new(Icon::Close, "Close", "Esc", Some(())),
                 vec![info::histogram(Some(hist()))],
             ))

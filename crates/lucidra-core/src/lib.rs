@@ -3,6 +3,7 @@
 
 pub mod paths;
 pub mod placement;
+pub mod scale;
 pub mod settings;
 
 /// The application's name as shown to users.

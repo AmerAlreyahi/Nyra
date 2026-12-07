@@ -28,6 +28,7 @@ pub enum Spot {
     Language,
     Motion,
     Density,
+    InterfaceSize,
     /// The Sources page's servers, by their order there.
     Server(u8),
     /// Player › Video's and Audio's rows.
@@ -56,7 +57,8 @@ impl Spot {
             Spot::Themes => 0.2,
             Spot::Language => 0.72,
             Spot::Motion => 0.86,
-            Spot::Density => 1.0,
+            Spot::Density => 0.95,
+            Spot::InterfaceSize => 1.0,
         }
     }
 }
@@ -93,7 +95,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 25] = [
+pub static INDEX: [Entry; 27] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -141,6 +143,20 @@ pub static INDEX: [Entry; 25] = [
         |s| s.density,
         |s| s.density_d,
         |s| s.kw_density,
+    ),
+    row(
+        P::Appearance,
+        Spot::Motion,
+        |s| s.reduce_transparency,
+        |s| s.reduce_transparency_d,
+        |s| s.kw_transparency,
+    ),
+    row(
+        P::Appearance,
+        Spot::InterfaceSize,
+        |s| s.interface_size,
+        |s| s.interface_size_d,
+        |s| s.kw_interface_size,
     ),
     row(
         P::Library,

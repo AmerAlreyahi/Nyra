@@ -27,6 +27,7 @@
 //! .unwrap();
 //! ```
 pub mod golden;
+pub mod gpu;
 pub mod mock;
 pub mod shot;
 
