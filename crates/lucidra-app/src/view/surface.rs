@@ -53,7 +53,14 @@ impl<Message> shader::Program<Message> for Surface {
     type State = ();
     type Primitive = Primitive;
 
-    fn draw(&self, _: &(), _: mouse::Cursor, _: Rectangle) -> Primitive {
+    fn draw(&self, _: &(), _: mouse::Cursor, bounds: Rectangle) -> Primitive {
+        // what the chrome's glass frosts: the film, letterboxed into these bounds (drawn first)
+        lucidra_kit::glass::behind(lucidra_kit::glass::Backdrop {
+            source: lucidra_kit::glass::Source::Video,
+            at: bounds,
+            turns: 0,
+            stage: lucidra_kit::tokens::media::STAGE_VIDEO,
+        });
         // only "at least two" matters: stop counting there (no overflow, no CAS loop; the
         // newest std deprecates `fetch_update`, and `try_update` is past our MSRV 1.88)
         if DRAWS.load(Ordering::Relaxed) < 2 {
@@ -316,6 +323,11 @@ impl shader::Primitive for Primitive {
                         depth_or_array_layers: 1,
                     },
                 );
+                // the chrome's glass composes this frame behind itself (its own pass, later)
+                let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+                lucidra_kit::glass::gpu::publish_video(&view, (frame.width, frame.height));
+            } else {
+                lucidra_kit::glass::gpu::forget_video();
             }
         }
         if pipeline.size.0 > 0 {

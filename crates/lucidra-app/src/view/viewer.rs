@@ -3,7 +3,7 @@
 //! drawn by `crates/lucidra-design/src/screens/viewer`): the photo on the stage, fitted or zoomed
 //! (`photo::Photo`), and the floating chrome over it — the top bar (back, the title pill, the
 //! caption buttons), the previous / next edge buttons and the toolbar, with both scrims — plus the
-//! zoom menu, the minimap, the info panel (over the media or docked), the loading placeholder, the
+//! zoom menu, the minimap, the info panel (over the media), the loading placeholder, the
 //! error card and the empty state. Pure: a function of `State`.
 use iced::widget::{Space, column, container, mouse_area, stack};
 use iced::{Element, Fill, Length, Padding, Rectangle, Size};
@@ -16,8 +16,8 @@ use lucidra_kit::info_panel::{self as info};
 use lucidra_kit::media::{self, Stage};
 use lucidra_kit::option_list;
 use lucidra_kit::themes::c;
-use lucidra_kit::tokens::{settings as layout, viewer as v, widget_e};
-use lucidra_kit::{dir, focus};
+use lucidra_kit::tokens::{viewer as v, widget_e};
+use lucidra_kit::{chrome, dir, focus, glass};
 use lucidra_media::image::Error;
 
 use super::photo::Photo;
@@ -48,11 +48,9 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         true => Stage::Checker,
         false => Stage::Theme,
     };
-    let docked = settings.info && settings.docked && !vw.files.is_empty();
-    // (the window's edge to the panel's far side: the edge button keeps its own inset from there,
-    // as in the design: 16 px clear of the panel, review nit)
-    let panel_room = info::WIDTH + layout::GUTTER;
-    // the photo's area as its stage widget last reported it (beside a docked panel: narrower)
+    // (the window's edge to the panel's far side: the edge button keeps its own inset from there)
+    let panel_room = info::WIDTH + v::EDGE;
+    // the photo's area as its stage widget last reported it
     let area = vw.viewport;
     let mut layers: Vec<Element<'a, Message>> = vec![media::stage(stage_kind, Space::new())];
     if vw.files.is_empty() {
@@ -90,6 +88,8 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                     scale: vw.scale,
                     sharp: level.stage == Level::Full && z >= 2.0,
                     hide_pointer: !chrome && !vw.over,
+                    backdrop: slot.backdrop().cloned(),
+                    stage: media::stage_colour(stage_kind),
                 }
                 .into(),
             );
@@ -123,7 +123,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let several = vw.files.len() > 1;
     if chrome && several {
         let sides = sides(state, s);
-        area_layers.push(match settings.info && !docked {
+        area_layers.push(match settings.info {
             // the next button moves clear of the panel over the media
             true => container(sides)
                 .padding(dir::pad(Padding::ZERO.right(panel_room)))
@@ -137,30 +137,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             area_layers.push(map);
         }
     }
-    let area_stack: Element<'a, Message> = stack(area_layers).width(Fill).height(Fill).into();
-    match docked {
-        true => {
-            let g = layout::GUTTER;
-            layers.push(
-                dir::row(vec![
-                    area_stack,
-                    container(panel(state, s, true))
-                        .padding(dir::pad(Padding {
-                            top: v::TOP_BAR,
-                            right: g,
-                            bottom: g,
-                            left: g,
-                        }))
-                        .height(Fill)
-                        .into(),
-                ])
-                .width(Fill)
-                .height(Fill)
-                .into(),
-            );
-        }
-        false => layers.push(area_stack),
-    }
+    layers.push(stack(area_layers).width(Fill).height(Fill).into());
     if chrome {
         let name = vw
             .current()
@@ -174,10 +151,11 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 .into(),
         );
     }
-    if settings.info && !docked {
+    if settings.info {
         layers.push(panel_at_end(state, s));
     }
-    focus::scope(stack(layers).width(Fill).height(Fill))
+    // (one frame of glass per draw: the photo registers what lies behind the chrome)
+    glass::scope(focus::scope(stack(layers).width(Fill).height(Fill)))
 }
 
 impl Photo {
@@ -191,6 +169,8 @@ impl Photo {
             scale: 1.0,
             sharp: false,
             hide_pointer: false,
+            backdrop: None,
+            stage: iced::Color::TRANSPARENT,
         }
     }
 }
@@ -231,14 +211,15 @@ fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let turn = vw.turn();
     bar::tray(vec![
         bar::segment(vec![
-            bar::action(Action::new(
+            // (no tooltips on zoom ±: everyone knows them, owner 2026-12-07)
+            bar::bare(Action::new(
                 Icon::ZoomOut,
                 s.v_zoom_out,
                 "−",
                 when(Msg::ZoomOut),
             )),
             bar::readout(readout, s.v_zoom, when(Msg::Menu)),
-            bar::action(Action::new(
+            bar::bare(Action::new(
                 Icon::ZoomIn,
                 s.v_zoom_in,
                 "+",
@@ -307,7 +288,7 @@ fn zoom_menu<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
     let z = vw.zoom().unwrap_or(1.0);
     let is = |m: zoom::Mode| vw.view.mode == m;
     let near = |t: f32| matches!(vw.view.mode, zoom::Mode::Scale(_)) && (z - t).abs() < 1e-3;
-    option_list::floating_menu_width(
+    chrome::menu(
         MENU_W,
         vec![
             option_list::floating_item(
@@ -473,12 +454,11 @@ fn error<'a>(e: &Error, s: &'static Strings) -> Element<'a, Message> {
 
 /// The info panel at the window's end edge, over the media.
 fn panel_at_end<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    let g = layout::GUTTER;
-    container(panel(state, s, false))
+    container(panel(state, s))
         .padding(dir::pad(Padding {
             top: v::TOP_BAR,
-            right: g,
-            bottom: g,
+            right: v::EDGE,
+            bottom: v::EDGE,
             left: 0.0,
         }))
         .width(Fill)
@@ -489,7 +469,7 @@ fn panel_at_end<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
 
 /// The info panel (design `viewer/info`): the name, the histogram, File, Camera, Location; rows
 /// that are not known are left out, and sections with no row.
-fn panel<'a>(state: &'a State, s: &'static Strings, docked: bool) -> Element<'a, Message> {
+fn panel<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let vw = &state.viewer;
     let slot = vw.slot();
     let name = vw
@@ -546,12 +526,9 @@ fn panel<'a>(state: &'a State, s: &'static Strings, docked: bool) -> Element<'a,
             vec![info::row(s.v_coordinates, info::value(g, true))],
         ));
     }
-    info::panel(
-        s.v_info,
-        Action::new(Icon::PanelRight, s.v_dock, "Shift+I", Some(vm(Msg::Dock))).chosen(docked),
-        Action::new(Icon::Close, s.close, "Esc", Some(vm(Msg::CloseInfo))),
-        body,
-    )
+    // (over the media only: its docked mode is gone, owner 2026-12-07)
+    let close = Action::new(Icon::Close, s.close, "Esc", Some(vm(Msg::CloseInfo)));
+    info::over_media(s.v_info, close, body)
 }
 
 /// `3.1 MB` (decimal megabytes, one decimal; kilobytes below 1 MB).

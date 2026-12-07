@@ -16,7 +16,7 @@ use lucidra_kit::media::{self, Stage};
 use lucidra_kit::scrubber::{Hover, Scrubber, timecode};
 use lucidra_kit::themes::c;
 use lucidra_kit::tokens::{Role, media as m, size};
-use lucidra_kit::{button, dir, keycap, modal, option_list, slider, text};
+use lucidra_kit::{button, chrome, dir, glass, keycap, modal, option_list, slider, text};
 use lucidra_player::TrackKind;
 
 use super::surface::Surface;
@@ -27,13 +27,14 @@ use crate::video::{Failure, Menu, Msg, SPEEDS, Video};
 /// Controls card: width = window − 2 × 24, at most 1200; 16 above the bottom edge.
 const CARD_MAX: f32 = 1200.0;
 const CARD_SIDE: f32 = 24.0;
-const EDGE: f32 = 16.0;
+/// From the window's bottom edge: the chrome's one inset (`viewer::EDGE`, 2026-12-07).
+const EDGE: f32 = lucidra_kit::tokens::viewer::EDGE;
 /// Card padding [top, side, bottom] and its rows (32 scrubber, 56 transport): 96 tall.
 const PAD: [f32; 3] = [8.0, 16.0, 0.0];
 const TRANSPORT_H: f32 = 56.0;
 const CARD_H: f32 = 96.0;
-/// Room a menu leaves over itself: the top bar (56) and a gap (design `player`).
-const TOP_ROOM: f32 = 56.0 + MENU_GAP;
+/// Room a menu leaves over itself: the top bar and a gap (design `player`).
+const TOP_ROOM: f32 = lucidra_kit::tokens::viewer::TOP_BAR + MENU_GAP;
 /// Between the buttons of a cluster.
 const GAP: f32 = 2.0;
 /// The volume slider beside its button.
@@ -58,7 +59,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let cpu = super::surface::cpu_renderer();
     let picture: Element<'a, Message> = match (&v.still, &v.frames) {
         // goldens: the still, letterboxed like the surface
-        (Some(handle), _) => media::contain(handle.clone()),
+        (Some(handle), _) => glass::contained(handle.clone(), m::STAGE_VIDEO),
         // the CPU renderer has no shader: the newest frame as an image (breaker 5); the surface
         // stays under it (it draws nothing there, but a GPU that shows up later is noticed)
         (None, Some(frames)) if cpu && v.failure.is_none() => stack![
@@ -108,7 +109,8 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     } else if v.resume_shown() {
         layers = layers.push(container(resume(state, s)).center(Fill));
     }
-    layers.into()
+    // (one frame of glass per draw: the video surface registers what lies behind the chrome)
+    glass::scope(layers)
 }
 
 /// The top bar: back at the start, the window buttons at the end, on glass (no text on the
@@ -328,15 +330,17 @@ fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, 
         .height(TRANSPORT_H)
         .width(Fill);
         let body = column![scrubber(v).full(), row].width(Fill);
-        media::card(body)
-            .padding(Padding {
-                top: PAD[0],
-                right: PAD[1],
-                bottom: PAD[2],
-                left: PAD[1],
-            })
-            .width(Fill)
-            .into()
+        // the controls card: the one chrome surface (glass), the card's own padding kept
+        chrome::surface(
+            container(body)
+                .padding(Padding {
+                    top: PAD[0],
+                    right: PAD[1],
+                    bottom: PAD[2],
+                    left: PAD[1],
+                })
+                .width(Fill),
+        )
     });
     mouse_area(card)
         .on_enter(vm(Msg::Over(true)))
@@ -486,7 +490,7 @@ fn menu_layer<'a>(
     // a long list scrolls under the top bar (breaker 6: 18+ subtitle tracks ran off the window)
     let room = window.height - (EDGE + CARD_H + MENU_GAP) - TOP_ROOM;
     let list = media::chrome_dark(|| {
-        option_list::floating_menu_scrolling(
+        chrome::menu_scrolling(
             lucidra_kit::tokens::widget_e::MENU_W,
             room.max(120.0),
             rows(),
@@ -568,7 +572,7 @@ fn resume<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             .width(Fill)
             .into(),
         };
-        media::card(
+        chrome::surface(
             column![
                 container(column![words, buttons].spacing(14)).padding([16, 16]),
                 container(countdown).padding(Padding {
@@ -580,7 +584,6 @@ fn resume<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             ]
             .width(RESUME_W),
         )
-        .into()
     });
     mouse_area(card)
         .on_enter(vm(Msg::Over(true)))
@@ -598,26 +601,27 @@ fn error<'a>(f: &Failure, v: &Video, s: &'static Strings) -> Element<'a, Message
     };
     let open = v.details;
     media::chrome_dark(move || {
-        media::card(error_card(ErrorCard {
-            headline: s.p_cant_play.into(),
-            hint: hint.into(),
-            detail,
-            width: ERROR_W,
-            open,
-            on_details: vm(Msg::Details),
-            // ponytail: "Open with system player" waits for a per-OS Open-with chooser (out of
-            // scope 7: the default player may be Lucidra itself)
-            fix: None,
-            retry: Some(vm(Msg::Retry)),
-            words: Words {
-                show: s.show_details,
-                hide: s.hide_details,
-                retry: s.p_retry,
-            },
-        }))
-        .padding(6)
-        .width(ERROR_W + 12.0)
-        .into()
+        chrome::surface(
+            container(error_card(ErrorCard {
+                headline: s.p_cant_play.into(),
+                hint: hint.into(),
+                detail,
+                width: ERROR_W,
+                open,
+                on_details: vm(Msg::Details),
+                // ponytail: "Open with system player" waits for a per-OS Open-with chooser (out of
+                // scope 7: the default player may be Lucidra itself)
+                fix: None,
+                retry: Some(vm(Msg::Retry)),
+                words: Words {
+                    show: s.show_details,
+                    hide: s.hide_details,
+                    retry: s.p_retry,
+                },
+            }))
+            .padding(6)
+            .width(ERROR_W + 12.0),
+        )
     })
 }
 
