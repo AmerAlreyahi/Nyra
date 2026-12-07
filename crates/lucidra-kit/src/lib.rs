@@ -75,6 +75,17 @@ pub mod wrap;
 #[cfg(feature = "testing")]
 pub mod testing;
 
+/// The GPU renderer blends translucent colours in sRGB, as the design, the tiny-skia goldens and
+/// OpenCircle do: iced's `web-colors` feature is on (kit `Cargo.toml`; ADR 0001 amendment
+/// 2026-12-07). Without it wgpu blends in linear light and every token with alpha draws 2.5-3x
+/// too strong on dark surfaces (`docs/design/research/2026-12-07-why-ms-photos-looks-better.md`
+/// §2.1). The CPU goldens cannot see this, so the build itself refuses to go on without it.
+pub const SRGB_BLENDING: bool = !iced::advanced::graphics::color::GAMMA_CORRECTION;
+const _: () = assert!(
+    SRGB_BLENDING,
+    "iced's `web-colors` feature is off: translucent colours would blend in linear light"
+);
+
 #[cfg(test)]
 mod tests {
     use super::themes::{self, Colours, DAYLIGHT, Mode, SAPPHIRE, THEMES};
@@ -102,6 +113,14 @@ mod tests {
             ("card_selected", c.card_selected),
             ("keycap", c.keycap),
         ]
+    }
+
+    /// AC-POLISH-1: the GPU renderer blends translucent colours in sRGB (`web-colors` on), as the
+    /// goldens and the design; the build also refuses to compile without it (`SRGB_BLENDING`).
+    #[test]
+    fn ac_polish_1_gpu_blends_in_srgb() {
+        assert!(super::SRGB_BLENDING);
+        assert!(!iced::advanced::graphics::color::GAMMA_CORRECTION);
     }
 
     /// An Accent button's text reads on its fill in every theme (4.5:1):
