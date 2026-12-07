@@ -11,7 +11,10 @@ lucidra-core = { path = "../lucidra-core" }
 
 # Win32 (console attach, monitor work areas, the snap-layout hit test, the video's sleep hold): the
 # windows-sys winit already builds (0.52, the same features plus `Win32_System_Console` and
-# `Win32_System_Power`, a few declarations). No new crate, no size impact.
+# `Win32_System_Power`, a few declarations; `Win32_UI_Shell` and `Win32_System_Com`
+# for ShellExecuteW and COM: "Open with" and "Show in folder" (SHOpenFolderAndSelectItems, declared
+# from shell32 in reveal.rs) without a
+# command line). No new crate, no size impact.
 # MIT OR Apache-2.0.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.52", default-features = false, features = [
@@ -20,6 +23,8 @@ windows-sys = { version = "0.52", default-features = false, features = [
     "Win32_System_Console",
     "Win32_System_Power",
     "Win32_UI_HiDpi",
+    "Win32_System_Com",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
