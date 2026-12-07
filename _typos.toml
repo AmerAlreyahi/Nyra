@@ -25,6 +25,8 @@ extend-ignore-re = [
 ]
 
 [default.extend-words]
+# ISO-BMFF (MP4) box types: `trak` (a track), read by lucidra-library's mp4.rs
+trak = "trak"
 # Win32 TrackMouseEvent flags (TME_LEAVE, TME_NONCLIENT)
 TME = "TME"
 # "PNGs" splits into PN + Gs
