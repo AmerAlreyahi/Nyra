@@ -31,7 +31,7 @@ impl Meta {
         }
     }
 
-    fn from_exif(e: &Exif) -> Meta {
+    pub fn from_exif(e: &Exif) -> Meta {
         let text = |tag: Tag| -> Option<String> {
             let f = e.get_field(tag, In::PRIMARY)?;
             match &f.value {

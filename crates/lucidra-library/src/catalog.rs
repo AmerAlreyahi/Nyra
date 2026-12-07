@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The catalog as the views see it (AC-LIB-10, AC-LIB-11): every item in memory in a compact form
+//! (≈ 70 B + its name), its folder tree, and the Timeline order — loaded by one query on a reader
+//! thread and handed to the UI as an `Arc` (the UI never queries SQLite). Paths are rebuilt from
+//! the folder tree (a name per item, a name per folder), not stored whole.
+use std::collections::HashMap;
+use std::ffi::{OsStr, OsString};
+use std::path::{Component, Path, PathBuf};
+
+use rusqlite::Connection;
+
+use crate::db::{self, Root};
+use crate::ident::{self, Id};
+use crate::kind::Kind;
+use crate::pathbytes;
+
+/// One indexed file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub id: Id,
+    pub kind: Kind,
+    /// Its folder (an index into [`Catalog::dirs`]).
+    pub dir: u32,
+    pub name: Box<OsStr>,
+    pub size: u64,
+    /// The shown size (0 × 0 when unknown).
+    pub width: u32,
+    pub height: u32,
+    /// When it was taken (wall-clock seconds from EXIF), else its modified time (UTC seconds).
+    pub date: i64,
+    pub duration_ms: u32,
+}
+
+impl Item {
+    /// Width over height (1 when the size is unknown: a square tile).
+    pub fn aspect(&self) -> f32 {
+        match (self.width, self.height) {
+            (w, h) if w > 0 && h > 0 => w as f32 / h as f32,
+            _ => 1.0,
+        }
+    }
+}
+
+/// A folder: a root's own folder (no parent) or one inside it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dir {
+    /// The root (an index into [`Catalog::roots`]).
+    pub root: u32,
+    pub parent: Option<u32>,
+    /// Its name (a root's folder: empty).
+    pub name: OsString,
+    /// Subfolders, by name (natural order).
+    pub children: Vec<u32>,
+    /// Its own items, newest first.
+    pub items: Vec<u32>,
+    /// Items in it and below.
+    pub total: u32,
+    /// Bytes of its own items.
+    pub bytes: u64,
+}
+
+/// Everything the views draw.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Catalog {
+    pub roots: Vec<Root>,
+    /// Per root: its folder (an index into `dirs`).
+    pub root_dirs: Vec<u32>,
+    pub dirs: Vec<Dir>,
+    pub items: Vec<Item>,
+    /// Photos and videos, newest first (the Timeline).
+    pub timeline: Vec<u32>,
+    pub images: u32,
+    pub videos: u32,
+    pub audio: u32,
+}
+
+impl Catalog {
+    /// The full path of `item` (its root's path, its folders, its name).
+    pub fn path(&self, item: u32) -> Option<PathBuf> {
+        let it = self.items.get(item as usize)?;
+        let mut path = self.dir_path(it.dir)?;
+        path.push(&*it.name);
+        Some(path)
+    }
+
+    /// The full path of folder `dir`.
+    pub fn dir_path(&self, dir: u32) -> Option<PathBuf> {
+        let mut names = Vec::new();
+        let mut at = self.dirs.get(dir as usize)?;
+        while let Some(p) = at.parent {
+            names.push(&at.name);
+            at = self.dirs.get(p as usize)?;
+        }
+        let mut path = self.roots.get(at.root as usize)?.path.clone();
+        path.extend(names.into_iter().rev());
+        Some(path)
+    }
+
+    /// The folders from the root's down to `dir` (a breadcrumb).
+    pub fn trail(&self, dir: u32) -> Vec<u32> {
+        let mut out = vec![dir];
+        let mut at = dir;
+        while let Some(p) = self.dirs.get(at as usize).and_then(|d| d.parent) {
+            out.push(p);
+            at = p;
+        }
+        out.reverse();
+        out
+    }
+}
+
+/// Loads the catalog from `conn` (a reader). Blocking: the reader thread calls it.
+pub fn load(conn: &Connection) -> rusqlite::Result<Catalog> {
+    let roots = db::roots(conn)?;
+    let root_index: HashMap<i64, u32> = roots
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (r.id, i as u32))
+        .collect();
+    let mut cat = Catalog {
+        roots,
+        ..Catalog::default()
+    };
+    for (i, _) in cat.roots.iter().enumerate() {
+        cat.root_dirs.push(cat.dirs.len() as u32);
+        cat.dirs.push(Dir {
+            root: i as u32,
+            parent: None,
+            name: OsString::new(),
+            children: Vec::new(),
+            items: Vec::new(),
+            total: 0,
+            bytes: 0,
+        });
+    }
+    let mut child: HashMap<(u32, OsString), u32> = HashMap::new();
+    let mut st = conn.prepare(
+        "SELECT p.root_id, p.rel_path, p.size, p.mtime, a.id, a.kind, a.width, a.height, \
+         a.taken_at, a.duration_ms FROM asset_paths p JOIN assets a ON a.id = p.asset_id",
+    )?;
+    let mut rows = st.query([])?;
+    while let Some(r) = rows.next()? {
+        let Some(&root) = root_index.get(&r.get::<_, i64>(0)?) else {
+            continue;
+        };
+        let rel = pathbytes::from_bytes(r.get_ref(1)?.as_blob()?);
+        let Some(name) = rel.file_name().map(Box::<OsStr>::from) else {
+            continue;
+        };
+        let Some(kind) = Kind::of_str(r.get_ref(5)?.as_str()?) else {
+            continue;
+        };
+        let Some(id) = ident::parse(r.get_ref(4)?.as_str()?) else {
+            continue;
+        };
+        // the folder chain under the root, made as it is first met
+        let mut dir = cat.root_dirs[root as usize];
+        for c in rel.parent().map(Path::components).into_iter().flatten() {
+            let Component::Normal(part) = c else { continue };
+            let key = (dir, part.to_os_string());
+            dir = match child.get(&key) {
+                Some(&d) => d,
+                None => {
+                    let d = cat.dirs.len() as u32;
+                    cat.dirs.push(Dir {
+                        root,
+                        parent: Some(dir),
+                        name: key.1.clone(),
+                        children: Vec::new(),
+                        items: Vec::new(),
+                        total: 0,
+                        bytes: 0,
+                    });
+                    cat.dirs[dir as usize].children.push(d);
+                    child.insert(key, d);
+                    d
+                }
+            };
+        }
+        let mtime_s = r.get::<_, i64>(3)?.div_euclid(1000);
+        let size = r.get::<_, i64>(2)?.max(0) as u64;
+        let item = Item {
+            id,
+            kind,
+            dir,
+            name,
+            size,
+            width: r.get::<_, Option<u32>>(6)?.unwrap_or(0),
+            height: r.get::<_, Option<u32>>(7)?.unwrap_or(0),
+            date: r.get::<_, Option<i64>>(8)?.unwrap_or(mtime_s),
+            duration_ms: r
+                .get::<_, Option<i64>>(9)?
+                .map_or(0, |d| d.clamp(0, i64::from(u32::MAX)) as u32),
+        };
+        match kind {
+            Kind::Image => cat.images += 1,
+            Kind::Video => cat.videos += 1,
+            Kind::Audio => cat.audio += 1,
+        }
+        let i = cat.items.len() as u32;
+        let d = &mut cat.dirs[dir as usize];
+        d.items.push(i);
+        d.bytes += size;
+        cat.items.push(item);
+    }
+    finish(&mut cat);
+    Ok(cat)
+}
+
+/// Orders the lists and counts the totals.
+fn finish(cat: &mut Catalog) {
+    let items = &cat.items;
+    let newest_first = |a: &u32, b: &u32| {
+        let (x, y) = (&items[*a as usize], &items[*b as usize]);
+        y.date.cmp(&x.date).then_with(|| x.name.cmp(&y.name))
+    };
+    let mut timeline: Vec<u32> = (0..items.len() as u32)
+        .filter(|&i| items[i as usize].kind != Kind::Audio)
+        .collect();
+    timeline.sort_unstable_by(newest_first);
+    cat.timeline = timeline;
+    for d in &mut cat.dirs {
+        d.items.sort_unstable_by(newest_first);
+    }
+    let names: Vec<OsString> = cat.dirs.iter().map(|d| d.name.clone()).collect();
+    for d in &mut cat.dirs {
+        d.children.sort_by(|a, b| {
+            lucidra_media::image::natural::cmp(
+                &names[*a as usize].to_string_lossy(),
+                &names[*b as usize].to_string_lossy(),
+            )
+        });
+    }
+    // totals bottom up (children always come after their parent)
+    for i in (0..cat.dirs.len()).rev() {
+        let own = cat.dirs[i].items.len() as u32;
+        let total = own + cat.dirs[i].total;
+        cat.dirs[i].total = total;
+        if let Some(p) = cat.dirs[i].parent {
+            cat.dirs[p as usize].total += total;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::{Facts, Row};
+
+    fn put(root: i64, rel: &str, id: u8, kind: Kind, taken: Option<i64>) -> Row {
+        Row::Put {
+            root,
+            rel: rel.into(),
+            mtime: 1_000_000,
+            facts: Box::new(Facts {
+                id: [id; 32],
+                kind,
+                ext: "x".into(),
+                size: 100,
+                width: Some(30),
+                height: Some(20),
+                orientation: None,
+                duration_ms: Some(4200),
+                taken_at: taken,
+                modified_at: 1_000_000,
+                camera: None,
+                title: None,
+                artist: None,
+                album: None,
+                track_no: None,
+                year: None,
+                audio_codec: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn ac_lib_10_the_catalog_has_the_tree_the_timeline_and_paths() {
+        let dir = std::env::temp_dir().join(format!("lucidra-cat-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (mut w, _) = db::open(&dir).unwrap();
+        let r = w.add_root(Path::new("/pics")).unwrap().unwrap();
+        w.apply(
+            &[
+                put(r.id, "a.jpg", 1, Kind::Image, Some(300)),
+                put(r.id, "2026/Wadi Rum/b.jpg", 2, Kind::Image, Some(500)),
+                put(r.id, "2026/Wadi Rum/c.mp4", 3, Kind::Video, None),
+                put(r.id, "2026/Amman/d.jpg", 4, Kind::Image, Some(400)),
+                put(r.id, "music/e.flac", 5, Kind::Audio, None),
+            ],
+            1,
+        )
+        .unwrap();
+        let cat = load(&db::open_reader(&dir).unwrap()).unwrap();
+        assert_eq!((cat.images, cat.videos, cat.audio), (3, 1, 1));
+        let names: Vec<_> = cat
+            .timeline
+            .iter()
+            .map(|&i| cat.items[i as usize].name.to_str().unwrap())
+            .collect();
+        // c.mp4 has no taken date: its mtime (1000 s) is the newest
+        assert_eq!(names, ["c.mp4", "b.jpg", "d.jpg", "a.jpg"]);
+        let root = &cat.dirs[cat.root_dirs[0] as usize];
+        assert_eq!(root.total, 5);
+        let kids: Vec<_> = root
+            .children
+            .iter()
+            .map(|&d| cat.dirs[d as usize].name.to_str().unwrap())
+            .collect();
+        assert_eq!(kids, ["2026", "music"]);
+        let b = cat.items.iter().position(|i| &*i.name == "b.jpg").unwrap() as u32;
+        assert_eq!(cat.path(b).unwrap(), Path::new("/pics/2026/Wadi Rum/b.jpg"));
+        let trail = cat.trail(cat.items[b as usize].dir);
+        assert_eq!(trail.len(), 3);
+        assert_eq!(cat.dirs[trail[1] as usize].total, 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -1,2 +1,607 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! lucidra-library. Skeleton only: see PLAN.md §3 for what lives here.
+//! lucidra-library (PLAN.md §3, §6; docs/specs/library-1.md; ADR 0013): the catalog database,
+//! the indexer and the thumbnail cache. The app talks to a [`Library`]: commands in, [`Event`]s
+//! out; it never touches SQLite. Threads (ADR 0013 §6): `lucidra-db` owns the one write
+//! connection and runs the commands; `lucidra-db-read` loads catalogs on its own read-only
+//! connection; a scan runs on `lucidra-index-N` walk threads, each with a reader for the
+//! incremental check. Nothing here runs on the UI thread and nothing polls: every thread sleeps on
+//! a channel when there is no work.
+pub mod catalog;
+pub mod db;
+pub mod ident;
+pub mod index;
+pub mod kind;
+pub mod mp4;
+pub mod pathbytes;
+pub mod probe;
+pub mod thumbs;
+pub mod walk;
+
+use std::collections::{HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub use catalog::{Catalog, Dir, Item};
+pub use kind::Kind;
+
+/// What the library is told.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Cmd {
+    /// Adds a folder (the user picked it) and scans it.
+    AddRoot(PathBuf),
+    /// Removes a root by id (its entries leave the catalog; its files are never touched).
+    RemoveRoot(i64),
+    /// Scans one root again, or every root (`None`).
+    Rescan(Option<i64>),
+    /// Settings › Library › Scanning changed (applies from the next scan).
+    SkipHidden(bool),
+    /// Stops a running scan (the rows written so far stay).
+    Cancel,
+}
+
+/// Why a folder was not added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// It is not a folder (or is gone).
+    NotAFolder(PathBuf),
+    /// It is already a library folder.
+    Duplicate(PathBuf),
+    /// It is inside a library folder, or holds one (the other one is given).
+    Nested { path: PathBuf, other: PathBuf },
+    /// The database said no (its words).
+    Failed(String),
+}
+
+/// A root's state for the views.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RootState {
+    /// Reachable; `scanning` while its scan runs.
+    Online,
+    /// The folder is not there (an unplugged drive, an unmounted share): its entries are kept
+    /// and shown dimmed; no scan touches them.
+    Offline,
+    /// Waiting for its turn to be scanned.
+    Queued,
+    Scanning,
+}
+
+/// A scan's progress (the title bar's line, Settings' root rows).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Progress {
+    pub root: i64,
+    /// Roots in this round of scans and how many are done (`Indexing 2 of 3 folders`).
+    pub of: usize,
+    pub done_roots: usize,
+    /// Media files found so far and checked so far in this root.
+    pub found: u64,
+    pub done: u64,
+    /// The walk has listed every folder (`found` is final).
+    pub walked: bool,
+}
+
+impl Progress {
+    /// The share done (0–1) of this root: checked over found; 0 while nothing is found.
+    pub fn share(&self) -> f32 {
+        match self.found {
+            0 => 0.0,
+            n => (self.done as f32 / n as f32).min(1.0),
+        }
+    }
+}
+
+/// What the library tells the app.
+#[derive(Debug, Clone)]
+pub enum Event {
+    /// The catalog opened: `Ok(Some(path))` when a damaged catalog was moved to `path` and a new
+    /// one made; `Err` when it could not open (its words): the library is off for this run.
+    Opened(Result<Option<PathBuf>, String>),
+    /// A new catalog to show.
+    Catalog(Arc<Catalog>),
+    /// Root states by root id (on every change).
+    Roots(Vec<(i64, RootState)>),
+    Progress(Progress),
+    /// Every queued scan is done (or cancelled): the title bar's line goes.
+    Idle,
+    Refused(Refusal),
+}
+
+/// How the library works (Settings).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Options {
+    pub skip_hidden: bool,
+    /// Walk threads per scan.
+    pub threads: usize,
+    /// Scan every root when the library starts (the incremental rescan on start, PLAN Phase 3).
+    pub scan_on_start: bool,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options {
+            skip_hidden: true,
+            threads: std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(2)
+                .clamp(2, 8),
+            scan_on_start: true,
+        }
+    }
+}
+
+/// Rows written per transaction at most (PLAN Phase 3: "batched transactions, e.g. 500 rows").
+pub const BATCH: usize = 500;
+/// The least time between two catalog loads while a scan writes (the views refresh about once a
+/// second while indexing; the last load comes when the scan ends).
+pub const RELOAD_EVERY: Duration = Duration::from_millis(1000);
+
+enum Msg {
+    Cmd(Cmd),
+    Rows {
+        stamp: i64,
+        rows: Vec<db::Row>,
+    },
+    Done {
+        root: i64,
+        stamp: i64,
+        complete: bool,
+    },
+    Shutdown,
+}
+
+/// The app's handle. Dropping it stops a running scan and ends the threads (they finish the
+/// transaction in hand; nothing waits on the UI thread).
+pub struct Library {
+    tx: Sender<Msg>,
+    cancel: Arc<Mutex<Arc<AtomicBool>>>,
+}
+
+impl Library {
+    /// Starts the library on `data` (the catalog's folder). `events` is called from library
+    /// threads (it should only queue the event for the UI).
+    pub fn start(
+        data: PathBuf,
+        options: Options,
+        events: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Library {
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(Mutex::new(Arc::new(AtomicBool::new(false))));
+        let events: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(events);
+        let core = Core {
+            data,
+            options,
+            events,
+            tx: tx.clone(),
+            cancel: cancel.clone(),
+        };
+        let _ = std::thread::Builder::new()
+            .name("lucidra-db".into())
+            .spawn(move || core.run(rx));
+        Library { tx, cancel }
+    }
+
+    pub fn send(&self, cmd: Cmd) {
+        if cmd == Cmd::Cancel {
+            lock(&self.cancel).store(true, Ordering::Relaxed);
+        }
+        let _ = self.tx.send(Msg::Cmd(cmd));
+    }
+}
+
+impl Drop for Library {
+    fn drop(&mut self) {
+        lock(&self.cancel).store(true, Ordering::Relaxed);
+        let _ = self.tx.send(Msg::Shutdown);
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+struct Core {
+    data: PathBuf,
+    options: Options,
+    events: Arc<dyn Fn(Event) + Send + Sync>,
+    tx: Sender<Msg>,
+    /// The running scan's flag (replaced per scan).
+    cancel: Arc<Mutex<Arc<AtomicBool>>>,
+}
+
+/// The writer thread's state.
+struct Run {
+    writer: db::Writer,
+    gate: Arc<index::Gate>,
+    pending: Vec<db::Row>,
+    pending_stamp: i64,
+    /// Roots to scan, in order; the running one.
+    queue: VecDeque<i64>,
+    running: Option<i64>,
+    round: usize,
+    round_done: usize,
+    removed: HashSet<i64>,
+    states: Vec<(i64, RootState)>,
+    reload: Sender<()>,
+    last_reload: Instant,
+    dirty: bool,
+}
+
+impl Core {
+    fn emit(&self, e: Event) {
+        (self.events)(e);
+    }
+
+    fn run(self, rx: Receiver<Msg>) {
+        let (writer, opened) = match db::open(&self.data) {
+            Ok(w) => w,
+            Err(e) => {
+                self.emit(Event::Opened(Err(e.to_string())));
+                return;
+            }
+        };
+        self.emit(Event::Opened(Ok(match opened {
+            db::Opened::Fine => None,
+            db::Opened::Replaced(p) => Some(p),
+        })));
+        let reload = self.reader();
+        let mut run = Run {
+            writer,
+            gate: Arc::new(index::Gate::default()),
+            pending: Vec::with_capacity(BATCH),
+            pending_stamp: 0,
+            queue: VecDeque::new(),
+            running: None,
+            round: 0,
+            round_done: 0,
+            removed: HashSet::new(),
+            states: Vec::new(),
+            reload,
+            last_reload: Instant::now(),
+            dirty: false,
+        };
+        let _ = run.reload.send(());
+        self.refresh_states(&mut run);
+        if self.options.scan_on_start {
+            let ids: Vec<i64> = run
+                .writer
+                .roots()
+                .unwrap_or_default()
+                .iter()
+                .map(|r| r.id)
+                .collect();
+            for id in ids {
+                self.queue(&mut run, id);
+            }
+            self.next_scan(&mut run);
+        }
+        let mut options = self.options.clone();
+        while let Ok(msg) = rx.recv() {
+            let mut msg = Some(msg);
+            // take what is waiting before writing (batches fill; one commit for many messages)
+            while let Some(m) = msg.take() {
+                match m {
+                    Msg::Shutdown => {
+                        self.flush(&mut run);
+                        return;
+                    }
+                    Msg::Rows { stamp, rows } => {
+                        self.rows(&mut run, stamp, rows);
+                    }
+                    Msg::Done {
+                        root,
+                        stamp,
+                        complete,
+                    } => {
+                        self.flush(&mut run);
+                        self.done(&mut run, root, stamp, complete, &options);
+                    }
+                    Msg::Cmd(cmd) => self.command(&mut run, cmd, &mut options),
+                }
+                msg = rx.try_recv().ok();
+            }
+            self.flush(&mut run);
+            if run.dirty && (run.running.is_none() || run.last_reload.elapsed() >= RELOAD_EVERY) {
+                run.dirty = false;
+                run.last_reload = Instant::now();
+                let _ = run.reload.send(());
+            }
+        }
+    }
+
+    /// The reader thread: loads a catalog per request (requests that pile up are one load).
+    fn reader(&self) -> Sender<()> {
+        let (tx, rx) = mpsc::channel::<()>();
+        let data = self.data.clone();
+        let events = self.events.clone();
+        let _ = std::thread::Builder::new()
+            .name("lucidra-db-read".into())
+            .spawn(move || {
+                let mut conn = None;
+                while rx.recv().is_ok() {
+                    while rx.try_recv().is_ok() {}
+                    if conn.is_none() {
+                        conn = db::open_reader(&data).ok();
+                    }
+                    if let Some(c) = &conn
+                        && let Ok(cat) = catalog::load(c)
+                    {
+                        events(Event::Catalog(Arc::new(cat)));
+                    }
+                }
+            });
+        tx
+    }
+
+    fn rows(&self, run: &mut Run, stamp: i64, rows: Vec<db::Row>) {
+        let n = rows.len();
+        if run.pending_stamp != stamp {
+            self.flush(run);
+            run.pending_stamp = stamp;
+        }
+        let removed = &run.removed;
+        run.pending.extend(rows.into_iter().filter(|r| {
+            let root = match r {
+                db::Row::Put { root, .. } | db::Row::Seen { root, .. } => *root,
+            };
+            !removed.contains(&root)
+        }));
+        run.gate.leave(n);
+        if run.pending.len() >= BATCH {
+            self.flush(run);
+        }
+    }
+
+    fn flush(&self, run: &mut Run) {
+        if run.pending.is_empty() {
+            return;
+        }
+        for chunk in run.pending.chunks(BATCH) {
+            if let Err(e) = run.writer.apply(chunk, run.pending_stamp) {
+                eprintln!("lucidra: library write failed: {e}");
+            }
+        }
+        if run.pending.iter().any(|r| matches!(r, db::Row::Put { .. })) {
+            run.dirty = true;
+        }
+        run.pending.clear();
+    }
+
+    fn command(&self, run: &mut Run, cmd: Cmd, options: &mut Options) {
+        match cmd {
+            Cmd::AddRoot(path) => match self.add(run, &path) {
+                Ok(id) => {
+                    run.dirty = true;
+                    self.refresh_states(run);
+                    self.queue(run, id);
+                    self.next_scan(run);
+                }
+                Err(r) => self.emit(Event::Refused(r)),
+            },
+            Cmd::RemoveRoot(id) => {
+                if run.running == Some(id) {
+                    lock(&self.cancel).store(true, Ordering::Relaxed);
+                }
+                run.queue.retain(|q| *q != id);
+                run.removed.insert(id);
+                self.flush(run);
+                if let Err(e) = run.writer.remove_root(id) {
+                    self.emit(Event::Refused(Refusal::Failed(e.to_string())));
+                }
+                run.dirty = true;
+                self.refresh_states(run);
+            }
+            Cmd::Rescan(which) => {
+                let ids: Vec<i64> = match which {
+                    Some(id) => vec![id],
+                    None => run
+                        .writer
+                        .roots()
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|r| r.id)
+                        .collect(),
+                };
+                for id in ids {
+                    self.queue(run, id);
+                }
+                self.next_scan(run);
+            }
+            Cmd::SkipHidden(on) => options.skip_hidden = on,
+            Cmd::Cancel => {
+                run.queue.clear();
+                lock(&self.cancel).store(true, Ordering::Relaxed);
+                self.refresh_states(run);
+            }
+        }
+    }
+
+    /// Adds `path` after the checks (a folder; not there yet; not inside or around another).
+    fn add(&self, run: &mut Run, path: &Path) -> Result<i64, Refusal> {
+        let canon = std::fs::canonicalize(path)
+            .ok()
+            .filter(|p| p.is_dir())
+            .map(plain)
+            .ok_or_else(|| Refusal::NotAFolder(path.to_path_buf()))?;
+        let roots = run
+            .writer
+            .roots()
+            .map_err(|e| Refusal::Failed(e.to_string()))?;
+        for r in &roots {
+            if r.path == canon {
+                return Err(Refusal::Duplicate(canon));
+            }
+            if canon.starts_with(&r.path) || r.path.starts_with(&canon) {
+                return Err(Refusal::Nested {
+                    path: canon,
+                    other: r.path.clone(),
+                });
+            }
+        }
+        match run.writer.add_root(&canon) {
+            Ok(Some(root)) => Ok(root.id),
+            Ok(None) => Err(Refusal::Duplicate(canon)),
+            Err(e) => Err(Refusal::Failed(e.to_string())),
+        }
+    }
+
+    fn queue(&self, run: &mut Run, id: i64) {
+        if run.running != Some(id) && !run.queue.contains(&id) {
+            if run.running.is_none() && run.queue.is_empty() {
+                run.round = 0;
+                run.round_done = 0;
+            }
+            run.queue.push_back(id);
+            run.round += 1;
+        }
+        self.set_state(run, id, RootState::Queued);
+    }
+
+    fn set_state(&self, run: &mut Run, id: i64, s: RootState) {
+        match run.states.iter_mut().find(|(i, _)| *i == id) {
+            Some(e) => e.1 = s,
+            None => run.states.push((id, s)),
+        }
+        self.emit(Event::Roots(run.states.clone()));
+    }
+
+    /// Every root's state from the disk (online or offline) and the queue.
+    fn refresh_states(&self, run: &mut Run) {
+        let roots = run.writer.roots().unwrap_or_default();
+        run.states = roots
+            .iter()
+            .map(|r| {
+                let s = if run.running == Some(r.id) {
+                    RootState::Scanning
+                } else if !r.path.is_dir() {
+                    RootState::Offline
+                } else if run.queue.contains(&r.id) {
+                    RootState::Queued
+                } else {
+                    RootState::Online
+                };
+                (r.id, s)
+            })
+            .collect();
+        self.emit(Event::Roots(run.states.clone()));
+    }
+
+    /// Starts the next queued scan when none runs.
+    fn next_scan(&self, run: &mut Run) {
+        while run.running.is_none() {
+            let Some(id) = run.queue.pop_front() else {
+                self.emit(Event::Idle);
+                return;
+            };
+            let roots = run.writer.roots().unwrap_or_default();
+            let Some(root) = roots.into_iter().find(|r| r.id == id) else {
+                run.round_done += 1;
+                continue;
+            };
+            if !root.path.is_dir() {
+                // offline: its entries stay as they are, no sweep
+                run.round_done += 1;
+                self.set_state(run, id, RootState::Offline);
+                continue;
+            }
+            self.start_scan(run, root);
+        }
+    }
+
+    fn start_scan(&self, run: &mut Run, root: db::Root) {
+        let flag = Arc::new(AtomicBool::new(false));
+        *lock(&self.cancel) = flag.clone();
+        run.running = Some(root.id);
+        self.set_state(run, root.id, RootState::Scanning);
+        let stamp = db::now_ms();
+        let tx = self.tx.clone();
+        let events = self.events.clone();
+        let gate = run.gate.clone();
+        let data = self.data.clone();
+        let (of, done_roots) = (run.round, run.round_done);
+        let threads = self.options.threads;
+        let skip_hidden = self.options.skip_hidden;
+        let _ = std::thread::Builder::new()
+            .name("lucidra-scan".into())
+            .spawn(move || {
+                let tally = index::Tally::default();
+                let counts = walk::Counts::default();
+                let scan = index::Scan {
+                    root_id: root.id,
+                    root: &root.path,
+                    db_dir: &data,
+                    stamp,
+                    threads,
+                    skip_hidden,
+                    cancel: &flag,
+                    gate: &gate,
+                    tally: &tally,
+                    counts: &counts,
+                };
+                let walked = AtomicBool::new(false);
+                let progress = || {
+                    events(Event::Progress(Progress {
+                        root: root.id,
+                        of,
+                        done_roots,
+                        found: tally.found.load(Ordering::Relaxed),
+                        done: tally.done.load(Ordering::Relaxed),
+                        walked: walked.load(Ordering::Relaxed),
+                    }))
+                };
+                let sender = Mutex::new(tx.clone());
+                index::run(
+                    &scan,
+                    &|rows| {
+                        let _ = lock(&sender).send(Msg::Rows { stamp, rows });
+                    },
+                    &progress,
+                );
+                walked.store(true, Ordering::Relaxed);
+                progress();
+                // (the root went away during the scan: an unplugged drive must not sweep)
+                let complete = !flag.load(Ordering::Relaxed) && root.path.is_dir();
+                let _ = tx.send(Msg::Done {
+                    root: root.id,
+                    stamp,
+                    complete,
+                });
+            });
+    }
+
+    fn done(&self, run: &mut Run, root: i64, stamp: i64, complete: bool, _options: &Options) {
+        if run.running == Some(root) {
+            run.running = None;
+        }
+        run.round_done += 1;
+        if complete && !run.removed.contains(&root) {
+            match run.writer.sweep(root, stamp) {
+                Ok(n) if n > 0 => run.dirty = true,
+                Ok(_) => {}
+                Err(e) => eprintln!("lucidra: library sweep failed: {e}"),
+            }
+        }
+        run.dirty = true;
+        self.refresh_states(run);
+        self.next_scan(run);
+    }
+}
+
+/// Windows' canonical paths start with `\\?\` (verbatim); shown and stored without it when it is
+/// a plain drive path (`\\?\C:\…`). Elsewhere unchanged.
+fn plain(p: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let Some(s) = p.to_str() else { return p };
+        if let Some(rest) = s.strip_prefix(r"\\?\")
+            && rest.as_bytes().get(1) == Some(&b':')
+        {
+            return PathBuf::from(rest);
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+    }
+    p
+}

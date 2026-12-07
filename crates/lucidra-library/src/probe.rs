@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! One file's facts for the catalog (AC-LIB-3, AC-LIB-4): its first 1 MiB read once (probe +
+//! hash), the kind confirmed by content, the quick id, then per kind: an image's header and EXIF
+//! (`lucidra_media::image::probe`), a video's ISO-BMFF boxes (`mp4`), an audio file's tags
+//! (lofty). Blocking; an indexer worker calls it with its own reused buffers.
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
+
+use lofty::config::ParseOptions;
+use lofty::prelude::*;
+use lofty::probe::Probe;
+
+use crate::db::Facts;
+use crate::ident::{self, CHUNK};
+use crate::kind::{self, Kind};
+use crate::mp4;
+use crate::walk::Found;
+
+/// A worker's buffers, reused for every file (no allocation per file once grown).
+#[derive(Default)]
+pub struct Buffers {
+    first: Vec<u8>,
+    rest: Vec<u8>,
+}
+
+/// Why a file was skipped this scan (it is tried again on the next).
+#[derive(Debug)]
+pub enum Skip {
+    Io(std::io::Error),
+    /// Its content is not the media its name says (a text file named `.png`).
+    NotMedia,
+}
+
+impl From<std::io::Error> for Skip {
+    fn from(e: std::io::Error) -> Skip {
+        Skip::Io(e)
+    }
+}
+
+/// The facts of `f`.
+pub fn facts(f: &Found, buf: &mut Buffers) -> Result<Facts, Skip> {
+    let mut file = File::open(&f.path)?;
+    // (a file swapped for something else since the walk's stat: refuse what is not a file)
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(Skip::NotMedia);
+    }
+    let size = meta.len();
+    buf.first.clear();
+    (&mut file)
+        .take(size.min(CHUNK))
+        .read_to_end(&mut buf.first)?;
+    let kind = kind::confirm(f.kind, &buf.first, &f.path).ok_or(Skip::NotMedia)?;
+    let id = ident::quick_id(&mut file, size, &buf.first, &mut buf.rest)?;
+    let ext = f
+        .path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let mut facts = Facts {
+        id,
+        kind,
+        ext,
+        size,
+        width: None,
+        height: None,
+        orientation: None,
+        duration_ms: None,
+        taken_at: None,
+        modified_at: f.mtime,
+        camera: None,
+        title: None,
+        artist: None,
+        album: None,
+        track_no: None,
+        year: None,
+        audio_codec: None,
+    };
+    match kind {
+        Kind::Image => {
+            if let Some(p) = lucidra_media::image::probe::probe(&buf.first, &f.path) {
+                facts.width = p.size.map(|s| s.0);
+                facts.height = p.size.map(|s| s.1);
+                facts.orientation = Some(p.orientation);
+                facts.taken_at = p
+                    .taken
+                    .as_deref()
+                    .and_then(lucidra_media::image::probe::wall_seconds);
+                facts.camera = p.camera;
+            }
+        }
+        Kind::Video => {
+            if let Some(v) = mp4::probe(&mut file, size) {
+                facts.duration_ms = v.duration_ms;
+                facts.width = v.size.map(|s| s.0);
+                facts.height = v.size.map(|s| s.1);
+            }
+        }
+        Kind::Audio => audio(&f.path, &mut facts),
+    }
+    Ok(facts)
+}
+
+/// An audio file's tags and length. The field mapping is `lucidra_player::tags::read`'s (the
+/// library may not depend on the player crate, PLAN.md §3).
+// ponytail: duplicates the player's lofty mapping for the fields the catalog keeps; move the tag
+// reader into lucidra-media once the owner allows `player → media` in the dependency rule.
+fn audio(path: &Path, facts: &mut Facts) {
+    let parsed = Probe::open(path)
+        .and_then(|p| Ok(p.guess_file_type()?))
+        .and_then(|p| p.options(ParseOptions::new()).read());
+    let Ok(file) = parsed else { return };
+    let ms = file.properties().duration().as_millis();
+    facts.duration_ms = (ms > 0).then_some(ms as u64);
+    use lofty::file::FileType as F;
+    facts.audio_codec = match file.file_type() {
+        F::Flac => Some("FLAC"),
+        F::Mpeg => Some("MP3"),
+        F::Aac => Some("AAC"),
+        F::Mp4 if file.properties().bit_depth().is_some() => Some("ALAC"),
+        F::Mp4 => Some("AAC"),
+        F::Opus => Some("Opus"),
+        F::Vorbis => Some("Vorbis"),
+        F::Wav => Some("WAV"),
+        F::Aiff => Some("AIFF"),
+        _ => None,
+    };
+    if let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) {
+        let clean = |s: Option<std::borrow::Cow<'_, str>>| {
+            s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+        };
+        facts.title = clean(tag.title());
+        facts.artist = clean(tag.artist());
+        facts.album = clean(tag.album());
+        facts.track_no = tag.track();
+        facts.year = tag.year().filter(|y| (1..=9999).contains(y));
+    }
+}
+
+/// The embedded cover of the audio file at `path` (front cover, else the first picture), at most
+/// 24 MB; `None` when there is none. For the thumbnail generator.
+pub fn audio_cover(path: &Path) -> Option<Vec<u8>> {
+    use lofty::picture::PictureType;
+    if !path.is_file() {
+        return None;
+    }
+    let file = Probe::open(path)
+        .and_then(|p| Ok(p.guess_file_type()?))
+        .and_then(|p| p.read())
+        .ok()?;
+    let tag = file.primary_tag().or_else(|| file.first_tag())?;
+    let pictures = tag.pictures();
+    let front = pictures
+        .iter()
+        .find(|p| p.pic_type() == PictureType::CoverFront)
+        .or_else(|| pictures.first())?;
+    let data = front.data();
+    (data.len() <= 24 * 1024 * 1024).then(|| data.to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn found(path: &Path, kind: Kind) -> Found {
+        let meta = std::fs::metadata(path).unwrap();
+        Found {
+            path: path.to_path_buf(),
+            rel: path.file_name().unwrap().into(),
+            kind,
+            size: meta.len(),
+            mtime: 7,
+        }
+    }
+
+    #[test]
+    fn ac_lib_3_image_and_video_facts() {
+        let dir = std::env::temp_dir().join(format!("lucidra-probe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let img = dir.join("p.jpg");
+        std::fs::write(
+            &img,
+            lucidra_media::image::testing::solid_jpeg(30, 20, [1, 2, 3]),
+        )
+        .unwrap();
+        let f = facts(&found(&img, Kind::Image), &mut Buffers::default()).unwrap();
+        assert_eq!(
+            (f.kind, f.width, f.height),
+            (Kind::Image, Some(30), Some(20))
+        );
+        assert_eq!((f.ext.as_str(), f.modified_at), ("jpg", 7));
+        let vid = dir.join("v.MP4");
+        std::fs::write(&vid, crate::mp4::tests::mp4(61_500, 1280, 720, true)).unwrap();
+        let f = facts(&found(&vid, Kind::Video), &mut Buffers::default()).unwrap();
+        assert_eq!(
+            (f.duration_ms, f.width, f.ext.as_str()),
+            (Some(61_500), Some(1280), "mp4")
+        );
+        // a text file named .png is not media; a vanished file is an IO skip
+        let txt = dir.join("fake.png");
+        std::fs::write(&txt, b"just some words, long enough to tell").unwrap();
+        assert!(matches!(
+            facts(&found(&txt, Kind::Image), &mut Buffers::default()),
+            Err(Skip::NotMedia)
+        ));
+        let gone = Found {
+            path: dir.join("gone.jpg"),
+            ..found(&img, Kind::Image)
+        };
+        assert!(matches!(
+            facts(&gone, &mut Buffers::default()),
+            Err(Skip::Io(_))
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ac_lib_3_a_0_byte_and_a_truncated_file_are_handled() {
+        let dir = std::env::temp_dir().join(format!("lucidra-probe0-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let empty = dir.join("empty.jpg");
+        std::fs::write(&empty, b"").unwrap();
+        // 0 bytes: kept as an image by name (too short to tell), no size
+        let f = facts(&found(&empty, Kind::Image), &mut Buffers::default()).unwrap();
+        assert_eq!((f.size, f.width), (0, None));
+        let cut = dir.join("cut.jpg");
+        let full = lucidra_media::image::testing::solid_jpeg(64, 64, [9, 9, 9]);
+        std::fs::write(&cut, &full[..full.len() / 3]).unwrap();
+        assert!(facts(&found(&cut, Kind::Image), &mut Buffers::default()).is_ok());
+        let song = dir.join("broken.flac");
+        std::fs::write(&song, b"fLaC but not really").unwrap();
+        let f = facts(&found(&song, Kind::Audio), &mut Buffers::default()).unwrap();
+        assert_eq!((f.kind, f.duration_ms), (Kind::Audio, None));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

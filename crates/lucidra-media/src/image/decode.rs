@@ -516,7 +516,7 @@ fn halve(src: &Rgba) -> Rgba {
 }
 
 /// A small JPEG (the EXIF thumbnail) through libjpeg-turbo, else `image`.
-fn jpeg_or_image(bytes: &[u8], want: Option<(u32, u32)>) -> Result<Rgba, Error> {
+pub(super) fn jpeg_or_image(bytes: &[u8], want: Option<(u32, u32)>) -> Result<Rgba, Error> {
     #[cfg(feature = "turbo")]
     if let Ok(rgba) = turbo(bytes, want) {
         return Ok(rgba);
@@ -620,7 +620,10 @@ fn turbo(bytes: &[u8], want: Option<(u32, u32)>) -> Result<Rgba, Error> {
 }
 
 /// `image`'s reader for `bytes` as `format` with the allocation limit.
-fn reader(bytes: &[u8], format: Format) -> Result<image::ImageReader<Cursor<&[u8]>>, Error> {
+pub(super) fn reader(
+    bytes: &[u8],
+    format: Format,
+) -> Result<image::ImageReader<Cursor<&[u8]>>, Error> {
     let image_format = match format {
         Format::Jpeg => image::ImageFormat::Jpeg,
         Format::Png => image::ImageFormat::Png,

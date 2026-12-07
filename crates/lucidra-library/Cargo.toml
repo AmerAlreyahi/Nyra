@@ -9,3 +9,10 @@ publish = false
 [dependencies]
 lucidra-core = { path = "../lucidra-core" }
 lucidra-media = { path = "../lucidra-media", default-features = false }
+rusqlite = { version = "0.40", default-features = false, features = ["bundled", "cache"] }
+blake3 = { version = "1.8", default-features = false, features = ["std"] }
+lofty = { version = "=0.22.4", default-features = false }
+
+[dev-dependencies]
+# Tiny generated images for the tests (never in the binary).
+lucidra-media = { path = "../lucidra-media", default-features = false, features = ["testing"] }

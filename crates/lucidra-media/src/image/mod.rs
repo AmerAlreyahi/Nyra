@@ -11,8 +11,10 @@ pub mod meta;
 pub mod natural;
 pub mod orient;
 pub mod pool;
+pub mod probe;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+pub mod thumb;
 
 use std::path::Path;
 
