@@ -1863,10 +1863,12 @@ mod tests {
             s.settings.appearance.interface_size,
             InterfaceSize::Percent(110)
         );
+        // (the kit's glass switch is process-wide and every test's `apply` sets it from its own
+        // settings, so the setting `apply` follows is what is checked; CI run 47824381635)
         let _ = s.update(Message::ReduceTransparency(true));
-        assert!(!lucidra_kit::glass::enabled());
+        assert!(s.settings.appearance.reduce_transparency);
         let _ = s.update(Message::ReduceTransparency(false));
-        assert!(lucidra_kit::glass::enabled());
+        assert!(!s.settings.appearance.reduce_transparency);
     }
 
     #[test]
