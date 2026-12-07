@@ -417,12 +417,19 @@ fn render_loop(lib: &'static ffi::Lib, ctx: Ctx, frames: &Frames, on_event: &dyn
     while let Some(resized) = frames.wait() {
         // SAFETY: a live context, used by this thread only.
         let flags = unsafe { (lib.render_update)(ctx.0) };
-        if flags & ffi::RENDER_UPDATE_FRAME == 0 && !resized {
+        // a new frame; or the surface resized while a video shows (the frame again, at the new
+        // size); never before the first frame (that would publish a black one)
+        let has_video = frames.video().0 > 0;
+        if flags & ffi::RENDER_UPDATE_FRAME == 0 && !(resized && has_video) {
             continue;
         }
-        let Some((w, h)) = fit(frames.video(), frames.target()) else {
-            continue;
-        };
+        // (mpv's first frame can come before its size reaches the event thread: render it at
+        // the surface's size, letterboxed by mpv, rather than skip it — a skipped frame stalls
+        // mpv's start by ~200 ms)
+        let (w, h) = fit(frames.video(), frames.target()).unwrap_or(match frames.target() {
+            (0, _) | (_, 0) => (1280, 720),
+            t => t,
+        });
         back.reserve(w, h);
         let mut size: [c_int; 2] = [w as c_int, h as c_int];
         let mut stride: usize = back.stride;
@@ -601,6 +608,14 @@ fn events(core: &Core, on_event: &dyn Fn(VideoEvent)) {
                         path: c_path(&path),
                         message: core.error_text(end.error),
                     });
+                }
+            }
+            ffi::EVENT_VIDEO_RECONFIG => {
+                // the size now, not at the next property batch (the render thread fits to it)
+                if let (Some(w), Some(h)) = (core.get_i64(c"dwidth"), core.get_i64(c"dheight")) {
+                    dw = u32::try_from(w).unwrap_or(0);
+                    dh = u32::try_from(h).unwrap_or(0);
+                    core.frames.set_video(dw, dh);
                 }
             }
             ffi::EVENT_PLAYBACK_RESTART => {

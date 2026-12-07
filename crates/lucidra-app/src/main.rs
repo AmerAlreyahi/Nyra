@@ -8,6 +8,10 @@
 //! - `--no-settings`: neither reads nor writes the settings file.
 //! - `--self-test-audio <file>`: plays `<file>` through libmpv to a null audio output and exits
 //!   0 when it played to its end (CI's installer smoke, ADR 0010); no window.
+//! - `--self-test-video <file>`: plays `<file>` through the video pipeline (libmpv, the software
+//!   render into the frame buffers) to a null audio output, prints `PERF video_first_frame_ms=…`
+//!   and the frames rendered, and exits 0 at its end (CI's smoke on all three OS, AC-VIDEO-14);
+//!   no window.
 //! - `--self-test-image <file>`: decodes `<file>` through the Viewer's pipeline (header, embedded
 //!   preview, screen level for a 2560 × 1440 stage, full level), prints `PERF` lines and exits 0
 //!   (1 when it does not decode); no window (CI's smoke, AC-VIEW-12).
@@ -25,7 +29,7 @@ use std::time::Instant;
 
 use lucidra_app::Options;
 
-const HELP: &str = "usage: lucidra [--version] [--measure-startup] [--tiny-skia] [--no-settings]\n               [--self-test-audio <file>] [--self-test-image <file>] [--] [<file or folder>]";
+const HELP: &str = "usage: lucidra [--version] [--measure-startup] [--tiny-skia] [--no-settings]\n               [--self-test-audio <file>] [--self-test-video <file>]\n               [--self-test-image <file>] [--] [<file or folder>]";
 
 fn main() -> ExitCode {
     let started = Instant::now();
@@ -51,6 +55,13 @@ fn main() -> ExitCode {
                     return ExitCode::from(2);
                 };
                 return self_test_image(std::path::Path::new(&file));
+            }
+            "--self-test-video" => {
+                let Some(file) = args.next() else {
+                    eprintln!("lucidra: --self-test-video needs a file\n{HELP}");
+                    return ExitCode::from(2);
+                };
+                return self_test_video(std::path::Path::new(&file));
             }
             "--self-test-audio" => {
                 let Some(file) = args.next() else {
@@ -230,6 +241,90 @@ fn self_test_audio(file: &std::path::Path) -> ExitCode {
             Ok(_) => {}
             Err(_) => {
                 eprintln!("lucidra: {} did not finish within 30 s", file.display());
+                break ExitCode::FAILURE;
+            }
+        }
+    };
+    engine.shutdown();
+    code
+}
+
+/// `--self-test-video <file>`: libmpv loads, the file plays to its end through the software
+/// render path into the frame buffers (a 1280 × 720 surface), on a null audio output.
+fn self_test_video(file: &std::path::Path) -> ExitCode {
+    use lucidra_player::mpv::{self, video::VideoMpv};
+    use lucidra_player::{VideoEngine, VideoEvent, VideoOptions};
+    let started = Instant::now();
+    let (to, events) = std::sync::mpsc::channel();
+    let options = VideoOptions {
+        audio_out: Some("null".into()),
+        ..VideoOptions::default()
+    };
+    let engine = match VideoMpv::new(&options, move |e| {
+        let _ = to.send(e);
+    }) {
+        Ok(engine) => engine,
+        Err(e) => {
+            eprintln!("lucidra: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let made_ms = started.elapsed().as_secs_f64() * 1e3;
+    if let Some((from, (major, minor))) = mpv::library_info() {
+        out!("libmpv {} (client API {major}.{minor})", from.display());
+    }
+    out!("PERF video_engine_ms={made_ms:.1}");
+    let frames = engine.frames();
+    frames.set_target(1280, 720);
+    let opened = Instant::now();
+    engine.load(file, 0.0, false);
+    let deadline = std::time::Duration::from_secs(60);
+    let mut first = None;
+    let code = loop {
+        match events.recv_timeout(deadline.saturating_sub(started.elapsed())) {
+            Ok(VideoEvent::Loaded { duration, .. }) => {
+                out!(
+                    "loaded ({:.2} s)\nPERF video_loaded_ms={:.1}",
+                    duration.unwrap_or(0.0),
+                    opened.elapsed().as_secs_f64() * 1e3
+                );
+            }
+            Ok(VideoEvent::Frame) => {
+                // (what the surface does: take the newest frame, which allows the next wake-up)
+                if let Some(f) = frames.take(0)
+                    && first.is_none()
+                    && f.width > 0
+                {
+                    first = Some(opened.elapsed());
+                    out!(
+                        "first frame {} x {}\nPERF video_first_frame_ms={:.1}",
+                        f.width,
+                        f.height,
+                        opened.elapsed().as_secs_f64() * 1e3
+                    );
+                }
+            }
+            Ok(VideoEvent::Ended) => {
+                out!(
+                    "PERF video_frames={}\nPERF self_test_video_ms={:.1}",
+                    frames.published(),
+                    started.elapsed().as_secs_f64() * 1e3
+                );
+                break match first {
+                    Some(_) => ExitCode::SUCCESS,
+                    None => {
+                        eprintln!("lucidra: {} ended without a frame", file.display());
+                        ExitCode::FAILURE
+                    }
+                };
+            }
+            Ok(VideoEvent::Failed { message, .. }) => {
+                eprintln!("lucidra: {}: {message}", file.display());
+                break ExitCode::FAILURE;
+            }
+            Ok(_) => {}
+            Err(_) => {
+                eprintln!("lucidra: {} did not finish within 60 s", file.display());
                 break ExitCode::FAILURE;
             }
         }

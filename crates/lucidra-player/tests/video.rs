@@ -74,7 +74,7 @@ fn ac_video_2_a_clip_loads_renders_frames_and_ends() {
     frames.set_target(160, 160);
     let t0 = Instant::now();
     engine.load(&file, 0.0, false);
-    let (loaded, _) = wait_for(&rx, 10, |e| matches!(e, VideoEvent::Loaded { .. }));
+    let (loaded, before) = wait_for(&rx, 10, |e| matches!(e, VideoEvent::Loaded { .. }));
     match loaded {
         Some(VideoEvent::Loaded { path, duration }) => {
             assert_eq!(path, file);
@@ -82,23 +82,28 @@ fn ac_video_2_a_clip_loads_renders_frames_and_ends() {
         }
         other => panic!("no Loaded: {other:?}"),
     }
-    let (frame, _) = wait_for(&rx, 10, |e| *e == VideoEvent::Frame);
-    assert!(frame.is_some(), "a frame arrives");
+    // (the first frame may beat the Loaded event; one wake-up is out until a frame is taken)
+    let frame = before.contains(&VideoEvent::Frame)
+        || wait_for(&rx, 10, |e| *e == VideoEvent::Frame).0.is_some();
+    assert!(frame, "a frame arrives");
     let first_ms = t0.elapsed().as_millis();
     {
         let f = frames.take(0).expect("a published frame");
-        // the 320 × 180 video fitted into the 160 × 160 surface, never upscaled
-        assert_eq!((f.width, f.height), (160, 90));
-        assert!(f.stride >= 160 * 4 && f.stride % 64 == 0);
-        assert!(f.data.len() >= f.stride * 90);
-        // the gradient is not black
-        assert!(f.data[..f.stride * 90].iter().any(|&b| b > 40));
+        assert!(f.stride >= f.width as usize * 4 && f.stride % 64 == 0);
+        assert!(f.data.len() >= f.stride * f.height as usize);
+        // the first frame published is the film's, not a black one
+        assert!(f.data.iter().any(|&b| b > 40));
     }
     let (ended, seen) = wait_for(&rx, 15, |e| *e == VideoEvent::Ended);
     assert!(ended.is_some(), "it ends: {seen:?}");
     // frames are coalesced: never more wake-ups than published frames
     let wakes = seen.iter().filter(|e| **e == VideoEvent::Frame).count() as u64 + 1;
     assert!(wakes <= frames.published());
+    // once mpv's size is known the 320 × 180 video is fitted into the 160 × 160 surface,
+    // never upscaled (the very first frame may come at the surface's size, letterboxed by mpv)
+    let f = frames.take(0).expect("the last frame");
+    assert_eq!((f.width, f.height), (160, 90));
+    drop(f);
     eprintln!(
         "first frame {first_ms} ms, {} frames published",
         frames.published()

@@ -234,6 +234,21 @@ impl Client {
         (r >= 0 && v.is_finite()).then_some(v)
     }
 
+    /// An integer property, read now (event threads only).
+    fn get_i64(&self, name: &CStr) -> Option<i64> {
+        let mut v = 0i64;
+        // SAFETY: INT64 writes one int64 into `v`.
+        let r = unsafe {
+            (self.lib.get_property)(
+                self.handle,
+                name.as_ptr(),
+                ffi::FORMAT_INT64,
+                (&raw mut v).cast::<c_void>(),
+            )
+        };
+        (r >= 0).then_some(v)
+    }
+
     fn error_text(&self, code: c_int) -> String {
         // SAFETY: mpv_error_string returns a static string (checked for NULL all the same).
         let p = unsafe { (self.lib.error_string)(code) };
