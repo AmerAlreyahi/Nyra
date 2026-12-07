@@ -1016,16 +1016,27 @@ impl State {
             return;
         }
         self.wanted = Some(key);
-        // (until the grid reports its width: the window's, less the sidebar and the gutters)
-        let fallback = crate::view::library::grid_width(
-            self.window_size.width - lucidra_kit::sidebar::WIDTH - 3.0 * 12.0 - 2.0,
-            true,
-        );
+        let fallback = self.grid_area().width;
         let mode = match which {
             Some(Which::Folder(_)) => lucidra_core::settings::GridLayout::Square,
             _ => self.settings.library.layout,
         };
         self.library.want(which, mode, fallback);
+    }
+
+    /// A library grid's area until the grid reports its own: the window's width less the sidebar
+    /// and the gutters, and the window's height (no smaller than the grid's).
+    // ponytail: one estimate for the Timeline and a folder (the folder's is narrower, its tree
+    // aside) and the sidebar counted as open; the grid's own report (iced's, while its content
+    // overflows) replaces it; measure the real areas if a folder ever asks too few thumbnails.
+    fn grid_area(&self) -> Size {
+        Size::new(
+            crate::view::library::grid_width(
+                self.window_size.width - lucidra_kit::sidebar::WIDTH - 3.0 * 12.0 - 2.0,
+                true,
+            ),
+            self.window_size.height,
+        )
     }
 
     /// A message for the library; what it asks of the app (open, save) is done here.
@@ -1335,6 +1346,8 @@ impl State {
             }
             Message::WindowResized(id, size) => {
                 self.window_size = size;
+                // (a grid that now fits its area is not reported again by iced)
+                self.library.resized(self.grid_area());
                 let _ = self
                     .video
                     .update(video::Msg::Viewport(size), &mut self.settings);

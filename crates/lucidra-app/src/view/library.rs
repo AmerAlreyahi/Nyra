@@ -5,7 +5,7 @@
 //! grid is virtualised (only the rows on screen and one screen around them are built; the rest
 //! of the height is empty space), thumbnails are the textures `library::Library` holds.
 use iced::widget::{Space, button, column, container, image, mouse_area, responsive, row, stack};
-use iced::{Alignment, Border, Center, Element, Fill, Length, Padding};
+use iced::{Alignment, Border, Center, Element, Fill, Length, Padding, Size};
 use lucidra_core::settings::GridLayout;
 use lucidra_kit::empty_state::{self, EmptyState};
 use lucidra_kit::icon::{self, Icon};
@@ -252,7 +252,7 @@ pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
         .width(Fill)
         .align_x(dir::start())
         .padding([0.0, PAD_X]);
-    let grid = responsive(move |size| timeline_grid(state, s, size.width, mode));
+    let grid = responsive(move |size| timeline_grid(state, s, size, mode));
     let body = column![chips, Space::new().height(8), grid]
         .width(Fill)
         .height(Fill)
@@ -260,42 +260,38 @@ pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
     page(title, Some(switch), body)
 }
 
-/// The Timeline's scroll area and year rail at `width` (the card's inner width). Public for the
-/// frame measurement (`tests/library_perf.rs`): the page builds it inside a `responsive`.
+/// The Timeline's scroll area and year rail in `size` (the card's inner width, the height left
+/// under the chips). Public for the frame measurement (`tests/library_perf.rs`): the page builds
+/// it inside a `responsive`.
 pub fn timeline_grid<'a>(
     state: &'a State,
     s: &'static Strings,
-    width: f32,
+    size: Size,
     mode: GridLayout,
 ) -> Element<'a, Message> {
     let lib = &state.library;
-    let grid_w = grid_width(width, true);
+    let grid_w = grid_width(size.width, true);
     let grid = lib.layout(Which::Timeline, grid_w, mode);
-    let (y, h, _) = lib
-        .scroll
-        .get(&Which::Timeline)
-        .copied()
-        .unwrap_or((0.0, 900.0, grid_w));
+    let bottom = state.clearance().max(16.0);
+    let (y, h) = lib.viewport(Which::Timeline, grid.height + bottom, size.height);
     let rows = virtual_rows(state, s, &grid, Which::Timeline, y, h);
     // (no scrollbar: the year rail is the Timeline's scroll indicator, as the design draws it;
     // the wheel, the keys and the rail scroll it)
-    let area = iced::widget::scrollable(
-        container(rows).padding(Padding::ZERO.bottom(state.clearance().max(16.0))),
-    )
-    .direction(iced::widget::scrollable::Direction::Vertical(
-        iced::widget::scrollable::Scrollbar::hidden(),
-    ))
-    .id(library::TIMELINE_ID)
-    .on_scroll(|v| {
-        lm(Msg::Scrolled(
-            Which::Timeline,
-            v.absolute_offset().y,
-            v.bounds().height,
-            v.bounds().width,
+    let area = iced::widget::scrollable(container(rows).padding(Padding::ZERO.bottom(bottom)))
+        .direction(iced::widget::scrollable::Direction::Vertical(
+            iced::widget::scrollable::Scrollbar::hidden(),
         ))
-    })
-    .width(Fill)
-    .height(Fill);
+        .id(library::TIMELINE_ID)
+        .on_scroll(|v| {
+            lm(Msg::Scrolled(
+                Which::Timeline,
+                v.absolute_offset().y,
+                v.bounds().height,
+                v.bounds().width,
+            ))
+        })
+        .width(Fill)
+        .height(Fill);
     let rail = rail(state, s, &grid, y, h);
     container(dir::row([area.into(), rail]))
         .padding(dir::pad(Padding {
@@ -898,7 +894,7 @@ fn folder_side<'a>(state: &'a State, s: &'static Strings, d: u32) -> Element<'a,
         col = col.push(iced::widget::Row::with_children(chips).spacing(8).wrap());
     }
     let which = Which::Folder(d);
-    let grid = responsive(move |size| folder_grid(state, s, which, size.width));
+    let grid = responsive(move |size| folder_grid(state, s, which, size));
     col = col.push(grid);
     container(col)
         .padding(Padding {
@@ -916,21 +912,18 @@ fn folder_grid<'a>(
     state: &'a State,
     s: &'static Strings,
     which: Which,
-    width: f32,
+    size: Size,
 ) -> Element<'a, Message> {
     let lib = &state.library;
-    let grid_w = (width - BAR_ROOM).max(120.0);
+    let grid_w = (size.width - BAR_ROOM).max(120.0);
     let grid = lib.layout(which, grid_w, GridLayout::Square);
-    let (y, h, _) = lib
-        .scroll
-        .get(&which)
-        .copied()
-        .unwrap_or((0.0, 900.0, grid_w));
+    let bottom = state.clearance().max(16.0);
+    let (y, h) = lib.viewport(which, grid.height + bottom, size.height);
     let rows = virtual_rows(state, s, &grid, which, y, h);
     scroll(container(rows).padding(Padding {
         top: 0.0,
         right: if dir::rtl() { 0.0 } else { BAR_ROOM },
-        bottom: state.clearance().max(16.0),
+        bottom,
         left: if dir::rtl() { BAR_ROOM } else { 0.0 },
     }))
     .on_scroll(move |v| {

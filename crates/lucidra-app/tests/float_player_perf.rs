@@ -188,7 +188,7 @@ fn review_film_card_frame_cost_100k() {
                 drop(lucidra_app::view::library::timeline_grid(
                     s,
                     lucidra_app::i18n::s(),
-                    958.0 + 76.0,
+                    iced::Size::new(958.0 + 76.0, 900.0),
                     GridLayout::Justified,
                 ));
             }

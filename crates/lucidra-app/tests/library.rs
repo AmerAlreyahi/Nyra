@@ -1127,3 +1127,81 @@ fn review_ctx_remove_confirm_names_the_folder() {
         });
     });
 }
+
+// ---- bug: a grid stays blank after a tiny window grows again ----
+
+/// The frame after the window was resized to `size`, on the Timeline or a folder; `tiny`: before
+/// that, the grid reported the viewport `(y, h, w)` of a tiny window (iced's `on_scroll`).
+fn grown_frame(
+    dir: Direction,
+    folders: bool,
+    tiny: Option<(f32, f32, f32)>,
+    size: Size,
+) -> Vec<u8> {
+    let theme = ThemeId::Sapphire;
+    let mut s = state(theme, dir);
+    with_library(&mut s);
+    let which = if folders {
+        let _ = s.update(Message::Go(Route::Folders));
+        let cat = s.library.catalog.clone().unwrap();
+        let wadi = cat
+            .dirs
+            .iter()
+            .position(|d| d.name == "Wadi Rum trip")
+            .unwrap() as u32;
+        let _ = s.update(Message::Library(Msg::Select(wadi)));
+        library::Which::Folder(wadi)
+    } else {
+        library::Which::Timeline
+    };
+    if let Some((y, h, w)) = tiny {
+        let _ = s.update(Message::Library(Msg::Scrolled(which, y, h, w)));
+    }
+    let _ = s.update(Message::WindowResized(iced::window::Id::unique(), size));
+    if tiny.is_some() {
+        // (the thumbnails' side: the grid's viewport is the grown window's now)
+        assert_eq!(s.library.scroll[&which].1, size.height);
+    }
+    let frame = testing::render_rgba(|| lucidra_app::view::view(&s), size, 1.0, theme, dir).2;
+    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+    frame
+}
+
+/// Bug (breaker, 6e63eaf): after the window shrank to ~300 × 200 and grew back to 1600 × 1000,
+/// the Timeline and Folders grids drew no tiles. iced reports a scroll area's viewport only while
+/// its content overflows it, so a grid that fits the grown window kept the viewport of the tiny
+/// one (height ~0: no row in range; its thumbnails never asked). The grown grid must draw what a
+/// grid that was never tiny draws at the same offset: a 0 × 0 and a 1-px viewport, a short
+/// narrow one, a tiny window scrolled down; LTR and RTL; the Timeline and a folder.
+#[test]
+fn bug_grid_draws_its_tiles_again_after_a_tiny_window_grows() {
+    let big = Size::new(1600.0, 1000.0);
+    let tinies = [
+        (0.0, 0.0, 0.0),
+        (0.0, 1.0, 1.0),
+        (0.0, 40.0, 120.0),
+        (900.0, 1.0, 120.0),
+    ];
+    let mut failed = Vec::new();
+    for dir in Direction::ALL {
+        for folders in [false, true] {
+            for tiny in tinies {
+                // the same offset reported by a grid that was never tiny (the mock Timeline
+                // overflows: its offset stays; the folder fits: it has none)
+                let fresh = grown_frame(dir, folders, Some((tiny.0, 800.0, 1400.0)), big);
+                let grown = grown_frame(dir, folders, Some(tiny), big);
+                let off = (grown.chunks(4).zip(fresh.chunks(4)))
+                    .filter(|(a, b)| a != b)
+                    .count();
+                if off > 0 {
+                    failed.push(format!(
+                        "{} {} after {tiny:?}: {off} pixels differ",
+                        dir.id(),
+                        if folders { "folders" } else { "timeline" }
+                    ));
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+}
