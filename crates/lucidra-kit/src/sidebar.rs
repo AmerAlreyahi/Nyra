@@ -550,7 +550,10 @@ mod tests {
         assert_eq!(Role::PAGE.size, 28.0);
         let texts = shot::texts_at(sidebar(data(false, true)), Size::new(400.0, 600.0));
         let y = |t: &str| texts.iter().find(|(_, s)| s == t).unwrap().0.center_y();
-        assert!((y("Folders") - y("Timeline") - 38.0).abs() < 0.5, "{texts:?}");
+        assert!(
+            (y("Folders") - y("Timeline") - 38.0).abs() < 0.5,
+            "{texts:?}"
+        );
         assert!(texts.iter().any(|(_, t)| t == "LIBRARY"), "{texts:?}");
         // the heading is quieter than an idle row: text_sub's alpha under nav_ink's
         crate::themes::set(&crate::themes::SAPPHIRE);
@@ -593,8 +596,12 @@ mod tests {
                 .filter(|(x, _)| (*x as f32) >= lo - 1.0 && (*x as f32) <= hi)
                 .collect();
             assert!(bar_px.len() >= 3 * 14, "rtl {rtl}: {} bar px", bar_px.len());
-            let first_row = (PAD + 34.0 + ROW_SPACE) as usize..(PAD + 34.0 + ROW_SPACE + ROW_H) as usize;
-            assert!(ys.iter().all(|y| first_row.contains(y)), "rtl {rtl}: {ys:?}");
+            let first_row =
+                (PAD + 34.0 + ROW_SPACE) as usize..(PAD + 34.0 + ROW_SPACE + ROW_H) as usize;
+            assert!(
+                ys.iter().all(|y| first_row.contains(y)),
+                "rtl {rtl}: {ys:?}"
+            );
             let _ = xs;
         }
     }

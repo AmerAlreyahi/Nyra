@@ -119,8 +119,8 @@ mod tests {
     /// goldens and the design; the build also refuses to compile without it (`SRGB_BLENDING`).
     #[test]
     fn ac_polish_1_gpu_blends_in_srgb() {
-        assert!(super::SRGB_BLENDING);
-        assert!(!iced::advanced::graphics::color::GAMMA_CORRECTION);
+        const { assert!(super::SRGB_BLENDING) };
+        const { assert!(!iced::advanced::graphics::color::GAMMA_CORRECTION) };
     }
 
     /// An Accent button's text reads on its fill in every theme (4.5:1):
@@ -177,8 +177,14 @@ mod tests {
         let rgb = Color::from_rgb8;
         assert_eq!(SAPPHIRE.c.accent, rgb(0x38, 0xbd, 0xf8));
         assert_eq!(DAYLIGHT.c.accent, rgb(0x25, 0x63, 0xeb));
-        assert_eq!(SAPPHIRE.c.accent_soft, Color::from_rgba8(0x38, 0xbd, 0xf8, 0.18));
-        assert_eq!(DAYLIGHT.c.accent_soft, Color::from_rgba8(0x25, 0x63, 0xeb, 0.12));
+        assert_eq!(
+            SAPPHIRE.c.accent_soft,
+            Color::from_rgba8(0x38, 0xbd, 0xf8, 0.18)
+        );
+        assert_eq!(
+            DAYLIGHT.c.accent_soft,
+            Color::from_rgba8(0x25, 0x63, 0xeb, 0.12)
+        );
         assert_eq!(
             DAYLIGHT.c.card_ring,
             Some(Color::from_rgba8(0x25, 0x63, 0xeb, 0.18))

@@ -426,13 +426,16 @@ mod tests {
         for pace in [WIDGET, DIALOG, PANEL, TOAST_PACE] {
             assert_eq!(pace.open.1, Curve::Soft);
             assert_eq!(pace.close.1, Curve::EXIT);
-            assert!(pace.close.0 < pace.open.0, "{pace:?}: leave faster than you arrive");
+            assert!(
+                pace.close.0 < pace.open.0,
+                "{pace:?}: leave faster than you arrive"
+            );
         }
         assert!(SUBMENU_CLOSE < SUBMENU_OPEN);
         for px in [RISE, TOAST_RISE, PANEL_SHIFT] {
             assert!(px <= 4.0);
         }
-        assert!(OPEN_SCALE >= 0.98 && DRAG_SCALE <= 1.01);
+        const { assert!(OPEN_SCALE >= 0.98 && DRAG_SCALE <= 1.01) };
         // Soft: a calm start, a long landing, never past 1
         assert!(Curve::Soft.ease(0.1) < 0.2 && Curve::Soft.ease(0.5) > 0.8);
         for i in 0..=1000 {

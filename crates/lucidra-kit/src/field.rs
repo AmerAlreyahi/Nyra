@@ -405,7 +405,10 @@ mod tests {
             let hot = pill_style(text_input::Status::Hovered);
             assert_eq!(hot.border.width, 0.0);
             let focused = pill_style(text_input::Status::Focused { is_hovered: false });
-            assert_eq!((focused.border.width, focused.border.color), (1.0, t.c.accent));
+            assert_eq!(
+                (focused.border.width, focused.border.color),
+                (1.0, t.c.accent)
+            );
         }
         themes::set(&SAPPHIRE);
         assert_eq!(pill_fill().a, 0.07);

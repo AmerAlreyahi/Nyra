@@ -146,7 +146,11 @@ mod tests {
             let b = icon_button(icon.glyph(), State::default(), Some(()));
             let _: Element<'_, ()> = hint_for(icon, b, "name", Why::Keys("Esc"), Position::Top);
         }
-        assert!(tests_support::shown().is_empty(), "{:?}", tests_support::shown());
+        assert!(
+            tests_support::shown().is_empty(),
+            "{:?}",
+            tests_support::shown()
+        );
         assert_eq!(TIPS.with(|t| t.borrow().len()), 11, "their names stay");
         for icon in [Icon::Settings, Icon::Info, Icon::PanelLeft, Icon::Copy] {
             assert!(!familiar(icon), "{icon:?}");

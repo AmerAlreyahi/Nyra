@@ -42,11 +42,15 @@ pub fn empty_state<'a, M: Clone + 'a>(e: EmptyState<'a, M>) -> Element<'a, M> {
     // wider than its room (PORTING.md, known gaps), so the body is broken into lines here
     let headline = container(text::text(Role::EMPTY_HEAD, e.headline)).center_x(Fill);
     // (line 1.5: the 14 px lines 21 apart)
-    let body = column(lines(e.body, len(v::EMPTY_MAX_W - 20.0)).into_iter().map(|l| {
-        container(text::sub(Role::EMPTY_BODY, l).line_height(1.5))
-            .center_x(Fill)
-            .into()
-    }))
+    let body = column(
+        lines(e.body, len(v::EMPTY_MAX_W - 20.0))
+            .into_iter()
+            .map(|l| {
+                container(text::sub(Role::EMPTY_BODY, l).line_height(1.5))
+                    .center_x(Fill)
+                    .into()
+            }),
+    )
     .width(Fill);
     let mut block = column![
         tile,

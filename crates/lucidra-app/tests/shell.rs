@@ -456,7 +456,12 @@ fn ac_polish_9_one_dim_for_every_dialog_and_theme() {
             assert_eq!(e, iced::Color::from_rgba(1.0, 1.0, 1.0, 0.10));
         }
         let card = lucidra_kit::modal::card_style(12.0);
-        assert_eq!(card.border.width, if t.light { 0.0 } else { 1.0 }, "{}", t.id);
+        assert_eq!(
+            card.border.width,
+            if t.light { 0.0 } else { 1.0 },
+            "{}",
+            t.id
+        );
     }
     themes::set(&themes::SAPPHIRE);
 }

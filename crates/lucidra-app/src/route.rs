@@ -258,13 +258,21 @@ mod tests {
                 let (head, body) = copy(r.soon());
                 assert!(!head.is_empty() && !body.is_empty(), "{}: {r:?}", lang.code);
                 for word in ["shell", "later step", "Arrives", "هيكل", "خطوة لاحقة"] {
-                    assert!(!head.contains(word) && !body.contains(word), "{head} / {body}");
+                    assert!(
+                        !head.contains(word) && !body.contains(word),
+                        "{head} / {body}"
+                    );
                 }
                 heads.push(head);
             }
             heads.sort();
             heads.dedup();
-            assert_eq!(heads.len(), 8, "{}: one heading per kind of page", lang.code);
+            assert_eq!(
+                heads.len(),
+                8,
+                "{}: one heading per kind of page",
+                lang.code
+            );
         }
     }
 

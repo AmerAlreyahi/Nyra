@@ -375,7 +375,13 @@ pub fn readout<'a, M: Clone + 'a>(
             let status = if live { status } else { button::Status::Active };
             quiet_style(false, false, corner, rest, status)
         });
-    named(None, focus::press(b, corner, on_press), label, "", Position::Top)
+    named(
+        None,
+        focus::press(b, corner, on_press),
+        label,
+        "",
+        Position::Top,
+    )
 }
 
 /// The edge button for the previous (`forward: false`) or next item: 44 px round
