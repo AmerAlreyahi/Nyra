@@ -256,8 +256,8 @@ fn caption<'a, Message: Clone + 'a>(
 /// Lucidra: the main window's own minimise / maximise-restore / close (ADR 0009), each a
 /// rounded button on the pane (the owner's "no sharp edges": no full-height caption slabs):
 /// `WINDOW_BUTTON` large, `radius::CONTROL` corners, the glyph in `text_sub`; under the cursor
-/// `hover` with `text`, Close red with a white glyph (what Windows users expect). Each has its
-/// name as a tooltip. Mirrored with the language, as Windows mirrors an RTL window's caption
+/// `hover` with `text`, Close red with a white glyph (what Windows users expect). No tooltips
+/// (they are too familiar to need one). Mirrored with the language, as Windows mirrors an RTL window's caption
 /// buttons and GTK an RTL header bar: Close is at the end side (right in LTR, left in RTL).
 /// Mouse only, as native caption buttons (Alt+F4 and Win+arrows are the OS's).
 ///
@@ -269,20 +269,15 @@ pub fn window_buttons<'a, Message: Clone + 'a>(
     names: WindowButtonNames<'a>,
     on: impl Fn(Caption) -> Message,
 ) -> Element<'a, Message> {
-    use super::tooltip::{Why, hint};
-    let below = iced::widget::tooltip::Position::Bottom;
+    // No tooltips: everyone knows these three (owner, 2026-12-07: "normal apps don't show
+    // tooltips on things this familiar"); the names stay for the caller's accessibility labels.
+    let _ = (names.minimise, names.close);
     let (glyph, name) = match maximised {
         true => (Icon::Restore, names.restore),
         false => (Icon::Maximise, names.maximise),
     };
-    let one = |glyph, close, hot, name, message| {
-        hint(
-            rounded_caption(glyph, close, hot, message),
-            name,
-            Why::Icon,
-            below,
-        )
-    };
+    let one =
+        |glyph, close, hot, _name: &'a str, message| rounded_caption(glyph, close, hot, message);
     super::dir::row([
         one(
             Icon::Minimise,
