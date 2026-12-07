@@ -219,6 +219,9 @@ struct Wake {
 pub struct Frames {
     /// This instance's id (process-unique): the surface's [`Seen`] belongs to one `Frames`.
     id: u64,
+    /// Frames were rendered at 2 × 2 while nobody took them (minimised): the next take asks the
+    /// render thread for the current frame again, so a paused film shows its real picture.
+    unseen: AtomicBool,
     /// A file is loading: frames still rendered from the file it replaces are not published
     /// (set with the blank frame under the `front` lock; cleared when the new file loaded).
     loading: AtomicBool,
@@ -241,6 +244,7 @@ impl Default for Frames {
         Frames {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             loading: AtomicBool::new(false),
+            unseen: AtomicBool::new(false),
             front: Mutex::default(),
             target: AtomicU64::default(),
             video: AtomicU64::default(),
@@ -291,7 +295,7 @@ impl Frames {
 
     /// The newest frame, locked, if it is newer than `seen`; taking it allows the next wake-up.
     pub fn take(&self, seen: u64) -> Option<MutexGuard<'_, Frame>> {
-        self.pending.store(false, Ordering::Release);
+        self.taken();
         let f = self.front.lock().unwrap_or_else(|e| e.into_inner());
         (f.seq > seen).then_some(f)
     }
@@ -300,7 +304,7 @@ impl Frames {
     /// the one `seen` belongs to (the Player was closed and opened again: a new engine) gives
     /// its front at once, blank or not, so the old film's texture is never drawn again.
     pub fn take_new(&self, seen: &mut Seen) -> Option<MutexGuard<'_, Frame>> {
-        self.pending.store(false, Ordering::Release);
+        self.taken();
         let f = self.front.lock().unwrap_or_else(|e| e.into_inner());
         let other = seen.frames != self.id;
         if !(other || f.seq > seen.seq) {
@@ -311,6 +315,19 @@ impl Frames {
             seq: f.seq,
         };
         Some(f)
+    }
+
+    /// A take: the next wake-up may come; after unseen renders, the current frame again.
+    fn taken(&self) {
+        self.pending.store(false, Ordering::Release);
+        if self.unseen.swap(false, Ordering::AcqRel) {
+            self.signal(|w| w.resized = true);
+        }
+    }
+
+    /// The render thread rendered a frame at 2 × 2 that nobody will see (see `unseen`).
+    pub(crate) fn mark_unseen(&self) {
+        self.unseen.store(true, Ordering::Release);
     }
 
     /// A wake-up is out and no frame was taken since (the window does not draw: minimised).
@@ -533,6 +550,18 @@ mod tests {
         back.reserve(32, 18);
         assert!(frames.publish(&mut back));
         assert_eq!(frames.take_new(&mut seen).unwrap().width, 32);
+    }
+
+    /// Re-review 5: after frames rendered at 2 × 2 while minimised, the first take asks for the
+    /// current (perhaps paused) frame again at full size.
+    #[test]
+    fn rereview5_the_first_take_after_unseen_renders_re_renders() {
+        let frames = Frames::new();
+        frames.mark_unseen();
+        drop(frames.take_new(&mut Seen::default()));
+        assert_eq!(frames.wait(), Some(true), "render the current frame again");
+        frames.mpv_update();
+        assert_eq!(frames.wait(), Some(false), "once only");
     }
 
     /// Review nit: leaving 4K fullscreen gives the big buffer back.

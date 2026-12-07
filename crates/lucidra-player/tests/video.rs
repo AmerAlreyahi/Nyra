@@ -422,16 +422,18 @@ fn breaker10_a_fifo_a_folder_and_a_typescript_ts_are_refused() {
         "import { a } from './b';\nexport const GG = a;\n".repeat(20),
     )
     .unwrap();
-    let mut refused = vec![folder, ts];
+    // (a FIFO where the OS has them)
     #[cfg(unix)]
-    {
+    let fifo = {
         let fifo = dir.join("pipe.mkv");
         let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         // SAFETY: a valid path string.
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
-        refused.push(fifo);
-    }
-    for file in refused {
+        Some(fifo)
+    };
+    #[cfg(not(unix))]
+    let fifo: Option<std::path::PathBuf> = None;
+    for file in [folder, ts].into_iter().chain(fifo) {
         let t = Instant::now();
         engine.load(&file, 0.0, false);
         let (failed, seen) = wait_for(&rx, 10, |e| matches!(e, VideoEvent::Failed { .. }));
@@ -524,4 +526,33 @@ fn breaker11_a_lossy_windows_name_fails_under_its_own_path() {
         other => panic!("{other:?} {seen:?}"),
     }
     engine.shutdown();
+}
+
+/// Breaker 8 (re-review: through `VideoMpv::new` itself): with `MAX_LIVE` engines alive a new
+/// one waits, and is made once an older one is freed by its reaper.
+#[test]
+fn breaker8_a_new_engine_waits_for_a_closing_one() {
+    let _one = serial();
+    let Some((a, _rx_a)) = engine() else {
+        return;
+    };
+    assert_eq!(mpv::video::MAX_LIVE, 2);
+    let (b, _rx_b) = engine().unwrap();
+    let (to, made) = mpsc::channel();
+    let third = std::thread::spawn(move || {
+        let e = engine().map(|(e, _)| e);
+        let _ = to.send(());
+        e
+    });
+    assert!(
+        made.recv_timeout(Duration::from_millis(500)).is_err(),
+        "a third engine waits while two are alive"
+    );
+    drop(a); // its reaper frees it
+    assert!(
+        made.recv_timeout(Duration::from_secs(5)).is_ok(),
+        "made once one was freed"
+    );
+    third.join().unwrap().unwrap().shutdown();
+    b.shutdown();
 }

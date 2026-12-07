@@ -28,8 +28,8 @@ use crate::video::{
     fit, hwdec_value,
 };
 
-/// Subtitle folders searched beside the film (AC-VIDEO-7).
-const SUB_DIRS: &[&str] = &["Subs", "subs"];
+/// The subtitle folder beside the film (AC-VIDEO-7), matched in any case.
+const SUB_DIRS: &[&str] = &["Subs"];
 /// At most this many subtitle files load with a film (a Blu-ray rip has a dozen or two).
 // ponytail: the first 32 by name; rank by the UI language once Settings has subtitle languages.
 pub const MAX_SUBTITLES: usize = 32;
@@ -231,6 +231,13 @@ impl VideoMpv {
         if r < 0 {
             return fail(core.error_text(r));
         }
+        // every file passes `on_load` first (regular files only, the bounded subtitle list):
+        // without the hook nothing would guard mpv's open, so no engine
+        // SAFETY: a live, initialised handle; the hook's reply id is unused (0).
+        let r = unsafe { (api.hook_add)(handle, 0, c"on_load".as_ptr(), 0) };
+        if r < 0 {
+            return fail(format!("on_load hook: {}", core.error_text(r)));
+        }
         // the software render context (before any file loads)
         let mut ctx: *mut ffi::mpv_render_context = std::ptr::null_mut();
         let mut params = [
@@ -251,9 +258,8 @@ impl VideoMpv {
         let callback = Arc::into_raw(frames.clone());
         // SAFETY: a live context; `callback` stays valid until the context is freed (drop).
         unsafe { (api.render_set_update_callback)(ctx, Some(on_update), callback as *mut c_void) };
-        // SAFETY: valid names; observation ids 1–7; the hook's reply id is unused (0).
+        // SAFETY: valid names; observation ids 1–7.
         unsafe {
-            (api.hook_add)(handle, 0, c"on_load".as_ptr(), 0);
             (lib.observe_property)(handle, 1, c"pause".as_ptr(), ffi::FORMAT_FLAG);
             (lib.observe_property)(handle, 2, c"duration".as_ptr(), ffi::FORMAT_DOUBLE);
             (lib.observe_property)(handle, 3, c"eof-reached".as_ptr(), ffi::FORMAT_FLAG);
@@ -524,6 +530,8 @@ fn render_loop(api: &ffi::VideoApi, ctx: Ctx, frames: &Frames, on_event: &dyn Fn
         if frames.waiting() && woke.is_some_and(|t| t.elapsed() >= UNSEEN_AFTER) {
             unseen.reserve(2, 2);
             render(api, ctx, &mut unseen);
+            // (the first take after this asks for the current frame again, full size)
+            frames.mark_unseen();
             continue;
         }
         // (mpv's first frame can come before its size reaches the event thread: render it at
@@ -580,6 +588,20 @@ fn render(api: &ffi::VideoApi, ctx: Ctx, back: &mut Frame) -> bool {
     }
 }
 
+/// Continues a running mpv hook when dropped.
+struct Continue<'a> {
+    core: &'a Core,
+    api: &'a ffi::VideoApi,
+    id: u64,
+}
+
+impl Drop for Continue<'_> {
+    fn drop(&mut self) {
+        // SAFETY: a live handle; the id of the hook that is running.
+        unsafe { (self.api.hook_continue)(self.core.handle, self.id) };
+    }
+}
+
 /// Why a file is not handed to mpv, if it is not (event thread; reads the file's metadata and,
 /// for `.ts`, its first packets).
 pub fn refuse(path: &Path) -> Option<&'static str> {
@@ -599,11 +621,11 @@ pub fn refuse(path: &Path) -> Option<&'static str> {
     None
 }
 
-/// An MPEG transport stream: the 0x47 sync byte twice, one 188-byte packet apart, in its first
-/// packets (a recording may start mid-packet).
-fn is_transport_stream(path: &Path) -> bool {
+/// An MPEG transport stream: the 0x47 sync byte twice, one packet (188 or 192 bytes) apart, in
+/// its first packets (a recording may start mid-packet).
+pub fn is_transport_stream(path: &Path) -> bool {
     use std::io::Read;
-    let mut head = [0u8; 188 * 3];
+    let mut head = [0u8; 192 * 3];
     let mut n = 0;
     if let Ok(mut f) = std::fs::File::open(path) {
         while n < head.len() {
@@ -614,17 +636,22 @@ fn is_transport_stream(path: &Path) -> bool {
         }
     }
     let head = &head[..n];
-    (0..188).any(|i| {
-        i + 188 < n
-            && head[i] == 0x47
-            && head[i + 188] == 0x47
-            && head.get(i + 376).is_none_or(|&b| b == 0x47)
+    // 188-byte packets (broadcast `.ts`), or 192 (`.m2ts`-style, a 4-byte time code first)
+    [188usize, 192].into_iter().any(|p| {
+        (0..p).any(|i| {
+            i + p < n
+                && head[i] == 0x47
+                && head[i + p] == 0x47
+                && head.get(i + 2 * p).is_none_or(|&b| b == 0x47)
+        })
     })
 }
 
 /// The subtitle files that load with `film` (AC-VIDEO-7): `film.srt`, `film.<anything>.srt` (and
-/// the other subtitle extensions) beside it or in its `Subs/` or `subs/` folder; regular files
-/// under the size caps; sorted by name, at most [`MAX_SUBTITLES`].
+/// the other subtitle extensions; the name's case aside, as mpv's `sub-auto` matched) beside it or
+/// in a `Subs/` folder there (any case: `subs/`, `SUBS/`); regular files under the size caps;
+/// sorted by name, at most [`MAX_SUBTITLES`]. Each folder is read once, from its parent's listing,
+/// so a case-insensitive file system (NTFS, APFS) never lists a folder twice.
 pub fn subtitles_for(film: &Path) -> Vec<PathBuf> {
     let (Some(dir), Some(stem)) = (film.parent(), film.file_stem()) else {
         return Vec::new();
@@ -632,43 +659,64 @@ pub fn subtitles_for(film: &Path) -> Vec<PathBuf> {
     let mut prefix = stem.as_encoded_bytes().to_vec();
     prefix.push(b'.');
     let mut out = Vec::new();
-    let dirs = std::iter::once(dir.to_path_buf()).chain(SUB_DIRS.iter().map(|d| dir.join(d)));
-    for d in dirs {
-        let Ok(entries) = std::fs::read_dir(&d) else {
-            continue;
-        };
-        let mut here = Vec::new();
-        for e in entries.flatten() {
-            let name = e.file_name();
-            let bytes = name.as_encoded_bytes();
-            if !bytes.starts_with(&prefix) {
-                continue;
-            }
-            let Some(ext) = Path::new(&name).extension().and_then(OsStr::to_str) else {
-                continue;
-            };
-            let ext = ext.to_ascii_lowercase();
-            if !SUBTITLE_EXTENSIONS.contains(&ext.as_str()) {
-                continue;
-            }
-            let cap = match ext.as_str() {
-                "sup" | "sub" | "idx" => MAX_PICTURE_SUBTITLE,
-                _ => MAX_TEXT_SUBTITLE,
-            };
-            // (metadata follows a link: a link loop or a dangling link is skipped)
-            match std::fs::metadata(e.path()) {
-                Ok(m) if m.is_file() && m.len() <= cap => here.push(e.path()),
-                _ => {}
-            }
-        }
-        here.sort();
-        out.extend(here);
+    let mut sub_dirs = Vec::new();
+    collect(dir, &prefix, &mut out, Some(&mut sub_dirs));
+    sub_dirs.sort();
+    for d in sub_dirs {
         if out.len() >= MAX_SUBTITLES {
-            out.truncate(MAX_SUBTITLES);
             break;
         }
+        collect(&d, &prefix, &mut out, None);
     }
+    out.truncate(MAX_SUBTITLES);
     out
+}
+
+/// The matching subtitle files of one folder, sorted, appended to `out`; with `sub_dirs`, also
+/// its `Subs/` folders (any case).
+fn collect(
+    dir: &Path,
+    prefix: &[u8],
+    out: &mut Vec<PathBuf>,
+    mut sub_dirs: Option<&mut Vec<PathBuf>>,
+) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut here = Vec::new();
+    for e in entries.flatten() {
+        let name = e.file_name();
+        if let Some(dirs) = sub_dirs.as_deref_mut()
+            && SUB_DIRS.iter().any(|d| name.eq_ignore_ascii_case(d))
+        {
+            if std::fs::metadata(e.path()).is_ok_and(|m| m.is_dir()) {
+                dirs.push(e.path());
+            }
+            continue;
+        }
+        let bytes = name.as_encoded_bytes();
+        if bytes.len() <= prefix.len() || !bytes[..prefix.len()].eq_ignore_ascii_case(prefix) {
+            continue;
+        }
+        let Some(ext) = Path::new(&name).extension().and_then(OsStr::to_str) else {
+            continue;
+        };
+        let ext = ext.to_ascii_lowercase();
+        if !SUBTITLE_EXTENSIONS.contains(&ext.as_str()) {
+            continue;
+        }
+        let cap = match ext.as_str() {
+            "sup" | "sub" | "idx" => MAX_PICTURE_SUBTITLE,
+            _ => MAX_TEXT_SUBTITLE,
+        };
+        // (metadata follows a link: a link loop or a dangling link is skipped)
+        match std::fs::metadata(e.path()) {
+            Ok(m) if m.is_file() && m.len() <= cap => here.push(e.path()),
+            _ => {}
+        }
+    }
+    here.sort();
+    out.extend(here);
 }
 
 /// mpv's `on_load` hook (event thread, mpv waits): a file that must not be opened is pointed at
@@ -807,9 +855,9 @@ fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEvent)) {
             ffi::EVENT_HOOK if !ev.data.is_null() => {
                 // SAFETY: HOOK carries an mpv_event_hook; mpv waits until it is continued.
                 let id = unsafe { (*(ev.data as *const ffi::mpv_event_hook)).id };
+                // (continued by the guard's drop, also if `on_load` panics: mpv never hangs)
+                let _go_on = Continue { core, api, id };
                 on_load(core, api, on_event);
-                // SAFETY: a live handle; the id of the hook that is running.
-                unsafe { (api.hook_continue)(core.handle, id) };
             }
             ffi::EVENT_COMMAND_REPLY if ev.reply_userdata != 0 => {
                 // SAFETY: COMMAND_REPLY carries an mpv_event_command (or NULL on old mpv).
@@ -1050,7 +1098,10 @@ mod tests {
         std::fs::create_dir_all(dir.join("فيلم.dir.srt")).unwrap(); // a folder: skipped
         let names: Vec<String> = subtitles_for(&film)
             .iter()
-            .map(|p| p.strip_prefix(&dir).unwrap().to_string_lossy().into_owned())
+            .map(|p| {
+                let rel = p.strip_prefix(&dir).unwrap().to_string_lossy();
+                rel.replace('\\', "/")
+            })
             .collect();
         assert_eq!(
             names,
@@ -1064,7 +1115,53 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg(unix)]
+    /// Re-review 8: 192-byte packets (a time code before each sync byte) are a transport stream
+    /// too; text is not.
+    #[test]
+    fn rereview8_transport_streams_with_188_and_192_byte_packets() {
+        let dir = std::env::temp_dir().join(format!("lucidra-ts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, packet, ok) in [("a.ts", 188usize, true), ("b.ts", 192, true)] {
+            let mut b = Vec::new();
+            for _ in 0..4 {
+                let mut p = vec![0u8; packet];
+                p[packet - 188] = 0x47;
+                b.extend(p);
+            }
+            let f = dir.join(name);
+            std::fs::write(&f, b).unwrap();
+            assert_eq!(is_transport_stream(&f), ok, "{name}");
+        }
+        let f = dir.join("c.ts");
+        std::fs::write(&f, "export const G = 1;\n".repeat(40)).unwrap();
+        assert!(!is_transport_stream(&f));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Re-review 1: a subtitle folder is read once on a case-insensitive file system (macOS
+    /// listed `Subs/` and `subs/` both), `SUBS/` counts, and the film's name matches in any case
+    /// (`Film.en.srt` beside `film.mkv`, as mpv's `sub-auto` did).
+    #[test]
+    fn rereview1_subtitle_folders_and_names_match_in_any_case_and_once() {
+        let dir = std::env::temp_dir().join(format!("lucidra-subs-case-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("SUBS")).unwrap();
+        std::fs::write(dir.join("Film.en.srt"), "1\n").unwrap();
+        std::fs::write(dir.join("SUBS").join("FILM.fr.srt"), "1\n").unwrap();
+        let found = subtitles_for(&dir.join("film.mkv"));
+        let names: Vec<String> = found
+            .iter()
+            .map(|p| {
+                let rel = p.strip_prefix(&dir).unwrap().to_string_lossy();
+                rel.replace('\\', "/")
+            })
+            .collect();
+        assert_eq!(names, ["Film.en.srt", "SUBS/FILM.fr.srt"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // (APFS refuses names that are not UTF-8: os error 92)
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn ac_video_7_subtitles_of_a_film_with_a_non_utf8_name() {
         use std::os::unix::ffi::OsStrExt;
