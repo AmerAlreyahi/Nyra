@@ -449,7 +449,7 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         Arrives::Player => s.arrives_player,
         Arrives::Organise => s.arrives_organise,
     };
-    let title = container(text::line(Role::PAGE_HEAD, route.title(s), c().text))
+    let title = container(text::line(Role::PAGE, route.title(s), c().text))
         .width(Fill)
         .padding(library::head_pad());
     let empty = empty_state::placed(empty_state::empty_state(EmptyState {

@@ -86,9 +86,10 @@ const fn role(size: f32, weight: Weight) -> Role {
 /// The design's type (`.an`, `.pg h1`, `.lead`, `.sec h2`, `.sd`, `.op`, `.lr`, the results).
 const DIALOG_TITLE: Role = role(16.0, Weight::Semibold);
 const NAV: Role = role(14.0, Weight::Normal);
-const NAV_ON: Role = role(14.0, Weight::Medium);
-const GROUP: Role = role(11.0, Weight::Semibold);
-const PAGE_TITLE: Role = role(22.0, Weight::Semibold);
+const NAV_ON: Role = role(14.0, Weight::Semibold);
+const GROUP: Role = role(11.0, Weight::Medium);
+/// Polish 2026-12-07 (proposal §3.3): the Settings page head 24 / 600 over a 14 px line.
+const PAGE_TITLE: Role = role(24.0, Weight::Semibold);
 const LEAD: Role = role(14.0, Weight::Normal);
 const H2: Role = role(15.0, Weight::Semibold);
 const DESC: Role = role(13.0, Weight::Normal);
@@ -146,12 +147,10 @@ fn lead_of(page: SettingsPage, s: &'static Strings) -> &'static str {
     }
 }
 
-/// The page list's colour for a page that is not open (`--nav`: a little softer than the text).
+/// The page list's colour for a page that is not open: the text at 80 %, as the library's sidebar
+/// (`themes::nav_ink`, polish 2026-12-07).
 fn nav_ink() -> Color {
-    Color {
-        a: 0.85,
-        ..c().text
-    }
+    themes::nav_ink()
 }
 
 /// A card in the frame: `widget`, no edge (polish 2026-12-07: cards part by tone; the OLED edge
@@ -238,7 +237,7 @@ fn group_head<'a>(label: &str) -> Element<'a, Message> {
 
 /// The grouped page list.
 fn pages<'a>(page: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
-    let mut list = column![];
+    let mut list = column![].spacing(2);
     for (i, (label, pages)) in groups(s).into_iter().enumerate() {
         list = list.push(group_head(label));
         for p in pages {
@@ -283,7 +282,7 @@ fn nav_item<'a>(
         parts.push(text::own(SMALL, tail).color(c().text_sub).into());
     }
     let line = container(dir::row(parts).spacing(10).align_y(Center))
-        .height(34)
+        .height(36)
         .align_y(Center);
     focus::press(
         button(line)

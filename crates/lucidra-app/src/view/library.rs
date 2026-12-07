@@ -151,7 +151,7 @@ fn page<'a>(
 ) -> Element<'a, Message> {
     // (the title takes the room the end control leaves and is cut with "…" before it)
     let head = dir::row([
-        text::line(Role::PAGE_HEAD, title, c().text),
+        text::line(Role::PAGE, title, c().text),
         end.unwrap_or_else(|| Space::new().into()),
     ])
     .spacing(16)

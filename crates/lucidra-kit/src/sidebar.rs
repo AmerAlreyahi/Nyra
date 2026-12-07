@@ -19,7 +19,7 @@ use super::focus;
 use super::icon::{self, Icon};
 use super::scroll::scroll;
 use super::text::{self, sub};
-use super::themes::c;
+use super::themes::{self, c};
 use super::tokens::{Role, radius, size};
 use super::tooltip::{Why, hint};
 use super::{dir, floating_card};
@@ -30,16 +30,36 @@ pub const RAIL: f32 = 64.0;
 /// The card's inner padding (expanded; the rail pads 8 top and bottom only). Polish 2026-12-07
 /// (owner: more room inside the cards): 10, the rows 10 px from the card's edge as the board draws.
 const PAD: f32 = 10.0;
-/// A group header's height, and the room above every header but the first.
-const HEAD_H: f32 = 28.0;
-const HEAD_GAP: f32 = 12.0;
-/// A row: its height, side padding, the gap between its parts, its corners.
-const ROW_H: f32 = 34.0;
-const ROW_PAD_X: f32 = 10.0;
-const ROW_GAP: f32 = 10.0;
-const ROW_RADIUS: f32 = radius::MENU;
-/// The header's chevron and its gap to the label.
-const CHEVRON: f32 = 14.0;
+/// A group header's height, and the room above every header but the first (polish 2026-12-07,
+/// proposal §3.3: 26 high, 16 above).
+const HEAD_H: f32 = 26.0;
+const HEAD_GAP: f32 = 16.0;
+/// A row: its height, the room between rows (pitch 38), side padding, the icon -> label gap, its
+/// corners (polish 2026-12-07: 36 / 2 / 12 / 12, was 34 / 0 / 10 / 10).
+const ROW_H: f32 = 36.0;
+const ROW_SPACE: f32 = 2.0;
+const ROW_PAD_X: f32 = 12.0;
+const ROW_GAP: f32 = 12.0;
+const ROW_RADIUS: f32 = radius::CONTROL;
+/// A row's glyph (18, was 16) and its label: 14 / 400, the open page's 14 / 600.
+const GLYPH: f32 = 18.0;
+const LABEL: Role = Role {
+    size: 14.0,
+    weight: iced::font::Weight::Normal,
+    mono: false,
+};
+const LABEL_ON: Role = Role {
+    weight: iced::font::Weight::Semibold,
+    ..LABEL
+};
+/// A group heading: UPPERCASE (owner 2026-12-07: kept), 11 / 500 in `text_sub` so it stays
+/// quieter than the rows (`themes::nav_ink`); its chevron trails at the line's end, 12 px.
+const HEAD: Role = Role {
+    size: 11.0,
+    weight: iced::font::Weight::Medium,
+    mono: false,
+};
+const CHEVRON: f32 = 12.0;
 /// The collapse / expand toggle (a square icon button).
 const TOGGLE: f32 = size::ICON_BUTTON;
 /// The rail's items, their corners, the active bar and the hairline between groups.
@@ -114,9 +134,7 @@ fn expanded<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
         let head = header(g.label, g.open, g.on_toggle);
         // the first header shares its line with the toggle, at the line's end
         let line: Element<'a, M> = match toggle.take() {
-            Some(t) => dir::row([head, Space::new().width(Fill).into(), t])
-                .align_y(iced::Bottom)
-                .into(),
+            Some(t) => dir::row([head, t]).align_y(Center).into(),
             None => column![
                 Space::new().height(HEAD_GAP),
                 container(head).width(Fill).align_x(dir::start())
@@ -126,6 +144,7 @@ fn expanded<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
         list = list.push(line);
         if g.open {
             for it in g.items {
+                list = list.push(Space::new().height(ROW_SPACE));
                 list = list.push(row(it));
             }
         }
@@ -185,21 +204,23 @@ fn rail<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
         .into()
 }
 
-/// A group header: the chevron (down while open, toward the reading direction while closed)
-/// and the upper-case label, in `text_sub` (spec §12 gap 5: `text_muted` fails AA).
+/// A group header: the upper-case label at the rows' icon edge, in `text_sub` (spec §12 gap 5:
+/// `text_muted` fails AA), and the chevron at the line's end (down while open, toward the reading
+/// direction while closed), as `PolishTimeline-*.dc.html` draws it.
 fn header<'a, M: Clone + 'a>(label: &'a str, open: bool, on: M) -> Element<'a, M> {
     let chevron = match open {
         true => Icon::ChevronDown,
         false => Icon::ChevronRight.directed(),
     };
     let line = dir::row([
+        text::line(HEAD, &label.to_uppercase(), c().text_sub),
         icon::icon(chevron, CHEVRON).color(c().text_sub).into(),
-        text::text(Role::SECTION, label).color(c().text_sub).into(),
     ])
     .spacing(6)
     .align_y(Center)
     .height(Fill);
     let b = button(line)
+        .width(Fill)
         .height(HEAD_H)
         .padding(dir::pad(Padding::ZERO.left(ROW_PAD_X).right(ROW_PAD_X)))
         .style(move |_, status| quiet(false, status));
@@ -216,15 +237,16 @@ fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
         true => Icon::Plus,
         false => it.icon,
     };
-    let ink = match it.active {
-        true => c().text,
-        false => c().text_sub,
+    let (role, ink) = match (it.active, it.quiet) {
+        (true, _) => (LABEL_ON, c().text),
+        (false, true) => (LABEL, c().text_sub),
+        (false, false) => (LABEL, themes::nav_ink()),
     };
     // (the label takes the row's room and is cut with "…" before it reaches the count or the
     // card's edge: a long name, or a long Arabic one, never touches the edge)
     let mut parts: Vec<Element<'a, M>> = vec![
-        icon::icon(glyph, size::ICON).color(tint).into(),
-        text::line(Role::NAV, it.label, ink),
+        icon::icon(glyph, GLYPH).color(tint).into(),
+        text::line(role, it.label, ink),
     ];
     if let Some(count) = it.count {
         parts.push(figure(count));
@@ -491,6 +513,24 @@ mod tests {
                 assert!(b.x >= PAD && b.x + b.width <= WIDTH - PAD, "{t}: {b:?}");
             }
         }
+    }
+
+    /// AC-POLISH-5: nav rows 36 high and 38 apart, 14 px labels (the open one 600), 18 px icons;
+    /// group headings stay UPPERCASE (owner) in `text_sub`, quieter than the rows' 80 % text.
+    #[test]
+    fn ac_polish_5_rows_are_38_apart_and_headings_upper_case() {
+        use iced::font::Weight;
+        assert_eq!((ROW_H, ROW_H + ROW_SPACE, GLYPH), (36.0, 38.0, 18.0));
+        assert_eq!((LABEL.size, LABEL.weight), (14.0, Weight::Normal));
+        assert_eq!((LABEL_ON.size, LABEL_ON.weight), (14.0, Weight::Semibold));
+        assert_eq!(Role::PAGE.size, 28.0);
+        let texts = shot::texts_at(sidebar(data(false, true)), Size::new(400.0, 600.0));
+        let y = |t: &str| texts.iter().find(|(_, s)| s == t).unwrap().0.center_y();
+        assert!((y("Folders") - y("Timeline") - 38.0).abs() < 0.5, "{texts:?}");
+        assert!(texts.iter().any(|(_, t)| t == "LIBRARY"), "{texts:?}");
+        // the heading is quieter than an idle row: text_sub's alpha under nav_ink's
+        crate::themes::set(&crate::themes::SAPPHIRE);
+        assert!(c().text_sub.a < themes::nav_ink().a);
     }
 
     #[test]

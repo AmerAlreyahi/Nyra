@@ -133,6 +133,16 @@ pub fn raised() -> Color {
     }
 }
 
+/// A nav row's label while it is not the open page: the text at 80 % (polish 2026-12-07, proposal
+/// §3.3: 9.9-12:1; `text_sub` stays for counts, group headings and secondary text, so the
+/// headings are quieter than the rows).
+pub fn nav_ink() -> Color {
+    Color {
+        a: 0.80,
+        ..c().text
+    }
+}
+
 /// A dialog frame's edge: white 10 % on dark themes, none on light ones.
 pub fn dialog_edge() -> Option<Color> {
     (!current().light).then(|| Color::from_rgba(1.0, 1.0, 1.0, tone::DIALOG_EDGE))
