@@ -152,8 +152,13 @@ pub enum Msg {
     LoadSubtitle,
     SubtitlePicked(Option<PathBuf>),
     Fullscreen,
-    /// Back to the library (the top bar's back, Esc at the end of its order).
+    /// × (the controls card, the floating player): stop, the place remembered, the Player gone.
     Close,
+    /// Back, ⌄, Esc: the expanded Player collapses into the floating player's card (AC-FP-3).
+    Collapse,
+    /// The card's picture, ⌃, Ctrl+Shift+P: the Player expands over the window again.
+    Expand,
+
     /// The pointer moved (window coordinates).
     Moved(Point),
     /// The pointer is over a floating card or the top bar (the chrome never hides then).
@@ -184,8 +189,14 @@ pub struct Effects {
 }
 
 pub struct Video {
-    /// The Player covers the window.
+    /// A film is open: it is the current media (expanded over the window, or in the floating
+    /// player's picture card while the library is browsed: `mini`).
     pub shown: bool,
+    /// The film is collapsed into the floating player's picture card (docs/specs/
+    /// floating-player.md AC-FP-3): it keeps playing, the library shows round it.
+    pub mini: bool,
+    /// The Up next / Info panel is open over the Player (the chrome never hides then).
+    pub panel: bool,
     pub path: Option<PathBuf>,
     engine: Option<Arc<dyn VideoEngine>>,
     /// Where the engine's frames arrive (the video surface draws them).
@@ -249,6 +260,8 @@ impl Default for Video {
     fn default() -> Self {
         Video {
             shown: false,
+            mini: false,
+            panel: false,
             path: None,
             engine: None,
             frames: None,
@@ -359,9 +372,15 @@ impl Video {
         self.viewport.width <= NARROW
     }
 
+    /// The expanded Player covers the window (a film is open and not collapsed into the card).
+    pub fn covers(&self) -> bool {
+        self.shown && !self.mini
+    }
+
     /// The chrome may hide by itself now (design spec §9.2).
     pub fn may_hide(&self) -> bool {
-        self.shown
+        self.covers()
+            && !self.panel
             && self.chrome
             && self.playing()
             && !self.over
@@ -388,7 +407,7 @@ impl Video {
 
     /// A beat is needed: the chrome may hide, or the resume card counts down.
     pub fn needs_beat(&self) -> bool {
-        self.may_hide() || (self.shown && self.resume.is_some_and(|r| r.since.is_some()))
+        self.may_hide() || (self.covers() && self.resume.is_some_and(|r| r.since.is_some()))
     }
 
     /// The window opened: fullscreen acts on it.
@@ -405,12 +424,24 @@ impl Video {
     /// Opens `path` in the Player (AC-VIDEO-1): the film it replaces is remembered first; a
     /// film left part-way shows the resume card (AC-VIDEO-9).
     pub fn open(&mut self, path: PathBuf, settings: &mut Settings) -> (Task<Msg>, Effects) {
+        self.open_at(path, None, settings)
+    }
+
+    /// [`open`](Self::open), or with `at`: playing from there at once, no resume card (the
+    /// floating player's Resume after ×, AC-FP-4).
+    pub fn open_at(
+        &mut self,
+        path: PathBuf,
+        at: Option<f64>,
+        settings: &mut Settings,
+    ) -> (Task<Msg>, Effects) {
         let mut fx = Effects::default();
         self.leave(settings, &mut fx);
         let resume = settings
             .video
             .resume_at(&key(&path))
-            .filter(|at| *at >= RESUME_FROM);
+            .filter(|r| *r >= RESUME_FROM)
+            .filter(|_| at.is_none());
         *self = Video {
             shown: true,
             path: Some(path),
@@ -428,9 +459,9 @@ impl Video {
             resume: resume.map(|at| Resume { at, since: None }),
             ..Video::default()
         };
-        // (with the card: the first frame, paused; else from the start, playing)
+        // (with the card: the first frame, paused; else from the start (or `at`), playing)
         let paused = self.resume.is_some();
-        let task = self.load(0.0, paused, settings);
+        let task = self.load(at.unwrap_or(0.0).max(0.0), paused, settings);
         self.sync();
         (task, fx)
     }
@@ -550,7 +581,9 @@ impl Video {
         fx.save
     }
 
-    /// Esc (AC-VIDEO-11): a menu, the resume card (as Resume), fullscreen, then the Player.
+    /// Esc (AC-VIDEO-11, AC-FP-9): a menu, the resume card (as Resume), fullscreen, then the
+    /// expanded Player collapses into the floating player's card (the film keeps playing; ×
+    /// stops it).
     pub fn escape(&mut self, settings: &mut Settings) -> (Task<Msg>, Effects) {
         if self.menu.is_some() {
             self.menu = None;
@@ -559,9 +592,15 @@ impl Video {
         } else if self.fullscreen {
             return (self.set_fullscreen(false), Effects::default());
         } else {
-            return self.close(settings);
+            return self.update(Msg::Collapse, settings);
         }
         (Task::none(), Effects::default())
+    }
+
+    /// Esc would do something before the Player collapses (a menu, the resume card, full
+    /// screen): the app closes the Up next panel only after these.
+    pub fn escape_inside(&self) -> bool {
+        self.menu.is_some() || self.resume_shown() || self.fullscreen
     }
 
     fn set_fullscreen(&mut self, on: bool) -> Task<Msg> {
@@ -612,7 +651,7 @@ impl Video {
         // hidden: it is what the resume list saves when the film is left (breaker 1); one
         // message a second, no drawing (the timecode is not on screen then)
         e.want_position(self.shown);
-        let shown = self.shown && self.chrome;
+        let shown = self.covers() && self.chrome;
         let pos = match shown {
             true => self.sub_lift(),
             false => SUB_REST,
@@ -735,6 +774,20 @@ impl Video {
                 let (task, f) = self.close(settings);
                 fx.save |= f.save;
                 return task;
+            }
+            Msg::Collapse => {
+                self.menu = None;
+                self.hover = None;
+                self.scrubbing = false;
+                self.over = false;
+                self.mini = true;
+                if self.fullscreen {
+                    return self.set_fullscreen(false);
+                }
+            }
+            Msg::Expand => {
+                self.mini = false;
+                self.show_chrome();
             }
             Msg::Moved(at) => self.moved(at),
             Msg::Over(over) => self.over = over,
@@ -1886,7 +1939,15 @@ pub mod tests {
         send(&mut v, Msg::Engine(VideoEvent::Paused(true)), &mut s);
         assert!(v.awake.is_none(), "paused: the OS may sleep");
         let _ = v.escape(&mut s);
-        assert!(!v.shown, "then the Player closes");
+        // AC-FP-9: then the Player collapses into the floating card (it does not stop)
+        assert!(
+            v.shown && v.mini && !v.covers(),
+            "then the Player collapses"
+        );
+        assert!(!f.take().contains(&"stop".to_string()));
+        // × stops it
+        send(&mut v, Msg::Close, &mut s);
+        assert!(!v.shown);
         assert!(f.take().contains(&"stop".to_string()));
         // a double press on the stage toggles fullscreen
         let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
@@ -1918,7 +1979,7 @@ pub mod tests {
         assert!(!v.chrome, "the chrome hid");
         assert!(f.wanted.load(Ordering::Relaxed), "positions still wanted");
         send(&mut v, Msg::Engine(VideoEvent::Position(45.0)), &mut s);
-        let _ = v.escape(&mut s);
+        send(&mut v, Msg::Close, &mut s);
         assert_eq!(s.video.resume_at("/films/film.mkv"), Some(45.0));
         // the window closing saves it too
         let (mut v, _f) = playing("other.mkv", 1000.0, &mut s);
@@ -1939,7 +2000,9 @@ pub mod tests {
         send(&mut v, Msg::Key(Key::Enter), &mut s);
         assert!(v.resume.is_some(), "Enter does nothing yet");
         let _ = v.escape(&mut s);
-        assert!(!v.shown, "Esc leaves");
+        assert!(v.mini, "Esc collapses (AC-FP-9)");
+        send(&mut v, Msg::Close, &mut s);
+        assert!(!v.shown, "× leaves");
         assert_eq!(s.video.resume_at("/films/film.mkv"), Some(600.0));
         // the engine there, the file still loading: the same
         let mut v = Video::default();

@@ -76,7 +76,7 @@ strings! {
     w_previous, w_play, w_pause, w_next, w_repeat, w_mute, w_favourite, up_next,
     w_more, w_queue, unknown_artist, unknown_album, nothing_playing, nothing_playing_d, open_music,
     clear_queue, err_audio, err_missing_hint, err_start_hint, err_unplayable, err_unplayable_hint, show_details,
-    hide_details, try_again, volume, open_now_playing, gapless, gapless_d, replaygain, replaygain_d,
+    hide_details, try_again, gapless, gapless_d, replaygain, replaygain_d,
     rg_track, rg_album, default_volume, default_volume_d, skip_interval, skip_interval_d, secs_5, secs_10,
     kw_gapless, kw_replaygain, kw_volume, kw_skip, k_play, k_seek, k_track, k_volume,
     k_mute, k_shuffle, k_repeat, k_open, k_open_folder, k_queue, k_queue_edit,
@@ -94,6 +94,8 @@ strings! {
     sec_lib_storage, thumb_cache, thumb_cache_d, l_clear, gb_n, kw_library_folders, kw_skip_hidden,
     kw_thumb_cache, r_not_folder, r_duplicate, r_nested, r_failed, l_catalog_replaced,
     l_catalog_failed, l_write_failed, l_in_use, dialog_add_folder, l_video_tile, l_photo_tile, l_audio_tile, u_gb, u_mb, u_kb, u_b,
+    // the floating player (docs/specs/floating-player.md)
+    fp_expand, fp_collapse, fp_info, fp_file, fp_folder, fp_length, fp_format, fp_stop, fp_stopped, fp_resume,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

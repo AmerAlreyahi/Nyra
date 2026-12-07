@@ -61,7 +61,8 @@ marked, `N songs · M min` at the foot. Below 1100 px of window width the queue 
 `list-music` toggle. Nothing queued: the empty state of `design/screens/player-now-playing-empty/`
 ("Nothing playing", "Open music" + Ctrl O). Goldens: Daylight / Sapphire × LTR / RTL.
 
-**AC-AUDIO-7 Docked bar.** While something is queued, every page except Music shows the bar of
+**AC-AUDIO-7 Docked bar — superseded (owner decision B, 2026-12-07) by the floating player,
+`docs/specs/floating-player.md` AC-FP-2.** Kept for history: while something is queued, every page except Music shows the bar of
 `design/canvas/LibraryMusic.dc.html` docked at the bottom of the content card (76 high, 12 px
 from the card's sides and bottom, radius 16): art 48, title over `artist · album`, the transport
 with a 440 px progress row under it, volume, queue and "Open now playing" (to the Music page).
@@ -134,7 +135,7 @@ the bar and Settings › Player mirror per the component specs (progress and tra
 | AC-AUDIO-4 | `tests/engine.rs` `ac_audio_4_plays_two_tracks_gaplessly_*` (real mpv, `ao=null`) |
 | AC-AUDIO-5 | `tests/tags.rs` `ac_audio_5_*` (generated tagged WAV with embedded PNG, folder covers, ffmpeg formats); `lucidra-media` `cover::tests::ac_audio_5_*` |
 | AC-AUDIO-6 | goldens `shell-now-playing-*`, `shell-now-playing-empty-*` (`tests/shell.rs`); media `waveform::tests::ac_audio_6_*`; app `ac_audio_6_waveforms_for_current_and_next_only_cancelled_on_change`; tags `ac_audio_6_replaygain_values_parse_and_junk_does_not`, codec names in `tests/tags.rs` |
-| AC-AUDIO-7 | goldens `shell-dock-*`; kit gallery `now_playing_dock` |
+| AC-AUDIO-7 | superseded by AC-FP-2: goldens `shell-fp-pill-page-*`, `library-fp-pill-*`; kit gallery `float_player` (the `now_playing_dock` sheet stays until the kit part is removed) |
 | AC-AUDIO-8 | core `settings::tests::ac_audio_8_*`; app `ac_audio_8_*` (place restored, settings reach the engine); golden `shell-settings-player-*`; settings search entries |
 | AC-AUDIO-9 | `tests/engine.rs` `ac_audio_9_no_position_events_while_paused`, `ac_audio_9_after_stop_the_thread_blocks_and_the_idle_drop_comes`; app `ac_audio_9_an_idle_engine_is_dropped_*`, `ac_audio_9_an_idle_timeout_while_playing_is_ignored`, `ac_audio_9_ten_thousand_files_cost_the_ui_thread_little`; kit `only_the_rows_on_screen_are_built`; `docs/perf.md` |
 | AC-AUDIO-10 | `tests/missing.rs`; golden `shell-now-playing-missing-*`; CI `--self-test-audio` smokes |

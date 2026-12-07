@@ -52,6 +52,43 @@ pub fn over_media<'a, M: Clone + 'a>(
     )
 }
 
+/// [`over_media`] with `head` (the expanded player's `Up next · Info` tabs) in the title's place
+/// and the body as one element (a list that scrolls itself); `width` wide (the player's 340).
+pub fn over_media_with<'a, M: Clone + 'a>(
+    head: Element<'a, M>,
+    close: Action<'a, M>,
+    body: Element<'a, M>,
+    width: f32,
+) -> Element<'a, M> {
+    let column = column![header(head, close), divider::divider(), body]
+        .width(Fill)
+        .height(Fill);
+    super::chrome::surface(container(column).width(len(width)).height(Fill))
+}
+
+fn header<'a, M: Clone + 'a>(title: Element<'a, M>, close: Action<'a, M>) -> Element<'a, M> {
+    container(
+        dir::row(vec![
+            title,
+            Space::new().width(Fill).into(),
+            // (no tooltip on a close ×: everyone knows it, owner 2026-12-07)
+            bare(close),
+        ])
+        .spacing(len(2.0))
+        .align_y(Center)
+        .width(Fill),
+    )
+    .height(len(size::HEADER + 8.0))
+    .center_y(len(size::HEADER + 8.0))
+    .padding(dir::pad(iced::Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: len(space::PANEL + 4.0),
+        right: len(space::PANEL - 4.0),
+    }))
+    .into()
+}
+
 fn content<'a, M: Clone + 'a>(
     title: &'a str,
     close: Action<'a, M>,

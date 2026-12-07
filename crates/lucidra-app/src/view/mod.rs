@@ -6,11 +6,13 @@
 //! A pure function of `State`: no IO, no clock. The 48 px bar is the window's title bar (ADR 0009):
 //! Lucidra draws it (logo, name, back / forward, the search field centred, the window buttons),
 //! drags the window from its free space and resizes it from invisible edges.
+mod current;
 pub mod library;
 mod photo;
 mod player;
 mod settings;
 mod shortcuts;
+mod song;
 pub(crate) mod surface;
 pub mod video;
 pub mod viewer;
@@ -40,9 +42,11 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let _dir = dir::scope(state.rtl());
     let s = i18n::s();
     // an open image covers the library (the Viewer is its own full-window page)
-    let base = match (state.video.shown, state.viewer.shown) {
+    let base = match (state.video.covers(), state.viewer.shown) {
         (true, _) => video::view(state, s),
         (false, true) => viewer::view(state, s),
+        // the song's expanded view takes the whole window like the Viewer (AC-FP-7)
+        (false, false) if state.song_expanded() => song::view(state, s),
         (false, false) => pane(
             column![top_bar(state, s), body(state, s)]
                 .width(Fill)
@@ -62,7 +66,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
             caption_layer(state, s)
         ]
         .into(),
-        Modal::Shortcuts if state.video.shown => {
+        Modal::Shortcuts if state.video.covers() => {
             stack![video::shortcuts(base, s), caption_layer(state, s)].into()
         }
         Modal::Shortcuts => stack![
@@ -435,11 +439,7 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Some(line) => column![body, line].into(),
             None => body,
         };
-        let page = match player::dock(state, s) {
-            Some(bar) => column![body, bar],
-            None => column![body],
-        };
-        return card(page);
+        return card(state, s, column![body]);
     }
     // (honest copy for a page not built yet: what it will do, never "app shell" talk)
     let (headline, body) = match route.soon() {
@@ -463,17 +463,26 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         secondary: None,
         keys: &[],
     }));
-    // while music is queued, its bar docks at the card's bottom (AC-AUDIO-7)
-    let page = match player::dock(state, s) {
-        Some(bar) => column![title, empty, bar],
-        None => column![title, empty],
-    };
-    card(page)
+    card(state, s, column![title, empty])
+}
+
+/// The content card, and over it the floating player's layer while something is current
+/// (AC-FP-2: it replaces the docked bar).
+fn card<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    page: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let card = framed(page);
+    match current::layer(state, s) {
+        Some(layer) => stack![card, layer].width(Fill).height(Fill).into(),
+        None => card,
+    }
 }
 
 /// The content card: `widget`, as the sidebar card (polish 2026-12-07: it was the window's own
 /// `bg`, parted only by a rim), its edge only where the tones are too close (OLED).
-fn card<'a>(page: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+fn framed<'a>(page: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(page)
         .width(Fill)
         .height(Fill)

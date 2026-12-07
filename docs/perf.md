@@ -400,3 +400,22 @@ cached per text, size, font and room) and the raised section boxes. The whole-fr
 tiny-skia raster of the full window, repainted every frame by this probe in both trees; the app
 draws with wgpu, where the extra translucent fills are negligible. No hot path (decode, grid,
 scroll) changed; idle still subscribes to events only (`idle_subscribes_to_events_only`).
+
+### Floating player (2026-12-07, `docs/specs/floating-player.md` AC-FP-11)
+
+Same shared 4 vCPU container (load average 2–3 during these runs), release builds, **lavapipe**
+(CPU Vulkan; real-GPU numbers are the owner's run). Frame: `cargo test --release -p lucidra-app
+--test float_player_perf -- --ignored --nocapture` with `LUCIDRA_FP_FRAMES=400`: a fling through a
+100,000-item Timeline (justified), each step an update + view build (CPU) and one offscreen wgpu
+frame at 1280 × 800 with readback (GPU); two runs, medians of their percentiles. The harness
+builds each frame's UI from an empty cache (all text shaped again), so it is a worst case for the
+pill's two text lines. Idle: `scratchpad/fp/idle.sh` (release `lucidra` on Xvfb + lavapipe, empty
+library, a restored paused queue → the pill shows; 15 s settle, CPU ticks over 5 s, RSS), n = 2
+each, interleaved.
+
+| Metric | Without the widget | With the pill | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| Timeline 100k scroll step, update + view (CPU) | p50 3.04 ms, p95 3.66 ms | **p50 3.19 ms, p95 3.78 ms** | +0.15 ms | 1.05× | ✅ the view adds one stack layer; no grid relayout (padding only) |
+| Timeline 100k frame on lavapipe (offscreen, readback) | p50 12.56 ms, p95 15.4 ms | **p50 14.44 ms, p95 17.5 ms** | +1.88 ms (+15 %) | 1.15× | ✅ within the 16 ms frame at p50; the pill's quads and its two re-shaped text lines rasterised by the CPU; flat face over the grid (no blur: nothing registered behind it) |
+| Idle CPU, 5 s, pill shown (paused) | 0–1 ticks | **0 ticks** | — | — | ✅ no timer, no frame: the beat runs only for the 4 s toast or the song view's auto-hide, frames only during a 200 ms entrance |
+| Idle RSS, Xvfb + lavapipe, empty library | 177–180 MB | **179 MB** | ≈ 0 | 1.00× | ✅ within noise; the shell on lavapipe is ~150–180 MB (the 80 MB budget is for a real GPU: owner run) |

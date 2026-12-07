@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Now playing on the Music page and the bar docked under the other pages
-//! (docs/specs/audio-player.md AC-AUDIO-6/7): the kit's `now_playing` parts, fed by the app's
+//! Now playing on the Music page (docs/specs/audio-player.md AC-AUDIO-6; the docked bar of
+//! AC-AUDIO-7 is replaced by the floating player, docs/specs/floating-player.md AC-FP-2): the kit's `now_playing` parts, fed by the app's
 //! player state. Pure: no IO, no clock.
 use iced::widget::{container, stack};
 use iced::{Element, Fill, Padding};
@@ -10,10 +10,7 @@ use lucidra_kit::empty_state::{self, EmptyState};
 use lucidra_kit::error_card::{self, ErrorCard};
 use lucidra_kit::floating_card;
 use lucidra_kit::icon::Icon;
-use lucidra_kit::now_playing::{
-    self, Dock, DockWords, Press, Queue, Repeat as KitRepeat, Row, Stage, Words,
-};
-use lucidra_kit::scrubber::{Hover, Scrubber};
+use lucidra_kit::now_playing::{self, Press, Queue, Repeat as KitRepeat, Row, Stage, Words};
 use lucidra_kit::tokens::player as p;
 use lucidra_kit::waveform::{Detail, Waveform};
 
@@ -21,7 +18,7 @@ use crate::app::{Message, State};
 use crate::i18n::Strings;
 use crate::player::{Failure, Msg, Player, Track};
 
-fn on(press: Press) -> Message {
+pub(super) fn on(press: Press) -> Message {
     Message::Player(Msg::Press(press))
 }
 
@@ -43,7 +40,7 @@ pub fn words(s: &'static Strings) -> Words {
     }
 }
 
-fn repeat(pl: &Player) -> KitRepeat {
+pub(super) fn repeat(pl: &Player) -> KitRepeat {
     match pl.queue.repeat() {
         lucidra_player::Repeat::Off => KitRepeat::Off,
         lucidra_player::Repeat::All => KitRepeat::All,
@@ -52,25 +49,8 @@ fn repeat(pl: &Player) -> KitRepeat {
 }
 
 /// The track shown: the current one, else the first.
-fn shown(pl: &Player) -> Option<&Track> {
+pub(super) fn shown(pl: &Player) -> Option<&Track> {
     pl.current().or_else(|| pl.queue.get(0))
-}
-
-/// The scrubber for the state (`--:--` until the length is known).
-fn progress<'a>(pl: &Player) -> Scrubber<'a, Message> {
-    let duration = pl.duration.unwrap_or(0.0) as f32;
-    let mut sc = Scrubber::new(duration, pl.position as f32)
-        .handle(pl.hover.is_some())
-        .on_seek(|t| Message::Player(Msg::Seek(t)))
-        .on_hover(|h| Message::Player(Msg::Hover(h)));
-    if let Some(at) = pl.hover {
-        sc = sc.hover(Hover {
-            at,
-            chapter: None,
-            thumb: None,
-        });
-    }
-    sc
 }
 
 /// The format line (canvas NowPlaying.dc.html): `FLAC 24-bit · 96 kHz · ● Gapless · ReplayGain
@@ -217,7 +197,30 @@ fn stage<'a>(state: &'a State, t: &'a Track, s: &'static Strings) -> Element<'a,
 
 /// The queue card's content (`Up next` with the summary, the rows, Clear queue).
 /// Only the rows on screen are built (a 10,000-track queue costs what a screenful does).
-fn queue<'a>(pl: &'a Player, height: f32, s: &'static Strings) -> Element<'a, Message> {
+pub(super) fn queue<'a>(pl: &'a Player, height: f32, s: &'static Strings) -> Element<'a, Message> {
+    queue_with(pl, height, s, words(s))
+}
+
+/// The queue in the floating panel: its tab already says "Up next", so the list's own head keeps
+/// only the summary.
+pub(super) fn queue_in_panel<'a>(
+    pl: &'a Player,
+    height: f32,
+    s: &'static Strings,
+) -> Element<'a, Message> {
+    let w = Words {
+        up_next: "",
+        ..words(s)
+    };
+    queue_with(pl, height, s, w)
+}
+
+fn queue_with<'a>(
+    pl: &'a Player,
+    height: f32,
+    s: &'static Strings,
+    words: Words,
+) -> Element<'a, Message> {
     let total = pl.queue.len();
     let (start, count) = now_playing::visible_rows(pl.queue_scroll, height, total);
     let rows = (pl.queue.items()[start..start + count].iter())
@@ -240,7 +243,7 @@ fn queue<'a>(pl: &'a Player, height: f32, s: &'static Strings) -> Element<'a, Me
             current: pl.queue.current().unwrap_or(usize::MAX),
             focused: pl.focus,
             summary: crate::player::summary(&pl.queue, s),
-            words: words(s),
+            words,
         },
         on,
     )
@@ -267,7 +270,7 @@ fn nothing_playing<'a>(pl: &'a Player, s: &'static Strings) -> Element<'a, Messa
 }
 
 /// The error card (AC-AUDIO-10 / 11), centred in the stage.
-fn failure<'a>(f: &'a Failure, open: bool, s: &'static Strings) -> Element<'a, Message> {
+pub(super) fn failure<'a>(f: &'a Failure, open: bool, s: &'static Strings) -> Element<'a, Message> {
     let (hint, detail) = match f {
         Failure::Missing(why) => (s.err_missing_hint, why.as_str()),
         Failure::Start(why) => (s.err_start_hint, why.as_str()),
@@ -295,36 +298,4 @@ fn failure<'a>(f: &'a Failure, open: bool, s: &'static Strings) -> Element<'a, M
     container(container(card).width(p::ERROR_CARD_W))
         .center(Fill)
         .into()
-}
-
-/// The bar docked at the bottom of the content card while something is queued (every page
-/// but Music).
-pub fn dock<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
-    let pl = &state.player;
-    let t = shown(pl)?;
-    Some(now_playing::dock(
-        Dock {
-            art: t
-                .art_key()
-                .and_then(|k| pl.row_art(k))
-                .map(|a| a.row.clone()),
-            title: &t.title,
-            byline: t.byline.as_deref().unwrap_or(s.unknown_artist),
-            progress: progress(pl),
-            position: pl.position as f32,
-            duration: pl.duration.unwrap_or(0.0) as f32,
-            playing: pl.playing(),
-            shuffle: pl.queue.shuffle(),
-            repeat: repeat(pl),
-            previous: pl.has_previous(),
-            volume: state.settings.player.volume(),
-            words: words(s),
-            dock_words: DockWords {
-                volume: s.volume,
-                queue: s.w_queue,
-                open: s.open_now_playing,
-            },
-        },
-        on,
-    ))
 }

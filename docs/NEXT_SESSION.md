@@ -3,6 +3,19 @@
 _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it first). Last session logs:
 `docs/sessions/2026-12-06-*.md`._
 
+## State at the end of 2026-12-07, floating player (builder; branch `claude/floating-player`, NOT pushed)
+- Done: spec `docs/specs/floating-player.md` (AC-FP-1…11, owner change: expanded = full window
+  like the Viewer); kit `float_player` (+ gallery), `info_panel::over_media_with`; settings
+  `[player] corner / panel / stopped`; app `current.rs` + `view/{current,song}.rs`; the film's
+  collapse into the card (Back / Esc), × stops with Resume; the docked bar removed; goldens
+  `library-fp-*`, `shell-fp-*`, `player-fp-film-panel-*` and the Player's (new buttons); perf
+  rows in `docs/perf.md`; merged the visual polish (`2371417`).
+- In progress: nothing.
+- Next: review + breaker on the floating-player commits; push + CI on all OS; the owner's
+  real-GPU run (drag, glass over the film card, idle CPU with the pill, media keys).
+- Blockers / owner: restored paused queue shows the pill (keep?); the Music page after Now
+  playing moved out; OS media session not built (× has none to end yet).
+
 ## State at the end of 2026-12-07, library review fixes (builder; branch `claude/sleepy-cannon-e4uhiu`, NOT pushed)
 - Done: every review + breaker finding fixed with a `review_*` test (`docs/reviews/2026-12-07-library-1.md`):
   root ids never reused (migration 2, AUTOINCREMENT), a failed write sweeps nothing (+ retries,
