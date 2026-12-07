@@ -56,7 +56,19 @@ approval. Names in `code` are the kit's Rust names (`tokens::radius::CARD`, `c()
 | Mouse + touch + pen | Every gesture has a key and a click equivalent. |
 | RTL and i18n | §6. Every component spec has an RTL section. |
 | Accessibility | §8 focus, §9 contrast, reduced motion in §4.7. |
-| Motion | Short, ease-out, only opacity and transform. Values in §4.7. The small deviations in the ported kit are listed there. |
+| Motion | Short, ease-out, only opacity and transform. Values in [`motion.md`](motion.md) (soft, elegant; supersedes §4.7 where they differ). |
+
+### 1.4 Restraint (owner, 2026-12-07)
+
+Don't over-do it. Every element, label, hint and animation must earn its place.
+
+- **No tooltips on universally familiar controls:** window buttons (minimise, maximise, close),
+  the close ×, Back, play / pause, previous / next, and zoom ±. Tooltips stay only where a glyph
+  is not self-explanatory (for example A-B loop, compare, frame step). There they name the action
+  and its key, after the kit's hover delay.
+- **Menus stay short:** only rows that most comparable open-source apps offer
+  (`flows/context-menus.md` §2–§3).
+- **Motion stays soft:** see [`motion.md`](motion.md).
 
 ---
 

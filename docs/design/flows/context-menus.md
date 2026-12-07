@@ -1,660 +1,473 @@
-# Flow 7 — Right-click (context) menus everywhere
+# Flow 7: Right-click (context) menus
 
-Status: **draft for owner review** (2026-12-07). Owner feedback the same day: *"we have no right
-click menus — add options in right click menus everywhere like normal apps, literally
-everywhere; look at what the useful options are for every normal right-click place."*
+Status: **draft for owner review, revision 2** (2026-12-07).
 
-Component (look, sizes, keyboard, placement, performance):
-[`../components/context-menu.md`](../components/context-menu.md). Canvas board:
-`design/canvas/ContextMenus.dc.html`, sheet `design/canvas/context-menus.png`.
+The owner asked twice:
+1. "We have no right click menus. Add options in right click menus everywhere, like normal apps."
+2. "Don't only assume things. Look at popular open-source media players to see the behaviour and
+   actions for each part. Make them more consistent, show the real Liquid Glass, use soft and
+   elegant motion, and don't over-exaggerate."
+
+This revision sets every row from what the open-source apps in §2 actually ship, read from their
+source code. A row is kept only when **most** of the apps that have a menu in that place offer
+it, or when the consistency rule in §1.3 requires it. Everything else is cut. Menus are short:
+the longest one has 9 rows.
+
+Related documents:
+- Component (glass look, sizes, keyboard, placement, performance):
+  [`../components/context-menu.md`](../components/context-menu.md).
+- Motion: [`../motion.md`](../motion.md).
+- Canvas board: `design/canvas/ContextMenus.dc.html`.
+- Rendered sheet: `design/canvas/context-menus.png`.
 
 ## 1. Rules for every menu
 
-1. **One component everywhere** — the kit's style E floating menu (PlayerMenus look). Only rows change.
-2. **The selection decides the target** (Explorer + Finder):
-   - Outside selection mode, a right-click on a tile or row acts on **that item only**. The item
-     gets the focus ring (`media::SELECT_RING`) while the menu is open. The app does **not**
-     enter selection mode (Finder's outline ring).
-   - In selection mode, a right-click on a **selected** item acts on the **whole selection**. A
-     right-click on an **unselected** item replaces the selection with that item, then opens its
-     single-item menu (Explorer).
-3. **Omitted, not dimmed, until the feature exists.** Every row below names what it **needs**.
-   Rows whose feature has not landed are **omitted**, and a menu with no rows left is not shown
-   at all (the right-click does nothing, as today). A row whose feature exists but does not apply
-   right now is **dimmed** (38 %): "Previous" on the first track, "Actual size" at 100 %,
-   "Compare" with one photo. *Owner question 1.*
-4. **Order inside every menu:** open / play → view toggles → organise (favourite, rate, tag,
-   album) → clipboard → system (show in Explorer, open with) → info → destructive. The
-   destructive group is last, after a separator, in danger ink.
-5. **Lucidra's safety rules:**
-   - Nothing deletes media without an explicit action. The only file-affecting destructive row
-     is **Move to Trash** (Lucidra's 30-day trash plus the OS trash per PLAN §6). It always ends
-     with an 8 s Undo toast.
-   - **Delete permanently…** appears only inside the Trash view, and always asks first.
-   - Originals are never overwritten. There is no "Rotate" in the grid: Explorer's grid rotate
-     rewrites the file. The Viewer's rotate is a view transform (AC-VIEW-6).
-   - No row makes a network call. No "Share", "Search the web", "Upload" or map lookups.
-6. **Danger ink only for rows that lose user data:** Move to Trash, Delete permanently, Empty
-   Trash, Delete album / smart album. Rows that only remove items from a list are normal ink:
-   "Remove from queue", "Remove folder from library" (its files stay on disk, AC-LIB-1).
-7. **Plain buttons have no context menu** (Windows convention), with two exceptions:
-   - A button that opens a menu (subtitles, audio, speed, ⋯) opens that same menu on right-click (VLC).
-   - Back / Forward show the history list (browsers, Explorer).
-   Right-button release on a row of an open menu activates the row (Windows and macOS).
-8. **Shortcut hints** are the bindings of design spec §10.3, shown in the platform's form
-   (macOS: ⌘ for Ctrl, ⌘⌫ for Del, as in Finder). Bindings marked **NEW** are proposed here and
-   go to the `?` sheet with the feature.
-9. **Labels** name the system file manager per OS:
-   - "Show in Explorer" (Windows), "Show in Finder" (macOS), "Show in File Manager" (Linux): VS
-     Code's "Reveal in …" family.
-   - In-app navigation reads "Go to …".
+### 1.1 One fixed group order
 
-### Dependency tags ("Needs")
+Every menu uses the same groups, always in this order. Empty groups vanish, and so do their
+separators.
+
+| # | Group | Holds |
+|---|---|---|
+| 1 | **Primary** | Open, Play, Pause, Previous, Next, Play next, Add to queue |
+| 2 | **Playback / View** | Speed, Audio, Subtitles, Chapters, Video, Actual size, Fit to window, Full screen, Screenshot, View, Sort by |
+| 3 | **Organise** | Add tags…, Rate, Rename…, Add to playlist |
+| 4 | **Copy** | Copy, Copy image |
+| 5 | **Locate** | Show in folder, Open with…, Open file…, Go to artist, Go to Now playing |
+| 6 | **Info** | Info |
+| 7 | **Destructive** | Move to Trash, Restore, Delete permanently…, Remove from queue, Remove folder from library… |
+
+### 1.2 Shared vocabulary
+
+The same action always has the same label, key and icon, in every place it appears. Keys come
+from design spec §10.3. Icons are Lucide names.
+
+| Action | Label (EN) | Label (AR) | Key | Icon | Group |
+|---|---|---|---|---|---|
+| Open an item | Open | فتح | Enter | `arrow-up-right` | Primary |
+| Play an item, or resume | Play | تشغيل | Enter (Space while playing) | `play` | Primary |
+| Pause | Pause | إيقاف مؤقت | Space | `pause` | Primary |
+| Previous / next item | Previous · Next | السابق · التالي | Shift+N · N | `skip-back` · `skip-forward` | Primary |
+| Queue after the current track | Play next | تشغيل التالي | Shift+Enter | `list-start` | Primary |
+| Queue at the end | Add to queue | إضافة إلى قائمة الانتظار | — | `list-plus` | Primary |
+| Speed | Speed ▸ | السرعة | `[` `]` `\` | `gauge` | Playback / View |
+| Audio track | Audio ▸ | الصوت | A | `audio-lines` | Playback / View |
+| Subtitle track | Subtitles ▸ | الترجمة | C | `captions` | Playback / View |
+| Chapters | Chapters ▸ | الفصول | PgUp / PgDn | `bookmark` | Playback / View |
+| Zoom, aspect, rotate the video | Video ▸ | الفيديو | — | `film` | Playback / View |
+| Zoom to 100 % | Actual size | الحجم الفعلي | 1 | `zoom-in` | Playback / View |
+| Zoom to fit | Fit to window | ملاءمة النافذة | 0 | `scan` | Playback / View |
+| Full screen (check when on) | Full screen | ملء الشاشة | F | `maximize` | Playback / View |
+| Video frame to a file | Screenshot | لقطة شاشة | S | `camera` | Playback / View |
+| Grid layout | View ▸ | العرض | G | `layout-grid` | Playback / View |
+| Sort order | Sort by ▸ | ترتيب حسب | — | `arrow-up-down` | Playback / View |
+| Tags | Add tags… | إضافة وسوم… | T | `tag` | Organise |
+| Rating | Rate ▸ | تقييم | 0–5 | `star` | Organise |
+| Rename | Rename… | إعادة تسمية… | F2 | `pencil` | Organise |
+| Playlist | Add to playlist ▸ | إضافة إلى قائمة تشغيل | — | `list-music` | Organise |
+| Copy the file(s) (grid, rows) | Copy | نسخ | Ctrl+C | `copy` | Copy |
+| Copy the picture (Viewer) | Copy image | نسخ الصورة | Ctrl+C | `copy` | Copy |
+| Reveal in the system file manager | Show in folder | إظهار في المجلد | — | `folder-open` | Locate |
+| Another application | Open with… | فتح باستخدام… | — | `app-window` | Locate |
+| Open a file into the player | Open file… | فتح ملف… | Ctrl+O | `file` | Locate |
+| In-app navigation | Go to artist · Go to Now playing | الانتقال إلى الفنان · الانتقال إلى قيد التشغيل | — | `user` · `disc-3` | Locate |
+| Metadata | Info | معلومات | I | `info` | Info |
+| Send to the trash | Move to Trash | نقل إلى سلة المهملات | Del | `trash-2` | Destructive |
+| Undo a trashing (Trash view) | Restore | استعادة | — | `archive-restore` | Destructive |
+| Remove from disk (Trash view only) | Delete permanently… | حذف نهائي… | Shift+Del | `trash-2` | Destructive |
+| Take out of the queue | Remove from queue | إزالة من قائمة الانتظار | Del | `x` | Destructive |
+| Stop indexing a root | Remove folder from library… | إزالة المجلد من المكتبة… | — | `folder-minus` | Destructive |
+
+Wording rules:
+- **One label on every OS.** It is "Show in folder" (as in qimgv), not "Explorer", "Finder" or
+  "File Manager".
+- "…" means a dialog follows.
+- **Copy** copies the **file**, as Gwenview, digiKam and qimgv do in their file views. The
+  Viewer's **Copy image** copies the **picture**, as nomacs ("Copy buffer") and Immich ("Copy")
+  do. It uses the same key and icon.
+- Labels are always fixed strings. No file name is ever put into a label.
+
+### 1.3 Behaviour rules
+
+1. **The target follows the selection** (Gwenview, digiKam and Shotwell all act on the
+   selection):
+   - Outside selection mode, a right-click acts on that one item. It gets the focus ring while
+     the menu is open, and selection mode is not entered.
+   - In selection mode, a right-click on a selected item acts on the whole selection.
+   - A right-click on an unselected item replaces the selection with that item.
+2. **Omitted until it exists.** A row whose feature has not landed is omitted. If no row is left,
+   the menu is not shown. A row that exists but does not apply right now is dimmed (*owner
+   question 1*).
+3. **Consistency beats presence.** An action that is kept appears with the same label, key, icon
+   and group everywhere (§1.2). Places that share an object share rows: every *file item* offers
+   the same Locate / Info / Destructive tail.
+4. **Restraint:**
+   - No row that most reference apps lack: no "Copy path", no "Go to folder", no history list,
+     no "Reset to default", no scrollbar menus.
+   - No menu on plain buttons.
+   - No tooltips repeating a familiar control (design spec §1.4 "Restraint").
+5. **Buttons that already open a menu** (subtitles, audio track, speed) open that same menu on
+   right-click (mpv OSC: `audio_track_mbtn_right_command` and `sub_track_mbtn_right_command` in
+   `player/lua/osc.lua`).
+6. **Safety (Lucidra):**
+   - The only file-affecting destructive row is Move to Trash, with an 8 s Undo toast.
+   - Delete permanently… appears only in the Trash view, and always asks first (Gwenview shows
+     Restore and Delete only inside `trash:`, in `thumbnailviewhelper.cpp`).
+   - No row rewrites a file. Lucidra has no grid "Rotate", although digiKam has one.
+   - No row makes a network call: no Share, Download or Copy stream URL, even though Jellyfin
+     and Immich have them.
+7. **Ink:** every row uses plain ink, destructive rows included. None of the reference apps
+   colours menu rows; they are all plain Qt or GTK menus. The Trash group is set apart by its
+   position (last, after a separator) and by its icon.
+8. **Icons on every row,** as the Qt apps show them: VLC, Gwenview, digiKam and Strawberry set
+   icons on their actions. The GTK apps (Shotwell, Rhythmbox) use text only.
+
+### 1.4 Dependency tags ("Needs")
 
 | Tag | What | State (2026-12-07) |
 |---|---|---|
-| `SHELL` | app shell: title bar, sidebar A, navigation stack, Settings | shipped |
-| `VIEW` | image viewer (`docs/specs/image-viewer.md`) | in the branch, CI green |
-| `VIDEO` | video player (`docs/specs/video-player.md`) | in the branch, CI green |
-| `AUDIO` | audio player: queue, Now playing, docked bar (`docs/specs/audio-player.md`) | in the branch, CI green |
-| `LIB-1` | library first slice: Timeline, Folders, roots, rescan, open (`docs/specs/library-1.md`) | being built |
-| **`CTX`** | **the context-menu PR itself**: the component, plus glue that only calls code that already exists: Show in Explorer (the Viewer's error-card function), Copy path / name (text clipboard, as the info panel's Copy), Go to folder, Play next / Add to queue (queue API), Reset to default, the text edit menu, scrollbar rows, history list, Copy error details | **this proposal** |
-| `SEL` | selection mode and its actions | later (Phase 3) |
-| `TRASH` | Lucidra trash, Undo toast, Trash view | later (Phase 3) |
-| `FAV` · `RATE` · `TAG` · `ALBUM` · `SMART` · `HIDE` | favourites, rating, tags, albums, smart albums, hidden | later (Phase 3) |
-| `RENAME` | rename (F2) | later |
-| `CLIP` | copy an image or frame as a picture, copy files as files (Ctrl+C) | later (*owner question 3*) |
-| `OPENWITH` | open with the system app | later (*owner question 2*) |
-| `MOVE` | move / copy to folder, export | later (Phase 3) |
-| `INFO-LIB` | info panel in the Library and Music | later |
-| `WALL` · `COMPARE` · `SLIDE` · `DUPES` | wallpaper, compare, slideshow, duplicates | later (Phase 3–4) |
-| `PIP` · `ABLOOP` · `SHOT` · `CHAPTERS` · `PLAYLIST` · `VTRANSFORM` | mini player, A-B loop, screenshot, chapter list, video playlist / Up next, video zoom / aspect / rotate | later (video spec out of scope 3–5) |
-| `MUSICLIB` | Music library views (artists, albums) | later |
-| `SEARCH` | search field, query language, recent searches | later |
-| `EXT` | extension actions (SIQE "Enhance…", "Erase objects…", `docs/integrations/siqe.md`) | later (Phase 6); a group just before "info", shown only when an extension provides it (pillar 5) |
+| `SHELL` · `VIEW` · `VIDEO` · `AUDIO` | shell, image viewer, video player, audio player | in the branch |
+| `LIB-1` | library first slice (Timeline, Folders, roots, rescan) | being built |
+| **`CTX`** | the context-menu PR: the component, plus glue to code that already exists (Show in folder is the Viewer error card's function; Play next is the queue API; the text edit menu) | this proposal |
+| `SEL` · `TRASH` · `TAG` · `RATE` · `RENAME` · `CLIP` · `OPENWITH` · `INFO-LIB` · `PLAYLIST` · `CHAPTERS` · `VTRANSFORM` · `SHOT` · `MUSICLIB` | later features (Phase 3 and the video spec's out-of-scope list) | later: rows omitted until they land |
 
-Convention codes: **Exp** Windows Explorer · **WPh** Windows Photos · **Finder** · **MPh** macOS
-Photos · **Prv** Preview · **QT** QuickTime · **Mus** Apple Music · **VLC** · **mpv** (uosc / mpv.net
-menus) · **Spt** Spotify · **GPh** Google Photos · **Imm** Immich · **VSC** VS Code · **Brw**
-browsers · **OS-edit** the standard text edit menu of Windows, macOS and GTK.
+## 2. Sources read
 
-In the tables, `—` in **Key** means no binding; `────` is a separator.
+Every row decision cites one of these. Files were read at their default branch on 2026-12-07.
 
----
-
-## 2. Window chrome
-
-### 2.1 Title bar (drag area) — custom 48 px bar, ADR 0009
-
-**Windows and Wayland:** the **OS window menu**, not ours. iced `window::show_system_menu` /
-winit `show_window_menu`. Windows: Restore, Move, Size, Minimize, Maximize, Close (Alt+F4);
-Alt+Space opens it too. Every Windows app does this, and a custom title bar must keep it.
-**X11:** our menu with the same rows (Minimize, Maximize / Restore, ────, Close Alt+F4).
-**macOS:** none (macOS title bars have no menu). Needs `CTX`.
-
-### 2.2 Back / Forward buttons (title bar)
-
-| # | Item | Key | Enabled when | Needs | From |
-|---|---|---|---|---|---|
-| 1–10 | The last 10 places in that direction ("Timeline", "Folders › Holiday 2025", "Music"), newest first; the current one marked as the kit's current row | — | always | `CTX` (navigation stack is `SHELL`) | Brw, Exp |
-
-### 2.3 Indexing progress (title bar line + bar)
-
-| # | Item | Key | Enabled when | Needs | From |
-|---|---|---|---|---|---|
-| 1 | Library settings… | — | always | `CTX` | — |
-| 2 | Rescan all folders | — | no scan is running | `CTX` (rescan is `LIB-1`) | Exp "Refresh" |
-
-### 2.4 Window caption buttons (min / max / close)
-
-None (plain buttons). On Windows, hovering Maximize shows the OS snap flyout (ADR 0009).
-
----
-
-## 3. Sidebar (ADR 0003, nav card)
-
-### 3.1 Item rows
-
-The **common rows** below apply to every item. Item-specific rows go before them.
-
-| # | Item | Key | Enabled when | Needs | From |
-|---|---|---|---|---|---|
-| a | Open | Enter | not the current page (dimmed when it is) | `CTX` | Finder sidebar |
-| ──── | | | | | |
-| z | Collapse sidebar / Expand sidebar | Ctrl+B | always | `CTX` (toggle is `SHELL`) | VSC, Outlook |
-
-Item-specific rows (go between *a* and *z*, each group separated):
-
-| Sidebar item | Rows | Needs |
-|---|---|---|
-| Timeline, Folders | Add folder… (Ctrl+O) · Rescan all folders | `LIB-1` / `CTX` |
-| Albums | New album… | `ALBUM` |
-| Favorites | Slideshow | `SLIDE` |
-| Smart album (pinned row) | Edit query… · Rename… (F2) · Unpin from sidebar · ──── · **Delete smart album…** (danger, Undo toast; no media is touched) | `SMART` |
-| Music | Shuffle all · Go to Now playing | `MUSICLIB` / `AUDIO` |
-| Videos | Continue watching ▸ (last 5 with a resume point) | later |
-| Duplicates | Scan for duplicates | `DUPES` |
-| Trash | Restore all · ──── · **Empty Trash…** (danger, asks first) | `TRASH` |
-| Storage meter (footer) | Go to Storage | later |
-| "+ New smart album", Settings gear | none (buttons) | — |
-
-### 3.2 Group headers (Library, Smart albums, Media, Organise) and empty sidebar space
-
-| # | Item | Key | Enabled when | Needs | From |
-|---|---|---|---|---|---|
-| 1 | Collapse group / Expand group | — | on a header | `CTX` | VSC, Outlook |
-| 2 | Collapse all groups | — | any open | `CTX` | VSC |
-| 3 | Expand all groups | — | any closed | `CTX` | VSC |
-| ──── | | | | | |
-| 4 | Collapse sidebar | Ctrl+B | always | `CTX` | VSC |
-
-Collapsed rail (64 px): the icons give the item menus of 3.1.
-
----
-
-## 4. Library grid (Timeline, Folders' grid, Albums, Search results)
-
-### 4.1 Single tile — photo
-
-| # | Item | Key | Enabled when | Needs | From |
-|---|---|---|---|---|---|
-| 1 | Open | Enter | always (offline: opens the missing-file card) | `LIB-1` | all |
-| 2 | Quick look | Space | online | later (media_grid) | Finder |
-| ──── | | | | | |
-| 3 | Add to Favorites / Remove from Favorites | Ctrl+D | always | `FAV` | MPh, GPh, Imm |
-| 4 | Rate ▸ (★ 1–5, No rating) | 0–5 | always | `RATE` | WPh, Lightroom |
-| 5 | Add tag… | T | always | `TAG` | MPh keywords |
-| 6 | Add to album ▸ (5 recent, ────, New album…) | — | always | `ALBUM` | MPh, GPh, Imm |
-| ──── | | | | | |
-| 7 | Set as wallpaper ▸ (This screen, All screens) | — | online | `WALL` | Exp "Set as desktop background", WPh |
-| ──── | | | | | |
-| 8 | Copy | Ctrl+C | online | `CLIP` | Exp, Finder (copies the file) |
-| 9 | Copy path | Ctrl+Shift+C (NEW; Exp "Copy as path") | always | `CTX` | Exp, Finder ⌥ "Copy as Pathname" |
-| ──── | | | | | |
-| 10 | Show in Explorer / Finder / File Manager | Shift+Alt+R (NEW, VSC) | online | `CTX` | Exp "Open file location", MPh "Show in Finder" |
-| 11 | Go to folder (Lucidra's Folders view at this file) | — | always | `CTX` | MPh "Show in All Photos" |
-| 12 | Open with ▸ / Open in default app | — | online | `OPENWITH` | Exp, Finder |
-| 13 | Rename… | F2 | online | `RENAME` | Exp, Finder |
-| ──── | | | | | |
-| 14 | Get info | I | always | `INFO-LIB` | Finder ⌘I, Exp Properties |
-| ──── | | | | | |
-| 15 | Hide | — | always | `HIDE` | MPh ⌘L |
-| 16 | **Move to Trash** | Del | online | `TRASH` | all |
-
-Today this menu shows rows 1, 9, 10 and 11.
-
-### 4.2 Single tile — video
-
-Same as 4.1, with these changes:
-- Row 1 is **Play** (Enter).
-- After row 1: **Play from beginning**, shown only when a resume point exists (the resume map
-  is already in memory, `VIDEO`). Netflix and Plex "Start over".
-- Rows 2 and 7 are omitted (no wallpaper from video).
-- Row 8 copies the file, not a frame.
-- Before row 14: **Mark as watched / unwatched** (later; `is:unwatched`).
-
-### 4.3 Single tile — audio (Folders grid, Music lists later)
-
-| # | Item | Key | Needs | From |
-|---|---|---|---|---|
-| 1 | Play | Enter | `AUDIO` | Mus, Spt |
-| 2 | Play next | Shift+Enter | `CTX` (queue API is `AUDIO`) | Spt, Mus |
-| 3 | Add to queue | — | `CTX` | Spt, Mus |
-| ──── | | | | |
-| 4 | Go to album · Go to artist | — | `MUSICLIB` | Spt, Mus |
-| 5 | Add to Favorites | Ctrl+D | `FAV` | Spt "Save to Liked" |
-| ──── | | | | |
-| 6–8 | Copy path · Show in Explorer · Go to folder | as 4.1 | `CTX` | |
-| 9 | Get info | I | `INFO-LIB` | Mus |
-| ──── | | | | |
-| 10 | **Move to Trash** | Del | `TRASH` | |
-
-### 4.4 Multi-selection (selection mode, N items)
-
-Heading row: "7 ITEMS" (`SECTION` role). The count comes from the selection already held.
-
-| # | Item | Key | Enabled when | Needs | From |
-|---|---|---|---|---|---|
-| 1 | Open (Viewer with the selection as its sequence) | Enter | any photo / video | `SEL` | Exp opens each; GPh |
-| 2 | Play all · Add to queue | — | any audio | `SEL` + `AUDIO` | Spt, Mus |
-| 3 | Slideshow | — | ≥ 2 photos | `SLIDE` | MPh, WPh |
-| 4 | Compare | — | 2–4 photos (dimmed otherwise) | `COMPARE` | Lightroom |
-| ──── | | | | | |
-| 5 | Add to Favorites / Remove from Favorites (Remove only when all are favourites) | Ctrl+D | always | `FAV` | MPh, GPh |
-| 6 | Rate ▸ · Add tag… (T) · Add to album ▸ | | always | `RATE` `TAG` `ALBUM` | MPh, Imm |
-| ──── | | | | | |
-| 7 | Copy | Ctrl+C | any online | `CLIP` | Exp |
-| 8 | Copy paths (one per line) | Ctrl+Shift+C | always | `SEL` + `CTX` | Exp |
-| 9 | Move to folder… · Copy to folder… · Export… | — | any online | `MOVE` | Exp, MPh Export |
-| ──── | | | | | |
-| 10 | Select all | Ctrl+A | not all selected | `SEL` | Exp |
-| 11 | Invert selection | — | always | `SEL` | Exp |
-| 12 | Clear selection | Esc | always | `SEL` | GPh |
-| ──── | | | | | |
-| 13 | Hide | — | always | `HIDE` | MPh |
-| 14 | **Move N items to Trash** | Del | any online | `TRASH` | all |
-
-No "Show in Explorer", "Rename" or "Get info" for several items (Explorer offers them for one only).
-
-### 4.5 Timeline section header ("Today · Saturday 6 December · 7 items")
-
-| # | Item | Key | Needs | From |
-|---|---|---|---|---|
-| 1 | Select day / Deselect day | — | `SEL` | GPh header check, `LibrarySelection.dc.html` |
-| 2 | Slideshow from this day | — | `SLIDE` | MPh Memories |
-| 3 | Add day to album… | — | `ALBUM` | GPh |
-
-Not shown until `SEL` lands, because no row exists today.
-
-### 4.6 Year rail (Timeline scrollbar)
-
-These are the Windows scrollbar's own rows; the rail is a scrollbar (spec §6.1).
-
-| # | Item | Needs | From |
-|---|---|---|---|
-| 1 | Scroll here | `CTX` | Windows scrollbars |
-| ──── | | | |
-| 2 | Newest (top) · Oldest (bottom) | `CTX` | Windows scrollbars ("Top", "Bottom") |
-
-### 4.7 Empty grid space (background of the content card)
-
-| # | Item | Key | Enabled when | Needs | From |
-|---|---|---|---|---|---|
-| 1 | View ▸ Justified · Square (radio) | G | Timeline | `LIB-1` | Exp "View", Finder "View as" |
-| 2 | Show ▸ All media · Photos · Videos (radio, the chips) | — | Timeline | `LIB-1` | Finder "Show View Options" |
-| 3 | Sort by ▸ Date taken (newest / oldest), Name, Size | — | | later (LIB-1 out of scope 11) | Exp, Finder |
-| 4 | Tile size ▸ Larger (+) · Smaller (−) | + / − | | later (media_grid) | Finder icon size |
-| ──── | | | | | |
-| 5 | Select all | Ctrl+A | items | `SEL` | Exp, Finder |
-| ──── | | | | | |
-| 6 | Add folder… | Ctrl+O | always | `LIB-1` | — |
-| 7 | Rescan all folders | — | no scan running | `CTX` | Exp "Refresh" |
-| ──── | | | | | |
-| 8 | Copy path · Show in Explorer (the current folder) | | Folders view only | `CTX` | Exp, Finder |
-
-No "Paste": Lucidra is not a file manager and never copies files into roots.
-
-**Empty state** (no root, `EmptyStates.dc.html`) shows only: Add folder… (Ctrl+O) · Open a file… (`LIB-1`).
-
----
-
-## 5. Folders view (tree, chips, breadcrumb)
-
-### 5.1 Folder node (tree), subfolder chip
-
-| # | Item | Key | Enabled when | Needs | From |
-|---|---|---|---|---|---|
-| 1 | Open | Enter | always | `LIB-1` | Exp, Finder |
-| 2 | Expand / Collapse | → / ← (mirrored in RTL) | has subfolders | `LIB-1` | Exp tree |
-| 3 | Expand all below | — | has subfolders | `CTX` | Exp tree (`*` key), VSC |
-| ──── | | | | | |
-| 4 | Play music in this folder | — | it holds audio (count already in the snapshot) | `CTX` (folder queueing is `LIB-1` / `AUDIO`) | Mus, VLC "Play folder" |
-| 5 | Slideshow | — | it holds photos | `SLIDE` | WPh |
-| ──── | | | | | |
-| 6 | Copy path | Ctrl+Shift+C | always | `CTX` | Exp |
-| 7 | Show in Explorer / Finder / File Manager | Shift+Alt+R | root online | `CTX` | Exp, Finder |
-| ──── | | | | | |
-| 8 | Hide folder from library | — | | later (exclusions) | GPh "folders to skip" |
-
-### 5.2 Root node (library folder)
-
-Rows 1–3, then Rescan (`LIB-1`), then rows 6–7, then:
-- Library settings… (`CTX`)
-- ────
-- **Remove folder from library…** (`LIB-1`). Normal ink. The confirm line reads "Its files stay
-  on disk", per AC-LIB-1.
-
-On an **offline** root, Rescan and Show in Explorer are dimmed (the offline flag is already held).
-
-### 5.3 Breadcrumb segment
-
-Open · ──── · Copy path · Show in Explorer. Needs `CTX` (Exp address bar "Copy address").
-
----
-
-## 6. Viewer (`Viewer.dc.html`, ADR 0011)
-
-### 6.1 Image (fit or zoomed)
-
-| # | Item | Key | Enabled when | Needs | From |
-|---|---|---|---|---|---|
-| 1 | Actual size | 1 | zoom ≠ 100 % | `VIEW` | Prv, WPh |
-| 2 | Fit to window | 0 | zoom ≠ fit | `VIEW` | Prv, WPh |
-| ──── | | | | | |
-| 3 | Rotate right | R | image shown | `VIEW` | WPh, Prv |
-| 4 | Rotate left | Shift+R | image shown | `VIEW` | WPh, Prv |
-| 5 | Flip horizontal | — | image shown | `VIEW` | Prv |
-| ──── | | | | | |
-| 6 | Add to Favorites / Remove · Rate ▸ · Add tag… · Add to album ▸ | Ctrl+D · 0–5 · T | from the library | `FAV` `RATE` `TAG` `ALBUM` | WPh, MPh |
-| ──── | | | | | |
-| 7 | Copy image | Ctrl+C | decoded | `CLIP` | WPh, Prv, GPh |
-| 8 | Copy path | Ctrl+Shift+C | always | `CTX` | Exp |
-| 9 | Set as wallpaper ▸ | — | | `WALL` | WPh "Set as" |
-| ──── | | | | | |
-| 10 | Show in Explorer / Finder / File Manager | Shift+Alt+R | always | `CTX` | WPh "Open file location", MPh |
-| 11 | Open with ▸ | — | | `OPENWITH` | WPh, Prv |
-| 12 | Rename… | F2 | | `RENAME` | WPh |
-| ──── | | | | | |
-| 13 | Slideshow | Space | ≥ 2 images | `SLIDE` | WPh, MPh |
-| 14 | Zen mode | Z | always (check when on) | `VIEW` | Lucidra |
-| 15 | Full screen | F | always (check when on) | `VIEW` | Prv, WPh |
-| 16 | Info | I | always (check when open) | `VIEW` | WPh "File info", Prv ⌘I |
-| ──── | | | | | |
-| 17 | **Move to Trash** | Del | | `TRASH` | WPh "Delete", MPh |
-
-When the image is **zoomed**, the rows are the same and only their state changes: Actual size
-dims at exactly 100 %, and Fit to window becomes enabled. A right-click never pans and never
-resets the zoom. The pointer's point stays put, so "Actual size" zooms about the right-click
-point (Preview does this).
-
-Today the menu shows rows 1–5, 8, 10, 14–16 (plus their separators).
-
-### 6.2 Stage outside the image (letterbox)
-
-The same menu as 6.1, plus a first group: **Background ▸ Theme · Black · Grey · Checker**
-(radio). Needs later (Settings › Viewer, spec out of scope 9).
-
-### 6.3 Viewer toolbar and minimap
-
-| Place | Rows | Needs | From |
-|---|---|---|---|
-| Toolbar background, or any plain toolbar button | Zen mode (Z, hides the toolbar) · Keyboard shortcuts (?) | `VIEW` | Exp / Office "Hide toolbar" |
-| Zoom readout ("100 %") | Zoom ▸ Fit · 25 % · 50 % · 100 % · 200 % · 400 % (radio) | `VIEW` | Prv / Photoshop zoom pop-up |
-| ⋯ (More) button | Opens the More menu (same as a left click) | `VIEW` | VLC |
-| Minimap | Fit to window (0) · Actual size (1) | `VIEW` | Photoshop Navigator |
-
-### 6.4 Error card ("Can't open this image")
-
-Show in Explorer · Copy path · ──── · Copy error details (`CTX`). The cause text goes to the
-clipboard so it can be pasted into a bug report.
-
----
-
-## 7. Player — video (`Player.dc.html`, `PlayerMenus.dc.html`, ADR 0012)
-
-Chrome stays visible while the menu is open (spec §9.2). The film **keeps playing**: VLC and mpv
-do not pause on a right-click.
-
-### 7.1 Video stage
-
-| # | Item | Key | Enabled when | Needs | From |
-|---|---|---|---|---|---|
-| 1 | Pause / Play | Space | always | `VIDEO` | VLC, mpv, QT |
-| ──── | | | | | |
-| 2 | Speed ▸ 0.25× … 2× … 4×, Normal (radio) | [ ] \ | always | `VIDEO` | VLC "Playback ▸ Speed", mpv |
-| 3 | Audio ▸ tracks (radio) | A | > 0 tracks | `VIDEO` | VLC "Audio ▸ Audio track" |
-| 4 | Subtitles ▸ Off, tracks (radio), ────, Load from file… | C | always | `VIDEO` | VLC "Subtitle", mpv |
-| 5 | Chapters ▸ | PgUp / PgDn | has chapters | `CHAPTERS` | VLC "Navigation ▸ Chapter" |
-| 6 | Video ▸ Zoom · Aspect ratio · Rotate | — | | `VTRANSFORM` | VLC "Video ▸ Aspect ratio / Crop" |
-| ──── | | | | | |
-| 7 | A-B loop ▸ Set A · Set B · Clear | B | | `ABLOOP` | VLC, mpv `l` |
-| 8 | Screenshot · Copy frame | S · Ctrl+C | | `SHOT` | VLC "Take snapshot", mpv `s` |
-| ──── | | | | | |
-| 9 | Picture in picture | P | | `PIP` | Brw, QT |
-| 10 | Full screen | F | always (check when on) | `VIDEO` | all |
-| ──── | | | | | |
-| 11 | Copy path | Ctrl+Shift+C | always | `CTX` | mpv.net |
-| 12 | Show in Explorer / Finder / File Manager | Shift+Alt+R | always | `CTX` | mpv.net "Show in folder" |
-| 13 | Open with system player | — | | `OPENWITH` | — |
-| ──── | | | | | |
-| 14 | **Move to Trash** (stops playback, goes back) | Del | | `TRASH` | — |
-
-The menu uses `CHROME_DARK`, so it is Sapphire in both themes. Today it shows rows 1–4, 10–12.
-
-### 7.2 Scrubber (seek bar)
-
-Its own menu. A plain click still seeks; the menu never seeks.
-
-| # | Item | Needs | From |
-|---|---|---|---|
-| 1 | Copy time "0:42:10" (the time under the pointer; keyboard: the current time) | `CTX` | YouTube "Copy video URL at current time", without the network |
-| ──── | | | |
-| 2 | Set loop start here · Set loop end here | `ABLOOP` | VLC A-B |
-| 3 | Chapters ▸ | `CHAPTERS` | VLC |
-
-Timecode readout: Show remaining time (toggle, later) · Copy current time (`CTX`). VLC switches
-elapsed and remaining on a click.
-Volume slider: Mute (M, check) · Volume 100 % (`CTX`).
-
-### 7.3 Subtitle, audio and speed menus (already open menus)
-
-- Right-click on the **CC**, **audio** or **1×** button opens the same menu as a left click (rule 7).
-- Right-button release on a row of an open menu activates the row.
-- Right-click on the **subtitle text** on the stage: Subtitles ▸ (as 7.1) · Delay ▸ (later; the
-  Delay row is dimmed in the current build) · Copy subtitle line (later; needs mpv `sub-text`).
-
----
-
-## 8. Music (Now playing, queue, docked bar)
-
-### 8.1 Queue row
-
-| # | Item | Key | Enabled when | Needs | From |
-|---|---|---|---|---|---|
-| 1 | Play (on the current row: Restart track) | Enter | always | `AUDIO` | Spt, Mus |
-| 2 | Play next | Shift+Enter | not current, not already next | `AUDIO` | Spt, Mus |
-| ──── | | | | | |
-| 3 | Move up | Alt+↑ | not first | `AUDIO` | Mus "Up Next" |
-| 4 | Move down | Alt+↓ | not last | `AUDIO` | Mus |
-| ──── | | | | | |
-| 5 | Go to album · Go to artist | — | | `MUSICLIB` | Spt, Mus |
-| 6 | Add to Favorites | Ctrl+D | | `FAV` | Spt "Save to your Liked Songs" |
-| 7 | Add to playlist ▸ | — | | later | Spt, Mus |
-| ──── | | | | | |
-| 8 | Copy title and artist ("Title — Artist") | — | always | `CTX` | Spt "Copy song link", without the network |
-| 9 | Copy path | Ctrl+Shift+C | always | `CTX` | Mus "Show in Finder" family |
-| 10 | Show in Explorer / Finder / File Manager | Shift+Alt+R | always | `CTX` | Mus |
-| 11 | Get info | I | | `INFO-LIB` | Mus "Get Info" |
-| ──── | | | | | |
-| 12 | Remove from queue | Del | always | `AUDIO` | Spt, Mus |
-
-The queue's `⋯` menu was removed from the kit render (audio spec difference); this menu gives
-the same actions back without a button.
-
-### 8.2 Queue header / footer ("Up next", "N songs · M min")
-
-| # | Item | Key | Needs | From |
-|---|---|---|---|---|
-| 1 | Shuffle (check) | Alt+S | `AUDIO` | Spt, Mus |
-| 2 | Repeat ▸ Off · All · One (radio) | Alt+R | `AUDIO` | Spt, Mus |
-| ──── | | | | |
-| 3 | Save queue as playlist… | — | later | Spt, Mus |
-| 4 | Clear queue | — | `AUDIO` (normal ink, no files touched) | Spt, Mus |
-
-### 8.3 Now playing — cover art and track title
-
-| # | Item | Key | Needs | From |
-|---|---|---|---|---|
-| 1 | Pause / Play | Space | `AUDIO` | Mus |
-| ──── | | | | |
-| 2 | Go to album · Go to artist | — | `MUSICLIB` | Spt, Mus |
-| 3 | Add to Favorites | Ctrl+D | `FAV` | Spt, Mus |
-| ──── | | | | |
-| 4 | Copy cover image | — | `CLIP` | Mus |
-| 5 | Copy title and artist | — | `CTX` | Spt |
-| 6 | Copy path · Show in Explorer | | `CTX` | Mus |
-| 7 | Get info | I | `INFO-LIB` | Mus |
-
-Empty state ("Nothing playing"): Open music… (Ctrl+O), `AUDIO`.
-
-### 8.4 Docked bar (every page except Music)
-
-| # | Item | Key | Enabled when | Needs | From |
-|---|---|---|---|---|---|
-| 1 | Pause / Play | Space | always | `AUDIO` | Spt mini bar |
-| 2 | Previous · Next | Shift+N · N | as the buttons | `AUDIO` | Spt |
-| ──── | | | | | |
-| 3 | Shuffle (check) · Repeat ▸ | Alt+S · Alt+R | always | `AUDIO` | Spt |
-| ──── | | | | | |
-| 4 | Go to Now playing | — | always | `AUDIO` | Spt |
-| 5 | Copy title and artist · Show in Explorer | | always | `CTX` | Spt, Mus |
-| ──── | | | | | |
-| 6 | Clear queue (the bar goes away) | — | always | `AUDIO` | Mus "Clear Up Next" |
-
-### 8.5 Mini player window (PiP)
-
-Short form, so it fits a 320 × 180 window: Pause / Play · Back to full player · Close (Esc).
-Needs `PIP`.
-
----
-
-## 9. Settings, info panel and text
-
-### 9.1 Settings rows (`setting_row`: switches, segmented, drop-downs, sliders)
-
-| # | Item | Needs | From |
-|---|---|---|---|
-| 1 | Reset to default (dimmed when already default; defaults come from `Settings::default()` in memory) | `CTX` | VSC "Reset Setting" |
-
-Library folder rows (Settings › Library) also get:
-- Rescan · Copy path · Show in Explorer
-- ────
-- Remove folder from library… (`LIB-1`, normal ink)
-
-Shortcut rows (Settings › Shortcuts): Change shortcut… · Reset to default · Remove shortcut
-(later, when shortcuts become editable). Theme cards, nav rows of Settings: none.
-
-### 9.2 Info panel values (Viewer, later Library)
-
-Copy value (the row's value, e.g. "3840 × 2160", "f/1.8 · 1/250 s · ISO 100"). On the Path row,
-also Show in Explorer. Then ──── Copy all info (later). Needs `CTX`; Windows Properties and
-Lightroom metadata panels behave this way. Location: Copy coordinates. There is no "Open in
-map", because that is a network call (owner rule 4).
-
-### 9.3 Any text input (search field, rename, album name, settings fields)
-
-The standard edit menu (**OS-edit**, same order on Windows, macOS and GTK):
-
-| # | Item | Key | Enabled when | Needs |
-|---|---|---|---|---|
-| 1 | Undo | Ctrl+Z | | later (iced 0.14's `text_input` has no undo stack) |
-| 2 | Redo | Ctrl+Y / Ctrl+Shift+Z (macOS ⇧⌘Z) | | later |
-| ──── | | | | |
-| 3 | Cut | Ctrl+X | text selected | `CTX` |
-| 4 | Copy | Ctrl+C | text selected | `CTX` |
-| 5 | Paste | Ctrl+V | always (clipboard not read on open) | `CTX` |
-| 6 | Delete | Del | text selected | `CTX` |
-| ──── | | | | |
-| 7 | Select all | Ctrl+A | field not empty | `CTX` |
-
-- A right-click inside the field puts the caret there first, unless it lands inside the current
-  selection (OS behaviour).
-- Password fields (Sources, later): Cut and Copy are omitted.
-- Read-only text (About, error lines): Copy · Select all.
-- Later, Windows' bidi rows for mixed Arabic and English text: **Right-to-left reading order**
-  and **Insert Unicode control character ▸** (Win32 edit control), with iced support.
-
-**Search field extras** (before the edit rows, separated): Clear search (Esc) · Recent searches ▸
-· Query syntax help. Needs `SEARCH`.
-
-### 9.4 File drop targets
-
-A drop has no right-button variant: winit delivers OS drags (including Explorer's right-drag) as
-plain drops, so there is **no drop menu**. The drop does what the specs say (folder → library
-root, audio → queue, media → open). Later, possibly: a drop with Ctrl / ⌥ held asks
-"Add to library · Open · Play · Cancel", which needs reliable modifier state during an OS drag.
-Right-click on the drop overlay: none.
-
----
-
-## 10. Later views (rows reuse 4.1 plus a first group)
-
-| View | First group | Needs |
-|---|---|---|
-| Trash tile | Restore · ──── · **Delete permanently…** (Shift+Del, asks first). Rows 8–11 of 4.1 for the original path. Empty Trash view background: Restore all · **Empty Trash…** | `TRASH` |
-| Album cover | Open · Slideshow · Rename… (F2) · Set cover from… · ──── · **Delete album…** (Undo toast; media stay) | `ALBUM` |
-| Duplicates pair | Keep this one · Keep both · Not a duplicate · ──── · Compare | `DUPES` |
-| Wallpapers | Set on screen ▸ · Add to rotation | `WALL` |
-| Storage category | Go to items in Library | later |
-
----
-
-## 11. Keyboard-only path (every place)
-
-1. Tab / arrows put focus on a tile, row, field or the stage.
-2. **Shift+F10** or the **Menu** key opens the menu at the focused element, with its first
-   enabled row hot (component spec, "Placement").
-3. ↓ ↑ move, Home / End jump, letters type-to-select.
-4. → (← in RTL) opens a submenu, and ← (→ in RTL) closes it.
-5. Enter activates. Esc closes and returns focus to the element.
-
-On macOS, Ctrl+click opens the menu too. Touchpad two-finger tap and secondary click come from
-the OS as a right-click on all three systems. **Long-press** (touch) is later.
-
-## 12. RTL
-
-The menu mirrors, opens toward the inside (its top-right corner at the pointer, growing left),
-and flips right only when there is no room. Submenus open to the left. Shortcut hints and
-timecodes stay LTR Latin. The scrubber menu's times are LTR, because the scrubber never mirrors
-(spec §6.2). Example on the board: the grid tile menu in Arabic.
-
-| English | Arabic |
+| App | Where its menu is defined |
 |---|---|
-| Open | فتح |
-| Add to Favorites | إضافة إلى المفضلة |
-| Copy path | نسخ المسار |
-| Show in Explorer | إظهار في المستكشف |
-| Go to folder | الانتقال إلى المجلد |
-| Move to Trash | نقل إلى سلة المهملات |
+| VLC | [`modules/gui/qt/menus/menus.cpp`](https://github.com/videolan/vlc/blob/master/modules/gui/qt/menus/menus.cpp): `PopupMenu`, `PopupMenuPlaylistEntries`, `PopupMenuControlEntries` |
+| mpv | [`etc/menu.conf`](https://github.com/mpv-player/mpv/blob/master/etc/menu.conf) (the built-in context menu; `MBTN_RIGHT script-binding select/context-menu` in [`etc/input.conf`](https://github.com/mpv-player/mpv/blob/master/etc/input.conf)) and [`player/lua/osc.lua`](https://github.com/mpv-player/mpv/blob/master/player/lua/osc.lua) (right-click on OSC elements) |
+| Haruna | [`src/qml/Menus/MpvContextMenu.qml`](https://github.com/KDE/haruna/blob/master/src/qml/Menus/MpvContextMenu.qml) |
+| SMPlayer | [`src/basegui.cpp`](https://github.com/smplayer-dev/smplayer/blob/master/src/basegui.cpp): the `popup` menu (~l. 2837) |
+| Celluloid | [`src/celluloid-menu.c`](https://github.com/celluloid-player/celluloid/blob/master/src/celluloid-menu.c): `celluloid_menu_build_menu_btn` (a header menu button; no right-click menu over the video found) |
+| IINA | [`iina/Preference.swift`](https://github.com/iina/iina/blob/develop/iina/Preference.swift): `rightClickAction` defaults to `.pause`, so there is no menu by default |
+| Gwenview | [`app/viewmainpage.cpp`](https://github.com/KDE/gwenview/blob/master/app/viewmainpage.cpp) `showContextMenu`; [`app/thumbnailviewhelper.cpp`](https://github.com/KDE/gwenview/blob/master/app/thumbnailviewhelper.cpp) `showContextMenu`; [`app/browsemainpage.cpp`](https://github.com/KDE/gwenview/blob/master/app/browsemainpage.cpp) (sort, thumbnail details) |
+| nomacs | [`ImageLounge/src/DkCore/DkActionManager.cpp`](https://github.com/nomacs/nomacs/blob/master/ImageLounge/src/DkCore/DkActionManager.cpp): `createContextMenu` |
+| qimgv | [`qimgv/gui/contextmenu.cpp`](https://github.com/easymodo/qimgv/blob/master/qimgv/gui/contextmenu.cpp) |
+| digiKam | [`core/app/views/stack/itemiconview.cpp`](https://github.com/KDE/digikam/blob/master/core/app/views/stack/itemiconview.cpp) (~l. 2600, item menu); [`core/libs/album/treeview/albumselectiontreeview.cpp`](https://github.com/KDE/digikam/blob/master/core/libs/album/treeview/albumselectiontreeview.cpp) (folder / album tree) |
+| Shotwell | [`data/ui/collection.ui`](https://github.com/GNOME/shotwell/blob/master/data/ui/collection.ui): `CollectionContextMenu` |
+| Immich | [`web/src/lib/components/asset-viewer/AssetViewerNavBar.svelte`](https://github.com/immich-app/immich/blob/main/web/src/lib/components/asset-viewer/AssetViewerNavBar.svelte) (toolbar + "More"; no right-click menu) |
+| PhotoPrism | [`frontend/src/component/photo/view/cards.vue`](https://github.com/photoprism/photoprism/blob/develop/frontend/src/component/photo/view/cards.vue): `onContextMenu` only selects a range, on mobile; no menu |
+| Strawberry | [`src/core/mainwindow.cpp`](https://github.com/strawberrymusicplayer/strawberry/blob/master/src/core/mainwindow.cpp) `playlist_menu_` (~l. 832); [`src/collection/collectionview.cpp`](https://github.com/strawberrymusicplayer/strawberry/blob/master/src/collection/collectionview.cpp) `AddContextMenuActions` |
+| Elisa | [`src/qml/PlayListEntry.qml`](https://github.com/KDE/elisa/blob/master/src/qml/PlayListEntry.qml) (row menu) |
+| Rhythmbox | [`data/ui/browser-popup.ui`](https://github.com/GNOME/rhythmbox/blob/master/data/ui/browser-popup.ui), [`data/ui/queue-popups.ui`](https://github.com/GNOME/rhythmbox/blob/master/data/ui/queue-popups.ui) |
+| Jellyfin web | [`src/components/itemContextMenu.js`](https://github.com/jellyfin/jellyfin-web/blob/master/src/components/itemContextMenu.js) (command order) |
+| Amberol | no row menu; [issue #351](https://gitlab.gnome.org/World/amberol/-/issues/351) asks for one |
+| Not verified | Lollypop and gThumb (GNOME GitLab could not be reached from here); uosc (its menu is user-configured in `input.conf`) |
 
-Final strings go through the i18n table with the PR.
+---
 
-## 13. Edge cases
+## 3. Places
 
-- **Item vanishes while the menu is open** (rescan removes it, a drive unplugs): the menu stays
-  open. Activating a row then gives the friendly error card or toast ("This file is no longer
-  there"), never a crash.
-- **Selection changes underneath** (scan adds items): the menu acts on the selection captured
-  when it opened. The heading count does not change while it is open.
-- **Offline drive:** Open still shows the missing-file card. Rows that need the file (Copy, Show
-  in Explorer, Move to Trash, Set as wallpaper) are dimmed from the offline flag already held.
-  Copy path stays enabled.
-- **Right-click during a scrub, drag or rubber band:** ignored until the button is released.
-- **Window narrower than the menu** (≤ 320 px mini player): the short form, scrolling if needed.
-- **Two menus never stack:** opening one closes the other.
+`✓` = the app offers it in that place. `·` = it does not. `—` = the app has no menu there.
 
-## 14. What lands first (the `CTX` PR), and its acceptance criteria
+### 3.1 Video stage
 
-The first PR builds the component and the rows tagged `SHELL`, `VIEW`, `VIDEO`, `AUDIO`,
-`LIB-1` and `CTX` above. It omits every other row. Proposed criteria for its spec
-(`docs/specs/context-menus.md`):
+| Row | VLC | mpv | Haruna | SMPlayer | Celluloid¹ | IINA | Lucidra |
+|---|---|---|---|---|---|---|---|
+| Play / Pause | ✓ | ✓ | ✓ | ✓ (Play ▸) | · | right-click = pause | **keep** |
+| Previous / Next | ✓ | ✓ (Playback ▸) | ✓ | ✓ (Play ▸) | · | — | **keep** (`PLAYLIST`) |
+| Speed ▸ | ✓ (Playback ▸) | ✓ | ✓ | ✓ (Play ▸) | · | — | **keep** |
+| Audio ▸ | ✓ | ✓ | · | ✓ | ✓ | — | **keep** |
+| Subtitles ▸ | ✓ | ✓ | ✓ | ✓ | ✓ | — | **keep** |
+| Chapters ▸ | ✓ (Playback ▸) | ✓ | · | ✓ | · | — | **keep** (`CHAPTERS`) |
+| Video ▸ (zoom, aspect, rotate) | ✓ | ✓ | · | ✓ | ✓ (track) | — | **keep** (`VTRANSFORM`) |
+| Full screen | ✓ | ✓ (Window ▸) | · | ✓ (View ▸) | ✓ | — | **keep** |
+| Screenshot | ✓ (Video ▸) | ✓ (Video ▸) | · | ✓ (Video ▸) | · | — | **keep** (`SHOT`) |
+| Open file… | ✓ | ✓ | ✓ | ✓ | ✓ | — | **keep** |
+| A-B loop | · | ✓ | · | ✓ | · | — | cut (2 of 5) |
+| Copy path / title | · | ✓ (Tools ▸) | · | · | · | — | cut |
+| Show in folder, Move to Trash, Picture in picture | · | · | · | · | · | — | cut |
 
-- **AC-CTX-1** Every place in §2–§9 that has at least one row today opens its menu on
-  right-click, Shift+F10 and the Menu key, with the rows in the order listed. A test per place
-  checks the order.
-- **AC-CTX-2** Rule 2 (target): a right-click acts on the clicked item outside selection mode,
-  and never changes the selection or the mode.
-- **AC-CTX-3** Placement: the menu flips at all four edges and stays 8 px inside. RTL mirrors.
-  Submenus open beside their row. Goldens: Daylight + Sapphire × LTR + RTL for the grid tile,
-  viewer, video stage, queue row, sidebar item and text field menus, compared with this board.
-- **AC-CTX-4** Keyboard: arrows wrap, dimmed rows are reachable but inert, type-to-select, → / ←
-  submenus (mirrored in RTL), Esc returns focus to the opener.
-- **AC-CTX-5** Performance: opening runs no disk, SQLite or clipboard read. A test with a
-  counting I/O shim checks this. Open-to-frame ≤ 16 ms with 100k items in the catalog. Idle CPU
-  is 0 with a menu open after its animation.
-- **AC-CTX-6** Safety: no row deletes or rewrites a file. "Remove folder from library" leaves
-  the files on disk (test).
+¹ Celluloid's track and fullscreen items are in its header menu, not a right-click menu.
 
-## 15. Questions for the owner
+**Lucidra video stage menu** (Player chrome: dark glass in both themes):
 
-1. **Omitted or dimmed for features that are not built yet?** The proposal omits them, so a menu
-   shows only what works today. The Viewer toolbar currently dims its future buttons, so the two
-   differ. Menus have no layout to keep stable, so omitting costs nothing. Dimming would show the
-   roadmap, but it would also show many dead rows.
-2. **"Open with" another app.**
-   - (a) one row, "Open in default app", which hands the file to the OS default;
-   - (b) a submenu of installed apps, like Explorer and Finder. It needs a per-OS lookup on a
-     worker thread when the submenu opens;
+| Group | Rows | Key | Needs |
+|---|---|---|---|
+| Primary | Pause / Play · Previous · Next | Space · Shift+N · N | `VIDEO` · `PLAYLIST` |
+| Playback / View | Speed ▸ · Audio ▸ · Subtitles ▸ · Chapters ▸ · Video ▸ · Full screen (check) · Screenshot | `[ ] \` · A · C · PgUp/PgDn · — · F · S | `VIDEO` (Speed, Audio, Subtitles, Full screen); others later |
+| Locate | Open file… | Ctrl+O | `VIDEO` |
+
+Today it shows Pause, Speed ▸, Audio ▸, Subtitles ▸, Full screen and Open file…. The film keeps
+playing while the menu is open (none of the apps pause).
+
+### 3.2 Scrubber and the control buttons
+
+| Place | VLC | mpv OSC | Lucidra |
+|---|---|---|---|
+| Scrubber | no menu | right-click jumps to the **nearest chapter** (`osc.lua`, seekbar `mbtn_right_up`) | **no menu**. Later, with chapters: right-click jumps to the nearest chapter (mpv). |
+| Audio / subtitle buttons | — | right-click opens the track list | right-click opens the same menu as a left-click |
+| Volume | — | right-click opens audio devices | no menu (Lucidra has no device picker) |
+
+### 3.3 Viewer image
+
+| Row | Gwenview | nomacs | qimgv | Immich² | Lucidra |
+|---|---|---|---|---|---|
+| Actual size / Fit to window | ✓ | ✓ (View ▸) | ✓ | ✓ (zoom) | **keep** |
+| Zoom in / out | ✓ | · | ✓ | ✓ | cut: already on the toolbar ± and the wheel |
+| Full screen | ✓ | ✓ | · | · | **keep** (same row as the video stage, §1.3 rule 3) |
+| Rotate / flip | · | ✓ (Edit ▸) | ✓ | · | cut (2 of 4); on the toolbar and R / Shift+R |
+| Copy (picture) | ✓ | ✓ | ✓ (file) | ✓ | **keep** as Copy image (`CLIP`) |
+| Copy to / Move to | ✓ | · | ✓ | · | cut |
+| Open with… | ✓ | ✓ | ✓ | · | **keep** (`OPENWITH`) |
+| Show in folder | ✓ ("Open containing folder") | · | ✓ | · | **keep** |
+| Info | · | ✓ (panels) | · | ✓ | **keep** (the file-item tail) |
+| Move to Trash | · | ✓ (Edit ▸ Delete) | ✓ | ✓ | **keep** (`TRASH`) |
+| Favorite, rate, album, slideshow, wallpaper, rename, zen | · | · | · | ✓ More ▸ (some) | cut |
+
+² Immich has no right-click menu; this column is its toolbar plus its "More" menu.
+
+**Lucidra viewer image menu:**
+
+| Group | Rows | Key | Needs |
+|---|---|---|---|
+| Playback / View | Actual size · Fit to window · Full screen (check) | 1 · 0 · F | `VIEW` |
+| Copy | Copy image | Ctrl+C | `CLIP` |
+| Locate | Show in folder · Open with… | — | `CTX` · `OPENWITH` |
+| Info | Info (check when open) | I | `VIEW` |
+| Destructive | Move to Trash | Del | `TRASH` |
+
+Today it shows Actual size, Fit to window, Full screen, Show in folder and Info.
+- Zoomed: the same rows. Actual size dims at exactly 100 %, and zooms about the right-click point.
+- Error card: Show in folder only.
+- Toolbar, minimap and letterbox: no menus of their own.
+
+### 3.4 Grid tile (photo / video)
+
+| Row | Gwenview | digiKam | Shotwell | Immich | PhotoPrism | Lucidra |
+|---|---|---|---|---|---|---|
+| Open / View | (double-click) | ✓ View | · | — | — | **keep** (Primary, universal) |
+| Tags | ✓ | ✓ | ✓ | — | — | **keep** (`TAG`) |
+| Rating | · | ✓ (Labels) | ✓ | — | — | **keep** (`RATE`) |
+| Rename | ✓ | ✓ | · (Edit title) | — | — | **keep** (`RENAME`) |
+| Copy (file) | ✓ | ✓ | · | — | — | **keep** (`CLIP`) |
+| Open with… | ✓ | ✓ | ✓ (external editor) | — | — | **keep** (`OPENWITH`) |
+| Show in folder | ✓ | ✓ ("Open in file manager") | ✓ ("Show in File Manager") | — | — | **keep** |
+| Properties / Info | ✓ | · | · | — | — | **keep** (file-item tail, §1.3 rule 3) |
+| Move to Trash | ✓ | ✓ | ✓ | — | — | **keep** (`TRASH`) |
+| Copy to / Move to / Link to | ✓ | · (cut / paste) | · | — | — | cut |
+| Favorite, album, wallpaper, hide, quick look | · | · | · | — | — | cut |
+| Rotate | · | ✓ | ✓ | — | — | cut (rewrites the file; Lucidra rule) |
+
+**Lucidra grid tile menu:**
+
+| Group | Rows | Key | Needs |
+|---|---|---|---|
+| Primary | Open (video: Play) | Enter | `LIB-1` |
+| Organise | Add tags… · Rate ▸ · Rename… | T · 0–5 · F2 | `TAG` · `RATE` · `RENAME` |
+| Copy | Copy | Ctrl+C | `CLIP` |
+| Locate | Show in folder · Open with… | — | `CTX` · `OPENWITH` |
+| Info | Info | I | `INFO-LIB` |
+| Destructive | Move to Trash | Del | `TRASH` |
+
+Today it shows Open (Play) and Show in folder.
+
+An offline tile dims Show in folder, Copy and Move to Trash, using the offline flag already
+held. Open still shows the missing-file card.
+
+### 3.5 Multi-selection
+
+Gwenview, digiKam and Shotwell use their **single-item menu for a selection** and act on all of
+it. digiKam puts the count in the delete row (`addStandardActionItemDelete(…, count)` in
+`itemiconview.cpp`). None of them adds "Select all / Invert" to the item menu.
+
+**Lucidra:** the grid tile menu with three changes:
+- Open opens the selection as the Viewer's sequence.
+- The rows that need one item are omitted: Rename…, Open with…, Show in folder, Info.
+- The last row reads **"Move 7 items to Trash"**.
+
+There is no heading row: digiKam's count-in-label is enough. Needs `SEL`.
+
+### 3.6 Folder tree (Folders view) and roots
+
+| Row | digiKam album tree | Gwenview places | Lucidra |
+|---|---|---|---|
+| Open | (click) | (click) | **keep** |
+| Show in folder | ✓ ("Open in file manager") | · | **keep** |
+| Rescan / rebuild | ✓ (rebuild thumbnails, find duplicates, scan faces) | · | **keep**: Rescan, on roots (`LIB-1`) |
+| New album / Rename / Delete album | ✓ | · | cut (Lucidra mirrors folders, never edits them) |
+| Properties | ✓ | · | cut |
+
+**Lucidra folder menu:**
+- Open (Enter)
+- ────
+- Show in folder
+
+**Root folder menu:**
+- Open
+- ────
+- Rescan
+- ────
+- Show in folder
+- ────
+- **Remove folder from library…** (Destructive group, plain ink; the confirm says its files stay
+  on disk, AC-LIB-1)
+
+On an offline root, Rescan and Show in folder are dimmed.
+
+### 3.7 Music: album and artist rows (Music library, later)
+
+| Row | Jellyfin | Rhythmbox | Strawberry | Elisa | Lucidra |
+|---|---|---|---|---|---|
+| Play | ✓ | · | ✓ | ✓ (button) | **keep** |
+| Play next | ✓ | · | ✓ ("Queue to play next") | · | **keep** |
+| Add to queue | ✓ | ✓ | ✓ | ✓ (Enqueue) | **keep** |
+| Add to playlist | ✓ | ✓ | · | · | **keep** |
+| Go to artist (on albums) | ✓ | ✓ (Browse this Artist) | · | · | **keep** |
+| Properties / Info | ✓ (Media info) | ✓ | ✓ (Edit track information) | · | **keep** |
+| Delete / trash | ✓ | ✓ | ✓ (Delete from disk) | · | **keep** as Move to Trash |
+| Shuffle, Instant mix, Download, Copy stream URL, Share | ✓ | · | · | · | cut |
+
+**Lucidra album / artist row menu:**
+
+| Group | Rows |
+|---|---|
+| Primary | Play · Play next · Add to queue |
+| Organise | Add to playlist ▸ |
+| Locate | Go to artist |
+| Info | Info |
+| Destructive | Move to Trash |
+
+Needs `MUSICLIB`.
+
+### 3.8 Music: queue row
+
+| Row | Strawberry | Rhythmbox | Elisa | Jellyfin | Amberol | Lucidra |
+|---|---|---|---|---|---|---|
+| Play | ✓ | · | (click) | ✓ | — | **keep** |
+| Play next | ✓ | · | · | ✓ | — | **keep** (Lucidra already has it, Shift+Enter) |
+| Remove | ✓ | ✓ | ✓ | ✓ | — | **keep** |
+| Info / details | ✓ (Edit track) | ✓ (Properties) | ✓ (View details) | ✓ | — | **keep** |
+| Add to playlist | · | ✓ | · | ✓ | — | cut (2 of 4) |
+| Move up / down | · | · | · | ✓ (top / bottom) | — | cut; Alt+↑ / ↓ stay |
+| Show in file browser, Go to album | ✓ | · | · | ✓ | — | cut |
+
+**Lucidra queue row menu:**
+
+| Group | Rows | Key | Needs |
+|---|---|---|---|
+| Primary | Play · Play next | Enter · Shift+Enter | `AUDIO` |
+| Info | Info | I | `INFO-LIB` |
+| Destructive | Remove from queue (plain ink; no file touched) | Del | `AUDIO` |
+
+Queue background / header: Shuffle (Alt+S) · Clear queue (Strawberry "Clear playlist",
+Rhythmbox "Clear Play Queue"). Needs `AUDIO`.
+
+### 3.9 Docked bar and Now playing
+
+Strawberry's tray menu and the media-key overlays offer transport only.
+- **Docked bar:** Pause / Play · Previous · Next · ──── · Go to Now playing (`AUDIO`).
+- **Now playing art and title:** no menu. None of the music apps has one there.
+
+### 3.10 Library background (empty grid space)
+
+Gwenview's browse page offers Sort ▸ and thumbnail details ▸ (`browsemainpage.cpp`). digiKam's
+background offers full screen and paste.
+
+**Lucidra:**
+- View ▸ (Justified · Square, radio; G)
+- Sort by ▸ (later)
+- ────
+- Add folder… (Ctrl+O)
+
+Needs `LIB-1`. The empty state shows Add folder… and Open file….
+
+### 3.11 Sidebar
+
+None of the reference apps puts more than a few rows on a navigation entry.
+
+| Entry | Rows | Needs |
+|---|---|---|
+| Any item | Collapse sidebar (Ctrl+B) | `CTX` |
+| Timeline, Folders | Add folder… · ──── · Collapse sidebar | `LIB-1` |
+| Trash | Empty Trash… · ──── · Collapse sidebar | `TRASH` |
+
+Group headers, the storage meter and Settings have no menu.
+
+### 3.12 Trash view tile (later)
+
+Restore · ──── · Info · ──── · Delete permanently… (Shift+Del, asks first). This is Gwenview's
+trash menu (`thumbnailviewhelper.cpp`: Restore, Delete, ────, Properties). Needs `TRASH`.
+
+### 3.13 Text inputs
+
+The OS's standard edit menu, in the platform order:
+- Undo · Redo (later: iced's text input has no undo yet)
+- ────
+- Cut · Copy · Paste · Delete
+- ────
+- Select all
+
+Rules:
+- Cut, Copy and Delete are dimmed with no selection.
+- Paste is always enabled, because the clipboard is not read on open.
+- These rows carry the same icons as everywhere else.
+- Search field extras are cut: Esc clears it.
+
+### 3.14 Window chrome and everything else
+
+- **Title bar:** the OS window menu (Windows / Wayland via `window::show_system_menu`; our menu on
+  X11; nothing on macOS).
+- **No menu** on caption buttons, Back / Forward, toolbars, the scrubber, settings rows, the info
+  panel, the year rail, error cards, toasts, or drop targets (winit cannot tell a right-button
+  drag from a drop).
+
+---
+
+## 4. Keyboard, RTL, edge cases
+
+- **Keyboard:**
+  - Shift+F10 or the Menu key opens the menu at the focused element.
+  - ↑ / ↓ move (wrapping), Home / End jump, letters type-to-select.
+  - → / ← open and close submenus (mirrored in RTL).
+  - Enter activates. Esc closes and returns focus.
+  - On macOS, Ctrl+click opens the menu too. A touchpad two-finger tap arrives as a right-click.
+  - Long-press is later.
+- **RTL:**
+  - The glass card mirrors: glyphs on the right, chevrons pointing left.
+  - It grows left from the pointer, toward the inside, and submenus open to the left.
+  - Shortcut hints stay Latin and LTR.
+- **Edge cases:**
+  - An item vanishing while the menu is open gives the friendly error on activation.
+  - A right-click during a drag or scrub is ignored.
+  - Two menus never stack.
+
+## 5. First PR (`CTX`) and its criteria
+
+It ships the component and every row tagged `SHELL`, `VIEW`, `VIDEO`, `AUDIO`, `LIB-1` or `CTX`.
+
+- **AC-CTX-1:** each place in §3 that has at least one row today opens its menu by right-click,
+  Shift+F10 and the Menu key, with the groups in the §1.1 order. One test per place.
+- **AC-CTX-2:** the same action has the same label, key and icon everywhere. A test walks every
+  menu against the §1.2 table.
+- **AC-CTX-3:** targeting follows §1.3 rule 1. A right-click never changes the mode.
+- **AC-CTX-4:** glass face and flat fallback per the component spec. Goldens in Daylight +
+  Sapphire × LTR + RTL, compared with the board.
+- **AC-CTX-5:** keyboard per §4. Motion per `docs/design/motion.md`; reduced motion is instant.
+- **AC-CTX-6:** opening runs no disk, SQLite or clipboard read. Open-to-frame ≤ 16 ms. Idle CPU
+  is 0 once the menu has settled.
+
+## 6. Questions for the owner
+
+1. **Omitted or dimmed** for features that are not built yet? The proposal is omitted, so menus
+   show only what works.
+2. **"Open with…":**
+   - (a) one row that hands the file to the OS default app (recommended first);
+   - (b) a submenu of installed apps, like Gwenview, nomacs and qimgv;
    - (c) neither.
-   The recommendation is (a) first.
-3. **What Ctrl+C / "Copy" copies on a tile.** Explorer copies the file, so it can be pasted into
-   a folder or an e-mail. Photos apps copy the picture, so it can be pasted into a document. The
-   proposal: in the grid, "Copy" copies the **file**; in the Viewer, "Copy image" copies the
-   **picture**; both offer "Copy path". Or both in both places?
-4. **Danger ink.** The proposal colours Move to Trash, Empty Trash and Delete in red (as the
-   selection bar's red "Trash" on the approved Library board). Windows and macOS menus use no
-   red, and the kit's tray menu does not either ("Quit is no different"). Keep red, or use plain
-   ink?
-5. **Icons in menus.** The proposal puts a 16 px glyph on every row, as in Windows 11 and the
-   kit's Snip More menu. macOS context menus and the Player's track menus have none. Keep icons,
-   or text only, as in PlayerMenus?
+3. **Glass outside the media views.** ADR 0008 limits Liquid Glass to chrome over the photo and
+   video stage, because the glass shader needs the pixels behind it. Over the library or the
+   settings, those pixels are iced widgets, which iced 0.14 does not hand back as a texture.
+   Options:
+   - (a) glass everywhere, using a **one-time snapshot** of the window under the menu when it
+     opens. The menu is static, so the blur runs once. This needs a short spike on reading back
+     iced's frame, plus an ADR 0008 amendment.
+   - (b) glass over media, and the frosted flat card (the documented fallback) elsewhere.
+   The board draws (a), as asked.
+4. **Daylight glass face:** a light frosted face with dark labels (proposed, drawn on the board).
+   The alternative is the media chrome's dark face everywhere, even in Daylight.
+5. **Motion retune:** approve changing the kit's ported OpenCircle values to the softer set in
+   `docs/design/motion.md` (for example, menu open 210 → 140 ms and scale 0.93 → 0.98).

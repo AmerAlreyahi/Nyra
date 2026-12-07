@@ -15,7 +15,7 @@ RTL rules (§6), focus (§8) and media-surface rules (§9) are defined once in
 | [mini_player](mini_player.md) | PiP window for video, compact audio player | `floating_card`, `icon_button`, `motion::DOCK`, scrubber (thin) | Mini player window | 1 |
 | [now_playing](now_playing.md) | Audio view: art, queue, progress | `floating_card`, `side_panel` rows, scrubber, `icon_button` | Player (audio) | 1 |
 | [compare_view](compare_view.md) | 2 or 4 images, synced zoom/pan | Viewer stage ×N, `floating_toolbar`, `segmented` | Viewer, Duplicates | 1 (Viewer) / 2 (Duplicates) |
-| [context_menu](context-menu.md) | The one right-click menu, every place (kit style E floating menu) | `option_list::floating_menu`, `floating_item`, `floating_separator`, `group`, `place` | Everywhere ([flow 7](../flows/context-menus.md)) | context menus |
+| [context_menu](context-menu.md) | The one right-click menu, every place (kit style E floating menu drawn as Liquid Glass) | `option_list::floating_menu`, `floating_item`, `floating_separator`, `place`, NEW `glass::panel` | Everywhere ([flow 7](../flows/context-menus.md)) | context menus |
 | [empty_state](empty_state.md) | Actionable empty and zero-result states | `button` (CTA), `icon`, `text` roles | All library views, Search, Trash, Sources | 2 |
 
 Every spec has the same sections: purpose, anatomy, kit primitives, sizes and tokens, states,
