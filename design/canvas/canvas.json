@@ -515,6 +515,14 @@
 "h": 900,
 "title": "2 \u00b7 search open: OpenCircle-style pop-over",
 "page": "settings"
+},
+"ContextMenus.dc.html": {
+"x": 3040,
+"y": 6500,
+"w": 1440,
+"h": 6218,
+"title": "Right-click menus everywhere",
+"page": "app"
 }
 },
 "order": [
@@ -548,6 +556,7 @@
 "LibrarySelection.dc.html",
 "LibraryMusic.dc.html",
 "LibraryVideos.dc.html",
+"ContextMenus.dc.html",
 "SidebarCompare.dc.html",
 "SidebarA.dc.html",
 "SidebarA-Collapsed.dc.html",

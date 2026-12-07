@@ -12,6 +12,7 @@ keyboard-only path. Keys are defined once in [`../README.md` §10.3](../README.m
 | 4 | [Search → save as smart album](04-search-save-smart-album.md) | 2 |
 | 5 | [Find duplicates → resolve](05-find-duplicates-resolve.md) | 2 |
 | 6 | [Set a wallpaper rule](06-set-wallpaper-rule.md) | 2 |
+| 7 | [Right-click (context) menus everywhere](context-menus.md) | context menus (draft, 2026-12-07) |
 
 Shared rules in every flow: no modal spinners; nothing moves under the cursor; every destructive
 step goes to Trash with an 8 s Undo toast; no network call unless the user triggered it.
