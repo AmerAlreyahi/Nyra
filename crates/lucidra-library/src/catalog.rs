@@ -109,8 +109,17 @@ impl Catalog {
     }
 }
 
-/// Loads the catalog from `conn` (a reader). Blocking: the reader thread calls it.
+/// Loads the catalog from `conn` (a reader) in one read transaction: its queries see one
+/// snapshot (an item committed between two of them is never half in). Blocking: the reader
+/// thread calls it.
 pub fn load(conn: &Connection) -> rusqlite::Result<Catalog> {
+    let tx = conn.unchecked_transaction()?;
+    let cat = load_in(&tx)?;
+    tx.commit()?;
+    Ok(cat)
+}
+
+fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
     let roots = db::roots(conn)?;
     let root_index: HashMap<i64, u32> = roots
         .iter()
@@ -361,7 +370,7 @@ mod tests {
     fn ac_lib_10_the_catalog_has_the_tree_the_timeline_and_paths() {
         let dir = std::env::temp_dir().join(format!("lucidra-cat-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let (mut w, _) = db::open(&dir).unwrap();
+        let (mut w, _) = db::open(&dir, db::BUSY).unwrap();
         let r = w.add_root(Path::new("/pics")).unwrap().unwrap();
         w.apply(&[
             put(r.id, "a.jpg", 1, Kind::Image, Some(300)),

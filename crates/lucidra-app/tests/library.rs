@@ -142,7 +142,7 @@ fn mock_catalog(roots: bool) -> Catalog {
     let dir = DIR.get_or_init(|| {
         let d = std::env::temp_dir().join(format!("lucidra-app-lib-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        let (mut w, _) = db::open(&d).unwrap();
+        let (mut w, _) = db::open(&d, db::BUSY).unwrap();
         let ids: Vec<i64> = ROOTS
             .iter()
             .map(|p| w.add_root(Path::new(p)).unwrap().unwrap().id)
@@ -378,7 +378,11 @@ fn ac_lib_12_tiles_open_the_viewer_in_timeline_order_and_videos_in_the_player() 
     // the second photo of the Timeline
     let photo = order[1];
     assert_eq!(cat.items[photo as usize].kind, Kind::Image);
-    let _ = s.update(Message::Library(Msg::Open(photo, library::From::Timeline)));
+    let _ = s.update(Message::Library(Msg::Open(
+        photo,
+        cat.items[photo as usize].id,
+        library::From::Timeline,
+    )));
     assert!(s.viewer.shown, "the Viewer opened");
     let cur = s.viewer.current().cloned().unwrap();
     assert_eq!(cur, cat.path(photo).unwrap());
@@ -466,7 +470,12 @@ fn ac_lib_12_back_from_the_viewer_puts_the_timeline_where_it_was() {
         958.0,
     )));
     let photo = s.library.order[1];
-    let _ = s.update(Message::Library(Msg::Open(photo, library::From::Timeline)));
+    let id = s.library.catalog.as_ref().unwrap().items[photo as usize].id;
+    let _ = s.update(Message::Library(Msg::Open(
+        photo,
+        id,
+        library::From::Timeline,
+    )));
     assert!(s.viewer.shown);
     // (the scroll task is iced's; the place it scrolls to is kept)
     let _ = s.update(Message::Back);

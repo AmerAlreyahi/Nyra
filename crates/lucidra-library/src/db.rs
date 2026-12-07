@@ -4,8 +4,9 @@
 //! and a `change_log` row for every mutation (PLAN.md §6.1: nothing reads it yet; Phase 7 sync
 //! replays it). One connection writes (the `lucidra-db` thread, [`Writer`]); readers open their
 //! own read-only connections ([`open_reader`]).
+use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
@@ -13,8 +14,16 @@ use crate::ident::{self, Id};
 use crate::kind::Kind;
 use crate::pathbytes;
 
+/// SQLite's connection type (tests and tools that open the catalog as another program would).
+pub type RawConnection = Connection;
+
 /// The catalog's file name in the data dir.
 pub const FILE: &str = "library.db";
+/// The single-instance guard's file next to it (locked while a writer is open; the OS drops the
+/// lock when the process ends, a kill included).
+pub const LOCK: &str = "library.lock";
+/// How long a statement waits for another connection's lock (the app's default).
+pub const BUSY: Duration = Duration::from_secs(5);
 
 /// The migrations, in order: `user_version` = how many have run. Never edit one that shipped;
 /// add the next.
@@ -65,6 +74,28 @@ pub const MIGRATIONS: &[&str] = &[
         ts INT NOT NULL,
         device_id TEXT NOT NULL);
     "#,
+    // 2: root ids are never reused (AUTOINCREMENT). Without it SQLite hands a new root the id of
+    // the root just removed: rows of the old root's scan still in flight were taken for the new
+    // one's, and the change log saw one id for two roots. The sequence starts past every root id
+    // the log has seen. (Run with foreign keys off, as SQLite's table rebuild asks: `migrate`.)
+    r#"
+    CREATE TABLE roots_v2(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        path BLOB NOT NULL UNIQUE,
+        kind TEXT NOT NULL DEFAULT 'local',
+        enabled INT NOT NULL DEFAULT 1,
+        added_at INT NOT NULL,
+        last_scan_at INT,
+        updated_at INT NOT NULL);
+    INSERT INTO roots_v2(id, path, kind, enabled, added_at, last_scan_at, updated_at)
+        SELECT id, path, kind, enabled, added_at, last_scan_at, updated_at FROM roots;
+    DROP TABLE roots;
+    ALTER TABLE roots_v2 RENAME TO roots;
+    DELETE FROM sqlite_sequence WHERE name = 'roots';
+    INSERT INTO sqlite_sequence(name, seq) VALUES('roots', max(
+        coalesce((SELECT max(id) FROM roots), 0),
+        coalesce((SELECT max(CAST(entity_id AS INTEGER)) FROM change_log WHERE entity = 'root'), 0)));
+    "#,
 ];
 
 /// Why the catalog did not open.
@@ -74,8 +105,27 @@ pub enum Error {
     Sql(rusqlite::Error),
     /// The file was made by a newer Lucidra (its `user_version` is past [`MIGRATIONS`]).
     Newer(u32),
-    /// The data folder could not be made.
+    /// The data folder could not be made, or the damaged file could not be moved aside.
     Io(std::io::Error),
+    /// The file failed `quick_check` (its words), or SQLite says it is not a database.
+    Damaged(String),
+    /// Another Lucidra has this catalog open (the single-instance guard: `library.lock`).
+    InUse,
+}
+
+impl Error {
+    /// The file itself is damaged: only then is it moved aside (never on a lock, a full disk, a
+    /// read-only folder or an I/O error: those are shown, and the catalog is left as it is).
+    pub fn is_damage(&self) -> bool {
+        match self {
+            Error::Damaged(_) => true,
+            Error::Sql(rusqlite::Error::SqliteFailure(e, _)) => matches!(
+                e.code,
+                rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase
+            ),
+            _ => false,
+        }
+    }
 }
 
 impl std::fmt::Display for Error {
@@ -84,6 +134,8 @@ impl std::fmt::Display for Error {
             Error::Sql(e) => write!(f, "database error: {e}"),
             Error::Newer(v) => write!(f, "made by a newer Lucidra (schema {v})"),
             Error::Io(e) => write!(f, "{e}"),
+            Error::Damaged(why) => write!(f, "damaged: {why}"),
+            Error::InUse => write!(f, "another Lucidra has the library open"),
         }
     }
 }
@@ -113,7 +165,10 @@ pub fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-fn configure(conn: &Connection) -> rusqlite::Result<()> {
+fn configure(conn: &Connection, busy: Duration) -> rusqlite::Result<()> {
+    // first: every statement after it (the journal mode change too) waits for a lock instead of
+    // failing at once
+    conn.busy_timeout(busy)?;
     // WAL + NORMAL: a crash or a kill never corrupts (the last commit may be lost on power cut,
     // which a rescan restores); readers never block the writer.
     conn.pragma_update(None, "journal_mode", "WAL")?;
@@ -122,7 +177,6 @@ fn configure(conn: &Connection) -> rusqlite::Result<()> {
     // checkpoints fsync: one per 32 MB of log instead of SQLite's 4 MB (measured: a 100k index
     // spent most of its time in checkpoints); the writer checkpoints after every scan anyway
     conn.pragma_update(None, "wal_autocheckpoint", WAL_PAGES)?;
-    conn.busy_timeout(std::time::Duration::from_secs(5))?;
     Ok(())
 }
 
@@ -130,23 +184,32 @@ fn configure(conn: &Connection) -> rusqlite::Result<()> {
 pub const WAL_PAGES: u32 = 8192;
 
 /// The writer's connection to `dir/library.db`: made if missing, checked (`quick_check`), moved
-/// aside and remade when it fails, migrated to the newest schema. Blocking: the `lucidra-db`
+/// aside and remade when the file is damaged, migrated to the newest schema. Any other failure
+/// (another program holds a lock, a full disk, a read-only folder) is returned and the file left
+/// alone. `busy`: how long to wait for another connection's lock. Blocking: the `lucidra-db`
 /// thread calls it, never the UI thread.
-pub fn open(dir: &Path) -> Result<(Writer, Opened), Error> {
+pub fn open(dir: &Path, busy: Duration) -> Result<(Writer, Opened), Error> {
     std::fs::create_dir_all(dir).map_err(Error::Io)?;
+    let lock = single_instance(dir, busy)?;
     let path = dir.join(FILE);
     let mut opened = Opened::Fine;
-    let conn = match open_checked(&path) {
+    let conn = match open_checked(&path, busy) {
         Ok(c) => c,
-        Err(Error::Newer(v)) => return Err(Error::Newer(v)),
-        Err(_) if path.exists() => {
+        Err(e) if e.is_damage() && path.exists() => {
+            // the damaged file and its log move together (the log may hold committed
+            // transactions: kept for recovery, never deleted)
             let aside = dir.join(format!("{FILE}.corrupt-{}", now_ms()));
             std::fs::rename(&path, &aside).map_err(Error::Io)?;
             for ext in ["-wal", "-shm"] {
-                let _ = std::fs::remove_file(dir.join(format!("{FILE}{ext}")));
+                let from = dir.join(format!("{FILE}{ext}"));
+                if from.exists() {
+                    let mut to = aside.clone().into_os_string();
+                    to.push(ext);
+                    std::fs::rename(&from, to).map_err(Error::Io)?;
+                }
             }
             opened = Opened::Replaced(aside);
-            open_checked(&path)?
+            open_checked(&path, busy)?
         }
         Err(e) => return Err(e),
     };
@@ -156,36 +219,84 @@ pub fn open(dir: &Path) -> Result<(Writer, Opened), Error> {
     conn.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS seen(root INT, rel BLOB, PRIMARY KEY(root, rel)) WITHOUT ROWID",
     )?;
-    Ok((Writer { conn, device }, opened))
+    Ok((
+        Writer {
+            conn,
+            device,
+            _lock: lock,
+        },
+        opened,
+    ))
 }
 
-fn open_checked(path: &Path) -> Result<Connection, Error> {
+/// Locks `dir/library.lock` (waits up to `busy` for it: a library just dropped in this process
+/// lets go a moment later). A second Lucidra on the same catalog gets [`Error::InUse`] instead of
+/// fighting the first for the write lock.
+fn single_instance(dir: &Path, busy: Duration) -> Result<File, Error> {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(LOCK))
+        .map_err(Error::Io)?;
+    let end = Instant::now() + busy;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < end => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => return Err(Error::InUse),
+            Err(std::fs::TryLockError::Error(e)) => return Err(Error::Io(e)),
+        }
+    }
+}
+
+fn open_checked(path: &Path, busy: Duration) -> Result<Connection, Error> {
     let conn = Connection::open(path)?;
-    configure(&conn)?;
+    configure(&conn, busy)?;
     let ok: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
     if ok != "ok" {
-        return Err(Error::Sql(rusqlite::Error::SqliteFailure(
-            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
-            Some(ok),
-        )));
+        return Err(Error::Damaged(ok));
     }
     migrate(&conn)?;
     Ok(conn)
 }
 
-/// Runs the migrations past `user_version`, each in its own transaction.
+/// Runs the migrations past `user_version`, each in its own transaction, with foreign keys off
+/// meanwhile (a table rebuild drops the old table: with them on, the drop would cascade to the
+/// paths), checked before each commit.
 pub fn migrate(conn: &Connection) -> Result<(), Error> {
     let at: u32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if at as usize > MIGRATIONS.len() {
         return Err(Error::Newer(at));
     }
-    for (i, sql) in MIGRATIONS.iter().enumerate().skip(at as usize) {
-        let tx = conn.unchecked_transaction()?;
-        tx.execute_batch(sql)?;
-        tx.pragma_update(None, "user_version", (i + 1) as u32)?;
-        tx.commit()?;
+    if at as usize == MIGRATIONS.len() {
+        return Ok(());
     }
-    Ok(())
+    conn.pragma_update(None, "foreign_keys", "OFF")?;
+    let ran = (|| -> Result<(), Error> {
+        for (i, sql) in MIGRATIONS.iter().enumerate().skip(at as usize) {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(sql)?;
+            let broken = tx
+                .prepare("PRAGMA foreign_key_check")?
+                .query([])?
+                .next()?
+                .is_some();
+            if broken {
+                return Err(Error::Damaged(format!(
+                    "migration {} broke a reference",
+                    i + 1
+                )));
+            }
+            tx.pragma_update(None, "user_version", (i + 1) as u32)?;
+            tx.commit()?;
+        }
+        Ok(())
+    })();
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    ran
 }
 
 /// This install's id in the change log (made once, kept in `meta`).
@@ -220,7 +331,7 @@ pub fn open_reader(dir: &Path) -> rusqlite::Result<Connection> {
         dir.join(FILE),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
-    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    conn.busy_timeout(BUSY)?;
     Ok(conn)
 }
 
@@ -274,6 +385,8 @@ pub enum Row {
 pub struct Writer {
     conn: Connection,
     device: String,
+    /// The single-instance guard (unlocked when the writer is dropped).
+    _lock: File,
 }
 
 /// A JSON string literal of `s` (the change log's payloads; no serde_json in the binary).
@@ -566,7 +679,7 @@ mod tests {
     #[test]
     fn ac_lib_2_new_catalog_is_migrated_wal_with_foreign_keys() {
         let dir = temp("new");
-        let (w, opened) = open(&dir).unwrap();
+        let (w, opened) = open(&dir, BUSY).unwrap();
         assert_eq!(opened, Opened::Fine);
         let v: u32 = w
             .conn()
@@ -586,7 +699,7 @@ mod tests {
         let device = w.device().to_string();
         drop(w);
         // reopening keeps the device id and runs no migration twice
-        let (w, _) = open(&dir).unwrap();
+        let (w, _) = open(&dir, BUSY).unwrap();
         assert_eq!(w.device(), device);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -594,7 +707,7 @@ mod tests {
     #[test]
     fn ac_lib_2_every_mutation_is_logged() {
         let dir = temp("log");
-        let (mut w, _) = open(&dir).unwrap();
+        let (mut w, _) = open(&dir, BUSY).unwrap();
         let root = w.add_root(Path::new("/media/pics")).unwrap().unwrap();
         assert!(
             w.add_root(Path::new("/media/pics")).unwrap().is_none(),
@@ -672,7 +785,7 @@ mod tests {
             b"this is not a database, it is junk of some length",
         )
         .unwrap();
-        let (w, opened) = open(&dir).unwrap();
+        let (w, opened) = open(&dir, BUSY).unwrap();
         let Opened::Replaced(aside) = opened else {
             panic!("not replaced")
         };
@@ -689,7 +802,146 @@ mod tests {
             let c = Connection::open(dir.join(FILE)).unwrap();
             c.pragma_update(None, "user_version", 99).unwrap();
         }
-        assert!(matches!(open(&dir), Err(Error::Newer(99))));
+        assert!(matches!(open(&dir, BUSY), Err(Error::Newer(99))));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn review_root_ids_are_never_reused() {
+        let dir = temp("reuse");
+        let (mut w, _) = open(&dir, BUSY).unwrap();
+        let a = w.add_root(Path::new("/media/a")).unwrap().unwrap();
+        w.remove_root(a.id).unwrap();
+        let b = w.add_root(Path::new("/media/b")).unwrap().unwrap();
+        assert_ne!(a.id, b.id, "a removed root's id went to the next root");
+        let ids: Vec<String> = w
+            .conn()
+            .prepare(
+                "SELECT DISTINCT entity_id FROM change_log WHERE entity = 'root' AND op = 'insert'",
+            )
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(ids.len(), 2, "the log saw one id for two roots");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn review_migration_2_keeps_paths_and_starts_past_every_logged_root() {
+        let dir = temp("mig2");
+        std::fs::create_dir_all(&dir).unwrap();
+        {
+            // a catalog the first slice made: roots 1 and 2 (2 removed, 3 added and removed:
+            // only the log remembers them), a path under root 1
+            let c = Connection::open(dir.join(FILE)).unwrap();
+            c.execute_batch(MIGRATIONS[0]).unwrap();
+            c.pragma_update(None, "user_version", 1).unwrap();
+            c.execute_batch(
+                "INSERT INTO roots(id, path, added_at, updated_at) VALUES(1, x'2f61', 0, 0);
+                 INSERT INTO assets(id, kind, size, updated_at) VALUES('aa', 'image', 1, 0);
+                 INSERT INTO asset_paths VALUES('aa', 1, x'61', 0, 1);
+                 INSERT INTO change_log(entity, entity_id, op, ts, device_id)
+                     VALUES('root', '3', 'insert', 0, 'd'), ('root', '3', 'delete', 0, 'd');",
+            )
+            .unwrap();
+        }
+        let (mut w, _) = open(&dir, BUSY).unwrap();
+        let n: i64 = w
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM asset_paths WHERE root_id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 1, "the rebuild kept the paths (no cascade)");
+        let next = w.add_root(Path::new("/media/new")).unwrap().unwrap();
+        assert_eq!(next.id, 4, "past every root id the log has seen");
+        assert!(integrity_ok(w.conn()).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn review_a_locked_catalog_is_an_error_not_moved_aside() {
+        let dir = temp("locked");
+        drop(open(&dir, BUSY).unwrap());
+        let other = Connection::open(dir.join(FILE)).unwrap();
+        other
+            .execute_batch(
+                "PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; \
+                 INSERT INTO meta(key, value) VALUES('x', 'y');",
+            )
+            .unwrap();
+        let got = open(&dir, Duration::from_millis(200));
+        assert!(
+            matches!(&got, Err(e) if !e.is_damage()),
+            "a lock is not damage: {:?}",
+            got.as_ref().map(|r| &r.1)
+        );
+        let moved = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().contains("corrupt"));
+        assert!(!moved, "the locked catalog was moved aside");
+        other.execute_batch("ROLLBACK").unwrap();
+        drop(other);
+        assert_eq!(open(&dir, BUSY).unwrap().1, Opened::Fine);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)] // (renames a file another connection has open)
+    #[test]
+    fn review_a_damaged_catalog_moves_with_its_log() {
+        let dir = temp("withlog");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE);
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(
+                "PRAGMA journal_mode = WAL; CREATE TABLE t(x); CREATE TABLE u(x);
+                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
+                 INSERT INTO t SELECT printf('%0100d', i) FROM n;",
+            )
+            .unwrap();
+        }
+        // a committed transaction only in the log: another connection keeps it open (no
+        // checkpoint when ours closes)
+        let other = Connection::open(&path).unwrap();
+        other
+            .execute_batch("PRAGMA wal_autocheckpoint = 0; INSERT INTO u VALUES('kept');")
+            .unwrap();
+        // a page of `t` in the main file is damaged
+        {
+            use std::io::{Seek, SeekFrom, Write};
+            let mut f = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+            f.seek(SeekFrom::Start(4096 * 4)).unwrap();
+            f.write_all(&[0xA5; 4096]).unwrap();
+        }
+        let (_w, opened) = open(&dir, BUSY).unwrap();
+        let Opened::Replaced(aside) = opened else {
+            panic!("not replaced")
+        };
+        let copy = Connection::open_with_flags(&aside, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let kept: String = copy
+            .query_row("SELECT x FROM u", [], |r| r.get(0))
+            .expect("the moved copy lost the transaction in its log");
+        assert_eq!(kept, "kept");
+        drop(other);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn review_a_second_writer_on_the_same_catalog_is_refused() {
+        let dir = temp("twice");
+        let first = open(&dir, BUSY).unwrap();
+        assert!(matches!(
+            open(&dir, Duration::from_millis(100)),
+            Err(Error::InUse)
+        ));
+        drop(first);
+        assert!(open(&dir, BUSY).is_ok(), "free again once the first closes");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

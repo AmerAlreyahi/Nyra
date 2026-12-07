@@ -4,7 +4,7 @@
 //! (`lucidra_media::image::probe`), a video's ISO-BMFF boxes (`mp4`), an audio file's tags
 //! (lofty). Blocking; an indexer worker calls it with its own reused buffers.
 use std::fs::File;
-use std::io::Read;
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use lofty::config::ParseOptions;
@@ -38,9 +38,27 @@ impl From<std::io::Error> for Skip {
     }
 }
 
+/// Opens `path` for reading without ever blocking in `open` (a file swapped for a FIFO since the
+/// walk's stat would block a plain open until a writer comes: `O_NONBLOCK` returns at once; it
+/// changes nothing for a regular file). The caller checks the handle is a file.
+pub fn open_file(path: &Path) -> std::io::Result<File> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(path)
+    }
+    #[cfg(not(unix))]
+    {
+        File::open(path)
+    }
+}
+
 /// The facts of `f`.
 pub fn facts(f: &Found, buf: &mut Buffers) -> Result<Facts, Skip> {
-    let mut file = File::open(&f.path)?;
+    let mut file = open_file(&f.path)?;
     // (a file swapped for something else since the walk's stat: refuse what is not a file)
     let meta = file.metadata()?;
     if !meta.is_file() {
@@ -97,7 +115,7 @@ pub fn facts(f: &Found, buf: &mut Buffers) -> Result<Facts, Skip> {
                 facts.height = v.size.map(|s| s.1);
             }
         }
-        Kind::Audio => audio(&f.path, &mut facts),
+        Kind::Audio => audio(&mut file, &mut facts),
     }
     Ok(facts)
 }
@@ -106,9 +124,14 @@ pub fn facts(f: &Found, buf: &mut Buffers) -> Result<Facts, Skip> {
 /// library may not depend on the player crate, PLAN.md §3).
 // ponytail: duplicates the player's lofty mapping for the fields the catalog keeps; move the tag
 // reader into lucidra-media once the owner allows `player → media` in the dependency rule.
-fn audio(path: &Path, facts: &mut Facts) {
-    let parsed = Probe::open(path)
-        .and_then(|p| Ok(p.guess_file_type()?))
+fn audio(file: &mut File, facts: &mut Facts) {
+    // (the handle `facts` checked, not the path again: nothing can be swapped in between)
+    if file.seek(SeekFrom::Start(0)).is_err() {
+        return;
+    }
+    let parsed = Probe::new(BufReader::new(file))
+        .guess_file_type()
+        .map_err(lofty::error::LoftyError::from)
         .and_then(|p| p.options(ParseOptions::new()).read());
     let Ok(file) = parsed else { return };
     let ms = file.properties().duration().as_millis();
@@ -142,11 +165,13 @@ fn audio(path: &Path, facts: &mut Facts) {
 /// 24 MB; `None` when there is none. For the thumbnail generator.
 pub fn audio_cover(path: &Path) -> Option<Vec<u8>> {
     use lofty::picture::PictureType;
-    if !path.is_file() {
+    let handle = open_file(path).ok()?;
+    if !handle.metadata().ok()?.is_file() {
         return None;
     }
-    let file = Probe::open(path)
-        .and_then(|p| Ok(p.guess_file_type()?))
+    let file = Probe::new(BufReader::new(handle))
+        .guess_file_type()
+        .map_err(lofty::error::LoftyError::from)
         .and_then(|p| p.read())
         .ok()?;
     let tag = file.primary_tag().or_else(|| file.first_tag())?;
@@ -172,6 +197,38 @@ mod tests {
             size: meta.len(),
             mtime: 7,
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn review_a_fifo_swapped_in_after_the_walk_is_refused_not_waited_on() {
+        let dir = std::env::temp_dir().join(format!("lucidra-probe-fifo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("swapped.jpg");
+        // the walk saw a file here; it is a FIFO by the time the worker opens it
+        let status = std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let f = Found {
+            path: path.clone(),
+            rel: "swapped.jpg".into(),
+            kind: Kind::Image,
+            size: 1000,
+            mtime: 7,
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(facts(&f, &mut Buffers::default()).is_err());
+        });
+        let refused = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the worker blocked opening a FIFO");
+        assert!(refused);
+        assert_eq!(audio_cover(&path), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

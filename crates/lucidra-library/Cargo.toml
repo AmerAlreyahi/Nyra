@@ -13,6 +13,10 @@ rusqlite = { version = "0.41", default-features = false, features = ["bundled", 
 blake3 = { version = "1.8", default-features = false, features = ["std"] }
 lofty = { version = "=0.22.4", default-features = false }
 
+[target.'cfg(unix)'.dependencies]
+# O_NONBLOCK for opening files the walk found (already in the tree: lucidra-player; no size).
+libc = "0.2"
+
 [dev-dependencies]
 # Tiny generated images for the tests (never in the binary).
 lucidra-media = { path = "../lucidra-media", default-features = false, features = ["testing"] }

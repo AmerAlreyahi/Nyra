@@ -91,7 +91,7 @@ strings! {
     l_status_queued, l_status_new, l_no_folders, sec_scanning, skip_hidden, skip_hidden_d,
     sec_lib_storage, thumb_cache, thumb_cache_d, l_clear, gb_n, kw_library_folders, kw_skip_hidden,
     kw_thumb_cache, r_not_folder, r_duplicate, r_nested, r_failed, l_catalog_replaced,
-    l_catalog_failed, dialog_add_folder, l_video_tile, l_photo_tile, l_audio_tile, u_gb, u_mb, u_kb, u_b,
+    l_catalog_failed, l_write_failed, l_in_use, dialog_add_folder, l_video_tile, l_photo_tile, l_audio_tile, u_gb, u_mb, u_kb, u_b,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

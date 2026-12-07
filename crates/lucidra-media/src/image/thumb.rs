@@ -115,15 +115,19 @@ fn jpeg(rgba: &Rgba) -> Option<Vec<u8>> {
 /// Decodes cached thumbnail bytes (what [`encode`] wrote). Anything larger than a thumbnail is
 /// refused (a cache file replaced by something else is a miss, never a big decode).
 pub fn decode_cached(bytes: &[u8]) -> Result<Rgba, Error> {
-    let rgba = match Format::sniff(bytes) {
+    let format = Format::sniff(bytes);
+    if let Some(f @ (Format::Jpeg | Format::Qoi)) = format {
+        // the header first: a replaced cache file is never a big decode
+        let (w, h) = decode::reader(bytes, f)?
+            .into_dimensions()
+            .map_err(|e| Error::Damaged(e.to_string()))?;
+        if w.max(h) > SIDE {
+            return Err(Error::TooLarge);
+        }
+    }
+    let rgba = match format {
         Some(Format::Jpeg) => decode::jpeg_or_image(bytes, None)?,
         Some(Format::Qoi) => {
-            let (w, h) = decode::reader(bytes, Format::Qoi)?
-                .into_dimensions()
-                .map_err(|e| Error::Damaged(e.to_string()))?;
-            if w.max(h) > SIDE {
-                return Err(Error::TooLarge);
-            }
             let img = decode::reader(bytes, Format::Qoi)?
                 .decode()
                 .map_err(|e| Error::Damaged(e.to_string()))?
@@ -172,6 +176,22 @@ mod tests {
         let bytes = encode(&t).expect("encodes");
         assert_eq!(Format::sniff(&bytes), Some(Format::Qoi));
         assert_eq!(decode_cached(&bytes).unwrap().pixels, t.pixels);
+    }
+
+    #[test]
+    fn review_a_replaced_cache_file_is_refused_by_its_header_not_decoded() {
+        // a JPEG whose header says 30000 × 30000 (its scan data is a few bytes): the size check
+        // comes first, so this is TooLarge at once, never a decode of 900 MP
+        let mut bytes = solid_jpeg(16, 16, [1, 2, 3]);
+        let sof = bytes
+            .windows(2)
+            .position(|w| w == [0xFF, 0xC0])
+            .expect("a baseline JPEG");
+        bytes[sof + 5..sof + 7].copy_from_slice(&30_000u16.to_be_bytes());
+        bytes[sof + 7..sof + 9].copy_from_slice(&30_000u16.to_be_bytes());
+        let t = std::time::Instant::now();
+        assert!(matches!(decode_cached(&bytes), Err(Error::TooLarge)));
+        assert!(t.elapsed() < std::time::Duration::from_millis(200));
     }
 
     #[test]

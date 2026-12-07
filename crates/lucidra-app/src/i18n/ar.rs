@@ -351,6 +351,8 @@ pub static AR: Strings = Strings {
     r_failed: "تعذّر تغيير المكتبة: {}",
     l_catalog_replaced: "كان فهرس المكتبة تالفًا، فبدأ Lucidra فهرسًا جديدًا. ملفاتك لم تُمس، وتجري إعادة بنائه.",
     l_catalog_failed: "تعذّر فتح المكتبة: {}",
+    l_write_failed: "تعذّر حفظ بعض تغييرات المكتبة، فلم يُحذف شيء منها. سيحاول Lucidra مجددًا في الفحص التالي. ({})",
+    l_in_use: "المكتبة مفتوحة في نافذة Lucidra أخرى. أغلقها ثم شغّل Lucidra من جديد.",
     dialog_add_folder: "إضافة مجلد إلى المكتبة",
     l_video_tile: "فيديو {}",
     l_photo_tile: "صورة {}",

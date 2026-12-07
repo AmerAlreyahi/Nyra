@@ -8,9 +8,11 @@
 // people keep media behind links.
 use std::ffi::OsStr;
 use std::fs;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
+use std::time::Duration;
 
 use crate::kind::{self, Kind};
 
@@ -57,12 +59,13 @@ pub fn skip_folder(name: &OsStr, hidden: bool, skip_hidden: bool) -> bool {
     if !skip_hidden {
         return false;
     }
+    // (checked on the bytes: a name that is not UTF-8 is still hidden when it starts with a dot)
+    if hidden || name.as_encoded_bytes().starts_with(b".") {
+        return true;
+    }
     let Some(n) = name.to_str() else {
         return false;
     };
-    if hidden || n.starts_with('.') {
-        return true;
-    }
     let lower = n.to_lowercase();
     SKIPPED.contains(&lower.as_str()) || PACKAGES.iter().any(|p| lower.ends_with(p))
 }
@@ -73,9 +76,14 @@ struct Work {
     busy: usize,
 }
 
+/// How often a thread waiting for folders looks at `cancel` again (nothing else wakes it then).
+const WAIT: Duration = Duration::from_millis(100);
+
 /// Walks `root` on `threads` threads (each with its own `state`, made by `init`), calling
 /// `visit(state, found)` for every media file. Returns when every folder is listed or `cancel`
-/// is set (then soon: each thread checks it between entries).
+/// is set (then soon: each thread checks it between entries). A panic while visiting a file (a
+/// decoder's bug) skips that file; one while listing a folder skips the folder: the walk always
+/// ends.
 #[allow(clippy::too_many_arguments)] // (the walk's inputs and its three callbacks)
 pub fn walk<S>(
     root: &Path,
@@ -114,11 +122,17 @@ pub fn walk<S>(
                                     w.busy += 1;
                                     break d;
                                 }
-                                w = wake.wait(w).unwrap_or_else(|e| e.into_inner());
+                                w = wake
+                                    .wait_timeout(w, WAIT)
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .0;
                             }
                         };
-                        let subdirs =
-                            list(&dir, root, skip_hidden, cancel, counts, &mut state, visit);
+                        // (`busy` is given back whatever happens in there)
+                        let subdirs = catch_unwind(AssertUnwindSafe(|| {
+                            list(&dir, root, skip_hidden, cancel, counts, &mut state, visit)
+                        }))
+                        .unwrap_or_default();
                         let mut w = work.lock().unwrap_or_else(|e| e.into_inner());
                         w.busy -= 1;
                         let n = subdirs.len();
@@ -190,27 +204,33 @@ fn list<S>(
             continue;
         };
         let Ok(meta) = entry.metadata() else { continue };
+        if meta.len() == 0 {
+            // an empty file is no media (and every empty file has the same content id: the
+            // first one's kind would be every one's)
+            continue;
+        }
         let mtime = meta
             .modified()
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_millis() as i64);
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
-        visit(
-            state,
-            Found {
-                path,
-                rel,
-                kind,
-                size: meta.len(),
-                mtime,
-            },
-        );
+        let found = Found {
+            path,
+            rel,
+            kind,
+            size: meta.len(),
+            mtime,
+        };
+        if catch_unwind(AssertUnwindSafe(|| visit(state, found))).is_err() {
+            eprintln!("lucidra: indexing a file panicked; skipped");
+        }
     }
     subdirs
 }
 
-/// The OS marks the entry hidden or system (Windows' attributes; elsewhere names do it).
+/// The OS marks the entry hidden or system: Windows' attributes, macOS' hidden flag (`~/Library`
+/// has it: app caches full of images); elsewhere names do it.
 fn os_hidden(entry: &fs::DirEntry) -> bool {
     #[cfg(windows)]
     {
@@ -221,7 +241,15 @@ fn os_hidden(entry: &fs::DirEntry) -> bool {
             .metadata()
             .is_ok_and(|m| m.file_attributes() & (HIDDEN | SYSTEM) != 0)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt;
+        const UF_HIDDEN: u32 = 0x0000_8000;
+        entry
+            .metadata()
+            .is_ok_and(|m| m.st_flags() & UF_HIDDEN != 0)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = entry;
         false
@@ -310,6 +338,59 @@ mod tests {
             |_| {},
         );
         assert_eq!(*n.lock().unwrap(), 0);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn review_a_dot_folder_whose_name_is_not_utf8_is_skipped() {
+        use std::os::unix::ffi::OsStrExt;
+        assert!(skip_folder(OsStr::from_bytes(b".\xff hidden"), false, true));
+        assert!(!skip_folder(OsStr::from_bytes(b"\xff shown"), false, true));
+    }
+
+    #[test]
+    fn review_empty_files_are_not_media() {
+        let d = tree("empty");
+        fs::write(d.join("empty.jpg"), b"").unwrap();
+        fs::write(d.join("empty.mp4"), b"").unwrap();
+        let got = found(&d, true, 2);
+        assert!(
+            !got.contains("empty.jpg") && !got.contains("empty.mp4"),
+            "{got:?}"
+        );
+        assert!(got.contains("a.jpg"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn review_a_panic_while_visiting_skips_the_file_and_the_walk_ends() {
+        let d = tree("panic");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let root = d.clone();
+        std::thread::spawn(move || {
+            let n = Mutex::new(0);
+            walk(
+                &root,
+                3,
+                true,
+                &AtomicBool::new(false),
+                &Counts::default(),
+                || (),
+                |_, f| {
+                    if f.rel.ends_with("a.jpg") {
+                        panic!("a decoder's bug");
+                    }
+                    *n.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+                },
+                |_| {},
+            );
+            let _ = tx.send(n.into_inner().unwrap_or_else(|e| e.into_inner()));
+        });
+        let n = rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the walk hung after a panic");
+        assert_eq!(n, 4, "the other files were visited");
         let _ = fs::remove_dir_all(&d);
     }
 

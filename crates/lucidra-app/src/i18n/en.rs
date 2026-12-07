@@ -350,6 +350,8 @@ pub static EN: Strings = Strings {
     r_failed: "Couldn't change the library: {}",
     l_catalog_replaced: "The library catalog was damaged, so Lucidra started a new one. Your files are untouched; it's being rebuilt.",
     l_catalog_failed: "The library couldn't open: {}",
+    l_write_failed: "Some changes to the library couldn't be saved, so nothing was removed. Lucidra will try again on the next scan. ({})",
+    l_in_use: "The library is open in another Lucidra window. Close it, then start Lucidra again.",
     dialog_add_folder: "Add a library folder",
     l_video_tile: "Video {}",
     l_photo_tile: "Photo {}",

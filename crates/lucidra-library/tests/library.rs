@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use lucidra_library::{Catalog, Cmd, Event, Library, Options, Refusal, RootState, db};
+use lucidra_library::{Catalog, Cmd, Event, Library, Options, Progress, Refusal, RootState, db};
 use lucidra_media::image::testing::solid_jpeg;
 
 fn temp(name: &str) -> PathBuf {
@@ -37,21 +37,26 @@ struct Harness {
     states: Vec<(i64, RootState)>,
     refused: Vec<Refusal>,
     idle: bool,
+    progress: Option<Progress>,
+    write_failed: Vec<String>,
 }
 
 impl Harness {
     fn start(data: &Path, scan_on_start: bool) -> Harness {
-        let (tx, rx) = mpsc::channel();
-        let lib = Library::start(
-            data.to_path_buf(),
+        Harness::with(
+            data,
             Options {
                 scan_on_start,
                 ..Options::default()
             },
-            move |e| {
-                let _ = tx.send(e);
-            },
-        );
+        )
+    }
+
+    fn with(data: &Path, options: Options) -> Harness {
+        let (tx, rx) = mpsc::channel();
+        let lib = Library::start(data.to_path_buf(), options, move |e| {
+            let _ = tx.send(e);
+        });
         Harness {
             lib,
             rx,
@@ -59,6 +64,8 @@ impl Harness {
             states: Vec::new(),
             refused: Vec::new(),
             idle: false,
+            progress: None,
+            write_failed: Vec::new(),
         }
     }
 
@@ -72,7 +79,12 @@ impl Harness {
                 Ok(Event::Roots(s)) => self.states = s,
                 Ok(Event::Refused(r)) => self.refused.push(r),
                 Ok(Event::Idle) => self.idle = true,
-                Ok(Event::Progress(_)) => self.idle = false,
+                Ok(Event::Progress(p)) => {
+                    self.idle = false;
+                    self.progress = Some(p);
+                }
+                Ok(Event::WriteFailed(e)) => self.write_failed.push(e),
+                Ok(Event::InUse) => panic!("the catalog is in use"),
                 Ok(Event::Opened(r)) => assert!(r.is_ok(), "opened: {r:?}"),
                 Err(_) => panic!("timed out waiting for {what}"),
             }
@@ -105,7 +117,8 @@ fn ac_lib_1_a_folder_added_is_scanned_into_the_catalog_and_bad_ones_are_refused(
     assert!(
         cat.path(cat.timeline[0])
             .unwrap()
-            .starts_with(std::fs::canonicalize(&pics).unwrap())
+            // (the stored form: canonical, on Windows without `\\?\`)
+            .starts_with(lucidra_library::root_path(&pics).unwrap())
     );
     // refused: the same folder, one inside it, one around it, a file, nothing
     h.lib.send(Cmd::AddRoot(pics.clone()));
@@ -220,14 +233,160 @@ fn ac_lib_8_an_offline_root_keeps_its_entries() {
 fn ac_lib_7_a_scan_can_be_cancelled() {
     let base = temp("cancel");
     let pics = base.join("p");
-    media(&pics, 400);
-    let mut h = Harness::start(&base.join("data"), true);
+    const N: usize = 8000;
+    media(&pics, N);
+    let data = base.join("data");
+    let mut h = Harness::start(&data, true);
     h.until("first catalog", |h| h.catalog.is_some());
     h.lib.send(Cmd::AddRoot(pics));
+    // cancelled while it runs (after its first progress), not before it starts
+    h.until("indexing", |h| {
+        h.progress.as_ref().is_some_and(|p| p.done > 0)
+    });
     h.lib.send(Cmd::Cancel);
     h.until("idle", |h| h.idle);
+    let c = db::open_reader(&data).unwrap();
+    let n: i64 = c
+        .query_row("SELECT count(*) FROM asset_paths", [], |r| r.get(0))
+        .unwrap();
+    assert!(
+        (n as usize) < N,
+        "Cancel did not stop the scan ({n} of {N} written)"
+    );
+    // what was written stays; a rescan finishes the job
+    h.idle = false;
+    h.lib.send(Cmd::Rescan(None));
+    h.settle(N);
     drop(h);
     let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn review_a_folder_added_after_one_was_removed_shows_its_items_at_once() {
+    let base = temp("readd");
+    let (a, b) = (base.join("a"), base.join("b"));
+    media(&a, 5);
+    media(&b, 7);
+    let mut h = Harness::start(&base.join("data"), true);
+    h.lib.send(Cmd::AddRoot(a));
+    h.settle(5);
+    let id = h.catalog.as_ref().unwrap().roots[0].id;
+    h.lib.send(Cmd::RemoveRoot(id));
+    h.until("empty", |h| h.items() == 0);
+    h.idle = false;
+    h.lib.send(Cmd::AddRoot(b));
+    h.settle(7);
+    assert_ne!(h.catalog.as_ref().unwrap().roots[0].id, id);
+    drop(h);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn review_a_folder_removed_while_it_is_scanned_leaves_nothing_and_the_next_one_works() {
+    let base = temp("removemid");
+    let (a, b) = (base.join("a"), base.join("b"));
+    media(&a, 6000);
+    media(&b, 9);
+    let data = base.join("data");
+    let mut h = Harness::start(&data, true);
+    h.until("first catalog", |h| h.catalog.is_some());
+    h.lib.send(Cmd::AddRoot(a.clone()));
+    h.until("indexing", |h| {
+        h.progress.as_ref().is_some_and(|p| p.done > 0)
+    });
+    let id = h.progress.as_ref().unwrap().root;
+    h.lib.send(Cmd::RemoveRoot(id));
+    h.until("idle", |h| h.idle);
+    h.idle = false;
+    h.lib.send(Cmd::AddRoot(b));
+    h.settle(9);
+    let c = db::open_reader(&data).unwrap();
+    let left: i64 = c
+        .query_row(
+            "SELECT count(*) FROM asset_paths WHERE root_id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        left, 0,
+        "rows of the removed folder's scan were written after it went"
+    );
+    assert!(
+        a.join("0").join("IMG_00000.jpg").exists(),
+        "files are never touched"
+    );
+    drop(h);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn review_a_scan_whose_writes_failed_removes_nothing() {
+    let base = temp("busysweep");
+    let pics = base.join("p");
+    const N: usize = 300;
+    media(&pics, N);
+    let data = base.join("data");
+    let mut h = Harness::with(
+        &data,
+        Options {
+            busy: Duration::from_millis(100),
+            ..Options::default()
+        },
+    );
+    h.lib.send(Cmd::AddRoot(pics.clone()));
+    h.settle(N);
+    // every file changed (new rows must be written, not only marked seen) ...
+    let later = std::time::SystemTime::now() + Duration::from_secs(5);
+    for e in walk_files(&pics) {
+        std::fs::File::options()
+            .write(true)
+            .open(e)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+    }
+    // ... while another program holds the catalog's write lock
+    let other = rusqlite_conn(&data);
+    other
+        .execute_batch("BEGIN IMMEDIATE; INSERT INTO meta(key, value) VALUES('held', '1');")
+        .unwrap();
+    h.idle = false;
+    h.lib.send(Cmd::Rescan(None));
+    h.until("a failed write", |h| !h.write_failed.is_empty());
+    // the lock goes before the scan ends: a sweep would now succeed and delete what it missed
+    other.execute_batch("ROLLBACK").unwrap();
+    h.until("idle", |h| h.idle);
+    let c = db::open_reader(&data).unwrap();
+    let n: i64 = c
+        .query_row("SELECT count(*) FROM asset_paths", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        n as usize, N,
+        "files that exist were swept after a failed write"
+    );
+    drop(h);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+fn walk_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(walk_files(&p));
+        } else if p.extension().is_some_and(|x| x == "jpg") {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// A plain read-write connection (another program on the catalog).
+fn rusqlite_conn(data: &Path) -> db::RawConnection {
+    let c = db::RawConnection::open(data.join(db::FILE)).unwrap();
+    c.busy_timeout(Duration::from_secs(5)).unwrap();
+    c
 }
 
 /// The child half of the forced-kill test: indexes `LUCIDRA_KILL_CHILD` until killed.
@@ -246,7 +405,7 @@ fn kill_child() {
 #[test]
 fn ac_lib_2_a_forced_kill_during_indexing_leaves_a_consistent_catalog() {
     let base = temp("kill");
-    const N: usize = 5000;
+    const N: usize = 8000;
     media(&base.join("media"), N);
     let exe = std::env::current_exe().unwrap();
     let count = |sql: &str| -> Option<i64> {
@@ -293,7 +452,7 @@ fn ac_lib_2_a_forced_kill_during_indexing_leaves_a_consistent_catalog() {
             kills_mid_scan += 1;
         }
     }
-    assert!(kills_mid_scan > 0, "no kill landed while indexing");
+    assert_eq!(kills_mid_scan, 3, "every kill must land while indexing");
     // the next start finishes the job
     let mut h = Harness::start(&base.join("data"), true);
     h.settle(N);

@@ -82,8 +82,9 @@ pub enum Msg {
     Scrolled(Which, f32, f32, f32),
     Filter(Filter),
     Layout(GridLayout),
-    /// Open the item (an index into the catalog's items).
-    Open(u32, From),
+    /// Open the item: an index into the catalog's items and its asset id (a catalog that came
+    /// between the click's view and this message renumbered the items: the id finds it again).
+    Open(u32, Id, From),
     /// The year rail: scroll the Timeline to `y`.
     Jump(f32),
     /// Settings / empty state / tree: the system's folder dialog; what it picked.
@@ -96,6 +97,9 @@ pub enum Msg {
     CacheSize(u8),
     ClearCache,
     /// The Folders view: show a folder; open or close it in the tree.
+    // ponytail: a folder index of the view that sent it; the state is remapped per catalog, but a
+    // click built on the previous catalog picks the folder now at that index. Carry `dir_key`
+    // when folders move under the pointer often enough to matter.
     Select(u32),
     Toggle(u32),
 }
@@ -143,13 +147,16 @@ pub enum Thumb {
 
 /// The thumbnails in memory: a map with a byte budget, least recently used out first (trimmed to
 /// 90 % when it passes the budget, so a trim's sort is paid once per many inserts). Lookups are
-/// O(1) (the view peeks every tile it draws).
+/// O(1) (the view peeks every tile it draws). What the grid asks for now (on screen and a screen
+/// around it) is pinned: never evicted, so the budget is the larger of [`THUMB_BUDGET`] and what a
+/// big screen shows (a 4K screen at 100 % shows ~530 tiles, ~160 MB: more than 48 MB).
 #[derive(Debug)]
 pub struct Thumbs {
     map: HashMap<Id, (Thumb, usize, u64)>,
     bytes: usize,
     budget: usize,
     clock: u64,
+    pinned: HashSet<Id>,
 }
 
 impl Thumbs {
@@ -159,7 +166,13 @@ impl Thumbs {
             bytes: 0,
             budget,
             clock: 0,
+            pinned: HashSet::new(),
         }
+    }
+
+    /// The thumbnails the grid wants now (kept whatever the budget says).
+    pub fn pin(&mut self, ids: HashSet<Id>) {
+        self.pinned = ids;
     }
 
     pub fn bytes(&self) -> usize {
@@ -203,6 +216,9 @@ impl Thumbs {
             for (_, k) in by_age {
                 if self.bytes <= goal {
                     break;
+                }
+                if self.pinned.contains(&k) {
+                    continue;
                 }
                 if let Some(v) = self.map.remove(&k) {
                     self.bytes -= v.1;
@@ -356,9 +372,19 @@ impl Library {
     fn set_catalog(&mut self, cat: Arc<Catalog>) {
         self.generation += 1;
         self.today = today().max(self.today);
-        // a folder that is gone (a root removed) is no longer chosen
-        if self.folder.is_some_and(|d| d as usize >= cat.dirs.len()) {
-            self.folder = None;
+        // the chosen folder, the open ones and the folder's scroll follow their folders by path:
+        // a new catalog (every second while indexing) numbers folders anew (a folder found
+        // before them shifts them); a folder that is gone is no longer chosen
+        if let Some(old) = self.catalog.clone() {
+            let moved = |d: u32| dir_key(&old, d).and_then(|k| find_dir(&cat, &k));
+            let was = self.folder;
+            self.folder = was.and_then(moved);
+            if let (Some(a), Some(b)) = (was, self.folder)
+                && let Some(at) = self.scroll.remove(&Which::Folder(a))
+            {
+                self.scroll.insert(Which::Folder(b), at);
+            }
+            self.open_dirs = self.open_dirs.iter().filter_map(|&d| moved(d)).collect();
         }
         if self.folder.is_none() {
             self.folder = cat.root_dirs.first().copied();
@@ -532,8 +558,8 @@ impl Library {
                 fx.save = true;
                 Task::none()
             }
-            Msg::Open(item, from) => {
-                fx.open = self.open(item, from);
+            Msg::Open(item, id, from) => {
+                fx.open = self.resolve(item, &id).and_then(|i| self.open(i, from));
                 Task::none()
             }
             Msg::Jump(y) => {
@@ -627,6 +653,13 @@ impl Library {
                 // the library is off this run: no root, the empty state
                 self.set_catalog(Arc::new(Catalog::default()));
             }
+            Event::InUse => {
+                self.notice = Some(crate::i18n::s().l_in_use.to_string());
+                self.set_catalog(Arc::new(Catalog::default()));
+            }
+            Event::WriteFailed(why) => {
+                self.notice = Some(crate::i18n::fmt(crate::i18n::s().l_write_failed, &[&why]));
+            }
             Event::Catalog(c) => {
                 let first = self.catalog.is_none();
                 self.set_catalog(c);
@@ -648,6 +681,19 @@ impl Library {
             Event::Idle => self.progress = None,
             Event::Refused(r) => self.refusal = Some(r),
         }
+    }
+
+    /// The item `item` was when its view was built: the same index if it still holds asset `id`,
+    /// else the item that does (the catalog reloaded meanwhile); `None` once it is gone.
+    fn resolve(&self, item: u32, id: &Id) -> Option<u32> {
+        let cat = self.catalog.as_ref()?;
+        if cat.items.get(item as usize).is_some_and(|it| it.id == *id) {
+            return Some(item);
+        }
+        cat.items
+            .iter()
+            .position(|it| it.id == *id)
+            .map(|i| i as u32)
     }
 
     /// What opening `item` means.
@@ -738,6 +784,7 @@ impl Library {
     pub fn want(&mut self, which: Option<Which>, mode: GridLayout, fallback_width: f32) {
         let Some(which) = which else {
             self.cancel_all();
+            self.thumbs.pin(HashSet::new());
             return;
         };
         let Some(cat) = self.catalog.clone() else {
@@ -756,6 +803,9 @@ impl Library {
         let ahead = grid.items_in((y - h).max(0.0), y + 2.0 * h);
         let items: Vec<u32> = self.items_of(which)[ahead.clone()].to_vec();
         let wanted: HashSet<Id> = items.iter().map(|&i| cat.items[i as usize].id).collect();
+        // what is on screen and around it stays in memory whatever the budget (it is asked first,
+        // so it is the oldest: an unpinned LRU evicted the screen for the prefetch)
+        self.thumbs.pin(wanted.clone());
         // stale requests: cancelled before they start
         self.pending.retain(|id, t| {
             let keep = wanted.contains(id);
@@ -811,6 +861,9 @@ impl Library {
                     let px = match made {
                         thumbs::Made::Picture(p) => Some(Arc::new(p)),
                         thumbs::Made::None => None,
+                        // nothing final: the tile left the screen (its request is already out of
+                        // `pending`); asked again when it comes back
+                        thumbs::Made::Cancelled => return,
                     };
                     let _ = to.unbounded_send(Inbox::Thumb(id, px, true, wrote));
                 },
@@ -835,6 +888,34 @@ impl Library {
             .filter_map(|&(year, s)| grid.section_y(s).map(|y| (year, y)))
             .collect()
     }
+}
+
+/// A folder by what it is, not by its place in one catalog: its root's id and the names down to
+/// it.
+fn dir_key(cat: &Catalog, d: u32) -> Option<(i64, Vec<std::ffi::OsString>)> {
+    let mut names = Vec::new();
+    let mut at = cat.dirs.get(d as usize)?;
+    while let Some(p) = at.parent {
+        names.push(at.name.clone());
+        at = cat.dirs.get(p as usize)?;
+    }
+    names.reverse();
+    Some((cat.roots.get(at.root as usize)?.id, names))
+}
+
+/// The folder `key` names in `cat` (its children searched by name, level by level).
+fn find_dir(cat: &Catalog, key: &(i64, Vec<std::ffi::OsString>)) -> Option<u32> {
+    let r = cat.roots.iter().position(|r| r.id == key.0)?;
+    let mut at = *cat.root_dirs.get(r)?;
+    for name in &key.1 {
+        at = *cat
+            .dirs
+            .get(at as usize)?
+            .children
+            .iter()
+            .find(|&&c| cat.dirs.get(c as usize).is_some_and(|d| d.name == *name))?;
+    }
+    Some(at)
 }
 
 /// The Timeline's scroll area (the rail scrolls it).
@@ -969,6 +1050,107 @@ mod tests {
             l.open(3, From::Timeline),
             Some(Open::Video(PathBuf::from("/pics/IMG_00003.jpg")))
         );
+    }
+
+    /// A catalog with folders `names` under one root (each with one photo), in this order.
+    fn folders(names: &[&str]) -> Catalog {
+        let mut cat = catalog(0);
+        for (k, n) in names.iter().enumerate() {
+            let d = cat.dirs.len() as u32;
+            cat.dirs.push(Dir {
+                root: 0,
+                parent: Some(0),
+                name: OsString::from(n),
+                children: Vec::new(),
+                items: vec![k as u32],
+                total: 1,
+                bytes: 0,
+            });
+            cat.dirs[0].children.push(d);
+            cat.items.push(Item {
+                id: [n
+                    .bytes()
+                    .fold(7u8, |h, b| h.wrapping_mul(31).wrapping_add(b)); 32],
+                kind: Kind::Image,
+                dir: d,
+                name: OsString::from(format!("{n}.jpg")).into_boxed_os_str(),
+                size: 1,
+                width: 4,
+                height: 3,
+                date: 0,
+                duration_ms: 0,
+            });
+        }
+        cat
+    }
+
+    #[test]
+    fn review_the_chosen_and_open_folders_follow_their_paths_across_catalogs() {
+        let mut l = Library::default();
+        l.show(folders(&["Amman", "Wadi Rum"]));
+        let mut s = settings::Library::default();
+        let _ = l.update(Msg::Select(2), &mut s); // Wadi Rum
+        let _ = l.update(Msg::Toggle(1), &mut s); // Amman open
+        let wadi_photo = l.catalog.as_ref().unwrap().items[1].id;
+        // indexing found "Aqaba" first: every folder after it moved one place
+        l.show(folders(&["Aqaba", "Amman", "Wadi Rum"]));
+        let cat = l.catalog.clone().unwrap();
+        let name = |d: u32| cat.dirs[d as usize].name.to_string_lossy().into_owned();
+        assert_eq!(l.folder.map(name).as_deref(), Some("Wadi Rum"));
+        assert!(l.open_dirs.iter().any(|&d| name(d) == "Amman"));
+        assert!(l.open_dirs.iter().all(|&d| name(d) != "Aqaba"));
+        // a click on a tile of the old catalog opens that photo, not the one now at its index
+        let fx = l.update(Msg::Open(1, wadi_photo, From::Folder), &mut s).1;
+        assert_eq!(
+            fx.open,
+            Some(Open::Photos(
+                vec![PathBuf::from("/pics/Wadi Rum/Wadi Rum.jpg")],
+                0
+            ))
+        );
+    }
+
+    #[test]
+    fn review_tiles_on_screen_are_never_evicted_by_the_prefetch() {
+        let mut l = Library::default();
+        l.show(catalog(5000));
+        // a budget for ~10 thumbnails: far less than a screen and its neighbours
+        l.thumbs = Thumbs::new(10 * 320 * 320 * 4);
+        let dir = std::env::temp_dir().join(format!("lucidra-app-pin-{}", std::process::id()));
+        l.cache = Some(dir.clone());
+        let (to, _from) = mpsc::unbounded();
+        l.to_app = Some(to);
+        l.scroll.insert(Which::Timeline, (0.0, 1440.0, 2560.0));
+        l.want(Some(Which::Timeline), GridLayout::Justified, 2560.0);
+        let grid = l.layout(Which::Timeline, 2560.0, GridLayout::Justified);
+        let cat = l.catalog.clone().unwrap();
+        let on_screen: Vec<Id> = l.order[grid.items_in(0.0, 1440.0)]
+            .iter()
+            .map(|&i| cat.items[i as usize].id)
+            .collect();
+        let asked: Vec<Id> = l.order[grid.items_in(0.0, 2880.0)]
+            .iter()
+            .map(|&i| cat.items[i as usize].id)
+            .collect();
+        assert!(on_screen.len() > 10);
+        // the screen's thumbnails arrive first, then the prefetch's
+        for id in &asked {
+            let px = Rgba {
+                width: 320,
+                height: 320,
+                pixels: vec![0; 320 * 320 * 4],
+            };
+            l.thumb(*id, Some(Arc::new(px)), true, 0, u64::MAX);
+        }
+        let gone = on_screen
+            .iter()
+            .filter(|id| l.thumbs.peek(id).is_none())
+            .count();
+        assert_eq!(
+            gone, 0,
+            "{gone} tiles on screen were evicted and stay blank"
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

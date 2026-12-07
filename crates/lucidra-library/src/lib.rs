@@ -98,6 +98,9 @@ pub enum Event {
     /// The catalog opened: `Ok(Some(path))` when a damaged catalog was moved to `path` and a new
     /// one made; `Err` when it could not open (its words): the library is off for this run.
     Opened(Result<Option<PathBuf>, String>),
+    /// Another Lucidra has the catalog open (single-instance guard): the library is off for this
+    /// run, the catalog untouched.
+    InUse,
     /// A new catalog to show.
     Catalog(Arc<Catalog>),
     /// Root states by root id (on every change).
@@ -106,6 +109,9 @@ pub enum Event {
     /// Every queued scan is done (or cancelled): the title bar's line goes.
     Idle,
     Refused(Refusal),
+    /// Rows of a scan could not be written (another program holds the catalog's write lock, the
+    /// disk is full; SQLite's words): that scan removes nothing, the next one tries again.
+    WriteFailed(String),
 }
 
 /// How the library works (Settings).
@@ -116,6 +122,9 @@ pub struct Options {
     pub threads: usize,
     /// Scan every root when the library starts (the incremental rescan on start, PLAN Phase 3).
     pub scan_on_start: bool,
+    /// How long a write waits for another connection's lock before it fails (and is retried
+    /// [`RETRIES`] times).
+    pub busy: Duration,
 }
 
 impl Default for Options {
@@ -127,6 +136,7 @@ impl Default for Options {
                 .unwrap_or(2)
                 .clamp(2, 8),
             scan_on_start: true,
+            busy: db::BUSY,
         }
     }
 }
@@ -140,6 +150,12 @@ pub const RELOAD_EVERY: Duration = Duration::from_millis(1000);
 /// While a scan runs, catalog loads take at most this share of the reader's time (a 100k catalog
 /// loads in ~170 ms: one every ~1.7 s instead of every second).
 pub const RELOAD_SHARE: u32 = 10;
+/// A batch that fails because the catalog is busy (locked by another connection) is tried again
+/// this many times, waiting longer each time, after SQLite's own busy wait.
+pub const RETRIES: u32 = 2;
+/// How long a root's reachability check (`is_dir`) may take on the db thread's behalf before the
+/// root counts as offline (a stalled network mount never stalls the writer).
+pub const REACH_TIMEOUT: Duration = Duration::from_millis(500);
 
 enum Msg {
     Cmd(Cmd),
@@ -225,7 +241,11 @@ struct Run {
     running: Option<i64>,
     round: usize,
     round_done: usize,
+    /// Roots removed while their scan ran: its rows still in flight are dropped (root ids are
+    /// never reused: migration 2). Emptied when that scan's `Done` comes.
     removed: HashSet<i64>,
+    /// A write of the running scan failed: it is incomplete (no sweep).
+    write_failed: bool,
     states: Vec<(i64, RootState)>,
     reload: Sender<()>,
     last_reload: Instant,
@@ -251,8 +271,12 @@ impl Core {
         if preloaded {
             let _ = reload.send(());
         }
-        let (writer, opened) = match db::open(&self.data) {
+        let (writer, opened) = match db::open(&self.data, self.options.busy) {
             Ok(w) => w,
+            Err(db::Error::InUse) => {
+                self.emit(Event::InUse);
+                return;
+            }
             Err(e) => {
                 self.emit(Event::Opened(Err(e.to_string())));
                 return;
@@ -273,6 +297,7 @@ impl Core {
             round: 0,
             round_done: 0,
             removed: HashSet::new(),
+            write_failed: false,
             states: Vec::new(),
             reload,
             last_reload: Instant::now(),
@@ -383,8 +408,22 @@ impl Core {
             return;
         }
         for chunk in run.pending.chunks(BATCH) {
-            if let Err(e) = run.writer.apply(chunk) {
+            let mut tries = 0;
+            let result = loop {
+                match run.writer.apply(chunk) {
+                    Err(e) if busy(&e) && tries < RETRIES => {
+                        tries += 1;
+                        std::thread::sleep(Duration::from_millis(100) * 4u32.pow(tries - 1));
+                    }
+                    r => break r,
+                }
+            };
+            if let Err(e) = result {
+                // the rows of this batch are not in `temp.seen`: a sweep now would delete files
+                // that exist. The scan is incomplete; the next one writes them.
                 eprintln!("lucidra: library write failed: {e}");
+                run.write_failed = true;
+                self.emit(Event::WriteFailed(e.to_string()));
             }
         }
         if run.pending.iter().any(|r| matches!(r, db::Row::Put { .. })) {
@@ -397,6 +436,9 @@ impl Core {
         match cmd {
             Cmd::AddRoot(path) => match self.add(run, &path) {
                 Ok(id) => {
+                    // (never filtered as a removed root's rows: ids are not reused, and this one
+                    // is new)
+                    run.removed.remove(&id);
                     run.dirty = true;
                     self.refresh_states(run);
                     self.queue(run, id);
@@ -407,9 +449,10 @@ impl Core {
             Cmd::RemoveRoot(id) => {
                 if run.running == Some(id) {
                     lock(&self.cancel).store(true, Ordering::Relaxed);
+                    // its rows still in flight are dropped until its `Done`
+                    run.removed.insert(id);
                 }
                 run.queue.retain(|q| *q != id);
-                run.removed.insert(id);
                 self.flush(run);
                 if let Err(e) = run.writer.remove_root(id) {
                     self.emit(Event::Refused(Refusal::Failed(e.to_string())));
@@ -444,20 +487,19 @@ impl Core {
 
     /// Adds `path` after the checks (a folder; not there yet; not inside or around another).
     fn add(&self, run: &mut Run, path: &Path) -> Result<i64, Refusal> {
-        let canon = std::fs::canonicalize(path)
-            .ok()
+        let canon = root_path(path)
             .filter(|p| p.is_dir())
-            .map(plain)
             .ok_or_else(|| Refusal::NotAFolder(path.to_path_buf()))?;
         let roots = run
             .writer
             .roots()
             .map_err(|e| Refusal::Failed(e.to_string()))?;
+        let fold = cfg!(windows);
         for r in &roots {
-            if r.path == canon {
+            if same_path(&r.path, &canon, fold) {
                 return Err(Refusal::Duplicate(canon));
             }
-            if canon.starts_with(&r.path) || r.path.starts_with(&canon) {
+            if inside(&canon, &r.path, fold) || inside(&r.path, &canon, fold) {
                 return Err(Refusal::Nested {
                     path: canon,
                     other: r.path.clone(),
@@ -494,12 +536,14 @@ impl Core {
     /// Every root's state from the disk (online or offline) and the queue.
     fn refresh_states(&self, run: &mut Run) {
         let roots = run.writer.roots().unwrap_or_default();
+        let online = reachable(roots.iter().map(|r| r.path.clone()).collect());
         run.states = roots
             .iter()
-            .map(|r| {
+            .zip(online)
+            .map(|(r, online)| {
                 let s = if run.running == Some(r.id) {
                     RootState::Scanning
-                } else if !r.path.is_dir() {
+                } else if !online {
                     RootState::Offline
                 } else if run.queue.contains(&r.id) {
                     RootState::Queued
@@ -524,7 +568,7 @@ impl Core {
                 run.round_done += 1;
                 continue;
             };
-            if !root.path.is_dir() {
+            if !reachable(vec![root.path.clone()])[0] {
                 // offline: its entries stay as they are, no sweep
                 run.round_done += 1;
                 self.set_state(run, id, RootState::Offline);
@@ -538,6 +582,7 @@ impl Core {
         let flag = Arc::new(AtomicBool::new(false));
         *lock(&self.cancel) = flag.clone();
         run.running = Some(root.id);
+        run.write_failed = false;
         self.set_state(run, root.id, RootState::Scanning);
         let stamp = db::now_ms();
         let tx = self.tx.clone();
@@ -601,13 +646,19 @@ impl Core {
         }
         run.round_done += 1;
         let _ = stamp;
-        if !complete {
+        // (its rows are all in: `Done` follows the scan's last `Rows`)
+        let removed = run.removed.remove(&root);
+        if !complete || removed || std::mem::take(&mut run.write_failed) {
             let _ = run.writer.forget(root);
-        } else if !run.removed.contains(&root) {
+        } else {
             match run.writer.sweep(root) {
                 Ok(n) if n > 0 => run.dirty = true,
                 Ok(_) => {}
-                Err(e) => eprintln!("lucidra: library sweep failed: {e}"),
+                Err(e) => {
+                    eprintln!("lucidra: library sweep failed: {e}");
+                    // what this scan saw must not count for the next one
+                    let _ = run.writer.forget(root);
+                }
             }
         }
         run.dirty = true;
@@ -619,6 +670,74 @@ impl Core {
             eprintln!("lucidra: library checkpoint failed: {e}");
         }
     }
+}
+
+/// SQLite said the catalog is locked by another connection (worth another try).
+fn busy(e: &rusqlite::Error) -> bool {
+    matches!(
+        e,
+        rusqlite::Error::SqliteFailure(f, _)
+            if matches!(f.code, rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+    )
+}
+
+/// Whether each folder is there, checked on a helper thread: a folder that does not answer within
+/// [`REACH_TIMEOUT`] (a stalled network mount) counts as not there. The helper may stay blocked
+/// in the kernel; the caller never does.
+fn reachable(paths: Vec<PathBuf>) -> Vec<bool> {
+    let n = paths.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let (tx, rx) = mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("lucidra-reach".into())
+        .spawn(move || {
+            for (i, p) in paths.iter().enumerate() {
+                if tx.send((i, p.is_dir())).is_err() {
+                    return;
+                }
+            }
+        });
+    let mut out = vec![false; n];
+    if spawned.is_err() {
+        return out;
+    }
+    let end = Instant::now() + REACH_TIMEOUT;
+    for _ in 0..n {
+        match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            Ok((i, ok)) => out[i] = ok,
+            Err(_) => break,
+        }
+    }
+    out
+}
+
+/// The form a folder is stored, compared and shown in as a root: canonical (links resolved, the
+/// case the file system has), and on Windows without the verbatim `\\?\` prefix that
+/// `fs::canonicalize` adds (`C:\Users\…`, `\\server\share\…`: what Explorer shows; std adds the
+/// prefix itself when it opens a path past 260 characters). `None` when it does not exist.
+pub fn root_path(path: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(path).ok().map(plain)
+}
+
+/// `a` and `b` are the same folder (`fold`: case-insensitive, Windows' file systems).
+fn same_path(a: &Path, b: &Path, fold: bool) -> bool {
+    a.components().count() == b.components().count() && inside(a, b, fold)
+}
+
+/// `a` is `b` or inside it, component by component (`fold`: ignoring case).
+fn inside(a: &Path, b: &Path, fold: bool) -> bool {
+    let mut a = a.components();
+    b.components().all(|cb| {
+        a.next().is_some_and(|ca| match fold {
+            true => {
+                ca.as_os_str().to_string_lossy().to_lowercase()
+                    == cb.as_os_str().to_string_lossy().to_lowercase()
+            }
+            false => ca == cb,
+        })
+    })
 }
 
 /// Windows' canonical paths start with `\\?\` (verbatim); shown and stored without it when it is
@@ -637,4 +756,42 @@ fn plain(p: PathBuf) -> PathBuf {
         }
     }
     p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn review_nested_and_duplicate_roots_compare_by_component_and_case_on_windows() {
+        let (a, b) = (Path::new("/m/Pictures"), Path::new("/m/pictures"));
+        assert!(same_path(a, b, true) && !same_path(a, b, false));
+        assert!(inside(Path::new("/m/PICTURES/2026"), a, true));
+        assert!(
+            !inside(Path::new("/m/Pictures2"), a, true),
+            "a prefix of a name is not inside"
+        );
+        assert!(!same_path(Path::new("/m/Pictures/x"), a, true));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn review_windows_roots_are_stored_without_the_verbatim_prefix() {
+        assert_eq!(
+            plain(PathBuf::from(r"\\?\C:\Users\x")),
+            PathBuf::from(r"C:\Users\x")
+        );
+        assert_eq!(
+            plain(PathBuf::from(r"\\?\UNC\server\share\p")),
+            PathBuf::from(r"\\server\share\p")
+        );
+        let here = std::env::temp_dir();
+        let stored = root_path(&here).unwrap();
+        assert!(!stored.to_string_lossy().starts_with(r"\\?\"));
+        // the verbatim and the plain spelling, and another case, are one folder
+        let verbatim = std::fs::canonicalize(&here).unwrap();
+        assert_eq!(root_path(&verbatim).unwrap(), stored);
+        let upper = PathBuf::from(stored.to_string_lossy().to_uppercase());
+        assert!(same_path(&root_path(&upper).unwrap(), &stored, true));
+    }
 }

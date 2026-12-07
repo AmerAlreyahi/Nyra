@@ -118,7 +118,7 @@ fn main() {
         loads[0], loads[2]
     );
     let t = Instant::now();
-    let (w, _) = db::open(&base.join("data")).unwrap();
+    let (w, _) = db::open(&base.join("data"), db::BUSY).unwrap();
     println!(
         "PERF open_with_quick_check n={n} ms={:.1}",
         t.elapsed().as_secs_f64() * 1e3
@@ -130,7 +130,7 @@ fn main() {
     std::thread::sleep(Duration::from_millis(300));
     let wal: u64 = std::fs::metadata(data.join("library.db-wal")).map_or(0, |m| m.len());
     {
-        let (w, _) = db::open(&data).unwrap();
+        let (w, _) = db::open(&data, db::BUSY).unwrap();
         w.conn()
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
             .unwrap();

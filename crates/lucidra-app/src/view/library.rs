@@ -507,7 +507,7 @@ fn tile<'a>(
         .width(w)
         .height(h)
         .style(|_, _| button::Style::default());
-    let stop = focus::press(b, m::TILE_RADIUS, Some(lm(Msg::Open(item, from))));
+    let stop = focus::press(b, m::TILE_RADIUS, Some(lm(Msg::Open(item, it.id, from))));
     lucidra_kit::tooltip::tip(
         stop,
         i18n::fmt(what, &[&name]),
