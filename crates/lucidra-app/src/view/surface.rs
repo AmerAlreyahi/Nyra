@@ -224,11 +224,11 @@ impl Pipeline {
 
 /// The quad's scale in clip space: the frame fitted (letterboxed) into the bounds.
 pub fn letterbox(frame: (u32, u32), bounds: (f32, f32)) -> (f32, f32) {
-    let fa = frame.0 as f32 / frame.1.max(1) as f32;
-    let ba = bounds.0 / bounds.1.max(1.0);
-    match fa > ba {
-        true => (1.0, ba / fa),
-        false => (fa / ba, 1.0),
+    let frame_aspect = frame.0 as f32 / frame.1.max(1) as f32;
+    let bounds_aspect = bounds.0 / bounds.1.max(1.0);
+    match frame_aspect > bounds_aspect {
+        true => (1.0, bounds_aspect / frame_aspect),
+        false => (frame_aspect / bounds_aspect, 1.0),
     }
 }
 

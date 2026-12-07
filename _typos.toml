@@ -31,3 +31,5 @@ PN = "PN"
 LOD = "LOD"
 # image row coordinate (ix, iy)
 iy = "iy"
+# ISO 639-2/B language code for French (the video Player's track labels)
+fre = "fre"

@@ -393,13 +393,17 @@ impl State {
         let task = self.step(message);
         // position events only while Now playing or the bar can be seen and the window has
         // the user's attention (not minimised, not behind another app; AC-AUDIO-9)
-        let seen = !self.player.queue.is_empty() && self.modal == Modal::None && self.focused;
+        let seen = !self.player.queue.is_empty()
+            && self.modal == Modal::None
+            && self.focused
+            && !self.video.shown;
         self.player.want_position(seen);
         self.apply();
         // the waveform, only while Now playing is on screen (lazily, current + next track)
         if self.route() == Route::Music
             && self.modal == Modal::None
             && !self.player.queue.is_empty()
+            && !self.video.shown
         {
             let waves = self.player.ask_waves().map(Message::Player);
             return Task::batch([task, waves]);

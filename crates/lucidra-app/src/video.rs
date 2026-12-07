@@ -508,7 +508,13 @@ impl Video {
 
     pub fn update(&mut self, msg: Msg, settings: &mut Settings) -> (Task<Msg>, Effects) {
         let mut fx = Effects::default();
+        let had = (self.menu.is_some(), self.resume.is_some());
         let task = self.step(msg, settings, &mut fx);
+        // a menu or the resume card went away under the pointer: its `on_exit` never comes, so
+        // the hover is dropped here (the card's own area sends `on_enter` again on a move)
+        if (had.0 && self.menu.is_none()) || (had.1 && self.resume.is_none()) {
+            self.over = false;
+        }
         self.sync();
         (task, fx)
     }
@@ -1263,6 +1269,12 @@ pub mod tests {
             send(&mut v, Msg::Beat(t0 + IDLE * 3), &mut s);
             assert!(v.chrome);
         }
+        // a menu picked under the pointer: its hover goes with it, the chrome may hide again
+        let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+        send(&mut v, Msg::Menu(Menu::Speed), &mut s);
+        send(&mut v, Msg::Over(true), &mut s);
+        send(&mut v, Msg::Speed(2.0), &mut s);
+        assert!(!v.over && v.may_hide());
         // while scrubbing, at the end, and over the error card it stays too
         let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
         send(&mut v, Msg::Seek(10.0), &mut s);
