@@ -15,6 +15,7 @@ use lucidra_core::settings::{self, Density, Found, Saver, Settings, ThemeMode};
 use lucidra_kit::header::{Caption, Event as Chrome};
 use lucidra_kit::themes::{self, Theme};
 
+use crate::current::{self, Current, Item};
 use crate::i18n::{self, Lang};
 use crate::library::{self, Library, Which};
 use crate::player::{self, Key as PlayerKey, Player};
@@ -160,6 +161,8 @@ pub enum Message {
     Video(video::Msg),
     /// The library (`library.rs`): its events, its pages and Settings › Library.
     Library(library::Msg),
+    /// The current media's floating player, expanded views, panel and toast (`current.rs`).
+    Current(current::Msg),
     /// Settings › Player › Hardware decoding (AC-VIDEO-12).
     Hwdec(bool),
     /// Ctrl+O and the Viewer's "Open file…": the system dialog for images and music.
@@ -244,8 +247,11 @@ pub struct State {
     pub window_size: Size,
     /// The image viewer (shown over the library while an image is open).
     pub viewer: Viewer,
-    /// The video Player (shown over everything while a film is open).
+    /// The video Player (over the window while a film is expanded; in the floating player's
+    /// card while it is collapsed).
     pub video: Video,
+    /// The current media's own state: the song stage, the panel's tab, the drag, the toast.
+    pub current: Current,
     /// The window has the keyboard focus (minimised or behind another app: it has not).
     pub focused: bool,
     /// The library: its catalog snapshot, scans, thumbnails and the views' state.
@@ -282,6 +288,7 @@ impl State {
             window_size: Size::new(0.0, 0.0),
             viewer: Viewer::default(),
             video: Video::default(),
+            current: Current::default(),
             focused: true,
             library: Library::default(),
             library_paths: None,
@@ -523,25 +530,274 @@ impl State {
         };
         // a dialog over the Player keeps its chrome (AC-VIDEO-3)
         self.video.set_dialog(self.modal != Modal::None);
-        // position events only while Now playing or the bar can be seen and the window has
-        // the user's attention (not minimised, not behind another app; AC-AUDIO-9)
-        let seen = !self.player.queue.is_empty()
+        // the Viewer opened over the song stage: the newest wins, the stage collapses (the
+        // floating player hides under the Viewer and the music plays on, §3.7)
+        if self.viewer.shown || self.current_item() != Some(Item::Song) {
+            self.current.expanded = false;
+        }
+        // position events only while the floating player or the song stage can be seen and
+        // the window has the user's attention (not minimised, not behind another app; AC-AUDIO-9)
+        let seen = self.current_item() == Some(Item::Song)
             && self.modal == Modal::None
             && self.focused
-            && !self.video.shown;
+            && !self.viewer.shown;
         self.player.want_position(seen);
         self.apply();
         self.want_thumbs();
-        // the waveform, only while Now playing is on screen (lazily, current + next track)
-        if self.route() == Route::Music
-            && self.modal == Modal::None
-            && !self.player.queue.is_empty()
-            && !self.video.shown
-        {
-            let waves = self.player.ask_waves().map(Message::Player);
-            return Task::batch([task, waves]);
-        }
         task
+    }
+
+    /// What is the current media (one item at a time, AC-FP-1): the open film, else the music
+    /// queue unless × stopped it.
+    pub fn current_item(&self) -> Option<Item> {
+        if self.video.shown {
+            Some(Item::Video)
+        } else if !self.player.queue.is_empty() && !self.settings.player.stopped {
+            Some(Item::Song)
+        } else {
+            None
+        }
+    }
+
+    /// The song's expanded stage covers the window.
+    pub fn song_expanded(&self) -> bool {
+        self.current.expanded && self.current_item() == Some(Item::Song)
+    }
+
+    /// An expanded player covers the window (the film's Player or the song's stage).
+    pub fn expanded(&self) -> bool {
+        self.video.covers() || self.song_expanded()
+    }
+
+    /// The floating player shows, and as what (AC-FP-2 / -3): something current, collapsed,
+    /// the library on screen (not under the Viewer).
+    pub fn float_shown(&self) -> Option<Item> {
+        let item = self.current_item()?;
+        // ponytail: the Music page is the song's expanded view until the stage lands
+        let song_page = item == Item::Song && self.route() == Route::Music;
+        (!self.expanded() && !self.viewer.shown && !song_page).then_some(item)
+    }
+
+    /// The bottom padding scrolling pages keep clear for the floating player (AC-FP-6): its
+    /// height + 32 px while it shows, else none.
+    pub fn clearance(&self) -> f32 {
+        self.float_shown().map_or(0.0, |i| i.size().clearance())
+    }
+
+    /// The content card's width (logical px): the window less the sidebar, the gutters and the rim.
+    pub fn content_width(&self) -> f32 {
+        use lucidra_kit::tokens::settings::GUTTER;
+        let side = match self.settings.sidebar.collapsed {
+            true => lucidra_kit::sidebar::RAIL,
+            false => lucidra_kit::sidebar::WIDTH,
+        };
+        (self.window_size.width - side - 3.0 * GUTTER - 2.0 * crate::view::RIM).max(0.0)
+    }
+
+    /// A message for the current media.
+    fn current_msg(&mut self, msg: current::Msg) -> Task<Message> {
+        use lucidra_kit::float_player::Press;
+        use lucidra_kit::now_playing::Press as Np;
+        let now = Instant::now();
+        match msg {
+            current::Msg::Press(press) => match (press, self.current_item()) {
+                (_, None) => {}
+                (Press::Previous, Some(Item::Song)) => {
+                    return self.player_msg(player::Msg::Press(Np::Previous));
+                }
+                (Press::Next, Some(Item::Song)) => {
+                    return self.player_msg(player::Msg::Press(Np::Next));
+                }
+                (Press::PlayPause, Some(Item::Song)) => {
+                    return self.player_msg(player::Msg::Press(Np::PlayPause));
+                }
+                (Press::PlayPause, Some(Item::Video)) => {
+                    return self.video_msg(video::Msg::PlayPause);
+                }
+                // ponytail: a film has no playlist yet (video spec out of scope 3): previous /
+                // next are dimmed on its card; wire them with the Player's playlist.
+                (Press::Previous | Press::Next, Some(Item::Video)) => {}
+                (Press::Expand, Some(_)) => return self.expand(now),
+                (Press::Stop, Some(_)) => return self.stop(now),
+                (Press::Grab, Some(_)) => {
+                    self.current.drag = Some(current::Drag {
+                        from: None,
+                        at: 0.0,
+                    });
+                }
+            },
+            current::Msg::Dragged(at) => {
+                if let Some(d) = &mut self.current.drag {
+                    d.from.get_or_insert(at.x);
+                    d.at = at.x;
+                }
+            }
+            current::Msg::Dropped => {
+                if let Some(d) = self.current.drag.take() {
+                    match d.moved() {
+                        true => {
+                            let corner = current::snap(d.at, self.content_width(), self.rtl());
+                            if corner != self.settings.player.corner {
+                                self.settings.player.corner = corner;
+                                self.remember();
+                            }
+                        }
+                        false => return self.expand(now),
+                    }
+                }
+            }
+            current::Msg::Toggle => match self.expanded() {
+                true => return self.collapse(),
+                false if self.current_item().is_some() => return self.expand(now),
+                false => {}
+            },
+            current::Msg::Collapse => return self.collapse(),
+            current::Msg::Panel => {
+                self.settings.player.panel ^= true;
+                self.current.show_chrome(now);
+                self.remember();
+            }
+            current::Msg::Tab(tab) => self.current.tab = tab,
+            current::Msg::Resume => {
+                if let Some(toast) = self.current.toast.take() {
+                    return self.resume(toast.what);
+                }
+            }
+            current::Msg::Beat(at) => {
+                let may_hide = self.song_may_hide();
+                self.current.beat(at, may_hide);
+            }
+            current::Msg::Moved(at) => self.current.moved(at, now),
+            current::Msg::Over(over) => self.current.over = over,
+        }
+        Task::none()
+    }
+
+    /// The song stage's chrome may hide by itself now.
+    fn song_may_hide(&self) -> bool {
+        self.song_expanded()
+            && self.current.may_hide(
+                self.settings.player.panel,
+                self.modal != Modal::None,
+                self.player.failure.is_some(),
+            )
+    }
+
+    /// Expands the current media over the window (AC-FP-7).
+    fn expand(&mut self, now: Instant) -> Task<Message> {
+        self.current.drag = None;
+        match self.current_item() {
+            // ponytail: the song's full-window stage (owner change 2026-12-07) is not built yet;
+            // until it is, a song expands to the Music page's Now playing (one transport: the
+            // pill hides there). Replace with `self.current.expand(now)` with the stage.
+            Some(Item::Song) => {
+                let _ = now;
+                self.go(Route::Music);
+            }
+            Some(Item::Video) => return self.video_msg(video::Msg::Expand),
+            None => {}
+        }
+        Task::none()
+    }
+
+    /// Collapses the expanded player back to the floating player (Back, ⌄, Esc).
+    fn collapse(&mut self) -> Task<Message> {
+        self.current.expanded = false;
+        if self.video.covers() {
+            return self.video_msg(video::Msg::Collapse);
+        }
+        Task::none()
+    }
+
+    /// × (AC-FP-4): stops what plays, remembers its place, removes the widget and its padding,
+    /// and shows the Resume toast for 4 s.
+    fn stop(&mut self, now: Instant) -> Task<Message> {
+        let s = i18n::s();
+        self.current.drag = None;
+        self.current.expanded = false;
+        let (title, at, what, task) = match self.current_item() {
+            Some(Item::Song) => {
+                let title = self
+                    .player
+                    .current()
+                    .map(|t| t.title.clone())
+                    .unwrap_or_default();
+                let at = self.player.position;
+                let task = match self.player.playing() {
+                    true => self.player_msg(player::Msg::Press(
+                        lucidra_kit::now_playing::Press::PlayPause,
+                    )),
+                    false => Task::none(),
+                };
+                self.settings.player.stopped = true;
+                self.player.remember(&mut self.settings.player);
+                self.remember();
+                (title, at, current::Stopped::Song, task)
+            }
+            Some(Item::Video) => {
+                let (title, at) = (self.video.title(), self.video.position);
+                let path = self.video.path.clone().unwrap_or_default();
+                let task = self.video_msg(video::Msg::Close);
+                (title, at, current::Stopped::Video(path, at), task)
+            }
+            None => return Task::none(),
+        };
+        let time = lucidra_kit::scrubber::timecode(at as f32, at as f32);
+        let label = s
+            .fp_stopped
+            .replacen("{}", &title, 1)
+            .replacen("{}", &time, 1);
+        self.current.toast = Some(current::Toast {
+            label,
+            what,
+            since: now,
+        });
+        task
+    }
+
+    /// The toast's Resume: what × stopped plays again from where it was.
+    fn resume(&mut self, what: current::Stopped) -> Task<Message> {
+        match what {
+            current::Stopped::Song => {
+                self.settings.player.stopped = false;
+                self.remember();
+                if self.video.shown || self.player.playing() {
+                    return Task::none();
+                }
+                self.player_msg(player::Msg::Press(
+                    lucidra_kit::now_playing::Press::PlayPause,
+                ))
+            }
+            current::Stopped::Video(path, at) => {
+                let quiet = self.stop_music();
+                if self.viewer.shown {
+                    self.viewer.close();
+                }
+                self.video.viewport = self.window_size;
+                let (task, fx) = self.video.open_at(path, Some(at), &mut self.settings);
+                if fx.save {
+                    self.remember();
+                }
+                Task::batch([quiet, task.map(Message::Video)])
+            }
+        }
+    }
+
+    /// One media at a time (AC-FP-1): the music stops for a film; it does not resume after it.
+    fn stop_music(&mut self) -> Task<Message> {
+        if self.current_item() != Some(Item::Song) {
+            return Task::none();
+        }
+        self.current.expanded = false;
+        self.settings.player.stopped = true;
+        self.player.remember(&mut self.settings.player);
+        self.remember();
+        match self.player.playing() {
+            true => self.player_msg(player::Msg::Press(
+                lucidra_kit::now_playing::Press::PlayPause,
+            )),
+            false => Task::none(),
+        }
     }
 
     /// A message for the Viewer; a save it asks for is done here.
@@ -581,10 +837,14 @@ impl State {
             .or_else(|| (unknown && music.is_empty()).then_some(0))
             .and_then(|i| paths.get(i).cloned());
         let mut tasks = Vec::new();
-        // the newest open wins (breaker 3): an image or music opened while a film shows closes
-        // the Player (its place saved) — never music over the film, never a Viewer behind it
-        if self.video.shown && (shown.is_some() || !music.is_empty()) {
+        // the newest open wins (breaker 3): music opened while a film is open closes the
+        // Player (its place saved; one media at a time, AC-FP-1); an image opened over the
+        // expanded Player collapses it into the floating card (it plays on under the Viewer,
+        // §3.7) — never music over the film, never a Viewer behind it
+        if self.video.shown && !music.is_empty() {
             tasks.push(self.video_msg(video::Msg::Close));
+        } else if self.video.covers() && shown.is_some() {
+            tasks.push(self.video_msg(video::Msg::Collapse));
         }
         if let Some(path) = shown.clone() {
             let size = self.window_size;
@@ -596,14 +856,11 @@ impl State {
         Task::batch(tasks)
     }
 
-    /// Opens a film in the Player: music that plays pauses, the Viewer closes under it.
+    /// Opens a film, expanded (videos open the player by themselves, AC-FP-7): the music
+    /// stops (one media at a time, AC-FP-1), the Viewer closes under it.
     pub fn open_video(&mut self, path: std::path::PathBuf) -> Task<Message> {
-        let mut tasks = Vec::new();
-        if self.player.playing() {
-            tasks.push(self.player_msg(player::Msg::Press(
-                lucidra_kit::now_playing::Press::PlayPause,
-            )));
-        }
+        let mut tasks = vec![self.stop_music()];
+        self.current.toast = None;
         if self.viewer.shown {
             self.viewer.close();
         }
@@ -630,13 +887,26 @@ impl State {
         task.map(Message::Video)
     }
 
-    /// A message for the player; what it asks of the app (save, show Music) is done here.
+    /// A message for the player; what it asks of the app (save, show an error) is done here.
     fn player_msg(&mut self, msg: player::Msg) -> Task<Message> {
+        // music opened (or dropped) is the current media again after ×
+        let opens = matches!(
+            msg,
+            player::Msg::Open(..) | player::Msg::Found(..) | player::Msg::DropDone
+        );
         let (task, fx) = self.player.update(msg, &mut self.settings.player);
+        if opens && !self.player.queue.is_empty() && self.settings.player.stopped {
+            self.settings.player.stopped = false;
+            self.current.toast = None;
+            self.remember();
+        }
         if fx.save {
             self.remember();
         }
-        if fx.go_music && self.route() != Route::Music {
+        // an error must be seen: the song stage shows its card (songs stay in the pill
+        // otherwise, AC-FP-7)
+        // ponytail: the Music page shows it until the song stage lands
+        if fx.go_music && self.player.failure.is_some() && !self.video.shown {
             self.go(Route::Music);
         }
         task.map(Message::Player)
@@ -645,7 +915,7 @@ impl State {
     /// The library grid in the window's tree (a dialog over it keeps it; the Viewer and the Player
     /// replace it).
     fn shown_grid(&self) -> Option<Which> {
-        if self.viewer.shown || self.video.shown {
+        if self.viewer.shown || self.expanded() {
             return None;
         }
         match self.route() {
@@ -657,7 +927,7 @@ impl State {
 
     /// The library grid on screen (none while a dialog, the Viewer or the Player covers it).
     pub fn library_grid(&self) -> Option<Which> {
-        if self.viewer.shown || self.video.shown || self.modal != Modal::None {
+        if self.viewer.shown || self.expanded() || self.modal != Modal::None {
             return None;
         }
         match self.route() {
@@ -719,8 +989,9 @@ impl State {
     fn step(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Go(to) => self.go(to),
-            Message::Back if self.video.shown && self.modal == Modal::None => {
-                return self.video_msg(video::Msg::Close);
+            // the expanded player's Back collapses it to the floating player (AC-FP-9)
+            Message::Back if self.expanded() && self.modal == Modal::None => {
+                return self.collapse();
             }
             Message::Back if self.viewer.shown && self.modal == Modal::None => {
                 self.viewer.close();
@@ -786,9 +1057,8 @@ impl State {
                 if matches!(self.modal, Modal::Settings(_)) && self.find.open() {
                     self.find.step(by);
                 } else if self.modal == Modal::None
-                    && !self.player.queue.is_empty()
+                    && self.current_item() == Some(Item::Song)
                     && !self.viewer.shown
-                    && !self.video.shown
                 {
                     // (↑ / ↓ with no search open: the queue's cursor or the volume)
                     let key = if by < 0 {
@@ -825,12 +1095,27 @@ impl State {
                 Modal::Settings(_) => self.modal = Modal::Shortcuts,
             },
             Message::CloseModal => return self.close_modal(),
-            Message::Escape if self.modal == Modal::None && self.video.shown => {
+            // Esc (AC-FP-9): the Player's own order (a menu, the resume card, full screen), then
+            // the Up next panel, then the expanded player collapses to the floating player
+            Message::Escape if self.modal == Modal::None && self.video.covers() => {
+                if !self.video.escape_inside() && self.settings.player.panel {
+                    self.settings.player.panel = false;
+                    self.remember();
+                    return Task::none();
+                }
                 let (task, fx) = self.video.escape(&mut self.settings);
                 if fx.save {
                     self.remember();
                 }
                 return task.map(Message::Video);
+            }
+            Message::Escape if self.modal == Modal::None && self.song_expanded() => {
+                if self.settings.player.panel {
+                    self.settings.player.panel = false;
+                    self.remember();
+                } else {
+                    return self.collapse();
+                }
             }
             Message::Escape if self.modal == Modal::None && self.viewer.shown => {
                 if let Some((task, fx)) = self.viewer.escape(&mut self.settings.viewer) {
@@ -986,13 +1271,25 @@ impl State {
             Message::FocusedBefore(id) => self.focus_before = Some(id),
             Message::Player(msg) => return self.player_msg(msg),
             Message::PlayerKey(key) => {
-                // (the Viewer's and the Player's keys take ← → Space while they are shown)
-                if self.modal == Modal::None
-                    && !self.player.queue.is_empty()
-                    && !self.viewer.shown
-                    && !self.video.shown
-                {
-                    return self.player_msg(player::Msg::Key(key));
+                // (the Viewer's and the expanded Player's keys take ← → Space while they are
+                // shown; after × nothing is current and the keys do nothing, AC-FP-10)
+                if self.modal != Modal::None || self.viewer.shown || self.video.covers() {
+                    return Task::none();
+                }
+                match self.current_item() {
+                    Some(Item::Song) => return self.player_msg(player::Msg::Key(key)),
+                    // a film in the floating card: play / pause, ±10 s, mute
+                    Some(Item::Video) => {
+                        let k = match key {
+                            PlayerKey::PlayPause => video::Key::PlayPause,
+                            PlayerKey::SeekBack => video::Key::Jump { forward: false },
+                            PlayerKey::SeekForward => video::Key::Jump { forward: true },
+                            PlayerKey::Mute => video::Key::Mute,
+                            _ => return Task::none(),
+                        };
+                        return self.video_msg(video::Msg::Key(k));
+                    }
+                    None => {}
                 }
             }
             Message::Viewer(msg) => {
@@ -1010,6 +1307,13 @@ impl State {
                 return self.video_msg(msg);
             }
             Message::Library(msg) => return self.library_msg(msg),
+            Message::Current(msg) => {
+                // (a dialog keeps the page's keys; its own presses still act)
+                if self.modal != Modal::None && matches!(msg, current::Msg::Toggle) {
+                    return Task::none();
+                }
+                return self.current_msg(msg);
+            }
             Message::Hwdec(on) => {
                 self.settings.player.hwdec = on;
                 self.video.set_hwdec(on);
@@ -1019,7 +1323,7 @@ impl State {
             Message::Picked(paths) => return self.open_paths(paths, true, false),
             Message::Dropped(path) => {
                 // a subtitle on the Player is added (AC-VIDEO-7); a film opens it
-                if self.video.shown && lucidra_player::video::is_subtitle(&path) {
+                if self.video.covers() && lucidra_player::video::is_subtitle(&path) {
                     self.video.add_subtitle(&path);
                     return Task::none();
                 }
@@ -1032,7 +1336,7 @@ impl State {
                 // on a library page, a folder (anything that is not media) becomes a library
                 // folder (AC-LIB-1; the library checks it is one, off this thread)
                 if matches!(self.route(), Route::Timeline | Route::Folders)
-                    && !self.video.shown
+                    && !self.expanded()
                     && !self.viewer.shown
                     && !lucidra_player::tags::is_audio(&path)
                 {
@@ -1167,7 +1471,14 @@ impl State {
         if let Some(engine) = self.video.subscription() {
             subs.push(engine.map(Message::Video));
         }
-        if self.video.shown {
+        // (the current media's beat: only while the Resume toast counts down or the song
+        // stage's chrome may hide; nothing while idle, AC-FP-11)
+        if self.current.needs_beat(self.song_may_hide()) {
+            subs.push(
+                lucidra_kit::motion::beats().map(|t| Message::Current(current::Msg::Beat(t))),
+            );
+        }
+        if self.video.covers() {
             subs.push(event::listen_with(video::on_event).map(Message::Video));
             if self.video.needs_beat() {
                 subs.push(
@@ -1182,7 +1493,7 @@ impl State {
         if let Some(done) = self.viewer.subscription() {
             subs.push(done.map(Message::Viewer));
         }
-        if self.viewer.shown && !self.video.shown {
+        if self.viewer.shown && !self.video.covers() {
             subs.push(event::listen_with(viewer::on_event).map(Message::Viewer));
             if self.viewer.may_hide(self.settings.viewer.info) {
                 subs.push(
@@ -1418,6 +1729,7 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
                     "," => Some(Message::OpenSettings),
                     "k" => Some(Message::FocusSearch),
                     "o" if modifiers.shift() => Some(Message::Player(player::Msg::OpenFolder)),
+                    "p" if modifiers.shift() => Some(Message::Current(current::Msg::Toggle)),
                     "o" => Some(Message::Open),
                     _ => None,
                 }
@@ -1429,6 +1741,9 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
                     modifiers.alt(),
                     modifiers.shift(),
                 ) {
+                    ("k", false, false) => PlayerKey::PlayPause,
+                    ("j", false, false) => PlayerKey::SeekBack,
+                    ("l", false, false) => PlayerKey::SeekForward,
                     ("n", false, false) => PlayerKey::Next,
                     ("n", false, true) => PlayerKey::Previous,
                     ("m", false, false) => PlayerKey::Mute,
@@ -1829,14 +2144,16 @@ mod tests {
         assert!(s.video.shown);
     }
 
-    /// Breaker 3: an image dropped on a film shows in the Viewer (the Player closes), never
-    /// behind the Player where nothing visible happens.
+    /// Breaker 3: an image dropped on a film shows in the Viewer, never behind the Player
+    /// where nothing visible happens; the film collapses into the floating card and plays on
+    /// under the Viewer (floating-player §3.7).
     #[test]
     fn breaker3_an_image_dropped_on_a_film_shows_in_the_viewer() {
         let (mut s, _fake) = film_playing();
         let _ = s.update(Message::Dropped("/p/photo.jpg".into()));
-        assert!(!s.video.shown);
+        assert!(s.video.shown && !s.video.covers());
         assert!(s.viewer.shown);
+        assert_eq!(s.float_shown(), None, "hidden under the Viewer");
     }
 
     /// Review: the Player's volume and mute are the music's too (AC-VIDEO-5): the music engine

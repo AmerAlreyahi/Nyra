@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Now playing on the Music page and the bar docked under the other pages
-//! (docs/specs/audio-player.md AC-AUDIO-6/7): the kit's `now_playing` parts, fed by the app's
+//! Now playing on the Music page (docs/specs/audio-player.md AC-AUDIO-6; the docked bar of
+//! AC-AUDIO-7 is replaced by the floating player, docs/specs/floating-player.md AC-FP-2): the kit's `now_playing` parts, fed by the app's
 //! player state. Pure: no IO, no clock.
 use iced::widget::{container, stack};
 use iced::{Element, Fill, Padding};
@@ -10,10 +10,7 @@ use lucidra_kit::empty_state::{self, EmptyState};
 use lucidra_kit::error_card::{self, ErrorCard};
 use lucidra_kit::floating_card;
 use lucidra_kit::icon::Icon;
-use lucidra_kit::now_playing::{
-    self, Dock, DockWords, Press, Queue, Repeat as KitRepeat, Row, Stage, Words,
-};
-use lucidra_kit::scrubber::{Hover, Scrubber};
+use lucidra_kit::now_playing::{self, Press, Queue, Repeat as KitRepeat, Row, Stage, Words};
 use lucidra_kit::tokens::player as p;
 use lucidra_kit::waveform::{Detail, Waveform};
 
@@ -54,23 +51,6 @@ fn repeat(pl: &Player) -> KitRepeat {
 /// The track shown: the current one, else the first.
 fn shown(pl: &Player) -> Option<&Track> {
     pl.current().or_else(|| pl.queue.get(0))
-}
-
-/// The scrubber for the state (`--:--` until the length is known).
-fn progress<'a>(pl: &Player) -> Scrubber<'a, Message> {
-    let duration = pl.duration.unwrap_or(0.0) as f32;
-    let mut sc = Scrubber::new(duration, pl.position as f32)
-        .handle(pl.hover.is_some())
-        .on_seek(|t| Message::Player(Msg::Seek(t)))
-        .on_hover(|h| Message::Player(Msg::Hover(h)));
-    if let Some(at) = pl.hover {
-        sc = sc.hover(Hover {
-            at,
-            chapter: None,
-            thumb: None,
-        });
-    }
-    sc
 }
 
 /// The format line (canvas NowPlaying.dc.html): `FLAC 24-bit · 96 kHz · ● Gapless · ReplayGain
@@ -295,36 +275,4 @@ fn failure<'a>(f: &'a Failure, open: bool, s: &'static Strings) -> Element<'a, M
     container(container(card).width(p::ERROR_CARD_W))
         .center(Fill)
         .into()
-}
-
-/// The bar docked at the bottom of the content card while something is queued (every page
-/// but Music).
-pub fn dock<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
-    let pl = &state.player;
-    let t = shown(pl)?;
-    Some(now_playing::dock(
-        Dock {
-            art: t
-                .art_key()
-                .and_then(|k| pl.row_art(k))
-                .map(|a| a.row.clone()),
-            title: &t.title,
-            byline: t.byline.as_deref().unwrap_or(s.unknown_artist),
-            progress: progress(pl),
-            position: pl.position as f32,
-            duration: pl.duration.unwrap_or(0.0) as f32,
-            playing: pl.playing(),
-            shuffle: pl.queue.shuffle(),
-            repeat: repeat(pl),
-            previous: pl.has_previous(),
-            volume: state.settings.player.volume(),
-            words: words(s),
-            dock_words: DockWords {
-                volume: s.volume,
-                queue: s.w_queue,
-                open: s.open_now_playing,
-            },
-        },
-        on,
-    ))
 }

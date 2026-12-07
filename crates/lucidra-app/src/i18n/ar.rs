@@ -170,8 +170,6 @@ pub static AR: Strings = Strings {
     show_details: "إظهار التفاصيل",
     hide_details: "إخفاء التفاصيل",
     try_again: "إعادة المحاولة",
-    volume: "مستوى الصوت",
-    open_now_playing: "فتح قيد التشغيل",
     gapless: "تشغيل بلا فواصل",
     gapless_d: "بلا صمت بين مقاطع الألبوم نفسه",
     replaygain: "موازنة الصوت (ReplayGain)",
@@ -361,4 +359,8 @@ pub static AR: Strings = Strings {
     u_mb: "{} ميغابايت",
     u_kb: "{} كيلوبايت",
     u_b: "{} بايت",
+    fp_expand: "فتح المشغّل",
+    fp_stop: "إيقاف",
+    fp_stopped: "أُوقف «{}» عند {}",
+    fp_resume: "استئناف",
 };

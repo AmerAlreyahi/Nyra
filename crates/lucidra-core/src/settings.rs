@@ -301,6 +301,26 @@ pub struct Player {
     /// Settings › Player › Hardware decoding (video, AC-VIDEO-12).
     #[serde(deserialize_with = "lenient_true")]
     pub hwdec: bool,
+    /// The bottom corner the floating player sits in (docs/specs/floating-player.md AC-FP-5).
+    #[serde(deserialize_with = "lenient")]
+    pub corner: Corner,
+    /// The expanded player's Up next / Info panel is open (closed the first time, then
+    /// remembered, like the Viewer's Info panel: AC-FP-8).
+    #[serde(deserialize_with = "lenient")]
+    pub panel: bool,
+    /// × stopped the music: the restored queue does not show the floating player (AC-FP-4).
+    #[serde(deserialize_with = "lenient")]
+    pub stopped: bool,
+}
+
+/// The floating player's bottom corner, in reading order: the end (bottom-right in LTR,
+/// bottom-left in RTL) or the start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Corner {
+    #[default]
+    End,
+    Start,
 }
 
 impl Player {
@@ -352,6 +372,9 @@ impl Default for Player {
             queue_index: None,
             queue_position: 0.0,
             hwdec: true,
+            corner: Corner::End,
+            panel: false,
+            stopped: false,
         }
     }
 }

@@ -169,8 +169,6 @@ pub static EN: Strings = Strings {
     show_details: "Show details",
     hide_details: "Hide details",
     try_again: "Try again",
-    volume: "Volume",
-    open_now_playing: "Open now playing",
     gapless: "Gapless playback",
     gapless_d: "No silence between tracks of the same album",
     replaygain: "ReplayGain",
@@ -360,4 +358,8 @@ pub static EN: Strings = Strings {
     u_mb: "{} MB",
     u_kb: "{} KB",
     u_b: "{} bytes",
+    fp_expand: "Open player",
+    fp_stop: "Stop",
+    fp_stopped: "Stopped “{}” at {}",
+    fp_resume: "Resume",
 };

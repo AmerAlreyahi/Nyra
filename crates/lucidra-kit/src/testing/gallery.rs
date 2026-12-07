@@ -2572,6 +2572,49 @@ fn mini_player_audio_sheet() {
     sheet("mini_player_audio", Size::new(392.0, 104.0), &rows);
 }
 
+/// The floating player (`float_player`): the pill playing and paused, no art, the video card.
+#[test]
+fn float_player_sheet() {
+    use super::super::float_player::{FloatPlayer, Size as Look, Words, float_player};
+    use super::mock::{self, Scene};
+    let words = Words {
+        previous: "Previous",
+        play: "Play",
+        pause: "Pause",
+        next: "Next",
+        expand: "Open player",
+        stop: "Stop",
+    };
+    let body = move |look: Look, playing: bool, art: bool| {
+        move |ar: bool| -> Element<'static, ()> {
+            let p = FloatPlayer {
+                size: look,
+                art: (art && look == Look::Pill).then(|| mock::handle(Scene::Abstract, 80, 80, 21)),
+                picture: (look == Look::Card).then(|| {
+                    iced::widget::image(mock::handle(Scene::Sunset, 816, 460, 11))
+                        .width(Fill)
+                        .height(Fill)
+                        .content_fit(iced::ContentFit::Cover)
+                        .into()
+                }),
+                title: s(ar, "Glass Harbour", "سهر الليالي"),
+                byline: s(ar, "Nadia Saleh", "فرقة الطريق"),
+                playing,
+                siblings: (true, true),
+                progress: 0.45,
+                words,
+            };
+            float_player(p, |_| ())
+        }
+    };
+    let rows = vec![
+        row("pill", Act::Rest, body(Look::Pill, true, true)),
+        row("paused, no art", Act::Rest, body(Look::Pill, false, false)),
+        row("video card", Act::Rest, body(Look::Card, true, false)),
+    ];
+    sheet("float_player", Size::new(452.0, 316.0), &rows);
+}
+
 /// Now playing's queue rows (`now_playing::queue`) and its stage card.
 #[test]
 fn now_playing_sheet() {

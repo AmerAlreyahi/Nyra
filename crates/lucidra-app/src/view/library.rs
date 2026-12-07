@@ -270,21 +270,23 @@ pub fn timeline_grid<'a>(
     let rows = virtual_rows(state, s, &grid, Which::Timeline, y, h);
     // (no scrollbar: the year rail is the Timeline's scroll indicator, as the design draws it;
     // the wheel, the keys and the rail scroll it)
-    let area = iced::widget::scrollable(container(rows).padding(Padding::ZERO.bottom(16)))
-        .direction(iced::widget::scrollable::Direction::Vertical(
-            iced::widget::scrollable::Scrollbar::hidden(),
+    let area = iced::widget::scrollable(
+        container(rows).padding(Padding::ZERO.bottom(state.clearance().max(16.0))),
+    )
+    .direction(iced::widget::scrollable::Direction::Vertical(
+        iced::widget::scrollable::Scrollbar::hidden(),
+    ))
+    .id(library::TIMELINE_ID)
+    .on_scroll(|v| {
+        lm(Msg::Scrolled(
+            Which::Timeline,
+            v.absolute_offset().y,
+            v.bounds().height,
+            v.bounds().width,
         ))
-        .id(library::TIMELINE_ID)
-        .on_scroll(|v| {
-            lm(Msg::Scrolled(
-                Which::Timeline,
-                v.absolute_offset().y,
-                v.bounds().height,
-                v.bounds().width,
-            ))
-        })
-        .width(Fill)
-        .height(Fill);
+    })
+    .width(Fill)
+    .height(Fill);
     let rail = rail(state, s, &grid, y, h);
     container(dir::row([area.into(), rail]))
         .padding(dir::pad(Padding {
@@ -869,7 +871,7 @@ fn folder_grid<'a>(
     scroll(container(rows).padding(Padding {
         top: 0.0,
         right: if dir::rtl() { 0.0 } else { BAR_ROOM },
-        bottom: 16.0,
+        bottom: state.clearance().max(16.0),
         left: if dir::rtl() { BAR_ROOM } else { 0.0 },
     }))
     .on_scroll(move |v| {
