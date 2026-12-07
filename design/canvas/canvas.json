@@ -25,6 +25,10 @@
 {
 "id": "kit",
 "name": "Kit and brand"
+},
+{
+"id": "polish",
+"name": "Polish (2026-12-07)"
 }
 ],
 "boards": {
@@ -523,6 +527,78 @@
 "h": 6218,
 "title": "Right-click menus everywhere",
 "page": "app"
+},
+"PolishCompare.dc.html": {
+"x": 0,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Timeline: current vs proposed (Sapphire, OLED)",
+"page": "polish"
+},
+"PolishCompare-Themes.dc.html": {
+"x": 1520,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Proposed: Daylight, RTL, Settings",
+"page": "polish"
+},
+"PolishCompare-Dialog.dc.html": {
+"x": 3040,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Dialog backdrop: current vs proposed",
+"page": "polish"
+},
+"PolishTimeline-Sapphire.dc.html": {
+"x": 0,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Proposed \u00b7 Timeline \u00b7 Sapphire",
+"page": "polish"
+},
+"PolishTimeline-OLED.dc.html": {
+"x": 1520,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Proposed \u00b7 Timeline \u00b7 Midnight OLED",
+"page": "polish"
+},
+"PolishTimeline-Daylight.dc.html": {
+"x": 3040,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Proposed \u00b7 Timeline \u00b7 Daylight",
+"page": "polish"
+},
+"PolishTimeline-RTL.dc.html": {
+"x": 0,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "Proposed \u00b7 Timeline \u00b7 Arabic (RTL)",
+"page": "polish"
+},
+"PolishSettings-Sapphire.dc.html": {
+"x": 1520,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "Proposed \u00b7 Settings \u203a Appearance \u00b7 Sapphire",
+"page": "polish"
+},
+"PolishSettings-Daylight.dc.html": {
+"x": 3040,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "Proposed \u00b7 Settings \u203a Appearance \u00b7 Daylight",
+"page": "polish"
 }
 },
 "order": [
@@ -587,7 +663,16 @@
 "SettingsIdea5-Spotlight.dc.html",
 "SettingsIdea2b-HeaderCard.dc.html",
 "SettingsIdea2-Search-InCard.dc.html",
-"SettingsIdea2-Search-Popover.dc.html"
+"SettingsIdea2-Search-Popover.dc.html",
+"PolishCompare.dc.html",
+"PolishCompare-Themes.dc.html",
+"PolishCompare-Dialog.dc.html",
+"PolishTimeline-Sapphire.dc.html",
+"PolishTimeline-OLED.dc.html",
+"PolishTimeline-Daylight.dc.html",
+"PolishTimeline-RTL.dc.html",
+"PolishSettings-Sapphire.dc.html",
+"PolishSettings-Daylight.dc.html"
 ],
 "notes": {
 "t1": {
@@ -693,6 +778,14 @@
 "kind": "title1",
 "maxW": 10560,
 "page": "settings"
+},
+"p0": {
+"x": 0,
+"y": -300,
+"text": "Polish proposal: tonal surfaces, OpenCircle accents, bigger type, one dialog backdrop (docs/design/research/2026-12-07-why-ms-photos-looks-better.md)",
+"kind": "title1",
+"maxW": 4480,
+"page": "polish"
 }
 },
 "designSystems": []
