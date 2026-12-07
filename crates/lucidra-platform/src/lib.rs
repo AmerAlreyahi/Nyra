@@ -6,7 +6,8 @@
 //! - [`monitors`]: the monitors' work areas before the window exists, for
 //!   `lucidra_core::placement`.
 //! - [`snap`]: Windows 11's snap-layout flyout on Lucidra's own maximise button (ADR 0009).
-//! - [`reveal`]: "Show in folder" (the Viewer's error card).
+//! - [`reveal`]: "Show in folder" and "Open with…" (the Viewer's error card, the right-click
+//!   menus).
 //! - [`awake`]: no sleep while a video plays (AC-VIDEO-11).
 pub mod awake;
 pub mod console;
