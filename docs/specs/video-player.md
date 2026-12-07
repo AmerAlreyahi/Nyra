@@ -125,7 +125,9 @@ first frame, so any length finishes; CI runs it on Windows, Ubuntu and macOS wit
 7. "Open with system player" on the error card (needs an Open-with chooser per OS: the default
    player may be Lucidra itself).
 8. Network streams and `ytdl`; drive disconnect handling beyond the error card.
-9. Liquid Glass over the video (ADR 0008; no `lucidra-glass` module yet; flat fallback as the Viewer).
+9. Liquid Glass over the video (ADR 0008): built since in `docs/specs/chrome-and-scale.md`
+   (2026-12-07): the top bar, controls card, menus, resume and error cards are the kit's chrome
+   surface; the playing film shows through it frosted.
 10. Linux sleep inhibit (`org.freedesktop.ScreenSaver.Inhibit` over D-Bus: needs a D-Bus client in
     the tree).
 11. Chapter ticks and PgUp / PgDn (chapter list read on load is cheap, but the scrubber's segment
@@ -172,8 +174,8 @@ the shortcut sheet match. Every difference, with its reason (the owner approves 
 12. **Track labels**: the track's title, else its language by its own name (English, العربية,
     Français …, the same in both UI languages), else "Track n"; audio adds its channel layout
     (`5.1`). The design's mock translates language names ("الإنجليزية").
-13. **No Liquid Glass** (ADR 0008): no `lucidra-glass` module exists yet; the flat fallback, as the
-    Viewer.
+13. ~~No Liquid Glass~~ — built since (`docs/specs/chrome-and-scale.md`, 2026-12-07): real glass
+    on wgpu, the flat fill on the CPU renderer and with Reduce transparency.
 14. **Settings › Player**: the Video group has Hardware decoding only. The canvas's Resume playback
     (Ask / Always / Never), Keep screen awake and the Subtitles group come with later PRs; until
     then the Player always asks and always keeps the screen awake while playing.
