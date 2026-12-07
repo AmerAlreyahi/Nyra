@@ -55,6 +55,7 @@ pub const EVENT_FILE_LOADED: c_int = 8;
 pub const EVENT_VIDEO_RECONFIG: c_int = 17;
 pub const EVENT_PLAYBACK_RESTART: c_int = 21;
 pub const EVENT_PROPERTY_CHANGE: c_int = 22;
+pub const EVENT_HOOK: c_int = 25;
 
 pub const END_EOF: c_int = 0;
 pub const END_ERROR: c_int = 4;
@@ -81,6 +82,14 @@ pub struct mpv_event_end_file {
     pub reason: c_int,
     pub error: c_int,
     pub playlist_entry_id: i64,
+}
+
+/// `mpv_event_hook`: a hook the client registered is running; mpv waits for
+/// `mpv_hook_continue(id)`.
+#[repr(C)]
+pub struct mpv_event_hook {
+    pub name: *const c_char,
+    pub id: u64,
 }
 
 /// `mpv_event_start_file` (client API 1.108).
@@ -226,7 +235,10 @@ type Wakeup = unsafe extern "C" fn(*mut mpv_handle);
 type ErrorString = unsafe extern "C" fn(c_int) -> *const c_char;
 type Free = unsafe extern "C" fn(*mut c_void);
 type ClientApiVersion = unsafe extern "C" fn() -> c_ulong;
-type FreeNodeContents = unsafe extern "C" fn(*mut mpv_node);
+type SetProperty =
+    unsafe extern "C" fn(*mut mpv_handle, *const c_char, c_int, *mut c_void) -> c_int;
+type HookAdd = unsafe extern "C" fn(*mut mpv_handle, u64, *const c_char, c_int) -> c_int;
+type HookContinue = unsafe extern "C" fn(*mut mpv_handle, u64) -> c_int;
 type RenderCreate = unsafe extern "C" fn(
     *mut *mut mpv_render_context,
     *mut mpv_handle,
@@ -256,17 +268,26 @@ pub struct Lib {
     pub wakeup: Wakeup,
     pub error_string: ErrorString,
     pub free: Free,
-    pub free_node_contents: FreeNodeContents,
-    pub render_create: RenderCreate,
-    pub render_set_update_callback: RenderSetUpdateCallback,
-    pub render_update: RenderUpdate,
-    pub render: RenderRender,
-    pub render_free: RenderFree,
+    /// What only the video engine needs (ADR 0012 §2): `None` when this libmpv lacks one of
+    /// them, so music still plays and video says the library is too old.
+    pub video: Option<VideoApi>,
     /// Where it was loaded from (About, error details).
     pub from: PathBuf,
     /// `major.minor` of the client API.
     pub api: (u32, u32),
     _lib: Library,
+}
+
+/// The render API and the calls only the video engine makes.
+pub struct VideoApi {
+    pub set_property: SetProperty,
+    pub hook_add: HookAdd,
+    pub hook_continue: HookContinue,
+    pub render_create: RenderCreate,
+    pub render_set_update_callback: RenderSetUpdateCallback,
+    pub render_update: RenderUpdate,
+    pub render: RenderRender,
+    pub render_free: RenderFree,
 }
 
 // SAFETY: the struct holds plain function pointers into a library that stays loaded as long as
@@ -349,6 +370,25 @@ fn open(path: &Path) -> Result<Library, libloading::Error> {
     }
 }
 
+/// The video engine's functions, or `None` when one is missing (an old or trimmed libmpv).
+fn video_api(lib: &Library) -> Option<VideoApi> {
+    // SAFETY: each symbol is looked up by its client.h / render.h name and given its signature.
+    unsafe {
+        Some(VideoApi {
+            set_property: *lib.get(b"mpv_set_property\0").ok()?,
+            hook_add: *lib.get(b"mpv_hook_add\0").ok()?,
+            hook_continue: *lib.get(b"mpv_hook_continue\0").ok()?,
+            render_create: *lib.get(b"mpv_render_context_create\0").ok()?,
+            render_set_update_callback: *lib
+                .get(b"mpv_render_context_set_update_callback\0")
+                .ok()?,
+            render_update: *lib.get(b"mpv_render_context_update\0").ok()?,
+            render: *lib.get(b"mpv_render_context_render\0").ok()?,
+            render_free: *lib.get(b"mpv_render_context_free\0").ok()?,
+        })
+    }
+}
+
 fn resolve(lib: Library, from: &Path) -> Result<Lib, libloading::Error> {
     // SAFETY: each symbol is looked up by its client.h name and given its client.h signature.
     unsafe {
@@ -368,12 +408,7 @@ fn resolve(lib: Library, from: &Path) -> Result<Lib, libloading::Error> {
             wakeup: *lib.get(b"mpv_wakeup\0")?,
             error_string: *lib.get(b"mpv_error_string\0")?,
             free: *lib.get(b"mpv_free\0")?,
-            free_node_contents: *lib.get(b"mpv_free_node_contents\0")?,
-            render_create: *lib.get(b"mpv_render_context_create\0")?,
-            render_set_update_callback: *lib.get(b"mpv_render_context_set_update_callback\0")?,
-            render_update: *lib.get(b"mpv_render_context_update\0")?,
-            render: *lib.get(b"mpv_render_context_render\0")?,
-            render_free: *lib.get(b"mpv_render_context_free\0")?,
+            video: video_api(&lib),
             from: from.to_path_buf(),
             api: ((v >> 16) as u32, (v & 0xffff) as u32),
             _lib: lib,

@@ -12,22 +12,39 @@
 //!
 //! Shutdown (drop): a reaper thread stops and joins the render thread, frees the render context,
 //! asks mpv to quit, joins the event thread and frees the handle; the UI thread never waits.
-use std::ffi::{CStr, CString, c_int, c_void};
-use std::path::Path;
-use std::sync::{Arc, Mutex};
+//!
+//! Each file passes mpv's `on_load` hook on the event thread first ([`on_load`]): only a regular
+//! file is opened (a pipe or a folder would block mpv or play as a playlist), and the subtitles
+//! named like the film are found there (a bounded list, AC-VIDEO-7).
+use std::ffi::{CStr, CString, OsStr, c_char, c_int, c_void};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::{Asked, Client, Error, c_path, cstring, ffi, library, path_c, to_next_second};
 use crate::video::{
-    Frame, Frames, Track, TrackKind, VideoEngine, VideoEvent, VideoOptions, fit, hwdec_value,
+    Frame, Frames, SUBTITLE_EXTENSIONS, Track, TrackKind, VideoEngine, VideoEvent, VideoOptions,
+    fit, hwdec_value,
 };
 
-/// Subtitle folders searched beside the film (AC-VIDEO-7), mpv's path-list separator.
-#[cfg(windows)]
-const SUB_PATHS: &CStr = c"Subs;subs";
-#[cfg(not(windows))]
-const SUB_PATHS: &CStr = c"Subs:subs";
+/// Subtitle folders searched beside the film (AC-VIDEO-7).
+const SUB_DIRS: &[&str] = &["Subs", "subs"];
+/// At most this many subtitle files load with a film (a Blu-ray rip has a dozen or two).
+// ponytail: the first 32 by name; rank by the UI language once Settings has subtitle languages.
+pub const MAX_SUBTITLES: usize = 32;
+/// A text subtitle larger than this is not auto-loaded (mpv parses all of it before the first
+/// frame: ~40 ms per MB); picture subtitles (`.sup`, `.sub` / `.idx`) are larger by nature.
+pub const MAX_TEXT_SUBTITLE: u64 = 16 << 20;
+pub const MAX_PICTURE_SUBTITLE: u64 = 256 << 20;
+/// Engines alive at once (the one playing and one still closing): a new one waits for an older
+/// one's reaper (rapid open / Esc cycles never pile engines up).
+pub const MAX_LIVE: usize = 2;
+/// How long a new engine waits for that before it gives up (the error card's Retry).
+const LIVE_WAIT: Duration = Duration::from_secs(10);
+/// A frame not taken for this long: the window does not draw (minimised); renders shrink to
+/// 2 × 2 (mpv still wants every frame rendered, or its output waits 200 ms per frame).
+const UNSEEN_AFTER: Duration = Duration::from_millis(250);
 
 /// What the event thread and the callers share.
 struct Shared {
@@ -39,7 +56,7 @@ struct Shared {
     /// The latest load, until mpv reports it loaded or failed.
     load: Option<Asked>,
     /// What mpv plays now (entry id and path).
-    current: Option<(i64, CString)>,
+    current: Option<(i64, PathBuf)>,
     /// The entry of the last `START_FILE`.
     starting: Option<i64>,
 }
@@ -72,14 +89,48 @@ unsafe impl Send for Ctx {}
 
 type OnEvent = Arc<dyn Fn(VideoEvent) + Send + Sync>;
 
+/// Video engines alive (made, not yet freed by their reaper).
+static LIVE: Mutex<usize> = Mutex::new(0);
+static FREED: Condvar = Condvar::new();
+
+/// One of the [`MAX_LIVE`] engine places, held until the engine is freed.
+struct Live;
+
+impl Live {
+    /// Waits (on the engine's worker thread, never the UI's) until fewer than `max` engines
+    /// are alive, for at most `wait`.
+    fn take(max: usize, wait: Duration) -> Option<Live> {
+        let live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut live, timeout) = FREED
+            .wait_timeout_while(live, wait, |n| *n >= max)
+            .unwrap_or_else(|e| e.into_inner());
+        if timeout.timed_out() && *live >= max {
+            return None;
+        }
+        *live += 1;
+        Some(Live)
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+        *live = live.saturating_sub(1);
+        FREED.notify_all();
+    }
+}
+
 /// The mpv video engine.
 pub struct VideoMpv {
     core: Arc<Core>,
+    api: &'static ffi::VideoApi,
     ctx: Ctx,
     /// The `Arc<Frames>` handed to mpv's update callback (released after the context is freed).
     callback: *const Frames,
     events: Option<JoinHandle<()>>,
     render: Option<JoinHandle<()>>,
+    /// This engine's place among the live ones (given back once it is freed).
+    live: Option<Live>,
 }
 
 // SAFETY: `ctx` and `callback` are only touched at shutdown, after the threads that use them
@@ -102,6 +153,14 @@ impl VideoMpv {
         on_event: impl Fn(VideoEvent) + Send + Sync + 'static,
     ) -> Result<VideoMpv, Error> {
         let lib = library()?;
+        let api = lib.video.as_ref().ok_or_else(|| {
+            Error::TooOld(format!(
+                "API {}.{} without the render API (mpv_render_context_*, mpv_hook_*)",
+                lib.api.0, lib.api.1
+            ))
+        })?;
+        let live = Live::take(MAX_LIVE, LIVE_WAIT)
+            .ok_or_else(|| Error::Init("the previous video is still closing".into()))?;
         // SAFETY: mpv_create has no preconditions; NULL means it failed.
         let handle = unsafe { (lib.create)() };
         if handle.is_null() {
@@ -127,6 +186,9 @@ impl VideoMpv {
             (c"vo", c"libmpv".into()),
             (c"hwdec", cstring(hwdec_value(options.hwdec))),
             (c"ytdl", c"no".into()),
+            // a playlist or EDL file named like a film is not followed: it could point at a URL
+            // and turn a local file into a network request (AGENTS.md rule 4); it fails instead
+            (c"access-references", c"no".into()),
             (c"config", c"no".into()),
             (c"load-scripts", c"no".into()),
             (c"input-default-bindings", c"no".into()),
@@ -142,10 +204,10 @@ impl VideoMpv {
             (c"volume-max", c"100".into()),
             (c"volume", cstring(&options.volume.min(100).to_string())),
             (c"mute", yes_no(options.muted)),
-            // subtitles named like the film beside it or in Subs/ (AC-VIDEO-7); nothing else
-            // looked up or loaded: no audio or cover files, no stats / console, no profiles
-            (c"sub-auto", c"exact".into()),
-            (c"sub-file-paths", SUB_PATHS.into()),
+            // subtitles named like the film beside it or in Subs/ are found by `on_load`
+            // (AC-VIDEO-7, a bounded list); nothing else looked up or loaded: no audio or cover
+            // files, no stats / console, no profiles
+            (c"sub-auto", c"no".into()),
             (c"audio-file-auto", c"no".into()),
             (c"cover-art-auto", c"no".into()),
             (c"load-stats-overlay", c"no".into()),
@@ -182,15 +244,16 @@ impl VideoMpv {
             },
         ];
         // SAFETY: `params` is INVALID-terminated; `ctx` receives the new context.
-        let r = unsafe { (lib.render_create)(&mut ctx, handle, params.as_mut_ptr()) };
+        let r = unsafe { (api.render_create)(&mut ctx, handle, params.as_mut_ptr()) };
         if r < 0 || ctx.is_null() {
             return fail(format!("render context: {}", core.error_text(r)));
         }
         let callback = Arc::into_raw(frames.clone());
         // SAFETY: a live context; `callback` stays valid until the context is freed (drop).
-        unsafe { (lib.render_set_update_callback)(ctx, Some(on_update), callback as *mut c_void) };
-        // SAFETY: valid names; observation ids 1–7.
+        unsafe { (api.render_set_update_callback)(ctx, Some(on_update), callback as *mut c_void) };
+        // SAFETY: valid names; observation ids 1–7; the hook's reply id is unused (0).
         unsafe {
+            (api.hook_add)(handle, 0, c"on_load".as_ptr(), 0);
             (lib.observe_property)(handle, 1, c"pause".as_ptr(), ffi::FORMAT_FLAG);
             (lib.observe_property)(handle, 2, c"duration".as_ptr(), ffi::FORMAT_DOUBLE);
             (lib.observe_property)(handle, 3, c"eof-reached".as_ptr(), ffi::FORMAT_FLAG);
@@ -202,16 +265,18 @@ impl VideoMpv {
         let on_event: OnEvent = Arc::new(on_event);
         let mut engine = VideoMpv {
             core,
+            api,
             ctx: Ctx(ctx),
             callback,
             events: None,
             render: None,
+            live: Some(live),
         };
         let render = {
             let (frames, on_event, ctx) = (frames.clone(), on_event.clone(), engine.ctx);
             std::thread::Builder::new()
                 .name("lucidra-video-render".into())
-                .spawn(move || render_loop(lib, ctx, &frames, &*on_event))
+                .spawn(move || render_loop(api, ctx, &frames, &*on_event))
         };
         match render {
             Ok(t) => engine.render = Some(t),
@@ -224,7 +289,7 @@ impl VideoMpv {
             let core = engine.core.clone();
             std::thread::Builder::new()
                 .name("lucidra-video-events".into())
-                .spawn(move || events(&core, &*on_event))
+                .spawn(move || events(&core, api, &*on_event))
         };
         match events {
             Ok(t) => engine.events = Some(t),
@@ -243,12 +308,12 @@ impl VideoMpv {
             let _ = t.join();
         }
         if !self.ctx.0.is_null() {
-            let lib = self.core.lib;
+            let api = self.api;
             // SAFETY: the render thread has ended; the callback is cleared before the free, and
             // its `Arc` released after it.
             unsafe {
-                (lib.render_set_update_callback)(self.ctx.0, None, std::ptr::null_mut());
-                (lib.render_free)(self.ctx.0);
+                (api.render_set_update_callback)(self.ctx.0, None, std::ptr::null_mut());
+                (api.render_free)(self.ctx.0);
             }
             self.ctx = Ctx(std::ptr::null_mut());
         }
@@ -262,39 +327,64 @@ impl VideoMpv {
     /// Stops everything and frees mpv, blocking until it is done (tests, `--self-test-video`,
     /// app exit). Dropping a [`VideoMpv`] does the same on a reaper thread.
     pub fn shutdown(mut self) {
+        let events = self.events.take();
+        self.finish(events);
+    }
+
+    /// Frees the render context, quits mpv, waits for the event thread, frees the handle, then
+    /// gives the memory glibc keeps back to the system and the engine's live place back.
+    fn finish(&mut self, events: Option<JoinHandle<()>>) {
         self.free_render();
         self.core.command(&[c"quit"]);
-        if let Some(t) = self.events.take() {
+        if let Some(t) = events {
             let _ = t.join();
         }
         // SAFETY: both threads have ended; nothing else uses the handle.
         unsafe { (self.core.lib.terminate_destroy)(self.core.handle) };
+        crate::trim_heap();
+        self.live = None;
+    }
+}
+
+/// What a dropped engine still has to free: done on the reaper thread, or — when that thread
+/// cannot be made — by this value's own drop, where the engine was dropped.
+struct Reap {
+    rest: VideoMpv,
+    events: Option<JoinHandle<()>>,
+}
+
+impl Drop for Reap {
+    fn drop(&mut self) {
+        let events = self.events.take();
+        self.rest.finish(events);
     }
 }
 
 impl Drop for VideoMpv {
     fn drop(&mut self) {
         let Some(events) = self.events.take() else {
-            return; // shut down already
+            return; // shut down already (or the reaper's own copy)
         };
-        let mut rest = VideoMpv {
-            core: self.core.clone(),
-            ctx: self.ctx,
-            callback: self.callback,
-            events: None,
-            render: self.render.take(),
+        // a load still opening (a big subtitle, a slow drive) is abandoned at once
+        self.core.command(&[c"stop"]);
+        let reap = Reap {
+            rest: VideoMpv {
+                core: self.core.clone(),
+                api: self.api,
+                ctx: self.ctx,
+                callback: self.callback,
+                events: None,
+                render: self.render.take(),
+                live: self.live.take(),
+            },
+            events: Some(events),
         };
         self.ctx = Ctx(std::ptr::null_mut());
         self.callback = std::ptr::null();
+        // (if the thread cannot be made, the closure and `reap` with it drop here: freed inline)
         let _ = std::thread::Builder::new()
             .name("lucidra-video-reaper".into())
-            .spawn(move || {
-                rest.free_render();
-                rest.core.command(&[c"quit"]);
-                let _ = events.join();
-                // SAFETY: both threads have ended; nothing else uses the handle.
-                unsafe { (rest.core.lib.terminate_destroy)(rest.core.handle) };
-            });
+            .spawn(move || drop(reap));
     }
 }
 
@@ -307,6 +397,7 @@ impl VideoEngine for VideoMpv {
             s.load = Some(Asked {
                 reply: s.replies,
                 path: p.clone(),
+                file: path.to_path_buf(),
                 id: None,
                 replied: false,
                 start: if start.is_finite() {
@@ -317,7 +408,7 @@ impl VideoEngine for VideoMpv {
             });
             s.replies
         };
-        self.core.frames.blank();
+        self.core.frames.begin_load();
         self.core.set_flag(c"pause", paused);
         self.core
             .command_with(reply, &[c"loadfile", &p, c"replace"]);
@@ -414,15 +505,25 @@ fn track_value(id: Option<i64>) -> CString {
 
 /// The render thread (ADR 0012 §4): sleeps until mpv has a frame or the target size changed,
 /// renders the video fitted into the target into the back buffer, swaps it in, wakes the app.
-fn render_loop(lib: &'static ffi::Lib, ctx: Ctx, frames: &Frames, on_event: &dyn Fn(VideoEvent)) {
+fn render_loop(api: &ffi::VideoApi, ctx: Ctx, frames: &Frames, on_event: &dyn Fn(VideoEvent)) {
     let mut back = Frame::default();
+    // (the frame rendered while the window does not draw: 2 × 2, never published)
+    let mut unseen = Frame::default();
+    let mut woke: Option<Instant> = None;
     while let Some(resized) = frames.wait() {
         // SAFETY: a live context, used by this thread only.
-        let flags = unsafe { (lib.render_update)(ctx.0) };
+        let flags = unsafe { (api.render_update)(ctx.0) };
         // a new frame; or the surface resized while a video shows (the frame again, at the new
         // size); never before the first frame (that would publish a black one)
         let has_video = frames.video().0 > 0;
         if flags & ffi::RENDER_UPDATE_FRAME == 0 && !(resized && has_video) {
+            continue;
+        }
+        // nobody took the last frame for a while (minimised): mpv still needs this one
+        // rendered, but at 2 × 2 the colour conversion costs nothing
+        if frames.waiting() && woke.is_some_and(|t| t.elapsed() >= UNSEEN_AFTER) {
+            unseen.reserve(2, 2);
+            render(api, ctx, &mut unseen);
             continue;
         }
         // (mpv's first frame can come before its size reaches the event thread: render it at
@@ -433,6 +534,21 @@ fn render_loop(lib: &'static ffi::Lib, ctx: Ctx, frames: &Frames, on_event: &dyn
             t => t,
         });
         back.reserve(w, h);
+        if !render(api, ctx, &mut back) {
+            continue;
+        }
+        if frames.publish(&mut back) {
+            woke = Some(Instant::now());
+            on_event(VideoEvent::Frame);
+        }
+    }
+}
+
+/// mpv's software render of the current frame into `into` (its size and stride); `false` when
+/// mpv refused.
+fn render(api: &ffi::VideoApi, ctx: Ctx, back: &mut Frame) -> bool {
+    {
+        let (w, h) = (back.width, back.height);
         let mut size: [c_int; 2] = [w as c_int, h as c_int];
         let mut stride: usize = back.stride;
         let mut params = [
@@ -459,14 +575,170 @@ fn render_loop(lib: &'static ffi::Lib, ctx: Ctx, frames: &Frames, on_event: &dyn
         ];
         // SAFETY: the buffer holds `stride × h` bytes (Frame::reserve); the params outlive the
         // call; mpv writes only inside the buffer.
-        let r = unsafe { (lib.render)(ctx.0, params.as_mut_ptr()) };
-        if r < 0 {
-            continue;
-        }
-        if frames.publish(&mut back) {
-            on_event(VideoEvent::Frame);
+        let r = unsafe { (api.render)(ctx.0, params.as_mut_ptr()) };
+        r >= 0
+    }
+}
+
+/// Why a file is not handed to mpv, if it is not (event thread; reads the file's metadata and,
+/// for `.ts`, its first packets).
+pub fn refuse(path: &Path) -> Option<&'static str> {
+    // (a file that is not there: mpv says so in its own words)
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        // a pipe would block mpv's open forever; a folder would play as a playlist
+        return Some("not a regular file (a folder, a pipe or a device)");
+    }
+    let ts = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ts"));
+    if ts && !is_transport_stream(path) {
+        // `.ts` is also TypeScript: only an MPEG transport stream goes to mpv
+        return Some("not an MPEG transport stream (a .ts that is not a video)");
+    }
+    None
+}
+
+/// An MPEG transport stream: the 0x47 sync byte twice, one 188-byte packet apart, in its first
+/// packets (a recording may start mid-packet).
+fn is_transport_stream(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 188 * 3];
+    let mut n = 0;
+    if let Ok(mut f) = std::fs::File::open(path) {
+        while n < head.len() {
+            match f.read(&mut head[n..]) {
+                Ok(0) | Err(_) => break,
+                Ok(k) => n += k,
+            }
         }
     }
+    let head = &head[..n];
+    (0..188).any(|i| {
+        i + 188 < n
+            && head[i] == 0x47
+            && head[i + 188] == 0x47
+            && head.get(i + 376).is_none_or(|&b| b == 0x47)
+    })
+}
+
+/// The subtitle files that load with `film` (AC-VIDEO-7): `film.srt`, `film.<anything>.srt` (and
+/// the other subtitle extensions) beside it or in its `Subs/` or `subs/` folder; regular files
+/// under the size caps; sorted by name, at most [`MAX_SUBTITLES`].
+pub fn subtitles_for(film: &Path) -> Vec<PathBuf> {
+    let (Some(dir), Some(stem)) = (film.parent(), film.file_stem()) else {
+        return Vec::new();
+    };
+    let mut prefix = stem.as_encoded_bytes().to_vec();
+    prefix.push(b'.');
+    let mut out = Vec::new();
+    let dirs = std::iter::once(dir.to_path_buf()).chain(SUB_DIRS.iter().map(|d| dir.join(d)));
+    for d in dirs {
+        let Ok(entries) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        let mut here = Vec::new();
+        for e in entries.flatten() {
+            let name = e.file_name();
+            let bytes = name.as_encoded_bytes();
+            if !bytes.starts_with(&prefix) {
+                continue;
+            }
+            let Some(ext) = Path::new(&name).extension().and_then(OsStr::to_str) else {
+                continue;
+            };
+            let ext = ext.to_ascii_lowercase();
+            if !SUBTITLE_EXTENSIONS.contains(&ext.as_str()) {
+                continue;
+            }
+            let cap = match ext.as_str() {
+                "sup" | "sub" | "idx" => MAX_PICTURE_SUBTITLE,
+                _ => MAX_TEXT_SUBTITLE,
+            };
+            // (metadata follows a link: a link loop or a dangling link is skipped)
+            match std::fs::metadata(e.path()) {
+                Ok(m) if m.is_file() && m.len() <= cap => here.push(e.path()),
+                _ => {}
+            }
+        }
+        here.sort();
+        out.extend(here);
+        if out.len() >= MAX_SUBTITLES {
+            out.truncate(MAX_SUBTITLES);
+            break;
+        }
+    }
+    out
+}
+
+/// mpv's `on_load` hook (event thread, mpv waits): a file that must not be opened is pointed at
+/// nothing and reported failed at once; else the subtitles named like it are set as its
+/// `sub-files` (instead of mpv's `sub-auto`, which loads every match, however many or large).
+fn on_load(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEvent)) {
+    let Some(name) = core.get_string(c"stream-open-filename") else {
+        return;
+    };
+    let path = c_path(&name);
+    if let Some(why) = refuse(&path) {
+        // (an unknown protocol fails at once, without touching the disk or the network)
+        let nothing = c"lucidra-refused://";
+        let mut p = nothing.as_ptr();
+        // SAFETY: STRING data is a pointer to a `char *`; writable during on_load.
+        unsafe {
+            (api.set_property)(
+                core.handle,
+                c"stream-open-filename".as_ptr(),
+                ffi::FORMAT_STRING,
+                (&raw mut p).cast::<c_void>(),
+            )
+        };
+        let mut s = core.shared();
+        let id = s.starting;
+        if let Some(l) = s.load.clone().filter(|l| l.is(id) || l.path == name) {
+            s.load = None;
+            drop(s);
+            on_event(VideoEvent::Failed {
+                path: l.file.clone(),
+                message: why.to_string(),
+            });
+        }
+        return;
+    }
+    let subs = subtitles_for(&path);
+    if subs.is_empty() {
+        return;
+    }
+    let names: Vec<CString> = subs.iter().map(|p| path_c(p)).collect();
+    let mut values: Vec<ffi::mpv_node> = names
+        .iter()
+        .map(|n| ffi::mpv_node {
+            u: ffi::mpv_node_value {
+                string: n.as_ptr() as *mut c_char,
+            },
+            format: ffi::FORMAT_STRING,
+        })
+        .collect();
+    let mut list = ffi::mpv_node_list {
+        num: values.len() as c_int,
+        values: values.as_mut_ptr(),
+        keys: std::ptr::null_mut(),
+    };
+    let mut node = ffi::mpv_node {
+        u: ffi::mpv_node_value {
+            list: &raw mut list,
+        },
+        format: ffi::FORMAT_NODE_ARRAY,
+    };
+    // SAFETY: a NODE_ARRAY of strings that outlive the call (mpv copies them); per-file options
+    // may be set during on_load.
+    unsafe {
+        (api.set_property)(
+            core.handle,
+            c"file-local-options/sub-files".as_ptr(),
+            ffi::FORMAT_NODE,
+            (&raw mut node).cast::<c_void>(),
+        )
+    };
 }
 
 /// mpv's `track-list` node as [`Track`]s (video tracks included; the app shows audio and subs).
@@ -512,7 +784,7 @@ unsafe fn tracks(node: &ffi::mpv_node) -> Vec<Track> {
 
 /// The event thread: mpv's events as [`VideoEvent`]s; while playing and wanted, the position
 /// when its whole second changes. Blocks while paused or idle (no timer).
-fn events(core: &Core, on_event: &dyn Fn(VideoEvent)) {
+fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEvent)) {
     let mut next_position: Option<Instant> = None;
     let (mut dw, mut dh) = (0u32, 0u32);
     loop {
@@ -532,6 +804,13 @@ fn events(core: &Core, on_event: &dyn Fn(VideoEvent)) {
         let ev = unsafe { &*(core.lib.wait_event)(core.handle, timeout) };
         match ev.event_id {
             ffi::EVENT_SHUTDOWN => return,
+            ffi::EVENT_HOOK if !ev.data.is_null() => {
+                // SAFETY: HOOK carries an mpv_event_hook; mpv waits until it is continued.
+                let id = unsafe { (*(ev.data as *const ffi::mpv_event_hook)).id };
+                on_load(core, api, on_event);
+                // SAFETY: a live handle; the id of the hook that is running.
+                unsafe { (api.hook_continue)(core.handle, id) };
+            }
             ffi::EVENT_COMMAND_REPLY if ev.reply_userdata != 0 => {
                 // SAFETY: COMMAND_REPLY carries an mpv_event_command (or NULL on old mpv).
                 let id = (!ev.data.is_null())
@@ -547,11 +826,11 @@ fn events(core: &Core, on_event: &dyn Fn(VideoEvent)) {
                     l.replied = true;
                     l.id = id;
                     if ev.error < 0 {
-                        let path = l.path.clone();
+                        let path = l.file.clone();
                         s.load = None;
                         drop(s);
                         on_event(VideoEvent::Failed {
-                            path: c_path(&path),
+                            path,
                             message: core.error_text(ev.error),
                         });
                     }
@@ -575,15 +854,18 @@ fn events(core: &Core, on_event: &dyn Fn(VideoEvent)) {
                 };
                 s.load = None;
                 s.loaded = true;
-                s.current = id.map(|i| (i, l.path.clone()));
+                s.current = id.map(|i| (i, l.file.clone()));
                 drop(s);
+                // the new file's frames from here on (its size comes with VIDEO_RECONFIG)
+                (dw, dh) = (0, 0);
+                core.frames.loaded();
                 if l.start > 0.0 {
                     let to = cstring(&format!("{:.3}", l.start));
                     core.command(&[c"seek", &to, c"absolute+exact"]);
                 }
                 next_position = None;
                 on_event(VideoEvent::Loaded {
-                    path: c_path(&l.path),
+                    path: l.file.clone(),
                     duration: core.get_double(c"duration"),
                 });
             }
@@ -597,17 +879,17 @@ fn events(core: &Core, on_event: &dyn Fn(VideoEvent)) {
                     // the load ended before it loaded: it could not be opened
                     s.load = None;
                     s.loaded = false;
-                    (error || end.reason == ffi::END_EOF).then(|| l.path.clone())
-                } else if let Some((_, path)) = s.current.clone().filter(|(c, _)| Some(*c) == id) {
+                    (error || end.reason == ffi::END_EOF).then(|| l.file.clone())
+                } else if let Some((_, file)) = s.current.clone().filter(|(c, _)| Some(*c) == id) {
                     s.loaded = false;
-                    error.then_some(path)
+                    error.then_some(file)
                 } else {
                     None
                 };
                 drop(s);
                 if let Some(path) = failed {
                     on_event(VideoEvent::Failed {
-                        path: c_path(&path),
+                        path,
                         message: core.error_text(end.error),
                     });
                 }
@@ -683,7 +965,7 @@ fn events(core: &Core, on_event: &dyn Fn(VideoEvent)) {
                     (8, ffi::FORMAT_DOUBLE) => {
                         // SAFETY: DOUBLE data points at a double.
                         let t = unsafe { *(p.data as *const f64) };
-                        if t.is_finite() {
+                        if t.is_finite() && core.shared().want_position {
                             on_event(VideoEvent::Position(t.max(0.0)));
                         }
                     }
@@ -721,5 +1003,78 @@ fn events(core: &Core, on_event: &dyn Fn(VideoEvent)) {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Breaker 8: rapid open / Esc cycles must not pile engines up — a new engine waits while
+    /// `MAX_LIVE` are alive and gets its place once an older one is freed.
+    #[test]
+    fn breaker8_engine_pile_up_is_bounded() {
+        // (its own count: the real engines' tests run in other processes)
+        let a = Live::take(MAX_LIVE, Duration::ZERO).expect("first");
+        let b = Live::take(MAX_LIVE, Duration::ZERO).expect("second");
+        assert!(
+            Live::take(MAX_LIVE, Duration::from_millis(20)).is_none(),
+            "a third waits, then gives up"
+        );
+        let waiter = std::thread::spawn(|| Live::take(MAX_LIVE, Duration::from_secs(5)).is_some());
+        std::thread::sleep(Duration::from_millis(50));
+        drop(a); // an older engine's reaper finished
+        assert!(
+            waiter.join().unwrap(),
+            "the waiting one gets the freed place"
+        );
+        drop(b);
+    }
+
+    #[test]
+    fn ac_video_7_subtitles_named_like_the_film_beside_it_and_in_subs() {
+        let dir = std::env::temp_dir().join(format!("lucidra-subs-for-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Subs")).unwrap();
+        let film = dir.join("فيلم.mkv");
+        for n in [
+            "فيلم.srt",
+            "فيلم.ar.srt",
+            "فيلم.en.forced.ASS",
+            "فيلم.txt",
+            "other.srt",
+        ] {
+            std::fs::write(dir.join(n), "1\n").unwrap();
+        }
+        std::fs::write(dir.join("Subs").join("فيلم.fr.vtt"), "WEBVTT\n").unwrap();
+        std::fs::create_dir_all(dir.join("فيلم.dir.srt")).unwrap(); // a folder: skipped
+        let names: Vec<String> = subtitles_for(&film)
+            .iter()
+            .map(|p| p.strip_prefix(&dir).unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "فيلم.ar.srt",
+                "فيلم.en.forced.ASS",
+                "فيلم.srt",
+                "Subs/فيلم.fr.vtt"
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ac_video_7_subtitles_of_a_film_with_a_non_utf8_name() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = std::env::temp_dir().join(format!("lucidra-subs-raw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let film = dir.join(OsStr::from_bytes(b"film\xff.mkv"));
+        let sub = dir.join(OsStr::from_bytes(b"film\xff.en.srt"));
+        std::fs::write(&sub, "1\n").unwrap();
+        assert_eq!(subtitles_for(&film), [sub]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

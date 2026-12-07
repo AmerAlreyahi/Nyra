@@ -7,11 +7,28 @@
 //! shown. Ported from the spike (`spikes/mpv-iced/src/video.rs`), SW path only.
 // ponytail: SW frames only; the GPU import (ADR 0012 §5) adds a second source here.
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use iced::wgpu;
 use iced::widget::shader::{self, Viewport};
 use iced::{Rectangle, mouse};
 use lucidra_player::Frames;
+use lucidra_player::video::Seen;
+
+/// The shader pipeline was made: frames are drawn on the GPU (iced's wgpu renderer).
+static GPU: AtomicBool = AtomicBool::new(false);
+
+/// The window is drawn by iced's CPU renderer (tiny-skia: `--tiny-skia`, or its automatic
+/// fallback where wgpu finds no adapter, ADR 0001), which cannot run the shader widget: the
+/// Player shows frames as images there (breaker 5). Known for sure with `--tiny-skia`; else
+/// once frames were published and the pipeline was never made.
+pub fn cpu_renderer(frames: Option<&Frames>) -> bool {
+    static FORCED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let forced = *FORCED.get_or_init(|| {
+        std::env::var("ICED_BACKEND").is_ok_and(|b| b.trim().eq_ignore_ascii_case("tiny-skia"))
+    });
+    forced || (!GPU.load(Ordering::Relaxed) && frames.is_some_and(|f| f.published() >= 3))
+}
 
 /// The shader widget's program: one per drawn Player.
 pub struct Surface {
@@ -52,8 +69,9 @@ pub struct Pipeline {
     uniforms: wgpu::Buffer,
     srgb_target: bool,
     current: Option<Current>,
-    /// The `seq` of the frame on the texture (a frame is uploaded once).
-    seen: u64,
+    /// The frame on the texture: which engine's `Frames` and its `seq` (a frame is uploaded
+    /// once; the pipeline outlives every engine, so a new engine's frames are never "seen").
+    seen: Seen,
     /// The frame's size, 0 × 0 = nothing to draw (a new film is loading).
     size: (u32, u32),
 }
@@ -86,6 +104,7 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
 
 impl shader::Pipeline for Pipeline {
     fn new(device: &wgpu::Device, _: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        GPU.store(true, Ordering::Relaxed);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("lucidra video"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -173,7 +192,7 @@ impl shader::Pipeline for Pipeline {
             uniforms,
             srgb_target: format.is_srgb(),
             current: None,
-            seen: 0,
+            seen: Seen::default(),
             size: (0, 0),
         }
     }
@@ -248,8 +267,7 @@ impl shader::Primitive for Primitive {
             (bounds.width * scale).round().max(1.0) as u32,
             (bounds.height * scale).round().max(1.0) as u32,
         );
-        if let Some(frame) = self.frames.take(pipeline.seen) {
-            pipeline.seen = frame.seq;
+        if let Some(frame) = self.frames.take_new(&mut pipeline.seen) {
             pipeline.size = (frame.width, frame.height);
             if frame.width > 0 && frame.height > 0 {
                 let same = pipeline.current.as_ref().is_some_and(|c| {

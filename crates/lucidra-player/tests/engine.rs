@@ -341,3 +341,32 @@ fn ac_audio_10_a_relative_path_plays_to_its_end() {
     mpv.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Breaker 4: a playlist or EDL file named like music must not make the engine fetch its URL
+/// (a local file as a tracking beacon); it fails like any unplayable file.
+#[test]
+fn breaker4_a_playlist_named_like_music_makes_no_network_request() {
+    let _one = serial();
+    let Some((mpv, rx)) = engine() else {
+        return;
+    };
+    let dir = support::temp_dir("audio-beacon");
+    let (url, hits) = support::listener();
+    for (name, body) in [
+        ("list.mp3", format!("#EXTM3U\n{url}\n")),
+        ("edl.flac", format!("# mpv EDL v0\n{url}\n")),
+    ] {
+        let file = dir.join(name);
+        std::fs::write(&file, body).unwrap();
+        mpv.load(&file, 0.0, false);
+        let (failed, seen) = wait_for(&rx, 10, |e| matches!(e, Event::Failed { .. }));
+        assert!(failed.is_some(), "{name} fails: {seen:?}");
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        hits.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "no request"
+    );
+    mpv.shutdown();
+}

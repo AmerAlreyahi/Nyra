@@ -188,8 +188,20 @@ impl Frame {
         if self.data.len() != len {
             // (only when the size changes: a resize, another film; never per frame)
             self.data.resize(len, 0);
+            // a much smaller size (fullscreen 4K left) gives the rest back
+            if self.data.capacity() > len.saturating_mul(2) {
+                self.data.shrink_to_fit();
+            }
         }
     }
+}
+
+/// What the video surface uploaded last: which [`Frames`] (each engine makes its own) and its
+/// frame's `seq`. A new `Frames` starts its `seq` again, so the pair is what says "seen".
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Seen {
+    frames: u64,
+    seq: u64,
 }
 
 #[derive(Default)]
@@ -204,8 +216,12 @@ struct Wake {
 /// The hand-over between the render thread and the app's video surface (ADR 0012 §4): the
 /// newest frame (the front of two reused buffers), the size the surface wants, and the render
 /// thread's wake-up. The surface reads under the lock; the render thread only swaps under it.
-#[derive(Default)]
 pub struct Frames {
+    /// This instance's id (process-unique): the surface's [`Seen`] belongs to one `Frames`.
+    id: u64,
+    /// A file is loading: frames still rendered from the file it replaces are not published
+    /// (set with the blank frame under the `front` lock; cleared when the new file loaded).
+    loading: AtomicBool,
     front: Mutex<Frame>,
     /// The surface's size in physical px (`w << 32 | h`; 0: not drawn yet).
     target: AtomicU64,
@@ -217,6 +233,23 @@ pub struct Frames {
     published: AtomicU64,
     wake: Mutex<Wake>,
     cv: Condvar,
+}
+
+impl Default for Frames {
+    fn default() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Frames {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            loading: AtomicBool::new(false),
+            front: Mutex::default(),
+            target: AtomicU64::default(),
+            video: AtomicU64::default(),
+            pending: AtomicBool::default(),
+            published: AtomicU64::default(),
+            wake: Mutex::default(),
+            cv: Condvar::new(),
+        }
+    }
 }
 
 fn pack(w: u32, h: u32) -> u64 {
@@ -263,6 +296,28 @@ impl Frames {
         (f.seq > seen).then_some(f)
     }
 
+    /// The newest frame for the surface, if it has not uploaded it yet. A `Frames` other than
+    /// the one `seen` belongs to (the Player was closed and opened again: a new engine) gives
+    /// its front at once, blank or not, so the old film's texture is never drawn again.
+    pub fn take_new(&self, seen: &mut Seen) -> Option<MutexGuard<'_, Frame>> {
+        self.pending.store(false, Ordering::Release);
+        let f = self.front.lock().unwrap_or_else(|e| e.into_inner());
+        let other = seen.frames != self.id;
+        if !(other || f.seq > seen.seq) {
+            return None;
+        }
+        *seen = Seen {
+            frames: self.id,
+            seq: f.seq,
+        };
+        Some(f)
+    }
+
+    /// A wake-up is out and no frame was taken since (the window does not draw: minimised).
+    pub fn waiting(&self) -> bool {
+        self.pending.load(Ordering::Acquire)
+    }
+
     /// Frames published so far.
     pub fn published(&self) -> u64 {
         self.published.load(Ordering::Relaxed)
@@ -276,11 +331,36 @@ impl Frames {
         f.seq += 1;
     }
 
+    /// A new file is loading (AC-VIDEO-2): the stage goes black, the old video's size is
+    /// forgotten (a resize does not render its frame again), and nothing is published until
+    /// [`Frames::loaded`] — frames mpv still renders from the file being replaced never show.
+    pub fn begin_load(&self) {
+        {
+            let mut f = self.front.lock().unwrap_or_else(|e| e.into_inner());
+            self.loading.store(true, Ordering::Release);
+            f.width = 0;
+            f.height = 0;
+            f.seq += 1;
+        }
+        self.video.store(0, Ordering::Relaxed);
+    }
+
+    /// The file loaded: its frames are published again (and the current one rendered again,
+    /// in case it came while the gate was shut).
+    pub fn loaded(&self) {
+        if self.loading.swap(false, Ordering::AcqRel) {
+            self.signal(|w| w.resized = true);
+        }
+    }
+
     /// Swaps `back` in as the newest frame (no copy, no allocation); `true` when the app should
-    /// be woken (no wake-up is outstanding).
+    /// be woken (no wake-up is outstanding). While a file loads nothing is published.
     pub fn publish(&self, back: &mut Frame) -> bool {
         {
             let mut f = self.front.lock().unwrap_or_else(|e| e.into_inner());
+            if self.loading.load(Ordering::Acquire) {
+                return false;
+            }
             back.seq = f.seq + 1;
             std::mem::swap(&mut *f, back);
         }
@@ -395,6 +475,80 @@ mod tests {
         frames.blank();
         let f = frames.take(seq).unwrap();
         assert_eq!(f.width, 0, "a blank frame draws the stage");
+    }
+
+    /// Review blocker: a Player closed and opened again makes a new engine whose `Frames`
+    /// starts its `seq` again; the surface must not keep the old film's frame until the new
+    /// one has published more frames than the old one had.
+    #[test]
+    fn blocker_reopen_shows_no_old_frame() {
+        let old = Frames::new();
+        let mut back = Frame::default();
+        let mut seen = Seen::default();
+        for _ in 0..100 {
+            back.reserve(64, 36);
+            old.publish(&mut back);
+        }
+        assert_eq!(old.take_new(&mut seen).unwrap().width, 64);
+        assert!(old.take_new(&mut seen).is_none(), "uploaded once");
+        // the next film's engine: its blank front is taken at once (the stage goes black)
+        let new = Frames::new();
+        let f = new
+            .take_new(&mut seen)
+            .expect("another Frames is never 'seen'");
+        assert_eq!((f.width, f.seq), (0, 0));
+        drop(f);
+        // and its first frame (seq 1) is newer than nothing
+        back.reserve(32, 18);
+        new.publish(&mut back);
+        assert_eq!(new.take_new(&mut seen).unwrap().width, 32);
+    }
+
+    /// Review: frames mpv renders from the file being replaced must not show after `load()`.
+    #[test]
+    fn review_frames_of_the_replaced_file_are_not_published_while_loading() {
+        let frames = Frames::new();
+        let mut back = Frame::default();
+        back.reserve(64, 36);
+        frames.publish(&mut back);
+        frames.set_video(64, 36);
+        let mut seen = Seen::default();
+        drop(frames.take_new(&mut seen));
+        frames.begin_load();
+        assert_eq!(frames.video(), (0, 0), "the old size is forgotten");
+        back.reserve(64, 36);
+        assert!(!frames.publish(&mut back), "an old frame wakes nobody");
+        let f = frames.take_new(&mut seen).expect("the blank");
+        assert_eq!(
+            f.width, 0,
+            "the stage stays black, the old frame is not published"
+        );
+        drop(f);
+        frames.loaded();
+        assert_eq!(
+            frames.wait(),
+            Some(true),
+            "loaded: render the current frame again"
+        );
+        back.reserve(32, 18);
+        assert!(frames.publish(&mut back));
+        assert_eq!(frames.take_new(&mut seen).unwrap().width, 32);
+    }
+
+    /// Review nit: leaving 4K fullscreen gives the big buffer back.
+    #[test]
+    fn review_frame_buffers_shrink_when_the_size_drops() {
+        let mut f = Frame::default();
+        f.reserve(3840, 2160);
+        f.reserve(640, 360);
+        assert!(f.data.capacity() < 3840 * 4 * 2160 / 2);
+        assert_eq!(f.data.len(), f.stride * 360);
+    }
+
+    #[test]
+    fn ac_video_12_hwdec_maps_to_copy_back_or_off() {
+        assert_eq!(hwdec_value(true), "auto-copy-safe");
+        assert_eq!(hwdec_value(false), "no");
     }
 
     #[test]

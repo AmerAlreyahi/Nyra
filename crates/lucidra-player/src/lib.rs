@@ -12,3 +12,14 @@ pub mod video;
 pub use engine::{AudioOptions, Event, PlaybackEngine, ReplayGain};
 pub use queue::{Advance, Queue, Repeat};
 pub use video::{Frame, Frames, Track, TrackKind, VideoEngine, VideoEvent, VideoOptions};
+
+/// Gives the memory the allocator keeps after a video engine is freed back to the system
+/// (glibc keeps freed pages of the many threads' arenas mpv and FFmpeg used; docs/perf.md
+/// "Memory after close"). A no-op elsewhere.
+pub fn trim_heap() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: malloc_trim has no preconditions; it only returns free memory.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}

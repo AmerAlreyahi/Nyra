@@ -71,3 +71,21 @@ pub fn ffmpeg() -> bool {
         .output()
         .is_ok_and(|o| o.status.success())
 }
+
+/// A local HTTP listener that counts the connections made to it (the network-beacon tests):
+/// its URL and a counter read after the test's wait.
+pub fn listener() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/tracker.mp4", l.local_addr().unwrap());
+    let hits = std::sync::Arc::new(AtomicUsize::new(0));
+    let h = hits.clone();
+    std::thread::spawn(move || {
+        for c in l.incoming() {
+            if c.is_ok() {
+                h.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    });
+    (url, hits)
+}

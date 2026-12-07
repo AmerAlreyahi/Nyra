@@ -172,6 +172,8 @@ fn ac_video_4_6_8_seek_speed_and_frame_step() {
     };
     let dir = support::temp_dir("video-seek");
     let file = clip(&dir, "clip.y4m", 4.0);
+    // (positions are reported only when wanted: the Player wants them while it shows)
+    engine.want_position(true);
     engine.load(&file, 0.0, true);
     assert!(
         wait_for(&rx, 10, |e| matches!(e, VideoEvent::Loaded { .. }))
@@ -366,4 +368,160 @@ fn ac_video_2_dropping_the_engine_does_not_block_and_ends_its_threads() {
             _ => {}
         }
     }
+}
+
+/// Breaker 4: a playlist or EDL file named like a film makes no network request and fails with
+/// the error card (it never leaves the Player waiting for a `Loaded` that does not come).
+#[test]
+fn breaker4_a_playlist_named_like_a_film_makes_no_request_and_fails() {
+    let _one = serial();
+    let Some((engine, rx)) = engine() else {
+        return;
+    };
+    let dir = support::temp_dir("video-beacon");
+    let (url, hits) = support::listener();
+    let local = clip(&dir, "real.y4m", 0.5);
+    for (name, body) in [
+        ("remote.mkv", format!("#EXTM3U\n{url}\n")),
+        ("edl.mp4", format!("# mpv EDL v0\n{url}\n")),
+        ("local.mkv", format!("#EXTM3U\n{}\n", local.display())),
+    ] {
+        let file = dir.join(name);
+        std::fs::write(&file, body).unwrap();
+        engine.load(&file, 0.0, false);
+        let (failed, seen) = wait_for(&rx, 10, |e| matches!(e, VideoEvent::Failed { .. }));
+        match failed {
+            Some(VideoEvent::Failed { path, .. }) => assert_eq!(path, file),
+            other => panic!("{name}: {other:?} {seen:?}"),
+        }
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        hits.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "no request"
+    );
+    engine.shutdown();
+}
+
+/// Breaker 10 (and 9): a pipe or a folder named like a film is refused with a message, never a
+/// Player that waits forever; a `.ts` that is TypeScript is refused too.
+#[test]
+fn breaker10_a_fifo_a_folder_and_a_typescript_ts_are_refused() {
+    let _one = serial();
+    let Some((engine, rx)) = engine() else {
+        return;
+    };
+    let dir = support::temp_dir("video-refused");
+    let folder = dir.join("folder.mkv");
+    std::fs::create_dir_all(&folder).unwrap();
+    clip(&folder, "inside.y4m", 0.5);
+    let ts = dir.join("app.ts");
+    std::fs::write(
+        &ts,
+        "import { a } from './b';\nexport const GG = a;\n".repeat(20),
+    )
+    .unwrap();
+    let mut refused = vec![folder, ts];
+    #[cfg(unix)]
+    {
+        let fifo = dir.join("pipe.mkv");
+        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        // SAFETY: a valid path string.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        refused.push(fifo);
+    }
+    for file in refused {
+        let t = Instant::now();
+        engine.load(&file, 0.0, false);
+        let (failed, seen) = wait_for(&rx, 10, |e| matches!(e, VideoEvent::Failed { .. }));
+        match failed {
+            Some(VideoEvent::Failed { path, message }) => {
+                assert_eq!(path, file);
+                assert!(message.starts_with("not a"), "{message}");
+            }
+            other => panic!("{}: {other:?} {seen:?}", file.display()),
+        }
+        assert!(t.elapsed() < Duration::from_secs(2), "refused at once");
+    }
+    // the engine still plays the next file
+    let good = clip(&dir, "good.y4m", 0.5);
+    engine.load(&good, 0.0, false);
+    assert!(
+        wait_for(&rx, 10, |e| matches!(e, VideoEvent::Loaded { .. }))
+            .0
+            .is_some()
+    );
+    engine.shutdown();
+}
+
+/// Breaker 6: a thousand subtitles named like the film must not hold the first frame back for
+/// seconds: at most `MAX_SUBTITLES` load; a text subtitle over the size cap is skipped.
+#[test]
+fn breaker6_many_subtitles_are_capped_and_do_not_delay_the_first_frame() {
+    let _one = serial();
+    let Some((engine, rx)) = engine() else {
+        return;
+    };
+    let dir = support::temp_dir("video-many-subs");
+    let file = clip(&dir, "film.y4m", 1.0);
+    std::fs::create_dir_all(dir.join("Subs")).unwrap();
+    for i in 0..1000 {
+        support::srt(&dir.join("Subs").join(format!("film.{i:04}.srt")), "Hi");
+    }
+    // 17 MB of subtitle text beside it (sorted first): skipped
+    let big = dir.join("film.big.srt");
+    let line = "1\n00:00:00,000 --> 00:00:01,000\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n";
+    std::fs::write(&big, line.repeat((17 << 20) / line.len() + 1)).unwrap();
+    let t = Instant::now();
+    engine.load(&file, 0.0, true);
+    let (loaded, _) = wait_for(&rx, 20, |e| matches!(e, VideoEvent::Loaded { .. }));
+    assert!(loaded.is_some());
+    let ms = t.elapsed().as_millis();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut subs = Vec::new();
+    while Instant::now() < deadline && subs.is_empty() {
+        if let (Some(VideoEvent::Tracks(t)), _) =
+            wait_for(&rx, 10, |e| matches!(e, VideoEvent::Tracks(_)))
+        {
+            subs = t
+                .into_iter()
+                .filter(|t| t.kind == TrackKind::Subtitle)
+                .collect::<Vec<_>>();
+        }
+    }
+    assert_eq!(subs.len(), mpv::video::MAX_SUBTITLES, "capped");
+    eprintln!("loaded with 1000 subtitles beside it in {ms} ms");
+    assert!(ms < 1500, "{ms} ms");
+    engine.shutdown();
+}
+
+/// Breaker 11 (Windows): a name mpv cannot take losslessly (an unpaired UTF-16 surrogate) still
+/// reports its failure under the caller's own path, so the Player shows the error card instead
+/// of waiting for an event that names another path.
+#[cfg(windows)]
+#[test]
+fn breaker11_a_lossy_windows_name_fails_under_its_own_path() {
+    use std::os::windows::ffi::OsStringExt;
+    let _one = serial();
+    let Some((engine, rx)) = engine() else {
+        return;
+    };
+    let dir = support::temp_dir("video-lossy");
+    let mut name: Vec<u16> = "film".encode_utf16().collect();
+    name.push(0xD800); // unpaired
+    name.extend(".y4m".encode_utf16());
+    let file = dir.join(std::ffi::OsString::from_wide(&name));
+    support::y4m_clip(&file, 64, 36, 25, 0.5);
+    engine.load(&file, 0.0, false);
+    let (event, seen) = wait_for(&rx, 10, |e| {
+        matches!(e, VideoEvent::Failed { .. } | VideoEvent::Loaded { .. })
+    });
+    match event {
+        Some(VideoEvent::Failed { path, .. } | VideoEvent::Loaded { path, .. }) => {
+            assert_eq!(path, file)
+        }
+        other => panic!("{other:?} {seen:?}"),
+    }
+    engine.shutdown();
 }

@@ -102,6 +102,9 @@ struct Asked {
     /// The `reply_userdata` of its `loadfile`.
     reply: u64,
     path: CString,
+    /// The path as the caller gave it: what every event names (never a round trip through
+    /// mpv's bytes, which is lossy on Windows: the app matches events to its own path).
+    file: PathBuf,
     /// mpv's playlist entry id: from the command's reply (or, for an mpv that does not return
     /// it, the next `START_FILE` after the reply).
     id: Option<i64>,
@@ -129,7 +132,7 @@ struct Shared {
     /// The preloaded next file (gapless), until it takes over or is replaced.
     next: Option<Asked>,
     /// What mpv plays now (entry id and path).
-    current: Option<(i64, CString)>,
+    current: Option<(i64, PathBuf)>,
     /// The entry of the last `START_FILE`.
     starting: Option<i64>,
 }
@@ -234,6 +237,27 @@ impl Client {
         (r >= 0 && v.is_finite()).then_some(v)
     }
 
+    /// A string property, read now (event threads only); bytes as mpv has them.
+    fn get_string(&self, name: &CStr) -> Option<CString> {
+        let mut p: *mut c_char = std::ptr::null_mut();
+        // SAFETY: STRING writes a `char *` mpv allocated into `p`; freed with mpv_free below.
+        let r = unsafe {
+            (self.lib.get_property)(
+                self.handle,
+                name.as_ptr(),
+                ffi::FORMAT_STRING,
+                (&raw mut p).cast::<c_void>(),
+            )
+        };
+        if r < 0 || p.is_null() {
+            return None;
+        }
+        // SAFETY: a NUL-terminated string mpv allocated; copied, then freed once.
+        let s = unsafe { CStr::from_ptr(p) }.to_owned();
+        unsafe { (self.lib.free)(p.cast()) };
+        Some(s)
+    }
+
     /// An integer property, read now (event threads only).
     fn get_i64(&self, name: &CStr) -> Option<i64> {
         let mut v = 0i64;
@@ -298,6 +322,9 @@ impl Mpv {
             (c"vid", c"no".into()),
             (c"audio-display", c"no".into()),
             (c"ytdl", c"no".into()),
+            // a playlist or EDL file named like music is not followed: it could point at a
+            // URL and turn a local file into a network request (AGENTS.md rule 4)
+            (c"access-references", c"no".into()),
             (c"config", c"no".into()),
             (c"load-scripts", c"no".into()),
             (c"input-default-bindings", c"no".into()),
@@ -462,6 +489,7 @@ impl PlaybackEngine for Mpv {
             s.load = Some(Asked {
                 reply: s.replies,
                 path: p.clone(),
+                file: path.to_path_buf(),
                 id: None,
                 replied: false,
                 start: if start.is_finite() {
@@ -484,9 +512,10 @@ impl PlaybackEngine for Mpv {
             let mut s = self.core.shared();
             s.replies += 1;
             let reply = s.replies;
-            s.next = next.clone().map(|path| Asked {
+            s.next = next.clone().map(|c| Asked {
                 reply,
-                path,
+                path: c,
+                file: path.map(Path::to_path_buf).unwrap_or_default(),
                 id: None,
                 replied: false,
                 start: 0.0,
@@ -600,11 +629,11 @@ fn events(core: &Core, idle_after: Duration, on_event: &dyn Fn(Event)) {
                     l.replied = true;
                     l.id = id;
                     if failed {
-                        let path = l.path.clone();
+                        let path = l.file.clone();
                         s.load = None;
                         drop(s);
                         on_event(Event::Failed {
-                            path: c_path(&path),
+                            path,
                             message: core.error_text(ev.error),
                         });
                         continue;
@@ -638,13 +667,13 @@ fn events(core: &Core, idle_after: Duration, on_event: &dyn Fn(Event)) {
                 let event = if let Some(l) = s.load.clone().filter(|l| l.is(id)) {
                     s.load = None;
                     s.loaded = true;
-                    s.current = id.map(|i| (i, l.path.clone()));
+                    s.current = id.map(|i| (i, l.file.clone()));
                     if l.start > 0.0 {
                         let to = cstring(&format!("{:.3}", l.start));
                         core.command(&[c"seek", &to, c"absolute"]);
                     }
                     Event::Started {
-                        path: c_path(&l.path),
+                        path: l.file.clone(),
                         duration,
                     }
                 } else if s.load.is_none()
@@ -652,9 +681,9 @@ fn events(core: &Core, idle_after: Duration, on_event: &dyn Fn(Event)) {
                 {
                     s.next = None;
                     s.loaded = true;
-                    s.current = id.map(|i| (i, n.path.clone()));
+                    s.current = id.map(|i| (i, n.file.clone()));
                     Event::Advanced {
-                        path: c_path(&n.path),
+                        path: n.file.clone(),
                         duration,
                     }
                 } else {
@@ -679,18 +708,18 @@ fn events(core: &Core, idle_after: Duration, on_event: &dyn Fn(Event)) {
                     s.loaded = false;
                     if error || end.reason == ffi::END_EOF {
                         out.push(Event::Failed {
-                            path: c_path(&l.path),
+                            path: l.file.clone(),
                             message: message(),
                         });
                     }
-                } else if let Some((_, path)) = s.current.clone().filter(|(c, _)| Some(*c) == id) {
+                } else if let Some((_, file)) = s.current.clone().filter(|(c, _)| Some(*c) == id) {
                     s.loaded = false;
                     match end.reason {
                         ffi::END_EOF if s.next.is_none() && s.load.is_none() => {
                             out.push(Event::Ended)
                         }
                         ffi::END_ERROR => out.push(Event::Failed {
-                            path: c_path(&path),
+                            path: file,
                             message: message(),
                         }),
                         _ => {}
@@ -700,14 +729,14 @@ fn events(core: &Core, idle_after: Duration, on_event: &dyn Fn(Event)) {
                     // (the app moves to its row, marks it and skips on)
                     s.next = None;
                     s.loaded = false;
-                    s.current = id.map(|i| (i, n.path.clone()));
+                    s.current = id.map(|i| (i, n.file.clone()));
                     if error {
                         out.push(Event::Advanced {
-                            path: c_path(&n.path),
+                            path: n.file.clone(),
                             duration: None,
                         });
                         out.push(Event::Failed {
-                            path: c_path(&n.path),
+                            path: n.file.clone(),
                             message: message(),
                         });
                     }
