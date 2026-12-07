@@ -329,6 +329,8 @@ struct Rail<'a, M> {
 struct State {
     dragging: bool,
     over: bool,
+    /// The drag's last time: its release outside the window (no cursor position) ends there.
+    last: f32,
 }
 
 impl<M> Rail<'_, M> {
@@ -561,6 +563,7 @@ impl<M: Clone> Widget<M, T, R> for Rail<'_, M> {
                 if state.dragging
                     && let Some(t) = at
                 {
+                    state.last = t;
                     seek(shell, t);
                 }
                 if over || state.over {
@@ -576,16 +579,16 @@ impl<M: Clone> Widget<M, T, R> for Rail<'_, M> {
             {
                 state.dragging = true;
                 if let Some(t) = at {
+                    state.last = t;
                     seek(shell, t);
                 }
                 shell.capture_event();
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
             | Event::Touch(touch::Event::FingerLifted { .. }) => {
-                if std::mem::replace(&mut state.dragging, false)
-                    && let Some(t) = at
-                {
-                    release(shell, t);
+                // (released outside the window: no position, the drag ends where it was)
+                if std::mem::replace(&mut state.dragging, false) {
+                    release(shell, at.unwrap_or(state.last));
                 }
             }
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if over => {
@@ -646,6 +649,50 @@ mod tests {
         assert_eq!(timecode(6482.0, 6482.0), "1:48:02");
         assert_eq!(timecode(72.0, 220.0), "1:12");
         assert_eq!(timecode(0.0, 220.0), "0:00");
+    }
+
+    /// Review: a drag released outside the window (no cursor position) still ends the scrub,
+    /// at the drag's last time; the Player was stuck in scrub mode.
+    #[test]
+    fn review_a_drag_released_outside_the_window_still_ends() {
+        use iced::advanced::clipboard;
+        use iced_runtime::user_interface::{Cache, UserInterface};
+        #[derive(Debug, Clone, PartialEq)]
+        enum M {
+            Seek(f32),
+            Done(f32),
+        }
+        let mut r = crate::testing::shot::renderer();
+        let view: Element<'_, M> = Scrubber::new(100.0, 25.0)
+            .on_seek(M::Seek)
+            .on_release(M::Done)
+            .thin();
+        let mut ui = UserInterface::build(view, Size::new(200.0, 14.0), Cache::default(), &mut r);
+        let mut out = Vec::new();
+        let at = |x| mouse::Cursor::Available(Point::new(x, 7.0));
+        let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        let moved = Event::Mouse(mouse::Event::CursorMoved {
+            position: Point::new(150.0, 7.0),
+        });
+        let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+        let _ = ui.update(&[press], at(100.0), &mut r, &mut clipboard::Null, &mut out);
+        let _ = ui.update(&[moved], at(150.0), &mut r, &mut clipboard::Null, &mut out);
+        let _ = ui.update(
+            &[release],
+            mouse::Cursor::Unavailable,
+            &mut r,
+            &mut clipboard::Null,
+            &mut out,
+        );
+        let done: Vec<f32> = out
+            .iter()
+            .filter_map(|m| match m {
+                M::Done(t) => Some(*t),
+                M::Seek(_) => None,
+            })
+            .collect();
+        assert_eq!(done.len(), 1, "{out:?}");
+        assert!((done[0] - 75.0).abs() < 2.0, "{done:?}");
     }
 
     /// The rail never mirrors: the played range starts at the left in both directions.
