@@ -417,3 +417,42 @@ fn ac_ctx_3_viewer_menu_changes_no_mode() {
     let _ = s.update(Message::Escape);
     assert!(s.ctx.is_none() && s.viewer.shown);
 }
+
+/// Review (rows went stale): the open menu's rows follow the state: after the wheel or a key
+/// zooms the photo under it, Fit to window is on again.
+#[test]
+fn review_ctx_viewer_rows_follow_the_zoom() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    m1_shown(&mut s, Direction::Ltr);
+    open_photo_menu(&mut s, Direction::Ltr);
+    assert!(
+        !s.ctx.as_ref().unwrap().rows[1].enabled,
+        "fitted: Fit dimmed"
+    );
+    let _ = s.update(Message::Viewer(lucidra_app::viewer::Msg::Zoom(
+        Mode::Scale(3.0),
+    )));
+    let m = s.ctx.as_ref().expect("the menu stays");
+    assert_eq!(m.rows[1].action, Action::Fit);
+    assert!(m.rows[1].enabled, "zoomed: Fit on");
+    assert!(m.rows[0].enabled, "at 300 %: Actual size on");
+}
+
+/// Review (nit): a small photo fitted at 100 % already: Actual size is dimmed (it would do
+/// nothing).
+#[test]
+fn review_ctx_actual_size_dims_when_the_fitted_photo_is_at_100() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    let (files, index) = folder_of(3, 1, "icon.png");
+    s.viewer.show_decoded(
+        files,
+        index,
+        header(64, 64, Format::Png),
+        (64, 64, transparent_mark(64)),
+        None,
+    );
+    open_photo_menu(&mut s, Direction::Ltr);
+    let m = s.ctx.as_ref().unwrap();
+    assert_eq!(m.rows[0].action, Action::ActualSize);
+    assert!(!m.rows[0].enabled);
+}

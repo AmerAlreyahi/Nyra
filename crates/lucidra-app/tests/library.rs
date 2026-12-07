@@ -713,6 +713,17 @@ fn tile(s: &State, name: &str) -> Place {
     }
 }
 
+/// Folder `d`'s place (its path is its identity).
+fn folder_of(s: &State, d: u32) -> Place {
+    Place::folder(s.library.catalog.as_ref().unwrap(), d).unwrap()
+}
+
+/// Opens folder `d`'s menu (as `open_menu`).
+fn open_folder(s: &mut State, d: u32, at: Point) {
+    let place = folder_of(s, d);
+    open_menu(s, place, at);
+}
+
 /// The `n`th root's folder in the tree.
 fn root_dir(s: &State, n: usize) -> u32 {
     let cat = s.library.catalog.as_ref().unwrap();
@@ -742,7 +753,7 @@ fn ac_ctx_1_root_menu() {
         with_library(s);
         let _ = s.update(Message::Go(Route::Folders));
         let d = root_dir(s, 0);
-        open_menu(s, Place::Folder { dir: d }, Point::new(380.0, 200.0));
+        open_folder(s, d, Point::new(380.0, 200.0));
     });
 }
 
@@ -770,7 +781,7 @@ fn ac_ctx_1_library_places_show_their_rows_in_the_group_order() {
     open_menu(&mut s, video, Point::new(10.0, 10.0));
     assert_eq!(actions(&s), [Play, ShowInFolder, OpenWith], "a video plays");
     let root = root_dir(&s, 0);
-    open_menu(&mut s, Place::Folder { dir: root }, Point::new(10.0, 10.0));
+    open_folder(&mut s, root, Point::new(10.0, 10.0));
     assert_eq!(actions(&s), [Open, Rescan, ShowInFolder, RemoveFolder]);
     let m = s.ctx.as_ref().unwrap();
     assert_eq!(
@@ -780,7 +791,7 @@ fn ac_ctx_1_library_places_show_their_rows_in_the_group_order() {
     );
     let cat = s.library.catalog.clone().unwrap();
     let sub = cat.dirs.iter().position(|d| d.parent.is_some()).unwrap() as u32;
-    open_menu(&mut s, Place::Folder { dir: sub }, Point::new(10.0, 10.0));
+    open_folder(&mut s, sub, Point::new(10.0, 10.0));
     assert_eq!(
         actions(&s),
         [Open, ShowInFolder],
@@ -818,7 +829,7 @@ fn ac_ctx_1_an_offline_tile_dims_show_in_folder_and_open_with() {
     assert!(enabled(&s, Action::Open) || enabled(&s, Action::Play));
     // an offline root: Rescan and Show in folder dimmed, Remove still there
     let root = root_dir(&s, 1);
-    open_menu(&mut s, Place::Folder { dir: root }, Point::new(10.0, 10.0));
+    open_folder(&mut s, root, Point::new(10.0, 10.0));
     assert!(!enabled(&s, Action::Rescan) && !enabled(&s, Action::ShowInFolder));
     assert!(enabled(&s, Action::RemoveFolder));
 }
@@ -855,7 +866,7 @@ fn ac_ctx_3_remove_folder_from_library_asks_first() {
     with_library(&mut s);
     let _ = s.update(Message::Go(Route::Folders));
     let root = root_dir(&s, 0);
-    open_menu(&mut s, Place::Folder { dir: root }, Point::new(10.0, 10.0));
+    open_folder(&mut s, root, Point::new(10.0, 10.0));
     let at = actions(&s)
         .iter()
         .position(|a| *a == Action::RemoveFolder)
@@ -884,8 +895,9 @@ fn ac_ctx_5_keys_move_select_and_close() {
     let key = |s: &mut State, k| {
         let _ = s.update(Message::Ctx(ctx::Msg::Key(k)));
     };
+    let place = folder_of(&s, root);
     let _ = s.update(Message::Ctx(ctx::Msg::Open(
-        Place::Folder { dir: root },
+        place,
         Point::new(40.0, 200.0),
         true,
     )));
@@ -1007,4 +1019,111 @@ fn review_ac_fp_6_no_scroll_jump() {
         before
     );
     assert_eq!(rows(&s), rows_before);
+}
+
+/// Review (stale positions): a catalog reload renumbers items and folders; an open menu finds
+/// its tile again by the item's id and its folder by its path, and acts on THAT one; a folder
+/// that is gone closes the menu.
+#[test]
+fn review_ctx_menus_find_their_item_and_folder_again_after_a_reload() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    with_library(&mut s);
+    // a tile whose position moved (the place says 0, its id is elsewhere)
+    let (item, id) = item_named(&s, "IMG_2047.HEIC");
+    assert_ne!(item, 0);
+    let moved = Place::Tile {
+        item: 0,
+        id,
+        from: library::From::Timeline,
+    };
+    let _ = s.update(Message::Ctx(ctx::Msg::Open(moved, Point::ORIGIN, false)));
+    let m = s.ctx.as_ref().expect("found again by its id, not closed");
+    assert_eq!(
+        m.place,
+        Place::Tile {
+            item,
+            id,
+            from: library::From::Timeline
+        }
+    );
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(0)));
+    let name = s.viewer.current().unwrap().file_name().unwrap().to_owned();
+    assert_eq!(name, "IMG_2047.HEIC", "Open acts on that tile");
+    s.viewer.close();
+    // a folder whose position moved
+    let _ = s.update(Message::Go(Route::Folders));
+    let cat = s.library.catalog.clone().unwrap();
+    let wadi = cat
+        .dirs
+        .iter()
+        .position(|d| d.name == "Wadi Rum trip")
+        .unwrap() as u32;
+    let path = cat.dir_path(wadi).unwrap();
+    let other = (0..cat.dirs.len() as u32).find(|d| *d != wadi).unwrap();
+    let moved = Place::Folder {
+        dir: other,
+        path: path.clone(),
+    };
+    let _ = s.update(Message::Ctx(ctx::Msg::Open(moved, Point::ORIGIN, false)));
+    let m = s.ctx.as_ref().expect("found again by its path");
+    assert_eq!(m.place, Place::Folder { dir: wadi, path });
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(0)));
+    assert_eq!(s.library.folder, Some(wadi), "Open shows THAT folder");
+    // a folder that is gone
+    let gone = Place::Folder {
+        dir: wadi,
+        path: "/nowhere/gone".into(),
+    };
+    let _ = s.update(Message::Ctx(ctx::Msg::Open(gone, Point::ORIGIN, false)));
+    assert!(s.ctx.is_none());
+}
+
+/// Review: a launcher's result never touches a menu opened since; a failure is said in words
+/// (English and Arabic) until dismissed.
+#[test]
+fn review_ctx_a_launch_result_leaves_a_later_menu_and_says_a_failure() {
+    use lucidra_platform::reveal::Failure;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    with_library(&mut s);
+    let photo = tile(&s, "IMG_2041.HEIC");
+    open_menu(&mut s, photo, Point::new(10.0, 10.0));
+    let _ = s.update(Message::Ctx(ctx::Msg::Launched(true, Ok(()))));
+    assert!(s.ctx.is_some(), "a late Ok leaves the open menu alone");
+    let _ = s.update(Message::Ctx(ctx::Msg::Launched(true, Err(Failure::NoApp))));
+    assert!(s.ctx.is_some(), "a late failure too");
+    let failed = s.ctx_failed.expect("said");
+    for lang in lucidra_app::i18n::LANGUAGES.iter() {
+        for why in [Failure::NoLauncher, Failure::NoApp, Failure::Failed] {
+            for open in [true, false] {
+                let words = ctx::Failed { open, why }.words(lang.strings);
+                assert!(!words.is_empty() && !words.contains("{}"));
+            }
+        }
+    }
+    assert_eq!(
+        failed.words(lucidra_app::i18n::LANGUAGES[0].strings),
+        "No app is set to open this kind of file."
+    );
+    let _ = s.update(Message::Ctx(ctx::Msg::DismissFailure));
+    assert!(s.ctx_failed.is_none());
+}
+
+/// Review (nit): the confirm names the folder it removes; and the failure line, drawn.
+#[test]
+fn review_ctx_remove_confirm_names_the_folder() {
+    check("ctx-remove-confirm", |s| {
+        with_library(s);
+        let _ = s.update(Message::Go(Route::Folders));
+        let root = root_dir(s, 0);
+        open_folder(s, root, Point::new(10.0, 10.0));
+        let at = actions(s)
+            .iter()
+            .position(|a| *a == Action::RemoveFolder)
+            .unwrap();
+        let _ = s.update(Message::Ctx(ctx::Msg::Pick(at)));
+        s.ctx_failed = Some(ctx::Failed {
+            open: true,
+            why: lucidra_platform::reveal::Failure::NoApp,
+        });
+    });
 }

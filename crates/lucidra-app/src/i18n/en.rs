@@ -410,4 +410,9 @@ pub static EN: Strings = Strings {
     m_remove_body: "Its files stay on disk. Lucidra stops showing them and forgets their thumbnails.",
     m_remove: "Remove",
     m_cancel: "Cancel",
+    m_err_no_launcher: "Lucidra could not find the system's file opener.",
+    m_err_no_app: "No app is set to open this kind of file.",
+    m_err_open: "The file could not be opened.",
+    m_err_folder: "The folder could not be shown.",
+    m_dismiss: "Dismiss",
 };

@@ -402,3 +402,16 @@ fn ac_ctx_5_video_stage_keys() {
     key(&mut s, Key::Activate);
     assert!(s.ctx.is_none() && s.video.fullscreen);
 }
+
+/// Review (rows went stale): the film ends (or pauses) under an open menu: its first row turns
+/// from Pause to Play.
+#[test]
+fn review_ctx_video_rows_follow_playback() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr, REVIEW);
+    open_stage_menu(&mut s, Direction::Ltr);
+    assert_eq!(s.ctx.as_ref().unwrap().rows[0].action, Action::Pause);
+    s.video.paused = true;
+    let _ = s.update(Message::Video(lucidra_app::video::Msg::Hover(None)));
+    let m = s.ctx.as_ref().expect("the menu stays");
+    assert_eq!(m.rows[0].action, Action::Play);
+}

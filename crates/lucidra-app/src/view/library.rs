@@ -697,11 +697,11 @@ fn tree<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             head,
             true,
             move |at, key| {
-                Message::Ctx(crate::context::Msg::Open(
-                    crate::context::Place::Folder { dir: rd },
-                    at,
-                    key,
-                ))
+                // (its path is built only now, on the right-click)
+                Message::Ctx(match crate::context::Place::folder(cat, rd) {
+                    Some(place) => crate::context::Msg::Open(place, at, key),
+                    None => crate::context::Msg::Nothing,
+                })
             },
         ));
         let mut stack: Vec<(u32, u16)> = cat.dirs[rd as usize]
@@ -816,11 +816,11 @@ fn tree_row<'a>(state: &'a State, d: u32, depth: u16, offline: bool) -> Element<
         focus::press(b, radius::MENU, Some(lm(Msg::Select(d)))),
         true,
         move |at, key| {
-            Message::Ctx(crate::context::Msg::Open(
-                crate::context::Place::Folder { dir: d },
-                at,
-                key,
-            ))
+            // (its path is built only now, on the right-click)
+            Message::Ctx(match crate::context::Place::folder(cat, d) {
+                Some(place) => crate::context::Msg::Open(place, at, key),
+                None => crate::context::Msg::Nothing,
+            })
         },
     )
 }

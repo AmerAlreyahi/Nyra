@@ -131,3 +131,26 @@ fn cards<'a>(
     }
     cards
 }
+
+/// A menu's launch that failed (Open with, Show in folder), in words with Dismiss, at the
+/// window's bottom centre.
+pub fn failure<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
+    use lucidra_kit::toast::{self, Tone};
+    let failed = state.ctx_failed?;
+    let line = toast::with_action(
+        failed.words(s),
+        Tone::Error,
+        lucidra_kit::tokens::radius::FULL,
+        s.m_dismiss,
+        cm(Msg::DismissFailure),
+    );
+    Some(
+        iced::widget::container(line)
+            .width(iced::Fill)
+            .height(iced::Fill)
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Bottom)
+            .padding(24)
+            .into(),
+    )
+}

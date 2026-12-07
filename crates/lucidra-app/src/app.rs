@@ -275,6 +275,9 @@ pub struct State {
     pub screen: Option<(f32, f32)>,
     /// The open right-click menu (one at a time: two menus never stack).
     pub ctx: Option<context::Menu>,
+    /// A launch from a menu that failed (Open with, Show in folder), said at the window's
+    /// bottom until dismissed.
+    pub ctx_failed: Option<context::Failed>,
 }
 
 impl State {
@@ -307,6 +310,7 @@ impl State {
             os_scale: 1.0,
             screen: None,
             ctx: None,
+            ctx_failed: None,
         };
         // (the window's size is remembered in the OS's logical px: the UI's are smaller by the
         // interface size)
@@ -519,13 +523,13 @@ impl State {
         let float_before = self.float_shown().is_some();
         let panel_before = self.settings.player.panel && self.expanded();
         let task = self.step(message);
-        // a menu whose place went away (the film closed, a dialog opened) goes with it
-        if self
-            .ctx
-            .as_ref()
-            .is_some_and(|m| !context::alive(&m.place, self))
+        // the open menu follows the state: its rows anew (Pause / Play, Fit after a zoom), its
+        // place found again after a catalog reload; a menu whose place went away (the film
+        // closed, a dialog opened) goes with it
+        if let Some(mut m) = self.ctx.take()
+            && m.refresh(self)
         {
-            self.ctx = None;
+            self.ctx = Some(m);
         }
         // a library grid that comes back (the Viewer or the Player closed, another page left)
         // is a new scroll area: the Timeline is put back where it was (AC-LIB-12), a folder's
@@ -1663,6 +1667,11 @@ impl State {
                 }
             }
             context::Msg::Close => self.ctx = None,
+            context::Msg::Launched(open, Err(why)) => {
+                self.ctx_failed = Some(context::Failed { open, why });
+            }
+            context::Msg::Launched(_, Ok(())) | context::Msg::Nothing => {}
+            context::Msg::DismissFailure => self.ctx_failed = None,
         }
         Task::none()
     }
@@ -1680,11 +1689,10 @@ impl State {
                     true => lucidra_platform::reveal::open_default(&path),
                     false => lucidra_platform::reveal::show_in_folder(&path),
                 }),
-                |r| {
-                    if let Some(Err(e)) = r {
-                        eprintln!("lucidra: menu: {e}");
-                    }
-                    Message::Ctx(context::Msg::Close)
+                // (the menu closed at the pick: the result never touches a menu opened since)
+                move |r| {
+                    let r = r.unwrap_or(Err(lucidra_platform::reveal::Failure::Failed));
+                    Message::Ctx(context::Msg::Launched(open, r))
                 },
             )
         };
@@ -1705,7 +1713,7 @@ impl State {
             (Place::ViewerImage, Action::FullScreen) => self.viewer_msg(viewer::Msg::Fullscreen),
             (Place::ViewerImage, Action::Info) => self.viewer_msg(viewer::Msg::Info),
             (Place::ViewerImage | Place::ViewerError, Action::ShowInFolder) => {
-                self.viewer_msg(viewer::Msg::ShowInFolder)
+                file(self.viewer.current().cloned(), false)
             }
             (Place::ViewerImage, Action::OpenWith) => file(self.viewer.current().cloned(), true),
             // a library tile
@@ -1724,13 +1732,15 @@ impl State {
                 file(path, action == Action::OpenWith)
             }
             // a folder, a root
-            (Place::Folder { dir }, Action::Open) => self.library_msg(library::Msg::Select(dir)),
-            (Place::Folder { dir }, Action::ShowInFolder) => {
+            (Place::Folder { dir, .. }, Action::Open) => {
+                self.library_msg(library::Msg::Select(dir))
+            }
+            (Place::Folder { dir, .. }, Action::ShowInFolder) => {
                 // (a folder shows itself in its parent, selected)
                 let path = self.library.catalog.as_ref().and_then(|c| c.dir_path(dir));
                 file(path, false)
             }
-            (Place::Folder { dir }, Action::Rescan | Action::RemoveFolder) => {
+            (Place::Folder { dir, .. }, Action::Rescan | Action::RemoveFolder) => {
                 let root = self.library.catalog.as_ref().and_then(|c| {
                     let d = c.dirs.get(dir as usize)?;
                     c.roots.get(d.root as usize).map(|r| r.id)
@@ -1814,7 +1824,7 @@ impl State {
                     let (v, _) = context::replaced(&value, sel, &text);
                     set(v)
                 }
-                None => Message::Ctx(context::Msg::Close),
+                None => Message::Ctx(context::Msg::Nothing),
             }),
             Action::SelectAll => Task::batch([operation::focus(id), operation::select_all(id)]),
             _ => Task::none(),

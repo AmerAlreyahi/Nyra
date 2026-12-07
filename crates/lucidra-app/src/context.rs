@@ -36,8 +36,10 @@ pub enum Place {
     /// A library grid tile: the catalog's item, its id (a catalog that came in between finds it
     /// again) and the grid it is in (§3.4).
     Tile { item: u32, id: Id, from: From },
-    /// A folder's row in the Folders tree; a root's row when it has no parent (§3.6).
-    Folder { dir: u32 },
+    /// A folder's row in the Folders tree; a root's row when it has no parent (§3.6). `path` is
+    /// its identity (a catalog reload renumbers the folders; roots never nest, so a folder's
+    /// path names one folder), `dir` where it was last seen.
+    Folder { dir: u32, path: std::path::PathBuf },
     /// A row of the music queue (§3.8).
     QueueRow(usize),
     /// The floating player (the docked bar's successor, §3.9).
@@ -238,8 +240,8 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
         }
         Place::ViewerImage => {
             let vw = &state.viewer;
-            let actual = matches!(vw.view.mode, crate::viewer::zoom::Mode::Scale(_))
-                && vw.zoom().is_some_and(|z| (z - 1.0).abs() < 1e-3);
+            // (at 100 % already, fitted or set: a small photo fits at 100 %)
+            let actual = vw.zoom().is_some_and(|z| (z - 1.0).abs() < 1e-3);
             vec![
                 Row::when(ActualSize, !actual),
                 Row::when(Fit, vw.view.mode != crate::viewer::zoom::Mode::Fit),
@@ -279,7 +281,7 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             // INFO-LIB, TAG, RATE and RENAME land (owner 2026-12-07: hidden, not dimmed).
             rows
         }
-        Place::Folder { dir } => {
+        Place::Folder { dir, .. } => {
             let Some(cat) = state.library.catalog.as_ref() else {
                 return vec![];
             };
@@ -334,6 +336,49 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
     rows
 }
 
+impl Place {
+    /// A folder's place (`None`: no such folder in the catalog).
+    pub fn folder(cat: &lucidra_library::Catalog, dir: u32) -> Option<Place> {
+        Some(Place::Folder {
+            dir,
+            path: cat.dir_path(dir)?,
+        })
+    }
+
+    /// The place again after the catalog may have been reloaded: a tile by its item's id, a
+    /// folder by its path (their positions move while indexing). `None`: it is gone.
+    pub fn found(&self, state: &State) -> Option<Place> {
+        let cat = state.library.catalog.as_ref();
+        match self {
+            Place::Tile { item, id, from } => {
+                let cat = cat?;
+                let item = match cat.items.get(*item as usize) {
+                    Some(it) if it.id == *id => *item,
+                    _ => cat.items.iter().position(|it| it.id == *id)? as u32,
+                };
+                Some(Place::Tile {
+                    item,
+                    id: *id,
+                    from: *from,
+                })
+            }
+            Place::Folder { dir, path } => {
+                let cat = cat?;
+                let dir = match cat.dir_path(*dir) {
+                    Some(p) if p == *path => *dir,
+                    _ => (0..cat.dirs.len() as u32)
+                        .find(|&d| cat.dir_path(d).as_ref() == Some(path))?,
+                };
+                Some(Place::Folder {
+                    dir,
+                    path: path.clone(),
+                })
+            }
+            other => Some(other.clone()),
+        }
+    }
+}
+
 /// The place is still on screen (else its open menu closes).
 pub fn alive(place: &Place, state: &State) -> bool {
     use crate::app::Modal;
@@ -343,14 +388,8 @@ pub fn alive(place: &Place, state: &State) -> bool {
         Place::ViewerImage | Place::ViewerError => {
             state.viewer.shown && !state.video.covers() && state.modal == Modal::None
         }
-        Place::Tile { item, id, .. } => {
-            page && (state.library.catalog.as_ref())
-                .and_then(|c| c.items.get(*item as usize))
-                .is_some_and(|it| it.id == *id)
-        }
-        Place::Folder { dir } => {
-            page && (state.library.catalog.as_ref()).is_some_and(|c| c.dirs.len() > *dir as usize)
-        }
+        // (found again by `Place::found` first: here only whether the page shows)
+        Place::Tile { .. } | Place::Folder { .. } => page,
         Place::QueueRow(i) => state.modal == Modal::None && state.player.queue.get(*i).is_some(),
         Place::FloatPlayer => state.modal == Modal::None && state.float_shown().is_some(),
         Place::Sidebar(_) | Place::Text(Field::Search, _) => page,
@@ -460,6 +499,30 @@ pub struct Menu {
 }
 
 impl Menu {
+    /// Brings the menu up to date with `state` after an update: its place found again (a
+    /// catalog reload), its rows built anew (Pause turns Play when the film ends, Fit to window
+    /// dims after a zoom), the keyboard's row and the submenu kept where they still fit.
+    /// `false`: the place is gone or has no row left (the menu closes).
+    pub fn refresh(&mut self, state: &State) -> bool {
+        let Some(place) = self.place.found(state).filter(|p| alive(p, state)) else {
+            return false;
+        };
+        let rows = rows(&place, state);
+        if rows.is_empty() {
+            return false;
+        }
+        self.place = place;
+        if rows != self.rows {
+            self.focus = self.focus.map(|f| f.min(rows.len() - 1));
+            self.sub = self.sub.filter(|sub| {
+                rows.get(sub.parent)
+                    .is_some_and(|r| r.enabled && Sub::of(r.action) == Some(sub.sub))
+            });
+            self.rows = rows;
+        }
+        true
+    }
+
     pub fn new(place: Place, at: Point, rows: Vec<Row>, keyboard: bool) -> Menu {
         let focus = keyboard.then(|| first_live(&rows)).flatten();
         Menu {
@@ -599,6 +662,34 @@ pub enum Msg {
     Choose(Choice),
     Key(kit::Key),
     Close,
+    /// A launcher came back (Open with: `true`; Show in folder: `false`). The menu closed when
+    /// the row was picked: this never touches a menu open since.
+    Launched(bool, Result<(), lucidra_platform::reveal::Failure>),
+    /// The failure line's Dismiss.
+    DismissFailure,
+    /// Nothing to do (an empty clipboard on Paste).
+    Nothing,
+}
+
+/// A launch that failed, said in words (the line at the window's bottom until dismissed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Failed {
+    /// Open with (`true`) or Show in folder.
+    pub open: bool,
+    pub why: lucidra_platform::reveal::Failure,
+}
+
+impl Failed {
+    /// Its friendly words.
+    pub fn words(&self, s: &'static Strings) -> &'static str {
+        use lucidra_platform::reveal::Failure;
+        match (self.why, self.open) {
+            (Failure::NoLauncher, _) => s.m_err_no_launcher,
+            (Failure::NoApp, _) => s.m_err_no_app,
+            (Failure::Failed, true) => s.m_err_open,
+            (Failure::Failed, false) => s.m_err_folder,
+        }
+    }
 }
 
 impl Place {
@@ -911,7 +1002,11 @@ mod tests {
             "Show in folder",
             "Remove folder from library…",
         ];
-        let mut m = Menu::new(Place::Folder { dir: 0 }, Point::ORIGIN, rows, false);
+        let place = Place::Folder {
+            dir: 0,
+            path: "/p".into(),
+        };
+        let mut m = Menu::new(place, Point::ORIGIN, rows, false);
         let t0 = Instant::now();
         m.typed('r', t0, &labels);
         assert_eq!(m.focus, Some(1));

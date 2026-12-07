@@ -411,4 +411,9 @@ pub static AR: Strings = Strings {
     m_remove_body: "تبقى ملفاته على القرص. يتوقف Lucidra عن عرضها وينسى صورها المصغّرة.",
     m_remove: "إزالة",
     m_cancel: "إلغاء",
+    m_err_no_launcher: "تعذّر على Lucidra إيجاد أداة فتح الملفات في النظام.",
+    m_err_no_app: "لا يوجد تطبيق مُعدّ لفتح هذا النوع من الملفات.",
+    m_err_open: "تعذّر فتح الملف.",
+    m_err_folder: "تعذّر إظهار المجلد.",
+    m_dismiss: "إغلاق",
 };

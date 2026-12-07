@@ -97,7 +97,7 @@ strings! {
     // the floating player (docs/specs/floating-player.md)
     fp_expand, fp_collapse, fp_info, fp_file, fp_folder, fp_length, fp_format, fp_stop, fp_stopped, fp_resume,
     // right-click menus (docs/specs/context-menus-1.md; the vocabulary of flow 7 §1.2)
-    m_open, m_play, m_pause, m_previous, m_next, m_play_next, m_add_to_queue, m_speed, m_audio, m_subtitles, m_actual_size, m_fit, m_full_screen, m_show_folder, m_open_with, m_open_file, m_now_playing, m_info, m_remove_queue, m_rescan, m_remove_folder, m_add_folder, m_cut, m_copy, m_paste, m_select_all, m_remove_title, m_remove_body, m_remove, m_cancel,
+    m_open, m_play, m_pause, m_previous, m_next, m_play_next, m_add_to_queue, m_speed, m_audio, m_subtitles, m_actual_size, m_fit, m_full_screen, m_show_folder, m_open_with, m_open_file, m_now_playing, m_info, m_remove_queue, m_rescan, m_remove_folder, m_add_folder, m_cut, m_copy, m_paste, m_select_all, m_remove_title, m_remove_body, m_remove, m_cancel, m_err_no_launcher, m_err_no_app, m_err_open, m_err_folder, m_dismiss,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

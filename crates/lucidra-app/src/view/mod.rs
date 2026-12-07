@@ -80,7 +80,12 @@ pub fn view(state: &State) -> Element<'_, Message> {
         ]
         .into(),
         Modal::RemoveFolder(id) => stack![
-            modal::over(base, remove_folder(id, s), REMOVE_W, Message::CloseModal,),
+            modal::over(
+                base,
+                remove_folder(state, id, s),
+                REMOVE_W,
+                Message::CloseModal,
+            ),
             caption_layer(state, s)
         ]
         .into(),
@@ -91,18 +96,36 @@ pub fn view(state: &State) -> Element<'_, Message> {
         Some(menu) => stack![window, menu].into(),
         None => window,
     };
+    // a menu's launch that failed, in words, until dismissed (no timer)
+    let window = match context::failure(state, s) {
+        Some(line) => stack![window, line].into(),
+        None => window,
+    };
     frame(state, lucidra_kit::context_menu::root(window))
 }
 
 /// The confirm's width.
 const REMOVE_W: f32 = 420.0;
 
-/// "Remove folder from library…" asks first: its files stay on disk (flow 7 §3.6, AC-LIB-1).
-fn remove_folder<'a>(id: i64, s: &'static Strings) -> Element<'a, Message> {
+/// "Remove folder from library…" asks first, naming the folder (its path): its files stay on
+/// disk (flow 7 §3.6, AC-LIB-1).
+fn remove_folder<'a>(state: &'a State, id: i64, s: &'static Strings) -> Element<'a, Message> {
     use lucidra_kit::button::{self, Kind};
+    let path = (state.library.catalog.as_ref())
+        .and_then(|c| c.roots.iter().find(|r| r.id == id))
+        .map(|r| r.path.to_string_lossy().into_owned())
+        .unwrap_or_default();
     modal::pad(vec![
         modal::header(s.m_remove_title, None, Message::CloseModal),
-        text::sub(Role::ROW_DESC, s.m_remove_body).into(),
+        // (at the reading start, as the dialog's other words)
+        container(text::own(Role::NOTE, path))
+            .width(Fill)
+            .align_x(dir::start())
+            .into(),
+        container(text::sub(Role::ROW_DESC, s.m_remove_body))
+            .width(Fill)
+            .align_x(dir::start())
+            .into(),
         modal::buttons(vec![
             button::cancel(
                 button::label(s.m_cancel),
