@@ -2441,7 +2441,7 @@ fn empty_state_sheet() {
             )
         }),
     ];
-    sheet("empty_state", Size::new(480.0, 260.0), &rows);
+    sheet("empty_state", Size::new(480.0, 300.0), &rows);
 }
 
 /// Lucidra: the scrubber's rows (`scrubber`): rest, handle, dragged, focused, A-B, loading,

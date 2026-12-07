@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The brand proposals (`design/brand/README.md`): three accent options and three logos.
-//! Screens render with the owner's pick, accent A (Iris), which is now the kit's own default
-//! (`lucidra_kit::themes::accent`): the Iris themes below equal the kit's Daylight and Sapphire.
+//! Screens render with accent A (Iris), the owner's pick of 2026-12-06. The kit itself went back to
+//! OpenCircle's blues on 2026-12-07 (owner: Iris dropped, `lucidra_kit::themes::accent`), so the
+//! Iris themes below no longer equal the kit's Daylight and Sapphire.
 //! Ember and Lagoon stay for the brand sheet; this module shrinks to the logos once that goes.
 use iced::Color;
 use lucidra_kit::testing::ThemeId;

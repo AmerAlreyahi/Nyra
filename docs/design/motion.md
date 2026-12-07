@@ -1,6 +1,6 @@
 # Motion: soft and elegant
 
-Status: **draft for owner review** (2026-12-07). Owner: *"soft, elegant motion — nothing
+Status: **approved by the owner (2026-12-07), in the kit** (`crates/lucidra-kit/src/motion.rs`). Owner: *"soft, elegant motion — nothing
 aggressive or exaggerated."*
 
 This page is the source of truth for every transition in Lucidra. It replaces the motion table

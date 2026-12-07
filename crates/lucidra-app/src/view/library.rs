@@ -21,8 +21,21 @@ use crate::grid::{Grid, Kind as RowKind};
 use crate::i18n::{self, Strings};
 use crate::library::{self, Filter, From, Msg, Thumb, Which};
 
-/// The page's side padding (the title's, `view::content`'s).
-pub const PAD_X: f32 = 24.0;
+/// The page's side padding (the title's, `view::content`'s): polish 2026-12-07, 32 (was 24).
+pub const PAD_X: f32 = 32.0;
+/// The room above a page's title and between it and the page's first content (28 / 20).
+pub const PAD_TOP: f32 = 28.0;
+pub const HEAD_GAP: f32 = 20.0;
+
+/// A page head's padding inside the content card.
+pub fn head_pad() -> Padding {
+    Padding {
+        top: PAD_TOP,
+        right: PAD_X,
+        bottom: HEAD_GAP,
+        left: PAD_X,
+    }
+}
 /// The year rail's width at the grid's end.
 pub const RAIL_W: f32 = 44.0;
 /// Room kept for the floating scrollbar at the grid's end.
@@ -136,18 +149,14 @@ fn page<'a>(
     end: Option<Element<'a, Message>>,
     body: Element<'a, Message>,
 ) -> Element<'a, Message> {
+    // (the title takes the room the end control leaves and is cut with "…" before it)
     let head = dir::row([
-        text::text(Role::PAGE_HEAD, title).into(),
-        Space::new().width(Fill).into(),
+        text::line(Role::PAGE, title, c().text),
         end.unwrap_or_else(|| Space::new().into()),
     ])
+    .spacing(16)
     .align_y(Center)
-    .padding(Padding {
-        top: 18.0,
-        right: PAD_X,
-        bottom: 8.0,
-        left: PAD_X,
-    });
+    .padding(head_pad());
     column![head, body].width(Fill).height(Fill).into()
 }
 
@@ -557,7 +566,7 @@ fn rail<'a>(
                     }),
                 )
                 .padding([1.0, 2.0])
-                .style(|_| container::Style::default().background(c().bg)),
+                .style(|_| container::Style::default().background(c().widget)),
             )
             .center_x(RAIL_W)
             .height(18),

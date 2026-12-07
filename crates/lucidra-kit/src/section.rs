@@ -6,7 +6,7 @@ use iced::{Border, Element, Fill};
 
 use super::divider::divider;
 use super::text::muted;
-use super::themes::c;
+use super::themes::raised;
 use super::tokens::{Role, settings};
 
 /// `rows` (built by the closure: its `setting_row`s draw no rule of their own) under `label` (`None`: no label); `after` sits at the label's end ("See how it works").
@@ -43,10 +43,8 @@ pub fn section<'a, Message: 'a>(
         .padding(settings::SECTION_PAD)
         .width(Fill)
         .style(|_| container::Style {
-            border: Border::default()
-                .rounded(settings::SECTION_RADIUS)
-                .width(1)
-                .color(c().divider),
+            background: Some(raised().into()),
+            border: Border::default().rounded(settings::SECTION_RADIUS),
             ..container::Style::default()
         })
         .into()

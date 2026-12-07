@@ -49,6 +49,44 @@ pub fn hint<'a, Message: 'a>(
         .into()
 }
 
+/// Controls everyone knows by their glyph alone (design spec §1.4, owner 2026-12-07): close ×,
+/// back / forward, play / pause, previous / next, zoom ±. They get no visible tooltip, not even
+/// one with a shortcut: their name stays their accessible name (`tip`).
+// ponytail: decided by the glyph alone; a control that shows a familiar glyph for an unusual
+// action would need its own flag on `Action`.
+pub fn familiar(icon: super::icon::Icon) -> bool {
+    use super::icon::Icon::*;
+    matches!(
+        icon,
+        Close
+            | Back
+            | Forward
+            | ChevronLeft
+            | ChevronRight
+            | Play
+            | Pause
+            | SkipBack
+            | SkipForward
+            | ZoomIn
+            | ZoomOut
+    )
+}
+
+/// `hint` for a control showing `icon`: none visible when the glyph is `familiar`, only its
+/// accessible name.
+pub fn hint_for<'a, Message: 'a>(
+    icon: super::icon::Icon,
+    content: impl Into<Element<'a, Message>>,
+    label: &'a str,
+    why: Why<'a>,
+    side: Position,
+) -> Element<'a, Message> {
+    match familiar(icon) {
+        true => tip(content, label, side),
+        false => hint(content, label, why, side),
+    }
+}
+
 /// `content` whose text is cut short, with `full` (the whole text) as the
 /// visible tooltip above it: a `Why::Cut` for a row whose text isn't a
 /// control name of its own (a list's options).
@@ -83,6 +121,47 @@ mod tests {
     use super::*;
     use crate::testing::shot;
     use iced::{Point, Size, mouse};
+
+    /// AC-POLISH-11: familiar controls (close, back / forward, play / pause, previous / next,
+    /// zoom ±) show no tooltip, not even a shortcut one, but keep their accessible name; other
+    /// icon-only controls still show theirs.
+    #[test]
+    fn ac_polish_11_familiar_controls_show_no_tooltip() {
+        use crate::icon::Icon;
+        use crate::icon_button::{State, icon_button};
+        SHOWN.with(|s| s.borrow_mut().clear());
+        TIPS.with(|t| t.borrow_mut().clear());
+        for icon in [
+            Icon::Close,
+            Icon::Back,
+            Icon::Forward,
+            Icon::ChevronLeft,
+            Icon::ChevronRight,
+            Icon::Play,
+            Icon::Pause,
+            Icon::SkipBack,
+            Icon::SkipForward,
+            Icon::ZoomIn,
+            Icon::ZoomOut,
+        ] {
+            assert!(familiar(icon), "{icon:?}");
+            let b = icon_button(icon.glyph(), State::default(), Some(()));
+            let _: Element<'_, ()> = hint_for(icon, b, "name", Why::Keys("Esc"), Position::Top);
+        }
+        assert!(
+            tests_support::shown().is_empty(),
+            "{:?}",
+            tests_support::shown()
+        );
+        assert_eq!(TIPS.with(|t| t.borrow().len()), 11, "their names stay");
+        for icon in [Icon::Settings, Icon::Info, Icon::PanelLeft, Icon::Copy] {
+            assert!(!familiar(icon), "{icon:?}");
+        }
+        let b = icon_button(Icon::Info.glyph(), State::default(), Some(()));
+        let _: Element<'_, ()> = hint_for(Icon::Info, b, "Info", Why::Keys("I"), Position::Top);
+        assert_eq!(tests_support::shown(), ["Info · I"]);
+        SHOWN.with(|s| s.borrow_mut().clear());
+    }
 
     /// A control at the window's left edge: its tooltip stays `EDGE` inside
     /// the window (the drawer's back button, gate 0.1.2 bug 10).

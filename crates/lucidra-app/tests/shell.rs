@@ -105,6 +105,54 @@ fn timeline() {
     check("timeline", &[1.0, 2.0], |_| {});
 }
 
+/// Midnight OLED (polish 2026-12-07): the one dark theme whose cards keep a faint 7 % edge (its
+/// tones alone are 1.05:1), on the near-black window; English, at 1x. Files:
+/// `shell-<name>-midnight-ltr@1x.png`.
+fn check_midnight(name: &str, prepare: impl Fn(&mut State)) {
+    if !testing::goldens_comparable() {
+        return;
+    }
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.settings.appearance.dark_theme = "midnight".into();
+    prepare(&mut s);
+    let theme = &lucidra_kit::themes::MIDNIGHT;
+    let (w, h, px) = testing::render_rgba_in(
+        || lucidra_app::view::view(&s),
+        SIZE,
+        1.0,
+        theme,
+        Direction::Ltr,
+    );
+    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+    let path = file(&format!("shell-{name}-midnight-ltr@1x"));
+    if std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some() {
+        testing::write_png(&path, w, h, &px).unwrap();
+        return;
+    }
+    let bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("{}: no golden", path.display()));
+    let (gw, gh, golden) = testing::decode_png(&bytes).unwrap();
+    assert_eq!((gw, gh), (w, h), "{}", path.display());
+    let off = (px.chunks(4).zip(golden.chunks(4)))
+        .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 24))
+        .count();
+    assert!(
+        off * 1000 <= (w * h) as usize,
+        "{}: {off} pixels differ",
+        path.display()
+    );
+}
+
+#[test]
+fn midnight_oled() {
+    check_midnight("timeline", |_| {});
+    check_midnight("settings-appearance", |s| {
+        let _ = s.update(Message::OpenSettings);
+    });
+    check_midnight("shortcuts", |s| {
+        let _ = s.update(Message::ToggleShortcuts);
+    });
+}
+
 #[test]
 fn sidebar_collapsed() {
     check("collapsed", &[1.0], |s| {
@@ -390,4 +438,30 @@ fn ac_audio_10_libmpv_missing_card() {
             )))));
         },
     );
+}
+
+/// AC-POLISH-9: one dim behind every dialog in all 12 themes, black 55 % (the Settings frame and
+/// the kit's dialogs alike); a dark theme's dialog card keeps a white 10 % edge, a light one none.
+#[test]
+fn ac_polish_9_one_dim_for_every_dialog_and_theme() {
+    use lucidra_kit::themes::{self, THEMES};
+    let black = iced::Color::from_rgba(0.0, 0.0, 0.0, 0.55);
+    assert_eq!(lucidra_kit::tokens::fixed::MODAL_DIM, black);
+    for t in THEMES {
+        themes::set(t);
+        assert_eq!(lucidra_app::view::scrim(), black, "{}", t.id);
+        let edge = themes::dialog_edge();
+        assert_eq!(edge.is_some(), !t.light, "{}", t.id);
+        if let Some(e) = edge {
+            assert_eq!(e, iced::Color::from_rgba(1.0, 1.0, 1.0, 0.10));
+        }
+        let card = lucidra_kit::modal::card_style(12.0);
+        assert_eq!(
+            card.border.width,
+            if t.light { 0.0 } else { 1.0 },
+            "{}",
+            t.id
+        );
+    }
+    themes::set(&themes::SAPPHIRE);
 }

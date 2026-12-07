@@ -91,6 +91,90 @@ pub fn canvas() -> Color {
     }
 }
 
+/// Surfaces separate by tone, not by outlines (polish, owner-approved 2026-12-07; proposal §3.2):
+/// the window (gutters and title bar) is the darker tone, the floating cards are `widget`.
+pub mod tone {
+    /// Below this contrast between the window and a card the tones alone do not part them
+    /// (Midnight OLED: 1.05:1), so the card keeps a faint edge (`CARD_EDGE`).
+    pub const PARTS: f32 = 1.08;
+    /// The faint edge of a card whose tone does not part it from the window: white 7 %.
+    pub const CARD_EDGE: f32 = 0.07;
+    /// A box raised inside a card (a Settings section): white 3 % on dark themes, `#0f172a`
+    /// 2.5 % on light ones; no border.
+    pub const RAISED_DARK: f32 = 0.03;
+    pub const RAISED_LIGHT: f32 = 0.025;
+    /// A dialog's outer frame on a dark theme: a white 10 % edge (a dimmed dark app and a dark
+    /// card are only ~1.2:1 apart). Light themes: none (a white card on the dimmed app, 5:1).
+    pub const DIALOG_EDGE: f32 = 0.10;
+}
+
+/// The window's own tone, behind the floating cards: `track` on dark themes, `sidebar` on light
+/// ones (Daylight `#eaeef4`).
+pub fn window() -> Color {
+    let t = current();
+    match t.light {
+        true => t.c.sidebar,
+        false => t.c.track,
+    }
+}
+
+/// A floating card's edge: none where its tone parts it from the window, else white 7 %
+/// (Midnight OLED only).
+pub fn card_edge() -> Option<Color> {
+    (contrast(window(), c().widget) < tone::PARTS)
+        .then(|| Color::from_rgba(1.0, 1.0, 1.0, tone::CARD_EDGE))
+}
+
+/// The fill of a box raised inside a card (`tone::RAISED_*`).
+pub fn raised() -> Color {
+    match current().light {
+        true => Color::from_rgba8(0x0f, 0x17, 0x2a, tone::RAISED_LIGHT),
+        false => Color::from_rgba(1.0, 1.0, 1.0, tone::RAISED_DARK),
+    }
+}
+
+/// The open row's soft tint (polish 2026-12-07, proposal §3.4): the accent at 16 % on dark
+/// themes, 10 % on light ones (Sapphire `#16385b` on its card, Daylight `#e9effd`), with the
+/// 3 x 16 accent bar at the row's start (`sidebar::bar`). Not a heavy fill.
+pub fn selected() -> Color {
+    let alpha = match current().light {
+        true => SELECTED_LIGHT,
+        false => SELECTED_DARK,
+    };
+    Color {
+        a: alpha,
+        ..c().accent
+    }
+}
+
+/// `selected`'s alpha on dark and light themes.
+pub const SELECTED_DARK: f32 = 0.16;
+pub const SELECTED_LIGHT: f32 = 0.10;
+
+/// A nav row's label while it is not the open page: the text at 80 % (polish 2026-12-07, proposal
+/// §3.3: 9.9-12:1; `text_sub` stays for counts, group headings and secondary text, so the
+/// headings are quieter than the rows).
+pub fn nav_ink() -> Color {
+    Color {
+        a: 0.80,
+        ..c().text
+    }
+}
+
+/// A filled field's fill (the title bar's search, polish 2026-12-07): white 7 % on dark themes,
+/// `#0f172a` 5 % on light ones.
+pub fn field_fill() -> Color {
+    match current().light {
+        true => Color::from_rgba8(0x0f, 0x17, 0x2a, 0.05),
+        false => Color::from_rgba(1.0, 1.0, 1.0, 0.07),
+    }
+}
+
+/// A dialog frame's edge: white 10 % on dark themes, none on light ones.
+pub fn dialog_edge() -> Option<Color> {
+    (!current().light).then(|| Color::from_rgba(1.0, 1.0, 1.0, tone::DIALOG_EDGE))
+}
+
 /// The text on a `fill` (an Accent button's): the kit's dark `ON_ACCENT`, or
 /// white where that reads under 4.5:1 (Daylight's blue: 3.9:1 dark, 5.2:1
 /// white).
@@ -134,14 +218,15 @@ pub fn resolve(mode: Mode, dark: &str, light: &str, os_dark: bool) -> &'static T
         .unwrap_or(fallback)
 }
 
-/// Lucidra's accent, Iris (owner pick, `design/brand/README.md` option A): ONE token per theme
-/// kind, so a later change of accent is a change here. Daylight's (light) and Sapphire's (dark)
-/// accent, `accent_soft` and light `card_ring` are all derived from these.
+/// Daylight's and Sapphire's accent: OpenCircle's own blues again (owner, 2026-12-07: Iris dropped;
+/// the values before commit a3d5f6f). ONE token per theme kind, so a later change of accent is a
+/// change here: Daylight's (light) and Sapphire's (dark) accent, `accent_soft` and light
+/// `card_ring` are all derived from these, as OpenCircle derived them (12 % / 18 % / 18 %).
 pub mod accent {
-    /// Daylight: `#6a3fe0` (white text on it: 6.2:1).
-    pub const LIGHT: (u8, u8, u8) = (0x6a, 0x3f, 0xe0);
-    /// Sapphire: `#b197ff` (`ON_ACCENT` text on it: 8.4:1).
-    pub const DARK: (u8, u8, u8) = (0xb1, 0x97, 0xff);
+    /// Daylight: `#2563eb` (white text on it: 5.2:1; on the white card: 5.2:1).
+    pub const LIGHT: (u8, u8, u8) = (0x25, 0x63, 0xeb);
+    /// Sapphire: `#38bdf8` (`ON_ACCENT` text on it: 9.4:1; on the `widget` card: 7.6:1).
+    pub const DARK: (u8, u8, u8) = (0x38, 0xbd, 0xf8);
     /// `accent_soft`'s alpha on a light and a dark theme, and a light theme's card ring.
     pub const SOFT_LIGHT: f32 = 0.12;
     pub const SOFT_DARK: f32 = 0.18;
@@ -637,6 +722,29 @@ mod tests {
             assert_eq!(super::canvas(), want, "{}", t.id);
             assert_eq!(super::canvas().a, 1.0, "{}: opaque", t.id);
         }
+        super::set(&super::SAPPHIRE);
+    }
+
+    /// AC-POLISH-3: surfaces part by tone. Dark themes: the window is `track`, cards `widget`, no
+    /// edge (Midnight OLED alone keeps a white 7 % edge: its tones are 1.05:1); light themes: the
+    /// window is `sidebar` (Daylight #eaeef4), cards white, no edge. Every card parts from its
+    /// window by tone or by that edge.
+    #[test]
+    fn ac_polish_3_cards_part_from_the_window_by_tone() {
+        use super::{card_edge, contrast, window};
+        for t in super::THEMES {
+            super::set(t);
+            let want = if t.light { t.c.sidebar } else { t.c.track };
+            assert_eq!(window(), want, "{}", t.id);
+            let edged = card_edge().is_some();
+            assert_eq!(edged, t.id == "midnight", "{}: edge", t.id);
+            assert!(edged || contrast(window(), t.c.widget) >= super::tone::PARTS);
+        }
+        super::set(&super::DAYLIGHT);
+        assert_eq!(window(), Color::from_rgb8(0xea, 0xee, 0xf4));
+        assert_eq!(super::c().widget, Color::WHITE);
+        super::set(&super::MIDNIGHT);
+        assert_eq!(card_edge(), Some(Color::from_rgba(1.0, 1.0, 1.0, 0.07)));
         super::set(&super::SAPPHIRE);
     }
 

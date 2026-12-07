@@ -22,17 +22,17 @@ use lucidra_kit::icon::Icon;
 use lucidra_kit::icon_button;
 use lucidra_kit::sidebar::{self, Group as SideGroup, Item, Sidebar, Storage as Meter};
 use lucidra_kit::text;
-use lucidra_kit::themes::c;
+use lucidra_kit::themes::{self, c};
 use lucidra_kit::tokens::{Role, settings::CARD_RADIUS, settings::GUTTER, settings::HEADER};
 use lucidra_kit::tooltip::{Why, hint};
-use lucidra_kit::{dir, field, focus, header, logo, modal};
+use lucidra_kit::{dir, field, floating_card, focus, header, logo, modal};
 
 use crate::app::{Group, Message, Modal, SEARCH_ID, State};
 use crate::i18n::{self, Strings};
-use crate::route::{Arrives, Route};
+use crate::route::{Route, Soon};
 
-/// The search field at its widest (spec §10.1).
-const SEARCH_W: f32 = lucidra_kit::tokens::settings::SEARCH_W;
+/// The search field at its widest: 480 (polish 2026-12-07, proposal §3.3; was 560).
+pub const SEARCH_W: f32 = 480.0;
 
 /// The whole window.
 pub fn view(state: &State) -> Element<'_, Message> {
@@ -104,7 +104,7 @@ fn frame<'a>(state: &'a State, window: Element<'a, Message>) -> Element<'a, Mess
         .height(Fill)
         .padding(if maximised { 0.0 } else { RIM })
         .style(move |_| container::Style {
-            background: Some(c().sidebar.into()),
+            background: Some(themes::window().into()),
             border: match maximised {
                 true => Border::default(),
                 false => Border::default()
@@ -161,26 +161,15 @@ fn drag_space<'a>(bar: impl Into<Element<'a, Message>>) -> Element<'a, Message> 
         .into()
 }
 
-/// `base` darkened to almost nothing behind the Settings frame (ADR 0007: ~93 %, no media readable
-/// through it), the frame over it; a press on the dim closes, as `modal::over_sized`.
+/// `base` dimmed behind the Settings frame, the frame over it; a press on the dim closes, as
+/// `modal::over_sized`. The dim is the kit's one rule for every dialog and theme (`scrim`).
 fn over_dimmed<'a>(
     base: Element<'a, Message>,
     dialog: Element<'a, Message>,
     close: Message,
 ) -> Element<'a, Message> {
     use iced::widget::{mouse_area, stack};
-    // the pane's own colour, deepened: dark themes nearly black, light ones a grey of the pane
-    let pane = c().sidebar;
-    let (shade, alpha) = match lucidra_kit::themes::current().light {
-        true => (0.89, 0.94),
-        false => (0.5, 0.93),
-    };
-    let scrim = iced::Color {
-        r: pane.r * shade,
-        g: pane.g * shade,
-        b: pane.b * shade,
-        a: alpha,
-    };
+    let scrim = scrim();
     let dim = mouse_area(
         container(Space::new())
             .width(Fill)
@@ -191,12 +180,19 @@ fn over_dimmed<'a>(
     stack![base, dim, dialog].into()
 }
 
-/// The window's calm pane (`sidebar`), the colour the cards float on.
+/// The dim behind a dialog: black 55 % in every theme, the same token as the kit's dialogs
+/// (`fixed::MODAL_DIM`; polish 2026-12-07, it was the pane's colour at 93-94 %: light themes hid
+/// the app, dark ones showed it).
+pub fn scrim() -> iced::Color {
+    lucidra_kit::tokens::fixed::MODAL_DIM
+}
+
+/// The window's own tone (`themes::window`: `track` dark, `sidebar` light), the cards float on it.
 fn pane<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(content)
         .width(Fill)
         .height(Fill)
-        .style(|_| container::Style::default().background(c().sidebar))
+        .style(|_| container::Style::default().background(themes::window()))
         .into()
 }
 
@@ -222,7 +218,7 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         forward_keys,
         state.history.can_forward().then_some(Message::Forward),
     );
-    let search = field::search(s.search_placeholder, &state.search)
+    let search = field::search_pill(s.search_placeholder, &state.search)
         .id(SEARCH_ID)
         .on_input(Message::Search)
         .width(Fill);
@@ -296,15 +292,21 @@ fn nav_button<'a>(
     on: Option<Message>,
 ) -> Element<'a, Message> {
     let b = icon_button::icon_button(glyph.glyph(), icon_button::State::default(), on);
-    hint(b, label, Why::Keys(keys), tooltip_below())
+    // (back and forward: familiar, no tooltip; Alt+arrows still work)
+    lucidra_kit::tooltip::hint_for(glyph, b, label, Why::Keys(keys), tooltip_below())
 }
+
+/// The room between the title bar and the two cards: the search field (36 high, centred in the
+/// 48 px bar, so 6 px above the bar's bottom) then 10 more = 16 px from the field to the cards
+/// (owner 2026-12-07: more gap under the search; the proposal's 4/8 px rhythm).
+pub const BODY_TOP: f32 = 10.0;
 
 /// The sidebar and the content card, side by side (the sidebar at the start: right in RTL).
 fn body<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     dir::row([nav(state, s), content(state, s)])
         .spacing(GUTTER)
         .padding(Padding {
-            top: 0.0,
+            top: BODY_TOP,
             right: GUTTER,
             bottom: GUTTER,
             left: GUTTER,
@@ -439,24 +441,24 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         };
         return card(page);
     }
-    let headline = match route.arrives() {
-        Arrives::Library => s.arrives_library,
-        Arrives::Player => s.arrives_player,
-        Arrives::Organise => s.arrives_organise,
+    // (honest copy for a page not built yet: what it will do, never "app shell" talk)
+    let (headline, body) = match route.soon() {
+        Soon::Albums => (s.soon_albums, s.soon_albums_d),
+        Soon::Favorites => (s.soon_favorites, s.soon_favorites_d),
+        Soon::Smart => (s.soon_smart, s.soon_smart_d),
+        Soon::Videos => (s.soon_videos, s.soon_videos_d),
+        Soon::Duplicates => (s.soon_duplicates, s.soon_duplicates_d),
+        Soon::Wallpapers => (s.soon_wallpapers, s.soon_wallpapers_d),
+        Soon::Storage => (s.soon_storage, s.soon_storage_d),
+        Soon::Trash => (s.soon_trash, s.soon_trash_d),
     };
-    let title = container(text::text(Role::PAGE_HEAD, route.title(s)))
+    let title = container(text::line(Role::PAGE, route.title(s), c().text))
         .width(Fill)
-        .align_x(dir::start())
-        .padding(Padding {
-            top: 18.0,
-            right: 24.0,
-            bottom: 8.0,
-            left: 24.0,
-        });
+        .padding(library::head_pad());
     let empty = empty_state::placed(empty_state::empty_state(EmptyState {
         glyph: route.icon(),
         headline,
-        body: s.placeholder_body,
+        body,
         primary: None,
         secondary: None,
         keys: &[],
@@ -469,18 +471,12 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     card(page)
 }
 
-/// The content card (the page on `bg`, rounded, its rim).
+/// The content card: `widget`, as the sidebar card (polish 2026-12-07: it was the window's own
+/// `bg`, parted only by a rim), its edge only where the tones are too close (OLED).
 fn card<'a>(page: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(page)
         .width(Fill)
         .height(Fill)
-        .style(|_| container::Style {
-            background: Some(c().bg.into()),
-            border: Border::default()
-                .rounded(CARD_RADIUS)
-                .width(1)
-                .color(c().rim),
-            ..container::Style::default()
-        })
+        .style(|_| floating_card::card_style(CARD_RADIUS))
         .into()
 }

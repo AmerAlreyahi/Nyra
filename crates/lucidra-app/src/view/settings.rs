@@ -27,7 +27,7 @@ use lucidra_kit::text::{self, sub};
 use lucidra_kit::theme_preview::mini_window;
 use lucidra_kit::themes::{self, THEMES, Theme, c, on};
 use lucidra_kit::tokens::Role;
-use lucidra_kit::tooltip::{Why, hint};
+use lucidra_kit::tooltip::Why;
 use lucidra_kit::{dir, empty_state, focus};
 
 use crate::app::{Message, SETTINGS_PAGE_ID, SETTINGS_SEARCH_ID, SettingsPage, State};
@@ -59,9 +59,15 @@ const HIT_LINES: usize = 2;
 const HIT_TEXT_W: f32 = NAV_W - 2.0 * NAV_PAD - 2.0 * HIT_PAD_X - TILE - HIT_GAP;
 /// The page's side padding and a section's room above and below (a section's own 8 px
 /// highlight padding inside it).
-const PAGE_X: f32 = 40.0;
+const PAGE_X: f32 = 36.0;
 const MARK_PAD: f32 = 8.0;
 const SECTION_Y: f32 = 32.0;
+/// A section's raised box: its padding (+ the mark's 8 = 20 to the text), corners, the gap
+/// between boxes and the room between the page's head and the first box.
+const BOX_PAD: f32 = 12.0;
+const BOX_RADIUS: f32 = 16.0;
+const BOX_GAP: f32 = 16.0;
+const BOX_TOP: f32 = 24.0;
 /// The theme cards' columns and preview heights, the gap between cards.
 const MODE_COLUMNS: usize = 3;
 const THEME_COLUMNS: usize = 5;
@@ -80,9 +86,10 @@ const fn role(size: f32, weight: Weight) -> Role {
 /// The design's type (`.an`, `.pg h1`, `.lead`, `.sec h2`, `.sd`, `.op`, `.lr`, the results).
 const DIALOG_TITLE: Role = role(16.0, Weight::Semibold);
 const NAV: Role = role(14.0, Weight::Normal);
-const NAV_ON: Role = role(14.0, Weight::Medium);
-const GROUP: Role = role(11.0, Weight::Semibold);
-const PAGE_TITLE: Role = role(22.0, Weight::Semibold);
+const NAV_ON: Role = role(14.0, Weight::Semibold);
+const GROUP: Role = role(11.0, Weight::Medium);
+/// Polish 2026-12-07 (proposal §3.3): the Settings page head 24 / 600 over a 14 px line.
+const PAGE_TITLE: Role = role(24.0, Weight::Semibold);
 const LEAD: Role = role(14.0, Weight::Normal);
 const H2: Role = role(15.0, Weight::Semibold);
 const DESC: Role = role(13.0, Weight::Normal);
@@ -140,19 +147,28 @@ fn lead_of(page: SettingsPage, s: &'static Strings) -> &'static str {
     }
 }
 
-/// The page list's colour for a page that is not open (`--nav`: a little softer than the text).
+/// The page list's colour for a page that is not open: the text at 80 %, as the library's sidebar
+/// (`themes::nav_ink`, polish 2026-12-07).
 fn nav_ink() -> Color {
-    Color {
-        a: 0.85,
-        ..c().text
-    }
+    themes::nav_ink()
 }
 
-/// A card's look: `fill`, the 1 px rim, `radius`.
-fn card(fill: Color, radius: f32) -> container::Style {
+/// A card in the frame: `widget`, no edge (polish 2026-12-07: cards part by tone; the OLED edge
+/// as every floating card, `themes::card_edge`).
+fn card(radius: f32) -> container::Style {
+    lucidra_kit::floating_card::card_style(radius)
+}
+
+/// The frame: the window's tone, and on dark themes its white 10 % edge (`themes::dialog_edge`;
+/// a dimmed dark app and a dark frame are only ~1.2:1 apart).
+fn frame_style() -> container::Style {
+    let border = Border::default().rounded(FRAME_RADIUS);
     container::Style {
-        background: Some(fill.into()),
-        border: Border::default().rounded(radius).width(1).color(c().rim),
+        background: Some(themes::window().into()),
+        border: match themes::dialog_edge() {
+            Some(edge) => border.width(1).color(edge),
+            None => border,
+        },
         ..container::Style::default()
     }
 }
@@ -168,7 +184,7 @@ pub fn view<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> El
         .height(Fill)
         .max_width(FRAME.0)
         .max_height(FRAME.1)
-        .style(|_| card(c().sidebar, FRAME_RADIUS));
+        .style(|_| frame_style());
     // (only the frame takes presses: one on the dim round it closes the dialog)
     container(opaque(frame)).padding(MARGIN).center(Fill).into()
 }
@@ -204,7 +220,7 @@ fn nav<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element
         .width(NAV_W)
         .height(Fill)
         .padding(NAV_PAD)
-        .style(|_| card(c().widget, CARD_RADIUS))
+        .style(|_| card(CARD_RADIUS))
         .into()
 }
 
@@ -221,7 +237,7 @@ fn group_head<'a>(label: &str) -> Element<'a, Message> {
 
 /// The grouped page list.
 fn pages<'a>(page: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
-    let mut list = column![];
+    let mut list = column![].spacing(2);
     for (i, (label, pages)) in groups(s).into_iter().enumerate() {
         list = list.push(group_head(label));
         for p in pages {
@@ -252,31 +268,46 @@ fn nav_item<'a>(
         icon::icon(glyph, 18.0)
             .color(if active { c().accent } else { c().text_sub })
             .into(),
-        container(
-            text::text(if active { NAV_ON } else { NAV }, label).color(match active {
+        // (cut with "…" before the tail or the card's edge)
+        text::line(
+            if active { NAV_ON } else { NAV },
+            label,
+            match active {
                 true => c().text,
                 false => nav_ink(),
-            }),
-        )
-        .width(Fill)
-        .align_x(dir::start())
-        .into(),
+            },
+        ),
     ];
     if let Some(tail) = tail {
         parts.push(text::own(SMALL, tail).color(c().text_sub).into());
     }
-    let line = container(dir::row(parts).spacing(10).align_y(Center))
-        .height(34)
-        .align_y(Center);
+    // (the open page: the soft tint and the 3 x 16 bar at the row's start, as the sidebar)
+    let lead = container(lucidra_kit::sidebar::bar(active))
+        .width(8)
+        .align_x(dir::start());
+    let line = container(
+        dir::row([
+            lead.into(),
+            dir::row(parts).spacing(10).align_y(Center).into(),
+        ])
+        .align_y(Center),
+    )
+    .height(36)
+    .align_y(Center);
     focus::press(
         button(line)
             .width(Fill)
-            .padding([0.0, 10.0])
+            .padding(dir::pad(Padding {
+                top: 0.0,
+                right: 10.0,
+                bottom: 0.0,
+                left: 2.0,
+            }))
             .style(move |_, status| {
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
                     background: match (active, hot) {
-                        (true, _) => Some(c().accent_soft.into()),
+                        (true, _) => Some(themes::selected().into()),
                         (false, true) => Some(c().hover.into()),
                         _ => None,
                     },
@@ -332,7 +363,8 @@ fn search_field<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
                 ..container::Style::default()
             })
             .into(),
-        false => hint(
+        false => lucidra_kit::tooltip::hint_for(
+            Icon::Close,
             focus::press(
                 button(icon::icon(Icon::Close, 16.0).color(c().text_sub))
                     .padding(0)
@@ -354,14 +386,17 @@ fn search_field<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
     .width(Fill)
     .padding([0.0, 12.0])
     .align_y(Center)
-    .style(move |_| container::Style {
-        background: Some(c().bg.into()),
-        border: Border::default().rounded(12).width(1).color(if typed {
-            c().accent
-        } else {
-            c().rim
-        }),
-        ..container::Style::default()
+    // (filled, no border, as the title bar's search; the accent edge while results show)
+    .style(move |_| {
+        let border = Border::default().rounded(lucidra_kit::field::PILL_RADIUS);
+        container::Style {
+            background: Some(lucidra_kit::field::pill_fill().into()),
+            border: match typed {
+                true => border.width(1).color(c().accent),
+                false => border,
+            },
+            ..container::Style::default()
+        }
     })
     .into()
 }
@@ -530,7 +565,8 @@ fn body<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Elemen
     };
     let page_body = column![head, parted(sections)].padding(Padding::ZERO.bottom(SECTION_Y));
     let scrolled = scroll(page_body).id(SETTINGS_PAGE_ID).height(Fill);
-    let close = hint(
+    let close = lucidra_kit::tooltip::hint_for(
+        Icon::Close,
         icon_button::icon_button(
             Icon::Close.glyph(),
             icon_button::State::default(),
@@ -544,22 +580,34 @@ fn body<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Elemen
     container(stack![scrolled, close].width(Fill).height(Fill))
         .width(Fill)
         .height(Fill)
-        .style(|_| card(c().bg, CARD_RADIUS))
+        .style(|_| card(CARD_RADIUS))
         .into()
 }
 
-/// The page's sections, each with its room above and below, one hairline between them.
+/// The page's sections, each in its own raised box (polish 2026-12-07, `PolishSettings-*.dc.html`:
+/// white 3 % / navy 2.5 %, no border, `BOX_RADIUS`), `BOX_GAP` apart; the text sits `BOX_PAD` + the
+/// mark's 8 px in from the box's edge.
 fn parted<'a>(sections: Vec<Element<'a, Message>>) -> Element<'a, Message> {
-    let x = PAGE_X - MARK_PAD;
-    let y = SECTION_Y - MARK_PAD;
-    let mut out = column![];
-    for (i, section) in sections.into_iter().enumerate() {
-        if i > 0 {
-            out = out.push(container(hairline()).padding([0.0, PAGE_X]));
-        }
-        out = out.push(container(section).width(Fill).padding([y, x]));
-    }
-    out.into()
+    let boxes = sections.into_iter().map(|section| {
+        container(section)
+            .width(Fill)
+            .padding(BOX_PAD)
+            .style(|_| container::Style {
+                background: Some(themes::raised().into()),
+                border: Border::default().rounded(BOX_RADIUS),
+                ..container::Style::default()
+            })
+            .into()
+    });
+    column(boxes)
+        .spacing(BOX_GAP)
+        .padding(Padding {
+            top: BOX_TOP,
+            right: PAGE_X,
+            bottom: 0.0,
+            left: PAGE_X,
+        })
+        .into()
 }
 
 /// Wrapped lines at the reading start (right to left: at the right edge, each line in its own

@@ -77,6 +77,17 @@ pub mod wrap;
 #[cfg(feature = "testing")]
 pub mod testing;
 
+/// The GPU renderer blends translucent colours in sRGB, as the design, the tiny-skia goldens and
+/// OpenCircle do: iced's `web-colors` feature is on (kit `Cargo.toml`; ADR 0001 amendment
+/// 2026-12-07). Without it wgpu blends in linear light and every token with alpha draws 2.5-3x
+/// too strong on dark surfaces (`docs/design/research/2026-12-07-why-ms-photos-looks-better.md`
+/// §2.1). The CPU goldens cannot see this, so the build itself refuses to go on without it.
+pub const SRGB_BLENDING: bool = !iced::advanced::graphics::color::GAMMA_CORRECTION;
+const _: () = assert!(
+    SRGB_BLENDING,
+    "iced's `web-colors` feature is off: translucent colours would blend in linear light"
+);
+
 #[cfg(test)]
 mod tests {
     use super::themes::{self, Colours, DAYLIGHT, Mode, SAPPHIRE, THEMES};
@@ -104,6 +115,14 @@ mod tests {
             ("card_selected", c.card_selected),
             ("keycap", c.keycap),
         ]
+    }
+
+    /// AC-POLISH-1: the GPU renderer blends translucent colours in sRGB (`web-colors` on), as the
+    /// goldens and the design; the build also refuses to compile without it (`SRGB_BLENDING`).
+    #[test]
+    fn ac_polish_1_gpu_blends_in_srgb() {
+        const { assert!(super::SRGB_BLENDING) };
+        const { assert!(!iced::advanced::graphics::color::GAMMA_CORRECTION) };
     }
 
     /// An Accent button's text reads on its fill in every theme (4.5:1):
@@ -152,8 +171,41 @@ mod tests {
         assert_eq!(THEMES.iter().filter(|t| t.light).count(), 3);
     }
 
-    /// The setup's tokens (before the kit) are the kit's Sapphire and Daylight, with Lucidra's Iris
-    /// accent (`themes::accent`, owner pick).
+    /// AC-POLISH-2: Sapphire and Daylight use OpenCircle's own accents again (Iris dropped,
+    /// owner 2026-12-07), with `accent_soft` and the light card ring derived as OpenCircle did,
+    /// and the accent reads: text on it 4.5:1, the accent itself on the card (`widget`) 4.5:1.
+    #[test]
+    fn ac_polish_2_accents_are_opencircles_and_read() {
+        let rgb = Color::from_rgb8;
+        assert_eq!(SAPPHIRE.c.accent, rgb(0x38, 0xbd, 0xf8));
+        assert_eq!(DAYLIGHT.c.accent, rgb(0x25, 0x63, 0xeb));
+        assert_eq!(
+            SAPPHIRE.c.accent_soft,
+            Color::from_rgba8(0x38, 0xbd, 0xf8, 0.18)
+        );
+        assert_eq!(
+            DAYLIGHT.c.accent_soft,
+            Color::from_rgba8(0x25, 0x63, 0xeb, 0.12)
+        );
+        assert_eq!(
+            DAYLIGHT.c.card_ring,
+            Some(Color::from_rgba8(0x25, 0x63, 0xeb, 0.18))
+        );
+        for t in [&SAPPHIRE, &DAYLIGHT] {
+            assert_eq!(t.swatch[2], t.c.accent, "{}: swatch", t.id);
+            let on = contrast(themes::on(t.c.accent), t.c.accent);
+            let glyph = contrast(t.c.accent, t.c.widget);
+            assert!(on >= 4.5 && glyph >= 4.5, "{}: {on:.2} / {glyph:.2}", t.id);
+        }
+        // no theme keeps Iris
+        for t in THEMES {
+            assert_ne!(t.c.accent, rgb(0xb1, 0x97, 0xff), "{}", t.id);
+            assert_ne!(t.c.accent, rgb(0x6a, 0x3f, 0xe0), "{}", t.id);
+        }
+    }
+
+    /// The setup's tokens (before the kit) are the kit's Sapphire and Daylight, with OpenCircle's
+    /// accents (`themes::accent`; owner, 2026-12-07: Iris dropped).
     #[test]
     fn sapphire_and_daylight_keep_the_setup_tokens() {
         let rgb = Color::from_rgb8;
@@ -174,8 +226,8 @@ mod tests {
                     rgb(0xf0, 0xf7, 0xff),
                     rgba(198, 222, 255, 0.66),
                     rgba(198, 222, 255, 0.42),
-                    rgb(0xb1, 0x97, 0xff),
-                    rgba(177, 151, 255, 0.18),
+                    rgb(0x38, 0xbd, 0xf8),
+                    rgba(56, 189, 248, 0.18),
                 ],
             ),
             (
@@ -193,8 +245,8 @@ mod tests {
                     rgb(0x0f, 0x14, 0x1e),
                     rgba(15, 20, 30, 0.62),
                     rgba(15, 20, 30, 0.42),
-                    rgb(0x6a, 0x3f, 0xe0),
-                    rgba(106, 63, 224, 0.12),
+                    rgb(0x25, 0x63, 0xeb),
+                    rgba(37, 99, 235, 0.12),
                 ],
             ),
         ];
