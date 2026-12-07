@@ -1,6 +1,6 @@
 # Now playing: how players handle the current media, and what Lucidra should do
 
-Status: **revision 3, proposal for the owner** (2026-12-07). Nothing here is built. Mockups:
+Status: **revision 4 · Decided: B (owner, 2026-12-07)**: *"I choose B for sure."* Nothing here is built yet. Mockups:
 `design/canvas/NowPlayingStudy.dc.html` (page "Now playing study"), render
 `design/canvas/now-playing-study.png`.
 
@@ -17,6 +17,17 @@ History:
   floating player like your option B, and you can stop and close it to cleanly explore the other
   elements, especially since the app shows all media, not only audio and video."* Owner addition:
   show the open player page with the complete controls, for a video and for a song.
+- **Revision 4** (owner, on rev 3's song page with its docked Up next column): *"I always prefer a
+  floating slide-in panel rather than this kind of thing — exactly like the photo viewer's Info
+  widget."* **Rule from now on:** side panels (Up next, Info, Lyrics later) are **floating glass
+  panels over the content**, like the Viewer's floating Info panel (whose docked mode the owner also
+  removed). They are never a docked column that narrows the page. Revision 4 changes the player page
+  (§3.2).
+- **Decision** (owner, 2026-12-07): **option B**, the floating glass player. Also decided:
+  - the player page opens by itself for videos only;
+  - the widget can be dragged between the two bottom corners, snaps, and remembers the side.
+
+  Option A is kept below only as history.
 
 ## 1. Evidence
 
@@ -123,29 +134,27 @@ Other apps with video in the same player (unchanged from revision 2):
 - **Jellyfin**: hides its audio bar for local video.
   [Source](https://github.com/jellyfin/jellyfin-web/blob/master/src/components/nowPlayingBar/nowPlayingBar.js)
 
-## 2. Options
+## 2. Options (history)
 
-| | **B · one floating Liquid Glass player (recommended)** | **A · YouTube Music layout: full-width bar + miniplayer** |
-|---|---|---|
-| Nothing playing | Nothing shown | Nothing shown |
-| Audio, browsing | Pill, 420 × 64, at the content card's bottom-end corner | Bar, 72 px, across the window bottom |
-| Video, browsing | The same widget grows into a picture card (420 × ~300: picture + control row) | Bar **plus** a miniplayer at the bottom-right, above it (S2, S3) |
-| Surfaces for one item | 1 | 1 for audio, **2 for video** |
-| Height taken on every page | 0 | 84 px while anything plays |
-| Covers content | One corner. The grid gets bottom padding the height of the widget, so its last row scrolls clear | For video, the miniplayer covers a corner (S2); the bar covers nothing |
-| Draw cost | Glass over moving content (see §3.6 for the cheap path) | Flat bar: free. Miniplayer: video only |
-| Clean exploring | × stops and removes it | The bar stays until the queue ends or is cleared |
-| Evidence | YTM / YouTube miniplayer corner and behaviour; Spotify and Apple Music mini players | YTM (S1–S3), Spotify, Tidal, Deezer, Jellyfin |
+**Decided: B (owner, 2026-12-07).**
 
-**Recommendation: B**, as the owner leans. The evidence does not show B failing. Its costs are known
-and bounded:
-- the covered corner is solved by the padding;
-- glass over a scrolling grid is solved by the cheap path, with a flat fallback.
+- **B, decided:** one floating Liquid Glass player.
+  - It is a pill for audio and the same widget grown into a picture card for video.
+  - Nothing is shown when nothing plays, and × clears the screen.
+  - It takes no height. Its costs are handled by page padding (§3.5) and the cheap glass path (§3.6).
+- **A, not chosen, kept for history:** YouTube Music's own layout (S1–S3).
+  - A full-width bar under the sidebar and content, plus the video in a miniplayer at the content's
+    bottom-right above the bar.
+  - It is flat and conventional (YTM, Spotify, Tidal, Deezer, Jellyfin).
+  - But it takes 84 px of height on every page while anything plays, and it uses two surfaces for
+    one video.
+- **Rejected earlier:**
+  - a title-bar "LCD" (Apple Music), because it fights the centred search;
+  - the original bar inside the content card;
+  - revision 1's bar plus a separate floating video player;
+  - revision 2's video docked in the sidebar column.
 
-What A does better is keeping the controls always in one place on screen. In B they stay in one
-corner, which is close enough.
-
-## 3. Recommended behaviour (B)
+## 3. Decided behaviour (B)
 
 ### 3.1 The rules
 
@@ -159,42 +168,64 @@ corner, which is close enough.
 
 | Size | Song | Video | Frames |
 |---|---|---|---|
-| **Pill** (browsing) | 420 × 64 glass: art 40, title / artist, prev · play · next, ⌃ expand, ×, a progress line along the bottom | — | 2, 7 |
-| **Picture card** (browsing) | — | The same widget, grown upward: the live picture 408 × 230 on top, the pill row under it | 3, 8 |
-| **Player page** | In the content card. Art on the start side, Up next · Info tabs on the end side, the full **Now playing controls card** under the art | In the content card. The picture on the start side, Up next · Info tabs, the full **Player controls card** under it | 5 / 4 |
+| **Pill** (browsing) | 420 × 64 glass: art 40, title / artist, prev · play · next, ⌃ expand, ×, a progress line along the bottom | — | 2, 9 |
+| **Picture card** (browsing) | — | The same widget, grown upward: the live picture 408 × 230 on top, the pill row under it | 3, 10 |
+| **Player page** | In the content card: the art large in the middle, with the full **Now playing controls card floating** in glass at the bottom. Up next / Info opens as a **floating glass panel** on the end side. | In the content card: the picture **fills the card** (like the Player stage), with the title chip, the full **Player controls card** and the Up next / Info panel all **floating** over it in glass | 5, 7 / 4, 8 |
 | **Full screen** | — | Today's Player chrome (glass controls that auto-hide, ADR 0008) | (Player boards) |
 | **OS mini player window (P)** | Optional, as in flow 02. While it is out, the in-app widget is hidden: the item is still shown once. | | — |
 
-### 3.2 The open player page: complete controls, and no duplicates
+### 3.2 The open player page: large media, floating controls, floating panel
 
-- **Rule:** while the player page is open, **the floating widget is hidden**. The page's controls
-  card is the only transport on screen. Collapsing (⌄, Esc, Back) removes the card and brings the
-  widget back in the same corner (MORPH 160 ms crossfade, no fly-out).
-- **Why not turn the widget itself into the page's control row?** The page needs the full set
-  (speed, tracks, shuffle and repeat), and the pill has room only for prev / play / next. One card per
-  size is simpler to build and to read.
-- **Video controls card** (the set and order of `Player.dc.html` / `PlayerMenus.dc.html`), standard
-  glass, under the picture:
+- **Layout.** The art or picture is large; nothing is docked, and the page never narrows.
+  - **Song:** the art (380 px) and its title sit in the middle of the content card, over a soft glow
+    taken from the accent. The card stays the page's own surface, so it costs nothing to draw.
+  - **Video:** the picture fills the content card edge to edge, as the Player's stage does. A glass
+    title chip floats at the top-start corner, with ⌄ to collapse.
+- **Controls card.** A **floating glass card** along the bottom of the content card, 16 px inset.
+  When the panel is open, its end edge stops 16 px before the panel, so the two never overlap.
+- **No duplicated transport.** While the player page is open, **the floating widget is hidden**, and
+  the controls card is the only transport on screen. Collapsing (⌄, Esc, Back) removes the card and
+  brings the widget back in its corner (MORPH 160 ms crossfade, no fly-out).
+  - Why not turn the widget itself into the card? The page needs the full set (speed, tracks,
+    shuffle and repeat), and the pill has room only for prev / play / next.
+- **Video controls card** (the set and order of `Player.dc.html` / `PlayerMenus.dc.html`):
   - top line: seek bar with the elapsed time at the start and the total at the end (chapter ticks
     and hover preview as in the Player);
   - second line: **play/pause** · previous · next · "42:10 / 1:58:32" · chapter title | volume ·
-    **subtitles (CC)** · **audio track (♫)** · **speed (1×)** · **mini player window** · **full
-    screen** | ⌄ collapse · × stop.
-- **Song controls card** (the set of `NowPlaying.dc.html`), standard glass, under the art, title and
-  artist:
+    **subtitles (CC)** · **audio track (♫)** · **speed (1×)** · **Up next** (panel toggle) · **mini
+    player window** · **full screen** | ⌄ collapse · × stop.
+- **Song controls card** (the set of `NowPlaying.dc.html`):
   - top line: seek bar with times;
   - second line: volume | **shuffle** · previous · **play/pause** · next · **repeat** | **Up next**
-    (shows and hides the side panel) · ⌄ · ×.
-- **Tabs on the end side:**
+    (panel toggle) · ⌄ · ×.
+- **Up next / Info panel.**
+  - It is a **floating glass panel** on the end side, the same component and look as the Viewer's
+    floating Info panel: 340 px wide, 16 px from the card's top, end and bottom edges, standard glass,
+    tabs **Up next · Info** and ×.
+  - It floats **over** the page. The song art re-centres in the free space; the video picture stays
+    full size underneath.
+  - **Open / close:** the Up next button in the controls card, the panel's ×, or Esc (which closes
+    the panel first, then the page).
+  - **Motion:** PANEL from `docs/design/motion.md`. It enters in 200 ms `Soft` with a fade and 4 px
+    from the end edge, and leaves in 150 ms `Exit`, opacity only. Reduced motion makes it instant.
+  - **RTL:** the panel is on the left (the end side in Arabic) and enters from the
+    left edge (frame 8).
+  - **Default:** **closed the first time**, then **remembered** (one global setting), exactly like the
+    Viewer's Info panel (design spec: "info panel open" is persisted globally).
+- **Tabs:**
   - **Up next**: the queue, with the playing item highlighted, drag to reorder, and "Save as
     playlist" for songs.
   - **Info**: file, format, resolution, codec, location.
   - Left out: Lyrics (it becomes a tab once lyrics exist; unbuilt features are hidden), and Comments
-    / Related (not meaningful for local files). For video, chapters are on the seek bar, as in the
-    Player, so there is no separate tab.
-- **Video / Audio only:** a switch for video items, adapted from YTM's Song / Video switch (Y9). It
-  is not drawn on the board: it lives in the video card's ⋯ / audio-track menu, to keep the card
-  calm. Audio only stops video decoding (mpv `vid=no`) and keeps the position.
+    / Related (not meaningful for local files). Chapters are on the seek bar, as in the Player.
+- **Video / Audio only:** a switch for video items, adapted from YTM's Song / Video switch (Y9). It is
+  not drawn: it lives in the audio-track menu, to keep the card calm. Audio only stops video decoding
+  (mpv `vid=no`) and keeps the position.
+- **Glass cost on the page:**
+  - Song page: the panel and the controls card sit over a static page. They blur once and are then
+    idle.
+  - Video page: both sit over a moving picture, exactly as today's Player chrome does (ADR 0008
+    budget). The same cheap path as §3.6 applies.
 
 ### 3.3 Moving between sizes
 
@@ -202,7 +233,7 @@ corner, which is close enough.
 |---|---|---|
 | Nothing → pill or card | Start playing | PANEL 200 ms: fade plus a 4 px rise. The grid's bottom padding is applied at the same time (no scroll jump: the padding is added below the last row). |
 | Pill ↔ card | The item changes between audio and video | 160 ms `Soft` size change, anchored at the bottom-end corner |
-| Pill or card → player page | Click the widget (not its buttons), ⌃, or Ctrl+Shift+P. **A video opens the page when it starts** (YTM does this for everything, Y4; question 2). | MORPH 160 ms |
+| Pill or card → player page | Click the widget (not its buttons), ⌃, or Ctrl+Shift+P. **Decided:** a video opens the page when it starts; a song stays in the pill (YTM opens it for everything, Y4). | MORPH 160 ms |
 | Player page → pill or card | ⌄, Esc, Back | MORPH 160 ms |
 | Player page → full screen | Full screen button, F, double-click the picture | CHROME_IN 150 ms |
 | Any → nothing | ×, or the end of Up next | 150 ms `Exit`, opacity only; then the toast |
@@ -210,9 +241,9 @@ corner, which is close enough.
 ### 3.4 Placement and dragging
 
 - **Default:** the bottom-end corner of the content card, 16 px inset (YTM's corner, S2). In RTL
-  that is the bottom-left (frame 8).
-- **Dragging:** cheap, so yes, but only between the **two bottom corners** (bottom-end, bottom-start).
-  It snaps with SETTLE (200 ms) and the corner is remembered (global).
+  that is the bottom-left (frame 10).
+- **Dragging (decided):** only between the **two bottom corners** (bottom-end, bottom-start). The
+  widget snaps with SETTLE (200 ms), and the side is remembered (global).
   - The top corners are not allowed: they would cover page titles and toolbars, and the grid would
     need top padding as well.
   - The cost is a position change of one floating layer plus a padding side. There is no relayout of
@@ -291,12 +322,17 @@ The widget is in the Tab order after the page content (F6 cycles sidebar → con
    Previous · Next · Open player · Stop.
 3. **Floating over content** is allowed for this one widget. The grid's padding (§3.5) keeps every
    item reachable.
+4. **Side panels float** (Up next, Info, later Lyrics). The design spec's old exception for a docked
+   panel that pushes content is gone for every panel, matching the owner's removal of the Viewer's
+   docked Info mode.
 
-## 4. Questions for the owner
+## 4. Decisions (owner, 2026-12-07)
 
-1. **B or A?** One floating glass player (recommended, your lean), or YouTube Music's own bar + video
-   miniplayer (frame 9)?
-2. **Auto-open the player page:** for videos only (recommended), or for everything you play, as YTM
-   does?
-3. **Dragging:** allow moving the widget between the two bottom corners (recommended, cheap), or keep
-   it fixed at the bottom-end?
+1. **Option B**, the floating glass player. Option A is history (§2).
+2. **The player page opens by itself for videos only.** Songs stay in the pill.
+3. **Dragging** between the two bottom corners, with a snap; the side is remembered.
+4. **Side panels float** (Up next, Info, later Lyrics), like the Viewer's Info panel. They are
+   closed the first time, then remembered.
+
+No open questions. Next step: a feature spec (`docs/specs/`) with acceptance criteria built from §3,
+including the perf measurements listed in §3.6.
