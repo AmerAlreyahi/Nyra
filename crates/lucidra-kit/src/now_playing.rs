@@ -175,7 +175,8 @@ pub fn stage<'a, M: Clone + 'a>(s: Stage<'a, M>, on: impl Fn(Press) -> M + 'a) -
             _ => Icon::Repeat,
         };
         let a = |icon, label, keys, press| Action::new(icon, label, keys, Some(on(press)));
-        let play = super::tooltip::hint(
+        let play = super::tooltip::hint_for(
+            glyph,
             media::primary_button(glyph, Some(on(Press::PlayPause))),
             if s.playing { w.pause } else { w.play },
             super::tooltip::Why::Keys("Space"),
@@ -594,7 +595,8 @@ pub fn dock<'a, M: Clone + 'a>(d: Dock<'a, M>, on: impl Fn(Press) -> M + 'a) -> 
             Repeat::One => Icon::Repeat1,
             _ => Icon::RotateCw,
         };
-        let play = super::tooltip::hint(
+        let play = super::tooltip::hint_for(
+            if d.playing { Icon::Pause } else { Icon::Play },
             media::primary_button(
                 if d.playing { Icon::Pause } else { Icon::Play },
                 Some(on(Press::PlayPause)),

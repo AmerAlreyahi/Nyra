@@ -62,12 +62,17 @@ impl<'a, M> Action<'a, M> {
 }
 
 /// `label` with its shortcut as the visible tooltip above `content` (below it in the top bar).
+/// None for a `familiar` glyph (close, back, play, previous / next, zoom: `tooltip::familiar`).
 fn named<'a, M: 'a>(
+    icon: Option<Icon>,
     content: impl Into<Element<'a, M>>,
     label: &'a str,
     keys: &'a str,
     side: Position,
 ) -> Element<'a, M> {
+    if icon.is_some_and(tooltip::familiar) {
+        return tooltip::tip(content, label, side);
+    }
     let why = match keys.is_empty() {
         true => Why::Icon,
         false => Why::Keys(keys),
@@ -109,7 +114,7 @@ fn round<'a, M: Clone + 'a>(a: Action<'a, M>, side: Position) -> Element<'a, M> 
         });
     let stop =
         focus::press(b, corner, a.on_press).glyph(a.icon.glyph(), len(size::ICON), c().accent);
-    named(stop, a.label, a.keys, side)
+    named(Some(a.icon), stop, a.label, a.keys, side)
 }
 
 /// Glyphs the icon font has no form for, drawn on Lucide's 24 grid: the canvas designs'
@@ -213,7 +218,14 @@ pub fn drawn_action<'a, M: Clone + 'a>(
             quiet_style(false, false, corner, ink, status)
         });
     let stop = focus::press(b, corner, on_press);
-    named(stop, label, keys, Position::Top)
+    // (the drawn skip marks and play are previous / next / play: familiar)
+    let familiar = match shape {
+        Drawn::SkipBack => Some(Icon::SkipBack),
+        Drawn::SkipForward => Some(Icon::SkipForward),
+        Drawn::Play => Some(Icon::Play),
+        Drawn::Lines => None,
+    };
+    named(familiar, stop, label, keys, Position::Top)
 }
 
 /// Lucide is outline only (spec §12 gap 3): the heart and the star have a filled form, drawn.
@@ -363,7 +375,7 @@ pub fn readout<'a, M: Clone + 'a>(
             let status = if live { status } else { button::Status::Active };
             quiet_style(false, false, corner, rest, status)
         });
-    named(focus::press(b, corner, on_press), label, "", Position::Top)
+    named(None, focus::press(b, corner, on_press), label, "", Position::Top)
 }
 
 /// The edge button for the previous (`forward: false`) or next item: 44 px round
@@ -406,7 +418,7 @@ pub fn nav<'a, M: Clone + 'a>(
         len(m::ICON_PRIMARY),
         c().accent,
     );
-    named(stop, label, keys, Position::Top)
+    named(Some(glyph), stop, label, keys, Position::Top)
 }
 
 /// A round 34 px button of the media top bar on `GLASS` (white glyph, ≥ 8:1 over any photo):
@@ -421,7 +433,7 @@ pub fn glass<'a, M: Clone + 'a>(a: Action<'a, M>) -> Element<'a, M> {
         .padding(0)
         .style(move |_, status| glass_style(live, on, edge / 2.0, status));
     let stop = focus::press(b, edge / 2.0, a.on_press);
-    named(stop, a.label, a.keys, Position::Bottom)
+    named(Some(a.icon), stop, a.label, a.keys, Position::Bottom)
 }
 
 /// `GLASS` under a white glyph; deeper under the cursor; an `on` toggle in `accent`'s
@@ -478,6 +490,7 @@ pub fn captions<'a, M: Clone + 'a>(
                     s
                 });
             named(
+                Some(glyph),
                 focus::press(b, edge / 2.0, press),
                 label,
                 "",

@@ -292,7 +292,8 @@ fn nav_button<'a>(
     on: Option<Message>,
 ) -> Element<'a, Message> {
     let b = icon_button::icon_button(glyph.glyph(), icon_button::State::default(), on);
-    hint(b, label, Why::Keys(keys), tooltip_below())
+    // (back and forward: familiar, no tooltip; Alt+arrows still work)
+    lucidra_kit::tooltip::hint_for(glyph, b, label, Why::Keys(keys), tooltip_below())
 }
 
 /// The room between the title bar and the two cards: the search field (36 high, centred in the

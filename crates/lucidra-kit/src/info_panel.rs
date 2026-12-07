@@ -170,7 +170,8 @@ fn small<'a, M: Clone + 'a>(a: Action<'a, M>) -> Element<'a, M> {
                 status,
             )
         });
-    tooltip::hint(
+    tooltip::hint_for(
+        a.icon,
         focus::press(b, edge / 2.0, a.on_press),
         a.label,
         tooltip::Why::Icon,
@@ -238,7 +239,8 @@ pub fn tag<'a, M: Clone + 'a>(label: &'a str, remove: Option<Action<'a, M>>) -> 
                 .style(move |_, status| {
                     super::icon_button::quiet_style(false, false, edge / 2.0, c().text_sub, status)
                 });
-            items.push(tooltip::hint(
+            items.push(tooltip::hint_for(
+                r.icon,
                 focus::press(b, edge / 2.0, r.on_press),
                 r.label,
                 tooltip::Why::Icon,

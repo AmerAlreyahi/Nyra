@@ -27,7 +27,7 @@ use lucidra_kit::text::{self, sub};
 use lucidra_kit::theme_preview::mini_window;
 use lucidra_kit::themes::{self, THEMES, Theme, c, on};
 use lucidra_kit::tokens::Role;
-use lucidra_kit::tooltip::{Why, hint};
+use lucidra_kit::tooltip::Why;
 use lucidra_kit::{dir, empty_state, focus};
 
 use crate::app::{Message, SETTINGS_PAGE_ID, SETTINGS_SEARCH_ID, SettingsPage, State};
@@ -363,7 +363,8 @@ fn search_field<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
                 ..container::Style::default()
             })
             .into(),
-        false => hint(
+        false => lucidra_kit::tooltip::hint_for(
+            Icon::Close,
             focus::press(
                 button(icon::icon(Icon::Close, 16.0).color(c().text_sub))
                     .padding(0)
@@ -564,7 +565,8 @@ fn body<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Elemen
     };
     let page_body = column![head, parted(sections)].padding(Padding::ZERO.bottom(SECTION_Y));
     let scrolled = scroll(page_body).id(SETTINGS_PAGE_ID).height(Fill);
-    let close = hint(
+    let close = lucidra_kit::tooltip::hint_for(
+        Icon::Close,
         icon_button::icon_button(
             Icon::Close.glyph(),
             icon_button::State::default(),
