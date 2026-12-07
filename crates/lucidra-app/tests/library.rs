@@ -202,9 +202,15 @@ fn with_library(s: &mut State) {
     lib.show(cat);
     lib.today = today();
     let cat = lib.catalog.clone().unwrap();
-    for (i, it) in cat.items.iter().enumerate() {
+    for it in cat.items.iter() {
         if it.kind == Kind::Image {
-            lib.thumbs.insert(it.id, thumb(i as u64, it.aspect()), 1000);
+            // (seeded by the file's name: the same picture whatever order the catalog loads in)
+            let seed = it
+                .name
+                .as_encoded_bytes()
+                .iter()
+                .fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(*b)));
+            lib.thumbs.insert(it.id, thumb(seed, it.aspect()), 1000);
         } else {
             lib.thumbs.insert(it.id, Thumb::None, 64);
         }
@@ -353,6 +359,10 @@ fn ac_lib_13_the_empty_state_waits_for_the_catalog() {
     // the library off (`--no-settings`): the empty state at once
     let s = State::new(Settings::default());
     assert!(s.library.empty() && !s.library.loading());
+    // about to start (the window not open yet): it waits, no empty state flashes
+    let mut s = State::new(Settings::default());
+    s.library.expect();
+    assert!(!s.library.empty() && s.library.loading());
     // with a catalog of roots: neither
     let mut s = State::new(Settings::default());
     with_library(&mut s);
@@ -443,4 +453,28 @@ fn ac_lib_6_a_thumbnail_texture_is_kept_in_a_bounded_lru() {
         );
     }
     assert!(s.library.thumbs.bytes() <= library::THUMB_BUDGET);
+}
+
+#[test]
+fn ac_lib_12_back_from_the_viewer_puts_the_timeline_where_it_was() {
+    let mut s = State::new(Settings::default());
+    with_library(&mut s);
+    let _ = s.update(Message::Library(Msg::Scrolled(
+        lucidra_app::library::Which::Timeline,
+        640.0,
+        700.0,
+        958.0,
+    )));
+    let photo = s.library.order[1];
+    let _ = s.update(Message::Library(Msg::Open(photo, library::From::Timeline)));
+    assert!(s.viewer.shown);
+    // (the scroll task is iced's; the place it scrolls to is kept)
+    let _ = s.update(Message::Back);
+    assert_eq!(
+        s.library
+            .scroll
+            .get(&lucidra_app::library::Which::Timeline)
+            .map(|v| v.0),
+        Some(640.0)
+    );
 }

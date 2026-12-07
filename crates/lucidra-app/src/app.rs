@@ -240,6 +240,8 @@ pub struct State {
     pub focused: bool,
     /// The library: its catalog snapshot, scans, thumbnails and the views' state.
     pub library: Library,
+    /// Where the library starts once the window is open (`State::start` sets it).
+    library_paths: Option<(std::path::PathBuf, Option<std::path::PathBuf>)>,
     /// What the thumbnail requests were last made for (they are made again only when it changes).
     wanted: Option<(Option<Which>, u64, u32, u32, u32, u64)>,
 }
@@ -268,6 +270,7 @@ impl State {
             video: Video::default(),
             focused: true,
             library: Library::default(),
+            library_paths: None,
             wanted: None,
         };
         let (w, h) = state.settings.window.size();
@@ -292,11 +295,16 @@ impl State {
         });
         // the library: its catalog opens and loads on its own threads (AC-LIB-2, AC-LIB-13); the
         // first frame never waits for it
-        if !options.no_settings
+        // (`--no-settings` and `--measure-startup` leave it off, unless a data folder is named:
+        // the perf runs measure the first frame on a warm catalog that way)
+        let named = std::env::var_os(lucidra_core::paths::DATA_DIR_ENV).is_some();
+        if (!options.no_settings || named)
             && let Some(data) = lucidra_core::paths::data_dir()
         {
-            let cache = lucidra_core::paths::cache_dir();
-            state.library.start(data, cache, &state.settings.library);
+            // (started once the window is open: its threads never compete with the first frame;
+            // the page waits empty until then, no empty state flashes)
+            state.library.expect();
+            state.library_paths = Some((data, lucidra_core::paths::cache_dir()));
         }
         // the queue as the last run left it, paused; mpv is made on the first play (ADR 0010)
         let (player, tags) = Player::restore(&state.settings.player);
@@ -407,7 +415,31 @@ impl State {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let grid_before = self.shown_grid();
         let task = self.step(message);
+        // a library grid that comes back (the Viewer or the Player closed, another page left)
+        // is a new scroll area: the Timeline is put back where it was (AC-LIB-12), a folder's
+        // starts at its top
+        let grid_now = self.shown_grid();
+        let task = match (grid_now != grid_before, grid_now) {
+            (true, Some(Which::Timeline)) => {
+                match self.library.scroll.get(&Which::Timeline).map(|s| s.0) {
+                    Some(y) if y > 0.0 => Task::batch([
+                        task,
+                        iced::widget::operation::scroll_to(
+                            library::TIMELINE_ID,
+                            iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
+                        ),
+                    ]),
+                    _ => task,
+                }
+            }
+            (true, Some(folder)) => {
+                self.library.scroll.remove(&folder);
+                task
+            }
+            _ => task,
+        };
         // a dialog over the Player keeps its chrome (AC-VIDEO-3)
         self.video.set_dialog(self.modal != Modal::None);
         // position events only while Now playing or the bar can be seen and the window has
@@ -527,6 +559,19 @@ impl State {
             self.go(Route::Music);
         }
         task.map(Message::Player)
+    }
+
+    /// The library grid in the window's tree (a dialog over it keeps it; the Viewer and the Player
+    /// replace it).
+    fn shown_grid(&self) -> Option<Which> {
+        if self.viewer.shown || self.video.shown {
+            return None;
+        }
+        match self.route() {
+            Route::Timeline => Some(Which::Timeline),
+            Route::Folders => self.library.folder.map(Which::Folder),
+            _ => None,
+        }
     }
 
     /// The library grid on screen (none while a dialog, the Viewer or the Player covers it).
@@ -777,6 +822,9 @@ impl State {
             Message::Chrome(event) => return self.chrome(event, Instant::now()),
             Message::Opened(id) => {
                 self.window = Some(id);
+                if let Some((data, cache)) = self.library_paths.take() {
+                    self.library.start(data, cache, &self.settings.library);
+                }
                 self.video.opened_window(id);
                 return Task::batch([
                     snap::install(id),

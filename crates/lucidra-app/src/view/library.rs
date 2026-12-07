@@ -251,8 +251,9 @@ pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
     page(title, Some(switch), body)
 }
 
-/// The Timeline's scroll area and year rail at `width` (the card's inner width).
-fn timeline_grid<'a>(
+/// The Timeline's scroll area and year rail at `width` (the card's inner width). Public for the
+/// frame measurement (`tests/library_perf.rs`): the page builds it inside a `responsive`.
+pub fn timeline_grid<'a>(
     state: &'a State,
     s: &'static Strings,
     width: f32,

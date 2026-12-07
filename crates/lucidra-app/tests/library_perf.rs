@@ -117,8 +117,15 @@ fn ac_lib_10_a_timeline_frame_with_100k_items() {
         )));
         updates.push(t.elapsed().as_secs_f64() * 1e3);
         let t = Instant::now();
+        // the window's view, and the grid the Timeline's `responsive` builds at layout
         let e = lucidra_app::view::view(&s);
-        drop(e);
+        let grid = lucidra_app::view::library::timeline_grid(
+            &s,
+            lucidra_app::i18n::s(),
+            width + 76.0, // (the card width whose grid is `width`: rail 44 + 8, padding 24)
+            GridLayout::Justified,
+        );
+        drop((e, grid));
         views.push(t.elapsed().as_secs_f64() * 1e3);
     }
     println!("PERF scroll_update_100k {}", stats(updates));

@@ -220,6 +220,8 @@ struct Cached {
 
 pub struct Library {
     handle: Option<lucidra_library::Library>,
+    /// `start` is coming (the window is not open yet).
+    expected: bool,
     /// `None` until the first catalog arrives (the views draw nothing yet: no empty state flashes).
     pub catalog: Option<Arc<Catalog>>,
     /// Bumped per catalog (the layout cache's key).
@@ -237,6 +239,8 @@ pub struct Library {
     pub sections: Vec<Section>,
     /// Each section's day (days since 1970-01-01).
     pub days: Vec<i64>,
+    /// The first section of each year, newest first (the year rail).
+    pub years: Vec<(i64, u32)>,
     /// Today (days since 1970-01-01, UTC; set by `update`, never read from a clock in `view`).
     pub today: i64,
     /// Scroll offset, viewport height and width per grid.
@@ -259,6 +263,7 @@ impl Default for Library {
     fn default() -> Library {
         Library {
             handle: None,
+            expected: false,
             catalog: None,
             generation: 0,
             counts: Default::default(),
@@ -270,6 +275,7 @@ impl Default for Library {
             order: Vec::new(),
             sections: Vec::new(),
             days: Vec::new(),
+            years: Vec::new(),
             today: today(),
             scroll: HashMap::new(),
             folder: None,
@@ -313,6 +319,9 @@ impl Library {
             data,
             lucidra_library::Options {
                 skip_hidden: s.skip_hidden,
+                // the start's rescan waits for the first catalog to be shown (`event`): it never
+                // competes with the first frame and the catalog load
+                scan_on_start: false,
                 ..lucidra_library::Options::default()
             },
             move |e| {
@@ -373,6 +382,7 @@ impl Library {
         self.order.clear();
         self.sections.clear();
         self.days.clear();
+        self.years.clear();
         let Some(cat) = &self.catalog else { return };
         let keep = |k: Kind| match self.filter {
             Filter::All => k != Kind::Audio,
@@ -386,6 +396,10 @@ impl Library {
             }
             let day = it.date.div_euclid(86_400);
             if self.days.last() != Some(&day) {
+                let year = crate::view::library::civil(day).0;
+                if self.years.last().is_none_or(|y| y.0 != year) {
+                    self.years.push((year, self.days.len() as u32));
+                }
                 self.days.push(day);
                 self.sections.push(Section {
                     start: self.order.len() as u32,
@@ -404,13 +418,19 @@ impl Library {
     pub fn empty(&self) -> bool {
         match &self.catalog {
             Some(c) => c.roots.is_empty(),
-            None => self.handle.is_none(),
+            None => self.handle.is_none() && !self.expected,
         }
     }
 
-    /// The catalog is on its way (started, not loaded yet): the page waits, empty, no spinner.
+    /// The catalog is on its way (started or about to, not loaded yet): the page waits, empty, no
+    /// spinner.
     pub fn loading(&self) -> bool {
-        self.catalog.is_none() && self.handle.is_some()
+        self.catalog.is_none() && (self.handle.is_some() || self.expected)
+    }
+
+    /// The library will start (once the window is open).
+    pub fn expect(&mut self) {
+        self.expected = true;
     }
 
     /// The items of grid `which`, in order.
@@ -607,7 +627,22 @@ impl Library {
                 // the library is off this run: no root, the empty state
                 self.set_catalog(Arc::new(Catalog::default()));
             }
-            Event::Catalog(c) => self.set_catalog(c),
+            Event::Catalog(c) => {
+                let first = self.catalog.is_none();
+                self.set_catalog(c);
+                // no scan running: the old catalog and the scan's buffers are freed; give the
+                // memory back to the system (glibc keeps it otherwise; docs/perf.md), off the UI
+                // thread
+                if self.progress.is_none() {
+                    let _ = std::thread::Builder::new()
+                        .name("lucidra-trim".into())
+                        .spawn(lucidra_player::trim_heap);
+                }
+                // the incremental rescan on start (PLAN Phase 3), once the grid can show
+                if first {
+                    self.send(Cmd::Rescan(None));
+                }
+            }
             Event::Roots(states) => self.states = states.into_iter().collect(),
             Event::Progress(p) => self.progress = Some(p),
             Event::Idle => self.progress = None,
@@ -795,16 +830,10 @@ impl Library {
 
     /// The Timeline's year rail: (year, y) for the first section of each year, newest first.
     pub fn years(&self, grid: &Grid) -> Vec<(i64, f32)> {
-        let mut out: Vec<(i64, f32)> = Vec::new();
-        for (s, &day) in self.days.iter().enumerate() {
-            let year = crate::view::library::civil(day).0;
-            if out.last().is_none_or(|l| l.0 != year)
-                && let Some(y) = grid.section_y(s as u32)
-            {
-                out.push((year, y));
-            }
-        }
-        out
+        self.years
+            .iter()
+            .filter_map(|&(year, s)| grid.section_y(s).map(|y| (year, y)))
+            .collect()
     }
 }
 
