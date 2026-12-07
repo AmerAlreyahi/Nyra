@@ -1022,7 +1022,9 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                 K::Named(Named::Home) if plain => Key::Start,
                 K::Named(Named::End) if plain => Key::End,
                 K::Named(Named::Enter) if plain => Key::Enter,
-                K::Character(c) if !modifiers.command() && !modifiers.alt() => {
+                K::Character(c)
+                    if !modifiers.command() && !modifiers.control() && !modifiers.alt() =>
+                {
                     match c.to_lowercase().as_str() {
                         "k" => Key::PlayPause,
                         "j" => Key::Jump { forward: false },

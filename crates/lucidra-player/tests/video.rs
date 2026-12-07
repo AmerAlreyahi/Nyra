@@ -143,15 +143,16 @@ fn ac_video_7_subtitles_beside_the_film_and_in_subs_load_by_themselves() {
     let extra = dir.join("dropped.srt");
     support::srt(&extra, "Dropped");
     engine.add_subtitle(&extra);
-    let (added, _) = wait_for(&rx, 10, |e| match e {
-        VideoEvent::Tracks(t) => {
-            t.iter().filter(|t| t.kind == TrackKind::Subtitle).count() == 3
-                && t.iter()
-                    .any(|t| t.kind == TrackKind::Subtitle && t.selected && t.id == 3)
-        }
+    // the new track is the selected subtitle whose id the auto-loaded two do not have (mpv
+    // numbers them per kind, but the order of the auto-loaded ones is the platform's)
+    let before: Vec<i64> = subs.iter().map(|t| t.id).collect();
+    let (added, seen) = wait_for(&rx, 10, |e| match e {
+        VideoEvent::Tracks(t) => t
+            .iter()
+            .any(|t| t.kind == TrackKind::Subtitle && t.selected && !before.contains(&t.id)),
         _ => false,
     });
-    assert!(added.is_some(), "the added subtitle is selected");
+    assert!(added.is_some(), "the added subtitle is selected: {seen:?}");
     engine.set_subtitle(None);
     let (off, _) = wait_for(&rx, 10, |e| match e {
         VideoEvent::Tracks(t) => !t
