@@ -339,14 +339,9 @@ pub fn floating_menu_scrolling<'a, Message: 'a>(
     max_height: f32,
     items: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    use iced::widget::scrollable::{Direction, Scrollbar};
     let pad = len(widget_e::MENU_PAD);
-    let rows = iced::widget::scrollable(column(items)).direction(Direction::Vertical(
-        Scrollbar::new()
-            .width(len(4.0))
-            .scroller_width(len(4.0))
-            .margin(0),
-    ));
+    // (the kit's one scroll area: its 5 px scroller, on the left in RTL)
+    let rows = super::scroll::scroll(column(items));
     frame(container(rows).max_height((max_height - 2.0 * pad).max(len(widget_e::MENU_ITEM_H))))
         .padding(pad)
         .width(len(width))
