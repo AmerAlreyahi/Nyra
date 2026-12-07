@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The slice of libmpv's client API (`mpv/client.h`, API 1.108 and 2.x) Lucidra's audio uses,
-//! resolved at run time (ADR 0010 §2): the app never links libmpv, so it starts without it.
+//! The slice of libmpv's client API (`mpv/client.h`, API 1.108 and 2.x) and render API
+//! (`mpv/render.h`, ADR 0012) Lucidra uses, resolved at run time (ADR 0010 §2): the app never
+//! links libmpv, so it starts without it.
 //!
-//! Every function here is part of the stable client API since mpv 0.33 (client API 1.108) and
-//! unchanged in libmpv 2 (mpv 0.35+). Struct layouts are the documented ones.
+//! Every function here is part of the stable API since mpv 0.33 (client API 1.108; the render API
+//! since 0.28) and unchanged in libmpv 2 (mpv 0.35+). Struct layouts are the documented ones.
 #![allow(non_camel_case_types)]
 
 use std::ffi::{c_char, c_double, c_int, c_ulong, c_void};
@@ -16,11 +17,35 @@ pub struct mpv_handle {
     _private: [u8; 0],
 }
 
+#[repr(C)]
+pub struct mpv_render_context {
+    _private: [u8; 0],
+}
+
 pub const FORMAT_STRING: c_int = 1;
 pub const FORMAT_FLAG: c_int = 3;
 pub const FORMAT_INT64: c_int = 4;
 pub const FORMAT_DOUBLE: c_int = 5;
+pub const FORMAT_NODE: c_int = 6;
+pub const FORMAT_NODE_ARRAY: c_int = 7;
 pub const FORMAT_NODE_MAP: c_int = 8;
+
+/// `mpv_render_param_type` values (render.h).
+pub const RENDER_PARAM_INVALID: c_int = 0;
+pub const RENDER_PARAM_API_TYPE: c_int = 1;
+pub const RENDER_PARAM_SW_SIZE: c_int = 17;
+pub const RENDER_PARAM_SW_FORMAT: c_int = 18;
+pub const RENDER_PARAM_SW_STRIDE: c_int = 19;
+pub const RENDER_PARAM_SW_POINTER: c_int = 20;
+/// `mpv_render_context_update` flag: a new frame should be rendered.
+pub const RENDER_UPDATE_FRAME: u64 = 1;
+
+/// `mpv_render_param`: a type and a pointer to its value.
+#[repr(C)]
+pub struct mpv_render_param {
+    pub kind: c_int,
+    pub data: *mut c_void,
+}
 
 pub const EVENT_SHUTDOWN: c_int = 1;
 pub const EVENT_COMMAND_REPLY: c_int = 5;
@@ -99,6 +124,20 @@ pub struct mpv_event_command {
 /// # Safety
 /// `node` must be a node mpv handed over (valid until the next `mpv_wait_event`).
 pub unsafe fn node_map_i64(node: &mpv_node, key: &std::ffi::CStr) -> Option<i64> {
+    // SAFETY: forwarded.
+    let v = unsafe { node_get(node, key) }?;
+    match v.format {
+        // SAFETY: an INT64 node holds `int64`.
+        FORMAT_INT64 => Some(unsafe { v.u.int64 }),
+        _ => None,
+    }
+}
+
+/// The value under `key` in a node map, if any.
+///
+/// # Safety
+/// `node` must be a valid node (mpv's, alive for `'a`).
+pub unsafe fn node_get<'a>(node: &'a mpv_node, key: &std::ffi::CStr) -> Option<&'a mpv_node> {
     if node.format != FORMAT_NODE_MAP {
         return None;
     }
@@ -107,13 +146,68 @@ pub unsafe fn node_map_i64(node: &mpv_node, key: &std::ffi::CStr) -> Option<i64>
         let list = node.u.list.as_ref()?;
         for i in 0..usize::try_from(list.num).ok()? {
             let k = *list.keys.add(i);
-            let v = &*list.values.add(i);
-            if !k.is_null() && std::ffi::CStr::from_ptr(k) == key && v.format == FORMAT_INT64 {
-                return Some(v.u.int64);
+            if !k.is_null() && std::ffi::CStr::from_ptr(k) == key {
+                return Some(&*list.values.add(i));
             }
         }
     }
     None
+}
+
+/// The items of a node array (empty for anything else).
+///
+/// # Safety
+/// `node` must be a valid node (mpv's, alive for `'a`).
+pub unsafe fn node_items(node: &mpv_node) -> &[mpv_node] {
+    if node.format != FORMAT_NODE_ARRAY {
+        return &[];
+    }
+    // SAFETY: a NODE_ARRAY's `list` holds `num` values.
+    unsafe {
+        match node.u.list.as_ref() {
+            Some(list) if list.num > 0 && !list.values.is_null() => {
+                std::slice::from_raw_parts(list.values, list.num as usize)
+            }
+            _ => &[],
+        }
+    }
+}
+
+/// A node's text (STRING), its number (INT64, DOUBLE) or its flag (FLAG).
+///
+/// # Safety
+/// `node` must be a valid node.
+pub unsafe fn node_str(node: &mpv_node) -> Option<String> {
+    // SAFETY: a STRING node holds a NUL-terminated string.
+    (node.format == FORMAT_STRING && unsafe { !node.u.string.is_null() }).then(|| unsafe {
+        std::ffi::CStr::from_ptr(node.u.string)
+            .to_string_lossy()
+            .into_owned()
+    })
+}
+
+/// # Safety
+/// `node` must be a valid node.
+pub unsafe fn node_i64(node: &mpv_node) -> Option<i64> {
+    // SAFETY: the union member that `format` names.
+    unsafe {
+        match node.format {
+            FORMAT_INT64 => Some(node.u.int64),
+            FORMAT_DOUBLE if node.u.double_.is_finite() => Some(node.u.double_ as i64),
+            _ => None,
+        }
+    }
+}
+
+/// # Safety
+/// `node` must be a valid node.
+pub unsafe fn node_flag(node: &mpv_node) -> Option<bool> {
+    // SAFETY: a FLAG node holds `flag`.
+    match node.format {
+        // SAFETY: a FLAG node holds `flag`.
+        FORMAT_FLAG => Some(unsafe { node.u.flag } != 0),
+        _ => None,
+    }
 }
 
 type Create = unsafe extern "C" fn() -> *mut mpv_handle;
@@ -126,11 +220,25 @@ type SetPropertyAsync =
 type GetProperty =
     unsafe extern "C" fn(*mut mpv_handle, *const c_char, c_int, *mut c_void) -> c_int;
 type ObserveProperty = unsafe extern "C" fn(*mut mpv_handle, u64, *const c_char, c_int) -> c_int;
+type UnobserveProperty = unsafe extern "C" fn(*mut mpv_handle, u64) -> c_int;
 type WaitEvent = unsafe extern "C" fn(*mut mpv_handle, c_double) -> *mut mpv_event;
 type Wakeup = unsafe extern "C" fn(*mut mpv_handle);
 type ErrorString = unsafe extern "C" fn(c_int) -> *const c_char;
 type Free = unsafe extern "C" fn(*mut c_void);
 type ClientApiVersion = unsafe extern "C" fn() -> c_ulong;
+type FreeNodeContents = unsafe extern "C" fn(*mut mpv_node);
+type RenderCreate = unsafe extern "C" fn(
+    *mut *mut mpv_render_context,
+    *mut mpv_handle,
+    *mut mpv_render_param,
+) -> c_int;
+/// `mpv_render_update_fn`.
+pub type RenderUpdateFn = unsafe extern "C" fn(*mut c_void);
+type RenderSetUpdateCallback =
+    unsafe extern "C" fn(*mut mpv_render_context, Option<RenderUpdateFn>, *mut c_void);
+type RenderUpdate = unsafe extern "C" fn(*mut mpv_render_context) -> u64;
+type RenderRender = unsafe extern "C" fn(*mut mpv_render_context, *mut mpv_render_param) -> c_int;
+type RenderFree = unsafe extern "C" fn(*mut mpv_render_context);
 
 /// libmpv, loaded, with the functions resolved. Lives for the process (a `OnceLock` in
 /// `mpv::library`), so the function pointers never outlive the library.
@@ -143,10 +251,17 @@ pub struct Lib {
     pub set_property_async: SetPropertyAsync,
     pub get_property: GetProperty,
     pub observe_property: ObserveProperty,
+    pub unobserve_property: UnobserveProperty,
     pub wait_event: WaitEvent,
     pub wakeup: Wakeup,
     pub error_string: ErrorString,
     pub free: Free,
+    pub free_node_contents: FreeNodeContents,
+    pub render_create: RenderCreate,
+    pub render_set_update_callback: RenderSetUpdateCallback,
+    pub render_update: RenderUpdate,
+    pub render: RenderRender,
+    pub render_free: RenderFree,
     /// Where it was loaded from (About, error details).
     pub from: PathBuf,
     /// `major.minor` of the client API.
@@ -248,10 +363,17 @@ fn resolve(lib: Library, from: &Path) -> Result<Lib, libloading::Error> {
             set_property_async: *lib.get(b"mpv_set_property_async\0")?,
             get_property: *lib.get(b"mpv_get_property\0")?,
             observe_property: *lib.get(b"mpv_observe_property\0")?,
+            unobserve_property: *lib.get(b"mpv_unobserve_property\0")?,
             wait_event: *lib.get(b"mpv_wait_event\0")?,
             wakeup: *lib.get(b"mpv_wakeup\0")?,
             error_string: *lib.get(b"mpv_error_string\0")?,
             free: *lib.get(b"mpv_free\0")?,
+            free_node_contents: *lib.get(b"mpv_free_node_contents\0")?,
+            render_create: *lib.get(b"mpv_render_context_create\0")?,
+            render_set_update_callback: *lib.get(b"mpv_render_context_set_update_callback\0")?,
+            render_update: *lib.get(b"mpv_render_context_update\0")?,
+            render: *lib.get(b"mpv_render_context_render\0")?,
+            render_free: *lib.get(b"mpv_render_context_free\0")?,
             from: from.to_path_buf(),
             api: ((v >> 16) as u32, (v & 0xffff) as u32),
             _lib: lib,

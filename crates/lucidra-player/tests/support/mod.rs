@@ -36,3 +36,38 @@ pub fn wav_tone(path: &Path, secs: f32, hz: f32) {
     }
     std::fs::write(path, b).unwrap();
 }
+
+/// Writes a `secs`-long `w × h` YUV4MPEG2 clip at `fps` (4:2:0, a moving gradient): a video any
+/// FFmpeg demuxes, written without an encoder (the video tests' input).
+pub fn y4m_clip(path: &Path, w: u32, h: u32, fps: u32, secs: f32) {
+    let frames = (secs * fps as f32).round() as u32;
+    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    let mut b = format!("YUV4MPEG2 W{w} H{h} F{fps}:1 Ip A1:1 C420jpeg\n").into_bytes();
+    for f in 0..frames {
+        b.extend_from_slice(b"FRAME\n");
+        for y in 0..h {
+            for x in 0..w {
+                b.push(((x + y + f * 4) % 256) as u8);
+            }
+        }
+        b.extend(std::iter::repeat_n(
+            ((f * 8) % 256) as u8,
+            (cw * ch) as usize,
+        ));
+        b.extend(std::iter::repeat_n(128u8, (cw * ch) as usize));
+    }
+    std::fs::write(path, b).unwrap();
+}
+
+/// Writes a one-cue SubRip file.
+pub fn srt(path: &Path, text: &str) {
+    std::fs::write(path, format!("1\n00:00:00,000 --> 00:00:05,000\n{text}\n")).unwrap();
+}
+
+/// `ffmpeg` on PATH (the tests that need an encoded file skip without it).
+pub fn ffmpeg() -> bool {
+    std::process::Command::new("ffmpeg")
+        .arg("-version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+}

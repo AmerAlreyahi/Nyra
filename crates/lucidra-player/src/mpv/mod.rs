@@ -8,6 +8,7 @@
 //! and then frees the handle (`mpv_terminate_destroy` must not race `mpv_wait_event`, and it waits
 //! for the audio output to close, which the UI thread must not).
 mod ffi;
+pub mod video;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
@@ -133,22 +134,36 @@ struct Shared {
     starting: Option<i64>,
 }
 
-struct Core {
+/// One mpv handle and the library it came from: the calls both engines make (ADR 0012 §3).
+struct Client {
     lib: &'static ffi::Lib,
     handle: *mut ffi::mpv_handle,
+}
+
+// SAFETY: `handle` is only used through libmpv's client API, which is thread-safe; its owner
+// frees it once, after every thread that uses it has ended.
+unsafe impl Send for Client {}
+unsafe impl Sync for Client {}
+
+struct Core {
+    client: Client,
     shared: Mutex<Shared>,
 }
 
-// SAFETY: `handle` is only used through libmpv's client API, which is thread-safe; it is freed
-// once, after the event thread has ended (`Mpv::drop`).
-unsafe impl Send for Core {}
-unsafe impl Sync for Core {}
+impl std::ops::Deref for Core {
+    type Target = Client;
+    fn deref(&self) -> &Client {
+        &self.client
+    }
+}
 
 impl Core {
     fn shared(&self) -> std::sync::MutexGuard<'_, Shared> {
         self.shared.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
 
+impl Client {
     /// `mpv_command_async` (queued; mpv copies the arguments); no reply wanted.
     fn command(&self, args: &[&CStr]) {
         self.command_with(0, args);
@@ -250,8 +265,7 @@ impl Mpv {
             return Err(Error::Init("mpv_create returned nothing".into()));
         }
         let core = Arc::new(Core {
-            lib,
-            handle,
+            client: Client { lib, handle },
             shared: Mutex::new(Shared {
                 want_position: false,
                 paused: false,
