@@ -1,8 +1,24 @@
 # Next session
 
-_Read with `AGENTS.md` and `PLAN.md`. Last session: `docs/sessions/2026-12-06-kickoff.md`._
+_Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it first). Last session logs:
+`docs/sessions/2026-12-06-*.md`._
 
-## Status
+## State at the end of 2026-12-06 (branch `claude/sleepy-cannon-e4uhiu`, head pushed, CI run 47671685284 all green)
+- Done: design phase, app shell (owner-approved), audio player (review + breaker fixed, waveform and
+  format line), image viewer (review + breaker fixed, merged from `claude/image-viewer`). Test
+  installers linked in `docs/STATUS.md`.
+- Waiting on the owner: real-machine runs of `docs/manual-tests/{audio,viewer}.md` (viewer step 7b:
+  hold → on a real GPU; idle RAM vs 80 MB; CPU while playing); viewer limits (512 MB file, 1.5 GiB
+  decode budget, JXL ~50 MP, SVG depth 256), HiDPI first decode at 1×, Arabic `v_empty` text; the
+  rest of STATUS "Waiting on the owner" (PR #50 merge, GIT-01, board, repo settings, AppImage libmpv).
+- CI lessons: newer clippy flags constant `chunks_exact` (use `as_chunks`); rust-cache is keyed per
+  OS image (22.04 vs latest glibc); Homebrew Python needs `PIP_BREAK_SYSTEM_PACKAGES`; name ffmpeg
+  encoders in tests.
+- Next: fix whatever the owner's runs find; then the video player (Phase 2 video, ADR 0002, reconcile
+  runtime-loaded libmpv per ADR 0010 §2), same flow: spec → build → review → break → CI → installer.
+
+## Earlier notes (2026-12-06, kept for detail)
+### Status (kickoff)
 Live status: `docs/STATUS.md` (read it first).
 Phase D (design) and Phase 0 spikes in progress on branch `claude/sleepy-cannon-e4uhiu`.
 Design review PR 1 (kit port, spec, brand options, Viewer + Player screens) opened for the owner.
