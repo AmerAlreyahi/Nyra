@@ -59,8 +59,9 @@ pub enum Tab {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stopped {
     Song,
-    /// The film and the place it was left at.
-    Video(PathBuf, f64),
+    /// The film, the place it was left at, and whether it was in the card (Resume puts it back
+    /// there).
+    Video(PathBuf, f64, bool),
 }
 
 /// The Resume toast.
@@ -211,8 +212,8 @@ impl Current {
     /// alpha the CPU renderer does not have).
     // ponytail: exits are instant and entrances move without a fade (no group opacity in iced
     // 0.14's CPU renderer); add the fade when the kit gets a layer alpha.
-    pub fn enter(&mut self, widget: bool, panel: bool, now: Instant) {
-        if motion::reduced() {
+    pub fn enter(&mut self, widget: bool, panel: bool, now: Instant, reduced: bool) {
+        if reduced {
             return;
         }
         self.now = now;
@@ -307,24 +308,22 @@ mod tests {
     #[test]
     fn ac_fp_11_the_entrance_moves_four_px_and_stops() {
         let t0 = Instant::now();
-        // (the OS may ask for no animations, as CI runners do: then only the reduced half)
-        motion::prefer_reduced(false);
+        // (the motion clock reads the process-wide "reduce motion" switch: when this process
+        // runs with it on — the OS's setting, read by another test — only the reduced half)
+        let mut c = Current::default();
+        c.enter(true, false, t0, false);
+        assert!(c.moving());
         if !motion::reduced() {
-            let mut c = Current::default();
-            c.enter(true, false, t0);
-            assert!(c.moving());
             assert_eq!(c.offsets().0, motion::PANEL_SHIFT);
             c.frame(t0 + Duration::from_millis(100));
             assert!(c.offsets().0 > 0.0 && c.offsets().0 < motion::PANEL_SHIFT);
-            c.frame(t0 + motion::PANEL_OPEN);
-            assert!(!c.moving(), "no frames once it is there");
-            assert_eq!(c.offsets(), (0.0, 0.0));
         }
-        motion::prefer_reduced(true);
+        c.frame(t0 + motion::PANEL_OPEN);
+        assert!(!c.moving(), "no frames once it is there");
+        assert_eq!(c.offsets(), (0.0, 0.0));
         let mut c = Current::default();
-        c.enter(true, true, t0);
+        c.enter(true, true, t0, true);
         assert!(!c.moving(), "reduced motion: instant");
-        motion::prefer_reduced(false);
     }
 
     /// AC-FP-8: the song stage's chrome hides like the Viewer's, never with the panel open.

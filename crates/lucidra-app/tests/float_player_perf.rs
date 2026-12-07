@@ -145,3 +145,69 @@ fn ac_fp_11_timeline_frame_with_and_without_the_pill() {
     }
     let _ = std::fs::remove_dir_all(cache);
 }
+
+/// Review (film card cost): the app's work per published picture (the message, the update and
+/// the whole window's view) with a 100k Timeline under the card, and expanded; times the
+/// pictures a second before (every frame of a 30 fps film) and after (`CARD_FPS`, 1 hidden).
+#[test]
+#[ignore = "a measurement: run with --release --ignored --nocapture"]
+fn review_film_card_frame_cost_100k() {
+    use lucidra_app::video::{CARD_FPS, HIDDEN_FPS, Msg as V};
+    use lucidra_player::video::VideoEvent;
+    let mut s = State::new(Settings::default());
+    s.window_size = SIZE;
+    let cache = std::env::temp_dir().join(format!("lucidra-fp-card-{}", std::process::id()));
+    s.library.attach_cache(cache.clone());
+    s.library.show(catalog(100_000));
+    let _ = s.update(Message::Library(Msg::Scrolled(
+        Which::Timeline,
+        0.0,
+        700.0,
+        958.0,
+    )));
+    let v = &mut s.video;
+    v.shown = true;
+    v.mini = true;
+    v.loaded = true;
+    v.path = Some(PathBuf::from("/films/film.mkv"));
+    v.duration = Some(60.0);
+    v.still = Some(lucidra_kit::testing::mock::handle(
+        lucidra_kit::testing::mock::Scene::Sunset,
+        816,
+        460,
+        11,
+    ));
+    let per_frame = |s: &mut State| {
+        let mut t = Vec::new();
+        for _ in 0..300 {
+            let at = Instant::now();
+            let _ = s.update(Message::Video(V::Engine(VideoEvent::Frame)));
+            drop(lucidra_app::view::view(s));
+            // (the Timeline's grid is built at layout, in its `responsive`: here by hand)
+            if !s.expanded() {
+                drop(lucidra_app::view::library::timeline_grid(
+                    s,
+                    lucidra_app::i18n::s(),
+                    958.0 + 76.0,
+                    GridLayout::Justified,
+                ));
+            }
+            t.push(at.elapsed().as_secs_f64() * 1e3);
+        }
+        t.sort_by(f64::total_cmp);
+        t[t.len() / 2]
+    };
+    let card = per_frame(&mut s);
+    s.video.mini = false;
+    let expanded = per_frame(&mut s);
+    let core = |ms: f64, fps: u32| ms * f64::from(fps) / 10.0; // % of a core
+    println!("PERF card_frame_100k p50 {card:.2} ms; expanded_frame p50 {expanded:.2} ms");
+    println!(
+        "PERF card_core_pct before(30fps) {:.1} after({CARD_FPS}fps) {:.1}; hidden before {:.1} after({HIDDEN_FPS}fps) {:.2}",
+        core(card, 30),
+        core(card, CARD_FPS),
+        core(card, 30),
+        core(card, HIDDEN_FPS)
+    );
+    let _ = std::fs::remove_dir_all(cache);
+}

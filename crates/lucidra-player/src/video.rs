@@ -234,6 +234,10 @@ pub struct Frames {
     pending: AtomicBool,
     /// Published frames, ever (`--self-test-video`, the perf numbers).
     published: AtomicU64,
+    /// The shortest time between two published frames (µs; 0: every frame). The floating
+    /// player's small card and a hidden window ask for fewer (each published frame costs the app
+    /// an update, a view and a redraw).
+    gap_us: AtomicU64,
     wake: Mutex<Wake>,
     cv: Condvar,
 }
@@ -250,6 +254,7 @@ impl Default for Frames {
             video: AtomicU64::default(),
             pending: AtomicBool::default(),
             published: AtomicU64::default(),
+            gap_us: AtomicU64::default(),
             wake: Mutex::default(),
             cv: Condvar::new(),
         }
@@ -267,6 +272,20 @@ fn unpack(v: u64) -> (u32, u32) {
 impl Frames {
     pub fn new() -> Arc<Frames> {
         Arc::new(Frames::default())
+    }
+
+    /// Publishes at most `fps` frames a second (`None`: every frame mpv makes). Frames in
+    /// between are still rendered (mpv needs them taken) but at 2 × 2 and not published.
+    pub fn set_max_rate(&self, fps: Option<u32>) {
+        let gap = fps
+            .filter(|f| *f > 0)
+            .map_or(0, |f| 1_000_000 / u64::from(f));
+        self.gap_us.store(gap, Ordering::Relaxed);
+    }
+
+    /// The shortest time between two published frames (zero: no limit).
+    pub fn gap(&self) -> std::time::Duration {
+        std::time::Duration::from_micros(self.gap_us.load(Ordering::Relaxed))
     }
 
     /// The surface's size (physical px): the next render fits the video into it.
@@ -590,5 +609,44 @@ mod tests {
         assert_eq!(frames.wait(), Some(false));
         frames.stop();
         assert_eq!(frames.wait(), None);
+    }
+}
+
+/// A frame ready at `now` is held back: the last one was published less than `gap` before
+/// (`Frames::set_max_rate`).
+pub fn throttled(
+    last: Option<std::time::Instant>,
+    now: std::time::Instant,
+    gap: std::time::Duration,
+) -> bool {
+    !gap.is_zero() && last.is_some_and(|t| now.saturating_duration_since(t) < gap)
+}
+
+#[cfg(test)]
+mod rate_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// Review (film card cost): a rate limit holds frames back until its gap passed; none
+    /// limits nothing.
+    #[test]
+    fn review_card_rate_limit_holds_frames_back() {
+        let f = Frames::default();
+        assert_eq!(f.gap(), Duration::ZERO);
+        f.set_max_rate(Some(24));
+        assert_eq!(f.gap(), Duration::from_micros(41_666));
+        let t0 = Instant::now();
+        assert!(
+            !throttled(None, t0, f.gap()),
+            "the first frame always shows"
+        );
+        assert!(throttled(Some(t0), t0 + Duration::from_millis(16), f.gap()));
+        assert!(!throttled(
+            Some(t0),
+            t0 + Duration::from_millis(42),
+            f.gap()
+        ));
+        f.set_max_rate(None);
+        assert!(!throttled(Some(t0), t0 + Duration::from_millis(1), f.gap()));
     }
 }

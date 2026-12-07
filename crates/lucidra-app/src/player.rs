@@ -466,6 +466,24 @@ impl Player {
     }
 
     /// Position events are wanted (Now playing or the bar is on screen).
+    /// Pauses at once (× and the hand-over to a film): never starts anything, unlike Play/Pause
+    /// with no engine. `true`: it was playing.
+    pub fn pause_now(&mut self) -> bool {
+        if !self.playing() {
+            return false;
+        }
+        self.paused = true;
+        if let Some(e) = &self.engine {
+            e.set_paused(true);
+        }
+        true
+    }
+
+    /// Positions are asked of the engine (about once a second).
+    pub fn positions_wanted(&self) -> bool {
+        self.wanted
+    }
+
     pub fn want_position(&mut self, wanted: bool) {
         if wanted != self.wanted {
             self.wanted = wanted;

@@ -22,6 +22,11 @@ use lucidra_player::{Frames, Track, TrackKind, VideoEngine, VideoEvent, VideoOpt
 
 /// The chrome hides after this long without pointer movement (design spec §9.2).
 pub const IDLE: Duration = Duration::from_millis(2000);
+/// The floating player's card shows at most this many pictures a second: it is small, and each
+/// picture costs an update, a view of the whole library and a redraw (review: film card cost).
+pub const CARD_FPS: u32 = 24;
+/// While the window is minimised nobody sees the picture: one a second keeps it current.
+pub const HIDDEN_FPS: u32 = 1;
 /// Pointer movement under this many px does not wake the chrome.
 const MOVE_SLOP: f32 = 3.0;
 /// Seek steps (s): ← / →, Shift, J / L (design spec §10.3).
@@ -197,6 +202,8 @@ pub struct Video {
     pub mini: bool,
     /// The Up next / Info panel is open over the Player (the chrome never hides then).
     pub panel: bool,
+    /// The window is minimised (nobody sees the picture: frames are held back).
+    pub hidden: bool,
     pub path: Option<PathBuf>,
     engine: Option<Arc<dyn VideoEngine>>,
     /// Where the engine's frames arrive (the video surface draws them).
@@ -262,6 +269,7 @@ impl Default for Video {
             shown: false,
             mini: false,
             panel: false,
+            hidden: false,
             path: None,
             engine: None,
             frames: None,
@@ -372,6 +380,21 @@ impl Video {
         self.viewport.width <= NARROW
     }
 
+    /// The window was minimised (`true`) or shown again: the picture rate follows.
+    pub fn set_hidden(&mut self, hidden: bool) {
+        self.hidden = hidden;
+        self.sync();
+    }
+
+    /// How many pictures a second the engine publishes (`None`: all of them).
+    pub fn max_rate(&self) -> Option<u32> {
+        match (self.hidden, self.mini) {
+            (true, _) => Some(HIDDEN_FPS),
+            (false, true) => Some(CARD_FPS),
+            (false, false) => None,
+        }
+    }
+
     /// The expanded Player covers the window (a film is open and not collapsed into the card).
     pub fn covers(&self) -> bool {
         self.shown && !self.mini
@@ -455,6 +478,7 @@ impl Video {
             awake: self.awake.take(),
             awake_refused: self.awake_refused,
             dialog: self.dialog,
+            hidden: self.hidden,
             modifiers: self.modifiers,
             resume: resume.map(|at| Resume { at, since: None }),
             ..Video::default()
@@ -568,6 +592,7 @@ impl Video {
             window,
             dialog,
             modifiers,
+            hidden: self.hidden,
             generation,
             ..Video::default()
         };
@@ -643,6 +668,10 @@ impl Video {
                 self.awake_refused = false;
             }
             _ => {}
+        }
+        // the pictures it publishes: every one expanded, fewer in the card, one a second hidden
+        if let Some(f) = &self.frames {
+            f.set_max_rate(self.max_rate());
         }
         let Some(e) = &self.engine else {
             return;

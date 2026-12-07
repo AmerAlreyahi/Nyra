@@ -966,3 +966,45 @@ fn ac_ctx_1_queue_row_and_floating_player_menus() {
     open_menu(&mut s, Place::QueueRow(0), Point::new(10.0, 10.0));
     assert!(s.ctx.is_none(), "no row: no menu");
 }
+
+/// Review (nit): over an empty-state page the film's card keeps clear of the page's words (the
+/// page keeps the widget's room below it).
+#[test]
+fn review_card_keeps_clear_of_an_empty_state() {
+    check("fp-card-empty", |s| {
+        s.library.show(mock_catalog(false));
+        film_in_card(s);
+        settle(s);
+    });
+}
+
+/// Review (AC-FP-6): the pill's padding goes below the last row — the Timeline does not jump:
+/// the scroll offset and every row's place stay where they were.
+#[test]
+fn review_ac_fp_6_no_scroll_jump() {
+    let mut s = State::new(Settings::default());
+    s.window_size = SIZE;
+    with_library(&mut s);
+    let width = 958.0;
+    let _ = s.update(Message::Library(Msg::Scrolled(
+        library::Which::Timeline,
+        300.0,
+        600.0,
+        width,
+    )));
+    let before = s.library.scroll.get(&library::Which::Timeline).copied();
+    let rows = |s: &State| {
+        let g = s
+            .library
+            .layout(library::Which::Timeline, width, GridLayout::Justified);
+        g.rows.iter().map(|r| r.y).collect::<Vec<f32>>()
+    };
+    let rows_before = rows(&s);
+    song(&mut s);
+    assert!(s.clearance() > 0.0);
+    assert_eq!(
+        s.library.scroll.get(&library::Which::Timeline).copied(),
+        before
+    );
+    assert_eq!(rows(&s), rows_before);
+}
