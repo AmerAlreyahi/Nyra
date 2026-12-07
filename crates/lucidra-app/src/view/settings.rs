@@ -59,9 +59,15 @@ const HIT_LINES: usize = 2;
 const HIT_TEXT_W: f32 = NAV_W - 2.0 * NAV_PAD - 2.0 * HIT_PAD_X - TILE - HIT_GAP;
 /// The page's side padding and a section's room above and below (a section's own 8 px
 /// highlight padding inside it).
-const PAGE_X: f32 = 40.0;
+const PAGE_X: f32 = 36.0;
 const MARK_PAD: f32 = 8.0;
 const SECTION_Y: f32 = 32.0;
+/// A section's raised box: its padding (+ the mark's 8 = 20 to the text), corners, the gap
+/// between boxes and the room between the page's head and the first box.
+const BOX_PAD: f32 = 12.0;
+const BOX_RADIUS: f32 = 16.0;
+const BOX_GAP: f32 = 16.0;
+const BOX_TOP: f32 = 24.0;
 /// The theme cards' columns and preview heights, the gap between cards.
 const MODE_COLUMNS: usize = 3;
 const THEME_COLUMNS: usize = 5;
@@ -148,11 +154,22 @@ fn nav_ink() -> Color {
     }
 }
 
-/// A card's look: `fill`, the 1 px rim, `radius`.
-fn card(fill: Color, radius: f32) -> container::Style {
+/// A card in the frame: `widget`, no edge (polish 2026-12-07: cards part by tone; the OLED edge
+/// as every floating card, `themes::card_edge`).
+fn card(radius: f32) -> container::Style {
+    lucidra_kit::floating_card::card_style(radius)
+}
+
+/// The frame: the window's tone, and on dark themes its white 10 % edge (`themes::dialog_edge`;
+/// a dimmed dark app and a dark frame are only ~1.2:1 apart).
+fn frame_style() -> container::Style {
+    let border = Border::default().rounded(FRAME_RADIUS);
     container::Style {
-        background: Some(fill.into()),
-        border: Border::default().rounded(radius).width(1).color(c().rim),
+        background: Some(themes::window().into()),
+        border: match themes::dialog_edge() {
+            Some(edge) => border.width(1).color(edge),
+            None => border,
+        },
         ..container::Style::default()
     }
 }
@@ -168,7 +185,7 @@ pub fn view<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> El
         .height(Fill)
         .max_width(FRAME.0)
         .max_height(FRAME.1)
-        .style(|_| card(c().sidebar, FRAME_RADIUS));
+        .style(|_| frame_style());
     // (only the frame takes presses: one on the dim round it closes the dialog)
     container(opaque(frame)).padding(MARGIN).center(Fill).into()
 }
@@ -204,7 +221,7 @@ fn nav<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element
         .width(NAV_W)
         .height(Fill)
         .padding(NAV_PAD)
-        .style(|_| card(c().widget, CARD_RADIUS))
+        .style(|_| card(CARD_RADIUS))
         .into()
 }
 
@@ -544,22 +561,34 @@ fn body<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Elemen
     container(stack![scrolled, close].width(Fill).height(Fill))
         .width(Fill)
         .height(Fill)
-        .style(|_| card(c().bg, CARD_RADIUS))
+        .style(|_| card(CARD_RADIUS))
         .into()
 }
 
-/// The page's sections, each with its room above and below, one hairline between them.
+/// The page's sections, each in its own raised box (polish 2026-12-07, `PolishSettings-*.dc.html`:
+/// white 3 % / navy 2.5 %, no border, `BOX_RADIUS`), `BOX_GAP` apart; the text sits `BOX_PAD` + the
+/// mark's 8 px in from the box's edge.
 fn parted<'a>(sections: Vec<Element<'a, Message>>) -> Element<'a, Message> {
-    let x = PAGE_X - MARK_PAD;
-    let y = SECTION_Y - MARK_PAD;
-    let mut out = column![];
-    for (i, section) in sections.into_iter().enumerate() {
-        if i > 0 {
-            out = out.push(container(hairline()).padding([0.0, PAGE_X]));
-        }
-        out = out.push(container(section).width(Fill).padding([y, x]));
-    }
-    out.into()
+    let boxes = sections.into_iter().map(|section| {
+        container(section)
+            .width(Fill)
+            .padding(BOX_PAD)
+            .style(|_| container::Style {
+                background: Some(themes::raised().into()),
+                border: Border::default().rounded(BOX_RADIUS),
+                ..container::Style::default()
+            })
+            .into()
+    });
+    column(boxes)
+        .spacing(BOX_GAP)
+        .padding(Padding {
+            top: BOX_TOP,
+            right: PAGE_X,
+            bottom: 0.0,
+            left: PAGE_X,
+        })
+        .into()
 }
 
 /// Wrapped lines at the reading start (right to left: at the right edge, each line in its own

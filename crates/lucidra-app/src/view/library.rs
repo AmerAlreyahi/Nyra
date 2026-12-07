@@ -556,7 +556,7 @@ fn rail<'a>(
                     }),
                 )
                 .padding([1.0, 2.0])
-                .style(|_| container::Style::default().background(c().bg)),
+                .style(|_| container::Style::default().background(c().widget)),
             )
             .center_x(RAIL_W)
             .height(18),

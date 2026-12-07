@@ -91,6 +91,53 @@ pub fn canvas() -> Color {
     }
 }
 
+/// Surfaces separate by tone, not by outlines (polish, owner-approved 2026-12-07; proposal §3.2):
+/// the window (gutters and title bar) is the darker tone, the floating cards are `widget`.
+pub mod tone {
+    /// Below this contrast between the window and a card the tones alone do not part them
+    /// (Midnight OLED: 1.05:1), so the card keeps a faint edge (`CARD_EDGE`).
+    pub const PARTS: f32 = 1.08;
+    /// The faint edge of a card whose tone does not part it from the window: white 7 %.
+    pub const CARD_EDGE: f32 = 0.07;
+    /// A box raised inside a card (a Settings section): white 3 % on dark themes, `#0f172a`
+    /// 2.5 % on light ones; no border.
+    pub const RAISED_DARK: f32 = 0.03;
+    pub const RAISED_LIGHT: f32 = 0.025;
+    /// A dialog's outer frame on a dark theme: a white 10 % edge (a dimmed dark app and a dark
+    /// card are only ~1.2:1 apart). Light themes: none (a white card on the dimmed app, 5:1).
+    pub const DIALOG_EDGE: f32 = 0.10;
+}
+
+/// The window's own tone, behind the floating cards: `track` on dark themes, `sidebar` on light
+/// ones (Daylight `#eaeef4`).
+pub fn window() -> Color {
+    let t = current();
+    match t.light {
+        true => t.c.sidebar,
+        false => t.c.track,
+    }
+}
+
+/// A floating card's edge: none where its tone parts it from the window, else white 7 %
+/// (Midnight OLED only).
+pub fn card_edge() -> Option<Color> {
+    (contrast(window(), c().widget) < tone::PARTS)
+        .then(|| Color::from_rgba(1.0, 1.0, 1.0, tone::CARD_EDGE))
+}
+
+/// The fill of a box raised inside a card (`tone::RAISED_*`).
+pub fn raised() -> Color {
+    match current().light {
+        true => Color::from_rgba8(0x0f, 0x17, 0x2a, tone::RAISED_LIGHT),
+        false => Color::from_rgba(1.0, 1.0, 1.0, tone::RAISED_DARK),
+    }
+}
+
+/// A dialog frame's edge: white 10 % on dark themes, none on light ones.
+pub fn dialog_edge() -> Option<Color> {
+    (!current().light).then(|| Color::from_rgba(1.0, 1.0, 1.0, tone::DIALOG_EDGE))
+}
+
 /// The text on a `fill` (an Accent button's): the kit's dark `ON_ACCENT`, or
 /// white where that reads under 4.5:1 (Daylight's blue: 3.9:1 dark, 5.2:1
 /// white).
@@ -638,6 +685,29 @@ mod tests {
             assert_eq!(super::canvas(), want, "{}", t.id);
             assert_eq!(super::canvas().a, 1.0, "{}: opaque", t.id);
         }
+        super::set(&super::SAPPHIRE);
+    }
+
+    /// AC-POLISH-3: surfaces part by tone. Dark themes: the window is `track`, cards `widget`, no
+    /// edge (Midnight OLED alone keeps a white 7 % edge: its tones are 1.05:1); light themes: the
+    /// window is `sidebar` (Daylight #eaeef4), cards white, no edge. Every card parts from its
+    /// window by tone or by that edge.
+    #[test]
+    fn ac_polish_3_cards_part_from_the_window_by_tone() {
+        use super::{card_edge, contrast, window};
+        for t in super::THEMES {
+            super::set(t);
+            let want = if t.light { t.c.sidebar } else { t.c.track };
+            assert_eq!(window(), want, "{}", t.id);
+            let edged = card_edge().is_some();
+            assert_eq!(edged, t.id == "midnight", "{}: edge", t.id);
+            assert!(edged || contrast(window(), t.c.widget) >= super::tone::PARTS);
+        }
+        super::set(&super::DAYLIGHT);
+        assert_eq!(window(), Color::from_rgb8(0xea, 0xee, 0xf4));
+        assert_eq!(super::c().widget, Color::WHITE);
+        super::set(&super::MIDNIGHT);
+        assert_eq!(card_edge(), Some(Color::from_rgba(1.0, 1.0, 1.0, 0.07)));
         super::set(&super::SAPPHIRE);
     }
 

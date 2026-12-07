@@ -22,10 +22,10 @@ use lucidra_kit::icon::Icon;
 use lucidra_kit::icon_button;
 use lucidra_kit::sidebar::{self, Group as SideGroup, Item, Sidebar, Storage as Meter};
 use lucidra_kit::text;
-use lucidra_kit::themes::c;
+use lucidra_kit::themes::{self, c};
 use lucidra_kit::tokens::{Role, settings::CARD_RADIUS, settings::GUTTER, settings::HEADER};
 use lucidra_kit::tooltip::{Why, hint};
-use lucidra_kit::{dir, field, focus, header, logo, modal};
+use lucidra_kit::{dir, field, floating_card, focus, header, logo, modal};
 
 use crate::app::{Group, Message, Modal, SEARCH_ID, State};
 use crate::i18n::{self, Strings};
@@ -104,7 +104,7 @@ fn frame<'a>(state: &'a State, window: Element<'a, Message>) -> Element<'a, Mess
         .height(Fill)
         .padding(if maximised { 0.0 } else { RIM })
         .style(move |_| container::Style {
-            background: Some(c().sidebar.into()),
+            background: Some(themes::window().into()),
             border: match maximised {
                 true => Border::default(),
                 false => Border::default()
@@ -191,12 +191,12 @@ fn over_dimmed<'a>(
     stack![base, dim, dialog].into()
 }
 
-/// The window's calm pane (`sidebar`), the colour the cards float on.
+/// The window's own tone (`themes::window`: `track` dark, `sidebar` light), the cards float on it.
 fn pane<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(content)
         .width(Fill)
         .height(Fill)
-        .style(|_| container::Style::default().background(c().sidebar))
+        .style(|_| container::Style::default().background(themes::window()))
         .into()
 }
 
@@ -469,18 +469,12 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     card(page)
 }
 
-/// The content card (the page on `bg`, rounded, its rim).
+/// The content card: `widget`, as the sidebar card (polish 2026-12-07: it was the window's own
+/// `bg`, parted only by a rim), its edge only where the tones are too close (OLED).
 fn card<'a>(page: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(page)
         .width(Fill)
         .height(Fill)
-        .style(|_| container::Style {
-            background: Some(c().bg.into()),
-            border: Border::default()
-                .rounded(CARD_RADIUS)
-                .width(1)
-                .color(c().rim),
-            ..container::Style::default()
-        })
+        .style(|_| floating_card::card_style(CARD_RADIUS))
         .into()
 }
