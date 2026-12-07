@@ -1,6 +1,6 @@
 # Now playing: how players handle the current media, and what Lucidra should do
 
-Status: **proposal for the owner** (2026-12-07). Nothing here is built. Mockups:
+Status: **revision 2, proposal for the owner** (2026-12-07). Nothing here is built. Mockups:
 `design/canvas/NowPlayingStudy.dc.html` (page "Now playing study"), render
 `design/canvas/now-playing-study.png`.
 
@@ -9,6 +9,11 @@ Spotify handles that … I hate the current method; it needs more study of the m
 behaviours. This app looks like Immich and Google Photos — great for photos only."* The current
 method is the docked bar **inside the content card** (screenshot of the owner's build; also
 `LibraryMusic.dc.html`).
+
+Owner on revision 1 (frame 5, which showed the bar with paused music **and** a floating video
+mini player): *"why do we need both? Please look more at how YouTube Music does it, I think it is
+super solid, instead of guessing things."* Revision 2 adds §1.5 (YouTube Music from evidence) and
+replaces the recommendation with **one player for songs and videos** (§2–§3).
 
 ## 1. Evidence
 
@@ -52,192 +57,212 @@ element, do mirror. Lucidra already decided not to mirror media timelines (desig
 Sources: [Material bidirectionality](https://m2.material.io/go/design-bidirectionality), the
 [W3C alreq discussion](https://github.com/w3c/alreq/issues/259).
 
-### 1.4 What the evidence says
+
+### 1.4 What the evidence says (all apps)
 
 1. **Every library-first music app puts the current-media control in an app-level strip along a
    window edge**: the bottom (Spotify, YouTube Music, Tidal, Deezer, Amazon, Jellyfin, WMP, MusicBee,
    Strawberry) or the top (Apple Music, Elisa, foobar, Rhythmbox). **None puts it inside a page
-   card.** The closest case, VLC 4's library mini player, has open bugs because of it. Lucidra's
-   current bar sits inside the content card, so it reads as part of whatever page is open. That is
-   the "current method" the owner dislikes.
-2. **Expanding** happens either as a page/panel inside the main window (Spotify panel, Jellyfin
-   page, YouTube Music page) or as full screen. The bar stays as the single place for transport. In
-   YouTube Music's page the bar is hidden because the page has its own controls.
-3. **Video is treated differently from audio.** It gets its own full player. When you leave the
-   player while it plays, it becomes a **floating mini player** (YouTube in the page, Apple TV / WMP /
-   Spotify as an OS window). Jellyfin explicitly hides the audio bar for video.
-4. **The bar hides when nothing plays** in Jellyfin and VLC. Spotify always shows it, because it is
-   only a music app. For a mixed library, hiding it is the better fit: photo-only users never see an
-   empty player.
-5. **One thing plays at a time** everywhere. A second media item replaces or pauses the first.
+   card.** That is why today's bar reads as part of whatever page is open.
+2. **Expanding happens inside the main window**: the Spotify panel, the Jellyfin page, the YouTube
+   Music player page. Full screen is a further step.
+3. **One thing plays at a time**, in every app checked.
+
+### 1.5 YouTube Music, and how other apps handle video in the same player
+
+How sure each row is:
+- **Doc**: Google help page or YouTube blog.
+- **Src**: source code of [th-ch/youtube-music](https://github.com/th-ch/youtube-music) (MIT). It is
+  an Electron wrapper around music.youtube.com whose plugins select YTM's own DOM elements and
+  attributes, so they show the web app's real player states. Read this session at `main`.
+- **Press**: a teardown or news article, with its date.
+- **Known**: the behaviour as widely known, **not confirmed by a source this session**.
+
+| # | What YouTube Music does | Evidence |
+|---|---|---|
+| Y1 | There is **one player** in the page. The bottom bar (`ytmusic-player-bar`) holds the transport (`left-controls`), the time and the thin `#progress-bar`, the thumbnail and title (`middle-controls`, `thumbnail-image-wrapper`) and the volume, repeat, shuffle and expand button (`right-controls`, `.toggle-player-page-button`). | Src: `src/providers/song-info-front.ts`, `plugins/picture-in-picture/{renderer.tsx,style.css}`, `plugins/captions-selector` |
+| Y2 | The **player page** (`ytmusic-player-page`) is the expanded state of that same player. The app layout carries `player-page-open` / `player-ui-state="PLAYER_PAGE_OPEN"`. The page has a **main panel** (`#main-panel`) holding the player (`#player`, with `#song-image` for art and `#song-video` for video) and a **side panel** (`.side-panel`) with tabs. | Src: `plugins/unobtrusive-player/index.ts`, `plugins/ambient-mode/index.ts`, `plugins/video-toggle/{index.tsx,force-hide.css}` |
+| Y3 | The side panel tabs are **Up next, Lyrics, Related**. Up next lives in the player page, not in a panel that opens over other pages. | Press: [9to5Google, 2024-03-04](https://9to5google.com/2024/03/04/youtube-music-web-player-redesign/) |
+| Y4 | **Pressing play on a song opens the player page by itself.** A plugin exists only to stop that ("Prevents the player from popping up when playing a song"). It closes the page by clicking `.toggle-player-page-button` when `player-ui-state` is `PLAYER_PAGE_OPEN`. | Src: `plugins/unobtrusive-player`, `i18n/resources/en.json` |
+| Y5 | Closing the player page leaves the bar, the "compact miniplayer docked at the bottom". | Press: [9to5Google, 2024-03-04](https://9to5google.com/2024/03/04/youtube-music-web-player-redesign/) |
+| Y6 | **The player element itself has a `MINIPLAYER` state** (`ytmusic-player[player-ui-state='MINIPLAYER']`), next to `FULLSCREEN`. The player has a `.player-minimize-button`. So the same video element shrinks; no second player is created. | Src: `plugins/precise-volume/volume-hud.css`, `plugins/ambient-mode/style.css`, `src/music-player.css`, `plugins/picture-in-picture/renderer.tsx` |
+| Y7 | That miniplayer sits **in the lower-left corner** of the YTM website, above the bar. A Firefox add-on exists only to remove it ("Removes the miniplayer in the lower-left corner from the YouTube Music website", v1.0, 2024-07-25). | Doc (add-on listing): [No YouTube Music Miniplayer](https://addons.mozilla.org/en-US/firefox/addon/no-youtube-music-miniplayer/) |
+| Y8 | It is the **live video** while a music video plays and the player page is closed. For a song shown as art (no video), the bar thumbnail is enough. | Known. Consistent with Y6 and Y7; the exact rule for songs was not confirmed. |
+| Y9 | **Song / Video switch**: on music tracks that have a video, a switch at the top of the player page flips between the album audio (art shown) and the music video, **keeping the playback position**. When there is no video, the switch is greyed out or missing. In YTM's data a track without video is `MUSIC_VIDEO_TYPE_ATV`, and the player then shows `#song-image` instead of `#song-video`. | Doc: [YouTube blog, 2019-07-18](https://blog.youtube/news-and-events/youtube-music-now-lets-listeners-switch), [YTM Help: audio-only or video mode](https://support.google.com/youtubemusic/answer/6313574). Press: [9to5Google, 2022-03-02 (web switcher)](https://9to5google.com/2022/03/02/youtube-music-switcher/). Src: `plugins/video-toggle/index.tsx` |
+| Y10 | **Don't play music videos** (Settings › Data saving) makes playback audio-only. If only a video file exists, the video plays in audio-only mode. | Doc: [YTM Help](https://support.google.com/youtubemusic/answer/6313574) |
+| Y11 | **Full screen** is a state of the same player (`player-ui-state='FULLSCREEN'`, `.fullscreen-button`, `.exit-fullscreen-button`). | Src: `src/music-player.css`, `plugins/picture-in-picture/renderer.tsx` |
+| Y12 | **Narrow window**: YTM "starts aggressively pruning the interface" (like and dislike disappear). There is a newer bar variant (`is-mweb-player-bar-modernization-enabled`) with centred controls. | Press: [DEV, "How I hijacked YouTube Music's DOM"](https://dev.to/kakeroth/how-i-hijacked-youtube-musics-dom-to-build-a-custom-mini-player-3m23), [Android Authority](https://www.androidauthority.com/youtube-music-web-interface-3736889/). Src: `src/renderer.ts` |
+| Y13 | **Starting something else replaces what plays.** "Play" on a song, album or video starts it and builds a new Up next. "Play next" and "Add to queue" in the ⋯ menu keep the current queue. | Known (no YTM help page found). "Play next" vs "Add to queue": [user thread](https://community.spotify.com/t5/Live-Ideas/Add-quot-Play-next-quot-Button-like-YouTube-Music-Has/idc-p/6613353) |
+| Y14 | **Keyboard**: no official YTM shortcut page was found. YouTube's own help lists `k`/Space play/pause, `j`/`l` ∓10 s, `f` full screen (Esc exits), `i` Miniplayer, Shift+N next. | Doc: [YouTube keyboard shortcuts](https://support.google.com/youtube/answer/7631406) |
+
+How other apps handle video in the same player:
+
+| App | Behaviour | Evidence |
+|---|---|---|
+| **YouTube (main site)** | One player. Miniplayer (`i`) shrinks the playing video into a corner of the page while you browse. Expand returns to the watch page, Esc or ✕ closes it. Clicking another video on Home **replaces** what plays in the miniplayer. | Doc: [YouTube Help](https://support.google.com/youtube/answer/9162927) |
+| **Spotify desktop** | Music videos play **in the Now Playing view** (the right panel), using "Switch to video" / "Switch to audio" above the title. Switching back resumes "from the nearest matching point". Users report that closing the view stops the video for some and keeps it in a corner for others. | Doc: [Spotify: music videos](https://support.spotify.com/us/article/music-videos/). Forum: [video podcasts](https://community.spotify.com/t5/Desktop-Windows/Disable-Video-on-desktop-app/m-p/7159810/highlight/true) |
+| **Apple Music (Mac)** | No official page found on where music videos play. One user reports a video jumping to full screen. | Forum: [Apple Discussions](https://discussions.apple.com/thread/254597843) (weak) |
+| **Jellyfin web** | Video uses its own full player, and the audio bar hides for local video (`MediaType === 'Video'`). | Src: [`nowPlayingBar.js`](https://github.com/jellyfin/jellyfin-web/blob/master/src/components/nowPlayingBar/nowPlayingBar.js) |
+
+**What this means for Lucidra.** YouTube Music never shows two players. The bar, the player page,
+the lower-left video and full screen are **four sizes of one player** (Y1, Y2, Y6, Y11). The
+lower-left video is the same element shrunk, sitting directly above the bar. It is not a second
+widget with its own transport. Revision 1's frame 5 broke this: it showed two transports for two
+items at once.
 
 ## 2. Options
 
-### A: one window-wide bar, only while audio plays (recommended)
+Revision 1 compared a window-wide bar (A), a floating glass pill (B), a title-bar "LCD" (C) and
+today's in-card bar (D). A is kept as the base, because YouTube Music is an A app. **B is dropped**:
+no YTM evidence supports it. C and D stay rejected (D: the owner dislikes it; C: it fights the
+centred search). This revision has one question left: how to show a playing **video** while
+browsing.
 
-A 76 px bar spans the window bottom, under both the sidebar and the content card, 12 px from the
-edges, with the same flat surface and 16 px radius as the two cards. The sidebar and content cards
-end above it. When nothing has played, there is no bar at all.
+| | V1 · Docked live video above the bar (YTM, recommended) | V2 · Video only in the player page (Spotify-like) | V3 · Live video inside the bar thumbnail |
+|---|---|---|---|
+| What happens when you browse away | The picture stays live in a 256 × 144 slot at the bottom of the sidebar column, attached to the bar | The picture is hidden; sound continues; the bar shows the poster | The 85 × 48 thumbnail shows the live picture |
+| Evidence | Y6, Y7 (YTM); YouTube miniplayer | Spotify (help page + forum, behaviour inconsistent) | None found |
+| For | Exactly YTM's model; the video is never lost; one transport | Simplest; zero GPU cost while browsing | No extra space |
+| Against | 152 px of sidebar height while a video plays collapsed | Watching a film and browsing at once is gone | Too small to watch; looks like a glitch |
 
-- **Pros**
-  - It matches the dominant convention (Spotify, YouTube Music, Tidal, Deezer, Jellyfin, WMP), so
-    music reads as a mode of the whole app, not a page widget.
-  - It never covers photos.
-  - It is flat, so it costs nothing to draw and has no blur.
-  - There is one place for audio controls on every page.
-- **Cons**
-  - 100 px less height while audio plays.
-  - Layout changes once, when the bar appears (cards shrink, with no motion inside them).
+**Recommendation: V1.** It is a setting, on by default, to match YTM's own "remove the miniplayer"
+demand (Y7). When it is off, it behaves like V2.
 
-### B: floating glass pill over the content (runner-up)
+## 3. Recommended behaviour: one player
 
-A 600 × 64 Liquid Glass pill, centred 16 px above the bottom of the content card.
+### 3.1 The rules
 
-- **Pros**
-  - No height lost.
-  - It is the same standard floating widget as menus and the video mini player.
-- **Cons**
-  - It covers the last row of tiles, so the grid needs bottom padding anyway.
-  - It sits in the grid's scroll path: glass re-blurs on every scroll frame (AGENTS.md performance
-    rule, ADR 0008 budget).
-  - No desktop music app in the list uses it as its main audio control. It is a video pattern
-    (YouTube).
+1. **One player, one item.** A song, a film or a clip with sound: whatever plays is the player's
+   item. Two never play together. There is one mpv instance, which is also the performance-first
+   choice.
+2. **Starting something replaces the item** (Y13; YouTube main site, §1.5).
+   - "Play" on a song, album, video or folder starts it and makes a new Up next from where it was
+     started.
+   - "Play next" / "Add to queue" (context menu, Playback group) insert it and keep the current
+     item playing.
+   - Opening a film while a song plays therefore stops the song, and the film's folder or series
+     becomes Up next.
+   - There is no auto-resume of the song afterwards; it is in Back history and in "Recently played".
+3. **Four sizes of the same player** (Y1, Y2, Y6, Y11):
 
-### C: title-bar "LCD" (Apple Music)
+| Size | Song | Video | Mockup |
+|---|---|---|---|
+| Nothing playing | No bar | No bar | 1 |
+| **Bar** (collapsed) | Bar: art, title, artist · album | Bar: poster (16:9), title, folder · resolution. **Plus the live picture docked above the bar** (V1) | 2, 6 / 5, 7 |
+| **Player page** (expanded) | In the content card: art, title, artist · album · year, and a side panel with **Up next** · Lyrics (Lyrics hidden until built) | In the content card: the picture in the art's place, the **Video / Audio only** switch above it, side panel **Up next** · Chapters | 3 / 4 |
+| **Full screen** | (not for songs, as in YTM) | Today's Player chrome: Liquid Glass controls that auto-hide (ADR 0008). The Player view **becomes this size** of the one player. | 8 |
 
-Now playing is shown in the 48 px top bar.
+4. **The bar is the only transport** in the bar and player-page sizes. The docked video has only
+   ⌃ (open the player page) and ✕ (stop). Full screen has its own glass controls because the bar
+   is not visible there.
 
-- **Pros**
-  - Zero height cost.
-- **Cons**
-  - It competes with the centred search field and the window drag area.
-  - It is unfamiliar on Windows and Linux.
-  - It is cramped in Arabic.
+### 3.2 Moving between sizes
 
-### D: keep the bar inside the content card (today)
-
-Rejected. It belongs to the page, not the app, and the owner dislikes it.
-
-## 3. Recommended behaviour (A)
-
-### 3.1 States
-
-| State | What is on screen | Mockup frame |
+| From → to | How | Motion (`docs/design/motion.md`) |
 |---|---|---|
-| Nothing has played | No bar. The cards run to the window bottom (as today). | 1 |
-| Audio playing or paused | The window-wide bar. Music in the sidebar gets a small static level indicator (three accent bars) while audio plays. | 2, 6, 7 |
-| Now playing (expanded) | Clicking the art or title, ⤢, or **Ctrl+Shift+N** open Now playing **as a page in the content card**: large art, title, artist · album · year, format line. It is a route in back/forward. The bar stays: transport is never duplicated. Up next opens with it. ⌄, Back or Esc returns to the previous page. | 3 |
-| Up next (queue) | The queue button (or **Ctrl+Shift+Q**) opens a 340 px **Up next column** at the end of the content card, on any page. The page reflows once to fewer columns. It is the same component as in Now playing. | 4 |
-| Audio stopped / queue cleared | The bar leaves (opacity, 150 ms) and the cards grow back. | — |
-| Narrow window | < 1100 px: shuffle and repeat move into a ⋯ menu, and volume becomes an icon with a popover. < 760 px: art, title, play and next only; the scrubber becomes a 2 px line along the bar's top edge (YouTube Music / Spotify mobile pattern). | (text only) |
+| Nothing → bar | Start playing anything | PANEL 200 ms: fade plus a 4 px rise; the cards' bottom edge moves with it |
+| Bar → player page | Click the bar (not its buttons) or ⌃ (Y1, Jellyfin's behaviour too). **A video opens the player page when it starts** (Y4). **A song does not**, so music can start without leaving the page you are on (owner question 3). | Route crossfade, MORPH 160 ms |
+| Player page → bar | ⌄, Esc or Back. A video goes on playing in the dock. | MORPH 160 ms; the picture appears in the dock without a fly-out animation |
+| Player page → full screen | ⤢ in the bar, F, or double-click the picture | CHROME_IN 150 ms |
+| Full screen → player page | Esc, F | Instant / CHROME_OUT |
+| Any → nothing | ✕ in the dock, Stop in the bar's menu, or the end of Up next | 150 ms `Exit`, opacity only |
 
-Bar contents (start → end): 48 px art · title / artist · album (ellipsis) | shuffle · prev ·
-**play** · next · repeat, with the scrubber and times under them | queue · volume · ⤢.
+### 3.3 Local files instead of YouTube's catalogue
 
-What is left out on purpose: a like button (Favorites is for photos for now), lyrics and devices
-(those features do not exist yet; menu rows for unbuilt features are hidden, per the owner's
-2026-12-07 decision).
+YouTube Music's Song/Video switch (Y9) depends on its catalogue holding two versions of a track.
+Lucidra's files hold one stream each, so the switch is adapted:
 
-### 3.2 Motion (`docs/design/motion.md`)
+| Item | Has | Player page shows | Switch |
+|---|---|---|---|
+| Song (FLAC, MP3, …) | Audio, maybe embedded art | Art | None (as YTM does when there is no video) |
+| Film, episode, phone video | Video + audio | Picture | **Video / Audio only**. Audio only hides the picture and stops video decoding (mpv `vid=no`): keep listening to a concert or a talk with no GPU cost. The position is kept (Y9). |
+| Music video (a video file in a Music folder, or tagged) | Video + audio | Picture | Video / Audio only, as for a film |
 
-| Change | Token |
-|---|---|
-| Bar enters | PANEL enter 200 ms `Soft`: fade plus a 4 px rise. The cards' bottom edge moves with the same timing. |
-| Bar leaves | 150 ms `Exit`, opacity only |
-| Up next column | PANEL 200 / 150 ms, fade plus 4 px from the end edge |
-| Now playing page | Route change: content crossfade 160 ms (`MORPH`). No hero animation from the art. |
-| Play / pause, next, seek | Instant |
-| Reduced motion | Everything is instant |
+**Settings › Player › "Show the video while browsing"** (on by default) controls the dock (V1). Off
+behaves like V2: browsing away hides the picture, and the sound continues.
 
-### 3.3 Video
+### 3.4 Photos and clips
 
-- **Videos open in the Player** (full window, existing design). The audio bar is not shown there
-  (Jellyfin does the same).
-- **Back** from the Player while a video plays: the video continues in an **in-app glass mini
-  player**, 400 × 225, in the content card's bottom-end corner with a 16 px inset (frame 5).
-  - Drag to any corner (SETTLE 200 ms).
-  - Hover shows the title, ⤢ (back to the Player at the same position) and ✕ (stop and save the
-    position). Transport and a thin scrubber sit at the bottom.
-  - This is YouTube's desktop miniplayer behaviour. It uses the one standard Liquid Glass look
-    (ADR 0008).
-- **Close** (✕ / Ctrl+W) from the Player stops the video and saves the position, as Infuse, Plex
-  and VLC do.
-- **P** still pops the video out to the OS-level mini player window (flow 02) for watching while
-  using other apps. It uses the same component and look.
-- **Clips in the Timeline** (phone videos) play in the **Viewer**, as in Google Photos and Immich,
-  and stop when the Viewer closes. They never leave a mini player: a clip is a moment, not a
-  session.
+- **Timeline clips** (short phone videos) play **inline in the Viewer**, muted-first and on screen
+  only, as in Google Photos and Immich. They are not the player's item.
+- If the player is playing, opening a clip with sound **pauses the player**. It is not resumed
+  automatically; one click on the bar does it.
+- "Play in player" on a clip (context menu) makes it the player's item under rule 2.
+- In the photo Viewer, the bar and the dock are hidden under the Viewer. Playback continues, and
+  media keys and the OS media overlay (SMTC / MPRIS / Now Playing via `souvlaki`, PLAN.md) control
+  it.
 
-### 3.4 Several media at once
+### 3.5 The OS mini player window (P)
 
-- **One thing plays at a time** (one mpv instance; this is also the performance-first choice).
-- Opening a video or a Timeline clip while music plays **pauses the music**. The bar stays and shows
-  it paused, so one click resumes it.
-- It does **not** auto-resume when the video ends. No listed app does, and an unexpected burst of
-  music is worse than one click.
-- Starting music while the video mini player is up stops the mini player (its position is saved).
-- Playing audio while the Viewer is open (slideshow with music is a later feature) does not change
-  this rule.
+Optional, as today (flow 02). **P** moves the current item, song or video, into the always-on-top
+window. While it is out, the bar shows "Playing in mini player" and the dock is empty, so the item
+is still shown only once. P, ⤢ or Esc in that window brings it back to the size it left from.
 
-### 3.5 Viewer and Player full-window chrome
+### 3.6 Bar contents and narrow windows
 
-- **Viewer (photos)**: the bar is hidden behind the Viewer, like YouTube Music's full page, and the
-  music keeps playing.
-  - Media keys and the OS media overlay (SMTC / MPRIS / Now Playing via `souvlaki`, PLAN.md) control
-    it.
-  - Space stays the Viewer's own key.
-  - Esc returns to the library, where the bar is.
-- **Player (video)**: covers everything, and the music is paused (§3.4).
+- **Bar** (start → end): art or poster · title / second line | shuffle · prev · **play** · next ·
+  repeat, with the scrubber and times under them | volume · ⤢ (video only) · ⌃ / ⌄.
+- No queue button: Up next lives in the player page (Y3).
+- No like, lyrics or devices: those features do not exist yet (rows for unbuilt features are hidden,
+  owner decision 2026-12-07).
+- **< 1100 px**: shuffle and repeat move into ⋯, and volume becomes an icon with a popover.
+- **< 760 px**: poster/art, title, play and next only. The scrubber becomes a 2 px line along the
+  bar's top edge, as YTM's `#progress-bar` does. The player page drops its side panel; Up next
+  becomes a tab under the art.
+- **Dock**: when the sidebar is collapsed to its rail, or the window is under 900 px tall, the dock
+  hides (V2 behaviour) and the bar shows the poster.
 
-### 3.6 Keyboard
+### 3.7 Keyboard
 
 | Key | Action |
 |---|---|
-| Media Play/Pause, Next, Previous | Always act on the current media, through the OS integration |
-| Space | Play/pause when focus is not in a text field and no Viewer or Player is open |
-| Ctrl+Shift+N | Open or close Now playing |
-| Ctrl+Shift+Q | Open or close Up next |
-| Ctrl+← / Ctrl+→ | Previous / next track |
-| Esc | Close Up next, then leave Now playing |
+| Media Play/Pause, Next, Previous | Always act on the player, through the OS integration |
+| Space | Play/pause when no text field has focus and no Viewer is open (`k` also works, as on YouTube) |
+| J / L | −10 s / +10 s (YouTube's keys) |
+| Ctrl+← / Ctrl+→ | Previous / next item |
+| Ctrl+Shift+P | Open or close the player page |
+| F | Full screen (video) |
+| Esc | Leave full screen, then close the player page |
+| P | OS mini player window |
 
-The bar's controls are in the normal Tab order after the content (F6 cycles sidebar → content →
+The bar's controls come in the normal Tab order after the content (F6 cycles sidebar → content →
 bar).
 
-### 3.7 RTL
+### 3.8 RTL
 
-The bar mirrors: art and title at the start (right), queue and volume at the end (left). The
-transport icons and the scrubber stay LTR (frame 7). The level indicator sits at the row end, as in
-LTR.
+The bar mirrors: art or poster and title at the start (right), volume and ⌃ at the end (left). The
+sidebar column moves to the right, and the dock moves with it. The transport icons and the scrubber
+stay LTR (frame 7).
 
-### 3.8 Making Music and Videos feel first-class (restrained)
+### 3.9 Music and Videos as first-class
 
-- The bar itself is the main signal: the app has a player, not only a viewer.
-- A **level indicator** on the Music / Videos sidebar row shows what is playing. It is static
-  (performance rule): no animated equaliser.
-- **Music and Videos pages** get a "Recently played" / "Continue watching" row at the top (frame 6).
-  The data already exists (positions are saved).
-- Optional, owner's choice (question 3): a start page setting (Timeline / Music / Videos). The
-  sidebar groups could also be relabelled so the LIBRARY group reads as "PHOTOS", next to MEDIA.
+- The single player itself is the main signal: whatever plays, it is visible on every page.
+- A static level mark on the Music or Videos sidebar row shows where the item comes from.
+- "Recently played" and "Continue watching" rows go at the top of the Music and Videos pages
+  (frame 6). Positions are already saved.
 
-### 3.9 Known differences from the current spec (listed for the owner)
+### 3.10 Differences from the current design spec (listed for the owner)
 
-1. The Up next column **pushes** the page instead of sliding over it. Design spec README §1 says
-   panels slide over content. Reasons: readable song names over photos, no blur cost while
-   scrolling, and it matches Spotify. It is opened only by an explicit click, so nothing moves on
-   its own.
-2. The bar is a **flat shell surface**, not glass. It does not float. Glass stays for widgets that
-   float over media (menus, the mini players, Viewer and Player chrome), per ADR 0008.
-3. The context-menu spec §3.9 "Docked bar" menu (Pause/Play · Previous · Next · Go to Now playing)
-   stays valid for the new bar.
+1. The **Player becomes the full-screen size of the one player**. Its separate back-arrow page is
+   gone, and its title bar and back button become "exit full screen". Flow 02 (P / PiP) is
+   unchanged.
+2. The **in-app floating video mini player of revision 1 is removed.** The dock is part of the
+   sidebar column. It is not floating and not glass, and it has no transport of its own.
+3. The bar is a **flat shell surface**, not glass, because it does not float. Glass stays for the
+   full-screen chrome, menus and the OS mini player window (ADR 0008).
+4. **Up next exists only in the player page**, as in YTM. Revision 1's Up next column over other
+   pages is dropped.
+5. The context-menu spec §3.9 "Docked bar" menu (Pause/Play · Previous · Next · Go to Now playing)
+   stays, renamed "Open player".
 
 ## 4. Questions for the owner
 
-1. **Placement:** A (window-wide bar while audio plays, recommended) or B (floating glass pill)?
-2. **Video Back:** when you press Back in the Player while a video plays, should it keep playing in
-   the in-app mini player (recommended, as YouTube does), or pause?
-3. **Start page and labels:** do you want a "Start on: Timeline / Music / Videos" setting, and
-   should the LIBRARY group be called PHOTOS?
-4. **Up next:** a column that narrows the page (recommended), or a glass panel over the page?
-5. **Music while viewing photos:** is it enough that the bar is hidden in the Viewer, with media
-   keys working? Or do you want a small glass "now playing" chip in the Viewer's toolbar that fades
-   with the chrome?
+1. **Starting a video while music plays:** replace the item and its Up next, as YouTube Music does
+   (recommended)? Or should Lucidra resume the music after the video ends, which YTM does not do?
+2. **Docked live video (frames 5, 7):** keep the picture above the bar while you browse (YTM's
+   lower-left miniplayer, recommended, with a setting to turn it off)? Or hide it and keep only the
+   sound (the Spotify-like option)?
+3. **Auto-open the player page:** YTM opens it for everything you play. Recommended: open it for
+   videos, keep the page you are on for songs. Or open it for both, exactly like YTM?
+4. **Start page:** add "Start on: Timeline / Music / Videos" in Settings, so a music-first user
+   doesn't land on photos?
