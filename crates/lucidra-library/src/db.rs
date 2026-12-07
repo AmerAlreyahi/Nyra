@@ -46,14 +46,13 @@ pub const MIGRATIONS: &[&str] = &[
         artist TEXT, album TEXT, title TEXT, track_no INT, disc_no INT, genre TEXT, year INT,
         rating INT, favorite INT NOT NULL DEFAULT 0, hidden INT NOT NULL DEFAULT 0,
         trashed_at INT,
-        updated_at INT NOT NULL) WITHOUT ROWID;
+        updated_at INT NOT NULL);
     CREATE TABLE asset_paths(
         asset_id TEXT NOT NULL REFERENCES assets(id),
         root_id INT NOT NULL REFERENCES roots(id) ON DELETE CASCADE,
         rel_path BLOB NOT NULL,
         mtime INT NOT NULL,
         size INT NOT NULL,
-        seen INT NOT NULL DEFAULT 0,
         PRIMARY KEY(root_id, rel_path)) WITHOUT ROWID;
     CREATE INDEX asset_paths_asset ON asset_paths(asset_id);
     CREATE INDEX assets_kind_taken ON assets(kind, taken_at);
@@ -120,9 +119,15 @@ fn configure(conn: &Connection) -> rusqlite::Result<()> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
+    // checkpoints fsync: one per 32 MB of log instead of SQLite's 4 MB (measured: a 100k index
+    // spent most of its time in checkpoints); the writer checkpoints after every scan anyway
+    conn.pragma_update(None, "wal_autocheckpoint", WAL_PAGES)?;
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
     Ok(())
 }
+
+/// Pages of write-ahead log before SQLite checkpoints by itself (4 KiB pages: 32 MB).
+pub const WAL_PAGES: u32 = 8192;
 
 /// The writer's connection to `dir/library.db`: made if missing, checked (`quick_check`), moved
 /// aside and remade when it fails, migrated to the newest schema. Blocking: the `lucidra-db`
@@ -146,6 +151,11 @@ pub fn open(dir: &Path) -> Result<(Writer, Opened), Error> {
         Err(e) => return Err(e),
     };
     let device = device_id(&conn)?;
+    // what the running scans saw: a temporary table (memory / temp file, never the log), so an
+    // unchanged rescan writes nothing to the catalog (100k paths: no 34 MB of log per start)
+    conn.execute_batch(
+        "CREATE TEMP TABLE IF NOT EXISTS seen(root INT, rel BLOB, PRIMARY KEY(root, rel)) WITHOUT ROWID",
+    )?;
     Ok((Writer { conn, device }, opened))
 }
 
@@ -302,6 +312,20 @@ impl Writer {
         Ok(())
     }
 
+    /// Moves the write-ahead log into the database and empties it (after a scan: the log does not
+    /// linger on disk while the app idles).
+    pub fn checkpoint(&self) -> rusqlite::Result<()> {
+        self.conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+    }
+
+    /// Forgets what a scan of root `id` saw (it was cancelled: nothing is swept).
+    pub fn forget(&mut self, id: i64) -> rusqlite::Result<()> {
+        self.conn
+            .execute("DELETE FROM temp.seen WHERE root = ?1", params![id])
+            .map(|_| ())
+    }
+
     /// The roots, oldest first.
     pub fn roots(&self) -> rusqlite::Result<Vec<Root>> {
         roots(&self.conn)
@@ -368,14 +392,13 @@ impl Writer {
         )
     }
 
-    /// Writes `rows` of the scan stamped `stamp` in one transaction.
-    pub fn apply(&mut self, rows: &[Row], stamp: i64) -> rusqlite::Result<()> {
+    /// Writes `rows` of a scan in one transaction (every row's path is noted as seen).
+    pub fn apply(&mut self, rows: &[Row]) -> rusqlite::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         let now = now_ms();
         {
-            let mut seen = tx.prepare_cached(
-                "UPDATE asset_paths SET seen = ?3 WHERE root_id = ?1 AND rel_path = ?2",
-            )?;
+            let mut seen =
+                tx.prepare_cached("INSERT OR IGNORE INTO temp.seen(root, rel) VALUES(?1, ?2)")?;
             let mut asset = tx.prepare_cached(
                 "INSERT OR IGNORE INTO assets(id, kind, ext, size, width, height, aspect, \
                  orientation, duration_ms, taken_at, modified_at, camera_model, title, artist, \
@@ -384,10 +407,10 @@ impl Writer {
                  ?17, ?18, ?19)",
             )?;
             let mut path = tx.prepare_cached(
-                "INSERT INTO asset_paths(asset_id, root_id, rel_path, mtime, size, seen) \
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6) \
+                "INSERT INTO asset_paths(asset_id, root_id, rel_path, mtime, size) \
+                 VALUES(?1, ?2, ?3, ?4, ?5) \
                  ON CONFLICT(root_id, rel_path) DO UPDATE SET asset_id = excluded.asset_id, \
-                 mtime = excluded.mtime, size = excluded.size, seen = excluded.seen",
+                 mtime = excluded.mtime, size = excluded.size",
             )?;
             let mut log = tx.prepare_cached(
                 "INSERT INTO change_log(entity, entity_id, op, payload, ts, device_id) \
@@ -397,7 +420,7 @@ impl Writer {
             for row in rows {
                 match row {
                     Row::Seen { root, rel } => {
-                        seen.execute(params![root, pathbytes::to_bytes(rel), stamp])?;
+                        seen.execute(params![root, pathbytes::to_bytes(rel)])?;
                     }
                     Row::Put {
                         root,
@@ -437,7 +460,8 @@ impl Writer {
                             log.execute(params!["asset", id, "insert", payload, now, device])?;
                         }
                         let rel_bytes = pathbytes::to_bytes(rel);
-                        path.execute(params![id, root, rel_bytes, mtime, f.size as i64, stamp])?;
+                        path.execute(params![id, root, rel_bytes, mtime, f.size as i64])?;
+                        seen.execute(params![root, rel_bytes])?;
                         let payload = format!(
                             "{{\"root\":{root},\"path\":{}}}",
                             js(&rel.to_string_lossy())
@@ -450,22 +474,27 @@ impl Writer {
         tx.commit()
     }
 
-    /// After a complete scan of root `id` stamped `stamp`: the paths it did not see are gone
-    /// (deleted, logged), then the assets nothing keeps. Never called for a scan that was
-    /// cancelled or whose root was offline.
-    pub fn sweep(&mut self, id: i64, stamp: i64) -> rusqlite::Result<usize> {
+    /// After a complete scan of root `id`: the paths it did not see are gone (deleted, logged),
+    /// then the assets nothing keeps. Never called for a scan that was cancelled or whose root
+    /// was offline ([`Writer::forget`] then).
+    pub fn sweep(&mut self, id: i64) -> rusqlite::Result<usize> {
         let tx = self.conn.unchecked_transaction()?;
         let now = now_ms();
+        let unseen = "root_id = ?1 AND NOT EXISTS (SELECT 1 FROM temp.seen s \
+                      WHERE s.root = asset_paths.root_id AND s.rel = asset_paths.rel_path)";
         tx.execute(
-            "INSERT INTO change_log(entity, entity_id, op, payload, ts, device_id) \
-             SELECT 'asset_path', asset_id, 'delete', NULL, ?3, ?4 FROM asset_paths \
-             WHERE root_id = ?1 AND seen < ?2",
-            params![id, stamp, now, self.device],
+            &format!(
+                "INSERT INTO change_log(entity, entity_id, op, payload, ts, device_id) \
+                 SELECT 'asset_path', asset_id, 'delete', NULL, ?2, ?3 FROM asset_paths \
+                 WHERE {unseen}"
+            ),
+            params![id, now, self.device],
         )?;
         let gone = tx.execute(
-            "DELETE FROM asset_paths WHERE root_id = ?1 AND seen < ?2",
-            params![id, stamp],
+            &format!("DELETE FROM asset_paths WHERE {unseen}"),
+            params![id],
         )?;
+        tx.execute("DELETE FROM temp.seen WHERE root = ?1", params![id])?;
         self.drop_orphans()?;
         tx.execute(
             "UPDATE roots SET last_scan_at = ?2, updated_at = ?2 WHERE id = ?1",
@@ -585,7 +614,7 @@ mod tests {
                 facts: facts(2),
             },
         ];
-        w.apply(&rows, 1).unwrap();
+        w.apply(&rows).unwrap();
         fn count(w: &Writer, sql: &str) -> i64 {
             w.conn().query_row(sql, [], |r| r.get(0)).unwrap()
         }
@@ -604,16 +633,15 @@ mod tests {
             ),
             2
         );
+        // the first scan saw both: nothing goes
+        assert_eq!(w.sweep(root.id).unwrap(), 0);
         // a second scan sees only a.jpg: b/c.jpg is swept, its asset dropped, both logged
-        w.apply(
-            &[Row::Seen {
-                root: root.id,
-                rel: "a.jpg".into(),
-            }],
-            2,
-        )
+        w.apply(&[Row::Seen {
+            root: root.id,
+            rel: "a.jpg".into(),
+        }])
         .unwrap();
-        assert_eq!(w.sweep(root.id, 2).unwrap(), 1);
+        assert_eq!(w.sweep(root.id).unwrap(), 1);
         assert_eq!(count(&w, "SELECT count(*) FROM assets"), 1);
         assert_eq!(
             count(&w, "SELECT count(*) FROM change_log WHERE op = 'delete'"),

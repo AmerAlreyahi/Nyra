@@ -2223,6 +2223,7 @@ name = "lucidra-library"
 version = "0.0.0"
 dependencies = [
  "blake3",
+ "image",
  "lofty",
  "lucidra-core",
  "lucidra-media",

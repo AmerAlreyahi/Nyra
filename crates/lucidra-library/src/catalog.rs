@@ -134,11 +134,40 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Catalog> {
         });
     }
     let mut child: HashMap<(u32, OsString), u32> = HashMap::new();
+    // two plain scans and a join in memory: SQLite's join walks the paths by asset and looks
+    // every asset up by its text key (100k: ~370 ms); two table scans are ~70 ms each
+    let mut facts: HashMap<Id, Facts> = HashMap::new();
+    {
+        let mut st =
+            conn.prepare("SELECT id, kind, width, height, taken_at, duration_ms FROM assets")?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            let (Some(id), Some(kind)) = (
+                ident::parse(r.get_ref(0)?.as_str()?),
+                Kind::of_str(r.get_ref(1)?.as_str()?),
+            ) else {
+                continue;
+            };
+            facts.insert(
+                id,
+                Facts {
+                    kind,
+                    width: r.get::<_, Option<u32>>(2)?.unwrap_or(0),
+                    height: r.get::<_, Option<u32>>(3)?.unwrap_or(0),
+                    taken: r.get(4)?,
+                    duration_ms: r
+                        .get::<_, Option<i64>>(5)?
+                        .map_or(0, |d| d.clamp(0, i64::from(u32::MAX)) as u32),
+                },
+            );
+        }
+    }
+    // the paths in key order (root, path): a folder's files come together
     let mut st = conn.prepare(
-        "SELECT p.root_id, p.rel_path, p.size, p.mtime, a.id, a.kind, a.width, a.height, \
-         a.taken_at, a.duration_ms FROM asset_paths p JOIN assets a ON a.id = p.asset_id",
+        "SELECT root_id, rel_path, size, mtime, asset_id FROM asset_paths ORDER BY root_id, rel_path",
     )?;
     let mut rows = st.query([])?;
+    let mut last: Option<(u32, PathBuf, u32)> = None;
     while let Some(r) = rows.next()? {
         let Some(&root) = root_index.get(&r.get::<_, i64>(0)?) else {
             continue;
@@ -147,15 +176,23 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Catalog> {
         let Some(name) = rel.file_name().map(Box::<OsStr>::from) else {
             continue;
         };
-        let Some(kind) = Kind::of_str(r.get_ref(5)?.as_str()?) else {
-            continue;
-        };
         let Some(id) = ident::parse(r.get_ref(4)?.as_str()?) else {
             continue;
         };
-        // the folder chain under the root, made as it is first met
+        let Some(f) = facts.get(&id) else { continue };
+        // the folder chain under the root, made as it is first met (rows come in path order:
+        // most share the previous row's folder, which is then reused without a lookup)
+        let parent = rel.parent().unwrap_or(Path::new(""));
+        if let Some((r0, p0, d0)) = &last
+            && *r0 == root
+            && p0 == parent
+        {
+            let dir = *d0;
+            push(&mut cat, r, id, f, dir, name)?;
+            continue;
+        }
         let mut dir = cat.root_dirs[root as usize];
-        for c in rel.parent().map(Path::components).into_iter().flatten() {
+        for c in parent.components() {
             let Component::Normal(part) = c else { continue };
             let key = (dir, part.to_os_string());
             dir = match child.get(&key) {
@@ -177,34 +214,59 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Catalog> {
                 }
             };
         }
-        let mtime_s = r.get::<_, i64>(3)?.div_euclid(1000);
-        let size = r.get::<_, i64>(2)?.max(0) as u64;
-        let item = Item {
-            id,
-            kind,
-            dir,
-            name,
-            size,
-            width: r.get::<_, Option<u32>>(6)?.unwrap_or(0),
-            height: r.get::<_, Option<u32>>(7)?.unwrap_or(0),
-            date: r.get::<_, Option<i64>>(8)?.unwrap_or(mtime_s),
-            duration_ms: r
-                .get::<_, Option<i64>>(9)?
-                .map_or(0, |d| d.clamp(0, i64::from(u32::MAX)) as u32),
-        };
-        match kind {
-            Kind::Image => cat.images += 1,
-            Kind::Video => cat.videos += 1,
-            Kind::Audio => cat.audio += 1,
-        }
-        let i = cat.items.len() as u32;
-        let d = &mut cat.dirs[dir as usize];
-        d.items.push(i);
-        d.bytes += size;
-        cat.items.push(item);
+        last = Some((root, parent.to_path_buf(), dir));
+        push(&mut cat, r, id, f, dir, name)?;
     }
     finish(&mut cat);
     Ok(cat)
+}
+
+/// An asset's facts the views use.
+struct Facts {
+    kind: Kind,
+    width: u32,
+    height: u32,
+    taken: Option<i64>,
+    duration_ms: u32,
+}
+
+/// Adds the item of path row `r` to folder `dir`.
+fn push(
+    cat: &mut Catalog,
+    r: &rusqlite::Row<'_>,
+    id: Id,
+    f: &Facts,
+    dir: u32,
+    name: Box<OsStr>,
+) -> rusqlite::Result<()> {
+    let mtime_s = r.get::<_, i64>(3)?.div_euclid(1000);
+    let size = r.get::<_, i64>(2)?.max(0) as u64;
+    let kind = f.kind;
+    let item = Item {
+        id,
+        kind,
+        dir,
+        name,
+        size,
+        width: f.width,
+        height: f.height,
+        // ponytail: a file without EXIF is dated by its modified time in UTC (taken_at is wall
+        // clock); add the local offset (a zone lookup per platform) when day sections must match
+        // the user's calendar for such files.
+        date: f.taken.unwrap_or(mtime_s),
+        duration_ms: f.duration_ms,
+    };
+    match kind {
+        Kind::Image => cat.images += 1,
+        Kind::Video => cat.videos += 1,
+        Kind::Audio => cat.audio += 1,
+    }
+    let i = cat.items.len() as u32;
+    let d = &mut cat.dirs[dir as usize];
+    d.items.push(i);
+    d.bytes += size;
+    cat.items.push(item);
+    Ok(())
 }
 
 /// Orders the lists and counts the totals.
@@ -301,16 +363,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let (mut w, _) = db::open(&dir).unwrap();
         let r = w.add_root(Path::new("/pics")).unwrap().unwrap();
-        w.apply(
-            &[
-                put(r.id, "a.jpg", 1, Kind::Image, Some(300)),
-                put(r.id, "2026/Wadi Rum/b.jpg", 2, Kind::Image, Some(500)),
-                put(r.id, "2026/Wadi Rum/c.mp4", 3, Kind::Video, None),
-                put(r.id, "2026/Amman/d.jpg", 4, Kind::Image, Some(400)),
-                put(r.id, "music/e.flac", 5, Kind::Audio, None),
-            ],
-            1,
-        )
+        w.apply(&[
+            put(r.id, "a.jpg", 1, Kind::Image, Some(300)),
+            put(r.id, "2026/Wadi Rum/b.jpg", 2, Kind::Image, Some(500)),
+            put(r.id, "2026/Wadi Rum/c.mp4", 3, Kind::Video, None),
+            put(r.id, "2026/Amman/d.jpg", 4, Kind::Image, Some(400)),
+            put(r.id, "music/e.flac", 5, Kind::Audio, None),
+        ])
         .unwrap();
         let cat = load(&db::open_reader(&dir).unwrap()).unwrap();
         assert_eq!((cat.images, cat.videos, cat.audio), (3, 1, 1));

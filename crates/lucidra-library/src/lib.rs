@@ -134,8 +134,12 @@ impl Default for Options {
 /// Rows written per transaction at most (PLAN Phase 3: "batched transactions, e.g. 500 rows").
 pub const BATCH: usize = 500;
 /// The least time between two catalog loads while a scan writes (the views refresh about once a
-/// second while indexing; the last load comes when the scan ends).
+/// second while indexing; the last load comes when the scan ends). A load that took long spaces
+/// them further ([`RELOAD_SHARE`]).
 pub const RELOAD_EVERY: Duration = Duration::from_millis(1000);
+/// While a scan runs, catalog loads take at most this share of the reader's time (a 100k catalog
+/// loads in ~170 ms: one every ~1.7 s instead of every second).
+pub const RELOAD_SHARE: u32 = 10;
 
 enum Msg {
     Cmd(Cmd),
@@ -225,6 +229,10 @@ struct Run {
     states: Vec<(i64, RootState)>,
     reload: Sender<()>,
     last_reload: Instant,
+    /// Settings › Library › Skip hidden and system folders (from the next scan on).
+    skip_hidden: bool,
+    /// How long the last catalog load took (ms), written by the reader thread.
+    load_ms: Arc<std::sync::atomic::AtomicU64>,
     dirty: bool,
 }
 
@@ -234,6 +242,15 @@ impl Core {
     }
 
     fn run(self, rx: Receiver<Msg>) {
+        // the catalog the last run left loads while the writer checks the file (an existing
+        // catalog shows ~100 ms sooner at 100k items; a damaged one fails to load and is
+        // replaced below, then loaded again)
+        let load_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let reload = self.reader(load_ms.clone());
+        let preloaded = self.data.join(db::FILE).exists();
+        if preloaded {
+            let _ = reload.send(());
+        }
         let (writer, opened) = match db::open(&self.data) {
             Ok(w) => w,
             Err(e) => {
@@ -241,11 +258,11 @@ impl Core {
                 return;
             }
         };
+        let fine = opened == db::Opened::Fine;
         self.emit(Event::Opened(Ok(match opened {
             db::Opened::Fine => None,
             db::Opened::Replaced(p) => Some(p),
         })));
-        let reload = self.reader();
         let mut run = Run {
             writer,
             gate: Arc::new(index::Gate::default()),
@@ -259,9 +276,13 @@ impl Core {
             states: Vec::new(),
             reload,
             last_reload: Instant::now(),
+            load_ms,
+            skip_hidden: self.options.skip_hidden,
             dirty: false,
         };
-        let _ = run.reload.send(());
+        if !(preloaded && fine) {
+            let _ = run.reload.send(());
+        }
         self.refresh_states(&mut run);
         if self.options.scan_on_start {
             let ids: Vec<i64> = run
@@ -276,7 +297,6 @@ impl Core {
             }
             self.next_scan(&mut run);
         }
-        let mut options = self.options.clone();
         while let Ok(msg) = rx.recv() {
             let mut msg = Some(msg);
             // take what is waiting before writing (batches fill; one commit for many messages)
@@ -295,14 +315,17 @@ impl Core {
                         complete,
                     } => {
                         self.flush(&mut run);
-                        self.done(&mut run, root, stamp, complete, &options);
+                        self.done(&mut run, root, stamp, complete);
                     }
-                    Msg::Cmd(cmd) => self.command(&mut run, cmd, &mut options),
+                    Msg::Cmd(cmd) => self.command(&mut run, cmd),
                 }
                 msg = rx.try_recv().ok();
             }
             self.flush(&mut run);
-            if run.dirty && (run.running.is_none() || run.last_reload.elapsed() >= RELOAD_EVERY) {
+            let spacing = RELOAD_EVERY.max(Duration::from_millis(
+                run.load_ms.load(Ordering::Relaxed) * u64::from(RELOAD_SHARE),
+            ));
+            if run.dirty && (run.running.is_none() || run.last_reload.elapsed() >= spacing) {
                 run.dirty = false;
                 run.last_reload = Instant::now();
                 let _ = run.reload.send(());
@@ -311,7 +334,7 @@ impl Core {
     }
 
     /// The reader thread: loads a catalog per request (requests that pile up are one load).
-    fn reader(&self) -> Sender<()> {
+    fn reader(&self, load_ms: Arc<std::sync::atomic::AtomicU64>) -> Sender<()> {
         let (tx, rx) = mpsc::channel::<()>();
         let data = self.data.clone();
         let events = self.events.clone();
@@ -324,9 +347,11 @@ impl Core {
                     if conn.is_none() {
                         conn = db::open_reader(&data).ok();
                     }
+                    let t = Instant::now();
                     if let Some(c) = &conn
                         && let Ok(cat) = catalog::load(c)
                     {
+                        load_ms.store(t.elapsed().as_millis() as u64, Ordering::Relaxed);
                         events(Event::Catalog(Arc::new(cat)));
                     }
                 }
@@ -358,7 +383,7 @@ impl Core {
             return;
         }
         for chunk in run.pending.chunks(BATCH) {
-            if let Err(e) = run.writer.apply(chunk, run.pending_stamp) {
+            if let Err(e) = run.writer.apply(chunk) {
                 eprintln!("lucidra: library write failed: {e}");
             }
         }
@@ -368,7 +393,7 @@ impl Core {
         run.pending.clear();
     }
 
-    fn command(&self, run: &mut Run, cmd: Cmd, options: &mut Options) {
+    fn command(&self, run: &mut Run, cmd: Cmd) {
         match cmd {
             Cmd::AddRoot(path) => match self.add(run, &path) {
                 Ok(id) => {
@@ -408,7 +433,7 @@ impl Core {
                 }
                 self.next_scan(run);
             }
-            Cmd::SkipHidden(on) => options.skip_hidden = on,
+            Cmd::SkipHidden(on) => run.skip_hidden = on,
             Cmd::Cancel => {
                 run.queue.clear();
                 lock(&self.cancel).store(true, Ordering::Relaxed);
@@ -521,7 +546,7 @@ impl Core {
         let data = self.data.clone();
         let (of, done_roots) = (run.round, run.round_done);
         let threads = self.options.threads;
-        let skip_hidden = self.options.skip_hidden;
+        let skip_hidden = run.skip_hidden;
         let _ = std::thread::Builder::new()
             .name("lucidra-scan".into())
             .spawn(move || {
@@ -570,13 +595,16 @@ impl Core {
             });
     }
 
-    fn done(&self, run: &mut Run, root: i64, stamp: i64, complete: bool, _options: &Options) {
+    fn done(&self, run: &mut Run, root: i64, stamp: i64, complete: bool) {
         if run.running == Some(root) {
             run.running = None;
         }
         run.round_done += 1;
-        if complete && !run.removed.contains(&root) {
-            match run.writer.sweep(root, stamp) {
+        let _ = stamp;
+        if !complete {
+            let _ = run.writer.forget(root);
+        } else if !run.removed.contains(&root) {
+            match run.writer.sweep(root) {
                 Ok(n) if n > 0 => run.dirty = true,
                 Ok(_) => {}
                 Err(e) => eprintln!("lucidra: library sweep failed: {e}"),
@@ -585,6 +613,11 @@ impl Core {
         run.dirty = true;
         self.refresh_states(run);
         self.next_scan(run);
+        if run.running.is_none()
+            && let Err(e) = run.writer.checkpoint()
+        {
+            eprintln!("lucidra: library checkpoint failed: {e}");
+        }
     }
 }
 

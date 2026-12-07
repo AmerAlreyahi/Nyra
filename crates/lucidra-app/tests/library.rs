@@ -155,9 +155,9 @@ fn mock_catalog(roots: bool) -> Catalog {
                 put(ids[r], &rel, kind, a, (day0 + day) * 86_400 + sec, ms, n)
             })
             .collect();
-        w.apply(&rows, 1).unwrap();
+        w.apply(&rows).unwrap();
         for id in &ids {
-            w.sweep(*id, 1).unwrap();
+            w.sweep(*id).unwrap();
         }
         d
     });

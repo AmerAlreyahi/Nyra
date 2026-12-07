@@ -21,14 +21,20 @@ departs from the plan.
    next rescan restores), `foreign_keys = ON`, `busy_timeout` 5 s. Migrations are SQL strings in
    `db::MIGRATIONS`; `user_version` counts those run; each runs in its own transaction; a file with
    a higher version is refused (never downgraded). Migration 1 creates `meta` (device id), `roots`,
-   `assets` (every PLAN §6.2 column, so later slices add none), `asset_paths` (+ `seen`, the scan
-   stamp), `change_log`, indexes `asset_paths(asset_id)` and `assets(kind, taken_at)`. Albums, tags,
+   `assets` (every PLAN §6.2 column, so later slices add none; a rowid table with its text key
+   indexed — measured 1.5× faster to fill than `WITHOUT ROWID`, whose random-key inserts split
+   wide pages), `asset_paths` (`WITHOUT ROWID`, keyed by root and path), `change_log`, indexes
+   `asset_paths(asset_id)` (orphan checks) and `assets(kind, taken_at)`. What a scan saw lives in
+   a `TEMP` table (`seen`), never in the catalog: an unchanged rescan writes nothing but the root's
+   scan time (marking 100k paths in place wrote 34 MB of log per start). Checkpoints fsync, so the
+   writer lets the log grow to 32 MB (`wal_autocheckpoint = 8192`; SQLite's 4 MB made a 100k index
+   spend most of its time in checkpoints) and checkpoints (`TRUNCATE`) when its scans end. Albums, tags,
    playlists, FTS come with their slices (new migrations). Every open runs `PRAGMA quick_check`
    (O(pages), skips index cross-checks; the full `integrity_check` runs in the kill test); a failed
    check moves the file aside and starts empty: the catalog is a cache of the disk, the user's media
    are never touched. Every mutation writes its `change_log` row in the same transaction (entity
    `root` / `asset` / `asset_path`, op, a small JSON payload written by hand, UTC ms, device id);
-   the scan stamp (`seen`) is local bookkeeping and not logged.
+   the scan's `seen` table is local bookkeeping and not logged.
 2. **Paths are the OS's bytes** (`asset_paths.rel_path`, `roots.path` are BLOBs, PLAN says TEXT):
    Unix raw bytes, Windows UTF-16 LE units. A lossy string would make non-UTF-8 names (Linux) and
    unpaired surrogates (Windows) unopenable. A catalog is per machine, so the encoding never
@@ -63,9 +69,10 @@ departs from the plan.
    cover (lofty). Video: a placeholder until the seek-thumbs PR (mpv frame at 10 %).
 6. **Threads (PLAN §4.2).** `lucidra-db` owns the only write connection and a command channel
    (std mpsc); it batches rows into transactions of ≤ 500 and commits whenever its channel is empty
-   (no timer). `lucidra-db-read` owns a read-only connection and loads the catalog snapshot (one
-   query, ≈ 70 B per item + names) when asked, coalescing requests, at most once a second while a
-   scan writes. A scan runs on `lucidra-scan` + its walk threads (`lucidra-index-N`), one root at a
+   (no timer). `lucidra-db-read` owns a read-only connection and loads the catalog snapshot (two
+   table scans joined in memory — SQLite's own join looked every asset up by its text key, 2.2×
+   slower — ≈ 70 B per item + names) when asked, coalescing requests; while a scan writes, at most
+   once a second and at most 10 % of the reader's time (a 100k load takes ~170 ms). A scan runs on `lucidra-scan` + its walk threads (`lucidra-index-N`), one root at a
    time; rows go to the writer in batches of 64 through a counting gate (≤ 4,096 in flight: back
    pressure, bounded memory). Cancellation: one `AtomicBool` per scan, checked between entries;
    removing a root cancels its scan and drops rows already queued for it. Thumbnail jobs carry

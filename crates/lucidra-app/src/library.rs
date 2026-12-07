@@ -292,6 +292,8 @@ static INBOX: Mutex<Option<(u64, mpsc::UnboundedReceiver<Inbox>)>> = Mutex::new(
 static NEXT_CHANNEL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Days since 1970-01-01 now (UTC).
+// ponytail: "Today" turns at midnight UTC; use the local date once a zone offset is read (the
+// same lookup the catalog's modified-time dates need).
 pub fn today() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -327,6 +329,14 @@ impl Library {
     /// The library's channel, while it runs (no timer: it wakes only when something is sent).
     pub fn subscription(&self) -> Option<Subscription<Msg>> {
         (self.channel != 0).then(|| Subscription::run_with(self.channel, inbox).map(Msg::In))
+    }
+
+    /// Thumbnails into `cache` without a library thread (measurements and tests: the requests and
+    /// the pool run as in the app; their results go to a channel nobody reads).
+    pub fn attach_cache(&mut self, cache: PathBuf) {
+        let (to, _from) = mpsc::unbounded();
+        self.cache = Some(cache);
+        self.to_app = Some(to);
     }
 
     /// Shows `catalog` (tests and goldens; the app gets it from the library).

@@ -16,3 +16,5 @@ lofty = { version = "=0.22.4", default-features = false }
 [dev-dependencies]
 # Tiny generated images for the tests (never in the binary).
 lucidra-media = { path = "../lucidra-media", default-features = false, features = ["testing"] }
+# The thumbnail bench's encoder comparison (examples only; the same image the app builds).
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "qoi"] }
