@@ -54,7 +54,11 @@ impl<Message> shader::Program<Message> for Surface {
     type Primitive = Primitive;
 
     fn draw(&self, _: &(), _: mouse::Cursor, _: Rectangle) -> Primitive {
-        let _ = DRAWS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1));
+        // only "at least two" matters: stop counting there (no overflow, no CAS loop; the
+        // newest std deprecates `fetch_update`, and `try_update` is past our MSRV 1.88)
+        if DRAWS.load(Ordering::Relaxed) < 2 {
+            DRAWS.fetch_add(1, Ordering::Relaxed);
+        }
         Primitive {
             frames: Arc::clone(&self.frames),
         }
