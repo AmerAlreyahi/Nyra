@@ -167,9 +167,7 @@ impl Grid {
         let mut first = items.start;
         while first < items.end {
             let last = (first + cols).min(items.end);
-            for i in first..last {
-                self.widths[i] = cell;
-            }
+            self.widths[first..last].fill(cell);
             self.rows.push(Row {
                 y,
                 h: cell_h + m.label,
