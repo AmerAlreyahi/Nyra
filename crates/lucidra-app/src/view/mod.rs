@@ -299,12 +299,17 @@ fn nav_button<'a>(
     hint(b, label, Why::Keys(keys), tooltip_below())
 }
 
+/// The room between the title bar and the two cards: the search field (36 high, centred in the
+/// 48 px bar, so 6 px above the bar's bottom) then 10 more = 16 px from the field to the cards
+/// (owner 2026-12-07: more gap under the search; the proposal's 4/8 px rhythm).
+pub const BODY_TOP: f32 = 10.0;
+
 /// The sidebar and the content card, side by side (the sidebar at the start: right in RTL).
 fn body<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     dir::row([nav(state, s), content(state, s)])
         .spacing(GUTTER)
         .padding(Padding {
-            top: 0.0,
+            top: BODY_TOP,
             right: GUTTER,
             bottom: GUTTER,
             left: GUTTER,
@@ -444,15 +449,9 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         Arrives::Player => s.arrives_player,
         Arrives::Organise => s.arrives_organise,
     };
-    let title = container(text::text(Role::PAGE_HEAD, route.title(s)))
+    let title = container(text::line(Role::PAGE_HEAD, route.title(s), c().text))
         .width(Fill)
-        .align_x(dir::start())
-        .padding(Padding {
-            top: 18.0,
-            right: 24.0,
-            bottom: 8.0,
-            left: 24.0,
-        });
+        .padding(library::head_pad());
     let empty = empty_state::placed(empty_state::empty_state(EmptyState {
         glyph: route.icon(),
         headline,

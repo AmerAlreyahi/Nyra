@@ -206,6 +206,9 @@ const fn role(size: f32, weight: Weight) -> Role {
 
 impl Role {
     pub const PAGE_TITLE: Role = role(16.0, Weight::Semibold);
+    /// A top-level page's title in the content card (Timeline, Folders...): polish 2026-12-07,
+    /// 28 / 600 (owner: "the proposed 28").
+    pub const PAGE: Role = role(28.0, Weight::Semibold);
     /// Settings round 2: a page header's title and subtitle (`r2.css` `.ph h1`, `.ph p`).
     pub const PAGE_HEAD: Role = role(20.0, Weight::Semibold);
     pub const PAGE_SUB: Role = role(12.5, Weight::Normal);

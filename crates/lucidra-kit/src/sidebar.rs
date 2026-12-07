@@ -27,8 +27,9 @@ use super::{dir, floating_card};
 /// The card's width, expanded and as the icon rail.
 pub const WIDTH: f32 = 256.0;
 pub const RAIL: f32 = 64.0;
-/// The card's inner padding (expanded; the rail pads 8 top and bottom only).
-const PAD: f32 = 8.0;
+/// The card's inner padding (expanded; the rail pads 8 top and bottom only). Polish 2026-12-07
+/// (owner: more room inside the cards): 10, the rows 10 px from the card's edge as the board draws.
+const PAD: f32 = 10.0;
 /// A group header's height, and the room above every header but the first.
 const HEAD_H: f32 = 28.0;
 const HEAD_GAP: f32 = 12.0;
@@ -215,14 +216,15 @@ fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
         true => Icon::Plus,
         false => it.icon,
     };
-    let label = match it.active {
-        true => text::text(Role::NAV, it.label),
-        false => sub(Role::NAV, it.label),
+    let ink = match it.active {
+        true => c().text,
+        false => c().text_sub,
     };
+    // (the label takes the row's room and is cut with "…" before it reaches the count or the
+    // card's edge: a long name, or a long Arabic one, never touches the edge)
     let mut parts: Vec<Element<'a, M>> = vec![
         icon::icon(glyph, size::ICON).color(tint).into(),
-        label.into(),
-        Space::new().width(Fill).into(),
+        text::line(Role::NAV, it.label, ink),
     ];
     if let Some(count) = it.count {
         parts.push(figure(count));
@@ -462,6 +464,33 @@ mod tests {
         assert!(open.iter().any(|t| t == "Duplicates"), "{open:?}");
         assert!(!closed.iter().any(|t| t == "Duplicates"), "{closed:?}");
         assert!(closed.iter().any(|t| t == "ORGANISE"), "{closed:?}");
+    }
+
+    /// AC-POLISH-4: a long label (English or Arabic) is cut with "…" before it reaches the count
+    /// or the card's edge: no text is drawn past its own box, and the box is inside the card.
+    #[test]
+    fn ac_polish_4_long_labels_stop_short_of_the_card_edge() {
+        const EN: &str = "A very long smart album name that never fits in the sidebar";
+        const AR: &str = "ألبوم ذكي باسم طويل جدًا لا يتسع له الشريط الجانبي أبدًا";
+        let size = Size::new(400.0, 600.0);
+        for (label, rtl) in [(EN, false), (AR, true)] {
+            let _dir = crate::dir::scope(rtl);
+            let view = || {
+                let mut d = data(false, true);
+                d.groups[0].items[1].label = label;
+                d.groups[0].items[0].label = label;
+                sidebar(d)
+            };
+            let past = shot::drawn_past_their_box(view(), size);
+            assert!(past.is_empty(), "{past:?}");
+            let texts = shot::texts_at(view(), size);
+            let cut: Vec<_> = texts.iter().filter(|(_, t)| t.ends_with('…')).collect();
+            assert_eq!(cut.len(), 2, "{texts:?}");
+            for (b, t) in cut {
+                // inside the card's padding, clear of the count
+                assert!(b.x >= PAD && b.x + b.width <= WIDTH - PAD, "{t}: {b:?}");
+            }
+        }
     }
 
     #[test]

@@ -173,6 +173,66 @@ pub fn cut(s: &str, size: f32, font: Font, room: f32) -> String {
     format!("{}…", t.trim_end())
 }
 
+/// One line of `s` in `role` and `colour` that never runs past its room: cut with "…" before
+/// the room's end, measured at layout (where the room is known; `iced::widget::responsive`), so a
+/// long label stops short of its card's edge in any window size, language and interface scale
+/// (polish 2026-12-07: no text touching or crossing a card's edge). As wide as its room, the line
+/// at the reading start. The cut is cached per (text, size, font, room): a frame that changes
+/// nothing shapes nothing.
+pub fn line<'a, M: 'a>(role: Role, s: &str, colour: iced::Color) -> iced::Element<'a, M> {
+    let full = based(s.into(), role.mono).into_owned();
+    let (px, font) = (size(role), font(role));
+    let start = super::dir::start();
+    iced::widget::responsive(move |room| {
+        let shown = cut_cached(&full, px, font, room.width);
+        iced::widget::container(
+            iced::widget::text(shown)
+                .size(px)
+                .font(font)
+                .color(colour)
+                .wrapping(iced::widget::text::Wrapping::None),
+        )
+        .width(iced::Fill)
+        .align_x(start)
+        .into()
+    })
+    .width(iced::Fill)
+    .height(iced::Shrink)
+    .into()
+}
+
+/// The most cuts `cut_cached` keeps (then it starts again: labels on screen are a few dozen).
+const CUTS: usize = 512;
+
+thread_local! {
+    static CUT: std::cell::RefCell<std::collections::HashMap<(String, u32, Font, u32), String>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// `cut`, remembered per (text, size, font, whole px of room).
+fn cut_cached(s: &str, size: f32, font: Font, room: f32) -> String {
+    let room_px = match room.is_finite() {
+        true => room.max(0.0).floor() as u32,
+        false => u32::MAX,
+    };
+    let key = (s.to_string(), size.to_bits(), font, room_px);
+    if let Some(hit) = CUT.with(|c| c.borrow().get(&key).cloned()) {
+        return hit;
+    }
+    let shown = match room_px {
+        u32::MAX => s.to_string(),
+        px => cut(s, size, font, px as f32),
+    };
+    CUT.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() >= CUTS {
+            c.clear();
+        }
+        c.insert(key, shown.clone());
+    });
+    shown
+}
+
 /// `s` cut in the middle with "…" to fit `room` px (an id keeps its end:
 /// ":free", a version); as it is when it fits.
 pub fn cut_middle(s: &str, size: f32, font: Font, room: f32) -> String {

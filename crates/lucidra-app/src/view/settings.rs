@@ -269,15 +269,15 @@ fn nav_item<'a>(
         icon::icon(glyph, 18.0)
             .color(if active { c().accent } else { c().text_sub })
             .into(),
-        container(
-            text::text(if active { NAV_ON } else { NAV }, label).color(match active {
+        // (cut with "…" before the tail or the card's edge)
+        text::line(
+            if active { NAV_ON } else { NAV },
+            label,
+            match active {
                 true => c().text,
                 false => nav_ink(),
-            }),
-        )
-        .width(Fill)
-        .align_x(dir::start())
-        .into(),
+            },
+        ),
     ];
     if let Some(tail) = tail {
         parts.push(text::own(SMALL, tail).color(c().text_sub).into());
