@@ -23,7 +23,7 @@ and the context-menu design (`docs/design/flows/context-menus.md`).
 - **Now playing / current-media bar:** the owner dislikes the current docked bar inside the content
   card and asks for a study of how popular players handle the current media (Spotify and others)
   before redesigning it. The app reads as photo-first (like Immich / Google Photos); music and video
-  need their own fitting behaviour. Study done: `docs/design/research/2026-12-07-now-playing-behaviour.md` (recommends a full-width bottom bar shown only while audio plays); waiting on the owner.
+  need their own fitting behaviour. Study done: `docs/design/research/2026-12-07-now-playing-behaviour.md` **Decided: option B** (owner): one floating Liquid Glass player — a pill for music, the same widget grown into a picture card for video, × closes it and leaves the page clean; the player page with full controls opens automatically for videos only; side panels (Up next, Info) float like the Viewer's Info panel, never docked; the widget can be dragged between the two bottom corners (lead's recommendation, owner agreed it is nice).
 - **Streaming from links (e.g. a YouTube video or playlist URL):** wanted later. PLAN §5 Phase 2
   already lists network streams with the `ytdl` hook **off by default, opt-in in Settings with a clear
   warning** (AGENTS rule 4: no network unless the user enables it). Not scheduled yet.
