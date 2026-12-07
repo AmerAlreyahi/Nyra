@@ -219,6 +219,9 @@ jobs:
       - name: A 1-second test tone (the audio smoke's input)
         shell: bash
         run: python3 scripts/tone.py tone.wav 1.0 2>/dev/null || python scripts/tone.py tone.wav 1.0
+      - name: A 1-second test clip (the video smoke's input, AC-VIDEO-14)
+        shell: bash
+        run: python3 scripts/test-clip.py clip.y4m 1.0 2>/dev/null || python scripts/test-clip.py clip.y4m 1.0
       - name: A test photo (the image smoke's input, AC-VIEW-12)
         shell: bash
         run: |
@@ -431,15 +434,19 @@ jobs:
           # a relative path (the case that hung on run 47654146735: the old engine matched mpv's
           # `path` property; it now matches playlist entry ids) and an absolute one
           "$RUNNER_TEMP/unzip/lucidra-windows-x64/lucidra.exe" --self-test-audio tone.wav
+          "$RUNNER_TEMP/unzip/lucidra-windows-x64/lucidra.exe" --self-test-video clip.y4m
           "$RUNNER_TEMP/unzip/lucidra-windows-x64/lucidra.exe" --self-test-image photo.jpg
           dist/upload/Lucidra-Setup-x64.exe //VERYSILENT //SUPPRESSMSGBOXES //CURRENTUSER //NORESTART
           app="$(cygpath -u "$LOCALAPPDATA")/Programs/Lucidra"
           ls -l "$app"
           "$app/lucidra.exe" --self-test-audio "$tone"
+          "$app/lucidra.exe" --self-test-video "$(cygpath -w "$PWD/clip.y4m")"
           "$app/lucidra.exe" --self-test-image photo.jpg
           # AC-VIEW-1: Setup.exe registered "Open with" for the image types
           reg query 'HKCU\Software\Classes\.jpg\OpenWithProgids' //v Lucidra.Image
           reg query 'HKCU\Software\Classes\Applications\lucidra.exe\SupportedTypes' //v .jxl
+          # AC-VIDEO-1: and for the video types
+          reg query 'HKCU\Software\Classes\.mkv\OpenWithProgids' //v Lucidra.Video
           "$app/unins000.exe" //VERYSILENT //SUPPRESSMSGBOXES || true
 
       # ---- Linux: AppImage + tarball (archived so the executable bit survives) ----
@@ -455,6 +462,7 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/lucidra-x86_64.AppImage --version
           # AC-AUDIO-10 (the AppImage uses the system's libmpv: ADR 0010 §8)
           APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/lucidra-x86_64.AppImage --self-test-audio "$PWD/tone.wav"
+          APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/lucidra-x86_64.AppImage --self-test-video "$PWD/clip.y4m"
           APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/lucidra-x86_64.AppImage --self-test-image "$PWD/photo.jpg"
           tar -C dist -czf dist/upload/lucidra-linux-x64.tar.gz lucidra-linux-x64
           ls -l dist/upload
@@ -472,6 +480,9 @@ jobs:
             /tmp/lucidra-dmg/Lucidra.app/Contents/MacOS/lucidra --self-test-audio "$PWD/tone.wav")
           echo "$out"
           echo "$out" | grep -q 'Lucidra.app/Contents/' || { echo "::error::libmpv did not load from the bundle"; exit 1; }
+          # AC-VIDEO-14: the video pipeline with the bundled libmpv
+          env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH \
+            /tmp/lucidra-dmg/Lucidra.app/Contents/MacOS/lucidra --self-test-video "$PWD/clip.y4m"
           /tmp/lucidra-dmg/Lucidra.app/Contents/MacOS/lucidra --self-test-image "$PWD/photo.jpg"
           hdiutil detach /tmp/lucidra-dmg
           ls -l dist/upload
