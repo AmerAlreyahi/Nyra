@@ -1,0 +1,100 @@
+# 0013 — Library storage: catalog, identity, walker, thumbnail cache, threads
+
+- Status: **proposed** (builder, 2026-12-07), for the library's first slice
+  (`docs/specs/library-1.md`). Needs the owner on §7 (RUSTSEC-2026-0459 vs the MSRV) and §3 (the
+  quick id's read cost on big files).
+- Builds on: PLAN.md §2 budgets, §4.2 threads, §6 data model and caches, §8 Phase 3; ADR 0011
+  (decode pool, tickets, preview first); spike C (`spikes/grid/RESULTS.md`).
+
+## Context
+
+Phase 3 needs a catalog that survives a kill, an indexer that meets ≥ 2,000 files/s without
+touching the UI thread, a stable identity for later sync (PLAN §6.1), and thumbnails that appear on
+screen first. PLAN §6 fixes most of the shape (rusqlite bundled, WAL, user_version migrations,
+`change_log`, blake3 quick id, thumbnail cache layout); this ADR records how, and where the slice
+departs from the plan.
+
+## Decision
+
+1. **Catalog: SQLite through rusqlite, bundled** (`<data dir>/library.db`). WAL, `synchronous =
+   NORMAL` (a crash or kill never corrupts; the last commit may be lost on a power cut, which the
+   next rescan restores), `foreign_keys = ON`, `busy_timeout` 5 s. Migrations are SQL strings in
+   `db::MIGRATIONS`; `user_version` counts those run; each runs in its own transaction; a file with
+   a higher version is refused (never downgraded). Migration 1 creates `meta` (device id), `roots`,
+   `assets` (every PLAN §6.2 column, so later slices add none), `asset_paths` (+ `seen`, the scan
+   stamp), `change_log`, indexes `asset_paths(asset_id)` and `assets(kind, taken_at)`. Albums, tags,
+   playlists, FTS come with their slices (new migrations). Every open runs `PRAGMA quick_check`
+   (O(pages), skips index cross-checks; the full `integrity_check` runs in the kill test); a failed
+   check moves the file aside and starts empty: the catalog is a cache of the disk, the user's media
+   are never touched. Every mutation writes its `change_log` row in the same transaction (entity
+   `root` / `asset` / `asset_path`, op, a small JSON payload written by hand, UTC ms, device id);
+   the scan stamp (`seen`) is local bookkeeping and not logged.
+2. **Paths are the OS's bytes** (`asset_paths.rel_path`, `roots.path` are BLOBs, PLAN says TEXT):
+   Unix raw bytes, Windows UTF-16 LE units. A lossy string would make non-UTF-8 names (Linux) and
+   unpaired surrogates (Windows) unopenable. A catalog is per machine, so the encoding never
+   travels; sync (Phase 7) maps paths per device anyway.
+3. **Identity: `quick_id = blake3(size_le64 ‖ first 1 MiB ‖ middle 1 MiB ‖ last 1 MiB)`**, ≤ 3 MiB
+   hashed whole, as PLAN §6.1. The first MiB is the read the probe needs (EXIF, header), so small
+   files cost one read. **Owner question:** a 6 MB camera JPEG costs 3 MiB of reads (50 % of the
+   file); on a cold SATA SSD (~500 MB/s) that caps the indexer near 170 files/s for such photos,
+   below PLAN §2's 2,000 files/s. Options: (a) keep PLAN's 1 MiB chunks (this PR; the budget holds
+   for small files and warm caches, measured in docs/perf.md); (b) 64 KiB chunks (≈ 16× less read;
+   collisions only matter until `full_hash`, which PLAN already plans); (c) hash only the first MiB
+   at scan time and the rest in the background. Recommended: (b) — the quick id is a provisional
+   key by design.
+4. **Walker: our own, std only.** N threads (2–8, the machine's cores) share a stack of folders
+   behind a mutex and a condvar; each lists a folder, pushes subfolders and handles its media files
+   on the same thread (stat, incremental lookup on its own read-only connection, probe, hash), so
+   the per-file work is parallel too. `jwalk` would add rayon (not in the tree) and still leave the
+   per-file work to us; `ignore` brings a regex engine and gitignore semantics we do not want;
+   `walkdir` (in the tree) is single-threaded. Symbolic links are not followed. Skips per the spec
+   (AC-LIB-3). **Video facts** come from our own ~120-line ISO-BMFF reader (`mp4.rs`: `mvhd`,
+   `tkhd`, `moov` read whole up to 16 MiB, wherever it is); probing through mpv would cost an
+   engine per file. Matroska and the rest: later (ponytail in `mp4.rs`).
+5. **Thumbnails: 320 px, JPEG q80 through libjpeg-turbo** (already linked for the Viewer; QOI when
+   the picture has transparency), `<cache dir>/thumbs/320/{aa}/{id}`, atomic writes (temp + rename),
+   modified time = last use, trimmed oldest-first to 90 % of the cap (Settings, default 4 GB) after
+   the generator has written 64 MB, and at start. PLAN §6.3 says WebP: `image`'s WebP encoder
+   (image-webp) is lossless only (320 px photos ≈ 70–110 KB, 5× JPEG) and libwebp would be a new C
+   library (~0.5 MB) for ~25 % smaller files than JPEG q80. Measured in docs/perf.md "Library —
+   thumbnails". The decode goes through the Viewer's pipeline (EXIF preview first, DCT-scaled JPEG,
+   orientation, the decode memory budget), on a `lucidra_media::image::Pool` of 3 threads at most
+   (the Viewer keeps its own pool: an open photo never waits behind a grid). Audio: the embedded
+   cover (lofty). Video: a placeholder until the seek-thumbs PR (mpv frame at 10 %).
+6. **Threads (PLAN §4.2).** `lucidra-db` owns the only write connection and a command channel
+   (std mpsc); it batches rows into transactions of ≤ 500 and commits whenever its channel is empty
+   (no timer). `lucidra-db-read` owns a read-only connection and loads the catalog snapshot (one
+   query, ≈ 70 B per item + names) when asked, coalescing requests, at most once a second while a
+   scan writes. A scan runs on `lucidra-scan` + its walk threads (`lucidra-index-N`), one root at a
+   time; rows go to the writer in batches of 64 through a counting gate (≤ 4,096 in flight: back
+   pressure, bounded memory). Cancellation: one `AtomicBool` per scan, checked between entries;
+   removing a root cancels its scan and drops rows already queued for it. Thumbnail jobs carry
+   `Ticket`s; the grid cancels every ticket that left the visible range (± one screen). Every
+   thread sleeps on a channel or condvar when idle: idle CPU 0. The UI only ever holds an
+   `Arc<Catalog>` (immutable) and handles; it never blocks on any of these threads.
+7. **Dependencies.**
+   - `rusqlite` **0.40.2** (`bundled`, `cache`; no default features): MIT; SQLite public domain.
+     +5 crates (rusqlite, libsqlite3-sys, fallible-iterator, fallible-streaming-iterator, hashlink).
+     The newest rusqlite on the MSRV 1.88 (0.41+ declare 1.89).
+   - `blake3` 1.8 (`std`; its C/asm SIMD built by `cc`, already in the tree): CC0-1.0 OR
+     Apache-2.0. +2 crates (blake3, constant_time_eq).
+   - `lofty` =0.22.4: the player's, same version, no new crate.
+   - Binary size: docs/perf.md "Library — first slice".
+   - **Owner decision 1:** `cargo deny check` fails on **RUSTSEC-2026-0459** (bundled SQLite
+     < 3.54 may return uninitialised page-cache memory when a crafted database + `-wal` pair is
+     opened). Lucidra opens only its own catalog in the user's data dir (writable only by the user),
+     so the exposure needs an attacker who can already write the user's files. Options: (a) **move
+     the MSRV to 1.89 and rusqlite to 0.41** (fixed SQLite 3.54; also unpins lofty's newest);
+     (b) an `ignore` with that reason in `deny.toml` until (a); (c) a system SQLite (not available
+     to link on Windows; distro-dependent on Linux). Recommended: (a). This PR does not change the
+     MSRV or add the ignore (both are the owner's call): the `deny` job is red until decided.
+
+## Consequences
+
+- The UI shows the library from a snapshot; a scan refreshes it about once a second, which costs a
+  catalog load (measured: docs/perf.md) on the reader thread, never on the UI.
+- `assets` rows keyed by the quick id mean a changed file becomes a new asset (the old one is
+  dropped when nothing keeps it); fine until favourites / albums exist, which will need the
+  `full_hash` move-tracking of PLAN §6.1 before they ship.
+- A drive that is offline keeps its rows untouched; a root removed while offline loses its rows (the
+  user asked).
