@@ -20,11 +20,11 @@ Every row has the shared vocabulary's label, key and icon (flow §1.2). Groups i
 | Place | Rows today | Face |
 |---|---|---|
 | Video stage (expanded Player) | Pause / Play · ─ · Speed ▸ · Audio ▸ (only with audio tracks) · Subtitles ▸ · Full screen ✓ · ─ · Open file… | Player chrome glass (dark in both themes) |
-| Viewer photo | Actual size (dimmed at 100 %) · Fit to window (dimmed when fitted) · Full screen ✓ · ─ · Show in folder · Open with… · ─ · Info ✓ | chrome glass, theme face |
+| Viewer photo | Actual size (dimmed at 100 %, fitted or set) · Fit to window (dimmed when fitted) · Full screen ✓ · ─ · Show in folder · Open with… · ─ · Info ✓ | chrome glass, theme face |
 | Viewer error card | Show in folder (none for a missing file) | chrome glass |
 | Grid tile (Timeline, folder grid) | Open (video / audio: Play) · ─ · Show in folder · Open with… (both dimmed on an offline root) | flat card |
 | Folder row (Folders tree) | Open · ─ · Show in folder | flat card |
-| Root (its heading or its own row) | Open · ─ · Rescan · ─ · Show in folder · ─ · Remove folder from library… (asks first; Rescan and Show in folder dimmed when offline) | flat card |
+| Root (its heading or its own row) | Open · ─ · Rescan · ─ · Show in folder · ─ · Remove folder from library… (asks first, naming the folder's path; Rescan and Show in folder dimmed when offline) | flat card |
 | Queue row | Play · Play next · ─ · Remove from queue | flat card |
 | Floating player | Pause / Play · Previous · Next (song) · ─ · Go to Now playing | flat card |
 | Sidebar entry | Timeline, Folders: Add folder… · ─ · Collapse sidebar; others: Collapse sidebar; Settings: none | flat card |
@@ -46,8 +46,11 @@ Budgets: PLAN.md §2 (next frame ≤ 16 ms, idle CPU ~0 %), no UI-thread blockin
   names); hints stay Latin in Arabic.
 - **AC-CTX-3 Targeting, no mode change, safety.** Given a right-click on an item, then the menu
   acts on that one item (a tile wears the board's 2 px accent ring while its menu is open), no
-  page, Viewer, zoom, playback or mode changes by opening; a second right-click replaces the menu
-  (two never stack). "Remove folder from library…" asks first and removes no file; no row deletes
+  page, Viewer, zoom, playback or mode changes by opening; a second right-click elsewhere closes
+  the menu and opens the new place's menu at the pointer (two never stack); the wheel does not
+  reach the page under an open menu. The rows follow the state while the menu is open (Pause
+  turns Play when the film ends, Fit to window turns on after a zoom), and a catalog reload
+  keeps the menu on its item (by its id) or folder (by its path). "Remove folder from library…" asks first and removes no file; no row deletes
   or rewrites a file; no row makes a network call.
 - **AC-CTX-4 Look.** Given the four goldens (Daylight + Sapphire × LTR + RTL), then each menu
   matches the board: rows 34 px, icon 16, label 13, hint 10.5 at the end, chevron for submenus,
@@ -63,6 +66,11 @@ Budgets: PLAN.md §2 (next frame ≤ 16 ms, idle CPU ~0 %), no UI-thread blockin
 - **AC-CTX-6 Cost.** Given a menu opens, then it is built from state in memory (no disk, SQLite,
   `stat` or clipboard read; Paste reads the clipboard only when picked) and the update plus the
   window's view build stay far under a frame; nothing ticks while it is open.
+- **AC-CTX-7 Launches (review).** Given Open with or Show in folder, then the file is handed to the
+  OS without a command line Explorer could split (Windows: `ShellExecuteW`,
+  `SHOpenFolderAndSelectItems`) or as one argument never read as an option (macOS / Linux, no
+  shell), on a worker thread; a failure (no opener, no app for the type, other) is said in words
+  at the window's bottom with Dismiss (EN + AR), and the result never touches a menu opened since.
 
 ## AC → tests
 
@@ -74,6 +82,8 @@ Budgets: PLAN.md §2 (next frame ≤ 16 ms, idle CPU ~0 %), no UI-thread blockin
 | AC-CTX-4 | the goldens above, `kit::testing::gallery::context_menu_sheet`; `kit::context_menu::tests::ac_ctx_5_*` (placement) |
 | AC-CTX-5 | `kit::context_menu::tests::ac_ctx_5_a_menu_opens_from_the_pointer_toward_the_inside`, `…at_the_edges_it_flips_and_never_squashes`, `…a_submenu_opens_on_the_end_side_and_flips`, `…menu_keys_mirror_in_rtl_and_esc_is_the_hosts`; `app::context::tests::ac_ctx_5_type_to_select_resets_after_600_ms`; `tests/library.rs`: `ac_ctx_5_keys_move_select_and_close`; `tests/video.rs`: `ac_ctx_5_video_stage_keys` |
 | AC-CTX-6 | `tests/library.rs`: `ac_ctx_6_opening_reads_nothing_and_fits_a_frame` |
+| AC-CTX-3 (review) | `kit::context_menu::tests::ac_ctx_3_a_right_click_outside_the_menu_replaces_it`, `…ac_ctx_3_the_wheel_stays_off_the_page_while_a_menu_is_open` (widget level); `tests/library.rs::review_ctx_menus_find_their_item_and_folder_again_after_a_reload`; `tests/video.rs::review_ctx_video_rows_follow_playback`; `tests/viewer.rs::review_ctx_viewer_rows_follow_the_zoom`, `review_ctx_actual_size_dims_when_the_fitted_photo_is_at_100`; golden `library-ctx-remove-confirm` |
+| AC-CTX-7 | `lucidra-platform::reveal::tests::open_default_passes_one_argument_that_is_never_an_option`, `…exit_codes_become_failures`; `tests/library.rs::review_ctx_a_launch_result_leaves_a_later_menu_and_says_a_failure`; Windows checked by `clippy --target x86_64-pc-windows-msvc` and the manual test (`a,b.png`) |
 
 ## Numbers (2026-12-07, this container, CPU only)
 
@@ -132,6 +142,9 @@ it is the toolbars' per-pixel glass cost over the menu's area only (ADR 0008).
 
 ## Dependencies
 
-None added. "Open with…" uses the OS launcher the Viewer's Show in folder already uses
-(`explorer.exe` / `open` / `xdg-open`, `lucidra-platform::reveal::open_default`). Four Lucide
+None added. "Open with…" and "Show in folder" use the OS itself
+(`lucidra-platform::reveal`): Windows `ShellExecuteW` and `SHOpenFolderAndSelectItems` through
+the `windows-sys` 0.52 already in the tree (features `Win32_UI_Shell` and `Win32_System_Com`
+added; three shell32 functions declared in `reveal.rs` because 0.52 gates them behind a feature
+it does not define), macOS `open`, Linux `xdg-open`. Four Lucide
 glyphs were added to the icon subset (list-start, file, folder-minus, text-select; ISC; +1.9 KB).

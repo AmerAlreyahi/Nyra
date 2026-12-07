@@ -23,11 +23,15 @@ opens when you release the right button; on Ubuntu and macOS when you press it.
    while the menu is open. Open opens the Viewer on that photo. Show in folder opens the file
    manager on its folder (Windows: the file selected). Open with… opens it in your default photo
    app. A video tile says Play instead of Open and opens the Player.
+   **Windows:** put a photo named `a,b.png` (with a comma) in a library folder: Open with… opens
+   that photo, and Show in folder selects it (nothing else opens or runs).
+   **Ubuntu:** rename `xdg-open` away for a moment (or try a file type with no app): a line at
+   the window's bottom says so in words with Dismiss; nothing is silent.
 2. **Offline tile**: unplug the drive. On one of its tiles Show in folder and Open with… are
    dimmed and do nothing; Open shows the missing-file card.
 3. **Folders view**: right-click a subfolder row: Open · ─ · Show in folder. Right-click a root's
    heading (its name and path): Open · ─ · Rescan · ─ · Show in folder · ─ · Remove folder from
-   library…. Rescan starts the indexing line. Remove folder from library… asks first; Cancel keeps
+   library…. Rescan starts the indexing line. Remove folder from library… asks first, showing the folder's path; Cancel keeps
    it; Remove takes it out of the library and the files stay on disk (check in the file manager).
    On the unplugged root, Rescan and Show in folder are dimmed.
 4. **Sidebar**: Timeline and Folders: Add folder… · ─ · Collapse sidebar. Other entries: Collapse
@@ -48,6 +52,10 @@ opens when you release the right button; on Ubuntu and macOS when you press it.
    only) · ─ · Go to Now playing, which expands it.
 9. **Queue row** (Music page, the queue open): Play · Play next · ─ · Remove from queue. Remove
    takes that row out of the queue only; the file stays.
+
+10a. With a tile's menu open, right-click another tile: the first menu closes and the second
+    tile's menu opens at the pointer (on every OS). Scroll the wheel with a menu open: the page
+    does not scroll. Open the Player's menu and let the film end: Pause turns to Play.
 
 ## Keyboard
 10. Tab to a Timeline tile, press **Shift+F10** (and the **Menu** key if your keyboard has one):
