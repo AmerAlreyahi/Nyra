@@ -170,9 +170,9 @@ fn icon_sheet() {
     use super::super::icon::{Icon, icon};
     // Lucidra: a row holds `PER_ROW` icons in `Icon::ALL` order (the sheet grew past 150).
     const PER_ROW: usize = 12;
-    const STATES: [&str; 13] = [
+    const STATES: [&str; 14] = [
         "1-12", "13-24", "25-36", "37-48", "49-60", "61-72", "73-84", "85-96", "97-108", "109-120",
-        "121-132", "133-144", "145-156",
+        "121-132", "133-144", "145-156", "157-168",
     ];
     assert!(
         Icon::ALL.len() <= PER_ROW * STATES.len(),
@@ -2809,6 +2809,7 @@ fn sidebar_sheet() {
             quiet: false,
             on_press: (),
             id: None,
+            on_menu: None,
         }
     }
     fn data(ar: bool, collapsed: bool) -> Sidebar<'static, ()> {
@@ -2911,4 +2912,100 @@ fn sidebar_sheet() {
         }),
     ];
     sheet("sidebar", Size::new(300.0, 640.0), &rows);
+}
+
+/// `context_menu`: a row at rest, under the pointer, the keyboard's, a toggle that is on, a
+/// dimmed one, a submenu row; and a separator (Lucidra, flow 7).
+#[test]
+fn context_menu_sheet() {
+    use super::super::context_menu::{Row as MenuRow, row as menu_row, separator};
+    use super::super::icon::Icon;
+    let r =
+        |icon, label: (&'static str, &'static str), hint, submenu, checked, focused, live: bool| {
+            move |ar| {
+                let _dir = super::super::dir::scope(ar);
+                let label = s(ar, label.0, label.1);
+                container(menu_row(MenuRow {
+                    icon,
+                    label,
+                    hint,
+                    submenu,
+                    checked,
+                    focused,
+                    on_press: live.then_some(()),
+                    on_enter: None,
+                }))
+                .width(240.0)
+                .into()
+            }
+        };
+    let show = ("Show in folder", "إظهار في المجلد");
+    let rows = vec![
+        row(
+            "row",
+            Act::Rest,
+            r(Icon::FolderOpen, show, None, false, false, false, true),
+        ),
+        row(
+            "row hover",
+            Act::Hover,
+            r(Icon::FolderOpen, show, None, false, false, false, true),
+        ),
+        row(
+            "row keyboard",
+            Act::Rest,
+            r(
+                Icon::ArrowUpRight,
+                ("Open", "فتح"),
+                Some("Enter"),
+                false,
+                false,
+                true,
+                true,
+            ),
+        ),
+        row(
+            "row checked",
+            Act::Rest,
+            r(
+                Icon::Fullscreen,
+                ("Full screen", "ملء الشاشة"),
+                Some("F"),
+                false,
+                true,
+                false,
+                true,
+            ),
+        ),
+        row(
+            "row dimmed",
+            Act::Rest,
+            r(
+                Icon::Scan,
+                ("Fit to window", "ملاءمة النافذة"),
+                Some("0"),
+                false,
+                false,
+                false,
+                false,
+            ),
+        ),
+        row(
+            "submenu",
+            Act::Rest,
+            r(
+                Icon::Gauge,
+                ("Speed", "السرعة"),
+                None,
+                true,
+                false,
+                false,
+                true,
+            ),
+        ),
+        row("separator", Act::Rest, |_| {
+            container(separator::<()>()).width(240.0).into()
+        }),
+    ];
+    sheet("context_menu", Size::new(264.0, 44.0), &rows);
 }

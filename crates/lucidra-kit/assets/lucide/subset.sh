@@ -190,6 +190,10 @@ ICONS=$(printf '%s,' \
   U+E192 `# triangle-alert (Lucidra: warnings)` \
   U+E1D6 `# hand (Lucidra: pan)` \
   U+E045 `# archive (Lucidra: trash/archive)` \
+  U+E2E0 `# list-start (Lucidra: Play next)` \
+  U+E0C4 `# file (Lucidra: Open file...)` \
+  U+E0DD `# folder-minus (Lucidra: Remove folder from library...)` \
+  U+E3E1 `# text-select (Lucidra: Select all)` \
 )
-uvx --from fonttools pyftsubset "$tmp/lucide.ttf" --unicodes="${ICONS%,}" \
+${PYFTSUBSET:-uvx --from fonttools pyftsubset} "$tmp/lucide.ttf" --unicodes="${ICONS%,}" \
   --output-file=lucide-subset.ttf --no-hinting --layout-features='' --name-IDs='*'

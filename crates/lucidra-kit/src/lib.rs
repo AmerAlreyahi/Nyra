@@ -20,6 +20,7 @@ pub mod chrome;
 pub mod colour;
 pub mod colour_picker;
 pub mod compare_view;
+pub mod context_menu;
 pub mod dir;
 pub mod divider;
 pub mod dotted;

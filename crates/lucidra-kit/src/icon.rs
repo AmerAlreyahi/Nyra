@@ -312,11 +312,25 @@ pub enum Icon {
     Ruler,
     /// lucide "eraser".
     Eraser,
+    /// lucide "list-start" (context menus).
+    ListStart,
+    /// lucide "list-plus" (context menus).
+    ListPlus,
+    /// lucide "file" (context menus).
+    File,
+    /// lucide "folder-minus" (context menus).
+    FolderMinus,
+    /// lucide "text-select" (context menus).
+    TextSelect,
+    /// lucide "clipboard-paste" (context menus).
+    ClipboardPaste,
+    /// lucide "app-window" (context menus).
+    AppWindow,
 }
 
 impl Icon {
     /// Every icon (the gallery's sheet, the subset check).
-    pub const ALL: [Icon; 155] = [
+    pub const ALL: [Icon; 162] = [
         Icon::Close,
         Icon::Download,
         Icon::Check,
@@ -472,6 +486,13 @@ impl Icon {
         Icon::ArrowUpRight,
         Icon::Ruler,
         Icon::Eraser,
+        Icon::ListStart,
+        Icon::ListPlus,
+        Icon::File,
+        Icon::FolderMinus,
+        Icon::TextSelect,
+        Icon::ClipboardPaste,
+        Icon::AppWindow,
     ];
 
     /// A directional icon as the layout direction reads it: Back and Forward,
@@ -644,6 +665,13 @@ impl Icon {
             Icon::ArrowUpRight => '\u{e051}',
             Icon::Ruler => '\u{e14e}',
             Icon::Eraser => '\u{e28e}',
+            Icon::ListStart => '\u{e2e0}',
+            Icon::ListPlus => '\u{e23e}',
+            Icon::File => '\u{e0c4}',
+            Icon::FolderMinus => '\u{e0dd}',
+            Icon::TextSelect => '\u{e3e1}',
+            Icon::ClipboardPaste => '\u{e3eb}',
+            Icon::AppWindow => '\u{e42a}',
         }
     }
 }

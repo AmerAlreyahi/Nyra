@@ -79,6 +79,8 @@ pub enum Press {
     More,
     /// A queue row (its index).
     Row(usize),
+    /// A queue row's right-click menu (its index; where, in whole window px; opened by a key).
+    RowMenu(usize, [i32; 2], bool),
     /// The docked bar's "Open now playing".
     Open,
     /// The queue list scrolled to this offset (px from its top).
@@ -435,6 +437,7 @@ pub fn queue<'a, M: Clone + 'a>(q: Queue<'a>, on: impl Fn(Press) -> M + 'a) -> E
         let on = on.clone();
         move |y: f32| on(Press::Scrolled(y.max(0.0) as u32))
     };
+    let menu = on.clone();
     let on = move |p: Press| on(p);
     let w = q.words;
     // `Up next` and `album · N tracks · M min` (canvas NowPlaying.dc.html)
@@ -465,7 +468,19 @@ pub fn queue<'a, M: Clone + 'a>(q: Queue<'a>, on: impl Fn(Press) -> M + 'a) -> E
     }
     rows.extend((q.rows.into_iter().enumerate()).map(|(k, r)| {
         let i = q.start + k;
-        row(i, r, i == current, focused == Some(i), &on)
+        let menu = menu.clone();
+        // (a right-click, Shift+F10 or the Menu key on a row: its menu, flow 7 §3.8)
+        super::context_menu::area(
+            row(i, r, i == current, focused == Some(i), &on),
+            true,
+            move |p, key| {
+                menu(Press::RowMenu(
+                    i,
+                    [p.x.round() as i32, p.y.round() as i32],
+                    key,
+                ))
+            },
+        )
     }));
     let after = q.total.saturating_sub(q.start + shown);
     if after > 0 {

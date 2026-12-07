@@ -85,6 +85,8 @@ pub struct Item<'a, M> {
     pub on_press: M,
     /// Its focus id (`iced::widget::operation::focus` finds it: focus restored after a dialog).
     pub id: Option<&'static str>,
+    /// Its right-click menu (a right-click, Shift+F10, the Menu key): where, in window px.
+    pub on_menu: Option<Box<dyn Fn(iced::Point, bool) -> M + 'a>>,
 }
 
 /// A titled group of rows.
@@ -279,7 +281,19 @@ fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
         left: BAR_INSET,
     }))
     .style(move |_, status| quiet(active, status));
-    stop(b, ROW_RADIUS, it.on_press, it.id)
+    with_menu(stop(b, ROW_RADIUS, it.on_press, it.id), it.on_menu, true)
+}
+
+/// `row` with its right-click menu, when it has one.
+fn with_menu<'a, M: 'a>(
+    row: Element<'a, M>,
+    on_menu: Option<Box<dyn Fn(iced::Point, bool) -> M + 'a>>,
+    list: bool,
+) -> Element<'a, M> {
+    match on_menu {
+        Some(f) => super::context_menu::area(row, list, f),
+        None => row,
+    }
 }
 
 /// The open row's mark: a 3 x 16 accent pill (nothing while not `on`), at a row's or the rail's
@@ -323,7 +337,7 @@ fn rail_icon<'a, M: Clone + 'a>(it: Item<'a, M>, w: f32, h: f32, corner: f32) ->
         .style(move |_, status| quiet_with(active, corner, status));
     let label = it.label;
     hint(
-        stop(b, corner, it.on_press, it.id),
+        with_menu(stop(b, corner, it.on_press, it.id), it.on_menu, false),
         label,
         Why::Icon,
         side(),
@@ -471,6 +485,7 @@ mod tests {
             active,
             quiet: false,
             on_press: Msg::Go(label),
+            on_menu: None,
             id: None,
         }
     }
