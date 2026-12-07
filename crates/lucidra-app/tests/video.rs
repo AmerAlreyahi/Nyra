@@ -193,6 +193,30 @@ fn ac_video_7_subtitles_menu() {
     });
 }
 
+/// Breaker 6: forty subtitle tracks at the minimum window size: the menu stops under the top
+/// bar and scrolls (its first rows show; nothing runs off the window).
+#[test]
+fn breaker6_a_long_subtitle_menu_scrolls() {
+    check("subtitles-long", MIN, |s, _| {
+        s.video.over = true;
+        s.video.menu = Some(Menu::Subtitles);
+        s.video.tracks.retain(|t| t.kind != TrackKind::Subtitle);
+        for id in 1..=40 {
+            s.video.tracks.push(Track {
+                kind: TrackKind::Subtitle,
+                id,
+                title: Some(format!("Track {id}")),
+                lang: None,
+                codec: None,
+                channels: None,
+                external: false,
+                selected: id == 1,
+            });
+        }
+        s.video.relabel();
+    });
+}
+
 #[test]
 fn ac_video_7_audio_menu() {
     check("audio-menu", REVIEW, |s, _| {

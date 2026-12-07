@@ -686,6 +686,14 @@ impl Player {
         Task::none()
     }
 
+    /// The volume and mute changed elsewhere (the video Player shares them, AC-VIDEO-5).
+    pub fn sync_volume(&self, p: &settings::Player) {
+        if let Some(e) = &self.engine {
+            e.set_volume(p.volume());
+            e.set_muted(p.muted);
+        }
+    }
+
     fn apply(&self, p: &settings::Player) {
         if let Some(e) = &self.engine {
             e.apply(&options(p));
@@ -1329,7 +1337,7 @@ pub fn summary(q: &Queue<Track>, s: &crate::i18n::Strings) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::Mutex as StdMutex;
 

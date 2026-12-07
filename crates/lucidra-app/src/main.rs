@@ -202,6 +202,10 @@ fn self_test_image(file: &std::path::Path) -> ExitCode {
 fn self_test_audio(file: &std::path::Path) -> ExitCode {
     use lucidra_player::mpv::{self, Mpv};
     use lucidra_player::{AudioOptions, Event, PlaybackEngine};
+    if let Err(why) = regular_file(file) {
+        eprintln!("lucidra: {}: {why}", file.display());
+        return ExitCode::FAILURE;
+    }
     let started = Instant::now();
     let (to, events) = std::sync::mpsc::channel();
     let options = AudioOptions {
@@ -254,6 +258,10 @@ fn self_test_audio(file: &std::path::Path) -> ExitCode {
 fn self_test_video(file: &std::path::Path) -> ExitCode {
     use lucidra_player::mpv::{self, video::VideoMpv};
     use lucidra_player::{VideoEngine, VideoEvent, VideoOptions};
+    if let Err(why) = regular_file(file) {
+        eprintln!("lucidra: {}: {why}", file.display());
+        return ExitCode::FAILURE;
+    }
     let started = Instant::now();
     let (to, events) = std::sync::mpsc::channel();
     let options = VideoOptions {
@@ -280,6 +288,7 @@ fn self_test_video(file: &std::path::Path) -> ExitCode {
     engine.load(file, 0.0, false);
     let deadline = std::time::Duration::from_secs(60);
     let mut first = None;
+    let mut seek_to = None;
     let code = loop {
         match events.recv_timeout(deadline.saturating_sub(started.elapsed())) {
             Ok(VideoEvent::Loaded { duration, .. }) => {
@@ -288,6 +297,7 @@ fn self_test_video(file: &std::path::Path) -> ExitCode {
                     duration.unwrap_or(0.0),
                     opened.elapsed().as_secs_f64() * 1e3
                 );
+                seek_to = near_end(duration);
             }
             Ok(VideoEvent::Frame) => {
                 // (what the surface does: take the newest frame, which allows the next wake-up)
@@ -302,6 +312,11 @@ fn self_test_video(file: &std::path::Path) -> ExitCode {
                         f.height,
                         opened.elapsed().as_secs_f64() * 1e3
                     );
+                    // a long film: its last seconds (the end is what is checked, not the length)
+                    if let Some(to) = seek_to.take() {
+                        out!("seek to {to:.1} s");
+                        engine.seek(to, true);
+                    }
                 }
             }
             Ok(VideoEvent::Ended) => {
@@ -333,8 +348,39 @@ fn self_test_video(file: &std::path::Path) -> ExitCode {
     code
 }
 
+/// The self-tests play a file, never a folder (mpv would play one as a playlist) or a pipe.
+fn regular_file(file: &std::path::Path) -> Result<(), &'static str> {
+    match std::fs::metadata(file) {
+        Ok(m) if m.is_file() => Ok(()),
+        Ok(_) => Err("not a regular file (a folder, a pipe or a device)"),
+        Err(_) => Err("not found"),
+    }
+}
+
+/// Where `--self-test-video` jumps after the first frame: 5 s before the end of a film longer
+/// than 30 s, so any length finishes well within the 60 s deadline.
+fn near_end(duration: Option<f64>) -> Option<f64> {
+    duration
+        .filter(|d| d.is_finite() && *d > 30.0)
+        .map(|d| d - 5.0)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn breaker9_the_video_self_test_finishes_any_length_and_refuses_a_folder() {
+        assert_eq!(super::near_end(Some(120.0)), Some(115.0));
+        assert_eq!(super::near_end(Some(36_000.0)), Some(35_995.0));
+        assert_eq!(super::near_end(Some(10.0)), None);
+        assert_eq!(super::near_end(None), None);
+        assert!(super::regular_file(&std::env::temp_dir()).is_err());
+        assert!(super::regular_file(std::path::Path::new("/no/such/film.mkv")).is_err());
+        let f = std::env::temp_dir().join(format!("lucidra-st-{}.mkv", std::process::id()));
+        std::fs::write(&f, b"x").unwrap();
+        assert!(super::regular_file(&f).is_ok());
+        let _ = std::fs::remove_file(&f);
+    }
+
     #[test]
     fn s5_a_relative_path_is_made_absolute() {
         let p = super::absolute(std::ffi::OsStr::new("photo.jpg"));

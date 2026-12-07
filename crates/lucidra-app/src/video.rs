@@ -49,6 +49,14 @@ pub const NARROW: f32 = 760.0;
 /// and mpv's own place (`sub-pos` 100, its default) while the chrome is hidden.
 pub const SUB_LIFT: f32 = 16.0 + 96.0 + 16.0;
 const SUB_REST: u32 = 100;
+/// A touchpad's scroll this many px is one wheel notch.
+const WHEEL_NOTCH_PX: f32 = 40.0;
+/// The CPU renderer's frame rate cap (it copies every frame it shows into an image).
+// ponytail: ~12 fps of copied frames on the CPU renderer (no shader there); a CPU blit widget
+// that draws the frame buffer without a copy would give it full rate.
+/// The error card's details for a file without a picture (mpv has no message for it).
+pub const NO_PICTURE: &str = "the file has no video track (audio only)";
+pub const CPU_FRAME_EVERY: Duration = Duration::from_millis(80);
 
 /// The menus that open upward from the controls card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,6 +169,11 @@ pub enum Msg {
     StagePress,
     /// The stage's size (logical px): the narrow layout and the subtitle lift.
     Viewport(Size),
+    /// The wheel over the stage (a widget did not take it): seeks 5 s a notch, Ctrl 1 s
+    /// (AC-VIDEO-4); up is forward, never mirrored.
+    Wheel(iced::mouse::ScrollDelta),
+    /// The keyboard's modifiers (the wheel's Ctrl).
+    Modifiers(iced::keyboard::Modifiers),
 }
 
 /// What an update asks of the app beyond its task.
@@ -210,6 +223,21 @@ pub struct Video {
     last_press: Option<Instant>,
     /// The sleep hold while playing (AC-VIDEO-11).
     awake: Option<Awake>,
+    /// The OS refused the hold: not asked again until playback stops and starts again.
+    awake_refused: bool,
+    /// A dialog (`?`, Settings) is over the Player: the chrome stays (AC-VIDEO-3).
+    pub dialog: bool,
+    /// Subtitle files dropped before the film loaded: added once it has (AC-VIDEO-7).
+    queued_subtitles: Vec<PathBuf>,
+    /// The wheel's Ctrl, and the pixels of a touchpad's scroll not yet a notch.
+    modifiers: iced::keyboard::Modifiers,
+    wheel_px: f32,
+    /// The CPU renderer (no shader widget): the newest frame as an image, at most
+    /// [`CPU_FRAME_EVERY`] apart, and which frame it is.
+    pub cpu_frame: Option<Handle>,
+    cpu_seen: lucidra_player::video::Seen,
+    cpu_at: Option<Instant>,
+    cpu_stale: bool,
     /// The subtitle place last asked of mpv (`sub-pos`).
     sub_pos: u32,
     /// Goldens only: a still drawn where the live surface would be (the CPU renderer cannot run
@@ -250,6 +278,15 @@ impl Default for Video {
             window: None,
             last_press: None,
             awake: None,
+            awake_refused: false,
+            dialog: false,
+            queued_subtitles: Vec::new(),
+            modifiers: iced::keyboard::Modifiers::empty(),
+            wheel_px: 0.0,
+            cpu_frame: None,
+            cpu_seen: lucidra_player::video::Seen::default(),
+            cpu_at: None,
+            cpu_stale: false,
             sub_pos: SUB_REST,
             still: None,
         }
@@ -269,9 +306,21 @@ pub fn options(s: &Settings) -> VideoOptions {
     }
 }
 
-/// The path as the resume list keys it.
+/// The path as the resume list keys it: the path itself when it is Unicode; else its bytes
+/// in hex after a `raw:` mark (lossless: two non-UTF-8 names never share a key).
 fn key(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
+    match path.to_str() {
+        Some(s) => s.to_string(),
+        None => {
+            let bytes = path.as_os_str().as_encoded_bytes();
+            let mut out = String::with_capacity(4 + bytes.len() * 2);
+            out.push_str("raw:");
+            for b in bytes {
+                out.push_str(&format!("{b:02x}"));
+            }
+            out
+        }
+    }
 }
 
 impl Video {
@@ -319,6 +368,22 @@ impl Video {
             && self.menu.is_none()
             && self.resume.is_none()
             && !self.scrubbing
+            && !self.dialog
+    }
+
+    /// The resume card is on screen (it shows once the film loaded: the engine is there);
+    /// before that, Enter and Esc do not act on it (the saved place must not be lost).
+    pub fn resume_shown(&self) -> bool {
+        self.resume.is_some() && self.loaded && self.failure.is_none()
+    }
+
+    /// A dialog opened or closed over the Player: the chrome stays while it is open, and its
+    /// idle clock starts again when it closes.
+    pub fn set_dialog(&mut self, open: bool) {
+        if self.dialog != open {
+            self.dialog = open;
+            self.show_chrome();
+        }
     }
 
     /// A beat is needed: the chrome may hide, or the resume card counts down.
@@ -357,6 +422,9 @@ impl Video {
             window: self.window,
             viewport: self.viewport,
             awake: self.awake.take(),
+            awake_refused: self.awake_refused,
+            dialog: self.dialog,
+            modifiers: self.modifiers,
             resume: resume.map(|at| Resume { at, since: None }),
             ..Video::default()
         };
@@ -462,11 +530,13 @@ impl Video {
         if let Some(e) = &self.engine {
             e.stop();
         }
-        let window = self.window;
+        let (window, dialog, modifiers) = (self.window, self.dialog, self.modifiers);
         // (a new generation: events still on their way from the dropped engine are ignored)
         let generation = self.generation + 1;
         *self = Video {
             window,
+            dialog,
+            modifiers,
             generation,
             ..Video::default()
         };
@@ -484,7 +554,7 @@ impl Video {
     pub fn escape(&mut self, settings: &mut Settings) -> (Task<Msg>, Effects) {
         if self.menu.is_some() {
             self.menu = None;
-        } else if self.resume.is_some() {
+        } else if self.resume_shown() {
             return self.update(Msg::Resume, settings);
         } else if self.fullscreen {
             return (self.set_fullscreen(false), Effects::default());
@@ -524,15 +594,25 @@ impl Video {
     fn sync(&mut self) {
         let hold = self.shown && self.playing();
         match (hold, self.awake.is_some()) {
-            (true, false) => self.awake = Awake::hold(),
-            (false, true) => self.awake = None,
+            // (a refused hold is not asked again on every message: once per play)
+            (true, false) if !self.awake_refused => {
+                self.awake = Awake::hold();
+                self.awake_refused = self.awake.is_none();
+            }
+            (false, _) => {
+                self.awake = None;
+                self.awake_refused = false;
+            }
             _ => {}
         }
         let Some(e) = &self.engine else {
             return;
         };
+        // the position, about once a second, whenever the Player shows — also with the chrome
+        // hidden: it is what the resume list saves when the film is left (breaker 1); one
+        // message a second, no drawing (the timecode is not on screen then)
+        e.want_position(self.shown);
         let shown = self.shown && self.chrome;
-        e.want_position(shown);
         let pos = match shown {
             true => self.sub_lift(),
             false => SUB_REST,
@@ -659,7 +739,8 @@ impl Video {
             Msg::Moved(at) => self.moved(at),
             Msg::Over(over) => self.over = over,
             Msg::Beat(now) => self.beat(now),
-            Msg::Resume => {
+            // (only once the card shows: before, the saved place must stay)
+            Msg::Resume if self.resume_shown() => {
                 if let Some(r) = self.resume.take()
                     && let Some(e) = &self.engine
                 {
@@ -668,13 +749,14 @@ impl Video {
                     e.set_paused(false);
                 }
             }
-            Msg::StartOver => {
+            Msg::StartOver if self.resume_shown() => {
                 if self.resume.take().is_some()
                     && let Some(e) = &self.engine
                 {
                     e.set_paused(false);
                 }
             }
+            Msg::Resume | Msg::StartOver => {}
             Msg::Details => self.details ^= true,
             Msg::Retry => {
                 let at = self.position;
@@ -704,14 +786,72 @@ impl Video {
                 }
             }
             Msg::Viewport(size) => self.viewport = size,
+            Msg::Modifiers(m) => self.modifiers = m,
+            Msg::Wheel(delta) => {
+                let notches = match delta {
+                    iced::mouse::ScrollDelta::Lines { y, .. } => y.round(),
+                    iced::mouse::ScrollDelta::Pixels { y, .. } => {
+                        self.wheel_px += y;
+                        let n = (self.wheel_px / WHEEL_NOTCH_PX).trunc();
+                        self.wheel_px -= n * WHEEL_NOTCH_PX;
+                        n
+                    }
+                };
+                if notches != 0.0 {
+                    let step = match self.modifiers.control() || self.modifiers.command() {
+                        true => SEEK_FINE,
+                        false => SEEK,
+                    };
+                    self.seek_to(self.position + f64::from(notches) * step, true);
+                }
+            }
         }
         Task::none()
     }
 
-    /// A subtitle file (dropped, or picked with Load file…) is added and selected.
+    /// The CPU renderer: the newest frame as an image (at most one per [`CPU_FRAME_EVERY`];
+    /// a frame skipped for that is drawn once playback pauses or ends).
+    fn cpu_frame(&mut self, force: bool) {
+        let Some(frames) = &self.frames else {
+            return;
+        };
+        let now = Instant::now();
+        let due = force
+            || self
+                .cpu_at
+                .is_none_or(|t| now.duration_since(t) >= CPU_FRAME_EVERY);
+        if !due {
+            // (taken all the same: the next frame's wake-up comes only after a take)
+            drop(frames.take(u64::MAX));
+            self.cpu_stale = true;
+            return;
+        }
+        let Some(f) = frames.take_new(&mut self.cpu_seen) else {
+            return;
+        };
+        self.cpu_at = Some(now);
+        self.cpu_stale = false;
+        if f.width == 0 || f.height == 0 {
+            self.cpu_frame = None;
+            return;
+        }
+        let (w, h) = (f.width as usize, f.height as usize);
+        let mut rgba = Vec::with_capacity(w * h * 4);
+        for row in f.data.chunks(f.stride).take(h) {
+            for px in row[..w * 4].as_chunks::<4>().0 {
+                rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
+            }
+        }
+        self.cpu_frame = Some(Handle::from_rgba(f.width, f.height, rgba));
+    }
+
+    /// A subtitle file (dropped, or picked with Load file…) is added and selected; before the
+    /// film has loaded it waits (mpv's `sub-add` needs a loaded file).
     pub fn add_subtitle(&mut self, path: &Path) {
-        if let Some(e) = &self.engine {
-            e.add_subtitle(path);
+        match (&self.engine, self.loaded) {
+            (Some(e), true) => e.add_subtitle(path),
+            _ if self.failure.is_none() => self.queued_subtitles.push(path.to_path_buf()),
+            _ => {}
         }
     }
 
@@ -738,6 +878,10 @@ impl Video {
                 if let Some(r) = &mut self.resume {
                     r.since = Some(Instant::now());
                 }
+                for sub in std::mem::take(&mut self.queued_subtitles) {
+                    self.add_subtitle(&sub);
+                }
+                self.no_picture();
             }
             VideoEvent::Duration(d) => self.duration = Some(d),
             VideoEvent::Position(t) => {
@@ -750,16 +894,23 @@ impl Video {
                 if !p {
                     self.ended = false;
                 }
+                if p && self.cpu_stale {
+                    self.cpu_frame(true);
+                }
             }
             VideoEvent::Speed(s) => self.speed = s,
             VideoEvent::Tracks(t) => {
                 self.tracks = t;
                 self.relabel();
+                self.no_picture();
             }
             VideoEvent::Ended => {
                 self.ended = true;
                 self.position = self.duration.unwrap_or(self.position);
                 self.chrome = true;
+                if self.cpu_stale {
+                    self.cpu_frame(true);
+                }
             }
             VideoEvent::Failed { path, message } => {
                 if self.path.as_deref() == Some(path.as_path()) {
@@ -770,8 +921,32 @@ impl Video {
                     self.chrome = true;
                 }
             }
-            // (a new frame: iced draws after this message; the surface uploads it)
-            VideoEvent::Frame => {}
+            // (a new frame: iced draws after this message; the surface uploads it — or, on the
+            // CPU renderer, which has no shader, it becomes an image here)
+            VideoEvent::Frame => {
+                if crate::view::surface::cpu_renderer(self.frames.as_deref()) {
+                    self.cpu_frame(false);
+                }
+            }
+        }
+    }
+
+    /// A file with no video track (audio only) shows the error card, never a black stage
+    /// (breaker 10): its tracks are known once it loaded.
+    fn no_picture(&mut self) {
+        let audio_only = self.loaded
+            && self.failure.is_none()
+            && !self.tracks.is_empty()
+            && !self.tracks.iter().any(|t| t.kind == TrackKind::Video);
+        if audio_only {
+            self.failure = Some(Failure::Unplayable(NO_PICTURE.into()));
+            self.loaded = false;
+            self.resume = None;
+            self.menu = None;
+            self.chrome = true;
+            if let Some(e) = &self.engine {
+                e.stop();
+            }
         }
     }
 
@@ -803,6 +978,10 @@ impl Video {
             None => to.max(0.0),
         };
         self.position = to;
+        // a seek back from the end: no longer ended (Space plays on from there, not from 0)
+        if self.duration.is_none_or(|d| to < d) {
+            self.ended = false;
+        }
         if let Some(e) = &self.engine {
             e.seek(to, exact);
         }
@@ -837,6 +1016,9 @@ impl Video {
                     && let Some(e) = &self.engine
                 {
                     self.resume = None;
+                    if !forward {
+                        self.ended = false;
+                    }
                     e.frame_step(forward);
                 }
                 return Task::none();
@@ -857,9 +1039,9 @@ impl Video {
             }
             Key::NextSubtitle => Msg::Subtitle(self.next_subtitle()),
             Key::Fullscreen => Msg::Fullscreen,
-            Key::Enter => match self.resume {
-                Some(_) => Msg::Resume,
-                None => return Task::none(),
+            Key::Enter => match self.resume_shown() {
+                true => Msg::Resume,
+                false => return Task::none(),
             },
         };
         self.step(msg, settings, fx)
@@ -1046,8 +1228,13 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
             };
             Some(Msg::Key(k))
         }
+        iced::Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => Some(Msg::Modifiers(m)),
         iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
             Some(Msg::Moved(position))
+        }
+        // (the scrubber, the volume slider and a long menu take their own wheel)
+        iced::Event::Mouse(iced::mouse::Event::WheelScrolled { delta }) if free => {
+            Some(Msg::Wheel(delta))
         }
         _ => None,
     }
@@ -1102,6 +1289,8 @@ pub mod tests {
     pub struct Fake {
         pub calls: StdMutex<Vec<String>>,
         frames: Arc<Frames>,
+        /// What `want_position` was told last.
+        pub wanted: std::sync::atomic::AtomicBool,
     }
 
     impl Fake {
@@ -1156,7 +1345,10 @@ pub mod tests {
         fn set_subtitle_position(&self, percent: u32) {
             self.log(format!("sub-pos {percent}"));
         }
-        fn want_position(&self, _: bool) {}
+        fn want_position(&self, wanted: bool) {
+            self.wanted
+                .store(wanted, std::sync::atomic::Ordering::Relaxed);
+        }
         fn stop(&self) {
             self.log("stop".into());
         }
@@ -1504,6 +1696,7 @@ pub mod tests {
         let (mut v, f) = playing("a.mkv", 100.0, &mut s);
         let subs = |sel: Option<i64>| {
             vec![
+                track(TrackKind::Video, 1, true),
                 track(TrackKind::Audio, 1, true),
                 track(TrackKind::Subtitle, 1, sel == Some(1)),
                 track(TrackKind::Subtitle, 2, sel == Some(2)),
@@ -1694,5 +1887,251 @@ pub mod tests {
         v.set_hwdec(false);
         assert_eq!(calls(&f), ["hwdec false"]);
         assert!(options(&s).hwdec, "on by default");
+    }
+
+    /// Breaker 1: a film watched without touching the mouse (the chrome hidden after 2 s) still
+    /// saves its place: positions keep coming while the Player shows.
+    #[test]
+    fn breaker1_hands_off_viewing_saves_the_place() {
+        use std::sync::atomic::Ordering;
+        let mut s = Settings::default();
+        let (mut v, f) = playing("film.mkv", 1000.0, &mut s);
+        let t0 = Instant::now();
+        v.idle_since(t0);
+        send(&mut v, Msg::Beat(t0 + IDLE), &mut s);
+        assert!(!v.chrome, "the chrome hid");
+        assert!(f.wanted.load(Ordering::Relaxed), "positions still wanted");
+        send(&mut v, Msg::Engine(VideoEvent::Position(45.0)), &mut s);
+        let _ = v.escape(&mut s);
+        assert_eq!(s.video.resume_at("/films/film.mkv"), Some(45.0));
+        // the window closing saves it too
+        let (mut v, _f) = playing("other.mkv", 1000.0, &mut s);
+        send(&mut v, Msg::Engine(VideoEvent::Position(300.0)), &mut s);
+        assert!(v.remember(&mut s));
+        assert_eq!(s.video.resume_at("/films/other.mkv"), Some(300.0));
+    }
+
+    /// Review: Esc or Enter before the resume card shows (the engine starting, the file
+    /// loading) must not throw the saved place away; Esc then leaves the Player.
+    #[test]
+    fn review_esc_and_enter_before_the_resume_card_shows_keep_the_place() {
+        let mut s = Settings::default();
+        s.video.remember("/films/film.mkv", Some(600.0));
+        let mut v = Video::default();
+        let _ = v.open(PathBuf::from("/films/film.mkv"), &mut s);
+        assert!(v.resume.is_some() && !v.resume_shown());
+        send(&mut v, Msg::Key(Key::Enter), &mut s);
+        assert!(v.resume.is_some(), "Enter does nothing yet");
+        let _ = v.escape(&mut s);
+        assert!(!v.shown, "Esc leaves");
+        assert_eq!(s.video.resume_at("/films/film.mkv"), Some(600.0));
+        // the engine there, the file still loading: the same
+        let mut v = Video::default();
+        let _ = v.open(PathBuf::from("/films/film.mkv"), &mut s);
+        let fake = Arc::new(Fake::default());
+        v.engine_ready(fake.clone(), &s);
+        fake.take();
+        send(&mut v, Msg::Resume, &mut s);
+        assert!(v.resume.is_some());
+        assert!(calls(&fake).is_empty(), "no seek into a file still loading");
+    }
+
+    /// Review: a seek back after the end is no longer "ended": Space plays on from there and
+    /// closing saves that place.
+    #[test]
+    fn review_a_seek_after_the_end_clears_ended() {
+        let mut s = Settings::default();
+        let (mut v, f) = playing("film.mkv", 1000.0, &mut s);
+        send(&mut v, Msg::Engine(VideoEvent::Ended), &mut s);
+        send(
+            &mut v,
+            Msg::Key(Key::Seek {
+                forward: false,
+                fine: false,
+            }),
+            &mut s,
+        );
+        assert!(!v.ended);
+        f.take();
+        send(&mut v, Msg::Key(Key::PlayPause), &mut s);
+        assert_eq!(
+            calls(&f),
+            ["pause true"],
+            "plays on (a toggle), not Replay from 0"
+        );
+        let (mut v, _f) = playing("film.mkv", 1000.0, &mut s);
+        send(&mut v, Msg::Engine(VideoEvent::Ended), &mut s);
+        send(&mut v, Msg::Seek(500.0), &mut s);
+        send(&mut v, Msg::SeekDone(500.0), &mut s);
+        let _ = v.close(&mut s);
+        assert_eq!(s.video.resume_at("/films/film.mkv"), Some(500.0));
+    }
+
+    /// Breaker 3: a subtitle dropped while the engine starts or the file loads is added once
+    /// it has loaded, not lost.
+    #[test]
+    fn breaker3_a_subtitle_dropped_while_loading_is_added_after_load() {
+        let mut s = Settings::default();
+        let mut v = Video::default();
+        let _ = v.open(PathBuf::from("/films/a.mkv"), &mut s);
+        v.add_subtitle(Path::new("/films/early.srt"));
+        let fake = Arc::new(Fake::default());
+        v.engine_ready(fake.clone(), &s);
+        v.add_subtitle(Path::new("/films/later.srt"));
+        assert!(!calls(&fake).iter().any(|c| c.starts_with("sub-add")));
+        send(
+            &mut v,
+            Msg::Engine(VideoEvent::Loaded {
+                path: "/films/a.mkv".into(),
+                duration: Some(10.0),
+            }),
+            &mut s,
+        );
+        assert_eq!(calls(&fake), ["sub-add early.srt", "sub-add later.srt"]);
+    }
+
+    /// Breaker 10: an audio-only file shows the error card, never a black stage forever.
+    #[test]
+    fn breaker10_an_audio_only_file_shows_the_error_card() {
+        let mut s = Settings::default();
+        let (mut v, f) = playing("song.mkv", 100.0, &mut s);
+        send(
+            &mut v,
+            Msg::Engine(VideoEvent::Tracks(vec![track(TrackKind::Audio, 1, true)])),
+            &mut s,
+        );
+        assert_eq!(v.failure, Some(Failure::Unplayable(NO_PICTURE.into())));
+        assert!(calls(&f).contains(&"stop".to_string()), "its sound stops");
+    }
+
+    /// Review: AC-VIDEO-4 — the wheel over the stage seeks 5 s a notch, Ctrl 1 s; a touchpad's
+    /// pixels add up to notches.
+    #[test]
+    fn review_the_wheel_over_the_stage_seeks() {
+        use iced::mouse::ScrollDelta;
+        let mut s = Settings::default();
+        let (mut v, f) = playing("a.mkv", 100.0, &mut s);
+        v.position = 50.0;
+        send(
+            &mut v,
+            Msg::Wheel(ScrollDelta::Lines { x: 0.0, y: 1.0 }),
+            &mut s,
+        );
+        send(
+            &mut v,
+            Msg::Wheel(ScrollDelta::Lines { x: 0.0, y: -2.0 }),
+            &mut s,
+        );
+        send(
+            &mut v,
+            Msg::Modifiers(iced::keyboard::Modifiers::CTRL),
+            &mut s,
+        );
+        send(
+            &mut v,
+            Msg::Wheel(ScrollDelta::Lines { x: 0.0, y: 1.0 }),
+            &mut s,
+        );
+        send(
+            &mut v,
+            Msg::Wheel(ScrollDelta::Pixels { x: 0.0, y: 30.0 }),
+            &mut s,
+        );
+        send(
+            &mut v,
+            Msg::Wheel(ScrollDelta::Pixels { x: 0.0, y: 30.0 }),
+            &mut s,
+        );
+        assert_eq!(
+            calls(&f),
+            [
+                "seek 55 true",
+                "seek 45 true",
+                "seek 46 true",
+                "seek 47 true"
+            ]
+        );
+        // the global listener sends the wheel only when no widget took it
+        let wheel = iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+            delta: ScrollDelta::Lines { x: 0.0, y: 1.0 },
+        });
+        let id = window::Id::unique();
+        assert!(on_event(wheel.clone(), iced::event::Status::Ignored, id).is_some());
+        assert!(on_event(wheel, iced::event::Status::Captured, id).is_none());
+    }
+
+    /// Review nit: two non-UTF-8 names never share a resume entry.
+    #[cfg(unix)]
+    #[test]
+    fn review_resume_keys_are_lossless() {
+        use std::os::unix::ffi::OsStrExt;
+        let a = key(Path::new(std::ffi::OsStr::from_bytes(b"/f/\xff.mkv")));
+        let b = key(Path::new(std::ffi::OsStr::from_bytes(b"/f/\xfe.mkv")));
+        assert_ne!(a, b);
+        assert!(a.starts_with("raw:"));
+        assert_eq!(key(Path::new("/f/فيلم.mkv")), "/f/فيلم.mkv");
+    }
+
+    /// Review: AC-VIDEO-11 — the sleep hold goes with the end, an error and the close.
+    #[test]
+    fn review_the_sleep_hold_is_released_on_end_error_and_close() {
+        let held = cfg!(any(windows, target_os = "macos"));
+        let mut s = Settings::default();
+        let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+        assert_eq!(v.awake.is_some(), held);
+        send(&mut v, Msg::Engine(VideoEvent::Ended), &mut s);
+        assert!(v.awake.is_none(), "end");
+        let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+        send(
+            &mut v,
+            Msg::Engine(VideoEvent::Failed {
+                path: "/films/a.mkv".into(),
+                message: "x".into(),
+            }),
+            &mut s,
+        );
+        assert!(v.awake.is_none(), "error");
+        let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+        let _ = v.close(&mut s);
+        assert!(v.awake.is_none(), "close");
+        // a refused hold (Linux) is not asked again on every message
+        let (v, _f) = playing("a.mkv", 100.0, &mut s);
+        assert_eq!(v.awake_refused, !held);
+    }
+
+    /// Breaker 5: on the CPU renderer the newest frame becomes an image (rows without their
+    /// padding, opaque), at most one per `CPU_FRAME_EVERY`; a skipped one is drawn on pause.
+    #[test]
+    fn breaker5_frames_become_images_on_the_cpu_renderer() {
+        let mut s = Settings::default();
+        let (mut v, f) = playing("a.mkv", 100.0, &mut s);
+        let mut back = lucidra_player::Frame::default();
+        back.reserve(2, 2);
+        back.data.fill(7);
+        f.frames.loaded();
+        f.frames.publish(&mut back);
+        v.cpu_frame(false);
+        let Some(Handle::Rgba {
+            width,
+            height,
+            pixels,
+            ..
+        }) = v.cpu_frame.as_ref().cloned()
+        else {
+            panic!("an image");
+        };
+        assert_eq!((width, height), (2, 2));
+        assert_eq!(&pixels[..8], &[7, 7, 7, 255, 7, 7, 7, 255]);
+        // a frame right after: taken (the next wake-up needs it), drawn later
+        back.reserve(2, 2);
+        back.data.fill(9);
+        f.frames.publish(&mut back);
+        v.cpu_frame(false);
+        assert!(v.cpu_stale);
+        send(&mut v, Msg::Engine(VideoEvent::Paused(true)), &mut s);
+        let Some(Handle::Rgba { pixels, .. }) = v.cpu_frame.as_ref().cloned() else {
+            panic!()
+        };
+        assert_eq!(pixels[0], 9, "the skipped frame shows once paused");
     }
 }

@@ -32,6 +32,8 @@ const EDGE: f32 = 16.0;
 const PAD: [f32; 3] = [8.0, 16.0, 0.0];
 const TRANSPORT_H: f32 = 56.0;
 const CARD_H: f32 = 96.0;
+/// Room a menu leaves over itself: the top bar (56) and a gap (design `player`).
+const TOP_ROOM: f32 = 56.0 + MENU_GAP;
 /// Between the buttons of a cluster.
 const GAP: f32 = 2.0;
 /// The volume slider beside its button.
@@ -53,9 +55,15 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let v = &state.video;
     let window = state.window_size;
     let chrome = v.chrome || v.failure.is_some();
+    let cpu = super::surface::cpu_renderer(v.frames.as_deref());
     let picture: Element<'a, Message> = match (&v.still, &v.frames) {
         // goldens: the still, letterboxed like the surface
         (Some(handle), _) => media::contain(handle.clone()),
+        // the CPU renderer has no shader: the newest frame as an image (breaker 5)
+        (None, Some(_)) if cpu && v.failure.is_none() => match &v.cpu_frame {
+            Some(handle) => media::contain(handle.clone()),
+            None => Space::new().into(),
+        },
         (None, Some(frames)) if v.failure.is_none() => shader(Surface {
             frames: frames.clone(),
         })
@@ -88,7 +96,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     }
     if let Some(card) = v.failure.as_ref().map(|f| error(f, v, s)) {
         layers = layers.push(container(card).center(Fill));
-    } else if v.loaded && v.resume.is_some() {
+    } else if v.resume_shown() {
         layers = layers.push(container(resume(state, s)).center(Fill));
     }
     layers.into()
@@ -466,7 +474,15 @@ fn menu_layer<'a>(
             ],
         }
     };
-    let list = media::chrome_dark(|| option_list::floating_menu(rows()));
+    // a long list scrolls under the top bar (breaker 6: 18+ subtitle tracks ran off the window)
+    let room = window.height - (EDGE + CARD_H + MENU_GAP) - TOP_ROOM;
+    let list = media::chrome_dark(|| {
+        option_list::floating_menu_scrolling(
+            lucidra_kit::tokens::widget_e::MENU_W,
+            room.max(120.0),
+            rows(),
+        )
+    });
     let list: Element<'a, Message> = mouse_area(list)
         .on_enter(vm(Msg::Over(true)))
         .on_exit(vm(Msg::Over(false)))

@@ -391,6 +391,8 @@ impl State {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.step(message);
+        // a dialog over the Player keeps its chrome (AC-VIDEO-3)
+        self.video.set_dialog(self.modal != Modal::None);
         // position events only while Now playing or the bar can be seen and the window has
         // the user's attention (not minimised, not behind another app; AC-AUDIO-9)
         let seen = !self.player.queue.is_empty()
@@ -432,6 +434,9 @@ impl State {
     ) -> Task<Message> {
         use lucidra_media::image::format::is_image;
         // a film opens the Player (the first one; AC-VIDEO-1); the rest as before
+        // ponytail: a pick of films with images or music opens the first film alone (the
+        // Player covers the window; music queued behind it would play over the film); open
+        // the rest as the Viewer's list / the queue once the Player has a playlist.
         if let Some(film) = paths.iter().find(|p| lucidra_player::video::is_video(p)) {
             return self.open_video(film.clone());
         }
@@ -445,6 +450,11 @@ impl State {
             .or_else(|| (unknown && music.is_empty()).then_some(0))
             .and_then(|i| paths.get(i).cloned());
         let mut tasks = Vec::new();
+        // the newest open wins (breaker 3): an image or music opened while a film shows closes
+        // the Player (its place saved) — never music over the film, never a Viewer behind it
+        if self.video.shown && (shown.is_some() || !music.is_empty()) {
+            tasks.push(self.video_msg(video::Msg::Close));
+        }
         if let Some(path) = shown.clone() {
             let size = self.window_size;
             tasks.push(self.viewer.open(path, size).map(Message::Viewer));
@@ -477,7 +487,12 @@ impl State {
 
     /// A message for the Player; a save it asks for is done here.
     fn video_msg(&mut self, msg: video::Msg) -> Task<Message> {
+        let before = (self.settings.player.volume, self.settings.player.muted);
         let (task, fx) = self.video.update(msg, &mut self.settings);
+        // the volume and mute are shared with music (AC-VIDEO-5): its engine follows at once
+        if before != (self.settings.player.volume, self.settings.player.muted) {
+            self.player.sync_volume(&self.settings.player);
+        }
         if fx.save {
             self.remember();
         }
@@ -764,7 +779,13 @@ impl State {
                 if lucidra_media::image::format::is_image(&path) {
                     return self.open_paths(vec![path], false, false);
                 }
-                return self.player_msg(player::Msg::Dropped(path));
+                // music dropped on a film: the Player closes first (breaker 3: no double audio)
+                let mut tasks = Vec::new();
+                if self.video.shown && lucidra_player::tags::is_audio(&path) {
+                    tasks.push(self.video_msg(video::Msg::Close));
+                }
+                tasks.push(self.player_msg(player::Msg::Dropped(path)));
+                return Task::batch(tasks);
             }
             Message::Frame => {
                 if let Some(start) = self.measure.take() {
@@ -1452,5 +1473,75 @@ mod tests {
         let _ = s.update(Message::Mode(ThemeMode::Dark));
         assert!(s.measure.is_none());
         let _ = s.subscription();
+    }
+
+    /// A state whose Player shows a film playing on a fake engine.
+    fn film_playing() -> (State, std::sync::Arc<crate::video::tests::Fake>) {
+        let mut s = State::new(Settings::default());
+        let (v, fake) = crate::video::tests::playing("film.mkv", 1000.0, &mut s.settings);
+        s.video = v;
+        (s, fake)
+    }
+
+    /// Breaker 3: music opened (Ctrl+O, the command line) or dropped while a film plays closes
+    /// the Player first — never two audio streams; its place is saved.
+    #[test]
+    fn breaker3_music_opened_or_dropped_over_a_film_closes_the_player() {
+        let (mut s, fake) = film_playing();
+        let _ = s.update(Message::Video(video::Msg::Engine(
+            lucidra_player::VideoEvent::Position(120.0),
+        )));
+        let _ = s.update(Message::Picked(vec!["/m/song.mp3".into()]));
+        assert!(!s.video.shown, "the Player closed");
+        assert!(
+            fake.take().contains(&"stop".to_string()),
+            "the film stopped"
+        );
+        assert_eq!(s.settings.video.resume_at("/films/film.mkv"), Some(120.0));
+        let (mut s, fake) = film_playing();
+        let _ = s.update(Message::Dropped("/m/song.flac".into()));
+        assert!(!s.video.shown);
+        assert!(fake.take().contains(&"stop".to_string()));
+        // a file that is neither (a text file) changes nothing
+        let (mut s, _fake) = film_playing();
+        let _ = s.update(Message::Dropped("/m/notes.txt".into()));
+        assert!(s.video.shown);
+    }
+
+    /// Breaker 3: an image dropped on a film shows in the Viewer (the Player closes), never
+    /// behind the Player where nothing visible happens.
+    #[test]
+    fn breaker3_an_image_dropped_on_a_film_shows_in_the_viewer() {
+        let (mut s, _fake) = film_playing();
+        let _ = s.update(Message::Dropped("/p/photo.jpg".into()));
+        assert!(!s.video.shown);
+        assert!(s.viewer.shown);
+    }
+
+    /// Review: the Player's volume and mute are the music's too (AC-VIDEO-5): the music engine
+    /// hears them at once, not only Settings.
+    #[test]
+    fn review_video_volume_and_mute_reach_the_music_engine() {
+        let (mut s, _fake) = film_playing();
+        let music = std::sync::Arc::new(crate::player::tests::Fake::default());
+        s.player = crate::player::Player::with_engine(music.clone());
+        let _ = s.update(Message::Video(video::Msg::Volume(40)));
+        let _ = s.update(Message::Video(video::Msg::Mute));
+        let calls = music.take();
+        assert!(calls.contains(&"volume 40".to_string()), "{calls:?}");
+        assert!(calls.contains(&"muted true".to_string()), "{calls:?}");
+    }
+
+    /// Review: AC-VIDEO-3 — the chrome never hides while a dialog is open over the Player.
+    #[test]
+    fn review_the_chrome_stays_while_a_dialog_is_open() {
+        let (mut s, _fake) = film_playing();
+        assert!(s.video.may_hide());
+        let _ = s.update(Message::ToggleShortcuts);
+        assert!(s.modal != Modal::None);
+        assert!(!s.video.may_hide(), "a dialog holds the chrome");
+        let _ = s.update(Message::Escape);
+        assert_eq!(s.modal, Modal::None);
+        assert!(s.video.may_hide());
     }
 }

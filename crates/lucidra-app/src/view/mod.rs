@@ -10,7 +10,7 @@ mod photo;
 mod player;
 mod settings;
 mod shortcuts;
-mod surface;
+pub(crate) mod surface;
 pub mod video;
 pub mod viewer;
 

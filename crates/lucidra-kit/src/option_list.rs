@@ -331,6 +331,28 @@ pub fn floating_menu_width<'a, Message: 'a>(
         .into()
 }
 
+/// Style E floating menu that scrolls once its rows pass `max_height` (the whole menu's
+/// height): a long track list never runs off the window. Rows that fit draw as
+/// [`floating_menu_width`] does.
+pub fn floating_menu_scrolling<'a, Message: 'a>(
+    width: f32,
+    max_height: f32,
+    items: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    use iced::widget::scrollable::{Direction, Scrollbar};
+    let pad = len(widget_e::MENU_PAD);
+    let rows = iced::widget::scrollable(column(items)).direction(Direction::Vertical(
+        Scrollbar::new()
+            .width(len(4.0))
+            .scroller_width(len(4.0))
+            .margin(0),
+    ));
+    frame(container(rows).max_height((max_height - 2.0 * pad).max(len(widget_e::MENU_ITEM_H))))
+        .padding(pad)
+        .width(len(width))
+        .into()
+}
+
 /// Height of a `floating_menu` with `items` rows and `separators` dividers.
 pub fn floating_menu_height(items: usize, separators: usize) -> f32 {
     2.0 * len(widget_e::MENU_PAD)
