@@ -136,8 +136,18 @@ pub enum Message {
     FocusedBefore(Id),
     /// A frame was drawn (`--measure-startup` only).
     Frame,
-    /// The window's scale factor (at start and when it changes): covers decode for it.
+    /// The window's whole scale factor (`window::scale_factor`: the OS's times the interface
+    /// size's), at start: the OS's is worked out from it.
     Scale(f32),
+    /// The OS's scale factor changed (`Rescaled`: the window moved to another monitor, or the
+    /// user changed it).
+    Rescaled(f32),
+    /// The monitor's size as iced reports it (`window::monitor_size`): Auto follows it.
+    MonitorSize(Option<Size>),
+    /// Settings › Appearance › Interface size.
+    InterfaceSize(lucidra_core::scale::InterfaceSize),
+    /// Settings › Appearance › Reduce transparency.
+    ReduceTransparency(bool),
     /// The window got (`true`) or lost the focus.
     Focus(bool),
     /// The audio player (`player.rs`).
@@ -244,6 +254,10 @@ pub struct State {
     library_paths: Option<(std::path::PathBuf, Option<std::path::PathBuf>)>,
     /// What the thumbnail requests were last made for (they are made again only when it changes).
     wanted: Option<(Option<Which>, u64, u32, u32, u32, u64)>,
+    /// The OS's scale factor of the window's monitor (1 until it is known).
+    pub os_scale: f32,
+    /// The window's monitor in the OS's logical px (`None` until iced reports it).
+    pub screen: Option<(f32, f32)>,
 }
 
 impl State {
@@ -272,10 +286,15 @@ impl State {
             library: Library::default(),
             library_paths: None,
             wanted: None,
+            os_scale: 1.0,
+            screen: None,
         };
+        // (the window's size is remembered in the OS's logical px: the UI's are smaller by the
+        // interface size)
         let (w, h) = state.settings.window.size();
+        let k = state.scale_factor();
         let state = State {
-            window_size: Size::new(w, h),
+            window_size: Size::new(w / k, h / k),
             ..state
         };
         state.apply();
@@ -333,8 +352,11 @@ impl State {
     /// fully on one (`lucidra_core::placement`).
     pub fn window_settings(settings: &Settings, monitors: &[Monitor]) -> window::Settings {
         let at = placement::place(&settings.window, monitors);
+        // (iced multiplies the size by the app's factor: hand it the UI's px)
+        let a = &settings.appearance;
+        let k = a.interface_size.percent(None, a.auto_percent) as f32 / 100.0;
         window::Settings {
-            size: Size::new(at.width, at.height),
+            size: Size::new(at.width / k, at.height / k),
             min_size: Some(Size::new(settings::Window::MIN.0, settings::Window::MIN.1)),
             position: match at.at {
                 Some((x, y)) => window::Position::Specific(Point::new(x, y)),
@@ -389,11 +411,70 @@ impl State {
     /// The UI thread's theme, direction, language and motion follow the state (the kit reads
     /// them while it builds and draws).
     pub fn apply(&self) {
+        lucidra_kit::glass::set_enabled(!self.settings.appearance.reduce_transparency);
         themes::set(self.theme());
         lucidra_kit::dir::set_default(self.rtl());
         i18n::set(self.lang());
         lucidra_kit::motion::prefer_reduced(self.settings.appearance.reduce_motion);
         lucidra_platform::snap::set_rtl(self.rtl());
+    }
+
+    /// The interface size in percent: the manual choice, or Auto's for the window's monitor (the
+    /// last monitor's until iced reports this one).
+    pub fn ui_percent(&self) -> u32 {
+        let a = &self.settings.appearance;
+        a.interface_size.percent(self.screen, a.auto_percent)
+    }
+
+    /// The factor iced applies on top of the OS's (`application::scale_factor`).
+    pub fn scale_factor(&self) -> f32 {
+        self.ui_percent() as f32 / 100.0
+    }
+
+    /// The scale the window's device pixels have per UI px (the OS's times the interface size).
+    pub fn device_scale(&self) -> f32 {
+        self.os_scale * self.scale_factor()
+    }
+
+    /// The device scale changed: the Viewer decodes for it, the Player draws for it.
+    fn rescaled(&mut self) -> Task<Message> {
+        let d = self.device_scale();
+        self.player.scale = d;
+        Task::done(Message::Viewer(viewer::Msg::Scale(d)))
+    }
+
+    /// Asks iced for the window's monitor size (Auto only: a manual size needs no screen).
+    fn ask_monitor(&self) -> Task<Message> {
+        match (self.window, self.settings.appearance.interface_size) {
+            (Some(id), lucidra_core::scale::InterfaceSize::Auto) => {
+                window::monitor_size(id).map(Message::MonitorSize)
+            }
+            _ => Task::none(),
+        }
+    }
+
+    /// The interface size may have changed from `before` percent: the layout's logical window
+    /// follows it at once (iced sends no resize for it), Auto's percent is remembered (the next
+    /// start opens at it), and the device scale goes to the Viewer and the Player.
+    fn interface_changed(&mut self, before: u32) -> Task<Message> {
+        let now = self.ui_percent();
+        if let (lucidra_core::scale::InterfaceSize::Auto, Some(_)) =
+            (self.settings.appearance.interface_size, self.screen)
+            && self.settings.appearance.auto_percent != now
+        {
+            self.settings.appearance.auto_percent = now;
+            self.remember();
+        }
+        if now == before {
+            return Task::none();
+        }
+        let k = before as f32 / now as f32;
+        self.window_size = Size::new(self.window_size.width * k, self.window_size.height * k);
+        let size = self.window_size;
+        let _ = self
+            .video
+            .update(video::Msg::Viewport(size), &mut self.settings);
+        self.rescaled()
     }
 
     /// Something remembered changed: queue a save (the saver's thread writes it, debounced).
@@ -830,18 +911,52 @@ impl State {
                     snap::install(id),
                     self.viewer.opened_window(id).map(Message::Viewer),
                     window::scale_factor(id).map(Message::Scale),
+                    window::monitor_size(id).map(Message::MonitorSize),
                 ]);
             }
-            Message::Scale(f) if f.is_finite() && f > 0.0 => self.player.scale = f,
+            // (the whole factor: the OS's is what is left of it after the interface size's)
+            Message::Scale(f) if f.is_finite() && f > 0.0 => {
+                self.os_scale = f / self.scale_factor();
+                return self.rescaled();
+            }
             Message::Scale(_) => {}
+            Message::Rescaled(f) if f.is_finite() && f > 0.0 => {
+                self.os_scale = f;
+                return Task::batch([self.rescaled(), self.ask_monitor()]);
+            }
+            Message::Rescaled(_) => {}
+            Message::MonitorSize(Some(size)) => {
+                let before = self.ui_percent();
+                self.screen = Some(lucidra_core::scale::os_logical(
+                    (size.width, size.height),
+                    before,
+                ));
+                return self.interface_changed(before);
+            }
+            Message::MonitorSize(None) => {}
+            Message::InterfaceSize(size) => {
+                let before = self.ui_percent();
+                self.settings.appearance.interface_size = size;
+                self.remember();
+                return self.interface_changed(before);
+            }
+            Message::ReduceTransparency(on) => {
+                self.settings.appearance.reduce_transparency = on;
+                self.apply();
+                self.remember();
+            }
             Message::Focus(on) => self.focused = on,
             Message::SnapHot(hot) => self.maximise_hot = hot,
             Message::WindowMoved(p) => {
+                // (iced divides the position by the interface size too: remembered in the OS's)
+                let k = self.scale_factor();
                 if !self.settings.window.maximized {
-                    self.settings.window.x = Some(p.x.round() as i32);
-                    self.settings.window.y = Some(p.y.round() as i32);
+                    self.settings.window.x = Some((p.x * k).round() as i32);
+                    self.settings.window.y = Some((p.y * k).round() as i32);
                     self.remember();
                 }
+                // another monitor may have another size (Auto): ask (an event, not a poll)
+                return self.ask_monitor();
             }
             Message::WindowResized(id, size) => {
                 self.window_size = size;
@@ -854,8 +969,15 @@ impl State {
                 let w = &mut self.settings.window;
                 // a maximised window keeps the size it returns to
                 if !maximized {
-                    w.width = size.width;
-                    w.height = size.height;
+                    let k = self
+                        .settings
+                        .appearance
+                        .interface_size
+                        .percent(self.screen, self.settings.appearance.auto_percent)
+                        as f32
+                        / 100.0;
+                    w.width = size.width * k;
+                    w.height = size.height * k;
                 }
                 w.maximized = maximized;
                 self.remember();
@@ -1325,7 +1447,7 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
         Event::Window(window::Event::Moved(p)) => Some(Message::WindowMoved(p)),
         Event::Window(window::Event::Resized(size)) => Some(Message::WindowResized(id, size)),
         Event::Window(window::Event::CloseRequested) => Some(Message::CloseRequested(id)),
-        Event::Window(window::Event::Rescaled(f)) => Some(Message::Scale(f)),
+        Event::Window(window::Event::Rescaled(f)) => Some(Message::Rescaled(f)),
         Event::Window(window::Event::Focused) => Some(Message::Focus(true)),
         Event::Window(window::Event::Unfocused) => Some(Message::Focus(false)),
         Event::Window(window::Event::FileDropped(path)) => Some(Message::Dropped(path)),
@@ -1353,6 +1475,64 @@ mod tests {
 
     fn msg(e: Event, status: event::Status) -> Option<Message> {
         on_event(e, status, window::Id::unique())
+    }
+
+    /// AC-SCALE-2: a monitor size (as iced reports it: divided by the app's own factor too)
+    /// recomputes Auto; moving to another monitor recomputes again; the layout's window follows
+    /// at once, the percent is remembered, the Viewer gets the new device scale.
+    #[test]
+    fn ac_scale_2_monitor_change_recomputes() {
+        let mut s = State::new(Settings::default());
+        s.window_size = Size::new(1440.0, 860.0);
+        assert_eq!(
+            s.ui_percent(),
+            100,
+            "no monitor known: the last one's (100)"
+        );
+        // the 1080p monitor at 100 %, the app at 100 %: iced says 1920 × 1080
+        let _ = s.update(Message::MonitorSize(Some(Size::new(1920.0, 1080.0))));
+        assert_eq!(s.ui_percent(), 120);
+        assert_eq!(s.settings.appearance.auto_percent, 120, "remembered");
+        assert!((s.scale_factor() - 1.2).abs() < 1e-6);
+        assert!(
+            (s.window_size.width - 1200.0).abs() < 0.01,
+            "the UI's window shrinks"
+        );
+        // the same monitor reported again at 120 % (1600 × 900): stable, no loop
+        let _ = s.update(Message::MonitorSize(Some(Size::new(1600.0, 900.0))));
+        assert_eq!(s.ui_percent(), 120);
+        // to the laptop: 2880 × 1800 at 200 % = 1440 × 900, reported at 120 %: 1200 × 750
+        let _ = s.update(Message::Rescaled(2.0));
+        assert!((s.device_scale() - 2.4).abs() < 1e-6, "OS 200 % × 120 %");
+        let _ = s.update(Message::MonitorSize(Some(Size::new(1200.0, 750.0))));
+        assert_eq!(s.ui_percent(), 100);
+        assert!((s.device_scale() - 2.0).abs() < 1e-6);
+        assert_eq!(
+            s.player.scale, 2.0,
+            "the Player draws for the new device scale"
+        );
+    }
+
+    /// AC-SCALE-3: a manual size wins over Auto on any monitor; Reduce transparency turns the
+    /// glass off; both are remembered.
+    #[test]
+    fn ac_scale_3_manual_size_wins() {
+        use lucidra_core::scale::InterfaceSize;
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::MonitorSize(Some(Size::new(2560.0, 1440.0))));
+        assert_eq!(s.ui_percent(), 150);
+        let _ = s.update(Message::InterfaceSize(InterfaceSize::Percent(110)));
+        assert_eq!(s.ui_percent(), 110);
+        let _ = s.update(Message::MonitorSize(Some(Size::new(1300.0, 800.0))));
+        assert_eq!(s.ui_percent(), 110, "the monitor does not matter");
+        assert_eq!(
+            s.settings.appearance.interface_size,
+            InterfaceSize::Percent(110)
+        );
+        let _ = s.update(Message::ReduceTransparency(true));
+        assert!(!lucidra_kit::glass::enabled());
+        let _ = s.update(Message::ReduceTransparency(false));
+        assert!(lucidra_kit::glass::enabled());
     }
 
     #[test]

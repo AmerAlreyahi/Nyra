@@ -7,6 +7,18 @@ All notable changes to Lucidra are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **One floating widget over media, with real Liquid Glass** (`docs/specs/chrome-and-scale.md`,
+  ADR 0008 amended): every piece of Viewer and Player chrome (back, title pill, window buttons,
+  edge buttons, toolbar, minimap, info panel, controls card, menus, resume / error cards) is the
+  kit's `chrome::surface` — one corner, one 44 px bar height, one hairline, one 12 px inset; the
+  Viewer toolbar is one bar with dividers. On wgpu it is Liquid Glass (liquid-rust's refraction and
+  13 pt frost, ported into `lucidra-kit/src/glass/`): the photo or the playing film behind it is
+  refracted and frosted, blurred once over a still photo and only where the glass samples; light
+  themes get light glass, dark themes dark glass. Flat fill on the CPU renderer and with Settings ›
+  Appearance › **Reduce transparency**.
+- **Interface size** (Settings › Appearance): **Auto** (default) sizes the UI for the screen it is
+  on (1440 × 900 logical = 100 %, 1920 × 1080 = 120 %, 90–150 % in 5 % steps), recomputed when the
+  window moves to another monitor; or a fixed 90 / 100 / 110 / 125 / 150 %.
 - Workspace skeleton (9 crates), CI gate on Windows, Ubuntu and macOS, crate dependency-direction test.
 - Master plan, agent rules, ADR 0001 (iced 0.14 + wgpu, CPU-drawn golden snapshots).
 - Roadmap: milestones v0.0 → v1.0, issues and epics.
@@ -71,6 +83,10 @@ All notable changes to Lucidra are documented here. The format follows
   drive that is unplugged keeps its items, dimmed and marked Offline; tiles open the Viewer (in
   Timeline order), the Player or the music player; the title bar shows indexing progress;
   sidebar counts; English and Arabic.
+
+### Removed
+- The Viewer info panel's docked mode, its Dock button and `Shift+I` (owner); tooltips on
+  controls everyone knows (back, previous / next, zoom ±, the info panel's ×).
 
 ### Fixed
 - Audio (review): a stopped player no longer spins a core; a broken or deleted next track no

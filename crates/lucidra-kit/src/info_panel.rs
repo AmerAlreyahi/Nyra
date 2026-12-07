@@ -13,7 +13,7 @@ use iced::widget::tooltip::Position;
 use iced::widget::{Space, button, column, container};
 use iced::{Border, Center, Element, Fill, Point, Rectangle, mouse};
 
-use super::floating_toolbar::{Action, action};
+use super::floating_toolbar::{Action, action, bare};
 use super::icon::{self, Icon};
 use super::scale::{half, len};
 use super::themes::c;
@@ -23,11 +23,37 @@ use super::{dir, divider, focus, media, scroll, text, tooltip};
 /// The panel's width (`slide_over::WIDTH`, not resizable in v1).
 pub const WIDTH: f32 = super::slide_over::WIDTH;
 
-/// The panel: `title` and the header's buttons (`dock`, `close`), then `body` (sections) in a
-/// scroll area. Fills its height; the caller insets it (`settings::GUTTER` 12 from the edges).
+/// The panel: `title` and its close button, then `body` (sections) in a scroll area. Fills its
+/// height; the caller insets it (`viewer::EDGE` from the edges). On a floating card (outside the
+/// media; over the media use [`over_media`]). (Its dock button is gone: the owner removed the
+/// docked mode, 2026-12-07.)
 pub fn panel<'a, M: Clone + 'a>(
     title: &'a str,
-    dock: Action<'a, M>,
+    close: Action<'a, M>,
+    body: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    media::card(content(title, close, body))
+        .width(len(WIDTH))
+        .height(Fill)
+        .into()
+}
+
+/// [`panel`] floating over the media: the same content on the chrome surface (Liquid Glass,
+/// `chrome::surface`: the one floating widget over media). Build it in `media::chrome_dark`.
+pub fn over_media<'a, M: Clone + 'a>(
+    title: &'a str,
+    close: Action<'a, M>,
+    body: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    super::chrome::surface(
+        container(content(title, close, body))
+            .width(len(WIDTH))
+            .height(Fill),
+    )
+}
+
+fn content<'a, M: Clone + 'a>(
+    title: &'a str,
     close: Action<'a, M>,
     body: Vec<Element<'a, M>>,
 ) -> Element<'a, M> {
@@ -35,8 +61,8 @@ pub fn panel<'a, M: Clone + 'a>(
         dir::row(vec![
             text::text(Role::PAGE_TITLE, title).into(),
             Space::new().width(Fill).into(),
-            action_below(dock),
-            action_below(close),
+            // (no tooltip on a close ×: everyone knows it, owner 2026-12-07)
+            bare(close),
         ])
         .spacing(len(2.0))
         .align_y(Center)
@@ -54,19 +80,10 @@ pub fn panel<'a, M: Clone + 'a>(
         .spacing(len(settings::SECTION_GAP))
         .padding([len(space::PANEL + 2.0), len(space::PANEL + 4.0)])
         .width(Fill);
-    media::card(
-        column![head, divider::divider(), scroll::scroll(body).height(Fill)]
-            .width(Fill)
-            .height(Fill),
-    )
-    .width(len(WIDTH))
-    .height(Fill)
-    .into()
-}
-
-/// A header button: its tooltip opens below (the panel's top is near the window's).
-fn action_below<'a, M: Clone + 'a>(a: Action<'a, M>) -> Element<'a, M> {
-    action(a)
+    column![head, divider::divider(), scroll::scroll(body).height(Fill)]
+        .width(Fill)
+        .height(Fill)
+        .into()
 }
 
 /// The item's name (its own direction, `CARD_HEADING`), ellipsised in the middle past the

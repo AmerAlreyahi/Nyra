@@ -22,3 +22,44 @@ toolbars, info panel, mini player controls. Dark glass face (white labels), fros
   liquid-rust when iced moves to a newer wgpu.
 
 Implemented together with the Viewer (Phase 1) and Player (Phase 2) chrome.
+
+## Amendment 2026-12-07 — implemented (owner: "real Liquid Glass, not dimming"; "standardise")
+
+Built on `feat/chrome-and-scale` (spec `docs/specs/chrome-and-scale.md`).
+
+- **Where it lives:** `crates/lucidra-kit/src/glass/` (not a separate crate): `material.rs`
+  (liquid-rust's material + `resolve`, trimmed to what Lucidra uses), `gpu.rs` (the wgpu 27
+  primitive and pipeline), `shaders/glass.wgsl` + `pyramid.wgsl` (liquid-rust, verbatim but for
+  the spike's two `LUCIDRA:` edits), `shaders/compose.wgsl` (Lucidra's). Licence text:
+  `LICENSES/MIT-liquid-rust.txt`. It is the one folder of the kit that names wgpu
+  (`tests/architecture.rs` exempts it; ADR 0001 otherwise holds). No spike code is imported.
+- **One widget:** every floating surface over media is `kit::chrome::surface` (radius 22, bars
+  44 px, 1 px hairline, 12 px inset); the surface draws its flat fill, asks `glass::draw` for a
+  glass primitive on top, then draws its content in a layer after it.
+- **What lies behind:** iced's frame cannot be sampled, so the media stage registers its source
+  while it draws (`glass::behind`, inside `glass::scope`): the Viewer's photo as a ≤ 1024 px copy
+  made on the decode pool, the Player's video texture (published by the surface's `prepare`).
+  The glass composes it at **half resolution** into its own content texture, builds the blur
+  pyramid **only in the regions the glass samples** (with per-level margins so no stale texel is
+  read), and caches both while the backdrop holds still: a still photo is blurred once; video
+  recomposes its regions per new frame. Idle is idle (no redraw, no timer).
+- **Material:** `Material::lucidra()` = the spike's (frost 13, no shadow, non-adaptive) plus a
+  denser **light face**: the owner decided (2026-12-07) the glass face follows the theme — light
+  themes get light glass with the theme's dark labels, dark themes dark glass. The Player's
+  chrome stays dark (§9.4), so its glass is dark.
+- **Fallbacks:** tiny-skia (goldens, `--tiny-skia`, no adapter), a device without storage buffers
+  in fragment shaders (checked + pipelines made in an error scope: never a panic), and Settings ›
+  Appearance › **Reduce transparency** → the flat fill. Not built (ponytail, see the spec): OS
+  reduce-transparency detection, battery saver, the "misses its budget N times" guard,
+  integrated/discrete GPU defaults — glass is **on by default** now (the owner asked to see it).
+- **`web-colors`:** the glass computes its own colour in the shader and writes an opaque result
+  inside its shape, so it looks the same with or without iced's `web-colors` feature. Only the
+  flat fallback (`GLASS` 72 %, the hairlines) is a translucent iced quad and reads stronger in a
+  linear-blending build; it was tuned against the sRGB-blended goldens, i.e. correct once
+  `web-colors` is on (`docs/design/research/2026-12-07-why-ms-photos-looks-better.md`).
+- **Cost (measured, lavapipe, `docs/perf.md`):** ~+5 ms at 1× / +14 ms at 2× per redrawn Viewer
+  frame over a still photo; pipelines 56 ms once; GPU memory: content texture (¼ of the screen)
+  + pyramid (≈ 3.5 MB at 1440 × 900) + the photo copy (≤ 4 MB). Real-GPU numbers: owner pending
+  (`docs/manual-tests/chrome-and-scale.md`).
+- **Goldens** stay flat (CPU); the glass is checked and rendered by
+  `crates/lucidra-app/tests/glass_gpu.rs` on wgpu (lavapipe in CI), PNGs in `docs/design/glass/`.

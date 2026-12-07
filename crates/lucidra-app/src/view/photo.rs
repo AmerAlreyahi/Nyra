@@ -38,6 +38,9 @@ pub struct Photo {
     pub sharp: bool,
     /// Hide the pointer (the chrome is hidden).
     pub hide_pointer: bool,
+    /// The level's small copy for the chrome's glass, and the stage's colour round the photo.
+    pub backdrop: Option<Handle>,
+    pub stage: iced::Color,
 }
 
 #[derive(Debug, Default)]
@@ -119,6 +122,18 @@ impl Widget<Message, T, R> for Photo {
             snap: true,
         };
         r.draw_image(image, at, b);
+        // what the chrome's glass frosts: this photo where it is drawn (drawn before the chrome)
+        if let Some(copy) = &self.backdrop {
+            lucidra_kit::glass::behind(lucidra_kit::glass::Backdrop {
+                source: lucidra_kit::glass::Source::Image(copy.clone()),
+                at: Rectangle::new(
+                    Point::new(b.x + shown.x, b.y + shown.y),
+                    Size::new(shown.width, shown.height),
+                ),
+                turns: self.turns % 4,
+                stage: self.stage,
+            });
+        }
     }
 
     fn update(

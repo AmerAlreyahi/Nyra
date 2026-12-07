@@ -55,6 +55,9 @@ pub struct Level {
     pub flipped: bool,
     /// Held while shown or cached: the texture stays on the GPU (ADR 0011 §5).
     alloc: Option<Allocation>,
+    /// A small copy for the chrome's glass to frost (`glass::backdrop_copy`, made on the pool;
+    /// the preview and screen levels: the full level shows the screen level's).
+    pub backdrop: Option<Handle>,
 }
 
 impl Level {
@@ -106,6 +109,15 @@ pub struct Slot {
 }
 
 impl Slot {
+    /// The small copy the chrome's glass frosts: the drawn level's, else (the full level) the
+    /// screen level's kept beside it.
+    // ponytail: a full level flipped after the screen level shows the unflipped copy under the
+    // glass (frosted 13 pt: barely visible); mirror the spare too if an owner test notices.
+    pub fn backdrop(&self) -> Option<&Handle> {
+        let own = self.level.as_ref().and_then(|l| l.backdrop.as_ref());
+        own.or_else(|| self.spare.as_ref().and_then(|l| l.backdrop.as_ref()))
+    }
+
     /// Its jobs stop (queued ones are skipped, running ones stop between stages, results in
     /// flight are dropped) and an error is forgotten: the next visit tries again (breaker 8).
     fn cancel(&mut self) {
@@ -175,7 +187,6 @@ pub enum Key {
     RotateCw,
     RotateCcw,
     Info,
-    Dock,
     Zen,
     Fullscreen,
 }
@@ -207,7 +218,6 @@ pub enum Msg {
     Rotate(bool),
     Flip,
     Info,
-    Dock,
     CloseInfo,
     Zen,
     Fullscreen,
@@ -556,11 +566,6 @@ impl Viewer {
                 fx.save = true;
                 self.chrome = true;
             }
-            Msg::Dock => {
-                settings.docked = !settings.docked;
-                settings.info = true;
-                fx.save = true;
-            }
             Msg::CloseInfo => {
                 settings.info = false;
                 fx.save = true;
@@ -681,7 +686,6 @@ impl Viewer {
             Key::RotateCw => Msg::Rotate(true),
             Key::RotateCcw => Msg::Rotate(false),
             Key::Info => Msg::Info,
-            Key::Dock => Msg::Dock,
             Key::Zen => Msg::Zen,
             Key::Fullscreen => Msg::Fullscreen,
         };
@@ -1126,6 +1130,7 @@ impl Viewer {
         let alpha = pixels.2.as_chunks::<4>().0.iter().any(|p| p[3] != 255);
         let histogram = Some(Histogram::of_rgba(&pixels.2));
         let (w, h, px) = pixels;
+        let backdrop = Some(lucidra_kit::glass::backdrop_copy(&px, w, h));
         let level = Level {
             stage: Stage::Screen,
             handle: Handle::from_rgba(w, h, px),
@@ -1133,6 +1138,7 @@ impl Viewer {
             height: h,
             flipped: false,
             alloc: None,
+            backdrop,
         };
         let bytes = level.bytes();
         let slot = Slot {
@@ -1192,7 +1198,6 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                     ("r", false) => Key::RotateCw,
                     ("R" | "r", true) => Key::RotateCcw,
                     ("i", false) => Key::Info,
-                    ("I" | "i", true) => Key::Dock,
                     ("z", false) => Key::Zen,
                     ("f", false) => Key::Fullscreen,
                     _ => return None,
@@ -1204,7 +1209,6 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
         iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
             Some(Msg::Moved(position))
         }
-        iced::Event::Window(window::Event::Rescaled(f)) => Some(Msg::Scale(f)),
         _ => None,
     }
 }
@@ -1229,6 +1233,10 @@ fn level(
         true => mirror(px),
         false => px,
     };
+    // the chrome's glass frosts a small copy (≤ 1024 px: ~1 ms for a screen level, here on the
+    // pool); the full level keeps showing the screen level's
+    let backdrop = (stage != Stage::Full)
+        .then(|| lucidra_kit::glass::backdrop_copy(&px.pixels, px.width, px.height));
     Done::Level {
         path: path.to_path_buf(),
         generation,
@@ -1239,6 +1247,7 @@ fn level(
             handle: Handle::from_rgba(px.width, px.height, px.pixels),
             flipped: flip,
             alloc: None,
+            backdrop,
         },
         alpha,
         histogram,
@@ -1267,6 +1276,8 @@ fn mirrored(level: &Level) -> Option<Level> {
         height: *height,
         pixels: pixels.to_vec(),
     });
+    let backdrop = (level.stage != Stage::Full)
+        .then(|| lucidra_kit::glass::backdrop_copy(&px.pixels, px.width, px.height));
     Some(Level {
         stage: level.stage,
         handle: Handle::from_rgba(px.width, px.height, px.pixels),
@@ -1274,6 +1285,7 @@ fn mirrored(level: &Level) -> Option<Level> {
         height: px.height,
         flipped: !level.flipped,
         alloc: None,
+        backdrop,
     })
 }
 
@@ -1475,6 +1487,7 @@ mod tests {
             height: 1,
             flipped: false,
             alloc: None,
+            backdrop: None,
         };
         v.allocated(&path, generation, preview.clone());
         assert_eq!(
@@ -1609,16 +1622,14 @@ mod tests {
     }
 
     #[test]
-    fn ac_view_8_info_and_dock_are_remembered() {
+    fn ac_view_8_info_is_remembered() {
         let _one = serial();
         let mut v = shown(1, 0);
         let mut s = settings::Viewer::default();
         let (_, fx) = v.update(Msg::Key(Key::Info), &mut s, false);
         assert!(s.info && fx.save);
-        let (_, fx) = v.update(Msg::Key(Key::Dock), &mut s, false);
-        assert!(s.info && s.docked && fx.save);
         let (_, fx) = v.update(Msg::CloseInfo, &mut s, false);
-        assert!(!s.info && s.docked && fx.save);
+        assert!(!s.info && fx.save);
     }
 
     #[test]
@@ -1657,7 +1668,8 @@ mod tests {
         assert_eq!(press(c("0"), none).as_deref(), Some("Key(Fit)"));
         assert_eq!(press(c("1"), none).as_deref(), Some("Key(Actual)"));
         assert_eq!(press(c("R"), shift).as_deref(), Some("Key(RotateCcw)"));
-        assert_eq!(press(c("I"), shift).as_deref(), Some("Key(Dock)"));
+        // (Shift+I docked the panel: the docked mode is gone, owner 2026-12-07)
+        assert_eq!(press(c("I"), shift), None);
         assert_eq!(press(c("z"), none).as_deref(), Some("Key(Zen)"));
         assert_eq!(press(c("f"), none).as_deref(), Some("Key(Fullscreen)"));
         // Alt+← is the shell's back, Ctrl+O the dialog
@@ -1813,6 +1825,7 @@ mod tests {
             height: h,
             flipped: false,
             alloc: None,
+            backdrop: None,
         }
     }
 

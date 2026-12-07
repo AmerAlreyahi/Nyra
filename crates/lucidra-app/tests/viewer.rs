@@ -219,24 +219,6 @@ fn ac_view_8_info() {
     });
 }
 
-/// viewer/info-docked: the image refitted beside the docked panel.
-#[test]
-fn ac_view_8_info_docked() {
-    check(
-        "info-docked",
-        &[
-            (ThemeId::Daylight, Direction::Ltr),
-            (ThemeId::Sapphire, Direction::Rtl),
-        ],
-        |s, dir| {
-            m1_shown(s, dir);
-            s.settings.viewer.info = true;
-            s.settings.viewer.docked = true;
-            s.viewer.viewport = Size::new(SIZE.width - 380.0 - 24.0, SIZE.height);
-        },
-    );
-}
-
 /// viewer/zoom-100: a 24 MP night photo at 100 %, the zoom menu open, the minimap (AC-VIEW-5).
 #[test]
 fn ac_view_5_zoom_100() {

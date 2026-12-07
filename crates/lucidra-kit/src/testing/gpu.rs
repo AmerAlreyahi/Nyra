@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Headless renders on the GPU (iced's wgpu renderer, offscreen): what the CPU goldens cannot
+//! show — the Liquid Glass chrome (`glass`). On a machine with no GPU, Mesa's lavapipe (a Vulkan
+//! software rasterizer) stands in, as in CI. `None` where no wgpu adapter exists at all.
+use std::time::{Duration, Instant};
+
+use iced::advanced::renderer::{self, Headless};
+use iced::{Color, Element, Pixels, Size, Theme, mouse};
+use iced_runtime::user_interface::{Cache, UserInterface};
+
+use super::super::{dir, themes};
+use super::{Direction, ThemeId};
+
+/// A future polled to its end on this thread (wgpu's native adapter and device requests are
+/// ready at once; the loop only guards against one that is not).
+fn block_on<F: std::future::Future>(f: F) -> F::Output {
+    let mut f = std::pin::pin!(f);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    loop {
+        if let std::task::Poll::Ready(v) = f.as_mut().poll(&mut cx) {
+            return v;
+        }
+        std::thread::yield_now();
+    }
+}
+
+/// iced's wgpu renderer, offscreen, with the app's fonts (`None`: no adapter).
+pub fn renderer() -> Option<iced::Renderer> {
+    super::super::text::load();
+    let r = block_on(<iced::Renderer as Headless>::new(
+        super::super::text::ui_font(),
+        Pixels(16.0),
+        Some("wgpu"),
+    ))?;
+    matches!(r, iced::Renderer::Primary(_)).then_some(r)
+}
+
+/// The adapter's name as iced reports it (`wgpu`; the device is in the log).
+pub fn name(r: &iced::Renderer) -> String {
+    r.name()
+}
+
+/// One frame of `view` at `logical` × `scale` in `theme` / `direction` on `r`: its RGBA pixels
+/// and how long the draw and the GPU work took (`screenshot` waits for the GPU).
+pub fn frame<'a, M: 'a>(
+    r: &mut iced::Renderer,
+    view: impl FnOnce() -> Element<'a, M>,
+    logical: Size,
+    scale: f32,
+    theme: ThemeId,
+    direction: Direction,
+) -> (u32, u32, Vec<u8>, Duration) {
+    let before = themes::current();
+    themes::set(theme.theme());
+    let _dir = dir::scope(direction.is_rtl());
+    let (w, h) = (
+        (logical.width * scale).round() as u32,
+        (logical.height * scale).round() as u32,
+    );
+    let started = Instant::now();
+    let element = view();
+    let mut ui = UserInterface::build(element, logical, Cache::default(), r);
+    let style = renderer::Style {
+        text_color: Color::WHITE,
+    };
+    ui.draw(r, &Theme::Dark, &style, mouse::Cursor::Unavailable);
+    let bg = themes::c().bg;
+    let px = r.screenshot(Size::new(w, h), scale, bg);
+    let took = started.elapsed();
+    themes::set(before);
+    (w, h, px, took)
+}

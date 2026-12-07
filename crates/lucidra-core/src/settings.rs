@@ -74,6 +74,22 @@ pub struct Appearance {
     pub reduce_motion: bool,
     #[serde(deserialize_with = "lenient")]
     pub density: Density,
+    /// Interface size: Auto follows the screen (`scale::auto_percent`), else a percent.
+    pub interface_size: crate::scale::InterfaceSize,
+    /// The percent Auto gave on the last screen (the window opens at it: no jump at start).
+    #[serde(deserialize_with = "lenient_auto")]
+    pub auto_percent: u32,
+    /// Reduce transparency: the chrome over media keeps its flat fill (no Liquid Glass).
+    #[serde(deserialize_with = "lenient")]
+    pub reduce_transparency: bool,
+}
+
+/// Auto's last percent: junk reads as 100.
+fn lenient_auto<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    let value = toml::Value::deserialize(d)?;
+    Ok(u32::deserialize(value)
+        .unwrap_or(100)
+        .clamp(crate::scale::AUTO_MIN, crate::scale::AUTO_MAX))
 }
 
 impl Default for Appearance {
@@ -85,6 +101,9 @@ impl Default for Appearance {
             language: "en".into(),
             reduce_motion: false,
             density: Density::Comfortable,
+            interface_size: crate::scale::InterfaceSize::Auto,
+            auto_percent: 100,
+            reduce_transparency: false,
         }
     }
 }
@@ -153,15 +172,13 @@ pub struct Sidebar {
     pub closed_groups: Vec<String>,
 }
 
-/// The image viewer (docs/specs/image-viewer.md, AC-VIEW-8): the info panel open, and docked
-/// beside the image rather than over it.
+/// The image viewer (docs/specs/image-viewer.md, AC-VIEW-8): the info panel open. (Its docked
+/// mode was removed by the owner, 2026-12-07; an old file's `docked` key is ignored.)
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Viewer {
     #[serde(deserialize_with = "lenient")]
     pub info: bool,
-    #[serde(deserialize_with = "lenient")]
-    pub docked: bool,
 }
 
 /// The library grid's layout (docs/specs/library-1.md AC-LIB-10).
@@ -752,12 +769,12 @@ mod tests {
     fn ac_view_8_the_info_panel_is_remembered_and_junk_falls_back() {
         let mut s = Settings::default();
         s.viewer.info = true;
-        s.viewer.docked = true;
         let text = toml::to_string(&s).unwrap();
         let back: Settings = toml::from_str(&text).unwrap();
         assert_eq!(back.viewer, s.viewer);
+        // (an old file's `docked` is ignored: the docked mode is gone, owner 2026-12-07)
         let junk: Settings = toml::from_str("[viewer]\ninfo = \"yes\"\ndocked = true\n").unwrap();
-        assert!(!junk.viewer.info && junk.viewer.docked);
+        assert!(!junk.viewer.info);
     }
 
     #[test]

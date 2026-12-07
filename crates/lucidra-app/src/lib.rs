@@ -26,6 +26,8 @@ pub fn run(options: Options) -> iced::Result {
     iced::application(boot, State::update, view::view)
         .title(|_: &State| lucidra_core::APP_NAME.to_string())
         .subscription(State::subscription)
+        // Interface size (Auto: the UI takes a similar share of every screen)
+        .scale_factor(State::scale_factor)
         .theme(State::iced_theme)
         .style(|_: &State, _| iced::theme::Style {
             background_color: lucidra_kit::themes::c().sidebar,

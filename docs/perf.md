@@ -351,3 +351,34 @@ nearly every step asks for a new screen of thumbnails and cancels the last):
 | Relayout per width while resizing (60 widths) | p50 1.6 ms, p99 5.8 ms | ≪ 16 ms |
 | Scroll update (state + thumbnail requests + cancels) | **p50 0.057 ms, p99 3.0 ms**, max 5.3 | ✅ |
 | View build (the window + the Timeline's visible rows ± 1 screen) | **p50 0.105 ms, p99 3.5 ms**, max 8.9 | ✅ within a 16 ms frame; the draw itself (wgpu, ~100 tiles from iced's image atlas) is the owner's real-GPU run (`docs/manual-tests/library.md` step 3); spike C's one-draw-call atlas is the upgrade if it misses refresh |
+
+### 2026-12-07 — Liquid Glass chrome (`docs/specs/chrome-and-scale.md`, ADR 0008 amendment)
+
+Cloud container, 4 vCPU, **no GPU: Mesa lavapipe (Vulkan on the CPU)**, debug test build,
+`LUCIDRA_GLASS_MEASURE=16..20 cargo test -p lucidra-app --test glass_gpu -- --nocapture`. One
+"frame" = the Viewer's real view (1440 × 900 logical, M1-like photo, all chrome shown: 6
+glass surfaces) built, laid out, drawn by iced's wgpu renderer and read back; best of N. The
+container shares its CPU with other builds: two runs of the still-photo row gave +5.7 and
++11.3 ms at 1×. **Real-GPU numbers: owner pending** (`docs/manual-tests/chrome-and-scale.md` B5;
+the spike's estimate is ~0.4–1 ms on an iGPU at 1×, ~1.5–4 ms at 2×).
+
+| Frame (lavapipe) | Flat (Reduce transparency) | Glass | Change | Ratio |
+|---|---|---|---|---|
+| Still photo, 1× (glass quads only; blur cached) | 21.8 ms | 27.5 ms | +5.7 ms | 1.26× |
+| Still photo, 2× | 69.9 ms | 89.1 ms | +19.2 ms | 1.27× |
+| Backdrop changing every frame (as video), 1×: recompose + re-blur the sampled regions | 22.8 ms | 40.6 ms | +17.8 ms | 1.78× |
+| Same, 2× | 60.0 ms | 106.7 ms | +46.7 ms | 1.78× |
+
+- **Idle:** 0. A still photo does not redraw; nothing in the glass runs a timer. Static photo:
+  the blur is built once (`ac_chrome_glass_on_the_gpu` asserts a second identical frame rebuilds
+  nothing). Next image ≤ 16 ms is unaffected on the UI thread: the backdrop copy (≤ 1024 px box
+  filter, ~1–3 ms for a screen level) is made on the decode pool with the level.
+- **Lazy:** the pipelines are made by iced on the first glass surface drawn (≈ 56 ms on
+  lavapipe, spike); nothing exists before the Viewer or Player shows chrome.
+- **GPU memory** (computed from the textures, `glass::gpu::Pipeline::gpu_bytes`): content texture
+  ¼ of the target (1.3 MB at 1440 × 900, 5.2 MB at 2880 × 1800) + blur pyramid (≈ 3.5 / 13.8 MB) +
+  the photo's backdrop copy (≤ 4 MB, 2.8 MB for a 3:2 photo) + buffers (< 10 KB): **≈ 7.6 MB at 1×,
+  ≈ 22 MB at 2×**. RSS on the owner's machine: pending.
+- **Binary size:** not measured here (the shared disk could not hold a second release build);
+  the effect adds ~2,000 lines of Rust and 3 WGSL files (~25 KB of text), no new crate. Compare
+  the CI `app-build` artifacts before / after.

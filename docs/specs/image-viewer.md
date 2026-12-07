@@ -79,8 +79,9 @@ then leaves zen, then leaves fullscreen; it never closes the Viewer. `Alt+←` a
 return to the library page. Idle CPU is 0 when nothing changes: the only clock is a 250 ms beat that
 runs while the chrome is shown and waiting to hide, and stops once it hides.
 
-**AC-VIEW-8 Info panel.** `I` (or the toolbar's Info) opens the panel over the media; `Shift+I` (or
-its Dock button) docks it and the image refits beside it; `Esc` or its close button closes it. It
+**AC-VIEW-8 Info panel.** `I` (or the toolbar's Info) opens the panel over the media (its docked
+mode, `Shift+I` and the Dock button were removed by the owner, 2026-12-07); `Esc` or its close
+button closes it. It
 shows the name, the histogram (computed on the decode pool from the screen-sized pixels), **File**
 (Taken, Size `W × H · N MB`, Path with Copy), **Camera** (model, `f/… · 1/… s · ISO …`, focal
 length) and **Location** (coordinates), each read from EXIF off the UI thread. Unknown rows and empty
@@ -124,8 +125,8 @@ same pipeline (header → preview → screen → full) without a window, prints 
    opacity: the chrome is shown or hidden, as the kit already does).
 9. Settings › Viewer (default zoom, background, wrap at the ends, preload count, cache size, always
    show controls).
-10. Liquid Glass chrome (ADR 0008): the flat kit chrome ships here; glass integration needs the
-    spike's backdrop pass inside the app's renderer, a separate PR.
+10. Liquid Glass chrome (ADR 0008): built since in `docs/specs/chrome-and-scale.md` (2026-12-07):
+    every floating widget is the kit's one chrome surface, real glass on wgpu.
 11. Folder refresh / file watching: the listing is read once per open; a file added later does not
     appear until the folder is opened again, and a file deleted while its pixels are cached keeps
     showing them until it leaves the LRU (breaker 8; `notify` watcher with a debounce, later).
@@ -166,7 +167,8 @@ Compared element by element: goldens `crates/lucidra-app/tests/fixtures/viewer-*
 | Info panel's path ellipsis, dates | As the design (`D:/Photos/2025/Aqa…041.HEIC`, `14 Jun 2025, 18:42`, Arabic month names) | — |
 | Design renders at 1x and 2x | App goldens at 1x only | 2x photo states are ~2.7 MB each; the kit renders keep the 2x reference |
 | Chrome fades 150 / 200 ms | Shown / hidden at once | iced 0.14 has no group opacity (kit note in `floating_toolbar.rs`) |
-| Glass chrome (ADR 0008) | Flat kit chrome, as in the kit renders | See out of scope 10 |
+| Glass chrome (ADR 0008) | Liquid Glass chrome, one standard widget (`docs/specs/chrome-and-scale.md`, its differences table) | Owner 2026-12-07 |
+| Info panel docked (`viewer/info-docked`, Dock button, `Shift+I`) | Removed: the panel floats over the media only | Owner 2026-12-07: "wtf is that, please remove it, this isn't logic" — owner-removed |
 | Empty viewer (`viewer-empty`) | Shown when an opened folder has no images | The Viewer only opens with a file; with no file Lucidra starts on the library |
 | Info panel's Path row (RTL render): `D:/Photos/2025/A…041.HEIC` | `D:/Photos/2025/Aq…عقبة.jpg` | The golden shows the path of the file it names (`رحلة العقبة.jpg`); the design's RTL render names one file and shows another's path |
 | Fixture file names `IMG_2041.HEIC` (LTR render), `.NEF` | Kept as in the design | Cosmetic: the goldens copy the design's names; this build cannot open HEIC / RAW (out of scope 1–2) |

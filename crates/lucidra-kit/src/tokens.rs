@@ -520,6 +520,37 @@ pub mod media {
     pub const ON_GLASS: Color = Color::WHITE;
     /// The title pill on `GLASS` over media: padding [6, 10] (§9.3).
     pub const GLASS_PAD: [f32; 2] = [6.0, 10.0];
+    /// The chrome surface's 1 px hairline over media (`chrome::surface`, both themes) and the
+    /// divider between the groups of a chrome bar.
+    pub const CHROME_RIM: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.14);
+    pub const CHROME_DIVIDER: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.18);
+    /// The same on light themes (the glass face follows the theme, owner 2026-12-07): a light
+    /// frosted face, a dark hairline and divider.
+    pub const CHROME_FILL_LIGHT: Color = Color::from_rgba(0.973, 0.98, 0.988, 0.80);
+    pub const CHROME_RIM_LIGHT: Color = Color::from_rgba(0.059, 0.09, 0.165, 0.14);
+    pub const CHROME_DIVIDER_LIGHT: Color = Color::from_rgba(0.059, 0.09, 0.165, 0.16);
+}
+
+/// The one floating widget over media (`chrome`, owner 2026-12-07: "we have to standardise"):
+/// every chrome surface in the Viewer and the Player — the top bar's pills and round buttons,
+/// the edge buttons, the toolbar, the minimap, the info panel over the photo, the controls card,
+/// the menus — has these. Its material is Liquid Glass on wgpu (`glass`), `fixed::GLASS` with a
+/// `media::CHROME_RIM` hairline elsewhere.
+pub mod chrome {
+    /// A bar's height: the toolbar, the title pill, the caption pill, the round buttons (the
+    /// edge buttons' 44 the owner liked).
+    pub const HEIGHT: f32 = 44.0;
+    /// Every chrome surface's corner: a bar is a capsule; a panel has the same corner.
+    pub const RADIUS: f32 = 22.0;
+    /// Inside a bar: (44 − 34) / 2, so its 34 px buttons sit 5 px from its edge.
+    pub const PAD: f32 = 5.0;
+    /// Inside a panel (controls card, info panel, menu), from its edge to its rows.
+    pub const PANEL_PAD: f32 = 10.0;
+    /// A bar's text (the title pill) from its ends.
+    pub const TEXT_PAD: f32 = 16.0;
+    /// The divider between a bar's groups: its height and the room on each side.
+    pub const DIVIDER_H: f32 = 20.0;
+    pub const DIVIDER_GAP: f32 = 6.0;
 }
 
 /// Lucidra's Viewer parts (`docs/design/components/{floating_toolbar,info_panel,compare_view,
@@ -527,10 +558,13 @@ pub mod media {
 pub mod viewer {
     use iced::Color;
 
-    /// A floating card's inset from the window's edge over media (`media::EDGE`, §4.3).
-    pub const EDGE: f32 = 16.0;
-    /// The media top bar's height (§10.2) and its side padding.
-    pub const TOP_BAR: f32 = 48.0;
+    /// Every chrome surface's inset from the window's edge over media (`media::EDGE`, §4.3;
+    /// one rule for all of them since the chrome was standardised, 2026-12-07: the design's
+    /// 12 px gutter).
+    pub const EDGE: f32 = 12.0;
+    /// The media top bar's height: its 44 px chrome bar `EDGE` from the window's top and the
+    /// same room under it (what the info panel keeps clear of).
+    pub const TOP_BAR: f32 = EDGE + super::chrome::HEIGHT + EDGE;
     /// Info panel: the key column, a row's vertical padding, the histogram's height.
     pub const KEY_W: f32 = 96.0;
     pub const ROW_PAD_Y: f32 = 5.0;
