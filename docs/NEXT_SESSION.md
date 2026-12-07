@@ -3,6 +3,22 @@
 _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it first). Last session logs:
 `docs/sessions/2026-12-06-*.md`._
 
+## State at the end of 2026-12-07, lead (latest of the day; all pushed)
+- Head `d89f915`, **CI run 47898776420 green on all 12 jobs**; installers sent to the owner.
+- Since the previous note: floating player review fixes (blocker: one media on the Music page;
+  drag release; narrow pill; card rate 24/s, 1/s minimised; positions while unfocused), right-click
+  menus PR 1 + review fixes (replace on second right-click, ShellExecuteW / SHOpenFolderAndSelectItems
+  on Windows, friendly launch errors, stable menu targets, live rows), the Windows menu-release fix,
+  and the blank-grid-after-tiny-window fix.
+- Needs a real machine (owner): Windows `a,b.png` Open with / Show in folder; minimised card CPU;
+  glass GPU cost; two-monitor Interface size; idle RAM.
+- Open owner decisions: 64 KiB quick-id chunks; +3.6 MB SQLite; snapshot glass outside media;
+  arboard for Copy/Copy image; Trash (OS trash without Undo on macOS?); Settings › Library Remove
+  asks first; restored paused queue shows the pill; Music page content.
+- Next: chrome/menu fade (needs a group-opacity approach), library slice 2 (albums, favourites,
+  search), media keys / OS media session, the menus' remaining places (library background, queue
+  background, title bar).
+
 ## State at the end of 2026-12-07, lead (latest; branch `claude/sleepy-cannon-e4uhiu`, all pushed)
 - Head `6db6761`, **CI run 47826512373 green on all 12 jobs**; that build was sent to the owner
   as a pre-review test build (links in `docs/STATUS.md` to update: run 47826512373, artifacts

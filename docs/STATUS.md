@@ -8,11 +8,11 @@ Once the GitHub Project board exists (steps in roadmap.md), the board takes over
 
 ## 📦 Latest test build
 
-Floating glass player (pre-review) + new look + Liquid Glass chrome + Interface size + library slice 1 + players and viewer (commit `6db6761`, CI run [47826512373](https://github.com/AmerAlreyahi/lucidra/actions/runs/47826512373), all 12 jobs green):
-[Windows x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47826512373/artifacts/16062754145) (Lucidra-Setup-x64.exe, Lucidra-x64.msix + test cert, portable zip) ·
-[Linux x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47826512373/artifacts/16063211782) (AppImage + tarball) ·
-[macOS arm64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47826512373/artifacts/16061424224) (Lucidra.app in a .dmg)
-(unsigned test builds, 14-day retention; what to test: `docs/manual-tests/`).
+Right-click menus (reviewed) + floating glass player (reviewed) + blank-grid fix + new look + Liquid Glass chrome + Interface size + library slice 1 + players and viewer (commit `d89f915`, CI run [47898776420](https://github.com/AmerAlreyahi/lucidra/actions/runs/47898776420), all 12 jobs green):
+[Windows x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47898776420/artifacts/16096705141) (Lucidra-Setup-x64.exe, Lucidra-x64.msix + test cert, portable zip) ·
+[Linux x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47898776420/artifacts/16096062247) (AppImage + tarball) ·
+[macOS arm64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47898776420/artifacts/16093799359) (Lucidra.app in a .dmg)
+(unsigned test builds, 14-day retention; what to test: `docs/manual-tests/` — context-menus, floating-player, chrome-and-scale, library, video, audio, viewer).
 
 ## ✅ Done
 
