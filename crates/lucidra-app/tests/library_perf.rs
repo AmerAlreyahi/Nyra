@@ -122,7 +122,8 @@ fn ac_lib_10_a_timeline_frame_with_100k_items() {
         let grid = lucidra_app::view::library::timeline_grid(
             &s,
             lucidra_app::i18n::s(),
-            width + 76.0, // (the card width whose grid is `width`: rail 44 + 8, padding 24)
+            // (the card width whose grid is `width`: rail 44 + 8, padding 24)
+            iced::Size::new(width + 76.0, 900.0),
             GridLayout::Justified,
         );
         drop((e, grid));

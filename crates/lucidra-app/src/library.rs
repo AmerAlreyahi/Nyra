@@ -459,6 +459,29 @@ impl Library {
         self.expected = true;
     }
 
+    /// The window changed size, so every grid's area did too. iced reports a scroll area's
+    /// viewport only while its content overflows it (`scrollable::notify_viewport`): a grid that
+    /// fits the new size never reports again and kept the viewport it last reported — after a
+    /// tiny window, a height of ~0 that put no row in the visible range (a blank grid, its
+    /// thumbnails never asked). Each grid's viewport size becomes `area` (no smaller than the
+    /// real one: then a grid that fits is drawn and asked whole); its offset is kept. A grid that
+    /// overflows reports its exact viewport on the next frame.
+    pub fn resized(&mut self, area: iced::Size) {
+        for v in self.scroll.values_mut() {
+            (v.1, v.2) = (area.height, area.width);
+        }
+    }
+
+    /// Grid `which`'s scroll offset and viewport height as the view draws it, in an area `area`
+    /// high around content `content` high: the offset it last reported, kept inside the content
+    /// (a grid that fits has none), and the area's own height — iced's report is stale once the
+    /// content fits (see [`Library::resized`]); the area (`responsive`'s) is always current.
+    pub fn viewport(&self, which: Which, content: f32, area: f32) -> (f32, f32) {
+        let y = self.scroll.get(&which).map_or(0.0, |v| v.0);
+        let area = area.max(0.0);
+        (y.clamp(0.0, (content - area).max(0.0)), area)
+    }
+
     /// The items of grid `which`, in order.
     pub fn items_of(&self, which: Which) -> &[u32] {
         match which {
@@ -1179,5 +1202,55 @@ mod tests {
         l.want(None, GridLayout::Justified, 1200.0);
         assert!(l.pending.is_empty());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Bug (breaker, 6e63eaf): a tiny window's viewport (0 or 1 px high, 0 to 120 wide), then a
+    /// window the grid fits in: iced reports no new viewport, and every tile's thumbnail must
+    /// still be asked (none was: the visible range of a 0-high viewport is empty).
+    #[test]
+    fn bug_a_grid_that_fits_after_a_tiny_window_asks_every_thumbnail() {
+        for tiny in [(0.0, 0.0, 0.0), (0.0, 1.0, 1.0), (900.0, 1.0, 120.0)] {
+            for which in [Which::Timeline, Which::Folder(0)] {
+                let mut l = Library::default();
+                let mut cat = catalog(12);
+                cat.dirs[0].items = (0..12).collect();
+                l.show(cat);
+                let dir = std::env::temp_dir()
+                    .join(format!("lucidra-app-resized-{}", std::process::id()));
+                l.cache = Some(dir.clone());
+                let (to, _from) = mpsc::unbounded();
+                l.to_app = Some(to);
+                l.scroll.insert(which, tiny);
+                l.resized(iced::Size::new(1458.0, 1000.0));
+                let mode = match which {
+                    Which::Timeline => GridLayout::Justified,
+                    Which::Folder(_) => GridLayout::Square,
+                };
+                l.want(Some(which), mode, 1458.0);
+                // (the offset is kept: iced still holds it)
+                assert_eq!(l.scroll[&which], (tiny.0, 1000.0, 1458.0));
+                assert_eq!(l.pending.len(), 12, "{which:?} after {tiny:?}");
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
+    }
+
+    /// The view's viewport: the area's height, the offset inside the content (none when it fits),
+    /// whatever was reported before; 0-high areas and no report at all.
+    #[test]
+    fn bug_the_drawn_viewport_is_the_area_and_an_offset_inside_the_content() {
+        let mut l = Library::default();
+        let t = Which::Timeline;
+        assert_eq!(l.viewport(t, 3000.0, 800.0), (0.0, 800.0));
+        l.scroll.insert(t, (900.0, 1.0, 120.0));
+        // fits: no offset, whatever iced last said
+        assert_eq!(l.viewport(t, 700.0, 800.0), (0.0, 800.0));
+        // overflows: the offset, at most the content's end
+        assert_eq!(l.viewport(t, 3000.0, 800.0), (900.0, 800.0));
+        assert_eq!(l.viewport(t, 1200.0, 800.0), (400.0, 800.0));
+        // a 0-high (or negative: a layout squeezed out) area
+        assert_eq!(l.viewport(t, 1200.0, 0.0), (900.0, 0.0));
+        assert_eq!(l.viewport(t, 1200.0, -5.0), (900.0, 0.0));
+        assert_eq!(l.viewport(t, 0.0, 0.0), (0.0, 0.0));
     }
 }
