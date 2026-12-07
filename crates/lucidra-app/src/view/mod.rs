@@ -31,8 +31,8 @@ use crate::app::{Group, Message, Modal, SEARCH_ID, State};
 use crate::i18n::{self, Strings};
 use crate::route::{Arrives, Route};
 
-/// The search field at its widest (spec §10.1).
-const SEARCH_W: f32 = lucidra_kit::tokens::settings::SEARCH_W;
+/// The search field at its widest: 480 (polish 2026-12-07, proposal §3.3; was 560).
+pub const SEARCH_W: f32 = 480.0;
 
 /// The whole window.
 pub fn view(state: &State) -> Element<'_, Message> {
@@ -222,7 +222,7 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         forward_keys,
         state.history.can_forward().then_some(Message::Forward),
     );
-    let search = field::search(s.search_placeholder, &state.search)
+    let search = field::search_pill(s.search_placeholder, &state.search)
         .id(SEARCH_ID)
         .on_input(Message::Search)
         .width(Fill);

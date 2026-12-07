@@ -385,14 +385,17 @@ fn search_field<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
     .width(Fill)
     .padding([0.0, 12.0])
     .align_y(Center)
-    .style(move |_| container::Style {
-        background: Some(c().bg.into()),
-        border: Border::default().rounded(12).width(1).color(if typed {
-            c().accent
-        } else {
-            c().rim
-        }),
-        ..container::Style::default()
+    // (filled, no border, as the title bar's search; the accent edge while results show)
+    .style(move |_| {
+        let border = Border::default().rounded(lucidra_kit::field::PILL_RADIUS);
+        container::Style {
+            background: Some(lucidra_kit::field::pill_fill().into()),
+            border: match typed {
+                true => border.width(1).color(c().accent),
+                false => border,
+            },
+            ..container::Style::default()
+        }
     })
     .into()
 }
