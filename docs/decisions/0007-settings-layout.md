@@ -27,3 +27,11 @@ with the match in the accent — two lines at most, then "…" —, page below),
 opens · Esc clears" + the count replace the page list inside the same 240 px card, scrolling there
 if they overflow; About stays at the foot; nothing is drawn over the right card. Clearing the query
 (✕ or Esc) brings the page list back. Source: `design/canvas/SettingsIdea2-Search-InCard.dc.html`.
+
+## Amendment 2026-12-07 — one dim for every dialog
+
+The ~93 % pane-coloured background is replaced by the kit's one dialog dim, black 55 % in all 12
+themes (owner-approved polish, `docs/design/research/2026-12-07-why-ms-photos-looks-better.md` §3.8):
+the light themes hid the app behind a light grey while the dark ones showed it. With black the
+app keeps the same, clearly secondary presence in every theme (its text ~3.9–4.2:1). On dark
+themes the frame keeps a white 10 % edge; its cards part by tone, without rims.

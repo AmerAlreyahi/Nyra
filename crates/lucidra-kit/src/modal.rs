@@ -10,7 +10,6 @@ use iced::{Center, Element, Fill, Length};
 
 use super::icon::Icon;
 use super::icon_button::{self, State};
-use super::surface::{Material, surface};
 use super::text::{sub, text};
 use super::tokens::{Role, fixed, radius, space};
 
@@ -44,10 +43,26 @@ pub fn over<'a, Message: Clone + 'a>(
     width: f32,
     close: Message,
 ) -> Element<'a, Message> {
-    let card = surface(Material::Widget, radius::CARD, content)
+    let card = container(content)
+        .style(|_| card_style(radius::CARD))
         .width(Length::Fixed(width))
         .max_width(width);
     over_sized(base, card, close)
+}
+
+/// A dialog's card over the dim: `widget`, and on a dark theme its white 10 % edge
+/// (`themes::dialog_edge`: a dimmed dark app and a dark card are ~1.2:1 apart); light themes
+/// part by tone alone (a white card on the dimmed app, 5:1).
+pub fn card_style(radius: f32) -> container::Style {
+    let border = iced::Border::default().rounded(super::scale::half(radius));
+    container::Style {
+        background: Some(super::themes::c().widget.into()),
+        border: match super::themes::dialog_edge() {
+            Some(edge) => border.width(1).color(edge),
+            None => border,
+        },
+        ..container::Style::default()
+    }
 }
 
 /// `over`, rising (see `over_rising`).
@@ -58,7 +73,8 @@ pub fn over_lifted<'a, Message: Clone + 'a>(
     close: Message,
     rise: f32,
 ) -> Element<'a, Message> {
-    let card = surface(Material::Widget, radius::CARD, content)
+    let card = container(content)
+        .style(|_| card_style(radius::CARD))
         .width(Length::Fixed(width))
         .max_width(width);
     over_rising(base, card, close, rise)

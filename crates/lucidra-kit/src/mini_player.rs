@@ -137,7 +137,8 @@ pub fn video<'a, M: Clone + 'a>(v: Video<'a, M>, on: impl Fn(Press) -> M) -> Ele
             let (prev, next) = v.siblings;
             let glyph = if v.playing { Icon::Pause } else { Icon::Play };
             let label = if v.playing { w.pause } else { w.play };
-            let play = super::tooltip::hint(
+            let play = super::tooltip::hint_for(
+                glyph,
                 media::primary_button(glyph, Some(on(Press::PlayPause))),
                 label,
                 super::tooltip::Why::Keys("Space"),
@@ -245,7 +246,8 @@ pub fn audio<'a, M: Clone + 'a>(a: Audio<'a, M>, on: impl Fn(Press) -> M) -> Ele
                     "Shift+N",
                     prev.then(|| on(Press::Previous)),
                 )),
-                super::tooltip::hint(
+                super::tooltip::hint_for(
+                    glyph,
                     media::primary_button_sized(
                         glyph,
                         size::ICON_BUTTON,

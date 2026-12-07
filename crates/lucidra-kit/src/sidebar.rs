@@ -19,7 +19,7 @@ use super::focus;
 use super::icon::{self, Icon};
 use super::scroll::scroll;
 use super::text::{self, sub};
-use super::themes::c;
+use super::themes::{self, c};
 use super::tokens::{Role, radius, size};
 use super::tooltip::{Why, hint};
 use super::{dir, floating_card};
@@ -27,24 +27,47 @@ use super::{dir, floating_card};
 /// The card's width, expanded and as the icon rail.
 pub const WIDTH: f32 = 256.0;
 pub const RAIL: f32 = 64.0;
-/// The card's inner padding (expanded; the rail pads 8 top and bottom only).
-const PAD: f32 = 8.0;
-/// A group header's height, and the room above every header but the first.
-const HEAD_H: f32 = 28.0;
-const HEAD_GAP: f32 = 12.0;
-/// A row: its height, side padding, the gap between its parts, its corners.
-const ROW_H: f32 = 34.0;
-const ROW_PAD_X: f32 = 10.0;
-const ROW_GAP: f32 = 10.0;
-const ROW_RADIUS: f32 = radius::MENU;
-/// The header's chevron and its gap to the label.
-const CHEVRON: f32 = 14.0;
+/// The card's inner padding (expanded; the rail pads 8 top and bottom only). Polish 2026-12-07
+/// (owner: more room inside the cards): 10, the rows 10 px from the card's edge as the board draws.
+const PAD: f32 = 10.0;
+/// A group header's height, and the room above every header but the first (polish 2026-12-07,
+/// proposal §3.3: 26 high, 16 above).
+const HEAD_H: f32 = 26.0;
+const HEAD_GAP: f32 = 16.0;
+/// A row: its height, the room between rows (pitch 38), side padding, the icon -> label gap, its
+/// corners (polish 2026-12-07: 36 / 2 / 12 / 12, was 34 / 0 / 10 / 10).
+const ROW_H: f32 = 36.0;
+const ROW_SPACE: f32 = 2.0;
+const ROW_PAD_X: f32 = 12.0;
+const ROW_GAP: f32 = 12.0;
+const ROW_RADIUS: f32 = radius::CONTROL;
+/// A row's glyph (18, was 16) and its label: 14 / 400, the open page's 14 / 600.
+const GLYPH: f32 = 18.0;
+const LABEL: Role = Role {
+    size: 14.0,
+    weight: iced::font::Weight::Normal,
+    mono: false,
+};
+const LABEL_ON: Role = Role {
+    weight: iced::font::Weight::Semibold,
+    ..LABEL
+};
+/// A group heading: UPPERCASE (owner 2026-12-07: kept), 11 / 500 in `text_sub` so it stays
+/// quieter than the rows (`themes::nav_ink`); its chevron trails at the line's end, 12 px.
+const HEAD: Role = Role {
+    size: 11.0,
+    weight: iced::font::Weight::Medium,
+    mono: false,
+};
+const CHEVRON: f32 = 12.0;
 /// The collapse / expand toggle (a square icon button).
 const TOGGLE: f32 = size::ICON_BUTTON;
 /// The rail's items, their corners, the active bar and the hairline between groups.
 const RAIL_ITEM: (f32, f32) = (44.0, 40.0);
 const RAIL_RADIUS: f32 = radius::TRACK;
-const BAR: (f32, f32) = (3.0, 20.0);
+const BAR: (f32, f32) = (3.0, 16.0);
+/// The open row's bar: 2 px in from the row's start edge, the icon 12 px in (`ROW_PAD_X`).
+const BAR_INSET: f32 = 2.0;
 const RAIL_RULE: f32 = 28.0;
 /// The storage meter's bar.
 const METER_H: f32 = 4.0;
@@ -113,9 +136,7 @@ fn expanded<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
         let head = header(g.label, g.open, g.on_toggle);
         // the first header shares its line with the toggle, at the line's end
         let line: Element<'a, M> = match toggle.take() {
-            Some(t) => dir::row([head, Space::new().width(Fill).into(), t])
-                .align_y(iced::Bottom)
-                .into(),
+            Some(t) => dir::row([head, t]).align_y(Center).into(),
             None => column![
                 Space::new().height(HEAD_GAP),
                 container(head).width(Fill).align_x(dir::start())
@@ -125,6 +146,7 @@ fn expanded<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
         list = list.push(line);
         if g.open {
             for it in g.items {
+                list = list.push(Space::new().height(ROW_SPACE));
                 list = list.push(row(it));
             }
         }
@@ -184,21 +206,23 @@ fn rail<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
         .into()
 }
 
-/// A group header: the chevron (down while open, toward the reading direction while closed)
-/// and the upper-case label, in `text_sub` (spec §12 gap 5: `text_muted` fails AA).
+/// A group header: the upper-case label at the rows' icon edge, in `text_sub` (spec §12 gap 5:
+/// `text_muted` fails AA), and the chevron at the line's end (down while open, toward the reading
+/// direction while closed), as `PolishTimeline-*.dc.html` draws it.
 fn header<'a, M: Clone + 'a>(label: &'a str, open: bool, on: M) -> Element<'a, M> {
     let chevron = match open {
         true => Icon::ChevronDown,
         false => Icon::ChevronRight.directed(),
     };
     let line = dir::row([
+        text::line(HEAD, &label.to_uppercase(), c().text_sub),
         icon::icon(chevron, CHEVRON).color(c().text_sub).into(),
-        text::text(Role::SECTION, label).color(c().text_sub).into(),
     ])
     .spacing(6)
     .align_y(Center)
     .height(Fill);
     let b = button(line)
+        .width(Fill)
         .height(HEAD_H)
         .padding(dir::pad(Padding::ZERO.left(ROW_PAD_X).right(ROW_PAD_X)))
         .style(move |_, status| quiet(false, status));
@@ -215,30 +239,59 @@ fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
         true => Icon::Plus,
         false => it.icon,
     };
-    let label = match it.active {
-        true => text::text(Role::NAV, it.label),
-        false => sub(Role::NAV, it.label),
+    let (role, ink) = match (it.active, it.quiet) {
+        (true, _) => (LABEL_ON, c().text),
+        (false, true) => (LABEL, c().text_sub),
+        (false, false) => (LABEL, themes::nav_ink()),
     };
+    // (the label takes the row's room and is cut with "…" before it reaches the count or the
+    // card's edge: a long name, or a long Arabic one, never touches the edge)
     let mut parts: Vec<Element<'a, M>> = vec![
-        icon::icon(glyph, size::ICON).color(tint).into(),
-        label.into(),
-        Space::new().width(Fill).into(),
+        icon::icon(glyph, GLYPH).color(tint).into(),
+        text::line(role, it.label, ink),
     ];
     if let Some(count) = it.count {
         parts.push(figure(count));
     }
     let active = it.active;
+    // (the bar's slot leads the row: inset 2 + slot 10 = the icon 12 px in, mirrored in RTL)
+    let lead = container(bar(active))
+        .width(ROW_PAD_X - BAR_INSET)
+        .align_x(dir::start());
     let b = button(
-        dir::row(parts)
-            .spacing(ROW_GAP)
-            .align_y(Center)
-            .height(Fill),
+        dir::row([
+            lead.into(),
+            dir::row(parts)
+                .spacing(ROW_GAP)
+                .align_y(Center)
+                .height(Fill)
+                .into(),
+        ])
+        .align_y(Center)
+        .height(Fill),
     )
     .width(Fill)
     .height(ROW_H)
-    .padding([0.0, ROW_PAD_X])
+    .padding(dir::pad(Padding {
+        top: 0.0,
+        right: ROW_PAD_X,
+        bottom: 0.0,
+        left: BAR_INSET,
+    }))
     .style(move |_, status| quiet(active, status));
     stop(b, ROW_RADIUS, it.on_press, it.id)
+}
+
+/// The open row's mark: a 3 x 16 accent pill (nothing while not `on`), at a row's or the rail's
+/// start edge (polish 2026-12-07, the selection is a soft tint and this bar, no heavy fill).
+pub fn bar<'a, M: 'a>(on: bool) -> Element<'a, M> {
+    container(Space::new().width(BAR.0).height(BAR.1))
+        .style(move |_| container::Style {
+            background: on.then(|| c().accent.into()),
+            border: Border::default().rounded(radius::FULL),
+            ..container::Style::default()
+        })
+        .into()
 }
 
 /// A rail item: its glyph centred on a 44 x 40 tile, the active bar at the card's start edge,
@@ -246,14 +299,9 @@ fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
 fn railed<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
     let active = it.active;
     let tile = rail_icon(it, RAIL_ITEM.0, RAIL_ITEM.1, RAIL_RADIUS);
-    let bar = container(Space::new().width(BAR.0).height(BAR.1)).style(move |_| container::Style {
-        background: active.then(|| c().accent.into()),
-        border: Border::default().rounded(radius::FULL),
-        ..container::Style::default()
-    });
     // (64 = bar slot 10 + tile 44 + 10; the bar hugs the card's start edge)
     dir::row([
-        container(bar).width(10.0).into(),
+        container(bar(active)).width(10.0).into(),
         tile,
         Space::new().width(10.0).into(),
     ])
@@ -388,12 +436,12 @@ fn quiet(active: bool, status: button::Status) -> button::Style {
     quiet_with(active, ROW_RADIUS, status)
 }
 
-/// Rest: clear; under the cursor: `hover`; active: `accent_soft`.
+/// Rest: clear; under the cursor: `hover`; active: the soft `themes::selected` tint.
 fn quiet_with(active: bool, corner: f32, status: button::Status) -> button::Style {
     let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
     button::Style {
         background: match (active, hot) {
-            (true, _) => Some(c().accent_soft.into()),
+            (true, _) => Some(themes::selected().into()),
             (false, true) => Some(c().hover.into()),
             _ => None,
         },
@@ -462,6 +510,100 @@ mod tests {
         assert!(open.iter().any(|t| t == "Duplicates"), "{open:?}");
         assert!(!closed.iter().any(|t| t == "Duplicates"), "{closed:?}");
         assert!(closed.iter().any(|t| t == "ORGANISE"), "{closed:?}");
+    }
+
+    /// AC-POLISH-4: a long label (English or Arabic) is cut with "…" before it reaches the count
+    /// or the card's edge: no text is drawn past its own box, and the box is inside the card.
+    #[test]
+    fn ac_polish_4_long_labels_stop_short_of_the_card_edge() {
+        const EN: &str = "A very long smart album name that never fits in the sidebar";
+        const AR: &str = "ألبوم ذكي باسم طويل جدًا لا يتسع له الشريط الجانبي أبدًا";
+        let size = Size::new(400.0, 600.0);
+        for (label, rtl) in [(EN, false), (AR, true)] {
+            let _dir = crate::dir::scope(rtl);
+            let view = || {
+                let mut d = data(false, true);
+                d.groups[0].items[1].label = label;
+                d.groups[0].items[0].label = label;
+                sidebar(d)
+            };
+            let past = shot::drawn_past_their_box(view(), size);
+            assert!(past.is_empty(), "{past:?}");
+            let texts = shot::texts_at(view(), size);
+            let cut: Vec<_> = texts.iter().filter(|(_, t)| t.ends_with('…')).collect();
+            assert_eq!(cut.len(), 2, "{texts:?}");
+            for (b, t) in cut {
+                // inside the card's padding, clear of the count
+                assert!(b.x >= PAD && b.x + b.width <= WIDTH - PAD, "{t}: {b:?}");
+            }
+        }
+    }
+
+    /// AC-POLISH-5: nav rows 36 high and 38 apart, 14 px labels (the open one 600), 18 px icons;
+    /// group headings stay UPPERCASE (owner) in `text_sub`, quieter than the rows' 80 % text.
+    #[test]
+    fn ac_polish_5_rows_are_38_apart_and_headings_upper_case() {
+        use iced::font::Weight;
+        assert_eq!((ROW_H, ROW_H + ROW_SPACE, GLYPH), (36.0, 38.0, 18.0));
+        assert_eq!((LABEL.size, LABEL.weight), (14.0, Weight::Normal));
+        assert_eq!((LABEL_ON.size, LABEL_ON.weight), (14.0, Weight::Semibold));
+        assert_eq!(Role::PAGE.size, 28.0);
+        let texts = shot::texts_at(sidebar(data(false, true)), Size::new(400.0, 600.0));
+        let y = |t: &str| texts.iter().find(|(_, s)| s == t).unwrap().0.center_y();
+        assert!(
+            (y("Folders") - y("Timeline") - 38.0).abs() < 0.5,
+            "{texts:?}"
+        );
+        assert!(texts.iter().any(|(_, t)| t == "LIBRARY"), "{texts:?}");
+        // the heading is quieter than an idle row: text_sub's alpha under nav_ink's
+        crate::themes::set(&crate::themes::SAPPHIRE);
+        assert!(c().text_sub.a < themes::nav_ink().a);
+    }
+
+    /// AC-POLISH-6: the open row is a soft accent tint (16 % dark, 10 % light) with a 3 x 16
+    /// accent bar at its start edge, mirrored right to left; the others have neither.
+    #[test]
+    fn ac_polish_6_the_open_row_is_a_tint_and_a_start_bar() {
+        use crate::themes::{self, DAYLIGHT, SAPPHIRE};
+        themes::set(&SAPPHIRE);
+        assert_eq!(themes::selected().a, 0.16);
+        assert_eq!(themes::selected().r, SAPPHIRE.c.accent.r);
+        themes::set(&DAYLIGHT);
+        assert_eq!(themes::selected().a, 0.10);
+        themes::set(&SAPPHIRE);
+        assert_eq!(BAR, (3.0, 16.0));
+        let size = Size::new(WIDTH, 300.0);
+        let accent = SAPPHIRE.c.accent.into_rgba8();
+        for rtl in [false, true] {
+            let _dir = crate::dir::scope(rtl);
+            let px = shot::render(sidebar(data(false, true)), size.width as u32, 300);
+            let w = size.width as usize;
+            // the accent's pixels: only on the open row (Timeline, the first), at its start edge
+            let hits: Vec<(usize, usize)> = (0..300 * w)
+                .filter(|i| px[i * 4..i * 4 + 3] == accent[..3])
+                .map(|i| (i % w, i / w))
+                .collect();
+            let (xs, ys): (Vec<_>, Vec<_>) = hits.iter().copied().unzip();
+            assert!(!hits.is_empty(), "rtl {rtl}: no bar");
+            let edge = PAD + BAR_INSET;
+            let (lo, hi) = match rtl {
+                false => (edge, edge + BAR.0 + 1.0),
+                true => (WIDTH - edge - BAR.0 - 1.0, WIDTH - edge),
+            };
+            // (the open row's glyph is in the accent too: only count the bar's column)
+            let bar_px: Vec<_> = hits
+                .iter()
+                .filter(|(x, _)| (*x as f32) >= lo - 1.0 && (*x as f32) <= hi)
+                .collect();
+            assert!(bar_px.len() >= 3 * 14, "rtl {rtl}: {} bar px", bar_px.len());
+            let first_row =
+                (PAD + 34.0 + ROW_SPACE) as usize..(PAD + 34.0 + ROW_SPACE + ROW_H) as usize;
+            assert!(
+                ys.iter().all(|y| first_row.contains(y)),
+                "rtl {rtl}: {ys:?}"
+            );
+            let _ = xs;
+        }
     }
 
     #[test]

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What a view shows when it has nothing to show (`docs/design/components/empty_state.md`): a
-//! 56 px glyph tile (`accent_soft`, a 24 px `accent` glyph), a plain headline, one or two lines
-//! saying why, ONE primary action (the accent CTA, 44 high) and at most one quiet one, and the
-//! primary's shortcut as keycaps. Centred, at most 420 wide; `placed` sets its centre at 40 %
-//! of the view's height. The order of the buttons mirrors in RTL (primary at the right); the
+//! What a view shows when it has nothing to show (`docs/design/components/empty_state.md`, polish
+//! 2026-12-07): a 72 px glyph tile (radius 20, the soft accent tint, a 32 px `accent` glyph), a
+//! 22 / 600 heading, one or two 14 px lines saying why, ONE primary action (the accent button, 36
+//! high) and at most one quiet one, and the primary's shortcut as keycaps. Centred, at most 440
+//! wide; `placed` sets its centre at 40 % of the view's height. The order of the buttons mirrors in RTL (primary at the right); the
 //! block is centred, so nothing else moves. The small variant (`small`) sits inside a panel.
 use iced::widget::{Space, button, column, container};
 use iced::{Border, Center, Element, Fill, Length};
@@ -11,7 +11,7 @@ use iced::{Border, Center, Element, Fill, Length};
 use super::icon::{self, Icon};
 use super::scale::{half, len};
 use super::themes::{self, c};
-use super::tokens::{Role, radius, size, viewer as v};
+use super::tokens::{Role, size, viewer as v};
 use super::{dir, focus, keycap, text};
 
 /// What the empty state says and offers.
@@ -34,19 +34,23 @@ pub fn empty_state<'a, M: Clone + 'a>(e: EmptyState<'a, M>) -> Element<'a, M> {
         .center(len(v::EMPTY_TILE))
         .style(|_| {
             container::Style::default()
-                .background(c().accent_soft)
-                .border(Border::default().rounded(half(radius::CARD)))
+                .background(themes::selected())
+                .border(Border::default().rounded(half(v::EMPTY_TILE_RADIUS)))
         });
     // each line shrink-wrapped and centred by its container: on stock iced an RTL line with an
     // alignment of its own is placed twice, and a mixed Arabic / Latin line can be laid out
     // wider than its room (PORTING.md, known gaps), so the body is broken into lines here
-    let headline = container(text::text(Role::PAGE_TITLE, e.headline)).center_x(Fill);
+    let headline = container(text::text(Role::EMPTY_HEAD, e.headline)).center_x(Fill);
+    // (line 1.5: the 14 px lines 21 apart)
     let body = column(
         lines(e.body, len(v::EMPTY_MAX_W - 20.0))
             .into_iter()
-            .map(|l| container(text::sub(Role::NOTE, l)).center_x(Fill).into()),
+            .map(|l| {
+                container(text::sub(Role::EMPTY_BODY, l).line_height(1.5))
+                    .center_x(Fill)
+                    .into()
+            }),
     )
-    .spacing(len(3.0))
     .width(Fill);
     let mut block = column![
         tile,
@@ -79,7 +83,7 @@ pub fn empty_state<'a, M: Clone + 'a>(e: EmptyState<'a, M>) -> Element<'a, M> {
 /// `s` broken at spaces into lines at most `room` px wide in `NOTE` (a word longer than the
 /// room keeps its own line).
 fn lines(s: &str, room: f32) -> Vec<String> {
-    let (px, font) = (text::size(Role::NOTE), text::font(Role::NOTE));
+    let (px, font) = (text::size(Role::EMPTY_BODY), text::font(Role::EMPTY_BODY));
     let mut out: Vec<String> = Vec::new();
     let mut line = String::new();
     for word in s.split_whitespace() {
@@ -101,6 +105,8 @@ fn lines(s: &str, room: f32) -> Vec<String> {
 
 /// `block` centred across its room with its centre at 40 % of the height (spec: optically a
 /// little above centre).
+// ponytail: no radial accent glow behind the block (proposal §3.5): the CPU renderer has no
+// radial gradient; add it with the GPU-only background pass (or a pre-rendered texture).
 pub fn placed<'a, M: 'a>(block: impl Into<Element<'a, M>>) -> Element<'a, M> {
     column![
         Space::new().height(Length::FillPortion(2)),
@@ -112,15 +118,15 @@ pub fn placed<'a, M: 'a>(block: impl Into<Element<'a, M>>) -> Element<'a, M> {
     .into()
 }
 
-/// The accent call to action: 44 high, its label's width and 22 px each side, radius 12, the
-/// label in `themes::on(accent)`.
+/// The accent button: 36 high, its label's width and 18 px each side, radius 10, the label in
+/// `themes::on(accent)`.
 fn primary<'a, M: Clone + 'a>(label: &'a str, msg: M) -> Element<'a, M> {
     let px = text::size(Role::CTA);
     let font = text::font(Role::CTA);
-    let w = (text::width(label, px, font) + 2.0 * len(22.0))
+    let w = (text::width(label, px, font) + 2.0 * len(v::EMPTY_BUTTON_PAD))
         .ceil()
-        .max(len(120.0));
-    let corner = half(radius::CARD);
+        .max(len(96.0));
+    let corner = half(v::EMPTY_BUTTON_RADIUS);
     let b = button(
         container(
             iced::widget::text(label)
@@ -131,7 +137,7 @@ fn primary<'a, M: Clone + 'a>(label: &'a str, msg: M) -> Element<'a, M> {
         .center(Fill),
     )
     .width(w)
-    .height(len(size::CTA_H))
+    .height(len(v::EMPTY_BUTTON_H))
     .padding(0)
     .style(move |_, status| {
         let fill = c().accent;
@@ -161,10 +167,10 @@ fn primary<'a, M: Clone + 'a>(label: &'a str, msg: M) -> Element<'a, M> {
         .into()
 }
 
-/// The quiet second action: text that acts, as tall as the CTA.
+/// The quiet second action: text that acts, as tall as the primary.
 fn quiet<'a, M: Clone + 'a>(label: &'a str, msg: M) -> Element<'a, M> {
     let px = text::size(Role::CTA);
-    let corner = half(radius::CARD);
+    let corner = half(v::EMPTY_BUTTON_RADIUS);
     let b = button(
         container(
             iced::widget::text(label)
@@ -174,7 +180,7 @@ fn quiet<'a, M: Clone + 'a>(label: &'a str, msg: M) -> Element<'a, M> {
         )
         .center_y(Fill),
     )
-    .height(len(size::CTA_H))
+    .height(len(v::EMPTY_BUTTON_H))
     .padding([0.0, len(16.0)])
     .style(move |_, status| {
         super::icon_button::quiet_style(false, false, corner, c().text_sub, status)

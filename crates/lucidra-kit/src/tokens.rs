@@ -206,6 +206,12 @@ const fn role(size: f32, weight: Weight) -> Role {
 
 impl Role {
     pub const PAGE_TITLE: Role = role(16.0, Weight::Semibold);
+    /// A top-level page's title in the content card (Timeline, Folders...): polish 2026-12-07,
+    /// 28 / 600 (owner: "the proposed 28").
+    pub const PAGE: Role = role(28.0, Weight::Semibold);
+    /// An empty state's heading and body (polish 2026-12-07: 22 / 600 and 14, line 1.5).
+    pub const EMPTY_HEAD: Role = role(22.0, Weight::Semibold);
+    pub const EMPTY_BODY: Role = role(14.0, Weight::Normal);
     /// Settings round 2: a page header's title and subtitle (`r2.css` `.ph h1`, `.ph p`).
     pub const PAGE_HEAD: Role = role(20.0, Weight::Semibold);
     pub const PAGE_SUB: Role = role(12.5, Weight::Normal);
@@ -392,8 +398,10 @@ pub mod fixed {
     pub const HANDLE: Color = Color::WHITE;
     pub const BRACKET_SHADOW: Color = Color::from_rgba8(0, 0, 0, 0.35);
     pub const BACKDROP: Color = Color::BLACK;
-    /// The dim over a window behind a modal dialog.
-    pub const MODAL_DIM: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.5);
+    /// The dim over a window behind a modal dialog: black 55 %, ONE rule for all 12 themes (polish
+    /// 2026-12-07, proposal §3.8): black scales every colour alike, so the app behind keeps the
+    /// same presence in every theme (its text ~3.9-4.2:1, recognisable, clearly behind).
+    pub const MODAL_DIM: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
     /// The squares behind a picture with a cut-out background (the same on
     /// any theme, like every editor's transparency grid).
     pub const CHECKER: (Color, Color) = (
@@ -584,12 +592,17 @@ pub mod viewer {
     pub const PANE_RING_INSET: f32 = 4.0;
     pub const PANE_LABEL_INSET: f32 = 12.0;
     pub const DIFF_LINE: f32 = 2.0;
-    /// Empty state: the block's widest, the glyph tile and its glyph, the gaps (tile →
-    /// headline, headline → body, body → buttons, between buttons).
-    pub const EMPTY_MAX_W: f32 = 420.0;
-    pub const EMPTY_TILE: f32 = 56.0;
-    pub const EMPTY_GLYPH: f32 = 24.0;
-    pub const EMPTY_GAPS: [f32; 4] = [16.0, 6.0, 18.0, 8.0];
+    /// Empty state (polish 2026-12-07, proposal §3.5): the block's widest, the glyph tile, its
+    /// corners and its glyph, the gaps (tile → headline, headline → body, body → buttons,
+    /// between buttons), the primary button's height, side padding and corners.
+    pub const EMPTY_MAX_W: f32 = 440.0;
+    pub const EMPTY_TILE: f32 = 72.0;
+    pub const EMPTY_TILE_RADIUS: f32 = 20.0;
+    pub const EMPTY_GLYPH: f32 = 32.0;
+    pub const EMPTY_GAPS: [f32; 4] = [20.0, 8.0, 20.0, 8.0];
+    pub const EMPTY_BUTTON_H: f32 = 36.0;
+    pub const EMPTY_BUTTON_PAD: f32 = 18.0;
+    pub const EMPTY_BUTTON_RADIUS: f32 = 10.0;
 }
 
 /// Lucidra's Player parts (`docs/design/components/{scrubber,mini_player,now_playing}.md`):

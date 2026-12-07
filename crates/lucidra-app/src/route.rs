@@ -25,12 +25,18 @@ pub enum Route {
     Trash,
 }
 
-/// The release that fills a placeholder page (its honest line).
+/// What a page that is not built yet will hold: its empty state says so, honestly (polish
+/// 2026-12-07: no "app shell" or "later step" talk).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Arrives {
-    Library,
-    Player,
-    Organise,
+pub enum Soon {
+    Albums,
+    Favorites,
+    Smart,
+    Videos,
+    Duplicates,
+    Wallpapers,
+    Storage,
+    Trash,
 }
 
 impl Route {
@@ -132,11 +138,17 @@ impl Route {
         }
     }
 
-    pub fn arrives(self) -> Arrives {
+    /// What a page that is not built yet says it will be (its empty state's heading and line).
+    pub fn soon(self) -> Soon {
         match self {
-            Route::Music | Route::Videos => Arrives::Player,
-            Route::Duplicates | Route::Wallpapers | Route::Storage => Arrives::Organise,
-            _ => Arrives::Library,
+            Route::Albums => Soon::Albums,
+            Route::Favorites => Soon::Favorites,
+            Route::Videos | Route::Music => Soon::Videos,
+            Route::Duplicates => Soon::Duplicates,
+            Route::Wallpapers => Soon::Wallpapers,
+            Route::Storage => Soon::Storage,
+            Route::Trash => Soon::Trash,
+            _ => Soon::Smart,
         }
     }
 }
@@ -210,6 +222,59 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// AC-POLISH-8: a page not built yet says what it will hold, in English and Arabic, never
+    /// "app shell" or "later step" talk; every such page has its own heading.
+    #[test]
+    fn ac_polish_8_pages_not_built_yet_say_what_comes() {
+        use crate::i18n::LANGUAGES;
+        let placeholders = [
+            Route::Albums,
+            Route::Favorites,
+            Route::SmartAlbums,
+            Route::Ultrawide,
+            Route::FourK,
+            Route::NewSmartAlbum,
+            Route::Videos,
+            Route::Duplicates,
+            Route::Wallpapers,
+            Route::Storage,
+            Route::Trash,
+        ];
+        for lang in &LANGUAGES {
+            let s = lang.strings;
+            let copy = |soon: Soon| match soon {
+                Soon::Albums => (s.soon_albums, s.soon_albums_d),
+                Soon::Favorites => (s.soon_favorites, s.soon_favorites_d),
+                Soon::Smart => (s.soon_smart, s.soon_smart_d),
+                Soon::Videos => (s.soon_videos, s.soon_videos_d),
+                Soon::Duplicates => (s.soon_duplicates, s.soon_duplicates_d),
+                Soon::Wallpapers => (s.soon_wallpapers, s.soon_wallpapers_d),
+                Soon::Storage => (s.soon_storage, s.soon_storage_d),
+                Soon::Trash => (s.soon_trash, s.soon_trash_d),
+            };
+            let mut heads = Vec::new();
+            for r in placeholders {
+                let (head, body) = copy(r.soon());
+                assert!(!head.is_empty() && !body.is_empty(), "{}: {r:?}", lang.code);
+                for word in ["shell", "later step", "Arrives", "هيكل", "خطوة لاحقة"] {
+                    assert!(
+                        !head.contains(word) && !body.contains(word),
+                        "{head} / {body}"
+                    );
+                }
+                heads.push(head);
+            }
+            heads.sort();
+            heads.dedup();
+            assert_eq!(
+                heads.len(),
+                8,
+                "{}: one heading per kind of page",
+                lang.code
+            );
+        }
+    }
 
     #[test]
     fn ids_are_unique_and_round_trip() {

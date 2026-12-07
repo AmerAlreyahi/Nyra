@@ -80,6 +80,72 @@ pub fn search<'a, Message: Clone + 'a>(
         .align_x(align)
 }
 
+/// The title bar's search (polish 2026-12-07, proposal §3.3): a filled pill, no border, 36 high,
+/// radius 10, the placeholder and query at 14 px, the glyph at the start (right in RTL). The fill
+/// is white 7 % on dark themes, `#0f172a` 5 % on light ones; a 1 px accent edge only while it has
+/// the keyboard (the focus must stay visible). The caller sets its width (480 at most).
+pub fn search_pill<'a, Message: Clone + 'a>(
+    placeholder: &str,
+    value: &str,
+) -> text_input::TextInput<'a, Message> {
+    use super::icon::{FONT, Icon};
+    use super::tokens::{Role, size};
+    let rtl = super::dir::rtl();
+    let role = Role {
+        size: PILL_TEXT,
+        ..Role::NOTE
+    };
+    let px = super::text::size(role);
+    // (36 = the line, `text::LINE` tall so Arabic marks stay inside, and the padding round it)
+    let pad_y = ((PILL_H - px * super::text::LINE) / 2.0).max(0.0);
+    text_input(placeholder, value)
+        .font(super::text::font(role))
+        .size(px)
+        .line_height(super::text::LINE)
+        .padding([pad_y, 12.0])
+        .icon(text_input::Icon {
+            font: FONT,
+            code_point: Icon::Search.glyph(),
+            size: Some(size::ICON_SMALL.into()),
+            spacing: 8.0,
+            side: match rtl {
+                true => text_input::Side::Right,
+                false => text_input::Side::Left,
+            },
+        })
+        .align_x(match rtl {
+            true => iced::alignment::Horizontal::Right,
+            false => iced::alignment::Horizontal::Left,
+        })
+        .style(|_, status| pill_style(status))
+}
+
+/// The search pill's height, corners and text size.
+pub const PILL_H: f32 = 36.0;
+pub const PILL_RADIUS: f32 = 10.0;
+pub const PILL_TEXT: f32 = 14.0;
+
+/// A filled field's fill: white 7 % (dark themes), `#0f172a` 5 % (light).
+pub fn pill_fill() -> iced::Color {
+    super::themes::field_fill()
+}
+
+/// The search pill's look in `status`: filled, no border; the accent edge while focused.
+pub fn pill_style(status: text_input::Status) -> text_input::Style {
+    let border = Border::default().rounded(PILL_RADIUS);
+    text_input::Style {
+        background: pill_fill().into(),
+        border: match status {
+            text_input::Status::Focused { .. } => border.width(1.0).color(c().accent),
+            _ => border,
+        },
+        icon: c().text_sub,
+        placeholder: c().text_sub,
+        value: c().text,
+        selection: c().accent_soft,
+    }
+}
+
 /// Mono 10.5 px on `track`, a rim edge that turns `accent` while focused. No
 /// `on_input` = read-only.
 pub fn field<'a, Message: Clone + 'a>(
@@ -318,4 +384,44 @@ fn slot_edge(focused: bool) -> Border {
             true => c().accent,
             false => iced::Color::TRANSPARENT,
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::shot;
+    use crate::themes::{self, DAYLIGHT, SAPPHIRE};
+
+    /// AC-POLISH-7: the title bar's search is a filled pill with no border (white 7 % dark,
+    /// navy 5 % light), 36 high with radius 10 and 14 px text; the accent edge only while focused.
+    #[test]
+    fn ac_polish_7_search_is_a_filled_pill() {
+        for t in [&SAPPHIRE, &DAYLIGHT] {
+            themes::set(t);
+            let rest = pill_style(text_input::Status::Active);
+            assert_eq!(rest.border.width, 0.0, "{}", t.id);
+            assert_eq!(rest.background, pill_fill().into());
+            assert_eq!(rest.border.radius, iced::border::Radius::from(10.0));
+            let hot = pill_style(text_input::Status::Hovered);
+            assert_eq!(hot.border.width, 0.0);
+            let focused = pill_style(text_input::Status::Focused { is_hovered: false });
+            assert_eq!(
+                (focused.border.width, focused.border.color),
+                (1.0, t.c.accent)
+            );
+        }
+        themes::set(&SAPPHIRE);
+        assert_eq!(pill_fill().a, 0.07);
+        // 36 high as laid out: the field is the only thing in the view
+        let view: iced::Element<'_, ()> = search_pill("Search", "").width(480).into();
+        let h = shot::texts_at(
+            iced::widget::column![view, iced::widget::text("end")].into(),
+            iced::Size::new(600.0, 200.0),
+        )
+        .into_iter()
+        .find(|(_, t)| t == "end")
+        .map(|(b, _)| b.y)
+        .unwrap();
+        assert!((h - PILL_H).abs() < 0.5, "{h}");
+    }
 }
