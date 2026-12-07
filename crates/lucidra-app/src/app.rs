@@ -567,7 +567,9 @@ impl State {
         let widget_in = !float_before && self.float_shown().is_some();
         let panel_in = !panel_before && self.settings.player.panel && self.expanded();
         if widget_in || panel_in {
-            self.current.enter(widget_in, panel_in, Instant::now());
+            let reduced = lucidra_kit::motion::reduced();
+            self.current
+                .enter(widget_in, panel_in, Instant::now(), reduced);
         }
         self.apply();
         self.want_thumbs();

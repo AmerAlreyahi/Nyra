@@ -419,3 +419,18 @@ each, interleaved.
 | Timeline 100k frame on lavapipe (offscreen, readback) | p50 12.56 ms, p95 15.4 ms | **p50 14.44 ms, p95 17.5 ms** | +1.88 ms (+15 %) | 1.15× | ✅ within the 16 ms frame at p50; the pill's quads and its two re-shaped text lines rasterised by the CPU; flat face over the grid (no blur: nothing registered behind it) |
 | Idle CPU, 5 s, pill shown (paused) | 0–1 ticks | **0 ticks** | — | — | ✅ no timer, no frame: the beat runs only for the 4 s toast or the song view's auto-hide, frames only during a 200 ms entrance |
 | Idle RSS, Xvfb + lavapipe, empty library | 177–180 MB | **179 MB** | ≈ 0 | 1.00× | ✅ within noise; the shell on lavapipe is ~150–180 MB (the 80 MB budget is for a real GPU: owner run) |
+
+### Floating player — review fixes (2026-12-07, `docs/reviews/2026-12-07-floating-player.md`)
+
+The film's card used to publish every film frame, and each one is an app message, an update, a
+view of the whole window and a redraw. Now it publishes at most 24 pictures a second
+(`video::CARD_FPS`; a minimised window 1). Release builds on Xvfb + lavapipe, a silent
+1280 × 720 30 fps H.264 film, CPU ticks over 5 s (100 = one core), before = `6e63eaf`.
+
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| Film in the card, empty library | 431 | **213** | −218 (−51 %) | 0.49× | ✅ fewer redraws: 24 instead of 30 pictures/s, the held-back ones rendered at 2 × 2 |
+| Film in the card over a 100k Timeline (2 runs) | 489 / 478 | **241 / 222** | −252 (−52 %) | 0.48× | ✅ the redraw (lavapipe rasterising the window) is the cost, not the view |
+| Film expanded (not changed) | 534 / 523 | 468 / 520 | — | ≈ 1 | the Player's own path (ADR 0012) |
+| App work per card picture, 100k Timeline (update + view + grid build) | 0.09 ms | 0.09 ms | — | — | `float_player_perf::review_film_card_frame_cost_100k`: 0.3 → 0.2 % of a core at 30 → 24/s; the view is cheap, the redraw is not |
+| Minimised window | every frame | **1/s** | — | — | unit test; Xvfb has no window manager to minimise: owner run |

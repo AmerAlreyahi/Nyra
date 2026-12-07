@@ -66,8 +66,12 @@ Budgets are PLAN.md §2: idle CPU ~0 %, idle RAM ≤ 80 MB, no UI-thread blockin
   Measured: Timeline 100k scroll frame with / without the widget (lavapipe), idle CPU, memory →
   `docs/perf.md`.
 
-Narrow window: below 520 px of content card the pill keeps 420 px and the corner rule; the card
-(a film) falls back to the pill row only (to be built, see Next).
+Narrow window (review fix): the widget is 420 wide when the content card has room, else as wide
+as the room (never under 104). The pill's row drops parts in this order as it narrows — the art
+(< 400), previous / next (< 330), ⌃ and its divider (< 250), the two lines (< 170) — and play and
+× always stay; nothing overlaps (`float_player::fit`, goldens `shell-fp-narrow-{700,500,400}-*`).
+The card's picture keeps 408 : 230 at the smaller width. Pages that do not scroll (placeholders,
+empty states) keep the widget's room below them.
 
 ## Out of scope (this PR)
 
@@ -98,8 +102,13 @@ Narrow window: below 520 px of content card the pill keeps 420 px and the corner
 8. A film's card byline reads "Media" (no resolution yet: `Videos · 2160p` needs the library's
    video facts in the Player).
 9. The Music page keeps today's Now playing (owner question 2 below); the pill hides there so only
-   one transport is on screen, and a song expands to the full-window view.
+   one transport is on screen, and a song expands to the full-window view. A film's card shows
+   there too; playing the queue from Now playing hands the film over (its place saved).
 10. A restored queue that × did not stop shows the pill paused at start (owner question 1).
+11. The film's card shows at most 24 pictures a second (`video::CARD_FPS`), and a minimised
+    window one: every picture costs a redraw of the whole window (review: film card cost).
+12. Music positions are asked of the engine while a song plays, focused or not (one message a
+    second), so the place saved on close is current (it was not while unfocused).
 
 ## AC → tests
 
@@ -116,6 +125,9 @@ Narrow window: below 520 px of content card the pill keeps 420 px and the corner
 | AC-FP-9 | `tests/shell.rs` `ac_fp_9_song_view_keys_and_esc_order`; `video::tests::ac_video_11_*`, `breaker1_*`, `review_esc_and_enter_*`; `app::tests::the_shell_keys_map_to_their_messages` |
 | AC-FP-10 | `float_player::tests::ac_fp_10_the_end_corner_mirrors_in_rtl`; every golden in Daylight + Sapphire × LTR + RTL |
 | AC-FP-11 | `app::tests::ac_fp_11_an_idle_pill_needs_no_timer`, `current::tests::ac_fp_11_the_entrance_moves_four_px_and_stops`; `tests/float_player_perf.rs` (numbers in `docs/perf.md`) |
+
+Review fixes (`docs/reviews/2026-12-07-floating-player.md`): every finding has a test named
+`review_*` after it (map in the review).
 
 ## Status (2026-12-07, end of the build)
 
