@@ -202,6 +202,7 @@ pub fn line<'a, M: 'a>(role: Role, s: &str, colour: iced::Color) -> iced::Elemen
 }
 
 /// The most cuts `cut_cached` keeps (then it starts again: labels on screen are a few dozen).
+// ponytail: the whole cache is dropped when full; an LRU if a screen ever holds > 512 labels.
 const CUTS: usize = 512;
 
 thread_local! {

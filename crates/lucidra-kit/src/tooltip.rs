@@ -52,6 +52,8 @@ pub fn hint<'a, Message: 'a>(
 /// Controls everyone knows by their glyph alone (design spec §1.4, owner 2026-12-07): close ×,
 /// back / forward, play / pause, previous / next, zoom ±. They get no visible tooltip, not even
 /// one with a shortcut: their name stays their accessible name (`tip`).
+// ponytail: decided by the glyph alone; a control that shows a familiar glyph for an unusual
+// action would need its own flag on `Action`.
 pub fn familiar(icon: super::icon::Icon) -> bool {
     use super::icon::Icon::*;
     matches!(

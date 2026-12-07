@@ -105,6 +105,8 @@ fn lines(s: &str, room: f32) -> Vec<String> {
 
 /// `block` centred across its room with its centre at 40 % of the height (spec: optically a
 /// little above centre).
+// ponytail: no radial accent glow behind the block (proposal §3.5): the CPU renderer has no
+// radial gradient; add it with the GPU-only background pass (or a pre-rendered texture).
 pub fn placed<'a, M: 'a>(block: impl Into<Element<'a, M>>) -> Element<'a, M> {
     column![
         Space::new().height(Length::FillPortion(2)),
