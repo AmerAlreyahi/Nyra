@@ -90,8 +90,21 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             false => mouse::Interaction::Hidden,
         })
         .into();
+    // (flow 7 §3.1: the picture's menu; the film keeps playing while it is open)
+    let stage = lucidra_kit::context_menu::area(stage, false, |at, key| {
+        Message::Ctx(crate::context::Msg::Open(
+            crate::context::Place::VideoStage,
+            at,
+            key,
+        ))
+    });
+    let menu = super::context::layer(state, lucidra_kit::context_menu::Face::Glass, s);
     if !chrome {
-        return stage;
+        // (a menu shows the chrome; the stage alone has no glass to draw it on)
+        return match menu {
+            Some(menu) => glass::scope(stack![stage, menu].width(Fill).height(Fill)),
+            None => stage,
+        };
     }
     let mut layers = stack![
         media::scrims(stage, true, true),
@@ -111,6 +124,9 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         layers = layers.push(container(card).center(Fill));
     } else if v.resume_shown() {
         layers = layers.push(container(resume(state, s)).center(Fill));
+    }
+    if let Some(menu) = menu {
+        layers = layers.push(menu);
     }
     // (one frame of glass per draw: the video surface registers what lies behind the chrome)
     glass::scope(layers)

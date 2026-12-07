@@ -6,6 +6,7 @@
 //! A pure function of `State`: no IO, no clock. The 48 px bar is the window's title bar (ADR 0009):
 //! Lucidra draws it (logo, name, back / forward, the search field centred, the window buttons),
 //! drags the window from its free space and resizes it from invisible edges.
+pub mod context;
 mod current;
 pub mod library;
 mod photo;
@@ -78,8 +79,43 @@ pub fn view(state: &State) -> Element<'_, Message> {
             caption_layer(state, s)
         ]
         .into(),
+        Modal::RemoveFolder(id) => stack![
+            modal::over(base, remove_folder(id, s), REMOVE_W, Message::CloseModal,),
+            caption_layer(state, s)
+        ]
+        .into(),
     };
-    frame(state, window)
+    // the open right-click menu over the app's own surfaces (over media it is drawn inside the
+    // media view, on the chrome's glass)
+    let window = match context::layer(state, lucidra_kit::context_menu::Face::Flat, s) {
+        Some(menu) => stack![window, menu].into(),
+        None => window,
+    };
+    frame(state, lucidra_kit::context_menu::root(window))
+}
+
+/// The confirm's width.
+const REMOVE_W: f32 = 420.0;
+
+/// "Remove folder from library…" asks first: its files stay on disk (flow 7 §3.6, AC-LIB-1).
+fn remove_folder<'a>(id: i64, s: &'static Strings) -> Element<'a, Message> {
+    use lucidra_kit::button::{self, Kind};
+    modal::pad(vec![
+        modal::header(s.m_remove_title, None, Message::CloseModal),
+        text::sub(Role::ROW_DESC, s.m_remove_body).into(),
+        modal::buttons(vec![
+            button::cancel(
+                button::label(s.m_cancel),
+                Kind::Elevated,
+                Message::CloseModal,
+            ),
+            button::button(
+                button::label(s.m_remove),
+                Kind::Elevated,
+                Some(Message::RemoveFolderConfirmed(id)),
+            ),
+        ]),
+    ])
 }
 
 /// Lucidra draws the window buttons (Windows, Linux); macOS keeps its native traffic lights,
@@ -226,6 +262,14 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         .id(SEARCH_ID)
         .on_input(Message::Search)
         .width(Fill);
+    // (flow 7 §3.13: the edit menu)
+    let search = lucidra_kit::context_menu::text_area(search, |at, sel, key| {
+        Message::Ctx(crate::context::Msg::Open(
+            crate::context::Place::Text(crate::context::Field::Search, sel),
+            at,
+            key,
+        ))
+    });
     let search = hint(search, s.search_label, Why::Keys("Ctrl+K"), tooltip_below());
     let mark = image(logo::logo(LOGO)).width(LOGO).height(LOGO);
     let name = text::text(Role::CARD_HEADING, lucidra_core::APP_NAME);
@@ -329,6 +373,14 @@ fn item(route: Route, now: Route, s: &'static Strings) -> Item<'static, Message>
         quiet: route == Route::NewSmartAlbum,
         on_press: Message::Go(route),
         id: Some(route.focus_id()),
+        // (flow 7 §3.11: Collapse sidebar on every entry, Add folder… on the library's)
+        on_menu: Some(Box::new(move |at, key| {
+            Message::Ctx(crate::context::Msg::Open(
+                crate::context::Place::Sidebar(route),
+                at,
+                key,
+            ))
+        })),
     }
 }
 
@@ -412,6 +464,8 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             quiet: false,
             on_press: Message::OpenSettings,
             id: Some("nav-settings"),
+            // (flow 7 §3.11: Settings has no menu)
+            on_menu: None,
         },
         collapsed,
         toggle_label: match collapsed {

@@ -317,3 +317,103 @@ fn ac_view_11_portrait() {
         },
     );
 }
+
+// Right-click menus, first PR (docs/specs/context-menus-1.md): the Viewer's photo.
+
+use iced::Point;
+use lucidra_app::app::Message;
+use lucidra_app::context::{self as ctx, Action, Place};
+
+fn open_photo_menu(s: &mut State, dir: Direction) {
+    s.window_size = SIZE;
+    let x = match dir {
+        Direction::Ltr => 560.0,
+        Direction::Rtl => SIZE.width - 560.0,
+    };
+    let _ = s.update(Message::Ctx(ctx::Msg::Open(
+        Place::ViewerImage,
+        Point::new(x, 260.0),
+        false,
+    )));
+}
+
+/// AC-CTX-1, AC-CTX-4: the photo's menu (Actual size · Fit to window (dimmed: fitted) · Full
+/// screen · ─ · Show in folder · Open with… · ─ · Info) on the chrome's glass.
+#[test]
+fn ac_ctx_1_viewer_photo_menu() {
+    check("ctx-photo", &ALL, |s, dir| {
+        m1_shown(s, dir);
+        open_photo_menu(s, dir);
+    });
+}
+
+/// AC-CTX-1: the photo's rows and their states; the error card's menu is Show in folder alone
+/// (none for a missing file); Actual size dims at exactly 100 %.
+#[test]
+fn ac_ctx_1_viewer_rows() {
+    use Action::*;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    m1_shown(&mut s, Direction::Ltr);
+    open_photo_menu(&mut s, Direction::Ltr);
+    let m = s.ctx.as_ref().unwrap();
+    let rows: Vec<(Action, bool, bool)> = m
+        .rows
+        .iter()
+        .map(|r| (r.action, r.enabled, r.checked))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (ActualSize, true, false),
+            (Fit, false, false),
+            (FullScreen, true, false),
+            (ShowInFolder, true, false),
+            (OpenWith, true, false),
+            (Info, true, false),
+        ]
+    );
+    assert_eq!(m.breaks(), [false, false, false, true, false, true]);
+    // Actual size: picked, the zoom is 100 % and the row dims
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(0)));
+    assert!(s.ctx.is_none());
+    open_photo_menu(&mut s, Direction::Ltr);
+    let m = s.ctx.as_ref().unwrap();
+    assert!(
+        !m.rows[0].enabled && m.rows[1].enabled,
+        "at 100 %: Actual size dims"
+    );
+    // Info checks when the panel is open
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(5)));
+    assert!(s.settings.viewer.info);
+    open_photo_menu(&mut s, Direction::Ltr);
+    assert!(s.ctx.as_ref().unwrap().rows[5].checked);
+    // the error card
+    let _ = s.update(Message::Ctx(ctx::Msg::Open(
+        Place::ViewerError,
+        Point::new(10.0, 10.0),
+        false,
+    )));
+    let rows: Vec<Action> = s
+        .ctx
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .map(|r| r.action)
+        .collect();
+    assert_eq!(rows, [ShowInFolder]);
+}
+
+/// AC-CTX-3, AC-CTX-5: opening changes no mode (no zoom, no chrome change); Esc closes the
+/// menu and not the Viewer, not full screen.
+#[test]
+fn ac_ctx_3_viewer_menu_changes_no_mode() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    m1_shown(&mut s, Direction::Ltr);
+    let view = s.viewer.view;
+    let _ = s.update(Message::Ctx(ctx::Msg::KeyOpen));
+    assert_eq!(s.ctx.as_ref().unwrap().place, Place::ViewerImage);
+    assert_eq!(s.viewer.view, view);
+    let _ = s.update(Message::Escape);
+    assert!(s.ctx.is_none() && s.viewer.shown);
+}

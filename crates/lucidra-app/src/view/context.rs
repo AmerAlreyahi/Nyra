@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The open right-click menu over the window (`crate::context`; kit `context_menu`): its card by
+//! the pointer, flipped at the edges, its submenu beside its row. Over media (the Viewer, the
+//! Player) it is drawn inside the media view (on the chrome's glass, which needs the picture
+//! under it); elsewhere at the window's top (the flat card).
+use iced::{Element, Point, Rectangle, Size};
+use lucidra_kit::context_menu::{self as kit, Face};
+use lucidra_kit::option_list;
+use lucidra_kit::scale::len;
+use lucidra_kit::tokens::widget_e;
+
+use crate::app::{Message, State};
+use crate::context::{Menu, Msg, card_size, sub_rows, vocab};
+use crate::i18n::Strings;
+
+fn cm(m: Msg) -> Message {
+    Message::Ctx(m)
+}
+
+/// The open menu's layer when it is drawn on `face` (`None`: no menu, or it belongs to the
+/// other face's layer).
+pub fn layer<'a>(
+    state: &'a State,
+    face: Face,
+    s: &'static Strings,
+) -> Option<Element<'a, Message>> {
+    let menu = state.ctx.as_ref()?;
+    if menu.place.face() != face || menu.rows.is_empty() {
+        return None;
+    }
+    let build = move || -> Element<'a, Message> {
+        let cards = cards(menu, state, face, s);
+        kit::layer(cards, cm(Msg::Close), |k| cm(Msg::Key(k)))
+    };
+    Some(match face {
+        // (the Player's chrome is always dark, design §9.4)
+        Face::Glass if matches!(menu.place, crate::context::Place::VideoStage) => {
+            lucidra_kit::media::chrome_dark(build)
+        }
+        _ => build(),
+    })
+}
+
+/// The menu's rows' (label, hint, submenu).
+fn labels(menu: &Menu, s: &'static Strings) -> Vec<(&'static str, Option<&'static str>, bool)> {
+    menu.rows
+        .iter()
+        .map(|r| {
+            let v = vocab(r.action, s);
+            (v.label, v.key, v.submenu)
+        })
+        .collect()
+}
+
+/// The menu's top-left corner and size (window coordinates), as [`layer`] draws it.
+pub fn placed(menu: &Menu, state: &State, s: &'static Strings) -> Rectangle {
+    let rtl = state.rtl();
+    let breaks = menu.breaks().iter().filter(|b| **b).count();
+    let min = if rtl { kit::MIN_W_AR } else { kit::MIN_W };
+    let size = card_size(&labels(menu, s), breaks, min);
+    let room = state.window_size;
+    let size = Size::new(size.width, size.height.min(room.height - 2.0 * kit::MARGIN));
+    Rectangle::new(kit::place(menu.at, size, room, rtl), size)
+}
+
+fn cards<'a>(
+    menu: &'a Menu,
+    state: &'a State,
+    face: Face,
+    s: &'static Strings,
+) -> Vec<(Element<'a, Message>, Point)> {
+    let rtl = state.rtl();
+    let room = state.window_size;
+    let max_h = room.height - 2.0 * kit::MARGIN;
+    let at = placed(menu, state, s);
+    let breaks = menu.breaks();
+    let mut items: Vec<Element<'a, Message>> = Vec::new();
+    // the parent row's top (window y), for the submenu
+    let mut y = at.y + len(widget_e::MENU_PAD);
+    let mut sub_y = None;
+    for (i, (r, brk)) in menu.rows.iter().zip(&breaks).enumerate() {
+        if *brk {
+            items.push(kit::separator());
+            y += len(widget_e::MENU_SEP_H);
+        }
+        let v = vocab(r.action, s);
+        let open_sub = menu.sub.is_some_and(|sub| sub.parent == i);
+        if open_sub {
+            sub_y = Some(y);
+        }
+        items.push(kit::row(kit::Row {
+            icon: v.icon,
+            label: v.label,
+            hint: if v.submenu { None } else { v.key },
+            submenu: v.submenu,
+            checked: r.checked,
+            focused: menu.focus == Some(i) || open_sub,
+            on_press: r.enabled.then(|| cm(Msg::Pick(i))),
+            on_enter: Some(cm(Msg::Hover(i))),
+        }));
+        y += kit::row_height();
+    }
+    let height = kit::height(menu.rows.len(), breaks.iter().filter(|b| **b).count());
+    let mut cards = vec![(
+        kit::card(face, at.width, (height, max_h), items),
+        at.position(),
+    )];
+    if let (Some(sub), Some(row_y)) = (menu.sub, sub_y) {
+        let rows = sub_rows(sub.sub, state, s);
+        let width = kit::width(
+            rows.iter().map(|(l, _, _)| (*l, None, false)),
+            kit::SUB_MIN_W,
+        );
+        let size = Size::new(width, kit::height(rows.len(), 0).min(max_h));
+        let p = kit::place_sub(at, row_y, size, room, rtl);
+        let items = rows
+            .into_iter()
+            .enumerate()
+            .map(|(k, (label, current, choice))| {
+                option_list::floating_item(
+                    label,
+                    false,
+                    None,
+                    sub.focus == Some(k),
+                    current,
+                    cm(Msg::Choose(choice)),
+                )
+            })
+            .collect();
+        cards.push((kit::card(face, width, (size.height, max_h), items), p));
+    }
+    cards
+}

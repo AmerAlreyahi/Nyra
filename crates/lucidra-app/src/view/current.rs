@@ -94,7 +94,14 @@ fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, 
             }
         }
     };
-    fp::float_player(p, on)
+    // (flow 7 §3.9: the transport, and Go to Now playing)
+    lucidra_kit::context_menu::area(fp::float_player(p, on), false, |at, key| {
+        Message::Ctx(crate::context::Msg::Open(
+            crate::context::Place::FloatPlayer,
+            at,
+            key,
+        ))
+    })
 }
 
 /// The layer over the content card: the floating player at its corner (or following a drag),

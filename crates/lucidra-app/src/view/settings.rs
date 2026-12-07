@@ -355,6 +355,14 @@ fn search_field<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
             value: c().text,
             selection: c().accent_soft,
         });
+    // (flow 7 §3.13: the edit menu)
+    let input = lucidra_kit::context_menu::text_area(input, |at, sel, key| {
+        Message::Ctx(crate::context::Msg::Open(
+            crate::context::Place::Text(crate::context::Field::SettingsSearch, sel),
+            at,
+            key,
+        ))
+    });
     let end: Element<'a, Message> = match query.is_empty() {
         true => container(text::own(SMALL, "Ctrl ,").color(c().text_sub))
             .padding([1.0, 6.0])

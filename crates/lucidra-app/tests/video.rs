@@ -284,3 +284,121 @@ fn settle(s: &mut State) {
         lucidra_app::current::Msg::Frame(later),
     ));
 }
+
+// Right-click menus, first PR (docs/specs/context-menus-1.md): the Player's picture.
+
+use iced::Point;
+use lucidra_app::app::Message;
+use lucidra_app::context::{self as ctx, Action, Place};
+
+fn open_stage_menu(s: &mut State, dir: Direction) {
+    let x = match dir {
+        Direction::Ltr => 420.0,
+        Direction::Rtl => REVIEW.width - 420.0,
+    };
+    let _ = s.update(Message::Ctx(ctx::Msg::Open(
+        Place::VideoStage,
+        Point::new(x, 220.0),
+        false,
+    )));
+}
+
+/// AC-CTX-1, AC-CTX-4: the picture's menu (Pause · ─ · Speed ▸ · Audio ▸ · Subtitles ▸ · Full
+/// screen · ─ · Open file…) on the Player's dark glass, in both themes.
+#[test]
+fn ac_ctx_1_video_stage_menu() {
+    check("ctx-stage", REVIEW, |s, dir| {
+        s.video.over = true;
+        open_stage_menu(s, dir);
+    });
+}
+
+/// AC-CTX-1, AC-CTX-5: the Speed submenu beside its row (the Player's own speed rows, the
+/// current one marked), opened from the pointer.
+#[test]
+fn ac_ctx_1_video_stage_speed_submenu() {
+    check("ctx-stage-speed", REVIEW, |s, dir| {
+        s.video.over = true;
+        open_stage_menu(s, dir);
+        let _ = s.update(Message::Ctx(ctx::Msg::Hover(1)));
+    });
+}
+
+/// AC-CTX-1: the picture's rows today, in the group order; Audio only with audio tracks.
+#[test]
+fn ac_ctx_1_video_stage_rows() {
+    use Action::*;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr, REVIEW);
+    open_stage_menu(&mut s, Direction::Ltr);
+    let rows: Vec<Action> = s
+        .ctx
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .map(|r| r.action)
+        .collect();
+    assert_eq!(rows, [Pause, Speed, Audio, Subtitles, FullScreen, OpenFile]);
+    assert_eq!(
+        s.ctx.as_ref().unwrap().breaks(),
+        [false, true, false, false, false, true]
+    );
+    s.video.paused = true;
+    s.video.tracks.retain(|t| t.kind != TrackKind::Audio);
+    open_stage_menu(&mut s, Direction::Ltr);
+    let rows: Vec<Action> = s
+        .ctx
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .map(|r| r.action)
+        .collect();
+    assert_eq!(rows, [Play, Speed, Subtitles, FullScreen, OpenFile]);
+}
+
+/// AC-CTX-3, AC-CTX-5: the menu changes nothing by opening (the film keeps playing, the
+/// chrome's own menus stay shut); Esc closes the submenu, then the menu, and only then would
+/// the Player act on Esc; the menu key with nothing focused opens the picture's menu at the
+/// window's middle with its first row focused; → opens a submenu, Enter picks.
+#[test]
+fn ac_ctx_5_video_stage_keys() {
+    use lucidra_kit::context_menu::Key;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr, REVIEW);
+    let _ = s.update(Message::Ctx(ctx::Msg::KeyOpen));
+    let m = s
+        .ctx
+        .as_ref()
+        .expect("the menu key opens the picture's menu");
+    assert_eq!(m.place, Place::VideoStage);
+    assert_eq!(m.at, Point::new(REVIEW.width / 2.0, REVIEW.height / 2.0));
+    assert_eq!(m.focus, Some(0));
+    assert!(!s.video.paused && s.video.menu.is_none());
+    let key = |s: &mut State, k| {
+        let _ = s.update(Message::Ctx(ctx::Msg::Key(k)));
+    };
+    key(&mut s, Key::Down);
+    key(&mut s, Key::Into);
+    let sub = s.ctx.as_ref().unwrap().sub.expect("→ opens Speed");
+    assert_eq!((sub.parent, sub.focus), (1, Some(0)));
+    let _ = s.update(Message::Escape);
+    assert!(
+        s.ctx.as_ref().is_some_and(|m| m.sub.is_none()),
+        "Esc: the submenu first"
+    );
+    let _ = s.update(Message::Escape);
+    assert!(
+        s.ctx.is_none() && s.video.covers(),
+        "then the menu; the Player stays"
+    );
+    // Enter on Full screen
+    let _ = s.update(Message::Ctx(ctx::Msg::KeyOpen));
+    let at = (s.ctx.as_ref().unwrap().rows.iter())
+        .position(|r| r.action == Action::FullScreen)
+        .unwrap();
+    for _ in 0..at {
+        key(&mut s, Key::Down);
+    }
+    key(&mut s, Key::Activate);
+    assert!(s.ctx.is_none() && s.video.fullscreen);
+}

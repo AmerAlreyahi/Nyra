@@ -724,6 +724,8 @@ impl Player {
             Press::Clear => return self.step(Msg::Clear, p, fx),
             // (no ⋯ menu in the design: play next is Shift+Enter, remove is Del)
             Press::More => {}
+            // (the app opens the row's menu before it comes here)
+            Press::RowMenu(..) => {}
             Press::Scrolled(y) => {
                 self.queue_scroll = y as f32;
                 return self.ask_art();

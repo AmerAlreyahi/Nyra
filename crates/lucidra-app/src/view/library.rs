@@ -519,6 +519,33 @@ fn tile<'a>(
         .height(h)
         .style(|_, _| button::Style::default());
     let stop = focus::press(b, m::TILE_RADIUS, Some(lm(Msg::Open(item, it.id, from))));
+    // (flow 7 §3.4: the tile's menu; while it is open the tile wears the board's 2 px accent
+    // ring, AC-CTX-3)
+    let id = it.id;
+    let stop = lucidra_kit::context_menu::area(stop, false, move |at, key| {
+        Message::Ctx(crate::context::Msg::Open(
+            crate::context::Place::Tile { item, id, from },
+            at,
+            key,
+        ))
+    });
+    let targeted = state.ctx.as_ref().is_some_and(
+        |m| matches!(m.place, crate::context::Place::Tile { item: i, .. } if i == item),
+    );
+    let stop: Element<'a, Message> = match targeted {
+        true => stack![
+            stop,
+            container(Space::new().width(w).height(h)).style(|_| container::Style {
+                border: Border::default()
+                    .rounded(m::TILE_RADIUS)
+                    .width(2.0)
+                    .color(c().accent),
+                ..container::Style::default()
+            })
+        ]
+        .into(),
+        false => stop,
+    };
     lucidra_kit::tooltip::tip(
         stop,
         i18n::fmt(what, &[&name]),
@@ -663,8 +690,20 @@ fn tree<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             bottom: 6.0,
             left: 8.0,
         });
-        col = col.push(head);
         let rd = cat.root_dirs[ri];
+        // (flow 7 §3.6: the root's heading opens the root's menu; mouse only, as the heading
+        // is not a focus stop — its rows are)
+        col = col.push(lucidra_kit::context_menu::area(
+            head,
+            true,
+            move |at, key| {
+                Message::Ctx(crate::context::Msg::Open(
+                    crate::context::Place::Folder { dir: rd },
+                    at,
+                    key,
+                ))
+            },
+        ));
         let mut stack: Vec<(u32, u16)> = cat.dirs[rd as usize]
             .children
             .iter()
@@ -772,7 +811,18 @@ fn tree_row<'a>(state: &'a State, d: u32, depth: u16, offline: bool) -> Element<
             text_color: c().text,
             ..button::Style::default()
         });
-    focus::press(b, radius::MENU, Some(lm(Msg::Select(d)))).into()
+    // (flow 7 §3.6: a folder's menu; a root's has Rescan and Remove folder from library…)
+    lucidra_kit::context_menu::area(
+        focus::press(b, radius::MENU, Some(lm(Msg::Select(d)))),
+        true,
+        move |at, key| {
+            Message::Ctx(crate::context::Msg::Open(
+                crate::context::Place::Folder { dir: d },
+                at,
+                key,
+            ))
+        },
+    )
 }
 
 /// The chosen folder's side: breadcrumb, `86 items · 1.4 GB · Date taken ↓`, subfolder chips and

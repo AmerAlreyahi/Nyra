@@ -137,7 +137,16 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             area_layers.push(map);
         }
     }
-    layers.push(stack(area_layers).width(Fill).height(Fill).into());
+    // (flow 7 §3.3: the photo's menu; the error card's is Show in folder only)
+    let place = match slot.is_some_and(|s| s.error.is_some()) {
+        true => crate::context::Place::ViewerError,
+        false => crate::context::Place::ViewerImage,
+    };
+    layers.push(lucidra_kit::context_menu::area(
+        stack(area_layers).width(Fill).height(Fill),
+        false,
+        move |at, key| Message::Ctx(crate::context::Msg::Open(place.clone(), at, key)),
+    ));
     if chrome {
         let name = vw
             .current()
@@ -153,6 +162,9 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     }
     if settings.info {
         layers.push(panel_at_end(state, s));
+    }
+    if let Some(menu) = super::context::layer(state, lucidra_kit::context_menu::Face::Glass, s) {
+        layers.push(menu);
     }
     // (one frame of glass per draw: the photo registers what lies behind the chrome)
     glass::scope(focus::scope(stack(layers).width(Fill).height(Fill)))

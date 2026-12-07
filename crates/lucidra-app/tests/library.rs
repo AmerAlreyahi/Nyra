@@ -666,3 +666,303 @@ fn settle(s: &mut State) {
         lucidra_app::current::Msg::Frame(later),
     ));
 }
+
+// Right-click menus, first PR (docs/specs/context-menus-1.md): the library's places.
+
+use iced::Point;
+use lucidra_app::context::{self as ctx, Action, Field, Place};
+
+/// Opens the menu of `place` at `at` (mirrored in RTL: the same spot of the mirrored window).
+fn open_menu(s: &mut State, place: Place, at: Point) {
+    let x = match s.rtl() {
+        true => SIZE.width - at.x,
+        false => at.x,
+    };
+    let _ = s.update(Message::Ctx(ctx::Msg::Open(
+        place,
+        Point::new(x, at.y),
+        false,
+    )));
+}
+
+fn actions(s: &State) -> Vec<Action> {
+    (s.ctx.iter())
+        .flat_map(|m| m.rows.iter().map(|r| r.action))
+        .collect()
+}
+
+fn enabled(s: &State, a: Action) -> bool {
+    (s.ctx.iter())
+        .flat_map(|m| m.rows.iter())
+        .any(|r| r.action == a && r.enabled)
+}
+
+/// The catalog's index and id of the item named `name`.
+fn item_named(s: &State, name: &str) -> (u32, lucidra_library::ident::Id) {
+    let cat = s.library.catalog.as_ref().unwrap();
+    let i = cat.items.iter().position(|it| &*it.name == name).unwrap();
+    (i as u32, cat.items[i].id)
+}
+
+fn tile(s: &State, name: &str) -> Place {
+    let (item, id) = item_named(s, name);
+    Place::Tile {
+        item,
+        id,
+        from: library::From::Timeline,
+    }
+}
+
+/// The `n`th root's folder in the tree.
+fn root_dir(s: &State, n: usize) -> u32 {
+    let cat = s.library.catalog.as_ref().unwrap();
+    (cat.dirs.iter().enumerate())
+        .filter(|(_, d)| d.parent.is_none())
+        .map(|(i, _)| i as u32)
+        .nth(n)
+        .unwrap()
+}
+
+/// AC-CTX-1, AC-CTX-4: the grid tile's menu (Open · ─ · Show in folder · Open with…), the tile
+/// under it wearing the focus shade (AC-CTX-3), on the flat card.
+#[test]
+fn ac_ctx_1_tile_menu() {
+    check("ctx-tile", |s| {
+        with_library(s);
+        let place = tile(s, "IMG_2041.HEIC");
+        open_menu(s, place, Point::new(420.0, 250.0));
+    });
+}
+
+/// AC-CTX-1, AC-CTX-4: a root's menu in the Folders tree (Open · Rescan · Show in folder ·
+/// Remove folder from library…).
+#[test]
+fn ac_ctx_1_root_menu() {
+    check("ctx-root", |s| {
+        with_library(s);
+        let _ = s.update(Message::Go(Route::Folders));
+        let d = root_dir(s, 0);
+        open_menu(s, Place::Folder { dir: d }, Point::new(380.0, 200.0));
+    });
+}
+
+/// AC-CTX-1, AC-CTX-4: the search field's edit menu (nothing selected: Cut and Copy dimmed).
+#[test]
+fn ac_ctx_1_search_field_menu() {
+    check("ctx-search", |s| {
+        with_library(s);
+        let sel = lucidra_kit::context_menu::Selection::default();
+        open_menu(s, Place::Text(Field::Search, sel), Point::new(560.0, 30.0));
+    });
+}
+
+/// AC-CTX-1: every library place's rows, in the fixed group order; rows for features not built
+/// yet (tags, rating, rename, copy, trash, info) are not there at all.
+#[test]
+fn ac_ctx_1_library_places_show_their_rows_in_the_group_order() {
+    use Action::*;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    with_library(&mut s);
+    let photo = tile(&s, "IMG_2041.HEIC");
+    open_menu(&mut s, photo, Point::new(10.0, 10.0));
+    assert_eq!(actions(&s), [Open, ShowInFolder, OpenWith]);
+    let video = tile(&s, "PXL_20261122_0614.mp4");
+    open_menu(&mut s, video, Point::new(10.0, 10.0));
+    assert_eq!(actions(&s), [Play, ShowInFolder, OpenWith], "a video plays");
+    let root = root_dir(&s, 0);
+    open_menu(&mut s, Place::Folder { dir: root }, Point::new(10.0, 10.0));
+    assert_eq!(actions(&s), [Open, Rescan, ShowInFolder, RemoveFolder]);
+    let m = s.ctx.as_ref().unwrap();
+    assert_eq!(
+        m.breaks(),
+        [false, true, true, true],
+        "a hairline between groups"
+    );
+    let cat = s.library.catalog.clone().unwrap();
+    let sub = cat.dirs.iter().position(|d| d.parent.is_some()).unwrap() as u32;
+    open_menu(&mut s, Place::Folder { dir: sub }, Point::new(10.0, 10.0));
+    assert_eq!(
+        actions(&s),
+        [Open, ShowInFolder],
+        "a folder that is not a root"
+    );
+    open_menu(
+        &mut s,
+        Place::Sidebar(Route::Timeline),
+        Point::new(10.0, 10.0),
+    );
+    assert_eq!(actions(&s), [AddFolder, CollapseSidebar]);
+    open_menu(&mut s, Place::Sidebar(Route::Music), Point::new(10.0, 10.0));
+    assert_eq!(actions(&s), [CollapseSidebar]);
+    let m = s.ctx.as_ref().unwrap();
+    assert_eq!(m.breaks(), [false], "one group: no hairline");
+}
+
+/// AC-CTX-1: an offline root's files dim the rows that need the file (it exists, it does not
+/// apply now); Open stays (it shows the missing-file card).
+#[test]
+fn ac_ctx_1_an_offline_tile_dims_show_in_folder_and_open_with() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    with_library(&mut s);
+    let cat = s.library.catalog.clone().unwrap();
+    let offline = (0..cat.items.len() as u32)
+        .find(|&i| s.library.offline(i))
+        .expect("root 1 is offline");
+    let place = Place::Tile {
+        item: offline,
+        id: cat.items[offline as usize].id,
+        from: library::From::Timeline,
+    };
+    open_menu(&mut s, place, Point::new(10.0, 10.0));
+    assert!(!enabled(&s, Action::ShowInFolder) && !enabled(&s, Action::OpenWith));
+    assert!(enabled(&s, Action::Open) || enabled(&s, Action::Play));
+    // an offline root: Rescan and Show in folder dimmed, Remove still there
+    let root = root_dir(&s, 1);
+    open_menu(&mut s, Place::Folder { dir: root }, Point::new(10.0, 10.0));
+    assert!(!enabled(&s, Action::Rescan) && !enabled(&s, Action::ShowInFolder));
+    assert!(enabled(&s, Action::RemoveFolder));
+}
+
+/// AC-CTX-3: a right-click acts on that one item and changes no mode: nothing opens, the page
+/// stays, and a second right-click replaces the menu (two menus never stack).
+#[test]
+fn ac_ctx_3_a_right_click_targets_the_item_and_changes_no_mode() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    with_library(&mut s);
+    let photo = tile(&s, "IMG_2041.HEIC");
+    open_menu(&mut s, photo.clone(), Point::new(10.0, 10.0));
+    assert!(!s.viewer.shown && s.route() == Route::Timeline && s.modal == Modal::None);
+    assert_eq!(s.ctx.as_ref().unwrap().place, photo);
+    let other = tile(&s, "IMG_2042.HEIC");
+    open_menu(&mut s, other.clone(), Point::new(20.0, 20.0));
+    assert_eq!(
+        s.ctx.as_ref().unwrap().place,
+        other,
+        "one menu: the new one"
+    );
+    // Open acts on the targeted item: the Viewer opens on it
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(0)));
+    assert!(s.ctx.is_none(), "a pick closes the menu at once");
+    assert!(s.viewer.shown);
+    let name = s.viewer.current().unwrap().file_name().unwrap().to_owned();
+    assert_eq!(name, "IMG_2042.HEIC");
+}
+
+/// AC-CTX-3: "Remove folder from library…" asks first; Cancel removes nothing.
+#[test]
+fn ac_ctx_3_remove_folder_from_library_asks_first() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    with_library(&mut s);
+    let _ = s.update(Message::Go(Route::Folders));
+    let root = root_dir(&s, 0);
+    open_menu(&mut s, Place::Folder { dir: root }, Point::new(10.0, 10.0));
+    let at = actions(&s)
+        .iter()
+        .position(|a| *a == Action::RemoveFolder)
+        .unwrap();
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(at)));
+    let cat = s.library.catalog.clone().unwrap();
+    let id = cat.roots[cat.dirs[root as usize].root as usize].id;
+    assert_eq!(s.modal, Modal::RemoveFolder(id));
+    let _ = s.update(Message::CloseModal);
+    assert_eq!(s.modal, Modal::None);
+    assert_eq!(
+        s.library.catalog.as_ref().unwrap().roots.len(),
+        3,
+        "nothing removed"
+    );
+}
+
+/// AC-CTX-5: the keyboard: the menu key opens at the focused place with its first row focused;
+/// ↓ / ↑ wrap, Home / End, a letter selects, Esc closes it and nothing else.
+#[test]
+fn ac_ctx_5_keys_move_select_and_close() {
+    use lucidra_kit::context_menu::Key;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    with_library(&mut s);
+    let root = root_dir(&s, 0);
+    let key = |s: &mut State, k| {
+        let _ = s.update(Message::Ctx(ctx::Msg::Key(k)));
+    };
+    let _ = s.update(Message::Ctx(ctx::Msg::Open(
+        Place::Folder { dir: root },
+        Point::new(40.0, 200.0),
+        true,
+    )));
+    let focus = |s: &State| s.ctx.as_ref().unwrap().focus;
+    assert_eq!(focus(&s), Some(0), "opened by a key: the first row");
+    key(&mut s, Key::Up);
+    assert_eq!(focus(&s), Some(3), "wraps");
+    key(&mut s, Key::Down);
+    assert_eq!(focus(&s), Some(0));
+    key(&mut s, Key::End);
+    assert_eq!(focus(&s), Some(3));
+    key(&mut s, Key::Home);
+    key(&mut s, Key::Letter('s'));
+    assert_eq!(focus(&s), Some(2), "S: Show in folder");
+    key(&mut s, Key::Letter('x'));
+    assert_eq!(focus(&s), Some(2), "\"sx\" matches nothing: the row stays");
+    let _ = s.update(Message::Escape);
+    assert!(s.ctx.is_none());
+    assert_eq!(s.modal, Modal::None);
+    assert_eq!(s.route(), Route::Timeline);
+}
+
+/// AC-CTX-6: opening reads nothing (the catalog's files are not on disk: no `stat` dims a row)
+/// and fits a frame: the update and the window's whole view build, measured.
+#[test]
+fn ac_ctx_6_opening_reads_nothing_and_fits_a_frame() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    with_library(&mut s);
+    let photo = tile(&s, "IMG_2041.HEIC");
+    let (item, _) = item_named(&s, "IMG_2041.HEIC");
+    let path = s.library.catalog.as_ref().unwrap().path(item).unwrap();
+    assert!(!path.exists(), "the mock catalog's files are not on disk");
+    // warm the view once (fonts, the grid)
+    drop(lucidra_app::view::view(&s));
+    let mut times = Vec::new();
+    for _ in 0..50 {
+        let t = std::time::Instant::now();
+        let _ = s.update(Message::Ctx(ctx::Msg::Open(
+            photo.clone(),
+            Point::new(400.0, 300.0),
+            false,
+        )));
+        drop(lucidra_app::view::view(&s));
+        times.push(t.elapsed());
+        assert!(enabled(&s, Action::ShowInFolder), "no stat: the row is on");
+        let _ = s.update(Message::Ctx(ctx::Msg::Close));
+    }
+    times.sort();
+    let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
+    eprintln!(
+        "PERF ctx_open_and_view_ms median={:.3} worst={:.3}",
+        ms(times[times.len() / 2]),
+        ms(times[times.len() - 1])
+    );
+    // (a debug build on a shared machine: the median must fit the 16 ms frame)
+    assert!(ms(times[times.len() / 2]) < 16.0, "{times:?}");
+}
+
+/// AC-CTX-1, AC-CTX-3: a queue row's menu (Play · Play next · ─ · Remove from queue) and the
+/// floating player's (the transport · ─ · Go to Now playing); Remove acts on that row only, and
+/// never on a file.
+#[test]
+fn ac_ctx_1_queue_row_and_floating_player_menus() {
+    use Action::*;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    with_library(&mut s);
+    song(&mut s);
+    open_menu(&mut s, Place::FloatPlayer, Point::new(10.0, 10.0));
+    assert_eq!(actions(&s), [Pause, Previous, Next, GoToNowPlaying]);
+    assert_eq!(
+        s.ctx.as_ref().unwrap().breaks(),
+        [false, false, false, true]
+    );
+    open_menu(&mut s, Place::QueueRow(0), Point::new(10.0, 10.0));
+    assert_eq!(actions(&s), [Play, PlayNext, RemoveFromQueue]);
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(2)));
+    assert!(s.player.queue.is_empty(), "removed from the queue");
+    open_menu(&mut s, Place::QueueRow(0), Point::new(10.0, 10.0));
+    assert!(s.ctx.is_none(), "no row: no menu");
+}
