@@ -194,12 +194,14 @@ fn kit_depends_only_on_itself() {
 }
 
 /// ADR 0001: widgets are renderer-agnostic (`iced::advanced` only), so wgpu and tiny-skia
-/// draw the same primitives. Only the headless harness (`testing/`) names the CPU renderer.
+/// draw the same primitives. Only the headless harness (`testing/`) names the CPU renderer, and
+/// only the Liquid Glass effect (`glass/`, ADR 0008: a GPU pass over Lucidra's own media; every
+/// surface keeps its flat fill on any renderer) names wgpu.
 #[test]
 fn widgets_are_renderer_agnostic() {
     let mut found = Vec::new();
     for (name, src) in sources() {
-        if is_test_harness(&name) {
+        if is_test_harness(&name) || name.starts_with("glass/") {
             continue;
         }
         for line in code(shipped(&src)) {
