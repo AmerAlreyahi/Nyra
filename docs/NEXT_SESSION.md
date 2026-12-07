@@ -3,6 +3,18 @@
 _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it first). Last session logs:
 `docs/sessions/2026-12-06-*.md`._
 
+## State at the end of 2026-12-07, library first slice (lead builder; branch `claude/sleepy-cannon-e4uhiu`, NOT pushed)
+- Done: spec `docs/specs/library-1.md` (AC-LIB-1…14), ADR 0013, `lucidra-library` (catalog,
+  indexer, quick id, thumbnail cache, service threads, forced-kill test), media `image::{probe,
+  thumb}`, core `paths` + `[library]`, app Timeline / Folders / empty state / Settings › Library /
+  title-bar progress / counts / drops / open, goldens `library-*`, perf in `docs/perf.md`,
+  `docs/manual-tests/library.md`, session log `docs/sessions/2026-12-07-library-1.md`.
+- In progress: nothing.
+- Next: push, CI on all OS (first Windows / macOS build of bundled SQLite + blake3), review +
+  breaker on the library commits, the owner's manual run.
+- Blockers / owner: `cargo deny` red on RUSTSEC-2026-0459 until the MSRV / rusqlite decision (ADR
+  0013 §7); quick-id chunk size (§3); spec differences; binary size delta.
+
 ## State at the end of 2026-12-07, latest (lead)
 - Video player: built, reviewed, broken, every finding fixed (incl. the re-review), pushed; **CI run
   47753424614 green on all 12 jobs** (commit `4deaeb0`). Test installers in `docs/STATUS.md`.

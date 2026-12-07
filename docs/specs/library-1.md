@@ -69,11 +69,14 @@ last 1 MiB)` (a file of ≤ 3 MiB: `blake3(size ‖ bytes)`), size as 8 bytes li
 chunk being the bytes the probe read (one read). Two copies of a file are one asset with two paths.
 A file that changes size while it is read is skipped this scan.
 
-**AC-LIB-5 Incremental.** Given a scanned root, when the app starts (every root is rescanned) or
-the user presses Rescan, then a file whose size and modified time are unchanged is not opened (only
+**AC-LIB-5 Incremental.** Given a scanned root, when the app starts (every root is rescanned once
+the first catalog is shown, so the scan never competes with the first frame) or the user presses
+Rescan, then a file whose size and modified time are unchanged is not opened (only
 marked seen); new and changed files are probed and hashed; files gone since the last complete scan
-are removed (paths, then assets no path keeps, logged). Rows are written in transactions of at
-most **500**. A scan that was cancelled, or whose root went away during it, removes nothing.
+are removed (paths, then assets no path keeps, logged). An unchanged rescan writes nothing to the
+catalog but the root's scan time (what a scan saw is a temporary table). Rows are written in
+transactions of at most **500**. A scan that was cancelled, or whose root went away during it,
+removes nothing.
 
 **AC-LIB-6 Thumbnails.** Given tiles on screen, then their thumbnails are made on a background pool
 (3 threads at most, ADR 0013 §6) **visible first**: the grid sends what is on screen (plus one
@@ -130,9 +133,11 @@ the music player (Folders: the folder's audio queued in order). Back returns to 
 **AC-LIB-13 Empty states and start.** Given no root, then Timeline and Folders show the empty state
 (`EmptyStates.dc.html`): "Add a folder to start", its line, **Add folder…** (primary) and
 **Open a file…**, and "Or drop a folder anywhere in this window". Given a warm catalog, the window's
-first frame is not delayed by the library (**cold start ≤ 300 ms** holds; the catalog opens and
-loads on its threads; the grid fills when it arrives, no spinner, no empty state flashed: the empty
-state shows only once the catalog says there is no root).
+first frame is not delayed by the library (**cold start ≤ 300 ms** holds): the library starts
+once the window is open, the catalog opens and loads on its threads (the last catalog loads while
+the writer checks the file), the start rescan waits for the first catalog; the grid fills when it
+arrives, no spinner, no empty state flashed (the empty state shows only once the catalog says there
+is no root).
 
 **AC-LIB-14 Budgets.** Index **≥ 2,000 files/s** (metadata only, warm SSD) for 10k and 100k tiny
 files; idle CPU **0** once indexing and thumbnails are done (no timer, no polling: every library
@@ -168,6 +173,9 @@ All recorded in ADR 0013 §7 with size and licence.
 | `rusqlite` 0.40.2 (`bundled`, `cache`; no defaults) | PLAN §6.2's catalog; bundled SQLite (no system library on Windows / macOS) | MIT (SQLite: public domain) | + rusqlite, libsqlite3-sys, fallible-iterator, fallible-streaming-iterator, hashlink; binary: docs/perf.md |
 | `blake3` 1.8 (`std` only) | PLAN §6.1's quick id (SIMD, ~1 GB/s per core) | CC0-1.0 OR Apache-2.0 | + blake3, constant_time_eq |
 | `lofty` =0.22.4 | audio tags (the player's crate, same version: no new crate) | MIT OR Apache-2.0 | 0 |
+
+Binary: 25,300,152 → 28,905,464 B stripped (**+3.6 MB, +14.2 %, over the +2 MB flag**; mostly the
+bundled SQLite): an owner decision (docs/perf.md "Library — first slice").
 
 **Blocked on the owner (decision 1): `cargo deny` fails on RUSTSEC-2026-0459** (bundled SQLite <
 3.54: uninitialised page-cache memory when a crafted db + `-wal` pair is opened). The fix ships
@@ -210,17 +218,17 @@ difference, with its reason (the owner approves them):
 
 | Criterion | Tests |
 |---|---|
-| AC-LIB-1 | `lucidra-library/tests/library.rs::ac_lib_1_*`; app `tests/library.rs::ac_lib_1_*` (Settings rows, refusals, drop) |
-| AC-LIB-2 | `db::tests::ac_lib_2_*` (migrations, WAL, FK, log, corrupt, newer); `tests/library.rs::ac_lib_2_a_forced_kill_during_indexing_leaves_a_consistent_catalog` |
-| AC-LIB-3 | `walk::tests::ac_lib_3_*`, `kind::tests::ac_lib_3_*`, `probe::tests::ac_lib_3_*`, `mp4::tests::ac_lib_3_*`, media `image::probe::tests::ac_lib_3_*`; app `ac_lib_3_extension_lists_match_the_players_and_the_viewers` |
+| AC-LIB-1 | `lucidra-library/tests/library.rs::ac_lib_1_a_folder_added_is_scanned_into_the_catalog_and_bad_ones_are_refused`; app `tests/library.rs::ac_lib_1_settings_library` (golden), `ac_lib_1_a_folder_dropped_on_a_library_page_goes_to_the_library` |
+| AC-LIB-2 | `db::tests::ac_lib_2_new_catalog_is_migrated_wal_with_foreign_keys`, `ac_lib_2_every_mutation_is_logged`, `ac_lib_2_a_corrupt_catalog_is_moved_aside_and_remade`, `ac_lib_2_a_newer_schema_is_refused_not_touched`; `tests/library.rs::ac_lib_2_a_forced_kill_during_indexing_leaves_a_consistent_catalog` |
+| AC-LIB-3 | `walk::tests::ac_lib_3_walks_media_skips_hidden_and_system_folders`, `kind::tests::ac_lib_3_*`, `probe::tests::ac_lib_3_*`, `mp4::tests::ac_lib_3_*`, media `image::probe::tests::ac_lib_3_*`; app `ac_lib_3_extension_lists_match_the_players_and_the_viewers` |
 | AC-LIB-4 | `ident::tests::ac_lib_4_*` |
 | AC-LIB-5 | `tests/library.rs::ac_lib_5_rescan_is_incremental_changes_and_deletions_show` |
-| AC-LIB-6 | media `image::thumb::tests::ac_lib_6_*`, `thumbs::tests::ac_lib_6_*`; app `ac_lib_6_*` (visible first, stale cancelled, LRU) |
-| AC-LIB-7 | `walk::tests::ac_lib_7_*`, `tests/library.rs::ac_lib_7_*`; app `ac_lib_7_progress_line_*` |
-| AC-LIB-8 | `walk::tests::ac_lib_8_*`, `tests/library.rs::ac_lib_8_an_offline_root_keeps_its_entries`; app goldens `library-folders-*` (Offline) |
-| AC-LIB-9 | `pathbytes::tests::ac_lib_9_*`; app goldens `*-rtl`; `ac_lib_9_every_library_string_is_translated` |
-| AC-LIB-10 | app `ac_lib_10_*` (sections, justified rows, virtualisation, rail); goldens `library-timeline-*` |
-| AC-LIB-11 | `catalog::tests::ac_lib_10_the_catalog_has_the_tree_the_timeline_and_paths`; app `ac_lib_11_*`; goldens `library-folders-*` |
-| AC-LIB-12 | app `ac_lib_12_*` |
-| AC-LIB-13 | app `ac_lib_13_*`; goldens `library-empty-*` |
-| AC-LIB-14 | docs/perf.md "Library — first slice" (`examples/index_bench.rs`, perf harness) |
+| AC-LIB-6 | media `image::thumb::tests::ac_lib_6_*`, `thumbs::tests::ac_lib_6_*`, core `ac_lib_6_library_settings_round_trip_and_junk_falls_back`; app `library::tests::ac_lib_6_only_what_is_on_screen_and_ahead_is_asked_and_stale_is_cancelled`, `tests/library.rs::ac_lib_6_a_thumbnail_texture_is_kept_in_a_bounded_lru` |
+| AC-LIB-7 | `walk::tests::ac_lib_7_a_cancelled_walk_stops`, `tests/library.rs::ac_lib_7_a_scan_can_be_cancelled`; app `ac_lib_7_the_indexing_line_says_folders_and_percent`, golden `library-timeline-*` (the line) |
+| AC-LIB-8 | `walk::tests::ac_lib_8_*`, `tests/library.rs::ac_lib_8_an_offline_root_keeps_its_entries`; goldens `library-folders-*` (Offline), `library-settings-*` |
+| AC-LIB-9 | `pathbytes::tests::ac_lib_9_*`; app `i18n::tests::every_language_has_every_string`, `every_string_is_used`, `view::library::tests::ac_lib_10_section_words_in_both_languages`; every golden's `-rtl` |
+| AC-LIB-10 | `grid::tests::ac_lib_10_*`, `library::tests::ac_lib_10_days_make_sections_and_the_filter_reorders`, goldens `library-timeline-*`, `library-timeline-square-*`; timing `tests/library_perf.rs::ac_lib_10_a_timeline_frame_with_100k_items` (ignored, release) |
+| AC-LIB-11 | `catalog::tests::ac_lib_10_the_catalog_has_the_tree_the_timeline_and_paths`; golden `library-folders-*` (`ac_lib_11_folders`) |
+| AC-LIB-12 | app `library::tests::ac_lib_12_a_photo_opens_with_its_neighbours_a_video_alone`, `tests/library.rs::ac_lib_12_*` |
+| AC-LIB-13 | app `ac_lib_13_the_empty_state_waits_for_the_catalog`, golden `library-empty-*`; first frame: docs/perf.md |
+| AC-LIB-14 | docs/perf.md "Library — first slice" (`examples/index_bench.rs`, `examples/thumb_bench.rs`, `--measure-startup`, the idle run) |

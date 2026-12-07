@@ -283,3 +283,71 @@ n = 3): screen level 160–170 ms default vs 128–139 ms two arenas, full 163�
 | Minimised while playing: render work per frame | full sws at the surface size | 2 × 2 after 250 ms untaken | — | — | mpv still gets each frame rendered (else 200 ms stalls); not measured on a real minimise here (Xvfb has no compositor) |
 | CPU renderer (`--tiny-skia`): frames shown | 0 (black) | ≤ 12.5 / s (80 ms cap), one RGBA copy each | — | — | breaker 5; ponytail until a CPU blit widget |
 
+
+### Library — first slice (2026-12-07, `docs/specs/library-1.md`, ADR 0013)
+
+Same container (4 vCPU Xeon, **shared**: load average 4–8 from other agents' builds during these
+runs, so wall times are noisy), release builds, page cache warm (an SSD's cold reads are the
+owner's runs). Index, rescan, size and catalog rows: `cargo run --release -p lucidra-library
+--example index_bench -- <N> <dir>` (tiny distinct 8 × 6 JPEGs of ~650 B in folders of 100; the
+quick id reads each whole). "Before" = this PR's first commit (`c22fa68`), "after" = the
+`perf(library)` commit (`b92634b`).
+
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| First index, 10,000 files | 0.38 s (26,046 files/s) | **0.43 s (23,308 files/s)** | +0.05 s | 1.13× | ✅ ≥ 2,000 files/s (PLAN §2) by 11.7×; within noise at this size |
+| First index, 100,000 files | 11.53 s (8,670 files/s) | **7.44 s (13,437 files/s)** | −4.09 s (−35 %) | 0.65× | ✅ 6.7× the budget. Was: 4 MB WAL checkpoints (fsync) and `WITHOUT ROWID` random-key inserts (ADR 0013 §1) |
+| Unchanged rescan, 100,000 files | 1.13 s, 34 MB of WAL written | **0.83 s, nothing written** but the root's scan time | −0.30 s, −34 MB | 0.73× | the scan's "seen" set is a TEMP table; every start rescans |
+| Catalog load (reader thread), 100,000 items | 337 / 416 ms (min / median) | **153 / 184 ms** | −184 ms | 0.45× | two table scans joined in memory; never on the UI thread |
+| Catalog load, 10,000 items | 25.1 ms | **15.0 ms** | −10 ms | 0.60× | |
+| Open + `quick_check`, 100,000 items (84 MB) | 112 ms | **96 ms** | — | — | on the `lucidra-db` thread; the last catalog loads meanwhile |
+| Catalog size, 100,000 items | 84.5 MB (845 B / item) | **83.3 MB (833 B / item)** | — | — | about half is `change_log` (two rows per new file: asset, path); after the post-scan checkpoint, WAL 0 |
+| Index, 300 files of 6 MB (the quick id reads 3 MiB each) | — | **822 files/s** (0.37 s) | — | — | ⚠️ below the 2,000 files/s budget even warm: the owner question in ADR 0013 §3 (64 KiB chunks recommended) |
+| Bench process RSS after a 100k index | 55 MB | 70 MB (peak 86) | — | — | the bench keeps every catalog event it was sent; the app's idle row below is the real one |
+
+App rows: the release `lucidra` on Xvfb + **lavapipe** (CPU Vulkan), the 100k catalog above
+(warm, `LUCIDRA_DATA_DIR`), load average 7.5–9 during the runs (noisy). First frame:
+`--measure-startup`, with the library ("after") and without it ("before", `--no-settings`-like:
+no data folder named), interleaved, n = 9, medians. Idle: `scratchpad/idle.sh` (start, 25 s, CPU
+ticks over 5 s, RSS), the Timeline on screen with its first thumbnails made.
+
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| `main` → first frame, warm 100k catalog, library started at state build (first try) | 163 ms | 201 ms | +38 ms (+23 %) | 1.23× | ⚠️ the library's threads (open + `quick_check` + catalog load + the start rescan) competed with the first frame on 4 loaded vCPUs |
+| … the library started once the window is open, the start rescan after the first catalog (shipped) | 300 ms | **309 ms** | +9 ms (+3 %) | 1.03× | ✅ within noise (load 8–9 then; the "before" column moved with it); ≤ 300 ms budget is for a laptop with a GPU: owner run |
+| Catalog on screen after start (100k) | — | ≈ 150–190 ms after the library starts (catalog load, in parallel with the writer's check) | — | — | no spinner meanwhile: the page shows its title, then the grid |
+| Idle CPU, 5 s, 25 s after start (100k catalog, Timeline shown) | 0 ticks | **0 ticks** | — | — | ✅ every library thread sleeps on a channel |
+| Idle RSS, Xvfb + lavapipe: empty library / 100k items | 176 MB | **219 MB** (peak 233) | +43 MB | 1.24× | the catalog is ~13 MB (≈ 110 B × 100k); the rest: SQLite page caches, the visible tiles' widgets and textures, glibc arenas (trimmed after each scan: −5 MB). Shell alone was 149–173 MB on lavapipe; the 80 MB budget is the Viewer's, on a real GPU (owner) |
+| Threads, idle | 37 | 37 | 0 | — | `lucidra-db`, `lucidra-db-read` (+ 3 thumbnail threads once a thumbnail was asked for) |
+
+Thumbnails (`cargo run --release -p lucidra-library --features lucidra-media/turbo --example
+thumb_bench`): synthetic 6000 × 4000 JPEGs (gradients + noise, 0.9 MB — real photos are 6–12
+MB and decode slower), through the Viewer's pipeline (DCT-scaled libjpeg-turbo, halving, a
+320 px fit):
+
+| Metric | Number | Notes |
+|---|---|---|
+| Make one 320 px thumbnail of a 24 MP JPEG, 1 thread | 72.6–178.7 ms (two runs, load 7–9) | read + DCT 1/8 decode + fit + JPEG encode (0.2 ms) |
+| Throughput, 3 threads (the pool) | 10.3–22.3 thumbnails / s | a screen of ~40 new photos fills in 2–4 s here; cached ones decode in 0.2–0.3 ms each |
+| Cache bytes for that 320 × 213 thumbnail: JPEG q80 / lossless WebP / PNG / QOI | **4,055** / 40,250 / 69,319 / 73,213 B | ✅ JPEG chosen (ADR 0013 §5): 10× smaller than the only WebP `image` writes; QOI only for transparency |
+| Cached thumbnail decode | 0.23–0.30 ms | |
+
+Binary size (stripped x86-64 Linux): **28,905,464 B** after; before = 25,300,152 B (the video
+player's measured size in this file; the baseline was not rebuilt this session: the disk was
+full). **+3,605,312 B (+14.2 %), over the +2 MB flag.** The bundled SQLite (`libsqlite3.a`
+3.2 MB unstripped; ~1.2–1.5 MB of code linked), rusqlite, blake3's SIMD code (~0.15 MB), the
+library crate and the app's views. Owner decision (spec "Dependencies"; a system SQLite is not
+available on Windows / macOS).
+
+Timeline frame, CPU side (`cargo test --profile design -p lucidra-app --test library_perf --
+--ignored --nocapture`: release optimisation without LTO; 100,000 items, ~5 a day = ~20,000 day
+sections, width 958 px; a fling of 2,000 scroll steps of 2,357 px each — 2.6 screens per step, so
+nearly every step asks for a new screen of thumbnails and cancels the last):
+
+| Metric | Number | Notes |
+|---|---|---|
+| Order + day sections for 100k (on each new catalog) | 13–17 ms | UI thread, once per catalog (≤ 1 per ~1.7 s while indexing); ponytail-free but worth moving to the reader if catalogs get bigger |
+| Justified layout, 100k with 20k headings / square | 3.0 / 1.0 ms | cached per width; spike C measured 0.3–0.6 ms without headings |
+| Relayout per width while resizing (60 widths) | p50 1.6 ms, p99 5.8 ms | ≪ 16 ms |
+| Scroll update (state + thumbnail requests + cancels) | **p50 0.057 ms, p99 3.0 ms**, max 5.3 | ✅ |
+| View build (the window + the Timeline's visible rows ± 1 screen) | **p50 0.105 ms, p99 3.5 ms**, max 8.9 | ✅ within a 16 ms frame; the draw itself (wgpu, ~100 tiles from iced's image atlas) is the owner's real-GPU run (`docs/manual-tests/library.md` step 3); spike C's one-draw-call atlas is the upgrade if it misses refresh |

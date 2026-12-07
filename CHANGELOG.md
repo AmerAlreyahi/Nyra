@@ -59,6 +59,18 @@ All notable changes to Lucidra are documented here. The format follows
   the screen stays awake while playing (Windows, macOS); Settings › Player › Hardware decoding;
   a friendly error card with Retry; the Player's shortcut sheet; English and Arabic.
   `lucidra --self-test-video <file>`.
+- **Library, first slice** (`docs/specs/library-1.md`, ADR 0013): add and remove library folders
+  (Settings › Library, the empty Timeline, or a folder dropped on the window) — nothing is copied
+  or moved; a parallel indexer (photos, videos, music by extension and content; EXIF size,
+  orientation and date; MP4 duration and size; audio tags) into a SQLite catalog (WAL,
+  migrations, a change log for every edit, a quick check on every start, safe against a kill);
+  the next start rescans only what changed; Rescan per folder; Skip hidden and system folders.
+  Timeline (day sections, justified or square grid scrolling 100,000 items, All / Photos /
+  Videos, a year rail to jump) and Folders (the tree as on disk, breadcrumb, subfolders, a grid
+  with names); thumbnails on screen first, cached on disk (JPEG 320 px, size cap, Clear); a
+  drive that is unplugged keeps its items, dimmed and marked Offline; tiles open the Viewer (in
+  Timeline order), the Player or the music player; the title bar shows indexing progress;
+  sidebar counts; English and Arabic.
 
 ### Fixed
 - Audio (review): a stopped player no longer spins a core; a broken or deleted next track no
