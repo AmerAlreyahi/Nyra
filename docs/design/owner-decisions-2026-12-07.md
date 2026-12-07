@@ -23,7 +23,7 @@ and the context-menu design (`docs/design/flows/context-menus.md`).
 - **Now playing / current-media bar:** the owner dislikes the current docked bar inside the content
   card and asks for a study of how popular players handle the current media (Spotify and others)
   before redesigning it. The app reads as photo-first (like Immich / Google Photos); music and video
-  need their own fitting behaviour. Research + proposal in progress.
+  need their own fitting behaviour. Study done: `docs/design/research/2026-12-07-now-playing-behaviour.md` (recommends a full-width bottom bar shown only while audio plays); waiting on the owner.
 - **Streaming from links (e.g. a YouTube video or playlist URL):** wanted later. PLAN §5 Phase 2
   already lists network streams with the `ytdl` hook **off by default, opt-in in Settings with a clear
   warning** (AGENTS rule 4: no network unless the user enables it). Not scheduled yet.
