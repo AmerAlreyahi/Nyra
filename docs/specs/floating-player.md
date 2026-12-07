@@ -79,39 +79,53 @@ Narrow window: below 520 px of content card the pill keeps 420 px and the corner
 
 ## Differences from the board (for the owner)
 
-1. Expanded views are full-window (owner change above), not inside the content card.
+1. **Expanded views are full-window** (owner change above), not inside the content card; the
+   song's view uses the Viewer's stage colour (no accent glow behind the art).
 2. The widget uses the standard chrome corner (`chrome::RADIUS` 22) instead of the board's 14
    (owner rule: one floating widget look).
 3. Transport buttons keep 34 px hit targets (the board's 16 px glyphs sit 18 px apart, not 12).
-4. Motion (PANEL 200 / 150 ms, MORPH, SETTLE) is instant for now (see Next): the visual-polish
-   builder is retuning `motion.rs`; the widget will use its tokens.
+4. Motion: the widget and the panel **enter** with the kit's PANEL tokens (200 ms `Soft`,
+   4 px rise / shift; reduced motion: none) but **without the fade**, and they **leave at once**:
+   iced 0.14's CPU renderer has no group opacity (`ponytail:` in `current.rs`). Pill ↔ card
+   size change and MORPH / SETTLE are instant.
+5. Over the library grid the widget has the **flat translucent face**, not glass: glass needs what
+   lies behind registered as a backdrop, and iced does not hand its own drawn scene back. Glass
+   applies over the film (the Player's surface) as before.
+6. The panel is 340 wide (the board) while the Viewer's info panel is 380 (`slide_over::WIDTH`).
+7. The film's controls card keeps the Player's transport order (prev · −10 · play · +10 · next ·
+   title) and adds **Up next · ⌄ · ×** after full screen; the narrow card adds × after `⋯`.
+   The board's "time · chapter" line is the scrubber's own times (chapters: Player out of scope).
+8. A film's card byline reads "Media" (no resolution yet: `Videos · 2160p` needs the library's
+   video facts in the Player).
+9. The Music page keeps today's Now playing (owner question 2 below); the pill hides there so only
+   one transport is on screen, and a song expands to the full-window view.
+10. A restored queue that × did not stop shows the pill paused at start (owner question 1).
 
-## Status (2026-12-07, paused at the lead's request; resumes after 15:00 +03:00)
+## AC → tests
 
-**Done (builds; `cargo test -p lucidra-app --lib`, `-p lucidra-kit` green; clippy clean on
-app / kit / core):**
-- kit `float_player` (pill + picture card on `chrome::surface`), gallery sheet + goldens;
-  `info_panel::over_media_with` (tabs header) for the panel.
-- settings `[player] corner / panel / stopped`.
-- app `current.rs` (item, drag + snap, toast, song-chrome clock) with tests AC-FP-4/5/8;
-  `State::{current_item, expanded, float_shown, clearance}`; × / Resume / one-media rules;
-  key routing (K/J/L, Ctrl+Shift+P, Esc order, Back collapses); video `mini` (collapse / expand,
-  Esc collapses instead of closing, `open_at` for Resume).
-- view: the floating layer replaces the docked bar in the content card; Timeline / Folders bottom
-  padding; the Resume toast.
-- updated tests for the new Esc / image-over-film behaviour.
+| AC | Tests |
+|---|---|
+| AC-FP-1 | `tests/library.rs` `ac_fp_1_one_media_at_a_time`; `app::tests::breaker3_*` (music closes a film; an image collapses it) |
+| AC-FP-2 | goldens `library-fp-pill-*`, `shell-fp-pill-page-*`, kit `float_player-*`; `ac_fp_2_and_4_nothing_shown_then_stop_and_resume` (empty: nothing shown) |
+| AC-FP-3 | golden `library-fp-card-*`; `ac_fp_6_pages_get_bottom_padding_while_it_shows` (card / expand); `video::tests::ac_video_11_esc_order…` (Esc collapses, keeps playing) |
+| AC-FP-4 | `current::tests::ac_fp_4_the_resume_toast_goes_after_four_seconds`, `ac_fp_2_and_4_…`, golden `library-fp-stopped-*` |
+| AC-FP-5 | `current::tests::ac_fp_5_*` (snap, click vs drag), `tests/library.rs` `ac_fp_5_drag_between_the_bottom_corners` |
+| AC-FP-6 | `float_player::tests::ac_fp_6_clearance_is_the_height_plus_32`, `ac_fp_6_pages_get_bottom_padding_while_it_shows` |
+| AC-FP-7 | goldens `shell-fp-song-*`, `shell-now-playing-missing-*` (the error on the song view); `ac_fp_1_…` (a film opens expanded) |
+| AC-FP-8 | goldens `shell-fp-song-panel-*`, `player-fp-film-panel-*`; `current::tests::ac_fp_8_the_song_chrome_hides_like_the_viewers` |
+| AC-FP-9 | `tests/shell.rs` `ac_fp_9_song_view_keys_and_esc_order`; `video::tests::ac_video_11_*`, `breaker1_*`, `review_esc_and_enter_*`; `app::tests::the_shell_keys_map_to_their_messages` |
+| AC-FP-10 | `float_player::tests::ac_fp_10_the_end_corner_mirrors_in_rtl`; every golden in Daylight + Sapphire × LTR + RTL |
+| AC-FP-11 | `app::tests::ac_fp_11_an_idle_pill_needs_no_timer`, `current::tests::ac_fp_11_the_entrance_moves_four_px_and_stops`; `tests/float_player_perf.rs` (numbers in `docs/perf.md`) |
 
-**Next:**
-1. The song's full-window stage (`view/player.rs`): art, title, floating song controls card,
-   auto-hide; until then a song expands to the Music page's Now playing (`ponytail:` in `app.rs`).
-2. The Up next / Info panel on both expanded views (+ Up next, ⌄, × in the film's controls card,
-   menu offsets, title room); re-add its strings (removed while unused: the i18n test).
-3. App goldens: `shell-dock` → pill over Timeline, video card, expanded views with the panel
-   (Daylight + Sapphire, LTR + RTL); remove / update AC-AUDIO-6/7 goldens in `audio-player.md`.
-4. Tests per AC with ids for AC-FP-1/2/3/6/7/9/10 (state-level, in `app.rs` / `tests/shell.rs`).
-5. Motion with the kit tokens; perf on lavapipe into `docs/perf.md`; `docs/STATUS.md`,
-   `docs/NEXT_SESSION.md`, session log; full gate (workspace tests with mpv, MSRV, deny, typos).
+## Status (2026-12-07, end of the build)
 
-**Open questions for the owner:** a restored (not stopped) queue shows the pill paused at start —
-OK, or nothing until play? Music route content now that Now playing moves to the expanded stage
-(placeholder until the music library)?
+**Done:** everything in AC-FP-1…11 within the out-of-scope list and the differences above; the
+merge of the visual polish; goldens regenerated on the merged tree and looked at.
+
+**Next:** review + breaker; CI on all OS; the owner's manual run on a real GPU (drag, glass over
+the film card, idle CPU with the pill, media keys); the OS media session (out of scope 1).
+
+**Open questions for the owner:**
+1. A restored (not stopped) queue shows the pill paused at start: keep, or nothing until play?
+2. The Music page after Now playing moved to the full-window view: keep today's page until the
+   music library, or a placeholder?

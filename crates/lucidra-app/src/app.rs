@@ -1882,6 +1882,25 @@ mod tests {
         is(msg(key(ch("B"), ctrl), Captured), "Some(ToggleSidebar)");
         is(msg(key(ch(","), ctrl), Ignored), "Some(OpenSettings)");
         is(msg(key(ch("k"), ctrl), Ignored), "Some(FocusSearch)");
+        // AC-FP-9: K / J / L and Ctrl+Shift+P (the floating player)
+        let none = keyboard::Modifiers::empty();
+        is(
+            msg(key(ch("k"), none), Ignored),
+            "Some(PlayerKey(PlayPause))",
+        );
+        is(
+            msg(key(ch("j"), none), Ignored),
+            "Some(PlayerKey(SeekBack))",
+        );
+        is(
+            msg(key(ch("l"), none), Ignored),
+            "Some(PlayerKey(SeekForward))",
+        );
+        is(msg(key(ch("k"), none), Captured), "None");
+        is(
+            msg(key(ch("P"), ctrl | keyboard::Modifiers::SHIFT), Ignored),
+            "Some(Current(Toggle))",
+        );
         is(
             msg(key(ch("?"), keyboard::Modifiers::SHIFT), Ignored),
             "Some(ToggleShortcuts)",
