@@ -7,7 +7,7 @@
 //! shown. Ported from the spike (`spikes/mpv-iced/src/video.rs`), SW path only.
 // ponytail: SW frames only; the GPU import (ADR 0012 §5) adds a second source here.
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use iced::wgpu;
 use iced::widget::shader::{self, Viewport};
@@ -18,16 +18,30 @@ use lucidra_player::video::Seen;
 /// The shader pipeline was made: frames are drawn on the GPU (iced's wgpu renderer).
 static GPU: AtomicBool = AtomicBool::new(false);
 
+/// Frames the surface widget was drawn in (on either renderer; saturates). The wgpu renderer
+/// makes the pipeline while presenting the first of them.
+static DRAWS: AtomicU32 = AtomicU32::new(0);
+
 /// The window is drawn by iced's CPU renderer (tiny-skia: `--tiny-skia`, or its automatic
 /// fallback where wgpu finds no adapter, ADR 0001), which cannot run the shader widget: the
-/// Player shows frames as images there (breaker 5). Known for sure with `--tiny-skia`; else
-/// once frames were published and the pipeline was never made.
-pub fn cpu_renderer(frames: Option<&Frames>) -> bool {
+/// Player shows frames as images there (breaker 5). Decided from what drew: the surface was
+/// drawn twice (so a frame was presented) and no pipeline was made. A window that has not drawn
+/// yet (minimised, occluded, throttled) is not taken for the CPU renderer, and the view keeps
+/// the surface in the tree on the CPU path too, so a pipeline made later switches back.
+pub fn cpu_renderer() -> bool {
     static FORCED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let forced = *FORCED.get_or_init(|| {
         std::env::var("ICED_BACKEND").is_ok_and(|b| b.trim().eq_ignore_ascii_case("tiny-skia"))
     });
-    forced || (!GPU.load(Ordering::Relaxed) && frames.is_some_and(|f| f.published() >= 3))
+    decide(
+        forced,
+        GPU.load(Ordering::Relaxed),
+        DRAWS.load(Ordering::Relaxed),
+    )
+}
+
+fn decide(forced: bool, gpu: bool, draws: u32) -> bool {
+    forced || (!gpu && draws >= 2)
 }
 
 /// The shader widget's program: one per drawn Player.
@@ -40,6 +54,7 @@ impl<Message> shader::Program<Message> for Surface {
     type Primitive = Primitive;
 
     fn draw(&self, _: &(), _: mouse::Cursor, _: Rectangle) -> Primitive {
+        let _ = DRAWS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1));
         Primitive {
             frames: Arc::clone(&self.frames),
         }
@@ -322,6 +337,30 @@ impl shader::Primitive for Primitive {
 
 #[cfg(test)]
 mod tests {
+    /// Re-review 4: the CPU renderer is picked only from what drew — never before the window
+    /// drew (minimised, occluded), and a pipeline made later wins (no sticking).
+    #[test]
+    fn rereview4_cpu_renderer_from_what_drew_and_recovers() {
+        use super::decide;
+        assert!(
+            !decide(false, false, 0),
+            "nothing drawn yet: not the CPU renderer"
+        );
+        assert!(
+            !decide(false, false, 1),
+            "the first draw may still be presented on the GPU"
+        );
+        assert!(
+            decide(false, false, 2),
+            "drawn and presented, no pipeline: CPU"
+        );
+        assert!(
+            !decide(false, true, 50),
+            "a pipeline made later switches back"
+        );
+        assert!(decide(true, true, 0), "--tiny-skia");
+    }
+
     #[test]
     fn ac_video_2_the_frame_is_letterboxed_into_the_surface() {
         assert_eq!(super::letterbox((1920, 1080), (1280.0, 720.0)), (1.0, 1.0));

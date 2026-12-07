@@ -51,11 +51,11 @@ pub const SUB_LIFT: f32 = 16.0 + 96.0 + 16.0;
 const SUB_REST: u32 = 100;
 /// A touchpad's scroll this many px is one wheel notch.
 const WHEEL_NOTCH_PX: f32 = 40.0;
+/// The error card's details for a file without a picture (mpv has no message for it).
+pub const NO_PICTURE: &str = "the file has no video track (audio only)";
 /// The CPU renderer's frame rate cap (it copies every frame it shows into an image).
 // ponytail: ~12 fps of copied frames on the CPU renderer (no shader there); a CPU blit widget
 // that draws the frame buffer without a copy would give it full rate.
-/// The error card's details for a file without a picture (mpv has no message for it).
-pub const NO_PICTURE: &str = "the file has no video track (audio only)";
 pub const CPU_FRAME_EVERY: Duration = Duration::from_millis(80);
 
 /// The menus that open upward from the controls card.
@@ -826,23 +826,39 @@ impl Video {
             self.cpu_stale = true;
             return;
         }
-        let Some(f) = frames.take_new(&mut self.cpu_seen) else {
-            return;
+        let (width, height, buf) = {
+            let Some(f) = frames.take_new(&mut self.cpu_seen) else {
+                return;
+            };
+            // the last image's bytes back, when nothing else holds them (no allocation per frame)
+            let reused = match self.cpu_frame.take() {
+                Some(Handle::Rgba { pixels, .. }) => pixels.try_into_mut().ok(),
+                _ => None,
+            };
+            if f.width == 0 || f.height == 0 {
+                self.cpu_at = Some(now);
+                self.cpu_stale = false;
+                return;
+            }
+            let mut buf =
+                reused.unwrap_or_else(|| iced::advanced::graphics::core::Bytes::new().into());
+            // (under the front lock: one copy of the rows, nothing else)
+            let (w, h) = (f.width as usize, f.height as usize);
+            buf.clear();
+            buf.reserve(w * h * 4);
+            for row in f.data.chunks(f.stride).take(h) {
+                buf.extend_from_slice(&row[..w * 4]);
+            }
+            (f.width, f.height, buf)
         };
+        let mut buf = buf;
         self.cpu_at = Some(now);
         self.cpu_stale = false;
-        if f.width == 0 || f.height == 0 {
-            self.cpu_frame = None;
-            return;
+        // rgb0: the fourth byte is undefined; opaque
+        for px in buf.as_chunks_mut::<4>().0 {
+            px[3] = 255;
         }
-        let (w, h) = (f.width as usize, f.height as usize);
-        let mut rgba = Vec::with_capacity(w * h * 4);
-        for row in f.data.chunks(f.stride).take(h) {
-            for px in row[..w * 4].as_chunks::<4>().0 {
-                rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
-            }
-        }
-        self.cpu_frame = Some(Handle::from_rgba(f.width, f.height, rgba));
+        self.cpu_frame = Some(Handle::from_rgba(width, height, buf.freeze()));
     }
 
     /// A subtitle file (dropped, or picked with Load file…) is added and selected; before the
@@ -924,7 +940,7 @@ impl Video {
             // (a new frame: iced draws after this message; the surface uploads it — or, on the
             // CPU renderer, which has no shader, it becomes an image here)
             VideoEvent::Frame => {
-                if crate::view::surface::cpu_renderer(self.frames.as_deref()) {
+                if crate::view::surface::cpu_renderer() {
                     self.cpu_frame(false);
                 }
             }
@@ -2133,5 +2149,17 @@ pub mod tests {
             panic!()
         };
         assert_eq!(pixels[0], 9, "the skipped frame shows once paused");
+        // re-review 7: the next image reuses those bytes (nothing else holds them)
+        let before = pixels.as_ptr();
+        drop(pixels);
+        back.reserve(2, 2);
+        back.data.fill(5);
+        f.frames.publish(&mut back);
+        v.cpu_frame(true);
+        let Some(Handle::Rgba { pixels, .. }) = v.cpu_frame.as_ref() else {
+            panic!()
+        };
+        assert_eq!(pixels[0], 5);
+        assert_eq!(pixels.as_ptr(), before, "no allocation per frame");
     }
 }

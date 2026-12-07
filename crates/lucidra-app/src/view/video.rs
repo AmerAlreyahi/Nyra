@@ -55,15 +55,24 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let v = &state.video;
     let window = state.window_size;
     let chrome = v.chrome || v.failure.is_some();
-    let cpu = super::surface::cpu_renderer(v.frames.as_deref());
+    let cpu = super::surface::cpu_renderer();
     let picture: Element<'a, Message> = match (&v.still, &v.frames) {
         // goldens: the still, letterboxed like the surface
         (Some(handle), _) => media::contain(handle.clone()),
-        // the CPU renderer has no shader: the newest frame as an image (breaker 5)
-        (None, Some(_)) if cpu && v.failure.is_none() => match &v.cpu_frame {
-            Some(handle) => media::contain(handle.clone()),
-            None => Space::new().into(),
-        },
+        // the CPU renderer has no shader: the newest frame as an image (breaker 5); the surface
+        // stays under it (it draws nothing there, but a GPU that shows up later is noticed)
+        (None, Some(frames)) if cpu && v.failure.is_none() => stack![
+            shader(Surface {
+                frames: frames.clone(),
+            })
+            .width(Fill)
+            .height(Fill),
+            match &v.cpu_frame {
+                Some(handle) => media::contain(handle.clone()),
+                None => Space::new().into(),
+            }
+        ]
+        .into(),
         (None, Some(frames)) if v.failure.is_none() => shader(Surface {
             frames: frames.clone(),
         })
