@@ -147,9 +147,11 @@ fn ac_chrome_glass_on_the_gpu() {
         s.settings.appearance.reduce_transparency = false;
         let (_, _, glassy, _) = draw(&mut r, &s, 1.0);
         let drawn = STATS.draws.load(Ordering::Relaxed) - draws;
-        // back, title, captions, previous, next, the toolbar
+        // back, title, captions, previous, next, the toolbar (macOS: the window buttons are the
+        // system's traffic lights, so no captions surface; CI run 47784635437)
+        let surfaces = if cfg!(target_os = "macos") { 5 } else { 6 };
         assert!(
-            drawn >= 6,
+            drawn >= surfaces,
             "AC-CHROME-2: every chrome surface is glass ({drawn})"
         );
         assert_eq!(
