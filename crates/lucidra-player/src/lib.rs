@@ -23,3 +23,16 @@ pub fn trim_heap() {
         libc::malloc_trim(0);
     }
 }
+
+/// glibc's malloc arenas for the whole process (call once from `main`, before any thread):
+/// glibc makes up to 8 per core, one per thread that allocates at once, and mpv's and FFmpeg's
+/// many threads each leave one holding freed pages after a video closes. Four keep that
+/// retention flat (docs/perf.md "Memory after close": 50 open / close cycles, 273 → 80 MB) with
+/// no measured cost (4K HEVC decode CPU and a 24 MP photo decode unchanged). A no-op elsewhere.
+pub fn limit_heap_arenas() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: called from `main` before other threads exist; mallopt only sets a tunable.
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 4);
+    }
+}

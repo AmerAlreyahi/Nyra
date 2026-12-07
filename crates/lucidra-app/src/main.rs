@@ -35,6 +35,8 @@ fn main() -> ExitCode {
     let started = Instant::now();
     // mpv needs the C numeric locale; set once, before any thread exists
     lucidra_player::mpv::use_c_numeric_locale();
+    // (before any thread too: mpv's threads otherwise leave many arenas of freed pages)
+    lucidra_player::limit_heap_arenas();
     #[cfg(all(windows, not(debug_assertions)))]
     lucidra_platform::console::attach_parent();
     let mut options = Options::default();
