@@ -134,14 +134,15 @@ pub fn resolve(mode: Mode, dark: &str, light: &str, os_dark: bool) -> &'static T
         .unwrap_or(fallback)
 }
 
-/// Lucidra's accent, Iris (owner pick, `design/brand/README.md` option A): ONE token per theme
-/// kind, so a later change of accent is a change here. Daylight's (light) and Sapphire's (dark)
-/// accent, `accent_soft` and light `card_ring` are all derived from these.
+/// Daylight's and Sapphire's accent: OpenCircle's own blues again (owner, 2026-12-07: Iris dropped;
+/// the values before commit a3d5f6f). ONE token per theme kind, so a later change of accent is a
+/// change here: Daylight's (light) and Sapphire's (dark) accent, `accent_soft` and light
+/// `card_ring` are all derived from these, as OpenCircle derived them (12 % / 18 % / 18 %).
 pub mod accent {
-    /// Daylight: `#6a3fe0` (white text on it: 6.2:1).
-    pub const LIGHT: (u8, u8, u8) = (0x6a, 0x3f, 0xe0);
-    /// Sapphire: `#b197ff` (`ON_ACCENT` text on it: 8.4:1).
-    pub const DARK: (u8, u8, u8) = (0xb1, 0x97, 0xff);
+    /// Daylight: `#2563eb` (white text on it: 5.2:1; on the white card: 5.2:1).
+    pub const LIGHT: (u8, u8, u8) = (0x25, 0x63, 0xeb);
+    /// Sapphire: `#38bdf8` (`ON_ACCENT` text on it: 9.4:1; on the `widget` card: 7.6:1).
+    pub const DARK: (u8, u8, u8) = (0x38, 0xbd, 0xf8);
     /// `accent_soft`'s alpha on a light and a dark theme, and a light theme's card ring.
     pub const SOFT_LIGHT: f32 = 0.12;
     pub const SOFT_DARK: f32 = 0.18;
