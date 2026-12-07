@@ -42,3 +42,14 @@ findings). Map of every finding → fix → test: `docs/reviews/2026-12-07-video
 - Owner decisions: the new spec differences 17–22 (scrolling menus, CPU renderer at ~12 fps,
   Retry stays Quiet, wheel direction / touchpad, mixed pick opens the film alone, subtitle cap);
   `.ts` stays registered for Open with (a TypeScript file shows the error card).
+
+## Later: CI run 47751235594 red, re-review
+- Pushed by the lead as `622fa62`; red on Windows (`unused_mut` in `tests/video.rs` stopped the
+  Windows video tests compiling) and macOS (`Subs/` listed twice on APFS; non-UTF-8 test).
+- Fixed with the re-review findings in `70fe562` (subtitle folders read once, any-case names,
+  hook guard + checked `hook_add`, re-render after unseen frames, 192-byte TS packets, breaker8
+  through `VideoMpv::new`) and `4e54a5b` (CPU renderer from what drew, recovers; CPU frame bytes
+  reused, short lock). Map in the review doc's "Re-review" section.
+- Lesson: run clippy for `x86_64-pc-windows-msvc` and `aarch64-apple-darwin` on the crates that
+  type-check cross before reporting; a test that writes non-UTF-8 names cannot run on APFS; on
+  case-insensitive file systems never read `Subs` and `subs` as two folders.

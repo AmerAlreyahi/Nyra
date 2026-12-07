@@ -3,7 +3,19 @@
 _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it first). Last session logs:
 `docs/sessions/2026-12-06-*.md`._
 
-## State at the end of 2026-12-07, later (video player review + breaker fixes, builder; NOT pushed)
+## State at the end of 2026-12-07, latest (video player re-review fixes, builder)
+- The review + breaker fixes were pushed (`622fa62`); **CI run 47751235594 is red** on Windows
+  (compile error in `tests/video.rs`, `unused_mut`) and macOS (each `Subs/` subtitle listed twice
+  on APFS; a non-UTF-8 test APFS refuses). Fixed with the re-review findings in `70fe562` and
+  `4e54a5b` (map: `docs/reviews/2026-12-07-video-player.md` "Re-review"). **Not pushed**; not done
+  until CI is green on all OS.
+- Gate green locally (Linux: fmt, clippy, tests with `LUCIDRA_REQUIRE_MPV=1`, MSRV, deny, typos);
+  clippy for the Windows and macOS targets on player, kit, platform, core (media / app need the
+  targets' C toolchains).
+- Next: the lead pushes; watch the Windows video tests (first time they compile there, incl.
+  `breaker11_*` and `breaker8_a_new_engine_waits_for_a_closing_one`) and the macOS gate.
+
+## State at the end of 2026-12-07, later (video player review + breaker fixes, builder; pushed later as 622fa62)
 - Done: every reviewer and breaker finding fixed with a test named after it
   (`docs/reviews/2026-12-07-video-player.md`; session log
   `docs/sessions/2026-12-07-video-player-fixes.md`). Gate green locally (fmt, clippy, tests with

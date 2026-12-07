@@ -68,8 +68,8 @@ shows the speed (`1.25×`).
 **AC-VIDEO-7 Tracks and subtitles.** The audio-track button (A) opens a menu of the file's audio
 tracks (title / language, channels; the current one checked); the CC button (C) opens the subtitle
 menu (Off, every track, Load file…); V cycles the subtitle tracks (with Off). Given `film.mkv`,
-subtitle files named `film.srt` or `film.*.srt|ass|ssa|vtt|sub|sup|idx` beside it or in its `Subs/`
-(or `subs/`) folder load by themselves, and only those: found in mpv's `on_load` hook on the
+subtitle files named `film.srt` or `film.*.srt|ass|ssa|vtt|sub|sup|idx` (the name in any case) beside it or in its `Subs/`
+(any case) folder load by themselves, and only those: found in mpv's `on_load` hook on the
 engine's event thread (regular files; text ones up to 16 MB, picture ones up to 256 MB; sorted by
 name, at most 32), so a folder of a thousand never holds the first frame back. A subtitle file
 dropped on the Player (or picked with Load file…) is added and selected (dropped while the film
@@ -187,7 +187,11 @@ the shortcut sheet match. Every difference, with its reason (the owner approves 
 18. **CPU renderer** (`--tiny-skia`, or iced's automatic fallback without a GPU adapter, ADR 0001):
     the shader surface cannot run there, so the newest frame is copied into an image at most every
     80 ms (about 12 frames a second; ponytail until a CPU blit widget draws the buffer without a
-    copy). The design assumes the GPU path.
+    copy). That copy runs on the UI thread (one row copy under the frame lock, the alpha set
+    after, the image's bytes reused): an exception to AGENTS.md "nothing on the UI thread but
+    layout and drawing", limited to the CPU renderer, which draws the whole window on the CPU
+    anyway. The renderer is told from what drew (the surface drawn and no shader pipeline made),
+    so a GPU window that has not drawn yet is never taken for it. The design assumes the GPU path.
 19. **Error card, no accent action**: the design's accent button is "Open with system player"
     (out of scope 7); Retry stays Quiet as drawn. An audio-only file and a refused file (folder,
     pipe, a `.ts` that is not an MPEG transport stream) use the generic hint with their reason

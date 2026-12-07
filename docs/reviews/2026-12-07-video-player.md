@@ -63,3 +63,22 @@ self-test) · `4438ee9` packaging · `f7d7140` malloc arenas · the next commit:
 | Error card has no primary action | Listed as a difference (Retry stays Quiet as in the design; its accent action was "Open with system player", out of scope 7) | spec difference 8 |
 | ADR 0012 TooOld vs whole-library load; `free_node_contents` unused | The render API, hooks and `mpv_set_property` are optional (`Lib::video`): missing → video says `TooOld`, music still plays; `free_node_contents` dropped; ADR amended | code; ADR 0012 "Amendments" |
 | Test gaps | `hwdec_value` (`ac_video_12_hwdec_maps_to_copy_back_or_off`), no video default in Inno (`ac_video_1_inno_setup_never_makes_lucidra_a_video_default`), hold released on end / error / close | as named |
+
+## Re-review and CI run 47751235594 (pushed `622fa62`; red on Windows and macOS)
+
+Fixed in `70fe562` (engine, tests) and `4e54a5b` (app). Clippy now also runs locally for
+`--target x86_64-pc-windows-msvc` and `aarch64-apple-darwin` on the crates that type-check
+cross (player, kit, platform, core; media / app need the target's C toolchain for libjpeg-turbo).
+
+| Finding | Fix | Test |
+|---|---|---|
+| HIGH: on a case-insensitive FS each subtitle in `Subs/` was listed twice (`Subs` and `subs` both read; macOS gate) | The film's folder is read once; its `Subs` folders come from that listing in any case (`subs`, `SUBS`); the film's name matches in any case, as `sub-auto` did | `mpv::video::tests::rereview1_subtitle_folders_and_names_match_in_any_case_and_once` (fails before: `SUBS/` and `Film.en.srt` not found) |
+| HIGH: the non-UTF-8 subtitle test fails on APFS (os error 92) | `#[cfg(all(unix, not(target_os = "macos")))]` | — |
+| HIGH: `let mut refused` pushed only under `cfg(unix)` → `unused_mut` broke the Windows build of `tests/video.rs`, hiding every Windows video test (breaker11 included) | The FIFO is an `Option` chained onto the list; no `mut` | `cargo clippy --target x86_64-pc-windows-msvc -p lucidra-player --all-targets -D warnings` clean |
+| MEDIUM: `cpu_renderer` took a GPU machine whose window had not drawn for the CPU renderer, for good | Decided from what drew: the shader widget drawn twice (a frame presented) and no pipeline made; the surface stays under the image on the CPU path, so a pipeline made later switches back | `view::surface::tests::rereview4_cpu_renderer_from_what_drew_and_recovers` |
+| LOW: after 2 × 2 renders (minimised) a paused frame was never re-rendered | `Frames::mark_unseen`; the first take signals `resized` | `video::tests::rereview5_the_first_take_after_unseen_renders_re_renders` |
+| LOW: `hook_continue` not panic-safe; `hook_add` unchecked | A `Continue` guard continues the hook in its `Drop`; `hook_add` is checked before the render context exists, a failure refuses the engine (`Error::Init("on_load hook: …")`) | code (an mpv refusing a hook cannot be produced in a test) |
+| LOW: `cpu_frame` allocated per copy and converted under the front lock | The last image's bytes are reused when nothing else holds them (`Bytes::try_into_mut`); only the row copy is under the lock; the remaining UI-thread copy is spec difference 18 | `breaker5_frames_become_images_on_the_cpu_renderer` (same buffer pointer on the next frame) |
+| LOW: `.ts` with 192-byte packets refused | 188 or 192 bytes between sync bytes | `mpv::video::tests::rereview8_transport_streams_with_188_and_192_byte_packets` |
+| Nit: doc comments on the wrong items (`NO_PICTURE`, `CPU_FRAME_EVERY`) | Moved | — |
+| Nit: breaker8 tested only `Live`, not `VideoMpv::new` | Added a real-engine test: with two engines alive a third waits, and is made once one is freed | `tests/video.rs::breaker8_a_new_engine_waits_for_a_closing_one` |
