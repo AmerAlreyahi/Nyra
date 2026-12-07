@@ -374,4 +374,10 @@ pub static EN: Strings = Strings {
     fp_stop: "Stop",
     fp_stopped: "Stopped “{}” at {}",
     fp_resume: "Resume",
+    fp_collapse: "Collapse player",
+    fp_info: "Info",
+    fp_file: "File",
+    fp_folder: "Folder",
+    fp_length: "Length",
+    fp_format: "Format",
 };

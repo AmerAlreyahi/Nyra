@@ -504,6 +504,8 @@ impl State {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let grid_before = self.shown_grid();
+        let float_before = self.float_shown().is_some();
+        let panel_before = self.settings.player.panel && self.expanded();
         let task = self.step(message);
         // a library grid that comes back (the Viewer or the Player closed, another page left)
         // is a new scroll area: the Timeline is put back where it was (AC-LIB-12), a folder's
@@ -530,6 +532,8 @@ impl State {
         };
         // a dialog over the Player keeps its chrome (AC-VIDEO-3)
         self.video.set_dialog(self.modal != Modal::None);
+        // the open Up next panel keeps the film's chrome (AC-FP-8)
+        self.video.panel = self.settings.player.panel;
         // the Viewer opened over the song stage: the newest wins, the stage collapses (the
         // floating player hides under the Viewer and the music plays on, §3.7)
         if self.viewer.shown || self.current_item() != Some(Item::Song) {
@@ -542,8 +546,25 @@ impl State {
             && self.focused
             && !self.viewer.shown;
         self.player.want_position(seen);
+        // the widget's and the panel's entrances (PANEL, AC-FP-11)
+        let widget_in = !float_before && self.float_shown().is_some();
+        let panel_in = !panel_before && self.settings.player.panel && self.expanded();
+        if widget_in || panel_in {
+            self.current.enter(widget_in, panel_in, Instant::now());
+        }
         self.apply();
         self.want_thumbs();
+        // the waveform, only while the Music page's Now playing is on screen (lazily, current +
+        // next track)
+        if self.route() == Route::Music
+            && self.modal == Modal::None
+            && self.current_item() == Some(Item::Song)
+            && !self.expanded()
+            && !self.viewer.shown
+        {
+            let waves = self.player.ask_waves().map(Message::Player);
+            return Task::batch([task, waves]);
+        }
         task
     }
 
@@ -573,7 +594,8 @@ impl State {
     /// the library on screen (not under the Viewer).
     pub fn float_shown(&self) -> Option<Item> {
         let item = self.current_item()?;
-        // ponytail: the Music page is the song's expanded view until the stage lands
+        // (the Music page is still Now playing with its own transport until the music library
+        // replaces it: one transport on screen, the pill hides there; owner question open)
         let song_page = item == Item::Song && self.route() == Route::Music;
         (!self.expanded() && !self.viewer.shown && !song_page).then_some(item)
     }
@@ -669,6 +691,7 @@ impl State {
             }
             current::Msg::Moved(at) => self.current.moved(at, now),
             current::Msg::Over(over) => self.current.over = over,
+            current::Msg::Frame(at) => self.current.frame(at),
         }
         Task::none()
     }
@@ -687,13 +710,7 @@ impl State {
     fn expand(&mut self, now: Instant) -> Task<Message> {
         self.current.drag = None;
         match self.current_item() {
-            // ponytail: the song's full-window stage (owner change 2026-12-07) is not built yet;
-            // until it is, a song expands to the Music page's Now playing (one transport: the
-            // pill hides there). Replace with `self.current.expand(now)` with the stage.
-            Some(Item::Song) => {
-                let _ = now;
-                self.go(Route::Music);
-            }
+            Some(Item::Song) => self.current.expand(now),
             Some(Item::Video) => return self.video_msg(video::Msg::Expand),
             None => {}
         }
@@ -743,10 +760,8 @@ impl State {
             None => return Task::none(),
         };
         let time = lucidra_kit::scrubber::timecode(at as f32, at as f32);
-        let label = s
-            .fp_stopped
-            .replacen("{}", &title, 1)
-            .replacen("{}", &time, 1);
+        let words = s.fp_stopped;
+        let label = words.replacen("{}", &title, 1).replacen("{}", &time, 1);
         self.current.toast = Some(current::Toast {
             label,
             what,
@@ -905,9 +920,8 @@ impl State {
         }
         // an error must be seen: the song stage shows its card (songs stay in the pill
         // otherwise, AC-FP-7)
-        // ponytail: the Music page shows it until the song stage lands
         if fx.go_music && self.player.failure.is_some() && !self.video.shown {
-            self.go(Route::Music);
+            self.current.expand(Instant::now());
         }
         task.map(Message::Player)
     }
@@ -1473,6 +1487,11 @@ impl State {
         }
         // (the current media's beat: only while the Resume toast counts down or the song
         // stage's chrome may hide; nothing while idle, AC-FP-11)
+        if self.current.moving() {
+            subs.push(
+                lucidra_kit::motion::frames().map(|t| Message::Current(current::Msg::Frame(t))),
+            );
+        }
         if self.current.needs_beat(self.song_may_hide()) {
             subs.push(
                 lucidra_kit::motion::beats().map(|t| Message::Current(current::Msg::Beat(t))),
@@ -2100,6 +2119,20 @@ mod tests {
         assert_eq!(s.last_bar_press, None, "the second one maximises");
         let _ = s.chrome(drag, t + Duration::from_millis(500));
         assert!(s.last_bar_press.is_some(), "a third one drags again");
+    }
+
+    /// AC-FP-11: a paused pill on screen asks for no timer and no frames (idle CPU ~0 %).
+    #[test]
+    fn ac_fp_11_an_idle_pill_needs_no_timer() {
+        let mut s = State::new(Settings::default());
+        s.player.queue.add([player::Track::new("/m/a.flac".into())]);
+        s.player.queue.play(0);
+        let later = Instant::now() + Duration::from_secs(1);
+        let _ = s.update(Message::Current(current::Msg::Frame(later)));
+        assert!(s.float_shown().is_some());
+        assert!(!s.current.moving(), "no frames");
+        assert!(!s.current.needs_beat(s.song_may_hide()), "no beat");
+        assert!(!s.video.needs_beat());
     }
 
     #[test]

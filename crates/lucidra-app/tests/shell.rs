@@ -400,13 +400,73 @@ fn ac_audio_6_now_playing_empty() {
     });
 }
 
-/// AC-AUDIO-7: the bar docked under another page (`LibraryMusic.dc.html`).
+/// AC-AUDIO-7, superseded by AC-FP-2: under another page the song is the floating pill, not a
+/// docked bar (`NowPlayingStudy.dc.html` frame 2).
 #[test]
-fn ac_audio_7_docked_bar() {
-    check("dock", &[1.0], |s| {
+fn ac_audio_7_ac_fp_2_pill_on_a_page() {
+    check("fp-pill-page", &[1.0], |s| {
         let _ = s.update(Message::Go(Route::Videos));
         playing(s);
+        settle(s);
     });
+}
+
+/// AC-FP-7: the song's expanded view — the whole window like the Viewer: the art on the stage,
+/// the top bar and the floating song controls card (owner change 2026-12-07; rev 4 frame 5).
+#[test]
+fn ac_fp_7_song_view() {
+    use lucidra_app::current::Msg as C;
+    use lucidra_kit::float_player::Press;
+    check("fp-song", &[1.0], |s| {
+        let _ = s.update(Message::Go(Route::Videos));
+        playing(s);
+        let _ = s.update(Message::Current(C::Press(Press::Expand)));
+        settle(s);
+    });
+}
+
+/// AC-FP-8: the floating Up next / Info panel on the song's view (end side; left in RTL; the
+/// controls card stops 16 px before it; rev 4 frame 7).
+#[test]
+fn ac_fp_8_song_view_with_the_panel() {
+    use lucidra_app::current::Msg as C;
+    use lucidra_kit::float_player::Press;
+    check("fp-song-panel", &[1.0], |s| {
+        let _ = s.update(Message::Go(Route::Videos));
+        playing(s);
+        let _ = s.update(Message::Current(C::Press(Press::Expand)));
+        let _ = s.update(Message::Current(C::Panel));
+        settle(s);
+    });
+}
+
+/// AC-FP-7 / -9 / -10: the song view opens from the pill, Ctrl+Shift+P and Esc close it (the
+/// panel first), the keys act while it shows; the panel's state is remembered.
+#[test]
+fn ac_fp_9_song_view_keys_and_esc_order() {
+    use lucidra_app::current::Msg as C;
+    let mut s = State::new(Settings::default());
+    let _ = s.update(Message::Go(Route::Videos));
+    playing(&mut s);
+    assert!(s.float_shown().is_some() && !s.expanded());
+    let _ = s.update(Message::Current(C::Toggle));
+    assert!(
+        s.song_expanded() && s.float_shown().is_none(),
+        "one transport on screen"
+    );
+    let _ = s.update(Message::Current(C::Panel));
+    assert!(s.settings.player.panel);
+    let _ = s.update(Message::Escape);
+    assert!(
+        s.song_expanded() && !s.settings.player.panel,
+        "Esc closes the panel first"
+    );
+    let _ = s.update(Message::Escape);
+    assert!(!s.expanded() && s.float_shown().is_some(), "then the view");
+    // Back collapses too
+    let _ = s.update(Message::Current(C::Toggle));
+    let _ = s.update(Message::Back);
+    assert!(!s.expanded());
 }
 
 /// AC-AUDIO-8: Settings › Player.
@@ -464,4 +524,12 @@ fn ac_polish_9_one_dim_for_every_dialog_and_theme() {
         );
     }
     themes::set(&themes::SAPPHIRE);
+}
+
+/// The entrances (PANEL, 200 ms) run to their end, as the first frames after them draw.
+fn settle(s: &mut State) {
+    let later = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    let _ = s.update(lucidra_app::app::Message::Current(
+        lucidra_app::current::Msg::Frame(later),
+    ));
 }

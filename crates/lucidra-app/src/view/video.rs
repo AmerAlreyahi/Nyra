@@ -7,7 +7,7 @@
 //! the error card and the Player's shortcut sheet. The chrome is dark in both themes (design spec
 //! §9.4). Pure: a function of `State`.
 use iced::widget::{Space, column, container, mouse_area, shader, stack};
-use iced::{Center, Element, Fill, Length, Padding, Size, mouse};
+use iced::{Center, Element, Fill, Length, Padding, mouse};
 use lucidra_kit::error_card::{ErrorCard, Words, error_card};
 use lucidra_kit::floating_toolbar::{self as ft, Action};
 use lucidra_kit::header::{Caption, Event as Chrome};
@@ -30,9 +30,9 @@ const CARD_SIDE: f32 = 24.0;
 /// From the window's bottom edge: the chrome's one inset (`viewer::EDGE`, 2026-12-07).
 const EDGE: f32 = lucidra_kit::tokens::viewer::EDGE;
 /// Card padding [top, side, bottom] and its rows (32 scrubber, 56 transport): 96 tall.
-const PAD: [f32; 3] = [8.0, 16.0, 0.0];
-const TRANSPORT_H: f32 = 56.0;
-const CARD_H: f32 = 96.0;
+pub(super) const PAD: [f32; 3] = [8.0, 16.0, 0.0];
+pub(super) const TRANSPORT_H: f32 = 56.0;
+pub(super) const CARD_H: f32 = 96.0;
 /// Room a menu leaves over itself: the top bar and a gap (design `player`).
 const TOP_ROOM: f32 = lucidra_kit::tokens::viewer::TOP_BAR + MENU_GAP;
 /// Between the buttons of a cluster.
@@ -54,7 +54,6 @@ fn vm(m: Msg) -> Message {
 /// The whole Player window.
 pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let v = &state.video;
-    let window = state.window_size;
     let chrome = v.chrome || v.failure.is_some();
     let cpu = super::surface::cpu_renderer();
     let picture: Element<'a, Message> = match (&v.still, &v.frames) {
@@ -97,12 +96,16 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let mut layers = stack![
         media::scrims(stage, true, true),
         container(top_bar(state, s)).align_top(Fill),
-        bottom(window, card(v, state, s)),
+        bottom_of(state, card(v, state, s)),
     ]
     .width(Fill)
     .height(Fill);
+    // the Up next / Info panel floats over the picture at the end side (AC-FP-8)
+    if state.settings.player.panel {
+        layers = layers.push(media::chrome_dark(|| super::current::panel_layer(state, s)));
+    }
     if let Some(menu) = v.menu {
-        layers = layers.push(menu_layer(menu, v, window, s));
+        layers = layers.push(menu_layer(menu, v, state, s));
     }
     if let Some(card) = v.failure.as_ref().map(|f| error(f, v, s)) {
         layers = layers.push(container(card).center(Fill));
@@ -122,11 +125,12 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         if cfg!(target_os = "macos") {
             start.push(Space::new().width(super::TRAFFIC_LIGHTS_W - 12.0).into());
         }
+        // (back collapses the film into the floating player's card, AC-FP-9; × stops it)
         start.push(ft::glass(Action::new(
             Icon::Back.directed(),
-            s.back,
+            s.fp_collapse,
             "Esc",
-            Some(vm(Msg::Close)),
+            Some(vm(Msg::Collapse)),
         )));
         let end: Vec<Element<'a, Message>> = match cfg!(target_os = "macos") {
             true => Vec::new(),
@@ -229,12 +233,21 @@ fn end_cluster<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<
     .spacing(GAP)
     .align_y(Center)
     .into();
+    let stop = ft::bare(Action::new(
+        Icon::Close,
+        s.fp_stop,
+        "",
+        Some(Message::Current(crate::current::Msg::Press(
+            lucidra_kit::float_player::Press::Stop,
+        ))),
+    ));
     if v.narrow() {
         return dir::row(vec![
             volume,
             ft::action(
                 act(Icon::More, s.w_more, "", Some(Msg::Menu(Menu::More))).chosen(open(Menu::More)),
             ),
+            stop,
         ])
         .spacing(GAP)
         .align_y(Center)
@@ -273,6 +286,23 @@ fn end_cluster<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<
         // (the mini player is a later PR: dimmed)
         ft::action(act(Icon::PictureInPicture, s.p_pip, "P", None)),
         ft::action(act(full.0, full.1, "F", Some(Msg::Fullscreen))),
+        // rev 4 §3.2: Up next (the panel), ⌄ collapse, × stop
+        ft::action(
+            Action::new(
+                Icon::ListVideo,
+                s.up_next,
+                "",
+                Some(Message::Current(crate::current::Msg::Panel)),
+            )
+            .on(state.settings.player.panel),
+        ),
+        ft::action(act(
+            Icon::ChevronDown,
+            s.fp_collapse,
+            "Ctrl+Shift+P",
+            Some(Msg::Collapse),
+        )),
+        stop,
     ])
     .spacing(GAP)
     .align_y(Center)
@@ -306,14 +336,14 @@ fn scrubber<'a>(v: &Video) -> Scrubber<'a, Message> {
 
 /// The controls card (a floating card over media, `card_edge`, radius 18), dark in both themes.
 fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    let window_w = state.window_size.width;
+    let card_w = geometry(state).0;
     let card = media::chrome_dark(move || {
         let role = Role::ROW_TITLE;
         let line = text::cut(
             &v.title(),
             text::size(role),
             text::font(role),
-            title_room(window_w, v.narrow()),
+            title_room(card_w, v.narrow()),
         );
         let title = text::text(role, line).color(c().text);
         let row = dir::row(vec![
@@ -349,28 +379,50 @@ fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, 
 }
 
 /// The title's room in the transport row: the card's inside less both clusters and their gaps.
-fn title_room(window_w: f32, narrow: bool) -> f32 {
-    let inner = card_w(window_w) - 2.0 * PAD[1];
+fn title_room(card_w: f32, narrow: bool) -> f32 {
+    let inner = card_w - 2.0 * PAD[1];
     let transport = 4.0 * size::ICON_BUTTON + m::CONTROL_PRIMARY + 8.0 + 4.0 * GAP;
     let volume = size::ICON_BUTTON + GAP + VOLUME_W + 6.0;
     let end = match narrow {
-        true => volume + GAP + size::ICON_BUTTON,
-        false => volume + 4.0 * size::ICON_BUTTON + 44.0 + 5.0 * GAP,
+        true => volume + 2.0 * (GAP + size::ICON_BUTTON),
+        false => volume + 7.0 * size::ICON_BUTTON + 44.0 + 8.0 * GAP,
     };
     (inner - transport - end - 3.0 * 4.0 - 24.0).max(40.0)
 }
 
-/// The card's width in a window `w` wide.
-fn card_w(w: f32) -> f32 {
-    (w - 2.0 * CARD_SIDE).min(CARD_MAX)
+/// The controls card's width and its distance from the window's end edge: centred, at most
+/// 1200; with the Up next panel open, its end edge 16 px before the panel (rev 4 §3.2).
+pub(super) fn geometry(state: &State) -> (f32, f32) {
+    let w = state.window_size.width;
+    match state.settings.player.panel {
+        false => {
+            let cw = (w - 2.0 * CARD_SIDE).min(CARD_MAX);
+            (cw, (w - cw) / 2.0)
+        }
+        true => {
+            let gap = crate::current::PANEL_W + EDGE + PANEL_GAP;
+            let cw = (w - gap - CARD_SIDE).clamp(0.0, CARD_MAX);
+            (cw, gap)
+        }
+    }
 }
 
-/// The controls card at the bottom centre of the window.
-fn bottom<'a>(window: Size, card: Element<'a, Message>) -> Element<'a, Message> {
-    container(container(card).width(card_w(window.width)))
-        .center_x(Fill)
+/// Between the controls card and the open panel (rev 4 §3.2).
+const PANEL_GAP: f32 = 16.0;
+
+/// A controls card at the bottom of the window, placed by [`geometry`].
+pub(super) fn bottom_of<'a>(state: &State, card: Element<'a, Message>) -> Element<'a, Message> {
+    let (cw, gap) = geometry(state);
+    container(container(card).width(cw))
+        .width(Fill)
+        .height(Fill)
+        .align_x(dir::end())
         .align_bottom(Fill)
-        .padding(Padding::ZERO.bottom(EDGE))
+        .padding(dir::pad(Padding {
+            bottom: EDGE,
+            right: gap,
+            ..Padding::ZERO
+        }))
         .into()
 }
 
@@ -393,14 +445,17 @@ fn caption<'a>(words: &'a str) -> Element<'a, Message> {
 fn menu_layer<'a>(
     menu: Menu,
     v: &'a Video,
-    window: Size,
+    state: &'a State,
     s: &'static Strings,
 ) -> Element<'a, Message> {
+    let window = state.window_size;
+    // (from the card's inner end edge: Up next, ⌄ and × sit after the menus' buttons)
+    let after = buttons_w(3.0, 0.0);
     let from_end = match (menu, v.narrow()) {
-        (_, true) => 0.0,
-        (Menu::Subtitles, _) => buttons_w(3.0, 44.0 + 2.0),
-        (Menu::Audio, _) => buttons_w(2.0, 44.0 + 2.0),
-        (Menu::Speed | Menu::More, _) => buttons_w(2.0, 0.0),
+        (_, true) => buttons_w(1.0, 0.0),
+        (Menu::Subtitles, _) => after + buttons_w(3.0, 44.0 + 2.0),
+        (Menu::Audio, _) => after + buttons_w(2.0, 44.0 + 2.0),
+        (Menu::Speed | Menu::More, _) => after + buttons_w(2.0, 0.0),
     };
     let rows = move || -> Vec<Element<'a, Message>> {
         let item = |label: &'a str, current: bool, hint: Option<String>, msg: Msg| {
@@ -500,7 +555,7 @@ fn menu_layer<'a>(
         .on_enter(vm(Msg::Over(true)))
         .on_exit(vm(Msg::Over(false)))
         .into();
-    let side = (window.width - card_w(window.width)) / 2.0 + PAD[1] + from_end;
+    let side = geometry(state).1 + PAD[1] + from_end;
     let pad = dir::pad(Padding {
         right: side,
         bottom: EDGE + CARD_H + MENU_GAP,

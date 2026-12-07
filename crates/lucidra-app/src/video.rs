@@ -195,6 +195,8 @@ pub struct Video {
     /// The film is collapsed into the floating player's picture card (docs/specs/
     /// floating-player.md AC-FP-3): it keeps playing, the library shows round it.
     pub mini: bool,
+    /// The Up next / Info panel is open over the Player (the chrome never hides then).
+    pub panel: bool,
     pub path: Option<PathBuf>,
     engine: Option<Arc<dyn VideoEngine>>,
     /// Where the engine's frames arrive (the video surface draws them).
@@ -259,6 +261,7 @@ impl Default for Video {
         Video {
             shown: false,
             mini: false,
+            panel: false,
             path: None,
             engine: None,
             frames: None,
@@ -377,6 +380,7 @@ impl Video {
     /// The chrome may hide by itself now (design spec §9.2).
     pub fn may_hide(&self) -> bool {
         self.covers()
+            && !self.panel
             && self.chrome
             && self.playing()
             && !self.over

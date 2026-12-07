@@ -95,7 +95,7 @@ strings! {
     kw_thumb_cache, r_not_folder, r_duplicate, r_nested, r_failed, l_catalog_replaced,
     l_catalog_failed, l_write_failed, l_in_use, dialog_add_folder, l_video_tile, l_photo_tile, l_audio_tile, u_gb, u_mb, u_kb, u_b,
     // the floating player (docs/specs/floating-player.md)
-    fp_expand, fp_stop, fp_stopped, fp_resume,
+    fp_expand, fp_collapse, fp_info, fp_file, fp_folder, fp_length, fp_format, fp_stop, fp_stopped, fp_resume,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

@@ -12,6 +12,7 @@ mod photo;
 mod player;
 mod settings;
 mod shortcuts;
+mod song;
 pub(crate) mod surface;
 pub mod video;
 pub mod viewer;
@@ -44,6 +45,8 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let base = match (state.video.covers(), state.viewer.shown) {
         (true, _) => video::view(state, s),
         (false, true) => viewer::view(state, s),
+        // the song's expanded view takes the whole window like the Viewer (AC-FP-7)
+        (false, false) if state.song_expanded() => song::view(state, s),
         (false, false) => pane(
             column![top_bar(state, s), body(state, s)]
                 .width(Fill)

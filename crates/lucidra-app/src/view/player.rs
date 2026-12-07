@@ -18,7 +18,7 @@ use crate::app::{Message, State};
 use crate::i18n::Strings;
 use crate::player::{Failure, Msg, Player, Track};
 
-fn on(press: Press) -> Message {
+pub(super) fn on(press: Press) -> Message {
     Message::Player(Msg::Press(press))
 }
 
@@ -40,7 +40,7 @@ pub fn words(s: &'static Strings) -> Words {
     }
 }
 
-fn repeat(pl: &Player) -> KitRepeat {
+pub(super) fn repeat(pl: &Player) -> KitRepeat {
     match pl.queue.repeat() {
         lucidra_player::Repeat::Off => KitRepeat::Off,
         lucidra_player::Repeat::All => KitRepeat::All,
@@ -49,7 +49,7 @@ fn repeat(pl: &Player) -> KitRepeat {
 }
 
 /// The track shown: the current one, else the first.
-fn shown(pl: &Player) -> Option<&Track> {
+pub(super) fn shown(pl: &Player) -> Option<&Track> {
     pl.current().or_else(|| pl.queue.get(0))
 }
 
@@ -197,7 +197,30 @@ fn stage<'a>(state: &'a State, t: &'a Track, s: &'static Strings) -> Element<'a,
 
 /// The queue card's content (`Up next` with the summary, the rows, Clear queue).
 /// Only the rows on screen are built (a 10,000-track queue costs what a screenful does).
-fn queue<'a>(pl: &'a Player, height: f32, s: &'static Strings) -> Element<'a, Message> {
+pub(super) fn queue<'a>(pl: &'a Player, height: f32, s: &'static Strings) -> Element<'a, Message> {
+    queue_with(pl, height, s, words(s))
+}
+
+/// The queue in the floating panel: its tab already says "Up next", so the list's own head keeps
+/// only the summary.
+pub(super) fn queue_in_panel<'a>(
+    pl: &'a Player,
+    height: f32,
+    s: &'static Strings,
+) -> Element<'a, Message> {
+    let w = Words {
+        up_next: "",
+        ..words(s)
+    };
+    queue_with(pl, height, s, w)
+}
+
+fn queue_with<'a>(
+    pl: &'a Player,
+    height: f32,
+    s: &'static Strings,
+    words: Words,
+) -> Element<'a, Message> {
     let total = pl.queue.len();
     let (start, count) = now_playing::visible_rows(pl.queue_scroll, height, total);
     let rows = (pl.queue.items()[start..start + count].iter())
@@ -220,7 +243,7 @@ fn queue<'a>(pl: &'a Player, height: f32, s: &'static Strings) -> Element<'a, Me
             current: pl.queue.current().unwrap_or(usize::MAX),
             focused: pl.focus,
             summary: crate::player::summary(&pl.queue, s),
-            words: words(s),
+            words,
         },
         on,
     )
@@ -247,7 +270,7 @@ fn nothing_playing<'a>(pl: &'a Player, s: &'static Strings) -> Element<'a, Messa
 }
 
 /// The error card (AC-AUDIO-10 / 11), centred in the stage.
-fn failure<'a>(f: &'a Failure, open: bool, s: &'static Strings) -> Element<'a, Message> {
+pub(super) fn failure<'a>(f: &'a Failure, open: bool, s: &'static Strings) -> Element<'a, Message> {
     let (hint, detail) = match f {
         Failure::Missing(why) => (s.err_missing_hint, why.as_str()),
         Failure::Start(why) => (s.err_start_hint, why.as_str()),

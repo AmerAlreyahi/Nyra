@@ -265,3 +265,22 @@ fn ac_video_10_error() {
 fn ac_video_13_shortcuts() {
     check("shortcuts", REVIEW, |s, _| s.modal = Modal::Shortcuts);
 }
+
+/// AC-FP-8: the film's expanded view with the floating Up next / Info panel (rev 4 frames 4, 8):
+/// the controls card's end 16 px before the panel, Up next · ⌄ · × in the card.
+#[test]
+fn ac_fp_8_film_view_with_the_panel() {
+    check("fp-film-panel", Size::new(1440.0, 900.0), |s, _| {
+        s.settings.player.panel = true;
+        let _ = s.update(lucidra_app::app::Message::Search(String::new()));
+        settle(s);
+    });
+}
+
+/// The entrances (PANEL, 200 ms) run to their end, as the first frames after them draw.
+fn settle(s: &mut State) {
+    let later = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    let _ = s.update(lucidra_app::app::Message::Current(
+        lucidra_app::current::Msg::Frame(later),
+    ));
+}

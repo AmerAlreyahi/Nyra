@@ -332,3 +332,29 @@ pub fn corner_x(end: bool) -> iced::alignment::Horizontal {
         _ => iced::alignment::Horizontal::Left,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::alignment::Horizontal;
+
+    /// AC-FP-10: the end corner is the bottom-right in LTR and the bottom-left in RTL.
+    #[test]
+    fn ac_fp_10_the_end_corner_mirrors_in_rtl() {
+        {
+            let _ltr = dir::scope(false);
+            assert_eq!(corner_x(true), Horizontal::Right);
+            assert_eq!(corner_x(false), Horizontal::Left);
+        }
+        let _rtl = dir::scope(true);
+        assert_eq!(corner_x(true), Horizontal::Left);
+        assert_eq!(corner_x(false), Horizontal::Right);
+    }
+
+    /// AC-FP-6: the page padding is the widget's height + 32 px (96 for the pill).
+    #[test]
+    fn ac_fp_6_clearance_is_the_height_plus_32() {
+        assert_eq!(Size::Pill.clearance(), 96.0);
+        assert_eq!(Size::Card.clearance(), CARD_H + 32.0);
+    }
+}

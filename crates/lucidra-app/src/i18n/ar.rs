@@ -375,4 +375,10 @@ pub static AR: Strings = Strings {
     fp_stop: "إيقاف",
     fp_stopped: "أُوقف «{}» عند {}",
     fp_resume: "استئناف",
+    fp_collapse: "تصغير المشغّل",
+    fp_info: "معلومات",
+    fp_file: "الملف",
+    fp_folder: "المجلد",
+    fp_length: "المدة",
+    fp_format: "الصيغة",
 };

@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use iced::Point;
 use lucidra_core::settings::Corner;
 use lucidra_kit::float_player::{Press, Size};
+use lucidra_kit::motion::{self, Shown};
 
 /// The Resume toast stays this long after × (§3.1 rule 3).
 pub const TOAST_FOR: Duration = Duration::from_secs(4);
@@ -122,6 +123,8 @@ pub enum Msg {
     /// The pointer moved over the song stage / came to or left its chrome.
     Moved(Point),
     Over(bool),
+    /// A frame of the widget's or the panel's entrance (only while one moves).
+    Frame(Instant),
 }
 
 /// The app's part of the current media.
@@ -137,6 +140,11 @@ pub struct Current {
     pub over: bool,
     last_move: Instant,
     last_at: Option<Point>,
+    /// The floating player rising in (PANEL: 200 ms `Soft`, 4 px) and the panel coming in from
+    /// the end edge (the same), and the clock they are drawn at (the last frame's time).
+    pub rise: Option<Shown>,
+    pub slide: Option<Shown>,
+    pub now: Instant,
 }
 
 impl Default for Current {
@@ -150,6 +158,9 @@ impl Default for Current {
             over: false,
             last_move: Instant::now(),
             last_at: None,
+            rise: None,
+            slide: None,
+            now: Instant::now(),
         }
     }
 }
@@ -193,6 +204,48 @@ impl Current {
         if may_hide && now.saturating_duration_since(self.last_move) >= IDLE {
             self.chrome = false;
         }
+    }
+
+    /// The widget appeared (`rise`) or the panel opened (`slide`) at `now`: their entrance
+    /// starts (reduced motion: none). Leaving is instant (opacity-only exits need a group
+    /// alpha the CPU renderer does not have).
+    // ponytail: exits are instant and entrances move without a fade (no group opacity in iced
+    // 0.14's CPU renderer); add the fade when the kit gets a layer alpha.
+    pub fn enter(&mut self, widget: bool, panel: bool, now: Instant) {
+        if motion::reduced() {
+            return;
+        }
+        self.now = now;
+        if widget {
+            self.rise = Some(Shown::opening(motion::PANEL, now));
+        }
+        if panel {
+            self.slide = Some(Shown::opening(motion::PANEL, now));
+        }
+    }
+
+    /// A frame: the clock moves; finished motions are dropped.
+    pub fn frame(&mut self, now: Instant) {
+        self.now = now;
+        let done = |s: &Option<Shown>| s.is_none_or(|s| !s.moving(now));
+        if done(&self.rise) {
+            self.rise = None;
+        }
+        if done(&self.slide) {
+            self.slide = None;
+        }
+    }
+
+    /// Something is moving: frames are needed (only then).
+    pub fn moving(&self) -> bool {
+        self.rise.is_some() || self.slide.is_some()
+    }
+
+    /// How far (px) the widget still sits below its place / the panel toward the end edge.
+    pub fn offsets(&self) -> (f32, f32) {
+        let left =
+            |s: &Option<Shown>| s.map_or(0.0, |s| (1.0 - s.at(self.now)) * motion::PANEL_SHIFT);
+        (left(&self.rise), left(&self.slide))
     }
 
     /// A beat is needed (only then: no timer while idle).
@@ -247,6 +300,31 @@ mod tests {
         c.beat(t0 + TOAST_FOR, false);
         assert!(c.toast.is_none());
         assert!(!c.needs_beat(false), "idle: no timer");
+    }
+
+    /// AC-FP-11 (motion): the widget rises 4 px in 200 ms and the frames stop when it is there;
+    /// reduced motion is instant.
+    #[test]
+    fn ac_fp_11_the_entrance_moves_four_px_and_stops() {
+        let t0 = Instant::now();
+        // (the OS may ask for no animations, as CI runners do: then only the reduced half)
+        motion::prefer_reduced(false);
+        if !motion::reduced() {
+            let mut c = Current::default();
+            c.enter(true, false, t0);
+            assert!(c.moving());
+            assert_eq!(c.offsets().0, motion::PANEL_SHIFT);
+            c.frame(t0 + Duration::from_millis(100));
+            assert!(c.offsets().0 > 0.0 && c.offsets().0 < motion::PANEL_SHIFT);
+            c.frame(t0 + motion::PANEL_OPEN);
+            assert!(!c.moving(), "no frames once it is there");
+            assert_eq!(c.offsets(), (0.0, 0.0));
+        }
+        motion::prefer_reduced(true);
+        let mut c = Current::default();
+        c.enter(true, true, t0);
+        assert!(!c.moving(), "reduced motion: instant");
+        motion::prefer_reduced(false);
     }
 
     /// AC-FP-8: the song stage's chrome hides like the Viewer's, never with the panel open.

@@ -487,3 +487,182 @@ fn ac_lib_12_back_from_the_viewer_puts_the_timeline_where_it_was() {
         Some(640.0)
     );
 }
+
+// ---- the floating player over the library (docs/specs/floating-player.md) ----
+
+/// A song playing (the design's "Glass Harbour" by Nadia Saleh at 45 %), with its row art.
+fn song(s: &mut State) {
+    use lucidra_app::player::{Msg as P, RowArt, Track};
+    use lucidra_player::tags::{Art, Tags};
+    let path = PathBuf::from("/music/Low Tide Letters/Glass Harbour.flac");
+    let mut t = Track::new(path.clone());
+    t.tagged(Tags {
+        title: Some("Glass Harbour".into()),
+        artist: Some("Nadia Saleh".into()),
+        album: Some("Low Tide Letters".into()),
+        seconds: Some(248.0),
+        year: Some(2025),
+        codec: Some("FLAC"),
+        bit_depth: Some(24),
+        sample_rate: Some(96_000),
+        art: Some(Art::Folder("/music/Low Tide Letters/cover.jpg".into())),
+        ..Tags::default()
+    });
+    s.player.queue.add([t]);
+    s.player.queue.play(0);
+    let _ = s.update(Message::Player(P::Engine(lucidra_player::Event::Started {
+        path,
+        duration: Some(248.0),
+    })));
+    s.player.paused = false;
+    s.player.position = 112.0;
+    let key = "/music/Low Tide Letters/cover.jpg".to_string();
+    let row = RowArt {
+        row: mock::handle(Scene::Abstract, 80, 80, 24),
+        tint: iced::Color::from_rgb(0.2, 0.5, 0.6),
+    };
+    let stage = mock::handle(Scene::Abstract, 720, 720, 24);
+    let _ = s.update(Message::Player(P::Cover(key, Some((row, stage)))));
+}
+
+/// A film collapsed into the floating player's card (the design's sunset frame).
+fn film_in_card(s: &mut State) {
+    let v = &mut s.video;
+    v.shown = true;
+    v.mini = true;
+    v.loaded = true;
+    v.path = Some(PathBuf::from("/films/The Long Road · S1E3.mkv"));
+    v.duration = Some(7112.0);
+    v.position = 2530.0;
+    v.still = Some(mock::handle(Scene::Sunset, 816, 460, 11));
+}
+
+/// AC-FP-2: a song plays while the Timeline is browsed — the glass pill at the content card's
+/// bottom-end corner (bottom-left in RTL), nothing docked (`NowPlayingStudy` frames 2, 9).
+#[test]
+fn ac_fp_2_pill_over_the_timeline() {
+    check("fp-pill", |s| {
+        with_library(s);
+        song(s);
+        settle(s);
+    });
+}
+
+/// AC-FP-3: a film collapsed while browsing — the same widget as a picture card (frames 3, 10).
+#[test]
+fn ac_fp_3_video_card_over_the_timeline() {
+    check("fp-card", |s| {
+        with_library(s);
+        film_in_card(s);
+        settle(s);
+    });
+}
+
+/// AC-FP-4: after × the page is clean but for the Resume toast (frame 6).
+#[test]
+fn ac_fp_4_after_stop_the_toast() {
+    use lucidra_app::current::Msg as C;
+    use lucidra_kit::float_player::Press;
+    check("fp-stopped", |s| {
+        with_library(s);
+        song(s);
+        let _ = s.update(Message::Current(C::Press(Press::Stop)));
+        settle(s);
+    });
+}
+
+/// AC-FP-2 / -4: nothing current → nothing shown; × stops, hides, saves and Resume comes back.
+#[test]
+fn ac_fp_2_and_4_nothing_shown_then_stop_and_resume() {
+    use lucidra_app::current::{Item, Msg as C};
+    use lucidra_kit::float_player::Press;
+    let mut s = State::new(Settings::default());
+    assert_eq!(s.float_shown(), None, "empty: nothing shown");
+    assert_eq!(s.clearance(), 0.0);
+    song(&mut s);
+    assert_eq!(s.float_shown(), Some(Item::Song));
+    let _ = s.update(Message::Current(C::Press(Press::Stop)));
+    assert_eq!(s.float_shown(), None);
+    assert!(s.settings.player.stopped, "remembered across a restart");
+    assert_eq!(
+        s.settings.player.queue_position, 112.0,
+        "the place is saved"
+    );
+    let toast = s.current.toast.clone().expect("the Resume toast");
+    assert!(toast.label.contains("Glass Harbour") && toast.label.contains("1:52"));
+    // the media keys do nothing now (AC-FP-9)
+    let _ = s.update(Message::PlayerKey(lucidra_app::player::Key::PlayPause));
+    assert_eq!(s.float_shown(), None);
+    let _ = s.update(Message::Current(C::Resume));
+    assert_eq!(s.float_shown(), Some(Item::Song));
+    assert!(!s.settings.player.stopped && s.current.toast.is_none());
+}
+
+/// AC-FP-6: the grids keep the widget's height + 32 px clear below their last row.
+#[test]
+fn ac_fp_6_pages_get_bottom_padding_while_it_shows() {
+    use lucidra_kit::float_player::{CARD_H, CLEARANCE, PILL_H};
+    let mut s = State::new(Settings::default());
+    song(&mut s);
+    assert_eq!(s.clearance(), PILL_H + CLEARANCE);
+    assert_eq!(s.clearance(), 96.0);
+    let mut s = State::new(Settings::default());
+    film_in_card(&mut s);
+    assert_eq!(s.clearance(), CARD_H + CLEARANCE);
+    // expanded: the widget hides, the padding goes
+    let _ = s.update(Message::Video(lucidra_app::video::Msg::Expand));
+    assert_eq!(s.clearance(), 0.0);
+}
+
+/// AC-FP-1: one media at a time — a film opened over music stops the music for good; music
+/// opened over a film closes the film.
+#[test]
+fn ac_fp_1_one_media_at_a_time() {
+    use lucidra_app::current::Item;
+    let mut s = State::new(Settings::default());
+    song(&mut s);
+    let _ = s.update(Message::Dropped("/films/clip.mkv".into()));
+    assert_eq!(s.current_item(), Some(Item::Video));
+    assert!(
+        s.settings.player.stopped,
+        "the music does not resume after the film"
+    );
+    assert!(s.video.covers(), "a film opens expanded (AC-FP-7)");
+    let _ = s.update(Message::Dropped("/music/a.flac".into()));
+    assert!(!s.video.shown, "music closes the film");
+    // (the drop's files arrive found, as the walker hands them over)
+    let _ = s.update(Message::Player(lucidra_app::player::Msg::Found(
+        vec!["/music/a.flac".into()],
+        true,
+    )));
+    assert_eq!(s.current_item(), Some(Item::Song));
+}
+
+/// AC-FP-5: a drag to the other side snaps there and is remembered; a click expands.
+#[test]
+fn ac_fp_5_drag_between_the_bottom_corners() {
+    use lucidra_app::current::Msg as C;
+    use lucidra_core::settings::Corner;
+    use lucidra_kit::float_player::Press;
+    let mut s = State::new(Settings::default());
+    s.window_size = SIZE;
+    song(&mut s);
+    assert_eq!(s.settings.player.corner, Corner::End);
+    let _ = s.update(Message::Current(C::Press(Press::Grab)));
+    let _ = s.update(Message::Current(C::Dragged(iced::Point::new(900.0, 700.0))));
+    let _ = s.update(Message::Current(C::Dragged(iced::Point::new(150.0, 700.0))));
+    let _ = s.update(Message::Current(C::Dropped));
+    assert_eq!(s.settings.player.corner, Corner::Start);
+    // a press without a move is a click: the song's view opens
+    let _ = s.update(Message::Current(C::Press(Press::Grab)));
+    let _ = s.update(Message::Current(C::Dropped));
+    assert!(s.song_expanded());
+}
+
+/// The entrances (PANEL, 200 ms) run to their end, as the first frames after them draw.
+fn settle(s: &mut State) {
+    let later = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    let _ = s.update(lucidra_app::app::Message::Current(
+        lucidra_app::current::Msg::Frame(later),
+    ));
+}
