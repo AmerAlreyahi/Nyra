@@ -2585,7 +2585,7 @@ fn float_player_sheet() {
         expand: "Open player",
         stop: "Stop",
     };
-    let body = move |look: Look, playing: bool, art: bool| {
+    let body = move |look: Look, playing: bool, art: bool, width: f32| {
         move |ar: bool| -> Element<'static, ()> {
             let p = FloatPlayer {
                 size: look,
@@ -2603,14 +2603,27 @@ fn float_player_sheet() {
                 siblings: (true, true),
                 progress: 0.45,
                 words,
+                width,
             };
             float_player(p, |_| ())
         }
     };
     let rows = vec![
-        row("pill", Act::Rest, body(Look::Pill, true, true)),
-        row("paused, no art", Act::Rest, body(Look::Pill, false, false)),
-        row("video card", Act::Rest, body(Look::Card, true, false)),
+        row("pill", Act::Rest, body(Look::Pill, true, true, 420.0)),
+        row(
+            "paused, no art",
+            Act::Rest,
+            body(Look::Pill, false, false, 420.0),
+        ),
+        row("narrow 360", Act::Rest, body(Look::Pill, true, true, 360.0)),
+        row("narrow 280", Act::Rest, body(Look::Pill, true, true, 280.0)),
+        row("narrow 200", Act::Rest, body(Look::Pill, true, true, 200.0)),
+        row("narrow 110", Act::Rest, body(Look::Pill, true, true, 110.0)),
+        row(
+            "video card",
+            Act::Rest,
+            body(Look::Card, true, false, 420.0),
+        ),
     ];
     sheet("float_player", Size::new(452.0, 316.0), &rows);
 }

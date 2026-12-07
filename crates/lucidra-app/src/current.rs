@@ -59,8 +59,9 @@ pub enum Tab {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stopped {
     Song,
-    /// The film and the place it was left at.
-    Video(PathBuf, f64),
+    /// The film, the place it was left at, and whether it was in the card (Resume puts it back
+    /// there).
+    Video(PathBuf, f64, bool),
 }
 
 /// The Resume toast.

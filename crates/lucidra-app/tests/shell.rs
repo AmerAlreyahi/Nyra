@@ -53,6 +53,17 @@ fn check_cases(
     scales: &[f32],
     prepare: impl Fn(&mut State),
 ) {
+    check_at(name, SIZE, cases, scales, prepare);
+}
+
+/// `check_cases` with the window `size` (narrow windows).
+fn check_at(
+    name: &str,
+    size: Size,
+    cases: &[(ThemeId, Direction)],
+    scales: &[f32],
+    prepare: impl Fn(&mut State),
+) {
     if !testing::goldens_comparable() {
         return;
     }
@@ -63,7 +74,7 @@ fn check_cases(
         prepare(&mut s);
         for &scale in scales {
             let (w, h, px) =
-                testing::render_rgba(|| lucidra_app::view::view(&s), SIZE, scale, theme, dir);
+                testing::render_rgba(|| lucidra_app::view::view(&s), size, scale, theme, dir);
             let path = file(&format!(
                 "shell-{name}-{}-{}@{scale}x",
                 theme.id(),
@@ -532,4 +543,52 @@ fn settle(s: &mut State) {
     let _ = s.update(lucidra_app::app::Message::Current(
         lucidra_app::current::Msg::Frame(later),
     ));
+}
+
+/// Review (narrow window): the pill drops parts in order and never overlaps — play and × stay —
+/// at 700, 500 and 400 px, in LTR and RTL (Daylight; Sapphire at 400).
+#[test]
+fn review_narrow_pill_layout() {
+    for (w, h) in [(700.0, 500.0), (500.0, 400.0), (400.0, 300.0)] {
+        let size = Size::new(w, h);
+        let cases: Vec<(ThemeId, Direction)> = match w < 450.0 {
+            true => vec![
+                (ThemeId::Daylight, Direction::Ltr),
+                (ThemeId::Daylight, Direction::Rtl),
+                (ThemeId::Sapphire, Direction::Rtl),
+            ],
+            false => vec![
+                (ThemeId::Daylight, Direction::Ltr),
+                (ThemeId::Daylight, Direction::Rtl),
+            ],
+        };
+        check_at(&format!("fp-narrow-{w}"), size, &cases, &[1.0], |s| {
+            s.window_size = size;
+            let _ = s.update(Message::Go(Route::Videos));
+            playing(s);
+            settle(s);
+        });
+    }
+}
+
+/// Review (nit): with no cover art the song view shows a visible tile in both themes.
+#[test]
+fn review_song_view_without_art() {
+    use lucidra_app::current::Msg as C;
+    use lucidra_kit::float_player::Press;
+    check_cases(
+        "fp-song-no-art",
+        &[
+            (ThemeId::Sapphire, Direction::Ltr),
+            (ThemeId::Daylight, Direction::Rtl),
+        ],
+        &[1.0],
+        |s| {
+            let _ = s.update(Message::Go(Route::Videos));
+            playing(s);
+            s.player.stage_art = None;
+            let _ = s.update(Message::Current(C::Press(Press::Expand)));
+            settle(s);
+        },
+    );
 }

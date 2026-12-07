@@ -72,6 +72,7 @@ fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, 
                 siblings: (pl.has_previous(), true),
                 progress: fraction(pl.position, pl.duration),
                 words: words(s),
+                width: state.float_width(),
             }
         }
         Item::Video => {
@@ -91,6 +92,7 @@ fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, 
                 siblings: (false, false),
                 progress: fraction(v.position, v.duration),
                 words: words(s),
+                width: state.float_width(),
             }
         }
     };
@@ -107,7 +109,7 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
         let right = x == iced::alignment::Horizontal::Right;
         // a drag moves it with the pointer, within the card (it snaps on release)
         let dx = state.current.drag.map_or(0.0, |d| d.dx());
-        let room = (state.content_width() - fp::WIDTH - 2.0 * fp::INSET).max(0.0);
+        let room = (state.content_width() - state.float_width() - 2.0 * fp::INSET).max(0.0);
         let (left_pad, right_pad) = match right {
             true => {
                 let shift = (-dx).clamp(0.0, room);
@@ -137,7 +139,7 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
             layers.push(
                 mouse_area(Space::new().width(Fill).height(Fill))
                     .on_move(|p| Message::Current(Msg::Dragged(p)))
-                    .on_release(Message::Current(Msg::Dropped))
+                    // (the release is the app's: `app::drag_event` hears it anywhere)
                     .into(),
             );
         }

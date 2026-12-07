@@ -101,12 +101,19 @@ fn art_and_words<'a>(
             .content_fit(iced::ContentFit::Cover)
             .border_radius(half(ART_RADIUS))
             .into(),
-        None => container(lucidra_kit::icon::icon(Icon::Music, 48.0).color(c().text_muted))
+        // (no cover: a visible tile on the stage in every theme — the raised surface with its
+        // rim, the note in `text_sub`; review: it vanished on Sapphire)
+        None => container(lucidra_kit::icon::icon(Icon::Music, 64.0).color(c().text_sub))
             .center(side)
             .style(|_| {
                 iced::widget::container::Style::default()
-                    .background(c().track)
-                    .border(Border::default().rounded(half(ART_RADIUS)))
+                    .background(c().elevated)
+                    .border(
+                        Border::default()
+                            .rounded(half(ART_RADIUS))
+                            .width(1)
+                            .color(c().rim),
+                    )
             })
             .into(),
     };
@@ -232,10 +239,7 @@ fn controls<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     .align_y(Center);
     let transport = {
         let _ltr = dir::scope(false);
-        let (glyph, label) = match pl.playing() {
-            true => (Icon::Pause, w.pause),
-            false => (Icon::Play, w.play),
-        };
+        let (label_play, label_pause) = (w.play, w.pause);
         let rep = repeat(pl);
         let rep_glyph = match rep {
             lucidra_kit::now_playing::Repeat::One => Icon::Repeat1,
@@ -252,11 +256,20 @@ fn controls<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 "Ctrl+←",
                 pl.has_previous().then(|| on(Press::Previous)),
             )),
-            container(lucidra_kit::tooltip::hint(
-                media::primary_button(glyph, Some(on(Press::PlayPause))),
-                label,
-                lucidra_kit::tooltip::Why::Keys("Space"),
-                iced::widget::tooltip::Position::Top,
+            // (no visible tooltip: play / pause is familiar, design spec §1.4)
+            container(lucidra_kit::float_player::play_button(
+                pl.playing(),
+                lucidra_kit::float_player::Words {
+                    previous: w.previous,
+                    play: label_play,
+                    pause: label_pause,
+                    next: w.next,
+                    expand: s.fp_expand,
+                    stop: s.fp_stop,
+                },
+                lucidra_kit::tokens::media::CONTROL_PRIMARY,
+                lucidra_kit::tokens::media::ICON_PRIMARY,
+                Some(on(Press::PlayPause)),
             ))
             .padding([0.0, 4.0])
             .into(),

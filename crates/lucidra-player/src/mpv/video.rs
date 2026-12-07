@@ -534,6 +534,13 @@ fn render_loop(api: &ffi::VideoApi, ctx: Ctx, frames: &Frames, on_event: &dyn Fn
             frames.mark_unseen();
             continue;
         }
+        // the app asked for fewer frames (the floating player's card, a hidden window): this
+        // one is rendered (mpv needs it taken) at 2 × 2 and not published
+        if crate::video::throttled(woke, Instant::now(), frames.gap()) {
+            unseen.reserve(2, 2);
+            render(api, ctx, &mut unseen);
+            continue;
+        }
         // (mpv's first frame can come before its size reaches the event thread: render it at
         // the surface's size, letterboxed by mpv, rather than skip it — a skipped frame stalls
         // mpv's start by ~200 ms)

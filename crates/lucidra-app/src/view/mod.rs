@@ -427,8 +427,14 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
 fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let route = state.route();
     // the Music page is Now playing until the music library arrives (AC-AUDIO-6)
+    // (a film collapsed into its card shows over it too: what plays is always on screen,
+    // review blocker)
     if route == Route::Music {
-        return player::music(state, s);
+        let page = player::music(state, s);
+        return match current::layer(state, s) {
+            Some(layer) => stack![page, layer].width(Fill).height(Fill).into(),
+            None => page,
+        };
     }
     if matches!(route, Route::Timeline | Route::Folders) {
         let body = match route {
@@ -473,6 +479,19 @@ fn card<'a>(
     s: &'static Strings,
     page: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
+    // (a page that does not scroll — an empty state, a placeholder — keeps the floating player's
+    // room below it, so it never covers the page's words; grids pad their own scroll content)
+    let scrolls = matches!(state.route(), Route::Timeline | Route::Folders)
+        && state
+            .library
+            .catalog
+            .as_ref()
+            .is_some_and(|c| !c.roots.is_empty());
+    let room = match scrolls {
+        true => 0.0,
+        false => state.clearance(),
+    };
+    let page = column![page.into(), Space::new().height(room)];
     let card = framed(page);
     match current::layer(state, s) {
         Some(layer) => stack![card, layer].width(Fill).height(Fill).into(),

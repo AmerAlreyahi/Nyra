@@ -151,6 +151,8 @@ pub enum Message {
     ReduceTransparency(bool),
     /// The window got (`true`) or lost the focus.
     Focus(bool),
+    /// Whether the window is minimised (asked when it loses the focus).
+    Minimised(bool),
     /// The audio player (`player.rs`).
     Player(player::Msg),
     /// A player key (acts only with no dialog open and something queued).
@@ -539,12 +541,27 @@ impl State {
         if self.viewer.shown || self.current_item() != Some(Item::Song) {
             self.current.expanded = false;
         }
-        // position events only while the floating player or the song stage can be seen and
-        // the window has the user's attention (not minimised, not behind another app; AC-AUDIO-9)
+        // one media at a time, wherever playback started (review blocker: the Music page's
+        // Now playing while a film was current): music that plays is the current item — a film
+        // hands over (its place saved) and a × before no longer hides it
+        let mut handover = Task::none();
+        if self.player.playing() {
+            if self.video.shown {
+                handover = self.video_msg(video::Msg::Close);
+            }
+            if self.settings.player.stopped {
+                self.settings.player.stopped = false;
+                self.current.toast = None;
+                self.remember();
+            }
+        }
+        let task = Task::batch([task, handover]);
+        // position events while a song plays (about one a second), focused or not: the place
+        // saved on close and at a hand-over must be current (review: an unfocused window saved
+        // 0.0 s); while paused and shown, so the pill and the view show it
         let seen = self.current_item() == Some(Item::Song)
-            && self.modal == Modal::None
-            && self.focused
-            && !self.viewer.shown;
+            && (self.player.playing()
+                || (self.modal == Modal::None && self.focused && !self.viewer.shown));
         self.player.want_position(seen);
         // the widget's and the panel's entrances (PANEL, AC-FP-11)
         let widget_in = !float_before && self.float_shown().is_some();
@@ -603,7 +620,14 @@ impl State {
     /// The bottom padding scrolling pages keep clear for the floating player (AC-FP-6): its
     /// height + 32 px while it shows, else none.
     pub fn clearance(&self) -> f32 {
-        self.float_shown().map_or(0.0, |i| i.size().clearance())
+        let w = self.float_width();
+        self.float_shown().map_or(0.0, |i| i.size().clearance_at(w))
+    }
+
+    /// The floating player's width: 420, or the content card's room in a narrow window.
+    pub fn float_width(&self) -> f32 {
+        let inset = lucidra_kit::float_player::INSET;
+        lucidra_kit::float_player::width_for(self.content_width() - 2.0 * inset)
     }
 
     /// The content card's width (logical px): the window less the sidebar, the gutters and the rim.
@@ -740,12 +764,8 @@ impl State {
                     .map(|t| t.title.clone())
                     .unwrap_or_default();
                 let at = self.player.position;
-                let task = match self.player.playing() {
-                    true => self.player_msg(player::Msg::Press(
-                        lucidra_kit::now_playing::Press::PlayPause,
-                    )),
-                    false => Task::none(),
-                };
+                self.player.pause_now();
+                let task = Task::none();
                 self.settings.player.stopped = true;
                 self.player.remember(&mut self.settings.player);
                 self.remember();
@@ -754,8 +774,9 @@ impl State {
             Some(Item::Video) => {
                 let (title, at) = (self.video.title(), self.video.position);
                 let path = self.video.path.clone().unwrap_or_default();
+                let mini = self.video.mini;
                 let task = self.video_msg(video::Msg::Close);
-                (title, at, current::Stopped::Video(path, at), task)
+                (title, at, current::Stopped::Video(path, at, mini), task)
             }
             None => return Task::none(),
         };
@@ -783,7 +804,7 @@ impl State {
                     lucidra_kit::now_playing::Press::PlayPause,
                 ))
             }
-            current::Stopped::Video(path, at) => {
+            current::Stopped::Video(path, at, mini) => {
                 let quiet = self.stop_music();
                 if self.viewer.shown {
                     self.viewer.close();
@@ -793,6 +814,8 @@ impl State {
                 if fx.save {
                     self.remember();
                 }
+                // (back where it was stopped: the card stays a card, review nit)
+                self.video.mini = mini;
                 Task::batch([quiet, task.map(Message::Video)])
             }
         }
@@ -805,14 +828,10 @@ impl State {
         }
         self.current.expanded = false;
         self.settings.player.stopped = true;
+        self.player.pause_now();
         self.player.remember(&mut self.settings.player);
         self.remember();
-        match self.player.playing() {
-            true => self.player_msg(player::Msg::Press(
-                lucidra_kit::now_playing::Press::PlayPause,
-            )),
-            false => Task::none(),
-        }
+        Task::none()
     }
 
     /// A message for the Viewer; a save it asks for is done here.
@@ -1111,6 +1130,8 @@ impl State {
             Message::CloseModal => return self.close_modal(),
             // Esc (AC-FP-9): the Player's own order (a menu, the resume card, full screen), then
             // the Up next panel, then the expanded player collapses to the floating player
+            // Esc during a drag of the floating player: it goes back to its corner (review)
+            Message::Escape if self.current.drag.is_some() => self.current.drag = None,
             Message::Escape if self.modal == Modal::None && self.video.covers() => {
                 if !self.video.escape_inside() && self.settings.player.panel {
                     self.settings.player.panel = false;
@@ -1244,7 +1265,21 @@ impl State {
                 self.apply();
                 self.remember();
             }
-            Message::Focus(on) => self.focused = on,
+            Message::Focus(on) => {
+                self.focused = on;
+                // (minimised or not: the film's pictures are held back while nobody sees them)
+                match (on, self.window) {
+                    (true, _) => self.video.set_hidden(false),
+                    (false, Some(id)) => {
+                        return window::is_minimized(id)
+                            .map(|m| Message::Minimised(m.unwrap_or(false)));
+                    }
+                    (false, None) => {}
+                }
+            }
+            Message::Minimised(hidden) => {
+                self.video.set_hidden(hidden);
+            }
             Message::SnapHot(hot) => self.maximise_hot = hot,
             Message::WindowMoved(p) => {
                 // (iced divides the position by the interface size too: remembered in the OS's)
@@ -1487,6 +1522,11 @@ impl State {
         }
         // (the current media's beat: only while the Resume toast counts down or the song
         // stage's chrome may hide; nothing while idle, AC-FP-11)
+        // (a drag of the floating player: its release anywhere — outside the content card or the
+        // window — and the pointer leaving the window end it; review: it stuck)
+        if self.current.drag.is_some() {
+            subs.push(event::listen_with(drag_event));
+        }
         if self.current.moving() {
             subs.push(
                 lucidra_kit::motion::frames().map(|t| Message::Current(current::Msg::Frame(t))),
@@ -1695,6 +1735,17 @@ fn only_command(m: keyboard::Modifiers) -> bool {
 }
 
 /// The shell's keys and window events (a plain `fn`: `listen_with` keys its subscription by it).
+/// While the floating player is dragged: the button's release (anywhere: iced reports it to the
+/// window even outside the content card) or the pointer leaving the window drops it.
+pub fn drag_event(event: Event, _: event::Status, _: window::Id) -> Option<Message> {
+    match event {
+        Event::Mouse(
+            mouse::Event::ButtonReleased(mouse::Button::Left) | mouse::Event::CursorLeft,
+        ) => Some(Message::Current(current::Msg::Dropped)),
+        _ => None,
+    }
+}
+
 fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Message> {
     let free = status == event::Status::Ignored;
     match event {
@@ -1748,7 +1799,9 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
                     "," => Some(Message::OpenSettings),
                     "k" => Some(Message::FocusSearch),
                     "o" if modifiers.shift() => Some(Message::Player(player::Msg::OpenFolder)),
-                    "p" if modifiers.shift() => Some(Message::Current(current::Msg::Toggle)),
+                    "p" if modifiers.shift() && free => {
+                        Some(Message::Current(current::Msg::Toggle))
+                    }
                     "o" => Some(Message::Open),
                     _ => None,
                 }
@@ -1899,6 +1952,11 @@ mod tests {
             "Some(PlayerKey(SeekForward))",
         );
         is(msg(key(ch("k"), none), Captured), "None");
+        // review: not while a text field has the focus (AC-FP-9)
+        is(
+            msg(key(ch("P"), ctrl | keyboard::Modifiers::SHIFT), Captured),
+            "None",
+        );
         is(
             msg(key(ch("P"), ctrl | keyboard::Modifiers::SHIFT), Ignored),
             "Some(Current(Toggle))",
@@ -2171,6 +2229,206 @@ mod tests {
         let (v, fake) = crate::video::tests::playing("film.mkv", 1000.0, &mut s.settings);
         s.video = v;
         (s, fake)
+    }
+
+    /// A state whose music queue (two tracks, on a recording engine) is loaded and paused.
+    fn music_loaded(s: &mut State) -> std::sync::Arc<crate::player::tests::Fake> {
+        let fake = std::sync::Arc::new(crate::player::tests::Fake::default());
+        s.player = Player::with_engine(fake.clone());
+        s.player.queue.add([
+            player::Track::new("/m/a.flac".into()),
+            player::Track::new("/m/b.flac".into()),
+        ]);
+        s.player.queue.play(0);
+        let _ = s.update(Message::Player(player::Msg::Engine(
+            lucidra_player::Event::Started {
+                path: "/m/a.flac".into(),
+                duration: Some(200.0),
+            },
+        )));
+        s.player.paused = true;
+        fake.take();
+        fake
+    }
+
+    /// Review blocker: on the Music page while a film is current, the film's card shows, and
+    /// playing the queue from Now playing hands over — the film closes with its place saved,
+    /// the music is current (no `stopped` left), never two audio streams.
+    #[test]
+    fn review_blocker_music_page_play_while_a_film_is_current_hands_over() {
+        let (mut s, fake) = film_playing();
+        let _ = music_loaded(&mut s);
+        s.settings.player.stopped = true; // (the film stopped the music, as `open_video` does)
+        let _ = s.update(Message::Video(video::Msg::Engine(
+            lucidra_player::video::VideoEvent::Position(321.0),
+        )));
+        let _ = s.update(Message::Video(video::Msg::Collapse));
+        let _ = s.update(Message::Go(Route::Music));
+        assert_eq!(
+            s.float_shown(),
+            Some(Item::Video),
+            "the film's card is on the Music page"
+        );
+        // Now playing's play button
+        let _ = s.update(Message::Player(player::Msg::Press(
+            lucidra_kit::now_playing::Press::PlayPause,
+        )));
+        assert!(s.player.playing());
+        assert!(!s.video.shown, "the film handed over");
+        assert!(fake.take().contains(&"stop".to_string()));
+        assert_eq!(s.settings.video.resume_at("/films/film.mkv"), Some(321.0));
+        assert!(!s.settings.player.stopped, "the music is current");
+        assert_eq!(s.current_item(), Some(Item::Song));
+        // (and after × on a song, play from the Music page makes it current again)
+        let _ = s.update(Message::Go(Route::Videos));
+        let _ = s.update(Message::Current(current::Msg::Press(
+            lucidra_kit::float_player::Press::Stop,
+        )));
+        assert_eq!(s.current_item(), None);
+        let _ = s.update(Message::Go(Route::Music));
+        let _ = s.update(Message::Player(player::Msg::Press(
+            lucidra_kit::now_playing::Press::PlayPause,
+        )));
+        let _ = s.update(Message::Go(Route::Videos));
+        assert_eq!(s.float_shown(), Some(Item::Song), "what plays is shown");
+    }
+
+    /// Review: a drag released outside the content card or the window still drops (the
+    /// release reaches the app); the pointer leaving the window drops too; Esc cancels.
+    #[test]
+    fn review_drag_released_outside_the_card_drops_and_esc_cancels() {
+        use lucidra_core::settings::Corner;
+        use lucidra_kit::float_player::Press;
+        let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+        let id = window::Id::unique();
+        let mut s = State::new(Settings::default());
+        s.window_size = Size::new(1280.0, 800.0);
+        let _ = music_loaded(&mut s);
+        let drag = |s: &mut State, to: f32| {
+            let _ = s.update(Message::Current(current::Msg::Press(Press::Grab)));
+            let _ = s.update(Message::Current(current::Msg::Dragged(Point::new(
+                900.0, 700.0,
+            ))));
+            let _ = s.update(Message::Current(current::Msg::Dragged(Point::new(
+                to, 700.0,
+            ))));
+        };
+        drag(&mut s, 150.0);
+        // (released over the sidebar: the layer's own area never hears it)
+        let m = drag_event(release.clone(), event::Status::Ignored, id).expect("heard");
+        let _ = s.update(m);
+        assert!(s.current.drag.is_none());
+        assert_eq!(s.settings.player.corner, Corner::Start);
+        // the pointer leaves the window mid-drag: dropped where it was
+        drag(&mut s, 1100.0);
+        let m = drag_event(
+            Event::Mouse(mouse::Event::CursorLeft),
+            event::Status::Ignored,
+            id,
+        )
+        .expect("heard");
+        let _ = s.update(m);
+        assert!(s.current.drag.is_none());
+        assert_eq!(s.settings.player.corner, Corner::End);
+        // Esc: back to its corner, nothing saved, nothing expanded
+        drag(&mut s, 150.0);
+        let _ = s.update(Message::Escape);
+        assert!(s.current.drag.is_none() && !s.expanded());
+        assert_eq!(s.settings.player.corner, Corner::End);
+        // (a release after the Esc changes nothing)
+        let _ = s.update(drag_event(release, event::Status::Ignored, id).unwrap());
+        assert!(!s.expanded());
+    }
+
+    /// Review: the song's place saved on close is current even while the window is not focused
+    /// (positions keep coming while it plays).
+    #[test]
+    fn review_positions_while_playing_unfocused() {
+        let mut s = State::new(Settings::default());
+        let _ = music_loaded(&mut s);
+        let _ = s.update(Message::Player(player::Msg::Press(
+            lucidra_kit::now_playing::Press::PlayPause,
+        )));
+        let _ = s.update(Message::Focus(false));
+        assert!(s.player.positions_wanted(), "positions while it plays");
+        let _ = s.update(Message::Player(player::Msg::Engine(
+            lucidra_player::Event::Position(26.0),
+        )));
+        s.player.remember(&mut s.settings.player);
+        assert_eq!(s.settings.player.queue_position, 26.0);
+        // paused and unfocused: none needed
+        let _ = s.update(Message::Player(player::Msg::Press(
+            lucidra_kit::now_playing::Press::PlayPause,
+        )));
+        assert!(!s.player.positions_wanted());
+    }
+
+    /// Review (AC-FP-1): music over a film saves the film's place.
+    #[test]
+    fn review_ac_fp_1_music_over_a_film_saves_its_place() {
+        let (mut s, _fake) = film_playing();
+        let _ = s.update(Message::Video(video::Msg::Engine(
+            lucidra_player::video::VideoEvent::Position(321.0),
+        )));
+        let _ = s.update(Message::Dropped("/m/song.flac".into()));
+        assert!(!s.video.shown);
+        assert_eq!(s.settings.video.resume_at("/films/film.mkv"), Some(321.0));
+    }
+
+    /// Review (AC-FP-4): × on the film's card, then Resume: the film plays again from its place,
+    /// back in the card.
+    #[test]
+    fn review_resume_after_stop_on_a_film_card() {
+        let (mut s, _fake) = film_playing();
+        let _ = s.update(Message::Video(video::Msg::Collapse));
+        let _ = s.update(Message::Video(video::Msg::Engine(
+            lucidra_player::video::VideoEvent::Position(600.0),
+        )));
+        let _ = s.update(Message::Current(current::Msg::Press(
+            lucidra_kit::float_player::Press::Stop,
+        )));
+        assert!(!s.video.shown && s.current.toast.is_some());
+        let _ = s.update(Message::Current(current::Msg::Resume));
+        assert!(s.video.shown && s.video.mini, "back in the card");
+        assert!(s.video.resume.is_none(), "no resume card: it plays on");
+        let fake = std::sync::Arc::new(crate::video::tests::Fake::default());
+        s.video.engine_ready(fake.clone(), &s.settings);
+        assert_eq!(
+            fake.take().first().map(String::as_str),
+            Some("load film.mkv 600 false")
+        );
+    }
+
+    /// Review: K / J / L (and Space) drive a film collapsed into its card.
+    #[test]
+    fn review_kjl_drive_a_collapsed_film() {
+        let (mut s, fake) = film_playing();
+        let _ = s.update(Message::Video(video::Msg::Collapse));
+        fake.take();
+        let _ = s.update(Message::PlayerKey(PlayerKey::PlayPause));
+        let _ = s.update(Message::PlayerKey(PlayerKey::SeekForward));
+        let calls = fake.take();
+        assert!(calls.contains(&"pause true".to_string()), "{calls:?}");
+        assert!(calls.iter().any(|c| c.starts_with("seek")), "{calls:?}");
+    }
+
+    /// Review (film card cost): the card publishes at most `CARD_FPS` pictures a second, a
+    /// minimised window one; the expanded Player all of them.
+    #[test]
+    fn review_film_card_and_hidden_window_hold_frames_back() {
+        let (mut s, _fake) = film_playing();
+        let frames = s.video.frames.clone().expect("the engine's frames");
+        assert_eq!(frames.gap(), Duration::ZERO);
+        let _ = s.update(Message::Video(video::Msg::Collapse));
+        assert_eq!(
+            frames.gap(),
+            Duration::from_micros(1_000_000 / u64::from(video::CARD_FPS))
+        );
+        let _ = s.update(Message::Minimised(true));
+        assert_eq!(frames.gap(), Duration::from_secs(1));
+        let _ = s.update(Message::Focus(true));
+        let _ = s.update(Message::Video(video::Msg::Expand));
+        assert_eq!(frames.gap(), Duration::ZERO);
     }
 
     /// Breaker 3: music opened (Ctrl+O, the command line) or dropped while a film plays closes
