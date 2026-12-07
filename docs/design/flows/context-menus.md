@@ -73,7 +73,7 @@ Component (look, sizes, keyboard, placement, performance):
 | `SEARCH` | search field, query language, recent searches | later |
 | `EXT` | extension actions (SIQE "Enhance…", "Erase objects…", `docs/integrations/siqe.md`) | later (Phase 6); a group just before "info", shown only when an extension provides it (pillar 5) |
 
-Convention codes: **Exp** Windows Explorer · **WPh** Windows Photos · **Fnd** Finder · **MPh** macOS
+Convention codes: **Exp** Windows Explorer · **WPh** Windows Photos · **Finder** · **MPh** macOS
 Photos · **Prv** Preview · **QT** QuickTime · **Mus** Apple Music · **VLC** · **mpv** (uosc / mpv.net
 menus) · **Spt** Spotify · **GPh** Google Photos · **Imm** Immich · **VSC** VS Code · **Brw**
 browsers · **OS-edit** the standard text edit menu of Windows, macOS and GTK.
@@ -119,7 +119,7 @@ The **common rows** below apply to every item. Item-specific rows go before them
 
 | # | Item | Key | Enabled when | Needs | From |
 |---|---|---|---|---|---|
-| a | Open | Enter | not the current page (dimmed when it is) | `CTX` | Fnd sidebar |
+| a | Open | Enter | not the current page (dimmed when it is) | `CTX` | Finder sidebar |
 | ──── | | | | | |
 | z | Collapse sidebar / Expand sidebar | Ctrl+B | always | `CTX` (toggle is `SHELL`) | VSC, Outlook |
 
@@ -159,7 +159,7 @@ Collapsed rail (64 px): the icons give the item menus of 3.1.
 | # | Item | Key | Enabled when | Needs | From |
 |---|---|---|---|---|---|
 | 1 | Open | Enter | always (offline: opens the missing-file card) | `LIB-1` | all |
-| 2 | Quick look | Space | online | later (media_grid) | Fnd |
+| 2 | Quick look | Space | online | later (media_grid) | Finder |
 | ──── | | | | | |
 | 3 | Add to Favorites / Remove from Favorites | Ctrl+D | always | `FAV` | MPh, GPh, Imm |
 | 4 | Rate ▸ (★ 1–5, No rating) | 0–5 | always | `RATE` | WPh, Lightroom |
@@ -168,15 +168,15 @@ Collapsed rail (64 px): the icons give the item menus of 3.1.
 | ──── | | | | | |
 | 7 | Set as wallpaper ▸ (This screen, All screens) | — | online | `WALL` | Exp "Set as desktop background", WPh |
 | ──── | | | | | |
-| 8 | Copy | Ctrl+C | online | `CLIP` | Exp, Fnd (copies the file) |
-| 9 | Copy path | Ctrl+Shift+C (NEW; Exp "Copy as path") | always | `CTX` | Exp, Fnd ⌥ "Copy as Pathname" |
+| 8 | Copy | Ctrl+C | online | `CLIP` | Exp, Finder (copies the file) |
+| 9 | Copy path | Ctrl+Shift+C (NEW; Exp "Copy as path") | always | `CTX` | Exp, Finder ⌥ "Copy as Pathname" |
 | ──── | | | | | |
 | 10 | Show in Explorer / Finder / File Manager | Shift+Alt+R (NEW, VSC) | online | `CTX` | Exp "Open file location", MPh "Show in Finder" |
 | 11 | Go to folder (Lucidra's Folders view at this file) | — | always | `CTX` | MPh "Show in All Photos" |
-| 12 | Open with ▸ / Open in default app | — | online | `OPENWITH` | Exp, Fnd |
-| 13 | Rename… | F2 | online | `RENAME` | Exp, Fnd |
+| 12 | Open with ▸ / Open in default app | — | online | `OPENWITH` | Exp, Finder |
+| 13 | Rename… | F2 | online | `RENAME` | Exp, Finder |
 | ──── | | | | | |
-| 14 | Get info | I | always | `INFO-LIB` | Fnd ⌘I, Exp Properties |
+| 14 | Get info | I | always | `INFO-LIB` | Finder ⌘I, Exp Properties |
 | ──── | | | | | |
 | 15 | Hide | — | always | `HIDE` | MPh ⌘L |
 | 16 | **Move to Trash** | Del | online | `TRASH` | all |
@@ -260,17 +260,17 @@ These are the Windows scrollbar's own rows; the rail is a scrollbar (spec §6.1)
 
 | # | Item | Key | Enabled when | Needs | From |
 |---|---|---|---|---|---|
-| 1 | View ▸ Justified · Square (radio) | G | Timeline | `LIB-1` | Exp "View", Fnd "View as" |
-| 2 | Show ▸ All media · Photos · Videos (radio, the chips) | — | Timeline | `LIB-1` | Fnd "Show View Options" |
-| 3 | Sort by ▸ Date taken (newest / oldest), Name, Size | — | | later (LIB-1 out of scope 11) | Exp, Fnd |
-| 4 | Tile size ▸ Larger (+) · Smaller (−) | + / − | | later (media_grid) | Fnd icon size |
+| 1 | View ▸ Justified · Square (radio) | G | Timeline | `LIB-1` | Exp "View", Finder "View as" |
+| 2 | Show ▸ All media · Photos · Videos (radio, the chips) | — | Timeline | `LIB-1` | Finder "Show View Options" |
+| 3 | Sort by ▸ Date taken (newest / oldest), Name, Size | — | | later (LIB-1 out of scope 11) | Exp, Finder |
+| 4 | Tile size ▸ Larger (+) · Smaller (−) | + / − | | later (media_grid) | Finder icon size |
 | ──── | | | | | |
-| 5 | Select all | Ctrl+A | items | `SEL` | Exp, Fnd |
+| 5 | Select all | Ctrl+A | items | `SEL` | Exp, Finder |
 | ──── | | | | | |
 | 6 | Add folder… | Ctrl+O | always | `LIB-1` | — |
 | 7 | Rescan all folders | — | no scan running | `CTX` | Exp "Refresh" |
 | ──── | | | | | |
-| 8 | Copy path · Show in Explorer (the current folder) | | Folders view only | `CTX` | Exp, Fnd |
+| 8 | Copy path · Show in Explorer (the current folder) | | Folders view only | `CTX` | Exp, Finder |
 
 No "Paste": Lucidra is not a file manager and never copies files into roots.
 
@@ -284,7 +284,7 @@ No "Paste": Lucidra is not a file manager and never copies files into roots.
 
 | # | Item | Key | Enabled when | Needs | From |
 |---|---|---|---|---|---|
-| 1 | Open | Enter | always | `LIB-1` | Exp, Fnd |
+| 1 | Open | Enter | always | `LIB-1` | Exp, Finder |
 | 2 | Expand / Collapse | → / ← (mirrored in RTL) | has subfolders | `LIB-1` | Exp tree |
 | 3 | Expand all below | — | has subfolders | `CTX` | Exp tree (`*` key), VSC |
 | ──── | | | | | |
@@ -292,7 +292,7 @@ No "Paste": Lucidra is not a file manager and never copies files into roots.
 | 5 | Slideshow | — | it holds photos | `SLIDE` | WPh |
 | ──── | | | | | |
 | 6 | Copy path | Ctrl+Shift+C | always | `CTX` | Exp |
-| 7 | Show in Explorer / Finder / File Manager | Shift+Alt+R | root online | `CTX` | Exp, Fnd |
+| 7 | Show in Explorer / Finder / File Manager | Shift+Alt+R | root online | `CTX` | Exp, Finder |
 | ──── | | | | | |
 | 8 | Hide folder from library | — | | later (exclusions) | GPh "folders to skip" |
 
