@@ -42,9 +42,14 @@ file, a path that is not there. Removing a root while it is scanned stops its sc
 Support/lucidra`) opens **off the UI thread**: SQLite (rusqlite, bundled), WAL, `foreign_keys=ON`,
 `synchronous=NORMAL`, migrations numbered in `user_version` (PLAN §6.2 tables this slice needs:
 `roots`, `assets` with every §6.2 column, `asset_paths`, `change_log`, `meta`), a `quick_check` on
-every open. A catalog that fails the check is moved aside (`library.db.corrupt-<ms>`) and a new
-one made (a rescan fills it); one made by a newer Lucidra is refused (the library is off, the rest
-of the app works). Every mutation (root added / removed / scanned, asset inserted / deleted, path
+every open. A catalog that fails the check (or that SQLite says is not a database) is moved aside
+with its `-wal` / `-shm` (`library.db.corrupt-<ms>`, never deleted) and a new one made (a rescan
+fills it); any other open error (another program's lock, a full disk, a read-only folder) is shown
+and the file left alone; one made by a newer Lucidra is refused (the library is off, the rest of
+the app works). One Lucidra at a time writes a catalog (`library.lock`): a second one shows "The
+library is open in another Lucidra window" and leaves it alone. Root ids are never reused
+(AUTOINCREMENT, migration 2). A scan whose writes failed (after retries on a busy catalog) removes
+nothing. Every mutation (root added / removed / scanned, asset inserted / deleted, path
 upserted / deleted) writes a `change_log` row (entity, id, op, payload, ts, device id) in the same
 transaction. **A forced kill during indexing leaves a database that passes `integrity_check`,
 with no path without its asset**, and the next start finishes the scan (tested by killing a child
@@ -61,8 +66,10 @@ content (an image signature wins over the name; a text file named `.png` is skip
 — size, orientation, `taken_at` (EXIF `DateTimeOriginal`, else `DateTime`; wall clock), camera —
 from the first 1 MiB only, no pixel decoded; audio — title, artist, album, track, year, length,
 codec (lofty); video — duration and frame size from MP4 / MOV / M4V / 3GP boxes (`moov` at the start
-or the end); other containers get neither (ponytail, out of scope 6). A 0-byte, truncated or
-damaged file never stops a scan (it is indexed with what is known or skipped).
+or the end; a quarter-turn `tkhd` matrix swaps the size); other containers get neither (ponytail,
+out of scope 6). A 0-byte file is not media (skipped). A truncated or damaged file, a file swapped
+for a pipe, or a panic in a decoder never stops a scan (it is indexed with what is known or
+skipped). On macOS, folders with the hidden flag (`~/Library`) are skipped too.
 
 **AC-LIB-4 Identity.** Each asset's id is `quick_id = blake3(size ‖ first 1 MiB ‖ middle 1 MiB ‖
 last 1 MiB)` (a file of ≤ 3 MiB: `blake3(size ‖ bytes)`), size as 8 bytes little-endian, the first
@@ -219,10 +226,10 @@ difference, with its reason (the owner approves them):
 | Criterion | Tests |
 |---|---|
 | AC-LIB-1 | `lucidra-library/tests/library.rs::ac_lib_1_a_folder_added_is_scanned_into_the_catalog_and_bad_ones_are_refused`; app `tests/library.rs::ac_lib_1_settings_library` (golden), `ac_lib_1_a_folder_dropped_on_a_library_page_goes_to_the_library` |
-| AC-LIB-2 | `db::tests::ac_lib_2_new_catalog_is_migrated_wal_with_foreign_keys`, `ac_lib_2_every_mutation_is_logged`, `ac_lib_2_a_corrupt_catalog_is_moved_aside_and_remade`, `ac_lib_2_a_newer_schema_is_refused_not_touched`; `tests/library.rs::ac_lib_2_a_forced_kill_during_indexing_leaves_a_consistent_catalog` |
+| AC-LIB-2 | `db::tests::ac_lib_2_new_catalog_is_migrated_wal_with_foreign_keys`, `ac_lib_2_every_mutation_is_logged`, `ac_lib_2_a_corrupt_catalog_is_moved_aside_and_remade`, `ac_lib_2_a_newer_schema_is_refused_not_touched`, `review_root_ids_are_never_reused`, `review_migration_2_*`, `review_a_locked_catalog_is_an_error_not_moved_aside`, `review_a_damaged_catalog_moves_with_its_log`, `review_a_second_writer_on_the_same_catalog_is_refused`; `tests/library.rs::ac_lib_2_a_forced_kill_during_indexing_leaves_a_consistent_catalog` (3 kills, all mid-scan) |
 | AC-LIB-3 | `walk::tests::ac_lib_3_walks_media_skips_hidden_and_system_folders`, `kind::tests::ac_lib_3_*`, `probe::tests::ac_lib_3_*`, `mp4::tests::ac_lib_3_*`, media `image::probe::tests::ac_lib_3_*`; app `ac_lib_3_extension_lists_match_the_players_and_the_viewers` |
 | AC-LIB-4 | `ident::tests::ac_lib_4_*` |
-| AC-LIB-5 | `tests/library.rs::ac_lib_5_rescan_is_incremental_changes_and_deletions_show` |
+| AC-LIB-5 | `tests/library.rs::ac_lib_5_rescan_is_incremental_changes_and_deletions_show`, `review_a_scan_whose_writes_failed_removes_nothing`, `review_a_folder_added_after_one_was_removed_shows_its_items_at_once`, `review_a_folder_removed_while_it_is_scanned_leaves_nothing_and_the_next_one_works` |
 | AC-LIB-6 | media `image::thumb::tests::ac_lib_6_*`, `thumbs::tests::ac_lib_6_*`, core `ac_lib_6_library_settings_round_trip_and_junk_falls_back`; app `library::tests::ac_lib_6_only_what_is_on_screen_and_ahead_is_asked_and_stale_is_cancelled`, `tests/library.rs::ac_lib_6_a_thumbnail_texture_is_kept_in_a_bounded_lru` |
 | AC-LIB-7 | `walk::tests::ac_lib_7_a_cancelled_walk_stops`, `tests/library.rs::ac_lib_7_a_scan_can_be_cancelled`; app `ac_lib_7_the_indexing_line_says_folders_and_percent`, golden `library-timeline-*` (the line) |
 | AC-LIB-8 | `walk::tests::ac_lib_8_*`, `tests/library.rs::ac_lib_8_an_offline_root_keeps_its_entries`; goldens `library-folders-*` (Offline), `library-settings-*` |

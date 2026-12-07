@@ -3,6 +3,17 @@
 _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it first). Last session logs:
 `docs/sessions/2026-12-06-*.md`._
 
+## State at the end of 2026-12-07, library review fixes (builder; branch `claude/sleepy-cannon-e4uhiu`, NOT pushed)
+- Done: every review + breaker finding fixed with a `review_*` test (`docs/reviews/2026-12-07-library-1.md`):
+  root ids never reused (migration 2, AUTOINCREMENT), a failed write sweeps nothing (+ retries,
+  `busy_timeout` first, single-instance `library.lock`), the catalog moved aside only when damaged
+  (with its log), cancelled thumbnails asked again, on-screen textures pinned, Folders state by
+  path, `catch_unwind` in the walk, stronger cancel / kill tests, the nits; CI Windows root form
+  (`root_path`, case-insensitive nested checks).
+- In progress: nothing.
+- Next: the lead pushes; CI on all OS; re-check by the reviewer / breaker; the owner's manual run.
+- Blockers / owner: quick-id chunk size (not decided: 1 MiB kept); binary +3.6 MB (not decided).
+
 ## State at the end of 2026-12-07, library first slice (lead builder; branch `claude/sleepy-cannon-e4uhiu`, NOT pushed)
 - Done: spec `docs/specs/library-1.md` (AC-LIB-1…14), ADR 0013, `lucidra-library` (catalog,
   indexer, quick id, thumbnail cache, service threads, forced-kill test), media `image::{probe,
