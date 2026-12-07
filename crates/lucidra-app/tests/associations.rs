@@ -69,6 +69,26 @@ fn ac_view_1_inno_setup_lists_every_image_type() {
     assert!(!iss.contains("Software\\Classes\\.jpg\"; ValueType"));
 }
 
+/// Review: no video type is taken over either — every line that names a video extension's own
+/// key only adds Lucidra to its Open with list.
+#[test]
+fn ac_video_1_inno_setup_never_makes_lucidra_a_video_default() {
+    let iss = read("packaging/windows/lucidra.iss");
+    for ext in videos() {
+        let key = format!("Software\\Classes\\.{ext}");
+        for line in iss
+            .lines()
+            .filter(|l| l.contains(&format!("{key}\\")) || l.contains(&format!("{key}\"")))
+        {
+            assert!(
+                line.contains(&format!("{key}\\OpenWithProgids\""))
+                    && line.contains("uninsdeletevalue"),
+                "{ext}: {line}"
+            );
+        }
+    }
+}
+
 #[test]
 fn ac_view_1_msix_lists_every_image_type() {
     let manifest = read("packaging/msix/AppxManifest.xml");
@@ -95,5 +115,13 @@ fn ac_view_1_the_desktop_file_takes_a_file_and_names_the_types() {
     for e in lucidra_player::video::EXTENSIONS {
         let mime = lucidra_player::video::mime(e);
         assert!(line.contains(&format!("{mime};")), "{e}");
+    }
+    // review nit: listed under video players too, not only image viewers
+    let cats = desktop
+        .lines()
+        .find(|l| l.starts_with("Categories="))
+        .expect("Categories");
+    for c in ["Graphics;", "Viewer;", "AudioVideo;", "Video;", "Player;"] {
+        assert!(cats.contains(c), "{c} in {cats}");
     }
 }
