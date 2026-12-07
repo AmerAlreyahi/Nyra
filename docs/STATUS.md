@@ -8,11 +8,11 @@ Once the GitHub Project board exists (steps in roadmap.md), the board takes over
 
 ## 📦 Latest test build
 
-New look (owner-approved polish) + real Liquid Glass chrome + Interface size: Auto + library first slice (with review fixes) + players and viewer (commit `eb7a9a5`, CI run [47791860122](https://github.com/AmerAlreyahi/lucidra/actions/runs/47791860122), all 12 jobs green):
-[Windows x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47791860122/artifacts/16046617799) (Lucidra-Setup-x64.exe, Lucidra-x64.msix + test cert, portable zip) ·
-[Linux x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47791860122/artifacts/16047247223) (AppImage + tarball) ·
-[macOS arm64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47791860122/artifacts/16046184979) (Lucidra.app in a .dmg)
-(unsigned test builds, 14-day retention; what to test: `docs/manual-tests/` — chrome-and-scale, library, video, audio, viewer).
+Floating glass player (pre-review) + new look + Liquid Glass chrome + Interface size + library slice 1 + players and viewer (commit `6db6761`, CI run [47826512373](https://github.com/AmerAlreyahi/lucidra/actions/runs/47826512373), all 12 jobs green):
+[Windows x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47826512373/artifacts/16062754145) (Lucidra-Setup-x64.exe, Lucidra-x64.msix + test cert, portable zip) ·
+[Linux x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47826512373/artifacts/16063211782) (AppImage + tarball) ·
+[macOS arm64](https://github.com/AmerAlreyahi/lucidra/actions/runs/47826512373/artifacts/16061424224) (Lucidra.app in a .dmg)
+(unsigned test builds, 14-day retention; what to test: `docs/manual-tests/`).
 
 ## ✅ Done
 

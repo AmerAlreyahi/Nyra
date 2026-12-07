@@ -3,6 +3,26 @@
 _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it first). Last session logs:
 `docs/sessions/2026-12-06-*.md`._
 
+## State at the end of 2026-12-07, lead (latest; branch `claude/sleepy-cannon-e4uhiu`, all pushed)
+- Head `6db6761`, **CI run 47826512373 green on all 12 jobs**; that build was sent to the owner
+  as a pre-review test build (links in `docs/STATUS.md` to update: run 47826512373, artifacts
+  win 16062754145, linux 16063211782, mac 16061424224).
+- Merged today: video player (+ reviews), library slice 1 (+ review fixes, rusqlite 0.41 /
+  MSRV 1.89), standard Liquid Glass chrome + Interface size: Auto, owner-approved visual
+  polish (web-colors, OpenCircle accents, surfaces by tone, spacing, type, motion), floating
+  glass player (option B, expanded views full-window like the Viewer), no tooltips on
+  familiar controls (window buttons included).
+- **Paused mid-task:** the read-only review + break of the floating player (agent
+  a347e02c23f25b8cd; resume it or start a new one on merge `5f0c0e6`), then fix its findings.
+- Owner decisions recorded in `docs/design/owner-decisions-2026-12-07.md`. Still open for the
+  owner: 64 KiB quick-id chunks (recommended), +3.6 MB SQLite (recommended accept), snapshot
+  glass outside media (recommended try; also decides glass on the pill over the grid), restored
+  paused queue → paused pill or nothing, Music page content, right-click menus build (designs
+  approved in parts: hide future rows, one Open with row, glass by theme, soft motion).
+- Owner rule: at most **2 workers** at a time.
+- Next: finish the floating-player review → fixes → CI → installer; then the right-click menus
+  (spec `docs/design/flows/context-menus.md`), the chrome fade, and the library's next slices.
+
 ## State at the end of 2026-12-07, floating player (builder; branch `claude/floating-player`, NOT pushed)
 - Done: spec `docs/specs/floating-player.md` (AC-FP-1…11, owner change: expanded = full window
   like the Viewer); kit `float_player` (+ gallery), `info_panel::over_media_with`; settings
