@@ -202,7 +202,6 @@ pub unsafe fn node_i64(node: &mpv_node) -> Option<i64> {
 /// # Safety
 /// `node` must be a valid node.
 pub unsafe fn node_flag(node: &mpv_node) -> Option<bool> {
-    // SAFETY: a FLAG node holds `flag`.
     match node.format {
         // SAFETY: a FLAG node holds `flag`.
         FORMAT_FLAG => Some(unsafe { node.u.flag } != 0),

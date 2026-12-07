@@ -228,6 +228,9 @@ pub struct Player {
     pub queue_index: Option<usize>,
     #[serde(deserialize_with = "lenient")]
     pub queue_position: f64,
+    /// Settings › Player › Hardware decoding (video, AC-VIDEO-12).
+    #[serde(deserialize_with = "lenient_true")]
+    pub hwdec: bool,
 }
 
 impl Player {
@@ -278,6 +281,54 @@ impl Default for Player {
             queue: Vec::new(),
             queue_index: None,
             queue_position: 0.0,
+            hwdec: true,
+        }
+    }
+}
+
+/// Where a film was left (AC-VIDEO-9).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Resume {
+    /// The film's path (UTF-8; see `Player::queue`'s note).
+    pub path: String,
+    /// Seconds into it.
+    pub at: f64,
+}
+
+/// The video player: where films were left, the newest first (AC-VIDEO-9). No network: one
+/// list in this file, at most [`Video::MAX_RESUME`] films.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Video {
+    #[serde(deserialize_with = "lenient_resume")]
+    pub resume: Vec<Resume>,
+}
+
+impl Video {
+    pub const MAX_RESUME: usize = 100;
+
+    /// Where `path` was left (a real, non-negative number of seconds).
+    pub fn resume_at(&self, path: &str) -> Option<f64> {
+        self.resume
+            .iter()
+            .find(|r| r.path == path)
+            .map(|r| r.at)
+            .filter(|at| at.is_finite() && (0.0..Player::MAX_POSITION).contains(at))
+    }
+
+    /// Remembers `path` at `at` (newest first; the oldest goes past the limit), or forgets it
+    /// (`None`).
+    pub fn remember(&mut self, path: &str, at: Option<f64>) {
+        self.resume.retain(|r| r.path != path);
+        if let Some(at) = at.filter(|a| a.is_finite() && *a >= 0.0) {
+            self.resume.insert(
+                0,
+                Resume {
+                    path: path.to_string(),
+                    at,
+                },
+            );
+            self.resume.truncate(Self::MAX_RESUME);
         }
     }
 }
@@ -291,6 +342,7 @@ pub struct Settings {
     pub sidebar: Sidebar,
     pub player: Player,
     pub viewer: Viewer,
+    pub video: Video,
     /// The last page shown (a route id; the app ignores one it does not know).
     #[serde(deserialize_with = "lenient")]
     pub last_route: String,
@@ -300,6 +352,24 @@ pub struct Settings {
 fn lenient<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
     let value = toml::Value::deserialize(d)?;
     Ok(T::deserialize(value).unwrap_or_default())
+}
+
+/// A flag that defaults to on (junk reads as on).
+fn lenient_true<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    let value = toml::Value::deserialize(d)?;
+    Ok(bool::deserialize(value).unwrap_or(true))
+}
+
+/// The resume list: entries that do not read are dropped; at most [`Video::MAX_RESUME`].
+fn lenient_resume<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Resume>, D::Error> {
+    let value = toml::Value::deserialize(d)?;
+    Ok(match value {
+        toml::Value::Array(items) => (items.into_iter())
+            .filter_map(|v| Resume::deserialize(v).ok())
+            .take(Video::MAX_RESUME)
+            .collect(),
+        _ => Vec::new(),
+    })
 }
 
 /// The queue's paths: an entry that is not text becomes "" (its place kept), at most
@@ -490,6 +560,42 @@ mod tests {
         s.sidebar.closed_groups = vec!["organise".into()];
         s.last_route = "music".into();
         s
+    }
+
+    #[test]
+    fn ac_video_9_resume_positions_round_trip_newest_first_and_capped() {
+        let mut v = Video::default();
+        for i in 0..Video::MAX_RESUME + 5 {
+            v.remember(&format!("/f/{i}.mkv"), Some(100.0 + i as f64));
+        }
+        assert_eq!(v.resume.len(), Video::MAX_RESUME);
+        assert_eq!(v.resume[0].path, "/f/104.mkv", "newest first");
+        assert_eq!(v.resume_at("/f/0.mkv"), None, "the oldest went first");
+        v.remember("/f/50.mkv", Some(7.0));
+        assert_eq!(v.resume[0].path, "/f/50.mkv");
+        assert_eq!(v.resume_at("/f/50.mkv"), Some(7.0));
+        v.remember("/f/50.mkv", None);
+        assert_eq!(v.resume_at("/f/50.mkv"), None);
+        v.remember("/f/nan.mkv", Some(f64::NAN));
+        assert_eq!(v.resume_at("/f/nan.mkv"), None);
+        let dir = temp("resume");
+        let path = dir.join("settings.toml");
+        let s = Settings {
+            video: v.clone(),
+            ..Settings::default()
+        };
+        save(&path, &s).unwrap();
+        assert_eq!(load(&path).0.video, v);
+        // junk entries are dropped, the rest kept; hwdec junk reads as on
+        std::fs::write(
+            &path,
+            "[player]\nhwdec = 3\n[video]\nresume = [{ path = \"/a.mkv\", at = 12.5 }, 7, { at = 1 }]\n",
+        )
+        .unwrap();
+        let (s, _) = load(&path);
+        assert!(s.player.hwdec);
+        assert_eq!(s.video.resume_at("/a.mkv"), Some(12.5));
+        assert_eq!(s.video.resume.len(), 1);
     }
 
     #[test]
