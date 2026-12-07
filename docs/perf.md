@@ -214,3 +214,40 @@ numbers on `5482b5f` (its driver / app harness); "after" = this branch. Decode r
 Known: a JPEG that libjpeg-turbo cannot decode (CMYK) and that zune-jpeg reads is copied whole by
 `image`'s JPEG decoder (its reader takes a `Vec`): a 300 MB junk `.jpg` peaks at 621 MB before
 the error. Bounded by the 512 MB file cap and the decode budget.
+
+### Video player (2026-12-07, `docs/specs/video-player.md`, ADR 0012)
+
+Cloud container, **CPU only** (4 vCPU Xeon shared, load ≈ 2.2–2.5), release builds: "before" =
+`b82d790` (no video player), "after" = this branch. **Software render path only** (ADR 0012 §4):
+software decode (`hwdec` finds no device here), mpv's `sws` conversion, one upload per frame.
+GPU numbers (zero-copy, hwdec on a real GPU) are **owner-pending** (`docs/manual-tests/video.md`
+step 21) and come again with the GPU PR. Clips generated with ffmpeg `testsrc2` + a sine (the
+spike's set): H.264 / HEVC 1080p30 5 s, AV1 (SVT) 1080p30 3 s, HEVC 10-bit 2160p30 3 s.
+
+Pipeline rows: `lucidra --self-test-video <clip>` (engine, load, render into a 1280 × 720 surface
+target, to the end; `ao=null`), `/usr/bin/time -v`, n = 3 each (min / median / max).
+"Spike" = `spikes/mpv-iced/RESULTS.md` headless (`mpv-engine` SW render, 1080p target).
+
+| Clip | First frame ms (after: min / med / max) | Spike first frame ms | CPU s for the clip (after, median) | Spike CPU s | Peak RSS MB (after) | Spike RSS max MB |
+|---|---|---|---|---|---|---|
+| H.264 1080p30, 5 s | **40.9 / 43.4 / 53.3** | 323 | 1.46 (29 % of a core) | 2.1 | 130 | 137 |
+| HEVC 1080p30, 5 s | **44.0 / 44.4 / 45.1** | 298 | 1.86 (37 %) | 2.6 | 139 | 144 |
+| AV1 1080p30, 3 s | **41.2 / 42.5 / 46.6** | 298 | 1.20 (40 %) | 1.4 | 134 | 136 |
+| HEVC 10-bit 2160p30, 3 s | **142.4 / 158.3 / 160.9** | 536 | 4.82 (161 %) | 5.2 | 446 | 449 |
+
+✅ First frame ≤ 400 ms (PLAN §2) on every clip, on the CPU path. The spike measured "load →
+first frame after `file-loaded`"; these are "load command → first frame published", so the
+spike is if anything flattered. The surface target here is 1280 × 720 (the spike rendered 1080p),
+so CPU is not strictly comparable for the conversion step.
+
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| First frame on the 1 s y4m test clip (debug build): the first mpv frame skipped while its size was unknown | — | **248 → 26 ms** | −222 ms | 0.10× | found while measuring: a skipped frame stalled mpv ~200 ms; now rendered at the surface size (`9380bb2`) |
+| Library idle RSS, Xvfb + lavapipe, no video opened (n=2) | 172.8 / 173.0 MB | 173.7 / 173.0 MB | +0.4 MB | 1.00× | ✅ nothing of the video pipeline exists before the first open |
+| Library idle CPU, 5 s | 0 % | 0 % | — | — | ✅ |
+| Threads, library idle | 31 | 31 | 0 | — | engine threads (render, events, mpv's) only while a film is open |
+| Playing 1080p H.264, chrome hidden: CPU of `lucidra` (Xvfb + **lavapipe**, n=2, 10 s) | — | 126–131 % of a core | — | — | ⚠️ lavapipe rasterises every 1280 × 800 frame on the CPU; the pipeline alone is ~29 % (row above); real-GPU number: owner |
+| Playing 1080p H.264: RSS / threads | — | 290–297 MB / 45 | +117–124 MB | — | mpv's decoder + demuxer, the two frame buffers (3.7 MB each at 1280 × 720), lavapipe's texture copies |
+| After Esc (Player closed, engine freed), 4 s later | — | 282 MB, 31 threads, 0 CPU ticks in 5 s | — | — | ✅ threads and CPU back to idle; RSS stays (glibc keeps freed pages, lavapipe its pools): real-GPU check in the manual test step 22 |
+| Binary size, stripped x86-64 Linux | 25,028,536 B | 25,300,152 B | **+271,616 B (+1.09 %)** | 1.01× | ✅ under the +2 MB flag: no new crate (the shader widget and wgpu come with iced) |
+

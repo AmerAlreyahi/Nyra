@@ -1,7 +1,7 @@
 # Lucidra — live status
 
 _The one place to see what is done, in progress and waiting. Updated by the agent after every
-step (and at the end of every session). Last update: 2026-12-06._
+step (and at the end of every session). Last update: 2026-12-07._
 Detail per task: [issues](https://github.com/AmerAlreyahi/lucidra/issues) · plan: [PLAN.md](../PLAN.md) ·
 roadmap: [roadmap.md](roadmap.md) · handover: [NEXT_SESSION.md](NEXT_SESSION.md).
 Once the GitHub Project board exists (steps in roadmap.md), the board takes over and this page mirrors it.
@@ -40,6 +40,7 @@ Audio player + image viewer (review and breaker fixes) on the approved shell (co
 |---|---|
 | **Audio player** (Phase 2 audio; spec `docs/specs/audio-player.md`, ADR 0010): open files / folders / drops, queue, transport, gapless, ReplayGain, tags + covers, Now playing on Music, docked bar, Settings › Player, memory; libmpv loaded at run time (error card when missing); libmpv in the Windows installers and the macOS .app | review + breaker findings fixed (`docs/reviews/2026-12-06-audio-player.md`: B1, B2, should-fix 1–20, design fidelity, CI); waveform + format line added; **CI green on all OS (run 47671685284)**; next: the owner's run of `docs/manual-tests/audio.md` |
 | **Image viewer** (Phase 1 → v0.1; spec `docs/specs/image-viewer.md`, ADR 0011): open (CLI, Open with in Inno + MSIX, Ctrl+O, drop), folder in natural order with ±2 preloaded and cancelled decodes, EXIF preview → screen (libjpeg-turbo DCT) → full, zoom / pan / minimap, rotate / flip, zen, fullscreen, info panel, 11 formats (+ AVIF behind a feature), error card, EN + AR, goldens vs the design renders | review + breaker findings fixed (`docs/reviews/2026-12-06-image-viewer.md`: B1, B2, should-fix 1–11, breaker 1–9, nits; memory budget, bounded reads, SVG / JXL / JPEG / EXIF guards); merged into the branch; **CI green on all OS (run 47671685284)**; known: folder refresh, real-GPU upload burst (manual test 7b); next: the owner's run of `docs/manual-tests/viewer.md`; owner decisions in ADR 0011 §6–7 |
+| **Video player** (Phase 2 video; spec `docs/specs/video-player.md`, ADR 0012): open films (CLI, Open with in Inno + MSIX + `.desktop`, Ctrl+O, drop), the Player per the kit renders (controls card, auto-hide 2 s, menus for speed / audio / subtitles, resume card, error card, `?` sheet), seek / frame step / speed / volume, subtitles beside the film and in `Subs/`, dropped `.srt`, resume in `settings.toml`, fullscreen, sleep hold (Windows, macOS), Settings › Player › Hardware decoding; frames through mpv's software renderer on the same runtime-loaded libmpv; `--self-test-video` in every installer smoke | built on `claude/sleepy-cannon-e4uhiu`, gate green locally; **not pushed** (the lead pushes and runs CI); next: review + breaker, CI on all OS, the owner's `docs/manual-tests/video.md` on a real GPU; then the GPU zero-copy PR (ADR 0012 §5) |
 | **Real install + own title bar** (owner's Windows test: console window, window off-screen, bright OS bar): no console, window clamped onto a screen, custom 48 px title bar with snap layouts (ADR 0009), Inno Setup exe + test-signed MSIX + AppImage + dmg (ADR 0004 amendment) | committed on the branch; needs CI green on all three OS and the owner's Windows 11 / Ubuntu run of `docs/manual-tests/shell.md` (snap flyout, drag, resize, installers) |
 | **Settings layout** (ADR 0007, concept 2 chosen): implementing in the app | `crates/lucidra-app/src/view/settings.rs` |
 | **Pro SDLC** (owner's SDLC Kit adopted; CI: `deny`, `msrv`, `typos`, installable `app-build` on every push) | `AGENTS.md` "Pro SDLC for every worker", `.github/workflows/ci.yml`, `deny.toml`, `_typos.toml`, `docs/roadmap.json` |
@@ -63,6 +64,9 @@ Audio player + image viewer (review and breaker fixes) on the approved shell (co
 | Viewer: toolbar actions of later PRs (favourite, compare, slideshow, trash, more) dimmed in place, or hidden? | spec "Differences from the designs" |
 | Viewer: binary +5.74 MB (17.5 → 23.3 MB, over the +2 MB flag): JPEG XL ~1.6 MB, SVG ~1.0 MB, codecs ~0.8 MB, libjpeg-turbo ~0.4 MB — accept, or put JXL / SVG behind features? | `docs/perf.md` "Image viewer" |
 | Viewer: AVIF ships only once dav1d is bundled (a system libdav1d would tie the binary to one distro) | spec out-of-scope 1 |
+| Video: ship the software render path first, GPU zero-copy next PR (port `mpv-engine`'s `export` onto the runtime FFI) | ADR 0012 §5 — options (a) port (recommended), (b) upstream `dlopen`, (c) fork `rsmpv-sys` |
+| Video: differences from the design renders (dimmed previous / next / PiP and Delay / Size, no chapter segments, no seek thumbnails, endonym track labels, narrow at 760 px, no fades) | spec "Differences from the designs" |
+| Video: binary size delta | `docs/perf.md` "Video player" |
 | Optional: a stable MSIX test certificate, so test MSIX builds are trusted once | repository secrets `MSIX_TEST_PFX` + `MSIX_TEST_PFX_PASSWORD`; PowerShell snippet in ADR 0004 |
 
 ## 📦 How to install a test build
@@ -88,7 +92,8 @@ Every push and PR builds the app on Windows, Linux and macOS (CI job `app-build`
 2. Apply the chosen Settings concept to the canvas and the shell.
 3. **Audio player** — built (in review). Next PR: media keys + OS now playing (`souvlaki`), then the mini-player window.
 4. **Image viewer** — built (in review). Next PRs: HEIC + AVIF bundled (one PR), RAW, ICC → sRGB, animation, tiles > 64 MP, then compare / slideshow / trash with Undo.
-5. Video player → library, one at a time, each measured and tested.
+5. **Video player** — built (SW render path). Next: review + breaker, CI, owner's real-GPU run; then GPU zero-copy (ADR 0012 §5), seek thumbnails + chapters, A-B loop, playlist, mini player.
+6. Library, one feature at a time, each measured and tested.
 
 ## Known gaps
 

@@ -132,8 +132,63 @@ tree for `lucidra-platform`. Binary size: `docs/perf.md` "Video player".
 
 ## Differences from the designs (and why)
 
-Filled in after the goldens were compared (see "Design comparison" below).
+The goldens `crates/lucidra-app/tests/fixtures/player-*` were put next to the kit renders
+`design/screens/player-*` and compared element by element (layout, sizes, order, glyphs, words,
+both themes, both directions). Layout, spacing, the card, the menus, the resume and error cards and
+the shortcut sheet match. Every difference, with its reason (the owner approves them):
+
+1. **No chapter segments on the rail** and no chapter line under the hover pill: chapters are out
+   of scope 11 (the list is cheap to read, the segmented rail with many chapters is not measured).
+2. **No buffered band**: a local file has no buffered range (the design draws it for slow drives
+   and streams).
+3. **The subtitle line is mpv's**, drawn into the frame (design spec §9.1); the goldens' still has
+   none. The lift over the card is real (`sub-pos`), checked on Xvfb.
+4. **Previous, next and picture in picture are dimmed** in place (playlist and mini player are
+   later PRs), as the Viewer's later actions (owner decision pending: dimmed or hidden).
+5. **Subtitle menu: Delay and Size are dimmed** (out of scope 6).
+6. **Scrubber hover**: the timecode pill alone, no seek thumbnail (out of scope 2).
+7. **Resume card**: no seek thumbnail (out of scope 2), and the film's name stands where the
+   design has "Chapter 4 · …" (chapters, out of scope 11). Reduced motion: that line reads
+   "Resuming in 8 s" (flow 02 step 2) and the countdown line is not drawn.
+8. **Error card**: one hint for every unplayable file (mpv reports no structured "no decoder"
+   cause; its message is under Show details); no "Open with system player" (out of scope 7).
+   libmpv missing / mpv not starting have their own hints.
+9. **Title**: the file's name without its extension (no metadata title until the library reads
+   video tags; the design shows "Episode 3 · The Pass", which the goldens use as the file name).
+10. **Shortcut sheet**: only this PR's keys; the rows for chapters (PgUp / PgDn), A-B loop (B),
+    picture in picture (P), screenshot (S) and the playlist (N / Shift+N) arrive with them.
+11. **Narrow** folds at 760 px or narrower (the design shows 720, the window's minimum); the `⋯`
+    menu is not designed: it lists Subtitles (C), Audio track (A), Speed and Fullscreen (F) as
+    floating-menu rows that open the real menus.
+12. **Track labels**: the track's title, else its language by its own name (English, العربية,
+    Français …, the same in both UI languages), else "Track n"; audio adds its channel layout
+    (`5.1`). The design's mock translates language names ("الإنجليزية").
+13. **No Liquid Glass** (ADR 0008): no `lucidra-glass` module exists yet; the flat fallback, as the
+    Viewer.
+14. **Settings › Player**: the Video group has Hardware decoding only. The canvas's Resume playback
+    (Ask / Always / Never), Keep screen awake and the Subtitles group come with later PRs; until
+    then the Player always asks and always keeps the screen awake while playing.
+15. **No fades**: the chrome hides and shows at once (design spec §9.2: 200 / 150 ms opacity) and
+    the subtitle drops back at once (not 200 ms later), as the Viewer.
+16. The canvas `Player.dc.html` / `PlayerMenus.dc.html` / `PlayerResume.dc.html` are an earlier
+    variant (title in the top bar, play at the start, a "Always resume this series" line); the kit
+    renders, drawn with the real kit after them, are followed.
 
 ## Test map
 
-Filled in with the build.
+| Criterion | Tests |
+|---|---|
+| AC-VIDEO-1 | `lucidra-player` `video::tests::ac_video_1_*`; app `video::tests::ac_video_1_*`; `tests/associations.rs` (Inno, MSIX, `.desktop` = `video::EXTENSIONS`); CI `reg query … Lucidra.Video` |
+| AC-VIDEO-2 | `video::tests::ac_video_2_*` (fit, two buffers, one wake-up, render wait); `tests/video.rs` `ac_video_2_*` (real mpv: frames, no black first frame, stale open, drop does not block); app `ac_video_2_*`, `view::surface::tests::ac_video_2_*`; `docs/perf.md` |
+| AC-VIDEO-3 | app `ac_video_3_*` (idle hide, holds, no beat while hidden, subtitle lift); goldens `player-hidden`, `player-narrow` |
+| AC-VIDEO-4 | app `ac_video_4_*` (keys, clamps, never mirrored, keyframe drag + exact release, Replay); `tests/video.rs` `ac_video_4_6_8_*`; golden `player-scrub-hover` |
+| AC-VIDEO-5 | app `ac_video_5_*` |
+| AC-VIDEO-6 | app `ac_video_6_*`, `view::video::tests::ac_video_6_*`; `tests/video.rs` `ac_video_4_6_8_*` (clamped at 4×); golden `player-speed-menu` |
+| AC-VIDEO-7 | `tests/video.rs` `ac_video_7_*` (beside + `Subs/`, not other names; added and selected; off; two audio tracks switch); app `ac_video_7_*`; goldens `player-subtitles-menu`, `player-audio-menu` |
+| AC-VIDEO-8 | `tests/video.rs` `ac_video_4_6_8_*` (one frame on); app `ac_video_8_*` |
+| AC-VIDEO-9 | `lucidra-core` `settings::tests::ac_video_9_*`; app `ac_video_9_*`; golden `player-resume` |
+| AC-VIDEO-10 | `tests/video.rs` `ac_video_10_*`; app `ac_video_10_*`; golden `player-error` |
+| AC-VIDEO-11 | app `ac_video_11_*`; `lucidra-platform` `awake::tests::ac_video_11_*` |
+| AC-VIDEO-12 | app `ac_video_12_*`; golden `shell-settings-player-*`; settings search entry |
+| AC-VIDEO-13 | goldens `player-*` (11 states × Daylight / Sapphire × LTR / RTL); `i18n::tests::*` |
+| AC-VIDEO-14 | `main.rs` `self_test_video`; CI smokes (Windows zip + Setup.exe, AppImage, macOS dmg); `docs/perf.md` |

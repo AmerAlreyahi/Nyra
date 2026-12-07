@@ -48,6 +48,17 @@ All notable changes to Lucidra are documented here. The format follows
   XL, SVG (AVIF behind a build feature); transparent images on the checker; a friendly card for
   files that do not open, with Show in folder; English and Arabic. `lucidra --self-test-image
   <file>`.
+- **Video player** (`docs/specs/video-player.md`, ADR 0012): open films from the command line,
+  "Open with" (Inno Setup, MSIX, the Linux desktop file declare the video types), Ctrl+O and drag
+  and drop (music pauses); libmpv's software renderer on the same run-time-loaded libmpv as audio,
+  frames into one reused texture; floating controls that hide after 2 s (and the pointer with
+  them); play / pause, seek (click, drag, wheel, ← → J L Home End), frame step (, .), speed
+  0.25–4× (menu, [ ] \), volume and mute; audio-track and subtitle menus; subtitles named like the
+  film beside it or in `Subs/` load by themselves, a dropped `.srt` is added; resume where you
+  left off (a card, 8 s countdown; remembered in `settings.toml`); fullscreen (F, double-click);
+  the screen stays awake while playing (Windows, macOS); Settings › Player › Hardware decoding;
+  a friendly error card with Retry; the Player's shortcut sheet; English and Arabic.
+  `lucidra --self-test-video <file>`.
 
 ### Fixed
 - Audio (review): a stopped player no longer spins a core; a broken or deleted next track no

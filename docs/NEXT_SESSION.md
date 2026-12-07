@@ -3,6 +3,22 @@
 _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it first). Last session logs:
 `docs/sessions/2026-12-06-*.md`._
 
+## State at the end of 2026-12-07 (video player, builder; branch `claude/sleepy-cannon-e4uhiu`, NOT pushed)
+- Done: video player (spec `docs/specs/video-player.md` AC-VIDEO-1…14, ADR 0012): `lucidra-player`
+  `video` contract + `mpv::video::VideoMpv` (render API on the runtime-loaded libmpv, SW frames into
+  two reused buffers, one coalesced wake-up), app `video.rs` + `view/{video,surface}.rs`, goldens
+  `player-*` (11 states × 2 themes × 2 directions, compared with `design/screens/player-*`),
+  Settings › Player › Hardware decoding, resume list in `settings.toml`, `lucidra-platform::awake`,
+  Open with for video (Inno, MSIX, `.desktop`), `--self-test-video` + `scripts/test-clip.py` in the
+  CI smokes, `docs/manual-tests/video.md`, perf numbers in `docs/perf.md`. Session log
+  `docs/sessions/2026-12-07-video-player.md`.
+- Next: the lead pushes and runs CI (first run of `--self-test-video` on Windows / macOS / AppImage
+  and of the video tests on the Windows gate); reviewer + breaker on the video commits; the owner's
+  `docs/manual-tests/video.md` on a real GPU; then the GPU zero-copy PR (ADR 0012 §5 option a).
+- Owner decisions: ADR 0012 §5 (SW first), the spec's design differences, binary size delta.
+- Watch on CI: mpv 0.34 (Ubuntu 22.04 AppImage) with `sub-pos`, `auto-copy-safe`, `frame-back-step`;
+  Windows `sub-file-paths` uses `;`.
+
 ## State at the end of 2026-12-06 (branch `claude/sleepy-cannon-e4uhiu`, head pushed, CI run 47671685284 all green)
 - Done: design phase, app shell (owner-approved), audio player (review + breaker fixed, waveform and
   format line), image viewer (review + breaker fixed, merged from `claude/image-viewer`). Test
