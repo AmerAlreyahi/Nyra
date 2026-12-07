@@ -27,3 +27,4 @@ and the context-menu design (`docs/design/flows/context-menus.md`).
 - **Streaming from links (e.g. a YouTube video or playlist URL):** wanted later. PLAN §5 Phase 2
   already lists network streams with the `ytdl` hook **off by default, opt-in in Settings with a clear
   warning** (AGENTS rule 4: no network unless the user enables it). Not scheduled yet.
+- **Expanded player = like the photo Viewer** (owner, later the same day): the maximised video and music player takes the whole window and shows only the content that matters — no sidebar, title bar or search; just the media with the floating glass chrome (back, title, window buttons, controls card, floating Up next / Info panel), auto-hiding like the Viewer. This replaces rev 4's player page inside the content card.
