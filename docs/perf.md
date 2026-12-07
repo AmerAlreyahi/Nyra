@@ -382,3 +382,21 @@ the spike's estimate is ~0.4–1 ms on an iGPU at 1×, ~1.5–4 ms at 2×).
 - **Binary size:** not measured here (the shared disk could not hold a second release build);
   the effect adds ~2,000 lines of Rust and 3 WGSL files (~25 KB of text), no new crate. Compare
   the CI `app-build` artifacts before / after.
+
+## Visual polish (2026-12-07, branch `claude/visual-polish`)
+
+Headless CPU renderer (kit `shot::frame_times`, release, 1280 x 800, Sapphire, 300 frames after
+20 warm-up, median; cloud container, no GPU). Base = 9d838e7, after = the polish merged onto it.
+
+| Screen | Measure | Before | After | Change |
+|---|---|---|---|---|
+| Timeline (empty library) | view + layout + draw list | 0.538 ms | 0.573 ms | +6.5 % (1.07x) |
+| Timeline (empty library) | whole CPU frame | 30.6 ms | 29.4 ms | −3.9 % |
+| Settings, Appearance | view + layout + draw list | 1.453 ms | 1.540 ms | +6.0 % (1.06x) |
+| Settings, Appearance | whole CPU frame | 550.5 ms | 599.2 ms | +8.8 % (1.09x) |
+
+The view cost grows with `text::line` (one `responsive` per nav label and page title; the cut is
+cached per text, size, font and room) and the raised section boxes. The whole-frame column is the
+tiny-skia raster of the full window, repainted every frame by this probe in both trees; the app
+draws with wgpu, where the extra translucent fills are negligible. No hot path (decode, grid,
+scroll) changed; idle still subscribes to events only (`idle_subscribes_to_events_only`).
