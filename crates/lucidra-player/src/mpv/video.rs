@@ -376,9 +376,11 @@ impl VideoEngine for VideoMpv {
         self.core.set_string(c"hwdec", &cstring(hwdec_value(on)));
     }
 
-    fn set_subtitle_margin(&self, px: u32) {
+    fn set_subtitle_position(&self, percent: u32) {
+        // (`sub-pos` applies at once; `sub-margin-y` is baked into a text track's style when it
+        // loads, so changing it later moves nothing)
         self.core
-            .set_string(c"sub-margin-y", &cstring(&px.min(400).to_string()));
+            .set_string(c"sub-pos", &cstring(&percent.min(100).to_string()));
     }
 
     fn want_position(&self, wanted: bool) {

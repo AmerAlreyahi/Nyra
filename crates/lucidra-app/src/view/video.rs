@@ -54,15 +54,8 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let window = state.window_size;
     let chrome = v.chrome || v.failure.is_some();
     let picture: Element<'a, Message> = match (&v.still, &v.frames) {
-        (Some((handle, size)), _) => {
-            // goldens: the still, letterboxed like the surface
-            let h = (window.width * size.height / size.width).min(window.height);
-            let w = h * size.width / size.height;
-            iced::widget::image(handle.clone())
-                .width(w)
-                .height(h)
-                .into()
-        }
+        // goldens: the still, letterboxed like the surface
+        (Some(handle), _) => media::contain(handle.clone()),
         (None, Some(frames)) if v.failure.is_none() => shader(Surface {
             frames: frames.clone(),
         })

@@ -46,7 +46,7 @@ scrims and the controls card (scrubber row 32, transport row 56; width = window 
 cursor hides with them; a move brings them back. They never hide while paused or ended, while the
 pointer is over the card or the top bar, while a menu, the resume card, the error card or a dialog
 is open. While hidden there is no timer (no beat). Subtitles are lifted over the card while it shows
-(mpv `sub-margin-y`). Below 720 px wide the end cluster folds into `⋯` (a menu with the same items).
+(mpv `sub-pos`). At 760 px wide or narrower the end cluster folds into `⋯` (a menu with the same items).
 
 **AC-VIDEO-4 Play and seek.** Space and K toggle play / pause; the centre button does too, and
 shows Replay at the end. ← / → seek −5 / +5 s, Shift+← / → 1 s, J / L 10 s, Home / End the start /

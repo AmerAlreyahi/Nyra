@@ -50,7 +50,7 @@ libmpv), and load a second copy of the client API next to ours.
      `hwdec=auto-copy-safe` (the software renderer can only take copy-back decoders); off is `no`.
      `auto-safe` (zero-copy) becomes reachable with point 5.
    - **Subtitles** are drawn by mpv into the frame (design spec §9.1); the lift over the controls
-     card is `sub-margin-y`.
+     card is `sub-pos` (`sub-margin-y` is baked into a text track's style when it loads).
 5. **GPU zero-copy (ADR 0002 §2) is the next PR**, on this same FFI. Options:
    - (a) **port `mpv-engine`'s `export` backend** (MIT OR Apache-2.0, ~3,300 lines of EGL/GBM,
      WGL + `WGL_NV_DX_interop2`, CGL + IOSurface) onto our runtime `Client`, keeping the spike's

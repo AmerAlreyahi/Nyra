@@ -155,8 +155,9 @@ pub trait VideoEngine: Send + Sync {
     /// Adds a subtitle file and selects it.
     fn add_subtitle(&self, path: &Path);
     fn set_hwdec(&self, on: bool);
-    /// Raises the subtitles by `px` (of the video's 720-line OSD) over the controls card.
-    fn set_subtitle_margin(&self, px: u32);
+    /// The subtitles' place, % of the picture's height from its top (mpv `sub-pos`; 100 = its
+    /// default, at the bottom): raised over the controls card while it shows.
+    fn set_subtitle_position(&self, percent: u32);
     /// Whether position events are wanted (the chrome is shown).
     fn want_position(&self, wanted: bool);
     /// Stops playback (the engine stays).

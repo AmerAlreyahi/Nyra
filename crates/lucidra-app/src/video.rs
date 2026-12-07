@@ -46,9 +46,9 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 /// At this width or narrower the end cluster folds into `⋯` (design `player/narrow`).
 pub const NARROW: f32 = 760.0;
 /// The subtitle's lift over the controls card (design spec §9.1: card + 16 over its 16 px edge),
-/// and mpv's own margin (its default `sub-margin-y`) while the chrome is hidden.
+/// and mpv's own place (`sub-pos` 100, its default) while the chrome is hidden.
 pub const SUB_LIFT: f32 = 16.0 + 96.0 + 16.0;
-const SUB_REST: u32 = 22;
+const SUB_REST: u32 = 100;
 
 /// The menus that open upward from the controls card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,11 +210,11 @@ pub struct Video {
     last_press: Option<Instant>,
     /// The sleep hold while playing (AC-VIDEO-11).
     awake: Option<Awake>,
-    /// The subtitle margin last asked of mpv.
-    sub_margin: u32,
+    /// The subtitle place last asked of mpv (`sub-pos`).
+    sub_pos: u32,
     /// Goldens only: a still drawn where the live surface would be (the CPU renderer cannot run
-    /// the surface's shader), with its size.
-    pub still: Option<(Handle, Size)>,
+    /// the surface's shader).
+    pub still: Option<Handle>,
 }
 
 impl Default for Video {
@@ -250,7 +250,7 @@ impl Default for Video {
             window: None,
             last_press: None,
             awake: None,
-            sub_margin: SUB_REST,
+            sub_pos: SUB_REST,
             still: None,
         }
     }
@@ -275,11 +275,13 @@ fn key(path: &Path) -> String {
 }
 
 impl Video {
-    /// The film's name (the controls card's title).
+    /// The film's name without its extension (the controls card's title).
+    // ponytail: the file's name; mpv's `media-title` (the container's title tag) once the
+    // library reads video metadata
     pub fn title(&self) -> String {
         self.path
             .as_deref()
-            .and_then(Path::file_name)
+            .and_then(Path::file_stem)
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default()
     }
@@ -525,18 +527,18 @@ impl Video {
         };
         let shown = self.shown && self.chrome;
         e.want_position(shown);
-        let margin = match shown {
+        let pos = match shown {
             true => self.sub_lift(),
             false => SUB_REST,
         };
-        if margin != self.sub_margin {
-            self.sub_margin = margin;
-            e.set_subtitle_margin(margin);
+        if pos != self.sub_pos {
+            self.sub_pos = pos;
+            e.set_subtitle_position(pos);
         }
     }
 
-    /// mpv's `sub-margin-y` (scaled px of a 720-line frame) that keeps the subtitle clear of the
-    /// controls card: the card's top less the letterbox under the picture.
+    /// mpv's `sub-pos` (% of the picture's height) that keeps the subtitle clear of the controls
+    /// card: the card's top less the letterbox under the picture.
     fn sub_lift(&self) -> u32 {
         let video = self.frames.as_ref().map(|f| f.video()).unwrap_or((16, 9));
         let (vw, vh) = (video.0.max(1) as f32, video.1.max(1) as f32);
@@ -547,8 +549,8 @@ impl Video {
         let shown_h = (area.width * vh / vw).min(area.height);
         let bar = (area.height - shown_h) / 2.0;
         let over = (SUB_LIFT - bar).max(0.0);
-        let margin = over * 720.0 / shown_h.max(1.0);
-        (margin.round() as u32).max(SUB_REST)
+        let percent = 100.0 - over * 100.0 / shown_h.max(1.0);
+        (percent.round().clamp(0.0, 100.0)) as u32
     }
 
     fn step(&mut self, msg: Msg, settings: &mut Settings, fx: &mut Effects) -> Task<Msg> {
@@ -934,7 +936,12 @@ pub fn label(t: &Track, s: &crate::i18n::Strings) -> String {
         .lang
         .as_deref()
         .map(|l| endonym(l).unwrap_or(l).to_string());
-    let mut out = match (&t.title, lang) {
+    // (mpv titles an external file by its file name: its language reads better)
+    let title = t
+        .title
+        .as_ref()
+        .filter(|_| !(t.external && t.lang.is_some()));
+    let mut out = match (title, lang) {
         (Some(title), Some(lang)) if !title.contains(&lang) => format!("{title} · {lang}"),
         (Some(title), _) => title.clone(),
         (None, Some(lang)) => lang,
@@ -1138,8 +1145,8 @@ pub mod tests {
         fn set_hwdec(&self, on: bool) {
             self.log(format!("hwdec {on}"));
         }
-        fn set_subtitle_margin(&self, px: u32) {
-            self.log(format!("sub-margin {px}"));
+        fn set_subtitle_position(&self, percent: u32) {
+            self.log(format!("sub-pos {percent}"));
         }
         fn want_position(&self, _: bool) {}
         fn stop(&self) {
@@ -1178,7 +1185,7 @@ pub mod tests {
     fn calls(f: &Fake) -> Vec<String> {
         f.take()
             .into_iter()
-            .filter(|c| !c.starts_with("sub-margin"))
+            .filter(|c| !c.starts_with("sub-pos"))
             .collect()
     }
 
@@ -1282,14 +1289,14 @@ pub mod tests {
         // a 1280 × 720 film in a 1280 × 720 stage: no bar, the card's top 128 px up
         f.frames.set_video(1280, 720);
         send(&mut v, Msg::Viewport(Size::new(1280.0, 720.0)), &mut s);
-        assert_eq!(f.take(), ["sub-margin 128"]);
+        assert_eq!(f.take(), ["sub-pos 82"]);
         // in a 1280 × 800 stage the 40 px bar under the picture takes part of it
         send(&mut v, Msg::Viewport(Size::new(1280.0, 800.0)), &mut s);
-        assert_eq!(f.take(), ["sub-margin 88"]);
+        assert_eq!(f.take(), ["sub-pos 88"]);
         let t0 = Instant::now();
         v.idle_since(t0);
         send(&mut v, Msg::Beat(t0 + IDLE), &mut s);
-        assert_eq!(f.take(), ["sub-margin 22"]);
+        assert_eq!(f.take(), ["sub-pos 100"]);
     }
 
     #[test]
