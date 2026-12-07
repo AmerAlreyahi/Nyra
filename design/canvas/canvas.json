@@ -29,6 +29,10 @@
 {
 "id": "polish",
 "name": "Polish (2026-12-07)"
+},
+{
+"id": "nowplaying",
+"name": "Now playing study (2026-12-07)"
 }
 ],
 "boards": {
@@ -599,6 +603,14 @@
 "h": 900,
 "title": "Proposed \u00b7 Settings \u203a Appearance \u00b7 Daylight",
 "page": "polish"
+},
+"NowPlayingStudy.dc.html": {
+"x": 0,
+"y": 0,
+"w": 1440,
+"h": 2499,
+"title": "Now playing: behaviour study (A recommended, B runner-up)",
+"page": "nowplaying"
 }
 },
 "order": [
@@ -672,7 +684,8 @@
 "PolishTimeline-Daylight.dc.html",
 "PolishTimeline-RTL.dc.html",
 "PolishSettings-Sapphire.dc.html",
-"PolishSettings-Daylight.dc.html"
+"PolishSettings-Daylight.dc.html",
+"NowPlayingStudy.dc.html"
 ],
 "notes": {
 "t1": {
