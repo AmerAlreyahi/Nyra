@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! AC-VIEW-1: the installers offer "Open with Lucidra" for exactly the image types the shipped
-//! Viewer opens (`lucidra_media::image::format`; AVIF is not in the shipped builds yet), so the OS
-//! never offers Lucidra for a file it cannot show, and no supported type is missing.
+//! AC-VIEW-1 / AC-VIDEO-1: the installers offer "Open with Lucidra" for exactly the image types the
+//! shipped Viewer opens (`lucidra_media::image::format`; AVIF is not in the shipped builds yet) and
+//! the video types the Player opens (`lucidra_player::video::EXTENSIONS`), so the OS never offers
+//! Lucidra for a file it cannot show, and no supported type is missing.
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -21,6 +22,18 @@ fn shipped() -> BTreeSet<String> {
         .collect()
 }
 
+/// The video extensions the Player opens.
+fn videos() -> BTreeSet<String> {
+    lucidra_player::video::EXTENSIONS
+        .iter()
+        .map(|e| e.to_string())
+        .collect()
+}
+
+fn both() -> BTreeSet<String> {
+    shipped().union(&videos()).cloned().collect()
+}
+
 /// Every `<quote>…<end>` value after `marker` on the lines that hold `marker`.
 fn values(text: &str, marker: &str, start: &str, end: &str) -> BTreeSet<String> {
     text.lines()
@@ -36,9 +49,21 @@ fn values(text: &str, marker: &str, start: &str, end: &str) -> BTreeSet<String> 
 fn ac_view_1_inno_setup_lists_every_image_type() {
     let iss = read("packaging/windows/lucidra.iss");
     let supported = values(&iss, "SupportedTypes", "ValueName: \".", "\"");
-    let open_with = values(&iss, "OpenWithProgids", "Classes\\.", "\\OpenWithProgids");
-    assert_eq!(supported, shipped());
-    assert_eq!(open_with, shipped());
+    let image = values(
+        &iss,
+        "ValueName: \"Lucidra.Image\"",
+        "Classes\\.",
+        "\\OpenWithProgids",
+    );
+    let video = values(
+        &iss,
+        "ValueName: \"Lucidra.Video\"",
+        "Classes\\.",
+        "\\OpenWithProgids",
+    );
+    assert_eq!(supported, both());
+    assert_eq!(image, shipped());
+    assert_eq!(video, videos());
     // only the Open with list: Lucidra never makes itself a type's default (no `.ext` default
     // value written)
     assert!(!iss.contains("Software\\Classes\\.jpg\"; ValueType"));
@@ -53,7 +78,7 @@ fn ac_view_1_msix_lists_every_image_type() {
         "<uap:FileType>.",
         "</uap:FileType>",
     );
-    assert_eq!(types, shipped());
+    assert_eq!(types, both());
 }
 
 #[test]
@@ -66,5 +91,9 @@ fn ac_view_1_the_desktop_file_takes_a_file_and_names_the_types() {
         .expect("MimeType");
     for f in Format::ALL.into_iter().filter(|f| *f != Format::Avif) {
         assert!(line.contains(&format!("{};", f.mime())), "{:?}", f);
+    }
+    for e in lucidra_player::video::EXTENSIONS {
+        let mime = lucidra_player::video::mime(e);
+        assert!(line.contains(&format!("{mime};")), "{e}");
     }
 }

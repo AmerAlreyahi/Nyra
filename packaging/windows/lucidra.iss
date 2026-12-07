@@ -59,7 +59,8 @@ Source: "{#Source}\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\NOTICE-libmpv.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Registry]
-; "Open with" Lucidra for the image types the Viewer opens (AC-VIEW-1), per user (HKA = HKCU
+; "Open with" Lucidra for the image types the Viewer opens (AC-VIEW-1) and the video types the
+; Player opens (AC-VIDEO-1), per user (HKA = HKCU
 ; here). Lucidra is only added to each type's Open with list (OpenWithProgids): the default
 ; app stays the user's choice. The list equals lucidra_media::image::format::extensions()
 ; (test crates/lucidra-app/tests/associations.rs).
@@ -85,6 +86,21 @@ Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; V
 Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".qoi"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".jxl"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".svg"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".mkv"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".mp4"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".m4v"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".mov"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".webm"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".avi"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".wmv"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".flv"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".ts"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".m2ts"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".mts"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".mpg"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".mpeg"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".ogv"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\lucidra.exe\SupportedTypes"; ValueType: string; ValueName: ".3gp"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\.jpg\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.jpeg\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.jpe\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
@@ -102,6 +118,25 @@ Root: HKA; Subkey: "Software\Classes\.tga\OpenWithProgids"; ValueType: string; V
 Root: HKA; Subkey: "Software\Classes\.qoi\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.jxl\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.svg\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Image"; ValueData: ""; Flags: uninsdeletevalue
+; the video types the Player opens (AC-VIDEO-1): lucidra_player::video::EXTENSIONS
+Root: HKA; Subkey: "Software\Classes\Lucidra.Video"; ValueType: string; ValueName: ""; ValueData: "Video (Lucidra)"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Lucidra.Video\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\lucidra.exe,0"
+Root: HKA; Subkey: "Software\Classes\Lucidra.Video\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\lucidra.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.mkv\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mp4\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.m4v\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mov\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.webm\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.avi\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.wmv\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.flv\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.ts\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.m2ts\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mts\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mpg\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mpeg\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.ogv\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.3gp\OpenWithProgids"; ValueType: string; ValueName: "Lucidra.Video"; ValueData: ""; Flags: uninsdeletevalue
 
 [Icons]
 Name: "{autoprograms}\Lucidra"; Filename: "{app}\lucidra.exe"
