@@ -248,6 +248,38 @@ so CPU is not strictly comparable for the conversion step.
 | Threads, library idle | 31 | 31 | 0 | — | engine threads (render, events, mpv's) only while a film is open |
 | Playing 1080p H.264, chrome hidden: CPU of `lucidra` (Xvfb + **lavapipe**, n=2, 10 s) | — | 126–131 % of a core | — | — | ⚠️ lavapipe rasterises every 1280 × 800 frame on the CPU; the pipeline alone is ~29 % (row above); real-GPU number: owner |
 | Playing 1080p H.264: RSS / threads | — | 290–297 MB / 45 | +117–124 MB | — | mpv's decoder + demuxer, the two frame buffers (3.7 MB each at 1280 × 720), lavapipe's texture copies |
-| After Esc (Player closed, engine freed), 4 s later | — | 282 MB, 31 threads, 0 CPU ticks in 5 s | — | — | ✅ threads and CPU back to idle; RSS stays (glibc keeps freed pages, lavapipe its pools): real-GPU check in the manual test step 22 |
+| After Esc (Player closed, engine freed), 4 s later | — | 282 MB, 31 threads, 0 CPU ticks in 5 s | — | — | ✅ threads and CPU back to idle; RSS stays: ~44 MB is libmpv + FFmpeg mapped for the process (by design), the rest glibc arenas of mpv's threads (fixed below: "Video player — review fixes") and lavapipe's pools + the kept iced texture (corrected 2026-12-07; first written as "glibc keeps freed pages" alone) |
 | Binary size, stripped x86-64 Linux | 25,028,536 B | 25,300,152 B | **+271,616 B (+1.09 %)** | 1.01× | ✅ under the +2 MB flag: no new crate (the shader widget and wgpu come with iced) |
+
+### Video player — review fixes (2026-12-07, `docs/reviews/2026-12-07-video-player.md`)
+
+Same container (4 vCPU, CPU only). **Memory after close** — engine-only harness (scratch, not in
+the repo: make the engine, load a 1080p30 H.264 clip, play 1.2 s, drop it, 0.4 s, × 50; RSS after
+1.5 s rest), release builds, "before" = `c5ba0da`, "after" = `f7d7140`. glibc's arenas are set
+the way `main` sets them (`mallopt(M_ARENA_MAX)`; the env var `MALLOC_ARENA_MAX` for the
+four-arena row, which is the same tunable).
+
+| RSS after cycle (MB) | 1 | 10 | 20 | 30 | 40 | 50 | Threads after |
+|---|---|---|---|---|---|---|---|
+| Before (default arenas, no trim) | 125 | 273 | 273 | 273 | 273 | **273** | 1 |
+| `malloc_trim(0)` in the reaper only | 112 | 164 | 181 | 187 | 189 | 189 | 1 |
+| Two arenas, no trim (before) | 101 | 135 | 140 | 153 | 142 | 141 | 1 |
+| Two arenas + trim | 57 | 64 | 57 | 57 | 59 | 59 | 1 |
+| **Four arenas + trim (shipped)** | 80 | 80 | 71 | 82 | 71 | **80** | 1 |
+
+273 → 80 MB (−193 MB, −71 %, 0.29×). Picked four arenas rather than two (59 MB) to leave room
+for the decode pool's and FFmpeg's threads; the cost was measured at the stricter two: 4K HEVC
+10-bit (2160p30) decode + conversion, 10 cycles × 1.2 s: CPU 19.0 / 19.1 s default vs 18.7 /
+18.8 s two arenas (no cost); a 24 MP JPEG through the viewer pipeline (`--self-test-image`,
+n = 3): screen level 160–170 ms default vs 128–139 ms two arenas, full 163–169 vs 164–176 ms
+(within noise). The app's own curve (breaker: 168 → 710 MB over 50 cycles on Xvfb + lavapipe,
+`malloc_trim` by hand gave back 180 MB) is owner-checked in `docs/manual-tests/video.md` step 22.
+
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| Esc during load × 10 (1080p clip, a 100 MB `.srt` beside it, 100 ms each): peak RSS / threads left 1.5 s after the 10th | 3,193 MB / 46 | **256 MB / 1** | −2,937 MB | 0.08× | the big subtitle is not auto-loaded (cap 16 MB), a dropped engine stops at once, at most 2 engines alive; wall 4.40 → 4.27 s |
+| First frame with 1000 `film.NNNN.srt` in `Subs/` | 4.2 s (breaker, release app) | **44 ms** to `Loaded` (debug test, 32 tracks loaded) | −4.16 s | 0.01× | `tests/video.rs::breaker6_*`; the old path failed that test's 1.5 s bound |
+| Positions while playing with the chrome hidden | 0 / s | ~1 / s | +1 message / s | — | the resume place (breaker 1); no drawing (the timecode is hidden), measured nothing on the idle-CPU rows: the Player is playing then |
+| Minimised while playing: render work per frame | full sws at the surface size | 2 × 2 after 250 ms untaken | — | — | mpv still gets each frame rendered (else 200 ms stalls); not measured on a real minimise here (Xvfb has no compositor) |
+| CPU renderer (`--tiny-skia`): frames shown | 0 (black) | ≤ 12.5 / s (80 ms cap), one RGBA copy each | — | — | breaker 5; ponytail until a CPU blit widget |
 

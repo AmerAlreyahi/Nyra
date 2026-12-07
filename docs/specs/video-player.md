@@ -1,6 +1,7 @@
 # VIDEO — the video player (Phase 2 video)
 
-- Status: built, in review (builder, branch `claude/sleepy-cannon-e4uhiu`).
+- Status: built; review and breaker findings fixed (`docs/reviews/2026-12-07-video-player.md`),
+  branch `claude/sleepy-cannon-e4uhiu`.
 - Plan: PLAN.md §8 Phase 2 (video), §2 budgets, §4.2 threads, §4.3 rendering, §5.3 UX rules, §14.
   Decisions: ADR 0002 (mpv, GPU import, SW fallback), ADR 0010 (runtime-loaded libmpv), **ADR 0012**
   (video engine: mpv's render API on the one runtime-loaded libmpv), ADR 0008 (glass: flat
@@ -30,7 +31,9 @@ Each criterion: Given / when / then. Numbers are budgets that block the merge (A
 the OS's "Open with": Inno Setup and MSIX declare the extensions, the `.desktop` file the MIME
 types), Ctrl+O (one dialog for images, music and video) or a drop on the window, then the Player
 covers the window and plays it. Music that was playing is paused. Images still open in the Viewer
-and music in the player (AC-VIEW-1, AC-AUDIO-1). Nothing is read on the UI thread.
+and music in the player (AC-VIEW-1, AC-AUDIO-1). The newest open wins: an image or music opened
+(or dropped) while the Player shows closes it first (its place saved), so music never plays over a
+film and the Viewer never opens behind it. Nothing is read on the UI thread.
 
 **AC-VIDEO-2 First frame, lazily.** Given no video was opened in this run, then no mpv instance,
 thread or texture of the video pipeline exists (idle CPU 0, idle RAM unchanged). When a video opens,
@@ -65,10 +68,13 @@ shows the speed (`1.25×`).
 **AC-VIDEO-7 Tracks and subtitles.** The audio-track button (A) opens a menu of the file's audio
 tracks (title / language, channels; the current one checked); the CC button (C) opens the subtitle
 menu (Off, every track, Load file…); V cycles the subtitle tracks (with Off). Given `film.mkv`,
-subtitle files named `film.*.srt|ass|ssa|vtt|sub` beside it or in its `Subs/` (or `subs/`) folder
-load by themselves (mpv `sub-auto=exact`, `sub-file-paths`), and only those. A subtitle file dropped
-on the Player (or picked with Load file…) is added and selected. Menus open upward from their
-button, and Esc or a click elsewhere closes them.
+subtitle files named `film.srt` or `film.*.srt|ass|ssa|vtt|sub|sup|idx` beside it or in its `Subs/`
+(or `subs/`) folder load by themselves, and only those: found in mpv's `on_load` hook on the
+engine's event thread (regular files; text ones up to 16 MB, picture ones up to 256 MB; sorted by
+name, at most 32), so a folder of a thousand never holds the first frame back. A subtitle file
+dropped on the Player (or picked with Load file…) is added and selected (dropped while the film
+still loads: added once it has). Menus open upward from their button, scroll when they are taller
+than the room under the top bar, and Esc or a click elsewhere closes them.
 
 **AC-VIDEO-8 Frame step.** `.` / `,` pause and step one frame forward / back.
 
@@ -81,9 +87,11 @@ window closes) and dropped once 95 % was reached. At most 100 films are remember
 `settings.toml` (no network, no library needed); the oldest goes first.
 
 **AC-VIDEO-10 Errors.** Given libmpv is missing, mpv does not start, or the file cannot be played
-(damaged, 0 bytes, no decoder, missing), then the error card shows in the stage ("Can't play this
-video", the reason, Show details with mpv's message, **Retry**); the controls stay with play and the
-scrubber off; nothing panics, and the other files still open.
+(damaged, 0 bytes, no decoder, missing, no video track, not a regular file — a folder, a pipe or a
+device is refused before mpv opens it —, a playlist or EDL file named like a film, which mpv does
+not follow: `access-references=no`, no network request), then the error card shows in the stage
+("Can't play this video", the reason, Show details with mpv's message, **Retry**); the controls
+stay with play and the scrubber off; nothing panics, and the other files still open.
 
 **AC-VIDEO-11 Fullscreen, back and sleep.** F, the fullscreen button and a double-click on the
 stage toggle fullscreen. Esc closes, in order: an open menu, the resume card (as Resume), fullscreen,
@@ -103,7 +111,8 @@ card mirrors. Goldens `player-*` (Daylight + Sapphire, LTR + RTL) match the kit 
 **AC-VIDEO-14 Smoke and numbers.** `lucidra --self-test-video <file>` plays `<file>` through the
 whole video pipeline (engine, software render into the frame buffers) to a null audio output, prints
 `PERF video_first_frame_ms=…` and the frames rendered, and exits 0 at its end (1 when it cannot
-play); CI runs it on Windows, Ubuntu and macOS with a generated clip (`scripts/test-clip.py`).
+play, or `<file>` is not a regular file); a film over 30 s jumps to 5 s before its end after the
+first frame, so any length finishes; CI runs it on Windows, Ubuntu and macOS with a generated clip (`scripts/test-clip.py`).
 
 ## Out of scope (later PRs, in this order)
 
@@ -173,6 +182,24 @@ the shortcut sheet match. Every difference, with its reason (the owner approves 
 16. The canvas `Player.dc.html` / `PlayerMenus.dc.html` / `PlayerResume.dc.html` are an earlier
     variant (title in the top bar, play at the start, a "Always resume this series" line); the kit
     renders, drawn with the real kit after them, are followed.
+17. **Long menus scroll** (the design draws short lists only): the menu stops 8 px under the top
+    bar and scrolls with the kit's one 5 px scroller (`scroll.rs`), on the left in Arabic.
+18. **CPU renderer** (`--tiny-skia`, or iced's automatic fallback without a GPU adapter, ADR 0001):
+    the shader surface cannot run there, so the newest frame is copied into an image at most every
+    80 ms (about 12 frames a second; ponytail until a CPU blit widget draws the buffer without a
+    copy). The design assumes the GPU path.
+19. **Error card, no accent action**: the design's accent button is "Open with system player"
+    (out of scope 7); Retry stays Quiet as drawn. An audio-only file and a refused file (folder,
+    pipe, a `.ts` that is not an MPEG transport stream) use the generic hint with their reason
+    under Show details.
+20. **The wheel over the stage** seeks 5 s a notch (Ctrl / Cmd: 1 s); up is forward. Touchpad
+    scrolls add up to notches every 40 px (the design is silent on touchpads).
+21. **A pick that mixes a film with images or music** (Ctrl+O) opens the film alone; the rest is
+    left (the Player covers the window; music queued behind it would play over the film).
+    Ponytail in `app.rs::open_paths` until the Player has a playlist.
+22. **Subtitles that load by themselves are capped**: 32 files (by name), text ones up to 16 MB
+    (mpv parses all of a text subtitle before the first frame, ~40 ms per MB). Ponytail: rank by
+    the UI language once Settings has subtitle languages.
 
 ## Test map
 
@@ -191,4 +218,5 @@ the shortcut sheet match. Every difference, with its reason (the owner approves 
 | AC-VIDEO-11 | app `ac_video_11_*`; `lucidra-platform` `awake::tests::ac_video_11_*` |
 | AC-VIDEO-12 | app `ac_video_12_*`; golden `shell-settings-player-*`; settings search entry |
 | AC-VIDEO-13 | goldens `player-*` (11 states × Daylight / Sapphire × LTR / RTL); `i18n::tests::*` |
-| AC-VIDEO-14 | `main.rs` `self_test_video`; CI smokes (Windows zip + Setup.exe, AppImage, macOS dmg); `docs/perf.md` |
+| AC-VIDEO-14 | `main.rs` `self_test_video`, `tests::breaker9_*`; CI smokes (Windows zip + Setup.exe, AppImage, macOS dmg); `docs/perf.md` |
+| Review / breaker fixes (2026-12-07) | every finding → fix → test: `docs/reviews/2026-12-07-video-player.md` (`blocker_*`, `breaker<n>_*`, `review_*`) |

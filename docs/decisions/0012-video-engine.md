@@ -27,8 +27,11 @@ libmpv), and load a second copy of the client API next to ours.
    Windows search flags). `mpv-engine` and `rsmpv` are **not** dependencies of any crate.
 2. **The same FFI grows mpv's render API** (`mpv/render.h`, stable since mpv 0.28, client API
    1.108+): `mpv_render_context_create`, `_set_update_callback`, `_update`, `_render`, `_free`,
-   plus `mpv_get_property` with `MPV_FORMAT_NODE` and `mpv_free_node_contents` (track and chapter
-   lists). Resolved lazily with the rest; a libmpv without them is `Error::TooOld`.
+   plus `mpv_get_property` with `MPV_FORMAT_NODE` (track lists), `mpv_set_property`,
+   `mpv_hook_add` / `mpv_hook_continue` (the `on_load` hook, amendment 1). Resolved with the rest
+   but **optional** (`ffi::Lib::video`): a libmpv without one of them still plays music, and only
+   video says `Error::TooOld` (amended 2026-12-07; first written as if a missing symbol only failed
+   video, while it failed the whole library load).
 3. **One engine design.** `lucidra-player::mpv::video::VideoMpv` follows `Mpv` (ADR 0010 §3–§4):
    made on a worker thread at the first video open (never at start-up), one event thread that
    blocks in `mpv_wait_event` while nothing plays, every UI call an mpv *async* call, a reaper
@@ -91,3 +94,29 @@ libmpv), and load a second copy of the client API next to ours.
   no subtitles, A/V sync and hwdec of our own. Rejected (PLAN §0: one engine).
 - **A message per frame without coalescing**: unbounded queue growth when the window does not
   draw (minimised). Rejected; the pending flag bounds it to one.
+
+## Amendments (2026-12-07, review and breaker fixes: `docs/reviews/2026-12-07-video-player.md`)
+
+1. **Each file passes mpv's `on_load` hook** on the engine's event thread before mpv opens it:
+   only a regular file is opened (a pipe would block mpv's open, a folder would play as a
+   playlist; refused ones are pointed at an unknown protocol and reported failed at once); a
+   `.ts` must carry MPEG-TS sync bytes; the subtitles named like the film (beside it and in
+   `Subs/`, `subs/`; regular, text ≤ 16 MB, picture ≤ 256 MB, sorted, at most 32) are set as the
+   file's `sub-files`. mpv's `sub-auto` is off: it loads every match, however many or large.
+2. **`access-references=no`** on the video and the audio engine: a playlist or EDL file named like
+   media is not followed (it could name a URL: a local file as a network beacon, AGENTS.md rule 4).
+3. **Frames are tied to their engine**: `Frames` has a process-unique id, the surface keeps
+   `(id, seq)`, so the shared pipeline never takes a new engine's frames for seen ones; a load
+   shuts the publish gate (black stage, video size forgotten) until the new file's
+   `FILE_LOADED`. Positions come about once a second whenever the Player shows (the resume
+   place), not only while the chrome shows.
+4. **Bounded engines**: at most two alive (the playing one and one closing); a dropped engine
+   sends `stop` at once; the reaper's work runs inline if its thread cannot be made. On Linux
+   glibc the process uses four malloc arenas and `malloc_trim(0)` runs when an engine is freed
+   (50 open / close cycles: 273 → 80 MB, `docs/perf.md`).
+5. **CPU renderer**: where iced draws with tiny-skia the shader surface cannot run; the app copies
+   the newest frame into an image at most every 80 ms (ponytail until a CPU blit widget exists).
+6. A frame nobody took for 250 ms (minimised window) is rendered at 2 × 2 and not published: mpv
+   still gets every frame rendered (its output waits 200 ms per unrendered frame), at no
+   conversion cost.
+

@@ -25,7 +25,13 @@ video) for the first frame.
    Ctrl+O's first filter reads "Images, music and videos"; a "Videos" filter is there.
 4. Drag a film onto the window: it opens in the Player.
 5. In a terminal: `lucidra --self-test-video <film>` prints `PERF video_first_frame_ms=…` and the
-   frames, and exits 0 at the end (`echo $?` / `$LASTEXITCODE`); on `broken.mkv` it exits 1.
+   frames, and exits 0 at the end (`echo $?` / `$LASTEXITCODE`); a film over 30 s jumps to its
+   last 5 s after the first frame, so a 2-hour film finishes in seconds too. On `broken.mkv` or a
+   folder it exits 1.
+5b. **Hand-over**: while a film plays, drag a song onto the window: the Player closes and the song
+   plays (never both). Open the film again and drop a photo on it: the Player closes and the photo
+   shows. Open the film, drop the loose `.srt` right away (before the picture shows): it is added
+   once the film plays.
 
 ## Controls (design `player-controls`)
 6. The controls card sits 16 px above the bottom, 24 px in from the sides (at most 1200 wide): the
@@ -40,8 +46,10 @@ video) for the first frame.
    `[` / `]` speed −/+ 0.25 (0.25–4×), `\` back to 1×; ↑ / ↓ volume; M mute; F fullscreen;
    Esc closes a menu, then leaves fullscreen, then goes back to the library.
 10. Click on the rail: it jumps there. Drag the handle: the picture follows (to keyframes) and
-    lands exactly where you let go. The wheel over the rail seeks 5 s a notch. Hover the rail: a
-    timecode pill follows the pointer (no thumbnail yet).
+    lands exactly where you let go; drag it and let go **outside the window**: the controls still
+    hide 2 s later (no stuck drag). The wheel over the rail, and over the picture, seeks 5 s a
+    notch (Ctrl: 1 s; a touchpad works too). Hover the rail: a timecode pill follows the pointer
+    (no thumbnail yet).
 11. Double-click the picture: fullscreen; again: windowed.
 
 ## Menus, tracks, subtitles
@@ -51,12 +59,16 @@ video) for the first frame.
     pick the other: the sound switches at once.
 14. **C** (or CC) lists Off, the subtitle tracks, Load file…, then Delay and Size (dimmed: later
     PR). `Film.en.srt` beside the film and the one in `Subs/` are listed without you doing
-    anything; other `.srt` files in the folder are not. **V** steps through them and Off.
+    anything; other `.srt` files in the folder are not. **V** steps through them and Off. With a
+    Blu-ray rip of 20+ subtitle tracks (or 30 copies of `Film.xx.srt`), the menu stops under the
+    top bar and scrolls with the wheel; Load file… is reachable.
 15. Drop the loose `.srt` on the Player: it is added and shown. Load file… opens the system dialog
     for subtitle files and does the same.
 
 ## Resume, errors, settings
-16. Play the film past 1 minute, press Esc (back to the library), open it again: the resume card
+16. Play the film past 1 minute **without touching the mouse** (the controls hidden), press Esc
+    (back to the library), open **another** film: its own picture shows at once (never the first
+    film's last frame), then Esc and open the first film again: the resume card
     "Resume from 1:0x?" shows over the first frame with Resume (accent) and Start over and a thin
     countdown line; after 8 s it resumes by itself. Enter = Resume; Start over plays from 0.
     With Settings › Appearance › Reduce motion on, the card says "Resuming in 8 s" instead of the
@@ -86,6 +98,12 @@ video) for the first frame.
 | Ubuntu Wayland | 4K AV1 | | | | | |
 
 22. Back in the library after a film (Esc): memory drops back near the idle number within a few
-    seconds (the engine is freed), and CPU is 0 %.
+    seconds (the engine is freed), and CPU is 0 %. Open and close a film 20 times (Esc each
+    time): memory levels off (Linux: within ~100 MB of the idle number; before the fix it climbed
+    by hundreds of MB).
+23. `lucidra --tiny-skia <film>` (the CPU renderer): the film shows (about 12 frames a second,
+    by design there), the controls work.
+24. Rename a song to `song.mkv` and open it: the error card ("no video track (audio only)" under
+    Show details), no sound left playing.
 
 Report: the table, and any step that did not do what it says (with a screenshot).

@@ -20,6 +20,8 @@ extend-ignore-re = [
     "U\\+[0-9A-Fa-f]{4,6}",
     # ffmpeg filter options (noise=alls=18)
     "alls=",
+    # git commit hashes in backticks (`c5ba0da`, `b82d790..c5ba0da`)
+    "`[0-9a-f]{7,40}(\\.\\.[0-9a-f]{7,40})?`",
 ]
 
 [default.extend-words]

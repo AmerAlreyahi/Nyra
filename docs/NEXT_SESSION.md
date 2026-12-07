@@ -3,6 +3,21 @@
 _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it first). Last session logs:
 `docs/sessions/2026-12-06-*.md`._
 
+## State at the end of 2026-12-07, later (video player review + breaker fixes, builder; NOT pushed)
+- Done: every reviewer and breaker finding fixed with a test named after it
+  (`docs/reviews/2026-12-07-video-player.md`; session log
+  `docs/sessions/2026-12-07-video-player-fixes.md`). Gate green locally (fmt, clippy, tests with
+  `LUCIDRA_REQUIRE_MPV=1`, MSRV 1.88 check, deny, typos).
+- In progress: nothing.
+- Next: the lead pushes and runs CI on all OS (first run of the `on_load` hook, `access-references`
+  and the optional render symbols on mpv 0.34 / Windows / macOS; the Windows-only
+  `breaker11_a_lossy_windows_name_fails_under_its_own_path`); a short re-review of the fix commits;
+  the owner's `docs/manual-tests/video.md` (new steps 5b, 10, 14, 16, 22–24).
+- Owner decisions: spec differences 17–22; `.ts` stays registered (TypeScript shows the error card);
+  four malloc arenas on Linux (perf.md numbers).
+- Watch on CI: `file-local-options/sub-files` set as a node array in `on_load` (mpv 0.34 on Ubuntu
+  22.04); `mpv_hook_*` present in the Windows / macOS libmpv builds.
+
 ## State at the end of 2026-12-07 (video player, builder; branch `claude/sleepy-cannon-e4uhiu`, NOT pushed)
 - Done: video player (spec `docs/specs/video-player.md` AC-VIDEO-1…14, ADR 0012): `lucidra-player`
   `video` contract + `mpv::video::VideoMpv` (render API on the runtime-loaded libmpv, SW frames into
