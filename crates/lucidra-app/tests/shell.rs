@@ -439,3 +439,24 @@ fn ac_audio_10_libmpv_missing_card() {
         },
     );
 }
+
+/// AC-POLISH-9: one dim behind every dialog in all 12 themes, black 55 % (the Settings frame and
+/// the kit's dialogs alike); a dark theme's dialog card keeps a white 10 % edge, a light one none.
+#[test]
+fn ac_polish_9_one_dim_for_every_dialog_and_theme() {
+    use lucidra_kit::themes::{self, THEMES};
+    let black = iced::Color::from_rgba(0.0, 0.0, 0.0, 0.55);
+    assert_eq!(lucidra_kit::tokens::fixed::MODAL_DIM, black);
+    for t in THEMES {
+        themes::set(t);
+        assert_eq!(lucidra_app::view::scrim(), black, "{}", t.id);
+        let edge = themes::dialog_edge();
+        assert_eq!(edge.is_some(), !t.light, "{}", t.id);
+        if let Some(e) = edge {
+            assert_eq!(e, iced::Color::from_rgba(1.0, 1.0, 1.0, 0.10));
+        }
+        let card = lucidra_kit::modal::card_style(12.0);
+        assert_eq!(card.border.width, if t.light { 0.0 } else { 1.0 }, "{}", t.id);
+    }
+    themes::set(&themes::SAPPHIRE);
+}

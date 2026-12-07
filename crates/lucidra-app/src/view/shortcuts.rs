@@ -2,9 +2,8 @@
 //! The shortcut sheet (`?`, PLAN.md §5.3): a small dialog listing what the shell answers to,
 //! each action with its keys as keycaps (keys stay Latin and in this order in both directions).
 use iced::widget::{Space, column, container};
-use iced::{Border, Center, Element, Fill};
+use iced::{Center, Element, Fill};
 use lucidra_kit::text::{self, sub};
-use lucidra_kit::themes::c;
 use lucidra_kit::tokens::{Role, radius, size};
 use lucidra_kit::{dir, keycap, modal};
 
@@ -80,14 +79,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     .padding([18.0, 20.0]);
     container(body)
         .width(WIDTH)
-        .style(|_| container::Style {
-            background: Some(c().widget.into()),
-            border: Border::default()
-                .rounded(radius::DRAWER)
-                .width(1)
-                .color(c().rim),
-            ..container::Style::default()
-        })
+        .style(|_| lucidra_kit::modal::card_style(radius::DRAWER))
         .into()
 }
 

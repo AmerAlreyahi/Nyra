@@ -161,26 +161,15 @@ fn drag_space<'a>(bar: impl Into<Element<'a, Message>>) -> Element<'a, Message> 
         .into()
 }
 
-/// `base` darkened to almost nothing behind the Settings frame (ADR 0007: ~93 %, no media readable
-/// through it), the frame over it; a press on the dim closes, as `modal::over_sized`.
+/// `base` dimmed behind the Settings frame, the frame over it; a press on the dim closes, as
+/// `modal::over_sized`. The dim is the kit's one rule for every dialog and theme (`scrim`).
 fn over_dimmed<'a>(
     base: Element<'a, Message>,
     dialog: Element<'a, Message>,
     close: Message,
 ) -> Element<'a, Message> {
     use iced::widget::{mouse_area, stack};
-    // the pane's own colour, deepened: dark themes nearly black, light ones a grey of the pane
-    let pane = c().sidebar;
-    let (shade, alpha) = match lucidra_kit::themes::current().light {
-        true => (0.89, 0.94),
-        false => (0.5, 0.93),
-    };
-    let scrim = iced::Color {
-        r: pane.r * shade,
-        g: pane.g * shade,
-        b: pane.b * shade,
-        a: alpha,
-    };
+    let scrim = scrim();
     let dim = mouse_area(
         container(Space::new())
             .width(Fill)
@@ -189,6 +178,13 @@ fn over_dimmed<'a>(
     )
     .on_press(close); // mouse only: Esc is the host's
     stack![base, dim, dialog].into()
+}
+
+/// The dim behind a dialog: black 55 % in every theme, the same token as the kit's dialogs
+/// (`fixed::MODAL_DIM`; polish 2026-12-07, it was the pane's colour at 93-94 %: light themes hid
+/// the app, dark ones showed it).
+pub fn scrim() -> iced::Color {
+    lucidra_kit::tokens::fixed::MODAL_DIM
 }
 
 /// The window's own tone (`themes::window`: `track` dark, `sidebar` light), the cards float on it.

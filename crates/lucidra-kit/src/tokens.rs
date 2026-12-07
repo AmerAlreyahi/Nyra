@@ -398,8 +398,10 @@ pub mod fixed {
     pub const HANDLE: Color = Color::WHITE;
     pub const BRACKET_SHADOW: Color = Color::from_rgba8(0, 0, 0, 0.35);
     pub const BACKDROP: Color = Color::BLACK;
-    /// The dim over a window behind a modal dialog.
-    pub const MODAL_DIM: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.5);
+    /// The dim over a window behind a modal dialog: black 55 %, ONE rule for all 12 themes (polish
+    /// 2026-12-07, proposal §3.8): black scales every colour alike, so the app behind keeps the
+    /// same presence in every theme (its text ~3.9-4.2:1, recognisable, clearly behind).
+    pub const MODAL_DIM: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
     /// The squares behind a picture with a cut-out background (the same on
     /// any theme, like every editor's transparency grid).
     pub const CHECKER: (Color, Color) = (
