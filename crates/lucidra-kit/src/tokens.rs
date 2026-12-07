@@ -209,6 +209,9 @@ impl Role {
     /// A top-level page's title in the content card (Timeline, Folders...): polish 2026-12-07,
     /// 28 / 600 (owner: "the proposed 28").
     pub const PAGE: Role = role(28.0, Weight::Semibold);
+    /// An empty state's heading and body (polish 2026-12-07: 22 / 600 and 14, line 1.5).
+    pub const EMPTY_HEAD: Role = role(22.0, Weight::Semibold);
+    pub const EMPTY_BODY: Role = role(14.0, Weight::Normal);
     /// Settings round 2: a page header's title and subtitle (`r2.css` `.ph h1`, `.ph p`).
     pub const PAGE_HEAD: Role = role(20.0, Weight::Semibold);
     pub const PAGE_SUB: Role = role(12.5, Weight::Normal);
@@ -553,12 +556,17 @@ pub mod viewer {
     pub const PANE_RING_INSET: f32 = 4.0;
     pub const PANE_LABEL_INSET: f32 = 12.0;
     pub const DIFF_LINE: f32 = 2.0;
-    /// Empty state: the block's widest, the glyph tile and its glyph, the gaps (tile →
-    /// headline, headline → body, body → buttons, between buttons).
-    pub const EMPTY_MAX_W: f32 = 420.0;
-    pub const EMPTY_TILE: f32 = 56.0;
-    pub const EMPTY_GLYPH: f32 = 24.0;
-    pub const EMPTY_GAPS: [f32; 4] = [16.0, 6.0, 18.0, 8.0];
+    /// Empty state (polish 2026-12-07, proposal §3.5): the block's widest, the glyph tile, its
+    /// corners and its glyph, the gaps (tile → headline, headline → body, body → buttons,
+    /// between buttons), the primary button's height, side padding and corners.
+    pub const EMPTY_MAX_W: f32 = 440.0;
+    pub const EMPTY_TILE: f32 = 72.0;
+    pub const EMPTY_TILE_RADIUS: f32 = 20.0;
+    pub const EMPTY_GLYPH: f32 = 32.0;
+    pub const EMPTY_GAPS: [f32; 4] = [20.0, 8.0, 20.0, 8.0];
+    pub const EMPTY_BUTTON_H: f32 = 36.0;
+    pub const EMPTY_BUTTON_PAD: f32 = 18.0;
+    pub const EMPTY_BUTTON_RADIUS: f32 = 10.0;
 }
 
 /// Lucidra's Player parts (`docs/design/components/{scrubber,mini_player,now_playing}.md`):

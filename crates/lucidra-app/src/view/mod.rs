@@ -29,7 +29,7 @@ use lucidra_kit::{dir, field, floating_card, focus, header, logo, modal};
 
 use crate::app::{Group, Message, Modal, SEARCH_ID, State};
 use crate::i18n::{self, Strings};
-use crate::route::{Arrives, Route};
+use crate::route::{Route, Soon};
 
 /// The search field at its widest: 480 (polish 2026-12-07, proposal §3.3; was 560).
 pub const SEARCH_W: f32 = 480.0;
@@ -444,10 +444,16 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         };
         return card(page);
     }
-    let headline = match route.arrives() {
-        Arrives::Library => s.arrives_library,
-        Arrives::Player => s.arrives_player,
-        Arrives::Organise => s.arrives_organise,
+    // (honest copy for a page not built yet: what it will do, never "app shell" talk)
+    let (headline, body) = match route.soon() {
+        Soon::Albums => (s.soon_albums, s.soon_albums_d),
+        Soon::Favorites => (s.soon_favorites, s.soon_favorites_d),
+        Soon::Smart => (s.soon_smart, s.soon_smart_d),
+        Soon::Videos => (s.soon_videos, s.soon_videos_d),
+        Soon::Duplicates => (s.soon_duplicates, s.soon_duplicates_d),
+        Soon::Wallpapers => (s.soon_wallpapers, s.soon_wallpapers_d),
+        Soon::Storage => (s.soon_storage, s.soon_storage_d),
+        Soon::Trash => (s.soon_trash, s.soon_trash_d),
     };
     let title = container(text::line(Role::PAGE, route.title(s), c().text))
         .width(Fill)
@@ -455,7 +461,7 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let empty = empty_state::placed(empty_state::empty_state(EmptyState {
         glyph: route.icon(),
         headline,
-        body: s.placeholder_body,
+        body,
         primary: None,
         secondary: None,
         keys: &[],

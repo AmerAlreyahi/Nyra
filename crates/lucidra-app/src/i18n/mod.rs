@@ -41,8 +41,10 @@ strings! {
     timeline, folders, albums, favorites, smart_albums, ultrawide, four_k, new_smart_album,
     music, videos, duplicates, wallpapers, storage, trash, settings,
     collapse_sidebar, expand_sidebar, storage_meter, storage_unknown,
-    // placeholder pages
-    arrives_library, arrives_player, arrives_organise, placeholder_body,
+    // pages not built yet: an honest heading and line each (polish 2026-12-07)
+    soon_albums, soon_albums_d, soon_favorites, soon_favorites_d, soon_smart, soon_smart_d,
+    soon_videos, soon_videos_d, soon_duplicates, soon_duplicates_d, soon_wallpapers,
+    soon_wallpapers_d, soon_storage, soon_storage_d, soon_trash, soon_trash_d,
     // settings modal
     close, settings_general, settings_appearance, settings_library, settings_sources,
     settings_viewer, settings_player, settings_shortcuts, settings_network, settings_about,
