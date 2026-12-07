@@ -59,6 +59,9 @@ pub fn familiar(icon: super::icon::Icon) -> bool {
     matches!(
         icon,
         Close
+            | Minimise
+            | Maximise
+            | Restore
             | Back
             | Forward
             | ChevronLeft
