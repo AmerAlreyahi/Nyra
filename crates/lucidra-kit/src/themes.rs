@@ -133,6 +133,24 @@ pub fn raised() -> Color {
     }
 }
 
+/// The open row's soft tint (polish 2026-12-07, proposal §3.4): the accent at 16 % on dark
+/// themes, 10 % on light ones (Sapphire `#16385b` on its card, Daylight `#e9effd`), with the
+/// 3 x 16 accent bar at the row's start (`sidebar::bar`). Not a heavy fill.
+pub fn selected() -> Color {
+    let alpha = match current().light {
+        true => SELECTED_LIGHT,
+        false => SELECTED_DARK,
+    };
+    Color {
+        a: alpha,
+        ..c().accent
+    }
+}
+
+/// `selected`'s alpha on dark and light themes.
+pub const SELECTED_DARK: f32 = 0.16;
+pub const SELECTED_LIGHT: f32 = 0.10;
+
 /// A nav row's label while it is not the open page: the text at 80 % (polish 2026-12-07, proposal
 /// §3.3: 9.9-12:1; `text_sub` stays for counts, group headings and secondary text, so the
 /// headings are quieter than the rows).

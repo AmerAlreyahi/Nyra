@@ -65,7 +65,9 @@ const TOGGLE: f32 = size::ICON_BUTTON;
 /// The rail's items, their corners, the active bar and the hairline between groups.
 const RAIL_ITEM: (f32, f32) = (44.0, 40.0);
 const RAIL_RADIUS: f32 = radius::TRACK;
-const BAR: (f32, f32) = (3.0, 20.0);
+const BAR: (f32, f32) = (3.0, 16.0);
+/// The open row's bar: 2 px in from the row's start edge, the icon 12 px in (`ROW_PAD_X`).
+const BAR_INSET: f32 = 2.0;
 const RAIL_RULE: f32 = 28.0;
 /// The storage meter's bar.
 const METER_H: f32 = 4.0;
@@ -252,17 +254,44 @@ fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
         parts.push(figure(count));
     }
     let active = it.active;
+    // (the bar's slot leads the row: inset 2 + slot 10 = the icon 12 px in, mirrored in RTL)
+    let lead = container(bar(active))
+        .width(ROW_PAD_X - BAR_INSET)
+        .align_x(dir::start());
     let b = button(
-        dir::row(parts)
-            .spacing(ROW_GAP)
-            .align_y(Center)
-            .height(Fill),
+        dir::row([
+            lead.into(),
+            dir::row(parts)
+                .spacing(ROW_GAP)
+                .align_y(Center)
+                .height(Fill)
+                .into(),
+        ])
+        .align_y(Center)
+        .height(Fill),
     )
     .width(Fill)
     .height(ROW_H)
-    .padding([0.0, ROW_PAD_X])
+    .padding(dir::pad(Padding {
+        top: 0.0,
+        right: ROW_PAD_X,
+        bottom: 0.0,
+        left: BAR_INSET,
+    }))
     .style(move |_, status| quiet(active, status));
     stop(b, ROW_RADIUS, it.on_press, it.id)
+}
+
+/// The open row's mark: a 3 x 16 accent pill (nothing while not `on`), at a row's or the rail's
+/// start edge (polish 2026-12-07, the selection is a soft tint and this bar, no heavy fill).
+pub fn bar<'a, M: 'a>(on: bool) -> Element<'a, M> {
+    container(Space::new().width(BAR.0).height(BAR.1))
+        .style(move |_| container::Style {
+            background: on.then(|| c().accent.into()),
+            border: Border::default().rounded(radius::FULL),
+            ..container::Style::default()
+        })
+        .into()
 }
 
 /// A rail item: its glyph centred on a 44 x 40 tile, the active bar at the card's start edge,
@@ -270,14 +299,9 @@ fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
 fn railed<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
     let active = it.active;
     let tile = rail_icon(it, RAIL_ITEM.0, RAIL_ITEM.1, RAIL_RADIUS);
-    let bar = container(Space::new().width(BAR.0).height(BAR.1)).style(move |_| container::Style {
-        background: active.then(|| c().accent.into()),
-        border: Border::default().rounded(radius::FULL),
-        ..container::Style::default()
-    });
     // (64 = bar slot 10 + tile 44 + 10; the bar hugs the card's start edge)
     dir::row([
-        container(bar).width(10.0).into(),
+        container(bar(active)).width(10.0).into(),
         tile,
         Space::new().width(10.0).into(),
     ])
@@ -412,12 +436,12 @@ fn quiet(active: bool, status: button::Status) -> button::Style {
     quiet_with(active, ROW_RADIUS, status)
 }
 
-/// Rest: clear; under the cursor: `hover`; active: `accent_soft`.
+/// Rest: clear; under the cursor: `hover`; active: the soft `themes::selected` tint.
 fn quiet_with(active: bool, corner: f32, status: button::Status) -> button::Style {
     let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
     button::Style {
         background: match (active, hot) {
-            (true, _) => Some(c().accent_soft.into()),
+            (true, _) => Some(themes::selected().into()),
             (false, true) => Some(c().hover.into()),
             _ => None,
         },
@@ -531,6 +555,48 @@ mod tests {
         // the heading is quieter than an idle row: text_sub's alpha under nav_ink's
         crate::themes::set(&crate::themes::SAPPHIRE);
         assert!(c().text_sub.a < themes::nav_ink().a);
+    }
+
+    /// AC-POLISH-6: the open row is a soft accent tint (16 % dark, 10 % light) with a 3 x 16
+    /// accent bar at its start edge, mirrored right to left; the others have neither.
+    #[test]
+    fn ac_polish_6_the_open_row_is_a_tint_and_a_start_bar() {
+        use crate::themes::{self, DAYLIGHT, SAPPHIRE};
+        themes::set(&SAPPHIRE);
+        assert_eq!(themes::selected().a, 0.16);
+        assert_eq!(themes::selected().r, SAPPHIRE.c.accent.r);
+        themes::set(&DAYLIGHT);
+        assert_eq!(themes::selected().a, 0.10);
+        themes::set(&SAPPHIRE);
+        assert_eq!(BAR, (3.0, 16.0));
+        let size = Size::new(WIDTH, 300.0);
+        let accent = SAPPHIRE.c.accent.into_rgba8();
+        for rtl in [false, true] {
+            let _dir = crate::dir::scope(rtl);
+            let px = shot::render(sidebar(data(false, true)), size.width as u32, 300);
+            let w = size.width as usize;
+            // the accent's pixels: only on the open row (Timeline, the first), at its start edge
+            let hits: Vec<(usize, usize)> = (0..300 * w)
+                .filter(|i| px[i * 4..i * 4 + 3] == accent[..3])
+                .map(|i| (i % w, i / w))
+                .collect();
+            let (xs, ys): (Vec<_>, Vec<_>) = hits.iter().copied().unzip();
+            assert!(!hits.is_empty(), "rtl {rtl}: no bar");
+            let edge = PAD + BAR_INSET;
+            let (lo, hi) = match rtl {
+                false => (edge, edge + BAR.0 + 1.0),
+                true => (WIDTH - edge - BAR.0 - 1.0, WIDTH - edge),
+            };
+            // (the open row's glyph is in the accent too: only count the bar's column)
+            let bar_px: Vec<_> = hits
+                .iter()
+                .filter(|(x, _)| (*x as f32) >= lo - 1.0 && (*x as f32) <= hi)
+                .collect();
+            assert!(bar_px.len() >= 3 * 14, "rtl {rtl}: {} bar px", bar_px.len());
+            let first_row = (PAD + 34.0 + ROW_SPACE) as usize..(PAD + 34.0 + ROW_SPACE + ROW_H) as usize;
+            assert!(ys.iter().all(|y| first_row.contains(y)), "rtl {rtl}: {ys:?}");
+            let _ = xs;
+        }
     }
 
     #[test]

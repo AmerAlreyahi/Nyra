@@ -281,18 +281,33 @@ fn nav_item<'a>(
     if let Some(tail) = tail {
         parts.push(text::own(SMALL, tail).color(c().text_sub).into());
     }
-    let line = container(dir::row(parts).spacing(10).align_y(Center))
-        .height(36)
-        .align_y(Center);
+    // (the open page: the soft tint and the 3 x 16 bar at the row's start, as the sidebar)
+    let lead = container(lucidra_kit::sidebar::bar(active))
+        .width(8)
+        .align_x(dir::start());
+    let line = container(
+        dir::row([
+            lead.into(),
+            dir::row(parts).spacing(10).align_y(Center).into(),
+        ])
+        .align_y(Center),
+    )
+    .height(36)
+    .align_y(Center);
     focus::press(
         button(line)
             .width(Fill)
-            .padding([0.0, 10.0])
+            .padding(dir::pad(Padding {
+                top: 0.0,
+                right: 10.0,
+                bottom: 0.0,
+                left: 2.0,
+            }))
             .style(move |_, status| {
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
                     background: match (active, hot) {
-                        (true, _) => Some(c().accent_soft.into()),
+                        (true, _) => Some(themes::selected().into()),
                         (false, true) => Some(c().hover.into()),
                         _ => None,
                     },
