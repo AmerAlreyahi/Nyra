@@ -161,6 +161,15 @@ pub fn nav_ink() -> Color {
     }
 }
 
+/// A filled field's fill (the title bar's search, polish 2026-12-07): white 7 % on dark themes,
+/// `#0f172a` 5 % on light ones.
+pub fn field_fill() -> Color {
+    match current().light {
+        true => Color::from_rgba8(0x0f, 0x17, 0x2a, 0.05),
+        false => Color::from_rgba(1.0, 1.0, 1.0, 0.07),
+    }
+}
+
 /// A dialog frame's edge: white 10 % on dark themes, none on light ones.
 pub fn dialog_edge() -> Option<Color> {
     (!current().light).then(|| Color::from_rgba(1.0, 1.0, 1.0, tone::DIALOG_EDGE))

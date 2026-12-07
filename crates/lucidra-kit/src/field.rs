@@ -127,10 +127,7 @@ pub const PILL_TEXT: f32 = 14.0;
 
 /// A filled field's fill: white 7 % (dark themes), `#0f172a` 5 % (light).
 pub fn pill_fill() -> iced::Color {
-    match super::themes::current().light {
-        true => iced::Color::from_rgba8(0x0f, 0x17, 0x2a, 0.05),
-        false => iced::Color::from_rgba(1.0, 1.0, 1.0, 0.07),
-    }
+    super::themes::field_fill()
 }
 
 /// The search pill's look in `status`: filled, no border; the accent edge while focused.
