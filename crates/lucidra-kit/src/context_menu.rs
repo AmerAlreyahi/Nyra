@@ -325,10 +325,7 @@ pub fn layer<'a, M: Clone + 'a>(
     dismiss: M,
     on_key: impl Fn(Key) -> M + 'a,
 ) -> Element<'a, M> {
-    let outside = mouse_area(Space::new().width(Fill).height(Fill))
-        .on_press(dismiss.clone()) // mouse only: a press outside the menu closes it
-        .on_right_press(dismiss);
-    let mut layers: Vec<Element<'a, M>> = vec![outside.into()];
+    let mut layers: Vec<Element<'a, M>> = Vec::with_capacity(cards.len());
     for (card, at) in cards {
         layers.push(
             container(opaque(card))
@@ -342,17 +339,47 @@ pub fn layer<'a, M: Clone + 'a>(
     }
     wrap(
         stack(layers).width(Fill).height(Fill),
-        Keys {
+        Outside {
+            dismiss,
             on_key: Box::new(on_key),
         },
     )
 }
 
-struct Keys<'a, M> {
+/// What the open menu does with what falls outside its cards.
+struct Outside<'a, M> {
+    dismiss: M,
     on_key: Box<dyn Fn(Key) -> M + 'a>,
 }
 
-impl<M> Hook<M> for Keys<'_, M> {
+/// What a mouse event outside an open menu does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Out {
+    /// Closes the menu and is taken (a click outside does nothing else).
+    Close,
+    /// Closes the menu and goes on to the page: a right-click there opens its own menu in the
+    /// old one's place (two menus never stack, the new target wins).
+    CloseAndPass,
+    /// Taken, nothing else (the wheel: the page does not scroll or zoom under a menu).
+    Take,
+    Pass,
+}
+
+fn outside(event: &Event) -> Out {
+    use mouse::{Button, Event as E};
+    match event {
+        Event::Mouse(E::ButtonPressed(Button::Right)) if !OPENS_ON_RELEASE => Out::CloseAndPass,
+        Event::Mouse(E::ButtonReleased(Button::Right)) if OPENS_ON_RELEASE => Out::CloseAndPass,
+        // (Windows: the press goes on to the page; the menu turns on the release)
+        Event::Mouse(E::ButtonPressed(Button::Right)) => Out::Pass,
+        Event::Mouse(E::ButtonPressed(_)) => Out::Close,
+        Event::Mouse(E::WheelScrolled { .. }) => Out::Take,
+        Event::Touch(iced::touch::Event::FingerPressed { .. }) => Out::Close,
+        _ => Out::Pass,
+    }
+}
+
+impl<M: Clone> Hook<M> for Outside<'_, M> {
     fn update(
         &mut self,
         content: &mut Element<'_, M>,
@@ -375,9 +402,22 @@ impl<M> Hook<M> for Keys<'_, M> {
             }
             return;
         }
+        // the cards first (they are opaque: what lands on them stays there)
         content.as_widget_mut().update(
             tree, event, layout, cursor, renderer, clipboard, shell, viewport,
         );
+        if shell.is_event_captured() {
+            return;
+        }
+        match outside(event) {
+            Out::Close => {
+                shell.publish(self.dismiss.clone());
+                shell.capture_event();
+            }
+            Out::CloseAndPass => shell.publish(self.dismiss.clone()),
+            Out::Take => shell.capture_event(),
+            Out::Pass => {}
+        }
     }
 }
 
@@ -659,6 +699,94 @@ mod tests {
             place_sub(right, 160.0, sub, ROOM, false).x,
             700.0 - 4.0 - 180.0
         );
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
+    enum T {
+        Open(Point),
+        Dismiss,
+        Scrolled,
+        Picked,
+    }
+
+    /// A page with a menu area under an open menu whose card is at (10, 10), 100 x 100.
+    fn page_with_menu() -> Element<'static, T> {
+        let page = area(
+            mouse_area(Space::new().width(Fill).height(Fill)).on_scroll(|_| T::Scrolled),
+            false,
+            |p, _| T::Open(p),
+        );
+        let card = mouse_area(Space::new().width(100.0).height(100.0)).on_release(T::Picked);
+        root(stack![
+            page,
+            layer(
+                vec![(card.into(), Point::new(10.0, 10.0))],
+                T::Dismiss,
+                |_| { T::Picked }
+            )
+        ])
+    }
+
+    const WINDOW: Size = Size::new(400.0, 300.0);
+
+    fn mouse(e: mouse::Event) -> Event {
+        Event::Mouse(e)
+    }
+
+    /// AC-CTX-3 (review): a second right-click outside the open menu closes it AND reaches the
+    /// page, which opens its own menu at the pointer (the new target replaces the old menu).
+    #[test]
+    fn ac_ctx_3_a_right_click_outside_the_menu_replaces_it() {
+        use crate::testing::shot;
+        use mouse::{Button, Event as E};
+        let at = Point::new(300.0, 200.0);
+        let got = shot::events(
+            page_with_menu(),
+            WINDOW,
+            at,
+            &[
+                mouse(E::ButtonPressed(Button::Right)),
+                mouse(E::ButtonReleased(Button::Right)),
+            ],
+        );
+        assert_eq!(got, [T::Dismiss, T::Open(at)]);
+        // a left click outside only closes it
+        let got = shot::events(
+            page_with_menu(),
+            WINDOW,
+            at,
+            &[
+                mouse(E::ButtonPressed(Button::Left)),
+                mouse(E::ButtonReleased(Button::Left)),
+            ],
+        );
+        assert_eq!(got, [T::Dismiss]);
+        // on the card: nothing reaches the page, the menu stays
+        let got = shot::events(
+            page_with_menu(),
+            WINDOW,
+            Point::new(50.0, 50.0),
+            &[
+                mouse(E::ButtonPressed(Button::Right)),
+                mouse(E::ButtonReleased(Button::Right)),
+            ],
+        );
+        assert!(
+            !got.iter().any(|m| matches!(m, T::Open(_) | T::Dismiss)),
+            "{got:?}"
+        );
+    }
+
+    /// AC-CTX-3 (review): the wheel does not reach the page under an open menu (the Viewer's
+    /// photo zoomed under it).
+    #[test]
+    fn ac_ctx_3_the_wheel_stays_off_the_page_while_a_menu_is_open() {
+        use crate::testing::shot;
+        let wheel = mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 },
+        });
+        let got = shot::events(page_with_menu(), WINDOW, Point::new(300.0, 200.0), &[wheel]);
+        assert!(got.is_empty(), "{got:?}");
     }
 
     #[test]

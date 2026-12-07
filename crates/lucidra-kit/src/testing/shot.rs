@@ -1285,3 +1285,28 @@ pub fn two_tone_column(
             })
     })
 }
+
+/// The messages `events` produce in `view`, the cursor at `at` (each event on its own, as a
+/// window delivers them).
+pub fn events<Message>(
+    view: Element<'_, Message>,
+    size: Size,
+    at: iced::Point,
+    events: &[iced::Event],
+) -> Vec<Message> {
+    use iced::advanced::clipboard;
+    let mut renderer = renderer();
+    let mut ui = UserInterface::build(view, size, Cache::default(), &mut renderer);
+    let mut messages = Vec::new();
+    let moved = iced::Event::Mouse(mouse::Event::CursorMoved { position: at });
+    for e in std::iter::once(&moved).chain(events) {
+        let _ = ui.update(
+            std::slice::from_ref(e),
+            mouse::Cursor::Available(at),
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+    }
+    messages
+}
