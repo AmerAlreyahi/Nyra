@@ -19,6 +19,7 @@ use crate::i18n::{self, Lang};
 use crate::player::{self, Key as PlayerKey, Player};
 use crate::route::{History, Route};
 use crate::settings_search::{self, Entry, Find, Spot};
+use crate::video::{self, Video};
 use crate::viewer::{self, Viewer};
 
 /// The search field's focus id (Ctrl+K).
@@ -144,6 +145,10 @@ pub enum Message {
     PlayerKey(PlayerKey),
     /// The image viewer (`viewer.rs`).
     Viewer(viewer::Msg),
+    /// The video Player (`video.rs`).
+    Video(video::Msg),
+    /// Settings › Player › Hardware decoding (AC-VIDEO-12).
+    Hwdec(bool),
     /// Ctrl+O and the Viewer's "Open file…": the system dialog for images and music.
     Open,
     /// What the dialog picked (images to the Viewer, music to the player).
@@ -226,6 +231,8 @@ pub struct State {
     pub window_size: Size,
     /// The image viewer (shown over the library while an image is open).
     pub viewer: Viewer,
+    /// The video Player (shown over everything while a film is open).
+    pub video: Video,
     /// The window has the keyboard focus (minimised or behind another app: it has not).
     pub focused: bool,
 }
@@ -251,6 +258,7 @@ impl State {
             player: Player::default(),
             window_size: Size::new(0.0, 0.0),
             viewer: Viewer::default(),
+            video: Video::default(),
             focused: true,
         };
         let (w, h) = state.settings.window.size();
@@ -419,6 +427,10 @@ impl State {
         unknown: bool,
     ) -> Task<Message> {
         use lucidra_media::image::format::is_image;
+        // a film opens the Player (the first one; AC-VIDEO-1); the rest as before
+        if let Some(film) = paths.iter().find(|p| lucidra_player::video::is_video(p)) {
+            return self.open_video(film.clone());
+        }
         let first_image = paths.iter().position(|p| is_image(p));
         let music: Vec<_> = paths
             .iter()
@@ -439,6 +451,35 @@ impl State {
         Task::batch(tasks)
     }
 
+    /// Opens a film in the Player: music that plays pauses, the Viewer closes under it.
+    pub fn open_video(&mut self, path: std::path::PathBuf) -> Task<Message> {
+        let mut tasks = Vec::new();
+        if self.player.playing() {
+            tasks.push(self.player_msg(player::Msg::Press(
+                lucidra_kit::now_playing::Press::PlayPause,
+            )));
+        }
+        if self.viewer.shown {
+            self.viewer.close();
+        }
+        self.video.viewport = self.window_size;
+        let (task, fx) = self.video.open(path, &mut self.settings);
+        if fx.save {
+            self.remember();
+        }
+        tasks.push(task.map(Message::Video));
+        Task::batch(tasks)
+    }
+
+    /// A message for the Player; a save it asks for is done here.
+    fn video_msg(&mut self, msg: video::Msg) -> Task<Message> {
+        let (task, fx) = self.video.update(msg, &mut self.settings);
+        if fx.save {
+            self.remember();
+        }
+        task.map(Message::Video)
+    }
+
     /// A message for the player; what it asks of the app (save, show Music) is done here.
     fn player_msg(&mut self, msg: player::Msg) -> Task<Message> {
         let (task, fx) = self.player.update(msg, &mut self.settings.player);
@@ -454,6 +495,9 @@ impl State {
     fn step(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Go(to) => self.go(to),
+            Message::Back if self.video.shown && self.modal == Modal::None => {
+                return self.video_msg(video::Msg::Close);
+            }
             Message::Back if self.viewer.shown && self.modal == Modal::None => {
                 self.viewer.close();
             }
@@ -520,6 +564,7 @@ impl State {
                 } else if self.modal == Modal::None
                     && !self.player.queue.is_empty()
                     && !self.viewer.shown
+                    && !self.video.shown
                 {
                     // (↑ / ↓ with no search open: the queue's cursor or the volume)
                     let key = if by < 0 {
@@ -556,6 +601,13 @@ impl State {
                 Modal::Settings(_) => self.modal = Modal::Shortcuts,
             },
             Message::CloseModal => return self.close_modal(),
+            Message::Escape if self.modal == Modal::None && self.video.shown => {
+                let (task, fx) = self.video.escape(&mut self.settings);
+                if fx.save {
+                    self.remember();
+                }
+                return task.map(Message::Video);
+            }
             Message::Escape if self.modal == Modal::None && self.viewer.shown => {
                 if let Some((task, fx)) = self.viewer.escape(&mut self.settings.viewer) {
                     if fx.save {
@@ -606,6 +658,7 @@ impl State {
                 self.settings.appearance.language = lang.code().to_string();
                 i18n::set(self.lang());
                 self.find.refresh();
+                self.video.relabel();
                 self.remember();
             }
             Message::ReduceMotion(on) => {
@@ -626,6 +679,7 @@ impl State {
             Message::Chrome(event) => return self.chrome(event, Instant::now()),
             Message::Opened(id) => {
                 self.window = Some(id);
+                self.video.opened_window(id);
                 return Task::batch([
                     snap::install(id),
                     self.viewer.opened_window(id).map(Message::Viewer),
@@ -645,6 +699,9 @@ impl State {
             }
             Message::WindowResized(id, size) => {
                 self.window_size = size;
+                let _ = self
+                    .video
+                    .update(video::Msg::Viewport(size), &mut self.settings);
                 return window::is_maximized(id).map(move |m| Message::Maximized(size, m));
             }
             Message::Maximized(size, maximized) => {
@@ -661,8 +718,11 @@ impl State {
             Message::FocusedBefore(id) => self.focus_before = Some(id),
             Message::Player(msg) => return self.player_msg(msg),
             Message::PlayerKey(key) => {
-                // (the Viewer's keys take ← → Space while it is shown)
-                if self.modal == Modal::None && !self.player.queue.is_empty() && !self.viewer.shown
+                // (the Viewer's and the Player's keys take ← → Space while they are shown)
+                if self.modal == Modal::None
+                    && !self.player.queue.is_empty()
+                    && !self.viewer.shown
+                    && !self.video.shown
                 {
                     return self.player_msg(player::Msg::Key(key));
                 }
@@ -674,9 +734,29 @@ impl State {
                 }
                 return self.viewer_msg(msg);
             }
+            Message::Video(msg) => {
+                // a dialog over the Player keeps its keys from it
+                if self.modal != Modal::None && matches!(msg, video::Msg::Key(_)) {
+                    return Task::none();
+                }
+                return self.video_msg(msg);
+            }
+            Message::Hwdec(on) => {
+                self.settings.player.hwdec = on;
+                self.video.set_hwdec(on);
+                self.remember();
+            }
             Message::Open => return pick_media(),
             Message::Picked(paths) => return self.open_paths(paths, true, false),
             Message::Dropped(path) => {
+                // a subtitle on the Player is added (AC-VIDEO-7); a film opens it
+                if self.video.shown && lucidra_player::video::is_subtitle(&path) {
+                    self.video.add_subtitle(&path);
+                    return Task::none();
+                }
+                if lucidra_player::video::is_video(&path) {
+                    return self.open_video(path);
+                }
                 if lucidra_media::image::format::is_image(&path) {
                     return self.open_paths(vec![path], false, false);
                 }
@@ -697,8 +777,9 @@ impl State {
 
     /// Saves what is pending (at most a second), then closes the window and exits.
     fn close(&mut self, id: window::Id) -> Task<Message> {
-        // where the queue is, then everything pending, saved
+        // where the queue and the film are, then everything pending, saved
         self.player.remember(&mut self.settings.player);
+        self.video.remember(&mut self.settings);
         self.remember();
         if let Some(saver) = &self.saver {
             saver.flush(Duration::from_secs(1));
@@ -797,10 +878,23 @@ impl State {
         }
         // (the Viewer: the decode pool's channel while the pool exists; its keys and the
         // pointer while it is shown; the chrome's 250 ms beat only while it may hide)
+        // (the Player: the engine's channel while it exists; its keys and the pointer while it
+        // is shown; the 250 ms beat only while the chrome may hide or the resume card counts)
+        if let Some(engine) = self.video.subscription() {
+            subs.push(engine.map(Message::Video));
+        }
+        if self.video.shown {
+            subs.push(event::listen_with(video::on_event).map(Message::Video));
+            if self.video.needs_beat() {
+                subs.push(
+                    lucidra_kit::motion::beats().map(|t| Message::Video(video::Msg::Beat(t))),
+                );
+            }
+        }
         if let Some(done) = self.viewer.subscription() {
             subs.push(done.map(Message::Viewer));
         }
-        if self.viewer.shown {
+        if self.viewer.shown && !self.video.shown {
             subs.push(event::listen_with(viewer::on_event).map(Message::Viewer));
             if self.viewer.may_hide(self.settings.viewer.info) {
                 subs.push(
@@ -827,12 +921,16 @@ fn pick_media() -> Task<Message> {
     let s = i18n::s();
     let images = lucidra_media::image::format::extensions();
     let music = lucidra_player::tags::EXTENSIONS;
-    let both: Vec<&str> = images.iter().chain(music.iter()).copied().collect();
+    let videos = lucidra_player::video::EXTENSIONS;
+    let all: Vec<&str> = (images.iter().chain(music.iter()).chain(videos.iter()))
+        .copied()
+        .collect();
     let dialog = rfd::AsyncFileDialog::new()
         .set_title(s.dialog_open)
-        .add_filter(s.dialog_media, &both)
+        .add_filter(s.dialog_media, &all)
         .add_filter(s.dialog_images, &images)
-        .add_filter(s.dialog_filter, music);
+        .add_filter(s.dialog_filter, music)
+        .add_filter(s.dialog_videos, videos);
     Task::perform(
         async move {
             dialog

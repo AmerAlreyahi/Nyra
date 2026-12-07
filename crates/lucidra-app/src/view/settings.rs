@@ -819,9 +819,9 @@ fn appearance<'a>(
     vec![mode, themes, language, motion, layout]
 }
 
-/// Player (AC-AUDIO-8): the audio settings that exist now — gapless, ReplayGain, the volume
-/// and the skip interval — one section, a row each (the canvas `SettingsModal-Player`'s Audio
-/// group; video and subtitles arrive with the video player).
+/// Player (AC-AUDIO-8, AC-VIDEO-12): the canvas `SettingsModal-Player`'s Video group (hardware
+/// decoding) and its Audio group (gapless, ReplayGain, the volume, the skip interval), a row
+/// each.
 fn player<'a>(
     state: &'a State,
     mark: Option<Spot>,
@@ -891,15 +891,55 @@ fn player<'a>(
         ),
         Spot::Skip,
     );
-    let heading = container(text::text(H2, s.sec_audio))
-        .width(Fill)
-        .align_x(dir::start())
-        .padding(MARK_PAD);
+    let heading = |words: &'a str| {
+        container(text::text(H2, words))
+            .width(Fill)
+            .align_x(dir::start())
+            .padding(MARK_PAD)
+    };
+    // Video (AC-VIDEO-12): hardware decoding, Auto (recommended) or Off, as the canvas's
+    // dropdown; resume, skip and keep-awake options of the canvas arrive with later PRs
+    let hwdec = line(
+        s.hwdec,
+        s.hwdec_d,
+        container(lucidra_kit::dropdown::dropdown(
+            &HWDEC,
+            Some(match p.hwdec {
+                true => Hwdec::Auto,
+                false => Hwdec::Off,
+            }),
+            "",
+            |h| Message::Hwdec(h == Hwdec::Auto),
+        ))
+        .width(lucidra_kit::tokens::size::CONTROL_COLUMN)
+        .into(),
+        Spot::Hwdec,
+    );
     vec![
-        column![heading, gapless, gain, volume, skip]
+        column![heading(s.sec_video), hwdec].spacing(4).into(),
+        column![heading(s.sec_audio), gapless, gain, volume, skip]
             .spacing(4)
             .into(),
     ]
+}
+
+/// Settings › Player › Hardware decoding's choices (the canvas's dropdown).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hwdec {
+    Auto,
+    Off,
+}
+
+const HWDEC: [Hwdec; 2] = [Hwdec::Auto, Hwdec::Off];
+
+impl std::fmt::Display for Hwdec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = crate::i18n::s();
+        f.write_str(match self {
+            Hwdec::Auto => s.hwdec_auto,
+            Hwdec::Off => s.off,
+        })
+    }
 }
 
 /// The kit theme a mode shows with the current picks.

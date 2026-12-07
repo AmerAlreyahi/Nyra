@@ -79,6 +79,8 @@ strings! {
     k_mute, k_shuffle, k_repeat, k_open, k_open_folder, k_queue, k_queue_edit,
     // the image viewer (docs/specs/image-viewer.md)
     v_back, v_previous, v_next, v_zoom_out, v_zoom, v_zoom_in, v_rotate, v_flip, v_info, v_compare, v_slideshow, v_trash, v_fit, v_fill, v_dock, sec_file, v_taken, v_size, v_path, v_copy_path, sec_camera, v_camera, v_exposure, v_focal, sec_location, v_coordinates, v_months, v_open_photo, v_open_photo_d, v_open_file, v_go_library, v_cant_open, v_damaged, v_missing, v_denied, v_too_large, v_empty, v_unsupported, v_unsupported_d, v_show_folder, dialog_open, dialog_images, dialog_media, k_v_browse, k_v_ends, k_v_zoom, k_v_fit, k_v_rotate, k_v_info, k_v_zen, k_v_fullscreen,
+    // the video player (docs/specs/video-player.md)
+    p_back_10, p_forward_10, p_subtitles, p_audio_track, p_speed, p_pip, p_fullscreen, p_exit_fullscreen, p_load_file, p_delay, p_size, p_track, p_resume_from, p_resume, p_start_over, p_resuming, p_cant_play, p_cant_play_hint, p_missing_hint, p_start_hint, p_retry, p_load_subtitle, p_subtitle_files, dialog_videos, hwdec, hwdec_d, hwdec_auto, kw_hwdec, sec_video, p_player, p_sec_playback, p_sec_sound, k_p_play, k_p_seek5, k_p_seek1, k_p_jump, k_p_frame, k_p_speed, k_p_normal, k_p_ends, k_p_volume, k_p_sub_menu, k_p_sub_next, k_p_audio, k_p_sheet,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

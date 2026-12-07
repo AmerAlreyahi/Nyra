@@ -243,7 +243,8 @@ impl Frames {
         unpack(self.target.load(Ordering::Relaxed))
     }
 
-    pub(crate) fn set_video(&self, w: u32, h: u32) {
+    /// The video's display size (the engine's event thread; tests).
+    pub fn set_video(&self, w: u32, h: u32) {
         let v = pack(w, h);
         if self.video.swap(v, Ordering::Relaxed) != v {
             self.signal(|w| w.resized = true);

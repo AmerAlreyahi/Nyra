@@ -10,6 +10,8 @@ mod photo;
 mod player;
 mod settings;
 mod shortcuts;
+mod surface;
+pub mod video;
 pub mod viewer;
 
 use iced::widget::{Space, column, container, image, mouse_area, stack};
@@ -37,9 +39,10 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let _dir = dir::scope(state.rtl());
     let s = i18n::s();
     // an open image covers the library (the Viewer is its own full-window page)
-    let base = match state.viewer.shown {
-        true => viewer::view(state, s),
-        false => pane(
+    let base = match (state.video.shown, state.viewer.shown) {
+        (true, _) => video::view(state, s),
+        (false, true) => viewer::view(state, s),
+        (false, false) => pane(
             column![top_bar(state, s), body(state, s)]
                 .width(Fill)
                 .height(Fill),
@@ -58,6 +61,9 @@ pub fn view(state: &State) -> Element<'_, Message> {
             caption_layer(state, s)
         ]
         .into(),
+        Modal::Shortcuts if state.video.shown => {
+            stack![video::shortcuts(base, s), caption_layer(state, s)].into()
+        }
         Modal::Shortcuts => stack![
             modal::over_sized(
                 base,
@@ -88,7 +94,8 @@ fn frame<'a>(state: &'a State, window: Element<'a, Message>) -> Element<'a, Mess
         return window;
     }
     // (fullscreen: no rim, no resize edges, as maximised)
-    let maximised = state.settings.window.maximized || state.viewer.fullscreen;
+    let maximised =
+        state.settings.window.maximized || state.viewer.fullscreen || state.video.fullscreen;
     let rimmed = container(window)
         .width(Fill)
         .height(Fill)

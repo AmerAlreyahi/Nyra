@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The video surface (ADR 0012 §4): an iced `shader` widget that draws the newest frame of
+//! [`Frames`] as a letterboxed quad on iced's own wgpu device. The pipeline is made by iced on
+//! the first frame (lazily: nothing exists before a video opens); one texture is reused while
+//! the frame size stays; each new frame is uploaded once (`queue.write_texture`, no allocation).
+//! It also tells the render thread its size in physical pixels, so mpv renders no more than is
+//! shown. Ported from the spike (`spikes/mpv-iced/src/video.rs`), SW path only.
+// ponytail: SW frames only; the GPU import (ADR 0012 §5) adds a second source here.
+use std::sync::Arc;
+
+use iced::wgpu;
+use iced::widget::shader::{self, Viewport};
+use iced::{Rectangle, mouse};
+use lucidra_player::Frames;
+
+/// The shader widget's program: one per drawn Player.
+pub struct Surface {
+    pub frames: Arc<Frames>,
+}
+
+impl<Message> shader::Program<Message> for Surface {
+    type State = ();
+    type Primitive = Primitive;
+
+    fn draw(&self, _: &(), _: mouse::Cursor, _: Rectangle) -> Primitive {
+        Primitive {
+            frames: Arc::clone(&self.frames),
+        }
+    }
+}
+
+pub struct Primitive {
+    frames: Arc<Frames>,
+}
+
+impl std::fmt::Debug for Primitive {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("VideoPrimitive")
+    }
+}
+
+/// The uploaded frame: its texture (reused while the size stays) and bind group.
+struct Current {
+    texture: wgpu::Texture,
+    bind_group: wgpu::BindGroup,
+}
+
+pub struct Pipeline {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    uniforms: wgpu::Buffer,
+    srgb_target: bool,
+    current: Option<Current>,
+    /// The `seq` of the frame on the texture (a frame is uploaded once).
+    seen: u64,
+    /// The frame's size, 0 × 0 = nothing to draw (a new film is loading).
+    size: (u32, u32),
+}
+
+const SHADER: &str = r#"
+struct U { scale: vec2<f32>, srgb: f32, pad: f32 };
+@group(0) @binding(0) var tex: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var<uniform> u: U;
+struct VO { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+@vertex fn vs_main(@builtin(vertex_index) i: u32) -> VO {
+    let x = f32(i & 1u);
+    let y = f32((i >> 1u) & 1u);
+    var o: VO;
+    o.pos = vec4<f32>((x * 2.0 - 1.0) * u.scale.x, (1.0 - y * 2.0) * u.scale.y, 0.0, 1.0);
+    o.uv = vec2<f32>(x, y);
+    return o;
+}
+fn to_linear(c: vec3<f32>) -> vec3<f32> {
+    return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+@fragment fn fs_main(v: VO) -> @location(0) vec4<f32> {
+    // rgb0: the fourth byte is undefined, so alpha is always 1
+    var c = textureSample(tex, samp, v.uv).rgb;
+    // the frame is display-encoded already; an sRGB target would encode it twice
+    if (u.srgb > 0.5) { c = to_linear(c); }
+    return vec4<f32>(c, 1.0);
+}
+"#;
+
+impl shader::Pipeline for Pipeline {
+    fn new(device: &wgpu::Device, _: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("lucidra video"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty,
+            count: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("lucidra video"),
+            entries: &[
+                entry(
+                    0,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    1,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
+                entry(
+                    2,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
+            ],
+        });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("lucidra video"),
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("lucidra video"),
+            layout: Some(&pl),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview: None,
+            cache: None,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("lucidra video"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("lucidra video uniforms"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Pipeline {
+            pipeline,
+            layout,
+            sampler,
+            uniforms,
+            srgb_target: format.is_srgb(),
+            current: None,
+            seen: 0,
+            size: (0, 0),
+        }
+    }
+}
+
+impl Pipeline {
+    /// A texture of `w × h` and its bind group (only when the frame size changes).
+    fn make(&self, device: &wgpu::Device, w: u32, h: u32) -> Current {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("lucidra video frame"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("lucidra video"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: self.uniforms.as_entire_binding(),
+                },
+            ],
+        });
+        Current {
+            texture,
+            bind_group,
+        }
+    }
+}
+
+/// The quad's scale in clip space: the frame fitted (letterboxed) into the bounds.
+pub fn letterbox(frame: (u32, u32), bounds: (f32, f32)) -> (f32, f32) {
+    let fa = frame.0 as f32 / frame.1.max(1) as f32;
+    let ba = bounds.0 / bounds.1.max(1.0);
+    match fa > ba {
+        true => (1.0, ba / fa),
+        false => (fa / ba, 1.0),
+    }
+}
+
+impl shader::Primitive for Primitive {
+    type Pipeline = Pipeline;
+
+    fn prepare(
+        &self,
+        pipeline: &mut Pipeline,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        bounds: &Rectangle,
+        viewport: &Viewport,
+    ) {
+        let scale = viewport.scale_factor();
+        self.frames.set_target(
+            (bounds.width * scale).round().max(1.0) as u32,
+            (bounds.height * scale).round().max(1.0) as u32,
+        );
+        if let Some(frame) = self.frames.take(pipeline.seen) {
+            pipeline.seen = frame.seq;
+            pipeline.size = (frame.width, frame.height);
+            if frame.width > 0 && frame.height > 0 {
+                let same = pipeline.current.as_ref().is_some_and(|c| {
+                    c.texture.width() == frame.width && c.texture.height() == frame.height
+                });
+                if !same {
+                    // (a new size: a new texture; the old one goes with its bind group)
+                    pipeline.current = Some(pipeline.make(device, frame.width, frame.height));
+                }
+                let texture = &pipeline.current.as_ref().expect("made above").texture;
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    &frame.data[..frame.stride * frame.height as usize],
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(frame.stride as u32),
+                        rows_per_image: Some(frame.height),
+                    },
+                    wgpu::Extent3d {
+                        width: frame.width,
+                        height: frame.height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+        }
+        if pipeline.size.0 > 0 {
+            let (sx, sy) = letterbox(pipeline.size, (bounds.width, bounds.height));
+            let srgb = if pipeline.srgb_target { 1.0f32 } else { 0.0 };
+            let mut bytes = [0u8; 16];
+            for (i, f) in [sx, sy, srgb, 0.0].into_iter().enumerate() {
+                bytes[i * 4..i * 4 + 4].copy_from_slice(&f.to_ne_bytes());
+            }
+            queue.write_buffer(&pipeline.uniforms, 0, &bytes);
+        }
+    }
+
+    fn draw(&self, pipeline: &Pipeline, pass: &mut wgpu::RenderPass<'_>) -> bool {
+        if let (Some(cur), true) = (&pipeline.current, pipeline.size.0 > 0) {
+            pass.set_pipeline(&pipeline.pipeline);
+            pass.set_bind_group(0, &cur.bind_group, &[]);
+            pass.draw(0..4, 0..1);
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn ac_video_2_the_frame_is_letterboxed_into_the_surface() {
+        assert_eq!(super::letterbox((1920, 1080), (1280.0, 720.0)), (1.0, 1.0));
+        let (x, y) = super::letterbox((1920, 1080), (1280.0, 800.0));
+        assert_eq!(x, 1.0);
+        assert!((y - 0.9).abs() < 1e-3);
+        let (x, y) = super::letterbox((1080, 1920), (1280.0, 800.0));
+        assert!((x - 0.3516).abs() < 1e-3 && y == 1.0);
+    }
+}

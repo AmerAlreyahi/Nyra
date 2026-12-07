@@ -81,6 +81,7 @@ pub struct Scrubber<'a, M> {
     pub lift: f32,
     on_seek: Option<Rc<dyn Fn(f32) -> M + 'a>>,
     on_hover: Option<Rc<dyn Fn(Option<f32>) -> M + 'a>>,
+    on_release: Option<Rc<dyn Fn(f32) -> M + 'a>>,
 }
 
 impl<'a, M: Clone + 'a> Scrubber<'a, M> {
@@ -99,6 +100,7 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
             lift: p::PREVIEW_GAP,
             on_seek: None,
             on_hover: None,
+            on_release: None,
         }
     }
     pub fn buffered(mut self, to: f32) -> Self {
@@ -142,6 +144,13 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
     /// What a click, a drag, the wheel and the arrows send: the time to seek to.
     pub fn on_seek(mut self, f: impl Fn(f32) -> M + 'a) -> Self {
         self.on_seek = Some(Rc::new(f));
+        self
+    }
+    /// What the end of a seek gesture sends: the drag's release (the time under the pointer)
+    /// and each wheel notch (after its `on_seek`). The Player seeks to keyframes while a drag
+    /// moves and exactly here (`scrubber.md` "Pressed / dragging").
+    pub fn on_release(mut self, f: impl Fn(f32) -> M + 'a) -> Self {
+        self.on_release = Some(Rc::new(f));
         self
     }
     /// What the pointer moving over (or leaving) the rail sends.
@@ -541,6 +550,11 @@ impl<M: Clone> Widget<M, T, R> for Rail<'_, M> {
                 shell.publish(f(t));
             }
         };
+        let release = |shell: &mut Shell<'_, M>, t: f32| {
+            if let Some(f) = &self.s.on_release {
+                shell.publish(f(t));
+            }
+        };
         match event {
             Event::Mouse(mouse::Event::CursorMoved { .. })
             | Event::Touch(touch::Event::FingerMoved { .. }) => {
@@ -567,7 +581,13 @@ impl<M: Clone> Widget<M, T, R> for Rail<'_, M> {
                 shell.capture_event();
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
-            | Event::Touch(touch::Event::FingerLifted { .. }) => state.dragging = false,
+            | Event::Touch(touch::Event::FingerLifted { .. }) => {
+                if std::mem::replace(&mut state.dragging, false)
+                    && let Some(t) = at
+                {
+                    release(shell, t);
+                }
+            }
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if over => {
                 let y = match delta {
                     mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. } => {
@@ -576,7 +596,9 @@ impl<M: Clone> Widget<M, T, R> for Rail<'_, M> {
                 };
                 if y != 0.0 {
                     let by = STEP * y.signum();
-                    seek(shell, (self.s.position + by).clamp(0.0, self.s.duration));
+                    let t = (self.s.position + by).clamp(0.0, self.s.duration);
+                    seek(shell, t);
+                    release(shell, t);
                     shell.capture_event();
                 }
             }

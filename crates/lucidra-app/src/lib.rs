@@ -7,6 +7,7 @@ pub mod i18n;
 pub mod player;
 pub mod route;
 pub mod settings_search;
+pub mod video;
 pub mod view;
 pub mod viewer;
 

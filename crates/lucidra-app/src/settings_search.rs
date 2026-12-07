@@ -30,7 +30,8 @@ pub enum Spot {
     Density,
     /// The Sources page's servers, by their order there.
     Server(u8),
-    /// Player › Audio's rows.
+    /// Player › Video's and Audio's rows.
+    Hwdec,
     Gapless,
     ReplayGain,
     Volume,
@@ -41,7 +42,8 @@ impl Spot {
     /// About where the row sits down its page, 0 (top) to 1 (bottom): the scroll to it.
     pub fn at(self) -> f32 {
         match self {
-            Spot::Page | Spot::Mode | Spot::Server(_) | Spot::Gapless => 0.0,
+            Spot::Page | Spot::Mode | Spot::Server(_) | Spot::Hwdec => 0.0,
+            Spot::Gapless => 0.15,
             Spot::ReplayGain => 0.3,
             Spot::Volume => 0.6,
             Spot::Skip => 1.0,
@@ -85,7 +87,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 21] = [
+pub static INDEX: [Entry; 22] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -154,6 +156,13 @@ pub static INDEX: [Entry; 21] = [
         |_| SERVERS[2],
         |s| s.not_connected,
         |s| s.kw_server,
+    ),
+    row(
+        P::Player,
+        Spot::Hwdec,
+        |s| s.hwdec,
+        |s| s.hwdec_d,
+        |s| s.kw_hwdec,
     ),
     row(
         P::Player,
