@@ -14,8 +14,9 @@ use lucidra_platform::instance::{self, Claim, Endpoint, Item};
 fn temp(name: &str) -> PathBuf {
     // /tmp on Unix: macOS's temp_dir (/var/folders/…/T/) makes the socket path longer than
     // sun_path allows, and Endpoint::new then (rightly) turns single instance off.
+    // Canonical on Unix: on macOS /tmp links to /private/tmp, and forwarded paths are canonical.
     let root = if cfg!(unix) {
-        PathBuf::from("/tmp")
+        PathBuf::from("/tmp").canonicalize().unwrap()
     } else {
         std::env::temp_dir()
     };
