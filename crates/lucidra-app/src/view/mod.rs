@@ -488,53 +488,58 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             .collect(),
         ..g
     };
-    sidebar::sidebar(Sidebar {
-        groups: vec![
-            counted_group(
-                group(
-                    Group::Library,
-                    s.g_library,
+    let groups = Group::ALL.map(|g| Some((state.group_x[g.index()], state.now)));
+    sidebar::sidebar_with(
+        Sidebar {
+            groups: vec![
+                counted_group(
+                    group(
+                        Group::Library,
+                        s.g_library,
+                        &[Timeline, Folders, Albums, Favorites],
+                    ),
                     &[Timeline, Folders, Albums, Favorites],
                 ),
-                &[Timeline, Folders, Albums, Favorites],
-            ),
-            smart,
-            counted_group(
-                group(Group::Media, s.g_media, &[Music, Videos]),
-                &[Music, Videos],
-            ),
-            group(
-                Group::Organise,
-                s.g_organise,
-                &[Duplicates, Wallpapers, Storage],
-            ),
-        ],
-        // (sizes come from the library's cached stats; none yet)
-        storage: Some(Meter {
-            label: s.storage_meter,
-            value: s.storage_unknown,
-            share: 0.0,
-        }),
-        trash: item(Trash, now, s),
-        settings: Item {
-            icon: Icon::Settings,
-            label: s.settings,
-            count: None,
-            active: matches!(state.modal, Modal::Settings(_)),
-            quiet: false,
-            on_press: Message::OpenSettings,
-            id: Some("nav-settings"),
-            // (flow 7 §3.11: Settings has no menu)
-            on_menu: None,
+                smart,
+                counted_group(
+                    group(Group::Media, s.g_media, &[Music, Videos]),
+                    &[Music, Videos],
+                ),
+                group(
+                    Group::Organise,
+                    s.g_organise,
+                    &[Duplicates, Wallpapers, Storage],
+                ),
+            ],
+            // (sizes come from the library's cached stats; none yet)
+            storage: Some(Meter {
+                label: s.storage_meter,
+                value: s.storage_unknown,
+                share: 0.0,
+            }),
+            trash: item(Trash, now, s),
+            settings: Item {
+                icon: Icon::Settings,
+                label: s.settings,
+                count: None,
+                active: matches!(state.modal, Modal::Settings(_)),
+                quiet: false,
+                on_press: Message::OpenSettings,
+                id: Some("nav-settings"),
+                // (flow 7 §3.11: Settings has no menu)
+                on_menu: None,
+            },
+            collapsed,
+            toggle_label: match collapsed {
+                false => s.collapse_sidebar,
+                true => s.expand_sidebar,
+            },
+            toggle_keys: "Ctrl+B",
+            on_toggle: Message::ToggleSidebar,
         },
-        collapsed,
-        toggle_label: match collapsed {
-            false => s.collapse_sidebar,
-            true => s.expand_sidebar,
-        },
-        toggle_keys: "Ctrl+B",
-        on_toggle: Message::ToggleSidebar,
-    })
+        Some((state.side, state.now)),
+        &groups,
+    )
 }
 
 /// The content card: the page's title and, until its feature lands, an honest placeholder.
