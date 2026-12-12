@@ -52,7 +52,7 @@ or frame strip from the owner's PC for the zoom and the slideshow (manual test s
 | AC-MR-5 slideshow | **skipped: there is no slideshow** (the Viewer's slideshow button is a dimmed placeholder). `CROSSFADE` stays a token. Nothing built. |
 | AC-MR-6 thumbnails | done: `Library::fresh`, `view/library.rs::tile`; test `ac_mr_6_*`, goldens `library-motion-thumb-{first,last}-*` |
 | AC-MR-7 rules | done: reduced motion and CPU renderer tests per animation; motion.md §5 extended; no new timers at rest |
-| AC-MR-8 performance | numbers in `docs/perf.md`; zero allocation per frame asserted by `tests/motion_rest_perf.rs`. A real-GPU scroll is for the owner's PC. |
+| AC-MR-8 performance | numbers in `docs/perf.md`; zero allocation per frame asserted for the animation math (fader, glide, thumbnail fade) by `tests/motion_rest_perf.rs`; the app's `update` and a faded `view()` do allocate (perf.md, B8). A real-GPU scroll is for the owner's PC. |
 
 ## Differences from `docs/design/motion.md` (for the owner to approve)
 
@@ -66,7 +66,8 @@ or frame strip from the owner's PC for the zoom and the slideshow (manual test s
 4. **Zoom**: the glide interpolates the zoom linearly (not in log space) so the anchor point stays
    exactly under the pointer all the way; the menu's Fit / Fill / 100 % choices and the number keys are
    direct (the spec names wheel, +/−, double-click). A trackpad's continuous zoom and a drag stay direct;
-   a drag mid-glide starts from what is drawn.
+   a drag mid-glide starts from what is drawn; a resize or scale change mid-glide leaves a set zoom
+   where it is drawn and re-fits Fit / Fill to the new stage; a non-finite wheel delta is ignored.
 5. **Thumbnails**: "already cached" means read back from the disk cache (the tile appears at once);
    a thumbnail made just now (or an EXIF preview) fades in, including on the first screen of a fresh
    library. Tiles already in memory when scrolled back to never fade. Marked `ponytail:` in

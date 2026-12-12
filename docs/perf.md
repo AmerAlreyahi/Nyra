@@ -578,8 +578,8 @@ Method: `cargo test --release -p lucidra-app --test library_perf ac_mr_8 -- --ig
 |---|---|---|---|
 | Timeline view build while scrolling, p50 / p99 | 0.077 / 0.269 ms | 0.077 / 0.247 ms | one frame, 16 ms |
 | Thumbnail fade clock's step (`Library::tick`), p50 / p99 / max | n/a (no fades) | 0.019 / 0.073 / 0.211 ms | |
-| Heap allocations in 1,000 frames of a dialog fade (tick + looks) | | **0** | 0 (AC-MR-8) |
-| Heap allocations in 1,000 frames of a zoom glide (pose + rect) | | **0** | 0 (AC-MR-8) |
+| Heap allocations in 1,000 frames of a dialog fade (the fader's tick + looks; not `update` / `view`) | | **0** | 0 (AC-MR-8) |
+| Heap allocations in 1,000 frames of a zoom glide (pose + rect) and of the thumbnail fade (tick + alpha of 50 tiles) | | **0** and **0** | 0 (AC-MR-8) |
 | Frame clock after everything settles | | not subscribed: `Fades::moving`, `Viewer::gliding`, `Library::fading` are all false (tests `ac_mr_*`) | idle CPU 0 % |
 
 - The faders, the zoom glide and the thumbnail fade are pure arithmetic on a stored start time (no
@@ -587,3 +587,9 @@ Method: `cargo test --release -p lucidra-app --test library_perf ac_mr_8 -- --ig
   plain tile and the picture at its opacity) for 120 ms; a tile at rest draws exactly as before.
 - Not measured here: a real GPU's frame time while a 100k grid scrolls with fades, and idle CPU of the
   running app on Windows (no display or GPU on this machine). Manual test script in the spec.
+- **Scope of "zero allocation" (breaker B8):** it holds for the animation arithmetic only (fader tick and
+  looks, glide pose, thumbnail tick and alpha). Through the app a frame still allocates: `update` of a
+  frame message 3 (viewer / fades) to 7 (library) times (iced's update wrapper, pre-existing), and
+  `view()` of Settings mid-fade 2602 against 2064 allocations at rest (+26 %: the fade scope's wrapper
+  elements and faded theme lookups). Not a hitch at the measured sizes (Settings `view()` 127 µs mid-fade
+  vs 128 µs at rest), but not zero.
