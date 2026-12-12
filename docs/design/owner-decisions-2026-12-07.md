@@ -99,4 +99,5 @@ and the context-menu design (`docs/design/flows/context-menus.md`).
 | GPU budgets (cold start ≤ 300 ms, idle RAM ≤ 80 MB) vs measured DX12 514 ms / 120 MB | **Move the budgets** for the GPU renderer: cold start ≤ 520 ms, idle RAM ≤ 125 MB (PLAN.md §2). No iced_wgpu fork. |
 | Glass style names | **Keep Tinted · Liquid · Smoked** (AR ملوّن · سائل · مدخّن). |
 | Midnight OLED muted text | **Keep 56 %** (4.66:1 on black, passes AA). |
+| Liquid glass full-resolution mode | **Dropped** (option B): measured no visible gain on real photos (0 of 5.2 M pixels on sunset/mountains), cost +4 MB and 1.2× frame time during video. Liquid keeps its spike material at the normal half-size path. |
 | Midnight OLED default glass | **Smoked** (stays near-black; Tinted's navy face is not used on Midnight by default). |
