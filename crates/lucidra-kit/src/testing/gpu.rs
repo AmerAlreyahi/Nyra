@@ -78,8 +78,21 @@ pub fn frame_kept<'a, M: 'a>(
     theme: ThemeId,
     direction: Direction,
 ) -> (u32, u32, Vec<u8>, Duration) {
+    frame_in(r, kept, view, logical, scale, theme.theme(), direction)
+}
+
+/// [`frame_kept`] in any kit theme (Midnight is not one of the two `ThemeId`s).
+pub fn frame_in<'a, M: 'a>(
+    r: &mut iced::Renderer,
+    kept: &mut Kept,
+    view: impl FnOnce() -> Element<'a, M>,
+    logical: Size,
+    scale: f32,
+    theme: &'static themes::Theme,
+    direction: Direction,
+) -> (u32, u32, Vec<u8>, Duration) {
     let before = themes::base();
-    themes::set(theme.theme());
+    themes::set(theme);
     let _dir = dir::scope(direction.is_rtl());
     let (w, h) = (
         (logical.width * scale).round() as u32,

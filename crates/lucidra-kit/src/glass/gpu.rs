@@ -508,6 +508,15 @@ impl shader::Pipeline for Pipeline {
         STATS.pipelines.fetch_add(1, Ordering::Relaxed);
         p
     }
+
+    /// Called by iced at the end of every frame, glass or not: leaving Liquid frees its
+    /// full-size textures now (the content texture and the window-sized photo), not at a next
+    /// glass frame that may never come (Reduce transparency, a page without glass).
+    fn trim(&mut self) {
+        if self.full_res && !super::full_res() {
+            self.release_full();
+        }
+    }
 }
 
 impl Pipeline {
@@ -631,9 +640,9 @@ impl Pipeline {
         self.supported
     }
 
-    /// Textures for a `size` px target (on a resize or a change of `full_res`: every cached
-    /// region goes, and the old content texture is freed: Liquid's full-size one lives only
-    /// while Liquid is chosen).
+    /// Textures for a `size` px target. A resize makes them all again; a change of `full_res`
+    /// only the content texture (Liquid's is full-size, the others' half; the blur pyramid is
+    /// the same). Every cached region goes either way.
     fn ensure_size(&mut self, device: &wgpu::Device, size: (u32, u32), full_res: bool) {
         if self.screen == size && self.full_res == full_res && self.content.is_some() {
             return;
@@ -659,12 +668,27 @@ impl Pipeline {
             .content_bytes
             .store(u64::from(w) * u64::from(h) * 4, Ordering::Relaxed);
         self.content = Some((texture, view));
-        self.pyramid = Some(Pyramid::new(device, &self.down, &self.sampler, size));
+        if self.screen != size || self.pyramid.is_none() {
+            self.pyramid = Some(Pyramid::new(device, &self.down, &self.sampler, size));
+        }
         self.screen = size;
         self.full_res = full_res;
         self.composed = None;
         self.valid.clear();
         self.glass_bind = None;
+    }
+
+    /// Leaving Liquid with no glass frame to make the change: frees its content texture and its
+    /// window-sized photo (the next glass frame makes the half-size ones); the pyramid stays.
+    fn release_full(&mut self) {
+        self.content = None;
+        self.first_bind = None;
+        self.image = None;
+        self.full_res = false;
+        self.composed = None;
+        self.valid.clear();
+        self.glass_bind = None;
+        STATS.content_bytes.store(0, Ordering::Relaxed);
     }
 
     /// The photo's backdrop copy on the GPU (uploaded once per handle); its id.

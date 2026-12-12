@@ -24,7 +24,7 @@ pub use material::Style;
 pub use snapshot::{SNAPSHOT_MAX, frosted, frosting, snapshot};
 
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 
 use super::themes;
 
@@ -229,6 +229,37 @@ pub fn set_style(style: Style) {
     STYLE.store(style as u8, Ordering::Relaxed);
 }
 
+/// Whether the glass composes at the window's resolution now: Liquid is chosen. What the media
+/// stage's backdrop and the pipeline's textures follow.
+pub fn full_res() -> bool {
+    style().full_res() && !HALF_ONLY.load(Ordering::Relaxed)
+}
+
+/// Test hook (`force_keep_rim`'s precedent): the full-resolution path off, to compare Liquid's
+/// frame with the same look at half size.
+static HALF_ONLY: AtomicBool = AtomicBool::new(false);
+
+#[doc(hidden)]
+pub fn force_half_res(on: bool) {
+    HALF_ONLY.store(on, Ordering::Relaxed);
+}
+
+/// Test hook (as `force_half_res`): the material's saturation, whatever the style says
+/// (`u32::MAX`: none).
+static FORCE_SAT: AtomicU32 = AtomicU32::new(u32::MAX);
+
+#[doc(hidden)]
+pub fn force_sat(sat: Option<f32>) {
+    FORCE_SAT.store(sat.map_or(u32::MAX, f32::to_bits), Ordering::Relaxed);
+}
+
+fn test_sat() -> Option<f32> {
+    match FORCE_SAT.load(Ordering::Relaxed) {
+        u32::MAX => None,
+        bits => Some(f32::from_bits(bits)),
+    }
+}
+
 pub fn style() -> Style {
     match STYLE.load(Ordering::Relaxed) {
         1 => Style::Liquid,
@@ -329,7 +360,10 @@ pub fn draw(
     let radius = radius * shift.scale;
     let epoch = EPOCH.load(Ordering::Relaxed);
     let look = self::style();
-    let material = look.material(themes::c().accent, dark);
+    let mut material = look.material(themes::c().accent, dark);
+    if let Some(sat) = test_sat() {
+        material.sat = sat;
+    }
     // (2 px round it: the glass's darkened outer hairline sits just outside its shape)
     let room = bounds.expand(2.0);
     // iced hands a primitive to the renderer through its shader widget only: draw one, once
@@ -340,7 +374,7 @@ pub fn draw(
         dark,
         alpha,
         backdrop,
-        (material, look.full_res()),
+        (material, full_res()),
     )))));
     let tree = Tree {
         tag: tree::Tag::of::<()>(),
