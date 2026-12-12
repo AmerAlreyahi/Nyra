@@ -1097,7 +1097,10 @@ impl State {
         // music opened (or dropped) is the current media again after ×
         let opens = matches!(
             msg,
-            player::Msg::Open(..) | player::Msg::Found(..) | player::Msg::DropDone
+            player::Msg::Open(..)
+                | player::Msg::PlayList(..)
+                | player::Msg::Found(..)
+                | player::Msg::DropDone
         );
         let (task, fx) = self.player.update(msg, &mut self.settings.player);
         if opens && !self.player.queue.is_empty() && self.settings.player.stopped {
@@ -1197,8 +1200,16 @@ impl State {
                 self.viewer.open_list(files, at, size).map(Message::Viewer)
             }
             Some(library::Open::Video(path)) => self.open_video(path),
-            // (through `open_paths`: a film closes first, one media at a time, AC-FP-1)
-            Some(library::Open::Music(paths)) => self.open_paths(paths, true, false),
+            // (a film closes first, one media at a time, AC-FP-1; the list replaces the queue,
+            // AC-UXF-6)
+            Some(library::Open::Music(paths)) => {
+                let mut tasks = Vec::new();
+                if self.video.shown {
+                    tasks.push(self.video_msg(video::Msg::Close));
+                }
+                tasks.push(self.player_msg(player::Msg::PlayList(paths)));
+                Task::batch(tasks)
+            }
             None => Task::none(),
         };
         Task::batch([task, open])

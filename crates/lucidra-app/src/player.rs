@@ -170,6 +170,9 @@ pub enum Msg {
     OpenFolder,
     /// Files and folders to queue (from the dialog or a drop); `play`: start at the first.
     Open(Vec<PathBuf>, bool),
+    /// A song picked from a list (the library): the queue becomes that list and plays from its
+    /// first (AC-UXF-6), instead of the list being appended to what is queued.
+    PlayList(Vec<PathBuf>),
     /// A file dropped on the window (one event per file).
     Dropped(PathBuf),
     /// The drop burst is over: its files are opened together.
@@ -580,6 +583,13 @@ impl Player {
                 return Task::perform(blocking(move || find_audio(&paths)), move |found| {
                     Msg::Found(found.unwrap_or_default(), play)
                 });
+            }
+            Msg::PlayList(paths) => {
+                if paths.is_empty() {
+                    return Task::none();
+                }
+                self.queue.clear();
+                return self.step(Msg::Found(paths, true), p, fx);
             }
             Msg::Dropped(path) => {
                 // one OS event per file: the burst is gathered, then opened as one, in name
@@ -1862,6 +1872,28 @@ pub(crate) mod tests {
             "not asked again: {:?}",
             pl.art_asked
         );
+    }
+
+    /// AC-UXF-6: a song picked from a list replaces the queue with that list, from that song;
+    /// picking again does not append a second copy.
+    #[test]
+    fn ac_uxf_6_a_picked_list_replaces_the_queue() {
+        let (mut pl, _fake, mut p) = player(0);
+        let list = |from: usize| -> Vec<PathBuf> {
+            (from..5).map(|i| format!("/m/{i}.mp3").into()).collect()
+        };
+        let _ = pl.update(Msg::Found(vec!["/m/old.mp3".into()], false), &mut p);
+        let _ = pl.update(Msg::PlayList(list(2)), &mut p);
+        assert_eq!(pl.queue.len(), 3, "old.mp3 is gone, the list is the queue");
+        assert_eq!(pl.queue.get(0).unwrap().path, PathBuf::from("/m/2.mp3"));
+        assert_eq!(pl.queue.current(), Some(0), "it plays from the picked song");
+        let _ = pl.update(Msg::PlayList(list(2)), &mut p);
+        assert_eq!(pl.queue.len(), 3, "the same pick twice is not six songs");
+        let _ = pl.update(Msg::PlayList(list(4)), &mut p);
+        assert_eq!(pl.queue.len(), 1);
+        // an empty pick leaves the queue alone
+        let _ = pl.update(Msg::PlayList(Vec::new()), &mut p);
+        assert_eq!(pl.queue.len(), 1);
     }
 
     /// Review perf 12/13: 10,000 queued files cost the UI thread little — the tag batches are
