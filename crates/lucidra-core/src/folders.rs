@@ -264,7 +264,7 @@ mod tests {
         let ticks: Vec<_> = got.iter().map(|f| f.ticked).collect();
         // (on macOS the scratch folder is under /private/var, a system folder: "elsewhere" is
         // then not offered at all; where it is offered, it starts unticked)
-        assert_eq!(ticks[0], true);
+        assert!(ticks[0]);
         assert!(ticks[1..].iter().all(|t| !t), "{ticks:?}");
         if cfg!(not(target_os = "macos")) {
             assert_eq!(ticks.len(), 2);
