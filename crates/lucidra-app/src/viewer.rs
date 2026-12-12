@@ -774,6 +774,8 @@ impl Viewer {
             Msg::Info => {
                 settings.info = !settings.info;
                 fx.save = true;
+                // (the panel is chrome: asking for it leaves zen, never both at once)
+                self.zen = false;
                 self.chrome = true;
             }
             Msg::CloseInfo => {
@@ -1721,6 +1723,21 @@ mod tests {
         send(&mut v, Msg::Key(Key::Actual), false);
         let _ = v.update(Msg::Go(Go::Next), &mut s, false);
         assert_eq!(v.view.mode, zoom::Mode::Scale(1.0), "locked: kept");
+    }
+
+    /// AC-UXF-1 (break B11): Zen, then Info: the panel shows, so zen is over; the two are never
+    /// both on.
+    #[test]
+    fn ac_uxf_1_info_in_zen_leaves_zen() {
+        let _one = serial();
+        let (mut v, mut s) = live(3);
+        let _ = v.update(Msg::Zen, &mut s, false);
+        assert!(v.zen && !v.chrome);
+        let _ = v.update(Msg::Info, &mut s, false);
+        assert!(
+            s.info && v.chrome && !v.zen,
+            "the panel is shown, zen is off"
+        );
     }
 
     /// AC-UXF-4 (break B7): a turn keeps a locked zoom, as a step does.
