@@ -33,7 +33,7 @@ pub use appear::Appear;
 pub use crossfade::Crossfade;
 pub use expand::Expand;
 pub use glide::{Glide, Morph};
-pub use reactive::{Look, Reactive, Track, lift, press};
+pub use reactive::{Look, Reactive, Track, button, lift, press};
 pub use stagger::Stagger;
 pub use switch::Switch;
 

@@ -44,6 +44,13 @@ impl<T: Clone + PartialEq> Crossfade<T> {
         &self.cur
     }
 
+    /// Drops the old content once it has left (call on a frame; optional, it only frees memory).
+    pub fn prune(&mut self, now: Instant) {
+        if !self.k.moving(now) {
+            self.prev = None;
+        }
+    }
+
     /// The element at `now`: the new content in a `Fill` stack above the old one (an empty
     /// `Space` at rest); the shape of the tree never changes (see `Switch::view`).
     pub fn view<'a, M: 'a>(
@@ -93,6 +100,20 @@ mod tests {
         assert!(x.show("b", t0) && x.value() == &"b");
         assert!(x.moving(t0 + Duration::from_millis(100)));
         assert!(!x.moving(t0 + motion::CROSSFADE));
+    }
+
+    /// AC-ML-1 (review, low): the old content is dropped once it has left.
+    #[test]
+    fn ac_ml_1_crossfade_prunes_the_old_content() {
+        fade::set_cpu(false);
+        motion::set_reduced(false);
+        let t0 = Instant::now();
+        let mut x = Crossfade::new("a", t0);
+        x.show("b", t0);
+        x.prune(t0 + Duration::from_millis(100));
+        assert!(x.prev.is_some(), "still leaving");
+        x.prune(t0 + motion::CROSSFADE);
+        assert!(x.prev.is_none(), "gone");
     }
 
     /// AC-ML-1 (review 3): focus and scroll offset survive the start and the end of a crossfade.

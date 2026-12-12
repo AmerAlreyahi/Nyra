@@ -86,6 +86,8 @@ pub const THUMB_IN: Duration = Duration::from_millis(160);
 /// Media chrome appearing and hiding after its idle time (+ `CHROME_SHIFT` px slide of the bars).
 pub const CHROME_IN: Duration = Duration::from_millis(180);
 pub const CHROME_OUT: Duration = Duration::from_millis(220);
+// ponytail: the media chrome only fades (one faded layer); the 8 px slide of the bars is a token
+// (`CHROME_ENTER`) nobody applies yet; apply it when the chrome is rebuilt as top and bottom bars.
 pub const CHROME_SHIFT: f32 = 8.0;
 /// A zoom step (wheel, +/-, double-click, menu choices) glides.
 pub const ZOOM: Duration = Duration::from_millis(240);

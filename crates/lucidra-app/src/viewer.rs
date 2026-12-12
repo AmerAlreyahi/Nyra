@@ -392,6 +392,8 @@ impl Viewer {
         let (stage, sf) = (self.viewport, self.scale);
         let now = Instant::now();
         let from = self.shown_view().pose(image, stage, sf);
+        // ponytail: a step during a glide restarts from the drawn position only (the speed is
+        // not carried over: `Glide` has one spring per step); carry it when a held key feels stepped.
         // (a step of the ladder is taken from the target: quick wheel notches add up)
         change(&mut self.view, image, stage, sf);
         let to = self.view.pose(image, stage, sf);
