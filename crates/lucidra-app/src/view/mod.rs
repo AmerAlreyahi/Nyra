@@ -13,7 +13,7 @@ pub mod library;
 mod music;
 mod photo;
 mod player;
-mod settings;
+pub mod settings;
 mod shortcuts;
 mod song;
 pub(crate) mod surface;

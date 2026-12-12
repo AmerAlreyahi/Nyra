@@ -449,6 +449,11 @@ impl State {
         )
     }
 
+    /// The glass look in use: the user's choice, else the theme's own (Midnight: Smoked).
+    pub fn glass_style(&self) -> GlassStyle {
+        self.settings.appearance.glass_style(self.theme().id)
+    }
+
     pub fn route(&self) -> Route {
         self.history.now()
     }
@@ -466,7 +471,7 @@ impl State {
     /// them while it builds and draws).
     pub fn apply(&self) {
         lucidra_kit::glass::set_enabled(!self.settings.appearance.reduce_transparency);
-        lucidra_kit::glass::set_style(match self.settings.appearance.glass {
+        lucidra_kit::glass::set_style(match self.glass_style() {
             GlassStyle::Tinted => lucidra_kit::glass::Style::Tinted,
             GlassStyle::Liquid => lucidra_kit::glass::Style::Liquid,
             GlassStyle::Smoked => lucidra_kit::glass::Style::Smoked,
@@ -1430,7 +1435,7 @@ impl State {
                 self.remember();
             }
             Message::Glass(style) => {
-                self.settings.appearance.glass = style;
+                self.settings.appearance.glass = Some(style);
                 self.apply();
                 self.remember();
             }
@@ -2486,15 +2491,37 @@ mod tests {
     #[test]
     fn ac_gs_1_choosing_a_glass_style_is_kept() {
         let mut s = State::new(Settings::default());
-        assert_eq!(
-            s.settings.appearance.glass,
-            GlassStyle::Tinted,
-            "the default"
-        );
+        assert_eq!(s.settings.appearance.glass, None, "never chosen");
+        assert_eq!(s.glass_style(), GlassStyle::Tinted, "the default");
         for choice in [GlassStyle::Liquid, GlassStyle::Smoked, GlassStyle::Tinted] {
             let _ = s.update(Message::Glass(choice));
-            assert_eq!(s.settings.appearance.glass, choice);
+            assert_eq!(s.settings.appearance.glass, Some(choice));
+            assert_eq!(s.glass_style(), choice);
         }
+    }
+
+    /// AC-GS-9: Midnight with no choice made renders Smoked (what `apply` hands the kit and the
+    /// Settings control shows); a choice wins on every theme.
+    #[test]
+    fn ac_gs_9_midnight_is_smoked_until_a_style_is_chosen() {
+        let mut s = State::new(Settings::default());
+        s.settings.appearance.mode = ThemeMode::Dark;
+        s.settings.appearance.dark_theme = "midnight".into();
+        assert_eq!(s.theme().id, "midnight");
+        assert_eq!(s.glass_style(), GlassStyle::Smoked);
+        let _ = s.update(Message::Glass(GlassStyle::Tinted));
+        assert_eq!(
+            s.glass_style(),
+            GlassStyle::Tinted,
+            "a choice wins on Midnight"
+        );
+        s.settings.appearance.glass = None;
+        s.settings.appearance.dark_theme = "sapphire".into();
+        assert_eq!(
+            s.glass_style(),
+            GlassStyle::Tinted,
+            "other themes stay Tinted"
+        );
     }
 
     #[test]
