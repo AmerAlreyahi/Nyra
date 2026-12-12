@@ -2058,6 +2058,12 @@ impl State {
                 lucidra_kit::motion::frames().map(|t| Message::Viewer(viewer::Msg::Frame(t))),
             );
         }
+        // (a thumbnail fading in: the frame clock only while one does)
+        if self.library.fading() {
+            subs.push(
+                lucidra_kit::motion::frames().map(|t| Message::Library(library::Msg::Frame(t))),
+            );
+        }
         if self.current.moving() {
             subs.push(
                 lucidra_kit::motion::frames().map(|t| Message::Current(current::Msg::Frame(t))),
