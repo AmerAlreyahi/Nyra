@@ -505,7 +505,11 @@ mod tests {
         assert!(f.moving() && f.hero.alpha() < 1.0, "it grows in");
         f.tick(ms(60));
         let mid = f.hero.shift(motion::HERO_ENTER, Point::ORIGIN);
-        assert!(mid.scale > motion::HERO_ENTER.scale && mid.scale < 1.0, "{}", mid.scale);
+        assert!(
+            mid.scale > motion::HERO_ENTER.scale && mid.scale < 1.0,
+            "{}",
+            mid.scale
+        );
         f.tick(ms(900));
         assert!(!f.moving());
         assert_eq!(f.hero.shift(motion::HERO_ENTER, Point::ORIGIN).scale, 1.0);
@@ -536,7 +540,8 @@ mod tests {
             ..off()
         };
         f.follow(closed, shown, None, t0);
-        assert!(!f.moving());
+        // (the chrome is at once; the page itself grows in: HERO)
+        assert!(!f.viewer.moving() && f.hero.moving());
         assert_eq!(Fades::alpha(&f.viewer, true), 1.0);
         // a Fades at rest says 1 for what is on, whatever it was made with
         let rest = Fades::new(off(), t0);

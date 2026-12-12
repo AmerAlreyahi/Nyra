@@ -259,11 +259,7 @@ impl Current {
 
     /// The widget was let go at `from` px off its new place: it glides there (`DOCK`).
     pub fn dock_from(&mut self, from: f32, now: Instant) {
-        self.dock = lucidra_kit::anim::Glide::with(
-            [from],
-            motion::Move::spring(motion::DOCK),
-            now,
-        );
+        self.dock = lucidra_kit::anim::Glide::with([from], motion::Move::spring(motion::DOCK), now);
         self.dock.set([0.0], now);
     }
 
