@@ -58,6 +58,7 @@ fn shift_of((scale, dx, dy): (f32, f32, f32), origin: Option<Point>) -> Shift {
         scale,
         origin: origin.unwrap_or(Point::ORIGIN),
         centre: false,
+        clip: false,
     };
     match origin {
         Some(_) => shift,
