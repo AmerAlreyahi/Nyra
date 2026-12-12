@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use iced::futures::channel::mpsc;
 use iced::futures::{Stream, StreamExt};
@@ -132,6 +133,8 @@ impl Ordered {
 pub enum Msg {
     /// From the library's threads (events, thumbnails, the cache's size).
     In(Inbox),
+    /// A frame of the thumbnails' fade clock (only while one fades in).
+    Frame(Instant),
     /// The Timeline / folder grid scrolled or was laid out: offset, viewport height and width.
     Scrolled(Which, f32, f32, f32),
     Filter(Filter),
@@ -343,6 +346,10 @@ pub struct Library {
     pub folder: Option<u32>,
     pub open_dirs: HashSet<u32>,
     pub thumbs: Thumbs,
+    /// Thumbnails fading in (`motion::THUMB_IN`, AC-MR-6): when each arrived, and the last frame's
+    /// time. Empty at rest: the frame clock is wanted only while it is not.
+    fresh: HashMap<Id, Instant>,
+    fade_now: Instant,
     pending: HashMap<Id, Ticket>,
     pool: Option<Pool>,
     cache: Option<PathBuf>,
@@ -384,6 +391,8 @@ impl Default for Library {
             folder: None,
             open_dirs: HashSet::new(),
             thumbs: Thumbs::new(THUMB_BUDGET),
+            fresh: HashMap::new(),
+            fade_now: Instant::now(),
             pending: HashMap::new(),
             pool: None,
             cache: None,
@@ -628,6 +637,12 @@ impl Library {
             .is_some_and(|r| self.states.get(&r.id) == Some(&RootState::Offline))
     }
 
+    /// How many commands were sent (the app's unit tests).
+    #[cfg(test)]
+    pub(crate) fn sent_count(&self) -> usize {
+        self.sent.borrow().len()
+    }
+
     pub fn send(&self, cmd: Cmd) {
         #[cfg(test)]
         self.sent.borrow_mut().push(cmd.clone());
@@ -645,6 +660,10 @@ impl Library {
             }
             Msg::In(Inbox::Thumb(id, rgba, final_, wrote)) => {
                 self.thumb(id, rgba, final_, wrote, settings.cache_bytes());
+                Task::none()
+            }
+            Msg::Frame(now) => {
+                self.tick(now);
                 Task::none()
             }
             Msg::In(Inbox::CacheUsed(n)) => {
@@ -888,6 +907,35 @@ impl Library {
         }
     }
 
+    /// A frame of the fade clock: the finished ones leave the list.
+    pub fn tick(&mut self, now: Instant) {
+        self.fade_now = now;
+        self.fresh.retain(|_, start| {
+            lucidra_kit::motion::done(*start, now, lucidra_kit::motion::THUMB_IN) < 1.0
+        });
+    }
+
+    /// Goldens: every fade now began at `at` (so a frame `ms` later is the same on every run).
+    #[doc(hidden)]
+    pub fn retime_fades(&mut self, at: Instant) {
+        self.fade_now = at;
+        self.fresh.values_mut().for_each(|start| *start = at);
+    }
+
+    /// Some thumbnail is fading in (the frame clock is wanted).
+    pub fn fading(&self) -> bool {
+        !self.fresh.is_empty()
+    }
+
+    /// `id`'s thumbnail opacity (0..1, `Soft`): 1 unless it arrived a moment ago.
+    pub fn thumb_alpha(&self, id: &Id) -> f32 {
+        use lucidra_kit::motion::{Curve, THUMB_IN, progress};
+        match self.fresh.get(id) {
+            Some(start) => progress(*start, self.fade_now, THUMB_IN, Curve::Soft),
+            None => 1.0,
+        }
+    }
+
     fn thumb(&mut self, id: Id, rgba: Option<Arc<Rgba>>, final_: bool, wrote: u64, cap: u64) {
         if final_ {
             self.pending.remove(&id);
@@ -918,6 +966,22 @@ impl Library {
             }
             None => (Thumb::None, 64),
         };
+        // AC-MR-6: a picture that turns up on a tile that had none fades in, if it was made just
+        // now (a preview, or written to the cache: `wrote`); one read back from the disk cache
+        // appears at once (it was "already cached"), and so does a final one after its preview.
+        // ponytail: "cached" is the disk cache's, not "already in view at first paint"; track
+        // the first frame's tiles if a freshly started grid should not fade its first screen.
+        let first = matches!(entry.0, Thumb::Picture { .. })
+            && !matches!(self.thumbs.peek(&id), Some(Thumb::Picture { .. }));
+        if first
+            && (wrote > 0 || !final_)
+            && !lucidra_kit::motion::reduced()
+            && !lucidra_kit::fade::cpu()
+        {
+            let now = Instant::now();
+            self.fade_now = now;
+            self.fresh.insert(id, now);
+        }
         self.thumbs.insert(id, entry.0, entry.1);
         self.written += wrote;
         if self.written >= TRIM_EVERY {
@@ -1602,5 +1666,66 @@ mod tests {
         // the list moved under the click (a reload): the song is found by its id
         let (_, fx) = l.update(Msg::PlaySong(0, id2), &mut set);
         assert!(matches!(fx.open, Some(Open::Music(ref p)) if p.len() == 2));
+    }
+
+    use std::time::Duration;
+
+    fn one_px() -> Option<Arc<Rgba>> {
+        Some(Arc::new(Rgba {
+            width: 4,
+            height: 4,
+            pixels: vec![200; 4 * 4 * 4],
+        }))
+    }
+
+    /// AC-MR-6: a thumbnail that arrives (made just now: written to the cache, or an EXIF
+    /// preview) fades in over `THUMB_IN` (120 ms, `Soft`, opacity only); one read back from the
+    /// disk cache, a final one after its preview, and a tile scrolled back to appear at once; the
+    /// clock is wanted only while one fades; reduced motion and the CPU renderer: at once.
+    #[test]
+    fn ac_mr_6_new_thumbnails_fade_in_cached_ones_do_not() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut l = Library::default();
+        l.show(catalog(10));
+        let cat = l.catalog.clone().unwrap();
+        let id = |i: usize| cat.items[i].id;
+        assert!(!l.fading() && l.thumb_alpha(&id(0)) == 1.0);
+        // made now (wrote > 0): fades; read from the cache (wrote 0): not
+        l.thumb(id(0), one_px(), true, 900, u64::MAX);
+        l.thumb(id(1), one_px(), true, 0, u64::MAX);
+        assert!(l.fading());
+        assert!(l.thumb_alpha(&id(0)) < 0.05, "starts clear");
+        assert_eq!(l.thumb_alpha(&id(1)), 1.0, "already cached: at once");
+        let t0 = Instant::now();
+        l.tick(t0 + Duration::from_millis(60));
+        let mid = l.thumb_alpha(&id(0));
+        assert!(mid > 0.2 && mid < 1.0, "{mid}");
+        l.tick(t0 + Duration::from_millis(125));
+        assert!(
+            !l.fading() && l.thumb_alpha(&id(0)) == 1.0,
+            "settled: the clock stops"
+        );
+        // scrolling back to a tile already in memory: no fade (it is not new)
+        l.thumb(id(0), one_px(), true, 900, u64::MAX);
+        assert!(!l.fading());
+        // a preview fades in, its final picture then replaces it without starting over
+        l.thumb(id(2), one_px(), false, 0, u64::MAX);
+        assert!(l.fading());
+        l.thumb(id(2), one_px(), true, 900, u64::MAX);
+        assert_eq!(l.fresh.len(), 1);
+        // no picture (a video without a frame): nothing to fade
+        l.tick(Instant::now() + Duration::from_secs(1));
+        l.thumb(id(3), None, true, 0, u64::MAX);
+        assert!(!l.fading());
+        // reduced motion, then the CPU renderer: at once
+        lucidra_kit::motion::set_reduced(true);
+        l.thumb(id(4), one_px(), true, 900, u64::MAX);
+        assert!(!l.fading());
+        lucidra_kit::motion::set_reduced(false);
+        lucidra_kit::fade::set_cpu(true);
+        l.thumb(id(5), one_px(), true, 900, u64::MAX);
+        assert!(!l.fading());
     }
 }

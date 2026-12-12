@@ -525,3 +525,45 @@ fn review_ctx_actual_size_dims_when_the_fitted_photo_is_at_100() {
     assert_eq!(m.rows[0].action, Action::ActualSize);
     assert!(!m.rows[0].enabled);
 }
+
+/// Review (motion-rest): mid zoom glide the minimap and the scrims follow the picture as drawn,
+/// not the target: a view whose target is panned elsewhere but whose drawn frame is at a pan
+/// looks exactly like a view at that pan (the minimap's mark in the same place).
+#[test]
+fn review_the_minimap_follows_the_drawn_view_during_a_glide() {
+    if !testing::goldens_comparable() {
+        return;
+    }
+    let draw = |mid_glide: bool| {
+        let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+        let (w, h) = (6000, 4000);
+        let px = rgba(Scene::CityNight, w, h, 5);
+        let (files, index) = folder_of(8, 2, "IMG_0007.DNG");
+        s.viewer
+            .show_decoded(files, index, header(w, h, Format::Jpeg), (w, h, px), None);
+        let at_100 = View {
+            mode: Mode::Scale(1.0),
+            pan: Vector::new(300.0, -200.0),
+        };
+        match mid_glide {
+            // (the target is the same zoom, panned elsewhere: the drawn frame is mid-way)
+            true => {
+                s.viewer.view = View {
+                    pan: Vector::ZERO,
+                    ..at_100
+                };
+                s.viewer.drawn = Some(at_100);
+            }
+            false => s.viewer.view = at_100,
+        }
+        testing::render_rgba(
+            || lucidra_app::view::view(&s),
+            SIZE,
+            1.0,
+            ThemeId::Sapphire,
+            Direction::Ltr,
+        )
+        .2
+    };
+    assert!(draw(true) == draw(false), "the minimap lagged the picture");
+}

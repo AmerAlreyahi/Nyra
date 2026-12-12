@@ -226,6 +226,8 @@ pub enum Msg {
     /// The pointer is over a floating card (it never hides then).
     Over(bool),
     Beat(Instant),
+    /// A frame of the zoom glide's clock (only while one runs).
+    Frame(Instant),
     /// Back to the library.
     Library,
     ShowInFolder,
@@ -250,6 +252,10 @@ pub struct Viewer {
     images: ByteLru<PathBuf, Slot>,
     turns: HashMap<PathBuf, Turn>,
     pub view: zoom::View,
+    /// A zoom step gliding to `view` (AC-MR-4), and the view as drawn mid-glide; both `None` at
+    /// rest, when `view` is what is drawn.
+    pub glide: Option<zoom::Glide>,
+    pub drawn: Option<zoom::View>,
     /// The stage (logical px) and the display's scale factor.
     pub viewport: Size,
     pub scale: f32,
@@ -278,6 +284,8 @@ impl Default for Viewer {
             images: ByteLru::new(BUDGET),
             turns: HashMap::new(),
             view: zoom::View::default(),
+            glide: None,
+            drawn: None,
             viewport: Size::new(1280.0, 800.0),
             scale: 1.0,
             chrome: true,
@@ -342,6 +350,55 @@ impl Viewer {
         Some(self.view.zoom(image, self.viewport, self.scale))
     }
 
+    /// The view as drawn now: mid-glide, a frame of it; else the view itself.
+    pub fn shown_view(&self) -> zoom::View {
+        self.drawn.unwrap_or(self.view)
+    }
+
+    /// A zoom glide runs (the frame clock is wanted, only then).
+    pub fn gliding(&self) -> bool {
+        self.glide.is_some()
+    }
+
+    /// The glide ends at its target: drawn is the view (a new image, a rotate, a menu choice).
+    fn snap(&mut self) {
+        self.glide = None;
+        self.drawn = None;
+    }
+
+    /// The stage changed under a glide (a resize, a scale change): a set zoom stays where it is
+    /// drawn, so the picture does not jump; Fit and Fill are re-fitted to the new stage.
+    fn stage_changed(&mut self) {
+        match self.view.mode {
+            zoom::Mode::Scale(_) => self.take_over(),
+            _ => self.snap(),
+        }
+    }
+
+    /// The user takes over mid-glide (a drag, a trackpad pinch): the view is what is drawn now,
+    /// nothing jumps.
+    fn take_over(&mut self) {
+        if let Some(drawn) = self.drawn {
+            self.view = drawn;
+        }
+        self.snap();
+    }
+
+    /// A zoom step: `change` moves `view` to its new target; the drawing glides there from
+    /// where it is now over `ZOOM` (a step during a glide turns it from where it is; instant
+    /// with reduced motion and on the CPU renderer).
+    fn glide_step(&mut self, change: impl FnOnce(&mut zoom::View, Size, Size, f32)) {
+        let Some(image) = self.turned() else { return };
+        let (stage, sf) = (self.viewport, self.scale);
+        let now = Instant::now();
+        let from = self.shown_view().pose(image, stage, sf);
+        // (a step of the ladder is taken from the target: quick wheel notches add up)
+        change(&mut self.view, image, stage, sf);
+        let to = self.view.pose(image, stage, sf);
+        self.glide = zoom::Glide::new(from, to, now);
+        self.drawn = self.glide.map(|g| zoom::View::posed(g.at(now)));
+    }
+
     /// The chrome may hide by itself now (spec §9.2).
     pub fn may_hide(&self, info_open: bool) -> bool {
         self.shown
@@ -378,6 +435,7 @@ impl Viewer {
         self.chrome = true;
         self.last_move = Instant::now();
         self.view = zoom::View::default();
+        self.snap();
         self.next_generation += 1;
         self.opened = self.next_generation;
         self.opened
@@ -427,6 +485,7 @@ impl Viewer {
 
     /// Back to the library: every job cancelled, every image let go (idle RAM, AC-VIEW-7).
     pub fn close(&mut self) {
+        self.snap();
         self.shown = false;
         self.menu = false;
         self.zen = false;
@@ -488,14 +547,13 @@ impl Viewer {
             Msg::Key(key) => return self.key(key, settings, rtl, fx),
             Msg::ZoomIn | Msg::ZoomOut => {
                 let up = matches!(msg, Msg::ZoomIn);
-                if let Some(image) = self.turned() {
-                    let centre = Point::new(self.viewport.width / 2.0, self.viewport.height / 2.0);
-                    self.view.step(up, centre, image, self.viewport, self.scale);
-                }
+                let centre = Point::new(self.viewport.width / 2.0, self.viewport.height / 2.0);
+                self.glide_step(|v, image, stage, sf| v.step(up, centre, image, stage, sf));
                 self.menu = false;
                 return self.want();
             }
             Msg::Zoom(mode) => {
+                self.snap();
                 match mode {
                     zoom::Mode::Scale(z) => {
                         if let Some(image) = self.turned() {
@@ -513,36 +571,57 @@ impl Viewer {
             Msg::Menu => self.menu = !self.menu && self.zoom().is_some(),
             Msg::MenuClose => self.menu = false,
             Msg::Wheel { notches, at } => {
-                if let Some(image) = self.turned() {
-                    let z = self.view.zoom(image, self.viewport, self.scale);
-                    let to = match notches.abs() >= 1.0 {
-                        true => zoom::step_from(z, notches > 0.0),
-                        // trackpad: a continuous factor
-                        false => z * 2f32.powf(notches / 2.0),
-                    };
-                    self.view.zoom_to(to, at, image, self.viewport, self.scale);
+                // (a NaN or infinite delta would make the zoom NaN: ignored)
+                if self.turned().is_some()
+                    && notches.is_finite()
+                    && at.x.is_finite()
+                    && at.y.is_finite()
+                {
+                    let notch = notches.abs() >= 1.0;
+                    // a trackpad's continuous zoom stays direct (no easing); a notch glides
+                    if !notch {
+                        self.take_over();
+                    }
+                    self.glide_step(|v, image, stage, sf| {
+                        let z = v.zoom(image, stage, sf);
+                        let to = match notch {
+                            true => zoom::step_from(z, notches > 0.0),
+                            false => z * 2f32.powf(notches / 2.0),
+                        };
+                        v.zoom_to(to, at, image, stage, sf);
+                    });
+                    if !notch {
+                        self.snap();
+                    }
                     return self.want();
                 }
             }
             Msg::Toggle(at) => {
-                if let Some(image) = self.turned() {
-                    self.view.toggle(at, image, self.viewport, self.scale);
+                if self.turned().is_some() {
+                    self.glide_step(|v, image, stage, sf| v.toggle(at, image, stage, sf));
                     return self.want();
                 }
             }
+            Msg::Frame(now) => match self.glide {
+                Some(g) if !g.done(now) => self.drawn = Some(zoom::View::posed(g.at(now))),
+                _ => self.snap(),
+            },
             Msg::Pan(by) => {
+                self.take_over();
                 if let Some(image) = self.turned() {
                     self.view.pan_by(by, image, self.viewport, self.scale);
                 }
             }
             Msg::Viewport(size) => {
                 if size != self.viewport && size.width > 0.0 && size.height > 0.0 {
+                    self.stage_changed();
                     self.viewport = size;
                     return self.want();
                 }
             }
             Msg::Scale(s) => {
                 if s.is_finite() && s > 0.0 && s != self.scale {
+                    self.stage_changed();
                     self.scale = s;
                     return self.want();
                 }
@@ -552,6 +631,7 @@ impl Viewer {
                     let t = self.turns.entry(path).or_default();
                     t.quarters = (t.quarters + if cw { 1 } else { 3 }) % 4;
                     self.view.set(zoom::Mode::Fit);
+                    self.snap();
                 }
             }
             Msg::Flip => {
@@ -715,6 +795,7 @@ impl Viewer {
             m => m,
         };
         self.view.set(mode);
+        self.snap(); // (next / previous is instant)
         self.menu = false;
         self.want()
     }
@@ -1342,6 +1423,7 @@ mod tests {
     use lucidra_media::image::Format;
     use lucidra_media::image::orient::Orientation;
     use lucidra_media::image::testing::solid_jpeg;
+    use std::time::Duration;
 
     /// Tests that start a pool share the one results slot: one at a time.
     fn serial() -> std::sync::MutexGuard<'static, ()> {
@@ -1468,6 +1550,171 @@ mod tests {
             v.escape(&mut s).is_some() && !v.menu,
             "Esc closes the menu first"
         );
+    }
+
+    /// A Viewer on the GPU path with motion on (a glide runs), the 4000 x 3000 photo at 100 %.
+    fn gliding_viewer() -> Viewer {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut v = shown(3, 0);
+        send(&mut v, Msg::Zoom(zoom::Mode::Scale(1.0)), false);
+        assert!(!v.gliding(), "a menu / key choice of a mode is direct");
+        v
+    }
+
+    /// AC-MR-4: a wheel notch, + / - and a double-click glide the image over `ZOOM` (160 ms,
+    /// `Soft`) anchored on the pointer (wheel, double-click) or the centre (keys); the target is
+    /// the view at once (the readout, the next ladder step); the clock is wanted only while it
+    /// glides; a new input mid-glide turns it from where it is (no jump).
+    #[test]
+    fn ac_mr_4_zoom_steps_glide_anchored_and_retarget() {
+        let _one = serial();
+        let mut v = gliding_viewer();
+        let at = Point::new(900.0, 300.0);
+        let (image, stage) = (v.turned().unwrap(), v.viewport);
+        let under = |view: zoom::View, p: Point| {
+            // the image point under `p` (0..1 of its width and height) as `view` draws it
+            let r = view.rect(image, stage, 1.0);
+            ((p.x - r.x) / r.width, (p.y - r.y) / r.height)
+        };
+        let anchor = under(v.view, at);
+        let t0 = Instant::now();
+        send(&mut v, Msg::Wheel { notches: 1.0, at }, false);
+        assert!(v.gliding(), "the frame clock is wanted");
+        assert_eq!(v.zoom(), Some(1.25), "the target is the view at once");
+        let start = v.shown_view().zoom(image, stage, 1.0);
+        assert!(
+            (start - 1.0).abs() < 1e-3,
+            "it starts where it was: {start}"
+        );
+        // mid-glide: between the two, the pointer's image point still under it
+        send(&mut v, Msg::Frame(t0 + Duration::from_millis(60)), false);
+        let mid = v.shown_view();
+        let z = mid.zoom(image, stage, 1.0);
+        assert!(z > 1.0 && z < 1.25, "{z}");
+        let (ax, ay) = (under(mid, at), anchor);
+        assert!(
+            (ax.0 - ay.0).abs() < 2e-3 && (ax.1 - ay.1).abs() < 2e-3,
+            "{ax:?} {ay:?}"
+        );
+        // a second notch mid-glide turns it from where it is, to the next step of the target
+        send(&mut v, Msg::Wheel { notches: 1.0, at }, false);
+        assert_eq!(v.zoom(), Some(1.5));
+        let turned = v.shown_view().zoom(image, stage, 1.0);
+        assert!((turned - z).abs() < 0.05, "no jump: {z} -> {turned}");
+        // it ends on the target and stops the clock
+        send(
+            &mut v,
+            Msg::Frame(Instant::now() + Duration::from_millis(400)),
+            false,
+        );
+        assert!(!v.gliding() && v.drawn.is_none());
+        assert_eq!(v.shown_view(), v.view);
+        // keys glide about the centre; a double-click glides back
+        send(&mut v, Msg::Key(Key::ZoomOut), false);
+        assert!(v.gliding());
+        send(&mut v, Msg::Toggle(at), false);
+        assert!(v.gliding() && v.view.mode == zoom::Mode::Fit);
+        send(
+            &mut v,
+            Msg::Frame(Instant::now() + Duration::from_millis(400)),
+            false,
+        );
+        assert!(!v.gliding());
+    }
+
+    /// AC-MR-4: a trackpad's continuous zoom, a drag-pan, next / previous and a resize stay
+    /// direct (no glide), and a drag mid-glide takes the drawn view over without a jump.
+    #[test]
+    fn ac_mr_4_pinch_drag_and_next_stay_direct() {
+        let _one = serial();
+        let mut v = gliding_viewer();
+        let at = Point::new(640.0, 400.0);
+        send(&mut v, Msg::Wheel { notches: 0.3, at }, false);
+        assert!(!v.gliding(), "a continuous zoom is direct");
+        send(&mut v, Msg::Wheel { notches: 1.0, at }, false);
+        send(
+            &mut v,
+            Msg::Frame(Instant::now() + Duration::from_millis(60)),
+            false,
+        );
+        let drawn = v.shown_view();
+        send(&mut v, Msg::Pan(Vector::new(5.0, 0.0)), false);
+        assert!(!v.gliding());
+        assert!(
+            (v.view.zoom(v.turned().unwrap(), v.viewport, 1.0)
+                - drawn.zoom(v.turned().unwrap(), v.viewport, 1.0))
+            .abs()
+                < 1e-4,
+            "a drag starts from what is drawn"
+        );
+        send(&mut v, Msg::Wheel { notches: 1.0, at }, false);
+        assert!(v.gliding());
+        send(&mut v, Msg::Go(Go::Next), false);
+        assert!(
+            !v.gliding() && v.drawn.is_none(),
+            "next / previous is instant"
+        );
+    }
+
+    /// Break B6: a resize mid-glide leaves a set zoom where it is drawn (no jump to the target)
+    /// and re-fits Fit; B7: a NaN or infinite wheel delta is ignored.
+    #[test]
+    fn break_b6_b7_a_resize_does_not_jump_a_glide_and_a_nan_wheel_is_ignored() {
+        let _one = serial();
+        let mut v = gliding_viewer();
+        let at = Point::new(640.0, 400.0);
+        send(&mut v, Msg::Wheel { notches: 1.0, at }, false);
+        send(
+            &mut v,
+            Msg::Frame(Instant::now() + Duration::from_millis(60)),
+            false,
+        );
+        let image = v.turned().unwrap();
+        let drawn = v.shown_view().zoom(image, v.viewport, 1.0);
+        assert!(drawn > 1.0 && drawn < 1.25);
+        send(&mut v, Msg::Viewport(Size::new(1000.0, 700.0)), false);
+        assert!(!v.gliding());
+        let z = v.view.zoom(image, v.viewport, 1.0);
+        assert!(
+            (z - drawn).abs() < 1e-3,
+            "ended where it was drawn: {drawn} -> {z}"
+        );
+        // toward Fit: the new stage's fit
+        send(&mut v, Msg::Toggle(at), false);
+        assert!(v.gliding());
+        send(&mut v, Msg::Viewport(Size::new(900.0, 600.0)), false);
+        assert!(!v.gliding() && v.view.mode == zoom::Mode::Fit);
+        // a NaN / infinite wheel
+        let before = v.view;
+        for notches in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            send(&mut v, Msg::Wheel { notches, at }, false);
+        }
+        send(
+            &mut v,
+            Msg::Wheel {
+                notches: 1.0,
+                at: Point::new(f32::NAN, 1.0),
+            },
+            false,
+        );
+        assert_eq!(v.view, before);
+        assert!(!v.gliding());
+    }
+
+    /// AC-MR-7: reduced motion and the CPU renderer make a zoom step instant (no glide at all).
+    #[test]
+    fn ac_mr_7_reduced_motion_and_the_cpu_zoom_instantly() {
+        let _one = serial();
+        let mut v = gliding_viewer();
+        lucidra_kit::motion::set_reduced(true);
+        send(&mut v, Msg::Key(Key::ZoomIn), false);
+        assert!(!v.gliding() && v.drawn.is_none());
+        lucidra_kit::motion::set_reduced(false);
+        lucidra_kit::fade::set_cpu(true);
+        send(&mut v, Msg::Key(Key::ZoomIn), false);
+        assert!(!v.gliding(), "the CPU renderer has no frame to spare");
     }
 
     #[test]

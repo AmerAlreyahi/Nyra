@@ -145,3 +145,71 @@ fn ac_lib_10_a_timeline_frame_with_100k_items() {
     println!("PERF relayout_100k {}", stats(relayouts));
     let _ = std::fs::remove_dir_all(cache);
 }
+
+/// AC-MR-8: the same fling with thumbnails arriving as it goes (6 a step, made just now, so each
+/// fades in over 120 ms with the frame clock's tick between steps), against the same fling with
+/// the fades off (the CPU renderer's instant path). The view is what the UI thread builds.
+#[test]
+#[ignore = "a measurement: run with --release --ignored --nocapture"]
+fn ac_mr_8_a_scroll_with_thumbnails_fading_in_100k_items() {
+    use lucidra_app::library::Inbox;
+    use lucidra_media::image::Rgba;
+    let width = 958.0;
+    for fades in [false, true] {
+        lucidra_kit::fade::set_cpu(!fades);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        s.library.show(catalog(100_000));
+        let height = s
+            .library
+            .layout(Which::Timeline, width, GridLayout::Justified)
+            .height;
+        let cat = s.library.catalog.clone().unwrap();
+        let (mut views, mut ticks, mut fading_max) = (Vec::new(), Vec::new(), 0usize);
+        for k in 0..2000usize {
+            let y = (k as f32 * 2357.0) % (height - 900.0);
+            let _ = s.update(Message::Library(Msg::Scrolled(
+                Which::Timeline,
+                y,
+                900.0,
+                width,
+            )));
+            // six thumbnails arrive for what is on screen now
+            let first = (y / height * s.library.order.len() as f32) as usize;
+            for j in 0..6 {
+                let i = s.library.order[(first + j * 3).min(s.library.order.len() - 1)];
+                let px = Rgba {
+                    width: 8,
+                    height: 8,
+                    pixels: vec![120; 8 * 8 * 4],
+                };
+                let _ = s.update(Message::Library(Msg::In(Inbox::Thumb(
+                    cat.items[i as usize].id,
+                    Some(std::sync::Arc::new(px)),
+                    true,
+                    900,
+                ))));
+            }
+            let t = Instant::now();
+            s.library.tick(Instant::now());
+            ticks.push(t.elapsed().as_secs_f64() * 1e3);
+            fading_max = fading_max.max(usize::from(s.library.fading()));
+            let t = Instant::now();
+            let e = lucidra_app::view::view(&s);
+            let grid = lucidra_app::view::library::timeline_grid(
+                &s,
+                lucidra_app::i18n::s(),
+                iced::Size::new(width + 76.0, 900.0),
+                GridLayout::Justified,
+            );
+            drop((e, grid));
+            views.push(t.elapsed().as_secs_f64() * 1e3);
+        }
+        println!(
+            "PERF scroll_fades_100k fades={fades} view_build {} | tick {}",
+            stats(views),
+            stats(ticks)
+        );
+    }
+}

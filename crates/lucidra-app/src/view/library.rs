@@ -407,6 +407,25 @@ fn section_head<'a>(
 /// A section heading's role (the canvas's 17 px semibold; the kit's nearest, 16 px).
 const SECTION_HEAD: Role = Role::PAGE_TITLE;
 
+/// The plain tile (the kind's glyph, or nothing while a photo loads), dimmed by `opacity`.
+fn blank<'a>(w: f32, h: f32, opacity: f32, inner: Element<'a, Message>) -> Element<'a, Message> {
+    container(inner)
+        .center_x(w)
+        .center_y(h)
+        .style(move |_| container::Style {
+            background: Some(
+                iced::Color {
+                    a: c().hover.a * opacity,
+                    ..c().hover
+                }
+                .into(),
+            ),
+            border: Border::default().rounded(m::TILE_RADIUS),
+            ..container::Style::default()
+        })
+        .into()
+}
+
 /// One tile: the thumbnail cropped to the tile (or the kind's placeholder), a video's `▶ 0:42`
 /// pill at its bottom end, dimmed while its root is offline; a press (or Enter) opens it.
 fn tile<'a>(
@@ -435,17 +454,23 @@ fn tile<'a>(
         }) => {
             let tile_a = w / pic_h.max(1.0);
             let thumb_a = *tw as f32 / (*th).max(1) as f32;
+            let fade = lib.thumb_alpha(&it.id);
             let img = image(handle.clone())
                 .width(w)
                 .height(pic_h)
                 .border_radius(m::TILE_RADIUS)
-                .opacity(opacity);
-            match ((thumb_a - tile_a) / tile_a).abs() < 0.03 {
+                .opacity(opacity * fade);
+            let img: Element<'a, Message> = match ((thumb_a - tile_a) / tile_a).abs() < 0.03 {
                 // a justified tile has the thumbnail's own aspect: drawn as it is
                 true => img.content_fit(iced::ContentFit::Fill).into(),
                 // a square cell: cropped to it in a layer of its own (the CPU renderer ignores
                 // an image's own clip; `media::cover`'s note)
                 false => media::clip(img.content_fit(iced::ContentFit::Cover)),
+            };
+            match fade < 1.0 {
+                // arriving (AC-MR-6): the picture comes up over the plain tile
+                true => stack![blank(w, pic_h, opacity, Space::new().into()), img].into(),
+                false => img,
             }
         }
         _ => {
@@ -461,21 +486,7 @@ fn tile<'a>(
                 Some(g) => icon::icon(g, 22.0).color(c().text_muted).into(),
                 None => Space::new().into(),
             };
-            container(inner)
-                .center_x(w)
-                .center_y(pic_h)
-                .style(move |_| container::Style {
-                    background: Some(
-                        iced::Color {
-                            a: c().hover.a * opacity,
-                            ..c().hover
-                        }
-                        .into(),
-                    ),
-                    border: Border::default().rounded(m::TILE_RADIUS),
-                    ..container::Style::default()
-                })
-                .into()
+            blank(w, pic_h, opacity, inner)
         }
     };
     let pic: Element<'a, Message> = match (it.kind, it.duration_ms) {

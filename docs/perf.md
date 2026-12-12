@@ -566,3 +566,30 @@ default now picks Vulkan (DX12 without a Vulkan loader), `lucidra_platform::gpu`
   (≤ 125 MB) at 515 ms start; (c) start on tiny-skia and switch to wgpu once media needs glass
   (needs renderer switching, which iced 0.14 lacks); (d) patch or fork iced_wgpu for a lazy
   engine and a pipeline cache.
+
+
+### The six soft animations (2026-12-12, `docs/specs/motion-rest.md`, builder; Linux, release, no GPU)
+
+Method: `cargo test --release -p lucidra-app --test library_perf ac_mr_8 -- --ignored --nocapture`
+(100,000 items, 2,000 scroll steps, 6 thumbnails arriving per step), and
+`cargo test -p lucidra-app --test motion_rest_perf -- --nocapture` (counting allocator).
+
+| What | Without the fades | With them | Budget |
+|---|---|---|---|
+| Timeline view build while scrolling, p50 / p99 | 0.077 / 0.269 ms | 0.077 / 0.247 ms | one frame, 16 ms |
+| Thumbnail fade clock's step (`Library::tick`), p50 / p99 / max | n/a (no fades) | 0.019 / 0.073 / 0.211 ms | |
+| Heap allocations in 1,000 frames of a dialog fade (the fader's tick + looks; not `update` / `view`) | | **0** | 0 (AC-MR-8) |
+| Heap allocations in 1,000 frames of a zoom glide (pose + rect) and of the thumbnail fade (tick + alpha of 50 tiles) | | **0** and **0** | 0 (AC-MR-8) |
+| Frame clock after everything settles | | not subscribed: `Fades::moving`, `Viewer::gliding`, `Library::fading` are all false (tests `ac_mr_*`) | idle CPU 0 % |
+
+- The faders, the zoom glide and the thumbnail fade are pure arithmetic on a stored start time (no
+  decode, no disk, nothing on the UI thread but the view). A tile that is fading draws two layers (the
+  plain tile and the picture at its opacity) for 120 ms; a tile at rest draws exactly as before.
+- Not measured here: a real GPU's frame time while a 100k grid scrolls with fades, and idle CPU of the
+  running app on Windows (no display or GPU on this machine). Manual test script in the spec.
+- **Scope of "zero allocation" (breaker B8):** it holds for the animation arithmetic only (fader tick and
+  looks, glide pose, thumbnail tick and alpha). Through the app a frame still allocates: `update` of a
+  frame message 3 (viewer / fades) to 7 (library) times (iced's update wrapper, pre-existing), and
+  `view()` of Settings mid-fade 2602 against 2064 allocations at rest (+26 %: the fade scope's wrapper
+  elements and faded theme lookups). Not a hitch at the measured sizes (Settings `view()` 127 µs mid-fade
+  vs 128 µs at rest), but not zero.

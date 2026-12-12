@@ -43,11 +43,19 @@ pub fn over<'a, Message: Clone + 'a>(
     width: f32,
     close: Message,
 ) -> Element<'a, Message> {
-    let card = container(content)
+    over_sized(base, card(content, width), close)
+}
+
+/// A dialog's solid card, `width` wide (at most the window's).
+pub fn card<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    width: f32,
+) -> Element<'a, Message> {
+    container(content)
         .style(|_| card_style(radius::CARD))
         .width(Length::Fixed(width))
-        .max_width(width);
-    over_sized(base, card, close)
+        .max_width(width)
+        .into()
 }
 
 /// A dialog's card over the dim: `widget`, and on a dark theme its white 10 % edge
@@ -113,16 +121,6 @@ pub fn over_rising<'a, Message: Clone + 'a>(
     close: Message,
     rise: f32,
 ) -> Element<'a, Message> {
-    let dim = mouse_area(
-        container(iced::widget::Space::new())
-            .width(Fill)
-            .height(Fill)
-            .style(|_| container::Style {
-                background: Some(fixed::MODAL_DIM.into()),
-                ..container::Style::default()
-            }),
-    )
-    .on_press(close); // mouse only: a press outside the card closes it (Esc is the host's)
     // (centred, then lowered: twice the rise as top padding moves the centre by the rise)
     let placed = container(opaque(card.into()))
         .padding(iced::Padding {
@@ -132,12 +130,142 @@ pub fn over_rising<'a, Message: Clone + 'a>(
         .width(Fill)
         .height(Fill)
         .center(Fill);
-    stack![base, dim, placed].into()
+    stack![base, dim(close), placed].into()
+}
+
+/// The dim behind a dialog; a press on it sends `close` (mouse only: Esc is the host's). Its
+/// colour is read when it is drawn, so a fade scope dims it by its opacity.
+fn dim<'a, Message: Clone + 'a>(close: Message) -> Element<'a, Message> {
+    mouse_area(
+        container(iced::widget::Space::new())
+            .width(Fill)
+            .height(Fill)
+            .style(|_| container::Style {
+                background: Some(super::fade::apply(fixed::MODAL_DIM).into()),
+                ..container::Style::default()
+            }),
+    )
+    .on_press(close) // mouse only: a press outside the card closes it (Esc is the host's)
+    .into()
+}
+
+/// `layer` (a full-window dialog layer that dims nothing itself, as Settings' frame) over `base`
+/// and a dim, both at `alpha` and the layer moved by `shift`: a dialog opening or closing
+/// (`motion::DIALOG`; `docs/design/motion.md` §3: the dim fades with the same timing). At alpha 1
+/// with no shift it is the plain stack: no wrapper, the goldens' path. `layer` is built inside
+/// the fade scope (its text colours are chosen then). `inert`: a dialog already closed, only
+/// fading out: its dim and layer take no click, key or focus.
+pub fn layered<'a, Message: Clone + 'a>(
+    base: Element<'a, Message>,
+    layer: impl FnOnce() -> Element<'a, Message>,
+    close: Message,
+    alpha: f32,
+    shift: super::fade::Shift,
+    inert: bool,
+) -> Element<'a, Message> {
+    if alpha >= 1.0 && shift == super::fade::Shift::NONE && !inert {
+        return stack![base, dim(close), layer()].into();
+    }
+    let fading: Element<'a, Message> = stack![
+        super::fade::drawn(alpha, super::fade::Shift::NONE, dim(close)),
+        super::fade::fade(alpha, shift, layer)
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into();
+    let fading = match inert {
+        true => super::context_menu::inert(fading),
+        false => fading,
+    };
+    stack![base, fading].into()
+}
+
+/// `over_sized` fading: the dim and the card at `alpha`, the card moved by `shift` (about the
+/// window's centre it is centred on). `card` is built inside the fade scope.
+pub fn over_fading<'a, Message: Clone + 'a>(
+    base: Element<'a, Message>,
+    card: impl FnOnce() -> Element<'a, Message>,
+    close: Message,
+    alpha: f32,
+    shift: super::fade::Shift,
+    inert: bool,
+) -> Element<'a, Message> {
+    layered(
+        base,
+        || {
+            container(opaque(card()))
+                .width(Fill)
+                .height(Fill)
+                .center(Fill)
+                .into()
+        },
+        close,
+        alpha,
+        shift,
+        inert,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Review (motion-rest, High): a dialog that is only fading out takes no press (not on its
+    /// dim, not on its card) and offers nothing to the keyboard; an open one does.
+    #[test]
+    fn a_closing_dialog_is_inert() {
+        use iced::advanced::clipboard;
+        use iced::{Event, Point, mouse};
+        use iced_runtime::user_interface::{Cache, UserInterface};
+        #[derive(Debug, Clone, PartialEq)]
+        enum M {
+            Close,
+            Card,
+        }
+        let presses = |inert: bool, at: Point| {
+            let mut r = crate::testing::shot::renderer();
+            let card = || -> Element<'static, M> {
+                iced::widget::button(iced::widget::Space::new().width(100).height(100))
+                    .on_press(M::Card) // mouse only: a test
+                    .into()
+            };
+            let base: Element<'static, M> =
+                iced::widget::Space::new().width(Fill).height(Fill).into();
+            let view = over_fading(
+                base,
+                card,
+                M::Close,
+                0.5,
+                super::super::fade::Shift::NONE,
+                inert,
+            );
+            let mut ui =
+                UserInterface::build(view, Size::new(400.0, 300.0), Cache::default(), &mut r);
+            let mut out = Vec::new();
+            let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+            let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+            let cursor = mouse::Cursor::Available(at);
+            for e in [
+                Event::Mouse(mouse::Event::CursorMoved { position: at }),
+                press,
+                release,
+            ] {
+                let _ = ui.update(&[e], cursor, &mut r, &mut clipboard::Null, &mut out);
+            }
+            out
+        };
+        let (on_card, on_dim) = (Point::new(200.0, 150.0), Point::new(10.0, 10.0));
+        assert_eq!(presses(false, on_card), vec![M::Card]);
+        assert_eq!(presses(false, on_dim), vec![M::Close]);
+        assert!(
+            presses(true, on_card).is_empty(),
+            "a closing card takes no press"
+        );
+        assert!(
+            presses(true, on_dim).is_empty(),
+            "a closing dim takes no press"
+        );
+    }
     use crate::button::{self, Kind};
     use crate::testing::shot;
     use iced::Size;

@@ -338,6 +338,7 @@ impl State {
                     video: (false, false),
                     song: (false, false),
                     panel: false,
+                    modal: Modal::None,
                 },
                 Instant::now(),
             ),
@@ -1154,6 +1155,10 @@ impl State {
                     }
                 }
             }
+            // (only while its own confirm is open: a second click on the closing dialog, or a
+            // late message, removes nothing twice)
+            Message::RemoveFolderConfirmed(id) if !matches!(self.modal, Modal::RemoveFolder(open, _) if open == id) =>
+                {}
             Message::RemoveFolderConfirmed(id) => {
                 let task = self.close_modal();
                 return Task::batch([task, self.library_msg(library::Msg::Remove(id))]);
@@ -2051,6 +2056,21 @@ impl State {
         if self.fades.moving() {
             subs.push(lucidra_kit::motion::frames().map(Message::Motion));
         }
+        // ponytail: each animation below subscribes its own `motion::frames()`, so two that
+        // overlap rebuild the view twice a frame; share one frame clock (one subscription while
+        // any of `fades`, `viewer`, `library` moves) when that shows up in a trace.
+        // (a zoom step gliding: the frame clock only while it does, AC-MR-7)
+        if self.viewer.gliding() {
+            subs.push(
+                lucidra_kit::motion::frames().map(|t| Message::Viewer(viewer::Msg::Frame(t))),
+            );
+        }
+        // (a thumbnail fading in: the frame clock only while one does)
+        if self.library.fading() {
+            subs.push(
+                lucidra_kit::motion::frames().map(|t| Message::Library(library::Msg::Frame(t))),
+            );
+        }
         if self.current.moving() {
             subs.push(
                 lucidra_kit::motion::frames().map(|t| Message::Current(current::Msg::Frame(t))),
@@ -2390,6 +2410,32 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Review (motion-rest, High): "Remove" confirmed once removes the folder once; the same
+    /// message again (a second click on the dialog's fading copy) or one for another folder does
+    /// nothing.
+    #[test]
+    fn review_remove_folder_is_confirmed_once() {
+        let mut s = State::new(settings::Settings::default());
+        let _ = s.update(Message::RemoveFolderConfirmed(1));
+        assert_eq!(s.library.sent_count(), 0, "no dialog open: nothing removed");
+        s.modal = Modal::RemoveFolder(1, None);
+        let _ = s.update(Message::RemoveFolderConfirmed(2));
+        assert_eq!(
+            s.library.sent_count(),
+            0,
+            "another folder's confirm: nothing"
+        );
+        let _ = s.update(Message::RemoveFolderConfirmed(1));
+        assert_eq!(s.library.sent_count(), 1);
+        assert_eq!(s.modal, Modal::None);
+        let _ = s.update(Message::RemoveFolderConfirmed(1));
+        assert_eq!(
+            s.library.sent_count(),
+            1,
+            "the second click removes nothing"
+        );
+    }
 
     fn key(k: Key, modifiers: keyboard::Modifiers) -> Event {
         Event::Keyboard(keyboard::Event::KeyPressed {

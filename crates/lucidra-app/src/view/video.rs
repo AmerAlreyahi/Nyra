@@ -748,45 +748,48 @@ fn section<'a>(head: &'a str, rows: Vec<Element<'a, Message>>) -> Element<'a, Me
 }
 
 /// The `?` sheet over the Player (design `player/shortcuts`): the Player keys this PR has.
-pub fn shortcuts<'a>(base: Element<'a, Message>, s: &'static Strings) -> Element<'a, Message> {
+pub fn shortcuts<'a>(
+    base: Element<'a, Message>,
+    s: &'static Strings,
+    (alpha, shift): (f32, lucidra_kit::fade::Shift),
+    inert: bool,
+) -> Element<'a, Message> {
     media::chrome_dark(move || {
-        let playback = section(
-            s.p_sec_playback,
-            vec![
-                shortcut(s.k_p_play, &["Space"]),
-                shortcut(s.k_p_seek5, &["←", "→"]),
-                shortcut(s.k_p_seek1, &["Shift", "←", "→"]),
-                shortcut(s.k_p_jump, &["J", "L"]),
-                shortcut(s.k_p_frame, &[",", "."]),
-                shortcut(s.k_p_speed, &["[", "]"]),
-                shortcut(s.k_p_normal, &["\\"]),
-                shortcut(s.k_p_ends, &["Home", "End"]),
-            ],
-        );
-        let view = section(
-            s.p_sec_sound,
-            vec![
-                shortcut(s.k_p_volume, &["↑", "↓"]),
-                shortcut(s.w_mute, &["M"]),
-                shortcut(s.k_p_sub_menu, &["C"]),
-                shortcut(s.k_p_sub_next, &["V"]),
-                shortcut(s.k_p_audio, &["A"]),
-                shortcut(s.p_fullscreen, &["F"]),
-                shortcut(s.k_p_sheet, &["?"]),
-            ],
-        );
-        let body = column![
-            modal::header(s.shortcuts_title, Some(s.p_player), Message::CloseModal),
-            Space::new().height(14),
-            dir::row(vec![playback, view]).spacing(32).width(Fill),
-        ]
-        .width(Fill);
-        modal::over(
-            base,
-            container(body).padding([18, 22]),
-            SHEET_W,
-            Message::CloseModal,
-        )
+        let card = move || {
+            let playback = section(
+                s.p_sec_playback,
+                vec![
+                    shortcut(s.k_p_play, &["Space"]),
+                    shortcut(s.k_p_seek5, &["←", "→"]),
+                    shortcut(s.k_p_seek1, &["Shift", "←", "→"]),
+                    shortcut(s.k_p_jump, &["J", "L"]),
+                    shortcut(s.k_p_frame, &[",", "."]),
+                    shortcut(s.k_p_speed, &["[", "]"]),
+                    shortcut(s.k_p_normal, &["\\"]),
+                    shortcut(s.k_p_ends, &["Home", "End"]),
+                ],
+            );
+            let view = section(
+                s.p_sec_sound,
+                vec![
+                    shortcut(s.k_p_volume, &["↑", "↓"]),
+                    shortcut(s.w_mute, &["M"]),
+                    shortcut(s.k_p_sub_menu, &["C"]),
+                    shortcut(s.k_p_sub_next, &["V"]),
+                    shortcut(s.k_p_audio, &["A"]),
+                    shortcut(s.p_fullscreen, &["F"]),
+                    shortcut(s.k_p_sheet, &["?"]),
+                ],
+            );
+            let body = column![
+                modal::header(s.shortcuts_title, Some(s.p_player), Message::CloseModal),
+                Space::new().height(14),
+                dir::row(vec![playback, view]).spacing(32).width(Fill),
+            ]
+            .width(Fill);
+            modal::card(container(body).padding([18, 22]), SHEET_W)
+        };
+        modal::over_fading(base, card, Message::CloseModal, alpha, shift, inert)
     })
 }
 
