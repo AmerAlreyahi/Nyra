@@ -526,6 +526,9 @@ fn panel<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     if let Some(c) = meta.camera.clone() {
         camera.push(info::row(s.v_camera, info::value(c, false)));
     }
+    if let Some(l) = meta.lens.clone() {
+        camera.push(info::row(s.v_lens, info::value(l, false)));
+    }
     if let Some(e) = meta.exposure_line() {
         camera.push(info::row(s.v_exposure, info::value(e, true)));
     }
