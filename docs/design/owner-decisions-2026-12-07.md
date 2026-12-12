@@ -28,3 +28,18 @@ and the context-menu design (`docs/design/flows/context-menus.md`).
   already lists network streams with the `ytdl` hook **off by default, opt-in in Settings with a clear
   warning** (AGENTS rule 4: no network unless the user enables it). Not scheduled yet.
 - **Expanded player = like the photo Viewer** (owner, later the same day): the maximised video and music player takes the whole window and shows only the content that matters — no sidebar, title bar or search; just the media with the floating glass chrome (back, title, window buttons, controls card, floating Up next / Info panel), auto-hiding like the Viewer. This replaces rev 4's player page inside the content card.
+
+## Owner decisions, 2026-12-12 ("continue with the recommended")
+
+| Topic | Decision |
+|---|---|
+| Quick-id chunk size | **64 KiB** ×3 (was 1 MiB); full hash still later in the background. |
+| Binary +3.6 MB (bundled SQLite) | **Accepted.** |
+| Glass outside media | **Try the one-time snapshot** (spike first, measure, then adopt if cheap). |
+| Copy / Copy image | **Add `arboard`** (clipboard with images; MIT/Apache). |
+| Move to Trash | **Hidden** until Lucidra has its own trash with Undo (no OS trash without Undo). |
+| Settings › Library › Remove | **Asks first**, like the menu row. |
+| Restored, unstopped queue at start | **Shows the paused pill.** |
+| Music page | **Recently played** until the music library exists. |
+| Next work | Soft fade for floating widgets and menus; library slice 2 (albums, favourites, search); media keys + OS media session. |
+
