@@ -217,6 +217,23 @@ pub fn drawn<'a, M: 'a>(alpha: f32, shift: Shift, content: Element<'a, M>) -> El
         Drawn {
             step: step(alpha),
             shift,
+            live: None,
+        },
+    )
+}
+
+/// `content` drawn moved by what `pose` says at the moment it is drawn (opaque): a thing that has
+/// no `update` to be told the time (a tooltip's pill, drawn by iced's overlay).
+pub fn moved_by<'a, M: 'a>(
+    content: Element<'a, M>,
+    pose: impl Fn() -> Shift + 'a,
+) -> Element<'a, M> {
+    wrap::wrap(
+        content,
+        Drawn {
+            step: STEPS,
+            shift: Shift::NONE,
+            live: Some(Box::new(pose)),
         },
     )
 }
@@ -230,12 +247,14 @@ pub fn fade<'a, M: 'a>(
     drawn(alpha, shift, scoped(alpha, build))
 }
 
-struct Drawn {
+struct Drawn<'a> {
     step: u8,
     shift: Shift,
+    /// The shift as it is when drawn (instead of `shift`).
+    live: Option<Box<dyn Fn() -> Shift + 'a>>,
 }
 
-impl<M> wrap::Hook<M> for Drawn {
+impl<M> wrap::Hook<M> for Drawn<'_> {
     fn draw(
         &self,
         content: &Element<'_, M>,
@@ -261,12 +280,13 @@ impl<M> wrap::Hook<M> for Drawn {
         // (a scope inside a scope multiplies)
         let _restore = Restore(STEP.replace(times(self.step, STEP.get())), SHIFT.get());
         // (about its own centre: the origin is where the content was laid out)
-        let shift = match self.shift.centre {
+        let base = self.live.as_ref().map_or(self.shift, |f| f());
+        let shift = match base.centre {
             true => Shift {
                 origin: layout.bounds().center(),
-                ..self.shift
+                ..base
             },
-            false => self.shift,
+            false => base,
         };
         // (clipped: the children's own layers are given the pane as seen before the move, so
         // that after it they land inside the pane; the loose drawing is in a layer of the pane)
