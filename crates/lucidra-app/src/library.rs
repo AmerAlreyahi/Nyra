@@ -1355,7 +1355,7 @@ fn overlaps(a: &std::path::Path, b: &std::path::Path) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use lucidra_library::db::Root;
     use lucidra_library::{Dir, Item};

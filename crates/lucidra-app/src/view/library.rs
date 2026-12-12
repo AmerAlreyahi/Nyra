@@ -198,6 +198,15 @@ impl Body {
             (false, false) => Body::Grid,
         }
     }
+
+    /// The Videos page's: the same, by whether the library has a video.
+    pub fn of_videos(lib: &library::Library) -> Body {
+        match (lib.loading(), lib.videos.order.is_empty()) {
+            (true, _) => Body::Waiting,
+            (false, true) => Body::Empty,
+            (false, false) => Body::Grid,
+        }
+    }
 }
 
 /// The page while the catalog is not there yet (the first frame): the title alone, no spinner,

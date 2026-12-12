@@ -322,6 +322,8 @@ pub struct State {
     pub thumbs: crate::lively::Thumbs,
     /// The Timeline's body: the empty state and the grid fade into each other (`CROSSFADE`).
     pub body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
+    /// The same for the Videos page.
+    pub videos_body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
     /// The drop target over the window while files are dragged over it.
     pub drop_over: lucidra_kit::anim::Appear<()>,
     /// A change of theme, mode, language or interface size dips the window through the old
@@ -412,6 +414,10 @@ impl State {
                 Instant::now(),
             ),
             body: lucidra_kit::anim::Crossfade::new(
+                crate::view::library::Body::Waiting,
+                Instant::now(),
+            ),
+            videos_body: lucidra_kit::anim::Crossfade::new(
                 crate::view::library::Body::Waiting,
                 Instant::now(),
             ),
@@ -753,12 +759,17 @@ impl State {
         }
         // (the Timeline's body fades between the empty state and the grid; from "nothing yet" it
         // is simply there)
-        let kind = crate::view::library::Body::of(&self.library);
-        if *self.body.value() != kind {
-            match *self.body.value() == crate::view::library::Body::Waiting {
-                true => self.body = lucidra_kit::anim::Crossfade::new(kind, now),
-                false => {
-                    self.body.show(kind, now);
+        use crate::view::library::Body;
+        for (field, kind) in [
+            (&mut self.body, Body::of(&self.library)),
+            (&mut self.videos_body, Body::of_videos(&self.library)),
+        ] {
+            if *field.value() != kind {
+                match *field.value() == Body::Waiting {
+                    true => *field = lucidra_kit::anim::Crossfade::new(kind, now),
+                    false => {
+                        field.show(kind, now);
+                    }
                 }
             }
         }
@@ -1816,6 +1827,7 @@ impl State {
                 self.fades.tick(now);
                 self.pages.prune(now);
                 self.body.prune(now);
+                self.videos_body.prune(now);
                 self.drop_over.prune(now);
                 self.settings_pages.prune(now);
                 self.settings_find.prune(now);
@@ -2386,6 +2398,7 @@ impl State {
             || lucidra_kit::motion::Moving::moving(&self.lit_x, self.now)
             || lucidra_kit::motion::Moving::moving(&self.thumbs, self.now)
             || lucidra_kit::motion::Moving::moving(&self.body, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.videos_body, self.now)
             || lucidra_kit::motion::Moving::moving(&self.drop_over, self.now)
             || self.veil.moving(self.now)
             || self.mark.is_some() && self.mark_fade.moving(self.now)
@@ -3499,6 +3512,28 @@ mod tests {
             s.animating(),
             "the empty state is fading out under the grid"
         );
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+    }
+
+    /// AC-ML-4 (CROSSFADE): the Videos page's empty state and its grid fade into each other when
+    /// the first video arrives; the clock stops after.
+    #[test]
+    fn ac_ml_4_the_videos_page_crossfades_from_empty_to_grid() {
+        use crate::view::library::Body;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        s.library.show(library::tests::catalog(2));
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        assert_eq!(*s.videos_body.value(), Body::Empty);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        s.library.show(library::tests::catalog(4));
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        assert_eq!(*s.videos_body.value(), Body::Grid);
+        assert!(s.animating(), "the empty state is fading out under the grid");
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
         assert!(!s.animating());
     }
