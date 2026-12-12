@@ -531,3 +531,34 @@ bytes 8 s after start, nothing open.
 - Finding: the GPU path costs ~500 ms and ~145 MB over the CPU path, and the default costs more
   than either single backend: wgpu's default instance initialises both the DX12 and Vulkan
   drivers. Next: one backend per OS (with fallback), lazy GPU pipelines (glass), then re-measure.
+
+### One graphics API on Windows (2026-12-12, builder)
+
+Same PC and method as above (release build cross-built with `cargo xwin`, `--measure-startup`,
+10 interleaved runs per variant, RAM 8 s after start, 5 runs; medians; the PC was slower than in
+the first table, so compare within this table only). Before = `044670c`, after = the Windows
+default now picks Vulkan (DX12 without a Vulkan loader), `lucidra_platform::gpu`; a user's own
+`WGPU_BACKEND` wins.
+
+| Variant | Start (ms) before → after | % | × | RAM WS (MB) before → after | % | Private (MB) |
+|---|---|---|---|---|---|---|
+| Default (now Vulkan) | 678 → 383 | −43.5 % | 1.77× | 176.6 → 152.2 | −13.8 % | 228.6 → 198.4 |
+| `WGPU_BACKEND=dx12` | 678 → 514 | −24 % | 1.32× | 176.6 → 119.5 | −32.3 % | 228.6 → 149.7 |
+| Budget | ≤ 300 | | | ≤ 80 | | |
+
+- Deferring the glass adapter probe (second wgpu instance) to the first backdrop: no measurable
+  change at start-up (8 runs: 618 vs 617 ms default, 463 vs 504 dx12, 360 vs 363 vulkan; RAM
+  identical). Kept: it is one instance fewer with nothing on screen.
+- No effect: `antialiasing(false)` (start and RAM unchanged on both APIs), the Vulkan loader's
+  `VK_LOADER_LAYERS_DISABLE=~implicit~` (this PC has Steam/Epic/RTSS implicit layers; 371 vs 370 ms).
+- Glass and video pipelines are already lazy (first backdrop / first frame). What is left is
+  iced_wgpu's own engine: it builds its quad, text, triangle and image pipelines and the driver
+  compiles them at renderer creation (`iced_wgpu::Engine::new`, eager, with a `TODO: lazily` in
+  its source), plus ~100–150 MB the NVIDIA user-mode driver maps. Neither is reachable without a
+  fork of iced.
+- **Budgets on a GPU are not met:** 383 ms vs 300, 152 MB vs 80 (DX12: 514 ms, 120 MB).
+  `--tiny-skia` meets both. Options for the owner: (a) accept Vulkan (start) and move the wgpu
+  RAM budget to ≤ 160 MB / start ≤ 400 ms, as PLAN.md §2 anticipates; (b) DX12 for RAM
+  (≤ 125 MB) at 515 ms start; (c) start on tiny-skia and switch to wgpu once media needs glass
+  (needs renderer switching, which iced 0.14 lacks); (d) patch or fork iced_wgpu for a lazy
+  engine and a pipeline cache.
