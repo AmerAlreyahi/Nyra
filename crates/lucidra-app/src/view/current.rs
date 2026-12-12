@@ -117,6 +117,8 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
         // a drag moves it with the pointer, within the card (it snaps on release)
         let dx = state.current.drag.map_or(0.0, |d| d.dx());
         let room = (state.content_width() - state.float_width() - 2.0 * fp::INSET).max(0.0);
+        // (settling into its corner after a drop: still this far to the right of its place)
+        let dock = state.current.dock.get(0, state.now);
         let (left_pad, right_pad) = match right {
             true => {
                 let shift = (-dx).clamp(0.0, room);
@@ -142,8 +144,8 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
                     // does not rise past its rest line; let it overshoot with a negative offset
                     // (`Float`/pin) when that is wanted.
                     bottom: (fp::INSET - state.current.offsets().0).max(0.0),
-                    left: left_pad,
-                    right: right_pad,
+                    left: (left_pad + dock).max(0.0),
+                    right: (right_pad - dock).max(0.0),
                 })
                 .into(),
         );
