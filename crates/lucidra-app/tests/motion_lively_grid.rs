@@ -219,6 +219,9 @@ fn ac_ml_4_a_tile_answers_the_pointer() {
         iced::window::RedrawRequest::NextFrame,
         "a tile under the pointer asks for frames"
     );
+    // (what the tile does: `Look::TILE`, the view's `.look(..)` of a tile: 4 px up, 1.02 bigger)
+    let look = lucidra_kit::anim::Look::TILE;
+    assert_eq!(look.pose(1.0, 0.0), (1.02, -4.0), "the tile's hover lift");
 }
 
 /// A frame (view, layout, draw) of the window `mid` ms into a reflow started at `from_w -> to_w`
