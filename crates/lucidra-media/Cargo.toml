@@ -58,6 +58,12 @@ kamadak-exif = "0.6"
 symphonia = { version = "0.5", default-features = false, features = ["flac", "mp3", "ogg", "vorbis", "isomp4", "aac", "alac", "wav", "pcm"] }
 # Camera RAW photos (ADR 0005, docs/specs/raw-photos.md): embedded JPEG preview first, full develop
 # on demand when zoomed past the preview's resolution. Pure Rust, LGPL-2.1-only (GPL-3.0-compatible:
-# LGPL-2.1 §3 allows applying GPL v2 or any later version). `default-features = false` (no rayon
-# pool, no sample/cli features); lazily used on the first RAW file only. Size: docs/perf.md.
+# LGPL-2.1 §3 allows applying GPL v2 or any later version; scoped to `rawler` in `deny.toml`).
+# `default-features = false` omits `clap` and `rawdb`/`ureq` (no network crates). Note: `rawler` 0.8
+# unconditionally depends on `rayon` and `jxl-oxide` (with its default `rayon` feature, unifying
+# `jxl-oxide/rayon` in the workspace); the global rayon pool is lazily initialised on the first full
+# RAW develop (capped to ≤ 4 threads via `rayon::ThreadPoolBuilder` in `raw.rs`). Size: docs/perf.md.
 rawler = { version = "0.8", default-features = false }
+# Already in the tree unconditionally via `rawler`: used directly only to cap the global rayon pool
+# thread count lazily on the first full RAW develop (MIT OR Apache-2.0).
+rayon = { version = "1", default-features = false }
