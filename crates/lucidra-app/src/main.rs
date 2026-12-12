@@ -38,6 +38,10 @@ use lucidra_platform::instance;
 /// How long a second launch waits for the running Lucidra's answer before it starts on its own
 /// (the running one answers from its listener thread, so this only runs out when it is stuck).
 const FORWARD_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+// (the running instance gives a sender less than a launch waits: an idle peer never makes a
+// launch that still waits give up, break B3)
+const _: () =
+    assert!(lucidra_platform::instance::SERVE_DEADLINE.as_millis() < FORWARD_TIMEOUT.as_millis());
 
 const HELP: &str = "usage: lucidra [--version] [--measure-startup] [--tiny-skia] [--no-settings]\n               [--self-test-audio <file>] [--self-test-video <file>]\n               [--self-test-image <file>] [--] [<file or folder>]";
 
@@ -104,6 +108,17 @@ fn main() -> ExitCode {
             _ => paths.push(arg_os),
         }
     }
+    // the paths, absolute, a folder known (one stat each; the same list opens here or is
+    // forwarded)
+    let items: Vec<instance::Item> = (paths.iter().take(instance::MAX_PATHS))
+        .map(|p| {
+            let path = absolute(p);
+            instance::Item {
+                folder: path.is_dir(),
+                path,
+            }
+        })
+        .collect();
     // one Lucidra per user and library (ADR 0015): before anything else is made
     let library_on =
         !options.no_settings || std::env::var_os(lucidra_core::paths::DATA_DIR_ENV).is_some();
@@ -112,18 +127,10 @@ fn main() -> ExitCode {
             lucidra_core::paths::instance_dir(),
             lucidra_core::paths::data_dir(),
         )
-        && let Some(at) = instance::Endpoint::new(&dir, &data)
+        && let Ok(at) = instance::Endpoint::new(&dir, &data)
+            .inspect_err(|why| eprintln!("lucidra: single instance off: {why}"))
     {
         let checked = Instant::now();
-        let items: Vec<instance::Item> = (paths.iter().take(instance::MAX_PATHS))
-            .map(|p| {
-                let path = absolute(p);
-                instance::Item {
-                    folder: path.is_dir(),
-                    path,
-                }
-            })
-            .collect();
         match instance::claim(&at, &items, FORWARD_TIMEOUT) {
             instance::Claim::Primary(p) => options.instance = Some(std::sync::Arc::new(p)),
             instance::Claim::Forwarded => return ExitCode::SUCCESS,
@@ -137,23 +144,8 @@ fn main() -> ExitCode {
             );
         }
     }
-    // ponytail: one path opens (the first); the others are named and left. Open them as the
-    // Viewer's list (or the player's queue) when "Open with" on a multi-selection needs it.
-    if let Some((first, rest)) = paths.split_first() {
-        if !rest.is_empty() {
-            eprintln!(
-                "lucidra: opening {}; {} more path(s) left unopened",
-                std::path::Path::new(first).display(),
-                rest.len()
-            );
-        }
-        let path = absolute(first);
-        // one stat before the window exists (never on the UI thread)
-        options.open = Some(match path.is_dir() {
-            true => lucidra_app::app::Opened::Folder(path),
-            false => lucidra_app::app::Opened::File(path),
-        });
-    }
+    // what this launch opens is what a forwarded one would (AC-SI-9, break B4)
+    options.open = items;
     if cpu {
         // SAFETY: set before any other thread exists (iced reads it when it makes the renderer).
         unsafe { std::env::set_var("ICED_BACKEND", "tiny-skia") };

@@ -382,6 +382,7 @@ pub struct Facts {
     pub artist: Option<String>,
     pub album: Option<String>,
     pub track_no: Option<u32>,
+    pub disc_no: Option<u32>,
     pub year: Option<u32>,
     pub audio_codec: Option<&'static str>,
 }
@@ -534,9 +535,9 @@ impl Writer {
             let mut asset = tx.prepare_cached(
                 "INSERT OR IGNORE INTO assets(id, kind, ext, size, width, height, aspect, \
                  orientation, duration_ms, taken_at, modified_at, camera_model, title, artist, \
-                 album, track_no, year, audio_codec, updated_at) \
+                 album, track_no, disc_no, year, audio_codec, updated_at) \
                  VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
-                 ?17, ?18, ?19)",
+                 ?17, ?18, ?19, ?20)",
             )?;
             let mut path = tx.prepare_cached(
                 "INSERT INTO asset_paths(asset_id, root_id, rel_path, mtime, size) \
@@ -582,6 +583,7 @@ impl Writer {
                             f.artist,
                             f.album,
                             f.track_no,
+                            f.disc_no,
                             f.year,
                             f.audio_codec,
                             now,
@@ -690,6 +692,7 @@ mod tests {
             artist: None,
             album: None,
             track_no: None,
+            disc_no: None,
             year: None,
             audio_codec: None,
         })

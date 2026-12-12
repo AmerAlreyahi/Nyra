@@ -66,6 +66,7 @@ fn put(root: i64, rel: &str, aspect: f32, taken: i64, n: usize) -> Row {
             artist: None,
             album: None,
             track_no: None,
+            disc_no: None,
             year: None,
             audio_codec: None,
         }),

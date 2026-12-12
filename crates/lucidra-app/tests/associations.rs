@@ -104,7 +104,7 @@ fn ac_view_1_msix_lists_every_image_type() {
 #[test]
 fn ac_view_1_the_desktop_file_takes_a_file_and_names_the_types() {
     let desktop = read("packaging/linux/lucidra.desktop");
-    assert!(desktop.contains("Exec=lucidra %f"));
+    assert!(desktop.contains("Exec=lucidra %F"));
     let line = desktop
         .lines()
         .find(|l| l.starts_with("MimeType="))

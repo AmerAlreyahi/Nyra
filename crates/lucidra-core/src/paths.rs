@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Where the library keeps its catalog and its caches (PLAN.md §6.3): the platform data dir for
 //! the database (`library.db`), the platform cache dir for thumbnails (always safe to delete).
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Overrides the data folder (tests, perf runs, a portable install).
 pub const DATA_DIR_ENV: &str = "LUCIDRA_DATA_DIR";
@@ -35,6 +35,32 @@ pub fn instance_dir() -> Option<PathBuf> {
             .map(|d| d.join("lucidra"))
             .or_else(cache_dir),
     }
+}
+
+/// The form a folder is stored, compared and shown in as a root: canonical (links resolved, the
+/// case the file system has), and on Windows without the verbatim `\\?\` prefix that
+/// `fs::canonicalize` adds (`C:\Users\…`, `\\server\share\…`: what Explorer shows; std adds the
+/// prefix itself when it opens a path past 260 characters). `None` when it does not exist.
+pub fn root_path(path: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(path).ok().map(plain)
+}
+
+/// Windows' canonical paths start with `\\?\` (verbatim); shown and stored without it when it is
+/// a plain drive path (`\\?\C:\…`). Elsewhere unchanged.
+pub fn plain(p: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let Some(s) = p.to_str() else { return p };
+        if let Some(rest) = s.strip_prefix(r"\\?\")
+            && rest.as_bytes().get(1) == Some(&b':')
+        {
+            return PathBuf::from(rest);
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+    }
+    p
 }
 
 fn from_env(name: &str) -> Option<PathBuf> {

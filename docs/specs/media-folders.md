@@ -74,7 +74,7 @@
 
 | AC | Tests |
 |---|---|
-| AC-MF-1 | core `folders::tests::ac_mf_1_only_existing_non_empty_folders_are_offered_once_never_home`, `ac_mf_1_a_file_named_like_a_folder_is_not_offered` |
+| AC-MF-1 | core `folders::tests::ac_mf_1_only_existing_non_empty_folders_are_offered_once_never_home`, `ac_mf_1_a_file_named_like_a_folder_is_not_offered`, `breaker_b7_…` (never `/`, home, its parents, system folders; only home folders ticked), `breaker_b8_…` (an XDG-disabled folder is none), `breaker_b9_…` (a link and its target once) |
 | AC-MF-2 | app `library::tests::ac_mf_2_found_folders_are_offered_never_added_until_the_user_adds_the_ticked_ones` |
 | AC-MF-3 | golden `library-empty-found-*` (`tests/library.rs::ac_mf_3_empty_with_found_folders`); `library-empty-*` unchanged (nothing found) |
 | AC-VM-1 | `library::tests::ac_vm_1_the_videos_page_lists_the_library_videos_newest_first_by_day`; golden `library-videos-*` |

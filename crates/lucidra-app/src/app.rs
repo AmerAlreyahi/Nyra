@@ -206,19 +206,13 @@ pub struct Options {
     pub measure_startup: Option<Instant>,
     /// Neither read nor write the settings file (smoke tests, `--measure-startup`).
     pub no_settings: bool,
-    /// A file or folder from the command line (`lucidra <path>`, the OS's "Open with"):
-    /// images and folders open in the Viewer, music in the player.
-    pub open: Option<Opened>,
+    /// The files and folders from the command line (`lucidra <path>…`, the OS's "Open with"),
+    /// absolute, a folder known before the window exists (one `stat` each in `main`, never on
+    /// the UI thread). They open exactly as a forwarded launch's do ([`State::forwarded`],
+    /// AC-SI-9): a folder in the Viewer, files as [`State::open_paths`] opens them.
+    pub open: Vec<lucidra_platform::instance::Item>,
     /// This process is the running instance (ADR 0015): its endpoint, served once the app runs.
     pub instance: Option<std::sync::Arc<lucidra_platform::instance::Primary>>,
-}
-
-/// What the command line opened (a folder is known before the window exists: one `stat` in
-/// `main`, never on the UI thread).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Opened {
-    File(std::path::PathBuf),
-    Folder(std::path::PathBuf),
 }
 
 /// What start-up read: the settings, what was found, and the file (none: not saved).
@@ -301,6 +295,8 @@ pub struct State {
     pub fades: crate::fades::Fades,
     /// This process serves the single-instance endpoint (ADR 0015).
     serving: bool,
+    /// The endpoint, to stop answering when the window closes (break B10).
+    primary: Option<std::sync::Arc<lucidra_platform::instance::Primary>>,
 }
 
 impl State {
@@ -335,6 +331,7 @@ impl State {
             ctx: None,
             ctx_failed: None,
             serving: false,
+            primary: None,
             fades: crate::fades::Fades::new(
                 crate::fades::Targets {
                     viewer: (false, false),
@@ -366,6 +363,7 @@ impl State {
         // queue)
         if let Some(primary) = &options.instance {
             state.serving = crate::instance::serve(primary);
+            state.primary = Some(primary.clone());
         }
         state.saver = start.file.map(|path| {
             Saver::spawn(
@@ -391,14 +389,7 @@ impl State {
         let (player, tags) = Player::restore(&state.settings.player);
         state.player = player;
         // a file from the command line: its decode starts now, before the window opens
-        let opened = match options.open.clone() {
-            Some(Opened::Folder(dir)) => {
-                let size = state.window_size;
-                state.viewer.open_folder(dir, size).map(Message::Viewer)
-            }
-            Some(Opened::File(file)) => state.open_paths(vec![file], true, true),
-            None => Task::none(),
-        };
+        let opened = state.forwarded(options.open.clone());
         (
             state,
             Task::batch([
@@ -965,6 +956,8 @@ impl State {
     /// dialog or menu open over the page closes first (what opened must be seen).
     pub fn forwarded(&mut self, items: Vec<lucidra_platform::instance::Item>) -> Task<Message> {
         let mut tasks = Vec::new();
+        // ponytail: no Wayland activation token is forwarded (ADR 0015), so the compositor may
+        // only flag the window instead of raising it; send `XDG_ACTIVATION_TOKEN` along.
         if let Some(id) = self.window {
             tasks.push(window::minimize(id, false));
             tasks.push(window::gain_focus(id));
@@ -1582,6 +1575,10 @@ impl State {
 
     /// Saves what is pending (at most a second), then closes the window and exits.
     fn close(&mut self, id: window::Id) -> Task<Message> {
+        // first: a launch from here on is not told "OK" and lost (it starts on its own)
+        if let Some(primary) = &self.primary {
+            primary.stop();
+        }
         // where the queue and the film are, then everything pending, saved
         self.player.remember(&mut self.settings.player);
         self.video.remember(&mut self.settings);
@@ -3102,6 +3099,30 @@ mod tests {
             fwd("/p/other.jpg", false),
         ]));
         assert!(s.viewer.shown, "the folder in the Viewer");
+    }
+
+    /// Break B4 / AC-SI-9: a cold start opens the same set a forward does (it used to open the
+    /// first path only: "Open with" on a song and a film opened the song when Lucidra was
+    /// closed, the film when it ran).
+    #[test]
+    fn breaker_b4_a_cold_start_opens_what_a_forward_opens() {
+        let paths = vec![fwd("/m/one.flac", false), fwd("/films/a film.mkv", false)];
+        let (cold, _) = State::start(
+            Start {
+                settings: Settings::default(),
+                found: Found::Missing,
+                file: None,
+            },
+            &Options {
+                no_settings: true,
+                open: paths.clone(),
+                ..Options::default()
+            },
+        );
+        let mut warm = State::new(Settings::default());
+        let _ = warm.update(Message::Forwarded(paths));
+        assert!(warm.video.shown, "a forward opens the film among them");
+        assert!(cold.video.shown, "so does a cold start");
     }
 
     /// Breaker 3: an image dropped on a film shows in the Viewer, never behind the Player

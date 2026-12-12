@@ -531,3 +531,13 @@ bytes 8 s after start, nothing open.
 - Finding: the GPU path costs ~500 ms and ~145 MB over the CPU path, and the default costs more
   than either single backend: wgpu's default instance initialises both the DX12 and Vulkan
   drivers. Next: one backend per OS (with fallback), lazy GPU pipelines (glass), then re-measure.
+**Songs sort (break B1), 2026-12-12.** Release, 100,000 tagged audio files (6 artists incl. Arabic
+and empty, 700 albums, 14 tracks, repeated titles; `cargo test --release -p lucidra-library
+perf_100k -- --ignored --nocapture`), `catalog::load` on a warm catalog, 3 runs each. Before =
+`finish()` building two natural-sort keys per comparison; after = distinct artists and albums
+ranked once, songs sorted on four integers, a title key only for songs tied on all four.
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| Songs sort alone, 100k | ≈ 500 ms | **56–66 ms** | −≈ 440 ms | ≈ 0.12× | ✅ well under 100 ms; this data is the worst case (every album ties on track, so most songs need a title key) |
+| `catalog::load`, 100k songs | 608–681 ms | **203–237 ms** | −≈ 430 ms | 0.33× | the rest is the two table scans (photos: 65–72 ms) and the tags query |
+| Disc number | ignored (and never stored) | read from the tag, stored, sorted before track | — | — | review nit |

@@ -751,6 +751,9 @@ impl Library {
                 Task::none()
             }
             Msg::In(Inbox::Found(found)) => {
+                // (only folders under the home folder start ticked)
+                self.unticked
+                    .extend(found.iter().filter(|f| !f.ticked).map(|f| f.path.clone()));
                 self.found = found;
                 Task::none()
             }
@@ -1041,7 +1044,7 @@ impl Library {
     }
 
     /// The found folders a page offers: of `kind` (all kinds: `None`), not a library folder yet
-    /// (nor inside one: it is indexed already).
+    /// (nor inside one: it is indexed already, nor holding one: adding it would be refused).
     pub fn offered(&self, kind: Option<lucidra_core::folders::Standard>) -> Vec<PathBuf> {
         let roots: Vec<&std::path::Path> = self
             .catalog
@@ -1051,7 +1054,7 @@ impl Library {
         self.found
             .iter()
             .filter(|f| kind.is_none_or(|k| f.kind == k))
-            .filter(|f| !roots.iter().any(|r| f.path.starts_with(r)))
+            .filter(|f| !roots.iter().any(|r| overlaps(&f.path, r)))
             .map(|f| f.path.clone())
             .collect()
     }
@@ -1173,6 +1176,17 @@ fn pick_folder() -> Task<Msg> {
         async move { dialog.pick_folder().await.map(|h| h.path().to_path_buf()) },
         Msg::Picked,
     )
+}
+
+/// `a` and `b` are the same folder, or one is inside the other (the library's `add` refuses
+/// those as `Duplicate` and `Nested`; Windows' file systems ignore case).
+fn overlaps(a: &std::path::Path, b: &std::path::Path) -> bool {
+    let fold = |p: &std::path::Path| match cfg!(windows) {
+        true => PathBuf::from(p.to_string_lossy().to_lowercase()),
+        false => p.to_path_buf(),
+    };
+    let (a, b) = (fold(a), fold(b));
+    a.starts_with(&b) || b.starts_with(&a)
 }
 
 #[cfg(test)]
@@ -1450,7 +1464,43 @@ mod tests {
             kind,
             path: PathBuf::from(path),
             shown: path.into(),
+            ticked: true,
         }
+    }
+
+    /// Break B9 / B7: a found folder that holds a library folder is not offered either (adding
+    /// it is refused as nested), and one outside home starts unticked.
+    #[test]
+    fn breaker_b9_a_folder_holding_a_library_folder_is_not_offered_and_outside_home_is_unticked() {
+        use lucidra_core::folders::Standard;
+        let mut l = Library::default();
+        let mut set = settings::Library::default();
+        l.show(catalog(10));
+        let root = l.catalog.as_ref().unwrap().roots[0].path.clone();
+        let parent = root.parent().unwrap().to_path_buf();
+        let mut away = found(Standard::Videos, "/mnt/disk/Videos");
+        away.ticked = false;
+        let _ = l.update(
+            Msg::In(Inbox::Found(vec![
+                found(Standard::Pictures, &parent.to_string_lossy()),
+                away,
+                found(Standard::Music, "/home/a/Music"),
+            ])),
+            &mut set,
+        );
+        assert_eq!(
+            l.offered(None),
+            [
+                PathBuf::from("/mnt/disk/Videos"),
+                PathBuf::from("/home/a/Music")
+            ]
+        );
+        let _ = l.update(Msg::AddFound(None), &mut set);
+        assert_eq!(
+            *l.sent.borrow(),
+            [Cmd::AddRoot("/home/a/Music".into())],
+            "the folder outside home was never ticked"
+        );
     }
 
     #[test]
