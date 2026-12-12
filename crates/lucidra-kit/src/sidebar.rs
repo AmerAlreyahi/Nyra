@@ -83,6 +83,9 @@ pub struct Item<'a, M> {
     pub count: Option<&'a str>,
     /// The page shown now.
     pub active: bool,
+    /// How lit its mark is (0..=1) while an animation hands the mark from one row to the next
+    /// (`GLIDE`); none = by `active`.
+    pub lit: Option<f32>,
     /// An action row in the quiet colour ("+ New smart album"); not shown in the rail.
     pub quiet: bool,
     pub on_press: M,
@@ -269,6 +272,11 @@ fn header<'a, M: Clone + 'a>(label: &'a str, open: bool, on: M) -> Element<'a, M
 
 /// An expanded row: glyph, label, count.
 fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
+    let lit = lit_of(&it);
+    let it = Item {
+        active: lit >= 0.5,
+        ..it
+    };
     let tint = match (it.active, it.quiet) {
         (true, _) => c().accent,
         _ => c().text_sub,
@@ -291,9 +299,8 @@ fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
     if let Some(count) = it.count {
         parts.push(figure(count));
     }
-    let active = it.active;
     // (the bar's slot leads the row: inset 2 + slot 10 = the icon 12 px in, mirrored in RTL)
-    let lead = container(bar(active))
+    let lead = container(bar_lit(lit))
         .width(ROW_PAD_X - BAR_INSET)
         .align_x(dir::start());
     let b = button(
@@ -316,7 +323,7 @@ fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
         bottom: 0.0,
         left: BAR_INSET,
     }))
-    .style(move |_, status| quiet(active, status));
+    .style(move |_, status| quiet_with(lit, ROW_RADIUS, status));
     with_menu(stop(b, ROW_RADIUS, it.on_press, it.id), it.on_menu, true)
 }
 
@@ -335,9 +342,21 @@ fn with_menu<'a, M: 'a>(
 /// The open row's mark: a 3 x 16 accent pill (nothing while not `on`), at a row's or the rail's
 /// start edge (polish 2026-12-07, the selection is a soft tint and this bar, no heavy fill).
 pub fn bar<'a, M: 'a>(on: bool) -> Element<'a, M> {
+    bar_lit(f32::from(u8::from(on)))
+}
+
+/// `bar` at `lit` (0..=1) of its colour: the mark of a row the open page is leaving or reaching.
+pub fn bar_lit<'a, M: 'a>(lit: f32) -> Element<'a, M> {
     container(Space::new().width(BAR.0).height(BAR.1))
         .style(move |_| container::Style {
-            background: on.then(|| c().accent.into()),
+            background: (lit > 0.003).then(|| {
+                let a = c().accent;
+                iced::Color {
+                    a: a.a * lit.clamp(0.0, 1.0),
+                    ..a
+                }
+                .into()
+            }),
             border: Border::default().rounded(radius::FULL),
             ..container::Style::default()
         })
@@ -347,11 +366,11 @@ pub fn bar<'a, M: 'a>(on: bool) -> Element<'a, M> {
 /// A rail item: its glyph centred on a 44 x 40 tile, the active bar at the card's start edge,
 /// its name as a tooltip.
 fn railed<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
-    let active = it.active;
+    let lit = lit_of(&it);
     let tile = rail_icon(it, RAIL_ITEM.0, RAIL_ITEM.1, RAIL_RADIUS);
     // (64 = bar slot 10 + tile 44 + 10; the bar hugs the card's start edge)
     dir::row([
-        container(bar(active)).width(10.0).into(),
+        container(bar_lit(lit)).width(10.0).into(),
         tile,
         Space::new().width(10.0).into(),
     ])
@@ -361,8 +380,8 @@ fn railed<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
 
 /// A glyph-only button (`w` x `h`, `corner`) with its label as the tooltip.
 fn rail_icon<'a, M: Clone + 'a>(it: Item<'a, M>, w: f32, h: f32, corner: f32) -> Element<'a, M> {
-    let active = it.active;
-    let tint = match active {
+    let lit = lit_of(&it);
+    let tint = match lit >= 0.5 {
         true => c().accent,
         false => c().text_sub,
     };
@@ -370,7 +389,7 @@ fn rail_icon<'a, M: Clone + 'a>(it: Item<'a, M>, w: f32, h: f32, corner: f32) ->
         .width(w)
         .height(h)
         .padding(0)
-        .style(move |_, status| quiet_with(active, corner, status));
+        .style(move |_, status| quiet_with(lit, corner, status));
     let label = it.label;
     hint(
         with_menu(stop(b, corner, it.on_press, it.id), it.on_menu, false),
@@ -483,15 +502,27 @@ fn stop<'a, M: Clone + 'a>(
 }
 
 fn quiet(active: bool, status: button::Status) -> button::Style {
-    quiet_with(active, ROW_RADIUS, status)
+    quiet_with(f32::from(u8::from(active)), ROW_RADIUS, status)
 }
 
-/// Rest: clear; under the cursor: `hover`; active: the soft `themes::selected` tint.
-fn quiet_with(active: bool, corner: f32, status: button::Status) -> button::Style {
+/// How lit an item's mark is: what an animation says, else by `active`.
+fn lit_of<M>(it: &Item<'_, M>) -> f32 {
+    it.lit.unwrap_or(f32::from(u8::from(it.active)))
+}
+
+/// Rest: clear; under the cursor: `hover`; open: the soft `themes::selected` tint, at `lit`.
+fn quiet_with(lit: f32, corner: f32, status: button::Status) -> button::Style {
     let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let tint = themes::selected();
     button::Style {
-        background: match (active, hot) {
-            (true, _) => Some(themes::selected().into()),
+        background: match (lit > 0.003, hot) {
+            (true, _) => Some(
+                iced::Color {
+                    a: tint.a * lit.clamp(0.0, 1.0),
+                    ..tint
+                }
+                .into(),
+            ),
             (false, true) => Some(c().hover.into()),
             _ => None,
         },
@@ -521,6 +552,7 @@ mod tests {
             label,
             count: Some("3"),
             active,
+            lit: None,
             quiet: false,
             on_press: Msg::Go(label),
             on_menu: None,
@@ -627,6 +659,38 @@ mod tests {
         assert!(
             mid > closed + 2.0 && mid < open + 1.0,
             "{closed} {mid} {open}"
+        );
+    }
+
+    /// AC-ML-3 (GLIDE): a row's mark is as lit as it is told (the tint and the bar fade in and out
+    /// as the open page changes): a half-lit row is between the unlit and the lit one.
+    #[test]
+    fn ac_ml_3_a_rows_mark_is_as_lit_as_it_is_told() {
+        use crate::themes::{self, SAPPHIRE};
+        themes::set(&SAPPHIRE);
+        let at = |lit: f32| -> [u8; 3] {
+            let mut d = data(false, true);
+            d.groups[0].items[1].lit = Some(lit);
+            let px = shot::render(sidebar(d), WIDTH as u32, 300);
+            // the second row's middle, between its label and its count
+            let (x, y) = (
+                WIDTH as usize / 2,
+                (PAD + 34.0 + 2.0 * ROW_SPACE + ROW_H * 1.5) as usize,
+            );
+            let i = (y * WIDTH as usize + x) * 4;
+            [px[i], px[i + 1], px[i + 2]]
+        };
+        let (off, half, on) = (at(0.0), at(0.5), at(1.0));
+        let d = |a: [u8; 3], b: [u8; 3]| {
+            a.iter()
+                .zip(b)
+                .map(|(a, b)| (*a as i32 - b as i32).abs())
+                .sum::<i32>()
+        };
+        assert!(d(off, on) > 6, "{off:?} {on:?}");
+        assert!(
+            d(off, half) > 2 && d(half, on) > 2,
+            "{off:?} {half:?} {on:?}"
         );
     }
 

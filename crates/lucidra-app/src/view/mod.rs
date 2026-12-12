@@ -430,6 +430,7 @@ fn item(route: Route, now: Route, s: &'static Strings) -> Item<'static, Message>
         label: route.title(s),
         count: None,
         active: route == now,
+        lit: None,
         quiet: route == Route::NewSmartAlbum,
         on_press: Message::Go(route),
         id: Some(route.focus_id()),
@@ -448,6 +449,11 @@ fn item(route: Route, now: Route, s: &'static Strings) -> Item<'static, Message>
 fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     use Route::*;
     let now = state.route();
+    // (the open page's mark is handed from row to row: each row's `lit` follows its glide)
+    let item = |r: Route, now: Route, s: &'static Strings| Item {
+        lit: Some(state.lit(r)),
+        ..item(r, now, s)
+    };
     let group = |g: Group, label: &'static str, routes: &[Route]| SideGroup {
         label,
         open: state.group_open(g),
@@ -459,6 +465,12 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let smart = SideGroup {
         rail: Some(Item {
             active: smart_now,
+            lit: Some(
+                [SmartAlbums, Ultrawide, FourK, NewSmartAlbum]
+                    .into_iter()
+                    .map(|r| state.lit(r))
+                    .fold(0.0, f32::max),
+            ),
             ..item(SmartAlbums, now, s)
         }),
         ..group(Group::Smart, s.g_smart, &[Ultrawide, FourK, NewSmartAlbum])
@@ -523,6 +535,7 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 label: s.settings,
                 count: None,
                 active: matches!(state.modal, Modal::Settings(_)),
+                lit: None,
                 quiet: false,
                 on_press: Message::OpenSettings,
                 id: Some("nav-settings"),

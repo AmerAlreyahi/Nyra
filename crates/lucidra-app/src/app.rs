@@ -311,6 +311,9 @@ pub struct State {
     pub indexing: lucidra_kit::anim::Appear<lucidra_library::Progress>,
     pub index_share: lucidra_kit::anim::Glide<1>,
     pub group_x: [lucidra_kit::anim::Expand; 4],
+    /// How lit each sidebar row's mark is, by `Route::ALL` (`GLIDE`: the mark leaves one row
+    /// and reaches the next).
+    pub lit_x: lucidra_kit::anim::Glide<14>,
     /// The last navigation was Back (the page comes from the start edge).
     nav_back: bool,
     /// This process serves the single-instance endpoint (ADR 0015).
@@ -365,6 +368,7 @@ impl State {
             ),
             index_share: lucidra_kit::anim::Glide::new([0.0], Instant::now()),
             group_x: [lucidra_kit::anim::Expand::new(true, Instant::now()); 4],
+            lit_x: lucidra_kit::anim::Glide::new([0.0; 14], Instant::now()),
             serving: false,
             primary: None,
             fades: crate::fades::Fades::new(
@@ -388,6 +392,7 @@ impl State {
             side: lucidra_kit::anim::Expand::new(!state.settings.sidebar.collapsed, at),
             rim: lucidra_kit::anim::Glide::new(state.rim_target(), at),
             group_x: Group::ALL.map(|g| lucidra_kit::anim::Expand::new(state.group_open(g), at)),
+            lit_x: lucidra_kit::anim::Glide::new(state.lit_target(), at),
             ..state
         };
         state.apply();
@@ -591,6 +596,18 @@ impl State {
         }
     }
 
+    /// Which sidebar row is lit now (1) and which not (0), by `Route::ALL`.
+    fn lit_target(&self) -> [f32; 14] {
+        let now = self.route();
+        Route::ALL.map(|r| f32::from(u8::from(r == now)))
+    }
+
+    /// How lit `route`'s sidebar mark is at the app's `now`.
+    pub fn lit(&self, route: Route) -> f32 {
+        let i = Route::ALL.iter().position(|r| *r == route).unwrap_or(0);
+        self.lit_x.get(i, self.now).clamp(0.0, 1.0)
+    }
+
     fn arrived(&mut self) {
         // the page slides in from the side the navigation came from (`nav_back`: Back)
         let forward = !std::mem::take(&mut self.nav_back);
@@ -629,6 +646,10 @@ impl State {
         let rim = self.rim_target();
         if self.rim.target() != rim {
             self.rim.set(rim, now);
+        }
+        let lit = self.lit_target();
+        if self.lit_x.target() != lit {
+            self.lit_x.set(lit, now);
         }
         self.fades
             .follow(fades_before, fades_now, self.ctx.as_ref(), now);
@@ -2209,6 +2230,7 @@ impl State {
             || lucidra_kit::motion::Moving::moving(&self.side, self.now)
             || lucidra_kit::motion::Moving::moving(&self.library.stagger, self.now)
             || lucidra_kit::motion::Moving::moving(&self.rim, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.lit_x, self.now)
             || lucidra_kit::motion::Moving::moving(&self.indexing, self.now)
             || lucidra_kit::motion::Moving::moving(&self.index_share, self.now)
             || self
@@ -3073,6 +3095,30 @@ mod tests {
         assert!(s.indexing.visible(s.now), "it fades out as a copy");
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
         assert!(!s.indexing.visible(s.now) && !s.animating());
+    }
+
+    /// AC-ML-3 (GLIDE): the sidebar's open mark is handed from the row the page leaves to the row it
+    /// reaches (both partly lit on the way) and the clock stops after.
+    #[test]
+    fn ac_ml_3_the_open_rows_mark_glides_to_the_next_row() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        assert_eq!((s.lit(Route::Timeline), s.lit(Route::Folders)), (1.0, 0.0));
+        let _ = s.update(Message::Go(Route::Folders));
+        assert!(s.animating());
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(60)));
+        let (from, to) = (s.lit(Route::Timeline), s.lit(Route::Folders));
+        assert!(
+            from > 0.0 && from < 1.0 && to > 0.0 && to < 1.0,
+            "{from} {to}"
+        );
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert_eq!((s.lit(Route::Timeline), s.lit(Route::Folders)), (0.0, 1.0));
+        assert!(!s.animating());
     }
 
     /// AC-ML-3: maximising glides the window's rim and corner radius to nothing, restoring glides
