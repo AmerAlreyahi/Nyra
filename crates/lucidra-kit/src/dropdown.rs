@@ -1097,6 +1097,70 @@ mod tests {
         assert_eq!(done, window::RedrawRequest::Wait, "settled: no frame asked");
     }
 
+    /// AC-ML-8 (MENU): under reduced motion the menu is there at once: no frame is ever asked.
+    #[test]
+    fn ac_ml_8_the_menu_asks_for_no_frames_when_motion_is_reduced() {
+        use iced::advanced::clipboard;
+        use iced::{Event, mouse::Button, mouse::Event as Mouse, window};
+        use iced_runtime::user_interface::{Cache, State as Ui, UserInterface};
+        use std::time::{Duration, Instant};
+        let size = Size::new(400.0, 400.0);
+        let view = || -> iced::Element<'static, &'static str> {
+            iced::widget::container(super::dropdown(&LANGS[..], Some("English"), "", |l| l))
+                .padding(20)
+                .into()
+        };
+        let mut r = shot::renderer();
+        let mut cache = Cache::default();
+        let mut send = |e: Event, at: Point, cache: Cache| -> (Cache, window::RedrawRequest) {
+            crate::fade::set_cpu(false);
+            crate::motion::set_reduced(true);
+            let mut ui = UserInterface::build(view(), size, cache, &mut r);
+            let (state, _) = ui.update(
+                &[e],
+                mouse::Cursor::Available(at),
+                &mut r,
+                &mut clipboard::Null,
+                &mut Vec::new(),
+            );
+            let ask = match state {
+                Ui::Updated { redraw_request, .. } => redraw_request,
+                _ => window::RedrawRequest::Wait,
+            };
+            (ui.into_cache(), ask)
+        };
+        let at = Point::new(60.0, 36.0);
+        for e in [
+            Event::Mouse(Mouse::CursorMoved { position: at }),
+            Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+            Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+        ] {
+            cache = send(e, at, cache).0;
+        }
+        // (the first frame lays the overlay out; it is asked for the beat after)
+        let t = Instant::now();
+        let (c, first) = send(Event::Window(window::Event::RedrawRequested(t)), at, cache);
+        cache = c;
+        let (c, frame) = send(
+            Event::Window(window::Event::RedrawRequested(
+                t + Duration::from_millis(30),
+            )),
+            at,
+            cache,
+        );
+        cache = c;
+        for ask in [&first, &frame] {
+            assert_eq!(*ask, window::RedrawRequest::Wait, "reduced: no frame");
+        }
+        let (_, done) = send(
+            Event::Window(window::Event::RedrawRequested(t + Duration::from_secs(3))),
+            at,
+            cache,
+        );
+        assert_eq!(done, window::RedrawRequest::Wait, "settled: no frame asked");
+        crate::motion::set_reduced(false);
+    }
+
     /// F8 (#213): the labelled menu opener starts at the start edge (right in Arabic) with a
     /// F8: a press on the opener at the start edge (left; right in Arabic) opens the menu, and
     /// a press on its first row picks it.

@@ -357,4 +357,61 @@ mod tests {
         assert_eq!(done, window::RedrawRequest::Wait, "settled: no more frames");
         assert_eq!(red_x(&mut ui, &mut r), 50.0, "back in its place");
     }
+
+    /// AC-ML-8: under reduced motion a followed value (the toggle's knob, the tick's pop) is in its
+    /// place at once and asks for no frame.
+    #[test]
+    fn ac_ml_8_a_followed_value_is_in_place_when_motion_is_reduced() {
+        gpu();
+        let size = Size::new(200.0, 40.0);
+        let mut r = shot::renderer();
+        let mut ui = UserInterface::build(view(0.0), size, Cache::default(), &mut r);
+        assert_eq!(red_x(&mut ui, &mut r), 50.0);
+        gpu();
+        motion::set_reduced(true);
+        let mut ui = UserInterface::build(view(1.0), size, ui.into_cache(), &mut r);
+        assert_eq!(red_x(&mut ui, &mut r), 50.0, "the knob is there at once");
+        let mut out = Vec::new();
+        let (state, _) = ui.update(
+            &[Event::Window(
+                window::Event::RedrawRequested(Instant::now()),
+            )],
+            mouse::Cursor::Unavailable,
+            &mut r,
+            &mut clipboard::Null,
+            &mut out,
+        );
+        let ask = match state {
+            iced_runtime::user_interface::State::Updated { redraw_request, .. } => redraw_request,
+            _ => window::RedrawRequest::Wait,
+        };
+        assert_eq!(ask, window::RedrawRequest::Wait, "no frame asked");
+        // (the tick's pop: a scaled follow turning on is full size at once)
+        let pop = |target: f32| -> Element<'static, ()> {
+            container(
+                Follow::new(
+                    container(Space::new().width(20).height(20)).style(|_| container::Style {
+                        background: Some(Color::from_rgb(1.0, 0.0, 0.0).into()),
+                        ..container::Style::default()
+                    }),
+                    target,
+                    Vector::ZERO,
+                )
+                .scaling(0.5),
+            )
+            .padding(iced::Padding::ZERO.left(50))
+            .into()
+        };
+        let mut ui = UserInterface::build(pop(0.0), size, Cache::default(), &mut r);
+        let _ = red_x(&mut ui, &mut r);
+        gpu();
+        motion::set_reduced(true);
+        let mut ui = UserInterface::build(pop(1.0), size, ui.into_cache(), &mut r);
+        assert_eq!(
+            red_x(&mut ui, &mut r),
+            50.0,
+            "the tick is full size at once"
+        );
+        motion::set_reduced(false);
+    }
 }
