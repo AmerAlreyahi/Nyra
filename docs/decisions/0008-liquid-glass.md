@@ -63,3 +63,44 @@ Built on `feat/chrome-and-scale` (spec `docs/specs/chrome-and-scale.md`).
   (`docs/manual-tests/chrome-and-scale.md`).
 - **Goldens** stay flat (CPU); the glass is checked and rendered by
   `crates/lucidra-app/tests/glass_gpu.rs` on wgpu (lavapipe in CI), PNGs in `docs/design/glass/`.
+
+## Amendment 2026-12-12 — glass outside media: the one-time snapshot (owner: "try it")
+
+Spike: `spikes/glass-snapshot/RESULTS.md`. Code: `crates/lucidra-kit/src/glass/snapshot.rs`.
+
+**The question.** Glass needs what lies behind it; over media the stage registers its picture, but
+over the app's own surfaces (library grid, sidebar, Settings) there is nothing to register, and
+iced hands no frame back.
+
+**Options found (iced 0.14, wgpu 27):**
+
+1. *A shader primitive reads its target:* impossible — iced configures the window surface
+   `RENDER_ATTACHMENT` only (no `COPY_SRC` / `TEXTURE_BINDING`); patching iced breaks ADR 0001.
+2. *`window::screenshot` task:* renders the last presented frame (with the menu already in it),
+   arrives later, full size. Rejected.
+3. **Mid-draw `Headless::screenshot` (chosen):** iced's own public offscreen render of its layer
+   stack. When a floating layer starts drawing, the stack holds exactly what lies behind it. Taken
+   **once per open** at ≤ 1024 px, kept in the layer's widget state while it is open, dropped on
+   close; frosted like a photo's backdrop copy. Every wgpu backend; the rest of the frame is
+   pixel-identical (measured). Glass already in the stack is left out of the snapshot.
+4. *`Renderer::present` into a glass texture:* the same without the GPU→CPU read-back; needs the
+   device before the first glass. The upgrade path (ponytail).
+5. *Re-describing the scene to the glass:* a second renderer of the app; rejected.
+
+**Cost (lavapipe, real library page 1280 × 800):** capture 9–12 ms **once per open** (a real GPU:
+~1 ms + the read-back wait), 2.5 MB while open (+ its GPU copy); later frames +5–7 ms (the glass
+quads, as over a still photo); nothing captured, uploaded or blurred again while open; idle 0.
+A capture **per frame** (the floating player over a scrolling grid) costs +15 ms/frame on
+lavapipe: rejected.
+
+**Decision (builder's recommendation, pending the owner's look at
+`docs/design/glass/library-menu-*.png`):**
+
+- **Right-click menus over the app's surfaces get Liquid Glass** over the snapshot
+  (`context_menu::layer` is a `glass::snapshot`; `Face::Flat` cards are `glass::frosted`). The face
+  follows the theme like the chrome's. tiny-skia (goldens), Reduce transparency and glass-less
+  devices keep the flat card — the goldens do not change.
+- **The floating player over the grid keeps its flat frosted tint** (its backdrop moves with every
+  scroll).
+- **Dialogs:** the same two calls would frost them; not switched on (their opaque card is the
+  approved design) — the owner's call.

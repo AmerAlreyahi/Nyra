@@ -383,6 +383,39 @@ the spike's estimate is ~0.4–1 ms on an iGPU at 1×, ~1.5–4 ms at 2×).
   the effect adds ~2,000 lines of Rust and 3 WGSL files (~25 KB of text), no new crate. Compare
   the CI `app-build` artifacts before / after.
 
+### 2026-12-12 — Glass outside media (snapshot) and the soft fades (ADR 0008 amendment, ADR 0014)
+
+Cloud container, 4 vCPU, **no GPU: Mesa lavapipe**, debug test build,
+`LUCIDRA_GLASS_MEASURE=10 cargo test -p lucidra-app --test glass_menu_gpu -- --nocapture`. One
+"frame" = the app's real view (library Timeline with 60 thumbnails, 1280 × 800 logical, 1×) built,
+laid out, drawn by iced's wgpu renderer and read back; best of 10. Spike numbers (mock page,
+1440 × 900, 1× and 2×): `spikes/glass-snapshot/RESULTS.md`. **Real-GPU numbers: owner pending.**
+
+| Frame (lavapipe) | Sapphire | Daylight |
+|---|---|---|
+| Library page, no menu | 13.8 ms | 13.5 ms |
+| Right-click menu, flat card (Reduce transparency) | 14.7 ms | 14.2 ms |
+| Menu on snapshot glass, later frames (glass quads only) | 21.6 ms (+6.9) | 19.5 ms (+5.3) |
+| Menu's first glass frame (capture + upload + region blur) | 49.2 ms | 55.9 ms |
+| … of which the capture (`glass::STATS.snapshot_us`) | 9.3 ms | 11.9 ms |
+
+A second run gave 19.9 / 19.8 ms (glass menu) and capture 12.6 / 7.9 ms: the container's CPU is
+shared, read the rows as ±3 ms.
+
+| Viewer, 1280 × 800, 6 glass chrome surfaces (lavapipe, best of 10) | At rest | Mid-fade (alpha 0.84) |
+|---|---|---|
+| Frame | 26.7 ms | 26.7 ms (±0) |
+- **Once per open:** the capture renders iced's layer stack offscreen at ≤ 1024 px and reads it
+  back (a real GPU: ~1 ms + the read-back's wait); the menu fades in from clear over 140 ms, so
+  the first frames show little of it. Later frames capture, upload and blur nothing (asserted).
+- **Memory:** the snapshot, 1024 × 640 × 4 = 2.6 MB, in the menu layer's widget state while it is
+  open (dropped on close) + its GPU copy (the glass's one backdrop texture).
+- **Fades:** no texture, no extra pass: the same draw with faded colours; the faded theme copies
+  are made once per (theme, 1/32 step). The 16 ms frame clock runs only while a fade moves
+  (100–200 ms), then stops (`ac_fade_3`, `ac_fade_5`); idle stays 0. The CPU renderer and reduced
+  motion: no fade at all.
+- **Goldens:** unchanged (fades at rest draw the plain path; the CPU renderer keeps the flat card).
+
 ## Visual polish (2026-12-07, branch `claude/visual-polish`)
 
 Headless CPU renderer (kit `shot::frame_times`, release, 1280 x 800, Sapphire, 300 frames after

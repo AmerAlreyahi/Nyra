@@ -89,12 +89,14 @@ empty states) keep the widget's room below them.
    (owner rule: one floating widget look).
 3. Transport buttons keep 34 px hit targets (the board's 16 px glyphs sit 18 px apart, not 12).
 4. Motion: the widget and the panel **enter** with the kit's PANEL tokens (200 ms `Soft`,
-   4 px rise / shift; reduced motion: none) but **without the fade**, and they **leave at once**:
-   iced 0.14's CPU renderer has no group opacity (`ponytail:` in `current.rs`). Pill ↔ card
-   size change and MORPH / SETTLE are instant.
-5. Over the library grid the widget has the **flat translucent face**, not glass: glass needs what
-   lies behind registered as a backdrop, and iced does not hand its own drawn scene back. Glass
-   applies over the film (the Player's surface) as before.
+   4 px rise / shift, **and a fade** since 2026-12-12, ADR 0014); the panel also **fades out**
+   (150 ms); the widget still **leaves at once** (its media is gone when it closes: `ponytail:` in
+   `current.rs`). Reduced motion and the CPU renderer: no motion. Pill ↔ card size change and
+   MORPH / SETTLE are instant.
+5. Over the library grid the widget has the **flat translucent face**, not glass: a snapshot of
+   the grid would have to be taken on every scroll frame (+15 ms/frame on lavapipe,
+   `spikes/glass-snapshot/RESULTS.md`), so the owner-approved snapshot glass is used for menus
+   only. Glass applies over the film (the Player's surface) as before.
 6. The panel is 340 wide (the board) while the Viewer's info panel is 380 (`slide_over::WIDTH`).
 7. The film's controls card keeps the Player's transport order (prev · −10 · play · +10 · next ·
    title) and adds **Up next · ⌄ · ×** after full screen; the narrow card adds × after `⋯`.

@@ -111,13 +111,15 @@ it is the toolbars' per-pixel glass cost over the menu's area only (ADR 0008).
 
 ## Differences from the design (each needs the owner's OK)
 
-1. **Flat card over the app's own surfaces** (library, sidebar, settings, the floating player,
-   the queue). The board draws glass there; that needs the one-time snapshot of iced's frame (flow
-   owner question 3, not decided). Over the Viewer and the Player the menu is on the real chrome
-   glass. Marked `ponytail:` in `kit::context_menu::Face::Flat`.
-2. **No open / close motion yet.** `motion.md` asks a 140 ms fade + 0.98 scale in and a 100 ms fade
-   out; iced 0.14 has no group opacity and the kit's `fade::scoped` is still planned, so the menu
-   appears and goes at once (as reduced motion). No timer runs either way. Marked `ponytail:`.
+1. **Glass over the app's own surfaces (2026-12-12):** the board draws glass there; the menu now
+   frosts a one-time snapshot of the window under it (owner: "try the one-time snapshot"; ADR 0008
+   amendment 2026-12-12, `spikes/glass-snapshot/`). The CPU renderer (goldens), Reduce
+   transparency and glass-less devices keep the flat card. Over the Viewer and the Player the menu
+   is on the chrome glass as before.
+2. **Open / close motion (2026-12-12):** 140 ms fade + 0.98 scale from where it opened, 100 ms
+   fade out after a dismissal (Esc, a press outside); a chosen item closes it at once (ADR 0014,
+   `kit::fade`). Reduced motion and the CPU renderer: at once. The frame clock runs only while it
+   moves.
 3. **Submenus open on hover without the 200 ms intent** (a deadline checked on pointer moves is
    the planned way). Marked `ponytail:` in `app.rs`.
 4. **Mac / Linux press-drag-release** (press, drag onto a row, release picks it) is not wired:

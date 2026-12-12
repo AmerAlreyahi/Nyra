@@ -91,7 +91,8 @@ is not applied). Window size and position are stored in the OS's logical px (× 
 
 ## Out of scope
 
-Glass over non-media surfaces (library grid, dialogs: not decided); OS backdrop materials (Mica:
+Glass over non-media surfaces (since 2026-12-12: right-click menus frost a one-time snapshot,
+ADR 0008 amendment; dialogs and the floating player over the grid stay flat); OS backdrop materials (Mica:
 the owner means Liquid Glass); the chrome fade (motion tokens are being retuned by the polish
 builder: the chrome still shows / hides at once, see differences); OS "reduce transparency"
 detection (Settings switch instead); the adaptive "glass misses its budget N times → flat" guard;
@@ -108,5 +109,5 @@ discrete/integrated GPU detection.
 | Info panel: docked mode + its dock button, `viewer/info-docked` | Removed (floating only) | Owner 2026-12-07: "wtf is that, please remove it" |
 | Tooltips on every button | None on back, prev/next, zoom ±, close | Owner 2026-12-07: "don't over-exaggerate" |
 | Settings › Appearance has no Interface size / Reduce transparency rows | Interface size (Auto + 5 sizes, Auto shows its percent) in its own section; Reduce transparency under Motion | Owner request; the design (ADR 0007) is silent |
-| Chrome fades 150/200 ms | Shown / hidden at once | No group opacity in iced 0.14; the motion retune (docs/design/motion.md) is a separate builder's |
+| Chrome fades 150/200 ms | Fades in 150 ms (`Soft`) / out 180 ms (`Exit`) since 2026-12-12 (ADR 0014); at once with its page, with reduced motion and on the CPU renderer | — (was: no group opacity in iced 0.14) |
 | Glass over the scrims | The glass frosts the photo without the scrim | The scrim is an iced quad, not part of the backdrop (ponytail in `glass/gpu.rs` header) |

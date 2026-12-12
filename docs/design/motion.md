@@ -86,9 +86,12 @@ for "soft". They are replaced by `Soft` in Lucidra's widgets.
 The design spec §4.7 media tokens (`CHROME_IN` 150, `ZOOM` 160, `CROSSFADE` 160 → 200) move here.
 `CHROME_OUT` changes 200 → 180.
 
-**Subtree fade.** Chrome and menu fades need the kit's planned `fade::scoped(alpha, ..)`
-(README §4.7 "GPU note"). Until it exists, a widget that cannot fade appears and disappears
-instantly. That is allowed: instant is always acceptable, and an abrupt slide is not.
+**Subtree fade.** Chrome and menu fades use the kit's `fade::scoped` / `fade::fade` (2026-12-12,
+ADR 0014): every colour of the subtree at the scope's alpha, the glass by its coverage. The app's
+faders (`lucidra-app/src/fades.rs`): media chrome (Viewer, Player, song stage), context menus, the
+floating player's entrance and the floating panel. Instant with reduced motion and on the CPU
+renderer. A widget that cannot fade yet (the floating player leaving) appears and disappears
+instantly: instant is always acceptable, an abrupt slide is not.
 
 ## 5. Checks (for the PRs that implement this)
 
