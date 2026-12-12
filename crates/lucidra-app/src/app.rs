@@ -184,6 +184,8 @@ pub enum Message {
     Picked(Vec<std::path::PathBuf>),
     /// A file dropped on the window (images to the Viewer, the rest to the player as before).
     Dropped(std::path::PathBuf),
+    /// Files are (not any more) held over the window: its drop target shows (`Appear`).
+    DropOver(bool),
     /// The right-click menus (`context.rs`).
     Ctx(context::Msg),
     /// The confirm of "Remove folder from library…" said Remove.
@@ -318,6 +320,8 @@ pub struct State {
     pub thumbs: crate::lively::Thumbs,
     /// The Timeline's body: the empty state and the grid fade into each other (`CROSSFADE`).
     pub body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
+    /// The drop target over the window while files are dragged over it.
+    pub drop_over: lucidra_kit::anim::Appear<()>,
     /// The last navigation was Back (the page comes from the start edge).
     nav_back: bool,
     /// This process serves the single-instance endpoint (ADR 0015).
@@ -374,6 +378,11 @@ impl State {
             group_x: [lucidra_kit::anim::Expand::new(true, Instant::now()); 4],
             lit_x: lucidra_kit::anim::Glide::new([0.0; 14], Instant::now()),
             thumbs: crate::lively::Thumbs::at_rest_default(Instant::now()),
+            drop_over: lucidra_kit::anim::Appear::new(
+                lucidra_kit::motion::WIDGET,
+                lucidra_kit::motion::POPOVER_ENTER,
+                Instant::now(),
+            ),
             body: lucidra_kit::anim::Crossfade::new(
                 crate::view::library::Body::Waiting,
                 Instant::now(),
@@ -1673,7 +1682,16 @@ impl State {
             }
             Message::Open => return pick_media(),
             Message::Picked(paths) => return self.open_paths(paths, true, false),
+            Message::DropOver(on) => {
+                match (on, self.drop_over.on()) {
+                    (true, false) => self.drop_over.show((), self.now),
+                    (false, true) => self.drop_over.hide(self.now),
+                    _ => {}
+                }
+                return Task::none();
+            }
             Message::Dropped(path) => {
+                self.drop_over.hide(self.now);
                 // a subtitle on the Player is added (AC-VIDEO-7); a film opens it
                 if self.video.covers() && lucidra_player::video::is_subtitle(&path) {
                     self.video.add_subtitle(&path);
@@ -1707,6 +1725,7 @@ impl State {
                 self.fades.tick(now);
                 self.pages.prune(now);
                 self.body.prune(now);
+                self.drop_over.prune(now);
                 self.indexing.prune(now);
                 let mut tasks = Vec::new();
                 if self.viewer.gliding() {
@@ -2263,6 +2282,7 @@ impl State {
             || lucidra_kit::motion::Moving::moving(&self.lit_x, self.now)
             || lucidra_kit::motion::Moving::moving(&self.thumbs, self.now)
             || lucidra_kit::motion::Moving::moving(&self.body, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.drop_over, self.now)
             || lucidra_kit::motion::Moving::moving(&self.indexing, self.now)
             || lucidra_kit::motion::Moving::moving(&self.index_share, self.now)
             || self
@@ -2563,6 +2583,8 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
         Event::Window(window::Event::Focused) => Some(Message::Focus(true)),
         Event::Window(window::Event::Unfocused) => Some(Message::Focus(false)),
         Event::Window(window::Event::FileDropped(path)) => Some(Message::Dropped(path)),
+        Event::Window(window::Event::FileHovered(_)) => Some(Message::DropOver(true)),
+        Event::Window(window::Event::FilesHoveredLeft) => Some(Message::DropOver(false)),
         _ => None,
     }
 }
@@ -3350,6 +3372,33 @@ mod tests {
         );
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
         assert!(!s.animating());
+    }
+
+    /// AC-ML-4 (APPEAR): files held over the window show its drop target (it fades in), leaving or
+    /// dropping hides it (it fades out as a copy), and the clock stops after each.
+    #[test]
+    fn ac_ml_4_the_drop_target_appears_while_files_are_held_over() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        assert!(!s.drop_over.visible(s.now) && !s.animating());
+        let _ = s.update(Message::DropOver(true));
+        assert!(s.drop_over.on() && s.animating());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
+        assert!(
+            s.drop_over.visible(s.now) && !s.animating(),
+            "shown at rest"
+        );
+        let _ = s.update(Message::DropOver(false));
+        assert!(!s.drop_over.on() && s.animating(), "it fades out");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
+        assert!(!s.drop_over.visible(s.now) && !s.animating());
+        // a drop hides it too
+        let _ = s.update(Message::DropOver(true));
+        let _ = s.update(Message::Dropped("/p/photo.jpg".into()));
+        assert!(!s.drop_over.on());
     }
 
     /// AC-ML-3: maximising glides the window's rim and corner radius to nothing, restoring glides

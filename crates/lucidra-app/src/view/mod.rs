@@ -137,7 +137,32 @@ pub fn view(state: &State) -> Element<'_, Message> {
         Some(line) => stack![window, line].into(),
         None => window,
     };
+    // the drop target while files are held over the window (it takes no press of its own)
+    let window = match state.drop_over.view(state.now, None, |_| drop_target()) {
+        Some(target) => stack![window, target].into(),
+        None => window,
+    };
     frame(state, lucidra_kit::context_menu::root(window))
+}
+
+/// The window's drop target: a soft accent tint under a 2 px accent ring, the window's corners.
+// ponytail: the board draws no drop target; this is the minimum (no words, so no new strings);
+// give it the board's look when the owner picks one.
+fn drop_target<'a>() -> Element<'a, Message> {
+    lucidra_kit::context_menu::inert(
+        container(Space::new().width(Fill).height(Fill))
+            .width(Fill)
+            .height(Fill)
+            .style(|_| container::Style {
+                background: Some(c().accent_soft.into()),
+                border: Border::default()
+                    .rounded(WINDOW_RADIUS)
+                    .width(2.0)
+                    .color(c().accent),
+                ..container::Style::default()
+            })
+            .into(),
+    )
 }
 
 /// `under` with the Remove confirm over it, when one is asked from Settings (or fading out).
