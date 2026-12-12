@@ -100,3 +100,10 @@ instantly: instant is always acceptable, an abrupt slide is not.
 - The idle-CPU budget (0 %) is measured with a menu, a toast and the chrome after they have
   settled.
 - Reduced motion: goldens of the first frame equal those of the last frame.
+- The six later uses (`docs/specs/motion-rest.md`: dialogs, submenus, toolbar morph, viewer zoom,
+  slideshow crossfade, thumbnails) are inside the same checks: `ac_polish_10` lists their tokens
+  (all ≤ 200 ms, submenu and dialog exits shorter than entries, scale ≥ 0.98), the curves test covers
+  `Soft` for the zoom's easing, and `ac_mr_*` assert instant under reduced motion and on the CPU
+  renderer, a retargeted zoom without a jump, thumbnails read back from the cache without a fade, and
+  that no frame clock runs at rest. A frame of each animation allocates nothing
+  (`tests/motion_rest_perf.rs`).
