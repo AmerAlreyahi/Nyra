@@ -15,6 +15,8 @@ use iced::futures::{Stream, StreamExt};
 use iced::widget::image::Handle;
 use iced::{Point, Size, Subscription, Task, window};
 use lucidra_core::settings::Settings;
+
+use crate::hover::Hover;
 use lucidra_platform::awake::Awake;
 use lucidra_player::mpv;
 use lucidra_player::mpv::video::VideoMpv;
@@ -135,6 +137,14 @@ pub enum Key {
     Enter,
 }
 
+/// The chrome regions the pointer can rest on (`Msg::Over`; one bit each in `Video::over`).
+pub mod region {
+    pub const TOP: u8 = 0;
+    pub const CARD: u8 = 1;
+    pub const MENU: u8 = 2;
+    pub const RESUME: u8 = 3;
+}
+
 #[derive(Debug, Clone)]
 pub enum Msg {
     /// The engine was made for `generation` (or why not).
@@ -166,8 +176,8 @@ pub enum Msg {
 
     /// The pointer moved (window coordinates).
     Moved(Point),
-    /// The pointer is over a floating card or the top bar (the chrome never hides then).
-    Over(bool),
+    /// The pointer entered / left one of the chrome's regions (it never hides then).
+    Over(u8, bool),
     Beat(Instant),
     /// The resume card.
     Resume,
@@ -227,7 +237,10 @@ pub struct Video {
     pub chrome: bool,
     last_move: Instant,
     last_at: Option<Point>,
-    pub over: bool,
+    pub over: Hover,
+    /// The app holds the chrome up: a context menu is open, keyboard focus is on a chrome
+    /// control (AC-UXF-1; set by the app after each update, as `dialog`).
+    pub held: bool,
     pub menu: Option<Menu>,
     pub fullscreen: bool,
     pub resume: Option<Resume>,
@@ -287,7 +300,8 @@ impl Default for Video {
             chrome: true,
             last_move: Instant::now(),
             last_at: None,
-            over: false,
+            over: Hover::default(),
+            held: false,
             menu: None,
             fullscreen: false,
             resume: None,
@@ -406,7 +420,8 @@ impl Video {
             && !self.panel
             && self.chrome
             && self.playing()
-            && !self.over
+            && !self.over.any()
+            && !self.held
             && self.menu.is_none()
             && self.resume.is_none()
             && !self.scrubbing
@@ -643,11 +658,26 @@ impl Video {
     pub fn update(&mut self, msg: Msg, settings: &mut Settings) -> (Task<Msg>, Effects) {
         let mut fx = Effects::default();
         let had = (self.menu.is_some(), self.resume.is_some());
+        // a click, key, scrub or menu action restarts the idle clock (AC-UXF-1)
+        if !matches!(
+            msg,
+            Msg::Started(..)
+                | Msg::Engine(_)
+                | Msg::Beat(_)
+                | Msg::Moved(_)
+                | Msg::Viewport(_)
+                | Msg::Modifiers(_)
+        ) {
+            self.last_move = Instant::now();
+        }
         let task = self.step(msg, settings, &mut fx);
         // a menu or the resume card went away under the pointer: its `on_exit` never comes, so
         // the hover is dropped here (the card's own area sends `on_enter` again on a move)
-        if (had.0 && self.menu.is_none()) || (had.1 && self.resume.is_none()) {
-            self.over = false;
+        if had.0 && self.menu.is_none() {
+            self.over.set(region::MENU, false);
+        }
+        if had.1 && self.resume.is_none() {
+            self.over.set(region::RESUME, false);
         }
         self.sync();
         (task, fx)
@@ -808,7 +838,7 @@ impl Video {
                 self.menu = None;
                 self.hover = None;
                 self.scrubbing = false;
-                self.over = false;
+                self.over.clear();
                 self.mini = true;
                 if self.fullscreen {
                     return self.set_fullscreen(false);
@@ -819,7 +849,7 @@ impl Video {
                 self.show_chrome();
             }
             Msg::Moved(at) => self.moved(at),
-            Msg::Over(over) => self.over = over,
+            Msg::Over(region, over) => self.over.set(region, over),
             Msg::Beat(now) => self.beat(now),
             // (only once the card shows: before, the saved place must stay)
             Msg::Resume if self.resume_shown() => {
@@ -1552,7 +1582,7 @@ pub mod tests {
         assert!(v.chrome);
         for hold in [
             Msg::Engine(VideoEvent::Paused(true)),
-            Msg::Over(true),
+            Msg::Over(region::CARD, true),
             Msg::Menu(Menu::Speed),
         ] {
             let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
@@ -1564,9 +1594,9 @@ pub mod tests {
         // a menu picked under the pointer: its hover goes with it, the chrome may hide again
         let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
         send(&mut v, Msg::Menu(Menu::Speed), &mut s);
-        send(&mut v, Msg::Over(true), &mut s);
+        send(&mut v, Msg::Over(region::MENU, true), &mut s);
         send(&mut v, Msg::Speed(2.0), &mut s);
-        assert!(!v.over && v.may_hide());
+        assert!(!v.over.any() && v.may_hide());
         // while scrubbing, at the end, and over the error card it stays too
         let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
         send(&mut v, Msg::Seek(10.0), &mut s);
@@ -1584,6 +1614,47 @@ pub mod tests {
             &mut s,
         );
         assert!(!v.may_hide());
+    }
+
+    /// AC-UXF-1: the video chrome stays while any region is hovered or a context menu / focus
+    /// holds it; a click, key or leaving a region restarts the idle clock.
+    #[test]
+    fn ac_uxf_1_the_video_chrome_stays_while_used() {
+        let mut s = Settings::default();
+        let t0 = Instant::now();
+        // two regions: leaving one while on the other keeps it
+        let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+        send(&mut v, Msg::Over(region::TOP, true), &mut s);
+        send(&mut v, Msg::Over(region::CARD, true), &mut s);
+        send(&mut v, Msg::Over(region::TOP, false), &mut s);
+        assert!(!v.may_hide());
+        send(&mut v, Msg::Over(region::CARD, false), &mut s);
+        assert!(v.may_hide());
+        // a context menu / keyboard focus (set by the app) holds it
+        v.held = true;
+        assert!(!v.may_hide());
+        v.held = false;
+        // leaving a card restarts the clock: no hide on the very next beat
+        v.idle_since(t0 - IDLE * 3);
+        send(&mut v, Msg::Over(region::CARD, false), &mut s);
+        send(&mut v, Msg::Beat(Instant::now()), &mut s);
+        assert!(v.chrome, "the exit was activity");
+        // a key (volume, seek) and a menu pick restart it
+        for msg in [
+            Msg::Key(Key::VolumeUp),
+            Msg::Key(Key::Seek {
+                forward: true,
+                fine: false,
+            }),
+            Msg::Speed(1.5),
+            Msg::StagePress,
+        ] {
+            let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+            v.idle_since(t0 - IDLE * 3);
+            send(&mut v, msg.clone(), &mut s);
+            send(&mut v, Msg::Beat(Instant::now()), &mut s);
+            assert!(v.chrome, "{msg:?} restarts the clock");
+        }
     }
 
     #[test]

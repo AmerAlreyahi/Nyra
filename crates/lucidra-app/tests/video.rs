@@ -60,7 +60,7 @@ fn state(theme: ThemeId, dir: Direction, size: Size) -> State {
     v.paused = false;
     v.duration = Some(DURATION);
     v.position = POSITION;
-    v.over = false;
+    v.over.clear();
     v.tracks = tracks(dir);
     v.relabel();
     s
@@ -169,7 +169,7 @@ fn ac_video_13_controls_wide() {
 
 #[test]
 fn ac_video_13_narrow() {
-    check("narrow", MIN, |s, _| s.video.over = true);
+    check("narrow", MIN, |s, _| s.video.over.set(0, true));
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn ac_video_3_hidden() {
 #[test]
 fn ac_video_4_scrub_hover() {
     check("scrub-hover", REVIEW, |s, _| {
-        s.video.over = true;
+        s.video.over.set(0, true);
         s.video.hover = Some(RESUME_AT as f32);
     });
 }
@@ -188,7 +188,7 @@ fn ac_video_4_scrub_hover() {
 #[test]
 fn ac_video_7_subtitles_menu() {
     check("subtitles-menu", REVIEW, |s, _| {
-        s.video.over = true;
+        s.video.over.set(0, true);
         s.video.menu = Some(Menu::Subtitles);
     });
 }
@@ -198,7 +198,7 @@ fn ac_video_7_subtitles_menu() {
 #[test]
 fn breaker6_a_long_subtitle_menu_scrolls() {
     check("subtitles-long", MIN, |s, _| {
-        s.video.over = true;
+        s.video.over.set(0, true);
         s.video.menu = Some(Menu::Subtitles);
         s.video.tracks.retain(|t| t.kind != TrackKind::Subtitle);
         for id in 1..=40 {
@@ -220,7 +220,7 @@ fn breaker6_a_long_subtitle_menu_scrolls() {
 #[test]
 fn ac_video_7_audio_menu() {
     check("audio-menu", REVIEW, |s, _| {
-        s.video.over = true;
+        s.video.over.set(0, true);
         s.video.menu = Some(Menu::Audio);
     });
 }
@@ -228,7 +228,7 @@ fn ac_video_7_audio_menu() {
 #[test]
 fn ac_video_6_speed_menu() {
     check("speed-menu", REVIEW, |s, _| {
-        s.video.over = true;
+        s.video.over.set(0, true);
         s.video.menu = Some(Menu::Speed);
     });
 }
@@ -308,7 +308,7 @@ fn open_stage_menu(s: &mut State, dir: Direction) {
 #[test]
 fn ac_ctx_1_video_stage_menu() {
     check("ctx-stage", REVIEW, |s, dir| {
-        s.video.over = true;
+        s.video.over.set(0, true);
         open_stage_menu(s, dir);
     });
 }
@@ -318,7 +318,7 @@ fn ac_ctx_1_video_stage_menu() {
 #[test]
 fn ac_ctx_1_video_stage_speed_submenu() {
     check("ctx-stage-speed", REVIEW, |s, dir| {
-        s.video.over = true;
+        s.video.over.set(0, true);
         open_stage_menu(s, dir);
         let _ = s.update(Message::Ctx(ctx::Msg::Hover(1)));
     });
