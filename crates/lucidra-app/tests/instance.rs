@@ -12,7 +12,14 @@ use std::time::{Duration, Instant};
 use lucidra_platform::instance::{self, Claim, Endpoint, Item};
 
 fn temp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("lucidra-si-{}-{name}", std::process::id()));
+    // /tmp on Unix: macOS's temp_dir (/var/folders/…/T/) makes the socket path longer than
+    // sun_path allows, and Endpoint::new then (rightly) turns single instance off.
+    let root = if cfg!(unix) {
+        PathBuf::from("/tmp")
+    } else {
+        std::env::temp_dir()
+    };
+    let d = root.join(format!("lucidra-si-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
