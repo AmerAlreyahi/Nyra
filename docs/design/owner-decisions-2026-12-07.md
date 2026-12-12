@@ -70,3 +70,12 @@ and the context-menu design (`docs/design/flows/context-menus.md`).
   Any deeper link (e.g. "send this link to keepfin") only through a documented, opt-in local/LAN API
   agreed with its author. Not scheduled.
 
+## Glass styles (owner, 2026-12-12)
+
+- Three glass styles with a switch in Settings › Appearance: **5 Accent tinted (default; tint from
+  the theme's accent)**, **1 Approved trial** (must match the approved design exactly; today's app
+  does not), **6 Smoked** (the "no glass" choice for users who want zero glass look).
+- Build 5 first. Options and renders: `docs/design/glass-options/`.
+- Themes: the owner allows removing near-duplicate themes, but only after approving the list;
+  Midnight OLED to become true OLED black.
+
