@@ -241,7 +241,7 @@ pub struct Video {
     /// Each track's menu label (in `tracks`' order).
     pub labels: Vec<String>,
     pub chrome: bool,
-    last_move: Instant,
+    pub(crate) last_move: Instant,
     last_at: Option<Point>,
     pub over: Hover,
     /// The app holds the chrome up: a context menu is open, keyboard focus is on a chrome
@@ -1318,6 +1318,12 @@ impl Video {
             None => subs.first().map(|t| t.id),
             Some(i) => subs.get(i + 1).map(|t| t.id),
         }
+    }
+
+    /// Something held the chrome and let go (a menu, the panel, a context menu closed): its
+    /// idle clock starts again (AC-UXF-1).
+    pub fn touch(&mut self) {
+        self.last_move = Instant::now();
     }
 
     fn show_chrome(&mut self) {

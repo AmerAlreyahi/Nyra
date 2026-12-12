@@ -424,3 +424,20 @@ fn ac_uxf_5_volume_indicator() {
         s.video.volume_note = Some(std::time::Instant::now());
     });
 }
+
+/// AC-UXF-1 (break B2): Tab puts focus on a control of the film's chrome without any message; the
+/// next idle Beat must see it and keep the chrome up.
+#[test]
+fn ac_uxf_1_a_tab_keeps_the_film_chrome_up_through_the_next_beat() {
+    use iced::keyboard::key::Named;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr, REVIEW);
+    s.video.chrome = true;
+    let tab = lucidra_kit::testing::shot::named(Named::Tab, false)[1].clone();
+    let _ = lucidra_kit::testing::shot::focus_walk(|| lucidra_app::view::view(&s), REVIEW, &[tab]);
+    assert!(lucidra_kit::focus::holding(), "Tab focused a control");
+    let later = Instant::now() + Duration::from_secs(5);
+    let _ = s.update(lucidra_app::app::Message::Video(
+        lucidra_app::video::Msg::Beat(later),
+    ));
+    assert!(s.video.chrome, "a focused control holds the chrome");
+}
