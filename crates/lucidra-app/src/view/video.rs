@@ -140,29 +140,39 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     if let Some(menu) = menu {
         layers = layers.push(menu);
     }
-    layers = layers.push(volume_note(state, s).unwrap_or_else(|| Space::new().into()));
+    layers = layers.push(volume_note(state, s));
     // (one frame of glass per draw: the video surface registers what lies behind the chrome)
     glass::scope(layers)
 }
 
 /// The volume indicator the wheel shows for a moment (AC-UXF-5); it rises in and fades out as a
 /// copy (AC-ML-5).
-fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
-    state.notes.volume.view(state.now, None, |v| {
-        let words = match v.silent {
-            true => s.v_muted.to_string(),
-            false => i18n::fmt(s.v_volume_n, &[&v.percent]),
-        };
-        container(chrome::text_bar(
-            text::own(Role::ROW_TITLE, words).color(c().text),
-        ))
-        .width(Fill)
-        .height(Fill)
-        .center_x(Fill)
-        .align_top(Fill)
-        .padding(Padding::ZERO.top(NOTE_DROP))
-        .into()
-    })
+fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let p = &state.settings.player;
+    let now_volume = crate::notes::Volume {
+        silent: p.muted || p.volume() == 0,
+        percent: p.volume() as u8,
+    };
+    crate::notes::drawn(
+        &state.notes.volume,
+        state.video.volume_note.map(|_| now_volume),
+        state.now,
+        |v| {
+            let words = match v.silent {
+                true => s.v_muted.to_string(),
+                false => i18n::fmt(s.v_volume_n, &[&v.percent]),
+            };
+            container(chrome::text_bar(
+                text::own(Role::ROW_TITLE, words).color(c().text),
+            ))
+            .width(Fill)
+            .height(Fill)
+            .center_x(Fill)
+            .align_top(Fill)
+            .padding(Padding::ZERO.top(NOTE_DROP))
+            .into()
+        },
+    )
 }
 
 /// The volume indicator's distance from the window's top.
