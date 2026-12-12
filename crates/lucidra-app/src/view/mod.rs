@@ -539,11 +539,8 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
 
 /// The content card: the page's title and, until its feature lands, an honest placeholder.
 fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    // the page switch (`PAGE`): the page on screen and, for 280 ms, the one leaving it. (The
-    // leaving page is built from the state as it is now, with fresh widget state: a scrolled grid
-    // shows from its top while it leaves.)
-    // ponytail: the leaving copy builds with new widget state (scroll offsets, focus); keep its
-    // tree if a leaving page is ever seen jumping.
+    // the page switch (`PAGE`): the page on screen and, for 280 ms, the one leaving it, which
+    // keeps its widget state (a scrolled grid slides out where it was scrolled)
     let pages = state.pages.view(state.now, |route| page(state, s, *route));
     // (the floating player stays where it is while the pages slide under it)
     match current::layer(state, s) {

@@ -17,6 +17,8 @@ use super::go;
 #[derive(Debug, Clone)]
 pub struct Switch<K> {
     cur: K,
+    /// The place of the current content in the view's stack (see `SLOTS`).
+    cur_slot: usize,
     /// +1: the new content comes from the end edge (forward), -1: from the start edge (back).
     sign: f32,
     shift: f32,
@@ -31,6 +33,9 @@ pub struct Switch<K> {
 #[derive(Debug, Clone)]
 struct Leaving<K> {
     key: K,
+    /// The place it keeps in the stack while it leaves, so its widget state (a scroll offset)
+    /// stays with it and it slides out exactly as it was.
+    slot: usize,
     /// The opacity and the x offset (logical: positive toward the end edge) when it was left...
     alpha: f32,
     dx: f32,
@@ -39,6 +44,10 @@ struct Leaving<K> {
     /// 0 = as left, 1 = gone, springing.
     k: Spring,
 }
+
+/// The places of the view's stack: the current content and up to two that are leaving. A new
+/// content takes a free place, so a leaving one keeps its own.
+const SLOTS: usize = 3;
 
 impl<K: Clone + PartialEq> Switch<K> {
     /// A screen switch: `PAGE` (280 ms spring, 24 px).
@@ -54,6 +63,7 @@ impl<K: Clone + PartialEq> Switch<K> {
     pub fn with(key: K, pace: Pace, shift: f32, now: Instant) -> Switch<K> {
         Switch {
             cur: key,
+            cur_slot: 0,
             sign: 1.0,
             shift,
             pace,
@@ -76,8 +86,17 @@ impl<K: Clone + PartialEq> Switch<K> {
         if !fade::cpu() {
             let mut k = Spring::at_rest(0.0, now);
             go(&mut k, 1.0, self.pace.open, now);
+            let slot = self.cur_slot;
+            // (a free place; with all taken, the oldest leaving one gives its place up)
+            if self.leaving.len() + 1 >= SLOTS {
+                self.leaving.remove(0);
+            }
+            self.cur_slot = (0..SLOTS)
+                .find(|&i| i != slot && self.leaving.iter().all(|l| l.slot != i))
+                .unwrap_or(0);
             self.leaving.push(Leaving {
                 key: prev,
+                slot,
                 alpha,
                 dx,
                 to_dx: -sign * self.shift,
@@ -113,18 +132,13 @@ impl<K: Clone + PartialEq> Switch<K> {
             true => -1.0,
             false => 1.0,
         };
-        let under: Element<'a, M> = match self.leaving.iter().any(|l| l.k.moving(now)) {
-            false => Space::new().into(),
-            true => stack(self.leaving.iter().filter(|l| l.k.moving(now)).map(|l| {
-                let (alpha, dx) = self.leave(l, now);
-                let shift = Shift::by(Vector::new(dx * mirror, 0.0)).clipped();
-                inert(fade::fade(alpha, shift, || build(&l.key)))
-            }))
-            .width(Fill)
-            .height(Fill)
-            .into(),
-        };
-        let new = match self.k.moving(now) {
+        let mut slots: Vec<Element<'a, M>> = (0..SLOTS).map(|_| Space::new().into()).collect();
+        for l in self.leaving.iter().filter(|l| l.k.moving(now)) {
+            let (alpha, dx) = self.leave(l, now);
+            let shift = Shift::by(Vector::new(dx * mirror, 0.0)).clipped();
+            slots[l.slot] = inert(fade::fade(alpha, shift, || build(&l.key)));
+        }
+        slots[self.cur_slot] = match self.k.moving(now) {
             false => build(&self.cur),
             true => {
                 let (a, dx) = self.current(now);
@@ -132,7 +146,7 @@ impl<K: Clone + PartialEq> Switch<K> {
                 fade::fade(a, shift, || build(&self.cur))
             }
         };
-        stack![under, new].width(Fill).height(Fill).into()
+        stack(slots).width(Fill).height(Fill).into()
     }
 
     /// (the current content's opacity, its x offset) at `now`, the offset logical (positive
@@ -277,6 +291,85 @@ mod tests {
             super::super::super::testing::Direction::Ltr,
         );
         px
+    }
+
+    /// AC-ML-3: the page that leaves slides out exactly as it was: a scrolled page keeps its
+    /// scroll offset (its widget state stays in its own place of the stack) while it leaves.
+    #[test]
+    fn ac_ml_3_a_leaving_page_keeps_its_scroll_offset() {
+        use iced::advanced::widget::{Id, operation::scrollable};
+        use iced_runtime::user_interface::{Cache, UserInterface};
+        gpu();
+        let t0 = Instant::now();
+        // page 1: 60 px of red, then blue; page 2: nothing (so only page 1 can be seen)
+        let page = |k: &u8| -> Element<'static, ()> {
+            match k {
+                1 => super::super::super::scroll::scroll(iced::widget::column![
+                    iced::widget::container(Space::new())
+                        .width(Fill)
+                        .height(60)
+                        .style(|_| iced::widget::container::Style {
+                            background: Some(iced::Color::from_rgb(1.0, 0.0, 0.0).into()),
+                            ..Default::default()
+                        }),
+                    iced::widget::container(Space::new())
+                        .width(Fill)
+                        .height(600)
+                        .style(|_| iced::widget::container::Style {
+                            background: Some(iced::Color::from_rgb(0.0, 0.0, 1.0).into()),
+                            ..Default::default()
+                        }),
+                ])
+                .id("page")
+                .height(Fill)
+                .into(),
+                _ => Space::new().into(),
+            }
+        };
+        let size = iced::Size::new(80.0, 40.0);
+        let mut r = super::super::super::testing::shot::renderer();
+        let mut s = Switch::page(1u8, t0);
+        let mut ui = UserInterface::build(s.view(t0, page), size, Cache::default(), &mut r);
+        ui.operate(
+            &r,
+            &mut scrollable::scroll_to::<()>(
+                Id::new("page"),
+                scrollable::AbsoluteOffset {
+                    x: None,
+                    y: Some(60.0),
+                },
+            ),
+        );
+        let cache = ui.into_cache();
+        gpu();
+        s.go(2, true, t0);
+        let mid = t0 + Duration::from_millis(40);
+        let ui = UserInterface::build(s.view(mid, page), size, cache, &mut r);
+        let mut ui = ui;
+        let style = iced::advanced::renderer::Style {
+            text_color: iced::Color::WHITE,
+        };
+        ui.draw(
+            &mut r,
+            &iced::Theme::Dark,
+            &style,
+            iced::mouse::Cursor::Unavailable,
+        );
+        let (w, h) = (80u32, 40u32);
+        let mut pixmap = tiny_skia::Pixmap::new(w, h).unwrap();
+        let mut mask = tiny_skia::Mask::new(w, h).unwrap();
+        super::super::super::testing::shot::cpu(&mut r).draw(
+            &mut pixmap.as_mut(),
+            &mut mask,
+            &iced::advanced::graphics::Viewport::with_physical_size(iced::Size::new(w, h), 1.0),
+            &[iced::Rectangle::with_size(size)],
+            iced::Color::BLACK,
+        );
+        let px = pixmap.data();
+        let at = |x: usize, y: usize| &px[(y * 80 + x) * 4..][..4];
+        // (BGRA) at the top of the leaving page: scrolled by 60 px it is blue, not red
+        let p = at(40, 2);
+        assert!(p[0] > p[2], "blue over red at the top: {p:?}");
     }
 
     /// AC-ML-1 (review 6): a switch inside a pane slides **inside** it: the leaving screen,

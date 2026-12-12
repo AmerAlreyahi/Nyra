@@ -111,5 +111,5 @@ of the running app. Manual test for the owner is below.
   4. AC-ML-6 settings and dialogs (page `Switch`, search results `Switch`, mark `Crossfade`).
   5. AC-ML-7 / 8 for the whole app: the frame-clock idle test per scenario, one reduced-motion test per
      screen, the changed screens' goldens (Daylight + Sapphire, LTR + RTL), the owner's manual test script.
-- Known limit of the page switch (a ponytail in `view/mod.rs`): the leaving page is built with fresh widget
-  state, so a scrolled grid shows from its top while it leaves for 280 ms.
+- The page switch's leaving page keeps its widget state (scroll offset): `Switch` gives each content its own
+  place in a 3-slot stack (`ac_ml_3_a_leaving_page_keeps_its_scroll_offset`).
