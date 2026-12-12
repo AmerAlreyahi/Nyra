@@ -61,6 +61,9 @@ pub const SUB_LIFT: f32 = 16.0 + 96.0 + 16.0;
 const SUB_REST: u32 = 100;
 /// A touchpad's scroll this many px is one wheel notch.
 const WHEEL_NOTCH_PX: f32 = 40.0;
+/// The most notches one wheel event counts (a broken device cannot overflow the volume or the
+/// seek).
+const MAX_NOTCHES: f32 = 100.0;
 /// The error card's details for a file without a picture (mpv has no message for it).
 pub const NO_PICTURE: &str = "the file has no video track (audio only)";
 /// The CPU renderer's frame rate cap (it copies every frame it shows into an image).
@@ -258,6 +261,9 @@ pub struct Video {
     /// Whether a click that may become a double click had paused the film (AC-UXF-5): the
     /// second click puts it back.
     paused_before_press: bool,
+    /// What a first click of a possible double click took away (AC-UXF-5): the ended state or the
+    /// resume card, and the place. The second click puts them back.
+    before_press: Option<(bool, Option<Resume>, f64)>,
     /// The volume indicator: when the wheel last changed the volume (AC-UXF-5).
     // ponytail: appears and goes without a fade; motion-lively animates it.
     pub volume_note: Option<Instant>,
@@ -324,6 +330,7 @@ impl Default for Video {
             window: None,
             last_press: None,
             paused_before_press: false,
+            before_press: None,
             volume_note: None,
             prefs_done: false,
             awake: None,
@@ -921,8 +928,13 @@ impl Video {
                         if let Some(e) = &self.engine
                             && self.playable()
                         {
+                            if let Some((ended, resume, at)) = self.before_press.take() {
+                                (self.ended, self.resume, self.position) = (ended, resume, at);
+                                e.seek(at, true);
+                            }
                             e.set_paused(self.paused_before_press);
                         }
+                        self.before_press = None;
                         return self.set_fullscreen(!self.fullscreen);
                     }
                     // the click that closes a menu does only that
@@ -931,6 +943,11 @@ impl Video {
                     (false, None) => {
                         self.last_press = Some(now);
                         self.paused_before_press = self.paused;
+                        self.before_press = (self.ended || self.resume.is_some()).then_some((
+                            self.ended,
+                            self.resume,
+                            self.position,
+                        ));
                         self.play_pause();
                     }
                 }
@@ -938,14 +955,22 @@ impl Video {
             Msg::Viewport(size) => self.viewport = size,
             Msg::Modifiers(m) => self.modifiers = m,
             Msg::Wheel(delta) => {
+                // (a hostile or broken device: NaN / infinity change nothing, a huge delta is a
+                // few notches, never an overflow)
                 let notches = match delta {
-                    iced::mouse::ScrollDelta::Lines { y, .. } => y.round(),
-                    iced::mouse::ScrollDelta::Pixels { y, .. } => {
+                    iced::mouse::ScrollDelta::Lines { y, .. } if y.is_finite() => {
+                        y.round().clamp(-MAX_NOTCHES, MAX_NOTCHES)
+                    }
+                    iced::mouse::ScrollDelta::Pixels { y, .. } if y.is_finite() => {
                         self.wheel_px += y;
-                        let n = (self.wheel_px / WHEEL_NOTCH_PX).trunc();
-                        self.wheel_px -= n * WHEEL_NOTCH_PX;
+                        let n = (self.wheel_px / WHEEL_NOTCH_PX)
+                            .trunc()
+                            .clamp(-MAX_NOTCHES, MAX_NOTCHES);
+                        self.wheel_px = (self.wheel_px - n * WHEEL_NOTCH_PX)
+                            .clamp(-WHEEL_NOTCH_PX, WHEEL_NOTCH_PX);
                         n
                     }
+                    _ => 0.0,
                 };
                 if notches != 0.0 && self.modifiers.shift() {
                     // Shift+wheel seeks (Ctrl: 1 s a notch)
@@ -1137,13 +1162,21 @@ impl Video {
         let Some(e) = self.engine.clone() else {
             return;
         };
-        if self.prefs_done
-            || !self
-                .tracks
-                .iter()
-                .any(|t| matches!(t.kind, TrackKind::Audio | TrackKind::Subtitle))
-        {
+        if self.prefs_done {
             return;
+        }
+        // (the speed is not a track's: a film with no audio or subtitles takes it at once; the
+        // tracks come with their own event, so only a track-less film is done here)
+        if self.tracks.is_empty() {
+            return self.apply_speed(&e, settings);
+        }
+        if !self
+            .tracks
+            .iter()
+            .any(|t| matches!(t.kind, TrackKind::Audio | TrackKind::Subtitle))
+        {
+            self.prefs_done = true;
+            return self.apply_speed(&e, settings);
         }
         self.prefs_done = true;
         let p = &settings.video;
@@ -1170,6 +1203,11 @@ impl Video {
         {
             e.set_audio(Some(t.id));
         }
+        self.apply_speed(&e, settings);
+    }
+
+    fn apply_speed(&mut self, e: &Arc<dyn VideoEngine>, settings: &Settings) {
+        let p = &settings.video;
         if (p.speed - self.speed).abs() > f64::EPSILON {
             self.speed = p.speed;
             e.set_speed(p.speed);
@@ -2354,6 +2392,111 @@ pub mod tests {
         send(&mut v, Msg::Wheel(up), &mut s);
         assert_eq!(calls(&f), ["seek 55 true"]);
         assert_eq!(s.player.volume, 40);
+    }
+
+    /// AC-UXF-5 (break B4): a hostile wheel delta (NaN, infinity, huge) neither panics nor
+    /// poisons the position, the volume or the pixel remainder.
+    #[test]
+    fn ac_uxf_5_a_hostile_wheel_delta_changes_nothing_dangerous() {
+        use iced::mouse::ScrollDelta::{Lines, Pixels};
+        let mut s = Settings::default();
+        s.player.volume = 50;
+        let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+        v.position = 50.0;
+        send(
+            &mut v,
+            Msg::Wheel(Lines {
+                x: 0.0,
+                y: f32::INFINITY,
+            }),
+            &mut s,
+        );
+        send(
+            &mut v,
+            Msg::Wheel(Lines {
+                x: 0.0,
+                y: f32::NAN,
+            }),
+            &mut s,
+        );
+        send(
+            &mut v,
+            Msg::Wheel(Pixels {
+                x: 0.0,
+                y: f32::NAN,
+            }),
+            &mut s,
+        );
+        send(&mut v, Msg::Wheel(Pixels { x: 0.0, y: 1e30 }), &mut s);
+        assert!(s.player.volume <= 100);
+        send(
+            &mut v,
+            Msg::Modifiers(iced::keyboard::Modifiers::SHIFT),
+            &mut s,
+        );
+        send(
+            &mut v,
+            Msg::Wheel(Pixels {
+                x: 0.0,
+                y: f32::NAN,
+            }),
+            &mut s,
+        );
+        send(
+            &mut v,
+            Msg::Wheel(Pixels {
+                x: 0.0,
+                y: f32::INFINITY,
+            }),
+            &mut s,
+        );
+        send(&mut v, Msg::Wheel(Lines { x: 0.0, y: 1e30 }), &mut s);
+        assert!(v.position.is_finite() && (0.0..=100.0).contains(&v.position));
+        assert!(v.wheel_px.is_finite(), "the remainder stays a number");
+    }
+
+    /// AC-UXF-5 (break B6): a double click on an ended film or over the resume card does not
+    /// replay or throw the saved place away: the second click puts both back.
+    #[test]
+    fn ac_uxf_5_a_double_click_keeps_the_ended_state_and_the_resume_card() {
+        let mut s = Settings::default();
+        let (mut v, _f) = playing("a.mkv", 100.0, &mut s);
+        send(&mut v, Msg::Engine(VideoEvent::Position(100.0)), &mut s);
+        send(&mut v, Msg::Engine(VideoEvent::Ended), &mut s);
+        send(&mut v, Msg::Engine(VideoEvent::Paused(true)), &mut s);
+        assert!(v.ended);
+        v.last_press = None;
+        send(&mut v, Msg::StagePress, &mut s);
+        assert!(!v.ended, "one click replays");
+        send(&mut v, Msg::StagePress, &mut s);
+        assert!(v.ended && v.fullscreen, "a double click is fullscreen only");
+        // the resume card
+        let mut s = Settings::default();
+        s.video.remember("/films/r.mkv", Some(60.0));
+        let (mut v, _f) = playing("r.mkv", 100.0, &mut s);
+        assert!(v.resume_shown());
+        send(&mut v, Msg::StagePress, &mut s);
+        send(&mut v, Msg::StagePress, &mut s);
+        assert!(v.resume_shown() && v.fullscreen, "the card stays");
+    }
+
+    /// AC-UXF-5 (break B9): a film with no audio or subtitle track still takes the remembered
+    /// speed.
+    #[test]
+    fn ac_uxf_5_a_silent_film_takes_the_remembered_speed() {
+        let mut s = Settings::default();
+        s.video.speed = 1.5;
+        let (mut v, f) = playing("silent.mkv", 100.0, &mut s);
+        send(
+            &mut v,
+            Msg::Engine(VideoEvent::Tracks(vec![track(TrackKind::Video, 1, true)])),
+            &mut s,
+        );
+        assert!((v.speed - 1.5).abs() < 1e-9);
+        assert!(
+            calls(&f).iter().any(|c| c.starts_with("speed")),
+            "the engine is told"
+        );
     }
 
     /// AC-UXF-5: subtitles on / off, the preferred languages and the speed are remembered and
