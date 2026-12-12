@@ -50,6 +50,9 @@ pub const WATCHED: f64 = 0.95;
 pub const RESUME_AFTER: Duration = Duration::from_secs(8);
 /// Two presses on the stage within this are a double-click (fullscreen).
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+/// How long the volume indicator stays after the last wheel notch.
+// motion-lively: move to motion.rs
+pub const VOLUME_NOTE_FOR: Duration = Duration::from_millis(1200);
 /// At this width or narrower the end cluster folds into `⋯` (design `player/narrow`).
 pub const NARROW: f32 = 760.0;
 /// The subtitle's lift over the controls card (design spec §9.1: card + 16 over its 16 px edge),
@@ -252,6 +255,14 @@ pub struct Video {
     pub viewport: Size,
     window: Option<window::Id>,
     last_press: Option<Instant>,
+    /// Whether a click that may become a double click had paused the film (AC-UXF-5): the
+    /// second click puts it back.
+    paused_before_press: bool,
+    /// The volume indicator: when the wheel last changed the volume (AC-UXF-5).
+    // ponytail: appears and goes without a fade; motion-lively animates it.
+    pub volume_note: Option<Instant>,
+    /// This film's remembered tracks and speed are applied (once, when its tracks arrive).
+    prefs_done: bool,
     /// The sleep hold while playing (AC-VIDEO-11).
     awake: Option<Awake>,
     /// The OS refused the hold: not asked again until playback stops and starts again.
@@ -312,6 +323,9 @@ impl Default for Video {
             viewport: Size::new(1280.0, 800.0),
             window: None,
             last_press: None,
+            paused_before_press: false,
+            volume_note: None,
+            prefs_done: false,
             awake: None,
             awake_refused: false,
             dialog: false,
@@ -445,7 +459,9 @@ impl Video {
 
     /// A beat is needed: the chrome may hide, or the resume card counts down.
     pub fn needs_beat(&self) -> bool {
-        self.may_hide() || (self.covers() && self.resume.is_some_and(|r| r.since.is_some()))
+        self.may_hide()
+            || (self.covers() && self.volume_note.is_some())
+            || (self.covers() && self.resume.is_some_and(|r| r.since.is_some()))
     }
 
     /// The window opened: fullscreen acts on it.
@@ -508,6 +524,7 @@ impl Video {
     /// Loads the film into the engine, or makes the engine first.
     fn load(&mut self, start: f64, paused: bool, settings: &Settings) -> Task<Msg> {
         self.loaded = false;
+        self.prefs_done = false;
         self.failure = None;
         match (&self.engine, &self.path) {
             (Some(e), Some(p)) => {
@@ -806,18 +823,29 @@ impl Video {
                 if let Some(e) = &self.engine {
                     e.set_speed(s);
                 }
+                // remembered for the next film (AC-UXF-5)
+                settings.video.speed = s;
+                fx.save = true;
             }
             Msg::Audio(id) => {
                 self.menu = None;
                 if let Some(e) = &self.engine {
                     e.set_audio(id);
                 }
+                // (a track with no language remembers none: the next film keeps its default)
+                settings.video.audio_lang = self.lang_of(TrackKind::Audio, id);
+                fx.save = true;
             }
             Msg::Subtitle(id) => {
                 self.menu = None;
                 if let Some(e) = &self.engine {
                     e.set_subtitle(id);
                 }
+                settings.video.subtitles = id.is_some();
+                if id.is_some() {
+                    settings.video.sub_lang = self.lang_of(TrackKind::Subtitle, id);
+                }
+                fx.save = true;
             }
             Msg::LoadSubtitle => {
                 self.menu = None;
@@ -883,17 +911,27 @@ impl Video {
             }
             Msg::StagePress => {
                 let now = Instant::now();
-                match self
+                let double = self
                     .last_press
-                    .is_some_and(|t| now.saturating_duration_since(t) <= DOUBLE_CLICK)
-                {
-                    true => {
+                    .is_some_and(|t| now.saturating_duration_since(t) <= DOUBLE_CLICK);
+                match (double, self.menu.take()) {
+                    // a double click is fullscreen, not two toggles: the first click's is undone
+                    (true, _) => {
                         self.last_press = None;
+                        if let Some(e) = &self.engine
+                            && self.playable()
+                        {
+                            e.set_paused(self.paused_before_press);
+                        }
                         return self.set_fullscreen(!self.fullscreen);
                     }
-                    false => {
+                    // the click that closes a menu does only that
+                    (false, Some(_)) => self.last_press = None,
+                    // a single click plays or pauses (AC-UXF-5)
+                    (false, None) => {
                         self.last_press = Some(now);
-                        self.menu = None;
+                        self.paused_before_press = self.paused;
+                        self.play_pause();
                     }
                 }
             }
@@ -909,12 +947,19 @@ impl Video {
                         n
                     }
                 };
-                if notches != 0.0 {
+                if notches != 0.0 && self.modifiers.shift() {
+                    // Shift+wheel seeks (Ctrl: 1 s a notch)
                     let step = match self.modifiers.control() || self.modifiers.command() {
                         true => SEEK_FINE,
                         false => SEEK,
                     };
                     self.seek_to(self.position + f64::from(notches) * step, true);
+                } else if notches != 0.0 {
+                    // the wheel is the volume (AC-UXF-5): a notch is one volume step
+                    let now = i32::from(settings.player.volume());
+                    let to = (now + notches as i32 * i32::from(VOLUME_STEP)).clamp(0, 100) as u8;
+                    self.volume_note = Some(Instant::now());
+                    return self.step(Msg::Volume(to), settings, fx);
                 }
             }
         }
@@ -1031,6 +1076,7 @@ impl Video {
                 self.tracks = t;
                 self.relabel();
                 self.no_picture();
+                self.apply_prefs(settings);
             }
             VideoEvent::Ended => {
                 self.ended = true;
@@ -1075,6 +1121,58 @@ impl Video {
             if let Some(e) = &self.engine {
                 e.stop();
             }
+        }
+    }
+
+    /// The language code of the track `id` of `kind` (empty when it has none).
+    fn lang_of(&self, kind: TrackKind, id: Option<i64>) -> String {
+        id.and_then(|id| self.tracks_of(kind).find(|t| t.id == id))
+            .and_then(|t| t.lang.clone())
+            .unwrap_or_default()
+    }
+
+    /// The remembered subtitle / audio language and speed meet a new film, once, when its
+    /// tracks are known (AC-UXF-5). The engine is told directly: nothing is saved again.
+    fn apply_prefs(&mut self, settings: &Settings) {
+        let Some(e) = self.engine.clone() else {
+            return;
+        };
+        if self.prefs_done
+            || !self
+                .tracks
+                .iter()
+                .any(|t| matches!(t.kind, TrackKind::Audio | TrackKind::Subtitle))
+        {
+            return;
+        }
+        self.prefs_done = true;
+        let p = &settings.video;
+        // subtitles: off when they were off, else the preferred language (or the first track)
+        let subs: Vec<&Track> = self.tracks_of(TrackKind::Subtitle).collect();
+        let want = match p.subtitles {
+            false => None,
+            true => subs
+                .iter()
+                .find(|t| !p.sub_lang.is_empty() && t.lang.as_deref() == Some(p.sub_lang.as_str()))
+                .or(subs.first())
+                .map(|t| t.id),
+        };
+        let shown = subs.iter().find(|t| t.selected).map(|t| t.id);
+        if want != shown && !(want.is_none() && subs.is_empty()) {
+            e.set_subtitle(want);
+        }
+        // audio: the preferred language when the film has it
+        if !p.audio_lang.is_empty()
+            && let Some(t) = self
+                .tracks_of(TrackKind::Audio)
+                .find(|t| t.lang.as_deref() == Some(p.audio_lang.as_str()))
+            && !t.selected
+        {
+            e.set_audio(Some(t.id));
+        }
+        if (p.speed - self.speed).abs() > f64::EPSILON {
+            self.speed = p.speed;
+            e.set_speed(p.speed);
         }
     }
 
@@ -1198,6 +1296,12 @@ impl Video {
     }
 
     fn beat(&mut self, now: Instant) {
+        if self
+            .volume_note
+            .is_some_and(|at| now.saturating_duration_since(at) >= VOLUME_NOTE_FOR)
+        {
+            self.volume_note = None;
+        }
         if self.may_hide() && now.saturating_duration_since(self.last_move) >= IDLE {
             self.chrome = false;
             self.hover = None;
@@ -2184,6 +2288,139 @@ pub mod tests {
         assert!(calls(&f).contains(&"stop".to_string()), "its sound stops");
     }
 
+    /// AC-UXF-5: a single click plays / pauses; a double click is fullscreen and leaves the
+    /// playback as it was.
+    #[test]
+    fn ac_uxf_5_a_click_toggles_and_a_double_click_does_not() {
+        let mut s = Settings::default();
+        let (mut v, f) = playing("a.mkv", 100.0, &mut s);
+        send(&mut v, Msg::StagePress, &mut s);
+        assert_eq!(calls(&f), ["pause true"], "one click pauses");
+        // (the engine reports it, then a lone click later plays again)
+        send(&mut v, Msg::Engine(VideoEvent::Paused(true)), &mut s);
+        v.last_press = None;
+        send(&mut v, Msg::StagePress, &mut s);
+        assert_eq!(calls(&f), ["pause false"], "and plays");
+        // a double click: the first toggled, the second puts it back and goes fullscreen
+        send(&mut v, Msg::Engine(VideoEvent::Paused(false)), &mut s);
+        v.last_press = None;
+        send(&mut v, Msg::StagePress, &mut s);
+        send(&mut v, Msg::StagePress, &mut s);
+        assert_eq!(
+            calls(&f),
+            ["pause true", "pause false"],
+            "net: still playing"
+        );
+        assert!(v.fullscreen);
+        // the click that closes a menu closes it only
+        v.last_press = None;
+        send(&mut v, Msg::Menu(Menu::Speed), &mut s);
+        send(&mut v, Msg::StagePress, &mut s);
+        assert!(v.menu.is_none() && calls(&f).is_empty());
+    }
+
+    /// AC-UXF-5: the wheel is the volume (with an indicator that goes by itself), Shift+wheel
+    /// seeks.
+    #[test]
+    fn ac_uxf_5_the_wheel_is_the_volume_and_shift_seeks() {
+        use iced::mouse::ScrollDelta;
+        let mut s = Settings::default();
+        s.player.volume = 50;
+        let (mut v, f) = playing("a.mkv", 100.0, &mut s);
+        v.position = 50.0;
+        let up = ScrollDelta::Lines { x: 0.0, y: 1.0 };
+        let fx = send(&mut v, Msg::Wheel(up), &mut s);
+        assert_eq!(s.player.volume, 55);
+        assert!(fx.save && v.volume_note.is_some(), "saved, and shown");
+        assert_eq!(calls(&f), ["volume 55"], "no seek");
+        send(
+            &mut v,
+            Msg::Wheel(ScrollDelta::Lines { x: 0.0, y: -3.0 }),
+            &mut s,
+        );
+        assert_eq!(s.player.volume, 40);
+        f.take();
+        // it goes by itself, and a beat is wanted until then
+        assert!(v.needs_beat());
+        let at = v.volume_note.unwrap();
+        send(&mut v, Msg::Beat(at + VOLUME_NOTE_FOR), &mut s);
+        assert!(v.volume_note.is_none());
+        // Shift: seek, volume untouched
+        send(
+            &mut v,
+            Msg::Modifiers(iced::keyboard::Modifiers::SHIFT),
+            &mut s,
+        );
+        send(&mut v, Msg::Wheel(up), &mut s);
+        assert_eq!(calls(&f), ["seek 55 true"]);
+        assert_eq!(s.player.volume, 40);
+    }
+
+    /// AC-UXF-5: subtitles on / off, the preferred languages and the speed are remembered and
+    /// applied to the next film.
+    #[test]
+    fn ac_uxf_5_the_choices_carry_to_the_next_film() {
+        let mut s = Settings::default();
+        let (mut v, f) = playing("a.mkv", 100.0, &mut s);
+        let lang = |mut t: Track, l: &str| {
+            t.lang = Some(l.into());
+            t
+        };
+        let tracks = |sub: Option<i64>, aud: i64| {
+            vec![
+                track(TrackKind::Video, 1, true),
+                lang(track(TrackKind::Audio, 1, aud == 1), "eng"),
+                lang(track(TrackKind::Audio, 2, aud == 2), "ara"),
+                lang(track(TrackKind::Subtitle, 1, sub == Some(1)), "eng"),
+                lang(track(TrackKind::Subtitle, 2, sub == Some(2)), "ara"),
+            ]
+        };
+        send(
+            &mut v,
+            Msg::Engine(VideoEvent::Tracks(tracks(None, 1))),
+            &mut s,
+        );
+        f.take();
+        let fx = send(&mut v, Msg::Subtitle(Some(2)), &mut s);
+        send(&mut v, Msg::Audio(Some(2)), &mut s);
+        send(&mut v, Msg::Speed(1.5), &mut s);
+        assert!(fx.save);
+        assert!(s.video.subtitles);
+        assert_eq!(
+            (
+                s.video.sub_lang.as_str(),
+                s.video.audio_lang.as_str(),
+                s.video.speed
+            ),
+            ("ara", "ara", 1.5)
+        );
+        // the next film: its tracks arrive with the first ones selected; ours are chosen
+        let (mut next, g) = playing("b.mkv", 100.0, &mut s);
+        send(
+            &mut next,
+            Msg::Engine(VideoEvent::Tracks(tracks(Some(1), 1))),
+            &mut s,
+        );
+        assert_eq!(calls(&g), ["sid Some(2)", "aid Some(2)", "speed 1.5"]);
+        // a second tracks event of the same film does not override a later choice
+        send(
+            &mut next,
+            Msg::Engine(VideoEvent::Tracks(tracks(Some(1), 1))),
+            &mut s,
+        );
+        assert!(calls(&g).is_empty());
+        // subtitles off are remembered too
+        send(&mut next, Msg::Subtitle(None), &mut s);
+        assert!(!s.video.subtitles);
+        let (mut third, h) = playing("c.mkv", 100.0, &mut s);
+        send(
+            &mut third,
+            Msg::Engine(VideoEvent::Tracks(tracks(Some(1), 2))),
+            &mut s,
+        );
+        assert_eq!(calls(&h), ["sid None", "speed 1.5"]);
+    }
+
     /// Review: AC-VIDEO-4 — the wheel over the stage seeks 5 s a notch, Ctrl 1 s; a touchpad's
     /// pixels add up to notches.
     #[test]
@@ -2192,6 +2429,12 @@ pub mod tests {
         let mut s = Settings::default();
         let (mut v, f) = playing("a.mkv", 100.0, &mut s);
         v.position = 50.0;
+        // (AC-UXF-5: the plain wheel is the volume; the seek is Shift+wheel)
+        send(
+            &mut v,
+            Msg::Modifiers(iced::keyboard::Modifiers::SHIFT),
+            &mut s,
+        );
         send(
             &mut v,
             Msg::Wheel(ScrollDelta::Lines { x: 0.0, y: 1.0 }),
@@ -2204,7 +2447,7 @@ pub mod tests {
         );
         send(
             &mut v,
-            Msg::Modifiers(iced::keyboard::Modifiers::CTRL),
+            Msg::Modifiers(iced::keyboard::Modifiers::CTRL | iced::keyboard::Modifiers::SHIFT),
             &mut s,
         );
         send(
