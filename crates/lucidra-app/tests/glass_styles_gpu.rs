@@ -14,6 +14,7 @@ use std::sync::atomic::Ordering;
 use iced::widget::{container, stack};
 use iced::{Element, Size};
 use lucidra_app::app::State;
+use lucidra_app::viewer::zoom::{Mode, View};
 use lucidra_core::settings::{GlassStyle, Settings, ThemeMode};
 use lucidra_kit::context_menu::{self, Face, Row};
 use lucidra_kit::float_player::{self as fp, FloatPlayer, Press, Words};
@@ -68,6 +69,12 @@ fn viewer(scene: Scene, light: bool, rtl: bool, style: GlassStyle) -> State {
         (1920, 1280, rgba(scene, 1920, 1280, 1)),
         None,
     );
+    // the reference renders show the photo at 1.5 x its fit size, so that ridges lie under the
+    // toolbar (a listed difference: the zoom readout then shows 113 %, not their 33 %)
+    s.viewer.view = View {
+        mode: Mode::Scale(0.75 * 1.5),
+        pan: iced::Vector::ZERO,
+    };
     s
 }
 
@@ -95,6 +102,12 @@ fn draw_state(r: &mut iced::Renderer, s: &State, scale: f32) -> (u32, u32, Vec<u
 
 /// A 12-tile mock library as one picture (what the floating player floats over).
 fn grid() -> iced::widget::image::Handle {
+    // (one handle: a new one every frame would be uploaded again and never show)
+    static GRID: std::sync::OnceLock<iced::widget::image::Handle> = std::sync::OnceLock::new();
+    GRID.get_or_init(make_grid).clone()
+}
+
+fn make_grid() -> iced::widget::image::Handle {
     let (tw, th) = (256u32, 213u32);
     let (w, h) = (tw * 4, 640u32);
     let mut px = vec![24u8; (w * h * 4) as usize];
@@ -145,40 +158,40 @@ fn player_scene() -> Element<'static, ()> {
     ])
 }
 
-/// A photo's right-click menu over the sunset.
+/// A photo's right-click menu over the sunset (the reference's rows).
 fn menu_scene() -> Element<'static, ()> {
-    let labels = [
-        "Open",
-        "Open with…",
-        "Show in folder",
-        "Copy",
-        "Rotate",
-        "Set as wallpaper",
-        "Add to album",
-        "Favourite",
-        "Move to Trash",
-    ];
-    let rows = labels
-        .into_iter()
-        .map(|label| {
-            context_menu::row(Row {
-                icon: Icon::Check,
-                label,
-                hint: None,
-                submenu: false,
-                checked: false,
-                focused: false,
-                on_press: Some(()),
-                on_enter: None,
-            })
+    use lucidra_kit::context_menu::separator;
+    let r = |icon, label, hint, submenu, focused| {
+        context_menu::row(Row {
+            icon,
+            label,
+            hint,
+            submenu,
+            checked: false,
+            focused,
+            on_press: Some(()),
+            on_enter: None,
         })
-        .collect();
-    let card = context_menu::card(Face::Glass, 220.0, (330.0, 600.0), rows);
+    };
+    let rows = vec![
+        r(Icon::ArrowUpRight, "Open with…", None, true, false),
+        r(Icon::Copy, "Copy", Some("Ctrl+C"), false, true),
+        r(Icon::Copy, "Copy path", None, false, false),
+        separator(),
+        r(Icon::Refresh, "Rotate", Some("R"), false, false),
+        r(Icon::Wallpaper, "Set as wallpaper", None, false, false),
+        separator(),
+        r(Icon::FolderOpen, "Show in folder", None, false, false),
+        r(Icon::Info, "Info", Some("I"), false, false),
+        separator(),
+        r(Icon::Trash, "Move to Trash", Some("Del"), false, false),
+    ];
+    let card = context_menu::card(Face::Glass, 220.0, (340.0, 600.0), rows);
     glass::scope(stack![
         glass::contained(handle(Scene::Sunset, 1440, 900, 5), iced::Color::BLACK),
         container(card).padding(iced::Padding {
-            top: 24.0,
-            left: 40.0,
+            top: 20.0,
+            left: 20.0,
             ..iced::Padding::ZERO
         }),
     ])

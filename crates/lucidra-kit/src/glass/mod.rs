@@ -340,8 +340,7 @@ pub fn draw(
         dark,
         alpha,
         backdrop,
-        material,
-        look.full_res(),
+        (material, look.full_res()),
     )))));
     let tree = Tree {
         tag: tree::Tag::of::<()>(),
@@ -395,8 +394,7 @@ impl<M> iced::widget::shader::Program<M> for Once {
                     turns: 0,
                     stage: Color::BLACK,
                 },
-                Material::lucidra(),
-                false,
+                (Material::lucidra(), false),
             )
         })
     }

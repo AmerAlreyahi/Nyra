@@ -99,8 +99,7 @@ impl Primitive {
         dark: bool,
         alpha: f32,
         backdrop: Backdrop,
-        material: Material,
-        full_res: bool,
+        (material, full_res): (Material, bool),
     ) -> Self {
         Primitive {
             epoch,
