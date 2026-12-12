@@ -20,6 +20,7 @@ use super::fade::{self, Shift};
 use super::motion::{Move, Spring};
 
 mod appear;
+mod bars;
 mod crossfade;
 mod expand;
 mod follow;
@@ -30,15 +31,18 @@ pub mod glow;
 pub mod hint;
 mod reactive;
 pub mod ring;
+mod slide;
 mod stagger;
 mod switch;
 
 pub use appear::Appear;
+pub use bars::{Edge, from_end, shift as bar_shift};
 pub use crossfade::Crossfade;
 pub use expand::Expand;
 pub use follow::Follow;
 pub use glide::{Glide, Morph, Thumb};
 pub use reactive::{Look, Reactive, Track, button, lift, press};
+pub use slide::{Look as SlideLook, Slide};
 pub use stagger::Stagger;
 pub use switch::Switch;
 
