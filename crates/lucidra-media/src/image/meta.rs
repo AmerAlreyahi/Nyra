@@ -5,6 +5,8 @@
 use exif::{Exif, In, Tag, Value};
 
 use super::decode::Source;
+use super::format::Format;
+use super::raw;
 
 /// The EXIF facts the Viewer shows.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -13,6 +15,8 @@ pub struct Meta {
     pub taken: Option<String>,
     /// `Model`, prefixed by `Make` when the model does not already name it.
     pub camera: Option<String>,
+    /// `LensModel` (AC-RAW-6: shown in the info panel when present).
+    pub lens: Option<String>,
     pub f_number: Option<f64>,
     /// Exposure time in seconds.
     pub exposure: Option<f64>,
@@ -25,6 +29,11 @@ pub struct Meta {
 impl Meta {
     /// The EXIF facts of `src` (all `None` without EXIF).
     pub fn of(src: &Source) -> Meta {
+        if src.format == Format::Raw
+            && let Some(m) = raw::meta(src)
+        {
+            return m;
+        }
         match src.exif() {
             Some(e) => Meta::from_exif(e),
             None => Meta::default(),
@@ -59,18 +68,8 @@ impl Meta {
         let taken = text(Tag::DateTimeOriginal)
             .or_else(|| text(Tag::DateTime))
             .and_then(|t| exif_date(&t));
-        let camera = match (text(Tag::Make), text(Tag::Model)) {
-            (Some(make), Some(model)) => {
-                let first = make.split_whitespace().next().unwrap_or("").to_lowercase();
-                match model.to_lowercase().contains(&first) {
-                    true => Some(model),
-                    false => Some(format!("{make} {model}")),
-                }
-            }
-            (None, Some(model)) => Some(model),
-            (Some(make), None) => Some(make),
-            (None, None) => None,
-        };
+        let camera = format_camera(text(Tag::Make), text(Tag::Model));
+        let lens = text(Tag::LensModel);
         let iso = e
             .get_field(Tag::PhotographicSensitivity, In::PRIMARY)
             .and_then(|f| f.value.get_uint(0))
@@ -78,6 +77,7 @@ impl Meta {
         Meta {
             taken,
             camera,
+            lens,
             f_number: real(Tag::FNumber),
             exposure: real(Tag::ExposureTime),
             iso,
@@ -124,9 +124,29 @@ fn trim(v: f64, decimals: usize) -> String {
     }
 }
 
+/// `Model`, prefixed by `Make` when the model does not already name it.
+pub(super) fn format_camera(make: Option<String>, model: Option<String>) -> Option<String> {
+    let clean = |s: String| {
+        let t = s.trim_matches(|c: char| c == '\0' || c.is_whitespace());
+        (!t.is_empty()).then(|| t.to_string())
+    };
+    match (make.and_then(clean), model.and_then(clean)) {
+        (Some(make), Some(model)) => {
+            let first = make.split_whitespace().next().unwrap_or("").to_lowercase();
+            match model.to_lowercase().contains(&first) {
+                true => Some(model),
+                false => Some(format!("{make} {model}")),
+            }
+        }
+        (None, Some(model)) => Some(model),
+        (Some(make), None) => Some(make),
+        (None, None) => None,
+    }
+}
+
 /// `2025:06:14 18:42:07` → `2025-06-14 18:42` (`None` for anything else, e.g. the all-zero date
 /// some cameras write).
-fn exif_date(t: &str) -> Option<String> {
+pub(super) fn exif_date(t: &str) -> Option<String> {
     let b = t.as_bytes();
     if b.len() < 16 || b[4] != b':' || b[7] != b':' || b[13] != b':' {
         return None;
