@@ -8,10 +8,10 @@ Once the GitHub Project board exists (steps in roadmap.md), the board takes over
 
 ## 📦 Latest test build
 
-Single instance (reviewed, broken, fixed) + media folders + Videos / Music + DX12 on Windows + everything before (commit `04e30a5`, CI run [48987510869](https://github.com/AmerAlreyahi/lucidra/actions/runs/48987510869), all 11 jobs green):
-[Windows x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/48987510869/artifacts/16621933565) (Lucidra-Setup-x64.exe, Lucidra-x64.msix + test cert, portable zip) ·
-[Linux x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/48987510869/artifacts/16622521601) (AppImage + tarball) ·
-[macOS arm64](https://github.com/AmerAlreyahi/lucidra/actions/runs/48987510869/artifacts/16622836094) (Lucidra.app in a .dmg)
+Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single instance (reviewed, broken, fixed) + media folders + Videos / Music + DX12 on Windows + everything before (commit `db9d6f1`, CI run [48990315658](https://github.com/AmerAlreyahi/lucidra/actions/runs/48990315658), all 11 jobs green):
+[Windows x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/48990315658/artifacts/16623737084) (Lucidra-Setup-x64.exe, Lucidra-x64.msix + test cert, portable zip) ·
+[Linux x64](https://github.com/AmerAlreyahi/lucidra/actions/runs/48990315658/artifacts/16623951297) (AppImage + tarball) ·
+[macOS arm64](https://github.com/AmerAlreyahi/lucidra/actions/runs/48990315658/artifacts/16624195638) (Lucidra.app in a .dmg)
 (unsigned test builds, 14-day retention; what to test: `docs/manual-tests/`; Windows results so far: `docs/manual-tests/results-2026-12-12-windows.md`).
 
 ## ✅ Done
@@ -76,6 +76,8 @@ Single instance (reviewed, broken, fixed) + media folders + Videos / Music + DX1
 | Library: differences from the canvas boards (search in the title bar, chips, no place names, video placeholder tiles, rail click only, Folders grid only, Settings layout, kit empty state, no onboarding wizard) | spec "Differences from the designs" 1–13 |
 | GPU budgets on Windows: measured DX12 514 ms / 120 MB vs ≤ 300 ms / ≤ 80 MB | move the budgets for wgpu, or patch/fork iced_wgpu (lazy pipelines, pipeline cache); `docs/perf.md` "One graphics API on Windows" |
 | Two-monitor test | needs a second screen attached to the PC |
+| Midnight OLED `text_muted` raised 40 % → 56 % alpha (2.8 → 4.66:1 on black, AA) | spec `docs/specs/themes-cleanup.md` "Measured"; keep? |
+| Glass style labels Tinted · Liquid · Smoked (AR ملوّن · سائل · مدخّن) | spec `docs/specs/glass-styles.md` open question 1 |
 | Optional: a stable MSIX test certificate, so test MSIX builds are trusted once | repository secrets `MSIX_TEST_PFX` + `MSIX_TEST_PFX_PASSWORD`; PowerShell snippet in ADR 0004 |
 
 ## 📦 How to install a test build
@@ -105,6 +107,9 @@ Every push and PR builds the app on Windows, Linux and macOS (CI job `app-build`
 6. Library, one feature at a time, each measured and tested — **first slice built** (roots, catalog, indexer, thumbnails, Timeline, Folders); next slices in the spec's out-of-scope order (albums / favorites / trash, search, Music and Videos views, watcher, video frames).
 
 ## Known gaps
+
+- Older contrast gaps (theme break, `docs/reviews/2026-12-12-themes-cleanup.md` "Break"): `text_muted` < 4.5:1 on 8 of 9 themes; Sandstone accent < 3:1; smaller `text_sub` / accent gaps on Graphite, Rose, Daylight, Sapphire, Emerald. Needs an accessibility pass.
+- Flaky under load: `ac_ctx_6_opening_reads_nothing_and_fits_a_frame` (debug-build 16 ms wall-clock assert); passes alone and on CI.
 
 - Kit-rendered screens still have square photo corners (fix after the shell lands).
 - Mirror the libmpv build before Phase 2 video (the Windows checksum is pinned).
