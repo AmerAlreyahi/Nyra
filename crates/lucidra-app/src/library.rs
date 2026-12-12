@@ -349,6 +349,8 @@ pub struct Library {
     /// Thumbnails fading in (`motion::THUMB_IN`, AC-MR-6): when each arrived, and the last frame's
     /// time. Empty at rest: the frame clock is wanted only while it is not.
     fresh: HashMap<Id, lucidra_kit::motion::Shown>,
+    /// The grid's tiles enter one after another on a screen enter, a filter or a layout change.
+    pub stagger: lucidra_kit::anim::Stagger,
     fade_now: Instant,
     pending: HashMap<Id, Ticket>,
     pool: Option<Pool>,
@@ -392,6 +394,7 @@ impl Default for Library {
             open_dirs: HashSet::new(),
             thumbs: Thumbs::new(THUMB_BUDGET),
             fresh: HashMap::new(),
+            stagger: lucidra_kit::anim::Stagger::new(),
             fade_now: Instant::now(),
             pending: HashMap::new(),
             pool: None,

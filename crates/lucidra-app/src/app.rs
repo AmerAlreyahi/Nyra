@@ -595,6 +595,7 @@ impl State {
         // the page slides in from the side the navigation came from (`nav_back`: Back)
         let forward = !std::mem::take(&mut self.nav_back);
         self.pages.go(self.route(), forward, self.now);
+        self.library.stagger.restart(self.now);
         self.settings.last_route = self.route().id().to_string();
         self.remember();
     }
@@ -1201,7 +1202,12 @@ impl State {
     }
 
     fn library_msg(&mut self, msg: library::Msg) -> Task<Message> {
+        let before = (self.library.filter, self.settings.library.layout);
         let (task, fx) = self.library.update(msg, &mut self.settings.library);
+        // (a filter or a layout change: the tiles enter again, one after another)
+        if before != (self.library.filter, self.settings.library.layout) {
+            self.library.stagger.restart(self.now);
+        }
         if fx.save {
             self.remember();
         }
@@ -2201,6 +2207,7 @@ impl State {
             || self.current.moving()
             || lucidra_kit::motion::Moving::moving(&self.pages, self.now)
             || lucidra_kit::motion::Moving::moving(&self.side, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.library.stagger, self.now)
             || lucidra_kit::motion::Moving::moving(&self.rim, self.now)
             || lucidra_kit::motion::Moving::moving(&self.indexing, self.now)
             || lucidra_kit::motion::Moving::moving(&self.index_share, self.now)
@@ -3095,6 +3102,40 @@ mod tests {
             s.rim.target(),
             [crate::view::RIM, crate::view::WINDOW_RADIUS]
         );
+    }
+
+    /// AC-ML-4 (STAGGER): a filter change, a layout change and arriving on a grid page restart the
+    /// tiles' entrance; the clock runs while they enter and stops after.
+    #[test]
+    fn ac_ml_4_the_grid_staggers_on_enter_filter_and_layout() {
+        use lucidra_core::settings::GridLayout;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let moving = |s: &State| lucidra_kit::motion::Moving::moving(&s.library.stagger, s.now);
+        assert!(!moving(&s) && !s.animating());
+        let _ = s.update(Message::Library(library::Msg::Filter(
+            library::Filter::Videos,
+        )));
+        assert!(moving(&s), "a filter change");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!moving(&s) && !s.animating());
+        let next = match s.settings.library.layout {
+            GridLayout::Justified => GridLayout::Square,
+            _ => GridLayout::Justified,
+        };
+        let _ = s.update(Message::Library(library::Msg::Layout(next)));
+        assert!(moving(&s), "a layout change");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let _ = s.update(Message::Go(Route::Folders));
+        assert!(moving(&s), "arriving on a page");
+        lucidra_kit::motion::set_reduced(true);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let _ = s.update(Message::Go(Route::Timeline));
+        assert!(!moving(&s), "reduced motion: at once");
+        lucidra_kit::motion::set_reduced(false);
     }
 
     #[test]

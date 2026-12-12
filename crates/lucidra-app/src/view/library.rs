@@ -340,6 +340,7 @@ fn virtual_rows<'a>(
     let top = shown.clone().next().map_or(grid.height, |i| grid.rows[i].y);
     out = out.push(Space::new().height(top));
     let mut bottom = top;
+    let mut placed = 0usize;
     for i in shown {
         let r = grid.rows[i];
         // (rows sit at their computed places: the gap is the space before the next one)
@@ -358,7 +359,19 @@ fn virtual_rows<'a>(
                 let tiles: Vec<Element<'a, Message>> = (items.0..items.1)
                     .map(|k| {
                         let item = ids[k as usize];
-                        tile(state, item, grid.widths[k as usize], r.h, from, label, s)
+                        // (`STAGGER`: the first tiles on screen enter 30 ms apart; a tile is
+                        // numbered by its place among the visible ones, not in the catalog)
+                        let place = match r.y + r.h > y {
+                            true => {
+                                placed += 1;
+                                placed - 1
+                            }
+                            // (above the screen: nobody sees it enter)
+                            false => 0,
+                        };
+                        lib.stagger.view(state.now, place, || {
+                            tile(state, item, grid.widths[k as usize], r.h, from, label, s)
+                        })
                     })
                     .collect();
                 dir::row(tiles)
