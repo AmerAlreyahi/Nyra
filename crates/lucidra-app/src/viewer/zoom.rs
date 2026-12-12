@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The Viewer's zoom and pan math (AC-VIEW-5), pure: no iced state, no clock.
+//! The Viewer's zoom and pan math (AC-VIEW-5), pure: no iced state; the clock only as the
+//! instants a [`Glide`] (AC-MR-4) is given.
 //!
 //! Zoom `z` is device pixels per image pixel (100 % shows real pixels on any display); the
 //! drawing scale in logical px is `z / scale_factor`. The pan is the image centre's offset from
 //! the stage centre in logical px. Sizes passed in are the image as shown (after its quarter
 //! turns).
+use std::time::Instant;
+
 use iced::{Point, Rectangle, Size, Vector};
+use lucidra_kit::motion::{self, Curve};
 
 /// The zoom steps (+ / −, a wheel notch), as fractions.
 pub const LADDER: [f32; 25] = [
@@ -155,6 +159,76 @@ impl View {
             width: (x1 - x0).max(0.0),
             height: (y1 - y0).max(0.0),
         }
+    }
+}
+
+/// The view as numbers: the zoom (device px per image px) and the image centre's offset from the
+/// stage centre (logical px, as drawn: clamped).
+pub type Pose = (f32, Vector);
+
+impl View {
+    /// Where the image is drawn now.
+    pub fn pose(&self, image: Size, stage: Size, sf: f32) -> Pose {
+        let r = self.rect(image, stage, sf);
+        (
+            self.zoom(image, stage, sf),
+            Vector::new(
+                r.x + r.width / 2.0 - stage.width / 2.0,
+                r.y + r.height / 2.0 - stage.height / 2.0,
+            ),
+        )
+    }
+
+    /// A view set at `pose` (a frame of a glide).
+    pub fn posed((zoom, pan): Pose) -> View {
+        View {
+            mode: Mode::Scale(zoom),
+            pan,
+        }
+    }
+}
+
+/// A zoom step gliding from one pose to the next (`motion::ZOOM`, `Curve::Soft`; AC-MR-4): the
+/// zoom and the pan move by the same eased fraction, so the point a step is anchored on (the
+/// pointer, the centre) stays under it all the way (the pan is linear in the zoom).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Glide {
+    from: Pose,
+    to: Pose,
+    start: Instant,
+}
+
+impl Glide {
+    /// From `from` to `to` starting at `now`; `None` when nothing moves, or motion is reduced
+    /// or the renderer is the CPU's (the step is instant then).
+    pub fn new(from: Pose, to: Pose, now: Instant) -> Option<Glide> {
+        let same = (from.0 - to.0).abs() < 1e-4
+            && (from.1 - to.1).x.abs() + (from.1 - to.1).y.abs() < 0.01;
+        (!same && !motion::reduced() && !lucidra_kit::fade::cpu()).then_some(Glide {
+            from,
+            to,
+            start: now,
+        })
+    }
+
+    /// The same glide turned toward `to` from where it is at `now` (a new input mid-glide: no
+    /// jump, no queue).
+    pub fn retarget(&self, to: Pose, now: Instant) -> Option<Glide> {
+        Glide::new(self.at(now), to, now)
+    }
+
+    /// The pose at `now`.
+    pub fn at(&self, now: Instant) -> Pose {
+        let k = motion::progress(self.start, now, motion::ZOOM, Curve::Soft);
+        (
+            self.from.0 + (self.to.0 - self.from.0) * k,
+            self.from.1 + (self.to.1 - self.from.1) * k,
+        )
+    }
+
+    /// Done at `now` (the frame clock stops).
+    pub fn done(&self, now: Instant) -> bool {
+        motion::done(self.start, now, motion::ZOOM) >= 1.0
     }
 }
 

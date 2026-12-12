@@ -87,7 +87,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 Photo {
                     handle: Some(level.handle.clone()),
                     image,
-                    view: vw.view,
+                    view: vw.shown_view(),
                     turns: turn.quarters,
                     scale: vw.scale,
                     sharp: level.stage == Level::Full && z >= 2.0,
@@ -102,7 +102,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 && !slot.alpha
                 && let Some(turned) = vw.turned()
             {
-                let r = vw.view.rect(turned, area, vw.scale);
+                let r = vw.shown_view().rect(turned, area, vw.scale);
                 area_layers.push(faded(alpha, || scrims_over(r, area)));
             }
         }

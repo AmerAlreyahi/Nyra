@@ -2052,6 +2052,12 @@ impl State {
         if self.fades.moving() {
             subs.push(lucidra_kit::motion::frames().map(Message::Motion));
         }
+        // (a zoom step gliding: the frame clock only while it does, AC-MR-7)
+        if self.viewer.gliding() {
+            subs.push(
+                lucidra_kit::motion::frames().map(|t| Message::Viewer(viewer::Msg::Frame(t))),
+            );
+        }
         if self.current.moving() {
             subs.push(
                 lucidra_kit::motion::frames().map(|t| Message::Current(current::Msg::Frame(t))),
