@@ -111,7 +111,10 @@ fn system_dirs() -> Vec<PathBuf> {
 fn plausible(path: &Path, home: Option<&Path>) -> bool {
     path.parent().is_some()
         && home.is_none_or(|h| path != h && !h.starts_with(path))
-        && !system_dirs().iter().any(|s| path.starts_with(s))
+        // (a folder under home is the user's even where home lives under a system folder:
+        // /var/home on Fedora Silverblue, /private/var/… temp homes on macOS)
+        && (home.is_some_and(|h| path.starts_with(h))
+            || !system_dirs().iter().any(|s| path.starts_with(s)))
 }
 
 /// The `candidates` worth offering: folders that exist and are not empty, plausible (see
@@ -199,6 +202,18 @@ mod tests {
         std::fs::write(&f, b"x").unwrap();
         assert!(found(&[(Standard::Pictures, f)], None).is_empty());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// CI macOS (2026-12-12): a home under a system folder (/var/home on Fedora Silverblue, a
+    /// /private/var temp home on macOS) still has its folders offered; the system folder itself
+    /// and its other children are not.
+    #[cfg(unix)]
+    #[test]
+    fn ci_a_home_under_a_system_folder_keeps_its_folders() {
+        let home = Path::new("/var/home/u");
+        assert!(plausible(Path::new("/var/home/u/Pictures"), Some(home)));
+        assert!(!plausible(Path::new("/var/lib/photos"), Some(home)));
+        assert!(!plausible(Path::new("/var/home"), Some(home)));
     }
 
     /// A fresh canonical scratch folder holding `home/Pictures/a.jpg`.
