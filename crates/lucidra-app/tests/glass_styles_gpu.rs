@@ -429,6 +429,24 @@ fn ac_uxf_9_no_rim_and_ac_gs_7_fallback() {
             0,
             "AC-UXF-9: the toolbar has no flat rim, kept or not"
         );
+        // (review) the same for every surface of the viewer's frame (top bar, sides, tray,
+        // info panel) in each glass style and flat: a kept flat rim changes not one pixel
+        for (style, name) in STYLES {
+            for flat in [false, true] {
+                let mut t = viewer(Scene::Mountains, false, false, style);
+                t.settings.appearance.reduce_transparency = flat;
+                t.settings.viewer.info = true;
+                let (w, h, plain) = draw_state(r, &t, 1.0);
+                lucidra_kit::chrome::keep_rim_under_glass(true);
+                let (_, _, kept) = draw_state(r, &t, 1.0);
+                lucidra_kit::chrome::keep_rim_under_glass(false);
+                assert_eq!(
+                    over(&kept, &plain, w, (0, 0, w, h), 1),
+                    0,
+                    "AC-UXF-10: no chrome surface has a rim in {name} (flat: {flat})"
+                );
+            }
+        }
     });
 }
 
