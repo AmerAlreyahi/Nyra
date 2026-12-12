@@ -557,6 +557,9 @@ default now picks Vulkan (DX12 without a Vulkan loader), `lucidra_platform::gpu`
   compiles them at renderer creation (`iced_wgpu::Engine::new`, eager, with a `TODO: lazily` in
   its source), plus ~100–150 MB the NVIDIA user-mode driver maps. Neither is reachable without a
   fork of iced.
+- **Owner decision (2026-12-12): DX12 is the Windows default** (always present, ~33 MB less RAM,
+  no silent CPU fallback when a Vulkan loader has no driver): default = the `dx12` row above,
+  514 ms / 119.5 MB. `WGPU_BACKEND=vulkan` still gives the faster start.
 - **Budgets on a GPU are not met:** 383 ms vs 300, 152 MB vs 80 (DX12: 514 ms, 120 MB).
   `--tiny-skia` meets both. Options for the owner: (a) accept Vulkan (start) and move the wgpu
   RAM budget to ≤ 160 MB / start ≤ 400 ms, as PLAN.md §2 anticipates; (b) DX12 for RAM
