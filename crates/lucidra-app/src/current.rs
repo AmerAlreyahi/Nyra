@@ -160,6 +160,9 @@ pub struct Current {
     pub rise: Option<Shown>,
     pub slide: Option<Shown>,
     pub now: Instant,
+    /// The widget settling into its corner after a drop (`DOCK`): how far (screen px, + to the
+    /// right) it still is from its place.
+    pub dock: lucidra_kit::anim::Glide<1>,
 }
 
 impl Default for Current {
@@ -177,6 +180,11 @@ impl Default for Current {
             rise: None,
             slide: None,
             now: Instant::now(),
+            dock: lucidra_kit::anim::Glide::with(
+                [0.0],
+                motion::Move::spring(motion::DOCK),
+                Instant::now(),
+            ),
         }
     }
 }
@@ -249,6 +257,16 @@ impl Current {
         }
     }
 
+    /// The widget was let go at `from` px off its new place: it glides there (`DOCK`).
+    pub fn dock_from(&mut self, from: f32, now: Instant) {
+        self.dock = lucidra_kit::anim::Glide::with(
+            [from],
+            motion::Move::spring(motion::DOCK),
+            now,
+        );
+        self.dock.set([0.0], now);
+    }
+
     /// A frame: the clock moves; finished motions are dropped.
     pub fn frame(&mut self, now: Instant) {
         self.now = now;
@@ -290,6 +308,27 @@ impl Current {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// AC-ML-5 DOCK: a widget let go off its new corner settles into it by a spring, from where
+    /// it was let go, and the clock stops after; reduced motion puts it there at once.
+    #[test]
+    fn ac_ml_5_a_dropped_widget_settles_into_its_corner() {
+        lucidra_kit::fade::set_cpu(false);
+        motion::set_reduced(false);
+        let t0 = Instant::now();
+        let mut c = Current::default();
+        c.dock_from(-300.0, t0);
+        assert_eq!(c.dock.get(0, t0), -300.0, "starts where it was let go");
+        let mid = c.dock.get(0, t0 + std::time::Duration::from_millis(100));
+        assert!(mid < 0.0 && mid > -300.0, "{mid}");
+        let end = t0 + std::time::Duration::from_secs(2);
+        assert!(!motion::Moving::moving(&c.dock, end));
+        assert!(c.dock.get(0, end).abs() < 0.5);
+        motion::set_reduced(true);
+        c.dock_from(-300.0, t0);
+        motion::set_reduced(false);
+        assert_eq!(c.dock.get(0, t0), 0.0, "reduced: already there");
+    }
 
     /// AC-FP-5: a drop snaps to the nearer bottom corner, in reading order.
     #[test]

@@ -1016,6 +1016,19 @@ impl State {
         lucidra_kit::float_player::width_for(self.content_width() - 2.0 * inset)
     }
 
+    /// The floating player's left edge in the content card (px) at `corner`, `dx` px off it
+    /// (a drag), kept within the card.
+    pub fn float_left(&self, corner: lucidra_core::settings::Corner, dx: f32) -> f32 {
+        use lucidra_kit::float_player as fp;
+        let room = (self.content_width() - self.float_width() - 2.0 * fp::INSET).max(0.0);
+        match fp::corner_x(corner == lucidra_core::settings::Corner::End) {
+            iced::alignment::Horizontal::Right => {
+                self.content_width() - self.float_width() - fp::INSET - (-dx).clamp(0.0, room)
+            }
+            _ => fp::INSET + dx.clamp(0.0, room),
+        }
+    }
+
     /// The content card's width (logical px): the window less the sidebar, the gutters and the rim.
     pub fn content_width(&self) -> f32 {
         use lucidra_kit::tokens::settings::GUTTER;
@@ -1070,6 +1083,10 @@ impl State {
                         true => {
                             let corner = current::snap(d.at, self.content_width(), self.rtl());
                             if corner != self.settings.player.corner {
+                                // (it settles from where it was let go: AC-ML-5 DOCK)
+                                let from = self.float_left(self.settings.player.corner, d.dx())
+                                    - self.float_left(corner, 0.0);
+                                self.current.dock_from(from, now);
                                 self.settings.player.corner = corner;
                                 self.remember();
                             }
@@ -2661,6 +2678,7 @@ impl State {
         self.fades.moving()
             || self.viewer.gliding()
             || self.viewer.sliding(self.now)
+            || lucidra_kit::motion::Moving::moving(&self.current.dock, self.now)
             || lucidra_kit::motion::Moving::moving(&self.notes, self.now)
             || self.library.fading()
             || self.library.tree_moving(self.now)
@@ -3448,6 +3466,21 @@ mod tests {
         assert_eq!(s.modal, Modal::Shortcuts);
         let _ = s.update(Message::ToggleShortcuts);
         assert_eq!(s.modal, Modal::None);
+    }
+
+    /// AC-ML-5 DOCK: the distance a drop leaves between the pointer's place and the new corner.
+    #[test]
+    fn ac_ml_5_the_float_left_edge_follows_a_drag_and_each_corner() {
+        use lucidra_core::settings::Corner;
+        let mut s = State::new(lucidra_core::settings::Settings::default());
+        s.window_size = Size::new(1280.0, 800.0);
+        let inset = lucidra_kit::float_player::INSET;
+        let (a, b) = (s.float_left(Corner::Start, 0.0), s.float_left(Corner::End, 0.0));
+        assert_eq!(a, inset);
+        assert!(b > a, "the end corner is further along");
+        let dragged = s.float_left(Corner::Start, 200.0);
+        assert_eq!(dragged, inset + 200.0);
+        assert!(dragged - b < 0.0, "let go left of the end corner: it glides right");
     }
 
     /// AC-UXF-7: a copy that worked says "Copied" for a moment, and the note goes by itself; a
