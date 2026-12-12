@@ -161,10 +161,7 @@ pub fn error_card<'a, M: Clone + 'a>(card: ErrorCard<M>) -> Element<'a, M> {
         .width(Fill)
         .style(|_| container::Style {
             background: Some(c().card_idle.into()),
-            border: Border::default()
-                .rounded(half(radius::CARD))
-                .width(len(1.0))
-                .color(c().divider),
+            border: Border::default().rounded(half(radius::CARD)),
             ..container::Style::default()
         })
         .into()

@@ -65,10 +65,7 @@ pub fn card_style(radius: f32) -> container::Style {
     let border = iced::Border::default().rounded(super::scale::half(radius));
     container::Style {
         background: Some(super::themes::c().widget.into()),
-        border: match super::themes::dialog_edge() {
-            Some(edge) => border.width(1).color(edge),
-            None => border,
-        },
+        border,
         ..container::Style::default()
     }
 }
