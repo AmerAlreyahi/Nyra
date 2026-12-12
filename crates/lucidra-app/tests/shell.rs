@@ -119,12 +119,16 @@ fn timeline() {
 /// Midnight OLED (themes-cleanup, AC-TC-3): true black, every surface `#000000`, the cards parted
 /// by the faint 7 % edge; English, at 1x. Files: `shell-<name>-midnight-ltr@1x.png`.
 fn midnight_render(prepare: impl Fn(&mut State)) -> (u32, u32, Vec<u8>) {
+    midnight_render_at(SIZE, prepare)
+}
+
+fn midnight_render_at(size: Size, prepare: impl Fn(&mut State)) -> (u32, u32, Vec<u8>) {
     let mut s = state(ThemeId::Sapphire, Direction::Ltr);
     s.settings.appearance.dark_theme = "midnight".into();
     prepare(&mut s);
     let out = testing::render_rgba_in(
         || lucidra_app::view::view(&s),
-        SIZE,
+        size,
         1.0,
         &lucidra_kit::themes::MIDNIGHT,
         Direction::Ltr,
@@ -134,10 +138,14 @@ fn midnight_render(prepare: impl Fn(&mut State)) -> (u32, u32, Vec<u8>) {
 }
 
 fn check_midnight(name: &str, prepare: impl Fn(&mut State)) {
+    check_midnight_at(name, SIZE, prepare);
+}
+
+fn check_midnight_at(name: &str, size: Size, prepare: impl Fn(&mut State)) {
     if !testing::goldens_comparable() {
         return;
     }
-    let (w, h, px) = midnight_render(prepare);
+    let (w, h, px) = midnight_render_at(size, prepare);
     let path = file(&format!("shell-{name}-midnight-ltr@1x"));
     if std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some() {
         testing::write_png(&path, w, h, &px).unwrap();
@@ -175,8 +183,9 @@ fn midnight_oled() {
     });
 }
 
-/// AC-TC-3: the window, the sidebar card and the main card are exactly `#000000` in the render
-/// (a tolerance-free sample: no grey fill can hide in a golden's slack), the card edge is not.
+/// AC-TC-3 / AC-UXF-10: the window is exactly `#000000` in the render and the cards exactly
+/// `#121214` (a tolerance-free sample: no grey fill can hide in a golden's slack); with no
+/// outline the cards part from the window by that step of tone alone.
 #[test]
 fn ac_tc_3_midnight_surfaces_render_exactly_black() {
     let (w, _, px) = midnight_render(|_| {});
@@ -184,19 +193,14 @@ fn ac_tc_3_midnight_surfaces_render_exactly_black() {
         let i = ((y * w + x) * 4) as usize;
         [px[i], px[i + 1], px[i + 2], px[i + 3]]
     };
-    for (what, x, y) in [
-        ("window (title bar)", 1000, 24),
-        ("window (left gutter)", 7, 400),
-        ("sidebar card", 200, 666),
-        ("main card", 774, 200),
+    for (what, x, y, want) in [
+        ("window (title bar)", 1000, 24, [0, 0, 0, 255]),
+        ("window (left gutter)", 7, 400, [0, 0, 0, 255]),
+        ("sidebar card", 200, 666, [18, 18, 20, 255]),
+        ("main card", 774, 200, [18, 18, 20, 255]),
     ] {
-        assert_eq!(at(x, y), [0, 0, 0, 255], "{what} at {x},{y}");
+        assert_eq!(at(x, y), want, "{what} at {x},{y}");
     }
-    // the sidebar card's edge (about x = 14) is lighter than black: the cards stay parted
-    assert!(
-        (10..20).any(|x| at(x, 400)[..3].iter().any(|&c| c > 0)),
-        "the card keeps its edge"
-    );
 }
 
 #[test]
@@ -240,6 +244,56 @@ fn ac_tc_5_theme_grid_tall_and_short() {
         check_at(&name, size, &cases, &[scale], |s| {
             let _ = s.update(Message::OpenSettings);
         });
+    }
+}
+
+/// AC-GS-1 / AC-GS-9: the Glass row of Settings › Appearance on its own (the dialog scrolls, the
+/// render does not): Tinted is selected by default (Daylight and Sapphire, English and Arabic
+/// labels); on Midnight, where no choice was made, Smoked is.
+fn glass_row(s: &State) -> iced::Element<'_, Message> {
+    let card = lucidra_app::view::settings::glass_section(s, None, lucidra_app::i18n::s());
+    iced::widget::container(card).padding(24).into()
+}
+
+#[test]
+fn ac_gs_1_settings_glass_row() {
+    if !testing::goldens_comparable() {
+        return;
+    }
+    let size = Size::new(720.0, 200.0);
+    let mut cases = Vec::new();
+    for (theme, dir) in [
+        (ThemeId::Daylight, Direction::Ltr),
+        (ThemeId::Daylight, Direction::Rtl),
+        (ThemeId::Sapphire, Direction::Ltr),
+        (ThemeId::Sapphire, Direction::Rtl),
+    ] {
+        let s = state(theme, dir);
+        assert_eq!(s.glass_style(), lucidra_core::settings::GlassStyle::Tinted);
+        let (w, h, px) = testing::render_rgba(|| glass_row(&s), size, 1.0, theme, dir);
+        cases.push((
+            format!("shell-gs1-glass-{}-{}@1x", theme.id(), dir.id()),
+            w,
+            h,
+            px,
+        ));
+    }
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.settings.appearance.dark_theme = "midnight".into();
+    assert_eq!(s.glass_style(), lucidra_core::settings::GlassStyle::Smoked);
+    let (w, h, px) = testing::render_rgba_in(
+        || glass_row(&s),
+        size,
+        1.0,
+        &lucidra_kit::themes::MIDNIGHT,
+        Direction::Ltr,
+    );
+    cases.push(("shell-gs9-glass-midnight-ltr@1x".into(), w, h, px));
+    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+    for (name, w, h, px) in cases {
+        if let Err(e) = testing::golden::compare_at(&file(&name), "shell", &name, w, h, &px) {
+            panic!("{e}");
+        }
     }
 }
 
@@ -316,8 +370,8 @@ fn title_bar_drags_resizes_and_its_buttons_act() {
     is(at(&s, 300.0, 24.0), &caption("Drag"));
     is(at(&s, 1000.0, 24.0), &caption("Drag"));
     is(at(&s, 20.0, 24.0), &caption("Drag"));
-    // the search field does not
-    assert!(!at(&s, 640.0, 24.0).contains(&caption("Drag")));
+    // the search pill is hidden (AC-UXF-7): its place drags like the rest of the free space
+    is(at(&s, 640.0, 24.0), &caption("Drag"));
     // the edges and corners
     is(at(&s, 2.0, 400.0), &resize("West"));
     is(at(&s, 1277.0, 400.0), &resize("East"));
@@ -580,6 +634,15 @@ fn ac_audio_8_settings_player() {
     });
 }
 
+/// AC-UXF-4 (review): Settings › Viewer, with "Loop at the folder's ends" and "Lock zoom".
+#[test]
+fn ac_uxf_4_settings_viewer() {
+    check("settings-viewer", &[1.0], |s| {
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::SettingsPage(SettingsPage::Viewer));
+    });
+}
+
 /// AC-AUDIO-10: libmpv missing — the error card on the stage, the details folded.
 #[test]
 fn ac_audio_10_libmpv_missing_card() {
@@ -612,18 +675,10 @@ fn ac_polish_9_one_dim_for_every_dialog_and_theme() {
     for t in THEMES {
         themes::set(t);
         assert_eq!(lucidra_app::view::scrim(), black, "{}", t.id);
-        let edge = themes::dialog_edge();
-        assert_eq!(edge.is_some(), !t.light, "{}", t.id);
-        if let Some(e) = edge {
-            assert_eq!(e, iced::Color::from_rgba(1.0, 1.0, 1.0, 0.10));
-        }
+        // AC-UXF-10: no dialog has an edge (tone parts it)
+        assert!(themes::dialog_edge().is_none(), "{}", t.id);
         let card = lucidra_kit::modal::card_style(12.0);
-        assert_eq!(
-            card.border.width,
-            if t.light { 0.0 } else { 1.0 },
-            "{}",
-            t.id
-        );
+        assert_eq!(card.border.width, 0.0, "{}", t.id);
     }
     themes::set(&themes::SAPPHIRE);
 }

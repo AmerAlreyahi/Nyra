@@ -9,7 +9,8 @@
 //! [`Pipeline`].
 //!
 //! Per frame, at most:
-//! 1. **compose** — what lies behind the glass, drawn again at **half resolution** into the
+//! 1. **compose** — what lies behind the glass, drawn again at **half resolution** (Liquid: the
+//!    window's own) into the
 //!    glass's own content texture (iced's frame cannot be sampled): the stage colour and the media
 //!    (the photo's small backdrop copy, or the video frame) — **only inside the regions the glass
 //!    samples** (each surface plus its reach);
@@ -82,6 +83,8 @@ pub struct Primitive {
     /// Its opacity (a `fade` scope: the glass's coverage, liquid-rust's "presence").
     alpha: f32,
     backdrop: Backdrop,
+    /// Its look (`Style::material` for the theme being drawn).
+    material: Material,
     /// Its instance in this frame's buffers (written in `prepare`).
     index: AtomicU32,
 }
@@ -94,6 +97,7 @@ impl Primitive {
         dark: bool,
         alpha: f32,
         backdrop: Backdrop,
+        material: Material,
     ) -> Self {
         Primitive {
             epoch,
@@ -102,6 +106,7 @@ impl Primitive {
             dark,
             alpha,
             backdrop,
+            material,
             index: AtomicU32::new(u32::MAX),
         }
     }
@@ -165,7 +170,7 @@ const COMPOSE_BYTES: u64 = 48;
 /// Surfaces a frame holds before the buffers grow (the Viewer draws 6–8).
 const FIRST_CAPACITY: usize = 32;
 
-/// The GPU form of a resolved material (liquid-rust `material_gpu`, presence 1, press 0, no tint).
+/// The GPU form of a resolved material (liquid-rust `material_gpu`, presence 1, press 0).
 fn material_gpu(out: &mut Vec<u8>, resolved: &Resolved, s: f32) {
     let m = resolved.material;
     let tone_a = |t: Tone| [t.lift, t.luminance, t.luminance_mix, t.lighten];
@@ -187,14 +192,14 @@ fn material_gpu(out: &mut Vec<u8>, resolved: &Resolved, s: f32) {
             m.shadow.offset_y * s,
             m.shadow.blur * 0.5 * s,
             m.shadow.opacity,
-            0.0,
+            m.sat,
         ],
     );
     push4(out, tone_a(m.light_tone));
     push4(out, tone_b(m.light_tone));
     push4(out, tone_a(m.dark_tone));
     push4(out, tone_b(m.dark_tone));
-    push4(out, [0.0; 4]);
+    push4(out, m.tint);
 }
 
 pub const PYRAMID_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -642,6 +647,9 @@ impl Pipeline {
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         self.first_bind = Some(sampled(device, &self.down_first, &self.sampler, &view));
+        STATS
+            .content_bytes
+            .store(u64::from(w) * u64::from(h) * 4, Ordering::Relaxed);
         self.content = Some((texture, view));
         self.pyramid = Some(Pyramid::new(device, &self.down, &self.sampler, size));
         self.screen = size;
@@ -991,7 +999,7 @@ impl shader::Primitive for Primitive {
             dark: p.frame.dark,
             ..Appearance::LUCIDRA
         };
-        let resolved = Material::lucidra().resolve(budget * 2.0, &appearance);
+        let resolved = self.material.resolve(budget * 2.0, &appearance);
         let m = resolved.material;
         let depth = (m.depth * s).min(budget * s).max(1.0);
         let radius = self.radius.min(budget).max(0.0);

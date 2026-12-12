@@ -72,8 +72,8 @@ fn edge<'a, M: 'a>(held: bool) -> Element<'a, M> {
     container(Space::new().width(Fill).height(Fill))
         .style(move |_| container::Style {
             border: Border {
-                color: if held { c().accent } else { media::card_edge() },
-                width: len(1.0),
+                color: c().accent,
+                width: if held { len(1.0) } else { 0.0 },
                 radius: half(radius::WINDOW).into(),
             },
             ..container::Style::default()

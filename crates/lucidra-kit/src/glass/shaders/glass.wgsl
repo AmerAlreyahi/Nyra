@@ -39,7 +39,7 @@ struct Material {
     optics: vec4f,      // refraction, light/dark adaptivity, dispersion, frost sigma (px)
     lighting: vec4f,    // splay, specular, rim, rim shade
     edge: vec4f,        // inner hairline, outer edge burn, contrast border, dim
-    shadow: vec4f,      // offset y (px), sigma (px), opacity, unused
+    shadow: vec4f,      // offset y (px), sigma (px), opacity, LUCIDRA: saturation of the frosted backdrop (1 = as is)
     light_a: vec4f,     // light tone: lift, luminance, luminance mix, lighten
     light_b: vec4f,     // light tone: darken to, darken, unused, unused
     dark_a: vec4f,      // dark tone
@@ -363,7 +363,8 @@ fn fs_glass(v: Varyings) -> @location(0) vec4f {
             let side_l = coverage(sdg_group(p + vec2f(1.25 * pt, 0.0), grp).x + grow);
             let side_r = coverage(sdg_group(p - vec2f(1.25 * pt, 0.0), grp).x + grow);
             let burn = mat.edge.y * (ring + 0.92 * max(side_l, side_r) * (1.0 - cov));
-            let under = encode(textureLoad(src, vec2i(p), 0).rgb);
+            // LUCIDRA: `p` is in target px and the content texture may be smaller (half-size)
+            let under = encode(textureLoad(src, vec2i(p * vec2f(textureDimensions(src)) * globals.viewport.zw), 0).rgb);
             let burnt = max(under - vec3f(burn), vec3f(0.0));
             let darkening = 1.0 - luminance(decode(burnt)) / max(luminance(decode(under)), 1e-4);
             // The kit's linear burn defines the edge over light content. Over dark content a
@@ -396,6 +397,10 @@ fn fs_glass(v: Varyings) -> @location(0) vec4f {
         }
     } else {
         col = frost(p, sigma);
+    }
+    // LUCIDRA: CSS order, blur then saturate (Smoked's 0.8).
+    if mat.shadow.w != 1.0 {
+        col = mix(vec3f(luminance(col)), col, mat.shadow.w);
     }
     col *= 1.0 - mat.edge.w;
 
