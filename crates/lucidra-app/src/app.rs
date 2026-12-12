@@ -11,7 +11,7 @@ use iced::keyboard::{self, Key, key::Named};
 use iced::widget::Id;
 use iced::{Point, Size, Subscription, Task, mouse, window};
 use lucidra_core::placement::{self, Monitor};
-use lucidra_core::settings::{self, Density, Found, Saver, Settings, ThemeMode};
+use lucidra_core::settings::{self, Density, Found, GlassStyle, Saver, Settings, ThemeMode};
 use lucidra_kit::header::{Caption, Event as Chrome};
 use lucidra_kit::themes::{self, Theme};
 
@@ -156,6 +156,7 @@ pub enum Message {
     InterfaceSize(lucidra_core::scale::InterfaceSize),
     /// Settings › Appearance › Reduce transparency.
     ReduceTransparency(bool),
+    Glass(GlassStyle),
     /// The window got (`true`) or lost the focus.
     Focus(bool),
     /// Whether the window is minimised (asked when it loses the focus).
@@ -449,6 +450,20 @@ impl State {
         )
     }
 
+    /// The glass look in use: the user's choice, else the theme's own (Midnight: Smoked).
+    pub fn glass_style(&self) -> GlassStyle {
+        self.settings.appearance.glass_style(self.theme().id)
+    }
+
+    /// The kit's glass look for [`State::glass_style`] (what `apply` hands the kit).
+    pub fn kit_glass(&self) -> lucidra_kit::glass::Style {
+        match self.glass_style() {
+            GlassStyle::Tinted => lucidra_kit::glass::Style::Tinted,
+            GlassStyle::Liquid => lucidra_kit::glass::Style::Liquid,
+            GlassStyle::Smoked => lucidra_kit::glass::Style::Smoked,
+        }
+    }
+
     pub fn route(&self) -> Route {
         self.history.now()
     }
@@ -466,6 +481,7 @@ impl State {
     /// them while it builds and draws).
     pub fn apply(&self) {
         lucidra_kit::glass::set_enabled(!self.settings.appearance.reduce_transparency);
+        lucidra_kit::glass::set_style(self.kit_glass());
         themes::set(self.theme());
         lucidra_kit::dir::set_default(self.rtl());
         i18n::set(self.lang());
@@ -1425,6 +1441,15 @@ impl State {
             }
             Message::ReduceTransparency(on) => {
                 self.settings.appearance.reduce_transparency = on;
+                self.apply();
+                self.remember();
+            }
+            // (a click on the style already shown, with nothing chosen yet, changes nothing: it
+            // must not turn the theme's own default into a saved choice)
+            Message::Glass(style)
+                if self.settings.appearance.glass.is_none() && style == self.glass_style() => {}
+            Message::Glass(style) => {
+                self.settings.appearance.glass = Some(style);
                 self.apply();
                 self.remember();
             }
@@ -2513,6 +2538,72 @@ mod tests {
         assert!(s.settings.appearance.reduce_transparency);
         let _ = s.update(Message::ReduceTransparency(false));
         assert!(!s.settings.appearance.reduce_transparency);
+    }
+
+    /// AC-GS-1: choosing a glass style is saved in the settings (what `apply` hands the kit; the
+    /// kit's style is process-wide and every test's `apply` sets it, so the setting is what is
+    /// checked, as for Reduce transparency above).
+    #[test]
+    fn ac_gs_1_choosing_a_glass_style_is_kept() {
+        let mut s = State::new(Settings::default());
+        assert_eq!(s.settings.appearance.glass, None, "never chosen");
+        assert_eq!(s.glass_style(), GlassStyle::Tinted, "the default");
+        for choice in [GlassStyle::Liquid, GlassStyle::Smoked, GlassStyle::Tinted] {
+            let _ = s.update(Message::Glass(choice));
+            assert_eq!(s.settings.appearance.glass, Some(choice));
+            assert_eq!(s.glass_style(), choice);
+        }
+    }
+
+    /// AC-GS-9: Midnight with no choice made renders Smoked (what `apply` hands the kit and the
+    /// Settings control shows); a choice wins on every theme.
+    #[test]
+    fn ac_gs_9_midnight_is_smoked_until_a_style_is_chosen() {
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Mode(ThemeMode::Dark));
+        let _ = s.update(Message::DarkTheme("midnight"));
+        assert_eq!(s.theme().id, "midnight");
+        assert_eq!(s.glass_style(), GlassStyle::Smoked);
+        // (what `update`'s `apply` hands the kit; the kit's own switch is process-wide and every
+        // test sets it, so it is not read here)
+        assert_eq!(s.kit_glass(), lucidra_kit::glass::Style::Smoked);
+        let _ = s.update(Message::DarkTheme("sapphire"));
+        assert_eq!(
+            s.glass_style(),
+            GlassStyle::Tinted,
+            "other themes stay Tinted"
+        );
+        let _ = s.update(Message::DarkTheme("midnight"));
+        let _ = s.update(Message::Glass(GlassStyle::Tinted));
+        assert_eq!(
+            s.glass_style(),
+            GlassStyle::Tinted,
+            "a choice wins on Midnight"
+        );
+        let _ = s.update(Message::DarkTheme("sapphire"));
+        assert_eq!(s.glass_style(), GlassStyle::Tinted);
+    }
+
+    /// AC-GS-9: clicking the style already shown (nothing chosen yet) is not a choice: Midnight,
+    /// click Smoked, then Sapphire still shows Tinted; Sapphire, click Tinted, then Midnight still
+    /// shows Smoked; and nothing is saved.
+    #[test]
+    fn ac_gs_9_clicking_the_shown_style_is_not_a_choice() {
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Mode(ThemeMode::Dark));
+        let _ = s.update(Message::DarkTheme("midnight"));
+        let _ = s.update(Message::Glass(GlassStyle::Smoked));
+        assert_eq!(s.settings.appearance.glass, None, "not saved as a choice");
+        let _ = s.update(Message::DarkTheme("sapphire"));
+        assert_eq!(s.glass_style(), GlassStyle::Tinted);
+        let _ = s.update(Message::Glass(GlassStyle::Tinted));
+        assert_eq!(s.settings.appearance.glass, None);
+        let _ = s.update(Message::DarkTheme("midnight"));
+        assert_eq!(s.glass_style(), GlassStyle::Smoked);
+        // a different style is a choice, and then the same click is saved too
+        let _ = s.update(Message::Glass(GlassStyle::Liquid));
+        let _ = s.update(Message::Glass(GlassStyle::Smoked));
+        assert_eq!(s.settings.appearance.glass, Some(GlassStyle::Smoked));
     }
 
     #[test]

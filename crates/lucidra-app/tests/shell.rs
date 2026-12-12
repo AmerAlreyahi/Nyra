@@ -119,12 +119,16 @@ fn timeline() {
 /// Midnight OLED (themes-cleanup, AC-TC-3): true black, every surface `#000000`, the cards parted
 /// by the faint 7 % edge; English, at 1x. Files: `shell-<name>-midnight-ltr@1x.png`.
 fn midnight_render(prepare: impl Fn(&mut State)) -> (u32, u32, Vec<u8>) {
+    midnight_render_at(SIZE, prepare)
+}
+
+fn midnight_render_at(size: Size, prepare: impl Fn(&mut State)) -> (u32, u32, Vec<u8>) {
     let mut s = state(ThemeId::Sapphire, Direction::Ltr);
     s.settings.appearance.dark_theme = "midnight".into();
     prepare(&mut s);
     let out = testing::render_rgba_in(
         || lucidra_app::view::view(&s),
-        SIZE,
+        size,
         1.0,
         &lucidra_kit::themes::MIDNIGHT,
         Direction::Ltr,
@@ -134,10 +138,14 @@ fn midnight_render(prepare: impl Fn(&mut State)) -> (u32, u32, Vec<u8>) {
 }
 
 fn check_midnight(name: &str, prepare: impl Fn(&mut State)) {
+    check_midnight_at(name, SIZE, prepare);
+}
+
+fn check_midnight_at(name: &str, size: Size, prepare: impl Fn(&mut State)) {
     if !testing::goldens_comparable() {
         return;
     }
-    let (w, h, px) = midnight_render(prepare);
+    let (w, h, px) = midnight_render_at(size, prepare);
     let path = file(&format!("shell-{name}-midnight-ltr@1x"));
     if std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some() {
         testing::write_png(&path, w, h, &px).unwrap();
@@ -240,6 +248,56 @@ fn ac_tc_5_theme_grid_tall_and_short() {
         check_at(&name, size, &cases, &[scale], |s| {
             let _ = s.update(Message::OpenSettings);
         });
+    }
+}
+
+/// AC-GS-1 / AC-GS-9: the Glass row of Settings › Appearance on its own (the dialog scrolls, the
+/// render does not): Tinted is selected by default (Daylight and Sapphire, English and Arabic
+/// labels); on Midnight, where no choice was made, Smoked is.
+fn glass_row(s: &State) -> iced::Element<'_, Message> {
+    let card = lucidra_app::view::settings::glass_section(s, None, lucidra_app::i18n::s());
+    iced::widget::container(card).padding(24).into()
+}
+
+#[test]
+fn ac_gs_1_settings_glass_row() {
+    if !testing::goldens_comparable() {
+        return;
+    }
+    let size = Size::new(720.0, 200.0);
+    let mut cases = Vec::new();
+    for (theme, dir) in [
+        (ThemeId::Daylight, Direction::Ltr),
+        (ThemeId::Daylight, Direction::Rtl),
+        (ThemeId::Sapphire, Direction::Ltr),
+        (ThemeId::Sapphire, Direction::Rtl),
+    ] {
+        let s = state(theme, dir);
+        assert_eq!(s.glass_style(), lucidra_core::settings::GlassStyle::Tinted);
+        let (w, h, px) = testing::render_rgba(|| glass_row(&s), size, 1.0, theme, dir);
+        cases.push((
+            format!("shell-gs1-glass-{}-{}@1x", theme.id(), dir.id()),
+            w,
+            h,
+            px,
+        ));
+    }
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.settings.appearance.dark_theme = "midnight".into();
+    assert_eq!(s.glass_style(), lucidra_core::settings::GlassStyle::Smoked);
+    let (w, h, px) = testing::render_rgba_in(
+        || glass_row(&s),
+        size,
+        1.0,
+        &lucidra_kit::themes::MIDNIGHT,
+        Direction::Ltr,
+    );
+    cases.push(("shell-gs9-glass-midnight-ltr@1x".into(), w, h, px));
+    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+    for (name, w, h, px) in cases {
+        if let Err(e) = testing::golden::compare_at(&file(&name), "shell", &name, w, h, &px) {
+            panic!("{e}");
+        }
     }
 }
 

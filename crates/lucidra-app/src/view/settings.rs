@@ -15,7 +15,7 @@ use std::borrow::Cow;
 
 use iced::widget::{Space, button, column, container, opaque, stack, text_input};
 use iced::{Border, Center, Color, Element, Fill, Padding};
-use lucidra_core::settings::{Density, ReplayGain, ThemeMode};
+use lucidra_core::settings::{Density, GlassStyle, ReplayGain, ThemeMode};
 use lucidra_kit::button::Kind;
 use lucidra_kit::card::grid_spaced;
 use lucidra_kit::icon::{self, Icon};
@@ -796,6 +796,31 @@ fn pairs<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     out.into()
 }
 
+/// Settings › Appearance › Glass (spec glass-styles.md AC-GS-1): the design has no row for it (a
+/// listed difference). Shows the style in use, so Midnight's own default is selected (AC-GS-9).
+pub fn glass_section<'a>(
+    state: &'a State,
+    mark: Option<Spot>,
+    s: &'static Strings,
+) -> Element<'a, Message> {
+    section(
+        s.glass,
+        Some(s.glass_d),
+        segmented::segmented(
+            &[
+                (GlassStyle::Tinted, s.glass_tinted),
+                (GlassStyle::Liquid, s.glass_liquid),
+                (GlassStyle::Smoked, s.glass_smoked),
+            ],
+            state.glass_style(),
+            state.glass_style(),
+            1.0,
+            Message::Glass,
+        ),
+        mark == Some(Spot::Glass),
+    )
+}
+
 /// Appearance (OpenCircle `pages/appearance.rs`, ADR 0007): Mode, Colour theme (one for light,
 /// one for dark), Language, Motion, Layout. No Accent section: the accent belongs to the colour
 /// theme (`kit::themes::accent`), there is no accent of its own to pick.
@@ -888,6 +913,7 @@ fn appearance<'a>(
         column![motion_row, transparency_row].spacing(16).into(),
         mark == Some(Spot::Motion),
     );
+    let glass = glass_section(state, mark, s);
     // Density is stored; the kit has no density scope yet (spec §7), so nothing changes size.
     let density = pairs(
         [
@@ -928,7 +954,7 @@ fn appearance<'a>(
         pairs(sizes),
         mark == Some(Spot::InterfaceSize),
     );
-    vec![mode, themes, language, motion, layout, size]
+    vec![mode, themes, language, motion, glass, layout, size]
 }
 
 /// Player (AC-AUDIO-8, AC-VIDEO-12): the canvas `SettingsModal-Player`'s Video group (hardware

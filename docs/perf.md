@@ -593,3 +593,44 @@ Method: `cargo test --release -p lucidra-app --test library_perf ac_mr_8 -- --ig
   `view()` of Settings mid-fade 2602 against 2064 allocations at rest (+26 %: the fade scope's wrapper
   elements and faded theme lookups). Not a hitch at the measured sizes (Settings `view()` 127 µs mid-fade
   vs 128 µs at rest), but not zero.
+
+### 2026-12-12 — Glass styles (Tinted, Liquid, Smoked; `docs/specs/glass-styles.md` AC-GS-8)
+
+Redone after the break report found the first table mismeasured (each kind has its own photo, so
+round-robin "still" frames changed the backdrop, and best-of-48 picked unchanged frames).
+**Owner 2026-12-12: Liquid's full-resolution mode was dropped** (no visible gain on real photos for
++3.9 / +15.6 MB, 1.17-1.19x of the frame while the backdrop changes and a slow switch frame). Liquid
+is the spike's material on the one half-size path: it is what shipped before the styles (plus the
+edge fix and no flat ring), so it is the baseline here.
+
+Shared 4-vCPU box, **no GPU: Mesa lavapipe**, debug test build, own target dir, nothing else
+running (load 1.1): `LUCIDRA_GLASS_MEASURE=48 cargo test -p lucidra-app --test glass_styles_gpu
+ac_gs_8 -- --nocapture`. One "frame" = the Viewer's real view (1440 x 900 logical, 1.5 x zoomed mock
+photo, all chrome, Daylight), built, drawn by iced's wgpu renderer and read back. Each kind runs by
+itself (warm-up, 48 frames of **the same photo** = still, 48 frames **alternating two photos** =
+the backdrop changes every frame, as a video's); median of 48, best of 3 rounds. Ratios against
+Liquid: of the whole frame, and of the glass part (frame minus flat). These numbers were taken
+before Liquid's full-resolution path was removed (Liquid then measured as `force_half_res`, the
+same code Liquid runs now; Tinted and Smoked are untouched by the removal). A re-run after the
+removal was discarded: another project's build held the box at load 15.
+**Real-GPU numbers (RTX 3090, DX12): the lead adds them** (the same command on Windows).
+PLAN §2 budgets are now <= 520 ms cold start / <= 125 MB idle RAM on the GPU renderer; this change
+touches neither (the pipeline is lazy, no style holds more than the half-size content texture).
+
+| Frame (lavapipe) | Flat | Liquid (baseline) | Tinted | Smoked |
+|---|---|---|---|---|
+| Still, 1x | 8.3 ms | 13.4 | 13.5 (1.01x frame, 1.03x glass) | 13.4 (1.00x, 1.01x) |
+| Still, 2x | 28.8 ms | 36.9 | 36.7 (1.00x, 0.98x) | 37.1 (1.01x, 1.03x) |
+| Backdrop changing every frame, 1x | 8.3 ms | 20.0 | 20.4 (1.02x, 1.03x) | 20.3 (1.01x, 1.02x) |
+| Backdrop changing every frame, 2x | 28.7 ms | 46.9 | 47.0 (1.00x, 1.00x) | 47.2 (1.01x, 1.01x) |
+
+The breaker's independent run agreed (all about 1.00x still, 1.01x changing).
+
+- **Budget (<= 1.3x today):** all three styles are within 3 % of today's frame and glass part, still
+  and changing.
+- **Switching** changes uniforms only: `glass::STATS.pipelines` stays at 1 over all three styles, no
+  texture is made or freed (the one slow "switch" frame the full-resolution Liquid had is gone).
+- **GPU memory:** the same for every style, the half-size content texture (1.3 MB at 1440 x 900 1x,
+  5.2 MB at 2x; asserted: `content_bytes` = half of w x h x 4 in each style).
+- **Material buffer:** unchanged at 144 bytes per surface (saturation in the shadow vector's spare
+  float, the tint in the slot that was zeros).

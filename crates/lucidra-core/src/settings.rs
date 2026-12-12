@@ -56,6 +56,20 @@ pub enum Density {
     Compact,
 }
 
+/// How the chrome's glass looks (spec `docs/specs/glass-styles.md`); unknown values load as the
+/// default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GlassStyle {
+    /// Stained with the theme's accent.
+    #[default]
+    Tinted,
+    /// The approved spike: full-resolution backdrop, today's material.
+    Liquid,
+    /// Near-black smoked glass with a lit rim.
+    Smoked,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
@@ -82,6 +96,21 @@ pub struct Appearance {
     /// Reduce transparency: the chrome over media keeps its flat fill (no Liquid Glass).
     #[serde(deserialize_with = "lenient")]
     pub reduce_transparency: bool,
+    /// Glass style (Settings › Appearance › Glass); unset until the user chooses one, then the
+    /// theme's default (`glass_style`).
+    #[serde(deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub glass: Option<GlassStyle>,
+}
+
+impl Appearance {
+    /// The glass look in use for the theme `theme_id`: the user's choice, else the theme's own
+    /// (owner 2026-12-12: Midnight keeps near-black Smoked glass; every other theme is Tinted).
+    pub fn glass_style(&self, theme_id: &str) -> GlassStyle {
+        self.glass.unwrap_or(match theme_id {
+            "midnight" => GlassStyle::Smoked,
+            _ => GlassStyle::Tinted,
+        })
+    }
 }
 
 /// A theme id; the three removed themes (themes-cleanup, 2026-12-12) read as their replacement, so
@@ -116,6 +145,7 @@ impl Default for Appearance {
             interface_size: crate::scale::InterfaceSize::Auto,
             auto_percent: 100,
             reduce_transparency: false,
+            glass: None,
         }
     }
 }
@@ -721,6 +751,53 @@ mod tests {
         s.sidebar.closed_groups = vec!["organise".into()];
         s.last_route = "music".into();
         s
+    }
+
+    /// AC-GS-1: the glass style is saved as `[appearance] glass`, round-trips, and a missing or
+    /// unknown value is unset (the theme's default: Tinted). AC-GS-9: Midnight's default is Smoked;
+    /// a choice wins on every theme.
+    #[test]
+    fn ac_gs_1_glass_style_round_trips_and_unknown_is_tinted() {
+        let dir = temp("glass");
+        let path = dir.join("settings.toml");
+        assert_eq!(Settings::default().appearance.glass, None);
+        for (style, word) in [
+            (GlassStyle::Tinted, "tinted"),
+            (GlassStyle::Liquid, "liquid"),
+            (GlassStyle::Smoked, "smoked"),
+        ] {
+            let mut s = Settings::default();
+            s.appearance.glass = Some(style);
+            save(&path, &s).unwrap();
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.contains(&format!("glass = \"{word}\"")), "{text}");
+            assert_eq!(load(&path).0.appearance.glass, Some(style));
+        }
+        save(&path, &Settings::default()).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("glass"), "never chosen: not written\n{text}");
+        for junk in ["glass = \"frosty\"", "glass = 3", ""] {
+            std::fs::write(&path, format!("[appearance]\n{junk}\n")).unwrap();
+            let a = load(&path).0.appearance;
+            assert_eq!(a.glass, None, "{junk}");
+            assert_eq!(a.glass_style("sapphire"), GlassStyle::Tinted, "{junk}");
+        }
+    }
+
+    /// AC-GS-9: with no choice Midnight renders Smoked and every other theme Tinted; a choice wins.
+    #[test]
+    fn ac_gs_9_midnight_defaults_to_smoked_and_a_choice_wins() {
+        let mut a = Appearance::default();
+        for theme in ["sapphire", "daylight", "graphite", "unknown"] {
+            assert_eq!(a.glass_style(theme), GlassStyle::Tinted, "{theme}");
+        }
+        assert_eq!(a.glass_style("midnight"), GlassStyle::Smoked);
+        for choice in [GlassStyle::Tinted, GlassStyle::Liquid, GlassStyle::Smoked] {
+            a.glass = Some(choice);
+            for theme in ["midnight", "sapphire"] {
+                assert_eq!(a.glass_style(theme), choice, "{theme}");
+            }
+        }
     }
 
     #[test]

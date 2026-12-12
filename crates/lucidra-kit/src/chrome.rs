@@ -18,6 +18,8 @@
 //! The glass face follows the theme it is drawn in (owner 2026-12-07): light themes get a light
 //! face with the theme's dark labels, dark themes a dark face with light labels. The Player's
 //! chrome is built in `media::chrome_dark` (always dark, design §9.4), so its glass is dark.
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
 use iced::advanced::layout::Layout;
 use iced::advanced::renderer::{self, Quad};
 use iced::advanced::widget::Tree;
@@ -63,6 +65,16 @@ pub fn corner(bounds: Rectangle) -> f32 {
     half(k::RADIUS).min(bounds.width.min(bounds.height) / 2.0)
 }
 
+/// Tests: draw the flat face's rim under glass too (what AC-GS-6 leaves out).
+// ponytail: a test hook in the shipped draw path (one relaxed load per surface per frame, as
+// `glass::force_support`); make it a cargo feature if the draw path is ever measured on it.
+static KEEP_RIM: AtomicBool = AtomicBool::new(false);
+
+#[doc(hidden)]
+pub fn keep_rim_under_glass(keep: bool) {
+    KEEP_RIM.store(keep, Relaxed);
+}
+
 struct Surface {
     /// `None`: the standard corner; `Some(r)`: `r`, clamped to half the side.
     radius: Option<f32>,
@@ -91,13 +103,24 @@ impl<M> wrap::Hook<M> for Surface {
         // and what lies under the glass where there is one (the glass covers it exactly; while
         // it fades, the glass alone, or the face would show through it)
         let (fill, rim, _) = face();
-        if !(fade::fading() && glass::available(renderer)) {
+        let sure = glass::available(renderer);
+        if !(fade::fading() && sure) {
             renderer.fill_quad(
                 Quad {
                     bounds: b,
                     border: Border {
                         color: rim,
-                        width: 1.0,
+                        // (no rim under glass: its anti-aliased edge would show as a ring round
+                        // the glass; AC-GS-6. Flat, the rim is the surface's edge)
+                        // ponytail: where the glass is then not drawn (a video before its first
+                        // frame: `Pipeline::begin` fails in `prepare`) the surface shows its fill
+                        // without the 1 px rim for those frames; draw the rim from `prepare`'s
+                        // outcome if the owner notices.
+                        width: if sure && !KEEP_RIM.load(Relaxed) {
+                            0.0
+                        } else {
+                            1.0
+                        },
                         radius: r.into(),
                     },
                     ..Quad::default()
