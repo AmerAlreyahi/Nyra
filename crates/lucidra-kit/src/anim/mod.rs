@@ -22,6 +22,7 @@ use super::motion::{Move, Spring};
 mod appear;
 mod crossfade;
 mod expand;
+mod follow;
 #[cfg(any(test, feature = "testing"))]
 pub mod gallery;
 mod glide;
@@ -32,6 +33,7 @@ mod switch;
 pub use appear::Appear;
 pub use crossfade::Crossfade;
 pub use expand::Expand;
+pub use follow::Follow;
 pub use glide::{Glide, Morph};
 pub use reactive::{Look, Reactive, Track, button, lift, press};
 pub use stagger::Stagger;
