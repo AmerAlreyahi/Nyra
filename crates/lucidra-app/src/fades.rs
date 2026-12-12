@@ -12,7 +12,7 @@ use lucidra_kit::fade::{Fader, Shift};
 use lucidra_kit::motion;
 
 use crate::app::State;
-use crate::context::Menu;
+use crate::context::{Menu, Place};
 
 /// What each fader follows: (its page is shown, its chrome is asked for).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,8 +59,9 @@ pub struct Fades {
     pub menu: Fader,
     /// The menu fading out after a dismissal (drawn, not live).
     pub leaving: Option<Menu>,
-    /// The open menu's spot and size (a new one fades in anew).
-    menu_key: Option<(Point, usize)>,
+    /// The open menu's spot and target (a new one fades in anew; its rows may change while it
+    /// is open, as the Player's gains Audio when tracks arrive, without a new fade).
+    menu_key: Option<(Point, Place)>,
 }
 
 impl Fades {
@@ -88,19 +89,20 @@ impl Fades {
         let _ = self.panel.set(now_t.panel, now);
         // the menu: a new one fades in; one closed by a choice is gone at once (the result
         // shows); a dismissed one (`dismiss`) fades out
-        let key = menu.map(|m| (m.at, m.rows.len()));
+        let key = menu.map(|m| (m.at, m.place.clone()));
         if key != self.menu_key {
+            let open = key.is_some();
             self.menu_key = key;
-            match key {
-                Some(_) => {
+            match open {
+                true => {
                     self.leaving = None;
                     self.menu.jump(false, now);
                     let _ = self.menu.set(true, now);
                 }
-                None if self.leaving.is_some() => {
+                false if self.leaving.is_some() => {
                     let _ = self.menu.set(false, now);
                 }
-                None => self.menu.jump(false, now),
+                false => self.menu.jump(false, now),
             }
         }
         self.drop_finished();
@@ -209,6 +211,7 @@ mod tests {
     fn ac_fade_3_the_chrome_fades_out_and_in_and_then_rests() {
         // (this thread "draws" with wgpu: fades run)
         lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
         let t0 = Instant::now();
         let ms = |n| t0 + Duration::from_millis(n);
         let shown = Targets {
@@ -241,6 +244,7 @@ mod tests {
     #[test]
     fn ac_fade_4_a_new_page_brings_its_chrome_at_once() {
         lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
         let t0 = Instant::now();
         let closed = Targets {
             viewer: (false, true),
@@ -267,6 +271,7 @@ mod tests {
     fn ac_fade_5_menus_fade_in_grow_and_fade_out_when_dismissed() {
         use crate::context::{Menu, Place};
         lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
         let t0 = Instant::now();
         let ms = |n| t0 + Duration::from_millis(n);
         let at = Point::new(300.0, 200.0);
@@ -302,5 +307,17 @@ mod tests {
         let other = Menu::new(Place::VideoStage, Point::new(10.0, 10.0), Vec::new(), false);
         f.follow(off(), off(), Some(&other), ms(1210));
         assert!(f.leaving.is_none() && f.menu.on());
+        // its rows change while it is open (the Player's menu gains Audio): no new fade
+        f.tick(ms(1400));
+        assert!(!f.moving());
+        let mut grown = other.clone();
+        grown.rows.push(crate::context::Row {
+            action: crate::context::Action::Speed,
+            enabled: true,
+            checked: false,
+        });
+        f.follow(off(), off(), Some(&grown), ms(1410));
+        assert!(!f.moving(), "AC-FADE-5: no blink when its rows change");
+        assert_eq!(f.menu_look(grown.at).0, 1.0);
     }
 }

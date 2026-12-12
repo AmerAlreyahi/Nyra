@@ -244,11 +244,18 @@ fn ac_glass_snap_and_fades_on_the_gpu() {
         assert!(s.fades.moving(), "AC-FADE-6: the menu fades in");
         let snaps = STATS.snapshots.load(Ordering::Relaxed);
         let mut fade = Vec::new();
+        let mut captured_in = Vec::new();
         for step in [25u64, 50, 80, 140] {
             let _ = s.update(Message::Motion(t0 + Duration::from_millis(step)));
             let f = draw(&mut r, &s, &mut kept);
+            captured_in.push(STATS.snapshots.load(Ordering::Relaxed) - snaps);
             fade.push(f);
         }
+        assert_eq!(
+            captured_in,
+            [1, 1, 1, 1],
+            "AC-GLASS-SNAP-1: captured in the menu's first frame, once"
+        );
         assert!(
             !s.fades.moving(),
             "AC-FADE-6: at rest after 140 ms: no clock"
@@ -291,6 +298,14 @@ fn ac_glass_snap_and_fades_on_the_gpu() {
         assert!(
             outside < 0.05,
             "AC-GLASS-SNAP-2: nothing outside the menu changes ({outside:.3})"
+        );
+        // the capture frame itself: around the menu it is the same frame as the menu at rest
+        // (the page with its right-clicked tile ringed), pixel for pixel
+        let (_, around) = diff(&fade[0].2, &glassy, w, menu.expand(4.0));
+        assert!(
+            around < 0.05,
+            "AC-GLASS-SNAP-2: the frame that captures changes nothing outside the menu \
+             ({around:.3})"
         );
         // the fade: clear → full, each step nearer the open menu
         let toward: Vec<f64> = fade
