@@ -43,11 +43,19 @@ pub fn over<'a, Message: Clone + 'a>(
     width: f32,
     close: Message,
 ) -> Element<'a, Message> {
-    let card = container(content)
+    over_sized(base, card(content, width), close)
+}
+
+/// A dialog's solid card, `width` wide (at most the window's).
+pub fn card<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    width: f32,
+) -> Element<'a, Message> {
+    container(content)
         .style(|_| card_style(radius::CARD))
         .width(Length::Fixed(width))
-        .max_width(width);
-    over_sized(base, card, close)
+        .max_width(width)
+        .into()
 }
 
 /// A dialog's card over the dim: `widget`, and on a dark theme its white 10 % edge
@@ -113,16 +121,6 @@ pub fn over_rising<'a, Message: Clone + 'a>(
     close: Message,
     rise: f32,
 ) -> Element<'a, Message> {
-    let dim = mouse_area(
-        container(iced::widget::Space::new())
-            .width(Fill)
-            .height(Fill)
-            .style(|_| container::Style {
-                background: Some(fixed::MODAL_DIM.into()),
-                ..container::Style::default()
-            }),
-    )
-    .on_press(close); // mouse only: a press outside the card closes it (Esc is the host's)
     // (centred, then lowered: twice the rise as top padding moves the centre by the rise)
     let placed = container(opaque(card.into()))
         .padding(iced::Padding {
@@ -132,7 +130,70 @@ pub fn over_rising<'a, Message: Clone + 'a>(
         .width(Fill)
         .height(Fill)
         .center(Fill);
-    stack![base, dim, placed].into()
+    stack![base, dim(close), placed].into()
+}
+
+/// The dim behind a dialog; a press on it sends `close` (mouse only: Esc is the host's). Its
+/// colour is read when it is drawn, so a fade scope dims it by its opacity.
+fn dim<'a, Message: Clone + 'a>(close: Message) -> Element<'a, Message> {
+    mouse_area(
+        container(iced::widget::Space::new())
+            .width(Fill)
+            .height(Fill)
+            .style(|_| container::Style {
+                background: Some(super::fade::apply(fixed::MODAL_DIM).into()),
+                ..container::Style::default()
+            }),
+    )
+    .on_press(close) // mouse only: a press outside the card closes it (Esc is the host's)
+    .into()
+}
+
+/// `layer` (a full-window dialog layer that dims nothing itself, as Settings' frame) over `base`
+/// and a dim, both at `alpha` and the layer moved by `shift`: a dialog opening or closing
+/// (`motion::DIALOG`; `docs/design/motion.md` §3: the dim fades with the same timing). At alpha 1
+/// with no shift it is the plain stack: no wrapper, the goldens' path. `layer` is built inside
+/// the fade scope (its text colours are chosen then).
+pub fn layered<'a, Message: Clone + 'a>(
+    base: Element<'a, Message>,
+    layer: impl FnOnce() -> Element<'a, Message>,
+    close: Message,
+    alpha: f32,
+    shift: super::fade::Shift,
+) -> Element<'a, Message> {
+    if alpha >= 1.0 && shift == super::fade::Shift::NONE {
+        return stack![base, dim(close), layer()].into();
+    }
+    stack![
+        base,
+        super::fade::drawn(alpha, super::fade::Shift::NONE, dim(close)),
+        super::fade::fade(alpha, shift, layer)
+    ]
+    .into()
+}
+
+/// `over_sized` fading: the dim and the card at `alpha`, the card moved by `shift` (about the
+/// window's centre it is centred on). `card` is built inside the fade scope.
+pub fn over_fading<'a, Message: Clone + 'a>(
+    base: Element<'a, Message>,
+    card: impl FnOnce() -> Element<'a, Message>,
+    close: Message,
+    alpha: f32,
+    shift: super::fade::Shift,
+) -> Element<'a, Message> {
+    layered(
+        base,
+        || {
+            container(opaque(card()))
+                .width(Fill)
+                .height(Fill)
+                .center(Fill)
+                .into()
+        },
+        close,
+        alpha,
+        shift,
+    )
 }
 
 #[cfg(test)]

@@ -139,6 +139,11 @@ pub const DIALOG: Pace = Pace {
     open: (DIALOG_OPEN, Curve::Soft),
     close: (DIALOG_CLOSE, Curve::EXIT),
 };
+/// Submenus: 120 ms soft in, 80 ms out, opacity only.
+pub const SUBMENU: Pace = Pace {
+    open: (SUBMENU_OPEN, Curve::Soft),
+    close: (SUBMENU_CLOSE, Curve::EXIT),
+};
 /// Side panels: 200 ms soft in, 150 ms out.
 pub const PANEL: Pace = Pace {
     open: (PANEL_OPEN, Curve::Soft),
@@ -300,14 +305,14 @@ fn ticks(period: Duration) -> impl iced::futures::Stream<Item = Instant> {
 /// The OS asks for no animations (read by `refresh`).
 static REDUCED: AtomicBool = AtomicBool::new(false);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 thread_local! {
     /// Tests: this thread's "Show animations" (CI runners turn it off).
     static TEST_REDUCED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Tests: the OS setting as `reduced` for this thread.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub fn set_reduced(reduced: bool) {
     TEST_REDUCED.set(reduced);
 }
@@ -329,7 +334,10 @@ pub fn refresh() {
 pub fn reduced() -> bool {
     #[cfg(test)]
     return TEST_REDUCED.get();
-    #[cfg(not(test))]
+    // (the app's tests: this thread's setting, or the user's own from the state under test)
+    #[cfg(all(feature = "testing", not(test)))]
+    return TEST_REDUCED.get() || USER_REDUCED.load(Ordering::Relaxed);
+    #[cfg(not(any(test, feature = "testing")))]
     (REDUCED.load(Ordering::Relaxed) || USER_REDUCED.load(Ordering::Relaxed))
 }
 
@@ -444,7 +452,7 @@ mod tests {
             PANEL_CLOSE,
         ];
         assert!(all.iter().all(|d| ms(*d) <= 200), "{all:?}");
-        for pace in [WIDGET, DIALOG, PANEL, TOAST_PACE] {
+        for pace in [WIDGET, DIALOG, SUBMENU, PANEL, TOAST_PACE] {
             assert_eq!(pace.open.1, Curve::Soft);
             assert_eq!(pace.close.1, Curve::EXIT);
             assert!(
@@ -453,6 +461,20 @@ mod tests {
             );
         }
         assert!(SUBMENU_CLOSE < SUBMENU_OPEN);
+        // AC-MR-7: the six newer uses (dialog 180/130, submenu 120/80, morph 160, zoom 160,
+        // crossfade 200, thumbnail 120) are the approved numbers, on `Soft`, and the zoom's
+        // retargeting curve is the same one
+        assert_eq!(
+            [
+                ms(SUBMENU_OPEN),
+                ms(SUBMENU_CLOSE),
+                ms(ZOOM),
+                ms(CROSSFADE),
+                ms(THUMB_IN)
+            ],
+            [120, 80, 160, 200, 120]
+        );
+        assert_eq!(DIALOG.open.0, DIALOG_OPEN);
         for px in [RISE, TOAST_RISE, PANEL_SHIFT] {
             assert!(px <= 4.0);
         }
