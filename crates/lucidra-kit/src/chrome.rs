@@ -66,6 +66,8 @@ pub fn corner(bounds: Rectangle) -> f32 {
 }
 
 /// Tests: draw the flat face's rim under glass too (what AC-GS-6 leaves out).
+// ponytail: a test hook in the shipped draw path (one relaxed load per surface per frame, as
+// `glass::force_support`); make it a cargo feature if the draw path is ever measured on it.
 static KEEP_RIM: AtomicBool = AtomicBool::new(false);
 
 #[doc(hidden)]
@@ -102,7 +104,8 @@ impl<M> wrap::Hook<M> for Surface {
         // it fades, the glass alone, or the face would show through it)
         let (fill, rim, _) = face();
         let sure = glass::available(renderer);
-        if !(fade::fading() && sure) {
+        let face = !(fade::fading() && sure);
+        if face {
             renderer.fill_quad(
                 Quad {
                     bounds: b,
@@ -132,7 +135,25 @@ impl<M> wrap::Hook<M> for Surface {
             // its content in a layer after the glass (iced draws a layer's quads before its
             // primitives: a button's hover wash would land under the glass)
             true => renderer.with_layer(*viewport, draw),
-            false => draw(renderer),
+            false => {
+                // (no glass came after all, e.g. a video before its first frame: the rim the flat
+                // face left out under it is this surface's edge)
+                if face && sure && !KEEP_RIM.load(Relaxed) {
+                    renderer.fill_quad(
+                        Quad {
+                            bounds: b,
+                            border: Border {
+                                color: rim,
+                                width: 1.0,
+                                radius: r.into(),
+                            },
+                            ..Quad::default()
+                        },
+                        iced::Color::TRANSPARENT,
+                    );
+                }
+                draw(renderer)
+            }
         }
     }
 }

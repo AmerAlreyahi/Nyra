@@ -363,8 +363,9 @@ mod tests {
     use super::*;
     use iced::Color;
 
-    const SAPPHIRE: Color = Color::from_rgb(0.2196, 0.7412, 0.9725);
-    const DAYLIGHT: Color = Color::from_rgb(0.3765, 0.6471, 0.9804);
+    // the app's own accents (themes.rs), not copies of them
+    const SAPPHIRE: Color = crate::themes::SAPPHIRE.c.accent;
+    const DAYLIGHT: Color = crate::themes::DAYLIGHT.c.accent;
 
     /// AC-GS-2: Tinted is frost 16, refraction 0.6, the rest of `lucidra()`, with the tint from
     /// the current accent: dark (L 0.32, strength 0.38), light (L 0.92, strength 0.26); another
