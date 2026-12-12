@@ -57,9 +57,12 @@ impl Spot {
             Spot::Skip => 1.0,
             Spot::Themes => 0.2,
             Spot::Language => 0.72,
-            Spot::Motion => 0.86,
-            Spot::Glass => 0.9,
-            Spot::Density => 0.95,
+            // ponytail: eyeballed from the page's section heights (Glass sits between the
+            // motion rows and Density, as in the dialog); measure the real offsets if a row ever
+            // lands below the fold.
+            Spot::Motion => 0.84,
+            Spot::Glass => 0.92,
+            Spot::Density => 0.98,
             Spot::InterfaceSize => 1.0,
         }
     }
@@ -141,13 +144,6 @@ pub static INDEX: [Entry; 28] = [
     ),
     row(
         P::Appearance,
-        Spot::Density,
-        |s| s.density,
-        |s| s.density_d,
-        |s| s.kw_density,
-    ),
-    row(
-        P::Appearance,
         Spot::Motion,
         |s| s.reduce_transparency,
         |s| s.reduce_transparency_d,
@@ -159,6 +155,13 @@ pub static INDEX: [Entry; 28] = [
         |s| s.glass,
         |s| s.glass_d,
         |s| s.kw_glass,
+    ),
+    row(
+        P::Appearance,
+        Spot::Density,
+        |s| s.density,
+        |s| s.density_d,
+        |s| s.kw_density,
     ),
     row(
         P::Appearance,
