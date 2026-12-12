@@ -630,13 +630,14 @@ impl State {
                 };
                 // back from the Viewer: the grid shows the photo last seen (AC-UXF-4); else
                 // where it was
-                let y = last_photo
+                let revealed = last_photo
                     .as_deref()
                     .filter(|_| from_viewer)
-                    .and_then(|p| self.library.reveal(which, p))
-                    .or_else(|| self.library.scroll.get(&which).map(|s| s.0));
+                    .and_then(|p| self.library.reveal(which, p, self.window_size.height));
+                let y = revealed.or_else(|| self.library.scroll.get(&which).map(|s| s.0));
                 match y {
-                    Some(y) if y > 0.0 => Task::batch([
+                    // (a photo at the very top is a scroll to 0: the grid was left elsewhere)
+                    Some(y) if y > 0.0 || revealed.is_some() => Task::batch([
                         task,
                         iced::widget::operation::scroll_to(
                             id,
@@ -2630,6 +2631,29 @@ mod tests {
             units(4000) > units(1),
             "a far photo scrolls the grid, a near one does not"
         );
+    }
+
+    /// AC-UXF-4 (break B8): back to the very first photo from a grid scrolled far down is a
+    /// scroll to the top (not a stale offset); the same photo already on screen sends none.
+    #[test]
+    fn ac_uxf_4_closing_the_viewer_on_the_first_photo_scrolls_back_to_the_top() {
+        use crate::library::{Which, tests::catalog};
+        let units = |scrolled: f32| {
+            let mut s = State::new(settings::Settings::default());
+            s.library.show(catalog(5000));
+            let which = Which::Timeline;
+            let _ = s
+                .library
+                .layout(which, 1200.0, lucidra_core::settings::GridLayout::Justified);
+            s.library.scroll.insert(which, (scrolled, 900.0, 1200.0));
+            let cat = s.library.catalog.clone().unwrap();
+            let id = s.library.items_of(which)[0];
+            s.viewer.shown = true;
+            s.viewer.files = vec![cat.path(id).unwrap()];
+            s.viewer.index = 0;
+            s.update(Message::Viewer(viewer::Msg::Library)).units()
+        };
+        assert!(units(5000.0) > units(0.0), "the grid goes back to the top");
     }
 
     /// Review (motion-rest, High): "Remove" confirmed once removes the folder once; the same

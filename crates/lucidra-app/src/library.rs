@@ -1159,17 +1159,27 @@ impl Library {
     /// was never laid out; else the offset that centres its row.
     // ponytail: a linear scan of the grid's items by file name (one user action, 100k names in
     // a few ms); an id -> position map when the Viewer carries ids instead of paths.
-    pub fn reveal(&self, which: Which, path: &std::path::Path) -> Option<f32> {
+    // ponytail: a grid never scrolled has no viewport height on record: the window's stands in
+    // for it (the grid is a little shorter); the real height when the grid reports it at open.
+    pub fn reveal(&self, which: Which, path: &std::path::Path, window_h: f32) -> Option<f32> {
         let cat = self.catalog.as_ref()?;
         let name = path.file_name()?;
         let at = self.items_of(which).iter().position(|&i| {
             *cat.items[i as usize].name == *name && cat.path(i).as_deref() == Some(path)
         })?;
+        let (y, h, w) = self.scroll.get(&which).copied().unwrap_or((0.0, 0.0, 0.0));
+        // (the layout the rows are read from is the one this catalog, filter and width made: a
+        // grid laid out before a reload, a filter or a resize has other rows)
         let grid = self
             .layouts
             .borrow()
             .iter()
-            .find(|c| c.key.0 == which)
+            .find(|c| {
+                c.key.0 == which
+                    && c.key.1 == self.generation
+                    && c.key.2 == self.filter
+                    && (w <= 0.0 || c.key.4 == w.max(1.0).floor() as u32)
+            })
             .map(|c| c.grid.clone())?;
         let row = grid.rows.iter().find(|r| match r.kind {
             crate::grid::Kind::Tiles { items } => {
@@ -1177,7 +1187,7 @@ impl Library {
             }
             crate::grid::Kind::Header(_) => false,
         })?;
-        let (y, h, _) = self.scroll.get(&which).copied().unwrap_or((0.0, 0.0, 0.0));
+        let h = if h > 0.0 { h } else { window_h };
         if h <= 0.0 || (row.y >= y && row.y + row.h <= y + h) {
             return None;
         }
@@ -1441,7 +1451,7 @@ pub(crate) mod tests {
         let cat = l.catalog.clone().unwrap();
         let far = l.order[4000];
         let y = l
-            .reveal(Which::Timeline, &cat.path(far).unwrap())
+            .reveal(Which::Timeline, &cat.path(far).unwrap(), 900.0)
             .expect("a photo far below is brought into view");
         assert!(y > 0.0 && y < grid.height, "{y} of {}", grid.height);
         // the photo's row is on screen at that offset
@@ -1449,10 +1459,44 @@ pub(crate) mod tests {
         assert!(shown.contains(&4000), "{shown:?}");
         // already on screen: nothing to do; a path that is not in the grid: nothing either
         let near = l.order[1];
-        assert_eq!(l.reveal(Which::Timeline, &cat.path(near).unwrap()), None);
         assert_eq!(
-            l.reveal(Which::Timeline, std::path::Path::new("/no/such.jpg")),
+            l.reveal(Which::Timeline, &cat.path(near).unwrap(), 900.0),
             None
+        );
+        assert_eq!(
+            l.reveal(Which::Timeline, std::path::Path::new("/no/such.jpg"), 900.0),
+            None
+        );
+    }
+
+    /// AC-UXF-4 (break B8): a grid never scrolled (no viewport on record) still reveals a far
+    /// photo, by the window's height; a layout from before a reload or a resize is not trusted.
+    #[test]
+    fn ac_uxf_4_reveal_works_on_an_unscrolled_grid_and_trusts_only_a_fresh_layout() {
+        let mut l = Library::default();
+        l.show(catalog(5000));
+        let _ = l.layout(Which::Timeline, 1200.0, GridLayout::Justified);
+        let cat = l.catalog.clone().unwrap();
+        let far = cat.path(l.order[4000]).unwrap();
+        assert!(l.scroll.get(&Which::Timeline).is_none());
+        assert!(
+            l.reveal(Which::Timeline, &far, 900.0).is_some(),
+            "no scroll on record: the window's height stands in"
+        );
+        // laid out at another width than the grid on screen was: its rows are not these rows
+        l.scroll.insert(Which::Timeline, (0.0, 900.0, 800.0));
+        assert_eq!(
+            l.reveal(Which::Timeline, &far, 900.0),
+            None,
+            "a stale width"
+        );
+        // a catalog that came in since: the old layout is gone from trust
+        l.scroll.remove(&Which::Timeline);
+        l.show(catalog(5000));
+        assert_eq!(
+            l.reveal(Which::Timeline, &far, 900.0),
+            None,
+            "a stale catalog"
         );
     }
 
