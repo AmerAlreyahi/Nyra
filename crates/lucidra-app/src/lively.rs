@@ -12,7 +12,7 @@ use lucidra_kit::motion::Moving;
 use lucidra_kit::segmented;
 
 use crate::app::{Message, State};
-use crate::library::MusicTab;
+use crate::library::{Filter, MusicTab};
 
 /// The segmented controls that glide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,15 +23,18 @@ pub enum Pick {
     ReplayGain,
     Skip,
     CacheSize,
+    /// All media | Photos | Videos (the Timeline's chips).
+    Filter,
 }
 
 impl Pick {
-    pub const ALL: [Pick; 5] = [
+    pub const ALL: [Pick; 6] = [
         Pick::Layout,
         Pick::MusicTab,
         Pick::ReplayGain,
         Pick::Skip,
         Pick::CacheSize,
+        Pick::Filter,
     ];
 
     /// The index of the option the state has chosen.
@@ -55,13 +58,18 @@ impl Pick {
                 .iter()
                 .position(|g| *g == s.settings.library.thumb_cache_gb)
                 .unwrap_or(0),
+            Pick::Filter => match s.library.filter {
+                Filter::All => 0,
+                Filter::Photos => 1,
+                Filter::Videos => 2,
+            },
         }
     }
 }
 
 /// One thumb per [`Pick`].
 #[derive(Debug, Clone, Copy)]
-pub struct Thumbs([Thumb; 5]);
+pub struct Thumbs([Thumb; 6]);
 
 impl Thumbs {
     /// Every thumb at rest on what `s` has chosen.
@@ -71,7 +79,7 @@ impl Thumbs {
 
     /// Every thumb at rest on the first option (a state not yet loaded).
     pub fn at_rest_default(now: Instant) -> Thumbs {
-        Thumbs([Thumb::new(0, now); 5])
+        Thumbs([Thumb::new(0, now); 6])
     }
 
     /// Points every thumb at the state's choice (call after each message).
@@ -123,4 +131,15 @@ pub fn spread<'a, T: Copy + PartialEq + 'a>(
 ) -> Element<'a, Message> {
     let (from, k) = thumb(s, p, options, chosen);
     segmented::segmented(options, chosen, from, k, on)
+}
+
+/// The Timeline's filter chips with one thumb that glides between them.
+pub fn chips<'a>(
+    s: &State,
+    options: &[(Filter, &'a str)],
+    chosen: Filter,
+    on: impl Fn(Filter) -> Message + 'a,
+) -> Element<'a, Message> {
+    let (from, k) = thumb(s, Pick::Filter, options, chosen);
+    segmented::filters(options, chosen, from, k, on)
 }

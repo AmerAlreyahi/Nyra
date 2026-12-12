@@ -206,30 +206,6 @@ pub fn waiting<'a>(title: &'a str) -> Element<'a, Message> {
     page(title, None, Space::new().width(Fill).height(Fill).into())
 }
 
-/// A chip of the Timeline's filter row (`LibraryTimeline.dc.html`: 28 px, round, a divider edge;
-/// the chosen one on `accent_soft`).
-fn chip<'a>(label: &'a str, on: bool, msg: Message) -> Element<'a, Message> {
-    let b = button(text::text(Role::CONTROL, label))
-        .padding([6.0, 12.0])
-        .style(move |_, status| button::Style {
-            background: Some(
-                match (on, status) {
-                    (true, _) => c().accent_soft,
-                    (false, button::Status::Hovered | button::Status::Pressed) => c().hover,
-                    (false, _) => iced::Color::TRANSPARENT,
-                }
-                .into(),
-            ),
-            text_color: c().text,
-            border: Border::default()
-                .rounded(radius::FULL)
-                .width(1)
-                .color(if on { c().accent_soft } else { c().divider }),
-            ..button::Style::default()
-        });
-    focus::press(b, radius::FULL, Some(msg)).into()
-}
-
 /// Timeline (AC-LIB-10).
 pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let lib = &state.library;
@@ -271,24 +247,16 @@ fn timeline_body<'a>(
     mode: GridLayout,
 ) -> Element<'a, Message> {
     let lib = &state.library;
-    let chips = dir::row([
-        chip(
-            s.l_all_media,
-            lib.filter == Filter::All,
-            lm(Msg::Filter(Filter::All)),
-        ),
-        chip(
-            s.l_photos,
-            lib.filter == Filter::Photos,
-            lm(Msg::Filter(Filter::Photos)),
-        ),
-        chip(
-            s.videos,
-            lib.filter == Filter::Videos,
-            lm(Msg::Filter(Filter::Videos)),
-        ),
-    ])
-    .spacing(8);
+    let chips = crate::lively::chips(
+        state,
+        &[
+            (Filter::All, s.l_all_media),
+            (Filter::Photos, s.l_photos),
+            (Filter::Videos, s.videos),
+        ],
+        lib.filter,
+        |f| lm(Msg::Filter(f)),
+    );
     let chips = container(chips)
         .width(Fill)
         .align_x(dir::start())
