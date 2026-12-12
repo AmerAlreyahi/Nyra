@@ -2617,6 +2617,38 @@ mod tests {
     }
 
     /// A state whose music queue (two tracks, on a recording engine) is loaded and paused.
+    /// Owner 2026-12-12: a queue the last run left playing (× did not stop it) comes back at
+    /// start as the floating pill, paused, no engine made; one × stopped stays hidden.
+    #[test]
+    fn owner_2026_12_12_a_restored_unstopped_queue_shows_the_paused_pill_at_start() {
+        let start = |stopped: bool| {
+            let mut settings = Settings::default();
+            settings.player.queue = vec!["/music/a.flac".into(), "/music/b.flac".into()];
+            settings.player.queue_index = Some(1);
+            settings.player.queue_position = 42.0;
+            settings.player.stopped = stopped;
+            let (s, _) = State::start(
+                Start {
+                    settings,
+                    found: Found::Missing,
+                    file: None,
+                },
+                &Options {
+                    no_settings: true,
+                    ..Options::default()
+                },
+            );
+            s
+        };
+        let s = start(false);
+        assert_eq!(s.float_shown(), Some(Item::Song), "the pill shows");
+        assert!(!s.player.playing(), "paused");
+        assert!((s.player.position - 42.0).abs() < 1e-9, "at its place");
+        assert!(!s.player.has_engine(), "no engine until play");
+        let s = start(true);
+        assert_eq!(s.float_shown(), None, "× stopped it: nothing shows");
+    }
+
     fn music_loaded(s: &mut State) -> std::sync::Arc<crate::player::tests::Fake> {
         let fake = std::sync::Arc::new(crate::player::tests::Fake::default());
         s.player = Player::with_engine(fake.clone());
