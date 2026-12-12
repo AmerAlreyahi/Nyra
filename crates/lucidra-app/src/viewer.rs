@@ -98,6 +98,10 @@ pub struct Slot {
     flip_asked: bool,
     /// Neighbour RAW had no ≥ 640 px preview: skip neighbour retries until it becomes current.
     preview_missing: bool,
+    /// `ticket` was submitted as current (`allow_raw_develop = true`): if it becomes a neighbour
+    /// before delivering a level, `leave_full()` cancels it so a preview-less RAW develop never
+    /// keeps running for a neighbour (review should-fix 4).
+    open_allows_develop: bool,
     /// Its jobs were cancelled: results still in flight are dropped, and the next request gets
     /// a new generation.
     stale: bool,
@@ -135,17 +139,29 @@ impl Slot {
         self.full_asked = false;
         self.flip_asked = false;
         self.preview_missing = false;
+        self.open_allows_develop = false;
         self.stale = true;
         self.error = None;
     }
 
-    /// Not current any more: no full-level job, and the full level gives way to the screen level
-    /// (or to none: the window asks for the screen level again).
+    /// Not current any more: no full-level job (including an in-flight direct RAW develop started
+    /// while current, review should-fix 4), and the full level gives way to the screen level (or
+    /// to none: the window asks for the screen level again).
     fn leave_full(&mut self) {
         if let Some(t) = self.full_ticket.take() {
             t.cancel();
         }
         self.full_asked = false;
+        if self.open_allows_develop
+            && self.level.is_none()
+            && self.header.is_none_or(|h| h.format == media::Format::Raw)
+        {
+            if let Some(t) = self.ticket.take() {
+                t.cancel();
+            }
+            self.open_allows_develop = false;
+            self.stale = true;
+        }
         if self.level.as_ref().is_some_and(|l| l.stage == Stage::Full) {
             self.level = self.spare.take();
             self.asked = (0, 0);
@@ -820,6 +836,7 @@ impl Viewer {
             let ticket = self.submit_open(&path, generation, priority, room);
             if let Some(slot) = self.images.get_mut(&path) {
                 slot.ticket = Some(ticket);
+                slot.open_allows_develop = priority == 0;
             }
         }
         // the full level, when the zoom asks for more pixels than the screen level has
@@ -1017,6 +1034,7 @@ impl Viewer {
             Done::Deferred(path, generation) => {
                 if let Some(slot) = self.live_slot(&path, generation) {
                     slot.ticket = None;
+                    slot.open_allows_develop = false;
                     slot.preview_missing = true;
                 }
             }
@@ -1031,6 +1049,7 @@ impl Viewer {
                         // the photo; review should-fix 4); it is not asked again while shown
                         _ => {
                             slot.ticket = None;
+                            slot.open_allows_develop = false;
                             if slot
                                 .level
                                 .as_ref()
@@ -1055,6 +1074,7 @@ impl Viewer {
                 };
                 if (level.stage == Stage::Screen || level.stage == Stage::Full) && alpha.is_some() {
                     slot.ticket = None;
+                    slot.open_allows_develop = false;
                     slot.preview_missing = false;
                 }
                 if level.stage == Stage::Full {
@@ -2139,6 +2159,64 @@ mod tests {
         assert!(
             v.images.peek(&p1).unwrap().ticket.is_some(),
             "current preview-less RAW is submitted"
+        );
+    }
+
+    #[test]
+    fn review_4_navigating_away_cancels_in_flight_previewless_raw_develop() {
+        let _one = serial();
+        let p0 = PathBuf::from("/p/0.dng");
+        let p1 = PathBuf::from("/p/1.jpg");
+        let mut v = Viewer {
+            shown: true,
+            files: vec![p0.clone(), p1.clone()],
+            index: 0,
+            viewport: Size::new(1280.0, 800.0),
+            ..Viewer::default()
+        };
+        let _ = v.want();
+        let g0 = generation(&v, &p0);
+        // Header arrived for p0 (Format::Raw); direct full develop is now running on slot.ticket.
+        feed(
+            &mut v,
+            Done::Header(
+                p0.clone(),
+                g0,
+                Header {
+                    format: Format::Raw,
+                    ..header(6000, 4000)
+                },
+            ),
+        );
+        let develop_ticket = v
+            .images
+            .peek(&p0)
+            .unwrap()
+            .ticket
+            .clone()
+            .expect("in-flight open ticket");
+        assert!(!develop_ticket.cancelled());
+        // Navigate to p1: p0 becomes a -1 neighbour (still inside the ±2 window). Its in-flight
+        // direct RAW develop ticket MUST be cancelled and any late Stage::Full result dropped.
+        let mut s = settings::Viewer::default();
+        let _ = v.update(Msg::Go(Go::Next), &mut s, false);
+        assert!(
+            develop_ticket.cancelled(),
+            "navigating away must cancel in-flight preview-less RAW develop"
+        );
+        feed(
+            &mut v,
+            Done::Level {
+                path: p0.clone(),
+                generation: g0,
+                level: lvl(Stage::Full, 6000, 4000),
+                alpha: Some(false),
+                histogram: None,
+            },
+        );
+        assert!(
+            v.images.peek(&p0).unwrap().level.is_none(),
+            "late Stage::Full from cancelled develop must be dropped"
         );
     }
 }
