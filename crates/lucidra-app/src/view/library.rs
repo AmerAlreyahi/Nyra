@@ -4,8 +4,10 @@
 //! (`EmptyStates.dc.html`) and the title bar's indexing line. A pure function of the state: the
 //! grid is virtualised (only the rows on screen and one screen around them are built; the rest
 //! of the height is empty space), thumbnails are the textures `library::Library` holds.
-use iced::widget::{Space, button, column, container, image, mouse_area, responsive, row, stack};
-use iced::{Alignment, Border, Center, Element, Fill, Length, Padding, Size};
+use iced::widget::{
+    Space, button, column, container, image, mouse_area, pin, responsive, row, stack,
+};
+use iced::{Alignment, Border, Center, Element, Fill, Length, Padding, Point, Size};
 use lucidra_core::settings::GridLayout;
 use lucidra_kit::icon::{self, Icon};
 use lucidra_kit::motion::Moving as _;
@@ -298,11 +300,19 @@ pub fn dated_grid<'a>(
     which: Which,
 ) -> Element<'a, Message> {
     let lib = &state.library;
-    let grid_w = grid_width(size.width, true);
+    // (the card changed width: the tiles glide from the old layout to the one at the new width)
+    let reflow = state
+        .reflow
+        .as_ref()
+        .filter(|r| r.which == which && r.moving(state.now));
+    let grid_w = reflow.map_or_else(|| grid_width(size.width, true), |r| r.to_w());
     let grid = lib.layout(which, grid_w, mode);
     let bottom = state.clearance().max(16.0);
     let (y, h) = lib.viewport(which, grid.height + bottom, size.height);
-    let rows = virtual_rows(state, s, &grid, which, y, h);
+    let rows = match reflow {
+        Some(r) => reflow_rows(state, s, r, &grid, which, y, h),
+        None => virtual_rows(state, s, &grid, which, y, h),
+    };
     // (no scrollbar: the year rail is the Timeline's scroll indicator, as the design draws it;
     // the wheel, the keys and the rail scroll it)
     let area = iced::widget::scrollable(container(rows).padding(Padding::ZERO.bottom(bottom)))
@@ -406,6 +416,61 @@ fn virtual_rows<'a>(
     }
     out = out.push(Space::new().height((grid.height - bottom).max(0.0)));
     out.into()
+}
+
+/// `virtual_rows` while the tiles glide (`Reflow`): each tile near the screen, in the old layout or
+/// the new, is pinned at its place between the two; the headings too. The box is as wide as the
+/// new layout and as tall as the glide's height.
+// ponytail: no `STAGGER` wrapper on a gliding tile (a filter change is not a reflow, so the two
+// rarely overlap); wrap `tile` in `lib.stagger.view` if they ever do.
+fn reflow_rows<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    r: &crate::reflow::Reflow,
+    grid: &Grid,
+    which: Which,
+    y: f32,
+    h: f32,
+) -> Element<'a, Message> {
+    let lib = &state.library;
+    let now = state.now;
+    let (y0, y1) = ((y - h).max(0.0), y + 2.0 * h);
+    let (a, b) = (grid.items_in(y0, y1), r.from().items_in(y0, y1));
+    let items = match (a.is_empty(), b.is_empty()) {
+        (true, _) => b,
+        (_, true) => a,
+        _ => a.start.min(b.start)..a.end.max(b.end),
+    };
+    let w = r.to_w();
+    let ids = lib.items_of(which);
+    let mut layers: Vec<Element<'a, Message>> = Vec::with_capacity(items.len() + 8);
+    for i in grid.visible(y0, y1) {
+        if let RowKind::Header(sec) = grid.rows[i].kind
+            && let Some((hy, hh)) = r.head(grid, sec, now)
+        {
+            layers.push(
+                pin(container(section_head(lib, which, sec, hh, s)).width(w))
+                    .position(Point::new(0.0, hy))
+                    .into(),
+            );
+        }
+    }
+    for k in items {
+        let (Some(&item), Some((x, ty, tw, th))) = (ids.get(k), r.tile(grid, k as u32, now)) else {
+            continue;
+        };
+        // (x counts from the start edge: the end edge in right-to-left)
+        let x = if dir::rtl() { w - x - tw } else { x };
+        layers.push(
+            pin(tile(state, item, tw, th, From::Timeline, false, s))
+                .position(Point::new(x, ty))
+                .into(),
+        );
+    }
+    let content = iced::widget::Stack::with_children(layers)
+        .width(w)
+        .height(r.height(grid, now));
+    container(content).width(Fill).align_x(dir::start()).into()
 }
 
 /// A day's heading row: `Today  Saturday 6 December · 7 items`.

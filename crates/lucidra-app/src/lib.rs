@@ -12,6 +12,7 @@ pub mod instance;
 pub mod library;
 pub mod lively;
 pub mod player;
+pub mod reflow;
 pub mod route;
 pub mod settings_search;
 pub mod video;

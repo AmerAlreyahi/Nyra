@@ -87,6 +87,7 @@ fn ac_ml_4_grid_frame_cost_100k() {
     gpu();
     s.library.show(catalog(100_000));
     let size = Size::new(1280.0, 800.0);
+    s.window_size = size;
     let _ = s.update(Message::Library(Msg::Scrolled(
         Which::Timeline,
         20_000.0,
@@ -143,9 +144,78 @@ fn ac_ml_4_grid_frame_cost_100k() {
         "PERF 100k grid (placeholder tiles), whole window frame, best/median ms: mid-stagger {:.3} / {:.3}; at rest {:.3} / {:.3}; hover (event + draw) {:.3} / {:.3}",
         mid.0, mid.1, rest.0, rest.1, hover.0, hover.1
     );
+    drop(ui);
+    // reflow: the sidebar toggled, the tiles glide between two layouts (mid-glide frames)
+    gpu();
+    let _ = s.update(Message::Tick(t0 + Duration::from_secs(3)));
+    let _ = s.update(Message::ToggleSidebar);
+    assert!(s.reflow.is_some(), "the toggle starts a reflow");
+    let t1 = s.now;
+    let reflow = best(60, || {
+        frame_at(&mut s, t1 + Duration::from_millis(80), &mut r)
+    });
+    println!(
+        "PERF 100k grid, mid-reflow (tiles gliding to new places) whole window frame, best/median ms: {:.3} / {:.3}",
+        reflow.0, reflow.1
+    );
     if !cfg!(debug_assertions) {
-        assert!(mid.0 <= 2.0 && hover.0 <= 2.0, "over the 2 ms budget");
+        assert!(
+            mid.0 <= 2.0 && hover.0 <= 2.0 && reflow.0 <= 2.0,
+            "over the 2 ms budget"
+        );
     }
+}
+
+/// AC-ML-4 (LIST): the width the app expects the grid to have (`content_width`) is the width the
+/// view really lays it out at, before and after the sidebar is toggled; mid-glide the view draws
+/// the tiles at the new layout's width and, once it ends, the plain grid is back.
+#[test]
+fn ac_ml_4_the_reflow_ends_on_the_layout_the_view_really_has() {
+    use lucidra_app::app::{Message, State};
+    use lucidra_app::library::Which;
+    use lucidra_app::view::library::grid_width;
+    gpu();
+    let mut r = lucidra_kit::testing::shot::renderer();
+    let mut s = State::new(lucidra_core::settings::Settings::default());
+    let size = Size::new(1280.0, 800.0);
+    s.window_size = size;
+    s.library.show(catalog(300));
+    let style = renderer::Style {
+        text_color: Color::WHITE,
+    };
+    let mut draw = |s: &State| {
+        let mut ui =
+            UserInterface::build(lucidra_app::view::view(s), size, Cache::default(), &mut r);
+        ui.draw(
+            &mut r,
+            &iced::Theme::Dark,
+            &style,
+            mouse::Cursor::Unavailable,
+        );
+    };
+    let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+    draw(&s);
+    let expect = |s: &State| grid_width(s.content_width(), true).floor() as u32;
+    assert_eq!(s.library.laid_width(Which::Timeline), Some(expect(&s)));
+    let at = s.now;
+    gpu();
+    let _ = s.update(Message::ToggleSidebar);
+    assert!(s.reflow.is_some());
+    s.now = at + Duration::from_millis(80);
+    draw(&s);
+    assert_eq!(
+        s.library.laid_width(Which::Timeline),
+        Some(expect(&s)),
+        "mid-glide: the new width"
+    );
+    let _ = s.update(Message::Tick(at + Duration::from_secs(5)));
+    assert!(s.reflow.is_none());
+    draw(&s);
+    assert_eq!(
+        s.library.laid_width(Which::Timeline),
+        Some(expect(&s)),
+        "after: the real width"
+    );
 }
 
 /// AC-ML-4 (HOVER): a tile of the grid answers the pointer: moving onto one wants a frame (it

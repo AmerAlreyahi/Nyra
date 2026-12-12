@@ -322,6 +322,16 @@ pub struct State {
     pub thumbs: crate::lively::Thumbs,
     /// The Timeline's body: the empty state and the grid fade into each other (`CROSSFADE`).
     pub body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
+    /// The grid's tiles gliding to their new places after the card changed width (`LIST`), and
+    /// what the grid was last laid out as (which grid, catalog, filter, layout, width).
+    pub reflow: Option<crate::reflow::Reflow>,
+    grid_seen: Option<(
+        Which,
+        u64,
+        library::Filter,
+        lucidra_core::settings::GridLayout,
+        u32,
+    )>,
     /// The same for the Videos page.
     pub videos_body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
     /// The drop target over the window while files are dragged over it.
@@ -417,6 +427,8 @@ impl State {
                 crate::view::library::Body::Waiting,
                 Instant::now(),
             ),
+            reflow: None,
+            grid_seen: None,
             videos_body: lucidra_kit::anim::Crossfade::new(
                 crate::view::library::Body::Waiting,
                 Instant::now(),
@@ -773,6 +785,7 @@ impl State {
                 }
             }
         }
+        self.follow_reflow(now);
         self.follow_settings(modal_before, now);
         self.follow_look(now);
         let thumbs = {
@@ -1281,6 +1294,46 @@ impl State {
             Route::Folders => self.library.folder.map(Which::Folder),
             Route::Videos if !self.library.videos.order.is_empty() => Some(Which::Videos),
             _ => None,
+        }
+    }
+
+    /// A new width of the card the Timeline's or the Videos page's grid sits in (a resize, the
+    /// sidebar toggled) makes its tiles glide from the old layout to the new one (`LIST`); a new
+    /// catalog, filter or layout is a plain change (the stagger's), and so is a grid that was not on
+    /// screen. Called after every message.
+    fn follow_reflow(&mut self, now: Instant) {
+        let which = self
+            .library_grid()
+            .filter(|w| !matches!(w, Which::Folder(_)));
+        let mode = self.settings.library.layout;
+        let seen = which.filter(|_| self.window_size.width > 0.0).map(|w| {
+            let width = crate::view::library::grid_width(self.content_width(), true).floor();
+            (
+                w,
+                self.library.generation,
+                self.library.filter,
+                mode,
+                width as u32,
+            )
+        });
+        let before = std::mem::replace(&mut self.grid_seen, seen);
+        let (Some(before), Some(seen)) = (before, seen) else {
+            self.reflow = None;
+            return;
+        };
+        if (before.0, before.1, before.2, before.3) != (seen.0, seen.1, seen.2, seen.3)
+            || before.4 == seen.4
+        {
+            return;
+        }
+        match self.reflow.as_mut().filter(|r| r.which == seen.0) {
+            Some(r) => r.retarget(seen.4 as f32),
+            None => {
+                let from = self.library.layout(seen.0, before.4 as f32, mode);
+                let r = crate::reflow::Reflow::start(seen.0, from, seen.4 as f32, now);
+                // (reduced motion and the CPU renderer: no glide, nothing to draw)
+                self.reflow = lucidra_kit::motion::Moving::moving(&r, now).then_some(r);
+            }
         }
     }
 
@@ -1828,6 +1881,13 @@ impl State {
                 self.pages.prune(now);
                 self.body.prune(now);
                 self.videos_body.prune(now);
+                if self
+                    .reflow
+                    .as_ref()
+                    .is_some_and(|r| !lucidra_kit::motion::Moving::moving(r, now))
+                {
+                    self.reflow = None;
+                }
                 self.drop_over.prune(now);
                 self.settings_pages.prune(now);
                 self.settings_find.prune(now);
@@ -2399,6 +2459,10 @@ impl State {
             || lucidra_kit::motion::Moving::moving(&self.thumbs, self.now)
             || lucidra_kit::motion::Moving::moving(&self.body, self.now)
             || lucidra_kit::motion::Moving::moving(&self.videos_body, self.now)
+            || self
+                .reflow
+                .as_ref()
+                .is_some_and(|r| lucidra_kit::motion::Moving::moving(r, self.now))
             || lucidra_kit::motion::Moving::moving(&self.drop_over, self.now)
             || self.veil.moving(self.now)
             || self.mark.is_some() && self.mark_fade.moving(self.now)
@@ -3342,7 +3406,9 @@ mod tests {
         let mut s = State::new(Settings::default());
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
         assert!(!s.animating());
-        let _ = s.update(Message::Library(library::Msg::Filter(library::Filter::Videos)));
+        let _ = s.update(Message::Library(library::Msg::Filter(
+            library::Filter::Videos,
+        )));
         assert!(s.animating());
         let t = s.thumbs.get(Pick::Filter);
         assert_eq!((t.from(), t.to()), (0, 2));
@@ -3533,9 +3599,72 @@ mod tests {
         s.library.show(library::tests::catalog(4));
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
         assert_eq!(*s.videos_body.value(), Body::Grid);
-        assert!(s.animating(), "the empty state is fading out under the grid");
+        assert!(
+            s.animating(),
+            "the empty state is fading out under the grid"
+        );
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
         assert!(!s.animating());
+    }
+
+    /// AC-ML-4 (LIST): toggling the sidebar (or resizing the window) changes the grid's width and
+    /// its tiles glide from the old layout to the new one; the glide ends on the new layout and the
+    /// clock stops; a filter change is not a reflow; reduced motion makes none.
+    #[test]
+    fn ac_ml_4_the_grid_reflows_by_gliding_and_the_clock_stops() {
+        use crate::library::{Filter, Msg, Which};
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        s.window_size = Size::new(1440.0, 860.0);
+        s.library.show(library::tests::catalog(300));
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(
+            s.reflow.is_none() && !s.animating(),
+            "a first layout is not a reflow"
+        );
+        let mode = s.settings.library.layout;
+        let from = crate::view::library::grid_width(s.content_width(), true).floor();
+        let before = s.library.layout(Which::Timeline, from, mode);
+        let _ = s.update(Message::ToggleSidebar);
+        let to = crate::view::library::grid_width(s.content_width(), true).floor();
+        assert!(
+            to > from + 100.0,
+            "the collapsed sidebar frees room: {from} -> {to}"
+        );
+        let r = s.reflow.clone().expect("the grid reflows");
+        assert_eq!(r.to_w(), to);
+        assert!(s.animating());
+        let after = s.library.layout(Which::Timeline, to, mode);
+        // a tile that moved is between its two places mid-glide, and at the new one after
+        let k = (0..300u32)
+            .find(|&k| before.place(k).map(|p| p.1) != after.place(k).map(|p| p.1))
+            .expect("some tile changes row");
+        let (a, b) = (before.place(k).unwrap(), after.place(k).unwrap());
+        let mid = r
+            .tile(&after, k, s.now + Duration::from_millis(60))
+            .unwrap();
+        assert!(
+            (mid.1 - a.1) * (mid.1 - b.1) < 0.0 || (mid.0 - a.0) * (mid.0 - b.0) < 0.0,
+            "{a:?} {mid:?} {b:?}"
+        );
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(s.reflow.is_none() && !s.animating());
+        // a filter change is not a reflow
+        let _ = s.update(Message::Library(Msg::Filter(Filter::Photos)));
+        assert!(s.reflow.is_none());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        // reduced motion: the grid just jumps
+        lucidra_kit::motion::set_reduced(true);
+        let mut s = State::new(Settings::default());
+        s.window_size = Size::new(1440.0, 860.0);
+        s.library.show(library::tests::catalog(300));
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let _ = s.update(Message::ToggleSidebar);
+        assert!(s.reflow.is_none(), "reflow");
+        assert!(!s.animating(), "animating");
+        lucidra_kit::motion::set_reduced(false);
     }
 
     /// AC-ML-4 (APPEAR): files held over the window show its drop target (it fades in), leaving or
