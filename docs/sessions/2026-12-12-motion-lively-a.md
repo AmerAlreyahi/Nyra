@@ -205,3 +205,26 @@ Build `feat/motion-lively`, run it, with a library of a few thousand photos.
    search pill may show 0 to 1 %). Do 1 to 7 and watch the CPU settle back to 0 within a second. The frame
    rate during 2 should look like the display's refresh (60/120 Hz) with no stutter in a 50k-photo library.
 10. Tune: constants in `crates/lucidra-kit/src/motion.rs` and `docs/design/motion.md`.
+
+## Fourth builder session: fixes after the Part B review and break (Handover, current)
+
+State: every finding of `docs/reviews/2026-12-12-motion-lively-b.md` is fixed or marked (table "Fixes" there, one
+commit each, tests named by AC). Not pushed. Gate: fmt, clippy -D warnings, `cargo test --workspace` (see the
+review file's end for the last run); `motion_lively_app` run 30 times, no failure.
+
+What changed in behaviour:
+- the layers over the window (menu, failure line, drop target, theme veil) are always in the tree (empty at rest);
+- a reflow builds only the tiles near the screen in either layout (100k, release: 2.1 to 52 ms before, 0.3 to
+  0.4 ms after, in every case at 50 % and 95 % depth);
+- the page sliding out keeps its full grid; only the page shown runs the stagger, a gridless page runs no clock;
+- the focus ring: the root begins each frame (`anim::ring::begin`), the focused control places the ring in its
+  `update` (`ring::frame(bounds, radius, shell)`) and asks for frames itself; "gone" = no ring drawn in the last
+  frame (no wall clock); NaN targets ignored;
+- reduced motion: `Stagger::moving` obeys it, `Spring::retarget` jumps under it; a second theme change mid-veil
+  continues from the veil's strength.
+
+Open: the owner approves the new difference (dropdown menu has no exit motion, iced drops the overlay at once).
+Next: PR for Part A + B (owner squash-merges; history has two commits that do not compile alone, `d9770a2`,
+`7db8b44`, fixed by `ee7174c`), then AC-ML-5 (viewer, video, song, mini player) on another branch.
+Manual test: the script above still applies; add: Tab, wait a second, Tab: the tint glides; change theme twice
+fast: no flash; with Settings scrolled down, change theme: the scroll stays.
