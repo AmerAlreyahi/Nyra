@@ -74,6 +74,8 @@ impl<M> wrap::Hook<M> for Host {
                 }
             }
             // (focus moves on these: the next frame draws it, and a frame must follow that one)
+            // ponytail: one extra frame per press or key anywhere, not only where focus moves
+            // (the host cannot see the pill's focus); narrow it when the pill exposes its state.
             Event::Mouse(mouse::Event::ButtonPressed(_))
             | Event::Keyboard(keyboard::Event::KeyPressed { .. }) => {
                 shell.request_redraw_at(Instant::now() + motion::FRAME);
