@@ -93,7 +93,7 @@ impl<M> wrap::Hook<M> for Frosted {
         let dark = !themes::current().light;
         // (the card leaves out its fill only where the glass is sure to cover it)
         let sure = super::available(renderer);
-        if !super::draw(renderer, theme, style, b, radius, dark, true) {
+        if !super::draw(renderer, theme, style, b, radius, dark, false) {
             return draw(renderer);
         }
         struct Restore(bool);

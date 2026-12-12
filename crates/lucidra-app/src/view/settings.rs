@@ -159,16 +159,12 @@ fn card(radius: f32) -> container::Style {
     lucidra_kit::floating_card::card_style(radius)
 }
 
-/// The frame: the window's tone, and on dark themes its white 10 % edge (`themes::dialog_edge`;
-/// a dimmed dark app and a dark frame are only ~1.2:1 apart).
+/// The frame: the window's tone, no edge (AC-UXF-10).
 fn frame_style() -> container::Style {
     let border = Border::default().rounded(FRAME_RADIUS);
     container::Style {
         background: Some(themes::window().into()),
-        border: match themes::dialog_edge() {
-            Some(edge) => border.width(1).color(edge),
-            None => border,
-        },
+        border,
         ..container::Style::default()
     }
 }
