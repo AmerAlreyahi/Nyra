@@ -126,28 +126,28 @@ pub fn view(state: &State) -> Element<'_, Message> {
         ]
         .into(),
     };
+    // The layers over the window are always there, empty and inert at rest: a layer that came and
+    // went would change the root of the widget tree and reset every widget's state (a scrolled
+    // Settings, the focus) on each theme change and file drag.
     // the open right-click menu over the app's own surfaces (over media it is drawn inside the
     // media view, on the chrome's glass)
-    let window = match context::layer(state, lucidra_kit::context_menu::Face::Flat, s) {
-        Some(menu) => stack![window, menu].into(),
-        None => window,
-    };
+    let menu = context::layer(state, lucidra_kit::context_menu::Face::Flat, s);
     // a menu's launch that failed, in words, until dismissed (no timer)
-    let window = match context::failure(state, s) {
-        Some(line) => stack![window, line].into(),
-        None => window,
-    };
+    let failure = context::failure(state, s);
     // the drop target while files are held over the window (it takes no press of its own)
-    let window = match state.drop_over.view(state.now, None, |_| drop_target()) {
-        Some(target) => stack![window, target].into(),
-        None => window,
-    };
+    let target = state.drop_over.view(state.now, None, |_| drop_target());
     // a new theme, language or size: the old background over the window, fading away
     let veil = state.veil.alpha(state.now);
-    let window = match veil > 0.003 {
-        true => stack![window, veil_over(state.veil_colour, veil)].into(),
-        false => window,
-    };
+    let veil = (veil > 0.003).then(|| veil_over(state.veil_colour, veil));
+    let none = || Space::new().into();
+    let window: Element<'_, Message> = stack![
+        window,
+        menu.unwrap_or_else(none),
+        failure.unwrap_or_else(none),
+        target.unwrap_or_else(none),
+        veil.unwrap_or_else(none),
+    ]
+    .into();
     frame(state, lucidra_kit::context_menu::root(window))
 }
 
