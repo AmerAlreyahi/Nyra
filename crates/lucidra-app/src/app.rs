@@ -3166,6 +3166,25 @@ mod tests {
         assert!(s.last_bar_press.is_some(), "a third one drags again");
     }
 
+    /// AC-UXF-1 (break B1): the song stage collapsed from a hovered top bar and opened again
+    /// (through the app's own messages) starts with no region held.
+    #[test]
+    fn ac_uxf_1_a_song_stage_collapsed_and_reopened_forgets_the_hover() {
+        let mut s = State::new(Settings::default());
+        s.player.queue.add([player::Track::new("/m/a.flac".into())]);
+        s.player.queue.play(0);
+        let _ = s.update(Message::Current(current::Msg::Toggle));
+        assert!(s.song_expanded());
+        s.current.over.set(current::region::TOP, true);
+        let _ = s.update(Message::Current(current::Msg::Collapse));
+        let _ = s.update(Message::Current(current::Msg::Toggle));
+        assert!(s.song_expanded());
+        assert!(
+            !s.current.over.any(),
+            "a stage that opens anew holds nothing"
+        );
+    }
+
     /// AC-FP-11: a paused pill on screen asks for no timer and no frames (idle CPU ~0 %).
     #[test]
     fn ac_fp_11_an_idle_pill_needs_no_timer() {
