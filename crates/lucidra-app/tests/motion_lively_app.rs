@@ -14,6 +14,9 @@ use lucidra_core::settings::{GridLayout, Settings, ThemeMode};
 mod common;
 use common::{catalog, gpu};
 
+/// The reduced-motion flags are process-global: the tests of this file take turns (AC-ML-7/8 flake).
+static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// How the test says motion is reduced.
 #[derive(Clone, Copy, PartialEq)]
 enum Reduce {
@@ -25,6 +28,7 @@ enum Reduce {
 /// A window with a library, settled, in the given motion mode.
 fn fresh(reduce: Reduce) -> State {
     gpu();
+    lucidra_kit::motion::prefer_reduced(false);
     let mut settings = Settings::default();
     settings.appearance.reduce_motion = reduce == Reduce::App;
     let mut s = State::new(settings);
@@ -101,6 +105,8 @@ fn scenarios() -> Vec<(&'static str, Act)> {
 /// frame clock (idle CPU ~0); a frame of the window while it moves still builds and lays out.
 #[test]
 fn ac_ml_7_every_app_motion_moves_then_the_clock_is_off() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    lucidra_kit::motion::set_reduced(false);
     for (name, act) in scenarios() {
         let mut s = fresh(Reduce::No);
         assert!(!s.animating(), "{name}: settled before");
@@ -115,6 +121,7 @@ fn ac_ml_7_every_app_motion_moves_then_the_clock_is_off() {
 /// motion, none of those motions moves: no frame is ever wanted.
 #[test]
 fn ac_ml_8_reduced_motion_makes_every_app_motion_instant() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     for reduce in [Reduce::Os, Reduce::App] {
         for (name, act) in scenarios() {
             let mut s = fresh(reduce);
