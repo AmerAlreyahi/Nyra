@@ -2235,6 +2235,7 @@ impl State {
         self.fades.moving()
             || self.viewer.gliding()
             || self.library.fading()
+            || self.library.tree_moving(self.now)
             || self.current.moving()
             || lucidra_kit::motion::Moving::moving(&self.pages, self.now)
             || lucidra_kit::motion::Moving::moving(&self.side, self.now)
@@ -3203,6 +3204,89 @@ mod tests {
         assert!(s.animating());
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
         assert!(s.library.jump_at(s.now).is_none() && !s.animating());
+    }
+
+    /// AC-ML-4 (EXPAND): a folder in the Folders tree opens by height: its subfolders' rows grow
+    /// and the row below the folder moves with them (between its closed and open places), and the
+    /// clock stops after.
+    #[test]
+    fn ac_ml_4_a_folder_opens_by_height_and_the_rows_below_follow() {
+        use lucidra_library::{Catalog, Dir, Item, Kind, db::Root};
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let dir = |parent: Option<u32>, name: &str, children: Vec<u32>, items: Vec<u32>| Dir {
+            root: 0,
+            parent,
+            name: std::ffi::OsString::from(name),
+            children,
+            total: items.len() as u32,
+            items,
+            bytes: 0,
+        };
+        let mut cat = Catalog {
+            roots: vec![Root {
+                id: 1,
+                path: std::path::PathBuf::from("/pics"),
+                added_at: 0,
+                last_scan_at: Some(0),
+            }],
+            root_dirs: vec![0],
+            dirs: vec![
+                dir(None, "", vec![1, 3], vec![]),
+                dir(Some(0), "alpha", vec![2], vec![]),
+                dir(Some(1), "beta", vec![], vec![]),
+                dir(Some(0), "gamma", vec![], vec![0]),
+            ],
+            ..Catalog::default()
+        };
+        cat.items.push(Item {
+            id: [1; 32],
+            kind: Kind::Image,
+            dir: 3,
+            name: std::ffi::OsString::from("a.jpg").into_boxed_os_str(),
+            size: 1,
+            width: 100,
+            height: 100,
+            date: 20_400 * 86_400,
+            duration_ms: 0,
+        });
+        cat.timeline.push(0);
+        let mut s = State::new(Settings::default());
+        s.library.show(cat);
+        let _ = s.update(Message::Go(Route::Folders));
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let y_of = |s: &mut State, word: &str, at: Instant| -> Option<f32> {
+            let kept = std::mem::replace(&mut s.now, at);
+            lucidra_kit::fade::set_cpu(false);
+            let size = iced::Size::new(1280.0, 800.0);
+            let y = lucidra_kit::testing::shot::texts_at(crate::view::view(s), size)
+                .iter()
+                .find(|(_, t)| t == word)
+                .map(|(b, _)| b.y);
+            s.now = kept;
+            y
+        };
+        let at = s.now;
+        let closed = y_of(&mut s, "gamma", at).expect("gamma");
+        assert!(
+            y_of(&mut s, "beta", at).is_none(),
+            "closed: no subfolder row"
+        );
+        let _ = s.update(Message::Library(library::Msg::Toggle(1)));
+        assert!(s.animating());
+        let t = s.now;
+        let mid = y_of(&mut s, "gamma", t + Duration::from_millis(70)).unwrap();
+        let _ = s.update(Message::Tick(t + Duration::from_secs(5)));
+        assert!(!s.animating());
+        let at = s.now;
+        let open = y_of(&mut s, "gamma", at).unwrap();
+        assert!(open > closed + 25.0, "{closed} {open}");
+        assert!(
+            mid > closed + 1.0 && mid < open + 1.0,
+            "{closed} {mid} {open}"
+        );
+        assert!(y_of(&mut s, "beta", at).is_some(), "open: its subfolder");
     }
 
     /// AC-ML-3: maximising glides the window's rim and corner radius to nothing, restoring glides
