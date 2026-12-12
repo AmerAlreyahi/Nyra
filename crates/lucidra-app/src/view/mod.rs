@@ -207,7 +207,7 @@ const BAR_SIDE: f32 = 208.0;
 /// The sides while the indexing line shows (it needs ~280 px before the window buttons).
 const BAR_SIDE_INDEXING: f32 = 400.0;
 /// Windows 11 rounds a window's corners by 8 px: the rim follows them.
-const WINDOW_RADIUS: f32 = 8.0;
+pub const WINDOW_RADIUS: f32 = 8.0;
 
 /// The window's 1 px rim (not while maximised) and the resize edges over everything (macOS:
 /// the OS resizes and draws the edge).
@@ -218,19 +218,19 @@ fn frame<'a>(state: &'a State, window: Element<'a, Message>) -> Element<'a, Mess
     // (fullscreen: no rim, no resize edges, as maximised)
     let maximised =
         state.settings.window.maximized || state.viewer.fullscreen || state.video.fullscreen;
+    // (the rim and the corners glide to nothing and back: maximise, restore, full screen)
+    let [rim, round] = state.rim.all(state.now);
+    let rim = rim.max(0.0);
     let rimmed = container(window)
         .width(Fill)
         .height(Fill)
-        .padding(if maximised { 0.0 } else { RIM })
+        .padding(rim)
         .style(move |_| container::Style {
             background: Some(themes::window().into()),
-            border: match maximised {
-                true => Border::default(),
-                false => Border::default()
-                    .rounded(WINDOW_RADIUS)
-                    .width(1)
-                    .color(c().rim),
-            },
+            border: Border::default()
+                .rounded(round.max(0.0))
+                .width(rim.min(1.0))
+                .color(c().rim),
             ..container::Style::default()
         });
     header::with_edges(

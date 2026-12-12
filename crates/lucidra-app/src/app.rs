@@ -305,6 +305,8 @@ pub struct State {
     pub pages: lucidra_kit::anim::Switch<Route>,
     /// The sidebar's width (open = the card, closed = the rail) and each group's rows (`EXPAND`).
     pub side: lucidra_kit::anim::Expand,
+    /// The frame's rim width and corner radius (`GLIDE`).
+    pub rim: lucidra_kit::anim::Glide<2>,
     /// The indexing line in the title bar (`Appear`) and its bar's share (`Glide`).
     pub indexing: lucidra_kit::anim::Appear<lucidra_library::Progress>,
     pub index_share: lucidra_kit::anim::Glide<1>,
@@ -352,6 +354,10 @@ impl State {
             pages: lucidra_kit::anim::Switch::page(now, Instant::now()),
             nav_back: false,
             side: lucidra_kit::anim::Expand::new(true, Instant::now()),
+            rim: lucidra_kit::anim::Glide::new(
+                [crate::view::RIM, crate::view::WINDOW_RADIUS],
+                Instant::now(),
+            ),
             indexing: lucidra_kit::anim::Appear::new(
                 lucidra_kit::motion::WIDGET,
                 lucidra_kit::motion::POPOVER_ENTER,
@@ -380,6 +386,7 @@ impl State {
         let state = State {
             window_size: Size::new(w / k, h / k),
             side: lucidra_kit::anim::Expand::new(!state.settings.sidebar.collapsed, at),
+            rim: lucidra_kit::anim::Glide::new(state.rim_target(), at),
             group_x: Group::ALL.map(|g| lucidra_kit::anim::Expand::new(state.group_open(g), at)),
             ..state
         };
@@ -576,6 +583,14 @@ impl State {
         }
     }
 
+    /// (rim width px, corner radius px) the window frame wants now: none while it fills the screen.
+    pub fn rim_target(&self) -> [f32; 2] {
+        match self.settings.window.maximized || self.viewer.fullscreen || self.video.fullscreen {
+            true => [0.0, 0.0],
+            false => [crate::view::RIM, crate::view::WINDOW_RADIUS],
+        }
+    }
+
     fn arrived(&mut self) {
         // the page slides in from the side the navigation came from (`nav_back`: Back)
         let forward = !std::mem::take(&mut self.nav_back);
@@ -609,6 +624,11 @@ impl State {
         // moves)
         let fades_now = crate::fades::Targets::of(self);
         let now = self.now;
+        // the window's rim and corners glide out and back as it is maximised or full screen
+        let rim = self.rim_target();
+        if self.rim.target() != rim {
+            self.rim.set(rim, now);
+        }
         self.fades
             .follow(fades_before, fades_now, self.ctx.as_ref(), now);
         // a library grid that comes back (the Viewer or the Player closed, another page left)
@@ -2181,6 +2201,7 @@ impl State {
             || self.current.moving()
             || lucidra_kit::motion::Moving::moving(&self.pages, self.now)
             || lucidra_kit::motion::Moving::moving(&self.side, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.rim, self.now)
             || lucidra_kit::motion::Moving::moving(&self.indexing, self.now)
             || lucidra_kit::motion::Moving::moving(&self.index_share, self.now)
             || self
@@ -3045,6 +3066,35 @@ mod tests {
         assert!(s.indexing.visible(s.now), "it fades out as a copy");
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
         assert!(!s.indexing.visible(s.now) && !s.animating());
+    }
+
+    /// AC-ML-3: maximising glides the window's rim and corner radius to nothing, restoring glides
+    /// them back, and the frame clock stops after.
+    #[test]
+    fn ac_ml_3_maximise_glides_the_rim_and_the_radius() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        assert_eq!(
+            s.rim.target(),
+            [crate::view::RIM, crate::view::WINDOW_RADIUS]
+        );
+        let _ = s.update(Message::Maximized(iced::Size::new(800.0, 600.0), true));
+        assert_eq!(s.rim.target(), [0.0, 0.0]);
+        let mid = s.rim.get(1, s.now + Duration::from_millis(60));
+        assert!(
+            mid > 0.0 && mid < crate::view::WINDOW_RADIUS,
+            "radius glides: {mid}"
+        );
+        assert!(s.animating());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
+        assert!(!s.animating() && s.rim.get(1, s.now).abs() < 0.01);
+        let _ = s.update(Message::Maximized(iced::Size::new(800.0, 600.0), false));
+        assert_eq!(
+            s.rim.target(),
+            [crate::view::RIM, crate::view::WINDOW_RADIUS]
+        );
     }
 
     #[test]
