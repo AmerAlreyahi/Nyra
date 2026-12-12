@@ -334,9 +334,12 @@ pub fn refresh() {
 pub fn reduced() -> bool {
     #[cfg(test)]
     return TEST_REDUCED.get();
-    // (the app's tests: this thread's setting, or the user's own from the state under test)
+    // (the app's tests, and crates that take the kit with `testing`: this thread's setting, the
+    // OS's and the user's own)
     #[cfg(all(feature = "testing", not(test)))]
-    return TEST_REDUCED.get() || USER_REDUCED.load(Ordering::Relaxed);
+    return TEST_REDUCED.get()
+        || REDUCED.load(Ordering::Relaxed)
+        || USER_REDUCED.load(Ordering::Relaxed);
     #[cfg(not(any(test, feature = "testing")))]
     (REDUCED.load(Ordering::Relaxed) || USER_REDUCED.load(Ordering::Relaxed))
 }

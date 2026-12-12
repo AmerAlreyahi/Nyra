@@ -77,7 +77,38 @@ fn ac_mr_8_a_frame_of_each_animation_allocates_nothing() {
     let zoom = ALLOCS.load(Ordering::Relaxed) - before;
     let _ = Vector::ZERO;
 
-    println!("PERF motion_rest allocations per 1000 frames: dialog {dialog}, zoom {zoom}");
+    // thumbnails fading in: the clock's step and the opacity every tile asks for
+    let mut lib = lucidra_app::library::Library::default();
+    let mut set = lucidra_core::settings::Library::default();
+    let ids: Vec<_> = (0..50u8).map(|i| [i; 32]).collect();
+    for id in &ids {
+        let px = lucidra_media::image::Rgba {
+            width: 4,
+            height: 4,
+            pixels: vec![9; 64],
+        };
+        let msg = lucidra_app::library::Msg::In(lucidra_app::library::Inbox::Thumb(
+            *id,
+            Some(std::sync::Arc::new(px)),
+            true,
+            900,
+        ));
+        let _ = lib.update(msg, &mut set);
+    }
+    assert!(lib.fading());
+    let before = ALLOCS.load(Ordering::Relaxed);
+    for k in 0..1000u64 {
+        lib.tick(ms(k % 100));
+        for id in &ids {
+            let _ = lib.thumb_alpha(id);
+        }
+    }
+    let thumbs = ALLOCS.load(Ordering::Relaxed) - before;
+
+    println!(
+        "PERF motion_rest allocations per 1000 frames: dialog {dialog}, zoom {zoom}, thumbnails {thumbs}"
+    );
+    assert_eq!(thumbs, 0, "a thumbnail frame allocates");
     assert_eq!(dialog, 0, "a dialog frame allocates");
     assert_eq!(zoom, 0, "a zoom frame allocates");
 

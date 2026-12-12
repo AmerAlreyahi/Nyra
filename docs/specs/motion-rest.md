@@ -58,11 +58,11 @@ or frame strip from the owner's PC for the zoom and the slideshow (manual test s
 
 1. **Dialog scale origin** is the window centre (every dialog is centred there), not the card's own
    centre; with a 0.98 scale the two differ by under 1 px for a centred card.
-2. **Dialog leaving** is drawn from the same view as a copy while `state.modal` is already `None`; during
-   its 130 ms the copy is still clickable (the press lands on a closed dialog's message: a no-op for
-   `CloseModal`, and buttons inside it send their message once). A leaving menu was already so.
-3. **Dialog over Settings (Remove folder confirm):** only the confirm fades; Settings underneath stays
-   put, so its dim and the confirm's dim add up while it fades (as they do at rest).
+2. **Dialog leaving** is drawn from the same view as a copy while `state.modal` is already `None`,
+   wrapped in the kit's inert hook (`context_menu::inert`, as a leaving menu's `ghost`): it takes no
+   click, key or keyboard focus for its 130 ms.
+3. **Dialog over Settings (Remove folder confirm):** only the confirm fades, in and out; Settings
+   underneath stays put, so its dim and the confirm's dim add up while it fades (as they do at rest).
 4. **Zoom**: the glide interpolates the zoom linearly (not in log space) so the anchor point stays
    exactly under the pointer all the way; the menu's Fit / Fill / 100 % choices and the number keys are
    direct (the spec names wheel, +/−, double-click). A trackpad's continuous zoom and a drag stay direct;

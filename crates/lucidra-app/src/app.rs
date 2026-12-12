@@ -2056,6 +2056,9 @@ impl State {
         if self.fades.moving() {
             subs.push(lucidra_kit::motion::frames().map(Message::Motion));
         }
+        // ponytail: each animation below subscribes its own `motion::frames()`, so two that
+        // overlap rebuild the view twice a frame; share one frame clock (one subscription while
+        // any of `fades`, `viewer`, `library` moves) when that shows up in a trace.
         // (a zoom step gliding: the frame clock only while it does, AC-MR-7)
         if self.viewer.gliding() {
             subs.push(

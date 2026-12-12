@@ -211,12 +211,6 @@ impl Glide {
         })
     }
 
-    /// The same glide turned toward `to` from where it is at `now` (a new input mid-glide: no
-    /// jump, no queue).
-    pub fn retarget(&self, to: Pose, now: Instant) -> Option<Glide> {
-        Glide::new(self.at(now), to, now)
-    }
-
     /// The pose at `now`.
     pub fn at(&self, now: Instant) -> Pose {
         let k = motion::progress(self.start, now, motion::ZOOM, Curve::Soft);
