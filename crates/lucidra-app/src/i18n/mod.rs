@@ -54,14 +54,15 @@ strings! {
     // settings search
     settings_search, search_clear, search_keys, search_results, search_none,
     results_one, results_two, results_few, results_many,
-    kw_mode, kw_theme, kw_language, kw_motion, kw_density, kw_server, kw_transparency, kw_interface_size,
+    kw_mode, kw_theme, kw_language, kw_motion, kw_density, kw_server, kw_transparency, kw_glass, kw_interface_size,
     // appearance
     mode, mode_d, mode_light, mode_light_d, mode_dark, mode_dark_d, mode_system,
     mode_system_d, colour_theme, colour_theme_d, when_light, when_dark, themes_n,
     sec_language, app_language, app_language_d, lang_english, lang_arabic,
     sec_motion, reduce_motion, reduce_motion_d, off, on,
     sec_layout, density, density_d, comfortable, compact,
-    reduce_transparency, reduce_transparency_d, interface_size, interface_size_d, size_auto,
+    reduce_transparency, reduce_transparency_d, glass, glass_d, glass_tinted, glass_liquid,
+    glass_smoked, interface_size, interface_size_d, size_auto,
     // theme names (kit theme ids)
     th_sapphire, th_obsidian, th_mica, th_titanium, th_amethyst, th_emerald, th_rose,
     th_graphite, th_midnight, th_frost, th_daylight, th_sandstone,

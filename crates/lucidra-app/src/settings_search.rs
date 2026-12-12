@@ -27,6 +27,7 @@ pub enum Spot {
     Themes,
     Language,
     Motion,
+    Glass,
     Density,
     InterfaceSize,
     /// The Sources page's servers, by their order there.
@@ -57,6 +58,7 @@ impl Spot {
             Spot::Themes => 0.2,
             Spot::Language => 0.72,
             Spot::Motion => 0.86,
+            Spot::Glass => 0.9,
             Spot::Density => 0.95,
             Spot::InterfaceSize => 1.0,
         }
@@ -95,7 +97,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 27] = [
+pub static INDEX: [Entry; 28] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -150,6 +152,13 @@ pub static INDEX: [Entry; 27] = [
         |s| s.reduce_transparency,
         |s| s.reduce_transparency_d,
         |s| s.kw_transparency,
+    ),
+    row(
+        P::Appearance,
+        Spot::Glass,
+        |s| s.glass,
+        |s| s.glass_d,
+        |s| s.kw_glass,
     ),
     row(
         P::Appearance,

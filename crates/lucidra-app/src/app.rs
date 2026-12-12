@@ -11,7 +11,7 @@ use iced::keyboard::{self, Key, key::Named};
 use iced::widget::Id;
 use iced::{Point, Size, Subscription, Task, mouse, window};
 use lucidra_core::placement::{self, Monitor};
-use lucidra_core::settings::{self, Density, Found, Saver, Settings, ThemeMode};
+use lucidra_core::settings::{self, Density, Found, GlassStyle, Saver, Settings, ThemeMode};
 use lucidra_kit::header::{Caption, Event as Chrome};
 use lucidra_kit::themes::{self, Theme};
 
@@ -156,6 +156,7 @@ pub enum Message {
     InterfaceSize(lucidra_core::scale::InterfaceSize),
     /// Settings › Appearance › Reduce transparency.
     ReduceTransparency(bool),
+    Glass(GlassStyle),
     /// The window got (`true`) or lost the focus.
     Focus(bool),
     /// Whether the window is minimised (asked when it loses the focus).
@@ -465,6 +466,11 @@ impl State {
     /// them while it builds and draws).
     pub fn apply(&self) {
         lucidra_kit::glass::set_enabled(!self.settings.appearance.reduce_transparency);
+        lucidra_kit::glass::set_style(match self.settings.appearance.glass {
+            GlassStyle::Tinted => lucidra_kit::glass::Style::Tinted,
+            GlassStyle::Liquid => lucidra_kit::glass::Style::Liquid,
+            GlassStyle::Smoked => lucidra_kit::glass::Style::Smoked,
+        });
         themes::set(self.theme());
         lucidra_kit::dir::set_default(self.rtl());
         i18n::set(self.lang());
@@ -1420,6 +1426,11 @@ impl State {
             }
             Message::ReduceTransparency(on) => {
                 self.settings.appearance.reduce_transparency = on;
+                self.apply();
+                self.remember();
+            }
+            Message::Glass(style) => {
+                self.settings.appearance.glass = style;
                 self.apply();
                 self.remember();
             }
@@ -2467,6 +2478,27 @@ mod tests {
         assert!(s.settings.appearance.reduce_transparency);
         let _ = s.update(Message::ReduceTransparency(false));
         assert!(!s.settings.appearance.reduce_transparency);
+    }
+
+    /// AC-GS-1: choosing a glass style is saved in the settings and handed to the kit at once.
+    #[test]
+    fn ac_gs_1_choosing_a_glass_style_applies_it() {
+        use lucidra_kit::glass::{self, Style};
+        let mut s = State::new(Settings::default());
+        assert_eq!(
+            s.settings.appearance.glass,
+            GlassStyle::Tinted,
+            "the default"
+        );
+        for (choice, style) in [
+            (GlassStyle::Liquid, Style::Liquid),
+            (GlassStyle::Smoked, Style::Smoked),
+            (GlassStyle::Tinted, Style::Tinted),
+        ] {
+            let _ = s.update(Message::Glass(choice));
+            assert_eq!(s.settings.appearance.glass, choice);
+            assert_eq!(glass::style(), style);
+        }
     }
 
     #[test]

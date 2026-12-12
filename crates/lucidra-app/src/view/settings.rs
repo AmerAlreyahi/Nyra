@@ -15,7 +15,7 @@ use std::borrow::Cow;
 
 use iced::widget::{Space, button, column, container, opaque, stack, text_input};
 use iced::{Border, Center, Color, Element, Fill, Padding};
-use lucidra_core::settings::{Density, ReplayGain, ThemeMode};
+use lucidra_core::settings::{Density, GlassStyle, ReplayGain, ThemeMode};
 use lucidra_kit::button::Kind;
 use lucidra_kit::card::grid_spaced;
 use lucidra_kit::icon::{self, Icon};
@@ -888,6 +888,23 @@ fn appearance<'a>(
         column![motion_row, transparency_row].spacing(16).into(),
         mark == Some(Spot::Motion),
     );
+    // Glass (spec glass-styles.md AC-GS-1): the design has no row for it: a listed difference.
+    let glass = section(
+        s.glass,
+        Some(s.glass_d),
+        segmented::segmented(
+            &[
+                (GlassStyle::Tinted, s.glass_tinted),
+                (GlassStyle::Liquid, s.glass_liquid),
+                (GlassStyle::Smoked, s.glass_smoked),
+            ],
+            a.glass,
+            a.glass,
+            1.0,
+            Message::Glass,
+        ),
+        mark == Some(Spot::Glass),
+    );
     // Density is stored; the kit has no density scope yet (spec §7), so nothing changes size.
     let density = pairs(
         [
@@ -928,7 +945,7 @@ fn appearance<'a>(
         pairs(sizes),
         mark == Some(Spot::InterfaceSize),
     );
-    vec![mode, themes, language, motion, layout, size]
+    vec![mode, themes, language, motion, glass, layout, size]
 }
 
 /// Player (AC-AUDIO-8, AC-VIDEO-12): the canvas `SettingsModal-Player`'s Video group (hardware
