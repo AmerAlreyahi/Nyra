@@ -2514,12 +2514,9 @@ mod tests {
         let _ = s.update(Message::DarkTheme("midnight"));
         assert_eq!(s.theme().id, "midnight");
         assert_eq!(s.glass_style(), GlassStyle::Smoked);
-        // (what the kit draws with; `update` ends in `apply`. The kit's switch is process-wide and
-        // other tests set it too: checked at once, on this thread)
-        assert_eq!(
-            lucidra_kit::glass::style(),
-            lucidra_kit::glass::Style::Smoked
-        );
+        // (what `update`'s `apply` hands the kit; the kit's own switch is process-wide and every
+        // test sets it, so it is not read here)
+        assert_eq!(s.kit_glass(), lucidra_kit::glass::Style::Smoked);
         let _ = s.update(Message::DarkTheme("sapphire"));
         assert_eq!(
             s.glass_style(),
