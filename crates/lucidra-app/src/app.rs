@@ -1321,8 +1321,8 @@ impl State {
                     Message::Forward
                 });
             }
-            // (the history behind the Viewer stays as it is)
-            Message::Forward if self.viewer.shown => {}
+            // (the history behind the Viewer stays as it is; a film over it is not the Viewer)
+            Message::Forward if self.viewer.shown && !self.video.covers() => {}
             Message::Forward => {
                 if self.history.forward() {
                     self.arrived();
@@ -2888,6 +2888,22 @@ mod tests {
             ),
             "None",
         );
+    }
+
+    /// AC-UXF-3 (review): a film over the Viewer takes the history's Forward (the Viewer is not
+    /// what the user sees).
+    #[test]
+    fn ac_uxf_3_forward_works_under_a_film_over_the_viewer() {
+        let (mut s, _fake) = film_playing();
+        s.video.mini = true;
+        let _ = s.update(Message::Go(Route::Music));
+        let _ = s.update(Message::Back);
+        assert_eq!(s.route(), Route::Timeline, "back one step");
+        s.viewer.shown = true;
+        s.video.mini = false;
+        assert!(s.video.covers(), "the film covers the window");
+        let _ = s.update(Message::Forward);
+        assert_eq!(s.route(), Route::Music, "history forward");
     }
 
     /// AC-UXF-3: in the Viewer the mouse's Back / Forward are the previous / next photo and leave
