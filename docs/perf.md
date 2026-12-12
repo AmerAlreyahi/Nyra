@@ -569,36 +569,47 @@ default now picks Vulkan (DX12 without a Vulkan loader), `lucidra_platform::gpu`
 
 ### 2026-12-12 — Glass styles (Tinted, Liquid, Smoked; `docs/specs/glass-styles.md` AC-GS-8)
 
-Cloud container, 4 shared vCPU, **no GPU: Mesa lavapipe**, debug test build,
-`LUCIDRA_GLASS_MEASURE=48 cargo test -p lucidra-app --test glass_styles_gpu -- --nocapture`.
-One "frame" = the Viewer's real view (1440 × 900 logical, 1.5 x zoomed mock photo, all chrome,
-Daylight), built, drawn by iced's wgpu renderer and read back. Best of 48, the kinds taken
-round-robin in one process (README `docs/design/glass-options/` way). "Today" = the old
-behaviour's cost, measured as Liquid composed at half size (same material, same pipeline; the edge
-fix and the ring removal cost nothing measurable). The lavapipe noise is about ±3 ms.
-**Real-GPU numbers (RTX 3090, DX12): the lead adds them** (run the same command on Windows).
+Redone after the break report found the first table mismeasured (each kind has its own photo, so
+round-robin "still" frames changed the backdrop, and best-of-48 picked unchanged frames).
 
-| Frame (lavapipe) | Flat (Reduce transparency) | Today | Tinted | Liquid | Smoked |
+Shared 4-vCPU box, **no GPU: Mesa lavapipe**, debug test build, own target dir, nothing else
+running (load 1.1): `LUCIDRA_GLASS_MEASURE=48 cargo test -p lucidra-app --test glass_styles_gpu
+ac_gs_8 -- --nocapture`. One "frame" = the Viewer's real view (1440 x 900 logical, 1.5 x zoomed mock
+photo, all chrome, Daylight), built, drawn by iced's wgpu renderer and read back. Each kind runs by
+itself (warm-up, 48 frames of **the same photo** = still, 48 frames **alternating two photos** =
+the backdrop changes every frame, as a video's); median of 48, best of 3 rounds. "Today" = Liquid's
+material on the half-size pipeline and the 1024 px copy (what shipped before the styles;
+`glass::force_half_res`). Ratios: of the whole frame, and of the glass part (frame minus flat).
+**Real-GPU numbers (RTX 3090, DX12): the lead adds them** (the same command on Windows).
+PLAN §2 budgets are now <= 520 ms cold start / <= 125 MB idle RAM on the GPU renderer; this change
+touches neither (the pipeline is lazy, Liquid's textures live only while chosen).
+
+| Frame (lavapipe) | Flat | Today | Tinted | Liquid | Smoked |
 |---|---|---|---|---|---|
-| Still photo, 1× | 18.2 ms | 28.1 ms (+9.9) | **28.6 ms (+10.4)**, 1.02× of today's frame | 31.7 ms (+13.5), 1.13× | 31.2 ms (+13.0), 1.11× |
-| Still photo, 2× | 30.7 ms | 50.9 ms (+20.2) | **51.1 ms (+20.4)**, 1.00× | 58.9 ms (+28.2), 1.16× | 55.9 ms (+25.2), 1.10× |
-| Backdrop changing every frame, 1× | 11.8 ms | 17.6 ms (+5.8) | 17.7 ms (+5.9) | 16.8 ms (+5.0) | 17.2 ms (+5.4) |
-| Backdrop changing every frame, 2× | 29.0 ms | 36.8 ms (+7.8) | 36.9 ms (+7.9) | 36.0 ms (+7.0) | 36.9 ms (+7.9) |
+| Still, 1x | 8.3 ms | 13.4 | 13.5 (1.01x frame, 1.03x glass) | 13.5 (1.01x, 1.02x) | 13.4 (1.00x, 1.01x) |
+| Still, 2x | 28.8 ms | 36.9 | 36.7 (1.00x, 0.98x) | 36.4 (0.99x, 0.94x) | 37.1 (1.01x, 1.03x) |
+| Backdrop changing every frame, 1x | 8.3 ms | 20.0 | 20.4 (1.02x, 1.03x) | **23.9 (1.19x, 1.33x)** | 20.3 (1.01x, 1.02x) |
+| Backdrop changing every frame, 2x | 28.7 ms | 46.9 | 47.0 (1.00x, 1.00x) | **54.8 (1.17x, 1.43x)** | 47.2 (1.01x, 1.01x) |
 
-- **Budget (≤ 1.3× today):** Tinted 1.00–1.02× and Smoked 1.10–1.11× of today's whole frame; on the
-  glass-only part (frame minus flat) Smoked is 1.25–1.31× today's (refraction 0.8 reaches further and
-  the rims add taps), at the edge of the budget, inside the noise. Liquid 1.13–1.16× of the frame
-  (1.36–1.40× of the glass part at the still rows), the cost of composing at full size: it is the
-  non-default look (spec question 2). A changing backdrop (video) shows no style above today's
-  +5.8 / +7.8 ms.
-- **Switching** changes uniforms and the content texture's size only: `glass::STATS.pipelines` stays
-  at 1 over a run of all three styles (`ac_gs_glass_styles_on_the_gpu`). The one-time cost of
-  entering or leaving Liquid is the new content texture and a re-blur of the regions (one frame, as
-  a resize), no pipeline or shader build.
-- **GPU memory:** Tinted and Smoked are unchanged from today (content texture ¼ of the target,
-  `STATS.content_bytes` = 1.3 MB at 1440 × 900 1×, 5.2 MB at 2×). **Liquid's content texture is the
-  window's size:** +3.9 MB at 1× and +15.6 MB at 2× (asserted: `content_bytes` = w × h × 4 while
-  Liquid is chosen, ¼ of it again after switching away; the full-size texture is dropped on the
-  next glass frame).
-- **Material buffer:** unchanged at 144 bytes per surface (the saturation rides in the shadow
-  vector's unused fourth float, the tint in the slot that was zeros).
+These agree with the breaker's independent run (still all ~1.00x; changing: Tinted and Smoked
+1.01x, Liquid 1.10x frame / 1.30x glass on its box).
+
+- **Budget (<= 1.3x today):** Tinted and Smoked are within 3 % of today's frame and glass part, still
+  and changing. **Liquid** costs nothing more while the backdrop is still (the blur is cached) and
+  1.17-1.19x of the frame, 1.33-1.43x of the glass part while the backdrop changes every frame (a
+  playing video): it composes and blurs from a full-size texture. It is the non-default look and the
+  owner accepted its cost on the condition that it really composes at full size (AC-GS-3, tested).
+- **Switching** changes uniforms: `glass::STATS.pipelines` stays at 1 over all three styles. Entering
+  Liquid makes the content texture and uploads the window-sized photo (once per photo), then re-blurs
+  the regions: one slow frame (breaker: +6 ms at 1x, +18 ms at 2x on lavapipe, over the 16 ms
+  "no hitch" line at 2x; a real GPU does the upload and the texture in well under a frame, to be
+  confirmed on the RTX 3090). Leaving it frees both textures on that frame (`Pipeline::trim`) and
+  keeps the blur pyramid, so a later switch re-blurs only what it needs.
+- **GPU memory:** Tinted and Smoked unchanged from today (content texture 1/4 of the target:
+  1.3 MB at 1440 x 900 1x, 5.2 MB at 2x). **Liquid:** the content texture is the window's size
+  (+3.9 MB at 1x, +15.6 MB at 2x, 8K: ~95 MB) and the glass's photo is the screen-sized level
+  instead of the <= 1024 px copy (up to the same again; never the 24 MP full level). Both are freed
+  as soon as another style is chosen, whether or not a glass frame follows
+  (`ac_gs_1_3_styles_differ_and_liquid_composes_at_full_resolution`).
+- **Material buffer:** unchanged at 144 bytes per surface (saturation in the shadow vector's spare
+  float, the tint in the slot that was zeros).

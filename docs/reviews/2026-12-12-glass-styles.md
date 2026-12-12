@@ -1,0 +1,128 @@
+# Review: glass styles (`feat/glass-styles`, dde7843..1517eef, base 6c69906)
+
+Reviewer (read-only). Spec `docs/specs/glass-styles.md`; README `docs/design/glass-options/README.md`.
+
+## Review
+
+What was run:
+- `cargo test -p lucidra-kit -p lucidra-core -p lucidra-app` on the branch (lavapipe): all green except
+  `library::ac_ctx_6` once (a 16 ms timing assertion under load; passes alone, not this branch).
+- `glass_styles_gpu` re-run 3x on the branch: 1 of 3 failed (AC-GS-7 assertion, "in smoked").
+- The branch merged onto the lead's tip `dafed62` (theme clean-up) with `git merge-tree` (clean, no
+  conflicts), built in a scratch copy: kit + core green, app green except the same AC-GS-7 flake
+  (failed 2 of 5 runs there).
+- `cargo fmt --check` clean for the committed files.
+
+Verified, no finding:
+- WGSL `Material` = 9 x vec4f = 144 bytes; `material_gpu` pushes 9 x push4 (`MATERIAL_BYTES` 144). Both sides agree.
+- `shadow.w` was written 0.0 by the only writer (`material_gpu`) and read nowhere in the shader before;
+  `mix_material` blends it like the rest (one style per frame, so blends are 1 with 1). No other
+  primitive writes the struct. The tint slot already existed in the shader; it was fed zeros.
+- Saturate runs after the frost (incl. per-channel dispersion) and before dim/tone: CSS order. Linear-light
+  Rec.709 luminance (listed difference).
+- Edge-burn fix: `p` and `globals.viewport` are both physical target px, so the mapping is scale-free
+  (1x / 2x / fractional). Fragment `p` lies in [0.5, w-0.5], so the index stays in [0, dims) with
+  `half()` rounding up; Liquid (dims == viewport) is the identity.
+- Compose margin: `(2*m0+2)*2*k` is the old value at k = 0.5 and conservative at k = 1. Pyramid level 0
+  stays half size; with full-res content `down_first` is a true 2x downsample (the approved spike).
+- Style atomic: written by `apply` and read in `glass::draw`, both on the UI thread; the material is
+  captured by value into the primitive, so the render side never reads the atomic. A u8 cannot tear.
+- No pipeline on switch: `STATS.pipelines` increments in `Pipeline::new` only (gpu.rs:508); the test
+  asserts it stays at one over all three styles.
+- Liquid texture: `ensure_size` replaces `content` (old texture dropped) when `full_res` flips, so repeated
+  switching cannot leak; resize rebuilds as before. The app has one window.
+- AC-GS-6 rim: `chrome::surface` drops the rim only when `glass::available()` (enabled, wgpu, support
+  known true, a backdrop, not a software adapter). `option_list::frame` keys on `frosting()`, the same
+  flag that already drops its fill. Reduce transparency, tiny-skia, software adapters and surfaces with
+  no backdrop keep the rim. Midnight AC-TC-4 goldens on the lead tip render on the CPU, so they are unaffected.
+- The real photo context menu hides Move to Trash (`context.rs:287`).
+- EN + AR strings, settings search row, the AR labels; the segmented control is the same widget and
+  column as ReplayGain's.
+
+| Severity | File:line | Finding | Rule | Evidence |
+|---|---|---|---|---|
+| High | crates/lucidra-app/tests/glass_styles_gpu.rs:341-344 | The AC-GS-7 assertion is flaky: "Reduce transparency draws today's flat card in smoked" fails in about 1 run in 3 (branch 1/3, merged tree 2/5). On CI with three operating systems it will turn the gate red at random. Either find which pixels differ and fix the cause, or compare only the chrome regions with a stated tolerance. | TST-01, AGENTS rule 10 (gate green) | `cargo test -p lucidra-app --test glass_styles_gpu` x3: `panicked at ...:341:13: AC-GS-7: Reduce transparency draws today's flat card in smoked` |
+| Medium | docs/perf.md:579 | AC-GS-8 is not met yet. The RTX 3090 / DX12 numbers are missing (the doc says the lead adds them). On lavapipe, Smoked's glass-only cost is 1.25–1.31x, which is at the 1.3x budget or over it. | AC-GS-8, AGENTS rule 12 | perf.md "Glass styles" table and its notes |
+| Medium | docs/specs/glass-styles.md:79; crates/lucidra-app/tests/glass_styles_gpu.rs | The test map promises "`sat` applied after blur", but no test proves the shader's saturate. `ac_gs_4` checks only the CPU values, and the "styles differ" check would still pass with the WGSL line removed (Smoked differs in many other ways). | TST-01 | grep: no assertion on saturation or greyness in the GPU test |
+| Medium | crates/lucidra-app/src/view/settings.rs:892 | The new Settings › Appearance › Glass row has no golden. `shell-settings-appearance-*` is unchanged, so its viewport does not reach the row. There is no LTR+RTL × Daylight+Sapphire render of the segmented control with the Arabic labels. | AGENTS rule 11, DoD "goldens updated" | `git diff --stat`: no fixture changed under crates/lucidra-app/tests/fixtures |
+| Medium | docs/design/glass-styles/*.png | The "goldens" are only written (`LUCIDRA_GLASS_PNG=1`) and never compared, so a later shader change that alters any style passes CI. Compare at least one crop per style against a committed PNG with a tolerance, as the other golden tests do. | TST-03 (frozen look), AGENTS rule 11 | `glass_styles_gpu.rs`: `write_png` only, no `decode_png` / compare |
+| Medium | (branch) | The branch is based before the lead's theme clean-up (`dafed62`: three themes removed, Midnight OLED true black). The merge is textually clean and its tests pass apart from the flake above. Open owner question: Tinted (the default) on Midnight OLED gives a lifted navy face (tint L 0.32, strength 0.38 of #38bdf8) on a theme whose point is true black. Rebase, and list this under "Differences" or ask the owner. | ENG-10, design fidelity | `git merge-tree HEAD dafed62` clean; OKLab of #38bdf8 at L 0.32 is sRGB-linear (-0.03, 0.04, 0.15) |
+| Low | crates/lucidra-app/tests/glass_styles_gpu.rs:187 | The menu test scene shows "Move to Trash / Del", which the real menu hides (owner: hidden until Lucidra's own trash). The goldens and sheets therefore show a row the app never draws. Drop the row, or list it in "Differences from the renders" as copied from the reference. The RTL menu goldens also use hard-coded English labels (`menu-photo-*-rtl-*`), so they are not what an Arabic user sees. | Design fidelity ("an unlisted difference is a bug") | `menu-photo-sapphire-rtl-smoked-crop@2x.png`: English, right-aligned, with the Trash row |
+| Low | crates/lucidra-app/src/view/viewer.rs:270 | Pre-existing, not from this branch: the Viewer toolbar draws a disabled Trash button ("hidden, not dimmed"), and every viewer glass golden shows it. Raise it with the owner separately. | owner-decisions-2026-12-07 | toolbar crops in docs/design/glass-styles/ |
+| Low | crates/lucidra-kit/src/glass/material.rs:367 | The test's `DAYLIGHT` is #60a5fa (the README's probe value), but the app's Daylight accent is #2563eb (`themes::accent::LIGHT`). The light goldens are stained with a stronger blue than the reference crops, and the spec does not list this difference. Use `themes::DAYLIGHT.c.accent` in the test and add the difference to the spec. | ENG-02 (one source of truth), design fidelity | themes.rs:231 vs README §3 table row 5 |
+| Low | crates/lucidra-kit/src/glass/gpu.rs:637-662 | Liquid's full-size texture is freed only at the next glass frame. After switching away in Settings (no glass on screen), 15.6 MB at 2x stays until media is opened again. Flipping `full_res` also rebuilds the pyramid, although its size does not depend on `full_res`. Documented in perf.md but not marked with a `ponytail:` comment where it lives. | AC-GS-3 ("freed on switching away"), AGENTS ponytail | `ensure_size` runs only from `Primitive::prepare` |
+| Low | crates/lucidra-kit/src/chrome.rs:104-117 | The rim is dropped whenever `available()` is true, even if the glass then draws nothing for the frame (`begin` returns false: video before its first frame, image not uploaded). For those frames the flat face shows without its edge. Accept it with a `ponytail:` note. | ENG-10 | gpu.rs:745-760 `return false` paths, then `frame.ok = false` |
+| Low | crates/lucidra-app/tests/glass_styles_gpu.rs:384 | The AC-GS-6 check is `d > 0.0`, so a single differing pixel passes. `option_list::frame`'s rim removal (dropdowns on glass) has no test. | TST-01 | test source |
+| Low | crates/lucidra-app/src/settings_search.rs:61 | `Spot` scroll fractions were not re-tuned after a section was inserted above Density (Language 0.72 and Motion 0.86 now land a little higher). INDEX lists Glass after Density, while the dialog shows it before. | ENG-10 | settings_search.rs:144-165 vs settings.rs:948 |
+| Low | crates/lucidra-kit/src/chrome.rs:68-74 | A test-only `KEEP_RIM` atomic is read on every surface draw in release builds. The cost is negligible and it follows the `force_support` precedent, but it is an extra public test hook. | ARC-12 | — |
+| Info | crates/lucidra-kit/src/glass/material.rs:233 | Tint colours lie outside sRGB for most accents (Daylight L 0.92 → linear blue 2.36; Sandstone light → red 1.5) and are clipped per channel. The goldens match the crops, so this is the approved look. Contrast was measured only on Sapphire and Daylight; a one-line contrast assertion per theme would cover Rose, Sandstone, Emerald and Amethyst. | — | python OKLab check in review session |
+
+Commits: one logical change each, conventional messages; trailers per the AGENTS.md GIT-01 exception.
+
+**fix first** (the flaky AC-GS-7 assertion; then the real-GPU numbers, the sat proof, and the Settings-row goldens before the owner PR).
+
+## Break
+
+Breaker (read-only on source; nothing committed). Linux (WSL2), Mesa lavapipe, debug test build.
+Harnesses: `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs/zz_break_gs.rs` (branch HEAD 1517eef exported to `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs/tree`, plus a scratch-only
+`glass::material::TODAY` knob = Liquid's material at half size, i.e. today's behaviour) and
+`/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs/base/crates/lucidra-app/tests/zz_break_base.rs` (base 6c69906). Each tree built into its own
+`CARGO_TARGET_DIR` (see the process finding). Raw output: `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs/*.txt`, crops `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs/png/`, `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs/detail/`.
+
+What held (no finding):
+- **3000 style switches** with a frame each (1440×900 1x), modes: cycle T→L→S on one photo; the same
+  with the backdrop changing every frame (video-like); "chaos" (random style + Reduce transparency +
+  light/dark + Arabic/RTL every frame). RSS flat (+4 / −8 / +2.5 MB over 3000 frames; on lavapipe GPU
+  memory is host RSS, so a texture leak would show). `STATS.pipelines` stays 1. No panic.
+- **Sizes** (Tinted → Liquid → Smoked → Tinted): 1×1, 1×1@3x, 320×240@3x, 8000×200, 7680×4320@1x,
+  3840×2160@2x, 2560×1440@3x all draw. Liquid at 8K: content texture 132.7 MB vs 33.2 MB (+99.5 MB, as
+  documented). 0×0 and 900×8400 px panic inside iced's offscreen harness texture
+  (`iced_wgpu.offscreen.source_texture`, limit 8192), before any glass code: a harness limit, not this
+  branch; `prepare` already skips a 0-size target.
+- **Hostile `[appearance] glass`**: `""`, `1`, `true`, `1e308`, a date, an array, a table, `"Liquid"`,
+  `"LIQUID"`, `" liquid"`, NUL, Arabic, RTL-override, a 10 MB string: all load as Tinted with the rest of
+  the file kept (`found File`), and save back as `"tinted"`. A duplicate `glass` key makes the whole file
+  Corrupt (TOML rule; the existing `.corrupt` copy path). Case-sensitive by design (spec: unknown → tinted).
+- Steady per-frame cost (re-measured, see the Medium below): every style equals today's.
+
+| Severity | Steps to reproduce | Expected | Actual | Evidence |
+|---|---|---|---|---|
+| High | Render the Viewer (Mountains / CityNight, 1440×900 @2x) in Liquid twice: once as built (content texture at window size) and once with the same material at half size (`TODAY` knob). Diff the two frames. | AC-GS-3: Liquid = the approved spike, whose difference from today (README §1.1) is the full-resolution backdrop ("refracted detail at the edge is soft and smeared, vertical streaks in the frost"). Full-res should visibly change the face/edge. | The two 2880×1800 frames are identical to within rounding: bright photo mean \|d\| 0.000, max 1/255; night mean 0.001, max 5/255 in 25 channels. The compose still reads the **≤ 1024 px backdrop copy** (`BACKDROP_MAX`, `Source::Image`), and pyramid level 0 stays half size, so composing it at window size adds no detail. Liquid is therefore today's look + the edge fix + no ring, while it pays +15.6 MB at 2x (+99.5 MB at 8K) and the largest switch hitch (below). Either feed the full-resolution level (the spike composed the media at full resolution) or drop `full_res` and tell the owner. | `brk_liquid_detail`; `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs/detail/liquid-{full,half}-{bright,night}.png`; content_bytes 20 736 000 vs 5 184 000 confirms the knob |
+| Medium | `docs/perf.md` "Glass styles" table, made by `measure()` in `glass_styles_gpu.rs`. Every kind has its own `State` with its own image handle, taken round-robin. | Rows measure what they are labelled. | The "Still photo" row is a frame whose **backdrop just changed** (the previous frame was another kind's handle) **and** whose style switched; the "Backdrop changing every frame" row takes `a` after `a` on even i, so best-of-48 picks the **unchanged** frames. Hence "changing" (17.6 ms) < "still" (28.1 ms) at 1x. Clean re-measure (one State for the switch/still loop; a separate a/b loop for changing; best of 48 interleaved; this machine): **still 2x** flat 28.1, today 35.3, Tinted 35.4, Liquid 35.2, Smoked 35.4 ms (all 1.00×); **backdrop changing 2x** flat 30.5, today 47.1, Tinted 47.5 (1.01× frame, 1.02× glass part), Smoked 47.5 (1.01× / 1.02×), **Liquid 52.0 (1.10× frame, 1.30× glass part)**; 1x changing: Tinted 1.05×, Smoked 0.99×, Liquid 1.06× of today's glass part. So Smoked is well inside 1.3× (the Review's 1.25–1.31× came from the confounded rows), and the doc's "a changing backdrop (video) shows no style above today's" is wrong for Liquid. | `brk_perf`; `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs/perf.txt` |
+| Medium | Contrast of the chrome labels over the glass face, 9 themes × 3 styles × {bright Mountains, night CityNight, solid white, solid black}, bottom toolbar and title pill, 1x; background = glyph-free face pixels (7×7 luma range ≤ 10), WCAG ratio against `text` / `text_sub`. | Text ≥ 4.5:1 (the title pill's "3 / 128" is `text_sub` text); icons (`text_sub`) ≥ 3:1. | `text` is fine everywhere (worst 5.37, Liquid/Graphite/white). **`text_sub` < 4.5:1** in 17/36 Tinted, 18–23/36 Liquid, 0/36 Smoked combos per part. Worst: Liquid Graphite over white **2.66** (icons below 3:1 also Midnight 2.80, Amethyst 2.92 over white; title Graphite over the bright photo 2.94). Default Tinted over the bright photo: title "3 / 128" 3.53 (Graphite) – 4.33 (Titanium), every dark theme < 4.5. Sandstone Tinted (orange stain): 4.75 bright, 4.53 night, **4.47 over black**; Daylight Tinted 4.44 over black; Midnight over black 5.35–5.81 (all styles). Smoked worst 4.56. Not caused by this branch (Liquid = today's material, Tinted improves it), but the default still fails 4.5 for the position text. Owner question: a lighter `text_sub` on glass, or Smoked-like darkening for the title pill. Measured on the branch's themes; recheck after the merge (Midnight true black). | `brk_contrast`; `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs/contrast.txt`; e.g. `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs/png/title-bright-graphite-Liquid.png`, `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs/png/bar-white-graphite-Liquid.png`, `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs/png/bar-night-sandstone-Tinted.png` |
+| Medium (pre-existing, not this branch) | Resize storm over a photo with glass on: 400–1200 frames, each a new random window size (200–2000 × 120–1220). | Memory bounded, as with two alternating sizes. | RSS grows ~0.8 MB per distinct size without a plateau: Liquid 129 → 1101 MB after 1200 sizes; Tinted the same rate; flat (Reduce transparency) plateaus at ~248 MB; two alternating sizes stay at ~250 MB. The base commit 6c69906 shows the same (127 → 812 MB after 800), so the glass styles did not cause it. Not malloc's mmap threshold (`MALLOC_MMAP_THRESHOLD_` fixed: same growth). Possibly lavapipe-only (per-size driver state); **only a real GPU can tell**: drag-resize the Viewer window for 30 s on the RTX 3090 and watch dedicated GPU memory / process memory. | `brk_resize` (BRK_STYLE=liquid/tinted/flat), `brk_resize_base` |
+| Low | Same photo @2x: switch styles one frame at a time (`brk_switch_trace`). | AC-GS-8: no hitch (< 16 ms) on a switch. | Tinted ↔ Smoked: no rebuild, 0 ms extra. **Entering Liquid**: +18–24 ms on lavapipe (new 2880×1800 texture + pyramid, regions re-blurred at full size, 1.13 M px); leaving Liquid +13 ms; and the **next** style change after leaving Liquid re-blurs the whole target (+8 ms, 5.18 M px), because after `ensure_size` only that frame's regions are valid and the other style's larger reach is not contained. At 1x: +3–6 ms. On the RTX this should be ~1–2 ms: the lead should time the switch frame there. | `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs/switch-trace.txt`; `brk_perf` "first-after-switch" column |
+| Low | Liquid at 7680×4320, then Reduce transparency on, then Tinted, then 21 flat frames. | AC-GS-3: full-size texture freed on switching away. | RSS stays 411 MB (Tinted with glass: 316 MB) until a glass frame draws again, then drops to 316 MB. Confirms the Review's Low with numbers (~95 MB held at 8K). | `brk_liquid_kept` |
+| Medium (process) | Another agent builds a merged scratch tree (`scratchpad/merged`, 9 themes) with `CARGO_TARGET_DIR` = this worktree's `target/`. Cargo hashes workspace members by relative path, so the two trees' artifacts collide and a newer artifact counts as fresh. | Results from the worktree's target come from the worktree's sources. | A build of mine in the worktree linked the merged tree's kit: `THEMES` had 9 entries at run time while `themes.rs` here has 12. Any test numbers or flake rates taken from that target after ~18:40 may come from mixed sources (incl. the AC-GS-7 flake counts). Give each tree its own target dir. | `/proc/<pid>/environ` of the other cargo: `CARGO_TARGET_DIR=.../agent-a6caa02506b2b4198/target`; panic message listing 9 theme ids |
+
+Only a real GPU can show: the switch-frame time and the Liquid allocation on DX12; whether the resize
+growth exists outside lavapipe; the steady cost ratios (lavapipe has no real bandwidth limits, so
+Liquid's full-size compose may cost relatively more on a GPU, or less); video at 4K through
+`Source::Video` (not exercised here: the harness has no video surface).
+
+**7 open** (1 High, 3 Medium of which 1 pre-existing, 1 Medium process, 2 Low).
+
+## Fixes
+
+Branch `feat/glass-styles`, merged with `dafed62` and `90a678b` first. All measured on a clean own target dir.
+
+| Finding | Commit | Test / evidence |
+|---|---|---|
+| Break High: Liquid's full-size texture had no effect (compose read the <= 1024 px copy) | `b7810a6` | `ac_gs_1_3_styles_differ_and_liquid_composes_at_full_resolution`: Liquid forced to the half-size path vs full on a 6 px checker photo: 893 px differ by 3+ (worst 8) vs 3 px (worst 3) with the fix off; fails with `Slot::backdrop` ignoring `full` |
+| Review blocker: AC-GS-7 flaky | `1410bc8` | cause: a frame read back before the renderer settled (the whole frame once differed, max 242, 1 run in 20 on the old tree; the second frame is never the settled one: `draw_state` needs 3). `draw_state` now draws until two frames in a row agree; AC-GS-7 is byte-exact again. 20 of 20 runs of `ac_gs_5_6_7_*` pass (16.3-16.7 s each) |
+| `perf.md` mismeasured | (docs) | `measure()` rewritten (one kind at a time, still = same photo, changing = alternating photos, median, best of 3, "today" = half-size path); table redone with frame and glass ratios; agrees with the breaker's |
+| Saturate step untested | `1410bc8` | `ac_gs_4_smoked_saturates_the_frosted_backdrop`: chroma at sat 0.0 < 0.8 < 1.0 under the toolbar (`glass::force_sat`); a shader without the step gives equal chroma |
+| Settings Glass row has no goldens | `58ca4d2` | `ac_gs_1_settings_glass_row`: Daylight + Sapphire, LTR + RTL (Arabic labels), plus Midnight (Smoked selected). The dialog scrolls, so the row is rendered on its own (`view::settings::glass_section`) |
+| Renders only written, never compared | `1410bc8` | `ac_gs_renders_match_their_goldens` compares 84 crops (tolerance: a channel > 6 off, 1 pixel in 500) where `goldens_comparable()` |
+| Liquid's texture held until the next glass frame | `b7810a6` | same test: switching to Tinted with Reduce transparency (no glass drawn) leaves `content_bytes == 0`; fails with `trim` disabled. The pyramid is kept (`ensure_size` only remakes it on a resize) |
+| Menu scene: Trash row, English labels in RTL | `1410bc8` | no Trash row; Arabic labels (the app's own where it has them) in the RTL menu and player renders |
+| Daylight test accent `#60a5fa` | `1de75e0` | `material.rs` tests use `themes::DAYLIGHT.c.accent` / `SAPPHIRE` |
+| Rim dropped when glass draws nothing | `1de75e0` | `Surface::draw` draws the rim outline when `glass::draw` returns false |
+| AC-GS-6 weak (`d > 0.0`) | `1410bc8` | now >= 50 px differ by 4+ with the rim kept and 0 without. The dropdown frame (`option_list::frame`) is not covered: its style closure is private (ponytail: add a pure helper if it regresses) |
+| Settings search order / scroll | `58ca4d2` | INDEX now Motion, Reduce transparency, Glass, Density, Size (the dialog's order); `Spot::at` re-estimated (ponytail: eyeballed, not measured) |
+| `KEEP_RIM` in the shipped path | `1de75e0` | ponytail note (one relaxed load per surface per frame) |
+| `ensure_size` "freed at next glass frame" | `b7810a6` | comment rewritten: `trim` frees on the switch |
+| Owner: Midnight defaults to Smoked (new AC-GS-9) | `1781807` | `ac_gs_9_*` in core and app; goldens `shell-gs9-glass-midnight`, Midnight renders in `docs/design/glass-styles` |
+| Out of scope | | `text_sub` contrast on glass across themes, the Viewer's dimmed Trash button, the resize-storm memory growth (all older than this branch) |
+
+Open: Liquid entering costs one slow frame on lavapipe (+6 ms at 1x, +18 ms at 2x; breaker) against the "no frame hitch" line; to confirm on the RTX 3090.

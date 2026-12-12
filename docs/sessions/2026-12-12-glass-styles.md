@@ -35,3 +35,10 @@ compares against a render with the rim kept (`chrome::keep_rim_under_glass`, a t
 - Owner: labels (question 1), Liquid's cost (question 2), the listed differences in the spec.
 - The Player's own controls card and the video Player's glass menus use the same surface; they
   are covered by the same primitive but have no style-specific golden.
+
+## Review fixes (same day)
+
+Review and break fixes, owner decisions (labels closed, Midnight defaults to Smoked = AC-GS-9, Liquid's
+memory accepted only if it composes at full size): see `docs/reviews/2026-12-12-glass-styles.md`
+"Fixes". Perf redone in `docs/perf.md`. The GPU test is now five tests sharing one lock; the render
+goldens are compared, not only written.
