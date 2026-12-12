@@ -13,7 +13,7 @@ use iced::advanced::{Clipboard, Shell, Widget, overlay, renderer};
 use iced::{Element, Event, Length, Rectangle, Size, Transformation, Vector, mouse, window};
 
 use super::super::fade;
-use super::super::motion::{self, Move, Moving, Spring};
+use super::super::motion::{self, Move, Spring};
 use super::go;
 
 pub struct Follow<'a, M> {
