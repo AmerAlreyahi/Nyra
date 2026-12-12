@@ -41,6 +41,9 @@ pub struct Shift {
     /// Scale about the centre of what is drawn (`origin` is ignored): a tile or a card that is
     /// not placed by the caller (a grid item entering, a pressed button).
     pub centre: bool,
+    /// Clip the moved drawing to where the content was laid out (a screen sliding over its
+    /// pane must not bleed over the neighbours).
+    pub clip: bool,
 }
 
 impl Shift {
@@ -49,6 +52,7 @@ impl Shift {
         scale: 1.0,
         origin: Point::ORIGIN,
         centre: false,
+        clip: false,
     };
 
     /// The same, scaling about the centre of the content as it is laid out.
@@ -57,6 +61,11 @@ impl Shift {
             centre: true,
             ..self
         }
+    }
+
+    /// The same, clipped to the laid-out bounds.
+    pub fn clipped(self) -> Shift {
+        Shift { clip: true, ..self }
     }
 
     /// Moved by `offset` px.
@@ -259,21 +268,38 @@ impl<M> wrap::Hook<M> for Drawn {
             },
             false => self.shift,
         };
+        // (clipped: the children's own layers are given the pane as seen before the move, so
+        // that after it they land inside the pane; the loose drawing is in a layer of the pane)
+        let bounds = layout.bounds();
+        let seen = match shift.clip {
+            true => viewport
+                .intersection(&Rectangle {
+                    x: bounds.x - shift.offset.x,
+                    y: bounds.y - shift.offset.y,
+                    ..bounds
+                })
+                .unwrap_or(Rectangle::new(Point::ORIGIN, iced::Size::ZERO)),
+            false => *viewport,
+        };
         let draw = |r: &mut iced::Renderer| {
             content
                 .as_widget()
-                .draw(tree, r, theme, style, layout, cursor, viewport)
+                .draw(tree, r, theme, style, layout, cursor, &seen)
         };
-        match shift.is_none() {
-            true => draw(renderer),
-            false => {
-                let outer = SHIFT.get();
-                SHIFT.set(Shift {
-                    offset: outer.offset + shift.offset,
-                    ..shift
-                });
-                renderer.with_transformation(shift.transformation(), draw)
-            }
+        if shift.is_none() {
+            return draw(renderer);
+        }
+        let outer = SHIFT.get();
+        SHIFT.set(Shift {
+            offset: outer.offset + shift.offset,
+            ..shift
+        });
+        match (shift.clip, bounds.intersection(viewport)) {
+            (false, _) => renderer.with_transformation(shift.transformation(), draw),
+            (true, Some(pane)) => renderer.with_layer(pane, |r| {
+                r.with_transformation(shift.transformation(), draw)
+            }),
+            (true, None) => {}
         }
     }
 }
@@ -420,6 +446,7 @@ impl Fader {
             scale: 1.0 - (1.0 - enter.scale) * k,
             origin,
             centre: false,
+            clip: false,
         }
     }
 }
