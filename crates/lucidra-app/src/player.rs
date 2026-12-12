@@ -502,6 +502,13 @@ impl Player {
         }
     }
 
+    /// Forgets the covers that have finished fading in (a cover not listed shows in full).
+    pub fn prune_art(&mut self, now: std::time::Instant) {
+        self.art_at.retain(|_, at| {
+            lucidra_kit::motion::Shown::opening(lucidra_kit::motion::THUMB, *at).moving(now)
+        });
+    }
+
     /// Some cover is still fading in at `now` (the frame clock is wanted).
     pub fn art_moving(&self, now: std::time::Instant) -> bool {
         self.art_at.values().any(|at| {
@@ -1889,6 +1896,12 @@ pub(crate) mod tests {
         assert!(mid > 0.0 && mid < 1.0, "{mid}");
         let later = t + Duration::from_secs(2);
         assert!(!pl.art_moving(later) && pl.art_alpha("k", later) == 1.0);
+        // review (low): finished fades are forgotten, not scanned for ever
+        pl.prune_art(t);
+        assert_eq!(pl.art_at.len(), 1, "still fading: kept");
+        pl.prune_art(later);
+        assert!(pl.art_at.is_empty());
+        assert_eq!(pl.art_alpha("k", later), 1.0);
     }
 
     /// Review should-fix 9: a cover that did not decode is not asked for again.

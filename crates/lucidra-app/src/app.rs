@@ -1901,6 +1901,8 @@ impl State {
                 self.settings_pages.prune(now);
                 self.settings_find.prune(now);
                 self.indexing.prune(now);
+                self.library.prune_tree(now);
+                self.player.prune_art(now);
                 let mut tasks = Vec::new();
                 if self.viewer.gliding() {
                     tasks.push(self.update(Message::Viewer(viewer::Msg::Frame(now))));
@@ -3813,7 +3815,11 @@ mod tests {
         assert!(before > 0.0 && before < 0.9, "mid-fade: {before}");
         s.settings.appearance.language = "ar".into();
         let _ = s.update(Message::Tick(s.now + Duration::from_millis(1)));
-        assert!(strength(&s) <= before + 0.05, "{} after {before}", strength(&s));
+        assert!(
+            strength(&s) <= before + 0.05,
+            "{} after {before}",
+            strength(&s)
+        );
     }
 
     /// AC-ML-3: maximising glides the window's rim and corner radius to nothing, restoring glides
