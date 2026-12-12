@@ -20,10 +20,13 @@ pub mod gpu;
 pub mod material;
 mod snapshot;
 
+pub use material::Style;
 pub use snapshot::{SNAPSHOT_MAX, frosted, frosting, snapshot};
 
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+
+use super::themes;
 
 use iced::advanced::Widget;
 use iced::advanced::layout::{self, Layout};
@@ -34,6 +37,7 @@ use iced::widget::image::Handle;
 use iced::{Color, Element, Rectangle, mouse};
 
 use super::wrap;
+use material::Material;
 
 /// What the media stage shows behind the chrome.
 #[derive(Debug, Clone)]
@@ -95,6 +99,8 @@ pub struct Stats {
     pub snapshots: AtomicU64,
     /// The last snapshot's capture time (µs: the offscreen render and its read-back).
     pub snapshot_us: AtomicU64,
+    /// The content texture's size now (bytes): a quarter of the window, Liquid's the window's.
+    pub content_bytes: AtomicU64,
 }
 
 pub static STATS: Stats = Stats {
@@ -105,6 +111,7 @@ pub static STATS: Stats = Stats {
     draws: AtomicU64::new(0),
     snapshots: AtomicU64::new(0),
     snapshot_us: AtomicU64::new(0),
+    content_bytes: AtomicU64::new(0),
 };
 
 /// Unknown (no glass pipeline made yet), supported, not supported (`gpu::Pipeline::new`).
@@ -213,6 +220,23 @@ fn probe() {
     }
 }
 
+/// The glass look in use (`Style` as a number: Tinted, Liquid, Smoked).
+static STYLE: AtomicU8 = AtomicU8::new(0);
+
+/// Chooses the glass look (Settings › Appearance › Glass): the next frame draws it, with the
+/// same pipeline (only the material's values change).
+pub fn set_style(style: Style) {
+    STYLE.store(style as u8, Ordering::Relaxed);
+}
+
+pub fn style() -> Style {
+    match STYLE.load(Ordering::Relaxed) {
+        1 => Style::Liquid,
+        2 => Style::Smoked,
+        _ => Style::Tinted,
+    }
+}
+
 /// Turns glass on or off (Reduce transparency): off, every surface keeps its flat fill.
 pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
@@ -304,11 +328,20 @@ pub fn draw(
     let bounds = shift.map(bounds);
     let radius = radius * shift.scale;
     let epoch = EPOCH.load(Ordering::Relaxed);
+    let look = self::style();
+    let material = look.material(themes::c().accent, dark);
     // (2 px round it: the glass's darkened outer hairline sits just outside its shape)
     let room = bounds.expand(2.0);
     // iced hands a primitive to the renderer through its shader widget only: draw one, once
     let shader = iced::widget::Shader::<(), _>::new(Once(Cell::new(Some(gpu::Primitive::new(
-        epoch, bounds, radius, dark, alpha, backdrop,
+        epoch,
+        bounds,
+        radius,
+        dark,
+        alpha,
+        backdrop,
+        material,
+        look.full_res(),
     )))));
     let tree = Tree {
         tag: tree::Tag::of::<()>(),
@@ -362,6 +395,8 @@ impl<M> iced::widget::shader::Program<M> for Once {
                     turns: 0,
                     stage: Color::BLACK,
                 },
+                Material::lucidra(),
+                false,
             )
         })
     }

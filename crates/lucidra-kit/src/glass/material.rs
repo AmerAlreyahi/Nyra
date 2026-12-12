@@ -66,6 +66,12 @@ pub struct Material {
     pub adaptive: bool,
     /// Localised dimming of the backdrop, `0..=1`.
     pub dim: f32,
+    /// LUCIDRA: saturation of the frosted backdrop, applied right after the blur (CSS order:
+    /// blur, then `saturate()`); 1 leaves it, below 1 greys it.
+    pub sat: f32,
+    /// LUCIDRA: stained glass, in OKLab: lightness, a, b, strength (0 = none); the shader pulls
+    /// the face toward this colour after the tone.
+    pub tint: [f32; 4],
 }
 
 impl Material {
@@ -105,6 +111,8 @@ impl Material {
             },
             adaptive: true,
             dim: 0.0,
+            sat: 1.0,
+            tint: [0.0; 4],
         }
     }
 
@@ -142,6 +150,93 @@ impl Material {
             ..regular
         }
     }
+}
+
+/// The glass looks Settings › Appearance › Glass offers (spec `docs/specs/glass-styles.md`).
+/// Switching changes the material's values only: one pipeline serves all three.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Style {
+    /// Option 5: stained with the theme's accent.
+    #[default]
+    Tinted,
+    /// Option 1, the approved spike: `Material::lucidra()` over a full-resolution backdrop.
+    Liquid,
+    /// Option 6: near-black smoked glass with a lit rim.
+    Smoked,
+}
+
+impl Style {
+    /// The material of this style for a theme with `accent`, on a `dark` or light face.
+    pub fn material(self, accent: iced::Color, dark: bool) -> Material {
+        let base = Material::lucidra();
+        match self {
+            Style::Liquid => base,
+            Style::Tinted => {
+                let (a, b) = oklab_ab(accent);
+                let (l, strength) = if dark { (0.32, 0.38) } else { (0.92, 0.26) };
+                Material {
+                    frost: 16.0,
+                    refraction: 0.6,
+                    tint: [l, a, b, strength],
+                    ..base
+                }
+            }
+            Style::Smoked => Material {
+                frost: 14.0,
+                refraction: 0.8,
+                dispersion: 0.25,
+                splay: 0.35,
+                specular: 0.8,
+                rim: 0.3,
+                rim_shade: 0.1,
+                hairline: 0.25,
+                edge: 0.35,
+                dark_tone: Tone {
+                    lift: 0.0,
+                    luminance: 0.08,
+                    luminance_mix: 0.60,
+                    lighten: 0.0,
+                    darken_to: 0.03,
+                    darken: 0.70,
+                },
+                light_tone: Tone {
+                    lift: 0.0,
+                    luminance: 0.97,
+                    luminance_mix: 0.60,
+                    lighten: 0.70,
+                    darken_to: 0.85,
+                    darken: 0.05,
+                },
+                sat: 0.8,
+                ..base
+            },
+        }
+    }
+
+    /// The backdrop's content texture is the window's size (else a quarter of it): only the
+    /// approved spike's look keeps the edge detail the owner approved.
+    pub fn full_res(self) -> bool {
+        self == Style::Liquid
+    }
+}
+
+/// The a and b of an sRGB colour in OKLab (the shader's `oklab`, on the CPU).
+fn oklab_ab(c: iced::Color) -> (f32, f32) {
+    let lin = |v: f32| {
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let (r, g, b) = (lin(c.r), lin(c.g), lin(c.b));
+    let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+    let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+    let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+    (
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    )
 }
 
 /// System-wide appearance shared by every glass in a scene.
@@ -266,6 +361,75 @@ impl Material {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iced::Color;
+
+    const SAPPHIRE: Color = Color::from_rgb(0.2196, 0.7412, 0.9725);
+    const DAYLIGHT: Color = Color::from_rgb(0.3765, 0.6471, 0.9804);
+
+    /// AC-GS-2: Tinted is frost 16, refraction 0.6, the rest of `lucidra()`, with the tint from
+    /// the current accent: dark (L 0.32, strength 0.38), light (L 0.92, strength 0.26); another
+    /// accent re-tints.
+    #[test]
+    fn ac_gs_2_tinted_material_follows_the_accent() {
+        let dark = Style::Tinted.material(SAPPHIRE, true);
+        let light = Style::Tinted.material(DAYLIGHT, false);
+        let base = Material::lucidra();
+        for m in [dark, light] {
+            assert_eq!((m.frost, m.refraction), (16.0, 0.6));
+            assert_eq!(m.dark_tone, base.dark_tone);
+            assert_eq!(m.edge, base.edge);
+            assert_eq!(m.sat, 1.0);
+        }
+        assert_eq!((dark.tint[0], dark.tint[3]), (0.32, 0.38));
+        assert_eq!((light.tint[0], light.tint[3]), (0.92, 0.26));
+        // Sapphire #38bdf8: OKLab (0.74, -0.09, -0.12), a cyan-blue; Daylight's blue is bluer
+        assert!(
+            dark.tint[1] < -0.05 && dark.tint[2] < -0.05,
+            "{:?}",
+            dark.tint
+        );
+        assert!(light.tint[2] < dark.tint[2], "another accent, another tint");
+        let rose = Style::Tinted.material(Color::from_rgb8(0xfb, 0x71, 0x85), true);
+        assert!(
+            rose.tint[1] > 0.1,
+            "a warm accent leans red: {:?}",
+            rose.tint
+        );
+        // (a grey accent has no a/b: the tint only greys)
+        let grey = Style::Tinted.material(Color::from_rgb(0.5, 0.5, 0.5), true);
+        assert!(grey.tint[1].abs() < 0.01 && grey.tint[2].abs() < 0.01);
+    }
+
+    /// AC-GS-3: Liquid is `lucidra()` unchanged, on a full-resolution backdrop; the others are not.
+    #[test]
+    fn ac_gs_3_liquid_is_the_approved_material_at_full_resolution() {
+        assert_eq!(Style::Liquid.material(SAPPHIRE, true), Material::lucidra());
+        assert!(Style::Liquid.full_res());
+        assert!(!Style::Tinted.full_res() && !Style::Smoked.full_res());
+    }
+
+    /// AC-GS-4: Smoked's values, with the saturation knob below 1.
+    #[test]
+    fn ac_gs_4_smoked_material() {
+        let m = Style::Smoked.material(SAPPHIRE, true);
+        assert_eq!((m.frost, m.refraction, m.dispersion), (14.0, 0.8, 0.25));
+        assert_eq!(
+            (m.splay, m.specular, m.rim, m.rim_shade),
+            (0.35, 0.8, 0.3, 0.1)
+        );
+        assert_eq!((m.hairline, m.edge, m.sat), (0.25, 0.35, 0.8));
+        assert_eq!(
+            [
+                m.dark_tone.luminance,
+                m.dark_tone.luminance_mix,
+                m.dark_tone.darken_to
+            ],
+            [0.08, 0.60, 0.03]
+        );
+        assert_eq!(m.dark_tone.darken, 0.70);
+        assert_eq!(m.light_tone.lighten, 0.70);
+        assert_eq!(m.tint[3], 0.0, "no stain");
+    }
 
     /// AC-CHROME-3: the approved material — frost 13 pt, no drop shadow, a dark face that does
     /// not flip over bright media — and the default transparency leaves it as tuned.

@@ -9,7 +9,8 @@
 //! [`Pipeline`].
 //!
 //! Per frame, at most:
-//! 1. **compose** — what lies behind the glass, drawn again at **half resolution** into the
+//! 1. **compose** — what lies behind the glass, drawn again at **half resolution** (Liquid: the
+//!    window's own) into the
 //!    glass's own content texture (iced's frame cannot be sampled): the stage colour and the media
 //!    (the photo's small backdrop copy, or the video frame) — **only inside the regions the glass
 //!    samples** (each surface plus its reach);
@@ -82,6 +83,10 @@ pub struct Primitive {
     /// Its opacity (a `fade` scope: the glass's coverage, liquid-rust's "presence").
     alpha: f32,
     backdrop: Backdrop,
+    /// Its look (`Style::material` for the theme being drawn) and whether the backdrop is
+    /// composed at the window's full resolution (`Style::full_res`).
+    material: Material,
+    full_res: bool,
     /// Its instance in this frame's buffers (written in `prepare`).
     index: AtomicU32,
 }
@@ -94,6 +99,8 @@ impl Primitive {
         dark: bool,
         alpha: f32,
         backdrop: Backdrop,
+        material: Material,
+        full_res: bool,
     ) -> Self {
         Primitive {
             epoch,
@@ -102,6 +109,8 @@ impl Primitive {
             dark,
             alpha,
             backdrop,
+            material,
+            full_res,
             index: AtomicU32::new(u32::MAX),
         }
     }
@@ -165,7 +174,7 @@ const COMPOSE_BYTES: u64 = 48;
 /// Surfaces a frame holds before the buffers grow (the Viewer draws 6–8).
 const FIRST_CAPACITY: usize = 32;
 
-/// The GPU form of a resolved material (liquid-rust `material_gpu`, presence 1, press 0, no tint).
+/// The GPU form of a resolved material (liquid-rust `material_gpu`, presence 1, press 0).
 fn material_gpu(out: &mut Vec<u8>, resolved: &Resolved, s: f32) {
     let m = resolved.material;
     let tone_a = |t: Tone| [t.lift, t.luminance, t.luminance_mix, t.lighten];
@@ -187,14 +196,14 @@ fn material_gpu(out: &mut Vec<u8>, resolved: &Resolved, s: f32) {
             m.shadow.offset_y * s,
             m.shadow.blur * 0.5 * s,
             m.shadow.opacity,
-            0.0,
+            m.sat,
         ],
     );
     push4(out, tone_a(m.light_tone));
     push4(out, tone_b(m.light_tone));
     push4(out, tone_a(m.dark_tone));
     push4(out, tone_b(m.dark_tone));
-    push4(out, [0.0; 4]);
+    push4(out, m.tint);
 }
 
 pub const PYRAMID_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -465,6 +474,8 @@ pub struct Pipeline {
     capacity: usize,
     /// Target size (px) the textures below are made for.
     screen: (u32, u32),
+    /// The content texture is `screen` itself (Liquid), not half of it.
+    full_res: bool,
     content: Option<(wgpu::Texture, wgpu::TextureView)>,
     pyramid: Option<Pyramid>,
     /// The photo's backdrop copy on the GPU, by its handle's id.
@@ -588,6 +599,7 @@ impl Pipeline {
             ),
             capacity: FIRST_CAPACITY,
             screen: (0, 0),
+            full_res: false,
             content: None,
             pyramid: None,
             image: None,
@@ -620,12 +632,14 @@ impl Pipeline {
         self.supported
     }
 
-    /// Textures for a `size` px target (on a resize: every cached region goes).
-    fn ensure_size(&mut self, device: &wgpu::Device, size: (u32, u32)) {
-        if self.screen == size && self.content.is_some() {
+    /// Textures for a `size` px target (on a resize or a change of `full_res`: every cached
+    /// region goes, and the old content texture is freed: Liquid's full-size one lives only
+    /// while Liquid is chosen).
+    fn ensure_size(&mut self, device: &wgpu::Device, size: (u32, u32), full_res: bool) {
+        if self.screen == size && self.full_res == full_res && self.content.is_some() {
             return;
         }
-        let (w, h) = half(size);
+        let (w, h) = if full_res { size } else { half(size) };
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("glass content"),
             size: wgpu::Extent3d {
@@ -642,9 +656,13 @@ impl Pipeline {
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         self.first_bind = Some(sampled(device, &self.down_first, &self.sampler, &view));
+        STATS
+            .content_bytes
+            .store(u64::from(w) * u64::from(h) * 4, Ordering::Relaxed);
         self.content = Some((texture, view));
         self.pyramid = Some(Pyramid::new(device, &self.down, &self.sampler, size));
         self.screen = size;
+        self.full_res = full_res;
         self.composed = None;
         self.valid.clear();
         self.glass_bind = None;
@@ -899,11 +917,18 @@ impl Pipeline {
             });
             pass.set_pipeline(&self.compose);
             pass.set_bind_group(0, compose, &[]);
-            let size = half(self.screen);
-            // (level 0 reads the content 2 texels past its own margin)
-            let margin = 2.0 * pyramid.margins().first().copied().unwrap_or(2.0) + 2.0;
+            // (the content texture is `k` of the target: a half-size one, or Liquid's full-size)
+            let k = if self.full_res { 1.0 } else { 0.5 };
+            let size = if self.full_res {
+                self.screen
+            } else {
+                half(self.screen)
+            };
+            // (level 0 reads the content 2 texels past its own margin; the margin is the same
+            // in target px whatever the content's size)
+            let margin = (2.0 * pyramid.margins().first().copied().unwrap_or(2.0) + 2.0) * 2.0 * k;
             for r in regions {
-                if scissor(&mut pass, expand(scale_bounds(*r, 0.5), margin), size) {
+                if scissor(&mut pass, expand(scale_bounds(*r, k), margin), size) {
                     pass.draw(0..3, 0..1);
                 }
             }
@@ -974,7 +999,7 @@ impl shader::Primitive for Primitive {
             p.frame.pending.clear();
             p.frame.changed = false;
             p.frame.dark = self.dark;
-            p.ensure_size(device, size);
+            p.ensure_size(device, size, self.full_res);
             p.frame.ok = p.begin(device, queue, &self.backdrop, s);
         }
         if !p.frame.ok {
@@ -991,7 +1016,7 @@ impl shader::Primitive for Primitive {
             dark: p.frame.dark,
             ..Appearance::LUCIDRA
         };
-        let resolved = Material::lucidra().resolve(budget * 2.0, &appearance);
+        let resolved = self.material.resolve(budget * 2.0, &appearance);
         let m = resolved.material;
         let depth = (m.depth * s).min(budget * s).max(1.0);
         let radius = self.radius.min(budget).max(0.0);
