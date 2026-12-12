@@ -18,6 +18,10 @@ a distance (`crates/lucidra-app/tests/motion_guard.rs` fails on it). The owner t
    limit is 6 %) and settle by the token's length. A spring is retargeted from its **position and
    velocity**: reversing it halfway never jumps.
 3. **Exits are shorter and never overshoot** (critically damped, opacity only for floating things).
+   A close that begins during an opening keeps its speed, so the value may still rise a little
+   (up to 1.1) before it turns back: that is the spring carrying on, not a bug. A spring's last
+   fifth of its length takes the remaining error to nothing (a smoothstep), so it ends without a
+   pop even over 1000 px.
 4. **Input is never delayed.** A key, a click, a seek or a next-photo takes effect at once; the motion
    follows it, and a held key skips it.
 5. **Reduced motion = instant.** The OS setting or Settings > Appearance > Reduce motion makes every move
@@ -84,20 +88,20 @@ One state field and one wrapper call per component; `Moving` lists it for the cl
 | Widget | State | Wrapper |
 |---|---|---|
 | `Appear<T>` | `Appear<T>` (keeps the leaving copy of `T`) | `appear.view(\|t\| element)` |
-| `Switch<K>` | `Switch<K>` (key, direction) | `switch.view(\|k\| element)` |
+| `Switch<K>` | `Switch<K>` (key, direction, the contents leaving) | `switch.view(\|k\| element)`: a `Fill` stack, clipped to its pane, whose tree never changes shape |
 | `Expand` | `Expand` (animated length) | `expand.view(content)` / `expand.length()` |
 | `Morph` | `Morph` (rect to rect) | `morph.rect()` and `morph.view(content)` |
 | `Glide<N>` | `Glide<N>` (N values, each a spring) | `glide.get(i)` |
 | `Crossfade<T>` | `Crossfade<T>` (old and new) | `crossfade.view(\|t\| element)` |
 | `Stagger` | `Stagger` (start time) | `stagger.view(i, element)` |
-| `Lift`, `Press` | none: hover and press are read from the pointer | `Reactive` wraps any element |
+| `Lift`, `Press` | none: hover and press are read from the pointer | `Reactive` wraps any element (`lift`, `button`, `press`) |
 
 ## 5. Checks
 
 - `motion::tests`: the numbers of this table, overshoot <= 6 %, settled exactly by the token's length,
   retarget keeps position and velocity, an exit never crosses its target, instant under reduced motion.
-- `lucidra-app/tests/motion_guard.rs`: no raw duration, curve, frame-progress call, token arithmetic or
-  visual lerp outside `motion.rs` and `anim/` (non-UI timers in `motion_guard_allow.txt`, each with a reason).
+- `lucidra-app/tests/motion_guard.rs`: no raw duration, curve, hand-computed progress, token arithmetic,
+  visual lerp (any factor, or `a*(1-t)+b*t`), frame subscription or millisecond literal outside `motion.rs` and `anim/` (non-UI timers in `motion_guard_allow.txt`, each with a reason).
 - Idle: `App::animating()` is false at rest (no frame subscription); asserted after every scenario.
 - Motion gallery: `cargo test -p lucidra-kit --features testing motion_gallery` renders every widget at
   start / middle / end in Daylight and Sapphire, LTR and RTL
