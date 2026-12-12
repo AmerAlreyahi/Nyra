@@ -6,6 +6,7 @@
 //! opening tiles, the indexing line, the extension lists). The catalog is a real one: rows written
 //! through `lucidra_library::db` and loaded by `catalog::load`, as the app gets it.
 //! `LUCIDRA_UPDATE_GOLDEN=1` writes the goldens anew (then look at every one).
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -198,12 +199,20 @@ fn state(theme: ThemeId, dir: Direction) -> State {
 
 /// The state with the mock library shown: thumbnails for every photo, root states, today.
 fn with_library(s: &mut State) {
+    with_library_without(s, &HashSet::new());
+}
+
+/// [`with_library`], but the photos in `skip` have no thumbnail yet (they arrive later).
+fn with_library_without(s: &mut State, skip: &HashSet<lucidra_library::ident::Id>) {
     let cat = mock_catalog(true);
     let lib = &mut s.library;
     lib.show(cat);
     lib.today = today();
     let cat = lib.catalog.clone().unwrap();
     for it in cat.items.iter() {
+        if it.kind == Kind::Image && skip.contains(&it.id) {
+            continue;
+        }
         if it.kind == Kind::Image {
             // (seeded by the file's name: the same picture whatever order the catalog loads in)
             let seed = it
@@ -1486,4 +1495,114 @@ fn bug_grid_draws_its_tiles_again_after_a_tiny_window_grows() {
         }
     }
     assert!(failed.is_empty(), "{failed:#?}");
+}
+
+// ---- the six soft animations (docs/specs/motion-rest.md): first and last frames ----
+
+/// The `?` sheet opened at `t0` on the GPU path and drawn `ms` into its fade.
+fn dialog_at(s: &mut State, ms: u64) {
+    use lucidra_app::fades::Targets;
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::glass::assume_hardware();
+    let t0 = std::time::Instant::now();
+    let before = Targets::of(s);
+    s.modal = Modal::Shortcuts;
+    let now = Targets::of(s);
+    s.fades.follow(before, now, None, t0);
+    s.fades.tick(t0 + std::time::Duration::from_millis(ms));
+}
+
+/// AC-MR-1: the shortcut sheet's first frame (16 ms: nearly clear, dim and card still faint, the
+/// card a touch smaller) and its last (180 ms: exactly the plain dialog), in both themes and
+/// directions.
+#[test]
+fn ac_mr_1_dialog_first_and_last_frame() {
+    lucidra_kit::motion::set_reduced(false);
+    check("motion-dialog-first", |s| {
+        with_library(s);
+        dialog_at(s, 16);
+        assert!(s.fades.moving(), "the first frame is mid-fade");
+    });
+    check("motion-dialog-last", |s| {
+        with_library(s);
+        dialog_at(s, 180);
+        assert!(!s.fades.moving(), "the last frame has settled");
+    });
+}
+
+/// AC-MR-7: with reduced motion the first frame is the last (the dialog is just there).
+#[test]
+fn ac_mr_7_reduced_motion_dialog_first_frame_is_the_last() {
+    if !testing::goldens_comparable() {
+        return;
+    }
+    lucidra_kit::motion::set_reduced(true);
+    let draw = |ms| {
+        let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+        with_library(&mut s);
+        dialog_at(&mut s, ms);
+        assert!(!s.fades.moving());
+        testing::render_rgba(
+            || lucidra_app::view::view(&s),
+            SIZE,
+            1.0,
+            ThemeId::Sapphire,
+            Direction::Ltr,
+        )
+        .2
+    };
+    let (first, last) = (draw(0), draw(180));
+    lucidra_kit::motion::set_reduced(false);
+    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+    assert!(first == last, "reduced motion: the first frame is the last");
+}
+
+/// The first photos of the Timeline have no thumbnail until they arrive (made just now, written
+/// to the cache) and are `ms` into their fade.
+fn arriving(s: &mut State, ms: u64) {
+    use lucidra_app::library::Inbox;
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::glass::assume_hardware();
+    let mut probe = state(ThemeId::Sapphire, Direction::Ltr);
+    with_library(&mut probe);
+    let cat = probe.library.catalog.clone().unwrap();
+    let first: Vec<_> = (probe.library.order.iter().take(7))
+        .map(|&i| cat.items[i as usize].clone())
+        .filter(|it| it.kind == Kind::Image)
+        .collect();
+    let skip = first.iter().map(|it| it.id).collect();
+    with_library_without(s, &skip);
+    for it in &first {
+        let (w, h) = (320, (320.0 / it.aspect()).round() as u32);
+        let pixels = mock::rgba(Scene::pick(3), w, h, 3);
+        let px = lucidra_media::image::Rgba {
+            width: w,
+            height: h,
+            pixels,
+        };
+        let _ = s.update(Message::Library(Msg::In(Inbox::Thumb(
+            it.id,
+            Some(std::sync::Arc::new(px)),
+            true,
+            900,
+        ))));
+    }
+    let t0 = std::time::Instant::now();
+    s.library.retime_fades(t0);
+    s.library.tick(t0 + std::time::Duration::from_millis(ms));
+}
+
+/// AC-MR-6: thumbnails arriving on the Timeline: the first frame (16 ms: the plain tiles with the
+/// pictures just coming up) and the last (120 ms: the pictures).
+#[test]
+fn ac_mr_6_thumbnail_first_and_last_frame() {
+    lucidra_kit::motion::set_reduced(false);
+    check("motion-thumb-first", |s| {
+        arriving(s, 16);
+        assert!(s.library.fading(), "the first frame is mid-fade");
+    });
+    check("motion-thumb-last", |s| {
+        arriving(s, 120);
+        assert!(!s.library.fading(), "the last frame has settled");
+    });
 }
