@@ -301,6 +301,8 @@ pub struct State {
     pub fades: crate::fades::Fades,
     /// This process serves the single-instance endpoint (ADR 0015).
     serving: bool,
+    /// The endpoint, to stop answering when the window closes (break B10).
+    primary: Option<std::sync::Arc<lucidra_platform::instance::Primary>>,
 }
 
 impl State {
@@ -335,6 +337,7 @@ impl State {
             ctx: None,
             ctx_failed: None,
             serving: false,
+            primary: None,
             fades: crate::fades::Fades::new(
                 crate::fades::Targets {
                     viewer: (false, false),
@@ -366,6 +369,7 @@ impl State {
         // queue)
         if let Some(primary) = &options.instance {
             state.serving = crate::instance::serve(primary);
+            state.primary = Some(primary.clone());
         }
         state.saver = start.file.map(|path| {
             Saver::spawn(
@@ -1582,6 +1586,10 @@ impl State {
 
     /// Saves what is pending (at most a second), then closes the window and exits.
     fn close(&mut self, id: window::Id) -> Task<Message> {
+        // first: a launch from here on is not told "OK" and lost (it starts on its own)
+        if let Some(primary) = &self.primary {
+            primary.stop();
+        }
         // where the queue and the film are, then everything pending, saved
         self.player.remember(&mut self.settings.player);
         self.video.remember(&mut self.settings);

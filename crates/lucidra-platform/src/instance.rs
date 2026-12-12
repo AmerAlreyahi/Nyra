@@ -22,7 +22,8 @@
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 /// The message's first bytes (its version: a newer format gets a new magic).
@@ -33,9 +34,16 @@ pub const ACK: &[u8; 2] = b"OK";
 pub const MAX_PATHS: usize = 4096;
 /// Bytes per path (Windows: UTF-16 bytes).
 pub const MAX_PATH_BYTES: usize = 64 * 1024;
-/// How long the running instance waits for a connected sender's message.
-#[cfg(unix)]
-const READ_TIMEOUT: Duration = Duration::from_secs(2);
+/// Bytes per message in all (a sender's whole batch; the sender leaves out what does not fit).
+pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
+/// The sender's last byte: "I am still here, open these" (see [`forward`]).
+pub const COMMIT: u8 = b'C';
+/// How long the running instance gives one sender for the whole exchange (message, answer,
+/// commit; not per read). Below the launch's own wait (the app asserts it), so an idle peer
+/// never makes a launch that is still waiting give up.
+pub const SERVE_DEADLINE: Duration = Duration::from_millis(500);
+/// Senders served at once (each on a thread of its own, so a slow one holds no one up).
+const MAX_SENDERS: usize = 8;
 
 /// A path a launch was given, and whether it named a folder (the launching process stats it).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +126,7 @@ pub enum Claim {
 /// The running instance's side: the lock (held while it lives) and the listening endpoint.
 pub struct Primary {
     _lock: File,
+    closing: Arc<AtomicBool>,
     #[cfg(unix)]
     listener: std::os::unix::net::UnixListener,
     #[cfg(unix)]
@@ -126,6 +135,23 @@ pub struct Primary {
     first: std::sync::Mutex<Option<std::os::windows::io::OwnedHandle>>,
     #[cfg(windows)]
     pipe: String,
+}
+
+impl Primary {
+    /// The window is closing: from now on no sender is answered and nothing more is delivered
+    /// (a launch in that window starts on its own instead of being told `OK` and lost, break
+    /// B10). The lock and the endpoint go when the process ends.
+    pub fn stop(&self) {
+        self.closing.store(true, Ordering::Release);
+    }
+
+    fn shared(&self, deliver: impl FnMut(Vec<Item>) + Send + 'static) -> Arc<Shared> {
+        Arc::new(Shared {
+            closing: self.closing.clone(),
+            senders: AtomicUsize::new(0),
+            deliver: Mutex::new(Box::new(deliver)),
+        })
+    }
 }
 
 impl std::fmt::Debug for Primary {
@@ -172,47 +198,97 @@ fn open_lock(path: &Path) -> io::Result<File> {
 }
 
 /// Sends `items` to the running instance and waits for its `OK` (in a helper thread: a stuck
-/// instance never holds this process past `timeout`; the thread ends with the process).
+/// instance never holds this process past `timeout`; the thread ends with the process). The
+/// instance opens the paths only when it gets the last [`COMMIT`] byte, which this process
+/// sends only while it still waits: a launch that gave up (and starts on its own) is never also
+/// opened by the running one (break B3, the double open).
 fn forward(at: &Endpoint, items: &[Item], timeout: Duration) -> io::Result<()> {
+    #[derive(PartialEq)]
+    enum Gate {
+        Waiting,
+        Committed,
+        GaveUp,
+    }
     let message = encode(items);
     let (to, from) = mpsc::channel();
+    let gate = Arc::new(Mutex::new(Gate::Waiting));
     let at = at.clone();
     let deadline = Instant::now() + timeout;
+    let theirs = gate.clone();
     std::thread::Builder::new()
         .name("lucidra-forward".into())
         .spawn(move || {
-            let _ = to.send(send(&at, &message, deadline));
+            let commit = || {
+                let mut g = theirs.lock().unwrap_or_else(|e| e.into_inner());
+                match *g {
+                    Gate::GaveUp => false,
+                    _ => {
+                        *g = Gate::Committed;
+                        true
+                    }
+                }
+            };
+            let _ = to.send(send(&at, &message, deadline, &commit));
         })?;
     match from.recv_timeout(timeout) {
         Ok(r) => r,
-        Err(_) => Err(io::Error::new(
-            io::ErrorKind::TimedOut,
-            "the running Lucidra did not answer",
-        )),
+        Err(_) => {
+            // (the commit byte is already on its way: the running one will open the paths)
+            let mut g = gate.lock().unwrap_or_else(|e| e.into_inner());
+            match *g {
+                Gate::Committed => Ok(()),
+                _ => {
+                    *g = Gate::GaveUp;
+                    Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "the running Lucidra did not answer",
+                    ))
+                }
+            }
+        }
     }
 }
 
-/// The message for `items` (the sender caps them at [`MAX_PATHS`]; a path over
-/// [`MAX_PATH_BYTES`] is left out).
+/// The sender's side of one connection: the message, the `OK`, then (if `commit` still says so)
+/// the commit byte.
+fn send_on(
+    conn: &mut (impl Read + Write),
+    message: &[u8],
+    commit: &dyn Fn() -> bool,
+) -> io::Result<()> {
+    conn.write_all(message)?;
+    conn.flush()?;
+    read_ack(conn)?;
+    if !commit() {
+        return Err(io::Error::new(io::ErrorKind::TimedOut, "gave up"));
+    }
+    conn.write_all(&[COMMIT])?;
+    conn.flush()
+}
+
+/// The message for `items` (the sender caps them at [`MAX_PATHS`] and [`MAX_MESSAGE_BYTES`]; a
+/// path over [`MAX_PATH_BYTES`] is left out).
 pub fn encode(items: &[Item]) -> Vec<u8> {
     let mut out = MAGIC.to_vec();
-    let kept: Vec<(Vec<u8>, bool)> = items
-        .iter()
-        .map(|i| (path_bytes(&i.path), i.folder))
-        .filter(|(b, _)| b.len() <= MAX_PATH_BYTES)
-        .take(MAX_PATHS)
-        .collect();
-    out.extend_from_slice(&(kept.len() as u32).to_le_bytes());
-    for (b, folder) in kept {
-        out.push(u8::from(folder));
+    out.extend_from_slice(&[0; 4]);
+    let mut n = 0u32;
+    for item in items.iter().take(MAX_PATHS) {
+        let b = path_bytes(&item.path);
+        if b.len() > MAX_PATH_BYTES || out.len() + 5 + b.len() > MAX_MESSAGE_BYTES {
+            continue;
+        }
+        out.push(u8::from(item.folder));
         out.extend_from_slice(&(b.len() as u32).to_le_bytes());
         out.extend_from_slice(&b);
+        n += 1;
     }
+    out[MAGIC.len()..MAGIC.len() + 4].copy_from_slice(&n.to_le_bytes());
     out
 }
 
 /// Reads one message from `r` (bounded: a count or a length over the caps, a wrong magic, a
-/// path that is not the platform's encoding or a short read is an error, never a panic).
+/// flag other than 0 or 1, a path that is empty, relative, holds a NUL or is not the platform's
+/// encoding, or a short read is an error, never a panic).
 pub fn decode(r: &mut impl Read) -> io::Result<Vec<Item>> {
     let bad = |why: &str| io::Error::new(io::ErrorKind::InvalidData, why.to_string());
     let mut magic = [0u8; 8];
@@ -225,22 +301,46 @@ pub fn decode(r: &mut impl Read) -> io::Result<Vec<Item>> {
         return Err(bad("too many paths"));
     }
     let mut out = Vec::with_capacity(n);
+    let mut total = magic.len() + 4;
     for _ in 0..n {
         let mut flag = [0u8; 1];
         r.read_exact(&mut flag)?;
         let len = read_u32(r)? as usize;
-        if len > MAX_PATH_BYTES {
-            return Err(bad("path too long"));
+        total += 5 + len;
+        if len > MAX_PATH_BYTES || total > MAX_MESSAGE_BYTES {
+            return Err(bad("path or message too long"));
+        }
+        if flag[0] > 1 {
+            return Err(bad("not a folder flag"));
         }
         let mut b = vec![0u8; len];
         r.read_exact(&mut b)?;
-        let path = path_from(b).ok_or_else(|| bad("not a path"))?;
+        let path = path_from(b)
+            .filter(|p| usable(p))
+            .ok_or_else(|| bad("not a path"))?;
         out.push(Item {
             path,
             folder: flag[0] == 1,
         });
     }
     Ok(out)
+}
+
+/// A path worth opening: absolute (senders make them so), no NUL.
+fn usable(p: &Path) -> bool {
+    !p.as_os_str().is_empty() && p.is_absolute() && !has_nul(p)
+}
+
+#[cfg(unix)]
+fn has_nul(p: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    p.as_os_str().as_bytes().contains(&0)
+}
+
+#[cfg(windows)]
+fn has_nul(p: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    p.as_os_str().encode_wide().any(|c| c == 0)
 }
 
 fn read_u32(r: &mut impl Read) -> io::Result<u32> {
@@ -285,15 +385,97 @@ fn path_from(b: Vec<u8>) -> Option<PathBuf> {
     Some(PathBuf::from(std::ffi::OsString::from_wide(&wide)))
 }
 
-/// Serves one connection: reads the message, hands it on, answers `OK`.
-fn serve_one(
-    conn: &mut (impl Read + Write),
-    deliver: &mut impl FnMut(Vec<Item>),
-) -> io::Result<()> {
+/// What the serving threads share.
+struct Shared {
+    /// Set when the window closes: nothing more is answered (break B10).
+    closing: Arc<AtomicBool>,
+    senders: AtomicUsize,
+    deliver: Mutex<Box<dyn FnMut(Vec<Item>) + Send>>,
+}
+
+/// A connection that can be given a time limit (the rest of the exchange's budget).
+trait Limit {
+    fn limit(&self, left: Duration) -> io::Result<()>;
+}
+
+/// `S` with one deadline for everything read from or written to it (not per read: a sender that
+/// sends a byte at a time is cut off at [`SERVE_DEADLINE`] all the same).
+struct Deadline<S> {
+    s: S,
+    end: Instant,
+}
+
+impl<S: Limit> Deadline<S> {
+    fn left(&self) -> io::Result<()> {
+        match self.end.checked_duration_since(Instant::now()) {
+            Some(left) if !left.is_zero() => self.s.limit(left),
+            _ => Err(io::ErrorKind::TimedOut.into()),
+        }
+    }
+}
+
+impl<S: Limit + Read> Read for Deadline<S> {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        self.left()?;
+        self.s.read(b)
+    }
+}
+
+impl<S: Limit + Write> Write for Deadline<S> {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        self.left()?;
+        self.s.write(b)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.s.flush()
+    }
+}
+
+/// Serves `conn` on a thread of its own, at most [`MAX_SENDERS`] at once (more are dropped
+/// unanswered: their launch starts on its own), none once the window is closing.
+fn handle<S: Limit + Read + Write + Send + 'static>(shared: &Arc<Shared>, conn: S) {
+    if shared.closing.load(Ordering::Acquire) {
+        return;
+    }
+    if shared.senders.fetch_add(1, Ordering::AcqRel) >= MAX_SENDERS {
+        shared.senders.fetch_sub(1, Ordering::AcqRel);
+        return;
+    }
+    let shared = shared.clone();
+    let counted = shared.clone();
+    let spawned = std::thread::Builder::new()
+        .name("lucidra-sender".into())
+        .spawn(move || {
+            let mut conn = Deadline {
+                s: conn,
+                end: Instant::now() + SERVE_DEADLINE,
+            };
+            let _ = serve_one(&mut conn, &shared);
+            shared.senders.fetch_sub(1, Ordering::AcqRel);
+        });
+    if spawned.is_err() {
+        counted.senders.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Serves one connection: reads the message, answers `OK`, waits for the sender's commit byte,
+/// then (only if the window is not closing) hands the paths on.
+fn serve_one(conn: &mut (impl Read + Write), shared: &Shared) -> io::Result<()> {
+    let closing = || shared.closing.load(Ordering::Acquire);
     let items = decode(conn)?;
-    deliver(items);
+    if closing() {
+        return Ok(());
+    }
     conn.write_all(ACK)?;
-    conn.flush()
+    conn.flush()?;
+    let mut commit = [0u8; 1];
+    conn.read_exact(&mut commit)?;
+    if commit[0] != COMMIT || closing() {
+        return Ok(());
+    }
+    let mut deliver = shared.deliver.lock().unwrap_or_else(|e| e.into_inner());
+    (*deliver)(items);
+    Ok(())
 }
 
 /// Reads the running instance's answer.
@@ -308,13 +490,13 @@ fn read_ack(conn: &mut impl Read) -> io::Result<()> {
 
 #[cfg(unix)]
 mod os {
-    use std::io::{self, Write};
+    use std::io;
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::Path;
     use std::time::Instant;
 
-    use super::{Endpoint, File, Item, Primary};
+    use super::{Arc, Endpoint, File, Item, Primary};
 
     /// The instance folder must be a real folder (not a link) of this user, and is `0700` whether
     /// or not it existed (`DirBuilder::mode` only applies to a folder it makes).
@@ -353,12 +535,25 @@ mod os {
         std::fs::set_permissions(&at.socket, std::fs::Permissions::from_mode(0o600))?;
         Ok(Primary {
             _lock: lock,
+            closing: Arc::default(),
             listener,
             socket: at.socket.clone(),
         })
     }
 
-    pub(super) fn send(at: &Endpoint, message: &[u8], deadline: Instant) -> io::Result<()> {
+    impl super::Limit for UnixStream {
+        fn limit(&self, left: std::time::Duration) -> io::Result<()> {
+            self.set_read_timeout(Some(left))?;
+            self.set_write_timeout(Some(left))
+        }
+    }
+
+    pub(super) fn send(
+        at: &Endpoint,
+        message: &[u8],
+        deadline: Instant,
+        commit: &dyn Fn() -> bool,
+    ) -> io::Result<()> {
         // the running instance may hold the lock and not be listening yet (it started a moment
         // ago): try again until the deadline
         let mut conn = loop {
@@ -374,25 +569,23 @@ mod os {
         let left = left.max(std::time::Duration::from_millis(1));
         conn.set_write_timeout(Some(left))?;
         conn.set_read_timeout(Some(left))?;
-        conn.write_all(message)?;
-        conn.flush()?;
-        super::read_ack(&mut conn)
+        super::send_on(&mut conn, message, commit)
     }
 
     impl Primary {
-        /// Serves the endpoint on a thread of its own until the process ends: each message's
-        /// paths go to `deliver` (from that thread), then the sender gets its `OK`. One sender at
-        /// a time, each given [`super::READ_TIMEOUT`] to send.
-        pub fn serve(&self, mut deliver: impl FnMut(Vec<Item>) + Send + 'static) -> io::Result<()> {
+        /// Serves the endpoint on a thread of its own until the process ends: it accepts and
+        /// hands each sender to a thread of its own ([`super::handle`]); each message's paths go
+        /// to `deliver` (from there) once the sender commits, after its `OK`. Each sender gets
+        /// [`super::SERVE_DEADLINE`] for all of it.
+        pub fn serve(&self, deliver: impl FnMut(Vec<Item>) + Send + 'static) -> io::Result<()> {
             let listener = self.listener.try_clone()?;
+            let shared = self.shared(deliver);
             std::thread::Builder::new()
                 .name("lucidra-instance".into())
                 .spawn(move || {
                     for conn in listener.incoming() {
-                        let Ok(mut conn) = conn else { continue };
-                        let _ = conn.set_read_timeout(Some(super::READ_TIMEOUT));
-                        let _ = conn.set_write_timeout(Some(super::READ_TIMEOUT));
-                        let _ = super::serve_one(&mut conn, &mut deliver);
+                        let Ok(conn) = conn else { continue };
+                        super::handle(&shared, conn);
                     }
                 })?;
             Ok(())
@@ -409,8 +602,9 @@ mod os {
 
 #[cfg(windows)]
 mod os {
-    use std::io::{self, Write};
-    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use std::io;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::time::Instant;
 
     use windows_sys::Win32::Foundation::{
@@ -425,17 +619,19 @@ mod os {
         TokenUser,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX,
+        FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION,
     };
     use windows_sys::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
         PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES,
         PIPE_WAIT,
     };
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
-    use super::{Endpoint, File, Item, Primary};
+    use super::{Arc, Endpoint, File, Item, Primary};
 
     const ERROR_PIPE_BUSY: i32 = 231;
 
@@ -443,21 +639,19 @@ mod os {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    /// This user's SID as text (`S-1-5-21-…`).
-    fn user_sid() -> io::Result<String> {
-        // SAFETY: a token handle we open and close; a buffer sized by the first call; the SID
-        // string is freed with LocalFree.
+    /// The user of `token` as a SID string (`S-1-5-21-…`).
+    ///
+    /// # Safety
+    /// `token` is an open token handle with `TOKEN_QUERY`.
+    unsafe fn token_sid(token: HANDLE) -> io::Result<String> {
+        // SAFETY: the buffer is sized by the first call and is `u64`s, so a `TOKEN_USER` (whose
+        // alignment is a pointer's) can be read from it in place; the SID string is freed with
+        // LocalFree.
         unsafe {
-            let mut token: HANDLE = 0;
-            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
-                return Err(io::Error::last_os_error());
-            }
             let mut len = 0u32;
             GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &mut len);
-            let mut buf = vec![0u8; len as usize];
-            let ok = GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), len, &mut len);
-            CloseHandle(token);
-            if ok == 0 {
+            let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+            if GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), len, &mut len) == 0 {
                 return Err(io::Error::last_os_error());
             }
             let user = &*(buf.as_ptr() as *const TOKEN_USER);
@@ -472,8 +666,28 @@ mod os {
         }
     }
 
+    /// The SID of the user running process `process` (an open handle with query rights).
+    fn process_sid(process: HANDLE) -> io::Result<String> {
+        // SAFETY: a token handle we open and close.
+        unsafe {
+            let mut token: HANDLE = 0;
+            if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let sid = token_sid(token);
+            CloseHandle(token);
+            sid
+        }
+    }
+
+    /// This user's SID as text.
+    fn user_sid() -> io::Result<String> {
+        // SAFETY: the pseudo handle of this process needs no closing.
+        process_sid(unsafe { GetCurrentProcess() })
+    }
+
     /// A pipe instance only this user (and SYSTEM) can open, never from another machine.
-    fn instance(name: &str, first: bool) -> io::Result<OwnedHandle> {
+    pub(super) fn instance(name: &str, first: bool) -> io::Result<OwnedHandle> {
         let sddl = wide(&format!("D:P(A;;GA;;;{})(A;;GA;;;SY)", user_sid()?));
         let name = wide(name);
         // SAFETY: the descriptor is made by the OS, used for the one call and freed; the name is
@@ -523,17 +737,62 @@ mod os {
         let first = instance(&at.pipe, true)?;
         Ok(Primary {
             _lock: lock,
+            closing: Arc::default(),
             first: std::sync::Mutex::new(Some(first)),
             pipe: at.pipe.clone(),
         })
     }
 
-    pub(super) fn send(at: &Endpoint, message: &[u8], deadline: Instant) -> io::Result<()> {
-        // (std opens a pipe as a file; busy or not made yet: try again until the deadline)
+    /// The process serving `pipe` runs as this user (a squatter's pipe is refused before a byte
+    /// is written to it).
+    fn served_by_me(pipe: &File) -> io::Result<u32> {
+        let mut pid = 0u32;
+        // SAFETY: the pipe handle is open for the call; pid is a plain out value; the process
+        // handle is closed below.
+        let theirs = unsafe {
+            if GetNamedPipeServerProcessId(pipe.as_raw_handle() as _, &mut pid) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let sid = process_sid(process);
+            CloseHandle(process);
+            sid?
+        };
+        match theirs == user_sid()? {
+            true => Ok(pid),
+            false => Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the pipe is served by another user",
+            )),
+        }
+    }
+
+    impl super::Limit for File {
+        // ponytail: blocking pipe reads (no overlapped IO), so the deadline is only checked
+        // between reads: a same-user process that connects and never writes holds one of the
+        // MAX_SENDERS threads until it exits (the listener itself never waits on it); use
+        // CancelSynchronousIo after the deadline if that is ever seen.
+        fn limit(&self, _: std::time::Duration) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    pub(super) fn send(
+        at: &Endpoint,
+        message: &[u8],
+        deadline: Instant,
+        commit: &dyn Fn() -> bool,
+    ) -> io::Result<()> {
+        // (std opens a pipe as a file; busy or not made yet: try again until the deadline.
+        // SECURITY_IDENTIFICATION: whoever serves the pipe may learn who we are, never act as us)
         let mut conn = loop {
             match std::fs::OpenOptions::new()
                 .read(true)
                 .write(true)
+                .security_qos_flags(SECURITY_IDENTIFICATION)
                 .open(&at.pipe)
             {
                 Ok(c) => break c,
@@ -547,66 +806,105 @@ mod os {
                 Err(e) => return Err(e),
             }
         };
-        // the running instance may bring its window to the front (this process was started by
-        // the user, so it may hand that right on)
-        {
-            use std::os::windows::io::AsRawHandle;
-            let mut pid = 0u32;
-            // SAFETY: the pipe handle is open for the call; pid is a plain out value.
-            unsafe {
-                if GetNamedPipeServerProcessId(conn.as_raw_handle() as _, &mut pid) != 0 {
-                    AllowSetForegroundWindow(pid);
-                }
-            }
-        }
-        conn.write_all(message)?;
-        conn.flush()?;
-        super::read_ack(&mut conn)
+        // only this user's own Lucidra gets the paths, and the right to come to the front (this
+        // process was started by the user, so it may hand that right on)
+        let pid = served_by_me(&conn)?;
+        // SAFETY: a plain call with the server's process id.
+        unsafe { AllowSetForegroundWindow(pid) };
+        super::send_on(&mut conn, message, commit)
     }
 
     impl Primary {
-        /// Serves the pipe on a thread of its own until the process ends: each message's paths go
-        /// to `deliver` (from that thread), then the sender gets its `OK`. One sender at a time.
-        // ponytail: blocking pipe reads (no overlapped IO): a same-user process that connects and
-        // never writes stalls the listener (later launches then time out and start on their own);
-        // use overlapped reads with a timeout if that is ever seen.
-        pub fn serve(&self, mut deliver: impl FnMut(Vec<Item>) + Send + 'static) -> io::Result<()> {
-            let mut next = self.first.lock().unwrap_or_else(|e| e.into_inner()).take();
+        /// Serves the pipe on a thread of its own until the process ends: it accepts and hands
+        /// each sender to a thread of its own ([`super::handle`]); each message's paths go to
+        /// `deliver` (from there) once the sender commits, after its `OK`.
+        ///
+        /// A pipe instance of this name always exists: the next one is made before a connected
+        /// one is handed off (and a failed connect reuses its instance), so no other user can
+        /// take the name between two launches (review blocker, break B2).
+        pub fn serve(&self, deliver: impl FnMut(Vec<Item>) + Send + 'static) -> io::Result<()> {
+            let mut cur = (self.first.lock().unwrap_or_else(|e| e.into_inner()).take())
+                .ok_or_else(|| io::Error::other("the pipe is served already"))?;
             let name = self.pipe.clone();
+            let shared = self.shared(deliver);
             std::thread::Builder::new()
                 .name("lucidra-instance".into())
                 .spawn(move || {
                     loop {
-                        let pipe = match next.take() {
-                            Some(p) => p,
-                            None => match instance(&name, false) {
-                                Ok(p) => p,
-                                Err(_) => return,
-                            },
-                        };
-                        use std::os::windows::io::AsRawHandle;
-                        let h = pipe.as_raw_handle() as HANDLE;
+                        let h = cur.as_raw_handle() as HANDLE;
                         // SAFETY: an open pipe instance we own; blocking connect.
                         let connected = unsafe {
                             ConnectNamedPipe(h, std::ptr::null_mut()) != 0
                                 || GetLastError() == ERROR_PIPE_CONNECTED
                         };
-                        if !connected {
-                            continue;
+                        let next = match connected {
+                            true => instance(&name, false).ok(),
+                            false => None,
+                        };
+                        match next {
+                            Some(next) => {
+                                // (the connected one goes to its thread; `next` already exists)
+                                let conn = File::from(std::mem::replace(&mut cur, next));
+                                super::handle(&shared, conn);
+                            }
+                            None => {
+                                // a failed connect, or no spare instance to make: turn this
+                                // client away and keep this instance for the next one
+                                // SAFETY: the same open handle.
+                                unsafe { DisconnectNamedPipe(h) };
+                                std::thread::sleep(std::time::Duration::from_millis(50));
+                            }
                         }
-                        let mut conn = File::from(pipe);
-                        let _ = super::serve_one(&mut conn, &mut deliver);
-                        // SAFETY: the same open handle (closed when `conn` drops below).
-                        unsafe { DisconnectNamedPipe(conn_handle(&conn)) };
                     }
                 })?;
             Ok(())
         }
     }
 
-    fn conn_handle(f: &File) -> HANDLE {
-        use std::os::windows::io::AsRawHandle;
-        f.as_raw_handle() as HANDLE
+    /// The pipe's DACL as SDDL (for the tests).
+    #[cfg(test)]
+    pub(super) fn dacl_sddl(pipe: &OwnedHandle) -> String {
+        use windows_sys::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SE_KERNEL_OBJECT,
+        };
+        use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
+        // SAFETY: an open pipe handle; the descriptor and the text are freed with LocalFree.
+        unsafe {
+            let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+            let rc = GetSecurityInfo(
+                pipe.as_raw_handle() as _,
+                SE_KERNEL_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut sd,
+            );
+            assert_eq!(rc, 0, "GetSecurityInfo failed");
+            let mut text: *mut u16 = std::ptr::null_mut();
+            assert_ne!(
+                ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                    sd,
+                    SDDL_REVISION_1,
+                    DACL_SECURITY_INFORMATION,
+                    &mut text,
+                    std::ptr::null_mut(),
+                ),
+                0
+            );
+            let n = (0..).take_while(|&i| *text.add(i) != 0).count();
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(text, n));
+            LocalFree(text as _);
+            LocalFree(sd as _);
+            s
+        }
+    }
+
+    /// This user's SID (for the tests).
+    #[cfg(test)]
+    pub(super) fn my_sid() -> String {
+        user_sid().unwrap()
     }
 }
 
@@ -622,17 +920,35 @@ mod tests {
         d
     }
 
+    /// An absolute path on this OS (a drive letter is needed on Windows).
+    fn abs(p: &str) -> PathBuf {
+        PathBuf::from(format!("{}{p}", if cfg!(windows) { "C:" } else { "" }))
+    }
+
     fn items() -> Vec<Item> {
         vec![
             Item {
-                path: PathBuf::from("/home/a/My Photos/رحلة وادي رم.jpg"),
+                path: abs("/home/a/My Photos/رحلة وادي رم.jpg"),
                 folder: false,
             },
             Item {
-                path: PathBuf::from("/home/a/Music folder"),
+                path: abs("/home/a/Music folder"),
                 folder: true,
             },
         ]
+    }
+
+    /// A message of `paths` (flag, bytes) for the decode tests, made by hand.
+    #[cfg(unix)]
+    fn raw(paths: &[(u8, &[u8])]) -> Vec<u8> {
+        let mut m = MAGIC.to_vec();
+        m.extend_from_slice(&(paths.len() as u32).to_le_bytes());
+        for (flag, b) in paths {
+            m.push(*flag);
+            m.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            m.extend_from_slice(b);
+        }
+        m
     }
 
     #[test]
@@ -831,6 +1147,210 @@ mod tests {
         let long = dir(&"x".repeat(120));
         let why = Endpoint::new(&long, Path::new("/data/long")).unwrap_err();
         assert!(why.to_string().contains("too long"), "{why}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn breaker_b11_flags_empty_nul_and_relative_paths_are_refused() {
+        let ok = raw(&[(1, b"/a/b")]);
+        assert_eq!(decode(&mut &ok[..]).unwrap().len(), 1);
+        for (why, m) in [
+            ("flag 7", raw(&[(7, b"/a/b")])),
+            ("empty", raw(&[(0, b"")])),
+            ("NUL", raw(&[(0, b"/a\0b/c")])),
+            ("relative", raw(&[(0, b"rel.png")])),
+            ("relative dot", raw(&[(0, b"./x")])),
+        ] {
+            assert!(decode(&mut &m[..]).is_err(), "{why}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn review_nit_a_message_is_capped_in_all_not_only_per_path() {
+        // 20 paths of 60 KiB each pass the per-path cap (64 KiB) and the count cap, but not the
+        // total: the receiver never allocates more than MAX_MESSAGE_BYTES for one message
+        let big = vec![b'a'; 60 * 1024];
+        let mut path = b"/".to_vec();
+        path.extend_from_slice(&big);
+        let m = raw(&vec![(0u8, &path[..]); 20]);
+        assert!(decode(&mut &m[..]).is_err());
+        // and the sender leaves out what does not fit
+        let many: Vec<Item> = (0..40)
+            .map(|i| Item {
+                path: PathBuf::from(format!("/{i}{}", "a".repeat(60 * 1024))),
+                folder: false,
+            })
+            .collect();
+        let m = encode(&many);
+        assert!(m.len() <= MAX_MESSAGE_BYTES);
+        assert!(!decode(&mut &m[..]).unwrap().is_empty());
+    }
+
+    /// A primary serving into a channel.
+    fn serving(d: &Path, data: &str) -> (Endpoint, Primary, mpsc::Receiver<Vec<Item>>) {
+        let at = Endpoint::new(d, Path::new(data)).unwrap();
+        let Claim::Primary(p) = claim(&at, &[], Duration::from_secs(1)) else {
+            panic!("the first launch runs");
+        };
+        let (to, got) = mpsc::channel();
+        p.serve(move |items| {
+            let _ = to.send(items);
+        })
+        .unwrap();
+        (at, p, got)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn breaker_b3_idle_and_dripping_senders_do_not_keep_a_launch_from_forwarding() {
+        use std::os::unix::net::UnixStream;
+        let d = dir("idle");
+        let (at, p, got) = serving(&d, "/data/idle");
+        // five peers that connect and say nothing, one that drips a byte at a time
+        let _idle: Vec<_> = (0..5)
+            .map(|_| UnixStream::connect(&at.socket).unwrap())
+            .collect();
+        let mut drip = UnixStream::connect(&at.socket).unwrap();
+        let slow = std::thread::spawn(move || {
+            for b in MAGIC {
+                if drip.write_all(&[*b]).is_err() {
+                    return true; // cut off
+                }
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            false
+        });
+        let t = Instant::now();
+        let r = claim(&at, &items(), Duration::from_millis(1500));
+        assert!(matches!(r, Claim::Forwarded), "{r:?}");
+        assert!(
+            t.elapsed() < Duration::from_millis(400),
+            "{:?}",
+            t.elapsed()
+        );
+        assert_eq!(got.recv_timeout(Duration::from_secs(1)).unwrap(), items());
+        // the dripping sender is cut at the whole-message deadline (500 ms), not per byte
+        assert!(slow.join().unwrap(), "the drip should have been cut off");
+        drop(p);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn breaker_b3_a_sender_that_never_commits_is_not_delivered() {
+        use std::os::unix::net::UnixStream;
+        let d = dir("nocommit");
+        let (at, p, got) = serving(&d, "/data/nocommit");
+        let mut c = UnixStream::connect(&at.socket).unwrap();
+        c.write_all(&encode(&items())).unwrap();
+        let mut ack = [0u8; 2];
+        c.read_exact(&mut ack).unwrap();
+        assert_eq!(&ack, ACK);
+        // a launch that timed out here would now start on its own: it sends no commit byte
+        std::thread::sleep(SERVE_DEADLINE + Duration::from_millis(300));
+        assert!(got.try_recv().is_err(), "delivered without a commit");
+        drop((c, p));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn breaker_b10_after_stop_nothing_is_answered_or_delivered() {
+        let d = dir("stop");
+        let (at, p, got) = serving(&d, "/data/stop");
+        p.stop();
+        let t = Instant::now();
+        assert!(matches!(
+            claim(&at, &items(), Duration::from_millis(1500)),
+            Claim::Alone(_)
+        ));
+        // (refused at once, not after the wait)
+        assert!(
+            t.elapsed() < Duration::from_millis(1000),
+            "{:?}",
+            t.elapsed()
+        );
+        assert!(got.recv_timeout(Duration::from_millis(300)).is_err());
+        drop(p);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Windows: is some other process able to take the pipe's name right now? (A second
+    /// `CreateNamedPipeW` with `FILE_FLAG_FIRST_PIPE_INSTANCE` fails while any instance lives.)
+    #[cfg(windows)]
+    fn name_is_taken(at: &Endpoint) -> bool {
+        os::instance(&at.pipe, true).is_err()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn review_blocker_the_pipe_is_this_users_and_systems_only() {
+        let d = dir("dacl");
+        let at = Endpoint::new(&d, Path::new("/data/dacl")).unwrap();
+        let Claim::Primary(p) = claim(&at, &[], Duration::from_secs(1)) else {
+            panic!()
+        };
+        let first = p.first.lock().unwrap();
+        let sddl = os::dacl_sddl(first.as_ref().unwrap());
+        // exactly two allow entries (this user, SYSTEM), protected from inheritance
+        assert!(sddl.starts_with("D:P"), "{sddl}");
+        assert_eq!(sddl.matches("(A;").count(), 2, "{sddl}");
+        assert_eq!(sddl.matches("(").count(), 2, "{sddl}");
+        assert!(sddl.contains(&format!(";;;{})", os::my_sid())), "{sddl}");
+        assert!(sddl.contains(";;;SY)"), "{sddl}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn review_blocker_the_first_pipe_instance_flag_keeps_squatters_out() {
+        let d = dir("first");
+        let at = Endpoint::new(&d, Path::new("/data/first")).unwrap();
+        let Claim::Primary(p) = claim(&at, &[], Duration::from_secs(1)) else {
+            panic!()
+        };
+        // (a second launch's `listen`, or a squatter, cannot make a first instance)
+        assert!(name_is_taken(&at));
+        let (to, got) = mpsc::channel();
+        p.serve(move |i| drop(to.send(i))).unwrap();
+        assert!(name_is_taken(&at));
+        assert!(matches!(
+            claim(&at, &items(), Duration::from_secs(2)),
+            Claim::Forwarded
+        ));
+        assert_eq!(got.recv_timeout(Duration::from_secs(2)).unwrap(), items());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn breaker_b2_a_pipe_instance_exists_between_every_two_connections() {
+        let d = dir("always");
+        let at = Endpoint::new(&d, Path::new("/data/always")).unwrap();
+        let Claim::Primary(p) = claim(&at, &[], Duration::from_secs(1)) else {
+            panic!()
+        };
+        let (to, got) = mpsc::channel();
+        p.serve(move |i| drop(to.send(i))).unwrap();
+        for round in 0..20 {
+            // a client that connects and goes away, then a real launch; after each the name is
+            // still held (the next instance was made before the served one closed)
+            drop(
+                std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(&at.pipe)
+                    .unwrap(),
+            );
+            assert!(name_is_taken(&at), "round {round}: after a client left");
+            assert!(matches!(
+                claim(&at, &items(), Duration::from_secs(2)),
+                Claim::Forwarded
+            ));
+            assert!(name_is_taken(&at), "round {round}: after a launch");
+            assert_eq!(got.recv_timeout(Duration::from_secs(2)).unwrap(), items());
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// The child side of the two-process test: a second launch (run only when the parent asks).

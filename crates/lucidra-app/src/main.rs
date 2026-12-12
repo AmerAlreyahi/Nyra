@@ -38,6 +38,10 @@ use lucidra_platform::instance;
 /// How long a second launch waits for the running Lucidra's answer before it starts on its own
 /// (the running one answers from its listener thread, so this only runs out when it is stuck).
 const FORWARD_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+// (the running instance gives a sender less than a launch waits: an idle peer never makes a
+// launch that still waits give up, break B3)
+const _: () =
+    assert!(lucidra_platform::instance::SERVE_DEADLINE.as_millis() < FORWARD_TIMEOUT.as_millis());
 
 const HELP: &str = "usage: lucidra [--version] [--measure-startup] [--tiny-skia] [--no-settings]\n               [--self-test-audio <file>] [--self-test-video <file>]\n               [--self-test-image <file>] [--] [<file or folder>]";
 
