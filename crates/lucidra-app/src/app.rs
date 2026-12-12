@@ -87,8 +87,10 @@ pub enum Modal {
     None,
     Settings(SettingsPage),
     Shortcuts,
-    /// "Remove folder from library…" asks first (the root's id; its files stay on disk).
-    RemoveFolder(i64),
+    /// "Remove folder from library…" asks first (the root's id; its files stay on disk), and
+    /// the Settings page it was asked from (Settings › Library's Remove: the dialog comes back
+    /// when it closes; owner 2026-12-12).
+    RemoveFolder(i64, Option<SettingsPage>),
 }
 
 #[derive(Debug, Clone)]
@@ -180,6 +182,9 @@ pub enum Message {
     Ctx(context::Msg),
     /// The confirm of "Remove folder from library…" said Remove.
     RemoveFolderConfirmed(i64),
+    /// Settings › Library's Remove on a root: it asks first, as the menu row does (owner
+    /// 2026-12-12).
+    AskRemoveFolder(i64),
 }
 
 /// Start-up options from the command line.
@@ -1072,6 +1077,13 @@ impl State {
                 let task = self.close_modal();
                 return Task::batch([task, self.library_msg(library::Msg::Remove(id))]);
             }
+            Message::AskRemoveFolder(id) => {
+                let back = match self.modal {
+                    Modal::Settings(page) => Some(page),
+                    _ => None,
+                };
+                self.modal = Modal::RemoveFolder(id, back);
+            }
             Message::Go(to) => self.go(to),
             // the expanded player's Back collapses it to the floating player (AC-FP-9)
             Message::Back if self.expanded() && self.modal == Modal::None => {
@@ -1177,7 +1189,7 @@ impl State {
                     return self.remember_focus();
                 }
                 Modal::Settings(_) => self.modal = Modal::Shortcuts,
-                Modal::RemoveFolder(_) => {}
+                Modal::RemoveFolder(..) => {}
             },
             Message::CloseModal => return self.close_modal(),
             // Esc (AC-FP-9): the Player's own order (a menu, the resume card, full screen), then
@@ -1761,7 +1773,7 @@ impl State {
                 match (root, action) {
                     (Some(id), Action::Rescan) => self.library_msg(library::Msg::Rescan(id)),
                     (Some(id), _) => {
-                        self.modal = Modal::RemoveFolder(id);
+                        self.modal = Modal::RemoveFolder(id, None);
                         Task::none()
                     }
                     (None, _) => Task::none(),
@@ -1845,6 +1857,11 @@ impl State {
     }
 
     fn close_modal(&mut self) -> Task<Message> {
+        // (the confirm asked from Settings › Library goes back to it)
+        if let Modal::RemoveFolder(_, Some(page)) = self.modal {
+            self.modal = Modal::Settings(page);
+            return Task::none();
+        }
         self.modal = Modal::None;
         self.find.clear();
         self.mark = None;

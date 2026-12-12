@@ -79,9 +79,17 @@ pub fn view(state: &State) -> Element<'_, Message> {
             caption_layer(state, s)
         ]
         .into(),
-        Modal::RemoveFolder(id) => stack![
+        Modal::RemoveFolder(id, back) => stack![
             modal::over(
-                base,
+                // (asked from Settings › Library: the dialog stays under the confirm)
+                match back {
+                    Some(page) => over_dimmed(
+                        base,
+                        focus::scope(settings::view(state, page, s)),
+                        Message::CloseModal,
+                    ),
+                    None => base,
+                },
                 remove_folder(state, id, s),
                 REMOVE_W,
                 Message::CloseModal,

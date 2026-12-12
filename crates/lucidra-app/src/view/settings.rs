@@ -1150,6 +1150,12 @@ fn theme_name(id: &str, s: &'static Strings) -> &'static str {
     }
 }
 
+/// Settings › Library's Remove on a root: asks first, naming the folder, as the menu's "Remove
+/// folder from library…" (owner 2026-12-12); its files stay on disk.
+pub(crate) fn remove_root(id: i64) -> Message {
+    Message::AskRemoveFolder(id)
+}
+
 /// Library (AC-LIB-1, AC-LIB-3, AC-LIB-6; canvas `SettingsModal-Library.dc.html` in this dialog's
 /// layout): LIBRARY FOLDERS (each root: its tile, name, path, status line, Rescan and Remove; Add
 /// folder… at the heading's end), Scanning (skip hidden and system folders), Storage (the
@@ -1258,7 +1264,7 @@ fn library<'a>(
         let remove = container(setting_row::action(
             s.l_remove,
             Kind::Elevated,
-            Some(lm(LibMsg::Remove(root.id))),
+            Some(remove_root(root.id)),
         ))
         .width(90);
         let row = dir::row([tile.into(), words.into(), rescan.into(), remove.into()])
@@ -1420,5 +1426,40 @@ mod tests {
         // one word wider than the room: still cut, never past the two lines
         let word = "Supercalifragilisticexpialidocious".repeat(4);
         assert!(lines(&clamp_lines(&word, HIT_TEXT_W)) <= HIT_LINES);
+    }
+
+    /// Owner 2026-12-12: Settings › Library's Remove asks first (the same confirm as the menu
+    /// row, naming the folder); Cancel goes back to Settings › Library and removes nothing;
+    /// Remove removes and goes back there too.
+    #[test]
+    fn owner_2026_12_12_settings_library_remove_asks_first() {
+        use crate::app::{Modal, SettingsPage, State};
+        let mut st = State::new(lucidra_core::settings::Settings::default());
+        let _ = st.update(Message::OpenSettings);
+        let _ = st.update(Message::SettingsPage(SettingsPage::Library));
+        let _ = st.update(remove_root(7));
+        assert_eq!(
+            st.modal,
+            Modal::RemoveFolder(7, Some(SettingsPage::Library)),
+            "it asks first"
+        );
+        let _ = st.update(Message::CloseModal);
+        assert_eq!(st.modal, Modal::Settings(SettingsPage::Library));
+        let _ = st.update(remove_root(7));
+        let _ = st.update(Message::Escape);
+        assert_eq!(
+            st.modal,
+            Modal::Settings(SettingsPage::Library),
+            "Esc cancels"
+        );
+        let _ = st.update(remove_root(7));
+        let _ = st.update(Message::RemoveFolderConfirmed(7));
+        assert_eq!(st.modal, Modal::Settings(SettingsPage::Library));
+        // (the menu row's confirm, asked from the page, closes to the page)
+        let _ = st.update(Message::CloseModal);
+        let _ = st.update(Message::AskRemoveFolder(7));
+        assert_eq!(st.modal, Modal::RemoveFolder(7, None));
+        let _ = st.update(Message::CloseModal);
+        assert_eq!(st.modal, Modal::None);
     }
 }

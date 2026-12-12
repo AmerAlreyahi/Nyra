@@ -136,9 +136,11 @@ it is the toolbars' per-pixel glass cost over the menu's area only (ADR 0008).
    hidden on library items until `INFO-LIB`.
 10. **The Player's own buttons** (subtitles, audio, speed) do not yet open their menu on a
     right-click (flow §3.2); next PR.
-11. **Remove folder from library…** confirms in a small dialog; the Settings › Library "Remove"
-    button still removes at once, as before (unchanged in this PR; the owner may want it to ask
-    too).
+11. **Remove folder from library…** confirms in a small dialog. The Settings › Library "Remove"
+    button **asks first too** (owner 2026-12-12): the same confirm, naming the folder, over the
+    Settings dialog; Cancel / Esc / × go back to Settings › Library, Remove removes and goes back
+    there (`view::settings::tests::owner_2026_12_12_settings_library_remove_asks_first`, golden
+    `library-settings-remove-confirm-*`).
 
 ## Dependencies
 

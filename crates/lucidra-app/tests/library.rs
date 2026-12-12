@@ -354,6 +354,23 @@ fn ac_lib_1_settings_library() {
     });
 }
 
+/// Owner 2026-12-12: Settings › Library's Remove asks first, naming the folder, over the
+/// Settings dialog (the menu row's confirm).
+#[test]
+fn owner_2026_12_12_settings_remove_confirm() {
+    check("settings-remove-confirm", |s| {
+        with_library(s);
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::SettingsPage(SettingsPage::Library));
+        let id = s.library.catalog.as_ref().unwrap().roots[0].id;
+        let _ = s.update(Message::AskRemoveFolder(id));
+        assert_eq!(
+            s.modal,
+            Modal::RemoveFolder(id, Some(SettingsPage::Library))
+        );
+    });
+}
+
 #[test]
 fn ac_lib_13_the_empty_state_waits_for_the_catalog() {
     // the library off (`--no-settings`): the empty state at once
@@ -874,7 +891,7 @@ fn ac_ctx_3_remove_folder_from_library_asks_first() {
     let _ = s.update(Message::Ctx(ctx::Msg::Pick(at)));
     let cat = s.library.catalog.clone().unwrap();
     let id = cat.roots[cat.dirs[root as usize].root as usize].id;
-    assert_eq!(s.modal, Modal::RemoveFolder(id));
+    assert_eq!(s.modal, Modal::RemoveFolder(id, None));
     let _ = s.update(Message::CloseModal);
     assert_eq!(s.modal, Modal::None);
     assert_eq!(
