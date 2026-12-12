@@ -116,25 +116,28 @@ fn timeline() {
     check("timeline", &[1.0, 2.0], |_| {});
 }
 
-/// Midnight OLED (polish 2026-12-07): the one dark theme whose cards keep a faint 7 % edge (its
-/// tones alone are 1.05:1), on the near-black window; English, at 1x. Files:
-/// `shell-<name>-midnight-ltr@1x.png`.
+/// Midnight OLED (themes-cleanup, AC-TC-3): true black, every surface `#000000`, the cards parted
+/// by the faint 7 % edge; English, at 1x. Files: `shell-<name>-midnight-ltr@1x.png`.
+fn midnight_render(prepare: impl Fn(&mut State)) -> (u32, u32, Vec<u8>) {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.settings.appearance.dark_theme = "midnight".into();
+    prepare(&mut s);
+    let out = testing::render_rgba_in(
+        || lucidra_app::view::view(&s),
+        SIZE,
+        1.0,
+        &lucidra_kit::themes::MIDNIGHT,
+        Direction::Ltr,
+    );
+    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+    out
+}
+
 fn check_midnight(name: &str, prepare: impl Fn(&mut State)) {
     if !testing::goldens_comparable() {
         return;
     }
-    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
-    s.settings.appearance.dark_theme = "midnight".into();
-    prepare(&mut s);
-    let theme = &lucidra_kit::themes::MIDNIGHT;
-    let (w, h, px) = testing::render_rgba_in(
-        || lucidra_app::view::view(&s),
-        SIZE,
-        1.0,
-        theme,
-        Direction::Ltr,
-    );
-    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+    let (w, h, px) = midnight_render(prepare);
     let path = file(&format!("shell-{name}-midnight-ltr@1x"));
     if std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some() {
         testing::write_png(&path, w, h, &px).unwrap();
@@ -143,8 +146,10 @@ fn check_midnight(name: &str, prepare: impl Fn(&mut State)) {
     let bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("{}: no golden", path.display()));
     let (gw, gh, golden) = testing::decode_png(&bytes).unwrap();
     assert_eq!((gw, gh), (w, h), "{}", path.display());
+    // ponytail: zero channel tolerance for Midnight (a grey fill must fail, the 24-level slack of
+    // the other themes would hide it); still 1 pixel in 1000 may differ across CPUs.
     let off = (px.chunks(4).zip(golden.chunks(4)))
-        .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 24))
+        .filter(|(a, b)| a != b)
         .count();
     assert!(
         off * 1000 <= (w * h) as usize,
@@ -162,6 +167,30 @@ fn midnight_oled() {
     check_midnight("shortcuts", |s| {
         let _ = s.update(Message::ToggleShortcuts);
     });
+}
+
+/// AC-TC-3: the window, the sidebar card and the main card are exactly `#000000` in the render
+/// (a tolerance-free sample: no grey fill can hide in a golden's slack), the card edge is not.
+#[test]
+fn ac_tc_3_midnight_surfaces_render_exactly_black() {
+    let (w, _, px) = midnight_render(|_| {});
+    let at = |x: u32, y: u32| {
+        let i = ((y * w + x) * 4) as usize;
+        [px[i], px[i + 1], px[i + 2], px[i + 3]]
+    };
+    for (what, x, y) in [
+        ("window (title bar)", 1000, 24),
+        ("window (left gutter)", 7, 400),
+        ("sidebar card", 200, 666),
+        ("main card", 774, 200),
+    ] {
+        assert_eq!(at(x, y), [0, 0, 0, 255], "{what} at {x},{y}");
+    }
+    // the sidebar card's edge (about x = 14) is lighter than black: the cards stay parted
+    assert!(
+        (10..20).any(|x| at(x, 400)[..3].iter().any(|&c| c > 0)),
+        "the card keeps its edge"
+    );
 }
 
 #[test]
