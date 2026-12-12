@@ -1,0 +1,18 @@
+# Glass outside media spike (owner 2026-12-12: "try the one-time snapshot"): capture what iced has
+# drawn behind a floating surface, mid-frame, and hand it to the kit's Liquid Glass as its backdrop.
+# Throwaway code: never imported by any crate. See RESULTS.md.
+[package]
+name = "glass-snapshot-spike"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Own workspace: keeps the spike out of the root workspace (and its gate). Cargo.lock copied from
+# the root so the build reuses the workspace's compiled iced/wgpu (CARGO_TARGET_DIR=../../target).
+[workspace]
+
+[dependencies]
+lucidra-kit = { path = "../../crates/lucidra-kit", features = ["testing"] }
+# (the kit's iced, the same features: nothing new is built)
+iced = { version = "0.14", default-features = false }
