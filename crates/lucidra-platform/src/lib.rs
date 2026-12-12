@@ -9,7 +9,9 @@
 //! - [`reveal`]: "Show in folder" and "Open with…" (the Viewer's error card, the right-click
 //!   menus).
 //! - [`awake`]: no sleep while a video plays (AC-VIDEO-11).
+//! - [`clipboard`]: files and pictures on the OS clipboard (Copy, Copy image).
 pub mod awake;
+pub mod clipboard;
 pub mod console;
 pub mod monitors;
 pub mod reveal;

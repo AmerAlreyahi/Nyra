@@ -87,9 +87,12 @@ pub enum Action {
     ActualSize,
     Fit,
     FullScreen,
-    /// Cut / Copy / Paste / Select all: the text fields' edit menu.
+    /// Cut / Copy / Paste / Select all: the text fields' edit menu. Copy is also a library
+    /// tile's: its file to the clipboard (owner 2026-12-12).
     Cut,
     Copy,
+    /// The Viewer's picture to the clipboard (owner 2026-12-12).
+    CopyImage,
     Paste,
     SelectAll,
     ShowInFolder,
@@ -153,6 +156,7 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::FullScreen => v(s.m_full_screen, Some("F"), Icon::Fullscreen, PlaybackView),
         Action::Cut => v(s.m_cut, cmd("Ctrl+X", "Cmd+X"), Icon::Scissors, Copy),
         Action::Copy => v(s.m_copy, cmd("Ctrl+C", "Cmd+C"), Icon::Copy, Copy),
+        Action::CopyImage => v(s.m_copy_image, cmd("Ctrl+C", "Cmd+C"), Icon::Copy, Copy),
         Action::Paste => v(
             s.m_paste,
             cmd("Ctrl+V", "Cmd+V"),
@@ -246,6 +250,8 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
                 Row::when(ActualSize, !actual),
                 Row::when(Fit, vw.view.mode != crate::viewer::zoom::Mode::Fit),
                 Row::check(FullScreen, vw.fullscreen),
+                // (dimmed until a picture is decoded)
+                Row::when(CopyImage, crate::viewer::picture(vw).is_some()),
                 Row::on(ShowInFolder),
                 Row::on(OpenWith),
                 Row::check(Info, state.settings.viewer.info),
@@ -274,11 +280,13 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
                 Some(lucidra_library::Kind::Image) => vec![Row::on(Open)],
                 Some(_) => vec![Row::on(Play)],
             };
+            // (flow 7 §3.4: an offline tile dims Copy, Show in folder and Open with)
+            rows.push(Row::when(Copy, !offline));
             rows.push(Row::when(ShowInFolder, !offline));
             rows.push(Row::when(OpenWith, !offline));
-            // ponytail: Copy (iced's clipboard is text only), Move to Trash (no OS trash with a
-            // safe Undo everywhere), Info, tags, rating and rename are hidden until CLIP, TRASH,
-            // INFO-LIB, TAG, RATE and RENAME land (owner 2026-12-07: hidden, not dimmed).
+            // ponytail: Move to Trash (no OS trash with a safe Undo everywhere; owner 2026-12-12:
+            // hidden until Lucidra's own trash), Info, tags, rating and rename are hidden until
+            // TRASH, INFO-LIB, TAG, RATE and RENAME land (owner 2026-12-07: hidden, not dimmed).
             rows
         }
         Place::Folder { dir, .. } => {
@@ -665,24 +673,41 @@ pub enum Msg {
     /// A launcher came back (Open with: `true`; Show in folder: `false`). The menu closed when
     /// the row was picked: this never touches a menu open since.
     Launched(bool, Result<(), lucidra_platform::reveal::Failure>),
+    /// The clipboard thread came back from a Copy / Copy image (`Err`: said in words).
+    Copied(Result<lucidra_platform::clipboard::Copied, lucidra_platform::clipboard::Failed>),
     /// The failure line's Dismiss.
     DismissFailure,
     /// Nothing to do (an empty clipboard on Paste).
     Nothing,
 }
 
-/// A launch that failed, said in words (the line at the window's bottom until dismissed).
+/// A launch or a copy that failed, said in words (the line at the window's bottom until
+/// dismissed).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Failed {
     /// Open with (`true`) or Show in folder.
     pub open: bool,
     pub why: lucidra_platform::reveal::Failure,
+    /// A Copy / Copy image the clipboard did not take (`open` and `why` unused then).
+    pub copy: bool,
 }
 
 impl Failed {
+    /// A copy that failed.
+    pub fn copy() -> Failed {
+        Failed {
+            open: false,
+            why: lucidra_platform::reveal::Failure::Failed,
+            copy: true,
+        }
+    }
+
     /// Its friendly words.
     pub fn words(&self, s: &'static Strings) -> &'static str {
         use lucidra_platform::reveal::Failure;
+        if self.copy {
+            return s.m_err_copy;
+        }
         match (self.why, self.open) {
             (Failure::NoLauncher, _) => s.m_err_no_launcher,
             (Failure::NoApp, _) => s.m_err_no_app,

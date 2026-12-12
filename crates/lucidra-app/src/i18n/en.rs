@@ -404,6 +404,7 @@ pub static EN: Strings = Strings {
     m_add_folder: "Add folder…",
     m_cut: "Cut",
     m_copy: "Copy",
+    m_copy_image: "Copy image",
     m_paste: "Paste",
     m_select_all: "Select all",
     m_remove_title: "Remove this folder from the library?",
@@ -414,5 +415,6 @@ pub static EN: Strings = Strings {
     m_err_no_app: "No app is set to open this kind of file.",
     m_err_open: "The file could not be opened.",
     m_err_folder: "The folder could not be shown.",
+    m_err_copy: "Nothing could be copied to the clipboard.",
     m_dismiss: "Dismiss",
 };

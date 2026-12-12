@@ -185,6 +185,10 @@ pub enum Message {
     /// Settings › Library's Remove on a root: it asks first, as the menu row does (owner
     /// 2026-12-12).
     AskRemoveFolder(i64),
+    /// Ctrl+C (⌘C) with no text field focused: the Viewer's picture to the clipboard.
+    // ponytail: a focused library tile's Ctrl+C (its file) needs the kit's focused-area key
+    // (as Shift+F10 has); its menu row copies meanwhile.
+    CopyKey,
     /// A row of the Music page's Recently played was clicked: that song plays (one media at a
     /// time: a film closes, its place saved; owner 2026-12-12).
     PlayRecent(usize),
@@ -1075,6 +1079,11 @@ impl State {
                 let task = self.close_modal();
                 return Task::batch([task, self.library_msg(library::Msg::Remove(id))]);
             }
+            Message::CopyKey => {
+                if self.viewer.shown && !self.video.covers() && self.modal == Modal::None {
+                    return self.copy_image();
+                }
+            }
             Message::PlayRecent(i) => {
                 // (the file is looked for off the UI thread; one that is gone is not queued)
                 if let Some(r) = self.settings.player.recent.get(i) {
@@ -1698,8 +1707,14 @@ impl State {
             }
             context::Msg::Close => self.ctx = None,
             context::Msg::Launched(open, Err(why)) => {
-                self.ctx_failed = Some(context::Failed { open, why });
+                self.ctx_failed = Some(context::Failed {
+                    open,
+                    why,
+                    copy: false,
+                });
             }
+            context::Msg::Copied(Err(_)) => self.ctx_failed = Some(context::Failed::copy()),
+            context::Msg::Copied(Ok(_)) => {}
             context::Msg::Launched(_, Ok(())) | context::Msg::Nothing => {}
             context::Msg::DismissFailure => self.ctx_failed = None,
         }
@@ -1746,9 +1761,24 @@ impl State {
                 file(self.viewer.current().cloned(), false)
             }
             (Place::ViewerImage, Action::OpenWith) => file(self.viewer.current().cloned(), true),
+            (Place::ViewerImage, Action::CopyImage) => self.copy_image(),
             // a library tile
             (Place::Tile { item, id, from }, Action::Open | Action::Play) => {
                 self.library_msg(library::Msg::Open(item, id, from))
+            }
+            (Place::Tile { item, id, .. }, Action::Copy) => {
+                // ponytail: one tile (no selection yet); Copy acts on the selection with SEL
+                let path = self.library.catalog.as_ref().and_then(|c| {
+                    let i = match c.items.get(item as usize) {
+                        Some(it) if it.id == id => item,
+                        _ => c.items.iter().position(|it| it.id == id)? as u32,
+                    };
+                    c.path(i)
+                });
+                match path {
+                    Some(p) => copy(lucidra_platform::clipboard::Content::Files(vec![p])),
+                    None => Task::none(),
+                }
             }
             (Place::Tile { item, id, .. }, Action::ShowInFolder | Action::OpenWith) => {
                 // (the item found again by its id: a catalog may have come in between)
@@ -1810,6 +1840,20 @@ impl State {
             // a text field: its value and its setter
             (Place::Text(field, sel), _) => self.ctx_text(field, sel, action),
             _ => Task::none(),
+        }
+    }
+
+    /// Copy image (the Viewer's menu row, Ctrl+C): the picture on screen to the clipboard, on
+    /// the clipboard thread (the pixels are the texture's shared bytes: nothing is copied on the
+    /// UI thread).
+    fn copy_image(&mut self) -> Task<Message> {
+        match viewer::picture(&self.viewer) {
+            Some((width, height, pixels)) => copy(lucidra_platform::clipboard::Content::Image {
+                width,
+                height,
+                rgba: Box::new(pixels),
+            }),
+            None => Task::none(),
         }
     }
 
@@ -1957,6 +2001,18 @@ impl State {
             false => iced::Theme::Dark,
         }
     }
+}
+
+/// Puts `content` on the OS clipboard on a worker (the clipboard thread answers it there); the
+/// result comes back as `Copied` (a failure is said in words).
+fn copy(content: lucidra_platform::clipboard::Content) -> Task<Message> {
+    Task::perform(
+        context::blocking(move || lucidra_platform::clipboard::copy(content)),
+        |r| {
+            let r = r.unwrap_or(Err(lucidra_platform::clipboard::Failed));
+            Message::Ctx(context::Msg::Copied(r))
+        },
+    )
 }
 
 /// The system's open dialog for images and music (rfd, as the player's): images open in the
@@ -2193,6 +2249,8 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
                         Some(Message::Current(current::Msg::Toggle))
                     }
                     "o" => Some(Message::Open),
+                    // (a text field's own Ctrl+C copies its text: only when none has the focus)
+                    "c" if free && !modifiers.shift() => Some(Message::CopyKey),
                     _ => None,
                 }
             }
@@ -2327,6 +2385,9 @@ mod tests {
         is(msg(key(ch("B"), ctrl), Captured), "Some(ToggleSidebar)");
         is(msg(key(ch(","), ctrl), Ignored), "Some(OpenSettings)");
         is(msg(key(ch("k"), ctrl), Ignored), "Some(FocusSearch)");
+        // owner 2026-12-12: Ctrl+C copies the Viewer's picture; a text field's own Ctrl+C wins
+        is(msg(key(ch("c"), ctrl), Ignored), "Some(CopyKey)");
+        is(msg(key(ch("c"), ctrl), Captured), "None");
         // AC-FP-9: K / J / L and Ctrl+Shift+P (the floating player)
         let none = keyboard::Modifiers::empty();
         is(

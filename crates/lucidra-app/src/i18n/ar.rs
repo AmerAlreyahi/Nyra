@@ -405,6 +405,7 @@ pub static AR: Strings = Strings {
     m_add_folder: "إضافة مجلد…",
     m_cut: "قص",
     m_copy: "نسخ",
+    m_copy_image: "نسخ الصورة",
     m_paste: "لصق",
     m_select_all: "تحديد الكل",
     m_remove_title: "إزالة هذا المجلد من المكتبة؟",
@@ -415,5 +416,6 @@ pub static AR: Strings = Strings {
     m_err_no_app: "لا يوجد تطبيق مُعدّ لفتح هذا النوع من الملفات.",
     m_err_open: "تعذّر فتح الملف.",
     m_err_folder: "تعذّر إظهار المجلد.",
+    m_err_copy: "تعذّر النسخ إلى الحافظة.",
     m_dismiss: "إغلاق",
 };

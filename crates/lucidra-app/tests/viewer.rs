@@ -367,12 +367,16 @@ fn ac_ctx_1_viewer_rows() {
             (ActualSize, true, false),
             (Fit, false, false),
             (FullScreen, true, false),
+            (CopyImage, true, false),
             (ShowInFolder, true, false),
             (OpenWith, true, false),
             (Info, true, false),
         ]
     );
-    assert_eq!(m.breaks(), [false, false, false, true, false, true]);
+    assert_eq!(m.breaks(), [false, false, false, true, true, false, true]);
+    let v = ctx::vocab(CopyImage, lucidra_app::i18n::s());
+    assert_eq!((v.label, v.group), ("Copy image", ctx::Group::Copy));
+    assert!(v.key == Some("Ctrl+C") || v.key == Some("Cmd+C"));
     // Actual size: picked, the zoom is 100 % and the row dims
     let _ = s.update(Message::Ctx(ctx::Msg::Pick(0)));
     assert!(s.ctx.is_none());
@@ -383,10 +387,10 @@ fn ac_ctx_1_viewer_rows() {
         "at 100 %: Actual size dims"
     );
     // Info checks when the panel is open
-    let _ = s.update(Message::Ctx(ctx::Msg::Pick(5)));
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(6)));
     assert!(s.settings.viewer.info);
     open_photo_menu(&mut s, Direction::Ltr);
-    assert!(s.ctx.as_ref().unwrap().rows[5].checked);
+    assert!(s.ctx.as_ref().unwrap().rows[6].checked);
     // the error card
     let _ = s.update(Message::Ctx(ctx::Msg::Open(
         Place::ViewerError,
@@ -402,6 +406,30 @@ fn ac_ctx_1_viewer_rows() {
         .map(|r| r.action)
         .collect();
     assert_eq!(rows, [ShowInFolder]);
+}
+
+/// Owner 2026-12-12 (Copy image): the row and Ctrl+C hand the picture on screen (its decoded
+/// RGBA, shared with the texture) to the clipboard thread; nothing on screen changes.
+#[test]
+fn owner_2026_12_12_copy_image_takes_the_picture_on_screen() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    m1_shown(&mut s, Direction::Ltr);
+    let (w, h, px) = lucidra_app::viewer::picture(&s.viewer).expect("a decoded picture");
+    assert_eq!(px.as_ref().len(), w as usize * h as usize * 4);
+    let level = s.viewer.slot().unwrap().level.as_ref().unwrap();
+    assert_eq!((w, h), (level.width, level.height), "the level on screen");
+    let view = s.viewer.view;
+    open_photo_menu(&mut s, Direction::Ltr);
+    let at = (s.ctx.as_ref().unwrap().rows.iter())
+        .position(|r| r.action == Action::CopyImage)
+        .unwrap();
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(at)));
+    assert!(s.ctx.is_none() && s.viewer.shown && s.viewer.view == view);
+    let _ = s.update(Message::CopyKey);
+    assert!(
+        s.viewer.shown && s.viewer.view == view,
+        "Ctrl+C changes nothing on screen"
+    );
 }
 
 /// AC-CTX-3, AC-CTX-5: opening changes no mode (no zoom, no chrome change); Esc closes the
