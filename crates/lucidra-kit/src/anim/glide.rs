@@ -108,9 +108,10 @@ impl Morph {
                 .width(Length::Fixed(r.width))
                 .height(Length::Fixed(r.height)),
         )
+        // (a spring may pass a negative x or y for a moment: no negative padding)
         .padding(Padding {
-            top: r.y,
-            left: r.x,
+            top: r.y.max(0.0),
+            left: r.x.max(0.0),
             ..Padding::ZERO
         })
         .width(Length::Fill)
@@ -228,6 +229,53 @@ mod tests {
             "{lo} {hi} {r:?}"
         );
         assert!(r.width > a.width && r.width < b.width * 1.06);
+    }
+
+    /// AC-ML-1 (review, low): a morph whose spring passes a negative x or y for a moment does not
+    /// get a negative padding (the box would shrink and move): its width at that moment is the
+    /// rect's, from the left edge.
+    #[test]
+    fn ac_ml_1_morph_never_pads_negatively() {
+        gpu();
+        let t0 = Instant::now();
+        let at = |x: f32| Rectangle {
+            x,
+            y: 0.0,
+            width: 40.0,
+            height: 20.0,
+        };
+        let mut m = Morph::new(at(100.0), t0);
+        m.to(at(0.0), t0);
+        let now = (0..=340)
+            .map(|t| t0 + Duration::from_millis(t))
+            .find(|&n| m.rect(n).x < -2.0)
+            .expect("the spring passes below zero");
+        let (w, h, px) = testing::render_rgba(
+            || {
+                gpu();
+                m.view::<()>(
+                    now,
+                    container(Space::new())
+                        .style(|_| container::Style {
+                            background: Some(Color::from_rgb(1.0, 0.0, 0.0).into()),
+                            ..container::Style::default()
+                        })
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .into(),
+                )
+            },
+            Size::new(120.0, 30.0),
+            1.0,
+            ThemeId::Daylight,
+            Direction::Ltr,
+        );
+        let red = |x: u32| {
+            let i = ((10 * w + x) * 4) as usize;
+            h > 10 && px[i] > 240 && px[i + 1] < 20 && px[i + 2] < 20
+        };
+        let hi = (0..w).rfind(|&x| red(x)).unwrap();
+        assert_eq!(hi, 39, "from x = 0, 40 px wide");
     }
 
     /// AC-ML-8: reduced motion and the CPU renderer: at once.

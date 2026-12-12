@@ -138,6 +138,9 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
                 .padding(Padding {
                     top: 0.0,
                     // (rising in: a few px lower while it enters)
+                    // ponytail: the padding stops at 0 while the spring overshoots, so the pill
+                    // does not rise past its rest line; let it overshoot with a negative offset
+                    // (`Float`/pin) when that is wanted.
                     bottom: (fp::INSET - state.current.offsets().0).max(0.0),
                     left: left_pad,
                     right: right_pad,

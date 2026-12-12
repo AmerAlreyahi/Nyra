@@ -312,9 +312,14 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Reactive<'_, M> {
     }
 }
 
-/// A button-like look is the default of `Reactive::new(content, Look::BUTTON)`; spare the import.
+/// A tile or card that rises on hover and shrinks on press (`Look::TILE`); spare the import.
 pub fn lift<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     Reactive::new(content, Look::TILE).into()
+}
+
+/// A button's look: a small lift on hover, a shrink on press (`Look::BUTTON`).
+pub fn button<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    Reactive::new(content, Look::BUTTON).into()
 }
 
 /// Press shrink only.
