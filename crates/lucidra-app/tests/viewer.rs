@@ -640,6 +640,31 @@ fn ac_uxf_1_a_press_on_dead_chrome_does_not_hide_the_controls() {
     assert!(!photo.is_empty(), "the photo takes a click");
 }
 
+/// AC-UXF-3 (break B5): a double click on a fitted photo whose controls had idled away is full
+/// screen only: the controls are as the first click found them (hidden, not zen).
+#[test]
+fn ac_uxf_3_a_double_click_on_an_idle_photo_does_not_enter_zen() {
+    use lucidra_kit::testing::shot;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    m1_shown(&mut s, Direction::Ltr);
+    for (zen, chrome) in [(false, false), (false, true), (true, false)] {
+        s.viewer.zen = zen;
+        s.viewer.chrome = chrome;
+        s.viewer.fullscreen = false;
+        let at = Point::new(120.0, 320.0);
+        let msgs = shot::clicks(|| lucidra_app::view::view(&s), SIZE, &[at, at]);
+        for m in msgs {
+            let _ = s.update(m);
+        }
+        assert!(s.viewer.fullscreen, "a double click is full screen");
+        assert_eq!(
+            (s.viewer.zen, s.viewer.chrome),
+            (zen, chrome),
+            "the controls are as they were"
+        );
+    }
+}
+
 /// AC-UXF-1 (review): a Tab on another page (a stop focused in the library) must not keep the
 /// next opened photo's controls up forever: opening starts with nothing held.
 #[test]

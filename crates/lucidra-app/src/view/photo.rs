@@ -179,7 +179,7 @@ impl Widget<Message, T, R> for Photo {
                     state.drag = None;
                     // (the first click of the pair toggled the controls: put them back)
                     if !pannable {
-                        shell.publish(Message::Viewer(Msg::Click));
+                        shell.publish(Message::Viewer(Msg::UndoClick));
                     }
                     shell.publish(Message::Viewer(Msg::DoubleClick));
                 } else {

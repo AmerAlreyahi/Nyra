@@ -246,6 +246,9 @@ pub enum Msg {
     LockZoom,
     /// A click on a fitted photo: the controls hide on purpose (zen), or come back (AC-UXF-2).
     Click,
+    /// The second press of a double click: the first one's hide or show is taken back, so a
+    /// double click is full screen only (AC-UXF-3).
+    UndoClick,
     Pan(Vector),
     Viewport(Size),
     Scale(f32),
@@ -301,6 +304,8 @@ pub struct Viewer {
     pub over: Hover,
     /// A pan (a drag of the photo) is in progress: the chrome stays.
     panning: bool,
+    /// `(zen, chrome)` as a click on the photo found them: a double click puts them back.
+    before_click: Option<(bool, bool)>,
     /// The app holds the chrome up (the info panel, a menu or dialog over it, keyboard focus in
     /// a chrome control): set by the app before each update (AC-UXF-1).
     pub held: bool,
@@ -337,6 +342,7 @@ impl Default for Viewer {
             last_at: None,
             over: Hover::default(),
             panning: false,
+            before_click: None,
             held: false,
             menu: false,
             note: None,
@@ -588,6 +594,7 @@ impl Viewer {
                 | Msg::Toggle(_)
                 | Msg::DoubleClick
                 | Msg::Click
+                | Msg::UndoClick
                 | Msg::LockZoom
                 | Msg::Pan(_)
                 | Msg::Rotate(_)
@@ -726,14 +733,24 @@ impl Viewer {
             },
             Msg::DoubleClick => return self.set_fullscreen(!self.fullscreen),
             // the click that closes the zoom menu does only that (as in the Player)
-            Msg::Click if self.menu => self.menu = false,
+            Msg::Click if self.menu => {
+                self.menu = false;
+                // (nothing of the controls changed: a double click has nothing to take back)
+                self.before_click = None;
+            }
             Msg::Click => {
+                self.before_click = Some((self.zen, self.chrome));
                 // visible: hide on purpose; hidden (idle or zen): show
                 let hide = self.chrome && !self.zen;
                 self.zen = hide;
                 self.chrome = !hide;
                 self.menu = false;
                 self.over.clear();
+            }
+            Msg::UndoClick => {
+                if let Some((zen, chrome)) = self.before_click.take() {
+                    (self.zen, self.chrome) = (zen, chrome);
+                }
             }
             Msg::Pan(by) => {
                 self.panning = true;
