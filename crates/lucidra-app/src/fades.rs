@@ -11,8 +11,8 @@ use iced::{Point, Vector};
 use lucidra_kit::fade::{Fader, Shift};
 use lucidra_kit::motion;
 
-use crate::app::State;
-use crate::context::{Menu, Place};
+use crate::app::{Modal, State};
+use crate::context::{Menu, Place, SubMenu};
 
 /// What each fader follows: (its page is shown, its chrome is asked for).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +21,8 @@ pub struct Targets {
     pub video: (bool, bool),
     pub song: (bool, bool),
     pub panel: bool,
+    /// The dialog over the page (`Modal::None`: none).
+    pub modal: Modal,
 }
 
 impl Targets {
@@ -34,6 +36,7 @@ impl Targets {
             video: (v.covers(), v.chrome || v.failure.is_some()),
             song: (song, state.current.chrome || state.player.failure.is_some()),
             panel: state.settings.player.panel && state.expanded(),
+            modal: state.modal,
         }
     }
 }
@@ -62,6 +65,14 @@ pub struct Fades {
     /// The open menu's spot and target (a new one fades in anew; its rows may change while it
     /// is open, as the Player's gains Audio when tracks arrive, without a new fade).
     menu_key: Option<(Point, Place)>,
+    /// A dialog's dim and card (`motion::DIALOG`), and the one fading out after a close.
+    pub dialog: Fader,
+    pub leaving_modal: Option<Modal>,
+    /// The open submenu (`motion::SUBMENU`, opacity only), the one fading out after it closed
+    /// while its menu stayed, and the one shown now (to tell a new one from the same).
+    pub sub: Fader,
+    pub leaving_sub: Option<SubMenu>,
+    sub_shown: Option<SubMenu>,
 }
 
 impl Fades {
@@ -76,6 +87,11 @@ impl Fades {
             menu: Fader::new(motion::WIDGET, false, now),
             leaving: None,
             menu_key: None,
+            dialog: Fader::new(motion::DIALOG, targets.modal != Modal::None, now),
+            leaving_modal: None,
+            sub: Fader::new(motion::SUBMENU, false, now),
+            leaving_sub: None,
+            sub_shown: None,
         }
     }
 
@@ -87,6 +103,8 @@ impl Fades {
         turn(&mut self.video, before.video, now_t.video, now);
         turn(&mut self.song, before.song, now_t.song, now);
         let _ = self.panel.set(now_t.panel, now);
+        self.follow_dialog(before.modal, now_t.modal, now);
+        self.follow_sub(menu, now);
         // the menu: a new one fades in; one closed by a choice is gone at once (the result
         // shows); a dismissed one (`dismiss`) fades out
         let key = menu.map(|m| (m.at, m.place.clone()));
@@ -108,6 +126,75 @@ impl Fades {
         self.drop_finished();
     }
 
+    /// A dialog opens (fades in from clear), closes (fades out, drawn as it was) or turns into
+    /// another one at once (Settings under its Remove confirm: only the confirm is new).
+    fn follow_dialog(&mut self, before: Modal, now_m: Modal, now: Instant) {
+        match (before == Modal::None, now_m == Modal::None) {
+            (true, false) => {
+                self.leaving_modal = None;
+                self.dialog.jump(false, now);
+                let _ = self.dialog.set(true, now);
+            }
+            (false, true) => {
+                self.leaving_modal = Some(before);
+                let _ = self.dialog.set(false, now);
+            }
+            (false, false) if before != now_m => {
+                self.leaving_modal = None;
+                self.dialog.jump(true, now);
+            }
+            _ => {}
+        }
+    }
+
+    /// A submenu opens (fades in), or closes while its menu stays (fades out, drawn as it was);
+    /// the menu closing takes it along (a choice: at once; a dismissal: with the menu's fade).
+    fn follow_sub(&mut self, menu: Option<&Menu>, now: Instant) {
+        let Some(menu) = menu else { return };
+        let same = |a: Option<SubMenu>, b: Option<SubMenu>| {
+            a.map(|s| (s.parent, s.sub)) == b.map(|s| (s.parent, s.sub))
+        };
+        let (before, now_s) = (self.sub_shown, menu.sub);
+        self.sub_shown = now_s;
+        if same(before, now_s) {
+            return;
+        }
+        match (now_s, before) {
+            (Some(_), _) => {
+                self.leaving_sub = None;
+                self.sub.jump(false, now);
+                let _ = self.sub.set(true, now);
+            }
+            (None, Some(old)) => {
+                self.leaving_sub = Some(old);
+                let _ = self.sub.set(false, now);
+            }
+            (None, None) => {}
+        }
+    }
+
+    /// The dialog to draw now: the open one, or the one fading out, with its opacity and its
+    /// growth (0.98 -> 1 about `centre` as it opens; leaving is opacity only).
+    pub fn dialog_look(&self, open: Modal, centre: Point) -> Option<(Modal, f32, Shift)> {
+        let (modal, on) = match (open, self.leaving_modal) {
+            (Modal::None, Some(m)) if self.dialog.visible() => (m, false),
+            (Modal::None, _) => return None,
+            (m, _) => (m, true),
+        };
+        let alpha = Fades::alpha(&self.dialog, on);
+        let grow = 1.0 - self.dialog.rest(1.0 - motion::OPEN_SCALE);
+        Some((modal, alpha, Shift::grow(grow, centre)))
+    }
+
+    /// The submenu to draw now: the open one (`live`), or the one fading out, and its opacity.
+    pub fn sub_look(&self, open: Option<SubMenu>) -> Option<(SubMenu, f32)> {
+        match (open, self.leaving_sub) {
+            (Some(s), _) => Some((s, Fades::alpha(&self.sub, true))),
+            (None, Some(s)) if self.sub.visible() => Some((s, Fades::alpha(&self.sub, false))),
+            _ => None,
+        }
+    }
+
     /// The open menu is dismissed (a press outside, Esc): it fades out from where it is.
     pub fn dismiss(&mut self, menu: Menu) {
         self.leaving = Some(menu);
@@ -121,6 +208,8 @@ impl Fades {
             &mut self.song,
             &mut self.panel,
             &mut self.menu,
+            &mut self.dialog,
+            &mut self.sub,
         ] {
             f.tick(now);
         }
@@ -131,13 +220,27 @@ impl Fades {
         if self.leaving.is_some() && !self.menu.visible() {
             self.leaving = None;
         }
+        if self.leaving_modal.is_some() && !self.dialog.visible() {
+            self.leaving_modal = None;
+        }
+        if self.leaving_sub.is_some() && !self.sub.visible() {
+            self.leaving_sub = None;
+        }
     }
 
     /// One of them moves: the frame clock is wanted (only then: idle CPU 0).
     pub fn moving(&self) -> bool {
-        [self.viewer, self.video, self.song, self.panel, self.menu]
-            .iter()
-            .any(Fader::moving)
+        [
+            self.viewer,
+            self.video,
+            self.song,
+            self.panel,
+            self.menu,
+            self.dialog,
+            self.sub,
+        ]
+        .iter()
+        .any(Fader::moving)
     }
 
     /// `f`'s opacity for a thing the state shows (`on`) or not: at rest exactly 1 or 0, so a
@@ -201,6 +304,7 @@ mod tests {
             video: (false, false),
             song: (false, false),
             panel: false,
+            modal: Modal::None,
         }
     }
 
@@ -319,5 +423,173 @@ mod tests {
         f.follow(off(), off(), Some(&grown), ms(1410));
         assert!(!f.moving(), "AC-FADE-5: no blink when its rows change");
         assert_eq!(f.menu_look(grown.at).0, 1.0);
+    }
+
+    fn with(modal: Modal) -> Targets {
+        Targets { modal, ..off() }
+    }
+
+    /// AC-MR-1: a dialog fades in over `DIALOG_OPEN` (180 ms) growing 0.98 -> 1 about the window's
+    /// centre, its dim with it (one opacity); it fades out over `DIALOG_CLOSE` (130 ms), opacity
+    /// only, as a drawn copy of what was open; turning into another dialog is at once; the clock
+    /// stops at the end; at rest the look is exactly 1 (the goldens' path).
+    #[test]
+    fn ac_mr_1_a_dialog_fades_in_grows_and_fades_out() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        motion::set_reduced(false);
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let c = Point::new(640.0, 400.0);
+        let mut f = Fades::new(off(), t0);
+        assert!(
+            f.dialog_look(Modal::None, c).is_none(),
+            "no dialog, nothing drawn"
+        );
+        // opens: first frame clear and small, the focus is the state's (not the fade's)
+        f.follow(off(), with(Modal::Shortcuts), None, t0);
+        let (m, a, shift) = f.dialog_look(Modal::Shortcuts, c).unwrap();
+        assert!(m == Modal::Shortcuts && a < 0.05 && f.moving(), "{a}");
+        assert!(shift.scale >= motion::OPEN_SCALE && shift.scale < 1.0);
+        assert_eq!(shift.origin, c);
+        f.tick(ms(90));
+        let (_, a, shift) = f.dialog_look(Modal::Shortcuts, c).unwrap();
+        assert!(a > 0.2 && a < 1.0 && shift.scale > motion::OPEN_SCALE && shift.scale < 1.0);
+        f.tick(ms(180));
+        let (_, a, shift) = f.dialog_look(Modal::Shortcuts, c).unwrap();
+        assert_eq!(
+            (a, shift.scale, f.moving()),
+            (1.0, 1.0, false),
+            "settled: the clock stops"
+        );
+        // closes: the copy fades 130 ms, no scale
+        f.follow(with(Modal::Shortcuts), off(), None, ms(500));
+        f.tick(ms(560));
+        let (m, a, shift) = f.dialog_look(Modal::None, c).unwrap();
+        assert!(
+            m == Modal::Shortcuts && a > 0.0 && a < 1.0 && shift.scale == 1.0,
+            "{a}"
+        );
+        f.tick(ms(630));
+        assert!(
+            f.dialog_look(Modal::None, c).is_none() && !f.moving(),
+            "gone after 130 ms"
+        );
+        // another dialog replacing the open one is at once
+        f.follow(off(), with(Modal::Shortcuts), None, ms(1000));
+        f.tick(ms(1200));
+        f.tick(ms(1500));
+        f.follow(
+            with(Modal::Shortcuts),
+            with(Modal::Settings(crate::app::SettingsPage::Library)),
+            None,
+            ms(1500),
+        );
+        assert!(!f.moving(), "one dialog turning into another is instant");
+        // a state that never updated draws a dialog at full opacity
+        let rest = Fades::new(off(), t0);
+        let (_, a, shift) = rest.dialog_look(Modal::Shortcuts, c).unwrap();
+        assert_eq!((a, shift), (1.0, Shift::grow(1.0, c)));
+    }
+
+    /// AC-MR-2: a submenu fades in over `SUBMENU_OPEN` (120 ms) and out over `SUBMENU_CLOSE`
+    /// (80 ms), opacity only, as a drawn copy while its menu stays; a menu closed by a choice
+    /// takes it along at once; moving the keyboard's row in it is not a new submenu.
+    #[test]
+    fn ac_mr_2_a_submenu_fades_in_and_out() {
+        use crate::context::{Action, Row, Sub};
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        motion::set_reduced(false);
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let row = |a| Row {
+            action: a,
+            enabled: true,
+            checked: false,
+        };
+        let mut menu = Menu::new(
+            Place::VideoStage,
+            Point::new(10.0, 10.0),
+            vec![row(Action::Speed)],
+            false,
+        );
+        let mut f = Fades::new(off(), t0);
+        f.follow(off(), off(), Some(&menu), t0);
+        f.tick(ms(200)); // (the menu has come in)
+        let sub = SubMenu {
+            parent: 0,
+            sub: Sub::Speed,
+            focus: None,
+        };
+        menu.sub = Some(sub);
+        f.follow(off(), off(), Some(&menu), ms(300));
+        let (_, a) = f.sub_look(menu.sub).unwrap();
+        assert!(a < 0.05 && f.moving(), "starts clear: {a}");
+        f.tick(ms(360));
+        let (_, a) = f.sub_look(menu.sub).unwrap();
+        assert!(a > 0.2 && a < 1.0, "{a}");
+        f.tick(ms(420));
+        assert_eq!((f.sub_look(menu.sub).unwrap().1, f.moving()), (1.0, false));
+        // the keyboard moves inside it: no new fade
+        menu.sub = Some(SubMenu {
+            focus: Some(2),
+            ..sub
+        });
+        f.follow(off(), off(), Some(&menu), ms(500));
+        assert!(!f.moving());
+        // it closes while the menu stays: a copy fades out over 80 ms
+        menu.sub = None;
+        f.follow(off(), off(), Some(&menu), ms(600));
+        f.tick(ms(640));
+        let (old, a) = f.sub_look(None).unwrap();
+        assert!(old.sub == Sub::Speed && a > 0.0 && a < 1.0, "{a}");
+        f.tick(ms(680));
+        assert!(f.sub_look(None).is_none() && f.leaving_sub.is_none() && !f.moving());
+        // the menu closed by a choice: gone at once, no submenu fade of its own
+        menu.sub = Some(sub);
+        f.follow(off(), off(), Some(&menu), ms(800));
+        f.tick(ms(1000));
+        f.follow(off(), off(), None, ms(1000));
+        assert!(f.sub_look(None).is_none());
+    }
+
+    /// AC-MR-7: reduced motion makes the dialog and the submenu instant, and the frame clock is
+    /// wanted by none of them at rest.
+    #[test]
+    fn ac_mr_7_reduced_motion_makes_dialogs_and_submenus_instant() {
+        use crate::context::{Action, Row, Sub};
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        motion::set_reduced(true);
+        let t0 = Instant::now();
+        let c = Point::new(100.0, 100.0);
+        let mut f = Fades::new(off(), t0);
+        f.follow(off(), with(Modal::Shortcuts), None, t0);
+        assert_eq!(
+            (f.dialog_look(Modal::Shortcuts, c).unwrap().1, f.moving()),
+            (1.0, false)
+        );
+        f.follow(with(Modal::Shortcuts), off(), None, t0);
+        assert!(f.dialog_look(Modal::None, c).is_none() && !f.moving());
+        let row = Row {
+            action: Action::Speed,
+            enabled: true,
+            checked: false,
+        };
+        let mut menu = Menu::new(Place::VideoStage, c, vec![row], false);
+        menu.sub = Some(SubMenu {
+            parent: 0,
+            sub: Sub::Speed,
+            focus: None,
+        });
+        f.follow(off(), off(), Some(&menu), t0);
+        assert!(!f.moving());
+        motion::set_reduced(false);
+        // (the CPU renderer: also instant)
+        lucidra_kit::fade::set_cpu(true);
+        let mut g = Fades::new(off(), t0);
+        g.follow(off(), with(Modal::Shortcuts), None, t0);
+        assert!(!g.moving());
     }
 }

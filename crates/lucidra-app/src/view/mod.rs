@@ -22,8 +22,9 @@ mod videos;
 pub mod viewer;
 
 use iced::widget::{Space, column, container, image, mouse_area, stack};
-use iced::{Border, Center, Element, Fill, Padding};
+use iced::{Border, Center, Element, Fill, Padding, Point};
 use lucidra_kit::empty_state::{self, EmptyState};
+use lucidra_kit::fade::Shift;
 use lucidra_kit::icon::Icon;
 use lucidra_kit::icon_button;
 use lucidra_kit::sidebar::{self, Group as SideGroup, Item, Sidebar, Storage as Meter};
@@ -58,44 +59,68 @@ pub fn view(state: &State) -> Element<'_, Message> {
         ),
     };
     // a dialog traps the keyboard focus: only its own content is a focus scope then; the window
-    // buttons stay over its dim
-    let window = match state.modal {
-        Modal::None => focus::scope(base),
+    // buttons stay over its dim. It fades in with its dim (180 ms, growing 0.98 -> 1) and out
+    // (130 ms, a drawn copy while `state.modal` is already `None`); the focus moves at once.
+    let centre = Point::new(
+        state.window_size.width / 2.0,
+        state.window_size.height / 2.0,
+    );
+    let (modal_now, alpha, shift) =
+        state
+            .fades
+            .dialog_look(state.modal, centre)
+            .unwrap_or((Modal::None, 1.0, Shift::NONE));
+    let base = match (modal_now, state.modal) {
+        // (leaving: the page under it is live again)
+        (Modal::None, _) | (_, Modal::None) => focus::scope(base),
+        _ => base,
+    };
+    let window = match modal_now {
+        Modal::None => base,
         Modal::Settings(page) => stack![
-            over_dimmed(
+            modal::layered(
                 base,
-                focus::scope(settings::view(state, page, s)),
+                || focus::scope(settings::view(state, page, s)),
                 Message::CloseModal,
+                alpha,
+                shift,
             ),
             caption_layer(state, s)
         ]
         .into(),
-        Modal::Shortcuts if state.video.covers() => {
-            stack![video::shortcuts(base, s), caption_layer(state, s)].into()
-        }
+        Modal::Shortcuts if state.video.covers() => stack![
+            video::shortcuts(base, s, (alpha, shift)),
+            caption_layer(state, s)
+        ]
+        .into(),
         Modal::Shortcuts => stack![
-            modal::over_sized(
+            modal::over_fading(
                 base,
-                focus::scope(shortcuts::view(state, s)),
+                || focus::scope(shortcuts::view(state, s)),
                 Message::CloseModal,
+                alpha,
+                shift,
             ),
             caption_layer(state, s)
         ]
         .into(),
         Modal::RemoveFolder(id, back) => stack![
-            modal::over(
+            modal::over_fading(
                 // (asked from Settings › Library: the dialog stays under the confirm)
                 match back {
-                    Some(page) => over_dimmed(
+                    Some(page) => modal::layered(
                         base,
-                        focus::scope(settings::view(state, page, s)),
+                        || focus::scope(settings::view(state, page, s)),
                         Message::CloseModal,
+                        1.0,
+                        Shift::NONE,
                     ),
                     None => base,
                 },
-                remove_folder(state, id, s),
-                REMOVE_W,
+                || modal::card(remove_folder(state, id, s), REMOVE_W),
                 Message::CloseModal,
+                alpha,
+                shift,
             ),
             caption_layer(state, s)
         ]
@@ -233,25 +258,6 @@ fn drag_space<'a>(bar: impl Into<Element<'a, Message>>) -> Element<'a, Message> 
     mouse_area(bar)
         .on_press(Message::Chrome(header::Caption::Drag.into())) // mouse only: moves the window
         .into()
-}
-
-/// `base` dimmed behind the Settings frame, the frame over it; a press on the dim closes, as
-/// `modal::over_sized`. The dim is the kit's one rule for every dialog and theme (`scrim`).
-fn over_dimmed<'a>(
-    base: Element<'a, Message>,
-    dialog: Element<'a, Message>,
-    close: Message,
-) -> Element<'a, Message> {
-    use iced::widget::{mouse_area, stack};
-    let scrim = scrim();
-    let dim = mouse_area(
-        container(Space::new())
-            .width(Fill)
-            .height(Fill)
-            .style(move |_| container::Style::default().background(scrim)),
-    )
-    .on_press(close); // mouse only: Esc is the host's
-    stack![base, dim, dialog].into()
 }
 
 /// The dim behind a dialog: black 55 % in every theme, the same token as the kit's dialogs

@@ -338,6 +338,7 @@ impl State {
                     video: (false, false),
                     song: (false, false),
                     panel: false,
+                    modal: Modal::None,
                 },
                 Instant::now(),
             ),
