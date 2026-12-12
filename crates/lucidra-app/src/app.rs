@@ -206,19 +206,13 @@ pub struct Options {
     pub measure_startup: Option<Instant>,
     /// Neither read nor write the settings file (smoke tests, `--measure-startup`).
     pub no_settings: bool,
-    /// A file or folder from the command line (`lucidra <path>`, the OS's "Open with"):
-    /// images and folders open in the Viewer, music in the player.
-    pub open: Option<Opened>,
+    /// The files and folders from the command line (`lucidra <path>…`, the OS's "Open with"),
+    /// absolute, a folder known before the window exists (one `stat` each in `main`, never on
+    /// the UI thread). They open exactly as a forwarded launch's do ([`State::forwarded`],
+    /// AC-SI-9): a folder in the Viewer, files as [`State::open_paths`] opens them.
+    pub open: Vec<lucidra_platform::instance::Item>,
     /// This process is the running instance (ADR 0015): its endpoint, served once the app runs.
     pub instance: Option<std::sync::Arc<lucidra_platform::instance::Primary>>,
-}
-
-/// What the command line opened (a folder is known before the window exists: one `stat` in
-/// `main`, never on the UI thread).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Opened {
-    File(std::path::PathBuf),
-    Folder(std::path::PathBuf),
 }
 
 /// What start-up read: the settings, what was found, and the file (none: not saved).
@@ -395,14 +389,7 @@ impl State {
         let (player, tags) = Player::restore(&state.settings.player);
         state.player = player;
         // a file from the command line: its decode starts now, before the window opens
-        let opened = match options.open.clone() {
-            Some(Opened::Folder(dir)) => {
-                let size = state.window_size;
-                state.viewer.open_folder(dir, size).map(Message::Viewer)
-            }
-            Some(Opened::File(file)) => state.open_paths(vec![file], true, true),
-            None => Task::none(),
-        };
+        let opened = state.forwarded(options.open.clone());
         (
             state,
             Task::batch([
@@ -3110,6 +3097,30 @@ mod tests {
             fwd("/p/other.jpg", false),
         ]));
         assert!(s.viewer.shown, "the folder in the Viewer");
+    }
+
+    /// Break B4 / AC-SI-9: a cold start opens the same set a forward does (it used to open the
+    /// first path only: "Open with" on a song and a film opened the song when Lucidra was
+    /// closed, the film when it ran).
+    #[test]
+    fn breaker_b4_a_cold_start_opens_what_a_forward_opens() {
+        let paths = vec![fwd("/m/one.flac", false), fwd("/films/a film.mkv", false)];
+        let (cold, _) = State::start(
+            Start {
+                settings: Settings::default(),
+                found: Found::Missing,
+                file: None,
+            },
+            &Options {
+                no_settings: true,
+                open: paths.clone(),
+                ..Options::default()
+            },
+        );
+        let mut warm = State::new(Settings::default());
+        let _ = warm.update(Message::Forwarded(paths));
+        assert!(warm.video.shown, "a forward opens the film among them");
+        assert!(cold.video.shown, "so does a cold start");
     }
 
     /// Breaker 3: an image dropped on a film shows in the Viewer, never behind the Player

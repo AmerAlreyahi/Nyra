@@ -108,6 +108,17 @@ fn main() -> ExitCode {
             _ => paths.push(arg_os),
         }
     }
+    // the paths, absolute, a folder known (one stat each; the same list opens here or is
+    // forwarded)
+    let items: Vec<instance::Item> = (paths.iter().take(instance::MAX_PATHS))
+        .map(|p| {
+            let path = absolute(p);
+            instance::Item {
+                folder: path.is_dir(),
+                path,
+            }
+        })
+        .collect();
     // one Lucidra per user and library (ADR 0015): before anything else is made
     let library_on =
         !options.no_settings || std::env::var_os(lucidra_core::paths::DATA_DIR_ENV).is_some();
@@ -120,15 +131,6 @@ fn main() -> ExitCode {
             .inspect_err(|why| eprintln!("lucidra: single instance off: {why}"))
     {
         let checked = Instant::now();
-        let items: Vec<instance::Item> = (paths.iter().take(instance::MAX_PATHS))
-            .map(|p| {
-                let path = absolute(p);
-                instance::Item {
-                    folder: path.is_dir(),
-                    path,
-                }
-            })
-            .collect();
         match instance::claim(&at, &items, FORWARD_TIMEOUT) {
             instance::Claim::Primary(p) => options.instance = Some(std::sync::Arc::new(p)),
             instance::Claim::Forwarded => return ExitCode::SUCCESS,
@@ -142,23 +144,8 @@ fn main() -> ExitCode {
             );
         }
     }
-    // ponytail: one path opens (the first); the others are named and left. Open them as the
-    // Viewer's list (or the player's queue) when "Open with" on a multi-selection needs it.
-    if let Some((first, rest)) = paths.split_first() {
-        if !rest.is_empty() {
-            eprintln!(
-                "lucidra: opening {}; {} more path(s) left unopened",
-                std::path::Path::new(first).display(),
-                rest.len()
-            );
-        }
-        let path = absolute(first);
-        // one stat before the window exists (never on the UI thread)
-        options.open = Some(match path.is_dir() {
-            true => lucidra_app::app::Opened::Folder(path),
-            false => lucidra_app::app::Opened::File(path),
-        });
-    }
+    // what this launch opens is what a forwarded one would (AC-SI-9, break B4)
+    options.open = items;
     if cpu {
         // SAFETY: set before any other thread exists (iced reads it when it makes the renderer).
         unsafe { std::env::set_var("ICED_BACKEND", "tiny-skia") };
