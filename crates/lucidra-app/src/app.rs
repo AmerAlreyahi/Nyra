@@ -3475,12 +3475,18 @@ mod tests {
         let mut s = State::new(lucidra_core::settings::Settings::default());
         s.window_size = Size::new(1280.0, 800.0);
         let inset = lucidra_kit::float_player::INSET;
-        let (a, b) = (s.float_left(Corner::Start, 0.0), s.float_left(Corner::End, 0.0));
+        let (a, b) = (
+            s.float_left(Corner::Start, 0.0),
+            s.float_left(Corner::End, 0.0),
+        );
         assert_eq!(a, inset);
         assert!(b > a, "the end corner is further along");
         let dragged = s.float_left(Corner::Start, 200.0);
         assert_eq!(dragged, inset + 200.0);
-        assert!(dragged - b < 0.0, "let go left of the end corner: it glides right");
+        assert!(
+            dragged - b < 0.0,
+            "let go left of the end corner: it glides right"
+        );
     }
 
     /// AC-UXF-7: a copy that worked says "Copied" for a moment, and the note goes by itself; a
