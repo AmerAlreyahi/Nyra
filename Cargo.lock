@@ -2433,6 +2433,7 @@ dependencies = [
  "kamadak-exif",
  "lucidra-core",
  "rawler",
+ "rayon",
  "resvg",
  "symphonia",
  "turbojpeg",
