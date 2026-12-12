@@ -30,13 +30,18 @@
 - **AC-SI-6 Names.** Paths with spaces, Arabic, and (Unix) non-UTF-8 bytes arrive byte-for-byte; a
   relative path arrives absolute.
 - **AC-SI-7 Hostile input.** A message with a wrong magic, an over-cap count (> 4096) or length
-  (> 64 KiB) or any truncation is an error, never a panic or an unbounded allocation.
+  (> 64 KiB), a message over 1 MiB in all, a folder flag other than 0/1, an empty, NUL-holding or
+  relative path, or any truncation is an error, never a panic or an unbounded allocation. One
+  500 ms deadline covers a whole exchange, and the paths open only when the sender's commit byte
+  arrives (a launch that gave up is never also opened by the running one).
 - **AC-SI-8 Not for self-tests.** `--self-test-*`, `--version`, `--help` never forward; with the
   library off (`--no-settings` without `LUCIDRA_DATA_DIR`) there is no check.
 - **AC-SI-9 What opens.** The running window un-minimises and takes the focus, then opens the paths
   as `lucidra <path>` would on a cold start: a folder in the Viewer (its first image); files as
   `open_paths` (images → Viewer, a film → Player, music → player with one media at a time: a film
-  closes first). An open dialog or menu closes first. No paths: it only comes to the front.
+  closes first). An open dialog or menu closes first. No paths: it only comes to the front. A
+  cold start opens the same set (`State::forwarded`), and the Linux desktop entry takes `%F`, so a
+  multi-selection is one launch.
 - **AC-SI-10 Cheap.** The check costs ≈ 1 ms or less when nothing runs (a folder, a lock, a bind);
   cold start does not regress (PLAN.md §2: ≤ 300 ms).
 
@@ -46,6 +51,7 @@
 2. Wayland activation tokens (the window may only ask for attention).
 3. Option C: open in a new window.
 4. Several folders forwarded at once: the first opens (the command line's rule).
+5. Once the window starts closing nothing is answered (a launch then starts on its own).
 
 ## AC → tests
 
@@ -55,12 +61,12 @@
 | AC-SI-2 | `instance::tests::ac_si_2_two_launches_racing_make_exactly_one_running_instance` (8 at once) |
 | AC-SI-3 | `instance::tests::ac_si_3_after_the_running_one_is_gone_the_next_launch_runs` |
 | AC-SI-4 | `instance::tests::ac_si_4_a_running_one_that_does_not_answer_lets_the_launch_start_after_the_timeout` |
-| AC-SI-5 | `instance::tests::ac_si_5_the_socket_and_its_folder_are_this_users_only` (Unix); Windows DACL: review + manual script below |
+| AC-SI-5 | `instance::tests::ac_si_5_the_socket_and_its_folder_are_this_users_only`, `review_1_…` (a pre-existing 0755 folder, a link) (Unix); Windows (CI): `review_blocker_the_pipe_is_this_users_and_systems_only`, `review_blocker_the_first_pipe_instance_flag_keeps_squatters_out`, `breaker_b2_a_pipe_instance_exists_between_every_two_connections` |
 | AC-SI-6 | `instance::tests::ac_si_6_a_message_round_trips_names_with_spaces_and_arabic`, `ac_si_6_non_utf8_names_go_across_whole`; the relative path in `tests/instance.rs::ac_si_1_…` |
-| AC-SI-7 | `instance::tests::ac_si_7_hostile_messages_are_errors_never_panics` (every truncation) |
+| AC-SI-7 | `instance::tests::ac_si_7_hostile_messages_are_errors_never_panics` (every truncation), `breaker_b11_…`, `review_nit_a_message_is_capped_in_all_…`, `breaker_b3_…` |
 | AC-SI-8 | `tests/instance.rs::ac_si_8_the_self_tests_never_forward` |
-| AC-SI-9 | `app::tests::ac_si_9_forwarded_paths_open_as_the_command_line_opens_them` |
-| AC-SI-10 | `PERF instance_check_ms` (`--measure-startup` with `LUCIDRA_DATA_DIR`); numbers in `docs/perf.md` |
+| AC-SI-9 | `app::tests::ac_si_9_forwarded_paths_open_as_the_command_line_opens_them`, `breaker_b4_a_cold_start_opens_what_a_forward_opens` |
+| AC-SI-10 | `instance::tests::ac_si_10_the_check_is_cheap_when_nothing_runs` (100 ms ceiling, debug); `PERF instance_check_ms` (`--measure-startup` with `LUCIDRA_DATA_DIR`); numbers in `docs/perf.md` |
 
 ## Manual test (owner, Windows 11 and Ubuntu)
 

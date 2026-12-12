@@ -62,3 +62,34 @@ Not testable here (manual, Windows / macOS / a real display):
 - With a display: what the window does with forwarded 0-byte, missing or unreadable files and with a folder holding no image. Also bidi overrides (U+202E) in song titles inside All songs rows, focus and raise on Wayland, and the B10 close window.
 
 **Open: 11** (B1–B11: 2 medium, 8 low, 1 nit).
+
+## Fixes
+
+Branch `fix/si-review`, 2026-12-12. Windows code type-checks here (`cargo clippy -p lucidra-platform
+--target x86_64-pc-windows-msvc --all-targets -- -D warnings`) but was not run: its tests run on
+CI's windows-latest.
+
+| Finding | Commit | Test (names after the finding) |
+|---|---|---|
+| Review blocker = B2: pipe takeover, impersonation | `c0a1984` | Windows (CI): `review_blocker_the_first_pipe_instance_flag_keeps_squatters_out`, `breaker_b2_a_pipe_instance_exists_between_every_two_connections`, `review_blocker_the_pipe_is_this_users_and_systems_only` (DACL). The next instance is made before the connected one is handed off (a failed connect or a failed `CreateNamedPipeW` keeps the old instance); client opens with `SECURITY_IDENTIFICATION`; before writing it checks the server process's token user (`GetNamedPipeServerProcessId` + `OpenProcessToken`) is its own. The impersonation level and the SID check have no test (needs a second user): manual. |
+| Should-fix 1 = B6: folder mode, owner, link, umask, long path | `db8a48f` | `review_1_an_existing_instance_folder_is_made_0700` (a 0755 folder), `review_1_a_link_or_another_users_folder_is_refused` (link; owner check via `owned_by` with another uid), `breaker_b6_a_socket_path_that_is_too_long_is_an_error_to_show` (`Endpoint::new` returns the reason, `main` prints it). Dedicated `<dir>/instance`; chmod 0700 before `bind`, so the socket never sits in a loose folder. |
+| Should-fix 2: no Windows test for AC-SI-5 | `c0a1984` | the three Windows tests above |
+| Should-fix 3: `GetTokenInformation` alignment | `c0a1984` | no test (UB, not observable); buffer is `Vec<u64>` |
+| Should-fix 4: missing ponytail markers | `f9881c1` | markers for macOS Finder opens, Wayland activation token, the environment-dependent instance folder (B5b); the double open and the per-read timeout are fixed instead (B3) |
+| B1: songs sort 1 s per 100k | `80df7ed` | `breaker_b1_sorting_songs_builds_each_key_once` (fails with the old sort: 606 ms against a 350 ms ceiling in debug); `perf_100k_songs_load` (ignored; numbers in docs/perf.md: sort ≈ 500 ms to 56-66 ms, load 608-681 ms to 203-237 ms) |
+| B3: whole-message deadline, idle client, double open | `c0a1984` | `breaker_b3_idle_and_dripping_senders_do_not_keep_a_launch_from_forwarding`, `breaker_b3_a_sender_that_never_commits_is_not_delivered`. 500 ms for the whole exchange (below the launch's 1.5 s: asserted at compile time in `main.rs`), a thread per sender (max 8), and a commit byte the sender sends only while it still waits. Windows: the deadline is checked between reads only (ponytail in `instance.rs`: blocking pipe reads, no `CancelSynchronousIo`). |
+| B4: multi-select, cold start vs forward | `8448ea0` | `breaker_b4_a_cold_start_opens_what_a_forward_opens`; desktop entry `Exec=lucidra %F` (`tests/associations.rs`) |
+| B5: key on the unnormalised data path | `f9881c1` | `breaker_b5_one_library_is_one_key_however_its_path_is_spelled` (trailing separator, `..`, a link). Part (b), the folder depending on `XDG_RUNTIME_DIR`: ponytail marker, not changed (the library lock catches it). |
+| B6 | see should-fix 1 | |
+| B7: `/`, home, parents, system folders offered and ticked | `fbf3b39` (after `fe51aee`) | `breaker_b7_the_root_home_its_parents_and_system_folders_are_never_offered`, `breaker_b7_only_a_folder_under_home_starts_ticked`, app `breaker_b9_…` (an unticked folder is not added) |
+| B8: XDG-disabled folder falls back | `fbf3b39` | `breaker_b8_a_disabled_xdg_folder_is_no_folder_not_the_home_name` |
+| B9: links, nested roots | `fbf3b39` | `breaker_b9_a_link_and_its_target_are_one_folder` (core), `breaker_b9_a_folder_holding_a_library_folder_is_not_offered_and_outside_home_is_unticked` (app). Windows case folding in `offered()` is by lower-casing; not run on Windows. |
+| B10: OK after shutdown begins | `c0a1984` | `breaker_b10_after_stop_nothing_is_answered_or_delivered` (`Primary::stop` is the first step of `close()`; a launch in that window starts on its own at once) |
+| B11: flags, empty/NUL/relative paths | `c0a1984` | `breaker_b11_flags_empty_nul_and_relative_paths_are_refused` |
+| Nit: total message cap | `c0a1984` | `review_nit_a_message_is_capped_in_all_not_only_per_path` (1 MiB; was 256 MiB) |
+| Nit: per-read listener timeout | `c0a1984` | = B3 |
+| Nit: stat before claim | not changed | moot after B4: the cold start now opens the whole list too, so every path is stat'ed either way (one `is_dir` each, off the UI thread) |
+| Nit: `'audio'` literal | `80df7ed` | covered by the songs tests (`ac_vm_4_…`) |
+| Nit: disc before track | `80df7ed` | `review_nit_songs_sort_by_disc_before_track` (`disc_no` was in the schema but never written: the probe and the insert now carry it) |
+| Nit: AC-SI-10 named test | last commit | `ac_si_10_the_check_is_cheap_when_nothing_runs` |
+| Nit: GIT-03 (one commit, three features) | not changed | history; not rewritten (AGENTS rule 14) |

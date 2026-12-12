@@ -78,10 +78,11 @@ choice. The owner chose A now; C stays possible later.
 - **Wayland** may refuse to raise the window (focus-stealing prevention without an activation
   token); the window then only asks for attention. Upgrade: forward `XDG_ACTIVATION_TOKEN`.
 - **Windows** reads the pipe blocking (no overlapped IO): a same-user process that connects and
-  never writes stalls the listener; later launches time out and start on their own.
+  never writes holds one of 8 sender threads (the listener never waits on it) until it exits.
 - A Unix socket path over ~100 bytes (a very long home) turns single instance off for that user.
 - Folders after the first file of a multi-selection are left (the command line's existing rule).
-- A second launch that times out after the running one did receive its paths opens them twice.
+- ~~A second launch that times out after the running one did receive its paths opens them
+  twice.~~ Fixed (2026-12-12): the running one opens the paths only on the sender's commit byte.
 
 ## Future: option C — "Open in new window"
 

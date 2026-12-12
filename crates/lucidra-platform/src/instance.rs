@@ -1393,6 +1393,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    #[test]
+    fn ac_si_10_the_check_is_cheap_when_nothing_runs() {
+        // (release: 0.05 ms, docs/perf.md `PERF instance_check_ms`; a debug build on a busy CI
+        // runner gets a wide margin)
+        let d = dir("cheap");
+        let at = Endpoint::new(&d, Path::new("/data/cheap")).unwrap();
+        let t = Instant::now();
+        let first = claim(&at, &[], Duration::from_secs(1));
+        assert!(matches!(first, Claim::Primary(_)));
+        assert!(
+            t.elapsed() < Duration::from_millis(100),
+            "{:?}",
+            t.elapsed()
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// The child side of the two-process test: a second launch (run only when the parent asks).
     #[test]
     fn si_child_launch() {
