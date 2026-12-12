@@ -253,7 +253,12 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Reactive<'_, M> {
     ) {
         fade::note_renderer(renderer);
         let st = tree.state.downcast_ref::<State>();
-        let (h, p) = self.fixed.unwrap_or_else(|| st.track.at(st.now.get()));
+        // (the CPU renderer has no frame to spare: no lift and no shrink there, the control as at rest)
+        let (h, p) = match (self.fixed, fade::cpu()) {
+            (Some(fixed), _) => fixed,
+            (None, true) => (0.0, 0.0),
+            (None, false) => st.track.at(st.now.get()),
+        };
         let (scale, dy) = self.look.pose(h, p);
         let draw = |r: &mut iced::Renderer| {
             self.content.as_widget().draw(
