@@ -111,17 +111,31 @@ of the running app. Manual test for the owner is below.
     tiles numbered by their place on screen; `app::tests::ac_ml_4_the_grid_staggers_on_enter_filter_...`.
   - Perf: `tests/motion_lively_perf.rs::ac_ml_3_page_switch_frame_cost` (release, whole window, empty
     Folders page): mid-slide 0.368 ms best, at rest 0.255 ms best.
-- **Not done yet** (next, in this order):
-  1. AC-ML-3 left: active-row indicator `Glide` (one bar that moves between rows; needs the rows' y in
-     the kit), search-pill focus ring (a stateful wrapper around `text_input`'s focus).
-  2. AC-ML-4 left: filter-chip and layout segmented thumbs (`GLIDE`), grid reflow (`LIST`),
-     scroll-to-date (`GLIDE`), folder tree `Expand`, empty to grid `Crossfade`, checklist ticks,
-     recently-played covers (`THUMB_IN`), drag-over feedback (`Appear`); tile hover (`Look::TILE`) on the
-     grid is not wrapped yet (so no hover cost on a 100k grid was added or measured).
-  3. AC-ML-5 viewer and players: waits for `fix/ux-batch-1` to merge (see the earlier list).
-  4. AC-ML-6 settings and dialogs: page `Switch`, search results `Switch`, hit mark `Crossfade` (fixes the
-     wrong comment near app.rs:2034), toggles and segmented `GLIDE`, dropdown `MENU`, theme/mode/language
-     `CROSSFADE`, focus ring `GLIDE`.
-  5. AC-ML-7 / 8 for the whole app and the owner's manual test script.
+- **Done in the second builder session** (each its own commit; test names carry the AC id):
+  - AC-ML-6 GLIDE toggle knob (`anim::Follow`, `button::toggle`); AC-ML-3 GLIDE the sidebar's open mark
+    (`Item.lit`, `State.lit_x`); AC-ML-4 GLIDE segmented thumbs (`anim::Thumb`, `lively.rs`), scroll-to-date
+    (`Library.jump`), grid tile `Look::TILE`; AC-ML-4 EXPAND folder tree (`Library.tree_x`); AC-ML-4
+    CROSSFADE empty/grid (Timeline only, `State.body`); checklist tick pop (`Follow::scaling`); THUMB_IN
+    for Recently played covers (`player.art_at`); APPEAR the drop target (`Message::DropOver`).
+  - AC-ML-6 SWITCH Settings pages and the nav's results (`State.settings_pages`, `settings_find`);
+    CROSSFADE the search hit's mark (`State.mark_fade`, fixes the wrong comment); MENU the drop-down menu
+    grows and fades in (`dropdown.rs`); CROSSFADE theme / language / interface size (`State.veil`).
+  - Perf (release, 100k placeholder tiles, `tests/motion_lively_grid.rs`, best/median): mid-stagger frame
+    0.308 / 0.323 ms, at rest 0.287 / 0.317 ms, hover event+draw 0.013 / 0.014 ms (budget 2 ms).
+    The allocation-count test moved apart from the grid tests (the counter is process-wide).
+- **Differences the owner must approve**: the sidebar mark hands over by a cross-fade between rows, not one
+  travelling bar (row y depends on animated group heights); the drop target is an inert tint with a 2 px
+  ring, no words (no board design); the theme/language/size change dips through a veil of the old
+  background colour, not a blend of two renders (no screen copy); the empty/grid crossfade covers the
+  Timeline only; thumbs and the date jump carry `ponytail:` markers (a mid-glide choice restarts from the
+  old choice; a wheel scroll outside the sent band cancels the jump).
+- **Not done** (next, in this order):
+  1. Search-pill focus ring and the global focus-ring `GLIDE` (needs a ring tracker in `focus.rs`);
+     filter-chip active thumb (chips are buttons); grid reflow `LIST` (tiles gliding on resize / sidebar
+     toggle); Videos page empty-to-grid crossfade; dialogs and menus at the new tokens.
+  2. Goldens for changed screens and the gallery (only the Recently played golden settles its covers now).
+  3. AC-ML-5 viewer and players: waits for `fix/ux-batch-1`.
+  4. AC-ML-7 / 8 whole-app idle and reduced-motion proofs for the new motions, and the manual test script
+     (a real GPU) for the owner.
 - The page switch's leaving page keeps its widget state (scroll offset): `Switch` gives each content its own
   place in a 3-slot stack (`ac_ml_3_a_leaving_page_keeps_its_scroll_offset`).
