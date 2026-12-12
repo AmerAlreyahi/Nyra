@@ -260,6 +260,8 @@ pub struct State {
     pub find: Find,
     /// The setting a search hit opened, marked until `settings_search::MARK` has passed.
     pub mark: Option<(Spot, Instant)>,
+    /// How strongly the mark shows (`CROSSFADE`: it fades in with the hit and back out).
+    pub mark_fade: lucidra_kit::motion::Shown,
     focus_before: Option<Id>,
     /// The library window (from its `Opened` event).
     window: Option<window::Id>,
@@ -346,6 +348,11 @@ impl State {
             search: String::new(),
             find: Find::default(),
             mark: None,
+            mark_fade: lucidra_kit::motion::Shown::at_rest(
+                lucidra_kit::motion::CROSSFADE_PACE,
+                false,
+                Instant::now(),
+            ),
             focus_before: None,
             window: None,
             last_bar_press: None,
@@ -1465,7 +1472,11 @@ impl State {
                 if let Some((_, since)) = self.mark
                     && now.duration_since(since) >= settings_search::MARK
                 {
-                    self.mark = None;
+                    // (it fades back, and goes once it has)
+                    self.fade_mark(false, now);
+                    if !self.mark_fade.moving(now) {
+                        self.mark = None;
+                    }
                 }
             }
             Message::ToggleShortcuts => match self.modal {
@@ -1843,11 +1854,22 @@ impl State {
         }
     }
 
+    /// The mark fades in (`on`) or back out (`CROSSFADE`; at once on the CPU renderer).
+    fn fade_mark(&mut self, on: bool, now: Instant) {
+        let pace = lucidra_kit::motion::CROSSFADE_PACE;
+        match lucidra_kit::fade::cpu() {
+            true => self.mark_fade = lucidra_kit::motion::Shown::at_rest(pace, on, now),
+            false if on => self.mark_fade = lucidra_kit::motion::Shown::opening(pace, now),
+            false => self.mark_fade.close(now),
+        }
+    }
+
     /// A search hit: its page, the row marked for a moment, scrolled to it; the search clears.
     fn open_hit(&mut self, e: &'static Entry) -> Task<Message> {
         self.modal = Modal::Settings(e.page);
         self.find.clear();
         self.mark = (e.spot != Spot::Page).then(|| (e.spot, Instant::now()));
+        self.fade_mark(self.mark.is_some(), self.now);
         iced::widget::operation::snap_to(
             SETTINGS_PAGE_ID,
             iced::widget::operation::RelativeOffset {
@@ -2247,7 +2269,7 @@ impl State {
         if cfg!(windows) {
             subs.push(Subscription::run(snap::hover));
         }
-        // (a marked setting fades back after a moment: a 250 ms beat only while one is marked)
+        // (a marked setting fades in, holds, and fades back: a 250 ms beat only while one is marked)
         if self.mark.is_some() {
             subs.push(lucidra_kit::motion::beats().map(Message::MarkTick));
         }
@@ -2325,6 +2347,7 @@ impl State {
             || lucidra_kit::motion::Moving::moving(&self.thumbs, self.now)
             || lucidra_kit::motion::Moving::moving(&self.body, self.now)
             || lucidra_kit::motion::Moving::moving(&self.drop_over, self.now)
+            || self.mark.is_some() && self.mark_fade.moving(self.now)
             || lucidra_kit::motion::Moving::moving(&self.settings_pages, self.now)
             || lucidra_kit::motion::Moving::moving(&self.settings_find, self.now)
             || lucidra_kit::motion::Moving::moving(&self.indexing, self.now)
@@ -3476,6 +3499,39 @@ mod tests {
             &s.settings_pages,
             s.now
         ));
+    }
+
+    /// AC-ML-6 (CROSSFADE): a search hit's mark fades in with the hit, holds, fades back out after
+    /// `MARK` and is gone once it has; the clock stops after.
+    #[test]
+    fn ac_ml_6_the_search_hit_mark_fades_in_and_back() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::SettingsSearch("density".into()));
+        let _ = s.update(Message::SettingsSearchGo);
+        assert_eq!(s.mark.map(|m| m.0), Some(Spot::Density));
+        let t = s.now;
+        let a = |at| s.mark_fade.alpha(at);
+        assert!(a(t) < 0.3, "starts clear: {}", a(t));
+        let mid = a(t + Duration::from_millis(100));
+        assert!(mid > 0.05 && mid < 1.0, "fading in: {mid}");
+        assert!(
+            (a(t + Duration::from_millis(900)) - 1.0).abs() < 0.01,
+            "held"
+        );
+        // at MARK it starts to fade out and the mark stays until it has
+        let start = t + settings_search::MARK + Duration::from_millis(50);
+        let _ = s.update(Message::MarkTick(start));
+        assert!(s.mark.is_some(), "still there while it fades");
+        let mid = s.mark_fade.alpha(start + Duration::from_millis(100));
+        assert!(mid > 0.0 && mid < 1.0, "fading out: {mid}");
+        let _ = s.update(Message::MarkTick(start + Duration::from_secs(1)));
+        assert_eq!(s.mark, None);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
     }
 
     /// AC-ML-3: maximising glides the window's rim and corner radius to nothing, restoring glides
