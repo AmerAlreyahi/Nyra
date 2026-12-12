@@ -85,6 +85,9 @@ impl Endpoint {
     pub fn new(dir: &Path, data: &Path) -> io::Result<Endpoint> {
         // the library, not its spelling: `lib`, `lib/`, `./lib` and a link to it share one key
         // (break B5)
+        // made first: a first-ever launch would otherwise key on the spelled path and every
+        // later one on the canonical form (`\\?\C:\…` on Windows), two keys (re-review)
+        let _ = std::fs::create_dir_all(data);
         let data = std::fs::canonicalize(data)
             .or_else(|_| std::path::absolute(data))
             .unwrap_or_else(|_| data.to_path_buf());
@@ -1186,6 +1189,17 @@ mod tests {
             assert_eq!(plain, key(&d.join("link")), "a link");
         }
         assert_ne!(plain, key(&d.join("lib2")));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Re-review: a first-ever launch (no data folder yet) and every later one share one key.
+    #[test]
+    fn rereview_a_first_launch_and_a_later_one_share_the_key() {
+        let d = dir("first");
+        let fresh = d.join("not-yet");
+        let first = Endpoint::new(&d, &fresh).unwrap().lock;
+        assert!(fresh.is_dir(), "made before the key");
+        assert_eq!(first, Endpoint::new(&d, &fresh).unwrap().lock);
         let _ = std::fs::remove_dir_all(&d);
     }
 
