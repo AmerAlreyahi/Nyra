@@ -27,6 +27,7 @@ mod follow;
 pub mod gallery;
 mod glide;
 mod reactive;
+pub mod ring;
 mod stagger;
 mod switch;
 
