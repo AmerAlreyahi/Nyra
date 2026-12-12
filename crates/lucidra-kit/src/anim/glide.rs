@@ -59,6 +59,59 @@ impl<const N: usize> Moving for Glide<N> {
     }
 }
 
+/// A segmented control's thumb: it glides from the old choice to the new (`GLIDE`), as the
+/// progress `segmented` takes (`from`, `chosen`, `progress`). Choices are indices into the
+/// control's options.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Thumb {
+    from: usize,
+    to: usize,
+    k: Glide<1>,
+}
+
+impl Thumb {
+    pub fn new(choice: usize, now: Instant) -> Thumb {
+        Thumb {
+            from: choice,
+            to: choice,
+            k: Glide::new([1.0], now),
+        }
+    }
+
+    /// Glides to `choice` (`false` when it is the one it is on).
+    // ponytail: a choice made mid-glide starts from the old choice, not from where the thumb
+    // is; carry the thumb's position when a control is flipped faster than 260 ms matters.
+    pub fn choose(&mut self, choice: usize, now: Instant) -> bool {
+        if choice == self.to {
+            return false;
+        }
+        self.from = self.to;
+        self.to = choice;
+        self.k = Glide::new([0.0], now);
+        self.k.set([1.0], now);
+        true
+    }
+
+    /// The choice the thumb leaves and the one it goes to.
+    pub fn from(&self) -> usize {
+        self.from
+    }
+    pub fn to(&self) -> usize {
+        self.to
+    }
+
+    /// 0 at the old choice, 1 at the new one (a little past while the spring settles).
+    pub fn progress(&self, now: Instant) -> f32 {
+        self.k.get(0, now)
+    }
+}
+
+impl Moving for Thumb {
+    fn moving(&self, now: Instant) -> bool {
+        self.k.moving(now)
+    }
+}
+
 /// A rect that turns into another (grid tile -> viewer, mini player -> stage): `[x, y, w, h]`
 /// glide by `HERO`. In the view, `morph.view(now, content)` places the content in the animated
 /// rect (window coordinates) inside a parent that fills the window.
@@ -140,6 +193,31 @@ mod tests {
     fn gpu() {
         fade::set_cpu(false);
         motion::set_reduced(false);
+    }
+
+    /// AC-ML-4 (GLIDE): a segmented thumb goes from the old choice to the new by a progress that
+    /// is partway on the way, is 1 once settled, and stops asking for frames.
+    #[test]
+    fn ac_ml_4_a_thumb_glides_from_the_old_choice_to_the_new() {
+        gpu();
+        let t0 = Instant::now();
+        let mut t = Thumb::new(0, t0);
+        assert!(!t.moving(t0) && t.progress(t0) == 1.0);
+        assert!(!t.choose(0, t0), "the same choice is nothing");
+        assert!(t.choose(1, t0));
+        assert_eq!((t.from(), t.to()), (0, 1));
+        assert!(t.progress(t0) < 0.05);
+        let mid = t.progress(t0 + Duration::from_millis(70));
+        assert!(mid > 0.1 && mid < 0.95, "{mid}");
+        assert!(t.moving(t0 + Duration::from_millis(70)));
+        let end = t0 + Duration::from_secs(2);
+        assert!((t.progress(end) - 1.0).abs() < 0.01 && !t.moving(end));
+        // the CPU renderer has no frame to spare: there it is at the end at once
+        fade::set_cpu(true);
+        let mut t = Thumb::new(0, t0);
+        t.choose(1, t0);
+        assert_eq!((t.progress(t0), t.moving(t0)), (1.0, false));
+        gpu();
     }
 
     /// AC-ML-1: a glide overshoots its target a little and settles on it; a retarget keeps each

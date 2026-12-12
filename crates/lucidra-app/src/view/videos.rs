@@ -8,7 +8,6 @@ use iced::widget::responsive;
 use lucidra_core::folders::Standard;
 use lucidra_core::settings::GridLayout;
 use lucidra_kit::icon::Icon;
-use lucidra_kit::segmented;
 
 use crate::app::{Message, State};
 use crate::i18n::Strings;
@@ -39,14 +38,14 @@ pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         return titled(title, None, empty);
     }
     let mode = state.settings.library.layout;
-    let switch = segmented::inline(
+    let switch = crate::lively::inline(
+        state,
+        crate::lively::Pick::Layout,
         &[
             (GridLayout::Justified, s.l_justified),
             (GridLayout::Square, s.l_square),
         ],
         mode,
-        mode,
-        1.0,
         |l| Message::Library(Msg::Layout(l)),
     );
     let grid = responsive(move |size| dated_grid(state, s, size, mode, Which::Videos));

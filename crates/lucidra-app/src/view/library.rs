@@ -12,7 +12,7 @@ use lucidra_kit::scroll::scroll;
 use lucidra_kit::text;
 use lucidra_kit::themes::c;
 use lucidra_kit::tokens::{Role, fixed, media as m, radius};
-use lucidra_kit::{dir, focus, media, segmented, setting_row};
+use lucidra_kit::{dir, focus, media, setting_row};
 use lucidra_library::{Kind, RootState};
 
 use crate::app::{Message, State};
@@ -218,14 +218,14 @@ pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
         return empty(state, title, s);
     }
     let mode = state.settings.library.layout;
-    let switch = segmented::inline(
+    let switch = crate::lively::inline(
+        state,
+        crate::lively::Pick::Layout,
         &[
             (GridLayout::Justified, s.l_justified),
             (GridLayout::Square, s.l_square),
         ],
         mode,
-        mode,
-        1.0,
         |l| lm(Msg::Layout(l)),
     );
     let chips = dir::row([

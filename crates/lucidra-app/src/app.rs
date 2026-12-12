@@ -314,6 +314,8 @@ pub struct State {
     /// How lit each sidebar row's mark is, by `Route::ALL` (`GLIDE`: the mark leaves one row
     /// and reaches the next).
     pub lit_x: lucidra_kit::anim::Glide<14>,
+    /// The segmented controls' thumbs (`GLIDE`).
+    pub thumbs: crate::lively::Thumbs,
     /// The last navigation was Back (the page comes from the start edge).
     nav_back: bool,
     /// This process serves the single-instance endpoint (ADR 0015).
@@ -369,6 +371,7 @@ impl State {
             index_share: lucidra_kit::anim::Glide::new([0.0], Instant::now()),
             group_x: [lucidra_kit::anim::Expand::new(true, Instant::now()); 4],
             lit_x: lucidra_kit::anim::Glide::new([0.0; 14], Instant::now()),
+            thumbs: crate::lively::Thumbs::at_rest_default(Instant::now()),
             serving: false,
             primary: None,
             fades: crate::fades::Fades::new(
@@ -393,6 +396,7 @@ impl State {
             rim: lucidra_kit::anim::Glide::new(state.rim_target(), at),
             group_x: Group::ALL.map(|g| lucidra_kit::anim::Expand::new(state.group_open(g), at)),
             lit_x: lucidra_kit::anim::Glide::new(state.lit_target(), at),
+            thumbs: crate::lively::Thumbs::at_rest(&state, at),
             ..state
         };
         state.apply();
@@ -647,6 +651,12 @@ impl State {
         if self.rim.target() != rim {
             self.rim.set(rim, now);
         }
+        let thumbs = {
+            let mut t = self.thumbs;
+            t.follow(self, now);
+            t
+        };
+        self.thumbs = thumbs;
         let lit = self.lit_target();
         if self.lit_x.target() != lit {
             self.lit_x.set(lit, now);
@@ -2231,6 +2241,7 @@ impl State {
             || lucidra_kit::motion::Moving::moving(&self.library.stagger, self.now)
             || lucidra_kit::motion::Moving::moving(&self.rim, self.now)
             || lucidra_kit::motion::Moving::moving(&self.lit_x, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.thumbs, self.now)
             || lucidra_kit::motion::Moving::moving(&self.indexing, self.now)
             || lucidra_kit::motion::Moving::moving(&self.index_share, self.now)
             || self
@@ -3118,6 +3129,41 @@ mod tests {
         );
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
         assert_eq!((s.lit(Route::Timeline), s.lit(Route::Folders)), (0.0, 1.0));
+        assert!(!s.animating());
+    }
+
+    /// AC-ML-4 (GLIDE): a segmented control's thumb glides from the old option to the new one
+    /// (the Timeline's layout switch, Settings' skip interval) and the clock stops after.
+    #[test]
+    fn ac_ml_4_a_segmented_thumb_glides_and_the_clock_stops() {
+        use crate::lively::Pick;
+        use lucidra_core::settings::GridLayout;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        let next = match s.settings.library.layout {
+            GridLayout::Justified => GridLayout::Square,
+            _ => GridLayout::Justified,
+        };
+        let _ = s.update(Message::Library(library::Msg::Layout(next)));
+        assert!(s.animating());
+        let t = s.thumbs.get(Pick::Layout);
+        assert_eq!((t.from(), t.to()), (0, 1));
+        let mid = t.progress(s.now + Duration::from_millis(70));
+        assert!(mid > 0.05 && mid < 0.95, "{mid}");
+        // a setting changed on the Settings page glides the same way
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        let _ = s.update(Message::Player(crate::player::Msg::Skip(10)));
+        assert!(
+            s.animating() && s.thumbs.get(Pick::Skip).to() == 1,
+            "{:?}",
+            s.settings.player.skip()
+        );
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
         assert!(!s.animating());
     }
 

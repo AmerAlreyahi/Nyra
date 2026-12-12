@@ -10,6 +10,7 @@ pub mod grid;
 pub mod i18n;
 pub mod instance;
 pub mod library;
+pub mod lively;
 pub mod player;
 pub mod route;
 pub mod settings_search;

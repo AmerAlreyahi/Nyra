@@ -972,15 +972,15 @@ fn player<'a>(
     let gain = line(
         s.replaygain,
         s.replaygain_d,
-        segmented::segmented(
+        crate::lively::spread(
+            state,
+            crate::lively::Pick::ReplayGain,
             &[
                 (ReplayGain::Off, s.off),
                 (ReplayGain::Track, s.rg_track),
                 (ReplayGain::Album, s.rg_album),
             ],
             p.replaygain,
-            p.replaygain,
-            1.0,
             move |rg| pm(PlayerMsg::ReplayGain(rg)),
         ),
         Spot::ReplayGain,
@@ -994,11 +994,11 @@ fn player<'a>(
     let skip = line(
         s.skip_interval,
         s.skip_interval_d,
-        segmented::segmented(
+        crate::lively::spread(
+            state,
+            crate::lively::Pick::Skip,
             &[(5u8, s.secs_5), (10u8, s.secs_10)],
             p.skip(),
-            p.skip(),
-            1.0,
             move |v| pm(PlayerMsg::Skip(v)),
         ),
         Spot::Skip,
@@ -1348,11 +1348,11 @@ fn library<'a>(
             .width(Fill)
             .align_x(dir::start())
             .into(),
-            container(segmented::inline(
+            container(crate::lively::inline(
+                state,
+                crate::lively::Pick::CacheSize,
                 &sizes,
                 l.thumb_cache_gb,
-                l.thumb_cache_gb,
-                1.0,
                 move |g| Message::Library(LibMsg::CacheSize(g)),
             ))
             .into(),

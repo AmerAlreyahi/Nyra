@@ -60,14 +60,14 @@ pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         return recent(state, s);
     }
     let tab = lib.music_tab;
-    let switch = lucidra_kit::segmented::inline(
+    let switch = crate::lively::inline(
+        state,
+        crate::lively::Pick::MusicTab,
         &[
             (MusicTab::Songs, s.mu_songs),
             (MusicTab::Recent, s.recently_played),
         ],
         tab,
-        tab,
-        1.0,
         |t| Message::Library(library::Msg::MusicTab(t)),
     );
     let body = match tab {
