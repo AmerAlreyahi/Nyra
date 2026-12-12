@@ -75,6 +75,19 @@ pub struct Material {
 }
 
 impl Material {
+    /// The same glass with no lit rim, inner hairline or darkened edge: its shape is told by the
+    /// refraction alone (owner 2026-12-12: no outer border on the floating chrome).
+    pub const fn rimless(self) -> Self {
+        Self {
+            specular: 0.0,
+            rim: 0.0,
+            rim_shade: 0.0,
+            hairline: 0.0,
+            edge: 0.0,
+            ..self
+        }
+    }
+
     /// `Glass.regular`: adaptive glass for bars, buttons, menus and anything with text.
     pub const fn regular() -> Self {
         Self {

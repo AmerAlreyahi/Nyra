@@ -181,7 +181,7 @@ These cover what OpenCircle never needed: chrome over arbitrary photos and video
 | `media::STAGE_IMAGE` | `themes::canvas()` (Daylight `#eceff5`, Sapphire `#08101f`) | Viewer letterbox. User options: Theme (default), Black `#000000`, Grey `#808080`, Checker (`fixed::CHECKER`, 16 px squares). |
 | `media::SCRIM_TOP` | linear gradient, `rgba(0, 0, 0, 0.40)` at the top edge → `rgba(0, 0, 0, 0)` at 112 px | Under the top bar's title text when chrome is shown over media. |
 | `media::SCRIM_BOTTOM` | linear gradient, `rgba(0, 0, 0, 0)` → `rgba(0, 0, 0, 0.45)` at the bottom edge, 176 px tall | Behind the floating toolbar or controls. It quiets the media so the card's edge reads. It is **not** a shadow: a fixed full-width gradient band, not a blur around a shape. |
-| `media::CARD_EDGE` | Daylight `rgba(15, 23, 42, 0.18)`, Sapphire = `rim` | Edge of a floating card **over media**. On Daylight it replaces `divider`, which disappears against a white photo. |
+| `media::CARD_EDGE` | (no longer drawn) | Was the edge of a floating card over media; cards now part by tone. Still the compare view's divider and the mini player's held state. |
 | `media::SELECT_RING` | 2 px `accent` + 2 px inner `widget` gap | Selected or focused tile in the grid (§8.2). |
 | `media::SUBTITLE` | text `#ffffff`, outline 2 px `rgba(0, 0, 0, 0.85)`, no box by default | Subtitle defaults handed to mpv (`sub-color`, `sub-border-color`, `sub-border-size=2`). Theme-independent. |
 | `media::CHROME_DARK` | the Sapphire colour set | Player chrome in **both** themes (§9.4). |
@@ -305,7 +305,7 @@ Owner rule (2026-12-06): every visible element has rounded corners. Nothing squa
   title band, bottom bars and now-playing bars float as cards (14–18) inset by the 12 px gutter;
   banners 12; list rows with a fill 8.
 - Menus, popovers, tooltips, toasts, inputs, chips and buttons keep 8–12, or `FULL` for pills.
-  Still 1 px rims and no shadows.
+  No rims and no shadows (§4.6).
 
 ### 4.5 Sizes (kit)
 
@@ -330,21 +330,32 @@ Owner rule (2026-12-06): every visible element has rounded corners. Nothing squa
 **NEW**: `media::CONTROL_PRIMARY` = 44 (round play/pause button in the player). The kit's
 `ICON_BUTTON` 34 is too small as the main media target. A 20 px glyph inside.
 
-### 4.6 Elevation: fills and 1 px rims, never drawn shadows
+### 4.6 Elevation: tone, never outlines or drawn shadows (AC-UXF-10, owner 2026-12-12)
 
-Elevation comes from fill contrast plus one 1 px edge. Nothing draws a `Shadow`. The kit's
-`arch_tests::no_drawn_shadows` is ported and stays green.
+Surfaces have **no outer border** in any theme (Light, Dark, Midnight OLED) or glass style
+(Tinted, Liquid, Smoked). They part from what lies under them
+by tone alone (the kit draws no `Shadow`: `arch_tests::no_drawn_shadows`, which stays green). Kept: the 1 px
+keyboard focus ring, dividers between list rows, the accent edge of a held (dragged) surface, the
+window's own 1 px rim, image edges (cover art), and the borders of *controls* (inputs, buttons,
+chips, segmented), which are not surfaces.
 
-| Level | Fill | Edge (1 px) | Radius | Example |
-|---|---|---|---|---|
-| 0 Stage | `media::STAGE_*` | none | 0 | Photo or video area |
-| 1 Pane | `sidebar` | `rim` | `WINDOW` 16 | Library window body |
-| 2 Floating card | `widget` | light: `divider`; dark: `rim`; over media: `media::CARD_EDGE` | 18 | Nav card, content card, toolbar, info panel |
-| 2a Tray (widget E) | `track` | `rim` | `TRACK` 10 / `CARD` 12 | Grouped toolbar tray |
-| 3 Raised control | `elevated` (+ `elevated_hi` 1 px top line) | `elevated_border` | `CONTROL` 9 | Active segment, button |
-| 4 Menu / popover | `dropdown` | `rim` | `DROPDOWN` 14 / `MENU` 8 | Subtitle menu, autocomplete |
-| 5 Modal | solid `widget` over `MODAL_DIM` | `rim` | 18 | Confirm dialog, shortcut sheet |
-| Held (dragging) | same as its level | `accent` | — | Dragged mini player, dragged tile group |
+| Level | Fill | Edge | Parted from below by | Radius | Example |
+|---|---|---|---|---|---|
+| 0 Stage | `media::STAGE_*` | none | — | 0 | Photo or video area |
+| 1 Pane | `sidebar` | none | tone (window `track` / `sidebar`) | `WINDOW` 16 | Library window body |
+| 2 Floating card | `widget` | none | tone | 18 | Nav card, content card, toolbar, info panel |
+| 2a Tray (widget E) | `track` | none | tone | `TRACK` 10 / `CARD` 12 | Grouped toolbar tray |
+| 3 Raised control | `elevated` (+ `elevated_hi` 1 px top line) | `elevated_border` (a control) | tone | `CONTROL` 9 | Active segment, button |
+| 4 Menu / popover / tooltip | `dropdown` | none | tone | `DROPDOWN` 14 / `MENU` 8 | Subtitle menu, autocomplete, hint pill |
+| 5 Modal | solid `widget` over `MODAL_DIM` | none | tone + the dim | 18 | Confirm dialog, shortcut sheet, Settings frame |
+| Held (dragging) | same as its level | `accent` | — | — | Dragged mini player, dragged tile group |
+| Glass (floating chrome, menus, Frosted cards) | glass | none (`Material::rimless`) | the glass's tone | — | Toolbar, title pill, menus |
+
+Midnight (OLED): window, sidebar and track stay `#000000`; cards (`widget`) are `#121214` and
+menus, tooltips and popovers (`dropdown`) `#1e1e20` (each above `tone::PARTS` 1.08 over what it
+floats on) because an outline can no longer part them. In every theme `dropdown` is a step off
+`widget` (>= 1.12:1; on Daylight and Sandstone a step *darker*, since a white menu over a white card
+vanished without its rim); a test holds it (`ac_uxf_10_a_menu_parts_from_its_card_by_tone`).
 
 ### 4.7 Motion (`motion.rs`, kit)
 

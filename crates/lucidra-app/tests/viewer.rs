@@ -263,27 +263,20 @@ fn ac_view_8_info() {
 /// viewer/zoom-100: a 24 MP night photo at 100 %, the zoom menu open, the minimap (AC-VIEW-5).
 #[test]
 fn ac_view_5_zoom_100() {
-    check(
-        "zoom-100",
-        &[
-            (ThemeId::Sapphire, Direction::Ltr),
-            (ThemeId::Daylight, Direction::Rtl),
-        ],
-        |s, _| {
-            static PX: OnceLock<Vec<u8>> = OnceLock::new();
-            let (w, h) = (6000, 4000);
-            let px = PX.get_or_init(|| rgba(Scene::CityNight, w, h, 5)).clone();
-            let (files, index) = folder_of(128, 16, "IMG_0007.DNG");
-            s.viewer
-                .show_decoded(files, index, header(w, h, Format::Jpeg), (w, h, px), None);
-            // the part right of the centre the design shows (its top-left at 30 %, 64 %)
-            s.viewer.view = View {
-                mode: Mode::Scale(1.0),
-                pan: Vector::new(560.0, -960.0),
-            };
-            s.viewer.menu = true;
-        },
-    );
+    check("zoom-100", &ALL, |s, _| {
+        static PX: OnceLock<Vec<u8>> = OnceLock::new();
+        let (w, h) = (6000, 4000);
+        let px = PX.get_or_init(|| rgba(Scene::CityNight, w, h, 5)).clone();
+        let (files, index) = folder_of(128, 16, "IMG_0007.DNG");
+        s.viewer
+            .show_decoded(files, index, header(w, h, Format::Jpeg), (w, h, px), None);
+        // the part right of the centre the design shows (its top-left at 30 %, 64 %)
+        s.viewer.view = View {
+            mode: Mode::Scale(1.0),
+            pan: Vector::new(560.0, -960.0),
+        };
+        s.viewer.menu = true;
+    });
 }
 
 /// viewer/transparent: a PNG with alpha on the checker (AC-VIEW-9).
@@ -408,13 +401,17 @@ fn ac_ctx_1_viewer_rows() {
             (ActualSize, true, false),
             (Fit, false, false),
             (FullScreen, true, false),
+            (HideControls, true, false),
             (CopyImage, true, false),
             (ShowInFolder, true, false),
             (OpenWith, true, false),
             (Info, true, false),
         ]
     );
-    assert_eq!(m.breaks(), [false, false, false, true, true, false, true]);
+    assert_eq!(
+        m.breaks(),
+        [false, false, false, false, true, true, false, true]
+    );
     let v = ctx::vocab(CopyImage, lucidra_app::i18n::s());
     assert_eq!((v.label, v.group), ("Copy image", ctx::Group::Copy));
     assert!(v.key == Some("Ctrl+C") || v.key == Some("Cmd+C"));
@@ -428,10 +425,10 @@ fn ac_ctx_1_viewer_rows() {
         "at 100 %: Actual size dims"
     );
     // Info checks when the panel is open
-    let _ = s.update(Message::Ctx(ctx::Msg::Pick(6)));
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(7)));
     assert!(s.settings.viewer.info);
     open_photo_menu(&mut s, Direction::Ltr);
-    assert!(s.ctx.as_ref().unwrap().rows[6].checked);
+    assert!(s.ctx.as_ref().unwrap().rows[7].checked);
     // the error card
     let _ = s.update(Message::Ctx(ctx::Msg::Open(
         Place::ViewerError,
@@ -471,6 +468,23 @@ fn owner_2026_12_12_copy_image_takes_the_picture_on_screen() {
         s.viewer.shown && s.viewer.view == view,
         "Ctrl+C changes nothing on screen"
     );
+}
+
+/// AC-UXF-2: the photo's menu has "Hide controls" (key H), checked while they are hidden; picking
+/// it hides them on purpose, picking it again shows them.
+#[test]
+fn ac_uxf_2_the_photo_menu_hides_the_controls() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    m1_shown(&mut s, Direction::Ltr);
+    let v = ctx::vocab(Action::HideControls, lucidra_app::i18n::s());
+    assert_eq!((v.label, v.key), ("Hide controls", Some("H")));
+    open_photo_menu(&mut s, Direction::Ltr);
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(3)));
+    assert!(s.viewer.zen && !s.viewer.chrome);
+    open_photo_menu(&mut s, Direction::Ltr);
+    assert!(s.ctx.as_ref().unwrap().rows[3].checked);
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(3)));
+    assert!(!s.viewer.zen && s.viewer.chrome);
 }
 
 /// AC-CTX-3, AC-CTX-5: opening changes no mode (no zoom, no chrome change); Esc closes the
@@ -566,4 +580,154 @@ fn review_the_minimap_follows_the_drawn_view_during_a_glide() {
         .2
     };
     assert!(draw(true) == draw(false), "the minimap lagged the picture");
+}
+
+/// Every point of a band of the window clicked once: the `Viewer(Click)` messages (the photo's
+/// "hide or show the controls") that came out, as points.
+fn photo_clicks(
+    s: &State,
+    x: std::ops::Range<u32>,
+    y: std::ops::Range<u32>,
+    step: usize,
+) -> Vec<Point> {
+    use lucidra_kit::testing::shot;
+    let mut hit = Vec::new();
+    for py in y.step_by(step) {
+        for px in x.clone().step_by(step) {
+            let at = Point::new(px as f32, py as f32);
+            let got = shot::click(lucidra_app::view::view(s), SIZE, at);
+            if got.iter().any(|m| format!("{m:?}") == "Viewer(Click)") {
+                hit.push(at);
+            }
+        }
+    }
+    hit
+}
+
+/// AC-UXF-1 (review): a press on the chrome's dead space (the tray's gaps and padding, the top
+/// bar, the info panel's text rows) is not a click on the photo: the controls stay.
+#[test]
+fn ac_uxf_1_a_press_on_dead_chrome_does_not_hide_the_controls() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    m1_shown(&mut s, Direction::Ltr);
+    // the toolbar tray, bottom centre
+    let tray = photo_clicks(&s, 518..762, 748..780, 4);
+    assert!(
+        tray.is_empty(),
+        "the tray passes presses to the photo ({} points, first {:?})",
+        tray.len(),
+        tray.first()
+    );
+    // the top bar
+    let top = photo_clicks(&s, 20..1260, 6..46, 20);
+    assert!(
+        top.is_empty(),
+        "the top bar passes presses to the photo ({} points, first {:?})",
+        top.len(),
+        top.first()
+    );
+    // the info panel
+    s.settings.viewer.info = true;
+    let panel = photo_clicks(&s, 900..1260, 80..700, 20);
+    assert!(
+        panel.is_empty(),
+        "the info panel passes presses to the photo ({} points, first {:?})",
+        panel.len(),
+        panel.first()
+    );
+    // and the open photo itself still takes the click
+    let photo = photo_clicks(&s, 100..140, 300..340, 40);
+    assert!(!photo.is_empty(), "the photo takes a click");
+}
+
+/// AC-UXF-3 (break B5): a double click on a fitted photo whose controls had idled away is full
+/// screen only: the controls are as the first click found them (hidden, not zen).
+#[test]
+fn ac_uxf_3_a_double_click_on_an_idle_photo_does_not_enter_zen() {
+    use lucidra_kit::testing::shot;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    m1_shown(&mut s, Direction::Ltr);
+    for (zen, chrome) in [(false, false), (false, true), (true, false)] {
+        s.viewer.zen = zen;
+        s.viewer.chrome = chrome;
+        s.viewer.fullscreen = false;
+        let at = Point::new(120.0, 320.0);
+        let msgs = shot::clicks(|| lucidra_app::view::view(&s), SIZE, &[at, at]);
+        for m in msgs {
+            let _ = s.update(m);
+        }
+        assert!(s.viewer.fullscreen, "a double click is full screen");
+        assert_eq!(
+            (s.viewer.zen, s.viewer.chrome),
+            (zen, chrome),
+            "the controls are as they were"
+        );
+    }
+}
+
+/// AC-UXF-1 (review): a Tab on another page (a stop focused in the library) must not keep the
+/// next opened photo's controls up forever: opening starts with nothing held.
+#[test]
+fn ac_uxf_1_a_tab_on_another_page_does_not_pin_the_viewer() {
+    use iced::keyboard::key::Named;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    let tab = lucidra_kit::testing::shot::named(Named::Tab, false)[1].clone();
+    let _ = lucidra_kit::testing::shot::focus_walk(|| lucidra_app::view::view(&s), SIZE, &[tab]);
+    assert!(
+        lucidra_kit::focus::holding(),
+        "Tab focused a stop in the library"
+    );
+    let _ = s.viewer.open_folder(PathBuf::from("."), SIZE);
+    assert!(
+        !lucidra_kit::focus::holding(),
+        "the Viewer opens with nothing held"
+    );
+}
+
+/// viewer/wrap-note: "Back to the first photo" after a step round the folder (AC-UXF-4).
+#[test]
+fn ac_uxf_4_wrap_note() {
+    check("wrap-note", &ALL, |s, dir| {
+        m1_shown(s, dir);
+        s.viewer.note = Some((std::time::Instant::now(), lucidra_app::viewer::Wrap::First));
+    });
+}
+
+/// viewer/copied: the info panel with the "Copied" note after Copy path (AC-UXF-7).
+#[test]
+fn ac_uxf_7_copied_note() {
+    check("copied", &ALL, |s, dir| {
+        m1_shown(s, dir);
+        s.settings.viewer.info = true;
+        s.copied_at = Some(std::time::Instant::now());
+    });
+}
+
+/// AC-UXF-7 (review): the "Copied" note sits clear of the toolbar tray, not over its capsules.
+#[test]
+fn ac_uxf_7_the_copied_note_does_not_cover_the_toolbar() {
+    let draw = |copied: bool| {
+        let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+        m1_shown(&mut s, Direction::Ltr);
+        s.copied_at = copied.then(std::time::Instant::now);
+        let (w, _, px) = testing::render_rgba(
+            || lucidra_app::view::view(&s),
+            SIZE,
+            1.0,
+            ThemeId::Sapphire,
+            Direction::Ltr,
+        );
+        (w as usize, px)
+    };
+    let (w, with) = draw(true);
+    let (_, without) = draw(false);
+    // the tray's rows (y 734..788, x 500..780) are the same pixels with and without the note
+    for y in 734..788usize {
+        let (a, b) = (
+            &with[(y * w + 500) * 4..(y * w + 780) * 4],
+            &without[(y * w + 500) * 4..(y * w + 780) * 4],
+        );
+        assert_eq!(a, b, "row {y} of the tray is covered by the note");
+    }
+    assert_ne!(with, without, "the note is drawn somewhere");
 }

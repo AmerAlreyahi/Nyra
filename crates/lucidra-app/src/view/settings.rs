@@ -159,16 +159,12 @@ fn card(radius: f32) -> container::Style {
     lucidra_kit::floating_card::card_style(radius)
 }
 
-/// The frame: the window's tone, and on dark themes its white 10 % edge (`themes::dialog_edge`;
-/// a dimmed dark app and a dark frame are only ~1.2:1 apart).
+/// The frame: the window's tone, no edge (AC-UXF-10).
 fn frame_style() -> container::Style {
     let border = Border::default().rounded(FRAME_RADIUS);
     container::Style {
         background: Some(themes::window().into()),
-        border: match themes::dialog_edge() {
-            Some(edge) => border.width(1).color(edge),
-            None => border,
-        },
+        border,
         ..container::Style::default()
     }
 }
@@ -565,6 +561,7 @@ fn body<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Elemen
         SettingsPage::Library => library(state, mark, s),
         SettingsPage::Sources => sources(mark, s),
         SettingsPage::Player => player(state, mark, s),
+        SettingsPage::Viewer => viewer(state, mark, s),
         _ => vec![
             container(empty_state::small(glyph_of(page), s.arrives_later, None))
                 .padding([8.0, 0.0])
@@ -1059,6 +1056,38 @@ fn player<'a>(
             .spacing(4)
             .into(),
     ]
+}
+
+/// Settings › Viewer (AC-UXF-4): Loop at folder ends.
+fn viewer<'a>(
+    state: &'a State,
+    mark: Option<Spot>,
+    s: &'static Strings,
+) -> Vec<Element<'a, Message>> {
+    let on = state.settings.viewer.loop_ends;
+    vec![markable(
+        dir::row([
+            column![
+                text::text(CHOICE, s.loop_ends),
+                lines(sub(DESC, s.loop_ends_d))
+            ]
+            .spacing(2)
+            .width(Fill)
+            .align_x(dir::start())
+            .into(),
+            container(segmented::boolean(
+                s.loop_ends,
+                [s.off, s.on],
+                on,
+                Message::ViewerLoop,
+            ))
+            .width(56)
+            .into(),
+        ])
+        .spacing(16)
+        .align_y(Center),
+        mark == Some(Spot::LoopEnds),
+    )]
 }
 
 /// Settings › Player › Hardware decoding's choices (the canvas's dropdown).

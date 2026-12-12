@@ -32,7 +32,14 @@ use super::{dir, fade, glass, themes, wrap};
 
 /// `content` on the chrome surface with the standard corner (`RADIUS`, at most half its side).
 pub fn surface<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    wrap::wrap(content, Surface { radius: None })
+    wrap::wrap(
+        content,
+        Surface {
+            skin: Skin::Glass,
+            radius: None,
+            rim: false,
+        },
+    )
 }
 
 /// `content` on a round chrome surface (a round button: the radius is half its side).
@@ -40,9 +47,68 @@ pub fn round<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     wrap::wrap(
         content,
         Surface {
+            skin: Skin::Glass,
             radius: Some(f32::INFINITY),
+            rim: false,
         },
     )
+}
+
+/// [`round`] whose flat face is the theme's `widget` tone, as the design draws the Viewer's
+/// previous / next buttons (visible on the dark letterbox in every theme).
+pub fn round_solid<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    wrap::wrap(
+        content,
+        Surface {
+            skin: Skin::Round,
+            radius: Some(f32::INFINITY),
+            rim: false,
+        },
+    )
+}
+
+/// A tray's raised group: a capsule round `content`. Under glass a translucent wash on it; flat,
+/// the design's solid tone: white (`widget`) on light themes, `widget` a step lighter on dark ones.
+struct Capsule;
+
+impl<M> wrap::Hook<M> for Capsule {
+    fn draw(
+        &self,
+        content: &Element<'_, M>,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        let light = themes::current().light;
+        let fill = match (glass::available(renderer), light) {
+            (true, true) => m::CHROME_SEGMENT_LIGHT,
+            (true, false) => m::CHROME_SEGMENT,
+            (false, true) => themes::c().widget,
+            // (a dark theme's `widget` with 4 % white: the design's lighter navy capsule)
+            (false, false) => {
+                let w = themes::c().widget;
+                let up = |v: f32| v + (1.0 - v) * m::CHROME_CAPSULE_LIFT;
+                iced::Color::from_rgb(up(w.r), up(w.g), up(w.b))
+            }
+        };
+        let b = layout.bounds();
+        renderer.fill_quad(
+            Quad {
+                bounds: b,
+                border: Border::default().rounded(f32::INFINITY),
+                ..Quad::default()
+            },
+            fade::apply(fill),
+        );
+        content
+            .as_widget()
+            .draw(tree, renderer, theme, style, layout, cursor, viewport);
+    }
 }
 
 /// The flat face, its hairline and a bar's divider in the theme being drawn: light glass on light
@@ -75,9 +141,23 @@ pub fn keep_rim_under_glass(keep: bool) {
     KEEP_RIM.store(keep, Relaxed);
 }
 
+/// What the flat face is where there is no glass (the CPU renderer, Reduce transparency): the
+/// translucent chrome face, or the design's solid theme tones (AC-UXF-9 review: the Viewer's tray
+/// is the theme's `track` and the edge buttons its `widget`, `design/screens/viewer-toolbar`).
+#[derive(Clone, Copy, PartialEq)]
+enum Skin {
+    Glass,
+    Tray,
+    Round,
+}
+
 struct Surface {
+    skin: Skin,
     /// `None`: the standard corner; `Some(r)`: `r`, clamped to half the side.
     radius: Option<f32>,
+    /// Draw the 1 px hairline / the glass's lit rim. The floating chrome over media has none
+    /// (owner 2026-12-12, AC-UXF-9: "I don't want the outer borders").
+    rim: bool,
 }
 
 impl<M> wrap::Hook<M> for Surface {
@@ -103,6 +183,11 @@ impl<M> wrap::Hook<M> for Surface {
         // and what lies under the glass where there is one (the glass covers it exactly; while
         // it fades, the glass alone, or the face would show through it)
         let (fill, rim, _) = face();
+        let fill = match self.skin {
+            Skin::Glass => fill,
+            Skin::Tray => fade::apply(themes::c().track),
+            Skin::Round => fade::apply(themes::c().widget),
+        };
         let sure = glass::available(renderer);
         if !(fade::fading() && sure) {
             renderer.fill_quad(
@@ -116,7 +201,7 @@ impl<M> wrap::Hook<M> for Surface {
                         // frame: `Pipeline::begin` fails in `prepare`) the surface shows its fill
                         // without the 1 px rim for those frames; draw the rim from `prepare`'s
                         // outcome if the owner notices.
-                        width: if sure && !KEEP_RIM.load(Relaxed) {
+                        width: if !self.rim || (sure && !KEEP_RIM.load(Relaxed)) {
                             0.0
                         } else {
                             1.0
@@ -134,7 +219,7 @@ impl<M> wrap::Hook<M> for Surface {
                 .draw(tree, r, theme, style, layout, cursor, viewport)
         };
         let dark = !themes::current().light;
-        match glass::draw(renderer, theme, style, b, r, dark) {
+        match glass::draw(renderer, theme, style, b, r, dark, self.rim) {
             // its content in a layer after the glass (iced draws a layer's quads before its
             // primitives: a button's hover wash would land under the glass)
             true => renderer.with_layer(*viewport, draw),
@@ -163,6 +248,40 @@ pub fn bar<'a, M: 'a>(groups: Vec<Vec<Element<'a, M>>>) -> Element<'a, M> {
             .height(len(k::HEIGHT))
             .center_y(len(k::HEIGHT))
             .padding([0.0, len(k::PAD)]),
+    )
+}
+
+/// A tray (the Viewer's toolbar, AC-UXF-9): ONE rimless surface holding each non-empty group of
+/// `groups` as its own capsule, `TRAY_GAP` apart (a group with no buttons is not drawn). The
+/// groups' order mirrors in RTL.
+pub fn tray<'a, M: 'a>(groups: Vec<Vec<Element<'a, M>>>) -> Element<'a, M> {
+    let pills: Vec<Element<'a, M>> = groups
+        .into_iter()
+        .filter(|g| !g.is_empty())
+        .map(|group| {
+            wrap::wrap(
+                container(
+                    dir::row(group)
+                        .spacing(len(widget_e::SEGMENT_GAP))
+                        .align_y(Center),
+                )
+                .padding([len(widget_e::SEGMENT_PAD_Y), len(widget_e::SEGMENT_PAD_X)]),
+                Capsule,
+            )
+        })
+        .collect();
+    wrap::wrap(
+        container(
+            dir::row(pills)
+                .spacing(len(widget_e::TRAY_GAP))
+                .align_y(Center),
+        )
+        .padding(len(widget_e::TRAY_PAD_Y)),
+        Surface {
+            skin: Skin::Tray,
+            radius: None,
+            rim: false,
+        },
     )
 }
 
@@ -236,4 +355,78 @@ pub fn placed<'a, M: 'a>(
         .align_x(x)
         .align_y(y)
         .into()
+}
+
+#[cfg(test)]
+mod ac_uxf_10 {
+    use super::*;
+    use crate::testing::shot;
+    use crate::themes::{self, DAYLIGHT, SAPPHIRE};
+
+    /// AC-UXF-10: a menu has no outer rim in a light and a dark theme (its outermost pixel row
+    /// is the face, as the row just inside it).
+    #[test]
+    fn ac_uxf_10_a_menu_has_no_outer_rim() {
+        for t in [&DAYLIGHT, &SAPPHIRE] {
+            themes::set(t);
+            let (w, h) = (120usize, 80usize);
+            let v: Element<'_, ()> = menu(
+                w as f32,
+                vec![iced::widget::Space::new().width(10).height(60).into()],
+            );
+            let px = shot::render(v, w as u32, h as u32);
+            let at = |x: usize, y: usize| px[(y * w + x) * 4..(y * w + x) * 4 + 3].to_vec();
+            assert_eq!(at(w / 2, 0), at(w / 2, 3), "{}: top rim", t.id);
+            assert_eq!(at(0, 30), at(3, 30), "{}: side rim", t.id);
+        }
+        themes::set(&SAPPHIRE);
+    }
+
+    fn at(px: &[u8], w: usize, x: usize, y: usize) -> [u8; 3] {
+        let i = (y * w + x) * 4;
+        [px[i], px[i + 1], px[i + 2]]
+    }
+
+    fn rgb(c: iced::Color) -> [u8; 3] {
+        [c.r, c.g, c.b].map(|v| (v * 255.0).round() as u8)
+    }
+
+    /// AC-UXF-9 (review): flat, the viewer's tray is the theme's `track` and its capsules lighter
+    /// than it (a dark theme: `widget` a step up; a light one: white), as in
+    /// `design/screens/viewer-toolbar`; the round edge button is the theme's `widget`.
+    #[test]
+    fn ac_uxf_9_the_tray_and_edge_buttons_take_the_designs_tones() {
+        for t in [&DAYLIGHT, &SAPPHIRE] {
+            themes::set(t);
+            let c = themes::c();
+            let (w, h) = (160usize, 60usize);
+            let v: Element<'_, ()> = tray(vec![vec![
+                iced::widget::Space::new().width(60).height(34).into(),
+            ]]);
+            let px = shot::render(v, w as u32, h as u32);
+            // (the tray sits at the top left, 54 tall: 6 px of padding round a 70 px capsule)
+            let tray_px = at(&px, w, 3, 27);
+            let capsule = at(&px, w, 40, 27);
+            assert_eq!(tray_px, rgb(c.track), "{}: tray", t.id);
+            let want = match t.light {
+                true => rgb(c.widget),
+                false => rgb(iced::Color::from_rgb(
+                    c.widget.r + (1.0 - c.widget.r) * m::CHROME_CAPSULE_LIFT,
+                    c.widget.g + (1.0 - c.widget.g) * m::CHROME_CAPSULE_LIFT,
+                    c.widget.b + (1.0 - c.widget.b) * m::CHROME_CAPSULE_LIFT,
+                )),
+            };
+            assert_eq!(capsule, want, "{}: capsule", t.id);
+            assert_ne!(
+                capsule, tray_px,
+                "{}: the capsule parts from the tray",
+                t.id
+            );
+            let round: Element<'_, ()> =
+                round_solid(iced::widget::Space::new().width(44).height(44));
+            let px = shot::render(round, 44, 44);
+            assert_eq!(at(&px, 44, 22, 22), rgb(c.widget), "{}: edge button", t.id);
+        }
+        themes::set(&SAPPHIRE);
+    }
 }

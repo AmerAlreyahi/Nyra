@@ -173,13 +173,22 @@ impl Widget<Message, T, R> for Photo {
                 let double = state.press.is_some_and(|(t, p)| {
                     now.duration_since(t) <= DOUBLE && p.distance(at) <= SLOP
                 });
+                let pannable = self.pannable(b.size());
                 if double {
                     state.press = None;
                     state.drag = None;
-                    shell.publish(Message::Viewer(Msg::Toggle(at)));
+                    // (the first click of the pair toggled the controls: put them back)
+                    if !pannable {
+                        shell.publish(Message::Viewer(Msg::UndoClick));
+                    }
+                    shell.publish(Message::Viewer(Msg::DoubleClick));
                 } else {
                     state.press = Some((now, at));
-                    state.drag = self.pannable(b.size()).then_some(at);
+                    state.drag = pannable.then_some(at);
+                    // a click on a fitted photo hides / shows the controls (AC-UXF-2)
+                    if !pannable {
+                        shell.publish(Message::Viewer(Msg::Click));
+                    }
                 }
                 shell.capture_event();
             }

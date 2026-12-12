@@ -51,6 +51,26 @@ pub fn keyboard() -> bool {
 
 pub(super) fn lead(keyboard: bool) {
     KEYBOARD.set(keyboard);
+    if !keyboard {
+        HOLD.set(false);
+    }
+}
+
+thread_local! {
+    /// A stop in the scope is focused by the keyboard right now (Tab landed on one, or a key
+    /// acted on one): the floating chrome stays up for it. Unlike `KEYBOARD` it is not set by a
+    /// Tab that found nothing to focus, and a pointer move or press lets go of it.
+    static HOLD: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A control is focused by the keyboard (the chrome holds still for it, AC-UXF-1).
+pub fn holding() -> bool {
+    HOLD.get()
+}
+
+/// Lets go of the hold (a screen opened: whatever was focused before is not on it).
+pub fn release() {
+    HOLD.set(false);
 }
 
 /// A step of a value by the arrows, in reading order.
@@ -373,6 +393,7 @@ impl<Message: Clone> Widget<Message, T, R> for Stop<'_, Message> {
         }
         if let (Some(arrows), Some((dx, dy))) = (&self.arrows, arrow_dir(event)) {
             lead(true);
+            HOLD.set(true);
             if let Some(m) = arrows(dx, dy) {
                 shell.publish(m);
             }
@@ -389,6 +410,7 @@ impl<Message: Clone> Widget<Message, T, R> for Stop<'_, Message> {
             None => return,
         };
         lead(true);
+        HOLD.set(true);
         if let Some(m) = sent {
             shell.publish(m);
         }
@@ -699,8 +721,11 @@ impl<Message> Widget<Message, T, R> for Scope<'_, Message> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        if let Event::Mouse(mouse::Event::ButtonPressed(_)) = event {
-            lead(false);
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(_)) => lead(false),
+            // (the focus still shows, but the chrome no longer holds still for it)
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => HOLD.set(false),
+            _ => {}
         }
         (self.content.as_widget_mut()).update(
             &mut tree.children[0],
@@ -734,6 +759,11 @@ impl<Message> Widget<Message, T, R> for Scope<'_, Message> {
         if scroll_to_focus(&mut self.content, child, layout, renderer) {
             shell.invalidate_layout();
         }
+        let mut n = Count::default();
+        self.content
+            .as_widget_mut()
+            .operate(child, layout, renderer, &mut n);
+        HOLD.set(n.focused.is_some());
         lead(true);
         shell.capture_event();
         shell.request_redraw();
@@ -899,6 +929,31 @@ mod tests {
         assert!(sent.is_empty(), "nothing pressed: {sent:?}");
         assert_eq!(at[0], None, "nothing focused");
         assert!(!super::keyboard(), "the mouse leads again");
+    }
+
+    /// AC-UXF-1 (review): the chrome holds still only for a stop the keyboard really focused: a
+    /// Tab that found nothing (the chrome hidden, another page) holds nothing, and a pointer
+    /// move lets go.
+    #[test]
+    fn a_tab_that_focuses_nothing_holds_nothing() {
+        use iced::mouse;
+        let none = || -> Element<'static, M> { super::scope(text("no stops here")) };
+        let _ = shot::focus_walk(none, SIZE, &[key(Named::Tab, false)]);
+        assert!(super::keyboard(), "the keyboard leads");
+        assert!(
+            !super::holding(),
+            "but no stop is focused: nothing holds the chrome"
+        );
+        let _ = walk(false, &[key(Named::Tab, false)]);
+        assert!(super::holding(), "Tab landed on a stop");
+        let moved = Event::Mouse(mouse::Event::CursorMoved {
+            position: iced::Point::new(5.0, 5.0),
+        });
+        let _ = walk(false, &[key(Named::Tab, false), moved]);
+        assert!(!super::holding(), "a pointer move lets go");
+        let _ = walk(false, &[key(Named::Tab, false)]);
+        super::release();
+        assert!(!super::holding(), "a screen opening lets go");
     }
 
     #[test]

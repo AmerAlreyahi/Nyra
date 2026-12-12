@@ -40,15 +40,7 @@ pub enum Material {
     TrayHeld,
 }
 
-/// Subtle edge around a raised segment on a recessed tray (no CSS shadow on the CPU renderer).
-pub(crate) fn segment_edge() -> Color {
-    match themes::current().light {
-        true => c().elevated_border,
-        false => c().divider,
-    }
-}
-
-/// `content` on `material` with corners of `radius` and a 1 px edge. The
+/// `content` on `material` with corners of `radius` (no edge: surfaces part by tone, AC-UXF-10). The
 /// caller sizes and pads it.
 pub fn surface<'a, Message: 'a>(
     material: Material,
@@ -72,14 +64,15 @@ fn corners<'a, Message: 'a>(
     };
     container(content).style(move |_| {
         let (fill, edge) = match material {
-            Material::Window => (c().bg, c().rim),
-            Material::Recessed => (c().track_glass, c().divider),
-            Material::Stage => (c().canvas_dark, c().divider),
-            Material::Canvas => (themes::canvas(), c().divider),
-            Material::Widget => (c().widget, c().rim),
-            Material::Tile => (c().hover, c().rim),
+            // (no outline on any surface: AC-UXF-10; only a held widget shows its accent edge)
+            Material::Window => (c().bg, Color::TRANSPARENT),
+            Material::Recessed => (c().track_glass, Color::TRANSPARENT),
+            Material::Stage => (c().canvas_dark, Color::TRANSPARENT),
+            Material::Canvas => (themes::canvas(), Color::TRANSPARENT),
+            Material::Widget => (c().widget, Color::TRANSPARENT),
+            Material::Tile => (c().hover, Color::TRANSPARENT),
             Material::Held => (c().widget, c().accent),
-            Material::Tray => (c().track, c().rim),
+            Material::Tray => (c().track, Color::TRANSPARENT),
             Material::TrayHeld => (c().track, c().accent),
             Material::Chip => (c().track_glass, Color::TRANSPARENT),
         };
@@ -87,7 +80,7 @@ fn corners<'a, Message: 'a>(
             background: Some(fill.into()),
             border: Border::default()
                 .rounded(radius)
-                .width(len(1.0))
+                .width(len(if edge.a > 0.0 { 1.0 } else { 0.0 }))
                 .color(edge),
             ..container::Style::default()
         }
@@ -195,10 +188,7 @@ pub fn segment_card<'a, Message: 'a>(
 ) -> Container<'a, Message> {
     container(content).style(move |_| container::Style {
         background: Some(c().widget.into()),
-        border: Border::default()
-            .rounded(half(corner))
-            .width(len(1.0))
-            .color(segment_edge()),
+        border: Border::default().rounded(half(corner)),
         ..container::Style::default()
     })
 }
@@ -252,7 +242,14 @@ pub(crate) fn tooltip_pill<'a, Message: 'a>(
     label: impl IntoFragment<'a>,
 ) -> Container<'a, Message> {
     let line = super::text::text(Role::NOTE, label);
-    surface(Material::Widget, radius::FULL, line).padding(hint_pad())
+    // (the `dropdown` tone, a step off the card it floats over: no outline parts it, AC-UXF-10)
+    container(line)
+        .padding(hint_pad())
+        .style(|_| container::Style {
+            background: Some(c().dropdown.into()),
+            border: Border::default().rounded(half(radius::FULL)),
+            ..container::Style::default()
+        })
 }
 
 #[cfg(test)]

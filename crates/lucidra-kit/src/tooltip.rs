@@ -12,6 +12,13 @@ const GAP: f32 = 10.0;
 /// rounding cut it; a clear margin keeps it whole.
 const EDGE: f32 = 8.0;
 
+/// How long the pointer rests on a control before its tooltip shows (AC-UXF-7): a pass over a
+/// row of buttons shows nothing.
+// ponytail: a fixed 500 ms; the spec's 60 ms for the next neighbour needs state iced's tooltip
+// does not keep (sequential reveal) - add it with the motion system.
+// motion-lively: move to motion.rs
+pub const DELAY: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// Why a control shows a visible tooltip at all. A tooltip that only repeats
 /// what the control already says is noise, so these are the only three reasons.
 #[derive(Debug, Clone, Copy)]
@@ -46,6 +53,7 @@ pub fn hint<'a, Message: 'a>(
     let pill = iced::widget::container(super::surface::tooltip_pill(shown)).padding(EDGE);
     iced::widget::tooltip(content, pill, side)
         .gap(GAP - EDGE)
+        .delay(DELAY)
         .into()
 }
 
@@ -100,6 +108,7 @@ pub fn cut<'a, Message: 'a>(
     let pill = iced::widget::container(super::surface::tooltip_pill(full)).padding(EDGE);
     iced::widget::tooltip(content, pill, Position::Top)
         .gap(GAP - EDGE)
+        .delay(DELAY)
         .into()
 }
 
@@ -164,6 +173,52 @@ mod tests {
         let _: Element<'_, ()> = hint_for(Icon::Info, b, "Info", Why::Keys("I"), Position::Top);
         assert_eq!(tests_support::shown(), ["Info · I"]);
         SHOWN.with(|s| s.borrow_mut().clear());
+    }
+
+    /// AC-UXF-7: the tooltip shows after the pointer has rested for `DELAY`, not at once.
+    #[test]
+    fn ac_uxf_7_a_tooltip_waits_for_the_pointer_to_rest() {
+        use crate::icon_button::{State, icon_button};
+        use iced_runtime::user_interface::{Cache, UserInterface};
+        let size = Size::new(240.0, 80.0);
+        let back = icon_button('\u{e048}', State::default(), Some(()));
+        let view = hint(back, "Back to the chat", Why::Icon, Position::Bottom);
+        let mut renderer = shot::renderer();
+        let mut ui = UserInterface::build(view, size, Cache::default(), &mut renderer);
+        let at = mouse::Cursor::Available(Point::new(10.0, 10.0));
+        let run = |ui: &mut UserInterface<'_, (), _, _>, renderer: &mut _| {
+            let mut messages = Vec::new();
+            ui.update(
+                &[iced::Event::Window(iced::window::Event::RedrawRequested(
+                    std::time::Instant::now(),
+                ))],
+                at,
+                renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            )
+        };
+        let moved = iced::Event::Mouse(mouse::Event::CursorMoved {
+            position: Point::new(10.0, 10.0),
+        });
+        let mut messages = Vec::new();
+        ui.update(
+            &[moved],
+            at,
+            &mut renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut messages,
+        );
+        assert!(
+            !run(&mut ui, &mut renderer).0.has_layout_changed(),
+            "nothing opens the moment the pointer arrives"
+        );
+        std::thread::sleep(DELAY + std::time::Duration::from_millis(60));
+        assert!(
+            run(&mut ui, &mut renderer).0.has_layout_changed(),
+            "it opens once the pointer has rested"
+        );
+        assert_eq!(DELAY, std::time::Duration::from_millis(500));
     }
 
     /// A control at the window's left edge: its tooltip stays `EDGE` inside

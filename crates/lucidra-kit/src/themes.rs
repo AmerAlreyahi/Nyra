@@ -126,8 +126,8 @@ pub fn window() -> Color {
 /// A floating card's edge: none where its tone parts it from the window, else white 7 %
 /// (Midnight OLED only).
 pub fn card_edge() -> Option<Color> {
-    (contrast(window(), c().widget) < tone::PARTS)
-        .then(|| Color::from_rgba(1.0, 1.0, 1.0, tone::CARD_EDGE))
+    // AC-UXF-10: no card has an edge in any theme; Midnight's cards have a tone of their own
+    None
 }
 
 /// The fill of a box raised inside a card (`tone::RAISED_*`).
@@ -177,7 +177,8 @@ pub fn field_fill() -> Color {
 
 /// A dialog frame's edge: white 10 % on dark themes, none on light ones.
 pub fn dialog_edge() -> Option<Color> {
-    (!current().light).then(|| Color::from_rgba(1.0, 1.0, 1.0, tone::DIALOG_EDGE))
+    // AC-UXF-10: no edge; the dialog parts by its shadow and tone
+    None
 }
 
 /// The text on a `fill` (an Accent button's): the kit's dark `ON_ACCENT`, or
@@ -260,7 +261,7 @@ pub const TITANIUM: Theme = Theme {
         bg: Color::from_rgb8(0x18, 0x18, 0x1b),
         sidebar: Color::from_rgb8(0x13, 0x13, 0x16),
         widget: Color::from_rgb8(0x1d, 0x1d, 0x21),
-        dropdown: Color::from_rgb8(0x22, 0x22, 0x27),
+        dropdown: Color::from_rgb8(0x27, 0x27, 0x2c),
         track: Color::from_rgb8(0x10, 0x10, 0x13),
         track_glass: Color::from_rgba8(11, 11, 14, 0.45),
         canvas_dark: Color::from_rgb8(22, 24, 30),
@@ -298,7 +299,7 @@ pub const SAPPHIRE: Theme = Theme {
         bg: Color::from_rgb8(0x0c, 0x17, 0x2e),
         sidebar: Color::from_rgb8(0x09, 0x12, 0x24),
         widget: Color::from_rgb8(0x10, 0x1f, 0x3d),
-        dropdown: Color::from_rgb8(0x10, 0x20, 0x40),
+        dropdown: Color::from_rgb8(0x19, 0x29, 0x49),
         track: Color::from_rgb8(0x07, 0x10, 0x21),
         track_glass: Color::from_rgba8(4, 10, 24, 0.46),
         canvas_dark: Color::from_rgb8(22, 24, 30),
@@ -336,7 +337,7 @@ pub const AMETHYST: Theme = Theme {
         bg: Color::from_rgb8(0x17, 0x10, 0x29),
         sidebar: Color::from_rgb8(0x12, 0x0c, 0x20),
         widget: Color::from_rgb8(0x1d, 0x14, 0x33),
-        dropdown: Color::from_rgb8(0x22, 0x16, 0x3a),
+        dropdown: Color::from_rgb8(0x29, 0x1d, 0x41),
         track: Color::from_rgb8(0x0d, 0x08, 0x18),
         track_glass: Color::from_rgba8(10, 5, 20, 0.46),
         canvas_dark: Color::from_rgb8(22, 24, 30),
@@ -374,7 +375,7 @@ pub const EMERALD: Theme = Theme {
         bg: Color::from_rgb8(0x0b, 0x1f, 0x1c),
         sidebar: Color::from_rgb8(0x08, 0x17, 0x15),
         widget: Color::from_rgb8(0x0f, 0x29, 0x25),
-        dropdown: Color::from_rgb8(0x10, 0x2d, 0x28),
+        dropdown: Color::from_rgb8(0x16, 0x33, 0x2e),
         track: Color::from_rgb8(0x06, 0x12, 0x10),
         track_glass: Color::from_rgba8(4, 15, 13, 0.46),
         canvas_dark: Color::from_rgb8(22, 24, 30),
@@ -412,7 +413,7 @@ pub const ROSE: Theme = Theme {
         bg: Color::from_rgb8(0x23, 0x12, 0x1b),
         sidebar: Color::from_rgb8(0x1a, 0x0d, 0x14),
         widget: Color::from_rgb8(0x2c, 0x16, 0x22),
-        dropdown: Color::from_rgb8(0x30, 0x17, 0x24),
+        dropdown: Color::from_rgb8(0x38, 0x1f, 0x2c),
         track: Color::from_rgb8(0x13, 0x09, 0x0e),
         track_glass: Color::from_rgba8(16, 7, 12, 0.46),
         canvas_dark: Color::from_rgb8(22, 24, 30),
@@ -450,7 +451,7 @@ pub const GRAPHITE: Theme = Theme {
         bg: Color::from_rgb8(0x1f, 0x22, 0x28),
         sidebar: Color::from_rgb8(0x18, 0x1a, 0x1f),
         widget: Color::from_rgb8(0x26, 0x29, 0x30),
-        dropdown: Color::from_rgb8(0x2a, 0x2e, 0x36),
+        dropdown: Color::from_rgb8(0x2e, 0x32, 0x3a),
         track: Color::from_rgb8(0x13, 0x15, 0x19),
         track_glass: Color::from_rgba8(14, 15, 18, 0.44),
         canvas_dark: Color::from_rgb8(22, 24, 30),
@@ -487,8 +488,8 @@ pub const MIDNIGHT: Theme = Theme {
     c: Colours {
         bg: Color::from_rgb8(0, 0, 0),
         sidebar: Color::from_rgb8(0, 0, 0),
-        widget: Color::from_rgb8(0, 0, 0),
-        dropdown: Color::from_rgb8(0, 0, 0),
+        widget: Color::from_rgb8(0x12, 0x12, 0x14),
+        dropdown: Color::from_rgb8(0x1e, 0x1e, 0x20),
         track: Color::from_rgb8(0, 0, 0),
         track_glass: Color::from_rgba8(0, 0, 0, 0.58),
         canvas_dark: Color::from_rgb8(22, 24, 30),
@@ -526,7 +527,7 @@ pub const DAYLIGHT: Theme = Theme {
         bg: Color::from_rgb8(0xf5, 0xf7, 0xfa),
         sidebar: Color::from_rgb8(0xea, 0xee, 0xf4),
         widget: Color::from_rgb8(0xff, 0xff, 0xff),
-        dropdown: Color::from_rgb8(0xff, 0xff, 0xff),
+        dropdown: Color::from_rgb8(0xee, 0xf1, 0xf6),
         track: Color::from_rgb8(0xe2, 0xe7, 0xf0),
         track_glass: Color::from_rgba8(15, 23, 42, 0.07),
         canvas_dark: Color::from_rgb8(22, 24, 30),
@@ -564,7 +565,7 @@ pub const SANDSTONE: Theme = Theme {
         bg: Color::from_rgb8(0xf3, 0xed, 0xe2),
         sidebar: Color::from_rgb8(0xe7, 0xdf, 0xd1),
         widget: Color::from_rgb8(0xfa, 0xf6, 0xf0),
-        dropdown: Color::from_rgb8(0xfa, 0xf5, 0xed),
+        dropdown: Color::from_rgb8(0xf0, 0xe8, 0xdb),
         track: Color::from_rgb8(0xdf, 0xd6, 0xc7),
         track_glass: Color::from_rgba8(40, 30, 20, 0.075),
         canvas_dark: Color::from_rgb8(22, 24, 30),
@@ -626,16 +627,32 @@ mod tests {
             super::set(t);
             let want = if t.light { t.c.sidebar } else { t.c.track };
             assert_eq!(window(), want, "{}", t.id);
-            let edged = card_edge().is_some();
-            assert_eq!(edged, t.id == "midnight", "{}: edge", t.id);
-            assert!(edged || contrast(window(), t.c.widget) >= super::tone::PARTS);
+            // AC-UXF-10: no card has an edge, so every card parts by tone (Midnight's too)
+            assert!(card_edge().is_none(), "{}: edge", t.id);
+            assert!(
+                contrast(window(), t.c.widget) >= super::tone::PARTS,
+                "{}",
+                t.id
+            );
         }
         super::set(&super::DAYLIGHT);
         assert_eq!(window(), Color::from_rgb8(0xea, 0xee, 0xf4));
         assert_eq!(super::c().widget, Color::WHITE);
-        super::set(&super::MIDNIGHT);
-        assert_eq!(card_edge(), Some(Color::from_rgba(1.0, 1.0, 1.0, 0.07)));
         super::set(&super::SAPPHIRE);
+    }
+
+    /// AC-UXF-10: with no outline a menu parts from the card it opens over (`widget`) by tone
+    /// alone, in every theme.
+    #[test]
+    fn ac_uxf_10_a_menu_parts_from_its_card_by_tone() {
+        for t in super::THEMES {
+            assert!(
+                super::contrast(t.c.dropdown, t.c.widget) >= super::tone::PARTS,
+                "{}: {}",
+                t.id,
+                super::contrast(t.c.dropdown, t.c.widget)
+            );
+        }
     }
 
     /// AC-TC-1: the three removed themes are gone, the other nine keep their order.
@@ -665,15 +682,15 @@ mod tests {
         use super::{MIDNIGHT, contrast, on};
         let c = &MIDNIGHT.c;
         let black = Color::from_rgb8(0, 0, 0);
-        for fill in [c.bg, c.sidebar, c.widget, c.dropdown, c.track] {
+        // (the window, sidebar and track are true black; cards and menus a step above it, so
+        // they part without an edge: AC-UXF-10)
+        for fill in [c.bg, c.sidebar, c.track] {
             assert_eq!(fill, black);
         }
+        for fill in [c.widget, c.dropdown] {
+            assert!(contrast(fill, black) >= super::tone::PARTS);
+        }
         assert_eq!(c.text, Color::WHITE);
-        super::set(&MIDNIGHT);
-        assert_eq!(
-            super::card_edge(),
-            Some(Color::from_rgba(1.0, 1.0, 1.0, 0.07))
-        );
         super::set(&super::SAPPHIRE);
         // text over black at its alpha: the composite is the colour times alpha
         let over = |t: Color| Color::from_rgb(t.r * t.a, t.g * t.a, t.b * t.a);
