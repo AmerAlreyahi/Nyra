@@ -140,22 +140,19 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     if let Some(menu) = menu {
         layers = layers.push(menu);
     }
-    if let Some(note) = volume_note(state, s) {
-        layers = layers.push(note);
-    }
+    layers = layers.push(volume_note(state, s).unwrap_or_else(|| Space::new().into()));
     // (one frame of glass per draw: the video surface registers what lies behind the chrome)
     glass::scope(layers)
 }
 
-/// The volume indicator the wheel shows for a moment (AC-UXF-5).
+/// The volume indicator the wheel shows for a moment (AC-UXF-5); it rises in and fades out as a
+/// copy (AC-ML-5).
 fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
-    state.video.volume_note?;
-    let p = &state.settings.player;
-    let words = match p.muted || p.volume() == 0 {
-        true => s.v_muted.to_string(),
-        false => i18n::fmt(s.v_volume_n, &[&p.volume()]),
-    };
-    Some(
+    state.notes.volume.view(state.now, None, |v| {
+        let words = match v.silent {
+            true => s.v_muted.to_string(),
+            false => i18n::fmt(s.v_volume_n, &[&v.percent]),
+        };
         container(chrome::text_bar(
             text::own(Role::ROW_TITLE, words).color(c().text),
         ))
@@ -164,8 +161,8 @@ fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, 
         .center_x(Fill)
         .align_top(Fill)
         .padding(Padding::ZERO.top(NOTE_DROP))
-        .into(),
-    )
+        .into()
+    })
 }
 
 /// The volume indicator's distance from the window's top.

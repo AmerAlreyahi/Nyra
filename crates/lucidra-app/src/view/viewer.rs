@@ -194,24 +194,29 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         true => panel_at_end(state, s),
         false => Space::new().into(),
     });
-    // "Back to the first photo": a step wrapped round the folder (AC-UXF-4)
-    if let Some((_, wrap)) = vw.note {
-        let words = match wrap {
-            Wrap::First => s.v_wrap_first,
-            Wrap::Last => s.v_wrap_last,
-        };
-        layers.push(
-            container(chrome::text_bar(
-                text::own(Role::ROW_TITLE, words).color(c().text),
-            ))
-            .width(Fill)
-            .height(Fill)
-            .center_x(Fill)
-            .align_bottom(Fill)
-            .padding(Padding::ZERO.bottom(NOTE_LIFT))
-            .into(),
-        );
-    }
+    // "Back to the first photo": a step wrapped round the folder (AC-UXF-4); it rises in and
+    // fades out as a copy (its slot is always there: AC-ML-5)
+    layers.push(
+        state
+            .notes
+            .wrap
+            .view(state.now, None, |wrap| {
+                let words = match wrap {
+                    Wrap::First => s.v_wrap_first,
+                    Wrap::Last => s.v_wrap_last,
+                };
+                container(chrome::text_bar(
+                    text::own(Role::ROW_TITLE, words).color(c().text),
+                ))
+                .width(Fill)
+                .height(Fill)
+                .center_x(Fill)
+                .align_bottom(Fill)
+                .padding(Padding::ZERO.bottom(NOTE_LIFT))
+                .into()
+            })
+            .unwrap_or_else(|| Space::new().into()),
+    );
     if let Some(menu) = super::context::layer(state, lucidra_kit::context_menu::Face::Glass, s) {
         layers.push(menu);
     }
