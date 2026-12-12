@@ -139,3 +139,69 @@ of the running app. Manual test for the owner is below.
      (a real GPU) for the owner.
 - The page switch's leaving page keeps its widget state (scroll offset): `Switch` gives each content its own
   place in a 3-slot stack (`ac_ml_3_a_leaving_page_keeps_its_scroll_offset`).
+
+## Third builder session: Part B continued (Handover, current)
+
+Commits after `3379b76` (each its own, gate green at the end): filter-chip thumb (`segmented::filters`,
+`lively::Pick::Filter`); Videos page empty/grid `Crossfade` (`State.videos_body`); grid reflow (`reflow.rs`,
+`Grid::place`, `State::follow_reflow`, `view::library::reflow_rows`); focus ring glide (`anim/ring.rs`, hooked
+in `focus::shade`); tooltip pill rise (`anim/hint.rs`, `fade::moved_by`); search pill edge (`anim/glow.rs`);
+mid-motion goldens; whole-app AC-ML-7/8 proofs (`tests/motion_lively_app.rs`).
+
+AC -> tests (new this session):
+
+| AC | Test |
+|---|---|
+| AC-ML-4 GLIDE chips | `app::tests::ac_ml_4_the_filter_chip_thumb_glides_and_the_clock_stops`, `segmented::tests::ac_ml_4_the_filter_chip_thumb_moves_between_chips` (fails with the glide removed: checked) |
+| AC-ML-4 CROSSFADE Videos | `app::tests::ac_ml_4_the_videos_page_crossfades_from_empty_to_grid` |
+| AC-ML-4 LIST | `grid::tests::ac_ml_4_a_tiles_place_is_where_its_row_puts_it`, `app::tests::ac_ml_4_the_grid_reflows_by_gliding_and_the_clock_stops`, `tests/motion_lively_grid.rs::ac_ml_4_the_reflow_ends_on_the_layout_the_view_really_has` (the expected width is the real laid-out width), perf `ac_ml_4_grid_frame_cost_100k` |
+| AC-ML-6 focus ring GLIDE | `anim::ring::tests::ac_ml_6_the_focus_ring_glides_between_controls`, `..._a_gone_ring_appears_in_place_and_reduced_motion_jumps` |
+| AC-ML-6 search pill | `anim::glow::tests::ac_ml_6_the_search_pills_edge_fades_in_and_out` |
+| AC-ML-6 tooltip POPOVER | `anim::hint::tests::ac_ml_6_a_tooltip_pill_rises_into_place` |
+| AC-ML-6 dialogs, menus, submenus | already on the new tokens since Part A (`fades::tests` assert `DIALOG_ENTER`, `MENU_ENTER`, `SUBMENU_ENTER`; closing copies inert: `modal::tests::a_closing_dialog_is_inert`, `context_menu::tests::ac_fade_5_...`) |
+| AC-ML-7 whole app | `tests/motion_lively_app.rs::ac_ml_7_every_app_motion_moves_then_the_clock_is_off` (12 scenarios) |
+| AC-ML-8 whole app | `tests/motion_lively_app.rs::ac_ml_8_reduced_motion_makes_every_app_motion_instant` (OS and app switch) |
+| AC-ML-8 goldens | `tests/library.rs::ac_ml_8_mid_motion_page_sidebar_and_chip_thumb` (page, sidebar with reflow, chip thumb; Daylight + Sapphire, LTR + RTL, all looked at) |
+
+Differences the owner must approve (new):
+- Filter chips: chips are 28 px with the chosen fill belonging to one thumb; the old chosen chip's border is
+  transparent (the thumb draws it). At rest identical (every Timeline golden unchanged).
+- Reflow: the new layout is laid out at the width the card WILL have (`content_width`, verified equal to the real
+  one by test), while the card edge slides with the sidebar; tiles pass over each other mid-glide. A width change
+  mid-glide keeps the old layout as the start (a tile can step a little); the Folders grid does not reflow.
+  A reflow draws tiles by absolute place (a `pin` each), without the `STAGGER` wrapper.
+- Focus ring: drawn by the newly focused control at the interpolated place (it can be hidden behind a later
+  sibling for a frame or two); it appears in place when nothing drew a ring in the last 400 ms.
+- Tooltip: rises 6 px, no fade (the pill's text colour is fixed when it is built); no exit motion (iced drops
+  the overlay at once).
+- Search pill: the edge fades with `WIDGET` pace; one shared glow for the window.
+- No popover is used by the library window today (kit-only `popover::anchored_*` for Snip), so `POPOVER` is
+  applied to tooltips only.
+- `docs/STATUS.md` / `docs/NEXT_SESSION.md` not edited (the lead's).
+
+Not done: AC-ML-5 (viewer, video, song, mini player): another branch. The gallery sheets have no cell for the
+ring, the glow or the tooltip (they are drawn by the window, not by a widget with its own state).
+
+## Manual test for the owner on Windows (a real GPU)
+
+Build `feat/motion-lively`, run it, with a library of a few thousand photos.
+
+1. Page switch: click Folders, Albums, then the back arrow: the page slides 24 px and fades; Back comes from
+   the other side. In Arabic the sides are swapped.
+2. Sidebar: Ctrl+B (or the panel button): the sidebar eases narrow; the grid's tiles glide to their new places
+   as the card widens; drag the window's edge: tiles follow with a small lag.
+3. Chips: click Photos, then Videos on the Timeline: one pale thumb slides between the chips. Layout
+   Justified | Square: the same.
+4. Videos page with no videos, then add a folder with videos: the empty text fades into the grid.
+5. Keyboard: press Tab repeatedly over the sidebar and the buttons: the focus tint glides from control to
+   control. Click the search pill (or Ctrl+K): its blue edge fades in; Tab away: it fades out.
+6. Hover a tool button for a moment: its tooltip rises 6 px into place. Hover a tile: it lifts; press a button:
+   it shrinks and springs back.
+7. Ctrl+, (Settings): the dialog grows from 0.9 and rises; switch pages and type in its search: pages slide.
+   Right-click a tile: the menu grows from the click; open a submenu.
+8. Reduce motion: Settings > Appearance > Reduce motion (and the OS's animation switch): repeat 1 to 7: every
+   change is instant.
+9. Idle CPU: with nothing moving, open Task Manager > Details > Lucidra: CPU 0 % (a blinking caret in the
+   search pill may show 0 to 1 %). Do 1 to 7 and watch the CPU settle back to 0 within a second. The frame
+   rate during 2 should look like the display's refresh (60/120 Hz) with no stutter in a 50k-photo library.
+10. Tune: constants in `crates/lucidra-kit/src/motion.rs` and `docs/design/motion.md`.

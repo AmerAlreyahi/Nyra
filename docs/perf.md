@@ -612,3 +612,21 @@ animation: build the view, lay it out, record the draw, best / median of 200; th
   frame rate at the display's refresh needs the owner's machine (manual test in the session note).
 - `Reactive` (hover / press) needs no app state and no subscription: it asks for its next frame only while it
   moves (`ac_ml_7_reactive_asks_for_frames_only_while_it_moves`).
+
+### Lively motion, Part B (round 3): grid reflow, filter thumb, focus ring (2026-12-12, builder; Linux, release, no GPU)
+
+`cargo test --release -p lucidra-app --test motion_lively_grid -- --ignored --nocapture`, 100,000 placeholder
+tiles, whole-window frame (build the view, lay out, record the draw), best / median of 60:
+
+| Frame | best / median (ms) | Budget |
+|---|---|---|
+| mid-stagger | 0.309 / 0.316 | <= 2 |
+| at rest | 0.303 / 0.313 | <= 2 |
+| **mid-reflow** (sidebar toggled, tiles gliding between two layouts) | **0.323 / 0.335** | <= 2 |
+| hover (event + draw) | 0.015 / 0.016 | <= 2 |
+
+- Only the tiles near the screen (a screen above and below, either layout) are built; each place is a binary
+  search plus one row's widths (`Grid::place`), so a reflow frame costs what a plain one does. The new layout
+  is built once when the width changes (the same O(n) as before, 0.25 to 0.6 ms at 100k), the old one is kept.
+- The focus ring, the search pill's edge and the tooltip rise are a few float operations per frame and ask
+  for frames only while they move.
