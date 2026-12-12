@@ -27,6 +27,24 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
 - Open questions: a forwarded folder opens in the Viewer (command line's rule), not "add as
   library folder"; the Settings › Library paths render with the slash at the wrong end in Arabic
   (pre-existing; fixed for the new checklist with LRI/PDI isolates).
+- **State at the hand-off (2026-12-12, cloud lead):** head pushed with the single-instance /
+  media-folders / Videos-Music merge; its CI run had just started (not yet seen green — check the
+  latest run on the branch first; Windows single-instance code has only been type-checked).
+  Not reviewed/broken yet: single instance + media folders (do that first).
+- **Unfinished, NOT on GitHub:** video/audio thumbnails + blurred dialog backdrop were stopped
+  mid-build in a cloud worktree — redo them locally (brief: real video frames at ~10 %, audio covers
+  in grids/lists, Settings and other dialogs over a one-time snapshot frost with a tint, fallback to
+  the 55 % dim).
+- **First tasks, in order:** (1) CI green + review/break of single instance and media folders;
+  (2) glass style 5 Accent tinted as default, with a switch to 1 (fix it to match the approved design
+  exactly) and 6 Smoked (`docs/design/glass-options/`), plus the edge-burn shader bug and dropping
+  the flat ring; (3) remove Obsidian, Mica Slate, Arctic Frost (migrate saved choices) and make
+  Midnight OLED true black; (4) thumbnails + dialog blur; (5) real search; (6) library step 2, then
+  the Jellyfin full client (PLAN amendment for owner approval first).
+- **Later (owner):** layouts for non-wide windows; a dropped/forwarded folder opens in the Viewer
+  for now (whether to add it to the library is undecided); app icon everywhere; Arabic paths in
+  Settings › Library need left-to-right isolation.
+
 
 ## State at the end of 2026-12-07, lead (latest of the day; all pushed)
 - Head `d89f915`, **CI run 47898776420 green on all 12 jobs**; installers sent to the owner.
