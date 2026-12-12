@@ -151,7 +151,7 @@ fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message
     let p = &state.settings.player;
     let now_volume = crate::notes::Volume {
         silent: p.muted || p.volume() == 0,
-        percent: p.volume() as u8,
+        percent: p.volume(),
     };
     crate::notes::drawn(
         &state.notes.volume,

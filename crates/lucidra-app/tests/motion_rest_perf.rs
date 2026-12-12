@@ -35,6 +35,7 @@ fn off(modal: Modal) -> Targets {
         video: (false, false),
         song: (false, false),
         panel: false,
+        info: false,
         modal,
     }
 }
