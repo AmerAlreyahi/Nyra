@@ -22,6 +22,9 @@ pub struct Follow<'a, M> {
     target: f32,
     /// The drawing's displacement for one unit of value, in px.
     per_unit: Vector,
+    /// The scale's difference for one unit of value (about the content's centre): a tick that
+    /// pops (grows from 0.75 to 1 with a little overshoot) is `0.25`.
+    scale_per_unit: f32,
 }
 
 impl<'a, M: 'a> Follow<'a, M> {
@@ -32,7 +35,14 @@ impl<'a, M: 'a> Follow<'a, M> {
             content: content.into(),
             target,
             per_unit,
+            scale_per_unit: 0.0,
         }
+    }
+
+    /// Also scales by `k` per unit of value (about the content's centre).
+    pub fn scaling(mut self, k: f32) -> Self {
+        self.scale_per_unit = k;
+        self
     }
 }
 
@@ -144,7 +154,9 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Follow<'_, M> {
     ) {
         fade::note_renderer(renderer);
         let st = tree.state.downcast_ref::<State>();
-        let off = self.per_unit * (st.spring.at(st.now.get()) - st.target);
+        let gap = st.spring.at(st.now.get()) - st.target;
+        let off = self.per_unit * gap;
+        let scale = 1.0 + self.scale_per_unit * gap;
         let draw = |r: &mut iced::Renderer| {
             self.content.as_widget().draw(
                 &tree.children[0],
@@ -156,11 +168,17 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Follow<'_, M> {
                 viewport,
             );
         };
-        if off == Vector::ZERO {
+        if off == Vector::ZERO && scale == 1.0 {
             return draw(renderer);
         }
         use iced::advanced::Renderer as _;
-        renderer.with_transformation(Transformation::translate(off.x, off.y), draw);
+        let c = layout.bounds().center();
+        renderer.with_transformation(
+            Transformation::translate(c.x + off.x, c.y + off.y)
+                * Transformation::scale(scale)
+                * Transformation::translate(-c.x, -c.y),
+            draw,
+        );
     }
     fn mouse_interaction(
         &self,
@@ -249,6 +267,49 @@ mod tests {
                 (0..40).any(|y| px[(y * 200 + x) * 4] > 200 && px[(y * 200 + x) * 4 + 1] < 60)
             })
             .map_or(-1.0, |x| x as f32)
+    }
+
+    /// AC-ML-4 (tick): with a scale per unit, the content pops: it starts smaller (turning on) and
+    /// settles at its own size.
+    #[test]
+    fn ac_ml_4_a_scaled_follow_pops_to_its_size() {
+        gpu();
+        let size = Size::new(200.0, 40.0);
+        let mut r = shot::renderer();
+        let view = |target: f32| -> Element<'static, ()> {
+            container(
+                Follow::new(
+                    container(Space::new().width(20).height(20)).style(|_| container::Style {
+                        background: Some(Color::from_rgb(1.0, 0.0, 0.0).into()),
+                        ..container::Style::default()
+                    }),
+                    target,
+                    Vector::ZERO,
+                )
+                .scaling(0.5),
+            )
+            .padding(iced::Padding::ZERO.left(50))
+            .into()
+        };
+        let mut ui = UserInterface::build(view(0.0), size, Cache::default(), &mut r);
+        let at_rest = red_x(&mut ui, &mut r);
+        assert_eq!(at_rest, 50.0);
+        gpu();
+        let mut ui = UserInterface::build(view(1.0), size, ui.into_cache(), &mut r);
+        // (turning on: it starts at half size about its centre: 5 px in from its left edge)
+        let start = red_x(&mut ui, &mut r);
+        assert!((start - 55.0).abs() < 2.0, "{start}");
+        let mut out = Vec::new();
+        let _ = ui.update(
+            &[Event::Window(window::Event::RedrawRequested(
+                Instant::now() + Duration::from_secs(3),
+            ))],
+            mouse::Cursor::Unavailable,
+            &mut r,
+            &mut clipboard::Null,
+            &mut out,
+        );
+        assert_eq!(red_x(&mut ui, &mut r), 50.0, "settled at its own size");
     }
 
     /// AC-ML-6 (GLIDE): a changed target draws the content where it was and a spring brings it to
