@@ -259,12 +259,15 @@ fn recent_body<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message
         let art = (r.cover_key.as_deref())
             .and_then(|k| state.player.row_art(k))
             .map(|a| a.row.clone());
+        // (a cover that has just arrived fades in over the plain tile: `THUMB_IN`)
+        let shown = (r.cover_key.as_deref()).map_or(1.0, |k| state.player.art_alpha(k, state.now));
         // ponytail: the day only ("Today", "Yesterday", a weekday, a date), in UTC like the
         // Timeline's sections; add the clock time once a local zone offset is read.
         let when = section_words(r.at.div_euclid(86_400), today, 0, s).0;
         row(
             i,
             art,
+            shown,
             &r.title,
             r.artist.as_deref().unwrap_or(s.unknown_artist),
             when,
@@ -286,10 +289,24 @@ fn recent_body<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message
     .into()
 }
 
+/// A row's cover: at `shown` < 1 it fades in over the plain tile.
+fn cover<'a>(art: Option<iced::widget::image::Handle>, shown: f32) -> Element<'a, Message> {
+    let make = |h| now_playing::art(h, p::QUEUE_ART, radius::MENU_ITEM);
+    match (art, shown < 1.0) {
+        (Some(h), true) => iced::widget::stack![
+            make(None),
+            lucidra_kit::fade::fade(shown, lucidra_kit::fade::Shift::NONE, || make(Some(h)))
+        ]
+        .into(),
+        (art, _) => make(art),
+    }
+}
+
 /// One row (the queue's look: 52 high, 40 px art, title over artist), when it played at the end.
 fn row<'a>(
     i: usize,
     art: Option<iced::widget::image::Handle>,
+    shown: f32,
     title: &'a str,
     artist: &'a str,
     when: String,
@@ -312,7 +329,7 @@ fn row<'a>(
     .spacing(2)
     .width(Fill);
     let content = dir::row([
-        now_playing::art(art, p::QUEUE_ART, radius::MENU_ITEM),
+        cover(art, shown),
         words.into(),
         text::sub(Role::META, when).into(),
         Space::new().width(0).into(),
