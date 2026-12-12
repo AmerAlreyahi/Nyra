@@ -1439,6 +1439,10 @@ impl State {
                 self.apply();
                 self.remember();
             }
+            // (a click on the style already shown, with nothing chosen yet, changes nothing: it
+            // must not turn the theme's own default into a saved choice)
+            Message::Glass(style)
+                if self.settings.appearance.glass.is_none() && style == self.glass_style() => {}
             Message::Glass(style) => {
                 self.settings.appearance.glass = Some(style);
                 self.apply();
@@ -2532,6 +2536,28 @@ mod tests {
         );
         let _ = s.update(Message::DarkTheme("sapphire"));
         assert_eq!(s.glass_style(), GlassStyle::Tinted);
+    }
+
+    /// AC-GS-9: clicking the style already shown (nothing chosen yet) is not a choice: Midnight,
+    /// click Smoked, then Sapphire still shows Tinted; Sapphire, click Tinted, then Midnight still
+    /// shows Smoked; and nothing is saved.
+    #[test]
+    fn ac_gs_9_clicking_the_shown_style_is_not_a_choice() {
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Mode(ThemeMode::Dark));
+        let _ = s.update(Message::DarkTheme("midnight"));
+        let _ = s.update(Message::Glass(GlassStyle::Smoked));
+        assert_eq!(s.settings.appearance.glass, None, "not saved as a choice");
+        let _ = s.update(Message::DarkTheme("sapphire"));
+        assert_eq!(s.glass_style(), GlassStyle::Tinted);
+        let _ = s.update(Message::Glass(GlassStyle::Tinted));
+        assert_eq!(s.settings.appearance.glass, None);
+        let _ = s.update(Message::DarkTheme("midnight"));
+        assert_eq!(s.glass_style(), GlassStyle::Smoked);
+        // a different style is a choice, and then the same click is saved too
+        let _ = s.update(Message::Glass(GlassStyle::Liquid));
+        let _ = s.update(Message::Glass(GlassStyle::Smoked));
+        assert_eq!(s.settings.appearance.glass, Some(GlassStyle::Smoked));
     }
 
     #[test]
