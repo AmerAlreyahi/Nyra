@@ -5,7 +5,7 @@
 //! caption buttons), the previous / next edge buttons and the toolbar, with both scrims — plus the
 //! zoom menu, the minimap, the info panel (over the media), the loading placeholder, the
 //! error card and the empty state. Pure: a function of `State`.
-use iced::widget::{Space, column, container, mouse_area, stack};
+use iced::widget::{Space, column, container, mouse_area, opaque, stack};
 use iced::{Element, Fill, Length, Padding, Rectangle, Size};
 use lucidra_kit::empty_state::{self, EmptyState};
 use lucidra_kit::error_card::{self, ErrorCard};
@@ -304,8 +304,10 @@ fn toolbar_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messa
         .into(),
         false => bar_el,
     };
+    // (`opaque`: a press on the tray's gaps or padding is the chrome's, not a click on the photo
+    // under it, which would hide every control: AC-UXF-1)
     bar::bottom(
-        mouse_area(body)
+        mouse_area(opaque(body))
             .on_enter(vm(Msg::Over(region::TOOLBAR, true)))
             .on_exit(vm(Msg::Over(region::TOOLBAR, false))),
     )
@@ -378,12 +380,12 @@ fn minimap<'a>(state: &'a State) -> Option<Element<'a, Message>> {
     let visible = shown.visible(image, vw.viewport, vw.scale);
     Some(
         container(
-            mouse_area(bar::minimap(
+            mouse_area(opaque(bar::minimap(
                 level.handle.clone(),
                 image.width / image.height,
                 MINIMAP_W,
                 visible,
-            ))
+            )))
             .on_enter(vm(Msg::Over(region::MINIMAP, true)))
             .on_exit(vm(Msg::Over(region::MINIMAP, false))),
         )
@@ -510,7 +512,7 @@ fn error<'a>(e: &Error, s: &'static Strings) -> Element<'a, Message> {
 
 /// The info panel at the window's end edge, over the media.
 fn panel_at_end<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    container(panel(state, s))
+    container(opaque(panel(state, s)))
         .padding(dir::pad(Padding {
             top: v::TOP_BAR,
             right: v::EDGE,

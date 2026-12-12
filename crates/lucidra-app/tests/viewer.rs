@@ -588,3 +588,61 @@ fn review_the_minimap_follows_the_drawn_view_during_a_glide() {
     };
     assert!(draw(true) == draw(false), "the minimap lagged the picture");
 }
+
+/// Every point of a band of the window clicked once: the `Viewer(Click)` messages (the photo's
+/// "hide or show the controls") that came out, as points.
+fn photo_clicks(
+    s: &State,
+    x: std::ops::Range<u32>,
+    y: std::ops::Range<u32>,
+    step: usize,
+) -> Vec<Point> {
+    use lucidra_kit::testing::shot;
+    let mut hit = Vec::new();
+    for py in y.step_by(step) {
+        for px in x.clone().step_by(step) {
+            let at = Point::new(px as f32, py as f32);
+            let got = shot::click(lucidra_app::view::view(s), SIZE, at);
+            if got.iter().any(|m| format!("{m:?}") == "Viewer(Click)") {
+                hit.push(at);
+            }
+        }
+    }
+    hit
+}
+
+/// AC-UXF-1 (review): a press on the chrome's dead space (the tray's gaps and padding, the top
+/// bar, the info panel's text rows) is not a click on the photo: the controls stay.
+#[test]
+fn ac_uxf_1_a_press_on_dead_chrome_does_not_hide_the_controls() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    m1_shown(&mut s, Direction::Ltr);
+    // the toolbar tray, bottom centre
+    let tray = photo_clicks(&s, 518..762, 748..780, 4);
+    assert!(
+        tray.is_empty(),
+        "the tray passes presses to the photo ({} points, first {:?})",
+        tray.len(),
+        tray.first()
+    );
+    // the top bar
+    let top = photo_clicks(&s, 20..1260, 6..46, 20);
+    assert!(
+        top.is_empty(),
+        "the top bar passes presses to the photo ({} points, first {:?})",
+        top.len(),
+        top.first()
+    );
+    // the info panel
+    s.settings.viewer.info = true;
+    let panel = photo_clicks(&s, 900..1260, 80..700, 20);
+    assert!(
+        panel.is_empty(),
+        "the info panel passes presses to the photo ({} points, first {:?})",
+        panel.len(),
+        panel.first()
+    );
+    // and the open photo itself still takes the click
+    let photo = photo_clicks(&s, 100..140, 300..340, 40);
+    assert!(!photo.is_empty(), "the photo takes a click");
+}
