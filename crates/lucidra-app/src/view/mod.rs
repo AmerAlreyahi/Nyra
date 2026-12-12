@@ -31,10 +31,10 @@ use lucidra_kit::sidebar::{self, Group as SideGroup, Item, Sidebar, Storage as M
 use lucidra_kit::text;
 use lucidra_kit::themes::{self, c};
 use lucidra_kit::tokens::{Role, settings::CARD_RADIUS, settings::GUTTER, settings::HEADER};
-use lucidra_kit::tooltip::{Why, hint};
-use lucidra_kit::{dir, field, floating_card, focus, header, logo, modal};
+use lucidra_kit::tooltip::Why;
+use lucidra_kit::{dir, floating_card, focus, header, logo, modal};
 
-use crate::app::{Group, Message, Modal, SEARCH_ID, State};
+use crate::app::{Group, Message, Modal, State};
 use crate::i18n::{self, Strings};
 use crate::route::{Route, Soon};
 
@@ -135,6 +135,10 @@ pub fn view(state: &State) -> Element<'_, Message> {
     // a menu's launch that failed, in words, until dismissed (no timer)
     let window = match context::failure(state, s) {
         Some(line) => stack![window, line].into(),
+        None => window,
+    };
+    let window = match context::copied(state, s) {
+        Some(note) => stack![window, note].into(),
         None => window,
     };
     frame(state, lucidra_kit::context_menu::root(window))
@@ -318,19 +322,6 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         forward_keys,
         state.history.can_forward().then_some(Message::Forward),
     );
-    let search = field::search_pill(s.search_placeholder, &state.search)
-        .id(SEARCH_ID)
-        .on_input(Message::Search)
-        .width(Fill);
-    // (flow 7 §3.13: the edit menu)
-    let search = lucidra_kit::context_menu::text_area(search, |at, sel, key| {
-        Message::Ctx(crate::context::Msg::Open(
-            crate::context::Place::Text(crate::context::Field::Search, sel),
-            at,
-            key,
-        ))
-    });
-    let search = hint(search, s.search_label, Why::Keys("Ctrl+K"), tooltip_below());
     let mark = image(logo::logo(LOGO)).width(LOGO).height(LOGO);
     let name = text::text(Role::CARD_HEADING, lucidra_core::APP_NAME);
     let start = dir::row([
@@ -370,10 +361,10 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     drag_space(
         dir::row([
             container(start).width(side).align_x(dir::start()).into(),
-            container(container(search).max_width(SEARCH_W))
-                .center_x(Fill)
-                .padding([0.0, 16.0])
-                .into(),
+            // ponytail: the search pill is hidden until the library can search (AC-UXF-7: a box
+            // that takes text and finds nothing); bring it back (field::search_pill, SEARCH_ID,
+            // Message::Search, s.search_placeholder, s.search_label) with the search itself.
+            Space::new().width(Fill).into(),
             container(end).width(side).align_x(dir::end()).into(),
         ])
         .height(HEADER)

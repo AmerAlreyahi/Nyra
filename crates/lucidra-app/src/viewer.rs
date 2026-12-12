@@ -800,24 +800,8 @@ impl Viewer {
                 }
             }
             Msg::Library => return self.close(),
-            Msg::ShowInFolder => {
-                if let Some(path) = self.current().cloned() {
-                    return Task::perform(
-                        blocking(move || lucidra_platform::reveal::show_in_folder(&path)),
-                        |r| {
-                            if let Some(Err(e)) = r {
-                                eprintln!("lucidra: show in folder: {e}");
-                            }
-                            Msg::MenuClose
-                        },
-                    );
-                }
-            }
-            Msg::CopyPath => {
-                if let Some(path) = self.current() {
-                    return iced::clipboard::write(path.to_string_lossy().into_owned());
-                }
-            }
+            // (the app does these: it owns the failure line and the Copied note)
+            Msg::ShowInFolder | Msg::CopyPath => {}
         }
         Task::none()
     }

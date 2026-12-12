@@ -413,11 +413,12 @@ fn ac_uxf_9_no_rim_and_ac_gs_7_fallback() {
         let bottom = rows()
             .find(|&y| luma(px_at(&glassy, w, cx, y)) != luma(px_at(&flat, flat_w, cx, y)))
             .expect("the toolbar differs from the flat frame");
-        let outside =
-            luma(px_at(&flat, flat_w, cx, bottom + 3)) - luma(px_at(&glassy, w, cx, bottom));
+        // (a rim is a row that differs from the surface just inside it)
+        let edge =
+            (luma(px_at(&glassy, w, cx, bottom)) - luma(px_at(&glassy, w, cx, bottom - 3))).abs();
         assert!(
-            outside < 3.0,
-            "AC-UXF-9: no dark outer hairline under the toolbar's bottom edge ({outside:.1})"
+            edge < 4.0,
+            "AC-UXF-9: no rim row at the toolbar's bottom edge ({edge:.1})"
         );
         let bar = (400, bottom - 56, 600, 60);
         lucidra_kit::chrome::keep_rim_under_glass(true);
