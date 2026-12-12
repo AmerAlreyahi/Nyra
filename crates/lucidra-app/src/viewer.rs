@@ -481,6 +481,8 @@ impl Viewer {
         self.shown = true;
         self.zen = false;
         self.menu = false;
+        // (a region the pointer was on when the last Viewer closed never said it left)
+        self.over.clear();
         self.chrome = true;
         self.last_move = Instant::now();
         self.view = zoom::View::default();
@@ -537,6 +539,7 @@ impl Viewer {
         self.snap();
         self.shown = false;
         self.menu = false;
+        self.over.clear();
         self.note = None;
         self.zen = false;
         for (_, slot) in self.images.iter_mut() {
@@ -2110,6 +2113,20 @@ mod tests {
         let _ = v.update(Msg::Zen, &mut s, false);
         let _ = v.update(Msg::Zen, &mut s, false);
         assert!(v.may_hide(false));
+    }
+
+    /// AC-UXF-1 (review): Back clicked from the top bar closes the Viewer with the pointer still
+    /// "over" it; the next open starts clean and hides after idle.
+    #[test]
+    fn ac_uxf_1_back_from_the_top_bar_does_not_pin_the_next_open() {
+        let _one = serial();
+        let (mut v, mut s) = live(3);
+        let _ = v.update(Msg::Over(region::TOP, true), &mut s, false);
+        let _ = v.close();
+        assert!(!v.over.any(), "closing forgets the hover");
+        let _ = v.update(Msg::Over(region::TOP, true), &mut s, false);
+        let _ = v.open_folder(std::path::PathBuf::from("."), Size::new(800.0, 600.0));
+        assert!(!v.over.any(), "a new open starts with no region held");
     }
 
     #[test]
