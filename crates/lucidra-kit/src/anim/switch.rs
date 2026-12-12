@@ -102,7 +102,8 @@ impl<K: Clone + PartialEq> Switch<K> {
     /// The element at `now`: the current content in a `Fill` stack above the leaving ones (an
     /// empty `Space` at rest). **The shape of the tree never changes**, so what the current
     /// content holds (focus, a scroll offset, a text being typed) survives the start and the
-    /// end of a switch. The stack fills its parent: give it a size by wrapping it.
+    /// end of a switch. The stack fills its parent: give it a size by wrapping it. The slide is
+    /// clipped to the stack's own bounds (a switch inside a pane does not bleed over the rest).
     pub fn view<'a, M: 'a>(
         &self,
         now: Instant,
@@ -116,7 +117,7 @@ impl<K: Clone + PartialEq> Switch<K> {
             false => Space::new().into(),
             true => stack(self.leaving.iter().filter(|l| l.k.moving(now)).map(|l| {
                 let (alpha, dx) = self.leave(l, now);
-                let shift = Shift::by(Vector::new(dx * mirror, 0.0));
+                let shift = Shift::by(Vector::new(dx * mirror, 0.0)).clipped();
                 inert(fade::fade(alpha, shift, || build(&l.key)))
             }))
             .width(Fill)
@@ -127,7 +128,7 @@ impl<K: Clone + PartialEq> Switch<K> {
             false => build(&self.cur),
             true => {
                 let (a, dx) = self.current(now);
-                let shift = Shift::by(Vector::new(dx * mirror, 0.0));
+                let shift = Shift::by(Vector::new(dx * mirror, 0.0)).clipped();
                 fade::fade(a, shift, || build(&self.cur))
             }
         };
@@ -223,7 +224,7 @@ mod tests {
         let view = |now| s.view(now, |_| super::super::stateful());
         assert!(s.moving(ms(100)) && !s.moving(ms(400)));
         assert_eq!(
-            super::super::state_kept(&view, ms(100), ms(400)),
+            super::super::state_kept(view, ms(100), ms(400)),
             (true, 50.0)
         );
         // and the other way: from rest into a motion
@@ -231,7 +232,7 @@ mod tests {
         s.go(2, true, ms(500));
         let view = |now| s.view(now, |_| super::super::stateful());
         assert_eq!(
-            super::super::state_kept(&view, ms(490), ms(600)),
+            super::super::state_kept(view, ms(490), ms(600)),
             (true, 50.0)
         );
     }
@@ -269,6 +270,45 @@ mod tests {
             super::super::super::testing::Direction::Ltr,
         );
         px
+    }
+
+    /// AC-ML-1 (review 6): a switch inside a pane slides **inside** it: the leaving screen,
+    /// shifted toward the start edge, does not bleed over the neighbour (the sidebar) next to it.
+    #[test]
+    fn ac_ml_1_switch_slide_is_clipped_to_its_pane() {
+        gpu();
+        let t0 = Instant::now();
+        let mut s = Switch::page(1u8, t0);
+        s.go(2, true, t0);
+        let now = t0 + Duration::from_millis(100);
+        let (a, _, old_dx) = s.pose(now);
+        assert!(a > 0.2 && old_dx < -3.0, "mid-slide: {a} {old_dx}");
+        let (w, _, px) = super::super::super::testing::render_rgba(
+            || {
+                gpu();
+                iced::widget::row![
+                    iced::widget::container(Space::new())
+                        .width(20)
+                        .height(Fill)
+                        .style(|_| iced::widget::container::Style {
+                            background: Some(iced::Color::from_rgb(0.0, 0.0, 1.0).into()),
+                            ..Default::default()
+                        }),
+                    s.view(now, |k| screen(colour_of(k)))
+                ]
+                .into()
+            },
+            iced::Size::new(100.0, 30.0),
+            1.0,
+            super::super::super::testing::ThemeId::Daylight,
+            super::super::super::testing::Direction::Ltr,
+        );
+        let blue = |x: usize, y: usize| px[(y * w as usize + x) * 4..][..3] == [0, 0, 255];
+        assert!(
+            (0..30).all(|y| (0..20).all(|x| blue(x, y))),
+            "the neighbour is untouched"
+        );
+        assert!(!blue(40, 10), "the screens are drawn in the pane");
     }
 
     /// AC-ML-1 (review 8): a second switch within the first one's 280 ms starts from what is
