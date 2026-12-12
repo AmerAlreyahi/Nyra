@@ -8,6 +8,7 @@
 //! drags the window from its free space and resizes it from invisible edges.
 pub mod context;
 mod current;
+mod found;
 pub mod library;
 mod music;
 mod photo;
@@ -17,6 +18,7 @@ mod shortcuts;
 mod song;
 pub(crate) mod surface;
 pub mod video;
+mod videos;
 pub mod viewer;
 
 use iced::widget::{Space, column, container, image, mouse_area, stack};
@@ -515,7 +517,15 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // the Music page is Recently played until the music library arrives (owner 2026-12-12);
     // the floating player shows over it as over every page (what plays is always on screen)
     if route == Route::Music {
-        return card(state, s, music::recent(state, s));
+        return card(state, s, music::page(state, s));
+    }
+    if route == Route::Videos {
+        let page = videos::page(state, s);
+        let page = match library::notice(state, s) {
+            Some(line) => column![page, line].into(),
+            None => page,
+        };
+        return card(state, s, page);
     }
     if matches!(route, Route::Timeline | Route::Folders) {
         let body = match route {
@@ -562,12 +572,18 @@ fn card<'a>(
 ) -> Element<'a, Message> {
     // (a page that does not scroll — an empty state, a placeholder — keeps the floating player's
     // room below it, so it never covers the page's words; grids pad their own scroll content)
-    let scrolls = matches!(state.route(), Route::Timeline | Route::Folders)
-        && state
-            .library
-            .catalog
-            .as_ref()
-            .is_some_and(|c| !c.roots.is_empty());
+    let lib = &state.library;
+    let scrolls = match state.route() {
+        Route::Timeline | Route::Folders => {
+            lib.catalog.as_ref().is_some_and(|c| !c.roots.is_empty())
+        }
+        Route::Videos => !lib.videos.order.is_empty(),
+        Route::Music => {
+            lib.music_tab == crate::library::MusicTab::Songs
+                && lib.catalog.as_ref().is_some_and(|c| !c.songs.is_empty())
+        }
+        _ => false,
+    };
     let room = match scrolls {
         true => 0.0,
         false => state.clearance(),

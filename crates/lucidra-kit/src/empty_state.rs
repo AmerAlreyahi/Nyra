@@ -120,7 +120,7 @@ pub fn placed<'a, M: 'a>(block: impl Into<Element<'a, M>>) -> Element<'a, M> {
 
 /// The accent button: 36 high, its label's width and 18 px each side, radius 10, the label in
 /// `themes::on(accent)`.
-fn primary<'a, M: Clone + 'a>(label: &'a str, msg: M) -> Element<'a, M> {
+pub fn primary<'a, M: Clone + 'a>(label: &'a str, msg: M) -> Element<'a, M> {
     let px = text::size(Role::CTA);
     let font = text::font(Role::CTA);
     let w = (text::width(label, px, font) + 2.0 * len(v::EMPTY_BUTTON_PAD))
@@ -168,7 +168,7 @@ fn primary<'a, M: Clone + 'a>(label: &'a str, msg: M) -> Element<'a, M> {
 }
 
 /// The quiet second action: text that acts, as tall as the primary.
-fn quiet<'a, M: Clone + 'a>(label: &'a str, msg: M) -> Element<'a, M> {
+pub fn quiet<'a, M: Clone + 'a>(label: &'a str, msg: M) -> Element<'a, M> {
     let px = text::size(Role::CTA);
     let corner = half(v::EMPTY_BUTTON_RADIUS);
     let b = button(

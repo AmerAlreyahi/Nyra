@@ -340,6 +340,162 @@ fn ac_lib_13_empty() {
     });
 }
 
+/// The standard folders found on the mock computer (Pictures, Videos, Music under `/home/amer`).
+fn found_folders(s: &mut State) {
+    use lucidra_core::folders::{Found, Standard};
+    s.library.found = [
+        (Standard::Pictures, "Pictures"),
+        (Standard::Videos, "Videos"),
+        (Standard::Music, "Music"),
+    ]
+    .into_iter()
+    .map(|(kind, name)| Found {
+        kind,
+        path: PathBuf::from("/home/amer").join(name),
+        shown: format!("~/{name}"),
+    })
+    .collect();
+}
+
+/// AC-MF-2, AC-MF-3: no folder yet, the standard folders found: the checklist (Music unticked),
+/// "Add these folders" and "Add another folder…" (`EmptyStates.dc.html` + `Onboarding.dc.html`'s
+/// list).
+#[test]
+fn ac_mf_3_empty_with_found_folders() {
+    check("empty-found", |s| {
+        s.library.show(mock_catalog(false));
+        found_folders(s);
+        let _ = s.update(Message::Library(Msg::FoundToggle(
+            "/home/amer/Music".into(),
+        )));
+    });
+}
+
+/// AC-VM-1: the Videos page (the library's videos by day, the layout switch, the year rail).
+#[test]
+fn ac_vm_1_videos() {
+    check("videos", |s| {
+        with_library(s);
+        let _ = s.update(Message::Go(Route::Videos));
+    });
+}
+
+/// AC-VM-2: no video in the library: the empty state, the Videos folder offered.
+#[test]
+fn ac_vm_2_videos_empty_with_the_videos_folder() {
+    check("videos-empty", |s| {
+        s.library.show(mock_catalog(false));
+        found_folders(s);
+        let _ = s.update(Message::Go(Route::Videos));
+    });
+}
+
+/// A library of songs (tags as the scanner writes them), under `/home/amer/Music`.
+fn music_catalog() -> lucidra_library::Catalog {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    let dir = DIR.get_or_init(|| {
+        let d = std::env::temp_dir().join(format!("lucidra-app-music-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (mut w, _) = db::open(&d, db::BUSY).unwrap();
+        let root = w
+            .add_root(Path::new("/home/amer/Music"))
+            .unwrap()
+            .unwrap()
+            .id;
+        let songs = [
+            ("Salt Roads", "Nour Khalil", "Desert Glass", 1, 258_000),
+            (
+                "Last Light over Dana",
+                "Nour Khalil",
+                "Desert Glass",
+                2,
+                302_000,
+            ),
+            (
+                "Jabal al-Weibdeh",
+                "Nour Khalil",
+                "Rainbow Street",
+                1,
+                217_000,
+            ),
+            (
+                "Night Bus to Irbid",
+                "The Amman Session",
+                "Night Bus to Irbid",
+                1,
+                244_000,
+            ),
+            (
+                "Rum Sessions",
+                "Rum Echo",
+                "Rum Sessions (Live)",
+                3,
+                391_000,
+            ),
+            ("على الطريق", "ليلى حداد", "أغاني الصيف", 1, 199_000),
+            ("Saltwater", "Saltwater Choir", "Tides", 4, 263_000),
+            ("Velvet", "Velvet Medina", "Velvet", 2, 208_000),
+        ];
+        let rows: Vec<Row> = songs
+            .iter()
+            .enumerate()
+            .map(|(n, (title, artist, album, track, ms))| {
+                let Row::Put {
+                    root,
+                    rel,
+                    mtime,
+                    mut facts,
+                } = put(
+                    root,
+                    &format!("{artist}/{album}/{n}.flac"),
+                    Kind::Audio,
+                    1.0,
+                    0,
+                    *ms,
+                    200 + n,
+                )
+                else {
+                    unreachable!()
+                };
+                facts.title = Some(title.to_string());
+                facts.artist = Some(artist.to_string());
+                facts.album = Some(album.to_string());
+                facts.track_no = Some(*track);
+                Row::Put {
+                    root,
+                    rel,
+                    mtime,
+                    facts,
+                }
+            })
+            .collect();
+        w.apply(&rows).unwrap();
+        w.sweep(root).unwrap();
+        d
+    });
+    catalog::load(&db::open_reader(dir).unwrap()).unwrap()
+}
+
+/// AC-VM-4: the Music page's All songs (title over artist, album, length; the switch).
+#[test]
+fn ac_vm_4_music_all_songs() {
+    check("music-songs", |s| {
+        s.library.show(music_catalog());
+        s.library.today = today();
+        let _ = s.update(Message::Go(Route::Music));
+    });
+}
+
+/// AC-VM-3: no song and nothing played: the empty state, the Music folder offered.
+#[test]
+fn ac_vm_3_music_empty_with_the_music_folder() {
+    check("music-empty", |s| {
+        s.library.show(mock_catalog(false));
+        found_folders(s);
+        let _ = s.update(Message::Go(Route::Music));
+    });
+}
+
 /// AC-LIB-1, AC-LIB-3, AC-LIB-6: Settings › Library (folders with their states, the switch, the
 /// cache size).
 #[test]

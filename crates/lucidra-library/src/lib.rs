@@ -24,7 +24,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub use catalog::{Catalog, Dir, Item};
+pub use catalog::{Catalog, Dir, Item, Song};
 pub use kind::Kind;
 
 /// What the library is told.

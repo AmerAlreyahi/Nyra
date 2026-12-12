@@ -21,12 +21,20 @@ arboard = { version = "3.7", default-features = false, features = ["image-data"]
 # `Win32_System_Power`, a few declarations; `Win32_UI_Shell` and `Win32_System_Com`
 # for ShellExecuteW and COM: "Open with" and "Show in folder" (SHOpenFolderAndSelectItems, declared
 # from shell32 in reveal.rs) without a
-# command line). No new crate, no size impact.
+# command line); `Win32_System_Pipes`, `Win32_Storage_FileSystem`, `Win32_Security(_Authorization)`,
+# `Win32_System_IO` and `Win32_System_Threading` for the single-instance pipe (instance.rs, ADR
+# 0015: its DACL from this user's SID). No new crate, no size impact.
 # MIT OR Apache-2.0.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.52", default-features = false, features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
     "Win32_System_Console",
     "Win32_System_Power",
     "Win32_UI_HiDpi",

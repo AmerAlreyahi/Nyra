@@ -194,6 +194,9 @@ pub enum Message {
     /// A row of the Music page's Recently played was clicked: that song plays (one media at a
     /// time: a film closes, its place saved; owner 2026-12-12).
     PlayRecent(usize),
+    /// Another launch handed its paths over (ADR 0015): the window comes to the front and
+    /// opens them as the command line would have.
+    Forwarded(Vec<lucidra_platform::instance::Item>),
 }
 
 /// Start-up options from the command line.
@@ -206,6 +209,8 @@ pub struct Options {
     /// A file or folder from the command line (`lucidra <path>`, the OS's "Open with"):
     /// images and folders open in the Viewer, music in the player.
     pub open: Option<Opened>,
+    /// This process is the running instance (ADR 0015): its endpoint, served once the app runs.
+    pub instance: Option<std::sync::Arc<lucidra_platform::instance::Primary>>,
 }
 
 /// What the command line opened (a folder is known before the window exists: one `stat` in
@@ -294,6 +299,8 @@ pub struct State {
     pub ctx_failed: Option<context::Failed>,
     /// The floating widgets' soft fades (chrome, menus, the panel), at rest unless one moves.
     pub fades: crate::fades::Fades,
+    /// This process serves the single-instance endpoint (ADR 0015).
+    serving: bool,
 }
 
 impl State {
@@ -327,6 +334,7 @@ impl State {
             screen: None,
             ctx: None,
             ctx_failed: None,
+            serving: false,
             fades: crate::fades::Fades::new(
                 crate::fades::Targets {
                     viewer: (false, false),
@@ -354,6 +362,11 @@ impl State {
     pub fn start(start: Start, options: &Options) -> (State, Task<Message>) {
         let mut state = State::new(start.settings);
         state.measure = options.measure_startup;
+        // (the endpoint's listener thread starts now: a launch that came meanwhile waited in its
+        // queue)
+        if let Some(primary) = &options.instance {
+            state.serving = crate::instance::serve(primary);
+        }
         state.saver = start.file.map(|path| {
             Saver::spawn(
                 path,
@@ -569,12 +582,16 @@ impl State {
         // starts at its top
         let grid_now = self.shown_grid();
         let task = match (grid_now != grid_before, grid_now) {
-            (true, Some(Which::Timeline)) => {
-                match self.library.scroll.get(&Which::Timeline).map(|s| s.0) {
+            (true, Some(which @ (Which::Timeline | Which::Videos))) => {
+                let id = match which {
+                    Which::Videos => library::VIDEOS_ID,
+                    _ => library::TIMELINE_ID,
+                };
+                match self.library.scroll.get(&which).map(|s| s.0) {
                     Some(y) if y > 0.0 => Task::batch([
                         task,
                         iced::widget::operation::scroll_to(
-                            library::TIMELINE_ID,
+                            id,
                             iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
                         ),
                     ]),
@@ -942,6 +959,46 @@ impl State {
         Task::batch(tasks)
     }
 
+    /// Paths another launch handed over (ADR 0015): the window comes to the front (out of the
+    /// taskbar if minimised) and they open as `lucidra <path>` would open them on a cold start —
+    /// a folder in the Viewer (its first image), files as [`State::open_paths`] opens them. A
+    /// dialog or menu open over the page closes first (what opened must be seen).
+    pub fn forwarded(&mut self, items: Vec<lucidra_platform::instance::Item>) -> Task<Message> {
+        let mut tasks = Vec::new();
+        if let Some(id) = self.window {
+            tasks.push(window::minimize(id, false));
+            tasks.push(window::gain_focus(id));
+        }
+        let Some(first) = items.first() else {
+            return Task::batch(tasks);
+        };
+        self.ctx = None;
+        if self.modal != Modal::None {
+            tasks.push(self.step(Message::CloseModal));
+        }
+        if first.folder {
+            if self.video.covers() {
+                tasks.push(self.video_msg(video::Msg::Collapse));
+            }
+            let size = self.window_size;
+            tasks.push(
+                self.viewer
+                    .open_folder(first.path.clone(), size)
+                    .map(Message::Viewer),
+            );
+        } else {
+            // ponytail: folders after the first file are left (the command line's rule: one
+            // folder opens); open them as the Viewer's list when "Open with" on many needs it.
+            let files: Vec<_> = items
+                .into_iter()
+                .filter(|i| !i.folder)
+                .map(|i| i.path)
+                .collect();
+            tasks.push(self.open_paths(files, true, true));
+        }
+        Task::batch(tasks)
+    }
+
     /// Opens a film, expanded (videos open the player by themselves, AC-FP-7): the music
     /// stops (one media at a time, AC-FP-1), the Viewer closes under it.
     pub fn open_video(&mut self, path: std::path::PathBuf) -> Task<Message> {
@@ -1010,6 +1067,7 @@ impl State {
         match self.route() {
             Route::Timeline => Some(Which::Timeline),
             Route::Folders => self.library.folder.map(Which::Folder),
+            Route::Videos if !self.library.videos.order.is_empty() => Some(Which::Videos),
             _ => None,
         }
     }
@@ -1022,6 +1080,7 @@ impl State {
         match self.route() {
             Route::Timeline => Some(Which::Timeline),
             Route::Folders => self.library.folder.map(Which::Folder),
+            Route::Videos if !self.library.videos.order.is_empty() => Some(Which::Videos),
             _ => None,
         }
     }
@@ -1080,7 +1139,8 @@ impl State {
                 self.viewer.open_list(files, at, size).map(Message::Viewer)
             }
             Some(library::Open::Video(path)) => self.open_video(path),
-            Some(library::Open::Music(paths)) => self.player_msg(player::Msg::Open(paths, true)),
+            // (through `open_paths`: a film closes first, one media at a time, AC-FP-1)
+            Some(library::Open::Music(paths)) => self.open_paths(paths, true, false),
             None => Task::none(),
         };
         Task::batch([task, open])
@@ -1117,6 +1177,7 @@ impl State {
                     return self.open_paths(vec![path], true, false);
                 }
             }
+            Message::Forwarded(items) => return self.forwarded(items),
             Message::AskRemoveFolder(id) => {
                 let back = match self.modal {
                     Modal::Settings(page) => Some(page),
@@ -2010,6 +2071,10 @@ impl State {
                     lucidra_kit::motion::beats().map(|t| Message::Video(video::Msg::Beat(t))),
                 );
             }
+        }
+        // (another launch's paths, ADR 0015: a channel that wakes only when one arrives)
+        if self.serving {
+            subs.push(Subscription::run(crate::instance::inbox).map(Message::Forwarded));
         }
         // (the library's channel: events, thumbnails; it wakes only when something is sent)
         if let Some(lib) = self.library.subscription() {
@@ -3003,6 +3068,40 @@ mod tests {
         let (mut s, _fake) = film_playing();
         let _ = s.update(Message::Dropped("/m/notes.txt".into()));
         assert!(s.video.shown);
+    }
+
+    fn fwd(path: &str, folder: bool) -> lucidra_platform::instance::Item {
+        lucidra_platform::instance::Item {
+            path: path.into(),
+            folder,
+        }
+    }
+
+    /// AC-SI-9: what another launch forwards opens as the command line would: an image in the
+    /// Viewer (over an open dialog, which closes), music in the player (a film closes first: one
+    /// media at a time), a film in the Player, a folder in the Viewer; nothing: no change.
+    #[test]
+    fn ac_si_9_forwarded_paths_open_as_the_command_line_opens_them() {
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Forwarded(vec![]));
+        assert!(!s.viewer.shown && s.player.queue.is_empty() && !s.video.shown);
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::Forwarded(vec![fwd("/p/رحلة وادي رم.jpg", false)]));
+        assert!(s.viewer.shown, "the Viewer opened");
+        assert_eq!(s.modal, Modal::None, "the dialog closed");
+        let (mut s, fake) = film_playing();
+        let _ = s.update(Message::Forwarded(vec![fwd("/m/song.flac", false)]));
+        assert!(!s.video.shown, "the film closed for the music");
+        assert!(fake.take().contains(&"stop".to_string()));
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Forwarded(vec![fwd("/films/a film.mkv", false)]));
+        assert!(s.video.shown && s.video.covers(), "the Player opened");
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Forwarded(vec![
+            fwd("/p/Wadi Rum", true),
+            fwd("/p/other.jpg", false),
+        ]));
+        assert!(s.viewer.shown, "the folder in the Viewer");
     }
 
     /// Breaker 3: an image dropped on a film shows in the Viewer, never behind the Player

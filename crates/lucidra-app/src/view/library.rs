@@ -7,7 +7,6 @@
 use iced::widget::{Space, button, column, container, image, mouse_area, responsive, row, stack};
 use iced::{Alignment, Border, Center, Element, Fill, Length, Padding, Size};
 use lucidra_core::settings::GridLayout;
-use lucidra_kit::empty_state::{self, EmptyState};
 use lucidra_kit::icon::{self, Icon};
 use lucidra_kit::scroll::scroll;
 use lucidra_kit::text;
@@ -144,7 +143,7 @@ pub fn duration(ms: u32) -> String {
 }
 
 /// The card's page: the title row, then `body`.
-fn page<'a>(
+pub fn page<'a>(
     title: &'a str,
     end: Option<Element<'a, Message>>,
     body: Element<'a, Message>,
@@ -160,28 +159,27 @@ fn page<'a>(
     column![head, body].width(Fill).height(Fill).into()
 }
 
-/// The empty state (`EmptyStates.dc.html`): no library folder yet.
-pub fn empty<'a>(title: &'a str, s: &'static Strings) -> Element<'a, Message> {
-    let block = empty_state::empty_state(EmptyState {
-        glyph: Icon::Folder,
-        headline: s.l_empty_title,
-        body: s.l_empty_body,
-        primary: Some((s.l_add_folder, lm(Msg::PickFolder))),
-        secondary: Some((s.l_open_file, Message::Open)),
-        keys: &[],
-    });
-    let block = column![
-        block,
-        container(text::sub(Role::META, s.l_drop_hint)).center_x(Fill)
-    ]
-    .spacing(16)
-    .max_width(420);
-    page(title, None, empty_state::placed(block))
+/// The empty state (`EmptyStates.dc.html`): no library folder yet; the user's standard folders
+/// offered as a checklist when they were found (`view::found`, the Onboarding board's list).
+pub fn empty<'a>(state: &'a State, title: &'a str, s: &'static Strings) -> Element<'a, Message> {
+    let block = super::found::empty(
+        state,
+        s,
+        super::found::Offer {
+            glyph: Icon::Folder,
+            headline: s.l_empty_title,
+            body: s.l_empty_body,
+            kind: None,
+            other: Some((s.l_open_file, Message::Open)),
+            hint: Some(s.l_drop_hint),
+        },
+    );
+    page(title, None, block)
 }
 
 /// The page while the catalog is not there yet (the first frame): the title alone, no spinner,
 /// no empty state (it shows only once the catalog says there is no folder).
-fn waiting<'a>(title: &'a str) -> Element<'a, Message> {
+pub fn waiting<'a>(title: &'a str) -> Element<'a, Message> {
     page(title, None, Space::new().width(Fill).height(Fill).into())
 }
 
@@ -217,7 +215,7 @@ pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
         return waiting(title);
     }
     if lib.empty() {
-        return empty(title, s);
+        return empty(state, title, s);
     }
     let mode = state.settings.library.layout;
     let switch = segmented::inline(
@@ -269,22 +267,36 @@ pub fn timeline_grid<'a>(
     size: Size,
     mode: GridLayout,
 ) -> Element<'a, Message> {
+    dated_grid(state, s, size, mode, Which::Timeline)
+}
+
+/// A grid by day with its year rail (the Timeline's; the Videos page's, `which`).
+pub fn dated_grid<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    size: Size,
+    mode: GridLayout,
+    which: Which,
+) -> Element<'a, Message> {
     let lib = &state.library;
     let grid_w = grid_width(size.width, true);
-    let grid = lib.layout(Which::Timeline, grid_w, mode);
+    let grid = lib.layout(which, grid_w, mode);
     let bottom = state.clearance().max(16.0);
-    let (y, h) = lib.viewport(Which::Timeline, grid.height + bottom, size.height);
-    let rows = virtual_rows(state, s, &grid, Which::Timeline, y, h);
+    let (y, h) = lib.viewport(which, grid.height + bottom, size.height);
+    let rows = virtual_rows(state, s, &grid, which, y, h);
     // (no scrollbar: the year rail is the Timeline's scroll indicator, as the design draws it;
     // the wheel, the keys and the rail scroll it)
     let area = iced::widget::scrollable(container(rows).padding(Padding::ZERO.bottom(bottom)))
         .direction(iced::widget::scrollable::Direction::Vertical(
             iced::widget::scrollable::Scrollbar::hidden(),
         ))
-        .id(library::TIMELINE_ID)
-        .on_scroll(|v| {
+        .id(match which {
+            Which::Videos => library::VIDEOS_ID,
+            _ => library::TIMELINE_ID,
+        })
+        .on_scroll(move |v| {
             lm(Msg::Scrolled(
-                Which::Timeline,
+                which,
                 v.absolute_offset().y,
                 v.bounds().height,
                 v.bounds().width,
@@ -292,7 +304,7 @@ pub fn timeline_grid<'a>(
         })
         .width(Fill)
         .height(Fill);
-    let rail = rail(state, s, &grid, y, h);
+    let rail = rail(state, s, &grid, which, y, h);
     container(dir::row([area.into(), rail]))
         .padding(dir::pad(Padding {
             top: 0.0,
@@ -335,11 +347,11 @@ fn virtual_rows<'a>(
             out = out.push(Space::new().height(r.y - bottom));
         }
         out = out.push(match r.kind {
-            RowKind::Header(sec) => section_head(lib, sec, r.h, s),
+            RowKind::Header(sec) => section_head(lib, which, sec, r.h, s),
             RowKind::Tiles { items } => {
                 let ids = lib.items_of(which);
                 let from = match which {
-                    Which::Timeline => From::Timeline,
+                    Which::Timeline | Which::Videos => From::Timeline,
                     Which::Folder(_) => From::Folder,
                 };
                 let label = matches!(which, Which::Folder(_));
@@ -351,7 +363,7 @@ fn virtual_rows<'a>(
                     .collect();
                 dir::row(tiles)
                     .spacing(match which {
-                        Which::Timeline => library::TIMELINE.gap,
+                        Which::Timeline | Which::Videos => library::TIMELINE.gap,
                         Which::Folder(_) => library::FOLDER.gap,
                     })
                     .height(r.h)
@@ -367,12 +379,14 @@ fn virtual_rows<'a>(
 /// A day's heading row: `Today  Saturday 6 December · 7 items`.
 fn section_head<'a>(
     lib: &'a library::Library,
+    which: Which,
     sec: u32,
     h: f32,
     s: &'static Strings,
 ) -> Element<'a, Message> {
-    let day = lib.days.get(sec as usize).copied().unwrap_or(0);
-    let n = lib.sections.get(sec as usize).map_or(0, |x| x.len as usize);
+    let (sections, days) = lib.sections_of(which);
+    let day = days.get(sec as usize).copied().unwrap_or(0);
+    let n = sections.get(sec as usize).map_or(0, |x| x.len as usize);
     let (head, line) = section_words(day, lib.today, n, s);
     container(
         dir::row([
@@ -555,11 +569,12 @@ fn rail<'a>(
     state: &'a State,
     s: &'static Strings,
     grid: &Grid,
+    which: Which,
     y: f32,
     h: f32,
 ) -> Element<'a, Message> {
     let lib = &state.library;
-    let years = lib.years(grid);
+    let years = lib.years(which, grid);
     let total = grid.height.max(1.0);
     let room = (h - 40.0).max(40.0);
     // the year shown at the top of the view (bold)
@@ -629,10 +644,10 @@ pub fn folders<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message
         return waiting(title);
     }
     if lib.empty() {
-        return empty(title, s);
+        return empty(state, title, s);
     }
     let Some(cat) = lib.catalog.as_ref() else {
-        return empty(title, s);
+        return empty(state, title, s);
     };
     let tree = tree(state, s);
     let side: Element<'a, Message> = match lib.folder.filter(|d| (*d as usize) < cat.dirs.len()) {

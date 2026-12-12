@@ -48,6 +48,8 @@ pub const FOLDER: Metrics = Metrics {
     label: 26.0,
     cell: 154.0 / 136.0,
 };
+/// Songs queued from one clicked in All songs.
+pub const SONGS_QUEUED: usize = 500;
 /// Photos the Viewer gets around the one opened from the Timeline (its sequence; ±500).
 pub const VIEWER_SPAN: usize = 500;
 
@@ -72,6 +74,58 @@ pub enum From {
 pub enum Which {
     Timeline,
     Folder(u32),
+    /// The Videos page: the library's videos, newest first, by day.
+    Videos,
+}
+
+/// The Music page's list (its switch at the head's end; the design's tabs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MusicTab {
+    /// The library's songs (the default once there are any).
+    #[default]
+    Songs,
+    Recent,
+}
+
+/// Items in a date order with their day sections (the Timeline's, the Videos page's).
+#[derive(Debug, Clone, Default)]
+pub struct Ordered {
+    pub order: Vec<u32>,
+    pub sections: Vec<Section>,
+    /// Each section's day (days since 1970-01-01).
+    pub days: Vec<i64>,
+    /// The first section of each year, newest first (the year rail).
+    pub years: Vec<(i64, u32)>,
+}
+
+impl Ordered {
+    /// The catalog's Timeline items that `keep`, in order, sectioned by day.
+    pub fn of(cat: &Catalog, keep: impl Fn(Kind) -> bool) -> Ordered {
+        let mut o = Ordered::default();
+        for &i in &cat.timeline {
+            let it = &cat.items[i as usize];
+            if !keep(it.kind) {
+                continue;
+            }
+            let day = it.date.div_euclid(86_400);
+            if o.days.last() != Some(&day) {
+                let year = crate::view::library::civil(day).0;
+                if o.years.last().is_none_or(|y| y.0 != year) {
+                    o.years.push((year, o.days.len() as u32));
+                }
+                o.days.push(day);
+                o.sections.push(Section {
+                    start: o.order.len() as u32,
+                    len: 0,
+                });
+            }
+            if let Some(s) = o.sections.last_mut() {
+                s.len += 1;
+            }
+            o.order.push(i);
+        }
+        o
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -102,6 +156,18 @@ pub enum Msg {
     // when folders move under the pointer often enough to matter.
     Select(u32),
     Toggle(u32),
+    /// A found standard folder ticked or unticked in the "Found on this computer" list.
+    FoundToggle(PathBuf),
+    /// "Add these folders": the ticked found folders (of `kind` only, when given) become library
+    /// folders (the user's explicit action: nothing is scanned before it).
+    AddFound(Option<lucidra_core::folders::Standard>),
+    /// The Music page's switch (Songs / Recently played).
+    MusicTab(MusicTab),
+    /// The Music page's song list scrolled: offset and viewport height.
+    SongsScrolled(f32, f32),
+    /// A song of All songs was clicked: its index in `Catalog::songs` and its asset id (found
+    /// again after a reload).
+    PlaySong(u32, Id),
 }
 
 /// What the library threads send (one channel for all of it).
@@ -113,6 +179,8 @@ pub enum Inbox {
     Thumb(Id, Option<Arc<Rgba>>, bool, u64),
     /// The disk cache's size after a trim or a clear.
     CacheUsed(u64),
+    /// The user's standard media folders that exist and hold something (`lucidra_core::folders`).
+    Found(Vec<lucidra_core::folders::Found>),
 }
 
 /// What the app does for the library (it owns the Viewer, the Player and the settings).
@@ -261,6 +329,16 @@ pub struct Library {
     pub today: i64,
     /// Scroll offset, viewport height and width per grid.
     pub scroll: HashMap<Which, (f32, f32, f32)>,
+    /// The Videos page's order and day sections.
+    pub videos: Ordered,
+    /// The standard media folders found on this computer (offered, never added on their own),
+    /// those the user unticked, and whether they were looked for.
+    pub found: Vec<lucidra_core::folders::Found>,
+    pub unticked: HashSet<PathBuf>,
+    found_asked: bool,
+    /// The Music page's list and its song list's scroll (offset, viewport height).
+    pub music_tab: MusicTab,
+    pub songs_scroll: (f32, f32),
     /// The Folders view's folder and the tree's open folders.
     pub folder: Option<u32>,
     pub open_dirs: HashSet<u32>,
@@ -273,6 +351,9 @@ pub struct Library {
     to_app: Option<mpsc::UnboundedSender<Inbox>>,
     channel: u64,
     layouts: RefCell<Vec<Cached>>,
+    /// What was sent to the library (the unit tests).
+    #[cfg(test)]
+    sent: RefCell<Vec<Cmd>>,
 }
 
 impl Default for Library {
@@ -294,6 +375,12 @@ impl Default for Library {
             years: Vec::new(),
             today: today(),
             scroll: HashMap::new(),
+            videos: Ordered::default(),
+            found: Vec::new(),
+            unticked: HashSet::new(),
+            found_asked: false,
+            music_tab: MusicTab::Songs,
+            songs_scroll: (0.0, 0.0),
             folder: None,
             open_dirs: HashSet::new(),
             thumbs: Thumbs::new(THUMB_BUDGET),
@@ -305,6 +392,8 @@ impl Default for Library {
             to_app: None,
             channel: 0,
             layouts: RefCell::new(Vec::new()),
+            #[cfg(test)]
+            sent: RefCell::new(Vec::new()),
         }
     }
 }
@@ -399,43 +488,32 @@ impl Library {
             g(cat.audio as usize),
             g(cat.videos as usize),
         ];
+        self.videos = Ordered::of(&cat, |k| k == Kind::Video);
         self.catalog = Some(cat);
         self.reorder();
     }
 
     /// The Timeline's order and sections for the filter.
     fn reorder(&mut self) {
-        self.order.clear();
-        self.sections.clear();
-        self.days.clear();
-        self.years.clear();
-        let Some(cat) = &self.catalog else { return };
-        let keep = |k: Kind| match self.filter {
+        let Some(cat) = &self.catalog else {
+            (self.order, self.sections, self.days, self.years) = Default::default();
+            return;
+        };
+        let filter = self.filter;
+        let o = Ordered::of(cat, |k| match filter {
             Filter::All => k != Kind::Audio,
             Filter::Photos => k == Kind::Image,
             Filter::Videos => k == Kind::Video,
-        };
-        for &i in &cat.timeline {
-            let it = &cat.items[i as usize];
-            if !keep(it.kind) {
-                continue;
-            }
-            let day = it.date.div_euclid(86_400);
-            if self.days.last() != Some(&day) {
-                let year = crate::view::library::civil(day).0;
-                if self.years.last().is_none_or(|y| y.0 != year) {
-                    self.years.push((year, self.days.len() as u32));
-                }
-                self.days.push(day);
-                self.sections.push(Section {
-                    start: self.order.len() as u32,
-                    len: 0,
-                });
-            }
-            if let Some(s) = self.sections.last_mut() {
-                s.len += 1;
-            }
-            self.order.push(i);
+        });
+        (self.order, self.sections, self.days, self.years) = (o.order, o.sections, o.days, o.years);
+    }
+
+    /// The day sections and days of grid `which` (a folder has none).
+    pub fn sections_of(&self, which: Which) -> (&[Section], &[i64]) {
+        match which {
+            Which::Timeline => (&self.sections, &self.days),
+            Which::Videos => (&self.videos.sections, &self.videos.days),
+            Which::Folder(_) => (&[], &[]),
         }
     }
 
@@ -486,6 +564,7 @@ impl Library {
     pub fn items_of(&self, which: Which) -> &[u32] {
         match which {
             Which::Timeline => &self.order,
+            Which::Videos => &self.videos.order,
             Which::Folder(d) => self
                 .catalog
                 .as_ref()
@@ -512,11 +591,18 @@ impl Library {
                 width,
                 Metrics { mode, ..TIMELINE },
             ),
+            (Some(cat), Which::Videos) => Grid::build(
+                items.len(),
+                |i| cat.items[items[i] as usize].aspect(),
+                &self.videos.sections,
+                width,
+                Metrics { mode, ..TIMELINE },
+            ),
             (Some(_), Which::Folder(_)) => Grid::build(items.len(), |_| 1.0, &[], width, FOLDER),
             (None, _) => Grid::default(),
         };
         let grid = Rc::new(grid);
-        // (two grids are on screen at most: the Timeline and one folder)
+        // (one grid is on screen at a time; the Timeline, a folder and Videos stay cached)
         cache.retain(|c| c.key.0 != which);
         cache.push(Cached {
             key,
@@ -543,6 +629,8 @@ impl Library {
     }
 
     pub fn send(&self, cmd: Cmd) {
+        #[cfg(test)]
+        self.sent.borrow_mut().push(cmd.clone());
         if let Some(h) = &self.handle {
             h.send(cmd);
         }
@@ -586,13 +674,14 @@ impl Library {
                 Task::none()
             }
             Msg::Jump(y) => {
-                return (
+                // (one dated grid is on screen at a time: the other id finds no scroll area)
+                let to = |id| {
                     iced::widget::operation::scroll_to(
-                        TIMELINE_ID,
+                        id,
                         iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
-                    ),
-                    fx,
-                );
+                    )
+                };
+                return (Task::batch([to(TIMELINE_ID), to(VIDEOS_ID)]), fx);
             }
             Msg::PickFolder => pick_folder(),
             Msg::Picked(Some(p)) | Msg::Add(p) => {
@@ -661,6 +750,37 @@ impl Library {
                 }
                 Task::none()
             }
+            Msg::In(Inbox::Found(found)) => {
+                self.found = found;
+                Task::none()
+            }
+            Msg::FoundToggle(path) => {
+                if !self.unticked.remove(&path) {
+                    self.unticked.insert(path);
+                }
+                Task::none()
+            }
+            Msg::AddFound(kind) => {
+                let offered = self.offered(kind);
+                self.refusal = None;
+                for path in offered.into_iter().filter(|p| !self.unticked.contains(p)) {
+                    self.found.retain(|f| f.path != path);
+                    self.send(Cmd::AddRoot(path));
+                }
+                Task::none()
+            }
+            Msg::MusicTab(t) => {
+                self.music_tab = t;
+                Task::none()
+            }
+            Msg::SongsScrolled(y, h) => {
+                self.songs_scroll = (y, h);
+                Task::none()
+            }
+            Msg::PlaySong(at, id) => {
+                fx.open = self.songs_from(at, &id).map(Open::Music);
+                Task::none()
+            }
         };
         (task, fx)
     }
@@ -686,6 +806,9 @@ impl Library {
             Event::Catalog(c) => {
                 let first = self.catalog.is_none();
                 self.set_catalog(c);
+                if first {
+                    self.look_for_folders();
+                }
                 // no scan running: the old catalog and the scan's buffers are freed; give the
                 // memory back to the system (glibc keeps it otherwise; docs/perf.md), off the UI
                 // thread
@@ -898,15 +1021,79 @@ impl Library {
         }
     }
 
+    /// Looks for the user's standard media folders once, off the UI thread, when a page could
+    /// offer one (no library folder yet, or no music or no videos in it): a few stats, no walk.
+    fn look_for_folders(&mut self) {
+        let Some(cat) = &self.catalog else { return };
+        let wanted = cat.roots.is_empty() || cat.audio == 0 || cat.videos == 0;
+        if self.found_asked || !wanted {
+            return;
+        }
+        let Some(to) = self.to_app.clone() else {
+            return;
+        };
+        self.found_asked = true;
+        let _ = std::thread::Builder::new()
+            .name("lucidra-folders".into())
+            .spawn(move || {
+                let _ = to.unbounded_send(Inbox::Found(lucidra_core::folders::detect()));
+            });
+    }
+
+    /// The found folders a page offers: of `kind` (all kinds: `None`), not a library folder yet
+    /// (nor inside one: it is indexed already).
+    pub fn offered(&self, kind: Option<lucidra_core::folders::Standard>) -> Vec<PathBuf> {
+        let roots: Vec<&std::path::Path> = self
+            .catalog
+            .as_ref()
+            .map(|c| c.roots.iter().map(|r| r.path.as_path()).collect())
+            .unwrap_or_default();
+        self.found
+            .iter()
+            .filter(|f| kind.is_none_or(|k| f.kind == k))
+            .filter(|f| !roots.iter().any(|r| f.path.starts_with(r)))
+            .map(|f| f.path.clone())
+            .collect()
+    }
+
+    /// The songs of All songs from song `at` (asset `id`; found again after a reload) on, in the
+    /// list's order, as paths for the player's queue.
+    // ponytail: at most SONGS_QUEUED songs are queued from the clicked one; queue lazily (or the
+    // album / artist) once the Music library has its own views.
+    fn songs_from(&self, at: u32, id: &Id) -> Option<Vec<PathBuf>> {
+        let cat = self.catalog.as_ref()?;
+        let same = |i: usize| {
+            cat.songs
+                .get(i)
+                .and_then(|s| cat.items.get(s.item as usize))
+                .is_some_and(|it| it.id == *id)
+        };
+        let at = match same(at as usize) {
+            true => at as usize,
+            false => (0..cat.songs.len()).find(|&i| same(i))?,
+        };
+        Some(
+            cat.songs[at..]
+                .iter()
+                .take(SONGS_QUEUED)
+                .filter_map(|s| cat.path(s.item))
+                .collect(),
+        )
+    }
+
     fn cancel_all(&mut self) {
         for (_, t) in self.pending.drain() {
             t.cancel();
         }
     }
 
-    /// The Timeline's year rail: (year, y) for the first section of each year, newest first.
-    pub fn years(&self, grid: &Grid) -> Vec<(i64, f32)> {
-        self.years
+    /// A grid's year rail: (year, y) for the first section of each year, newest first.
+    pub fn years(&self, which: Which, grid: &Grid) -> Vec<(i64, f32)> {
+        let years = match which {
+            Which::Videos => &self.videos.years,
+            _ => &self.years,
+        };
+        years
             .iter()
             .filter_map(|&(year, s)| grid.section_y(s).map(|y| (year, y)))
             .collect()
@@ -943,6 +1130,10 @@ fn find_dir(cat: &Catalog, key: &(i64, Vec<std::ffi::OsString>)) -> Option<u32> 
 
 /// The Timeline's scroll area (the rail scrolls it).
 pub const TIMELINE_ID: &str = "library-timeline";
+/// The Videos page's scroll area (its rail scrolls it).
+pub const VIDEOS_ID: &str = "library-videos";
+/// The Music page's song list.
+pub const SONGS_ID: &str = "library-songs";
 
 fn to_top() -> Task<Msg> {
     iced::widget::operation::scroll_to(
@@ -1223,7 +1414,7 @@ mod tests {
                 l.scroll.insert(which, tiny);
                 l.resized(iced::Size::new(1458.0, 1000.0));
                 let mode = match which {
-                    Which::Timeline => GridLayout::Justified,
+                    Which::Timeline | Which::Videos => GridLayout::Justified,
                     Which::Folder(_) => GridLayout::Square,
                 };
                 l.want(Some(which), mode, 1458.0);
@@ -1252,5 +1443,114 @@ mod tests {
         assert_eq!(l.viewport(t, 1200.0, 0.0), (900.0, 0.0));
         assert_eq!(l.viewport(t, 1200.0, -5.0), (900.0, 0.0));
         assert_eq!(l.viewport(t, 0.0, 0.0), (0.0, 0.0));
+    }
+
+    fn found(kind: lucidra_core::folders::Standard, path: &str) -> lucidra_core::folders::Found {
+        lucidra_core::folders::Found {
+            kind,
+            path: PathBuf::from(path),
+            shown: path.into(),
+        }
+    }
+
+    #[test]
+    fn ac_mf_2_found_folders_are_offered_never_added_until_the_user_adds_the_ticked_ones() {
+        use lucidra_core::folders::Standard;
+        let mut l = Library::default();
+        let mut set = settings::Library::default();
+        l.show(catalog(10));
+        let _ = l.update(
+            Msg::In(Inbox::Found(vec![
+                found(Standard::Pictures, "/pics/inside"),
+                found(Standard::Videos, "/home/a/Videos"),
+                found(Standard::Music, "/home/a/Music"),
+            ])),
+            &mut set,
+        );
+        // nothing sent on its own (no scan before the user's click)
+        assert!(l.sent.borrow().is_empty());
+        // a folder inside a library folder is indexed already: not offered
+        assert_eq!(
+            l.offered(None),
+            [
+                PathBuf::from("/home/a/Videos"),
+                PathBuf::from("/home/a/Music")
+            ]
+        );
+        assert_eq!(
+            l.offered(Some(Standard::Music)),
+            [PathBuf::from("/home/a/Music")]
+        );
+        // unticked: left out of "Add these folders"
+        let _ = l.update(Msg::FoundToggle("/home/a/Music".into()), &mut set);
+        let _ = l.update(Msg::AddFound(None), &mut set);
+        assert_eq!(
+            *l.sent.borrow(),
+            [Cmd::AddRoot("/home/a/Videos".into())],
+            "only the ticked one"
+        );
+        // the added one is offered no more; ticking again adds the rest
+        assert_eq!(l.offered(None), [PathBuf::from("/home/a/Music")]);
+        let _ = l.update(Msg::FoundToggle("/home/a/Music".into()), &mut set);
+        let _ = l.update(Msg::AddFound(Some(Standard::Music)), &mut set);
+        assert_eq!(l.sent.borrow().len(), 2);
+        assert!(l.offered(None).is_empty());
+    }
+
+    #[test]
+    fn ac_vm_1_the_videos_page_lists_the_library_videos_newest_first_by_day() {
+        let mut l = Library::default();
+        l.show(catalog(100));
+        assert_eq!(l.videos.order.len(), 10);
+        let cat = l.catalog.clone().unwrap();
+        assert!(
+            l.videos
+                .order
+                .iter()
+                .all(|&i| cat.items[i as usize].kind == Kind::Video)
+        );
+        assert!(
+            l.videos
+                .order
+                .windows(2)
+                .all(|w| cat.items[w[0] as usize].date >= cat.items[w[1] as usize].date)
+        );
+        let total: u32 = l.videos.sections.iter().map(|s| s.len).sum();
+        assert_eq!(total, 10);
+        assert_eq!(l.items_of(Which::Videos), &l.videos.order[..]);
+        // the Timeline's chips do not change it
+        let mut set = settings::Library::default();
+        let _ = l.update(Msg::Filter(Filter::Photos), &mut set);
+        assert_eq!(l.videos.order.len(), 10);
+        let grid = l.layout(Which::Videos, 1200.0, GridLayout::Justified);
+        assert_eq!(grid.widths.len(), 10);
+    }
+
+    #[test]
+    fn ac_vm_5_a_song_plays_from_itself_on_in_list_order_found_again_after_a_reload() {
+        let mut cat = catalog(4);
+        for i in 0..4 {
+            cat.items[i].kind = Kind::Audio;
+            cat.songs.push(lucidra_library::catalog::Song {
+                item: i as u32,
+                title: Some(format!("Song {i}").into()),
+                ..Default::default()
+            });
+        }
+        let id2 = cat.items[2].id;
+        let mut l = Library::default();
+        l.show(cat);
+        let mut set = settings::Library::default();
+        let (_, fx) = l.update(Msg::PlaySong(2, id2), &mut set);
+        assert_eq!(
+            fx.open,
+            Some(Open::Music(vec![
+                PathBuf::from("/pics/IMG_00002.jpg"),
+                PathBuf::from("/pics/IMG_00003.jpg")
+            ]))
+        );
+        // the list moved under the click (a reload): the song is found by its id
+        let (_, fx) = l.update(Msg::PlaySong(0, id2), &mut set);
+        assert!(matches!(fx.open, Some(Open::Music(ref p)) if p.len() == 2));
     }
 }

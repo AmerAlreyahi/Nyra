@@ -20,6 +20,11 @@
 //!   relative path is made absolute against the working directory. After `--` every argument is
 //!   a path (`lucidra -- --odd-name.jpg`).
 //!
+//! One Lucidra per user and library (ADR 0015): when one already runs, a launch hands it its paths
+//! (none: its window only comes to the front) and exits before it makes a window. Not for the
+//! self-tests, `--version` / `--help`, and not when the library is off (`--no-settings` without
+//! `LUCIDRA_DATA_DIR`).
+//!
 //! A Windows release build is a GUI program: a double-click opens no console window. Started
 //! from a terminal, it writes its output there (`lucidra_platform::console::attach_parent`).
 //! Debug builds keep the console.
@@ -28,6 +33,11 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use lucidra_app::Options;
+use lucidra_platform::instance;
+
+/// How long a second launch waits for the running Lucidra's answer before it starts on its own
+/// (the running one answers from its listener thread, so this only runs out when it is stuck).
+const FORWARD_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
 
 const HELP: &str = "usage: lucidra [--version] [--measure-startup] [--tiny-skia] [--no-settings]\n               [--self-test-audio <file>] [--self-test-video <file>]\n               [--self-test-image <file>] [--] [<file or folder>]";
 
@@ -92,6 +102,39 @@ fn main() -> ExitCode {
             }
             // a path (kept as the OS gave it: non-UTF-8 names open too)
             _ => paths.push(arg_os),
+        }
+    }
+    // one Lucidra per user and library (ADR 0015): before anything else is made
+    let library_on =
+        !options.no_settings || std::env::var_os(lucidra_core::paths::DATA_DIR_ENV).is_some();
+    if library_on
+        && let (Some(dir), Some(data)) = (
+            lucidra_core::paths::instance_dir(),
+            lucidra_core::paths::data_dir(),
+        )
+        && let Some(at) = instance::Endpoint::new(&dir, &data)
+    {
+        let checked = Instant::now();
+        let items: Vec<instance::Item> = (paths.iter().take(instance::MAX_PATHS))
+            .map(|p| {
+                let path = absolute(p);
+                instance::Item {
+                    folder: path.is_dir(),
+                    path,
+                }
+            })
+            .collect();
+        match instance::claim(&at, &items, FORWARD_TIMEOUT) {
+            instance::Claim::Primary(p) => options.instance = Some(std::sync::Arc::new(p)),
+            instance::Claim::Forwarded => return ExitCode::SUCCESS,
+            // (it starts on its own; the library's lock then says the catalog is in use)
+            instance::Claim::Alone(why) => eprintln!("lucidra: single instance off: {why}"),
+        }
+        if options.measure_startup.is_some() {
+            println!(
+                "PERF instance_check_ms={:.2}",
+                checked.elapsed().as_secs_f64() * 1e3
+            );
         }
     }
     // ponytail: one path opens (the first); the others are named and left. Open them as the

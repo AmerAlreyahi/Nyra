@@ -26,9 +26,11 @@
   off the UI thread (a file that is gone is not queued), queued and played; one media at a time
   (a film closes with its place saved, AC-FP-1). The floating pill shows on the Music page as on
   every page (no transport of its own there).
-- **AC-MR-4 Empty.** Given nothing was played, then the page shows the empty state: the `music`
-  glyph, "Nothing played yet", "Songs you play show here, newest first, until your music library
-  arrives.", **Open music** (Ctrl O).
+- **AC-MR-4 Empty.** Given nothing was played and the library has songs, then Recently played
+  (the page's switch) shows the empty state: the `music` glyph, "Nothing played yet", "Songs you
+  play show here, newest first, until your music library arrives.", **Open music** (Ctrl O).
+  With no song in the library either, the page's empty state is "Add your music" (AC-VM-3,
+  docs/specs/media-folders.md). Since 2026-12-12 the page also has All songs (AC-VM-4).
 - **AC-MR-5 Kept, cheap.** The list is saved in the settings file (`[player] recent`), with the
   queue: that file is read before the first frame anyway, the list is small (≤ 50 rows, ~10 KB at
   most), and it works with the library off — the catalog would need a migration, a reader query
