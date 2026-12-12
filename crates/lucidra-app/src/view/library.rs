@@ -163,7 +163,11 @@ pub fn page<'a>(
 /// The empty state (`EmptyStates.dc.html`): no library folder yet; the user's standard folders
 /// offered as a checklist when they were found (`view::found`, the Onboarding board's list).
 pub fn empty<'a>(state: &'a State, title: &'a str, s: &'static Strings) -> Element<'a, Message> {
-    let block = super::found::empty(
+    page(title, None, empty_block(state, s))
+}
+
+fn empty_block<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    super::found::empty(
         state,
         s,
         super::found::Offer {
@@ -174,8 +178,26 @@ pub fn empty<'a>(state: &'a State, title: &'a str, s: &'static Strings) -> Eleme
             other: Some((s.l_open_file, Message::Open)),
             hint: Some(s.l_drop_hint),
         },
-    );
-    page(title, None, block)
+    )
+}
+
+/// What the Timeline's body is: nothing yet (the catalog is not there), the empty state, or the
+/// grid. A change between the last two is a `Crossfade`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Body {
+    Waiting,
+    Empty,
+    Grid,
+}
+
+impl Body {
+    pub fn of(lib: &library::Library) -> Body {
+        match (lib.loading(), lib.empty()) {
+            (true, _) => Body::Waiting,
+            (false, true) => Body::Empty,
+            (false, false) => Body::Grid,
+        }
+    }
 }
 
 /// The page while the catalog is not there yet (the first frame): the title alone, no spinner,
@@ -212,23 +234,43 @@ fn chip<'a>(label: &'a str, on: bool, msg: Message) -> Element<'a, Message> {
 pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let lib = &state.library;
     let title = s.timeline;
-    if lib.loading() {
-        return waiting(title);
-    }
-    if lib.empty() {
-        return empty(state, title, s);
-    }
+    let kind = Body::of(lib);
     let mode = state.settings.library.layout;
-    let switch = crate::lively::inline(
-        state,
-        crate::lively::Pick::Layout,
-        &[
-            (GridLayout::Justified, s.l_justified),
-            (GridLayout::Square, s.l_square),
-        ],
-        mode,
-        |l| lm(Msg::Layout(l)),
-    );
+    let switch = (kind == Body::Grid).then(|| {
+        crate::lively::inline(
+            state,
+            crate::lively::Pick::Layout,
+            &[
+                (GridLayout::Justified, s.l_justified),
+                (GridLayout::Square, s.l_square),
+            ],
+            mode,
+            |l| lm(Msg::Layout(l)),
+        )
+    });
+    let content = move |k: &Body| -> Element<'a, Message> {
+        match k {
+            Body::Waiting => Space::new().width(Fill).height(Fill).into(),
+            Body::Empty => empty_block(state, s),
+            Body::Grid => timeline_body(state, s, mode),
+        }
+    };
+    // (the empty state and the grid fade into each other; a state the last update has not seen
+    // yet is drawn as it is)
+    let body = match state.body.value() == &kind {
+        true => state.body.view(state.now, content),
+        false => content(&kind),
+    };
+    page(title, switch, body)
+}
+
+/// The chips and the grid under the Timeline's title.
+fn timeline_body<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    mode: GridLayout,
+) -> Element<'a, Message> {
+    let lib = &state.library;
     let chips = dir::row([
         chip(
             s.l_all_media,
@@ -252,11 +294,10 @@ pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
         .align_x(dir::start())
         .padding([0.0, PAD_X]);
     let grid = responsive(move |size| timeline_grid(state, s, size, mode));
-    let body = column![chips, Space::new().height(8), grid]
+    column![chips, Space::new().height(8), grid]
         .width(Fill)
         .height(Fill)
-        .into();
-    page(title, Some(switch), body)
+        .into()
 }
 
 /// The Timeline's scroll area and year rail in `size` (the card's inner width, the height left

@@ -316,6 +316,8 @@ pub struct State {
     pub lit_x: lucidra_kit::anim::Glide<14>,
     /// The segmented controls' thumbs (`GLIDE`).
     pub thumbs: crate::lively::Thumbs,
+    /// The Timeline's body: the empty state and the grid fade into each other (`CROSSFADE`).
+    pub body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
     /// The last navigation was Back (the page comes from the start edge).
     nav_back: bool,
     /// This process serves the single-instance endpoint (ADR 0015).
@@ -372,6 +374,10 @@ impl State {
             group_x: [lucidra_kit::anim::Expand::new(true, Instant::now()); 4],
             lit_x: lucidra_kit::anim::Glide::new([0.0; 14], Instant::now()),
             thumbs: crate::lively::Thumbs::at_rest_default(Instant::now()),
+            body: lucidra_kit::anim::Crossfade::new(
+                crate::view::library::Body::Waiting,
+                Instant::now(),
+            ),
             serving: false,
             primary: None,
             fades: crate::fades::Fades::new(
@@ -650,6 +656,17 @@ impl State {
         let rim = self.rim_target();
         if self.rim.target() != rim {
             self.rim.set(rim, now);
+        }
+        // (the Timeline's body fades between the empty state and the grid; from "nothing yet" it
+        // is simply there)
+        let kind = crate::view::library::Body::of(&self.library);
+        if *self.body.value() != kind {
+            match *self.body.value() == crate::view::library::Body::Waiting {
+                true => self.body = lucidra_kit::anim::Crossfade::new(kind, now),
+                false => {
+                    self.body.show(kind, now);
+                }
+            }
         }
         let thumbs = {
             let mut t = self.thumbs;
@@ -1689,6 +1706,7 @@ impl State {
                 // (each animation's own state steps by the one clock, only if it moves)
                 self.fades.tick(now);
                 self.pages.prune(now);
+                self.body.prune(now);
                 self.indexing.prune(now);
                 let mut tasks = Vec::new();
                 if self.viewer.gliding() {
@@ -2243,6 +2261,7 @@ impl State {
             || lucidra_kit::motion::Moving::moving(&self.rim, self.now)
             || lucidra_kit::motion::Moving::moving(&self.lit_x, self.now)
             || lucidra_kit::motion::Moving::moving(&self.thumbs, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.body, self.now)
             || lucidra_kit::motion::Moving::moving(&self.indexing, self.now)
             || lucidra_kit::motion::Moving::moving(&self.index_share, self.now)
             || self
@@ -3287,6 +3306,49 @@ mod tests {
             "{closed} {mid} {open}"
         );
         assert!(y_of(&mut s, "beta", at).is_some(), "open: its subfolder");
+    }
+
+    /// AC-ML-4 (CROSSFADE): the Timeline's empty state and its grid fade into each other when the
+    /// library gets its first folder (and from "nothing yet" the body is simply there); the clock
+    /// stops after.
+    #[test]
+    fn ac_ml_4_the_empty_state_and_the_grid_crossfade() {
+        use crate::view::library::Body;
+        use lucidra_library::{Catalog, Dir, db::Root};
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        assert_eq!(*s.body.value(), Body::Empty);
+        assert!(!s.animating(), "from nothing yet it is simply there");
+        s.library.show(Catalog {
+            roots: vec![Root {
+                id: 1,
+                path: std::path::PathBuf::from("/pics"),
+                added_at: 0,
+                last_scan_at: Some(0),
+            }],
+            root_dirs: vec![0],
+            dirs: vec![Dir {
+                root: 0,
+                parent: None,
+                name: std::ffi::OsString::new(),
+                children: vec![],
+                items: vec![],
+                total: 0,
+                bytes: 0,
+            }],
+            ..Catalog::default()
+        });
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        assert_eq!(*s.body.value(), Body::Grid);
+        assert!(
+            s.animating(),
+            "the empty state is fading out under the grid"
+        );
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
     }
 
     /// AC-ML-3: maximising glides the window's rim and corner radius to nothing, restoring glides
