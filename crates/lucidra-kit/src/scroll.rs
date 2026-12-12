@@ -458,7 +458,7 @@ mod floating_bar {
             } else if super::super::motion::reduced() || e >= HOLD + FADE {
                 0.0
             } else {
-                1.0 - (e - HOLD).as_secs_f32() / FADE.as_secs_f32()
+                1.0 - super::super::motion::done(at + HOLD, at + e, FADE)
             }
         }
         fn busy(&self) -> bool {
