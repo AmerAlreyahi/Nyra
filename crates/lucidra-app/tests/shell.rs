@@ -632,6 +632,15 @@ fn ac_audio_8_settings_player() {
     });
 }
 
+/// AC-UXF-4 (review): Settings › Viewer, with "Loop at the folder's ends" and "Lock zoom".
+#[test]
+fn ac_uxf_4_settings_viewer() {
+    check("settings-viewer", &[1.0], |s| {
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::SettingsPage(SettingsPage::Viewer));
+    });
+}
+
 /// AC-AUDIO-10: libmpv missing — the error card on the stage, the details folded.
 #[test]
 fn ac_audio_10_libmpv_missing_card() {

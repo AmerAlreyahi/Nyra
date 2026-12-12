@@ -415,3 +415,12 @@ fn review_ctx_video_rows_follow_playback() {
     let m = s.ctx.as_ref().expect("the menu stays");
     assert_eq!(m.rows[0].action, Action::Play);
 }
+
+/// AC-UXF-5 (review): the volume indicator the wheel shows over the stage (the controls stay
+/// up while it shows).
+#[test]
+fn ac_uxf_5_volume_indicator() {
+    check("volume-indicator", REVIEW, |s, _| {
+        s.video.volume_note = Some(std::time::Instant::now());
+    });
+}
