@@ -354,6 +354,7 @@ fn found_folders(s: &mut State) {
         kind,
         path: PathBuf::from("/home/amer").join(name),
         shown: format!("~/{name}"),
+        ticked: true,
     })
     .collect();
 }
