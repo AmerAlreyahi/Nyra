@@ -103,4 +103,5 @@ and the context-menu design (`docs/design/flows/context-menus.md`).
 | Work order after glass + the six animations | **Viewer first → v0.1.0**: RAW (started, Antigravity worker), HEIC/AVIF, ICC colour, animated GIF/WebP/APNG, tiled huge images, slideshow / rename / trash + Undo / wallpaper / copy image, Settings › Viewer, folder refresh, then the v0.1 exit gate. Video/audio thumbnails, real search and library step 2 come after. |
 | CI: software GPU on Linux | **Yes**: lavapipe + `LUCIDRA_REQUIRE_GPU=1` on the Linux gates so glass GPU tests and goldens run. |
 | Extra workers | Antigravity (`agentapi`, model `gemini-4-neon-medium`) may be used as a worker. |
+| OLED | **A fourth mode: Light · Dark · OLED · Auto**; pure black, **white accent, no borders at all**, monochrome (spec `docs/specs/oled-mode.md`). Midnight OLED leaves the dark theme list. |
 | Midnight OLED default glass | **Smoked** (stays near-black; Tinted's navy face is not used on Midnight by default). |
