@@ -483,6 +483,8 @@ impl Viewer {
         self.menu = false;
         // (a region the pointer was on when the last Viewer closed never said it left)
         self.over.clear();
+        // (a stop focused on the last page is not on this one)
+        lucidra_kit::focus::release();
         self.chrome = true;
         self.last_move = Instant::now();
         self.view = zoom::View::default();
