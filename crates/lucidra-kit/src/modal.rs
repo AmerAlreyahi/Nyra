@@ -229,7 +229,8 @@ mod tests {
                     .on_press(M::Card) // mouse only: a test
                     .into()
             };
-            let base: Element<'static, M> = iced::widget::Space::new().into();
+            let base: Element<'static, M> =
+                iced::widget::Space::new().width(Fill).height(Fill).into();
             let view = over_fading(
                 base,
                 card,
@@ -243,13 +244,14 @@ mod tests {
             let mut out = Vec::new();
             let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
             let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
-            let _ = ui.update(
-                &[press, release],
-                mouse::Cursor::Available(at),
-                &mut r,
-                &mut clipboard::Null,
-                &mut out,
-            );
+            let cursor = mouse::Cursor::Available(at);
+            for e in [
+                Event::Mouse(mouse::Event::CursorMoved { position: at }),
+                press,
+                release,
+            ] {
+                let _ = ui.update(&[e], cursor, &mut r, &mut clipboard::Null, &mut out);
+            }
             out
         };
         let (on_card, on_dim) = (Point::new(200.0, 150.0), Point::new(10.0, 10.0));
