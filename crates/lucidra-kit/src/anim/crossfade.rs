@@ -106,14 +106,14 @@ mod tests {
         x.show(2, t0);
         let view = |now| x.view(now, |_| super::super::stateful());
         assert_eq!(
-            super::super::state_kept(&view, ms(100), ms(500)),
+            super::super::state_kept(view, ms(100), ms(500)),
             (true, 50.0)
         );
         let mut x = Crossfade::new(1, t0);
         x.show(2, ms(1000));
         let view = |now| x.view(now, |_| super::super::stateful());
         assert_eq!(
-            super::super::state_kept(&view, ms(990), ms(1100)),
+            super::super::state_kept(view, ms(990), ms(1100)),
             (true, 50.0)
         );
     }
