@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use iced::{Element, Point};
 
+use super::super::context_menu::inert;
 use super::super::fade;
 use super::super::motion::{Enter, Moving, Pace, Shown};
 use super::shift_of;
@@ -78,7 +79,8 @@ impl<T> Appear<T> {
 
     /// The element at `now`: `build(&value)` as it is when at rest (no wrapper, no cost), else
     /// at its opacity and pose (`origin`: the point it grows from; `None`: its own centre).
-    /// A leaving copy is drawn, not live: wrap it with `context_menu::inert` if it can overlap.
+    /// A leaving copy is drawn, not live: it is wrapped in `context_menu::inert` (no event, no
+    /// hover, no focus) while it fades, so it never takes a press meant for what is under it.
     pub fn view<'a, M: 'a>(
         &self,
         now: Instant,
@@ -88,9 +90,13 @@ impl<T> Appear<T> {
         let value = self.value.as_ref().filter(|_| self.visible(now))?;
         let alpha = self.shown.alpha(now);
         let pose = self.shown.pose(now, self.enter);
-        Some(match (alpha >= 1.0, pose == (1.0, 0.0, 0.0)) {
+        let element = match (alpha >= 1.0, pose == (1.0, 0.0, 0.0)) {
             (true, true) => build(value),
             _ => fade::fade(alpha, shift_of(pose, origin), || build(value)),
+        };
+        Some(match self.on() {
+            true => element,
+            false => inert(element),
         })
     }
 }
@@ -156,6 +162,40 @@ mod tests {
             motion::MENU_ENTER,
         );
         assert_eq!(leaving, (1.0, 0.0, 0.0));
+    }
+
+    /// AC-ML-1 (review 2): a press on the leaving copy makes no message (it is drawn, not live);
+    /// the same press on the shown one does.
+    #[test]
+    fn ac_ml_1_appear_leaving_copy_takes_no_press() {
+        use iced::widget::button;
+        use iced::{Point, Size};
+
+        gpu();
+        let t0 = Instant::now();
+        let size = Size::new(120.0, 60.0);
+        let at = Point::new(30.0, 20.0);
+        let view = |a: &Appear<u8>, now| -> Element<'_, u8> {
+            a.view(now, None, |_| {
+                button("go").width(100).height(40).on_press(7u8).into()
+            })
+            .expect("drawn")
+        };
+        let mut a = Appear::new(motion::DIALOG, motion::DIALOG_ENTER, t0);
+        a.show(1, t0);
+        let live = t0 + Duration::from_secs(1);
+        assert_eq!(
+            super::super::super::testing::shot::click(view(&a, live), size, at),
+            vec![7],
+            "the shown one is live"
+        );
+        a.hide(live);
+        let mid = live + Duration::from_millis(40);
+        assert!(a.visible(mid));
+        assert!(
+            super::super::super::testing::shot::click(view(&a, mid), size, at).is_empty(),
+            "the leaving copy takes no press"
+        );
     }
 
     /// AC-ML-8: instant under reduced motion and on the CPU renderer; nothing is kept.
