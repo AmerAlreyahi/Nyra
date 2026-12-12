@@ -10,10 +10,13 @@
 //! keyboard focus stop (`focus::press`), in reading order. Right to left the rows mirror and the
 //! closed-group chevron points left (`Icon::directed`); the caller puts the card on the right
 //! (a `dir::row`).
+use std::time::Instant;
+
 use iced::widget::tooltip::Position;
 use iced::widget::{Space, button, column, container};
 use iced::{Border, Center, Element, Fill, Padding};
 
+use super::anim::{Expand, Moving};
 use super::divider::divider;
 use super::focus;
 use super::icon::{self, Icon};
@@ -124,18 +127,45 @@ pub struct Sidebar<'a, M> {
 
 /// The sidebar, as tall as its room.
 pub fn sidebar<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
-    match s.collapsed {
-        false => expanded(s),
-        true => rail(s),
+    sidebar_with(s, None, &[])
+}
+
+/// A motion of the sidebar: its `Expand` (open = the card, closed = the rail) and the time.
+pub type Motion = (Expand, Instant);
+
+/// `sidebar` with its motions: `side` turns the card into the rail and back (the width follows
+/// it, the layout beside it moves), `groups` (one per group, in order) open and close the rows
+/// of a group by their height. A motion that is not moving changes nothing.
+pub fn sidebar_with<'a, M: Clone + 'a>(
+    s: Sidebar<'a, M>,
+    side: Option<Motion>,
+    groups: &[Option<Motion>],
+) -> Element<'a, M> {
+    match side.filter(|(e, now)| e.moving(*now)) {
+        Some((e, now)) => {
+            // the card while it is wider than the rail, the rail at its width
+            let card = RAIL + (WIDTH - RAIL) * e.at(now) > RAIL + 0.5;
+            let inner = match card {
+                true => expanded(s, groups),
+                false => rail(s),
+            };
+            e.width_from(now, RAIL, WIDTH, inner)
+        }
+        None => match s.collapsed {
+            false => expanded(s, groups),
+            true => rail(s),
+        },
     }
 }
 
-fn expanded<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
+fn expanded<'a, M: Clone + 'a>(s: Sidebar<'a, M>, motions: &[Option<Motion>]) -> Element<'a, M> {
     let toggle = toggle(Icon::PanelLeft, s.toggle_label, s.toggle_keys, s.on_toggle);
     let mut list = column![].spacing(0);
     let mut toggle = Some(toggle);
-    for g in s.groups {
-        let head = header(g.label, g.open, g.on_toggle);
+    for (i, g) in s.groups.into_iter().enumerate() {
+        let motion = motions.get(i).copied().flatten();
+        let open = motion.map_or(g.open, |(e, _)| e.is_open());
+        let head = header(g.label, open, g.on_toggle);
         // the first header shares its line with the toggle, at the line's end
         let line: Element<'a, M> = match toggle.take() {
             Some(t) => dir::row([head, t]).align_y(Center).into(),
@@ -146,11 +176,17 @@ fn expanded<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
             .into(),
         };
         list = list.push(line);
-        if g.open {
-            for it in g.items {
-                list = list.push(Space::new().height(ROW_SPACE));
-                list = list.push(row(it));
-            }
+        let full = g.items.len() as f32 * (ROW_H + ROW_SPACE);
+        let mut rows = column![].spacing(0);
+        for it in g.items {
+            rows = rows.push(Space::new().height(ROW_SPACE));
+            rows = rows.push(row(it));
+        }
+        match motion {
+            // (its rows grow and shrink by their height; the groups below follow)
+            Some((e, now)) => list = list.push(e.height(now, full, rows.into())),
+            None if g.open => list = list.push(rows),
+            None => {}
         }
     }
     let mut foot = column![container(divider()).padding([0.0, 2.0])].spacing(0);
@@ -466,6 +502,8 @@ fn quiet_with(active: bool, corner: f32, status: button::Status) -> button::Styl
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use crate::testing::shot;
     use iced::Size;
@@ -516,6 +554,80 @@ mod tests {
             toggle_keys: "Ctrl+B",
             on_toggle: Msg::Toggle,
         }
+    }
+
+    /// Where a text is, in a view laid out in 400 x 600.
+    fn at(view: Element<'_, Msg>, word: &str) -> iced::Rectangle {
+        let texts = shot::texts_at(view, Size::new(400.0, 600.0));
+        texts.iter().find(|(_, t)| t == word).expect(word).0
+    }
+
+    fn gpu() {
+        crate::fade::set_cpu(false);
+        crate::motion::set_reduced(false);
+    }
+
+    /// AC-ML-3 (EXPAND): the sidebar's width is animated for real: what is beside it moves with
+    /// it, between the rail's and the card's, and at rest it is the card.
+    #[test]
+    fn ac_ml_3_the_sidebar_width_animates_and_the_layout_follows() {
+        use iced::widget::{row, text};
+        gpu();
+        let t0 = Instant::now();
+        let mut e = Expand::new(false, t0);
+        e.set(true, t0);
+        let beside = |now: Instant| -> f32 {
+            gpu();
+            let v = row![
+                sidebar_with(data(false, true), Some((e, now)), &[]),
+                text("MARK")
+            ];
+            at(v.into(), "MARK").x
+        };
+        let mid = beside(t0 + Duration::from_millis(60));
+        assert!(mid > RAIL && mid < WIDTH, "{mid}");
+        assert!((beside(t0 + Duration::from_secs(1)) - WIDTH).abs() < 1.0);
+        // closing: back to the rail
+        let t1 = t0 + Duration::from_secs(2);
+        e.set(false, t1);
+        let mid = {
+            gpu();
+            let v = row![
+                sidebar_with(
+                    data(true, true),
+                    Some((e, t1 + Duration::from_millis(40))),
+                    &[]
+                ),
+                text("MARK")
+            ];
+            at(v.into(), "MARK").x
+        };
+        assert!(mid > RAIL && mid < WIDTH, "closing: {mid}");
+    }
+
+    /// AC-ML-3 (EXPAND): a group's rows open by height: what is under the group (the next header) moves
+    /// with them, between its closed and its open places.
+    #[test]
+    fn ac_ml_3_a_group_opens_by_height_and_the_footer_follows() {
+        gpu();
+        let t0 = Instant::now();
+        let mut e = Expand::new(false, t0);
+        e.set(true, t0);
+        let trash = |now: Instant| {
+            gpu();
+            let groups = [Some((e, now)), None];
+            at(sidebar_with(data(false, true), None, &groups), "ORGANISE").y
+        };
+        let (closed, open) = (
+            trash(t0), // (just begun: closed)
+            trash(t0 + Duration::from_secs(1)),
+        );
+        let mid = trash(t0 + Duration::from_millis(70));
+        assert!(open > closed + 20.0, "{closed} {open}");
+        assert!(
+            mid > closed + 2.0 && mid < open + 1.0,
+            "{closed} {mid} {open}"
+        );
     }
 
     #[test]

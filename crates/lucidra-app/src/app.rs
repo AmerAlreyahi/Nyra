@@ -43,6 +43,10 @@ pub enum Group {
 impl Group {
     pub const ALL: [Group; 4] = [Group::Library, Group::Smart, Group::Media, Group::Organise];
 
+    pub fn index(self) -> usize {
+        Group::ALL.iter().position(|g| *g == self).unwrap_or(0)
+    }
+
     pub fn id(self) -> &'static str {
         match self {
             Group::Library => "library",
@@ -299,6 +303,9 @@ pub struct State {
     /// The page on screen and the one leaving it (`PAGE`: a slide of 24 px with a fade, forward
     /// from the end edge, back from the start edge, mirrored in RTL).
     pub pages: lucidra_kit::anim::Switch<Route>,
+    /// The sidebar's width (open = the card, closed = the rail) and each group's rows (`EXPAND`).
+    pub side: lucidra_kit::anim::Expand,
+    pub group_x: [lucidra_kit::anim::Expand; 4],
     /// The last navigation was Back (the page comes from the start edge).
     nav_back: bool,
     /// This process serves the single-instance endpoint (ADR 0015).
@@ -341,6 +348,8 @@ impl State {
             now: Instant::now(),
             pages: lucidra_kit::anim::Switch::page(now, Instant::now()),
             nav_back: false,
+            side: lucidra_kit::anim::Expand::new(true, Instant::now()),
+            group_x: [lucidra_kit::anim::Expand::new(true, Instant::now()); 4],
             serving: false,
             primary: None,
             fades: crate::fades::Fades::new(
@@ -358,8 +367,11 @@ impl State {
         // interface size)
         let (w, h) = state.settings.window.size();
         let k = state.scale_factor();
+        let at = Instant::now();
         let state = State {
             window_size: Size::new(w / k, h / k),
+            side: lucidra_kit::anim::Expand::new(!state.settings.sidebar.collapsed, at),
+            group_x: Group::ALL.map(|g| lucidra_kit::anim::Expand::new(state.group_open(g), at)),
             ..state
         };
         state.apply();
@@ -1234,6 +1246,7 @@ impl State {
             }
             Message::ToggleSidebar => {
                 self.settings.sidebar.collapsed ^= true;
+                self.side.set(!self.settings.sidebar.collapsed, self.now);
                 self.remember();
             }
             Message::ToggleGroup(g) => {
@@ -1244,6 +1257,8 @@ impl State {
                     }
                     None => closed.push(g.id().to_string()),
                 }
+                let open = self.group_open(g);
+                self.group_x[g.index()].set(open, self.now);
                 self.remember();
             }
             Message::OpenSettings => {
@@ -2137,6 +2152,11 @@ impl State {
             || self.library.fading()
             || self.current.moving()
             || lucidra_kit::motion::Moving::moving(&self.pages, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.side, self.now)
+            || self
+                .group_x
+                .iter()
+                .any(|e| lucidra_kit::motion::Moving::moving(e, self.now))
     }
 
     /// The iced theme (iced's own widgets' defaults): light or dark as the kit theme.
@@ -2930,6 +2950,30 @@ mod tests {
             Route::Albums => s.soon_albums,
             _ => s.soon_trash,
         }
+    }
+
+    /// AC-ML-3: collapsing the sidebar and closing a group move (EXPAND): the frame clock runs while
+    /// they do and stops after; reduced motion is instant.
+    #[test]
+    fn ac_ml_3_the_sidebar_and_its_groups_animate_and_the_clock_stops() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        assert!(!s.animating());
+        let _ = s.update(Message::ToggleSidebar);
+        assert!(s.animating(), "the card is turning into the rail");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
+        assert!(!s.animating());
+        let _ = s.update(Message::ToggleGroup(Group::Organise));
+        assert!(s.animating(), "a group is closing");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
+        assert!(!s.animating());
+        lucidra_kit::motion::set_reduced(true);
+        let _ = s.update(Message::ToggleSidebar);
+        let _ = s.update(Message::ToggleGroup(Group::Organise));
+        assert!(!s.animating(), "reduced motion: at once");
+        lucidra_kit::motion::set_reduced(false);
     }
 
     #[test]

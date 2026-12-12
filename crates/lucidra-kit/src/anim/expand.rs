@@ -73,21 +73,24 @@ impl Expand {
                 .width(own.width)
                 .height(own.height)
                 .into(),
-            (true, _) => {
-                let length = Length::Fixed(self.length(now, full));
-                let boxed = container(wrap(content, AtFull { horizontal, full }));
-                let boxed = match horizontal {
-                    true => boxed
-                        .width(length)
-                        .height(own.height)
-                        .align_x(match dir::rtl() {
-                            true => Horizontal::Right,
-                            false => Horizontal::Left,
-                        }),
-                    false => boxed.width(own.width).height(length),
-                };
-                wrap(boxed, Clip)
-            }
+            (true, _) => boxed(content, horizontal, self.length(now, full), full),
+        }
+    }
+
+    /// `content` in a box whose width goes from `floor` px (closed) to `full` (open): the box
+    /// while it moves (the content laid out at `full`, clipped, start-aligned, as `width`), and
+    /// the content itself, untouched, at rest: for a thing that is never gone (a sidebar that
+    /// collapses to a rail).
+    pub fn width_from<'a, M: 'a>(
+        &self,
+        now: Instant,
+        floor: f32,
+        full: f32,
+        content: Element<'a, M>,
+    ) -> Element<'a, M> {
+        match self.k.moving(now) {
+            false => content,
+            true => boxed(content, true, floor + (full - floor) * self.at(now), full),
         }
     }
 
@@ -185,6 +188,30 @@ impl<M> Hook<M> for AtFull {
             .as_widget_mut()
             .layout(tree, renderer, &layout::Limits::new(Size::ZERO, max))
     }
+}
+
+/// `content` laid out at `full` along the axis in a clipped box of `length`, anchored at the
+/// start edge (the right one in RTL).
+fn boxed<'a, M: 'a>(
+    content: Element<'a, M>,
+    horizontal: bool,
+    length: f32,
+    full: f32,
+) -> Element<'a, M> {
+    let own = content.as_widget().size();
+    let length = Length::Fixed(length);
+    let boxed = container(wrap(content, AtFull { horizontal, full }));
+    let boxed = match horizontal {
+        true => boxed
+            .width(length)
+            .height(own.height)
+            .align_x(match dir::rtl() {
+                true => Horizontal::Right,
+                false => Horizontal::Left,
+            }),
+        false => boxed.width(own.width).height(length),
+    };
+    wrap(boxed, Clip)
 }
 
 impl Moving for Expand {
