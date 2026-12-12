@@ -172,3 +172,82 @@ Merged `d1f9211` (owner: drop Liquid's full-resolution mode) first.
 | Low: settings saved by an earlier build of this branch hold `glass = "tinted"` (reads as a choice: Midnight stays Tinted) | docs | only test installs from this branch's artifacts: for the manual test, delete the `glass` line from `settings.toml` or choose Smoked once |
 | Low: commit hygiene (1de75e0 mixed, b7810a6 without its test) | n/a | squash-merge |
 
+
+## Re-break
+
+Breaker, read-only on source, nothing committed. Linux (WSL2), Mesa lavapipe, debug builds, each tree in
+its own `CARGO_TARGET_DIR`. The brief targeted `26c2e30`; while I worked, `50dca81` (owner option B:
+Liquid's full-resolution mode dropped) and `5c7b5a3` (CI runs the glass GPU tests on lavapipe) landed.
+Items 1-2 below were measured on `26c2e30` and are closed by `50dca81`; everything marked "open" was
+re-checked on `5c7b5a3`. The box was shared with another project's builds (load 6-36 throughout),
+so timings are noisy and given as ranges or minima.
+Scratch: `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs2/` (`tree/` = 26c2e30 + harness `crates/lucidra-app/tests/zz_break_gs2.rs`
++ a scratch-only `BRK_GPU`/`BRK_HELD` probe in `Pipeline::trim`; `clean/` = 26c2e30; `head2/` = 5c7b5a3; raw
+output `*.txt`, images `png/`, `gout/`).
+
+What held:
+- **AC-GS-9, app** (`brk2_gs9_app`, 5c7b5a3 logic unchanged): System mode with Midnight as the dark
+  theme: OS light → Daylight/Tinted, OS dark → Midnight/Smoked, OS None → Midnight/Smoked; Mode
+  Light/Dark and Midnight ↔ Sapphire all switch the kit's style on the same update (`apply` at the end
+  of `update`). Nothing writes `glass` without a `Message::Glass`: theme, mode and OS flips leave it
+  `None`, and a default save has no `glass` line.
+- **AC-GS-9, hostile `[appearance] glass` on a Midnight dark file** (`zz_brk2_settings.rs`): absent,
+  `""`, `"null"`, `"none"`, `"None"`, `false`, `0`, `[]`, `{}`, `"SMOKED"`, `"Smoked"`, `"TINTED"`,
+  `"liquid "`, `"aurora"` → unset, Smoked in use, and the line is dropped on save (`found File`). The
+  three valid words load as that choice and save back. A duplicate key makes the file Corrupt (the
+  existing `.corrupt` path; theme then Sapphire/Tinted). A file saved by the build before `1781807`
+  (`glass = "tinted"`) reads as a choice: Midnight stays Tinted (already documented in the Fixes).
+- **Switch storms** (`brk2_trim_storm`: every second step enters or leaves Liquid, 1 in 4 toggles Reduce
+  transparency, 1 in 5 resizes among 3 sizes; after each step the first frame is compared with the
+  settled frame of the same state): 26c2e30 1x 2000 steps, 1x+resize 2000, 2x+resize 600; 5c7b5a3
+  1x+resize 1500. No panic, `STATS.pipelines` stays 1, **no first frame after a switch differs from the
+  settled one (0 px by 3+)**, RSS bounded (26c2e30: 239 → 251 MB; with resizes 239 → 299 MB, oscillating
+  289-322, no trend; 5c7b5a3 with resizes 234 → 275 MB). On 5c7b5a3 every style holds exactly the
+  half-size content texture.
+- **No switch hitch on 5c7b5a3** (`brk2_switch_trace`, best of 12 per transition, fit layout):
+  1x Tinted→Liquid 10.0 ms vs Tinted steady 10.6, Smoked→Liquid 10.8 vs 10.7; 2x Tinted→Liquid 34.7 vs
+  34.3, Smoked→Liquid 36.8 vs 35.9. The +10-12 ms (1x) / +24-29 ms (2x) entering Liquid on 26c2e30 is gone.
+- **Perf (AC-GS-8)**, 26c2e30, the Tinted/Smoked/half-size paths 5c7b5a3 still runs. Interleaved (blocks of
+  8 frames rotating over the kinds, median of 48, best of 3, load 16-18), 2x: today 43.5 / Tinted 43.4
+  (1.00x frame) / Smoked 41.8 (0.96x) still; changing 55.6 / 55.1 (0.99x) / 57.1 (1.03x). 1x changing:
+  Tinted 1.02x, Smoked 1.03x. The builder's own `ac_gs_8` on the same box (load 16-18): 2x changing
+  Tinted 0.92x, Smoked 1.01x; still ratios of the glass part swing 0.55x-1.50x because each kind is
+  measured in its own block and the load drifts between blocks. Within that noise this confirms the
+  table in `docs/perf.md` (Tinted and Smoked within a few % of Liquid, far inside 1.3x); that table
+  needs the quiet box it says it was taken on.
+- **Flakes, 26c2e30, 10 runs each** (`/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs2/flake.txt`): `shell ac_gs` 10/10 (0.4-0.5 s), app
+  lib `ac_gs` 10/10 (0.2-0.3 s), core `ac_gs` 10/10 (0.1-4.1 s), kit `ac_gs` 10/10 (0.2-0.3 s),
+  `glass_styles_gpu` (all five tests) **9/10** (132-181 s per run): see the High below.
+
+Closed by `50dca81` (measured on 26c2e30; recorded for the owner's decision, no action):
+1. Liquid full vs half (`force_half_res`), whole frame and toolbar bands, 1x and 2x, the test layout
+   and a fit layout whose level is the window's size: bright photo **no visible change** (max 2/255,
+   0 px off by 3+); night photo 6-7 % of toolbar px off by 3+, mean 0.65/255, max 14-43 (point lights);
+   fine detail (synthetic text strokes, 2 px checker, noise) 17-46 % of toolbar px off by 3+, mean
+   1.1-5.1/255. Side by side at 1:1 the bars are indistinguishable
+   (`/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs2/png/detail-2x-fit-night-full-over-half.png`,
+   `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs2/png/detail-2x-fit-text-full-over-half.png`). This supports option B.
+2. `Pipeline::trim` freed the content texture but not the window-sized photo (the re-review's Medium,
+   now with numbers): 3840x2160 @2x with a 7680x4320 level, Liquid → Reduce transparency + Tinted: RSS
+   914 → 787 MB and stayed there over 4 flat frames (`BRK_HELD` = the photo still bound in
+   `compose_bind`); the next glass frame dropped it to 694 MB. Also: entering Liquid cost +10-12 ms (1x)
+   and +24-29 ms (2x), more than the +6/+18 quoted, because it now also uploaded the screen-sized
+   photo; `perf.md`'s "up to the same again" for that photo was low (a non-JPEG screen level is up to
+   < 2x the fit size per side, `decode.rs` `halve_to`: a 5000x3125 PNG in a 2880x1800 window stays
+   5000x3125, 62.5 MB); and Liquid on snapshot-backed glass (menus over the library, the floating
+   player) still read the <= 1024 px snapshot while paying the full-size texture. All removed with the code.
+
+| Severity | Steps to reproduce | Expected | Actual | Evidence |
+|---|---|---|---|---|
+| High | On 5c7b5a3: `LUCIDRA_REQUIRE_GPU=1 LUCIDRA_GOLDEN_OUT=<dir> cargo test -p lucidra-app --test glass_styles_gpu ac_gs_renders_match_their_goldens`, repeated (I ran 10 serially, then 12 more, 4 at a time). | Green every run: CI now runs this on the Linux gates with lavapipe and `LUCIDRA_REQUIRE_GPU` (5c7b5a3), so it must not flake (AGENTS rule 10). | **2 of 22 runs failed**: `viewer-dark-sapphire-ltr-smoked-crop@2x.png: 5994 pixels differ` (serial, load 36) and `viewer-bright-daylight-rtl-smoked-crop@2x.png: 68352 pixels differ` (4 parallel). On 26c2e30 the whole file failed 1 of 10 runs in the same test (`Goldens::put`, line 625). The captured frame has **no photo behind the toolbar**: the stage's grey gradient where the Mountains ridge should be, the glass face itself almost right. Cause: iced_wgpu 0.14 uploads raster images on a background worker thread (`iced_wgpu-0.14.0/src/image/cache.rs:421-464`, `Worker`, `thread::spawn`). `draw_state` (glass_styles_gpu.rs:82-107) stops as soon as two consecutive frames are equal, and two frames drawn before the worker has delivered the photo are also equal. More likely under load, so slow 2-core CI runners are exposed. `ac_gs_1_3`, `ac_gs_4` and `ac_gs_5_6_7` use the same helper (10/10 here, same race). One possible fix: settle until a pixel of the photo outside the chrome is no longer the stage colour, or keep a minimum frame count plus a short wait. | `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs2/gout/r3k1/glass-styles/viewer-bright-daylight-rtl-smoked-crop@2x.png.png` vs `docs/design/glass-styles/viewer-bright-daylight-rtl-smoked-crop@2x.png`; `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs2/flake2.txt` (run 1), `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs2/flake2/run1.txt`, `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs2/gout-r3k1.txt`, `/tmp/claude-1000/-home-az-work-MainHub-Apps-lucidra/9fb10524-da88-409d-b061-a668d2c32ee2/scratchpad/breaker-gs2/flake.txt` (run 9) |
+| Low | Dark mode, Midnight, glass never chosen: Settings › Appearance › Glass shows **Smoked** selected. Click Smoked (the selected pill). Switch the dark theme to Sapphire. (Mirror case: on Sapphire click the selected Tinted, then switch to Midnight.) | AC-GS-9: the theme's default holds "until the user chooses a glass style". Clicking the pill that is already selected changes nothing on screen, so it should not turn into a choice (or the owner says that it counts). | `Message::Glass(Smoked)` stores `Some(Smoked)` and saves `glass = "smoked"`, so Sapphire now shows Smoked instead of Tinted. In the mirror case Midnight shows the navy Tinted face the owner wanted to avoid. Every pill has `on_press`, the chosen one too (`segmented.rs:249`), and `Message::Glass` always stores (app.rs `Message::Glass`). | `brk2_gs9_app`: "click selected Smoked on Midnight → Some(Smoked)"; "then dark sapphire → in use Smoked"; saved `glass = "smoked"` |
+
+**2 open** (1 High: the golden-compare flake; 1 Low: a click on the selected glass pill pins the
+theme's default).
+
+## Re-break fixes
+
+| Finding | Commit | Test / evidence |
+|---|---|---|
+| HIGH: `ac_gs_renders_match_their_goldens` flaked (frames with no photo): iced_wgpu uploads images on a worker thread, so two equal frames can both come before the photo | "test(glass): wait for the photo" | new shared `testing::gpu::settle`: frames until the last three agree **and** the middle quarter holds >= 300 colours (a photo, not the stage), 5 ms between frames, a cap of 300 frames that fails loudly. `draw_state` and the player/menu renders use it; tolerances unchanged. Proof, under parallel load (two streams at once, other projects' builds at load 13-15): `glass_styles_gpu` 30 of 30 green, 151-226 s each; `glass_gpu` 10/10 (5-6 s), `glass_menu_gpu` 10/10 (6-8 s), `float_player_perf` 10/10 (its tests are `#[ignore]`d), kit `glass_support` 10/10 (0.9 s). The other GPU tests were not changed: none failed |
+| LOW: clicking the shown style saved it as a choice | "fix(app): clicking the shown glass style is not a choice" | `Message::Glass` is a no-op while nothing was chosen and the style equals the one in use; `ac_gs_9_clicking_the_shown_style_is_not_a_choice` covers Midnight -> click Smoked -> Sapphire = Tinted and Sapphire -> click Tinted -> Midnight = Smoked, nothing saved; a different style, then the same click, is saved |
