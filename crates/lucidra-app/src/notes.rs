@@ -22,6 +22,10 @@ pub struct Asked {
     pub wrap: Option<Wrap>,
     pub copied: bool,
     pub volume: Option<Volume>,
+    /// The Viewer's zoom menu is open.
+    pub zoom_menu: bool,
+    /// The Viewer's minimap is wanted (the photo is larger than the stage).
+    pub minimap: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -29,6 +33,10 @@ pub struct Notes {
     pub wrap: Appear<Wrap>,
     pub copied: Appear<()>,
     pub volume: Appear<Volume>,
+    /// The Viewer's zoom menu (`MENU`): grows in and leaves as a copy.
+    pub zoom_menu: Appear<()>,
+    /// The Viewer's minimap (`MENU`-like: grows in, fades out as a copy).
+    pub minimap: Appear<()>,
 }
 
 fn follow<T: PartialEq + Clone>(a: &mut Appear<T>, asked: Option<T>, now: Instant) {
@@ -40,6 +48,19 @@ fn follow<T: PartialEq + Clone>(a: &mut Appear<T>, asked: Option<T>, now: Instan
     }
 }
 
+/// `a` as drawn at `now`: coming, in or leaving by its own motion; a state that asks for it but
+/// was never updated (a golden or a test builds one by hand) draws it plain, in place.
+pub fn drawn<'a, T: Clone, M: 'a>(
+    a: &Appear<T>,
+    asked: Option<T>,
+    now: Instant,
+    build: impl Fn(&T) -> iced::Element<'a, M>,
+) -> iced::Element<'a, M> {
+    a.view(now, None, &build)
+        .or_else(|| asked.map(|v| build(&v)))
+        .unwrap_or_else(|| iced::widget::Space::new().into())
+}
+
 impl Notes {
     /// All three hidden, nothing moving.
     pub fn new(now: Instant) -> Notes {
@@ -47,6 +68,8 @@ impl Notes {
             wrap: Appear::new(motion::TOAST_PACE, motion::TOAST_ENTER, now),
             copied: Appear::new(motion::TOAST_PACE, motion::TOAST_ENTER, now),
             volume: Appear::new(motion::TOAST_PACE, motion::TOAST_ENTER, now),
+            zoom_menu: Appear::new(motion::WIDGET, motion::MENU_ENTER, now),
+            minimap: Appear::new(motion::WIDGET, motion::POPOVER_ENTER, now),
         }
     }
 
@@ -56,6 +79,8 @@ impl Notes {
         follow(&mut self.wrap, asked.wrap, now);
         follow(&mut self.copied, asked.copied.then_some(()), now);
         follow(&mut self.volume, asked.volume, now);
+        follow(&mut self.zoom_menu, asked.zoom_menu.then_some(()), now);
+        follow(&mut self.minimap, asked.minimap.then_some(()), now);
     }
 
     /// A frame: leaving copies that are gone are let go.
@@ -63,12 +88,18 @@ impl Notes {
         self.wrap.prune(now);
         self.copied.prune(now);
         self.volume.prune(now);
+        self.zoom_menu.prune(now);
+        self.minimap.prune(now);
     }
 }
 
 impl Moving for Notes {
     fn moving(&self, now: Instant) -> bool {
-        self.wrap.moving(now) || self.copied.moving(now) || self.volume.moving(now)
+        self.wrap.moving(now)
+            || self.copied.moving(now)
+            || self.volume.moving(now)
+            || self.zoom_menu.moving(now)
+            || self.minimap.moving(now)
     }
 }
 
@@ -114,7 +145,17 @@ mod tests {
             }),
             ..Asked::default()
         };
-        n.follow(v(40), gone);
+        n.follow(
+            Asked {
+                zoom_menu: true,
+                ..v(40)
+            },
+            gone,
+        );
+        assert!(
+            n.zoom_menu.on() && n.zoom_menu.visible(gone),
+            "the zoom menu comes in"
+        );
         let part = gone + Duration::from_millis(40);
         let a = n.volume.alpha(part);
         n.follow(v(45), part);

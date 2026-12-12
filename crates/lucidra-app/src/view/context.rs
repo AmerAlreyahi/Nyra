@@ -174,25 +174,30 @@ fn note_bottom(state: &State) -> f32 {
 /// fades out as a copy (AC-ML-5).
 pub fn copied<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
     use lucidra_kit::toast::{self, Tone};
-    state.notes.copied.view(state.now, None, |_| {
-        iced::widget::container(toast::toast(
-            s.m_copied,
-            Tone::Ok,
-            lucidra_kit::tokens::radius::FULL,
-        ))
-        .width(iced::Fill)
-        .height(iced::Fill)
-        .align_x(iced::alignment::Horizontal::Center)
-        .align_y(iced::alignment::Vertical::Bottom)
-        .padding(
-            iced::Padding::ZERO
-                .bottom(note_bottom(state))
-                .top(24)
-                .left(24)
-                .right(24),
-        )
-        .into()
-    })
+    Some(crate::notes::drawn(
+        &state.notes.copied,
+        state.copied_at.map(|_| ()),
+        state.now,
+        |_| {
+            iced::widget::container(toast::toast(
+                s.m_copied,
+                Tone::Ok,
+                lucidra_kit::tokens::radius::FULL,
+            ))
+            .width(iced::Fill)
+            .height(iced::Fill)
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Bottom)
+            .padding(
+                iced::Padding::ZERO
+                    .bottom(note_bottom(state))
+                    .top(24)
+                    .left(24)
+                    .right(24),
+            )
+            .into()
+        },
+    ))
 }
 
 /// A menu's launch that failed (Open with, Show in folder), in words with Dismiss, at the

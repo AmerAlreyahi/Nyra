@@ -797,6 +797,8 @@ impl State {
                 .map(|(_, w)| w),
             copied: self.copied_at.is_some(),
             volume: self.video.volume_note.map(|_| volume),
+            zoom_menu: self.viewer.menu && self.viewer.shown,
+            minimap: self.viewer.shown && self.viewer.minimap_shown(),
         };
         self.notes.follow(asked, now);
     }

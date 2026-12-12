@@ -156,12 +156,17 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         true => ride(alpha, Edge::Bottom, || toolbar_layer(state, s)),
         false => Space::new().into(),
     });
-    area_layers.push(
-        match chrome.then(|| lucidra_kit::fade::scoped(alpha, || minimap(state))) {
-            Some(Some(map)) => ride(alpha, Edge::Bottom, || map),
-            _ => Space::new().into(),
-        },
-    );
+    area_layers.push(match chrome {
+        true => ride(alpha, Edge::Bottom, || {
+            crate::notes::drawn(
+                &state.notes.minimap,
+                vw.minimap_shown().then_some(()),
+                state.now,
+                |_| minimap(state).unwrap_or_else(|| Space::new().into()),
+            )
+        }),
+        false => Space::new().into(),
+    });
     // (flow 7 §3.3: the photo's menu; the error card's is Show in folder only)
     let place = match slot.is_some_and(|s| s.error.is_some()) {
         true => crate::context::Place::ViewerError,
@@ -196,27 +201,26 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     });
     // "Back to the first photo": a step wrapped round the folder (AC-UXF-4); it rises in and
     // fades out as a copy (its slot is always there: AC-ML-5)
-    layers.push(
-        state
-            .notes
-            .wrap
-            .view(state.now, None, |wrap| {
-                let words = match wrap {
-                    Wrap::First => s.v_wrap_first,
-                    Wrap::Last => s.v_wrap_last,
-                };
-                container(chrome::text_bar(
-                    text::own(Role::ROW_TITLE, words).color(c().text),
-                ))
-                .width(Fill)
-                .height(Fill)
-                .center_x(Fill)
-                .align_bottom(Fill)
-                .padding(Padding::ZERO.bottom(NOTE_LIFT))
-                .into()
-            })
-            .unwrap_or_else(|| Space::new().into()),
-    );
+    layers.push(crate::notes::drawn(
+        &state.notes.wrap,
+        vw.note.map(|(_, w)| w),
+        state.now,
+        |wrap| {
+            let words = match wrap {
+                Wrap::First => s.v_wrap_first,
+                Wrap::Last => s.v_wrap_last,
+            };
+            container(chrome::text_bar(
+                text::own(Role::ROW_TITLE, words).color(c().text),
+            ))
+            .width(Fill)
+            .height(Fill)
+            .center_x(Fill)
+            .align_bottom(Fill)
+            .padding(Padding::ZERO.bottom(NOTE_LIFT))
+            .into()
+        },
+    ));
     if let Some(menu) = super::context::layer(state, lucidra_kit::context_menu::Face::Glass, s) {
         layers.push(menu);
     }
@@ -350,18 +354,20 @@ fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
 fn toolbar_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let vw = &state.viewer;
     let bar_el = toolbar(state, s);
-    let body: Element<'a, Message> = match vw.menu {
-        true => column![
+    // (the menu's slot is always in the column, so the toolbar keeps its place in the tree)
+    let menu = crate::notes::drawn(
+        &state.notes.zoom_menu,
+        vw.menu.then_some(()),
+        state.now,
+        |_| {
             container(zoom_menu(state, s))
                 .width(Fill)
-                .align_x(dir::start()),
-            bar_el,
-        ]
-        .spacing(widget_e::WIDGET_GAP)
-        .width(Length::Shrink)
-        .into(),
-        false => bar_el,
-    };
+                .align_x(dir::start())
+                .padding(Padding::ZERO.bottom(widget_e::WIDGET_GAP))
+                .into()
+        },
+    );
+    let body: Element<'a, Message> = column![menu, bar_el].width(Length::Shrink).into();
     // (`opaque`: a press on the tray's gaps or padding is the chrome's, not a click on the photo
     // under it, which would hide every control: AC-UXF-1)
     bar::bottom(
@@ -428,9 +434,7 @@ fn zoom_menu<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
 /// the image as stored).
 fn minimap<'a>(state: &'a State) -> Option<Element<'a, Message>> {
     let vw = &state.viewer;
-    if !vw.minimap_shown() {
-        return None;
-    }
+    // (a minimap on its way out is drawn from the same data: the zoom only just fell)
     let image = vw.turned()?;
     // (the view as drawn: during a zoom glide the mark follows the picture)
     let shown = vw.shown_view();
