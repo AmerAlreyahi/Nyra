@@ -10,9 +10,12 @@
 //!   menus).
 //! - [`awake`]: no sleep while a video plays (AC-VIDEO-11).
 //! - [`clipboard`]: files and pictures on the OS clipboard (Copy, Copy image).
+//! - [`instance`]: one Lucidra per user and library; a second launch forwards its paths (ADR
+//!   0015).
 pub mod awake;
 pub mod clipboard;
 pub mod console;
+pub mod instance;
 pub mod monitors;
 pub mod reveal;
 pub mod snap;
