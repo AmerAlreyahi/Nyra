@@ -142,7 +142,31 @@ pub fn view(state: &State) -> Element<'_, Message> {
         Some(target) => stack![window, target].into(),
         None => window,
     };
+    // a new theme, language or size: the old background over the window, fading away
+    let veil = state.veil.alpha(state.now);
+    let window = match veil > 0.003 {
+        true => stack![window, veil_over(state.veil_colour, veil)].into(),
+        false => window,
+    };
     frame(state, lucidra_kit::context_menu::root(window))
+}
+
+/// The old background colour at `alpha` over the whole window (it takes no press).
+fn veil_over<'a>(colour: iced::Color, alpha: f32) -> Element<'a, Message> {
+    let colour = iced::Color {
+        a: colour.a * alpha.clamp(0.0, 1.0),
+        ..colour
+    };
+    lucidra_kit::context_menu::inert(
+        container(Space::new().width(Fill).height(Fill))
+            .width(Fill)
+            .height(Fill)
+            .style(move |_| container::Style {
+                background: Some(colour.into()),
+                ..container::Style::default()
+            })
+            .into(),
+    )
 }
 
 /// The window's drop target: a soft accent tint under a 2 px accent ring, the window's corners.

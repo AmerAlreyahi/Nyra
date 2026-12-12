@@ -324,6 +324,11 @@ pub struct State {
     pub body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
     /// The drop target over the window while files are dragged over it.
     pub drop_over: lucidra_kit::anim::Appear<()>,
+    /// A change of theme, mode, language or interface size dips the window through the old
+    /// background and back (`CROSSFADE`): the colour and its fade, and what the look was.
+    pub veil: lucidra_kit::motion::Shown,
+    pub veil_colour: iced::Color,
+    look: Option<(usize, String, u32)>,
     /// Settings' page on screen and the one leaving it, and the nav's page list or search results
     /// (`Switch`: a slide with a fade, toward the page after it in the list).
     pub settings_pages: lucidra_kit::anim::Switch<SettingsPage>,
@@ -394,6 +399,13 @@ impl State {
                 Instant::now(),
             ),
             settings_find: lucidra_kit::anim::Switch::slide(false, Instant::now()),
+            veil: lucidra_kit::motion::Shown::at_rest(
+                lucidra_kit::motion::CROSSFADE_PACE,
+                false,
+                Instant::now(),
+            ),
+            veil_colour: iced::Color::TRANSPARENT,
+            look: None,
             drop_over: lucidra_kit::anim::Appear::new(
                 lucidra_kit::motion::WIDGET,
                 lucidra_kit::motion::POPOVER_ENTER,
@@ -643,6 +655,33 @@ impl State {
         self.lit_x.get(i, self.now).clamp(0.0, 1.0)
     }
 
+    /// A new theme, language or interface size: the window shows the old background over the new
+    /// one for a moment and it fades away (no screen copy to blend: a veil of the old colour).
+    fn follow_look(&mut self, now: Instant) {
+        let theme = self.theme();
+        let (id, pct) = (theme as *const Theme as usize, self.ui_percent());
+        let same = self.look.as_ref().is_some_and(|(i, l, p)| {
+            (*i, *p) == (id, pct) && *l == self.settings.appearance.language
+        });
+        if !same {
+            if self.look.is_some() {
+                let pace = lucidra_kit::motion::CROSSFADE_PACE;
+                match lucidra_kit::fade::cpu() {
+                    true => self.veil = lucidra_kit::motion::Shown::at_rest(pace, false, now),
+                    false => {
+                        self.veil = lucidra_kit::motion::Shown::at_rest(pace, true, now);
+                        self.veil.close(now);
+                    }
+                }
+            }
+            self.look = Some((id, self.settings.appearance.language.clone(), pct));
+        }
+        // (the colour a change starts from is the one before it)
+        if !self.veil.moving(now) {
+            self.veil_colour = theme.c.bg;
+        }
+    }
+
     /// Settings' page and its nav's list slide to what the state shows now (a dialog that has just
     /// opened is simply there).
     fn follow_settings(&mut self, before: Modal, now: Instant) {
@@ -724,6 +763,7 @@ impl State {
             }
         }
         self.follow_settings(modal_before, now);
+        self.follow_look(now);
         let thumbs = {
             let mut t = self.thumbs;
             t.follow(self, now);
@@ -2347,6 +2387,7 @@ impl State {
             || lucidra_kit::motion::Moving::moving(&self.thumbs, self.now)
             || lucidra_kit::motion::Moving::moving(&self.body, self.now)
             || lucidra_kit::motion::Moving::moving(&self.drop_over, self.now)
+            || self.veil.moving(self.now)
             || self.mark.is_some() && self.mark_fade.moving(self.now)
             || lucidra_kit::motion::Moving::moving(&self.settings_pages, self.now)
             || lucidra_kit::motion::Moving::moving(&self.settings_find, self.now)
@@ -3532,6 +3573,32 @@ mod tests {
         assert_eq!(s.mark, None);
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
         assert!(!s.animating());
+    }
+
+    /// AC-ML-6 (CROSSFADE): changing the theme, the language or the interface size starts a veil of
+    /// the old background that fades away; nothing changed, no veil; the clock stops after.
+    #[test]
+    fn ac_ml_6_a_new_theme_language_or_size_fades_through_the_old_background() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        assert!(s.veil.alpha(s.now) == 0.0 && !s.animating());
+        let old = s.theme().c.bg;
+        s.settings.appearance.mode = lucidra_core::settings::ThemeMode::Light;
+        s.settings.appearance.light_theme = "daylight".into();
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(1)));
+        assert!(s.veil.alpha(s.now) > 0.5, "starts as the old background");
+        assert_eq!(s.veil_colour, old);
+        let mid = s.veil.alpha(s.now + Duration::from_millis(100));
+        assert!(mid > 0.0 && mid < 1.0, "{mid}");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(3)));
+        assert!(s.veil.alpha(s.now) == 0.0 && !s.animating());
+        // another language
+        s.settings.appearance.language = "ar".into();
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(1)));
+        assert!(s.veil.alpha(s.now) > 0.5);
     }
 
     /// AC-ML-3: maximising glides the window's rim and corner radius to nothing, restoring glides
