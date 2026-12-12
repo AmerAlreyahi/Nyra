@@ -173,6 +173,8 @@ pub fn shade(renderer: &mut R, bounds: Rectangle, radius: f32, fill: Option<iced
     if !keyboard() {
         return;
     }
+    // (the ring glides from the control that had it: `anim::ring`)
+    let (bounds, radius) = super::anim::ring::at(bounds, radius);
     renderer.fill_quad(
         renderer::Quad {
             bounds,
@@ -209,6 +211,7 @@ pub struct Stop<'a, Message> {
     /// while the keyboard leads and it is focused (a control whose content is
     /// hidden until hover: the table row's x).
     glyph: Option<(char, f32, iced::Color)>,
+    look: super::anim::Look,
 }
 
 /// `content` as a stop of corner `radius`; Enter / Space send `press` (none
@@ -229,6 +232,7 @@ pub fn stop<'a, Message: 'a>(
         id: None,
         fill: None,
         glyph: None,
+        look: super::anim::Look::BUTTON,
     }
 }
 
@@ -272,6 +276,11 @@ impl<'a, Message: 'a> Stop<'a, Message> {
         self.id = Some(Id::new(id));
         self
     }
+    /// How it answers the pointer (default `Look::BUTTON`: lifts 2 px, shrinks when pressed).
+    pub fn look(mut self, look: super::anim::Look) -> Self {
+        self.look = look;
+        self
+    }
     fn live(&self) -> bool {
         self.press.is_some() || self.steps.is_some() || self.arrows.is_some()
     }
@@ -279,7 +288,14 @@ impl<'a, Message: 'a> Stop<'a, Message> {
 
 impl<'a, Message: Clone + 'a> From<Stop<'a, Message>> for Element<'a, Message> {
     fn from(stop: Stop<'a, Message>) -> Self {
-        Element::new(stop)
+        // every kit press lifts on hover and shrinks when pressed (`HOVER`, `PRESS`)
+        // (not a slider or a colour square, which the arrows move, nor a disabled control)
+        let reacts = stop.press.is_some() && stop.steps.is_none() && stop.arrows.is_none();
+        let look = stop.look;
+        match reacts {
+            true => super::anim::Reactive::new(Element::new(stop), look).into(),
+            false => Element::new(stop),
+        }
     }
 }
 
@@ -388,6 +404,11 @@ impl<Message: Clone> Widget<Message, T, R> for Stop<'_, Message> {
         );
         let state = tree.state.downcast_mut::<State>();
         state.on_mouse(event, shell);
+        if let (true, Event::Window(iced::window::Event::RedrawRequested(_))) =
+            (state.focused, event)
+        {
+            super::anim::ring::frame(layout.bounds(), self.radius, shell);
+        }
         if !state.focused || shell.is_event_captured() {
             return;
         }
@@ -804,6 +825,33 @@ impl<Message> Widget<Message, T, R> for Scope<'_, Message> {
 
 #[cfg(test)]
 mod tests {
+    /// AC-ML-3: a live kit press answers the pointer (a `Reactive` around the stop: lift on hover,
+    /// shrink on press); a disabled one and a control the arrows move (a slider) do not.
+    #[test]
+    fn ac_ml_3_a_live_press_is_reactive_and_a_slider_or_disabled_one_is_not() {
+        use iced::advanced::widget::tree::Tag;
+        let stop_tag = Tag::of::<super::State>();
+        let make = |press: Option<M>, steps: bool| -> Element<'static, M> {
+            let b = iced::widget::button(text("x"));
+            let s = super::press(b, 4.0, press);
+            match steps {
+                true => s.steps(|_| None).into(),
+                false => s.into(),
+            }
+        };
+        assert_ne!(
+            make(Some(M::A), false).as_widget().tag(),
+            stop_tag,
+            "wrapped"
+        );
+        assert_eq!(make(None, false).as_widget().tag(), stop_tag, "disabled");
+        assert_eq!(
+            make(Some(M::A), true).as_widget().tag(),
+            stop_tag,
+            "a slider"
+        );
+    }
+
     use iced::keyboard::key::Named;
     use iced::widget::{column, text};
     use iced::{Element, Event, Rectangle, Size, Vector};

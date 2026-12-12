@@ -355,6 +355,9 @@ pub fn open_op<T>(id: &'static str) -> impl widget::Operation<T> {
 #[derive(Default)]
 struct State {
     open: bool,
+    /// When the menu opened and the time of the last frame (the menu grows and fades in: `MENU`).
+    opened: Option<std::time::Instant>,
+    now: std::cell::Cell<Option<std::time::Instant>>,
     focus: super::focus::State,
     /// Opened by the keyboard: the menu focuses its choice once laid out.
     keyed: bool,
@@ -472,6 +475,11 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
     ) {
         let state = tree.state.downcast_mut::<State>();
         state.focus.on_mouse(event, shell);
+        if let (true, Event::Window(iced::window::Event::RedrawRequested(_))) =
+            (state.focus.focused(), event)
+        {
+            super::anim::ring::frame(layout.bounds(), radius::TRACK, shell);
+        }
         if state.focus.focused() && !shell.is_event_captured() {
             use super::focus::{Key, Step};
             let sent = match super::focus::key(event, self.rtl, false) {
@@ -541,10 +549,15 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
         } = tree;
         let state = state.downcast_mut::<State>();
         if !state.open {
+            state.opened = None;
             return None;
         }
+        let opened = *state.opened.get_or_insert_with(std::time::Instant::now);
         let opener = layout.bounds() + translation;
         Some(overlay::Element::new(Box::new(Menu {
+            opened,
+            now: &state.now,
+            rtl: self.rtl,
             keyed: std::mem::take(&mut state.keyed).then_some(self.at.unwrap_or(0)),
             open: &mut state.open,
             tree: &mut children[1],
@@ -558,6 +571,10 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
 
 /// The open menu, over everything.
 struct Menu<'a, 'b, Message> {
+    /// When it opened, and where the last frame's time is kept (what `draw` reads).
+    opened: std::time::Instant,
+    now: &'b std::cell::Cell<Option<std::time::Instant>>,
+    rtl: bool,
     /// Opened by the keyboard: focus this choice once laid out (not a combo:
     /// its search field takes the focus).
     keyed: Option<usize>,
@@ -611,8 +628,40 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for Menu<'_
         layout: Layout<'_>,
         cursor: mouse::Cursor,
     ) {
+        use iced::advanced::Renderer as _;
         let bounds = layout.bounds();
-        (self.menu.as_widget()).draw(self.tree, renderer, theme, style, layout, cursor, &bounds);
+        let draw = |r: &mut iced::Renderer| {
+            (self.menu.as_widget()).draw(self.tree, r, theme, style, layout, cursor, &bounds)
+        };
+        // the menu grows from the corner nearest its opener and fades in (`MENU`; none on the CPU renderer)
+        let shown = super::motion::Shown::opening(super::motion::WIDGET, self.opened);
+        let at = self.now.get().unwrap_or(self.opened);
+        let (scale, _, dy) = shown.pose(at, super::motion::MENU_ENTER);
+        super::fade::note_renderer(renderer);
+        if super::fade::cpu() || (scale == 1.0 && dy == 0.0 && shown.alpha(at) >= 1.0) {
+            return draw(renderer);
+        }
+        let above = bounds.y < self.opener.y;
+        let from = Point::new(
+            if self.rtl {
+                bounds.x + bounds.width
+            } else {
+                bounds.x
+            },
+            if above {
+                bounds.y + bounds.height
+            } else {
+                bounds.y
+            },
+        );
+        super::fade::scoped(shown.alpha(at), || {
+            renderer.with_transformation(
+                iced::Transformation::translate(from.x, from.y + dy)
+                    * iced::Transformation::scale(scale)
+                    * iced::Transformation::translate(-from.x, -from.y),
+                draw,
+            )
+        });
     }
 
     fn operate(
@@ -634,6 +683,13 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for Menu<'_
         shell: &mut Shell<'_, Message>,
     ) {
         let inside = cursor.is_over(layout.bounds());
+        if let Event::Window(iced::window::Event::RedrawRequested(now)) = event {
+            self.now.set(Some(*now));
+            let shown = super::motion::Shown::opening(super::motion::WIDGET, self.opened);
+            if !super::fade::cpu() && shown.moving(*now) {
+                shell.request_redraw_at(*now + super::motion::FRAME);
+            }
+        }
         match event {
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: keyboard::Key::Named(Named::Escape),
@@ -972,6 +1028,137 @@ mod tests {
             &[opener, Point::new(60.0, 60.0 + 30.0 * 2.0 + 15.0)],
         );
         assert_eq!(picked, ["Japanese"]);
+    }
+
+    /// AC-ML-6 (MENU): an opened drop-down's menu grows and fades in: it asks for a frame on the
+    /// 16 ms beat while it does, and for none once it has settled (idle costs nothing).
+    #[test]
+    fn ac_ml_6_the_menu_asks_for_frames_only_while_it_opens() {
+        use iced::advanced::clipboard;
+        use iced::{Event, mouse::Button, mouse::Event as Mouse, window};
+        use iced_runtime::user_interface::{Cache, State as Ui, UserInterface};
+        use std::time::{Duration, Instant};
+        let size = Size::new(400.0, 400.0);
+        let view = || -> iced::Element<'static, &'static str> {
+            iced::widget::container(super::dropdown(&LANGS[..], Some("English"), "", |l| l))
+                .padding(20)
+                .into()
+        };
+        let mut r = shot::renderer();
+        let mut cache = Cache::default();
+        let mut send = |e: Event, at: Point, cache: Cache| -> (Cache, window::RedrawRequest) {
+            crate::fade::set_cpu(false);
+            crate::motion::set_reduced(false);
+            let mut ui = UserInterface::build(view(), size, cache, &mut r);
+            let (state, _) = ui.update(
+                &[e],
+                mouse::Cursor::Available(at),
+                &mut r,
+                &mut clipboard::Null,
+                &mut Vec::new(),
+            );
+            let ask = match state {
+                Ui::Updated { redraw_request, .. } => redraw_request,
+                _ => window::RedrawRequest::Wait,
+            };
+            (ui.into_cache(), ask)
+        };
+        let at = Point::new(60.0, 36.0);
+        for e in [
+            Event::Mouse(Mouse::CursorMoved { position: at }),
+            Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+            Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+        ] {
+            cache = send(e, at, cache).0;
+        }
+        // (the first frame lays the overlay out; it is asked for the beat after)
+        let t = Instant::now();
+        let (c, first) = send(Event::Window(window::Event::RedrawRequested(t)), at, cache);
+        cache = c;
+        let (c, frame) = send(
+            Event::Window(window::Event::RedrawRequested(
+                t + Duration::from_millis(30),
+            )),
+            at,
+            cache,
+        );
+        cache = c;
+        let beat = t + Duration::from_millis(30) + crate::motion::FRAME;
+        assert!(
+            frame == window::RedrawRequest::At(beat)
+                || first == window::RedrawRequest::At(t + crate::motion::FRAME),
+            "opening: {first:?} {frame:?}"
+        );
+        let (_, done) = send(
+            Event::Window(window::Event::RedrawRequested(t + Duration::from_secs(3))),
+            at,
+            cache,
+        );
+        assert_eq!(done, window::RedrawRequest::Wait, "settled: no frame asked");
+    }
+
+    /// AC-ML-8 (MENU): under reduced motion the menu is there at once: no frame is ever asked.
+    #[test]
+    fn ac_ml_8_the_menu_asks_for_no_frames_when_motion_is_reduced() {
+        use iced::advanced::clipboard;
+        use iced::{Event, mouse::Button, mouse::Event as Mouse, window};
+        use iced_runtime::user_interface::{Cache, State as Ui, UserInterface};
+        use std::time::{Duration, Instant};
+        let size = Size::new(400.0, 400.0);
+        let view = || -> iced::Element<'static, &'static str> {
+            iced::widget::container(super::dropdown(&LANGS[..], Some("English"), "", |l| l))
+                .padding(20)
+                .into()
+        };
+        let mut r = shot::renderer();
+        let mut cache = Cache::default();
+        let mut send = |e: Event, at: Point, cache: Cache| -> (Cache, window::RedrawRequest) {
+            crate::fade::set_cpu(false);
+            crate::motion::set_reduced(true);
+            let mut ui = UserInterface::build(view(), size, cache, &mut r);
+            let (state, _) = ui.update(
+                &[e],
+                mouse::Cursor::Available(at),
+                &mut r,
+                &mut clipboard::Null,
+                &mut Vec::new(),
+            );
+            let ask = match state {
+                Ui::Updated { redraw_request, .. } => redraw_request,
+                _ => window::RedrawRequest::Wait,
+            };
+            (ui.into_cache(), ask)
+        };
+        let at = Point::new(60.0, 36.0);
+        for e in [
+            Event::Mouse(Mouse::CursorMoved { position: at }),
+            Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+            Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+        ] {
+            cache = send(e, at, cache).0;
+        }
+        // (the first frame lays the overlay out; it is asked for the beat after)
+        let t = Instant::now();
+        let (c, first) = send(Event::Window(window::Event::RedrawRequested(t)), at, cache);
+        cache = c;
+        let (c, frame) = send(
+            Event::Window(window::Event::RedrawRequested(
+                t + Duration::from_millis(30),
+            )),
+            at,
+            cache,
+        );
+        cache = c;
+        for ask in [&first, &frame] {
+            assert_eq!(*ask, window::RedrawRequest::Wait, "reduced: no frame");
+        }
+        let (_, done) = send(
+            Event::Window(window::Event::RedrawRequested(t + Duration::from_secs(3))),
+            at,
+            cache,
+        );
+        assert_eq!(done, window::RedrawRequest::Wait, "settled: no frame asked");
+        crate::motion::set_reduced(false);
     }
 
     /// F8 (#213): the labelled menu opener starts at the start edge (right in Arabic) with a

@@ -43,6 +43,10 @@ pub enum Group {
 impl Group {
     pub const ALL: [Group; 4] = [Group::Library, Group::Smart, Group::Media, Group::Organise];
 
+    pub fn index(self) -> usize {
+        Group::ALL.iter().position(|g| *g == self).unwrap_or(0)
+    }
+
     pub fn id(self) -> &'static str {
         match self {
             Group::Library => "library",
@@ -149,8 +153,8 @@ pub enum Message {
     FocusedBefore(Id),
     /// A frame was drawn (`--measure-startup` only).
     Frame,
-    /// A frame of the fades' clock (only while one moves).
-    Motion(Instant),
+    /// A frame of the one shared clock (only while any animation moves).
+    Tick(Instant),
     /// The window's whole scale factor (`window::scale_factor`: the OS's times the interface
     /// size's), at start: the OS's is worked out from it.
     Scale(f32),
@@ -188,6 +192,8 @@ pub enum Message {
     Picked(Vec<std::path::PathBuf>),
     /// A file dropped on the window (images to the Viewer, the rest to the player as before).
     Dropped(std::path::PathBuf),
+    /// Files are (not any more) held over the window: its drop target shows (`Appear`).
+    DropOver(bool),
     /// The right-click menus (`context.rs`).
     Ctx(context::Msg),
     /// The confirm of "Remove folder from library…" said Remove.
@@ -252,7 +258,7 @@ pub fn load(options: &Options) -> Start {
 
 /// How long the Copied note stays.
 // motion-lively: move to motion.rs
-pub const COPIED_FOR: Duration = Duration::from_millis(1500);
+pub const COPIED_FOR: Duration = lucidra_kit::motion::COPIED_FOR;
 
 pub struct State {
     /// What is remembered between runs (the source of truth for those values).
@@ -266,6 +272,8 @@ pub struct State {
     pub find: Find,
     /// The setting a search hit opened, marked until `settings_search::MARK` has passed.
     pub mark: Option<(Spot, Instant)>,
+    /// How strongly the mark shows (`CROSSFADE`: it fades in with the hit and back out).
+    pub mark_fade: lucidra_kit::motion::Shown,
     focus_before: Option<Id>,
     /// The library window (from its `Opened` event).
     window: Option<window::Id>,
@@ -308,6 +316,52 @@ pub struct State {
     pub copied_at: Option<Instant>,
     /// The floating widgets' soft fades (chrome, menus, the panel), at rest unless one moves.
     pub fades: crate::fades::Fades,
+    /// The app's clock for what is drawn: the time of the message being handled (a `Tick`'s own
+    /// instant while the frame clock runs), so a view is a pure function of the state.
+    pub now: Instant,
+    /// The page on screen and the one leaving it (`PAGE`: a slide of 24 px with a fade, forward
+    /// from the end edge, back from the start edge, mirrored in RTL).
+    pub pages: lucidra_kit::anim::Switch<Route>,
+    /// The sidebar's width (open = the card, closed = the rail) and each group's rows (`EXPAND`).
+    pub side: lucidra_kit::anim::Expand,
+    /// The frame's rim width and corner radius (`GLIDE`).
+    pub rim: lucidra_kit::anim::Glide<2>,
+    /// The indexing line in the title bar (`Appear`) and its bar's share (`Glide`).
+    pub indexing: lucidra_kit::anim::Appear<lucidra_library::Progress>,
+    pub index_share: lucidra_kit::anim::Glide<1>,
+    pub group_x: [lucidra_kit::anim::Expand; 4],
+    /// How lit each sidebar row's mark is, by `Route::ALL` (`GLIDE`: the mark leaves one row
+    /// and reaches the next).
+    pub lit_x: lucidra_kit::anim::Glide<14>,
+    /// The segmented controls' thumbs (`GLIDE`).
+    pub thumbs: crate::lively::Thumbs,
+    /// The Timeline's body: the empty state and the grid fade into each other (`CROSSFADE`).
+    pub body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
+    /// The grid's tiles gliding to their new places after the card changed width (`LIST`), and
+    /// what the grid was last laid out as (which grid, catalog, filter, layout, width).
+    pub reflow: Option<crate::reflow::Reflow>,
+    grid_seen: Option<(
+        Which,
+        u64,
+        library::Filter,
+        lucidra_core::settings::GridLayout,
+        u32,
+    )>,
+    /// The same for the Videos page.
+    pub videos_body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
+    /// The drop target over the window while files are dragged over it.
+    pub drop_over: lucidra_kit::anim::Appear<()>,
+    /// A change of theme, mode, language or interface size dips the window through the old
+    /// background and back (`CROSSFADE`): the colour and its fade, and what the look was.
+    pub veil: lucidra_kit::motion::Shown,
+    pub veil_colour: iced::Color,
+    look: Option<(usize, String, u32)>,
+    /// Settings' page on screen and the one leaving it, and the nav's page list or search results
+    /// (`Switch`: a slide with a fade, toward the page after it in the list).
+    pub settings_pages: lucidra_kit::anim::Switch<SettingsPage>,
+    pub settings_find: lucidra_kit::anim::Switch<bool>,
+    /// The last navigation was Back (the page comes from the start edge).
+    nav_back: bool,
     /// This process serves the single-instance endpoint (ADR 0015).
     serving: bool,
     /// The endpoint, to stop answering when the window closes (break B10).
@@ -326,6 +380,11 @@ impl State {
             search: String::new(),
             find: Find::default(),
             mark: None,
+            mark_fade: lucidra_kit::motion::Shown::at_rest(
+                lucidra_kit::motion::CROSSFADE_PACE,
+                false,
+                Instant::now(),
+            ),
             focus_before: None,
             window: None,
             last_bar_press: None,
@@ -345,6 +404,50 @@ impl State {
             screen: None,
             ctx: None,
             ctx_failed: None,
+            now: Instant::now(),
+            pages: lucidra_kit::anim::Switch::page(now, Instant::now()),
+            nav_back: false,
+            side: lucidra_kit::anim::Expand::new(true, Instant::now()),
+            rim: lucidra_kit::anim::Glide::new(
+                [crate::view::RIM, crate::view::WINDOW_RADIUS],
+                Instant::now(),
+            ),
+            indexing: lucidra_kit::anim::Appear::new(
+                lucidra_kit::motion::WIDGET,
+                lucidra_kit::motion::POPOVER_ENTER,
+                Instant::now(),
+            ),
+            index_share: lucidra_kit::anim::Glide::new([0.0], Instant::now()),
+            group_x: [lucidra_kit::anim::Expand::new(true, Instant::now()); 4],
+            lit_x: lucidra_kit::anim::Glide::new([0.0; 14], Instant::now()),
+            thumbs: crate::lively::Thumbs::at_rest_default(Instant::now()),
+            settings_pages: lucidra_kit::anim::Switch::slide(
+                SettingsPage::Appearance,
+                Instant::now(),
+            ),
+            settings_find: lucidra_kit::anim::Switch::slide(false, Instant::now()),
+            veil: lucidra_kit::motion::Shown::at_rest(
+                lucidra_kit::motion::CROSSFADE_PACE,
+                false,
+                Instant::now(),
+            ),
+            veil_colour: iced::Color::TRANSPARENT,
+            look: None,
+            drop_over: lucidra_kit::anim::Appear::new(
+                lucidra_kit::motion::WIDGET,
+                lucidra_kit::motion::POPOVER_ENTER,
+                Instant::now(),
+            ),
+            body: lucidra_kit::anim::Crossfade::new(
+                crate::view::library::Body::Waiting,
+                Instant::now(),
+            ),
+            reflow: None,
+            grid_seen: None,
+            videos_body: lucidra_kit::anim::Crossfade::new(
+                crate::view::library::Body::Waiting,
+                Instant::now(),
+            ),
             copied_at: None,
             serving: false,
             primary: None,
@@ -363,8 +466,14 @@ impl State {
         // interface size)
         let (w, h) = state.settings.window.size();
         let k = state.scale_factor();
+        let at = Instant::now();
         let state = State {
             window_size: Size::new(w / k, h / k),
+            side: lucidra_kit::anim::Expand::new(!state.settings.sidebar.collapsed, at),
+            rim: lucidra_kit::anim::Glide::new(state.rim_target(), at),
+            group_x: Group::ALL.map(|g| lucidra_kit::anim::Expand::new(state.group_open(g), at)),
+            lit_x: lucidra_kit::anim::Glide::new(state.lit_target(), at),
+            thumbs: crate::lively::Thumbs::at_rest(&state, at),
             ..state
         };
         state.apply();
@@ -575,13 +684,110 @@ impl State {
         }
     }
 
+    /// (rim width px, corner radius px) the window frame wants now: none while it fills the screen.
+    pub fn rim_target(&self) -> [f32; 2] {
+        match self.settings.window.maximized || self.viewer.fullscreen || self.video.fullscreen {
+            true => [0.0, 0.0],
+            false => [crate::view::RIM, crate::view::WINDOW_RADIUS],
+        }
+    }
+
+    /// Which sidebar row is lit now (1) and which not (0), by `Route::ALL`.
+    fn lit_target(&self) -> [f32; 14] {
+        let now = self.route();
+        Route::ALL.map(|r| f32::from(u8::from(r == now)))
+    }
+
+    /// How lit `route`'s sidebar mark is at the app's `now`.
+    pub fn lit(&self, route: Route) -> f32 {
+        let i = Route::ALL.iter().position(|r| *r == route).unwrap_or(0);
+        self.lit_x.get(i, self.now).clamp(0.0, 1.0)
+    }
+
+    /// A new theme, language or interface size: the window shows the old background over the new
+    /// one for a moment and it fades away (no screen copy to blend: a veil of the old colour).
+    fn follow_look(&mut self, now: Instant) {
+        let theme = self.theme();
+        let (id, pct) = (theme as *const Theme as usize, self.ui_percent());
+        let same = self.look.as_ref().is_some_and(|(i, l, p)| {
+            (*i, *p) == (id, pct) && *l == self.settings.appearance.language
+        });
+        if !same {
+            if self.look.is_some() {
+                // (a second change while the veil still shows: it goes on from the strength it has,
+                // not from full, in the colour it has: no flash)
+                let shown = self.veil.alpha(now);
+                if self.veil.moving(now) {
+                    self.veil_colour.a *= shown;
+                }
+                let pace = lucidra_kit::motion::CROSSFADE_PACE;
+                match lucidra_kit::fade::cpu() {
+                    true => self.veil = lucidra_kit::motion::Shown::at_rest(pace, false, now),
+                    false => {
+                        self.veil = lucidra_kit::motion::Shown::at_rest(pace, true, now);
+                        self.veil.close(now);
+                    }
+                }
+            }
+            self.look = Some((id, self.settings.appearance.language.clone(), pct));
+        }
+        // (the colour a change starts from is the one before it)
+        if !self.veil.moving(now) {
+            self.veil_colour = theme.c.bg;
+        }
+    }
+
+    /// Settings' page and its nav's list slide to what the state shows now (a dialog that has just
+    /// opened is simply there).
+    fn follow_settings(&mut self, before: Modal, now: Instant) {
+        use lucidra_kit::anim::Switch;
+        let Modal::Settings(page) = self.modal else {
+            return;
+        };
+        let was_open = matches!(before, Modal::Settings(_));
+        let find = self.find.open();
+        if *self.settings_pages.key() != page {
+            let at = |p: SettingsPage| SettingsPage::ALL.iter().position(|x| *x == p);
+            match was_open {
+                true => {
+                    let forward = at(page) >= at(*self.settings_pages.key());
+                    self.settings_pages.go(page, forward, now);
+                }
+                false => self.settings_pages = Switch::slide(page, now),
+            }
+        }
+        if *self.settings_find.key() != find {
+            match was_open {
+                true => {
+                    self.settings_find.go(find, find, now);
+                }
+                false => self.settings_find = Switch::slide(find, now),
+            }
+        }
+    }
+
     fn arrived(&mut self) {
+        // the page slides in from the side the navigation came from (`nav_back`: Back)
+        let forward = !std::mem::take(&mut self.nav_back);
+        self.pages.go(self.route(), forward, self.now);
+        // (only a page with a grid has tiles to bring in: no clock for the others)
+        if self.shown_grid().is_some() {
+            self.library.stagger.restart(self.now);
+        }
         self.settings.last_route = self.route().id().to_string();
         self.remember();
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        self.now = match &message {
+            Message::Tick(t)
+            | Message::Viewer(viewer::Msg::Frame(t))
+            | Message::Library(library::Msg::Frame(t))
+            | Message::Current(current::Msg::Frame(t)) => *t,
+            _ => Instant::now(),
+        };
         let grid_before = self.shown_grid();
+        let modal_before = self.modal;
         let float_before = self.float_shown().is_some();
         let panel_before = self.settings.player.panel && self.expanded();
         let fades_before = crate::fades::Targets::of(self);
@@ -612,7 +818,41 @@ impl State {
         // the floating widgets fade toward what is shown now (a frame clock only while one
         // moves)
         let fades_now = crate::fades::Targets::of(self);
-        let now = Instant::now();
+        let now = self.now;
+        // the window's rim and corners glide out and back as it is maximised or full screen
+        let rim = self.rim_target();
+        if self.rim.target() != rim {
+            self.rim.set(rim, now);
+        }
+        // (the Timeline's body fades between the empty state and the grid; from "nothing yet" it
+        // is simply there)
+        use crate::view::library::Body;
+        for (field, kind) in [
+            (&mut self.body, Body::of(&self.library)),
+            (&mut self.videos_body, Body::of_videos(&self.library)),
+        ] {
+            if *field.value() != kind {
+                match *field.value() == Body::Waiting {
+                    true => *field = lucidra_kit::anim::Crossfade::new(kind, now),
+                    false => {
+                        field.show(kind, now);
+                    }
+                }
+            }
+        }
+        self.follow_reflow(now);
+        self.follow_settings(modal_before, now);
+        self.follow_look(now);
+        let thumbs = {
+            let mut t = self.thumbs;
+            t.follow(self, now);
+            t
+        };
+        self.thumbs = thumbs;
+        let lit = self.lit_target();
+        if self.lit_x.target() != lit {
+            self.lit_x.set(lit, now);
+        }
         self.fades
             .follow(fades_before, fades_now, self.ctx.as_ref(), now);
         // a library grid that comes back (the Viewer or the Player closed, another page left)
@@ -1176,7 +1416,7 @@ impl State {
 
     /// The library grid in the window's tree (a dialog over it keeps it; the Viewer and the Player
     /// replace it).
-    fn shown_grid(&self) -> Option<Which> {
+    pub fn shown_grid(&self) -> Option<Which> {
         if self.viewer.shown || self.expanded() {
             return None;
         }
@@ -1185,6 +1425,46 @@ impl State {
             Route::Folders => self.library.folder.map(Which::Folder),
             Route::Videos if !self.library.videos.order.is_empty() => Some(Which::Videos),
             _ => None,
+        }
+    }
+
+    /// A new width of the card the Timeline's or the Videos page's grid sits in (a resize, the
+    /// sidebar toggled) makes its tiles glide from the old layout to the new one (`LIST`); a new
+    /// catalog, filter or layout is a plain change (the stagger's), and so is a grid that was not on
+    /// screen. Called after every message.
+    fn follow_reflow(&mut self, now: Instant) {
+        let which = self
+            .library_grid()
+            .filter(|w| !matches!(w, Which::Folder(_)));
+        let mode = self.settings.library.layout;
+        let seen = which.filter(|_| self.window_size.width > 0.0).map(|w| {
+            let width = crate::view::library::grid_width(self.content_width(), true).floor();
+            (
+                w,
+                self.library.generation,
+                self.library.filter,
+                mode,
+                width as u32,
+            )
+        });
+        let before = std::mem::replace(&mut self.grid_seen, seen);
+        let (Some(before), Some(seen)) = (before, seen) else {
+            self.reflow = None;
+            return;
+        };
+        if (before.0, before.1, before.2, before.3) != (seen.0, seen.1, seen.2, seen.3)
+            || before.4 == seen.4
+        {
+            return;
+        }
+        match self.reflow.as_mut().filter(|r| r.which == seen.0) {
+            Some(r) => r.retarget(seen.4 as f32),
+            None => {
+                let from = self.library.layout(seen.0, before.4 as f32, mode);
+                let r = crate::reflow::Reflow::start(seen.0, from, seen.4 as f32, now);
+                // (reduced motion and the CPU renderer: no glide, nothing to draw)
+                self.reflow = lucidra_kit::motion::Moving::moving(&r, now).then_some(r);
+            }
         }
     }
 
@@ -1243,11 +1523,34 @@ impl State {
     }
 
     /// A message for the library; what it asks of the app (open, save) is done here.
+    /// The indexing line follows the library's progress: it appears with the first scan event,
+    /// its bar glides to each new share, and the line fades out when the scan is idle.
+    pub fn sync_indexing(&mut self) {
+        let now = self.now;
+        match self.library.progress.clone() {
+            Some(p) => {
+                self.index_share.set([p.share()], now);
+                match self.indexing.on() {
+                    true => self.indexing.refresh(p),
+                    false => self.indexing.show(p, now),
+                }
+            }
+            None if self.indexing.on() => self.indexing.hide(now),
+            None => {}
+        }
+    }
+
     fn library_msg(&mut self, msg: library::Msg) -> Task<Message> {
+        let before = (self.library.filter, self.settings.library.layout);
         let (task, fx) = self.library.update(msg, &mut self.settings.library);
+        // (a filter or a layout change: the tiles enter again, one after another)
+        if before != (self.library.filter, self.settings.library.layout) {
+            self.library.stagger.restart(self.now);
+        }
         if fx.save {
             self.remember();
         }
+        self.sync_indexing();
         let task = task.map(Message::Library);
         let open = match fx.open {
             Some(library::Open::Photos(files, at)) => {
@@ -1323,6 +1626,7 @@ impl State {
             }
             Message::Back => {
                 if self.history.back() {
+                    self.nav_back = true;
                     self.arrived();
                 }
             }
@@ -1359,6 +1663,7 @@ impl State {
             }
             Message::ToggleSidebar => {
                 self.settings.sidebar.collapsed ^= true;
+                self.side.set(!self.settings.sidebar.collapsed, self.now);
                 self.remember();
             }
             Message::ToggleGroup(g) => {
@@ -1369,6 +1674,8 @@ impl State {
                     }
                     None => closed.push(g.id().to_string()),
                 }
+                let open = self.group_open(g);
+                self.group_x[g.index()].set(open, self.now);
                 self.remember();
             }
             Message::OpenSettings => {
@@ -1432,7 +1739,11 @@ impl State {
                 if let Some((_, since)) = self.mark
                     && now.duration_since(since) >= settings_search::MARK
                 {
-                    self.mark = None;
+                    // (it fades back, and goes once it has)
+                    self.fade_mark(false, now);
+                    if !self.mark_fade.moving(now) {
+                        self.mark = None;
+                    }
                 }
             }
             Message::ToggleShortcuts => match self.modal {
@@ -1701,7 +2012,16 @@ impl State {
             }
             Message::Open => return pick_media(),
             Message::Picked(paths) => return self.open_paths(paths, true, false),
+            Message::DropOver(on) => {
+                match (on, self.drop_over.on()) {
+                    (true, false) => self.drop_over.show((), self.now),
+                    (false, true) => self.drop_over.hide(self.now),
+                    _ => {}
+                }
+                return Task::none();
+            }
             Message::Dropped(path) => {
+                self.drop_over.hide(self.now);
                 // a subtitle on the Player is added (AC-VIDEO-7); a film opens it
                 if self.video.covers() && lucidra_player::video::is_subtitle(&path) {
                     self.video.add_subtitle(&path);
@@ -1730,7 +2050,37 @@ impl State {
                 tasks.push(self.player_msg(player::Msg::Dropped(path)));
                 return Task::batch(tasks);
             }
-            Message::Motion(now) => self.fades.tick(now),
+            Message::Tick(now) => {
+                // (each animation's own state steps by the one clock, only if it moves)
+                self.fades.tick(now);
+                self.pages.prune(now);
+                self.body.prune(now);
+                self.videos_body.prune(now);
+                if self
+                    .reflow
+                    .as_ref()
+                    .is_some_and(|r| !lucidra_kit::motion::Moving::moving(r, now))
+                {
+                    self.reflow = None;
+                }
+                self.drop_over.prune(now);
+                self.settings_pages.prune(now);
+                self.settings_find.prune(now);
+                self.indexing.prune(now);
+                self.library.prune_tree(now);
+                self.player.prune_art(now);
+                let mut tasks = Vec::new();
+                if self.viewer.gliding() {
+                    tasks.push(self.update(Message::Viewer(viewer::Msg::Frame(now))));
+                }
+                if self.library.fading() {
+                    tasks.push(self.update(Message::Library(library::Msg::Frame(now))));
+                }
+                if self.current.moving() {
+                    tasks.push(self.update(Message::Current(current::Msg::Frame(now))));
+                }
+                return Task::batch(tasks);
+            }
             Message::Frame => {
                 if let Some(start) = self.measure.take() {
                     println!(
@@ -1793,11 +2143,22 @@ impl State {
         }
     }
 
+    /// The mark fades in (`on`) or back out (`CROSSFADE`; at once on the CPU renderer).
+    fn fade_mark(&mut self, on: bool, now: Instant) {
+        let pace = lucidra_kit::motion::CROSSFADE_PACE;
+        match lucidra_kit::fade::cpu() {
+            true => self.mark_fade = lucidra_kit::motion::Shown::at_rest(pace, on, now),
+            false if on => self.mark_fade = lucidra_kit::motion::Shown::opening(pace, now),
+            false => self.mark_fade.close(now),
+        }
+    }
+
     /// A search hit: its page, the row marked for a moment, scrolled to it; the query stays
     /// (AC-UXF-7: only the clear button, Esc or closing the dialog wipe it).
     fn open_hit(&mut self, e: &'static Entry) -> Task<Message> {
         self.modal = Modal::Settings(e.page);
         self.mark = (e.spot != Spot::Page).then(|| (e.spot, Instant::now()));
+        self.fade_mark(self.mark.is_some(), self.now);
         iced::widget::operation::snap_to(
             SETTINGS_PAGE_ID,
             iced::widget::operation::RelativeOffset {
@@ -2198,7 +2559,7 @@ impl State {
         if cfg!(windows) {
             subs.push(Subscription::run(snap::hover));
         }
-        // (a marked setting fades back after a moment: a 250 ms beat only while one is marked)
+        // (a marked setting fades in, holds, and fades back: a 250 ms beat only while one is marked)
         if self.mark.is_some() {
             subs.push(lucidra_kit::motion::beats().map(Message::MarkTick));
         }
@@ -2224,28 +2585,10 @@ impl State {
         if self.current.drag.is_some() {
             subs.push(event::listen_with(drag_event));
         }
-        if self.fades.moving() {
-            subs.push(lucidra_kit::motion::frames().map(Message::Motion));
-        }
-        // ponytail: each animation below subscribes its own `motion::frames()`, so two that
-        // overlap rebuild the view twice a frame; share one frame clock (one subscription while
-        // any of `fades`, `viewer`, `library` moves) when that shows up in a trace.
-        // (a zoom step gliding: the frame clock only while it does, AC-MR-7)
-        if self.viewer.gliding() {
-            subs.push(
-                lucidra_kit::motion::frames().map(|t| Message::Viewer(viewer::Msg::Frame(t))),
-            );
-        }
-        // (a thumbnail fading in: the frame clock only while one does)
-        if self.library.fading() {
-            subs.push(
-                lucidra_kit::motion::frames().map(|t| Message::Library(library::Msg::Frame(t))),
-            );
-        }
-        if self.current.moving() {
-            subs.push(
-                lucidra_kit::motion::frames().map(|t| Message::Current(current::Msg::Frame(t))),
-            );
+        // (the one frame clock: every animation steps on `Message::Tick`; nothing is subscribed
+        // while none moves, so idle costs nothing, AC-ML-7)
+        if self.animating() {
+            subs.push(lucidra_kit::motion::frames().map(Message::Tick));
         }
         if self.current.needs_beat(self.song_may_hide()) {
             subs.push(
@@ -2283,6 +2626,39 @@ impl State {
             }
         }
         Subscription::batch(subs)
+    }
+
+    /// Some animation moves: the shared frame clock is wanted (and only then).
+    pub fn animating(&self) -> bool {
+        self.fades.moving()
+            || self.viewer.gliding()
+            || self.library.fading()
+            || self.library.tree_moving(self.now)
+            || self.player.art_moving(self.now)
+            || self.current.moving()
+            || lucidra_kit::motion::Moving::moving(&self.pages, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.side, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.library.stagger, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.rim, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.lit_x, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.thumbs, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.body, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.videos_body, self.now)
+            || self
+                .reflow
+                .as_ref()
+                .is_some_and(|r| lucidra_kit::motion::Moving::moving(r, self.now))
+            || lucidra_kit::motion::Moving::moving(&self.drop_over, self.now)
+            || self.veil.moving(self.now)
+            || self.mark.is_some() && self.mark_fade.moving(self.now)
+            || lucidra_kit::motion::Moving::moving(&self.settings_pages, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.settings_find, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.indexing, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.index_share, self.now)
+            || self
+                .group_x
+                .iter()
+                .any(|e| lucidra_kit::motion::Moving::moving(e, self.now))
     }
 
     /// The iced theme (iced's own widgets' defaults): light or dark as the kit theme.
@@ -2336,7 +2712,7 @@ fn pick_media() -> Task<Message> {
 
 /// Two presses on the title bar within this are a double-click (Windows' default is 500 ms;
 /// OpenCircle's 400 ms feels the same and never turns two separate drags into a maximise).
-const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+const DOUBLE_CLICK: Duration = lucidra_kit::motion::DOUBLE_CLICK;
 
 fn is_double_click(last: Option<Instant>, now: Instant) -> bool {
     last.is_some_and(|t| now.saturating_duration_since(t) <= DOUBLE_CLICK)
@@ -2594,6 +2970,8 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
         Event::Window(window::Event::Focused) => Some(Message::Focus(true)),
         Event::Window(window::Event::Unfocused) => Some(Message::Focus(false)),
         Event::Window(window::Event::FileDropped(path)) => Some(Message::Dropped(path)),
+        Event::Window(window::Event::FileHovered(_)) => Some(Message::DropOver(true)),
+        Event::Window(window::Event::FilesHoveredLeft) => Some(Message::DropOver(false)),
         _ => None,
     }
 }
@@ -3289,6 +3667,711 @@ mod tests {
         assert!(!s.current.moving(), "no frames");
         assert!(!s.current.needs_beat(s.song_may_hide()), "no beat");
         assert!(!s.video.needs_beat());
+    }
+
+    /// AC-ML-7: one shared frame clock: nothing is subscribed at rest, an animation (a dialog
+    /// opening, then a menu) turns it on, and it is off again once everything has settled.
+    #[test]
+    fn ac_ml_7_the_one_frame_clock_runs_only_while_something_moves() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        assert!(!s.animating(), "idle: no frame clock");
+        let _ = s.update(Message::ToggleShortcuts);
+        assert!(s.animating(), "a dialog is opening");
+        let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(2)));
+        assert!(!s.animating(), "settled: the clock stops");
+        let _ = s.update(Message::ToggleShortcuts);
+        assert!(s.animating(), "and it is closing");
+        let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(4)));
+        assert!(!s.animating());
+        // reduced motion: nothing ever runs
+        lucidra_kit::motion::set_reduced(true);
+        let _ = s.update(Message::ToggleShortcuts);
+        assert!(!s.animating());
+        lucidra_kit::motion::set_reduced(false);
+        let _ = s.subscription();
+    }
+
+    /// AC-ML-3: a navigation slides the page (`PAGE`): the page on screen and the one that left it
+    /// are both drawn for the length of the switch, then only the new one; the frame clock runs
+    /// exactly that long; Back comes from the other side; reduced motion is instant.
+    #[test]
+    fn ac_ml_3_a_navigation_slides_the_page_and_the_clock_stops_after() {
+        let words = |s: &State| lucidra_kit::testing::shot::texts(crate::view::view(s)).join("|");
+        let prep = || {
+            lucidra_kit::fade::set_cpu(false);
+            lucidra_kit::glass::assume_hardware();
+            lucidra_kit::motion::set_reduced(false);
+        };
+        prep();
+        let mut s = State::new(Settings::default());
+        let (a, b) = (Route::Albums, Route::Trash);
+        let _ = s.update(Message::Go(a));
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        assert!(!s.animating());
+        prep();
+        let before = words(&s);
+        assert!(
+            before.contains(soon(a)) && !before.contains(soon(b)),
+            "{before}"
+        );
+        prep();
+        let _ = s.update(Message::Go(b));
+        assert!(s.animating(), "the page is sliding");
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(60)));
+        prep();
+        let mid = words(&s);
+        // (the leaving page is drawn but inert: operations, so `texts`, do not see it)
+        assert!(
+            mid.contains(soon(b)),
+            "the new page is live while it slides: {mid}"
+        );
+        assert!(
+            s.pages.offset(s.now) > 0.0,
+            "forward comes from the end edge"
+        );
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(600)));
+        assert!(!s.animating(), "settled: the clock stops");
+        prep();
+        let after = words(&s);
+        assert!(
+            after.contains(soon(b)) && !after.contains(soon(a)),
+            "{after}"
+        );
+        // Back: the page comes from the start edge (the new page's offset is negative in LTR)
+        prep();
+        let _ = s.update(Message::Back);
+        assert_eq!(s.route(), a);
+        assert!(
+            s.pages.offset(s.now) < 0.0,
+            "back slides in from the start edge"
+        );
+        // reduced motion: instant
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
+        lucidra_kit::motion::set_reduced(true);
+        let _ = s.update(Message::Go(b));
+        assert!(!s.animating());
+        lucidra_kit::motion::set_reduced(false);
+    }
+
+    /// The headline of a page that is not built yet (it shows on that page only, not in the sidebar).
+    fn soon(route: Route) -> &'static str {
+        let s = crate::i18n::s();
+        match route {
+            Route::Albums => s.soon_albums,
+            _ => s.soon_trash,
+        }
+    }
+
+    /// AC-ML-3: collapsing the sidebar and closing a group move (EXPAND): the frame clock runs while
+    /// they do and stops after; reduced motion is instant.
+    #[test]
+    fn ac_ml_3_the_sidebar_and_its_groups_animate_and_the_clock_stops() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        assert!(!s.animating());
+        let _ = s.update(Message::ToggleSidebar);
+        assert!(s.animating(), "the card is turning into the rail");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
+        assert!(!s.animating());
+        let _ = s.update(Message::ToggleGroup(Group::Organise));
+        assert!(s.animating(), "a group is closing");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
+        assert!(!s.animating());
+        lucidra_kit::motion::set_reduced(true);
+        let _ = s.update(Message::ToggleSidebar);
+        let _ = s.update(Message::ToggleGroup(Group::Organise));
+        assert!(!s.animating(), "reduced motion: at once");
+        lucidra_kit::motion::set_reduced(false);
+    }
+
+    /// AC-ML-3: the indexing line appears with the first scan event (APPEAR), its bar glides to
+    /// each share (GLIDE), the line fades out after the last and the clock stops after.
+    #[test]
+    fn ac_ml_3_the_indexing_line_appears_its_bar_glides_and_it_leaves() {
+        use crate::library::{Inbox, Msg};
+        use lucidra_library::{Event, Progress};
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let p = |done| Progress {
+            root: 1,
+            of: 1,
+            done_roots: 0,
+            found: 100,
+            done,
+            walked: true,
+        };
+        let at = s.now;
+        let _ = s.update(Message::Library(Msg::In(Inbox::Event(Event::Progress(p(
+            0,
+        ))))));
+        assert!(s.indexing.on() && s.animating(), "the line is coming in");
+        let _ = s.update(Message::Tick(at + Duration::from_secs(2)));
+        assert!(!s.animating(), "at rest: no clock");
+        let _ = s.update(Message::Library(Msg::In(Inbox::Event(Event::Progress(p(
+            50,
+        ))))));
+        let t = s.now;
+        let mid = s.index_share.get(0, t + Duration::from_millis(60));
+        assert!(mid > 0.0 && mid < 0.55, "the bar glides: {mid}");
+        assert!(s.animating());
+        let _ = s.update(Message::Tick(t + Duration::from_secs(2)));
+        assert!((s.index_share.get(0, s.now) - 0.5).abs() < 0.01);
+        let _ = s.update(Message::Library(Msg::In(Inbox::Event(Event::Idle))));
+        assert!(!s.indexing.on());
+        assert!(s.indexing.visible(s.now), "it fades out as a copy");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
+        assert!(!s.indexing.visible(s.now) && !s.animating());
+    }
+
+    /// AC-ML-3 (GLIDE): the sidebar's open mark is handed from the row the page leaves to the row it
+    /// reaches (both partly lit on the way) and the clock stops after.
+    #[test]
+    fn ac_ml_3_the_open_rows_mark_glides_to_the_next_row() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        assert_eq!((s.lit(Route::Timeline), s.lit(Route::Folders)), (1.0, 0.0));
+        let _ = s.update(Message::Go(Route::Folders));
+        assert!(s.animating());
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(60)));
+        let (from, to) = (s.lit(Route::Timeline), s.lit(Route::Folders));
+        assert!(
+            from > 0.0 && from < 1.0 && to > 0.0 && to < 1.0,
+            "{from} {to}"
+        );
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert_eq!((s.lit(Route::Timeline), s.lit(Route::Folders)), (0.0, 1.0));
+        assert!(!s.animating());
+    }
+
+    /// AC-ML-4 (GLIDE): a segmented control's thumb glides from the old option to the new one
+    /// (the Timeline's layout switch, Settings' skip interval) and the clock stops after.
+    #[test]
+    fn ac_ml_4_a_segmented_thumb_glides_and_the_clock_stops() {
+        use crate::lively::Pick;
+        use lucidra_core::settings::GridLayout;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        let next = match s.settings.library.layout {
+            GridLayout::Justified => GridLayout::Square,
+            _ => GridLayout::Justified,
+        };
+        let _ = s.update(Message::Library(library::Msg::Layout(next)));
+        assert!(s.animating());
+        let t = s.thumbs.get(Pick::Layout);
+        assert_eq!((t.from(), t.to()), (0, 1));
+        let mid = t.progress(s.now + Duration::from_millis(70));
+        assert!(mid > 0.05 && mid < 0.95, "{mid}");
+        // a setting changed on the Settings page glides the same way
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        let _ = s.update(Message::Player(crate::player::Msg::Skip(10)));
+        assert!(
+            s.animating() && s.thumbs.get(Pick::Skip).to() == 1,
+            "{:?}",
+            s.settings.player.skip()
+        );
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+    }
+
+    /// AC-ML-4 (GLIDE): the Timeline's filter chips share one thumb that glides from the old chip
+    /// to the new one, and the frame clock stops after.
+    #[test]
+    fn ac_ml_4_the_filter_chip_thumb_glides_and_the_clock_stops() {
+        use crate::lively::Pick;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        let _ = s.update(Message::Library(library::Msg::Filter(
+            library::Filter::Videos,
+        )));
+        assert!(s.animating());
+        let t = s.thumbs.get(Pick::Filter);
+        assert_eq!((t.from(), t.to()), (0, 2));
+        let mid = t.progress(s.now + Duration::from_millis(70));
+        assert!(mid > 0.05 && mid < 0.95, "{mid}");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+    }
+
+    /// AC-ML-4 (GLIDE): a jump to a date glides the scroll offset (the frame clock runs while it
+    /// does and stops after), and a scroll that is not the glide's own (the wheel) lets it go.
+    #[test]
+    fn ac_ml_4_a_jump_to_a_date_glides_the_scroll_and_the_wheel_lets_it_go() {
+        use library::{Msg, Which};
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Library(Msg::Scrolled(
+            Which::Timeline,
+            100.0,
+            700.0,
+            900.0,
+        )));
+        let _ = s.update(Message::Library(Msg::Jump(2100.0)));
+        assert!(s.animating() && s.library.fading());
+        let t = s.now;
+        let mid = s.library.jump_at(t + Duration::from_millis(80)).unwrap();
+        assert!(mid > 100.0 && mid < 2100.0, "{mid}");
+        // a frame scrolls to the glide's place, and the wheel in the middle lets it go
+        let _ = s.update(Message::Tick(t + Duration::from_millis(80)));
+        let _ = s.update(Message::Library(Msg::Scrolled(
+            Which::Timeline,
+            20.0,
+            700.0,
+            900.0,
+        )));
+        assert!(s.library.jump_at(s.now).is_none(), "the wheel took it");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        // an undisturbed jump runs to its end and stops the clock
+        let _ = s.update(Message::Library(Msg::Jump(3000.0)));
+        assert!(s.animating());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(s.library.jump_at(s.now).is_none() && !s.animating());
+    }
+
+    /// AC-ML-4 (EXPAND): a folder in the Folders tree opens by height: its subfolders' rows grow
+    /// and the row below the folder moves with them (between its closed and open places), and the
+    /// clock stops after.
+    #[test]
+    fn ac_ml_4_a_folder_opens_by_height_and_the_rows_below_follow() {
+        use lucidra_library::{Catalog, Dir, Item, Kind, db::Root};
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let dir = |parent: Option<u32>, name: &str, children: Vec<u32>, items: Vec<u32>| Dir {
+            root: 0,
+            parent,
+            name: std::ffi::OsString::from(name),
+            children,
+            total: items.len() as u32,
+            items,
+            bytes: 0,
+        };
+        let mut cat = Catalog {
+            roots: vec![Root {
+                id: 1,
+                path: std::path::PathBuf::from("/pics"),
+                added_at: 0,
+                last_scan_at: Some(0),
+            }],
+            root_dirs: vec![0],
+            dirs: vec![
+                dir(None, "", vec![1, 3], vec![]),
+                dir(Some(0), "alpha", vec![2], vec![]),
+                dir(Some(1), "beta", vec![], vec![]),
+                dir(Some(0), "gamma", vec![], vec![0]),
+            ],
+            ..Catalog::default()
+        };
+        cat.items.push(Item {
+            id: [1; 32],
+            kind: Kind::Image,
+            dir: 3,
+            name: std::ffi::OsString::from("a.jpg").into_boxed_os_str(),
+            size: 1,
+            width: 100,
+            height: 100,
+            date: 20_400 * 86_400,
+            duration_ms: 0,
+        });
+        cat.timeline.push(0);
+        let mut s = State::new(Settings::default());
+        s.library.show(cat);
+        let _ = s.update(Message::Go(Route::Folders));
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let y_of = |s: &mut State, word: &str, at: Instant| -> Option<f32> {
+            let kept = std::mem::replace(&mut s.now, at);
+            lucidra_kit::fade::set_cpu(false);
+            let size = iced::Size::new(1280.0, 800.0);
+            let y = lucidra_kit::testing::shot::texts_at(crate::view::view(s), size)
+                .iter()
+                .find(|(_, t)| t == word)
+                .map(|(b, _)| b.y);
+            s.now = kept;
+            y
+        };
+        let at = s.now;
+        let closed = y_of(&mut s, "gamma", at).expect("gamma");
+        assert!(
+            y_of(&mut s, "beta", at).is_none(),
+            "closed: no subfolder row"
+        );
+        let _ = s.update(Message::Library(library::Msg::Toggle(1)));
+        assert!(s.animating());
+        let t = s.now;
+        let mid = y_of(&mut s, "gamma", t + Duration::from_millis(70)).unwrap();
+        let _ = s.update(Message::Tick(t + Duration::from_secs(5)));
+        assert!(!s.animating());
+        let at = s.now;
+        let open = y_of(&mut s, "gamma", at).unwrap();
+        assert!(open > closed + 25.0, "{closed} {open}");
+        assert!(
+            mid > closed + 1.0 && mid < open + 1.0,
+            "{closed} {mid} {open}"
+        );
+        assert!(y_of(&mut s, "beta", at).is_some(), "open: its subfolder");
+    }
+
+    /// AC-ML-4 (CROSSFADE): the Timeline's empty state and its grid fade into each other when the
+    /// library gets its first folder (and from "nothing yet" the body is simply there); the clock
+    /// stops after.
+    #[test]
+    fn ac_ml_4_the_empty_state_and_the_grid_crossfade() {
+        use crate::view::library::Body;
+        use lucidra_library::{Catalog, Dir, db::Root};
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        assert_eq!(*s.body.value(), Body::Empty);
+        assert!(!s.animating(), "from nothing yet it is simply there");
+        s.library.show(Catalog {
+            roots: vec![Root {
+                id: 1,
+                path: std::path::PathBuf::from("/pics"),
+                added_at: 0,
+                last_scan_at: Some(0),
+            }],
+            root_dirs: vec![0],
+            dirs: vec![Dir {
+                root: 0,
+                parent: None,
+                name: std::ffi::OsString::new(),
+                children: vec![],
+                items: vec![],
+                total: 0,
+                bytes: 0,
+            }],
+            ..Catalog::default()
+        });
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        assert_eq!(*s.body.value(), Body::Grid);
+        assert!(
+            s.animating(),
+            "the empty state is fading out under the grid"
+        );
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+    }
+
+    /// AC-ML-4 (CROSSFADE): the Videos page's empty state and its grid fade into each other when
+    /// the first video arrives; the clock stops after.
+    #[test]
+    fn ac_ml_4_the_videos_page_crossfades_from_empty_to_grid() {
+        use crate::view::library::Body;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        s.library.show(library::tests::catalog(2));
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        assert_eq!(*s.videos_body.value(), Body::Empty);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        s.library.show(library::tests::catalog(4));
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        assert_eq!(*s.videos_body.value(), Body::Grid);
+        assert!(
+            s.animating(),
+            "the empty state is fading out under the grid"
+        );
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+    }
+
+    /// AC-ML-4 (LIST): toggling the sidebar (or resizing the window) changes the grid's width and
+    /// its tiles glide from the old layout to the new one; the glide ends on the new layout and the
+    /// clock stops; a filter change is not a reflow; reduced motion makes none.
+    #[test]
+    fn ac_ml_4_the_grid_reflows_by_gliding_and_the_clock_stops() {
+        use crate::library::{Filter, Msg, Which};
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        s.window_size = Size::new(1440.0, 860.0);
+        s.library.show(library::tests::catalog(300));
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(
+            s.reflow.is_none() && !s.animating(),
+            "a first layout is not a reflow"
+        );
+        let mode = s.settings.library.layout;
+        let from = crate::view::library::grid_width(s.content_width(), true).floor();
+        let before = s.library.layout(Which::Timeline, from, mode);
+        let _ = s.update(Message::ToggleSidebar);
+        let to = crate::view::library::grid_width(s.content_width(), true).floor();
+        assert!(
+            to > from + 100.0,
+            "the collapsed sidebar frees room: {from} -> {to}"
+        );
+        let r = s.reflow.clone().expect("the grid reflows");
+        assert_eq!(r.to_w(), to);
+        assert!(s.animating());
+        let after = s.library.layout(Which::Timeline, to, mode);
+        // a tile that moved is between its two places mid-glide, and at the new one after
+        let k = (0..300u32)
+            .find(|&k| before.place(k).map(|p| p.1) != after.place(k).map(|p| p.1))
+            .expect("some tile changes row");
+        let (a, b) = (before.place(k).unwrap(), after.place(k).unwrap());
+        let mid = r
+            .tile(&after, k, s.now + Duration::from_millis(60))
+            .unwrap();
+        assert!(
+            (mid.1 - a.1) * (mid.1 - b.1) < 0.0 || (mid.0 - a.0) * (mid.0 - b.0) < 0.0,
+            "{a:?} {mid:?} {b:?}"
+        );
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(s.reflow.is_none() && !s.animating());
+        // a filter change is not a reflow
+        let _ = s.update(Message::Library(Msg::Filter(Filter::Photos)));
+        assert!(s.reflow.is_none());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        // reduced motion: the grid just jumps
+        lucidra_kit::motion::set_reduced(true);
+        let mut s = State::new(Settings::default());
+        s.window_size = Size::new(1440.0, 860.0);
+        s.library.show(library::tests::catalog(300));
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let _ = s.update(Message::ToggleSidebar);
+        assert!(s.reflow.is_none(), "reflow");
+        assert!(!s.animating(), "animating");
+        lucidra_kit::motion::set_reduced(false);
+    }
+
+    /// AC-ML-4 (APPEAR): files held over the window show its drop target (it fades in), leaving or
+    /// dropping hides it (it fades out as a copy), and the clock stops after each.
+    #[test]
+    fn ac_ml_4_the_drop_target_appears_while_files_are_held_over() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        assert!(!s.drop_over.visible(s.now) && !s.animating());
+        let _ = s.update(Message::DropOver(true));
+        assert!(s.drop_over.on() && s.animating());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
+        assert!(
+            s.drop_over.visible(s.now) && !s.animating(),
+            "shown at rest"
+        );
+        let _ = s.update(Message::DropOver(false));
+        assert!(!s.drop_over.on() && s.animating(), "it fades out");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
+        assert!(!s.drop_over.visible(s.now) && !s.animating());
+        // a drop hides it too
+        let _ = s.update(Message::DropOver(true));
+        let _ = s.update(Message::Dropped("/p/photo.jpg".into()));
+        assert!(!s.drop_over.on());
+    }
+
+    /// AC-ML-6 (SWITCH): Settings' pages slide into each other (toward the page after it in the
+    /// list), the dialog just opened is simply there, and the clock stops after.
+    #[test]
+    fn ac_ml_6_settings_pages_slide_and_the_clock_stops() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating(), "an opened dialog is simply there");
+        let _ = s.update(Message::SettingsPage(SettingsPage::Player));
+        let at = s.now;
+        assert!(
+            lucidra_kit::motion::Moving::moving(&s.settings_pages, s.now),
+            "the page slides"
+        );
+        assert_eq!(*s.settings_pages.key(), SettingsPage::Player);
+        let off = s.settings_pages.offset(at + Duration::from_millis(60));
+        assert!(off != 0.0, "{off}");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        // closing and opening again does not slide from the page it was left on
+        let _ = s.update(Message::CloseModal);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!lucidra_kit::motion::Moving::moving(
+            &s.settings_pages,
+            s.now
+        ));
+    }
+
+    /// AC-ML-6 (CROSSFADE): a search hit's mark fades in with the hit, holds, fades back out after
+    /// `MARK` and is gone once it has; the clock stops after.
+    #[test]
+    fn ac_ml_6_the_search_hit_mark_fades_in_and_back() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::SettingsSearch("density".into()));
+        let _ = s.update(Message::SettingsSearchGo);
+        assert_eq!(s.mark.map(|m| m.0), Some(Spot::Density));
+        let t = s.now;
+        let a = |at| s.mark_fade.alpha(at);
+        assert!(a(t) < 0.3, "starts clear: {}", a(t));
+        let mid = a(t + Duration::from_millis(100));
+        assert!(mid > 0.05 && mid < 1.0, "fading in: {mid}");
+        assert!(
+            (a(t + Duration::from_millis(900)) - 1.0).abs() < 0.01,
+            "held"
+        );
+        // at MARK it starts to fade out and the mark stays until it has
+        let start = t + settings_search::MARK + Duration::from_millis(50);
+        let _ = s.update(Message::MarkTick(start));
+        assert!(s.mark.is_some(), "still there while it fades");
+        let mid = s.mark_fade.alpha(start + Duration::from_millis(100));
+        assert!(mid > 0.0 && mid < 1.0, "fading out: {mid}");
+        let _ = s.update(Message::MarkTick(start + Duration::from_secs(1)));
+        assert_eq!(s.mark, None);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+    }
+
+    /// AC-ML-6 (CROSSFADE): changing the theme, the language or the interface size starts a veil of
+    /// the old background that fades away; nothing changed, no veil; the clock stops after.
+    #[test]
+    fn ac_ml_6_a_new_theme_language_or_size_fades_through_the_old_background() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        assert!(s.veil.alpha(s.now) == 0.0 && !s.animating());
+        let old = s.theme().c.bg;
+        s.settings.appearance.mode = lucidra_core::settings::ThemeMode::Light;
+        s.settings.appearance.light_theme = "daylight".into();
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(1)));
+        assert!(s.veil.alpha(s.now) > 0.5, "starts as the old background");
+        assert_eq!(s.veil_colour, old);
+        let mid = s.veil.alpha(s.now + Duration::from_millis(100));
+        assert!(mid > 0.0 && mid < 1.0, "{mid}");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(3)));
+        assert!(s.veil.alpha(s.now) == 0.0 && !s.animating());
+        // another language
+        s.settings.appearance.language = "ar".into();
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(1)));
+        assert!(s.veil.alpha(s.now) > 0.5);
+    }
+
+    /// Break B6: a second change while the veil still fades starts from the strength the veil has
+    /// then, not from full (a flash in the stale colour).
+    #[test]
+    fn ac_ml_6_a_second_change_mid_veil_does_not_flash() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        s.settings.appearance.mode = lucidra_core::settings::ThemeMode::Light;
+        s.settings.appearance.light_theme = "daylight".into();
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(1)));
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(120)));
+        let strength = |s: &State| s.veil.alpha(s.now) * s.veil_colour.a;
+        let before = strength(&s);
+        assert!(before > 0.0 && before < 0.9, "mid-fade: {before}");
+        s.settings.appearance.language = "ar".into();
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(1)));
+        assert!(
+            strength(&s) <= before + 0.05,
+            "{} after {before}",
+            strength(&s)
+        );
+    }
+
+    /// AC-ML-3: maximising glides the window's rim and corner radius to nothing, restoring glides
+    /// them back, and the frame clock stops after.
+    #[test]
+    fn ac_ml_3_maximise_glides_the_rim_and_the_radius() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        assert_eq!(
+            s.rim.target(),
+            [crate::view::RIM, crate::view::WINDOW_RADIUS]
+        );
+        let _ = s.update(Message::Maximized(iced::Size::new(800.0, 600.0), true));
+        assert_eq!(s.rim.target(), [0.0, 0.0]);
+        let mid = s.rim.get(1, s.now + Duration::from_millis(60));
+        assert!(
+            mid > 0.0 && mid < crate::view::WINDOW_RADIUS,
+            "radius glides: {mid}"
+        );
+        assert!(s.animating());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
+        assert!(!s.animating() && s.rim.get(1, s.now).abs() < 0.01);
+        let _ = s.update(Message::Maximized(iced::Size::new(800.0, 600.0), false));
+        assert_eq!(
+            s.rim.target(),
+            [crate::view::RIM, crate::view::WINDOW_RADIUS]
+        );
+    }
+
+    /// AC-ML-4 (STAGGER): a filter change, a layout change and arriving on a grid page restart the
+    /// tiles' entrance; the clock runs while they enter and stops after.
+    #[test]
+    fn ac_ml_4_the_grid_staggers_on_enter_filter_and_layout() {
+        use lucidra_core::settings::GridLayout;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let moving = |s: &State| lucidra_kit::motion::Moving::moving(&s.library.stagger, s.now);
+        assert!(!moving(&s) && !s.animating());
+        let _ = s.update(Message::Go(Route::Folders));
+        assert!(!moving(&s), "a page with no grid: no clock (R-low)");
+        let _ = s.update(Message::Go(Route::Timeline));
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let _ = s.update(Message::Library(library::Msg::Filter(
+            library::Filter::Videos,
+        )));
+        assert!(moving(&s), "a filter change");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!moving(&s) && !s.animating());
+        let next = match s.settings.library.layout {
+            GridLayout::Justified => GridLayout::Square,
+            _ => GridLayout::Justified,
+        };
+        let _ = s.update(Message::Library(library::Msg::Layout(next)));
+        assert!(moving(&s), "a layout change");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let _ = s.update(Message::Go(Route::Timeline));
+        assert!(moving(&s), "arriving on a page with a grid");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let _ = s.update(Message::Go(Route::Folders));
+        lucidra_kit::motion::set_reduced(true);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let _ = s.update(Message::Go(Route::Timeline));
+        assert!(!moving(&s), "reduced motion: at once");
+        lucidra_kit::motion::set_reduced(false);
     }
 
     #[test]

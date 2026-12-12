@@ -20,7 +20,7 @@ type R = iced::Renderer;
 type T = iced::Theme;
 
 /// Two presses closer than this (and `SLOP` px) are a double-click.
-const DOUBLE: Duration = Duration::from_millis(400);
+const DOUBLE: Duration = lucidra_kit::motion::DOUBLE_CLICK;
 const SLOP: f32 = 4.0;
 /// One wheel notch in pixel deltas (trackpads send pixels).
 const NOTCH_PX: f32 = 50.0;

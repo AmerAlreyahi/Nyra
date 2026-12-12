@@ -552,6 +552,8 @@ fn recently_played(s: &mut State) {
         let stage = mock::handle(Scene::Abstract, 80, 80, seed(album));
         let _ = s.update(Message::Player(Msg::Cover(key, Some((row, stage)))));
     }
+    // (the covers fade in as they arrive: the golden is the settled page)
+    let _ = s.update(Message::Tick(s.now + std::time::Duration::from_secs(2)));
 }
 
 /// AC-AUDIO-7, superseded by AC-FP-2: under another page the song is the floating pill, not a

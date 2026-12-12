@@ -75,6 +75,102 @@ pub fn inline<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     )
 }
 
+/// A chip's room on each side of its label, above and below it (`LibraryTimeline.dc.html`).
+const CHIP_PAD: f32 = 12.0;
+const CHIP_PAD_Y: f32 = 6.0;
+
+/// Space between chips.
+const CHIP_GAP: f32 = 8.0;
+
+/// A round filter chip's width: its label and `CHIP_PAD` each side.
+fn chip_width(label: &str) -> f32 {
+    let drawn = super::text::width(
+        label,
+        super::text::size(Role::CONTROL),
+        super::text::font(Role::CONTROL),
+    );
+    drawn + 2.0 * len(CHIP_PAD)
+}
+
+/// A chip's height: one line of its label (1.3, the text widget's) and `CHIP_PAD_Y` above and below.
+fn chip_height() -> f32 {
+    super::text::size(Role::CONTROL) * 1.3 + 2.0 * len(CHIP_PAD_Y)
+}
+
+/// A row of round filter chips (28 px, a divider edge) with ONE thumb (`accent_soft`) under them
+/// that glides from `from` to `chosen` as `glide` goes 0 -> 1 (`motion::GLIDE`, the caller's
+/// clock); each chip is its own focus stop and button, as before the thumb.
+pub fn filters<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
+    options: &[(T, &'a str)],
+    chosen: T,
+    from: T,
+    glide: f32,
+    on: impl Fn(T) -> Message + 'a,
+) -> Element<'a, Message> {
+    let widths: Vec<f32> = options.iter().map(|&(_, l)| chip_width(l)).collect();
+    let height = chip_height();
+    // (logical order, first at the start edge: `dir::row` mirrors it, so x counts from the start)
+    let at = |value: T| {
+        let mut x = 0.0;
+        for (&(v, _), &w) in options.iter().zip(&widths) {
+            if v == value {
+                return (x, w);
+            }
+            x += w + len(CHIP_GAP);
+        }
+        (0.0, 0.0)
+    };
+    let ((x0, w0), (x1, w1)) = (at(from), at(chosen));
+    let glide = glide.clamp(0.0, 1.1);
+    let (x, w) = (
+        super::motion::lerp(x0, x1, glide),
+        super::motion::lerp(w0, w1, glide),
+    );
+    let thumb = super::dir::row(vec![
+        Space::new().width(x).into(),
+        container(Space::new().width(w).height(height))
+            .style(|_| container::Style {
+                background: Some(c().accent_soft.into()),
+                border: Border::default()
+                    .rounded(radius::FULL)
+                    .width(1)
+                    .color(c().accent_soft),
+                ..container::Style::default()
+            })
+            .into(),
+    ])
+    .width(widths.iter().map(|w| w + len(CHIP_GAP)).sum::<f32>() - len(CHIP_GAP));
+    let chips = options.iter().zip(&widths).map(|(&(value, label), &w)| {
+        let active = value == chosen;
+        let b = button(container(super::text::text(Role::CONTROL, label)).center_x(Fill))
+            .width(w)
+            .height(height)
+            .padding([len(CHIP_PAD_Y), 0.0])
+            .style(move |_, status| button::Style {
+                // (the chosen chip's fill is the thumb's, so it can be elsewhere while it glides)
+                background: match (active, status) {
+                    (true, _) => None,
+                    (false, button::Status::Hovered | button::Status::Pressed) => {
+                        Some(c().hover.into())
+                    }
+                    (false, _) => None,
+                },
+                text_color: c().text,
+                border: Border::default()
+                    .rounded(radius::FULL)
+                    .width(1)
+                    .color(if active {
+                        iced::Color::TRANSPARENT
+                    } else {
+                        c().divider
+                    }),
+                ..button::Style::default()
+            });
+        Element::from(super::focus::press(b, radius::FULL, Some(on(value))))
+    });
+    stack![thumb, super::dir::row(chips).spacing(len(CHIP_GAP))].into()
+}
+
 /// `inline` whose pills each lead with an icon and end with their key as a keycap, also in
 /// a tooltip (`marks[i]` = (icon, key) for `options[i]`, "Video · V"): a switch driven by
 /// the keyboard too (the capture widget's Picture | Video | Audio).
@@ -196,8 +292,12 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
         (0.0, 0.0)
     };
     let ((x0, w0), (x1, w1)) = (at(from), at(chosen));
-    let glide = glide.clamp(0.0, 1.0);
-    let (x, w) = (x0 + (x1 - x0) * glide, w0 + (w1 - w0) * glide);
+    // (a spring may carry the thumb a little past its place: up to 1.1)
+    let glide = glide.clamp(0.0, 1.1);
+    let (x, w) = (
+        super::motion::lerp(x0, x1, glide),
+        super::motion::lerp(w0, w1, glide),
+    );
     let thumb = row![
         Space::new().width(x),
         container(Space::new().width(w).height(len(PILL))).style(|_| container::Style {
@@ -479,5 +579,23 @@ mod tests {
             assert!(drawn > 0.0, "{label}");
             assert!(super::pill_width(label) >= drawn + 24.0, "{label}: {drawn}");
         }
+    }
+
+    /// AC-ML-4 (GLIDE): the filter chips' one thumb is drawn at the old chip at 0, at the new one at
+    /// 1 and between them in the middle; at rest the chosen chip looks the same either way.
+    #[test]
+    fn ac_ml_4_the_filter_chip_thumb_moves_between_chips() {
+        use crate::testing::shot;
+        let opts = [(0, "All media"), (1, "Photos"), (2, "Videos")];
+        let at = |from: i32, chosen: i32, k: f32| {
+            let v: iced::Element<'_, ()> = super::filters(&opts, chosen, from, k, |_| ());
+            shot::render(v, 300, 40)
+        };
+        let (start, mid, end) = (at(0, 2, 0.0), at(0, 2, 0.5), at(0, 2, 1.0));
+        assert_ne!(start, mid);
+        assert_ne!(mid, end);
+        assert_ne!(start, end);
+        // (arrived: the same picture as a row that never moved)
+        assert_eq!(end, at(2, 2, 1.0));
     }
 }

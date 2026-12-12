@@ -348,7 +348,17 @@ pub struct Library {
     pub thumbs: Thumbs,
     /// Thumbnails fading in (`motion::THUMB_IN`, AC-MR-6): when each arrived, and the last frame's
     /// time. Empty at rest: the frame clock is wanted only while it is not.
-    fresh: HashMap<Id, Instant>,
+    fresh: HashMap<Id, lucidra_kit::motion::Shown>,
+    /// The grid's tiles enter one after another on a screen enter, a filter or a layout change.
+    pub stagger: lucidra_kit::anim::Stagger,
+    /// A jump to a date (the year rail) glides the scroll offset (`GLIDE`) while this is set.
+    jump: Option<Jump>,
+    /// A folder's subfolders open and close by height (`EXPAND`): the folders that have been toggled.
+    pub tree_x: HashMap<u32, lucidra_kit::anim::Expand>,
+    /// The grid last scrolled (where a jump starts from).
+    // ponytail: one offset for the Timeline and the Videos page (a page sliding out can report
+    // after the new one); key it by grid when `Msg::Jump` carries which grid the rail is on.
+    last_scrolled: Option<(Which, f32)>,
     fade_now: Instant,
     pending: HashMap<Id, Ticket>,
     pool: Option<Pool>,
@@ -392,6 +402,10 @@ impl Default for Library {
             open_dirs: HashSet::new(),
             thumbs: Thumbs::new(THUMB_BUDGET),
             fresh: HashMap::new(),
+            stagger: lucidra_kit::anim::Stagger::new(),
+            jump: None,
+            tree_x: HashMap::new(),
+            last_scrolled: None,
             fade_now: Instant::now(),
             pending: HashMap::new(),
             pool: None,
@@ -623,6 +637,12 @@ impl Library {
         grid
     }
 
+    /// The width of the layout cached for grid `which` (what the view last laid out).
+    pub fn laid_width(&self, which: Which) -> Option<u32> {
+        let cache = self.layouts.borrow();
+        cache.iter().find(|c| c.key.0 == which).map(|c| c.key.4)
+    }
+
     /// Whether the item's root is offline (its tile is dimmed).
     pub fn offline(&self, item: u32) -> bool {
         let Some(cat) = &self.catalog else {
@@ -664,7 +684,7 @@ impl Library {
             }
             Msg::Frame(now) => {
                 self.tick(now);
-                Task::none()
+                self.step_jump(now)
             }
             Msg::In(Inbox::CacheUsed(n)) => {
                 self.cache_used = Some(n);
@@ -672,6 +692,11 @@ impl Library {
             }
             Msg::Scrolled(which, y, h, w) => {
                 self.scroll.insert(which, (y, h, w));
+                self.last_scrolled = Some((which, y));
+                // the user took the wheel (or a key) mid-glide: the glide lets go
+                if self.jump.as_ref().is_some_and(|j| !j.near(y)) {
+                    self.jump = None;
+                }
                 Task::none()
             }
             Msg::Filter(f) => {
@@ -693,14 +718,17 @@ impl Library {
                 Task::none()
             }
             Msg::Jump(y) => {
-                // (one dated grid is on screen at a time: the other id finds no scroll area)
-                let to = |id| {
-                    iced::widget::operation::scroll_to(
-                        id,
-                        iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
-                    )
-                };
-                return (Task::batch([to(TIMELINE_ID), to(VIDEOS_ID)]), fx);
+                // the offset glides to the date; at once where nothing animates
+                use lucidra_kit::motion::Moving;
+                let now = Instant::now();
+                let from = self.last_scrolled.map_or(y, |(_, at)| at);
+                let jump = Jump::new(from, y, now);
+                if !jump.glide.moving(now) {
+                    self.jump = None;
+                    return (scroll_both(y), fx);
+                }
+                self.jump = Some(jump);
+                Task::none()
             }
             Msg::PickFolder => pick_folder(),
             Msg::Picked(Some(p)) | Msg::Add(p) => {
@@ -764,9 +792,16 @@ impl Library {
                 Task::none()
             }
             Msg::Toggle(d) => {
-                if !self.open_dirs.remove(&d) {
+                let open = !self.open_dirs.remove(&d);
+                if open {
                     self.open_dirs.insert(d);
                 }
+                let now = Instant::now();
+                let was = !open;
+                self.tree_x
+                    .entry(d)
+                    .or_insert_with(|| lucidra_kit::anim::Expand::new(was, now))
+                    .set(open, now);
                 Task::none()
             }
             Msg::In(Inbox::Found(found)) => {
@@ -908,30 +943,62 @@ impl Library {
     }
 
     /// A frame of the fade clock: the finished ones leave the list.
+    /// One frame of a jump to a date: the grid scrolled to where the glide is now (and exactly to
+    /// its end).
+    fn step_jump(&mut self, now: Instant) -> Task<Msg> {
+        use lucidra_kit::motion::Moving;
+        let Some(j) = self.jump.as_mut() else {
+            return Task::none();
+        };
+        let (y, moving) = (j.glide.get(0, now).max(0.0), j.glide.moving(now));
+        let y = if moving { y } else { j.glide.target()[0] };
+        j.sent(y);
+        if !moving {
+            self.jump = None;
+        }
+        scroll_both(y)
+    }
+
+    /// Where a jump to a date has the scroll offset at `now` (none when not jumping).
+    pub fn jump_at(&self, now: Instant) -> Option<f32> {
+        self.jump.as_ref().map(|j| j.glide.get(0, now))
+    }
+
     pub fn tick(&mut self, now: Instant) {
         self.fade_now = now;
-        self.fresh.retain(|_, start| {
-            lucidra_kit::motion::done(*start, now, lucidra_kit::motion::THUMB_IN) < 1.0
-        });
+        self.fresh.retain(|_, shown| shown.moving(now));
     }
 
     /// Goldens: every fade now began at `at` (so a frame `ms` later is the same on every run).
     #[doc(hidden)]
     pub fn retime_fades(&mut self, at: Instant) {
         self.fade_now = at;
-        self.fresh.values_mut().for_each(|start| *start = at);
+        self.fresh
+            .values_mut()
+            .for_each(|s| *s = lucidra_kit::motion::Shown::opening(lucidra_kit::motion::THUMB, at));
     }
 
     /// Some thumbnail is fading in (the frame clock is wanted).
     pub fn fading(&self) -> bool {
-        !self.fresh.is_empty()
+        !self.fresh.is_empty() || self.jump.is_some()
+    }
+
+    /// Forgets the tree folders that have finished opening or closing (`animating` scans the rest).
+    pub fn prune_tree(&mut self, now: Instant) {
+        use lucidra_kit::motion::Moving;
+        self.tree_x.retain(|_, x| x.moving(now));
+    }
+
+    /// A folder is opening or closing in the tree at `now`.
+    pub fn tree_moving(&self, now: Instant) -> bool {
+        use lucidra_kit::motion::Moving;
+        self.tree_x.values().any(|x| x.moving(now))
     }
 
     /// `id`'s thumbnail opacity (0..1, `Soft`): 1 unless it arrived a moment ago.
     pub fn thumb_alpha(&self, id: &Id) -> f32 {
-        use lucidra_kit::motion::{Curve, THUMB_IN, progress};
         match self.fresh.get(id) {
-            Some(start) => progress(*start, self.fade_now, THUMB_IN, Curve::Soft),
+            Some(shown) => shown.alpha(self.fade_now),
             None => 1.0,
         }
     }
@@ -980,7 +1047,10 @@ impl Library {
         {
             let now = Instant::now();
             self.fade_now = now;
-            self.fresh.insert(id, now);
+            self.fresh.insert(
+                id,
+                lucidra_kit::motion::Shown::opening(lucidra_kit::motion::THUMB, now),
+            );
         }
         self.thumbs.insert(id, entry.0, entry.1);
         self.written += wrote;
@@ -1242,6 +1312,51 @@ pub const VIDEOS_ID: &str = "library-videos";
 /// The Music page's song list.
 pub const SONGS_ID: &str = "library-songs";
 
+/// A jump to a date: the scroll offset's glide and the last two offsets sent (what a scroll
+/// report that is not the user's can be).
+struct Jump {
+    glide: lucidra_kit::anim::Glide<1>,
+    sent: [f32; 2],
+}
+
+impl Jump {
+    fn new(from: f32, to: f32, now: Instant) -> Jump {
+        let mut glide = lucidra_kit::anim::Glide::new([from], now);
+        glide.set([to], now);
+        Jump {
+            glide,
+            sent: [from, from],
+        }
+    }
+
+    fn sent(&mut self, y: f32) {
+        self.sent = [self.sent[1], y];
+    }
+
+    /// Is a scrolled-to `y` one of ours (between the last two offsets sent, a little over)?
+    // ponytail: a wheel step inside that band is taken for ours; a glide of a few px per frame
+    // makes the band thin, so a user's step (50 px and more) lets it go.
+    fn near(&self, y: f32) -> bool {
+        let (lo, hi) = (
+            self.sent[0].min(self.sent[1]),
+            self.sent[0].max(self.sent[1]),
+        );
+        y >= lo - 4.0 && y <= hi + 4.0
+    }
+}
+
+/// Scrolls the Timeline's and the Videos page's grid to `y` (one dated grid is on screen at a time:
+/// the other id finds no scroll area).
+fn scroll_both(y: f32) -> Task<Msg> {
+    let to = |id| {
+        iced::widget::operation::scroll_to(
+            id,
+            iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
+        )
+    };
+    Task::batch([to(TIMELINE_ID), to(VIDEOS_ID)])
+}
+
 fn to_top() -> Task<Msg> {
     iced::widget::operation::scroll_to(
         TIMELINE_ID,
@@ -1414,6 +1529,23 @@ pub(crate) mod tests {
             });
         }
         cat
+    }
+
+    /// Review (low): a folder's open / close motion is forgotten once it has finished.
+    #[test]
+    fn ac_ml_7_a_finished_tree_motion_is_pruned() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let mut l = Library::default();
+        l.show(folders(&["Amman", "Wadi Rum"]));
+        let mut s = settings::Library::default();
+        let _ = l.update(Msg::Toggle(1), &mut s);
+        let now = Instant::now();
+        assert_eq!(l.tree_x.len(), 1);
+        l.prune_tree(now);
+        assert_eq!(l.tree_x.len(), 1, "still opening");
+        l.prune_tree(now + std::time::Duration::from_secs(3));
+        assert!(l.tree_x.is_empty());
     }
 
     #[test]
@@ -1800,7 +1932,7 @@ pub(crate) mod tests {
         l.tick(t0 + Duration::from_millis(60));
         let mid = l.thumb_alpha(&id(0));
         assert!(mid > 0.2 && mid < 1.0, "{mid}");
-        l.tick(t0 + Duration::from_millis(125));
+        l.tick(t0 + Duration::from_millis(170));
         assert!(
             !l.fading() && l.thumb_alpha(&id(0)) == 1.0,
             "settled: the clock stops"

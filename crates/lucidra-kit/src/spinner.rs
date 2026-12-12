@@ -16,7 +16,7 @@ use super::themes::c;
 use super::tokens::{Role, radius, size};
 
 /// One turn of the logo (`logoSpinnerDuration`).
-pub const TURN: Duration = Duration::from_millis(1200);
+pub const TURN: Duration = super::motion::SPIN;
 
 /// The chat's thinking row's logo (`LogoSpinner(16)`).
 const THINKING: f32 = size::ICON;
@@ -27,7 +27,7 @@ const ROW_GAP: f32 = 8.0;
 
 /// How far through its turn the logo is `elapsed` after it began (linear).
 pub fn turn(elapsed: Duration) -> f32 {
-    (elapsed.as_secs_f32() / TURN.as_secs_f32()).fract()
+    super::motion::spin(elapsed)
 }
 
 /// The logo `px` square, `turn` of the way round; `still`: at rest.

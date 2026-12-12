@@ -253,6 +253,11 @@ fn indexing(s: &mut State) {
         done: 2914,
         walked: true,
     });
+    // (the line has come in and its bar has glided to its share)
+    s.sync_indexing();
+    let _ = s.update(lucidra_app::app::Message::Tick(
+        std::time::Instant::now() + std::time::Duration::from_secs(3),
+    ));
 }
 
 fn file(name: &str) -> PathBuf {
@@ -1522,7 +1527,7 @@ fn dialog_at(s: &mut State, ms: u64) {
 }
 
 /// AC-MR-1: the shortcut sheet's first frame (16 ms: nearly clear, dim and card still faint, the
-/// card a touch smaller) and its last (180 ms: exactly the plain dialog), in both themes and
+/// card a touch smaller) and its last (300 ms: exactly the plain dialog), in both themes and
 /// directions.
 #[test]
 fn ac_mr_1_dialog_first_and_last_frame() {
@@ -1534,7 +1539,7 @@ fn ac_mr_1_dialog_first_and_last_frame() {
     });
     check("motion-dialog-last", |s| {
         with_library(s);
-        dialog_at(s, 180);
+        dialog_at(s, 300);
         assert!(!s.fades.moving(), "the last frame has settled");
     });
 }
@@ -1560,7 +1565,7 @@ fn ac_mr_7_reduced_motion_dialog_first_frame_is_the_last() {
         )
         .2
     };
-    let (first, last) = (draw(0), draw(180));
+    let (first, last) = (draw(0), draw(300));
     lucidra_kit::motion::set_reduced(false);
     lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
     assert!(first == last, "reduced motion: the first frame is the last");
@@ -1602,7 +1607,7 @@ fn arriving(s: &mut State, ms: u64) {
 }
 
 /// AC-MR-6: thumbnails arriving on the Timeline: the first frame (16 ms: the plain tiles with the
-/// pictures just coming up) and the last (120 ms: the pictures).
+/// pictures just coming up) and the last (170 ms: the pictures).
 #[test]
 fn ac_mr_6_thumbnail_first_and_last_frame() {
     lucidra_kit::motion::set_reduced(false);
@@ -1611,7 +1616,7 @@ fn ac_mr_6_thumbnail_first_and_last_frame() {
         assert!(s.library.fading(), "the first frame is mid-fade");
     });
     check("motion-thumb-last", |s| {
-        arriving(s, 120);
+        arriving(s, 170);
         assert!(!s.library.fading(), "the last frame has settled");
     });
 }
@@ -1687,4 +1692,45 @@ fn review_a_closing_settings_stack_is_inert() {
     lucidra_kit::fade::set_cpu(false);
     let sent = clicks(&s);
     assert!(sent.is_empty(), "the closing stack took clicks: {sent:?}");
+}
+
+/// Runs `act` on the shown library (the clock at `t`), then draws the window `ms` into the motion
+/// it started.
+fn mid(s: &mut State, ms: u64, act: impl FnOnce(&mut State)) {
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::glass::assume_hardware();
+    lucidra_kit::motion::set_reduced(false);
+    with_library(s);
+    s.window_size = SIZE;
+    let _ = s.update(Message::Tick(
+        std::time::Instant::now() + std::time::Duration::from_secs(3),
+    ));
+    act(s);
+    let t = s.now;
+    s.now = t + std::time::Duration::from_millis(ms);
+    assert!(s.animating(), "mid-motion");
+}
+
+/// AC-ML-8: mid-motion goldens of the screens whose look moves: a page switch (the new page
+/// sliding in over the old), the sidebar collapsing with the grid's tiles gliding to their new
+/// places, and the filter chips' thumb between two chips. Their settled frames are the plain
+/// screens' goldens (checked above).
+#[test]
+fn ac_ml_8_mid_motion_page_sidebar_and_chip_thumb() {
+    check("motion-page-mid", |s| {
+        mid(s, 90, |s| {
+            let _ = s.update(Message::Go(Route::Folders));
+        })
+    });
+    check("motion-sidebar-mid", |s| {
+        mid(s, 90, |s| {
+            let _ = s.update(Message::ToggleSidebar);
+            assert!(s.reflow.is_some(), "the grid reflows");
+        })
+    });
+    check("motion-chip-mid", |s| {
+        mid(s, 80, |s| {
+            let _ = s.update(Message::Library(Msg::Filter(library::Filter::Videos)));
+        })
+    });
 }

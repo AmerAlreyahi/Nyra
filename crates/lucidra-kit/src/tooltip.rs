@@ -17,7 +17,7 @@ const EDGE: f32 = 8.0;
 // ponytail: a fixed 500 ms; the spec's 60 ms for the next neighbour needs state iced's tooltip
 // does not keep (sequential reveal) - add it with the motion system.
 // motion-lively: move to motion.rs
-pub const DELAY: std::time::Duration = std::time::Duration::from_millis(500);
+pub const DELAY: std::time::Duration = crate::motion::TOOLTIP_DELAY;
 
 /// Why a control shows a visible tooltip at all. A tooltip that only repeats
 /// what the control already says is noise, so these are the only three reasons.
@@ -51,10 +51,14 @@ pub fn hint<'a, Message: 'a>(
     #[cfg(test)]
     tests_support::record_shown(&mut content, label, why, &shown);
     let pill = iced::widget::container(super::surface::tooltip_pill(shown)).padding(EDGE);
-    iced::widget::tooltip(content, pill, side)
-        .gap(GAP - EDGE)
-        .delay(DELAY)
-        .into()
+    iced::widget::tooltip(
+        super::anim::hint::host(content),
+        super::anim::hint::pill(pill.into()),
+        side,
+    )
+    .gap(GAP - EDGE)
+    .delay(DELAY)
+    .into()
 }
 
 /// Controls everyone knows by their glyph alone (design spec §1.4, owner 2026-12-07): close ×,
@@ -106,10 +110,14 @@ pub fn cut<'a, Message: 'a>(
     full: String,
 ) -> Element<'a, Message> {
     let pill = iced::widget::container(super::surface::tooltip_pill(full)).padding(EDGE);
-    iced::widget::tooltip(content, pill, Position::Top)
-        .gap(GAP - EDGE)
-        .delay(DELAY)
-        .into()
+    iced::widget::tooltip(
+        super::anim::hint::host(content),
+        super::anim::hint::pill(pill.into()),
+        Position::Top,
+    )
+    .gap(GAP - EDGE)
+    .delay(DELAY)
+    .into()
 }
 
 /// A control's accessible name (iced has no a11y tree): what automation calls it,

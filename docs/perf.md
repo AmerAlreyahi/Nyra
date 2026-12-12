@@ -594,6 +594,43 @@ Method: `cargo test --release -p lucidra-app --test library_perf ac_mr_8 -- --ig
   elements and faded theme lookups). Not a hitch at the measured sizes (Settings `view()` 127 µs mid-fade
   vs 128 µs at rest), but not zero.
 
+### Lively motion, Part A: springs, shared clock, widgets (2026-12-12, `docs/specs/motion-lively.md`, builder; Linux, release, no GPU)
+
+Method: `cargo test --release -p lucidra-app --test motion_lively_perf -- --ignored --nocapture` (frame cost per
+animation: build the view, lay it out, record the draw, best / median of 200; the micro measurement), and
+`cargo test -p lucidra-app --test motion_lively_perf` (counting allocator). Before = base `ddb9c28`
+(same micro code run there with a throwaway test file).
+
+| What | Before (`ddb9c28`) | After | Budget |
+|---|---|---|---|
+| `Fades::tick` + `dialog_look` + `moving` of a dialog fade (8 faders), p50 / p99 of 20,000 frames | 1,523 / 1,709 ns (a 24-step bisection per fader per frame) | **71 / 197 ns** (closed-form spring; settled faders return at once) | |
+| Frame of each animation, mid-motion (best / median, ms): `Appear` 0.001, `Switch` 0.002, `Expand` 0.003, `Morph` 0.001, `Glide` 0.000, `Crossfade` 0.002, `Stagger` 0.003, `Reactive` 0.001 | n/a (these did not exist) | all <= **0.003 ms**; the whole 12-cell gallery sheet 0.066 / 0.069 ms mid-motion vs 0.058 / 0.059 at rest | <= 2 ms (AC-ML-7) |
+| Heap allocations in 1,000 frames of every motion type's maths (spring, `Shown` pose, `Glide`, `Morph`, `Expand`, `Stagger`, `Track`, dialog fader tick + look) | not measured for the new types | **0** | 0 |
+| Frame clock after everything settles | four separate subscriptions | one (`Message::Tick`), subscribed only while `State::animating()`; false after a dialog opens and closes (`ac_ml_7_the_one_frame_clock_runs_only_while_something_moves`) | idle CPU 0 % |
+
+- These are CPU costs of the view/layout/draw recording, not rasterisation or a GPU frame: the real-GPU
+  frame rate at the display's refresh needs the owner's machine (manual test in the session note).
+- `Reactive` (hover / press) needs no app state and no subscription: it asks for its next frame only while it
+  moves (`ac_ml_7_reactive_asks_for_frames_only_while_it_moves`).
+
+### Lively motion, Part B (round 3): grid reflow, filter thumb, focus ring (2026-12-12, builder; Linux, release, no GPU)
+
+`cargo test --release -p lucidra-app --test motion_lively_grid -- --ignored --nocapture`, 100,000 placeholder
+tiles, whole-window frame (build the view, lay out, record the draw), best / median of 60:
+
+| Frame | best / median (ms) | Budget |
+|---|---|---|
+| mid-stagger | 0.309 / 0.316 | <= 2 |
+| at rest | 0.303 / 0.313 | <= 2 |
+| **mid-reflow** (sidebar toggled, tiles gliding between two layouts) | **0.323 / 0.335** | <= 2 |
+| hover (event + draw) | 0.015 / 0.016 | <= 2 |
+
+- Only the tiles near the screen (a screen above and below, either layout) are built; each place is a binary
+  search plus one row's widths (`Grid::place`), so a reflow frame costs what a plain one does. The new layout
+  is built once when the width changes (the same O(n) as before, 0.25 to 0.6 ms at 100k), the old one is kept.
+- The focus ring, the search pill's edge and the tooltip rise are a few float operations per frame and ask
+  for frames only while they move.
+
 ### 2026-12-12 — Glass styles (Tinted, Liquid, Smoked; `docs/specs/glass-styles.md` AC-GS-8)
 
 Redone after the break report found the first table mismeasured (each kind has its own photo, so

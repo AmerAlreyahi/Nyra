@@ -221,7 +221,7 @@ fn checkbox<'a>(on: bool) -> Element<'a, Message> {
             .into(),
         false => Space::new().into(),
     };
-    container(inner)
+    let boxed = container(inner)
         .center(18)
         .style(move |_| container::Style {
             background: on.then(|| c().accent.into()),
@@ -230,6 +230,9 @@ fn checkbox<'a>(on: bool) -> Element<'a, Message> {
                 .width(if on { 0.0 } else { 1.5 })
                 .color(c().text_muted),
             ..container::Style::default()
-        })
+        });
+    // (a tick pops in from 0.75 and an untick lets go from 1.25: `Follow`, no state in the app)
+    lucidra_kit::anim::Follow::new(boxed, f32::from(u8::from(on)), iced::Vector::ZERO)
+        .scaling(0.25)
         .into()
 }

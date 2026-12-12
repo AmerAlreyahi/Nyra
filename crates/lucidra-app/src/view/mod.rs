@@ -126,22 +126,69 @@ pub fn view(state: &State) -> Element<'_, Message> {
         ]
         .into(),
     };
+    // The layers over the window are always there, empty and inert at rest: a layer that came and
+    // went would change the root of the widget tree and reset every widget's state (a scrolled
+    // Settings, the focus) on each theme change and file drag.
     // the open right-click menu over the app's own surfaces (over media it is drawn inside the
     // media view, on the chrome's glass)
-    let window = match context::layer(state, lucidra_kit::context_menu::Face::Flat, s) {
-        Some(menu) => stack![window, menu].into(),
-        None => window,
-    };
+    let menu = context::layer(state, lucidra_kit::context_menu::Face::Flat, s);
     // a menu's launch that failed, in words, until dismissed (no timer)
-    let window = match context::failure(state, s) {
-        Some(line) => stack![window, line].into(),
-        None => window,
-    };
-    let window = match context::copied(state, s) {
-        Some(note) => stack![window, note].into(),
-        None => window,
-    };
+    let failure = context::failure(state, s);
+    // the drop target while files are held over the window (it takes no press of its own)
+    let target = state.drop_over.view(state.now, None, |_| drop_target());
+    // a new theme, language or size: the old background over the window, fading away
+    let veil = state.veil.alpha(state.now);
+    let veil = (veil > 0.003).then(|| veil_over(state.veil_colour, veil));
+    let none = || Space::new().into();
+    let copied = context::copied(state, s);
+    let window: Element<'_, Message> = stack![
+        window,
+        menu.unwrap_or_else(none),
+        failure.unwrap_or_else(none),
+        copied.unwrap_or_else(none),
+        target.unwrap_or_else(none),
+        veil.unwrap_or_else(none),
+    ]
+    .into();
     frame(state, lucidra_kit::context_menu::root(window))
+}
+
+/// The old background colour at `alpha` over the whole window (it takes no press).
+fn veil_over<'a>(colour: iced::Color, alpha: f32) -> Element<'a, Message> {
+    let colour = iced::Color {
+        a: colour.a * alpha.clamp(0.0, 1.0),
+        ..colour
+    };
+    lucidra_kit::context_menu::inert(
+        container(Space::new().width(Fill).height(Fill))
+            .width(Fill)
+            .height(Fill)
+            .style(move |_| container::Style {
+                background: Some(colour.into()),
+                ..container::Style::default()
+            })
+            .into(),
+    )
+}
+
+/// The window's drop target: a soft accent tint under a 2 px accent ring, the window's corners.
+// ponytail: the board draws no drop target; this is the minimum (no words, so no new strings);
+// give it the board's look when the owner picks one.
+fn drop_target<'a>() -> Element<'a, Message> {
+    lucidra_kit::context_menu::inert(
+        container(Space::new().width(Fill).height(Fill))
+            .width(Fill)
+            .height(Fill)
+            .style(|_| container::Style {
+                background: Some(c().accent_soft.into()),
+                border: Border::default()
+                    .rounded(WINDOW_RADIUS)
+                    .width(2.0)
+                    .color(c().accent),
+                ..container::Style::default()
+            })
+            .into(),
+    )
 }
 
 /// `under` with the Remove confirm over it, when one is asked from Settings (or fading out).
@@ -211,7 +258,7 @@ const BAR_SIDE: f32 = 208.0;
 /// The sides while the indexing line shows (it needs ~280 px before the window buttons).
 const BAR_SIDE_INDEXING: f32 = 400.0;
 /// Windows 11 rounds a window's corners by 8 px: the rim follows them.
-const WINDOW_RADIUS: f32 = 8.0;
+pub const WINDOW_RADIUS: f32 = 8.0;
 
 /// The window's 1 px rim (not while maximised) and the resize edges over everything (macOS:
 /// the OS resizes and draws the edge).
@@ -222,19 +269,19 @@ fn frame<'a>(state: &'a State, window: Element<'a, Message>) -> Element<'a, Mess
     // (fullscreen: no rim, no resize edges, as maximised)
     let maximised =
         state.settings.window.maximized || state.viewer.fullscreen || state.video.fullscreen;
+    // (the rim and the corners glide to nothing and back: maximise, restore, full screen)
+    let [rim, round] = state.rim.all(state.now);
+    let rim = rim.max(0.0);
     let rimmed = container(window)
         .width(Fill)
         .height(Fill)
-        .padding(if maximised { 0.0 } else { RIM })
+        .padding(rim)
         .style(move |_| container::Style {
             background: Some(themes::window().into()),
-            border: match maximised {
-                true => Border::default(),
-                false => Border::default()
-                    .rounded(WINDOW_RADIUS)
-                    .width(1)
-                    .color(c().rim),
-            },
+            border: Border::default()
+                .rounded(round.max(0.0))
+                .width(rim.min(1.0))
+                .color(c().rim),
             ..container::Style::default()
         });
     header::with_edges(
@@ -421,6 +468,7 @@ fn item(route: Route, now: Route, s: &'static Strings) -> Item<'static, Message>
         label: route.title(s),
         count: None,
         active: route == now,
+        lit: None,
         quiet: route == Route::NewSmartAlbum,
         on_press: Message::Go(route),
         id: Some(route.focus_id()),
@@ -439,6 +487,11 @@ fn item(route: Route, now: Route, s: &'static Strings) -> Item<'static, Message>
 fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     use Route::*;
     let now = state.route();
+    // (the open page's mark is handed from row to row: each row's `lit` follows its glide)
+    let item = |r: Route, now: Route, s: &'static Strings| Item {
+        lit: Some(state.lit(r)),
+        ..item(r, now, s)
+    };
     let group = |g: Group, label: &'static str, routes: &[Route]| SideGroup {
         label,
         open: state.group_open(g),
@@ -450,6 +503,12 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let smart = SideGroup {
         rail: Some(Item {
             active: smart_now,
+            lit: Some(
+                [SmartAlbums, Ultrawide, FourK, NewSmartAlbum]
+                    .into_iter()
+                    .map(|r| state.lit(r))
+                    .fold(0.0, f32::max),
+            ),
             ..item(SmartAlbums, now, s)
         }),
         ..group(Group::Smart, s.g_smart, &[Ultrawide, FourK, NewSmartAlbum])
@@ -479,62 +538,79 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             .collect(),
         ..g
     };
-    sidebar::sidebar(Sidebar {
-        groups: vec![
-            counted_group(
-                group(
-                    Group::Library,
-                    s.g_library,
+    let groups = Group::ALL.map(|g| Some((state.group_x[g.index()], state.now)));
+    sidebar::sidebar_with(
+        Sidebar {
+            groups: vec![
+                counted_group(
+                    group(
+                        Group::Library,
+                        s.g_library,
+                        &[Timeline, Folders, Albums, Favorites],
+                    ),
                     &[Timeline, Folders, Albums, Favorites],
                 ),
-                &[Timeline, Folders, Albums, Favorites],
-            ),
-            smart,
-            counted_group(
-                group(Group::Media, s.g_media, &[Music, Videos]),
-                &[Music, Videos],
-            ),
-            group(
-                Group::Organise,
-                s.g_organise,
-                &[Duplicates, Wallpapers, Storage],
-            ),
-        ],
-        // (sizes come from the library's cached stats; none yet)
-        storage: Some(Meter {
-            label: s.storage_meter,
-            value: s.storage_unknown,
-            share: 0.0,
-        }),
-        trash: item(Trash, now, s),
-        settings: Item {
-            icon: Icon::Settings,
-            label: s.settings,
-            count: None,
-            active: matches!(state.modal, Modal::Settings(_)),
-            quiet: false,
-            on_press: Message::OpenSettings,
-            id: Some("nav-settings"),
-            // (flow 7 §3.11: Settings has no menu)
-            on_menu: None,
+                smart,
+                counted_group(
+                    group(Group::Media, s.g_media, &[Music, Videos]),
+                    &[Music, Videos],
+                ),
+                group(
+                    Group::Organise,
+                    s.g_organise,
+                    &[Duplicates, Wallpapers, Storage],
+                ),
+            ],
+            // (sizes come from the library's cached stats; none yet)
+            storage: Some(Meter {
+                label: s.storage_meter,
+                value: s.storage_unknown,
+                share: 0.0,
+            }),
+            trash: item(Trash, now, s),
+            settings: Item {
+                icon: Icon::Settings,
+                label: s.settings,
+                count: None,
+                active: matches!(state.modal, Modal::Settings(_)),
+                lit: None,
+                quiet: false,
+                on_press: Message::OpenSettings,
+                id: Some("nav-settings"),
+                // (flow 7 §3.11: Settings has no menu)
+                on_menu: None,
+            },
+            collapsed,
+            toggle_label: match collapsed {
+                false => s.collapse_sidebar,
+                true => s.expand_sidebar,
+            },
+            toggle_keys: "Ctrl+B",
+            on_toggle: Message::ToggleSidebar,
         },
-        collapsed,
-        toggle_label: match collapsed {
-            false => s.collapse_sidebar,
-            true => s.expand_sidebar,
-        },
-        toggle_keys: "Ctrl+B",
-        on_toggle: Message::ToggleSidebar,
-    })
+        Some((state.side, state.now)),
+        &groups,
+    )
 }
 
 /// The content card: the page's title and, until its feature lands, an honest placeholder.
 fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    let route = state.route();
+    // the page switch (`PAGE`): the page on screen and, for 280 ms, the one leaving it, which
+    // keeps its widget state (a scrolled grid slides out where it was scrolled)
+    let pages = state.pages.view(state.now, |route| page(state, s, *route));
+    // (the floating player stays where it is while the pages slide under it)
+    match current::layer(state, s) {
+        Some(layer) => stack![pages, layer].width(Fill).height(Fill).into(),
+        None => pages,
+    }
+}
+
+/// The page of `route` in its card.
+fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, Message> {
     // the Music page is Recently played until the music library arrives (owner 2026-12-12);
     // the floating player shows over it as over every page (what plays is always on screen)
     if route == Route::Music {
-        return card(state, s, music::page(state, s));
+        return card(state, route, music::page(state, s));
     }
     if route == Route::Videos {
         let page = videos::page(state, s);
@@ -542,7 +618,7 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Some(line) => column![page, line].into(),
             None => page,
         };
-        return card(state, s, page);
+        return card(state, route, page);
     }
     if matches!(route, Route::Timeline | Route::Folders) {
         let body = match route {
@@ -553,7 +629,7 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Some(line) => column![body, line].into(),
             None => body,
         };
-        return card(state, s, column![body]);
+        return card(state, route, column![body]);
     }
     // (honest copy for a page not built yet: what it will do, never "app shell" talk)
     let (headline, body) = match route.soon() {
@@ -577,20 +653,20 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         secondary: None,
         keys: &[],
     }));
-    card(state, s, column![title, empty])
+    card(state, route, column![title, empty])
 }
 
-/// The content card, and over it the floating player's layer while something is current
-/// (AC-FP-2: it replaces the docked bar).
+/// The content card of a page (the floating player's layer is over all pages, in `content`:
+/// AC-FP-2, it replaces the docked bar).
 fn card<'a>(
     state: &'a State,
-    s: &'static Strings,
+    route: Route,
     page: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     // (a page that does not scroll — an empty state, a placeholder — keeps the floating player's
     // room below it, so it never covers the page's words; grids pad their own scroll content)
     let lib = &state.library;
-    let scrolls = match state.route() {
+    let scrolls = match route {
         Route::Timeline | Route::Folders => {
             lib.catalog.as_ref().is_some_and(|c| !c.roots.is_empty())
         }
@@ -606,11 +682,7 @@ fn card<'a>(
         false => state.clearance(),
     };
     let page = column![page.into(), Space::new().height(room)];
-    let card = framed(page);
-    match current::layer(state, s) {
-        Some(layer) => stack![card, layer].width(Fill).height(Fill).into(),
-        None => card,
-    }
+    framed(page)
 }
 
 /// The content card: `widget`, as the sidebar card (polish 2026-12-07: it was the window's own
