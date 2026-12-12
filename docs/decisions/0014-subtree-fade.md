@@ -30,10 +30,13 @@ approved motion asks chrome, menus, the floating player and the floating panel t
 
 ## Decision
 
-Option 1. The app keeps one `fade::Fader` per thing (`fades::Fades`), turned after every update
+Option 1. Pictures in a scope take its alpha as their opacity (the floating player's art, the
+minimap picture and veil, the scrubber's preview); nested scopes multiply, at build and at draw
+time alike; a software wgpu adapter counts as the CPU renderer. The app keeps one `fade::Fader` per thing (`fades::Fades`), turned after every update
 toward what the state shows; a 16 ms frame clock (`motion::frames`) is subscribed **only while one
 moves**; at rest the views draw exactly as before. Reduced motion, and the CPU renderer (no frame
 to spare for a fade; also every thread that has not drawn yet: goldens and tests), make every
 fader instant. A page that opens or closes (the Viewer, the Player) brings and takes its chrome at
-once; a menu item chosen closes the menu at once; a dismissed menu fades out as a drawn-only copy
+once; a menu item chosen closes the menu at once (a menu whose rows change while open, as the
+Player's gaining Audio, does not fade again: it is keyed by its place); a dismissed menu fades out as a drawn-only copy
 (`context_menu::ghost`) while the page is live again.

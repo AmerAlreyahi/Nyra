@@ -104,3 +104,10 @@ lavapipe: rejected.
   scroll).
 - **Dialogs:** the same two calls would frost them; not switched on (their opaque card is the
   approved design) — the owner's call.
+- **Review fixes (2026-12-12):** glass is "available" (a surface may leave out its flat face)
+  only once the device is **known** to draw it (`glass::support`, set when the pipeline is made;
+  before that the glass is drawn over the flat face); a device that cannot draw it takes no
+  snapshot. A **software wgpu adapter** (`DeviceType::Cpu`: lavapipe, llvmpipe, WARP) is treated
+  like the CPU renderer: flat, no snapshot, no fades — found by a one-time adapter probe on its
+  own thread (iced exposes no adapter information). While the window is resized under an open
+  menu the card is flat; the snapshot is retaken when the size holds.

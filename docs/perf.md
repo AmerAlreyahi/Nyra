@@ -428,6 +428,18 @@ shared, read the rows as ±3 ms.
   (100–200 ms), then stops (`ac_fade_3`, `ac_fade_5`); idle stays 0. The CPU renderer and reduced
   motion: no fade at all.
 - **Goldens:** unchanged (fades at rest draw the plain path; the CPU renderer keeps the flat card).
+- **Review run (breaker, 2026-12-12, lavapipe, `design` profile):** menu open frame 59–62 ms vs
+  page 16–21 ms and glass menu at rest 28 ms, capture 12–13 ms; first open in a process 224–274 ms
+  (pipeline creation); menu fade-in frames 89, 52, 31, 38, 24, 22, 30 ms then 23 at rest; Viewer
+  chrome mid-fade 35.9 vs 36.0 ms at rest; idle 0.3 % with a menu open and still, 0 % after.
+  App CPU per menu open + Esc (20 cycles): glass + fades 782 ms, flat + fades 630 ms — which is
+  why a **software adapter** (lavapipe, llvmpipe, WARP: `DeviceType::Cpu`) now gets neither glass
+  nor fades (`glass::software_adapter`, a one-time adapter probe on its own thread, lazily).
+- **Resize under an open menu:** the card is flat while the size changes and the snapshot is
+  retaken once the size holds (it was one capture per resize frame, ~250 ms each on lavapipe).
+- **Real GPU (owner pending, `docs/manual-tests/glass-snapshot-and-fades.md`):** capture time
+  (the read-back's GPU wait on the UI thread, once per open), first glass frame, a fade frame vs
+  at rest, idle CPU with a menu open. Expected from the spike: ~1 ms capture on an iGPU at 1×.
 
 ## Visual polish (2026-12-07, branch `claude/visual-polish`)
 
