@@ -351,6 +351,8 @@ pub struct State {
     pub videos_body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
     /// The drop target over the window while files are dragged over it.
     pub drop_over: lucidra_kit::anim::Appear<()>,
+    /// The Viewer's wrap note, the Copied pill and the Player's volume indicator (`Appear`).
+    pub notes: crate::notes::Notes,
     /// A change of theme, mode, language or interface size dips the window through the old
     /// background and back (`CROSSFADE`): the colour and its fade, and what the look was.
     pub veil: lucidra_kit::motion::Shown,
@@ -418,6 +420,7 @@ impl State {
                 Instant::now(),
             ),
             index_share: lucidra_kit::anim::Glide::new([0.0], Instant::now()),
+            notes: crate::notes::Notes::new(Instant::now()),
             group_x: [lucidra_kit::anim::Expand::new(true, Instant::now()); 4],
             lit_x: lucidra_kit::anim::Glide::new([0.0; 14], Instant::now()),
             thumbs: crate::lively::Thumbs::at_rest_default(Instant::now()),
@@ -779,6 +782,25 @@ impl State {
         self.remember();
     }
 
+    /// The notes over the media turn toward what the state asks (AC-ML-5).
+    fn follow_notes(&mut self, now: Instant) {
+        let p = &self.settings.player;
+        let volume = crate::notes::Volume {
+            silent: p.muted || p.volume() == 0,
+            percent: p.volume() as u8,
+        };
+        let asked = crate::notes::Asked {
+            wrap: self
+                .viewer
+                .note
+                .filter(|_| self.viewer.shown)
+                .map(|(_, w)| w),
+            copied: self.copied_at.is_some(),
+            volume: self.video.volume_note.map(|_| volume),
+        };
+        self.notes.follow(asked, now);
+    }
+
     pub fn update(&mut self, message: Message) -> Task<Message> {
         self.now = match &message {
             Message::Tick(t)
@@ -856,6 +878,7 @@ impl State {
         }
         self.fades
             .follow(fades_before, fades_now, self.ctx.as_ref(), now);
+        self.follow_notes(now);
         // a library grid that comes back (the Viewer or the Player closed, another page left)
         // is a new scroll area: the Timeline is put back where it was (AC-LIB-12), a folder's
         // starts at its top
@@ -2056,6 +2079,7 @@ impl State {
                 self.fades.tick(now);
                 self.pages.prune(now);
                 self.viewer.prune_slide(now);
+                self.notes.prune(now);
                 self.body.prune(now);
                 self.videos_body.prune(now);
                 if self
@@ -2635,6 +2659,7 @@ impl State {
         self.fades.moving()
             || self.viewer.gliding()
             || self.viewer.sliding(self.now)
+            || lucidra_kit::motion::Moving::moving(&self.notes, self.now)
             || self.library.fading()
             || self.library.tree_moving(self.now)
             || self.player.art_moving(self.now)

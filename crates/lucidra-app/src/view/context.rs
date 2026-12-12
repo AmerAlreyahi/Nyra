@@ -170,11 +170,11 @@ fn note_bottom(state: &State) -> f32 {
     }
 }
 
-/// The "Copied" note at the window's bottom centre, for a moment (AC-UXF-7).
+/// The "Copied" note at the window's bottom centre, for a moment (AC-UXF-7); it rises in and
+/// fades out as a copy (AC-ML-5).
 pub fn copied<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
     use lucidra_kit::toast::{self, Tone};
-    state.copied_at?;
-    Some(
+    state.notes.copied.view(state.now, None, |_| {
         iced::widget::container(toast::toast(
             s.m_copied,
             Tone::Ok,
@@ -191,8 +191,8 @@ pub fn copied<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, M
                 .left(24)
                 .right(24),
         )
-        .into(),
-    )
+        .into()
+    })
 }
 
 /// A menu's launch that failed (Open with, Show in folder), in words with Dismiss, at the
