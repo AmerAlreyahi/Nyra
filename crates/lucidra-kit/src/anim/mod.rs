@@ -26,6 +26,7 @@ mod follow;
 #[cfg(any(test, feature = "testing"))]
 pub mod gallery;
 mod glide;
+pub mod glow;
 pub mod hint;
 mod reactive;
 pub mod ring;

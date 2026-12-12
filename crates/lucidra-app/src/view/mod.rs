@@ -371,6 +371,7 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         .id(SEARCH_ID)
         .on_input(Message::Search)
         .width(Fill);
+    let search = lucidra_kit::anim::glow::host(search);
     // (flow 7 §3.13: the edit menu)
     let search = lucidra_kit::context_menu::text_area(search, |at, sel, key| {
         Message::Ctx(crate::context::Msg::Open(
