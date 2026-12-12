@@ -142,8 +142,8 @@ pub enum Message {
     FocusedBefore(Id),
     /// A frame was drawn (`--measure-startup` only).
     Frame,
-    /// A frame of the fades' clock (only while one moves).
-    Motion(Instant),
+    /// A frame of the one shared clock (only while any animation moves).
+    Tick(Instant),
     /// The window's whole scale factor (`window::scale_factor`: the OS's times the interface
     /// size's), at start: the OS's is worked out from it.
     Scale(f32),
@@ -1564,7 +1564,21 @@ impl State {
                 tasks.push(self.player_msg(player::Msg::Dropped(path)));
                 return Task::batch(tasks);
             }
-            Message::Motion(now) => self.fades.tick(now),
+            Message::Tick(now) => {
+                // (each animation's own state steps by the one clock, only if it moves)
+                self.fades.tick(now);
+                let mut tasks = Vec::new();
+                if self.viewer.gliding() {
+                    tasks.push(self.update(Message::Viewer(viewer::Msg::Frame(now))));
+                }
+                if self.library.fading() {
+                    tasks.push(self.update(Message::Library(library::Msg::Frame(now))));
+                }
+                if self.current.moving() {
+                    tasks.push(self.update(Message::Current(current::Msg::Frame(now))));
+                }
+                return Task::batch(tasks);
+            }
             Message::Frame => {
                 if let Some(start) = self.measure.take() {
                     println!(
@@ -2053,28 +2067,10 @@ impl State {
         if self.current.drag.is_some() {
             subs.push(event::listen_with(drag_event));
         }
-        if self.fades.moving() {
-            subs.push(lucidra_kit::motion::frames().map(Message::Motion));
-        }
-        // ponytail: each animation below subscribes its own `motion::frames()`, so two that
-        // overlap rebuild the view twice a frame; share one frame clock (one subscription while
-        // any of `fades`, `viewer`, `library` moves) when that shows up in a trace.
-        // (a zoom step gliding: the frame clock only while it does, AC-MR-7)
-        if self.viewer.gliding() {
-            subs.push(
-                lucidra_kit::motion::frames().map(|t| Message::Viewer(viewer::Msg::Frame(t))),
-            );
-        }
-        // (a thumbnail fading in: the frame clock only while one does)
-        if self.library.fading() {
-            subs.push(
-                lucidra_kit::motion::frames().map(|t| Message::Library(library::Msg::Frame(t))),
-            );
-        }
-        if self.current.moving() {
-            subs.push(
-                lucidra_kit::motion::frames().map(|t| Message::Current(current::Msg::Frame(t))),
-            );
+        // (the one frame clock: every animation steps on `Message::Tick`; nothing is subscribed
+        // while none moves, so idle costs nothing, AC-ML-7)
+        if self.animating() {
+            subs.push(lucidra_kit::motion::frames().map(Message::Tick));
         }
         if self.current.needs_beat(self.song_may_hide()) {
             subs.push(
@@ -2109,6 +2105,14 @@ impl State {
             }
         }
         Subscription::batch(subs)
+    }
+
+    /// Some animation moves: the shared frame clock is wanted (and only then).
+    pub fn animating(&self) -> bool {
+        self.fades.moving()
+            || self.viewer.gliding()
+            || self.library.fading()
+            || self.current.moving()
     }
 
     /// The iced theme (iced's own widgets' defaults): light or dark as the kit theme.
@@ -2162,7 +2166,7 @@ fn pick_media() -> Task<Message> {
 
 /// Two presses on the title bar within this are a double-click (Windows' default is 500 ms;
 /// OpenCircle's 400 ms feels the same and never turns two separate drags into a maximise).
-const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+const DOUBLE_CLICK: Duration = lucidra_kit::motion::DOUBLE_CLICK;
 
 fn is_double_click(last: Option<Instant>, now: Instant) -> bool {
     last.is_some_and(|t| now.saturating_duration_since(t) <= DOUBLE_CLICK)

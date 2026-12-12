@@ -1521,7 +1521,7 @@ fn dialog_at(s: &mut State, ms: u64) {
 }
 
 /// AC-MR-1: the shortcut sheet's first frame (16 ms: nearly clear, dim and card still faint, the
-/// card a touch smaller) and its last (180 ms: exactly the plain dialog), in both themes and
+/// card a touch smaller) and its last (300 ms: exactly the plain dialog), in both themes and
 /// directions.
 #[test]
 fn ac_mr_1_dialog_first_and_last_frame() {
@@ -1533,7 +1533,7 @@ fn ac_mr_1_dialog_first_and_last_frame() {
     });
     check("motion-dialog-last", |s| {
         with_library(s);
-        dialog_at(s, 180);
+        dialog_at(s, 300);
         assert!(!s.fades.moving(), "the last frame has settled");
     });
 }
@@ -1559,7 +1559,7 @@ fn ac_mr_7_reduced_motion_dialog_first_frame_is_the_last() {
         )
         .2
     };
-    let (first, last) = (draw(0), draw(180));
+    let (first, last) = (draw(0), draw(300));
     lucidra_kit::motion::set_reduced(false);
     lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
     assert!(first == last, "reduced motion: the first frame is the last");
@@ -1601,7 +1601,7 @@ fn arriving(s: &mut State, ms: u64) {
 }
 
 /// AC-MR-6: thumbnails arriving on the Timeline: the first frame (16 ms: the plain tiles with the
-/// pictures just coming up) and the last (120 ms: the pictures).
+/// pictures just coming up) and the last (170 ms: the pictures).
 #[test]
 fn ac_mr_6_thumbnail_first_and_last_frame() {
     lucidra_kit::motion::set_reduced(false);
@@ -1610,7 +1610,7 @@ fn ac_mr_6_thumbnail_first_and_last_frame() {
         assert!(s.library.fading(), "the first frame is mid-fade");
     });
     check("motion-thumb-last", |s| {
-        arriving(s, 120);
+        arriving(s, 170);
         assert!(!s.library.fading(), "the last frame has settled");
     });
 }

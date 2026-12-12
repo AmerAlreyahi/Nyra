@@ -9,7 +9,7 @@
 use std::time::Instant;
 
 use iced::{Point, Rectangle, Size, Vector};
-use lucidra_kit::motion::{self, Curve};
+use lucidra_kit::motion;
 
 /// The zoom steps (+ / −, a wheel notch), as fractions.
 pub const LADDER: [f32; 25] = [
@@ -188,14 +188,15 @@ impl View {
     }
 }
 
-/// A zoom step gliding from one pose to the next (`motion::ZOOM`, `Curve::Soft`; AC-MR-4): the
-/// zoom and the pan move by the same eased fraction, so the point a step is anchored on (the
-/// pointer, the centre) stays under it all the way (the pan is linear in the zoom).
+/// A zoom step gliding from one pose to the next (`motion::ZOOM`, a spring; AC-MR-4): the zoom
+/// and the pan move by the same fraction, so the point a step is anchored on (the pointer, the
+/// centre) stays under it all the way (the pan is linear in the zoom), also while the spring is
+/// a little past its end.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Glide {
     from: Pose,
     to: Pose,
-    start: Instant,
+    k: motion::Spring,
 }
 
 impl Glide {
@@ -207,22 +208,29 @@ impl Glide {
         (!same && !motion::reduced() && !lucidra_kit::fade::cpu()).then_some(Glide {
             from,
             to,
-            start: now,
+            k: {
+                let mut k = motion::Spring::at_rest(0.0, now);
+                k.retarget(1.0, motion::Move::spring(motion::ZOOM), now);
+                k
+            },
         })
     }
 
     /// The pose at `now`.
     pub fn at(&self, now: Instant) -> Pose {
-        let k = motion::progress(self.start, now, motion::ZOOM, Curve::Soft);
+        let k = self.k.at(now);
         (
-            self.from.0 + (self.to.0 - self.from.0) * k,
-            self.from.1 + (self.to.1 - self.from.1) * k,
+            motion::lerp(self.from.0, self.to.0, k),
+            Vector::new(
+                motion::lerp(self.from.1.x, self.to.1.x, k),
+                motion::lerp(self.from.1.y, self.to.1.y, k),
+            ),
         )
     }
 
     /// Done at `now` (the frame clock stops).
     pub fn done(&self, now: Instant) -> bool {
-        motion::done(self.start, now, motion::ZOOM) >= 1.0
+        !self.k.moving(now)
     }
 }
 

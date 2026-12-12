@@ -110,8 +110,11 @@ fn look(
         (None, Some(m)) if f.visible() => (m, false),
         _ => return None,
     };
-    let grow = 1.0 - f.rest(1.0 - motion::OPEN_SCALE);
-    Some((modal, Fades::alpha(f, on), Shift::grow(grow, centre)))
+    Some((
+        modal,
+        Fades::alpha(f, on),
+        f.shift(motion::DIALOG_ENTER, centre),
+    ))
 }
 
 /// The fades in flight.
@@ -281,6 +284,15 @@ impl Fades {
         }
     }
 
+    /// How far (px, 0 once in) the submenu still is from its place, toward its parent (the view
+    /// moves it that way: left of a submenu on the right, in either direction).
+    pub fn sub_slide(&self) -> f32 {
+        self.sub
+            .shift(motion::SUBMENU_ENTER, Point::ORIGIN)
+            .offset
+            .x
+    }
+
     /// The open menu is dismissed (a press outside, Esc): it fades out from where it is.
     pub fn dismiss(&mut self, menu: Menu) {
         self.leaving = Some(menu);
@@ -351,8 +363,7 @@ impl Fades {
             (false, true) => 0.0,
             (false, false) => 1.0,
         };
-        let grow = 1.0 - self.menu.rest(1.0 - motion::OPEN_SCALE);
-        (alpha, Shift::grow(grow, anchor))
+        (alpha, self.menu.shift(motion::MENU_ENTER, anchor))
     }
 
     /// A floating widget's shift while it rises `px` px into place.
@@ -422,14 +433,14 @@ mod tests {
         f.tick(ms(90));
         let a = Fades::alpha(&f.viewer, false);
         assert!(a > 0.0 && a < 1.0, "{a}");
-        f.tick(ms(180));
-        assert!(!f.moving() && !f.viewer.visible(), "gone after 180 ms");
+        f.tick(ms(220));
+        assert!(!f.moving() && !f.viewer.visible(), "gone after 220 ms");
         assert_eq!(Fades::alpha(&f.viewer, false), 0.0);
-        // the pointer moves: back in 150 ms
+        // the pointer moves: back in 180 ms
         f.follow(off(), shown, None, ms(1000));
         f.tick(ms(1075));
         assert!(f.moving() && Fades::alpha(&f.viewer, true) < 1.0);
-        f.tick(ms(1150));
+        f.tick(ms(1180));
         assert!(!f.moving());
         assert_eq!(Fades::alpha(&f.viewer, true), 1.0);
     }
@@ -475,9 +486,9 @@ mod tests {
         f.follow(off(), off(), Some(&menu), t0);
         let (a, shift) = f.menu_look(at);
         assert!(a < 0.05 && f.moving(), "starts clear: {a}");
-        assert!(shift.scale >= motion::OPEN_SCALE && shift.scale < 1.0);
+        assert!(shift.scale >= motion::MENU_ENTER.scale && shift.scale < 1.0);
         assert_eq!(shift.origin, at, "grows from where it opened");
-        f.tick(ms(140));
+        f.tick(ms(240));
         let (a, shift) = f.menu_look(at);
         assert_eq!((a, shift.scale, f.moving()), (1.0, 1.0, false));
         // dismissed: drawn while it fades out, opacity only
@@ -487,23 +498,23 @@ mod tests {
         let (a, shift) = f.menu_look(at);
         assert!(f.leaving.is_some() && a > 0.0 && a < 1.0, "{a}");
         assert_eq!(shift.scale, 1.0, "exits do not move");
-        f.tick(ms(600));
-        assert!(f.leaving.is_none() && !f.moving(), "gone after 100 ms");
+        f.tick(ms(620));
+        assert!(f.leaving.is_none() && !f.moving(), "gone after 120 ms");
         // a choice: gone at once
         f.follow(off(), off(), Some(&menu), ms(700));
-        f.tick(ms(900));
-        f.follow(off(), off(), None, ms(900));
+        f.tick(ms(1000));
+        f.follow(off(), off(), None, ms(1000));
         assert!(f.leaving.is_none() && !f.moving() && !f.menu.visible());
         // a right-click elsewhere: the old one starts leaving, the new one replaces it
-        f.follow(off(), off(), Some(&menu), ms(1000));
-        f.tick(ms(1200));
+        f.follow(off(), off(), Some(&menu), ms(2000));
+        f.tick(ms(2300));
         f.dismiss(menu.clone());
-        f.follow(off(), off(), None, ms(1200));
+        f.follow(off(), off(), None, ms(2300));
         let other = Menu::new(Place::VideoStage, Point::new(10.0, 10.0), Vec::new(), false);
-        f.follow(off(), off(), Some(&other), ms(1210));
+        f.follow(off(), off(), Some(&other), ms(2310));
         assert!(f.leaving.is_none() && f.menu.on());
         // its rows change while it is open (the Player's menu gains Audio): no new fade
-        f.tick(ms(1400));
+        f.tick(ms(2600));
         assert!(!f.moving());
         let mut grown = other.clone();
         grown.rows.push(crate::context::Row {
@@ -511,7 +522,7 @@ mod tests {
             enabled: true,
             checked: false,
         });
-        f.follow(off(), off(), Some(&grown), ms(1410));
+        f.follow(off(), off(), Some(&grown), ms(2610));
         assert!(!f.moving(), "AC-FADE-5: no blink when its rows change");
         assert_eq!(f.menu_look(grown.at).0, 1.0);
     }
@@ -541,19 +552,23 @@ mod tests {
         f.follow(off(), with(Modal::Shortcuts), None, t0);
         let (m, a, shift) = f.dialog_look(Modal::Shortcuts, c).unwrap();
         assert!(m == Modal::Shortcuts && a < 0.05 && f.moving(), "{a}");
-        assert!(shift.scale >= motion::OPEN_SCALE && shift.scale < 1.0);
+        assert!(shift.scale >= motion::DIALOG_ENTER.scale && shift.scale < 1.0);
         assert_eq!(shift.origin, c);
+        assert!(
+            (shift.offset.y - motion::DIALOG_ENTER.dy).abs() < 0.5,
+            "rises 12 px"
+        );
         f.tick(ms(90));
         let (_, a, shift) = f.dialog_look(Modal::Shortcuts, c).unwrap();
-        assert!(a > 0.2 && a < 1.0 && shift.scale > motion::OPEN_SCALE && shift.scale < 1.0);
-        f.tick(ms(180));
+        assert!(a > 0.2 && a < 1.0 && shift.scale > motion::DIALOG_ENTER.scale);
+        f.tick(ms(300));
         let (_, a, shift) = f.dialog_look(Modal::Shortcuts, c).unwrap();
         assert_eq!(
             (a, shift.scale, f.moving()),
             (1.0, 1.0, false),
             "settled: the clock stops"
         );
-        // closes: the copy fades 130 ms, no scale
+        // closes: the copy fades 160 ms, no scale
         f.follow(with(Modal::Shortcuts), off(), None, ms(500));
         f.tick(ms(560));
         let (m, a, shift) = f.dialog_look(Modal::None, c).unwrap();
@@ -561,10 +576,10 @@ mod tests {
             m == Modal::Shortcuts && a > 0.0 && a < 1.0 && shift.scale == 1.0,
             "{a}"
         );
-        f.tick(ms(630));
+        f.tick(ms(660));
         assert!(
             f.dialog_look(Modal::None, c).is_none() && !f.moving(),
-            "gone after 130 ms"
+            "gone after 160 ms"
         );
         // another dialog replacing the open one is at once
         f.follow(off(), with(Modal::Shortcuts), None, ms(1000));
@@ -607,7 +622,7 @@ mod tests {
         );
         let mut f = Fades::new(off(), t0);
         f.follow(off(), off(), Some(&menu), t0);
-        f.tick(ms(200)); // (the menu has come in)
+        f.tick(ms(250)); // (the menu has come in)
         let sub = SubMenu {
             parent: 0,
             sub: Sub::Speed,
@@ -620,7 +635,7 @@ mod tests {
         f.tick(ms(360));
         let (_, a) = f.sub_look(menu.sub).unwrap();
         assert!(a > 0.2 && a < 1.0, "{a}");
-        f.tick(ms(420));
+        f.tick(ms(480));
         assert_eq!((f.sub_look(menu.sub).unwrap().1, f.moving()), (1.0, false));
         // the keyboard moves inside it: no new fade
         menu.sub = Some(SubMenu {
@@ -635,7 +650,7 @@ mod tests {
         f.tick(ms(640));
         let (old, a) = f.sub_look(None).unwrap();
         assert!(old.sub == Sub::Speed && a > 0.0 && a < 1.0, "{a}");
-        f.tick(ms(680));
+        f.tick(ms(700));
         assert!(f.sub_look(None).is_none() && f.leaving_sub.is_none() && !f.moving());
         // the menu closed by a choice: gone at once, no submenu fade of its own
         menu.sub = Some(sub);
@@ -725,7 +740,7 @@ mod tests {
             !f.moving() || f.menu.moving(),
             "only the new menu's own fade runs"
         );
-        f.tick(ms(900));
+        f.tick(ms(950));
         assert!(!f.moving());
         // a menu that replaces another one that had its submenu closing
         let mut third = other.clone();
@@ -768,7 +783,7 @@ mod tests {
             "the confirm fades in"
         );
         assert_eq!(f.dialog_look(confirm, c).unwrap().1, 1.0, "Settings stays");
-        f.tick(ms(180));
+        f.tick(ms(300));
         assert_eq!(f.confirm_look(confirm, c).unwrap().1, 1.0);
         // back to Settings: Settings steady, the confirm leaving over it as a closed copy
         f.follow(with(confirm), with(settings), None, ms(300));
@@ -797,7 +812,7 @@ mod tests {
         assert!(m == settings && a > 0.0 && a < 1.0, "Settings fades out");
         let (_, a, _, inert) = f.confirm_look(Modal::None, c).unwrap();
         assert!(a > 0.0 && a < 1.0 && inert);
-        f.tick(ms(130));
+        f.tick(ms(200));
         assert!(!f.moving() && f.dialog_look(Modal::None, c).is_none());
         // B4: the confirm opened while Settings still fades in: Settings goes on
         let mut f = Fades::new(off(), t0);
@@ -806,16 +821,16 @@ mod tests {
         let mid = f.dialog.alpha();
         f.follow(with(settings), with(confirm), None, ms(60));
         assert!(f.dialog.alpha() == mid && mid < 1.0 && f.dialog.moving());
-        f.tick(ms(180));
+        f.tick(ms(400));
         assert_eq!(f.dialog_look(confirm, c).unwrap().1, 1.0);
         // reopening the sheet while it fades out: no jump back to clear
         f.follow(off(), with(Modal::Shortcuts), None, ms(1000));
-        f.tick(ms(1180));
-        f.follow(with(Modal::Shortcuts), off(), None, ms(1200));
-        f.tick(ms(1230));
+        f.tick(ms(1400));
+        f.follow(with(Modal::Shortcuts), off(), None, ms(1500));
+        f.tick(ms(1530));
         let mid = f.dialog.alpha();
         assert!(mid > 0.0 && mid < 1.0);
-        f.follow(off(), with(Modal::Shortcuts), None, ms(1230));
+        f.follow(off(), with(Modal::Shortcuts), None, ms(1530));
         assert!(
             (f.dialog.alpha() - mid).abs() < 1e-6,
             "turns from where it is"

@@ -22,7 +22,7 @@ use lucidra_kit::float_player::{Press, Size};
 use lucidra_kit::motion::{self, Shown};
 
 /// The Resume toast stays this long after × (§3.1 rule 3).
-pub const TOAST_FOR: Duration = Duration::from_secs(4);
+pub const TOAST_FOR: Duration = lucidra_kit::motion::TOAST_FOR;
 /// The song stage's chrome hides after this long without the pointer moving (the Viewer's).
 pub const IDLE: Duration = crate::viewer::IDLE;
 /// A press that moves less than this (px) is a click (expand), not a drag.
@@ -208,7 +208,7 @@ impl Current {
     }
 
     /// The widget appeared (`rise`) or the panel opened (`slide`) at `now`: their entrance
-    /// starts, a fade and a 4 px move (reduced motion: none). The panel also fades out
+    /// starts, a fade and a spring move (reduced motion: none). The panel also fades out
     /// (`fades::Fades::panel`); the widget leaves at once.
     // ponytail: the floating widget leaves at once (its media is gone when it closes, so there
     // is nothing left to draw); keep a copy of its words and art to fade it out.
@@ -218,7 +218,7 @@ impl Current {
         }
         self.now = now;
         if widget {
-            self.rise = Some(Shown::opening(motion::PANEL, now));
+            self.rise = Some(Shown::opening(motion::TOAST_PACE, now));
         }
         if panel {
             self.slide = Some(Shown::opening(motion::PANEL, now));
@@ -244,14 +244,17 @@ impl Current {
 
     /// The widget's opacity while it rises in (1 at rest).
     pub fn rise_alpha(&self) -> f32 {
-        self.rise.map_or(1.0, |s| s.at(self.now))
+        self.rise.map_or(1.0, |s| s.alpha(self.now))
     }
 
     /// How far (px) the widget still sits below its place / the panel toward the end edge.
     pub fn offsets(&self) -> (f32, f32) {
-        let left =
-            |s: &Option<Shown>| s.map_or(0.0, |s| (1.0 - s.at(self.now)) * motion::PANEL_SHIFT);
-        (left(&self.rise), left(&self.slide))
+        // (the widget rises as a toast does; the panel comes in from its end edge)
+        let at = |s: &Option<Shown>, enter| s.map_or((1.0, 0.0, 0.0), |s| s.pose(self.now, enter));
+        (
+            at(&self.rise, motion::TOAST_ENTER).2,
+            at(&self.slide, motion::PANEL_ENTER).1,
+        )
     }
 
     /// A beat is needed (only then: no timer while idle).
@@ -308,10 +311,10 @@ mod tests {
         assert!(!c.needs_beat(false), "idle: no timer");
     }
 
-    /// AC-FP-11 (motion): the widget rises 4 px in 200 ms and the frames stop when it is there;
+    /// AC-FP-11 (motion): the widget rises 12 px with a spring over 280 ms and the frames stop when it is there;
     /// reduced motion is instant.
     #[test]
-    fn ac_fp_11_the_entrance_moves_four_px_and_stops() {
+    fn ac_fp_11_the_entrance_springs_twelve_px_and_stops() {
         let t0 = Instant::now();
         // (the motion clock reads the process-wide "reduce motion" switch: when this process
         // runs with it on — the OS's setting, read by another test — only the reduced half)
@@ -319,11 +322,11 @@ mod tests {
         c.enter(true, false, t0, false);
         assert!(c.moving());
         if !motion::reduced() {
-            assert_eq!(c.offsets().0, motion::PANEL_SHIFT);
+            assert_eq!(c.offsets().0, motion::TOAST_ENTER.dy);
             c.frame(t0 + Duration::from_millis(100));
-            assert!(c.offsets().0 > 0.0 && c.offsets().0 < motion::PANEL_SHIFT);
+            assert!(c.offsets().0 > 0.0 && c.offsets().0 < motion::TOAST_ENTER.dy);
         }
-        c.frame(t0 + motion::PANEL_OPEN);
+        c.frame(t0 + motion::TOAST);
         assert!(!c.moving(), "no frames once it is there");
         assert_eq!(c.offsets(), (0.0, 0.0));
         let mut c = Current::default();
