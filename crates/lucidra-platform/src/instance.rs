@@ -59,27 +59,37 @@ pub struct Endpoint {
 
 impl Endpoint {
     /// The endpoint for the library in `data` (its data folder), in the per-user folder `dir`
-    /// (Unix: the runtime folder; Windows: where the lock file goes). `None` when a socket path
-    /// would be too long for the OS (then each launch runs on its own).
+    /// (Unix: the runtime folder; Windows: where the lock file goes). Unix keeps the lock and the
+    /// socket in a folder of their own, `dir/instance` (made `0700`, its owner checked: `dir` may
+    /// be the thumbnail cache, which already exists as `0755`). An error when a socket path
+    /// would be too long for the OS (then each launch runs on its own; the caller says so).
     // ponytail: a socket path over ~100 bytes (a very long home) turns single instance off; fall
     // back to a short per-user folder under /tmp (made 0700, its owner checked) if that is seen.
-    pub fn new(dir: &Path, data: &Path) -> Option<Endpoint> {
+    pub fn new(dir: &Path, data: &Path) -> io::Result<Endpoint> {
         let key = format!("lucidra-{:016x}", fnv(data.as_os_str().as_encoded_bytes()));
         #[cfg(unix)]
         {
+            let dir = dir.join("instance");
             let socket = dir.join(format!("{key}.sock"));
             // (sun_path: 104 bytes on macOS, 108 on Linux, with its NUL)
             if socket.as_os_str().len() >= 100 {
-                return None;
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!(
+                        "the socket path is too long ({} bytes, at most 99): {}",
+                        socket.as_os_str().len(),
+                        socket.display()
+                    ),
+                ));
             }
-            Some(Endpoint {
+            Ok(Endpoint {
                 lock: dir.join(format!("{key}.lock")),
                 socket,
             })
         }
         #[cfg(windows)]
         {
-            Some(Endpoint {
+            Ok(Endpoint {
                 lock: dir.join(format!("{key}.lock")),
                 pipe: format!(r"\\.\pipe\{key}"),
             })
@@ -151,6 +161,8 @@ fn open_lock(path: &Path) -> io::Result<File> {
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
         b.create(dir)?;
+        #[cfg(unix)]
+        os::secure_dir(dir)?;
     }
     std::fs::OpenOptions::new()
         .create(true)
@@ -299,9 +311,35 @@ mod os {
     use std::io::{self, Write};
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::{UnixListener, UnixStream};
+    use std::path::Path;
     use std::time::Instant;
 
     use super::{Endpoint, File, Item, Primary};
+
+    /// The instance folder must be a real folder (not a link) of this user, and is `0700` whether
+    /// or not it existed (`DirBuilder::mode` only applies to a folder it makes).
+    pub(super) fn secure_dir(dir: &Path) -> io::Result<()> {
+        let meta = std::fs::symlink_metadata(dir)?;
+        // SAFETY: geteuid has no arguments and cannot fail.
+        owned_by(&meta, unsafe { libc::geteuid() })?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+    }
+
+    /// `meta` is a plain folder (no symlink) owned by `euid`.
+    pub(super) fn owned_by(meta: &std::fs::Metadata, euid: u32) -> io::Result<()> {
+        use std::os::unix::fs::MetadataExt;
+        let deny = |why: &str| {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                why.to_string(),
+            ))
+        };
+        match (meta.file_type().is_dir(), meta.uid() == euid) {
+            (false, _) => deny("the instance folder is not a plain folder (a link or a file)"),
+            (_, false) => deny("the instance folder belongs to another user"),
+            _ => Ok(()),
+        }
+    }
 
     pub(super) fn listen(at: &Endpoint, lock: File) -> io::Result<Primary> {
         // we hold the lock: a socket file left there is a crashed instance's (stale)
@@ -741,8 +779,58 @@ mod tests {
         };
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&at.socket), 0o600);
-        assert_eq!(mode(&d), 0o700);
+        assert_eq!(mode(at.socket.parent().unwrap()), 0o700);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn review_1_an_existing_instance_folder_is_made_0700() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = dir("existing");
+        let at = Endpoint::new(&d, Path::new("/data/e")).unwrap();
+        let folder = at.socket.parent().unwrap().to_path_buf();
+        // the cache folder case: it exists already, with the default mode (and a loose umask)
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let Claim::Primary(_p) = claim(&at, &[], Duration::from_secs(1)) else {
+            panic!("this user's own folder is fine")
+        };
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&folder), 0o700);
+        assert_eq!(mode(&at.socket), 0o600);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn review_1_a_link_or_another_users_folder_is_refused() {
+        let d = dir("link");
+        let at = Endpoint::new(&d, Path::new("/data/l")).unwrap();
+        let folder = at.socket.parent().unwrap().to_path_buf();
+        let target = d.join("elsewhere");
+        std::fs::create_dir_all(&target).unwrap();
+        std::os::unix::fs::symlink(&target, &folder).unwrap();
+        assert!(matches!(
+            claim(&at, &[], Duration::from_secs(1)),
+            Claim::Alone(e) if e.kind() == io::ErrorKind::PermissionDenied
+        ));
+        // (nothing was made inside the link's target)
+        assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
+        // the owner check, with another user's id
+        let meta = std::fs::metadata(&target).unwrap();
+        let me = std::os::unix::fs::MetadataExt::uid(&meta);
+        assert!(os::owned_by(&meta, me).is_ok());
+        assert!(os::owned_by(&meta, me.wrapping_add(1)).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn breaker_b6_a_socket_path_that_is_too_long_is_an_error_to_show() {
+        let long = dir(&"x".repeat(120));
+        let why = Endpoint::new(&long, Path::new("/data/long")).unwrap_err();
+        assert!(why.to_string().contains("too long"), "{why}");
     }
 
     /// The child side of the two-process test: a second launch (run only when the parent asks).

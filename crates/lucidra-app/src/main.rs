@@ -112,7 +112,8 @@ fn main() -> ExitCode {
             lucidra_core::paths::instance_dir(),
             lucidra_core::paths::data_dir(),
         )
-        && let Some(at) = instance::Endpoint::new(&dir, &data)
+        && let Ok(at) = instance::Endpoint::new(&dir, &data)
+            .inspect_err(|why| eprintln!("lucidra: single instance off: {why}"))
     {
         let checked = Instant::now();
         let items: Vec<instance::Item> = (paths.iter().take(instance::MAX_PATHS))

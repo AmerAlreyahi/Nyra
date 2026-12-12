@@ -2269,6 +2269,7 @@ name = "lucidra-platform"
 version = "0.0.0"
 dependencies = [
  "arboard",
+ "libc",
  "lucidra-core",
  "windows-sys 0.52.0",
 ]

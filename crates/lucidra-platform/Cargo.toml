@@ -16,6 +16,11 @@ lucidra-core = { path = "../lucidra-core" }
 # new: arboard itself (+ percent-encoding on Linux). Size: docs/specs/context-menus-1.md.
 arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 
+# The single-instance folder's owner check (`geteuid`, instance.rs): libc is already in the tree
+# (lucidra-library, lucidra-player); no new crate. MIT OR Apache-2.0.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # Win32 (console attach, monitor work areas, the snap-layout hit test, the video's sleep hold): the
 # windows-sys winit already builds (0.52, the same features plus `Win32_System_Console` and
 # `Win32_System_Power`, a few declarations; `Win32_UI_Shell` and `Win32_System_Com`
