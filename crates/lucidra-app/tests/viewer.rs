@@ -731,3 +731,48 @@ fn ac_uxf_7_the_copied_note_does_not_cover_the_toolbar() {
     }
     assert_ne!(with, without, "the note is drawn somewhere");
 }
+
+/// AC-ML-8 (goldens): the Viewer mid-motion, Daylight + Sapphire, LTR + RTL: the chrome 100 ms into
+/// hiding (faded, the bars part-way to their edges), and a photo step 100 ms in (the new photo
+/// sliding in over the old one fading out; the old is a second, darker mock photo).
+#[test]
+fn ac_ml_8_mid_motion_chrome_and_photo_slide() {
+    use iced::advanced::image::Handle;
+    use std::time::{Duration, Instant};
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::motion::set_reduced(false);
+    // (each case says "the GPU draws" again: drawing the one before noted the CPU renderer)
+    let gpu = || {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+    };
+    check("motion-chrome-mid", &ALL, |s, dir| {
+        gpu();
+        m1_shown(s, dir);
+        let t0 = Instant::now();
+        s.fades.viewer = lucidra_kit::fade::Fader::new(lucidra_kit::motion::CHROME, true, t0);
+        let _ = s.fades.viewer.set(false, t0);
+        s.fades.viewer.tick(t0 + Duration::from_millis(100));
+        s.viewer.chrome = false;
+    });
+    check("motion-slide-mid", &ALL, |s, dir| {
+        gpu();
+        m1_shown(s, dir);
+        let t0 = Instant::now();
+        let (w, h, mut px) = m1();
+        for p in px.chunks_mut(4) {
+            p[0] /= 3;
+            p[1] /= 3;
+            p[2] /= 3;
+        }
+        s.viewer.ghost = Some(lucidra_app::viewer::Ghost {
+            handle: Handle::from_rgba(w, h, px),
+            image: Size::new(4080.0, 3072.0),
+            view: View::default(),
+            turns: 0,
+        });
+        s.viewer.slide.start(true, t0);
+        s.now = t0 + Duration::from_millis(100);
+        let _ = Vector::ZERO;
+    });
+}
