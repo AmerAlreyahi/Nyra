@@ -59,6 +59,18 @@ pub struct Dir {
     pub bytes: u64,
 }
 
+/// A song's tags (the Music page's All songs; audio items only, so photos cost nothing).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Song {
+    /// Its item (an index into [`Catalog::items`]).
+    pub item: u32,
+    pub title: Option<Box<str>>,
+    pub artist: Option<Box<str>>,
+    pub album: Option<Box<str>>,
+    /// The track number (0: none).
+    pub track: u32,
+}
+
 /// Everything the views draw.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Catalog {
@@ -72,6 +84,9 @@ pub struct Catalog {
     pub images: u32,
     pub videos: u32,
     pub audio: u32,
+    /// The songs: by artist, album, track, then title (natural order, case ignored; a song
+    /// without an artist after those with one).
+    pub songs: Vec<Song>,
 }
 
 impl Catalog {
@@ -148,7 +163,7 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
     let mut facts: HashMap<Id, Facts> = HashMap::new();
     {
         let mut st =
-            conn.prepare("SELECT id, kind, width, height, taken_at, duration_ms FROM assets")?;
+            conn.prepare("SELECT id, kind, width, height, taken_at, duration_ms, title, artist, album, track_no FROM assets")?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
             let (Some(id), Some(kind)) = (
@@ -157,9 +172,29 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
             ) else {
                 continue;
             };
+            let tags = match kind {
+                Kind::Audio => {
+                    let text = |i: usize| -> rusqlite::Result<Option<Box<str>>> {
+                        Ok(r.get::<_, Option<String>>(i)?
+                            .filter(|t| !t.trim().is_empty())
+                            .map(String::into_boxed_str))
+                    };
+                    Some(Box::new(Song {
+                        item: 0,
+                        title: text(6)?,
+                        artist: text(7)?,
+                        album: text(8)?,
+                        track: r
+                            .get::<_, Option<i64>>(9)?
+                            .map_or(0, |t| t.clamp(0, 9999) as u32),
+                    }))
+                }
+                _ => None,
+            };
             facts.insert(
                 id,
                 Facts {
+                    tags,
                     kind,
                     width: r.get::<_, Option<u32>>(2)?.unwrap_or(0),
                     height: r.get::<_, Option<u32>>(3)?.unwrap_or(0),
@@ -232,6 +267,8 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
 
 /// An asset's facts the views use.
 struct Facts {
+    /// A song's tags (audio only).
+    tags: Option<Box<Song>>,
     kind: Kind,
     width: u32,
     height: u32,
@@ -271,6 +308,12 @@ fn push(
         Kind::Audio => cat.audio += 1,
     }
     let i = cat.items.len() as u32;
+    if let Some(t) = &f.tags {
+        cat.songs.push(Song {
+            item: i,
+            ..(**t).clone()
+        });
+    }
     let d = &mut cat.dirs[dir as usize];
     d.items.push(i);
     d.bytes += size;
@@ -290,6 +333,34 @@ fn finish(cat: &mut Catalog) {
         .collect();
     timeline.sort_unstable_by(newest_first);
     cat.timeline = timeline;
+    let title = |s: &Song| -> String {
+        match &s.title {
+            Some(t) => t.to_lowercase(),
+            None => items[s.item as usize].name.to_string_lossy().to_lowercase(),
+        }
+    };
+    let low = |t: &Option<Box<str>>| t.as_deref().map(str::to_lowercase);
+    // (artist, album, track, title; lower case) per song, worked out once for the sort
+    type Keyed = (Option<String>, Option<String>, u32, String, Song);
+    let mut keyed: Vec<Keyed> = cat
+        .songs
+        .drain(..)
+        .map(|s| (low(&s.artist), low(&s.album), s.track, title(&s), s))
+        .collect();
+    let nat = |a: &str, b: &str| lucidra_media::image::natural::cmp(a, b);
+    let opt = |a: &Option<String>, b: &Option<String>| match (a, b) {
+        (Some(x), Some(y)) => nat(x, y),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => std::cmp::Ordering::Equal,
+    };
+    keyed.sort_by(|a, b| {
+        opt(&a.0, &b.0)
+            .then_with(|| opt(&a.1, &b.1))
+            .then_with(|| a.2.cmp(&b.2))
+            .then_with(|| nat(&a.3, &b.3))
+    });
+    cat.songs = keyed.into_iter().map(|k| k.4).collect();
     for d in &mut cat.dirs {
         d.items.sort_unstable_by(newest_first);
     }
@@ -403,6 +474,93 @@ mod tests {
         let trail = cat.trail(cat.items[b as usize].dir);
         assert_eq!(trail.len(), 3);
         assert_eq!(cat.dirs[trail[1] as usize].total, 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn song(
+        root: i64,
+        rel: &str,
+        id: u8,
+        tags: (Option<&str>, Option<&str>, Option<&str>, u32),
+    ) -> Row {
+        let Row::Put {
+            root,
+            rel,
+            mtime,
+            mut facts,
+        } = put(root, rel, id, Kind::Audio, None)
+        else {
+            unreachable!()
+        };
+        facts.title = tags.0.map(Into::into);
+        facts.artist = tags.1.map(Into::into);
+        facts.album = tags.2.map(Into::into);
+        facts.track_no = (tags.3 > 0).then_some(tags.3);
+        Row::Put {
+            root,
+            rel,
+            mtime,
+            facts,
+        }
+    }
+
+    #[test]
+    fn ac_vm_4_songs_are_listed_by_artist_album_track_with_their_tags() {
+        let dir = std::env::temp_dir().join(format!("lucidra-cat-songs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (mut w, _) = db::open(&dir, db::BUSY).unwrap();
+        let r = w.add_root(Path::new("/music")).unwrap().unwrap();
+        w.apply(&[
+            song(
+                r.id,
+                "b/2.flac",
+                1,
+                (
+                    Some("Salt Roads"),
+                    Some("Nour Khalil"),
+                    Some("Desert Glass"),
+                    2,
+                ),
+            ),
+            song(
+                r.id,
+                "b/1.flac",
+                2,
+                (
+                    Some("Last Light"),
+                    Some("nour khalil"),
+                    Some("Desert Glass"),
+                    1,
+                ),
+            ),
+            song(
+                r.id,
+                "a/x.mp3",
+                3,
+                (Some("Jabal"), Some("Amman Session"), None, 0),
+            ),
+            song(r.id, "z/no tags.ogg", 4, (None, None, None, 0)),
+            put(r.id, "a/photo.jpg", 5, Kind::Image, Some(5)),
+        ])
+        .unwrap();
+        let cat = load(&db::open_reader(&dir).unwrap()).unwrap();
+        let order: Vec<String> = cat
+            .songs
+            .iter()
+            .map(|s| match &s.title {
+                Some(t) => t.to_string(),
+                None => cat.items[s.item as usize]
+                    .name
+                    .to_string_lossy()
+                    .into_owned(),
+            })
+            .collect();
+        assert_eq!(order, ["Jabal", "Last Light", "Salt Roads", "no tags.ogg"]);
+        assert_eq!(cat.songs.len() as u32, cat.audio);
+        let salt = &cat.songs[2];
+        assert_eq!(salt.artist.as_deref(), Some("Nour Khalil"));
+        assert_eq!(salt.album.as_deref(), Some("Desert Glass"));
+        assert_eq!(cat.items[salt.item as usize].kind, Kind::Audio);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
