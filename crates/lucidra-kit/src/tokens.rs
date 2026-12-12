@@ -425,6 +425,8 @@ pub mod widget_e {
     pub const SEGMENT_PAD_Y_SNIP: f32 = 3.0;
     pub const SEGMENT_PAD_Y_PILL: f32 = 1.0;
     pub const SEGMENT_GAP: f32 = 2.0;
+    /// The space between two segments of a tray (design: 8).
+    pub const TRAY_GAP: f32 = 8.0;
     /// The space between two floating widgets that belong together (the Snip toolbar and its options
     /// row: two separate widgets, owner 2026-11-28), logical px, scaled with the window.
     pub const WIDGET_GAP: f32 = 8.0;
@@ -537,6 +539,10 @@ pub mod media {
     pub const CHROME_FILL_LIGHT: Color = Color::from_rgba(0.973, 0.98, 0.988, 0.80);
     pub const CHROME_RIM_LIGHT: Color = Color::from_rgba(0.059, 0.09, 0.165, 0.14);
     pub const CHROME_DIVIDER_LIGHT: Color = Color::from_rgba(0.059, 0.09, 0.165, 0.16);
+    /// A tray's raised group (`chrome::tray`): a light wash on the dark glass, a dark one on the
+    /// light glass (the design's lighter pills in a darker tray; AC-UXF-9).
+    pub const CHROME_SEGMENT: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.09);
+    pub const CHROME_SEGMENT_LIGHT: Color = Color::from_rgba(0.059, 0.09, 0.165, 0.08);
 }
 
 /// The one floating widget over media (`chrome`, owner 2026-12-07: "we have to standardise"):
