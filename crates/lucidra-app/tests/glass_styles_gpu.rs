@@ -382,10 +382,9 @@ fn ac_gs_4_smoked_saturates_the_frosted_backdrop() {
 }
 
 #[test]
-fn ac_gs_5_6_7_edge_rim_and_fallback() {
+fn ac_uxf_9_no_rim_and_ac_gs_7_fallback() {
     gpu_test(|r| {
-        // --- AC-GS-5: the outer edge's dark hairline is present along the toolbar's bottom and
-        // right ends (it read a wrong texel and was missing there); AC-GS-7: Reduce transparency
+        // --- AC-GS-7: Reduce transparency
         // draws the same flat card in every style
         let (flat_w, flat) = {
             let mut s = viewer(Scene::Mountains, false, false, GlassStyle::Tinted);
@@ -405,50 +404,29 @@ fn ac_gs_5_6_7_edge_rim_and_fallback() {
         };
         let s = viewer(Scene::Mountains, false, false, GlassStyle::Tinted);
         let (w, _, glassy) = draw_state(r, &s, 1.0);
-        // the toolbar: centred, 44 px tall, ending EDGE above the window's bottom. Scan down the
-        // centre column for the last row where glass differs from flat: the glass's bottom edge.
+        // AC-UXF-9 (owner 2026-12-12: "I don't want the outer borders"): the floating chrome has
+        // no rim at all: no dark outer hairline, no lit rim, and a kept flat rim adds nothing.
+        // The toolbar: centred, ending EDGE above the window's bottom. Scan down the centre
+        // column for the last row where glass differs from flat: the glass's bottom edge.
         let cx = w / 2;
         let rows = || (800..899u32).rev();
         let bottom = rows()
             .find(|&y| luma(px_at(&glassy, w, cx, y)) != luma(px_at(&flat, flat_w, cx, y)))
             .expect("the toolbar differs from the flat frame");
-        // the hairline is the last row that differs from the flat frame, and it is darker than the
-        // bare photo a few px further out (without it the last row is the glass's lit edge)
         let outside =
             luma(px_at(&flat, flat_w, cx, bottom + 3)) - luma(px_at(&glassy, w, cx, bottom));
         assert!(
-            outside >= 3.0,
-            "AC-GS-5: the dark outer hairline under the toolbar's bottom edge ({outside:.1})"
+            outside < 3.0,
+            "AC-UXF-9: no dark outer hairline under the toolbar's bottom edge ({outside:.1})"
         );
-        let my = bottom - 22;
-        let right = (900..1100u32)
-            .rev()
-            .find(|&x| luma(px_at(&glassy, w, x, my)) != luma(px_at(&flat, flat_w, x, my)))
-            .expect("the toolbar's right end");
-        let outside =
-            luma(px_at(&flat, flat_w, right + 3, my)) - luma(px_at(&glassy, w, right, my));
-        assert!(
-            outside >= 3.0,
-            "AC-GS-5: the dark outer hairline at the toolbar's right end ({outside:.1})"
-        );
-
-        // --- AC-GS-6: no flat 1 px rim under the glass (kept: the rim's light shows at the edge)
-        // (glass covers the rim wholly along the straight edges; the ring shows where its anti-aliased
-        // edge is partly covered: the capsule's ends)
-        let bar = (480, bottom - 46, 480, 50);
+        let bar = (400, bottom - 56, 600, 60);
         lucidra_kit::chrome::keep_rim_under_glass(true);
         let (_, _, ringed) = draw_state(r, &s, 1.0);
         lucidra_kit::chrome::keep_rim_under_glass(false);
-        let ring = over(&ringed, &glassy, w, bar, 4);
-        assert!(
-            ring >= 50,
-            "AC-GS-6: keeping the flat rim would add a ring under the glass's edge ({ring} px)"
-        );
-        let (_, _, again) = draw_state(r, &s, 1.0);
         assert_eq!(
-            over(&again, &glassy, w, bar, 1),
+            over(&ringed, &glassy, w, bar, 1),
             0,
-            "AC-GS-6: no flat rim is drawn under glass"
+            "AC-UXF-9: the toolbar has no flat rim, kept or not"
         );
     });
 }

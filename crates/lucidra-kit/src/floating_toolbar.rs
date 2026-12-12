@@ -330,16 +330,15 @@ pub fn fitted<'a, M: 'a>(
     media::stage(stage, pic)
 }
 
-/// A group of the toolbar: its `action`s in reading order (no surface of its own: the toolbar
-/// is ONE chrome surface, its groups parted by dividers; owner 2026-12-07).
+/// A group of the toolbar: its `action`s in reading order (the tray draws its capsule).
 pub fn segment<'a, M: 'a>(items: Vec<Element<'a, M>>) -> Vec<Element<'a, M>> {
     items
 }
 
-/// The toolbar: its groups (`segment`s) on ONE chrome bar (`chrome::bar`: 44 px, a capsule,
-/// Liquid Glass), parted by dividers. The groups' order mirrors in RTL.
+/// The toolbar: its groups (`segment`s) as separate capsules in ONE rimless tray
+/// (`chrome::tray`, the design's widget E). The groups' order mirrors in RTL.
 pub fn tray<'a, M: 'a>(segments: Vec<Vec<Element<'a, M>>>) -> Element<'a, M> {
-    chrome::bar(segments)
+    chrome::tray(segments)
 }
 
 /// A mono figure in the toolbar (the zoom readout `100%`, `—` while decoding): 44 px wide

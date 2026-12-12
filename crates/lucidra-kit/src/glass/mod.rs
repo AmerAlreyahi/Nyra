@@ -313,7 +313,8 @@ impl<M> wrap::Hook<M> for Scope {
     }
 }
 
-/// Glass for a surface at `bounds` with corner `radius` (logical px), when this frame has a
+/// Glass for a surface at `bounds` with corner `radius` (logical px) and, when `rim`, its lit rim
+/// and edge hairline (none for the viewer's and player's floating chrome, AC-UXF-9), when this frame has a
 /// backdrop, glass is on and the renderer is wgpu. `true`: a glass primitive was drawn (over the
 /// caller's flat fill, which stays as the fallback underneath). The caller draws its content in
 /// a layer of its own after this (iced draws a layer's quads before its primitives).
@@ -324,6 +325,7 @@ pub fn draw(
     bounds: Rectangle,
     radius: f32,
     dark: bool,
+    rim: bool,
 ) -> bool {
     // (support unknown: drawn, so the pipeline gets made, over the caller's flat face)
     if !enabled() || !matches!(renderer, iced::Renderer::Primary(_)) || support() == Some(false) {
@@ -348,6 +350,9 @@ pub fn draw(
     let epoch = EPOCH.load(Ordering::Relaxed);
     let look = self::style();
     let mut material = look.material(themes::c().accent, dark);
+    if !rim {
+        material = material.rimless();
+    }
     if let Some(sat) = test_sat() {
         material.sat = sat;
     }

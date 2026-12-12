@@ -32,7 +32,24 @@ use super::{dir, fade, glass, themes, wrap};
 
 /// `content` on the chrome surface with the standard corner (`RADIUS`, at most half its side).
 pub fn surface<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    wrap::wrap(content, Surface { radius: None })
+    wrap::wrap(
+        content,
+        Surface {
+            radius: None,
+            rim: false,
+        },
+    )
+}
+
+/// [`surface`] with a rim (menus: the owner has not asked for theirs to go).
+fn rimmed<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    wrap::wrap(
+        content,
+        Surface {
+            radius: None,
+            rim: true,
+        },
+    )
 }
 
 /// `content` on a round chrome surface (a round button: the radius is half its side).
@@ -41,6 +58,7 @@ pub fn round<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
         content,
         Surface {
             radius: Some(f32::INFINITY),
+            rim: false,
         },
     )
 }
@@ -78,6 +96,9 @@ pub fn keep_rim_under_glass(keep: bool) {
 struct Surface {
     /// `None`: the standard corner; `Some(r)`: `r`, clamped to half the side.
     radius: Option<f32>,
+    /// Draw the 1 px hairline / the glass's lit rim. The floating chrome over media has none
+    /// (owner 2026-12-12, AC-UXF-9: "I don't want the outer borders").
+    rim: bool,
 }
 
 impl<M> wrap::Hook<M> for Surface {
@@ -116,7 +137,7 @@ impl<M> wrap::Hook<M> for Surface {
                         // frame: `Pipeline::begin` fails in `prepare`) the surface shows its fill
                         // without the 1 px rim for those frames; draw the rim from `prepare`'s
                         // outcome if the owner notices.
-                        width: if sure && !KEEP_RIM.load(Relaxed) {
+                        width: if !self.rim || (sure && !KEEP_RIM.load(Relaxed)) {
                             0.0
                         } else {
                             1.0
@@ -134,7 +155,7 @@ impl<M> wrap::Hook<M> for Surface {
                 .draw(tree, r, theme, style, layout, cursor, viewport)
         };
         let dark = !themes::current().light;
-        match glass::draw(renderer, theme, style, b, r, dark) {
+        match glass::draw(renderer, theme, style, b, r, dark, self.rim) {
             // its content in a layer after the glass (iced draws a layer's quads before its
             // primitives: a button's hover wash would land under the glass)
             true => renderer.with_layer(*viewport, draw),
@@ -163,6 +184,42 @@ pub fn bar<'a, M: 'a>(groups: Vec<Vec<Element<'a, M>>>) -> Element<'a, M> {
             .height(len(k::HEIGHT))
             .center_y(len(k::HEIGHT))
             .padding([0.0, len(k::PAD)]),
+    )
+}
+
+/// A tray (the Viewer's toolbar, AC-UXF-9): ONE rimless surface holding each non-empty group of
+/// `groups` as its own capsule, `TRAY_GAP` apart (a group with no buttons is not drawn). The
+/// groups' order mirrors in RTL.
+pub fn tray<'a, M: 'a>(groups: Vec<Vec<Element<'a, M>>>) -> Element<'a, M> {
+    let pills: Vec<Element<'a, M>> = groups
+        .into_iter()
+        .filter(|g| !g.is_empty())
+        .map(|group| {
+            container(
+                dir::row(group)
+                    .spacing(len(widget_e::SEGMENT_GAP))
+                    .align_y(Center),
+            )
+            .padding([len(widget_e::SEGMENT_PAD_Y), len(widget_e::SEGMENT_PAD_X)])
+            .style(|_| {
+                let fill = match themes::current().light {
+                    true => m::CHROME_SEGMENT_LIGHT,
+                    false => m::CHROME_SEGMENT,
+                };
+                container::Style::default()
+                    .background(fade::apply(fill))
+                    .border(Border::default().rounded(f32::INFINITY))
+            })
+            .into()
+        })
+        .collect();
+    surface(
+        container(
+            dir::row(pills)
+                .spacing(len(widget_e::TRAY_GAP))
+                .align_y(Center),
+        )
+        .padding(len(widget_e::TRAY_PAD_Y)),
     )
 }
 
@@ -199,7 +256,7 @@ pub fn panel<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
 /// A menu over media (the Viewer's zoom menu, the Player's menus): `items` (the option list's
 /// floating rows) `width` wide on a chrome panel.
 pub fn menu<'a, M: 'a>(width: f32, items: Vec<Element<'a, M>>) -> Element<'a, M> {
-    surface(
+    rimmed(
         container(column(items))
             .padding(len(widget_e::MENU_PAD))
             .width(len(width)),
@@ -214,7 +271,7 @@ pub fn menu_scrolling<'a, M: 'a>(
 ) -> Element<'a, M> {
     let pad = len(widget_e::MENU_PAD);
     let rows = super::scroll::scroll(column(items));
-    surface(
+    rimmed(
         container(
             container(rows).max_height((max_height - 2.0 * pad).max(len(widget_e::MENU_ITEM_H))),
         )
