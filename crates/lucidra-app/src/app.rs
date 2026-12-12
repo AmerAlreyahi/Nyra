@@ -305,6 +305,9 @@ pub struct State {
     pub pages: lucidra_kit::anim::Switch<Route>,
     /// The sidebar's width (open = the card, closed = the rail) and each group's rows (`EXPAND`).
     pub side: lucidra_kit::anim::Expand,
+    /// The indexing line in the title bar (`Appear`) and its bar's share (`Glide`).
+    pub indexing: lucidra_kit::anim::Appear<lucidra_library::Progress>,
+    pub index_share: lucidra_kit::anim::Glide<1>,
     pub group_x: [lucidra_kit::anim::Expand; 4],
     /// The last navigation was Back (the page comes from the start edge).
     nav_back: bool,
@@ -349,6 +352,12 @@ impl State {
             pages: lucidra_kit::anim::Switch::page(now, Instant::now()),
             nav_back: false,
             side: lucidra_kit::anim::Expand::new(true, Instant::now()),
+            indexing: lucidra_kit::anim::Appear::new(
+                lucidra_kit::motion::WIDGET,
+                lucidra_kit::motion::POPOVER_ENTER,
+                Instant::now(),
+            ),
+            index_share: lucidra_kit::anim::Glide::new([0.0], Instant::now()),
             group_x: [lucidra_kit::anim::Expand::new(true, Instant::now()); 4],
             serving: false,
             primary: None,
@@ -1154,11 +1163,29 @@ impl State {
     }
 
     /// A message for the library; what it asks of the app (open, save) is done here.
+    /// The indexing line follows the library's progress: it appears with the first scan event,
+    /// its bar glides to each new share, and the line fades out when the scan is idle.
+    fn sync_indexing(&mut self) {
+        let now = self.now;
+        match self.library.progress.clone() {
+            Some(p) => {
+                self.index_share.set([p.share()], now);
+                match self.indexing.on() {
+                    true => self.indexing.refresh(p),
+                    false => self.indexing.show(p, now),
+                }
+            }
+            None if self.indexing.on() => self.indexing.hide(now),
+            None => {}
+        }
+    }
+
     fn library_msg(&mut self, msg: library::Msg) -> Task<Message> {
         let (task, fx) = self.library.update(msg, &mut self.settings.library);
         if fx.save {
             self.remember();
         }
+        self.sync_indexing();
         let task = task.map(Message::Library);
         let open = match fx.open {
             Some(library::Open::Photos(files, at)) => {
@@ -1605,6 +1632,7 @@ impl State {
                 // (each animation's own state steps by the one clock, only if it moves)
                 self.fades.tick(now);
                 self.pages.prune(now);
+                self.indexing.prune(now);
                 let mut tasks = Vec::new();
                 if self.viewer.gliding() {
                     tasks.push(self.update(Message::Viewer(viewer::Msg::Frame(now))));
@@ -2153,6 +2181,8 @@ impl State {
             || self.current.moving()
             || lucidra_kit::motion::Moving::moving(&self.pages, self.now)
             || lucidra_kit::motion::Moving::moving(&self.side, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.indexing, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.index_share, self.now)
             || self
                 .group_x
                 .iter()
@@ -2974,6 +3004,47 @@ mod tests {
         let _ = s.update(Message::ToggleGroup(Group::Organise));
         assert!(!s.animating(), "reduced motion: at once");
         lucidra_kit::motion::set_reduced(false);
+    }
+
+    /// AC-ML-3: the indexing line appears with the first scan event (APPEAR), its bar glides to
+    /// each share (GLIDE), the line fades out after the last and the clock stops after.
+    #[test]
+    fn ac_ml_3_the_indexing_line_appears_its_bar_glides_and_it_leaves() {
+        use crate::library::{Inbox, Msg};
+        use lucidra_library::{Event, Progress};
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let p = |done| Progress {
+            root: 1,
+            of: 1,
+            done_roots: 0,
+            found: 100,
+            done,
+            walked: true,
+        };
+        let at = s.now;
+        let _ = s.update(Message::Library(Msg::In(Inbox::Event(Event::Progress(p(
+            0,
+        ))))));
+        assert!(s.indexing.on() && s.animating(), "the line is coming in");
+        let _ = s.update(Message::Tick(at + Duration::from_secs(2)));
+        assert!(!s.animating(), "at rest: no clock");
+        let _ = s.update(Message::Library(Msg::In(Inbox::Event(Event::Progress(p(
+            50,
+        ))))));
+        let t = s.now;
+        let mid = s.index_share.get(0, t + Duration::from_millis(60));
+        assert!(mid > 0.0 && mid < 0.55, "the bar glides: {mid}");
+        assert!(s.animating());
+        let _ = s.update(Message::Tick(t + Duration::from_secs(2)));
+        assert!((s.index_share.get(0, s.now) - 0.5).abs() < 0.01);
+        let _ = s.update(Message::Library(Msg::In(Inbox::Event(Event::Idle))));
+        assert!(!s.indexing.on());
+        assert!(s.indexing.visible(s.now), "it fades out as a copy");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
+        assert!(!s.indexing.visible(s.now) && !s.animating());
     }
 
     #[test]
