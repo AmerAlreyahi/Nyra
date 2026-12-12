@@ -912,8 +912,18 @@ impl State {
     }
 
     /// A message for the Viewer; a save it asks for is done here.
+    /// Something other than the pointer keeps the Viewer's chrome up (AC-UXF-1): its info panel, a
+    /// menu or dialog over it, keyboard focus on a chrome control.
+    fn viewer_held(&self) -> bool {
+        self.settings.viewer.info
+            || self.ctx.is_some()
+            || self.modal != Modal::None
+            || lucidra_kit::focus::keyboard()
+    }
+
     fn viewer_msg(&mut self, msg: viewer::Msg) -> Task<Message> {
         let rtl = self.rtl();
+        self.viewer.held = self.viewer_held();
         let (task, fx) = self.viewer.update(msg, &mut self.settings.viewer, rtl);
         if fx.save {
             self.remember();
@@ -2127,7 +2137,7 @@ impl State {
         }
         if self.viewer.shown && !self.video.covers() {
             subs.push(event::listen_with(viewer::on_event).map(Message::Viewer));
-            if self.viewer.may_hide(self.settings.viewer.info) {
+            if self.viewer.may_hide(self.viewer_held()) {
                 subs.push(
                     lucidra_kit::motion::beats().map(|t| Message::Viewer(viewer::Msg::Beat(t))),
                 );

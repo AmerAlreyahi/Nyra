@@ -7,6 +7,7 @@ pub mod context;
 pub mod current;
 pub mod fades;
 pub mod grid;
+pub mod hover;
 pub mod i18n;
 pub mod instance;
 pub mod library;
