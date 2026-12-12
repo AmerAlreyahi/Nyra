@@ -716,6 +716,8 @@ impl Viewer {
                 _ => self.snap(),
             },
             Msg::DoubleClick => return self.set_fullscreen(!self.fullscreen),
+            // the click that closes the zoom menu does only that (as in the Player)
+            Msg::Click if self.menu => self.menu = false,
             Msg::Click => {
                 // visible: hide on purpose; hidden (idle or zen): show
                 let hide = self.chrome && !self.zen;
@@ -2115,6 +2117,18 @@ mod tests {
         let _ = v.update(Msg::Zen, &mut s, false);
         let _ = v.update(Msg::Zen, &mut s, false);
         assert!(v.may_hide(false));
+    }
+
+    /// AC-UXF-2 (review): the click that closes the zoom menu does only that; the next one hides.
+    #[test]
+    fn ac_uxf_2_the_click_that_closes_the_zoom_menu_keeps_the_controls() {
+        let _one = serial();
+        let (mut v, mut s) = live(3);
+        v.menu = true;
+        let _ = v.update(Msg::Click, &mut s, false);
+        assert!(!v.menu && v.chrome && !v.zen, "only the menu closed");
+        let _ = v.update(Msg::Click, &mut s, false);
+        assert!(v.zen && !v.chrome, "the next click hides");
     }
 
     /// AC-UXF-1 (review): Back clicked from the top bar closes the Viewer with the pointer still
