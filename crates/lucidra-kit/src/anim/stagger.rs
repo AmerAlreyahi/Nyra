@@ -63,7 +63,8 @@ impl Default for Stagger {
 impl Moving for Stagger {
     fn moving(&self, now: Instant) -> bool {
         self.start.is_some_and(|s| {
-            now < s + Self::delay(motion::STAGGER_MAX as usize) + motion::LIST_OPEN
+            !motion::reduced()
+                && now < s + Self::delay(motion::STAGGER_MAX as usize) + motion::LIST_OPEN
         })
     }
 }
@@ -108,6 +109,12 @@ mod tests {
         let mut s = Stagger::new();
         s.restart(t0);
         assert!(!s.moving(t0));
+        // (turned on after the restart: nothing moves either)
+        motion::set_reduced(false);
+        s.restart(t0);
+        assert!(s.moving(t0));
+        motion::set_reduced(true);
+        assert!(!s.moving(t0), "reduced motion stops a running entrance");
         motion::set_reduced(false);
         fade::set_cpu(true);
         s.restart(t0);
