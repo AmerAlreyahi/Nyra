@@ -189,6 +189,25 @@ fn settings_appearance() {
     });
 }
 
+/// AC-TC-5: the Appearance theme grid (9 themes) in a tall window (1440 x 1800 at 2x) and a short
+/// one (1280 x 720); goldens `shell-tc5-<w>x<h>-...`, Sapphire LTR and Daylight RTL.
+#[test]
+fn ac_tc_5_theme_grid_tall_and_short() {
+    let cases = [
+        (ThemeId::Sapphire, Direction::Ltr),
+        (ThemeId::Daylight, Direction::Rtl),
+    ];
+    for (size, scale) in [
+        (Size::new(1440.0, 1800.0), 2.0),
+        (Size::new(1280.0, 720.0), 1.0),
+    ] {
+        let name = format!("tc5-{}x{}", size.width, size.height);
+        check_at(&name, size, &cases, &[scale], |s| {
+            let _ = s.update(Message::OpenSettings);
+        });
+    }
+}
+
 /// The search's results in the left card, in the page list's place, never over the page
 /// (ADR 0007, owner 2026-12-06): English matches in the Arabic window too.
 #[test]
@@ -546,7 +565,7 @@ fn ac_audio_10_libmpv_missing_card() {
     );
 }
 
-/// AC-POLISH-9: one dim behind every dialog in all 12 themes, black 55 % (the Settings frame and
+/// AC-POLISH-9: one dim behind every dialog in all 9 themes, black 55 % (the Settings frame and
 /// the kit's dialogs alike); a dark theme's dialog card keeps a white 10 % edge, a light one none.
 #[test]
 fn ac_polish_9_one_dim_for_every_dialog_and_theme() {

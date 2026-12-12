@@ -63,8 +63,8 @@ strings! {
     sec_layout, density, density_d, comfortable, compact,
     reduce_transparency, reduce_transparency_d, interface_size, interface_size_d, size_auto,
     // theme names (kit theme ids)
-    th_sapphire, th_obsidian, th_mica, th_titanium, th_amethyst, th_emerald, th_rose,
-    th_graphite, th_midnight, th_frost, th_daylight, th_sandstone,
+    th_sapphire, th_titanium, th_amethyst, th_emerald, th_rose,
+    th_graphite, th_midnight, th_daylight, th_sandstone,
     // sources page
     sec_servers, not_connected, connect, sources_note,
     // shortcut sheet
