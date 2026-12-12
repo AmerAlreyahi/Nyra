@@ -1006,17 +1006,19 @@ pub fn notice<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, M
 
 /// The title bar's line while indexing (`Indexing 2 of 3 folders · 84%` and a 100 px bar).
 pub fn progress<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
-    let p = state.library.progress.as_ref()?;
-    let n = (p.done_roots + 1).min(p.of.max(1));
-    let pct = (p.share() * 100.0).round() as u32;
-    let line = i18n::fmt(s.l_indexing, &[&n, &p.of.max(1), &pct]);
-    let bar = container(lucidra_kit::progress::bar(p.share())).width(100);
-    Some(
+    // (`Appear`: the line fades in with the first scan event and out after the last, as a copy;
+    // its bar glides to each share)
+    state.indexing.view(state.now, None, |p| {
+        let n = (p.done_roots + 1).min(p.of.max(1));
+        let share = state.index_share.get(0, state.now).clamp(0.0, 1.0);
+        let pct = (share * 100.0).round() as u32;
+        let line = i18n::fmt(s.l_indexing, &[&n, &p.of.max(1), &pct]);
+        let bar = container(lucidra_kit::progress::bar(share)).width(100);
         dir::row([text::sub(Role::META, line).into(), bar.into()])
             .spacing(10)
             .align_y(Center)
-            .into(),
-    )
+            .into()
+    })
 }
 
 #[cfg(test)]

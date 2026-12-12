@@ -39,6 +39,14 @@ impl<T> Appear<T> {
         }
     }
 
+    /// Replaces the value of what is shown, without restarting its entrance (a counter that
+    /// ticks while its line is up).
+    pub fn refresh(&mut self, value: T) {
+        if self.on() {
+            self.value = Some(value);
+        }
+    }
+
     /// Hides it: the last value fades out as a copy.
     pub fn hide(&mut self, now: Instant) {
         match fade::cpu() {
