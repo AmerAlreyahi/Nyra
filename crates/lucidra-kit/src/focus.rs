@@ -937,7 +937,7 @@ mod tests {
     #[test]
     fn a_tab_that_focuses_nothing_holds_nothing() {
         use iced::mouse;
-        let none = || -> Element<'static, M> { super::scope(text("no stops here")).into() };
+        let none = || -> Element<'static, M> { super::scope(text("no stops here")) };
         let _ = shot::focus_walk(none, SIZE, &[key(Named::Tab, false)]);
         assert!(super::keyboard(), "the keyboard leads");
         assert!(
