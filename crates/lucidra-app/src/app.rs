@@ -733,7 +733,10 @@ impl State {
         // the page slides in from the side the navigation came from (`nav_back`: Back)
         let forward = !std::mem::take(&mut self.nav_back);
         self.pages.go(self.route(), forward, self.now);
-        self.library.stagger.restart(self.now);
+        // (only a page with a grid has tiles to bring in: no clock for the others)
+        if self.shown_grid().is_some() {
+            self.library.stagger.restart(self.now);
+        }
         self.settings.last_route = self.route().id().to_string();
         self.remember();
     }
@@ -1285,7 +1288,7 @@ impl State {
 
     /// The library grid in the window's tree (a dialog over it keeps it; the Viewer and the Player
     /// replace it).
-    fn shown_grid(&self) -> Option<Which> {
+    pub fn shown_grid(&self) -> Option<Which> {
         if self.viewer.shown || self.expanded() {
             return None;
         }
@@ -3827,6 +3830,10 @@ mod tests {
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
         let moving = |s: &State| lucidra_kit::motion::Moving::moving(&s.library.stagger, s.now);
         assert!(!moving(&s) && !s.animating());
+        let _ = s.update(Message::Go(Route::Folders));
+        assert!(!moving(&s), "a page with no grid: no clock (R-low)");
+        let _ = s.update(Message::Go(Route::Timeline));
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
         let _ = s.update(Message::Library(library::Msg::Filter(
             library::Filter::Videos,
         )));
@@ -3840,8 +3847,10 @@ mod tests {
         let _ = s.update(Message::Library(library::Msg::Layout(next)));
         assert!(moving(&s), "a layout change");
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let _ = s.update(Message::Go(Route::Timeline));
+        assert!(moving(&s), "arriving on a page with a grid");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
         let _ = s.update(Message::Go(Route::Folders));
-        assert!(moving(&s), "arriving on a page");
         lucidra_kit::motion::set_reduced(true);
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
         let _ = s.update(Message::Go(Route::Timeline));
