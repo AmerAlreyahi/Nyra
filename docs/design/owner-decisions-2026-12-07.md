@@ -96,4 +96,7 @@ and the context-menu design (`docs/design/flows/context-menus.md`).
 |---|---|
 | Installing test builds on the owner's PC | **Yes**; the lead may use the PC for manual tests. |
 | Windows graphics API | **DX12** (always present, ~33 MB less RAM than Vulkan, no silent CPU fallback); `WGPU_BACKEND` still overrides. |
-| GPU budgets (cold start ≤ 300 ms, idle RAM ≤ 80 MB) vs measured DX12 514 ms / 120 MB | **Waiting** (move the budgets, or patch/fork iced_wgpu for a lazy engine). |
+| GPU budgets (cold start ≤ 300 ms, idle RAM ≤ 80 MB) vs measured DX12 514 ms / 120 MB | **Move the budgets** for the GPU renderer: cold start ≤ 520 ms, idle RAM ≤ 125 MB (PLAN.md §2). No iced_wgpu fork. |
+| Glass style names | **Keep Tinted · Liquid · Smoked** (AR ملوّن · سائل · مدخّن). |
+| Midnight OLED muted text | **Keep 56 %** (4.66:1 on black, passes AA). |
+| Midnight OLED default glass | **Smoked** (stays near-black; Tinted's navy face is not used on Midnight by default). |

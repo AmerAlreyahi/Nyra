@@ -55,13 +55,13 @@ These are **starting targets**. Phase 0 builds the harness that measures them; a
 
 | Metric | Target (tier 1, mid-range laptop, SSD) |
 |---|---|
-| Cold start → first painted window | ≤ 300 ms |
+| Cold start → first painted window | ≤ 520 ms on the GPU renderer (owner, 2026-12-12; measured DX12 on an RTX 3090: 514 ms, of which iced_wgpu's eager pipelines + driver are most); ≤ 300 ms with the CPU renderer |
 | Open a 24 MP JPEG from Explorer/Files → visible | ≤ 150 ms (preview first, full-res after) |
 | Next/previous image (neighbours preloaded) | ≤ 16 ms perceived (already decoded) |
 | Video: open → first frame | ≤ 400 ms (local file, hardware decode) |
 | Library grid scroll, 100k items | Steady at display refresh, no hitches > 2 frames |
 | Search/filter on 100k items | ≤ 50 ms to first results |
-| Idle RAM, viewer only | ≤ 80 MB (measure; OpenCircle's < 40 MB target used tiny-skia, wgpu costs more) |
+| Idle RAM, viewer only | ≤ 125 MB on the GPU renderer (owner, 2026-12-12; measured DX12: 120 MB, ~100 MB of it the GPU driver); ≤ 80 MB with the CPU renderer |
 | Idle CPU | ~0% (no timers when idle) |
 | Indexing throughput (metadata only) | ≥ 2,000 files/s on SSD; thumbnails in background at low priority |
 | Binary size (without libmpv) | Track per release; flag any +2 MB jump in the PR |
