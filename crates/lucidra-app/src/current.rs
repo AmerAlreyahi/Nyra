@@ -185,6 +185,8 @@ impl Current {
     /// Opens the song stage, its chrome shown.
     pub fn expand(&mut self, now: Instant) {
         self.expanded = true;
+        // (the pointer left with the last stage: no region stays "over")
+        self.over.clear();
         self.show_chrome(now);
     }
 
@@ -379,6 +381,19 @@ mod tests {
         c.touch(t0 + IDLE);
         c.beat(t0 + IDLE, true);
         assert!(c.chrome, "touched at t0 + IDLE: not idle yet");
+    }
+
+    /// AC-UXF-1 (review): the song stage opened again starts with no region held, whatever the
+    /// pointer was on when it collapsed.
+    #[test]
+    fn ac_uxf_1_a_collapsed_song_stage_forgets_the_hover() {
+        let mut c = Current::default();
+        let t0 = Instant::now();
+        c.expand(t0);
+        c.over.set(region::TOP, true);
+        c.expanded = false;
+        c.expand(t0);
+        assert!(c.may_hide(false, true));
     }
 
     /// AC-FP-8: the song stage's chrome hides like the Viewer's, never with the panel open.
