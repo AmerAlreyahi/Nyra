@@ -21,7 +21,7 @@ use lucidra_player::mpv::video::VideoMpv;
 use lucidra_player::{Frames, Track, TrackKind, VideoEngine, VideoEvent, VideoOptions};
 
 /// The chrome hides after this long without pointer movement (design spec §9.2).
-pub const IDLE: Duration = Duration::from_millis(2000);
+pub const IDLE: Duration = lucidra_kit::motion::IDLE;
 /// The floating player's card shows at most this many pictures a second: it is small, and each
 /// picture costs an update, a view of the whole library and a redraw (review: film card cost).
 pub const CARD_FPS: u32 = 24;
@@ -45,9 +45,9 @@ pub const SPEEDS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 pub const RESUME_FROM: f64 = 30.0;
 pub const WATCHED: f64 = 0.95;
 /// The resume card resumes by itself after this (AC-VIDEO-9).
-pub const RESUME_AFTER: Duration = Duration::from_secs(8);
+pub const RESUME_AFTER: Duration = lucidra_kit::motion::RESUME_AFTER;
 /// Two presses on the stage within this are a double-click (fullscreen).
-const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+const DOUBLE_CLICK: Duration = lucidra_kit::motion::DOUBLE_CLICK;
 /// At this width or narrower the end cluster folds into `⋯` (design `player/narrow`).
 pub const NARROW: f32 = 760.0;
 /// The subtitle's lift over the controls card (design spec §9.1: card + 16 over its 16 px edge),
@@ -61,7 +61,7 @@ pub const NO_PICTURE: &str = "the file has no video track (audio only)";
 /// The CPU renderer's frame rate cap (it copies every frame it shows into an image).
 // ponytail: ~12 fps of copied frames on the CPU renderer (no shader there); a CPU blit widget
 // that draws the frame buffer without a copy would give it full rate.
-pub const CPU_FRAME_EVERY: Duration = Duration::from_millis(80);
+pub const CPU_FRAME_EVERY: Duration = lucidra_kit::motion::CPU_FRAME_EVERY;
 
 /// The menus that open upward from the controls card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

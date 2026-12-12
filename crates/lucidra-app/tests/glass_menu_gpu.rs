@@ -246,8 +246,9 @@ fn ac_glass_snap_and_fades_on_the_gpu() {
         let snaps = STATS.snapshots.load(Ordering::Relaxed);
         let mut fade = Vec::new();
         let mut captured_in = Vec::new();
-        for step in [25u64, 50, 80, 140] {
-            let _ = s.update(Message::Motion(t0 + Duration::from_millis(step)));
+        // (before the spring passes its place at ~100 ms, so each step is nearer than the last)
+        for step in [20u64, 50, 80, 240] {
+            let _ = s.update(Message::Tick(t0 + Duration::from_millis(step)));
             let f = draw(&mut r, &s, &mut kept);
             captured_in.push(STATS.snapshots.load(Ordering::Relaxed) - snaps);
             fade.push(f);
@@ -259,7 +260,7 @@ fn ac_glass_snap_and_fades_on_the_gpu() {
         );
         assert!(
             !s.fades.moving(),
-            "AC-FADE-6: at rest after 140 ms: no clock"
+            "AC-FADE-6: at rest after 220 ms: no clock"
         );
         let (_, _, glassy, _) = draw(&mut r, &s, &mut kept);
         assert_eq!(
@@ -317,13 +318,13 @@ fn ac_glass_snap_and_fades_on_the_gpu() {
             toward.windows(2).all(|p| p[1] <= p[0] + 0.5) && toward[3] < 0.5,
             "AC-FADE-6: the menu comes in step by step ({toward:?})"
         );
-        // dismissed: it fades out over 100 ms, the page live again at once
+        // dismissed: it fades out over 120 ms, the page live again at once
         let _ = s.update(Message::Ctx(ctx::Msg::Close));
         assert!(s.ctx.is_none() && s.fades.leaving.is_some());
         let t1 = Instant::now();
-        let _ = s.update(Message::Motion(t1 + Duration::from_millis(50)));
+        let _ = s.update(Message::Tick(t1 + Duration::from_millis(50)));
         let (_, _, leaving, _) = draw(&mut r, &s, &mut kept);
-        let _ = s.update(Message::Motion(t1 + Duration::from_millis(100)));
+        let _ = s.update(Message::Tick(t1 + Duration::from_millis(130)));
         let (_, _, gone, _) = draw(&mut r, &s, &mut kept);
         assert!(s.fades.leaving.is_none() && !s.fades.moving());
         let (half, _) = diff(&leaving, &glassy, w, menu);
@@ -331,7 +332,7 @@ fn ac_glass_snap_and_fades_on_the_gpu() {
         let (after, rest) = diff(&gone, &page, w, menu.expand(4.0));
         assert!(
             after < 0.5 && rest < 0.05,
-            "gone after 100 ms ({after:.2}, {rest:.3})"
+            "gone after 120 ms ({after:.2}, {rest:.3})"
         );
         let tag = theme.id();
         println!(
@@ -362,7 +363,7 @@ fn ac_glass_snap_and_fades_on_the_gpu() {
                 at,
                 false,
             )));
-            let _ = open.update(Message::Motion(Instant::now() + Duration::from_secs(1)));
+            let _ = open.update(Message::Tick(Instant::now() + Duration::from_secs(1)));
             let mut k = Kept::default();
             // a new open each time: the snapshot is taken in each frame
             let (first, capture) = (0..n)
@@ -439,8 +440,8 @@ fn ac_glass_snap_and_fades_on_the_gpu() {
     v.fades.viewer.set(false, t0);
     v.viewer.chrome = false;
     let mut frames = Vec::new();
-    for step in [45u64, 90, 135, 180] {
-        let _ = v.update(Message::Motion(t0 + Duration::from_millis(step)));
+    for step in [60u64, 120, 180, 240] {
+        let _ = v.update(Message::Tick(t0 + Duration::from_millis(step)));
         frames.push(draw(&mut r, &v, &mut kept).2);
     }
     assert!(

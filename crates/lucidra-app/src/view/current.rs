@@ -138,7 +138,7 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
                 .padding(Padding {
                     top: 0.0,
                     // (rising in: a few px lower while it enters)
-                    bottom: fp::INSET - state.current.offsets().0,
+                    bottom: (fp::INSET - state.current.offsets().0).max(0.0),
                     left: left_pad,
                     right: right_pad,
                 })
@@ -183,7 +183,7 @@ pub fn panel_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Mes
         .padding(lucidra_kit::dir::pad(Padding {
             top: v::TOP_BAR,
             // (coming in: a few px nearer the end edge while it enters)
-            right: v::EDGE - state.current.offsets().1,
+            right: (v::EDGE - state.current.offsets().1).max(0.0),
             bottom: v::EDGE,
             left: 0.0,
         }))

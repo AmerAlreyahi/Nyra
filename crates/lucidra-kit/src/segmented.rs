@@ -196,8 +196,12 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
         (0.0, 0.0)
     };
     let ((x0, w0), (x1, w1)) = (at(from), at(chosen));
-    let glide = glide.clamp(0.0, 1.0);
-    let (x, w) = (x0 + (x1 - x0) * glide, w0 + (w1 - w0) * glide);
+    // (a spring may carry the thumb a little past its place: up to 1.1)
+    let glide = glide.clamp(0.0, 1.1);
+    let (x, w) = (
+        super::motion::lerp(x0, x1, glide),
+        super::motion::lerp(w0, w1, glide),
+    );
     let thumb = row![
         Space::new().width(x),
         container(Space::new().width(w).height(len(PILL))).style(|_| container::Style {

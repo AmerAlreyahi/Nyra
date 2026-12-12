@@ -16,7 +16,7 @@ use super::themes::c;
 use super::tokens::{Role, radius, size};
 
 /// One turn of the logo (`logoSpinnerDuration`).
-pub const TURN: Duration = Duration::from_millis(1200);
+pub const TURN: Duration = super::motion::SPIN;
 
 /// The chat's thinking row's logo (`LogoSpinner(16)`).
 const THINKING: f32 = size::ICON;

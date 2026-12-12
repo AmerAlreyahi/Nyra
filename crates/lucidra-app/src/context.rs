@@ -490,7 +490,7 @@ pub struct SubMenu {
 }
 
 /// The type-to-select prefix resets after this long (checked on the next key: no timer).
-pub const TYPED_FOR: Duration = Duration::from_millis(600);
+pub const TYPED_FOR: Duration = lucidra_kit::motion::TYPED_FOR;
 
 /// The open menu.
 #[derive(Debug, Clone, PartialEq)]

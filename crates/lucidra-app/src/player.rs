@@ -25,7 +25,7 @@ pub const VOLUME_STEP: u8 = 5;
 pub const MAX_DEPTH: usize = 8;
 pub const MAX_FILES: usize = 10_000;
 /// Drops closer together than this are one drop (one file per OS event).
-const DROP_BATCH: Duration = Duration::from_millis(600);
+const DROP_BATCH: Duration = lucidra_kit::motion::DROP_BATCH;
 /// Cover rows kept decoded (AC-AUDIO-5).
 const ART_CACHE: usize = 32;
 /// Waveforms kept (84 bytes each; the current track, the next and a few played ones).

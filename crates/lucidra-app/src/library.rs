@@ -348,7 +348,7 @@ pub struct Library {
     pub thumbs: Thumbs,
     /// Thumbnails fading in (`motion::THUMB_IN`, AC-MR-6): when each arrived, and the last frame's
     /// time. Empty at rest: the frame clock is wanted only while it is not.
-    fresh: HashMap<Id, Instant>,
+    fresh: HashMap<Id, lucidra_kit::motion::Shown>,
     fade_now: Instant,
     pending: HashMap<Id, Ticket>,
     pool: Option<Pool>,
@@ -910,16 +910,16 @@ impl Library {
     /// A frame of the fade clock: the finished ones leave the list.
     pub fn tick(&mut self, now: Instant) {
         self.fade_now = now;
-        self.fresh.retain(|_, start| {
-            lucidra_kit::motion::done(*start, now, lucidra_kit::motion::THUMB_IN) < 1.0
-        });
+        self.fresh.retain(|_, shown| shown.moving(now));
     }
 
     /// Goldens: every fade now began at `at` (so a frame `ms` later is the same on every run).
     #[doc(hidden)]
     pub fn retime_fades(&mut self, at: Instant) {
         self.fade_now = at;
-        self.fresh.values_mut().for_each(|start| *start = at);
+        self.fresh
+            .values_mut()
+            .for_each(|s| *s = lucidra_kit::motion::Shown::opening(lucidra_kit::motion::THUMB, at));
     }
 
     /// Some thumbnail is fading in (the frame clock is wanted).
@@ -929,9 +929,8 @@ impl Library {
 
     /// `id`'s thumbnail opacity (0..1, `Soft`): 1 unless it arrived a moment ago.
     pub fn thumb_alpha(&self, id: &Id) -> f32 {
-        use lucidra_kit::motion::{Curve, THUMB_IN, progress};
         match self.fresh.get(id) {
-            Some(start) => progress(*start, self.fade_now, THUMB_IN, Curve::Soft),
+            Some(shown) => shown.alpha(self.fade_now),
             None => 1.0,
         }
     }
@@ -980,7 +979,10 @@ impl Library {
         {
             let now = Instant::now();
             self.fade_now = now;
-            self.fresh.insert(id, now);
+            self.fresh.insert(
+                id,
+                lucidra_kit::motion::Shown::opening(lucidra_kit::motion::THUMB, now),
+            );
         }
         self.thumbs.insert(id, entry.0, entry.1);
         self.written += wrote;
@@ -1702,7 +1704,7 @@ mod tests {
         l.tick(t0 + Duration::from_millis(60));
         let mid = l.thumb_alpha(&id(0));
         assert!(mid > 0.2 && mid < 1.0, "{mid}");
-        l.tick(t0 + Duration::from_millis(125));
+        l.tick(t0 + Duration::from_millis(170));
         assert!(
             !l.fading() && l.thumb_alpha(&id(0)) == 1.0,
             "settled: the clock stops"

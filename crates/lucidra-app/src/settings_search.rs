@@ -14,7 +14,7 @@ use crate::i18n::{self, Strings};
 /// The most hits listed (the rest are counted).
 pub const MAX_HITS: usize = 8;
 /// How long an opened setting stays marked.
-pub const MARK: std::time::Duration = std::time::Duration::from_millis(1500);
+pub const MARK: std::time::Duration = lucidra_kit::motion::MARK;
 
 /// A string of the shell, read from a language's table.
 pub type Words = fn(&Strings) -> &'static str;

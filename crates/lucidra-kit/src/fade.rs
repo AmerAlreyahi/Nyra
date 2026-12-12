@@ -311,12 +311,14 @@ fn faded_colours(c: &Colours, a: f32) -> Colours {
 }
 
 /// The opacity a fade shows at `now`, its state kept by the app: a thing that shows and hides
-/// (chrome, a menu, a floating card) follows its `on` with `pace`'s timing, from where it is.
-/// The frame clock (`motion::frames`) is wanted only while [`Fader::moving`].
+/// (chrome, a menu, a floating card) follows its `on` with `pace`'s timing, from where it is
+/// and how fast it goes. The frame clock is wanted only while [`Fader::moving`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fader {
     shown: super::motion::Shown,
-    alpha: f32,
+    /// How open at the last `set` / `tick` (past 1 a little while a spring settles).
+    pos: f32,
+    at: std::time::Instant,
 }
 
 impl Fader {
@@ -324,7 +326,8 @@ impl Fader {
     pub fn new(pace: super::motion::Pace, on: bool, now: std::time::Instant) -> Fader {
         Fader {
             shown: super::motion::Shown::at_rest(pace, on, now),
-            alpha: if on { 1.0 } else { 0.0 },
+            pos: if on { 1.0 } else { 0.0 },
+            at: now,
         }
     }
 
@@ -341,7 +344,7 @@ impl Fader {
             true => self.shown.open(now),
             false => self.shown.close(now),
         }
-        self.alpha = self.shown.at(now);
+        self.tick(now);
         true
     }
 
@@ -352,12 +355,13 @@ impl Fader {
 
     /// A frame at `now`: the opacity steps on.
     pub fn tick(&mut self, now: std::time::Instant) {
-        self.alpha = self.shown.at(now);
+        self.pos = self.shown.at(now);
+        self.at = now;
     }
 
     /// The opacity at the last `set` / `tick` (0..1).
     pub fn alpha(&self) -> f32 {
-        self.alpha
+        self.pos.clamp(0.0, 1.0)
     }
 
     /// Asked to be shown (opening or open).
@@ -367,21 +371,41 @@ impl Fader {
 
     /// Drawn at all: shown, or still fading out.
     pub fn visible(&self) -> bool {
-        self.on() || self.alpha > 0.0
+        self.on() || self.alpha() > 0.0
     }
 
-    /// Still moving (the app keeps the frame clock while any fader moves).
+    /// Still moving as of the last `set` / `tick` (the app keeps the frame clock while any
+    /// fader moves).
     pub fn moving(&self) -> bool {
-        self.alpha != if self.on() { 1.0 } else { 0.0 }
+        self.shown.moving(self.at)
     }
 
-    /// How far (0..1) it has come in: a shift of `px` toward its place shrinks to 0 by the end.
+    /// How far (0..1) it has come in: a shift of `px` toward its place shrinks to 0 by the end
+    /// (negative while the spring is past its place).
     pub fn rest(&self, px: f32) -> f32 {
         match self.on() {
-            true => (1.0 - self.alpha) * px,
+            true => (1.0 - self.pos) * px,
             // (exits are opacity only)
             false => 0.0,
         }
+    }
+
+    /// What it asks of the drawing as it enters (`enter`'s scale about `origin` and px): a menu
+    /// grows from its anchor, a dialog from its centre, a toast rises. `Shift::NONE` at rest and
+    /// on the way out.
+    pub fn shift(&self, enter: super::motion::Enter, origin: Point) -> Shift {
+        let k = self.rest(1.0);
+        Shift {
+            offset: Vector::new(enter.dx * k, enter.dy * k),
+            scale: 1.0 - (1.0 - enter.scale) * k,
+            origin,
+        }
+    }
+}
+
+impl super::motion::Moving for Fader {
+    fn moving(&self, _now: std::time::Instant) -> bool {
+        Fader::moving(self)
     }
 }
 
@@ -458,9 +482,9 @@ mod tests {
         assert!(!f.set(true, t0), "opening already");
         f.tick(ms(40));
         assert!(f.moving() && f.alpha() > 0.0 && f.alpha() < 1.0);
-        assert!((f.alpha() - Curve::Soft.ease(40.0 / 150.0)).abs() < 1e-4);
+        assert!((f.alpha() - Curve::Soft.ease(40.0 / 180.0)).abs() < 1e-4);
         assert!(f.rest(4.0) > 0.0 && f.rest(4.0) <= 4.0);
-        f.tick(ms(150));
+        f.tick(ms(180));
         assert_eq!((f.alpha(), f.moving()), (1.0, false));
         assert_eq!(f.rest(4.0), 0.0);
         // out: 180 ms, exits are faster than they come in for menus; opacity only
@@ -472,8 +496,21 @@ mod tests {
         f.set(true, ms(1090));
         assert_eq!(f.alpha(), mid, "turns from where it is");
         f.set(false, ms(1100));
-        f.tick(ms(1100 + 180));
+        f.tick(ms(1100 + 220));
         assert_eq!((f.alpha(), f.visible(), f.moving()), (0.0, false, false));
+        // a spring pace (AC-ML-1): the shift comes in and passes its place a little, opacity never
+        let mut sp = Fader::new(motion::DIALOG, false, t0);
+        sp.set(true, t0);
+        let pose = sp.shift(motion::DIALOG_ENTER, Point::new(10.0, 10.0));
+        assert!((pose.scale - 0.9).abs() < 1e-3 && (pose.offset.y - 12.0).abs() < 1e-2);
+        let mut past = false;
+        for t in 0..=300 {
+            sp.tick(ms(t));
+            past |= sp.shift(motion::DIALOG_ENTER, Point::ORIGIN).scale > 1.0;
+            assert!(sp.alpha() <= 1.0);
+        }
+        assert!(past && !sp.moving());
+        assert_eq!(sp.shift(motion::DIALOG_ENTER, Point::ORIGIN).scale, 1.0);
         // a jump: at once, whatever the pace
         let mut m = Fader::new(motion::WIDGET, true, t0);
         m.jump(false, t0);
