@@ -683,6 +683,12 @@ impl State {
         });
         if !same {
             if self.look.is_some() {
+                // (a second change while the veil still shows: it goes on from the strength it has,
+                // not from full, in the colour it has: no flash)
+                let shown = self.veil.alpha(now);
+                if self.veil.moving(now) {
+                    self.veil_colour.a *= shown;
+                }
                 let pace = lucidra_kit::motion::CROSSFADE_PACE;
                 match lucidra_kit::fade::cpu() {
                     true => self.veil = lucidra_kit::motion::Shown::at_rest(pace, false, now),
@@ -3787,6 +3793,27 @@ mod tests {
         s.settings.appearance.language = "ar".into();
         let _ = s.update(Message::Tick(s.now + Duration::from_millis(1)));
         assert!(s.veil.alpha(s.now) > 0.5);
+    }
+
+    /// Break B6: a second change while the veil still fades starts from the strength the veil has
+    /// then, not from full (a flash in the stale colour).
+    #[test]
+    fn ac_ml_6_a_second_change_mid_veil_does_not_flash() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        s.settings.appearance.mode = lucidra_core::settings::ThemeMode::Light;
+        s.settings.appearance.light_theme = "daylight".into();
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(1)));
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(120)));
+        let strength = |s: &State| s.veil.alpha(s.now) * s.veil_colour.a;
+        let before = strength(&s);
+        assert!(before > 0.0 && before < 0.9, "mid-fade: {before}");
+        s.settings.appearance.language = "ar".into();
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(1)));
+        assert!(strength(&s) <= before + 0.05, "{} after {before}", strength(&s));
     }
 
     /// AC-ML-3: maximising glides the window's rim and corner radius to nothing, restoring glides
