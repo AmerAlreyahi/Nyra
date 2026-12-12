@@ -132,6 +132,18 @@ pub fn view(state: &State) -> Element<'_, Message> {
         ]
         .into(),
     };
+    // (the confirm that has just been closed back to Settings fades out over it)
+    let window = match state.fades.confirm_leaving(state.modal) {
+        Some((Modal::RemoveFolder(id, _), a, shift)) => modal::over_fading(
+            window,
+            || modal::card(remove_folder(state, id, s), REMOVE_W),
+            Message::CloseModal,
+            a,
+            shift,
+            true,
+        ),
+        _ => window,
+    };
     // the open right-click menu over the app's own surfaces (over media it is drawn inside the
     // media view, on the chrome's glass)
     let window = match context::layer(state, lucidra_kit::context_menu::Face::Flat, s) {

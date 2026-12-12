@@ -147,6 +147,11 @@ fn cards<'a>(
                 .collect();
             kit::card(face, width, (size.height, max_h), items)
         });
+        // (a submenu only fading out, its menu still open: it takes no click)
+        let card = match menu.sub.is_none() {
+            true => lucidra_kit::context_menu::inert(card),
+            false => card,
+        };
         cards.push((card, p));
     }
     cards

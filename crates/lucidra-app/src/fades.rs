@@ -104,11 +104,11 @@ impl Fades {
         turn(&mut self.song, before.song, now_t.song, now);
         let _ = self.panel.set(now_t.panel, now);
         self.follow_dialog(before.modal, now_t.modal, now);
-        self.follow_sub(menu, now);
         // the menu: a new one fades in; one closed by a choice is gone at once (the result
         // shows); a dismissed one (`dismiss`) fades out
         let key = menu.map(|m| (m.at, m.place.clone()));
-        if key != self.menu_key {
+        let changed = key != self.menu_key;
+        if changed {
             let open = key.is_some();
             self.menu_key = key;
             match open {
@@ -123,19 +123,35 @@ impl Fades {
                 false => self.menu.jump(false, now),
             }
         }
+        self.follow_sub(menu, changed, now);
         self.drop_finished();
     }
 
     /// A dialog opens (fades in from clear), closes (fades out, drawn as it was) or turns into
     /// another one at once (Settings under its Remove confirm: only the confirm is new).
     fn follow_dialog(&mut self, before: Modal, now_m: Modal, now: Instant) {
+        // Remove folder's confirm over the Settings page it was asked from: only the confirm
+        // fades (in, and out back to Settings); Settings itself stays
+        let confirm = |m: Modal, p: Modal| matches!((m, p), (Modal::RemoveFolder(_, Some(a)), Modal::Settings(b)) if a == b);
         match (before == Modal::None, now_m == Modal::None) {
             (true, false) => {
+                // (opened again while it fades out: from where it is, no blink)
+                if self.leaving_modal != Some(now_m) || !self.dialog.visible() {
+                    self.dialog.jump(false, now);
+                }
+                self.leaving_modal = None;
+                let _ = self.dialog.set(true, now);
+            }
+            (false, true) => {
+                self.leaving_modal = Some(before);
+                let _ = self.dialog.set(false, now);
+            }
+            (false, false) if before != now_m && confirm(now_m, before) => {
                 self.leaving_modal = None;
                 self.dialog.jump(false, now);
                 let _ = self.dialog.set(true, now);
             }
-            (false, true) => {
+            (false, false) if before != now_m && confirm(before, now_m) => {
                 self.leaving_modal = Some(before);
                 let _ = self.dialog.set(false, now);
             }
@@ -149,7 +165,14 @@ impl Fades {
 
     /// A submenu opens (fades in), or closes while its menu stays (fades out, drawn as it was);
     /// the menu closing takes it along (a choice: at once; a dismissal: with the menu's fade).
-    fn follow_sub(&mut self, menu: Option<&Menu>, now: Instant) {
+    fn follow_sub(&mut self, menu: Option<&Menu>, menu_changed: bool, now: Instant) {
+        // no menu, or another one: nothing of the last one's submenu goes on (a leaving menu
+        // draws its own submenu with its own fade)
+        if menu.is_none() || menu_changed {
+            self.sub_shown = None;
+            self.leaving_sub = None;
+            self.sub.jump(false, now);
+        }
         let Some(menu) = menu else { return };
         let same = |a: Option<SubMenu>, b: Option<SubMenu>| {
             a.map(|s| (s.parent, s.sub)) == b.map(|s| (s.parent, s.sub))
@@ -176,6 +199,10 @@ impl Fades {
     /// The dialog to draw now: the open one, or the one fading out, with its opacity and its
     /// growth (0.98 -> 1 about `centre` as it opens; leaving is opacity only).
     pub fn dialog_look(&self, open: Modal, centre: Point) -> Option<(Modal, f32, Shift)> {
+        // (a confirm leaving back to Settings: Settings is steady, see `confirm_leaving`)
+        if open != Modal::None && self.leaving_modal.is_some() {
+            return Some((open, 1.0, Shift::NONE));
+        }
         let (modal, on) = match (open, self.leaving_modal) {
             (Modal::None, Some(m)) if self.dialog.visible() => (m, false),
             (Modal::None, _) => return None,
@@ -184,6 +211,15 @@ impl Fades {
         let alpha = Fades::alpha(&self.dialog, on);
         let grow = 1.0 - self.dialog.rest(1.0 - motion::OPEN_SCALE);
         Some((modal, alpha, Shift::grow(grow, centre)))
+    }
+
+    /// The Remove-folder confirm fading out over the Settings page it was asked from (`open` is
+    /// that page): the copy to draw, its opacity (exits do not move).
+    pub fn confirm_leaving(&self, open: Modal) -> Option<(Modal, f32, Shift)> {
+        let m = self
+            .leaving_modal
+            .filter(|_| open != Modal::None && self.dialog.visible())?;
+        Some((m, Fades::alpha(&self.dialog, false), Shift::NONE))
     }
 
     /// The submenu to draw now: the open one (`live`), or the one fading out, and its opacity.
@@ -591,5 +627,112 @@ mod tests {
         let mut g = Fades::new(off(), t0);
         g.follow(off(), with(Modal::Shortcuts), None, t0);
         assert!(!g.moving());
+    }
+
+    /// Review (High): hover Speed >, choose 1.5x (the menu goes at once), then right-click
+    /// elsewhere: the old submenu does not come back to fade out beside the new menu.
+    #[test]
+    fn review_a_new_menu_has_no_leftover_submenu() {
+        use crate::context::{Action, Row, Sub};
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        motion::set_reduced(false);
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let row = Row {
+            action: Action::Speed,
+            enabled: true,
+            checked: false,
+        };
+        let mut menu = Menu::new(Place::VideoStage, Point::new(10.0, 10.0), vec![row], false);
+        let mut f = Fades::new(off(), t0);
+        f.follow(off(), off(), Some(&menu), t0);
+        menu.sub = Some(SubMenu {
+            parent: 0,
+            sub: Sub::Speed,
+            focus: None,
+        });
+        f.follow(off(), off(), Some(&menu), ms(300));
+        f.tick(ms(500));
+        // a choice: no menu; then a right-click elsewhere
+        f.follow(off(), off(), None, ms(600));
+        let other = Menu::new(
+            Place::VideoStage,
+            Point::new(400.0, 300.0),
+            vec![row],
+            false,
+        );
+        f.follow(off(), off(), Some(&other), ms(700));
+        assert!(f.sub_look(other.sub).is_none() && f.sub_look(None).is_none());
+        assert!(f.leaving_sub.is_none());
+        f.tick(ms(710));
+        assert!(
+            !f.moving() || f.menu.moving(),
+            "only the new menu's own fade runs"
+        );
+        f.tick(ms(900));
+        assert!(!f.moving());
+        // a menu that replaces another one that had its submenu closing
+        let mut third = other.clone();
+        third.sub = Some(SubMenu {
+            parent: 0,
+            sub: Sub::Speed,
+            focus: None,
+        });
+        f.follow(off(), off(), Some(&third), ms(1000));
+        third.sub = None;
+        f.follow(off(), off(), Some(&third), ms(1100));
+        assert!(f.leaving_sub.is_some());
+        let again = Menu::new(Place::VideoStage, Point::new(5.0, 5.0), vec![row], false);
+        f.follow(off(), off(), Some(&again), ms(1110));
+        assert!(
+            f.sub_look(None).is_none(),
+            "the closing submenu did not follow the old menu"
+        );
+    }
+
+    /// Review (Medium): the Remove-folder confirm asked from Settings fades in and out over
+    /// Settings, which stays steady; a dialog opened again while it fades out starts from
+    /// where it is.
+    #[test]
+    fn review_the_confirm_fades_over_settings_and_a_reopen_does_not_blink() {
+        use crate::app::SettingsPage::Library as Page;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        motion::set_reduced(false);
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let c = Point::new(640.0, 400.0);
+        let (settings, confirm) = (Modal::Settings(Page), Modal::RemoveFolder(7, Some(Page)));
+        let mut f = Fades::new(with(settings), t0);
+        f.follow(with(settings), with(confirm), None, t0);
+        let (m, a, _) = f.dialog_look(confirm, c).unwrap();
+        assert!(
+            m == confirm && a < 0.05 && f.moving(),
+            "the confirm fades in"
+        );
+        f.tick(ms(180));
+        assert_eq!(f.dialog_look(confirm, c).unwrap().1, 1.0);
+        // back to Settings: Settings steady, the confirm leaving over it
+        f.follow(with(confirm), with(settings), None, ms(300));
+        f.tick(ms(360));
+        let (m, a, shift) = f.dialog_look(settings, c).unwrap();
+        assert_eq!((m, a, shift), (settings, 1.0, Shift::NONE));
+        let (m, a, _) = f.confirm_leaving(settings).unwrap();
+        assert!(m == confirm && a > 0.0 && a < 1.0);
+        f.tick(ms(500));
+        assert!(f.confirm_leaving(settings).is_none() && !f.moving());
+        // reopening the sheet while it fades out: no jump back to clear
+        f.follow(off(), with(Modal::Shortcuts), None, ms(1000));
+        f.tick(ms(1180));
+        f.follow(with(Modal::Shortcuts), off(), None, ms(1200));
+        f.tick(ms(1230));
+        let mid = f.dialog.alpha();
+        assert!(mid > 0.0 && mid < 1.0);
+        f.follow(off(), with(Modal::Shortcuts), None, ms(1230));
+        assert!(
+            (f.dialog.alpha() - mid).abs() < 1e-6,
+            "turns from where it is"
+        );
     }
 }
