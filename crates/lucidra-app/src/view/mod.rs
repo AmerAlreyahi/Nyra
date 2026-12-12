@@ -539,11 +539,25 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
 
 /// The content card: the page's title and, until its feature lands, an honest placeholder.
 fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    let route = state.route();
+    // the page switch (`PAGE`): the page on screen and, for 280 ms, the one leaving it. (The
+    // leaving page is built from the state as it is now, with fresh widget state: a scrolled grid
+    // shows from its top while it leaves.)
+    // ponytail: the leaving copy builds with new widget state (scroll offsets, focus); keep its
+    // tree if a leaving page is ever seen jumping.
+    let pages = state.pages.view(state.now, |route| page(state, s, *route));
+    // (the floating player stays where it is while the pages slide under it)
+    match current::layer(state, s) {
+        Some(layer) => stack![pages, layer].width(Fill).height(Fill).into(),
+        None => pages,
+    }
+}
+
+/// The page of `route` in its card.
+fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, Message> {
     // the Music page is Recently played until the music library arrives (owner 2026-12-12);
     // the floating player shows over it as over every page (what plays is always on screen)
     if route == Route::Music {
-        return card(state, s, music::page(state, s));
+        return card(state, route, music::page(state, s));
     }
     if route == Route::Videos {
         let page = videos::page(state, s);
@@ -551,7 +565,7 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Some(line) => column![page, line].into(),
             None => page,
         };
-        return card(state, s, page);
+        return card(state, route, page);
     }
     if matches!(route, Route::Timeline | Route::Folders) {
         let body = match route {
@@ -562,7 +576,7 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Some(line) => column![body, line].into(),
             None => body,
         };
-        return card(state, s, column![body]);
+        return card(state, route, column![body]);
     }
     // (honest copy for a page not built yet: what it will do, never "app shell" talk)
     let (headline, body) = match route.soon() {
@@ -586,20 +600,20 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         secondary: None,
         keys: &[],
     }));
-    card(state, s, column![title, empty])
+    card(state, route, column![title, empty])
 }
 
-/// The content card, and over it the floating player's layer while something is current
-/// (AC-FP-2: it replaces the docked bar).
+/// The content card of a page (the floating player's layer is over all pages, in `content`:
+/// AC-FP-2, it replaces the docked bar).
 fn card<'a>(
     state: &'a State,
-    s: &'static Strings,
+    route: Route,
     page: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     // (a page that does not scroll — an empty state, a placeholder — keeps the floating player's
     // room below it, so it never covers the page's words; grids pad their own scroll content)
     let lib = &state.library;
-    let scrolls = match state.route() {
+    let scrolls = match route {
         Route::Timeline | Route::Folders => {
             lib.catalog.as_ref().is_some_and(|c| !c.roots.is_empty())
         }
@@ -615,11 +629,7 @@ fn card<'a>(
         false => state.clearance(),
     };
     let page = column![page.into(), Space::new().height(room)];
-    let card = framed(page);
-    match current::layer(state, s) {
-        Some(layer) => stack![card, layer].width(Fill).height(Fill).into(),
-        None => card,
-    }
+    framed(page)
 }
 
 /// The content card: `widget`, as the sidebar card (polish 2026-12-07: it was the window's own

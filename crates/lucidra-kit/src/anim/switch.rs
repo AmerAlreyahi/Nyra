@@ -151,6 +151,13 @@ impl<K: Clone + PartialEq> Switch<K> {
         )
     }
 
+    /// The x offset of the content coming in at `now` on screen (positive: to the right): forward
+    /// starts toward the end edge, back toward the start edge; 0 at rest.
+    pub fn offset(&self, now: Instant) -> f32 {
+        let mirror = if super::super::dir::rtl() { -1.0 } else { 1.0 };
+        self.current(now).1 * mirror
+    }
+
     /// (the new content's opacity, its x offset, the offset of the latest content that left) at
     /// `now`, in the screen's direction: forward comes from the end edge (the right in LTR, the
     /// left in RTL).
