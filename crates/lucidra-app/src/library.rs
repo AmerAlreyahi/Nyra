@@ -635,6 +635,12 @@ impl Library {
         grid
     }
 
+    /// The width of the layout cached for grid `which` (what the view last laid out).
+    pub fn laid_width(&self, which: Which) -> Option<u32> {
+        let cache = self.layouts.borrow();
+        cache.iter().find(|c| c.key.0 == which).map(|c| c.key.4)
+    }
+
     /// Whether the item's root is offline (its tile is dimmed).
     pub fn offline(&self, item: u32) -> bool {
         let Some(cat) = &self.catalog else {

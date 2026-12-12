@@ -4,8 +4,8 @@
 //! it is cheap: its Continue watching, Recently added and By folder sections come later). No
 //! video in the library: an empty state that offers the Videos folder. Pure.
 use iced::Element;
-use iced::widget::{Space, responsive};
 use iced::Fill;
+use iced::widget::{Space, responsive};
 use lucidra_core::folders::Standard;
 use lucidra_core::settings::GridLayout;
 use lucidra_kit::icon::Icon;
@@ -49,8 +49,9 @@ pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                     hint: None,
                 },
             ),
-            Body::Grid => responsive(move |size| dated_grid(state, s, size, mode, Which::Videos))
-                .into(),
+            Body::Grid => {
+                responsive(move |size| dated_grid(state, s, size, mode, Which::Videos)).into()
+            }
         }
     };
     // (the empty state and the grid fade into each other; a state the last update has not seen
