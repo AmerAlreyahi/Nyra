@@ -99,6 +99,10 @@ impl<M> Hook<M> for Root {
         if let Event::Mouse(_) = event {
             POINTER.set(cursor.position());
         }
+        // (a frame begins: the focus ring knows whether one was drawn in the last)
+        if let Event::Window(iced::window::Event::RedrawRequested(now)) = event {
+            super::anim::ring::begin(*now);
+        }
         // (which renderer this window draws with: fades run on the GPU only)
         super::fade::note_renderer(renderer);
         content.as_widget_mut().update(
