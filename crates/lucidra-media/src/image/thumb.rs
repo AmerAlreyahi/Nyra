@@ -47,6 +47,15 @@ pub fn from_bytes(bytes: Vec<u8>) -> Result<Rgba, Error> {
 }
 
 fn fit(src: &Source, header: &decode::Header) -> Result<Rgba, Error> {
+    if src.format == Format::Raw {
+        // ponytail: RAW library thumbnails are out of scope for v0.1 (`docs/specs/raw-photos.md`);
+        // use the embedded preview when present and never run a full Bayer develop for a 320 px
+        // grid tile.
+        let Some(prev) = decode::raw_preview(src, header, (SIDE, SIDE))? else {
+            return Err(Error::Unsupported("raw".into()));
+        };
+        return Ok(decode::halve_to(prev, None, SIDE));
+    }
     let screen = decode::screen(src, header, (SIDE, SIDE))?;
     Ok(decode::halve_to(screen, None, SIDE))
 }
@@ -205,6 +214,47 @@ mod tests {
         assert!(make(&path, &t, |_| {}).is_err());
         assert!(decode_cached(b"not a thumbnail").is_err());
         assert!(from_bytes(b"GIF89a....".to_vec()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn review_minor_thumb_never_full_develops_previewless_raw() {
+        let dir = std::env::temp_dir().join(format!("lucidra-thumb-raw-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let no_prev = dir.join("no_prev.dng");
+        let bytes = crate::image::testing::dng(
+            64,
+            48,
+            |_, _| [30_000, 30_000, 30_000],
+            None,
+            Some(1),
+            &[],
+            &[],
+            &[],
+        );
+        std::fs::write(&no_prev, &bytes).unwrap();
+        assert!(
+            matches!(
+                make(&no_prev, &Ticket::new(), |_| {}),
+                Err(Error::Unsupported(_))
+            ),
+            "library thumbnail must skip preview-less RAW instead of running full develop"
+        );
+        let with_prev = dir.join("with_prev.dng");
+        let prev_jpg = solid_jpeg(800, 600, [10, 120, 200]);
+        let bytes = crate::image::testing::dng(
+            64,
+            48,
+            |_, _| [30_000, 30_000, 30_000],
+            Some((800, 600, &prev_jpg)),
+            Some(1),
+            &[],
+            &[],
+            &[],
+        );
+        std::fs::write(&with_prev, &bytes).unwrap();
+        let t = make(&with_prev, &Ticket::new(), |_| {}).expect("uses embedded preview");
+        assert_eq!((t.width, t.height), (320, 240));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

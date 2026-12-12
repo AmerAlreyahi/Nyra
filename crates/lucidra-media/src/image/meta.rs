@@ -50,8 +50,7 @@ impl Meta {
                         .map(|p| String::from_utf8_lossy(p).into_owned())
                         .collect::<Vec<_>>()
                         .join(" ");
-                    let s = s.trim_matches(|c: char| c == '\0' || c.is_whitespace());
-                    (!s.is_empty()).then(|| s.to_string())
+                    clean_exif_text(&s)
                 }
                 _ => None,
             }
@@ -124,18 +123,35 @@ fn trim(v: f64, decimals: usize) -> String {
     }
 }
 
+/// Longest EXIF text value kept for UI display (camera, lens): bounds pathological tags so
+/// multi-megabyte strings never reach text layout (AC-RAW-4, AC-RAW-6).
+pub(super) const MAX_EXIF_TEXT: usize = 128;
+
+/// Strips NULs and surrounding whitespace and caps to [`MAX_EXIF_TEXT`] Unicode scalar values.
+pub(super) fn clean_exif_text(s: &str) -> Option<String> {
+    let cleaned: String = s
+        .chars()
+        .filter(|&c| c != '\0')
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(MAX_EXIF_TEXT)
+        .collect();
+    let trimmed = cleaned.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
 /// `Model`, prefixed by `Make` when the model does not already name it.
 pub(super) fn format_camera(make: Option<String>, model: Option<String>) -> Option<String> {
-    let clean = |s: String| {
-        let t = s.trim_matches(|c: char| c == '\0' || c.is_whitespace());
-        (!t.is_empty()).then(|| t.to_string())
-    };
-    match (make.and_then(clean), model.and_then(clean)) {
+    match (
+        make.as_deref().and_then(clean_exif_text),
+        model.as_deref().and_then(clean_exif_text),
+    ) {
         (Some(make), Some(model)) => {
             let first = make.split_whitespace().next().unwrap_or("").to_lowercase();
             match model.to_lowercase().contains(&first) {
                 true => Some(model),
-                false => Some(format!("{make} {model}")),
+                false => clean_exif_text(&format!("{make} {model}")),
             }
         }
         (None, Some(model)) => Some(model),

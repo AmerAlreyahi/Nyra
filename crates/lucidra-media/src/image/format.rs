@@ -166,6 +166,8 @@ impl Format {
     /// The format of `bytes` at `path`: content wins over the extension, except that TIFF-based
     /// camera RAWs (DNG, NEF, ARW, PEF, SRW) share the standard TIFF header and are recognised as
     /// [`Format::Raw`] when the extension names a RAW type.
+    // ponytail: a DNG renamed `.tif` is detected as Format::Tiff (fails cleanly in `image`'s TIFF
+    // decoder) rather than sniffing TIFF tag 0xC612 (`DNGVersion`); sniff IFD0 if that ever matters.
     pub fn detect(bytes: &[u8], path: &Path) -> Option<Format> {
         let by_ext = Format::of_path(path);
         match Format::sniff(bytes) {
