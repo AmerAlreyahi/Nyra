@@ -117,4 +117,20 @@ mod tests {
         assert_eq!(level(true), 1.0, "the CPU renderer");
         FRAME.set(None);
     }
+
+    /// AC-ML-8: under reduced motion the edge is lit at once and nothing is left moving.
+    #[test]
+    fn ac_ml_8_the_edge_is_instant_when_motion_is_reduced() {
+        fade::set_cpu(false);
+        motion::set_reduced(true);
+        let t0 = Instant::now();
+        FRAME.set(Some(t0));
+        GLOW.set(Shown::at_rest(motion::WIDGET, false, t0));
+        assert_eq!(level(true), 1.0);
+        assert!(!GLOW.get().moving(t0));
+        assert_eq!(level(false), 0.0);
+        assert!(!GLOW.get().moving(t0));
+        motion::set_reduced(false);
+        FRAME.set(None);
+    }
 }
