@@ -1329,6 +1329,7 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                 },
                 K::Named(Named::ArrowUp) if plain => Key::VolumeUp,
                 K::Named(Named::ArrowDown) if plain => Key::VolumeDown,
+                K::Named(Named::F11) if plain => Key::Fullscreen,
                 K::Named(Named::Home) if plain => Key::Start,
                 K::Named(Named::End) if plain => Key::End,
                 K::Named(Named::Enter) if plain => Key::Enter,

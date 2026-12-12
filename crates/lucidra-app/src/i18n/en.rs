@@ -435,4 +435,10 @@ pub static EN: Strings = Strings {
     m_err_folder: "The folder could not be shown.",
     m_err_copy: "Nothing could be copied to the clipboard.",
     m_dismiss: "Dismiss",
+    v_wrap_first: "Back to the first photo",
+    v_wrap_last: "Jumped to the last photo",
+    v_lock_zoom: "Lock zoom",
+    loop_ends: "Loop at folder ends",
+    loop_ends_d: "After the last photo comes the first, and the other way round",
+    kw_loop_ends: "wrap loop end first last folder photos next previous",
 };

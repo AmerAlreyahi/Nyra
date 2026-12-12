@@ -1340,7 +1340,7 @@ fn review_ctx_menus_find_their_item_and_folder_again_after_a_reload() {
     let _ = s.update(Message::Ctx(ctx::Msg::Pick(0)));
     let name = s.viewer.current().unwrap().file_name().unwrap().to_owned();
     assert_eq!(name, "IMG_2047.HEIC", "Open acts on that tile");
-    s.viewer.close();
+    let _ = s.viewer.close();
     // a folder whose position moved
     let _ = s.update(Message::Go(Route::Folders));
     let cat = s.library.catalog.clone().unwrap();

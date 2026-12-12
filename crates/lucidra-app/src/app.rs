@@ -98,6 +98,11 @@ pub enum Message {
     Go(Route),
     Back,
     Forward,
+    /// The mouse's Back / Forward button (`true`: Back): in the Viewer the previous / next photo
+    /// (AC-UXF-3), else the history.
+    MouseNav(bool),
+    /// Settings › Viewer › Loop at folder ends.
+    ViewerLoop(bool),
     /// Alt + ← (`true`) or Alt + → as seen: back / forward, mirrored in RTL.
     ArrowKey(bool),
     ToggleSidebar,
@@ -570,6 +575,12 @@ impl State {
         let float_before = self.float_shown().is_some();
         let panel_before = self.settings.player.panel && self.expanded();
         let fades_before = crate::fades::Targets::of(self);
+        // the photo the Viewer shows now: the grid comes back to it (AC-UXF-4)
+        let last_photo = self
+            .viewer
+            .shown
+            .then(|| self.viewer.current().cloned())
+            .flatten();
         let task = self.step(message);
         // the open menu follows the state: its rows anew (Pause / Play, Fit after a zoom), its
         // place found again after a catalog reload; a menu whose place went away (the film
@@ -589,13 +600,23 @@ impl State {
         // is a new scroll area: the Timeline is put back where it was (AC-LIB-12), a folder's
         // starts at its top
         let grid_now = self.shown_grid();
+        let from_viewer = last_photo.is_some() && !self.viewer.shown;
         let task = match (grid_now != grid_before, grid_now) {
-            (true, Some(which @ (Which::Timeline | Which::Videos))) => {
+            (true, Some(which))
+                if which == Which::Videos || from_viewer || which == Which::Timeline =>
+            {
                 let id = match which {
                     Which::Videos => library::VIDEOS_ID,
                     _ => library::TIMELINE_ID,
                 };
-                match self.library.scroll.get(&which).map(|s| s.0) {
+                // back from the Viewer: the grid shows the photo last seen (AC-UXF-4); else
+                // where it was
+                let y = last_photo
+                    .as_deref()
+                    .filter(|_| from_viewer)
+                    .and_then(|p| self.library.reveal(which, p))
+                    .or_else(|| self.library.scroll.get(&which).map(|s| s.0));
+                match y {
                     Some(y) if y > 0.0 => Task::batch([
                         task,
                         iced::widget::operation::scroll_to(
@@ -895,9 +916,7 @@ impl State {
             }
             current::Stopped::Video(path, at, mini) => {
                 let quiet = self.stop_music();
-                if self.viewer.shown {
-                    self.viewer.close();
-                }
+                let left = self.close_viewer();
                 self.video.viewport = self.window_size;
                 let (task, fx) = self.video.open_at(path, Some(at), &mut self.settings);
                 if fx.save {
@@ -905,7 +924,7 @@ impl State {
                 }
                 // (back where it was stopped: the card stays a card, review nit)
                 self.video.mini = mini;
-                Task::batch([quiet, task.map(Message::Video)])
+                Task::batch([quiet, left, task.map(Message::Video)])
             }
         }
     }
@@ -924,6 +943,15 @@ impl State {
     }
 
     /// A message for the Viewer; a save it asks for is done here.
+    /// The Viewer goes back to the library (leaving full screen, AC-UXF-3); nothing when it is not
+    /// shown.
+    fn close_viewer(&mut self) -> Task<Message> {
+        match self.viewer.shown {
+            true => self.viewer.close().map(Message::Viewer),
+            false => Task::none(),
+        }
+    }
+
     /// Something other than the pointer keeps the Viewer's chrome up (AC-UXF-1): its info panel, a
     /// menu or dialog over it, keyboard focus on a chrome control.
     fn viewer_held(&self) -> bool {
@@ -1036,9 +1064,7 @@ impl State {
     pub fn open_video(&mut self, path: std::path::PathBuf) -> Task<Message> {
         let mut tasks = vec![self.stop_music()];
         self.current.toast = None;
-        if self.viewer.shown {
-            self.viewer.close();
-        }
+        tasks.push(self.close_viewer());
         self.video.viewport = self.window_size;
         let (task, fx) = self.video.open(path, &mut self.settings);
         if fx.save {
@@ -1227,13 +1253,30 @@ impl State {
                 return self.collapse();
             }
             Message::Back if self.viewer.shown && self.modal == Modal::None => {
-                self.viewer.close();
+                return self.close_viewer();
             }
             Message::Back => {
                 if self.history.back() {
                     self.arrived();
                 }
             }
+            Message::MouseNav(back) => {
+                if self.viewer.shown && !self.video.covers() && self.modal == Modal::None {
+                    let go = if back {
+                        viewer::Go::Previous
+                    } else {
+                        viewer::Go::Next
+                    };
+                    return self.viewer_msg(viewer::Msg::Go(go));
+                }
+                return self.step(if back {
+                    Message::Back
+                } else {
+                    Message::Forward
+                });
+            }
+            // (the history behind the Viewer stays as it is)
+            Message::Forward if self.viewer.shown => {}
             Message::Forward => {
                 if self.history.forward() {
                     self.arrived();
@@ -1354,12 +1397,11 @@ impl State {
                 }
             }
             Message::Escape if self.modal == Modal::None && self.viewer.shown => {
-                if let Some((task, fx)) = self.viewer.escape(&mut self.settings.viewer) {
-                    if fx.save {
-                        self.remember();
-                    }
-                    return task.map(Message::Viewer);
+                let (task, fx) = self.viewer.escape(&mut self.settings.viewer);
+                if fx.save {
+                    self.remember();
                 }
+                return task.map(Message::Viewer);
             }
             Message::Escape if self.modal == Modal::None && self.player.focus.is_some() => {
                 self.player.focus = None;
@@ -1576,6 +1618,10 @@ impl State {
                     return Task::none();
                 }
                 return self.current_msg(msg);
+            }
+            Message::ViewerLoop(on) => {
+                self.settings.viewer.loop_ends = on;
+                self.remember();
             }
             Message::Hwdec(on) => {
                 self.settings.player.hwdec = on;
@@ -2155,7 +2201,7 @@ impl State {
         }
         if self.viewer.shown && !self.video.covers() {
             subs.push(event::listen_with(viewer::on_event).map(Message::Viewer));
-            if self.viewer.may_hide(self.viewer_held()) {
+            if self.viewer.may_hide(self.viewer_held()) || self.viewer.note.is_some() {
                 subs.push(
                     lucidra_kit::motion::beats().map(|t| Message::Viewer(viewer::Msg::Beat(t))),
                 );
@@ -2459,8 +2505,12 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
             }
             _ => None,
         },
-        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => Some(Message::Back),
-        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => Some(Message::Forward),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => {
+            Some(Message::MouseNav(true))
+        }
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => {
+            Some(Message::MouseNav(false))
+        }
         Event::Window(window::Event::Opened { .. }) => Some(Message::Opened(id)),
         Event::Window(window::Event::Moved(p)) => Some(Message::WindowMoved(p)),
         Event::Window(window::Event::Resized(size)) => Some(Message::WindowResized(id, size)),
@@ -2741,7 +2791,7 @@ mod tests {
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)),
                 Ignored,
             ),
-            "Some(Back)",
+            "Some(MouseNav(true))",
         );
         is(
             msg(
@@ -2751,6 +2801,48 @@ mod tests {
                 Ignored,
             ),
             "None",
+        );
+    }
+
+    /// AC-UXF-3: in the Viewer the mouse's Back / Forward are the previous / next photo and leave
+    /// the history alone; elsewhere they are Back / Forward; the last Esc returns to the library.
+    #[test]
+    fn ac_uxf_3_mouse_buttons_and_esc_in_the_viewer() {
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Opened(window::Id::unique()));
+        let _ = s.update(Message::Go(Route::Music));
+        let _ = s.update(Message::Back);
+        assert_eq!(s.route(), Route::Timeline);
+        let _ = s.update(Message::MouseNav(false));
+        assert_eq!(
+            s.route(),
+            Route::Music,
+            "outside the Viewer: history forward"
+        );
+        let _ = s.update(Message::MouseNav(true));
+        let files: Vec<std::path::PathBuf> =
+            (0..3).map(|i| format!("/nowhere/{i}.jpg").into()).collect();
+        let _ = s.viewer.open_list(files, 1, iced::Size::new(800.0, 600.0));
+        let _ = s.update(Message::MouseNav(false));
+        assert_eq!(s.viewer.index, 2, "forward: the next photo");
+        let _ = s.update(Message::MouseNav(true));
+        let _ = s.update(Message::MouseNav(true));
+        assert_eq!(s.viewer.index, 0, "back: the previous photo");
+        assert_eq!(
+            s.route(),
+            Route::Timeline,
+            "the history behind it did not move"
+        );
+        let _ = s.update(Message::Forward);
+        assert_eq!(
+            s.route(),
+            Route::Timeline,
+            "Alt+→ in the Viewer leaves the history alone"
+        );
+        let _ = s.update(Message::Escape);
+        assert!(
+            !s.viewer.shown,
+            "Esc with nothing left to close returns to the library"
         );
     }
 
