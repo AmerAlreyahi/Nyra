@@ -322,6 +322,10 @@ pub struct State {
     pub body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
     /// The drop target over the window while files are dragged over it.
     pub drop_over: lucidra_kit::anim::Appear<()>,
+    /// Settings' page on screen and the one leaving it, and the nav's page list or search results
+    /// (`Switch`: a slide with a fade, toward the page after it in the list).
+    pub settings_pages: lucidra_kit::anim::Switch<SettingsPage>,
+    pub settings_find: lucidra_kit::anim::Switch<bool>,
     /// The last navigation was Back (the page comes from the start edge).
     nav_back: bool,
     /// This process serves the single-instance endpoint (ADR 0015).
@@ -378,6 +382,11 @@ impl State {
             group_x: [lucidra_kit::anim::Expand::new(true, Instant::now()); 4],
             lit_x: lucidra_kit::anim::Glide::new([0.0; 14], Instant::now()),
             thumbs: crate::lively::Thumbs::at_rest_default(Instant::now()),
+            settings_pages: lucidra_kit::anim::Switch::slide(
+                SettingsPage::Appearance,
+                Instant::now(),
+            ),
+            settings_find: lucidra_kit::anim::Switch::slide(false, Instant::now()),
             drop_over: lucidra_kit::anim::Appear::new(
                 lucidra_kit::motion::WIDGET,
                 lucidra_kit::motion::POPOVER_ENTER,
@@ -627,6 +636,35 @@ impl State {
         self.lit_x.get(i, self.now).clamp(0.0, 1.0)
     }
 
+    /// Settings' page and its nav's list slide to what the state shows now (a dialog that has just
+    /// opened is simply there).
+    fn follow_settings(&mut self, before: Modal, now: Instant) {
+        use lucidra_kit::anim::Switch;
+        let Modal::Settings(page) = self.modal else {
+            return;
+        };
+        let was_open = matches!(before, Modal::Settings(_));
+        let find = self.find.open();
+        if *self.settings_pages.key() != page {
+            let at = |p: SettingsPage| SettingsPage::ALL.iter().position(|x| *x == p);
+            match was_open {
+                true => {
+                    let forward = at(page) >= at(*self.settings_pages.key());
+                    self.settings_pages.go(page, forward, now);
+                }
+                false => self.settings_pages = Switch::slide(page, now),
+            }
+        }
+        if *self.settings_find.key() != find {
+            match was_open {
+                true => {
+                    self.settings_find.go(find, find, now);
+                }
+                false => self.settings_find = Switch::slide(find, now),
+            }
+        }
+    }
+
     fn arrived(&mut self) {
         // the page slides in from the side the navigation came from (`nav_back`: Back)
         let forward = !std::mem::take(&mut self.nav_back);
@@ -645,6 +683,7 @@ impl State {
             _ => Instant::now(),
         };
         let grid_before = self.shown_grid();
+        let modal_before = self.modal;
         let float_before = self.float_shown().is_some();
         let panel_before = self.settings.player.panel && self.expanded();
         let fades_before = crate::fades::Targets::of(self);
@@ -677,6 +716,7 @@ impl State {
                 }
             }
         }
+        self.follow_settings(modal_before, now);
         let thumbs = {
             let mut t = self.thumbs;
             t.follow(self, now);
@@ -1726,6 +1766,8 @@ impl State {
                 self.pages.prune(now);
                 self.body.prune(now);
                 self.drop_over.prune(now);
+                self.settings_pages.prune(now);
+                self.settings_find.prune(now);
                 self.indexing.prune(now);
                 let mut tasks = Vec::new();
                 if self.viewer.gliding() {
@@ -2283,6 +2325,8 @@ impl State {
             || lucidra_kit::motion::Moving::moving(&self.thumbs, self.now)
             || lucidra_kit::motion::Moving::moving(&self.body, self.now)
             || lucidra_kit::motion::Moving::moving(&self.drop_over, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.settings_pages, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.settings_find, self.now)
             || lucidra_kit::motion::Moving::moving(&self.indexing, self.now)
             || lucidra_kit::motion::Moving::moving(&self.index_share, self.now)
             || self
@@ -3399,6 +3443,39 @@ mod tests {
         let _ = s.update(Message::DropOver(true));
         let _ = s.update(Message::Dropped("/p/photo.jpg".into()));
         assert!(!s.drop_over.on());
+    }
+
+    /// AC-ML-6 (SWITCH): Settings' pages slide into each other (toward the page after it in the
+    /// list), the dialog just opened is simply there, and the clock stops after.
+    #[test]
+    fn ac_ml_6_settings_pages_slide_and_the_clock_stops() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating(), "an opened dialog is simply there");
+        let _ = s.update(Message::SettingsPage(SettingsPage::Player));
+        let at = s.now;
+        assert!(
+            lucidra_kit::motion::Moving::moving(&s.settings_pages, s.now),
+            "the page slides"
+        );
+        assert_eq!(*s.settings_pages.key(), SettingsPage::Player);
+        let off = s.settings_pages.offset(at + Duration::from_millis(60));
+        assert!(off != 0.0, "{off}");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        // closing and opening again does not slide from the page it was left on
+        let _ = s.update(Message::CloseModal);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!lucidra_kit::motion::Moving::moving(
+            &s.settings_pages,
+            s.now
+        ));
     }
 
     /// AC-ML-3: maximising glides the window's rim and corner radius to nothing, restoring glides
