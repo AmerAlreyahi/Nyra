@@ -13,6 +13,7 @@ use crate::db::{self, Root};
 use crate::ident::{self, Id};
 use crate::kind::Kind;
 use crate::pathbytes;
+use lucidra_media::image::natural;
 
 /// One indexed file.
 #[derive(Debug, Clone, PartialEq)]
@@ -67,6 +68,8 @@ pub struct Song {
     pub title: Option<Box<str>>,
     pub artist: Option<Box<str>>,
     pub album: Option<Box<str>>,
+    /// The disc number (0: none).
+    pub disc: u32,
     /// The track number (0: none).
     pub track: u32,
 }
@@ -191,9 +194,9 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
     // no extra column (measured: the tags in the scan above cost +6 % on 10k photos)
     {
         let mut st = conn.prepare(
-            "SELECT id, title, artist, album, track_no FROM assets WHERE kind = 'audio'",
+            "SELECT id, title, artist, album, track_no, disc_no FROM assets WHERE kind = ?1",
         )?;
-        let mut rows = st.query([])?;
+        let mut rows = st.query([Kind::Audio.as_str()])?;
         while let Some(r) = rows.next()? {
             let Some(id) = ident::parse(r.get_ref(0)?.as_str()?) else {
                 continue;
@@ -213,6 +216,9 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
                 album: text(3)?,
                 track: r
                     .get::<_, Option<i64>>(4)?
+                    .map_or(0, |t| t.clamp(0, 9999) as u32),
+                disc: r
+                    .get::<_, Option<i64>>(5)?
                     .map_or(0, |t| t.clamp(0, 9999) as u32),
             }));
         }
@@ -332,6 +338,22 @@ fn push(
     Ok(())
 }
 
+/// The natural-order rank of each text, lower-cased and compared as the file lists are (equal
+/// texts share a rank; `None` ranks last). One key per distinct text.
+fn ranks<'a>(texts: impl Iterator<Item = Option<&'a str>>) -> Vec<u32> {
+    let lower: Vec<Option<String>> = texts.map(|t| t.map(str::to_lowercase)).collect();
+    let mut distinct: Vec<&str> = lower.iter().flatten().map(String::as_str).collect();
+    distinct.sort_unstable();
+    distinct.dedup();
+    let mut keyed: Vec<_> = distinct.into_iter().map(|t| (natural::key(t), t)).collect();
+    keyed.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let rank: HashMap<&str, u32> = keyed.iter().zip(0..).map(|((_, t), r)| (*t, r)).collect();
+    lower
+        .iter()
+        .map(|t| t.as_deref().map_or(u32::MAX, |t| rank[t]))
+        .collect()
+}
+
 /// Orders the lists and counts the totals.
 fn finish(cat: &mut Catalog) {
     let items = &cat.items;
@@ -350,28 +372,45 @@ fn finish(cat: &mut Catalog) {
             None => items[s.item as usize].name.to_string_lossy().to_lowercase(),
         }
     };
-    let low = |t: &Option<Box<str>>| t.as_deref().map(str::to_lowercase);
-    // (artist, album, track, title; lower case) per song, worked out once for the sort
-    type Keyed = (Option<String>, Option<String>, u32, String, Song);
-    let mut keyed: Vec<Keyed> = cat
-        .songs
-        .drain(..)
-        .map(|s| (low(&s.artist), low(&s.album), s.track, title(&s), s))
+    // (artist, album, disc, track, then title; natural order, lower case). B1: building natural
+    // keys inside the comparison cost ~10M key builds (~1 s) for 100k songs. Now the distinct
+    // artists and albums (a few hundred) are ranked once, the songs sort on four integers, and
+    // a title key is built only for songs that tie on all four (an untagged album).
+    let songs = std::mem::take(&mut cat.songs);
+    let artists = ranks(songs.iter().map(|s| s.artist.as_deref()));
+    let albums = ranks(songs.iter().map(|s| s.album.as_deref()));
+    let mut order: Vec<(u32, u32, u32, u32, u32)> = (0..songs.len())
+        .map(|i| {
+            (
+                artists[i],
+                albums[i],
+                songs[i].disc,
+                songs[i].track,
+                i as u32,
+            )
+        })
         .collect();
-    let nat = |a: &str, b: &str| lucidra_media::image::natural::cmp(a, b);
-    let opt = |a: &Option<String>, b: &Option<String>| match (a, b) {
-        (Some(x), Some(y)) => nat(x, y),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => std::cmp::Ordering::Equal,
-    };
-    keyed.sort_by(|a, b| {
-        opt(&a.0, &b.0)
-            .then_with(|| opt(&a.1, &b.1))
-            .then_with(|| a.2.cmp(&b.2))
-            .then_with(|| nat(&a.3, &b.3))
-    });
-    cat.songs = keyed.into_iter().map(|k| k.4).collect();
+    order.sort_unstable();
+    let mut start = 0;
+    while start < order.len() {
+        let same = |o: &(u32, u32, u32, u32, u32)| {
+            o.0 == order[start].0
+                && o.1 == order[start].1
+                && o.2 == order[start].2
+                && o.3 == order[start].3
+        };
+        let end = start + order[start..].iter().take_while(|o| same(o)).count();
+        if end - start > 1 {
+            order[start..end]
+                .sort_by_cached_key(|o| (natural::key(&title(&songs[o.4 as usize])), o.4));
+        }
+        start = end;
+    }
+    let mut slots: Vec<Option<Song>> = songs.into_iter().map(Some).collect();
+    cat.songs = order
+        .iter()
+        .filter_map(|o| slots[o.4 as usize].take())
+        .collect();
     for d in &mut cat.dirs {
         d.items.sort_unstable_by(newest_first);
     }
@@ -442,6 +481,7 @@ mod tests {
                 artist: None,
                 album: None,
                 track_no: None,
+                disc_no: None,
                 year: None,
                 audio_codec: None,
             }),
@@ -513,6 +553,110 @@ mod tests {
             mtime,
             facts,
         }
+    }
+
+    #[test]
+    fn review_nit_songs_sort_by_disc_before_track() {
+        let dir = std::env::temp_dir().join(format!("lucidra-cat-disc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (mut w, _) = db::open(&dir, db::BUSY).unwrap();
+        let r = w.add_root(Path::new("/music")).unwrap().unwrap();
+        let mut rows = Vec::new();
+        // (id, disc, track): disc 2 track 1 must come after disc 1 track 2
+        for (id, disc, track) in [(1u8, 2, 1), (2, 1, 2), (3, 1, 1), (4, 2, 2)] {
+            let mut row = song(
+                r.id,
+                &format!("{id}.flac"),
+                id,
+                (Some("t"), Some("a"), Some("b"), track),
+            );
+            if let Row::Put { facts, .. } = &mut row {
+                facts.disc_no = Some(disc);
+                facts.title = Some(format!("d{disc}t{track}"));
+            }
+            rows.push(row);
+        }
+        w.apply(&rows).unwrap();
+        let cat = load(&db::open_reader(&dir).unwrap()).unwrap();
+        let order: Vec<_> = cat
+            .songs
+            .iter()
+            .map(|s| s.title.as_deref().unwrap())
+            .collect();
+        assert_eq!(order, ["d1t1", "d1t2", "d2t1", "d2t2"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `cargo test --release -p lucidra-library perf_100k -- --ignored --nocapture`: the numbers
+    /// of docs/perf.md (B1): 100k tagged songs written, then `load`ed.
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn perf_100k_songs_load() {
+        let dir = std::env::temp_dir().join(format!("lucidra-cat-100k-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (mut w, _) = db::open(&dir, db::BUSY).unwrap();
+        let r = w.add_root(Path::new("/music")).unwrap().unwrap();
+        let names = ["Nour", "نور", "Amman Session", "", "Zeit 2", "Zeit 10"];
+        let rows: Vec<Row> = (0..100_000u32)
+            .map(|i| {
+                let a = names[(i % 6) as usize];
+                let mut id = [0u8; 32];
+                id[..4].copy_from_slice(&i.to_le_bytes());
+                let mut row = song(
+                    r.id,
+                    &format!("{}/{i}.mp3", i % 500),
+                    0,
+                    (
+                        Some(&format!("Song {}", (i * 7919) % 100_000)),
+                        Some(a),
+                        Some(&format!("Album {}", i % 700)),
+                        i % 14,
+                    ),
+                );
+                if let Row::Put { facts, .. } = &mut row {
+                    facts.id = id;
+                }
+                row
+            })
+            .collect();
+        for chunk in rows.chunks(5000) {
+            w.apply(chunk).unwrap();
+        }
+        let reader = db::open_reader(&dir).unwrap();
+        for _ in 0..3 {
+            let t = std::time::Instant::now();
+            let cat = load(&reader).unwrap();
+            println!(
+                "PERF songs n={} load_ms={:.1}",
+                cat.songs.len(),
+                t.elapsed().as_secs_f64() * 1e3
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn breaker_b1_sorting_songs_builds_each_key_once() {
+        // the old sort built two keys per comparison (~1 s for 100k songs in release); 30k songs
+        // sort in ~100 ms in a debug build (the old way: ~600 ms)
+        let mut cat = Catalog::default();
+        for i in 0..30_000u32 {
+            cat.songs.push(Song {
+                item: i,
+                title: Some(format!("Title {}", (i * 7919) % 30_000).into()),
+                artist: Some(format!("Artist {}", i % 300).into()),
+                album: Some(format!("Album {}", i % 40).into()),
+                disc: 0,
+                track: i % 12,
+            });
+        }
+        let t = std::time::Instant::now();
+        finish(&mut cat);
+        assert!(
+            t.elapsed() < std::time::Duration::from_millis(350),
+            "{:?}",
+            t.elapsed()
+        );
     }
 
     #[test]

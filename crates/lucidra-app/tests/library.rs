@@ -60,6 +60,7 @@ fn put(root: i64, rel: &str, kind: Kind, aspect: f32, taken: i64, ms: u64, n: us
             artist: None,
             album: None,
             track_no: None,
+            disc_no: None,
             year: None,
             audio_codec: None,
         }),

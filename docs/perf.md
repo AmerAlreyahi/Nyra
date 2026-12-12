@@ -508,3 +508,14 @@ three interleaved rounds; round 1 ran while another build finished (both sides n
 | Second launch while one runs, process start → exit (forwarded, no window) | a second window + "library in use" | **9–28 ms** wall (n = 10, median ~12 ms) | — | — | ✅ dynamic loading dominates; the running app answers from its listener thread |
 | Catalog load, 10k photos (`index_bench`, ms min / median, 3 rounds) | 9.7/10.7, 16.9/17.8, 9.3/10.3 | **9.8/10.0, 9.3/10.0, 9.5/10.1** | ≈ 0 | 1.00× | ✅ the songs' tags come from a second query on the `(kind, taken_at)` index; reading them in the main scan was +6 % (min 14.0 → 14.9 ms), so it was moved |
 | Found-folder detection | — | 3 × (`read_dir` + 1 entry), once, own thread | — | — | never on the UI thread; nothing walked |
+
+**Songs sort (break B1), 2026-12-12.** Release, 100,000 tagged audio files (6 artists incl. Arabic
+and empty, 700 albums, 14 tracks, repeated titles; `cargo test --release -p lucidra-library
+perf_100k -- --ignored --nocapture`), `catalog::load` on a warm catalog, 3 runs each. Before =
+`finish()` building two natural-sort keys per comparison; after = distinct artists and albums
+ranked once, songs sorted on four integers, a title key only for songs tied on all four.
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| Songs sort alone, 100k | ≈ 500 ms | **56–66 ms** | −≈ 440 ms | ≈ 0.12× | ✅ well under 100 ms; this data is the worst case (every album ties on track, so most songs need a title key) |
+| `catalog::load`, 100k songs | 608–681 ms | **203–237 ms** | −≈ 430 ms | 0.33× | the rest is the two table scans (photos: 65–72 ms) and the tags query |
+| Disc number | ignored (and never stored) | read from the tag, stored, sorted before track | — | — | review nit |
