@@ -760,7 +760,7 @@ impl Viewer {
                 if let Some(path) = self.current().cloned() {
                     let t = self.turns.entry(path).or_default();
                     t.quarters = (t.quarters + if cw { 1 } else { 3 }) % 4;
-                    self.view.set(zoom::Mode::Fit);
+                    self.view.set(self.mode_kept(settings.lock_zoom));
                     self.snap();
                 }
             }
@@ -929,14 +929,18 @@ impl Viewer {
         };
         self.index = to;
         // fit and fill are kept, a set zoom resets (flow 1 step 6) unless it is locked
-        let mode = match (self.view.mode, settings.lock_zoom) {
-            (zoom::Mode::Scale(_), false) => zoom::Mode::Fit,
-            (m, _) => m,
-        };
-        self.view.set(mode);
+        self.view.set(self.mode_kept(settings.lock_zoom));
         self.snap(); // (next / previous is instant)
         self.menu = false;
         self.want()
+    }
+
+    /// The zoom mode a step or a turn keeps: fit and fill stay, a set zoom resets unless locked.
+    fn mode_kept(&self, locked: bool) -> zoom::Mode {
+        match (self.view.mode, locked) {
+            (zoom::Mode::Scale(_), false) => zoom::Mode::Fit,
+            (m, _) => m,
+        }
     }
 
     /// The paths of the ±2 window with their priority (current 0, ±1 1, ±2 2).
@@ -1716,6 +1720,22 @@ mod tests {
         let mut v = shown(3, 0);
         send(&mut v, Msg::Key(Key::Actual), false);
         let _ = v.update(Msg::Go(Go::Next), &mut s, false);
+        assert_eq!(v.view.mode, zoom::Mode::Scale(1.0), "locked: kept");
+    }
+
+    /// AC-UXF-4 (break B7): a turn keeps a locked zoom, as a step does.
+    #[test]
+    fn ac_uxf_4_a_turn_keeps_a_locked_zoom() {
+        let _one = serial();
+        let mut s = settings::Viewer::default();
+        let mut v = shown(3, 0);
+        send(&mut v, Msg::Key(Key::Actual), false);
+        let _ = v.update(Msg::Rotate(true), &mut s, false);
+        assert_eq!(v.view.mode, zoom::Mode::Fit, "unlocked: a turn fits");
+        s.lock_zoom = true;
+        let mut v = shown(3, 0);
+        send(&mut v, Msg::Key(Key::Actual), false);
+        let _ = v.update(Msg::Rotate(true), &mut s, false);
         assert_eq!(v.view.mode, zoom::Mode::Scale(1.0), "locked: kept");
     }
 
