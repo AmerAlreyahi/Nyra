@@ -416,6 +416,7 @@ pub static AR: Strings = Strings {
     m_open_file: "فتح ملف…",
     m_now_playing: "الانتقال إلى قيد التشغيل",
     m_info: "معلومات",
+    m_hide_controls: "إخفاء عناصر التحكم",
     m_remove_queue: "إزالة من قائمة الانتظار",
     m_rescan: "إعادة الفحص",
     m_remove_folder: "إزالة المجلد من المكتبة…",

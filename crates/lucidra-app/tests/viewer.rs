@@ -408,13 +408,17 @@ fn ac_ctx_1_viewer_rows() {
             (ActualSize, true, false),
             (Fit, false, false),
             (FullScreen, true, false),
+            (HideControls, true, false),
             (CopyImage, true, false),
             (ShowInFolder, true, false),
             (OpenWith, true, false),
             (Info, true, false),
         ]
     );
-    assert_eq!(m.breaks(), [false, false, false, true, true, false, true]);
+    assert_eq!(
+        m.breaks(),
+        [false, false, false, false, true, true, false, true]
+    );
     let v = ctx::vocab(CopyImage, lucidra_app::i18n::s());
     assert_eq!((v.label, v.group), ("Copy image", ctx::Group::Copy));
     assert!(v.key == Some("Ctrl+C") || v.key == Some("Cmd+C"));
@@ -428,10 +432,10 @@ fn ac_ctx_1_viewer_rows() {
         "at 100 %: Actual size dims"
     );
     // Info checks when the panel is open
-    let _ = s.update(Message::Ctx(ctx::Msg::Pick(6)));
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(7)));
     assert!(s.settings.viewer.info);
     open_photo_menu(&mut s, Direction::Ltr);
-    assert!(s.ctx.as_ref().unwrap().rows[6].checked);
+    assert!(s.ctx.as_ref().unwrap().rows[7].checked);
     // the error card
     let _ = s.update(Message::Ctx(ctx::Msg::Open(
         Place::ViewerError,
@@ -471,6 +475,23 @@ fn owner_2026_12_12_copy_image_takes_the_picture_on_screen() {
         s.viewer.shown && s.viewer.view == view,
         "Ctrl+C changes nothing on screen"
     );
+}
+
+/// AC-UXF-2: the photo's menu has "Hide controls" (key H), checked while they are hidden; picking
+/// it hides them on purpose, picking it again shows them.
+#[test]
+fn ac_uxf_2_the_photo_menu_hides_the_controls() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    m1_shown(&mut s, Direction::Ltr);
+    let v = ctx::vocab(Action::HideControls, lucidra_app::i18n::s());
+    assert_eq!((v.label, v.key), ("Hide controls", Some("H")));
+    open_photo_menu(&mut s, Direction::Ltr);
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(3)));
+    assert!(s.viewer.zen && !s.viewer.chrome);
+    open_photo_menu(&mut s, Direction::Ltr);
+    assert!(s.ctx.as_ref().unwrap().rows[3].checked);
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(3)));
+    assert!(!s.viewer.zen && s.viewer.chrome);
 }
 
 /// AC-CTX-3, AC-CTX-5: opening changes no mode (no zoom, no chrome change); Esc closes the

@@ -415,6 +415,7 @@ pub static EN: Strings = Strings {
     m_open_file: "Open file…",
     m_now_playing: "Go to Now playing",
     m_info: "Info",
+    m_hide_controls: "Hide controls",
     m_remove_queue: "Remove from queue",
     m_rescan: "Rescan",
     m_remove_folder: "Remove folder from library…",

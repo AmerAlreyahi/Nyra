@@ -221,7 +221,14 @@ pub enum Msg {
         notches: f32,
         at: Point,
     },
+    // ponytail: no gesture sends this since AC-UXF-3 (a double-click is fullscreen); the zoom
+    // menu, the keys and the wheel zoom. Drop it with the glide tests that use it if the zoom
+    // toggle stays unbound.
     Toggle(Point),
+    /// A double-click on the photo: full screen (AC-UXF-3).
+    DoubleClick,
+    /// A click on a fitted photo: the controls hide on purpose (zen), or come back (AC-UXF-2).
+    Click,
     Pan(Vector),
     Viewport(Size),
     Scale(f32),
@@ -538,6 +545,8 @@ impl Viewer {
                 | Msg::MenuClose
                 | Msg::Wheel { .. }
                 | Msg::Toggle(_)
+                | Msg::DoubleClick
+                | Msg::Click
                 | Msg::Pan(_)
                 | Msg::Rotate(_)
                 | Msg::Flip
@@ -673,6 +682,15 @@ impl Viewer {
                 Some(g) if !g.done(now) => self.drawn = Some(zoom::View::posed(g.at(now))),
                 _ => self.snap(),
             },
+            Msg::DoubleClick => return self.set_fullscreen(!self.fullscreen),
+            Msg::Click => {
+                // visible: hide on purpose; hidden (idle or zen): show
+                let hide = self.chrome && !self.zen;
+                self.zen = hide;
+                self.chrome = !hide;
+                self.menu = false;
+                self.over.clear();
+            }
             Msg::Pan(by) => {
                 self.panning = true;
                 self.take_over();
@@ -1349,7 +1367,7 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                     ("r", false) => Key::RotateCw,
                     ("R" | "r", true) => Key::RotateCcw,
                     ("i", false) => Key::Info,
-                    ("z", false) => Key::Zen,
+                    ("z" | "h", false) => Key::Zen,
                     ("f", false) => Key::Fullscreen,
                     _ => return None,
                 },
@@ -2072,27 +2090,62 @@ mod tests {
         assert!(!s.info && fx.save);
     }
 
+    /// The Viewer's reading of a key press (`on_event`), as its debug text.
+    fn key_msg(k: iced::keyboard::Key, m: iced::keyboard::Modifiers) -> Option<String> {
+        use iced::keyboard;
+        on_event(
+            iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: k.clone(),
+                modified_key: k,
+                physical_key: keyboard::key::Physical::Unidentified(
+                    keyboard::key::NativeCode::Unidentified,
+                ),
+                location: keyboard::Location::Standard,
+                modifiers: m,
+                text: None,
+                repeat: false,
+            }),
+            iced::event::Status::Ignored,
+            window::Id::unique(),
+        )
+        .map(|m| format!("{m:?}"))
+    }
+
+    /// AC-UXF-2: H and Z hide / show the controls on purpose; a click on the photo does too (and
+    /// brings them back when an idle spell hid them); a double-click puts the first click right.
+    #[test]
+    fn ac_uxf_2_hide_on_purpose() {
+        use iced::keyboard::{self, Key as K};
+        let c = |s: &str| K::Character(s.into());
+        let none = keyboard::Modifiers::empty();
+        assert_eq!(key_msg(c("h"), none).as_deref(), Some("Key(Zen)"));
+        assert_eq!(key_msg(c("z"), none).as_deref(), Some("Key(Zen)"));
+        let _one = serial();
+        let (mut v, mut s) = live(3);
+        let _ = v.update(Msg::Click, &mut s, false);
+        assert!(v.zen && !v.chrome, "a click hides the controls on purpose");
+        beat(&mut v, &mut s, IDLE * 5);
+        assert!(!v.chrome);
+        let _ = v.update(Msg::Click, &mut s, false);
+        assert!(!v.zen && v.chrome, "the next click brings them back");
+        // hidden by the idle spell: a click shows them (not zen)
+        v.chrome = false;
+        let _ = v.update(Msg::Click, &mut s, false);
+        assert!(!v.zen && v.chrome);
+        // the pair of a double-click: Click, Click (undo), then the fullscreen
+        let (mut v, mut s) = live(3);
+        let _ = v.update(Msg::Click, &mut s, false);
+        let _ = v.update(Msg::Click, &mut s, false);
+        assert!(
+            v.chrome && !v.zen,
+            "a double-click leaves the controls as they were"
+        );
+    }
+
     #[test]
     fn ac_view_11_viewer_keys() {
         use iced::keyboard::{self, Key as K, key::Named};
-        let press = |k: K, m: keyboard::Modifiers| {
-            on_event(
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: k.clone(),
-                    modified_key: k,
-                    physical_key: keyboard::key::Physical::Unidentified(
-                        keyboard::key::NativeCode::Unidentified,
-                    ),
-                    location: keyboard::Location::Standard,
-                    modifiers: m,
-                    text: None,
-                    repeat: false,
-                }),
-                iced::event::Status::Ignored,
-                window::Id::unique(),
-            )
-            .map(|m| format!("{m:?}"))
-        };
+        let press = key_msg;
         let none = keyboard::Modifiers::empty();
         let shift = keyboard::Modifiers::SHIFT;
         let c = |s: &str| K::Character(s.into());
