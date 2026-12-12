@@ -29,9 +29,7 @@ pub struct Probe {
 /// The facts of an image whose first bytes are `prefix` (all of it when the file is smaller).
 /// `None`: not an image this build decodes (by content, else by extension).
 pub fn probe(prefix: &[u8], path: &Path) -> Option<Probe> {
-    let format = Format::sniff(prefix)
-        .or_else(|| Format::of_path(path))
-        .filter(|f| f.supported())?;
+    let format = Format::detect(prefix, path).filter(|f| f.supported())?;
     let exif = match format {
         Format::Jpeg | Format::Tiff | Format::Png | Format::WebP | Format::Avif => {
             exif::Reader::new()
@@ -67,9 +65,10 @@ fn stored_size(prefix: &[u8], format: Format) -> Option<(u32, u32)> {
         return Some((h.width as u32, h.height as u32));
     }
     match format {
-        // ponytail: SVG and JPEG XL sizes need the whole document / codestream; they are indexed
-        // without a size (square tile) until the thumbnail is made; read them there if it matters.
-        Format::Svg | Format::Jxl => None,
+        // ponytail: SVG, JPEG XL and RAW sizes need the whole document / container; they are
+        // indexed without a size (square tile) until opened or thumbnailed; read them there if it
+        // matters.
+        Format::Svg | Format::Jxl | Format::Raw => None,
         _ => decode::reader(prefix, format).ok()?.into_dimensions().ok(),
     }
 }

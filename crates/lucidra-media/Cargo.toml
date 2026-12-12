@@ -56,3 +56,8 @@ kamadak-exif = "0.6"
 # SIMD feature (it pulls a SIMD FFT; the decoders here do not need it). Opus has no symphonia
 # decoder: its waveform stays flat. Size: docs/perf.md.
 symphonia = { version = "0.5", default-features = false, features = ["flac", "mp3", "ogg", "vorbis", "isomp4", "aac", "alac", "wav", "pcm"] }
+# Camera RAW photos (ADR 0005, docs/specs/raw-photos.md): embedded JPEG preview first, full develop
+# on demand when zoomed past the preview's resolution. Pure Rust, LGPL-2.1-only (GPL-3.0-compatible:
+# LGPL-2.1 §3 allows applying GPL v2 or any later version). `default-features = false` (no rayon
+# pool, no sample/cli features); lazily used on the first RAW file only. Size: docs/perf.md.
+rawler = { version = "0.8", default-features = false }

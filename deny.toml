@@ -45,7 +45,9 @@ allow = [
     "CC0-1.0",
     "0BSD",
     "Unlicense",
-    # LGPL is fine for a GPL-3.0 program (static or dynamic); listed for future system-library bindings.
+    # LGPL is fine for a GPL-3.0 program (static or dynamic); LGPL-2.1-only (§3) allows applying
+    # GPL v2 or any later version (used by `rawler`, ADR 0005).
+    "LGPL-2.1-only",
     "LGPL-2.1-or-later",
     "LGPL-3.0-or-later",
     "GPL-2.0-or-later",

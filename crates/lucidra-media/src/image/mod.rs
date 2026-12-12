@@ -12,6 +12,7 @@ pub mod natural;
 pub mod orient;
 pub mod pool;
 pub mod probe;
+pub mod raw;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod thumb;
@@ -41,9 +42,17 @@ pub enum Step {
 /// Opens `path` for display in a `room` px stage (device px): header → preview → facts →
 /// screen level, each handed to `on` as soon as it is ready. Stops between steps once `ticket`
 /// is cancelled (nothing more is sent). Blocking: run it on the pool.
-pub fn open(
+pub fn open(path: &Path, room: (u32, u32), ticket: &Ticket, on: impl FnMut(Result<Step, Error>)) {
+    open_with(path, room, true, ticket, on);
+}
+
+/// Like [`open`], with `allow_raw_develop` controlling whether a RAW file without a usable
+/// embedded preview (≥ 640 px) runs a full develop (AC-RAW-3, current image) or stops after
+/// header + metadata (AC-RAW-5, ±2 neighbours preload previews only).
+pub fn open_with(
     path: &Path,
     room: (u32, u32),
+    allow_raw_develop: bool,
     ticket: &Ticket,
     mut on: impl FnMut(Result<Step, Error>),
 ) {
@@ -60,6 +69,32 @@ pub fn open(
         return;
     }
     on(Ok(Step::Header(header)));
+    if src.format == Format::Raw {
+        // RAW: emit EXIF metadata early, then try the embedded JPEG preview (≥ 640 px).
+        on(Ok(Step::Meta(Meta::of(&src))));
+        if !live() {
+            return;
+        }
+        match decode::raw_preview(&src, &header, room) {
+            Ok(Some(px)) => {
+                if live() {
+                    on(Ok(Step::Screen(px)));
+                }
+            }
+            Ok(None) | Err(_) if allow_raw_develop => {
+                // AC-RAW-3: no usable preview -> develop directly on the worker thread while the
+                // viewer shows the loading placeholder from Step::Header.
+                let developed = decode::full(&src, &header);
+                if live() {
+                    on(developed.map(Step::Full));
+                }
+            }
+            Ok(None) | Err(_) => {
+                // AC-RAW-5: neighbour without a usable preview — never full-develop a neighbour.
+            }
+        }
+        return;
+    }
     if let Some(preview) = decode::preview(&src, &header)
         && live()
     {
