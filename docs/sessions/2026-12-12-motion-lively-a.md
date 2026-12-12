@@ -1,0 +1,87 @@
+# 2026-12-12: lively motion, Part A (foundation), builder
+
+Branch `feat/motion-lively` (from `origin/claude/sleepy-cannon-e4uhiu` at `ddb9c28`). Spec
+`docs/specs/motion-lively.md`, ADR `docs/decisions/0016-motion-springs-and-widgets.md`, table
+`docs/design/motion.md` (rewritten, still the one table).
+
+## What was built
+
+- **Tokens and springs** (`lucidra-kit/src/motion.rs`): every row of the spec's table as a constant, the
+  behaviour timers (`IDLE`, `DOUBLE_CLICK`, `TOAST_FOR`, `MARK`, `TYPED_FOR`, `RESUME_AFTER`, `DROP_BATCH`,
+  `CPU_FRAME_EVERY`, `SPIN`, scrollbar hold/fade) defined once; `Spring` (closed-form damped oscillator, ZETA 0.7 =
+  4.6 % overshoot, retarget keeps position and velocity, exits critically damped and never cross),
+  `Move`/`Shape`/`Pace`, `Shown` on top of it, `Enter` poses, `Moving`, `lerp`.
+- **One shared frame clock**: `Message::Tick` and `State::animating()` replace the four `motion::frames()`
+  subscriptions (the ponytail at app.rs is gone); idle = no subscription.
+- **Widgets** (`lucidra-kit/src/anim/`): `Appear<T>` (kept leaving copy), `Switch<K>`, `Expand` (real animated
+  layout size), `Glide<N>` and `Morph`, `Crossfade<T>`, `Stagger`, `Reactive` (= Lift + Press, widget-local,
+  asks for its own frames only while it moves), `gallery` (every widget at start / mid / end).
+- **The nine existing motions** migrated to the new values: dialogs (scale 0.9, rise 12), menus (0.92, rise 6),
+  submenus (slide 8 px from the parent), floating panel and floating player (spring slide / rise), media chrome
+  (180 / 220 ms), zoom glide (spring), thumbnails (160 ms), timers, segmented thumb (`lerp`).
+- **Guard test** `lucidra-app/tests/motion_guard.rs` + `motion_guard_allow.txt` (5 lines, each with its reason).
+
+## Tests per acceptance criterion
+
+| AC | Tests |
+|---|---|
+| AC-ML-1 | `motion::tests::ac_ml_1_the_tokens_are_the_table`, `..._a_spring_overshoots_at_most_six_percent_and_settles_on_time`, `..._a_retarget_keeps_position_and_velocity`, `..._an_exit_never_overshoots`, `..._the_enter_pose_goes_from_its_start_to_rest`; `fade::tests::ac_fade_2` (Fader on springs); per widget: `anim::appear::tests::ac_ml_1_appear_*`, `anim::switch::tests::ac_ml_1_switch_*`, `anim::expand::tests::ac_ml_1_expand_moves_what_is_around_it` (layout follows) and `..._overshoots_a_little_...`, `anim::glide::tests::ac_ml_1_glide_*` / `..._morph_*`, `anim::crossfade::tests::ac_ml_1_*`, `anim::stagger::tests::ac_ml_1_*`, `anim::reactive::tests::ac_ml_1_hover_lifts_and_press_shrinks_then_springs_back`; `anim::gallery::tests::ac_ml_1_every_widget_moves_from_start_to_end` |
+| AC-ML-2 | `lucidra-app/tests/motion_guard.rs` (`ac_ml_2_no_raw_motion_outside_motion_rs_and_the_widgets`, `ac_ml_2_the_rules_catch_what_they_name`). **Failed before the migration with 27 findings** (4 hand-made frame subscriptions, 11 raw durations, 3 token-arithmetic uses, 2 curve/progress calls, 3 lerps and the rest), passes after |
+| AC-ML-7 | `ac_ml_7_a_frame_of_every_motion_allocates_nothing` (0 allocations / 1,000 frames), `ac_ml_7_frame_cost_per_animation` (release, <= 0.003 ms each), `app::tests::ac_ml_7_the_one_frame_clock_runs_only_while_something_moves` (idle = no clock), `motion::tests::ac_ml_7_at_rest_nothing_is_moving`, `anim::reactive::tests::ac_ml_7_reactive_asks_for_frames_only_while_it_moves` |
+| AC-ML-8 | `motion::tests::ac_ml_8_reduced_motion_is_instant`; one reduced-motion + CPU-renderer test per widget (`ac_ml_8_*_is_instant_when_reduced_or_on_the_cpu` in each module) and `anim::gallery::tests::ac_ml_8_*` over the whole gallery; goldens `anim::gallery::tests::motion_gallery_goldens` (`crates/lucidra-kit/tests/fixtures/motion/<start|mid|end>-<theme>-<ltr|rtl>@1x.png`, 12 sheets) |
+
+Goldens that changed because the dialog and thumbnail values changed: `library-motion-dialog-first-*`,
+`library-motion-thumb-first-*` (the "last" frames are unchanged: they are the plain screen).
+
+## Performance (release, Linux, no GPU; details in `docs/perf.md`)
+
+| | Before (`ddb9c28`) | After |
+|---|---|---|
+| `Fades::tick` + `dialog_look` + `moving` per frame, p50 / p99 | 1,523 / 1,709 ns | **71 / 197 ns** (21x) |
+| Frame of each new animation (build + layout + record draw), best | n/a | <= 0.003 ms; the 12-cell sheet 0.066 ms mid-motion vs 0.058 ms at rest |
+| Allocations in 1,000 frames of every motion's maths | n/a | **0** |
+| Frame clock subscriptions | 4 separate | 1, off at rest |
+
+Not measured (no display or GPU here): the frame rate at the display's refresh on a real GPU and idle CPU
+of the running app. Manual test for the owner is below.
+
+## Differences from the spec, with reasons
+
+1. **`Lift` and `Press` are one widget, `Reactive`** (`Look::BUTTON | TILE | PRESS`, helpers `lift`, `press`):
+   both read the same pointer, and a hover that scales while pressed needs one transform. The **shadow
+   growth** of a lifted tile is not done: it belongs to the tile's own style (ponytail in `reactive.rs`); do it
+   when the grid tiles are migrated (Part B).
+2. **"One wrapper call plus one state field"** holds for the widgets; the app also lists the field in
+   `State::animating()` (one line, `Moving`) and steps nothing else. `Reactive` needs neither.
+3. **Panel**: `PANEL_SHIFT` is 32 px with a fade for the floating panel (it sits 12 px from the window edge,
+   so the view clamps the padding at 0); the real full-width slide with the content beside it on `Expand` is Part B
+   with the panels.
+4. **Chrome** slide of the bars (`CHROME_SHIFT` 8 px) is a token but not applied: the chrome is one faded
+   layer today; applied when the bars are separate layers (Part B). Opacity timing is the new 180 / 220 ms.
+5. **Zoom glide** keeps the "same fraction for zoom and pan" design (so the anchored point stays under the
+   pointer) with a spring on the fraction; it retargets by position, not velocity (its pan is tied to the zoom).
+6. **`Switch` slide shows outside a small pane** (iced does not clip the layers of a transformed child);
+   invisible for screens at the window edge. Marked `ponytail:` in `switch.rs`.
+7. **Guard rules** are textual and narrow on purpose (the visual-lerp rule only matches `a + (b - a) * k` /
+   `glide` / `progress` / `eased`: static drawing maths such as colour mixes and the scrollbar thumb are not
+   motion). A lerp spelled differently would not be caught; the allow-list has 5 entries, each with its reason.
+8. The `Fader` API (`set`, `jump`, `tick`, `alpha`, `moving`) is unchanged; `alpha` is clamped to 0..1 and
+   `Fader::shift(enter, origin)` is new. `Fades::alpha` call sites did not change.
+
+## Manual test for the owner (a real GPU, the PC)
+
+1. Build `feat/motion-lively`, run, open Settings (Ctrl+,) and close it: the dialog should grow from 0.9 with a
+   little overshoot and rise 12 px; closing is quicker and does not bounce.
+2. Right-click a tile: the menu grows from where you clicked, rising 6 px; open a submenu: it slides 8 px.
+3. Open a video, wait for the chrome to hide and bring it back; play a song and open the panel.
+4. Turn on Settings > Appearance > Reduce motion: every one of these is instant.
+5. Watch CPU at rest (Task Manager): ~0 % with nothing moving.
+6. Tune: edit the constants in `crates/lucidra-kit/src/motion.rs` (and `docs/design/motion.md`), then
+   `LUCIDRA_UPDATE_GOLDEN=1 cargo test -p lucidra-kit motion_gallery` and look at `tests/fixtures/motion/`.
+
+## Open questions for the lead / owner
+
+- Is 4.6 % overshoot (ZETA 0.7) right, or should dialogs be livelier (0.6 = 9.5 %, over the spec's 6 % cap)?
+- Part B: where should the app's "now" come from for views? Proposal: a `now: Instant` on `State` stamped in
+  `update` and on every `Tick` (the view passes it to the widgets' `view(now, ..)`).
+- `docs/STATUS.md` and `docs/NEXT_SESSION.md` were not edited (lead's to fold in).

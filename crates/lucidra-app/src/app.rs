@@ -2812,6 +2812,31 @@ mod tests {
         assert!(!s.video.needs_beat());
     }
 
+    /// AC-ML-7: one shared frame clock: nothing is subscribed at rest, an animation (a dialog
+    /// opening, then a menu) turns it on, and it is off again once everything has settled.
+    #[test]
+    fn ac_ml_7_the_one_frame_clock_runs_only_while_something_moves() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        assert!(!s.animating(), "idle: no frame clock");
+        let _ = s.update(Message::ToggleShortcuts);
+        assert!(s.animating(), "a dialog is opening");
+        let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(2)));
+        assert!(!s.animating(), "settled: the clock stops");
+        let _ = s.update(Message::ToggleShortcuts);
+        assert!(s.animating(), "and it is closing");
+        let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(4)));
+        assert!(!s.animating());
+        // reduced motion: nothing ever runs
+        lucidra_kit::motion::set_reduced(true);
+        let _ = s.update(Message::ToggleShortcuts);
+        assert!(!s.animating());
+        lucidra_kit::motion::set_reduced(false);
+        let _ = s.subscription();
+    }
+
     #[test]
     fn idle_subscribes_to_events_only() {
         // (no timer: one event listener, plus the OS theme in System mode)
