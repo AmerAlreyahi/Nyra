@@ -981,6 +981,12 @@ impl Library {
         !self.fresh.is_empty() || self.jump.is_some()
     }
 
+    /// Forgets the tree folders that have finished opening or closing (`animating` scans the rest).
+    pub fn prune_tree(&mut self, now: Instant) {
+        use lucidra_kit::motion::Moving;
+        self.tree_x.retain(|_, x| x.moving(now));
+    }
+
     /// A folder is opening or closing in the tree at `now`.
     pub fn tree_moving(&self, now: Instant) -> bool {
         use lucidra_kit::motion::Moving;
@@ -1481,6 +1487,23 @@ pub(crate) mod tests {
             });
         }
         cat
+    }
+
+    /// Review (low): a folder's open / close motion is forgotten once it has finished.
+    #[test]
+    fn ac_ml_7_a_finished_tree_motion_is_pruned() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let mut l = Library::default();
+        l.show(folders(&["Amman", "Wadi Rum"]));
+        let mut s = settings::Library::default();
+        let _ = l.update(Msg::Toggle(1), &mut s);
+        let now = Instant::now();
+        assert_eq!(l.tree_x.len(), 1);
+        l.prune_tree(now);
+        assert_eq!(l.tree_x.len(), 1, "still opening");
+        l.prune_tree(now + std::time::Duration::from_secs(3));
+        assert!(l.tree_x.is_empty());
     }
 
     #[test]
