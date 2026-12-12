@@ -3167,6 +3167,44 @@ mod tests {
         assert!(!s.animating());
     }
 
+    /// AC-ML-4 (GLIDE): a jump to a date glides the scroll offset (the frame clock runs while it
+    /// does and stops after), and a scroll that is not the glide's own (the wheel) lets it go.
+    #[test]
+    fn ac_ml_4_a_jump_to_a_date_glides_the_scroll_and_the_wheel_lets_it_go() {
+        use library::{Msg, Which};
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Library(Msg::Scrolled(
+            Which::Timeline,
+            100.0,
+            700.0,
+            900.0,
+        )));
+        let _ = s.update(Message::Library(Msg::Jump(2100.0)));
+        assert!(s.animating() && s.library.fading());
+        let t = s.now;
+        let mid = s.library.jump_at(t + Duration::from_millis(80)).unwrap();
+        assert!(mid > 100.0 && mid < 2100.0, "{mid}");
+        // a frame scrolls to the glide's place, and the wheel in the middle lets it go
+        let _ = s.update(Message::Tick(t + Duration::from_millis(80)));
+        let _ = s.update(Message::Library(Msg::Scrolled(
+            Which::Timeline,
+            20.0,
+            700.0,
+            900.0,
+        )));
+        assert!(s.library.jump_at(s.now).is_none(), "the wheel took it");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        // an undisturbed jump runs to its end and stops the clock
+        let _ = s.update(Message::Library(Msg::Jump(3000.0)));
+        assert!(s.animating());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(s.library.jump_at(s.now).is_none() && !s.animating());
+    }
+
     /// AC-ML-3: maximising glides the window's rim and corner radius to nothing, restoring glides
     /// them back, and the frame clock stops after.
     #[test]

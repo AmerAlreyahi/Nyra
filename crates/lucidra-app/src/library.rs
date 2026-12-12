@@ -351,6 +351,10 @@ pub struct Library {
     fresh: HashMap<Id, lucidra_kit::motion::Shown>,
     /// The grid's tiles enter one after another on a screen enter, a filter or a layout change.
     pub stagger: lucidra_kit::anim::Stagger,
+    /// A jump to a date (the year rail) glides the scroll offset (`GLIDE`) while this is set.
+    jump: Option<Jump>,
+    /// The grid last scrolled (where a jump starts from).
+    last_scrolled: Option<(Which, f32)>,
     fade_now: Instant,
     pending: HashMap<Id, Ticket>,
     pool: Option<Pool>,
@@ -395,6 +399,8 @@ impl Default for Library {
             thumbs: Thumbs::new(THUMB_BUDGET),
             fresh: HashMap::new(),
             stagger: lucidra_kit::anim::Stagger::new(),
+            jump: None,
+            last_scrolled: None,
             fade_now: Instant::now(),
             pending: HashMap::new(),
             pool: None,
@@ -667,7 +673,7 @@ impl Library {
             }
             Msg::Frame(now) => {
                 self.tick(now);
-                Task::none()
+                self.step_jump(now)
             }
             Msg::In(Inbox::CacheUsed(n)) => {
                 self.cache_used = Some(n);
@@ -675,6 +681,11 @@ impl Library {
             }
             Msg::Scrolled(which, y, h, w) => {
                 self.scroll.insert(which, (y, h, w));
+                self.last_scrolled = Some((which, y));
+                // the user took the wheel (or a key) mid-glide: the glide lets go
+                if self.jump.as_ref().is_some_and(|j| !j.near(y)) {
+                    self.jump = None;
+                }
                 Task::none()
             }
             Msg::Filter(f) => {
@@ -696,14 +707,17 @@ impl Library {
                 Task::none()
             }
             Msg::Jump(y) => {
-                // (one dated grid is on screen at a time: the other id finds no scroll area)
-                let to = |id| {
-                    iced::widget::operation::scroll_to(
-                        id,
-                        iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
-                    )
-                };
-                return (Task::batch([to(TIMELINE_ID), to(VIDEOS_ID)]), fx);
+                // the offset glides to the date; at once where nothing animates
+                use lucidra_kit::motion::Moving;
+                let now = Instant::now();
+                let from = self.last_scrolled.map_or(y, |(_, at)| at);
+                let jump = Jump::new(from, y, now);
+                if !jump.glide.moving(now) {
+                    self.jump = None;
+                    return (scroll_both(y), fx);
+                }
+                self.jump = Some(jump);
+                Task::none()
             }
             Msg::PickFolder => pick_folder(),
             Msg::Picked(Some(p)) | Msg::Add(p) => {
@@ -911,6 +925,27 @@ impl Library {
     }
 
     /// A frame of the fade clock: the finished ones leave the list.
+    /// One frame of a jump to a date: the grid scrolled to where the glide is now (and exactly to
+    /// its end).
+    fn step_jump(&mut self, now: Instant) -> Task<Msg> {
+        use lucidra_kit::motion::Moving;
+        let Some(j) = self.jump.as_mut() else {
+            return Task::none();
+        };
+        let (y, moving) = (j.glide.get(0, now).max(0.0), j.glide.moving(now));
+        let y = if moving { y } else { j.glide.target()[0] };
+        j.sent(y);
+        if !moving {
+            self.jump = None;
+        }
+        scroll_both(y)
+    }
+
+    /// Where a jump to a date has the scroll offset at `now` (none when not jumping).
+    pub fn jump_at(&self, now: Instant) -> Option<f32> {
+        self.jump.as_ref().map(|j| j.glide.get(0, now))
+    }
+
     pub fn tick(&mut self, now: Instant) {
         self.fade_now = now;
         self.fresh.retain(|_, shown| shown.moving(now));
@@ -927,7 +962,7 @@ impl Library {
 
     /// Some thumbnail is fading in (the frame clock is wanted).
     pub fn fading(&self) -> bool {
-        !self.fresh.is_empty()
+        !self.fresh.is_empty() || self.jump.is_some()
     }
 
     /// `id`'s thumbnail opacity (0..1, `Soft`): 1 unless it arrived a moment ago.
@@ -1206,6 +1241,51 @@ pub const TIMELINE_ID: &str = "library-timeline";
 pub const VIDEOS_ID: &str = "library-videos";
 /// The Music page's song list.
 pub const SONGS_ID: &str = "library-songs";
+
+/// A jump to a date: the scroll offset's glide and the last two offsets sent (what a scroll
+/// report that is not the user's can be).
+struct Jump {
+    glide: lucidra_kit::anim::Glide<1>,
+    sent: [f32; 2],
+}
+
+impl Jump {
+    fn new(from: f32, to: f32, now: Instant) -> Jump {
+        let mut glide = lucidra_kit::anim::Glide::new([from], now);
+        glide.set([to], now);
+        Jump {
+            glide,
+            sent: [from, from],
+        }
+    }
+
+    fn sent(&mut self, y: f32) {
+        self.sent = [self.sent[1], y];
+    }
+
+    /// Is a scrolled-to `y` one of ours (between the last two offsets sent, a little over)?
+    // ponytail: a wheel step inside that band is taken for ours; a glide of a few px per frame
+    // makes the band thin, so a user's step (50 px and more) lets it go.
+    fn near(&self, y: f32) -> bool {
+        let (lo, hi) = (
+            self.sent[0].min(self.sent[1]),
+            self.sent[0].max(self.sent[1]),
+        );
+        y >= lo - 4.0 && y <= hi + 4.0
+    }
+}
+
+/// Scrolls the Timeline's and the Videos page's grid to `y` (one dated grid is on screen at a time:
+/// the other id finds no scroll area).
+fn scroll_both(y: f32) -> Task<Msg> {
+    let to = |id| {
+        iced::widget::operation::scroll_to(
+            id,
+            iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
+        )
+    };
+    Task::batch([to(TIMELINE_ID), to(VIDEOS_ID)])
+}
 
 fn to_top() -> Task<Msg> {
     iced::widget::operation::scroll_to(
