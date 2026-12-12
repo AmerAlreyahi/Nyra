@@ -444,4 +444,6 @@ pub static EN: Strings = Strings {
     v_volume_n: "Volume {}%",
     v_muted: "Muted",
     m_copied: "Copied",
+    k_v_space: "Next / previous photo",
+    k_v_mouse: "Previous / next photo (mouse)",
 };

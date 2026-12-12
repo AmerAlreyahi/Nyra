@@ -445,4 +445,6 @@ pub static AR: Strings = Strings {
     v_volume_n: "مستوى الصوت {}%",
     v_muted: "كتم الصوت",
     m_copied: "تم النسخ",
+    k_v_space: "الصورة التالية / السابقة",
+    k_v_mouse: "الصورة السابقة / التالية (الفأرة)",
 };
