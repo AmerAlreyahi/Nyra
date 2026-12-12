@@ -74,10 +74,7 @@ Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single 
 | Video (review fixes): long menus scroll, CPU renderer at ~12 fps, Retry stays Quiet, wheel up = forward, a mixed Ctrl+O pick opens the film alone, subtitle auto-load capped at 32 / 16 MB; `.ts` stays in Open with (a TypeScript file shows the error card); four malloc arenas on Linux | spec differences 17–22, `docs/perf.md` "Video player — review fixes" |
 | Library: quick id reads 3 × 1 MiB of every big file (822 files/s warm for 6 MB photos, under the 2,000 files/s budget) | ADR 0013 §3 — 64 KiB chunks recommended |
 | Library: differences from the canvas boards (search in the title bar, chips, no place names, video placeholder tiles, rail click only, Folders grid only, Settings layout, kit empty state, no onboarding wizard) | spec "Differences from the designs" 1–13 |
-| GPU budgets on Windows: measured DX12 514 ms / 120 MB vs ≤ 300 ms / ≤ 80 MB | move the budgets for wgpu, or patch/fork iced_wgpu (lazy pipelines, pipeline cache); `docs/perf.md` "One graphics API on Windows" |
 | Two-monitor test | needs a second screen attached to the PC |
-| Midnight OLED `text_muted` raised 40 % → 56 % alpha (2.8 → 4.66:1 on black, AA) | spec `docs/specs/themes-cleanup.md` "Measured"; keep? |
-| Glass style labels Tinted · Liquid · Smoked (AR ملوّن · سائل · مدخّن) | spec `docs/specs/glass-styles.md` open question 1 |
 | Optional: a stable MSIX test certificate, so test MSIX builds are trusted once | repository secrets `MSIX_TEST_PFX` + `MSIX_TEST_PFX_PASSWORD`; PowerShell snippet in ADR 0004 |
 
 ## 📦 How to install a test build
