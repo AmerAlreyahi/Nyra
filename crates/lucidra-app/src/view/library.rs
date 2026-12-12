@@ -8,6 +8,7 @@ use iced::widget::{Space, button, column, container, image, mouse_area, responsi
 use iced::{Alignment, Border, Center, Element, Fill, Length, Padding, Size};
 use lucidra_core::settings::GridLayout;
 use lucidra_kit::icon::{self, Icon};
+use lucidra_kit::motion::Moving as _;
 use lucidra_kit::scroll::scroll;
 use lucidra_kit::text;
 use lucidra_kit::themes::c;
@@ -741,23 +742,9 @@ fn tree<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 })
             },
         ));
-        let mut stack: Vec<(u32, u16)> = cat.dirs[rd as usize]
-            .children
-            .iter()
-            .rev()
-            .map(|&d| (d, 0u16))
-            .collect();
-        while let Some((d, depth)) = stack.pop() {
-            col = col.push(tree_row(state, d, depth, offline));
-            if lib.open_dirs.contains(&d) {
-                stack.extend(
-                    cat.dirs[d as usize]
-                        .children
-                        .iter()
-                        .rev()
-                        .map(|&c| (c, depth + 1)),
-                );
-            }
+        let (rows, n) = folder_rows(state, rd, 0, offline);
+        if n > 0 {
+            col = col.push(rows);
         }
         // a root with media of its own (no subfolder holds them): the root's own row
         if !cat.dirs[rd as usize].items.is_empty() {
@@ -773,6 +760,41 @@ fn tree<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     .padding(12);
     column![list, add].width(TREE_W).height(Fill).into()
 }
+
+/// The rows of `d`'s subfolders at `depth`, each open one followed by its own (an `Expand` by
+/// height: the rows grow and shrink, the ones below follow), and how many rows there are.
+fn folder_rows<'a>(
+    state: &'a State,
+    d: u32,
+    depth: u16,
+    offline: bool,
+) -> (Element<'a, Message>, usize) {
+    let lib = &state.library;
+    let cat = lib.catalog.as_ref().expect("checked by the caller");
+    let mut col = column![].spacing(2).width(Fill);
+    let mut rows = 0;
+    for &child in &cat.dirs[d as usize].children {
+        col = col.push(tree_row(state, child, depth, offline));
+        rows += 1;
+        let x = lib.tree_x.get(&child);
+        // (closed at rest: not there; closing: there until it has shut)
+        if !lib.open_dirs.contains(&child) && !x.is_some_and(|x| x.moving(state.now)) {
+            continue;
+        }
+        let (sub, n) = folder_rows(state, child, depth + 1, offline);
+        if n > 0 {
+            rows += n;
+            col = col.push(match x {
+                Some(x) => x.height(state.now, n as f32 * TREE_ROW - 2.0, sub),
+                None => sub,
+            });
+        }
+    }
+    (col.into(), rows)
+}
+
+/// A tree row's height and the gap under it (the rows of a subfolder list are this far apart).
+const TREE_ROW: f32 = 32.0;
 
 /// A round status pill (`Offline` amber with a warning glyph, `Online` green with a dot).
 fn status_pill<'a>(label: &'a str, tone: iced::Color, warn: bool) -> Element<'a, Message> {

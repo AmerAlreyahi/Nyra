@@ -353,6 +353,8 @@ pub struct Library {
     pub stagger: lucidra_kit::anim::Stagger,
     /// A jump to a date (the year rail) glides the scroll offset (`GLIDE`) while this is set.
     jump: Option<Jump>,
+    /// A folder's subfolders open and close by height (`EXPAND`): the folders that have been toggled.
+    pub tree_x: HashMap<u32, lucidra_kit::anim::Expand>,
     /// The grid last scrolled (where a jump starts from).
     last_scrolled: Option<(Which, f32)>,
     fade_now: Instant,
@@ -400,6 +402,7 @@ impl Default for Library {
             fresh: HashMap::new(),
             stagger: lucidra_kit::anim::Stagger::new(),
             jump: None,
+            tree_x: HashMap::new(),
             last_scrolled: None,
             fade_now: Instant::now(),
             pending: HashMap::new(),
@@ -781,9 +784,16 @@ impl Library {
                 Task::none()
             }
             Msg::Toggle(d) => {
-                if !self.open_dirs.remove(&d) {
+                let open = !self.open_dirs.remove(&d);
+                if open {
                     self.open_dirs.insert(d);
                 }
+                let now = Instant::now();
+                let was = !open;
+                self.tree_x
+                    .entry(d)
+                    .or_insert_with(|| lucidra_kit::anim::Expand::new(was, now))
+                    .set(open, now);
                 Task::none()
             }
             Msg::In(Inbox::Found(found)) => {
@@ -963,6 +973,12 @@ impl Library {
     /// Some thumbnail is fading in (the frame clock is wanted).
     pub fn fading(&self) -> bool {
         !self.fresh.is_empty() || self.jump.is_some()
+    }
+
+    /// A folder is opening or closing in the tree at `now`.
+    pub fn tree_moving(&self, now: Instant) -> bool {
+        use lucidra_kit::motion::Moving;
+        self.tree_x.values().any(|x| x.moving(now))
     }
 
     /// `id`'s thumbnail opacity (0..1, `Soft`): 1 unless it arrived a moment ago.
