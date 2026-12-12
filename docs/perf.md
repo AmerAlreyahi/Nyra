@@ -302,8 +302,21 @@ quick id reads each whole). "Before" = this PR's first commit (`c22fa68`), "afte
 | Catalog load, 10,000 items | 25.1 ms | **15.0 ms** | −10 ms | 0.60× | |
 | Open + `quick_check`, 100,000 items (84 MB) | 112 ms | **96 ms** | — | — | on the `lucidra-db` thread; the last catalog loads meanwhile |
 | Catalog size, 100,000 items | 84.5 MB (845 B / item) | **83.3 MB (833 B / item)** | — | — | about half is `change_log` (two rows per new file: asset, path); after the post-scan checkpoint, WAL 0 |
-| Index, 300 files of 6 MB (the quick id reads 3 MiB each) | — | **822 files/s** (0.37 s) | — | — | ⚠️ below the 2,000 files/s budget even warm: the owner question in ADR 0013 §3 (64 KiB chunks recommended) |
+| Index, 300 files of 6 MB (the quick id reads 3 MiB each) | — | **822 files/s** (0.37 s) | — | — | ⚠️ below the 2,000 files/s budget even warm: the owner question in ADR 0013 §3 (64 KiB chunks recommended). **Decided 2026-12-12: 64 KiB; see the next table (≈ 12,000 files/s)** |
 | Bench process RSS after a 100k index | 55 MB | 70 MB (peak 86) | — | — | the bench keeps every catalog event it was sent; the app's idle row below is the real one |
+
+**Quick id of 64 KiB chunks (owner 2026-12-12, ADR 0013 §3), 2026-12-12.** Same container (4
+vCPU, shared with another builder: load average 2.4–4.9), release, page cache warm, the same
+`index_bench` (it now opens the catalog for its `quick_check` line after the library let go of
+it: one writer at a time). Before = `3c22ec9` (1 MiB chunks), after = this change. Three runs
+each, the range shown.
+
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| Index, 300 files of 6 MB (`LUCIDRA_BENCH_BYTES=6000000`) | 604 / 965 / 1,042 files/s (0.29–0.50 s; the first run's cache cold from the writes) | **11,036–13,196 files/s** (0.02–0.03 s) | −0.27 s | ≈ 12× faster (0.08×) | ✅ ≥ 2,000 files/s (was ⚠️ 822). Reads per file 3 MiB → 192 KiB (16× less): a cold SATA SSD's ~500 MB/s now allows ≈ 2,700 such files/s, was ≈ 170 |
+| First index, 100,000 tiny files (~650 B) | 6.09 s (16,422 files/s) / 12.75 s (7,840; load 4.6) | **4.78–5.72 s (17,471–20,907 files/s)** | within noise | ≈ 1× | ✅ 8.7× the budget. Files under 64 KiB read the same bytes either way: no change expected |
+| Unchanged rescan, 100,000 files | 0.73–0.82 s | **0.52–0.55 s** | within noise | — | the lookup has `AND rekey = 0` (the primary key finds the row; one more column compared) |
+| Re-key of an old catalog (migration 3) | — | one first-index pass of each root, once (100k tiny: ≈ 5 s, off the UI thread) | — | — | the migration's `UPDATE` touches every path row once; offline roots are re-keyed when they come back |
 
 App rows: the release `lucidra` on Xvfb + **lavapipe** (CPU Vulkan), the 100k catalog above
 (warm, `LUCIDRA_DATA_DIR`), load average 7.5–9 during the runs (noisy). First frame:

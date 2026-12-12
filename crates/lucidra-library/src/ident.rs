@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Asset identity (PLAN.md §6.1, ADR 0013 §3): `quick_id = blake3(size ‖ first 1 MiB ‖ middle 1
-//! MiB ‖ last 1 MiB)`; a file of at most 3 MiB is hashed whole (`size ‖ bytes`). The size is
+//! Asset identity (PLAN.md §6.1, ADR 0013 §3): `quick_id = blake3(size ‖ first 64 KiB ‖ middle
+//! 64 KiB ‖ last 64 KiB)`; a file of at most 192 KiB is hashed whole (`size ‖ bytes`). The size is
 //! hashed as 8 bytes little-endian. The first chunk is the one the indexer already read for the
-//! probe (one read serves both).
+//! probe (one read serves both). 64 KiB, not PLAN's 1 MiB (owner, 2026-12-12): a 6 MB photo costs
+//! 192 KiB of reads instead of 3 MiB; the id is provisional by design (`full_hash` later splits
+//! the rare collision). Catalogs made with 1 MiB chunks are re-keyed by migration 3 (`db.rs`).
 use std::io::{self, Read, Seek, SeekFrom};
 
-/// One chunk.
-pub const CHUNK: u64 = 1 << 20;
+/// One chunk (64 KiB; was 1 MiB until catalog migration 3).
+pub const CHUNK: u64 = 64 << 10;
 
 /// A 32-byte asset id.
 pub type Id = [u8; 32];
@@ -129,6 +131,49 @@ mod tests {
         a[n - 1] ^= 1;
         a.push(0);
         assert_ne!(id_of(&a), base);
+    }
+
+    /// Owner 2026-12-12: chunks of 64 KiB, three of them (192 KiB read for any big file).
+    #[test]
+    fn owner_2026_12_12_quick_id_reads_three_chunks_of_64_kib() {
+        assert_eq!(CHUNK, 64 * 1024);
+        // a 6 MB "photo": the id is blake3(size ‖ first 64 KiB ‖ middle 64 KiB ‖ last 64 KiB)
+        let n = 6_000_000usize;
+        let a: Vec<u8> = (0..n).map(|i| (i % 251) as u8 ^ (i >> 16) as u8).collect();
+        let c = CHUNK as usize;
+        let mut h = blake3::Hasher::new();
+        h.update(&(n as u64).to_le_bytes());
+        h.update(&a[..c]);
+        h.update(&a[n / 2 - c / 2..n / 2 + c / 2]);
+        h.update(&a[n - c..]);
+        assert_eq!(id_of(&a), *h.finalize().as_bytes());
+        // and only those bytes are read: a reader that counts them
+        struct Counting<'a>(Cursor<&'a [u8]>, u64);
+        impl Read for Counting<'_> {
+            fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+                let k = self.0.read(b)?;
+                self.1 += k as u64;
+                Ok(k)
+            }
+        }
+        impl Seek for Counting<'_> {
+            fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+                self.0.seek(to)
+            }
+        }
+        let mut r = Counting(Cursor::new(&a), 0);
+        quick_id(&mut r, n as u64, &a[..c], &mut Vec::new()).unwrap();
+        assert_eq!(
+            r.1,
+            2 * CHUNK,
+            "the middle and the last chunk, nothing else"
+        );
+        // a file of 3 chunks or less is hashed whole
+        let small = &a[..3 * c];
+        let mut h = blake3::Hasher::new();
+        h.update(&(small.len() as u64).to_le_bytes());
+        h.update(small);
+        assert_eq!(id_of(small), *h.finalize().as_bytes());
     }
 
     #[test]

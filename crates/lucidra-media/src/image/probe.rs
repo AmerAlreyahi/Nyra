@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What the library indexer needs of an image (docs/specs/library-1.md AC-LIB-3), read from the
-//! first bytes of the file only (the indexer reads 1 MiB once and hashes the same bytes): the
-//! format by content, the shown size (EXIF orientation applied), the orientation, when it was
-//! taken and the camera. No pixel is decoded. Blocking: call from an indexer worker.
+//! first bytes of the file only (the indexer reads 64 KiB once and hashes the same bytes; on to
+//! 1 MiB when the header is not in them): the format by content, the shown size (EXIF
+//! orientation applied), the orientation, when it was taken and the camera. No pixel is
+//! decoded. Blocking: call from an indexer worker.
 use std::io::Cursor;
 use std::path::Path;
 

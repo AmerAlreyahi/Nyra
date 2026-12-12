@@ -127,14 +127,18 @@ pub fn run(scan: &Scan<'_>, send: &(impl Fn(Vec<Row>) + Sync), progress: &(impl 
 fn check(scan: &Scan<'_>, w: &mut Worker, f: Found) -> Option<Row> {
     let rel_bytes = pathbytes::to_bytes(&f.rel);
     let known: Option<(i64, i64)> = w.reader.as_ref().and_then(|c| {
-        c.prepare_cached("SELECT size, mtime FROM asset_paths WHERE root_id = ?1 AND rel_path = ?2")
-            .ok()?
-            .query_row(params![scan.root_id, rel_bytes], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
-            .optional()
-            .ok()
-            .flatten()
+        // (a path marked `rekey` by a migration is never "unchanged": its id is made again)
+        c.prepare_cached(
+            "SELECT size, mtime FROM asset_paths \
+             WHERE root_id = ?1 AND rel_path = ?2 AND rekey = 0",
+        )
+        .ok()?
+        .query_row(params![scan.root_id, rel_bytes], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .optional()
+        .ok()
+        .flatten()
     });
     if known == Some((f.size as i64, f.mtime)) {
         return Some(Row::Seen {

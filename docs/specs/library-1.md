@@ -64,17 +64,20 @@ folders is on (default); links are not followed. Kinds by extension (the Viewer'
 the player's 15 video and 11 audio extensions; an app test keeps the lists equal), confirmed by
 content (an image signature wins over the name; a text file named `.png` is skipped). Facts: images
 — size, orientation, `taken_at` (EXIF `DateTimeOriginal`, else `DateTime`; wall clock), camera —
-from the first 1 MiB only, no pixel decoded; audio — title, artist, album, track, year, length,
+from the first 64 KiB (on to 1 MiB when the header is further) only, no pixel decoded; audio — title, artist, album, track, year, length,
 codec (lofty); video — duration and frame size from MP4 / MOV / M4V / 3GP boxes (`moov` at the start
 or the end; a quarter-turn `tkhd` matrix swaps the size); other containers get neither (ponytail,
 out of scope 6). A 0-byte file is not media (skipped). A truncated or damaged file, a file swapped
 for a pipe, or a panic in a decoder never stops a scan (it is indexed with what is known or
 skipped). On macOS, folders with the hidden flag (`~/Library`) are skipped too.
 
-**AC-LIB-4 Identity.** Each asset's id is `quick_id = blake3(size ‖ first 1 MiB ‖ middle 1 MiB ‖
-last 1 MiB)` (a file of ≤ 3 MiB: `blake3(size ‖ bytes)`), size as 8 bytes little-endian, the first
-chunk being the bytes the probe read (one read). Two copies of a file are one asset with two paths.
-A file that changes size while it is read is skipped this scan.
+**AC-LIB-4 Identity.** Each asset's id is `quick_id = blake3(size ‖ first 64 KiB ‖ middle 64 KiB ‖
+last 64 KiB)` (a file of ≤ 192 KiB: `blake3(size ‖ bytes)`), size as 8 bytes little-endian, the
+first chunk being the bytes the probe read (one read; an image whose header is past it reads on to
+1 MiB for the probe only). Two copies of a file are one asset with two paths. A file that changes
+size while it is read is skipped this scan. (64 KiB: owner, 2026-12-12; was 1 MiB.) A catalog made
+with 1 MiB ids is re-keyed by the next scan of each root (migration 3, ADR 0013 §3): paths kept,
+assets re-keyed, every change logged.
 
 **AC-LIB-5 Incremental.** Given a scanned root, when the app starts (every root is rescanned once
 the first catalog is shown, so the scan never competes with the first frame) or the user presses
@@ -228,7 +231,7 @@ difference, with its reason (the owner approves them):
 | AC-LIB-1 | `lucidra-library/tests/library.rs::ac_lib_1_a_folder_added_is_scanned_into_the_catalog_and_bad_ones_are_refused`; app `tests/library.rs::ac_lib_1_settings_library` (golden), `ac_lib_1_a_folder_dropped_on_a_library_page_goes_to_the_library` |
 | AC-LIB-2 | `db::tests::ac_lib_2_new_catalog_is_migrated_wal_with_foreign_keys`, `ac_lib_2_every_mutation_is_logged`, `ac_lib_2_a_corrupt_catalog_is_moved_aside_and_remade`, `ac_lib_2_a_newer_schema_is_refused_not_touched`, `review_root_ids_are_never_reused`, `review_migration_2_*`, `review_a_locked_catalog_is_an_error_not_moved_aside`, `review_a_damaged_catalog_moves_with_its_log`, `review_a_second_writer_on_the_same_catalog_is_refused`; `tests/library.rs::ac_lib_2_a_forced_kill_during_indexing_leaves_a_consistent_catalog` (3 kills, all mid-scan) |
 | AC-LIB-3 | `walk::tests::ac_lib_3_walks_media_skips_hidden_and_system_folders`, `kind::tests::ac_lib_3_*`, `probe::tests::ac_lib_3_*`, `mp4::tests::ac_lib_3_*`, media `image::probe::tests::ac_lib_3_*`; app `ac_lib_3_extension_lists_match_the_players_and_the_viewers` |
-| AC-LIB-4 | `ident::tests::ac_lib_4_*` |
+| AC-LIB-4 | `ident::tests::ac_lib_4_*`, `ident::tests::owner_2026_12_12_quick_id_reads_three_chunks_of_64_kib`, `probe::tests::owner_2026_12_12_an_image_header_past_the_first_chunk_is_still_read`, `tests/library.rs::owner_2026_12_12_an_old_catalog_is_re_keyed_to_64_kib_ids_by_the_next_scan` |
 | AC-LIB-5 | `tests/library.rs::ac_lib_5_rescan_is_incremental_changes_and_deletions_show`, `review_a_scan_whose_writes_failed_removes_nothing`, `review_a_folder_added_after_one_was_removed_shows_its_items_at_once`, `review_a_folder_removed_while_it_is_scanned_leaves_nothing_and_the_next_one_works` |
 | AC-LIB-6 | media `image::thumb::tests::ac_lib_6_*`, `thumbs::tests::ac_lib_6_*`, core `ac_lib_6_library_settings_round_trip_and_junk_falls_back`; app `library::tests::ac_lib_6_only_what_is_on_screen_and_ahead_is_asked_and_stale_is_cancelled`, `tests/library.rs::ac_lib_6_a_thumbnail_texture_is_kept_in_a_bounded_lru` |
 | AC-LIB-7 | `walk::tests::ac_lib_7_a_cancelled_walk_stops`, `tests/library.rs::ac_lib_7_a_scan_can_be_cancelled`; app `ac_lib_7_the_indexing_line_says_folders_and_percent`, golden `library-timeline-*` (the line) |
