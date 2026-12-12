@@ -347,11 +347,13 @@ fn zoom_menu<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
 fn minimap<'a>(state: &'a State) -> Option<Element<'a, Message>> {
     let vw = &state.viewer;
     let image = vw.turned()?;
-    if vw.turn().quarters % 2 == 1 || !vw.view.overflows(image, vw.viewport, vw.scale) {
+    // (the view as drawn: during a zoom glide the mark follows the picture)
+    let shown = vw.shown_view();
+    if vw.turn().quarters % 2 == 1 || !shown.overflows(image, vw.viewport, vw.scale) {
         return None;
     }
     let level = vw.slot()?.level.as_ref()?;
-    let visible = vw.view.visible(image, vw.viewport, vw.scale);
+    let visible = shown.visible(image, vw.viewport, vw.scale);
     Some(
         container(bar::minimap(
             level.handle.clone(),
