@@ -4,10 +4,15 @@
 //! layout around it follows** (neighbours move), not only the drawing.
 use std::time::Instant;
 
+use iced::advanced::layout;
+use iced::advanced::widget::Tree;
+use iced::alignment::Horizontal;
 use iced::widget::{Space, container};
-use iced::{Element, Length};
+use iced::{Element, Length, Size};
 
+use super::super::dir;
 use super::super::motion::{self, Moving, Spring};
+use super::super::wrap::{Hook, wrap};
 use super::go;
 
 /// One state field: `expand.set(open, now)`; in the view `expand.height(now, full, content)` or
@@ -48,21 +53,41 @@ impl Expand {
         full * self.at(now)
     }
 
+    /// `content` in a box of `length` along the axis (`horizontal`), clipped, **laid out at its
+    /// full size** (`full`, not the animated one: a text does not re-wrap and a `Fill` content
+    /// does not re-lay out on every frame) and anchored at the start edge, which is the right one
+    /// in RTL, so the side that is cut is the end side.
     fn wrap<'a, M: 'a>(
         &self,
         now: Instant,
         content: Element<'a, M>,
-        size: impl Fn(container::Container<'a, M>, f32) -> container::Container<'a, M>,
+        horizontal: bool,
         full: f32,
     ) -> Element<'a, M> {
         // The same tree whenever the content is drawn (a container around it, clipped only while
         // it moves), so its state survives the start and the end; closed at rest it is dropped.
         let own = content.as_widget().size();
-        let boxed = container(content).width(own.width).height(own.height);
         match (self.k.moving(now), self.open) {
             (false, false) => Space::new().width(0).height(0).into(),
-            (false, true) => boxed.into(),
-            (true, _) => size(boxed.clip(true), self.length(now, full)).into(),
+            (false, true) => container(content)
+                .width(own.width)
+                .height(own.height)
+                .into(),
+            (true, _) => {
+                let length = Length::Fixed(self.length(now, full));
+                let boxed = container(wrap(content, AtFull { horizontal, full })).clip(true);
+                match horizontal {
+                    true => boxed
+                        .width(length)
+                        .height(own.height)
+                        .align_x(match dir::rtl() {
+                            true => Horizontal::Right,
+                            false => Horizontal::Left,
+                        }),
+                    false => boxed.width(own.width).height(length),
+                }
+                .into()
+            }
         }
     }
 
@@ -73,17 +98,43 @@ impl Expand {
         full: f32,
         content: Element<'a, M>,
     ) -> Element<'a, M> {
-        self.wrap(now, content, |c, l| c.height(Length::Fixed(l)), full)
+        self.wrap(now, content, false, full)
     }
 
-    /// `content` in a box whose width is the animated length.
+    /// `content` in a box whose width is the animated length, anchored at the start edge.
     pub fn width<'a, M: 'a>(
         &self,
         now: Instant,
         full: f32,
         content: Element<'a, M>,
     ) -> Element<'a, M> {
-        self.wrap(now, content, |c, l| c.width(Length::Fixed(l)), full)
+        self.wrap(now, content, true, full)
+    }
+}
+
+/// Lays its content out `full` px along the axis whatever room it is given (the box around it
+/// is the animated, shorter one).
+struct AtFull {
+    horizontal: bool,
+    full: f32,
+}
+
+impl<M> Hook<M> for AtFull {
+    fn layout(
+        &mut self,
+        content: &mut Element<'_, M>,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let max = limits.max();
+        let max = match self.horizontal {
+            true => Size::new(self.full, max.height),
+            false => Size::new(max.width, self.full),
+        };
+        content
+            .as_widget_mut()
+            .layout(tree, renderer, &layout::Limits::new(Size::ZERO, max))
     }
 }
 
@@ -204,6 +255,103 @@ mod tests {
             super::super::state_kept(&view, ms(990), ms(1040)),
             (true, 50.0)
         );
+    }
+
+    /// An opening width at a moment where it is about 24 px of 40, drawn in `dir`.
+    fn half_open_width(
+        content: impl Fn() -> Element<'static, ()>,
+        direction: Direction,
+    ) -> (f32, Vec<u8>) {
+        gpu();
+        let t0 = Instant::now();
+        let mut e = Expand::new(false, t0);
+        e.set(true, t0);
+        let now = (0..300)
+            .map(|t| t0 + Duration::from_millis(t))
+            .find(|&n| e.length(n, 40.0) > 24.0)
+            .expect("passes 24 px");
+        let len = e.length(now, 40.0);
+        let (_, _, px) = testing::render_rgba(
+            || {
+                gpu();
+                e.width(now, 40.0, content())
+            },
+            Size::new(60.0, 20.0),
+            1.0,
+            ThemeId::Daylight,
+            direction,
+        );
+        (len, px)
+    }
+
+    fn pixel(px: &[u8], x: usize, y: usize) -> [u8; 3] {
+        let i = (y * 60 + x) * 4;
+        [px[i], px[i + 1], px[i + 2]]
+    }
+
+    /// AC-ML-1 (review 4): an opening width is anchored at the start edge: in LTR the content's
+    /// left side shows (red), in RTL its right side (blue), the cut side is the end one.
+    #[test]
+    fn ac_ml_1_expand_width_anchors_at_the_start_edge_in_rtl() {
+        let halves = || -> Element<'static, ()> {
+            let block = |c: Color| {
+                container(Space::new())
+                    .width(20)
+                    .height(20)
+                    .style(move |_| container::Style {
+                        background: Some(c.into()),
+                        ..container::Style::default()
+                    })
+            };
+            iced::widget::row![
+                block(Color::from_rgb(1.0, 0.0, 0.0)),
+                block(Color::from_rgb(0.0, 0.0, 1.0))
+            ]
+            .into()
+        };
+        let (len, ltr) = half_open_width(halves, Direction::Ltr);
+        assert!(len > 24.0 && len < 40.0);
+        assert_eq!(pixel(&ltr, 8, 10), [255, 0, 0], "LTR: the start side shows");
+        let (_, rtl) = half_open_width(halves, Direction::Rtl);
+        assert_eq!(
+            pixel(&rtl, (len - 8.0) as usize, 10),
+            [0, 0, 255],
+            "RTL: the start side is the right one"
+        );
+    }
+
+    /// AC-ML-1 (review 4): the content is laid out at its full width, not the animated one (a
+    /// `Fill` content is not re-laid out on every frame): a text pushed to the end of a 100 px
+    /// content is cut away by a 24 px box, it does not slide into it.
+    #[test]
+    fn ac_ml_1_expand_lays_the_content_out_at_full_width() {
+        let end = || -> Element<'static, ()> {
+            container(iced::widget::text("MMMM").size(14))
+                .width(Length::Fill)
+                .align_x(iced::alignment::Horizontal::Right)
+                .into()
+        };
+        gpu();
+        let t0 = Instant::now();
+        let mut e = Expand::new(false, t0);
+        e.set(true, t0);
+        let now = t0 + Duration::from_millis(40);
+        assert!(e.length(now, 100.0) > 3.0 && e.length(now, 100.0) < 60.0);
+        let (_, _, px) = testing::render_rgba(
+            || {
+                gpu();
+                e.width(now, 100.0, end())
+            },
+            Size::new(60.0, 20.0),
+            1.0,
+            ThemeId::Daylight,
+            Direction::Ltr,
+        );
+        let bg = pixel(&px, 59, 19);
+        let ink = (0..60 * 20)
+            .filter(|i| pixel(&px, i % 60, i / 60) != bg)
+            .count();
+        assert_eq!(ink, 0, "the text at the far end is not in the small box");
     }
 
     /// AC-ML-8: reduced motion and the CPU renderer: at once.
