@@ -27,5 +27,5 @@ first frame; clock at rest; skips of AC-MR-3 and AC-MR-5; goldens (4 sampled cor
 | 2 | `fix(app): no leftover submenu beside another menu; ...` | `fades::tests::review_a_new_menu_has_no_leftover_submenu` (the repro sequence: `sub_look(None)` is none, clock stops); the closing submenu on a live menu is wrapped in `context_menu::inert` |
 | 3 | same commit | `fades::tests::review_the_confirm_fades_over_settings_and_a_reopen_does_not_blink` (confirm fades in and out, Settings steady) |
 | 5 | same commit | same test (alpha continuous on reopen) |
-| 4 | `fix(app): the minimap follows the drawn view during a zoom glide` | `tests/viewer.rs` `review_the_minimap_follows_the_drawn_view_during_a_glide` (a Fit target with a 100 % drawn frame renders identically to a 100 % view) |
+| 4 | `fix(app): the minimap follows the drawn view during a zoom glide` | `tests/viewer.rs` `review_the_minimap_follows_the_drawn_view_during_a_glide` (a view whose target pan differs from its drawn frame renders as the drawn pan) |
 | 6, 7, 8, 9 | `chore(app,kit): review lows` | 8: `tests/motion_rest_perf.rs` now counts the thumbnail loop (0 allocations); 7: `reduced()` reads all three; 6: deleted; 9: `ponytail:` marker above the subscriptions in `app.rs` |

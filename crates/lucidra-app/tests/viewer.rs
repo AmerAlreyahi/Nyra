@@ -527,8 +527,8 @@ fn review_ctx_actual_size_dims_when_the_fitted_photo_is_at_100() {
 }
 
 /// Review (motion-rest): mid zoom glide the minimap and the scrims follow the picture as drawn,
-/// not the target: a view still at Fit whose drawn frame is 100 % looks exactly like a view that
-/// is at 100 % (the minimap there, its mark in the same place).
+/// not the target: a view whose target is panned elsewhere but whose drawn frame is at a pan
+/// looks exactly like a view at that pan (the minimap's mark in the same place).
 #[test]
 fn review_the_minimap_follows_the_drawn_view_during_a_glide() {
     if !testing::goldens_comparable() {
@@ -546,8 +546,14 @@ fn review_the_minimap_follows_the_drawn_view_during_a_glide() {
             pan: Vector::new(300.0, -200.0),
         };
         match mid_glide {
-            // (the target is still Fit: a step begun this instant)
-            true => s.viewer.drawn = Some(at_100),
+            // (the target is the same zoom, panned elsewhere: the drawn frame is mid-way)
+            true => {
+                s.viewer.view = View {
+                    pan: Vector::ZERO,
+                    ..at_100
+                };
+                s.viewer.drawn = Some(at_100);
+            }
             false => s.viewer.view = at_100,
         }
         testing::render_rgba(
