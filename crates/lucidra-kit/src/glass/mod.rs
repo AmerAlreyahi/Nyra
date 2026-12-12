@@ -161,6 +161,12 @@ pub fn assume_hardware() {
     note_adapter(wgpu::DeviceType::DiscreteGpu);
 }
 
+/// The adapter probe's verdict so far, without starting it: `true` only once it found a software
+/// adapter (fades use it: they must not make start-up pay for a second wgpu instance).
+pub fn software_adapter_known() -> bool {
+    ADAPTER.load(Ordering::Relaxed) == NO
+}
+
 /// The wgpu adapter is a software rasteriser. Unknown counts as hardware; the first call starts a
 /// one-time probe on its own thread (iced hands out no adapter information: the probe asks wgpu
 /// for the adapter iced's defaults pick, reads its kind and drops it).
@@ -278,16 +284,17 @@ pub fn draw(
     dark: bool,
 ) -> bool {
     // (support unknown: drawn, so the pipeline gets made, over the caller's flat face)
-    if !enabled()
-        || !matches!(renderer, iced::Renderer::Primary(_))
-        || support() == Some(false)
-        || software_adapter()
-    {
+    if !enabled() || !matches!(renderer, iced::Renderer::Primary(_)) || support() == Some(false) {
         return false;
     }
+    // (the adapter probe waits for a backdrop: a start-up chrome with nothing behind it costs no
+    // second wgpu instance)
     let Some(backdrop) = current() else {
         return false;
     };
+    if software_adapter() {
+        return false;
+    }
     // (inside a `fade` scope: at its opacity, where its shift draws the content)
     let alpha = super::fade::alpha();
     if alpha <= 0.0 {
@@ -329,8 +336,8 @@ pub fn available(renderer: &iced::Renderer) -> bool {
     enabled()
         && matches!(renderer, iced::Renderer::Primary(_))
         && support() == Some(true)
-        && !software_adapter()
         && current().is_some()
+        && !software_adapter()
 }
 
 /// A shader program that hands over one primitive.
