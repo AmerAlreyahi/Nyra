@@ -40,6 +40,36 @@ fn fresh(reduce: Reduce) -> State {
     s
 }
 
+/// The Viewer open on the middle of three decoded photos, its chrome up, everything settled.
+fn open_viewer(s: &mut State, at: usize) {
+    use lucidra_media::image::orient::Orientation;
+    use lucidra_media::image::{Format, Header};
+    let files: Vec<std::path::PathBuf> = (0..3)
+        .map(|i| std::path::PathBuf::from(format!("/photos/{i}.jpg")))
+        .collect();
+    let header = Header {
+        format: Format::Jpeg,
+        width: 4000,
+        height: 3000,
+        orientation: Orientation::UPRIGHT,
+        file_bytes: 3_000_000,
+    };
+    for i in 0..3 {
+        s.viewer.show_decoded(
+            files.clone(),
+            i,
+            header,
+            (40, 30, vec![128; 40 * 30 * 4]),
+            None,
+        );
+    }
+    s.viewer.index = at;
+    s.viewer.viewport = s.window_size;
+    // (opened a while ago: every fade at rest, on real time like the viewer's own clock)
+    s.fades = lucidra_app::fades::Fades::new(lucidra_app::fades::Targets::of(s), Instant::now());
+    s.notes = lucidra_app::notes::Notes::new(Instant::now());
+}
+
 type Act = fn(&mut State);
 
 /// Every motion of the app, by what the user does: (name, what they do).
@@ -94,6 +124,31 @@ fn scenarios() -> Vec<(&'static str, Act)> {
                 false => ThemeMode::Light,
             };
             let _ = s.update(Message::Mode(other));
+        }),
+        ("viewer chrome hides (CHROME slide)", |s| {
+            open_viewer(s, 1);
+            let t = Instant::now() + Duration::from_secs(30);
+            let _ = s.update(Message::Viewer(lucidra_app::viewer::Msg::Beat(t)));
+        }),
+        ("next photo (SLIDE)", |s| {
+            use lucidra_app::viewer::{Go, Msg as V};
+            open_viewer(s, 1);
+            let _ = s.update(Message::Viewer(V::Go(Go::Next)));
+        }),
+        ("last photo wraps with a note (Appear)", |s| {
+            use lucidra_app::viewer::{Go, Msg as V};
+            open_viewer(s, 2);
+            let _ = s.update(Message::Viewer(V::Go(Go::Next)));
+            let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(5)));
+            let _ = s.update(Message::Viewer(V::Go(Go::Next)));
+        }),
+        ("info panel (PANEL)", |s| {
+            open_viewer(s, 1);
+            let _ = s.update(Message::Viewer(lucidra_app::viewer::Msg::Info));
+        }),
+        ("zoom menu (MENU)", |s| {
+            open_viewer(s, 1);
+            let _ = s.update(Message::Viewer(lucidra_app::viewer::Msg::Menu));
         }),
         ("drop target (APPEAR)", |s| {
             let _ = s.update(Message::DropOver(true));

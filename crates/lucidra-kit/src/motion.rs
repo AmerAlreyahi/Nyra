@@ -169,6 +169,10 @@ pub const PANEL_ENTER: Enter = Enter {
 };
 pub const TOAST_ENTER: Enter = Enter::rise(1.0, TOAST_RISE);
 pub const STAGGER_ENTER: Enter = Enter::rise(0.9, 10.0);
+/// A viewer or player opening over the library (`HERO`): it grows from 0.94 about the window centre.
+// ponytail: not yet a Morph from the tile's own rect (the grid does not report it); the tile
+// rect arrives with the hero rework, and the page leaves at once (no exit copy).
+pub const HERO_ENTER: Enter = Enter::rise(0.94, 0.0);
 pub const CHROME_ENTER: Enter = Enter::rise(1.0, CHROME_SHIFT);
 
 /// The design's easing curves (cubic Béziers).
