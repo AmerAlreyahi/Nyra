@@ -414,9 +414,11 @@ impl Spring {
                 0.0,
             ),
             Shape::Spring(z) => {
+                let z = z.max(0.05);
                 let w = self.mv.omega(z);
                 let v0 = self.v0;
-                if z >= 1.0 {
+                // (the error to the target and its speed)
+                let (e, ev) = if z >= 1.0 {
                     let b = v0 + w * e0;
                     let k = (-w * t).exp();
                     let e = k * (e0 + b * t);
@@ -424,18 +426,37 @@ impl Spring {
                     if e0 == 0.0 || e * e0 < 0.0 {
                         return (self.to, 0.0);
                     }
-                    (self.to + e, k * (v0 - w * b * t))
+                    (e, k * (v0 - w * b * t))
                 } else {
                     let sigma = z * w;
                     let wd = w * (1.0 - z * z).sqrt();
                     let k = (-sigma * t).exp();
                     let (s, c) = (wd * t).sin_cos();
-                    let e = k * (e0 * c + (v0 + sigma * e0) / wd * s);
-                    let v = k * (v0 * c - (sigma * v0 + w * w * e0) / wd * s);
-                    (self.to + e, v)
-                }
+                    (
+                        k * (e0 * c + (v0 + sigma * e0) / wd * s),
+                        k * (v0 * c - (sigma * v0 + w * w * e0) / wd * s),
+                    )
+                };
+                // The exponential is still ~0.7 % of the way at `len`: a 1000 px move would pop
+                // 7 px at the end. The last fifth of the length takes the rest of the error to
+                // nothing with a smoothstep (position and speed continuous, 0 at `len`).
+                let (win, dwin) = settle_window(t, self.mv.len.as_secs_f32());
+                (self.to + e * win, ev * win + e * dwin)
             }
         }
+    }
+}
+
+/// The last fifth of a move's length: (1 until 0.8 of it, then a smoothstep down to 0 at the
+/// end, its slope per second).
+fn settle_window(t: f32, len: f32) -> (f32, f32) {
+    let x = ((t / len - 0.8) / 0.2).clamp(0.0, 1.0);
+    match x {
+        0.0 => (1.0, 0.0),
+        _ => (
+            1.0 - x * x * (3.0 - 2.0 * x),
+            -6.0 * x * (1.0 - x) / (0.2 * len),
+        ),
     }
 }
 
@@ -870,6 +891,49 @@ mod tests {
 
     /// AC-ML-1: an exit never overshoots, even from the top of an entering spring's overshoot or
     /// with its velocity pointing past the target.
+    /// AC-ML-1 (review 7): a spring ends without a pop: the last millisecond moves a 1000 px
+    /// Morph or a 300 px Expand by under half a pixel, entering or leaving (the exponential used
+    /// to be cut at 0.7 %, 7 px on 1000 px), and nothing in the move leaves its envelope.
+    #[test]
+    fn ac_ml_1_a_spring_settles_to_sub_pixel_before_it_ends() {
+        let t0 = Instant::now();
+        for (px, len, mv) in [
+            (1000.0, 340, Move::exit(Duration::from_millis(340))),
+            (1000.0, 340, Move::spring(Duration::from_millis(340))),
+            (300.0, 240, Move::exit(Duration::from_millis(240))),
+            (300.0, 300, Move::spring(Duration::from_millis(300))),
+        ] {
+            let mut s = Spring::at_rest(0.0, t0);
+            s.retarget(px, mv, t0);
+            let last = s.at(t0 + Duration::from_millis(len - 1));
+            assert!((px - last).abs() < 0.5, "{px} px / {len} ms: {last}");
+            assert_eq!(s.at(t0 + Duration::from_millis(len)), px);
+            // and no step of one frame (4 ms) is a pop anywhere near the end
+            let step = (len - 20..len)
+                .map(|t| {
+                    (s.at(t0 + Duration::from_millis(t + 1)) - s.at(t0 + Duration::from_millis(t)))
+                        .abs()
+                })
+                .fold(0.0f32, f32::max);
+            assert!(step < 0.01 * px, "{px} px: a step of {step}");
+        }
+    }
+
+    /// A damping ratio of 0 or less (a typo in a token) is not a NaN on screen.
+    #[test]
+    fn ac_ml_1_a_bad_damping_ratio_is_not_nan() {
+        let t0 = Instant::now();
+        for z in [0.0, -1.0, f32::MIN_POSITIVE] {
+            let mut s = Spring::at_rest(0.0, t0);
+            let mv = Move {
+                len: Duration::from_millis(200),
+                shape: Shape::Spring(z),
+            };
+            s.retarget(1.0, mv, t0);
+            assert!((0..=200).all(|t| s.at(t0 + Duration::from_millis(t)).is_finite()));
+        }
+    }
+
     #[test]
     fn ac_ml_1_an_exit_never_overshoots() {
         let t0 = Instant::now();
