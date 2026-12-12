@@ -56,6 +56,20 @@ pub enum Density {
     Compact,
 }
 
+/// How the chrome's glass looks (spec `docs/specs/glass-styles.md`); unknown values load as the
+/// default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GlassStyle {
+    /// Stained with the theme's accent.
+    #[default]
+    Tinted,
+    /// The approved spike: full-resolution backdrop, today's material.
+    Liquid,
+    /// Near-black smoked glass with a lit rim.
+    Smoked,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
@@ -82,6 +96,9 @@ pub struct Appearance {
     /// Reduce transparency: the chrome over media keeps its flat fill (no Liquid Glass).
     #[serde(deserialize_with = "lenient")]
     pub reduce_transparency: bool,
+    /// Glass style (Settings › Appearance › Glass).
+    #[serde(deserialize_with = "lenient")]
+    pub glass: GlassStyle,
 }
 
 /// Auto's last percent: junk reads as 100.
@@ -104,6 +121,7 @@ impl Default for Appearance {
             interface_size: crate::scale::InterfaceSize::Auto,
             auto_percent: 100,
             reduce_transparency: false,
+            glass: GlassStyle::Tinted,
         }
     }
 }
@@ -709,6 +727,31 @@ mod tests {
         s.sidebar.closed_groups = vec!["organise".into()];
         s.last_route = "music".into();
         s
+    }
+
+    /// AC-GS-1: the glass style is saved as `[appearance] glass`, round-trips, and a missing or
+    /// unknown value loads as Tinted.
+    #[test]
+    fn ac_gs_1_glass_style_round_trips_and_unknown_is_tinted() {
+        let dir = temp("glass");
+        let path = dir.join("settings.toml");
+        assert_eq!(Settings::default().appearance.glass, GlassStyle::Tinted);
+        for (style, word) in [
+            (GlassStyle::Tinted, "tinted"),
+            (GlassStyle::Liquid, "liquid"),
+            (GlassStyle::Smoked, "smoked"),
+        ] {
+            let mut s = Settings::default();
+            s.appearance.glass = style;
+            save(&path, &s).unwrap();
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.contains(&format!("glass = \"{word}\"")), "{text}");
+            assert_eq!(load(&path).0.appearance.glass, style);
+        }
+        for junk in ["glass = \"frosty\"", "glass = 3", ""] {
+            std::fs::write(&path, format!("[appearance]\n{junk}\n")).unwrap();
+            assert_eq!(load(&path).0.appearance.glass, GlassStyle::Tinted, "{junk}");
+        }
     }
 
     #[test]
