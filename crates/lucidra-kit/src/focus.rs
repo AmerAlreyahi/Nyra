@@ -384,10 +384,10 @@ impl<Message: Clone> Widget<Message, T, R> for Stop<'_, Message> {
         );
         let state = tree.state.downcast_mut::<State>();
         state.on_mouse(event, shell);
-        if let (true, Event::Window(iced::window::Event::RedrawRequested(now))) =
+        if let (true, Event::Window(iced::window::Event::RedrawRequested(_))) =
             (state.focused, event)
         {
-            super::anim::ring::frame(*now, shell);
+            super::anim::ring::frame(layout.bounds(), self.radius, shell);
         }
         if !state.focused || shell.is_event_captured() {
             return;
