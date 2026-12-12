@@ -147,9 +147,13 @@ pub fn note_renderer(renderer: &iced::Renderer) {
 }
 
 /// This thread draws with the CPU renderer (or has not drawn yet), or wgpu runs on a software
-/// adapter (lavapipe, llvmpipe, WARP: `glass::software_adapter`): no frame to spare for a fade.
+/// adapter (lavapipe, llvmpipe, WARP: `glass::software_adapter_known`): no frame to spare for a
+/// fade.
+// ponytail: a software adapter is only known once glass or a snapshot first asked (the probe
+// starts there, not at start-up), so fades before that animate; start the probe earlier if
+// lavapipe/WARP users report janky first fades.
 pub fn cpu() -> bool {
-    CPU.get() || super::glass::software_adapter()
+    CPU.get() || super::glass::software_adapter_known()
 }
 
 /// Says which renderer this thread draws with (`note_renderer` does it while drawing; tests of

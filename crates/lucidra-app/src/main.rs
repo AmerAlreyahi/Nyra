@@ -53,6 +53,7 @@ fn main() -> ExitCode {
     lucidra_player::limit_heap_arenas();
     #[cfg(all(windows, not(debug_assertions)))]
     lucidra_platform::console::attach_parent();
+    lucidra_platform::gpu::prefer_backend();
     let mut options = Options::default();
     let mut cpu = false;
     let mut args = std::env::args_os().skip(1);

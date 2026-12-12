@@ -3,6 +3,7 @@
 //!
 //! - [`console::attach_parent`]: a Windows release build is a GUI program (no console window on a
 //!   double-click); started from a terminal it writes its `--version` / `PERF` lines there.
+//! - [`gpu`]: the one graphics API wgpu opens (start-up time and RAM).
 //! - [`monitors`]: the monitors' work areas before the window exists, for
 //!   `lucidra_core::placement`.
 //! - [`snap`]: Windows 11's snap-layout flyout on Lucidra's own maximise button (ADR 0009).
@@ -15,6 +16,7 @@
 pub mod awake;
 pub mod clipboard;
 pub mod console;
+pub mod gpu;
 pub mod instance;
 pub mod monitors;
 pub mod reveal;
