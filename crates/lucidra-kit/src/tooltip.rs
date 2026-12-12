@@ -44,9 +44,13 @@ pub fn hint<'a, Message: 'a>(
     #[cfg(test)]
     tests_support::record_shown(&mut content, label, why, &shown);
     let pill = iced::widget::container(super::surface::tooltip_pill(shown)).padding(EDGE);
-    iced::widget::tooltip(content, pill, side)
-        .gap(GAP - EDGE)
-        .into()
+    iced::widget::tooltip(
+        super::anim::hint::host(content),
+        super::anim::hint::pill(pill.into()),
+        side,
+    )
+    .gap(GAP - EDGE)
+    .into()
 }
 
 /// Controls everyone knows by their glyph alone (design spec §1.4, owner 2026-12-07): close ×,
@@ -98,9 +102,13 @@ pub fn cut<'a, Message: 'a>(
     full: String,
 ) -> Element<'a, Message> {
     let pill = iced::widget::container(super::surface::tooltip_pill(full)).padding(EDGE);
-    iced::widget::tooltip(content, pill, Position::Top)
-        .gap(GAP - EDGE)
-        .into()
+    iced::widget::tooltip(
+        super::anim::hint::host(content),
+        super::anim::hint::pill(pill.into()),
+        Position::Top,
+    )
+    .gap(GAP - EDGE)
+    .into()
 }
 
 /// A control's accessible name (iced has no a11y tree): what automation calls it,
