@@ -397,13 +397,13 @@ pub fn nav<'a, M: Clone + 'a>(
         false => Icon::ChevronLeft,
     }
     .directed();
-    round_on_glass(glyph, m::ICON_PRIMARY, on_press, false)
+    round_on_glass(glyph, m::ICON_PRIMARY, on_press, false, chrome::round_solid)
 }
 
 /// A round chrome button of the media top bar (back): the same round chrome surface as the edge
 /// buttons, a 16 px white glyph. No tooltip (a back arrow needs none).
 pub fn glass<'a, M: Clone + 'a>(a: Action<'a, M>) -> Element<'a, M> {
-    round_on_glass(a.icon, size::ICON, a.on_press, a.on)
+    round_on_glass(a.icon, size::ICON, a.on_press, a.on, chrome::round)
 }
 
 /// A `chrome::HEIGHT` round button on its own round chrome surface: the glyph white (`accent`
@@ -413,6 +413,7 @@ fn round_on_glass<'a, M: Clone + 'a>(
     glyph_px: f32,
     on_press: Option<M>,
     on: bool,
+    on_face: fn(Element<'a, M>) -> Element<'a, M>,
 ) -> Element<'a, M> {
     let live = on_press.is_some();
     let edge = len(ck::HEIGHT);
@@ -423,7 +424,7 @@ fn round_on_glass<'a, M: Clone + 'a>(
         .style(move |_, status| on_glass_style(live, on, edge / 2.0, status));
     let stop =
         focus::press(b, edge / 2.0, on_press).glyph(glyph.glyph(), len(glyph_px), c().accent);
-    chrome::round(stop)
+    on_face(stop.into())
 }
 
 /// A button's face on the chrome surface: no fill at rest (the glass shows), the theme's hover
