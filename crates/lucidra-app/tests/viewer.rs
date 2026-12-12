@@ -263,27 +263,20 @@ fn ac_view_8_info() {
 /// viewer/zoom-100: a 24 MP night photo at 100 %, the zoom menu open, the minimap (AC-VIEW-5).
 #[test]
 fn ac_view_5_zoom_100() {
-    check(
-        "zoom-100",
-        &[
-            (ThemeId::Sapphire, Direction::Ltr),
-            (ThemeId::Daylight, Direction::Rtl),
-        ],
-        |s, _| {
-            static PX: OnceLock<Vec<u8>> = OnceLock::new();
-            let (w, h) = (6000, 4000);
-            let px = PX.get_or_init(|| rgba(Scene::CityNight, w, h, 5)).clone();
-            let (files, index) = folder_of(128, 16, "IMG_0007.DNG");
-            s.viewer
-                .show_decoded(files, index, header(w, h, Format::Jpeg), (w, h, px), None);
-            // the part right of the centre the design shows (its top-left at 30 %, 64 %)
-            s.viewer.view = View {
-                mode: Mode::Scale(1.0),
-                pan: Vector::new(560.0, -960.0),
-            };
-            s.viewer.menu = true;
-        },
-    );
+    check("zoom-100", &ALL, |s, _| {
+        static PX: OnceLock<Vec<u8>> = OnceLock::new();
+        let (w, h) = (6000, 4000);
+        let px = PX.get_or_init(|| rgba(Scene::CityNight, w, h, 5)).clone();
+        let (files, index) = folder_of(128, 16, "IMG_0007.DNG");
+        s.viewer
+            .show_decoded(files, index, header(w, h, Format::Jpeg), (w, h, px), None);
+        // the part right of the centre the design shows (its top-left at 30 %, 64 %)
+        s.viewer.view = View {
+            mode: Mode::Scale(1.0),
+            pan: Vector::new(560.0, -960.0),
+        };
+        s.viewer.menu = true;
+    });
 }
 
 /// viewer/transparent: a PNG with alpha on the checker (AC-VIEW-9).
@@ -664,4 +657,52 @@ fn ac_uxf_1_a_tab_on_another_page_does_not_pin_the_viewer() {
         !lucidra_kit::focus::holding(),
         "the Viewer opens with nothing held"
     );
+}
+
+/// viewer/wrap-note: "Back to the first photo" after a step round the folder (AC-UXF-4).
+#[test]
+fn ac_uxf_4_wrap_note() {
+    check("wrap-note", &ALL, |s, dir| {
+        m1_shown(s, dir);
+        s.viewer.note = Some((std::time::Instant::now(), lucidra_app::viewer::Wrap::First));
+    });
+}
+
+/// viewer/copied: the info panel with the "Copied" note after Copy path (AC-UXF-7).
+#[test]
+fn ac_uxf_7_copied_note() {
+    check("copied", &ALL, |s, dir| {
+        m1_shown(s, dir);
+        s.settings.viewer.info = true;
+        s.copied_at = Some(std::time::Instant::now());
+    });
+}
+
+/// AC-UXF-7 (review): the "Copied" note sits clear of the toolbar tray, not over its capsules.
+#[test]
+fn ac_uxf_7_the_copied_note_does_not_cover_the_toolbar() {
+    let draw = |copied: bool| {
+        let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+        m1_shown(&mut s, Direction::Ltr);
+        s.copied_at = copied.then(std::time::Instant::now);
+        let (w, _, px) = testing::render_rgba(
+            || lucidra_app::view::view(&s),
+            SIZE,
+            1.0,
+            ThemeId::Sapphire,
+            Direction::Ltr,
+        );
+        (w as usize, px)
+    };
+    let (w, with) = draw(true);
+    let (_, without) = draw(false);
+    // the tray's rows (y 734..788, x 500..780) are the same pixels with and without the note
+    for y in 734..788usize {
+        let (a, b) = (
+            &with[(y * w + 500) * 4..(y * w + 780) * 4],
+            &without[(y * w + 500) * 4..(y * w + 780) * 4],
+        );
+        assert_eq!(a, b, "row {y} of the tray is covered by the note");
+    }
+    assert_ne!(with, without, "the note is drawn somewhere");
 }
