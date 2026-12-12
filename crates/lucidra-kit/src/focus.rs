@@ -153,6 +153,8 @@ pub fn shade(renderer: &mut R, bounds: Rectangle, radius: f32, fill: Option<iced
     if !keyboard() {
         return;
     }
+    // (the ring glides from the control that had it: `anim::ring`)
+    let (bounds, radius) = super::anim::ring::at(bounds, radius);
     renderer.fill_quad(
         renderer::Quad {
             bounds,
@@ -382,6 +384,11 @@ impl<Message: Clone> Widget<Message, T, R> for Stop<'_, Message> {
         );
         let state = tree.state.downcast_mut::<State>();
         state.on_mouse(event, shell);
+        if let (true, Event::Window(iced::window::Event::RedrawRequested(now))) =
+            (state.focused, event)
+        {
+            super::anim::ring::frame(*now, shell);
+        }
         if !state.focused || shell.is_event_captured() {
             return;
         }

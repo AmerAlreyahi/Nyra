@@ -475,6 +475,11 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
     ) {
         let state = tree.state.downcast_mut::<State>();
         state.focus.on_mouse(event, shell);
+        if let (true, Event::Window(iced::window::Event::RedrawRequested(now))) =
+            (state.focus.focused(), event)
+        {
+            super::anim::ring::frame(*now, shell);
+        }
         if state.focus.focused() && !shell.is_event_captured() {
             use super::focus::{Key, Step};
             let sent = match super::focus::key(event, self.rtl, false) {
