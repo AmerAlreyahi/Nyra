@@ -599,7 +599,9 @@ fn page_content<'a>(
         bottom: 0.0,
         left: PAGE_X,
     });
-    let mark = state.mark.map(|(spot, _)| spot);
+    let mark = state
+        .mark
+        .map(|(spot, _)| (spot, state.mark_fade.alpha(state.now)));
     let sections = match page {
         SettingsPage::Appearance => appearance(state, mark, s),
         SettingsPage::Library => library(state, mark, s),
@@ -656,12 +658,24 @@ fn hairline<'a>() -> Element<'a, Message> {
 }
 
 /// A block a search hit may mark: its 8 px of room, the soft accent behind it while marked.
-fn markable<'a>(content: impl Into<Element<'a, Message>>, marked: bool) -> Element<'a, Message> {
+/// How marked `spot` is: the mark's strength when it is the marked one, else 0.
+fn marked_by(mark: Option<(Spot, f32)>, spot: Spot) -> f32 {
+    mark.filter(|m| m.0 == spot).map_or(0.0, |m| m.1)
+}
+
+fn markable<'a>(content: impl Into<Element<'a, Message>>, marked: f32) -> Element<'a, Message> {
     container(content)
         .width(Fill)
         .padding(MARK_PAD)
         .style(move |_| container::Style {
-            background: marked.then(|| c().accent_soft.into()),
+            background: (marked > 0.003).then(|| {
+                let a = c().accent_soft;
+                iced::Color {
+                    a: a.a * marked.clamp(0.0, 1.0),
+                    ..a
+                }
+                .into()
+            }),
             border: Border::default().rounded(12),
             ..container::Style::default()
         })
@@ -673,7 +687,7 @@ fn section<'a>(
     title: &'a str,
     desc: Option<&'a str>,
     content: Element<'a, Message>,
-    marked: bool,
+    marked: f32,
 ) -> Element<'a, Message> {
     let mut words = column![text::text(H2, title)]
         .spacing(4)
@@ -824,7 +838,7 @@ fn pairs<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
 /// theme (`kit::themes::accent`), there is no accent of its own to pick.
 fn appearance<'a>(
     state: &'a State,
-    mark: Option<Spot>,
+    mark: Option<(Spot, f32)>,
     s: &'static Strings,
 ) -> Vec<Element<'a, Message>> {
     let a = &state.settings.appearance;
@@ -832,7 +846,7 @@ fn appearance<'a>(
         s.mode,
         Some(s.mode_d),
         mode_cards(state, s),
-        mark == Some(Spot::Mode),
+        marked_by(mark, Spot::Mode),
     );
     let themes = section(
         s.colour_theme,
@@ -843,7 +857,7 @@ fn appearance<'a>(
         ]
         .spacing(24)
         .into(),
-        mark == Some(Spot::Themes),
+        marked_by(mark, Spot::Themes),
     );
     let now = state.lang();
     let languages = i18n::CHOICES
@@ -862,7 +876,7 @@ fn appearance<'a>(
         s.sec_language,
         Some(s.app_language_d),
         pairs(languages),
-        mark == Some(Spot::Language),
+        marked_by(mark, Spot::Language),
     );
     let motion_row = dir::row([
         column![
@@ -909,7 +923,7 @@ fn appearance<'a>(
         s.sec_motion,
         None,
         column![motion_row, transparency_row].spacing(16).into(),
-        mark == Some(Spot::Motion),
+        marked_by(mark, Spot::Motion),
     );
     // Density is stored; the kit has no density scope yet (spec §7), so nothing changes size.
     let density = pairs(
@@ -925,7 +939,7 @@ fn appearance<'a>(
         s.sec_layout,
         Some(s.density_d),
         density,
-        mark == Some(Spot::Density),
+        marked_by(mark, Spot::Density),
     );
     // Interface size (owner 2026-12-07): Auto (the percent it gives on this screen as its second
     // line), or a fixed percent. The design has no row for it: a listed difference.
@@ -949,7 +963,7 @@ fn appearance<'a>(
         s.interface_size,
         Some(s.interface_size_d),
         pairs(sizes),
-        mark == Some(Spot::InterfaceSize),
+        marked_by(mark, Spot::InterfaceSize),
     );
     vec![mode, themes, language, motion, layout, size]
 }
@@ -959,7 +973,7 @@ fn appearance<'a>(
 /// each.
 fn player<'a>(
     state: &'a State,
-    mark: Option<Spot>,
+    mark: Option<(Spot, f32)>,
     s: &'static Strings,
 ) -> Vec<Element<'a, Message>> {
     let p = &state.settings.player;
@@ -976,7 +990,7 @@ fn player<'a>(
             ])
             .spacing(16)
             .align_y(Center),
-            mark == Some(spot),
+            marked_by(mark, spot),
         )
     };
     let gapless = line(
@@ -1182,7 +1196,7 @@ pub(crate) fn remove_root(id: i64) -> Message {
 /// thumbnail cache's size and Clear).
 fn library<'a>(
     state: &'a State,
-    mark: Option<Spot>,
+    mark: Option<(Spot, f32)>,
     s: &'static Strings,
 ) -> Vec<Element<'a, Message>> {
     use crate::library::Msg as LibMsg;
@@ -1293,7 +1307,14 @@ fn library<'a>(
         if i > 0 {
             folders = folders.push(container(hairline()).padding([0.0, MARK_PAD]));
         }
-        folders = folders.push(markable(row, mark == Some(Spot::LibraryFolders) && i == 0));
+        folders = folders.push(markable(
+            row,
+            if i == 0 {
+                marked_by(mark, Spot::LibraryFolders)
+            } else {
+                0.0
+            },
+        ));
     }
     if let Some(r) = &lib.refusal {
         folders = folders.push(
@@ -1322,7 +1343,7 @@ fn library<'a>(
             ])
             .spacing(16)
             .align_y(Center),
-            mark == Some(spot),
+            marked_by(mark, spot),
         )
     };
     let l = &state.settings.library;
@@ -1382,7 +1403,7 @@ fn library<'a>(
         ])
         .spacing(16)
         .align_y(Center),
-        mark == Some(Spot::ThumbCache),
+        marked_by(mark, Spot::ThumbCache),
     );
     vec![
         folders.into(),
@@ -1396,7 +1417,7 @@ const GB_LABELS: [&str; 5] = ["1 GB", "2 GB", "4 GB", "8 GB", "16 GB"];
 
 /// Sources (owner, 2026-12-06): server connections live here, not in the sidebar. Placeholders
 /// until Phase 5: each server "Not connected", its Connect disabled.
-fn sources<'a>(mark: Option<Spot>, s: &'static Strings) -> Vec<Element<'a, Message>> {
+fn sources<'a>(mark: Option<(Spot, f32)>, s: &'static Strings) -> Vec<Element<'a, Message>> {
     let mut rows = column![
         container(text::text(H2, s.sec_servers))
             .width(Fill)
@@ -1417,7 +1438,7 @@ fn sources<'a>(mark: Option<Spot>, s: &'static Strings) -> Vec<Element<'a, Messa
         ])
         .spacing(16)
         .align_y(Center);
-        rows = rows.push(markable(row, mark == Some(Spot::Server(i as u8))));
+        rows = rows.push(markable(row, marked_by(mark, Spot::Server(i as u8))));
     }
     let note = container(lines(sub(DESC, s.sources_note)))
         .width(Fill)
