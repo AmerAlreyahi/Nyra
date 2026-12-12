@@ -356,6 +356,8 @@ pub struct Library {
     /// A folder's subfolders open and close by height (`EXPAND`): the folders that have been toggled.
     pub tree_x: HashMap<u32, lucidra_kit::anim::Expand>,
     /// The grid last scrolled (where a jump starts from).
+    // ponytail: one offset for the Timeline and the Videos page (a page sliding out can report
+    // after the new one); key it by grid when `Msg::Jump` carries which grid the rail is on.
     last_scrolled: Option<(Which, f32)>,
     fade_now: Instant,
     pending: HashMap<Id, Ticket>,
