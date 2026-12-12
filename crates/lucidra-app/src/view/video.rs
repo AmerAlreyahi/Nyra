@@ -139,9 +139,36 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     if let Some(menu) = menu {
         layers = layers.push(menu);
     }
+    if let Some(note) = volume_note(state, s) {
+        layers = layers.push(note);
+    }
     // (one frame of glass per draw: the video surface registers what lies behind the chrome)
     glass::scope(layers)
 }
+
+/// The volume indicator the wheel shows for a moment (AC-UXF-5).
+fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
+    state.video.volume_note?;
+    let p = &state.settings.player;
+    let words = match p.muted || p.volume() == 0 {
+        true => s.v_muted.to_string(),
+        false => i18n::fmt(s.v_volume_n, &[&p.volume()]),
+    };
+    Some(
+        container(chrome::text_bar(
+            text::own(Role::ROW_TITLE, words).color(c().text),
+        ))
+        .width(Fill)
+        .height(Fill)
+        .center_x(Fill)
+        .align_top(Fill)
+        .padding(Padding::ZERO.top(NOTE_DROP))
+        .into(),
+    )
+}
+
+/// The volume indicator's distance from the window's top.
+const NOTE_DROP: f32 = 96.0;
 
 /// The top bar: back at the start, the window buttons at the end, on glass (no text on the
 /// scrim); its free space drags the window (ADR 0009). macOS keeps its own traffic lights.

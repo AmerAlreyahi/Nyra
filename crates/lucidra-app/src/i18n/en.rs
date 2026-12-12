@@ -441,4 +441,6 @@ pub static EN: Strings = Strings {
     loop_ends: "Loop at folder ends",
     loop_ends_d: "After the last photo comes the first, and the other way round",
     kw_loop_ends: "wrap loop end first last folder photos next previous",
+    v_volume_n: "Volume {}%",
+    v_muted: "Muted",
 };
