@@ -713,13 +713,7 @@ fn reachable(paths: Vec<PathBuf>) -> Vec<bool> {
     out
 }
 
-/// The form a folder is stored, compared and shown in as a root: canonical (links resolved, the
-/// case the file system has), and on Windows without the verbatim `\\?\` prefix that
-/// `fs::canonicalize` adds (`C:\Users\…`, `\\server\share\…`: what Explorer shows; std adds the
-/// prefix itself when it opens a path past 260 characters). `None` when it does not exist.
-pub fn root_path(path: &Path) -> Option<PathBuf> {
-    std::fs::canonicalize(path).ok().map(plain)
-}
+pub use lucidra_core::paths::root_path;
 
 /// `a` and `b` are the same folder (`fold`: case-insensitive, Windows' file systems).
 fn same_path(a: &Path, b: &Path, fold: bool) -> bool {
@@ -738,24 +732,6 @@ fn inside(a: &Path, b: &Path, fold: bool) -> bool {
             false => ca == cb,
         })
     })
-}
-
-/// Windows' canonical paths start with `\\?\` (verbatim); shown and stored without it when it is
-/// a plain drive path (`\\?\C:\…`). Elsewhere unchanged.
-fn plain(p: PathBuf) -> PathBuf {
-    #[cfg(windows)]
-    {
-        let Some(s) = p.to_str() else { return p };
-        if let Some(rest) = s.strip_prefix(r"\\?\")
-            && rest.as_bytes().get(1) == Some(&b':')
-        {
-            return PathBuf::from(rest);
-        }
-        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
-            return PathBuf::from(format!(r"\\{rest}"));
-        }
-    }
-    p
 }
 
 #[cfg(test)]
@@ -778,11 +754,11 @@ mod tests {
     #[test]
     fn review_windows_roots_are_stored_without_the_verbatim_prefix() {
         assert_eq!(
-            plain(PathBuf::from(r"\\?\C:\Users\x")),
+            lucidra_core::paths::plain(PathBuf::from(r"\\?\C:\Users\x")),
             PathBuf::from(r"C:\Users\x")
         );
         assert_eq!(
-            plain(PathBuf::from(r"\\?\UNC\server\share\p")),
+            lucidra_core::paths::plain(PathBuf::from(r"\\?\UNC\server\share\p")),
             PathBuf::from(r"\\server\share\p")
         );
         let here = std::env::temp_dir();
