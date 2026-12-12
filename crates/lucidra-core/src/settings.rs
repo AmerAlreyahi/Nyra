@@ -63,9 +63,9 @@ pub struct Appearance {
     pub mode: ThemeMode,
     /// The colour theme shown when it is light / dark (kit theme ids; the app falls back to
     /// Daylight / Sapphire for an id it does not know).
-    #[serde(deserialize_with = "lenient")]
+    #[serde(deserialize_with = "lenient_theme")]
     pub light_theme: String,
-    #[serde(deserialize_with = "lenient")]
+    #[serde(deserialize_with = "lenient_theme")]
     pub dark_theme: String,
     /// A UI language code (`en`, `ar`); the app falls back to English for one it lacks.
     #[serde(deserialize_with = "lenient")]
@@ -82,6 +82,18 @@ pub struct Appearance {
     /// Reduce transparency: the chrome over media keeps its flat fill (no Liquid Glass).
     #[serde(deserialize_with = "lenient")]
     pub reduce_transparency: bool,
+}
+
+/// A theme id; the three removed themes (themes-cleanup, 2026-12-12) read as their replacement, so
+/// the next save writes the new name. Junk reads as "" (the app falls back to the default).
+fn lenient_theme<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let id: String = lenient(d)?;
+    Ok(match id.as_str() {
+        "obsidian" => "midnight".into(),
+        "mica" => "sapphire".into(),
+        "frost" => "daylight".into(),
+        _ => id,
+    })
 }
 
 /// Auto's last percent: junk reads as 100.
@@ -861,6 +873,29 @@ mod tests {
         std::fs::write(&path, [0xff, 0xfe, 0x00, 0x80]).unwrap();
         assert!(matches!(load(&path).1, Found::Corrupt(_)));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// AC-TC-2: a saved removed theme loads as its replacement (either mode's slot), is written back
+    /// under the new name, and an unknown id still loads as itself (the app falls back to the default).
+    #[test]
+    fn ac_tc_2_removed_themes_migrate() {
+        for (old, new) in [
+            ("obsidian", "midnight"),
+            ("mica", "sapphire"),
+            ("frost", "daylight"),
+        ] {
+            let text = format!("[appearance]\nlight_theme = \"{old}\"\ndark_theme = \"{old}\"\n");
+            let s: Settings = toml::from_str(&text).unwrap();
+            assert_eq!(s.appearance.dark_theme, new);
+            assert_eq!(s.appearance.light_theme, new);
+            let saved = toml::to_string(&s).unwrap();
+            assert!(
+                saved.contains(new) && !saved.contains(old),
+                "{old}: {saved}"
+            );
+        }
+        let s: Settings = toml::from_str("[appearance]\ndark_theme = \"neon\"\n").unwrap();
+        assert_eq!(s.appearance.dark_theme, "neon");
     }
 
     #[test]
