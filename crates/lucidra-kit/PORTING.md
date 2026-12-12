@@ -30,7 +30,7 @@ Their gallery sheets went with them.
 `option_list` and `nav_card` use them, and Lucidra needs them for its keyboard-first UX
 (`?` shortcut sheet, PLAN.md §5.3).
 
-Everything else is kept: tokens, themes (all 12, incl. Daylight and Sapphire), looks, motion,
+Everything else is kept: tokens, themes (the 9 left after themes-cleanup, incl. Daylight and Sapphire), looks, motion,
 text/fonts, icon, button, icon_button, card, choice_card, chip, colour, colour_picker,
 dropdown, option_list, option_bar, field, text_area, floating_card, focus, grip, header,
 height_of, divider, dotted, edge_slide, error_card, logo, modal, nav_card, page_head,

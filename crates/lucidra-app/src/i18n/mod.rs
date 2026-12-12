@@ -64,8 +64,8 @@ strings! {
     reduce_transparency, reduce_transparency_d, glass, glass_d, glass_tinted, glass_liquid,
     glass_smoked, interface_size, interface_size_d, size_auto,
     // theme names (kit theme ids)
-    th_sapphire, th_obsidian, th_mica, th_titanium, th_amethyst, th_emerald, th_rose,
-    th_graphite, th_midnight, th_frost, th_daylight, th_sandstone,
+    th_sapphire, th_titanium, th_amethyst, th_emerald, th_rose,
+    th_graphite, th_midnight, th_daylight, th_sandstone,
     // sources page
     sec_servers, not_connected, connect, sources_note,
     // shortcut sheet

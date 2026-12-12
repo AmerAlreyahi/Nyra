@@ -909,6 +909,57 @@ fn root_dir(s: &State, n: usize) -> u32 {
         .unwrap()
 }
 
+/// AC-TC-4: the same on Midnight OLED (true black), English at 1x, no channel tolerance: nothing
+/// may turn black-on-black. File `library-<name>-midnight-ltr@1x.png`.
+fn check_midnight(name: &str, prepare: impl Fn(&mut State, Direction)) -> Vec<u8> {
+    if !testing::goldens_comparable() {
+        return Vec::new();
+    }
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.settings.appearance.dark_theme = "midnight".into();
+    prepare(&mut s, Direction::Ltr);
+    let (w, h, px) = testing::render_rgba_in(
+        || lucidra_app::view::view(&s),
+        SIZE,
+        1.0,
+        &lucidra_kit::themes::MIDNIGHT,
+        Direction::Ltr,
+    );
+    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+    let path = file(&format!("library-{name}-midnight-ltr@1x"));
+    if std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some() {
+        testing::write_png(&path, w, h, &px).unwrap();
+        return px;
+    }
+    let bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("{}: no golden", path.display()));
+    let (gw, gh, golden) = testing::decode_png(&bytes).unwrap();
+    assert_eq!((gw, gh), (w, h), "{}", path.display());
+    let off = (px.chunks(4).zip(golden.chunks(4)))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(
+        off * 1000 <= (w * h) as usize,
+        "{}: {off} pixels differ",
+        path.display()
+    );
+    px
+}
+
+/// AC-TC-4: the tile menu on Midnight OLED (a black menu on a black card: only its edge parts it).
+#[test]
+fn ac_tc_4_midnight_tile_menu() {
+    let px = check_midnight("ctx-tile", |s, _| {
+        with_library(s);
+        let place = tile(s, "IMG_2041.HEIC");
+        open_menu(s, place, Point::new(420.0, 250.0));
+    });
+    // the menu's interior (between the Copy row's label and its shortcut) is exactly #000000
+    if !px.is_empty() {
+        let i = ((325 * SIZE.width as usize) + 540) * 4;
+        assert_eq!(px[i..i + 4], [0, 0, 0, 255], "menu interior");
+    }
+}
+
 /// AC-CTX-1, AC-CTX-4: the grid tile's menu (Open · ─ · Show in folder · Open with…), the tile
 /// under it wearing the focus shade (AC-CTX-3), on the flat card.
 #[test]

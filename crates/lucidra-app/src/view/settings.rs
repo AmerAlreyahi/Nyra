@@ -1152,15 +1152,12 @@ fn themes_group<'a>(
 fn theme_name(id: &str, s: &'static Strings) -> &'static str {
     match id {
         "sapphire" => s.th_sapphire,
-        "obsidian" => s.th_obsidian,
-        "mica" => s.th_mica,
         "titanium" => s.th_titanium,
         "amethyst" => s.th_amethyst,
         "emerald" => s.th_emerald,
         "rose" => s.th_rose,
         "graphite" => s.th_graphite,
         "midnight" => s.th_midnight,
-        "frost" => s.th_frost,
         "daylight" => s.th_daylight,
         "sandstone" => s.th_sandstone,
         _ => s.th_sapphire,

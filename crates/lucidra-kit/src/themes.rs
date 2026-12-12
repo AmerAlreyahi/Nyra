@@ -100,7 +100,7 @@ pub fn canvas() -> Color {
 /// the window (gutters and title bar) is the darker tone, the floating cards are `widget`.
 pub mod tone {
     /// Below this contrast between the window and a card the tones alone do not part them
-    /// (Midnight OLED: 1.05:1), so the card keeps a faint edge (`CARD_EDGE`).
+    /// (Midnight OLED: 1:1), so the card keeps a faint edge (`CARD_EDGE`).
     pub const PARTS: f32 = 1.08;
     /// The faint edge of a card whose tone does not part it from the window: white 7 %.
     pub const CARD_EDGE: f32 = 0.07;
@@ -245,82 +245,6 @@ const fn rgb((r, g, b): (u8, u8, u8)) -> Color {
 const fn rgba((r, g, b): (u8, u8, u8), a: f32) -> Color {
     Color::from_rgba8(r, g, b, a)
 }
-
-pub const OBSIDIAN: Theme = Theme {
-    id: "obsidian",
-    name: "Obsidian",
-    desc: "Smoked dark charcoal",
-    light: false,
-    swatch: [
-        Color::from_rgb8(0x0f, 0x12, 0x1a),
-        Color::from_rgb8(0x23, 0x2b, 0x3e),
-        Color::from_rgb8(0x38, 0xbd, 0xf8),
-    ],
-    c: Colours {
-        bg: Color::from_rgb8(0x10, 0x13, 0x1b),
-        sidebar: Color::from_rgb8(0x0c, 0x0e, 0x15),
-        widget: Color::from_rgb8(0x14, 0x17, 0x21),
-        dropdown: Color::from_rgb8(0x14, 0x18, 0x24),
-        track: Color::from_rgb8(0x0a, 0x0c, 0x12),
-        track_glass: Color::from_rgba8(6, 8, 14, 0.44),
-        canvas_dark: Color::from_rgb8(22, 24, 30),
-        elevated: Color::from_rgb8(0x23, 0x2b, 0x3e),
-        elevated_hover: Color::from_rgb8(0x2a, 0x34, 0x4b),
-        elevated_hi: Color::from_rgba8(255, 255, 255, 0.09),
-        elevated_border: Color::TRANSPARENT,
-        card_idle: Color::from_rgba8(8, 11, 18, 0.36),
-        card_selected: Color::from_rgb8(0x23, 0x2b, 0x3e),
-        rim: Color::from_rgba8(255, 255, 255, 0.13),
-        divider: Color::from_rgba8(255, 255, 255, 0.075),
-        hover: Color::from_rgba8(255, 255, 255, 0.055),
-        keycap: Color::from_rgb8(0x1c, 0x23, 0x33),
-        keycap_border: Color::from_rgba8(255, 255, 255, 0.14),
-        text: Color::from_rgb8(0xf4, 0xf6, 0xfb),
-        text_sub: Color::from_rgba8(226, 232, 245, 0.64),
-        text_muted: Color::from_rgba8(226, 232, 245, 0.42),
-        accent: Color::from_rgb8(0x38, 0xbd, 0xf8),
-        accent_soft: Color::from_rgba8(56, 189, 248, 0.16),
-        card_ring: None,
-    },
-};
-
-pub const MICA: Theme = Theme {
-    id: "mica",
-    name: "Mica Slate",
-    desc: "Cool slate grey",
-    light: false,
-    swatch: [
-        Color::from_rgb8(0x16, 0x1b, 0x28),
-        Color::from_rgb8(0x27, 0x33, 0x4d),
-        Color::from_rgb8(0x60, 0xa5, 0xfa),
-    ],
-    c: Colours {
-        bg: Color::from_rgb8(0x16, 0x1b, 0x28),
-        sidebar: Color::from_rgb8(0x11, 0x15, 0x20),
-        widget: Color::from_rgb8(0x1a, 0x20, 0x30),
-        dropdown: Color::from_rgb8(0x1a, 0x21, 0x32),
-        track: Color::from_rgb8(0x0e, 0x12, 0x1b),
-        track_glass: Color::from_rgba8(9, 12, 20, 0.44),
-        canvas_dark: Color::from_rgb8(22, 24, 30),
-        elevated: Color::from_rgb8(0x27, 0x33, 0x4d),
-        elevated_hover: Color::from_rgb8(0x2f, 0x3d, 0x5c),
-        elevated_hi: Color::from_rgba8(190, 220, 255, 0.11),
-        elevated_border: Color::TRANSPARENT,
-        card_idle: Color::from_rgba8(10, 14, 24, 0.36),
-        card_selected: Color::from_rgb8(0x27, 0x33, 0x4d),
-        rim: Color::from_rgba8(190, 220, 255, 0.15),
-        divider: Color::from_rgba8(190, 220, 255, 0.08),
-        hover: Color::from_rgba8(190, 220, 255, 0.06),
-        keycap: Color::from_rgb8(0x20, 0x2a, 0x40),
-        keycap_border: Color::from_rgba8(190, 220, 255, 0.16),
-        text: Color::from_rgb8(0xf3, 0xf7, 0xff),
-        text_sub: Color::from_rgba8(214, 226, 248, 0.66),
-        text_muted: Color::from_rgba8(214, 226, 248, 0.42),
-        accent: Color::from_rgb8(0x60, 0xa5, 0xfa),
-        accent_soft: Color::from_rgba8(96, 165, 250, 0.16),
-        card_ring: None,
-    },
-};
 
 pub const TITANIUM: Theme = Theme {
     id: "titanium",
@@ -556,73 +480,35 @@ pub const MIDNIGHT: Theme = Theme {
     desc: "Pitch-black high contrast",
     light: false,
     swatch: [
-        Color::from_rgb8(0x05, 0x06, 0x0a),
+        Color::from_rgb8(0x00, 0x00, 0x00),
         Color::from_rgb8(0x17, 0x20, 0x33),
         Color::from_rgb8(0x38, 0xbd, 0xf8),
     ],
     c: Colours {
-        bg: Color::from_rgb8(0x05, 0x06, 0x0a),
-        sidebar: Color::from_rgb8(0x03, 0x04, 0x07),
-        widget: Color::from_rgb8(0x09, 0x0b, 0x12),
-        dropdown: Color::from_rgb8(0x0a, 0x0d, 0x14),
-        track: Color::from_rgb8(0x02, 0x03, 0x05),
+        bg: Color::from_rgb8(0, 0, 0),
+        sidebar: Color::from_rgb8(0, 0, 0),
+        widget: Color::from_rgb8(0, 0, 0),
+        dropdown: Color::from_rgb8(0, 0, 0),
+        track: Color::from_rgb8(0, 0, 0),
         track_glass: Color::from_rgba8(0, 0, 0, 0.58),
         canvas_dark: Color::from_rgb8(22, 24, 30),
         elevated: Color::from_rgb8(0x17, 0x20, 0x33),
         elevated_hover: Color::from_rgb8(0x1e, 0x2a, 0x42),
         elevated_hi: Color::from_rgba8(125, 211, 252, 0.12),
         elevated_border: Color::TRANSPARENT,
-        card_idle: Color::from_rgba8(2, 4, 9, 0.55),
+        card_idle: Color::from_rgba8(0, 0, 0, 0.55),
         card_selected: Color::from_rgb8(0x17, 0x20, 0x33),
         rim: Color::from_rgba8(255, 255, 255, 0.13),
         divider: Color::from_rgba8(255, 255, 255, 0.07),
         hover: Color::from_rgba8(255, 255, 255, 0.05),
         keycap: Color::from_rgb8(0x11, 0x17, 0x26),
         keycap_border: Color::from_rgba8(255, 255, 255, 0.15),
-        text: Color::from_rgb8(0xf8, 0xfa, 0xfc),
+        text: Color::from_rgb8(0xff, 0xff, 0xff),
         text_sub: Color::from_rgba8(203, 213, 225, 0.64),
-        text_muted: Color::from_rgba8(203, 213, 225, 0.40),
+        text_muted: Color::from_rgba8(203, 213, 225, 0.56),
         accent: Color::from_rgb8(0x38, 0xbd, 0xf8),
         accent_soft: Color::from_rgba8(56, 189, 248, 0.18),
         card_ring: None,
-    },
-};
-
-pub const FROST: Theme = Theme {
-    id: "frost",
-    name: "Arctic Frost",
-    desc: "Pale icy blue",
-    light: true,
-    swatch: [
-        Color::from_rgb8(0xe4, 0xea, 0xf4),
-        Color::from_rgb8(0xff, 0xff, 0xff),
-        Color::from_rgb8(0x25, 0x63, 0xeb),
-    ],
-    c: Colours {
-        bg: Color::from_rgb8(0xe4, 0xea, 0xf4),
-        sidebar: Color::from_rgb8(0xd9, 0xe1, 0xee),
-        widget: Color::from_rgb8(0xee, 0xf3, 0xfb),
-        dropdown: Color::from_rgb8(0xf2, 0xf6, 0xfc),
-        track: Color::from_rgb8(0xd2, 0xdc, 0xeb),
-        track_glass: Color::from_rgba8(16, 24, 48, 0.075),
-        canvas_dark: Color::from_rgb8(22, 24, 30),
-        elevated: Color::from_rgb8(0xff, 0xff, 0xff),
-        elevated_hover: Color::from_rgb8(0xf8, 0xfb, 0xff),
-        elevated_hi: Color::from_rgba8(255, 255, 255, 0.95),
-        elevated_border: Color::from_rgba8(16, 24, 48, 0.08),
-        card_idle: Color::from_rgba8(255, 255, 255, 0.42),
-        card_selected: Color::from_rgb8(0xff, 0xff, 0xff),
-        rim: Color::from_rgba8(16, 24, 48, 0.12),
-        divider: Color::from_rgba8(16, 24, 48, 0.08),
-        hover: Color::from_rgba8(16, 24, 48, 0.05),
-        keycap: Color::from_rgb8(0xff, 0xff, 0xff),
-        keycap_border: Color::from_rgba8(16, 24, 48, 0.14),
-        text: Color::from_rgb8(0x14, 0x18, 0x26),
-        text_sub: Color::from_rgba8(20, 24, 38, 0.65),
-        text_muted: Color::from_rgba8(20, 24, 38, 0.44),
-        accent: Color::from_rgb8(0x25, 0x63, 0xeb),
-        accent_soft: Color::from_rgba8(37, 99, 235, 0.12),
-        card_ring: Some(Color::from_rgba8(37, 99, 235, 0.18)),
     },
 };
 
@@ -703,9 +589,8 @@ pub const SANDSTONE: Theme = Theme {
 };
 
 /// Sapphire first: the default and the owner's pick to lead the list (2026-10-28).
-pub const THEMES: [&Theme; 12] = [
-    &SAPPHIRE, &OBSIDIAN, &MICA, &TITANIUM, &AMETHYST, &EMERALD, &ROSE, &GRAPHITE, &MIDNIGHT,
-    &FROST, &DAYLIGHT, &SANDSTONE,
+pub const THEMES: [&Theme; 9] = [
+    &SAPPHIRE, &TITANIUM, &AMETHYST, &EMERALD, &ROSE, &GRAPHITE, &MIDNIGHT, &DAYLIGHT, &SANDSTONE,
 ];
 
 #[cfg(test)]
@@ -716,7 +601,7 @@ mod tests {
     /// rest take their own `track`.
     #[test]
     fn f04_every_theme_has_a_studio_canvas() {
-        assert_eq!(super::THEMES.len(), 12);
+        assert_eq!(super::THEMES.len(), 9);
         for t in super::THEMES {
             super::set(t);
             let want = match t.id {
@@ -731,7 +616,7 @@ mod tests {
     }
 
     /// AC-POLISH-3: surfaces part by tone. Dark themes: the window is `track`, cards `widget`, no
-    /// edge (Midnight OLED alone keeps a white 7 % edge: its tones are 1.05:1); light themes: the
+    /// edge (Midnight OLED alone keeps a white 7 % edge: window and card are both #000000); light themes: the
     /// window is `sidebar` (Daylight #eaeef4), cards white, no edge. Every card parts from its
     /// window by tone or by that edge.
     #[test]
@@ -751,6 +636,60 @@ mod tests {
         super::set(&super::MIDNIGHT);
         assert_eq!(card_edge(), Some(Color::from_rgba(1.0, 1.0, 1.0, 0.07)));
         super::set(&super::SAPPHIRE);
+    }
+
+    /// AC-TC-1: the three removed themes are gone, the other nine keep their order.
+    #[test]
+    fn ac_tc_1_nine_themes_in_order() {
+        let ids: Vec<_> = super::THEMES.iter().map(|t| t.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "sapphire",
+                "titanium",
+                "amethyst",
+                "emerald",
+                "rose",
+                "graphite",
+                "midnight",
+                "daylight",
+                "sandstone"
+            ]
+        );
+    }
+
+    /// AC-TC-3: Midnight OLED is true black (window, sidebar, cards, menus), white text, a faint
+    /// card edge; secondary text, muted text, accent and the accent's text keep AA on black.
+    #[test]
+    fn ac_tc_3_midnight_is_true_black_and_readable() {
+        use super::{MIDNIGHT, contrast, on};
+        let c = &MIDNIGHT.c;
+        let black = Color::from_rgb8(0, 0, 0);
+        for fill in [c.bg, c.sidebar, c.widget, c.dropdown, c.track] {
+            assert_eq!(fill, black);
+        }
+        assert_eq!(c.text, Color::WHITE);
+        super::set(&MIDNIGHT);
+        assert_eq!(
+            super::card_edge(),
+            Some(Color::from_rgba(1.0, 1.0, 1.0, 0.07))
+        );
+        super::set(&super::SAPPHIRE);
+        // text over black at its alpha: the composite is the colour times alpha
+        let over = |t: Color| Color::from_rgb(t.r * t.a, t.g * t.a, t.b * t.a);
+        for (name, fg) in [
+            ("text_sub", over(c.text_sub)),
+            ("text_muted", over(c.text_muted)),
+            ("accent", c.accent),
+            ("text", c.text),
+        ] {
+            assert!(
+                contrast(fg, black) >= 4.5,
+                "{name}: {}",
+                contrast(fg, black)
+            );
+        }
+        assert!(contrast(on(c.accent), c.accent) >= 4.5);
     }
 
     /// A solid release (glass returns with the GPU renderer): no card
