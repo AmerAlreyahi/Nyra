@@ -360,10 +360,19 @@ impl Viewer {
         self.glide.is_some()
     }
 
-    /// The glide ends where it is: drawn is the view (a new image, a drag, a resize).
+    /// The glide ends at its target: drawn is the view (a new image, a rotate, a menu choice).
     fn snap(&mut self) {
         self.glide = None;
         self.drawn = None;
+    }
+
+    /// The stage changed under a glide (a resize, a scale change): a set zoom stays where it is
+    /// drawn, so the picture does not jump; Fit and Fill are re-fitted to the new stage.
+    fn stage_changed(&mut self) {
+        match self.view.mode {
+            zoom::Mode::Scale(_) => self.take_over(),
+            _ => self.snap(),
+        }
     }
 
     /// The user takes over mid-glide (a drag, a trackpad pinch): the view is what is drawn now,
@@ -562,7 +571,12 @@ impl Viewer {
             Msg::Menu => self.menu = !self.menu && self.zoom().is_some(),
             Msg::MenuClose => self.menu = false,
             Msg::Wheel { notches, at } => {
-                if self.turned().is_some() {
+                // (a NaN or infinite delta would make the zoom NaN: ignored)
+                if self.turned().is_some()
+                    && notches.is_finite()
+                    && at.x.is_finite()
+                    && at.y.is_finite()
+                {
                     let notch = notches.abs() >= 1.0;
                     // a trackpad's continuous zoom stays direct (no easing); a notch glides
                     if !notch {
@@ -600,14 +614,14 @@ impl Viewer {
             }
             Msg::Viewport(size) => {
                 if size != self.viewport && size.width > 0.0 && size.height > 0.0 {
-                    self.snap();
+                    self.stage_changed();
                     self.viewport = size;
                     return self.want();
                 }
             }
             Msg::Scale(s) => {
                 if s.is_finite() && s > 0.0 && s != self.scale {
-                    self.snap();
+                    self.stage_changed();
                     self.scale = s;
                     return self.want();
                 }
@@ -1642,6 +1656,51 @@ mod tests {
             !v.gliding() && v.drawn.is_none(),
             "next / previous is instant"
         );
+    }
+
+    /// Break B6: a resize mid-glide leaves a set zoom where it is drawn (no jump to the target)
+    /// and re-fits Fit; B7: a NaN or infinite wheel delta is ignored.
+    #[test]
+    fn break_b6_b7_a_resize_does_not_jump_a_glide_and_a_nan_wheel_is_ignored() {
+        let _one = serial();
+        let mut v = gliding_viewer();
+        let at = Point::new(640.0, 400.0);
+        send(&mut v, Msg::Wheel { notches: 1.0, at }, false);
+        send(
+            &mut v,
+            Msg::Frame(Instant::now() + Duration::from_millis(60)),
+            false,
+        );
+        let image = v.turned().unwrap();
+        let drawn = v.shown_view().zoom(image, v.viewport, 1.0);
+        assert!(drawn > 1.0 && drawn < 1.25);
+        send(&mut v, Msg::Viewport(Size::new(1000.0, 700.0)), false);
+        assert!(!v.gliding());
+        let z = v.view.zoom(image, v.viewport, 1.0);
+        assert!(
+            (z - drawn).abs() < 1e-3,
+            "ended where it was drawn: {drawn} -> {z}"
+        );
+        // toward Fit: the new stage's fit
+        send(&mut v, Msg::Toggle(at), false);
+        assert!(v.gliding());
+        send(&mut v, Msg::Viewport(Size::new(900.0, 600.0)), false);
+        assert!(!v.gliding() && v.view.mode == zoom::Mode::Fit);
+        // a NaN / infinite wheel
+        let before = v.view;
+        for notches in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            send(&mut v, Msg::Wheel { notches, at }, false);
+        }
+        send(
+            &mut v,
+            Msg::Wheel {
+                notches: 1.0,
+                at: Point::new(f32::NAN, 1.0),
+            },
+            false,
+        );
+        assert_eq!(v.view, before);
+        assert!(!v.gliding());
     }
 
     /// AC-MR-7: reduced motion and the CPU renderer make a zoom step instant (no glide at all).
