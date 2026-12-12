@@ -167,6 +167,12 @@ fn midnight_oled() {
     check_midnight("shortcuts", |s| {
         let _ = s.update(Message::ToggleShortcuts);
     });
+    // AC-TC-4: the floating player pill over a page, on black
+    check_midnight("fp-pill-page", |s| {
+        let _ = s.update(Message::Go(Route::Videos));
+        playing(s);
+        settle(s);
+    });
 }
 
 /// AC-TC-3: the window, the sidebar card and the main card are exactly `#000000` in the render
