@@ -584,3 +584,11 @@ preview (n = 5, 1 warm-up).
 | Cold start, wgpu/lavapipe (`--measure-startup`, n=5 median) | 157.70 ms (peak 171.3 MB) | **177.00 ms** (peak 171.9 MB) | +12.2 % (RSS +0.4 %) | 1.12× (1.00×) | CPU noise while DNG generator ran concurrently; peak RSS unchanged |
 | Idle RSS 5 s, wgpu/lavapipe (`--no-settings`, n=3 median) | 178.50 MB | **182.60 MB** | +2.3 % | 1.02× | mapped binary pages + lavapipe variance; zero rawler heap |
 | Binary size, stripped x86-64 Linux | 28,149,144 B | **32,451,864 B** | +4,302,720 B (+15.3 %) | 1.15× | matches ADR 0005's accepted +4.3 MB estimate for `rawler` |
+
+**Camera RAW review fixes (2026-12-12, `docs/reviews/2026-12-12-raw-photos.md`):** dropped `RawImage` before converting `Intermediate` directly to RGBA8 (eliminating `pixels.flatten()` + `ImageRgb16` + `into_rgba8()`), read DNG header dimensions from `WellKnownIFD::Raw` without unpacking strips, capped `rawler`'s global rayon pool lazily to ≤ 4 threads, and raised `DEVELOP_BYTES_PER_PX = 36` so `budget::MEMORY` serialises 24 MP+ develops. Same 24 MP DNG (`n = 5`, 1 warm-up):
+
+| Metric | Before (`fef8f84`) | After (`15c407a`) | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| 24 MP RAW preview open (1920 × 1280, median) | 80.3 ms | **68.5 ms** (66.7–69.7) | −11.8 ms (−14.7 %) | 1.17× faster | header reads `WellKnownIFD::Raw` without unpacking strips |
+| 24 MP RAW full develop (6000 × 4000, median) | 586.2 ms | **325.9 ms** (317.7–345.3) | −260.3 ms (−44.4 %) | 1.80× faster | direct `Intermediate` → RGBA8 + rayon capped to 4 threads |
+| 24 MP RAW full develop peak RSS (median) | 826.9 MB | **780.9 MB** (32.5 B/px) | −46.0 MB (−5.6 %) | 0.94× | within `DEVELOP_BYTES_PER_PX = 36` (864 MB reservation) |

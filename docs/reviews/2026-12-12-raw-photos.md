@@ -41,3 +41,17 @@
 4. **Cancel in-flight direct full develop on navigate (`crates/lucidra-app/src/viewer.rs`):** Cancel a preview-less RAW's in-flight `slot.ticket` (or run its direct develop on `slot.full_ticket`) when `leave_full()` runs as it moves from current to neighbour.
 5. **Scope `LGPL-2.1-only` to `rawler` in `deny.toml`:** Move `"LGPL-2.1-only"` from global `[licenses].allow` to a `[[licenses.exceptions]]` entry for `rawler` only.
 6. **Fix the `rawler` / `rayon` comment and note (`crates/lucidra-media/Cargo.toml`):** Remove the false `(no rayon pool)` claim, document that `rawler 0.8` unconditionally brings `rayon` (and unifies `jxl-oxide/rayon`), and note the global rayon pool behaviour after first full RAW develop.
+
+## Fixes
+
+| Finding | Commit | Test |
+|---|---|---|
+| Blocker 1: bound & reduce RAW full-develop memory (`DEVELOP_BYTES_PER_PX = 36`, drop `raw`, direct `Intermediate` → RGBA8) | `15c407a` | `lucidra_media::image::raw::tests::review_1_develop_cost_serialises_24mp_develops` (+ 24 MP peak RSS `826.9 → 780.9 MB`, full develop `586.2 → 325.9 ms` in `docs/perf.md`) |
+| Blocker 2: close `crop_area` dimension-bomb bypass (check uncropped `WellKnownIFD::Raw` / `dummy` sensor size before allocating) | `15c407a` | `lucidra_media::image::raw::tests::review_2_crop_area_bomb_is_refused_before_allocating` |
+| Blocker 3: check declared preview size and reserve `budget::MEMORY` before decoding embedded JPEG | `15c407a` | `lucidra_media::image::raw::tests::review_3_oversized_embedded_preview_is_refused_before_decoding` |
+| Should-fix 4: cancel in-flight preview-less RAW direct develop when navigating away | `c37e311` | `lucidra_app::viewer::tests::review_4_navigating_away_cancels_in_flight_previewless_raw_develop` |
+| Should-fix 5: scope `LGPL-2.1-only` to `rawler` via `[[licenses.exceptions]]` in `deny.toml` | `ff270e3` | verified in `deny.toml` (CI `deny` job) |
+| Should-fix 6: correct `rawler` / `rayon` comment in `Cargo.toml` and lazily cap global rayon pool to ≤ 4 threads | `15c407a` | verified in `crates/lucidra-media/Cargo.toml` and `raw::cap_rayon_pool()` |
+| Minor: cap EXIF camera/lens strings to 128 chars and strip NULs | `0615e8e` | `lucidra_media::image::raw::tests::review_minor_exif_camera_and_lens_are_capped_and_nul_stripped` |
+| Minor: library thumbnails never full-develop RAW (embedded preview only, `// ponytail:` marked) | `0615e8e` | `lucidra_media::image::thumb::tests::review_minor_thumb_never_full_develops_previewless_raw` |
+| Minor: add `// ponytail:` markers to `.tif`-named DNG detection and triple `open_decoder` | `0615e8e`, `15c407a` | `git grep "ponytail:" crates/lucidra-media/src/image/{format,raw,thumb}.rs` |

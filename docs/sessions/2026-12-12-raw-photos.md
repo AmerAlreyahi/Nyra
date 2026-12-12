@@ -68,3 +68,19 @@ All run inside WSL in `/home/az_work/MainHub/Apps/lucidra/.claude/worktrees/ag-r
 
 - `cargo deny check` was not run locally because `cargo-deny` is not installed in this WSL container; `deny.toml` was updated to permit `LGPL-2.1-only` for `rawler` and CI's `deny` job will verify the full graph.
 - Real camera RAW files are not committed (per `AGENTS.md`); unit and truncation corpus tests use a pure-Rust synthetic 16-bit Bayer RGGB DNG generator in `crates/lucidra-media/src/image/testing.rs`. Testing on real camera samples (CR2/CR3/NEF/ARW/RAF/ORF/RW2) on the owner's PC is recommended during PR review.
+
+## Review fixes (`docs/reviews/2026-12-12-raw-photos.md`)
+
+All 3 blockers, 3 should-fix items, and 3 minors from the code review were fixed and verified:
+
+- `2864d20` — `docs(review): add camera RAW photos code review`
+- `15c407a` — `fix(media): bound RAW develop/preview memory, close crop_area bomb, cap rayon`
+  - Raised `DEVELOP_BYTES_PER_PX` to `36` (serialises 24 MP+ develops inside `budget::MEMORY`), dropped `raw` before converting `Intermediate` directly to RGBA8, read DNG header dimensions from `WellKnownIFD::Raw` without unpacking strips, checked uncropped sensor size before `raw_image(..., false)`, checked declared preview size + reserved `budget::MEMORY` before decoding embedded JPEGs, lazily capped `rawler`'s global rayon pool to ≤ 4 threads, and updated the `crates/lucidra-media/Cargo.toml` dependency note.
+  - 24 MP DNG before → after (`n = 5`): preview open `80.3 → 68.5 ms` (−14.7 %, 1.17× faster), full develop `586.2 → 325.9 ms` (−44.4 %, 1.80× faster), peak RSS `826.9 → 780.9 MB` (−5.6 %, 0.94×; 32.5 B/px).
+- `0615e8e` — `fix(media): cap EXIF text, guard RAW library thumbnails, mark shortcuts`
+  - Capped EXIF camera/lens strings to 128 chars and stripped NULs (`meta::clean_exif_text`), guarded `thumb::fit` so library thumbnails never full-develop a preview-less RAW, and added `// ponytail:` markers.
+- `c37e311` — `fix(viewer): cancel in-flight preview-less RAW develop on navigate`
+  - Tracked `Slot::open_allows_develop` so `Slot::leave_full()` cancels an in-flight direct RAW develop ticket and marks the slot stale when navigating away.
+- `ff270e3` — `chore(deny): scope LGPL-2.1-only license exception to rawler`
+  - Moved `"LGPL-2.1-only"` from global `[licenses].allow` to `[[licenses.exceptions]]` for `rawler` only.
+- Final gate: `cargo fmt --all --check` **PASS**, `cargo clippy --workspace --all-targets -- -D warnings` **PASS**, `cargo test --workspace` **PASS** (0 failures across all crates).
