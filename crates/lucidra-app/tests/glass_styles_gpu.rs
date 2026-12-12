@@ -80,7 +80,7 @@ fn viewer(scene: Scene, light: bool, rtl: bool, style: GlassStyle) -> State {
 
 /// A frame of `s` (the first draw uploads the photo, the second shows it).
 fn draw_state(r: &mut iced::Renderer, s: &State, scale: f32) -> (u32, u32, Vec<u8>) {
-    let mut frame = || {
+    gpu::settle(|| {
         gpu::frame_in(
             r,
             &mut gpu::Kept::default(),
@@ -90,20 +90,7 @@ fn draw_state(r: &mut iced::Renderer, s: &State, scale: f32) -> (u32, u32, Vec<u
             s.theme(),
             Direction::Ltr,
         )
-    };
-    // (the photo is on screen once the renderer has it: usually the second frame; draw until two
-    // frames in a row agree, as a window does)
-    let (mut w, mut h, mut px, _) = frame();
-    for n in 1..=8 {
-        let (nw, nh, next, _) = frame();
-        let same = next == px;
-        (w, h, px) = (nw, nh, next);
-        if same {
-            break;
-        }
-        assert!(n < 8, "the frame never settled");
-    }
-    (w, h, px)
+    })
 }
 
 /// A 12-tile mock library as one picture (what the floating player floats over).
@@ -601,9 +588,9 @@ fn render_set(
         ]
     };
     for (scene, name2, rect) in scenes {
-        let _ = gpu::frame_in(r, &mut gpu::Kept::default(), scene, SIZE, 2.0, kit_theme, d);
-        let (w, _, px, _) =
-            gpu::frame_in(r, &mut gpu::Kept::default(), scene, SIZE, 2.0, kit_theme, d);
+        let (w, _, px) = gpu::settle(|| {
+            gpu::frame_in(r, &mut gpu::Kept::default(), scene, SIZE, 2.0, kit_theme, d)
+        });
         let c = crop(&px, w, rect);
         let file = format!("{name2}-{theme}-{dirn}-{name}-crop@2x.png");
         g.put(&file, (rect.2, rect.3), &c);

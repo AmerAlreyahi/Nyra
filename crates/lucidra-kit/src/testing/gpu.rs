@@ -63,6 +63,43 @@ pub fn frame<'a, M: 'a>(
     )
 }
 
+/// Frames of `frame` until the picture is on screen and still: iced_wgpu uploads a photo on a
+/// worker thread, so the first frames (and any run of equal ones before the upload lands) have no
+/// photo. Done when the last three frames agree and the middle of the frame is not bare (more than
+/// a few colours: a photo, not the stage). A frame that never settles fails loudly after
+/// `SETTLE_MAX` frames. Use it for every test that reads pixels of a picture.
+pub fn settle(mut frame: impl FnMut() -> (u32, u32, Vec<u8>, Duration)) -> (u32, u32, Vec<u8>) {
+    const SETTLE_MAX: u32 = 300;
+    let mut prev = frame();
+    let mut same = 0;
+    for _ in 0..SETTLE_MAX {
+        // (the upload thread gets the CPU a moment, a frame on lavapipe takes longer anyway)
+        std::thread::sleep(Duration::from_millis(5));
+        let next = frame();
+        same = if next.2 == prev.2 { same + 1 } else { 0 };
+        prev = next;
+        if same >= 2 && textured(prev.0, prev.1, &prev.2) {
+            return (prev.0, prev.1, prev.2);
+        }
+    }
+    panic!("the frame never settled with a picture in it ({SETTLE_MAX} frames)");
+}
+
+/// The middle quarter of the frame holds many colours (a photo, not the stage colour).
+fn textured(w: u32, h: u32, px: &[u8]) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    for y in h / 4..h * 3 / 4 {
+        for x in w / 4..w * 3 / 4 {
+            let i = ((y * w + x) * 4) as usize;
+            seen.insert([px[i], px[i + 1], px[i + 2]]);
+            if seen.len() >= 300 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// The widget state kept from one frame to the next, as a window keeps it (a snapshot taken
 /// once, a scroll position).
 #[derive(Default)]
