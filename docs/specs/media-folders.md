@@ -77,7 +77,7 @@
 | AC-MF-1 | core `folders::tests::ac_mf_1_only_existing_non_empty_folders_are_offered_once_never_home`, `ac_mf_1_a_file_named_like_a_folder_is_not_offered` |
 | AC-MF-2 | app `library::tests::ac_mf_2_found_folders_are_offered_never_added_until_the_user_adds_the_ticked_ones` |
 | AC-MF-3 | golden `library-empty-found-*` (`tests/library.rs::ac_mf_3_empty_with_found_folders`); `library-empty-*` unchanged (nothing found) |
-| AC-VM-1 | `library::tests::ac_vm_1_the_videos_page_lists_the_librarys_videos_newest_first_by_day`; golden `library-videos-*` |
+| AC-VM-1 | `library::tests::ac_vm_1_the_videos_page_lists_the_library_videos_newest_first_by_day`; golden `library-videos-*` |
 | AC-VM-2 | golden `library-videos-empty-*`; `shell-videos-*`, `shell-fp-pill-page-*`, `shell-fp-narrow-*` (nothing found) |
 | AC-VM-3 | golden `library-music-empty-*`; `shell-music-recent-empty-*`, `shell-collapsed-*` (nothing found) |
 | AC-VM-4 | library `catalog::tests::ac_vm_4_songs_are_listed_by_artist_album_track_with_their_tags`; golden `library-music-songs-*` |

@@ -1498,7 +1498,7 @@ mod tests {
     }
 
     #[test]
-    fn ac_vm_1_the_videos_page_lists_the_librarys_videos_newest_first_by_day() {
+    fn ac_vm_1_the_videos_page_lists_the_library_videos_newest_first_by_day() {
         let mut l = Library::default();
         l.show(catalog(100));
         assert_eq!(l.videos.order.len(), 10);
