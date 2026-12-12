@@ -245,14 +245,14 @@ mod tests {
         let view = |now| e.height(now, 160.0, super::super::stateful());
         assert!(e.moving(ms(100)) && !e.moving(ms(600)));
         assert_eq!(
-            super::super::state_kept(&view, ms(150), ms(600)),
+            super::super::state_kept(view, ms(150), ms(600)),
             (true, 50.0)
         );
         e.set(false, ms(1000));
         let view = |now| e.height(now, 160.0, super::super::stateful());
         // (the first frame of the closing: the open one before it is the same tree)
         assert_eq!(
-            super::super::state_kept(&view, ms(990), ms(1040)),
+            super::super::state_kept(view, ms(990), ms(1040)),
             (true, 50.0)
         );
     }
