@@ -370,6 +370,8 @@ fn virtual_rows<'a>(
     out = out.push(Space::new().height(top));
     let mut bottom = top;
     let mut placed = 0usize;
+    // (a page sliding out keeps its full grid: only the grid of the page being shown brings tiles in)
+    let entering = state.shown_grid() == Some(which);
     for i in shown {
         let r = grid.rows[i];
         // (rows sit at their computed places: the gap is the space before the next one)
@@ -398,9 +400,12 @@ fn virtual_rows<'a>(
                             // (above the screen: nobody sees it enter)
                             false => 0,
                         };
-                        lib.stagger.view(state.now, place, || {
-                            tile(state, item, grid.widths[k as usize], r.h, from, label, s)
-                        })
+                        let build =
+                            || tile(state, item, grid.widths[k as usize], r.h, from, label, s);
+                        match entering {
+                            true => lib.stagger.view(state.now, place, build),
+                            false => build(),
+                        }
                     })
                     .collect();
                 dir::row(tiles)
