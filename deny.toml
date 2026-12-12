@@ -45,9 +45,7 @@ allow = [
     "CC0-1.0",
     "0BSD",
     "Unlicense",
-    # LGPL is fine for a GPL-3.0 program (static or dynamic); LGPL-2.1-only (§3) allows applying
-    # GPL v2 or any later version (used by `rawler`, ADR 0005).
-    "LGPL-2.1-only",
+    # LGPL is fine for a GPL-3.0 program (static or dynamic); listed for future system-library bindings.
     "LGPL-2.1-or-later",
     "LGPL-3.0-or-later",
     "GPL-2.0-or-later",
@@ -60,6 +58,12 @@ confidence-threshold = 0.93
 unused-allowed-license = "allow"
 # Lucidra's own crates (publish = false) are GPL-3.0-or-later (kit: "AND MIT"); not re-checked here.
 private = { ignore = true }
+
+# Narrow exception for `rawler` (ADR 0005): LGPL-2.1-only is GPL-3.0-compatible via LGPL-2.1 §3,
+# which permits applying GPL v2 or any later version. Scoped here so no other crate inherits it.
+[[licenses.exceptions]]
+crate = "rawler"
+allow = ["LGPL-2.1-only"]
 
 [bans]
 # Two versions of one crate cost size and build time: shown as warnings, fixed when cheap.
