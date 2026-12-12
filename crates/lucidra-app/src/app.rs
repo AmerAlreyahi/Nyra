@@ -293,6 +293,14 @@ pub struct State {
     pub ctx_failed: Option<context::Failed>,
     /// The floating widgets' soft fades (chrome, menus, the panel), at rest unless one moves.
     pub fades: crate::fades::Fades,
+    /// The app's clock for what is drawn: the time of the message being handled (a `Tick`'s own
+    /// instant while the frame clock runs), so a view is a pure function of the state.
+    pub now: Instant,
+    /// The page on screen and the one leaving it (`PAGE`: a slide of 24 px with a fade, forward
+    /// from the end edge, back from the start edge, mirrored in RTL).
+    pub pages: lucidra_kit::anim::Switch<Route>,
+    /// The last navigation was Back (the page comes from the start edge).
+    nav_back: bool,
     /// This process serves the single-instance endpoint (ADR 0015).
     serving: bool,
     /// The endpoint, to stop answering when the window closes (break B10).
@@ -330,6 +338,9 @@ impl State {
             screen: None,
             ctx: None,
             ctx_failed: None,
+            now: Instant::now(),
+            pages: lucidra_kit::anim::Switch::page(now, Instant::now()),
+            nav_back: false,
             serving: false,
             primary: None,
             fades: crate::fades::Fades::new(
@@ -545,11 +556,21 @@ impl State {
     }
 
     fn arrived(&mut self) {
+        // the page slides in from the side the navigation came from (`nav_back`: Back)
+        let forward = !std::mem::take(&mut self.nav_back);
+        self.pages.go(self.route(), forward, self.now);
         self.settings.last_route = self.route().id().to_string();
         self.remember();
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        self.now = match &message {
+            Message::Tick(t)
+            | Message::Viewer(viewer::Msg::Frame(t))
+            | Message::Library(library::Msg::Frame(t))
+            | Message::Current(current::Msg::Frame(t)) => *t,
+            _ => Instant::now(),
+        };
         let grid_before = self.shown_grid();
         let float_before = self.float_shown().is_some();
         let panel_before = self.settings.player.panel && self.expanded();
@@ -566,7 +587,7 @@ impl State {
         // the floating widgets fade toward what is shown now (a frame clock only while one
         // moves)
         let fades_now = crate::fades::Targets::of(self);
-        let now = Instant::now();
+        let now = self.now;
         self.fades
             .follow(fades_before, fades_now, self.ctx.as_ref(), now);
         // a library grid that comes back (the Viewer or the Player closed, another page left)
@@ -1193,6 +1214,7 @@ impl State {
             }
             Message::Back => {
                 if self.history.back() {
+                    self.nav_back = true;
                     self.arrived();
                 }
             }
@@ -1567,6 +1589,7 @@ impl State {
             Message::Tick(now) => {
                 // (each animation's own state steps by the one clock, only if it moves)
                 self.fades.tick(now);
+                self.pages.prune(now);
                 let mut tasks = Vec::new();
                 if self.viewer.gliding() {
                     tasks.push(self.update(Message::Viewer(viewer::Msg::Frame(now))));
@@ -2113,6 +2136,7 @@ impl State {
             || self.viewer.gliding()
             || self.library.fading()
             || self.current.moving()
+            || lucidra_kit::motion::Moving::moving(&self.pages, self.now)
     }
 
     /// The iced theme (iced's own widgets' defaults): light or dark as the kit theme.
@@ -2835,6 +2859,77 @@ mod tests {
         assert!(!s.animating());
         lucidra_kit::motion::set_reduced(false);
         let _ = s.subscription();
+    }
+
+    /// AC-ML-3: a navigation slides the page (`PAGE`): the page on screen and the one that left it
+    /// are both drawn for the length of the switch, then only the new one; the frame clock runs
+    /// exactly that long; Back comes from the other side; reduced motion is instant.
+    #[test]
+    fn ac_ml_3_a_navigation_slides_the_page_and_the_clock_stops_after() {
+        let words = |s: &State| lucidra_kit::testing::shot::texts(crate::view::view(s)).join("|");
+        let prep = || {
+            lucidra_kit::fade::set_cpu(false);
+            lucidra_kit::glass::assume_hardware();
+            lucidra_kit::motion::set_reduced(false);
+        };
+        prep();
+        let mut s = State::new(Settings::default());
+        let (a, b) = (Route::Albums, Route::Trash);
+        let _ = s.update(Message::Go(a));
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        assert!(!s.animating());
+        prep();
+        let before = words(&s);
+        assert!(
+            before.contains(soon(a)) && !before.contains(soon(b)),
+            "{before}"
+        );
+        prep();
+        let _ = s.update(Message::Go(b));
+        assert!(s.animating(), "the page is sliding");
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(60)));
+        prep();
+        let mid = words(&s);
+        // (the leaving page is drawn but inert: operations, so `texts`, do not see it)
+        assert!(
+            mid.contains(soon(b)),
+            "the new page is live while it slides: {mid}"
+        );
+        assert!(
+            s.pages.offset(s.now) > 0.0,
+            "forward comes from the end edge"
+        );
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(600)));
+        assert!(!s.animating(), "settled: the clock stops");
+        prep();
+        let after = words(&s);
+        assert!(
+            after.contains(soon(b)) && !after.contains(soon(a)),
+            "{after}"
+        );
+        // Back: the page comes from the start edge (the new page's offset is negative in LTR)
+        prep();
+        let _ = s.update(Message::Back);
+        assert_eq!(s.route(), a);
+        assert!(
+            s.pages.offset(s.now) < 0.0,
+            "back slides in from the start edge"
+        );
+        // reduced motion: instant
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
+        lucidra_kit::motion::set_reduced(true);
+        let _ = s.update(Message::Go(b));
+        assert!(!s.animating());
+        lucidra_kit::motion::set_reduced(false);
+    }
+
+    /// The headline of a page that is not built yet (it shows on that page only, not in the sidebar).
+    fn soon(route: Route) -> &'static str {
+        let s = crate::i18n::s();
+        match route {
+            Route::Albums => s.soon_albums,
+            _ => s.soon_trash,
+        }
     }
 
     #[test]
