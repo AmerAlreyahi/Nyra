@@ -21,6 +21,8 @@ pub struct Targets {
     pub video: (bool, bool),
     pub song: (bool, bool),
     pub panel: bool,
+    /// The Viewer's info panel is open.
+    pub info: bool,
     /// The dialog over the page (`Modal::None`: none).
     pub modal: Modal,
 }
@@ -36,6 +38,7 @@ impl Targets {
             video: (v.covers(), v.chrome || v.failure.is_some()),
             song: (song, state.current.chrome || state.player.failure.is_some()),
             panel: state.settings.player.panel && state.expanded(),
+            info: viewer && state.settings.viewer.info,
             modal: state.modal,
         }
     }
@@ -124,6 +127,8 @@ pub struct Fades {
     pub video: Fader,
     pub song: Fader,
     pub panel: Fader,
+    /// The Viewer's info panel (`PANEL`).
+    pub info: Fader,
     pub menu: Fader,
     /// The menu fading out after a dismissal (drawn, not live).
     pub leaving: Option<Menu>,
@@ -153,6 +158,7 @@ impl Fades {
             video: Fader::new(motion::CHROME, on(targets.video), now),
             song: Fader::new(motion::CHROME, on(targets.song), now),
             panel: Fader::new(motion::PANEL, targets.panel, now),
+            info: Fader::new(motion::PANEL, targets.info, now),
             menu: Fader::new(motion::WIDGET, false, now),
             leaving: None,
             menu_key: None,
@@ -174,6 +180,7 @@ impl Fades {
         turn(&mut self.video, before.video, now_t.video, now);
         turn(&mut self.song, before.song, now_t.song, now);
         let _ = self.panel.set(now_t.panel, now);
+        let _ = self.info.set(now_t.info, now);
         self.follow_dialog(before.modal, now_t.modal, now);
         // the menu: a new one fades in; one closed by a choice is gone at once (the result
         // shows); a dismissed one (`dismiss`) fades out
@@ -305,6 +312,7 @@ impl Fades {
             &mut self.video,
             &mut self.song,
             &mut self.panel,
+            &mut self.info,
             &mut self.menu,
             &mut self.dialog,
             &mut self.confirm,
@@ -337,6 +345,7 @@ impl Fades {
             self.video,
             self.song,
             self.panel,
+            self.info,
             self.menu,
             self.dialog,
             self.confirm,
@@ -394,6 +403,17 @@ pub fn faded<'a, M: 'a>(
     layer(alpha, Shift::NONE, build).unwrap_or_else(|| iced::widget::Space::new().into())
 }
 
+/// A bar of media chrome at `alpha`: faded and riding `CHROME_SHIFT` px toward its `edge` while
+/// it shows or hides (AC-ML-5); in place at 1, an empty space at 0.
+pub fn chrome<'a, M: 'a>(
+    alpha: f32,
+    edge: lucidra_kit::anim::Edge,
+    build: impl FnOnce() -> iced::Element<'a, M>,
+) -> iced::Element<'a, M> {
+    layer(alpha, lucidra_kit::anim::bar_shift(alpha, edge), build)
+        .unwrap_or_else(|| iced::widget::Space::new().into())
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -406,6 +426,7 @@ mod tests {
             video: (false, false),
             song: (false, false),
             panel: false,
+            info: false,
             modal: Modal::None,
         }
     }

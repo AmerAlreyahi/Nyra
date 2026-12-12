@@ -457,6 +457,7 @@ impl State {
                     video: (false, false),
                     song: (false, false),
                     panel: false,
+                    info: false,
                     modal: Modal::None,
                 },
                 Instant::now(),
@@ -2054,6 +2055,7 @@ impl State {
                 // (each animation's own state steps by the one clock, only if it moves)
                 self.fades.tick(now);
                 self.pages.prune(now);
+                self.viewer.prune_slide(now);
                 self.body.prune(now);
                 self.videos_body.prune(now);
                 if self
@@ -2632,6 +2634,7 @@ impl State {
     pub fn animating(&self) -> bool {
         self.fades.moving()
             || self.viewer.gliding()
+            || self.viewer.sliding(self.now)
             || self.library.fading()
             || self.library.tree_moving(self.now)
             || self.player.art_moving(self.now)
