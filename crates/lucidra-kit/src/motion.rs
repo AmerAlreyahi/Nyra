@@ -365,6 +365,11 @@ impl Spring {
         if self.to == to {
             return false;
         }
+        // (reduced motion jumps: the move is not stored, or turning it off again would revive it)
+        if reduced() {
+            self.jump(to, now);
+            return true;
+        }
         let (from, v0) = self.state(now);
         *self = Spring {
             mv,
@@ -1050,6 +1055,8 @@ mod tests {
         );
         set_reduced(false);
         assert_eq!(Shown::opening(WIDGET, t0).at(t0), 0.0);
+        // (break B5: a move set while reduced stays where it jumped when reduction is turned off)
+        assert_eq!((sp.at(t0), sp.moving(t0)), (5.0, false), "not revived");
     }
 
     /// AC-ML-7: nothing moves at rest, so the shared clock is not wanted.
