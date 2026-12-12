@@ -157,6 +157,15 @@ fn cards<'a>(
     cards
 }
 
+/// The bottom padding of a note at the window's bottom centre: clear of the Viewer's toolbar tray
+/// (AC-UXF-7 review: it sat on the capsules), 24 px elsewhere.
+fn note_bottom(state: &State) -> f32 {
+    match state.viewer.shown {
+        true => 96.0,
+        false => 24.0,
+    }
+}
+
 /// The "Copied" note at the window's bottom centre, for a moment (AC-UXF-7).
 pub fn copied<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
     use lucidra_kit::toast::{self, Tone};
@@ -171,7 +180,13 @@ pub fn copied<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, M
         .height(iced::Fill)
         .align_x(iced::alignment::Horizontal::Center)
         .align_y(iced::alignment::Vertical::Bottom)
-        .padding(24)
+        .padding(
+            iced::Padding::ZERO
+                .bottom(note_bottom(state))
+                .top(24)
+                .left(24)
+                .right(24),
+        )
         .into(),
     )
 }
@@ -194,7 +209,13 @@ pub fn failure<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, 
             .height(iced::Fill)
             .align_x(iced::alignment::Horizontal::Center)
             .align_y(iced::alignment::Vertical::Bottom)
-            .padding(24)
+            .padding(
+                iced::Padding::ZERO
+                    .bottom(note_bottom(state))
+                    .top(24)
+                    .left(24)
+                    .right(24),
+            )
             .into(),
     )
 }
