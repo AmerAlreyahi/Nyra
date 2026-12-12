@@ -13,16 +13,30 @@ use super::super::motion::{self, Moving, Pace, Spring};
 use super::go;
 
 /// One state field: `switch.go(key, forward, now)`; in the view
-/// `switch.view(now, |key| element)`. At rest it is just `build(&key)`.
+/// `switch.view(now, |key| element)`. At rest it is just `build(&key)` in a `Fill` stack.
 #[derive(Debug, Clone)]
 pub struct Switch<K> {
     cur: K,
-    prev: Option<K>,
     /// +1: the new content comes from the end edge (forward), -1: from the start edge (back).
     sign: f32,
     shift: f32,
     pace: Pace,
-    /// 0 = the old content, 1 = the new, springing.
+    /// 0 = nothing of the current content yet, 1 = all of it, springing.
+    k: Spring,
+    /// The contents on their way out, each from the pose it had when it was left (a switch in
+    /// the middle of another continues from what is shown, nothing jumps or vanishes).
+    leaving: Vec<Leaving<K>>,
+}
+
+#[derive(Debug, Clone)]
+struct Leaving<K> {
+    key: K,
+    /// The opacity and the x offset (logical: positive toward the end edge) when it was left...
+    alpha: f32,
+    dx: f32,
+    /// ...and the x offset it goes to.
+    to_dx: f32,
+    /// 0 = as left, 1 = gone, springing.
     k: Spring,
 }
 
@@ -40,22 +54,37 @@ impl<K: Clone + PartialEq> Switch<K> {
     pub fn with(key: K, pace: Pace, shift: f32, now: Instant) -> Switch<K> {
         Switch {
             cur: key,
-            prev: None,
             sign: 1.0,
             shift,
             pace,
             k: Spring::at_rest(1.0, now),
+            leaving: Vec::new(),
         }
     }
 
     /// Goes to `key` (`forward`: from the end edge); `false` when it is the current one. A switch
-    /// during one in flight starts from the content shown now.
+    /// during one in flight starts from what is shown now: the half-arrived content leaves from
+    /// its pose, the one already leaving carries on.
     pub fn go(&mut self, key: K, forward: bool, now: Instant) -> bool {
         if key == self.cur {
             return false;
         }
-        self.prev = Some(std::mem::replace(&mut self.cur, key));
-        self.sign = if forward { 1.0 } else { -1.0 };
+        self.prune(now);
+        let (alpha, dx) = self.current(now);
+        let sign = if forward { 1.0 } else { -1.0 };
+        let prev = std::mem::replace(&mut self.cur, key);
+        if !fade::cpu() {
+            let mut k = Spring::at_rest(0.0, now);
+            go(&mut k, 1.0, self.pace.open, now);
+            self.leaving.push(Leaving {
+                key: prev,
+                alpha,
+                dx,
+                to_dx: -sign * self.shift,
+                k,
+            });
+        }
+        self.sign = sign;
         self.k = Spring::at_rest(0.0, now);
         go(&mut self.k, 1.0, self.pace.open, now);
         true
@@ -65,7 +94,12 @@ impl<K: Clone + PartialEq> Switch<K> {
         &self.cur
     }
 
-    /// The element at `now`: the current content in a `Fill` stack above the leaving one (an
+    /// Drops the contents that have left (call on a frame; optional, it only frees memory).
+    pub fn prune(&mut self, now: Instant) {
+        self.leaving.retain(|l| l.k.moving(now));
+    }
+
+    /// The element at `now`: the current content in a `Fill` stack above the leaving ones (an
     /// empty `Space` at rest). **The shape of the tree never changes**, so what the current
     /// content holds (focus, a scroll offset, a text being typed) survives the start and the
     /// end of a switch. The stack fills its parent: give it a size by wrapping it.
@@ -74,35 +108,66 @@ impl<K: Clone + PartialEq> Switch<K> {
         now: Instant,
         build: impl Fn(&K) -> Element<'a, M>,
     ) -> Element<'a, M> {
-        let moving = self.k.moving(now);
-        let Some(prev) = self.prev.as_ref().filter(|_| moving) else {
-            return stack![Space::new(), build(&self.cur)]
-                .width(Fill)
-                .height(Fill)
-                .into();
+        let mirror = match super::super::dir::rtl() {
+            true => -1.0,
+            false => 1.0,
         };
-        let (a, new_dx, old_dx) = self.pose(now);
-        let new = fade::fade(a, Shift::by(Vector::new(new_dx, 0.0)), || build(&self.cur));
-        let old = fade::fade(1.0 - a, Shift::by(Vector::new(old_dx, 0.0)), || build(prev));
-        // ponytail: iced does not clip the layers a transformed child makes, so a slide shows
-        // outside its pane by up to `shift` px (invisible at the window's edge, where screens
-        // switch); clip with a layer hook when a switch sits inside a smaller pane.
-        stack![inert(old), new].width(Fill).height(Fill).into()
+        let under: Element<'a, M> = match self.leaving.iter().any(|l| l.k.moving(now)) {
+            false => Space::new().into(),
+            true => stack(self.leaving.iter().filter(|l| l.k.moving(now)).map(|l| {
+                let (alpha, dx) = self.leave(l, now);
+                let shift = Shift::by(Vector::new(dx * mirror, 0.0));
+                inert(fade::fade(alpha, shift, || build(&l.key)))
+            }))
+            .width(Fill)
+            .height(Fill)
+            .into(),
+        };
+        let new = match self.k.moving(now) {
+            false => build(&self.cur),
+            true => {
+                let (a, dx) = self.current(now);
+                let shift = Shift::by(Vector::new(dx * mirror, 0.0));
+                fade::fade(a, shift, || build(&self.cur))
+            }
+        };
+        stack![under, new].width(Fill).height(Fill).into()
     }
 
-    /// (the new content's opacity, its x offset, the old content's x offset) at `now`: forward
-    /// comes from the end edge (the right in LTR, the left in RTL).
-    pub(crate) fn pose(&self, now: Instant) -> (f32, f32, f32) {
+    /// (the current content's opacity, its x offset) at `now`, the offset logical (positive
+    /// toward the end edge: forward comes from there).
+    fn current(&self, now: Instant) -> (f32, f32) {
         let k = self.k.at(now);
-        let a = k.clamp(0.0, 1.0);
-        let dir = self.sign * if super::super::dir::rtl() { -1.0 } else { 1.0 };
-        (a, dir * (1.0 - k) * self.shift, -dir * a * self.shift)
+        (k.clamp(0.0, 1.0), self.sign * (1.0 - k) * self.shift)
+    }
+
+    /// (opacity, x offset) of a leaving content at `now`.
+    fn leave(&self, l: &Leaving<K>, now: Instant) -> (f32, f32) {
+        let k = l.k.at(now);
+        (
+            l.alpha * (1.0 - k.clamp(0.0, 1.0)),
+            motion::lerp(l.dx, l.to_dx, k),
+        )
+    }
+
+    /// (the new content's opacity, its x offset, the offset of the latest content that left) at
+    /// `now`, in the screen's direction: forward comes from the end edge (the right in LTR, the
+    /// left in RTL).
+    #[cfg(test)]
+    pub(crate) fn pose(&self, now: Instant) -> (f32, f32, f32) {
+        let mirror = match super::super::dir::rtl() {
+            true => -1.0,
+            false => 1.0,
+        };
+        let (a, dx) = self.current(now);
+        let old = self.leaving.last().map_or(0.0, |l| self.leave(l, now).1);
+        (a, dx * mirror, old * mirror)
     }
 }
 
 impl<K> Moving for Switch<K> {
     fn moving(&self, now: Instant) -> bool {
-        self.prev.is_some() && self.k.moving(now)
+        self.k.moving(now) || self.leaving.iter().any(|l| l.k.moving(now))
     }
 }
 
@@ -112,6 +177,7 @@ mod tests {
 
     use super::super::super::{dir, fade};
     use super::*;
+    use iced::Fill;
 
     fn gpu() {
         fade::set_cpu(false);
@@ -168,6 +234,73 @@ mod tests {
             super::super::state_kept(&view, ms(490), ms(600)),
             (true, 50.0)
         );
+    }
+
+    /// A full-size screen of one colour.
+    fn screen(c: iced::Color) -> Element<'static, ()> {
+        iced::widget::container(Space::new())
+            .width(Fill)
+            .height(Fill)
+            .style(move |_| iced::widget::container::Style {
+                background: Some(c.into()),
+                ..Default::default()
+            })
+            .into()
+    }
+
+    fn colour_of(key: &u8) -> iced::Color {
+        match key {
+            1 => iced::Color::from_rgb(1.0, 0.0, 0.0),
+            2 => iced::Color::from_rgb(0.0, 1.0, 0.0),
+            _ => iced::Color::from_rgb(0.0, 0.0, 1.0),
+        }
+    }
+
+    fn frame(s: &Switch<u8>, now: Instant) -> Vec<u8> {
+        gpu();
+        let (_, _, px) = super::super::super::testing::render_rgba(
+            || {
+                gpu();
+                s.view(now, |k| screen(colour_of(k)))
+            },
+            iced::Size::new(80.0, 30.0),
+            1.0,
+            super::super::super::testing::ThemeId::Daylight,
+            super::super::super::testing::Direction::Ltr,
+        );
+        px
+    }
+
+    /// AC-ML-1 (review 8): a second switch within the first one's 280 ms starts from what is
+    /// shown: the picture at that instant is the same before and after the second `go` (the
+    /// half-arrived screen leaves from its pose and the first one keeps leaving; before, the
+    /// half-arrived one jumped to full and the leaving one vanished).
+    #[test]
+    fn ac_ml_1_switching_again_midway_does_not_jump() {
+        gpu();
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut s = Switch::page(1u8, t0);
+        s.go(2, true, t0);
+        for at in [60, 120, 200] {
+            let before = frame(&s, ms(at));
+            let mut again = s.clone();
+            gpu();
+            assert!(again.go(3, true, ms(at)));
+            assert!(frame(&again, ms(at)) == before, "at {at} ms: a jump");
+            gpu();
+            assert!(again.moving(ms(at + 150)), "it carries on");
+            // both earlier screens are still on their way out a little later
+            assert_eq!(again.leaving.len(), 2);
+            assert!(again.leaving.iter().all(|l| l.k.moving(ms(at + 20))));
+        }
+        // everything is gone once the last one has arrived
+        let mut s2 = s.clone();
+        gpu();
+        s2.go(3, true, ms(100));
+        assert!(!s2.moving(ms(100) + motion::PAGE_OPEN));
+        s2.prune(ms(100) + motion::PAGE_OPEN);
+        assert!(s2.leaving.is_empty());
     }
 
     /// AC-ML-1: switching mid-way keeps the screen shown now as the one that leaves; reduced
