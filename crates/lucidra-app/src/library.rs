@@ -1478,7 +1478,7 @@ pub(crate) mod tests {
         let _ = l.layout(Which::Timeline, 1200.0, GridLayout::Justified);
         let cat = l.catalog.clone().unwrap();
         let far = cat.path(l.order[4000]).unwrap();
-        assert!(l.scroll.get(&Which::Timeline).is_none());
+        assert!(!l.scroll.contains_key(&Which::Timeline));
         assert!(
             l.reveal(Which::Timeline, &far, 900.0).is_some(),
             "no scroll on record: the window's height stands in"
