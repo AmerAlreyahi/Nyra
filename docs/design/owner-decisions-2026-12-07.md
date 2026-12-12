@@ -43,3 +43,22 @@ and the context-menu design (`docs/design/flows/context-menus.md`).
 | Music page | **Recently played** until the music library exists. |
 | Next work | Soft fade for floating widgets and menus; library slice 2 (albums, favourites, search); media keys + OS media session. |
 
+## Owner direction on integrations, 2026-12-12
+
+- **Integrations are full clients, not thin links.** Each one should let users leave the server's
+  web app entirely, keeping only the server's admin panel. Each may be a major version of its own.
+- **Jellyfin:** the owner and friends watch films together on Jellyfin. Target: replace the Jellyfin
+  web client completely: users and sign-in, libraries (films, series, collections), continue
+  watching and played state synced with the server, search, subtitles and audio tracks,
+  server-side transcoding when needed, downloads for offline, and watching together (Jellyfin
+  SyncPlay groups).
+- **Immich:** a full client: timeline, albums incl. shared albums, people, map, search incl. smart
+  search, favourites, archive and trash, memories, partner sharing, upload/backup from local folders.
+- **Streaming from sites** (YouTube etc., VLC-like but easier): wanted; opt-in, off by default
+  (AGENTS rule 4).
+- **Audio server:** the owner asks which server to centralise audio on. Lead's recommendation:
+  **Navidrome** (OpenSubsonic API, light enough for small home servers, multi-user, playlists,
+  scrobbling, transcoding; GPL-3.0). Alternative: Jellyfin's own music libraries (one server fewer,
+  weaker music features). Waiting on the owner.
+- Lead to propose a PLAN amendment (order and versions) for owner approval before any build.
+
