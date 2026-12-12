@@ -18,14 +18,13 @@ Kit: `crates/lucidra-kit/src/glass/` (`Material`, `glass.wgsl`, `gpu.rs`), ADR 0
   OKLab from the **current theme's accent**: dark `(L 0.32, a/b of the accent, strength 0.38)`,
   light `(L 0.92, a/b of the accent, strength 0.26)`. Switching theme or mode re-tints at once.
   Goldens match `docs/design/glass-options/crops/*-o5-*` element by element (Sapphire, Daylight).
-- **AC-GS-3 Liquid = option 1, the approved spike.** `Material::lucidra()` unchanged, full-resolution
-  backdrop (content texture at window size, compose scissor ×1), the edge fix (AC-GS-5), no flat
-  ring (AC-GS-6). Goldens match `crops/*-o1-*` and `spikes/liquid-glass/results/` (ADR 0008).
-  The full-resolution texture is allocated only while Liquid is chosen, and freed when it is left
-  (on that frame, whether or not a glass surface is drawn after it). Liquid really composes at
-  window resolution: the glass's source is the screen-sized level, not the <= 1024 px copy (the
-  copy stays for the other styles). Its extra memory is accepted by the owner (2026-12-12) only
-  on that condition; a test fails if Liquid's frame equals the half-size one.
+- **AC-GS-3 Liquid = option 1, the approved spike.** `Material::lucidra()` unchanged, the edge fix
+  (AC-GS-5), no flat ring (AC-GS-6). Goldens match `crops/*-o1-*` and `spikes/liquid-glass/results/`
+  (ADR 0008). **No full-resolution mode** (owner 2026-12-12, after a build of it measured no
+  visible gain on real photos: max 2/255 on Mountains, 1/255 on Sunset, for +3.9 / +15.6 MB, 1.17x
+  of the frame while a video plays and a slow switch frame): Liquid composes on the same half-size
+  path as the others and adds no memory (a test asserts every style holds only the half-size
+  content texture).
 - **AC-GS-4 Smoked = option 6.** frost 14, refraction 0.8, dispersion 0.25, splay 0.35, specular 0.8,
   rim 0.3, rim_shade 0.1, hairline 0.25, edge 0.35; dark tone `(0, 0.08, 0.60, 0, 0.03, 0.70)`,
   light `(0, 0.97, 0.60, 0.70, 0.85, 0.05)`; saturation 0.8 (new `sat` knob, CSS order blur →
@@ -46,7 +45,7 @@ Kit: `crates/lucidra-kit/src/glass/` (`Material`, `glass.wgsl`, `gpu.rs`), ADR 0
   2×, median of 48 frames per kind, a still backdrop and one that changes every frame) and on the
   owner's Windows PC (RTX 3090, DX12) with numbers in
   `docs/perf.md`; Tinted and Smoked within 1.3× of today's cost; switching styles costs no frame
-  hitch (< 16 ms); no extra GPU memory except Liquid's full-resolution texture (reported).
+  hitch (< 16 ms); no extra GPU memory for any style.
 
 ## Differences from the renders
 
@@ -78,8 +77,7 @@ Options 2, 3, 4, 7, 8; per-surface styles; a custom tint colour; the snapshot gl
 
 1. Labels stay **Tinted · Liquid · Smoked** (AR: ملوّن · سائل · مدخّن). Closed.
 2. Midnight's default glass is Smoked, an explicit choice still wins (AC-GS-9).
-3. Liquid's memory (a window-sized content texture and photo, `docs/perf.md`) is accepted only
-   because it really composes at full resolution (AC-GS-3).
+3. Liquid's full-resolution mode is dropped (AC-GS-3): n/a, no extra memory for any style.
 
 ## Test map
 
@@ -87,7 +85,7 @@ Options 2, 3, 4, 7, 8; per-surface styles; a custom tint colour; the snapshot gl
 |---|---|
 | AC-GS-1 | settings round-trip + unknown value; app test: switching repaints, no pipeline created |
 | AC-GS-2 | material from accent (both modes); goldens `glass-tinted-*` |
-| AC-GS-3 | goldens `glass-liquid-*`; full-res texture freed on switch |
+| AC-GS-3 | goldens `*-liquid-*`; `ac_gs_1_3_*`: every style holds only the half-size content texture |
 | AC-GS-4 | goldens `glass-smoked-*`; `sat` applied after blur |
 | AC-GS-5 | edge hairline pixel test |
 | AC-GS-6 | pixel test: no rim colour under glass at the AA edge |

@@ -229,23 +229,10 @@ pub fn set_style(style: Style) {
     STYLE.store(style as u8, Ordering::Relaxed);
 }
 
-/// Whether the glass composes at the window's resolution now: Liquid is chosen. What the media
-/// stage's backdrop and the pipeline's textures follow.
-pub fn full_res() -> bool {
-    style().full_res() && !HALF_ONLY.load(Ordering::Relaxed)
-}
-
-/// Test hook (`force_keep_rim`'s precedent): the full-resolution path off, to compare Liquid's
-/// frame with the same look at half size.
-static HALF_ONLY: AtomicBool = AtomicBool::new(false);
-
-#[doc(hidden)]
-pub fn force_half_res(on: bool) {
-    HALF_ONLY.store(on, Ordering::Relaxed);
-}
-
-/// Test hook (as `force_half_res`): the material's saturation, whatever the style says
-/// (`u32::MAX`: none).
+/// Test hook (as `chrome::keep_rim_under_glass`): the material's saturation, whatever the style
+/// says (`u32::MAX`: none).
+// ponytail: a test hook in the shipped draw path (one relaxed load per glass draw); a cargo
+// feature if the draw path is ever measured on it.
 static FORCE_SAT: AtomicU32 = AtomicU32::new(u32::MAX);
 
 #[doc(hidden)]
@@ -368,13 +355,7 @@ pub fn draw(
     let room = bounds.expand(2.0);
     // iced hands a primitive to the renderer through its shader widget only: draw one, once
     let shader = iced::widget::Shader::<(), _>::new(Once(Cell::new(Some(gpu::Primitive::new(
-        epoch,
-        bounds,
-        radius,
-        dark,
-        alpha,
-        backdrop,
-        (material, full_res()),
+        epoch, bounds, radius, dark, alpha, backdrop, material,
     )))));
     let tree = Tree {
         tag: tree::Tag::of::<()>(),
@@ -428,7 +409,7 @@ impl<M> iced::widget::shader::Program<M> for Once {
                     turns: 0,
                     stage: Color::BLACK,
                 },
-                (Material::lucidra(), false),
+                Material::lucidra(),
             )
         })
     }

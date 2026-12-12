@@ -325,11 +325,11 @@ fn gpu_test(body: impl FnOnce(&mut iced::Renderer)) {
     glass::set_style(glass::Style::Tinted);
 }
 #[test]
-fn ac_gs_1_3_styles_differ_and_liquid_composes_at_full_resolution() {
+fn ac_gs_1_3_styles_differ_and_liquid_adds_no_memory() {
     gpu_test(|r| {
         let mut pipelines: Option<u64> = None;
-        // --- AC-GS-1 / AC-GS-3: the three styles differ, switching makes no pipeline, and Liquid's
-        // full-size content texture lives only while Liquid is chosen
+        // --- AC-GS-1 / AC-GS-3: the three styles differ, switching makes no pipeline, and no style
+        // (Liquid included, owner 2026-12-12) holds more than the half-size content texture
         let mut bottoms = Vec::new();
         for (style, name) in STYLES {
             let s = viewer(Scene::Mountains, false, false, style);
@@ -337,20 +337,11 @@ fn ac_gs_1_3_styles_differ_and_liquid_composes_at_full_resolution() {
             pipelines.get_or_insert_with(|| STATS.pipelines.load(Ordering::Relaxed));
             let bytes = STATS.content_bytes.load(Ordering::Relaxed);
             let (px_w, px_h) = (u64::from(w), u64::from(px.len() as u32 / 4 / w));
-            match style {
-                GlassStyle::Liquid => {
-                    assert_eq!(
-                        bytes,
-                        px_w * px_h * 4,
-                        "AC-GS-3: Liquid composes at full size"
-                    )
-                }
-                _ => assert_eq!(
-                    bytes,
-                    px_w.div_ceil(2) * px_h.div_ceil(2) * 4,
-                    "AC-GS-3: freed on switching away ({name}): the others compose at half size"
-                ),
-            }
+            assert_eq!(
+                bytes,
+                px_w.div_ceil(2) * px_h.div_ceil(2) * 4,
+                "AC-GS-3: {name} composes at half size, no extra memory"
+            );
             bottoms.push(crop(&px, w, BOTTOM));
         }
         for (i, j) in [(0, 1), (0, 2), (1, 2)] {
@@ -367,78 +358,6 @@ fn ac_gs_1_3_styles_differ_and_liquid_composes_at_full_resolution() {
             pipelines.unwrap_or(0),
             "AC-GS-1: switching styles makes no pipeline (one per renderer, lazily)"
         );
-
-        // --- AC-GS-3: Liquid composes the screen-sized photo (the spike's full-resolution backdrop,
-        // README 1.1), not the <= 1024 px copy: the same Liquid frame forced to the half-size
-        // pipeline differs, most where the refraction bends the photo (the toolbar's edge).
-        {
-            let mut s = viewer(Scene::Mountains, false, false, GlassStyle::Liquid);
-            // fine detail (a 6 px checker, full contrast) that a half-size, 1024 px backdrop cannot hold
-            let checker: Vec<u8> = (0..1920 * 1280u32)
-                .flat_map(|i| {
-                    let on = ((i % 1920) / 6 + (i / 1920) / 6) % 2 == 0;
-                    let v = if on { 235 } else { 20 };
-                    [v, v, v, 255]
-                })
-                .collect();
-            s.viewer.show_decoded(
-                (0..128)
-                    .map(|i| PathBuf::from(format!("/photos/IMG_{:04}.jpg", 2039 + i)))
-                    .collect(),
-                2,
-                Header {
-                    format: Format::Jpeg,
-                    width: 4080,
-                    height: 2720,
-                    orientation: Orientation::UPRIGHT,
-                    file_bytes: 3_100_000,
-                },
-                (1920, 1280, checker),
-                None,
-            );
-            s.viewer.view = View {
-                mode: Mode::Scale(0.75 * 1.5),
-                pan: iced::Vector::ZERO,
-            };
-            let (w, _, full) = draw_state(r, &s, 2.0);
-            glass::force_half_res(true);
-            let (_, _, half) = draw_state(r, &s, 2.0);
-            glass::force_half_res(false);
-            let (x0, y0, rw, rh) = BOTTOM;
-            let mut over = 0;
-            let mut worst = 0u8;
-            for y in y0..y0 + rh {
-                for x in x0..x0 + rw {
-                    let i = ((y * w + x) * 4) as usize;
-                    let d = (0..3)
-                        .map(|k| full[i + k].abs_diff(half[i + k]))
-                        .max()
-                        .unwrap_or(0);
-                    worst = worst.max(d);
-                    over += u32::from(d >= 3);
-                }
-            }
-            assert!(
-                over >= 200 && worst >= 6,
-                "AC-GS-3: Liquid's full-resolution frame differs from the half-size one ({over} px by 3+, worst {worst})"
-            );
-        }
-
-        // --- AC-GS-3: leaving Liquid frees its full-size texture on that very frame, though no
-        // glass is drawn after it (Reduce transparency: the next glass frame may never come)
-        {
-            let s = viewer(Scene::Mountains, false, false, GlassStyle::Liquid);
-            let _ = draw_state(r, &s, 2.0);
-            assert!(STATS.content_bytes.load(Ordering::Relaxed) > 0);
-            let mut t = viewer(Scene::Mountains, false, false, GlassStyle::Tinted);
-            t.settings.appearance.reduce_transparency = true;
-            let _ = draw_state(r, &t, 2.0);
-            assert_eq!(
-                STATS.content_bytes.load(Ordering::Relaxed),
-                0,
-                "AC-GS-3: Liquid's full-size texture is freed on the switch, not at the next glass frame"
-            );
-        }
     });
 }
 
@@ -553,7 +472,8 @@ fn ac_gs_renders_match_their_goldens() {
     gpu_test(|r| {
         // --- the renders (goldens), the same regions as the reference crops: written with
         // LUCIDRA_GLASS_PNG=1, else compared with the committed ones where the UI font matches
-        // (Linux and macOS CI), within a tolerance (lavapipe differs a little between CPUs)
+        // (Linux only: `golden::enabled`), within the kit's tolerance (lavapipe differs a little between
+        // CPUs)
         let dir = out.unwrap_or_else(|| {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/design/glass-styles")
         });
@@ -614,19 +534,9 @@ impl Goldens {
             testing::write_png(&path, w, h, px).unwrap();
             return;
         }
-        let bytes = std::fs::read(&path)
-            .unwrap_or_else(|_| panic!("{file}: no golden (LUCIDRA_GLASS_PNG=1 writes them)"));
-        let (gw, gh, golden) = testing::decode_png(&bytes).unwrap();
-        assert_eq!((gw, gh), (w, h), "{file}: size");
-        // a pixel is off when a channel is more than 6 levels away; 1 in 500 may be
-        let off = (px.chunks(4).zip(golden.chunks(4)))
-            .filter(|(a, b)| (0..3).any(|k| a[k].abs_diff(b[k]) > 6))
-            .count();
-        assert!(
-            off * 500 <= (w * h) as usize,
-            "{file}: {off} of {} pixels differ from the golden",
-            w * h
-        );
+        if let Err(e) = testing::golden::compare_at(&path, "glass-styles", file, w, h, px) {
+            panic!("{e}");
+        }
         self.compared += 1;
     }
 }
@@ -715,21 +625,19 @@ fn measure(r: &mut iced::Renderer) {
         return;
     };
     let n: usize = n.to_string_lossy().parse().unwrap_or(48);
-    // (name, style, Reduce transparency, forced half-size pipeline). "today" is Liquid's material
-    // on the half-size pipeline and the 1024 px copy: what shipped before the styles.
-    let kinds: [(&str, GlassStyle, bool, bool); 5] = [
-        ("flat", GlassStyle::Tinted, true, false),
-        ("today", GlassStyle::Liquid, false, true),
-        ("tinted", GlassStyle::Tinted, false, false),
-        ("liquid", GlassStyle::Liquid, false, false),
-        ("smoked", GlassStyle::Smoked, false, false),
+    // (name, style, Reduce transparency). Liquid is today's material and pipeline: the baseline.
+    let kinds: [(&str, GlassStyle, bool); 4] = [
+        ("flat", GlassStyle::Tinted, true),
+        ("liquid", GlassStyle::Liquid, false),
+        ("tinted", GlassStyle::Tinted, false),
+        ("smoked", GlassStyle::Smoked, false),
     ];
     let med = |v: &mut Vec<std::time::Duration>| {
         v.sort();
         v[v.len() / 2]
     };
     for scale in [1.0f32, 2.0] {
-        let make = |scene, (_, st, flat, _): &(&str, GlassStyle, bool, bool)| {
+        let make = |scene, (_, st, flat): &(&str, GlassStyle, bool)| {
             let mut s = viewer(scene, false, false, *st);
             s.settings.appearance.reduce_transparency = *flat;
             s
@@ -749,11 +657,10 @@ fn measure(r: &mut iced::Renderer) {
         };
         // (one kind at a time: every kind has its own photo, so interleaving them would change the
         // backdrop on every frame)
-        let mut still = [std::time::Duration::MAX; 5];
+        let mut still = [std::time::Duration::MAX; 4];
         let mut changing = still;
         for _round in 0..3 {
-            for (k, kind) in kinds.iter().enumerate() {
-                glass::force_half_res(kind.3);
+            for k in 0..kinds.len() {
                 for s in [&a[k], &b[k], &a[k]] {
                     let _ = frame(r, s);
                 }
@@ -767,11 +674,10 @@ fn measure(r: &mut iced::Renderer) {
                 changing[k] = changing[k].min(med(&mut v));
             }
         }
-        glass::force_half_res(false);
         let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
-        let (flat, today) = (0, 1);
+        let (flat, today) = (0, 1); // Liquid
         for (k, kind) in kinds.iter().enumerate() {
-            let ratio = |v: &[std::time::Duration; 5]| {
+            let ratio = |v: &[std::time::Duration; 4]| {
                 let frame = ms(v[k]) / ms(v[today]);
                 let glass = (ms(v[k]) - ms(v[flat])) / (ms(v[today]) - ms(v[flat]));
                 (frame, glass)

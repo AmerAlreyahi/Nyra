@@ -212,12 +212,6 @@ impl Style {
             },
         }
     }
-
-    /// The backdrop's content texture is the window's size (else a quarter of it): only the
-    /// approved spike's look keeps the edge detail the owner approved.
-    pub fn full_res(self) -> bool {
-        self == Style::Liquid
-    }
 }
 
 /// The a and b of an sRGB colour in OKLab (the shader's `oklab`, on the CPU).
@@ -401,12 +395,10 @@ mod tests {
         assert!(grey.tint[1].abs() < 0.01 && grey.tint[2].abs() < 0.01);
     }
 
-    /// AC-GS-3: Liquid is `lucidra()` unchanged, on a full-resolution backdrop; the others are not.
+    /// AC-GS-3: Liquid is `lucidra()` unchanged (the approved spike's material).
     #[test]
-    fn ac_gs_3_liquid_is_the_approved_material_at_full_resolution() {
+    fn ac_gs_3_liquid_is_the_approved_material() {
         assert_eq!(Style::Liquid.material(SAPPHIRE, true), Material::lucidra());
-        assert!(Style::Liquid.full_res());
-        assert!(!Style::Tinted.full_res() && !Style::Smoked.full_res());
     }
 
     /// AC-GS-4: Smoked's values, with the saturation knob below 1.

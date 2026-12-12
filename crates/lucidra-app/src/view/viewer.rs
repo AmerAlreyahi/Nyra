@@ -92,7 +92,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                     scale: vw.scale,
                     sharp: level.stage == Level::Full && z >= 2.0,
                     hide_pointer: !chrome_on && !vw.over,
-                    backdrop: slot.backdrop(lucidra_kit::glass::full_res()).cloned(),
+                    backdrop: slot.backdrop().cloned(),
                     stage: media::stage_colour(stage_kind),
                 }
                 .into(),

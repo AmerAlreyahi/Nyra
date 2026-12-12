@@ -83,10 +83,8 @@ pub struct Primitive {
     /// Its opacity (a `fade` scope: the glass's coverage, liquid-rust's "presence").
     alpha: f32,
     backdrop: Backdrop,
-    /// Its look (`Style::material` for the theme being drawn) and whether the backdrop is
-    /// composed at the window's full resolution (`Style::full_res`).
+    /// Its look (`Style::material` for the theme being drawn).
     material: Material,
-    full_res: bool,
     /// Its instance in this frame's buffers (written in `prepare`).
     index: AtomicU32,
 }
@@ -99,7 +97,7 @@ impl Primitive {
         dark: bool,
         alpha: f32,
         backdrop: Backdrop,
-        (material, full_res): (Material, bool),
+        material: Material,
     ) -> Self {
         Primitive {
             epoch,
@@ -109,7 +107,6 @@ impl Primitive {
             alpha,
             backdrop,
             material,
-            full_res,
             index: AtomicU32::new(u32::MAX),
         }
     }
@@ -473,8 +470,6 @@ pub struct Pipeline {
     capacity: usize,
     /// Target size (px) the textures below are made for.
     screen: (u32, u32),
-    /// The content texture is `screen` itself (Liquid), not half of it.
-    full_res: bool,
     content: Option<(wgpu::Texture, wgpu::TextureView)>,
     pyramid: Option<Pyramid>,
     /// The photo's backdrop copy on the GPU, by its handle's id.
@@ -507,15 +502,6 @@ impl shader::Pipeline for Pipeline {
         super::note_support(p.supported);
         STATS.pipelines.fetch_add(1, Ordering::Relaxed);
         p
-    }
-
-    /// Called by iced at the end of every frame, glass or not: leaving Liquid frees its
-    /// full-size textures now (the content texture and the window-sized photo), not at a next
-    /// glass frame that may never come (Reduce transparency, a page without glass).
-    fn trim(&mut self) {
-        if self.full_res && !super::full_res() {
-            self.release_full();
-        }
     }
 }
 
@@ -607,7 +593,6 @@ impl Pipeline {
             ),
             capacity: FIRST_CAPACITY,
             screen: (0, 0),
-            full_res: false,
             content: None,
             pyramid: None,
             image: None,
@@ -640,14 +625,12 @@ impl Pipeline {
         self.supported
     }
 
-    /// Textures for a `size` px target. A resize makes them all again; a change of `full_res`
-    /// only the content texture (Liquid's is full-size, the others' half; the blur pyramid is
-    /// the same). Every cached region goes either way.
-    fn ensure_size(&mut self, device: &wgpu::Device, size: (u32, u32), full_res: bool) {
-        if self.screen == size && self.full_res == full_res && self.content.is_some() {
+    /// Textures for a `size` px target (on a resize: every cached region goes).
+    fn ensure_size(&mut self, device: &wgpu::Device, size: (u32, u32)) {
+        if self.screen == size && self.content.is_some() {
             return;
         }
-        let (w, h) = if full_res { size } else { half(size) };
+        let (w, h) = half(size);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("glass content"),
             size: wgpu::Extent3d {
@@ -668,27 +651,11 @@ impl Pipeline {
             .content_bytes
             .store(u64::from(w) * u64::from(h) * 4, Ordering::Relaxed);
         self.content = Some((texture, view));
-        if self.screen != size || self.pyramid.is_none() {
-            self.pyramid = Some(Pyramid::new(device, &self.down, &self.sampler, size));
-        }
+        self.pyramid = Some(Pyramid::new(device, &self.down, &self.sampler, size));
         self.screen = size;
-        self.full_res = full_res;
         self.composed = None;
         self.valid.clear();
         self.glass_bind = None;
-    }
-
-    /// Leaving Liquid with no glass frame to make the change: frees its content texture and its
-    /// window-sized photo (the next glass frame makes the half-size ones); the pyramid stays.
-    fn release_full(&mut self) {
-        self.content = None;
-        self.first_bind = None;
-        self.image = None;
-        self.full_res = false;
-        self.composed = None;
-        self.valid.clear();
-        self.glass_bind = None;
-        STATS.content_bytes.store(0, Ordering::Relaxed);
     }
 
     /// The photo's backdrop copy on the GPU (uploaded once per handle); its id.
@@ -940,18 +907,11 @@ impl Pipeline {
             });
             pass.set_pipeline(&self.compose);
             pass.set_bind_group(0, compose, &[]);
-            // (the content texture is `k` of the target: a half-size one, or Liquid's full-size)
-            let k = if self.full_res { 1.0 } else { 0.5 };
-            let size = if self.full_res {
-                self.screen
-            } else {
-                half(self.screen)
-            };
-            // (level 0 reads the content 2 texels past its own margin; the margin is the same
-            // in target px whatever the content's size)
-            let margin = (2.0 * pyramid.margins().first().copied().unwrap_or(2.0) + 2.0) * 2.0 * k;
+            let size = half(self.screen);
+            // (level 0 reads the content 2 texels past its own margin)
+            let margin = 2.0 * pyramid.margins().first().copied().unwrap_or(2.0) + 2.0;
             for r in regions {
-                if scissor(&mut pass, expand(scale_bounds(*r, k), margin), size) {
+                if scissor(&mut pass, expand(scale_bounds(*r, 0.5), margin), size) {
                     pass.draw(0..3, 0..1);
                 }
             }
@@ -1022,7 +982,7 @@ impl shader::Primitive for Primitive {
             p.frame.pending.clear();
             p.frame.changed = false;
             p.frame.dark = self.dark;
-            p.ensure_size(device, size, self.full_res);
+            p.ensure_size(device, size);
             p.frame.ok = p.begin(device, queue, &self.backdrop, s);
         }
         if !p.frame.ok {

@@ -113,17 +113,7 @@ impl Slot {
     /// screen level's kept beside it.
     // ponytail: a full level flipped after the screen level shows the unflipped copy under the
     // glass (frosted 13 pt: barely visible); mirror the spare too if an owner test notices.
-    ///
-    /// `full`: the glass composes at the window's resolution (Liquid): the screen-sized level
-    /// itself (the screen level while the full level is drawn: a 24 MP texture is never the
-    /// glass's), else the small copy.
-    pub fn backdrop(&self, full: bool) -> Option<&Handle> {
-        if full {
-            let own = self.level.as_ref().filter(|l| l.stage != Stage::Full);
-            if let Some(l) = own.or(self.spare.as_ref()) {
-                return Some(&l.handle);
-            }
-        }
+    pub fn backdrop(&self) -> Option<&Handle> {
         let own = self.level.as_ref().and_then(|l| l.backdrop.as_ref());
         own.or_else(|| self.spare.as_ref().and_then(|l| l.backdrop.as_ref()))
     }
