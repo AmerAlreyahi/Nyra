@@ -58,13 +58,14 @@ of the running app. Manual test for the owner is below.
    with the panels.
 4. **Chrome** slide of the bars (`CHROME_SHIFT` 8 px) is a token but not applied: the chrome is one faded
    layer today; applied when the bars are separate layers (Part B). Opacity timing is the new 180 / 220 ms.
-5. **Zoom glide** keeps the "same fraction for zoom and pan" design (so the anchored point stays under the
-   pointer) with a spring on the fraction; it retargets by position, not velocity (its pan is tied to the zoom).
-6. **`Switch` slide shows outside a small pane** (iced does not clip the layers of a transformed child);
-   invisible for screens at the window edge. Marked `ponytail:` in `switch.rs`.
-7. **Guard rules** are textual and narrow on purpose (the visual-lerp rule only matches `a + (b - a) * k` /
-   `glide` / `progress` / `eased`: static drawing maths such as colour mixes and the scrollbar thumb are not
-   motion). A lerp spelled differently would not be caught; the allow-list has 5 entries, each with its reason.
+5. **Zoom glide**: the zoom moves by a spring on its logarithm (an exit spring when zooming out: no dip under
+   the end), the pan follows the zoom linearly so the anchored point stays under the pointer; it retargets by
+   position, not velocity (ponytail in `viewer.rs`). Changed after the review (fix 1).
+6. ~~`Switch` slide shows outside a small pane~~: fixed after the review (fix 6): the slide is clipped to the
+   switch's own bounds (`Shift::clipped`).
+7. **Guard rules** are textual (a lerp by any named factor, `a*(1-t)+b*t`, hand progress, frame subscriptions,
+   ms literals); static drawing maths (colour mixes, a static outline) is allow-listed one by one with its
+   reason. A motion spelled in a way no rule names would not be caught. See `docs/reviews/2026-12-12-motion-lively.md`.
 8. The `Fader` API (`set`, `jump`, `tick`, `alpha`, `moving`) is unchanged; `alpha` is clamped to 0..1 and
    `Fader::shift(enter, origin)` is new. `Fades::alpha` call sites did not change.
 
