@@ -208,10 +208,10 @@ impl Current {
     }
 
     /// The widget appeared (`rise`) or the panel opened (`slide`) at `now`: their entrance
-    /// starts (reduced motion: none). Leaving is instant (opacity-only exits need a group
-    /// alpha the CPU renderer does not have).
-    // ponytail: exits are instant and entrances move without a fade (no group opacity in iced
-    // 0.14's CPU renderer); add the fade when the kit gets a layer alpha.
+    /// starts, a fade and a 4 px move (reduced motion: none). The panel also fades out
+    /// (`fades::Fades::panel`); the widget leaves at once.
+    // ponytail: the floating widget leaves at once (its media is gone when it closes, so there
+    // is nothing left to draw); keep a copy of its words and art to fade it out.
     pub fn enter(&mut self, widget: bool, panel: bool, now: Instant, reduced: bool) {
         if reduced {
             return;
@@ -240,6 +240,11 @@ impl Current {
     /// Something is moving: frames are needed (only then).
     pub fn moving(&self) -> bool {
         self.rise.is_some() || self.slide.is_some()
+    }
+
+    /// The widget's opacity while it rises in (1 at rest).
+    pub fn rise_alpha(&self) -> f32 {
+        self.rise.map_or(1.0, |s| s.at(self.now))
     }
 
     /// How far (px) the widget still sits below its place / the panel toward the end edge.

@@ -140,6 +140,8 @@ pub enum Message {
     FocusedBefore(Id),
     /// A frame was drawn (`--measure-startup` only).
     Frame,
+    /// A frame of the fades' clock (only while one moves).
+    Motion(Instant),
     /// The window's whole scale factor (`window::scale_factor`: the OS's times the interface
     /// size's), at start: the OS's is worked out from it.
     Scale(f32),
@@ -278,6 +280,8 @@ pub struct State {
     /// A launch from a menu that failed (Open with, Show in folder), said at the window's
     /// bottom until dismissed.
     pub ctx_failed: Option<context::Failed>,
+    /// The floating widgets' soft fades (chrome, menus, the panel), at rest unless one moves.
+    pub fades: crate::fades::Fades,
 }
 
 impl State {
@@ -311,6 +315,15 @@ impl State {
             screen: None,
             ctx: None,
             ctx_failed: None,
+            fades: crate::fades::Fades::new(
+                crate::fades::Targets {
+                    viewer: (false, false),
+                    video: (false, false),
+                    song: (false, false),
+                    panel: false,
+                },
+                Instant::now(),
+            ),
         };
         // (the window's size is remembered in the OS's logical px: the UI's are smaller by the
         // interface size)
@@ -321,7 +334,8 @@ impl State {
             ..state
         };
         state.apply();
-        state
+        let fades = crate::fades::Fades::new(crate::fades::Targets::of(&state), Instant::now());
+        State { fades, ..state }
     }
 
     /// The app at start from what [`load`] read: the saver started, the OS theme asked for.
@@ -522,6 +536,7 @@ impl State {
         let grid_before = self.shown_grid();
         let float_before = self.float_shown().is_some();
         let panel_before = self.settings.player.panel && self.expanded();
+        let fades_before = crate::fades::Targets::of(self);
         let task = self.step(message);
         // the open menu follows the state: its rows anew (Pause / Play, Fit after a zoom), its
         // place found again after a catalog reload; a menu whose place went away (the film
@@ -531,6 +546,12 @@ impl State {
         {
             self.ctx = Some(m);
         }
+        // the floating widgets fade toward what is shown now (a frame clock only while one
+        // moves)
+        let fades_now = crate::fades::Targets::of(self);
+        let now = Instant::now();
+        self.fades
+            .follow(fades_before, fades_now, self.ctx.as_ref(), now);
         // a library grid that comes back (the Viewer or the Player closed, another page left)
         // is a new scroll area: the Timeline is put back where it was (AC-LIB-12), a folder's
         // starts at its top
@@ -1065,7 +1086,12 @@ impl State {
             Message::Escape | Message::EscapeCaptured if self.ctx.is_some() => {
                 match self.ctx.as_mut().and_then(|m| m.sub.take()) {
                     Some(_) => {}
-                    None => self.ctx = None,
+                    // (dismissed: it fades out)
+                    None => {
+                        if let Some(m) = self.ctx.take() {
+                            self.fades.dismiss(m);
+                        }
+                    }
                 }
             }
             Message::RemoveFolderConfirmed(id) => {
@@ -1453,6 +1479,7 @@ impl State {
                 tasks.push(self.player_msg(player::Msg::Dropped(path)));
                 return Task::batch(tasks);
             }
+            Message::Motion(now) => self.fades.tick(now),
             Message::Frame => {
                 if let Some(start) = self.measure.take() {
                     println!(
@@ -1679,7 +1706,12 @@ impl State {
                     }
                 }
             }
-            context::Msg::Close => self.ctx = None,
+            // (dismissed by a press outside: it fades out)
+            context::Msg::Close => {
+                if let Some(m) = self.ctx.take() {
+                    self.fades.dismiss(m);
+                }
+            }
             context::Msg::Launched(open, Err(why)) => {
                 self.ctx_failed = Some(context::Failed { open, why });
             }
@@ -1891,6 +1923,9 @@ impl State {
         // window — and the pointer leaving the window end it; review: it stuck)
         if self.current.drag.is_some() {
             subs.push(event::listen_with(drag_event));
+        }
+        if self.fades.moving() {
+            subs.push(lucidra_kit::motion::frames().map(Message::Motion));
         }
         if self.current.moving() {
             subs.push(

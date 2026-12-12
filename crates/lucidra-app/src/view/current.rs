@@ -127,8 +127,10 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
                 (fp::INSET + shift, 0.0)
             }
         };
+        // (rising in: a fade with the move)
+        let alpha = state.current.rise_alpha();
         layers.push(
-            container(widget(state, item, s))
+            container(crate::fades::faded(alpha, || widget(state, item, s)))
                 .width(Fill)
                 .height(Fill)
                 .align_x(x)
@@ -175,7 +177,9 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
 /// the top bar, `EDGE` from the window's edges: the Viewer's floating info panel, 340 wide.
 pub fn panel_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     use lucidra_kit::tokens::viewer as v;
-    container(panel(state, s))
+    // (it fades in as it comes in, and out when it closes)
+    let alpha = crate::fades::Fades::alpha(&state.fades.panel, state.settings.player.panel);
+    container(crate::fades::faded(alpha, || panel(state, s)))
         .padding(lucidra_kit::dir::pad(Padding {
             top: v::TOP_BAR,
             // (coming in: a few px nearer the end edge while it enters)

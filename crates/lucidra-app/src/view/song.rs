@@ -68,11 +68,15 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         .center(Fill)
         .padding(dir::pad(Padding::ZERO.right(room_end)));
     let mut layers: Vec<Element<'a, Message>> = vec![media::stage(Stage::Theme, middle)];
-    if chrome_on {
-        layers.push(container(top(state, s)).align_top(Fill).into());
-        layers.push(controls(state, s));
+    // (it fades out when it hides and in when it comes back: CHROME_OUT / CHROME_IN)
+    let alpha = crate::fades::Fades::alpha(&state.fades.song, chrome_on);
+    if alpha > 0.0 {
+        layers.push(crate::fades::faded(alpha, || {
+            container(top(state, s)).align_top(Fill).into()
+        }));
+        layers.push(crate::fades::faded(alpha, || controls(state, s)));
     }
-    if panel {
+    if panel || state.fades.panel.visible() {
         layers.push(super::current::panel_layer(state, s));
     }
     // the pointer over the stage shows the chrome (a move, as the Viewer's)

@@ -22,6 +22,7 @@ use lucidra_media::image::Error;
 
 use super::photo::Photo;
 use crate::app::{Message, State};
+use crate::fades::{Fades, faded};
 use crate::i18n::{self, Strings};
 use crate::viewer::{Go, Msg, Stage as Level, zoom};
 
@@ -42,7 +43,10 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let vw = &state.viewer;
     let settings = &state.settings.viewer;
     let slot = vw.slot();
-    let chrome = vw.chrome && !vw.zen;
+    let chrome_on = vw.chrome && !vw.zen;
+    // (it fades out when it hides and in when it comes back: CHROME_OUT / CHROME_IN)
+    let alpha = Fades::alpha(&state.fades.viewer, chrome_on);
+    let chrome = alpha > 0.0;
     // the stage: what lies under the photo (the checker for a transparent one)
     let stage_kind = match slot.is_some_and(|s| s.alpha && s.level.is_some()) {
         true => Stage::Checker,
@@ -87,7 +91,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                     turns: turn.quarters,
                     scale: vw.scale,
                     sharp: level.stage == Level::Full && z >= 2.0,
-                    hide_pointer: !chrome && !vw.over,
+                    hide_pointer: !chrome_on && !vw.over,
                     backdrop: slot.backdrop().cloned(),
                     stage: media::stage_colour(stage_kind),
                 }
@@ -99,7 +103,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 && let Some(turned) = vw.turned()
             {
                 let r = vw.view.rect(turned, area, vw.scale);
-                area_layers.push(scrims_over(r, area));
+                area_layers.push(faded(alpha, || scrims_over(r, area)));
             }
         }
         Some(slot) if slot.header.is_some() => {
@@ -122,19 +126,18 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     }
     let several = vw.files.len() > 1;
     if chrome && several {
-        let sides = sides(state, s);
-        area_layers.push(match settings.info {
+        area_layers.push(faded(alpha, || match settings.info {
             // the next button moves clear of the panel over the media
-            true => container(sides)
+            true => container(sides(state, s))
                 .padding(dir::pad(Padding::ZERO.right(panel_room)))
                 .into(),
-            false => sides,
-        });
+            false => sides(state, s),
+        }));
     }
     if chrome {
-        area_layers.push(toolbar_layer(state, s));
-        if let Some(map) = minimap(state) {
-            area_layers.push(map);
+        area_layers.push(faded(alpha, || toolbar_layer(state, s)));
+        if let Some(map) = lucidra_kit::fade::scoped(alpha, || minimap(state)) {
+            area_layers.push(faded(alpha, || map));
         }
     }
     // (flow 7 §3.3: the photo's menu; the error card's is Show in folder only)
@@ -154,11 +157,11 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let position = several.then(|| (vw.index + 1, vw.files.len()));
-        layers.push(
+        layers.push(faded(alpha, || {
             container(top(state, s, &name, position))
                 .align_top(Fill)
-                .into(),
-        );
+                .into()
+        }));
     }
     if settings.info {
         layers.push(panel_at_end(state, s));

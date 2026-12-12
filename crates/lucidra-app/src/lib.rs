@@ -5,6 +5,7 @@
 pub mod app;
 pub mod context;
 pub mod current;
+pub mod fades;
 pub mod grid;
 pub mod i18n;
 pub mod library;

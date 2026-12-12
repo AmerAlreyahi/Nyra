@@ -24,13 +24,26 @@ pub fn layer<'a>(
     face: Face,
     s: &'static Strings,
 ) -> Option<Element<'a, Message>> {
-    let menu = state.ctx.as_ref()?;
+    // the open menu, or the one fading out after a dismissal (drawn only)
+    let (menu, live) = match (&state.ctx, &state.fades.leaving) {
+        (Some(m), _) => (m, true),
+        (None, Some(m)) => (m, false),
+        (None, None) => return None,
+    };
     if menu.place.face() != face || menu.rows.is_empty() {
         return None;
     }
+    // (140 ms in, growing 0.98 -> 1 from where it opened; 100 ms out, opacity only)
+    let (alpha, shift) = state.fades.menu_look(menu.at);
     let build = move || -> Element<'a, Message> {
-        let cards = cards(menu, state, face, s);
-        kit::layer(cards, cm(Msg::Close), |k| cm(Msg::Key(k)))
+        crate::fades::layer(alpha, shift, || {
+            let cards = cards(menu, state, face, s);
+            match live {
+                true => kit::layer(cards, cm(Msg::Close), |k| cm(Msg::Key(k))),
+                false => kit::ghost(cards),
+            }
+        })
+        .unwrap_or_else(|| iced::widget::Space::new().into())
     };
     Some(match face {
         // (the Player's chrome is always dark, design §9.4)

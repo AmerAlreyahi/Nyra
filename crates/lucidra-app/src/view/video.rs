@@ -21,6 +21,7 @@ use lucidra_player::TrackKind;
 
 use super::surface::Surface;
 use crate::app::{Message, State};
+use crate::fades::{Fades, faded};
 use crate::i18n::{self, Strings};
 use crate::video::{Failure, Menu, Msg, SPEEDS, Video};
 
@@ -55,6 +56,8 @@ fn vm(m: Msg) -> Message {
 pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let v = &state.video;
     let chrome = v.chrome || v.failure.is_some();
+    // (it fades out when it hides and in when it comes back: CHROME_OUT / CHROME_IN)
+    let alpha = Fades::alpha(&state.fades.video, chrome);
     let cpu = super::surface::cpu_renderer();
     let picture: Element<'a, Message> = match (&v.still, &v.frames) {
         // goldens: the still, letterboxed like the surface
@@ -99,22 +102,30 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         ))
     });
     let menu = super::context::layer(state, lucidra_kit::context_menu::Face::Glass, s);
-    if !chrome {
+    if alpha <= 0.0 {
         // (a menu shows the chrome; the stage alone has no glass to draw it on)
         return match menu {
             Some(menu) => glass::scope(stack![stage, menu].width(Fill).height(Fill)),
             None => stage,
         };
     }
+    // (the scrims fade with the chrome, the picture under them does not)
     let mut layers = stack![
-        media::scrims(stage, true, true),
-        container(top_bar(state, s)).align_top(Fill),
-        bottom_of(state, card(v, state, s)),
+        stage,
+        faded(alpha, || media::scrims(
+            Space::new().width(Fill).height(Fill),
+            true,
+            true
+        )),
+        faded(alpha, || container(top_bar(state, s))
+            .align_top(Fill)
+            .into()),
+        faded(alpha, || bottom_of(state, card(v, state, s))),
     ]
     .width(Fill)
     .height(Fill);
     // the Up next / Info panel floats over the picture at the end side (AC-FP-8)
-    if state.settings.player.panel {
+    if state.settings.player.panel || state.fades.panel.visible() {
         layers = layers.push(media::chrome_dark(|| super::current::panel_layer(state, s)));
     }
     if let Some(menu) = v.menu {
