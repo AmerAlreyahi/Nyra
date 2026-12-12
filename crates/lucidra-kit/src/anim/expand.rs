@@ -75,8 +75,8 @@ impl Expand {
                 .into(),
             (true, _) => {
                 let length = Length::Fixed(self.length(now, full));
-                let boxed = container(wrap(content, AtFull { horizontal, full })).clip(true);
-                match horizontal {
+                let boxed = container(wrap(content, AtFull { horizontal, full }));
+                let boxed = match horizontal {
                     true => boxed
                         .width(length)
                         .height(own.height)
@@ -85,8 +85,8 @@ impl Expand {
                             false => Horizontal::Left,
                         }),
                     false => boxed.width(own.width).height(length),
-                }
-                .into()
+                };
+                wrap(boxed, Clip)
             }
         }
     }
@@ -109,6 +109,55 @@ impl Expand {
         content: Element<'a, M>,
     ) -> Element<'a, M> {
         self.wrap(now, content, true, full)
+    }
+}
+
+/// Draws its content in a layer of its own box, and gives it the pointer only inside that box.
+/// (`container(..).clip(true)` only narrows the viewport the children are given: their quads
+/// still draw outside.)
+struct Clip;
+
+impl<M> Hook<M> for Clip {
+    fn update(
+        &mut self,
+        content: &mut Element<'_, M>,
+        tree: &mut Tree,
+        event: &iced::Event,
+        layout: layout::Layout<'_>,
+        cursor: iced::mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn iced::advanced::Clipboard,
+        shell: &mut iced::advanced::Shell<'_, M>,
+        viewport: &iced::Rectangle,
+    ) {
+        let cursor = match cursor.is_over(layout.bounds()) {
+            true => cursor,
+            false => iced::mouse::Cursor::Unavailable,
+        };
+        content.as_widget_mut().update(
+            tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+        );
+    }
+
+    fn draw(
+        &self,
+        content: &Element<'_, M>,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &iced::advanced::renderer::Style,
+        layout: layout::Layout<'_>,
+        cursor: iced::mouse::Cursor,
+        viewport: &iced::Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        if let Some(clip) = layout.bounds().intersection(viewport) {
+            renderer.with_layer(clip, |r| {
+                content
+                    .as_widget()
+                    .draw(tree, r, theme, style, layout, cursor, &clip)
+            });
+        }
     }
 }
 
@@ -352,6 +401,43 @@ mod tests {
             .filter(|i| pixel(&px, i % 60, i / 60) != bg)
             .count();
         assert_eq!(ink, 0, "the text at the far end is not in the small box");
+    }
+
+    /// AC-ML-1 (review 4/6, found in the goldens): the box really clips what is drawn (quads
+    /// too, not only text): a 40 px solid block in a box that is 20 px open leaves the rows
+    /// under the box untouched.
+    #[test]
+    fn ac_ml_1_expand_clips_what_it_draws() {
+        gpu();
+        let t0 = Instant::now();
+        let mut e = Expand::new(false, t0);
+        e.set(true, t0);
+        let now = (0..300)
+            .map(|t| t0 + Duration::from_millis(t))
+            .find(|&n| e.length(n, 40.0) > 20.0)
+            .unwrap();
+        let len = e.length(now, 40.0);
+        let (w, _, px) = testing::render_rgba(
+            || {
+                gpu();
+                let solid: Element<'static, ()> = container(Space::new())
+                    .width(Length::Fill)
+                    .height(40)
+                    .style(|_| container::Style {
+                        background: Some(Color::from_rgb(0.0, 1.0, 0.0).into()),
+                        ..container::Style::default()
+                    })
+                    .into();
+                column![e.height(now, 40.0, solid), Space::new().height(60)].into()
+            },
+            Size::new(60.0, 100.0),
+            1.0,
+            ThemeId::Daylight,
+            Direction::Ltr,
+        );
+        let green = |y: usize| px[(y * w as usize + 30) * 4..][..3] == [0, 255, 0];
+        assert!(green(5), "the box shows the block");
+        assert!(!green(len as usize + 3), "nothing is drawn under the box");
     }
 
     /// AC-ML-8: reduced motion and the CPU renderer: at once.
