@@ -566,3 +566,39 @@ default now picks Vulkan (DX12 without a Vulkan loader), `lucidra_platform::gpu`
   (≤ 125 MB) at 515 ms start; (c) start on tiny-skia and switch to wgpu once media needs glass
   (needs renderer switching, which iced 0.14 lacks); (d) patch or fork iced_wgpu for a lazy
   engine and a pipeline cache.
+
+### 2026-12-12 — Glass styles (Tinted, Liquid, Smoked; `docs/specs/glass-styles.md` AC-GS-8)
+
+Cloud container, 4 shared vCPU, **no GPU: Mesa lavapipe**, debug test build,
+`LUCIDRA_GLASS_MEASURE=48 cargo test -p lucidra-app --test glass_styles_gpu -- --nocapture`.
+One "frame" = the Viewer's real view (1440 × 900 logical, 1.5 x zoomed mock photo, all chrome,
+Daylight), built, drawn by iced's wgpu renderer and read back. Best of 48, the kinds taken
+round-robin in one process (README `docs/design/glass-options/` way). "Today" = the old
+behaviour's cost, measured as Liquid composed at half size (same material, same pipeline; the edge
+fix and the ring removal cost nothing measurable). The lavapipe noise is about ±3 ms.
+**Real-GPU numbers (RTX 3090, DX12): the lead adds them** (run the same command on Windows).
+
+| Frame (lavapipe) | Flat (Reduce transparency) | Today | Tinted | Liquid | Smoked |
+|---|---|---|---|---|---|
+| Still photo, 1× | 18.2 ms | 28.1 ms (+9.9) | **28.6 ms (+10.4)**, 1.02× of today's frame | 31.7 ms (+13.5), 1.13× | 31.2 ms (+13.0), 1.11× |
+| Still photo, 2× | 30.7 ms | 50.9 ms (+20.2) | **51.1 ms (+20.4)**, 1.00× | 58.9 ms (+28.2), 1.16× | 55.9 ms (+25.2), 1.10× |
+| Backdrop changing every frame, 1× | 11.8 ms | 17.6 ms (+5.8) | 17.7 ms (+5.9) | 16.8 ms (+5.0) | 17.2 ms (+5.4) |
+| Backdrop changing every frame, 2× | 29.0 ms | 36.8 ms (+7.8) | 36.9 ms (+7.9) | 36.0 ms (+7.0) | 36.9 ms (+7.9) |
+
+- **Budget (≤ 1.3× today):** Tinted 1.00–1.02× and Smoked 1.10–1.11× of today's whole frame; on the
+  glass-only part (frame minus flat) Smoked is 1.25–1.31× today's (refraction 0.8 reaches further and
+  the rims add taps), at the edge of the budget, inside the noise. Liquid 1.13–1.16× of the frame
+  (1.36–1.40× of the glass part at the still rows), the cost of composing at full size: it is the
+  non-default look (spec question 2). A changing backdrop (video) shows no style above today's
+  +5.8 / +7.8 ms.
+- **Switching** changes uniforms and the content texture's size only: `glass::STATS.pipelines` stays
+  at 1 over a run of all three styles (`ac_gs_glass_styles_on_the_gpu`). The one-time cost of
+  entering or leaving Liquid is the new content texture and a re-blur of the regions (one frame, as
+  a resize), no pipeline or shader build.
+- **GPU memory:** Tinted and Smoked are unchanged from today (content texture ¼ of the target,
+  `STATS.content_bytes` = 1.3 MB at 1440 × 900 1×, 5.2 MB at 2×). **Liquid's content texture is the
+  window's size:** +3.9 MB at 1× and +15.6 MB at 2× (asserted: `content_bytes` = w × h × 4 while
+  Liquid is chosen, ¼ of it again after switching away; the full-size texture is dropped on the
+  next glass frame).
+- **Material buffer:** unchanged at 144 bytes per surface (the saturation rides in the shadow
+  vector's unused fourth float, the tint in the slot that was zeros).

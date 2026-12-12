@@ -39,6 +39,23 @@ Kit: `crates/lucidra-kit/src/glass/` (`Material`, `glass.wgsl`, `gpu.rs`), ADR 0
   `docs/perf.md`; Tinted and Smoked within 1.3× of today's cost; switching styles costs no frame
   hitch (< 16 ms); no extra GPU memory except Liquid's full-resolution texture (reported).
 
+## Differences from the renders
+
+Goldens: `docs/design/glass-styles/` (`<scene>-<theme>-<ltr|rtl>-<style>-<crop|top>@2x.png`; made by
+`LUCIDRA_GLASS_PNG=1 cargo test -p lucidra-app --test glass_styles_gpu`), and `sheet-*.png`: the
+reference crop (`docs/design/glass-options/crops/`, left) beside the golden (right). Face, tint,
+rim, hairline, outer edge, icons, label colours and geometry match element by element in all
+three styles, both themes. What differs, and why (the owner approves each):
+
+| Difference | Reason |
+|---|---|
+| Backdrop content: the Viewer shows our mock Mountains at 1.5 x fit (the probe's 1.5 x was its own photo transform); the zoom readout shows 113 %, the reference 33 % (the probe left the readout alone) | Same photo, zoom and place are not reproducible without the probe; the glass is compared on its own face, edge and tint |
+| Player: the grid behind it is one composited picture of 12 mock tiles scaled to the window; the reference shows a Timeline snapshot with margins; art is another mock scene; the pill sits 4 pt lower in the crop | The player's backdrop is a window snapshot in the app; a real Timeline needs the library fixtures. The glass is the same primitive over any backdrop |
+| Menu: Rotate and Show in folder use the kit's `Refresh` / `FolderOpen` glyphs (reference: a rotate arrow, a closed folder); the sunset is placed differently | The reference was drawn from the design canvas's icons; the kit has no closer glyph. The photo is a different crop of the mock |
+| Settings › Appearance › Glass is a three-way segmented control after Motion | The design has no row for it (new setting, spec AC-GS-1) |
+| `viewer-*-rtl-*` and `menu`/`player` RTL goldens have no reference crop | The reference set is LTR only; RTL mirrors the row order and nothing else |
+| Smoked's `sat` is applied in linear light (the probe's ALU order is not documented) | Matches the crops within a few levels; CSS `saturate()` runs in sRGB, an upgrade if the owner sees a hue shift |
+
 ## Out of scope
 
 Options 2, 3, 4, 7, 8; per-surface styles; a custom tint colour; the snapshot glass over the library
