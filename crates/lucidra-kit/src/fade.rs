@@ -38,6 +38,9 @@ pub struct Shift {
     pub offset: Vector,
     pub scale: f32,
     pub origin: Point,
+    /// Scale about the centre of what is drawn (`origin` is ignored): a tile or a card that is
+    /// not placed by the caller (a grid item entering, a pressed button).
+    pub centre: bool,
 }
 
 impl Shift {
@@ -45,7 +48,16 @@ impl Shift {
         offset: Vector::ZERO,
         scale: 1.0,
         origin: Point::ORIGIN,
+        centre: false,
     };
+
+    /// The same, scaling about the centre of the content as it is laid out.
+    pub fn centred(self) -> Shift {
+        Shift {
+            centre: true,
+            ..self
+        }
+    }
 
     /// Moved by `offset` px.
     pub fn by(offset: Vector) -> Shift {
@@ -239,20 +251,28 @@ impl<M> wrap::Hook<M> for Drawn {
         }
         // (a scope inside a scope multiplies)
         let _restore = Restore(STEP.replace(times(self.step, STEP.get())), SHIFT.get());
+        // (about its own centre: the origin is where the content was laid out)
+        let shift = match self.shift.centre {
+            true => Shift {
+                origin: layout.bounds().center(),
+                ..self.shift
+            },
+            false => self.shift,
+        };
         let draw = |r: &mut iced::Renderer| {
             content
                 .as_widget()
                 .draw(tree, r, theme, style, layout, cursor, viewport)
         };
-        match self.shift.is_none() {
+        match shift.is_none() {
             true => draw(renderer),
             false => {
                 let outer = SHIFT.get();
                 SHIFT.set(Shift {
-                    offset: outer.offset + self.shift.offset,
-                    ..self.shift
+                    offset: outer.offset + shift.offset,
+                    ..shift
                 });
-                renderer.with_transformation(self.shift.transformation(), draw)
+                renderer.with_transformation(shift.transformation(), draw)
             }
         }
     }
@@ -399,6 +419,7 @@ impl Fader {
             offset: Vector::new(enter.dx * k, enter.dy * k),
             scale: 1.0 - (1.0 - enter.scale) * k,
             origin,
+            centre: false,
         }
     }
 }
