@@ -7,10 +7,11 @@
 //! owner tunes `motion.rs` and `docs/design/motion.md` while looking at these.
 use std::time::{Duration, Instant};
 
-use iced::widget::{Space, column, container, row, text};
+use iced::widget::{Space, column, container, text};
 use iced::{Border, Element, Fill, Length, Rectangle};
 
 use super::super::context_menu::inert;
+use super::super::dir;
 use super::super::motion::{self, Moving};
 use super::super::themes::c;
 use super::{Appear, Crossfade, Expand, Glide, Look, Morph, Reactive, Stagger, Switch, Track};
@@ -201,8 +202,13 @@ pub fn cells() -> Vec<Cell> {
         cell(
             "HERO  Morph",
             |t0| {
-                let mut m = Morph::new(rect(8.0, 8.0, 40.0, 26.0), t0);
-                m.to(rect(8.0, 8.0, 130.0, 74.0), t0);
+                // (the start edge is the right one in RTL)
+                let at = |x: f32, w: f32| match dir::rtl() {
+                    true => CELL.0 - x - w,
+                    false => x,
+                };
+                let mut m = Morph::new(rect(at(8.0, 40.0), 8.0, 40.0, 26.0), t0);
+                m.to(rect(at(8.0, 130.0), 8.0, 130.0, 74.0), t0);
                 m
             },
             |m, now| m.view(now, block("Hero", c().accent)),
@@ -215,8 +221,8 @@ pub fn cells() -> Vec<Cell> {
                 g
             },
             |g, now| {
-                row![
-                    Space::new().width(g.get(0, now)),
+                dir::row([
+                    Space::new().width(g.get(0, now)).into(),
                     container(Space::new())
                         .width(30)
                         .height(30)
@@ -225,8 +231,10 @@ pub fn cells() -> Vec<Cell> {
                             border: Border::default().rounded(15),
                             ..container::Style::default()
                         })
-                ]
+                        .into(),
+                ])
                 .align_y(iced::Center)
+                .width(Fill)
                 .height(Fill)
                 .into()
             },
@@ -259,7 +267,7 @@ pub fn cells() -> Vec<Cell> {
                 s
             },
             |s, now| {
-                row((0..4).map(|i| {
+                dir::row((0..4).map(|i| {
                     container(s.view(now, i, || block("", c().accent)))
                         .width(Length::FillPortion(1))
                         .height(Fill)
@@ -309,7 +317,11 @@ pub fn sheet(phase: Phase, t0: Instant) -> Element<'static, ()> {
     let cells = cells();
     let stage = |cell: &Cell| -> Element<'static, ()> {
         column![
-            text(cell.name).size(10).color(c().text_sub),
+            text(cell.name)
+                .size(10)
+                .color(c().text_sub)
+                .width(Fill)
+                .align_x(dir::start()),
             container(cell.at(t0, phase.after()))
                 .width(CELL.0)
                 .height(CELL.1)
@@ -321,11 +333,12 @@ pub fn sheet(phase: Phase, t0: Instant) -> Element<'static, ()> {
                 }),
         ]
         .spacing(3)
+        .width(CELL.0)
         .into()
     };
     let mut rows = column![].spacing(8).padding(10);
     for chunk in cells.chunks(3) {
-        rows = rows.push(row(chunk.iter().map(stage)).spacing(8));
+        rows = rows.push(dir::row(chunk.iter().map(stage)).spacing(8));
     }
     container(rows)
         .width(Fill)
@@ -400,6 +413,48 @@ mod tests {
             assert!(
                 !cell.moving(t0, Phase::End.after()),
                 "{}: settled at the end",
+                cell.name
+            );
+        }
+    }
+
+    /// AC-ML-1 (review 9): the gallery is mirrored in RTL: the sheet differs from the LTR one at
+    /// every moment, and so does each cell that has a direction (the slides, the glide knob, the
+    /// stagger order, the morph, the expand's label).
+    #[test]
+    fn ac_ml_1_the_gallery_is_mirrored_in_rtl() {
+        gpu();
+        let t0 = Instant::now();
+        for phase in Phase::ALL {
+            let sheet_in = |dir: Direction| {
+                testing::render_rgba(
+                    || {
+                        gpu();
+                        sheet(phase, t0)
+                    },
+                    Size::new(500.0, 440.0),
+                    1.0,
+                    ThemeId::Daylight,
+                    dir,
+                )
+                .2
+            };
+            assert!(
+                sheet_in(Direction::Ltr) != sheet_in(Direction::Rtl),
+                "{phase:?}"
+            );
+        }
+        for cell in cells() {
+            let directional = ["PAGE", "SLIDE", "HERO", "GLIDE", "STAGGER"]
+                .iter()
+                .any(|n| cell.name.starts_with(n));
+            if !directional {
+                continue;
+            }
+            let at = |dir| draw(&cell, t0, Phase::Mid.after(), ThemeId::Daylight, dir, gpu);
+            assert!(
+                at(Direction::Ltr) != at(Direction::Rtl),
+                "{}: mirrored in RTL",
                 cell.name
             );
         }
