@@ -253,6 +253,11 @@ fn indexing(s: &mut State) {
         done: 2914,
         walked: true,
     });
+    // (the line has come in and its bar has glided to its share)
+    s.sync_indexing();
+    let _ = s.update(lucidra_app::app::Message::Tick(
+        std::time::Instant::now() + std::time::Duration::from_secs(3),
+    ));
 }
 
 fn file(name: &str) -> PathBuf {

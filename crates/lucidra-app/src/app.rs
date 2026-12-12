@@ -1185,7 +1185,7 @@ impl State {
     /// A message for the library; what it asks of the app (open, save) is done here.
     /// The indexing line follows the library's progress: it appears with the first scan event,
     /// its bar glides to each new share, and the line fades out when the scan is idle.
-    fn sync_indexing(&mut self) {
+    pub fn sync_indexing(&mut self) {
         let now = self.now;
         match self.library.progress.clone() {
             Some(p) => {
