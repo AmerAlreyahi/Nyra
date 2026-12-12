@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! AC-ML-7 and AC-ML-8 for the whole app (everything outside the viewer and the players): every
+//! motion the shell, the library and Settings have is driven once through the app's own messages.
+//! It must move (the one frame clock is wanted), the clock must be off again once it settles, and
+//! with reduced motion (the OS's setting, or the app's own switch) none of them may move at all.
+use std::time::{Duration, Instant};
+
+use iced::Size;
+use lucidra_app::app::{Group, Message, SettingsPage, State};
+use lucidra_app::library::{Filter, Msg, Which};
+use lucidra_app::route::Route;
+use lucidra_core::settings::{GridLayout, Settings, ThemeMode};
+
+mod common;
+use common::{catalog, gpu};
+
+/// How the test says motion is reduced.
+#[derive(Clone, Copy, PartialEq)]
+enum Reduce {
+    No,
+    Os,
+    App,
+}
+
+/// A window with a library, settled, in the given motion mode.
+fn fresh(reduce: Reduce) -> State {
+    gpu();
+    let mut settings = Settings::default();
+    settings.appearance.reduce_motion = reduce == Reduce::App;
+    let mut s = State::new(settings);
+    s.apply();
+    lucidra_kit::motion::set_reduced(reduce == Reduce::Os);
+    s.window_size = Size::new(1280.0, 800.0);
+    s.library.show(catalog(300));
+    let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(3)));
+    s
+}
+
+type Act = fn(&mut State);
+
+/// Every motion of the app, by what the user does: (name, what they do).
+fn scenarios() -> Vec<(&'static str, Act)> {
+    vec![
+        ("page switch (PAGE)", |s| {
+            let _ = s.update(Message::Go(Route::Folders));
+        }),
+        ("page switch to Videos, back", |s| {
+            let _ = s.update(Message::Go(Route::Videos));
+            let _ = s.update(Message::Back);
+        }),
+        ("sidebar collapse + grid reflow (EXPAND, LIST)", |s| {
+            let _ = s.update(Message::ToggleSidebar);
+        }),
+        ("sidebar group (EXPAND)", |s| {
+            let _ = s.update(Message::ToggleGroup(Group::Media));
+        }),
+        ("filter chips (GLIDE) + grid stagger", |s| {
+            let _ = s.update(Message::Library(Msg::Filter(Filter::Photos)));
+        }),
+        ("layout switch (GLIDE)", |s| {
+            let _ = s.update(Message::Library(Msg::Layout(GridLayout::Square)));
+        }),
+        ("scroll to a date (GLIDE)", |s| {
+            let _ = s.update(Message::Library(Msg::Scrolled(
+                Which::Timeline,
+                100.0,
+                700.0,
+                900.0,
+            )));
+            let _ = s.update(Message::Library(Msg::Jump(2100.0)));
+        }),
+        (
+            "Settings opens, changes page, closes (DIALOG, SWITCH)",
+            |s| {
+                let _ = s.update(Message::OpenSettings);
+                let _ = s.update(Message::SettingsPage(SettingsPage::Appearance));
+                let _ = s.update(Message::CloseModal);
+            },
+        ),
+        ("shortcut sheet (DIALOG)", |s| {
+            let _ = s.update(Message::ToggleShortcuts);
+        }),
+        ("Settings search results (SWITCH, CROSSFADE)", |s| {
+            let _ = s.update(Message::OpenSettings);
+            let _ = s.update(Message::SettingsSearch("a".into()));
+        }),
+        ("theme change (CROSSFADE)", |s| {
+            let other = match s.theme().light {
+                true => ThemeMode::Dark,
+                false => ThemeMode::Light,
+            };
+            let _ = s.update(Message::Mode(other));
+        }),
+        ("drop target (APPEAR)", |s| {
+            let _ = s.update(Message::DropOver(true));
+        }),
+    ]
+}
+
+/// AC-ML-7 (the whole app): each motion moves, and once it settles nothing is subscribed to the
+/// frame clock (idle CPU ~0); a frame of the window while it moves still builds and lays out.
+#[test]
+fn ac_ml_7_every_app_motion_moves_then_the_clock_is_off() {
+    for (name, act) in scenarios() {
+        let mut s = fresh(Reduce::No);
+        assert!(!s.animating(), "{name}: settled before");
+        act(&mut s);
+        assert!(s.animating(), "{name}: it moves");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(10)));
+        assert!(!s.animating(), "{name}: the clock is off once it settled");
+    }
+}
+
+/// AC-ML-8 (the whole app): with the OS's reduce-motion, and with Settings > Appearance > Reduce
+/// motion, none of those motions moves: no frame is ever wanted.
+#[test]
+fn ac_ml_8_reduced_motion_makes_every_app_motion_instant() {
+    for reduce in [Reduce::Os, Reduce::App] {
+        for (name, act) in scenarios() {
+            let mut s = fresh(reduce);
+            act(&mut s);
+            assert!(
+                !s.animating(),
+                "{name}: moves under {} reduced motion",
+                if reduce == Reduce::Os { "OS" } else { "app" }
+            );
+        }
+    }
+    lucidra_kit::motion::set_reduced(false);
+    lucidra_kit::motion::prefer_reduced(false);
+}
