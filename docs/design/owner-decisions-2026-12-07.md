@@ -59,6 +59,14 @@ and the context-menu design (`docs/design/flows/context-menus.md`).
 - **Audio server:** the owner asks which server to centralise audio on. Lead's recommendation:
   **Navidrome** (OpenSubsonic API, light enough for small home servers, multi-user, playlists,
   scrobbling, transcoding; GPL-3.0). Alternative: Jellyfin's own music libraries (one server fewer,
-  weaker music features). Waiting on the owner.
-- Lead to propose a PLAN amendment (order and versions) for owner approval before any build.
+  weaker music features). **Decided: Navidrome** (owner, 2026-12-12).
+- **Order (owner, 2026-12-12):** library step 2 first, then **Jellyfin** (full client with SyncPlay),
+  then Immich, then Navidrome. Lead to write the PLAN amendment for approval before any build.
+- **keepfin** (github.com/HishamSanjag/keepfin, a friend's MIT project): today a Windows (Electron) +
+  Android (Kotlin) downloader from YouTube / YouTube Music / SoundCloud etc., saving tagged files to a
+  folder; no server, Docker or API in the repo yet (the friend is working on a Docker version for home
+  servers). Lead's recommendation: work together loosely — downloading stays outside Lucidra; keepfin
+  (or its future server) saves into folders that Navidrome / Jellyfin / Lucidra's library already watch.
+  Any deeper link (e.g. "send this link to keepfin") only through a documented, opt-in local/LAN API
+  agreed with its author. Not scheduled.
 
