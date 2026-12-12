@@ -1254,6 +1254,28 @@ fn level(
     }
 }
 
+/// The picture on screen for Copy image (owner 2026-12-12): the drawn level's size and its
+/// RGBA bytes (shared with the texture: a reference count, no copy). `None`: nothing decoded
+/// yet, or an error card.
+// ponytail: the level on screen (screen-sized unless the zoom asked for the full level), upright
+// and mirrored as drawn, without the view's quarter turns; decode the full level for the copy
+// (within the decode budget) and apply the turn if full resolution is wanted.
+pub fn picture(v: &Viewer) -> Option<(u32, u32, impl AsRef<[u8]> + Send + 'static)> {
+    let slot = v.slot()?;
+    if slot.error.is_some() {
+        return None;
+    }
+    match &slot.level.as_ref()?.handle {
+        Handle::Rgba {
+            width,
+            height,
+            pixels,
+            ..
+        } => Some((*width, *height, pixels.clone())),
+        _ => None,
+    }
+}
+
 /// `px` mirrored left to right (in place).
 fn mirror(mut px: media::Rgba) -> media::Rgba {
     media::orient::mirror(&mut px.pixels, px.width);

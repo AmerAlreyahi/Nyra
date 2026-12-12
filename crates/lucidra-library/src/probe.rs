@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! One file's facts for the catalog (AC-LIB-3, AC-LIB-4): its first 1 MiB read once (probe +
-//! hash), the kind confirmed by content, the quick id, then per kind: an image's header and EXIF
+//! One file's facts for the catalog (AC-LIB-3, AC-LIB-4): its first 64 KiB read once (probe +
+//! hash; an image whose header is past them reads on to 1 MiB, [`PROBE_MAX`]), the kind confirmed by content, the quick id, then per kind: an image's header and EXIF
 //! (`lucidra_media::image::probe`), a video's ISO-BMFF boxes (`mp4`), an audio file's tags
 //! (lofty). Blocking; an indexer worker calls it with its own reused buffers.
 use std::fs::File;
@@ -16,6 +16,11 @@ use crate::ident::{self, CHUNK};
 use crate::kind::{self, Kind};
 use crate::mp4;
 use crate::walk::Found;
+
+/// How far an image's probe reads when its header is not in the first chunk (a camera JPEG's
+/// EXIF segment alone may be 64 KiB; the frame header comes after it). The quick id still hashes
+/// only the first chunk of these bytes.
+pub const PROBE_MAX: u64 = 1 << 20;
 
 /// A worker's buffers, reused for every file (no allocation per file once grown).
 #[derive(Default)]
@@ -71,6 +76,10 @@ pub fn facts(f: &Found, buf: &mut Buffers) -> Result<Facts, Skip> {
         .read_to_end(&mut buf.first)?;
     let kind = kind::confirm(f.kind, &buf.first, &f.path).ok_or(Skip::NotMedia)?;
     let id = ident::quick_id(&mut file, size, &buf.first, &mut buf.rest)?;
+    let image = match kind {
+        Kind::Image => image(&mut file, size, &f.path, &mut buf.first)?,
+        _ => None,
+    };
     let ext = f
         .path
         .extension()
@@ -97,7 +106,7 @@ pub fn facts(f: &Found, buf: &mut Buffers) -> Result<Facts, Skip> {
     };
     match kind {
         Kind::Image => {
-            if let Some(p) = lucidra_media::image::probe::probe(&buf.first, &f.path) {
+            if let Some(p) = image {
                 facts.width = p.size.map(|s| s.0);
                 facts.height = p.size.map(|s| s.1);
                 facts.orientation = Some(p.orientation);
@@ -118,6 +127,31 @@ pub fn facts(f: &Found, buf: &mut Buffers) -> Result<Facts, Skip> {
         Kind::Audio => audio(&mut file, &mut facts),
     }
     Ok(facts)
+}
+
+/// An image's facts from `first` (the first chunk), read on to [`PROBE_MAX`] when its header is
+/// past it (the file is then at the end of `first`'s bytes: `quick_id` seeks for what it reads).
+fn image(
+    file: &mut File,
+    size: u64,
+    path: &Path,
+    first: &mut Vec<u8>,
+) -> std::io::Result<Option<lucidra_media::image::probe::Probe>> {
+    use lucidra_media::image::format::Format;
+    let p = lucidra_media::image::probe::probe(first, path);
+    let more = p
+        .as_ref()
+        .is_some_and(|p| p.size.is_none() && !matches!(p.format, Format::Svg | Format::Jxl))
+        && size > first.len() as u64;
+    if !more {
+        return Ok(p);
+    }
+    let have = first.len() as u64;
+    file.seek(SeekFrom::Start(have))?;
+    file.by_ref()
+        .take(size.min(PROBE_MAX) - have)
+        .read_to_end(first)?;
+    Ok(lucidra_media::image::probe::probe(first, path))
 }
 
 /// An audio file's tags and length. The field mapping is `lucidra_player::tags::read`'s (the
@@ -269,6 +303,50 @@ mod tests {
             facts(&gone, &mut Buffers::default()),
             Err(Skip::Io(_))
         ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Owner 2026-12-12 (64 KiB chunks): a camera JPEG whose EXIF and other segments push the
+    /// frame header past the first chunk still gets its size and date (the probe reads on), and
+    /// its id is the 64 KiB quick id.
+    #[test]
+    fn owner_2026_12_12_an_image_header_past_the_first_chunk_is_still_read() {
+        use lucidra_media::image::testing::{ExifEntry, jpeg_with_exif, solid_jpeg};
+        let dir = std::env::temp_dir().join(format!("lucidra-probe-far-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exif = jpeg_with_exif(
+            &solid_jpeg(40, 30, [5, 6, 7]),
+            &[ExifEntry::Ascii(0x010F, "Cam")],
+            &[ExifEntry::Ascii(0x9003, "2026:12:06 14:30:00")],
+            &[],
+            None,
+            None,
+        );
+        // SOI, APP1 (EXIF), then two 40 KB APP2 segments, then the rest (SOF …)
+        let app1_end = 4 + usize::from(u16::from_be_bytes([exif[4], exif[5]]));
+        let mut bytes = exif[..app1_end].to_vec();
+        for _ in 0..2 {
+            bytes.extend_from_slice(&[0xFF, 0xE2]);
+            bytes.extend_from_slice(&40_002u16.to_be_bytes());
+            bytes.resize(bytes.len() + 40_000, 0x55);
+        }
+        bytes.extend_from_slice(&exif[app1_end..]);
+        assert!(bytes.len() as u64 > CHUNK);
+        let img = dir.join("far.jpg");
+        std::fs::write(&img, &bytes).unwrap();
+        let f = facts(&found(&img, Kind::Image), &mut Buffers::default()).unwrap();
+        assert_eq!(
+            (f.width, f.height),
+            (Some(40), Some(30)),
+            "the header was read"
+        );
+        assert!(f.taken_at.is_some(), "the date was read");
+        let c = CHUNK as usize;
+        let mut h = blake3::Hasher::new();
+        h.update(&(bytes.len() as u64).to_le_bytes());
+        h.update(&bytes); // ≤ 3 chunks: hashed whole
+        assert!(bytes.len() <= 3 * c);
+        assert_eq!(f.id, *h.finalize().as_bytes());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

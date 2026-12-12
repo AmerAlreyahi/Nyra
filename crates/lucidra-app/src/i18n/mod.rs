@@ -74,7 +74,7 @@ strings! {
     sec_audio, wf_bits, wf_khz, wf_gapless, wf_rg_track, wf_rg_album,
     dialog_files, dialog_folder, dialog_filter, hours_minutes, minutes, tracks_one, tracks_many, w_shuffle,
     w_previous, w_play, w_pause, w_next, w_repeat, w_mute, w_favourite, up_next,
-    w_more, w_queue, unknown_artist, unknown_album, nothing_playing, nothing_playing_d, open_music,
+    w_more, w_queue, unknown_artist, recently_played, recent_empty, recent_empty_d, open_music,
     clear_queue, err_audio, err_missing_hint, err_start_hint, err_unplayable, err_unplayable_hint, show_details,
     hide_details, try_again, gapless, gapless_d, replaygain, replaygain_d,
     rg_track, rg_album, default_volume, default_volume_d, skip_interval, skip_interval_d, secs_5, secs_10,
@@ -97,7 +97,7 @@ strings! {
     // the floating player (docs/specs/floating-player.md)
     fp_expand, fp_collapse, fp_info, fp_file, fp_folder, fp_length, fp_format, fp_stop, fp_stopped, fp_resume,
     // right-click menus (docs/specs/context-menus-1.md; the vocabulary of flow 7 §1.2)
-    m_open, m_play, m_pause, m_previous, m_next, m_play_next, m_add_to_queue, m_speed, m_audio, m_subtitles, m_actual_size, m_fit, m_full_screen, m_show_folder, m_open_with, m_open_file, m_now_playing, m_info, m_remove_queue, m_rescan, m_remove_folder, m_add_folder, m_cut, m_copy, m_paste, m_select_all, m_remove_title, m_remove_body, m_remove, m_cancel, m_err_no_launcher, m_err_no_app, m_err_open, m_err_folder, m_dismiss,
+    m_open, m_play, m_pause, m_previous, m_next, m_play_next, m_add_to_queue, m_speed, m_audio, m_subtitles, m_actual_size, m_fit, m_full_screen, m_show_folder, m_open_with, m_open_file, m_now_playing, m_info, m_remove_queue, m_rescan, m_remove_folder, m_add_folder, m_cut, m_copy, m_copy_image, m_paste, m_select_all, m_remove_title, m_remove_body, m_remove, m_cancel, m_err_no_launcher, m_err_no_app, m_err_open, m_err_folder, m_err_copy, m_dismiss,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

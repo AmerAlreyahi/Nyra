@@ -113,8 +113,8 @@ pub struct Stage<'a, M> {
     pub words: Words,
 }
 
-/// The art (or a `track` square with a `disc` glyph), radius `CARD`, a 1 px rim.
-fn art<'a, M: 'a>(handle: Option<image::Handle>, px: f32, corner: f32) -> Element<'a, M> {
+/// The art `px` square (or a `track` square with a `disc` glyph), rounded `corner`s, a 1 px rim.
+pub fn art<'a, M: 'a>(handle: Option<image::Handle>, px: f32, corner: f32) -> Element<'a, M> {
     let px = len(px);
     let face: Element<'a, M> = match handle {
         Some(h) => image(h)

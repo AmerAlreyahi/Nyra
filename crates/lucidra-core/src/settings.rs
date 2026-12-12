@@ -311,6 +311,35 @@ pub struct Player {
     /// × stopped the music: the restored queue does not show the floating player (AC-FP-4).
     #[serde(deserialize_with = "lenient")]
     pub stopped: bool,
+    /// The songs played, newest first, at most [`Player::MAX_RECENT`]: the Music page's
+    /// Recently played until the music library exists (owner 2026-12-12). Kept here, not in the
+    /// catalog: this file is read before the first frame anyway, the list is small (~10 KB at
+    /// most), and it works with the library off; the queue lives here too.
+    #[serde(deserialize_with = "lenient_recent")]
+    pub recent: Vec<Played>,
+}
+
+/// A song played (the Music page's Recently played).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Played {
+    /// The file (UTF-8; see `Player::queue`'s note).
+    pub path: String,
+    /// The title shown (the tag's, else the file's name).
+    #[serde(default)]
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist: Option<String>,
+    /// When it last started playing: seconds since 1970 (UTC).
+    #[serde(default)]
+    pub at: i64,
+    /// The file its cover is read from (the song itself when the picture is embedded, else an
+    /// image beside it) and the key the player caches covers under (one per album).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
+    #[serde(default)]
+    pub embedded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_key: Option<String>,
 }
 
 /// The floating player's bottom corner, in reading order: the end (bottom-right in LTR,
@@ -325,6 +354,17 @@ pub enum Corner {
 
 impl Player {
     pub const MAX_QUEUE: usize = 2000;
+    /// Songs Recently played keeps.
+    pub const MAX_RECENT: usize = 50;
+
+    /// Notes `played` as the newest (a song played before moves to the top; the oldest goes past
+    /// the limit).
+    pub fn played(&mut self, played: Played) {
+        self.recent.retain(|r| r.path != played.path);
+        self.recent.insert(0, played);
+        self.recent.truncate(Self::MAX_RECENT);
+    }
+
     /// A remembered position past this (s) is junk and starts the track at 0.
     pub const MAX_POSITION: f64 = 7.0 * 24.0 * 3600.0;
     pub const SKIPS: [u8; 2] = [5, 10];
@@ -375,6 +415,7 @@ impl Default for Player {
             corner: Corner::End,
             panel: false,
             stopped: false,
+            recent: Vec::new(),
         }
     }
 }
@@ -461,6 +502,20 @@ fn lenient_resume<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Resume>, D::Err
         toml::Value::Array(items) => (items.into_iter())
             .filter_map(|v| Resume::deserialize(v).ok())
             .take(Video::MAX_RESUME)
+            .collect(),
+        _ => Vec::new(),
+    })
+}
+
+/// Recently played: entries that do not read (or have no path) are dropped; at most
+/// [`Player::MAX_RECENT`].
+fn lenient_recent<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Played>, D::Error> {
+    let value = toml::Value::deserialize(d)?;
+    Ok(match value {
+        toml::Value::Array(items) => (items.into_iter())
+            .filter_map(|v| Played::deserialize(v).ok())
+            .filter(|p| !p.path.is_empty())
+            .take(Player::MAX_RECENT)
             .collect(),
         _ => Vec::new(),
     })
@@ -690,6 +745,55 @@ mod tests {
         assert!(s.player.hwdec);
         assert_eq!(s.video.resume_at("/a.mkv"), Some(12.5));
         assert_eq!(s.video.resume.len(), 1);
+    }
+
+    /// Owner 2026-12-12 (Music page = Recently played): the list keeps the newest first, moves a
+    /// song played again to the top, is capped, round-trips, and drops junk entries.
+    #[test]
+    fn owner_2026_12_12_recently_played_round_trips_newest_first_and_capped() {
+        let mut p = Player::default();
+        let song = |i: usize| Played {
+            path: format!("/m/{i}.flac"),
+            title: format!("Song {i}"),
+            artist: i.is_multiple_of(2).then(|| "Artist".to_string()),
+            at: 1_000 + i as i64,
+            cover: i.is_multiple_of(3).then(|| format!("/m/{i}.flac")),
+            embedded: i.is_multiple_of(3),
+            cover_key: i.is_multiple_of(3).then(|| format!("/m\u{0}Album {i}")),
+        };
+        for i in 0..Player::MAX_RECENT + 5 {
+            p.played(song(i));
+        }
+        assert_eq!(p.recent.len(), Player::MAX_RECENT);
+        assert_eq!(p.recent[0].path, "/m/54.flac", "newest first");
+        assert!(
+            p.recent.iter().all(|r| r.path != "/m/0.flac"),
+            "the oldest went"
+        );
+        p.played(song(30));
+        assert_eq!(p.recent[0].path, "/m/30.flac", "played again: on top");
+        assert_eq!(p.recent.len(), Player::MAX_RECENT, "not twice");
+        let dir = temp("recent");
+        let path = dir.join("settings.toml");
+        let s = Settings {
+            player: p.clone(),
+            ..Settings::default()
+        };
+        save(&path, &s).unwrap();
+        assert_eq!(load(&path).0.player.recent, p.recent);
+        std::fs::write(
+            &path,
+            "[player]\nrecent = [{ path = \"/a.flac\", title = \"A\", at = 5 }, 7, { title = \"no path\" }, { path = \"\" }]\n",
+        )
+        .unwrap();
+        let (s, _) = load(&path);
+        assert_eq!(s.player.recent.len(), 1);
+        assert_eq!(
+            (s.player.recent[0].title.as_str(), s.player.recent[0].at),
+            ("A", 5)
+        );
+        std::fs::write(&path, "[player]\nrecent = \"junk\"\n").unwrap();
+        assert!(load(&path).0.player.recent.is_empty());
     }
 
     #[test]

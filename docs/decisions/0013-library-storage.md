@@ -1,8 +1,8 @@
 # 0013 — Library storage: catalog, identity, walker, thumbnail cache, threads
 
 - Status: **proposed** (builder, 2026-12-07), for the library's first slice
-  (`docs/specs/library-1.md`). Needs the owner on §7 (RUSTSEC-2026-0459 vs the MSRV) and §3 (the
-  quick id's read cost on big files).
+  (`docs/specs/library-1.md`). Needs the owner on §7 (RUSTSEC-2026-0459 vs the MSRV). §3 decided
+  by the owner on 2026-12-12 (64 KiB chunks, migration 3 re-keys old catalogs).
 - Builds on: PLAN.md §2 budgets, §4.2 threads, §6 data model and caches, §8 Phase 3; ADR 0011
   (decode pool, tickets, preview first); spike C (`spikes/grid/RESULTS.md`).
 
@@ -39,15 +39,26 @@ departs from the plan.
    Unix raw bytes, Windows UTF-16 LE units. A lossy string would make non-UTF-8 names (Linux) and
    unpaired surrogates (Windows) unopenable. A catalog is per machine, so the encoding never
    travels; sync (Phase 7) maps paths per device anyway.
-3. **Identity: `quick_id = blake3(size_le64 ‖ first 1 MiB ‖ middle 1 MiB ‖ last 1 MiB)`**, ≤ 3 MiB
-   hashed whole, as PLAN §6.1. The first MiB is the read the probe needs (EXIF, header), so small
-   files cost one read. **Owner question:** a 6 MB camera JPEG costs 3 MiB of reads (50 % of the
-   file); on a cold SATA SSD (~500 MB/s) that caps the indexer near 170 files/s for such photos,
-   below PLAN §2's 2,000 files/s. Options: (a) keep PLAN's 1 MiB chunks (this PR; the budget holds
-   for small files and warm caches, measured in docs/perf.md); (b) 64 KiB chunks (≈ 16× less read;
-   collisions only matter until `full_hash`, which PLAN already plans); (c) hash only the first MiB
-   at scan time and the rest in the background. Recommended: (b) — the quick id is a provisional
-   key by design.
+3. **Identity: `quick_id = blake3(size_le64 ‖ first 64 KiB ‖ middle 64 KiB ‖ last 64 KiB)`**, ≤
+   192 KiB hashed whole. **Owner decision 2026-12-12: 64 KiB chunks** (option (b) below; PLAN
+   §6.1 said 1 MiB). The first chunk is the read the probe needs, so a small file costs one read;
+   an image whose frame header is past the first chunk (a camera JPEG's EXIF segment may be 64
+   KiB on its own) reads on to 1 MiB for the probe only (`probe::PROBE_MAX`; the id still hashes
+   the first 64 KiB). A 6 MB camera JPEG now costs 192 KiB of reads instead of 3 MiB (≈ 16×
+   less; a cold SATA SSD at ~500 MB/s: ~2,700 files/s for such photos instead of ~170).
+   Collisions only matter until `full_hash` (PLAN §6.1 stage 2), which splits them.
+   *Re-keying catalogs made with 1 MiB chunks (migration 3):* an id needs the file's bytes, so SQL
+   cannot compute it; the migration adds `asset_paths.rekey` and sets it on every path, and the
+   indexer treats a `rekey` path as changed even when its size and time are not: the next scan of
+   its root probes and hashes the file again, upserts the path (same root and name, `rekey`
+   cleared) onto the new id, inserts the new asset and drops the old one once no path keeps it —
+   every change in `change_log` as for any scan, plus one `catalog / quick_id / rekey` row for
+   the migration itself. A root that is offline keeps its old ids until it is back. Cost: one
+   first-index pass over the library (measured in docs/perf.md). Thumbnails are keyed by id, so
+   re-keyed items make their thumbnails again when shown; the old files are trimmed by the
+   cache's LRU (ponytail in the PR: rename them instead if the owner's libraries are large).
+   Options the owner had: (a) keep PLAN's 1 MiB chunks; **(b) 64 KiB chunks (chosen)**; (c) hash
+   only the first MiB at scan time and the rest in the background.
 4. **Walker: our own, std only.** N threads (2–8, the machine's cores) share a stack of folders
    behind a mutex and a condvar; each lists a folder, pushes subfolders and handles its media files
    on the same thread (stat, incremental lookup on its own read-only connection, probe, hash), so

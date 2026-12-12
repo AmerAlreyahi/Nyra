@@ -354,6 +354,23 @@ fn ac_lib_1_settings_library() {
     });
 }
 
+/// Owner 2026-12-12: Settings › Library's Remove asks first, naming the folder, over the
+/// Settings dialog (the menu row's confirm).
+#[test]
+fn owner_2026_12_12_settings_remove_confirm() {
+    check("settings-remove-confirm", |s| {
+        with_library(s);
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::SettingsPage(SettingsPage::Library));
+        let id = s.library.catalog.as_ref().unwrap().roots[0].id;
+        let _ = s.update(Message::AskRemoveFolder(id));
+        assert_eq!(
+            s.modal,
+            Modal::RemoveFolder(id, Some(SettingsPage::Library))
+        );
+    });
+}
+
 #[test]
 fn ac_lib_13_the_empty_state_waits_for_the_catalog() {
     // the library off (`--no-settings`): the empty state at once
@@ -776,10 +793,20 @@ fn ac_ctx_1_library_places_show_their_rows_in_the_group_order() {
     with_library(&mut s);
     let photo = tile(&s, "IMG_2041.HEIC");
     open_menu(&mut s, photo, Point::new(10.0, 10.0));
-    assert_eq!(actions(&s), [Open, ShowInFolder, OpenWith]);
+    assert_eq!(actions(&s), [Open, Copy, ShowInFolder, OpenWith]);
+    let m = s.ctx.as_ref().unwrap();
+    assert_eq!(
+        m.breaks(),
+        [false, true, true, false],
+        "Copy is a group of its own"
+    );
     let video = tile(&s, "PXL_20261122_0614.mp4");
     open_menu(&mut s, video, Point::new(10.0, 10.0));
-    assert_eq!(actions(&s), [Play, ShowInFolder, OpenWith], "a video plays");
+    assert_eq!(
+        actions(&s),
+        [Play, Copy, ShowInFolder, OpenWith],
+        "a video plays"
+    );
     let root = root_dir(&s, 0);
     open_folder(&mut s, root, Point::new(10.0, 10.0));
     assert_eq!(actions(&s), [Open, Rescan, ShowInFolder, RemoveFolder]);
@@ -826,12 +853,50 @@ fn ac_ctx_1_an_offline_tile_dims_show_in_folder_and_open_with() {
     };
     open_menu(&mut s, place, Point::new(10.0, 10.0));
     assert!(!enabled(&s, Action::ShowInFolder) && !enabled(&s, Action::OpenWith));
+    assert!(
+        !enabled(&s, Action::Copy),
+        "flow 7 §3.4: an offline tile dims Copy"
+    );
     assert!(enabled(&s, Action::Open) || enabled(&s, Action::Play));
     // an offline root: Rescan and Show in folder dimmed, Remove still there
     let root = root_dir(&s, 1);
     open_folder(&mut s, root, Point::new(10.0, 10.0));
     assert!(!enabled(&s, Action::Rescan) && !enabled(&s, Action::ShowInFolder));
     assert!(enabled(&s, Action::RemoveFolder));
+}
+
+/// Owner 2026-12-12 (Copy): a tile's Copy row is the vocabulary's (Copy, Ctrl+C, the copy
+/// icon, its own group); picking it closes the menu and changes nothing on screen (the file goes
+/// to the clipboard on a worker); a clipboard that took nothing is said in words.
+#[test]
+fn owner_2026_12_12_a_tiles_copy_row_copies_its_file_off_the_ui_thread() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    with_library(&mut s);
+    let v = ctx::vocab(Action::Copy, lucidra_app::i18n::s());
+    assert_eq!(
+        (v.label, v.icon, v.group),
+        ("Copy", lucidra_kit::icon::Icon::Copy, ctx::Group::Copy)
+    );
+    assert!(v.key == Some("Ctrl+C") || v.key == Some("Cmd+C"));
+    let photo = tile(&s, "IMG_2041.HEIC");
+    open_menu(&mut s, photo, Point::new(10.0, 10.0));
+    let at = actions(&s).iter().position(|a| *a == Action::Copy).unwrap();
+    let route = s.route();
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(at)));
+    assert!(s.ctx.is_none(), "the menu closed");
+    assert!(!s.viewer.shown && s.route() == route, "nothing opened");
+    let _ = s.update(Message::Ctx(ctx::Msg::Copied(Err(
+        lucidra_platform::clipboard::Failed,
+    ))));
+    assert_eq!(
+        s.ctx_failed.map(|f| f.words(lucidra_app::i18n::s())),
+        Some("Nothing could be copied to the clipboard.")
+    );
+    let _ = s.update(Message::Ctx(ctx::Msg::DismissFailure));
+    let _ = s.update(Message::Ctx(ctx::Msg::Copied(Ok(
+        lucidra_platform::clipboard::Copied::Files,
+    ))));
+    assert!(s.ctx_failed.is_none(), "a copy that worked says nothing");
 }
 
 /// AC-CTX-3: a right-click acts on that one item and changes no mode: nothing opens, the page
@@ -874,7 +939,7 @@ fn ac_ctx_3_remove_folder_from_library_asks_first() {
     let _ = s.update(Message::Ctx(ctx::Msg::Pick(at)));
     let cat = s.library.catalog.clone().unwrap();
     let id = cat.roots[cat.dirs[root as usize].root as usize].id;
-    assert_eq!(s.modal, Modal::RemoveFolder(id));
+    assert_eq!(s.modal, Modal::RemoveFolder(id, None));
     let _ = s.update(Message::CloseModal);
     assert_eq!(s.modal, Modal::None);
     assert_eq!(
@@ -1095,10 +1160,17 @@ fn review_ctx_a_launch_result_leaves_a_later_menu_and_says_a_failure() {
     for lang in lucidra_app::i18n::LANGUAGES.iter() {
         for why in [Failure::NoLauncher, Failure::NoApp, Failure::Failed] {
             for open in [true, false] {
-                let words = ctx::Failed { open, why }.words(lang.strings);
+                let words = ctx::Failed {
+                    open,
+                    why,
+                    copy: false,
+                }
+                .words(lang.strings);
                 assert!(!words.is_empty() && !words.contains("{}"));
             }
         }
+        let words = ctx::Failed::copy().words(lang.strings);
+        assert!(!words.is_empty() && !words.contains("{}"));
     }
     assert_eq!(
         failed.words(lucidra_app::i18n::LANGUAGES[0].strings),
@@ -1124,6 +1196,7 @@ fn review_ctx_remove_confirm_names_the_folder() {
         s.ctx_failed = Some(ctx::Failed {
             open: true,
             why: lucidra_platform::reveal::Failure::NoApp,
+            copy: false,
         });
     });
 }

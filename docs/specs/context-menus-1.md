@@ -20,9 +20,9 @@ Every row has the shared vocabulary's label, key and icon (flow §1.2). Groups i
 | Place | Rows today | Face |
 |---|---|---|
 | Video stage (expanded Player) | Pause / Play · ─ · Speed ▸ · Audio ▸ (only with audio tracks) · Subtitles ▸ · Full screen ✓ · ─ · Open file… | Player chrome glass (dark in both themes) |
-| Viewer photo | Actual size (dimmed at 100 %, fitted or set) · Fit to window (dimmed when fitted) · Full screen ✓ · ─ · Show in folder · Open with… · ─ · Info ✓ | chrome glass, theme face |
+| Viewer photo | Actual size (dimmed at 100 %, fitted or set) · Fit to window (dimmed when fitted) · Full screen ✓ · ─ · Copy image (Ctrl+C; dimmed until a picture is decoded) · ─ · Show in folder · Open with… · ─ · Info ✓ | chrome glass, theme face |
 | Viewer error card | Show in folder (none for a missing file) | chrome glass |
-| Grid tile (Timeline, folder grid) | Open (video / audio: Play) · ─ · Show in folder · Open with… (both dimmed on an offline root) | flat card |
+| Grid tile (Timeline, folder grid) | Open (video / audio: Play) · ─ · Copy (Ctrl+C) · ─ · Show in folder · Open with… (the three dimmed on an offline root) | flat card |
 | Folder row (Folders tree) | Open · ─ · Show in folder | flat card |
 | Root (its heading or its own row) | Open · ─ · Rescan · ─ · Show in folder · ─ · Remove folder from library… (asks first, naming the folder's path; Rescan and Show in folder dimmed when offline) | flat card |
 | Queue row | Play · Play next · ─ · Remove from queue | flat card |
@@ -83,6 +83,7 @@ Budgets: PLAN.md §2 (next frame ≤ 16 ms, idle CPU ~0 %), no UI-thread blockin
 | AC-CTX-5 | `kit::context_menu::tests::ac_ctx_5_a_menu_opens_from_the_pointer_toward_the_inside`, `…at_the_edges_it_flips_and_never_squashes`, `…a_submenu_opens_on_the_end_side_and_flips`, `…menu_keys_mirror_in_rtl_and_esc_is_the_hosts`; `app::context::tests::ac_ctx_5_type_to_select_resets_after_600_ms`; `tests/library.rs`: `ac_ctx_5_keys_move_select_and_close`; `tests/video.rs`: `ac_ctx_5_video_stage_keys` |
 | AC-CTX-6 | `tests/library.rs`: `ac_ctx_6_opening_reads_nothing_and_fits_a_frame` |
 | AC-CTX-3 (review) | `kit::context_menu::tests::ac_ctx_3_a_right_click_outside_the_menu_replaces_it`, `…ac_ctx_3_the_wheel_stays_off_the_page_while_a_menu_is_open` (widget level); `tests/library.rs::review_ctx_menus_find_their_item_and_folder_again_after_a_reload`; `tests/video.rs::review_ctx_video_rows_follow_playback`; `tests/viewer.rs::review_ctx_viewer_rows_follow_the_zoom`, `review_ctx_actual_size_dims_when_the_fitted_photo_is_at_100`; golden `library-ctx-remove-confirm` |
+| AC-CTX-8…10 | see "Copy and Copy image" |
 | AC-CTX-7 | `lucidra-platform::reveal::tests::open_default_passes_one_argument_that_is_never_an_option`, `…exit_codes_become_failures`; `tests/library.rs::review_ctx_a_launch_result_leaves_a_later_menu_and_says_a_failure`; Windows checked by `clippy --target x86_64-pc-windows-msvc` and the manual test (`a,b.png`) |
 
 ## Numbers (2026-12-07, this container, CPU only)
@@ -97,9 +98,11 @@ it is the toolbars' per-pixel glass cost over the menu's area only (ADR 0008).
 1. Selection mode and the selection's menu, "Move N items to Trash" (`SEL`).
 2. Move to Trash, Restore, Delete permanently…, Empty Trash… (`TRASH`): no OS-trash path with a
    safe Undo on every OS yet (the `trash` crate restores on Windows and Linux only; the flow asks
-   an 8 s Undo toast); owner question 2.
-3. Copy (file) and Copy image (`CLIP`): iced's clipboard is text only; files and pictures need a
-   new dependency (owner question 1).
+   an 8 s Undo toast). **Owner 2026-12-12: stays hidden** until Lucidra has its own trash with
+   Undo.
+3. ~~Copy (file) and Copy image (`CLIP`)~~ **shipped 2026-12-12** (owner: add `arboard`), see
+   "Copy and Copy image" below. Still out: Copy on a selection (`SEL`), a focused tile's Ctrl+C
+   (its menu row copies; ponytail on `Message::CopyKey`).
 4. Add tags…, Rate ▸, Rename…, Add to playlist ▸, Go to artist, Info on library items
    (`TAG`, `RATE`, `RENAME`, `PLAYLIST`, `MUSICLIB`, `INFO-LIB`).
 5. Chapters ▸, Video ▸, Screenshot, Previous / Next for films (`CHAPTERS`, `VTRANSFORM`, `SHOT`,
@@ -138,13 +141,63 @@ it is the toolbars' per-pixel glass cost over the menu's area only (ADR 0008).
    hidden on library items until `INFO-LIB`.
 10. **The Player's own buttons** (subtitles, audio, speed) do not yet open their menu on a
     right-click (flow §3.2); next PR.
-11. **Remove folder from library…** confirms in a small dialog; the Settings › Library "Remove"
-    button still removes at once, as before (unchanged in this PR; the owner may want it to ask
-    too).
+11. **Remove folder from library…** confirms in a small dialog. The Settings › Library "Remove"
+    button **asks first too** (owner 2026-12-12): the same confirm, naming the folder, over the
+    Settings dialog; Cancel / Esc / × go back to Settings › Library, Remove removes and goes back
+    there (`view::settings::tests::owner_2026_12_12_settings_library_remove_asks_first`, golden
+    `library-settings-remove-confirm-*`).
+
+## Copy and Copy image (owner 2026-12-12)
+
+- **AC-CTX-8 Copy (file).** Given a grid tile's menu, when Copy is picked, then its file goes to
+  the OS clipboard **as a file** where the platform has a file list (Windows `CF_HDROP`, macOS
+  file URLs, Linux `text/uri-list` on X11 / XWayland), else its path as text (ponytail in
+  `lucidra-platform::clipboard`: Wayland without XWayland); nothing changes on screen; an offline
+  tile's Copy is dimmed (flow §3.4).
+- **AC-CTX-9 Copy image.** Given the Viewer's photo, when Copy image is picked or Ctrl+C (⌘C) is
+  pressed with no text field focused, then the picture on screen (its decoded RGBA level, shared
+  with the texture — no copy on the UI thread) goes to the clipboard as an image. Ponytail
+  (`viewer::picture`): the level drawn (screen-sized unless zoomed in to the full level), without
+  the view's quarter turns.
+- **AC-CTX-10 Off the UI thread, said when it fails.** The clipboard is only touched on its own
+  thread (`lucidra-clipboard`, made on the first copy, asleep on its channel afterwards: idle CPU
+  0; it stays so X11 can serve the copied data); the UI waits for nothing. A clipboard that took
+  nothing is said at the window's bottom with Dismiss ("Nothing could be copied to the clipboard.",
+  EN + AR); a copy that worked says nothing.
+
+Tests: `lucidra-platform::clipboard::tests::owner_2026_12_12_files_go_as_files_else_as_their_paths`,
+`…a_picture_goes_whole_and_a_bad_one_is_refused`; app `tests/library.rs::owner_2026_12_12_a_tiles_copy_row_copies_its_file_off_the_ui_thread`,
+`ac_ctx_1_library_places_show_their_rows_in_the_group_order`,
+`ac_ctx_1_an_offline_tile_dims_show_in_folder_and_open_with` (Copy dimmed), golden
+`library-ctx-tile-*`; `tests/viewer.rs::owner_2026_12_12_copy_image_takes_the_picture_on_screen`,
+`ac_ctx_1_viewer_rows`, golden `viewer-ctx-photo-*`; `app::tests::the_shell_keys_map_to_their_messages`
+(Ctrl+C → `CopyKey`, not while a text field has the focus).
+
+**Manual test (owner, a real desktop; the container has no display):**
+1. Timeline → right-click a photo → **Copy**. In Explorer / Finder / Files (Nautilus, Dolphin):
+   Paste into a folder — the file is copied there (the original untouched). In a text editor:
+   Paste gives nothing or the path (platform-dependent), never an error.
+2. Right-click a tile on an unplugged drive: Copy is dimmed.
+3. Open a photo in the Viewer → right-click → **Copy image**; paste into Paint / Preview (New from
+   Clipboard) / GIMP (Paste as new image): the picture appears (screen-sized unless zoomed in).
+4. In the Viewer press **Ctrl+C** (⌘C): the same. With the cursor in the search field, Ctrl+C
+   copies the field's text instead.
+5. Linux X11: copy, then quit Lucidra, then paste: a clipboard manager keeps it, or nothing pastes
+   (X11 serves data from the copying program) — not an error.
 
 ## Dependencies
 
-None added. "Open with…" and "Show in folder" use the OS itself
+`arboard` **3.7.0** (in `lucidra-platform`, `default-features = false`, `features =
+["image-data"]`): the OS clipboard for files (`Set::file_list`) and pictures (`set_image`);
+iced's clipboard is text only. **MIT OR Apache-2.0.** New crates in the lock file: **1**
+(arboard; its platform crates — x11rb, clipboard-win, objc2-app-kit / -foundation / -core-graphics,
+`image` 0.25, windows-sys 0.61, parking_lot, percent-encoding — are already in the tree through
+iced's window_clipboard and lucidra-media). Binary (`cargo build --release --locked -p
+lucidra-app --bin lucidra`, Linux x86-64, stripped, thin LTO): **27,931,288 → 28,151,704 B
+(+220,416 B, +0.79 %)**, under the +2 MB flag. Not used: `wayland-data-control` (would add
+wl-clipboard-rs and the Wayland client crates).
+
+Before 2026-12-12: none added. "Open with…" and "Show in folder" use the OS itself
 (`lucidra-platform::reveal`): Windows `ShellExecuteW` and `SHOpenFolderAndSelectItems` through
 the `windows-sys` 0.52 already in the tree (features `Win32_UI_Shell` and `Win32_System_Com`
 added; three shell32 functions declared in `reveal.rs` because 0.52 gates them behind a feature

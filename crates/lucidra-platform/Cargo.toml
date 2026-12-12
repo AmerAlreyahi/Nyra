@@ -8,6 +8,13 @@ publish = false
 
 [dependencies]
 lucidra-core = { path = "../lucidra-core" }
+# The OS clipboard for files and pictures (`clipboard.rs`; owner 2026-12-12): Copy (a library
+# tile's file as a file: Windows CF_HDROP, macOS file URLs, X11 text/uri-list) and Copy image (the
+# Viewer's picture). iced's clipboard is text only. MIT OR Apache-2.0. No default features; only
+# `image-data` (set_image). Its platform crates are already in the tree through iced's
+# window_clipboard (x11rb, clipboard-win, objc2-app-kit) and `image` 0.25 through lucidra-media;
+# new: arboard itself (+ percent-encoding on Linux). Size: docs/specs/context-menus-1.md.
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 
 # Win32 (console attach, monitor work areas, the snap-layout hit test, the video's sleep hold): the
 # windows-sys winit already builds (0.52, the same features plus `Win32_System_Console` and

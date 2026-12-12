@@ -194,6 +194,118 @@ fn ac_lib_5_rescan_is_incremental_changes_and_deletions_show() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// Owner 2026-12-12: quick ids moved to 64 KiB chunks. A catalog made with 1 MiB chunks
+/// (schema 2) is re-keyed by its next scan: the path is kept, the asset gets the new id, the old
+/// asset is dropped, and each change is in the log.
+#[test]
+fn owner_2026_12_12_an_old_catalog_is_re_keyed_to_64_kib_ids_by_the_next_scan() {
+    let base = temp("rekey");
+    let pics = base.join("p");
+    std::fs::create_dir_all(&pics).unwrap();
+    // 300 KB: past three 64 KiB chunks (the ids differ), under 3 MiB (the old id hashed it whole)
+    let mut bytes = solid_jpeg(8, 6, [1, 2, 3]);
+    bytes.resize(300_000, 7);
+    std::fs::write(pics.join("IMG_1.jpg"), &bytes).unwrap();
+    let data = base.join("data");
+    let mut h = Harness::start(&data, true);
+    h.lib.send(Cmd::AddRoot(pics.clone()));
+    h.settle(1);
+    let new_id = h.catalog.as_ref().unwrap().items[0].id;
+    drop(h);
+    let old_id = {
+        let mut k = blake3::Hasher::new();
+        k.update(&(bytes.len() as u64).to_le_bytes());
+        k.update(&bytes);
+        *k.finalize().as_bytes()
+    };
+    assert_ne!(old_id, new_id);
+    let hex = lucidra_library::ident::hex;
+    // the catalog as the first slice left it: schema 2, the 1 MiB id, no `rekey` column
+    {
+        let c = rusqlite_conn(&data);
+        c.execute_batch(&format!(
+            "PRAGMA foreign_keys = OFF;
+             UPDATE assets SET id = '{old}';
+             UPDATE asset_paths SET asset_id = '{old}';
+             ALTER TABLE asset_paths DROP COLUMN rekey;
+             DELETE FROM change_log;
+             PRAGMA user_version = 2;",
+            old = hex(&old_id)
+        ))
+        .unwrap();
+    }
+    let (root_before, mtime_before): (i64, i64) = rusqlite_conn(&data)
+        .query_row("SELECT root_id, mtime FROM asset_paths", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    // the next start (its rescan) re-keys
+    let mut h = Harness::start(&data, true);
+    h.until("re-keyed", |h| {
+        h.idle
+            && h.catalog
+                .as_ref()
+                .is_some_and(|c| c.items.len() == 1 && c.items[0].id == new_id)
+    });
+    drop(h);
+    let c = rusqlite_conn(&data);
+    let v: u32 = c
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(v as usize, db::MIGRATIONS.len());
+    let assets: Vec<String> = c
+        .prepare("SELECT id FROM assets")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        assets,
+        vec![hex(&new_id)],
+        "the old asset is gone, the new one there"
+    );
+    let path: (String, i64, i64, i64) = c
+        .query_row(
+            "SELECT asset_id, root_id, mtime, rekey FROM asset_paths",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        path,
+        (hex(&new_id), root_before, mtime_before, 0),
+        "the path is kept"
+    );
+    let log: Vec<(String, String, String)> = c
+        .prepare("SELECT entity, entity_id, op FROM change_log ORDER BY seq")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let has = |e: &str, id: &str, op: &str| {
+        log.iter()
+            .any(|l| (l.0.as_str(), l.1.as_str(), l.2.as_str()) == (e, id, op))
+    };
+    assert!(has("catalog", "quick_id", "rekey"), "{log:?}");
+    assert!(has("asset", &hex(&new_id), "insert"), "{log:?}");
+    assert!(has("asset_path", &hex(&new_id), "upsert"), "{log:?}");
+    assert!(has("asset", &hex(&old_id), "delete"), "{log:?}");
+    assert!(db::integrity_ok(&c).unwrap());
+    // and the next rescan finds it unchanged again (no re-key twice)
+    let before = log.len();
+    drop(c);
+    let mut h = Harness::start(&data, true);
+    h.until("rescan", |h| h.idle && h.items() == 1);
+    drop(h);
+    let after: i64 = rusqlite_conn(&data)
+        .query_row("SELECT count(*) FROM change_log", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(after as usize, before + 1, "only the root's scan time");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn ac_lib_8_an_offline_root_keeps_its_entries() {
     let base = temp("offline");

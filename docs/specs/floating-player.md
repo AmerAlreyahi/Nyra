@@ -103,10 +103,10 @@ empty states) keep the widget's room below them.
    The board's "time · chapter" line is the scrubber's own times (chapters: Player out of scope).
 8. A film's card byline reads "Media" (no resolution yet: `Videos · 2160p` needs the library's
    video facts in the Player).
-9. The Music page keeps today's Now playing (owner question 2 below); the pill hides there so only
-   one transport is on screen, and a song expands to the full-window view. A film's card shows
-   there too; playing the queue from Now playing hands the film over (its place saved).
-10. A restored queue that × did not stop shows the pill paused at start (owner question 1).
+9. ~~The Music page keeps today's Now playing; the pill hides there.~~ **Owner 2026-12-12: the
+   Music page is Recently played** until the music library exists (`docs/specs/music-recent.md`):
+   it has no transport, so the pill (or a film's card) shows there as on every page.
+10. A restored queue that × did not stop shows the pill paused at start (**owner 2026-12-12: keep**; `app::tests::owner_2026_12_12_a_restored_unstopped_queue_shows_the_paused_pill_at_start`).
 11. The film's card shows at most 24 pictures a second (`video::CARD_FPS`), and a minimised
     window one: every picture costs a redraw of the whole window (review: film card cost).
 12. Music positions are asked of the engine while a song plays, focused or not (one message a
@@ -140,6 +140,7 @@ merge of the visual polish; goldens regenerated on the merged tree and looked at
 the film card, idle CPU with the pill, media keys); the OS media session (out of scope 1).
 
 **Open questions for the owner:**
-1. A restored (not stopped) queue shows the pill paused at start: keep, or nothing until play?
-2. The Music page after Now playing moved to the full-window view: keep today's page until the
-   music library, or a placeholder?
+1. ~~A restored (not stopped) queue shows the pill paused at start: keep, or nothing until play?~~
+   **Decided 2026-12-12: keep** (shows the paused pill).
+2. ~~The Music page after Now playing moved to the full-window view: keep today's page until the
+   music library, or a placeholder?~~ **Decided 2026-12-12: Recently played** (`music-recent.md`).

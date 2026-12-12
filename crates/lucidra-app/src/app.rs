@@ -87,8 +87,10 @@ pub enum Modal {
     None,
     Settings(SettingsPage),
     Shortcuts,
-    /// "Remove folder from library…" asks first (the root's id; its files stay on disk).
-    RemoveFolder(i64),
+    /// "Remove folder from library…" asks first (the root's id; its files stay on disk), and
+    /// the Settings page it was asked from (Settings › Library's Remove: the dialog comes back
+    /// when it closes; owner 2026-12-12).
+    RemoveFolder(i64, Option<SettingsPage>),
 }
 
 #[derive(Debug, Clone)]
@@ -182,6 +184,16 @@ pub enum Message {
     Ctx(context::Msg),
     /// The confirm of "Remove folder from library…" said Remove.
     RemoveFolderConfirmed(i64),
+    /// Settings › Library's Remove on a root: it asks first, as the menu row does (owner
+    /// 2026-12-12).
+    AskRemoveFolder(i64),
+    /// Ctrl+C (⌘C) with no text field focused: the Viewer's picture to the clipboard.
+    // ponytail: a focused library tile's Ctrl+C (its file) needs the kit's focused-area key
+    // (as Shift+F10 has); its menu row copies meanwhile.
+    CopyKey,
+    /// A row of the Music page's Recently played was clicked: that song plays (one media at a
+    /// time: a film closes, its place saved; owner 2026-12-12).
+    PlayRecent(usize),
 }
 
 /// Start-up options from the command line.
@@ -616,16 +628,12 @@ impl State {
         }
         self.apply();
         self.want_thumbs();
-        // the waveform, only while the Music page's Now playing is on screen (lazily, current +
-        // next track)
-        if self.route() == Route::Music
-            && self.modal == Modal::None
-            && self.current_item() == Some(Item::Song)
-            && !self.expanded()
-            && !self.viewer.shown
-        {
-            let waves = self.player.ask_waves().map(Message::Player);
-            return Task::batch([task, waves]);
+        // Recently played's covers, only while the Music page is on screen (owner 2026-12-12)
+        if self.route() == Route::Music && !self.expanded() && !self.viewer.shown {
+            let covers = (self.player)
+                .ask_recent_art(&self.settings.player.recent)
+                .map(Message::Player);
+            return Task::batch([task, covers]);
         }
         task
     }
@@ -656,10 +664,9 @@ impl State {
     /// the library on screen (not under the Viewer).
     pub fn float_shown(&self) -> Option<Item> {
         let item = self.current_item()?;
-        // (the Music page is still Now playing with its own transport until the music library
-        // replaces it: one transport on screen, the pill hides there; owner question open)
-        let song_page = item == Item::Song && self.route() == Route::Music;
-        (!self.expanded() && !self.viewer.shown && !song_page).then_some(item)
+        // (the Music page is Recently played, owner 2026-12-12: no transport of its own, so the
+        // pill shows there as on every page)
+        (!self.expanded() && !self.viewer.shown).then_some(item)
     }
 
     /// The bottom padding scrolling pages keep clear for the floating player (AC-FP-6): its
@@ -1098,6 +1105,25 @@ impl State {
                 let task = self.close_modal();
                 return Task::batch([task, self.library_msg(library::Msg::Remove(id))]);
             }
+            Message::CopyKey => {
+                if self.viewer.shown && !self.video.covers() && self.modal == Modal::None {
+                    return self.copy_image();
+                }
+            }
+            Message::PlayRecent(i) => {
+                // (the file is looked for off the UI thread; one that is gone is not queued)
+                if let Some(r) = self.settings.player.recent.get(i) {
+                    let path = std::path::PathBuf::from(&r.path);
+                    return self.open_paths(vec![path], true, false);
+                }
+            }
+            Message::AskRemoveFolder(id) => {
+                let back = match self.modal {
+                    Modal::Settings(page) => Some(page),
+                    _ => None,
+                };
+                self.modal = Modal::RemoveFolder(id, back);
+            }
             Message::Go(to) => self.go(to),
             // the expanded player's Back collapses it to the floating player (AC-FP-9)
             Message::Back if self.expanded() && self.modal == Modal::None => {
@@ -1203,7 +1229,7 @@ impl State {
                     return self.remember_focus();
                 }
                 Modal::Settings(_) => self.modal = Modal::Shortcuts,
-                Modal::RemoveFolder(_) => {}
+                Modal::RemoveFolder(..) => {}
             },
             Message::CloseModal => return self.close_modal(),
             // Esc (AC-FP-9): the Player's own order (a menu, the resume card, full screen), then
@@ -1713,8 +1739,14 @@ impl State {
                 }
             }
             context::Msg::Launched(open, Err(why)) => {
-                self.ctx_failed = Some(context::Failed { open, why });
+                self.ctx_failed = Some(context::Failed {
+                    open,
+                    why,
+                    copy: false,
+                });
             }
+            context::Msg::Copied(Err(_)) => self.ctx_failed = Some(context::Failed::copy()),
+            context::Msg::Copied(Ok(_)) => {}
             context::Msg::Launched(_, Ok(())) | context::Msg::Nothing => {}
             context::Msg::DismissFailure => self.ctx_failed = None,
         }
@@ -1761,9 +1793,24 @@ impl State {
                 file(self.viewer.current().cloned(), false)
             }
             (Place::ViewerImage, Action::OpenWith) => file(self.viewer.current().cloned(), true),
+            (Place::ViewerImage, Action::CopyImage) => self.copy_image(),
             // a library tile
             (Place::Tile { item, id, from }, Action::Open | Action::Play) => {
                 self.library_msg(library::Msg::Open(item, id, from))
+            }
+            (Place::Tile { item, id, .. }, Action::Copy) => {
+                // ponytail: one tile (no selection yet); Copy acts on the selection with SEL
+                let path = self.library.catalog.as_ref().and_then(|c| {
+                    let i = match c.items.get(item as usize) {
+                        Some(it) if it.id == id => item,
+                        _ => c.items.iter().position(|it| it.id == id)? as u32,
+                    };
+                    c.path(i)
+                });
+                match path {
+                    Some(p) => copy(lucidra_platform::clipboard::Content::Files(vec![p])),
+                    None => Task::none(),
+                }
             }
             (Place::Tile { item, id, .. }, Action::ShowInFolder | Action::OpenWith) => {
                 // (the item found again by its id: a catalog may have come in between)
@@ -1793,7 +1840,7 @@ impl State {
                 match (root, action) {
                     (Some(id), Action::Rescan) => self.library_msg(library::Msg::Rescan(id)),
                     (Some(id), _) => {
-                        self.modal = Modal::RemoveFolder(id);
+                        self.modal = Modal::RemoveFolder(id, None);
                         Task::none()
                     }
                     (None, _) => Task::none(),
@@ -1825,6 +1872,20 @@ impl State {
             // a text field: its value and its setter
             (Place::Text(field, sel), _) => self.ctx_text(field, sel, action),
             _ => Task::none(),
+        }
+    }
+
+    /// Copy image (the Viewer's menu row, Ctrl+C): the picture on screen to the clipboard, on
+    /// the clipboard thread (the pixels are the texture's shared bytes: nothing is copied on the
+    /// UI thread).
+    fn copy_image(&mut self) -> Task<Message> {
+        match viewer::picture(&self.viewer) {
+            Some((width, height, pixels)) => copy(lucidra_platform::clipboard::Content::Image {
+                width,
+                height,
+                rgba: Box::new(pixels),
+            }),
+            None => Task::none(),
         }
     }
 
@@ -1877,6 +1938,11 @@ impl State {
     }
 
     fn close_modal(&mut self) -> Task<Message> {
+        // (the confirm asked from Settings › Library goes back to it)
+        if let Modal::RemoveFolder(_, Some(page)) = self.modal {
+            self.modal = Modal::Settings(page);
+            return Task::none();
+        }
         self.modal = Modal::None;
         self.find.clear();
         self.mark = None;
@@ -1970,6 +2036,18 @@ impl State {
             false => iced::Theme::Dark,
         }
     }
+}
+
+/// Puts `content` on the OS clipboard on a worker (the clipboard thread answers it there); the
+/// result comes back as `Copied` (a failure is said in words).
+fn copy(content: lucidra_platform::clipboard::Content) -> Task<Message> {
+    Task::perform(
+        context::blocking(move || lucidra_platform::clipboard::copy(content)),
+        |r| {
+            let r = r.unwrap_or(Err(lucidra_platform::clipboard::Failed));
+            Message::Ctx(context::Msg::Copied(r))
+        },
+    )
 }
 
 /// The system's open dialog for images and music (rfd, as the player's): images open in the
@@ -2206,6 +2284,8 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
                         Some(Message::Current(current::Msg::Toggle))
                     }
                     "o" => Some(Message::Open),
+                    // (a text field's own Ctrl+C copies its text: only when none has the focus)
+                    "c" if free && !modifiers.shift() => Some(Message::CopyKey),
                     _ => None,
                 }
             }
@@ -2340,6 +2420,9 @@ mod tests {
         is(msg(key(ch("B"), ctrl), Captured), "Some(ToggleSidebar)");
         is(msg(key(ch(","), ctrl), Ignored), "Some(OpenSettings)");
         is(msg(key(ch("k"), ctrl), Ignored), "Some(FocusSearch)");
+        // owner 2026-12-12: Ctrl+C copies the Viewer's picture; a text field's own Ctrl+C wins
+        is(msg(key(ch("c"), ctrl), Ignored), "Some(CopyKey)");
+        is(msg(key(ch("c"), ctrl), Captured), "None");
         // AC-FP-9: K / J / L and Ctrl+Shift+P (the floating player)
         let none = keyboard::Modifiers::empty();
         is(
@@ -2632,6 +2715,69 @@ mod tests {
         let (v, fake) = crate::video::tests::playing("film.mkv", 1000.0, &mut s.settings);
         s.video = v;
         (s, fake)
+    }
+
+    /// Owner 2026-12-12: a queue the last run left playing (× did not stop it) comes back at
+    /// start as the floating pill, paused, no engine made; one × stopped stays hidden.
+    #[test]
+    fn owner_2026_12_12_a_restored_unstopped_queue_shows_the_paused_pill_at_start() {
+        let start = |stopped: bool| {
+            let mut settings = Settings::default();
+            settings.player.queue = vec!["/music/a.flac".into(), "/music/b.flac".into()];
+            settings.player.queue_index = Some(1);
+            settings.player.queue_position = 42.0;
+            settings.player.stopped = stopped;
+            let (s, _) = State::start(
+                Start {
+                    settings,
+                    found: Found::Missing,
+                    file: None,
+                },
+                &Options {
+                    no_settings: true,
+                    ..Options::default()
+                },
+            );
+            s
+        };
+        let s = start(false);
+        assert_eq!(s.float_shown(), Some(Item::Song), "the pill shows");
+        assert!(!s.player.playing(), "paused");
+        assert!((s.player.position - 42.0).abs() < 1e-9, "at its place");
+        assert!(!s.player.has_engine(), "no engine until play");
+        let s = start(true);
+        assert_eq!(s.float_shown(), None, "× stopped it: nothing shows");
+    }
+
+    /// Owner 2026-12-12: the Music page is Recently played; a row plays its song (one media at
+    /// a time: a film closes, its place saved), and the pill shows on the page (no transport of
+    /// its own any more).
+    #[test]
+    fn owner_2026_12_12_recently_played_rows_play_and_the_pill_shows_on_the_music_page() {
+        let (mut s, fake) = film_playing();
+        s.settings.player.recent = vec![lucidra_core::settings::Played {
+            path: "/m/a.flac".into(),
+            title: "A".into(),
+            artist: None,
+            at: 0,
+            cover: None,
+            embedded: false,
+            cover_key: None,
+        }];
+        let _ = s.update(Message::Go(Route::Music));
+        let _ = s.update(Message::PlayRecent(0));
+        assert!(!s.video.shown, "the film handed over");
+        assert!(fake.take().contains(&"stop".to_string()));
+        // a row past the list does nothing
+        let _ = s.update(Message::PlayRecent(9));
+        let mut s = State::new(Settings::default());
+        let _ = music_loaded(&mut s);
+        let _ = s.update(Message::Go(Route::Music));
+        assert_eq!(
+            s.float_shown(),
+            Some(Item::Song),
+            "the pill on the Music page"
+        );
     }
 
     /// A state whose music queue (two tracks, on a recording engine) is loaded and paused.

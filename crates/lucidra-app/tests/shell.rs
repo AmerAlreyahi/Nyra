@@ -394,21 +394,56 @@ fn playing(s: &mut State) {
     let _ = s.update(Message::Player(Msg::Cover(key, Some((row, stage)))));
 }
 
-/// AC-AUDIO-6: Now playing on the Music page (`design/screens/player-now-playing/`).
+/// Owner 2026-12-12: the Music page is Recently played until the music library exists: the
+/// songs last played, newest first (cover, title, artist, the day), with the floating pill of
+/// what plays now over the page.
 #[test]
-fn ac_audio_6_now_playing() {
-    check("now-playing", &[1.0], |s| {
+fn owner_2026_12_12_music_recently_played() {
+    check("music-recent", &[1.0], |s| {
         let _ = s.update(Message::Go(Route::Music));
         playing(s);
+        recently_played(s);
     });
 }
 
-/// AC-AUDIO-6: nothing queued (`design/screens/player-now-playing-empty/`).
+/// Owner 2026-12-12: nothing played yet: the empty state.
 #[test]
-fn ac_audio_6_now_playing_empty() {
-    check("now-playing-empty", &[1.0], |s| {
+fn owner_2026_12_12_music_recently_played_empty() {
+    check("music-recent-empty", &[1.0], |s| {
         let _ = s.update(Message::Go(Route::Music));
     });
+}
+
+/// Recently played: the queue's songs, played over the last days (a fixed today), their covers
+/// as the cover worker would hand them over.
+fn recently_played(s: &mut State) {
+    use lucidra_app::player::{Msg, RowArt};
+    use lucidra_kit::testing::mock::{self, Scene};
+    const TODAY: i64 = 20_430;
+    s.library.today = TODAY;
+    s.settings.player.recent = (QUEUE.iter().enumerate())
+        .map(|(i, (title, artist, album, _))| {
+            let cover = format!("/music/{album}/cover.jpg");
+            lucidra_core::settings::Played {
+                path: format!("/music/{album}/{title}.flac"),
+                title: title.to_string(),
+                artist: (i != 5).then(|| artist.to_string()),
+                at: (TODAY - [0, 0, 0, 1, 1, 2, 4, 6, 9, 30, 200, 400][i]) * 86_400 + 3_600,
+                cover: (i != 7).then(|| cover.clone()),
+                embedded: false,
+                cover_key: (i != 7).then_some(cover),
+            }
+        })
+        .collect();
+    for (_, _, album, _) in QUEUE {
+        let key = format!("/music/{album}/cover.jpg");
+        let row = RowArt {
+            row: mock::handle(Scene::Abstract, 80, 80, seed(album)),
+            tint: iced::Color::BLACK,
+        };
+        let stage = mock::handle(Scene::Abstract, 80, 80, seed(album));
+        let _ = s.update(Message::Player(Msg::Cover(key, Some((row, stage)))));
+    }
 }
 
 /// AC-AUDIO-7, superseded by AC-FP-2: under another page the song is the floating pill, not a

@@ -32,7 +32,7 @@ fn generate(dir: &Path, n: usize) {
         }
         let mut b = jpeg.clone();
         b.extend_from_slice(&(i as u64).to_le_bytes());
-        // LUCIDRA_BENCH_BYTES: pad each file to a camera photo's size (the quick id reads 3 MiB)
+        // LUCIDRA_BENCH_BYTES: pad each file to a camera photo's size (the quick id reads 192 KiB of it)
         if let Some(n) = std::env::var("LUCIDRA_BENCH_BYTES")
             .ok()
             .and_then(|v| v.parse::<usize>().ok())
@@ -117,6 +117,11 @@ fn main() {
         "PERF catalog_load n={n} ms_min={:.1} ms_median={:.1}",
         loads[0], loads[2]
     );
+    let (now, peak) = rss();
+    println!("PERF memory n={n} rss_mb={now} peak_mb={peak}");
+    drop(lib);
+    std::thread::sleep(Duration::from_millis(300));
+    // (after the library let go of the catalog: one writer at a time, `library.lock`)
     let t = Instant::now();
     let (w, _) = db::open(&base.join("data"), db::BUSY).unwrap();
     println!(
@@ -124,10 +129,6 @@ fn main() {
         t.elapsed().as_secs_f64() * 1e3
     );
     drop(w);
-    let (now, peak) = rss();
-    println!("PERF memory n={n} rss_mb={now} peak_mb={peak}");
-    drop(lib);
-    std::thread::sleep(Duration::from_millis(300));
     let wal: u64 = std::fs::metadata(data.join("library.db-wal")).map_or(0, |m| m.len());
     {
         let (w, _) = db::open(&data, db::BUSY).unwrap();

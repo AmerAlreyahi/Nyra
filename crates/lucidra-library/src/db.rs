@@ -96,6 +96,25 @@ pub const MIGRATIONS: &[&str] = &[
         coalesce((SELECT max(id) FROM roots), 0),
         coalesce((SELECT max(CAST(entity_id AS INTEGER)) FROM change_log WHERE entity = 'root'), 0)));
     "#,
+    // 3: quick ids of 64 KiB chunks (owner 2026-12-12; were 1 MiB): every asset's id changes.
+    // An id needs the file's bytes, so SQL cannot re-key: every path is marked `rekey` instead,
+    // and the next scan of its root probes and hashes each such file again even when its size
+    // and time are unchanged: its path is kept (same root and name, upserted onto the new id,
+    // `rekey` cleared), the new asset is inserted and the old one dropped once no path keeps it,
+    // each change logged as any scan's. A root that is offline keeps its old ids (and their
+    // thumbnails) until it is back. The migration itself is logged once (nothing to log on a
+    // new, empty catalog).
+    // ponytail: re-keyed items make their thumbnails again when shown (the old files are left to
+    // the cache's LRU trim); rename them old id → new id in the scan if big libraries need it.
+    r#"
+    ALTER TABLE asset_paths ADD COLUMN rekey INT NOT NULL DEFAULT 0;
+    UPDATE asset_paths SET rekey = 1;
+    INSERT INTO change_log(entity, entity_id, op, payload, ts, device_id)
+        SELECT 'catalog', 'quick_id', 'rekey', '{"chunk":65536}',
+            CAST(strftime('%s', 'now') AS INT) * 1000,
+            coalesce((SELECT value FROM meta WHERE key = 'device_id'), '')
+        WHERE EXISTS (SELECT 1 FROM asset_paths);
+    "#,
 ];
 
 /// Why the catalog did not open.
@@ -523,7 +542,7 @@ impl Writer {
                 "INSERT INTO asset_paths(asset_id, root_id, rel_path, mtime, size) \
                  VALUES(?1, ?2, ?3, ?4, ?5) \
                  ON CONFLICT(root_id, rel_path) DO UPDATE SET asset_id = excluded.asset_id, \
-                 mtime = excluded.mtime, size = excluded.size",
+                 mtime = excluded.mtime, size = excluded.size, rekey = 0",
             )?;
             let mut log = tx.prepare_cached(
                 "INSERT INTO change_log(entity, entity_id, op, payload, ts, device_id) \
