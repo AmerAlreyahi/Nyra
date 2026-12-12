@@ -71,23 +71,27 @@ pub fn view(state: &State) -> Element<'_, Message> {
             .dialog_look(state.modal, centre)
             .unwrap_or((Modal::None, 1.0, Shift::NONE));
     // (closed already, only fading out: it takes no click, key or focus)
-    let ghost = state.modal == Modal::None && modal_now != Modal::None;
-    let base = match (modal_now, state.modal) {
+    let open = crate::fades::base_of(state.modal);
+    let ghost = open == Modal::None && modal_now != Modal::None;
+    let base = match (modal_now, open) {
         // (leaving: the page under it is live again)
         (Modal::None, _) | (_, Modal::None) => focus::scope(base),
         _ => base,
     };
+    // the Remove confirm asked from Settings, over it, with a fade of its own (Settings stays);
+    // when the whole stack closes it fades with Settings, as a closed copy
+    let with_confirm = |under| confirm_over(state, s, centre, under);
     let window = match modal_now {
         Modal::None => base,
         Modal::Settings(page) => stack![
-            modal::layered(
+            with_confirm(modal::layered(
                 base,
                 || focus::scope(settings::view(state, page, s)),
                 Message::CloseModal,
                 alpha,
                 shift,
                 ghost,
-            ),
+            )),
             caption_layer(state, s)
         ]
         .into(),
@@ -108,20 +112,10 @@ pub fn view(state: &State) -> Element<'_, Message> {
             caption_layer(state, s)
         ]
         .into(),
-        Modal::RemoveFolder(id, back) => stack![
+        // (a confirm asked from the tree; from Settings it is `with_confirm`'s)
+        Modal::RemoveFolder(id, _) => stack![
             modal::over_fading(
-                // (asked from Settings › Library: the dialog stays under the confirm)
-                match back {
-                    Some(page) => modal::layered(
-                        base,
-                        || focus::scope(settings::view(state, page, s)),
-                        Message::CloseModal,
-                        1.0,
-                        Shift::NONE,
-                        false,
-                    ),
-                    None => base,
-                },
+                base,
                 || modal::card(remove_folder(state, id, s), REMOVE_W),
                 Message::CloseModal,
                 alpha,
@@ -131,18 +125,6 @@ pub fn view(state: &State) -> Element<'_, Message> {
             caption_layer(state, s)
         ]
         .into(),
-    };
-    // (the confirm that has just been closed back to Settings fades out over it)
-    let window = match state.fades.confirm_leaving(state.modal) {
-        Some((Modal::RemoveFolder(id, _), a, shift)) => modal::over_fading(
-            window,
-            || modal::card(remove_folder(state, id, s), REMOVE_W),
-            Message::CloseModal,
-            a,
-            shift,
-            true,
-        ),
-        _ => window,
     };
     // the open right-click menu over the app's own surfaces (over media it is drawn inside the
     // media view, on the chrome's glass)
@@ -156,6 +138,26 @@ pub fn view(state: &State) -> Element<'_, Message> {
         None => window,
     };
     frame(state, lucidra_kit::context_menu::root(window))
+}
+
+/// `under` with the Remove confirm over it, when one is asked from Settings (or fading out).
+fn confirm_over<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    centre: Point,
+    under: Element<'a, Message>,
+) -> Element<'a, Message> {
+    match state.fades.confirm_look(state.modal, centre) {
+        Some((Modal::RemoveFolder(id, _), a, shift, inert)) => modal::over_fading(
+            under,
+            || modal::card(remove_folder(state, id, s), REMOVE_W),
+            Message::CloseModal,
+            a,
+            shift,
+            inert,
+        ),
+        _ => under,
+    }
 }
 
 /// The confirm's width.

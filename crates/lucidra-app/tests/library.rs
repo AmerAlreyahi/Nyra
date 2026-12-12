@@ -1606,3 +1606,76 @@ fn ac_mr_6_thumbnail_first_and_last_frame() {
         assert!(!s.library.fading(), "the last frame has settled");
     });
 }
+
+/// Clicks a grid of points on the window `s` shows; the messages they send.
+fn clicks(s: &State) -> Vec<String> {
+    use iced::advanced::clipboard;
+    use iced::{Event, Point, mouse};
+    use iced_runtime::user_interface::{Cache, UserInterface};
+    let mut r = lucidra_kit::testing::shot::renderer();
+    let mut ui = UserInterface::build(lucidra_app::view::view(s), SIZE, Cache::default(), &mut r);
+    let mut out: Vec<Message> = Vec::new();
+    for y in (20..780).step_by(40) {
+        for x in (20..1260).step_by(60) {
+            let at = Point::new(x as f32, y as f32);
+            for e in [
+                Event::Mouse(mouse::Event::CursorMoved { position: at }),
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ] {
+                let _ = ui.update(
+                    &[e],
+                    mouse::Cursor::Available(at),
+                    &mut r,
+                    &mut clipboard::Null,
+                    &mut out,
+                );
+            }
+        }
+    }
+    // (what a dialog sends: the page under a closed one is live again and answers its own)
+    let dialog = [
+        "ClearCache",
+        "CacheSize",
+        "PickFolder",
+        "SettingsPage",
+        "CloseModal",
+        "RemoveFolder",
+    ];
+    (out.iter().map(|m| format!("{m:?}")))
+        .filter(|m| dialog.iter().any(|d| m.contains(d)))
+        .collect()
+}
+
+/// Break B1: Settings with its Remove confirm closed at once (Ctrl+K): the whole stack fades as
+/// closed copies, and no click on any of it sends a message; the open dialog does answer clicks.
+#[test]
+fn review_a_closing_settings_stack_is_inert() {
+    use lucidra_app::fades::Targets;
+    let page = SettingsPage::Library;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    with_library(&mut s);
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::glass::assume_hardware();
+    let t0 = std::time::Instant::now();
+    let go = |s: &mut State, m: Modal, ms: u64| {
+        // (building a UI for the clicks switched the fades to the CPU path)
+        lucidra_kit::fade::set_cpu(false);
+        let before = Targets::of(s);
+        s.modal = m;
+        let now = Targets::of(s);
+        s.fades
+            .follow(before, now, None, t0 + std::time::Duration::from_millis(ms));
+    };
+    go(&mut s, Modal::Settings(page), 0);
+    s.fades.tick(t0 + std::time::Duration::from_millis(200));
+    assert!(!clicks(&s).is_empty(), "an open Settings answers clicks");
+    go(&mut s, Modal::RemoveFolder(1, Some(page)), 300);
+    s.fades.tick(t0 + std::time::Duration::from_millis(500));
+    go(&mut s, Modal::None, 600);
+    s.fades.tick(t0 + std::time::Duration::from_millis(660));
+    assert!(s.fades.moving(), "both still fading");
+    lucidra_kit::fade::set_cpu(false);
+    let sent = clicks(&s);
+    assert!(sent.is_empty(), "the closing stack took clicks: {sent:?}");
+}
