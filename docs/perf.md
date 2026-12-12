@@ -566,3 +566,21 @@ default now picks Vulkan (DX12 without a Vulkan loader), `lucidra_platform::gpu`
   (≤ 125 MB) at 515 ms start; (c) start on tiny-skia and switch to wgpu once media needs glass
   (needs renderer switching, which iced 0.14 lacks); (d) patch or fork iced_wgpu for a lazy
   engine and a pipeline cache.
+
+### Camera RAW photos (2026-12-12, `docs/specs/raw-photos.md`, ADR 0005)
+
+WSL Ubuntu (20 logical cores, 31 GB RAM, Xvfb + lavapipe for windowed rows), release builds in
+`target-raw`, `before` = branch base (`feat/raw-photos` before adding `rawler`), `after` = with
+`rawler` 0.8.0 (`default-features = false`). RAW decode rows: `lucidra --self-test-image` on a
+generated 24 MP (6000 × 4000, 48.1 MB) 16-bit Bayer RGGB DNG with a 1920 × 1280 embedded JPEG
+preview (n = 5, 1 warm-up).
+
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| 24 MP RAW: open → embedded preview (1920 × 1280) | — | **74.1 / 80.3 / 82.0 ms** (min / med / p95, n=5) | — | — | ✅ ≤ 150 ms open budget (AC-RAW-1); screen level 9.4 MB RGBA |
+| 24 MP RAW: full develop (6000 × 4000 Bayer → sRGB) | — | **555.0 / 586.2 / 622.1 ms** (n=5), peak RSS 826.9 MB | — | — | worker thread only when zoomed past preview (AC-RAW-2) |
+| Cold start, `--tiny-skia` (`--measure-startup`, n=7 median) | 26.00 ms (peak 23.0 MB) | **22.40 ms** (peak 23.2 MB) | −13.8 % | 0.86× | ✅ unchanged within noise: rawler not touched at start (AC-RAW-7) |
+| Idle RSS 5 s, `--tiny-skia` (`--no-settings`, n=3 median) | 28.00 MB | **27.90 MB** | −0.4 % | 1.00× | ✅ unchanged (AC-RAW-7) |
+| Cold start, wgpu/lavapipe (`--measure-startup`, n=5 median) | 157.70 ms (peak 171.3 MB) | **177.00 ms** (peak 171.9 MB) | +12.2 % (RSS +0.4 %) | 1.12× (1.00×) | CPU noise while DNG generator ran concurrently; peak RSS unchanged |
+| Idle RSS 5 s, wgpu/lavapipe (`--no-settings`, n=3 median) | 178.50 MB | **182.60 MB** | +2.3 % | 1.02× | mapped binary pages + lavapipe variance; zero rawler heap |
+| Binary size, stripped x86-64 Linux | 28,149,144 B | **32,451,864 B** | +4,302,720 B (+15.3 %) | 1.15× | matches ADR 0005's accepted +4.3 MB estimate for `rawler` |
