@@ -107,11 +107,21 @@ fn scenarios() -> Vec<(&'static str, Act)> {
 fn ac_ml_7_every_app_motion_moves_then_the_clock_is_off() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     lucidra_kit::motion::set_reduced(false);
+    let mut renderer = lucidra_kit::testing::shot::renderer();
     for (name, act) in scenarios() {
         let mut s = fresh(Reduce::No);
         assert!(!s.animating(), "{name}: settled before");
         act(&mut s);
         assert!(s.animating(), "{name}: it moves");
+        // (a frame of the window mid-motion builds and lays out)
+        gpu();
+        let size = s.window_size;
+        let _ = iced_runtime::user_interface::UserInterface::build(
+            lucidra_app::view::view(&s),
+            size,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(10)));
         assert!(!s.animating(), "{name}: the clock is off once it settled");
     }

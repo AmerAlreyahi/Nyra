@@ -4,8 +4,8 @@
 //! scrolled Settings, the focus) would be reset on each theme change and file drag.
 use std::time::{Duration, Instant};
 
-use iced::advanced::widget::Tree;
 use iced::Size;
+use iced::advanced::widget::Tree;
 use lucidra_app::app::{Message, State};
 use lucidra_core::scale::InterfaceSize;
 use lucidra_core::settings::Settings;
