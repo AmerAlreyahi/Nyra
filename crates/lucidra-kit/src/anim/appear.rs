@@ -177,7 +177,8 @@ mod tests {
         let at = Point::new(30.0, 20.0);
         let view = |a: &Appear<u8>, now| -> Element<'_, u8> {
             a.view(now, None, |_| {
-                button("go").width(100).height(40).on_press(7u8).into()
+                let b = button("go").width(100).height(40);
+                b.on_press(7u8).into() // mouse only: a test fixture
             })
             .expect("drawn")
         };

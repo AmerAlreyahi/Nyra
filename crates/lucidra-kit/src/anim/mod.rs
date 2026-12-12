@@ -128,10 +128,10 @@ pub(crate) fn state_kept(
 /// Test content for [`state_kept`]: a text field and a scrollable taller than its box.
 #[cfg(test)]
 pub(crate) fn stateful<'a>() -> iced::Element<'a, ()> {
-    use iced::widget::{Space, column, scrollable, text_input};
+    use iced::widget::{Space, column, text_input};
     column![
         text_input("", "typed").id("field"),
-        scrollable(Space::new().width(100).height(600))
+        super::scroll::scroll(Space::new().width(100).height(600))
             .id("list")
             .height(80)
     ]
