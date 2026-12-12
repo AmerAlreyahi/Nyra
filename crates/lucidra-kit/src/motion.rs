@@ -655,6 +655,11 @@ pub fn refresh() {
     REDUCED.store(!os_animates(), Ordering::Relaxed);
 }
 
+/// How far round a spinner is `elapsed` after it began (0..1, linear, endless: `SPIN` a turn).
+pub fn spin(elapsed: Duration) -> f32 {
+    (elapsed.as_secs_f32() / SPIN.as_secs_f32()).fract()
+}
+
 /// The OS or the user asks for no animations: motions are instant.
 pub fn reduced() -> bool {
     #[cfg(test)]

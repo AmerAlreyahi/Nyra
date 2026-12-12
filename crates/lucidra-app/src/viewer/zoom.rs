@@ -231,11 +231,17 @@ impl Glide {
         let (z0, z1) = (self.from.0, self.to.0);
         if (z1 - z0).abs() < 1e-4 {
             // a pan only
-            return (z1, self.from.1 + (self.to.1 - self.from.1) * k);
+            return (z1, self.pan_at(k));
         }
         let z = motion::lerp(z0.ln(), z1.ln(), k).exp().clamp(MIN, MAX);
         let f = (z - z0) / (z1 - z0);
-        (z, self.from.1 + (self.to.1 - self.from.1) * f)
+        (z, self.pan_at(f))
+    }
+
+    /// The pan `f` of the way from the start pose's to the end pose's.
+    fn pan_at(&self, f: f32) -> Vector {
+        let (a, b) = (self.from.1, self.to.1);
+        Vector::new(motion::lerp(a.x, b.x, f), motion::lerp(a.y, b.y, f))
     }
 
     /// Done at `now` (the frame clock stops).
