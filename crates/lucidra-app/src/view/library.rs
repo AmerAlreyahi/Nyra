@@ -436,14 +436,12 @@ fn reflow_rows<'a>(
     let now = state.now;
     let (y0, y1) = ((y - h).max(0.0), y + 2.0 * h);
     let (a, b) = (grid.items_in(y0, y1), r.from().items_in(y0, y1));
-    let items = match (a.is_empty(), b.is_empty()) {
-        (true, _) => b,
-        (_, true) => a,
-        _ => a.start.min(b.start)..a.end.max(b.end),
-    };
+    // only the tiles near the screen in the new layout or in the old, never the span between them
+    // (deep in 100k that span is thousands of tiles)
+    let items = a.clone().chain(b.clone().filter(|k| !a.contains(k)));
     let w = r.to_w();
     let ids = lib.items_of(which);
-    let mut layers: Vec<Element<'a, Message>> = Vec::with_capacity(items.len() + 8);
+    let mut layers: Vec<Element<'a, Message>> = Vec::with_capacity(a.len() + b.len() + 8);
     for i in grid.visible(y0, y1) {
         if let RowKind::Header(sec) = grid.rows[i].kind
             && let Some((hy, hh)) = r.head(grid, sec, now)
@@ -456,7 +454,14 @@ fn reflow_rows<'a>(
         }
     }
     for k in items {
-        let (Some(&item), Some((x, ty, tw, th))) = (ids.get(k), r.tile(grid, k as u32, now)) else {
+        // (a tile near the screen in one layout only has no glide to show: it is where it is
+        // there, so nothing flies a screen's height or a whole library's)
+        let place = match (a.contains(&k), b.contains(&k)) {
+            (true, true) => r.tile(grid, k as u32, now),
+            (true, false) => grid.place(k as u32),
+            _ => r.from().place(k as u32),
+        };
+        let (Some(&item), Some((x, ty, tw, th))) = (ids.get(k), place) else {
             continue;
         };
         // (x counts from the start edge: the end edge in right-to-left)
