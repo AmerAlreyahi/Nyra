@@ -78,4 +78,14 @@ and the context-menu design (`docs/design/flows/context-menus.md`).
 - Build 5 first. Options and renders: `docs/design/glass-options/`.
 - Themes: the owner allows removing near-duplicate themes, but only after approving the list;
   Midnight OLED to become true OLED black.
+- **Themes approved (owner, 2026-12-12):** remove **Obsidian**, **Mica Slate** and **Arctic Frost**
+  (saved choices move to Midnight OLED, Sapphire and Daylight). **Midnight OLED** becomes true
+  black: window, sidebar and cards `#000000`, separated by a faint edge; main text pure white.
+- **Layout at other window shapes (later):** the owner notes the design assumes a wide window; at
+  narrow or tall shapes (e.g. a portrait-ish 1440×1800 window) Settings wraps badly (mode cards'
+  labels break, theme names wrap, cards cramped). Responsive layout for non-wide aspect ratios is
+  to be worked on later; every new screen should be checked at a narrow/tall size too.
+- **Moving to a local session:** the lead stops at a clean point (all builders merged, CI green,
+  handover updated) and says so; the owner then asks for a handover prompt for the local
+  orchestrator.
 
