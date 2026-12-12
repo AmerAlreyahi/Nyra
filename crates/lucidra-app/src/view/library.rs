@@ -864,7 +864,7 @@ fn folder_rows<'a>(
 ) -> (Element<'a, Message>, usize) {
     let lib = &state.library;
     let cat = lib.catalog.as_ref().expect("checked by the caller");
-    let mut col = column![].spacing(2).width(Fill);
+    let mut col = column![].spacing(TREE_GAP).width(Fill);
     let mut rows = 0;
     for &child in &cat.dirs[d as usize].children {
         col = col.push(tree_row(state, child, depth, offline));
@@ -878,7 +878,11 @@ fn folder_rows<'a>(
         if n > 0 {
             rows += n;
             col = col.push(match x {
-                Some(x) => x.height(state.now, n as f32 * TREE_ROW - 2.0, sub),
+                Some(x) => x.height(
+                    state.now,
+                    n as f32 * (TREE_ROW_H + TREE_GAP) - TREE_GAP,
+                    sub,
+                ),
                 None => sub,
             });
         }
@@ -886,8 +890,9 @@ fn folder_rows<'a>(
     (col.into(), rows)
 }
 
-/// A tree row's height and the gap under it (the rows of a subfolder list are this far apart).
-const TREE_ROW: f32 = 32.0;
+/// A tree row's height, and the gap under it (the rows of a subfolder list are this far apart).
+const TREE_ROW_H: f32 = 30.0;
+const TREE_GAP: f32 = 2.0;
 
 /// A round status pill (`Offline` amber with a warning glyph, `Online` green with a dot).
 fn status_pill<'a>(label: &'a str, tone: iced::Color, warn: bool) -> Element<'a, Message> {
@@ -948,7 +953,7 @@ fn tree_row<'a>(state: &'a State, d: u32, depth: u16, offline: bool) -> Element<
     ])
     .spacing(8)
     .align_y(Center)
-    .height(30)
+    .height(TREE_ROW_H)
     .padding([0.0, 8.0]);
     let b = button(line)
         .padding(0)
