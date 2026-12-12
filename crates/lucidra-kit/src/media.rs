@@ -292,9 +292,9 @@ pub fn glass_pill<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, 
         .padding([len(y), len(x)])
         .style(|_| {
             container::Style::default()
-                .background(fixed::GLASS)
+                .background(super::fade::apply(fixed::GLASS))
                 .border(Border::default().rounded(half(radius::CARD)))
-                .color(m::ON_GLASS)
+                .color(super::fade::apply(m::ON_GLASS))
         })
         .into()
 }

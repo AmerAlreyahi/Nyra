@@ -240,7 +240,10 @@ fn caption<'a, Message: Clone + 'a>(
         .style(move |_, status| {
             let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
             let (background, text_color) = match (hot, close) {
-                (true, true) => (Some(fixed::CLOSE_HOVER.into()), fixed::ON_CLOSE),
+                (true, true) => (
+                    Some(super::fade::apply(fixed::CLOSE_HOVER).into()),
+                    super::fade::apply(fixed::ON_CLOSE),
+                ),
                 (true, false) => (Some(c().hover.into()), c().text),
                 (false, _) => (None, c().text_sub),
             };
@@ -325,7 +328,10 @@ fn rounded_caption<'a, Message: Clone + 'a>(
         .style(move |_, status| {
             let hot = hot || matches!(status, button::Status::Hovered | button::Status::Pressed);
             let (background, text_color) = match (hot, close) {
-                (true, true) => (Some(fixed::CLOSE_HOVER.into()), fixed::ON_CLOSE),
+                (true, true) => (
+                    Some(super::fade::apply(fixed::CLOSE_HOVER).into()),
+                    super::fade::apply(fixed::ON_CLOSE),
+                ),
                 (true, false) => (Some(c().hover.into()), c().text),
                 (false, _) => (None, c().text_sub),
             };

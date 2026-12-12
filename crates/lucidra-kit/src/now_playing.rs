@@ -118,6 +118,7 @@ pub fn art<'a, M: 'a>(handle: Option<image::Handle>, px: f32, corner: f32) -> El
     let px = len(px);
     let face: Element<'a, M> = match handle {
         Some(h) => image(h)
+            .opacity(super::fade::alpha())
             .width(px)
             .height(px)
             .content_fit(iced::ContentFit::Cover)
@@ -319,7 +320,7 @@ fn row<'a, M: Clone + 'a>(
         // the playing row: ▶ in `accent` (canvas NowPlaying.dc.html)
         (true, _) => ft::drawn(ft::Drawn::Play, CURRENT_MARK, c().accent),
         (false, true) => icon::icon(Icon::Alert, size::ICON_SMALL)
-            .color(super::tokens::fixed::WARN)
+            .color(super::fade::apply(super::tokens::fixed::WARN))
             .into(),
         (false, false) => text::own(Role::META, (i + 1).to_string())
             .font(text::mono(iced::font::Weight::Normal))

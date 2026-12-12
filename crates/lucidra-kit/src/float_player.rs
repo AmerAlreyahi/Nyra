@@ -209,6 +209,8 @@ fn bar<'a, M: Clone + 'a>(
     if fit.art && (art.is_some() || p.size == Size::Pill) {
         lead.push(match (art, p.size) {
             (Some(h), _) => image(h)
+                // (at its `fade` scope's opacity, as the pill around it)
+                .opacity(super::fade::alpha())
                 .width(len(ART))
                 .height(len(ART))
                 .content_fit(iced::ContentFit::Cover)
@@ -382,7 +384,7 @@ pub fn float_player<'a, M: Clone + 'a>(
                     .clip(true)
                     .style(|_| {
                         container::Style::default()
-                            .background(iced::Color::BLACK)
+                            .background(super::fade::apply(iced::Color::BLACK))
                             .border(Border::default().rounded(half(PICTURE_RADIUS)))
                     }),
             )

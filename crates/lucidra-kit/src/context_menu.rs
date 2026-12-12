@@ -385,10 +385,44 @@ pub fn ghost<'a, M: 'a>(cards: Vec<(Element<'a, M>, Point)>) -> Element<'a, M> {
     super::glass::snapshot(wrap(stack(layers).width(Fill).height(Fill), Inert))
 }
 
-/// Takes no event.
+/// Takes no event, shows no hover and no pointer of its own (the page under it is live).
 struct Inert;
 
 impl<M> Hook<M> for Inert {
+    fn draw(
+        &self,
+        content: &Element<'_, M>,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &iced::advanced::renderer::Style,
+        layout: Layout<'_>,
+        _: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        content.as_widget().draw(
+            tree,
+            renderer,
+            theme,
+            style,
+            layout,
+            mouse::Cursor::Unavailable,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        _: &Element<'_, M>,
+        _: &Tree,
+        _: Layout<'_>,
+        _: mouse::Cursor,
+        _: &Rectangle,
+        _: &iced::Renderer,
+    ) -> mouse::Interaction {
+        mouse::Interaction::None
+    }
+
     fn update(
         &mut self,
         _: &mut Element<'_, M>,
@@ -721,6 +755,73 @@ mod tests {
     use super::*;
 
     const ROOM: Size = Size::new(1000.0, 700.0);
+
+    /// AC-FADE-5 (review): a dismissed menu fading out takes no click (it reaches the page under
+    /// it at once) and shows no pointer of its own, where the live menu takes both.
+    #[test]
+    fn ac_fade_5_a_fading_out_menu_lets_the_page_have_the_pointer() {
+        use iced::advanced::clipboard;
+        use iced_runtime::user_interface::{Cache, UserInterface};
+        #[derive(Debug, Clone, PartialEq)]
+        enum M {
+            Page,
+            Row,
+            Dismiss,
+        }
+        let mut r = crate::testing::shot::renderer();
+        let card = || -> Vec<(Element<'static, M>, Point)> {
+            let rows = vec![row(Row {
+                icon: Icon::Check,
+                label: "Open",
+                hint: None,
+                submenu: false,
+                checked: false,
+                focused: false,
+                on_press: Some(M::Row),
+                on_enter: None,
+            })];
+            vec![(
+                card(Face::Flat, 200.0, (60.0, 400.0), rows),
+                Point::new(100.0, 100.0),
+            )]
+        };
+        let page = || -> Element<'static, M> {
+            mouse_area(Space::new().width(Fill).height(Fill))
+                .on_press(M::Page) // mouse only: a test's page under the menu
+                .interaction(mouse::Interaction::Crosshair)
+                .into()
+        };
+        let over_row = mouse::Cursor::Available(Point::new(150.0, 120.0));
+        let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+        let run = |view: Element<'static, M>, r: &mut iced::Renderer| {
+            let mut ui = UserInterface::build(view, ROOM, Cache::default(), r);
+            let mut out = Vec::new();
+            let (state, _) = ui.update(
+                &[press.clone(), release.clone()],
+                over_row,
+                r,
+                &mut clipboard::Null,
+                &mut out,
+            );
+            let pointer = match state {
+                iced_runtime::user_interface::State::Updated {
+                    mouse_interaction, ..
+                } => mouse_interaction,
+                iced_runtime::user_interface::State::Outdated => mouse::Interaction::None,
+            };
+            (out, pointer)
+        };
+        // the live menu: its row is pressed, the page gets nothing
+        let live = stack![page(), layer(card(), M::Dismiss, |_| M::Dismiss)].into();
+        let (out, _) = run(live, &mut r);
+        assert!(out.contains(&M::Row) && !out.contains(&M::Page), "{out:?}");
+        // the ghost: the page is pressed and its pointer shows
+        let ghosted = stack![page(), ghost(card())].into();
+        let (out, pointer) = run(ghosted, &mut r);
+        assert_eq!(out, vec![M::Page]);
+        assert_eq!(pointer, mouse::Interaction::Crosshair);
+    }
     const MENU: Size = Size::new(250.0, 300.0);
 
     #[test]

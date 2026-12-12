@@ -19,6 +19,8 @@
 // ponytail: the capture reads the picture back to the CPU and uploads it again (iced's public
 // path, every backend); render the stack straight into a glass texture (`present` into our own
 // view, needs the device before the first glass) to save the read-back's GPU wait and 2.5 MB.
+// ponytail: while the window is resized under an open menu the card is flat; the snapshot is
+// retaken on the first frame drawn at an unchanged size (the next event after the resize ends).
 // ponytail: the snapshot is not retaken while the layer stays open (a thumbnail arriving under an
 // open menu shows from the next open); a backdrop that keeps moving (the floating player over a
 // scrolling grid) stays flat: a capture per frame cost +15 ms/frame on lavapipe.
@@ -89,6 +91,8 @@ impl<M> wrap::Hook<M> for Frosted {
         let b = layout.bounds();
         let radius = self.radius.min(b.width.min(b.height) / 2.0);
         let dark = !themes::current().light;
+        // (the card leaves out its fill only where the glass is sure to cover it)
+        let sure = super::available(renderer);
         if !super::draw(renderer, theme, style, b, radius, dark) {
             return draw(renderer);
         }
@@ -98,7 +102,7 @@ impl<M> wrap::Hook<M> for Frosted {
                 FROSTING.set(self.0);
             }
         }
-        let _restore = Restore(FROSTING.replace(true));
+        let _restore = Restore(FROSTING.replace(sure));
         // (in a layer after the glass: iced draws a layer's quads before its primitives)
         renderer.with_layer(*viewport, draw);
     }
@@ -110,7 +114,14 @@ struct Taken {
     picture: Handle,
 }
 
-type State = RefCell<Option<Taken>>;
+/// The snapshot kept while open, and the size the layer was last drawn at.
+#[derive(Default)]
+struct Kept {
+    taken: Option<Taken>,
+    last: Option<Size>,
+}
+
+type State = RefCell<Kept>;
 
 struct Snapshot<'a, M> {
     content: Element<'a, M>,
@@ -120,8 +131,18 @@ impl<M> Snapshot<'_, M> {
     /// What lies behind (captured now, or kept from an earlier frame of this open).
     fn backdrop(&self, tree: &Tree, renderer: &mut iced::Renderer, b: Rectangle) -> Option<Handle> {
         let state = tree.state.downcast_ref::<State>();
-        if let Some(t) = state.borrow().as_ref().filter(|t| t.size == b.size()) {
-            return Some(t.picture.clone());
+        let last = state.borrow_mut().last.replace(b.size());
+        let kept = state
+            .borrow()
+            .taken
+            .as_ref()
+            .map(|t| (t.size, t.picture.clone()));
+        match kept {
+            Some((size, picture)) if size == b.size() => return Some(picture),
+            // the window is being resized under an open menu: the flat card until the size
+            // holds for two frames (a capture per resize frame cost ~250 ms each on lavapipe)
+            Some(_) if last != Some(b.size()) => return None,
+            _ => {}
         }
         let k = (SNAPSHOT_MAX as f32 / b.width.max(b.height)).min(1.0);
         let (w, h) = ((b.width * k).round() as u32, (b.height * k).round() as u32);
@@ -147,7 +168,7 @@ impl<M> Snapshot<'_, M> {
         }
         STATS.snapshots.fetch_add(1, Ordering::Relaxed);
         let picture = Handle::from_rgba(w, h, bytes);
-        *state.borrow_mut() = Some(Taken {
+        state.borrow_mut().taken = Some(Taken {
             size: b.size(),
             picture: picture.clone(),
         });
@@ -160,7 +181,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Snapshot<'_, M> {
         tree::Tag::of::<State>()
     }
     fn state(&self) -> tree::State {
-        tree::State::new(State::new(None))
+        tree::State::new(State::default())
     }
     fn children(&self) -> Vec<Tree> {
         vec![Tree::new(&self.content)]
@@ -203,8 +224,11 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Snapshot<'_, M> {
                 viewport,
             )
         };
+        // (a device known not to draw glass, or a software adapter: nothing to capture for)
         let wanted = super::enabled()
             && matches!(renderer, iced::Renderer::Primary(_))
+            && super::support() != Some(false)
+            && !super::software_adapter()
             && super::current().is_none()
             && !CAPTURING.get();
         let b = layout.bounds();

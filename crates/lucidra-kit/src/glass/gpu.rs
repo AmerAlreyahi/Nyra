@@ -493,6 +493,8 @@ impl shader::Pipeline for Pipeline {
         let error = ready(device.pop_error_scope()).flatten();
         let mut p = made;
         p.supported = can && error.is_none();
+        // (what `glass::available` reads: until this is known the surfaces keep their flat face)
+        super::note_support(p.supported);
         STATS.pipelines.fetch_add(1, Ordering::Relaxed);
         p
     }

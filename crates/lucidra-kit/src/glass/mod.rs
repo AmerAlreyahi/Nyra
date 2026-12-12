@@ -23,12 +23,13 @@ mod snapshot;
 pub use snapshot::{SNAPSHOT_MAX, frosted, frosting, snapshot};
 
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 use iced::advanced::Widget;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer;
 use iced::advanced::widget::{Tree, tree};
+use iced::wgpu;
 use iced::widget::image::Handle;
 use iced::{Color, Element, Rectangle, mouse};
 
@@ -106,6 +107,106 @@ pub static STATS: Stats = Stats {
     snapshot_us: AtomicU64::new(0),
 };
 
+/// Unknown (no glass pipeline made yet), supported, not supported (`gpu::Pipeline::new`).
+const UNKNOWN: u8 = 0;
+const YES: u8 = 1;
+const NO: u8 = 2;
+static SUPPORT: AtomicU8 = AtomicU8::new(UNKNOWN);
+/// The wgpu adapter's kind: unknown (not probed yet), hardware, software (lavapipe, llvmpipe,
+/// WARP: a CPU rasteriser behind wgpu, treated like the CPU renderer: no glass, no fades).
+static ADAPTER: AtomicU8 = AtomicU8::new(UNKNOWN);
+static PROBING: AtomicBool = AtomicBool::new(false);
+
+/// The glass pipeline was made: whether this device can draw it (storage buffers in fragment
+/// shaders, the pipelines valid).
+pub(crate) fn note_support(ok: bool) {
+    SUPPORT.store(if ok { YES } else { NO }, Ordering::Relaxed);
+}
+
+/// Whether this device draws glass: `None` until the first glass pipeline is made.
+pub fn support() -> Option<bool> {
+    match SUPPORT.load(Ordering::Relaxed) {
+        YES => Some(true),
+        NO => Some(false),
+        _ => None,
+    }
+}
+
+/// Tests: as if the pipeline had (or had not, or not yet) been made.
+#[doc(hidden)]
+pub fn force_support(support: Option<bool>) {
+    let v = match support {
+        Some(true) => YES,
+        Some(false) => NO,
+        None => UNKNOWN,
+    };
+    SUPPORT.store(v, Ordering::Relaxed);
+}
+
+/// A wgpu adapter of `kind` is a software rasteriser (`DeviceType::Cpu`: lavapipe, llvmpipe,
+/// WARP, SwiftShader).
+pub fn is_software(kind: wgpu::DeviceType) -> bool {
+    kind == wgpu::DeviceType::Cpu
+}
+
+/// Records the wgpu adapter's kind (the probe does; tests and the GPU harness say "hardware" to
+/// draw glass on lavapipe on purpose).
+pub fn note_adapter(kind: wgpu::DeviceType) {
+    let v = if is_software(kind) { NO } else { YES };
+    ADAPTER.store(v, Ordering::Relaxed);
+}
+
+/// Tests and the GPU harness: the adapter counts as hardware (glass and fades on lavapipe).
+pub fn assume_hardware() {
+    note_adapter(wgpu::DeviceType::DiscreteGpu);
+}
+
+/// The wgpu adapter is a software rasteriser. Unknown counts as hardware; the first call starts a
+/// one-time probe on its own thread (iced hands out no adapter information: the probe asks wgpu
+/// for the adapter iced's defaults pick, reads its kind and drops it).
+// ponytail: the probe mirrors iced's adapter choice (backends and power preference from the
+// environment, no surface); read iced's own adapter if it ever exposes it.
+pub fn software_adapter() -> bool {
+    match ADAPTER.load(Ordering::Relaxed) {
+        NO => true,
+        YES => false,
+        _ => {
+            if !PROBING.swap(true, Ordering::Relaxed) {
+                let _ = std::thread::Builder::new()
+                    .name("adapter probe".into())
+                    .spawn(probe);
+            }
+            false
+        }
+    }
+}
+
+fn probe() {
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::from_env().unwrap_or(wgpu::Backends::all()),
+        ..wgpu::InstanceDescriptor::from_env_or_default()
+    });
+    let options = wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::from_env()
+            .unwrap_or(wgpu::PowerPreference::HighPerformance),
+        compatible_surface: None,
+        force_fallback_adapter: false,
+    };
+    let mut request = std::pin::pin!(instance.request_adapter(&options));
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    let adapter = loop {
+        if let std::task::Poll::Ready(a) = request.as_mut().poll(&mut cx) {
+            break a;
+        }
+        std::thread::yield_now();
+    };
+    match adapter {
+        Ok(a) => note_adapter(a.get_info().device_type),
+        // (none: iced falls back to the CPU renderer, which the fades see themselves)
+        Err(_) => ADAPTER.store(YES, Ordering::Relaxed),
+    }
+}
+
 /// Turns glass on or off (Reduce transparency): off, every surface keeps its flat fill.
 pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
@@ -176,7 +277,12 @@ pub fn draw(
     radius: f32,
     dark: bool,
 ) -> bool {
-    if !available(renderer) {
+    // (support unknown: drawn, so the pipeline gets made, over the caller's flat face)
+    if !enabled()
+        || !matches!(renderer, iced::Renderer::Primary(_))
+        || support() == Some(false)
+        || software_adapter()
+    {
         return false;
     }
     let Some(backdrop) = current() else {
@@ -216,10 +322,15 @@ pub fn draw(
     true
 }
 
-/// [`draw`] would draw glass here now: glass is on, the renderer is wgpu and something lies
-/// behind (a media stage's picture or a window snapshot).
+/// [`draw`] draws glass here now **for sure**: glass is on, the renderer is wgpu on a hardware
+/// adapter, the device is known to draw it and something lies behind (a media stage's picture or
+/// a window snapshot). Only then may a surface leave out its flat face.
 pub fn available(renderer: &iced::Renderer) -> bool {
-    enabled() && matches!(renderer, iced::Renderer::Primary(_)) && current().is_some()
+    enabled()
+        && matches!(renderer, iced::Renderer::Primary(_))
+        && support() == Some(true)
+        && !software_adapter()
+        && current().is_some()
 }
 
 /// A shader program that hands over one primitive.

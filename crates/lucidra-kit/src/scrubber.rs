@@ -273,6 +273,7 @@ fn bubble<'a, M: 'a>(h: &Hover, duration: f32) -> Element<'a, M> {
             let th = len((p::PREVIEW_W / aspect.max(0.1)).clamp(lo, hi));
             column![
                 image(handle.clone())
+                    .opacity(super::fade::alpha())
                     .width(w)
                     .height(th)
                     .content_fit(iced::ContentFit::Cover)

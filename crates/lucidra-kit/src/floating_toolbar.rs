@@ -470,7 +470,7 @@ pub fn captions<'a, M: Clone + 'a>(
                         live && matches!(status, button::Status::Hovered | button::Status::Pressed);
                     let mut s = on_glass_style(live, false, edge / 2.0, button::Status::Active);
                     s.background = match (hot, close) {
-                        (true, true) => Some(fixed::CLOSE_HOVER.into()),
+                        (true, true) => Some(super::fade::apply(fixed::CLOSE_HOVER).into()),
                         (true, false) => Some(c().hover.into()),
                         _ => None,
                     };
@@ -570,6 +570,7 @@ pub fn minimap<'a, M: 'a>(
     let (w, h) = (len(width), (len(width) / aspect).round());
     let inner = (half(ck::RADIUS) - len(ck::PAD)).max(0.0);
     let pic = iced::widget::image(image)
+        .opacity(super::fade::alpha())
         .width(w)
         .height(h)
         .border_radius(inner)
@@ -602,7 +603,8 @@ impl<M> iced::widget::canvas::Program<M> for InView {
             width: self.0.width * bw,
             height: self.0.height * bh,
         };
-        let dim = fixed::GLASS.scale_alpha(0.7);
+        // (drawn inside the chrome's `fade` scope: at its opacity)
+        let dim = super::fade::apply(fixed::GLASS.scale_alpha(0.7));
         // the picture's rounded face less the part in view (even-odd: the hole stays clear)
         let veil = Path::new(|b| {
             b.rounded_rectangle(Point::ORIGIN, bounds.size(), self.1.into());

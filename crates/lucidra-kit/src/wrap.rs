@@ -58,6 +58,19 @@ pub trait Hook<Message> {
         (content.as_widget()).draw(tree, renderer, theme, style, layout, cursor, viewport);
     }
 
+    /// The pointer's look over the content (the content's own by default).
+    fn mouse_interaction(
+        &self,
+        content: &Element<'_, Message>,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &R,
+    ) -> mouse::Interaction {
+        (content.as_widget()).mouse_interaction(tree, layout, cursor, viewport, renderer)
+    }
+
     /// The hook's say over the content's overlay (a tooltip, a dropdown list), which iced
     /// draws apart from the content: what an overlay needs at draw time (a theme) is set here.
     fn overlay<'b>(
@@ -170,7 +183,7 @@ impl<Message, H: Hook<Message>> Widget<Message, T, R> for Wrap<'_, Message, H> {
         viewport: &Rectangle,
         renderer: &R,
     ) -> mouse::Interaction {
-        (self.content.as_widget()).mouse_interaction(tree, layout, cursor, viewport, renderer)
+        (self.hook).mouse_interaction(&self.content, tree, layout, cursor, viewport, renderer)
     }
     fn overlay<'b>(
         &'b mut self,

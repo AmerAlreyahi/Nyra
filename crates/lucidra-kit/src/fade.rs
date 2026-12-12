@@ -146,9 +146,10 @@ pub fn note_renderer(renderer: &iced::Renderer) {
     }
 }
 
-/// This thread draws with the CPU renderer (or has not drawn yet).
+/// This thread draws with the CPU renderer (or has not drawn yet), or wgpu runs on a software
+/// adapter (lavapipe, llvmpipe, WARP: `glass::software_adapter`): no frame to spare for a fade.
 pub fn cpu() -> bool {
-    CPU.get()
+    CPU.get() || super::glass::software_adapter()
 }
 
 /// Says which renderer this thread draws with (`note_renderer` does it while drawing; tests of
@@ -170,8 +171,17 @@ pub fn scoped<T>(alpha: f32, build: impl FnOnce() -> T) -> T {
             STEP.set(self.0);
         }
     }
-    let _restore = Restore(STEP.replace(step(alpha)));
+    // (a scope inside a scope multiplies, as `drawn` does at draw time)
+    let _restore = Restore(STEP.replace(times(step(alpha), STEP.get())));
     build()
+}
+
+/// Two steps multiplied (`STEPS` is 1); never 0 from two non-zero steps.
+fn times(a: u8, b: u8) -> u8 {
+    match (a, b) {
+        (0, _) | (_, 0) => 0,
+        _ => ((u16::from(a) * u16::from(b) / u16::from(STEPS)) as u8).max(1),
+    }
 }
 
 /// `content` drawn at `alpha` (its style closures read the faded theme) and moved by `shift`.
@@ -224,9 +234,7 @@ impl<M> wrap::Hook<M> for Drawn {
             }
         }
         // (a scope inside a scope multiplies)
-        let outer = STEP.get();
-        let step = (u16::from(self.step) * u16::from(outer) / u16::from(STEPS)) as u8;
-        let _restore = Restore(STEP.replace(step.max(1)), SHIFT.get());
+        let _restore = Restore(STEP.replace(times(self.step, STEP.get())), SHIFT.get());
         let draw = |r: &mut iced::Renderer| {
             content
                 .as_widget()
@@ -418,6 +426,11 @@ mod tests {
         // tiny alphas still show (step ≥ 1), almost-1 still fades
         assert!(scoped(0.001, alpha) > 0.0);
         assert!(scoped(0.999, alpha) < 1.0);
+        // scopes nest by multiplying, at build time as at draw time
+        assert_eq!(scoped(0.5, || scoped(0.5, alpha)), 0.25);
+        assert_eq!(scoped(0.5, || scoped(1.0, alpha)), 0.5);
+        assert_eq!(scoped(0.5, || scoped(0.0, alpha)), 0.0);
+        assert_eq!(alpha(), 1.0);
     }
 
     /// AC-FADE-2: a fader follows the approved timing — in 150 ms soft (chrome), out 180 ms on
@@ -432,6 +445,7 @@ mod tests {
         cpu.set(true, t0);
         assert_eq!((cpu.alpha(), cpu.moving()), (1.0, false));
         set_cpu(false);
+        super::super::glass::assume_hardware();
         let t0 = Instant::now();
         let ms = |n| t0 + Duration::from_millis(n);
         let mut f = Fader::new(motion::CHROME, false, t0);
@@ -469,6 +483,48 @@ mod tests {
         assert_eq!((r.alpha(), r.visible()), (0.0, false));
         motion::set_reduced(false);
         set_cpu(true);
+    }
+
+    /// AC-FADE-1 (review): pictures fade with their scope as colours do — the floating player's
+    /// art, the Viewer's minimap picture (and its veil), the scrubber's preview.
+    #[test]
+    fn ac_fade_1_pictures_fade_with_their_scope() {
+        use crate::testing::{self, Direction, ThemeId};
+        use iced::widget::container;
+        let white = iced::widget::image::Handle::from_rgba(8, 8, vec![255u8; 8 * 8 * 4]);
+        let centre = |faded: f32, minimap: bool| {
+            let white = white.clone();
+            let (w, _, px) = testing::render_rgba(
+                move || -> Element<'static, ()> {
+                    let pic = fade(faded, Shift::NONE, move || match minimap {
+                        true => super::super::floating_toolbar::minimap(
+                            white,
+                            1.0,
+                            80.0,
+                            Rectangle::new(Point::ORIGIN, iced::Size::new(1.0, 1.0)),
+                        ),
+                        false => super::super::now_playing::art(Some(white), 80.0, 0.0),
+                    });
+                    container(pic)
+                        .style(|_| container::Style::default().background(Color::BLACK))
+                        .width(160)
+                        .height(160)
+                        .into()
+                },
+                iced::Size::new(160.0, 160.0),
+                1.0,
+                ThemeId::Sapphire,
+                Direction::Ltr,
+            );
+            // the picture's middle
+            let i = ((45 * w + 45) * 4) as usize;
+            px[i]
+        };
+        for minimap in [false, true] {
+            let (full, half) = (centre(1.0, minimap), centre(0.5, minimap));
+            assert!(full > 240, "minimap {minimap}: {full}");
+            assert!(half < 200 && half > 60, "minimap {minimap}: half {half}");
+        }
     }
 
     /// A shift moves rectangles the way the transformation draws them.

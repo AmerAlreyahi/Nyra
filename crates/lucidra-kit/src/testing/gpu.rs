@@ -27,6 +27,8 @@ fn block_on<F: std::future::Future>(f: F) -> F::Output {
 /// iced's wgpu renderer, offscreen, with the app's fonts (`None`: no adapter).
 pub fn renderer() -> Option<iced::Renderer> {
     super::super::text::load();
+    // (the GPU tests draw glass and fades on lavapipe on purpose)
+    super::super::glass::assume_hardware();
     let r = block_on(<iced::Renderer as Headless>::new(
         super::super::text::ui_font(),
         Pixels(16.0),
