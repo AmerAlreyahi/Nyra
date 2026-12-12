@@ -24,7 +24,7 @@ use super::photo::Photo;
 use crate::app::{Message, State};
 use crate::fades::{Fades, faded};
 use crate::i18n::{self, Strings};
-use crate::viewer::{Go, Msg, Stage as Level, zoom};
+use crate::viewer::{Go, Msg, Stage as Level, region, zoom};
 
 /// The title pill's widest name (the design's 420 px room).
 const TITLE_ROOM: f32 = 420.0;
@@ -91,7 +91,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                     turns: turn.quarters,
                     scale: vw.scale,
                     sharp: level.stage == Level::Full && z >= 2.0,
-                    hide_pointer: !chrome_on && !vw.over,
+                    hide_pointer: !chrome_on && !vw.over.any(),
                     backdrop: slot.backdrop().cloned(),
                     stage: media::stage_colour(stage_kind),
                 }
@@ -292,8 +292,8 @@ fn toolbar_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messa
     };
     bar::bottom(
         mouse_area(body)
-            .on_enter(vm(Msg::Over(true)))
-            .on_exit(vm(Msg::Over(false))),
+            .on_enter(vm(Msg::Over(region::TOOLBAR, true)))
+            .on_exit(vm(Msg::Over(region::TOOLBAR, false))),
     )
 }
 
@@ -346,21 +346,25 @@ fn zoom_menu<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
 /// the image as stored).
 fn minimap<'a>(state: &'a State) -> Option<Element<'a, Message>> {
     let vw = &state.viewer;
+    if !vw.minimap_shown() {
+        return None;
+    }
     let image = vw.turned()?;
     // (the view as drawn: during a zoom glide the mark follows the picture)
     let shown = vw.shown_view();
-    if vw.turn().quarters % 2 == 1 || !shown.overflows(image, vw.viewport, vw.scale) {
-        return None;
-    }
     let level = vw.slot()?.level.as_ref()?;
     let visible = shown.visible(image, vw.viewport, vw.scale);
     Some(
-        container(bar::minimap(
-            level.handle.clone(),
-            image.width / image.height,
-            MINIMAP_W,
-            visible,
-        ))
+        container(
+            mouse_area(bar::minimap(
+                level.handle.clone(),
+                image.width / image.height,
+                MINIMAP_W,
+                visible,
+            ))
+            .on_enter(vm(Msg::Over(region::MINIMAP, true)))
+            .on_exit(vm(Msg::Over(region::MINIMAP, false))),
+        )
         .padding(dir::pad(Padding {
             top: 0.0,
             right: v::EDGE,
@@ -416,8 +420,8 @@ fn top<'a>(
     };
     mouse_area(bar::top_bar(start, end))
         .on_press(Message::Chrome(Chrome::Caption(Caption::Drag)))
-        .on_enter(vm(Msg::Over(true)))
-        .on_exit(vm(Msg::Over(false)))
+        .on_enter(vm(Msg::Over(region::TOP, true)))
+        .on_exit(vm(Msg::Over(region::TOP, false)))
         .into()
 }
 
@@ -429,9 +433,21 @@ fn sides<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         true => ("→", "←"),
     };
     let to = |go: Go| vw.target(go).map(|_| vm(Msg::Go(go)));
+    // (each button its own hover region: the full-width row itself must not count as chrome)
+    let held = |button: Element<'a, Message>| -> Element<'a, Message> {
+        mouse_area(button)
+            .on_enter(vm(Msg::Over(region::SIDES, true)))
+            .on_exit(vm(Msg::Over(region::SIDES, false)))
+            .into()
+    };
     bar::sides(
-        Some(bar::nav(false, s.v_previous, back_key, to(Go::Previous))),
-        Some(bar::nav(true, s.v_next, next_key, to(Go::Next))),
+        Some(held(bar::nav(
+            false,
+            s.v_previous,
+            back_key,
+            to(Go::Previous),
+        ))),
+        Some(held(bar::nav(true, s.v_next, next_key, to(Go::Next)))),
     )
 }
 

@@ -20,6 +20,8 @@ use iced::widget::image::Handle;
 use iced::{Point, Size, Subscription, Task, Vector, window};
 use iced_runtime::image::{Allocation, allocate};
 use lucidra_core::settings;
+
+use crate::hover::Hover;
 use lucidra_kit::info_panel::Histogram;
 use lucidra_media::image::cache::ByteLru;
 use lucidra_media::image::folder::{self, Siblings};
@@ -35,6 +37,14 @@ pub const IDLE: Duration = Duration::from_millis(2000);
 pub const ZEN_EDGE: f32 = 80.0;
 /// Pointer movement under this many px does not wake the chrome.
 const MOVE_SLOP: f32 = 3.0;
+
+/// The chrome regions the pointer can rest on (`Msg::Over`; one bit each in `Viewer::over`).
+pub mod region {
+    pub const TOP: u8 = 0;
+    pub const TOOLBAR: u8 = 1;
+    pub const SIDES: u8 = 2;
+    pub const MINIMAP: u8 = 3;
+}
 
 /// The levels of an image, worst to best.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -223,8 +233,10 @@ pub enum Msg {
     Fullscreen,
     /// The pointer moved (window coordinates).
     Moved(Point),
-    /// The pointer is over a floating card (it never hides then).
-    Over(bool),
+    /// The pointer entered / left one of the chrome's regions (it never hides then).
+    Over(u8, bool),
+    /// A mouse button went down (`false`) or up (`true`) anywhere: activity, and a pan ends.
+    Press(bool),
     Beat(Instant),
     /// A frame of the zoom glide's clock (only while one runs).
     Frame(Instant),
@@ -262,7 +274,12 @@ pub struct Viewer {
     pub chrome: bool,
     last_move: Instant,
     last_at: Option<Point>,
-    pub over: bool,
+    pub over: Hover,
+    /// A pan (a drag of the photo) is in progress: the chrome stays.
+    panning: bool,
+    /// The app holds the chrome up (the info panel, a menu or dialog over it, keyboard focus in
+    /// a chrome control): set by the app before each update (AC-UXF-1).
+    pub held: bool,
     pub menu: bool,
     pub zen: bool,
     pub fullscreen: bool,
@@ -291,7 +308,9 @@ impl Default for Viewer {
             chrome: true,
             last_move: Instant::now(),
             last_at: None,
-            over: false,
+            over: Hover::default(),
+            panning: false,
+            held: false,
             menu: false,
             zen: false,
             fullscreen: false,
@@ -399,14 +418,16 @@ impl Viewer {
         self.drawn = self.glide.map(|g| zoom::View::posed(g.at(now)));
     }
 
-    /// The chrome may hide by itself now (spec §9.2).
-    pub fn may_hide(&self, info_open: bool) -> bool {
+    /// The chrome may hide by itself now (spec §9.2, AC-UXF-1): the pointer is over none of its
+    /// regions, no menu / panel / dialog / focus holds it (`held`), no pan is going.
+    pub fn may_hide(&self, held: bool) -> bool {
         self.shown
             && self.chrome
             && !self.zen
-            && !self.over
+            && !self.over.any()
+            && !self.panning
             && !self.menu
-            && !info_open
+            && !held
             && self.slot().is_none_or(|s| s.error.is_none())
             && !self.files.is_empty()
     }
@@ -505,8 +526,54 @@ impl Viewer {
         rtl: bool,
     ) -> (Task<Msg>, Effects) {
         let mut fx = Effects::default();
+        // any action on the chrome or the photo restarts the idle clock (AC-UXF-1)
+        let acts = matches!(
+            msg,
+            Msg::Go(_)
+                | Msg::Key(_)
+                | Msg::ZoomIn
+                | Msg::ZoomOut
+                | Msg::Zoom(_)
+                | Msg::Menu
+                | Msg::MenuClose
+                | Msg::Wheel { .. }
+                | Msg::Toggle(_)
+                | Msg::Pan(_)
+                | Msg::Rotate(_)
+                | Msg::Flip
+                | Msg::Info
+                | Msg::CloseInfo
+                | Msg::Zen
+                | Msg::Fullscreen
+                | Msg::Press(_)
+                | Msg::ShowInFolder
+                | Msg::CopyPath
+        );
+        if acts {
+            self.last_move = Instant::now();
+        }
         let task = self.step(msg, settings, rtl, &mut fx);
+        // a region that went away under the pointer never says it left
+        if !self.minimap_shown() {
+            self.over.set(region::MINIMAP, false);
+        }
+        if self.files.len() < 2 {
+            self.over.set(region::SIDES, false);
+        }
         (task, fx)
+    }
+
+    /// The minimap is on screen: the image is larger than the stage and not turned a quarter (the
+    /// map shows the image as stored).
+    pub fn minimap_shown(&self) -> bool {
+        let Some(image) = self.turned() else {
+            return false;
+        };
+        self.turn().quarters.is_multiple_of(2)
+            && self
+                .shown_view()
+                .overflows(image, self.viewport, self.scale)
+            && self.slot().is_some_and(|s| s.level.is_some())
     }
 
     fn step(
@@ -607,6 +674,7 @@ impl Viewer {
                 _ => self.snap(),
             },
             Msg::Pan(by) => {
+                self.panning = true;
                 self.take_over();
                 if let Some(image) = self.turned() {
                     self.view.pan_by(by, image, self.viewport, self.scale);
@@ -653,23 +721,25 @@ impl Viewer {
             Msg::Zen => {
                 self.zen = !self.zen;
                 self.chrome = !self.zen;
+                self.over.clear();
                 self.menu = false;
                 self.last_move = Instant::now();
             }
             Msg::Fullscreen => return self.set_fullscreen(!self.fullscreen),
             Msg::Moved(at) => self.moved(at),
-            Msg::Over(over) => {
-                self.over = over;
+            Msg::Press(up) => self.panning &= !up,
+            Msg::Over(region, over) => {
+                self.over.set(region, over);
                 if over {
                     self.chrome = !self.zen || self.chrome;
                 }
                 self.last_move = Instant::now();
             }
             Msg::Beat(now) => {
-                if self.may_hide(settings.info)
-                    && now.saturating_duration_since(self.last_move) >= IDLE
+                if self.may_hide(self.held) && now.saturating_duration_since(self.last_move) >= IDLE
                 {
                     self.chrome = false;
+                    self.over.clear();
                 }
             }
             Msg::Library => self.close(),
@@ -1290,6 +1360,8 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
         iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
             Some(Msg::Moved(position))
         }
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => Some(Msg::Press(false)),
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(_)) => Some(Msg::Press(true)),
         _ => None,
     }
 }
@@ -1835,6 +1907,105 @@ mod tests {
         assert!(!v.needs_full());
     }
 
+    /// A Viewer with `n` photos whose chrome is up and whose idle clock started just now.
+    fn live(n: usize) -> (Viewer, settings::Viewer) {
+        let mut v = shown(n, 0);
+        v.chrome = true;
+        v.last_move = Instant::now();
+        (v, settings::Viewer::default())
+    }
+
+    fn beat(v: &mut Viewer, s: &mut settings::Viewer, after: Duration) {
+        let _ = v.update(Msg::Beat(Instant::now() + after), s, false);
+    }
+
+    #[test]
+    fn ac_uxf_1_repeated_next_clicks_without_moving_keep_the_chrome() {
+        let _one = serial();
+        let (mut v, mut s) = live(5);
+        // (the pointer rests on the next arrow, which is not reported hovered; the clock had
+        // run out when each click came)
+        for _ in 0..4 {
+            v.last_move = Instant::now() - IDLE;
+            let _ = v.update(Msg::Go(Go::Next), &mut s, false);
+            beat(&mut v, &mut s, Duration::from_millis(50));
+            assert!(v.chrome, "a click restarts the idle clock");
+        }
+        // idle over the photo still hides
+        beat(&mut v, &mut s, IDLE + Duration::from_millis(100));
+        assert!(!v.chrome, "idle over the photo hides after IDLE");
+    }
+
+    #[test]
+    fn ac_uxf_1_every_action_restarts_the_idle_clock() {
+        let _one = serial();
+        for msg in [
+            Msg::ZoomIn,
+            Msg::Wheel {
+                notches: 1.0,
+                at: Point::new(10.0, 10.0),
+            },
+            Msg::Key(Key::Right),
+            Msg::Rotate(true),
+            Msg::Flip,
+            Msg::Press(false),
+            Msg::Pan(Vector::new(1.0, 1.0)),
+            Msg::Info,
+        ] {
+            let (mut v, mut s) = live(3);
+            v.last_move = Instant::now() - IDLE;
+            let _ = v.update(msg.clone(), &mut s, false);
+            beat(&mut v, &mut s, Duration::from_millis(50));
+            assert!(v.chrome, "{msg:?} is activity");
+        }
+    }
+
+    #[test]
+    fn ac_uxf_1_each_region_holds_the_chrome_on_its_own() {
+        let _one = serial();
+        let (mut v, mut s) = live(3);
+        let _ = v.update(Msg::Over(region::TOP, true), &mut s, false);
+        let _ = v.update(Msg::Over(region::SIDES, true), &mut s, false);
+        // the pointer slides from the top bar onto an arrow: the top bar's exit must not release
+        let _ = v.update(Msg::Over(region::TOP, false), &mut s, false);
+        assert!(!v.may_hide(false), "still over the arrow");
+        let _ = v.update(Msg::Over(region::SIDES, false), &mut s, false);
+        assert!(v.may_hide(false));
+    }
+
+    #[test]
+    fn ac_uxf_1_a_menu_dialog_focus_or_pan_holds_the_chrome() {
+        let _one = serial();
+        let (mut v, mut s) = live(3);
+        // (the app passes `held`: info panel, context menu, dialog, keyboard focus)
+        assert!(!v.may_hide(true));
+        v.held = true;
+        v.last_move = Instant::now() - IDLE;
+        beat(&mut v, &mut s, Duration::ZERO);
+        assert!(v.chrome, "a Beat while held never hides");
+        v.held = false;
+        // a pan in progress, until the button goes up
+        let _ = v.update(Msg::Pan(Vector::new(1.0, 0.0)), &mut s, false);
+        assert!(!v.may_hide(false));
+        let _ = v.update(Msg::Press(true), &mut s, false);
+        assert!(v.may_hide(false));
+    }
+
+    #[test]
+    fn ac_uxf_1_a_region_gone_under_the_pointer_does_not_stick() {
+        let _one = serial();
+        let (mut v, mut s) = live(3);
+        let _ = v.update(Msg::Over(region::MINIMAP, true), &mut s, false);
+        // (no zoomed image: the minimap is not drawn, so it can never say the pointer left)
+        let _ = v.update(Msg::Over(region::SIDES, false), &mut s, false);
+        assert!(v.may_hide(false));
+        // zen (the sides unmount) forgets the hover too
+        let _ = v.update(Msg::Over(region::SIDES, true), &mut s, false);
+        let _ = v.update(Msg::Zen, &mut s, false);
+        let _ = v.update(Msg::Zen, &mut s, false);
+        assert!(v.may_hide(false));
+    }
+
     #[test]
     fn ac_view_7_the_chrome_hides_after_idle_but_not_while_held() {
         let _one = serial();
@@ -1842,10 +2013,10 @@ mod tests {
         let mut s = settings::Viewer::default();
         let later = Instant::now() + IDLE + Duration::from_millis(10);
         // over a card: stays
-        let _ = v.update(Msg::Over(true), &mut s, false);
+        let _ = v.update(Msg::Over(region::TOP, true), &mut s, false);
         let _ = v.update(Msg::Beat(later), &mut s, false);
         assert!(v.chrome);
-        let _ = v.update(Msg::Over(false), &mut s, false);
+        let _ = v.update(Msg::Over(region::TOP, false), &mut s, false);
         // the info panel open: stays
         s.info = true;
         assert!(!v.may_hide(s.info));
