@@ -2254,6 +2254,7 @@ impl State {
             || self.viewer.gliding()
             || self.library.fading()
             || self.library.tree_moving(self.now)
+            || self.player.art_moving(self.now)
             || self.current.moving()
             || lucidra_kit::motion::Moving::moving(&self.pages, self.now)
             || lucidra_kit::motion::Moving::moving(&self.side, self.now)
