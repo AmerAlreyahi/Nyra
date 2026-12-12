@@ -97,19 +97,31 @@ of the running app. Manual test for the owner is below.
     `Switch<Route>`: **AC-ML-3 PAGE is done** (navigation slides the page, Back from the start edge, RTL
     mirrored, the floating player stays above, the clock stops after). Test:
     `app::tests::ac_ml_3_a_navigation_slides_the_page_and_the_clock_stops_after`.
-- **Not done yet** (next, in this order; each is one `Appear`/`Expand`/`Glide`/`Switch`/`Reactive` field or
-  wrapper plus a test naming the criterion):
-  1. AC-ML-3: hover/press on every button, row, tile and chip (`kit::anim::button` / `lift` around the kit's
-     button, icon_button, chip, nav rows; they read the pointer themselves), sidebar collapse and groups
-     (`Expand::width` / `height`, the RTL-aware one), active-row indicator (`Glide`), indexing line,
-     search pill focus, window maximise rim.
-  2. AC-ML-4 library (Stagger on enter/filter, segmented thumbs, scroll-to-date, folder tree `Expand`,
-     empty to grid `Crossfade`, drag-over feedback).
-  3. AC-ML-5 viewer and players (HERO, SLIDE next/previous, rotate, panel `Expand`, volume indicator,
-     queue `LIST`, `DOCK`, toasts). These files are being changed by `fix/ux-batch-1`: do them after that
-     merges, or expect conflicts in `viewer.rs`, `video.rs`, `view/viewer.rs`, `view/video.rs`, `view/song.rs`.
-  4. AC-ML-6 settings and dialogs (page `Switch`, search results `Switch`, mark `Crossfade`).
-  5. AC-ML-7 / 8 for the whole app: the frame-clock idle test per scenario, one reduced-motion test per
-     screen, the changed screens' goldens (Daylight + Sapphire, LTR + RTL), the owner's manual test script.
+- **Done since** (each its own commit, gate green after the block):
+  - AC-ML-3 HOVER, PRESS: every live `focus::Stop` (all kit buttons, icon buttons, chips, nav rows) is a
+    `Reactive` (`Look::BUTTON`, `.look(..)` overrides); disabled stops and arrow-driven controls (sliders)
+    are not; the CPU renderer draws them at rest. Test `focus::tests::ac_ml_3_a_live_press_is_reactive_...`.
+  - AC-ML-3 EXPAND: `Expand::width_from`, `sidebar::sidebar_with`, `State.side`, `State.group_x`.
+    Tests `sidebar::tests::ac_ml_3_the_sidebar_width_animates_...`, `..._a_group_opens_by_height_...`,
+    `app::tests::ac_ml_3_the_sidebar_and_its_groups_animate_and_the_clock_stops`.
+  - AC-ML-3 APPEAR + GLIDE: the indexing line (`State.indexing`, `State.index_share`,
+    `State.sync_indexing()`); `app::tests::ac_ml_3_the_indexing_line_appears_...`.
+  - AC-ML-3 GLIDE: the window rim and corner radius (`State.rim`); `ac_ml_3_maximise_glides_the_rim_...`.
+  - AC-ML-4 STAGGER: `Library.stagger`, restarted on a filter change, a layout change and `arrived()`;
+    tiles numbered by their place on screen; `app::tests::ac_ml_4_the_grid_staggers_on_enter_filter_...`.
+  - Perf: `tests/motion_lively_perf.rs::ac_ml_3_page_switch_frame_cost` (release, whole window, empty
+    Folders page): mid-slide 0.368 ms best, at rest 0.255 ms best.
+- **Not done yet** (next, in this order):
+  1. AC-ML-3 left: active-row indicator `Glide` (one bar that moves between rows; needs the rows' y in
+     the kit), search-pill focus ring (a stateful wrapper around `text_input`'s focus).
+  2. AC-ML-4 left: filter-chip and layout segmented thumbs (`GLIDE`), grid reflow (`LIST`),
+     scroll-to-date (`GLIDE`), folder tree `Expand`, empty to grid `Crossfade`, checklist ticks,
+     recently-played covers (`THUMB_IN`), drag-over feedback (`Appear`); tile hover (`Look::TILE`) on the
+     grid is not wrapped yet (so no hover cost on a 100k grid was added or measured).
+  3. AC-ML-5 viewer and players: waits for `fix/ux-batch-1` to merge (see the earlier list).
+  4. AC-ML-6 settings and dialogs: page `Switch`, search results `Switch`, hit mark `Crossfade` (fixes the
+     wrong comment near app.rs:2034), toggles and segmented `GLIDE`, dropdown `MENU`, theme/mode/language
+     `CROSSFADE`, focus ring `GLIDE`.
+  5. AC-ML-7 / 8 for the whole app and the owner's manual test script.
 - The page switch's leaving page keeps its widget state (scroll offset): `Switch` gives each content its own
   place in a 3-slot stack (`ac_ml_3_a_leaving_page_keeps_its_scroll_offset`).

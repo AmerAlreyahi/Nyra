@@ -227,3 +227,41 @@ fn ac_ml_7_fader_frame_micro() {
         ns[ns.len() * 99 / 100]
     );
 }
+
+/// AC-ML-3 perf: a whole-window frame (build the app's view, lay it out, record the draw) while a
+/// page slides, against the same page at rest, best of N, release.
+#[test]
+#[ignore = "a measurement: run with --release --ignored --nocapture"]
+fn ac_ml_3_page_switch_frame_cost() {
+    use lucidra_app::app::{Message, State};
+    use lucidra_app::route::Route;
+    let mut r = lucidra_kit::testing::shot::renderer();
+    let mut s = State::new(lucidra_core::settings::Settings::default());
+    gpu();
+    let _ = s.update(Message::Go(Route::Folders));
+    let started = s.now;
+    let frame_at = |s: &mut State, at: Instant, r: &mut iced::Renderer| {
+        gpu();
+        s.now = at;
+        let mut ui = UserInterface::build(
+            lucidra_app::view::view(s),
+            Size::new(1280.0, 800.0),
+            Cache::default(),
+            r,
+        );
+        let style = renderer::Style {
+            text_color: Color::WHITE,
+        };
+        ui.draw(r, &iced::Theme::Dark, &style, mouse::Cursor::Unavailable);
+    };
+    let mid = best(100, || {
+        frame_at(&mut s, started + Duration::from_millis(100), &mut r)
+    });
+    let rest = best(100, || {
+        frame_at(&mut s, started + Duration::from_secs(3), &mut r)
+    });
+    println!(
+        "PERF page switch, whole window frame, best/median ms: mid-slide {:.3} / {:.3}; at rest {:.3} / {:.3}",
+        mid.0, mid.1, rest.0, rest.1
+    );
+}
