@@ -9,6 +9,7 @@
 pub mod context;
 mod current;
 pub mod library;
+mod music;
 mod photo;
 mod player;
 mod settings;
@@ -511,15 +512,10 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
 /// The content card: the page's title and, until its feature lands, an honest placeholder.
 fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let route = state.route();
-    // the Music page is Now playing until the music library arrives (AC-AUDIO-6)
-    // (a film collapsed into its card shows over it too: what plays is always on screen,
-    // review blocker)
+    // the Music page is Recently played until the music library arrives (owner 2026-12-12);
+    // the floating player shows over it as over every page (what plays is always on screen)
     if route == Route::Music {
-        let page = player::music(state, s);
-        return match current::layer(state, s) {
-            Some(layer) => stack![page, layer].width(Fill).height(Fill).into(),
-            None => page,
-        };
+        return card(state, s, music::recent(state, s));
     }
     if matches!(route, Route::Timeline | Route::Folders) {
         let body = match route {

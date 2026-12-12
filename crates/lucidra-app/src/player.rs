@@ -406,6 +406,8 @@ impl Player {
     /// Waveforms for the current track and the preloaded next one, computed on worker threads
     /// (only while Now playing is on screen: the app calls this then); jobs for anything else
     /// are cancelled.
+    // ponytail: nothing shows the waveform while the Music page is Recently played (owner
+    // 2026-12-12), so the app does not ask; it comes back with the music library's Now playing.
     pub fn ask_waves(&mut self) -> Task<Msg> {
         use std::sync::atomic::{AtomicBool, Ordering};
         let mut wanted: Vec<PathBuf> = Vec::with_capacity(2);
@@ -452,6 +454,39 @@ impl Player {
             ));
         }
         Task::batch(tasks)
+    }
+
+    /// The current track started playing: it goes on top of Recently played (owner
+    /// 2026-12-12), saved with the settings.
+    fn note_played(&self, p: &mut settings::Player, fx: &mut Effects) {
+        if let Some(entry) = self.current().and_then(|t| played(t, now_s())) {
+            p.played(entry);
+            fx.save = true;
+        }
+    }
+
+    /// The covers of Recently played's songs not decoded yet (the Music page shows them: the app
+    /// asks while it is on screen). The same cache and worker as the queue's rows.
+    pub fn ask_recent_art(&mut self, recent: &[settings::Played]) -> Task<Msg> {
+        let mut wanted: Vec<(String, Art, bool)> = Vec::new();
+        for r in recent {
+            let (Some(key), Some(cover)) = (&r.cover_key, &r.cover) else {
+                continue;
+            };
+            if self.row_art(key).is_some()
+                || self.art_asked.contains(key)
+                || self.art_failed.contains(key)
+                || wanted.iter().any(|(k, ..)| k == key)
+            {
+                continue;
+            }
+            let art = match r.embedded {
+                true => Art::Embedded(PathBuf::from(cover)),
+                false => Art::Folder(PathBuf::from(cover)),
+            };
+            wanted.push((key.clone(), art, false));
+        }
+        self.fetch_art(wanted)
     }
 
     /// A decoded cover's row art.
@@ -591,6 +626,17 @@ impl Player {
                         _ => (0..self.queue.len())
                             .find(|&j| self.queue.get(j).is_some_and(|t| t.path == path)),
                     };
+                    // (Recently played shows the tags once they are read)
+                    if let Some(r) = p.recent.iter_mut().find(|r| Path::new(&r.path) == path) {
+                        let mut track = Track::new(path.clone());
+                        track.tagged(t.clone());
+                        if let Some(new) = played(&track, r.at)
+                            && *r != new
+                        {
+                            *r = new;
+                            fx.save = true;
+                        }
+                    }
                     if let Some(track) = at.and_then(|j| self.queue.get_mut(j)) {
                         track.tagged(t);
                     }
@@ -1045,6 +1091,10 @@ impl Player {
                     if duration.is_some() {
                         self.duration = duration;
                     }
+                    // (loaded paused, as a restored queue is: played once it plays)
+                    if !self.paused {
+                        self.note_played(p, fx);
+                    }
                 }
             }
             Event::Advanced { path, duration } => {
@@ -1061,6 +1111,7 @@ impl Player {
                 self.duration = duration.or_else(|| self.current().and_then(Track::seconds));
                 self.relink();
                 fx.save = true;
+                self.note_played(p, fx);
                 return self.ask_art();
             }
             Event::Duration(d) => self.duration = Some(d),
@@ -1070,6 +1121,12 @@ impl Player {
                 if self.loaded && paused != self.paused {
                     self.paused = paused;
                     fx.save = true;
+                    // (a song loaded paused that now plays; a resume of the song on top of
+                    // Recently played changes nothing there)
+                    let on_top = p.recent.first().map(|r| Path::new(&r.path));
+                    if !paused && self.current().map(|t| t.path.as_path()) != on_top {
+                        self.note_played(p, fx);
+                    }
                 }
             }
             Event::Ended => {
@@ -1139,6 +1196,11 @@ impl Player {
             }
             wanted.push((key, art, is_current));
         }
+        self.fetch_art(wanted)
+    }
+
+    /// Decodes the covers `wanted` (key, where, for the stage too) on a worker thread.
+    fn fetch_art(&mut self, wanted: Vec<(String, Art, bool)>) -> Task<Msg> {
         if wanted.is_empty() {
             return Task::none();
         }
@@ -1325,6 +1387,30 @@ fn read_tags(paths: Vec<PathBuf>, first: usize) -> Task<Msg> {
     Task::run(from, Msg::Tagged)
 }
 
+/// `t` as Recently played keeps it, played at `at` (s since 1970, UTC). `None`: its path is
+/// not UTF-8 text.
+// ponytail: a non-UTF-8 Linux file name is not remembered (as the queue's); store bytes once the
+// music library's catalog keeps what was played.
+fn played(t: &Track, at: i64) -> Option<settings::Played> {
+    let art = t.tags.as_ref().and_then(|g| g.art.as_ref());
+    Some(settings::Played {
+        path: t.path.to_str()?.to_string(),
+        title: t.title.clone(),
+        artist: t.artist().map(String::from),
+        at,
+        cover: art.and_then(|a| a.source().to_str()).map(String::from),
+        embedded: matches!(art, Some(Art::Embedded(_))),
+        cover_key: t.art_key().map(String::from),
+    })
+}
+
+/// Now, in seconds since 1970 (UTC).
+fn now_s() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
 /// A shuffle seed from the clock.
 fn seed() -> u64 {
     std::time::SystemTime::now()
@@ -1455,6 +1541,69 @@ pub(crate) mod tests {
         go(&mut pl, &mut p, Msg::Engine(Event::Ended));
         assert!(pl.ended && !pl.playing());
         assert_eq!(pl.position, 50.0, "the progress stays full");
+    }
+
+    /// Owner 2026-12-12 (Music page = Recently played): a song that starts playing goes on top
+    /// of the list (saved), gapless moves add the next one, a song loaded paused counts once it
+    /// plays, a resume of the song on top changes nothing, and tags read later fill its words.
+    #[test]
+    fn owner_2026_12_12_songs_that_play_go_on_top_of_recently_played() {
+        let (mut pl, _fake, mut p) = player(3);
+        let started = |i: usize| {
+            Msg::Engine(Event::Started {
+                path: format!("/m/{i}.flac").into(),
+                duration: Some(100.0),
+            })
+        };
+        go(&mut pl, &mut p, Msg::Press(Press::Row(1)));
+        let fx = go(&mut pl, &mut p, started(1));
+        assert!(fx.save, "saved with the settings");
+        assert_eq!(p.recent.len(), 1);
+        assert_eq!(
+            (p.recent[0].path.as_str(), p.recent[0].title.as_str()),
+            ("/m/1.flac", "1")
+        );
+        assert!(p.recent[0].at > 1_700_000_000, "when: now");
+        go(
+            &mut pl,
+            &mut p,
+            Msg::Engine(Event::Advanced {
+                path: "/m/2.flac".into(),
+                duration: Some(50.0),
+            }),
+        );
+        let paths: Vec<&str> = p.recent.iter().map(|r| r.path.as_str()).collect();
+        assert_eq!(paths, ["/m/2.flac", "/m/1.flac"], "newest first");
+        // pause and resume the song on top: no change, no save for it
+        go(&mut pl, &mut p, Msg::Engine(Event::Paused(true)));
+        let before = p.recent.clone();
+        go(&mut pl, &mut p, Msg::Engine(Event::Paused(false)));
+        assert_eq!(p.recent, before);
+        // the tags arrive: the title and artist follow
+        let tags = Tags {
+            title: Some("Harbour".into()),
+            artist: Some("Coastlines".into()),
+            ..Tags::default()
+        };
+        go(
+            &mut pl,
+            &mut p,
+            Msg::Tagged(vec![(2, "/m/2.flac".into(), tags)]),
+        );
+        assert_eq!(
+            (p.recent[0].title.as_str(), p.recent[0].artist.as_deref()),
+            ("Harbour", Some("Coastlines"))
+        );
+        // a restored queue loads paused: not played until it plays
+        let (mut back, _fake, _) = player(3);
+        let mut q = settings::Player::default();
+        back.paused = true;
+        back.queue.play(0);
+        go(&mut back, &mut q, started(0));
+        assert!(q.recent.is_empty(), "loaded paused: not played");
+        back.loaded = true;
+        go(&mut back, &mut q, Msg::Engine(Event::Paused(false)));
+        assert_eq!(q.recent.len(), 1, "played once it plays");
     }
 
     #[test]

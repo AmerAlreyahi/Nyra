@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Now playing on the Music page (docs/specs/audio-player.md AC-AUDIO-6; the docked bar of
-//! AC-AUDIO-7 is replaced by the floating player, docs/specs/floating-player.md AC-FP-2): the kit's `now_playing` parts, fed by the app's
-//! player state. Pure: no IO, no clock.
-use iced::widget::{container, stack};
-use iced::{Element, Fill, Padding};
+//! The player's shared view parts (the song view, `song.rs`, and its Up next panel): the kit's
+//! `now_playing` words and queue rows, the format line, the error card, fed by the app's player
+//! state. The Music page's Now playing (AC-AUDIO-6) gave way to Recently played (owner
+//! 2026-12-12, `music.rs`); the full-window song view is Now playing. Pure: no IO, no clock.
+use iced::widget::container;
+use iced::{Element, Fill};
 use lucidra_core::settings::ReplayGain;
-use lucidra_kit::dir;
-use lucidra_kit::empty_state::{self, EmptyState};
 use lucidra_kit::error_card::{self, ErrorCard};
-use lucidra_kit::floating_card;
-use lucidra_kit::icon::Icon;
-use lucidra_kit::now_playing::{self, Press, Queue, Repeat as KitRepeat, Row, Stage, Words};
+use lucidra_kit::now_playing::{self, Press, Queue, Repeat as KitRepeat, Row, Words};
 use lucidra_kit::tokens::player as p;
-use lucidra_kit::waveform::{Detail, Waveform};
+use lucidra_kit::waveform::Detail;
 
 use crate::app::{Message, State};
 use crate::i18n::Strings;
@@ -97,110 +94,6 @@ pub fn details(state: &State, t: &Track, s: &'static Strings) -> Vec<Detail> {
     out
 }
 
-/// The Music page in place of the content card: Now playing (stage + queue cards), or
-/// nothing playing.
-pub fn music<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    let pl = &state.player;
-    let Some(track) = shown(pl) else {
-        return nothing_playing(pl, s);
-    };
-    let narrow = state.window_size.width < p::NARROW_W;
-    let stage_content: Element<'a, Message> = match &pl.failure {
-        Some(f) => failure(f, pl.details, s),
-        None => stage(state, track, s),
-    };
-    let stage_content = match narrow {
-        false => stage_content,
-        true => stack![
-            stage_content,
-            container(now_playing::queue_toggle(pl.queue_open, words(s), on))
-                .width(Fill)
-                .align_x(dir::end())
-                .padding(p::TOGGLE_INSET),
-        ]
-        .into(),
-    };
-    let tint = track.art_key().and_then(|k| pl.row_art(k)).map(|a| a.tint);
-    let stage_card = now_playing::stage_card(stage_content, tint);
-    match (narrow, pl.queue_open) {
-        (false, _) => now_playing::cards(stage_card, Some(queue(pl, state.window_size.height, s))),
-        // ponytail: the narrow window swaps the stage for the queue instead of a slide-over;
-        // make it the kit's slide_over once the Player window (video PR) has one.
-        (true, true) => floating_card::floating_card(stack![
-            queue(pl, state.window_size.height, s),
-            container(now_playing::queue_toggle(true, words(s), on))
-                .width(Fill)
-                .align_x(dir::end())
-                .padding(Padding {
-                    top: p::TOGGLE_INSET,
-                    right: p::TOGGLE_ROOM,
-                    bottom: 0.0,
-                    left: p::TOGGLE_ROOM,
-                })
-        ])
-        .width(Fill)
-        .height(Fill)
-        .into(),
-        (true, false) => now_playing::cards(stage_card, None),
-    }
-}
-
-/// The art's side for the window (`ART`, `ART_WIDE` on a large window; never more than the
-/// stage card leaves for it).
-pub fn art_px(state: &State) -> f32 {
-    let size = state.window_size;
-    let want = match size.width >= p::WIDE.0 && size.height >= p::WIDE.1 {
-        true => p::ART_WIDE,
-        false => p::ART,
-    };
-    // the stage card: the window less the title bar and the gutter
-    let card_h = size.height
-        - lucidra_kit::tokens::settings::HEADER
-        - 2.0 * lucidra_kit::tokens::settings::GUTTER;
-    want.min(card_h - p::STAGE_ROOM).max(p::ART_MIN)
-}
-
-fn stage<'a>(state: &'a State, t: &'a Track, s: &'static Strings) -> Element<'a, Message> {
-    let pl = &state.player;
-    let art = pl
-        .stage_art
-        .as_ref()
-        .and_then(|(k, h)| (t.art_key() == Some(k.as_str())).then(|| h.clone()));
-    now_playing::stage(
-        Stage {
-            art,
-            art_px: art_px(state),
-            title: &t.title,
-            artist: t.artist().unwrap_or(s.unknown_artist),
-            album: t.album().unwrap_or(s.unknown_album),
-            year: t.year.as_deref(),
-            // the waveform (flat until its peaks are computed, or for a format without them)
-            progress: Waveform::new(
-                pl.wave(&t.path),
-                pl.duration.unwrap_or(0.0) as f32,
-                pl.position as f32,
-            )
-            .on_seek(|at| Message::Player(Msg::Seek(at)))
-            .view(),
-            details: details(state, t, s),
-            playing: pl.playing(),
-            shuffle: pl.queue.shuffle(),
-            repeat: repeat(pl),
-            favourite: t.favourite,
-            volume: state.settings.player.volume(),
-            previous: pl.has_previous(),
-            words: words(s),
-        },
-        on,
-    )
-}
-
-/// The queue card's content (`Up next` with the summary, the rows, Clear queue).
-/// Only the rows on screen are built (a 10,000-track queue costs what a screenful does).
-pub(super) fn queue<'a>(pl: &'a Player, height: f32, s: &'static Strings) -> Element<'a, Message> {
-    queue_with(pl, height, s, words(s))
-}
-
 /// The queue in the floating panel: its tab already says "Up next", so the list's own head keeps
 /// only the summary.
 pub(super) fn queue_in_panel<'a>(
@@ -247,26 +140,6 @@ fn queue_with<'a>(
         },
         on,
     )
-}
-
-/// Nothing queued: the kit render's empty state (`player-now-playing-empty`). "Go to Music" is
-/// left out: this is the Music page.
-fn nothing_playing<'a>(pl: &'a Player, s: &'static Strings) -> Element<'a, Message> {
-    let body: Element<'a, Message> = match &pl.failure {
-        Some(f) => failure(f, pl.details, s),
-        None => empty_state::placed(empty_state::empty_state(EmptyState {
-            glyph: Icon::Music,
-            headline: s.nothing_playing,
-            body: s.nothing_playing_d,
-            primary: Some((s.open_music, Message::Player(Msg::OpenFiles))),
-            secondary: None,
-            keys: &["Ctrl", "O"],
-        })),
-    };
-    floating_card::floating_card(body)
-        .width(Fill)
-        .height(Fill)
-        .into()
 }
 
 /// The error card (AC-AUDIO-10 / 11), centred in the stage.

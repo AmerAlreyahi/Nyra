@@ -52,7 +52,9 @@ artist"). Cover art: the embedded front cover (else the first picture), else `co
 art is decoded off the UI thread to the stage size (≤ 480 px) and the row size (40 px) and kept in a
 small LRU (32 albums). A file without tags or art still plays and shows the `disc` placeholder.
 
-**AC-AUDIO-6 Now playing (Music page).** The Music page shows the kit's Now playing exactly as
+**AC-AUDIO-6 Now playing (Music page).** *Superseded (owner 2026-12-12): the Music page is
+Recently played until the music library exists (`docs/specs/music-recent.md`); Now playing is the
+full-window song view (`docs/specs/floating-player.md` AC-FP-7). The text below is history.* The Music page shows the kit's Now playing exactly as
 `design/screens/player-now-playing/` inside the shell (the stage card and the 380 px queue card in
 place of the content card, sidebar and title bar as everywhere): art 360 (480 when the window is
 ≥ 1800 × 1000; never more than the stage card's height − 300), title, `artist · album`, scrubber with timecodes, transport, favourite + volume,
@@ -134,7 +136,7 @@ the bar and Settings › Player mirror per the component specs (progress and tra
 | AC-AUDIO-3 | `queue::tests::ac_audio_3_*` (next/previous, repeat, shuffle); app `ac_audio_3_*` (load + gapless link, restart after 3 s, skip interval); `app::tests::the_shell_keys_map_to_their_messages` |
 | AC-AUDIO-4 | `tests/engine.rs` `ac_audio_4_plays_two_tracks_gaplessly_*` (real mpv, `ao=null`) |
 | AC-AUDIO-5 | `tests/tags.rs` `ac_audio_5_*` (generated tagged WAV with embedded PNG, folder covers, ffmpeg formats); `lucidra-media` `cover::tests::ac_audio_5_*` |
-| AC-AUDIO-6 | goldens `shell-now-playing-*`, `shell-now-playing-empty-*` (`tests/shell.rs`); media `waveform::tests::ac_audio_6_*`; app `ac_audio_6_waveforms_for_current_and_next_only_cancelled_on_change`; tags `ac_audio_6_replaygain_values_parse_and_junk_does_not`, codec names in `tests/tags.rs` |
+| AC-AUDIO-6 | (superseded 2026-12-12: the goldens `shell-now-playing-*`, `shell-now-playing-empty-*` went with the page; `docs/specs/music-recent.md`) media `waveform::tests::ac_audio_6_*`; app `ac_audio_6_waveforms_for_current_and_next_only_cancelled_on_change`; tags `ac_audio_6_replaygain_values_parse_and_junk_does_not`, codec names in `tests/tags.rs` |
 | AC-AUDIO-7 | superseded by AC-FP-2: goldens `shell-fp-pill-page-*`, `library-fp-pill-*`; kit gallery `float_player` (the `now_playing_dock` sheet stays until the kit part is removed) |
 | AC-AUDIO-8 | core `settings::tests::ac_audio_8_*`; app `ac_audio_8_*` (place restored, settings reach the engine); golden `shell-settings-player-*`; settings search entries |
 | AC-AUDIO-9 | `tests/engine.rs` `ac_audio_9_no_position_events_while_paused`, `ac_audio_9_after_stop_the_thread_blocks_and_the_idle_drop_comes`; app `ac_audio_9_an_idle_engine_is_dropped_*`, `ac_audio_9_an_idle_timeout_while_playing_is_ignored`, `ac_audio_9_ten_thousand_files_cost_the_ui_thread_little`; kit `only_the_rows_on_screen_are_built`; `docs/perf.md` |

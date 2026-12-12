@@ -185,6 +185,9 @@ pub enum Message {
     /// Settings › Library's Remove on a root: it asks first, as the menu row does (owner
     /// 2026-12-12).
     AskRemoveFolder(i64),
+    /// A row of the Music page's Recently played was clicked: that song plays (one media at a
+    /// time: a film closes, its place saved; owner 2026-12-12).
+    PlayRecent(usize),
 }
 
 /// Start-up options from the command line.
@@ -600,16 +603,12 @@ impl State {
         }
         self.apply();
         self.want_thumbs();
-        // the waveform, only while the Music page's Now playing is on screen (lazily, current +
-        // next track)
-        if self.route() == Route::Music
-            && self.modal == Modal::None
-            && self.current_item() == Some(Item::Song)
-            && !self.expanded()
-            && !self.viewer.shown
-        {
-            let waves = self.player.ask_waves().map(Message::Player);
-            return Task::batch([task, waves]);
+        // Recently played's covers, only while the Music page is on screen (owner 2026-12-12)
+        if self.route() == Route::Music && !self.expanded() && !self.viewer.shown {
+            let covers = (self.player)
+                .ask_recent_art(&self.settings.player.recent)
+                .map(Message::Player);
+            return Task::batch([task, covers]);
         }
         task
     }
@@ -640,10 +639,9 @@ impl State {
     /// the library on screen (not under the Viewer).
     pub fn float_shown(&self) -> Option<Item> {
         let item = self.current_item()?;
-        // (the Music page is still Now playing with its own transport until the music library
-        // replaces it: one transport on screen, the pill hides there; owner question open)
-        let song_page = item == Item::Song && self.route() == Route::Music;
-        (!self.expanded() && !self.viewer.shown && !song_page).then_some(item)
+        // (the Music page is Recently played, owner 2026-12-12: no transport of its own, so the
+        // pill shows there as on every page)
+        (!self.expanded() && !self.viewer.shown).then_some(item)
     }
 
     /// The bottom padding scrolling pages keep clear for the floating player (AC-FP-6): its
@@ -1076,6 +1074,13 @@ impl State {
             Message::RemoveFolderConfirmed(id) => {
                 let task = self.close_modal();
                 return Task::batch([task, self.library_msg(library::Msg::Remove(id))]);
+            }
+            Message::PlayRecent(i) => {
+                // (the file is looked for off the UI thread; one that is gone is not queued)
+                if let Some(r) = self.settings.player.recent.get(i) {
+                    let path = std::path::PathBuf::from(&r.path);
+                    return self.open_paths(vec![path], true, false);
+                }
             }
             Message::AskRemoveFolder(id) => {
                 let back = match self.modal {
@@ -2616,7 +2621,6 @@ mod tests {
         (s, fake)
     }
 
-    /// A state whose music queue (two tracks, on a recording engine) is loaded and paused.
     /// Owner 2026-12-12: a queue the last run left playing (× did not stop it) comes back at
     /// start as the floating pill, paused, no engine made; one × stopped stays hidden.
     #[test]
@@ -2649,6 +2653,38 @@ mod tests {
         assert_eq!(s.float_shown(), None, "× stopped it: nothing shows");
     }
 
+    /// Owner 2026-12-12: the Music page is Recently played; a row plays its song (one media at
+    /// a time: a film closes, its place saved), and the pill shows on the page (no transport of
+    /// its own any more).
+    #[test]
+    fn owner_2026_12_12_recently_played_rows_play_and_the_pill_shows_on_the_music_page() {
+        let (mut s, fake) = film_playing();
+        s.settings.player.recent = vec![lucidra_core::settings::Played {
+            path: "/m/a.flac".into(),
+            title: "A".into(),
+            artist: None,
+            at: 0,
+            cover: None,
+            embedded: false,
+            cover_key: None,
+        }];
+        let _ = s.update(Message::Go(Route::Music));
+        let _ = s.update(Message::PlayRecent(0));
+        assert!(!s.video.shown, "the film handed over");
+        assert!(fake.take().contains(&"stop".to_string()));
+        // a row past the list does nothing
+        let _ = s.update(Message::PlayRecent(9));
+        let mut s = State::new(Settings::default());
+        let _ = music_loaded(&mut s);
+        let _ = s.update(Message::Go(Route::Music));
+        assert_eq!(
+            s.float_shown(),
+            Some(Item::Song),
+            "the pill on the Music page"
+        );
+    }
+
+    /// A state whose music queue (two tracks, on a recording engine) is loaded and paused.
     fn music_loaded(s: &mut State) -> std::sync::Arc<crate::player::tests::Fake> {
         let fake = std::sync::Arc::new(crate::player::tests::Fake::default());
         s.player = Player::with_engine(fake.clone());
