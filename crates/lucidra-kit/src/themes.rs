@@ -66,8 +66,13 @@ thread_local! {
     static CURRENT: Cell<&'static Theme> = const { Cell::new(&SAPPHIRE) };
 }
 
-/// The theme in use.
+/// The theme in use (inside a `fade` scope: its faded copy, every colour at the scope's alpha).
 pub fn current() -> &'static Theme {
+    super::fade::theme(CURRENT.get())
+}
+
+/// The theme set (`set`), unfaded: what a scope that switches theme restores.
+pub fn base() -> &'static Theme {
     CURRENT.get()
 }
 
@@ -127,10 +132,10 @@ pub fn card_edge() -> Option<Color> {
 
 /// The fill of a box raised inside a card (`tone::RAISED_*`).
 pub fn raised() -> Color {
-    match current().light {
+    super::fade::apply(match current().light {
         true => Color::from_rgba8(0x0f, 0x17, 0x2a, tone::RAISED_LIGHT),
         false => Color::from_rgba(1.0, 1.0, 1.0, tone::RAISED_DARK),
-    }
+    })
 }
 
 /// The open row's soft tint (polish 2026-12-07, proposal §3.4): the accent at 16 % on dark

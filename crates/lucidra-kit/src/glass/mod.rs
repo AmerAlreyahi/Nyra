@@ -18,6 +18,9 @@
 //! names wgpu (`tests/architecture.rs`).
 pub mod gpu;
 pub mod material;
+mod snapshot;
+
+pub use snapshot::{SNAPSHOT_MAX, frosted, frosting, snapshot};
 
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -61,6 +64,13 @@ pub struct Backdrop {
 thread_local! {
     static BEHIND: RefCell<Option<Backdrop>> = const { RefCell::new(None) };
     static IN_SCOPE: Cell<bool> = const { Cell::new(false) };
+    /// A snapshot is being rendered (`snapshot`): glass primitives in it are left out.
+    static CAPTURING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A snapshot of the window is being rendered on this thread.
+pub(crate) fn capturing() -> bool {
+    CAPTURING.get()
 }
 
 /// The frame being drawn (each `scope` draw starts one).
@@ -80,6 +90,10 @@ pub struct Stats {
     pub rebuilt_px: AtomicU64,
     /// Glass surfaces drawn.
     pub draws: AtomicU64,
+    /// Window snapshots taken (`snapshot`: one per open floating layer).
+    pub snapshots: AtomicU64,
+    /// The last snapshot's capture time (µs: the offscreen render and its read-back).
+    pub snapshot_us: AtomicU64,
 }
 
 pub static STATS: Stats = Stats {
@@ -88,6 +102,8 @@ pub static STATS: Stats = Stats {
     rebuilds: AtomicU64::new(0),
     rebuilt_px: AtomicU64::new(0),
     draws: AtomicU64::new(0),
+    snapshots: AtomicU64::new(0),
+    snapshot_us: AtomicU64::new(0),
 };
 
 /// Turns glass on or off (Reduce transparency): off, every surface keeps its flat fill.
@@ -160,18 +176,26 @@ pub fn draw(
     radius: f32,
     dark: bool,
 ) -> bool {
-    if !enabled() || !matches!(renderer, iced::Renderer::Primary(_)) {
+    if !available(renderer) {
         return false;
     }
     let Some(backdrop) = current() else {
         return false;
     };
+    // (inside a `fade` scope: at its opacity, where its shift draws the content)
+    let alpha = super::fade::alpha();
+    if alpha <= 0.0 {
+        return true;
+    }
+    let shift = super::fade::shift();
+    let bounds = shift.map(bounds);
+    let radius = radius * shift.scale;
     let epoch = EPOCH.load(Ordering::Relaxed);
     // (2 px round it: the glass's darkened outer hairline sits just outside its shape)
     let room = bounds.expand(2.0);
     // iced hands a primitive to the renderer through its shader widget only: draw one, once
     let shader = iced::widget::Shader::<(), _>::new(Once(Cell::new(Some(gpu::Primitive::new(
-        epoch, bounds, radius, dark, backdrop,
+        epoch, bounds, radius, dark, alpha, backdrop,
     )))));
     let tree = Tree {
         tag: tree::Tag::of::<()>(),
@@ -192,6 +216,12 @@ pub fn draw(
     true
 }
 
+/// [`draw`] would draw glass here now: glass is on, the renderer is wgpu and something lies
+/// behind (a media stage's picture or a window snapshot).
+pub fn available(renderer: &iced::Renderer) -> bool {
+    enabled() && matches!(renderer, iced::Renderer::Primary(_)) && current().is_some()
+}
+
 /// A shader program that hands over one primitive.
 struct Once(Cell<Option<gpu::Primitive>>);
 
@@ -207,6 +237,7 @@ impl<M> iced::widget::shader::Program<M> for Once {
                 bounds,
                 0.0,
                 true,
+                1.0,
                 Backdrop {
                     source: Source::Video,
                     at: bounds,

@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Glass over the app's own surfaces (owner 2026-12-12: "try the one-time snapshot"; ADR 0008
+//! amendment 2026-12-12, spike `spikes/glass-snapshot/`): a menu over the library grid, the
+//! sidebar or Settings frosts what lies behind it, like the chrome over a photo.
+//!
+//! iced hands no frame back (its window surface is `RENDER_ATTACHMENT` only: a primitive cannot
+//! read its target). What it can do is render its own layer stack offscreen
+//! (`Headless::screenshot`, iced's path for `window::screenshot`); and while a floating layer
+//! draws, that stack holds exactly what lies behind it. So [`snapshot`] (a full-window layer)
+//! renders it **once**, at ≤ [`SNAPSHOT_MAX`] px on its long side, the first time it draws, keeps
+//! it in its widget state while it stays open (a still backdrop: blurred once, then only the
+//! glass quads are drawn) and lets it go when it closes. Cards in it made with [`frosted`] draw
+//! glass over it; everywhere else (tiny-skia, Reduce transparency, a device without glass) they
+//! draw as they always have.
+//!
+//! Cost (lavapipe, 1440 × 900, `spikes/glass-snapshot/RESULTS.md`): the capture ~5 ms once per
+//! open, 2.5 MB kept while open; then the same per-frame cost as the chrome's glass. Nothing runs
+//! while nothing moves.
+// ponytail: the capture reads the picture back to the CPU and uploads it again (iced's public
+// path, every backend); render the stack straight into a glass texture (`present` into our own
+// view, needs the device before the first glass) to save the read-back's GPU wait and 2.5 MB.
+// ponytail: the snapshot is not retaken while the layer stays open (a thumbnail arriving under an
+// open menu shows from the next open); a backdrop that keeps moving (the floating player over a
+// scrolling grid) stays flat: a capture per frame cost +15 ms/frame on lavapipe.
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::Ordering;
+
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::renderer::{self, Headless};
+use iced::advanced::widget::{Operation, Tree, tree};
+use iced::advanced::{Clipboard, Shell, Widget, overlay};
+use iced::widget::image::Handle;
+use iced::{Element, Event, Rectangle, Size, Vector, mouse};
+
+use super::super::{themes, wrap};
+use super::{BEHIND, Backdrop, CAPTURING, EPOCH, IN_SCOPE, STATS, Source};
+
+/// The snapshot's long side (px): the glass frosts it by 13 pt at half the window's resolution,
+/// as it does a photo's backdrop copy (`BACKDROP_MAX`).
+pub const SNAPSHOT_MAX: u32 = super::BACKDROP_MAX;
+
+thread_local! {
+    /// A [`frosted`] card is drawing on glass: its frame leaves out its opaque fill.
+    static FROSTING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A card is being drawn on glass (the floating menu's frame reads it: no opaque fill then).
+pub fn frosting() -> bool {
+    FROSTING.get()
+}
+
+/// A floating layer over the whole window (a menu's layer): what lies behind it is captured once
+/// when it first draws and is the glass's backdrop for its [`frosted`] cards while it is open.
+/// Inside a media window (a backdrop is registered already) it captures nothing.
+pub fn snapshot<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    Element::new(Snapshot {
+        content: content.into(),
+    })
+}
+
+/// `card` (a floating card with corner `radius`) on Liquid Glass when something lies behind it
+/// (a media stage, a [`snapshot`]), else as it is.
+pub fn frosted<'a, M: 'a>(radius: f32, card: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    wrap::wrap(card, Frosted { radius })
+}
+
+struct Frosted {
+    radius: f32,
+}
+
+impl<M> wrap::Hook<M> for Frosted {
+    fn draw(
+        &self,
+        content: &Element<'_, M>,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        let draw = |r: &mut iced::Renderer| {
+            content
+                .as_widget()
+                .draw(tree, r, theme, style, layout, cursor, viewport)
+        };
+        let b = layout.bounds();
+        let radius = self.radius.min(b.width.min(b.height) / 2.0);
+        let dark = !themes::current().light;
+        if !super::draw(renderer, theme, style, b, radius, dark) {
+            return draw(renderer);
+        }
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                FROSTING.set(self.0);
+            }
+        }
+        let _restore = Restore(FROSTING.replace(true));
+        // (in a layer after the glass: iced draws a layer's quads before its primitives)
+        renderer.with_layer(*viewport, draw);
+    }
+}
+
+/// What a snapshot layer keeps while it is open.
+struct Taken {
+    size: Size,
+    picture: Handle,
+}
+
+type State = RefCell<Option<Taken>>;
+
+struct Snapshot<'a, M> {
+    content: Element<'a, M>,
+}
+
+impl<M> Snapshot<'_, M> {
+    /// What lies behind (captured now, or kept from an earlier frame of this open).
+    fn backdrop(&self, tree: &Tree, renderer: &mut iced::Renderer, b: Rectangle) -> Option<Handle> {
+        let state = tree.state.downcast_ref::<State>();
+        if let Some(t) = state.borrow().as_ref().filter(|t| t.size == b.size()) {
+            return Some(t.picture.clone());
+        }
+        let k = (SNAPSHOT_MAX as f32 / b.width.max(b.height)).min(1.0);
+        let (w, h) = ((b.width * k).round() as u32, (b.height * k).round() as u32);
+        if w == 0 || h == 0 || !k.is_finite() {
+            return None;
+        }
+        struct Done;
+        impl Drop for Done {
+            fn drop(&mut self) {
+                CAPTURING.set(false);
+            }
+        }
+        CAPTURING.set(true);
+        let done = Done;
+        let started = std::time::Instant::now();
+        let bytes = renderer.screenshot(Size::new(w, h), k, themes::base().c.bg);
+        STATS
+            .snapshot_us
+            .store(started.elapsed().as_micros() as u64, Ordering::Relaxed);
+        drop(done);
+        if bytes.len() != (w * h * 4) as usize {
+            return None;
+        }
+        STATS.snapshots.fetch_add(1, Ordering::Relaxed);
+        let picture = Handle::from_rgba(w, h, bytes);
+        *state.borrow_mut() = Some(Taken {
+            size: b.size(),
+            picture: picture.clone(),
+        });
+        Some(picture)
+    }
+}
+
+impl<M> Widget<M, iced::Theme, iced::Renderer> for Snapshot<'_, M> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+    fn state(&self) -> tree::State {
+        tree::State::new(State::new(None))
+    }
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+    fn size(&self) -> Size<iced::Length> {
+        self.content.as_widget().size()
+    }
+    fn size_hint(&self) -> Size<iced::Length> {
+        self.content.as_widget().size_hint()
+    }
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        (self.content.as_widget_mut()).layout(&mut tree.children[0], renderer, limits)
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let draw = |r: &mut iced::Renderer| {
+            (self.content.as_widget()).draw(
+                &tree.children[0],
+                r,
+                theme,
+                style,
+                layout,
+                cursor,
+                viewport,
+            )
+        };
+        let wanted = super::enabled()
+            && matches!(renderer, iced::Renderer::Primary(_))
+            && super::current().is_none()
+            && !CAPTURING.get();
+        let b = layout.bounds();
+        let Some(picture) = wanted.then(|| self.backdrop(tree, renderer, b)).flatten() else {
+            return draw(renderer);
+        };
+        // its own frame of glass, as a media window's `scope` opens one
+        struct Close(bool);
+        impl Drop for Close {
+            fn drop(&mut self) {
+                BEHIND.with_borrow_mut(|b| *b = None);
+                IN_SCOPE.set(self.0);
+            }
+        }
+        EPOCH.fetch_add(1, Ordering::Relaxed);
+        let _close = Close(IN_SCOPE.replace(true));
+        BEHIND.with_borrow_mut(|behind| {
+            *behind = Some(Backdrop {
+                source: Source::Image(picture),
+                at: b,
+                turns: 0,
+                stage: themes::base().c.bg,
+            })
+        });
+        draw(renderer);
+    }
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        (self.content.as_widget_mut()).operate(&mut tree.children[0], layout, renderer, operation);
+    }
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        viewport: &Rectangle,
+    ) {
+        (self.content.as_widget_mut()).update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        (self.content.as_widget()).mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, M, iced::Theme, iced::Renderer>> {
+        (self.content.as_widget_mut()).overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}

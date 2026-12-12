@@ -111,7 +111,8 @@ pub fn frame<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> iced::widget::Container<'a, Message> {
     container(content).style(|_| container::Style {
-        background: Some(c().dropdown.into()),
+        // (on Liquid Glass, `glass::frosted`: the glass is its face)
+        background: (!super::glass::frosting()).then(|| c().dropdown.into()),
         border: Border::default()
             .rounded(half(radius::DROPDOWN))
             .width(len(1.0))

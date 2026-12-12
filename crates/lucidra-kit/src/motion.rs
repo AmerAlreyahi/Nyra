@@ -144,6 +144,12 @@ pub const PANEL: Pace = Pace {
     open: (PANEL_OPEN, Curve::Soft),
     close: (PANEL_CLOSE, Curve::EXIT),
 };
+/// Media chrome (and the floating player's widget): 150 ms soft in, 180 ms out after its idle
+/// time (`CHROME_IN` / `CHROME_OUT`; opacity only).
+pub const CHROME: Pace = Pace {
+    open: (CHROME_IN, Curve::Soft),
+    close: (CHROME_OUT, Curve::EXIT),
+};
 /// The toast pill: 180 ms soft in, 130 ms out.
 pub const TOAST_PACE: Pace = Pace {
     open: (TOAST, Curve::Soft),
@@ -170,6 +176,21 @@ impl Shown {
             from: 0.0,
             start: now,
         }
+    }
+
+    /// At rest at `now`: open (`open`) or closed, nothing moving.
+    pub fn at_rest(pace: Pace, open: bool, now: Instant) -> Shown {
+        Shown {
+            pace,
+            open,
+            from: if open { 1.0 } else { 0.0 },
+            start: now,
+        }
+    }
+
+    /// Its timing.
+    pub fn pace(&self) -> Pace {
+        self.pace
     }
 
     /// Starting to close at `now`, from open.

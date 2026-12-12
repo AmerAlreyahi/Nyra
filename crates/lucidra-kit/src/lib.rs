@@ -28,6 +28,7 @@ pub mod dropdown;
 pub mod edge_slide;
 pub mod empty_state;
 pub mod error_card;
+pub mod fade;
 pub mod field;
 pub mod float_player;
 pub mod floating_card;

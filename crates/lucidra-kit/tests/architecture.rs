@@ -302,8 +302,8 @@ fn every_text_names_a_bundled_face() {
 }
 
 /// Not components: the kit's data, clock and plumbing.
-const KIT_DATA: [&str; 8] = [
-    "dir", "lib", "looks", "motion", "scale", "themes", "tokens", "wrap",
+const KIT_DATA: [&str; 9] = [
+    "dir", "fade", "lib", "looks", "motion", "scale", "themes", "tokens", "wrap",
 ];
 
 /// Each kit component has its gallery sheet (`testing/gallery.rs`) and its golden images in

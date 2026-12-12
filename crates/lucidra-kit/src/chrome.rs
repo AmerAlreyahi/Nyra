@@ -26,7 +26,7 @@ use iced::{Border, Center, Element, Fill, Rectangle, mouse};
 
 use super::scale::{half, len};
 use super::tokens::{chrome as k, fixed, media as m, widget_e};
-use super::{dir, glass, themes, wrap};
+use super::{dir, fade, glass, themes, wrap};
 
 /// `content` on the chrome surface with the standard corner (`RADIUS`, at most half its side).
 pub fn surface<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
@@ -45,15 +45,17 @@ pub fn round<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
 
 /// The flat face, its hairline and a bar's divider in the theme being drawn: light glass on light
 /// themes, dark glass on dark ones (owner 2026-12-07: "the glass face follows the theme").
+/// Inside a `fade` scope, at its opacity.
 fn face() -> (iced::Color, iced::Color, iced::Color) {
-    match themes::current().light {
+    let (fill, rim, divider) = match themes::current().light {
         true => (
             m::CHROME_FILL_LIGHT,
             m::CHROME_RIM_LIGHT,
             m::CHROME_DIVIDER_LIGHT,
         ),
         false => (fixed::GLASS, m::CHROME_RIM, m::CHROME_DIVIDER),
-    }
+    };
+    (fade::apply(fill), fade::apply(rim), fade::apply(divider))
 }
 
 /// The chrome's corner for a surface of `bounds` (`RADIUS`, never more than half its side).
@@ -79,26 +81,30 @@ impl<M> wrap::Hook<M> for Surface {
         viewport: &Rectangle,
     ) {
         use iced::advanced::Renderer as _;
+        fade::note_renderer(renderer);
         let b = layout.bounds();
         let r = match self.radius {
             Some(r) => r.min(b.width.min(b.height) / 2.0),
             None => corner(b),
         };
         // the flat face: what the CPU renderer, Reduce transparency and a glass-less GPU show,
-        // and what lies under the glass where there is one (the glass covers it exactly)
+        // and what lies under the glass where there is one (the glass covers it exactly; while
+        // it fades, the glass alone, or the face would show through it)
         let (fill, rim, _) = face();
-        renderer.fill_quad(
-            Quad {
-                bounds: b,
-                border: Border {
-                    color: rim,
-                    width: 1.0,
-                    radius: r.into(),
+        if !(fade::fading() && glass::available(renderer)) {
+            renderer.fill_quad(
+                Quad {
+                    bounds: b,
+                    border: Border {
+                        color: rim,
+                        width: 1.0,
+                        radius: r.into(),
+                    },
+                    ..Quad::default()
                 },
-                ..Quad::default()
-            },
-            fill,
-        );
+                fill,
+            );
+        }
         let draw = |r: &mut iced::Renderer| {
             content
                 .as_widget()

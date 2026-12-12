@@ -99,9 +99,28 @@ impl<M> Hook<M> for Root {
         if let Event::Mouse(_) = event {
             POINTER.set(cursor.position());
         }
+        // (which renderer this window draws with: fades run on the GPU only)
+        super::fade::note_renderer(renderer);
         content.as_widget_mut().update(
             tree, event, layout, cursor, renderer, clipboard, shell, viewport,
         );
+    }
+
+    fn draw(
+        &self,
+        content: &Element<'_, M>,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &iced::advanced::renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        super::fade::note_renderer(renderer);
+        content
+            .as_widget()
+            .draw(tree, renderer, theme, style, layout, cursor, viewport);
     }
 }
 
@@ -317,9 +336,8 @@ pub fn key(event: &Event, rtl: bool) -> Option<Key> {
 /// The open menu over the window: each of `cards` with its top-left corner at its point (window
 /// coordinates, from [`place`]). A press outside the cards (either button) sends `dismiss` and is
 /// taken, as is every key but Esc while the menu is open; the menu's keys go to `on_key`.
-// ponytail: no open / close motion (motion.md: 140 ms fade + 0.98 scale in, 100 ms fade out):
-// iced 0.14 has no group opacity; fade the cards with the kit's planned `fade::scoped`, stepped by
-// `motion::frames` only while it moves (reduced motion: instant, as now).
+// (its motion, motion.md: 140 ms fade + 0.98 scale in, 100 ms fade out, is the app's `fade`
+// scope round it; a dismissed menu fades out as a [`ghost`])
 pub fn layer<'a, M: Clone + 'a>(
     cards: Vec<(Element<'a, M>, Point)>,
     dismiss: M,
@@ -337,13 +355,53 @@ pub fn layer<'a, M: Clone + 'a>(
                 .into(),
         );
     }
-    wrap(
+    // (over the app's own surfaces the layer captures what lies behind once, for the cards'
+    // glass; over media the stage's picture is behind already)
+    super::glass::snapshot(wrap(
         stack(layers).width(Fill).height(Fill),
         Outside {
             dismiss,
             on_key: Box::new(on_key),
         },
-    )
+    ))
+}
+
+/// A dismissed menu's `cards` as it fades out (`motion::CLOSE`): drawn where [`layer`] drew
+/// them, taking no event (the page under it is live again at once).
+pub fn ghost<'a, M: 'a>(cards: Vec<(Element<'a, M>, Point)>) -> Element<'a, M> {
+    let layers: Vec<Element<'a, M>> = cards
+        .into_iter()
+        .map(|(card, at)| {
+            container(card)
+                .padding(Padding {
+                    top: at.y.max(0.0),
+                    left: at.x.max(0.0),
+                    ..Padding::ZERO
+                })
+                .into()
+        })
+        .collect();
+    // (the same tree as `layer`'s: the snapshot it took stays its backdrop)
+    super::glass::snapshot(wrap(stack(layers).width(Fill).height(Fill), Inert))
+}
+
+/// Takes no event.
+struct Inert;
+
+impl<M> Hook<M> for Inert {
+    fn update(
+        &mut self,
+        _: &mut Element<'_, M>,
+        _: &mut Tree,
+        _: &Event,
+        _: Layout<'_>,
+        _: mouse::Cursor,
+        _: &iced::Renderer,
+        _: &mut dyn Clipboard,
+        _: &mut Shell<'_, M>,
+        _: &Rectangle,
+    ) {
+    }
 }
 
 /// What the open menu does with what falls outside its cards.
@@ -550,9 +608,9 @@ pub enum Face {
     /// Over media (the Viewer, the Player): the chrome's Liquid Glass ([`super::chrome::menu`]),
     /// its flat face where the renderer cannot draw glass.
     Glass,
-    /// Over the app's own surfaces (library, sidebar, settings): the flat floating card.
-    // ponytail: the flat card over iced content; glass there needs a one-time snapshot of the
-    // window under the menu (owner question 3 of the flow, not decided yet).
+    /// Over the app's own surfaces (library, sidebar, settings): the floating card, on Liquid
+    /// Glass over a snapshot of the window under it (`glass::snapshot`, owner 2026-12-12) where
+    /// the renderer can draw glass, else the flat card.
     Flat,
 }
 
@@ -566,8 +624,14 @@ pub fn card<'a, M: 'a>(
     match (face, height > max_height) {
         (Face::Glass, false) => super::chrome::menu(width, items),
         (Face::Glass, true) => super::chrome::menu_scrolling(width, max_height, items),
-        (Face::Flat, false) => super::option_list::floating_menu_width(width, items),
-        (Face::Flat, true) => super::option_list::floating_menu_scrolling(width, max_height, items),
+        (Face::Flat, false) => super::glass::frosted(
+            half(radius::DROPDOWN),
+            super::option_list::floating_menu_width(width, items),
+        ),
+        (Face::Flat, true) => super::glass::frosted(
+            half(radius::DROPDOWN),
+            super::option_list::floating_menu_scrolling(width, max_height, items),
+        ),
     }
 }
 

@@ -164,13 +164,14 @@ fn band_in<'a, M: 'a>(
     height: f32,
     corners: iced::border::Radius,
 ) -> Element<'a, M> {
-    let fill = gradient::Linear::new(PI)
-        .add_stop(0.0, top)
-        .add_stop(1.0, bottom);
     container(Space::new())
         .width(Fill)
         .height(len(height))
         .style(move |_| {
+            // (at a `fade` scope's opacity while the chrome fades)
+            let fill = gradient::Linear::new(PI)
+                .add_stop(0.0, super::fade::apply(top))
+                .add_stop(1.0, super::fade::apply(bottom));
             container::Style::default()
                 .background(Background::Gradient(fill.into()))
                 .border(Border::default().rounded(corners))
@@ -239,7 +240,7 @@ pub fn scrims<'a, M: 'a>(
 /// (`divider` vanishes against a white photo), the theme's `rim` on dark ones.
 pub fn card_edge() -> Color {
     match themes::current().light {
-        true => m::CARD_EDGE_LIGHT,
+        true => super::fade::apply(m::CARD_EDGE_LIGHT),
         false => c().rim,
     }
 }
@@ -383,7 +384,7 @@ fn in_theme<T>(theme: &'static Theme, f: impl FnOnce() -> T) -> T {
             themes::set(self.0);
         }
     }
-    let _restore = Restore(themes::current());
+    let _restore = Restore(themes::base());
     themes::set(theme);
     f()
 }

@@ -126,7 +126,7 @@ pub fn render_rgba_in<'a, Message: 'a>(
     theme: &'static Theme,
     direction: Direction,
 ) -> (u32, u32, Vec<u8>) {
-    let before = themes::current();
+    let before = themes::base();
     themes::set(theme);
     let _dir = super::dir::scope(direction.is_rtl());
     let (w, h) = (

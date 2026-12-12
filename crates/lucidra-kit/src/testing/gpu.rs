@@ -50,7 +50,33 @@ pub fn frame<'a, M: 'a>(
     theme: ThemeId,
     direction: Direction,
 ) -> (u32, u32, Vec<u8>, Duration) {
-    let before = themes::current();
+    frame_kept(
+        r,
+        &mut Kept::default(),
+        view,
+        logical,
+        scale,
+        theme,
+        direction,
+    )
+}
+
+/// The widget state kept from one frame to the next, as a window keeps it (a snapshot taken
+/// once, a scroll position).
+#[derive(Default)]
+pub struct Kept(Option<Cache>);
+
+/// [`frame`] with the widget state of the frames before it (`kept`), as the app draws.
+pub fn frame_kept<'a, M: 'a>(
+    r: &mut iced::Renderer,
+    kept: &mut Kept,
+    view: impl FnOnce() -> Element<'a, M>,
+    logical: Size,
+    scale: f32,
+    theme: ThemeId,
+    direction: Direction,
+) -> (u32, u32, Vec<u8>, Duration) {
+    let before = themes::base();
     themes::set(theme.theme());
     let _dir = dir::scope(direction.is_rtl());
     let (w, h) = (
@@ -59,11 +85,12 @@ pub fn frame<'a, M: 'a>(
     );
     let started = Instant::now();
     let element = view();
-    let mut ui = UserInterface::build(element, logical, Cache::default(), r);
+    let mut ui = UserInterface::build(element, logical, kept.0.take().unwrap_or_default(), r);
     let style = renderer::Style {
         text_color: Color::WHITE,
     };
     ui.draw(r, &Theme::Dark, &style, mouse::Cursor::Unavailable);
+    kept.0 = Some(ui.into_cache());
     let bg = themes::c().bg;
     let px = r.screenshot(Size::new(w, h), scale, bg);
     let took = started.elapsed();

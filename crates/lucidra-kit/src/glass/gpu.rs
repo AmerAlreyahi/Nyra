@@ -79,18 +79,28 @@ pub struct Primitive {
     radius: f32,
     /// The dark face (dark themes, the Player); else the light face.
     dark: bool,
+    /// Its opacity (a `fade` scope: the glass's coverage, liquid-rust's "presence").
+    alpha: f32,
     backdrop: Backdrop,
     /// Its instance in this frame's buffers (written in `prepare`).
     index: AtomicU32,
 }
 
 impl Primitive {
-    pub fn new(epoch: u64, rect: Rectangle, radius: f32, dark: bool, backdrop: Backdrop) -> Self {
+    pub fn new(
+        epoch: u64,
+        rect: Rectangle,
+        radius: f32,
+        dark: bool,
+        alpha: f32,
+        backdrop: Backdrop,
+    ) -> Self {
         Primitive {
             epoch,
             rect,
             radius,
             dark,
+            alpha,
             backdrop,
             index: AtomicU32::new(u32::MAX),
         }
@@ -942,8 +952,9 @@ impl shader::Primitive for Primitive {
         _bounds: &Rectangle,
         viewport: &Viewport,
     ) {
-        // (epoch 0: a primitive drawn twice by mistake, empty)
-        if !p.supported || self.epoch == 0 {
+        // (epoch 0: a primitive drawn twice by mistake, empty; a snapshot being taken renders the
+        // layers drawn so far at its own size: glass in them is left out, the real frame draws it)
+        if !p.supported || self.epoch == 0 || super::capturing() {
             return;
         }
         let size = (viewport.physical_width(), viewport.physical_height());
@@ -1000,7 +1011,7 @@ impl shader::Primitive for Primitive {
         let b = clamp_bounds(expand(quad, 2.0 * s + 1.0), screen);
         push4(&mut f.groups, b);
         push4u(&mut f.groups, [index, 1, 0, 0]);
-        push4(&mut f.groups, [0.0, 1.0, 0.0, 0.0]);
+        push4(&mut f.groups, [0.0, self.alpha.clamp(0.0, 1.0), 0.0, 0.0]);
         f.count += 1;
         // where it samples: refraction and frost reach past its edge (liquid-rust `reach`)
         let reach = depth * 1.2 * m.refraction + 8.0 * m.frost * 0.5 * s + 8.0;
@@ -1028,7 +1039,7 @@ impl shader::Primitive for Primitive {
         target: &wgpu::TextureView,
         clip: &Rectangle<u32>,
     ) {
-        if !p.supported || !p.frame.ok || self.epoch != p.frame.epoch {
+        if !p.supported || !p.frame.ok || self.epoch != p.frame.epoch || super::capturing() {
             return;
         }
         let index = self.index.load(Ordering::Relaxed);

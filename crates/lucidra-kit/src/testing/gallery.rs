@@ -810,7 +810,7 @@ fn logo_sheet() {
     use super::super::logo::logo;
     let under = |id: &'static str| {
         move |_| {
-            let prev = themes::current();
+            let prev = themes::base();
             themes::set(themes::THEMES.into_iter().find(|t| t.id == id).unwrap());
             let handle = logo(40);
             themes::set(prev);
