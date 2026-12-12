@@ -45,9 +45,7 @@ impl Stagger {
         };
         let at = start + Self::delay(index);
         let shown = Shown::opening(motion::LIST, at);
-        if !shown.moving(now) && now >= at {
-            return build();
-        }
+        // (the wrapper stays once it has arrived: a tile whose tree changed would lose its hover)
         let alpha = shown.alpha(now);
         let pose = shown.pose(now, motion::STAGGER_ENTER);
         fade::fade(alpha, shift_of(pose, None), build)
@@ -98,6 +96,25 @@ mod tests {
         s.restart(t0);
         assert!(s.moving(t0) && s.moving(t0 + Duration::from_millis(300)));
         assert!(!s.moving(t0 + Duration::from_millis(360) + motion::LIST_OPEN));
+    }
+
+    /// Review (low): a tile has the same widget tree entering and at rest (its hover lift lives in
+    /// it), and it is drawn as it is once it has arrived.
+    #[test]
+    fn ac_ml_1_a_tile_keeps_its_tree_from_entering_to_rest() {
+        use iced::advanced::widget::Tree;
+        fade::set_cpu(false);
+        motion::set_reduced(false);
+        let t0 = Instant::now();
+        let mut s = Stagger::new();
+        s.restart(t0);
+        let shape = |now| {
+            let el: Element<'_, ()> = s.view(now, 3, || iced::widget::Space::new().into());
+            let t = Tree::new(&el);
+            (t.tag, t.children.len(), t.children.first().map(|c| c.tag))
+        };
+        let mid = shape(t0 + Duration::from_millis(50));
+        assert_eq!(mid, shape(t0 + Duration::from_secs(5)), "the tree changed");
     }
 
     /// AC-ML-8: reduced motion and the CPU renderer: nothing enters.
