@@ -296,7 +296,7 @@ pub struct Viewer {
     pub viewport: Size,
     pub scale: f32,
     pub chrome: bool,
-    last_move: Instant,
+    pub(crate) last_move: Instant,
     last_at: Option<Point>,
     pub over: Hover,
     /// A pan (a drag of the photo) is in progress: the chrome stays.
@@ -444,6 +444,12 @@ impl Viewer {
         let to = self.view.pose(image, stage, sf);
         self.glide = zoom::Glide::new(from, to, now);
         self.drawn = self.glide.map(|g| zoom::View::posed(g.at(now)));
+    }
+
+    /// Something held the chrome and let go (a menu, a panel, a dialog closed): its idle clock
+    /// starts again (AC-UXF-1).
+    pub fn touch(&mut self) {
+        self.last_move = Instant::now();
     }
 
     /// The chrome may hide by itself now (spec §9.2, AC-UXF-1): the pointer is over none of its

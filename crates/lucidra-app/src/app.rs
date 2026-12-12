@@ -591,7 +591,16 @@ impl State {
             .shown
             .then(|| self.viewer.current().cloned())
             .flatten();
+        let held_before = self.holds_chrome();
         let task = self.step(message);
+        // a menu, panel or dialog that let go (Esc, a click outside, ×) restarts every idle
+        // clock: the chrome does not vanish at the next beat (AC-UXF-1)
+        if held_before && !self.holds_chrome() {
+            let now = Instant::now();
+            self.viewer.touch();
+            self.video.touch();
+            self.current.touch(now);
+        }
         // the open menu follows the state: its rows anew (Pause / Play, Fit after a zoom), its
         // place found again after a catalog reload; a menu whose place went away (the film
         // closed, a dialog opened) goes with it
@@ -835,6 +844,15 @@ impl State {
             current::Msg::Frame(at) => self.current.frame(at),
         }
         Task::none()
+    }
+
+    /// A menu, the info panel, the Up next panel or a context menu holds some chrome up.
+    fn holds_chrome(&self) -> bool {
+        self.ctx.is_some()
+            || self.viewer.menu
+            || self.settings.viewer.info
+            || self.video.menu.is_some()
+            || self.settings.player.panel
     }
 
     /// The song stage's chrome may hide by itself now.
@@ -1111,6 +1129,7 @@ impl State {
 
     /// A message for the Player; a save it asks for is done here.
     fn video_msg(&mut self, msg: video::Msg) -> Task<Message> {
+        self.video.held = self.ctx.is_some() || lucidra_kit::focus::holding();
         let before = (self.settings.player.volume, self.settings.player.muted);
         let (task, fx) = self.video.update(msg, &mut self.settings);
         // the volume and mute are shared with music (AC-VIDEO-5): its engine follows at once
@@ -3183,6 +3202,55 @@ mod tests {
             !s.current.over.any(),
             "a stage that opens anew holds nothing"
         );
+    }
+
+    /// AC-UXF-1 (break B3): what closes a menu (Esc, a click outside) starts the idle clock again:
+    /// the Viewer's and the film's chrome stay for a full IDLE after it.
+    #[test]
+    fn ac_uxf_1_closing_a_menu_restarts_the_idle_clock() {
+        let old = Instant::now() - viewer::IDLE;
+        // the Viewer's zoom menu, closed by Esc
+        let mut s = State::new(Settings::default());
+        s.viewer.shown = true;
+        s.viewer.chrome = true;
+        s.viewer.files = vec!["a.jpg".into()];
+        s.viewer.menu = true;
+        s.viewer.last_move = old;
+        let _ = s.update(Message::Escape);
+        assert!(!s.viewer.menu);
+        let _ = s.update(Message::Viewer(viewer::Msg::Beat(Instant::now())));
+        assert!(
+            s.viewer.chrome,
+            "the Viewer's chrome stays after the menu closed"
+        );
+        // the film's speed menu, closed by Esc
+        let (mut s, _f) = film_playing();
+        s.video.chrome = true;
+        let _ = s.update(Message::Video(video::Msg::Menu(video::Menu::Speed)));
+        s.video.last_move = old;
+        let _ = s.update(Message::Escape);
+        assert!(s.video.menu.is_none());
+        let _ = s.update(Message::Video(video::Msg::Beat(Instant::now())));
+        assert!(
+            s.video.chrome,
+            "the film's chrome stays after the menu closed"
+        );
+        // a context menu closed by a press outside
+        let (mut s, _f) = film_playing();
+        s.video.chrome = true;
+        let at = iced::Point::new(10.0, 10.0);
+        let _ = s.update(Message::Ctx(context::Msg::Open(
+            Place::VideoStage,
+            at,
+            false,
+        )));
+        assert!(s.ctx.is_some(), "the menu opened");
+        {
+            s.video.last_move = old;
+            let _ = s.update(Message::Ctx(context::Msg::Close));
+            let _ = s.update(Message::Video(video::Msg::Beat(Instant::now())));
+            assert!(s.video.chrome, "a closed context menu restarts the clock");
+        }
     }
 
     /// AC-FP-11: a paused pill on screen asks for no timer and no frames (idle CPU ~0 %).
