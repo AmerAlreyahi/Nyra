@@ -55,11 +55,14 @@ impl Expand {
         size: impl Fn(container::Container<'a, M>, f32) -> container::Container<'a, M>,
         full: f32,
     ) -> Element<'a, M> {
+        // The same tree whenever the content is drawn (a container around it, clipped only while
+        // it moves), so its state survives the start and the end; closed at rest it is dropped.
+        let own = content.as_widget().size();
+        let boxed = container(content).width(own.width).height(own.height);
         match (self.k.moving(now), self.open) {
-            // at rest open: the content itself (no wrapper); at rest closed: nothing
-            (false, true) => content,
             (false, false) => Space::new().width(0).height(0).into(),
-            (true, _) => size(container(content).clip(true), self.length(now, full)).into(),
+            (false, true) => boxed.into(),
+            (true, _) => size(boxed.clip(true), self.length(now, full)).into(),
         }
     }
 
@@ -177,6 +180,30 @@ mod tests {
         e.set(false, t1);
         assert!((0..=240).all(|t| e.length(t1 + Duration::from_millis(t), 100.0) >= 0.0));
         assert!(!e.moving(t1 + motion::EXPAND_CLOSE) && !e.is_open());
+    }
+
+    /// AC-ML-1 (review 3): the content's focus and scroll offset survive the end of the opening
+    /// and the start of the closing (the container stays in the tree while the content is shown).
+    #[test]
+    fn ac_ml_1_expand_keeps_the_content_state_across_the_motion() {
+        gpu();
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut e = Expand::new(false, t0);
+        e.set(true, t0);
+        let view = |now| e.height(now, 160.0, super::super::stateful());
+        assert!(e.moving(ms(100)) && !e.moving(ms(600)));
+        assert_eq!(
+            super::super::state_kept(&view, ms(150), ms(600)),
+            (true, 50.0)
+        );
+        e.set(false, ms(1000));
+        let view = |now| e.height(now, 160.0, super::super::stateful());
+        // (the first frame of the closing: the open one before it is the same tree)
+        assert_eq!(
+            super::super::state_kept(&view, ms(990), ms(1040)),
+            (true, 50.0)
+        );
     }
 
     /// AC-ML-8: reduced motion and the CPU renderer: at once.

@@ -65,3 +65,75 @@ fn shift_of((scale, dx, dy): (f32, f32, f32), origin: Option<Point>) -> Shift {
         None => shift.centred(),
     }
 }
+
+/// Test probe: does what a content widget holds (a focused text field with the id `"field"`, a
+/// scrollable with the id `"list"` scrolled by 50 px) survive from the frame at `a` to the frame
+/// at `b` (the start or the end of a motion)? Returns (still focused, scrolled by).
+#[cfg(test)]
+pub(crate) fn state_kept(
+    view: impl Fn(std::time::Instant) -> iced::Element<'static, ()>,
+    a: std::time::Instant,
+    b: std::time::Instant,
+) -> (bool, f32) {
+    use iced::advanced::widget::operation::{Focusable, Scrollable, focusable, scrollable};
+    use iced::advanced::widget::{Id, Operation};
+    use iced::{Rectangle, Size, Vector};
+    use iced_runtime::user_interface::{Cache, UserInterface};
+
+    struct Seen {
+        focused: bool,
+        scrolled: f32,
+    }
+    impl Operation for Seen {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+        fn focusable(&mut self, _: Option<&Id>, _: Rectangle, state: &mut dyn Focusable) {
+            self.focused |= state.is_focused();
+        }
+        fn scrollable(
+            &mut self,
+            _: Option<&Id>,
+            _: Rectangle,
+            _: Rectangle,
+            translation: Vector,
+            _: &mut dyn Scrollable,
+        ) {
+            self.scrolled = self.scrolled.max(translation.y);
+        }
+    }
+    let size = Size::new(200.0, 160.0);
+    let mut r = super::testing::shot::renderer();
+    let mut ui = UserInterface::build(view(a), size, Cache::default(), &mut r);
+    ui.operate(&r, &mut focusable::focus::<()>(Id::new("field")));
+    ui.operate(
+        &r,
+        &mut scrollable::scroll_to::<()>(
+            Id::new("list"),
+            scrollable::AbsoluteOffset {
+                x: None,
+                y: Some(50.0),
+            },
+        ),
+    );
+    let mut ui = UserInterface::build(view(b), size, ui.into_cache(), &mut r);
+    let mut seen = Seen {
+        focused: false,
+        scrolled: 0.0,
+    };
+    ui.operate(&r, &mut seen);
+    (seen.focused, seen.scrolled)
+}
+
+/// Test content for [`state_kept`]: a text field and a scrollable taller than its box.
+#[cfg(test)]
+pub(crate) fn stateful<'a>() -> iced::Element<'a, ()> {
+    use iced::widget::{Space, column, scrollable, text_input};
+    column![
+        text_input("", "typed").id("field"),
+        scrollable(Space::new().width(100).height(600))
+            .id("list")
+            .height(80)
+    ]
+    .into()
+}
