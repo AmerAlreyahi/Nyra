@@ -144,7 +144,7 @@ pub fn sidebar_with<'a, M: Clone + 'a>(
     match side.filter(|(e, now)| e.moving(*now)) {
         Some((e, now)) => {
             // the card while it is wider than the rail, the rail at its width
-            let card = RAIL + (WIDTH - RAIL) * e.at(now) > RAIL + 0.5;
+            let card = e.at(now) > 0.003;
             let inner = match card {
                 true => expanded(s, groups),
                 false => rail(s),
