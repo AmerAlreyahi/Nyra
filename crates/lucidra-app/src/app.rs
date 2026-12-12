@@ -787,7 +787,7 @@ impl State {
         let p = &self.settings.player;
         let volume = crate::notes::Volume {
             silent: p.muted || p.volume() == 0,
-            percent: p.volume() as u8,
+            percent: p.volume(),
         };
         let asked = crate::notes::Asked {
             wrap: self
