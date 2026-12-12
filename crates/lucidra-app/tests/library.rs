@@ -1692,3 +1692,44 @@ fn review_a_closing_settings_stack_is_inert() {
     let sent = clicks(&s);
     assert!(sent.is_empty(), "the closing stack took clicks: {sent:?}");
 }
+
+/// Runs `act` on the shown library (the clock at `t`), then draws the window `ms` into the motion
+/// it started.
+fn mid(s: &mut State, ms: u64, act: impl FnOnce(&mut State)) {
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::glass::assume_hardware();
+    lucidra_kit::motion::set_reduced(false);
+    with_library(s);
+    s.window_size = SIZE;
+    let _ = s.update(Message::Tick(
+        std::time::Instant::now() + std::time::Duration::from_secs(3),
+    ));
+    act(s);
+    let t = s.now;
+    s.now = t + std::time::Duration::from_millis(ms);
+    assert!(s.animating(), "mid-motion");
+}
+
+/// AC-ML-8: mid-motion goldens of the screens whose look moves: a page switch (the new page
+/// sliding in over the old), the sidebar collapsing with the grid's tiles gliding to their new
+/// places, and the filter chips' thumb between two chips. Their settled frames are the plain
+/// screens' goldens (checked above).
+#[test]
+fn ac_ml_8_mid_motion_page_sidebar_and_chip_thumb() {
+    check("motion-page-mid", |s| {
+        mid(s, 90, |s| {
+            let _ = s.update(Message::Go(Route::Folders));
+        })
+    });
+    check("motion-sidebar-mid", |s| {
+        mid(s, 90, |s| {
+            let _ = s.update(Message::ToggleSidebar);
+            assert!(s.reflow.is_some(), "the grid reflows");
+        })
+    });
+    check("motion-chip-mid", |s| {
+        mid(s, 80, |s| {
+            let _ = s.update(Message::Library(Msg::Filter(library::Filter::Videos)));
+        })
+    });
+}
