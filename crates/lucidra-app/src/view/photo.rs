@@ -41,6 +41,11 @@ pub struct Photo {
     /// The level's small copy for the chrome's glass, and the stage's colour round the photo.
     pub backdrop: Option<Handle>,
     pub stage: iced::Color,
+    /// Drawn `dx` px to the side at this opacity while a step slides (AC-ML-5); 0 and 1 at rest.
+    pub dx: f32,
+    pub opacity: f32,
+    /// Takes the pointer and reports the stage's size (the leaving photo only draws).
+    pub live: bool,
 }
 
 #[derive(Debug, Default)]
@@ -107,7 +112,7 @@ impl Widget<Message, T, R> for Photo {
             b.y + shown.y + shown.height / 2.0,
         );
         let at = Rectangle::new(
-            Point::new(centre.x - w / 2.0, centre.y - h / 2.0),
+            Point::new(centre.x - w / 2.0 + self.dx, centre.y - h / 2.0),
             Size::new(w, h),
         );
         let image = Image {
@@ -118,12 +123,12 @@ impl Widget<Message, T, R> for Photo {
             },
             rotation: Radians(FRAC_PI_2 * f32::from(self.turns % 4)),
             border_radius: Default::default(),
-            opacity: 1.0,
+            opacity: self.opacity,
             snap: true,
         };
         r.draw_image(image, at, b);
         // what the chrome's glass frosts: this photo where it is drawn (drawn before the chrome)
-        if let Some(copy) = &self.backdrop {
+        if let Some(copy) = self.backdrop.as_ref().filter(|_| self.live) {
             lucidra_kit::glass::behind(lucidra_kit::glass::Backdrop {
                 source: lucidra_kit::glass::Source::Image(copy.clone()),
                 at: Rectangle::new(
@@ -147,6 +152,9 @@ impl Widget<Message, T, R> for Photo {
         shell: &mut Shell<'_, Message>,
         _: &Rectangle,
     ) {
+        if !self.live {
+            return;
+        }
         let b = layout.bounds();
         let state = tree.state.downcast_mut::<State>();
         if state.reported != Some(b.size()) {
@@ -217,7 +225,7 @@ impl Widget<Message, T, R> for Photo {
         _: &R,
     ) -> mouse::Interaction {
         let b = layout.bounds();
-        if !cursor.is_over(b) {
+        if !self.live || !cursor.is_over(b) {
             return mouse::Interaction::None;
         }
         if self.hide_pointer {

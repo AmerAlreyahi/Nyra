@@ -21,9 +21,10 @@ use lucidra_player::TrackKind;
 
 use super::surface::Surface;
 use crate::app::{Message, State};
-use crate::fades::{Fades, faded};
+use crate::fades::{Fades, chrome as ride, faded};
 use crate::i18n::{self, Strings};
 use crate::video::{Failure, Menu, Msg, SPEEDS, Video, region};
+use lucidra_kit::anim::Edge;
 
 /// Controls card: width = window − 2 × 24, at most 1200; 16 above the bottom edge.
 const CARD_MAX: f32 = 1200.0;
@@ -117,10 +118,10 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             true,
             true
         )),
-        faded(alpha, || container(top_bar(state, s))
+        ride(alpha, Edge::Top, || container(top_bar(state, s))
             .align_top(Fill)
             .into()),
-        faded(alpha, || bottom_of(state, card(v, state, s))),
+        ride(alpha, Edge::Bottom, || bottom_of(state, card(v, state, s))),
     ]
     .width(Fill)
     .height(Fill);

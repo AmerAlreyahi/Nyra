@@ -71,10 +71,13 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // (it fades out when it hides and in when it comes back: CHROME_OUT / CHROME_IN)
     let alpha = crate::fades::Fades::alpha(&state.fades.song, chrome_on);
     if alpha > 0.0 {
-        layers.push(crate::fades::faded(alpha, || {
+        use lucidra_kit::anim::Edge;
+        layers.push(crate::fades::chrome(alpha, Edge::Top, || {
             container(top(state, s)).align_top(Fill).into()
         }));
-        layers.push(crate::fades::faded(alpha, || controls(state, s)));
+        layers.push(crate::fades::chrome(alpha, Edge::Bottom, || {
+            controls(state, s)
+        }));
     }
     if panel || state.fades.panel.visible() {
         layers.push(super::current::panel_layer(state, s));

@@ -21,6 +21,8 @@ use iced::widget::image::Handle;
 use iced::{Point, Size, Subscription, Task, Vector, window};
 use iced_runtime::image::{Allocation, allocate};
 use lucidra_core::settings;
+use lucidra_kit::anim::Slide;
+use lucidra_kit::motion::Moving;
 
 use crate::hover::Hover;
 use lucidra_kit::info_panel::Histogram;
@@ -280,6 +282,16 @@ pub struct Effects {
     pub save: bool,
 }
 
+/// The photo a step has just left, kept to be drawn while it fades and drifts out (`SLIDE`,
+/// AC-ML-5): its texture, its size, how it was shown.
+#[derive(Debug, Clone)]
+pub struct Ghost {
+    pub handle: Handle,
+    pub image: Size,
+    pub view: zoom::View,
+    pub turns: u8,
+}
+
 pub struct Viewer {
     /// The Viewer covers the window.
     pub shown: bool,
@@ -313,6 +325,9 @@ pub struct Viewer {
     /// "Back to the first photo": a step wrapped round the folder (AC-UXF-4), and when.
     // ponytail: appears and goes without a fade; motion-lively animates it.
     pub note: Option<(Instant, Wrap)>,
+    /// The step in flight between two photos (AC-ML-5) and the photo it leaves.
+    pub slide: Slide,
+    pub ghost: Option<Ghost>,
     pub zen: bool,
     pub fullscreen: bool,
     window: Option<window::Id>,
@@ -346,6 +361,8 @@ impl Default for Viewer {
             held: false,
             menu: false,
             note: None,
+            slide: Slide::idle(Instant::now()),
+            ghost: None,
             zen: false,
             fullscreen: false,
             window: None,
@@ -411,6 +428,31 @@ impl Viewer {
     /// A zoom glide runs (the frame clock is wanted, only then).
     pub fn gliding(&self) -> bool {
         self.glide.is_some()
+    }
+
+    /// A step between two photos is sliding (the frame clock is wanted, only then).
+    pub fn sliding(&self, now: Instant) -> bool {
+        self.ghost.is_some() && self.slide.moving(now)
+    }
+
+    /// Lets go of the leaving photo once its slide is over (a frame of the clock).
+    pub fn prune_slide(&mut self, now: Instant) {
+        if !self.slide.moving(now) {
+            self.ghost = None;
+        }
+    }
+
+    /// The photo on the stage as it is now, to be drawn as the leaving one by the next step.
+    fn ghost_now(&self) -> Option<Ghost> {
+        let slot = self.slot()?;
+        let level = slot.level.as_ref().filter(|_| slot.error.is_none())?;
+        let h = slot.header?;
+        Some(Ghost {
+            handle: level.handle.clone(),
+            image: Size::new(h.width as f32, h.height as f32),
+            view: self.shown_view(),
+            turns: self.turn().quarters,
+        })
     }
 
     /// The glide ends at its target: drawn is the view (a new image, a rotate, a menu choice).
@@ -560,6 +602,7 @@ impl Viewer {
         self.over.clear();
         self.panning = false;
         self.note = None;
+        self.ghost = None;
         self.zen = false;
         for (_, slot) in self.images.iter_mut() {
             slot.cancel();
@@ -948,6 +991,23 @@ impl Viewer {
             (Go::Previous, Ordering::Greater) => Some((Instant::now(), Wrap::Last)),
             _ => None,
         };
+        // the photo it leaves slides out while the new one slides in (AC-ML-5); the new one is
+        // current at once, and a step that finds a slide still going (a held key) skips it
+        let now = Instant::now();
+        let forward = match go {
+            Go::Next => true,
+            Go::Previous => false,
+            Go::First | Go::Last => to > self.index,
+        };
+        self.ghost = match self.slide.moving(now) || to == self.index {
+            true => None,
+            false => self.ghost_now(),
+        };
+        self.slide = Slide::idle(now);
+        if self.ghost.is_some() {
+            self.slide.start(forward, now);
+            self.prune_slide(now);
+        }
         self.index = to;
         // fit and fill are kept, a set zoom resets (flow 1 step 6) unless it is locked
         self.view.set(self.mode_kept(settings.lock_zoom));
@@ -1630,6 +1690,23 @@ mod tests {
         v
     }
 
+    /// [`shown`] with every file decoded, the `index`th current.
+    fn decoded_all(n: usize, index: usize) -> Viewer {
+        let mut v = shown(n, 0);
+        for i in 1..n {
+            let files = v.files.clone();
+            v.show_decoded(
+                files,
+                i,
+                header(4000, 3000),
+                (40, 30, vec![128; 40 * 30 * 4]),
+                None,
+            );
+        }
+        v.index = index;
+        v
+    }
+
     fn send(v: &mut Viewer, msg: Msg, rtl: bool) -> Effects {
         let mut s = settings::Viewer::default();
         v.update(msg, &mut s, rtl).1
@@ -1722,6 +1799,47 @@ mod tests {
         let _ = v.update(Msg::Go(Go::Next), &mut off, false);
         assert_eq!(v.index, 2);
         assert!(v.note.is_none());
+    }
+
+    /// AC-ML-5 SLIDE: a step makes the new photo current at once and keeps the one it left to
+    /// slide and fade out; a step that finds the slide still going (a held key) skips it; the
+    /// leaving photo is let go when the slide is over; the frame clock is wanted only meanwhile.
+    #[test]
+    fn ac_ml_5_a_step_slides_but_never_waits_and_a_held_key_skips_it() {
+        let _one = serial();
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let mut v = decoded_all(5, 1);
+        let t0 = Instant::now();
+        assert!(!v.sliding(t0) && v.ghost.is_none());
+        let _ = send(&mut v, Msg::Go(Go::Next), false);
+        assert_eq!(v.index, 2, "the new photo is current at once");
+        assert!(v.ghost.is_some(), "the old one is kept");
+        assert!(v.sliding(Instant::now()), "and slides: the clock is wanted");
+        // a held key: the next step finds it moving and shows the photo with no motion
+        let _ = send(&mut v, Msg::Go(Go::Next), false);
+        assert_eq!(v.index, 3);
+        assert!(v.ghost.is_none(), "a step during a slide skips it");
+        // once over, the leaving photo is let go
+        std::thread::sleep(Duration::from_millis(5));
+        let _ = send(&mut v, Msg::Go(Go::Previous), false);
+        assert!(v.ghost.is_some());
+        let later = Instant::now() + Duration::from_secs(2);
+        v.prune_slide(later);
+        assert!(v.ghost.is_none() && !v.sliding(later));
+    }
+
+    /// AC-ML-8: with reduced motion a step keeps nothing and moves nothing.
+    #[test]
+    fn ac_ml_8_a_step_is_instant_with_reduced_motion() {
+        let _one = serial();
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(true);
+        let mut v = decoded_all(5, 1);
+        let _ = send(&mut v, Msg::Go(Go::Next), false);
+        lucidra_kit::motion::set_reduced(false);
+        assert_eq!(v.index, 2);
+        assert!(v.ghost.is_none() && !v.sliding(Instant::now()));
     }
 
     #[test]
