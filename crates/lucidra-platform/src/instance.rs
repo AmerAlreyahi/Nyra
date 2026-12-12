@@ -1336,7 +1336,18 @@ mod tests {
         assert!(sddl.starts_with("D:P"), "{sddl}");
         assert_eq!(sddl.matches("(A;").count(), 2, "{sddl}");
         assert_eq!(sddl.matches("(").count(), 2, "{sddl}");
-        assert!(sddl.contains(&format!(";;;{})", os::my_sid())), "{sddl}");
+        // (SDDL writes some well-known accounts as an alias: the built-in Administrator, which
+        // CI's runner is, as LA)
+        let me = os::my_sid();
+        let alias = if me.ends_with("-500") {
+            "LA"
+        } else {
+            me.as_str()
+        };
+        assert!(
+            sddl.contains(&format!(";;;{me})")) || sddl.contains(&format!(";;;{alias})")),
+            "{sddl}"
+        );
         assert!(sddl.contains(";;;SY)"), "{sddl}");
         let _ = std::fs::remove_dir_all(&d);
     }
