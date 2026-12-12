@@ -57,6 +57,10 @@ pub struct Grid {
     pub width: f32,
     /// Per section: the index of its heading row (the year rail's lookups, O(1)).
     pub heads: Vec<u32>,
+    /// The indexes (into `rows`) of the tile rows, in order (a tile's row is a binary search).
+    tile_rows: Vec<u32>,
+    /// The gap between tiles of a row.
+    gap: f32,
 }
 
 /// The most a justified row may grow past its target (a row of few items).
@@ -79,6 +83,8 @@ impl Grid {
             height: 0.0,
             width,
             heads: Vec::new(),
+            tile_rows: Vec::new(),
+            gap: m.gap,
         };
         let whole = [Section {
             start: 0,
@@ -148,6 +154,7 @@ impl Grid {
         for i in items.clone() {
             self.widths[i] = (aspect(i).clamp(0.2, 8.0) * h).floor().max(1.0);
         }
+        self.tile_rows.push(self.rows.len() as u32);
         self.rows.push(Row {
             y,
             h: h + m.label,
@@ -168,6 +175,7 @@ impl Grid {
         while first < items.end {
             let last = (first + cols).min(items.end);
             self.widths[first..last].fill(cell);
+            self.tile_rows.push(self.rows.len() as u32);
             self.rows.push(Row {
                 y,
                 h: cell_h + m.label,
@@ -206,6 +214,24 @@ impl Grid {
         }
     }
 
+    /// Where item `k` of the order sits: `(x from the start edge, y, width, row height)`, `None`
+    /// past the last tile. O(log rows + a row's tiles).
+    pub fn place(&self, k: u32) -> Option<(f32, f32, f32, f32)> {
+        let at = self
+            .tile_rows
+            .partition_point(|&i| match self.rows[i as usize].kind {
+                Kind::Tiles { items } => items.1 <= k,
+                Kind::Header(_) => false,
+            });
+        let row = self.rows[*self.tile_rows.get(at)? as usize];
+        let Kind::Tiles { items } = row.kind else {
+            return None;
+        };
+        let before = &self.widths[items.0 as usize..k as usize];
+        let x = before.iter().sum::<f32>() + self.gap * before.len() as f32;
+        Some((x, row.y, self.widths[k as usize], row.h))
+    }
+
     /// The top of section `s`'s heading (or its first row).
     pub fn section_y(&self, s: u32) -> Option<f32> {
         let row = *self.heads.get(s as usize)?;
@@ -229,6 +255,25 @@ mod tests {
     fn aspects(n: usize) -> Vec<f32> {
         let mix = [1.5, 0.75, 1.0, 1.777, 0.5625, 2.33, 3.55];
         (0..n).map(|i| mix[i * 7 % mix.len()]).collect()
+    }
+
+    /// AC-ML-4 (LIST): a tile's place is where its row puts it (the grid's reflow glides between
+    /// two layouts by tile): x after the tiles before it and the gaps, the row's y and height.
+    #[test]
+    fn ac_ml_4_a_tiles_place_is_where_its_row_puts_it() {
+        let a = aspects(60);
+        let g = Grid::build(60, |i| a[i], &[Section { start: 0, len: 60 }], 700.0, J);
+        for r in &g.rows {
+            if let Kind::Tiles { items } = r.kind {
+                let mut x = 0.0;
+                for k in items.0..items.1 {
+                    let (px, py, pw, ph) = g.place(k).unwrap();
+                    assert_eq!((px, py, pw, ph), (x, r.y, g.widths[k as usize], r.h), "{k}");
+                    x += pw + J.gap;
+                }
+            }
+        }
+        assert_eq!(g.place(60), None);
     }
 
     #[test]

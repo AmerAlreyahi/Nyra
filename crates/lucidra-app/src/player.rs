@@ -25,7 +25,7 @@ pub const VOLUME_STEP: u8 = 5;
 pub const MAX_DEPTH: usize = 8;
 pub const MAX_FILES: usize = 10_000;
 /// Drops closer together than this are one drop (one file per OS event).
-const DROP_BATCH: Duration = Duration::from_millis(600);
+const DROP_BATCH: Duration = lucidra_kit::motion::DROP_BATCH;
 /// Cover rows kept decoded (AC-AUDIO-5).
 const ART_CACHE: usize = 32;
 /// Waveforms kept (84 bytes each; the current track, the next and a few played ones).
@@ -248,6 +248,8 @@ pub struct Player {
     pub queue_scroll: f32,
     /// Decoded covers, most recent first.
     art: Vec<(String, RowArt)>,
+    /// When each cover arrived (it fades in: `THUMB_IN`).
+    art_at: std::collections::HashMap<String, std::time::Instant>,
     /// The current track's stage image (only the current one is kept at that size).
     pub stage_art: Option<(String, image::Handle)>,
     art_asked: Vec<String>,
@@ -290,6 +292,7 @@ impl Default for Player {
             hover: None,
             queue_scroll: 0.0,
             art: Vec::new(),
+            art_at: std::collections::HashMap::new(),
             stage_art: None,
             art_asked: Vec::new(),
             art_failed: Vec::new(),
@@ -492,6 +495,30 @@ impl Player {
         self.fetch_art(wanted)
     }
 
+    /// How much of `key`'s cover shows at `now` (0..1): it fades in over `THUMB_IN` as it arrives.
+    pub fn art_alpha(&self, key: &str, now: std::time::Instant) -> f32 {
+        match self.art_at.get(key) {
+            Some(at) => {
+                lucidra_kit::motion::Shown::opening(lucidra_kit::motion::THUMB, *at).alpha(now)
+            }
+            None => 1.0,
+        }
+    }
+
+    /// Forgets the covers that have finished fading in (a cover not listed shows in full).
+    pub fn prune_art(&mut self, now: std::time::Instant) {
+        self.art_at.retain(|_, at| {
+            lucidra_kit::motion::Shown::opening(lucidra_kit::motion::THUMB, *at).moving(now)
+        });
+    }
+
+    /// Some cover is still fading in at `now` (the frame clock is wanted).
+    pub fn art_moving(&self, now: std::time::Instant) -> bool {
+        self.art_at.values().any(|at| {
+            lucidra_kit::motion::Shown::opening(lucidra_kit::motion::THUMB, *at).moving(now)
+        })
+    }
+
     /// A decoded cover's row art.
     pub fn row_art(&self, key: &str) -> Option<&RowArt> {
         self.art.iter().find(|(k, _)| k == key).map(|(_, a)| a)
@@ -686,6 +713,7 @@ impl Player {
                         self.stage_art = Some((key.clone(), stage));
                     }
                     self.art.retain(|(k, _)| *k != key);
+                    self.art_at.insert(key.clone(), std::time::Instant::now());
                     self.art.insert(0, (key, row));
                     self.art.truncate(ART_CACHE);
                 }
@@ -1857,6 +1885,35 @@ pub(crate) mod tests {
         p.queue[0] = String::new();
         let (back, _) = Player::restore(&p);
         assert_eq!(back.current().unwrap().path, PathBuf::from("/m/2400.flac"));
+    }
+
+    /// AC-ML-4 (THUMB_IN): a cover that has just arrived fades in over `THUMB_IN` (the clock is
+    /// wanted while it does and not after); one that was there all along is whole.
+    #[test]
+    fn ac_ml_4_a_cover_that_arrives_fades_in() {
+        use std::time::{Duration, Instant};
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let (mut pl, _fake, mut p) = player(1);
+        let handle = image::Handle::from_rgba(1, 1, vec![0, 0, 0, 255]);
+        let row = RowArt {
+            row: handle.clone(),
+            tint: Color::BLACK,
+        };
+        let _ = pl.update(Msg::Cover("k".into(), Some((row, handle))), &mut p);
+        let t = Instant::now();
+        assert_eq!(pl.art_alpha("other", t), 1.0);
+        assert!(pl.art_moving(t) && pl.art_alpha("k", t) < 0.5);
+        let mid = pl.art_alpha("k", t + Duration::from_millis(80));
+        assert!(mid > 0.0 && mid < 1.0, "{mid}");
+        let later = t + Duration::from_secs(2);
+        assert!(!pl.art_moving(later) && pl.art_alpha("k", later) == 1.0);
+        // review (low): finished fades are forgotten, not scanned for ever
+        pl.prune_art(t);
+        assert_eq!(pl.art_at.len(), 1, "still fading: kept");
+        pl.prune_art(later);
+        assert!(pl.art_at.is_empty());
+        assert_eq!(pl.art_alpha("k", later), 1.0);
     }
 
     /// Review should-fix 9: a cover that did not decode is not asked for again.

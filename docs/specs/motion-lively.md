@@ -91,6 +91,16 @@ velocity** (no jump when reversed mid-way). Exit motions are shorter and do not 
   motion instant (one test per widget); goldens for the gallery (start / mid / end) and the changed
   screens in Daylight + Sapphire, LTR + RTL; manual test script for the owner on the PC.
 
+## Differences from this spec (Part A, owner approves)
+
+3. **Panel**: the floating panel enters with `PANEL_SHIFT` 32 px plus a fade, not a full slide from
+   its edge: it sits 12 px from the window edge, so the view clamps the padding at 0 (a ponytail in
+   `view/current.rs`). The full-width slide with the content beside it on `Expand` comes with the panels
+   in Part B.
+4. **Chrome**: the 8 px slide of the bars (`CHROME_SHIFT`) is a token (`CHROME_ENTER`) that is not applied
+   yet: the media chrome is one faded layer today (a ponytail in `motion.rs`); the opacity timing is the
+   new 180 / 220 ms. It is applied when the bars are separate layers.
+
 ## Out of scope
 
 - Physics on scroll (iced's own scrolling stays), parallax, particle effects, lyrics (not built),

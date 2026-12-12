@@ -3,8 +3,9 @@
 //! the pointer, flipped at the edges, its submenu beside its row. Over media (the Viewer, the
 //! Player) it is drawn inside the media view (on the chrome's glass, which needs the picture
 //! under it); elsewhere at the window's top (the flat card).
-use iced::{Element, Point, Rectangle, Size};
+use iced::{Element, Point, Rectangle, Size, Vector};
 use lucidra_kit::context_menu::{self as kit, Face};
+use lucidra_kit::fade::Shift;
 use lucidra_kit::option_list;
 use lucidra_kit::scale::len;
 use lucidra_kit::tokens::widget_e;
@@ -130,7 +131,9 @@ fn cards<'a>(
         let p = kit::place_sub(at, row_y, size, room, rtl);
         // (built inside the fade scope: its text colours are chosen then; a card at full opacity
         // is the card itself, no wrapper at rest)
-        let card = crate::fades::faded(alpha, || {
+        // (it comes in from its parent: a few px toward it, whichever side it opened on)
+        let from_parent = state.fades.sub_slide() * if p.x >= at.x { -1.0 } else { 1.0 };
+        let card = crate::fades::layer(alpha, Shift::by(Vector::new(from_parent, 0.0)), || {
             let items = rows
                 .into_iter()
                 .enumerate()
@@ -146,7 +149,8 @@ fn cards<'a>(
                 })
                 .collect();
             kit::card(face, width, (size.height, max_h), items)
-        });
+        })
+        .unwrap_or_else(|| iced::widget::Space::new().into());
         // (a submenu only fading out, its menu still open: it takes no click)
         let card = match menu.sub.is_none() {
             true => lucidra_kit::context_menu::inert(card),

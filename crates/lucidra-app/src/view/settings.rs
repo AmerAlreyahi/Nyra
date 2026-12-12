@@ -200,9 +200,17 @@ fn nav<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element
         bottom: 8.0,
         left: 4.0,
     });
-    let list = match state.find.open() {
-        true => results(state, s),
-        false => pages(page, s),
+    // (the page list and the results slide into each other)
+    let list_of = |find: &bool| -> Element<'a, Message> {
+        let list = match find {
+            true => results(state, s),
+            false => pages(page, s),
+        };
+        scroll(list).height(Fill).into()
+    };
+    let list = match *state.settings_find.key() == state.find.open() {
+        true => state.settings_find.view(state.now, list_of),
+        false => list_of(&state.find.open()),
     };
     let about = nav_item(
         glyph_of(SettingsPage::About),
@@ -212,7 +220,7 @@ fn nav<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element
         Message::SettingsPage(SettingsPage::About),
     );
     let foot = column![hairline(), container(about).padding(Padding::ZERO.top(8.0))];
-    container(column![title, field, scroll(list).height(Fill), foot])
+    container(column![title, field, list, foot])
         .width(NAV_W)
         .height(Fill)
         .padding(NAV_PAD)
@@ -539,6 +547,38 @@ fn clamp_lines(title: &str, room: f32) -> Cow<'_, str> {
 /// The right card: the page scrolling under its title, the close button in the top end corner
 /// (the card's last layer: the last Tab stop).
 fn body<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
+    // (the page slides into the next one; a state the last update has not seen yet is drawn as is)
+    let content = match *state.settings_pages.key() == page {
+        true => state
+            .settings_pages
+            .view(state.now, |p| page_content(state, *p, s)),
+        false => page_content(state, page, s),
+    };
+    let close = lucidra_kit::tooltip::hint_for(
+        Icon::Close,
+        icon_button::icon_button(
+            Icon::Close.glyph(),
+            icon_button::State::default(),
+            Some(Message::CloseModal),
+        ),
+        s.close,
+        Why::Keys("Esc"),
+        iced::widget::tooltip::Position::Bottom,
+    );
+    let close = container(close).padding(12).width(Fill).align_x(dir::end());
+    container(stack![content, close].width(Fill).height(Fill))
+        .width(Fill)
+        .height(Fill)
+        .style(|_| card(CARD_RADIUS))
+        .into()
+}
+
+/// One page of the dialog: its head and its sections, scrolled.
+fn page_content<'a>(
+    state: &'a State,
+    page: SettingsPage,
+    s: &'static Strings,
+) -> Element<'a, Message> {
     let name = (settings_search::page_name(page))(s);
     let head = container(
         column![
@@ -555,7 +595,9 @@ fn body<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Elemen
         bottom: 0.0,
         left: PAGE_X,
     });
-    let mark = state.mark.map(|(spot, _)| spot);
+    let mark = state
+        .mark
+        .map(|(spot, _)| (spot, state.mark_fade.alpha(state.now)));
     let sections = match page {
         SettingsPage::Appearance => appearance(state, mark, s),
         SettingsPage::Library => library(state, mark, s),
@@ -569,24 +611,7 @@ fn body<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Elemen
         ],
     };
     let page_body = column![head, parted(sections)].padding(Padding::ZERO.bottom(SECTION_Y));
-    let scrolled = scroll(page_body).id(SETTINGS_PAGE_ID).height(Fill);
-    let close = lucidra_kit::tooltip::hint_for(
-        Icon::Close,
-        icon_button::icon_button(
-            Icon::Close.glyph(),
-            icon_button::State::default(),
-            Some(Message::CloseModal),
-        ),
-        s.close,
-        Why::Keys("Esc"),
-        iced::widget::tooltip::Position::Bottom,
-    );
-    let close = container(close).padding(12).width(Fill).align_x(dir::end());
-    container(stack![scrolled, close].width(Fill).height(Fill))
-        .width(Fill)
-        .height(Fill)
-        .style(|_| card(CARD_RADIUS))
-        .into()
+    scroll(page_body).id(SETTINGS_PAGE_ID).height(Fill).into()
 }
 
 /// The page's sections, each in its own raised box (polish 2026-12-07, `PolishSettings-*.dc.html`:
@@ -630,12 +655,24 @@ fn hairline<'a>() -> Element<'a, Message> {
 }
 
 /// A block a search hit may mark: its 8 px of room, the soft accent behind it while marked.
-fn markable<'a>(content: impl Into<Element<'a, Message>>, marked: bool) -> Element<'a, Message> {
+/// How marked `spot` is: the mark's strength when it is the marked one, else 0.
+fn marked_by(mark: Option<(Spot, f32)>, spot: Spot) -> f32 {
+    mark.filter(|m| m.0 == spot).map_or(0.0, |m| m.1)
+}
+
+fn markable<'a>(content: impl Into<Element<'a, Message>>, marked: f32) -> Element<'a, Message> {
     container(content)
         .width(Fill)
         .padding(MARK_PAD)
         .style(move |_| container::Style {
-            background: marked.then(|| c().accent_soft.into()),
+            background: (marked > 0.003).then(|| {
+                let a = c().accent_soft;
+                iced::Color {
+                    a: a.a * marked.clamp(0.0, 1.0),
+                    ..a
+                }
+                .into()
+            }),
             border: Border::default().rounded(12),
             ..container::Style::default()
         })
@@ -647,7 +684,7 @@ fn section<'a>(
     title: &'a str,
     desc: Option<&'a str>,
     content: Element<'a, Message>,
-    marked: bool,
+    marked: f32,
 ) -> Element<'a, Message> {
     let mut words = column![text::text(H2, title)]
         .spacing(4)
@@ -797,7 +834,7 @@ fn pairs<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
 /// listed difference). Shows the style in use, so Midnight's own default is selected (AC-GS-9).
 pub fn glass_section<'a>(
     state: &'a State,
-    mark: Option<Spot>,
+    mark: Option<(Spot, f32)>,
     s: &'static Strings,
 ) -> Element<'a, Message> {
     section(
@@ -814,7 +851,7 @@ pub fn glass_section<'a>(
             1.0,
             Message::Glass,
         ),
-        mark == Some(Spot::Glass),
+        marked_by(mark, Spot::Glass),
     )
 }
 
@@ -823,7 +860,7 @@ pub fn glass_section<'a>(
 /// theme (`kit::themes::accent`), there is no accent of its own to pick.
 fn appearance<'a>(
     state: &'a State,
-    mark: Option<Spot>,
+    mark: Option<(Spot, f32)>,
     s: &'static Strings,
 ) -> Vec<Element<'a, Message>> {
     let a = &state.settings.appearance;
@@ -831,7 +868,7 @@ fn appearance<'a>(
         s.mode,
         Some(s.mode_d),
         mode_cards(state, s),
-        mark == Some(Spot::Mode),
+        marked_by(mark, Spot::Mode),
     );
     let themes = section(
         s.colour_theme,
@@ -842,7 +879,7 @@ fn appearance<'a>(
         ]
         .spacing(24)
         .into(),
-        mark == Some(Spot::Themes),
+        marked_by(mark, Spot::Themes),
     );
     let now = state.lang();
     let languages = i18n::CHOICES
@@ -861,7 +898,7 @@ fn appearance<'a>(
         s.sec_language,
         Some(s.app_language_d),
         pairs(languages),
-        mark == Some(Spot::Language),
+        marked_by(mark, Spot::Language),
     );
     let motion_row = dir::row([
         column![
@@ -908,7 +945,7 @@ fn appearance<'a>(
         s.sec_motion,
         None,
         column![motion_row, transparency_row].spacing(16).into(),
-        mark == Some(Spot::Motion),
+        marked_by(mark, Spot::Motion),
     );
     let glass = glass_section(state, mark, s);
     // Density is stored; the kit has no density scope yet (spec §7), so nothing changes size.
@@ -925,7 +962,7 @@ fn appearance<'a>(
         s.sec_layout,
         Some(s.density_d),
         density,
-        mark == Some(Spot::Density),
+        marked_by(mark, Spot::Density),
     );
     // Interface size (owner 2026-12-07): Auto (the percent it gives on this screen as its second
     // line), or a fixed percent. The design has no row for it: a listed difference.
@@ -949,7 +986,7 @@ fn appearance<'a>(
         s.interface_size,
         Some(s.interface_size_d),
         pairs(sizes),
-        mark == Some(Spot::InterfaceSize),
+        marked_by(mark, Spot::InterfaceSize),
     );
     vec![mode, themes, language, motion, glass, layout, size]
 }
@@ -959,7 +996,7 @@ fn appearance<'a>(
 /// each.
 fn player<'a>(
     state: &'a State,
-    mark: Option<Spot>,
+    mark: Option<(Spot, f32)>,
     s: &'static Strings,
 ) -> Vec<Element<'a, Message>> {
     let p = &state.settings.player;
@@ -976,7 +1013,7 @@ fn player<'a>(
             ])
             .spacing(16)
             .align_y(Center),
-            mark == Some(spot),
+            marked_by(mark, spot),
         )
     };
     let gapless = line(
@@ -995,15 +1032,15 @@ fn player<'a>(
     let gain = line(
         s.replaygain,
         s.replaygain_d,
-        segmented::segmented(
+        crate::lively::spread(
+            state,
+            crate::lively::Pick::ReplayGain,
             &[
                 (ReplayGain::Off, s.off),
                 (ReplayGain::Track, s.rg_track),
                 (ReplayGain::Album, s.rg_album),
             ],
             p.replaygain,
-            p.replaygain,
-            1.0,
             move |rg| pm(PlayerMsg::ReplayGain(rg)),
         ),
         Spot::ReplayGain,
@@ -1017,11 +1054,11 @@ fn player<'a>(
     let skip = line(
         s.skip_interval,
         s.skip_interval_d,
-        segmented::segmented(
+        crate::lively::spread(
+            state,
+            crate::lively::Pick::Skip,
             &[(5u8, s.secs_5), (10u8, s.secs_10)],
             p.skip(),
-            p.skip(),
-            1.0,
             move |v| pm(PlayerMsg::Skip(v)),
         ),
         Spot::Skip,
@@ -1061,7 +1098,7 @@ fn player<'a>(
 /// Settings › Viewer (AC-UXF-4): Loop at folder ends.
 fn viewer<'a>(
     state: &'a State,
-    mark: Option<Spot>,
+    mark: Option<(Spot, f32)>,
     s: &'static Strings,
 ) -> Vec<Element<'a, Message>> {
     let on = state.settings.viewer.loop_ends;
@@ -1086,7 +1123,7 @@ fn viewer<'a>(
         ])
         .spacing(16)
         .align_y(Center),
-        mark == Some(Spot::LoopEnds),
+        marked_by(mark, Spot::LoopEnds),
     )]
 }
 
@@ -1214,7 +1251,7 @@ pub(crate) fn remove_root(id: i64) -> Message {
 /// thumbnail cache's size and Clear).
 fn library<'a>(
     state: &'a State,
-    mark: Option<Spot>,
+    mark: Option<(Spot, f32)>,
     s: &'static Strings,
 ) -> Vec<Element<'a, Message>> {
     use crate::library::Msg as LibMsg;
@@ -1325,7 +1362,14 @@ fn library<'a>(
         if i > 0 {
             folders = folders.push(container(hairline()).padding([0.0, MARK_PAD]));
         }
-        folders = folders.push(markable(row, mark == Some(Spot::LibraryFolders) && i == 0));
+        folders = folders.push(markable(
+            row,
+            if i == 0 {
+                marked_by(mark, Spot::LibraryFolders)
+            } else {
+                0.0
+            },
+        ));
     }
     if let Some(r) = &lib.refusal {
         folders = folders.push(
@@ -1354,7 +1398,7 @@ fn library<'a>(
             ])
             .spacing(16)
             .align_y(Center),
-            mark == Some(spot),
+            marked_by(mark, spot),
         )
     };
     let l = &state.settings.library;
@@ -1403,18 +1447,18 @@ fn library<'a>(
             .width(Fill)
             .align_x(dir::start())
             .into(),
-            container(segmented::inline(
+            container(crate::lively::inline(
+                state,
+                crate::lively::Pick::CacheSize,
                 &sizes,
                 l.thumb_cache_gb,
-                l.thumb_cache_gb,
-                1.0,
                 move |g| Message::Library(LibMsg::CacheSize(g)),
             ))
             .into(),
         ])
         .spacing(16)
         .align_y(Center),
-        mark == Some(Spot::ThumbCache),
+        marked_by(mark, Spot::ThumbCache),
     );
     vec![
         folders.into(),
@@ -1428,7 +1472,7 @@ const GB_LABELS: [&str; 5] = ["1 GB", "2 GB", "4 GB", "8 GB", "16 GB"];
 
 /// Sources (owner, 2026-12-06): server connections live here, not in the sidebar. Placeholders
 /// until Phase 5: each server "Not connected", its Connect disabled.
-fn sources<'a>(mark: Option<Spot>, s: &'static Strings) -> Vec<Element<'a, Message>> {
+fn sources<'a>(mark: Option<(Spot, f32)>, s: &'static Strings) -> Vec<Element<'a, Message>> {
     let mut rows = column![
         container(text::text(H2, s.sec_servers))
             .width(Fill)
@@ -1449,7 +1493,7 @@ fn sources<'a>(mark: Option<Spot>, s: &'static Strings) -> Vec<Element<'a, Messa
         ])
         .spacing(16)
         .align_y(Center);
-        rows = rows.push(markable(row, mark == Some(Spot::Server(i as u8))));
+        rows = rows.push(markable(row, marked_by(mark, Spot::Server(i as u8))));
     }
     let note = container(lines(sub(DESC, s.sources_note)))
         .width(Fill)

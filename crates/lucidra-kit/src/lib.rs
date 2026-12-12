@@ -12,6 +12,7 @@ pub mod motion;
 pub mod themes;
 pub mod tokens;
 
+pub mod anim;
 pub mod button;
 pub mod card;
 pub mod chip;
