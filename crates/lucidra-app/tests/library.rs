@@ -962,10 +962,11 @@ fn ac_tc_4_midnight_tile_menu() {
         let place = tile(s, "IMG_2041.HEIC");
         open_menu(s, place, Point::new(420.0, 250.0));
     });
-    // the menu's interior (between the Copy row's label and its shortcut) is exactly #000000
+    // the menu's interior (between the Copy row's label and its shortcut) is exactly #1e1e20
+    // (a step above the black window: no outline parts it, AC-UXF-10)
     if !px.is_empty() {
         let i = ((325 * SIZE.width as usize) + 540) * 4;
-        assert_eq!(px[i..i + 4], [0, 0, 0, 255], "menu interior");
+        assert_eq!(px[i..i + 4], [30, 30, 32, 255], "menu interior");
     }
 }
 
@@ -1340,7 +1341,7 @@ fn review_ctx_menus_find_their_item_and_folder_again_after_a_reload() {
     let _ = s.update(Message::Ctx(ctx::Msg::Pick(0)));
     let name = s.viewer.current().unwrap().file_name().unwrap().to_owned();
     assert_eq!(name, "IMG_2047.HEIC", "Open acts on that tile");
-    s.viewer.close();
+    let _ = s.viewer.close();
     // a folder whose position moved
     let _ = s.update(Message::Go(Route::Folders));
     let cat = s.library.catalog.clone().unwrap();

@@ -5,7 +5,7 @@
 //! caption buttons), the previous / next edge buttons and the toolbar, with both scrims — plus the
 //! zoom menu, the minimap, the info panel (over the media), the loading placeholder, the
 //! error card and the empty state. Pure: a function of `State`.
-use iced::widget::{Space, column, container, mouse_area, stack};
+use iced::widget::{Space, column, container, mouse_area, opaque, stack};
 use iced::{Element, Fill, Length, Padding, Rectangle, Size};
 use lucidra_kit::empty_state::{self, EmptyState};
 use lucidra_kit::error_card::{self, ErrorCard};
@@ -16,21 +16,23 @@ use lucidra_kit::info_panel::{self as info};
 use lucidra_kit::media::{self, Stage};
 use lucidra_kit::option_list;
 use lucidra_kit::themes::c;
-use lucidra_kit::tokens::{viewer as v, widget_e};
-use lucidra_kit::{chrome, dir, focus, glass};
+use lucidra_kit::tokens::{Role, viewer as v, widget_e};
+use lucidra_kit::{chrome, dir, focus, glass, text};
 use lucidra_media::image::Error;
 
 use super::photo::Photo;
 use crate::app::{Message, State};
 use crate::fades::{Fades, faded};
 use crate::i18n::{self, Strings};
-use crate::viewer::{Go, Msg, Stage as Level, zoom};
+use crate::viewer::{Go, Msg, Stage as Level, Wrap, region, zoom};
 
 /// The title pill's widest name (the design's 420 px room).
 const TITLE_ROOM: f32 = 420.0;
 /// The zoom menu's width and the minimap's.
 const MENU_W: f32 = 200.0;
 const MINIMAP_W: f32 = 168.0;
+/// The wrap note's distance from the window's bottom (above the toolbar).
+const NOTE_LIFT: f32 = 96.0;
 /// The error card's width (design `viewer/error`).
 const CARD_W: f32 = 420.0;
 
@@ -91,7 +93,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                     turns: turn.quarters,
                     scale: vw.scale,
                     sharp: level.stage == Level::Full && z >= 2.0,
-                    hide_pointer: !chrome_on && !vw.over,
+                    hide_pointer: !chrome_on && !vw.over.any(),
                     backdrop: slot.backdrop().cloned(),
                     stage: media::stage_colour(stage_kind),
                 }
@@ -165,6 +167,24 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     }
     if settings.info {
         layers.push(panel_at_end(state, s));
+    }
+    // "Back to the first photo": a step wrapped round the folder (AC-UXF-4)
+    if let Some((_, wrap)) = vw.note {
+        let words = match wrap {
+            Wrap::First => s.v_wrap_first,
+            Wrap::Last => s.v_wrap_last,
+        };
+        layers.push(
+            container(chrome::text_bar(
+                text::own(Role::ROW_TITLE, words).color(c().text),
+            ))
+            .width(Fill)
+            .height(Fill)
+            .center_x(Fill)
+            .align_bottom(Fill)
+            .padding(Padding::ZERO.bottom(NOTE_LIFT))
+            .into(),
+        );
     }
     if let Some(menu) = super::context::layer(state, lucidra_kit::context_menu::Face::Glass, s) {
         layers.push(menu);
@@ -251,24 +271,18 @@ fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             bar::action(
                 Action::new(Icon::FlipHorizontal, s.v_flip, "", when(Msg::Flip)).on(turn.flip),
             ),
-            bar::action(Action::new(Icon::Heart, s.w_favourite, "Ctrl+D", None)),
+            // ponytail: favourite is hidden until favourites exist (AC-UXF-7: no dimmed
+            // buttons that do nothing); back as `Action::new(Icon::Heart, s.w_favourite,
+            // "Ctrl+D", ..)` with the feature.
         ]),
         bar::segment(vec![
             bar::action(
                 Action::new(Icon::Info, s.v_info, "I", Some(vm(Msg::Info)))
                     .on(state.settings.viewer.info),
             ),
-            bar::action(Action::new(Icon::Columns2, s.v_compare, "", None)),
-            bar::action(Action::new(
-                Icon::Presentation,
-                s.v_slideshow,
-                "Space",
-                None,
-            )),
-        ]),
-        bar::segment(vec![
-            bar::action(Action::new(Icon::Trash, s.v_trash, "Del", None)),
-            bar::action(Action::new(Icon::More, s.w_more, "", None)),
+            // ponytail: compare (Icon::Columns2, s.v_compare), slideshow (Icon::Presentation,
+            // s.v_slideshow), trash (Icon::Trash, s.v_trash) and ⋯ (Icon::More, s.w_more) are
+            // hidden until they are built (AC-UXF-7); a group with no button is not drawn.
         ]),
     ])
 }
@@ -290,10 +304,12 @@ fn toolbar_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messa
         .into(),
         false => bar_el,
     };
+    // (`opaque`: a press on the tray's gaps or padding is the chrome's, not a click on the photo
+    // under it, which would hide every control: AC-UXF-1)
     bar::bottom(
-        mouse_area(body)
-            .on_enter(vm(Msg::Over(true)))
-            .on_exit(vm(Msg::Over(false))),
+        mouse_area(opaque(body))
+            .on_enter(vm(Msg::Over(region::TOOLBAR, true)))
+            .on_exit(vm(Msg::Over(region::TOOLBAR, false))),
     )
 }
 
@@ -338,6 +354,14 @@ fn zoom_menu<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
                 near(2.0),
                 vm(Msg::Zoom(zoom::Mode::Scale(2.0))),
             ),
+            option_list::floating_item(
+                s.v_lock_zoom,
+                state.settings.viewer.lock_zoom,
+                None,
+                false,
+                false,
+                vm(Msg::LockZoom),
+            ),
         ],
     )
 }
@@ -346,21 +370,25 @@ fn zoom_menu<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
 /// the image as stored).
 fn minimap<'a>(state: &'a State) -> Option<Element<'a, Message>> {
     let vw = &state.viewer;
+    if !vw.minimap_shown() {
+        return None;
+    }
     let image = vw.turned()?;
     // (the view as drawn: during a zoom glide the mark follows the picture)
     let shown = vw.shown_view();
-    if vw.turn().quarters % 2 == 1 || !shown.overflows(image, vw.viewport, vw.scale) {
-        return None;
-    }
     let level = vw.slot()?.level.as_ref()?;
     let visible = shown.visible(image, vw.viewport, vw.scale);
     Some(
-        container(bar::minimap(
-            level.handle.clone(),
-            image.width / image.height,
-            MINIMAP_W,
-            visible,
-        ))
+        container(
+            mouse_area(opaque(bar::minimap(
+                level.handle.clone(),
+                image.width / image.height,
+                MINIMAP_W,
+                visible,
+            )))
+            .on_enter(vm(Msg::Over(region::MINIMAP, true)))
+            .on_exit(vm(Msg::Over(region::MINIMAP, false))),
+        )
         .padding(dir::pad(Padding {
             top: 0.0,
             right: v::EDGE,
@@ -416,8 +444,8 @@ fn top<'a>(
     };
     mouse_area(bar::top_bar(start, end))
         .on_press(Message::Chrome(Chrome::Caption(Caption::Drag)))
-        .on_enter(vm(Msg::Over(true)))
-        .on_exit(vm(Msg::Over(false)))
+        .on_enter(vm(Msg::Over(region::TOP, true)))
+        .on_exit(vm(Msg::Over(region::TOP, false)))
         .into()
 }
 
@@ -428,10 +456,23 @@ fn sides<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         false => ("←", "→"),
         true => ("→", "←"),
     };
-    let to = |go: Go| vw.target(go).map(|_| vm(Msg::Go(go)));
+    let wrap = state.settings.viewer.loop_ends;
+    let to = |go: Go| vw.target(go, wrap).map(|_| vm(Msg::Go(go)));
+    // (each button its own hover region: the full-width row itself must not count as chrome)
+    let held = |button: Element<'a, Message>| -> Element<'a, Message> {
+        mouse_area(button)
+            .on_enter(vm(Msg::Over(region::SIDES, true)))
+            .on_exit(vm(Msg::Over(region::SIDES, false)))
+            .into()
+    };
     bar::sides(
-        Some(bar::nav(false, s.v_previous, back_key, to(Go::Previous))),
-        Some(bar::nav(true, s.v_next, next_key, to(Go::Next))),
+        Some(held(bar::nav(
+            false,
+            s.v_previous,
+            back_key,
+            to(Go::Previous),
+        ))),
+        Some(held(bar::nav(true, s.v_next, next_key, to(Go::Next)))),
     )
 }
 
@@ -471,7 +512,7 @@ fn error<'a>(e: &Error, s: &'static Strings) -> Element<'a, Message> {
 
 /// The info panel at the window's end edge, over the media.
 fn panel_at_end<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    container(panel(state, s))
+    container(opaque(panel(state, s)))
         .padding(dir::pad(Padding {
             top: v::TOP_BAR,
             right: v::EDGE,

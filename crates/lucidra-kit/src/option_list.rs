@@ -113,11 +113,7 @@ pub fn frame<'a, Message: 'a>(
     container(content).style(|_| container::Style {
         // (on Liquid Glass, `glass::frosted`: the glass is its face)
         background: (!super::glass::frosting()).then(|| c().dropdown.into()),
-        border: Border::default()
-            .rounded(half(radius::DROPDOWN))
-            // (on glass the flat rim's anti-aliased edge would ring the glass: AC-GS-6)
-            .width(len(if super::glass::frosting() { 0.0 } else { 1.0 }))
-            .color(c().rim),
+        border: Border::default().rounded(half(radius::DROPDOWN)).width(0),
         ..container::Style::default()
     })
 }

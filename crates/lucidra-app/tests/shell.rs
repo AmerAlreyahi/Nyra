@@ -183,8 +183,9 @@ fn midnight_oled() {
     });
 }
 
-/// AC-TC-3: the window, the sidebar card and the main card are exactly `#000000` in the render
-/// (a tolerance-free sample: no grey fill can hide in a golden's slack), the card edge is not.
+/// AC-TC-3 / AC-UXF-10: the window is exactly `#000000` in the render and the cards exactly
+/// `#121214` (a tolerance-free sample: no grey fill can hide in a golden's slack); with no
+/// outline the cards part from the window by that step of tone alone.
 #[test]
 fn ac_tc_3_midnight_surfaces_render_exactly_black() {
     let (w, _, px) = midnight_render(|_| {});
@@ -192,19 +193,14 @@ fn ac_tc_3_midnight_surfaces_render_exactly_black() {
         let i = ((y * w + x) * 4) as usize;
         [px[i], px[i + 1], px[i + 2], px[i + 3]]
     };
-    for (what, x, y) in [
-        ("window (title bar)", 1000, 24),
-        ("window (left gutter)", 7, 400),
-        ("sidebar card", 200, 666),
-        ("main card", 774, 200),
+    for (what, x, y, want) in [
+        ("window (title bar)", 1000, 24, [0, 0, 0, 255]),
+        ("window (left gutter)", 7, 400, [0, 0, 0, 255]),
+        ("sidebar card", 200, 666, [18, 18, 20, 255]),
+        ("main card", 774, 200, [18, 18, 20, 255]),
     ] {
-        assert_eq!(at(x, y), [0, 0, 0, 255], "{what} at {x},{y}");
+        assert_eq!(at(x, y), want, "{what} at {x},{y}");
     }
-    // the sidebar card's edge (about x = 14) is lighter than black: the cards stay parted
-    assert!(
-        (10..20).any(|x| at(x, 400)[..3].iter().any(|&c| c > 0)),
-        "the card keeps its edge"
-    );
 }
 
 #[test]
@@ -374,8 +370,8 @@ fn title_bar_drags_resizes_and_its_buttons_act() {
     is(at(&s, 300.0, 24.0), &caption("Drag"));
     is(at(&s, 1000.0, 24.0), &caption("Drag"));
     is(at(&s, 20.0, 24.0), &caption("Drag"));
-    // the search field does not
-    assert!(!at(&s, 640.0, 24.0).contains(&caption("Drag")));
+    // the search pill is hidden (AC-UXF-7): its place drags like the rest of the free space
+    is(at(&s, 640.0, 24.0), &caption("Drag"));
     // the edges and corners
     is(at(&s, 2.0, 400.0), &resize("West"));
     is(at(&s, 1277.0, 400.0), &resize("East"));
@@ -636,6 +632,15 @@ fn ac_audio_8_settings_player() {
     });
 }
 
+/// AC-UXF-4 (review): Settings › Viewer, with "Loop at the folder's ends" and "Lock zoom".
+#[test]
+fn ac_uxf_4_settings_viewer() {
+    check("settings-viewer", &[1.0], |s| {
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::SettingsPage(SettingsPage::Viewer));
+    });
+}
+
 /// AC-AUDIO-10: libmpv missing — the error card on the stage, the details folded.
 #[test]
 fn ac_audio_10_libmpv_missing_card() {
@@ -668,18 +673,10 @@ fn ac_polish_9_one_dim_for_every_dialog_and_theme() {
     for t in THEMES {
         themes::set(t);
         assert_eq!(lucidra_app::view::scrim(), black, "{}", t.id);
-        let edge = themes::dialog_edge();
-        assert_eq!(edge.is_some(), !t.light, "{}", t.id);
-        if let Some(e) = edge {
-            assert_eq!(e, iced::Color::from_rgba(1.0, 1.0, 1.0, 0.10));
-        }
+        // AC-UXF-10: no dialog has an edge (tone parts it)
+        assert!(themes::dialog_edge().is_none(), "{}", t.id);
         let card = lucidra_kit::modal::card_style(12.0);
-        assert_eq!(
-            card.border.width,
-            if t.light { 0.0 } else { 1.0 },
-            "{}",
-            t.id
-        );
+        assert_eq!(card.border.width, 0.0, "{}", t.id);
     }
     themes::set(&themes::SAPPHIRE);
 }

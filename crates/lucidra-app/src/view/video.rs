@@ -23,7 +23,7 @@ use super::surface::Surface;
 use crate::app::{Message, State};
 use crate::fades::{Fades, faded};
 use crate::i18n::{self, Strings};
-use crate::video::{Failure, Menu, Msg, SPEEDS, Video};
+use crate::video::{Failure, Menu, Msg, SPEEDS, Video, region};
 
 /// Controls card: width = window − 2 × 24, at most 1200; 16 above the bottom edge.
 const CARD_MAX: f32 = 1200.0;
@@ -139,9 +139,36 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     if let Some(menu) = menu {
         layers = layers.push(menu);
     }
+    if let Some(note) = volume_note(state, s) {
+        layers = layers.push(note);
+    }
     // (one frame of glass per draw: the video surface registers what lies behind the chrome)
     glass::scope(layers)
 }
+
+/// The volume indicator the wheel shows for a moment (AC-UXF-5).
+fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
+    state.video.volume_note?;
+    let p = &state.settings.player;
+    let words = match p.muted || p.volume() == 0 {
+        true => s.v_muted.to_string(),
+        false => i18n::fmt(s.v_volume_n, &[&p.volume()]),
+    };
+    Some(
+        container(chrome::text_bar(
+            text::own(Role::ROW_TITLE, words).color(c().text),
+        ))
+        .width(Fill)
+        .height(Fill)
+        .center_x(Fill)
+        .align_top(Fill)
+        .padding(Padding::ZERO.top(NOTE_DROP))
+        .into(),
+    )
+}
+
+/// The volume indicator's distance from the window's top.
+const NOTE_DROP: f32 = 96.0;
 
 /// The top bar: back at the start, the window buttons at the end, on glass (no text on the
 /// scrim); its free space drags the window (ADR 0009). macOS keeps its own traffic lights.
@@ -178,8 +205,8 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     });
     mouse_area(bar)
         .on_press(Message::Chrome(Chrome::Caption(Caption::Drag)))
-        .on_enter(vm(Msg::Over(true)))
-        .on_exit(vm(Msg::Over(false)))
+        .on_enter(vm(Msg::Over(region::TOP, true)))
+        .on_exit(vm(Msg::Over(region::TOP, false)))
         .into()
 }
 
@@ -200,7 +227,8 @@ fn transport<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
     };
     let when = |m: Msg| live.then_some(m);
     dir::row(vec![
-        ft::action(act(Icon::SkipBack, s.w_previous, "Shift+N", None)),
+        // ponytail: previous / next video (Icon::SkipBack "Shift+N", Icon::SkipForward "N") are
+        // hidden until the Player has a playlist (AC-UXF-7).
         ft::action(act(
             Icon::Rewind,
             s.p_back_10,
@@ -219,7 +247,6 @@ fn transport<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
             "L",
             when(Msg::Key(crate::video::Key::Jump { forward: true })),
         )),
-        ft::action(act(Icon::SkipForward, s.w_next, "N", None)),
     ])
     .spacing(GAP)
     .align_y(Center)
@@ -310,8 +337,8 @@ fn end_cluster<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<
             s.p_speed,
             Some(vm(Msg::Menu(Menu::Speed))),
         ),
-        // (the mini player is a later PR: dimmed)
-        ft::action(act(Icon::PictureInPicture, s.p_pip, "P", None)),
+        // ponytail: picture-in-picture (Icon::PictureInPicture, s.p_pip, "P") is hidden until
+        // the mini player exists (AC-UXF-7).
         ft::action(act(full.0, full.1, "F", Some(Msg::Fullscreen))),
         // rev 4 §3.2: Up next (the panel), ⌄ collapse, × stop
         ft::action(
@@ -343,7 +370,7 @@ fn scrubber<'a>(v: &Video) -> Scrubber<'a, Message> {
         _ => 0.0,
     };
     let mut sc = Scrubber::new(d, v.position as f32)
-        .handle(v.over || v.scrubbing)
+        .handle(v.over.any() || v.scrubbing)
         .dragging(v.scrubbing)
         // the preview clears the card: the rail's distance to the card's top edge + the gap
         .lift(PAD[0] + 14.0 + lucidra_kit::tokens::player::PREVIEW_GAP)
@@ -400,8 +427,8 @@ fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, 
         )
     });
     mouse_area(card)
-        .on_enter(vm(Msg::Over(true)))
-        .on_exit(vm(Msg::Over(false)))
+        .on_enter(vm(Msg::Over(region::CARD, true)))
+        .on_exit(vm(Msg::Over(region::CARD, false)))
         .into()
 }
 
@@ -499,19 +526,8 @@ fn menu_layer<'a>(
                 }
                 rows.push(item(s.p_load_file, false, None, Msg::LoadSubtitle));
                 rows.push(option_list::floating_separator());
-                // ponytail: delay and size are a later PR (out of scope 6): dimmed in place
-                rows.push(option_list::floating_item_when(
-                    s.p_delay,
-                    Some("0.0 s".into()),
-                    false,
-                    None,
-                ));
-                rows.push(option_list::floating_item_when(
-                    s.p_size,
-                    Some("100%".into()),
-                    false,
-                    None,
-                ));
+                // ponytail: subtitle delay and size (s.p_delay, s.p_size) are hidden until built
+                // (AC-UXF-7: no dimmed rows that do nothing)
                 rows
             }
             Menu::Audio => {
@@ -579,8 +595,8 @@ fn menu_layer<'a>(
         )
     });
     let list: Element<'a, Message> = mouse_area(list)
-        .on_enter(vm(Msg::Over(true)))
-        .on_exit(vm(Msg::Over(false)))
+        .on_enter(vm(Msg::Over(region::MENU, true)))
+        .on_exit(vm(Msg::Over(region::MENU, false)))
         .into();
     let side = geometry(state).1 + PAD[1] + from_end;
     let pad = dir::pad(Padding {
@@ -668,8 +684,8 @@ fn resume<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         )
     });
     mouse_area(card)
-        .on_enter(vm(Msg::Over(true)))
-        .on_exit(vm(Msg::Over(false)))
+        .on_enter(vm(Msg::Over(region::RESUME, true)))
+        .on_exit(vm(Msg::Over(region::RESUME, false)))
         .into()
 }
 

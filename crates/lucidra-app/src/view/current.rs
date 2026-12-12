@@ -227,8 +227,14 @@ fn panel<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let panel = info::over_media_with(tabs, close, body, PANEL_W);
     // (the pointer over the panel keeps the chrome: it never hides while the panel is open)
     mouse_area(panel)
-        .on_enter(Message::Current(Msg::Over(true)))
-        .on_exit(Message::Current(Msg::Over(false)))
+        .on_enter(Message::Current(Msg::Over(
+            crate::current::region::FLOAT,
+            true,
+        )))
+        .on_exit(Message::Current(Msg::Over(
+            crate::current::region::FLOAT,
+            false,
+        )))
         .into()
 }
 

@@ -187,6 +187,19 @@ pub fn render_with_at<Message>(
         &mut iced::advanced::clipboard::Null,
         &mut messages,
     );
+    // a hovering pointer rests long enough for a tooltip to open (AC-UXF-7: they wait)
+    if matches!(cursor, mouse::Cursor::Available(_)) {
+        std::thread::sleep(crate::tooltip::DELAY + std::time::Duration::from_millis(30));
+        ui.update(
+            &[Event::Window(window::Event::RedrawRequested(
+                std::time::Instant::now(),
+            ))],
+            cursor,
+            &mut renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut messages,
+        );
+    }
     let style = renderer::Style {
         text_color: Color::WHITE,
     };

@@ -250,8 +250,8 @@ pub fn card<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> container::Contain
     container(content).style(|_| container::Style {
         background: Some(c().widget.into()),
         border: Border {
-            color: card_edge(),
-            width: 1.0,
+            color: iced::Color::TRANSPARENT,
+            width: 0.0,
             radius: half(m::CARD_RADIUS).into(),
         },
         ..container::Style::default()

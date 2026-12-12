@@ -216,11 +216,27 @@ pub struct Sidebar {
 
 /// The image viewer (docs/specs/image-viewer.md, AC-VIEW-8): the info panel open. (Its docked
 /// mode was removed by the owner, 2026-12-07; an old file's `docked` key is ignored.)
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Viewer {
     #[serde(deserialize_with = "lenient")]
     pub info: bool,
+    /// Next on the last photo goes to the first, and back (AC-UXF-4); on by default.
+    #[serde(deserialize_with = "lenient_true")]
+    pub loop_ends: bool,
+    /// The zoom stays when the next / previous photo comes (AC-UXF-4).
+    #[serde(deserialize_with = "lenient")]
+    pub lock_zoom: bool,
+}
+
+impl Default for Viewer {
+    fn default() -> Viewer {
+        Viewer {
+            info: false,
+            loop_ends: true,
+            lock_zoom: false,
+        }
+    }
 }
 
 /// The library grid's layout (docs/specs/library-1.md AC-LIB-10).
@@ -473,11 +489,34 @@ pub struct Resume {
 
 /// The video player: where films were left, the newest first (AC-VIDEO-9). No network: one
 /// list in this file, at most [`Video::MAX_RESUME`] films.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Video {
     #[serde(deserialize_with = "lenient_resume")]
     pub resume: Vec<Resume>,
+    /// Subtitles were on at the last film (AC-UXF-5): the next one shows its preferred track.
+    #[serde(deserialize_with = "lenient")]
+    pub subtitles: bool,
+    /// The preferred subtitle / audio language (the track's own code, `eng`; empty: none).
+    #[serde(deserialize_with = "lenient")]
+    pub sub_lang: String,
+    #[serde(deserialize_with = "lenient")]
+    pub audio_lang: String,
+    /// The playback speed of the last film (0.25–4; junk reads as 1).
+    #[serde(deserialize_with = "lenient_speed")]
+    pub speed: f64,
+}
+
+impl Default for Video {
+    fn default() -> Video {
+        Video {
+            resume: Vec::new(),
+            subtitles: false,
+            sub_lang: String::new(),
+            audio_lang: String::new(),
+            speed: 1.0,
+        }
+    }
 }
 
 impl Video {
@@ -535,6 +574,15 @@ fn lenient<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Re
 fn lenient_true<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     let value = toml::Value::deserialize(d)?;
     Ok(bool::deserialize(value).unwrap_or(true))
+}
+
+/// A playback speed: a real number within 0.25–4, else 1.
+fn lenient_speed<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    let value = toml::Value::deserialize(d)?;
+    Ok(f64::deserialize(value)
+        .ok()
+        .filter(|s| s.is_finite() && (0.25..=4.0).contains(s))
+        .unwrap_or(1.0))
 }
 
 /// The resume list: entries that do not read are dropped; at most [`Video::MAX_RESUME`].
@@ -1012,6 +1060,16 @@ mod tests {
         let back: Settings = toml::from_str(&text).unwrap();
         assert_eq!(back.viewer, s.viewer);
         // (an old file's `docked` is ignored: the docked mode is gone, owner 2026-12-07)
+        // (AC-UXF-4 / 5: the new switches default as the spec says, and junk reads as the default)
+        let d = Settings::default();
+        assert!(d.viewer.loop_ends && !d.viewer.lock_zoom);
+        assert_eq!((d.video.speed, d.video.subtitles), (1.0, false));
+        let j: Settings = toml::from_str(
+            "[viewer]\nloop_ends = 3\nlock_zoom = \"x\"\n[video]\nspeed = 99.0\nsub_lang = 4\n",
+        )
+        .unwrap();
+        assert!(j.viewer.loop_ends && !j.viewer.lock_zoom);
+        assert_eq!((j.video.speed, j.video.sub_lang.as_str()), (1.0, ""));
         let junk: Settings = toml::from_str("[viewer]\ninfo = \"yes\"\ndocked = true\n").unwrap();
         assert!(!junk.viewer.info);
     }

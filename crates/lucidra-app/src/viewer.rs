@@ -9,6 +9,7 @@
 //! `image::allocate` (iced uploads it off the render thread) before it replaces the shown one.
 pub mod zoom;
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -20,6 +21,8 @@ use iced::widget::image::Handle;
 use iced::{Point, Size, Subscription, Task, Vector, window};
 use iced_runtime::image::{Allocation, allocate};
 use lucidra_core::settings;
+
+use crate::hover::Hover;
 use lucidra_kit::info_panel::Histogram;
 use lucidra_media::image::cache::ByteLru;
 use lucidra_media::image::folder::{self, Siblings};
@@ -35,6 +38,25 @@ pub const IDLE: Duration = Duration::from_millis(2000);
 pub const ZEN_EDGE: f32 = 80.0;
 /// Pointer movement under this many px does not wake the chrome.
 const MOVE_SLOP: f32 = 3.0;
+
+/// The chrome regions the pointer can rest on (`Msg::Over`; one bit each in `Viewer::over`).
+pub mod region {
+    pub const TOP: u8 = 0;
+    pub const TOOLBAR: u8 = 1;
+    pub const SIDES: u8 = 2;
+    pub const MINIMAP: u8 = 3;
+}
+
+/// Which end a step wrapped to (the note `Viewer::note` shows).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wrap {
+    First,
+    Last,
+}
+
+/// How long the wrap note stays.
+// motion-lively: move to motion.rs
+pub const NOTE_FOR: Duration = Duration::from_millis(2000);
 
 /// The levels of an image, worst to best.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -189,6 +211,9 @@ pub enum Key {
     Info,
     Zen,
     Fullscreen,
+    /// Space / Shift+Space: the next / previous photo (never mirrored: not an arrow).
+    NextPhoto,
+    PreviousPhoto,
 }
 
 #[derive(Debug, Clone)]
@@ -211,7 +236,19 @@ pub enum Msg {
         notches: f32,
         at: Point,
     },
+    // ponytail: no gesture sends this since AC-UXF-3 (a double-click is fullscreen); the zoom
+    // menu, the keys and the wheel zoom. Drop it with the glide tests that use it if the zoom
+    // toggle stays unbound.
     Toggle(Point),
+    /// A double-click on the photo: full screen (AC-UXF-3).
+    DoubleClick,
+    /// The zoom menu's Lock zoom: the zoom stays across photos.
+    LockZoom,
+    /// A click on a fitted photo: the controls hide on purpose (zen), or come back (AC-UXF-2).
+    Click,
+    /// The second press of a double click: the first one's hide or show is taken back, so a
+    /// double click is full screen only (AC-UXF-3).
+    UndoClick,
     Pan(Vector),
     Viewport(Size),
     Scale(f32),
@@ -223,8 +260,10 @@ pub enum Msg {
     Fullscreen,
     /// The pointer moved (window coordinates).
     Moved(Point),
-    /// The pointer is over a floating card (it never hides then).
-    Over(bool),
+    /// The pointer entered / left one of the chrome's regions (it never hides then).
+    Over(u8, bool),
+    /// A mouse button went down (`false`) or up (`true`) anywhere: activity, and a pan ends.
+    Press(bool),
     Beat(Instant),
     /// A frame of the zoom glide's clock (only while one runs).
     Frame(Instant),
@@ -260,10 +299,20 @@ pub struct Viewer {
     pub viewport: Size,
     pub scale: f32,
     pub chrome: bool,
-    last_move: Instant,
+    pub(crate) last_move: Instant,
     last_at: Option<Point>,
-    pub over: bool,
+    pub over: Hover,
+    /// A pan (a drag of the photo) is in progress: the chrome stays.
+    panning: bool,
+    /// `(zen, chrome)` as a click on the photo found them: a double click puts them back.
+    before_click: Option<(bool, bool)>,
+    /// The app holds the chrome up (the info panel, a menu or dialog over it, keyboard focus in
+    /// a chrome control): set by the app before each update (AC-UXF-1).
+    pub held: bool,
     pub menu: bool,
+    /// "Back to the first photo": a step wrapped round the folder (AC-UXF-4), and when.
+    // ponytail: appears and goes without a fade; motion-lively animates it.
+    pub note: Option<(Instant, Wrap)>,
     pub zen: bool,
     pub fullscreen: bool,
     window: Option<window::Id>,
@@ -291,8 +340,12 @@ impl Default for Viewer {
             chrome: true,
             last_move: Instant::now(),
             last_at: None,
-            over: false,
+            over: Hover::default(),
+            panning: false,
+            before_click: None,
+            held: false,
             menu: false,
+            note: None,
             zen: false,
             fullscreen: false,
             window: None,
@@ -399,14 +452,22 @@ impl Viewer {
         self.drawn = self.glide.map(|g| zoom::View::posed(g.at(now)));
     }
 
-    /// The chrome may hide by itself now (spec §9.2).
-    pub fn may_hide(&self, info_open: bool) -> bool {
+    /// Something held the chrome and let go (a menu, a panel, a dialog closed): its idle clock
+    /// starts again (AC-UXF-1).
+    pub fn touch(&mut self) {
+        self.last_move = Instant::now();
+    }
+
+    /// The chrome may hide by itself now (spec §9.2, AC-UXF-1): the pointer is over none of its
+    /// regions, no menu / panel / dialog / focus holds it (`held`), no pan is going.
+    pub fn may_hide(&self, held: bool) -> bool {
         self.shown
             && self.chrome
             && !self.zen
-            && !self.over
+            && !self.over.any()
+            && !self.panning
             && !self.menu
-            && !info_open
+            && !held
             && self.slot().is_none_or(|s| s.error.is_none())
             && !self.files.is_empty()
     }
@@ -432,6 +493,12 @@ impl Viewer {
         self.shown = true;
         self.zen = false;
         self.menu = false;
+        // (a region the pointer was on when the last Viewer closed never said it left; nor a
+        // pan's button-up)
+        self.over.clear();
+        self.panning = false;
+        // (a stop focused on the last page is not on this one)
+        lucidra_kit::focus::release();
         self.chrome = true;
         self.last_move = Instant::now();
         self.view = zoom::View::default();
@@ -484,10 +551,13 @@ impl Viewer {
     }
 
     /// Back to the library: every job cancelled, every image let go (idle RAM, AC-VIEW-7).
-    pub fn close(&mut self) {
+    pub fn close(&mut self) -> Task<Msg> {
         self.snap();
         self.shown = false;
         self.menu = false;
+        self.over.clear();
+        self.panning = false;
+        self.note = None;
         self.zen = false;
         for (_, slot) in self.images.iter_mut() {
             slot.cancel();
@@ -496,6 +566,11 @@ impl Viewer {
         self.files.clear();
         self.index = 0;
         // the pool stays (threads asleep on a condvar cost nothing); its channel too
+        // (leaving the Viewer any way leaves full screen: the library is not a full-screen page)
+        match self.fullscreen {
+            true => self.set_fullscreen(false),
+            false => Task::none(),
+        }
     }
 
     pub fn update(
@@ -505,8 +580,58 @@ impl Viewer {
         rtl: bool,
     ) -> (Task<Msg>, Effects) {
         let mut fx = Effects::default();
+        // any action on the chrome or the photo restarts the idle clock (AC-UXF-1)
+        let acts = matches!(
+            msg,
+            Msg::Go(_)
+                | Msg::Key(_)
+                | Msg::ZoomIn
+                | Msg::ZoomOut
+                | Msg::Zoom(_)
+                | Msg::Menu
+                | Msg::MenuClose
+                | Msg::Wheel { .. }
+                | Msg::Toggle(_)
+                | Msg::DoubleClick
+                | Msg::Click
+                | Msg::UndoClick
+                | Msg::LockZoom
+                | Msg::Pan(_)
+                | Msg::Rotate(_)
+                | Msg::Flip
+                | Msg::Info
+                | Msg::CloseInfo
+                | Msg::Zen
+                | Msg::Fullscreen
+                | Msg::Press(_)
+                | Msg::ShowInFolder
+                | Msg::CopyPath
+        );
+        if acts {
+            self.last_move = Instant::now();
+        }
         let task = self.step(msg, settings, rtl, &mut fx);
+        // a region that went away under the pointer never says it left
+        if !self.minimap_shown() {
+            self.over.set(region::MINIMAP, false);
+        }
+        if self.files.len() < 2 {
+            self.over.set(region::SIDES, false);
+        }
         (task, fx)
+    }
+
+    /// The minimap is on screen: the image is larger than the stage and not turned a quarter (the
+    /// map shows the image as stored).
+    pub fn minimap_shown(&self) -> bool {
+        let Some(image) = self.turned() else {
+            return false;
+        };
+        self.turn().quarters.is_multiple_of(2)
+            && self
+                .shown_view()
+                .overflows(image, self.viewport, self.scale)
+            && self.slot().is_some_and(|s| s.level.is_some())
     }
 
     fn step(
@@ -543,7 +668,7 @@ impl Viewer {
             }
             Msg::Done(done) => return self.done(done),
             Msg::Allocated(path, generation, level) => self.allocated(&path, generation, level),
-            Msg::Go(go) => return self.go(go),
+            Msg::Go(go) => return self.go(go, settings),
             Msg::Key(key) => return self.key(key, settings, rtl, fx),
             Msg::ZoomIn | Msg::ZoomOut => {
                 let up = matches!(msg, Msg::ZoomIn);
@@ -606,7 +731,29 @@ impl Viewer {
                 Some(g) if !g.done(now) => self.drawn = Some(zoom::View::posed(g.at(now))),
                 _ => self.snap(),
             },
+            Msg::DoubleClick => return self.set_fullscreen(!self.fullscreen),
+            // the click that closes the zoom menu does only that (as in the Player)
+            Msg::Click if self.menu => {
+                self.menu = false;
+                // (nothing of the controls changed: a double click has nothing to take back)
+                self.before_click = None;
+            }
+            Msg::Click => {
+                self.before_click = Some((self.zen, self.chrome));
+                // visible: hide on purpose; hidden (idle or zen): show
+                let hide = self.chrome && !self.zen;
+                self.zen = hide;
+                self.chrome = !hide;
+                self.menu = false;
+                self.over.clear();
+            }
+            Msg::UndoClick => {
+                if let Some((zen, chrome)) = self.before_click.take() {
+                    (self.zen, self.chrome) = (zen, chrome);
+                }
+            }
             Msg::Pan(by) => {
+                self.panning = true;
                 self.take_over();
                 if let Some(image) = self.turned() {
                     self.view.pan_by(by, image, self.viewport, self.scale);
@@ -630,7 +777,7 @@ impl Viewer {
                 if let Some(path) = self.current().cloned() {
                     let t = self.turns.entry(path).or_default();
                     t.quarters = (t.quarters + if cw { 1 } else { 3 }) % 4;
-                    self.view.set(zoom::Mode::Fit);
+                    self.view.set(self.mode_kept(settings.lock_zoom));
                     self.snap();
                 }
             }
@@ -644,6 +791,8 @@ impl Viewer {
             Msg::Info => {
                 settings.info = !settings.info;
                 fx.save = true;
+                // (the panel is chrome: asking for it leaves zen, never both at once)
+                self.zen = false;
                 self.chrome = true;
             }
             Msg::CloseInfo => {
@@ -653,66 +802,63 @@ impl Viewer {
             Msg::Zen => {
                 self.zen = !self.zen;
                 self.chrome = !self.zen;
+                self.over.clear();
                 self.menu = false;
                 self.last_move = Instant::now();
             }
             Msg::Fullscreen => return self.set_fullscreen(!self.fullscreen),
             Msg::Moved(at) => self.moved(at),
-            Msg::Over(over) => {
-                self.over = over;
+            Msg::Press(up) => self.panning &= !up,
+            Msg::Over(region, over) => {
+                self.over.set(region, over);
                 if over {
                     self.chrome = !self.zen || self.chrome;
                 }
                 self.last_move = Instant::now();
             }
+            Msg::LockZoom => {
+                settings.lock_zoom = !settings.lock_zoom;
+                fx.save = true;
+                self.menu = false;
+            }
             Msg::Beat(now) => {
-                if self.may_hide(settings.info)
-                    && now.saturating_duration_since(self.last_move) >= IDLE
+                if self
+                    .note
+                    .is_some_and(|(at, _)| now.saturating_duration_since(at) >= NOTE_FOR)
+                {
+                    self.note = None;
+                }
+                if self.may_hide(self.held) && now.saturating_duration_since(self.last_move) >= IDLE
                 {
                     self.chrome = false;
+                    self.over.clear();
                 }
             }
-            Msg::Library => self.close(),
-            Msg::ShowInFolder => {
-                if let Some(path) = self.current().cloned() {
-                    return Task::perform(
-                        blocking(move || lucidra_platform::reveal::show_in_folder(&path)),
-                        |r| {
-                            if let Some(Err(e)) = r {
-                                eprintln!("lucidra: show in folder: {e}");
-                            }
-                            Msg::MenuClose
-                        },
-                    );
-                }
-            }
-            Msg::CopyPath => {
-                if let Some(path) = self.current() {
-                    return iced::clipboard::write(path.to_string_lossy().into_owned());
-                }
-            }
+            Msg::Library => return self.close(),
+            // (the app does these: it owns the failure line and the Copied note)
+            Msg::ShowInFolder | Msg::CopyPath => {}
         }
         Task::none()
     }
 
-    /// Esc (spec flow 1 step 10): the menu, then the info panel, then zen, then fullscreen. `None`
-    /// when there was nothing to close (the Viewer never closes on Esc).
-    pub fn escape(&mut self, settings: &mut settings::Viewer) -> Option<(Task<Msg>, Effects)> {
+    /// Esc (spec flow 1 step 10, AC-UXF-3): the menu, then the info panel, then zen, then full
+    /// screen, then the Viewer itself closes to the library.
+    pub fn escape(&mut self, settings: &mut settings::Viewer) -> (Task<Msg>, Effects) {
         if self.menu {
             self.menu = false;
         } else if settings.info {
             settings.info = false;
-            return Some((Task::none(), Effects { save: true }));
+            return (Task::none(), Effects { save: true });
         } else if self.zen {
             self.zen = false;
             self.chrome = true;
             self.last_move = Instant::now();
         } else if self.fullscreen {
-            return Some((self.set_fullscreen(false), Effects::default()));
+            return (self.set_fullscreen(false), Effects::default());
         } else {
-            return None;
+            return (self.close(), Effects::default());
         }
-        Some((Task::none(), Effects::default()))
+        (Task::none(), Effects::default())
     }
 
     fn set_fullscreen(&mut self, on: bool) -> Task<Msg> {
@@ -768,36 +914,52 @@ impl Viewer {
             Key::Info => Msg::Info,
             Key::Zen => Msg::Zen,
             Key::Fullscreen => Msg::Fullscreen,
+            Key::NextPhoto => Msg::Go(Go::Next),
+            Key::PreviousPhoto => Msg::Go(Go::Previous),
         };
         self.step(msg, settings, rtl, fx)
     }
 
-    /// The index `go` leads to (`None`: there is nothing that way; no wrap, AC-VIEW-2).
-    pub fn target(&self, go: Go) -> Option<usize> {
+    /// The index `go` leads to (`None`: there is nothing that way). With `wrap` (Settings ›
+    /// Viewer › Loop at folder ends) Next on the last photo leads to the first and Previous on
+    /// the first to the last (AC-UXF-4); without, AC-VIEW-2's no-wrap.
+    pub fn target(&self, go: Go, wrap: bool) -> Option<usize> {
         let last = self.files.len().checked_sub(1)?;
         let to = match go {
-            Go::Next => (self.index < last).then_some(self.index + 1)?,
-            Go::Previous => self.index.checked_sub(1)?,
+            Go::Next if self.index < last => self.index + 1,
+            Go::Next => wrap.then_some(0)?,
+            Go::Previous if self.index > 0 => self.index - 1,
+            Go::Previous => wrap.then_some(last)?,
             Go::First => 0,
             Go::Last => last,
         };
         (to != self.index).then_some(to)
     }
 
-    fn go(&mut self, go: Go) -> Task<Msg> {
-        let Some(to) = self.target(go) else {
+    fn go(&mut self, go: Go, settings: &settings::Viewer) -> Task<Msg> {
+        let Some(to) = self.target(go, settings.loop_ends) else {
             return Task::none();
         };
-        self.index = to;
-        // fit and fill are kept, a set zoom resets (flow 1 step 6)
-        let mode = match self.view.mode {
-            zoom::Mode::Scale(_) => zoom::Mode::Fit,
-            m => m,
+        // a step past an end says where it came to (AC-UXF-4)
+        self.note = match (go, to.cmp(&self.index)) {
+            (Go::Next, Ordering::Less) => Some((Instant::now(), Wrap::First)),
+            (Go::Previous, Ordering::Greater) => Some((Instant::now(), Wrap::Last)),
+            _ => None,
         };
-        self.view.set(mode);
+        self.index = to;
+        // fit and fill are kept, a set zoom resets (flow 1 step 6) unless it is locked
+        self.view.set(self.mode_kept(settings.lock_zoom));
         self.snap(); // (next / previous is instant)
         self.menu = false;
         self.want()
+    }
+
+    /// The zoom mode a step or a turn keeps: fit and fill stay, a set zoom resets unless locked.
+    fn mode_kept(&self, locked: bool) -> zoom::Mode {
+        match (self.view.mode, locked) {
+            (zoom::Mode::Scale(_), false) => zoom::Mode::Fit,
+            (m, _) => m,
+        }
     }
 
     /// The paths of the ±2 window with their priority (current 0, ±1 1, ±2 2).
@@ -1268,6 +1430,9 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
             let k = match key.as_ref() {
                 K::Named(Named::ArrowLeft) if plain => Key::Left,
                 K::Named(Named::ArrowRight) if plain => Key::Right,
+                K::Named(Named::Space) if plain => Key::NextPhoto,
+                K::Named(Named::Space) if shift => Key::PreviousPhoto,
+                K::Named(Named::F11) if plain => Key::Fullscreen,
                 K::Named(Named::Home) if plain => Key::Home,
                 K::Named(Named::End) if plain => Key::End,
                 K::Character(c) if !modifiers.command() && !modifiers.alt() => match (c, shift) {
@@ -1279,7 +1444,7 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                     ("r", false) => Key::RotateCw,
                     ("R" | "r", true) => Key::RotateCcw,
                     ("i", false) => Key::Info,
-                    ("z", false) => Key::Zen,
+                    ("z" | "h", false) => Key::Zen,
                     ("f", false) => Key::Fullscreen,
                     _ => return None,
                 },
@@ -1290,6 +1455,8 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
         iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
             Some(Msg::Moved(position))
         }
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => Some(Msg::Press(false)),
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(_)) => Some(Msg::Press(true)),
         _ => None,
     }
 }
@@ -1477,7 +1644,7 @@ mod tests {
         assert!(!app.viewer.shown, "a drop of another type is ignored");
         let _ = app.open_paths(vec![PathBuf::from("/nowhere/notes.txt")], true, true);
         assert!(app.viewer.shown, "the command line shows its card");
-        app.viewer.close();
+        let _ = app.viewer.close();
         let _ = app.open_paths(
             vec![
                 PathBuf::from("/nowhere/song.mp3"),
@@ -1491,10 +1658,8 @@ mod tests {
             app.viewer.current(),
             Some(&PathBuf::from("/nowhere/صورة.JPG"))
         );
-        // Alt+← (back) returns to the library; Esc never does
+        // Alt+← (back) and, last of its peel (AC-UXF-3), Esc return to the library
         let _ = app.update(Message::Escape);
-        assert!(app.viewer.shown);
-        let _ = app.update(Message::Back);
         assert!(!app.viewer.shown);
     }
 
@@ -1506,12 +1671,16 @@ mod tests {
         assert_eq!(v.index, 3);
         send(&mut v, Msg::Key(Key::End), false);
         assert_eq!(v.index, 4);
-        assert_eq!(v.target(Go::Next), None, "the last: no wrap");
-        send(&mut v, Msg::Key(Key::Right), false);
+        assert_eq!(v.target(Go::Next, false), None, "the last: no wrap");
+        let mut s = settings::Viewer {
+            loop_ends: false,
+            ..Default::default()
+        };
+        let _ = v.update(Msg::Key(Key::Right), &mut s, false);
         assert_eq!(v.index, 4);
         send(&mut v, Msg::Key(Key::Home), false);
         assert_eq!(v.index, 0);
-        assert_eq!(v.target(Go::Previous), None);
+        assert_eq!(v.target(Go::Previous, false), None);
         // RTL: → is previous, ← is next (as seen)
         send(&mut v, Msg::Key(Key::Left), true);
         assert_eq!(v.index, 1);
@@ -1519,8 +1688,89 @@ mod tests {
         assert_eq!(v.index, 0);
         // a single file: nowhere to go
         let one = shown(1, 0);
-        assert_eq!(one.target(Go::Next), None);
-        assert_eq!(one.target(Go::Last), None);
+        assert_eq!(one.target(Go::Next, true), None);
+        assert_eq!(one.target(Go::Last, true), None);
+    }
+
+    #[test]
+    fn ac_uxf_4_the_ends_wrap_with_a_note_unless_looping_is_off() {
+        let _one = serial();
+        let mut v = shown(3, 2);
+        let mut on = settings::Viewer::default();
+        assert!(on.loop_ends, "on by default");
+        let _ = v.update(Msg::Go(Go::Next), &mut on, false);
+        assert_eq!(v.index, 0, "the last wraps to the first");
+        assert!(matches!(v.note, Some((_, Wrap::First))), "and says so");
+        let _ = v.update(Msg::Go(Go::Next), &mut on, false);
+        assert_eq!(v.index, 1);
+        assert!(v.note.is_none(), "a plain step clears the note");
+        let _ = v.update(Msg::Go(Go::Previous), &mut on, false);
+        let _ = v.update(Msg::Go(Go::Previous), &mut on, false);
+        assert_eq!(v.index, 2, "the first wraps back to the last");
+        assert!(matches!(v.note, Some((_, Wrap::Last))));
+        // the note goes by itself
+        let at = v.note.unwrap().0;
+        let _ = v.update(Msg::Beat(at + NOTE_FOR), &mut on, false);
+        assert!(v.note.is_none());
+        // off: the ends stop (AC-VIEW-2)
+        let mut off = settings::Viewer {
+            loop_ends: false,
+            ..Default::default()
+        };
+        let _ = v.update(Msg::Go(Go::Next), &mut off, false);
+        assert_eq!(v.index, 2);
+        assert!(v.note.is_none());
+    }
+
+    #[test]
+    fn ac_uxf_4_the_zoom_resets_on_a_step_unless_it_is_locked() {
+        let _one = serial();
+        let mut v = shown(3, 0);
+        let mut s = settings::Viewer::default();
+        send(&mut v, Msg::Key(Key::Actual), false);
+        let _ = v.update(Msg::Go(Go::Next), &mut s, false);
+        assert_eq!(v.view.mode, zoom::Mode::Fit, "reset to Fit");
+        let fx = v.update(Msg::LockZoom, &mut s, false).1;
+        assert!(
+            s.lock_zoom && fx.save,
+            "the menu item flips and saves the setting"
+        );
+        // (a fresh viewer: the stepped-to photo has no decode here, so no zoom can be set on it)
+        let mut v = shown(3, 0);
+        send(&mut v, Msg::Key(Key::Actual), false);
+        let _ = v.update(Msg::Go(Go::Next), &mut s, false);
+        assert_eq!(v.view.mode, zoom::Mode::Scale(1.0), "locked: kept");
+    }
+
+    /// AC-UXF-1 (break B11): Zen, then Info: the panel shows, so zen is over; the two are never
+    /// both on.
+    #[test]
+    fn ac_uxf_1_info_in_zen_leaves_zen() {
+        let _one = serial();
+        let (mut v, mut s) = live(3);
+        let _ = v.update(Msg::Zen, &mut s, false);
+        assert!(v.zen && !v.chrome);
+        let _ = v.update(Msg::Info, &mut s, false);
+        assert!(
+            s.info && v.chrome && !v.zen,
+            "the panel is shown, zen is off"
+        );
+    }
+
+    /// AC-UXF-4 (break B7): a turn keeps a locked zoom, as a step does.
+    #[test]
+    fn ac_uxf_4_a_turn_keeps_a_locked_zoom() {
+        let _one = serial();
+        let mut s = settings::Viewer::default();
+        let mut v = shown(3, 0);
+        send(&mut v, Msg::Key(Key::Actual), false);
+        let _ = v.update(Msg::Rotate(true), &mut s, false);
+        assert_eq!(v.view.mode, zoom::Mode::Fit, "unlocked: a turn fits");
+        s.lock_zoom = true;
+        let mut v = shown(3, 0);
+        send(&mut v, Msg::Key(Key::Actual), false);
+        let _ = v.update(Msg::Rotate(true), &mut s, false);
+        assert_eq!(v.view.mode, zoom::Mode::Scale(1.0), "locked: kept");
     }
 
     #[test]
@@ -1546,10 +1796,8 @@ mod tests {
         // the menu opens only when there is a zoom to choose
         send(&mut v, Msg::Menu, false);
         let mut s = settings::Viewer::default();
-        assert!(
-            v.escape(&mut s).is_some() && !v.menu,
-            "Esc closes the menu first"
-        );
+        let _ = v.escape(&mut s);
+        assert!(!v.menu && v.shown, "Esc closes the menu first");
     }
 
     /// A Viewer on the GPU path with motion on (a glide runs), the 4000 x 3000 photo at 100 %.
@@ -1835,6 +2083,144 @@ mod tests {
         assert!(!v.needs_full());
     }
 
+    /// A Viewer with `n` photos whose chrome is up and whose idle clock started just now.
+    fn live(n: usize) -> (Viewer, settings::Viewer) {
+        let mut v = shown(n, 0);
+        v.chrome = true;
+        v.last_move = Instant::now();
+        (v, settings::Viewer::default())
+    }
+
+    fn beat(v: &mut Viewer, s: &mut settings::Viewer, after: Duration) {
+        let _ = v.update(Msg::Beat(Instant::now() + after), s, false);
+    }
+
+    #[test]
+    fn ac_uxf_1_repeated_next_clicks_without_moving_keep_the_chrome() {
+        let _one = serial();
+        let (mut v, mut s) = live(5);
+        // (the pointer rests on the next arrow, which is not reported hovered; the clock had
+        // run out when each click came)
+        for _ in 0..4 {
+            v.last_move = Instant::now() - IDLE;
+            let _ = v.update(Msg::Go(Go::Next), &mut s, false);
+            beat(&mut v, &mut s, Duration::from_millis(50));
+            assert!(v.chrome, "a click restarts the idle clock");
+        }
+        // idle over the photo still hides
+        beat(&mut v, &mut s, IDLE + Duration::from_millis(100));
+        assert!(!v.chrome, "idle over the photo hides after IDLE");
+    }
+
+    #[test]
+    fn ac_uxf_1_every_action_restarts_the_idle_clock() {
+        let _one = serial();
+        for msg in [
+            Msg::ZoomIn,
+            Msg::Wheel {
+                notches: 1.0,
+                at: Point::new(10.0, 10.0),
+            },
+            Msg::Key(Key::Right),
+            Msg::Rotate(true),
+            Msg::Flip,
+            Msg::Press(false),
+            Msg::Pan(Vector::new(1.0, 1.0)),
+            Msg::Info,
+        ] {
+            let (mut v, mut s) = live(3);
+            v.last_move = Instant::now() - IDLE;
+            let _ = v.update(msg.clone(), &mut s, false);
+            beat(&mut v, &mut s, Duration::from_millis(50));
+            assert!(v.chrome, "{msg:?} is activity");
+        }
+    }
+
+    #[test]
+    fn ac_uxf_1_each_region_holds_the_chrome_on_its_own() {
+        let _one = serial();
+        let (mut v, mut s) = live(3);
+        let _ = v.update(Msg::Over(region::TOP, true), &mut s, false);
+        let _ = v.update(Msg::Over(region::SIDES, true), &mut s, false);
+        // the pointer slides from the top bar onto an arrow: the top bar's exit must not release
+        let _ = v.update(Msg::Over(region::TOP, false), &mut s, false);
+        assert!(!v.may_hide(false), "still over the arrow");
+        let _ = v.update(Msg::Over(region::SIDES, false), &mut s, false);
+        assert!(v.may_hide(false));
+    }
+
+    #[test]
+    fn ac_uxf_1_a_menu_dialog_focus_or_pan_holds_the_chrome() {
+        let _one = serial();
+        let (mut v, mut s) = live(3);
+        // (the app passes `held`: info panel, context menu, dialog, keyboard focus)
+        assert!(!v.may_hide(true));
+        v.held = true;
+        v.last_move = Instant::now() - IDLE;
+        beat(&mut v, &mut s, Duration::ZERO);
+        assert!(v.chrome, "a Beat while held never hides");
+        v.held = false;
+        // a pan in progress, until the button goes up
+        let _ = v.update(Msg::Pan(Vector::new(1.0, 0.0)), &mut s, false);
+        assert!(!v.may_hide(false));
+        let _ = v.update(Msg::Press(true), &mut s, false);
+        assert!(v.may_hide(false));
+    }
+
+    #[test]
+    fn ac_uxf_1_a_region_gone_under_the_pointer_does_not_stick() {
+        let _one = serial();
+        let (mut v, mut s) = live(3);
+        let _ = v.update(Msg::Over(region::MINIMAP, true), &mut s, false);
+        // (no zoomed image: the minimap is not drawn, so it can never say the pointer left)
+        let _ = v.update(Msg::Over(region::SIDES, false), &mut s, false);
+        assert!(v.may_hide(false));
+        // zen (the sides unmount) forgets the hover too
+        let _ = v.update(Msg::Over(region::SIDES, true), &mut s, false);
+        let _ = v.update(Msg::Zen, &mut s, false);
+        let _ = v.update(Msg::Zen, &mut s, false);
+        assert!(v.may_hide(false));
+    }
+
+    /// AC-UXF-2 (review): the click that closes the zoom menu does only that; the next one hides.
+    #[test]
+    fn ac_uxf_2_the_click_that_closes_the_zoom_menu_keeps_the_controls() {
+        let _one = serial();
+        let (mut v, mut s) = live(3);
+        v.menu = true;
+        let _ = v.update(Msg::Click, &mut s, false);
+        assert!(!v.menu && v.chrome && !v.zen, "only the menu closed");
+        let _ = v.update(Msg::Click, &mut s, false);
+        assert!(v.zen && !v.chrome, "the next click hides");
+    }
+
+    /// AC-UXF-1 (break B1): a pan the Viewer closed in the middle of does not pin the next open.
+    #[test]
+    fn ac_uxf_1_a_pan_cut_short_by_closing_does_not_pin_the_next_open() {
+        let _one = serial();
+        let (mut v, mut s) = live(3);
+        let _ = v.update(Msg::Pan(Vector::new(1.0, 1.0)), &mut s, false);
+        assert!(!v.may_hide(false));
+        let _ = v.close();
+        let _ = v.open_folder(std::path::PathBuf::from("."), Size::new(800.0, 600.0));
+        v.files = vec!["a.jpg".into()];
+        assert!(v.may_hide(false), "no pan is going on the new open");
+    }
+
+    /// AC-UXF-1 (review): Back clicked from the top bar closes the Viewer with the pointer still
+    /// "over" it; the next open starts clean and hides after idle.
+    #[test]
+    fn ac_uxf_1_back_from_the_top_bar_does_not_pin_the_next_open() {
+        let _one = serial();
+        let (mut v, mut s) = live(3);
+        let _ = v.update(Msg::Over(region::TOP, true), &mut s, false);
+        let _ = v.close();
+        assert!(!v.over.any(), "closing forgets the hover");
+        let _ = v.update(Msg::Over(region::TOP, true), &mut s, false);
+        let _ = v.open_folder(std::path::PathBuf::from("."), Size::new(800.0, 600.0));
+        assert!(!v.over.any(), "a new open starts with no region held");
+    }
+
     #[test]
     fn ac_view_7_the_chrome_hides_after_idle_but_not_while_held() {
         let _one = serial();
@@ -1842,10 +2228,10 @@ mod tests {
         let mut s = settings::Viewer::default();
         let later = Instant::now() + IDLE + Duration::from_millis(10);
         // over a card: stays
-        let _ = v.update(Msg::Over(true), &mut s, false);
+        let _ = v.update(Msg::Over(region::TOP, true), &mut s, false);
         let _ = v.update(Msg::Beat(later), &mut s, false);
         assert!(v.chrome);
-        let _ = v.update(Msg::Over(false), &mut s, false);
+        let _ = v.update(Msg::Over(region::TOP, false), &mut s, false);
         // the info panel open: stays
         s.info = true;
         assert!(!v.may_hide(s.info));
@@ -1879,15 +2265,54 @@ mod tests {
         assert!(v.zen);
         let _ = v.update(Msg::Moved(Point::new(600.0, 790.0)), &mut s, false);
         assert!(!v.zen && v.chrome);
-        // Esc: the panel, then zen, then fullscreen, then nothing (never closes the Viewer)
+        // Esc (AC-UXF-3): the menu, the panel, then zen, then fullscreen, then the Viewer closes
         s.info = true;
         v.zen = true;
         v.fullscreen = true;
-        assert!(v.escape(&mut s).is_some() && !s.info);
-        assert!(v.escape(&mut s).is_some() && !v.zen);
-        assert!(v.escape(&mut s).is_some() && !v.fullscreen);
-        assert!(v.escape(&mut s).is_none());
-        assert!(v.shown);
+        v.menu = true;
+        let _ = v.escape(&mut s);
+        assert!(!v.menu && s.info);
+        let _ = v.escape(&mut s);
+        assert!(!s.info && v.zen);
+        let _ = v.escape(&mut s);
+        assert!(!v.zen && v.fullscreen);
+        let _ = v.escape(&mut s);
+        assert!(!v.fullscreen && v.shown);
+        let _ = v.escape(&mut s);
+        assert!(!v.shown, "the last Esc returns to the library");
+    }
+
+    /// AC-UXF-3: leaving the Viewer any way leaves full screen; Space / Shift+Space / F11.
+    #[test]
+    fn ac_uxf_3_leaving_ends_fullscreen_and_the_new_keys() {
+        use iced::keyboard::{self, Key as K, key::Named};
+        let _one = serial();
+        let mut v = shown(3, 1);
+        v.fullscreen = true;
+        let _ = v.close();
+        assert!(!v.fullscreen && !v.shown);
+        let mut v = shown(3, 1);
+        v.fullscreen = true;
+        let mut s = settings::Viewer::default();
+        let _ = v.update(Msg::Library, &mut s, false);
+        assert!(!v.fullscreen, "the Back button too");
+        let none = keyboard::Modifiers::empty();
+        let space = || K::Named(Named::Space);
+        assert_eq!(key_msg(space(), none).as_deref(), Some("Key(NextPhoto)"));
+        assert_eq!(
+            key_msg(space(), keyboard::Modifiers::SHIFT).as_deref(),
+            Some("Key(PreviousPhoto)")
+        );
+        assert_eq!(
+            key_msg(K::Named(Named::F11), none).as_deref(),
+            Some("Key(Fullscreen)")
+        );
+        // Space steps on in RTL too (it is not an arrow)
+        let mut v = shown(3, 1);
+        let _ = v.update(Msg::Key(Key::NextPhoto), &mut s, true);
+        assert_eq!(v.index, 2);
+        let _ = v.update(Msg::Key(Key::PreviousPhoto), &mut s, true);
+        assert_eq!(v.index, 1);
     }
 
     #[test]
@@ -1901,27 +2326,62 @@ mod tests {
         assert!(!s.info && fx.save);
     }
 
+    /// The Viewer's reading of a key press (`on_event`), as its debug text.
+    fn key_msg(k: iced::keyboard::Key, m: iced::keyboard::Modifiers) -> Option<String> {
+        use iced::keyboard;
+        on_event(
+            iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: k.clone(),
+                modified_key: k,
+                physical_key: keyboard::key::Physical::Unidentified(
+                    keyboard::key::NativeCode::Unidentified,
+                ),
+                location: keyboard::Location::Standard,
+                modifiers: m,
+                text: None,
+                repeat: false,
+            }),
+            iced::event::Status::Ignored,
+            window::Id::unique(),
+        )
+        .map(|m| format!("{m:?}"))
+    }
+
+    /// AC-UXF-2: H and Z hide / show the controls on purpose; a click on the photo does too (and
+    /// brings them back when an idle spell hid them); a double-click puts the first click right.
+    #[test]
+    fn ac_uxf_2_hide_on_purpose() {
+        use iced::keyboard::{self, Key as K};
+        let c = |s: &str| K::Character(s.into());
+        let none = keyboard::Modifiers::empty();
+        assert_eq!(key_msg(c("h"), none).as_deref(), Some("Key(Zen)"));
+        assert_eq!(key_msg(c("z"), none).as_deref(), Some("Key(Zen)"));
+        let _one = serial();
+        let (mut v, mut s) = live(3);
+        let _ = v.update(Msg::Click, &mut s, false);
+        assert!(v.zen && !v.chrome, "a click hides the controls on purpose");
+        beat(&mut v, &mut s, IDLE * 5);
+        assert!(!v.chrome);
+        let _ = v.update(Msg::Click, &mut s, false);
+        assert!(!v.zen && v.chrome, "the next click brings them back");
+        // hidden by the idle spell: a click shows them (not zen)
+        v.chrome = false;
+        let _ = v.update(Msg::Click, &mut s, false);
+        assert!(!v.zen && v.chrome);
+        // the pair of a double-click: Click, Click (undo), then the fullscreen
+        let (mut v, mut s) = live(3);
+        let _ = v.update(Msg::Click, &mut s, false);
+        let _ = v.update(Msg::Click, &mut s, false);
+        assert!(
+            v.chrome && !v.zen,
+            "a double-click leaves the controls as they were"
+        );
+    }
+
     #[test]
     fn ac_view_11_viewer_keys() {
         use iced::keyboard::{self, Key as K, key::Named};
-        let press = |k: K, m: keyboard::Modifiers| {
-            on_event(
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: k.clone(),
-                    modified_key: k,
-                    physical_key: keyboard::key::Physical::Unidentified(
-                        keyboard::key::NativeCode::Unidentified,
-                    ),
-                    location: keyboard::Location::Standard,
-                    modifiers: m,
-                    text: None,
-                    repeat: false,
-                }),
-                iced::event::Status::Ignored,
-                window::Id::unique(),
-            )
-            .map(|m| format!("{m:?}"))
-        };
+        let press = key_msg;
         let none = keyboard::Modifiers::empty();
         let shift = keyboard::Modifiers::SHIFT;
         let c = |s: &str| K::Character(s.into());
