@@ -86,3 +86,30 @@ of the running app. Manual test for the owner is below.
 - Part B: where should the app's "now" come from for views? Proposal: a `now: Instant` on `State` stamped in
   `update` and on every `Tick` (the view passes it to the widgets' `view(now, ..)`).
 - `docs/STATUS.md` and `docs/NEXT_SESSION.md` were not edited (lead's to fold in).
+
+## After the review: fixes and Part B status (Handover)
+
+- The review's 9 findings and the lows are fixed, one commit each (`docs/reviews/2026-12-12-motion-lively.md`
+  has the table: finding, commit, test). Gate in `target-ml`: `cargo fmt --all --check`, `cargo clippy
+  --workspace --all-targets -- -D warnings`, `cargo test --workspace --no-fail-fast`: all green.
+- Part B started, motion layer only (no `may_hide`, no key or mouse mapping touched):
+  - `State.now` (the time of the message being handled; a `Tick`'s own instant) and `State.pages`, a
+    `Switch<Route>`: **AC-ML-3 PAGE is done** (navigation slides the page, Back from the start edge, RTL
+    mirrored, the floating player stays above, the clock stops after). Test:
+    `app::tests::ac_ml_3_a_navigation_slides_the_page_and_the_clock_stops_after`.
+- **Not done yet** (next, in this order; each is one `Appear`/`Expand`/`Glide`/`Switch`/`Reactive` field or
+  wrapper plus a test naming the criterion):
+  1. AC-ML-3: hover/press on every button, row, tile and chip (`kit::anim::button` / `lift` around the kit's
+     button, icon_button, chip, nav rows; they read the pointer themselves), sidebar collapse and groups
+     (`Expand::width` / `height`, the RTL-aware one), active-row indicator (`Glide`), indexing line,
+     search pill focus, window maximise rim.
+  2. AC-ML-4 library (Stagger on enter/filter, segmented thumbs, scroll-to-date, folder tree `Expand`,
+     empty to grid `Crossfade`, drag-over feedback).
+  3. AC-ML-5 viewer and players (HERO, SLIDE next/previous, rotate, panel `Expand`, volume indicator,
+     queue `LIST`, `DOCK`, toasts). These files are being changed by `fix/ux-batch-1`: do them after that
+     merges, or expect conflicts in `viewer.rs`, `video.rs`, `view/viewer.rs`, `view/video.rs`, `view/song.rs`.
+  4. AC-ML-6 settings and dialogs (page `Switch`, search results `Switch`, mark `Crossfade`).
+  5. AC-ML-7 / 8 for the whole app: the frame-clock idle test per scenario, one reduced-motion test per
+     screen, the changed screens' goldens (Daylight + Sapphire, LTR + RTL), the owner's manual test script.
+- Known limit of the page switch (a ponytail in `view/mod.rs`): the leaving page is built with fresh widget
+  state, so a scrolled grid shows from its top while it leaves for 280 ms.
