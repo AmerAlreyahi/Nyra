@@ -508,3 +508,26 @@ three interleaved rounds; round 1 ran while another build finished (both sides n
 | Second launch while one runs, process start → exit (forwarded, no window) | a second window + "library in use" | **9–28 ms** wall (n = 10, median ~12 ms) | — | — | ✅ dynamic loading dominates; the running app answers from its listener thread |
 | Catalog load, 10k photos (`index_bench`, ms min / median, 3 rounds) | 9.7/10.7, 16.9/17.8, 9.3/10.3 | **9.8/10.0, 9.3/10.0, 9.5/10.1** | ≈ 0 | 1.00× | ✅ the songs' tags come from a second query on the `(kind, taken_at)` index; reading them in the main scan was +6 % (min 14.0 → 14.9 ms), so it was moved |
 | Found-folder detection | — | 3 × (`read_dir` + 1 entry), once, own thread | — | — | never on the UI thread; nothing walked |
+
+### First real-hardware numbers, Windows 11 (2026-12-12, local lead)
+
+Owner's PC: Windows 11 Pro, NVIDIA GeForce RTX 3090 (driver 32.0.16.2147), one 1920 × 1080
+monitor. Portable build of `e3b142e` (CI run 48981370111), `--measure-startup`, a separate
+`LUCIDRA_DATA_DIR` / `LUCIDRA_CACHE_DIR`, 3–4 runs each, interleaved. RAM = working set / private
+bytes 8 s after start, nothing open.
+
+| Renderer (`WGPU_BACKEND`) | Cold start → first frame | Idle RAM WS / private | vs budget |
+|---|---|---|---|
+| Default (wgpu picks; both DX12 and Vulkan drivers load) | 581–1027 ms (median ~600) | 176.6 / 227.6 MB | ❌ 2× start, 2.2× RAM |
+| `dx12` | 493–758 ms (median ~500) | 119.3 / 149.6 MB | ❌ |
+| `vulkan` | 332–361 ms (median ~340) | 151.8 / 198.7 MB | ❌ (start close) |
+| `gl` | — | 157.8 / 228.9 MB | ❌ |
+| `--tiny-skia` (CPU) | 52–57 ms | 31.2 / 10.1 MB | ✅ |
+
+- Single-instance check: `instance_check_ms` 0.88–0.95 ms (✅ ~1 ms target). A second launch with
+  a 12 MP JPEG: 220 ms process wall time, one process stays, the photo is forwarded.
+- Idle CPU with a 12 MP photo open, 20 s: **0 %** ✅. RAM with that photo open: 320 MB WS /
+  448 MB private (decoded levels + GPU textures; not yet broken down).
+- Finding: the GPU path costs ~500 ms and ~145 MB over the CPU path, and the default costs more
+  than either single backend: wgpu's default instance initialises both the DX12 and Vulkan
+  drivers. Next: one backend per OS (with fallback), lazy GPU pipelines (glass), then re-measure.
