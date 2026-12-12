@@ -3,6 +3,17 @@
 _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it first). Last session logs:
 `docs/sessions/2026-12-06-*.md`._
 
+## For the local orchestrator (owner's PC) — read first
+
+- **The work is on branch `claude/sleepy-cannon-e4uhiu`, not on `main`.** Clone the repo, check out
+  that branch and work from it. Only the owner merges into `main` (through PR #50 on GitHub, or a
+  new PR); never push to `main`, never force-push (AGENTS.md).
+- The owner will tell you when to install; start by reading `AGENTS.md`, `PLAN.md`, this file,
+  `docs/STATUS.md` and `docs/design/owner-decisions-2026-12-07.md` (every decision since 2026-12-07).
+- Rules that bind you: at most **2 workers** at a time; pro SDLC per feature (spec → build → review
+  → break → CI → installer); drop an installable build to the owner whenever something is testable;
+  performance first; check every screen at a narrow/tall window too.
+
 ## State at the end of 2026-12-07, lead (latest of the day; all pushed)
 - Head `d89f915`, **CI run 47898776420 green on all 12 jobs**; installers sent to the owner.
 - Since the previous note: floating player review fixes (blocker: one media on the Music page;
