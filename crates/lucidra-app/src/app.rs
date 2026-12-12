@@ -11,7 +11,7 @@ use iced::keyboard::{self, Key, key::Named};
 use iced::widget::Id;
 use iced::{Point, Size, Subscription, Task, mouse, window};
 use lucidra_core::placement::{self, Monitor};
-use lucidra_core::settings::{self, Density, Found, Saver, Settings, ThemeMode};
+use lucidra_core::settings::{self, Density, Found, GlassStyle, Saver, Settings, ThemeMode};
 use lucidra_kit::header::{Caption, Event as Chrome};
 use lucidra_kit::themes::{self, Theme};
 
@@ -102,6 +102,11 @@ pub enum Message {
     Go(Route),
     Back,
     Forward,
+    /// The mouse's Back / Forward button (`true`: Back): in the Viewer the previous / next photo
+    /// (AC-UXF-3), else the history.
+    MouseNav(bool),
+    /// Settings › Viewer › Loop at folder ends.
+    ViewerLoop(bool),
     /// Alt + ← (`true`) or Alt + → as seen: back / forward, mirrored in RTL.
     ArrowKey(bool),
     ToggleSidebar,
@@ -121,6 +126,8 @@ pub enum Message {
     SettingsSearchPick(usize),
     /// The slow beat while an opened setting is marked (only then).
     MarkTick(Instant),
+    /// The beat that takes the Copied note away.
+    CopiedTick(Instant),
     FocusSearch,
     Search(String),
     Mode(ThemeMode),
@@ -160,6 +167,7 @@ pub enum Message {
     InterfaceSize(lucidra_core::scale::InterfaceSize),
     /// Settings › Appearance › Reduce transparency.
     ReduceTransparency(bool),
+    Glass(GlassStyle),
     /// The window got (`true`) or lost the focus.
     Focus(bool),
     /// Whether the window is minimised (asked when it loses the focus).
@@ -248,6 +256,10 @@ pub fn load(options: &Options) -> Start {
     }
 }
 
+/// How long the Copied note stays.
+// motion-lively: move to motion.rs
+pub const COPIED_FOR: Duration = lucidra_kit::motion::COPIED_FOR;
+
 pub struct State {
     /// What is remembered between runs (the source of truth for those values).
     pub settings: Settings,
@@ -299,6 +311,9 @@ pub struct State {
     /// A launch from a menu that failed (Open with, Show in folder), said at the window's
     /// bottom until dismissed.
     pub ctx_failed: Option<context::Failed>,
+    /// "Copied": when a copy last worked (the note goes after [`COPIED_FOR`]).
+    // ponytail: appears and goes without a fade; motion-lively animates it.
+    pub copied_at: Option<Instant>,
     /// The floating widgets' soft fades (chrome, menus, the panel), at rest unless one moves.
     pub fades: crate::fades::Fades,
     /// The app's clock for what is drawn: the time of the message being handled (a `Tick`'s own
@@ -433,6 +448,7 @@ impl State {
                 crate::view::library::Body::Waiting,
                 Instant::now(),
             ),
+            copied_at: None,
             serving: false,
             primary: None,
             fades: crate::fades::Fades::new(
@@ -558,6 +574,20 @@ impl State {
         )
     }
 
+    /// The glass look in use: the user's choice, else the theme's own (Midnight: Smoked).
+    pub fn glass_style(&self) -> GlassStyle {
+        self.settings.appearance.glass_style(self.theme().id)
+    }
+
+    /// The kit's glass look for [`State::glass_style`] (what `apply` hands the kit).
+    pub fn kit_glass(&self) -> lucidra_kit::glass::Style {
+        match self.glass_style() {
+            GlassStyle::Tinted => lucidra_kit::glass::Style::Tinted,
+            GlassStyle::Liquid => lucidra_kit::glass::Style::Liquid,
+            GlassStyle::Smoked => lucidra_kit::glass::Style::Smoked,
+        }
+    }
+
     pub fn route(&self) -> Route {
         self.history.now()
     }
@@ -575,6 +605,7 @@ impl State {
     /// them while it builds and draws).
     pub fn apply(&self) {
         lucidra_kit::glass::set_enabled(!self.settings.appearance.reduce_transparency);
+        lucidra_kit::glass::set_style(self.kit_glass());
         themes::set(self.theme());
         lucidra_kit::dir::set_default(self.rtl());
         i18n::set(self.lang());
@@ -760,7 +791,22 @@ impl State {
         let float_before = self.float_shown().is_some();
         let panel_before = self.settings.player.panel && self.expanded();
         let fades_before = crate::fades::Targets::of(self);
+        // the photo the Viewer shows now: the grid comes back to it (AC-UXF-4)
+        let last_photo = self
+            .viewer
+            .shown
+            .then(|| self.viewer.current().cloned())
+            .flatten();
+        let held_before = self.holds_chrome();
         let task = self.step(message);
+        // a menu, panel or dialog that let go (Esc, a click outside, ×) restarts every idle
+        // clock: the chrome does not vanish at the next beat (AC-UXF-1)
+        if held_before && !self.holds_chrome() {
+            let now = Instant::now();
+            self.viewer.touch();
+            self.video.touch();
+            self.current.touch(now);
+        }
         // the open menu follows the state: its rows anew (Pause / Play, Fit after a zoom), its
         // place found again after a catalog reload; a menu whose place went away (the film
         // closed, a dialog opened) goes with it
@@ -813,14 +859,25 @@ impl State {
         // is a new scroll area: the Timeline is put back where it was (AC-LIB-12), a folder's
         // starts at its top
         let grid_now = self.shown_grid();
+        let from_viewer = last_photo.is_some() && !self.viewer.shown;
         let task = match (grid_now != grid_before, grid_now) {
-            (true, Some(which @ (Which::Timeline | Which::Videos))) => {
+            (true, Some(which))
+                if which == Which::Videos || from_viewer || which == Which::Timeline =>
+            {
                 let id = match which {
                     Which::Videos => library::VIDEOS_ID,
                     _ => library::TIMELINE_ID,
                 };
-                match self.library.scroll.get(&which).map(|s| s.0) {
-                    Some(y) if y > 0.0 => Task::batch([
+                // back from the Viewer: the grid shows the photo last seen (AC-UXF-4); else
+                // where it was
+                let revealed = last_photo
+                    .as_deref()
+                    .filter(|_| from_viewer)
+                    .and_then(|p| self.library.reveal(which, p, self.window_size.height));
+                let y = revealed.or_else(|| self.library.scroll.get(&which).map(|s| s.0));
+                match y {
+                    // (a photo at the very top is a scroll to 0: the grid was left elsewhere)
+                    Some(y) if y > 0.0 || revealed.is_some() => Task::batch([
                         task,
                         iced::widget::operation::scroll_to(
                             id,
@@ -838,6 +895,8 @@ impl State {
         };
         // a dialog over the Player keeps its chrome (AC-VIDEO-3)
         self.video.set_dialog(self.modal != Modal::None);
+        // a context menu or keyboard focus on a control keeps it too (AC-UXF-1)
+        self.video.held = self.ctx.is_some() || lucidra_kit::focus::holding();
         // the open Up next panel keeps the film's chrome (AC-FP-8)
         self.video.panel = self.settings.player.panel;
         // the Viewer opened over the song stage: the newest wins, the stage collapses (the
@@ -1015,19 +1074,38 @@ impl State {
                 self.current.beat(at, may_hide);
             }
             current::Msg::Moved(at) => self.current.moved(at, now),
-            current::Msg::Over(over) => self.current.over = over,
+            current::Msg::Over(region, over) => {
+                self.current.over.set(region, over);
+                self.current.touch(now);
+            }
+            current::Msg::Held(down) => {
+                self.current.pressed = down;
+                self.current.touch(now);
+            }
             current::Msg::Frame(at) => self.current.frame(at),
         }
         Task::none()
+    }
+
+    /// A menu, the info panel, the Up next panel or a context menu holds some chrome up.
+    fn holds_chrome(&self) -> bool {
+        self.ctx.is_some()
+            || self.viewer.menu
+            || self.settings.viewer.info
+            || self.video.menu.is_some()
+            || self.settings.player.panel
     }
 
     /// The song stage's chrome may hide by itself now.
     fn song_may_hide(&self) -> bool {
         self.song_expanded()
             && self.current.may_hide(
-                self.settings.player.panel,
-                self.modal != Modal::None,
-                self.player.failure.is_some(),
+                self.settings.player.panel
+                    || self.modal != Modal::None
+                    || self.player.failure.is_some()
+                    || self.ctx.is_some()
+                    || lucidra_kit::focus::holding(),
+                self.player.playing(),
             )
     }
 
@@ -1107,9 +1185,7 @@ impl State {
             }
             current::Stopped::Video(path, at, mini) => {
                 let quiet = self.stop_music();
-                if self.viewer.shown {
-                    self.viewer.close();
-                }
+                let left = self.close_viewer();
                 self.video.viewport = self.window_size;
                 let (task, fx) = self.video.open_at(path, Some(at), &mut self.settings);
                 if fx.save {
@@ -1117,7 +1193,7 @@ impl State {
                 }
                 // (back where it was stopped: the card stays a card, review nit)
                 self.video.mini = mini;
-                Task::batch([quiet, task.map(Message::Video)])
+                Task::batch([quiet, left, task.map(Message::Video)])
             }
         }
     }
@@ -1136,8 +1212,52 @@ impl State {
     }
 
     /// A message for the Viewer; a save it asks for is done here.
+    /// The Viewer goes back to the library (leaving full screen, AC-UXF-3); nothing when it is not
+    /// shown.
+    fn close_viewer(&mut self) -> Task<Message> {
+        match self.viewer.shown {
+            true => self.viewer.close().map(Message::Viewer),
+            false => Task::none(),
+        }
+    }
+
+    /// Something other than the pointer keeps the Viewer's chrome up (AC-UXF-1): its info panel, a
+    /// menu or dialog over it, keyboard focus on a chrome control.
+    fn viewer_held(&self) -> bool {
+        self.settings.viewer.info
+            || self.ctx.is_some()
+            || self.modal != Modal::None
+            || lucidra_kit::focus::holding()
+    }
+
     fn viewer_msg(&mut self, msg: viewer::Msg) -> Task<Message> {
+        // Show in folder (the error card) and Copy path (the info panel) say how they went
+        // (AC-UXF-7): the failure line, the Copied note
+        match msg {
+            viewer::Msg::ShowInFolder => {
+                self.viewer.menu = false;
+                return match self.viewer.current().cloned() {
+                    Some(path) => Task::perform(
+                        context::blocking(move || lucidra_platform::reveal::show_in_folder(&path)),
+                        |r| {
+                            let r = r.unwrap_or(Err(lucidra_platform::reveal::Failure::Failed));
+                            Message::Ctx(context::Msg::Launched(false, r))
+                        },
+                    ),
+                    None => Task::none(),
+                };
+            }
+            viewer::Msg::CopyPath => {
+                self.copied_at = Some(Instant::now());
+                return match self.viewer.current() {
+                    Some(path) => iced::clipboard::write(path.to_string_lossy().into_owned()),
+                    None => Task::none(),
+                };
+            }
+            _ => {}
+        }
         let rtl = self.rtl();
+        self.viewer.held = self.viewer_held();
         let (task, fx) = self.viewer.update(msg, &mut self.settings.viewer, rtl);
         if fx.save {
             self.remember();
@@ -1238,9 +1358,7 @@ impl State {
     pub fn open_video(&mut self, path: std::path::PathBuf) -> Task<Message> {
         let mut tasks = vec![self.stop_music()];
         self.current.toast = None;
-        if self.viewer.shown {
-            self.viewer.close();
-        }
+        tasks.push(self.close_viewer());
         self.video.viewport = self.window_size;
         let (task, fx) = self.video.open(path, &mut self.settings);
         if fx.save {
@@ -1252,6 +1370,7 @@ impl State {
 
     /// A message for the Player; a save it asks for is done here.
     fn video_msg(&mut self, msg: video::Msg) -> Task<Message> {
+        self.video.held = self.ctx.is_some() || lucidra_kit::focus::holding();
         let before = (self.settings.player.volume, self.settings.player.muted);
         let (task, fx) = self.video.update(msg, &mut self.settings);
         // the volume and mute are shared with music (AC-VIDEO-5): its engine follows at once
@@ -1273,7 +1392,10 @@ impl State {
         // music opened (or dropped) is the current media again after ×
         let opens = matches!(
             msg,
-            player::Msg::Open(..) | player::Msg::Found(..) | player::Msg::DropDone
+            player::Msg::Open(..)
+                | player::Msg::PlayList(..)
+                | player::Msg::Found(..)
+                | player::Msg::DropDone
         );
         let (task, fx) = self.player.update(msg, &mut self.settings.player);
         if opens && !self.player.queue.is_empty() && self.settings.player.stopped {
@@ -1436,8 +1558,16 @@ impl State {
                 self.viewer.open_list(files, at, size).map(Message::Viewer)
             }
             Some(library::Open::Video(path)) => self.open_video(path),
-            // (through `open_paths`: a film closes first, one media at a time, AC-FP-1)
-            Some(library::Open::Music(paths)) => self.open_paths(paths, true, false),
+            // (a film closes first, one media at a time, AC-FP-1; the list replaces the queue,
+            // AC-UXF-6)
+            Some(library::Open::Music(paths)) => {
+                let mut tasks = Vec::new();
+                if self.video.shown {
+                    tasks.push(self.video_msg(video::Msg::Close));
+                }
+                tasks.push(self.player_msg(player::Msg::PlayList(paths)));
+                Task::batch(tasks)
+            }
             None => Task::none(),
         };
         Task::batch([task, open])
@@ -1492,7 +1622,7 @@ impl State {
                 return self.collapse();
             }
             Message::Back if self.viewer.shown && self.modal == Modal::None => {
-                self.viewer.close();
+                return self.close_viewer();
             }
             Message::Back => {
                 if self.history.back() {
@@ -1500,6 +1630,23 @@ impl State {
                     self.arrived();
                 }
             }
+            Message::MouseNav(back) => {
+                if self.viewer.shown && !self.video.covers() && self.modal == Modal::None {
+                    let go = if back {
+                        viewer::Go::Previous
+                    } else {
+                        viewer::Go::Next
+                    };
+                    return self.viewer_msg(viewer::Msg::Go(go));
+                }
+                return self.step(if back {
+                    Message::Back
+                } else {
+                    Message::Forward
+                });
+            }
+            // (the history behind the Viewer stays as it is; a film over it is not the Viewer)
+            Message::Forward if self.viewer.shown && !self.video.covers() => {}
             Message::Forward => {
                 if self.history.forward() {
                     self.arrived();
@@ -1546,7 +1693,6 @@ impl State {
             }
             Message::SettingsPage(p) => {
                 self.modal = Modal::Settings(p);
-                self.find.clear();
                 self.mark = None;
                 return to_top();
             }
@@ -1579,6 +1725,14 @@ impl State {
             Message::SettingsSearchPick(i) => {
                 if let Some(e) = self.find.hit(i) {
                     return self.open_hit(e);
+                }
+            }
+            Message::CopiedTick(now) => {
+                if self
+                    .copied_at
+                    .is_some_and(|at| now.saturating_duration_since(at) >= COPIED_FOR)
+                {
+                    self.copied_at = None;
                 }
             }
             Message::MarkTick(now) => {
@@ -1627,12 +1781,11 @@ impl State {
                 }
             }
             Message::Escape if self.modal == Modal::None && self.viewer.shown => {
-                if let Some((task, fx)) = self.viewer.escape(&mut self.settings.viewer) {
-                    if fx.save {
-                        self.remember();
-                    }
-                    return task.map(Message::Viewer);
+                let (task, fx) = self.viewer.escape(&mut self.settings.viewer);
+                if fx.save {
+                    self.remember();
                 }
+                return task.map(Message::Viewer);
             }
             Message::Escape if self.modal == Modal::None && self.player.focus.is_some() => {
                 self.player.focus = None;
@@ -1655,10 +1808,8 @@ impl State {
                     return self.close_modal();
                 }
             }
-            Message::FocusSearch => {
-                self.modal = Modal::None;
-                return iced::widget::operation::focus(SEARCH_ID);
-            }
+            // ponytail: Ctrl+K has nothing to focus while the search pill is hidden (AC-UXF-7)
+            Message::FocusSearch => {}
             Message::Search(text) => self.search = text,
             Message::Mode(m) => {
                 self.settings.appearance.mode = m;
@@ -1739,6 +1890,15 @@ impl State {
                 self.apply();
                 self.remember();
             }
+            // (a click on the style already shown, with nothing chosen yet, changes nothing: it
+            // must not turn the theme's own default into a saved choice)
+            Message::Glass(style)
+                if self.settings.appearance.glass.is_none() && style == self.glass_style() => {}
+            Message::Glass(style) => {
+                self.settings.appearance.glass = Some(style);
+                self.apply();
+                self.remember();
+            }
             Message::Focus(on) => {
                 self.focused = on;
                 // (minimised or not: the film's pictures are held back while nobody sees them)
@@ -1796,6 +1956,8 @@ impl State {
             Message::FocusedBefore(id) => self.focus_before = Some(id),
             Message::Player(msg) => return self.player_msg(msg),
             Message::PlayerKey(key) => {
+                // (a key on the song stage restarts its chrome's idle clock)
+                self.current.touch(Instant::now());
                 // (the Viewer's and the expanded Player's keys take ← → Space while they are
                 // shown; after × nothing is current and the keys do nothing, AC-FP-10)
                 if self.modal != Modal::None || self.viewer.shown || self.video.covers() {
@@ -1838,6 +2000,10 @@ impl State {
                     return Task::none();
                 }
                 return self.current_msg(msg);
+            }
+            Message::ViewerLoop(on) => {
+                self.settings.viewer.loop_ends = on;
+                self.remember();
             }
             Message::Hwdec(on) => {
                 self.settings.player.hwdec = on;
@@ -1987,10 +2153,10 @@ impl State {
         }
     }
 
-    /// A search hit: its page, the row marked for a moment, scrolled to it; the search clears.
+    /// A search hit: its page, the row marked for a moment, scrolled to it; the query stays
+    /// (AC-UXF-7: only the clear button, Esc or closing the dialog wipe it).
     fn open_hit(&mut self, e: &'static Entry) -> Task<Message> {
         self.modal = Modal::Settings(e.page);
-        self.find.clear();
         self.mark = (e.spot != Spot::Page).then(|| (e.spot, Instant::now()));
         self.fade_mark(self.mark.is_some(), self.now);
         iced::widget::operation::snap_to(
@@ -2170,7 +2336,7 @@ impl State {
                 });
             }
             context::Msg::Copied(Err(_)) => self.ctx_failed = Some(context::Failed::copy()),
-            context::Msg::Copied(Ok(_)) => {}
+            context::Msg::Copied(Ok(_)) => self.copied_at = Some(Instant::now()),
             context::Msg::Launched(_, Ok(())) | context::Msg::Nothing => {}
             context::Msg::DismissFailure => self.ctx_failed = None,
         }
@@ -2213,6 +2379,7 @@ impl State {
             }
             (Place::ViewerImage, Action::FullScreen) => self.viewer_msg(viewer::Msg::Fullscreen),
             (Place::ViewerImage, Action::Info) => self.viewer_msg(viewer::Msg::Info),
+            (Place::ViewerImage, Action::HideControls) => self.viewer_msg(viewer::Msg::Zen),
             (Place::ViewerImage | Place::ViewerError, Action::ShowInFolder) => {
                 file(self.viewer.current().cloned(), false)
             }
@@ -2396,6 +2563,10 @@ impl State {
         if self.mark.is_some() {
             subs.push(lucidra_kit::motion::beats().map(Message::MarkTick));
         }
+        // (the Copied note: the same beat, only while it shows)
+        if self.copied_at.is_some() {
+            subs.push(lucidra_kit::motion::beats().map(Message::CopiedTick));
+        }
         // (the audio engine's events: a channel, only while an engine exists; no timer)
         if let Some(engine) = self.player.subscription() {
             subs.push(engine.map(Message::Player));
@@ -2424,6 +2595,9 @@ impl State {
                 lucidra_kit::motion::beats().map(|t| Message::Current(current::Msg::Beat(t))),
             );
         }
+        if self.song_expanded() {
+            subs.push(event::listen_with(song_event));
+        }
         if self.video.covers() {
             subs.push(event::listen_with(video::on_event).map(Message::Video));
             if self.video.needs_beat() {
@@ -2445,7 +2619,7 @@ impl State {
         }
         if self.viewer.shown && !self.video.covers() {
             subs.push(event::listen_with(viewer::on_event).map(Message::Viewer));
-            if self.viewer.may_hide(self.settings.viewer.info) {
+            if self.viewer.may_hide(self.viewer_held()) || self.viewer.note.is_some() {
                 subs.push(
                     lucidra_kit::motion::beats().map(|t| Message::Viewer(viewer::Msg::Beat(t))),
                 );
@@ -2670,7 +2844,19 @@ fn only_command(m: keyboard::Modifiers) -> bool {
     m == keyboard::Modifiers::COMMAND
 }
 
-/// The shell's keys and window events (a plain `fn`: `listen_with` keys its subscription by it).
+/// The song stage's mouse buttons (a scrub or slider drag keeps its chrome up, AC-UXF-1).
+pub fn song_event(event: Event, _: event::Status, _: window::Id) -> Option<Message> {
+    match event {
+        Event::Mouse(mouse::Event::ButtonPressed(_)) => {
+            Some(Message::Current(current::Msg::Held(true)))
+        }
+        Event::Mouse(mouse::Event::ButtonReleased(_) | mouse::Event::CursorLeft) => {
+            Some(Message::Current(current::Msg::Held(false)))
+        }
+        _ => None,
+    }
+}
+
 /// While the floating player is dragged: the button's release (anywhere: iced reports it to the
 /// window even outside the content card) or the pointer leaving the window drops it.
 pub fn drag_event(event: Event, _: event::Status, _: window::Id) -> Option<Message> {
@@ -2682,6 +2868,7 @@ pub fn drag_event(event: Event, _: event::Status, _: window::Id) -> Option<Messa
     }
 }
 
+/// The shell's keys and window events (a plain `fn`: `listen_with` keys its subscription by it).
 fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Message> {
     let free = status == event::Status::Ignored;
     match event {
@@ -2769,8 +2956,12 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
             }
             _ => None,
         },
-        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => Some(Message::Back),
-        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => Some(Message::Forward),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => {
+            Some(Message::MouseNav(true))
+        }
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => {
+            Some(Message::MouseNav(false))
+        }
         Event::Window(window::Event::Opened { .. }) => Some(Message::Opened(id)),
         Event::Window(window::Event::Moved(p)) => Some(Message::WindowMoved(p)),
         Event::Window(window::Event::Resized(size)) => Some(Message::WindowResized(id, size)),
@@ -2788,6 +2979,60 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// AC-UXF-4 (review): the grid scroll-back after the Viewer closes works on the Folders page
+    /// as it does on the Timeline: a photo far below the fold sends a scroll task, one already
+    /// on screen sends none.
+    #[test]
+    fn ac_uxf_4_closing_the_viewer_scrolls_a_folder_grid_to_the_photo() {
+        use crate::library::{Which, tests::catalog};
+        let units = |at: usize| {
+            let mut s = State::new(settings::Settings::default());
+            s.library.show(catalog(5000));
+            let _ = s.update(Message::Go(Route::Folders));
+            s.library.folder = Some(0);
+            let which = Which::Folder(0);
+            let _ = s
+                .library
+                .layout(which, 1200.0, lucidra_core::settings::GridLayout::Square);
+            s.library.scroll.insert(which, (0.0, 900.0, 1200.0));
+            assert_eq!(s.shown_grid(), Some(which));
+            let cat = s.library.catalog.clone().unwrap();
+            let id = s.library.items_of(which)[at];
+            s.viewer.shown = true;
+            s.viewer.files = vec![cat.path(id).unwrap()];
+            s.viewer.index = 0;
+            assert_eq!(s.shown_grid(), None, "the Viewer covers the grid");
+            s.update(Message::Viewer(viewer::Msg::Library)).units()
+        };
+        assert!(
+            units(4000) > units(1),
+            "a far photo scrolls the grid, a near one does not"
+        );
+    }
+
+    /// AC-UXF-4 (break B8): back to the very first photo from a grid scrolled far down is a
+    /// scroll to the top (not a stale offset); the same photo already on screen sends none.
+    #[test]
+    fn ac_uxf_4_closing_the_viewer_on_the_first_photo_scrolls_back_to_the_top() {
+        use crate::library::{Which, tests::catalog};
+        let units = |scrolled: f32| {
+            let mut s = State::new(settings::Settings::default());
+            s.library.show(catalog(5000));
+            let which = Which::Timeline;
+            let _ = s
+                .library
+                .layout(which, 1200.0, lucidra_core::settings::GridLayout::Justified);
+            s.library.scroll.insert(which, (scrolled, 900.0, 1200.0));
+            let cat = s.library.catalog.clone().unwrap();
+            let id = s.library.items_of(which)[0];
+            s.viewer.shown = true;
+            s.viewer.files = vec![cat.path(id).unwrap()];
+            s.viewer.index = 0;
+            s.update(Message::Viewer(viewer::Msg::Library)).units()
+        };
+        assert!(units(5000.0) > units(0.0), "the grid goes back to the top");
+    }
 
     /// Review (motion-rest, High): "Remove" confirmed once removes the folder once; the same
     /// message again (a second click on the dialog's fading copy) or one for another folder does
@@ -2893,6 +3138,72 @@ mod tests {
         assert!(!s.settings.appearance.reduce_transparency);
     }
 
+    /// AC-GS-1: choosing a glass style is saved in the settings (what `apply` hands the kit; the
+    /// kit's style is process-wide and every test's `apply` sets it, so the setting is what is
+    /// checked, as for Reduce transparency above).
+    #[test]
+    fn ac_gs_1_choosing_a_glass_style_is_kept() {
+        let mut s = State::new(Settings::default());
+        assert_eq!(s.settings.appearance.glass, None, "never chosen");
+        assert_eq!(s.glass_style(), GlassStyle::Tinted, "the default");
+        for choice in [GlassStyle::Liquid, GlassStyle::Smoked, GlassStyle::Tinted] {
+            let _ = s.update(Message::Glass(choice));
+            assert_eq!(s.settings.appearance.glass, Some(choice));
+            assert_eq!(s.glass_style(), choice);
+        }
+    }
+
+    /// AC-GS-9: Midnight with no choice made renders Smoked (what `apply` hands the kit and the
+    /// Settings control shows); a choice wins on every theme.
+    #[test]
+    fn ac_gs_9_midnight_is_smoked_until_a_style_is_chosen() {
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Mode(ThemeMode::Dark));
+        let _ = s.update(Message::DarkTheme("midnight"));
+        assert_eq!(s.theme().id, "midnight");
+        assert_eq!(s.glass_style(), GlassStyle::Smoked);
+        // (what `update`'s `apply` hands the kit; the kit's own switch is process-wide and every
+        // test sets it, so it is not read here)
+        assert_eq!(s.kit_glass(), lucidra_kit::glass::Style::Smoked);
+        let _ = s.update(Message::DarkTheme("sapphire"));
+        assert_eq!(
+            s.glass_style(),
+            GlassStyle::Tinted,
+            "other themes stay Tinted"
+        );
+        let _ = s.update(Message::DarkTheme("midnight"));
+        let _ = s.update(Message::Glass(GlassStyle::Tinted));
+        assert_eq!(
+            s.glass_style(),
+            GlassStyle::Tinted,
+            "a choice wins on Midnight"
+        );
+        let _ = s.update(Message::DarkTheme("sapphire"));
+        assert_eq!(s.glass_style(), GlassStyle::Tinted);
+    }
+
+    /// AC-GS-9: clicking the style already shown (nothing chosen yet) is not a choice: Midnight,
+    /// click Smoked, then Sapphire still shows Tinted; Sapphire, click Tinted, then Midnight still
+    /// shows Smoked; and nothing is saved.
+    #[test]
+    fn ac_gs_9_clicking_the_shown_style_is_not_a_choice() {
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Mode(ThemeMode::Dark));
+        let _ = s.update(Message::DarkTheme("midnight"));
+        let _ = s.update(Message::Glass(GlassStyle::Smoked));
+        assert_eq!(s.settings.appearance.glass, None, "not saved as a choice");
+        let _ = s.update(Message::DarkTheme("sapphire"));
+        assert_eq!(s.glass_style(), GlassStyle::Tinted);
+        let _ = s.update(Message::Glass(GlassStyle::Tinted));
+        assert_eq!(s.settings.appearance.glass, None);
+        let _ = s.update(Message::DarkTheme("midnight"));
+        assert_eq!(s.glass_style(), GlassStyle::Smoked);
+        // a different style is a choice, and then the same click is saved too
+        let _ = s.update(Message::Glass(GlassStyle::Liquid));
+        let _ = s.update(Message::Glass(GlassStyle::Smoked));
+        assert_eq!(s.settings.appearance.glass, Some(GlassStyle::Smoked));
+    }
+
     #[test]
     fn the_shell_keys_map_to_their_messages() {
         use event::Status::{Captured, Ignored};
@@ -2987,7 +3298,7 @@ mod tests {
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)),
                 Ignored,
             ),
-            "Some(Back)",
+            "Some(MouseNav(true))",
         );
         is(
             msg(
@@ -2997,6 +3308,64 @@ mod tests {
                 Ignored,
             ),
             "None",
+        );
+    }
+
+    /// AC-UXF-3 (review): a film over the Viewer takes the history's Forward (the Viewer is not
+    /// what the user sees).
+    #[test]
+    fn ac_uxf_3_forward_works_under_a_film_over_the_viewer() {
+        let (mut s, _fake) = film_playing();
+        s.video.mini = true;
+        let _ = s.update(Message::Go(Route::Music));
+        let _ = s.update(Message::Back);
+        assert_eq!(s.route(), Route::Timeline, "back one step");
+        s.viewer.shown = true;
+        s.video.mini = false;
+        assert!(s.video.covers(), "the film covers the window");
+        let _ = s.update(Message::Forward);
+        assert_eq!(s.route(), Route::Music, "history forward");
+    }
+
+    /// AC-UXF-3: in the Viewer the mouse's Back / Forward are the previous / next photo and leave
+    /// the history alone; elsewhere they are Back / Forward; the last Esc returns to the library.
+    #[test]
+    fn ac_uxf_3_mouse_buttons_and_esc_in_the_viewer() {
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Opened(window::Id::unique()));
+        let _ = s.update(Message::Go(Route::Music));
+        let _ = s.update(Message::Back);
+        assert_eq!(s.route(), Route::Timeline);
+        let _ = s.update(Message::MouseNav(false));
+        assert_eq!(
+            s.route(),
+            Route::Music,
+            "outside the Viewer: history forward"
+        );
+        let _ = s.update(Message::MouseNav(true));
+        let files: Vec<std::path::PathBuf> =
+            (0..3).map(|i| format!("/nowhere/{i}.jpg").into()).collect();
+        let _ = s.viewer.open_list(files, 1, iced::Size::new(800.0, 600.0));
+        let _ = s.update(Message::MouseNav(false));
+        assert_eq!(s.viewer.index, 2, "forward: the next photo");
+        let _ = s.update(Message::MouseNav(true));
+        let _ = s.update(Message::MouseNav(true));
+        assert_eq!(s.viewer.index, 0, "back: the previous photo");
+        assert_eq!(
+            s.route(),
+            Route::Timeline,
+            "the history behind it did not move"
+        );
+        let _ = s.update(Message::Forward);
+        assert_eq!(
+            s.route(),
+            Route::Timeline,
+            "Alt+→ in the Viewer leaves the history alone"
+        );
+        let _ = s.update(Message::Escape);
+        assert!(
+            !s.viewer.shown,
+            "Esc with nothing left to close returns to the library"
         );
     }
 
@@ -3051,6 +3420,43 @@ mod tests {
         assert_eq!(s.modal, Modal::None);
     }
 
+    /// AC-UXF-7: a copy that worked says "Copied" for a moment, and the note goes by itself; a
+    /// failed launch says so in the failure line.
+    #[test]
+    fn ac_uxf_7_copied_note_and_failure_line() {
+        let mut s = State::new(Settings::default());
+        assert!(s.copied_at.is_none());
+        let _ = s.update(Message::Ctx(context::Msg::Copied(Ok(
+            lucidra_platform::clipboard::Copied::Files,
+        ))));
+        let at = s.copied_at.expect("a copy that worked shows the note");
+        let _ = s.update(Message::CopiedTick(at + COPIED_FOR / 2));
+        assert!(s.copied_at.is_some(), "it stays a moment");
+        let _ = s.update(Message::CopiedTick(at + COPIED_FOR));
+        assert!(s.copied_at.is_none(), "and goes");
+        // the info panel's Copy path is a copy too
+        s.viewer.files = vec!["/p/a.jpg".into()];
+        s.viewer.shown = true;
+        let _ = s.update(Message::Viewer(viewer::Msg::CopyPath));
+        assert!(s.copied_at.is_some());
+        // a Show in folder that did not work: the failure line, with its words
+        let _ = s.update(Message::Ctx(context::Msg::Launched(
+            false,
+            Err(lucidra_platform::reveal::Failure::Failed),
+        )));
+        assert!(s.ctx_failed.is_some());
+    }
+
+    /// AC-UXF-7: the top search pill is hidden, so Ctrl+K has nothing to focus and does not
+    /// close the open dialog for it.
+    #[test]
+    fn ac_uxf_7_ctrl_k_does_nothing_while_the_search_pill_is_hidden() {
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::FocusSearch);
+        assert!(matches!(s.modal, Modal::Settings(_)));
+    }
+
     #[test]
     fn settings_search_opens_hits_and_esc_clears_before_it_closes() {
         crate::i18n::set(Lang::EN);
@@ -3072,7 +3478,14 @@ mod tests {
         let _ = s.update(Message::SettingsSearchGo);
         assert_eq!(s.modal, Modal::Settings(SettingsPage::Appearance));
         assert_eq!(s.mark.map(|m| m.0), Some(Spot::Density));
+        // AC-UXF-7: the query survives the page switch, and Esc clears it
+        assert!(s.find.open() && s.find.query == "density");
+        let _ = s.update(Message::SettingsPage(SettingsPage::Library));
+        assert_eq!(s.find.query, "density", "a page switch keeps the query");
+        let _ = s.update(Message::EscapeCaptured);
         assert!(!s.find.open());
+        let _ = s.update(Message::SettingsSearch("density".into()));
+        let _ = s.update(Message::SettingsSearchGo);
         // the mark goes after a moment (the beat runs only while it is there)
         let later = Instant::now() + settings_search::MARK;
         let _ = s.update(Message::MarkTick(later));
@@ -3082,7 +3495,9 @@ mod tests {
         let _ = s.update(Message::SettingsSearchPick(0));
         assert_eq!(s.modal, Modal::Settings(SettingsPage::Sources));
         assert_eq!(s.mark.map(|m| m.0), Some(Spot::Server(2)));
-        // nothing typed: Esc closes the dialog
+        // the query is still there: the first Esc clears it, the next closes the dialog
+        let _ = s.update(Message::Escape);
+        assert!(matches!(s.modal, Modal::Settings(_)) && !s.find.open());
         let _ = s.update(Message::Escape);
         assert_eq!(s.modal, Modal::None);
         assert_eq!(s.mark, None);
@@ -3170,6 +3585,74 @@ mod tests {
         assert_eq!(s.last_bar_press, None, "the second one maximises");
         let _ = s.chrome(drag, t + Duration::from_millis(500));
         assert!(s.last_bar_press.is_some(), "a third one drags again");
+    }
+
+    /// AC-UXF-1 (break B1): the song stage collapsed from a hovered top bar and opened again
+    /// (through the app's own messages) starts with no region held.
+    #[test]
+    fn ac_uxf_1_a_song_stage_collapsed_and_reopened_forgets_the_hover() {
+        let mut s = State::new(Settings::default());
+        s.player.queue.add([player::Track::new("/m/a.flac".into())]);
+        s.player.queue.play(0);
+        let _ = s.update(Message::Current(current::Msg::Toggle));
+        assert!(s.song_expanded());
+        s.current.over.set(current::region::TOP, true);
+        let _ = s.update(Message::Current(current::Msg::Collapse));
+        let _ = s.update(Message::Current(current::Msg::Toggle));
+        assert!(s.song_expanded());
+        assert!(
+            !s.current.over.any(),
+            "a stage that opens anew holds nothing"
+        );
+    }
+
+    /// AC-UXF-1 (break B3): what closes a menu (Esc, a click outside) starts the idle clock again:
+    /// the Viewer's and the film's chrome stay for a full IDLE after it.
+    #[test]
+    fn ac_uxf_1_closing_a_menu_restarts_the_idle_clock() {
+        let old = Instant::now() - viewer::IDLE;
+        // the Viewer's zoom menu, closed by Esc
+        let mut s = State::new(Settings::default());
+        s.viewer.shown = true;
+        s.viewer.chrome = true;
+        s.viewer.files = vec!["a.jpg".into()];
+        s.viewer.menu = true;
+        s.viewer.last_move = old;
+        let _ = s.update(Message::Escape);
+        assert!(!s.viewer.menu);
+        let _ = s.update(Message::Viewer(viewer::Msg::Beat(Instant::now())));
+        assert!(
+            s.viewer.chrome,
+            "the Viewer's chrome stays after the menu closed"
+        );
+        // the film's speed menu, closed by Esc
+        let (mut s, _f) = film_playing();
+        s.video.chrome = true;
+        let _ = s.update(Message::Video(video::Msg::Menu(video::Menu::Speed)));
+        s.video.last_move = old;
+        let _ = s.update(Message::Escape);
+        assert!(s.video.menu.is_none());
+        let _ = s.update(Message::Video(video::Msg::Beat(Instant::now())));
+        assert!(
+            s.video.chrome,
+            "the film's chrome stays after the menu closed"
+        );
+        // a context menu closed by a press outside
+        let (mut s, _f) = film_playing();
+        s.video.chrome = true;
+        let at = iced::Point::new(10.0, 10.0);
+        let _ = s.update(Message::Ctx(context::Msg::Open(
+            Place::VideoStage,
+            at,
+            false,
+        )));
+        assert!(s.ctx.is_some(), "the menu opened");
+        {
+            s.video.last_move = old;
+            let _ = s.update(Message::Ctx(context::Msg::Close));
+            let _ = s.update(Message::Video(video::Msg::Beat(Instant::now())));
+            assert!(s.video.chrome, "a closed context menu restarts the clock");
+        }
     }
 
     /// AC-FP-11: a paused pill on screen asks for no timer and no frames (idle CPU ~0 %).

@@ -113,10 +113,7 @@ pub fn frame<'a, Message: 'a>(
     container(content).style(|_| container::Style {
         // (on Liquid Glass, `glass::frosted`: the glass is its face)
         background: (!super::glass::frosting()).then(|| c().dropdown.into()),
-        border: Border::default()
-            .rounded(half(radius::DROPDOWN))
-            .width(len(1.0))
-            .color(c().rim),
+        border: Border::default().rounded(half(radius::DROPDOWN)).width(0),
         ..container::Style::default()
     })
 }

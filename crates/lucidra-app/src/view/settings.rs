@@ -15,7 +15,7 @@ use std::borrow::Cow;
 
 use iced::widget::{Space, button, column, container, opaque, stack, text_input};
 use iced::{Border, Center, Color, Element, Fill, Padding};
-use lucidra_core::settings::{Density, ReplayGain, ThemeMode};
+use lucidra_core::settings::{Density, GlassStyle, ReplayGain, ThemeMode};
 use lucidra_kit::button::Kind;
 use lucidra_kit::card::grid_spaced;
 use lucidra_kit::icon::{self, Icon};
@@ -159,16 +159,12 @@ fn card(radius: f32) -> container::Style {
     lucidra_kit::floating_card::card_style(radius)
 }
 
-/// The frame: the window's tone, and on dark themes its white 10 % edge (`themes::dialog_edge`;
-/// a dimmed dark app and a dark frame are only ~1.2:1 apart).
+/// The frame: the window's tone, no edge (AC-UXF-10).
 fn frame_style() -> container::Style {
     let border = Border::default().rounded(FRAME_RADIUS);
     container::Style {
         background: Some(themes::window().into()),
-        border: match themes::dialog_edge() {
-            Some(edge) => border.width(1).color(edge),
-            None => border,
-        },
+        border,
         ..container::Style::default()
     }
 }
@@ -607,6 +603,7 @@ fn page_content<'a>(
         SettingsPage::Library => library(state, mark, s),
         SettingsPage::Sources => sources(mark, s),
         SettingsPage::Player => player(state, mark, s),
+        SettingsPage::Viewer => viewer(state, mark, s),
         _ => vec![
             container(empty_state::small(glyph_of(page), s.arrives_later, None))
                 .padding([8.0, 0.0])
@@ -833,6 +830,31 @@ fn pairs<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     out.into()
 }
 
+/// Settings › Appearance › Glass (spec glass-styles.md AC-GS-1): the design has no row for it (a
+/// listed difference). Shows the style in use, so Midnight's own default is selected (AC-GS-9).
+pub fn glass_section<'a>(
+    state: &'a State,
+    mark: Option<(Spot, f32)>,
+    s: &'static Strings,
+) -> Element<'a, Message> {
+    section(
+        s.glass,
+        Some(s.glass_d),
+        segmented::segmented(
+            &[
+                (GlassStyle::Tinted, s.glass_tinted),
+                (GlassStyle::Liquid, s.glass_liquid),
+                (GlassStyle::Smoked, s.glass_smoked),
+            ],
+            state.glass_style(),
+            state.glass_style(),
+            1.0,
+            Message::Glass,
+        ),
+        marked_by(mark, Spot::Glass),
+    )
+}
+
 /// Appearance (OpenCircle `pages/appearance.rs`, ADR 0007): Mode, Colour theme (one for light,
 /// one for dark), Language, Motion, Layout. No Accent section: the accent belongs to the colour
 /// theme (`kit::themes::accent`), there is no accent of its own to pick.
@@ -925,6 +947,7 @@ fn appearance<'a>(
         column![motion_row, transparency_row].spacing(16).into(),
         marked_by(mark, Spot::Motion),
     );
+    let glass = glass_section(state, mark, s);
     // Density is stored; the kit has no density scope yet (spec §7), so nothing changes size.
     let density = pairs(
         [
@@ -965,7 +988,7 @@ fn appearance<'a>(
         pairs(sizes),
         marked_by(mark, Spot::InterfaceSize),
     );
-    vec![mode, themes, language, motion, layout, size]
+    vec![mode, themes, language, motion, glass, layout, size]
 }
 
 /// Player (AC-AUDIO-8, AC-VIDEO-12): the canvas `SettingsModal-Player`'s Video group (hardware
@@ -1070,6 +1093,38 @@ fn player<'a>(
             .spacing(4)
             .into(),
     ]
+}
+
+/// Settings › Viewer (AC-UXF-4): Loop at folder ends.
+fn viewer<'a>(
+    state: &'a State,
+    mark: Option<(Spot, f32)>,
+    s: &'static Strings,
+) -> Vec<Element<'a, Message>> {
+    let on = state.settings.viewer.loop_ends;
+    vec![markable(
+        dir::row([
+            column![
+                text::text(CHOICE, s.loop_ends),
+                lines(sub(DESC, s.loop_ends_d))
+            ]
+            .spacing(2)
+            .width(Fill)
+            .align_x(dir::start())
+            .into(),
+            container(segmented::boolean(
+                s.loop_ends,
+                [s.off, s.on],
+                on,
+                Message::ViewerLoop,
+            ))
+            .width(56)
+            .into(),
+        ])
+        .spacing(16)
+        .align_y(Center),
+        marked_by(mark, Spot::LoopEnds),
+    )]
 }
 
 /// Settings › Player › Hardware decoding's choices (the canvas's dropdown).

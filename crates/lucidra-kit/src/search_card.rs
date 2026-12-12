@@ -120,14 +120,14 @@ pub fn search_card<'a, Message: Clone + 'a>(
         ]))
         .padding([4.0, 10.0]),
     );
-    opaque(container(list).padding(8).width(Fill).style(|_| {
-        container::Style {
-            background: Some(c().widget.into()),
-            border: Border::default()
-                .rounded(radius::DROPDOWN)
-                .width(1)
-                .color(c().rim),
-            ..container::Style::default()
-        }
-    }))
+    opaque(
+        container(list)
+            .padding(8)
+            .width(Fill)
+            .style(|_| container::Style {
+                background: Some(c().widget.into()),
+                border: Border::default().rounded(radius::DROPDOWN),
+                ..container::Style::default()
+            }),
+    )
 }

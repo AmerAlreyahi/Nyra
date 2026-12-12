@@ -27,6 +27,7 @@ pub enum Spot {
     Themes,
     Language,
     Motion,
+    Glass,
     Density,
     InterfaceSize,
     /// The Sources page's servers, by their order there.
@@ -37,6 +38,8 @@ pub enum Spot {
     ReplayGain,
     Volume,
     Skip,
+    /// Viewer's row.
+    LoopEnds,
     /// Library's rows.
     LibraryFolders,
     SkipHidden,
@@ -47,7 +50,12 @@ impl Spot {
     /// About where the row sits down its page, 0 (top) to 1 (bottom): the scroll to it.
     pub fn at(self) -> f32 {
         match self {
-            Spot::Page | Spot::Mode | Spot::Server(_) | Spot::Hwdec | Spot::LibraryFolders => 0.0,
+            Spot::Page
+            | Spot::Mode
+            | Spot::Server(_)
+            | Spot::Hwdec
+            | Spot::LibraryFolders
+            | Spot::LoopEnds => 0.0,
             Spot::SkipHidden => 0.6,
             Spot::ThumbCache => 1.0,
             Spot::Gapless => 0.15,
@@ -56,8 +64,12 @@ impl Spot {
             Spot::Skip => 1.0,
             Spot::Themes => 0.2,
             Spot::Language => 0.72,
-            Spot::Motion => 0.86,
-            Spot::Density => 0.95,
+            // ponytail: eyeballed from the page's section heights (Glass sits between the
+            // motion rows and Density, as in the dialog); measure the real offsets if a row ever
+            // lands below the fold.
+            Spot::Motion => 0.84,
+            Spot::Glass => 0.92,
+            Spot::Density => 0.98,
             Spot::InterfaceSize => 1.0,
         }
     }
@@ -95,7 +107,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 27] = [
+pub static INDEX: [Entry; 29] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -139,13 +151,6 @@ pub static INDEX: [Entry; 27] = [
     ),
     row(
         P::Appearance,
-        Spot::Density,
-        |s| s.density,
-        |s| s.density_d,
-        |s| s.kw_density,
-    ),
-    row(
-        P::Appearance,
         Spot::Motion,
         |s| s.reduce_transparency,
         |s| s.reduce_transparency_d,
@@ -153,10 +158,31 @@ pub static INDEX: [Entry; 27] = [
     ),
     row(
         P::Appearance,
+        Spot::Glass,
+        |s| s.glass,
+        |s| s.glass_d,
+        |s| s.kw_glass,
+    ),
+    row(
+        P::Appearance,
+        Spot::Density,
+        |s| s.density,
+        |s| s.density_d,
+        |s| s.kw_density,
+    ),
+    row(
+        P::Appearance,
         Spot::InterfaceSize,
         |s| s.interface_size,
         |s| s.interface_size_d,
         |s| s.kw_interface_size,
+    ),
+    row(
+        P::Viewer,
+        Spot::LoopEnds,
+        |s| s.loop_ends,
+        |s| s.loop_ends_d,
+        |s| s.kw_loop_ends,
     ),
     row(
         P::Library,

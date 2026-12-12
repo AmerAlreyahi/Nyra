@@ -13,3 +13,4 @@ lucidra-kit/src/logo.rs | * (1.0 - u) | the logo's static colour ramp
 lucidra-kit/src/theme_preview.rs | (b.x - a.x) * t | a static outline's edge crossing, not an animation
 lucidra-kit/src/waveform.rs | (hi - lo) * | a static bar height from a peak level
 lucidra-kit/src/button.rs | * (1.0 - fill.a) | alpha compositing in a #[cfg(test)] helper (a colour over a background), not an animation
+lucidra-kit/src/chrome.rs | CHROME_CAPSULE_LIFT | a static tint of the capsule fill (batch 1 chrome), not an animation

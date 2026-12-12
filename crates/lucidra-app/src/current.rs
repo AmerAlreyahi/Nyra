@@ -17,6 +17,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use iced::Point;
+
+use crate::hover::Hover;
 use lucidra_core::settings::Corner;
 use lucidra_kit::float_player::{Press, Size};
 use lucidra_kit::motion::{self, Shown};
@@ -123,9 +125,19 @@ pub enum Msg {
     Beat(Instant),
     /// The pointer moved over the song stage / came to or left its chrome.
     Moved(Point),
-    Over(bool),
+    /// The pointer entered / left one of the stage's chrome regions (`region`).
+    Over(u8, bool),
+    /// A mouse button is down / up anywhere over the song stage (a scrub or slider drag).
+    Held(bool),
     /// A frame of the widget's or the panel's entrance (only while one moves).
     Frame(Instant),
+}
+
+/// The song stage's chrome regions (`Msg::Over`; one bit each in `Current::over`).
+pub mod region {
+    pub const TOP: u8 = 0;
+    pub const CONTROLS: u8 = 1;
+    pub const FLOAT: u8 = 2;
 }
 
 /// The app's part of the current media.
@@ -138,7 +150,9 @@ pub struct Current {
     pub toast: Option<Toast>,
     /// The song stage's chrome is shown (it hides like the Viewer's).
     pub chrome: bool,
-    pub over: bool,
+    pub over: Hover,
+    /// A mouse button is down: a scrubber or slider drag may be going (the chrome stays).
+    pub pressed: bool,
     last_move: Instant,
     last_at: Option<Point>,
     /// The floating player rising in (PANEL: 200 ms `Soft`, 4 px) and the panel coming in from
@@ -156,7 +170,8 @@ impl Default for Current {
             drag: None,
             toast: None,
             chrome: true,
-            over: false,
+            over: Hover::default(),
+            pressed: false,
             last_move: Instant::now(),
             last_at: None,
             rise: None,
@@ -170,6 +185,9 @@ impl Current {
     /// Opens the song stage, its chrome shown.
     pub fn expand(&mut self, now: Instant) {
         self.expanded = true;
+        // (the pointer left with the last stage: no region stays "over")
+        self.over.clear();
+        lucidra_kit::focus::release();
         self.show_chrome(now);
     }
 
@@ -178,10 +196,16 @@ impl Current {
         self.last_move = now;
     }
 
-    /// The song stage's chrome may hide by itself (the Viewer's rule: not over the chrome, the
-    /// panel closed, no dialog, no error on the stage).
-    pub fn may_hide(&self, panel: bool, dialog: bool, failed: bool) -> bool {
-        self.expanded && self.chrome && !self.over && !panel && !dialog && !failed
+    /// The song stage's chrome may hide by itself (the Viewer's rule, AC-UXF-1): not over the
+    /// chrome, no button down, the song playing, and nothing `held` it (the panel, a dialog, an
+    /// error, a context menu, keyboard focus on a control).
+    pub fn may_hide(&self, held: bool, playing: bool) -> bool {
+        self.expanded && self.chrome && !self.over.any() && !self.pressed && playing && !held
+    }
+
+    /// Any click, key or hover on the chrome restarts the idle clock.
+    pub fn touch(&mut self, now: Instant) {
+        self.last_move = now;
     }
 
     /// The pointer moved over the stage: the chrome shows (a real move, not the same point
@@ -334,14 +358,56 @@ mod tests {
         assert!(!c.moving(), "reduced motion: instant");
     }
 
+    /// AC-UXF-1: the song stage's chrome stays while paused, while a button is down (a scrub or
+    /// slider drag), over any of its regions, or while something holds it; a hover or key
+    /// restarts the clock.
+    #[test]
+    fn ac_uxf_1_the_song_chrome_stays_while_paused_pressed_or_over() {
+        let mut c = Current::default();
+        let t0 = Instant::now();
+        c.expand(t0);
+        assert!(c.may_hide(false, true));
+        assert!(!c.may_hide(false, false), "paused: it stays");
+        assert!(
+            !c.may_hide(true, true),
+            "held (context menu, focus, panel, dialog)"
+        );
+        c.pressed = true;
+        assert!(!c.may_hide(false, true), "a drag keeps it");
+        c.pressed = false;
+        c.over.set(region::CONTROLS, true);
+        c.over.set(region::TOP, true);
+        c.over.set(region::TOP, false);
+        assert!(!c.may_hide(false, true), "still over the controls");
+        c.over.set(region::CONTROLS, false);
+        assert!(c.may_hide(false, true));
+        // a click or key restarts the clock
+        c.touch(t0 + IDLE);
+        c.beat(t0 + IDLE, true);
+        assert!(c.chrome, "touched at t0 + IDLE: not idle yet");
+    }
+
+    /// AC-UXF-1 (review): the song stage opened again starts with no region held, whatever the
+    /// pointer was on when it collapsed.
+    #[test]
+    fn ac_uxf_1_a_collapsed_song_stage_forgets_the_hover() {
+        let mut c = Current::default();
+        let t0 = Instant::now();
+        c.expand(t0);
+        c.over.set(region::TOP, true);
+        c.expanded = false;
+        c.expand(t0);
+        assert!(c.may_hide(false, true));
+    }
+
     /// AC-FP-8: the song stage's chrome hides like the Viewer's, never with the panel open.
     #[test]
     fn ac_fp_8_the_song_chrome_hides_like_the_viewers() {
         let mut c = Current::default();
         let t0 = Instant::now();
         c.expand(t0);
-        assert!(!c.may_hide(true, false, false), "the panel keeps it");
-        assert!(c.may_hide(false, false, false));
+        assert!(!c.may_hide(true, true), "the panel keeps it");
+        assert!(c.may_hide(false, true));
         c.beat(t0 + IDLE, true);
         assert!(!c.chrome);
         c.moved(Point::new(3.0, 4.0), t0 + IDLE);

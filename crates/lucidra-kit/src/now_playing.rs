@@ -690,12 +690,9 @@ pub fn dock<'a, M: Clone + 'a>(d: Dock<'a, M>, on: impl Fn(Press) -> M + 'a) -> 
             .center_y(len(p::DOCK_H))
             .width(Fill)
             .style(|_| {
-                container::Style::default().background(c().widget).border(
-                    Border::default()
-                        .rounded(half(p::DOCK_RADIUS))
-                        .width(len(1.0))
-                        .color(c().rim),
-                )
+                container::Style::default()
+                    .background(c().widget)
+                    .border(Border::default().rounded(half(p::DOCK_RADIUS)))
             }),
     )
     .padding(Padding {

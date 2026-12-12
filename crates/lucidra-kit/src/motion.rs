@@ -119,6 +119,14 @@ pub const MARK: Duration = Duration::from_millis(1500);
 pub const TYPED_FOR: Duration = Duration::from_millis(600);
 /// The resume card counts down this long before it plays on.
 pub const RESUME_AFTER: Duration = Duration::from_secs(8);
+/// The "Copied" note stays this long.
+pub const COPIED_FOR: Duration = Duration::from_millis(1500);
+/// The viewer's note (zoom level, rotation) stays this long.
+pub const NOTE_FOR: Duration = Duration::from_millis(2000);
+/// The volume indicator stays this long after the last wheel notch.
+pub const VOLUME_NOTE_FOR: Duration = Duration::from_millis(1200);
+/// A tooltip waits this long under a resting pointer (AC-UXF-7).
+pub const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
 /// Files dropped within this time are one batch.
 pub const DROP_BATCH: Duration = Duration::from_millis(600);
 /// The CPU renderer shows a video frame at most this often.
