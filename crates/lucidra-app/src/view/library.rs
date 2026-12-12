@@ -552,7 +552,9 @@ fn tile<'a>(
         .width(w)
         .height(h)
         .style(|_, _| button::Style::default());
-    let stop = focus::press(b, m::TILE_RADIUS, Some(lm(Msg::Open(item, it.id, from))));
+    // (hover lifts the tile 4 px and grows it 1.02, a press shrinks it: `Look::TILE`)
+    let stop = focus::press(b, m::TILE_RADIUS, Some(lm(Msg::Open(item, it.id, from))))
+        .look(lucidra_kit::anim::Look::TILE);
     // (flow 7 §3.4: the tile's menu; while it is open the tile wears the board's 2 px accent
     // ring, AC-CTX-3)
     let id = it.id;
