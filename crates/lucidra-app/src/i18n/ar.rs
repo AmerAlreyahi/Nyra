@@ -444,4 +444,5 @@ pub static AR: Strings = Strings {
     kw_loop_ends: "تكرار نهاية أول آخر مجلد صور التالي السابق",
     v_volume_n: "مستوى الصوت {}%",
     v_muted: "كتم الصوت",
+    m_copied: "تم النسخ",
 };

@@ -227,7 +227,8 @@ fn transport<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
     };
     let when = |m: Msg| live.then_some(m);
     dir::row(vec![
-        ft::action(act(Icon::SkipBack, s.w_previous, "Shift+N", None)),
+        // ponytail: previous / next video (Icon::SkipBack "Shift+N", Icon::SkipForward "N") are
+        // hidden until the Player has a playlist (AC-UXF-7).
         ft::action(act(
             Icon::Rewind,
             s.p_back_10,
@@ -246,7 +247,6 @@ fn transport<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
             "L",
             when(Msg::Key(crate::video::Key::Jump { forward: true })),
         )),
-        ft::action(act(Icon::SkipForward, s.w_next, "N", None)),
     ])
     .spacing(GAP)
     .align_y(Center)
@@ -337,8 +337,8 @@ fn end_cluster<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<
             s.p_speed,
             Some(vm(Msg::Menu(Menu::Speed))),
         ),
-        // (the mini player is a later PR: dimmed)
-        ft::action(act(Icon::PictureInPicture, s.p_pip, "P", None)),
+        // ponytail: picture-in-picture (Icon::PictureInPicture, s.p_pip, "P") is hidden until
+        // the mini player exists (AC-UXF-7).
         ft::action(act(full.0, full.1, "F", Some(Msg::Fullscreen))),
         // rev 4 §3.2: Up next (the panel), ⌄ collapse, × stop
         ft::action(
@@ -526,19 +526,8 @@ fn menu_layer<'a>(
                 }
                 rows.push(item(s.p_load_file, false, None, Msg::LoadSubtitle));
                 rows.push(option_list::floating_separator());
-                // ponytail: delay and size are a later PR (out of scope 6): dimmed in place
-                rows.push(option_list::floating_item_when(
-                    s.p_delay,
-                    Some("0.0 s".into()),
-                    false,
-                    None,
-                ));
-                rows.push(option_list::floating_item_when(
-                    s.p_size,
-                    Some("100%".into()),
-                    false,
-                    None,
-                ));
+                // ponytail: subtitle delay and size (s.p_delay, s.p_size) are hidden until built
+                // (AC-UXF-7: no dimmed rows that do nothing)
                 rows
             }
             Menu::Audio => {

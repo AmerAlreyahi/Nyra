@@ -122,6 +122,8 @@ pub enum Message {
     SettingsSearchPick(usize),
     /// The slow beat while an opened setting is marked (only then).
     MarkTick(Instant),
+    /// The beat that takes the Copied note away.
+    CopiedTick(Instant),
     FocusSearch,
     Search(String),
     Mode(ThemeMode),
@@ -248,6 +250,10 @@ pub fn load(options: &Options) -> Start {
     }
 }
 
+/// How long the Copied note stays.
+// motion-lively: move to motion.rs
+pub const COPIED_FOR: Duration = Duration::from_millis(1500);
+
 pub struct State {
     /// What is remembered between runs (the source of truth for those values).
     pub settings: Settings,
@@ -297,6 +303,9 @@ pub struct State {
     /// A launch from a menu that failed (Open with, Show in folder), said at the window's
     /// bottom until dismissed.
     pub ctx_failed: Option<context::Failed>,
+    /// "Copied": when a copy last worked (the note goes after [`COPIED_FOR`]).
+    // ponytail: appears and goes without a fade; motion-lively animates it.
+    pub copied_at: Option<Instant>,
     /// The floating widgets' soft fades (chrome, menus, the panel), at rest unless one moves.
     pub fades: crate::fades::Fades,
     /// This process serves the single-instance endpoint (ADR 0015).
@@ -336,6 +345,7 @@ impl State {
             screen: None,
             ctx: None,
             ctx_failed: None,
+            copied_at: None,
             serving: false,
             primary: None,
             fades: crate::fades::Fades::new(
@@ -962,6 +972,31 @@ impl State {
     }
 
     fn viewer_msg(&mut self, msg: viewer::Msg) -> Task<Message> {
+        // Show in folder (the error card) and Copy path (the info panel) say how they went
+        // (AC-UXF-7): the failure line, the Copied note
+        match msg {
+            viewer::Msg::ShowInFolder => {
+                self.viewer.menu = false;
+                return match self.viewer.current().cloned() {
+                    Some(path) => Task::perform(
+                        context::blocking(move || lucidra_platform::reveal::show_in_folder(&path)),
+                        |r| {
+                            let r = r.unwrap_or(Err(lucidra_platform::reveal::Failure::Failed));
+                            Message::Ctx(context::Msg::Launched(false, r))
+                        },
+                    ),
+                    None => Task::none(),
+                };
+            }
+            viewer::Msg::CopyPath => {
+                self.copied_at = Some(Instant::now());
+                return match self.viewer.current() {
+                    Some(path) => iced::clipboard::write(path.to_string_lossy().into_owned()),
+                    None => Task::none(),
+                };
+            }
+            _ => {}
+        }
         let rtl = self.rtl();
         self.viewer.held = self.viewer_held();
         let (task, fx) = self.viewer.update(msg, &mut self.settings.viewer, rtl);
@@ -1331,7 +1366,6 @@ impl State {
             }
             Message::SettingsPage(p) => {
                 self.modal = Modal::Settings(p);
-                self.find.clear();
                 self.mark = None;
                 return to_top();
             }
@@ -1364,6 +1398,14 @@ impl State {
             Message::SettingsSearchPick(i) => {
                 if let Some(e) = self.find.hit(i) {
                     return self.open_hit(e);
+                }
+            }
+            Message::CopiedTick(now) => {
+                if self
+                    .copied_at
+                    .is_some_and(|at| now.saturating_duration_since(at) >= COPIED_FOR)
+                {
+                    self.copied_at = None;
                 }
             }
             Message::MarkTick(now) => {
@@ -1435,10 +1477,8 @@ impl State {
                     return self.close_modal();
                 }
             }
-            Message::FocusSearch => {
-                self.modal = Modal::None;
-                return iced::widget::operation::focus(SEARCH_ID);
-            }
+            // ponytail: Ctrl+K has nothing to focus while the search pill is hidden (AC-UXF-7)
+            Message::FocusSearch => {}
             Message::Search(text) => self.search = text,
             Message::Mode(m) => {
                 self.settings.appearance.mode = m;
@@ -1733,10 +1773,10 @@ impl State {
         }
     }
 
-    /// A search hit: its page, the row marked for a moment, scrolled to it; the search clears.
+    /// A search hit: its page, the row marked for a moment, scrolled to it; the query stays
+    /// (AC-UXF-7: only the clear button, Esc or closing the dialog wipe it).
     fn open_hit(&mut self, e: &'static Entry) -> Task<Message> {
         self.modal = Modal::Settings(e.page);
-        self.find.clear();
         self.mark = (e.spot != Spot::Page).then(|| (e.spot, Instant::now()));
         iced::widget::operation::snap_to(
             SETTINGS_PAGE_ID,
@@ -1915,7 +1955,7 @@ impl State {
                 });
             }
             context::Msg::Copied(Err(_)) => self.ctx_failed = Some(context::Failed::copy()),
-            context::Msg::Copied(Ok(_)) => {}
+            context::Msg::Copied(Ok(_)) => self.copied_at = Some(Instant::now()),
             context::Msg::Launched(_, Ok(())) | context::Msg::Nothing => {}
             context::Msg::DismissFailure => self.ctx_failed = None,
         }
@@ -2141,6 +2181,10 @@ impl State {
         // (a marked setting fades back after a moment: a 250 ms beat only while one is marked)
         if self.mark.is_some() {
             subs.push(lucidra_kit::motion::beats().map(Message::MarkTick));
+        }
+        // (the Copied note: the same beat, only while it shows)
+        if self.copied_at.is_some() {
+            subs.push(lucidra_kit::motion::beats().map(Message::CopiedTick));
         }
         // (the audio engine's events: a channel, only while an engine exists; no timer)
         if let Some(engine) = self.player.subscription() {
@@ -2908,6 +2952,43 @@ mod tests {
         assert_eq!(s.modal, Modal::None);
     }
 
+    /// AC-UXF-7: a copy that worked says "Copied" for a moment, and the note goes by itself; a
+    /// failed launch says so in the failure line.
+    #[test]
+    fn ac_uxf_7_copied_note_and_failure_line() {
+        let mut s = State::new(Settings::default());
+        assert!(s.copied_at.is_none());
+        let _ = s.update(Message::Ctx(context::Msg::Copied(Ok(
+            lucidra_platform::clipboard::Copied::Files,
+        ))));
+        let at = s.copied_at.expect("a copy that worked shows the note");
+        let _ = s.update(Message::CopiedTick(at + COPIED_FOR / 2));
+        assert!(s.copied_at.is_some(), "it stays a moment");
+        let _ = s.update(Message::CopiedTick(at + COPIED_FOR));
+        assert!(s.copied_at.is_none(), "and goes");
+        // the info panel's Copy path is a copy too
+        s.viewer.files = vec!["/p/a.jpg".into()];
+        s.viewer.shown = true;
+        let _ = s.update(Message::Viewer(viewer::Msg::CopyPath));
+        assert!(s.copied_at.is_some());
+        // a Show in folder that did not work: the failure line, with its words
+        let _ = s.update(Message::Ctx(context::Msg::Launched(
+            false,
+            Err(lucidra_platform::reveal::Failure::Failed),
+        )));
+        assert!(s.ctx_failed.is_some());
+    }
+
+    /// AC-UXF-7: the top search pill is hidden, so Ctrl+K has nothing to focus and does not
+    /// close the open dialog for it.
+    #[test]
+    fn ac_uxf_7_ctrl_k_does_nothing_while_the_search_pill_is_hidden() {
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::FocusSearch);
+        assert!(matches!(s.modal, Modal::Settings(_)));
+    }
+
     #[test]
     fn settings_search_opens_hits_and_esc_clears_before_it_closes() {
         crate::i18n::set(Lang::EN);
@@ -2929,7 +3010,14 @@ mod tests {
         let _ = s.update(Message::SettingsSearchGo);
         assert_eq!(s.modal, Modal::Settings(SettingsPage::Appearance));
         assert_eq!(s.mark.map(|m| m.0), Some(Spot::Density));
+        // AC-UXF-7: the query survives the page switch, and Esc clears it
+        assert!(s.find.open() && s.find.query == "density");
+        let _ = s.update(Message::SettingsPage(SettingsPage::Library));
+        assert_eq!(s.find.query, "density", "a page switch keeps the query");
+        let _ = s.update(Message::EscapeCaptured);
         assert!(!s.find.open());
+        let _ = s.update(Message::SettingsSearch("density".into()));
+        let _ = s.update(Message::SettingsSearchGo);
         // the mark goes after a moment (the beat runs only while it is there)
         let later = Instant::now() + settings_search::MARK;
         let _ = s.update(Message::MarkTick(later));
@@ -2939,7 +3027,9 @@ mod tests {
         let _ = s.update(Message::SettingsSearchPick(0));
         assert_eq!(s.modal, Modal::Settings(SettingsPage::Sources));
         assert_eq!(s.mark.map(|m| m.0), Some(Spot::Server(2)));
-        // nothing typed: Esc closes the dialog
+        // the query is still there: the first Esc clears it, the next closes the dialog
+        let _ = s.update(Message::Escape);
+        assert!(matches!(s.modal, Modal::Settings(_)) && !s.find.open());
         let _ = s.update(Message::Escape);
         assert_eq!(s.modal, Modal::None);
         assert_eq!(s.mark, None);

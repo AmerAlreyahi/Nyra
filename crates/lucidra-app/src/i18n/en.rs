@@ -443,4 +443,5 @@ pub static EN: Strings = Strings {
     kw_loop_ends: "wrap loop end first last folder photos next previous",
     v_volume_n: "Volume {}%",
     v_muted: "Muted",
+    m_copied: "Copied",
 };

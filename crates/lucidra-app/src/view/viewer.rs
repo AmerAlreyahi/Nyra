@@ -271,24 +271,18 @@ fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             bar::action(
                 Action::new(Icon::FlipHorizontal, s.v_flip, "", when(Msg::Flip)).on(turn.flip),
             ),
-            bar::action(Action::new(Icon::Heart, s.w_favourite, "Ctrl+D", None)),
+            // ponytail: favourite is hidden until favourites exist (AC-UXF-7: no dimmed
+            // buttons that do nothing); back as `Action::new(Icon::Heart, s.w_favourite,
+            // "Ctrl+D", ..)` with the feature.
         ]),
         bar::segment(vec![
             bar::action(
                 Action::new(Icon::Info, s.v_info, "I", Some(vm(Msg::Info)))
                     .on(state.settings.viewer.info),
             ),
-            bar::action(Action::new(Icon::Columns2, s.v_compare, "", None)),
-            bar::action(Action::new(
-                Icon::Presentation,
-                s.v_slideshow,
-                "Space",
-                None,
-            )),
-        ]),
-        bar::segment(vec![
-            bar::action(Action::new(Icon::Trash, s.v_trash, "Del", None)),
-            bar::action(Action::new(Icon::More, s.w_more, "", None)),
+            // ponytail: compare (Icon::Columns2, s.v_compare), slideshow (Icon::Presentation,
+            // s.v_slideshow), trash (Icon::Trash, s.v_trash) and ⋯ (Icon::More, s.w_more) are
+            // hidden until they are built (AC-UXF-7); a group with no button is not drawn.
         ]),
     ])
 }

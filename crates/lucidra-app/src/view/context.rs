@@ -157,6 +157,25 @@ fn cards<'a>(
     cards
 }
 
+/// The "Copied" note at the window's bottom centre, for a moment (AC-UXF-7).
+pub fn copied<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
+    use lucidra_kit::toast::{self, Tone};
+    state.copied_at?;
+    Some(
+        iced::widget::container(toast::toast(
+            s.m_copied,
+            Tone::Ok,
+            lucidra_kit::tokens::radius::FULL,
+        ))
+        .width(iced::Fill)
+        .height(iced::Fill)
+        .align_x(iced::alignment::Horizontal::Center)
+        .align_y(iced::alignment::Vertical::Bottom)
+        .padding(24)
+        .into(),
+    )
+}
+
 /// A menu's launch that failed (Open with, Show in folder), in words with Dismiss, at the
 /// window's bottom centre.
 pub fn failure<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
