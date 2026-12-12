@@ -4,7 +4,7 @@
 //! from navigation, mirrored in RTL, the old content kept (by key) until it has left.
 use std::time::Instant;
 
-use iced::widget::stack;
+use iced::widget::{Space, stack};
 use iced::{Element, Fill, Vector};
 
 use super::super::context_menu::inert;
@@ -65,14 +65,21 @@ impl<K: Clone + PartialEq> Switch<K> {
         &self.cur
     }
 
-    /// The element at `now`: `build(&key)`, or the old and the new one sliding over each other.
+    /// The element at `now`: the current content in a `Fill` stack above the leaving one (an
+    /// empty `Space` at rest). **The shape of the tree never changes**, so what the current
+    /// content holds (focus, a scroll offset, a text being typed) survives the start and the
+    /// end of a switch. The stack fills its parent: give it a size by wrapping it.
     pub fn view<'a, M: 'a>(
         &self,
         now: Instant,
         build: impl Fn(&K) -> Element<'a, M>,
     ) -> Element<'a, M> {
-        let Some(prev) = self.prev.as_ref().filter(|_| self.k.moving(now)) else {
-            return build(&self.cur);
+        let moving = self.k.moving(now);
+        let Some(prev) = self.prev.as_ref().filter(|_| moving) else {
+            return stack![Space::new(), build(&self.cur)]
+                .width(Fill)
+                .height(Fill)
+                .into();
         };
         let (a, new_dx, old_dx) = self.pose(now);
         let new = fade::fade(a, Shift::by(Vector::new(new_dx, 0.0)), || build(&self.cur));
@@ -136,6 +143,31 @@ mod tests {
         assert!(s.go("a", false, end));
         assert_eq!(s.key(), &"a");
         assert!(s.pose(end).1 < 0.0);
+    }
+
+    /// AC-ML-1 (review 3): the focus and the scroll offset of the current content survive the
+    /// start and the end of a switch (the tree keeps its shape).
+    #[test]
+    fn ac_ml_1_switch_keeps_the_content_state_across_the_motion() {
+        gpu();
+        let t0 = Instant::now();
+        let mut s = Switch::page(1, t0);
+        s.go(2, true, t0);
+        let ms = |n| t0 + Duration::from_millis(n);
+        let view = |now| s.view(now, |_| super::super::stateful());
+        assert!(s.moving(ms(100)) && !s.moving(ms(400)));
+        assert_eq!(
+            super::super::state_kept(&view, ms(100), ms(400)),
+            (true, 50.0)
+        );
+        // and the other way: from rest into a motion
+        let mut s = Switch::page(1, t0);
+        s.go(2, true, ms(500));
+        let view = |now| s.view(now, |_| super::super::stateful());
+        assert_eq!(
+            super::super::state_kept(&view, ms(490), ms(600)),
+            (true, 50.0)
+        );
     }
 
     /// AC-ML-1: switching mid-way keeps the screen shown now as the one that leaves; reduced

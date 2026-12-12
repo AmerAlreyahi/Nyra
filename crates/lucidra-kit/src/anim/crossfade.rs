@@ -3,7 +3,7 @@
 //! now-playing text, a slideshow, a placeholder turning into the photo). No dip in between.
 use std::time::Instant;
 
-use iced::widget::stack;
+use iced::widget::{Space, stack};
 use iced::{Element, Fill};
 
 use super::super::context_menu::inert;
@@ -44,13 +44,19 @@ impl<T: Clone + PartialEq> Crossfade<T> {
         &self.cur
     }
 
+    /// The element at `now`: the new content in a `Fill` stack above the old one (an empty
+    /// `Space` at rest); the shape of the tree never changes (see `Switch::view`).
     pub fn view<'a, M: 'a>(
         &self,
         now: Instant,
         build: impl Fn(&T) -> Element<'a, M>,
     ) -> Element<'a, M> {
-        let Some(prev) = self.prev.as_ref().filter(|_| self.k.moving(now)) else {
-            return build(&self.cur);
+        let moving = self.k.moving(now);
+        let Some(prev) = self.prev.as_ref().filter(|_| moving) else {
+            return stack![Space::new(), build(&self.cur)]
+                .width(Fill)
+                .height(Fill)
+                .into();
         };
         let new = fade::fade(self.k.at(now).clamp(0.0, 1.0), Shift::NONE, || {
             build(&self.cur)
@@ -87,6 +93,29 @@ mod tests {
         assert!(x.show("b", t0) && x.value() == &"b");
         assert!(x.moving(t0 + Duration::from_millis(100)));
         assert!(!x.moving(t0 + motion::CROSSFADE));
+    }
+
+    /// AC-ML-1 (review 3): focus and scroll offset survive the start and the end of a crossfade.
+    #[test]
+    fn ac_ml_1_crossfade_keeps_the_content_state_across_the_motion() {
+        fade::set_cpu(false);
+        motion::set_reduced(false);
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut x = Crossfade::new(1, t0);
+        x.show(2, t0);
+        let view = |now| x.view(now, |_| super::super::stateful());
+        assert_eq!(
+            super::super::state_kept(&view, ms(100), ms(500)),
+            (true, 50.0)
+        );
+        let mut x = Crossfade::new(1, t0);
+        x.show(2, ms(1000));
+        let view = |now| x.view(now, |_| super::super::stateful());
+        assert_eq!(
+            super::super::state_kept(&view, ms(990), ms(1100)),
+            (true, 50.0)
+        );
     }
 
     /// AC-ML-8: instant under reduced motion and on the CPU renderer.
