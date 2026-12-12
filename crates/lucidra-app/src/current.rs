@@ -187,6 +187,7 @@ impl Current {
         self.expanded = true;
         // (the pointer left with the last stage: no region stays "over")
         self.over.clear();
+        lucidra_kit::focus::release();
         self.show_chrome(now);
     }
 

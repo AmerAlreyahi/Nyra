@@ -646,3 +646,22 @@ fn ac_uxf_1_a_press_on_dead_chrome_does_not_hide_the_controls() {
     let photo = photo_clicks(&s, 100..140, 300..340, 40);
     assert!(!photo.is_empty(), "the photo takes a click");
 }
+
+/// AC-UXF-1 (review): a Tab on another page (a stop focused in the library) must not keep the
+/// next opened photo's controls up forever: opening starts with nothing held.
+#[test]
+fn ac_uxf_1_a_tab_on_another_page_does_not_pin_the_viewer() {
+    use iced::keyboard::key::Named;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    let tab = lucidra_kit::testing::shot::named(Named::Tab, false)[1].clone();
+    let _ = lucidra_kit::testing::shot::focus_walk(|| lucidra_app::view::view(&s), SIZE, &[tab]);
+    assert!(
+        lucidra_kit::focus::holding(),
+        "Tab focused a stop in the library"
+    );
+    let _ = s.viewer.open_folder(PathBuf::from("."), SIZE);
+    assert!(
+        !lucidra_kit::focus::holding(),
+        "the Viewer opens with nothing held"
+    );
+}

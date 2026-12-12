@@ -646,7 +646,7 @@ impl State {
         // a dialog over the Player keeps its chrome (AC-VIDEO-3)
         self.video.set_dialog(self.modal != Modal::None);
         // a context menu or keyboard focus on a control keeps it too (AC-UXF-1)
-        self.video.held = self.ctx.is_some() || lucidra_kit::focus::keyboard();
+        self.video.held = self.ctx.is_some() || lucidra_kit::focus::holding();
         // the open Up next panel keeps the film's chrome (AC-FP-8)
         self.video.panel = self.settings.player.panel;
         // the Viewer opened over the song stage: the newest wins, the stage collapses (the
@@ -845,7 +845,7 @@ impl State {
                     || self.modal != Modal::None
                     || self.player.failure.is_some()
                     || self.ctx.is_some()
-                    || lucidra_kit::focus::keyboard(),
+                    || lucidra_kit::focus::holding(),
                 self.player.playing(),
             )
     }
@@ -968,7 +968,7 @@ impl State {
         self.settings.viewer.info
             || self.ctx.is_some()
             || self.modal != Modal::None
-            || lucidra_kit::focus::keyboard()
+            || lucidra_kit::focus::holding()
     }
 
     fn viewer_msg(&mut self, msg: viewer::Msg) -> Task<Message> {
