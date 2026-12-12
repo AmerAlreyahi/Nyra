@@ -3318,6 +3318,27 @@ mod tests {
         assert!(!s.animating());
     }
 
+    /// AC-ML-4 (GLIDE): the Timeline's filter chips share one thumb that glides from the old chip
+    /// to the new one, and the frame clock stops after.
+    #[test]
+    fn ac_ml_4_the_filter_chip_thumb_glides_and_the_clock_stops() {
+        use crate::lively::Pick;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        let _ = s.update(Message::Library(library::Msg::Filter(library::Filter::Videos)));
+        assert!(s.animating());
+        let t = s.thumbs.get(Pick::Filter);
+        assert_eq!((t.from(), t.to()), (0, 2));
+        let mid = t.progress(s.now + Duration::from_millis(70));
+        assert!(mid > 0.05 && mid < 0.95, "{mid}");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+    }
+
     /// AC-ML-4 (GLIDE): a jump to a date glides the scroll offset (the frame clock runs while it
     /// does and stops after), and a scroll that is not the glide's own (the wheel) lets it go.
     #[test]
