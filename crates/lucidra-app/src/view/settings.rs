@@ -204,9 +204,17 @@ fn nav<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element
         bottom: 8.0,
         left: 4.0,
     });
-    let list = match state.find.open() {
-        true => results(state, s),
-        false => pages(page, s),
+    // (the page list and the results slide into each other)
+    let list_of = |find: &bool| -> Element<'a, Message> {
+        let list = match find {
+            true => results(state, s),
+            false => pages(page, s),
+        };
+        scroll(list).height(Fill).into()
+    };
+    let list = match *state.settings_find.key() == state.find.open() {
+        true => state.settings_find.view(state.now, list_of),
+        false => list_of(&state.find.open()),
     };
     let about = nav_item(
         glyph_of(SettingsPage::About),
@@ -216,7 +224,7 @@ fn nav<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element
         Message::SettingsPage(SettingsPage::About),
     );
     let foot = column![hairline(), container(about).padding(Padding::ZERO.top(8.0))];
-    container(column![title, field, scroll(list).height(Fill), foot])
+    container(column![title, field, list, foot])
         .width(NAV_W)
         .height(Fill)
         .padding(NAV_PAD)
@@ -543,6 +551,38 @@ fn clamp_lines(title: &str, room: f32) -> Cow<'_, str> {
 /// The right card: the page scrolling under its title, the close button in the top end corner
 /// (the card's last layer: the last Tab stop).
 fn body<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Element<'a, Message> {
+    // (the page slides into the next one; a state the last update has not seen yet is drawn as is)
+    let content = match *state.settings_pages.key() == page {
+        true => state
+            .settings_pages
+            .view(state.now, |p| page_content(state, *p, s)),
+        false => page_content(state, page, s),
+    };
+    let close = lucidra_kit::tooltip::hint_for(
+        Icon::Close,
+        icon_button::icon_button(
+            Icon::Close.glyph(),
+            icon_button::State::default(),
+            Some(Message::CloseModal),
+        ),
+        s.close,
+        Why::Keys("Esc"),
+        iced::widget::tooltip::Position::Bottom,
+    );
+    let close = container(close).padding(12).width(Fill).align_x(dir::end());
+    container(stack![content, close].width(Fill).height(Fill))
+        .width(Fill)
+        .height(Fill)
+        .style(|_| card(CARD_RADIUS))
+        .into()
+}
+
+/// One page of the dialog: its head and its sections, scrolled.
+fn page_content<'a>(
+    state: &'a State,
+    page: SettingsPage,
+    s: &'static Strings,
+) -> Element<'a, Message> {
     let name = (settings_search::page_name(page))(s);
     let head = container(
         column![
@@ -572,24 +612,7 @@ fn body<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> Elemen
         ],
     };
     let page_body = column![head, parted(sections)].padding(Padding::ZERO.bottom(SECTION_Y));
-    let scrolled = scroll(page_body).id(SETTINGS_PAGE_ID).height(Fill);
-    let close = lucidra_kit::tooltip::hint_for(
-        Icon::Close,
-        icon_button::icon_button(
-            Icon::Close.glyph(),
-            icon_button::State::default(),
-            Some(Message::CloseModal),
-        ),
-        s.close,
-        Why::Keys("Esc"),
-        iced::widget::tooltip::Position::Bottom,
-    );
-    let close = container(close).padding(12).width(Fill).align_x(dir::end());
-    container(stack![scrolled, close].width(Fill).height(Fill))
-        .width(Fill)
-        .height(Fill)
-        .style(|_| card(CARD_RADIUS))
-        .into()
+    scroll(page_body).id(SETTINGS_PAGE_ID).height(Fill).into()
 }
 
 /// The page's sections, each in its own raised box (polish 2026-12-07, `PolishSettings-*.dc.html`:
