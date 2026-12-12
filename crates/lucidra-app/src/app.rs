@@ -2582,6 +2582,37 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
 mod tests {
     use super::*;
 
+    /// AC-UXF-4 (review): the grid scroll-back after the Viewer closes works on the Folders page
+    /// as it does on the Timeline: a photo far below the fold sends a scroll task, one already
+    /// on screen sends none.
+    #[test]
+    fn ac_uxf_4_closing_the_viewer_scrolls_a_folder_grid_to_the_photo() {
+        use crate::library::{Which, tests::catalog};
+        let units = |at: usize| {
+            let mut s = State::new(settings::Settings::default());
+            s.library.show(catalog(5000));
+            let _ = s.update(Message::Go(Route::Folders));
+            s.library.folder = Some(0);
+            let which = Which::Folder(0);
+            let _ = s
+                .library
+                .layout(which, 1200.0, lucidra_core::settings::GridLayout::Square);
+            s.library.scroll.insert(which, (0.0, 900.0, 1200.0));
+            assert_eq!(s.shown_grid(), Some(which));
+            let cat = s.library.catalog.clone().unwrap();
+            let id = s.library.items_of(which)[at];
+            s.viewer.shown = true;
+            s.viewer.files = vec![cat.path(id).unwrap()];
+            s.viewer.index = 0;
+            assert_eq!(s.shown_grid(), None, "the Viewer covers the grid");
+            s.update(Message::Viewer(viewer::Msg::Library)).units()
+        };
+        assert!(
+            units(4000) > units(1),
+            "a far photo scrolls the grid, a near one does not"
+        );
+    }
+
     /// Review (motion-rest, High): "Remove" confirmed once removes the folder once; the same
     /// message again (a second click on the dialog's fading copy) or one for another folder does
     /// nothing.
