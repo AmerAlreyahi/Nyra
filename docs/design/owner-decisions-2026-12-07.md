@@ -89,3 +89,11 @@ and the context-menu design (`docs/design/flows/context-menus.md`).
   handover updated) and says so; the owner then asks for a handover prompt for the local
   orchestrator.
 
+
+## Owner decisions, 2026-12-12 (local session)
+
+| Topic | Decision |
+|---|---|
+| Installing test builds on the owner's PC | **Yes**; the lead may use the PC for manual tests. |
+| Windows graphics API | **DX12** (always present, ~33 MB less RAM than Vulkan, no silent CPU fallback); `WGPU_BACKEND` still overrides. |
+| GPU budgets (cold start ≤ 300 ms, idle RAM ≤ 80 MB) vs measured DX12 514 ms / 120 MB | **Waiting** (move the budgets, or patch/fork iced_wgpu for a lazy engine). |

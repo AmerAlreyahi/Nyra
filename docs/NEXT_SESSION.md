@@ -8,43 +8,46 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
 - **The work is on branch `claude/sleepy-cannon-e4uhiu`, not on `main`.** Clone the repo, check out
   that branch and work from it. Only the owner merges into `main` (through PR #50 on GitHub, or a
   new PR); never push to `main`, never force-push (AGENTS.md).
-- The owner will tell you when to install; start by reading `AGENTS.md`, `PLAN.md`, this file,
+- The test build is installed on the owner's PC (owner OK, 2026-12-12); start by reading `AGENTS.md`, `PLAN.md`, this file,
   `docs/STATUS.md` and `docs/design/owner-decisions-2026-12-07.md` (every decision since 2026-12-07).
 - Rules that bind you: at most **2 workers** at a time; pro SDLC per feature (spec → build → review
   → break → CI → installer); drop an installable build to the owner whenever something is testable;
   performance first; check every screen at a narrow/tall window too.
-## State at the end of 2026-12-12, single instance + media folders + Videos / Music (builder; branch `feat/single-instance-media-folders`, NOT pushed)
-- Done: ADR 0015 + `lucidra-platform::instance` (lock file, Unix socket 0600 in a 0700 per-user
-  dir, Windows per-user pipe with a SID DACL, bounded message), `main.rs` claims before anything
-  is made, `Message::Forwarded` opens as the command line would; `lucidra-core::folders`
-  (standard folders, stat only) and the checklist on the Timeline / Videos / Music empty states;
-  `Catalog::songs` (second indexed query); Videos page (dated grid), Music page (Songs | Recently
-  played, virtualised All songs). Specs `single-instance.md`, `media-folders.md`; goldens
-  `library-empty-found-*`, `library-videos*`, `library-music-*`, shell Videos / Music updated.
-- In progress: nothing.
-- Next: review + breaker; push + CI on all OS (the Windows pipe code only type-checks here);
-  the owner's manual test (spec SI); macOS Apple "open documents" event (ponytail).
-- Open questions: a forwarded folder opens in the Viewer (command line's rule), not "add as
-  library folder"; the Settings › Library paths render with the slash at the wrong end in Arabic
-  (pre-existing; fixed for the new checklist with LRI/PDI isolates).
-- **State at the hand-off (2026-12-12, cloud lead):** head pushed with the single-instance /
-  media-folders / Videos-Music merge; its CI run had just started (not yet seen green — check the
-  latest run on the branch first; Windows single-instance code has only been type-checked).
-  Not reviewed/broken yet: single instance + media folders (do that first).
-- **Unfinished, NOT on GitHub:** video/audio thumbnails + blurred dialog backdrop were stopped
-  mid-build in a cloud worktree — redo them locally (brief: real video frames at ~10 %, audio covers
-  in grids/lists, Settings and other dialogs over a one-time snapshot frost with a tint, fallback to
-  the 55 % dim).
-- **First tasks, in order:** (1) CI green + review/break of single instance and media folders;
-  (2) glass style 5 Accent tinted as default, with a switch to 1 (fix it to match the approved design
-  exactly) and 6 Smoked (`docs/design/glass-options/`), plus the edge-burn shader bug and dropping
-  the flat ring; (3) remove Obsidian, Mica Slate, Arctic Frost (migrate saved choices) and make
-  Midnight OLED true black; (4) thumbnails + dialog blur; (5) real search; (6) library step 2, then
-  the Jellyfin full client (PLAN amendment for owner approval first).
-- **Later (owner):** layouts for non-wide windows; a dropped/forwarded folder opens in the Viewer
-  for now (whether to add it to the library is undecided); app icon everywhere; Arabic paths in
-  Settings › Library need left-to-right isolation.
 
+## State at the end of 2026-12-12, local lead (owner's PC; branch `claude/sleepy-cannon-e4uhiu`, all pushed)
+
+- **First task done:** single instance + media folders reviewed (fix first: Windows pipe squatting
+  blocker + 5 should-fix), broken (11 findings), every finding fixed with a named test
+  (`docs/reviews/2026-12-12-single-instance-media-folders.md`: Review, Break, Fixes, Re-review),
+  re-reviewed; the re-review's CI blockers (DACL test vs SDDL `LA` alias; `/var` + `/private`
+  system folders refusing homes under them, e.g. Fedora Silverblue `/var/home`) and its B5
+  should-fix (first launch keyed before the data folder existed) fixed. Re-review low items left
+  open (listed in the review file): commit byte lost at the 500 ms deadline edge, a folder first
+  on a cold start drops the files after it silently, old songs keep an empty `disc_no` until
+  rescanned, B1 test margin, elevated-instance manual case.
+- **CI:** check the latest run on the branch first (pushed head `790ea90`; the Windows pipe tests
+  run there for real). Earlier today: run 48982078941 (`5693b17`) all 11 jobs green.
+- **Windows perf on a real GPU (owner's RTX 3090):** cold start ~600 ms / idle RAM 177 MB with
+  wgpu's default (both DX12 and Vulkan load). Now one API: **DX12 is the Windows default (owner
+  decision)** → ~514 ms / 120 MB; `WGPU_BACKEND=vulkan` → ~383 ms / 152 MB; `--tiny-skia` 55 ms /
+  31 MB. The rest is iced_wgpu's eager `Engine::new` + the NVIDIA driver. **Owner question open:**
+  move the GPU budgets (≈ ≤ 520 ms / ≤ 125 MB on DX12) or fork/patch iced_wgpu for a lazy engine.
+  Numbers: `docs/perf.md` ("First real-hardware numbers", "One graphics API on Windows").
+- **Manual tests on the owner's PC:** results in `docs/manual-tests/results-2026-12-12-windows.md`
+  (single instance ✅, idle CPU 0 % ✅, Viewer glass menu + fades ✅, `a,b.png` ✅; first-run empty
+  Timeline cut off at the default window size ❌; library glass / Settings switches / floating
+  player / two monitors not run). Lucidra test build **installed** on the owner's PC (per user);
+  test data lives in `%USERPROFILE%\lucidra-test\` (portable build, media, profiles).
+- **Next, in order:** (1) see the latest CI green, then send the owner the installer link;
+  (2) glass style 5 Accent tinted as default + switch to 1 (match the approved design exactly) and
+  6 Smoked (`docs/design/glass-options/`), the edge-burn shader bug, drop the flat ring;
+  (3) remove Obsidian, Mica Slate, Arctic Frost (migrate saved choices), Midnight OLED true black;
+  (4) video/audio thumbnails + dialog blur (redo locally: the cloud attempt was lost);
+  (5) real search; (6) library step 2, then the Jellyfin full client (PLAN amendment first).
+  Also: the empty-state cut-off at short windows; a way to point a test profile at a media folder
+  without the system picker (screen control cannot type into it).
+- **Owner decisions waiting:** GPU budgets vs iced fork (above); everything still in
+  `docs/STATUS.md` "Waiting on the owner".
 
 ## State at the end of 2026-12-07, lead (latest of the day; all pushed)
 - Head `d89f915`, **CI run 47898776420 green on all 12 jobs**; installers sent to the owner.
