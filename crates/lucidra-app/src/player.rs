@@ -589,6 +589,8 @@ impl Player {
                     return Task::none();
                 }
                 self.queue.clear();
+                // (a row focused in the old list is not a row of this one)
+                self.focus = None;
                 return self.step(Msg::Found(paths, true), p, fx);
             }
             Msg::Dropped(path) => {
@@ -1894,6 +1896,22 @@ pub(crate) mod tests {
         // an empty pick leaves the queue alone
         let _ = pl.update(Msg::PlayList(Vec::new()), &mut p);
         assert_eq!(pl.queue.len(), 1);
+    }
+
+    /// AC-UXF-6 (break B10): a picked list that replaces a longer queue leaves no focus past its
+    /// end.
+    #[test]
+    fn ac_uxf_6_a_picked_list_clears_the_queue_focus() {
+        let (mut pl, _fake, mut p) = player(0);
+        let many: Vec<PathBuf> = (0..50).map(|i| format!("/m/{i}.mp3").into()).collect();
+        let _ = pl.update(Msg::Found(many, false), &mut p);
+        pl.focus = Some(40);
+        let _ = pl.update(Msg::PlayList(vec!["/m/a.mp3".into()]), &mut p);
+        assert!(
+            pl.focus.is_none_or(|f| f < pl.queue.len()),
+            "{:?}",
+            pl.focus
+        );
     }
 
     /// Review perf 12/13: 10,000 queued files cost the UI thread little — the tag batches are
