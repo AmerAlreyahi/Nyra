@@ -104,8 +104,7 @@ impl<M> wrap::Hook<M> for Surface {
         // it fades, the glass alone, or the face would show through it)
         let (fill, rim, _) = face();
         let sure = glass::available(renderer);
-        let face = !(fade::fading() && sure);
-        if face {
+        if !(fade::fading() && sure) {
             renderer.fill_quad(
                 Quad {
                     bounds: b,
@@ -113,6 +112,10 @@ impl<M> wrap::Hook<M> for Surface {
                         color: rim,
                         // (no rim under glass: its anti-aliased edge would show as a ring round
                         // the glass; AC-GS-6. Flat, the rim is the surface's edge)
+                        // ponytail: where the glass is then not drawn (a video before its first
+                        // frame: `Pipeline::begin` fails in `prepare`) the surface shows its fill
+                        // without the 1 px rim for those frames; draw the rim from `prepare`'s
+                        // outcome if the owner notices.
                         width: if sure && !KEEP_RIM.load(Relaxed) {
                             0.0
                         } else {
@@ -135,25 +138,7 @@ impl<M> wrap::Hook<M> for Surface {
             // its content in a layer after the glass (iced draws a layer's quads before its
             // primitives: a button's hover wash would land under the glass)
             true => renderer.with_layer(*viewport, draw),
-            false => {
-                // (no glass came after all, e.g. a video before its first frame: the rim the flat
-                // face left out under it is this surface's edge)
-                if face && sure && !KEEP_RIM.load(Relaxed) {
-                    renderer.fill_quad(
-                        Quad {
-                            bounds: b,
-                            border: Border {
-                                color: rim,
-                                width: 1.0,
-                                radius: r.into(),
-                            },
-                            ..Quad::default()
-                        },
-                        iced::Color::TRANSPARENT,
-                    );
-                }
-                draw(renderer)
-            }
+            false => draw(renderer),
         }
     }
 }

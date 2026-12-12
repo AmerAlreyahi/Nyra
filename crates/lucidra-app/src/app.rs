@@ -454,6 +454,15 @@ impl State {
         self.settings.appearance.glass_style(self.theme().id)
     }
 
+    /// The kit's glass look for [`State::glass_style`] (what `apply` hands the kit).
+    pub fn kit_glass(&self) -> lucidra_kit::glass::Style {
+        match self.glass_style() {
+            GlassStyle::Tinted => lucidra_kit::glass::Style::Tinted,
+            GlassStyle::Liquid => lucidra_kit::glass::Style::Liquid,
+            GlassStyle::Smoked => lucidra_kit::glass::Style::Smoked,
+        }
+    }
+
     pub fn route(&self) -> Route {
         self.history.now()
     }
@@ -471,11 +480,7 @@ impl State {
     /// them while it builds and draws).
     pub fn apply(&self) {
         lucidra_kit::glass::set_enabled(!self.settings.appearance.reduce_transparency);
-        lucidra_kit::glass::set_style(match self.glass_style() {
-            GlassStyle::Tinted => lucidra_kit::glass::Style::Tinted,
-            GlassStyle::Liquid => lucidra_kit::glass::Style::Liquid,
-            GlassStyle::Smoked => lucidra_kit::glass::Style::Smoked,
-        });
+        lucidra_kit::glass::set_style(self.kit_glass());
         themes::set(self.theme());
         lucidra_kit::dir::set_default(self.rtl());
         i18n::set(self.lang());
@@ -2505,23 +2510,31 @@ mod tests {
     #[test]
     fn ac_gs_9_midnight_is_smoked_until_a_style_is_chosen() {
         let mut s = State::new(Settings::default());
-        s.settings.appearance.mode = ThemeMode::Dark;
-        s.settings.appearance.dark_theme = "midnight".into();
+        let _ = s.update(Message::Mode(ThemeMode::Dark));
+        let _ = s.update(Message::DarkTheme("midnight"));
         assert_eq!(s.theme().id, "midnight");
         assert_eq!(s.glass_style(), GlassStyle::Smoked);
+        // (what the kit draws with; `update` ends in `apply`. The kit's switch is process-wide and
+        // other tests set it too: checked at once, on this thread)
+        assert_eq!(
+            lucidra_kit::glass::style(),
+            lucidra_kit::glass::Style::Smoked
+        );
+        let _ = s.update(Message::DarkTheme("sapphire"));
+        assert_eq!(
+            s.glass_style(),
+            GlassStyle::Tinted,
+            "other themes stay Tinted"
+        );
+        let _ = s.update(Message::DarkTheme("midnight"));
         let _ = s.update(Message::Glass(GlassStyle::Tinted));
         assert_eq!(
             s.glass_style(),
             GlassStyle::Tinted,
             "a choice wins on Midnight"
         );
-        s.settings.appearance.glass = None;
-        s.settings.appearance.dark_theme = "sapphire".into();
-        assert_eq!(
-            s.glass_style(),
-            GlassStyle::Tinted,
-            "other themes stay Tinted"
-        );
+        let _ = s.update(Message::DarkTheme("sapphire"));
+        assert_eq!(s.glass_style(), GlassStyle::Tinted);
     }
 
     #[test]

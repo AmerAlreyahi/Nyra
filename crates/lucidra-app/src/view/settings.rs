@@ -796,9 +796,6 @@ fn pairs<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     out.into()
 }
 
-/// Appearance (OpenCircle `pages/appearance.rs`, ADR 0007): Mode, Colour theme (one for light,
-/// one for dark), Language, Motion, Layout. No Accent section: the accent belongs to the colour
-/// theme (`kit::themes::accent`), there is no accent of its own to pick.
 /// Settings › Appearance › Glass (spec glass-styles.md AC-GS-1): the design has no row for it (a
 /// listed difference). Shows the style in use, so Midnight's own default is selected (AC-GS-9).
 pub fn glass_section<'a>(
@@ -824,6 +821,9 @@ pub fn glass_section<'a>(
     )
 }
 
+/// Appearance (OpenCircle `pages/appearance.rs`, ADR 0007): Mode, Colour theme (one for light,
+/// one for dark), Language, Motion, Layout. No Accent section: the accent belongs to the colour
+/// theme (`kit::themes::accent`), there is no accent of its own to pick.
 fn appearance<'a>(
     state: &'a State,
     mark: Option<Spot>,

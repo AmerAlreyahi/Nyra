@@ -265,7 +265,6 @@ fn ac_gs_1_settings_glass_row() {
         return;
     }
     let size = Size::new(720.0, 200.0);
-    let update = std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some();
     let mut cases = Vec::new();
     for (theme, dir) in [
         (ThemeId::Daylight, Direction::Ltr),
@@ -296,21 +295,9 @@ fn ac_gs_1_settings_glass_row() {
     cases.push(("shell-gs9-glass-midnight-ltr@1x".into(), w, h, px));
     lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
     for (name, w, h, px) in cases {
-        let path = file(&name);
-        if update {
-            testing::write_png(&path, w, h, &px).unwrap();
-            continue;
+        if let Err(e) = testing::golden::compare_at(&file(&name), "shell", &name, w, h, &px) {
+            panic!("{e}");
         }
-        let bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("{name}: no golden"));
-        let (gw, gh, golden) = testing::decode_png(&bytes).unwrap();
-        assert_eq!((gw, gh), (w, h), "{name}");
-        let off = (px.chunks(4).zip(golden.chunks(4)))
-            .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 24))
-            .count();
-        assert!(
-            off * 1000 <= (w * h) as usize,
-            "{name}: {off} pixels differ"
-        );
     }
 }
 
