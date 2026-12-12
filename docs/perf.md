@@ -593,3 +593,22 @@ Method: `cargo test --release -p lucidra-app --test library_perf ac_mr_8 -- --ig
   `view()` of Settings mid-fade 2602 against 2064 allocations at rest (+26 %: the fade scope's wrapper
   elements and faded theme lookups). Not a hitch at the measured sizes (Settings `view()` 127 µs mid-fade
   vs 128 µs at rest), but not zero.
+
+### Lively motion, Part A: springs, shared clock, widgets (2026-12-12, `docs/specs/motion-lively.md`, builder; Linux, release, no GPU)
+
+Method: `cargo test --release -p lucidra-app --test motion_lively_perf -- --ignored --nocapture` (frame cost per
+animation: build the view, lay it out, record the draw, best / median of 200; the micro measurement), and
+`cargo test -p lucidra-app --test motion_lively_perf` (counting allocator). Before = base `ddb9c28`
+(same micro code run there with a throwaway test file).
+
+| What | Before (`ddb9c28`) | After | Budget |
+|---|---|---|---|
+| `Fades::tick` + `dialog_look` + `moving` of a dialog fade (8 faders), p50 / p99 of 20,000 frames | 1,523 / 1,709 ns (a 24-step bisection per fader per frame) | **71 / 197 ns** (closed-form spring; settled faders return at once) | |
+| Frame of each animation, mid-motion (best / median, ms): `Appear` 0.001, `Switch` 0.002, `Expand` 0.003, `Morph` 0.001, `Glide` 0.000, `Crossfade` 0.002, `Stagger` 0.003, `Reactive` 0.001 | n/a (these did not exist) | all <= **0.003 ms**; the whole 12-cell gallery sheet 0.066 / 0.069 ms mid-motion vs 0.058 / 0.059 at rest | <= 2 ms (AC-ML-7) |
+| Heap allocations in 1,000 frames of every motion type's maths (spring, `Shown` pose, `Glide`, `Morph`, `Expand`, `Stagger`, `Track`, dialog fader tick + look) | not measured for the new types | **0** | 0 |
+| Frame clock after everything settles | four separate subscriptions | one (`Message::Tick`), subscribed only while `State::animating()`; false after a dialog opens and closes (`ac_ml_7_the_one_frame_clock_runs_only_while_something_moves`) | idle CPU 0 % |
+
+- These are CPU costs of the view/layout/draw recording, not rasterisation or a GPU frame: the real-GPU
+  frame rate at the display's refresh needs the owner's machine (manual test in the session note).
+- `Reactive` (hover / press) needs no app state and no subscription: it asks for its next frame only while it
+  moves (`ac_ml_7_reactive_asks_for_frames_only_while_it_moves`).
