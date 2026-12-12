@@ -1901,6 +1901,7 @@ impl State {
             }
             (Place::ViewerImage, Action::FullScreen) => self.viewer_msg(viewer::Msg::Fullscreen),
             (Place::ViewerImage, Action::Info) => self.viewer_msg(viewer::Msg::Info),
+            (Place::ViewerImage, Action::HideControls) => self.viewer_msg(viewer::Msg::Zen),
             (Place::ViewerImage | Place::ViewerError, Action::ShowInFolder) => {
                 file(self.viewer.current().cloned(), false)
             }
