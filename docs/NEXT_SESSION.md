@@ -3,6 +3,21 @@
 _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it first). Last session logs:
 `docs/sessions/2026-12-06-*.md`._
 
+## State at the end of 2026-12-12, single instance + media folders + Videos / Music (builder; branch `feat/single-instance-media-folders`, NOT pushed)
+- Done: ADR 0015 + `lucidra-platform::instance` (lock file, Unix socket 0600 in a 0700 per-user
+  dir, Windows per-user pipe with a SID DACL, bounded message), `main.rs` claims before anything
+  is made, `Message::Forwarded` opens as the command line would; `lucidra-core::folders`
+  (standard folders, stat only) and the checklist on the Timeline / Videos / Music empty states;
+  `Catalog::songs` (second indexed query); Videos page (dated grid), Music page (Songs | Recently
+  played, virtualised All songs). Specs `single-instance.md`, `media-folders.md`; goldens
+  `library-empty-found-*`, `library-videos*`, `library-music-*`, shell Videos / Music updated.
+- In progress: nothing.
+- Next: review + breaker; push + CI on all OS (the Windows pipe code only type-checks here);
+  the owner's manual test (spec SI); macOS Apple "open documents" event (ponytail).
+- Open questions: a forwarded folder opens in the Viewer (command line's rule), not "add as
+  library folder"; the Settings › Library paths render with the slash at the wrong end in Arabic
+  (pre-existing; fixed for the new checklist with LRI/PDI isolates).
+
 ## State at the end of 2026-12-07, lead (latest of the day; all pushed)
 - Head `d89f915`, **CI run 47898776420 green on all 12 jobs**; installers sent to the owner.
 - Since the previous note: floating player review fixes (blocker: one media on the Music page;

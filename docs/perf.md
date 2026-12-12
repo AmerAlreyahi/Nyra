@@ -492,3 +492,19 @@ view of the whole window and a redraw. Now it publishes at most 24 pictures a se
 | Film expanded (not changed) | 534 / 523 | 468 / 520 | — | ≈ 1 | the Player's own path (ADR 0012) |
 | App work per card picture, 100k Timeline (update + view + grid build) | 0.09 ms | 0.09 ms | — | — | `float_player_perf::review_film_card_frame_cost_100k`: 0.3 → 0.2 % of a core at 30 → 24/s; the view is cheap, the redraw is not |
 | Minimised window | every frame | **1/s** | — | — | unit test; Xvfb has no window manager to minimise: owner run |
+
+### Single instance, media folders, Videos and Music pages (2026-12-12, ADR 0015)
+
+Cloud container, CPU only (4 vCPU Xeon shared with other agents' builds, load average 6–7),
+Xvfb + lavapipe, `design`-profile builds (release without LTO) of `ab51ea8` (before) and this
+branch (after), `scripts/perf/run.sh -n 10 -w 2 -- lucidra --measure-startup` with a named
+`LUCIDRA_DATA_DIR` (so the single-instance check runs in "after"; the library starts in both),
+three interleaved rounds; round 1 ran while another build finished (both sides noisy).
+
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| Cold start → first frame, median (rounds 2 / 3) | 176.9 / 176.0 ms | **169.2 / 175.2 ms** | −7.7 / −0.8 ms | 0.96× / 1.00× | ✅ ≤ 300 ms; no regression (within noise) |
+| Single-instance check (`PERF instance_check_ms`): mkdir, lock, bind, chmod | — | **0.05 ms** median, p95 0.09 ms (30 runs) | — | — | ✅ the ~1 ms target |
+| Second launch while one runs, process start → exit (forwarded, no window) | a second window + "library in use" | **9–28 ms** wall (n = 10, median ~12 ms) | — | — | ✅ dynamic loading dominates; the running app answers from its listener thread |
+| Catalog load, 10k photos (`index_bench`, ms min / median, 3 rounds) | 9.7/10.7, 16.9/17.8, 9.3/10.3 | **9.8/10.0, 9.3/10.0, 9.5/10.1** | ≈ 0 | 1.00× | ✅ the songs' tags come from a second query on the `(kind, taken_at)` index; reading them in the main scan was +6 % (min 14.0 → 14.9 ms), so it was moved |
+| Found-folder detection | — | 3 × (`read_dir` + 1 entry), once, own thread | — | — | never on the UI thread; nothing walked |
