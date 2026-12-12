@@ -16,21 +16,23 @@ use lucidra_kit::info_panel::{self as info};
 use lucidra_kit::media::{self, Stage};
 use lucidra_kit::option_list;
 use lucidra_kit::themes::c;
-use lucidra_kit::tokens::{viewer as v, widget_e};
-use lucidra_kit::{chrome, dir, focus, glass};
+use lucidra_kit::tokens::{Role, viewer as v, widget_e};
+use lucidra_kit::{chrome, dir, focus, glass, text};
 use lucidra_media::image::Error;
 
 use super::photo::Photo;
 use crate::app::{Message, State};
 use crate::fades::{Fades, faded};
 use crate::i18n::{self, Strings};
-use crate::viewer::{Go, Msg, Stage as Level, region, zoom};
+use crate::viewer::{Go, Msg, Stage as Level, Wrap, region, zoom};
 
 /// The title pill's widest name (the design's 420 px room).
 const TITLE_ROOM: f32 = 420.0;
 /// The zoom menu's width and the minimap's.
 const MENU_W: f32 = 200.0;
 const MINIMAP_W: f32 = 168.0;
+/// The wrap note's distance from the window's bottom (above the toolbar).
+const NOTE_LIFT: f32 = 96.0;
 /// The error card's width (design `viewer/error`).
 const CARD_W: f32 = 420.0;
 
@@ -165,6 +167,24 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     }
     if settings.info {
         layers.push(panel_at_end(state, s));
+    }
+    // "Back to the first photo": a step wrapped round the folder (AC-UXF-4)
+    if let Some((_, wrap)) = vw.note {
+        let words = match wrap {
+            Wrap::First => s.v_wrap_first,
+            Wrap::Last => s.v_wrap_last,
+        };
+        layers.push(
+            container(chrome::text_bar(
+                text::own(Role::ROW_TITLE, words).color(c().text),
+            ))
+            .width(Fill)
+            .height(Fill)
+            .center_x(Fill)
+            .align_bottom(Fill)
+            .padding(Padding::ZERO.bottom(NOTE_LIFT))
+            .into(),
+        );
     }
     if let Some(menu) = super::context::layer(state, lucidra_kit::context_menu::Face::Glass, s) {
         layers.push(menu);
@@ -338,6 +358,14 @@ fn zoom_menu<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
                 near(2.0),
                 vm(Msg::Zoom(zoom::Mode::Scale(2.0))),
             ),
+            option_list::floating_item(
+                s.v_lock_zoom,
+                state.settings.viewer.lock_zoom,
+                None,
+                false,
+                false,
+                vm(Msg::LockZoom),
+            ),
         ],
     )
 }
@@ -432,7 +460,8 @@ fn sides<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         false => ("←", "→"),
         true => ("→", "←"),
     };
-    let to = |go: Go| vw.target(go).map(|_| vm(Msg::Go(go)));
+    let wrap = state.settings.viewer.loop_ends;
+    let to = |go: Go| vw.target(go, wrap).map(|_| vm(Msg::Go(go)));
     // (each button its own hover region: the full-width row itself must not count as chrome)
     let held = |button: Element<'a, Message>| -> Element<'a, Message> {
         mouse_area(button)

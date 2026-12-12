@@ -1154,6 +1154,36 @@ impl Library {
         }
     }
 
+    /// Where grid `which` scrolls to bring the photo at `path` into view after the Viewer
+    /// closed (AC-UXF-4): `None` when it is on screen already, is not in the grid, or the grid
+    /// was never laid out; else the offset that centres its row.
+    // ponytail: a linear scan of the grid's items by file name (one user action, 100k names in
+    // a few ms); an id -> position map when the Viewer carries ids instead of paths.
+    pub fn reveal(&self, which: Which, path: &std::path::Path) -> Option<f32> {
+        let cat = self.catalog.as_ref()?;
+        let name = path.file_name()?;
+        let at = self.items_of(which).iter().position(|&i| {
+            *cat.items[i as usize].name == *name && cat.path(i).as_deref() == Some(path)
+        })?;
+        let grid = self
+            .layouts
+            .borrow()
+            .iter()
+            .find(|c| c.key.0 == which)
+            .map(|c| c.grid.clone())?;
+        let row = grid.rows.iter().find(|r| match r.kind {
+            crate::grid::Kind::Tiles { items } => {
+                (items.0 as usize..items.1 as usize).contains(&at)
+            }
+            crate::grid::Kind::Header(_) => false,
+        })?;
+        let (y, h, _) = self.scroll.get(&which).copied().unwrap_or((0.0, 0.0, 0.0));
+        if h <= 0.0 || (row.y >= y && row.y + row.h <= y + h) {
+            return None;
+        }
+        Some((row.y + row.h / 2.0 - h / 2.0).max(0.0))
+    }
+
     /// A grid's year rail: (year, y) for the first section of each year, newest first.
     pub fn years(&self, which: Which, grid: &Grid) -> Vec<(i64, f32)> {
         let years = match which {
@@ -1399,6 +1429,30 @@ mod tests {
                 vec![PathBuf::from("/pics/Wadi Rum/Wadi Rum.jpg")],
                 0
             ))
+        );
+    }
+
+    #[test]
+    fn ac_uxf_4_the_grid_scrolls_to_the_photo_the_viewer_showed() {
+        let mut l = Library::default();
+        l.show(catalog(5000));
+        l.scroll.insert(Which::Timeline, (0.0, 900.0, 1200.0));
+        let grid = l.layout(Which::Timeline, 1200.0, GridLayout::Justified);
+        let cat = l.catalog.clone().unwrap();
+        let far = l.order[4000];
+        let y = l
+            .reveal(Which::Timeline, &cat.path(far).unwrap())
+            .expect("a photo far below is brought into view");
+        assert!(y > 0.0 && y < grid.height, "{y} of {}", grid.height);
+        // the photo's row is on screen at that offset
+        let shown = grid.items_in(y, y + 900.0);
+        assert!(shown.contains(&4000), "{shown:?}");
+        // already on screen: nothing to do; a path that is not in the grid: nothing either
+        let near = l.order[1];
+        assert_eq!(l.reveal(Which::Timeline, &cat.path(near).unwrap()), None);
+        assert_eq!(
+            l.reveal(Which::Timeline, std::path::Path::new("/no/such.jpg")),
+            None
         );
     }
 

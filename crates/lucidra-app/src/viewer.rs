@@ -9,6 +9,7 @@
 //! `image::allocate` (iced uploads it off the render thread) before it replaces the shown one.
 pub mod zoom;
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -45,6 +46,17 @@ pub mod region {
     pub const SIDES: u8 = 2;
     pub const MINIMAP: u8 = 3;
 }
+
+/// Which end a step wrapped to (the note `Viewer::note` shows).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wrap {
+    First,
+    Last,
+}
+
+/// How long the wrap note stays.
+// motion-lively: move to motion.rs
+pub const NOTE_FOR: Duration = Duration::from_millis(2000);
 
 /// The levels of an image, worst to best.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -199,6 +211,9 @@ pub enum Key {
     Info,
     Zen,
     Fullscreen,
+    /// Space / Shift+Space: the next / previous photo (never mirrored: not an arrow).
+    NextPhoto,
+    PreviousPhoto,
 }
 
 #[derive(Debug, Clone)]
@@ -227,6 +242,8 @@ pub enum Msg {
     Toggle(Point),
     /// A double-click on the photo: full screen (AC-UXF-3).
     DoubleClick,
+    /// The zoom menu's Lock zoom: the zoom stays across photos.
+    LockZoom,
     /// A click on a fitted photo: the controls hide on purpose (zen), or come back (AC-UXF-2).
     Click,
     Pan(Vector),
@@ -288,6 +305,9 @@ pub struct Viewer {
     /// a chrome control): set by the app before each update (AC-UXF-1).
     pub held: bool,
     pub menu: bool,
+    /// "Back to the first photo": a step wrapped round the folder (AC-UXF-4), and when.
+    // ponytail: appears and goes without a fade; motion-lively animates it.
+    pub note: Option<(Instant, Wrap)>,
     pub zen: bool,
     pub fullscreen: bool,
     window: Option<window::Id>,
@@ -319,6 +339,7 @@ impl Default for Viewer {
             panning: false,
             held: false,
             menu: false,
+            note: None,
             zen: false,
             fullscreen: false,
             window: None,
@@ -512,10 +533,11 @@ impl Viewer {
     }
 
     /// Back to the library: every job cancelled, every image let go (idle RAM, AC-VIEW-7).
-    pub fn close(&mut self) {
+    pub fn close(&mut self) -> Task<Msg> {
         self.snap();
         self.shown = false;
         self.menu = false;
+        self.note = None;
         self.zen = false;
         for (_, slot) in self.images.iter_mut() {
             slot.cancel();
@@ -524,6 +546,11 @@ impl Viewer {
         self.files.clear();
         self.index = 0;
         // the pool stays (threads asleep on a condvar cost nothing); its channel too
+        // (leaving the Viewer any way leaves full screen: the library is not a full-screen page)
+        match self.fullscreen {
+            true => self.set_fullscreen(false),
+            false => Task::none(),
+        }
     }
 
     pub fn update(
@@ -547,6 +574,7 @@ impl Viewer {
                 | Msg::Toggle(_)
                 | Msg::DoubleClick
                 | Msg::Click
+                | Msg::LockZoom
                 | Msg::Pan(_)
                 | Msg::Rotate(_)
                 | Msg::Flip
@@ -619,7 +647,7 @@ impl Viewer {
             }
             Msg::Done(done) => return self.done(done),
             Msg::Allocated(path, generation, level) => self.allocated(&path, generation, level),
-            Msg::Go(go) => return self.go(go),
+            Msg::Go(go) => return self.go(go, settings),
             Msg::Key(key) => return self.key(key, settings, rtl, fx),
             Msg::ZoomIn | Msg::ZoomOut => {
                 let up = matches!(msg, Msg::ZoomIn);
@@ -753,14 +781,25 @@ impl Viewer {
                 }
                 self.last_move = Instant::now();
             }
+            Msg::LockZoom => {
+                settings.lock_zoom = !settings.lock_zoom;
+                fx.save = true;
+                self.menu = false;
+            }
             Msg::Beat(now) => {
+                if self
+                    .note
+                    .is_some_and(|(at, _)| now.saturating_duration_since(at) >= NOTE_FOR)
+                {
+                    self.note = None;
+                }
                 if self.may_hide(self.held) && now.saturating_duration_since(self.last_move) >= IDLE
                 {
                     self.chrome = false;
                     self.over.clear();
                 }
             }
-            Msg::Library => self.close(),
+            Msg::Library => return self.close(),
             Msg::ShowInFolder => {
                 if let Some(path) = self.current().cloned() {
                     return Task::perform(
@@ -783,24 +822,24 @@ impl Viewer {
         Task::none()
     }
 
-    /// Esc (spec flow 1 step 10): the menu, then the info panel, then zen, then fullscreen. `None`
-    /// when there was nothing to close (the Viewer never closes on Esc).
-    pub fn escape(&mut self, settings: &mut settings::Viewer) -> Option<(Task<Msg>, Effects)> {
+    /// Esc (spec flow 1 step 10, AC-UXF-3): the menu, then the info panel, then zen, then full
+    /// screen, then the Viewer itself closes to the library.
+    pub fn escape(&mut self, settings: &mut settings::Viewer) -> (Task<Msg>, Effects) {
         if self.menu {
             self.menu = false;
         } else if settings.info {
             settings.info = false;
-            return Some((Task::none(), Effects { save: true }));
+            return (Task::none(), Effects { save: true });
         } else if self.zen {
             self.zen = false;
             self.chrome = true;
             self.last_move = Instant::now();
         } else if self.fullscreen {
-            return Some((self.set_fullscreen(false), Effects::default()));
+            return (self.set_fullscreen(false), Effects::default());
         } else {
-            return None;
+            return (self.close(), Effects::default());
         }
-        Some((Task::none(), Effects::default()))
+        (Task::none(), Effects::default())
     }
 
     fn set_fullscreen(&mut self, on: bool) -> Task<Msg> {
@@ -856,31 +895,43 @@ impl Viewer {
             Key::Info => Msg::Info,
             Key::Zen => Msg::Zen,
             Key::Fullscreen => Msg::Fullscreen,
+            Key::NextPhoto => Msg::Go(Go::Next),
+            Key::PreviousPhoto => Msg::Go(Go::Previous),
         };
         self.step(msg, settings, rtl, fx)
     }
 
-    /// The index `go` leads to (`None`: there is nothing that way; no wrap, AC-VIEW-2).
-    pub fn target(&self, go: Go) -> Option<usize> {
+    /// The index `go` leads to (`None`: there is nothing that way). With `wrap` (Settings ›
+    /// Viewer › Loop at folder ends) Next on the last photo leads to the first and Previous on
+    /// the first to the last (AC-UXF-4); without, AC-VIEW-2's no-wrap.
+    pub fn target(&self, go: Go, wrap: bool) -> Option<usize> {
         let last = self.files.len().checked_sub(1)?;
         let to = match go {
-            Go::Next => (self.index < last).then_some(self.index + 1)?,
-            Go::Previous => self.index.checked_sub(1)?,
+            Go::Next if self.index < last => self.index + 1,
+            Go::Next => wrap.then_some(0)?,
+            Go::Previous if self.index > 0 => self.index - 1,
+            Go::Previous => wrap.then_some(last)?,
             Go::First => 0,
             Go::Last => last,
         };
         (to != self.index).then_some(to)
     }
 
-    fn go(&mut self, go: Go) -> Task<Msg> {
-        let Some(to) = self.target(go) else {
+    fn go(&mut self, go: Go, settings: &settings::Viewer) -> Task<Msg> {
+        let Some(to) = self.target(go, settings.loop_ends) else {
             return Task::none();
         };
+        // a step past an end says where it came to (AC-UXF-4)
+        self.note = match (go, to.cmp(&self.index)) {
+            (Go::Next, Ordering::Less) => Some((Instant::now(), Wrap::First)),
+            (Go::Previous, Ordering::Greater) => Some((Instant::now(), Wrap::Last)),
+            _ => None,
+        };
         self.index = to;
-        // fit and fill are kept, a set zoom resets (flow 1 step 6)
-        let mode = match self.view.mode {
-            zoom::Mode::Scale(_) => zoom::Mode::Fit,
-            m => m,
+        // fit and fill are kept, a set zoom resets (flow 1 step 6) unless it is locked
+        let mode = match (self.view.mode, settings.lock_zoom) {
+            (zoom::Mode::Scale(_), false) => zoom::Mode::Fit,
+            (m, _) => m,
         };
         self.view.set(mode);
         self.snap(); // (next / previous is instant)
@@ -1356,6 +1407,9 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
             let k = match key.as_ref() {
                 K::Named(Named::ArrowLeft) if plain => Key::Left,
                 K::Named(Named::ArrowRight) if plain => Key::Right,
+                K::Named(Named::Space) if plain => Key::NextPhoto,
+                K::Named(Named::Space) if shift => Key::PreviousPhoto,
+                K::Named(Named::F11) if plain => Key::Fullscreen,
                 K::Named(Named::Home) if plain => Key::Home,
                 K::Named(Named::End) if plain => Key::End,
                 K::Character(c) if !modifiers.command() && !modifiers.alt() => match (c, shift) {
@@ -1567,7 +1621,7 @@ mod tests {
         assert!(!app.viewer.shown, "a drop of another type is ignored");
         let _ = app.open_paths(vec![PathBuf::from("/nowhere/notes.txt")], true, true);
         assert!(app.viewer.shown, "the command line shows its card");
-        app.viewer.close();
+        let _ = app.viewer.close();
         let _ = app.open_paths(
             vec![
                 PathBuf::from("/nowhere/song.mp3"),
@@ -1581,10 +1635,8 @@ mod tests {
             app.viewer.current(),
             Some(&PathBuf::from("/nowhere/صورة.JPG"))
         );
-        // Alt+← (back) returns to the library; Esc never does
+        // Alt+← (back) and, last of its peel (AC-UXF-3), Esc return to the library
         let _ = app.update(Message::Escape);
-        assert!(app.viewer.shown);
-        let _ = app.update(Message::Back);
         assert!(!app.viewer.shown);
     }
 
@@ -1596,12 +1648,16 @@ mod tests {
         assert_eq!(v.index, 3);
         send(&mut v, Msg::Key(Key::End), false);
         assert_eq!(v.index, 4);
-        assert_eq!(v.target(Go::Next), None, "the last: no wrap");
-        send(&mut v, Msg::Key(Key::Right), false);
+        assert_eq!(v.target(Go::Next, false), None, "the last: no wrap");
+        let mut s = settings::Viewer {
+            loop_ends: false,
+            ..Default::default()
+        };
+        let _ = v.update(Msg::Key(Key::Right), &mut s, false);
         assert_eq!(v.index, 4);
         send(&mut v, Msg::Key(Key::Home), false);
         assert_eq!(v.index, 0);
-        assert_eq!(v.target(Go::Previous), None);
+        assert_eq!(v.target(Go::Previous, false), None);
         // RTL: → is previous, ← is next (as seen)
         send(&mut v, Msg::Key(Key::Left), true);
         assert_eq!(v.index, 1);
@@ -1609,8 +1665,58 @@ mod tests {
         assert_eq!(v.index, 0);
         // a single file: nowhere to go
         let one = shown(1, 0);
-        assert_eq!(one.target(Go::Next), None);
-        assert_eq!(one.target(Go::Last), None);
+        assert_eq!(one.target(Go::Next, true), None);
+        assert_eq!(one.target(Go::Last, true), None);
+    }
+
+    #[test]
+    fn ac_uxf_4_the_ends_wrap_with_a_note_unless_looping_is_off() {
+        let _one = serial();
+        let mut v = shown(3, 2);
+        let mut on = settings::Viewer::default();
+        assert!(on.loop_ends, "on by default");
+        let _ = v.update(Msg::Go(Go::Next), &mut on, false);
+        assert_eq!(v.index, 0, "the last wraps to the first");
+        assert!(matches!(v.note, Some((_, Wrap::First))), "and says so");
+        let _ = v.update(Msg::Go(Go::Next), &mut on, false);
+        assert_eq!(v.index, 1);
+        assert!(v.note.is_none(), "a plain step clears the note");
+        let _ = v.update(Msg::Go(Go::Previous), &mut on, false);
+        let _ = v.update(Msg::Go(Go::Previous), &mut on, false);
+        assert_eq!(v.index, 2, "the first wraps back to the last");
+        assert!(matches!(v.note, Some((_, Wrap::Last))));
+        // the note goes by itself
+        let at = v.note.unwrap().0;
+        let _ = v.update(Msg::Beat(at + NOTE_FOR), &mut on, false);
+        assert!(v.note.is_none());
+        // off: the ends stop (AC-VIEW-2)
+        let mut off = settings::Viewer {
+            loop_ends: false,
+            ..Default::default()
+        };
+        let _ = v.update(Msg::Go(Go::Next), &mut off, false);
+        assert_eq!(v.index, 2);
+        assert!(v.note.is_none());
+    }
+
+    #[test]
+    fn ac_uxf_4_the_zoom_resets_on_a_step_unless_it_is_locked() {
+        let _one = serial();
+        let mut v = shown(3, 0);
+        let mut s = settings::Viewer::default();
+        send(&mut v, Msg::Key(Key::Actual), false);
+        let _ = v.update(Msg::Go(Go::Next), &mut s, false);
+        assert_eq!(v.view.mode, zoom::Mode::Fit, "reset to Fit");
+        let fx = v.update(Msg::LockZoom, &mut s, false).1;
+        assert!(
+            s.lock_zoom && fx.save,
+            "the menu item flips and saves the setting"
+        );
+        // (a fresh viewer: the stepped-to photo has no decode here, so no zoom can be set on it)
+        let mut v = shown(3, 0);
+        send(&mut v, Msg::Key(Key::Actual), false);
+        let _ = v.update(Msg::Go(Go::Next), &mut s, false);
+        assert_eq!(v.view.mode, zoom::Mode::Scale(1.0), "locked: kept");
     }
 
     #[test]
@@ -1636,10 +1742,8 @@ mod tests {
         // the menu opens only when there is a zoom to choose
         send(&mut v, Msg::Menu, false);
         let mut s = settings::Viewer::default();
-        assert!(
-            v.escape(&mut s).is_some() && !v.menu,
-            "Esc closes the menu first"
-        );
+        let _ = v.escape(&mut s);
+        assert!(!v.menu && v.shown, "Esc closes the menu first");
     }
 
     /// A Viewer on the GPU path with motion on (a glide runs), the 4000 x 3000 photo at 100 %.
@@ -2068,15 +2172,54 @@ mod tests {
         assert!(v.zen);
         let _ = v.update(Msg::Moved(Point::new(600.0, 790.0)), &mut s, false);
         assert!(!v.zen && v.chrome);
-        // Esc: the panel, then zen, then fullscreen, then nothing (never closes the Viewer)
+        // Esc (AC-UXF-3): the menu, the panel, then zen, then fullscreen, then the Viewer closes
         s.info = true;
         v.zen = true;
         v.fullscreen = true;
-        assert!(v.escape(&mut s).is_some() && !s.info);
-        assert!(v.escape(&mut s).is_some() && !v.zen);
-        assert!(v.escape(&mut s).is_some() && !v.fullscreen);
-        assert!(v.escape(&mut s).is_none());
-        assert!(v.shown);
+        v.menu = true;
+        let _ = v.escape(&mut s);
+        assert!(!v.menu && s.info);
+        let _ = v.escape(&mut s);
+        assert!(!s.info && v.zen);
+        let _ = v.escape(&mut s);
+        assert!(!v.zen && v.fullscreen);
+        let _ = v.escape(&mut s);
+        assert!(!v.fullscreen && v.shown);
+        let _ = v.escape(&mut s);
+        assert!(!v.shown, "the last Esc returns to the library");
+    }
+
+    /// AC-UXF-3: leaving the Viewer any way leaves full screen; Space / Shift+Space / F11.
+    #[test]
+    fn ac_uxf_3_leaving_ends_fullscreen_and_the_new_keys() {
+        use iced::keyboard::{self, Key as K, key::Named};
+        let _one = serial();
+        let mut v = shown(3, 1);
+        v.fullscreen = true;
+        let _ = v.close();
+        assert!(!v.fullscreen && !v.shown);
+        let mut v = shown(3, 1);
+        v.fullscreen = true;
+        let mut s = settings::Viewer::default();
+        let _ = v.update(Msg::Library, &mut s, false);
+        assert!(!v.fullscreen, "the Back button too");
+        let none = keyboard::Modifiers::empty();
+        let space = || K::Named(Named::Space);
+        assert_eq!(key_msg(space(), none).as_deref(), Some("Key(NextPhoto)"));
+        assert_eq!(
+            key_msg(space(), keyboard::Modifiers::SHIFT).as_deref(),
+            Some("Key(PreviousPhoto)")
+        );
+        assert_eq!(
+            key_msg(K::Named(Named::F11), none).as_deref(),
+            Some("Key(Fullscreen)")
+        );
+        // Space steps on in RTL too (it is not an arrow)
+        let mut v = shown(3, 1);
+        let _ = v.update(Msg::Key(Key::NextPhoto), &mut s, true);
+        assert_eq!(v.index, 2);
+        let _ = v.update(Msg::Key(Key::PreviousPhoto), &mut s, true);
+        assert_eq!(v.index, 1);
     }
 
     #[test]
