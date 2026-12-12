@@ -41,6 +41,24 @@ use crate::route::{Route, Soon};
 /// The search field at its widest: 480 (polish 2026-12-07, proposal §3.3; was 560).
 pub const SEARCH_W: f32 = 480.0;
 
+/// A viewer or player coming up grows in from 0.94 with a fade (`HERO`, AC-ML-5); at rest it is
+/// `build()` as it is.
+fn hero<'a>(
+    state: &'a State,
+    build: impl FnOnce() -> Element<'a, Message>,
+) -> Element<'a, Message> {
+    let alpha = crate::fades::Fades::alpha(&state.fades.hero, true);
+    let centre = Point::new(
+        state.window_size.width / 2.0,
+        state.window_size.height / 2.0,
+    );
+    let shift = state
+        .fades
+        .hero
+        .shift(lucidra_kit::motion::HERO_ENTER, centre);
+    crate::fades::layer(alpha, shift, build).unwrap_or_else(|| Space::new().into())
+}
+
 /// The whole window.
 pub fn view(state: &State) -> Element<'_, Message> {
     state.apply();
@@ -48,10 +66,10 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let s = i18n::s();
     // an open image covers the library (the Viewer is its own full-window page)
     let base = match (state.video.covers(), state.viewer.shown) {
-        (true, _) => video::view(state, s),
-        (false, true) => viewer::view(state, s),
+        (true, _) => hero(state, || video::view(state, s)),
+        (false, true) => hero(state, || viewer::view(state, s)),
         // the song's expanded view takes the whole window like the Viewer (AC-FP-7)
-        (false, false) if state.song_expanded() => song::view(state, s),
+        (false, false) if state.song_expanded() => hero(state, || song::view(state, s)),
         (false, false) => pane(
             column![top_bar(state, s), body(state, s)]
                 .width(Fill)
