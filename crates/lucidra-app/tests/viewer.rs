@@ -133,6 +133,7 @@ fn m4() -> Meta {
     Meta {
         taken: Some("2025-06-14 18:42".into()),
         camera: Some("Google Pixel 8 Pro".into()),
+        lens: None,
         f_number: Some(1.7),
         exposure: Some(1.0 / 120.0),
         iso: Some(64),
@@ -256,6 +257,29 @@ fn ac_view_7_zen() {
 fn ac_view_8_info() {
     check("info", &ALL, |s, dir| {
         m1_shown(s, dir);
+        s.settings.viewer.info = true;
+    });
+}
+
+/// AC-RAW-1, AC-RAW-6: a camera RAW photo (`DSC_0192.NEF`) in the Viewer with its info panel
+/// showing camera, lens, exposure, ISO, focal length, and date (Daylight + Sapphire, LTR + RTL).
+#[test]
+fn ac_raw_1_viewer_raw() {
+    check("raw", &ALL, |s, _| {
+        let (files, index) = folder_of(128, 2, "DSC_0192.NEF");
+        let meta = Meta {
+            taken: Some("2026-12-12 10:15".into()),
+            camera: Some("Nikon Z8".into()),
+            lens: Some("NIKKOR Z 50mm f/1.8 S".into()),
+            f_number: Some(2.8),
+            exposure: Some(1.0 / 500.0),
+            iso: Some(400),
+            focal_mm: Some(50.0),
+            gps: Some((31.9539, 35.9106)),
+        };
+        let mut h = header(6000, 4000, Format::Raw);
+        h.file_bytes = 28_400_000;
+        s.viewer.show_decoded(files, index, h, m1(), Some(meta));
         s.settings.viewer.info = true;
     });
 }
