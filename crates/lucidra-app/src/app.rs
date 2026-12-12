@@ -956,6 +956,8 @@ impl State {
     /// dialog or menu open over the page closes first (what opened must be seen).
     pub fn forwarded(&mut self, items: Vec<lucidra_platform::instance::Item>) -> Task<Message> {
         let mut tasks = Vec::new();
+        // ponytail: no Wayland activation token is forwarded (ADR 0015), so the compositor may
+        // only flag the window instead of raising it; send `XDG_ACTIVATION_TOKEN` along.
         if let Some(id) = self.window {
             tasks.push(window::minimize(id, false));
             tasks.push(window::gain_focus(id));

@@ -12,10 +12,19 @@
 //!     first under that name is never served on).
 //! - The message: `LUCIDRA1`, a count, then per path a folder flag and its bytes (Unix: the OS's
 //!   bytes; Windows: UTF-16), so names with spaces, Arabic or non-UTF-8 bytes go across whole.
-//!   Bounded: at most [`MAX_PATHS`] paths of [`MAX_PATH_BYTES`] each. The running instance
-//!   answers `OK` from its listener thread (never the UI thread), so a busy window does not hold
+//!   Bounded: at most [`MAX_PATHS`] paths of [`MAX_PATH_BYTES`] each and [`MAX_MESSAGE_BYTES`] in
+//!   all, absolute, one [`SERVE_DEADLINE`] for the whole exchange. The running instance
+//!   answers `OK` (and opens the paths once the sender's one-byte [`COMMIT`] follows: a launch
+//!   that gave up never sends it, so its paths open once, in its own window) from its listener
+//!   threads (never the UI thread), so a busy window does not hold
 //!   the second process; it waits at most the caller's timeout, then starts on its own (the
 //!   library's lock then says the catalog is in use, ADR 0013).
+//!
+//! ponytail: macOS Finder's "open documents" Apple event goes to the running app, not through
+//! this channel (winit under iced 0.14 does not hand it over), so those opens are dropped; handle
+//! `application:openURLs:` once winit exposes it. Wayland: no `XDG_ACTIVATION_TOKEN` is
+//! forwarded, so the compositor may only flag the window; send the token in the message
+//! (`LUCIDRA2`) if raising fails in practice.
 //!
 //! The key (`Endpoint::for_data_dir`) is a hash of the library's data folder: a test or perf run
 //! with its own `LUCIDRA_DATA_DIR` never talks to the user's Lucidra.
@@ -74,6 +83,14 @@ impl Endpoint {
     // ponytail: a socket path over ~100 bytes (a very long home) turns single instance off; fall
     // back to a short per-user folder under /tmp (made 0700, its owner checked) if that is seen.
     pub fn new(dir: &Path, data: &Path) -> io::Result<Endpoint> {
+        // the library, not its spelling: `lib`, `lib/`, `./lib` and a link to it share one key
+        // (break B5)
+        let data = std::fs::canonicalize(data)
+            .or_else(|_| std::path::absolute(data))
+            .unwrap_or_else(|_| data.to_path_buf());
+        // ponytail: the folder still depends on the environment (`XDG_RUNTIME_DIR` set or not,
+        // `su -`, cron), so two launches of one library from different environments are two
+        // instances (the library lock then says "in use"); key the lock by the data folder if seen.
         let key = format!("lucidra-{:016x}", fnv(data.as_os_str().as_encoded_bytes()));
         #[cfg(unix)]
         {
@@ -1147,6 +1164,29 @@ mod tests {
         let long = dir(&"x".repeat(120));
         let why = Endpoint::new(&long, Path::new("/data/long")).unwrap_err();
         assert!(why.to_string().contains("too long"), "{why}");
+    }
+
+    #[test]
+    fn breaker_b5_one_library_is_one_key_however_its_path_is_spelled() {
+        let d = dir("key");
+        let lib = d.join("lib");
+        std::fs::create_dir_all(&lib).unwrap();
+        std::fs::create_dir_all(d.join("other")).unwrap();
+        let key = |p: &Path| Endpoint::new(&d, p).unwrap().lock;
+        let plain = key(&lib);
+        assert_eq!(plain, key(&d.join("lib").join("")), "a trailing separator");
+        assert_eq!(
+            plain,
+            key(&d.join("other").join("..").join("lib")),
+            "a dot-dot"
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&lib, d.join("link")).unwrap();
+            assert_eq!(plain, key(&d.join("link")), "a link");
+        }
+        assert_ne!(plain, key(&d.join("lib2")));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[cfg(unix)]
