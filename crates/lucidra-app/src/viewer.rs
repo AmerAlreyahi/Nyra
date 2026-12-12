@@ -481,8 +481,10 @@ impl Viewer {
         self.shown = true;
         self.zen = false;
         self.menu = false;
-        // (a region the pointer was on when the last Viewer closed never said it left)
+        // (a region the pointer was on when the last Viewer closed never said it left; nor a
+        // pan's button-up)
         self.over.clear();
+        self.panning = false;
         // (a stop focused on the last page is not on this one)
         lucidra_kit::focus::release();
         self.chrome = true;
@@ -542,6 +544,7 @@ impl Viewer {
         self.shown = false;
         self.menu = false;
         self.over.clear();
+        self.panning = false;
         self.note = None;
         self.zen = false;
         for (_, slot) in self.images.iter_mut() {
@@ -2129,6 +2132,19 @@ mod tests {
         assert!(!v.menu && v.chrome && !v.zen, "only the menu closed");
         let _ = v.update(Msg::Click, &mut s, false);
         assert!(v.zen && !v.chrome, "the next click hides");
+    }
+
+    /// AC-UXF-1 (break B1): a pan the Viewer closed in the middle of does not pin the next open.
+    #[test]
+    fn ac_uxf_1_a_pan_cut_short_by_closing_does_not_pin_the_next_open() {
+        let _one = serial();
+        let (mut v, mut s) = live(3);
+        let _ = v.update(Msg::Pan(Vector::new(1.0, 1.0)), &mut s, false);
+        assert!(!v.may_hide(false));
+        let _ = v.close();
+        let _ = v.open_folder(std::path::PathBuf::from("."), Size::new(800.0, 600.0));
+        v.files = vec!["a.jpg".into()];
+        assert!(v.may_hide(false), "no pan is going on the new open");
     }
 
     /// AC-UXF-1 (review): Back clicked from the top bar closes the Viewer with the pointer still
