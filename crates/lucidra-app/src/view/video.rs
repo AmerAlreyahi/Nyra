@@ -23,7 +23,7 @@ use super::surface::Surface;
 use crate::app::{Message, State};
 use crate::fades::{Fades, faded};
 use crate::i18n::{self, Strings};
-use crate::video::{Failure, Menu, Msg, SPEEDS, Video};
+use crate::video::{Failure, Menu, Msg, SPEEDS, Video, region};
 
 /// Controls card: width = window − 2 × 24, at most 1200; 16 above the bottom edge.
 const CARD_MAX: f32 = 1200.0;
@@ -178,8 +178,8 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     });
     mouse_area(bar)
         .on_press(Message::Chrome(Chrome::Caption(Caption::Drag)))
-        .on_enter(vm(Msg::Over(true)))
-        .on_exit(vm(Msg::Over(false)))
+        .on_enter(vm(Msg::Over(region::TOP, true)))
+        .on_exit(vm(Msg::Over(region::TOP, false)))
         .into()
 }
 
@@ -343,7 +343,7 @@ fn scrubber<'a>(v: &Video) -> Scrubber<'a, Message> {
         _ => 0.0,
     };
     let mut sc = Scrubber::new(d, v.position as f32)
-        .handle(v.over || v.scrubbing)
+        .handle(v.over.any() || v.scrubbing)
         .dragging(v.scrubbing)
         // the preview clears the card: the rail's distance to the card's top edge + the gap
         .lift(PAD[0] + 14.0 + lucidra_kit::tokens::player::PREVIEW_GAP)
@@ -400,8 +400,8 @@ fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, 
         )
     });
     mouse_area(card)
-        .on_enter(vm(Msg::Over(true)))
-        .on_exit(vm(Msg::Over(false)))
+        .on_enter(vm(Msg::Over(region::CARD, true)))
+        .on_exit(vm(Msg::Over(region::CARD, false)))
         .into()
 }
 
@@ -579,8 +579,8 @@ fn menu_layer<'a>(
         )
     });
     let list: Element<'a, Message> = mouse_area(list)
-        .on_enter(vm(Msg::Over(true)))
-        .on_exit(vm(Msg::Over(false)))
+        .on_enter(vm(Msg::Over(region::MENU, true)))
+        .on_exit(vm(Msg::Over(region::MENU, false)))
         .into();
     let side = geometry(state).1 + PAD[1] + from_end;
     let pad = dir::pad(Padding {
@@ -668,8 +668,8 @@ fn resume<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         )
     });
     mouse_area(card)
-        .on_enter(vm(Msg::Over(true)))
-        .on_exit(vm(Msg::Over(false)))
+        .on_enter(vm(Msg::Over(region::RESUME, true)))
+        .on_exit(vm(Msg::Over(region::RESUME, false)))
         .into()
 }
 

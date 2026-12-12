@@ -22,7 +22,7 @@ use lucidra_kit::{chrome, dir, glass, slider, text};
 
 use super::player::{failure, on, repeat, shown};
 use crate::app::{Message, State};
-use crate::current::Msg as Cm;
+use crate::current::{Msg as Cm, region};
 use crate::i18n::Strings;
 use crate::player::{Msg, Track};
 
@@ -206,8 +206,8 @@ fn top<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     };
     mouse_area(ft::top_bar(start, end))
         .on_press(Message::Chrome(Chrome::Caption(Caption::Drag))) // mouse only: moves the window
-        .on_enter(cm(Cm::Over(true)))
-        .on_exit(cm(Cm::Over(false)))
+        .on_enter(cm(Cm::Over(region::TOP, true)))
+        .on_exit(cm(Cm::Over(region::TOP, false)))
         .into()
 }
 
@@ -330,7 +330,7 @@ fn controls<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             .width(Fill),
     );
     let card = mouse_area(card)
-        .on_enter(cm(Cm::Over(true)))
-        .on_exit(cm(Cm::Over(false)));
+        .on_enter(cm(Cm::Over(region::CONTROLS, true)))
+        .on_exit(cm(Cm::Over(region::CONTROLS, false)));
     super::video::bottom_of(state, card.into())
 }

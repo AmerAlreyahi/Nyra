@@ -614,6 +614,8 @@ impl State {
         };
         // a dialog over the Player keeps its chrome (AC-VIDEO-3)
         self.video.set_dialog(self.modal != Modal::None);
+        // a context menu or keyboard focus on a control keeps it too (AC-UXF-1)
+        self.video.held = self.ctx.is_some() || lucidra_kit::focus::keyboard();
         // the open Up next panel keeps the film's chrome (AC-FP-8)
         self.video.panel = self.settings.player.panel;
         // the Viewer opened over the song stage: the newest wins, the stage collapses (the
@@ -791,7 +793,14 @@ impl State {
                 self.current.beat(at, may_hide);
             }
             current::Msg::Moved(at) => self.current.moved(at, now),
-            current::Msg::Over(over) => self.current.over = over,
+            current::Msg::Over(region, over) => {
+                self.current.over.set(region, over);
+                self.current.touch(now);
+            }
+            current::Msg::Held(down) => {
+                self.current.pressed = down;
+                self.current.touch(now);
+            }
             current::Msg::Frame(at) => self.current.frame(at),
         }
         Task::none()
@@ -801,9 +810,12 @@ impl State {
     fn song_may_hide(&self) -> bool {
         self.song_expanded()
             && self.current.may_hide(
-                self.settings.player.panel,
-                self.modal != Modal::None,
-                self.player.failure.is_some(),
+                self.settings.player.panel
+                    || self.modal != Modal::None
+                    || self.player.failure.is_some()
+                    || self.ctx.is_some()
+                    || lucidra_kit::focus::keyboard(),
+                self.player.playing(),
             )
     }
 
@@ -1520,6 +1532,8 @@ impl State {
             Message::FocusedBefore(id) => self.focus_before = Some(id),
             Message::Player(msg) => return self.player_msg(msg),
             Message::PlayerKey(key) => {
+                // (a key on the song stage restarts its chrome's idle clock)
+                self.current.touch(Instant::now());
                 // (the Viewer's and the expanded Player's keys take ← → Space while they are
                 // shown; after × nothing is current and the keys do nothing, AC-FP-10)
                 if self.modal != Modal::None || self.viewer.shown || self.video.covers() {
@@ -2116,6 +2130,9 @@ impl State {
                 lucidra_kit::motion::beats().map(|t| Message::Current(current::Msg::Beat(t))),
             );
         }
+        if self.song_expanded() {
+            subs.push(event::listen_with(song_event));
+        }
         if self.video.covers() {
             subs.push(event::listen_with(video::on_event).map(Message::Video));
             if self.video.needs_beat() {
@@ -2329,7 +2346,19 @@ fn only_command(m: keyboard::Modifiers) -> bool {
     m == keyboard::Modifiers::COMMAND
 }
 
-/// The shell's keys and window events (a plain `fn`: `listen_with` keys its subscription by it).
+/// The song stage's mouse buttons (a scrub or slider drag keeps its chrome up, AC-UXF-1).
+pub fn song_event(event: Event, _: event::Status, _: window::Id) -> Option<Message> {
+    match event {
+        Event::Mouse(mouse::Event::ButtonPressed(_)) => {
+            Some(Message::Current(current::Msg::Held(true)))
+        }
+        Event::Mouse(mouse::Event::ButtonReleased(_) | mouse::Event::CursorLeft) => {
+            Some(Message::Current(current::Msg::Held(false)))
+        }
+        _ => None,
+    }
+}
+
 /// While the floating player is dragged: the button's release (anywhere: iced reports it to the
 /// window even outside the content card) or the pointer leaving the window drops it.
 pub fn drag_event(event: Event, _: event::Status, _: window::Id) -> Option<Message> {
@@ -2341,6 +2370,7 @@ pub fn drag_event(event: Event, _: event::Status, _: window::Id) -> Option<Messa
     }
 }
 
+/// The shell's keys and window events (a plain `fn`: `listen_with` keys its subscription by it).
 fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Message> {
     let free = status == event::Status::Ignored;
     match event {
