@@ -70,6 +70,8 @@ pub fn view(state: &State) -> Element<'_, Message> {
             .fades
             .dialog_look(state.modal, centre)
             .unwrap_or((Modal::None, 1.0, Shift::NONE));
+    // (closed already, only fading out: it takes no click, key or focus)
+    let ghost = state.modal == Modal::None && modal_now != Modal::None;
     let base = match (modal_now, state.modal) {
         // (leaving: the page under it is live again)
         (Modal::None, _) | (_, Modal::None) => focus::scope(base),
@@ -84,12 +86,13 @@ pub fn view(state: &State) -> Element<'_, Message> {
                 Message::CloseModal,
                 alpha,
                 shift,
+                ghost,
             ),
             caption_layer(state, s)
         ]
         .into(),
         Modal::Shortcuts if state.video.covers() => stack![
-            video::shortcuts(base, s, (alpha, shift)),
+            video::shortcuts(base, s, (alpha, shift), ghost),
             caption_layer(state, s)
         ]
         .into(),
@@ -100,6 +103,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
                 Message::CloseModal,
                 alpha,
                 shift,
+                ghost,
             ),
             caption_layer(state, s)
         ]
@@ -114,6 +118,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
                         Message::CloseModal,
                         1.0,
                         Shift::NONE,
+                        false,
                     ),
                     None => base,
                 },
@@ -121,6 +126,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
                 Message::CloseModal,
                 alpha,
                 shift,
+                ghost,
             ),
             caption_layer(state, s)
         ]

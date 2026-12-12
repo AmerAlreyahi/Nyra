@@ -752,6 +752,7 @@ pub fn shortcuts<'a>(
     base: Element<'a, Message>,
     s: &'static Strings,
     (alpha, shift): (f32, lucidra_kit::fade::Shift),
+    inert: bool,
 ) -> Element<'a, Message> {
     media::chrome_dark(move || {
         let card = move || {
@@ -788,7 +789,7 @@ pub fn shortcuts<'a>(
             .width(Fill);
             modal::card(container(body).padding([18, 22]), SHEET_W)
         };
-        modal::over_fading(base, card, Message::CloseModal, alpha, shift)
+        modal::over_fading(base, card, Message::CloseModal, alpha, shift, inert)
     })
 }
 

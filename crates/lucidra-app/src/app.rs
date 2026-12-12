@@ -1155,6 +1155,10 @@ impl State {
                     }
                 }
             }
+            // (only while its own confirm is open: a second click on the closing dialog, or a
+            // late message, removes nothing twice)
+            Message::RemoveFolderConfirmed(id) if !matches!(self.modal, Modal::RemoveFolder(open, _) if open == id) =>
+                {}
             Message::RemoveFolderConfirmed(id) => {
                 let task = self.close_modal();
                 return Task::batch([task, self.library_msg(library::Msg::Remove(id))]);
@@ -2403,6 +2407,32 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Review (motion-rest, High): "Remove" confirmed once removes the folder once; the same
+    /// message again (a second click on the dialog's fading copy) or one for another folder does
+    /// nothing.
+    #[test]
+    fn review_remove_folder_is_confirmed_once() {
+        let mut s = State::new(settings::Settings::default());
+        let _ = s.update(Message::RemoveFolderConfirmed(1));
+        assert_eq!(s.library.sent_count(), 0, "no dialog open: nothing removed");
+        s.modal = Modal::RemoveFolder(1, None);
+        let _ = s.update(Message::RemoveFolderConfirmed(2));
+        assert_eq!(
+            s.library.sent_count(),
+            0,
+            "another folder's confirm: nothing"
+        );
+        let _ = s.update(Message::RemoveFolderConfirmed(1));
+        assert_eq!(s.library.sent_count(), 1);
+        assert_eq!(s.modal, Modal::None);
+        let _ = s.update(Message::RemoveFolderConfirmed(1));
+        assert_eq!(
+            s.library.sent_count(),
+            1,
+            "the second click removes nothing"
+        );
+    }
 
     fn key(k: Key, modifiers: keyboard::Modifiers) -> Event {
         Event::Keyboard(keyboard::Event::KeyPressed {

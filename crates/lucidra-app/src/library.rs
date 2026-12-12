@@ -637,6 +637,12 @@ impl Library {
             .is_some_and(|r| self.states.get(&r.id) == Some(&RootState::Offline))
     }
 
+    /// How many commands were sent (the app's unit tests).
+    #[cfg(test)]
+    pub(crate) fn sent_count(&self) -> usize {
+        self.sent.borrow().len()
+    }
+
     pub fn send(&self, cmd: Cmd) {
         #[cfg(test)]
         self.sent.borrow_mut().push(cmd.clone());

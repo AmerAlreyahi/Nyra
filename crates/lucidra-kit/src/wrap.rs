@@ -58,6 +58,12 @@ pub trait Hook<Message> {
         (content.as_widget()).draw(tree, renderer, theme, style, layout, cursor, viewport);
     }
 
+    /// The content takes part in widget operations (keyboard focus walks); `false`: hidden from
+    /// them (a copy that only fades out).
+    fn operates(&self) -> bool {
+        true
+    }
+
     /// The pointer's look over the content (the content's own by default).
     fn mouse_interaction(
         &self,
@@ -150,7 +156,9 @@ impl<Message, H: Hook<Message>> Widget<Message, T, R> for Wrap<'_, Message, H> {
         renderer: &R,
         operation: &mut dyn Operation,
     ) {
-        (self.content.as_widget_mut()).operate(tree, layout, renderer, operation);
+        if self.hook.operates() {
+            (self.content.as_widget_mut()).operate(tree, layout, renderer, operation);
+        }
     }
     fn update(
         &mut self,
