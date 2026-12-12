@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The Music page until the music library exists: **Recently played** (owner 2026-12-12), the
-//! songs last played, newest first, each with its cover, title, artist and when it played; a
-//! click plays it again. Nothing played yet: an empty state. Pure: no IO, no clock (the day is
-//! the library's `today`).
+//! The Music page: **All songs** from the library (docs/specs/media-folders.md; title, artist,
+//! album and length from the catalog, a click plays from that song) and **Recently played**
+//! (owner 2026-12-12: the songs last played, newest first, each with its cover, title, artist and
+//! when it played; a click plays it again), switched at the head's end like the
+//! `LibraryMusic.dc.html` board's tabs. No songs in the library: Recently played alone, or, with
+//! nothing played either, an empty state that offers the Music folder. Pure: no IO, no clock
+//! (the day is the library's `today`).
 //!
-//! No design board draws this page: it is the content card's page head, a section heading and
-//! the queue's row look (52 px rows, 40 px art), kept minimal (see docs/specs/music-recent.md).
-use iced::widget::{Space, button, column, container};
-use iced::{Border, Center, Element, Fill, Padding};
+//! The rows are the queue's look (52 px rows, 40 px art), kept minimal (docs/specs/music-recent.md,
+//! docs/specs/media-folders.md list the differences from the board).
+use iced::widget::{Space, button, column, container, responsive};
+use iced::{Border, Center, Element, Fill, Padding, Size};
 use lucidra_kit::empty_state::{self, EmptyState};
 use lucidra_kit::icon::Icon;
 use lucidra_kit::now_playing;
@@ -17,19 +20,228 @@ use lucidra_kit::{dir, focus, text};
 
 use crate::app::{Message, State};
 use crate::i18n::Strings;
+use crate::library::{self, MusicTab};
 use crate::player::Msg;
 use crate::route::Route;
 
-use super::library::{PAD_X, head_pad, section_words};
+use super::library::{PAD_X, duration, head_pad, section_words};
 
 /// The room between two rows (the queue's).
 const ROW_GAP: f32 = now_playing::ROW_GAP;
 
-/// The Music page's content: the page head and Recently played (or the empty state).
+/// The album column's width in All songs.
+const ALBUM_W: f32 = 220.0;
+
+/// The Music page: All songs and Recently played (the switch), Recently played alone while the
+/// library has no song, the empty state when nothing was played either.
+pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let lib = &state.library;
+    let title = Route::Music.title(s);
+    let songs = lib.catalog.as_ref().map_or(0, |c| c.songs.len());
+    if songs == 0 {
+        if state.settings.player.recent.is_empty() {
+            if lib.loading() {
+                return super::library::waiting(title);
+            }
+            let empty = super::found::empty(
+                state,
+                s,
+                super::found::Offer {
+                    glyph: Icon::Music,
+                    headline: s.mu_empty_title,
+                    body: s.mu_empty_body,
+                    kind: Some(lucidra_core::folders::Standard::Music),
+                    other: Some((s.open_music, Message::Player(Msg::OpenFiles))),
+                    hint: None,
+                },
+            );
+            return super::library::page(title, None, empty);
+        }
+        return recent(state, s);
+    }
+    let tab = lib.music_tab;
+    let switch = lucidra_kit::segmented::inline(
+        &[
+            (MusicTab::Songs, s.mu_songs),
+            (MusicTab::Recent, s.recently_played),
+        ],
+        tab,
+        tab,
+        1.0,
+        |t| Message::Library(library::Msg::MusicTab(t)),
+    );
+    let body = match tab {
+        MusicTab::Songs => all_songs(state, s),
+        MusicTab::Recent => recent_body(state, s),
+    };
+    super::library::page(title, Some(switch), body)
+}
+
+/// All songs: a heading and the virtualised list (only the rows on screen and a screen around
+/// them are built; 10,000 songs cost what 40 do).
+fn all_songs<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    column![
+        heading(s.mu_all_songs),
+        responsive(move |size| song_rows(state, s, size))
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
+}
+
+/// A section heading (the Timeline's `PAGE_TITLE`).
+fn heading<'a>(label: &'a str) -> Element<'a, Message> {
+    container(text::text(Role::PAGE_TITLE, label))
+        .width(Fill)
+        .align_x(dir::start())
+        .padding(Padding {
+            top: 0.0,
+            right: PAD_X,
+            bottom: 12.0,
+            left: PAD_X,
+        })
+        .into()
+}
+
+/// The song list in an area `size` high.
+fn song_rows<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Message> {
+    let lib = &state.library;
+    let Some(cat) = lib.catalog.as_ref() else {
+        return Space::new().into();
+    };
+    let pitch = p::QUEUE_ROW + ROW_GAP;
+    let n = cat.songs.len();
+    let bottom = state.clearance().max(24.0);
+    let content = n as f32 * pitch + bottom;
+    let h = size.height.max(1.0);
+    let y = lib.songs_scroll.0.clamp(0.0, (content - h).max(0.0));
+    let first = (((y - h) / pitch).floor().max(0.0) as usize).min(n);
+    let last = (((y + 2.0 * h) / pitch).ceil().max(0.0) as usize).min(n);
+    let mut col = column![Space::new().height(first as f32 * pitch)]
+        .spacing(0)
+        .width(Fill);
+    for (k, song) in cat.songs[first..last].iter().enumerate() {
+        let at = first + k;
+        let Some(it) = cat.items.get(song.item as usize) else {
+            continue;
+        };
+        let name = it.name.to_string_lossy();
+        let title = song
+            .title
+            .as_deref()
+            .map_or_else(|| name.into_owned(), str::to_string);
+        let artist = song.artist.as_deref().unwrap_or(s.unknown_artist);
+        let len = match it.duration_ms {
+            0 => String::new(),
+            ms => duration(ms),
+        };
+        col = col.push(
+            container(song_row(
+                title,
+                artist,
+                song.album.as_deref().unwrap_or(""),
+                len,
+                Message::Library(library::Msg::PlaySong(at as u32, it.id)),
+            ))
+            .padding(Padding::ZERO.bottom(ROW_GAP)),
+        );
+    }
+    col = col.push(Space::new().height((n - last) as f32 * pitch + bottom));
+    let list = container(col).padding(Padding {
+        top: 0.0,
+        right: PAD_X - 12.0,
+        bottom: 0.0,
+        left: PAD_X - 12.0,
+    });
+    lucidra_kit::scroll::scroll(list)
+        .id(library::SONGS_ID)
+        .on_scroll(|v| {
+            Message::Library(library::Msg::SongsScrolled(
+                v.absolute_offset().y,
+                v.bounds().height,
+            ))
+        })
+        .width(Fill)
+        .height(Fill)
+        .into()
+}
+
+/// One song of All songs: the art placeholder, its title over its artist, its album, its length.
+fn song_row<'a>(
+    title: String,
+    artist: &'a str,
+    album: &'a str,
+    len: String,
+    msg: Message,
+) -> Element<'a, Message> {
+    let start = dir::start();
+    let line = |role: Role, t: String, colour: iced::Color| {
+        container(
+            text::own(role, t)
+                .color(colour)
+                .wrapping(iced::widget::text::Wrapping::None),
+        )
+        .width(Fill)
+        .align_x(start)
+        .clip(true)
+    };
+    let words = column![
+        line(Role::ROW_TITLE, title, c().text),
+        line(Role::META, artist.to_string(), c().text_sub),
+    ]
+    .spacing(2)
+    .width(Fill);
+    let album = container(
+        text::own(Role::META, album.to_string())
+            .color(c().text_sub)
+            .wrapping(iced::widget::text::Wrapping::None),
+    )
+    .width(ALBUM_W)
+    .align_x(start)
+    .clip(true);
+    let content = dir::row([
+        now_playing::art(None, p::QUEUE_ART, radius::MENU_ITEM),
+        words.into(),
+        album.into(),
+        container(text::sub(Role::META, len))
+            .width(48)
+            .align_x(dir::end())
+            .into(),
+    ])
+    .spacing(12)
+    .align_y(Center)
+    .padding([0.0, 12.0]);
+    let corner = lucidra_kit::scale::half(radius::TRACK);
+    let b = button(container(content).center_y(Fill))
+        .width(Fill)
+        .height(p::QUEUE_ROW)
+        .padding(0)
+        .style(move |_, status| {
+            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: hot.then(|| c().hover.into()),
+                text_color: c().text,
+                border: Border::default().rounded(corner),
+                ..button::Style::default()
+            }
+        });
+    focus::press(b, corner, Some(msg)).into()
+}
+
+/// The Music page's content without a song library: the page head and Recently played (or the
+/// empty state).
 pub fn recent<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let title = container(text::line(Role::PAGE, Route::Music.title(s), c().text))
         .width(Fill)
         .padding(head_pad());
+    column![title, recent_body(state, s)]
+        .width(Fill)
+        .height(Fill)
+        .into()
+}
+
+/// Recently played under a page head (its heading and rows, or the empty state).
+fn recent_body<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let list = &state.settings.player.recent;
     if list.is_empty() {
         let empty = empty_state::placed(empty_state::empty_state(EmptyState {
@@ -40,7 +252,7 @@ pub fn recent<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message>
             secondary: None,
             keys: &["Ctrl", "O"],
         }));
-        return column![title, empty].width(Fill).height(Fill).into();
+        return empty;
     }
     let today = state.library.today;
     let rows = list.iter().enumerate().map(|(i, r)| {
@@ -64,18 +276,8 @@ pub fn recent<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message>
         bottom: 24.0,
         left: PAD_X - 12.0,
     });
-    let heading = container(text::text(Role::PAGE_TITLE, s.recently_played))
-        .width(Fill)
-        .align_x(dir::start())
-        .padding(Padding {
-            top: 0.0,
-            right: PAD_X,
-            bottom: 12.0,
-            left: PAD_X,
-        });
     column![
-        title,
-        heading,
+        heading(s.recently_played),
         // (the kit's scroll area: its bar on the end side, left in RTL)
         lucidra_kit::scroll::scroll(rows).width(Fill).height(Fill)
     ]
