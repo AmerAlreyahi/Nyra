@@ -1023,7 +1023,7 @@ impl State {
             true => lucidra_kit::sidebar::RAIL,
             false => lucidra_kit::sidebar::WIDTH,
         };
-        (self.window_size.width - side - 3.0 * GUTTER - 2.0 * crate::view::RIM).max(0.0)
+        (self.window_size.width - side - 3.0 * GUTTER - 2.0 * crate::view::FRAME_RIM).max(0.0)
     }
 
     /// A message for the current media.

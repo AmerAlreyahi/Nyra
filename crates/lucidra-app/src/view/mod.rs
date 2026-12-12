@@ -426,6 +426,9 @@ const LOGO: u32 = 22;
 pub const BAR_PAD: f32 = 8.0;
 /// The window's rim while it is not maximised.
 pub const RIM: f32 = 1.0;
+/// The rim the window frame really draws (none where the OS draws the frame: macOS), so widths the
+/// app computes ahead of layout equal the laid-out ones.
+pub const FRAME_RIM: f32 = if NATIVE_BUTTONS { 0.0 } else { RIM };
 
 fn tooltip_below() -> iced::widget::tooltip::Position {
     iced::widget::tooltip::Position::Bottom
