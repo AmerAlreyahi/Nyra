@@ -24,6 +24,34 @@ in `crates/lucidra-kit/src/themes.rs`; names in `crates/lucidra-app/src/i18n/`.
   window (1440 × 1800 at 2×, and a short 1280 × 720) — golden or screenshot, listed in the PR; fix
   only what this change makes worse.
 
+## Measured (Midnight OLED, on `#000000`; WCAG, same formula as `themes::contrast`)
+
+| Item | Ratio |
+|---|---|
+| text `#ffffff` | 21.00 |
+| text_sub (203,213,225 at 64 %) | 5.89 |
+| text_muted (same at 56 %; was 40 % = 2.80) | 4.66 |
+| accent `#38bdf8` | 9.80 |
+| text on the accent fill (`on(accent)`) | >= 4.5 (tested) |
+| non-text: hover 5 % 1.08, card edge / divider 7 % 1.12, rim 13 % 1.31, keycap border 15 % 1.39, elevated `#172033` 1.29, accent_soft 1.28 | |
+
+`text_muted` on `elevated` is 4.38, used only for disabled labels (WCAG-exempt). Re-measure if a
+Midnight colour changes. Tests: `ac_tc_3_midnight_is_true_black_and_readable` (kit),
+`ac_tc_3_midnight_surfaces_render_exactly_black` (app, tolerance-free pixel samples).
+
+## Differences from the designs
+
+`docs/design/README.md` (updated) and the `design/canvas` Settings and `PolishCompare-Themes`
+boards still draw 12 themes and a non-black Midnight OLED. They are historical references; the
+app follows the owner decision of 2026-12-12 (9 themes, true black). Not redrawn: owner to say if
+the boards should be.
+
+## Midnight proof (AC-TC-4)
+
+Goldens (zero channel tolerance): `shell-{timeline,settings-appearance,shortcuts,fp-pill-page}-midnight-ltr@1x`,
+`library-ctx-tile-midnight-ltr@1x` (menu), `viewer-toolbar-midnight-ltr@1x` (Viewer chrome; the
+CPU renderer draws the glass faces flat, GPU glass is covered by `glass_*_gpu.rs`, not run here).
+
 ## Out of scope
 
 Responsive Settings layout in general (owner: later); new themes; renaming themes.

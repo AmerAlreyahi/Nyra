@@ -194,6 +194,47 @@ fn folder_of(n: usize, at: usize, name: &str) -> (Vec<PathBuf>, usize) {
 
 // --- states ---
 
+/// AC-TC-4: the same on Midnight OLED (true black), English at 1x, no channel tolerance: nothing
+/// may turn black-on-black. File `viewer-<name>-midnight-ltr@1x.png`.
+fn check_midnight(name: &str, prepare: impl Fn(&mut State, Direction)) {
+    if !testing::goldens_comparable() {
+        return;
+    }
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.settings.appearance.dark_theme = "midnight".into();
+    prepare(&mut s, Direction::Ltr);
+    let (w, h, px) = testing::render_rgba_in(
+        || lucidra_app::view::view(&s),
+        SIZE,
+        1.0,
+        &lucidra_kit::themes::MIDNIGHT,
+        Direction::Ltr,
+    );
+    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+    let path = file(&format!("viewer-{name}-midnight-ltr@1x"));
+    if std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some() {
+        testing::write_png(&path, w, h, &px).unwrap();
+        return;
+    }
+    let bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("{}: no golden", path.display()));
+    let (gw, gh, golden) = testing::decode_png(&bytes).unwrap();
+    assert_eq!((gw, gh), (w, h), "{}", path.display());
+    let off = (px.chunks(4).zip(golden.chunks(4)))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(
+        off * 1000 <= (w * h) as usize,
+        "{}: {off} pixels differ",
+        path.display()
+    );
+}
+
+/// AC-TC-4: the Viewer's chrome (top bar, nav arrows, bottom toolbar) over the photo on Midnight.
+#[test]
+fn ac_tc_4_midnight_viewer_toolbar() {
+    check_midnight("toolbar", m1_shown);
+}
+
 /// viewer/toolbar ◆: M1 fitted with all chrome (AC-VIEW-4, -5, -11).
 #[test]
 fn ac_view_11_toolbar() {

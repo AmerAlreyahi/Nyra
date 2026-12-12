@@ -74,11 +74,11 @@ Don't over-do it. Every element, label, hint and animation must earn its place.
 
 ## 2. Themes in scope
 
-Lucidra offers **all 12 OpenCircle themes with OpenCircle's logic** (owner, 2026-12-06): a **Mode**
+Lucidra offers **9 of OpenCircle's themes with OpenCircle's logic** (owner, 2026-12-06; Obsidian, Mica Slate and Arctic Frost removed 2026-12-12, `docs/specs/themes-cleanup.md`): a **Mode**
 (Light / Dark / System, `themes::Mode`, resolved by `themes::resolve`) plus **one colour theme per
-mode** — light: Daylight (default), Arctic Frost, Sandstone; dark: Sapphire (default), Obsidian,
-Mica Slate, Titanium, Amethyst, Emerald, Rose Quartz, Graphite, Midnight OLED. Reference:
-`ref-opencircle-settings-appearance.png`. Goldens and screens are rendered in the two defaults, Daylight and Sapphire.
+mode** — light: Daylight (default), Sandstone; dark: Sapphire (default), Titanium, Amethyst,
+Emerald, Rose Quartz, Graphite, Midnight OLED (true black). Reference:
+`ref-opencircle-settings-appearance.png` (still shows the 12). Goldens and screens are rendered in the two defaults, Daylight and Sapphire.
 
 **Accent: NEW.** Lucidra replaces OpenCircle's accent (Daylight `#2563eb`, Sapphire `#38bdf8`)
 with its own. The three options are in `design/brand/README.md`. **Option A (Iris) is the
