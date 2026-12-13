@@ -11,6 +11,6 @@ use lucidra_player::mpv::grab;
 pub fn source(ticket: &Ticket) -> Box<SourceFn> {
     let ticket = ticket.clone();
     Box::new(move |film, scratch, accept| {
-        let _ = grab::frames(film, scratch, &|| ticket.cancelled(), accept);
+        grab::frames(film, scratch, &|| ticket.cancelled(), accept) == Err(grab::Fail::Stuck)
     })
 }

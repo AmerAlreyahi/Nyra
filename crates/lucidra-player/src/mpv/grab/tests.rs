@@ -50,3 +50,19 @@ fn review_frame_files_are_unpredictable_in_a_private_folder() {
     }
     let _ = std::fs::remove_dir_all(&scratch);
 }
+
+/// Only work running past its limit counts as stuck, and it stops counting when it ends.
+#[test]
+fn review_only_work_past_its_limit_is_stuck() {
+    use super::hang;
+    use std::time::Duration;
+    let t = hang::begin();
+    assert_eq!(
+        hang::stuck_after(Duration::from_secs(60)),
+        0,
+        "young work is not stuck"
+    );
+    assert!(hang::stuck_after(Duration::ZERO) >= 1);
+    drop(t);
+    assert_eq!(hang::stuck_after(Duration::ZERO), hang::count());
+}

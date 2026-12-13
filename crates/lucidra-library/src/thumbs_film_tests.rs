@@ -30,6 +30,7 @@ fn ac_vt_2_a_film_frame_is_cached_once_like_a_photo() {
     let source = |_: &Path, _: &Path, accept: &mut dyn FnMut(&[u8]) -> bool| {
         grabs.set(grabs.get() + 1);
         accept(&solid_jpeg(1280, 720, [90, 120, 150]));
+        false
     };
     let first = load_or_make(
         &cache,
@@ -90,7 +91,10 @@ fn ac_vt_2_a_film_whose_tile_scrolled_away_is_asked_again_later() {
     let d = temp("cancel");
     let cache = d.join("cache");
     let ticket = Ticket::new();
-    let source = |_: &Path, _: &Path, _: &mut dyn FnMut(&[u8]) -> bool| ticket.cancel();
+    let source = |_: &Path, _: &Path, _: &mut dyn FnMut(&[u8]) -> bool| {
+        ticket.cancel();
+        false
+    };
     let got = load_or_make(&cache, &[2; 32], &d, Kind::Video, &ticket, |_| {}, &source);
     assert!(matches!(got, Made::Cancelled), "{got:?}");
     let _ = fs::remove_dir_all(&d);
@@ -115,5 +119,23 @@ fn review_the_trim_removes_stale_frame_files_but_not_a_running_grabs() {
     assert!(!stale.exists(), "a kill's leftover goes");
     assert!(live.exists(), "a file a grab may be about to read stays");
     assert_eq!(thumbs::usage(&d), 0, "frame files are not thumbnails");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn review_a_film_whose_grabber_is_stuck_is_not_a_final_placeholder() {
+    let d = temp("stuck");
+    let cache = d.join("cache");
+    let stuck = |_: &Path, _: &Path, _: &mut dyn FnMut(&[u8]) -> bool| true;
+    let got = load_or_make(
+        &cache,
+        &[6; 32],
+        &d,
+        Kind::Video,
+        &Ticket::new(),
+        |_| {},
+        &stuck,
+    );
+    assert!(matches!(got, Made::Cancelled), "{got:?}");
     let _ = fs::remove_dir_all(&d);
 }
