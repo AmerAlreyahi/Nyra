@@ -93,7 +93,7 @@ edits smaller (13 before 4/7/9/10/11).
 | 3 | Half-size develop: hand-rolled superpixel ignored the odd active-area origin | `9f62d54` | `raw::tests::round3_3_half_develop_odd_active_area_origin_keeps_channels_and_black_levels` (fails with the old code: channel 0 `0.163` vs `0.671`); now uses `rawler`'s `Superpixel3Channel` |
 | 4 | One global lock; cancel killed the helper; no Cancel frame | `dbbe1e3` | `raw_helper_queue.rs`: `round3_4_cancel_frame_stops_the_request_and_keeps_the_helper_warm`, `..._the_current_image_goes_before_waiting_neighbours`, `..._a_request_cancelled_while_queued_never_reaches_the_helper`, `..._a_hanging_thumbnail_does_not_delay_the_current_image`; numbers in `docs/perf.md` |
 | 5 | RAW library thumbnails: owner says wanted | `3ff0b62` (smallest covering preview), `dbbe1e3` (own helper) | `thumb::tests::ac_raw_9_thumb_uses_the_embedded_preview_and_never_develops` (was `rereview_low_thumb_skips_raw_files`); spec AC-RAW-9 |
-| 6 | Transport measured on Python; "+60 %" unexplained | docs (`docs/perf.md`, ADR 0017) | `raw_helper_perf.rs` (ignored). Warm vs warm the develop is 429.6 → 503.2 ms (+17.1 %, 1.17×); the +60 % compared a cold single run with a warm repeat. Pipe is 1.5× (not 3×) dearer than the temp file; kept |
+| 6 | Transport measured on Python; "+60 %" unexplained | `f996b2d` (docs), corrected in the re-review table below | `raw_helper_perf.rs` (ignored). Measured together, warm vs warm, the develop is +17 % to +28 % (429.6 → 503.2 ms, then 470.9 → 600.8 ms; load average 19-24). The first explanation ("cold against warm") was wrong: 325.9 ms was also n = 5 with a warm-up, from another session. Pipe is 1.5× (not 3×) dearer than the temp file; kept |
 | 7 | macOS memory cap leak; no parent-death watch; no request deadline | `dbbe1e3` | `raw_helper_queue::round3_7_an_orphaned_helper_exits_by_itself` (fails with the watchdog off); `ponytail:` for macOS RLIMIT_DATA; 30 s self-deadline in the watchdog |
 | 8 | Predictable temp name, `File::create` follows symlinks | `a31dd77` | `raw_helper::tests::round3_8_helper_refuses_a_planted_symlink_and_never_touches_its_target` (fails without `O_NOFOLLOW`), `..._temp_file_is_private_unpredictable_and_removed_on_drop` |
 | 9 | Env hooks honoured in release; full env inherited | `dbbe1e3` | `raw_helper::round3_9_the_helper_does_not_inherit_the_parents_environment`; hooks only with the `testing` feature |
@@ -103,7 +103,7 @@ edits smaller (13 before 4/7/9/10/11).
 | 13 | `raw_helper.rs` (996 lines) and `raw.rs` tests inline | `3bb7993` | pure move: `raw_helper/{mod,client,server,guard,codec}.rs`, `raw/tests.rs`; same 85 lib tests |
 | 14 | Untested crop branches; rayon cap before preview | `766bba7` | `raw::tests::round3_14_dng_crop_origin_and_size_and_active_area_set_the_shown_size`, `..._cap_rayon_pool_runs_before_the_first_preview` (fails without the cap: 20 default threads) |
 | 15 | Commits bundled several changes | this round | one change per commit, except `dbbe1e3`, whose items 4/7/9/10/11 all rewrite `client.rs`/`server.rs`/`guard.rs` together |
-| 16 | Docs | docs commit | ADR 0005 points to 0017; ADR 0017 rewritten to what ships; spec AC-RAW-9/10 and out-of-scope list; `docs/perf.md` |
+| 16 | Docs | `f996b2d` | ADR 0005 points to 0017; ADR 0017 rewritten to what ships; spec AC-RAW-9/10 and out-of-scope list; `docs/perf.md` |
 
 ### What the crash inputs really do
 
@@ -116,3 +116,23 @@ run for each; `raw_helper_crash.rs`):
 - `brk05` tile bomb: the old generator (a hand-made file) was refused by `rawler` as "no CFAPattern". Rebuilt by renaming the strip tags of a valid DNG's raw IFD to the tile tags with 300 000 x 300 000: the preview opens, the **develop kills the helper**.
 - `brk06` tile bomb on the preview IFD: `rawler` ignores tile tags on a JPEG preview IFD, nothing crashes. Not committed (it is not a crash input).
 - `brk15` RW2 borders outside the sensor: a proper Panasonic RW2 (make/model, strip offset, borders 8/8/200/8 on a 64 x 2 sensor) is refused by Lucidra's own header checks ("corrupt RAW data") before `rawler`'s decode; committed as a *refused* fixture (the helper is asserted to stay alive). The release-mode wrap in `rawler` could not be reproduced in a debug build; if it matters, CI's release run is the place.
+
+### Round 3, re-review ("fix first"): fixes
+
+Twelve more findings from the re-review of the round-3 work. One change per commit; the first column is
+the re-review's item number.
+
+| # | Finding | Commit | Test (fails without the fix unless noted) |
+|---|---|---|---|
+| 1 | High: Windows clippy failed (`chunks_exact(2)` in `codec.rs`) | `52a097a` | `cargo clippy --target x86_64-pc-windows-msvc -p lucidra-media --no-default-features -- -D warnings`: failed on `chunks_exact_to_as_chunks`, passes |
+| 2 | A JPEG named `.nef`/`.dng`/`.cr2` showed "damaged" | `466a6c0` | `raw_helper::rereview_2_a_jpeg_with_a_raw_extension_decodes_normally` (open, full and thumbnail, three extensions) |
+| 3 | Cancelling a running develop made the next image wait ~466 ms | `70ecf28` | `raw_helper_queue::rereview_3_cancelling_a_develop_kills_the_helper_at_once`; next image 337.0 → 104.7 ms (`bench_next_image_after_cancelling_a_develop`). The helper announces its develop (`STATUS_DEVELOPING`); a cancel past that point kills it. Cancel of queued/preview requests stays graceful. Wrong `ponytail:` comment fixed |
+| 4 | Two helpers kept ~47 MB RSS each forever (PLAN §2 idle ≤ 80 MB) | `302f569` | `raw_helper_idle::rereview_4_an_idle_helper_exits_and_the_next_raw_starts_a_new_one` (also 12 requests landing at the exit moment, none "damaged"), `raw_helper_queue::rereview_9_an_idle_orphan_leaves_by_the_idle_exit`; RSS 46/45 MB, 0 helpers after 32 s, first open after exit 79.9 ms (`b63500a`, `bench_idle_rss_and_respawn`). ADR 0017's "~6 MB" corrected |
+| 5 | A temp file for every request; an unwritable or planted dir broke RAW; I/O failure cached as final | `bd0dc69` | `raw_helper::rereview_5_an_unusable_temp_dir_falls_back_to_the_pipe` (missing dir and planted symlink), `thumbs::rereview_5_an_io_failure_is_not_a_final_none`. Thumbnails never make a file; big payloads without one take the pipe (`MAX_FRAME` raised to 257 MiB) |
+| 6 | `round3_12` passed without the fix | `14afc34` | `raw_helper::rereview_6_the_extension_decides_without_an_extra_read_of_the_file` counts `decode::SOURCE_OPENS` (jpg thumb 1, jpg open 1, dng open/thumb/full 0, disguised dng 1; with a sniff re-added it reads `[1, 2, 1, 0, 1, 2]`). Saving: 1.0 µs per photo warm (`docs/perf.md`) |
+| 7 | perf.md: "+60 %" explanation contradicted the n = 5 row; old Python rows | docs commit of this round | the explanation is corrected, the Python transport row and the +60.5 % row are struck through and marked superseded; the in-process 326 vs 430-471 ms spread is explained by load |
+| 8 | Temp files leaked when the app was killed mid-request | `35f7aaa` | `raw_helper_sweep::rereview_8_files_of_a_dead_pid_and_old_files_are_swept_at_helper_start` (the pid leads the name; also swept: older than ten minutes; kept: a live owner's fresh file). The "zero leaked files even on SIGKILL" line is gone |
+| 9 | The watchdog woke every 200 ms forever | `cb6c48d` | `raw_helper_idle::rereview_9_an_idle_helper_does_not_wake_up` (10 context switches in 2 s with the poll, 0-2 without); `round3_7` now feeds the helper a request, so it still proves the watchdog |
+| 10 | The hello had only the crate version | `1ff6ceb` | `raw_helper::tests::rereview_10_the_hello_carries_the_build_id_and_another_build_is_refused`; `build.rs` stamps the git hash |
+| 11 | `WinJob::assign` failure was silent | `9dc14b1` | `tests::rereview_11_the_job_object_notice_is_written_once` (the notice itself only runs on Windows: CI); `ponytail:` marker |
+| 12 | Commits bundled changes | all of the above | one change per commit; the idle-exit fix (`302f569`) was committed after the watchdog (`cb6c48d`) so each passes alone; the develop-cancel test's hook was folded into `70ecf28` |
