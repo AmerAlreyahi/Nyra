@@ -10,7 +10,7 @@ use iced::widget::{container, text};
 use iced::{Border, Center, Color, Element};
 
 use super::text::font;
-use super::themes::c;
+use super::themes::{c, control};
 use super::tokens::{Role, radius, size, space};
 
 const RAIL: f32 = 4.0;
@@ -100,7 +100,7 @@ fn line_with<'a, Message: Clone + 'a>(
         },
         false => c().accent,
     };
-    let filled = (fade(fill).into(), c().track.into());
+    let filled = (fade(fill).into(), control().into());
     let backgrounds = match rtl {
         true => (filled.1, filled.0),
         false => filled,

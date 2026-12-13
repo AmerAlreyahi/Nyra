@@ -11,13 +11,14 @@ pub fn oled() -> bool {
     current().id == OLED.id
 }
 
-/// The fill of a tray (a panel's frame, the Viewer's toolbar): `track`, or black in OLED, where
-/// `track` is only a control's grey (AC-OLED-4).
-pub fn tray() -> Color {
-    let t = c();
+/// A control's fill (an input, a slider rail, a segmented bar, a chip, a toggle's off state):
+/// `track`, but in OLED a grey (#141414) so a control can be found, while `track` as a surface
+/// (a tray, the window, a placeholder, a table header) is black there (AC-OLED-4, difference 4).
+/// Use `control()` for a thing you operate and `c().track` for a surface; never the other way.
+pub fn control() -> Color {
     match oled() {
-        true => t.bg,
-        false => t.track,
+        true => Color::from_rgb8(0x14, 0x14, 0x14),
+        false => c().track,
     }
 }
 
@@ -31,6 +32,15 @@ pub fn glass() -> Color {
             ..Color::BLACK
         },
         false => g,
+    }
+}
+
+/// The ink on an accent fill: the kit's dark `ON_ACCENT`, black on OLED's white accent. The one
+/// ink on a white fill (`themes::on` starts from it; a toggle's knob and a CTA's label use it).
+pub fn on_accent() -> Color {
+    match oled() {
+        true => Color::BLACK,
+        false => super::tokens::fixed::ON_ACCENT,
     }
 }
 
@@ -74,8 +84,8 @@ pub const OLED: Theme = Theme {
         sidebar: Color::from_rgb8(0, 0, 0),
         widget: Color::from_rgb8(0, 0, 0),
         dropdown: Color::from_rgb8(0, 0, 0),
-        // a control's fill (`themes::control`): white 8 % over black, opaque
-        track: Color::from_rgb8(0x14, 0x14, 0x14),
+        // a surface: black (a control's grey is `themes::control`)
+        track: Color::from_rgb8(0, 0, 0),
         track_glass: Color::TRANSPARENT,
         canvas_dark: Color::from_rgb8(22, 24, 30),
         // a raised control: white 10 %, hover 15 %
@@ -94,7 +104,8 @@ pub const OLED: Theme = Theme {
         text_sub: Color::from_rgba(1.0, 1.0, 1.0, 0.72),
         text_muted: Color::from_rgba(1.0, 1.0, 1.0, 0.56),
         accent: Color::WHITE,
-        accent_soft: Color::from_rgba(1.0, 1.0, 1.0, 0.14),
+        // the one selected fill: white 10 % (= `selected()`, `card_selected`)
+        accent_soft: Color::from_rgba(1.0, 1.0, 1.0, 0.10),
         card_ring: None,
     },
 };

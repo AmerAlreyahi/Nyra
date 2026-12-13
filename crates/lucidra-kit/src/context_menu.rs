@@ -672,14 +672,8 @@ pub fn card<'a, M: 'a>(
     match (face, height > max_height) {
         (Face::Glass, false) => super::chrome::menu(width, items),
         (Face::Glass, true) => super::chrome::menu_scrolling(width, max_height, items),
-        (Face::Flat, false) => super::glass::frosted(
-            half(radius::DROPDOWN),
-            super::option_list::floating_menu_width(width, items),
-        ),
-        (Face::Flat, true) => super::glass::frosted(
-            half(radius::DROPDOWN),
-            super::option_list::floating_menu_scrolling(width, max_height, items),
-        ),
+        (Face::Flat, false) => super::chrome::flat_menu(width, None, items),
+        (Face::Flat, true) => super::chrome::flat_menu(width, Some(max_height), items),
     }
 }
 

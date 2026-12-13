@@ -6,7 +6,7 @@ use iced::widget::{Space, button, container, row, stack, text};
 use iced::{Border, Element, Fill, Size};
 
 use super::icon::Icon;
-use super::themes::{c, edge};
+use super::themes::{c, control, edge};
 use super::tokens::{Role, radius, size, space};
 
 /// A pill's width: its label (12 px / 500) and 12 px each side, at least 42 px
@@ -375,7 +375,7 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     let track = container(stack![thumb, pills])
         .padding(len(space::TRACK_PAD))
         .style(|_| container::Style {
-            background: Some(c().track.into()),
+            background: Some(control().into()),
             border: Border::default()
                 .rounded(half(radius::TRACK))
                 .width(len(1.0))
@@ -454,7 +454,7 @@ pub fn presets<'a, Message: Clone + 'a>(
     let track = container(row(cells).spacing(len(space::TRACK_GAP)))
         .padding(len(space::TRACK_PAD))
         .style(|_| container::Style {
-            background: Some(c().track.into()),
+            background: Some(control().into()),
             border: Border::default()
                 .rounded(half(radius::TRACK))
                 .width(len(1.0))

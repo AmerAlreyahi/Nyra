@@ -72,8 +72,8 @@ fn corners<'a, Message: 'a>(
             Material::Widget => (c().widget, Color::TRANSPARENT),
             Material::Tile => (c().hover, Color::TRANSPARENT),
             Material::Held => (c().widget, c().accent),
-            Material::Tray => (super::themes::tray(), Color::TRANSPARENT),
-            Material::TrayHeld => (super::themes::tray(), c().accent),
+            Material::Tray => (c().track, Color::TRANSPARENT),
+            Material::TrayHeld => (c().track, c().accent),
             Material::Chip => (c().track_glass, Color::TRANSPARENT),
         };
         container::Style {

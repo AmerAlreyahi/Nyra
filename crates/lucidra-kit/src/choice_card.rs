@@ -136,8 +136,17 @@ fn card<'a, Message: Clone + 'a>(
                     }),
                     border: Border::default()
                         .rounded(radius::CARD)
-                        .width(if chosen { 1.5 } else { 1.0 })
-                        .color(if chosen { c().accent } else { edge() }),
+                        // (OLED: the chosen card is a fill, not a ring)
+                        .width(if chosen && !super::themes::oled() {
+                            1.5
+                        } else {
+                            1.0
+                        })
+                        .color(if chosen && !super::themes::oled() {
+                            c().accent
+                        } else {
+                            edge()
+                        }),
                     ..button::Style::default()
                 }
             }),

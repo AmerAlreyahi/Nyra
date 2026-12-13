@@ -8,7 +8,7 @@ use iced::{Border, Center, Color, Element};
 
 use super::button::faded;
 use super::text::{mono, weight};
-use super::themes::{c, edge};
+use super::themes::{c, control, edge};
 use super::tokens::{fixed, radius, size, space, widget_e};
 
 /// The design's `rounded` (4 px): a tag's and a badge's corners.
@@ -306,7 +306,7 @@ pub fn floating<'a, Message: Clone + 'a>(
                 background: Some(
                     match status {
                         button::Status::Hovered | button::Status::Pressed => c().widget,
-                        _ => c().track,
+                        _ => control(),
                     }
                     .into(),
                 ),
@@ -387,7 +387,7 @@ pub fn readout<'a, Message: 'a>(
         .height(READOUT_H)
         .center_y(READOUT_H)
         .style(|_| container::Style {
-            background: Some(c().track.into()),
+            background: Some(control().into()),
             border: Border::default()
                 .rounded(radius::PILL)
                 .width(1)
