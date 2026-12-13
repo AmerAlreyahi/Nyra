@@ -642,14 +642,14 @@ pub fn beats() -> iced::Subscription<Instant> {
 /// One message after `wait`, keyed by `key` (zero polling between steps; cancelling the
 /// subscription wakes the sleeper immediately so no thread lingers). Used by the slideshow timer
 /// (AC-SS-5).
-pub fn once(key: u64, wait: Duration) -> iced::Subscription<Instant> {
-    iced::Subscription::run_with((key, wait), |&(_, wait)| {
+pub fn once(key: u64, wait: Duration) -> iced::Subscription<(u64, Instant)> {
+    iced::Subscription::run_with((key, wait), |&(key, wait)| {
         iced::stream::channel(1, async move |mut out| {
             let (tx, rx) = std::sync::mpsc::sync_channel::<()>(0);
             std::thread::spawn(move || {
                 // Err(Timeout) => deadline elapsed; Err(Disconnected) => subscription cancelled.
                 if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(wait) {
-                    let _ = out.try_send(Instant::now());
+                    let _ = out.try_send((key, Instant::now()));
                 }
             });
             // Hold `tx` alive while the subscription lives; dropping the future closes `tx` and

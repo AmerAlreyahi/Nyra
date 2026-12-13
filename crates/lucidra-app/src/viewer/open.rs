@@ -125,6 +125,7 @@ impl Viewer {
         self.note = None;
         self.ghost = None;
         self.zen = false;
+        self.slideshow.reset(self.now());
         for (_, slot) in self.images.iter_mut() {
             slot.cancel();
         }
@@ -172,9 +173,21 @@ impl Viewer {
                 | Msg::Press(_)
                 | Msg::ShowInFolder
                 | Msg::CopyPath
+                | Msg::Slideshow(
+                    slideshow::Msg::Start
+                        | slideshow::Msg::Stop
+                        | slideshow::Msg::Toggle
+                        | slideshow::Msg::PauseToggle
+                        | slideshow::Msg::Next
+                        | slideshow::Msg::Previous
+                        | slideshow::Msg::SetInterval(_)
+                        | slideshow::Msg::ToggleShuffle
+                        | slideshow::Msg::IntervalMenu
+                        | slideshow::Msg::IntervalMenuClose
+                )
         );
         if acts {
-            self.last_move = Instant::now();
+            self.last_move = self.now();
         }
         let task = self.step(msg, settings, rtl, &mut fx);
         // a region that went away under the pointer never says it left
