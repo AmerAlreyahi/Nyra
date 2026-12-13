@@ -284,5 +284,5 @@ pub fn toolbar<'a, M: Clone + 'a>(
     if let Some(keep) = keep {
         segments.push(bar::segment(keep));
     }
-    bar::tray(segments)
+    bar::toolbar(segments)
 }

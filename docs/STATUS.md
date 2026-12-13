@@ -14,6 +14,8 @@ Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single 
 [macOS arm64](https://github.com/AmerAlreyahi/lucidra/actions/runs/48990315658/artifacts/16624195638) (Lucidra.app in a .dmg)
 (unsigned test builds, 14-day retention; what to test: `docs/manual-tests/`; Windows results so far: `docs/manual-tests/results-2026-12-12-windows.md`).
 
+> 2026-12-13: the Viewer's toolbar is ONE glass pill again (as before `d5e94af`), same face as the title pill, arrows and buttons; goldens regenerated (AC-UXF-9, branch `fix/toolbar-one-pill`).
+
 ## ✅ Done
 
 | What | Where |

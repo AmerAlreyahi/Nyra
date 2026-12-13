@@ -308,7 +308,7 @@ fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         None => "—".into(),
     };
     let turn = vw.turn();
-    bar::tray(vec![
+    bar::toolbar(vec![
         bar::segment(vec![
             // (no tooltips on zoom ±: everyone knows them, owner 2026-12-07)
             bar::bare(Action::new(
