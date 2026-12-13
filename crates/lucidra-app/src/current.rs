@@ -275,9 +275,7 @@ impl Current {
 
     /// The widget appeared (`rise`) or the panel opened (`slide`) at `now`: their entrance
     /// starts, a fade and a spring move (reduced motion: none). The panel also fades out
-    /// (`fades::Fades::panel`); the widget leaves at once.
-    // ponytail: the floating widget leaves at once (its media is gone when it closes, so there
-    // is nothing left to draw); keep a copy of its words and art to fade it out.
+    /// (`fades::Fades::panel`); the widget leaves as a copy (`exit`).
     pub fn enter(&mut self, widget: bool, panel: bool, now: Instant, reduced: bool) {
         if reduced {
             return;
