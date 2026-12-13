@@ -80,7 +80,9 @@ velocity** (no jump when reversed mid-way). Exit motions are shorter and do not 
   `DOCK` settle; resume toast and a new "Copied" toast `TOAST`.
 - **AC-ML-6 Settings and dialogs.** Page switch `Switch`, search results `Switch`, hit mark fades back
   (`CROSSFADE`, fixes the comment at app.rs), toggles and segmented `GLIDE`, dropdown `MENU`, theme /
-  mode / language / size changes `CROSSFADE` (RTL flip may be instant), dialogs and menus at the new
+  mode / language changes: the old frame crossfades out over the new UI over `CROSSFADE_PACE`
+  (**moved to `docs/specs/theme-crossfade.md`, AC-TCF-1..7**; it replaced the flat old-colour veil
+  of 2026-12-13; a new interface size is instant, see that spec), dialogs and menus at the new
   `DIALOG` / `MENU` / `SUBMENU` values, keyboard focus ring `GLIDE`s between targets.
 - **AC-ML-7 Performance (gates).** Each animation frame's CPU work ≤ 2 ms (release, measured, best of N)
   and runs at the display's refresh rate on the GPU renderer; no allocation in the tween/spring math;

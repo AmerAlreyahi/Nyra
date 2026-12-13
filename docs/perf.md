@@ -671,3 +671,33 @@ The breaker's independent run agreed (all about 1.00x still, 1.01x changing).
   5.2 MB at 2x; asserted: `content_bytes` = half of w x h x 4 in each style).
 - **Material buffer:** unchanged at 144 bytes per surface (saturation in the shadow vector's spare
   float, the tint in the slot that was zeros).
+
+### Theme crossfade (2026-12-13, `docs/specs/theme-crossfade.md` AC-TCF-6, builder)
+
+`cargo test --release -p lucidra-app --test theme_crossfade_gpu -- --nocapture` with
+`LUCIDRA_TCF_MEASURE=15` (best of 15; the first-fade-frame figure is the best of 7 fresh changes).
+The app's real library page (60 thumbnails) at 1280 × 800, 1×, drawn by iced's wgpu renderer offscreen
+on **lavapipe** (CPU Vulkan), release, shared container with load average ~10 (so absolutes are
+noisy; read the differences). Every frame also includes the harness's full read-back, as in the glass
+spike. Two runs agree to 0.3 ms.
+
+| What | Lavapipe | Budget / note |
+|---|---|---|
+| Capture (`Headless::screenshot`, the call `iced::window::screenshot` makes), once per change | **3.1–3.2 ms** (debug 4.3 ms) | one frame, on the UI thread (the runtime does it inside `run_action`); glass spike measured 5–12 ms for a menu |
+| Page frame before the change | 3.4 ms | |
+| First fade frame (uploads the 4.1 MB picture in the draw) | 4.7–5.0 ms (**+1.3–1.6 ms**) | the picture is on screen in that frame: 0 frames of lag (asserted) |
+| Fade frames at 60 / 100 / 160 / 220 ms | 2.5–2.9 ms (steady 2.5–2.6 ms) | a frame that blends one full-screen picture costs about the page itself; ≤ 16 ms |
+| Page after the fade | 2.0–2.1 ms | the picture is freed, `animating()` is false: no frame subscription, 0 % CPU (asserted) |
+| Memory held during the fade | **4.10 MB** CPU (one screen of RGBA, shared by the strips) + the same on the GPU | freed when the fade ends (asserted); at 4K 33 MB each |
+
+Why the picture is cut into strips of under 2 MB: iced_wgpu uploads a raster image of 2 MiB or more on
+a worker thread and draws without it until it lands, which would show the new look for a frame or two
+before the old frame appeared (a flash). A strip under that size is uploaded in the draw that first
+shows it (`Shot`, `look_fade.rs`). Whole picture as one image: 1 frame of lag, measured.
+
+What the owner's real GPU adds (not measured here): the capture is a GPU render plus a read-back that
+waits for the GPU, so it is about 1 ms of render plus the wait (a few ms on a 4K screen, 33 MB across
+the bus); it blocks the UI thread for that once per change. The upload of the picture to the atlas is a
+staging-belt copy of the same size in the first fade frame (sub-millisecond at 1×, 3–4 ms at 4K at
+PCIe-class speeds). Frame time in the fade is the page plus one full-screen textured quad per strip.
+Run it with `LUCIDRA_TCF_MEASURE=15` on the RTX 3090 and look at the fade by eye.

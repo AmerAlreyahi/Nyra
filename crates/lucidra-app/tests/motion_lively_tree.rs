@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Review R2 (motion-lively part B): a layer over the window that comes and goes (the theme veil,
+//! Review R2 (motion-lively part B): a layer over the window that comes and goes (the old frame of a theme change,
 //! the drop target) must not change the shape of the widget tree, or every widget's state (a
 //! scrolled Settings, the focus) would be reset on each theme change and file drag.
 use std::time::{Duration, Instant};
@@ -8,7 +8,7 @@ use iced::Size;
 use iced::advanced::widget::Tree;
 use lucidra_app::app::{Message, State};
 use lucidra_core::scale::InterfaceSize;
-use lucidra_core::settings::Settings;
+use lucidra_core::settings::{Settings, ThemeMode};
 
 mod common;
 use common::{catalog, gpu};
@@ -40,17 +40,25 @@ fn settled() -> State {
     s
 }
 
-/// A theme change (the veil) and a file held over the window keep the tree's shape, with a dialog
+/// A theme change (the old frame) and a file held over the window keep the tree's shape, with a dialog
 /// open (its Settings page is what would lose its scroll).
 #[test]
-fn ac_ml_8_the_theme_veil_and_the_drop_target_keep_the_widget_tree() {
+fn ac_ml_8_the_old_frame_and_the_drop_target_keep_the_widget_tree() {
     let mut s = settled();
     let rest = tree(&s);
-    let _ = s.update(Message::InterfaceSize(InterfaceSize::Percent(125)));
-    assert!(s.animating(), "the veil is fading");
-    assert_eq!(tree(&s), rest, "the veil changes the tree");
+    let _ = s.update(Message::Opened(iced::window::Id::unique()));
+    let _ = s.update(Message::Mode(match s.theme().light {
+        true => ThemeMode::Dark,
+        false => ThemeMode::Light,
+    }));
+    let ticket = s.look_fade.pending().expect("the old frame is asked for");
+    let shot = lucidra_app::look_fade::Shot::new(1, 1, vec![255u8; 4].into(), 1.0);
+    let _ = s.update(Message::LookShot(ticket, shot, s.now));
+    assert!(s.animating(), "the old frame is fading");
+    assert_eq!(tree(&s), rest, "the old frame changes the tree");
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(3)));
-    assert_eq!(tree(&s), rest, "the settled veil changes the tree");
+    assert_eq!(tree(&s), rest, "the gone old frame changes the tree");
+    let _ = s.update(Message::InterfaceSize(InterfaceSize::Percent(125)));
     let _ = s.update(Message::DropOver(true));
     let _ = s.update(Message::Tick(s.now + Duration::from_millis(60)));
     assert_eq!(tree(&s), rest, "the drop target changes the tree");

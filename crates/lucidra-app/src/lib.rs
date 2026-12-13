@@ -12,6 +12,7 @@ pub mod i18n;
 pub mod instance;
 pub mod library;
 pub mod lively;
+pub mod look_fade;
 pub mod notes;
 pub mod player;
 pub mod reflow;
