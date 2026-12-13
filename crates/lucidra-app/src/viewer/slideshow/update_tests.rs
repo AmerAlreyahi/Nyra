@@ -1,0 +1,328 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use iced::Point;
+use lucidra_core::settings::{self, SlideshowTransition};
+use lucidra_media::image::orient::Orientation;
+use lucidra_media::image::{Error, Format, Header};
+
+use super::Msg as SsMsg;
+use crate::viewer::{Done, IDLE, Key, Level, Msg, Slot, Stage, Viewer, zoom};
+
+fn header() -> Header {
+    Header {
+        width: 400,
+        height: 300,
+        format: Format::Jpeg,
+        orientation: Orientation::default(),
+        file_bytes: 1024,
+    }
+}
+
+fn px(seed: u8) -> (u32, u32, Vec<u8>) {
+    (4, 3, vec![seed, seed.wrapping_add(40), seed.wrapping_add(80), 255].repeat(12))
+}
+
+fn viewer_with(n: usize, start: usize, now: Instant) -> Viewer {
+    let mut v = Viewer::default();
+    v.clock = Some(now);
+    let files: Vec<PathBuf> = (0..n).map(|i| PathBuf::from(format!("/p/{i:04}.jpg"))).collect();
+    for i in 0..n {
+        v.show_decoded(files.clone(), i, header(), px((i % 200) as u8 + 10), None);
+    }
+    v.index = start;
+    v
+}
+
+#[test]
+fn ac_ss_1_start_stop_f5_esc_click_and_close() {
+    let t0 = Instant::now();
+    let mut v = viewer_with(4, 1, t0);
+    let mut s = settings::Viewer::default();
+
+    // Start via F5 from photo 1.
+    let _ = v.update(Msg::Key(Key::Slideshow), &mut s, false);
+    assert!(v.slideshow.active);
+    assert_eq!(v.index, 1);
+
+    // Advance one photo, then Esc stops and leaves Viewer on photo 2.
+    let _ = v.update(Msg::Slideshow(SsMsg::Next), &mut s, false);
+    assert_eq!(v.index, 2);
+    let _ = v.escape(&mut s);
+    assert!(!v.slideshow.active);
+    assert_eq!(v.index, 2);
+
+    // Start via button (Start), stop via F5 again.
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    assert!(v.slideshow.active);
+    let _ = v.update(Msg::Key(Key::Slideshow), &mut s, false);
+    assert!(!v.slideshow.active);
+
+    // Start, stop via click on photo.
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    assert!(v.slideshow.active);
+    let _ = v.update(Msg::Click, &mut s, false);
+    assert!(!v.slideshow.active);
+
+    // Start, stop via Stop control.
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    assert!(v.slideshow.active);
+    let _ = v.update(Msg::Slideshow(SsMsg::Stop), &mut s, false);
+    assert!(!v.slideshow.active);
+
+    // Leaving the Viewer ends it.
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    assert!(v.slideshow.active);
+    let _ = v.close();
+    assert!(!v.slideshow.active);
+}
+
+#[test]
+fn ac_ss_2_chrome_fullscreen_restore_controls_idle_and_keys() {
+    let t0 = Instant::now();
+    let mut v = viewer_with(4, 0, t0);
+    let mut s = settings::Viewer::default();
+    v.fullscreen = false;
+    v.view.set(zoom::Mode::Scale(2.0));
+
+    // Start: chrome hides, fullscreen turns on, photo resets to Fit.
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    assert!(v.slideshow.active);
+    assert!(v.zen && !v.chrome);
+    assert!(v.fullscreen);
+    assert_eq!(v.view.mode, zoom::Mode::Fit);
+    assert!(!v.slideshow.controls);
+
+    // Pointer movement shows the floating control; Beat after IDLE hides it again.
+    let _ = v.update(Msg::Moved(Point::new(100.0, 100.0)), &mut s, false);
+    assert!(v.slideshow.controls);
+    assert!(v.may_hide(false));
+    let _ = v.update(Msg::Beat(t0 + IDLE), &mut s, false);
+    assert!(!v.slideshow.controls);
+
+    // Arrow keys step immediately and restart the interval timer (RTL mirrored).
+    let gen0 = v.slideshow.timer_gen;
+    let _ = v.update(Msg::Key(Key::Right), &mut s, false);
+    assert_eq!(v.index, 1);
+    assert!(v.slideshow.timer_gen > gen0);
+    let _ = v.update(Msg::Key(Key::Left), &mut s, false);
+    assert_eq!(v.index, 0);
+    // In RTL, Left advances to next.
+    let _ = v.update(Msg::Key(Key::Left), &mut s, true);
+    assert_eq!(v.index, 1);
+
+    // Space pauses and resumes.
+    let _ = v.update(Msg::Key(Key::NextPhoto), &mut s, false);
+    assert!(v.slideshow.paused);
+    let _ = v.update(Msg::Key(Key::NextPhoto), &mut s, false);
+    assert!(!v.slideshow.paused);
+
+    // Stop restores fullscreen to false.
+    let _ = v.update(Msg::Slideshow(SsMsg::Stop), &mut s, false);
+    assert!(!v.fullscreen);
+    assert!(!v.zen && v.chrome);
+
+    // If already fullscreen before start, Stop keeps fullscreen on.
+    v.fullscreen = true;
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    assert!(v.fullscreen);
+    let _ = v.update(Msg::Slideshow(SsMsg::Stop), &mut s, false);
+    assert!(v.fullscreen);
+}
+
+#[test]
+fn ac_ss_3_interval_shuffle_and_loop() {
+    let t0 = Instant::now();
+    let mut v = viewer_with(3, 2, t0);
+    let mut s = settings::Viewer::default();
+    s.loop_ends = false; // Slideshow still loops even if viewer loop_ends is off.
+
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    let (timer_gen, dur) = v.slideshow.timer(&s).expect("timer armed");
+    assert_eq!(dur, Duration::from_secs(5));
+
+    // Timer fires -> loops from index 2 to 0.
+    let _ = v.update(Msg::Slideshow(SsMsg::Timer(timer_gen, t0 + dur)), &mut s, false);
+    assert_eq!(v.index, 0);
+
+    // Change interval to 2 s: saved and timer restarted.
+    let (_, fx) = v.update(Msg::Slideshow(SsMsg::SetInterval(2)), &mut s, false);
+    assert!(fx.save);
+    assert_eq!(s.slideshow_interval, 2);
+    assert_eq!(v.slideshow.timer(&s).unwrap().1, Duration::from_secs(2));
+
+    // Toggle shuffle: saved and order rebuilt anchored at current photo.
+    let (_, fx) = v.update(Msg::Slideshow(SsMsg::ToggleShuffle), &mut s, false);
+    assert!(fx.save);
+    assert!(s.slideshow_shuffle);
+    assert_eq!(v.slideshow.order.current(), Some(0));
+}
+
+#[test]
+fn ac_ss_4_crossfade_reduced_motion_and_wait_for_decode() {
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::motion::set_reduced(false);
+
+    let t0 = Instant::now();
+    let mut v = viewer_with(3, 0, t0);
+    let mut s = settings::Viewer::default();
+
+    // Fade mode: stepping starts Crossfade (moving mid-way, settled after CROSSFADE).
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    assert!(!v.slideshow.fading(t0));
+    let t1 = t0 + Duration::from_secs(5);
+    v.clock = Some(t1);
+    let _ = v.update(Msg::Slideshow(SsMsg::Next), &mut s, false);
+    assert!(v.slideshow.fading(t1 + Duration::from_millis(50)));
+    assert!(!v.slideshow.fading(t1 + Duration::from_millis(600)));
+
+    // Transition None: instant cut (not fading).
+    s.slideshow_transition = SlideshowTransition::None;
+    let t2 = t1 + Duration::from_secs(5);
+    v.clock = Some(t2);
+    let _ = v.update(Msg::Slideshow(SsMsg::Next), &mut s, false);
+    assert!(!v.slideshow.fading(t2 + Duration::from_millis(10)));
+
+    // Reduced motion: Fade becomes instant cut.
+    s.slideshow_transition = SlideshowTransition::Fade;
+    lucidra_kit::motion::set_reduced(true);
+    let t3 = t2 + Duration::from_secs(5);
+    v.clock = Some(t3);
+    let _ = v.update(Msg::Slideshow(SsMsg::Next), &mut s, false);
+    assert!(!v.slideshow.fading(t3 + Duration::from_millis(10)));
+    lucidra_kit::motion::set_reduced(false);
+
+    // Wait-for-decode: photo 1 is not decoded yet -> stays on photo 0, no timer armed,
+    // until Allocated arrives, then switches to photo 1 and arms timer from then.
+    let mut v2 = Viewer::default();
+    v2.clock = Some(t0);
+    let files = vec![PathBuf::from("/p/a.jpg"), PathBuf::from("/p/b.jpg")];
+    v2.show_decoded(files.clone(), 0, header(), px(10), None);
+    let _ = v2.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    let (timer_gen, _) = v2.slideshow.timer(&s).expect("photo 0 ready");
+    let t_fire = t0 + Duration::from_secs(5);
+    v2.clock = Some(t_fire);
+    let _ = v2.update(Msg::Slideshow(SsMsg::Timer(timer_gen, t_fire)), &mut s, false);
+    assert_eq!(v2.index, 0, "keeps showing outgoing photo while incoming decodes");
+    assert_eq!(v2.slideshow.pending, Some(1));
+    assert!(v2.slideshow.timer(&s).is_none(), "timer waits until shown");
+
+    // Incoming photo finishes decoding at t_ready -> switches and arms timer from t_ready.
+    let t_ready = t_fire + Duration::from_millis(400);
+    v2.clock = Some(t_ready);
+    let path_b = files[1].clone();
+    let gen_b = v2.images.peek(&path_b).map(|slot| slot.generation).unwrap_or(1);
+    let _ = v2.update(Msg::Done(Done::Header(path_b.clone(), gen_b, header())), &mut s, false);
+    let level = Level {
+        stage: Stage::Screen,
+        handle: iced::widget::image::Handle::from_rgba(4, 3, px(80).2),
+        width: 4,
+        height: 3,
+        flipped: false,
+        alloc: None,
+        backdrop: None,
+    };
+    let _ = v2.update(Msg::Allocated(path_b, gen_b, level), &mut s, false);
+    assert_eq!(v2.index, 1);
+    assert_eq!(v2.slideshow.pending, None);
+    assert_eq!(v2.slideshow.armed_at, Some(t_ready));
+    assert!(v2.slideshow.timer(&s).is_some());
+}
+
+#[test]
+fn ac_ss_5_timer_sleep_hold_and_pause_idle() {
+    let t0 = Instant::now();
+    let mut v = viewer_with(3, 0, t0);
+    let mut s = settings::Viewer::default();
+
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    assert!(v.slideshow.timer(&s).is_some());
+    assert_eq!(
+        v.slideshow.holding_awake(),
+        cfg!(any(windows, target_os = "macos"))
+    );
+    assert!(!v.slideshow.fading(t0), "no frame clock between steps");
+
+    // Paused: no timer, sleep hold released, no frame clock.
+    let _ = v.update(Msg::Slideshow(SsMsg::PauseToggle), &mut s, false);
+    assert!(v.slideshow.paused);
+    assert!(v.slideshow.timer(&s).is_none());
+    assert!(!v.slideshow.holding_awake());
+
+    // Stale timer firing while paused is ignored.
+    let stale_gen = v.slideshow.timer_gen;
+    let _ = v.update(Msg::Slideshow(SsMsg::Timer(stale_gen, t0)), &mut s, false);
+    assert_eq!(v.index, 0);
+
+    // Stop releases sleep hold.
+    let _ = v.update(Msg::Slideshow(SsMsg::PauseToggle), &mut s, false);
+    let _ = v.update(Msg::Slideshow(SsMsg::Stop), &mut s, false);
+    assert!(!v.slideshow.holding_awake());
+    assert!(v.slideshow.timer(&s).is_none());
+}
+
+#[test]
+fn ac_ss_6_hostile_single_photo_decode_error_deleted_and_all_failed() {
+    let t0 = Instant::now();
+    let mut s = settings::Viewer::default();
+
+    // 1 photo: runs without error, no timer armed, stepping does nothing.
+    let mut one = viewer_with(1, 0, t0);
+    let _ = one.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    assert!(one.slideshow.active);
+    assert!(one.slideshow.timer(&s).is_none());
+    let _ = one.update(Msg::Slideshow(SsMsg::Next), &mut s, false);
+    assert_eq!(one.index, 0);
+
+    // Photo 1 fails to decode / deleted mid-show (Error::Missing): skipped, show goes on to 2.
+    let mut v = Viewer::default();
+    v.clock = Some(t0);
+    let files = vec![
+        PathBuf::from("/p/0.jpg"),
+        PathBuf::from("/p/1_deleted.jpg"),
+        PathBuf::from("/p/2.jpg"),
+    ];
+    v.show_decoded(files.clone(), 0, header(), px(10), None);
+    v.show_decoded(files.clone(), 2, header(), px(90), None);
+    v.index = 0;
+
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    let (timer_gen, _) = v.slideshow.timer(&s).unwrap();
+    // Timer fires -> tries index 1 (not decoded yet -> pending = Some(1)).
+    let _ = v.update(Msg::Slideshow(SsMsg::Timer(timer_gen, t0)), &mut s, false);
+    assert_eq!(v.slideshow.pending, Some(1));
+    let gen_1 = v.images.peek(&files[1]).map(|sl| sl.generation).unwrap_or(1);
+    // Pool reports file deleted (Error::Missing) -> skipped, advances to photo 2!
+    let _ = v.update(
+        Msg::Done(Done::Failed(
+            files[1].clone(),
+            gen_1,
+            Error::Missing,
+            Stage::Screen,
+        )),
+        &mut s,
+        false,
+    );
+    assert!(v.slideshow.active);
+    assert_eq!(v.index, 2);
+    assert!(v.slideshow.failed.contains(&files[1]));
+
+    // All photos failing: stops slideshow with error card on the failed slot.
+    let mut bad = Viewer::default();
+    bad.clock = Some(t0);
+    let bad_files = vec![PathBuf::from("/bad/0.jpg"), PathBuf::from("/bad/1.jpg")];
+    bad.shown = true;
+    bad.files = bad_files.clone();
+    bad.index = 0;
+    for p in &bad_files {
+        let slot = Slot {
+            error: Some(Error::Empty),
+            ..Slot::default()
+        };
+        bad.images.insert(p.clone(), slot, 0);
+    }
+    let _ = bad.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    assert!(!bad.slideshow.active, "stops when all photos fail");
+    assert!(bad.slot().is_some_and(|sl| sl.error.is_some()));
+}

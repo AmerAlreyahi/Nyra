@@ -624,6 +624,20 @@ impl State {
                 self.settings.viewer.loop_ends = on;
                 self.remember();
             }
+            Message::ViewerSlideshowInterval(secs) => {
+                if lucidra_core::settings::SLIDESHOW_INTERVALS.contains(&secs) {
+                    self.settings.viewer.slideshow_interval = secs;
+                    self.remember();
+                }
+            }
+            Message::ViewerSlideshowShuffle(on) => {
+                self.settings.viewer.slideshow_shuffle = on;
+                self.remember();
+            }
+            Message::ViewerSlideshowTransition(t) => {
+                self.settings.viewer.slideshow_transition = t;
+                self.remember();
+            }
             Message::Hwdec(on) => {
                 self.settings.player.hwdec = on;
                 self.video.set_hwdec(on);
@@ -679,6 +693,7 @@ impl State {
                 self.fades.tick(now);
                 self.pages.prune(now);
                 self.viewer.prune_slide(now);
+                self.viewer.slideshow.prune(now);
                 self.notes.prune(now);
                 self.body.prune(now);
                 self.videos_body.prune(now);

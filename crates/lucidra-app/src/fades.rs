@@ -34,11 +34,17 @@ impl Targets {
         let viewer = state.viewer.shown && !v.covers();
         let song = !v.covers() && !state.viewer.shown && state.song_expanded();
         Targets {
-            viewer: (viewer, state.viewer.chrome && !state.viewer.zen),
+            viewer: (
+                viewer,
+                match state.viewer.slideshow.active {
+                    true => state.viewer.slideshow.controls,
+                    false => state.viewer.chrome && !state.viewer.zen,
+                },
+            ),
             video: (v.covers(), v.chrome || v.failure.is_some()),
             song: (song, state.current.chrome || state.player.failure.is_some()),
             panel: state.settings.player.panel && state.expanded(),
-            info: viewer && state.settings.viewer.info,
+            info: viewer && state.settings.viewer.info && !state.viewer.slideshow.active,
             modal: state.modal,
         }
     }

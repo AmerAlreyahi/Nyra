@@ -7,6 +7,7 @@
 //! Nothing here reads the disk or decodes on the UI thread: the folder listing runs on a thread
 //! of its own, every decode on the pool, and each level reaches the screen through
 //! `image::allocate` (iced uploads it off the render thread) before it replaces the shown one.
+pub mod slideshow;
 pub mod zoom;
 
 use std::cmp::Ordering;
@@ -240,6 +241,8 @@ pub enum Key {
     Info,
     Zen,
     Fullscreen,
+    /// F5: start / stop the slideshow (AC-SS-1).
+    Slideshow,
     /// Space / Shift+Space: the next / previous photo (never mirrored: not an arrow).
     NextPhoto,
     PreviousPhoto,
@@ -300,6 +303,7 @@ pub enum Msg {
     Library,
     ShowInFolder,
     CopyPath,
+    Slideshow(slideshow::Msg),
 }
 
 /// What an update asks of the app beyond its task.
@@ -311,7 +315,7 @@ pub struct Effects {
 
 /// The photo a step has just left, kept to be drawn while it fades and drifts out (`SLIDE`,
 /// AC-ML-5): its texture, its size, how it was shown.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Ghost {
     pub handle: Handle,
     pub image: Size,
@@ -364,6 +368,7 @@ pub struct Viewer {
     pub spin: lucidra_kit::anim::Glide<1>,
     pub zen: bool,
     pub fullscreen: bool,
+    pub slideshow: slideshow::Slideshow,
     window: Option<window::Id>,
     pool: Option<Pool>,
     to_app: Option<mpsc::UnboundedSender<Done>>,
@@ -402,6 +407,7 @@ impl Default for Viewer {
             spin: lucidra_kit::anim::Glide::new([0.0], Instant::now()),
             zen: false,
             fullscreen: false,
+            slideshow: slideshow::Slideshow::default(),
             window: None,
             pool: None,
             to_app: None,

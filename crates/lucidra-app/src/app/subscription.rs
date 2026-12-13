@@ -85,6 +85,11 @@ impl State {
                     lucidra_kit::motion::beats().map(|t| Message::Viewer(viewer::Msg::Beat(t))),
                 );
             }
+            if let Some((generation, wait)) = self.viewer.slideshow.timer(&self.settings.viewer) {
+                subs.push(lucidra_kit::motion::once(generation, wait).map(|(g, t)| {
+                    Message::Viewer(viewer::Msg::Slideshow(viewer::slideshow::Msg::Timer(g, t)))
+                }));
+            }
         }
         Subscription::batch(subs)
     }
@@ -94,6 +99,7 @@ impl State {
         self.fades.moving()
             || self.viewer.gliding()
             || self.viewer.sliding(self.now)
+            || self.viewer.slideshow.fading(self.now)
             || self.viewer.spinning(self.now)
             || lucidra_kit::motion::Moving::moving(&self.current.dock, self.now)
             || lucidra_kit::motion::Moving::moving(&self.current.lift, self.now)

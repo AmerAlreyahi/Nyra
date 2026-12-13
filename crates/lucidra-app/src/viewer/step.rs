@@ -38,6 +38,7 @@ impl Viewer {
                             .and_then(|c| s.files.iter().position(|f| *f == c))
                             .unwrap_or(s.index.min(s.files.len() - 1));
                         self.files = s.files;
+                        self.slideshow_on_listed(settings);
                         return self.want();
                     }
                     // an empty folder: the empty state; an unreadable one keeps the single file
@@ -49,8 +50,20 @@ impl Viewer {
                     Err(e) => eprintln!("lucidra: listing the folder: {e}"),
                 }
             }
-            Msg::Done(done) => return self.done(done),
-            Msg::Allocated(path, generation, level) => self.allocated(&path, generation, level),
+            Msg::Done(done) => {
+                let t = self.done(done);
+                if self.slideshow.active {
+                    let s = self.slideshow_on_decode(settings);
+                    return Task::batch([t, s]);
+                }
+                return t;
+            }
+            Msg::Allocated(path, generation, level) => {
+                self.allocated(&path, generation, level);
+                if self.slideshow.active {
+                    return self.slideshow_on_decode(settings);
+                }
+            }
             Msg::Go(go) => return self.go(go, settings),
             Msg::Key(key) => return self.key(key, settings, rtl, fx),
             Msg::ZoomIn | Msg::ZoomOut => {
@@ -116,6 +129,14 @@ impl Viewer {
             },
             Msg::DoubleClick => return self.set_fullscreen(!self.fullscreen),
             // the click that closes the zoom menu does only that (as in the Player)
+            Msg::Click if self.slideshow.active => {
+                self.before_click = None;
+                if self.slideshow.interval_menu {
+                    self.slideshow.interval_menu = false;
+                } else {
+                    return self.slideshow_stop();
+                }
+            }
             Msg::Click if self.menu => {
                 self.menu = false;
                 // (nothing of the controls changed: a double click has nothing to take back)
@@ -240,13 +261,18 @@ impl Viewer {
                 }
                 if self.may_hide(self.held) && now.saturating_duration_since(self.last_move) >= IDLE
                 {
-                    self.chrome = false;
+                    if self.slideshow.active {
+                        self.slideshow.controls = false;
+                    } else {
+                        self.chrome = false;
+                    }
                     self.over.clear();
                 }
             }
             Msg::Library => return self.close(),
             // (the app does these: it owns the failure line and the Copied note)
             Msg::ShowInFolder | Msg::CopyPath => {}
+            Msg::Slideshow(m) => return self.slideshow_msg(m, settings, fx),
         }
         Task::none()
     }
@@ -254,6 +280,9 @@ impl Viewer {
     /// Esc (spec flow 1 step 10, AC-UXF-3): the menu, then the info panel, then zen, then full
     /// screen, then the Viewer itself closes to the library.
     pub fn escape(&mut self, settings: &mut settings::Viewer) -> (Task<Msg>, Effects) {
+        if self.slideshow.active {
+            return (self.slideshow_stop(), Effects::default());
+        }
         if self.menu {
             self.menu = false;
         } else if settings.info {
@@ -289,7 +318,11 @@ impl Viewer {
         if !far {
             return;
         }
-        self.last_move = Instant::now();
+        self.last_move = self.now();
+        if self.slideshow.active {
+            self.slideshow.controls = true;
+            return;
+        }
         if self.zen {
             // zen: only the bottom band brings the toolbar back (spec §9.2)
             if at.y >= self.viewport.height - ZEN_EDGE {
@@ -308,6 +341,24 @@ impl Viewer {
         rtl: bool,
         fx: &mut Effects,
     ) -> Task<Msg> {
+        if self.slideshow.active {
+            let msg = match key {
+                Key::Slideshow => Msg::Slideshow(slideshow::Msg::Stop),
+                Key::NextPhoto => Msg::Slideshow(slideshow::Msg::PauseToggle),
+                Key::Left => Msg::Slideshow(if rtl {
+                    slideshow::Msg::Next
+                } else {
+                    slideshow::Msg::Previous
+                }),
+                Key::Right => Msg::Slideshow(if rtl {
+                    slideshow::Msg::Previous
+                } else {
+                    slideshow::Msg::Next
+                }),
+                _ => return Task::none(),
+            };
+            return self.step(msg, settings, rtl, fx);
+        }
         let msg = match key {
             // ← / → as seen: in RTL the next image is on the left
             Key::Left => Msg::Go(if rtl { Go::Next } else { Go::Previous }),
@@ -324,6 +375,7 @@ impl Viewer {
             Key::Info => Msg::Info,
             Key::Zen => Msg::Zen,
             Key::Fullscreen => Msg::Fullscreen,
+            Key::Slideshow => Msg::Slideshow(slideshow::Msg::Start),
             Key::NextPhoto => Msg::Go(Go::Next),
             Key::PreviousPhoto => Msg::Go(Go::Previous),
         };
