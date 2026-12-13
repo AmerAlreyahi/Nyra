@@ -146,6 +146,10 @@ fn findings() -> Vec<String> {
         if rel.ends_with("lucidra-kit/src/motion.rs")
             || rel.contains("lucidra-kit/src/anim/")
             || rel.contains("lucidra-kit/src/testing/")
+            // test code lives in `*_tests.rs` / `tests.rs` files, which `code()` used to cut
+            // off the tail of the code file
+            || rel.ends_with("_tests.rs")
+            || rel.ends_with("/tests.rs")
         {
             continue;
         }
