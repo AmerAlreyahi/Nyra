@@ -11,11 +11,11 @@ inert, the clock stops after settle, reduced motion instant, chrome-hold rules a
 |---|---|---|
 | Viewer / video / song chrome show-hide with slide (`CHROME`, 8 px) | `anim/bars.rs` (`bar_shift`, `Edge`), `fades::chrome`, `view/viewer.rs`, `video.rs`, `song.rs` | top bar up, toolbar and minimap down, each side arrow out toward its own edge (mirrored in RTL); driven by the existing chrome fader's opacity |
 | Info panel `PANEL` | `Fades.info`, `view/viewer.rs::panel_at_end`, `anim::from_end` | rides in 32 px from the end edge and fades; leaves as an inert copy; the next arrow glides clear of it |
-| Photo to photo `SLIDE` | `anim/slide.rs`, `Viewer.slide/ghost`, `view/photo.rs` | the new photo is current at once; it slides in 40 px (from the end edge for Next, mirrored in RTL) while the old one (kept `Ghost`) drifts out and fades; a step during a slide (held key) skips it |
+| Photo to photo `SLIDE` | `anim/slide.rs`, `Viewer.slide/ghost`, `view/photo.rs` | the new photo is current at once and fully opaque from the first frame; it glides the last 40 px (from the end edge for Next, mirrored in RTL) on top while the old one (kept `Ghost`) drifts out and fades underneath; a step soon after the last (a held key, by time) skips it |
 | Wrap note, Copied, volume indicator (`Appear`) | `notes.rs`, `State.notes`, views | rise in (toast pace), leave as a kept copy |
 | Zoom menu (`MENU`), minimap | `notes.rs` | grow in, leave as a copy |
 | Floating player `DOCK` | `Current.dock`, `State::float_left` | after a drop into the other corner it springs from where it was let go |
-| Viewer / video / song opening `HERO` (simplified) | `Fades.hero`, `view::hero` | grows from 0.94 about the window centre with a fade |
+| Viewer / video / song opening `HERO` (simplified) | `Fades.hero`, `view::hero_look` | grows from 0.94 about the window centre, fully opaque (no fade: the first frame is never empty) |
 | Floating player leaving (`Appear` exit) | `Current.exit`, `view/current.rs::copy`, `gone` | × (or a stage / the Viewer covering it) leaves a copy of how it was, fading, inert; the content card always has its player layer slot (an empty `Space` at rest) |
 | Floating player picked up, pill to card | `Current.lift`, `Current.card_h` | 1.04 (`PICK_UP`) while a drag runs, spring back on the drop; a pill that turns into a card grows upward (height `Glide`, clipped while it moves) |
 | Song stage collapse | `Fades.stage_out`, `view::stage_out` | the stage folds as a fading copy over the library (opacity only, `HERO` exit) |
@@ -73,7 +73,7 @@ textures are drawn instead of one. Not measured: frame rate on a real GPU.
    when the mirrored texture arrives (ponytail in `viewer.rs`). The Up next / Info tab has the thumb glide but its content does
    not `Switch`. The song stage's own error card is not an `Appear` (the Player's is). Album art and words crossfade on the
    song stage, not in the pill. Queue `LIST` covers the keyboard moves and the removal (the only ways the queue changes order).
-   Stage colours now fade in a fade scope (`media::stage_colour`), so a page growing in or folding away shows what is under it.
+   Stage colours fade in a fade scope (`media::stage_colour`): only the song stage folding is in one now (the grow is opaque).
 3. Zoom menu and minimap grow from their own centre, not from the anchor corner.
 4. The info panel slides 32 px (as the player panel does), not a full slide.
 5. Goldens of the CPU renderer show fades (the tests say "GPU" for the build); the rest frames are unchanged.
@@ -103,10 +103,19 @@ textures are drawn instead of one. Not measured: frame rate on a real GPU.
 7. Film: open Speed, Subtitles and Audio: each grows in and fades out; a film with a resume point shows its card growing in.
 8. Reduce motion on: all of the above are instant. CPU at rest is about 0 %.
 
+## Review and break
+
+AC-ML-5 got "fix first" from the reviewer and the breaker; every finding, its commit and its test are in
+`docs/reviews/2026-12-13-motion-lively-ac-ml-5.md`. Changes of behaviour since the table above: a held key slides once
+(decided by time since the last step), the new photo is opaque from the first frame (lead decision), rotate keeps at most
+a quarter turn in flight, reduced motion turned off again does not revive a stopped motion, a card resized with the window
+follows the width, the stage fold keeps its words, the grow is opaque, the queue list motion keeps every change in flight
+(bounded at 8) and resets when the queue is replaced. Not fixed: a backwards tick (cannot happen with the OS clock).
+
 ## Handover
 
-- State: AC-ML-5 is built except item 8 below, all committed on `feat/motion-lively`; nothing pushed. Gate results are in the
-  report that came with this note.
+- State: AC-ML-5 is built and the review/break fixes are in (see Review and break), all committed on `feat/motion-lively`;
+  nothing pushed. Gate results are in the report that came with this note.
 - Not done: **HERO as a real `Morph` from the grid tile.** The grid does not report the clicked tile's rect (the tile is a kit
   `Stop` button; its rect is only known to the widget, and the justified-row x position is not kept by the library). Needs the
   library to publish the pressed tile's rect with `Msg::Open` (or a shared cell the tile writes on press). The 0.94 grow stays,
