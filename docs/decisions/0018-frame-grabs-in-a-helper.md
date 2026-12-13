@@ -69,17 +69,21 @@ about RAW.
 5. **Idle exit after 30 s** (the same as RAW), which frees libmpv's memory the way no allocator trim
    can. `trim_heap` stays in the engine (it still helps a child that works for a long time) and is
    marked `ponytail:` as glibc-only.
-6. **Environment.** The child starts with a cleared environment plus where libmpv is found
-   (`LUCIDRA_LIBMPV`, `LD_LIBRARY_PATH`, `DYLD_*`, `PATH`) and the temp variables.
+6. **Environment.** The child starts with a cleared environment plus `LUCIDRA_LIBMPV` (a custom libmpv
+   and the tests), `LD_LIBRARY_PATH` / `DYLD_*` / `PATH` (so a libmpv a user placed through the system's
+   own loader variables is found as it would be by the app) and the temp variables. The loader's normal
+   search, the paths next to the executable, needs none of them: the child IS the app's executable.
 
 ## Consequences
 
-- Measured (release, this machine, `docs/perf.md`): the app's resident memory after any number of
-  grabs is 3 MB (was 281 / 707 MB with three busy threads and +58 to +144 MB held when idle), and 0
-  helpers are alive 34 s after the last grab. Cost: 1080p grab 82 → 102 ms (a pipe, a spawn-free
-  round trip, a JPEG copy), a first grab in a session +70 ms (spawning the child), pool throughput
-  31.7 → 28.9 grabs/s (1080p) and 7.6 → 7.1 (4K), and about 40 ms more for a picture the app does not
-  accept (a dark frame: the verdict wait).
+- Measured (release, this machine, `docs/perf.md`; the process measured is `grab_bench`, standing in
+  for the app): its resident memory after any number of grabs is 3 MB (in process: 302 / 654 MB with
+  three busy threads and +58 to +144 MB held when idle), and 0 helpers are alive 34 s after the last
+  grab. Cost: a 1080p grab 82 → 102 ms (a pipe round trip and a JPEG copy), a first grab in a session
+  +70 ms (spawning the child), about 40 ms more for a picture the app does not accept (a dark frame:
+  the verdict wait). Pool throughput and total CPU are equal within noise (35.9 → 36.1 grabs/s at
+  1080p, 332 % of one core on either side; 8.3 → 8.2 at 4K): the work moved to the children, which
+  peak at 429 / 791 MB while it runs.
 - A film is held open by the child, not the app. On Windows an open film still blocks deleting or
   renaming it for the length of a grab (at most 5 s): "delete to trash" must cancel the film's pending
   ticket first (the app keys its pending tickets by id); the library has no trash action yet, so this

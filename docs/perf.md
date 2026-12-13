@@ -1016,14 +1016,24 @@ none at 8K where it is noise), 70 ms once per child (the spawn: first handle 144
 is the cost of a nearly black first frame: each rejected frame also costs the 40 ms the child waits for the app's
 verdict, so 228 → 380 ms at 1080p (a good first frame, the usual case, pays nothing).
 
-| Pool of 3, one film in a loop | Grabs/s | App RSS peak / after | Helpers' RSS peak | App CPU |
-|---|---|---|---|---|
-| 1080p, in process | 31.7 | 281 / 271 MB | none | 318 % |
-| 1080p, helpers | 28.9 (-9 %) | **3 / 3 MB** | 429 MB (three children) | 1 % |
-| 4K HEVC, in process | 7.6 | 707 / 701 MB | none | 313 % |
-| 4K HEVC, helpers | 7.1 (-7 %) | **3 / 4 MB** | 800 MB (three children) | 1 % |
+Pool of 3 threads, one film in a loop for 8 s, in the SAME session (the box was quieter than for the first
+run, so these supersede the 31.7 / 28.9 pair: the earlier -9 % was noise). "grab_bench RSS" is the resident size of
+the `grab_bench` process, which stands in for the app (it holds nothing but the bench loop and the library
+crates; the real app's idle number is a separate measurement, not made here); the helpers' columns are summed
+over the three children.
 
-Idle (34 s after the last grab): app RSS **3 MB**, helpers alive **0**, CPU 0 ms in 5 s (in process: 67-81 MB
+| Pool of 3, one film in a loop | Grabs/s | grab_bench CPU | Helpers' CPU | grab_bench RSS peak / after | Helpers' RSS peak |
+|---|---|---|---|---|---|
+| 1080p, in process | 35.9 | 332 % of one core | none | 302 / 279 MB | none |
+| 1080p, helpers | 36.1 | 1 % | 332 % | **3 / 3 MB** | 429 MB |
+| 4K HEVC, in process | 8.3 | 316 % | none | 654 / 590 MB | none |
+| 4K HEVC, helpers | 8.2 | 0 % | 323 % | **3 / 4 MB** | 791 MB |
+
+Reading. The work moved, it did not grow: the same grabs per second for the same total CPU (the pipe and the
+JPEG copy are inside the noise). What changed is where the memory and the CPU sit and for how long: the
+process that holds the UI no longer holds libmpv.
+
+Idle (34 s after the last grab): `grab_bench` RSS **3 MB**, helpers alive **0**, CPU 0 ms in 5 s (in process: 67-81 MB
 resident for the rest of the session, +58 MB after one grab and +144 MB after a mixed run in the break round).
 After 500 scrolled films (a third cancelled at once, 99 unplayable): **0 frame files left** (was 94 files,
-54 MB), the app's file descriptors 7 against 4 at the start (one idle pipe per child, bounded by the three).
+54 MB), the bench's file descriptors 7 against 4 at the start (one idle pipe per child, bounded by the three).
