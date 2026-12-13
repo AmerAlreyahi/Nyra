@@ -349,6 +349,8 @@ pub struct State {
     )>,
     /// The same for the Videos page.
     pub videos_body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
+    /// The song stage's cover and words: a new track fades over the old (`CROSSFADE`, AC-ML-5).
+    pub stage: lucidra_kit::anim::Crossfade<Option<crate::view::song::Words>>,
     /// The drop target over the window while files are dragged over it.
     pub drop_over: lucidra_kit::anim::Appear<()>,
     /// The Viewer's wrap note, the Copied pill and the Player's volume indicator (`Appear`).
@@ -447,6 +449,7 @@ impl State {
             ),
             reflow: None,
             grid_seen: None,
+            stage: lucidra_kit::anim::Crossfade::new(None, Instant::now()),
             videos_body: lucidra_kit::anim::Crossfade::new(
                 crate::view::library::Body::Waiting,
                 Instant::now(),
@@ -782,6 +785,24 @@ impl State {
         self.remember();
     }
 
+    /// The song stage's cover and words follow the track (AC-ML-5): a new one fades over the old;
+    /// the stage opening shows them as they are (its own grow-in is the motion); closed, nothing
+    /// is kept.
+    fn follow_stage(&mut self, now: Instant) {
+        let words = match self.song_expanded() {
+            true => crate::view::song::words(self, crate::i18n::s()),
+            false => None,
+        };
+        match (self.stage.value().is_some(), words) {
+            (false, Some(w)) => self.stage = lucidra_kit::anim::Crossfade::new(Some(w), now),
+            (true, Some(w)) => {
+                self.stage.show(Some(w), now);
+            }
+            (true, None) => self.stage = lucidra_kit::anim::Crossfade::new(None, now),
+            (false, None) => {}
+        }
+    }
+
     /// The notes over the media turn toward what the state asks (AC-ML-5).
     fn follow_notes(&mut self, now: Instant) {
         let p = &self.settings.player;
@@ -890,6 +911,7 @@ impl State {
         self.fades
             .follow(fades_before, fades_now, self.ctx.as_ref(), now);
         self.follow_notes(now);
+        self.follow_stage(now);
         // a library grid that comes back (the Viewer or the Player closed, another page left)
         // is a new scroll area: the Timeline is put back where it was (AC-LIB-12), a folder's
         // starts at its top
@@ -2110,6 +2132,7 @@ impl State {
                 self.notes.prune(now);
                 self.body.prune(now);
                 self.videos_body.prune(now);
+                self.stage.prune(now);
                 if self
                     .reflow
                     .as_ref()
@@ -2701,6 +2724,7 @@ impl State {
             || lucidra_kit::motion::Moving::moving(&self.thumbs, self.now)
             || lucidra_kit::motion::Moving::moving(&self.body, self.now)
             || lucidra_kit::motion::Moving::moving(&self.videos_body, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.stage, self.now)
             || self
                 .reflow
                 .as_ref()
@@ -3965,6 +3989,43 @@ mod tests {
         );
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
         assert!(!s.animating());
+    }
+
+    /// AC-ML-5 (CROSSFADE): on the song stage a new track's cover and words fade over the old
+    /// ones and the clock stops after; opening the stage shows them as they are (no fade of
+    /// their own); closed, nothing is kept; reduced motion is instant.
+    #[test]
+    fn ac_ml_5_the_stage_words_crossfade_on_a_track_change() {
+        use crate::player::Track;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        s.player
+            .queue
+            .add(["/m/a.flac", "/m/b.flac"].map(|p| Track::new(p.into())));
+        s.player.queue.set_current(0);
+        let _ = s.update(Message::Current(current::Msg::Toggle));
+        assert!(s.song_expanded() && s.stage.value().is_some());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating(), "opening: no crossfade of its own");
+        s.player.queue.set_current(1);
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(1)));
+        assert!(s.animating(), "a new track fades over the old");
+        assert_eq!(
+            s.stage.value().as_ref().map(|w| w.title.as_str()),
+            Some("b"),
+            "the new words are current at once"
+        );
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating(), "the clock stops");
+        lucidra_kit::motion::set_reduced(true);
+        s.player.queue.set_current(0);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(6)));
+        assert!(!s.animating(), "reduced motion: instant");
+        lucidra_kit::motion::set_reduced(false);
+        let _ = s.update(Message::Current(current::Msg::Collapse));
+        assert!(s.stage.value().is_none(), "closed: nothing kept");
     }
 
     /// AC-ML-5 (GLIDE): the expanded player's Up next | Info tabs share one thumb that glides
