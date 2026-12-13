@@ -17,3 +17,10 @@ toml = { version = "1", default-features = false, features = ["std", "serde", "p
 # The platform config dir (XDG on Linux, %APPDATA% on Windows, Application Support on macOS).
 # Tiny (dirs + dirs-sys + option-ext), no default features to turn off. MIT OR Apache-2.0.
 dirs = "6"
+# Cover bytes (the one reader of a song's embedded picture, shared by the library and the player;
+# the same pinned lofty they use, no default features: nothing new in the tree). MIT OR Apache-2.0.
+lofty = { version = "=0.22.4", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+# O_NONBLOCK for opening a cover file (already in the tree: lucidra-library, lucidra-player; no size).
+libc = "0.2"
