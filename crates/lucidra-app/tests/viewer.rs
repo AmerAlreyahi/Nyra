@@ -213,22 +213,10 @@ fn check_oled(name: &str, prepare: impl Fn(&mut State, Direction)) {
         );
         lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
         let path = file(&format!("viewer-{name}-oled-{}@1x", dir.id()));
-        if std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some() {
-            testing::write_png(&path, w, h, &px).unwrap();
-            continue;
+        let name = format!("{name}-oled-{}", dir.id());
+        if let Err(e) = testing::golden::compare_within(&path, "viewer", &name, w, h, &px, 0) {
+            panic!("{e}");
         }
-        let bytes =
-            std::fs::read(&path).unwrap_or_else(|_| panic!("{}: no golden", path.display()));
-        let (gw, gh, golden) = testing::decode_png(&bytes).unwrap();
-        assert_eq!((gw, gh), (w, h), "{}", path.display());
-        let off = (px.chunks(4).zip(golden.chunks(4)))
-            .filter(|(a, b)| a != b)
-            .count();
-        assert!(
-            off * 1000 <= (w * h) as usize,
-            "{}: {off} pixels differ",
-            path.display()
-        );
     }
 }
 
