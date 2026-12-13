@@ -337,3 +337,32 @@ fn bench_idle_rss_and_respawn() {
     let respawn = open(&a);
     eprintln!("first open after the idle exit {respawn:.1} ms (warm {warm:.1} ms)");
 }
+
+/// Re-review 6: what the removed sniff cost per photo (an open and a 32-byte read of every file
+/// before its real read), on 2000 JPEGs in the page cache.
+#[test]
+#[ignore]
+fn bench_the_saved_sniff_read() {
+    use std::io::Read;
+    let dir = temp_dir("perf-sniff");
+    let jpg = solid_jpeg(64, 48, [1, 2, 3]);
+    let files: Vec<PathBuf> = (0..2000)
+        .map(|i| {
+            let p = dir.join(format!("p{i}.jpg"));
+            std::fs::write(&p, &jpg).unwrap();
+            p
+        })
+        .collect();
+    let sniff_all = || {
+        let mut buf = [0u8; 32];
+        for p in &files {
+            let mut f = std::fs::File::open(p).unwrap();
+            let _ = f.read(&mut buf).unwrap();
+        }
+    };
+    let ms = time(9, sniff_all);
+    stats("sniff (open + 32-byte read) of 2000 cached files", ms.clone());
+    let mut m = ms;
+    m.sort_by(|a, b| a.total_cmp(b));
+    eprintln!("= {:.1} us per file", m[m.len() / 2] * 1e3 / 2000.0);
+}

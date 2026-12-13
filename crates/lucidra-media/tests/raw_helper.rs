@@ -264,3 +264,39 @@ fn rereview_5_an_unusable_temp_dir_falls_back_to_the_pipe() {
     }
     raw_helper::shutdown();
 }
+
+/// Re-review 6: the extension decides, so a photo costs ONE read of its file and a RAW none in
+/// this process (the helper reads it): no sniff before the real read (docs/perf.md, "saved read").
+#[test]
+fn rereview_6_the_extension_decides_without_an_extra_read_of_the_file() {
+    use lucidra_media::image::decode::SOURCE_OPENS;
+    use std::sync::atomic::Ordering::Relaxed;
+    let _g = setup_helper();
+    let dir = temp_dir("reads");
+    let jpg = dir.join("photo.jpg");
+    std::fs::write(&jpg, solid_jpeg(64, 48, [1, 2, 3])).unwrap();
+    let dng = dir.join("shot.dng");
+    std::fs::write(&dng, valid_dng_bytes()).unwrap();
+    let disguised = dir.join("shot.jpg.renamed.jpg");
+    std::fs::write(&disguised, valid_dng_bytes()).unwrap();
+    let reads = |f: &dyn Fn()| {
+        let before = SOURCE_OPENS.load(Relaxed);
+        f();
+        SOURCE_OPENS.load(Relaxed) - before
+    };
+    let got = [
+        reads(&|| {
+            thumb::make(&jpg, &Ticket::new(), |_| {}).unwrap();
+        }),
+        reads(&|| media::open(&jpg, (640, 480), &Ticket::new(), |_| {})),
+        reads(&|| assert_valid_dng_opens(&dng)),
+        reads(&|| {
+            thumb::make(&dng, &Ticket::new(), |_| {}).unwrap();
+        }),
+        reads(&|| media::full(&dng, &Ticket::new(), |_| {})),
+        // a DNG named .jpg: one plain read finds out, then the helper reads it
+        reads(&|| assert_valid_dng_opens(&disguised)),
+    ];
+    assert_eq!(got, [1, 1, 0, 0, 0, 1], "reads by this process: jpg thumb, jpg open, dng open, dng thumb, dng full, disguised dng");
+    raw_helper::shutdown();
+}

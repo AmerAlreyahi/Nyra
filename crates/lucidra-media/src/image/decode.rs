@@ -136,6 +136,11 @@ fn io_error(e: std::io::Error) -> Error {
     }
 }
 
+/// How many image files this process has opened to read them (tests count the opens a photo
+/// costs: re-review 6).
+#[cfg(any(test, feature = "testing"))]
+pub static SOURCE_OPENS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Reads `path` whole (one read; every level decodes from these bytes). Regular files only, at
 /// most [`MAX_FILE_BYTES`]; the bytes are held from the decode budget while the source lives.
 pub fn read(path: &Path) -> Result<Source, Error> {
@@ -152,6 +157,8 @@ pub fn read(path: &Path) -> Result<Source, Error> {
         return Err(Error::TooLarge);
     }
     let file = std::fs::File::open(path).map_err(io_error)?;
+    #[cfg(any(test, feature = "testing"))]
+    SOURCE_OPENS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let meta = file.metadata().map_err(io_error)?;
     if !meta.is_file() {
         return Err(not_a_file());
