@@ -21,6 +21,8 @@ pub struct Spec {
     pub max_frame: usize,
     /// A request running this long ends the process (above the parent's longest timeout).
     pub self_deadline_ms: u64,
+    /// Runs before the helper exits by itself (idle, stdin closed): the job's own tidying.
+    pub on_exit: fn(),
 }
 
 /// The id the app asked to cancel last; the running request checks it between its stages. Request
@@ -31,6 +33,11 @@ static REQUEST_STARTED: AtomicU64 = AtomicU64::new(0);
 
 /// Woken when a Cancel arrives (see [`wait_cancelled`]).
 static CANCEL_SEEN: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
+
+fn exit(on_exit: fn()) -> ! {
+    on_exit();
+    std::process::exit(0)
+}
 
 /// Whether the app asked to cancel request `req_id`.
 pub fn cancelled(req_id: u64) -> bool {
@@ -70,10 +77,11 @@ pub fn announce_unstoppable(req_id: u64, w: &mut dyn Write) {
 pub fn serve(spec: &Spec, mut handle: impl FnMut(&[u8], &mut dyn Write) -> Vec<u8>) -> ! {
     install_process_guards((spec.mem_limit)());
     let watchdog = spawn_watchdog(&REQUEST_STARTED, spec.self_deadline_ms);
+    let on_exit = spec.on_exit;
     let stdout = std::io::stdout();
     let mut writer = BufWriter::new(stdout.lock());
     if write_frame(&mut writer, &(spec.hello)()).is_err() {
-        std::process::exit(0);
+        exit(on_exit);
     }
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
     let max = spec.max_frame;
@@ -98,7 +106,7 @@ pub fn serve(spec: &Spec, mut handle: impl FnMut(&[u8], &mut dyn Write) -> Vec<u
                     }
                 }
             }
-            std::process::exit(0);
+            exit(on_exit);
         });
     // No request for `idle_exit`: exit, the app starts a new helper when work comes again.
     while let Ok(req_buf) = rx.recv_timeout((spec.idle_exit)()) {
@@ -112,5 +120,5 @@ pub fn serve(spec: &Spec, mut handle: impl FnMut(&[u8], &mut dyn Write) -> Vec<u
             break;
         }
     }
-    std::process::exit(0);
+    exit(on_exit);
 }

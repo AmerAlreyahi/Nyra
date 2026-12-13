@@ -29,6 +29,7 @@ pub fn serve() -> ! {
         idle_exit: || codec::IDLE_EXIT,
         max_frame: 1 << 16,
         self_deadline_ms: SELF_DEADLINE_MS,
+        on_exit: super::super::remove_scratch_folder,
     };
     shared::serve(&spec, handle)
 }

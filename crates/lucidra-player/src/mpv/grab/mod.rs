@@ -255,6 +255,17 @@ fn seek(
 // ponytail: the names come from `random_u64` (std's randomly keyed hasher plus the clock), enough
 // to be unguessable from outside; a CSPRNG (getrandom) if a frame file ever holds more than a
 // thumbnail.
+/// The per-process folder [`frame_path`] last made.
+static MADE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Removes this process's (empty) frame folder: the helper's tidying when it exits by itself. A
+/// killed helper's empty folder is swept by the cache trim.
+pub(crate) fn remove_scratch_folder() {
+    if let Some(dir) = MADE.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = std::fs::remove_dir(dir);
+    }
+}
+
 fn frame_path(scratch: &Path) -> Option<PathBuf> {
     static DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let random = lucidra_core::helper::guard::random_u64;
@@ -265,6 +276,7 @@ fn frame_path(scratch: &Path) -> Option<PathBuf> {
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut made, 0o700);
     made.create(&dir).ok()?;
+    *MADE.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir.clone());
     Some(dir.join(format!("{:016x}.tmp.jpg", random())))
 }
 
