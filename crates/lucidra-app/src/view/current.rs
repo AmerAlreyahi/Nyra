@@ -203,11 +203,12 @@ fn panel<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     use lucidra_kit::icon::Icon;
     use lucidra_kit::info_panel as info;
     let tab = state.current.tab;
-    let tabs = lucidra_kit::segmented::inline(
+    // (its thumb glides from one tab to the other, AC-ML-5)
+    let tabs = crate::lively::inline(
+        state,
+        crate::lively::Pick::PlayerTab,
         &[(Tab::UpNext, s.up_next), (Tab::Info, s.fp_info)],
         tab,
-        tab,
-        1.0,
         |t| Message::Current(Msg::Tab(t)),
     );
     let body: Element<'a, Message> = match (tab, state.current_item()) {
