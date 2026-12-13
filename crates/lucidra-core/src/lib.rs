@@ -8,6 +8,9 @@ pub mod scale;
 pub mod settings;
 mod settings_oled;
 mod settings_recover;
+pub mod zoom;
+#[cfg(test)]
+mod zoom_tests;
 #[cfg(test)]
 mod settings_recover_tests;
 
