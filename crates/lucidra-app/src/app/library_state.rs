@@ -4,11 +4,26 @@
 use super::*;
 
 impl State {
+    /// The search is on and has results: their grid takes the content card.
+    pub fn results_grid(&self) -> Option<Which> {
+        (self.searching() && !self.library.hits.is_empty()).then_some(Which::Search)
+    }
+
+    /// The search field holds a query and the library has something to search: the Search page
+    /// shows instead of the page of the route (Esc or an empty field brings that page back).
+    pub fn searching(&self) -> bool {
+        self.library.searching() && !self.library.empty()
+    }
+
     /// The library grid in the window's tree (a dialog over it keeps it; the Viewer and the Player
     /// replace it).
     pub fn shown_grid(&self) -> Option<Which> {
         if self.viewer.shown || self.expanded() {
             return None;
+        }
+        if self.searching() {
+            // (the results' grid, or none: the page of the route is not on screen under a search)
+            return self.results_grid();
         }
         match self.route() {
             Route::Timeline => Some(Which::Timeline),
@@ -63,6 +78,10 @@ impl State {
         if self.viewer.shown || self.expanded() || self.modal != Modal::None {
             return None;
         }
+        if self.searching() {
+            // (the results' grid, or none: the page of the route is not on screen under a search)
+            return self.results_grid();
+        }
         match self.route() {
             Route::Timeline => Some(Which::Timeline),
             Route::Folders => self.library.folder.map(Which::Folder),
@@ -103,6 +122,7 @@ impl State {
             h as u32,
             w as u32,
             self.library.filter as u64 * 2 + self.settings.library.layout as u64,
+            self.library.hits.rev,
             self.shape_of(which).zoom,
             songs,
         );

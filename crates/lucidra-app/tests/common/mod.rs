@@ -4,6 +4,7 @@
 
 use lucidra_kit::motion;
 
+pub mod goldens;
 pub mod mock_library;
 
 /// Says the GPU renderer draws, motion not reduced.

@@ -269,7 +269,7 @@ pub fn load(options: &Options) -> Start {
 pub const COPIED_FOR: Duration = lucidra_kit::motion::COPIED_FOR;
 
 /// What the thumbnail requests were made for: the grid, catalog generation, scroll offset, viewport
-/// height and width, filter and layout, and zoom level; and, while All songs shows, its scroll
+/// height and width, filter and layout, the search results' revision, and zoom level; and, while All songs shows, its scroll
 /// offset and the window height.
 type Wanted = (
     Option<Which>,
@@ -277,6 +277,7 @@ type Wanted = (
     u32,
     u32,
     u32,
+    u64,
     u64,
     lucidra_core::zoom::Zoom,
     Option<(u32, u32)>,
