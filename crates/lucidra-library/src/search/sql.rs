@@ -222,11 +222,22 @@ fn after(prefix: &[u8]) -> Vec<u8> {
     end
 }
 
-/// `in:` — the files under a folder: the folder is made of a library root and a path inside it
-/// (stored as the OS's own bytes, so the range compares bytes, not text).
+/// `in:` — the files under a folder: either a library root and a path inside it, or a bare
+/// folder name (`in:"Wadi Rum"`: any folder of that name, at any depth). Paths are stored as the
+/// OS's own bytes with its own separator, so the range compares bytes and the typed `/` and `\`
+/// are both turned into the separator first.
+// ponytail: byte ranges are case-sensitive; Windows paths should match without case — store a
+// folded copy of `rel_path` (or register a fold function on the reader) when that matters.
 fn inside(v: &str, roots: &[Root]) -> Piece {
+    inside_with(v, roots, std::path::MAIN_SEPARATOR)
+}
+
+/// [`inside`] for a library whose paths use `sep` (tests run both on any platform).
+pub(crate) fn inside_with(v: &str, roots: &[Root], sep: char) -> Piece {
     let norm = v.replace('\\', "/");
     let want = Path::new(norm.trim_end_matches('/'));
+    let sep_s = sep.to_string();
+    let bytes = |s: String| pathbytes::to_bytes(Path::new(&s));
     let mut cond: Vec<String> = Vec::new();
     let mut params: Vec<Value> = Vec::new();
     for root in roots {
@@ -236,13 +247,38 @@ fn inside(v: &str, roots: &[Root]) -> Piece {
             cond.push("p.root_id = ?".into());
             params.push(Value::Integer(root.id));
         } else if let Ok(rel) = want.strip_prefix(&rp) {
-            let lo = pathbytes::to_bytes(&rel.join(""));
+            let names: Vec<_> = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect();
+            let lo = bytes(format!("{}{sep}", names.join(&sep_s)));
             cond.push("(p.root_id = ? AND p.rel_path >= ? AND p.rel_path < ?)".into());
             params.extend([
                 Value::Integer(root.id),
                 Value::Blob(lo.clone()),
                 Value::Blob(after(&lo)),
             ]);
+        }
+    }
+    // a bare name (no root, no drive): the folder of that name anywhere under a root
+    let bare = !norm.starts_with('/') && norm.as_bytes().get(1) != Some(&b':') && !norm.is_empty();
+    if bare {
+        let name = norm.trim_matches('/').replace('/', &sep_s);
+        let top = bytes(format!("{name}{sep}"));
+        cond.push("(p.rel_path >= ? AND p.rel_path < ?)".into());
+        params.extend([Value::Blob(top.clone()), Value::Blob(after(&top))]);
+        cond.push("instr(p.rel_path, ?) > 0".into());
+        params.push(Value::Blob(bytes(format!("{sep}{name}{sep}"))));
+        // a library folder of that name is the folder itself
+        for root in roots.iter().filter(|r| {
+            r.path
+                .to_string_lossy()
+                .replace('\\', "/")
+                .trim_end_matches('/')
+                .ends_with(&format!("/{}", norm.trim_matches('/')))
+        }) {
+            cond.push("p.root_id = ?".into());
+            params.push(Value::Integer(root.id));
         }
     }
     if cond.is_empty() {
