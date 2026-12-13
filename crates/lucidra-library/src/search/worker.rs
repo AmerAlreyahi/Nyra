@@ -39,14 +39,18 @@ pub struct Found {
     pub millis: u32,
 }
 
-/// Item indexes by asset id for one catalog (built once per catalog, on this thread).
-struct Index {
+/// Item indexes by asset id for one catalog (built once per catalog, on the searching thread).
+#[derive(Default)]
+pub struct Index(Option<Mapped>);
+
+struct Mapped {
     of: Weak<Catalog>,
     by_id: HashMap<Id, u32>,
 }
 
 impl Index {
-    fn get<'a>(slot: &'a mut Option<Index>, cat: &Arc<Catalog>) -> &'a HashMap<Id, u32> {
+    fn get(&mut self, cat: &Arc<Catalog>) -> &HashMap<Id, u32> {
+        let slot = &mut self.0;
         let fresh = slot
             .as_ref()
             .is_some_and(|i| std::ptr::eq(i.of.as_ptr(), Arc::as_ptr(cat)));
@@ -56,7 +60,7 @@ impl Index {
                 // (a file kept in two places is one asset: its first item)
                 by_id.entry(it.id).or_insert(i as u32);
             }
-            *slot = Some(Index {
+            *slot = Some(Mapped {
                 of: Arc::downgrade(cat),
                 by_id,
             });
@@ -80,13 +84,12 @@ fn order(cat: &Catalog, by_id: &HashMap<Id, u32>, ids: &[Id]) -> Vec<u32> {
 pub fn items(
     conn: &Connection,
     cat: &Arc<Catalog>,
+    index: &mut Index,
     text: &str,
     limit: Option<usize>,
 ) -> rusqlite::Result<Vec<u32>> {
     let ids = super::run::ids(conn, &super::parse(text), limit)?;
-    let mut slot = None;
-    let by_id = Index::get(&mut slot, cat);
-    Ok(order(cat, by_id, &ids))
+    Ok(order(cat, index.get(cat), &ids))
 }
 
 /// Starts the thread on the catalog in `data`; `emit` is called from it with each answer.
@@ -100,7 +103,7 @@ pub fn spawn(data: PathBuf, emit: impl Fn(Found) + Send + 'static) -> Sender<Req
 
 fn run(data: &std::path::Path, rx: &Receiver<Request>, emit: &impl Fn(Found)) {
     let mut conn: Option<Connection> = None;
-    let mut index: Option<Index> = None;
+    let mut index = Index::default();
     let mut next: Option<Request> = None;
     loop {
         let Some(mut req) = next.take().or_else(|| rx.recv().ok()) else {
@@ -135,7 +138,7 @@ fn run(data: &std::path::Path, rx: &Receiver<Request>, emit: &impl Fn(Found)) {
         let query = super::parse(&req.text);
         let first = super::run::ids(c, &query, Some(PAGE + 1)).unwrap_or_default();
         let more = first.len() > PAGE;
-        let by_id = Index::get(&mut index, &req.catalog);
+        let by_id = index.get(&req.catalog);
         let page = order(&req.catalog, by_id, &first[..first.len().min(PAGE)]);
         emit(answer(page, !more, t));
         if !more {
@@ -148,7 +151,7 @@ fn run(data: &std::path::Path, rx: &Receiver<Request>, emit: &impl Fn(Found)) {
         }
         let t = Instant::now();
         let all = super::run::ids(c, &query, None).unwrap_or_default();
-        let by_id = Index::get(&mut index, &req.catalog);
+        let by_id = index.get(&req.catalog);
         emit(answer(order(&req.catalog, by_id, &all), true, t));
     }
 }
