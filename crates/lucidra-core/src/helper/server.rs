@@ -76,7 +76,7 @@ pub fn announce_unstoppable(req_id: u64, w: &mut dyn Write) {
 /// final reply frame. Never returns.
 pub fn serve(spec: &Spec, mut handle: impl FnMut(&[u8], &mut dyn Write) -> Vec<u8>) -> ! {
     install_process_guards((spec.mem_limit)());
-    let watchdog = spawn_watchdog(&REQUEST_STARTED, spec.self_deadline_ms);
+    let watchdog = spawn_watchdog(&REQUEST_STARTED, spec.self_deadline_ms, (spec.mem_limit)());
     let on_exit = spec.on_exit;
     let stdout = std::io::stdout();
     let mut writer = BufWriter::new(stdout.lock());

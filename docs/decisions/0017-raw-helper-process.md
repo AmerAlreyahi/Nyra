@@ -53,7 +53,7 @@ lucidra --raw-helper
 |---|---|---|
 | Linux | `setrlimit(RLIMIT_AS, limit)` inside `serve()` before reading any request | `getppid()` watchdog |
 | Windows | Job Object `JOB_OBJECT_LIMIT_PROCESS_MEMORY` (`ProcessMemoryLimit = limit`) | `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` |
-| macOS | Best-effort `setrlimit(RLIMIT_DATA, limit)`; macOS does not enforce it for `mmap`, so a looping file can grow ~2 GB/s until the 5 s timeout (`ponytail:` in `guard.rs`) | stdin EOF + the `getppid()` watchdog |
+| macOS | `setrlimit(RLIMIT_DATA, limit)` (macOS does not enforce it for `mmap`) plus the watchdog, which while a request runs samples the task's physical footprint (`proc_pid_rusage`) every 50 ms and exits over the limit. An allocation nobody touches (a lazy 8 GB `Vec`) has no footprint, so it neither trips the cap nor crashes there | stdin EOF + the `getppid()` watchdog |
 
 - **Wall-clock timeout per request:** 5 s for preview/open/thumbnail, 15 s for full develop.
 - **Cancellation:** every request carries a `u64` id. When the caller's `Ticket` is cancelled while the request runs, the parent sends a `Cancel` frame; a reader thread in the helper records it and the request stops between its stages (read, header, metadata, preview, develop) with a "cancelled" reply, leaving the helper warm. The helper tells the app (`STATUS_DEVELOPING`) before its develop stage, which cannot stop between stages: a cancel that reaches a develop **kills the helper at once** (respawn ~70 ms, measured: the next image after a cancelled develop 337.0 → 104.7 ms) instead of waiting for it. Otherwise the helper is killed only if it has not stopped 500 ms after the Cancel, on timeout, or on crash.
