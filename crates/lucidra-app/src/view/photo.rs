@@ -70,6 +70,14 @@ impl Photo {
     fn pannable(&self, stage: Size) -> bool {
         self.view.overflows(self.turned(), stage, self.scale)
     }
+
+    /// Opacity passed to the renderer: multiplies `self.opacity` by the active `fade::fade`
+    /// scope's alpha so `Crossfade::view` can crossfade `Photo` in place during a slideshow
+    /// without an extra layer. Outside a fade scope `fade::alpha()` is `1.0`, leaving all other
+    /// callers unchanged.
+    fn effective_opacity(&self) -> f32 {
+        self.opacity * lucidra_kit::fade::alpha()
+    }
 }
 
 impl Widget<Message, T, R> for Photo {
@@ -128,7 +136,7 @@ impl Widget<Message, T, R> for Photo {
             },
             rotation: Radians(FRAC_PI_2 * (f32::from(self.turns % 4) + self.spin)),
             border_radius: Default::default(),
-            opacity: self.opacity * lucidra_kit::fade::alpha(),
+            opacity: self.effective_opacity(),
             snap: true,
         };
         r.draw_image(image, at, b);
@@ -250,3 +258,7 @@ impl<'a> From<Photo> for Element<'a, Message> {
         Element::new(p)
     }
 }
+
+#[cfg(test)]
+#[path = "photo_tests.rs"]
+mod tests;
