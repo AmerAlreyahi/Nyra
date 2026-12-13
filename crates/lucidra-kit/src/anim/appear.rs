@@ -78,6 +78,11 @@ impl<T> Appear<T> {
         self.value.as_ref()
     }
 
+    /// The value shown or leaving, to change a part of it in place.
+    pub fn value_mut(&mut self) -> Option<&mut T> {
+        self.value.as_mut()
+    }
+
     /// Drops the leaving copy once it is gone (call on a frame; optional, it only frees memory).
     pub fn prune(&mut self, now: Instant) {
         if !self.visible(now) {

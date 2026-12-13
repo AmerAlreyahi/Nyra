@@ -906,10 +906,11 @@ impl State {
         self.follow_notes(now);
         self.follow_stage(now);
         // the floating player: a copy to leave by, the pick-up of a drag, its pill turning card
-        let gone = self
-            .float_shown()
-            .map(|item| crate::view::current::gone(self, item, crate::i18n::s()));
-        self.current.follow_float(gone, now);
+        let item = self.float_shown();
+        let float = self.current.float_for(
+            item.map(|item| crate::view::current::look(self, item, crate::i18n::s())),
+        );
+        self.current.follow(float, now);
         let up = self.current.drag.is_some_and(|d| d.moved());
         self.current.lift_to(up, now);
         // a library grid that comes back (the Viewer or the Player closed, another page left)
