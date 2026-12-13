@@ -43,10 +43,17 @@ fn ac_vt_2_a_film_gets_a_cached_frame_thumbnail_through_the_real_grab() {
     };
     assert_eq!((px.width, px.height), (160, 90));
     assert!(thumbs::file(&cache, &id).exists());
-    assert!(
-        std::fs::read_dir(thumbs::scratch(&cache)).is_ok_and(|mut d| d.next().is_none()),
-        "no frame file left behind"
-    );
+    let left = std::fs::read_dir(thumbs::scratch(&cache)).map_or(0, |d| {
+        d.flatten()
+            .flat_map(|dir| {
+                std::fs::read_dir(dir.path())
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+            })
+            .count()
+    });
+    assert_eq!(left, 0, "no frame file left behind");
     // asked again (the next session): the cache answers, the film is not opened
     std::fs::remove_file(&film).unwrap();
     let again = thumbs::load_or_make(

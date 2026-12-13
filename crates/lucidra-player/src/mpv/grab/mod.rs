@@ -16,7 +16,7 @@ mod tests;
 use std::ffi::CString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use self::session::{Ev, Session};
@@ -226,6 +226,25 @@ fn seek(
     })
 }
 
+/// A fresh name for a frame file: `<scratch>/<this process, unpredictably named>/<random>.tmp.jpg`.
+/// The folder is made for this process alone (owner only, mode 0700 on Unix) so nobody else can plant a
+/// link at a name mpv will write to (mpv follows links); `.jpg` is what tells mpv the format.
+// ponytail: names come from std's randomly keyed hasher, enough to be unguessable from outside
+// the process; a CSPRNG (getrandom) if a frame file ever holds anything but a thumbnail.
+fn frame_path(scratch: &Path) -> Option<PathBuf> {
+    use std::hash::{BuildHasher, Hasher};
+    static DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let random = || std::hash::RandomState::new().build_hasher().finish();
+    let dir =
+        scratch.join(DIR.get_or_init(|| format!("p{}-{:016x}", std::process::id(), random())));
+    let mut made = std::fs::DirBuilder::new();
+    made.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut made, 0o700);
+    made.create(&dir).ok()?;
+    Some(dir.join(format!("{:016x}.tmp.jpg", random())))
+}
+
 /// Saves the shown frame as a JPEG in `scratch`, reads it (capped), removes it.
 fn screenshot(
     s: &mut Session,
@@ -233,12 +252,7 @@ fn screenshot(
     deadline: Instant,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, Fail> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let file: PathBuf = scratch.join(format!(
-        "frame-{}-{}.tmp",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
+    let file = frame_path(scratch).ok_or(Fail::Unplayable)?;
     let name = path_c(&file);
     s.track(&file);
     let id = s.ask(&[c"screenshot-to-file", &name, c"video"]);

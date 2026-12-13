@@ -27,9 +27,43 @@ pub fn file(cache: &Path, id: &Id) -> PathBuf {
 }
 
 /// A folder for the frame files a film's source writes while it works (`frames::Source`): under
-/// the thumbnail folder, so the trim removes what a kill left behind (they end in `.tmp`).
+/// the thumbnail folder, so the trim removes what a kill left behind (`sweep_scratch`).
 pub fn scratch(cache: &Path) -> PathBuf {
     folder(cache).join("tmp")
+}
+
+/// A frame file younger than this may belong to a running grab (whose timeout is 5 s): the trim
+/// leaves it alone.
+pub const SCRATCH_STALE: Duration = Duration::from_secs(60);
+
+/// Removes the frame files (and emptied per-process folders) in [`scratch`] that no running grab
+/// can still need: older than [`SCRATCH_STALE`].
+pub fn sweep_scratch(cache: &Path) {
+    fn walk(dir: &Path, now: SystemTime) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let Ok(m) = fs::symlink_metadata(e.path()) else {
+                continue;
+            };
+            let old = m
+                .modified()
+                .ok()
+                .and_then(|t| now.duration_since(t).ok())
+                .is_some_and(|age| age >= SCRATCH_STALE);
+            if m.is_dir() {
+                walk(&e.path(), now);
+                // (a folder a live process still uses is made again by its next grab)
+                if old {
+                    let _ = fs::remove_dir(e.path());
+                }
+            } else if old {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
+    walk(&scratch(cache), SystemTime::now());
 }
 
 /// What a thumbnail request gives.
@@ -127,7 +161,7 @@ fn files(cache: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
     let Ok(fans) = fs::read_dir(folder(cache)) else {
         return out;
     };
-    for fan in fans.flatten() {
+    for fan in fans.flatten().filter(|f| f.file_name() != "tmp") {
         let Ok(entries) = fs::read_dir(fan.path()) else {
             continue;
         };
@@ -154,6 +188,7 @@ pub fn usage(cache: &Path) -> u64 {
 /// Deletes the least recently used thumbnails (and stray temp files) until the cache holds at
 /// most 90 % of `cap` bytes; returns what it holds after. Blocking (a directory walk).
 pub fn trim(cache: &Path, cap: u64) -> u64 {
+    sweep_scratch(cache);
     let mut all = files(cache);
     let mut used: u64 = all.iter().map(|f| f.1).sum();
     for (p, n, _) in all
