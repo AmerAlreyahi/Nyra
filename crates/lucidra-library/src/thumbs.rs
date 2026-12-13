@@ -106,7 +106,12 @@ pub fn load_or_make(
     let made = match kind {
         Kind::Image => thumb::make(path, ticket, preview).ok(),
         Kind::Audio => crate::probe::audio_cover(path).and_then(|b| thumb::from_bytes(b).ok()),
-        Kind::Video => frames::best(film_frames, path, &scratch(cache)),
+        Kind::Video => match frames::best(film_frames, path, &scratch(cache)) {
+            frames::Found::Frame(f) => Some(f),
+            frames::Found::None => None,
+            // (its grabber is stuck just now: not final, asked again when the tile comes back)
+            frames::Found::Later => return Made::Cancelled,
+        },
     };
     match made {
         None if ticket.cancelled() => Made::Cancelled,

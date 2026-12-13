@@ -8,6 +8,7 @@
 //! everywhere: a 5 s [`TIMEOUT`] per film, a [`MAX_FRAME`] cap on a frame's bytes, at most
 //! [`MAX_REAPING`] handles being freed at once, and a film that does not play is [`Fail`], never
 //! a hang. libmpv missing: [`Fail::NoLibrary`] at once, for the rest of the run.
+mod hang;
 mod idle;
 mod session;
 #[cfg(test)]
@@ -16,7 +17,7 @@ mod tests;
 use std::ffi::CString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use self::session::{Ev, Session};
@@ -26,17 +27,11 @@ use super::{library, path_c};
 pub const TIMEOUT: Duration = Duration::from_secs(5);
 /// A frame's JPEG larger than this is refused (a 8K frame at quality 85 is about 3 MB).
 pub const MAX_FRAME: u64 = 16 << 20;
-/// Handles being freed on their reaper threads (one may be stuck on a dead drive): at this many
-/// a grab refuses to start another handle ([`Fail::Stuck`]).
-// ponytail: a global count, never reset by time; a hung drive costs the thumbnails of the
-// session's films that are not made yet. Retry after a pause once that is seen in the field.
-pub const MAX_REAPING: usize = 4;
 /// How often a wait looks at the cancel flag (events wake it at once).
 const SLICE: Duration = Duration::from_millis(100);
 /// Where in the film the frames are taken, as shares of its length: 10 %, then 25 %, then 50 %.
 const SHARES: [f64; 3] = [0.10, 0.25, 0.50];
 
-static REAPING: AtomicUsize = AtomicUsize::new(0);
 /// libmpv would not load or start: no grab tries again this run (no retries, no noise).
 static UNAVAILABLE: AtomicBool = AtomicBool::new(false);
 
@@ -53,7 +48,8 @@ pub enum Fail {
     Timeout,
     /// The caller cancelled (the tile scrolled away): not final, asked again on return.
     Cancelled,
-    /// Too many handles are stuck closing ([`MAX_REAPING`]).
+    /// Too much work is stuck (handles that will not close, a drive that will not answer): not
+    /// final, the film is asked again later.
     Stuck,
 }
 
@@ -104,18 +100,16 @@ pub fn frames_within(
     if UNAVAILABLE.load(Ordering::Relaxed) {
         return Err(Fail::NoLibrary);
     }
+    let deadline = Instant::now() + limits.timeout;
     // (mpv would block on a pipe, or play a folder as a playlist: only a regular file goes in)
-    match std::fs::metadata(path) {
-        Ok(m) if m.is_file() && m.len() > 0 => {}
-        _ => return Err(Fail::NotAFile),
-    }
+    regular_file(path, deadline)?;
     if cancelled() {
         return Err(Fail::Cancelled);
     }
     let mut session = match idle::take() {
         Some(s) => s,
         None => {
-            if REAPING.load(Ordering::Relaxed) >= MAX_REAPING {
+            if hang::stuck() >= hang::MAX_STUCK {
                 return Err(Fail::Stuck);
             }
             if library().is_err() {
@@ -131,7 +125,6 @@ pub fn frames_within(
             }
         }
     };
-    let deadline = Instant::now() + limits.timeout;
     let result = run(&mut session, path, scratch, deadline, cancelled, accept);
     // a handle that finished cleanly (or whose film merely did not play) is stopped and kept; one
     // that timed out, or would not stop within a moment, is freed on a reaper thread
@@ -145,6 +138,32 @@ pub fn frames_within(
         _ => session.discard(),
     }
     result
+}
+
+/// Whether `path` is a non-empty regular file, asked inside the grab's deadline: a `stat` on a hung
+/// share can block for minutes, so it runs on a thread of its own that is left behind (and counted
+/// as stuck) when the deadline passes.
+fn regular_file(path: &Path, deadline: Instant) -> Result<(), Fail> {
+    let (to, from) = std::sync::mpsc::channel();
+    let owned = path.to_path_buf();
+    let token = hang::begin();
+    let spawned = std::thread::Builder::new()
+        .name("lucidra-grab-stat".into())
+        .spawn(move || {
+            let _ = to.send(std::fs::metadata(owned));
+            drop(token);
+        });
+    let found = match spawned {
+        Ok(_) => from
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(|_| Fail::Timeout)?,
+        // (no thread to spare: ask here, unbounded; the OS is out of threads anyway)
+        Err(_) => std::fs::metadata(path),
+    };
+    match found {
+        Ok(m) if m.is_file() && m.len() > 0 => Ok(()),
+        _ => Err(Fail::NotAFile),
+    }
 }
 
 /// What one grab does on `session` (loaded fresh, stopped by the caller).
@@ -246,6 +265,9 @@ fn frame_path(scratch: &Path) -> Option<PathBuf> {
 }
 
 /// Saves the shown frame as a JPEG in `scratch`, reads it (capped), removes it.
+// ponytail: the frame makes a JPEG round trip (mpv encodes, the caller decodes it DCT-scaled to
+// 320 px); `screenshot-raw` through `mpv_command_node` would skip both. Not worth the node
+// plumbing before a number says so (docs/perf.md "Video thumbnails").
 fn screenshot(
     s: &mut Session,
     scratch: &Path,

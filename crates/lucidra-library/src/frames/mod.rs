@@ -12,20 +12,24 @@ pub const DARK_BELOW: f32 = 16.0;
 
 /// Gives frames of a film to a callback (`film`, a scratch folder the source may write in, and
 /// the callback, which takes a frame's JPEG bytes and says whether it is good enough to stop).
-/// Blocking; gives nothing for a film it cannot read (no libmpv, no picture, a timeout).
-pub type SourceFn = dyn Fn(&Path, &Path, &mut dyn FnMut(&[u8]) -> bool);
+/// Blocking; gives nothing for a film it cannot read (no libmpv, no picture, a timeout). It returns
+/// `true` when it could not try at all just now (its machinery is stuck) and the film should be asked
+/// again later, `false` otherwise.
+pub type SourceFn = dyn Fn(&Path, &Path, &mut dyn FnMut(&[u8]) -> bool) -> bool;
 
 /// A borrowed source (it may borrow from its caller).
-pub type Source<'a> = &'a (dyn Fn(&Path, &Path, &mut dyn FnMut(&[u8]) -> bool) + 'a);
+pub type Source<'a> = &'a (dyn Fn(&Path, &Path, &mut dyn FnMut(&[u8]) -> bool) -> bool + 'a);
 
 /// The source of a machine with no frame grabber: no frames (the tile keeps its placeholder).
-pub fn none(_film: &Path, _scratch: &Path, _accept: &mut dyn FnMut(&[u8]) -> bool) {}
+pub fn none(_film: &Path, _scratch: &Path, _accept: &mut dyn FnMut(&[u8]) -> bool) -> bool {
+    false
+}
 
 /// The film's thumbnail (at most [`thumb::SIDE`] px) from `source`'s frames: the first that is not
-/// nearly black, else the brightest. `None`: the source gave no usable frame.
-pub fn best(source: Source, film: &Path, scratch: &Path) -> Option<Rgba> {
+/// nearly black, else the brightest.
+pub fn best(source: Source, film: &Path, scratch: &Path) -> Found {
     let mut best: Option<(f32, Rgba)> = None;
-    source(film, scratch, &mut |bytes| {
+    let later = source(film, scratch, &mut |bytes| {
         let Ok(frame) = thumb::from_bytes(bytes.to_vec()) else {
             return false;
         };
@@ -36,7 +40,21 @@ pub fn best(source: Source, film: &Path, scratch: &Path) -> Option<Rgba> {
         }
         good
     });
-    best.map(|(_, frame)| frame)
+    match (best, later) {
+        (Some((_, frame)), _) => Found::Frame(frame),
+        (None, true) => Found::Later,
+        (None, false) => Found::None,
+    }
+}
+
+/// What [`best`] found.
+#[derive(Debug)]
+pub enum Found {
+    Frame(Rgba),
+    /// The source gave no usable frame: final for this session.
+    None,
+    /// The source could not try just now: not final.
+    Later,
 }
 
 /// The mean luma (Rec. 601 weights, 0–255) of `px`, from every 4th pixel (a thumbnail is

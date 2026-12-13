@@ -180,10 +180,10 @@ impl Session {
         self.client.get_double(c"duration").filter(|d| *d > 0.0)
     }
 
-    /// Frees the handle on a reaper thread (it may wait on a stuck demuxer); counted in
-    /// [`super::REAPING`] until it is done.
+    /// Frees the handle on a reaper thread (it may wait on a stuck demuxer); marked in
+    /// [`super::hang`] until it is done.
     pub(super) fn discard(self) {
-        super::REAPING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let token = super::hang::begin();
         // ponytail: if the OS refuses the thread the handle leaks (and stays counted, which
         // makes grabs refuse sooner); nothing better to do at that point.
         let _ = std::thread::Builder::new()
@@ -195,7 +195,10 @@ impl Session {
                 // (mpv may have written a frame after its grab gave up)
                 session.sweep();
                 // the last one out gives the heap mpv and FFmpeg left behind back to the system
-                if super::REAPING.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) == 1 {
+                drop(token);
+                if super::hang::count() == 0 {
+                    // ponytail: glibc only (a no-op on Windows and macOS, where the freed heap
+                    // stays); the helper process of ADR 0018 makes this go away
                     crate::trim_heap();
                 }
             });
