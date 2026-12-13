@@ -468,9 +468,9 @@ fn ac_gs_renders_match_their_goldens() {
                 writing,
                 compared: 0,
             };
-            // (theme, light, the styles to render: Midnight with no choice made, i.e. its default)
-            for (theme, light) in [("sapphire", false), ("daylight", true), ("midnight", false)] {
-                let styles: Vec<(Option<GlassStyle>, &str, &str)> = if theme == "midnight" {
+            // (theme, light, the styles to render: OLED with no choice made, i.e. its default)
+            for (theme, light) in [("sapphire", false), ("daylight", true), ("oled", false)] {
+                let styles: Vec<(Option<GlassStyle>, &str, &str)> = if theme == "oled" {
                     vec![(None, "smoked", "o6-smoke")]
                 } else {
                     STYLES
@@ -538,12 +538,12 @@ fn render_set(
     rtl: bool,
 ) {
     let dirn = if rtl { "rtl" } else { "ltr" };
-    let with_sheets = g.writing && !rtl && theme != "midnight";
+    let with_sheets = g.writing && !rtl && theme != "oled";
     let make = |scene| {
         let mut s = viewer(scene, light, rtl, style.unwrap_or(GlassStyle::Tinted));
         s.settings.appearance.glass = style;
-        if theme == "midnight" {
-            s.settings.appearance.dark_theme = "midnight".into();
+        if theme == "oled" {
+            s.settings.appearance.mode = ThemeMode::Oled;
         }
         s
     };

@@ -604,7 +604,7 @@ impl<M> iced::widget::canvas::Program<M> for InView {
             height: self.0.height * bh,
         };
         // (drawn inside the chrome's `fade` scope: at its opacity)
-        let dim = super::fade::apply(fixed::GLASS.scale_alpha(0.7));
+        let dim = super::fade::apply(super::themes::glass().scale_alpha(0.7));
         // the picture's rounded face less the part in view (even-odd: the hole stays clear)
         let veil = Path::new(|b| {
             b.rounded_rectangle(Point::ORIGIN, bounds.size(), self.1.into());

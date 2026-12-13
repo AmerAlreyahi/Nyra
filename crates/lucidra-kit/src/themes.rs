@@ -9,6 +9,8 @@ use std::cell::Cell;
 
 use iced::Color;
 
+pub use super::oled::{OLED, edge, glass, oled, scroller, tray};
+
 pub struct Theme {
     pub id: &'static str,
     pub name: &'static str,
@@ -53,12 +55,14 @@ pub struct Colours {
     pub accent_soft: Color,
 }
 
-/// The OS mode setting: Light / Dark / System.
+/// The mode setting: Light / Dark / OLED / Auto (follows the OS).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
-    System,
+    Auto,
     Light,
     Dark,
+    /// Pure black, white accent, no borders (`OLED`); ignores the colour themes.
+    Oled,
 }
 
 thread_local! {
@@ -92,6 +96,7 @@ pub fn canvas() -> Color {
     match t.id {
         "daylight" => Color::from_rgb8(0xec, 0xef, 0xf5),
         "sapphire" => Color::from_rgb8(0x08, 0x10, 0x1f),
+        _ if oled() => t.c.bg,
         _ => t.c.track,
     }
 }
@@ -117,9 +122,10 @@ pub mod tone {
 /// ones (Daylight `#eaeef4`).
 pub fn window() -> Color {
     let t = current();
-    match t.light {
-        true => t.c.sidebar,
-        false => t.c.track,
+    match (t.light, oled()) {
+        (true, _) => t.c.sidebar,
+        (false, true) => t.c.bg,
+        (false, false) => t.c.track,
     }
 }
 
@@ -130,9 +136,11 @@ pub fn card_edge() -> Option<Color> {
     None
 }
 
-/// The fill of a box raised inside a card (`tone::RAISED_*`).
+/// The fill of a box raised inside a card (`tone::RAISED_*`); none in OLED.
 pub fn raised() -> Color {
     super::fade::apply(match current().light {
+        // (OLED: nothing is raised, sections part by spacing; AC-OLED-4)
+        false if oled() => Color::TRANSPARENT,
         true => Color::from_rgba8(0x0f, 0x17, 0x2a, tone::RAISED_LIGHT),
         false => Color::from_rgba(1.0, 1.0, 1.0, tone::RAISED_DARK),
     })
@@ -142,9 +150,10 @@ pub fn raised() -> Color {
 /// themes, 10 % on light ones (Sapphire `#16385b` on its card, Daylight `#e9effd`), with the
 /// 3 x 16 accent bar at the row's start (`sidebar::bar`). Not a heavy fill.
 pub fn selected() -> Color {
-    let alpha = match current().light {
-        true => SELECTED_LIGHT,
-        false => SELECTED_DARK,
+    let alpha = match (current().light, oled()) {
+        (true, _) => SELECTED_LIGHT,
+        (false, true) => SELECTED_OLED,
+        (false, false) => SELECTED_DARK,
     };
     Color {
         a: alpha,
@@ -155,6 +164,8 @@ pub fn selected() -> Color {
 /// `selected`'s alpha on dark and light themes.
 pub const SELECTED_DARK: f32 = 0.16;
 pub const SELECTED_LIGHT: f32 = 0.10;
+/// OLED's selected row: white 10 % (the accent is white; AC-OLED-5).
+pub const SELECTED_OLED: f32 = 0.10;
 
 /// A nav row's label while it is not the open page: the text at 80 % (polish 2026-12-07, proposal
 /// §3.3: 9.9-12:1; `text_sub` stays for counts, group headings and secondary text, so the
@@ -185,6 +196,10 @@ pub fn dialog_edge() -> Option<Color> {
 /// white where that reads under 4.5:1 (Daylight's blue: 3.9:1 dark, 5.2:1
 /// white).
 pub fn on(fill: Color) -> Color {
+    // (OLED's primary button: black on white)
+    if fill == Color::WHITE {
+        return Color::BLACK;
+    }
     let dark = super::tokens::fixed::ON_ACCENT;
     match contrast(dark, fill) >= 4.5 {
         true => dark,
@@ -206,13 +221,14 @@ pub fn contrast(a: Color, b: Color) -> f32 {
 }
 
 /// The theme to show: the dark pick or the light pick (theme ids) by `mode`,
-/// `System` following the OS. An unknown id, or one of the other mode, falls
-/// back to Sapphire / Daylight.
+/// `Auto` following the OS; `Oled` is its own look and ignores the picks. An unknown id, or one
+/// of the other mode, falls back to Sapphire / Daylight.
 pub fn resolve(mode: Mode, dark: &str, light: &str, os_dark: bool) -> &'static Theme {
     let light_mode = match mode {
+        Mode::Oled => return &OLED,
         Mode::Light => true,
         Mode::Dark => false,
-        Mode::System => !os_dark,
+        Mode::Auto => !os_dark,
     };
     let (id, fallback) = match light_mode {
         true => (light, &DAYLIGHT),
@@ -475,44 +491,6 @@ pub const GRAPHITE: Theme = Theme {
     },
 };
 
-pub const MIDNIGHT: Theme = Theme {
-    id: "midnight",
-    name: "Midnight OLED",
-    desc: "Pitch-black high contrast",
-    light: false,
-    swatch: [
-        Color::from_rgb8(0x00, 0x00, 0x00),
-        Color::from_rgb8(0x17, 0x20, 0x33),
-        Color::from_rgb8(0x38, 0xbd, 0xf8),
-    ],
-    c: Colours {
-        bg: Color::from_rgb8(0, 0, 0),
-        sidebar: Color::from_rgb8(0, 0, 0),
-        widget: Color::from_rgb8(0x12, 0x12, 0x14),
-        dropdown: Color::from_rgb8(0x1e, 0x1e, 0x20),
-        track: Color::from_rgb8(0, 0, 0),
-        track_glass: Color::from_rgba8(0, 0, 0, 0.58),
-        canvas_dark: Color::from_rgb8(22, 24, 30),
-        elevated: Color::from_rgb8(0x17, 0x20, 0x33),
-        elevated_hover: Color::from_rgb8(0x1e, 0x2a, 0x42),
-        elevated_hi: Color::from_rgba8(125, 211, 252, 0.12),
-        elevated_border: Color::TRANSPARENT,
-        card_idle: Color::from_rgba8(0, 0, 0, 0.55),
-        card_selected: Color::from_rgb8(0x17, 0x20, 0x33),
-        rim: Color::from_rgba8(255, 255, 255, 0.13),
-        divider: Color::from_rgba8(255, 255, 255, 0.07),
-        hover: Color::from_rgba8(255, 255, 255, 0.05),
-        keycap: Color::from_rgb8(0x11, 0x17, 0x26),
-        keycap_border: Color::from_rgba8(255, 255, 255, 0.15),
-        text: Color::from_rgb8(0xff, 0xff, 0xff),
-        text_sub: Color::from_rgba8(203, 213, 225, 0.64),
-        text_muted: Color::from_rgba8(203, 213, 225, 0.56),
-        accent: Color::from_rgb8(0x38, 0xbd, 0xf8),
-        accent_soft: Color::from_rgba8(56, 189, 248, 0.18),
-        card_ring: None,
-    },
-};
-
 pub const DAYLIGHT: Theme = Theme {
     id: "daylight",
     name: "Daylight",
@@ -589,9 +567,10 @@ pub const SANDSTONE: Theme = Theme {
     },
 };
 
-/// Sapphire first: the default and the owner's pick to lead the list (2026-10-28).
-pub const THEMES: [&Theme; 9] = [
-    &SAPPHIRE, &TITANIUM, &AMETHYST, &EMERALD, &ROSE, &GRAPHITE, &MIDNIGHT, &DAYLIGHT, &SANDSTONE,
+/// The colour themes (the pickers' lists): six dark, two light. Sapphire first: the default and the
+/// owner's pick to lead the list (2026-10-28). OLED is a mode, not in here (AC-OLED-2).
+pub const THEMES: [&Theme; 8] = [
+    &SAPPHIRE, &TITANIUM, &AMETHYST, &EMERALD, &ROSE, &GRAPHITE, &DAYLIGHT, &SANDSTONE,
 ];
 
 #[cfg(test)]
@@ -602,7 +581,7 @@ mod tests {
     /// rest take their own `track`.
     #[test]
     fn f04_every_theme_has_a_studio_canvas() {
-        assert_eq!(super::THEMES.len(), 9);
+        assert_eq!(super::THEMES.len(), 8);
         for t in super::THEMES {
             super::set(t);
             let want = match t.id {
@@ -617,7 +596,7 @@ mod tests {
     }
 
     /// AC-POLISH-3: surfaces part by tone. Dark themes: the window is `track`, cards `widget`, no
-    /// edge (Midnight OLED alone keeps a white 7 % edge: window and card are both #000000); light themes: the
+    /// edge; light themes: the
     /// window is `sidebar` (Daylight #eaeef4), cards white, no edge. Every card parts from its
     /// window by tone or by that edge.
     #[test]
@@ -627,7 +606,7 @@ mod tests {
             super::set(t);
             let want = if t.light { t.c.sidebar } else { t.c.track };
             assert_eq!(window(), want, "{}", t.id);
-            // AC-UXF-10: no card has an edge, so every card parts by tone (Midnight's too)
+            // AC-UXF-10: no card has an edge, so every card parts by tone
             assert!(card_edge().is_none(), "{}: edge", t.id);
             assert!(
                 contrast(window(), t.c.widget) >= super::tone::PARTS,
@@ -655,9 +634,10 @@ mod tests {
         }
     }
 
-    /// AC-TC-1: the three removed themes are gone, the other nine keep their order.
+    /// AC-TC-1 / AC-OLED-2: the removed themes are gone and Midnight OLED left the list (it is a
+    /// mode now): the other eight keep their order, six dark and two light.
     #[test]
-    fn ac_tc_1_nine_themes_in_order() {
+    fn ac_oled_2_eight_themes_in_order_and_midnight_is_gone() {
         let ids: Vec<_> = super::THEMES.iter().map(|t| t.id).collect();
         assert_eq!(
             ids,
@@ -668,45 +648,10 @@ mod tests {
                 "emerald",
                 "rose",
                 "graphite",
-                "midnight",
                 "daylight",
                 "sandstone"
             ]
         );
-    }
-
-    /// AC-TC-3: Midnight OLED is true black (window, sidebar, cards, menus), white text, a faint
-    /// card edge; secondary text, muted text, accent and the accent's text keep AA on black.
-    #[test]
-    fn ac_tc_3_midnight_is_true_black_and_readable() {
-        use super::{MIDNIGHT, contrast, on};
-        let c = &MIDNIGHT.c;
-        let black = Color::from_rgb8(0, 0, 0);
-        // (the window, sidebar and track are true black; cards and menus a step above it, so
-        // they part without an edge: AC-UXF-10)
-        for fill in [c.bg, c.sidebar, c.track] {
-            assert_eq!(fill, black);
-        }
-        for fill in [c.widget, c.dropdown] {
-            assert!(contrast(fill, black) >= super::tone::PARTS);
-        }
-        assert_eq!(c.text, Color::WHITE);
-        super::set(&super::SAPPHIRE);
-        // text over black at its alpha: the composite is the colour times alpha
-        let over = |t: Color| Color::from_rgb(t.r * t.a, t.g * t.a, t.b * t.a);
-        for (name, fg) in [
-            ("text_sub", over(c.text_sub)),
-            ("text_muted", over(c.text_muted)),
-            ("accent", c.accent),
-            ("text", c.text),
-        ] {
-            assert!(
-                contrast(fg, black) >= 4.5,
-                "{name}: {}",
-                contrast(fg, black)
-            );
-        }
-        assert!(contrast(on(c.accent), c.accent) >= 4.5);
     }
 
     /// A solid release (glass returns with the GPU renderer): no card

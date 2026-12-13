@@ -923,55 +923,63 @@ fn root_dir(s: &State, n: usize) -> u32 {
         .unwrap()
 }
 
-/// AC-TC-4: the same on Midnight OLED (true black), English at 1x, no channel tolerance: nothing
-/// may turn black-on-black. File `library-<name>-midnight-ltr@1x.png`.
-fn check_midnight(name: &str, prepare: impl Fn(&mut State, Direction)) -> Vec<u8> {
+/// AC-OLED-7: the same in the OLED mode (pure black), LTR and RTL, English / Arabic at 1x, no
+/// channel tolerance: nothing may turn black-on-black. File `library-<name>-oled-<dir>@1x.png`.
+/// Returns the LTR render.
+fn check_oled(name: &str, prepare: impl Fn(&mut State, Direction)) -> Vec<u8> {
     if !testing::goldens_comparable() {
         return Vec::new();
     }
-    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
-    s.settings.appearance.dark_theme = "midnight".into();
-    prepare(&mut s, Direction::Ltr);
-    let (w, h, px) = testing::render_rgba_in(
-        || lucidra_app::view::view(&s),
-        SIZE,
-        1.0,
-        &lucidra_kit::themes::MIDNIGHT,
-        Direction::Ltr,
-    );
-    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
-    let path = file(&format!("library-{name}-midnight-ltr@1x"));
-    if std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some() {
-        testing::write_png(&path, w, h, &px).unwrap();
-        return px;
+    let mut ltr = Vec::new();
+    for dir in Direction::ALL {
+        let mut s = state(ThemeId::Sapphire, dir);
+        s.settings.appearance.mode = ThemeMode::Oled;
+        prepare(&mut s, dir);
+        let (w, h, px) = testing::render_rgba_in(
+            || lucidra_app::view::view(&s),
+            SIZE,
+            1.0,
+            &lucidra_kit::themes::OLED,
+            dir,
+        );
+        lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+        let path = file(&format!("library-{name}-oled-{}@1x", dir.id()));
+        if std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some() {
+            testing::write_png(&path, w, h, &px).unwrap();
+        } else {
+            let bytes =
+                std::fs::read(&path).unwrap_or_else(|_| panic!("{}: no golden", path.display()));
+            let (gw, gh, golden) = testing::decode_png(&bytes).unwrap();
+            assert_eq!((gw, gh), (w, h), "{}", path.display());
+            let off = (px.chunks(4).zip(golden.chunks(4)))
+                .filter(|(a, b)| a != b)
+                .count();
+            assert!(
+                off * 1000 <= (w * h) as usize,
+                "{}: {off} pixels differ",
+                path.display()
+            );
+        }
+        if dir == Direction::Ltr {
+            ltr = px;
+        }
     }
-    let bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("{}: no golden", path.display()));
-    let (gw, gh, golden) = testing::decode_png(&bytes).unwrap();
-    assert_eq!((gw, gh), (w, h), "{}", path.display());
-    let off = (px.chunks(4).zip(golden.chunks(4)))
-        .filter(|(a, b)| a != b)
-        .count();
-    assert!(
-        off * 1000 <= (w * h) as usize,
-        "{}: {off} pixels differ",
-        path.display()
-    );
-    px
+    ltr
 }
 
-/// AC-TC-4: the tile menu on Midnight OLED (a black menu on a black card: only its edge parts it).
+/// AC-OLED-7: the tile menu in OLED (a black menu on a black page: no edge, no tone; spacing and
+/// its own rows only, the owner's accepted trade-off, spec "Design differences").
 #[test]
-fn ac_tc_4_midnight_tile_menu() {
-    let px = check_midnight("ctx-tile", |s, _| {
+fn ac_oled_7_tile_menu() {
+    let px = check_oled("ctx-tile", |s, _| {
         with_library(s);
         let place = tile(s, "IMG_2041.HEIC");
         open_menu(s, place, Point::new(420.0, 250.0));
     });
-    // the menu's interior (between the Copy row's label and its shortcut) is exactly #1e1e20
-    // (a step above the black window: no outline parts it, AC-UXF-10)
+    // the menu's interior (between the Copy row's label and its shortcut) is exactly #000000
     if !px.is_empty() {
         let i = ((325 * SIZE.width as usize) + 540) * 4;
-        assert_eq!(px[i..i + 4], [30, 30, 32, 255], "menu interior");
+        assert_eq!(px[i..i + 4], [0, 0, 0, 255], "menu interior");
     }
 }
 

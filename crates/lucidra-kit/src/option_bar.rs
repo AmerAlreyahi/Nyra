@@ -9,7 +9,7 @@ use iced::widget::{Space, button, container, text};
 use iced::{Border, Center, Color, Element, Fill, Length};
 
 use super::dir;
-use super::themes::{c, on};
+use super::themes::{c, edge, on};
 use super::tokens::{Role, radius};
 
 /// What a Snip options row records while it is built (`scope`): every live cell in order, as the
@@ -326,7 +326,7 @@ pub fn picture_cell<'a, Message: Clone + 'static>(
             border: Border::default()
                 .rounded(half(4.0))
                 .width(len(1.0))
-                .color(c().divider),
+                .color(edge()),
             ..container::Style::default()
         });
     let cell = cell(

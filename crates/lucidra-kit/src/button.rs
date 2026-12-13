@@ -12,7 +12,7 @@ use iced::widget::{button as iced_button, container, row, text};
 use iced::{Background, Border, Center, Color, Element, Fill};
 
 use super::text::{mono, weight};
-use super::themes::c;
+use super::themes::{c, edge};
 use super::tokens::{fixed, radius, size, widget_e};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -326,8 +326,8 @@ pub fn switch<'a, Message: Clone + 'a>(
         iced_button(line).padding([4.0, 10.0]).style(|_, status| {
             let (fill, width, edge) = match status {
                 Status::Pressed => (c().elevated_hover, 1.0, c().rim),
-                Status::Hovered => (c().elevated_hover, 1.0, c().divider),
-                _ => (c().hover, 1.0, c().divider),
+                Status::Hovered => (c().elevated_hover, 1.0, edge()),
+                _ => (c().hover, 1.0, edge()),
             };
             iced_button::Style {
                 background: Some(fill.into()),

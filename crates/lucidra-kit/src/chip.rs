@@ -8,7 +8,7 @@ use iced::{Border, Center, Color, Element};
 
 use super::button::faded;
 use super::text::{mono, weight};
-use super::themes::c;
+use super::themes::{c, edge};
 use super::tokens::{fixed, radius, size, space, widget_e};
 
 /// The design's `rounded` (4 px): a tag's and a badge's corners.
@@ -41,7 +41,7 @@ pub fn tag<'a, Message: 'a>(label: &'a str) -> Element<'a, Message> {
         .style(|_| container::Style {
             background: Some(c().hover.into()),
             text_color: Some(c().text_sub),
-            border: Border::default().rounded(SMALL).width(1).color(c().divider),
+            border: Border::default().rounded(SMALL).width(1).color(edge()),
             ..container::Style::default()
         })
         .into()
@@ -102,7 +102,7 @@ pub fn pill<'a, Message: 'a>(
         border: Border::default()
             .rounded(radius::FULL)
             .width(1)
-            .color(c().divider),
+            .color(edge()),
         ..container::Style::default()
     })
     .into()
@@ -164,7 +164,7 @@ fn marked<'a, Message: 'a>(
         border: Border::default()
             .rounded(radius::FULL)
             .width(1)
-            .color(c().divider),
+            .color(edge()),
         ..container::Style::default()
     })
     .into()
@@ -279,7 +279,7 @@ pub fn action<'a, Message: Clone + 'a>(label: String, on_press: Message) -> Elem
                 border: Border::default()
                     .rounded(radius::FULL)
                     .width(1)
-                    .color(c().divider),
+                    .color(edge()),
                 ..button::Style::default()
             }),
         radius::FULL,
@@ -391,7 +391,7 @@ pub fn readout<'a, Message: 'a>(
             border: Border::default()
                 .rounded(radius::PILL)
                 .width(1)
-                .color(c().divider),
+                .color(edge()),
             ..container::Style::default()
         })
         .into()
@@ -583,11 +583,7 @@ pub fn link<'a, Message: Clone + 'a>(
                 border: Border::default()
                     .rounded(radius::MENU)
                     .width(1)
-                    .color(if hot {
-                        c().elevated_border
-                    } else {
-                        c().divider
-                    }),
+                    .color(if hot { c().elevated_border } else { edge() }),
                 ..iced_button::Style::default()
             }
         });
