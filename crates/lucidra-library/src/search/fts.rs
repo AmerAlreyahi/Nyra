@@ -71,6 +71,14 @@ pub fn names(rel: &Path) -> (String, String) {
     (name, dir)
 }
 
+/// The index holds the catalog's assets (migration 4's flag is cleared by [`backfill`]).
+pub fn ready(conn: &Connection) -> bool {
+    conn.query_row("SELECT value FROM meta WHERE key = 'fts_built'", [], |r| {
+        r.get::<_, String>(0)
+    })
+    .is_ok_and(|v| v == "1")
+}
+
 /// Builds the index from the catalog once (migration 4 left `fts_built` at 0): one row per asset,
 /// from all its paths. Idempotent; a failure leaves the flag, so the next open tries again.
 pub fn backfill(conn: &Connection) -> rusqlite::Result<()> {

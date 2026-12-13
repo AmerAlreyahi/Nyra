@@ -13,6 +13,7 @@ pub static EN: Strings = Strings {
     sr_zero_for: "No results for",
     sr_zero_hint: "Try fewer words, or take a filter out.",
     sr_indexing: "Still indexing: these are the results so far.",
+    sr_failed: "Search could not run just now. Try again in a moment.",
     minimise: "Minimise",
     maximise: "Maximise",
     restore: "Restore",

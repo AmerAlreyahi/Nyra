@@ -59,6 +59,7 @@ fn answer(s: &mut State, generation: u64, items: Vec<u32>, complete: bool) {
         items,
         complete,
         millis: 12,
+        failed: false,
     };
     let _ = s.update(Message::Library(Msg::In(Inbox::Event(Event::Found(found)))));
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
@@ -273,6 +274,41 @@ fn ac_sr_5_a_renumbered_catalog_keeps_the_results_on_the_same_files() {
         before, after,
         "results point at other files until the new answer comes"
     );
+}
+
+/// AC-SR-6: a query that could not be answered is a quiet error line, not "No results"; asking
+/// again clears it.
+#[test]
+fn ac_sr_6_a_failed_query_is_not_the_zero_state() {
+    let mut s = state(100);
+    let _ = s.update(Message::Search("wadi".into()));
+    let generation = s.library.hits.generation;
+    let failed = Found {
+        generation,
+        items: Vec::new(),
+        complete: true,
+        millis: 1,
+        failed: true,
+    };
+    let _ = s.update(Message::Library(Msg::In(Inbox::Event(Event::Found(
+        failed,
+    )))));
+    assert!(s.library.hits.failed && s.searching());
+    let _ = lucidra_app::view::view(&s);
+    let _ = s.update(Message::Search("wadi rum".into()));
+    assert!(!s.library.hits.failed, "a new question starts clean");
+}
+
+/// Owner review: the heading is made once per query and language, not with every update.
+#[test]
+fn review_retitle_does_not_rebuild_an_unchanged_heading() {
+    let mut s = state(100);
+    search(&mut s, "wadi", Vec::new(), true);
+    let en = lucidra_app::i18n::s();
+    s.library.hits.retitle(en);
+    let first = s.library.hits.headline.as_ptr();
+    s.library.hits.retitle(en);
+    assert_eq!(first, s.library.hits.headline.as_ptr());
 }
 
 // ---- goldens (AC-SR-7) ----

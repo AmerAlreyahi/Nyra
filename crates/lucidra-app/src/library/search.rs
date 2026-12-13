@@ -18,6 +18,8 @@ pub struct Hits {
     pub ord: Ordered,
     /// Every match is in `ord` (else more follow).
     pub complete: bool,
+    /// The last question could not be answered (the page says so; this is not "no results").
+    pub failed: bool,
     /// How long the last answer took (ms).
     pub millis: u32,
     /// Bumped with each answer (the thumbnails are asked again, the layout cut again).
@@ -36,8 +38,9 @@ const QUOTED: usize = 60;
 impl Hits {
     /// Makes the empty state's heading for the query in the language `s` (when either changed).
     pub fn retitle(&mut self, s: &'static Strings) {
-        let key = (self.query.clone(), std::ptr::from_ref(s));
-        if self.titled.as_ref() == Some(&key) {
+        let ptr = std::ptr::from_ref(s);
+        // (compared in place: this runs with every update, frame ticks included)
+        if (self.titled.as_ref()).is_some_and(|(q, p)| *p == ptr && *q == self.query) {
             return;
         }
         let shown: String = match self.query.chars().count() > QUOTED {
@@ -47,7 +50,7 @@ impl Hits {
         // (the query in an isolate: Latin words in an Arabic line keep their own order and the
         // line's edges)
         self.headline = format!("{} \u{2068}{shown}\u{2069}", s.sr_zero_for);
-        self.titled = Some(key);
+        self.titled = Some((self.query.clone(), ptr));
     }
 
     pub fn is_empty(&self) -> bool {
@@ -78,6 +81,7 @@ impl Library {
     fn send_query(&mut self) {
         self.hits.generation += 1;
         self.hits.complete = false;
+        self.hits.failed = false;
         if let (Some(h), Some(cat)) = (&self.handle, &self.catalog) {
             h.search(self.hits.generation, self.hits.query.clone(), cat.clone());
         }
@@ -143,8 +147,11 @@ impl Library {
         let Some(cat) = self.catalog.clone() else {
             return Task::none();
         };
+        // ponytail: sectioned here, on the UI thread: 0.6 ms for 100k matches in release (2.4 ms
+        // in debug; docs/perf.md). Move it to the search thread if that ever passes a frame.
         self.hits.ord = Ordered::sectioned(&cat, f.items);
         self.hits.complete = f.complete;
+        self.hits.failed = f.failed;
         self.hits.millis = f.millis;
         self.hits.rev += 1;
         self.forget_results();

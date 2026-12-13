@@ -37,6 +37,9 @@ pub struct Found {
     pub complete: bool,
     /// How long this answer took (ms), debounce excluded.
     pub millis: u32,
+    /// The question could not be answered (the database could not be read, the query failed, or
+    /// the index is not built yet): `items` is empty and this is not "nothing found".
+    pub failed: bool,
 }
 
 /// Item indexes by asset id for one catalog (built once per catalog, on the searching thread).
@@ -125,18 +128,28 @@ fn run(data: &std::path::Path, rx: &Receiver<Request>, emit: &impl Fn(Found)) {
             items,
             complete,
             millis: t.elapsed().as_millis() as u32,
+            failed: false,
+        };
+        let failed = |t: Instant| Found {
+            complete: true,
+            failed: true,
+            ..answer(Vec::new(), true, t)
         };
         if conn.is_none() {
             conn = db::open_reader(data).ok();
         }
-        // ponytail: a database that cannot be read answers "nothing found" (no error line yet);
-        // add an `error` to `Found` when the page should say why.
-        let Some(c) = &conn else {
-            emit(answer(Vec::new(), true, t));
+        let Some(c) = conn.as_ref().filter(|c| super::fts::ready(c)) else {
+            // (a database that cannot be read, or an index still to be built: tried again with
+            // the next question)
+            conn = None;
+            emit(failed(t));
             continue;
         };
         let query = super::parse(&req.text);
-        let first = super::run::ids(c, &query, Some(PAGE + 1)).unwrap_or_default();
+        let Ok(first) = super::run::ids(c, &query, Some(PAGE + 1)) else {
+            emit(failed(t));
+            continue;
+        };
         let more = first.len() > PAGE;
         let by_id = index.get(&req.catalog);
         let page = order(&req.catalog, by_id, &first[..first.len().min(PAGE)]);
@@ -150,7 +163,10 @@ fn run(data: &std::path::Path, rx: &Receiver<Request>, emit: &impl Fn(Found)) {
             continue;
         }
         let t = Instant::now();
-        let all = super::run::ids(c, &query, None).unwrap_or_default();
+        let Ok(all) = super::run::ids(c, &query, None) else {
+            emit(failed(t));
+            continue;
+        };
         let by_id = index.get(&req.catalog);
         emit(answer(order(&req.catalog, by_id, &all), true, t));
     }
