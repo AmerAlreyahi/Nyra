@@ -121,13 +121,15 @@ pub fn frames_within(
             if hang::stuck() >= hang::MAX_STUCK {
                 return Err(Fail::Stuck);
             }
-            if library().is_err() {
+            if let Err(e) = library() {
+                let _ = std::fs::write(std::env::temp_dir().join("lucidra-grab-diag.txt"), format!("library: {e:?}"));
                 UNAVAILABLE.store(true, Ordering::Relaxed);
                 return Err(Fail::NoLibrary);
             }
             match Session::new() {
                 Ok(s) => s,
-                Err(_) => {
+                Err(e) => {
+                    let _ = std::fs::write(std::env::temp_dir().join("lucidra-grab-diag.txt"), format!("session: {e:?}"));
                     UNAVAILABLE.store(true, Ordering::Relaxed);
                     return Err(Fail::NoLibrary);
                 }
