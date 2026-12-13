@@ -122,6 +122,11 @@ Reviewers treat an unmarked shortcut as a finding; `rg "ponytail:"` is the list 
 | ADRs `docs/adr/` | `docs/decisions/` |
 | gate in `sdlc.json` | same command as CI's gate job |
 
+**Kit problems are reported by the agent itself** (owner, 2026-12-13): when the kit has a
+missing, wrong or misfiring rule, check, hook or brief, the lead opens (or comments on) an issue on
+`AmerAlreyahi/sdlc-kit` without asking first and gives the owner the link; workers report it to
+the lead. Example: issue #64 (ENG-04 file structure and "do it twice, share it").
+
 Conflicts kept open for the owner (not enabled, see `docs/STATUS.md` "Waiting on the owner"):
 1. **GIT-01 (no AI attribution) vs this environment.** Commits here are authored by the agent and must
    carry `Co-Authored-By`/`Claude-Session` trailers. The kit's `commit-msg` and `pre-commit` hooks
