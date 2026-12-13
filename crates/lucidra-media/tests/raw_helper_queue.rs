@@ -46,7 +46,9 @@ fn round3_4_cancel_frame_stops_the_request_and_keeps_the_helper_warm() {
     raw_helper::shutdown(); // the helper reads the hook at spawn
     let dir = temp_dir("cancel-frame");
     let p = slow_dng(&dir);
+    let full = Instant::now();
     assert_valid_dng_opens(&p); // warm (takes ~4 stages x 150 ms)
+    let full = full.elapsed();
     let pid = raw_helper::helper_pid().unwrap();
 
     let t = Ticket::new();
@@ -58,9 +60,10 @@ fn round3_4_cancel_frame_stops_the_request_and_keeps_the_helper_warm() {
     let t0 = Instant::now();
     let r = open_as(&p, true, &t);
     // the helper stops at its next stage boundary (<= 150 ms later), long before it would finish
+    // (relative to a whole open on this runner: slow macOS CI stretched a fixed 450 ms bound)
     assert!(
-        t0.elapsed() < Duration::from_millis(450),
-        "took {:?}",
+        t0.elapsed() < full.mul_f32(0.85),
+        "took {:?}, a whole open takes {full:?}",
         t0.elapsed()
     );
     assert!(r.is_ok(), "a cancelled open reports nothing: {r:?}");

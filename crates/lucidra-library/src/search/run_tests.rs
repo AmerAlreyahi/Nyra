@@ -71,7 +71,8 @@ fn a(id: u8, rel: &'static str) -> A {
 fn row(root: i64, x: &A) -> Row {
     Row::Put {
         root,
-        rel: x.rel.into(),
+        // (the scanner stores the OS's own separator: `\` on Windows)
+        rel: x.rel.replace('/', std::path::MAIN_SEPARATOR_STR).into(),
         mtime: 1_000_000,
         facts: Box::new(Facts {
             id: [x.id; 32],
