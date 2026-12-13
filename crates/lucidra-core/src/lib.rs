@@ -25,9 +25,5 @@ mod zoom_tests;
 pub const APP_NAME: &str = "Lucidra";
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn name() {
-        assert_eq!(super::APP_NAME, "Lucidra");
-    }
-}
+#[path = "lib_tests.rs"]
+mod tests;

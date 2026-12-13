@@ -1,0 +1,262 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use std::time::Duration;
+
+use iced::widget::{column, container};
+use iced::{Color, Size};
+
+use super::super::super::testing::{self, Direction, ThemeId};
+use super::super::super::{fade, motion};
+use super::*;
+
+fn gpu() {
+    fade::set_cpu(false);
+    motion::set_reduced(false);
+}
+
+/// The first row (y) where a pure-red marker is drawn.
+fn marker_y(expand: &Expand, now: Instant) -> usize {
+    gpu();
+    let (w, _, px) = testing::render_rgba(
+        || {
+            gpu();
+            let marker: Element<'_, ()> = container(Space::new())
+                .width(20)
+                .height(6)
+                .style(|_| container::Style {
+                    background: Some(Color::from_rgb(1.0, 0.0, 0.0).into()),
+                    ..container::Style::default()
+                })
+                .into();
+            column![
+                expand.height(now, 40.0, container(Space::new().height(40)).into()),
+                marker
+            ]
+            .into()
+        },
+        Size::new(60.0, 100.0),
+        1.0,
+        ThemeId::Daylight,
+        Direction::Ltr,
+    );
+    let red = |i: usize| px[i * 4] > 240 && px[i * 4 + 1] < 20 && px[i * 4 + 2] < 20;
+    (0..px.len() / 4)
+        .find(|&i| red(i))
+        .map(|i| i / w as usize)
+        .expect("the marker is drawn")
+}
+
+/// AC-ML-1: the layout follows the animated size: what is below an expanding box is pushed
+/// down by its length at that moment (not only drawn over), and back up on close.
+#[test]
+fn ac_ml_1_expand_moves_what_is_around_it() {
+    gpu();
+    let t0 = Instant::now();
+    let ms = |n| t0 + Duration::from_millis(n);
+    let mut e = Expand::new(false, t0);
+    e.set(true, t0);
+    let ys = [0, 60, 120, 300].map(|t| marker_y(&e, ms(t)));
+    assert_eq!(ys[0], 0, "closed: the marker is at the top");
+    assert!(
+        ys[1] > ys[0] && ys[2] > ys[1],
+        "pushed down as it opens: {ys:?}"
+    );
+    assert_eq!(ys[3], 40, "open: below the whole box");
+    e.set(false, ms(1000));
+    let back = [1060, 1120, 1300].map(|t| marker_y(&e, ms(t)));
+    assert!(
+        back[0] < 40 && back[1] < back[0] && back[2] == 0,
+        "{back:?}"
+    );
+}
+
+/// AC-ML-1: the length overshoots by at most 6 % opening and never goes below 0 closing.
+#[test]
+fn ac_ml_1_expand_overshoots_a_little_and_closes_without_going_under() {
+    gpu();
+    let t0 = Instant::now();
+    let mut e = Expand::new(false, t0);
+    e.set(true, t0);
+    let top = (0..=300)
+        .map(|t| e.length(t0 + Duration::from_millis(t), 100.0))
+        .fold(0.0f32, f32::max);
+    assert!(top > 100.0 && top <= 106.0, "{top}");
+    let t1 = t0 + Duration::from_secs(1);
+    e.set(false, t1);
+    assert!((0..=240).all(|t| e.length(t1 + Duration::from_millis(t), 100.0) >= 0.0));
+    assert!(!e.moving(t1 + motion::EXPAND_CLOSE) && !e.is_open());
+}
+
+/// AC-ML-1 (review 3): the content's focus and scroll offset survive the end of the opening
+/// and the start of the closing (the container stays in the tree while the content is shown).
+#[test]
+fn ac_ml_1_expand_keeps_the_content_state_across_the_motion() {
+    gpu();
+    let t0 = Instant::now();
+    let ms = |n| t0 + Duration::from_millis(n);
+    let mut e = Expand::new(false, t0);
+    e.set(true, t0);
+    let view = |now| e.height(now, 160.0, super::super::stateful());
+    assert!(e.moving(ms(100)) && !e.moving(ms(600)));
+    assert_eq!(
+        super::super::state_kept(view, ms(150), ms(600)),
+        (true, 50.0)
+    );
+    e.set(false, ms(1000));
+    let view = |now| e.height(now, 160.0, super::super::stateful());
+    // (the first frame of the closing: the open one before it is the same tree)
+    assert_eq!(
+        super::super::state_kept(view, ms(990), ms(1040)),
+        (true, 50.0)
+    );
+}
+
+/// An opening width at a moment where it is about 24 px of 40, drawn in `dir`.
+fn half_open_width(
+    content: impl Fn() -> Element<'static, ()>,
+    direction: Direction,
+) -> (f32, Vec<u8>) {
+    gpu();
+    let t0 = Instant::now();
+    let mut e = Expand::new(false, t0);
+    e.set(true, t0);
+    let now = (0..300)
+        .map(|t| t0 + Duration::from_millis(t))
+        .find(|&n| e.length(n, 40.0) > 24.0)
+        .expect("passes 24 px");
+    let len = e.length(now, 40.0);
+    let (_, _, px) = testing::render_rgba(
+        || {
+            gpu();
+            e.width(now, 40.0, content())
+        },
+        Size::new(60.0, 20.0),
+        1.0,
+        ThemeId::Daylight,
+        direction,
+    );
+    (len, px)
+}
+
+fn pixel(px: &[u8], x: usize, y: usize) -> [u8; 3] {
+    let i = (y * 60 + x) * 4;
+    [px[i], px[i + 1], px[i + 2]]
+}
+
+/// AC-ML-1 (review 4): an opening width is anchored at the start edge: in LTR the content's
+/// left side shows (red), in RTL its right side (blue), the cut side is the end one.
+#[test]
+fn ac_ml_1_expand_width_anchors_at_the_start_edge_in_rtl() {
+    let halves = || -> Element<'static, ()> {
+        let block = |c: Color| {
+            container(Space::new())
+                .width(20)
+                .height(20)
+                .style(move |_| container::Style {
+                    background: Some(c.into()),
+                    ..container::Style::default()
+                })
+        };
+        iced::widget::row![
+            block(Color::from_rgb(1.0, 0.0, 0.0)),
+            block(Color::from_rgb(0.0, 0.0, 1.0))
+        ]
+        .into()
+    };
+    let (len, ltr) = half_open_width(halves, Direction::Ltr);
+    assert!(len > 24.0 && len < 40.0);
+    assert_eq!(pixel(&ltr, 8, 10), [255, 0, 0], "LTR: the start side shows");
+    let (_, rtl) = half_open_width(halves, Direction::Rtl);
+    assert_eq!(
+        pixel(&rtl, (len - 8.0) as usize, 10),
+        [0, 0, 255],
+        "RTL: the start side is the right one"
+    );
+}
+
+/// AC-ML-1 (review 4): the content is laid out at its full width, not the animated one (a
+/// `Fill` content is not re-laid out on every frame): a text pushed to the end of a 100 px
+/// content is cut away by a 24 px box, it does not slide into it.
+#[test]
+fn ac_ml_1_expand_lays_the_content_out_at_full_width() {
+    let end = || -> Element<'static, ()> {
+        container(iced::widget::text("MMMM").size(14))
+            .width(Length::Fill)
+            .align_x(iced::alignment::Horizontal::Right)
+            .into()
+    };
+    gpu();
+    let t0 = Instant::now();
+    let mut e = Expand::new(false, t0);
+    e.set(true, t0);
+    let now = t0 + Duration::from_millis(40);
+    assert!(e.length(now, 100.0) > 3.0 && e.length(now, 100.0) < 60.0);
+    let (_, _, px) = testing::render_rgba(
+        || {
+            gpu();
+            e.width(now, 100.0, end())
+        },
+        Size::new(60.0, 20.0),
+        1.0,
+        ThemeId::Daylight,
+        Direction::Ltr,
+    );
+    let bg = pixel(&px, 59, 19);
+    let ink = (0..60 * 20)
+        .filter(|i| pixel(&px, i % 60, i / 60) != bg)
+        .count();
+    assert_eq!(ink, 0, "the text at the far end is not in the small box");
+}
+
+/// AC-ML-1 (review 4/6, found in the goldens): the box really clips what is drawn (quads
+/// too, not only text): a 40 px solid block in a box that is 20 px open leaves the rows
+/// under the box untouched.
+#[test]
+fn ac_ml_1_expand_clips_what_it_draws() {
+    gpu();
+    let t0 = Instant::now();
+    let mut e = Expand::new(false, t0);
+    e.set(true, t0);
+    let now = (0..300)
+        .map(|t| t0 + Duration::from_millis(t))
+        .find(|&n| e.length(n, 40.0) > 20.0)
+        .unwrap();
+    let len = e.length(now, 40.0);
+    let (w, _, px) = testing::render_rgba(
+        || {
+            gpu();
+            let solid: Element<'static, ()> = container(Space::new())
+                .width(Length::Fill)
+                .height(40)
+                .style(|_| container::Style {
+                    background: Some(Color::from_rgb(0.0, 1.0, 0.0).into()),
+                    ..container::Style::default()
+                })
+                .into();
+            column![e.height(now, 40.0, solid), Space::new().height(60)].into()
+        },
+        Size::new(60.0, 100.0),
+        1.0,
+        ThemeId::Daylight,
+        Direction::Ltr,
+    );
+    let green = |y: usize| px[(y * w as usize + 30) * 4..][..3] == [0, 255, 0];
+    assert!(green(5), "the box shows the block");
+    assert!(!green(len as usize + 3), "nothing is drawn under the box");
+}
+
+/// AC-ML-8: reduced motion and the CPU renderer: at once.
+#[test]
+fn ac_ml_8_expand_is_instant_when_reduced_or_on_the_cpu() {
+    let t0 = Instant::now();
+    gpu();
+    motion::set_reduced(true);
+    let mut e = Expand::new(false, t0);
+    e.set(true, t0);
+    assert_eq!((e.length(t0, 50.0), e.moving(t0)), (50.0, false));
+    motion::set_reduced(false);
+    fade::set_cpu(true);
+    let mut e = Expand::new(false, t0);
+    e.set(true, t0);
+    assert_eq!((e.length(t0, 50.0), e.moving(t0)), (50.0, false));
+    gpu();
+}
