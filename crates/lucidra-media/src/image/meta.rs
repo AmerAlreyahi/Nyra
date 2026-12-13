@@ -127,11 +127,29 @@ fn trim(v: f64, decimals: usize) -> String {
 /// multi-megabyte strings never reach text layout (AC-RAW-4, AC-RAW-6).
 pub(super) const MAX_EXIF_TEXT: usize = 128;
 
-/// Strips NULs and surrounding whitespace and caps to [`MAX_EXIF_TEXT`] Unicode scalar values.
+/// True for Unicode bidirectional override / isolate / mark characters that could spoof UI text
+/// in the info panel (break LOW 10, `brk_09`).
+fn is_bidi_control(c: char) -> bool {
+    matches!(
+        c,
+        '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{061C}'
+    )
+}
+
+/// Strips NULs, bidi control characters, and surrounding whitespace, rejects `rawler`'s invalid
+/// UTF-8 placeholder (`"!!!INVALID UTF8!!!"`) or U+FFFD replacement characters, and caps to
+/// [`MAX_EXIF_TEXT`] Unicode scalar values (AC-RAW-4, AC-RAW-6, break LOW 10).
 pub(super) fn clean_exif_text(s: &str) -> Option<String> {
+    if s.contains("!!!INVALID UTF8!!!") || s.contains('\u{FFFD}') {
+        return None;
+    }
     let cleaned: String = s
         .chars()
-        .filter(|&c| c != '\0')
+        .filter(|&c| c != '\0' && !is_bidi_control(c))
         .collect::<String>()
         .trim()
         .chars()
@@ -265,5 +283,16 @@ mod tests {
         let m = Meta::of(&Source::new(jpeg, Format::Jpeg));
         assert_eq!(m.camera.as_deref(), Some("Canon EOS R100"));
         assert_eq!(m.exposure_line().as_deref(), Some("2 s"));
+    }
+
+    #[test]
+    fn brk_09_exif_strips_bidi_and_drops_invalid_utf8() {
+        assert_eq!(clean_exif_text("!!!INVALID UTF8!!!"), None);
+        assert_eq!(clean_exif_text("prefix !!!INVALID UTF8!!!"), None);
+        assert_eq!(clean_exif_text("bad\u{FFFD}text"), None);
+        let spoofed = "Nikon \u{202E}8Z\u{202C} \u{2066}S\u{2069}";
+        assert_eq!(clean_exif_text(spoofed).as_deref(), Some("Nikon 8Z S"));
+        let only_bidi = "\u{202A}\u{202E}\u{2066}\u{2069}\0";
+        assert_eq!(clean_exif_text(only_bidi), None);
     }
 }
