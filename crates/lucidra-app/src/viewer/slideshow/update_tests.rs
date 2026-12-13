@@ -365,3 +365,106 @@ fn ac_ss_6_hostile_single_photo_decode_error_deleted_and_all_failed() {
     assert!(!bad.slideshow.active, "stops when all photos fail");
     assert!(bad.slot().is_some_and(|sl| sl.error.is_some()));
 }
+
+#[test]
+fn review_ss_1_thumb_and_preview_refine_live_during_slideshow() {
+    use crate::library::Cover;
+
+    let t0 = Instant::now();
+    let mut s = settings::Viewer::default();
+
+    // Case A: F5 right after opening from the grid (slot has only Stage::Thumb cover, header = None).
+    let files = vec![PathBuf::from("/p/grid0.jpg"), PathBuf::from("/p/grid1.jpg")];
+    let mut v = Viewer {
+        clock: Some(t0),
+        ..Viewer::default()
+    };
+    let thumb_handle = iced::widget::image::Handle::from_rgba(4, 3, px(20).2);
+    let _ = v.open_list(
+        files.clone(),
+        0,
+        iced::Size::new(1280.0, 800.0),
+        Some(Cover {
+            handle: thumb_handle,
+            w: 4,
+            h: 3,
+        }),
+    );
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    assert!(v.slideshow.active);
+    // Must NOT be empty/blank on the first frame even though header is None.
+    assert!(
+        v.slideshow.crossfade.value().is_some(),
+        "Thumb cover must be drawn, not Photo::empty()"
+    );
+    // When Screen arrives for photo 0, the live slot upgrades to Screen and stays current.
+    let gen0 = v.images.peek(&files[0]).unwrap().generation;
+    let screen_handle =
+        iced::widget::image::Handle::from_rgba(8, 6, [50u8, 60, 70, 255].repeat(48));
+    let _ = v.update(
+        Msg::Done(Done::Header(files[0].clone(), gen0, header())),
+        &mut s,
+        false,
+    );
+    let _ = v.update(
+        Msg::Allocated(
+            files[0].clone(),
+            gen0,
+            Level {
+                stage: Stage::Screen,
+                handle: screen_handle.clone(),
+                width: 8,
+                height: 6,
+                flipped: false,
+                alloc: None,
+                backdrop: None,
+            },
+        ),
+        &mut s,
+        false,
+    );
+    assert_eq!(
+        v.slot().unwrap().level.as_ref().unwrap().stage,
+        Stage::Screen
+    );
+    assert_eq!(
+        v.slideshow.shown_handle(&v),
+        Some(&screen_handle),
+        "Thumb -> Screen must refine in place"
+    );
+
+    // Case B: Stepping to photo 1 when only Preview is ready, then Screen arrives.
+    v.show_decoded_at(Stage::Preview, files.clone(), 1, header(), px(90), None);
+    v.index = 0;
+    let _ = v.update(Msg::Slideshow(SsMsg::Next), &mut s, false);
+    assert_eq!(v.index, 1);
+    assert_eq!(
+        v.slot().unwrap().level.as_ref().unwrap().stage,
+        Stage::Preview
+    );
+
+    let gen1 = v.images.peek(&files[1]).unwrap().generation;
+    let screen1 = iced::widget::image::Handle::from_rgba(8, 6, [120u8, 30, 40, 255].repeat(48));
+    let _ = v.update(
+        Msg::Allocated(
+            files[1].clone(),
+            gen1,
+            Level {
+                stage: Stage::Screen,
+                handle: screen1.clone(),
+                width: 8,
+                height: 6,
+                flipped: false,
+                alloc: None,
+                backdrop: None,
+            },
+        ),
+        &mut s,
+        false,
+    );
+    assert_eq!(
+        v.slideshow.shown_handle(&v),
+        Some(&screen1),
+        "Preview -> Screen must refine in place"
+    );
+}

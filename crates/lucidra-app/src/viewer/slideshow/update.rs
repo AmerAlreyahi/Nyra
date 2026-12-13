@@ -33,13 +33,6 @@ impl Viewer {
         self.clock.unwrap_or_else(Instant::now)
     }
 
-    /// Snapshot of the currently shown photo for the slideshow's [`Crossfade`].
-    pub(crate) fn slide_frame_now(&self) -> Option<SlideFrame> {
-        let path = self.current()?.clone();
-        let ghost = self.ghost_now()?;
-        Some(SlideFrame { path, ghost })
-    }
-
     pub(crate) fn slideshow_msg(
         &mut self,
         msg: Msg,
@@ -151,8 +144,8 @@ impl Viewer {
         self.view.set(zoom::Mode::Fit);
         self.snap();
 
-        let frame = self.slide_frame_now();
-        self.slideshow.crossfade = Crossfade::new(frame, now);
+        let current = self.current().cloned().map(SlideFrame::Live);
+        self.slideshow.crossfade = Crossfade::new(current, now);
         self.slideshow.sync_awake();
 
         let fs = match self.fullscreen {
@@ -222,13 +215,13 @@ impl Viewer {
                     continue;
                 }
                 if slot.level.is_some() {
+                    let outgoing = self.ghost_now();
                     self.index = idx;
                     self.slideshow.pending = None;
                     self.view.set(zoom::Mode::Fit);
                     self.snap();
-                    let frame = self.slide_frame_now();
                     self.slideshow
-                        .show_frame(frame, settings.slideshow_transition, now);
+                        .show_live(outgoing, path, settings.slideshow_transition, now);
                     self.slideshow.arm_timer(now);
                     return self.want();
                 }
@@ -278,24 +271,16 @@ impl Viewer {
         }
         if has_level {
             if self.slideshow.pending == Some(target) {
+                let outgoing = (target != self.index).then(|| self.ghost_now()).flatten();
                 self.index = target;
                 self.slideshow.pending = None;
                 self.view.set(zoom::Mode::Fit);
                 self.snap();
-                let frame = self.slide_frame_now();
-                if self.slideshow.crossfade.value().is_none() {
-                    self.slideshow.crossfade = Crossfade::new(frame, now);
-                } else {
-                    self.slideshow
-                        .show_frame(frame, settings.slideshow_transition, now);
-                }
+                self.slideshow
+                    .show_live(outgoing, path, settings.slideshow_transition, now);
                 self.slideshow.arm_timer(now);
                 return self.want();
             } else if self.slideshow.armed_at.is_none() && !self.slideshow.paused {
-                let frame = self.slide_frame_now();
-                if self.slideshow.crossfade.value().is_none() {
-                    self.slideshow.crossfade = Crossfade::new(frame, now);
-                }
                 self.slideshow.arm_timer(now);
             }
         }
