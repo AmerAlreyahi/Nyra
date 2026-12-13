@@ -116,90 +116,99 @@ fn timeline() {
     check("timeline", &[1.0, 2.0], |_| {});
 }
 
-/// Midnight OLED (themes-cleanup, AC-TC-3): true black, every surface `#000000`, the cards parted
-/// by the faint 7 % edge; English, at 1x. Files: `shell-<name>-midnight-ltr@1x.png`.
-fn midnight_render(prepare: impl Fn(&mut State)) -> (u32, u32, Vec<u8>) {
-    midnight_render_at(SIZE, prepare)
+/// The OLED mode (AC-OLED-4, AC-OLED-7): every surface `#000000`, no edge anywhere; English and
+/// Arabic, at 1x. Files: `shell-<name>-oled-<ltr|rtl>@1x.png`.
+fn oled_render(dir: Direction, prepare: impl Fn(&mut State)) -> (u32, u32, Vec<u8>) {
+    oled_render_at(SIZE, dir, prepare)
 }
 
-fn midnight_render_at(size: Size, prepare: impl Fn(&mut State)) -> (u32, u32, Vec<u8>) {
-    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
-    s.settings.appearance.dark_theme = "midnight".into();
+fn oled_render_at(size: Size, dir: Direction, prepare: impl Fn(&mut State)) -> (u32, u32, Vec<u8>) {
+    let mut s = state(ThemeId::Sapphire, dir);
+    s.settings.appearance.mode = ThemeMode::Oled;
     prepare(&mut s);
+    assert_eq!(s.theme().id, "oled");
     let out = testing::render_rgba_in(
         || lucidra_app::view::view(&s),
         size,
         1.0,
-        &lucidra_kit::themes::MIDNIGHT,
-        Direction::Ltr,
+        &lucidra_kit::themes::OLED,
+        dir,
     );
     lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
     out
 }
 
-fn check_midnight(name: &str, prepare: impl Fn(&mut State)) {
-    check_midnight_at(name, SIZE, prepare);
+fn check_oled(name: &str, prepare: impl Fn(&mut State)) {
+    check_oled_at(name, SIZE, prepare);
 }
 
-fn check_midnight_at(name: &str, size: Size, prepare: impl Fn(&mut State)) {
+fn check_oled_at(name: &str, size: Size, prepare: impl Fn(&mut State)) {
     if !testing::goldens_comparable() {
         return;
     }
-    let (w, h, px) = midnight_render_at(size, prepare);
-    let path = file(&format!("shell-{name}-midnight-ltr@1x"));
-    if std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some() {
-        testing::write_png(&path, w, h, &px).unwrap();
-        return;
+    for dir in Direction::ALL {
+        let (w, h, px) = oled_render_at(size, dir, &prepare);
+        let path = file(&format!("shell-{name}-oled-{}@1x", dir.id()));
+        if std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some() {
+            testing::write_png(&path, w, h, &px).unwrap();
+            continue;
+        }
+        let bytes =
+            std::fs::read(&path).unwrap_or_else(|_| panic!("{}: no golden", path.display()));
+        let (gw, gh, golden) = testing::decode_png(&bytes).unwrap();
+        assert_eq!((gw, gh), (w, h), "{}", path.display());
+        // ponytail: zero channel tolerance for OLED (a grey fill must fail, the 24-level slack of
+        // the other themes would hide it); still 1 pixel in 1000 may differ across CPUs.
+        let off = (px.chunks(4).zip(golden.chunks(4)))
+            .filter(|(a, b)| a != b)
+            .count();
+        assert!(
+            off * 1000 <= (w * h) as usize,
+            "{}: {off} pixels differ",
+            path.display()
+        );
     }
-    let bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("{}: no golden", path.display()));
-    let (gw, gh, golden) = testing::decode_png(&bytes).unwrap();
-    assert_eq!((gw, gh), (w, h), "{}", path.display());
-    // ponytail: zero channel tolerance for Midnight (a grey fill must fail, the 24-level slack of
-    // the other themes would hide it); still 1 pixel in 1000 may differ across CPUs.
-    let off = (px.chunks(4).zip(golden.chunks(4)))
-        .filter(|(a, b)| a != b)
-        .count();
-    assert!(
-        off * 1000 <= (w * h) as usize,
-        "{}: {off} pixels differ",
-        path.display()
-    );
 }
 
+/// AC-OLED-7: the goldens of the OLED mode, LTR and RTL: the Timeline, Settings › Appearance (the
+/// four mode cards, OLED chosen, the colour themes replaced by one line), a dialog (the shortcuts
+/// sheet) and the floating player over a page. (The context menu and the Viewer chrome are in
+/// `library.rs` and `viewer.rs`.)
 #[test]
-fn midnight_oled() {
-    check_midnight("timeline", |_| {});
-    check_midnight("settings-appearance", |s| {
+fn ac_oled_7_goldens() {
+    check_oled("timeline", |_| {});
+    check_oled("settings-appearance", |s| {
         let _ = s.update(Message::OpenSettings);
     });
-    check_midnight("shortcuts", |s| {
+    check_oled("shortcuts", |s| {
         let _ = s.update(Message::ToggleShortcuts);
     });
-    // AC-TC-4: the floating player pill over a page, on black
-    check_midnight("fp-pill-page", |s| {
+    // the floating player pill over a page, on black
+    check_oled("fp-pill-page", |s| {
         let _ = s.update(Message::Go(Route::Videos));
         playing(s);
         settle(s);
     });
 }
 
-/// AC-TC-3 / AC-UXF-10: the window is exactly `#000000` in the render and the cards exactly
-/// `#121214` (a tolerance-free sample: no grey fill can hide in a golden's slack); with no
-/// outline the cards part from the window by that step of tone alone.
+/// AC-OLED-7: in OLED the window, the sidebar and the main card are exactly `#000000` in the
+/// render (a tolerance-free sample: no grey fill can hide in a golden's slack), in both directions.
 #[test]
-fn ac_tc_3_midnight_surfaces_render_exactly_black() {
-    let (w, _, px) = midnight_render(|_| {});
-    let at = |x: u32, y: u32| {
-        let i = ((y * w + x) * 4) as usize;
-        [px[i], px[i + 1], px[i + 2], px[i + 3]]
-    };
-    for (what, x, y, want) in [
-        ("window (title bar)", 1000, 24, [0, 0, 0, 255]),
-        ("window (left gutter)", 7, 400, [0, 0, 0, 255]),
-        ("sidebar card", 200, 666, [18, 18, 20, 255]),
-        ("main card", 774, 200, [18, 18, 20, 255]),
-    ] {
-        assert_eq!(at(x, y), want, "{what} at {x},{y}");
+fn ac_oled_7_surfaces_render_exactly_black() {
+    for dir in Direction::ALL {
+        let (w, _, px) = oled_render(dir, |_| {});
+        let at = |x: u32, y: u32| {
+            let i = ((y * w + x) * 4) as usize;
+            [px[i], px[i + 1], px[i + 2], px[i + 3]]
+        };
+        for (what, x, y) in [
+            ("window (title bar)", 1000, 24),
+            ("window (left gutter)", 7, 400),
+            ("sidebar card", 200, 666),
+            ("main card", 774, 200),
+        ] {
+            assert_eq!(at(x, y), [0, 0, 0, 255], "{dir:?} {what} at {x},{y}");
+        }
     }
 }
 
@@ -249,7 +258,7 @@ fn ac_tc_5_theme_grid_tall_and_short() {
 
 /// AC-GS-1 / AC-GS-9: the Glass row of Settings › Appearance on its own (the dialog scrolls, the
 /// render does not): Tinted is selected by default (Daylight and Sapphire, English and Arabic
-/// labels); on Midnight, where no choice was made, Smoked is.
+/// labels); in OLED, where no choice was made, Smoked is.
 fn glass_row(s: &State) -> iced::Element<'_, Message> {
     let card = lucidra_app::view::settings::glass_section(s, None, lucidra_app::i18n::s());
     iced::widget::container(card).padding(24).into()
@@ -279,16 +288,16 @@ fn ac_gs_1_settings_glass_row() {
         ));
     }
     let mut s = state(ThemeId::Sapphire, Direction::Ltr);
-    s.settings.appearance.dark_theme = "midnight".into();
+    s.settings.appearance.mode = ThemeMode::Oled;
     assert_eq!(s.glass_style(), lucidra_core::settings::GlassStyle::Smoked);
     let (w, h, px) = testing::render_rgba_in(
         || glass_row(&s),
         size,
         1.0,
-        &lucidra_kit::themes::MIDNIGHT,
+        &lucidra_kit::themes::OLED,
         Direction::Ltr,
     );
-    cases.push(("shell-gs9-glass-midnight-ltr@1x".into(), w, h, px));
+    cases.push(("shell-gs9-glass-oled-ltr@1x".into(), w, h, px));
     lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
     for (name, w, h, px) in cases {
         if let Err(e) = testing::golden::compare_at(&file(&name), "shell", &name, w, h, &px) {
@@ -665,7 +674,7 @@ fn ac_audio_10_libmpv_missing_card() {
     );
 }
 
-/// AC-POLISH-9: one dim behind every dialog in all 9 themes, black 55 % (the Settings frame and
+/// AC-POLISH-9: one dim behind every dialog in all 8 themes, black 55 % (the Settings frame and
 /// the kit's dialogs alike); a dark theme's dialog card keeps a white 10 % edge, a light one none.
 #[test]
 fn ac_polish_9_one_dim_for_every_dialog_and_theme() {

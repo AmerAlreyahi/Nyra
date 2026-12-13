@@ -6,7 +6,7 @@ use iced::widget::{Space, button, container, row, stack, text};
 use iced::{Border, Element, Fill, Size};
 
 use super::icon::Icon;
-use super::themes::c;
+use super::themes::{c, edge};
 use super::tokens::{Role, radius, size, space};
 
 /// A pill's width: its label (12 px / 500) and 12 px each side, at least 42 px
@@ -162,7 +162,7 @@ pub fn filters<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
                     .color(if active {
                         iced::Color::TRANSPARENT
                     } else {
-                        c().divider
+                        edge()
                     }),
                 ..button::Style::default()
             });
@@ -379,7 +379,7 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
             border: Border::default()
                 .rounded(half(radius::TRACK))
                 .width(len(1.0))
-                .color(c().divider),
+                .color(edge()),
             ..container::Style::default()
         });
     let at = values.iter().position(|&v| v == chosen);
@@ -458,7 +458,7 @@ pub fn presets<'a, Message: Clone + 'a>(
             border: Border::default()
                 .rounded(half(radius::TRACK))
                 .width(len(1.0))
-                .color(c().divider),
+                .color(edge()),
             ..container::Style::default()
         });
     choices(track, 3, chosen, on)

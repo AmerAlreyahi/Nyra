@@ -86,6 +86,8 @@ impl<M> wrap::Hook<M> for Capsule {
         use iced::advanced::Renderer as _;
         let light = themes::current().light;
         let fill = match (glass::available(renderer), light) {
+            // (OLED: no raised group, the capsule is the black surface; AC-OLED-4)
+            _ if themes::oled() => themes::c().widget,
             (true, true) => m::CHROME_SEGMENT_LIGHT,
             (true, false) => m::CHROME_SEGMENT,
             (false, true) => themes::c().widget,
@@ -116,6 +118,8 @@ impl<M> wrap::Hook<M> for Capsule {
 /// Inside a `fade` scope, at its opacity.
 fn face() -> (iced::Color, iced::Color, iced::Color) {
     let (fill, rim, divider) = match themes::current().light {
+        // (OLED: black glass, no hairline; AC-OLED-4)
+        false if themes::oled() => (themes::glass(), iced::Color::TRANSPARENT, m::CHROME_DIVIDER),
         true => (
             m::CHROME_FILL_LIGHT,
             m::CHROME_RIM_LIGHT,
@@ -185,9 +189,11 @@ impl<M> wrap::Hook<M> for Surface {
         let (fill, rim, _) = face();
         let fill = match self.skin {
             Skin::Glass => fill,
-            Skin::Tray => fade::apply(themes::c().track),
+            Skin::Tray => fade::apply(themes::tray()),
             Skin::Round => fade::apply(themes::c().widget),
         };
+        // (OLED has no rim, flat or lit: AC-OLED-4, AC-OLED-6)
+        let rim_on = self.rim && !themes::oled();
         let sure = glass::available(renderer);
         if !(fade::fading() && sure) {
             renderer.fill_quad(
@@ -201,7 +207,7 @@ impl<M> wrap::Hook<M> for Surface {
                         // frame: `Pipeline::begin` fails in `prepare`) the surface shows its fill
                         // without the 1 px rim for those frames; draw the rim from `prepare`'s
                         // outcome if the owner notices.
-                        width: if !self.rim || (sure && !KEEP_RIM.load(Relaxed)) {
+                        width: if !rim_on || (sure && !KEEP_RIM.load(Relaxed)) {
                             0.0
                         } else {
                             1.0
@@ -219,7 +225,7 @@ impl<M> wrap::Hook<M> for Surface {
                 .draw(tree, r, theme, style, layout, cursor, viewport)
         };
         let dark = !themes::current().light;
-        match glass::draw(renderer, theme, style, b, r, dark, self.rim) {
+        match glass::draw(renderer, theme, style, b, r, dark, rim_on) {
             // its content in a layer after the glass (iced draws a layer's quads before its
             // primitives: a button's hover wash would land under the glass)
             true => renderer.with_layer(*viewport, draw),

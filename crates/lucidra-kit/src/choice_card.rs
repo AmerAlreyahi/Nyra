@@ -9,7 +9,7 @@ use iced::{Border, Element, Fill};
 
 use super::icon::glyph as icon_glyph;
 use super::text::{sub, text};
-use super::themes::{c, on};
+use super::themes::{c, edge, on};
 use super::tokens::{Role, radius, settings};
 
 /// What marks a card: a lucide glyph, or the OpenCircle logo (the one AI marker).
@@ -54,7 +54,7 @@ fn tile<'a, Message: 'a>(mark: Mark, chosen: bool) -> Element<'a, Message> {
             border: Border::default()
                 .rounded(radius::TRACK)
                 .width(if chosen { 0 } else { 1 })
-                .color(c().divider),
+                .color(edge()),
             ..container::Style::default()
         })
         .into()
@@ -137,7 +137,7 @@ fn card<'a, Message: Clone + 'a>(
                     border: Border::default()
                         .rounded(radius::CARD)
                         .width(if chosen { 1.5 } else { 1.0 })
-                        .color(if chosen { c().accent } else { c().divider }),
+                        .color(if chosen { c().accent } else { edge() }),
                     ..button::Style::default()
                 }
             }),

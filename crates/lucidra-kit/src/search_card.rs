@@ -8,7 +8,7 @@ use iced::{Border, Center, Element, Fill, Padding};
 use super::divider::divider;
 use super::icon::glyph;
 use super::text::{muted, sub};
-use super::themes::c;
+use super::themes::{c, edge};
 use super::tokens::{Role, radius, size};
 
 /// One row.
@@ -30,7 +30,7 @@ fn row<'a, Message: Clone + 'a>(hit: Hit<Message>) -> Element<'a, Message> {
     let tile = container(glyph(hit.glyph, size::ICON_SMALL).color(c().text_sub))
         .center(TILE)
         .style(|_| container::Style {
-            border: Border::default().rounded(8).width(1).color(c().divider),
+            border: Border::default().rounded(8).width(1).color(edge()),
             ..container::Style::default()
         });
     let title = hit.title;
@@ -54,7 +54,7 @@ fn row<'a, Message: Clone + 'a>(hit: Hit<Message>) -> Element<'a, Message> {
                     border: Border::default()
                         .rounded(radius::CONTROL)
                         .width(1)
-                        .color(c().divider),
+                        .color(edge()),
                     ..container::Style::default()
                 })
                 .into(),

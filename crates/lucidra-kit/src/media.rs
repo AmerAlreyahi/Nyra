@@ -22,7 +22,7 @@ use super::icon::{self, Icon};
 use super::scale::{half, len};
 use super::themes::{self, Theme, c};
 use super::tokens::media as m;
-use super::tokens::{fixed, radius};
+use super::tokens::radius;
 use super::wrap;
 
 /// What lies under the media where it does not fill the window.
@@ -295,7 +295,7 @@ pub fn glass_pill<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, 
         .padding([len(y), len(x)])
         .style(|_| {
             container::Style::default()
-                .background(super::fade::apply(fixed::GLASS))
+                .background(super::fade::apply(super::themes::glass()))
                 .border(Border::default().rounded(half(radius::CARD)))
                 .color(super::fade::apply(m::ON_GLASS))
         })

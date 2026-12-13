@@ -2,8 +2,7 @@
 //! Settings round 2: the floating card both the sidebar and the page sit on, over the window's
 //! tone (`themes::window`): the `widget` fill, 18 px corners and no drawn shadow
 //! (`arch_tests::no_drawn_shadows`). Polish 2026-12-07: it parts from the window by tone, not by
-//! an outline; only where the tones are too close (Midnight OLED) a faint 7 % edge
-//! (`themes::card_edge`).
+//! an outline; no card has an edge in any theme (AC-UXF-10; OLED parts by spacing, AC-OLED-4).
 use iced::widget::{Container, container};
 use iced::{Border, Element};
 

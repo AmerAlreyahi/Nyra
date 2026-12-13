@@ -12,7 +12,7 @@ use iced::{Border, Color, Element, Fill, Padding, Point, Rectangle, Size};
 
 use super::icon::glyph as icon_glyph;
 use super::text::{sub, text};
-use super::themes::{Theme, c, on};
+use super::themes::{Theme, c, edge, on};
 use super::tokens::{Role, fixed, radius, settings};
 
 use super::button::faded as with_alpha;
@@ -293,12 +293,15 @@ impl<Message> canvas::Program<Message> for MiniWindow {
             ),
             (radius::CONTROL - 0.5).max(0.0).into(),
         );
-        frame.stroke(
-            &border,
-            Stroke::default()
-                .with_color(fixed::MINI_BORDER)
-                .with_width(1.0),
-        );
+        // (OLED's preview is flat black with white bars and no edge: AC-OLED-1)
+        if self.primary.id != super::themes::OLED.id {
+            frame.stroke(
+                &border,
+                Stroke::default()
+                    .with_color(fixed::MINI_BORDER)
+                    .with_width(1.0),
+            );
+        }
         vec![frame.into_geometry()]
     }
 }
@@ -464,7 +467,7 @@ fn frame<'a, Message: Clone + 'a>(
                         } else if quiet_idle {
                             Color::TRANSPARENT
                         } else {
-                            c().divider
+                            edge()
                         }),
                     ..button::Style::default()
                 }
