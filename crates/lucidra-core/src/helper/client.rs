@@ -51,6 +51,9 @@ pub enum Failure {
     Unavailable(String),
 }
 
+/// Asked of a final frame: `true` retires the child.
+pub type Retire<'a> = dyn Fn(&[u8]) -> bool + 'a;
+
 /// Gets the bytes of each part frame; `false` stops the rest of the request.
 pub type Part<'a> = dyn FnMut(&[u8]) -> bool + 'a;
 
@@ -95,7 +98,7 @@ pub struct Request<'a> {
     pub cancelled: &'a dyn Fn() -> bool,
     /// Asked of the final frame: `true` retires the child (killed before the next caller's turn,
     /// the frame still returned), for a reply that says the child is unfit to go on.
-    pub retire: Option<&'a dyn Fn(&[u8]) -> bool>,
+    pub retire: Option<&'a Retire<'a>>,
 }
 
 impl Hub {
