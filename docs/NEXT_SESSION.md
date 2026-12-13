@@ -24,8 +24,8 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
 - **Merged into `claude/sleepy-cannon-e4uhiu` and pushed:** motion-rest (soft dialogs/submenus/zoom/thumbs),
   ac_ctx_6 flake fix, glass styles (Tinted · Liquid · Smoked). CI run 49016229589 green on Windows/macOS;
   that Windows build is installed on the owner's PC.
-- **Owner decisions today (all in the decisions file):** OLED = fourth mode (spec `docs/specs/oled-mode.md`,
-  not built); **lively, springy motion everywhere** (spec `docs/specs/motion-lively.md`, audit
+- **Owner decisions today (all in the decisions file):** OLED = fourth mode (spec `docs/specs/oled-mode.md`;
+  built on `feat/oled-mode`, reviewed, broken and fixed — see `docs/reviews/2026-12-13-oled-mode.md`, not merged yet); **lively, springy motion everywhere** (spec `docs/specs/motion-lively.md`, audit
   `docs/research/2026-12-12-motion-audit.md`); **UX fixes batch 1 with the lead's behaviour picks**
   (spec `docs/specs/ux-fixes-1.md`, research `docs/research/2026-12-12-ux-annoyances.md`); **no outer
   border anywhere**; viewer toolbar exactly as `design/screens/viewer-toolbar`; music stays in v0.1.0.
