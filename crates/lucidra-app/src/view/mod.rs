@@ -14,6 +14,7 @@ mod music;
 mod photo;
 mod player;
 pub mod settings;
+mod settings_mode;
 mod shortcuts;
 pub mod song;
 pub(crate) mod surface;
@@ -98,7 +99,12 @@ pub fn view(state: &State) -> Element<'_, Message> {
                     .width(Fill)
                     .height(Fill),
             ),
-            stage_out(state, s)
+            stage_out(state, s),
+            // (the glass pipeline made while idle, AC-FO-2: draws nothing; an empty space after)
+            match state.warm.drawing() {
+                true => lucidra_kit::glass::warm(),
+                false => iced::widget::Space::new().into(),
+            }
         ]
         .width(Fill)
         .height(Fill)
@@ -182,9 +188,6 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let failure = context::failure(state, s);
     // the drop target while files are held over the window (it takes no press of its own)
     let target = state.drop_over.view(state.now, None, |_| drop_target());
-    // a new theme, language or size: the old background over the window, fading away
-    let veil = state.veil.alpha(state.now);
-    let veil = (veil > 0.003).then(|| veil_over(state.veil_colour, veil));
     let none = || Space::new().into();
     let copied = context::copied(state, s);
     let window: Element<'_, Message> = stack![
@@ -193,28 +196,32 @@ pub fn view(state: &State) -> Element<'_, Message> {
         failure.unwrap_or_else(none),
         copied.unwrap_or_else(none),
         target.unwrap_or_else(none),
-        veil.unwrap_or_else(none),
     ]
     .into();
-    frame(state, lucidra_kit::context_menu::root(window))
+    // a new theme, mode or language: the old frame over the whole window, its rim too (outside
+    // `frame`), fading away (AC-TCF-1). Its slot is always there, empty at rest, like the layers
+    // above.
+    let old = (state.look_fade.show(state.now)).map(|(shot, alpha)| old_frame(shot, alpha));
+    stack![
+        frame(state, lucidra_kit::context_menu::root(window)),
+        old.unwrap_or_else(none)
+    ]
+    .into()
 }
 
-/// The old background colour at `alpha` over the whole window (it takes no press).
-fn veil_over<'a>(colour: iced::Color, alpha: f32) -> Element<'a, Message> {
-    let colour = iced::Color {
-        a: colour.a * alpha.clamp(0.0, 1.0),
-        ..colour
-    };
-    lucidra_kit::context_menu::inert(
-        container(Space::new().width(Fill).height(Fill))
+/// The old frame over the window at `alpha`, fading away (it takes no press, AC-TCF-4): its
+/// strips one under the other, each the height it was taken at.
+fn old_frame<'a>(shot: &crate::look_fade::Shot, alpha: f32) -> Element<'a, Message> {
+    let alpha = alpha.clamp(0.0, 1.0);
+    let strips = shot.strips().map(|(picture, height)| {
+        iced::widget::image(picture.clone())
             .width(Fill)
-            .height(Fill)
-            .style(move |_| container::Style {
-                background: Some(colour.into()),
-                ..container::Style::default()
-            })
-            .into(),
-    )
+            .height(height)
+            .content_fit(iced::ContentFit::Fill)
+            .opacity(alpha)
+            .into()
+    });
+    lucidra_kit::context_menu::inert(iced::widget::Column::with_children(strips).into())
 }
 
 /// The window's drop target: a soft accent tint under a 2 px accent ring, the window's corners.

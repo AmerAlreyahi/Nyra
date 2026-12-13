@@ -100,6 +100,8 @@ pub enum Modal {
 #[derive(Debug, Clone)]
 pub enum Message {
     Go(Route),
+    /// The idle warm-up of the glass pipeline (AC-FO-2).
+    Warm(crate::warm::Step),
     Back,
     Forward,
     /// The mouse's Back / Forward button (`true`: Back): in the Viewer the previous / next photo
@@ -124,6 +126,8 @@ pub enum Message {
     SearchMove(i32),
     SettingsSearchGo,
     SettingsSearchPick(usize),
+    /// The old frame asked for by a change of look (its ask, the picture, when it arrived).
+    LookShot(u64, crate::look_fade::Shot, Instant),
     /// The slow beat while an opened setting is marked (only then).
     MarkTick(Instant),
     /// The beat that takes the Copied note away.
@@ -289,6 +293,8 @@ pub struct State {
     pub window_size: Size,
     /// The image viewer (shown over the library while an image is open).
     pub viewer: Viewer,
+    /// The glass pipeline's idle warm-up (AC-FO-2).
+    pub warm: crate::warm::Warm,
     /// The video Player (over the window while a film is expanded; in the floating player's
     /// card while it is collapsed).
     pub video: Video,
@@ -359,11 +365,12 @@ pub struct State {
     pub drop_over: lucidra_kit::anim::Appear<()>,
     /// The Viewer's wrap note, the Copied pill and the Player's volume indicator (`Appear`).
     pub notes: crate::notes::Notes,
-    /// A change of theme, mode, language or interface size dips the window through the old
-    /// background and back (`CROSSFADE`): the colour and its fade, and what the look was.
-    pub veil: lucidra_kit::motion::Shown,
-    pub veil_colour: iced::Color,
-    look: Option<(usize, String, u32)>,
+    /// A change of theme, mode or language fades the old frame out over the new UI (`CROSSFADE`,
+    /// AC-TCF-1): the picture and its fade; `look` is what the look was.
+    pub look_fade: crate::look_fade::LookFade,
+    /// The device scale and window size the last frame was drawn at: a change of either ends a
+    /// crossfade (the old picture would be stretched) and cannot start one.
+    look_geom: Option<(f32, Size)>,
     /// Settings' page on screen and the one leaving it, and the nav's page list or search results
     /// (`Switch`: a slide with a fade, toward the page after it in the list).
     pub settings_pages: lucidra_kit::anim::Switch<SettingsPage>,
@@ -402,6 +409,7 @@ impl State {
             player: Player::default(),
             window_size: Size::new(0.0, 0.0),
             viewer: Viewer::default(),
+            warm: crate::warm::Warm::default(),
             video: Video::default(),
             current: Current::default(),
             focused: true,
@@ -435,13 +443,8 @@ impl State {
                 Instant::now(),
             ),
             settings_find: lucidra_kit::anim::Switch::slide(false, Instant::now()),
-            veil: lucidra_kit::motion::Shown::at_rest(
-                lucidra_kit::motion::CROSSFADE_PACE,
-                false,
-                Instant::now(),
-            ),
-            veil_colour: iced::Color::TRANSPARENT,
-            look: None,
+            look_fade: crate::look_fade::LookFade::new(Instant::now()),
+            look_geom: None,
             drop_over: lucidra_kit::anim::Appear::new(
                 lucidra_kit::motion::WIDGET,
                 lucidra_kit::motion::POPOVER_ENTER,
@@ -563,7 +566,14 @@ impl State {
         }
     }
 
+    /// The language drawn: the old one while a crossfade waits for the old frame.
     pub fn lang(&self) -> Lang {
+        self.look_fade
+            .held()
+            .map_or_else(|| self.live_lang(), |l| l.lang)
+    }
+
+    fn live_lang(&self) -> Lang {
         Lang::of(&self.settings.appearance.language)
     }
 
@@ -573,11 +583,18 @@ impl State {
 
     /// The kit theme shown: the mode's pick (System: the OS's; dark while it has not said).
     pub fn theme(&self) -> &'static Theme {
+        self.look_fade
+            .held()
+            .map_or_else(|| self.live_theme(), |l| l.theme)
+    }
+
+    fn live_theme(&self) -> &'static Theme {
         let a = &self.settings.appearance;
         let mode = match a.mode {
-            ThemeMode::System => themes::Mode::System,
+            ThemeMode::Auto => themes::Mode::Auto,
             ThemeMode::Light => themes::Mode::Light,
             ThemeMode::Dark => themes::Mode::Dark,
+            ThemeMode::Oled => themes::Mode::Oled,
         };
         themes::resolve(
             mode,
@@ -587,7 +604,24 @@ impl State {
         )
     }
 
-    /// The glass look in use: the user's choice, else the theme's own (Midnight: Smoked).
+    /// The theme of the always-dark Player chrome (`media::set_chrome`): OLED in the OLED mode,
+    /// else the dark pick (a light window's Player keeps the dark theme the user chose).
+    pub fn chrome_theme(&self) -> &'static Theme {
+        self.look_fade
+            .held()
+            .map_or_else(|| self.live_chrome(), |l| l.chrome)
+    }
+
+    fn live_chrome(&self) -> &'static Theme {
+        let a = &self.settings.appearance;
+        let mode = match a.mode {
+            ThemeMode::Oled => themes::Mode::Oled,
+            _ => themes::Mode::Dark,
+        };
+        themes::resolve(mode, &a.dark_theme, &a.light_theme, true)
+    }
+
+    /// The glass look in use: the user's choice, else the theme's own (the OLED mode: Smoked).
     pub fn glass_style(&self) -> GlassStyle {
         self.settings.appearance.glass_style(self.theme().id)
     }
@@ -620,6 +654,7 @@ impl State {
         lucidra_kit::glass::set_enabled(!self.settings.appearance.reduce_transparency);
         lucidra_kit::glass::set_style(self.kit_glass());
         themes::set(self.theme());
+        lucidra_kit::media::set_chrome(self.chrome_theme());
         lucidra_kit::dir::set_default(self.rtl());
         i18n::set(self.lang());
         lucidra_kit::motion::prefer_reduced(self.settings.appearance.reduce_motion);
@@ -717,36 +752,73 @@ impl State {
         self.lit_x.get(i, self.now).clamp(0.0, 1.0)
     }
 
-    /// A new theme, language or interface size: the window shows the old background over the new
-    /// one for a moment and it fades away (no screen copy to blend: a veil of the old colour).
-    fn follow_look(&mut self, now: Instant) {
-        let theme = self.theme();
-        let (id, pct) = (theme as *const Theme as usize, self.ui_percent());
-        let same = self.look.as_ref().is_some_and(|(i, l, p)| {
-            (*i, *p) == (id, pct) && *l == self.settings.appearance.language
-        });
-        if !same {
-            if self.look.is_some() {
-                // (a second change while the veil still shows: it goes on from the strength it has,
-                // not from full, in the colour it has: no flash)
-                let shown = self.veil.alpha(now);
-                if self.veil.moving(now) {
-                    self.veil_colour.a *= shown;
-                }
-                let pace = lucidra_kit::motion::CROSSFADE_PACE;
-                match lucidra_kit::fade::cpu() {
-                    true => self.veil = lucidra_kit::motion::Shown::at_rest(pace, false, now),
-                    false => {
-                        self.veil = lucidra_kit::motion::Shown::at_rest(pace, true, now);
-                        self.veil.close(now);
-                    }
-                }
-            }
-            self.look = Some((id, self.settings.appearance.language.clone(), pct));
+    /// The look the settings ask for now.
+    fn live_look(&self) -> crate::look_fade::Look {
+        crate::look_fade::Look {
+            theme: self.live_theme(),
+            chrome: self.live_chrome(),
+            lang: self.live_lang(),
         }
-        // (the colour a change starts from is the one before it)
-        if !self.veil.moving(now) {
-            self.veil_colour = theme.c.bg;
+    }
+
+    /// The live look is what the window draws, at once: no picture, none awaited.
+    fn look_now(&mut self) {
+        self.look_fade.instant();
+        self.look_fade.settle(self.live_look());
+    }
+
+    /// A new theme, mode or language: the last presented frame is asked for now (the renderer
+    /// still holds the old one), the window keeps drawing the old look until it arrives, and the
+    /// new look then comes in under it, fading it out (AC-TCF-1..3). Instant where no true old
+    /// frame can be had: a window with no area, a changed size or scale (iced synchronises the new
+    /// viewport before it runs the screenshot, so the old layers would be stretched), a fade that
+    /// is still running (it simply goes on over the newer look: one read-back per fade).
+    // ponytail: the interface size changes without a fade; a capture at the old scale needs the
+    // renderer's own viewport.
+    fn follow_look(&mut self, now: Instant) -> Task<Message> {
+        let geom = (self.device_scale(), self.window_size);
+        if self.look_geom.replace(geom).is_some_and(|g| g != geom) {
+            self.look_now();
+            return Task::none();
+        }
+        if self.look_fade.pending().is_some() {
+            return Task::none();
+        }
+        let live = self.live_look();
+        match self.look_fade.shown() {
+            Some(shown) if shown.same(&live) => return Task::none(),
+            Some(_) => {}
+            None => {
+                self.look_fade.settle(live);
+                return Task::none();
+            }
+        }
+        let size = self.window_size;
+        let window = self
+            .window
+            .filter(|_| size.width >= 1.0 && size.height >= 1.0);
+        let (Some(window), false) = (window, self.look_fade.busy(now)) else {
+            // (a running fade is not dropped: it goes on over the newer look)
+            self.look_fade.settle(live);
+            if window.is_none() {
+                self.look_fade.instant();
+            }
+            return Task::none();
+        };
+        match self.look_fade.ask(now) {
+            Some(ticket) => iced::window::screenshot(window).map(move |s| {
+                let shot = crate::look_fade::Shot::new(
+                    s.size.width,
+                    s.size.height,
+                    s.rgba,
+                    s.scale_factor,
+                );
+                Message::LookShot(ticket, shot, Instant::now())
+            }),
+            None => {
+                self.look_now();
+                Task::none()
+            }
         }
     }
 
@@ -849,6 +921,7 @@ impl State {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         self.now = match &message {
             Message::Tick(t)
+            | Message::LookShot(_, _, t)
             | Message::Viewer(viewer::Msg::Frame(t))
             | Message::Library(library::Msg::Frame(t))
             | Message::Current(current::Msg::Frame(t)) => *t,
@@ -910,7 +983,7 @@ impl State {
         }
         self.follow_reflow(now);
         self.follow_settings(modal_before, now);
-        self.follow_look(now);
+        let look = self.follow_look(now);
         let thumbs = {
             let mut t = self.thumbs;
             t.follow(self, now);
@@ -971,6 +1044,7 @@ impl State {
             }
             _ => task,
         };
+        let task = Task::batch([task, look]);
         // a dialog over the Player keeps its chrome (AC-VIDEO-3)
         self.video.set_dialog(self.modal != Modal::None);
         // a context menu or keyboard focus on a control keeps it too (AC-UXF-1)
@@ -1637,7 +1711,7 @@ impl State {
 
     fn library_msg(&mut self, msg: library::Msg) -> Task<Message> {
         let before = (self.library.filter, self.settings.library.layout);
-        let (task, fx) = self.library.update(msg, &mut self.settings.library);
+        let (task, mut fx) = self.library.update(msg, &mut self.settings.library);
         // (a filter or a layout change: the tiles enter again, one after another)
         if before != (self.library.filter, self.settings.library.layout) {
             self.library.stagger.restart(self.now);
@@ -1650,7 +1724,10 @@ impl State {
         let open = match fx.open {
             Some(library::Open::Photos(files, at)) => {
                 let size = self.window_size;
-                self.viewer.open_list(files, at, size).map(Message::Viewer)
+                let cover = fx.cover.take();
+                self.viewer
+                    .open_list(files, at, size, cover)
+                    .map(Message::Viewer)
             }
             Some(library::Open::Video(path)) => self.open_video(path),
             // (a film closes first, one media at a time, AC-FP-1; the list replaces the queue,
@@ -1941,6 +2018,10 @@ impl State {
                 };
             }
             Message::Chrome(event) => return self.chrome(event, Instant::now()),
+            Message::Warm(step) => {
+                let busy = self.viewer.shown || self.video.covers();
+                return self.warm.step(step, busy).map(Message::Warm);
+            }
             Message::Opened(id) => {
                 self.window = Some(id);
                 if let Some((data, cache)) = self.library_paths.take() {
@@ -1948,6 +2029,8 @@ impl State {
                 }
                 self.video.opened_window(id);
                 return Task::batch([
+                    crate::warm::later(crate::warm::AFTER, crate::warm::Step::Start)
+                        .map(Message::Warm),
                     snap::install(id),
                     self.viewer.opened_window(id).map(Message::Viewer),
                     window::scale_factor(id).map(Message::Scale),
@@ -2145,6 +2228,11 @@ impl State {
                 tasks.push(self.player_msg(player::Msg::Dropped(path)));
                 return Task::batch(tasks);
             }
+            Message::LookShot(ticket, shot, at) => {
+                if self.look_fade.arrive(ticket, shot, at) {
+                    self.look_fade.settle(self.live_look());
+                }
+            }
             Message::Tick(now) => {
                 // (each animation's own state steps by the one clock, only if it moves)
                 self.fades.tick(now);
@@ -2162,6 +2250,10 @@ impl State {
                     self.reflow = None;
                 }
                 self.drop_over.prune(now);
+                self.look_fade.prune(now);
+                if self.look_fade.expire(now) {
+                    self.look_fade.settle(self.live_look());
+                }
                 self.settings_pages.prune(now);
                 self.settings_find.prune(now);
                 self.indexing.prune(now);
@@ -2644,11 +2736,11 @@ impl State {
     }
 
     /// Only events: keys, the mouse's back / forward buttons, the window moving or closing,
-    /// and (in System mode) the OS theme changing. No timer: idle is idle. The frame clock runs
+    /// and (in Auto mode) the OS theme changing. No timer: idle is idle. The frame clock runs
     /// only for `--measure-startup`.
     pub fn subscription(&self) -> Subscription<Message> {
         let mut subs = vec![event::listen_with(on_event)];
-        if self.settings.appearance.mode == ThemeMode::System {
+        if self.settings.appearance.mode == ThemeMode::Auto {
             subs.push(iced::system::theme_changes().map(Message::OsTheme));
         }
         if self.measure.is_some() {
@@ -2758,7 +2850,8 @@ impl State {
                 .as_ref()
                 .is_some_and(|r| lucidra_kit::motion::Moving::moving(r, self.now))
             || lucidra_kit::motion::Moving::moving(&self.drop_over, self.now)
-            || self.veil.moving(self.now)
+            || self.look_fade.moving(self.now)
+            || self.look_fade.pending().is_some()
             || self.mark.is_some() && self.mark_fade.moving(self.now)
             || lucidra_kit::motion::Moving::moving(&self.settings_pages, self.now)
             || lucidra_kit::motion::Moving::moving(&self.settings_find, self.now)
@@ -3262,50 +3355,44 @@ mod tests {
         }
     }
 
-    /// AC-GS-9: Midnight with no choice made renders Smoked (what `apply` hands the kit and the
-    /// Settings control shows); a choice wins on every theme.
+    /// AC-GS-9 / AC-OLED-6: the OLED mode with no choice made renders Smoked (what `apply` hands
+    /// the kit and the Settings control shows); a choice wins on every theme.
     #[test]
-    fn ac_gs_9_midnight_is_smoked_until_a_style_is_chosen() {
+    fn ac_gs_9_oled_is_smoked_until_a_style_is_chosen() {
         let mut s = State::new(Settings::default());
-        let _ = s.update(Message::Mode(ThemeMode::Dark));
-        let _ = s.update(Message::DarkTheme("midnight"));
-        assert_eq!(s.theme().id, "midnight");
+        let _ = s.update(Message::Mode(ThemeMode::Oled));
+        assert_eq!(s.theme().id, "oled");
         assert_eq!(s.glass_style(), GlassStyle::Smoked);
         // (what `update`'s `apply` hands the kit; the kit's own switch is process-wide and every
         // test sets it, so it is not read here)
         assert_eq!(s.kit_glass(), lucidra_kit::glass::Style::Smoked);
-        let _ = s.update(Message::DarkTheme("sapphire"));
+        let _ = s.update(Message::Mode(ThemeMode::Dark));
         assert_eq!(
             s.glass_style(),
             GlassStyle::Tinted,
             "other themes stay Tinted"
         );
-        let _ = s.update(Message::DarkTheme("midnight"));
+        let _ = s.update(Message::Mode(ThemeMode::Oled));
         let _ = s.update(Message::Glass(GlassStyle::Tinted));
-        assert_eq!(
-            s.glass_style(),
-            GlassStyle::Tinted,
-            "a choice wins on Midnight"
-        );
-        let _ = s.update(Message::DarkTheme("sapphire"));
+        assert_eq!(s.glass_style(), GlassStyle::Tinted, "a choice wins in OLED");
+        let _ = s.update(Message::Mode(ThemeMode::Dark));
         assert_eq!(s.glass_style(), GlassStyle::Tinted);
     }
 
-    /// AC-GS-9: clicking the style already shown (nothing chosen yet) is not a choice: Midnight,
-    /// click Smoked, then Sapphire still shows Tinted; Sapphire, click Tinted, then Midnight still
+    /// AC-GS-9: clicking the style already shown (nothing chosen yet) is not a choice: OLED,
+    /// click Smoked, then Dark still shows Tinted; Sapphire, click Tinted, then OLED still
     /// shows Smoked; and nothing is saved.
     #[test]
     fn ac_gs_9_clicking_the_shown_style_is_not_a_choice() {
         let mut s = State::new(Settings::default());
-        let _ = s.update(Message::Mode(ThemeMode::Dark));
-        let _ = s.update(Message::DarkTheme("midnight"));
+        let _ = s.update(Message::Mode(ThemeMode::Oled));
         let _ = s.update(Message::Glass(GlassStyle::Smoked));
         assert_eq!(s.settings.appearance.glass, None, "not saved as a choice");
-        let _ = s.update(Message::DarkTheme("sapphire"));
+        let _ = s.update(Message::Mode(ThemeMode::Dark));
         assert_eq!(s.glass_style(), GlassStyle::Tinted);
         let _ = s.update(Message::Glass(GlassStyle::Tinted));
         assert_eq!(s.settings.appearance.glass, None);
-        let _ = s.update(Message::DarkTheme("midnight"));
+        let _ = s.update(Message::Mode(ThemeMode::Oled));
         assert_eq!(s.glass_style(), GlassStyle::Smoked);
         // a different style is a choice, and then the same click is saved too
         let _ = s.update(Message::Glass(GlassStyle::Liquid));
@@ -3454,7 +3541,9 @@ mod tests {
         let _ = s.update(Message::MouseNav(true));
         let files: Vec<std::path::PathBuf> =
             (0..3).map(|i| format!("/nowhere/{i}.jpg").into()).collect();
-        let _ = s.viewer.open_list(files, 1, iced::Size::new(800.0, 600.0));
+        let _ = s
+            .viewer
+            .open_list(files, 1, iced::Size::new(800.0, 600.0), None);
         let _ = s.update(Message::MouseNav(false));
         assert_eq!(s.viewer.index, 2, "forward: the next photo");
         let _ = s.update(Message::MouseNav(true));
@@ -4521,57 +4610,6 @@ mod tests {
         assert_eq!(s.mark, None);
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
         assert!(!s.animating());
-    }
-
-    /// AC-ML-6 (CROSSFADE): changing the theme, the language or the interface size starts a veil of
-    /// the old background that fades away; nothing changed, no veil; the clock stops after.
-    #[test]
-    fn ac_ml_6_a_new_theme_language_or_size_fades_through_the_old_background() {
-        lucidra_kit::fade::set_cpu(false);
-        lucidra_kit::glass::assume_hardware();
-        lucidra_kit::motion::set_reduced(false);
-        let mut s = State::new(Settings::default());
-        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
-        assert!(s.veil.alpha(s.now) == 0.0 && !s.animating());
-        let old = s.theme().c.bg;
-        s.settings.appearance.mode = lucidra_core::settings::ThemeMode::Light;
-        s.settings.appearance.light_theme = "daylight".into();
-        let _ = s.update(Message::Tick(s.now + Duration::from_millis(1)));
-        assert!(s.veil.alpha(s.now) > 0.5, "starts as the old background");
-        assert_eq!(s.veil_colour, old);
-        let mid = s.veil.alpha(s.now + Duration::from_millis(100));
-        assert!(mid > 0.0 && mid < 1.0, "{mid}");
-        let _ = s.update(Message::Tick(s.now + Duration::from_secs(3)));
-        assert!(s.veil.alpha(s.now) == 0.0 && !s.animating());
-        // another language
-        s.settings.appearance.language = "ar".into();
-        let _ = s.update(Message::Tick(s.now + Duration::from_millis(1)));
-        assert!(s.veil.alpha(s.now) > 0.5);
-    }
-
-    /// Break B6: a second change while the veil still fades starts from the strength the veil has
-    /// then, not from full (a flash in the stale colour).
-    #[test]
-    fn ac_ml_6_a_second_change_mid_veil_does_not_flash() {
-        lucidra_kit::fade::set_cpu(false);
-        lucidra_kit::glass::assume_hardware();
-        lucidra_kit::motion::set_reduced(false);
-        let mut s = State::new(Settings::default());
-        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
-        s.settings.appearance.mode = lucidra_core::settings::ThemeMode::Light;
-        s.settings.appearance.light_theme = "daylight".into();
-        let _ = s.update(Message::Tick(s.now + Duration::from_millis(1)));
-        let _ = s.update(Message::Tick(s.now + Duration::from_millis(120)));
-        let strength = |s: &State| s.veil.alpha(s.now) * s.veil_colour.a;
-        let before = strength(&s);
-        assert!(before > 0.0 && before < 0.9, "mid-fade: {before}");
-        s.settings.appearance.language = "ar".into();
-        let _ = s.update(Message::Tick(s.now + Duration::from_millis(1)));
-        assert!(
-            strength(&s) <= before + 0.05,
-            "{} after {before}",
-            strength(&s)
-        );
     }
 
     /// AC-ML-3: maximising glides the window's rim and corner radius to nothing, restoring glides

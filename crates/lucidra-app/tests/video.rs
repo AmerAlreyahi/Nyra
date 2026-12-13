@@ -111,6 +111,38 @@ fn file(name: &str) -> PathBuf {
         .join(format!("{name}.png"))
 }
 
+fn subtitles_menu(s: &mut State) {
+    s.video.over.set(0, true);
+    s.video.menu = Some(Menu::Subtitles);
+}
+
+fn speed_menu(s: &mut State) {
+    s.video.over.set(0, true);
+    s.video.menu = Some(Menu::Speed);
+}
+
+/// The 8 s resume countdown with 3 s gone (the design's moment).
+fn resume(s: &mut State) {
+    s.video.resume = Some(Resume {
+        at: RESUME_AT,
+        since: Instant::now().checked_sub(Duration::from_secs(3)),
+    });
+    s.video.paused = true;
+    s.video.position = 0.0;
+}
+
+fn error(s: &mut State) {
+    s.video.still = None;
+    s.video.loaded = false;
+    s.video.position = 0.0;
+    s.video.path = Some(PathBuf::from("/films/camera_raw_prores_4444xq.mov"));
+    s.video.failure = Some(Failure::Unplayable(
+        "codec prores_ks (apcn) unsupported".into(),
+    ));
+    s.video.tracks.clear();
+    s.video.relabel();
+}
+
 /// Draws `prepare`d states in every (theme, direction) at `size` and compares them.
 fn check(name: &str, size: Size, prepare: impl Fn(&mut State, Direction)) {
     if !testing::goldens_comparable() {
@@ -157,6 +189,64 @@ fn check(name: &str, size: Size, prepare: impl Fn(&mut State, Direction)) {
     assert!(failed.is_empty(), "{failed:#?}");
 }
 
+/// AC-OLED-7 (review B1): the Player in the OLED mode: pure black chrome, white accent, no navy and
+/// no sky blue (the Player's chrome theme is the app's, `State::chrome_theme`). Zero channel slack.
+/// Files `player-<name>-oled-<dir>@1x.png`.
+fn check_oled(name: &str, prepare: impl Fn(&mut State, Direction)) {
+    if !testing::goldens_comparable() {
+        return;
+    }
+    for dir in Direction::ALL {
+        let mut s = state(ThemeId::Sapphire, dir, REVIEW);
+        s.settings.appearance.mode = ThemeMode::Oled;
+        prepare(&mut s, dir);
+        lucidra_kit::media::set_chrome(s.chrome_theme());
+        let (w, h, px) = testing::render_rgba_in(
+            || lucidra_app::view::view(&s),
+            REVIEW,
+            1.0,
+            &lucidra_kit::themes::OLED,
+            dir,
+        );
+        lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+        let path = file(&format!("player-{name}-oled-{}@1x", dir.id()));
+        let name = format!("{name}-oled-{}", dir.id());
+        if let Err(e) = testing::golden::compare_within(&path, "player", &name, w, h, &px, 0) {
+            panic!("{e}");
+        }
+    }
+}
+
+#[test]
+fn ac_oled_7_the_player() {
+    check_oled("controls", |_, _| {});
+    check_oled("shortcuts", |s, _| s.modal = Modal::Shortcuts);
+    check_oled("subtitles-menu", |s, _| subtitles_menu(s));
+    check_oled("speed-menu", |s, _| speed_menu(s));
+    check_oled("resume", |s, _| resume(s));
+    check_oled("error", |s, _| error(s));
+}
+
+/// Review B1: the Player's chrome theme follows the mode: OLED in OLED, else the dark pick (also
+/// under a light window), so no mode shows the Player in a stale Sapphire.
+#[test]
+fn ac_oled_4_the_player_chrome_theme_follows_the_mode() {
+    let mut s = State::new(Settings::default());
+    s.settings.appearance.mode = ThemeMode::Oled;
+    assert_eq!(s.chrome_theme().id, "oled");
+    s.settings.appearance.mode = ThemeMode::Light;
+    s.settings.appearance.dark_theme = "emerald".into();
+    assert_eq!(
+        s.chrome_theme().id,
+        "emerald",
+        "a light window keeps the dark pick"
+    );
+    s.settings.appearance.mode = ThemeMode::Dark;
+    assert_eq!(s.chrome_theme().id, "emerald");
+    s.settings.appearance.dark_theme = "nope".into();
+    assert_eq!(s.chrome_theme().id, "sapphire");
+}
+
 #[test]
 fn ac_video_13_controls() {
     check("controls", REVIEW, |_, _| {});
@@ -187,10 +277,7 @@ fn ac_video_4_scrub_hover() {
 
 #[test]
 fn ac_video_7_subtitles_menu() {
-    check("subtitles-menu", REVIEW, |s, _| {
-        s.video.over.set(0, true);
-        s.video.menu = Some(Menu::Subtitles);
-    });
+    check("subtitles-menu", REVIEW, |s, _| subtitles_menu(s));
 }
 
 /// Breaker 6: forty subtitle tracks at the minimum window size: the menu stops under the top
@@ -227,38 +314,17 @@ fn ac_video_7_audio_menu() {
 
 #[test]
 fn ac_video_6_speed_menu() {
-    check("speed-menu", REVIEW, |s, _| {
-        s.video.over.set(0, true);
-        s.video.menu = Some(Menu::Speed);
-    });
+    check("speed-menu", REVIEW, |s, _| speed_menu(s));
 }
 
 #[test]
 fn ac_video_9_resume() {
-    check("resume", REVIEW, |s, _| {
-        // the 8 s countdown with 3 s gone (the design's moment)
-        s.video.resume = Some(Resume {
-            at: RESUME_AT,
-            since: Instant::now().checked_sub(Duration::from_secs(3)),
-        });
-        s.video.paused = true;
-        s.video.position = 0.0;
-    });
+    check("resume", REVIEW, |s, _| resume(s));
 }
 
 #[test]
 fn ac_video_10_error() {
-    check("error", REVIEW, |s, _| {
-        s.video.still = None;
-        s.video.loaded = false;
-        s.video.position = 0.0;
-        s.video.path = Some(PathBuf::from("/films/camera_raw_prores_4444xq.mov"));
-        s.video.failure = Some(Failure::Unplayable(
-            "codec prores_ks (apcn) unsupported".into(),
-        ));
-        s.video.tracks.clear();
-        s.video.relabel();
-    });
+    check("error", REVIEW, |s, _| error(s));
 }
 
 #[test]

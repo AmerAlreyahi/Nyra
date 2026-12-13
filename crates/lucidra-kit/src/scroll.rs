@@ -5,7 +5,7 @@
 use iced::widget::scrollable::{self, Direction, Rail, Scrollbar, Scroller};
 use iced::{Border, Element};
 
-use super::themes::c;
+use super::themes::scroller;
 use super::tokens::radius;
 
 /// The scrollbar's width.
@@ -77,7 +77,7 @@ mod left_bar {
     use iced::widget::scrollable::AbsoluteOffset;
     use iced::{Border, Event, Rectangle, Size, Vector, mouse};
 
-    use super::super::themes::c;
+    use super::super::themes::scroller;
     use super::super::tokens::radius;
 
     type R = iced::Renderer;
@@ -216,7 +216,7 @@ mod left_bar {
                         border: Border::default().rounded(radius::FULL),
                         ..renderer::Quad::default()
                     },
-                    c().rim,
+                    scroller(),
                 );
             });
         }
@@ -373,7 +373,7 @@ mod floating_bar {
     use iced::widget::scrollable::AbsoluteOffset;
     use iced::{Border, Element, Event, Point, Rectangle, Size, Vector, mouse, window};
 
-    use super::super::themes::c;
+    use super::super::themes::scroller;
     use super::super::tokens::radius;
     use super::{GAP, HOVER, LANE, THIN};
 
@@ -586,7 +586,7 @@ mod floating_bar {
             if alpha <= 0.0 {
                 return;
             }
-            let mut colour = c().rim;
+            let mut colour = scroller();
             colour.a *= alpha;
             renderer.with_layer(layout.bounds(), |r| {
                 r.fill_quad(
@@ -764,7 +764,7 @@ pub fn thumb<'a, Message: 'a>(length: f32) -> Element<'a, Message> {
         .width(WIDTH)
         .height(length)
         .style(|_| iced::widget::container::Style {
-            background: Some(c().rim.into()),
+            background: Some(scroller().into()),
             border: Border::default().rounded(radius::FULL),
             ..Default::default()
         })
@@ -782,7 +782,7 @@ fn style(theme: &iced::Theme, status: scrollable::Status) -> scrollable::Style {
         background: None,
         border: Border::default(),
         scroller: Scroller {
-            background: c().rim.into(),
+            background: scroller().into(),
             border: Border::default().rounded(radius::FULL),
         },
     };

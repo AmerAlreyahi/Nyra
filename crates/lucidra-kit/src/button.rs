@@ -12,7 +12,7 @@ use iced::widget::{button as iced_button, container, row, text};
 use iced::{Background, Border, Center, Color, Element, Fill};
 
 use super::text::{mono, weight};
-use super::themes::c;
+use super::themes::{self, c, edge};
 use super::tokens::{fixed, radius, size, widget_e};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,7 +222,7 @@ pub fn cta_label<'a, Message: 'a>(label: &'a str, note: Option<String>) -> Eleme
         text(label)
             .size(13)
             .font(weight(Weight::Semibold))
-            .color(fixed::ON_ACCENT)
+            .color(themes::on_accent())
     ]
     .spacing(8)
     .align_y(Center);
@@ -231,7 +231,7 @@ pub fn cta_label<'a, Message: 'a>(label: &'a str, note: Option<String>) -> Eleme
             text(note)
                 .size(11)
                 .font(mono(Weight::Normal))
-                .color(faded(fixed::ON_ACCENT, 0.75)),
+                .color(faded(themes::on_accent(), 0.75)),
         );
     }
     line.into()
@@ -326,8 +326,8 @@ pub fn switch<'a, Message: Clone + 'a>(
         iced_button(line).padding([4.0, 10.0]).style(|_, status| {
             let (fill, width, edge) = match status {
                 Status::Pressed => (c().elevated_hover, 1.0, c().rim),
-                Status::Hovered => (c().elevated_hover, 1.0, c().divider),
-                _ => (c().hover, 1.0, c().divider),
+                Status::Hovered => (c().elevated_hover, 1.0, edge()),
+                _ => (c().hover, 1.0, edge()),
             };
             iced_button::Style {
                 background: Some(fill.into()),
@@ -362,9 +362,11 @@ pub fn toggle<'a, Message: Clone + 'a>(
         .height(TOGGLE_KNOB)
         .style(move |_| container::Style {
             background: Some(
-                match on {
-                    true => fixed::HANDLE,
-                    false => c().text_sub,
+                match (on, themes::oled()) {
+                    // (OLED: the track is white, so the knob is black)
+                    (true, true) => themes::on_accent(),
+                    (true, false) => fixed::HANDLE,
+                    (false, _) => c().text_sub,
                 }
                 .into(),
             ),
@@ -394,7 +396,7 @@ pub fn toggle<'a, Message: Clone + 'a>(
                 let fill = match (on, hot) {
                     (true, false) => c().accent,
                     (true, true) => brighter(c().accent),
-                    (false, false) => c().track,
+                    (false, false) => themes::control(),
                     (false, true) => c().hover,
                 };
                 let alpha = if live { 1.0 } else { 0.4 };
@@ -454,7 +456,16 @@ pub fn dot<'a, Message: Clone + 'a>(side: f32, on_press: Message) -> Element<'a,
 }
 
 /// `c` as CSS `brightness(1.1)` draws it.
-fn brighter(c: Color) -> Color {
+pub(crate) fn brighter(c: Color) -> Color {
+    // a white fill (OLED's accent) cannot get brighter: it dims a little instead
+    if c.r + c.g + c.b >= 2.97 {
+        return Color {
+            r: 0.86,
+            g: 0.86,
+            b: 0.86,
+            a: c.a,
+        };
+    }
     let up = |v: f32| (v * 1.1).min(1.0);
     Color {
         r: up(c.r),
@@ -933,11 +944,11 @@ pub fn compact_accent<'a, Message: Clone + 'a>(
     use iced_button::Status;
     let enabled = on_press.is_some();
     let inner = crate::dir_row![
-        super::icon::glyph(glyph_char, size::ICON_SMALL).color(fixed::ON_ACCENT),
+        super::icon::glyph(glyph_char, size::ICON_SMALL).color(themes::on_accent()),
         text(txt)
             .size(super::text::size(Role::CONCARD_CTA))
             .font(super::text::font(Role::CONCARD_CTA))
-            .color(fixed::ON_ACCENT),
+            .color(themes::on_accent()),
     ]
     .spacing(super::tokens::space::GAP)
     .align_y(Center);
@@ -956,7 +967,7 @@ pub fn compact_accent<'a, Message: Clone + 'a>(
                 };
                 iced_button::Style {
                     background: Some(bg.into()),
-                    text_color: fixed::ON_ACCENT,
+                    text_color: themes::on_accent(),
                     border: Border::default().rounded(tok::COMPACT_ACCENT_RADIUS),
                     ..iced_button::Style::default()
                 }

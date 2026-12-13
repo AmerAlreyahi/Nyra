@@ -36,15 +36,18 @@ pub fn settings_file() -> Option<PathBuf> {
     config_dir().map(|d| d.join("settings.toml"))
 }
 
-/// Appearance › Mode (OpenCircle's model): always light, always dark, or follow the OS. Each
-/// mode shows its own colour theme (`Appearance::light_theme`, `dark_theme`).
+/// Appearance › Mode: Light, Dark, OLED (pure black, white accent, no borders: its own look) or
+/// Auto (follows the OS). Light and Dark show their own colour theme (`Appearance::light_theme`,
+/// `dark_theme`); Auto uses both. A file from before OLED says `system` for Auto.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeMode {
     #[default]
-    System,
+    #[serde(alias = "system")]
+    Auto,
     Light,
     Dark,
+    Oled,
 }
 
 /// Density (design spec §7). Stored now; applied once the kit has a density scope.
@@ -104,10 +107,10 @@ pub struct Appearance {
 
 impl Appearance {
     /// The glass look in use for the theme `theme_id`: the user's choice, else the theme's own
-    /// (owner 2026-12-12: Midnight keeps near-black Smoked glass; every other theme is Tinted).
+    /// (owner 2026-12-12: OLED, the theme of the OLED mode, is Smoked; every other theme is Tinted).
     pub fn glass_style(&self, theme_id: &str) -> GlassStyle {
         self.glass.unwrap_or(match theme_id {
-            "midnight" => GlassStyle::Smoked,
+            "oled" => GlassStyle::Smoked,
             _ => GlassStyle::Tinted,
         })
     }
@@ -118,12 +121,17 @@ impl Appearance {
 fn lenient_theme<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let id: String = lenient(d)?;
     Ok(match id.as_str() {
-        "obsidian" => "midnight".into(),
         "mica" => "sapphire".into(),
         "frost" => "daylight".into(),
+        // (obsidian and midnight, the pure-black ids, are the OLED migration's: `migrate_oled`)
+        _ if id.len() > MAX_THEME_ID => String::new(),
         _ => id,
     })
 }
+
+/// The longest theme id read back (the real ones are under 12 characters); a longer one is junk
+/// and reads as "" instead of being written back on every save (review B8).
+const MAX_THEME_ID: usize = 64;
 
 /// Auto's last percent: junk reads as 100.
 fn lenient_auto<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
@@ -136,7 +144,7 @@ fn lenient_auto<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
 impl Default for Appearance {
     fn default() -> Self {
         Appearance {
-            mode: ThemeMode::System,
+            mode: ThemeMode::Auto,
             light_theme: "daylight".into(),
             dark_theme: "sapphire".into(),
             language: "en".into(),
@@ -654,9 +662,23 @@ pub fn load(path: &Path) -> (Settings, Found) {
         }
         Err(e) => return (Settings::default(), Found::Corrupt(e.to_string())),
     };
-    match toml::from_str(&text) {
-        Ok(settings) => (settings, Found::File),
-        Err(e) => (Settings::default(), Found::Corrupt(e.message().to_string())),
+    match toml::from_str::<Settings>(&text) {
+        Ok(mut settings) => {
+            settings.appearance.migrate_oled();
+            (settings, Found::File)
+        }
+        Err(e) => {
+            // a key or table written twice: the last value wins and the rest stays (B7), but the
+            // file is still reported corrupt so the first save keeps its copy
+            let why = e.message().to_string();
+            match toml::from_str::<Settings>(&crate::settings_recover::last_wins(&text)) {
+                Ok(mut settings) => {
+                    settings.appearance.migrate_oled();
+                    (settings, Found::Corrupt(why))
+                }
+                Err(_) => (Settings::default(), Found::Corrupt(why)),
+            }
+        }
     }
 }
 
@@ -832,17 +854,18 @@ mod tests {
         }
     }
 
-    /// AC-GS-9: with no choice Midnight renders Smoked and every other theme Tinted; a choice wins.
+    /// AC-GS-9 / AC-OLED-6: with no choice the OLED look renders Smoked and every other theme
+    /// Tinted; a choice wins.
     #[test]
-    fn ac_gs_9_midnight_defaults_to_smoked_and_a_choice_wins() {
+    fn ac_gs_9_oled_defaults_to_smoked_and_a_choice_wins() {
         let mut a = Appearance::default();
         for theme in ["sapphire", "daylight", "graphite", "unknown"] {
             assert_eq!(a.glass_style(theme), GlassStyle::Tinted, "{theme}");
         }
-        assert_eq!(a.glass_style("midnight"), GlassStyle::Smoked);
+        assert_eq!(a.glass_style("oled"), GlassStyle::Smoked);
         for choice in [GlassStyle::Tinted, GlassStyle::Liquid, GlassStyle::Smoked] {
             a.glass = Some(choice);
-            for theme in ["midnight", "sapphire"] {
+            for theme in ["oled", "sapphire"] {
                 assert_eq!(a.glass_style(theme), choice, "{theme}");
             }
         }
@@ -1004,11 +1027,8 @@ mod tests {
     /// under the new name, and an unknown id still loads as itself (the app falls back to the default).
     #[test]
     fn ac_tc_2_removed_themes_migrate() {
-        for (old, new) in [
-            ("obsidian", "midnight"),
-            ("mica", "sapphire"),
-            ("frost", "daylight"),
-        ] {
+        // (obsidian: pure black, the OLED migration's, see `settings_oled`)
+        for (old, new) in [("mica", "sapphire"), ("frost", "daylight")] {
             let text = format!("[appearance]\nlight_theme = \"{old}\"\ndark_theme = \"{old}\"\n");
             let s: Settings = toml::from_str(&text).unwrap();
             assert_eq!(s.appearance.dark_theme, new);
@@ -1036,7 +1056,7 @@ mod tests {
         .unwrap();
         let (s, found) = load(&path);
         assert_eq!(found, Found::File);
-        assert_eq!(s.appearance.mode, ThemeMode::System);
+        assert_eq!(s.appearance.mode, ThemeMode::Auto);
         assert_eq!(s.appearance.dark_theme, "emerald");
         assert_eq!(s.appearance.light_theme, "daylight", "missing: the default");
         assert_eq!(s.appearance.language, "ar");

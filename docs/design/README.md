@@ -74,10 +74,11 @@ Don't over-do it. Every element, label, hint and animation must earn its place.
 
 ## 2. Themes in scope
 
-Lucidra offers **9 of OpenCircle's themes with OpenCircle's logic** (owner, 2026-12-06; Obsidian, Mica Slate and Arctic Frost removed 2026-12-12, `docs/specs/themes-cleanup.md`): a **Mode**
-(Light / Dark / System, `themes::Mode`, resolved by `themes::resolve`) plus **one colour theme per
-mode** — light: Daylight (default), Sandstone; dark: Sapphire (default), Titanium, Amethyst,
-Emerald, Rose Quartz, Graphite, Midnight OLED (true black). Reference:
+Lucidra offers **8 colour themes** (from OpenCircle's, owner 2026-12-06; Obsidian, Mica Slate and Arctic Frost removed 2026-12-12, `docs/specs/themes-cleanup.md`; Midnight OLED left the list 2026-12-13): a **Mode**
+(Light / Dark / OLED / Auto, `themes::Mode`, resolved by `themes::resolve`) plus **one colour theme per
+light / dark** — light: Daylight (default), Sandstone; dark: Sapphire (default), Titanium, Amethyst,
+Emerald, Rose Quartz, Graphite. **OLED is a mode with its own look** (§3.4), not a colour theme: it
+ignores the picks (`docs/specs/oled-mode.md`). Reference:
 `ref-opencircle-settings-appearance.png` (still shows the 12). Goldens and screens are rendered in the two defaults, Daylight and Sapphire.
 
 **Accent: NEW.** Lucidra replaces OpenCircle's accent (Daylight `#2563eb`, Sapphire `#38bdf8`)
@@ -153,6 +154,34 @@ the colour composited over that theme's `bg`, for reference only. Code always us
 **Text on an accent fill** uses `themes::on(fill)`: dark `ON_ACCENT #020617` where it reads at
 4.5:1 or better, otherwise white. Option A gives: Daylight accent → **white** (6.2:1), Sapphire
 accent → **`#020617`** (8.4:1).
+
+### 3.2a OLED (`themes::OLED`, the OLED mode: pure black, white accent, no outline)
+
+Not in `THEMES`; `resolve(Mode::Oled, ..)` returns it. Every surface is `#000000`; nothing has an
+outline; the only tones are a control's grey and the selected / hover fills. A **surface** reads
+`track`; a **control** (input, slider rail, segmented bar, chip, a toggle's off state) reads
+`themes::control()`. Never the other way round.
+
+| Token | Value | Role |
+|---|---|---|
+| `bg`, `sidebar`, `widget`, `dropdown` | `#000000` | Window, sidebar, floating card, menu / dialog / tooltip |
+| `track` | `#000000` | A surface: the tray, a table header, an art placeholder, the Studio canvas |
+| `themes::control()` | `#141414` | A control's fill (white 8 % on black); the Off toggle, an input, a rail |
+| `track_glass`, `elevated_hi`, `card_idle` | transparent | No raised or recessed panel |
+| `elevated` / `elevated_hover` | `#1a1a1a` / `#262626` | A raised button (white 10 % / 15 %) |
+| `card_selected`, `accent_soft`, `themes::selected()` | white 10 % (`#1a1a1a`) | The one selected fill: row, card, chip; no ring |
+| `hover` | white 5 % | Hover wash |
+| `divider` | white 7 % | A rule between rows only (menu separators); never an outline |
+| `rim`, `elevated_border`, `keycap_border`, `card_ring` | none | No outline of any kind |
+| `keycap` | `#1a1a1a` | Shortcut keycaps (no border) |
+| `text` / `text_sub` / `text_muted` | white / 72 % / 56 % | 21 / 10.5 / 6.5 : 1 on black |
+| `accent` | `#ffffff` | Selected text / indicator, primary button fill, toggle track, slider, progress; ink on it is black (`themes::on_accent()`) |
+| scrollbar thumb | white 22 % | `themes::scroller()` (the `rim` hairline elsewhere) |
+| glass over media | black 72 % (Smoked, rimless) | Chrome over a photo or film; a menu is plain `#000000`, never glass |
+
+Allowed hues besides white / grey: error red and destructive confirms, the success green and
+warning amber status marks (Online / Offline pills, "up to date" dot: meaning, not decoration),
+histogram channels and the media itself.
 
 ### 3.3 Fixed colours (same in every theme, `tokens::fixed`, kit)
 
@@ -332,7 +361,7 @@ Owner rule (2026-12-06): every visible element has rounded corners. Nothing squa
 
 ### 4.6 Elevation: tone, never outlines or drawn shadows (AC-UXF-10, owner 2026-12-12)
 
-Surfaces have **no outer border** in any theme (Light, Dark, Midnight OLED) or glass style
+Surfaces have **no outer border** in any theme (Light, Dark, OLED) or glass style
 (Tinted, Liquid, Smoked). They part from what lies under them
 by tone alone (the kit draws no `Shadow`: `arch_tests::no_drawn_shadows`, which stays green). Kept: the 1 px
 keyboard focus ring, dividers between list rows, the accent edge of a held (dragged) surface, the
@@ -351,9 +380,9 @@ chips, segmented), which are not surfaces.
 | Held (dragging) | same as its level | `accent` | — | — | Dragged mini player, dragged tile group |
 | Glass (floating chrome, menus, Frosted cards) | glass | none (`Material::rimless`) | the glass's tone | — | Toolbar, title pill, menus |
 
-Midnight (OLED): window, sidebar and track stay `#000000`; cards (`widget`) are `#121214` and
-menus, tooltips and popovers (`dropdown`) `#1e1e20` (each above `tone::PARTS` 1.08 over what it
-floats on) because an outline can no longer part them. In every theme `dropdown` is a step off
+OLED (the mode, §3.2a): every surface is `#000000` and nothing parts them: a card, a menu or a dialog
+over a black page has no visible edge (owner's accepted trade-off, 2026-12-13); they part by spacing
+and their rows. In every colour theme `dropdown` is a step off
 `widget` (>= 1.12:1; on Daylight and Sandstone a step *darker*, since a white menu over a white card
 vanished without its rim); a test holds it (`ac_uxf_10_a_menu_parts_from_its_card_by_tone`).
 

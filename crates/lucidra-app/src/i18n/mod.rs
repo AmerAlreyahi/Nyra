@@ -56,8 +56,8 @@ strings! {
     results_one, results_two, results_few, results_many,
     kw_mode, kw_theme, kw_language, kw_motion, kw_density, kw_server, kw_transparency, kw_glass, kw_interface_size,
     // appearance
-    mode, mode_d, mode_light, mode_light_d, mode_dark, mode_dark_d, mode_system,
-    mode_system_d, colour_theme, colour_theme_d, when_light, when_dark, themes_n,
+    mode, mode_d, mode_light, mode_light_d, mode_dark, mode_dark_d, mode_oled, mode_oled_d,
+    mode_auto, mode_auto_d, colour_theme, colour_theme_oled, colour_theme_d, when_light, when_dark, themes_n,
     sec_language, app_language, app_language_d, lang_english, lang_arabic,
     sec_motion, reduce_motion, reduce_motion_d, off, on,
     sec_layout, density, density_d, comfortable, compact,
@@ -65,7 +65,7 @@ strings! {
     glass_smoked, interface_size, interface_size_d, size_auto,
     // theme names (kit theme ids)
     th_sapphire, th_titanium, th_amethyst, th_emerald, th_rose,
-    th_graphite, th_midnight, th_daylight, th_sandstone,
+    th_graphite, th_daylight, th_sandstone,
     // sources page
     sec_servers, not_connected, connect, sources_note,
     // shortcut sheet
@@ -250,7 +250,8 @@ mod tests {
                     "{}: {key} holds a bidi control",
                     lang.code
                 );
-                if lang.rtl {
+                // ("OLED" is the mode's name in Latin letters in every language)
+                if lang.rtl && *key != "mode_oled" {
                     assert!(
                         s.chars().any(lucidra_kit::dir::rtl_letter),
                         "{}: {key} is not translated: {s:?}",

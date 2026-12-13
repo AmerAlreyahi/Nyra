@@ -6,7 +6,7 @@
 //! in `card_ring`). States change colour only (no lift: the CPU renderer
 //! redraws the card alone). `grid` lays cards out in equal columns.
 use super::text::{sub, text};
-use super::themes::{Theme, c};
+use super::themes::{Theme, c, edge};
 use super::tokens::{Role, radius, space};
 use iced::widget::{Space, button, column, container, row, stack};
 use iced::{Border, Center, Color, Element, Fill};
@@ -19,7 +19,9 @@ const DOT_STEP: f32 = DOT - 4.0;
 const LINE_GAP: f32 = 4.0;
 
 pub fn card<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    shell(content, [PAD, PAD], |t| (t.card_idle, t.divider))
+    shell(content, [PAD, PAD], |t| {
+        (t.card_idle, super::themes::edge())
+    })
 }
 
 /// The one card surface: radius 12, a 1 px edge, `fill_edge` picks the fill and the edge.
@@ -265,10 +267,7 @@ pub fn icon_tile<'a, Message: 'a>(
         .center(box_size)
         .style(move |_| container::Style {
             background: Some(c().hover.into()),
-            border: Border::default()
-                .rounded(corner)
-                .width(1)
-                .color(c().divider),
+            border: Border::default().rounded(corner).width(1).color(edge()),
             ..container::Style::default()
         })
         .into()
@@ -480,7 +479,7 @@ pub fn connection_card<'a, Message: Clone + 'a>(
             } else {
                 fixed::DEMO_DARK_BG
             };
-            (bg, c().divider, settings::CONCARD_PAD, row.into())
+            (bg, edge(), settings::CONCARD_PAD, row.into())
         }
         ConnectionState::Waiting {
             title,
@@ -519,7 +518,7 @@ pub fn connection_card<'a, Message: Clone + 'a>(
                 border: Border::default()
                     .rounded(radius::CARD)
                     .width(1)
-                    .color(c().divider),
+                    .color(edge()),
                 ..container::Style::default()
             });
             let actions = super::dir::row([
@@ -544,7 +543,7 @@ pub fn connection_card<'a, Message: Clone + 'a>(
             } else {
                 fixed::DEMO_DARK_BG
             };
-            (bg, c().divider, settings::CONCARD_PAD, row.into())
+            (bg, edge(), settings::CONCARD_PAD, row.into())
         }
         ConnectionState::Connected {
             title,

@@ -24,8 +24,8 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
 - **Merged into `claude/sleepy-cannon-e4uhiu` and pushed:** motion-rest (soft dialogs/submenus/zoom/thumbs),
   ac_ctx_6 flake fix, glass styles (Tinted · Liquid · Smoked). CI run 49016229589 green on Windows/macOS;
   that Windows build is installed on the owner's PC.
-- **Owner decisions today (all in the decisions file):** OLED = fourth mode (spec `docs/specs/oled-mode.md`,
-  not built); **lively, springy motion everywhere** (spec `docs/specs/motion-lively.md`, audit
+- **Owner decisions today (all in the decisions file):** OLED = fourth mode (spec `docs/specs/oled-mode.md`;
+  built on `feat/oled-mode`, reviewed, broken and fixed — see `docs/reviews/2026-12-13-oled-mode.md`, not merged yet); **lively, springy motion everywhere** (spec `docs/specs/motion-lively.md`, audit
   `docs/research/2026-12-12-motion-audit.md`); **UX fixes batch 1 with the lead's behaviour picks**
   (spec `docs/specs/ux-fixes-1.md`, research `docs/research/2026-12-12-ux-annoyances.md`); **no outer
   border anywhere**; viewer toolbar exactly as `design/screens/viewer-toolbar`; music stays in v0.1.0.
@@ -44,6 +44,7 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
   `~/.gemini/antigravity/daemon/hub_*.json` (never print it); model `gemini-4-neon-medium`.
 - **Logo:** owner exploring with GPT; wants nature, calm, night, logo-style (2–4 simple shapes, the first
   reference sheet's style). Not blocking. Icon/installer branding is part of v0.1.0.
+- **Right after OLED + RAW merge: the file-structure refactor** (AGENTS.md "File structure"): split the 23 files over 1,000 lines (app.rs 5,047, viewer.rs 3,009, video.rs 2,720, player.rs 2,361, library.rs 1,961 …) into feature folders, tests into their own files, pure move (all tests and goldens identical), plus a CI guard test. ~3–5 agent-hours.
 - **Next after merges:** motion AC-ML-5 on viewer/players; OLED mode; viewer features (HEIC/AVIF, ICC,
   animated, tiled, slideshow, rename/trash+Undo/wallpaper/copy, Settings › Viewer, folder refresh); then
   video/music finishing, library, organise, branding, release check. Realistic estimate ~35 agent-hours.

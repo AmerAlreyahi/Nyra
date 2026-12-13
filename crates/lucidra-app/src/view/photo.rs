@@ -102,6 +102,9 @@ impl Widget<Message, T, R> for Photo {
         let Some(handle) = &self.handle else {
             return;
         };
+        if self.live && crate::trace::on() {
+            crate::trace::drawn(handle.id(), "the photo");
+        }
         let b = layout.bounds();
         let shown = self.view.rect(self.turned(), b.size(), self.scale);
         // iced turns an image about its bounds' centre: give it the unturned rectangle there

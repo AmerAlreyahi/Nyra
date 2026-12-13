@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The floating chrome over media (`docs/design/components/floating_toolbar.md`, spec §9, §10.2;
-//! `docs/specs/chrome-and-scale.md`): the toolbar (`tray` of `segment`s of round icon buttons,
+//! `docs/specs/chrome-and-scale.md`): the toolbar (`toolbar` of `segment`s of round icon buttons,
 //! `action`, `readout`), the edge buttons for the previous / next item (`nav`), the media top bar
 //! (`top_bar`: the round back button, the title pill, the caption buttons) and the minimap.
 //!
@@ -330,15 +330,17 @@ pub fn fitted<'a, M: 'a>(
     media::stage(stage, pic)
 }
 
-/// A group of the toolbar: its `action`s in reading order (the tray draws its capsule).
+/// A group of the toolbar: its `action`s in reading order (no surface of its own: the toolbar
+/// is ONE chrome surface, its groups parted by dividers; owner 2026-12-07, again 2026-12-13).
 pub fn segment<'a, M: 'a>(items: Vec<Element<'a, M>>) -> Vec<Element<'a, M>> {
     items
 }
 
-/// The toolbar: its groups (`segment`s) as separate capsules in ONE rimless tray
-/// (`chrome::tray`, the design's widget E). The groups' order mirrors in RTL.
-pub fn tray<'a, M: 'a>(segments: Vec<Vec<Element<'a, M>>>) -> Element<'a, M> {
-    chrome::tray(segments)
+/// The toolbar: its groups (`segment`s) on ONE chrome bar (`chrome::bar`: 44 px, a capsule, the
+/// same face as the title pill and the round buttons), parted by dividers. A group with no
+/// button is not drawn. The groups' order mirrors in RTL.
+pub fn toolbar<'a, M: 'a>(segments: Vec<Vec<Element<'a, M>>>) -> Element<'a, M> {
+    chrome::bar(segments)
 }
 
 /// A mono figure in the toolbar (the zoom readout `100%`, `—` while decoding): 44 px wide
@@ -397,7 +399,7 @@ pub fn nav<'a, M: Clone + 'a>(
         false => Icon::ChevronLeft,
     }
     .directed();
-    round_on_glass(glyph, m::ICON_PRIMARY, on_press, false, chrome::round_solid)
+    round_on_glass(glyph, m::ICON_PRIMARY, on_press, false, chrome::round)
 }
 
 /// A round chrome button of the media top bar (back): the same round chrome surface as the edge
@@ -604,7 +606,7 @@ impl<M> iced::widget::canvas::Program<M> for InView {
             height: self.0.height * bh,
         };
         // (drawn inside the chrome's `fade` scope: at its opacity)
-        let dim = super::fade::apply(fixed::GLASS.scale_alpha(0.7));
+        let dim = super::fade::apply(super::themes::glass().scale_alpha(0.7));
         // the picture's rounded face less the part in view (even-odd: the hole stays clear)
         let veil = Path::new(|b| {
             b.rounded_rectangle(Point::ORIGIN, bounds.size(), self.1.into());

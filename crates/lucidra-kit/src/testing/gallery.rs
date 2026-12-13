@@ -2061,7 +2061,7 @@ fn floating_toolbar_sheet() {
     }
     fn viewer_bar(ar: bool, live: bool, on: bool) -> Element<'static, ()> {
         let l = live.then_some(());
-        bar::tray(vec![
+        bar::toolbar(vec![
             bar::segment(vec![
                 bar::action(Action::new(
                     Icon::ZoomOut,

@@ -11,7 +11,7 @@ use iced::widget::text_editor::{self, Action, Binding, Content, KeyPress, Status
 use iced::widget::{container, mouse_area, stack};
 use iced::{Border, Color, Element, Fill};
 
-use super::themes::c;
+use super::themes::{c, control};
 use super::tokens::{Role, radius};
 
 /// It grows up to this many lines, then scrolls.
@@ -110,7 +110,7 @@ pub fn text_area<'a, M: Clone + 'a>(
         .padding(BOX_PAD)
         .width(Fill)
         .style(|_| container::Style {
-            background: Some(c().track.into()),
+            background: Some(control().into()),
             border: Border::default()
                 .rounded(radius::WINDOW)
                 .width(1)
