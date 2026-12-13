@@ -89,7 +89,7 @@ subcommand in `main.rs`. RAW's tests ran unchanged except two unit-test lines th
 
 ## Gate (Linux, libmpv + `LUCIDRA_REQUIRE_MPV=1`), after the review round
 
-fmt, clippy `-D warnings` and `cargo test --workspace`: 1125 passed, 0 failed, 28 ignored. Numbers: `docs/perf.md` "Video thumbnails after the review".
+Round-3 gate (after the last commit): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --no-fail-fast` with `LUCIDRA_REQUIRE_MPV=1`: 1134 passed, 0 failed, 28 ignored. Windows clippy (`--target x86_64-pc-windows-msvc --all-targets -- -D warnings`): clean for lucidra-core, lucidra-player, lucidra-build-id; lucidra-media, -library and -app cannot be cross-checked here (C build scripts need a Windows toolchain), so CI's Windows job is their check. Numbers: `docs/perf.md` "Video thumbnails after the review".
 
 ## Open / decisions for the owner
 
