@@ -29,7 +29,24 @@ pub struct Reflow {
     /// The sections of the layout the tiles leave, when a zoom step cut them differently (a tile is
     /// then found in both layouts by its place in the full day order).
     from_ord: Option<Rc<Ordered>>,
+    /// A zoom step made while another still glided: the tiles leave from where that one had
+    /// drawn them, not from the layout it was heading to.
+    frozen: Option<Rc<Frozen>>,
 }
+
+/// An interrupted glide, as it stood at `at`.
+#[derive(Clone)]
+struct Frozen {
+    reflow: Reflow,
+    /// The sections of the layout it was heading to (this reflow's `from`).
+    ord: Rc<Ordered>,
+    at: Instant,
+    /// How many glides are chained behind this one.
+    depth: u8,
+}
+
+/// Interrupted glides kept behind the newest one.
+const CHAIN: u8 = 3;
 
 impl Reflow {
     /// Starts from `from` (the layout on screen) toward the layout at width `to_w`.
@@ -44,6 +61,38 @@ impl Reflow {
             shift: 0.0,
             regrouped: false,
             from_ord: None,
+            frozen: None,
+        }
+    }
+
+    /// This reflow starts while `prev` still glides: from where `prev` had drawn its tiles at
+    /// `at`. `ord` are the sections of the layout `prev` was heading to (this one's `from`).
+    // ponytail: the chain is cut after `CHAIN` interrupted glides (the oldest then starts from
+    // its layout); the rows built for the screen are still those of the two layouts, so a tile
+    // drawn far from both is not built for a frame; widen `reflow_rows` if that is ever seen.
+    pub fn after(mut self, mut prev: Reflow, ord: Rc<Ordered>, at: Instant) -> Reflow {
+        let depth = prev.frozen.as_ref().map_or(0, |f| f.depth + 1);
+        if depth >= CHAIN {
+            prev.frozen = None;
+        }
+        self.frozen = Some(Rc::new(Frozen {
+            reflow: prev,
+            ord,
+            at,
+            depth: depth.min(CHAIN),
+        }));
+        self
+    }
+
+    /// Where old-layout tile `k` was drawn when this reflow began: `(x from the start edge, y,
+    /// width, row height)` in the old content's frame.
+    pub fn from_place(&self, k: u32) -> Option<(f32, f32, f32, f32)> {
+        match &self.frozen {
+            Some(f) => {
+                let (x, y, w, h) = f.reflow.tile(&self.from, &f.ord, k, f.at)?;
+                Some((x, y + f.reflow.lag(f.at), w, h))
+            }
+            None => self.from.place(k),
         }
     }
 
@@ -125,7 +174,7 @@ impl Reflow {
         k: u32,
         now: Instant,
     ) -> Option<(f32, f32, f32, f32)> {
-        let (a, b) = (self.from.place(self.old_of(to_ord, k)?)?, to.place(k)?);
+        let (a, b) = (self.from_place(self.old_of(to_ord, k)?)?, to.place(k)?);
         let k = self.k(now);
         Some((
             motion::lerp(a.0, b.0, k),

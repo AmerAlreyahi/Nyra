@@ -555,7 +555,7 @@ fn reflow_rows<'a>(
         if seen_new {
             continue;
         }
-        if let (Some(&item), Some(p)) = (old_ids.get(k), r.from().place(k as u32)) {
+        if let (Some(&item), Some(p)) = (old_ids.get(k), r.from_place(k as u32)) {
             put(item, p);
         }
     }

@@ -205,14 +205,163 @@ fn ac_tz_3_the_tile_under_the_pointer_stays_under_it_through_the_state() {
         .layout(Which::Timeline, width, s.shape_of(Some(Which::Timeline)));
     let y1 = s.library.scroll[&Which::Timeline].0;
     let (_, ty, _, th) = after.place(under).unwrap();
+    // (sideways the spot may move to a neighbour's row: `ac_tz_3_the_pointer_stays_…`)
     assert!(
-        ty - y1 - 1.0 <= py && py <= ty - y1 + th + 1.0,
+        (ty + th / 2.0 - y1 - py).abs() <= 2.0 * th,
         "tile {under}: {ty}..{} on screen at {y1}, pointer at {py}",
         ty + th
     );
 }
 
-/// AC-TZ-4: a step glides (the grid's reflow, the clock on), the clock stops when it ends, and
+/// AC-TZ-3 (sideways too), LTR and RTL: at every step between the day levels and Months, the
+/// tile under the pointer after the step is a picture within one tile of the pointer both ways
+/// and a near neighbour of the one that was under it (the same stretch of days).
+#[test]
+fn ac_tz_3_the_pointer_stays_on_the_same_stretch_sideways_too_ltr_and_rtl() {
+    let pairs = [
+        (Level::Large, Level::Medium),
+        (Level::Medium, Level::Small),
+        (Level::Small, Level::Tiny),
+        (Level::Tiny, Level::Months),
+        (Level::Medium, Level::Large),
+        (Level::Small, Level::Medium),
+        (Level::Tiny, Level::Small),
+        (Level::Months, Level::Tiny),
+    ];
+    for lang in ["en", "ar"] {
+        for (from, to) in pairs {
+            for (px, py) in [(120.0, 250.0), (480.0, 300.0), (800.0, 220.0)] {
+                let mut s = state(from, 900);
+                s.settings.appearance.language = lang.into();
+                let rtl = lang == "ar";
+                let width = lucidra_app::view::library::grid_width(s.content_width(), true).floor();
+                let shape = |s: &State, z: Level| lucidra_app::zoom::shape::Shape {
+                    mode: s.settings.library.layout,
+                    zoom: z,
+                };
+                let old = s.library.layout(Which::Timeline, width, shape(&s, from));
+                let old_ord = s
+                    .library
+                    .ordered(Which::Timeline, shape(&s, from).grouping());
+                let y0 = old.height / 2.0;
+                let _ = s.update(Message::Library(Msg::Scrolled(
+                    Which::Timeline,
+                    y0,
+                    700.0,
+                    width,
+                )));
+                let area = Size::new(width + 76.0, 700.0);
+                // (the pointer from the start edge, as the grid counts)
+                let from_start = |x: f32| match rtl {
+                    true => area.width - x - lucidra_app::view::library::PAD_X,
+                    false => x - lucidra_app::view::library::PAD_X,
+                };
+                let (a, _) = old.item_at(from_start(px), y0 + py).unwrap();
+                let a_pos = old_ord.pos_of(a);
+                let steps = if to.bigger() == from || (to as u8) > (from as u8) {
+                    1
+                } else {
+                    -1
+                };
+                let steps = match (from.smaller() == to, from.bigger() == to) {
+                    (true, _) => -1,
+                    (_, true) => 1,
+                    _ => steps,
+                };
+                let _ = s.update(Message::Zoom(Zoom::Wheel(Zoomed {
+                    steps,
+                    at: Point::new(px, py),
+                    area,
+                })));
+                assert_eq!(level(&s), to, "{lang} {from:?}");
+                let new = s.library.layout(Which::Timeline, width, shape(&s, to));
+                let new_ord = s.library.ordered(Which::Timeline, shape(&s, to).grouping());
+                let y1 = s.library.scroll[&Which::Timeline].0;
+                let (n, _) = new.item_at(from_start(px), y1 + py).unwrap();
+                let (tx, ty, tw, th) = new.place(n).unwrap();
+                let at = (from_start(px), py + y1);
+                let what = format!("{lang} {from:?} to {to:?} at ({px}, {py})");
+                // x and y: the pointer is on that tile, within one tile width and height (a row
+                // that ends short of the pointer gives its last tile)
+                let last = new.place(n + 1).is_none_or(|p| p.1 != ty);
+                let sideways = (tx + tw / 2.0 - at.0).abs() <= tw || (last && at.0 > tx);
+                assert!(
+                    sideways && (ty + th / 2.0 - at.1).abs() <= th,
+                    "{what}: tile {tx},{ty} {tw}x{th} against pointer {at:?}"
+                );
+                // the same stretch of days: a neighbour of the one that was under it
+                let gap = new_ord.pos_of(n).abs_diff(a_pos);
+                assert!(gap <= 40, "{what}: {gap} places from the old tile");
+            }
+        }
+    }
+}
+
+/// AC-TZ-3 (RTL): the pointer's place counts from the end edge in Arabic (the state's language,
+/// not a global), from the start edge in English.
+#[test]
+fn ac_tz_3_the_pointer_counts_from_the_start_edge_in_both_directions() {
+    let mut s = state(Level::Medium, 300);
+    let (at, size) = (Point::new(100.0, 50.0), Size::new(1000.0, 700.0));
+    let pad = lucidra_app::view::library::PAD_X;
+    assert_eq!(s.pointer_x(at, size), 100.0 - pad);
+    s.settings.appearance.language = "ar".into();
+    assert_eq!(s.pointer_x(at, size), 900.0 - pad);
+}
+
+/// AC-TZ-4 (the motion rule: start from where it is drawn): a step made 30 ms into another
+/// leaves from the positions the tiles were drawn at, not from the layout the first one was
+/// heading to.
+#[test]
+fn ac_tz_4_a_step_mid_glide_starts_from_where_the_tiles_are_drawn() {
+    let mut s = state(Level::Medium, 900);
+    let width = lucidra_app::view::library::grid_width(s.content_width(), true).floor();
+    let shape = |s: &State| s.shape_of(Some(Which::Timeline));
+    let y0 = s.library.layout(Which::Timeline, width, shape(&s)).height / 2.0;
+    let _ = s.update(Message::Library(Msg::Scrolled(
+        Which::Timeline,
+        y0,
+        700.0,
+        width,
+    )));
+    let _ = s.update(Message::Zoom(Zoom::Key(Step::Smaller)));
+    let r1 = s.reflow.clone().expect("a glide");
+    let (g1, o1) = (
+        s.library.layout(Which::Timeline, width, shape(&s)),
+        s.library.ordered(Which::Timeline, shape(&s).grouping()),
+    );
+    let y1 = s.library.scroll[&Which::Timeline].0;
+    let (k1, _) = g1.item_at(300.0, y1 + 300.0).unwrap();
+    // (a real 40 ms: an update outside the frame clock reads the wall clock)
+    std::thread::sleep(Duration::from_millis(40));
+    let _ = s.update(Message::Zoom(Zoom::Key(Step::Smaller)));
+    let now = s.now;
+    assert!(
+        r1.k(now) > 0.0 && r1.k(now) < 0.95,
+        "mid-glide: {}",
+        r1.k(now)
+    );
+    // where the first glide had drawn that tile at the moment of the second step
+    let (x1, ty1, w1, _) = r1.tile(&g1, &o1, k1, now).unwrap();
+    let drawn = (x1, ty1 + r1.lag(now) - y1, w1);
+    let r2 = s.reflow.clone().expect("a glide");
+    let (g2, o2) = (
+        s.library.layout(Which::Timeline, width, shape(&s)),
+        s.library.ordered(Which::Timeline, shape(&s).grouping()),
+    );
+    let y2 = s.library.scroll[&Which::Timeline].0;
+    let k2 = o2.index_of(o1.pos_of(k1)).unwrap();
+    let (x2, ty2, w2, _) = r2.tile(&g2, &o2, k2, now).unwrap();
+    let now_drawn = (x2, ty2 + r2.lag(now) - y2, w2);
+    assert!(
+        (drawn.0 - now_drawn.0).abs() < 1.0
+            && (drawn.1 - now_drawn.1).abs() < 1.0
+            && (drawn.2 - now_drawn.2).abs() < 1.0,
+        "drawn {drawn:?} before the second step, {now_drawn:?} when it starts"
+    );
+}
+
+/// AC-TZ-4: a step is a glide (the grid's reflow, the clock on), the clock stops when it ends, and
 /// with reduced motion the step is instant.
 #[test]
 fn ac_tz_4_a_step_glides_then_the_clock_stops_and_reduced_motion_is_instant() {

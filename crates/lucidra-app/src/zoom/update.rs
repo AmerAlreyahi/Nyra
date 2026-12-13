@@ -58,6 +58,16 @@ impl State {
         }
     }
 
+    /// The pointer's distance from the grid's start edge (the grid's padding is on that edge,
+    /// mirrored in Arabic) for a point `at` in an area `size` wide.
+    pub fn pointer_x(&self, at: Point, size: Size) -> f32 {
+        let x = match self.rtl() {
+            true => size.width - at.x,
+            false => at.x,
+        };
+        x - PAD_X
+    }
+
     /// A zoom request: on the Timeline or the Videos page only, and only with something to zoom.
     pub fn zoom(&mut self, msg: Msg) -> Task<Message> {
         let Some(which) = self
@@ -116,13 +126,7 @@ impl State {
         let anchor = match pin {
             Pin::TopLeft => Anchor::top_left(&old, &old_ord, y),
             Pin::Pointer(at, size) => {
-                // (x from the start edge: the grid's padding is on that edge, mirrored in Arabic)
-                let x = if lucidra_kit::dir::rtl() {
-                    size.width - at.x
-                } else {
-                    at.x
-                } - PAD_X;
-                Anchor::at_point(&old, &old_ord, x.max(0.0), at.y, y)
+                Anchor::at_point(&old, &old_ord, self.pointer_x(at, size).max(0.0), at.y, y)
             }
             Pin::Group(g) => Anchor::of_group(&old_ord, g),
         };
@@ -142,11 +146,16 @@ impl State {
         self.remember();
         // the tiles glide from where they were drawn; the offset is at its new place at once
         let now = self.now;
-        let r = Reflow::start(which, old, width, now).zoomed(
-            new_y - y,
-            old_ord,
-            from.grouping() != to.grouping(),
-        );
+        // (a step made mid-glide leaves from where the tiles are drawn, not from the old layout)
+        let prev = self
+            .reflow
+            .take()
+            .filter(|r| r.which == which && lucidra_kit::motion::Moving::moving(r, now));
+        let mut r = Reflow::start(which, old, width, now);
+        if let Some(prev) = prev {
+            r = r.after(prev, old_ord.clone(), now);
+        }
+        let r = r.zoomed(new_y - y, old_ord, from.grouping() != to.grouping());
         self.reflow = lucidra_kit::motion::Moving::moving(&r, now).then_some(r);
         self.grid_seen = Some((which, generation, filter, to, width as u32));
         self.library.scroll.entry(which).or_insert((0.0, h, width));
