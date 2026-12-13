@@ -16,6 +16,8 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
 
 ## Handover, end of 2026-12-13 (local lead) — READ THIS FIRST (sections below are history)
 
+- **Library search (branch `feat/search`, built and reviewed, not merged):** see `docs/sessions/2026-12-13-search.md` (differences from the design, review fixes); owner to try it in a real window (typing, Ctrl+K, Esc).
+
 **Branch `claude/sleepy-cannon-e4uhiu`, head pushed (bf9a511 or later).** Owner stopped the session near the usage limit.
 
 **On the owner's PC (installed, CI green):** OLED mode; viewer toolbar back to one glass pill; glass keeps its backdrop after a flip; first photo opens on the grid thumbnail (glass pipeline warmed while idle); theme change crossfade; timeline zoom (Ctrl+wheel / Ctrl +/-/0, Large…Years).
