@@ -163,13 +163,41 @@ fn ac_vt_3_a_grab_past_its_timeout_fails_and_frees_its_handle() {
         timeout: Duration::from_millis(1),
         ..Limits::default()
     };
+    // (handles other tests left idle are not this grab's: only growth would be a leak)
+    let before = grab::idle_handles();
     let t = Instant::now();
     let got = grab::frames_within(&film, &d.scratch(), limits, &|| false, &mut |_| true);
     assert_eq!(got, Err(Fail::Timeout));
     assert!(t.elapsed() < Duration::from_secs(2));
-    // (it took an idle handle, if one was there, and did not give it back)
-    assert_eq!(grab::idle_handles(), 0, "a timed-out handle is not kept");
+    // (it took an idle handle, if one was there, and did not give it back; or, when the 1 ms went
+    // on the file check, took none)
+    assert!(
+        grab::idle_handles() <= before,
+        "a timed-out handle is not kept"
+    );
     grab::frames(&film, &d.scratch(), &|| false, &mut |_| true).expect("a new handle works");
+}
+
+/// A deadline that passes before the file check ends leaves the idle store as it was (the review's
+/// flake: the old test assumed the 1 ms always reached the handle).
+#[test]
+fn review_a_timeout_on_the_file_check_takes_no_handle() {
+    let _one = serial();
+    if !mpv_here() {
+        return;
+    }
+    let d = Dir::new("vt-timeout-stat");
+    let film = ramp(&d, "ramp.y4m", 8.0);
+    grab::frames(&film, &d.scratch(), &|| false, &mut |_| true).unwrap();
+    let before = grab::idle_handles();
+    assert!(before >= 1);
+    let limits = Limits {
+        timeout: Duration::ZERO,
+        ..Limits::default()
+    };
+    let got = grab::frames_within(&film, &d.scratch(), limits, &|| false, &mut |_| true);
+    assert_eq!(got, Err(Fail::Timeout));
+    assert_eq!(grab::idle_handles(), before, "no handle taken, none lost");
 }
 
 /// Runs one grab of `film` and checks it ended within the timeout (plus a margin for freeing
