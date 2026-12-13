@@ -139,7 +139,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     ));
     layers = layers.push(crate::notes::drawn(
         &state.notes.video_card,
-        None,
+        crate::notes::Card::of(v),
         state.now,
         |card| match card {
             crate::notes::Card::Failure(f) => container(error(f, v, s)).center(Fill).into(),

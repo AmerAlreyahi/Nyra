@@ -298,6 +298,9 @@ impl Current {
     /// After an update: what the floating player shows now (`None`: nothing). A widget that goes
     /// leaves as a copy of how it was last drawn; a pill that turns into a card (or back) grows
     /// (shrinks) in height; one that appears starts at rest at its height.
+    // ponytail: pill to card is a height glide with the new content in place (a card to pill has
+    // no card remnant); a `Morph` of one rect into the other with the old card kept as a copy
+    // (`exit`) is the full version.
     pub fn follow_float(&mut self, shown: Option<Gone>, now: Instant) {
         match shown {
             Some(g) => {

@@ -821,14 +821,7 @@ impl State {
             zoom_menu: self.viewer.menu && self.viewer.shown,
             minimap: self.viewer.shown && self.viewer.minimap_shown(),
             video_menu: self.video.menu.filter(|_| self.video.covers()),
-            video_card: match (self.video.covers(), &self.video.failure) {
-                (false, _) => None,
-                (true, Some(f)) => Some(crate::notes::Card::Failure(f.clone())),
-                (true, None) => self
-                    .video
-                    .resume_shown()
-                    .then(|| crate::notes::Card::Resume(self.video.resume.map_or(0.0, |r| r.at))),
-            },
+            video_card: crate::notes::Card::of(&self.video),
         };
         self.notes.follow(asked, now);
     }
