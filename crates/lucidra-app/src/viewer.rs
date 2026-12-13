@@ -1969,6 +1969,25 @@ mod tests {
         assert!(!v.spinning(Instant::now()) && !v.gliding(), "instant");
     }
 
+    /// AC-ML-8 (breaker B3): reduced motion switched on mid-slide and mid-turn stops them for
+    /// good; switching it off again does not bring them back.
+    #[test]
+    fn ac_ml_8_reduce_on_then_off_does_not_revive_a_slide_or_a_turn() {
+        let _one = serial();
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let mut v = decoded_all(5, 1);
+        v.viewport = Size::new(800.0, 600.0);
+        let _ = send(&mut v, Msg::Go(Go::Next), false);
+        let _ = send(&mut v, Msg::Rotate(true), false);
+        assert!(v.sliding(Instant::now()) && v.spinning(Instant::now()));
+        lucidra_kit::motion::set_reduced(true);
+        assert!(!v.sliding(Instant::now()) && !v.spinning(Instant::now()));
+        lucidra_kit::motion::set_reduced(false);
+        let now = Instant::now();
+        assert!(!v.sliding(now) && !v.spinning(now), "no revival");
+    }
+
     /// AC-ML-8: with reduced motion a step keeps nothing and moves nothing.
     #[test]
     fn ac_ml_8_a_step_is_instant_with_reduced_motion() {

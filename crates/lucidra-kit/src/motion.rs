@@ -13,7 +13,7 @@
 //! its opacity (the OS composites it: `windows::opacity`), and widgets inside
 //! the overlay move (rise, glide, scale) and redraw only round themselves.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 // Lucidra (owner decision 2026-12-12, `docs/specs/motion-lively.md`): lively and springy everywhere.
@@ -354,6 +354,8 @@ pub struct Spring {
     v0: f32,
     to: f32,
     start: Instant,
+    /// `reduce_gen` when it began: a spring older than the last reduction is at rest.
+    born: u32,
 }
 
 impl Spring {
@@ -365,6 +367,7 @@ impl Spring {
             v0: 0.0,
             to: value,
             start: now,
+            born: reduce_gen(),
         }
     }
 
@@ -391,6 +394,7 @@ impl Spring {
             v0,
             to,
             start: now,
+            born: reduce_gen(),
         };
         true
     }
@@ -417,6 +421,7 @@ impl Spring {
 
     fn settled(&self, now: Instant) -> bool {
         reduced()
+            || self.born != reduce_gen()
             || self.mv.len.is_zero()
             || (self.from == self.to && self.v0 == 0.0)
             || now.saturating_duration_since(self.start) >= self.mv.len
@@ -655,11 +660,31 @@ static REDUCED: AtomicBool = AtomicBool::new(false);
 thread_local! {
     /// Tests: this thread's "Show animations" (CI runners turn it off).
     static TEST_REDUCED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: how many times this thread's reduction came on (`REDUCE_GEN`'s counterpart).
+    static TEST_GEN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times reduced motion has come on. A spring remembers the count it began at and is
+/// at rest once it changed: reduction stops what is in flight for good (breaker B3: `settled`
+/// reads `reduced()` live, so turning it off again revived the motions it had stopped).
+static REDUCE_GEN: AtomicU32 = AtomicU32::new(0);
+
+fn reduce_gen() -> u32 {
+    // (the kit's own tests see this thread's only, like `reduced`)
+    #[cfg(test)]
+    return TEST_GEN.get();
+    #[cfg(all(feature = "testing", not(test)))]
+    return TEST_GEN.get().wrapping_add(REDUCE_GEN.load(Ordering::Relaxed));
+    #[cfg(not(any(test, feature = "testing")))]
+    REDUCE_GEN.load(Ordering::Relaxed)
 }
 
 /// Tests: the OS setting as `reduced` for this thread.
 #[cfg(any(test, feature = "testing"))]
 pub fn set_reduced(reduced: bool) {
+    if reduced && !TEST_REDUCED.replace(true) {
+        TEST_GEN.set(TEST_GEN.get().wrapping_add(1));
+    }
     TEST_REDUCED.set(reduced);
 }
 
@@ -668,12 +693,17 @@ static USER_REDUCED: AtomicBool = AtomicBool::new(false);
 
 /// Lucidra: the user asks for reduced motion (or stops asking); the OS's setting still counts.
 pub fn prefer_reduced(on: bool) {
-    USER_REDUCED.store(on, Ordering::Relaxed);
+    if USER_REDUCED.swap(on, Ordering::Relaxed) != on && on {
+        REDUCE_GEN.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 /// Reads the OS's animation setting again (when the overlay or a window opens).
 pub fn refresh() {
-    REDUCED.store(!os_animates(), Ordering::Relaxed);
+    let off = !os_animates();
+    if REDUCED.swap(off, Ordering::Relaxed) != off && off {
+        REDUCE_GEN.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 /// How far round a spinner is `elapsed` after it began (0..1, linear, endless: `SPIN` a turn).
@@ -1071,6 +1101,23 @@ mod tests {
         assert_eq!(Shown::opening(WIDGET, t0).at(t0), 0.0);
         // (break B5: a move set while reduced stays where it jumped when reduction is turned off)
         assert_eq!((sp.at(t0), sp.moving(t0)), (5.0, false), "not revived");
+    }
+
+    /// AC-ML-8 (breaker B3): a spring that reduced motion stopped stays stopped when reduction
+    /// goes off again; one begun after it moves normally.
+    #[test]
+    fn ac_ml_8_a_motion_reduce_stopped_is_not_revived() {
+        set_reduced(false);
+        let t0 = Instant::now();
+        let mut sp = Spring::at_rest(0.0, t0);
+        sp.retarget(5.0, Move::spring(GLIDE), t0);
+        assert!(sp.moving(t0), "in flight");
+        set_reduced(true);
+        assert!(!sp.moving(t0));
+        set_reduced(false);
+        assert_eq!((sp.at(t0), sp.moving(t0)), (5.0, false), "not revived");
+        sp.retarget(0.0, Move::spring(GLIDE), t0);
+        assert!(sp.moving(t0), "a motion begun after it moves");
     }
 
     /// AC-ML-7: nothing moves at rest, so the shared clock is not wanted.
