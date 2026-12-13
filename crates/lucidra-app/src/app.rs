@@ -540,8 +540,6 @@ impl State {
         // the queue as the last run left it, paused; mpv is made on the first play (ADR 0010)
         let (player, tags) = Player::restore(&state.settings.player);
         state.player = player;
-        // (film thumbnails decode as the Settings say: AC-VT-3)
-        crate::film_frames::set_hwdec(state.settings.player.hwdec);
         // a file from the command line: its decode starts now, before the window opens
         let opened = state.forwarded(options.open.clone());
         (
@@ -2208,7 +2206,6 @@ impl State {
             Message::Hwdec(on) => {
                 self.settings.player.hwdec = on;
                 self.video.set_hwdec(on);
-                crate::film_frames::set_hwdec(on);
                 self.remember();
             }
             Message::Open => return pick_media(),

@@ -10,6 +10,8 @@
 //! a hang. libmpv missing: [`Fail::NoLibrary`] at once, for the rest of the run.
 mod idle;
 mod session;
+#[cfg(test)]
+mod tests;
 
 use std::ffi::CString;
 use std::io::Read;
@@ -37,8 +39,6 @@ const SHARES: [f64; 3] = [0.10, 0.25, 0.50];
 static REAPING: AtomicUsize = AtomicUsize::new(0);
 /// libmpv would not load or start: no grab tries again this run (no retries, no noise).
 static UNAVAILABLE: AtomicBool = AtomicBool::new(false);
-/// Settings › Player › Hardware decoding, for handles made from now on.
-static HWDEC: AtomicBool = AtomicBool::new(true);
 
 /// Why no frame was handed over. Everything but `Cancelled` is final for that film this session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,12 +55,6 @@ pub enum Fail {
     Cancelled,
     /// Too many handles are stuck closing ([`MAX_REAPING`]).
     Stuck,
-}
-
-/// Follows Settings › Player › Hardware decoding for the handles made from now on (a handle
-/// that exists keeps its setting until it is freed, 30 s after the last grab).
-pub fn set_hwdec(on: bool) {
-    HWDEC.store(on, Ordering::Relaxed);
 }
 
 /// The two clocks of a grab, apart from the constants (the tests shorten them).
@@ -128,7 +122,7 @@ pub fn frames_within(
                 UNAVAILABLE.store(true, Ordering::Relaxed);
                 return Err(Fail::NoLibrary);
             }
-            match Session::new(HWDEC.load(Ordering::Relaxed)) {
+            match Session::new() {
                 Ok(s) => s,
                 Err(_) => {
                     UNAVAILABLE.store(true, Ordering::Relaxed);
