@@ -798,14 +798,28 @@ fn chrome_faces(px: &[u8], w: u32) -> [[f32; 3]; 2] {
 fn a_flip_or_a_turn_keeps_the_glass_over_the_stage() {
     gpu_test(|r| {
         let mut s = portrait();
-        let (w, _, before) = draw_state(r, &s, 1.0);
-        let before = chrome_faces(&before, w);
         let mut flat = portrait();
         flat.settings.appearance.reduce_transparency = true;
-        let (_, _, f) = draw_state(r, &flat, 1.0);
+        let (w, _, f) = draw_state(r, &flat, 1.0);
         let flat = chrome_faces(&f, w);
         let far =
             |a: [f32; 3], b: [f32; 3]| (0..3).map(|i| (a[i] - b[i]).abs()).fold(0.0, f32::max);
+        // The faces once the glass has drawn: some adapters (macOS CI's Metal) show the flat face
+        // for the first frames while the backdrop is uploaded and blurred, and two equal flat
+        // frames look settled. Draw until the faces leave the flat face, at most 10 frames; a
+        // glass that never draws keeps the flat face and the asserts below fail.
+        let glassy = |r: &mut iced::Renderer, s: &State| {
+            let mut faces = flat;
+            for _ in 0..10 {
+                let (_, _, px) = draw_state(r, s, 1.0);
+                faces = chrome_faces(&px, w);
+                if (0..2).all(|i| far(faces[i], flat[i]) > 3.0) {
+                    break;
+                }
+            }
+            faces
+        };
+        let before = glassy(r, &s);
         for i in 0..2 {
             assert!(
                 far(before[i], flat[i]) > 3.0,
@@ -815,8 +829,7 @@ fn a_flip_or_a_turn_keeps_the_glass_over_the_stage() {
             );
         }
         s.viewer.flip_now();
-        let (_, _, px) = draw_state(r, &s, 1.0);
-        let after = chrome_faces(&px, w);
+        let after = glassy(r, &s);
         for i in 0..2 {
             assert!(
                 far(before[i], after[i]) <= 3.0,
@@ -832,8 +845,7 @@ fn a_flip_or_a_turn_keeps_the_glass_over_the_stage() {
                 &mut cfg,
                 false,
             );
-            let (_, _, px) = draw_state(r, &s, 1.0);
-            let turned = chrome_faces(&px, w);
+            let turned = glassy(r, &s);
             for i in 0..2 {
                 assert!(
                     far(before[i], turned[i]) <= 3.0,
