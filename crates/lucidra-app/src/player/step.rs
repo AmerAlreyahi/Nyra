@@ -58,9 +58,10 @@ impl Player {
             Msg::OpenFiles => return pick(false),
             Msg::OpenFolder => return pick(true),
             Msg::Open(paths, play) => {
-                return Task::perform(blocking(move || find_audio(&paths)), move |found| {
-                    Msg::Found(found.unwrap_or_default(), play)
-                });
+                return Task::perform(
+                    crate::jobs::blocking("lucidra-player-job", move || find_audio(&paths)),
+                    move |found| Msg::Found(found.unwrap_or_default(), play),
+                );
             }
             Msg::PlayList(paths) => {
                 if paths.is_empty() {
@@ -78,9 +79,12 @@ impl Player {
                 self.dropping.push(path);
                 if self.dropping.len() == 1 {
                     // (one short wait per drop, not a timer: nothing runs when nothing drops)
-                    return Task::perform(blocking(|| std::thread::sleep(DROP_BATCH)), |_| {
-                        Msg::DropDone
-                    });
+                    return Task::perform(
+                        crate::jobs::blocking("lucidra-player-job", || {
+                            std::thread::sleep(DROP_BATCH)
+                        }),
+                        |_| Msg::DropDone,
+                    );
                 }
             }
             Msg::DropDone => {

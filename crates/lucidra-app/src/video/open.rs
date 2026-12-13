@@ -80,7 +80,7 @@ impl Video {
         *EVENTS.lock().unwrap_or_else(|e| e.into_inner()) = Some((generation, from));
         let options = options(settings);
         Task::perform(
-            blocking(move || {
+            crate::jobs::blocking("lucidra-video-job", move || {
                 VideoMpv::new(&options, move |e| {
                     let _ = to.unbounded_send(e);
                 })

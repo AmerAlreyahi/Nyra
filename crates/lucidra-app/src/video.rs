@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use iced::futures::channel::{mpsc, oneshot};
+use iced::futures::channel::mpsc;
 use iced::futures::{Stream, StreamExt};
 use iced::widget::image::Handle;
 use iced::{Point, Size, Subscription, Task, window};
@@ -391,18 +391,6 @@ pub use self::events::on_event;
 use self::events::*;
 pub use self::tracks::label;
 use self::tracks::*;
-
-/// Runs `f` on a thread of its own once awaited (making the engine blocks for its start-up).
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    let (to, from) = oneshot::channel();
-    std::thread::Builder::new()
-        .name("lucidra-video-job".into())
-        .spawn(move || {
-            let _ = to.send(f());
-        })
-        .ok()?;
-    from.await.ok()
-}
 
 #[cfg(test)]
 #[path = "video_tests.rs"]

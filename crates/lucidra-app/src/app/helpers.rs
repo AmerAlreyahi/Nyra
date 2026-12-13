@@ -7,7 +7,9 @@ use super::*;
 /// result comes back as `Copied` (a failure is said in words).
 pub(super) fn copy(content: lucidra_platform::clipboard::Content) -> Task<Message> {
     Task::perform(
-        context::blocking(move || lucidra_platform::clipboard::copy(content)),
+        crate::jobs::blocking("lucidra-menu-job", move || {
+            lucidra_platform::clipboard::copy(content)
+        }),
         |r| {
             let r = r.unwrap_or(Err(lucidra_platform::clipboard::Failed));
             Message::Ctx(context::Msg::Copied(r))

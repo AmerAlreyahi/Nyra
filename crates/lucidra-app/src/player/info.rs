@@ -110,7 +110,7 @@ impl Player {
             let cancel = Arc::new(AtomicBool::new(false));
             self.wave_jobs.push((path.clone(), cancel.clone()));
             tasks.push(Task::perform(
-                blocking({
+                crate::jobs::blocking("lucidra-player-job", {
                     let path = path.clone();
                     move || {
                         lucidra_media::waveform::peaks(
