@@ -32,7 +32,7 @@ pub const MAX_ALLOC: u64 = 96 * 1024 * 1024;
 /// Encoded covers past this are not read at all.
 pub const MAX_BYTES: usize = 24 * 1024 * 1024;
 
-/// Decodes `bytes` (JPEG or PNG) and makes the two sizes at `scale` (HiDPI), each a centred
+/// Decodes `bytes` (JPEG, PNG or WebP) and makes the two sizes at `scale` (HiDPI), each a centred
 /// square crop. `None` for anything that does not decode, or is larger than [`MAX_SIDE`] /
 /// [`MAX_ALLOC`] / [`MAX_BYTES`] (an 8000 × 8000 PNG would take ~490 MB).
 pub fn decode(bytes: &[u8], scale: f32) -> Option<Cover> {
@@ -40,7 +40,10 @@ pub fn decode(bytes: &[u8], scale: f32) -> Option<Cover> {
         return None;
     }
     let format = image::guess_format(bytes).ok()?;
-    if !matches!(format, image::ImageFormat::Jpeg | image::ImageFormat::Png) {
+    if !matches!(
+        format,
+        image::ImageFormat::Jpeg | image::ImageFormat::Png | image::ImageFormat::WebP
+    ) {
         return None;
     }
     let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
@@ -75,6 +78,27 @@ pub fn decode(bytes: &[u8], scale: f32) -> Option<Cover> {
         stage: rgba(stage),
         row,
         mean,
+    })
+}
+
+/// A library thumbnail (a cover at most 320 px, `lucidra_library::thumbs`) as a list row's centred
+/// square, `side` px (never scaled up): the textures of the rows on screen stay small (a 320 px
+/// RGBA texture is 400 KB, a 80 px one 25 KB). `None` for an empty picture.
+pub fn row_from_thumb(thumb: &crate::image::Rgba, side: u32) -> Option<crate::image::Rgba> {
+    let src = image::RgbaImage::from_raw(thumb.width, thumb.height, thumb.pixels.clone())?;
+    let (w, h) = src.dimensions();
+    let square = w.min(h);
+    if square == 0 {
+        return None;
+    }
+    let crop = image::imageops::crop_imm(&src, (w - square) / 2, (h - square) / 2, square, square)
+        .to_image();
+    let side = side.min(square);
+    let out = image::imageops::resize(&crop, side, side, FilterType::Triangle);
+    Some(crate::image::Rgba {
+        width: side,
+        height: side,
+        pixels: out.into_raw(),
     })
 }
 
