@@ -195,3 +195,28 @@ fn round3_12_extension_decides_and_a_disguised_dng_still_reaches_the_helper() {
     );
     raw_helper::shutdown();
 }
+
+/// Re-review 2: a JPEG named `.nef`, `.dng` or `.cr2` is not "damaged": the helper says it is not
+/// a RAW and the normal in-process decode shows it (open, full and library thumbnail).
+#[test]
+fn rereview_2_a_jpeg_with_a_raw_extension_decodes_normally() {
+    let _g = setup_helper();
+    let dir = temp_dir("jpeg-as-raw");
+    for ext in ["nef", "dng", "cr2"] {
+        let p = dir.join(format!("photo.{ext}"));
+        std::fs::write(&p, solid_jpeg(64, 48, [9, 8, 7])).unwrap();
+        let (mut screen, mut err) = (false, None);
+        media::open(&p, (640, 480), &Ticket::new(), |s| match s {
+            Ok(Step::Screen(_)) => screen = true,
+            Err(e) => err = Some(e),
+            _ => {}
+        });
+        assert!(screen && err.is_none(), "{ext}: open gave {err:?}");
+        let mut full = false;
+        media::full(&p, &Ticket::new(), |s| full |= matches!(s, Ok(Step::Full(_))));
+        assert!(full, "{ext}: full level");
+        let t = thumb::make(&p, &Ticket::new(), |_| {}).unwrap_or_else(|e| panic!("{ext}: {e}"));
+        assert_eq!((t.width, t.height), (64, 48), "{ext}: thumbnail");
+    }
+    raw_helper::shutdown();
+}

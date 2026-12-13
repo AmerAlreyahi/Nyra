@@ -57,8 +57,8 @@ pub fn open_with(
     ticket: &Ticket,
     mut on: impl FnMut(Result<Step, Error>),
 ) {
-    if is_raw_by_extension(path) {
-        return open_raw(path, room, allow_raw_develop, ticket, &mut on);
+    if is_raw_by_extension(path) && open_raw(path, room, allow_raw_develop, ticket, &mut on) {
+        return;
     }
     let live = || !ticket.cancelled();
     let src = match decode::read(path) {
@@ -68,7 +68,10 @@ pub fn open_with(
     if src.format == Format::Raw && raw_helper::use_helper() {
         // A RAW under another extension (a DNG named .jpg): never decoded in this process.
         drop(src);
-        return open_raw(path, room, allow_raw_develop, ticket, &mut on);
+        if !open_raw(path, room, allow_raw_develop, ticket, &mut on) {
+            on(Err(Error::Damaged(raw_helper::NOT_RAW.into())));
+        }
+        return;
     }
     let header = match decode::header(&src) {
         Ok(h) => h,
@@ -129,30 +132,31 @@ fn is_raw_by_extension(path: &Path) -> bool {
     raw_helper::use_helper() && Format::of_path(path) == Some(Format::Raw)
 }
 
-/// [`open_with`] for a RAW, all of it inside the helper process.
+/// [`open_with`] for a RAW, all of it inside the helper process. False when the helper says the
+/// file is not a RAW (a JPEG named `.nef`): nothing was sent, the caller decodes it normally.
 fn open_raw(
     path: &Path,
     room: (u32, u32),
     allow_raw_develop: bool,
     ticket: &Ticket,
     on: &mut impl FnMut(Result<Step, Error>),
-) {
+) -> bool {
     let live = || !ticket.cancelled();
     if !live() {
-        return;
+        return true;
     }
     match raw_helper::open(path, room, allow_raw_develop, ticket) {
         Ok(reply) => {
             if !live() {
-                return;
+                return true;
             }
             on(Ok(Step::Header(reply.header)));
             if !live() {
-                return;
+                return true;
             }
             on(Ok(Step::Meta(reply.meta)));
             if !live() {
-                return;
+                return true;
             }
             match reply.pixels {
                 Some(raw_helper::OpenPixels::Screen(px)) => on(Ok(Step::Screen(px))),
@@ -160,26 +164,33 @@ fn open_raw(
                 None => {}
             }
         }
+        Err(e) if raw_helper::is_not_raw(&e) => return false,
         Err(e) => {
             if live() {
                 on(Err(e));
             }
         }
     }
+    true
 }
 
 /// The full level of `path` (asked for when the zoom needs more pixels than the screen level).
 pub fn full(path: &Path, ticket: &Ticket, mut on: impl FnMut(Result<Step, Error>)) {
+    // False when the helper says the file is not a RAW: the caller decodes it normally.
     let via_helper = |on: &mut dyn FnMut(Result<Step, Error>)| {
         if !ticket.cancelled() {
             let result = raw_helper::full(path, ticket);
+            if matches!(&result, Err(e) if raw_helper::is_not_raw(e)) {
+                return false;
+            }
             if !ticket.cancelled() {
                 on(result.map(Step::Full));
             }
         }
+        true
     };
-    if is_raw_by_extension(path) {
-        return via_helper(&mut on);
+    if is_raw_by_extension(path) && via_helper(&mut on) {
+        return;
     }
     let src = match decode::read(path) {
         Ok(src) => src,
@@ -187,7 +198,10 @@ pub fn full(path: &Path, ticket: &Ticket, mut on: impl FnMut(Result<Step, Error>
     };
     if src.format == Format::Raw && raw_helper::use_helper() {
         drop(src);
-        return via_helper(&mut on);
+        if !via_helper(&mut on) {
+            on(Err(Error::Damaged(raw_helper::NOT_RAW.into())));
+        }
+        return;
     }
     let result = decode::header(&src).and_then(|h| decode::full(&src, &h));
     if !ticket.cancelled() {
