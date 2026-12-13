@@ -519,7 +519,7 @@ fn songs_with_covers(s: &mut State) {
                 final_: true,
             },
         };
-        s.library.thumbs.insert(id, thumb, 80 * 80 * 4);
+        s.library.rows.insert(id, thumb, 80 * 80 * 4);
     }
     let _ = s.update(Message::Go(Route::Music));
 }
