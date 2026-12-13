@@ -252,12 +252,12 @@ fn seek(
 /// A fresh name for a frame file: `<scratch>/<this process, unpredictably named>/<random>.tmp.jpg`.
 /// The folder is made for this process alone (owner only, mode 0700 on Unix) so nobody else can plant a
 /// link at a name mpv will write to (mpv follows links); `.jpg` is what tells mpv the format.
-// ponytail: names come from std's randomly keyed hasher, enough to be unguessable from outside
-// the process; a CSPRNG (getrandom) if a frame file ever holds anything but a thumbnail.
+// ponytail: the names come from `random_u64` (std's randomly keyed hasher plus the clock), enough
+// to be unguessable from outside; a CSPRNG (getrandom) if a frame file ever holds more than a
+// thumbnail.
 fn frame_path(scratch: &Path) -> Option<PathBuf> {
-    use std::hash::{BuildHasher, Hasher};
     static DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    let random = || std::hash::RandomState::new().build_hasher().finish();
+    let random = lucidra_core::helper::guard::random_u64;
     let dir =
         scratch.join(DIR.get_or_init(|| format!("p{}-{:016x}", std::process::id(), random())));
     let mut made = std::fs::DirBuilder::new();
