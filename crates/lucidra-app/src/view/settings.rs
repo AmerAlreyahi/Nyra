@@ -71,6 +71,8 @@ const BOX_GAP: f32 = 16.0;
 const BOX_TOP: f32 = 24.0;
 /// The theme cards' columns and preview heights, the gap between cards.
 const MODE_COLUMNS: usize = 4;
+/// A preview card's label with a quiet line: the name's line and room for two lines under it.
+const PREVIEW_LABEL_H_WITH_LINE: f32 = 24.0 + 2.0 + 2.0 * 16.0 + 2.0 + 4.0;
 const THEME_COLUMNS: usize = 5;
 const MODE_PREVIEW_H: f32 = 104.0;
 const THEME_PREVIEW_H: f32 = 68.0;
@@ -758,23 +760,31 @@ fn preview_card<'a>(
     chosen: bool,
     on_press: Message,
 ) -> Element<'a, Message> {
-    let mut words: Vec<Element<'a, Message>> = vec![text::text(OPTION, name).into()];
-    if let Some(desc) = desc {
-        words.push(sub(DESC, desc).into());
-    }
-    words.push(Space::new().width(Fill).into());
+    // the name, then the check at the end of the same line; a quiet line goes UNDER them (four mode
+    // cards in a row are narrow: beside the name it squeezed the check into an oval and, in Arabic,
+    // wrapped out of the card), room kept for two lines so every card of a row is as tall
+    let mut head: Vec<Element<'a, Message>> = vec![text::text(OPTION, name).into()];
+    head.push(Space::new().width(Fill).into());
     if chosen {
-        words.push(check());
+        head.push(check());
     }
-    let label = container(dir::row(words).spacing(6).align_y(Center))
-        .height(28)
-        .padding(Padding {
+    let head = container(dir::row(head).spacing(6).align_y(Center)).height(24);
+    let label = match desc {
+        Some(desc) => container(column![head, lines(sub(DESC, desc))].spacing(2))
+            .height(PREVIEW_LABEL_H_WITH_LINE)
+            .padding(Padding {
+                top: 2.0,
+                right: 6.0,
+                bottom: 4.0,
+                left: 6.0,
+            }),
+        None => container(head.height(28).align_y(Center)).padding(Padding {
             top: 0.0,
             right: 6.0,
             bottom: 4.0,
             left: 6.0,
-        })
-        .align_y(Center);
+        }),
+    };
     chooser(
         column![preview, label].spacing(6),
         Padding {

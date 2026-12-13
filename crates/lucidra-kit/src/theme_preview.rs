@@ -134,17 +134,23 @@ fn fill_clipped(frame: &mut Frame, r: Rectangle, w: f32, h: f32, half: Half, col
 fn draw_theme_window(frame: &mut Frame, size: Size, theme: &'static Theme, half: Half) {
     let w = size.width;
     let h = size.height;
-    let pane = if theme.light {
+    // OLED: flat black with white bars, no slate blue (AC-OLED-1)
+    let flat = theme.id == super::oled::OLED.id;
+    let pane = if flat {
+        theme.c.bg
+    } else if theme.light {
         mix(theme.c.bg, super::tokens::fixed::MINI_PANE_TINT, 0.22)
     } else {
         mix(theme.c.bg, Color::BLACK, 0.38)
     };
-    let card = if theme.light {
+    let card = if flat || theme.light {
         theme.c.widget
     } else {
         mix(theme.c.bg, theme.c.elevated, 0.26)
     };
-    let line = if theme.light {
+    let line = if flat {
+        Color::WHITE
+    } else if theme.light {
         super::tokens::fixed::MINI_LINE.0
     } else {
         super::tokens::fixed::MINI_LINE.1
@@ -454,6 +460,8 @@ fn frame<'a, Message: Clone + 'a>(
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
                     background: match (chosen, hot, quiet_idle) {
+                        // (OLED: the chosen card is a fill, not a ring)
+                        (true, _, _) if super::themes::oled() => Some(c().accent_soft.into()),
                         (true, _, _) => Some(c().widget.into()),
                         (false, true, _) => Some(c().hover.into()),
                         (false, false, true) => None,
@@ -461,8 +469,12 @@ fn frame<'a, Message: Clone + 'a>(
                     },
                     border: Border::default()
                         .rounded(radius::CARD)
-                        .width(if chosen { 1.5 } else { 1.0 })
-                        .color(if chosen {
+                        .width(if chosen && !super::themes::oled() {
+                            1.5
+                        } else {
+                            1.0
+                        })
+                        .color(if chosen && !super::themes::oled() {
                             c().accent
                         } else if quiet_idle {
                             Color::TRANSPARENT
@@ -478,7 +490,7 @@ fn frame<'a, Message: Clone + 'a>(
     .into()
 }
 
-/// A mode card: its tiny window (`side` / `panel` themes), then the name and its line, the ring at the end.
+/// A mode card: its tiny window (`side` / `panel` themes), then the name with the ring at the end and its line under.
 pub fn mode_card<'a, Message: Clone + 'a>(
     (side, panel): (&'static Theme, &'static Theme),
     name: &'a str,
@@ -486,14 +498,20 @@ pub fn mode_card<'a, Message: Clone + 'a>(
     chosen: bool,
     on_press: Message,
 ) -> Element<'a, Message> {
+    // (four cards in a row are narrow: the name and the check on one line, the quiet line under
+    // them, so a long or Arabic line wraps inside the card and the check keeps its circle)
     let words = container(
-        super::dir::row([
-            text(Role::ROW_TITLE, name).into(),
-            container(sub(Role::ROW_DESC, desc)).width(Fill).into(),
-            ring(chosen),
-        ])
-        .spacing(8)
-        .align_y(iced::Center),
+        column![
+            super::dir::row([
+                text(Role::ROW_TITLE, name).into(),
+                Space::new().width(Fill).into(),
+                ring(chosen),
+            ])
+            .spacing(8)
+            .align_y(iced::Center),
+            sub(Role::ROW_DESC, desc),
+        ]
+        .spacing(2),
     )
     .padding(Padding::from([0.0, 4.0]).bottom(2.0));
     frame(
