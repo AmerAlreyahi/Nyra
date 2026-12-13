@@ -79,6 +79,10 @@ pub const TOAST_RISE: f32 = 12.0;
 pub const GLIDE: Duration = Duration::from_millis(260);
 /// Old content fading to new (`Crossfade`): art, text, slideshow, theme, placeholder -> photo.
 pub const CROSSFADE: Duration = Duration::from_millis(250);
+
+/// How long the old frame of a look change may take to arrive and still be shown (a later one
+/// is dropped: the change stays instant, never a late jump back to the old look).
+pub const CROSSFADE_LATE: Duration = Duration::from_millis(50);
 /// The bar's body swapped in place (viewer <-> selection bar).
 pub const MORPH: Duration = Duration::from_millis(200);
 /// A thumbnail arriving in the grid.

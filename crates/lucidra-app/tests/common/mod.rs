@@ -4,6 +4,8 @@
 
 use lucidra_kit::motion;
 
+pub mod mock_library;
+
 /// Says the GPU renderer draws, motion not reduced.
 pub fn gpu() {
     lucidra_kit::fade::set_cpu(false);
