@@ -588,6 +588,17 @@ impl State {
         )
     }
 
+    /// The theme of the always-dark Player chrome (`media::set_chrome`): OLED in the OLED mode,
+    /// else the dark pick (a light window's Player keeps the dark theme the user chose).
+    pub fn chrome_theme(&self) -> &'static Theme {
+        let a = &self.settings.appearance;
+        let mode = match a.mode {
+            ThemeMode::Oled => themes::Mode::Oled,
+            _ => themes::Mode::Dark,
+        };
+        themes::resolve(mode, &a.dark_theme, &a.light_theme, true)
+    }
+
     /// The glass look in use: the user's choice, else the theme's own (the OLED mode: Smoked).
     pub fn glass_style(&self) -> GlassStyle {
         self.settings.appearance.glass_style(self.theme().id)
@@ -621,6 +632,7 @@ impl State {
         lucidra_kit::glass::set_enabled(!self.settings.appearance.reduce_transparency);
         lucidra_kit::glass::set_style(self.kit_glass());
         themes::set(self.theme());
+        lucidra_kit::media::set_chrome(self.chrome_theme());
         lucidra_kit::dir::set_default(self.rtl());
         i18n::set(self.lang());
         lucidra_kit::motion::prefer_reduced(self.settings.appearance.reduce_motion);
