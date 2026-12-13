@@ -69,7 +69,10 @@ pub fn load_or_make(
             Err(Error::Io(_)) => return Made::Cancelled,
             Err(_) => None,
         },
-        Kind::Audio => crate::probe::audio_cover(path).and_then(|b| thumb::from_bytes(b).ok()),
+        // (the song's own picture, else its folder's: one listing per folder, AC-SC-2)
+        Kind::Audio => crate::probe::audio_cover(path)
+            .or_else(|| crate::probe::folder_cover(path))
+            .and_then(|b| thumb::from_bytes(b).ok()),
         // ponytail: videos get a placeholder tile (film glyph + duration); grab a frame at 10 %
         // through the runtime-loaded mpv (lucidra-player, from the app) in the seek-thumbs PR.
         Kind::Video => None,
