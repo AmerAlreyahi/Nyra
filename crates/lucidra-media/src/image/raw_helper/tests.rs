@@ -43,7 +43,10 @@ fn rereview_10_the_hello_carries_the_build_id_and_another_build_is_refused() {
     let id = env!("LUCIDRA_BUILD_ID");
     assert!(!id.is_empty());
     let hello = encode_hello();
-    assert!(hello.ends_with(id.as_bytes()), "the build id ends the hello");
+    assert!(
+        hello.ends_with(id.as_bytes()),
+        "the build id ends the hello"
+    );
     assert!(is_current_hello(&hello));
     let mut other = hello.clone();
     *other.last_mut().unwrap() ^= 1; // the same version, another build

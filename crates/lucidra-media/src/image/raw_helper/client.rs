@@ -286,7 +286,10 @@ impl Hub {
         }
         st.busy = true;
         // A helper that was idle past its exit time is gone: drop it, spawn a fresh one.
-        let idle = st.idle.take().filter(|c| c.last_used.elapsed() < idle_exit());
+        let idle = st
+            .idle
+            .take()
+            .filter(|c| c.last_used.elapsed() < idle_exit());
         drop(st);
         match idle {
             Some(c) => Ok(c),
