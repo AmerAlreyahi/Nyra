@@ -584,12 +584,22 @@ mod tests {
         g.progress = 0.9;
         assert!(matches!(c.float_for(Some(look(&g))), Float::Progress(p) if p == 0.9));
         c.follow(c.float_for(Some(look(&g))), t0);
-        assert_eq!(c.exit.value().map(|g| g.progress), Some(0.9), "progress moves in place");
+        assert_eq!(
+            c.exit.value().map(|g| g.progress),
+            Some(0.9),
+            "progress moves in place"
+        );
         g.title.push('!');
-        assert!(matches!(c.float_for(Some(look(&g))), Float::Set(Some(_))), "a title");
+        assert!(
+            matches!(c.float_for(Some(look(&g))), Float::Set(Some(_))),
+            "a title"
+        );
         let mut g = gone(Size::Pill);
         g.playing = false;
-        assert!(matches!(c.float_for(Some(look(&g))), Float::Set(Some(_))), "playing");
+        assert!(
+            matches!(c.float_for(Some(look(&g))), Float::Set(Some(_))),
+            "playing"
+        );
         assert!(matches!(c.float_for(None), Float::Set(None)));
     }
 

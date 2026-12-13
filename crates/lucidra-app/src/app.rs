@@ -351,6 +351,10 @@ pub struct State {
     pub videos_body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
     /// The song stage's cover and words: a new track fades over the old (`CROSSFADE`, AC-ML-5).
     pub stage: lucidra_kit::anim::Crossfade<Option<crate::view::song::Words>>,
+    /// What `stage`'s words were made from (`view::song::words_key`): rebuilt only when it changes.
+    stage_key: Option<u64>,
+    /// The stage's words as it folded away (`HERO` exit), while its copy is drawn.
+    pub stage_fold: Option<crate::view::song::Words>,
     /// The drop target over the window while files are dragged over it.
     pub drop_over: lucidra_kit::anim::Appear<()>,
     /// The Viewer's wrap note, the Copied pill and the Player's volume indicator (`Appear`).
@@ -450,6 +454,8 @@ impl State {
             reflow: None,
             grid_seen: None,
             stage: lucidra_kit::anim::Crossfade::new(None, Instant::now()),
+            stage_key: None,
+            stage_fold: None,
             videos_body: lucidra_kit::anim::Crossfade::new(
                 crate::view::library::Body::Waiting,
                 Instant::now(),
@@ -789,10 +795,24 @@ impl State {
     /// the stage opening shows them as they are (its own grow-in is the motion); closed, nothing
     /// is kept.
     fn follow_stage(&mut self, now: Instant) {
-        let words = match self.song_expanded() {
-            true => crate::view::song::words(self, crate::i18n::s()),
+        let key = match self.song_expanded() {
+            true => crate::view::song::words_key(self, crate::i18n::s()),
             false => None,
         };
+        // (the folded copy is let go once it is gone)
+        if self.stage_fold.is_some() && !self.fades.stage_out.visible() {
+            self.stage_fold = None;
+        }
+        if key == self.stage_key {
+            return;
+        }
+        self.stage_key = key;
+        // the stage closing: its words are kept for the copy that folds away, as it was (the
+        // queue may be cleared by then)
+        if key.is_none() {
+            self.stage_fold = self.stage.value().clone();
+        }
+        let words = key.and_then(|_| crate::view::song::words(self, crate::i18n::s()));
         match (self.stage.value().is_some(), words) {
             (false, Some(w)) => self.stage = lucidra_kit::anim::Crossfade::new(Some(w), now),
             (true, Some(w)) => {
@@ -907,9 +927,9 @@ impl State {
         self.follow_stage(now);
         // the floating player: a copy to leave by, the pick-up of a drag, its pill turning card
         let item = self.float_shown();
-        let float = self.current.float_for(
-            item.map(|item| crate::view::current::look(self, item, crate::i18n::s())),
-        );
+        let float = self
+            .current
+            .float_for(item.map(|item| crate::view::current::look(self, item, crate::i18n::s())));
         self.current.follow(float, now);
         let up = self.current.drag.is_some_and(|d| d.moved());
         self.current.lift_to(up, now);
@@ -4034,6 +4054,43 @@ mod tests {
         lucidra_kit::motion::set_reduced(false);
         let _ = s.update(Message::Current(current::Msg::Collapse));
         assert!(s.stage.value().is_none(), "closed: nothing kept");
+    }
+
+    /// AC-ML-5 (review): the stage's words are rebuilt only when what they are made of changes (a
+    /// tick or a position update builds none), and the folding copy keeps the words the stage
+    /// had, even when the queue is cleared as it folds.
+    #[test]
+    fn ac_ml_5_the_stage_words_are_kept_for_the_fold_and_not_rebuilt_per_update() {
+        use crate::player::Track;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        s.player
+            .queue
+            .add(["/m/a.flac", "/m/b.flac"].map(|p| Track::new(p.into())));
+        s.player.queue.set_current(0);
+        let _ = s.update(Message::Current(current::Msg::Toggle));
+        let key = crate::view::song::words_key(&s, crate::i18n::s());
+        assert!(key.is_some() && key == s.stage_key);
+        s.stage = lucidra_kit::anim::Crossfade::new(None, s.now); // a marker the tick must keep
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(50)));
+        assert!(s.stage.value().is_none(), "same inputs: not rebuilt");
+        s.player.queue.set_current(1);
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(60)));
+        assert!(s.stage.value().is_some(), "a new track: rebuilt");
+        // the stage folds, and the queue is cleared while it does
+        let _ = s.update(Message::Current(current::Msg::Collapse));
+        s.player.queue.clear();
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(40)));
+        assert_eq!(
+            s.stage_fold.as_ref().map(|w| w.title.as_str()),
+            Some("b"),
+            "the copy keeps the words it had"
+        );
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(s.stage_fold.is_none(), "let go once it is gone");
     }
 
     /// AC-ML-5 (GLIDE): the expanded player's Up next | Info tabs share one thumb that glides

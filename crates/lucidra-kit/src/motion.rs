@@ -674,7 +674,9 @@ fn reduce_gen() -> u32 {
     #[cfg(test)]
     return TEST_GEN.get();
     #[cfg(all(feature = "testing", not(test)))]
-    return TEST_GEN.get().wrapping_add(REDUCE_GEN.load(Ordering::Relaxed));
+    return TEST_GEN
+        .get()
+        .wrapping_add(REDUCE_GEN.load(Ordering::Relaxed));
     #[cfg(not(any(test, feature = "testing")))]
     REDUCE_GEN.load(Ordering::Relaxed)
 }
