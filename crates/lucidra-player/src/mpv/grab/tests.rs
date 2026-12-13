@@ -23,3 +23,30 @@ fn review_a_grab_handle_always_decodes_in_software() {
     let Some(s) = session() else { return };
     assert_eq!(s.string(c"hwdec").as_deref(), Some("no"));
 }
+
+/// Frame files have unguessable names in a folder only this process can use, and end in `.jpg`
+/// (mpv takes the format from it).
+#[test]
+fn review_frame_files_are_unpredictable_in_a_private_folder() {
+    let scratch = std::env::temp_dir().join(format!("lucidra-vt-names-{}", std::process::id()));
+    let a = super::frame_path(&scratch).unwrap();
+    let b = super::frame_path(&scratch).unwrap();
+    assert_ne!(a, b);
+    assert!(a.to_string_lossy().ends_with(".tmp.jpg"), "{a:?}");
+    let dir = a.parent().unwrap();
+    assert_eq!(dir, b.parent().unwrap(), "one folder per process");
+    let name = dir.file_name().unwrap().to_string_lossy();
+    assert!(
+        name.starts_with(&format!("p{}-", std::process::id())),
+        "{name}"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
+    let _ = std::fs::remove_dir_all(&scratch);
+}

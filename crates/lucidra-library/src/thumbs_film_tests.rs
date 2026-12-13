@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use lucidra_media::image::Ticket;
 use lucidra_media::image::testing::solid_jpeg;
@@ -96,12 +97,23 @@ fn ac_vt_2_a_film_whose_tile_scrolled_away_is_asked_again_later() {
 }
 
 #[test]
-fn ac_vt_2_a_frame_file_a_kill_left_behind_is_trimmed_with_the_cache() {
+fn review_the_trim_removes_stale_frame_files_but_not_a_running_grabs() {
     let d = temp("scratch");
-    fs::create_dir_all(scratch(&d)).unwrap();
-    let stray = scratch(&d).join("frame-1-0.tmp");
-    fs::write(&stray, b"half a frame").unwrap();
+    let dir = scratch(&d).join("p1-abc");
+    fs::create_dir_all(&dir).unwrap();
+    let (stale, live) = (dir.join("a.tmp.jpg"), dir.join("b.tmp.jpg"));
+    fs::write(&stale, b"half a frame").unwrap();
+    fs::write(&live, b"being written").unwrap();
+    let old = SystemTime::now() - Duration::from_secs(120);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&stale)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
     trim(&d, 1 << 30);
-    assert!(!stray.exists());
+    assert!(!stale.exists(), "a kill's leftover goes");
+    assert!(live.exists(), "a file a grab may be about to read stays");
+    assert_eq!(thumbs::usage(&d), 0, "frame files are not thumbnails");
     let _ = fs::remove_dir_all(&d);
 }

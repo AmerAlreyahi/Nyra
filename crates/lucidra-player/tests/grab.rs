@@ -164,10 +164,7 @@ fn ac_vt_3_a_handle_is_reused_and_freed_when_idle_and_nothing_is_left_behind() {
         grab::idle_handles() == 0
     });
     assert!(freed, "the idle handle was not freed");
-    assert!(
-        std::fs::read_dir(d.scratch()).unwrap().next().is_none(),
-        "frame files are removed"
-    );
+    assert_eq!(files_under(&d.scratch()), 0, "frame files are removed");
 }
 
 #[test]
