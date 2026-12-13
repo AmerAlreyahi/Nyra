@@ -62,7 +62,7 @@ fn ac_oled_4_track_is_a_surface_and_control_is_the_grey() {
     let art = now_playing::art::<()>(None, 40.0, 6.0);
     let px = render(&OLED, art, 40, 40);
     assert!(
-        px.chunks(4).any(|p| p[..3] == [0x14; 3]) == false,
+        !px.chunks(4).any(|p| p[..3] == [0x14; 3]),
         "art placeholder is no grey tile"
     );
     themes::set(&OLED);
@@ -182,7 +182,7 @@ fn ac_oled_4_a_menu_over_media_is_plain_black() {
         let bright = container(Space::new())
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(|_| container::Style::default().background(Color::from_rgb(1.0, 0.2, 0.2)));
+            .style(|_| container::Style::default().background(Color::WHITE));
         let view = stack![bright, container(menu).center(Length::Fill)].into();
         let px = render(&OLED, view, 160, 100);
         assert_eq!(at(&px, 160, 80, 50), [0, 0, 0], "scrolling: {scrolling}");

@@ -302,7 +302,7 @@ fn every_text_names_a_bundled_face() {
 }
 
 /// Not components: the kit's data, clock and plumbing.
-const KIT_DATA: [&str; 11] = [
+const KIT_DATA: [&str; 12] = [
     "dir",
     "fade",
     "lib",
@@ -310,6 +310,7 @@ const KIT_DATA: [&str; 11] = [
     "motion",
     "oled",
     "oled_tests",
+    "oled_review_tests",
     "scale",
     "themes",
     "tokens",
