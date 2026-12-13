@@ -13,7 +13,10 @@ pub const DARK_BELOW: f32 = 16.0;
 /// Gives frames of a film to a callback (`film`, a scratch folder the source may write in, and
 /// the callback, which takes a frame's JPEG bytes and says whether it is good enough to stop).
 /// Blocking; gives nothing for a film it cannot read (no libmpv, no picture, a timeout).
-pub type Source<'a> = &'a dyn Fn(&Path, &Path, &mut dyn FnMut(&[u8]) -> bool);
+pub type SourceFn = dyn Fn(&Path, &Path, &mut dyn FnMut(&[u8]) -> bool);
+
+/// A borrowed source (it may borrow from its caller).
+pub type Source<'a> = &'a (dyn Fn(&Path, &Path, &mut dyn FnMut(&[u8]) -> bool) + 'a);
 
 /// The source of a machine with no frame grabber: no frames (the tile keeps its placeholder).
 pub fn none(_film: &Path, _scratch: &Path, _accept: &mut dyn FnMut(&[u8]) -> bool) {}
@@ -40,7 +43,7 @@ pub fn best(source: Source, film: &Path, scratch: &Path) -> Option<Rgba> {
 /// at most 320 × 180: ~14,000 samples).
 pub fn mean_luma(px: &Rgba) -> f32 {
     let (mut sum, mut n) = (0u64, 0u64);
-    for p in px.pixels.chunks_exact(4).step_by(4) {
+    for p in px.pixels.as_chunks::<4>().0.iter().step_by(4) {
         sum += u64::from(p[0]) * 299 + u64::from(p[1]) * 587 + u64::from(p[2]) * 114;
         n += 1;
     }

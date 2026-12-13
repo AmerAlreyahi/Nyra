@@ -1232,7 +1232,7 @@ impl Library {
                                 0,
                             ));
                         },
-                        &crate::film_frames::source(ticket),
+                        &*crate::film_frames::source(ticket),
                     );
                     let wrote = match (&made, before) {
                         (thumbs::Made::Picture(_), false) => {
