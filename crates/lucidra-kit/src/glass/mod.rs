@@ -19,6 +19,8 @@
 pub mod gpu;
 pub mod material;
 mod snapshot;
+mod warm;
+pub use warm::warm;
 
 pub use material::Style;
 pub use snapshot::{SNAPSHOT_MAX, frosted, frosting, snapshot};
@@ -37,7 +39,6 @@ use iced::widget::image::Handle;
 use iced::{Color, Element, Rectangle, mouse};
 
 use super::wrap;
-use material::Material;
 
 /// What the media stage shows behind the chrome.
 #[derive(Debug, Clone)]
@@ -85,8 +86,10 @@ static ENABLED: AtomicBool = AtomicBool::new(true);
 
 /// Counters of the GPU work done (tests and `docs/perf.md` read them).
 pub struct Stats {
-    /// Pipelines made (1 per run: lazily, on the first glass drawn).
+    /// Pipelines made (1 per run: lazily, on the first glass drawn, or by `warm` while idle).
     pub pipelines: AtomicU64,
+    /// What making the pipeline took (µs: the shaders compiled, the pipelines created).
+    pub pipeline_us: AtomicU64,
     /// Photo backdrop copies uploaded.
     pub uploads: AtomicU64,
     /// Frames that recomposed and re-blurred part of the backdrop.
@@ -105,6 +108,7 @@ pub struct Stats {
 
 pub static STATS: Stats = Stats {
     pipelines: AtomicU64::new(0),
+    pipeline_us: AtomicU64::new(0),
     uploads: AtomicU64::new(0),
     rebuilds: AtomicU64::new(0),
     rebuilt_px: AtomicU64::new(0),
@@ -400,23 +404,10 @@ impl<M> iced::widget::shader::Program<M> for Once {
     type Primitive = gpu::Primitive;
 
     fn draw(&self, _: &(), _: mouse::Cursor, bounds: Rectangle) -> gpu::Primitive {
-        self.0.take().unwrap_or_else(|| {
-            // (drawn twice: an empty surface, which `prepare` skips)
-            gpu::Primitive::new(
-                0,
-                bounds,
-                0.0,
-                true,
-                1.0,
-                Backdrop {
-                    source: Source::Video,
-                    at: bounds,
-                    turns: 0,
-                    stage: Color::BLACK,
-                },
-                Material::lucidra(),
-            )
-        })
+        // (drawn twice: an empty surface, which `prepare` skips)
+        self.0
+            .take()
+            .unwrap_or_else(|| gpu::Primitive::empty(bounds))
     }
 }
 
