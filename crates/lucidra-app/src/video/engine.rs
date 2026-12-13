@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Engine events, preferences, play / pause and seeking.
+
+use super::*;
+
+impl Video {
+    pub(super) fn engine_event(
+        &mut self,
+        e: VideoEvent,
+        settings: &mut Settings,
+        fx: &mut Effects,
+    ) {
+        match e {
+            VideoEvent::Loaded { path, duration } => {
+                if self.path.as_deref() != Some(path.as_path()) {
+                    return;
+                }
+                self.loaded = true;
+                self.ended = false;
+                self.duration = duration.or(self.duration);
+                // a saved place past the watched mark: no card, from the start
+                if let (Some(r), Some(d)) = (self.resume, self.duration)
+                    && r.at >= d * WATCHED
+                {
+                    self.resume = None;
+                    settings.video.remember(&key(&path), None);
+                    fx.save = true;
+                    if let Some(e) = &self.engine {
+                        e.set_paused(false);
+                    }
+                }
+                if let Some(r) = &mut self.resume {
+                    r.since = Some(Instant::now());
+                }
+                for sub in std::mem::take(&mut self.queued_subtitles) {
+                    self.add_subtitle(&sub);
+                }
+                self.no_picture();
+            }
+            VideoEvent::Duration(d) => self.duration = Some(d),
+            VideoEvent::Position(t) => {
+                if !self.scrubbing {
+                    self.position = t;
+                }
+            }
+            VideoEvent::Paused(p) => {
+                self.paused = p;
+                if !p {
+                    self.ended = false;
+                }
+                if p && self.cpu_stale {
+                    self.cpu_frame(true);
+                }
+            }
+            VideoEvent::Speed(s) => self.speed = s,
+            VideoEvent::Tracks(t) => {
+                self.tracks = t;
+                self.relabel();
+                self.no_picture();
+                self.apply_prefs(settings);
+            }
+            VideoEvent::Ended => {
+                self.ended = true;
+                self.position = self.duration.unwrap_or(self.position);
+                self.chrome = true;
+                if self.cpu_stale {
+                    self.cpu_frame(true);
+                }
+            }
+            VideoEvent::Failed { path, message } => {
+                if self.path.as_deref() == Some(path.as_path()) {
+                    self.loaded = false;
+                    self.failure = Some(Failure::Unplayable(message));
+                    self.resume = None;
+                    self.menu = None;
+                    self.chrome = true;
+                }
+            }
+            // (a new frame: iced draws after this message; the surface uploads it — or, on the
+            // CPU renderer, which has no shader, it becomes an image here)
+            VideoEvent::Frame => {
+                if crate::view::surface::cpu_renderer() {
+                    self.cpu_frame(false);
+                }
+            }
+        }
+    }
+
+    /// A file with no video track (audio only) shows the error card, never a black stage
+    /// (breaker 10): its tracks are known once it loaded.
+    pub(super) fn no_picture(&mut self) {
+        let audio_only = self.loaded
+            && self.failure.is_none()
+            && !self.tracks.is_empty()
+            && !self.tracks.iter().any(|t| t.kind == TrackKind::Video);
+        if audio_only {
+            self.failure = Some(Failure::Unplayable(NO_PICTURE.into()));
+            self.loaded = false;
+            self.resume = None;
+            self.menu = None;
+            self.chrome = true;
+            if let Some(e) = &self.engine {
+                e.stop();
+            }
+        }
+    }
+
+    /// The language code of the track `id` of `kind` (empty when it has none).
+    pub(super) fn lang_of(&self, kind: TrackKind, id: Option<i64>) -> String {
+        id.and_then(|id| self.tracks_of(kind).find(|t| t.id == id))
+            .and_then(|t| t.lang.clone())
+            .unwrap_or_default()
+    }
+
+    /// The remembered subtitle / audio language and speed meet a new film, once, when its
+    /// tracks are known (AC-UXF-5). The engine is told directly: nothing is saved again.
+    pub(super) fn apply_prefs(&mut self, settings: &Settings) {
+        let Some(e) = self.engine.clone() else {
+            return;
+        };
+        if self.prefs_done {
+            return;
+        }
+        // (the speed is not a track's: a film with no audio or subtitles takes it at once; the
+        // tracks come with their own event, so only a track-less film is done here)
+        if self.tracks.is_empty() {
+            return self.apply_speed(&e, settings);
+        }
+        if !self
+            .tracks
+            .iter()
+            .any(|t| matches!(t.kind, TrackKind::Audio | TrackKind::Subtitle))
+        {
+            self.prefs_done = true;
+            return self.apply_speed(&e, settings);
+        }
+        self.prefs_done = true;
+        let p = &settings.video;
+        // subtitles: off when they were off, else the preferred language (or the first track)
+        let subs: Vec<&Track> = self.tracks_of(TrackKind::Subtitle).collect();
+        let want = match p.subtitles {
+            false => None,
+            true => subs
+                .iter()
+                .find(|t| !p.sub_lang.is_empty() && t.lang.as_deref() == Some(p.sub_lang.as_str()))
+                .or(subs.first())
+                .map(|t| t.id),
+        };
+        let shown = subs.iter().find(|t| t.selected).map(|t| t.id);
+        if want != shown && !(want.is_none() && subs.is_empty()) {
+            e.set_subtitle(want);
+        }
+        // audio: the preferred language when the film has it
+        if !p.audio_lang.is_empty()
+            && let Some(t) = self
+                .tracks_of(TrackKind::Audio)
+                .find(|t| t.lang.as_deref() == Some(p.audio_lang.as_str()))
+            && !t.selected
+        {
+            e.set_audio(Some(t.id));
+        }
+        self.apply_speed(&e, settings);
+    }
+
+    pub(super) fn apply_speed(&mut self, e: &Arc<dyn VideoEngine>, settings: &Settings) {
+        let p = &settings.video;
+        if (p.speed - self.speed).abs() > f64::EPSILON {
+            self.speed = p.speed;
+            e.set_speed(p.speed);
+        }
+    }
+
+    pub(super) fn play_pause(&mut self) {
+        let Some(e) = &self.engine else {
+            return;
+        };
+        if !self.playable() {
+            return;
+        }
+        self.resume = None;
+        if self.ended {
+            // Replay
+            self.ended = false;
+            self.position = 0.0;
+            e.seek(0.0, true);
+            e.set_paused(false);
+        } else {
+            e.set_paused(!self.paused);
+        }
+    }
+
+    pub(super) fn seek_to(&mut self, to: f64, exact: bool) {
+        if !self.playable() {
+            return;
+        }
+        let to = match self.duration {
+            Some(d) => to.clamp(0.0, d),
+            None => to.max(0.0),
+        };
+        self.position = to;
+        // a seek back from the end: no longer ended (Space plays on from there, not from 0)
+        if self.duration.is_none_or(|d| to < d) {
+            self.ended = false;
+        }
+        if let Some(e) = &self.engine {
+            e.seek(to, exact);
+        }
+    }
+}
