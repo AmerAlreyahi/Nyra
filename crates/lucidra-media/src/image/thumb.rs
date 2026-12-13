@@ -22,7 +22,24 @@ pub const QUALITY: u8 = 80;
 /// into `SIDE`. Stops (an error of `Error::Io("cancelled")`) once `ticket` is cancelled.
 pub fn make(path: &Path, ticket: &Ticket, mut preview: impl FnMut(Rgba)) -> Result<Rgba, Error> {
     let cancelled = || Error::Io("cancelled".into());
+    let via_helper = || {
+        if ticket.cancelled() {
+            return Err(cancelled());
+        }
+        super::raw_helper::thumb(path, SIDE, ticket)
+    };
+    if super::raw_helper::use_helper() && Format::of_path(path) == Some(Format::Raw) {
+        // A JPEG named .nef: the helper says so and the normal decode below takes it.
+        match via_helper() {
+            Err(e) if super::raw_helper::is_not_raw(&e) => {}
+            r => return r,
+        }
+    }
     let src = decode::read(path)?;
+    if src.format == Format::Raw && super::raw_helper::use_helper() {
+        drop(src);
+        return via_helper();
+    }
     let header = decode::header(&src)?;
     if ticket.cancelled() {
         return Err(cancelled());
@@ -47,6 +64,12 @@ pub fn from_bytes(bytes: Vec<u8>) -> Result<Rgba, Error> {
 }
 
 fn fit(src: &Source, header: &decode::Header) -> Result<Rgba, Error> {
+    if src.format == Format::Raw {
+        // AC-RAW-9: the smallest embedded preview that covers the tile, never a develop. (Shipped
+        // builds reach here only inside the helper process, through `raw_helper::thumb`.)
+        return super::raw::thumb_preview(src, header, SIDE)?
+            .ok_or_else(|| Error::Unsupported("raw".into()));
+    }
     let screen = decode::screen(src, header, (SIDE, SIDE))?;
     Ok(decode::halve_to(screen, None, SIDE))
 }
@@ -205,6 +228,41 @@ mod tests {
         assert!(make(&path, &t, |_| {}).is_err());
         assert!(decode_cached(b"not a thumbnail").is_err());
         assert!(from_bytes(b"GIF89a....".to_vec()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// AC-RAW-9 (was `rereview_low_thumb_skips_raw_files`): a RAW's library thumbnail is its
+    /// embedded preview fitted to the tile, never a develop; a RAW with no usable preview is
+    /// `Unsupported` (the tile keeps its placeholder).
+    #[test]
+    fn ac_raw_9_thumb_uses_the_embedded_preview_and_never_develops() {
+        let dir = std::env::temp_dir().join(format!("lucidra-thumb-raw-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let prev_jpg = solid_jpeg(800, 600, [10, 120, 200]);
+        let dng_with = |prev: bool| {
+            crate::image::testing::dng(
+                64,
+                48,
+                |_, _| [30_000, 30_000, 30_000],
+                prev.then_some((800, 600, prev_jpg.as_slice())),
+                Some(1),
+                &[],
+                &[],
+                &[],
+            )
+        };
+        let none = dir.join("no_prev.dng");
+        std::fs::write(&none, dng_with(false)).unwrap();
+        assert!(matches!(
+            make(&none, &Ticket::new(), |_| {}),
+            Err(Error::Unsupported(_))
+        ));
+        let some = dir.join("with_prev.dng");
+        std::fs::write(&some, dng_with(true)).unwrap();
+        let t = make(&some, &Ticket::new(), |_| {}).unwrap();
+        assert_eq!((t.width, t.height), (400, 300)); // 800 halved once: stops above SIDE
+        // the preview's colour (blue-ish), not the grey sensor
+        assert!(t.pixels[2] > t.pixels[0]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

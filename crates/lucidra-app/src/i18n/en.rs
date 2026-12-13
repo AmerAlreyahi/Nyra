@@ -237,6 +237,7 @@ pub static EN: Strings = Strings {
     v_copy_path: "Copy path",
     sec_camera: "Camera",
     v_camera: "Camera",
+    v_lens: "Lens",
     v_exposure: "Exposure",
     v_focal: "Focal length",
     sec_location: "Location",

@@ -110,7 +110,9 @@ fn ac_view_1_the_desktop_file_takes_a_file_and_names_the_types() {
         .find(|l| l.starts_with("MimeType="))
         .expect("MimeType");
     for f in Format::ALL.into_iter().filter(|f| *f != Format::Avif) {
-        assert!(line.contains(&format!("{};", f.mime())), "{:?}", f);
+        for mime in f.mimes() {
+            assert!(line.contains(&format!("{mime};")), "{:?}: {mime}", f);
+        }
     }
     for e in lucidra_player::video::EXTENSIONS {
         let mime = lucidra_player::video::mime(e);
@@ -123,5 +125,39 @@ fn ac_view_1_the_desktop_file_takes_a_file_and_names_the_types() {
         .expect("Categories");
     for c in ["Graphics;", "Viewer;", "AudioVideo;", "Video;", "Player;"] {
         assert!(cats.contains(c), "{c} in {cats}");
+    }
+}
+
+/// AC-RAW-8: the installers register all camera RAW extensions (at least CR2, CR3, NEF, ARW, DNG,
+/// RAF, ORF, RW2) for Open with in Inno Setup, MSIX, and `.desktop`.
+#[test]
+fn ac_raw_8_installers_register_camera_raw_extensions() {
+    let required = ["cr2", "cr3", "nef", "arw", "dng", "raf", "orf", "rw2"];
+    let iss = read("packaging/windows/lucidra.iss");
+    let manifest = read("packaging/msix/AppxManifest.xml");
+    let desktop = read("packaging/linux/lucidra.desktop");
+    for ext in required {
+        assert!(
+            Format::Raw.extensions().contains(&ext),
+            "{ext} missing from Format::Raw"
+        );
+        assert!(
+            iss.contains(&format!("ValueName: \".{ext}\"")),
+            "{ext} missing from Inno SupportedTypes"
+        );
+        assert!(
+            iss.contains(&format!("Software\\Classes\\.{ext}\\OpenWithProgids")),
+            "{ext} missing from Inno OpenWithProgids"
+        );
+        assert!(
+            manifest.contains(&format!("<uap:FileType>.{ext}</uap:FileType>")),
+            "{ext} missing from MSIX manifest"
+        );
+    }
+    for mime in Format::Raw.mimes() {
+        assert!(
+            desktop.contains(&format!("{mime};")),
+            "{mime} missing from lucidra.desktop"
+        );
     }
 }

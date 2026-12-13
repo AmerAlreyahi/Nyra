@@ -9,7 +9,7 @@
 |---|---|---|
 | JPEG | **libjpeg-turbo** (`turbojpeg`, static) for the screen-sized preview and the full decode; zune-jpeg as pure-Rust fallback behind a feature | Only fast reduced-size decode: sharp at screen size in ~0.1 s (24 MP) instead of a blurry thumbnail then ~0.2 s. +0.4 MB. |
 | HEIC | **libheif + libde265, built into the binary** (static on Windows via vcpkg; Linux packages depend on the HEVC plugin) behind a cargo feature | One file, nothing to go missing; fits MSIX. HEVC patent position reviewed before v1.0. |
-| RAW | **rawler in-process**: embedded preview first, full develop on zoom | Fastest and simplest; +4.3 MB, not loaded until used. Move to a helper process if damaged files ever crash it. |
+| RAW | **rawler**: embedded preview first, full develop on zoom. **Out of process since [ADR 0017](0017-raw-helper-process.md)** (it did crash on damaged files) | +4.3 MB, not loaded until used; a hostile file kills only the helper. |
 | PNG, GIF, BMP, TIFF, QOI, ICO, WebP | `image` | Pure Rust, already in the tree |
 | AVIF | dav1d directly | 2–2.5× faster than via libheif |
 | JXL | jxl-oxide | Rare format; slow but correct |

@@ -46,6 +46,13 @@ impl Look {
         scale: 1.0,
         press: true,
     };
+    /// Never moves: hover and press show only in the control's own fill (the sidebar's rows,
+    /// owner 2026-12-13: "no jumping").
+    pub const STILL: Look = Look {
+        lift: 0.0,
+        scale: 1.0,
+        press: false,
+    };
 
     /// (scale, dy px) for a hover of `h` and a press of `p` (0..1, a little past 1 while a
     /// spring settles).
