@@ -365,3 +365,49 @@ fn ac_ml_7_at_rest_nothing_is_moving() {
     assert!(any_moving(t0, &[&rest, &go, &sp]));
     assert!(!any_moving(ms(t0, 400), &[&rest, &go, &sp]));
 }
+
+/// Review item 8: `motion::once` fires once after the delay, and dropping it wakes and exits
+/// the sleeper thread immediately (no lingering thread).
+#[test]
+fn review_ss_8_once_fires_once_and_drop_exits_thread() {
+    use iced::futures::{Stream, StreamExt};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::task::{Context, Poll, Waker};
+
+    // 1) Fires once after the delay with the matching key, then never fires again.
+    let done = Arc::new(AtomicBool::new(false));
+    let start = Instant::now();
+    let mut stream = Box::pin(once_stream(
+        42,
+        Duration::from_millis(20),
+        Some(done.clone()),
+    ));
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(matches!(stream.as_mut().poll_next(&mut cx), Poll::Pending));
+    let (key, fired_at) = iced::futures::executor::block_on(stream.next()).expect("fires once");
+    assert_eq!(key, 42);
+    assert!(fired_at.saturating_duration_since(start) >= Duration::from_millis(15));
+    // Polling again stays pending (no second tick).
+    assert!(matches!(stream.as_mut().poll_next(&mut cx), Poll::Pending));
+    drop(stream);
+
+    // 2) Dropping a long timer (60 s) cancels and exits the sleeper thread immediately.
+    let exited = Arc::new(AtomicBool::new(false));
+    let mut long = Box::pin(once_stream(
+        99,
+        Duration::from_secs(60),
+        Some(exited.clone()),
+    ));
+    // First poll spawns the sleeper thread.
+    assert!(matches!(long.as_mut().poll_next(&mut cx), Poll::Pending));
+    drop(long);
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while !exited.load(Ordering::Acquire) && Instant::now() < deadline {
+        std::thread::yield_now();
+    }
+    assert!(
+        exited.load(Ordering::Acquire),
+        "dropping once_stream must exit the sleeper thread immediately"
+    );
+}
