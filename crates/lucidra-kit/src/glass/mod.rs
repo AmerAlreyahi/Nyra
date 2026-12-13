@@ -218,9 +218,30 @@ fn probe() {
         std::thread::yield_now();
     };
     match adapter {
-        Ok(a) => note_adapter(a.get_info().device_type),
+        Ok(a) => probed(a.get_info().device_type),
         // (none: iced falls back to the CPU renderer, which the fades see themselves)
-        Err(_) => ADAPTER.store(YES, Ordering::Relaxed),
+        Err(_) => probed(wgpu::DeviceType::Other),
+    }
+}
+
+/// The probe's answer: it only fills an unknown verdict, so a late probe never undoes what
+/// `note_adapter` / `assume_hardware` said first (a test's "hardware" on a software runner).
+fn probed(kind: wgpu::DeviceType) {
+    let v = if is_software(kind) { NO } else { YES };
+    let _ = ADAPTER.compare_exchange(UNKNOWN, v, Ordering::Relaxed, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use super::*;
+
+    /// The macOS CI failure (AC-SC-1 "a cover made now fades in"): the probe thread, started by
+    /// another test's glass draw, answered "software" after `assume_hardware` and turned fades off.
+    #[test]
+    fn a_late_probe_answer_does_not_undo_assume_hardware() {
+        assume_hardware();
+        probed(wgpu::DeviceType::Cpu);
+        assert!(!software_adapter_known());
     }
 }
 

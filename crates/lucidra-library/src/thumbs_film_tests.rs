@@ -100,6 +100,21 @@ fn ac_vt_2_a_film_whose_tile_scrolled_away_is_asked_again_later() {
     let _ = fs::remove_dir_all(&d);
 }
 
+/// Ages a folder. Windows refuses a plain open of a directory: it wants the backup-semantics
+/// flag (to open one) and the write-attributes right (to set its time).
+fn set_dir_modified(dir: &Path, when: SystemTime) {
+    let mut o = fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        o.access_mode(0x0100 /* FILE_WRITE_ATTRIBUTES */)
+            .custom_flags(0x0200_0000 /* FILE_FLAG_BACKUP_SEMANTICS */);
+    }
+    #[cfg(not(windows))]
+    o.read(true);
+    o.open(dir).unwrap().set_modified(when).unwrap();
+}
+
 #[test]
 fn review_the_trim_removes_stale_frame_files_but_not_a_running_grabs() {
     let d = temp("scratch");
@@ -118,12 +133,7 @@ fn review_the_trim_removes_stale_frame_files_but_not_a_running_grabs() {
     // a killed helper's empty folder, long unused
     let empty = scratch(&d).join("p2-def");
     fs::create_dir_all(&empty).unwrap();
-    fs::OpenOptions::new()
-        .read(true)
-        .open(&empty)
-        .unwrap()
-        .set_modified(old)
-        .unwrap();
+    set_dir_modified(&empty, old);
     trim(&d, 1 << 30);
     assert!(!empty.exists(), "an old empty folder goes");
     assert!(!stale.exists(), "a kill's leftover goes");
