@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use iced::futures::channel::mpsc;
 use iced::futures::{Stream, StreamExt};
@@ -132,6 +133,8 @@ impl Ordered {
 pub enum Msg {
     /// From the library's threads (events, thumbnails, the cache's size).
     In(Inbox),
+    /// A frame of the thumbnails' fade clock (only while one fades in).
+    Frame(Instant),
     /// The Timeline / folder grid scrolled or was laid out: offset, viewport height and width.
     Scrolled(Which, f32, f32, f32),
     Filter(Filter),
@@ -343,6 +346,20 @@ pub struct Library {
     pub folder: Option<u32>,
     pub open_dirs: HashSet<u32>,
     pub thumbs: Thumbs,
+    /// Thumbnails fading in (`motion::THUMB_IN`, AC-MR-6): when each arrived, and the last frame's
+    /// time. Empty at rest: the frame clock is wanted only while it is not.
+    fresh: HashMap<Id, lucidra_kit::motion::Shown>,
+    /// The grid's tiles enter one after another on a screen enter, a filter or a layout change.
+    pub stagger: lucidra_kit::anim::Stagger,
+    /// A jump to a date (the year rail) glides the scroll offset (`GLIDE`) while this is set.
+    jump: Option<Jump>,
+    /// A folder's subfolders open and close by height (`EXPAND`): the folders that have been toggled.
+    pub tree_x: HashMap<u32, lucidra_kit::anim::Expand>,
+    /// The grid last scrolled (where a jump starts from).
+    // ponytail: one offset for the Timeline and the Videos page (a page sliding out can report
+    // after the new one); key it by grid when `Msg::Jump` carries which grid the rail is on.
+    last_scrolled: Option<(Which, f32)>,
+    fade_now: Instant,
     pending: HashMap<Id, Ticket>,
     pool: Option<Pool>,
     cache: Option<PathBuf>,
@@ -384,6 +401,12 @@ impl Default for Library {
             folder: None,
             open_dirs: HashSet::new(),
             thumbs: Thumbs::new(THUMB_BUDGET),
+            fresh: HashMap::new(),
+            stagger: lucidra_kit::anim::Stagger::new(),
+            jump: None,
+            tree_x: HashMap::new(),
+            last_scrolled: None,
+            fade_now: Instant::now(),
             pending: HashMap::new(),
             pool: None,
             cache: None,
@@ -614,6 +637,12 @@ impl Library {
         grid
     }
 
+    /// The width of the layout cached for grid `which` (what the view last laid out).
+    pub fn laid_width(&self, which: Which) -> Option<u32> {
+        let cache = self.layouts.borrow();
+        cache.iter().find(|c| c.key.0 == which).map(|c| c.key.4)
+    }
+
     /// Whether the item's root is offline (its tile is dimmed).
     pub fn offline(&self, item: u32) -> bool {
         let Some(cat) = &self.catalog else {
@@ -626,6 +655,12 @@ impl Library {
         cat.roots
             .get(root)
             .is_some_and(|r| self.states.get(&r.id) == Some(&RootState::Offline))
+    }
+
+    /// How many commands were sent (the app's unit tests).
+    #[cfg(test)]
+    pub(crate) fn sent_count(&self) -> usize {
+        self.sent.borrow().len()
     }
 
     pub fn send(&self, cmd: Cmd) {
@@ -647,12 +682,21 @@ impl Library {
                 self.thumb(id, rgba, final_, wrote, settings.cache_bytes());
                 Task::none()
             }
+            Msg::Frame(now) => {
+                self.tick(now);
+                self.step_jump(now)
+            }
             Msg::In(Inbox::CacheUsed(n)) => {
                 self.cache_used = Some(n);
                 Task::none()
             }
             Msg::Scrolled(which, y, h, w) => {
                 self.scroll.insert(which, (y, h, w));
+                self.last_scrolled = Some((which, y));
+                // the user took the wheel (or a key) mid-glide: the glide lets go
+                if self.jump.as_ref().is_some_and(|j| !j.near(y)) {
+                    self.jump = None;
+                }
                 Task::none()
             }
             Msg::Filter(f) => {
@@ -674,14 +718,17 @@ impl Library {
                 Task::none()
             }
             Msg::Jump(y) => {
-                // (one dated grid is on screen at a time: the other id finds no scroll area)
-                let to = |id| {
-                    iced::widget::operation::scroll_to(
-                        id,
-                        iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
-                    )
-                };
-                return (Task::batch([to(TIMELINE_ID), to(VIDEOS_ID)]), fx);
+                // the offset glides to the date; at once where nothing animates
+                use lucidra_kit::motion::Moving;
+                let now = Instant::now();
+                let from = self.last_scrolled.map_or(y, |(_, at)| at);
+                let jump = Jump::new(from, y, now);
+                if !jump.glide.moving(now) {
+                    self.jump = None;
+                    return (scroll_both(y), fx);
+                }
+                self.jump = Some(jump);
+                Task::none()
             }
             Msg::PickFolder => pick_folder(),
             Msg::Picked(Some(p)) | Msg::Add(p) => {
@@ -745,9 +792,16 @@ impl Library {
                 Task::none()
             }
             Msg::Toggle(d) => {
-                if !self.open_dirs.remove(&d) {
+                let open = !self.open_dirs.remove(&d);
+                if open {
                     self.open_dirs.insert(d);
                 }
+                let now = Instant::now();
+                let was = !open;
+                self.tree_x
+                    .entry(d)
+                    .or_insert_with(|| lucidra_kit::anim::Expand::new(was, now))
+                    .set(open, now);
                 Task::none()
             }
             Msg::In(Inbox::Found(found)) => {
@@ -888,6 +942,67 @@ impl Library {
         }
     }
 
+    /// A frame of the fade clock: the finished ones leave the list.
+    /// One frame of a jump to a date: the grid scrolled to where the glide is now (and exactly to
+    /// its end).
+    fn step_jump(&mut self, now: Instant) -> Task<Msg> {
+        use lucidra_kit::motion::Moving;
+        let Some(j) = self.jump.as_mut() else {
+            return Task::none();
+        };
+        let (y, moving) = (j.glide.get(0, now).max(0.0), j.glide.moving(now));
+        let y = if moving { y } else { j.glide.target()[0] };
+        j.sent(y);
+        if !moving {
+            self.jump = None;
+        }
+        scroll_both(y)
+    }
+
+    /// Where a jump to a date has the scroll offset at `now` (none when not jumping).
+    pub fn jump_at(&self, now: Instant) -> Option<f32> {
+        self.jump.as_ref().map(|j| j.glide.get(0, now))
+    }
+
+    pub fn tick(&mut self, now: Instant) {
+        self.fade_now = now;
+        self.fresh.retain(|_, shown| shown.moving(now));
+    }
+
+    /// Goldens: every fade now began at `at` (so a frame `ms` later is the same on every run).
+    #[doc(hidden)]
+    pub fn retime_fades(&mut self, at: Instant) {
+        self.fade_now = at;
+        self.fresh
+            .values_mut()
+            .for_each(|s| *s = lucidra_kit::motion::Shown::opening(lucidra_kit::motion::THUMB, at));
+    }
+
+    /// Some thumbnail is fading in (the frame clock is wanted).
+    pub fn fading(&self) -> bool {
+        !self.fresh.is_empty() || self.jump.is_some()
+    }
+
+    /// Forgets the tree folders that have finished opening or closing (`animating` scans the rest).
+    pub fn prune_tree(&mut self, now: Instant) {
+        use lucidra_kit::motion::Moving;
+        self.tree_x.retain(|_, x| x.moving(now));
+    }
+
+    /// A folder is opening or closing in the tree at `now`.
+    pub fn tree_moving(&self, now: Instant) -> bool {
+        use lucidra_kit::motion::Moving;
+        self.tree_x.values().any(|x| x.moving(now))
+    }
+
+    /// `id`'s thumbnail opacity (0..1, `Soft`): 1 unless it arrived a moment ago.
+    pub fn thumb_alpha(&self, id: &Id) -> f32 {
+        match self.fresh.get(id) {
+            Some(shown) => shown.alpha(self.fade_now),
+            None => 1.0,
+        }
+    }
+
     fn thumb(&mut self, id: Id, rgba: Option<Arc<Rgba>>, final_: bool, wrote: u64, cap: u64) {
         if final_ {
             self.pending.remove(&id);
@@ -918,6 +1033,25 @@ impl Library {
             }
             None => (Thumb::None, 64),
         };
+        // AC-MR-6: a picture that turns up on a tile that had none fades in, if it was made just
+        // now (a preview, or written to the cache: `wrote`); one read back from the disk cache
+        // appears at once (it was "already cached"), and so does a final one after its preview.
+        // ponytail: "cached" is the disk cache's, not "already in view at first paint"; track
+        // the first frame's tiles if a freshly started grid should not fade its first screen.
+        let first = matches!(entry.0, Thumb::Picture { .. })
+            && !matches!(self.thumbs.peek(&id), Some(Thumb::Picture { .. }));
+        if first
+            && (wrote > 0 || !final_)
+            && !lucidra_kit::motion::reduced()
+            && !lucidra_kit::fade::cpu()
+        {
+            let now = Instant::now();
+            self.fade_now = now;
+            self.fresh.insert(
+                id,
+                lucidra_kit::motion::Shown::opening(lucidra_kit::motion::THUMB, now),
+            );
+        }
         self.thumbs.insert(id, entry.0, entry.1);
         self.written += wrote;
         if self.written >= TRIM_EVERY {
@@ -1090,6 +1224,46 @@ impl Library {
         }
     }
 
+    /// Where grid `which` scrolls to bring the photo at `path` into view after the Viewer
+    /// closed (AC-UXF-4): `None` when it is on screen already, is not in the grid, or the grid
+    /// was never laid out; else the offset that centres its row.
+    // ponytail: a linear scan of the grid's items by file name (one user action, 100k names in
+    // a few ms); an id -> position map when the Viewer carries ids instead of paths.
+    // ponytail: a grid never scrolled has no viewport height on record: the window's stands in
+    // for it (the grid is a little shorter); the real height when the grid reports it at open.
+    pub fn reveal(&self, which: Which, path: &std::path::Path, window_h: f32) -> Option<f32> {
+        let cat = self.catalog.as_ref()?;
+        let name = path.file_name()?;
+        let at = self.items_of(which).iter().position(|&i| {
+            *cat.items[i as usize].name == *name && cat.path(i).as_deref() == Some(path)
+        })?;
+        let (y, h, w) = self.scroll.get(&which).copied().unwrap_or((0.0, 0.0, 0.0));
+        // (the layout the rows are read from is the one this catalog, filter and width made: a
+        // grid laid out before a reload, a filter or a resize has other rows)
+        let grid = self
+            .layouts
+            .borrow()
+            .iter()
+            .find(|c| {
+                c.key.0 == which
+                    && c.key.1 == self.generation
+                    && c.key.2 == self.filter
+                    && (w <= 0.0 || c.key.4 == w.max(1.0).floor() as u32)
+            })
+            .map(|c| c.grid.clone())?;
+        let row = grid.rows.iter().find(|r| match r.kind {
+            crate::grid::Kind::Tiles { items } => {
+                (items.0 as usize..items.1 as usize).contains(&at)
+            }
+            crate::grid::Kind::Header(_) => false,
+        })?;
+        let h = if h > 0.0 { h } else { window_h };
+        if h <= 0.0 || (row.y >= y && row.y + row.h <= y + h) {
+            return None;
+        }
+        Some((row.y + row.h / 2.0 - h / 2.0).max(0.0))
+    }
+
     /// A grid's year rail: (year, y) for the first section of each year, newest first.
     pub fn years(&self, which: Which, grid: &Grid) -> Vec<(i64, f32)> {
         let years = match which {
@@ -1137,6 +1311,51 @@ pub const TIMELINE_ID: &str = "library-timeline";
 pub const VIDEOS_ID: &str = "library-videos";
 /// The Music page's song list.
 pub const SONGS_ID: &str = "library-songs";
+
+/// A jump to a date: the scroll offset's glide and the last two offsets sent (what a scroll
+/// report that is not the user's can be).
+struct Jump {
+    glide: lucidra_kit::anim::Glide<1>,
+    sent: [f32; 2],
+}
+
+impl Jump {
+    fn new(from: f32, to: f32, now: Instant) -> Jump {
+        let mut glide = lucidra_kit::anim::Glide::new([from], now);
+        glide.set([to], now);
+        Jump {
+            glide,
+            sent: [from, from],
+        }
+    }
+
+    fn sent(&mut self, y: f32) {
+        self.sent = [self.sent[1], y];
+    }
+
+    /// Is a scrolled-to `y` one of ours (between the last two offsets sent, a little over)?
+    // ponytail: a wheel step inside that band is taken for ours; a glide of a few px per frame
+    // makes the band thin, so a user's step (50 px and more) lets it go.
+    fn near(&self, y: f32) -> bool {
+        let (lo, hi) = (
+            self.sent[0].min(self.sent[1]),
+            self.sent[0].max(self.sent[1]),
+        );
+        y >= lo - 4.0 && y <= hi + 4.0
+    }
+}
+
+/// Scrolls the Timeline's and the Videos page's grid to `y` (one dated grid is on screen at a time:
+/// the other id finds no scroll area).
+fn scroll_both(y: f32) -> Task<Msg> {
+    let to = |id| {
+        iced::widget::operation::scroll_to(
+            id,
+            iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
+        )
+    };
+    Task::batch([to(TIMELINE_ID), to(VIDEOS_ID)])
+}
 
 fn to_top() -> Task<Msg> {
     iced::widget::operation::scroll_to(
@@ -1190,7 +1409,7 @@ fn overlaps(a: &std::path::Path, b: &std::path::Path) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use lucidra_library::db::Root;
     use lucidra_library::{Dir, Item};
@@ -1312,6 +1531,23 @@ mod tests {
         cat
     }
 
+    /// Review (low): a folder's open / close motion is forgotten once it has finished.
+    #[test]
+    fn ac_ml_7_a_finished_tree_motion_is_pruned() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let mut l = Library::default();
+        l.show(folders(&["Amman", "Wadi Rum"]));
+        let mut s = settings::Library::default();
+        let _ = l.update(Msg::Toggle(1), &mut s);
+        let now = Instant::now();
+        assert_eq!(l.tree_x.len(), 1);
+        l.prune_tree(now);
+        assert_eq!(l.tree_x.len(), 1, "still opening");
+        l.prune_tree(now + std::time::Duration::from_secs(3));
+        assert!(l.tree_x.is_empty());
+    }
+
     #[test]
     fn review_the_chosen_and_open_folders_follow_their_paths_across_catalogs() {
         let mut l = Library::default();
@@ -1335,6 +1571,64 @@ mod tests {
                 vec![PathBuf::from("/pics/Wadi Rum/Wadi Rum.jpg")],
                 0
             ))
+        );
+    }
+
+    #[test]
+    fn ac_uxf_4_the_grid_scrolls_to_the_photo_the_viewer_showed() {
+        let mut l = Library::default();
+        l.show(catalog(5000));
+        l.scroll.insert(Which::Timeline, (0.0, 900.0, 1200.0));
+        let grid = l.layout(Which::Timeline, 1200.0, GridLayout::Justified);
+        let cat = l.catalog.clone().unwrap();
+        let far = l.order[4000];
+        let y = l
+            .reveal(Which::Timeline, &cat.path(far).unwrap(), 900.0)
+            .expect("a photo far below is brought into view");
+        assert!(y > 0.0 && y < grid.height, "{y} of {}", grid.height);
+        // the photo's row is on screen at that offset
+        let shown = grid.items_in(y, y + 900.0);
+        assert!(shown.contains(&4000), "{shown:?}");
+        // already on screen: nothing to do; a path that is not in the grid: nothing either
+        let near = l.order[1];
+        assert_eq!(
+            l.reveal(Which::Timeline, &cat.path(near).unwrap(), 900.0),
+            None
+        );
+        assert_eq!(
+            l.reveal(Which::Timeline, std::path::Path::new("/no/such.jpg"), 900.0),
+            None
+        );
+    }
+
+    /// AC-UXF-4 (break B8): a grid never scrolled (no viewport on record) still reveals a far
+    /// photo, by the window's height; a layout from before a reload or a resize is not trusted.
+    #[test]
+    fn ac_uxf_4_reveal_works_on_an_unscrolled_grid_and_trusts_only_a_fresh_layout() {
+        let mut l = Library::default();
+        l.show(catalog(5000));
+        let _ = l.layout(Which::Timeline, 1200.0, GridLayout::Justified);
+        let cat = l.catalog.clone().unwrap();
+        let far = cat.path(l.order[4000]).unwrap();
+        assert!(!l.scroll.contains_key(&Which::Timeline));
+        assert!(
+            l.reveal(Which::Timeline, &far, 900.0).is_some(),
+            "no scroll on record: the window's height stands in"
+        );
+        // laid out at another width than the grid on screen was: its rows are not these rows
+        l.scroll.insert(Which::Timeline, (0.0, 900.0, 800.0));
+        assert_eq!(
+            l.reveal(Which::Timeline, &far, 900.0),
+            None,
+            "a stale width"
+        );
+        // a catalog that came in since: the old layout is gone from trust
+        l.scroll.remove(&Which::Timeline);
+        l.show(catalog(5000));
+        assert_eq!(
+            l.reveal(Which::Timeline, &far, 900.0),
+            None,
+            "a stale catalog"
         );
     }
 
@@ -1602,5 +1896,66 @@ mod tests {
         // the list moved under the click (a reload): the song is found by its id
         let (_, fx) = l.update(Msg::PlaySong(0, id2), &mut set);
         assert!(matches!(fx.open, Some(Open::Music(ref p)) if p.len() == 2));
+    }
+
+    use std::time::Duration;
+
+    fn one_px() -> Option<Arc<Rgba>> {
+        Some(Arc::new(Rgba {
+            width: 4,
+            height: 4,
+            pixels: vec![200; 4 * 4 * 4],
+        }))
+    }
+
+    /// AC-MR-6: a thumbnail that arrives (made just now: written to the cache, or an EXIF
+    /// preview) fades in over `THUMB_IN` (120 ms, `Soft`, opacity only); one read back from the
+    /// disk cache, a final one after its preview, and a tile scrolled back to appear at once; the
+    /// clock is wanted only while one fades; reduced motion and the CPU renderer: at once.
+    #[test]
+    fn ac_mr_6_new_thumbnails_fade_in_cached_ones_do_not() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut l = Library::default();
+        l.show(catalog(10));
+        let cat = l.catalog.clone().unwrap();
+        let id = |i: usize| cat.items[i].id;
+        assert!(!l.fading() && l.thumb_alpha(&id(0)) == 1.0);
+        // made now (wrote > 0): fades; read from the cache (wrote 0): not
+        l.thumb(id(0), one_px(), true, 900, u64::MAX);
+        l.thumb(id(1), one_px(), true, 0, u64::MAX);
+        assert!(l.fading());
+        assert!(l.thumb_alpha(&id(0)) < 0.05, "starts clear");
+        assert_eq!(l.thumb_alpha(&id(1)), 1.0, "already cached: at once");
+        let t0 = Instant::now();
+        l.tick(t0 + Duration::from_millis(60));
+        let mid = l.thumb_alpha(&id(0));
+        assert!(mid > 0.2 && mid < 1.0, "{mid}");
+        l.tick(t0 + Duration::from_millis(170));
+        assert!(
+            !l.fading() && l.thumb_alpha(&id(0)) == 1.0,
+            "settled: the clock stops"
+        );
+        // scrolling back to a tile already in memory: no fade (it is not new)
+        l.thumb(id(0), one_px(), true, 900, u64::MAX);
+        assert!(!l.fading());
+        // a preview fades in, its final picture then replaces it without starting over
+        l.thumb(id(2), one_px(), false, 0, u64::MAX);
+        assert!(l.fading());
+        l.thumb(id(2), one_px(), true, 900, u64::MAX);
+        assert_eq!(l.fresh.len(), 1);
+        // no picture (a video without a frame): nothing to fade
+        l.tick(Instant::now() + Duration::from_secs(1));
+        l.thumb(id(3), None, true, 0, u64::MAX);
+        assert!(!l.fading());
+        // reduced motion, then the CPU renderer: at once
+        lucidra_kit::motion::set_reduced(true);
+        l.thumb(id(4), one_px(), true, 900, u64::MAX);
+        assert!(!l.fading());
+        lucidra_kit::motion::set_reduced(false);
+        lucidra_kit::fade::set_cpu(true);
+        l.thumb(id(5), one_px(), true, 900, u64::MAX);
+        assert!(!l.fading());
     }
 }

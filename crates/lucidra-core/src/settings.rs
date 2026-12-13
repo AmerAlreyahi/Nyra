@@ -56,6 +56,20 @@ pub enum Density {
     Compact,
 }
 
+/// How the chrome's glass looks (spec `docs/specs/glass-styles.md`); unknown values load as the
+/// default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GlassStyle {
+    /// Stained with the theme's accent.
+    #[default]
+    Tinted,
+    /// The approved spike: full-resolution backdrop, today's material.
+    Liquid,
+    /// Near-black smoked glass with a lit rim.
+    Smoked,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
@@ -82,6 +96,21 @@ pub struct Appearance {
     /// Reduce transparency: the chrome over media keeps its flat fill (no Liquid Glass).
     #[serde(deserialize_with = "lenient")]
     pub reduce_transparency: bool,
+    /// Glass style (Settings › Appearance › Glass); unset until the user chooses one, then the
+    /// theme's default (`glass_style`).
+    #[serde(deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub glass: Option<GlassStyle>,
+}
+
+impl Appearance {
+    /// The glass look in use for the theme `theme_id`: the user's choice, else the theme's own
+    /// (owner 2026-12-12: Midnight keeps near-black Smoked glass; every other theme is Tinted).
+    pub fn glass_style(&self, theme_id: &str) -> GlassStyle {
+        self.glass.unwrap_or(match theme_id {
+            "midnight" => GlassStyle::Smoked,
+            _ => GlassStyle::Tinted,
+        })
+    }
 }
 
 /// A theme id; the three removed themes (themes-cleanup, 2026-12-12) read as their replacement, so
@@ -116,6 +145,7 @@ impl Default for Appearance {
             interface_size: crate::scale::InterfaceSize::Auto,
             auto_percent: 100,
             reduce_transparency: false,
+            glass: None,
         }
     }
 }
@@ -186,11 +216,27 @@ pub struct Sidebar {
 
 /// The image viewer (docs/specs/image-viewer.md, AC-VIEW-8): the info panel open. (Its docked
 /// mode was removed by the owner, 2026-12-07; an old file's `docked` key is ignored.)
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Viewer {
     #[serde(deserialize_with = "lenient")]
     pub info: bool,
+    /// Next on the last photo goes to the first, and back (AC-UXF-4); on by default.
+    #[serde(deserialize_with = "lenient_true")]
+    pub loop_ends: bool,
+    /// The zoom stays when the next / previous photo comes (AC-UXF-4).
+    #[serde(deserialize_with = "lenient")]
+    pub lock_zoom: bool,
+}
+
+impl Default for Viewer {
+    fn default() -> Viewer {
+        Viewer {
+            info: false,
+            loop_ends: true,
+            lock_zoom: false,
+        }
+    }
 }
 
 /// The library grid's layout (docs/specs/library-1.md AC-LIB-10).
@@ -443,11 +489,34 @@ pub struct Resume {
 
 /// The video player: where films were left, the newest first (AC-VIDEO-9). No network: one
 /// list in this file, at most [`Video::MAX_RESUME`] films.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Video {
     #[serde(deserialize_with = "lenient_resume")]
     pub resume: Vec<Resume>,
+    /// Subtitles were on at the last film (AC-UXF-5): the next one shows its preferred track.
+    #[serde(deserialize_with = "lenient")]
+    pub subtitles: bool,
+    /// The preferred subtitle / audio language (the track's own code, `eng`; empty: none).
+    #[serde(deserialize_with = "lenient")]
+    pub sub_lang: String,
+    #[serde(deserialize_with = "lenient")]
+    pub audio_lang: String,
+    /// The playback speed of the last film (0.25–4; junk reads as 1).
+    #[serde(deserialize_with = "lenient_speed")]
+    pub speed: f64,
+}
+
+impl Default for Video {
+    fn default() -> Video {
+        Video {
+            resume: Vec::new(),
+            subtitles: false,
+            sub_lang: String::new(),
+            audio_lang: String::new(),
+            speed: 1.0,
+        }
+    }
 }
 
 impl Video {
@@ -505,6 +574,15 @@ fn lenient<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Re
 fn lenient_true<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     let value = toml::Value::deserialize(d)?;
     Ok(bool::deserialize(value).unwrap_or(true))
+}
+
+/// A playback speed: a real number within 0.25–4, else 1.
+fn lenient_speed<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    let value = toml::Value::deserialize(d)?;
+    Ok(f64::deserialize(value)
+        .ok()
+        .filter(|s| s.is_finite() && (0.25..=4.0).contains(s))
+        .unwrap_or(1.0))
 }
 
 /// The resume list: entries that do not read are dropped; at most [`Video::MAX_RESUME`].
@@ -723,6 +801,53 @@ mod tests {
         s
     }
 
+    /// AC-GS-1: the glass style is saved as `[appearance] glass`, round-trips, and a missing or
+    /// unknown value is unset (the theme's default: Tinted). AC-GS-9: Midnight's default is Smoked;
+    /// a choice wins on every theme.
+    #[test]
+    fn ac_gs_1_glass_style_round_trips_and_unknown_is_tinted() {
+        let dir = temp("glass");
+        let path = dir.join("settings.toml");
+        assert_eq!(Settings::default().appearance.glass, None);
+        for (style, word) in [
+            (GlassStyle::Tinted, "tinted"),
+            (GlassStyle::Liquid, "liquid"),
+            (GlassStyle::Smoked, "smoked"),
+        ] {
+            let mut s = Settings::default();
+            s.appearance.glass = Some(style);
+            save(&path, &s).unwrap();
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.contains(&format!("glass = \"{word}\"")), "{text}");
+            assert_eq!(load(&path).0.appearance.glass, Some(style));
+        }
+        save(&path, &Settings::default()).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("glass"), "never chosen: not written\n{text}");
+        for junk in ["glass = \"frosty\"", "glass = 3", ""] {
+            std::fs::write(&path, format!("[appearance]\n{junk}\n")).unwrap();
+            let a = load(&path).0.appearance;
+            assert_eq!(a.glass, None, "{junk}");
+            assert_eq!(a.glass_style("sapphire"), GlassStyle::Tinted, "{junk}");
+        }
+    }
+
+    /// AC-GS-9: with no choice Midnight renders Smoked and every other theme Tinted; a choice wins.
+    #[test]
+    fn ac_gs_9_midnight_defaults_to_smoked_and_a_choice_wins() {
+        let mut a = Appearance::default();
+        for theme in ["sapphire", "daylight", "graphite", "unknown"] {
+            assert_eq!(a.glass_style(theme), GlassStyle::Tinted, "{theme}");
+        }
+        assert_eq!(a.glass_style("midnight"), GlassStyle::Smoked);
+        for choice in [GlassStyle::Tinted, GlassStyle::Liquid, GlassStyle::Smoked] {
+            a.glass = Some(choice);
+            for theme in ["midnight", "sapphire"] {
+                assert_eq!(a.glass_style(theme), choice, "{theme}");
+            }
+        }
+    }
+
     #[test]
     fn ac_video_9_resume_positions_round_trip_newest_first_and_capped() {
         let mut v = Video::default();
@@ -935,6 +1060,16 @@ mod tests {
         let back: Settings = toml::from_str(&text).unwrap();
         assert_eq!(back.viewer, s.viewer);
         // (an old file's `docked` is ignored: the docked mode is gone, owner 2026-12-07)
+        // (AC-UXF-4 / 5: the new switches default as the spec says, and junk reads as the default)
+        let d = Settings::default();
+        assert!(d.viewer.loop_ends && !d.viewer.lock_zoom);
+        assert_eq!((d.video.speed, d.video.subtitles), (1.0, false));
+        let j: Settings = toml::from_str(
+            "[viewer]\nloop_ends = 3\nlock_zoom = \"x\"\n[video]\nspeed = 99.0\nsub_lang = 4\n",
+        )
+        .unwrap();
+        assert!(j.viewer.loop_ends && !j.viewer.lock_zoom);
+        assert_eq!((j.video.speed, j.video.sub_lang.as_str()), (1.0, ""));
         let junk: Settings = toml::from_str("[viewer]\ninfo = \"yes\"\ndocked = true\n").unwrap();
         assert!(!junk.viewer.info);
     }

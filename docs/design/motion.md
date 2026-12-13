@@ -1,102 +1,109 @@
-# Motion: soft and elegant
+# Motion: lively and springy
 
-Status: **approved by the owner (2026-12-07), in the kit** (`crates/lucidra-kit/src/motion.rs`). Owner: *"soft, elegant motion — nothing
-aggressive or exaggerated."*
+Status: **owner decision 2026-12-12** (`docs/design/owner-decisions-2026-12-07.md`, "Motion style"),
+replacing the "soft, elegant" table of 2026-12-07: the owner tested the build and saw almost no motion.
+Everything moves, with a spring and a small overshoot, like the demo shown in that session.
+Spec: `docs/specs/motion-lively.md`. Decision record: `docs/decisions/0016-motion-springs-and-widgets.md`.
 
-This page is the source of truth for every transition in Lucidra. It replaces the motion table
-in [`README.md` §4.7](README.md) wherever the two differ. The kit's current values
-(`crates/lucidra-kit/src/motion.rs`, ported from OpenCircle) are listed in §4 with the change
-each one needs. That change is a later code PR, after the owner approves (rule 13).
+**This page is the single table.** Every row is one constant in `crates/lucidra-kit/src/motion.rs`
+(`ac_ml_1_the_tokens_are_the_table` pins the numbers); nothing else in the app defines a timing, a curve or
+a distance (`crates/lucidra-app/tests/motion_guard.rs` fails on it). The owner tunes values here and in
+`motion.rs` together, from the motion gallery (§5).
 
 ## 1. Principles
 
-1. **Quiet.**
-   - Only opacity, plus a very small transform: translate ≤ 4 px, or scale 0.98 → 1.
-   - Nothing bounces, overshoots, springs, wobbles or slides across the screen.
-2. **Short.**
-   - UI transitions take 100–200 ms.
-   - Nothing is longer than 200 ms, except a crossfade between two pieces of content
-     (slideshow, 200 ms) and the dragged mini player settling (200 ms).
-3. **One gentle curve.** Everything that enters uses **`Soft` = cubic-bezier(0.2, 0, 0, 1)**: a
-   calm start and a long, soft landing.
-4. **Leave faster than you arrive.**
-   - Exits are about 25–30 % shorter than entries.
-   - Exits use opacity only, with `Exit` = cubic-bezier(0.4, 0, 1, 1).
-5. **Instant where it matters.**
-   - Next / previous image, play / pause, seeks and hover colours change at once.
-   - After a menu item is chosen, the menu disappears at once, so the result is seen
-     immediately.
-6. **Reduced motion means instant.** The OS setting or Settings › Appearance › Reduce motion
-   makes every duration 0 (`motion::reduced()`). Chrome still hides after its idle time, with
-   no fade.
-7. **No timer when nothing moves.**
-   - The frame clock (`motion::frames`, 16 ms) is subscribed only while a transition is running,
-     and stops on its last frame.
-   - Idle waits (chrome auto-hide, hover intent) are one deadline checked on the next event, not
-     a polling timer.
-   - Idle CPU stays 0.
+1. **Everything that changes moves.** A thing enters, leaves, resizes or moves by a token below; an instant
+   change is a bug unless a row says "instant".
+2. **Springs.** Entries are springs of damping `ZETA` = 0.7: they pass their place by 4.6 % (the
+   limit is 6 %) and settle by the token's length. A spring is retargeted from its **position and
+   velocity**: reversing it halfway never jumps.
+3. **Exits are shorter and never overshoot** (critically damped, opacity only for floating things).
+   A close that begins during an opening keeps its speed, so the value may still rise a little
+   (up to 1.1) before it turns back: that is the spring carrying on, not a bug. A spring's last
+   fifth of its length takes the remaining error to nothing (a smoothstep), so it ends without a
+   pop even over 1000 px.
+4. **Input is never delayed.** A key, a click, a seek or a next-photo takes effect at once; the motion
+   follows it, and a held key skips it.
+5. **Reduced motion = instant.** The OS setting or Settings > Appearance > Reduce motion makes every move
+   instant (`motion::reduced()`); the CPU renderer is instant too (it has no frame to spare).
+6. **No timer when nothing moves.** One shared frame clock (`Message::Tick`, 16 ms) is subscribed only while
+   some animation moves; idle CPU stays 0.
+7. **One source.** Table, constants, widgets, guard test, gallery.
 
-## 2. Curves
+## 2. Springs and curves
 
-| Name | Bézier | Use |
+| Name | Definition | Use |
 |---|---|---|
-| `Soft` **NEW** | (0.2, 0, 0, 1) | every enter, glide and settle |
-| `Exit` (= kit `Curve::In`) | (0.4, 0, 1, 1) | every exit |
-| `Linear` | — | only the logo spinner's turn |
-
-The kit's `Out` (0.16, 1, 0.3, 1, expo) and `Standard` (0.22, 1, 0.36, 1) start too abruptly
-for "soft". They are replaced by `Soft` in Lucidra's widgets.
+| Spring (enter) | damping 0.7, settled by the row's length, overshoot 4.6 % | every enter, glide, settle |
+| Spring (exit) | critically damped, settled by the row's length, never past its target | every exit |
+| `Soft` | cubic-bezier(0.2, 0, 0, 1) | fades that must not overshoot (chrome, thumbnails, crossfades) |
+| `Exit` | cubic-bezier(0.4, 0, 1, 1) | those fades going out |
+| Linear | none | the logo spinner's turn only |
 
 ## 3. Tokens
 
-| Token | Enter | Exit | What moves |
+| Token (widget) | Enter | Exit | What moves |
 |---|---|---|---|
-| `MENU` (context menus, drop-downs, track / speed menus) | 140 ms `Soft` | 100 ms `Exit` | opacity; scale 0.98 → 1 from the anchor corner (enter only) |
-| `SUBMENU` | 120 ms `Soft` | 80 ms `Exit` | opacity only |
-| `POPOVER` (autocomplete, tooltips where allowed) | 140 ms | 100 ms | opacity; translate 4 px from the anchor side (enter only) |
-| `DIALOG` (confirm, shortcut sheet, settings) | 180 ms `Soft` | 130 ms `Exit` | opacity; scale 0.98 → 1. The dim behind it fades with the same timing. |
-| `TOAST` (Undo, Copied) | 180 ms `Soft` | 130 ms `Exit` | opacity; rise 4 px (enter only) |
-| `PANEL` (info panel, playlist panel slide-over) | 200 ms `Soft` | 150 ms `Exit` | opacity; translate 4 px from the end edge. No full-width slide. |
-| `CHROME_IN` (media chrome appears) | 150 ms `Soft` | — | opacity only |
-| `CHROME_OUT` (auto-hide after 2 s idle) | — | **180 ms** `Exit` | opacity only |
-| `GLIDE` (segment thumb, rail bubble, scroll-to-date) | 180 ms `Soft` | — | position |
-| `MORPH` (toolbar body swap: viewer ↔ selection bar) | 160 ms `Soft` | — | crossfade opacity |
-| `ZOOM` (wheel, ±, double-click step) | 160 ms `Soft` | — | transform of the image |
-| `SETTLE` (dragged mini player docks) | 200 ms `Soft` | — | position; the picked-up scale is 1.01 |
-| `CROSSFADE` (slideshow "fade") | 200 ms `Soft` | — | opacity between two images |
-| `THUMB_IN` (thumbnail arrives in the grid) | 120 ms `Soft` | — | opacity only |
-| Hover, press, focus, selection colours | 0 ms | 0 ms | instant (kit rule: states change colour only) |
-| Next / previous, play / pause, seek | 0 ms | 0 ms | instant (the "Instant" pillar) |
+| `PRESS` (`Press`) | 90 ms | spring back 220 ms | scale 0.96 |
+| `HOVER` (`Lift`) | 160 ms | 160 ms | lift 2 px (tiles 4 px), scale 1.02 on tiles and cards, shadow grows |
+| `PAGE` (`Switch`) | 280 ms spring | 160 ms | screen switch: slide 24 px + fade, direction from navigation (forward from the end edge; mirrored in RTL) |
+| `DIALOG` (`Appear`) | 300 ms spring | 160 ms | scale 0.9 -> 1, rise 12 px, the dim fades |
+| `MENU` (`Appear`) | 220 ms spring | 120 ms | scale 0.92 -> 1 from the anchor corner, rise 6 px |
+| `SUBMENU` (`Appear`) | 180 ms spring | 100 ms | slide 8 px from the parent + fade |
+| `POPOVER` / tooltip (`Appear`) | 180 ms | 100 ms | fade + 6 px from the anchor |
+| `PANEL` (`Appear` + `Expand`) | 300 ms spring | 200 ms | slides in from its edge (`PANEL_SHIFT` 32 px with the fade today; the full width and the content beside it resizing with `Expand` come with the panels) |
+| `EXPAND` (`Expand`) | 300 ms spring | 240 ms | size: sidebar, groups, error details, controls card; layout follows |
+| `HERO` (`Morph`) | 340 ms spring | 280 ms | a rect turns into another: grid tile -> viewer/player, mini player <-> stage |
+| `SLIDE` (`Switch`) | 260 ms spring | 260 ms | next/previous: the new one is opaque at once and slides 40 px in from the travel side over the old, which fades out under it |
+| `STAGGER` (`Stagger`) | 30 ms per item, 12 items at most (<= 360 ms) | n/a | grid/list items enter: scale 0.9 + 10 px + fade; only on screen enter or filter change |
+| `TOAST` (`Appear`) | 280 ms spring | 160 ms | rise 12 px + fade |
+| `LIST` (`Expand`) | 240 ms spring | 160 ms | rows move to new places, removed rows collapse |
+| `GLIDE` (`Glide`) | 260 ms spring | n/a | toggle knobs, segmented thumb, active indicator, slider handle, scroll-to-date |
+| `CROSSFADE` (`Crossfade`) | 250 ms `Soft` | n/a | art, text, slideshow, theme, placeholder -> photo |
+| `CHROME_IN` / `CHROME_OUT` | 180 ms `Soft` | 220 ms `Exit` | media chrome fades; `CHROME_SHIFT` 8 px slide of the bars |
+| `MORPH` | 200 ms `Soft` | n/a | toolbar body swap (viewer <-> selection bar) |
+| `THUMB_IN` | 160 ms `Soft` | n/a | a thumbnail arrives |
+| `ZOOM` (`Glide`) | 240 ms spring | n/a | zoom steps (wheel, +/-, double-click, menu choices) |
+| `DOCK` | 340 ms spring | n/a | the dragged mini player settles; pick-up scale `DRAG_SCALE` 1.04 |
+| `SPIN` | 1200 ms linear | n/a | the logo spinner's one turn |
+| `SCROLLBAR_HOLD` / `SCROLLBAR_FADE` | 900 ms / 300 ms | n/a | the floating scrollbar stays, then fades |
 
-## 4. Kit alignment (`crates/lucidra-kit/src/motion.rs`, read-only here)
+### Behaviour timers (defined once, here)
 
-| Kit today | Lucidra (this page) | Change for the code PR |
+| Token | Value | What it times |
 |---|---|---|
-| `OPEN` 210 ms, `Curve::Out`, `OPEN_SCALE` 0.93, `RISE` 8 | `MENU` 140 / `DIALOG` 180, `Soft`, scale 0.98, rise 0 (menus) or 4 (toasts, popovers) | shorten, add `Curve::Soft`, `OPEN_SCALE` → 0.98, `RISE` → 4 |
-| `CLOSE` 150 ms `In` | 100 (menus) / 130 (dialogs, toasts) `Exit` | shorten |
-| `MORPH` 190 | 160 | shorten |
-| `GLIDE` 200 `Standard` | 180 `Soft` | shorten, new curve |
-| `DOCK` 240 `Standard` | `SETTLE` 200 `Soft` | shorten |
-| `TOAST` 200 `Ease`, `TOAST_RISE` 8 | 180 / 130, rise 4 | shorten, smaller rise |
-| `PANEL_OPEN` / `PANEL_CLOSE` 220 / 180 | 200 / 150, translate 4 px plus fade instead of a full slide | shorten; replace the slide |
-| `DRAG_SCALE` 1.012 | 1.01 | — (the same, to the eye) |
-| `FRAME` 16 ms, `frames()` only while subscribed | unchanged | — |
-| `reduced()` / `prefer_reduced()` | unchanged: all durations 0 | — |
+| `IDLE` | 2000 ms | media chrome hides after this long without pointer or key |
+| `DOUBLE_CLICK` | 400 ms | two clicks this close are a double click |
+| `TOAST_FOR` | 4 s | a toast stays |
+| `MARK` | 1500 ms | a found setting stays marked |
+| `TYPED_FOR` | 600 ms | menu type-ahead letters make one word |
+| `RESUME_AFTER` | 8 s | the resume card counts down |
+| `DROP_BATCH` | 600 ms | files dropped within this are one batch |
+| `CPU_FRAME_EVERY` | 80 ms | the CPU renderer shows a video frame at most this often |
 
-The design spec §4.7 media tokens (`CHROME_IN` 150, `ZOOM` 160, `CROSSFADE` 160 → 200) move here.
-`CHROME_OUT` changes 200 → 180.
+## 4. Widgets (`crates/lucidra-kit/src/anim/`)
 
-**Subtree fade.** Chrome and menu fades use the kit's `fade::scoped` / `fade::fade` (2026-12-12,
-ADR 0014): every colour of the subtree at the scope's alpha, the glass by its coverage. The app's
-faders (`lucidra-app/src/fades.rs`): media chrome (Viewer, Player, song stage), context menus, the
-floating player's entrance and the floating panel. Instant with reduced motion and on the CPU
-renderer. A widget that cannot fade yet (the floating player leaving) appears and disappears
-instantly: instant is always acceptable, an abrupt slide is not.
+One state field and one wrapper call per component; `Moving` lists it for the clock.
 
-## 5. Checks (for the PRs that implement this)
+| Widget | State | Wrapper |
+|---|---|---|
+| `Appear<T>` | `Appear<T>` (keeps the leaving copy of `T`) | `appear.view(\|t\| element)` |
+| `Switch<K>` | `Switch<K>` (key, direction, the contents leaving) | `switch.view(\|k\| element)`: a `Fill` stack, clipped to its pane, whose tree never changes shape |
+| `Expand` | `Expand` (animated length) | `expand.view(content)` / `expand.length()` |
+| `Morph` | `Morph` (rect to rect) | `morph.rect()` and `morph.view(content)` |
+| `Glide<N>` | `Glide<N>` (N values, each a spring) | `glide.get(i)` |
+| `Crossfade<T>` | `Crossfade<T>` (old and new) | `crossfade.view(\|t\| element)` |
+| `Stagger` | `Stagger` (start time) | `stagger.view(i, element)` |
+| `Lift`, `Press` | none: hover and press are read from the pointer | `Reactive` wraps any element (`lift`, `button`, `press`) |
 
-- A test asserts that every duration is ≤ 200 ms and every transform is ≤ 4 px or ≥ 0.98 scale.
-- A test asserts that no curve overshoots: y stays in [0, 1].
-- The idle-CPU budget (0 %) is measured with a menu, a toast and the chrome after they have
-  settled.
-- Reduced motion: goldens of the first frame equal those of the last frame.
+## 5. Checks
+
+- `motion::tests`: the numbers of this table, overshoot <= 6 %, settled exactly by the token's length,
+  retarget keeps position and velocity, an exit never crosses its target, instant under reduced motion.
+- `lucidra-app/tests/motion_guard.rs`: no raw duration, curve, hand-computed progress, token arithmetic,
+  visual lerp (any factor, or `a*(1-t)+b*t`), frame subscription or millisecond literal outside `motion.rs` and `anim/` (non-UI timers in `motion_guard_allow.txt`, each with a reason).
+- Idle: `App::animating()` is false at rest (no frame subscription); asserted after every scenario.
+- Motion gallery: `cargo test -p lucidra-kit --features testing motion_gallery` renders every widget at
+  start / middle / end in Daylight and Sapphire, LTR and RTL
+  (`crates/lucidra-kit/tests/fixtures/motion/`).
+- Perf: `crates/lucidra-app/tests/motion_lively_perf.rs` (numbers in `docs/perf.md`).

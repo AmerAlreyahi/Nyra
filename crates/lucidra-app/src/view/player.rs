@@ -7,7 +7,7 @@ use iced::widget::container;
 use iced::{Element, Fill};
 use lucidra_core::settings::ReplayGain;
 use lucidra_kit::error_card::{self, ErrorCard};
-use lucidra_kit::now_playing::{self, Press, Queue, Repeat as KitRepeat, Row, Words};
+use lucidra_kit::now_playing::{self, ListMotion, Press, Queue, Repeat as KitRepeat, Row, Words};
 use lucidra_kit::tokens::player as p;
 use lucidra_kit::waveform::Detail;
 
@@ -99,18 +99,20 @@ pub fn details(state: &State, t: &Track, s: &'static Strings) -> Vec<Detail> {
 pub(super) fn queue_in_panel<'a>(
     pl: &'a Player,
     height: f32,
+    now: std::time::Instant,
     s: &'static Strings,
 ) -> Element<'a, Message> {
     let w = Words {
         up_next: "",
         ..words(s)
     };
-    queue_with(pl, height, s, w)
+    queue_with(pl, height, now, s, w)
 }
 
 fn queue_with<'a>(
     pl: &'a Player,
     height: f32,
+    now: std::time::Instant,
     s: &'static Strings,
     words: Words,
 ) -> Element<'a, Message> {
@@ -128,7 +130,27 @@ fn queue_with<'a>(
             failed: t.failed,
         })
         .collect();
-    now_playing::queue(
+    let list = ListMotion {
+        steps: (pl.list.steps().iter())
+            .map(|st| now_playing::Step {
+                k: st.k(now),
+                change: st.change,
+                leaving: st.leaving.as_ref().map(|(at, g)| {
+                    (
+                        *at,
+                        Row {
+                            art: g.art.clone(),
+                            title: &g.title,
+                            artist: &g.artist,
+                            seconds: g.seconds,
+                            failed: g.failed,
+                        },
+                    )
+                }),
+            })
+            .collect(),
+    };
+    now_playing::queue_moving(
         Queue {
             rows,
             start,
@@ -138,6 +160,7 @@ fn queue_with<'a>(
             summary: crate::player::summary(&pl.queue, s),
             words,
         },
+        list,
         on,
     )
 }

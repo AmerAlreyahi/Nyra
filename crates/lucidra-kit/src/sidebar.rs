@@ -10,10 +10,13 @@
 //! keyboard focus stop (`focus::press`), in reading order. Right to left the rows mirror and the
 //! closed-group chevron points left (`Icon::directed`); the caller puts the card on the right
 //! (a `dir::row`).
+use std::time::Instant;
+
 use iced::widget::tooltip::Position;
 use iced::widget::{Space, button, column, container};
 use iced::{Border, Center, Element, Fill, Padding};
 
+use super::anim::{Expand, Moving};
 use super::divider::divider;
 use super::focus;
 use super::icon::{self, Icon};
@@ -80,6 +83,9 @@ pub struct Item<'a, M> {
     pub count: Option<&'a str>,
     /// The page shown now.
     pub active: bool,
+    /// How lit its mark is (0..=1) while an animation hands the mark from one row to the next
+    /// (`GLIDE`); none = by `active`.
+    pub lit: Option<f32>,
     /// An action row in the quiet colour ("+ New smart album"); not shown in the rail.
     pub quiet: bool,
     pub on_press: M,
@@ -124,18 +130,45 @@ pub struct Sidebar<'a, M> {
 
 /// The sidebar, as tall as its room.
 pub fn sidebar<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
-    match s.collapsed {
-        false => expanded(s),
-        true => rail(s),
+    sidebar_with(s, None, &[])
+}
+
+/// A motion of the sidebar: its `Expand` (open = the card, closed = the rail) and the time.
+pub type Motion = (Expand, Instant);
+
+/// `sidebar` with its motions: `side` turns the card into the rail and back (the width follows
+/// it, the layout beside it moves), `groups` (one per group, in order) open and close the rows
+/// of a group by their height. A motion that is not moving changes nothing.
+pub fn sidebar_with<'a, M: Clone + 'a>(
+    s: Sidebar<'a, M>,
+    side: Option<Motion>,
+    groups: &[Option<Motion>],
+) -> Element<'a, M> {
+    match side.filter(|(e, now)| e.moving(*now)) {
+        Some((e, now)) => {
+            // the card while it is wider than the rail, the rail at its width
+            let card = e.at(now) > 0.003;
+            let inner = match card {
+                true => expanded(s, groups),
+                false => rail(s),
+            };
+            e.width_from(now, RAIL, WIDTH, inner)
+        }
+        None => match s.collapsed {
+            false => expanded(s, groups),
+            true => rail(s),
+        },
     }
 }
 
-fn expanded<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
+fn expanded<'a, M: Clone + 'a>(s: Sidebar<'a, M>, motions: &[Option<Motion>]) -> Element<'a, M> {
     let toggle = toggle(Icon::PanelLeft, s.toggle_label, s.toggle_keys, s.on_toggle);
     let mut list = column![].spacing(0);
     let mut toggle = Some(toggle);
-    for g in s.groups {
-        let head = header(g.label, g.open, g.on_toggle);
+    for (i, g) in s.groups.into_iter().enumerate() {
+        let motion = motions.get(i).copied().flatten();
+        let open = motion.map_or(g.open, |(e, _)| e.is_open());
+        let head = header(g.label, open, g.on_toggle);
         // the first header shares its line with the toggle, at the line's end
         let line: Element<'a, M> = match toggle.take() {
             Some(t) => dir::row([head, t]).align_y(Center).into(),
@@ -146,11 +179,17 @@ fn expanded<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
             .into(),
         };
         list = list.push(line);
-        if g.open {
-            for it in g.items {
-                list = list.push(Space::new().height(ROW_SPACE));
-                list = list.push(row(it));
-            }
+        let full = g.items.len() as f32 * (ROW_H + ROW_SPACE);
+        let mut rows = column![].spacing(0);
+        for it in g.items {
+            rows = rows.push(Space::new().height(ROW_SPACE));
+            rows = rows.push(row(it));
+        }
+        match motion {
+            // (its rows grow and shrink by their height; the groups below follow)
+            Some((e, now)) => list = list.push(e.height(now, full, rows.into())),
+            None if g.open => list = list.push(rows),
+            None => {}
         }
     }
     let mut foot = column![container(divider()).padding([0.0, 2.0])].spacing(0);
@@ -233,6 +272,11 @@ fn header<'a, M: Clone + 'a>(label: &'a str, open: bool, on: M) -> Element<'a, M
 
 /// An expanded row: glyph, label, count.
 fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
+    let lit = lit_of(&it);
+    let it = Item {
+        active: lit >= 0.5,
+        ..it
+    };
     let tint = match (it.active, it.quiet) {
         (true, _) => c().accent,
         _ => c().text_sub,
@@ -255,9 +299,8 @@ fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
     if let Some(count) = it.count {
         parts.push(figure(count));
     }
-    let active = it.active;
     // (the bar's slot leads the row: inset 2 + slot 10 = the icon 12 px in, mirrored in RTL)
-    let lead = container(bar(active))
+    let lead = container(bar_lit(lit))
         .width(ROW_PAD_X - BAR_INSET)
         .align_x(dir::start());
     let b = button(
@@ -280,7 +323,7 @@ fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
         bottom: 0.0,
         left: BAR_INSET,
     }))
-    .style(move |_, status| quiet(active, status));
+    .style(move |_, status| quiet_with(lit, ROW_RADIUS, status));
     with_menu(stop(b, ROW_RADIUS, it.on_press, it.id), it.on_menu, true)
 }
 
@@ -299,9 +342,21 @@ fn with_menu<'a, M: 'a>(
 /// The open row's mark: a 3 x 16 accent pill (nothing while not `on`), at a row's or the rail's
 /// start edge (polish 2026-12-07, the selection is a soft tint and this bar, no heavy fill).
 pub fn bar<'a, M: 'a>(on: bool) -> Element<'a, M> {
+    bar_lit(f32::from(u8::from(on)))
+}
+
+/// `bar` at `lit` (0..=1) of its colour: the mark of a row the open page is leaving or reaching.
+pub fn bar_lit<'a, M: 'a>(lit: f32) -> Element<'a, M> {
     container(Space::new().width(BAR.0).height(BAR.1))
         .style(move |_| container::Style {
-            background: on.then(|| c().accent.into()),
+            background: (lit > 0.003).then(|| {
+                let a = c().accent;
+                iced::Color {
+                    a: a.a * lit.clamp(0.0, 1.0),
+                    ..a
+                }
+                .into()
+            }),
             border: Border::default().rounded(radius::FULL),
             ..container::Style::default()
         })
@@ -311,11 +366,11 @@ pub fn bar<'a, M: 'a>(on: bool) -> Element<'a, M> {
 /// A rail item: its glyph centred on a 44 x 40 tile, the active bar at the card's start edge,
 /// its name as a tooltip.
 fn railed<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
-    let active = it.active;
+    let lit = lit_of(&it);
     let tile = rail_icon(it, RAIL_ITEM.0, RAIL_ITEM.1, RAIL_RADIUS);
     // (64 = bar slot 10 + tile 44 + 10; the bar hugs the card's start edge)
     dir::row([
-        container(bar(active)).width(10.0).into(),
+        container(bar_lit(lit)).width(10.0).into(),
         tile,
         Space::new().width(10.0).into(),
     ])
@@ -325,8 +380,8 @@ fn railed<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
 
 /// A glyph-only button (`w` x `h`, `corner`) with its label as the tooltip.
 fn rail_icon<'a, M: Clone + 'a>(it: Item<'a, M>, w: f32, h: f32, corner: f32) -> Element<'a, M> {
-    let active = it.active;
-    let tint = match active {
+    let lit = lit_of(&it);
+    let tint = match lit >= 0.5 {
         true => c().accent,
         false => c().text_sub,
     };
@@ -334,7 +389,7 @@ fn rail_icon<'a, M: Clone + 'a>(it: Item<'a, M>, w: f32, h: f32, corner: f32) ->
         .width(w)
         .height(h)
         .padding(0)
-        .style(move |_, status| quiet_with(active, corner, status));
+        .style(move |_, status| quiet_with(lit, corner, status));
     let label = it.label;
     hint(
         with_menu(stop(b, corner, it.on_press, it.id), it.on_menu, false),
@@ -447,15 +502,27 @@ fn stop<'a, M: Clone + 'a>(
 }
 
 fn quiet(active: bool, status: button::Status) -> button::Style {
-    quiet_with(active, ROW_RADIUS, status)
+    quiet_with(f32::from(u8::from(active)), ROW_RADIUS, status)
 }
 
-/// Rest: clear; under the cursor: `hover`; active: the soft `themes::selected` tint.
-fn quiet_with(active: bool, corner: f32, status: button::Status) -> button::Style {
+/// How lit an item's mark is: what an animation says, else by `active`.
+fn lit_of<M>(it: &Item<'_, M>) -> f32 {
+    it.lit.unwrap_or(f32::from(u8::from(it.active)))
+}
+
+/// Rest: clear; under the cursor: `hover`; open: the soft `themes::selected` tint, at `lit`.
+fn quiet_with(lit: f32, corner: f32, status: button::Status) -> button::Style {
     let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let tint = themes::selected();
     button::Style {
-        background: match (active, hot) {
-            (true, _) => Some(themes::selected().into()),
+        background: match (lit > 0.003, hot) {
+            (true, _) => Some(
+                iced::Color {
+                    a: tint.a * lit.clamp(0.0, 1.0),
+                    ..tint
+                }
+                .into(),
+            ),
             (false, true) => Some(c().hover.into()),
             _ => None,
         },
@@ -466,6 +533,8 @@ fn quiet_with(active: bool, corner: f32, status: button::Status) -> button::Styl
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use crate::testing::shot;
     use iced::Size;
@@ -483,6 +552,7 @@ mod tests {
             label,
             count: Some("3"),
             active,
+            lit: None,
             quiet: false,
             on_press: Msg::Go(label),
             on_menu: None,
@@ -516,6 +586,112 @@ mod tests {
             toggle_keys: "Ctrl+B",
             on_toggle: Msg::Toggle,
         }
+    }
+
+    /// Where a text is, in a view laid out in 400 x 600.
+    fn at(view: Element<'_, Msg>, word: &str) -> iced::Rectangle {
+        let texts = shot::texts_at(view, Size::new(400.0, 600.0));
+        texts.iter().find(|(_, t)| t == word).expect(word).0
+    }
+
+    fn gpu() {
+        crate::fade::set_cpu(false);
+        crate::motion::set_reduced(false);
+    }
+
+    /// AC-ML-3 (EXPAND): the sidebar's width is animated for real: what is beside it moves with
+    /// it, between the rail's and the card's, and at rest it is the card.
+    #[test]
+    fn ac_ml_3_the_sidebar_width_animates_and_the_layout_follows() {
+        use iced::widget::{row, text};
+        gpu();
+        let t0 = Instant::now();
+        let mut e = Expand::new(false, t0);
+        e.set(true, t0);
+        let beside = |now: Instant| -> f32 {
+            gpu();
+            let v = row![
+                sidebar_with(data(false, true), Some((e, now)), &[]),
+                text("MARK")
+            ];
+            at(v.into(), "MARK").x
+        };
+        let mid = beside(t0 + Duration::from_millis(60));
+        assert!(mid > RAIL && mid < WIDTH, "{mid}");
+        assert!((beside(t0 + Duration::from_secs(1)) - WIDTH).abs() < 1.0);
+        // closing: back to the rail
+        let t1 = t0 + Duration::from_secs(2);
+        e.set(false, t1);
+        let mid = {
+            gpu();
+            let v = row![
+                sidebar_with(
+                    data(true, true),
+                    Some((e, t1 + Duration::from_millis(40))),
+                    &[]
+                ),
+                text("MARK")
+            ];
+            at(v.into(), "MARK").x
+        };
+        assert!(mid > RAIL && mid < WIDTH, "closing: {mid}");
+    }
+
+    /// AC-ML-3 (EXPAND): a group's rows open by height: what is under the group (the next header) moves
+    /// with them, between its closed and its open places.
+    #[test]
+    fn ac_ml_3_a_group_opens_by_height_and_the_footer_follows() {
+        gpu();
+        let t0 = Instant::now();
+        let mut e = Expand::new(false, t0);
+        e.set(true, t0);
+        let trash = |now: Instant| {
+            gpu();
+            let groups = [Some((e, now)), None];
+            at(sidebar_with(data(false, true), None, &groups), "ORGANISE").y
+        };
+        let (closed, open) = (
+            trash(t0), // (just begun: closed)
+            trash(t0 + Duration::from_secs(1)),
+        );
+        let mid = trash(t0 + Duration::from_millis(70));
+        assert!(open > closed + 20.0, "{closed} {open}");
+        assert!(
+            mid > closed + 2.0 && mid < open + 1.0,
+            "{closed} {mid} {open}"
+        );
+    }
+
+    /// AC-ML-3 (GLIDE): a row's mark is as lit as it is told (the tint and the bar fade in and out
+    /// as the open page changes): a half-lit row is between the unlit and the lit one.
+    #[test]
+    fn ac_ml_3_a_rows_mark_is_as_lit_as_it_is_told() {
+        use crate::themes::{self, SAPPHIRE};
+        themes::set(&SAPPHIRE);
+        let at = |lit: f32| -> [u8; 3] {
+            let mut d = data(false, true);
+            d.groups[0].items[1].lit = Some(lit);
+            let px = shot::render(sidebar(d), WIDTH as u32, 300);
+            // the second row's middle, between its label and its count
+            let (x, y) = (
+                WIDTH as usize / 2,
+                (PAD + 34.0 + 2.0 * ROW_SPACE + ROW_H * 1.5) as usize,
+            );
+            let i = (y * WIDTH as usize + x) * 4;
+            [px[i], px[i + 1], px[i + 2]]
+        };
+        let (off, half, on) = (at(0.0), at(0.5), at(1.0));
+        let d = |a: [u8; 3], b: [u8; 3]| {
+            a.iter()
+                .zip(b)
+                .map(|(a, b)| (*a as i32 - b as i32).abs())
+                .sum::<i32>()
+        };
+        assert!(d(off, on) > 6, "{off:?} {on:?}");
+        assert!(
+            d(off, half) > 2 && d(half, on) > 2,
+            "{off:?} {half:?} {on:?}"
+        );
     }
 
     #[test]

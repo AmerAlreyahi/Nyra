@@ -35,7 +35,10 @@ fn shell<'a, Message: 'a>(
             let (fill, edge) = fill_edge(c());
             container::Style {
                 background: Some(fill.into()),
-                border: Border::default().rounded(radius::CARD).width(1).color(edge),
+                border: Border::default()
+                    .rounded(radius::CARD)
+                    .width(if edge.a > 0.0 { 1.0 } else { 0.0 })
+                    .color(edge),
                 ..container::Style::default()
             }
         })
@@ -58,8 +61,9 @@ fn pick<'a, Message: Clone + 'a>(
                 let t = c();
                 let (fill, edge) = match (selected, status) {
                     (true, _) => (t.card_selected, t.card_ring.unwrap_or(t.elevated_border)),
-                    (false, Status::Hovered | Status::Pressed) => (t.hover, t.rim),
-                    (false, _) => (t.card_idle, t.divider),
+                    // (AC-UXF-10: no outline; only the selected card shows its ring)
+                    (false, Status::Hovered | Status::Pressed) => (t.hover, Color::TRANSPARENT),
+                    (false, _) => (t.card_idle, Color::TRANSPARENT),
                 };
                 button::Style {
                     background: Some(fill.into()),

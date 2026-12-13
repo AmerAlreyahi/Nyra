@@ -103,6 +103,8 @@ pub enum Action {
     Rescan,
     CollapseSidebar,
     Info,
+    /// The Viewer's zen: the controls away until the key or a click brings them back.
+    HideControls,
     RemoveFromQueue,
     RemoveFolder,
 }
@@ -185,6 +187,7 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
             PlaybackView,
         ),
         Action::Info => v(s.m_info, Some("I"), Icon::Info, Group::Info),
+        Action::HideControls => v(s.m_hide_controls, Some("H"), Icon::EyeOff, PlaybackView),
         Action::RemoveFromQueue => v(s.m_remove_queue, Some("Del"), Icon::Close, Destructive),
         Action::RemoveFolder => v(s.m_remove_folder, None, Icon::FolderMinus, Destructive),
     }
@@ -250,6 +253,7 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
                 Row::when(ActualSize, !actual),
                 Row::when(Fit, vw.view.mode != crate::viewer::zoom::Mode::Fit),
                 Row::check(FullScreen, vw.fullscreen),
+                Row::check(HideControls, vw.zen),
                 // (dimmed until a picture is decoded)
                 Row::when(CopyImage, crate::viewer::picture(vw).is_some()),
                 Row::on(ShowInFolder),
@@ -490,7 +494,7 @@ pub struct SubMenu {
 }
 
 /// The type-to-select prefix resets after this long (checked on the next key: no timer).
-pub const TYPED_FOR: Duration = Duration::from_millis(600);
+pub const TYPED_FOR: Duration = lucidra_kit::motion::TYPED_FOR;
 
 /// The open menu.
 #[derive(Debug, Clone, PartialEq)]
@@ -733,7 +737,7 @@ mod tests {
     use crate::app::Message;
     use lucidra_core::settings::Settings;
 
-    const ALL: [Action; 27] = [
+    const ALL: [Action; 28] = [
         Action::Open,
         Action::Play,
         Action::Pause,
@@ -759,6 +763,7 @@ mod tests {
         Action::Rescan,
         Action::CollapseSidebar,
         Action::Info,
+        Action::HideControls,
         Action::RemoveFromQueue,
         Action::RemoveFolder,
     ];

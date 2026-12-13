@@ -7,38 +7,77 @@
 //! Lucidra draws it (logo, name, back / forward, the search field centred, the window buttons),
 //! drags the window from its free space and resizes it from invisible edges.
 pub mod context;
-mod current;
+pub mod current;
 mod found;
 pub mod library;
 mod music;
 mod photo;
 mod player;
-mod settings;
+pub mod settings;
 mod shortcuts;
-mod song;
+pub mod song;
 pub(crate) mod surface;
 pub mod video;
 mod videos;
 pub mod viewer;
 
 use iced::widget::{Space, column, container, image, mouse_area, stack};
-use iced::{Border, Center, Element, Fill, Padding};
+use iced::{Border, Center, Element, Fill, Padding, Point};
 use lucidra_kit::empty_state::{self, EmptyState};
+use lucidra_kit::fade::Shift;
 use lucidra_kit::icon::Icon;
 use lucidra_kit::icon_button;
 use lucidra_kit::sidebar::{self, Group as SideGroup, Item, Sidebar, Storage as Meter};
 use lucidra_kit::text;
 use lucidra_kit::themes::{self, c};
 use lucidra_kit::tokens::{Role, settings::CARD_RADIUS, settings::GUTTER, settings::HEADER};
-use lucidra_kit::tooltip::{Why, hint};
-use lucidra_kit::{dir, field, floating_card, focus, header, logo, modal};
+use lucidra_kit::tooltip::Why;
+use lucidra_kit::{dir, floating_card, focus, header, logo, modal};
 
-use crate::app::{Group, Message, Modal, SEARCH_ID, State};
+use crate::app::{Group, Message, Modal, State};
 use crate::i18n::{self, Strings};
 use crate::route::{Route, Soon};
 
 /// The search field at its widest: 480 (polish 2026-12-07, proposal §3.3; was 560).
 pub const SEARCH_W: f32 = 480.0;
+
+/// A viewer or player coming up grows in from 0.94, fully opaque from the first frame (`HERO`,
+/// AC-ML-5; PLAN §2 "show something immediately": a fade from 0 drew an empty window first);
+/// at rest it is `build()` as it is.
+fn hero_look(state: &State) -> (f32, Shift) {
+    let centre = Point::new(
+        state.window_size.width / 2.0,
+        state.window_size.height / 2.0,
+    );
+    (
+        1.0,
+        state
+            .fades
+            .hero
+            .shift(lucidra_kit::motion::HERO_ENTER, centre),
+    )
+}
+
+fn hero<'a>(
+    state: &'a State,
+    build: impl FnOnce() -> Element<'a, Message>,
+) -> Element<'a, Message> {
+    let (alpha, shift) = hero_look(state);
+    crate::fades::layer(alpha, shift, build).unwrap_or_else(|| Space::new().into())
+}
+
+/// The song stage leaving (`HERO` exit): a copy of it, fading, over the library; it takes no
+/// press. An empty space at rest.
+fn stage_out<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let f = &state.fades.stage_out;
+    match f.visible() {
+        true => lucidra_kit::context_menu::inert(crate::fades::faded(
+            crate::fades::Fades::alpha(f, false),
+            || song::view_as(state, s, state.stage_fold.as_ref()),
+        )),
+        false => Space::new().into(),
+    }
+}
 
 /// The whole window.
 pub fn view(state: &State) -> Element<'_, Message> {
@@ -47,72 +86,175 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let s = i18n::s();
     // an open image covers the library (the Viewer is its own full-window page)
     let base = match (state.video.covers(), state.viewer.shown) {
-        (true, _) => video::view(state, s),
-        (false, true) => viewer::view(state, s),
+        (true, _) => hero(state, || video::view(state, s)),
+        (false, true) => hero(state, || viewer::view(state, s)),
         // the song's expanded view takes the whole window like the Viewer (AC-FP-7)
-        (false, false) if state.song_expanded() => song::view(state, s),
-        (false, false) => pane(
-            column![top_bar(state, s), body(state, s)]
-                .width(Fill)
-                .height(Fill),
-        ),
+        (false, false) if state.song_expanded() => hero(state, || song::view(state, s)),
+        // (the library, and over it the song stage folding into the pill as a drawn copy: the
+        // slot is always there, empty at rest, so the library's widgets keep their state)
+        (false, false) => stack![
+            pane(
+                column![top_bar(state, s), body(state, s)]
+                    .width(Fill)
+                    .height(Fill),
+            ),
+            stage_out(state, s)
+        ]
+        .width(Fill)
+        .height(Fill)
+        .into(),
     };
     // a dialog traps the keyboard focus: only its own content is a focus scope then; the window
-    // buttons stay over its dim
-    let window = match state.modal {
-        Modal::None => focus::scope(base),
+    // buttons stay over its dim. It fades in with its dim (180 ms, growing 0.98 -> 1) and out
+    // (130 ms, a drawn copy while `state.modal` is already `None`); the focus moves at once.
+    let centre = Point::new(
+        state.window_size.width / 2.0,
+        state.window_size.height / 2.0,
+    );
+    let (modal_now, alpha, shift) =
+        state
+            .fades
+            .dialog_look(state.modal, centre)
+            .unwrap_or((Modal::None, 1.0, Shift::NONE));
+    // (closed already, only fading out: it takes no click, key or focus)
+    let open = crate::fades::base_of(state.modal);
+    let ghost = open == Modal::None && modal_now != Modal::None;
+    let base = match (modal_now, open) {
+        // (leaving: the page under it is live again)
+        (Modal::None, _) | (_, Modal::None) => focus::scope(base),
+        _ => base,
+    };
+    // the Remove confirm asked from Settings, over it, with a fade of its own (Settings stays);
+    // when the whole stack closes it fades with Settings, as a closed copy
+    let with_confirm = |under| confirm_over(state, s, centre, under);
+    let window = match modal_now {
+        Modal::None => base,
         Modal::Settings(page) => stack![
-            over_dimmed(
+            with_confirm(modal::layered(
                 base,
-                focus::scope(settings::view(state, page, s)),
+                || focus::scope(settings::view(state, page, s)),
                 Message::CloseModal,
-            ),
+                alpha,
+                shift,
+                ghost,
+            )),
             caption_layer(state, s)
         ]
         .into(),
-        Modal::Shortcuts if state.video.covers() => {
-            stack![video::shortcuts(base, s), caption_layer(state, s)].into()
-        }
+        Modal::Shortcuts if state.video.covers() => stack![
+            video::shortcuts(base, s, (alpha, shift), ghost),
+            caption_layer(state, s)
+        ]
+        .into(),
         Modal::Shortcuts => stack![
-            modal::over_sized(
+            modal::over_fading(
                 base,
-                focus::scope(shortcuts::view(state, s)),
+                || focus::scope(shortcuts::view(state, s)),
                 Message::CloseModal,
+                alpha,
+                shift,
+                ghost,
             ),
             caption_layer(state, s)
         ]
         .into(),
-        Modal::RemoveFolder(id, back) => stack![
-            modal::over(
-                // (asked from Settings › Library: the dialog stays under the confirm)
-                match back {
-                    Some(page) => over_dimmed(
-                        base,
-                        focus::scope(settings::view(state, page, s)),
-                        Message::CloseModal,
-                    ),
-                    None => base,
-                },
-                remove_folder(state, id, s),
-                REMOVE_W,
+        // (a confirm asked from the tree; from Settings it is `with_confirm`'s)
+        Modal::RemoveFolder(id, _) => stack![
+            modal::over_fading(
+                base,
+                || modal::card(remove_folder(state, id, s), REMOVE_W),
                 Message::CloseModal,
+                alpha,
+                shift,
+                ghost,
             ),
             caption_layer(state, s)
         ]
         .into(),
     };
+    // The layers over the window are always there, empty and inert at rest: a layer that came and
+    // went would change the root of the widget tree and reset every widget's state (a scrolled
+    // Settings, the focus) on each theme change and file drag.
     // the open right-click menu over the app's own surfaces (over media it is drawn inside the
     // media view, on the chrome's glass)
-    let window = match context::layer(state, lucidra_kit::context_menu::Face::Flat, s) {
-        Some(menu) => stack![window, menu].into(),
-        None => window,
-    };
+    let menu = context::layer(state, lucidra_kit::context_menu::Face::Flat, s);
     // a menu's launch that failed, in words, until dismissed (no timer)
-    let window = match context::failure(state, s) {
-        Some(line) => stack![window, line].into(),
-        None => window,
-    };
+    let failure = context::failure(state, s);
+    // the drop target while files are held over the window (it takes no press of its own)
+    let target = state.drop_over.view(state.now, None, |_| drop_target());
+    // a new theme, language or size: the old background over the window, fading away
+    let veil = state.veil.alpha(state.now);
+    let veil = (veil > 0.003).then(|| veil_over(state.veil_colour, veil));
+    let none = || Space::new().into();
+    let copied = context::copied(state, s);
+    let window: Element<'_, Message> = stack![
+        window,
+        menu.unwrap_or_else(none),
+        failure.unwrap_or_else(none),
+        copied.unwrap_or_else(none),
+        target.unwrap_or_else(none),
+        veil.unwrap_or_else(none),
+    ]
+    .into();
     frame(state, lucidra_kit::context_menu::root(window))
+}
+
+/// The old background colour at `alpha` over the whole window (it takes no press).
+fn veil_over<'a>(colour: iced::Color, alpha: f32) -> Element<'a, Message> {
+    let colour = iced::Color {
+        a: colour.a * alpha.clamp(0.0, 1.0),
+        ..colour
+    };
+    lucidra_kit::context_menu::inert(
+        container(Space::new().width(Fill).height(Fill))
+            .width(Fill)
+            .height(Fill)
+            .style(move |_| container::Style {
+                background: Some(colour.into()),
+                ..container::Style::default()
+            })
+            .into(),
+    )
+}
+
+/// The window's drop target: a soft accent tint under a 2 px accent ring, the window's corners.
+// ponytail: the board draws no drop target; this is the minimum (no words, so no new strings);
+// give it the board's look when the owner picks one.
+fn drop_target<'a>() -> Element<'a, Message> {
+    lucidra_kit::context_menu::inert(
+        container(Space::new().width(Fill).height(Fill))
+            .width(Fill)
+            .height(Fill)
+            .style(|_| container::Style {
+                background: Some(c().accent_soft.into()),
+                border: Border::default()
+                    .rounded(WINDOW_RADIUS)
+                    .width(2.0)
+                    .color(c().accent),
+                ..container::Style::default()
+            })
+            .into(),
+    )
+}
+
+/// `under` with the Remove confirm over it, when one is asked from Settings (or fading out).
+fn confirm_over<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    centre: Point,
+    under: Element<'a, Message>,
+) -> Element<'a, Message> {
+    match state.fades.confirm_look(state.modal, centre) {
+        Some((Modal::RemoveFolder(id, _), a, shift, inert)) => modal::over_fading(
+            under,
+            || modal::card(remove_folder(state, id, s), REMOVE_W),
+            Message::CloseModal,
+            a,
+            shift,
+            inert,
+        ),
+        _ => under,
+    }
 }
 
 /// The confirm's width.
@@ -162,7 +304,7 @@ const BAR_SIDE: f32 = 208.0;
 /// The sides while the indexing line shows (it needs ~280 px before the window buttons).
 const BAR_SIDE_INDEXING: f32 = 400.0;
 /// Windows 11 rounds a window's corners by 8 px: the rim follows them.
-const WINDOW_RADIUS: f32 = 8.0;
+pub const WINDOW_RADIUS: f32 = 8.0;
 
 /// The window's 1 px rim (not while maximised) and the resize edges over everything (macOS:
 /// the OS resizes and draws the edge).
@@ -173,19 +315,19 @@ fn frame<'a>(state: &'a State, window: Element<'a, Message>) -> Element<'a, Mess
     // (fullscreen: no rim, no resize edges, as maximised)
     let maximised =
         state.settings.window.maximized || state.viewer.fullscreen || state.video.fullscreen;
+    // (the rim and the corners glide to nothing and back: maximise, restore, full screen)
+    let [rim, round] = state.rim.all(state.now);
+    let rim = rim.max(0.0);
     let rimmed = container(window)
         .width(Fill)
         .height(Fill)
-        .padding(if maximised { 0.0 } else { RIM })
+        .padding(rim)
         .style(move |_| container::Style {
             background: Some(themes::window().into()),
-            border: match maximised {
-                true => Border::default(),
-                false => Border::default()
-                    .rounded(WINDOW_RADIUS)
-                    .width(1)
-                    .color(c().rim),
-            },
+            border: Border::default()
+                .rounded(round.max(0.0))
+                .width(rim.min(1.0))
+                .color(c().rim),
             ..container::Style::default()
         });
     header::with_edges(
@@ -235,25 +377,6 @@ fn drag_space<'a>(bar: impl Into<Element<'a, Message>>) -> Element<'a, Message> 
         .into()
 }
 
-/// `base` dimmed behind the Settings frame, the frame over it; a press on the dim closes, as
-/// `modal::over_sized`. The dim is the kit's one rule for every dialog and theme (`scrim`).
-fn over_dimmed<'a>(
-    base: Element<'a, Message>,
-    dialog: Element<'a, Message>,
-    close: Message,
-) -> Element<'a, Message> {
-    use iced::widget::{mouse_area, stack};
-    let scrim = scrim();
-    let dim = mouse_area(
-        container(Space::new())
-            .width(Fill)
-            .height(Fill)
-            .style(move |_| container::Style::default().background(scrim)),
-    )
-    .on_press(close); // mouse only: Esc is the host's
-    stack![base, dim, dialog].into()
-}
-
 /// The dim behind a dialog: black 55 % in every theme, the same token as the kit's dialogs
 /// (`fixed::MODAL_DIM`; polish 2026-12-07, it was the pane's colour at 93-94 %: light themes hid
 /// the app, dark ones showed it).
@@ -292,19 +415,6 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         forward_keys,
         state.history.can_forward().then_some(Message::Forward),
     );
-    let search = field::search_pill(s.search_placeholder, &state.search)
-        .id(SEARCH_ID)
-        .on_input(Message::Search)
-        .width(Fill);
-    // (flow 7 §3.13: the edit menu)
-    let search = lucidra_kit::context_menu::text_area(search, |at, sel, key| {
-        Message::Ctx(crate::context::Msg::Open(
-            crate::context::Place::Text(crate::context::Field::Search, sel),
-            at,
-            key,
-        ))
-    });
-    let search = hint(search, s.search_label, Why::Keys("Ctrl+K"), tooltip_below());
     let mark = image(logo::logo(LOGO)).width(LOGO).height(LOGO);
     let name = text::text(Role::CARD_HEADING, lucidra_core::APP_NAME);
     let start = dir::row([
@@ -344,10 +454,10 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     drag_space(
         dir::row([
             container(start).width(side).align_x(dir::start()).into(),
-            container(container(search).max_width(SEARCH_W))
-                .center_x(Fill)
-                .padding([0.0, 16.0])
-                .into(),
+            // ponytail: the search pill is hidden until the library can search (AC-UXF-7: a box
+            // that takes text and finds nothing); bring it back (field::search_pill, SEARCH_ID,
+            // Message::Search, s.search_placeholder, s.search_label) with the search itself.
+            Space::new().width(Fill).into(),
             container(end).width(side).align_x(dir::end()).into(),
         ])
         .height(HEADER)
@@ -362,6 +472,9 @@ const LOGO: u32 = 22;
 pub const BAR_PAD: f32 = 8.0;
 /// The window's rim while it is not maximised.
 pub const RIM: f32 = 1.0;
+/// The rim the window frame really draws (none where the OS draws the frame: macOS), so widths the
+/// app computes ahead of layout equal the laid-out ones.
+pub const FRAME_RIM: f32 = if NATIVE_BUTTONS { 0.0 } else { RIM };
 
 fn tooltip_below() -> iced::widget::tooltip::Position {
     iced::widget::tooltip::Position::Bottom
@@ -404,6 +517,7 @@ fn item(route: Route, now: Route, s: &'static Strings) -> Item<'static, Message>
         label: route.title(s),
         count: None,
         active: route == now,
+        lit: None,
         quiet: route == Route::NewSmartAlbum,
         on_press: Message::Go(route),
         id: Some(route.focus_id()),
@@ -422,6 +536,11 @@ fn item(route: Route, now: Route, s: &'static Strings) -> Item<'static, Message>
 fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     use Route::*;
     let now = state.route();
+    // (the open page's mark is handed from row to row: each row's `lit` follows its glide)
+    let item = |r: Route, now: Route, s: &'static Strings| Item {
+        lit: Some(state.lit(r)),
+        ..item(r, now, s)
+    };
     let group = |g: Group, label: &'static str, routes: &[Route]| SideGroup {
         label,
         open: state.group_open(g),
@@ -433,6 +552,12 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let smart = SideGroup {
         rail: Some(Item {
             active: smart_now,
+            lit: Some(
+                [SmartAlbums, Ultrawide, FourK, NewSmartAlbum]
+                    .into_iter()
+                    .map(|r| state.lit(r))
+                    .fold(0.0, f32::max),
+            ),
             ..item(SmartAlbums, now, s)
         }),
         ..group(Group::Smart, s.g_smart, &[Ultrawide, FourK, NewSmartAlbum])
@@ -462,62 +587,79 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             .collect(),
         ..g
     };
-    sidebar::sidebar(Sidebar {
-        groups: vec![
-            counted_group(
-                group(
-                    Group::Library,
-                    s.g_library,
+    let groups = Group::ALL.map(|g| Some((state.group_x[g.index()], state.now)));
+    sidebar::sidebar_with(
+        Sidebar {
+            groups: vec![
+                counted_group(
+                    group(
+                        Group::Library,
+                        s.g_library,
+                        &[Timeline, Folders, Albums, Favorites],
+                    ),
                     &[Timeline, Folders, Albums, Favorites],
                 ),
-                &[Timeline, Folders, Albums, Favorites],
-            ),
-            smart,
-            counted_group(
-                group(Group::Media, s.g_media, &[Music, Videos]),
-                &[Music, Videos],
-            ),
-            group(
-                Group::Organise,
-                s.g_organise,
-                &[Duplicates, Wallpapers, Storage],
-            ),
-        ],
-        // (sizes come from the library's cached stats; none yet)
-        storage: Some(Meter {
-            label: s.storage_meter,
-            value: s.storage_unknown,
-            share: 0.0,
-        }),
-        trash: item(Trash, now, s),
-        settings: Item {
-            icon: Icon::Settings,
-            label: s.settings,
-            count: None,
-            active: matches!(state.modal, Modal::Settings(_)),
-            quiet: false,
-            on_press: Message::OpenSettings,
-            id: Some("nav-settings"),
-            // (flow 7 §3.11: Settings has no menu)
-            on_menu: None,
+                smart,
+                counted_group(
+                    group(Group::Media, s.g_media, &[Music, Videos]),
+                    &[Music, Videos],
+                ),
+                group(
+                    Group::Organise,
+                    s.g_organise,
+                    &[Duplicates, Wallpapers, Storage],
+                ),
+            ],
+            // (sizes come from the library's cached stats; none yet)
+            storage: Some(Meter {
+                label: s.storage_meter,
+                value: s.storage_unknown,
+                share: 0.0,
+            }),
+            trash: item(Trash, now, s),
+            settings: Item {
+                icon: Icon::Settings,
+                label: s.settings,
+                count: None,
+                active: matches!(state.modal, Modal::Settings(_)),
+                lit: None,
+                quiet: false,
+                on_press: Message::OpenSettings,
+                id: Some("nav-settings"),
+                // (flow 7 §3.11: Settings has no menu)
+                on_menu: None,
+            },
+            collapsed,
+            toggle_label: match collapsed {
+                false => s.collapse_sidebar,
+                true => s.expand_sidebar,
+            },
+            toggle_keys: "Ctrl+B",
+            on_toggle: Message::ToggleSidebar,
         },
-        collapsed,
-        toggle_label: match collapsed {
-            false => s.collapse_sidebar,
-            true => s.expand_sidebar,
-        },
-        toggle_keys: "Ctrl+B",
-        on_toggle: Message::ToggleSidebar,
-    })
+        Some((state.side, state.now)),
+        &groups,
+    )
 }
 
 /// The content card: the page's title and, until its feature lands, an honest placeholder.
 fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    let route = state.route();
+    // the page switch (`PAGE`): the page on screen and, for 280 ms, the one leaving it, which
+    // keeps its widget state (a scrolled grid slides out where it was scrolled)
+    let pages = state.pages.view(state.now, |route| page(state, s, *route));
+    // (the floating player stays where it is while the pages slide under it)
+    // (the layer is always there, an empty space when nothing floats: a floating player that
+    // came and went would change the pages' place in the tree and reset their scroll)
+    let layer = current::layer(state, s).unwrap_or_else(|| Space::new().into());
+    stack![pages, layer].width(Fill).height(Fill).into()
+}
+
+/// The page of `route` in its card.
+fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, Message> {
     // the Music page is Recently played until the music library arrives (owner 2026-12-12);
     // the floating player shows over it as over every page (what plays is always on screen)
     if route == Route::Music {
-        return card(state, s, music::page(state, s));
+        return card(state, route, music::page(state, s));
     }
     if route == Route::Videos {
         let page = videos::page(state, s);
@@ -525,7 +667,7 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Some(line) => column![page, line].into(),
             None => page,
         };
-        return card(state, s, page);
+        return card(state, route, page);
     }
     if matches!(route, Route::Timeline | Route::Folders) {
         let body = match route {
@@ -536,7 +678,7 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Some(line) => column![body, line].into(),
             None => body,
         };
-        return card(state, s, column![body]);
+        return card(state, route, column![body]);
     }
     // (honest copy for a page not built yet: what it will do, never "app shell" talk)
     let (headline, body) = match route.soon() {
@@ -560,20 +702,20 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         secondary: None,
         keys: &[],
     }));
-    card(state, s, column![title, empty])
+    card(state, route, column![title, empty])
 }
 
-/// The content card, and over it the floating player's layer while something is current
-/// (AC-FP-2: it replaces the docked bar).
+/// The content card of a page (the floating player's layer is over all pages, in `content`:
+/// AC-FP-2, it replaces the docked bar).
 fn card<'a>(
     state: &'a State,
-    s: &'static Strings,
+    route: Route,
     page: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     // (a page that does not scroll — an empty state, a placeholder — keeps the floating player's
     // room below it, so it never covers the page's words; grids pad their own scroll content)
     let lib = &state.library;
-    let scrolls = match state.route() {
+    let scrolls = match route {
         Route::Timeline | Route::Folders => {
             lib.catalog.as_ref().is_some_and(|c| !c.roots.is_empty())
         }
@@ -589,11 +731,7 @@ fn card<'a>(
         false => state.clearance(),
     };
     let page = column![page.into(), Space::new().height(room)];
-    let card = framed(page);
-    match current::layer(state, s) {
-        Some(layer) => stack![card, layer].width(Fill).height(Fill).into(),
-        None => card,
-    }
+    framed(page)
 }
 
 /// The content card: `widget`, as the sidebar card (polish 2026-12-07: it was the window's own
@@ -604,4 +742,40 @@ fn framed<'a>(page: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
         .height(Fill)
         .style(|_| floating_card::card_style(CARD_RADIUS))
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use lucidra_core::settings::Settings;
+
+    use super::*;
+
+    /// AC-ML-5 HERO (review): the first frame after a viewer, player or stage opens already draws
+    /// it (fully opaque, a little smaller), never an empty window.
+    #[test]
+    fn ac_ml_5_the_first_frame_after_opening_draws_the_page() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let t0 = Instant::now();
+        let mut s = State::new(Settings::default());
+        s.fades.hero = lucidra_kit::fade::Fader::new(lucidra_kit::motion::HERO, false, t0);
+        let _ = s.fades.hero.set(true, t0);
+        let (alpha, shift) = hero_look(&s);
+        assert!(s.fades.hero.moving(), "it is growing");
+        assert_eq!(alpha, 1.0, "drawn at once");
+        assert!(
+            shift.scale < 1.0 && shift.scale > 0.0,
+            "a little smaller: {}",
+            shift.scale
+        );
+        assert!(
+            crate::fades::layer(alpha, shift, || -> Element<'_, Message> {
+                Space::new().into()
+            })
+            .is_some(),
+            "a layer, not an empty slot"
+        );
+    }
 }

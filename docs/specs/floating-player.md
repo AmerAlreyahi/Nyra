@@ -126,7 +126,7 @@ empty states) keep the widget's room below them.
 | AC-FP-8 | goldens `shell-fp-song-panel-*`, `player-fp-film-panel-*`; `current::tests::ac_fp_8_the_song_chrome_hides_like_the_viewers` |
 | AC-FP-9 | `tests/shell.rs` `ac_fp_9_song_view_keys_and_esc_order`; `video::tests::ac_video_11_*`, `breaker1_*`, `review_esc_and_enter_*`; `app::tests::the_shell_keys_map_to_their_messages` |
 | AC-FP-10 | `float_player::tests::ac_fp_10_the_end_corner_mirrors_in_rtl`; every golden in Daylight + Sapphire × LTR + RTL |
-| AC-FP-11 | `app::tests::ac_fp_11_an_idle_pill_needs_no_timer`, `current::tests::ac_fp_11_the_entrance_moves_four_px_and_stops`; `tests/float_player_perf.rs` (numbers in `docs/perf.md`) |
+| AC-FP-11 | `app::tests::ac_fp_11_an_idle_pill_needs_no_timer`, `current::tests::ac_fp_11_the_entrance_springs_twelve_px_and_stops`; `tests/float_player_perf.rs` (numbers in `docs/perf.md`) |
 
 Review fixes (`docs/reviews/2026-12-07-floating-player.md`): every finding has a test named
 `review_*` after it (map in the review).

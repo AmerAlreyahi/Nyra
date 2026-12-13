@@ -3,8 +3,9 @@
 //! the pointer, flipped at the edges, its submenu beside its row. Over media (the Viewer, the
 //! Player) it is drawn inside the media view (on the chrome's glass, which needs the picture
 //! under it); elsewhere at the window's top (the flat card).
-use iced::{Element, Point, Rectangle, Size};
+use iced::{Element, Point, Rectangle, Size, Vector};
 use lucidra_kit::context_menu::{self as kit, Face};
+use lucidra_kit::fade::Shift;
 use lucidra_kit::option_list;
 use lucidra_kit::scale::len;
 use lucidra_kit::tokens::widget_e;
@@ -87,6 +88,8 @@ fn cards<'a>(
     let max_h = room.height - 2.0 * kit::MARGIN;
     let at = placed(menu, state, s);
     let breaks = menu.breaks();
+    // (the submenu fades by its own opacity, 120 ms in and 80 ms out, on top of the menu's)
+    let look = state.fades.sub_look(menu.sub);
     let mut items: Vec<Element<'a, Message>> = Vec::new();
     // the parent row's top (window y), for the submenu
     let mut y = at.y + len(widget_e::MENU_PAD);
@@ -97,7 +100,7 @@ fn cards<'a>(
             y += len(widget_e::MENU_SEP_H);
         }
         let v = vocab(r.action, s);
-        let open_sub = menu.sub.is_some_and(|sub| sub.parent == i);
+        let open_sub = look.is_some_and(|(sub, _)| sub.parent == i);
         if open_sub {
             sub_y = Some(y);
         }
@@ -118,7 +121,7 @@ fn cards<'a>(
         kit::card(face, at.width, (height, max_h), items),
         at.position(),
     )];
-    if let (Some(sub), Some(row_y)) = (menu.sub, sub_y) {
+    if let (Some((sub, alpha)), Some(row_y)) = (look, sub_y) {
         let rows = sub_rows(sub.sub, state, s);
         let width = kit::width(
             rows.iter().map(|(l, _, _)| (*l, None, false)),
@@ -126,23 +129,75 @@ fn cards<'a>(
         );
         let size = Size::new(width, kit::height(rows.len(), 0).min(max_h));
         let p = kit::place_sub(at, row_y, size, room, rtl);
-        let items = rows
-            .into_iter()
-            .enumerate()
-            .map(|(k, (label, current, choice))| {
-                option_list::floating_item(
-                    label,
-                    false,
-                    None,
-                    sub.focus == Some(k),
-                    current,
-                    cm(Msg::Choose(choice)),
-                )
-            })
-            .collect();
-        cards.push((kit::card(face, width, (size.height, max_h), items), p));
+        // (built inside the fade scope: its text colours are chosen then; a card at full opacity
+        // is the card itself, no wrapper at rest)
+        // (it comes in from its parent: a few px toward it, whichever side it opened on)
+        let from_parent = state.fades.sub_slide() * if p.x >= at.x { -1.0 } else { 1.0 };
+        let card = crate::fades::layer(alpha, Shift::by(Vector::new(from_parent, 0.0)), || {
+            let items = rows
+                .into_iter()
+                .enumerate()
+                .map(|(k, (label, current, choice))| {
+                    option_list::floating_item(
+                        label,
+                        false,
+                        None,
+                        sub.focus == Some(k),
+                        current,
+                        cm(Msg::Choose(choice)),
+                    )
+                })
+                .collect();
+            kit::card(face, width, (size.height, max_h), items)
+        })
+        .unwrap_or_else(|| iced::widget::Space::new().into());
+        // (a submenu only fading out, its menu still open: it takes no click)
+        let card = match menu.sub.is_none() {
+            true => lucidra_kit::context_menu::inert(card),
+            false => card,
+        };
+        cards.push((card, p));
     }
     cards
+}
+
+/// The bottom padding of a note at the window's bottom centre: clear of the Viewer's toolbar tray
+/// (AC-UXF-7 review: it sat on the capsules), 24 px elsewhere.
+fn note_bottom(state: &State) -> f32 {
+    match state.viewer.shown {
+        true => 96.0,
+        false => 24.0,
+    }
+}
+
+/// The "Copied" note at the window's bottom centre, for a moment (AC-UXF-7); it rises in and
+/// fades out as a copy (AC-ML-5).
+pub fn copied<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
+    use lucidra_kit::toast::{self, Tone};
+    Some(crate::notes::drawn(
+        &state.notes.copied,
+        state.copied_at.map(|_| ()),
+        state.now,
+        |_| {
+            iced::widget::container(toast::toast(
+                s.m_copied,
+                Tone::Ok,
+                lucidra_kit::tokens::radius::FULL,
+            ))
+            .width(iced::Fill)
+            .height(iced::Fill)
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Bottom)
+            .padding(
+                iced::Padding::ZERO
+                    .bottom(note_bottom(state))
+                    .top(24)
+                    .left(24)
+                    .right(24),
+            )
+            .into()
+        },
+    ))
 }
 
 /// A menu's launch that failed (Open with, Show in folder), in words with Dismiss, at the
@@ -163,7 +218,13 @@ pub fn failure<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, 
             .height(iced::Fill)
             .align_x(iced::alignment::Horizontal::Center)
             .align_y(iced::alignment::Vertical::Bottom)
-            .padding(24)
+            .padding(
+                iced::Padding::ZERO
+                    .bottom(note_bottom(state))
+                    .top(24)
+                    .left(24)
+                    .right(24),
+            )
             .into(),
     )
 }

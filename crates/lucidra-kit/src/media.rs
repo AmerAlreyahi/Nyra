@@ -43,13 +43,16 @@ pub enum Stage {
 
 /// `stage`'s fill (the checker's light square for `Checker`).
 pub fn stage_colour(stage: Stage) -> Color {
-    match stage {
+    // (in a fade scope the stage fades too: the song stage folding away shows what is under it,
+    // instead of an opaque stage with fading content. The Checker canvas and the video Surface do
+    // not fade: no page with them is ever in a fade scope, as the HERO grow is opaque)
+    super::fade::apply(match stage {
         Stage::Theme => themes::canvas(),
         Stage::Black => m::STAGE_BLACK,
         Stage::Grey => m::STAGE_GREY,
         Stage::Checker => m::CHECKER.0,
         Stage::Video => m::STAGE_VIDEO,
-    }
+    })
 }
 
 /// `content` centred on a full-window `stage`.
@@ -250,8 +253,8 @@ pub fn card<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> container::Contain
     container(content).style(|_| container::Style {
         background: Some(c().widget.into()),
         border: Border {
-            color: card_edge(),
-            width: 1.0,
+            color: iced::Color::TRANSPARENT,
+            width: 0.0,
             radius: half(m::CARD_RADIUS).into(),
         },
         ..container::Style::default()

@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The Viewer's zoom and pan math (AC-VIEW-5), pure: no iced state, no clock.
+//! The Viewer's zoom and pan math (AC-VIEW-5), pure: no iced state; the clock only as the
+//! instants a [`Glide`] (AC-MR-4) is given.
 //!
 //! Zoom `z` is device pixels per image pixel (100 % shows real pixels on any display); the
 //! drawing scale in logical px is `z / scale_factor`. The pan is the image centre's offset from
 //! the stage centre in logical px. Sizes passed in are the image as shown (after its quarter
 //! turns).
+use std::time::Instant;
+
 use iced::{Point, Rectangle, Size, Vector};
+use lucidra_kit::motion;
 
 /// The zoom steps (+ / −, a wheel notch), as fractions.
 pub const LADDER: [f32; 25] = [
@@ -158,6 +162,94 @@ impl View {
     }
 }
 
+/// The view as numbers: the zoom (device px per image px) and the image centre's offset from the
+/// stage centre (logical px, as drawn: clamped).
+pub type Pose = (f32, Vector);
+
+impl View {
+    /// Where the image is drawn now.
+    pub fn pose(&self, image: Size, stage: Size, sf: f32) -> Pose {
+        let r = self.rect(image, stage, sf);
+        (
+            self.zoom(image, stage, sf),
+            Vector::new(
+                r.x + r.width / 2.0 - stage.width / 2.0,
+                r.y + r.height / 2.0 - stage.height / 2.0,
+            ),
+        )
+    }
+
+    /// A view set at `pose` (a frame of a glide).
+    pub fn posed((zoom, pan): Pose) -> View {
+        View {
+            mode: Mode::Scale(zoom),
+            pan,
+        }
+    }
+}
+
+/// A zoom step gliding from one pose to the next (`motion::ZOOM`, a spring; AC-MR-4): the zoom
+/// moves by the spring on its **logarithm** (a step is a ratio: 8x to Fit is a factor of 40, and
+/// a spring on the raw value dips under its end by a third of the way and shrinks the photo to
+/// a dot), zooming out never goes past its end (an exit spring), and the pan follows the zoom
+/// **linearly**, so the point a step is anchored on (the pointer, the centre) stays under it all
+/// the way, also while the spring is a little past its end.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Glide {
+    from: Pose,
+    to: Pose,
+    k: motion::Spring,
+}
+
+impl Glide {
+    /// From `from` to `to` starting at `now`; `None` when nothing moves, or motion is reduced
+    /// or the renderer is the CPU's (the step is instant then).
+    pub fn new(from: Pose, to: Pose, now: Instant) -> Option<Glide> {
+        let same = (from.0 - to.0).abs() < 1e-4
+            && (from.1 - to.1).x.abs() + (from.1 - to.1).y.abs() < 0.01;
+        (!same && !motion::reduced() && !lucidra_kit::fade::cpu()).then_some(Glide {
+            from,
+            to,
+            k: {
+                let mut k = motion::Spring::at_rest(0.0, now);
+                let mv = match to.0 < from.0 {
+                    true => motion::Move::exit(motion::ZOOM),
+                    false => motion::Move::spring(motion::ZOOM),
+                };
+                k.retarget(1.0, mv, now);
+                k
+            },
+        })
+    }
+
+    /// The pose at `now`.
+    pub fn at(&self, now: Instant) -> Pose {
+        if self.done(now) {
+            return self.to;
+        }
+        let k = self.k.at(now);
+        let (z0, z1) = (self.from.0, self.to.0);
+        if (z1 - z0).abs() < 1e-4 {
+            // a pan only
+            return (z1, self.pan_at(k));
+        }
+        let z = motion::lerp(z0.ln(), z1.ln(), k).exp().clamp(MIN, MAX);
+        let f = (z - z0) / (z1 - z0);
+        (z, self.pan_at(f))
+    }
+
+    /// The pan `f` of the way from the start pose's to the end pose's.
+    fn pan_at(&self, f: f32) -> Vector {
+        let (a, b) = (self.from.1, self.to.1);
+        Vector::new(motion::lerp(a.x, b.x, f), motion::lerp(a.y, b.y, f))
+    }
+
+    /// Done at `now` (the frame clock stops).
+    pub fn done(&self, now: Instant) -> bool {
+        !self.k.moving(now)
+    }
+}
+
 /// The next ladder step above (or below) `z` (a zoom between steps goes to the nearest one on
 /// that side).
 pub fn step_from(z: f32, up: bool) -> f32 {
@@ -199,6 +291,37 @@ pub fn percent(z: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// AC-ML-7 (review 1): a zoom-out glide (8x to Fit 0.2) never goes under its end (the raw
+    /// spring dipped to -0.156, clamped to the minimum: the photo shrank to a dot), a zoom-in
+    /// never leaves the ladder, and the anchor holds: the pan is linear in the zoom at every
+    /// instant, so the point under the pointer does not drift.
+    #[test]
+    fn ac_ml_7_a_zoom_glide_never_dips_under_its_end_and_keeps_the_anchor() {
+        lucidra_kit::fade::set_cpu(false);
+        motion::set_reduced(false);
+        let t0 = Instant::now();
+        let ms = |n: u64| t0 + std::time::Duration::from_millis(n);
+        let (from, to) = (
+            (8.0, Vector::new(300.0, -120.0)),
+            (0.2, Vector::new(0.0, 0.0)),
+        );
+        let g = Glide::new(from, to, t0).expect("a glide");
+        for t in 0..=400 {
+            let (z, pan) = g.at(ms(t));
+            assert!((0.2 - 1e-4..=8.0 + 1e-4).contains(&z), "{t} ms: zoom {z}");
+            let f = (z - from.0) / (to.0 - from.0);
+            let want = from.1 + (to.1 - from.1) * f;
+            assert!(
+                (pan - want).x.abs() < 0.05 && (pan - want).y.abs() < 0.05,
+                "{t} ms"
+            );
+        }
+        assert_eq!(g.at(ms(400)), to);
+        // zooming in: a little past the end is fine, never past the ladder
+        let g = Glide::new((0.2, Vector::ZERO), (8.0, Vector::new(40.0, 0.0)), t0).unwrap();
+        assert!((0..=400).all(|t| (0.2 - 1e-4..=MAX).contains(&g.at(ms(t)).0)));
+    }
 
     const STAGE: Size = Size::new(1280.0, 800.0);
     const PHOTO: Size = Size::new(4080.0, 3072.0);

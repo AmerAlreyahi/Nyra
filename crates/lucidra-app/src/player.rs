@@ -25,7 +25,7 @@ pub const VOLUME_STEP: u8 = 5;
 pub const MAX_DEPTH: usize = 8;
 pub const MAX_FILES: usize = 10_000;
 /// Drops closer together than this are one drop (one file per OS event).
-const DROP_BATCH: Duration = Duration::from_millis(600);
+const DROP_BATCH: Duration = lucidra_kit::motion::DROP_BATCH;
 /// Cover rows kept decoded (AC-AUDIO-5).
 const ART_CACHE: usize = 32;
 /// Waveforms kept (84 bytes each; the current track, the next and a few played ones).
@@ -170,6 +170,9 @@ pub enum Msg {
     OpenFolder,
     /// Files and folders to queue (from the dialog or a drop); `play`: start at the first.
     Open(Vec<PathBuf>, bool),
+    /// A song picked from a list (the library): the queue becomes that list and plays from its
+    /// first (AC-UXF-6), instead of the list being appended to what is queued.
+    PlayList(Vec<PathBuf>),
     /// A file dropped on the window (one event per file).
     Dropped(PathBuf),
     /// The drop burst is over: its files are opened together.
@@ -218,7 +221,106 @@ struct Pending {
     paused: bool,
 }
 
+/// A removed queue row, kept to be drawn leaving.
+#[derive(Debug, Clone)]
+pub struct Gone {
+    pub art: Option<image::Handle>,
+    pub title: String,
+    pub artist: String,
+    pub seconds: u32,
+    pub failed: bool,
+}
+
+/// One change of the queue list still settling.
+#[derive(Debug, Clone)]
+pub struct ListStep {
+    /// 0 to 1 as its rows settle.
+    k: lucidra_kit::anim::Glide<1>,
+    pub change: lucidra_kit::now_playing::Change,
+    pub leaving: Option<(usize, Gone)>,
+}
+
+impl ListStep {
+    /// How far its rows have settled at `now` (1 at rest).
+    pub fn k(&self, now: std::time::Instant) -> f32 {
+        self.k.get(0, now)
+    }
+}
+
+/// The queue list's motion after moves and removals (`LIST`, AC-ML-5): the rows glide from where
+/// they were drawn; a removed row leaves as a drawn copy. A held key makes several changes while
+/// the first still settles: they all run (the newest on top of the older ones, so no row jumps
+/// and no leaving copy is cut short), a few at most. At rest: nothing kept.
+#[derive(Debug, Clone, Default)]
+pub struct ListAnim {
+    /// The oldest first.
+    steps: Vec<ListStep>,
+}
+
+/// More changes than this in flight drop the oldest (a row may then jump by a place).
+// ponytail: bounded at eight (240 ms springs at a 33 ms key repeat); a longer queue of changes
+// loses its oldest, whose rows then finish at once.
+const LIST_STEPS: usize = 8;
+
+impl ListAnim {
+    pub fn at_rest(_now: std::time::Instant) -> ListAnim {
+        ListAnim::default()
+    }
+
+    /// The rows turn by `change` (a removed one is `gone`); with reduced motion, nothing moves.
+    pub fn start(
+        &mut self,
+        change: lucidra_kit::now_playing::Change,
+        gone: Option<(usize, Gone)>,
+        now: std::time::Instant,
+    ) {
+        use lucidra_kit::motion::{self, Move};
+        let mut k = lucidra_kit::anim::Glide::with([0.0], Move::spring(motion::LIST_OPEN), now);
+        k.set([1.0], now);
+        self.steps.push(ListStep {
+            k,
+            change,
+            leaving: gone,
+        });
+        if self.steps.len() > LIST_STEPS {
+            self.steps.remove(0);
+        }
+        self.prune(now);
+    }
+
+    /// The changes still settling, the oldest first.
+    pub fn steps(&self) -> &[ListStep] {
+        &self.steps
+    }
+
+    /// The queue was replaced: no row is where an old change says (a clear, a new list).
+    pub fn reset(&mut self) {
+        self.steps.clear();
+    }
+
+    /// Lets the motion go once it is over (call on a frame). Only the oldest finished ones go:
+    /// a newer change still needs the older ones' places to map the rows by.
+    pub fn prune(&mut self, now: std::time::Instant) {
+        let done = self
+            .steps
+            .iter()
+            .take_while(|s| !lucidra_kit::motion::Moving::moving(&s.k, now))
+            .count();
+        self.steps.drain(..done);
+    }
+}
+
+impl lucidra_kit::motion::Moving for ListAnim {
+    fn moving(&self, now: std::time::Instant) -> bool {
+        self.steps
+            .iter()
+            .any(|s| lucidra_kit::motion::Moving::moving(&s.k, now))
+    }
+}
+
 pub struct Player {
+    /// The queue's rows gliding after a move or a removal.
+    pub list: ListAnim,
     pub queue: Queue<Track>,
     engine: Option<Arc<dyn PlaybackEngine>>,
     /// The engine is being made (on a worker thread).
@@ -245,6 +347,8 @@ pub struct Player {
     pub queue_scroll: f32,
     /// Decoded covers, most recent first.
     art: Vec<(String, RowArt)>,
+    /// When each cover arrived (it fades in: `THUMB_IN`).
+    art_at: std::collections::HashMap<String, std::time::Instant>,
     /// The current track's stage image (only the current one is kept at that size).
     pub stage_art: Option<(String, image::Handle)>,
     art_asked: Vec<String>,
@@ -286,7 +390,9 @@ impl Default for Player {
             queue_open: false,
             hover: None,
             queue_scroll: 0.0,
+            list: ListAnim::at_rest(std::time::Instant::now()),
             art: Vec::new(),
+            art_at: std::collections::HashMap::new(),
             stage_art: None,
             art_asked: Vec::new(),
             art_failed: Vec::new(),
@@ -489,6 +595,30 @@ impl Player {
         self.fetch_art(wanted)
     }
 
+    /// How much of `key`'s cover shows at `now` (0..1): it fades in over `THUMB_IN` as it arrives.
+    pub fn art_alpha(&self, key: &str, now: std::time::Instant) -> f32 {
+        match self.art_at.get(key) {
+            Some(at) => {
+                lucidra_kit::motion::Shown::opening(lucidra_kit::motion::THUMB, *at).alpha(now)
+            }
+            None => 1.0,
+        }
+    }
+
+    /// Forgets the covers that have finished fading in (a cover not listed shows in full).
+    pub fn prune_art(&mut self, now: std::time::Instant) {
+        self.art_at.retain(|_, at| {
+            lucidra_kit::motion::Shown::opening(lucidra_kit::motion::THUMB, *at).moving(now)
+        });
+    }
+
+    /// Some cover is still fading in at `now` (the frame clock is wanted).
+    pub fn art_moving(&self, now: std::time::Instant) -> bool {
+        self.art_at.values().any(|at| {
+            lucidra_kit::motion::Shown::opening(lucidra_kit::motion::THUMB, *at).moving(now)
+        })
+    }
+
     /// A decoded cover's row art.
     pub fn row_art(&self, key: &str) -> Option<&RowArt> {
         self.art.iter().find(|(k, _)| k == key).map(|(_, a)| a)
@@ -580,6 +710,16 @@ impl Player {
                 return Task::perform(blocking(move || find_audio(&paths)), move |found| {
                     Msg::Found(found.unwrap_or_default(), play)
                 });
+            }
+            Msg::PlayList(paths) => {
+                if paths.is_empty() {
+                    return Task::none();
+                }
+                self.queue.clear();
+                self.list.reset();
+                // (a row focused in the old list is not a row of this one)
+                self.focus = None;
+                return self.step(Msg::Found(paths, true), p, fx);
             }
             Msg::Dropped(path) => {
                 // one OS event per file: the burst is gathered, then opened as one, in name
@@ -674,6 +814,7 @@ impl Player {
                         self.stage_art = Some((key.clone(), stage));
                     }
                     self.art.retain(|(k, _)| *k != key);
+                    self.art_at.insert(key.clone(), std::time::Instant::now());
                     self.art.insert(0, (key, row));
                     self.art.truncate(ART_CACHE);
                 }
@@ -703,6 +844,7 @@ impl Player {
             Msg::Hover(at) => self.hover = at,
             Msg::Key(k) => return self.key(k, p, fx),
             Msg::Clear => {
+                self.list.reset();
                 self.queue.clear();
                 self.queue_dirty = true;
                 self.focus = None;
@@ -885,6 +1027,10 @@ impl Player {
                 if let Some(f) = self.focus {
                     let by = if key == Key::MoveUp { -1 } else { 1 };
                     self.focus = self.queue.move_by(f, by);
+                    if let Some(to) = self.focus.filter(|to| *to != f) {
+                        let change = lucidra_kit::now_playing::Change::Moved { from: f, to };
+                        self.list.start(change, None, std::time::Instant::now());
+                    }
                     self.queue_dirty = true;
                     self.relink();
                     fx.save = true;
@@ -892,8 +1038,20 @@ impl Player {
             }
             Key::Remove => {
                 if let Some(f) = self.focus
-                    && let Some((_, was_current)) = self.queue.remove(f)
+                    && let Some((gone, was_current)) = self.queue.remove(f)
                 {
+                    let gone = Gone {
+                        art: (gone.art_key())
+                            .and_then(|k| self.row_art(k))
+                            .map(|a| a.row.clone()),
+                        title: gone.title.clone(),
+                        artist: gone.artist().unwrap_or("").to_string(),
+                        seconds: gone.seconds().unwrap_or(0.0).round() as u32,
+                        failed: gone.failed,
+                    };
+                    let change = lucidra_kit::now_playing::Change::Removed { at: f };
+                    self.list
+                        .start(change, Some((f, gone)), std::time::Instant::now());
                     self.queue_dirty = true;
                     self.focus = match self.queue.len() {
                         0 => None,
@@ -925,6 +1083,10 @@ impl Player {
                 if let Some(f) = self.focus
                     && let Some(at) = self.queue.play_next(f)
                 {
+                    if at != f {
+                        let change = lucidra_kit::now_playing::Change::Moved { from: f, to: at };
+                        self.list.start(change, None, std::time::Instant::now());
+                    }
                     self.queue_dirty = true;
                     self.focus = Some(at);
                     self.relink();
@@ -1653,6 +1815,106 @@ pub(crate) mod tests {
         assert!(pl.queue.is_empty() && p.queue.is_empty());
     }
 
+    /// AC-ML-5 LIST: moving a row (Alt+Up) makes the rows glide from where they were; removing
+    /// one makes the rest slide up and the removed row leave as a copy; the clock stops after;
+    /// reduced motion moves nothing.
+    #[test]
+    fn ac_ml_5_queue_reorder_and_remove_glide_and_the_clock_stops() {
+        use lucidra_kit::motion::Moving;
+        use lucidra_kit::now_playing::Change;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let (mut pl, _fake, mut p) = player(4);
+        go(&mut pl, &mut p, Msg::Press(Press::Row(1)));
+        go(&mut pl, &mut p, Msg::Key(Key::Down));
+        assert_eq!(pl.focus, Some(2));
+        let now = std::time::Instant::now();
+        assert!(!pl.list.moving(now) && pl.list.steps().is_empty());
+        go(&mut pl, &mut p, Msg::Key(Key::MoveUp));
+        let now = std::time::Instant::now();
+        assert!(pl.list.moving(now), "the rows glide");
+        let [mv] = pl.list.steps() else {
+            panic!("{:?}", pl.list)
+        };
+        let Change::Moved { from, to } = mv.change else {
+            panic!("{:?}", mv.change)
+        };
+        assert_eq!((from, to), (2, 1));
+        let mid = mv.k(now + std::time::Duration::from_millis(60));
+        assert!(mid > 0.0 && mid < 1.0, "{mid}");
+        // the row now at `to` was drawn one place lower, the one it passed one place higher
+        assert_eq!(mv.change.steps(1), 1.0);
+        assert_eq!(mv.change.steps(2), -1.0);
+        assert_eq!(mv.change.steps(3), 0.0);
+        go(&mut pl, &mut p, Msg::Key(Key::Remove));
+        // (the removal runs on top of the move still settling)
+        let [_, rm] = pl.list.steps() else {
+            panic!("{:?}", pl.list)
+        };
+        assert!(matches!(rm.change, Change::Removed { at: 1 }));
+        let (at, gone) = rm.leaving.as_ref().expect("the removed row is kept");
+        assert_eq!((*at, gone.title.as_str()), (1, "2"), "{:?}", gone.title);
+        let later = now + std::time::Duration::from_secs(3);
+        pl.list.prune(later);
+        assert!(
+            !pl.list.moving(later) && pl.list.steps().is_empty(),
+            "clock off"
+        );
+        lucidra_kit::motion::set_reduced(true);
+        go(&mut pl, &mut p, Msg::Key(Key::MoveDown));
+        lucidra_kit::motion::set_reduced(false);
+        assert!(!pl.list.moving(std::time::Instant::now()), "instant");
+    }
+
+    /// AC-ML-5 LIST (breaker B4): a held Delete keeps every leaving copy fading and starts each
+    /// new glide from where the rows are drawn (no copy cut short, no jump of a row); the list is
+    /// bounded.
+    #[test]
+    fn ac_ml_5_rapid_removals_keep_every_leaving_copy_and_stay_bounded() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let (mut pl, _fake, mut p) = player(30);
+        pl.focus = Some(3);
+        for _ in 0..6 {
+            go(&mut pl, &mut p, Msg::Key(Key::Remove));
+        }
+        let now = std::time::Instant::now();
+        let copies = pl
+            .list
+            .steps()
+            .iter()
+            .filter(|s| s.leaving.is_some())
+            .count();
+        assert_eq!(copies, 6, "no leaving copy was dropped for the next one");
+        for _ in 0..20 {
+            go(&mut pl, &mut p, Msg::Key(Key::Remove));
+        }
+        assert!(pl.list.steps().len() <= LIST_STEPS, "bounded");
+        let later = now + std::time::Duration::from_secs(3);
+        pl.list.prune(later);
+        assert!(pl.list.steps().is_empty());
+    }
+
+    /// AC-ML-5 LIST (review): a queue that is replaced (cleared, or a new list picked) leaves no
+    /// glide behind for rows that are not the old ones.
+    #[test]
+    fn ac_ml_5_a_replaced_queue_resets_the_list_motion() {
+        use lucidra_kit::motion::Moving;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let (mut pl, _fake, mut p) = player(5);
+        pl.focus = Some(2);
+        go(&mut pl, &mut p, Msg::Key(Key::Remove));
+        assert!(pl.list.moving(std::time::Instant::now()));
+        go(&mut pl, &mut p, Msg::Clear);
+        assert!(pl.list.steps().is_empty(), "cleared");
+        let (mut pl, _fake, mut p) = player(5);
+        pl.focus = Some(2);
+        go(&mut pl, &mut p, Msg::Key(Key::Remove));
+        go(&mut pl, &mut p, Msg::PlayList(vec!["/m/new.mp3".into()]));
+        assert!(pl.list.steps().is_empty(), "a new list");
+    }
+
     #[test]
     fn ac_audio_11_a_failed_track_is_marked_and_skipped_all_failed_shows_the_card() {
         let (mut pl, fake, mut p) = player(2);
@@ -1847,6 +2109,35 @@ pub(crate) mod tests {
         assert_eq!(back.current().unwrap().path, PathBuf::from("/m/2400.flac"));
     }
 
+    /// AC-ML-4 (THUMB_IN): a cover that has just arrived fades in over `THUMB_IN` (the clock is
+    /// wanted while it does and not after); one that was there all along is whole.
+    #[test]
+    fn ac_ml_4_a_cover_that_arrives_fades_in() {
+        use std::time::{Duration, Instant};
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let (mut pl, _fake, mut p) = player(1);
+        let handle = image::Handle::from_rgba(1, 1, vec![0, 0, 0, 255]);
+        let row = RowArt {
+            row: handle.clone(),
+            tint: Color::BLACK,
+        };
+        let _ = pl.update(Msg::Cover("k".into(), Some((row, handle))), &mut p);
+        let t = Instant::now();
+        assert_eq!(pl.art_alpha("other", t), 1.0);
+        assert!(pl.art_moving(t) && pl.art_alpha("k", t) < 0.5);
+        let mid = pl.art_alpha("k", t + Duration::from_millis(80));
+        assert!(mid > 0.0 && mid < 1.0, "{mid}");
+        let later = t + Duration::from_secs(2);
+        assert!(!pl.art_moving(later) && pl.art_alpha("k", later) == 1.0);
+        // review (low): finished fades are forgotten, not scanned for ever
+        pl.prune_art(t);
+        assert_eq!(pl.art_at.len(), 1, "still fading: kept");
+        pl.prune_art(later);
+        assert!(pl.art_at.is_empty());
+        assert_eq!(pl.art_alpha("k", later), 1.0);
+    }
+
     /// Review should-fix 9: a cover that did not decode is not asked for again.
     #[test]
     fn ac_audio_5_an_undecodable_cover_is_asked_once() {
@@ -1861,6 +2152,44 @@ pub(crate) mod tests {
             pl.art_asked.is_empty(),
             "not asked again: {:?}",
             pl.art_asked
+        );
+    }
+
+    /// AC-UXF-6: a song picked from a list replaces the queue with that list, from that song;
+    /// picking again does not append a second copy.
+    #[test]
+    fn ac_uxf_6_a_picked_list_replaces_the_queue() {
+        let (mut pl, _fake, mut p) = player(0);
+        let list = |from: usize| -> Vec<PathBuf> {
+            (from..5).map(|i| format!("/m/{i}.mp3").into()).collect()
+        };
+        let _ = pl.update(Msg::Found(vec!["/m/old.mp3".into()], false), &mut p);
+        let _ = pl.update(Msg::PlayList(list(2)), &mut p);
+        assert_eq!(pl.queue.len(), 3, "old.mp3 is gone, the list is the queue");
+        assert_eq!(pl.queue.get(0).unwrap().path, PathBuf::from("/m/2.mp3"));
+        assert_eq!(pl.queue.current(), Some(0), "it plays from the picked song");
+        let _ = pl.update(Msg::PlayList(list(2)), &mut p);
+        assert_eq!(pl.queue.len(), 3, "the same pick twice is not six songs");
+        let _ = pl.update(Msg::PlayList(list(4)), &mut p);
+        assert_eq!(pl.queue.len(), 1);
+        // an empty pick leaves the queue alone
+        let _ = pl.update(Msg::PlayList(Vec::new()), &mut p);
+        assert_eq!(pl.queue.len(), 1);
+    }
+
+    /// AC-UXF-6 (break B10): a picked list that replaces a longer queue leaves no focus past its
+    /// end.
+    #[test]
+    fn ac_uxf_6_a_picked_list_clears_the_queue_focus() {
+        let (mut pl, _fake, mut p) = player(0);
+        let many: Vec<PathBuf> = (0..50).map(|i| format!("/m/{i}.mp3").into()).collect();
+        let _ = pl.update(Msg::Found(many, false), &mut p);
+        pl.focus = Some(40);
+        let _ = pl.update(Msg::PlayList(vec!["/m/a.mp3".into()]), &mut p);
+        assert!(
+            pl.focus.is_none_or(|f| f < pl.queue.len()),
+            "{:?}",
+            pl.focus
         );
     }
 

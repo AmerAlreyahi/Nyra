@@ -21,9 +21,10 @@ use lucidra_player::TrackKind;
 
 use super::surface::Surface;
 use crate::app::{Message, State};
-use crate::fades::{Fades, faded};
+use crate::fades::{Fades, chrome as ride, faded};
 use crate::i18n::{self, Strings};
-use crate::video::{Failure, Menu, Msg, SPEEDS, Video};
+use crate::video::{Failure, Menu, Msg, SPEEDS, Video, region};
+use lucidra_kit::anim::Edge;
 
 /// Controls card: width = window − 2 × 24, at most 1200; 16 above the bottom edge.
 const CARD_MAX: f32 = 1200.0;
@@ -117,10 +118,10 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             true,
             true
         )),
-        faded(alpha, || container(top_bar(state, s))
+        ride(alpha, Edge::Top, || container(top_bar(state, s))
             .align_top(Fill)
             .into()),
-        faded(alpha, || bottom_of(state, card(v, state, s))),
+        ride(alpha, Edge::Bottom, || bottom_of(state, card(v, state, s))),
     ]
     .width(Fill)
     .height(Fill);
@@ -128,20 +129,63 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     if state.settings.player.panel || state.fades.panel.visible() {
         layers = layers.push(media::chrome_dark(|| super::current::panel_layer(state, s)));
     }
-    if let Some(menu) = v.menu {
-        layers = layers.push(menu_layer(menu, v, state, s));
-    }
-    if let Some(card) = v.failure.as_ref().map(|f| error(f, v, s)) {
-        layers = layers.push(container(card).center(Fill));
-    } else if v.resume_shown() {
-        layers = layers.push(container(resume(state, s)).center(Fill));
-    }
+    // (the menu and the card are always a layer, an empty space at rest: each grows in and
+    // leaves as a copy, and the stack keeps its shape, AC-ML-5)
+    layers = layers.push(crate::notes::drawn(
+        &state.notes.video_menu,
+        v.menu.filter(|_| v.covers()),
+        state.now,
+        |m| menu_layer(*m, v, state, s),
+    ));
+    layers = layers.push(crate::notes::drawn(
+        &state.notes.video_card,
+        crate::notes::Card::of(v),
+        state.now,
+        |card| match card {
+            crate::notes::Card::Failure(f) => container(error(f, v, s)).center(Fill).into(),
+            crate::notes::Card::Resume(at) => container(resume(state, s, *at)).center(Fill).into(),
+        },
+    ));
     if let Some(menu) = menu {
         layers = layers.push(menu);
     }
+    layers = layers.push(volume_note(state, s));
     // (one frame of glass per draw: the video surface registers what lies behind the chrome)
     glass::scope(layers)
 }
+
+/// The volume indicator the wheel shows for a moment (AC-UXF-5); it rises in and fades out as a
+/// copy (AC-ML-5).
+fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let p = &state.settings.player;
+    let now_volume = crate::notes::Volume {
+        silent: p.muted || p.volume() == 0,
+        percent: p.volume(),
+    };
+    crate::notes::drawn(
+        &state.notes.volume,
+        state.video.volume_note.map(|_| now_volume),
+        state.now,
+        |v| {
+            let words = match v.silent {
+                true => s.v_muted.to_string(),
+                false => i18n::fmt(s.v_volume_n, &[&v.percent]),
+            };
+            container(chrome::text_bar(
+                text::own(Role::ROW_TITLE, words).color(c().text),
+            ))
+            .width(Fill)
+            .height(Fill)
+            .center_x(Fill)
+            .align_top(Fill)
+            .padding(Padding::ZERO.top(NOTE_DROP))
+            .into()
+        },
+    )
+}
+
+/// The volume indicator's distance from the window's top.
+const NOTE_DROP: f32 = 96.0;
 
 /// The top bar: back at the start, the window buttons at the end, on glass (no text on the
 /// scrim); its free space drags the window (ADR 0009). macOS keeps its own traffic lights.
@@ -178,8 +222,8 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     });
     mouse_area(bar)
         .on_press(Message::Chrome(Chrome::Caption(Caption::Drag)))
-        .on_enter(vm(Msg::Over(true)))
-        .on_exit(vm(Msg::Over(false)))
+        .on_enter(vm(Msg::Over(region::TOP, true)))
+        .on_exit(vm(Msg::Over(region::TOP, false)))
         .into()
 }
 
@@ -200,7 +244,8 @@ fn transport<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
     };
     let when = |m: Msg| live.then_some(m);
     dir::row(vec![
-        ft::action(act(Icon::SkipBack, s.w_previous, "Shift+N", None)),
+        // ponytail: previous / next video (Icon::SkipBack "Shift+N", Icon::SkipForward "N") are
+        // hidden until the Player has a playlist (AC-UXF-7).
         ft::action(act(
             Icon::Rewind,
             s.p_back_10,
@@ -219,7 +264,6 @@ fn transport<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
             "L",
             when(Msg::Key(crate::video::Key::Jump { forward: true })),
         )),
-        ft::action(act(Icon::SkipForward, s.w_next, "N", None)),
     ])
     .spacing(GAP)
     .align_y(Center)
@@ -310,8 +354,8 @@ fn end_cluster<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<
             s.p_speed,
             Some(vm(Msg::Menu(Menu::Speed))),
         ),
-        // (the mini player is a later PR: dimmed)
-        ft::action(act(Icon::PictureInPicture, s.p_pip, "P", None)),
+        // ponytail: picture-in-picture (Icon::PictureInPicture, s.p_pip, "P") is hidden until
+        // the mini player exists (AC-UXF-7).
         ft::action(act(full.0, full.1, "F", Some(Msg::Fullscreen))),
         // rev 4 §3.2: Up next (the panel), ⌄ collapse, × stop
         ft::action(
@@ -343,7 +387,7 @@ fn scrubber<'a>(v: &Video) -> Scrubber<'a, Message> {
         _ => 0.0,
     };
     let mut sc = Scrubber::new(d, v.position as f32)
-        .handle(v.over || v.scrubbing)
+        .handle(v.over.any() || v.scrubbing)
         .dragging(v.scrubbing)
         // the preview clears the card: the rail's distance to the card's top edge + the gap
         .lift(PAD[0] + 14.0 + lucidra_kit::tokens::player::PREVIEW_GAP)
@@ -400,8 +444,8 @@ fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, 
         )
     });
     mouse_area(card)
-        .on_enter(vm(Msg::Over(true)))
-        .on_exit(vm(Msg::Over(false)))
+        .on_enter(vm(Msg::Over(region::CARD, true)))
+        .on_exit(vm(Msg::Over(region::CARD, false)))
         .into()
 }
 
@@ -499,19 +543,8 @@ fn menu_layer<'a>(
                 }
                 rows.push(item(s.p_load_file, false, None, Msg::LoadSubtitle));
                 rows.push(option_list::floating_separator());
-                // ponytail: delay and size are a later PR (out of scope 6): dimmed in place
-                rows.push(option_list::floating_item_when(
-                    s.p_delay,
-                    Some("0.0 s".into()),
-                    false,
-                    None,
-                ));
-                rows.push(option_list::floating_item_when(
-                    s.p_size,
-                    Some("100%".into()),
-                    false,
-                    None,
-                ));
+                // ponytail: subtitle delay and size (s.p_delay, s.p_size) are hidden until built
+                // (AC-UXF-7: no dimmed rows that do nothing)
                 rows
             }
             Menu::Audio => {
@@ -579,8 +612,8 @@ fn menu_layer<'a>(
         )
     });
     let list: Element<'a, Message> = mouse_area(list)
-        .on_enter(vm(Msg::Over(true)))
-        .on_exit(vm(Msg::Over(false)))
+        .on_enter(vm(Msg::Over(region::MENU, true)))
+        .on_exit(vm(Msg::Over(region::MENU, false)))
         .into();
     let side = geometry(state).1 + PAD[1] + from_end;
     let pad = dir::pad(Padding {
@@ -603,9 +636,8 @@ fn menu_layer<'a>(
 
 /// The resume card over the first frame (design `player/resume`): Resume (Enter) / Start over
 /// and the 8 s countdown line (reduced motion: the words instead).
-fn resume<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+fn resume<'a>(state: &'a State, s: &'static Strings, at: f64) -> Element<'a, Message> {
     let v = &state.video;
-    let at = v.resume.map(|r| r.at).unwrap_or(0.0);
     let total = v.duration.unwrap_or(at) as f32;
     let progress = v.resume_progress(std::time::Instant::now());
     let reduced = state.settings.appearance.reduce_motion;
@@ -668,8 +700,8 @@ fn resume<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         )
     });
     mouse_area(card)
-        .on_enter(vm(Msg::Over(true)))
-        .on_exit(vm(Msg::Over(false)))
+        .on_enter(vm(Msg::Over(region::RESUME, true)))
+        .on_exit(vm(Msg::Over(region::RESUME, false)))
         .into()
 }
 
@@ -748,45 +780,48 @@ fn section<'a>(head: &'a str, rows: Vec<Element<'a, Message>>) -> Element<'a, Me
 }
 
 /// The `?` sheet over the Player (design `player/shortcuts`): the Player keys this PR has.
-pub fn shortcuts<'a>(base: Element<'a, Message>, s: &'static Strings) -> Element<'a, Message> {
+pub fn shortcuts<'a>(
+    base: Element<'a, Message>,
+    s: &'static Strings,
+    (alpha, shift): (f32, lucidra_kit::fade::Shift),
+    inert: bool,
+) -> Element<'a, Message> {
     media::chrome_dark(move || {
-        let playback = section(
-            s.p_sec_playback,
-            vec![
-                shortcut(s.k_p_play, &["Space"]),
-                shortcut(s.k_p_seek5, &["←", "→"]),
-                shortcut(s.k_p_seek1, &["Shift", "←", "→"]),
-                shortcut(s.k_p_jump, &["J", "L"]),
-                shortcut(s.k_p_frame, &[",", "."]),
-                shortcut(s.k_p_speed, &["[", "]"]),
-                shortcut(s.k_p_normal, &["\\"]),
-                shortcut(s.k_p_ends, &["Home", "End"]),
-            ],
-        );
-        let view = section(
-            s.p_sec_sound,
-            vec![
-                shortcut(s.k_p_volume, &["↑", "↓"]),
-                shortcut(s.w_mute, &["M"]),
-                shortcut(s.k_p_sub_menu, &["C"]),
-                shortcut(s.k_p_sub_next, &["V"]),
-                shortcut(s.k_p_audio, &["A"]),
-                shortcut(s.p_fullscreen, &["F"]),
-                shortcut(s.k_p_sheet, &["?"]),
-            ],
-        );
-        let body = column![
-            modal::header(s.shortcuts_title, Some(s.p_player), Message::CloseModal),
-            Space::new().height(14),
-            dir::row(vec![playback, view]).spacing(32).width(Fill),
-        ]
-        .width(Fill);
-        modal::over(
-            base,
-            container(body).padding([18, 22]),
-            SHEET_W,
-            Message::CloseModal,
-        )
+        let card = move || {
+            let playback = section(
+                s.p_sec_playback,
+                vec![
+                    shortcut(s.k_p_play, &["Space"]),
+                    shortcut(s.k_p_seek5, &["←", "→"]),
+                    shortcut(s.k_p_seek1, &["Shift", "←", "→"]),
+                    shortcut(s.k_p_jump, &["J", "L"]),
+                    shortcut(s.k_p_frame, &[",", "."]),
+                    shortcut(s.k_p_speed, &["[", "]"]),
+                    shortcut(s.k_p_normal, &["\\"]),
+                    shortcut(s.k_p_ends, &["Home", "End"]),
+                ],
+            );
+            let view = section(
+                s.p_sec_sound,
+                vec![
+                    shortcut(s.k_p_volume, &["↑", "↓"]),
+                    shortcut(s.w_mute, &["M"]),
+                    shortcut(s.k_p_sub_menu, &["C"]),
+                    shortcut(s.k_p_sub_next, &["V"]),
+                    shortcut(s.k_p_audio, &["A"]),
+                    shortcut(s.p_fullscreen, &["F"]),
+                    shortcut(s.k_p_sheet, &["?"]),
+                ],
+            );
+            let body = column![
+                modal::header(s.shortcuts_title, Some(s.p_player), Message::CloseModal),
+                Space::new().height(14),
+                dir::row(vec![playback, view]).spacing(32).width(Fill),
+            ]
+            .width(Fill);
+            modal::card(container(body).padding([18, 22]), SHEET_W)
+        };
+        modal::over_fading(base, card, Message::CloseModal, alpha, shift, inert)
     })
 }
 
