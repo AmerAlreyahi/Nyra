@@ -442,13 +442,13 @@ fn intermediate_to_rgba(intermediate: Intermediate) -> Rgba {
     }
 }
 
-/// Reduces a 1-channel Bayer RGB `RawImage` to a half-size (`w/2 × h/2`) 3-channel linear RGB
-/// image via 2×2 superpixel averaging with black/white level scaling (re-review HIGH: lets 45–100
-/// MP sensors develop well within `budget::DECODE_BUDGET` at ~12 B/px instead of 36 B/px).
-/// Returns `Err(raw)` unchanged if the sensor is not a standard 2×2 Bayer RGB CFA.
-fn superpixel_bayer_half(mut raw: RawImage) -> Result<RawImage, RawImage> {
+/// Reduces a 1-channel Bayer RGB `RawImage` in place to a half-size (`w/2 × h/2`) 3-channel linear
+/// RGB image via 2×2 superpixel averaging with black/white level scaling (re-review HIGH: lets
+/// 45–100 MP sensors develop well within `budget::DECODE_BUDGET` at ~12 B/px instead of 36 B/px).
+/// Returns `false` (leaving `raw` unchanged) if the sensor is not a standard 2×2 Bayer RGB CFA.
+fn superpixel_bayer_half(raw: &mut RawImage) -> bool {
     if raw.cpp != 1 || raw.fuji_rotation_width.is_some() {
-        return Err(raw);
+        return false;
     }
     let cfa = match &raw.photometric {
         RawPhotometricInterpretation::Cfa(cfg)
@@ -456,14 +456,14 @@ fn superpixel_bayer_half(mut raw: RawImage) -> Result<RawImage, RawImage> {
         {
             cfg.cfa.clone()
         }
-        _ => return Err(raw),
+        _ => return false,
     };
     let roi = raw
         .active_area
         .unwrap_or_else(|| Rect::new(Point::zero(), raw.dim()));
     let (ow, oh) = (roi.d.w / 2, roi.d.h / 2);
     if ow == 0 || oh == 0 || roi.p.x + ow * 2 > raw.width || roi.p.y + oh * 2 > raw.height {
-        return Err(raw);
+        return false;
     }
     // Map each of the 4 positions in a 2×2 cell (dy, dx) -> colour channel (0=R, 1=G, 2=B)
     let mut chan = [[0usize; 2]; 2];
@@ -471,7 +471,7 @@ fn superpixel_bayer_half(mut raw: RawImage) -> Result<RawImage, RawImage> {
         for (dx, slot) in row.iter_mut().enumerate() {
             let c = cfa.color_at(dy, dx);
             if c > 2 {
-                return Err(raw);
+                return false;
             }
             *slot = c;
         }
@@ -535,7 +535,7 @@ fn superpixel_bayer_half(mut raw: RawImage) -> Result<RawImage, RawImage> {
         raw.crop_area = Some(crop);
     }
     raw.active_area = None;
-    Ok(raw)
+    true
 }
 
 /// Full RAW develop (demosaic, white balance, colour calibration, sRGB), capped at [`MAX_SIDE`]
@@ -579,39 +579,30 @@ fn develop_inner(src: &Source, header: &Header) -> Result<Rgba, Error> {
     let half = use_half_develop(check_w, check_h);
     src.need(develop_cost(check_w, check_h));
     cap_rayon_pool();
-    let raw = dec
+    let mut raw = dec
         .raw_image(&raw_src, &params, false)
         .map_err(|e| Error::Damaged(e.to_string()))?;
     drop(dec);
     drop(raw_src);
-    let intermediate = if half {
-        match superpixel_bayer_half(raw) {
-            Ok(half_raw) => {
-                let dev = RawDevelop::new_with(&[
-                    ProcessingStep::WhiteBalance,
-                    ProcessingStep::Calibrate,
-                    ProcessingStep::CropDefault,
-                    ProcessingStep::SRgb,
-                ]);
-                let out = dev
-                    .develop_intermediate(&half_raw)
-                    .map_err(|e| Error::Damaged(e.to_string()))?;
-                drop(half_raw);
-                out
-            }
-            Err(orig_raw) => {
-                if full_develop_cost(check_w, check_h) > budget::DECODE_BUDGET as u64 {
-                    return Err(Error::TooLarge);
-                }
-                src.need(full_develop_cost(check_w, check_h));
-                let out = RawDevelop::default()
-                    .develop_intermediate(&orig_raw)
-                    .map_err(|e| Error::Damaged(e.to_string()))?;
-                drop(orig_raw);
-                out
-            }
-        }
+    let intermediate = if half && superpixel_bayer_half(&mut raw) {
+        let dev = RawDevelop::new_with(&[
+            ProcessingStep::WhiteBalance,
+            ProcessingStep::Calibrate,
+            ProcessingStep::CropDefault,
+            ProcessingStep::SRgb,
+        ]);
+        let out = dev
+            .develop_intermediate(&raw)
+            .map_err(|e| Error::Damaged(e.to_string()))?;
+        drop(raw);
+        out
     } else {
+        if half {
+            if full_develop_cost(check_w, check_h) > budget::DECODE_BUDGET as u64 {
+                return Err(Error::TooLarge);
+            }
+            src.need(full_develop_cost(check_w, check_h));
+        }
         let out = RawDevelop::default()
             .develop_intermediate(&raw)
             .map_err(|e| Error::Damaged(e.to_string()))?;
@@ -1130,18 +1121,18 @@ mod tests {
         );
         let src = Source::new(bytes, Format::Raw);
         let (raw_src, dec) = open_decoder(&src).unwrap();
-        let raw = dec
+        let mut raw = dec
             .raw_image(&raw_src, &RawDecodeParams::default(), false)
             .unwrap();
-        let half = superpixel_bayer_half(raw).expect("Bayer superpixel succeeds");
-        assert_eq!((half.width, half.height, half.cpp), (64, 48, 3));
+        assert!(superpixel_bayer_half(&mut raw), "Bayer superpixel succeeds");
+        assert_eq!((raw.width, raw.height, raw.cpp), (64, 48, 3));
         let dev = RawDevelop::new_with(&[
             ProcessingStep::WhiteBalance,
             ProcessingStep::Calibrate,
             ProcessingStep::CropDefault,
             ProcessingStep::SRgb,
         ]);
-        let rgba = intermediate_to_rgba(dev.develop_intermediate(&half).unwrap());
+        let rgba = intermediate_to_rgba(dev.develop_intermediate(&raw).unwrap());
         assert_eq!((rgba.width, rgba.height), (64, 48));
         let centre = mean(&rgba.pixels, rgba.width, (20, 16, 24, 16));
         assert!(
