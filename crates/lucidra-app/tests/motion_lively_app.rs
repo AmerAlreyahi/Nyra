@@ -165,6 +165,10 @@ fn scenarios() -> Vec<(&'static str, Act)> {
             let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(5)));
             let _ = s.update(Message::Viewer(V::Go(Go::Next)));
         }),
+        ("rotate the photo (GLIDE)", |s| {
+            open_viewer(s, 1);
+            let _ = s.update(Message::Viewer(lucidra_app::viewer::Msg::Rotate(true)));
+        }),
         ("info panel (PANEL)", |s| {
             open_viewer(s, 1);
             let _ = s.update(Message::Viewer(lucidra_app::viewer::Msg::Info));

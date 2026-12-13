@@ -33,6 +33,8 @@ pub struct Photo {
     pub image: Size,
     pub view: zoom::View,
     pub turns: u8,
+    /// Quarter turns still to go while a turn glides (0 at rest, AC-ML-5).
+    pub spin: f32,
     pub scale: f32,
     /// Draw nearest-neighbour (real pixels at high zoom).
     pub sharp: bool,
@@ -121,7 +123,7 @@ impl Widget<Message, T, R> for Photo {
                 true => FilterMethod::Nearest,
                 false => FilterMethod::Linear,
             },
-            rotation: Radians(FRAC_PI_2 * f32::from(self.turns % 4)),
+            rotation: Radians(FRAC_PI_2 * (f32::from(self.turns % 4) + self.spin)),
             border_radius: Default::default(),
             opacity: self.opacity,
             snap: true,
