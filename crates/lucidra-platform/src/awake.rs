@@ -65,7 +65,9 @@ impl Awake {
     /// Holds the system awake (`None` where this OS has no way here, or it refused).
     pub fn hold() -> Option<Awake> {
         let mut holds = HOLDS.lock().unwrap_or_else(|e| e.into_inner());
-        holds.acquire(imp::hold).then_some(Awake { _held: () })
+        // Lazy `then` (not `then_some`): constructing `Awake` when `acquire` returns `false`
+        // would drop it while `HOLDS` is still locked and deadlock in `Drop`.
+        holds.acquire(imp::hold).then(|| Awake { _held: () })
     }
 }
 
