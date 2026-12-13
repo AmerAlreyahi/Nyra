@@ -14,6 +14,7 @@ mod music;
 mod photo;
 mod player;
 pub mod settings;
+mod settings_mode;
 mod shortcuts;
 pub mod song;
 pub(crate) mod surface;

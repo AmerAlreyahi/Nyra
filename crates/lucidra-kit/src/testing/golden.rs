@@ -86,6 +86,20 @@ pub fn compare_at(
     h: u32,
     pixels: &[u8],
 ) -> Result<(), String> {
+    compare_within(file, dir, name, w, h, pixels, 24)
+}
+
+/// [`compare_at`] with `slack` levels a channel may be off: 0 for the OLED goldens, where the
+/// 24-level slack of the other themes would hide a grey fill (#141414) on black.
+pub fn compare_within(
+    file: &Path,
+    dir: &str,
+    name: &str,
+    w: u32,
+    h: u32,
+    pixels: &[u8],
+    slack: u8,
+) -> Result<(), String> {
     if std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some() {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         super::write_png(file, w, h, pixels).unwrap();
@@ -99,7 +113,7 @@ pub fn compare_at(
         return Err(format!("{name}: {w}x{h}, golden {gw}x{gh}"));
     }
     let off = (pixels.chunks(4).zip(golden.chunks(4)))
-        .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 24))
+        .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > slack))
         .count();
     match off * 1000 > (w * h) as usize {
         true => {

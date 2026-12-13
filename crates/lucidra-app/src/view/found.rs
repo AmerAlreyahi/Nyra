@@ -159,7 +159,10 @@ fn checklist<'a>(
         .width(Fill)
         .clip(true)
         .style(|_| container::Style {
-            border: Border::default().rounded(12).width(1).color(c().divider),
+            border: Border::default()
+                .rounded(12)
+                .width(1)
+                .color(lucidra_kit::themes::edge()),
             ..container::Style::default()
         })
         .into()

@@ -575,9 +575,10 @@ impl State {
     pub fn theme(&self) -> &'static Theme {
         let a = &self.settings.appearance;
         let mode = match a.mode {
-            ThemeMode::System => themes::Mode::System,
+            ThemeMode::Auto => themes::Mode::Auto,
             ThemeMode::Light => themes::Mode::Light,
             ThemeMode::Dark => themes::Mode::Dark,
+            ThemeMode::Oled => themes::Mode::Oled,
         };
         themes::resolve(
             mode,
@@ -587,7 +588,18 @@ impl State {
         )
     }
 
-    /// The glass look in use: the user's choice, else the theme's own (Midnight: Smoked).
+    /// The theme of the always-dark Player chrome (`media::set_chrome`): OLED in the OLED mode,
+    /// else the dark pick (a light window's Player keeps the dark theme the user chose).
+    pub fn chrome_theme(&self) -> &'static Theme {
+        let a = &self.settings.appearance;
+        let mode = match a.mode {
+            ThemeMode::Oled => themes::Mode::Oled,
+            _ => themes::Mode::Dark,
+        };
+        themes::resolve(mode, &a.dark_theme, &a.light_theme, true)
+    }
+
+    /// The glass look in use: the user's choice, else the theme's own (the OLED mode: Smoked).
     pub fn glass_style(&self) -> GlassStyle {
         self.settings.appearance.glass_style(self.theme().id)
     }
@@ -620,6 +632,7 @@ impl State {
         lucidra_kit::glass::set_enabled(!self.settings.appearance.reduce_transparency);
         lucidra_kit::glass::set_style(self.kit_glass());
         themes::set(self.theme());
+        lucidra_kit::media::set_chrome(self.chrome_theme());
         lucidra_kit::dir::set_default(self.rtl());
         i18n::set(self.lang());
         lucidra_kit::motion::prefer_reduced(self.settings.appearance.reduce_motion);
@@ -2644,11 +2657,11 @@ impl State {
     }
 
     /// Only events: keys, the mouse's back / forward buttons, the window moving or closing,
-    /// and (in System mode) the OS theme changing. No timer: idle is idle. The frame clock runs
+    /// and (in Auto mode) the OS theme changing. No timer: idle is idle. The frame clock runs
     /// only for `--measure-startup`.
     pub fn subscription(&self) -> Subscription<Message> {
         let mut subs = vec![event::listen_with(on_event)];
-        if self.settings.appearance.mode == ThemeMode::System {
+        if self.settings.appearance.mode == ThemeMode::Auto {
             subs.push(iced::system::theme_changes().map(Message::OsTheme));
         }
         if self.measure.is_some() {
@@ -3262,50 +3275,44 @@ mod tests {
         }
     }
 
-    /// AC-GS-9: Midnight with no choice made renders Smoked (what `apply` hands the kit and the
-    /// Settings control shows); a choice wins on every theme.
+    /// AC-GS-9 / AC-OLED-6: the OLED mode with no choice made renders Smoked (what `apply` hands
+    /// the kit and the Settings control shows); a choice wins on every theme.
     #[test]
-    fn ac_gs_9_midnight_is_smoked_until_a_style_is_chosen() {
+    fn ac_gs_9_oled_is_smoked_until_a_style_is_chosen() {
         let mut s = State::new(Settings::default());
-        let _ = s.update(Message::Mode(ThemeMode::Dark));
-        let _ = s.update(Message::DarkTheme("midnight"));
-        assert_eq!(s.theme().id, "midnight");
+        let _ = s.update(Message::Mode(ThemeMode::Oled));
+        assert_eq!(s.theme().id, "oled");
         assert_eq!(s.glass_style(), GlassStyle::Smoked);
         // (what `update`'s `apply` hands the kit; the kit's own switch is process-wide and every
         // test sets it, so it is not read here)
         assert_eq!(s.kit_glass(), lucidra_kit::glass::Style::Smoked);
-        let _ = s.update(Message::DarkTheme("sapphire"));
+        let _ = s.update(Message::Mode(ThemeMode::Dark));
         assert_eq!(
             s.glass_style(),
             GlassStyle::Tinted,
             "other themes stay Tinted"
         );
-        let _ = s.update(Message::DarkTheme("midnight"));
+        let _ = s.update(Message::Mode(ThemeMode::Oled));
         let _ = s.update(Message::Glass(GlassStyle::Tinted));
-        assert_eq!(
-            s.glass_style(),
-            GlassStyle::Tinted,
-            "a choice wins on Midnight"
-        );
-        let _ = s.update(Message::DarkTheme("sapphire"));
+        assert_eq!(s.glass_style(), GlassStyle::Tinted, "a choice wins in OLED");
+        let _ = s.update(Message::Mode(ThemeMode::Dark));
         assert_eq!(s.glass_style(), GlassStyle::Tinted);
     }
 
-    /// AC-GS-9: clicking the style already shown (nothing chosen yet) is not a choice: Midnight,
-    /// click Smoked, then Sapphire still shows Tinted; Sapphire, click Tinted, then Midnight still
+    /// AC-GS-9: clicking the style already shown (nothing chosen yet) is not a choice: OLED,
+    /// click Smoked, then Dark still shows Tinted; Sapphire, click Tinted, then OLED still
     /// shows Smoked; and nothing is saved.
     #[test]
     fn ac_gs_9_clicking_the_shown_style_is_not_a_choice() {
         let mut s = State::new(Settings::default());
-        let _ = s.update(Message::Mode(ThemeMode::Dark));
-        let _ = s.update(Message::DarkTheme("midnight"));
+        let _ = s.update(Message::Mode(ThemeMode::Oled));
         let _ = s.update(Message::Glass(GlassStyle::Smoked));
         assert_eq!(s.settings.appearance.glass, None, "not saved as a choice");
-        let _ = s.update(Message::DarkTheme("sapphire"));
+        let _ = s.update(Message::Mode(ThemeMode::Dark));
         assert_eq!(s.glass_style(), GlassStyle::Tinted);
         let _ = s.update(Message::Glass(GlassStyle::Tinted));
         assert_eq!(s.settings.appearance.glass, None);
-        let _ = s.update(Message::DarkTheme("midnight"));
+        let _ = s.update(Message::Mode(ThemeMode::Oled));
         assert_eq!(s.glass_style(), GlassStyle::Smoked);
         // a different style is a choice, and then the same click is saved too
         let _ = s.update(Message::Glass(GlassStyle::Liquid));
