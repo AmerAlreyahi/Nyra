@@ -58,7 +58,7 @@ fn surfaces() -> Vec<(&'static str, Element<'static, ()>)> {
         ("chrome panel", boxed(chrome::panel(empty()))),
         (
             "tray",
-            boxed(chrome::tray(vec![vec![
+            boxed(chrome::bar(vec![vec![
                 Space::new().width(30).height(30).into(),
             ]])),
         ),

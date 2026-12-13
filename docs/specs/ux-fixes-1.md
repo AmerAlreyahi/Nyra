@@ -39,3 +39,13 @@
 - **AC-UXF-8 Rules.** EN + AR strings, RTL (arrows/Back/Forward and wrap note mirrored where the spec says),
   both themes; goldens updated for changed screens (Daylight + Sapphire, LTR + RTL); no UI-thread work;
   idle CPU ~0 after chrome settles; each behaviour has a test named for its AC that fails without it.
+- **AC-UXF-9 Floating chrome: no outer rim; the toolbar is ONE pill.** The viewer's and player's
+  floating chrome draws no outer hairline or lit rim (owner 2026-12-12; menus keep theirs). The
+  Viewer's toolbar is ONE capsule (`chrome::bar`: 44 px, the same face, height and radius as the
+  title pill, arrows, back and window buttons) with thin dividers between its groups, glass visible
+  across the whole pill: no inner capsule fills, no darker tray. A group with no button is not
+  drawn, nor its divider. _Note (2026-12-13):_ the "tray of four capsules" of `d5e94af` was an
+  over-reading, not an owner request; reverted by the owner's correction (see
+  `docs/design/owner-decisions-2026-12-07.md`, "Viewer toolbar shape"). The arrows and the back
+  button use the same chrome face again (the `round_solid` face is gone). Test:
+  `chrome::ac_uxf_9_the_toolbar_is_one_pill_of_one_face`.
