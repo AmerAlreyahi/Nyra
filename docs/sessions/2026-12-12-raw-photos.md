@@ -84,3 +84,20 @@ All 3 blockers, 3 should-fix items, and 3 minors from the code review were fixed
 - `ff270e3` — `chore(deny): scope LGPL-2.1-only license exception to rawler`
   - Moved `"LGPL-2.1-only"` from global `[licenses].allow` to `[[licenses.exceptions]]` for `rawler` only.
 - Final gate: `cargo fmt --all --check` **PASS**, `cargo clippy --workspace --all-targets -- -D warnings` **PASS**, `cargo test --workspace` **PASS** (0 failures across all crates).
+
+## Out-of-process helper (`lucidra-raw`, ADR 0017 — 2026-12-13)
+
+Owner decided to isolate `rawler` in a long-lived, lazily spawned helper process (`lucidra --raw-helper`) so none of the 6 process-fatal breaker findings (`brk_04` IFD self-loop, `brk_05`/`brk_06` tile bombs, `brk_14` TIFF entry-count bomb, `brk_15` RW2 SIGSEGV, `brk_17` SamplesPerPixel bomb) can kill, OOM, or wedge Lucidra.
+
+- **ADR:** `docs/decisions/0017-raw-helper-process.md` (amends ADR 0005).
+- **Protocol & transport:** length-prefixed binary framing over stdin/stdout pipes; hybrid pixel transport (≤ 4 MiB inline over pipe; > 4 MiB via parent-owned `TempGuard` temp files — measured **2.98× faster, −66.4 %** on 96 MB RGBA8 than pure pipe: `179.7 ms → 60.4 ms`).
+- **Safety & lifecycle:** OS memory cap (`RLIMIT_AS` + `PR_SET_PDEATHSIG` on Linux, `RLIMIT_DATA` on macOS, Windows Job Object `JOB_OBJECT_LIMIT_PROCESS_MEMORY | KILL_ON_JOB_CLOSE`), wall-clock timeout (5 s open/thumb, 15 s full), request cancellation via `Ticket`, crash/OOM/timeout → friendly `Error::Damaged` + transparent restart on next RAW, clean EOF exit and kill/reap on app exit. Library thumbnails (`thumb::make`) route through the helper too.
+- **Tests:**
+  - `crates/lucidra-media/tests/raw_helper.rs`: helper reuse across open/full/thumb, all 6 breaker bomb generators (`brk_04`, `brk_05`, `brk_06`, `brk_14`, `brk_15`, `brk_17`) + crash recovery & PID restart, wall-clock timeout & 256 MB memory cap recovery, cancellation of an in-flight IFD loop, and the full breaker crash corpus.
+  - `crates/lucidra-app/tests/raw_helper_bin.rs`: end-to-end test via the real `lucidra --raw-helper` binary (valid DNG round-trip + `brk_14` isolation + restart + clean shutdown) and `#[ignore]`d 24 MP release benchmark.
+- **Performance (24 MP DNG, release, `docs/perf.md`):**
+  - Cold helper spawn + first RAW preview open: `68.5 → 81.9 ms` (`+19.6 %`, `1.20×`; ✅ ≤ 150 ms).
+  - Warm helper preview open: `68.5 → 34.6 ms` (`−49.5 %`, `0.51×` / `1.98× faster`; preloaded neighbour UI step unchanged at `0.022 ms` ≤ 16 ms).
+  - Warm helper 320 px library thumbnail: `32.2 ms`.
+  - Warm helper 24 MP full develop: `325.9 → 523.2 ms` (`+60.5 %`, `1.61×`, zoom-only on worker thread).
+  - Stripped binary size: `32,451,864 → 32,842,256 B` (`+1.2 %`, `1.01×`).
