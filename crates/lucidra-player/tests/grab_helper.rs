@@ -208,12 +208,17 @@ fn adr_0018_a_helper_that_finds_no_libmpv_is_no_library_and_not_retried() {
     );
     let f = film(&d, "a.y4m", 4.0);
     // SAFETY: the tests of this file take turns (`serial`), and nothing else reads the variable.
+    // (CI points the variable at its libmpv: put that back afterwards, the tests after this one need it)
+    let before = std::env::var_os("LUCIDRA_LIBMPV");
     unsafe { std::env::set_var("LUCIDRA_LIBMPV", d.0.join("no-libmpv.so")) };
     assert_eq!(grab_one(&f, &d.scratch()), Err(Fail::NoLibrary));
     let t = Instant::now();
     assert_eq!(grab_one(&f, &d.scratch()), Err(Fail::NoLibrary));
     assert!(t.elapsed() < Duration::from_millis(50), "no second spawn");
-    unsafe { std::env::remove_var("LUCIDRA_LIBMPV") };
+    match before {
+        Some(v) => unsafe { std::env::set_var("LUCIDRA_LIBMPV", v) },
+        None => unsafe { std::env::remove_var("LUCIDRA_LIBMPV") },
+    }
     set_executable(
         PathBuf::from(env!("CARGO_BIN_EXE_lucidra-grab")),
         Vec::new(),
