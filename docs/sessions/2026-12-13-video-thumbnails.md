@@ -52,18 +52,61 @@ with Homebrew's mpv; Windows prints `SKIP ... no ffmpeg`). Locally here there wa
 1047 passed, 0 failed, 22 ignored (measurements). Without libmpv the 11 grab tests print SKIP and pass; with
 `LUCIDRA_REQUIRE_MPV=1` they fail.
 
+## Review round (the coordinator's "fix first", same day): items and commits
+
+Each fix has a test that failed without it (named `review_*` in its crate, or `adr_0018_*`).
+
+| # | Finding | Commit | Test (mutation-checked unless noted) |
+|---|---|---|---|
+| 1 | Grabs followed Settings > Hardware decoding (2.75x slower): now always `hwdec=no` | `33292a3` | `review_a_grab_handle_always_decodes_in_software` reads `hwdec` back from a real mpv |
+| 2 | Cancelled / timed-out grabs left JPEGs (94 files, 54 MB in 500 films): the grab waits (bounded) for mpv's answer before deleting, and a handle sweeps what it still owes when it goes idle or is freed | `171ce3c` | `review_a_cancel_and_timeout_storm_leaves_no_frame_files` (8 left without the fix) |
+| 6, 7, 8 | Predictable names, mpv follows links, `.tmp` hid the format, the trim could delete a running grab's file | `ee9d60d` | `review_frame_files_are_unpredictable_in_a_private_folder`, `review_the_trim_removes_stale_frame_files_but_not_a_running_grabs` |
+| 5 | A hung drive turned film thumbnails off for the session; the janitor plus one stuck reaper hit the cap | `a838d22`, `647d0b0` (the registry file, left out of the first by mistake) | `review_only_work_past_its_limit_is_stuck`, `review_a_stuck_source_is_later_not_never`, `review_a_film_whose_grabber_is_stuck_is_not_a_final_placeholder` |
+| 4 | A failed film retried in the same session (the LRU drops `Thumb::None`) | `55cb685` | `review_a_failed_thumbnail_is_not_retried_after_the_lru_forgets_it` |
+| 3 | libmpv stayed loaded (+58..144 MB idle) | `00eb259` (shared module), `90917c0` (grabs in a helper) | `adr_0018_the_app_process_never_loads_libmpv` (fails when the test loads libmpv itself), `adr_0018_enough_ends_the_helpers_grab_early` (fails when the app never sends its verdict), plus stall / crash / cancel / parallel / missing-helper tests |
+| 9 | `trim_heap` is glibc-only | `a838d22`, `90917c0` | `ponytail:` marks in the reaper and ADR 0018 (no code to test) |
+| 10 | ADRs | this docs commit | ADR 0018; 0012, 0013, 0017 point to it |
+| 11 | JPEG round trip | `171ce3c` | `ponytail:` on `screenshot` (upgrade: `screenshot-raw` through `mpv_command_node`) |
+| 12 | The `8f382c3` commit message is wrong: it says "trim the heap after handles close" and "one decode thread", but those edits were already in `d8c04ee`; `8f382c3` is only the clippy type aliases for the frame source. History is not rewritten. | (note only) | |
+| 13 | Windows file lock | (note only) | A grab holds the film open for at most 5 s; the library has no trash action yet, so there is no call site to change. Rule written in the spec "As built": when delete-to-trash is built it cancels `Library::pending[id]` first. |
+
+Also: `tests/support/mod.rs` now holds the guards the grab tests share (`Dir`, `serial`, `mpv_here`,
+`need_ffmpeg`); `grab_bench` takes `LUCIDRA_BENCH_CHILD` to measure through the helper and no longer reads a
+hardware-decoding variable.
+
+## Helper plan (step 3, done: ADR 0018)
+
+The shared module is `lucidra_core::helper`: `wire` (frames, encoder/decoder, cancel / hello / unstoppable /
+part frames), `guard` (memory cap, watchdog, job, private dir, temp file), `client` (`Hub`, `Spec`, `Failure`),
+`server` (request loop, `cancelled`, `wait_cancelled`). What moved out of `lucidra-media::image::raw_helper`:
+framing, the encoder/decoder, the cancel / hello / developing frames, the OS guards, the hub and client (queue,
+spawn, wait, kill), the serve loop. What stayed in RAW: its ops and flags, the pixel layout (inline or temp
+file), the error mapping, the test hooks, and the two hubs (viewer, thumbnails). What frame grabs add in
+`lucidra-player::mpv::grab::child`: the request and reply layout (`codec`), the pool of three hubs and the
+`Fail` mapping (`client`), the handler around the in-process engine (`serve`), and the `--grab-helper`
+subcommand in `main.rs`. RAW's tests ran unchanged except two unit-test lines that name the build id's new home
+(`lucidra_core::helper::BUILD_ID`).
+
+## Gate (Linux, libmpv + `LUCIDRA_REQUIRE_MPV=1`), after the review round
+
+fmt, clippy `-D warnings` and `cargo test --workspace`: 1125 passed, 0 failed, 28 ignored. Numbers: `docs/perf.md` "Video thumbnails after the review".
+
 ## Open / decisions for the owner
 
-1. Hardware decoding for thumbnails: follow the Settings switch (as the spec says, built) or always software?
-   Measured here: the switch ON is slower for a one-frame grab on all but 4K HEVC (docs/perf.md). Needs a number
-   from the RTX 3090: `grab_bench one <film>` with `LUCIDRA_BENCH_HWDEC=0` and `=1`.
-2. A library with films now loads libmpv at the first thumbnail (idle RSS +65-80 MB, mostly shared libs),
-   not only at the first play.
-3. CI is the first run on Windows and macOS; a manual script is not needed (no window), but the owner can see
-   a film tile with a real GPU: open the Timeline on a folder with a few films.
-4. ponytail debts: `screenshot-raw` instead of the JPEG hop; the 4-reapers bound never resets by time.
+1. Grabs always decode in software (lead decision); the owner can still measure
+   `grab_bench one <film>` on the RTX 3090 if hardware decoding for thumbnails is ever wanted again.
+2. libmpv is no longer loaded by the app for thumbnails: idle RSS 3 MB. A library of films costs three child
+   processes (up to ~430 MB at 1080p, ~800 MB at 4K at full tilt) while thumbnails are made, then none after 30 s.
+3. CI is the first run on Windows and macOS for the helper: the Job Object path, the `--grab-helper` entry,
+   `DYLD_*` / `PATH` environment for finding libmpv. The owner can see a film tile with a real GPU: open the
+   Timeline on a folder with a few films.
+4. ponytail debts: `screenshot-raw` instead of the JPEG hop; macOS has no enforced memory cap for the helper
+   (as RAW's); a dark first frame costs the 40 ms verdict wait; one idle pipe per child stays open until the next
+   grab (7 file descriptors against 4 at the start).
 
 ## Handover
 
-Nothing in progress. Next: push the branch, let CI run on all three OS (watch the grab tests on Windows: file
-names with `screenshot-to-file`, a file deleted while mpv holds it), then review + break.
+Nothing in progress. Next: push the branch, let CI run on all three OS (watch the grab and helper tests on
+Windows and macOS: the child's environment, the job object, file names with `screenshot-to-file`, a file deleted
+while mpv holds it), then review + break the helper (a film that hangs the child, 8K at the 4 GiB cap, kill -9
+mid-part-frame).

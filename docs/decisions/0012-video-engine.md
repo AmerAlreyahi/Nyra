@@ -4,6 +4,8 @@
   Amends ADR 0002 §1–§2 (how libmpv is reached) and extends ADR 0010 §2 (runtime loading) to video.
   Needs the owner's OK on point 5 (the GPU zero-copy import lands in the next PR; this PR plays
   through mpv's software renderer, the fallback ADR 0002 §3 already requires).
+- Amended by: [0018](0018-frame-grabs-in-a-helper.md) (decision 6: film thumbnails load libmpv in a
+  helper process, never in the app).
 - Builds on: ADR 0001 (iced 0.14, wgpu 27), ADR 0002 (mpv, GPU import, SW fallback), ADR 0010
   (audio engine, runtime-loaded libmpv), PLAN.md §2 budgets, §4.2 threads, §4.3 rendering.
 - Spike: `spikes/mpv-iced/` (`src/video.rs`, `src/gpu_import.rs`, `RESULTS.md`).
