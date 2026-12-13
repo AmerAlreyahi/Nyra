@@ -14,8 +14,3 @@ pub fn source(ticket: &Ticket) -> Box<SourceFn> {
         let _ = grab::frames(film, scratch, &|| ticket.cancelled(), accept);
     })
 }
-
-/// Follows Settings › Player › Hardware decoding (for the handles made from now on).
-pub fn set_hwdec(on: bool) {
-    grab::set_hwdec(on);
-}

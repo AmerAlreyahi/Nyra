@@ -18,8 +18,6 @@ fn main() {
     // (as the app's main does, before any thread)
     lucidra_player::limit_heap_arenas();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // LUCIDRA_BENCH_HWDEC=0: software decoding (the Settings switch off)
-    grab::set_hwdec(std::env::var("LUCIDRA_BENCH_HWDEC").map_or(true, |v| v != "0"));
     let scratch = std::env::temp_dir().join(format!("lucidra-grab-bench-{}", std::process::id()));
     match args.first().map(String::as_str) {
         Some("one") => args[1..].iter().for_each(|f| one(Path::new(f), &scratch)),

@@ -6,8 +6,7 @@
 //! thread).
 use std::ffi::{CStr, CString, c_int};
 
-use super::super::{Client, Error, cstring, ffi, library};
-use crate::video::hwdec_value;
+use super::super::{Client, Error, ffi, library};
 
 /// What a grab needs of mpv's events (everything else is `Other`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,7 +38,7 @@ pub(super) struct Session {
 }
 
 impl Session {
-    pub(super) fn new(hwdec: bool) -> Result<Session, Error> {
+    pub(super) fn new() -> Result<Session, Error> {
         let lib = library()?;
         // SAFETY: mpv_create has no preconditions; NULL means it failed.
         let handle = unsafe { (lib.create)() };
@@ -57,7 +56,9 @@ impl Session {
             (c"sub-auto", c"no".into()),
             (c"audio-file-auto", c"no".into()),
             (c"cover-art-auto", c"no".into()),
-            (c"hwdec", cstring(hwdec_value(hwdec))),
+            // always software: one frame is not worth a GPU decoder's start (measured 2.75x slower
+            // than software for a 1080p H.264 grab, docs/perf.md), whatever Settings say
+            (c"hwdec", c"no".into()),
             // a playlist or EDL file named like a film is not followed: it could point at a URL
             // and turn a local file into a network request (AGENTS.md rule 4)
             (c"access-references", c"no".into()),
@@ -144,6 +145,14 @@ impl Session {
             ffi::EVENT_PLAYBACK_RESTART => Ev::Restart,
             _ => Ev::Other,
         }
+    }
+
+    /// A string option or property as mpv reports it (the tests read the options back).
+    #[cfg(test)]
+    pub(super) fn string(&self, name: &CStr) -> Option<String> {
+        self.client
+            .get_string(name)
+            .map(|s| s.to_string_lossy().into_owned())
     }
 
     pub(super) fn duration(&self) -> Option<f64> {
