@@ -858,7 +858,8 @@ impl Viewer {
                     self.spin = lucidra_kit::anim::Glide::new([0.0], now);
                     if !lucidra_kit::motion::reduced() && !lucidra_kit::fade::cpu() {
                         // (a turn while one glides carries on from where it is drawn)
-                        let by = carried - if cw { 1.0 } else { -1.0 };
+                        // (never more than a quarter turn behind: a held key does not pile up)
+                        let by = (carried - if cw { 1.0 } else { -1.0 }).clamp(-1.0, 1.0);
                         self.spin = lucidra_kit::anim::Glide::with(
                             [by],
                             lucidra_kit::motion::Move::spring(lucidra_kit::motion::GLIDE),
@@ -1902,6 +1903,27 @@ mod tests {
         v.last_step = Instant::now().checked_sub(lucidra_kit::motion::SLIDE * 2);
         let _ = send(&mut v, Msg::Go(Go::Previous), false);
         assert!(v.ghost.is_some(), "a deliberate step after a pause slides");
+    }
+
+    /// AC-ML-5 GLIDE (breaker B2): presses of rotate do not pile up. However many come (a held
+    /// key, 50 clicks) the photo is never more than a quarter turn short of its turn.
+    #[test]
+    fn ac_ml_5_rotate_presses_never_pile_more_than_a_quarter_turn() {
+        let _one = serial();
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let mut v = decoded_all(3, 1);
+        v.viewport = Size::new(800.0, 600.0);
+        for cw in [true, false] {
+            let mut worst = 0.0f32;
+            for _ in 0..50 {
+                let _ = send(&mut v, Msg::Rotate(cw), false);
+                worst = worst.max(v.spin_at(Instant::now()).abs());
+            }
+            assert!(worst <= 1.0 + 1e-3, "{cw}: {worst} quarter turns in flight");
+        }
+        let later = Instant::now() + Duration::from_secs(3);
+        assert!(!v.spinning(later) && v.spin_at(later).abs() < 0.01);
     }
 
     /// AC-ML-5 GLIDE: a quarter turn glides (the photo turns by the shortest way, its size and
