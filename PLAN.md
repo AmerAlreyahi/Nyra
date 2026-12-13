@@ -94,6 +94,7 @@ lucidra/
 │   ├── lucidra-app/          # the binary: iced Application, screens, routing
 │   ├── lucidra-kit/          # design system (copied from OpenCircle, adapted)
 │   ├── lucidra-core/         # domain types, IDs, config, paths, errors, events
+│   ├── lucidra-build-id/     # the git hash in every helper process's hello (ADR 0018); no deps, own crate so a commit rebuilds only its users
 │   ├── lucidra-media/        # image decode, metadata, thumbnails, hashing
 │   ├── lucidra-player/       # PlaybackEngine trait + mpv implementation
 │   ├── lucidra-library/      # SQLite catalog, indexer, watcher, query engine
