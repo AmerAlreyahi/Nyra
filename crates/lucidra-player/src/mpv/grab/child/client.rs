@@ -43,8 +43,8 @@ static SPEC: Spec = Spec {
             .collect()
     },
     hello: codec::hello,
-    mem_limit: || 4 << 30,
-    idle_exit: || Duration::from_secs(30),
+    mem_limit: || codec::MEM_LIMIT,
+    idle_exit: || codec::IDLE_EXIT,
     max_frame: codec::MAX_FRAME,
     prepare: || {},
 };
@@ -135,7 +135,9 @@ pub fn frames_within(
         Err(Failure::Timeout) => Err(Fail::Timeout),
         // (it died on this film: a crash, over its memory cap)
         Err(Failure::Dead) => Err(Fail::Unplayable),
-        Err(Failure::Unavailable(_)) => Err(unavailable()),
+        // (no child could start or be understood just now: the film is asked again, nothing is
+        // concluded about libmpv, which only the child can say is missing)
+        Err(Failure::Unavailable(_)) => Err(Fail::Cancelled),
     }
 }
 

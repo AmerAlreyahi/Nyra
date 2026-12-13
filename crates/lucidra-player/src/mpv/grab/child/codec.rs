@@ -10,6 +10,11 @@ use lucidra_core::helper::wire::{self, Decoder, Encoder, STATUS_OK};
 use super::super::Fail;
 
 pub(super) const OP_GRAB: u8 = 1;
+/// Memory cap on the helper (address space on Linux, the job's limit on Windows). Measured peak of
+/// one grab: ~230 MB resident (8K HEVC the most); the rest is address space libmpv and FFmpeg map.
+pub(super) const MEM_LIMIT: u64 = 4 << 30;
+/// An idle helper exits (frees libmpv's ~60 MB and FFmpeg's heap); the app starts one in ~100 ms.
+pub(super) const IDLE_EXIT: std::time::Duration = std::time::Duration::from_secs(30);
 /// Bumped whenever the frames change.
 const PROTOCOL: u32 = 1;
 /// The largest frame: a JPEG at [`super::super::MAX_FRAME`] plus slack.
