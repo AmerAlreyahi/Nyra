@@ -42,6 +42,16 @@ nothing that adds delay or weight without a measured reason gets merged.
 - **Measure, don't guess:** a claimed speed-up comes with a number; a regression found later is
   fixed before new features.
 
+## File structure (owner, 2026-12-13) — binding
+
+- **One folder per feature**, split by job (state, update, view, keys, tests …), not one big file.
+- **No file over 1,000 lines**, tests included; aim for 200–500. Split before you pass it, never after.
+- **Tests live in their own files** (`tests/` folder or `<feature>/tests.rs`), not at the bottom of the
+  code file.
+- New code follows this now. The 23 existing files over 1,000 lines are split in one pure-move
+  refactor right after OLED mode and RAW merge (no behaviour change: every test and golden stays
+  identical); that refactor adds a CI test that fails on any file over 1,000 lines.
+
 ## Pro SDLC for every worker (owner, 2026-12-06) — binding
 
 Lucidra follows the owner's **SDLC Kit** (`AmerAlreyahi/sdlc-kit`, rule IDs from its `RULES.md`, cited
