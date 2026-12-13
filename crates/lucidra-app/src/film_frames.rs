@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The library's source of film frames (AC-VT-3): the headless libmpv grab of `lucidra-player`,
-//! on a thumbnail pool thread, stopped when the tile's ticket is cancelled. `lucidra-library`
+//! done by a helper process (`lucidra --grab-helper`, ADR 0018) so libmpv stays out of the app,
+//! asked from a thumbnail pool thread, stopped when the tile's ticket is cancelled. `lucidra-library`
 //! cannot depend on the player (PLAN.md §3), so the app joins them here.
 use lucidra_library::frames::SourceFn;
 use lucidra_media::image::Ticket;
@@ -11,6 +12,6 @@ use lucidra_player::mpv::grab;
 pub fn source(ticket: &Ticket) -> Box<SourceFn> {
     let ticket = ticket.clone();
     Box::new(move |film, scratch, accept| {
-        grab::frames(film, scratch, &|| ticket.cancelled(), accept) == Err(grab::Fail::Stuck)
+        grab::child::frames(film, scratch, &|| ticket.cancelled(), accept) == Err(grab::Fail::Stuck)
     })
 }

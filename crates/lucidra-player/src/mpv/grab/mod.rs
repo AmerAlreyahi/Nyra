@@ -4,10 +4,12 @@
 //! seeks to 10 % (then 25 %, 50 %), saves each frame as a JPEG in a scratch folder and hands its
 //! bytes to the caller, until the caller says the frame is good.
 //!
-//! Called on the thumbnail pool's threads (blocking; at most the pool's three at once). Bounded
-//! everywhere: a 5 s [`TIMEOUT`] per film, a [`MAX_FRAME`] cap on a frame's bytes, at most
-//! [`MAX_REAPING`] handles being freed at once, and a film that does not play is [`Fail`], never
-//! a hang. libmpv missing: [`Fail::NoLibrary`] at once, for the rest of the run.
+//! This is the ENGINE: it runs in the process that calls it, so only the helper process (ADR 0018,
+//! [`child`], `lucidra --grab-helper`) and the tests call it. The app calls [`child::frames`], the
+//! same contract through that process, so libmpv never loads into the app. Bounded everywhere: a
+//! 5 s [`TIMEOUT`] per film, a [`MAX_FRAME`] cap on a frame's bytes, and a film that does not play
+//! is [`Fail`], never a hang. libmpv missing: [`Fail::NoLibrary`] at once, for the rest of the run.
+pub mod child;
 mod hang;
 mod idle;
 mod session;
@@ -22,6 +24,7 @@ use std::time::{Duration, Instant};
 
 use self::session::{Ev, Session};
 use super::{library, path_c};
+pub use child::serve;
 
 /// A grab's whole budget, from the film's load to its last frame.
 pub const TIMEOUT: Duration = Duration::from_secs(5);
@@ -35,7 +38,7 @@ const SHARES: [f64; 3] = [0.10, 0.25, 0.50];
 /// libmpv would not load or start: no grab tries again this run (no retries, no noise).
 static UNAVAILABLE: AtomicBool = AtomicBool::new(false);
 
-/// Why no frame was handed over. Everything but `Cancelled` is final for that film this session.
+/// Why no frame was handed over. `Cancelled` and `Stuck` are not final: the film is asked again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fail {
     /// No libmpv on this machine (or it would not start): the placeholder stays.
@@ -76,7 +79,8 @@ pub fn idle_handles() -> usize {
     idle::count()
 }
 
-/// Takes frames of the film at `path` and gives each one's JPEG bytes to `accept`, at 10 %, 25 %
+/// Takes frames of the film at `path` IN THIS PROCESS (the helper's engine, and the tests': the app
+/// goes through [`child::frames`], which keeps libmpv out of the app). Gives each one's JPEG bytes to `accept`, at 10 %, 25 %
 /// and 50 % of its length in turn, until `accept` returns `true` (or the three are used).
 /// `scratch` is a folder for the JPEG files mpv writes (made if missing; each is removed at
 /// once). `cancelled` is looked at between steps and while waiting. Blocking: pool threads only.

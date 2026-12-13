@@ -54,6 +54,13 @@ fn main() -> ExitCode {
     {
         lucidra_media::image::raw_helper::serve();
     }
+    // Hidden frame-grab helper subcommand (ADR 0018): libmpv in a child, never in the app.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == "--grab-helper")
+    {
+        lucidra_player::mpv::grab::serve();
+    }
     let started = Instant::now();
     // mpv needs the C numeric locale; set once, before any thread exists
     lucidra_player::mpv::use_c_numeric_locale();
@@ -167,6 +174,7 @@ fn main() -> ExitCode {
         }
     };
     lucidra_media::image::raw_helper::shutdown();
+    lucidra_player::mpv::grab::child::shutdown();
     code
 }
 

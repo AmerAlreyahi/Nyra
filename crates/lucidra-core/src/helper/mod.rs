@@ -19,3 +19,7 @@ pub mod server;
 pub mod wire;
 #[cfg(test)]
 mod wire_tests;
+
+/// The short git hash this build was made from (`unknown` outside a checkout): in every helper's
+/// hello, so an app never talks to a helper left over from another build.
+pub const BUILD_ID: &str = env!("LUCIDRA_BUILD_ID");
