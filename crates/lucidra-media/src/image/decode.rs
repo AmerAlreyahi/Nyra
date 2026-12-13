@@ -6,10 +6,12 @@ use std::cell::RefCell;
 use std::fmt;
 use std::io::{Cursor, Read};
 use std::path::Path;
+use std::sync::Arc;
 
 use super::budget::{self, Reservation};
 use super::format::Format;
 use super::orient::Orientation;
+use super::raw;
 pub use crate::cover::Rgba;
 
 /// The full level's longest side (ADR 0011 §6: no tiles yet; every GPU and iced's atlas take it).
@@ -73,7 +75,7 @@ impl std::error::Error for Error {}
 
 /// A file's bytes and its format (by content; by extension when the content has no signature).
 pub struct Source {
-    pub bytes: Vec<u8>,
+    pub bytes: Arc<Vec<u8>>,
     pub format: Format,
     exif: Option<exif::Exif>,
     /// What this decode holds of [`budget::MEMORY`] (`None`: bytes a caller brought itself).
@@ -96,7 +98,7 @@ impl Source {
             _ => None,
         };
         Source {
-            bytes,
+            bytes: Arc::new(bytes),
             format,
             exif,
             memory: RefCell::new(memory),
@@ -134,6 +136,11 @@ fn io_error(e: std::io::Error) -> Error {
     }
 }
 
+/// How many image files this process has opened to read them (tests count the opens a photo
+/// costs: re-review 6).
+#[cfg(any(test, feature = "testing"))]
+pub static SOURCE_OPENS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Reads `path` whole (one read; every level decodes from these bytes). Regular files only, at
 /// most [`MAX_FILE_BYTES`]; the bytes are held from the decode budget while the source lives.
 pub fn read(path: &Path) -> Result<Source, Error> {
@@ -150,6 +157,8 @@ pub fn read(path: &Path) -> Result<Source, Error> {
         return Err(Error::TooLarge);
     }
     let file = std::fs::File::open(path).map_err(io_error)?;
+    #[cfg(any(test, feature = "testing"))]
+    SOURCE_OPENS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let meta = file.metadata().map_err(io_error)?;
     if !meta.is_file() {
         return Err(not_a_file());
@@ -167,8 +176,7 @@ pub fn read(path: &Path) -> Result<Source, Error> {
     if bytes.is_empty() {
         return Err(Error::Empty);
     }
-    let format = Format::sniff(&bytes)
-        .or_else(|| Format::of_path(path))
+    let format = Format::detect(&bytes, path)
         .filter(|f| f.supported())
         .ok_or_else(|| {
             Error::Unsupported(
@@ -194,8 +202,11 @@ pub struct Header {
     pub file_bytes: u64,
 }
 
-/// The header of `src` (no pixel decoded; SVG parses the document).
+/// The header of `src` (no pixel decoded; SVG parses the document; RAW reads dummy metadata).
 pub fn header(src: &Source) -> Result<Header, Error> {
+    if src.format == Format::Raw {
+        return raw::header(src);
+    }
     let orientation = match src.format {
         // JXL carries its own orientation and jxl-oxide applies it
         Format::Jxl | Format::Svg => Orientation::UPRIGHT,
@@ -310,14 +321,30 @@ pub fn fit_size(w: u32, h: u32, room: (u32, u32)) -> (u32, u32) {
 }
 
 /// The screen level: at least the fitted size in `room` device px (or the whole image when it is
-/// smaller), upright. JPEG decodes DCT-scaled; other formats decode whole and are halved down.
+/// smaller), upright. JPEG decodes DCT-scaled; RAW returns its embedded preview (when ≥ 640 px)
+/// or falls back to a full develop; other formats decode whole and are halved down.
 pub fn screen(src: &Source, header: &Header, room: (u32, u32)) -> Result<Rgba, Error> {
+    if src.format == Format::Raw {
+        return match raw::preview(src, header, room)? {
+            Some(px) => Ok(px),
+            None => raw::develop(src, header),
+        };
+    }
     let fit = fit_size(header.width, header.height, room);
     level(src, header, Some(fit))
 }
 
+/// The embedded preview of a RAW file at `room` size (`Ok(None)` when absent or < 640 px).
+/// Used by neighbour preloading (AC-RAW-5: never full-develop a neighbour).
+pub fn raw_preview(src: &Source, header: &Header, room: (u32, u32)) -> Result<Option<Rgba>, Error> {
+    raw::preview(src, header, room)
+}
+
 /// The full level (at most `MAX_SIDE` on its long side), upright.
 pub fn full(src: &Source, header: &Header) -> Result<Rgba, Error> {
+    if src.format == Format::Raw {
+        return raw::develop(src, header);
+    }
     level(src, header, None)
 }
 
@@ -353,6 +380,7 @@ pub fn cost(src: &Source, header: &Header, want: Option<(u32, u32)>) -> u64 {
             px(w.min(MAX_SIDE), h.min(MAX_SIDE)) * 4 * 2
         }
         Format::Jxl => px(sw, sh) * JXL_BYTES_PER_PX,
+        Format::Raw => raw::develop_cost(sw, sh),
         #[cfg(feature = "turbo")]
         Format::Jpeg => {
             let n = dct_eighths(sw, sh, want.map(|w| stored(header, w))) as u64;
@@ -635,7 +663,7 @@ pub(super) fn reader(
         Format::Tga => image::ImageFormat::Tga,
         Format::Qoi => image::ImageFormat::Qoi,
         Format::Avif => image::ImageFormat::Avif,
-        Format::Jxl | Format::Svg => {
+        Format::Jxl | Format::Svg | Format::Raw => {
             return Err(Error::Unsupported(format.extensions()[0].into()));
         }
     };

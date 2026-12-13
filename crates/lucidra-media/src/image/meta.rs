@@ -5,6 +5,8 @@
 use exif::{Exif, In, Tag, Value};
 
 use super::decode::Source;
+use super::format::Format;
+use super::raw;
 
 /// The EXIF facts the Viewer shows.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -13,6 +15,8 @@ pub struct Meta {
     pub taken: Option<String>,
     /// `Model`, prefixed by `Make` when the model does not already name it.
     pub camera: Option<String>,
+    /// `LensModel` (AC-RAW-6: shown in the info panel when present).
+    pub lens: Option<String>,
     pub f_number: Option<f64>,
     /// Exposure time in seconds.
     pub exposure: Option<f64>,
@@ -25,6 +29,11 @@ pub struct Meta {
 impl Meta {
     /// The EXIF facts of `src` (all `None` without EXIF).
     pub fn of(src: &Source) -> Meta {
+        if src.format == Format::Raw
+            && let Some(m) = raw::meta(src)
+        {
+            return m;
+        }
         match src.exif() {
             Some(e) => Meta::from_exif(e),
             None => Meta::default(),
@@ -41,8 +50,7 @@ impl Meta {
                         .map(|p| String::from_utf8_lossy(p).into_owned())
                         .collect::<Vec<_>>()
                         .join(" ");
-                    let s = s.trim_matches(|c: char| c == '\0' || c.is_whitespace());
-                    (!s.is_empty()).then(|| s.to_string())
+                    clean_exif_text(&s)
                 }
                 _ => None,
             }
@@ -59,18 +67,8 @@ impl Meta {
         let taken = text(Tag::DateTimeOriginal)
             .or_else(|| text(Tag::DateTime))
             .and_then(|t| exif_date(&t));
-        let camera = match (text(Tag::Make), text(Tag::Model)) {
-            (Some(make), Some(model)) => {
-                let first = make.split_whitespace().next().unwrap_or("").to_lowercase();
-                match model.to_lowercase().contains(&first) {
-                    true => Some(model),
-                    false => Some(format!("{make} {model}")),
-                }
-            }
-            (None, Some(model)) => Some(model),
-            (Some(make), None) => Some(make),
-            (None, None) => None,
-        };
+        let camera = format_camera(text(Tag::Make), text(Tag::Model));
+        let lens = text(Tag::LensModel);
         let iso = e
             .get_field(Tag::PhotographicSensitivity, In::PRIMARY)
             .and_then(|f| f.value.get_uint(0))
@@ -78,6 +76,7 @@ impl Meta {
         Meta {
             taken,
             camera,
+            lens,
             f_number: real(Tag::FNumber),
             exposure: real(Tag::ExposureTime),
             iso,
@@ -124,9 +123,64 @@ fn trim(v: f64, decimals: usize) -> String {
     }
 }
 
+/// Longest EXIF text value kept for UI display (camera, lens): bounds pathological tags so
+/// multi-megabyte strings never reach text layout (AC-RAW-4, AC-RAW-6).
+pub(super) const MAX_EXIF_TEXT: usize = 128;
+
+/// True for Unicode bidirectional override / isolate / mark characters that could spoof UI text
+/// in the info panel (break LOW 10, `brk_09`).
+fn is_bidi_control(c: char) -> bool {
+    matches!(
+        c,
+        '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{061C}'
+    )
+}
+
+/// Strips NULs, bidi control characters, and surrounding whitespace, rejects `rawler`'s invalid
+/// UTF-8 placeholder (`"!!!INVALID UTF8!!!"`) or U+FFFD replacement characters, and caps to
+/// [`MAX_EXIF_TEXT`] Unicode scalar values (AC-RAW-4, AC-RAW-6, break LOW 10).
+pub(super) fn clean_exif_text(s: &str) -> Option<String> {
+    if s.contains("!!!INVALID UTF8!!!") || s.contains('\u{FFFD}') {
+        return None;
+    }
+    let cleaned: String = s
+        .chars()
+        .filter(|&c| c != '\0' && !is_bidi_control(c))
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(MAX_EXIF_TEXT)
+        .collect();
+    let trimmed = cleaned.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
+/// `Model`, prefixed by `Make` when the model does not already name it.
+pub(super) fn format_camera(make: Option<String>, model: Option<String>) -> Option<String> {
+    match (
+        make.as_deref().and_then(clean_exif_text),
+        model.as_deref().and_then(clean_exif_text),
+    ) {
+        (Some(make), Some(model)) => {
+            let first = make.split_whitespace().next().unwrap_or("").to_lowercase();
+            match model.to_lowercase().contains(&first) {
+                true => Some(model),
+                false => clean_exif_text(&format!("{make} {model}")),
+            }
+        }
+        (None, Some(model)) => Some(model),
+        (Some(make), None) => Some(make),
+        (None, None) => None,
+    }
+}
+
 /// `2025:06:14 18:42:07` → `2025-06-14 18:42` (`None` for anything else, e.g. the all-zero date
 /// some cameras write).
-fn exif_date(t: &str) -> Option<String> {
+pub(super) fn exif_date(t: &str) -> Option<String> {
     let b = t.as_bytes();
     if b.len() < 16 || b[4] != b':' || b[7] != b':' || b[13] != b':' {
         return None;
@@ -229,5 +283,16 @@ mod tests {
         let m = Meta::of(&Source::new(jpeg, Format::Jpeg));
         assert_eq!(m.camera.as_deref(), Some("Canon EOS R100"));
         assert_eq!(m.exposure_line().as_deref(), Some("2 s"));
+    }
+
+    #[test]
+    fn brk_09_exif_strips_bidi_and_drops_invalid_utf8() {
+        assert_eq!(clean_exif_text("!!!INVALID UTF8!!!"), None);
+        assert_eq!(clean_exif_text("prefix !!!INVALID UTF8!!!"), None);
+        assert_eq!(clean_exif_text("bad\u{FFFD}text"), None);
+        let spoofed = "Nikon \u{202E}8Z\u{202C} \u{2066}S\u{2069}";
+        assert_eq!(clean_exif_text(spoofed).as_deref(), Some("Nikon 8Z S"));
+        let only_bidi = "\u{202A}\u{202E}\u{2066}\u{2069}\0";
+        assert_eq!(clean_exif_text(only_bidi), None);
     }
 }

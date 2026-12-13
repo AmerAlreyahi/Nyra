@@ -106,37 +106,63 @@ pub fn solid_jpeg(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
     encode(&px, w, h, image::ImageFormat::Jpeg)
 }
 
-/// One EXIF field to write.
+/// One EXIF / TIFF field to write.
 #[derive(Debug, Clone, Copy)]
 pub enum ExifEntry<'a> {
+    Bytes(u16, &'a [u8]),
     Ascii(u16, &'a str),
     Short(u16, u16),
+    Shorts(u16, &'a [u16]),
     Long(u16, u32),
+    Longs(u16, &'a [u32]),
     Rational(u16, &'a [(u32, u32)]),
+    SRational(u16, &'a [(i32, i32)]),
 }
 
 impl ExifEntry<'_> {
     fn tag(&self) -> u16 {
         match *self {
-            ExifEntry::Ascii(t, _)
+            ExifEntry::Bytes(t, _)
+            | ExifEntry::Ascii(t, _)
             | ExifEntry::Short(t, _)
+            | ExifEntry::Shorts(t, _)
             | ExifEntry::Long(t, _)
-            | ExifEntry::Rational(t, _) => t,
+            | ExifEntry::Longs(t, _)
+            | ExifEntry::Rational(t, _)
+            | ExifEntry::SRational(t, _) => t,
         }
     }
 
     /// (type, count, value bytes little-endian)
     fn encoded(&self) -> (u16, u32, Vec<u8>) {
         match *self {
+            ExifEntry::Bytes(_, b) => (1, b.len() as u32, b.to_vec()),
             ExifEntry::Ascii(_, s) => {
                 let mut b = s.as_bytes().to_vec();
                 b.push(0);
                 (2, b.len() as u32, b)
             }
             ExifEntry::Short(_, v) => (3, 1, v.to_le_bytes().to_vec()),
+            ExifEntry::Shorts(_, s) => (
+                3,
+                s.len() as u32,
+                s.iter().flat_map(|v| v.to_le_bytes()).collect(),
+            ),
             ExifEntry::Long(_, v) => (4, 1, v.to_le_bytes().to_vec()),
+            ExifEntry::Longs(_, s) => (
+                4,
+                s.len() as u32,
+                s.iter().flat_map(|v| v.to_le_bytes()).collect(),
+            ),
             ExifEntry::Rational(_, r) => (
                 5,
+                r.len() as u32,
+                r.iter()
+                    .flat_map(|(n, d)| n.to_le_bytes().into_iter().chain(d.to_le_bytes()))
+                    .collect(),
+            ),
+            ExifEntry::SRational(_, r) => (
+                10,
                 r.len() as u32,
                 r.iter()
                     .flat_map(|(n, d)| n.to_le_bytes().into_iter().chain(d.to_le_bytes()))
@@ -270,4 +296,217 @@ pub fn mean(px: &[u8], width: u32, rect: (u32, u32, u32, u32)) -> [u8; 3] {
 /// `a` and `b` are within `tolerance` per channel (lossy formats).
 pub fn near(a: [u8; 3], b: [u8; 3], tolerance: u8) -> bool {
     a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= tolerance)
+}
+
+/// Generates a minimal, valid uncompressed 16-bit Bayer RGGB DNG file (for AC-RAW-1..6 tests;
+/// never commits real camera files).
+///
+/// - `width` × `height` (even): raw sensor pixels, filled with a two-colour or quarter pattern
+///   (`sensor_rgb`: function `(x, y) -> [u16; 3]` sampled through an RGGB CFA).
+/// - `preview`: optional embedded JPEG preview `(pw, ph, jpeg_bytes)` placed in a DNG SubIFD
+///   (`NewSubFileType = 1`, `Compression = 7`).
+/// - `orientation`: optional EXIF orientation tag (1–8).
+/// - `ifd0_extra`, `exif`, `gps`: optional EXIF tags (Make, Model, LensModel, exposure, GPS…).
+#[allow(clippy::too_many_arguments)]
+pub fn dng(
+    width: u32,
+    height: u32,
+    sensor_rgb: impl Fn(u32, u32) -> [u16; 3],
+    preview: Option<(u32, u32, &[u8])>,
+    orientation: Option<u16>,
+    ifd0_extra: &[ExifEntry],
+    exif: &[ExifEntry],
+    gps: &[ExifEntry],
+) -> Vec<u8> {
+    // 16-bit uncompressed RGGB Bayer strip
+    let mut raw_strip = Vec::with_capacity((width * height * 2) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let [r, g, b] = sensor_rgb(x, y);
+            let sample = match (y % 2, x % 2) {
+                (0, 0) => r,
+                (0, 1) | (1, 0) => g,
+                _ => b,
+            };
+            raw_strip.extend_from_slice(&sample.to_le_bytes());
+        }
+    }
+
+    // sRGB D65 XYZ-to-camera identity-ish matrix (scaled by 10000)
+    const COLOR_MATRIX: [(i32, i32); 9] = [
+        (10000, 10000),
+        (0, 10000),
+        (0, 10000),
+        (0, 10000),
+        (10000, 10000),
+        (0, 10000),
+        (0, 10000),
+        (0, 10000),
+        (10000, 10000),
+    ];
+    const NEUTRAL: [(u32, u32); 3] = [(1, 1), (1, 1), (1, 1)];
+    const DNG_VER: [u8; 4] = [1, 4, 0, 0];
+    const CFA_DIM: [u16; 2] = [2, 2];
+    const CFA_PAT: [u8; 4] = [0, 1, 1, 2]; // RGGB
+    const BPS_RGB: [u16; 3] = [8, 8, 8];
+
+    // Build placeholder SubIFD entries to compute exact byte offsets.
+    let sub_count = if preview.is_some() { 2 } else { 1 };
+    let dummy_subs = [0u32; 2];
+
+    let mut root_base: Vec<ExifEntry> = vec![
+        ExifEntry::Long(0x00FE, 1), // NewSubFileType: 1 (reduced/root)
+        ExifEntry::Bytes(0xC612, &DNG_VER),
+        ExifEntry::Bytes(0xC613, &DNG_VER),
+        ExifEntry::SRational(0xC621, &COLOR_MATRIX),
+        ExifEntry::Rational(0xC628, &NEUTRAL),
+    ];
+    if let Some(o) = orientation {
+        root_base.push(ExifEntry::Short(0x0112, o));
+    }
+    for &e in ifd0_extra {
+        root_base.push(e);
+    }
+
+    // Layout: [8-byte TIFF header] [IFD0] [Exif IFD] [GPS IFD] [Raw SubIFD] [Preview SubIFD] [raw_strip] [preview_jpeg]
+    let root_at = 8usize;
+    let dummy_root = {
+        let mut r = root_base.clone();
+        r.push(ExifEntry::Longs(0x014A, &dummy_subs[..sub_count]));
+        if !exif.is_empty() {
+            r.push(ExifEntry::Long(0x8769, 0));
+        }
+        if !gps.is_empty() {
+            r.push(ExifEntry::Long(0x8825, 0));
+        }
+        r
+    };
+    let exif_at = root_at + ifd_len(&dummy_root);
+    let gps_at = exif_at + if exif.is_empty() { 0 } else { ifd_len(exif) };
+    let raw_ifd_at = gps_at + if gps.is_empty() { 0 } else { ifd_len(gps) };
+
+    let make_raw_ifd = |strip_offset: u32| -> Vec<ExifEntry> {
+        vec![
+            ExifEntry::Long(0x00FE, 0), // NewSubFileType = 0 (full raw)
+            ExifEntry::Long(0x0100, width),
+            ExifEntry::Long(0x0101, height),
+            ExifEntry::Short(0x0102, 16),    // BitsPerSample
+            ExifEntry::Short(0x0103, 1),     // Compression = None
+            ExifEntry::Short(0x0106, 32803), // PhotometricInterpretation = CFA
+            ExifEntry::Long(0x0111, strip_offset),
+            ExifEntry::Short(0x0115, 1),     // SamplesPerPixel
+            ExifEntry::Long(0x0116, height), // RowsPerStrip
+            ExifEntry::Long(0x0117, raw_strip.len() as u32),
+            ExifEntry::Shorts(0x828D, &CFA_DIM),
+            ExifEntry::Bytes(0x828E, &CFA_PAT),
+            ExifEntry::Long(0xC61A, 0),     // BlackLevel
+            ExifEntry::Long(0xC61D, 65535), // WhiteLevel
+        ]
+    };
+    let raw_ifd_size = ifd_len(&make_raw_ifd(0));
+    let preview_ifd_at = raw_ifd_at + raw_ifd_size;
+
+    let make_preview_ifd = |pw: u32, ph: u32, off: u32, len: u32| -> Vec<ExifEntry> {
+        vec![
+            ExifEntry::Long(0x00FE, 1), // NewSubFileType = 1 (preview)
+            ExifEntry::Long(0x0100, pw),
+            ExifEntry::Long(0x0101, ph),
+            ExifEntry::Shorts(0x0102, &BPS_RGB),
+            ExifEntry::Short(0x0103, 7), // Compression = ModernJPEG
+            ExifEntry::Short(0x0106, 6), // PhotometricInterpretation = YCbCr
+            ExifEntry::Long(0x0111, off),
+            ExifEntry::Short(0x0115, 3),
+            ExifEntry::Long(0x0116, ph),
+            ExifEntry::Long(0x0117, len),
+        ]
+    };
+    let preview_ifd_size = match preview {
+        Some((pw, ph, jp)) => ifd_len(&make_preview_ifd(pw, ph, 0, jp.len() as u32)),
+        None => 0,
+    };
+
+    let raw_data_at = preview_ifd_at + preview_ifd_size;
+    let preview_data_at = raw_data_at + raw_strip.len();
+
+    let sub_offsets = [raw_ifd_at as u32, preview_ifd_at as u32];
+    let mut root = root_base;
+    root.push(ExifEntry::Longs(0x014A, &sub_offsets[..sub_count]));
+    if !exif.is_empty() {
+        root.push(ExifEntry::Long(0x8769, exif_at as u32));
+    }
+    if !gps.is_empty() {
+        root.push(ExifEntry::Long(0x8825, gps_at as u32));
+    }
+
+    let mut out = b"II\x2a\x00\x08\x00\x00\x00".to_vec();
+    write_ifd(&mut out, &root, root_at, 0);
+    if !exif.is_empty() {
+        assert_eq!(out.len(), exif_at);
+        write_ifd(&mut out, exif, exif_at, 0);
+    }
+    if !gps.is_empty() {
+        assert_eq!(out.len(), gps_at);
+        write_ifd(&mut out, gps, gps_at, 0);
+    }
+    assert_eq!(out.len(), raw_ifd_at);
+    write_ifd(&mut out, &make_raw_ifd(raw_data_at as u32), raw_ifd_at, 0);
+    if let Some((pw, ph, jp)) = preview {
+        assert_eq!(out.len(), preview_ifd_at);
+        write_ifd(
+            &mut out,
+            &make_preview_ifd(pw, ph, preview_data_at as u32, jp.len() as u32),
+            preview_ifd_at,
+            0,
+        );
+    }
+    assert_eq!(out.len(), raw_data_at);
+    out.extend_from_slice(&raw_strip);
+    if let Some((_, _, jp)) = preview {
+        assert_eq!(out.len(), preview_data_at);
+        out.extend_from_slice(jp);
+    }
+    out
+}
+
+/// How [`patch_entry`] stores the new value.
+pub enum PatchValue<'a> {
+    /// Four bytes written into the entry's own value field.
+    Inline([u8; 4]),
+    /// Bytes appended to the file; the entry points at them.
+    Data(&'a [u8]),
+}
+
+/// Rewrites the `nth` TIFF entry whose head is (`from_tag`, `from_ty`, count 1) in a file made by
+/// [`dng`] into (`to_tag`, `to_ty`, `to_count`) with `value`: a way to put tags into the raw IFD
+/// (which [`dng`] does not take) and to forge hostile ones. Panics when there is no such entry.
+pub fn patch_entry(
+    b: &mut Vec<u8>,
+    (from_tag, from_ty): (u16, u16),
+    (to_tag, to_ty, to_count): (u16, u16, u32),
+    value: PatchValue<'_>,
+    nth: usize,
+) {
+    let mut head = [0u8; 8];
+    head[0..2].copy_from_slice(&from_tag.to_le_bytes());
+    head[2..4].copy_from_slice(&from_ty.to_le_bytes());
+    head[4..8].copy_from_slice(&1u32.to_le_bytes());
+    let pos = b
+        .windows(8)
+        .enumerate()
+        .filter(|(_, w)| *w == head)
+        .map(|(i, _)| i)
+        .nth(nth)
+        .expect("entry to patch");
+    let val = match value {
+        PatchValue::Inline(v) => v,
+        PatchValue::Data(d) => {
+            let at = b.len() as u32;
+            b.extend_from_slice(d);
+            at.to_le_bytes()
+        }
+    };
+    b[pos..pos + 2].copy_from_slice(&to_tag.to_le_bytes());
+    b[pos + 2..pos + 4].copy_from_slice(&to_ty.to_le_bytes());
+    b[pos + 4..pos + 8].copy_from_slice(&to_count.to_le_bytes());
+    b[pos + 8..pos + 12].copy_from_slice(&val);
 }
