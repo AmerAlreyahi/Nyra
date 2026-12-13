@@ -1092,6 +1092,11 @@ impl Library {
         self.failed.contains(id)
     }
 
+    /// Whether `id`'s thumbnail is being made now (asked, not yet in).
+    pub fn asked(&self, id: &Id) -> bool {
+        self.pending.contains_key(id)
+    }
+
     pub fn thumb_alpha(&self, id: &Id) -> f32 {
         match self.fresh.get(id) {
             Some(shown) => shown.alpha(self.fade_now),

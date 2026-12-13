@@ -31,7 +31,7 @@ Branch `feat/video-thumbnails` (from `claude/sleepy-cannon-e4uhiu` at `bfc06d7`;
 - AC-VT-4: `grab.rs` (`ac_vt_4_*`: 0-byte, folder, missing, audio-only, noise, truncated, playlist, deleted
   while grabbed, 10 hours, 8K, truncated MP4; after each the next film still works; each ends inside the budget).
 - AC-VT-5: `docs/perf.md` "Video thumbnails"; `library_perf.rs::ac_vt_5_*` (ignored measurement).
-- AC-VT-6: goldens `library-timeline-films-{daylight,sapphire,oled}-{ltr,rtl}@1x.png` (`tests/library.rs`).
+- AC-VT-6: goldens `library-{timeline,videos,folders}-{films|frames}-...` (`tests/library.rs`): `timeline-films`, `videos-frames` (Daylight, Sapphire, OLED) and `folders-frames` (Daylight, Sapphire), LTR and RTL. The Videos page and Folders asked for frames already (shared `want_thumbs`); `ac_vt_2_the_videos_page_and_folders_ask_for_film_frames_like_the_timeline` fails when the Videos arm of `library_grid` is removed.
 - Test proved to fail with the change off: `positions()` taking the 50 % share first fails
   `ac_vt_1_frames_come_from_10_then_25_then_50_percent` ("10 %: 133 vs 50"); reverted.
 
