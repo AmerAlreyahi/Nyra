@@ -66,3 +66,15 @@ fn review_only_work_past_its_limit_is_stuck() {
     drop(t);
     assert_eq!(hang::stuck_after(Duration::ZERO), hang::count());
 }
+
+/// A helper that exits by itself takes its (empty) frame folder with it.
+#[test]
+fn review_an_exiting_helper_removes_its_frame_folder() {
+    let scratch = std::env::temp_dir().join(format!("lucidra-vt-exit-{}", std::process::id()));
+    let file = super::frame_path(&scratch).unwrap();
+    let dir = file.parent().unwrap().to_path_buf();
+    assert!(dir.is_dir());
+    super::remove_scratch_folder();
+    assert!(!dir.exists(), "the folder is left behind");
+    let _ = std::fs::remove_dir_all(&scratch);
+}

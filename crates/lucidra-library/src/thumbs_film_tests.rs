@@ -115,7 +115,17 @@ fn review_the_trim_removes_stale_frame_files_but_not_a_running_grabs() {
         .unwrap()
         .set_modified(old)
         .unwrap();
+    // a killed helper's empty folder, long unused
+    let empty = scratch(&d).join("p2-def");
+    fs::create_dir_all(&empty).unwrap();
+    fs::OpenOptions::new()
+        .read(true)
+        .open(&empty)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
     trim(&d, 1 << 30);
+    assert!(!empty.exists(), "an old empty folder goes");
     assert!(!stale.exists(), "a kill's leftover goes");
     assert!(live.exists(), "a file a grab may be about to read stays");
     assert_eq!(thumbs::usage(&d), 0, "frame files are not thumbnails");

@@ -35,6 +35,7 @@ pub fn serve() -> ! {
         idle_exit: super::idle_exit,
         max_frame: MAX_FRAME,
         self_deadline_ms: SELF_DEADLINE_MS,
+        on_exit: || {},
     };
     shared::serve(&spec, handle_request)
 }
