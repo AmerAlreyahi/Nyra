@@ -742,3 +742,106 @@ fn ac_oled_6_the_tray_and_its_capsules_are_one_face() {
         assert_eq!(holes, 0, "a capsule is a black hole in the glass tray");
     });
 }
+
+/// A portrait photo on Sandstone (a light, warm theme) shown as the full level, as after a zoom.
+fn portrait() -> State {
+    let mut s = viewer(Scene::Mountains, true, false, GlassStyle::Tinted);
+    s.settings.appearance.light_theme = "sandstone".into();
+    let files = (0..128)
+        .map(|i| PathBuf::from(format!("/photos/IMG_{:04}.jpg", 2039 + i)))
+        .collect();
+    s.viewer.show_decoded_at(
+        lucidra_app::viewer::Stage::Full,
+        files,
+        2,
+        Header {
+            format: Format::Jpeg,
+            width: 2720,
+            height: 4080,
+            orientation: Orientation::UPRIGHT,
+            file_bytes: 3_100_000,
+        },
+        (1280, 1920, rgba(Scene::Mountains, 1280, 1920, 1)),
+        None,
+    );
+    // small, so the title pill, the back button and the arrows lie over the stage's beige bars in
+    // every turn
+    s.viewer.view = View {
+        mode: Mode::Scale(0.12),
+        pan: iced::Vector::ZERO,
+    };
+    s
+}
+
+/// A patch of the title pill's face (clear of its text) and of the previous arrow's (clear of its
+/// glyph), averaged.
+fn chrome_faces(px: &[u8], w: u32) -> [[f32; 3]; 2] {
+    let mean = |(x0, y0, x1, y1): (u32, u32, u32, u32)| {
+        let mut sum = [0.0f32; 3];
+        let mut n = 0.0;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let p = px_at(px, w, x, y);
+                (0..3).for_each(|i| sum[i] += f32::from(p[i]));
+                n += 1.0;
+            }
+        }
+        sum.map(|v| v / n)
+    };
+    [mean((74, 26, 80, 34)), mean((14, 445, 18, 455))]
+}
+
+/// Owner bug (Windows, Sandstone, 2026-12-13): after the Flip button every glass widget over the
+/// beige bars turned cool white: the mirrored full level carried no backdrop copy, so the glass
+/// fell back to its flat face. The faces are the same before and after a flip, and after a turn.
+#[test]
+fn a_flip_or_a_turn_keeps_the_glass_over_the_stage() {
+    gpu_test(|r| {
+        let mut s = portrait();
+        let (w, _, before) = draw_state(r, &s, 1.0);
+        let before = chrome_faces(&before, w);
+        let mut flat = portrait();
+        flat.settings.appearance.reduce_transparency = true;
+        let (_, _, f) = draw_state(r, &flat, 1.0);
+        let flat = chrome_faces(&f, w);
+        let far =
+            |a: [f32; 3], b: [f32; 3]| (0..3).map(|i| (a[i] - b[i]).abs()).fold(0.0, f32::max);
+        for i in 0..2 {
+            assert!(
+                far(before[i], flat[i]) > 3.0,
+                "the glass differs from the flat face before the flip ({:?} vs {:?})",
+                before[i],
+                flat[i]
+            );
+        }
+        s.viewer.flip_now();
+        let (_, _, px) = draw_state(r, &s, 1.0);
+        let after = chrome_faces(&px, w);
+        for i in 0..2 {
+            assert!(
+                far(before[i], after[i]) <= 3.0,
+                "a flip changes the glass face {i}: {:?} -> {:?}",
+                before[i],
+                after[i]
+            );
+        }
+        let mut cfg = lucidra_core::settings::Viewer::default();
+        for _ in 0..2 {
+            let _ = s.viewer.update(
+                lucidra_app::viewer::Msg::Key(lucidra_app::viewer::Key::RotateCw),
+                &mut cfg,
+                false,
+            );
+            let (_, _, px) = draw_state(r, &s, 1.0);
+            let turned = chrome_faces(&px, w);
+            for i in 0..2 {
+                assert!(
+                    far(before[i], turned[i]) <= 3.0,
+                    "a turn changes the glass face {i}: {:?} -> {:?}",
+                    before[i],
+                    turned[i]
+                );
+            }
+        }
+    });
+}
