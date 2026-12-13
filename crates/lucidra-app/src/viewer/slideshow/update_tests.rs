@@ -468,3 +468,39 @@ fn review_ss_1_thumb_and_preview_refine_live_during_slideshow() {
         "Preview -> Screen must refine in place"
     );
 }
+
+#[test]
+fn review_ss_2_mouse_back_forward_routes_through_slideshow() {
+    use crate::viewer::Go;
+
+    let t0 = Instant::now();
+    let mut v = viewer_with(5, 2, t0);
+    let mut s = settings::Viewer {
+        slideshow_shuffle: true,
+        ..settings::Viewer::default()
+    };
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    let start_idx = v.index;
+    let gen0 = v.slideshow.timer_gen;
+
+    // Mouse Forward (Msg::Go(Go::Next)) advances in slideshow order and restarts timer.
+    let _ = v.update(Msg::Go(Go::Next), &mut s, false);
+    assert_eq!(
+        Some(v.index),
+        v.slideshow.order.current(),
+        "index and order.pos must stay in sync"
+    );
+    assert!(v.slideshow.timer_gen > gen0);
+
+    // Mouse Back (Msg::Go(Go::Previous)) steps back in slideshow order to start_idx.
+    let _ = v.update(Msg::Go(Go::Previous), &mut s, false);
+    assert_eq!(v.index, start_idx);
+    assert_eq!(Some(v.index), v.slideshow.order.current());
+
+    // After another Back and Stop, Viewer lands on the exact photo shown.
+    let _ = v.update(Msg::Go(Go::Previous), &mut s, false);
+    let shown = v.index;
+    assert_eq!(Some(shown), v.slideshow.order.current());
+    let _ = v.update(Msg::Slideshow(SsMsg::Stop), &mut s, false);
+    assert_eq!(v.index, shown);
+}

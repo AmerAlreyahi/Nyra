@@ -64,6 +64,13 @@ impl Viewer {
                     return self.slideshow_on_decode(settings);
                 }
             }
+            Msg::Go(go) if self.slideshow.active => {
+                return match go {
+                    Go::Next => self.slideshow_step(true, settings),
+                    Go::Previous => self.slideshow_step(false, settings),
+                    Go::First | Go::Last => Task::none(),
+                };
+            }
             Msg::Go(go) => return self.go(go, settings),
             Msg::Key(key) => return self.key(key, settings, rtl, fx),
             Msg::ZoomIn | Msg::ZoomOut => {
