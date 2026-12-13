@@ -23,6 +23,7 @@ use crate::app::{Message, State};
 use crate::grid::{Grid, Kind as RowKind};
 use crate::i18n::{self, Strings};
 use crate::library::{self, Filter, From, Msg, Ordered, Thumb, Which};
+use crate::view::pill::Pill;
 use crate::zoom::shape::{Grouping, Shape};
 
 /// The page's side padding (the title's, `view::content`'s): polish 2026-12-07, 32 (was 24).
@@ -397,6 +398,7 @@ fn virtual_rows<'a>(
                 let ids = grid_items(lib, which, &ord);
                 let from = from_of(which, shape);
                 let label = matches!(which, Which::Folder(_));
+                let pill = shape.zoom != lucidra_core::zoom::Zoom::Tiny;
                 let tiles: Vec<Element<'a, Message>> = (items.0..items.1)
                     .map(|k| {
                         let item = ids[k as usize];
@@ -410,8 +412,18 @@ fn virtual_rows<'a>(
                             // (above the screen: nobody sees it enter)
                             false => 0,
                         };
-                        let build =
-                            || tile(state, item, grid.widths[k as usize], r.h, from, label, s);
+                        let build = || {
+                            tile(
+                                state,
+                                item,
+                                grid.widths[k as usize],
+                                r.h,
+                                from,
+                                label,
+                                pill,
+                                s,
+                            )
+                        };
                         match entering {
                             true => lib.stagger.view(state.now, place, build),
                             false => build(),
@@ -498,6 +510,7 @@ fn reflow_rows<'a>(
     let ids = grid_items(lib, which, &ord);
     let old_ids = grid_items(lib, which, from_ord);
     let from = from_of(which, shape);
+    let pill = shape.zoom != lucidra_core::zoom::Zoom::Tiny;
     let mut layers: Vec<Element<'a, Message>> = Vec::with_capacity(a.len() + b.len() + 8);
     for i in grid.visible(y0, y1) {
         if let RowKind::Header(sec) = grid.rows[i].kind
@@ -514,7 +527,7 @@ fn reflow_rows<'a>(
         // (x counts from the start edge: the end edge in right-to-left)
         let x = if dir::rtl() { w - x - tw } else { x };
         layers.push(
-            pin(tile(state, item, tw, th, from, false, s))
+            pin(tile(state, item, tw, th, from, false, pill, s))
                 .position(Point::new(x, ty + lag))
                 .into(),
         );
@@ -586,9 +599,6 @@ fn section_head<'a>(
     .into()
 }
 
-/// The least tile (width, height) that shows a video's length pill.
-const PILL_MIN: (f32, f32) = (96.0, 80.0);
-
 /// A section heading's role (the canvas's 17 px semibold; the kit's nearest, 16 px).
 const SECTION_HEAD: Role = Role::PAGE_TITLE;
 
@@ -620,6 +630,7 @@ fn tile<'a>(
     h: f32,
     from: From,
     label: bool,
+    pill: bool,
     s: &'static Strings,
 ) -> Element<'a, Message> {
     let lib = &state.library;
@@ -674,17 +685,22 @@ fn tile<'a>(
             blank(w, pic_h, opacity, inner)
         }
     };
-    let pic: Element<'a, Message> = match (it.kind, it.duration_ms) {
-        // (the length pill needs room: the Tiny level's tiles are too small for it)
-        (Kind::Video, ms) if ms > 0 && w >= PILL_MIN.0 && pic_h >= PILL_MIN.1 => {
-            let pill = media::glass_pill(
-                row![
-                    icon::icon(Icon::Play, 10.0).color(m::ON_GLASS),
-                    text::text(Role::META_STRONG, duration(ms)).color(m::ON_GLASS)
-                ]
-                .spacing(4)
-                .align_y(Center),
-            );
+    // (every level but Tiny; the pill fits its tile by its own width: `pill::Pill`)
+    let len =
+        (pill && it.kind == Kind::Video && it.duration_ms > 0).then(|| duration(it.duration_ms));
+    let form = len
+        .as_ref()
+        .map_or(Pill::None, |l| Pill::fit(w, pic_h, l.chars().count()));
+    let pic: Element<'a, Message> = match len {
+        Some(len) if form != Pill::None => {
+            let label = text::text(Role::META_STRONG, len).color(m::ON_GLASS);
+            let pill = media::glass_pill(match form {
+                Pill::Full => row![icon::icon(Icon::Play, 10.0).color(m::ON_GLASS), label]
+                    .spacing(4)
+                    .align_y(Center)
+                    .into(),
+                _ => Element::from(label),
+            });
             stack![
                 pic,
                 container(pill)
@@ -692,7 +708,7 @@ fn tile<'a>(
                     .height(pic_h)
                     .align_x(dir::end())
                     .align_y(Alignment::End)
-                    .padding(8)
+                    .padding(form.margin())
             ]
             .into()
         }
