@@ -12,6 +12,8 @@ pub mod natural;
 pub mod orient;
 pub mod pool;
 pub mod probe;
+pub mod raw;
+pub mod raw_helper;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod thumb;
@@ -41,17 +43,36 @@ pub enum Step {
 /// Opens `path` for display in a `room` px stage (device px): header → preview → facts →
 /// screen level, each handed to `on` as soon as it is ready. Stops between steps once `ticket`
 /// is cancelled (nothing more is sent). Blocking: run it on the pool.
-pub fn open(
+pub fn open(path: &Path, room: (u32, u32), ticket: &Ticket, on: impl FnMut(Result<Step, Error>)) {
+    open_with(path, room, true, ticket, on);
+}
+
+/// Like [`open`], with `allow_raw_develop` controlling whether a RAW file without a usable
+/// embedded preview (≥ 640 px) runs a full develop (AC-RAW-3, current image) or stops after
+/// header + metadata (AC-RAW-5, ±2 neighbours preload previews only).
+pub fn open_with(
     path: &Path,
     room: (u32, u32),
+    allow_raw_develop: bool,
     ticket: &Ticket,
     mut on: impl FnMut(Result<Step, Error>),
 ) {
+    if is_raw_by_extension(path) && open_raw(path, room, allow_raw_develop, ticket, &mut on) {
+        return;
+    }
     let live = || !ticket.cancelled();
     let src = match decode::read(path) {
         Ok(src) => src,
         Err(e) => return on(Err(e)),
     };
+    if src.format == Format::Raw && raw_helper::use_helper() {
+        // A RAW under another extension (a DNG named .jpg): never decoded in this process.
+        drop(src);
+        if !open_raw(path, room, allow_raw_develop, ticket, &mut on) {
+            on(Err(Error::Damaged(raw_helper::NOT_RAW.into())));
+        }
+        return;
+    }
     let header = match decode::header(&src) {
         Ok(h) => h,
         Err(e) => return on(Err(e)),
@@ -60,6 +81,32 @@ pub fn open(
         return;
     }
     on(Ok(Step::Header(header)));
+    if src.format == Format::Raw {
+        // RAW: emit EXIF metadata early, then try the embedded JPEG preview (≥ 640 px).
+        on(Ok(Step::Meta(Meta::of(&src))));
+        if !live() {
+            return;
+        }
+        match decode::raw_preview(&src, &header, room) {
+            Ok(Some(px)) => {
+                if live() {
+                    on(Ok(Step::Screen(px)));
+                }
+            }
+            Ok(None) | Err(_) if allow_raw_develop => {
+                // AC-RAW-3: no usable preview -> develop directly on the worker thread while the
+                // viewer shows the loading placeholder from Step::Header.
+                let developed = decode::full(&src, &header);
+                if live() {
+                    on(developed.map(Step::Full));
+                }
+            }
+            Ok(None) | Err(_) => {
+                // AC-RAW-5: neighbour without a usable preview — never full-develop a neighbour.
+            }
+        }
+        return;
+    }
     if let Some(preview) = decode::preview(&src, &header)
         && live()
     {
@@ -78,12 +125,85 @@ pub fn open(
     }
 }
 
+/// True when `path` names a camera RAW and RAWs go through the helper process. Decided by the
+/// extension alone: no extra stat/open/read for the other formats (round 3, finding 12). A RAW
+/// under a non-RAW extension is caught after the plain read (`Source::format`).
+fn is_raw_by_extension(path: &Path) -> bool {
+    raw_helper::use_helper() && Format::of_path(path) == Some(Format::Raw)
+}
+
+/// [`open_with`] for a RAW, all of it inside the helper process. False when the helper says the
+/// file is not a RAW (a JPEG named `.nef`): nothing was sent, the caller decodes it normally.
+fn open_raw(
+    path: &Path,
+    room: (u32, u32),
+    allow_raw_develop: bool,
+    ticket: &Ticket,
+    on: &mut impl FnMut(Result<Step, Error>),
+) -> bool {
+    let live = || !ticket.cancelled();
+    if !live() {
+        return true;
+    }
+    match raw_helper::open(path, room, allow_raw_develop, ticket) {
+        Ok(reply) => {
+            if !live() {
+                return true;
+            }
+            on(Ok(Step::Header(reply.header)));
+            if !live() {
+                return true;
+            }
+            on(Ok(Step::Meta(reply.meta)));
+            if !live() {
+                return true;
+            }
+            match reply.pixels {
+                Some(raw_helper::OpenPixels::Screen(px)) => on(Ok(Step::Screen(px))),
+                Some(raw_helper::OpenPixels::Full(px)) => on(Ok(Step::Full(px))),
+                None => {}
+            }
+        }
+        Err(e) if raw_helper::is_not_raw(&e) => return false,
+        Err(e) => {
+            if live() {
+                on(Err(e));
+            }
+        }
+    }
+    true
+}
+
 /// The full level of `path` (asked for when the zoom needs more pixels than the screen level).
 pub fn full(path: &Path, ticket: &Ticket, mut on: impl FnMut(Result<Step, Error>)) {
-    let result = decode::read(path).and_then(|src| {
-        let header = decode::header(&src)?;
-        decode::full(&src, &header)
-    });
+    // False when the helper says the file is not a RAW: the caller decodes it normally.
+    let via_helper = |on: &mut dyn FnMut(Result<Step, Error>)| {
+        if !ticket.cancelled() {
+            let result = raw_helper::full(path, ticket);
+            if matches!(&result, Err(e) if raw_helper::is_not_raw(e)) {
+                return false;
+            }
+            if !ticket.cancelled() {
+                on(result.map(Step::Full));
+            }
+        }
+        true
+    };
+    if is_raw_by_extension(path) && via_helper(&mut on) {
+        return;
+    }
+    let src = match decode::read(path) {
+        Ok(src) => src,
+        Err(e) => return on(Err(e)),
+    };
+    if src.format == Format::Raw && raw_helper::use_helper() {
+        drop(src);
+        if !via_helper(&mut on) {
+            on(Err(Error::Damaged(raw_helper::NOT_RAW.into())));
+        }
+        return;
+    }
+    let result = decode::header(&src).and_then(|h| decode::full(&src, &h));
     if !ticket.cancelled() {
         on(result.map(Step::Full));
     }

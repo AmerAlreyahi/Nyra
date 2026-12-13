@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
-use lucidra_media::image::{Rgba, Ticket, thumb};
+use lucidra_media::image::{Error, Rgba, Ticket, thumb};
 
 use crate::frames::{self, Source};
 use crate::ident::{self, Id};
@@ -75,8 +75,9 @@ pub enum Made {
     /// without a cover, or a file that does not decode (its tile shows the kind's glyph). Final:
     /// not asked again this session.
     None,
-    /// The request was cancelled before its picture was made (its tile scrolled away): nothing
-    /// is known, it is asked again when it comes back.
+    /// The request was cancelled before its picture was made (its tile scrolled away), or an I/O
+    /// failure stopped it (an unreadable disk, no RAW helper): nothing is known about the file,
+    /// it is asked again when it comes back.
     Cancelled,
 }
 
@@ -104,7 +105,14 @@ pub fn load_or_make(
         return Made::Picture(rgba);
     }
     let made = match kind {
-        Kind::Image => thumb::make(path, ticket, preview).ok(),
+        Kind::Image => match thumb::make(path, ticket, preview) {
+            Ok(rgba) => Some(rgba),
+            // A read or helper I/O failure says nothing about the file: not final, asked again
+            // when the tile comes back. (ponytail: a file the OS keeps failing to read is retried
+            // each time its tile scrolls in; it is one failed open.)
+            Err(Error::Io(_)) => return Made::Cancelled,
+            Err(_) => None,
+        },
         Kind::Audio => crate::probe::audio_cover(path).and_then(|b| thumb::from_bytes(b).ok()),
         Kind::Video => match frames::best(film_frames, path, &scratch(cache)) {
             frames::Found::Frame(f) => Some(f),
@@ -323,6 +331,25 @@ mod tests {
         );
         assert!(matches!(got, Made::Cancelled), "{got:?}");
         assert!(!file(&d.join("cache"), &[3u8; 32]).exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Re-review 5: a read failure (here: the "photo" is a folder) says nothing about the file,
+    /// so it is asked again later, not remembered as "no picture" for good.
+    #[test]
+    fn rereview_5_an_io_failure_is_not_a_final_none() {
+        let d = temp("io-failure");
+        let not_a_file = d.join("p.jpg");
+        fs::create_dir_all(&not_a_file).unwrap();
+        let got = load_or_make(
+            &d.join("cache"),
+            &[4u8; 32],
+            &not_a_file,
+            Kind::Image,
+            &Ticket::new(),
+            |_| {},
+        );
+        assert!(matches!(got, Made::Cancelled), "{got:?}");
         let _ = fs::remove_dir_all(&d);
     }
 

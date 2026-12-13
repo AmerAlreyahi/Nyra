@@ -28,6 +28,14 @@ fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1e3
 }
 
+/// One GPU test at a time in this binary: parallel wgpu devices crashed Windows CI's adapter
+/// (0xc0000005, run 49089470371). Each test holds this for its whole body.
+static GPU: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn one_gpu() -> std::sync::MutexGuard<'static, ()> {
+    GPU.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn renderer() -> Option<iced::Renderer> {
     let r = gpu::renderer();
     if r.is_none() {
@@ -105,6 +113,7 @@ fn mean_diff(a: &[u8], b: &[u8]) -> f64 {
 /// shows the new look before the picture does.
 #[test]
 fn ac_tcf_3_no_frame_shows_the_new_look_before_the_picture() {
+    let _gpu = one_gpu();
     let Some(mut r) = renderer() else { return };
     let (mut s, mut kept, t0) = window(&mut r, SIZE, 1.0);
     let (w, h, old, _) = draw(&mut r, &s, &mut kept, SIZE, 1.0);
@@ -163,6 +172,7 @@ fn ac_tcf_3_no_frame_shows_the_new_look_before_the_picture() {
 /// last frame, and the frames after it are the same as without a capture.
 #[test]
 fn glass_on_screen_survives_a_capture() {
+    let _gpu = one_gpu();
     use lucidra_app::context::{self as ctx, Place};
     use lucidra_app::library;
     let Some(mut r) = renderer() else { return };
@@ -228,6 +238,7 @@ fn glass_on_screen_survives_a_capture() {
 /// AC-TCF-6: the costs, per screen size.
 #[test]
 fn ac_tcf_6_the_crossfade_costs_one_capture_and_a_screen_of_memory() {
+    let _gpu = one_gpu();
     let Some(mut r) = renderer() else { return };
     let n: usize = std::env::var("LUCIDRA_TCF_MEASURE")
         .ok()
@@ -304,6 +315,7 @@ fn ac_tcf_6_the_crossfade_costs_one_capture_and_a_screen_of_memory() {
 /// AC-TCF-6: twenty quick changes (20 ms apart): one capture while a fade runs, not one per change.
 #[test]
 fn ac_tcf_6_quick_changes_share_one_capture() {
+    let _gpu = one_gpu();
     let Some(mut r) = renderer() else { return };
     let (mut s, mut kept, t0) = window(&mut r, SIZE, 1.0);
     let (w, h, _, _) = draw(&mut r, &s, &mut kept, SIZE, 1.0);
