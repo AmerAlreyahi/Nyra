@@ -236,12 +236,16 @@ fn round_trip(
         payload,
         timeout,
         cancelled: &cancelled,
+        retire: None,
     };
     match hub(slot).call(&SPEC, &req, None) {
         Ok(frame) => decode_response(id, &frame, temp_path),
         Err(Failure::Cancelled) => Err(Error::Io("cancelled".into())),
         Err(Failure::Timeout) => Err(Error::Damaged("RAW decode timed out".into())),
-        Err(Failure::Dead) => Err(Error::Damaged("corrupt or unsupported RAW file".into())),
+        // (a shutdown under a request ends it as before: RAW's callers expect Damaged)
+        Err(Failure::Dead | Failure::Stopped) => {
+            Err(Error::Damaged("corrupt or unsupported RAW file".into()))
+        }
         Err(Failure::Unavailable(m)) => Err(Error::Io(m)),
     }
 }

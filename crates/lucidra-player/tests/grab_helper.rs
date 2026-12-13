@@ -295,3 +295,27 @@ fn adr_0018_enough_ends_the_helpers_grab_early() {
     assert!(one * 2 < three, "{one:?} vs {three:?}");
     shutdown();
 }
+
+/// A helper the app itself stops (shutdown) under a grab is no verdict on the film: not final.
+#[test]
+fn review_a_helper_stopped_by_the_app_never_makes_a_film_final() {
+    let _one = serial();
+    let d = Dir::new("vt-h-stopped");
+    if !helper_here(&d) {
+        return;
+    }
+    shutdown();
+    let f = d.0.join("big.y4m");
+    support::y4m_luma(&f, 1280, 720, 2, 40.0, |fr, x, _| (40 + fr + x / 16) as u8);
+    let r = std::thread::scope(|s| {
+        let h = s.spawn(|| grab_one(&f, &d.scratch()));
+        let t = Instant::now();
+        while helper_pids().is_empty() && t.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        shutdown();
+        h.join().unwrap()
+    });
+    assert!(matches!(r, Err(Fail::Cancelled) | Ok(_)), "{r:?}");
+    shutdown();
+}
