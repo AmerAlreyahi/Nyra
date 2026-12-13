@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The context menu: what each row does (ctx_msg, ctx_act, copy, text edits).
+
+use super::*;
+
+impl State {
+    /// Closes the dialog; the focus goes back where it was.
+    /// The right-click menus (`context.rs`): open, move, pick, close.
+    pub(super) fn ctx_msg(&mut self, msg: context::Msg) -> Task<Message> {
+        use lucidra_kit::context_menu::Key;
+        let s = i18n::s();
+        match msg {
+            context::Msg::Open(place, at, keyboard) => {
+                // (a dialog keeps the page's menus shut; the text fields in it have theirs)
+                let in_dialog = matches!(place, Place::Text(Field::SettingsSearch, _));
+                if self.modal != Modal::None && !in_dialog {
+                    return Task::none();
+                }
+                // AC-CTX-3: the target follows the selection; outside selection mode a
+                // right-click acts on that one item and changes no mode
+                // ponytail: no selection mode yet (SEL); the selection's own menu comes with it.
+                let rows = context::rows(&place, self);
+                self.ctx =
+                    (!rows.is_empty()).then(|| context::Menu::new(place, at, rows, keyboard));
+            }
+            context::Msg::KeyOpen => {
+                if self.modal != Modal::None {
+                    return Task::none();
+                }
+                let place = match () {
+                    _ if self.video.covers() => Some(Place::VideoStage),
+                    _ if self.viewer.shown && !self.viewer.files.is_empty() => {
+                        match self.viewer.slot().is_some_and(|s| s.error.is_some()) {
+                            true => Some(Place::ViewerError),
+                            false => Some(Place::ViewerImage),
+                        }
+                    }
+                    _ => None,
+                };
+                if let Some(place) = place {
+                    let w = self.window_size;
+                    let at = Point::new(w.width / 2.0, w.height / 2.0);
+                    let rows = context::rows(&place, self);
+                    self.ctx =
+                        (!rows.is_empty()).then(|| context::Menu::new(place, at, rows, true));
+                }
+            }
+            context::Msg::Hover(i) => {
+                if let Some(m) = self.ctx.as_mut() {
+                    let sub = m
+                        .rows
+                        .get(i)
+                        .filter(|r| r.enabled)
+                        .and_then(|r| context::Sub::of(r.action));
+                    // ponytail: the submenu opens as the pointer comes onto its row, with no
+                    // 200 ms hover intent; add the intent (a deadline checked on pointer moves).
+                    m.sub = sub.map(|sub| context::SubMenu {
+                        parent: i,
+                        sub,
+                        focus: None,
+                    });
+                }
+            }
+            context::Msg::Pick(i) => {
+                let Some(m) = self.ctx.as_ref() else {
+                    return Task::none();
+                };
+                let Some(row) = m.rows.get(i).copied().filter(|r| r.enabled) else {
+                    return Task::none();
+                };
+                if let Some(sub) = context::Sub::of(row.action) {
+                    let m = self.ctx.as_mut().expect("checked");
+                    let keyboard = m.focus.is_some();
+                    m.sub = Some(context::SubMenu {
+                        parent: i,
+                        sub,
+                        focus: keyboard.then_some(0),
+                    });
+                    return Task::none();
+                }
+                // the menu closes at once: the action's result shows immediately (motion.md)
+                let place = self.ctx.take().expect("checked").place;
+                return self.ctx_act(place, row.action);
+            }
+            context::Msg::Choose(choice) => {
+                self.ctx = None;
+                return match choice {
+                    Choice::Speed(x) => self.video_msg(video::Msg::Speed(x)),
+                    Choice::Audio(id) => self.video_msg(video::Msg::Audio(Some(id))),
+                    Choice::Subtitle(id) => self.video_msg(video::Msg::Subtitle(id)),
+                    Choice::LoadSubtitle => self.video_msg(video::Msg::LoadSubtitle),
+                };
+            }
+            context::Msg::Key(k) => {
+                let Some(m) = self.ctx.as_ref() else {
+                    return Task::none();
+                };
+                // an open submenu the keyboard is in takes the keys first
+                if let Some(sub) = m.sub.filter(|sub| sub.focus.is_some()) {
+                    let rows = context::sub_rows(sub.sub, self, s);
+                    let n = rows.len().max(1);
+                    let f = sub.focus.unwrap_or(0);
+                    let choice = rows.get(f).map(|r| r.2);
+                    let focus = match k {
+                        Key::Up => (f + n - 1) % n,
+                        Key::Down => (f + 1) % n,
+                        Key::Home => 0,
+                        Key::End => n - 1,
+                        Key::Letter(_) => f,
+                        Key::Out => {
+                            if let Some(m) = self.ctx.as_mut() {
+                                m.sub = None;
+                            }
+                            return Task::none();
+                        }
+                        Key::Activate | Key::Into => {
+                            return match choice {
+                                Some(c) => self.ctx_msg(context::Msg::Choose(c)),
+                                None => Task::none(),
+                            };
+                        }
+                    };
+                    if let Some(sub) = self.ctx.as_mut().and_then(|m| m.sub.as_mut()) {
+                        sub.focus = Some(focus);
+                    }
+                    return Task::none();
+                }
+                let m = self.ctx.as_mut().expect("checked");
+                match k {
+                    Key::Up => m.step(-1),
+                    Key::Down => m.step(1),
+                    Key::Home => m.focus = (!m.rows.is_empty()).then_some(0),
+                    Key::End => m.focus = m.rows.len().checked_sub(1),
+                    Key::Out => m.sub = None,
+                    Key::Into | Key::Activate => {
+                        let submenu = m
+                            .focus
+                            .and_then(|f| m.rows.get(f))
+                            .map(|r| context::Sub::of(r.action).is_some());
+                        if let (Some(f), Some(sub)) = (m.focus, submenu)
+                            && (sub || k == Key::Activate)
+                        {
+                            return self.ctx_msg(context::Msg::Pick(f));
+                        }
+                    }
+                    Key::Letter(c) => {
+                        let labels: Vec<&str> = (m.rows.iter())
+                            .map(|r| context::vocab(r.action, s).label)
+                            .collect();
+                        m.typed(c, Instant::now(), &labels);
+                    }
+                }
+            }
+            // (dismissed by a press outside: it fades out)
+            context::Msg::Close => {
+                if let Some(m) = self.ctx.take() {
+                    self.fades.dismiss(m);
+                }
+            }
+            context::Msg::Launched(open, Err(why)) => {
+                self.ctx_failed = Some(context::Failed {
+                    open,
+                    why,
+                    copy: false,
+                });
+            }
+            context::Msg::Copied(Err(_)) => self.ctx_failed = Some(context::Failed::copy()),
+            context::Msg::Copied(Ok(_)) => self.copied_at = Some(Instant::now()),
+            context::Msg::Launched(_, Ok(())) | context::Msg::Nothing => {}
+            context::Msg::DismissFailure => self.ctx_failed = None,
+        }
+        Task::none()
+    }
+
+    /// Does what a picked row says, on what the menu was opened on.
+    pub(super) fn ctx_act(&mut self, place: Place, action: Action) -> Task<Message> {
+        use lucidra_kit::float_player::Press as Fp;
+        use lucidra_kit::now_playing::Press as Np;
+        let file = |path: Option<std::path::PathBuf>, open: bool| -> Task<Message> {
+            let Some(path) = path else {
+                return Task::none();
+            };
+            Task::perform(
+                context::blocking(move || match open {
+                    true => lucidra_platform::reveal::open_default(&path),
+                    false => lucidra_platform::reveal::show_in_folder(&path),
+                }),
+                // (the menu closed at the pick: the result never touches a menu opened since)
+                move |r| {
+                    let r = r.unwrap_or(Err(lucidra_platform::reveal::Failure::Failed));
+                    Message::Ctx(context::Msg::Launched(open, r))
+                },
+            )
+        };
+        match (place, action) {
+            // the Player's picture
+            (Place::VideoStage, Action::Play | Action::Pause) => {
+                self.video_msg(video::Msg::PlayPause)
+            }
+            (Place::VideoStage, Action::FullScreen) => self.video_msg(video::Msg::Fullscreen),
+            (Place::VideoStage, Action::OpenFile) => pick_media(),
+            // the Viewer
+            (Place::ViewerImage, Action::ActualSize) => {
+                self.viewer_msg(viewer::Msg::Zoom(viewer::zoom::Mode::Scale(1.0)))
+            }
+            (Place::ViewerImage, Action::Fit) => {
+                self.viewer_msg(viewer::Msg::Zoom(viewer::zoom::Mode::Fit))
+            }
+            (Place::ViewerImage, Action::FullScreen) => self.viewer_msg(viewer::Msg::Fullscreen),
+            (Place::ViewerImage, Action::Info) => self.viewer_msg(viewer::Msg::Info),
+            (Place::ViewerImage, Action::HideControls) => self.viewer_msg(viewer::Msg::Zen),
+            (Place::ViewerImage | Place::ViewerError, Action::ShowInFolder) => {
+                file(self.viewer.current().cloned(), false)
+            }
+            (Place::ViewerImage, Action::OpenWith) => file(self.viewer.current().cloned(), true),
+            (Place::ViewerImage, Action::CopyImage) => self.copy_image(),
+            // a library tile
+            (Place::Tile { item, id, from }, Action::Open | Action::Play) => {
+                self.library_msg(library::Msg::Open(item, id, from))
+            }
+            (Place::Tile { item, id, .. }, Action::Copy) => {
+                // ponytail: one tile (no selection yet); Copy acts on the selection with SEL
+                let path = self.library.catalog.as_ref().and_then(|c| {
+                    let i = match c.items.get(item as usize) {
+                        Some(it) if it.id == id => item,
+                        _ => c.items.iter().position(|it| it.id == id)? as u32,
+                    };
+                    c.path(i)
+                });
+                match path {
+                    Some(p) => copy(lucidra_platform::clipboard::Content::Files(vec![p])),
+                    None => Task::none(),
+                }
+            }
+            (Place::Tile { item, id, .. }, Action::ShowInFolder | Action::OpenWith) => {
+                // (the item found again by its id: a catalog may have come in between)
+                let path = self.library.catalog.as_ref().and_then(|c| {
+                    let i = match c.items.get(item as usize) {
+                        Some(it) if it.id == id => item,
+                        _ => c.items.iter().position(|it| it.id == id)? as u32,
+                    };
+                    c.path(i)
+                });
+                file(path, action == Action::OpenWith)
+            }
+            // a folder, a root
+            (Place::Folder { dir, .. }, Action::Open) => {
+                self.library_msg(library::Msg::Select(dir))
+            }
+            (Place::Folder { dir, .. }, Action::ShowInFolder) => {
+                // (a folder shows itself in its parent, selected)
+                let path = self.library.catalog.as_ref().and_then(|c| c.dir_path(dir));
+                file(path, false)
+            }
+            (Place::Folder { dir, .. }, Action::Rescan | Action::RemoveFolder) => {
+                let root = self.library.catalog.as_ref().and_then(|c| {
+                    let d = c.dirs.get(dir as usize)?;
+                    c.roots.get(d.root as usize).map(|r| r.id)
+                });
+                match (root, action) {
+                    (Some(id), Action::Rescan) => self.library_msg(library::Msg::Rescan(id)),
+                    (Some(id), _) => {
+                        self.modal = Modal::RemoveFolder(id, None);
+                        Task::none()
+                    }
+                    (None, _) => Task::none(),
+                }
+            }
+            // a queue row
+            (Place::QueueRow(i), Action::Play | Action::PlayNext | Action::RemoveFromQueue) => {
+                self.player.focus = Some(i);
+                self.player_msg(player::Msg::Key(match action {
+                    Action::Play => PlayerKey::Enter,
+                    Action::PlayNext => PlayerKey::PlayNext,
+                    _ => PlayerKey::Remove,
+                }))
+            }
+            // the floating player
+            (Place::FloatPlayer, Action::Play | Action::Pause) => {
+                self.current_msg(current::Msg::Press(Fp::PlayPause))
+            }
+            (Place::FloatPlayer, Action::Previous) => {
+                self.player_msg(player::Msg::Press(Np::Previous))
+            }
+            (Place::FloatPlayer, Action::Next) => self.player_msg(player::Msg::Press(Np::Next)),
+            (Place::FloatPlayer, Action::GoToNowPlaying) => {
+                self.current_msg(current::Msg::Press(Fp::Expand))
+            }
+            // the sidebar
+            (Place::Sidebar(_), Action::CollapseSidebar) => self.step(Message::ToggleSidebar),
+            (Place::Sidebar(_), Action::AddFolder) => self.library_msg(library::Msg::PickFolder),
+            // a text field: its value and its setter
+            (Place::Text(field, sel), _) => self.ctx_text(field, sel, action),
+            _ => Task::none(),
+        }
+    }
+
+    /// Copy image (the Viewer's menu row, Ctrl+C): the picture on screen to the clipboard, on
+    /// the clipboard thread (the pixels are the texture's shared bytes: nothing is copied on the
+    /// UI thread).
+    pub(super) fn copy_image(&mut self) -> Task<Message> {
+        match viewer::picture(&self.viewer) {
+            Some((width, height, pixels)) => copy(lucidra_platform::clipboard::Content::Image {
+                width,
+                height,
+                rgba: Box::new(pixels),
+            }),
+            None => Task::none(),
+        }
+    }
+
+    /// The text fields' edit menu: Cut, Copy, Paste (the clipboard read only now, on the
+    /// pick), Select all.
+    pub(super) fn ctx_text(
+        &mut self,
+        field: Field,
+        sel: lucidra_kit::context_menu::Selection,
+        action: Action,
+    ) -> Task<Message> {
+        use iced::widget::operation;
+        let (value, id) = match field {
+            Field::Search => (self.search.clone(), SEARCH_ID),
+            Field::SettingsSearch => (self.find.query.clone(), SETTINGS_SEARCH_ID),
+        };
+        let set = move |v: String| match field {
+            Field::Search => Message::Search(v),
+            Field::SettingsSearch => Message::SettingsSearch(v),
+        };
+        let caret = |v: &str, bytes: usize| {
+            iced::widget::text_input::Value::new(&v[..bytes.min(v.len())]).len()
+        };
+        match action {
+            Action::Copy => iced::clipboard::write(context::selected(&value, sel).to_string()),
+            Action::Cut => {
+                let cut = context::selected(&value, sel).to_string();
+                let (rest, at) = context::replaced(&value, sel, "");
+                let to = caret(&rest, at);
+                let task = self.step(set(rest));
+                Task::batch([
+                    iced::clipboard::write(cut),
+                    task,
+                    operation::focus(id),
+                    operation::move_cursor_to(id, to),
+                ])
+            }
+            Action::Paste => iced::clipboard::read().map(move |got| match got {
+                Some(text) => {
+                    // (one line: a field takes no line breaks)
+                    let text = text.replace(['\r', '\n'], " ");
+                    let (v, _) = context::replaced(&value, sel, &text);
+                    set(v)
+                }
+                None => Message::Ctx(context::Msg::Nothing),
+            }),
+            Action::SelectAll => Task::batch([operation::focus(id), operation::select_all(id)]),
+            _ => Task::none(),
+        }
+    }
+
+    pub(super) fn close_modal(&mut self) -> Task<Message> {
+        // (the confirm asked from Settings › Library goes back to it)
+        if let Modal::RemoveFolder(_, Some(page)) = self.modal {
+            self.modal = Modal::Settings(page);
+            return Task::none();
+        }
+        self.modal = Modal::None;
+        self.find.clear();
+        self.mark = None;
+        match self.focus_before.take() {
+            Some(id) => iced::widget::operation::focus(id),
+            None => Task::none(),
+        }
+    }
+}
