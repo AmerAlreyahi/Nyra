@@ -147,33 +147,11 @@ pub fn parse_gain(s: &str) -> Option<f32> {
     (v.is_finite() && (-60.0..=60.0).contains(&v)).then_some(v)
 }
 
-/// The names a folder's cover goes by (any case), most usual first.
-const COVER_NAMES: &[&str] = &["cover", "folder", "front", "album"];
-const COVER_EXTS: &[&str] = &["jpg", "jpeg", "png"];
-
-/// The cover image in folder `dir`, if any (one directory listing).
+/// The cover image in folder `dir`, if any: the app-wide rule (`lucidra_core::folder_art`,
+/// docs/specs/song-covers.md AC-SC-2; one listing, not remembered: callers that ask for many songs
+/// of a folder use `folder_art::shared().get`).
 pub fn folder_cover(dir: &Path) -> Option<PathBuf> {
-    let mut best: Option<(usize, PathBuf)> = None;
-    for entry in std::fs::read_dir(dir).ok()?.flatten() {
-        let path = entry.path();
-        let (Some(stem), Some(ext)) = (
-            path.file_stem().and_then(|s| s.to_str()),
-            path.extension().and_then(|s| s.to_str()),
-        ) else {
-            continue;
-        };
-        if !COVER_EXTS.iter().any(|e| e.eq_ignore_ascii_case(ext)) {
-            continue;
-        }
-        if let Some(rank) = COVER_NAMES
-            .iter()
-            .position(|n| n.eq_ignore_ascii_case(stem))
-            && best.as_ref().is_none_or(|(r, _)| rank < *r)
-        {
-            best = Some((rank, path));
-        }
-    }
-    best.map(|(_, p)| p)
+    lucidra_core::folder_art::find(dir)
 }
 
 /// The art's encoded bytes (JPEG / PNG): the front cover inside the file, else its first
