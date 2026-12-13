@@ -68,22 +68,6 @@ rawler = { version = "0.8", default-features = false }
 # thread count lazily on the first full RAW develop (MIT OR Apache-2.0).
 rayon = { version = "1", default-features = false }
 
-# OS memory cap (`setrlimit`, `prctl(PR_SET_PDEATHSIG)`) for the `lucidra-raw` helper process
-# (ADR 0017). Already in the tree (lucidra-platform, lucidra-library, lucidra-player); no new crate.
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
-# Windows Job Object (`JOB_OBJECT_LIMIT_PROCESS_MEMORY` + `KILL_ON_JOB_CLOSE`) for the
-# `lucidra-raw` helper process (ADR 0017). Already in the tree via `lucidra-platform` / `winit`;
-# no new crate.
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.52", default-features = false, features = [
-    "Win32_Foundation",
-    "Win32_Security",
-    "Win32_System_JobObjects",
-    "Win32_System_Threading",
-] }
-
 # Tiny standalone wrapper for `lucidra-media`'s own integration tests (`CARGO_BIN_EXE_lucidra-raw`).
 # The shipped app invokes itself as `lucidra --raw-helper` (ADR 0017: one binary).
 [[bin]]

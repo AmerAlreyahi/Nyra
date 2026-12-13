@@ -8,20 +8,18 @@
 //! between stages and stays warm), except in its develop stage, which cannot stop between stages:
 //! there the helper is killed at once (about 70 ms to respawn, against the rest of a ~430 ms
 //! develop). It is also killed on timeout or crash.
-use std::io::BufReader;
+use std::ffi::OsString;
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use lucidra_core::helper::client::{Failure, Hub, Request, Spec};
 
 use super::codec::*;
 use super::guard::TempGuard;
-#[cfg(windows)]
-use super::guard::WinJob;
 use super::{
     DEFAULT_FULL_TIMEOUT, DEFAULT_OPEN_TIMEOUT, HELPER_ENV, HELPER_HOOKS, OpenPixels, OpenReply,
-    idle_exit, request_timeout, resolve_command,
+    idle_exit, mem_limit_bytes, request_timeout, resolve_command,
 };
 use crate::image::decode::{Error, Rgba};
 use crate::image::pool::Ticket;
@@ -50,11 +48,6 @@ enum Slot {
 /// Queue priority inside a helper (0 first).
 const PRIO_CURRENT: u8 = 0;
 const PRIO_NEIGHBOUR: u8 = 1;
-/// How long a cancelled in-flight request may take to stop before its helper is killed.
-const CANCEL_GRACE: Duration = Duration::from_millis(500);
-/// How often a waiting caller looks at its ticket.
-const POLL: Duration = Duration::from_millis(10);
-
 // ponytail: a running request is never pre-empted by a higher-priority one (it stops only on its
 // own cancel): a preview decode runs to its next stage check (~30 ms), a develop (~430 ms) is
 // abandoned by killing the helper (+~70 ms respawn). One thumbnail helper serves the whole
@@ -204,355 +197,51 @@ pub fn full(path: &Path, ticket: &Ticket) -> Result<Rgba, Error> {
         .ok_or_else(|| Error::Damaged("RAW develop produced no image".into()))
 }
 
-// --- One helper: turn-taking, spawn, exchange ---
+// --- The RAW helper's hubs ---
 
-/// A helper's shared state. The `Client` is taken out of it for the duration of a request, so
-/// nothing holds the lock while a decode runs.
-struct Hub {
-    state: Mutex<State>,
-    turn: Condvar,
-}
-
-struct State {
-    idle: Option<Client>,
-    /// The running child, also while its client is out on a request (for `stop` and `pid`).
-    child: Option<Arc<Mutex<Child>>>,
-    busy: bool,
-    /// (priority, arrival) of every caller waiting for its turn.
-    queue: Vec<(u8, u64)>,
-    arrivals: u64,
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-impl Hub {
-    const fn new() -> Self {
-        Hub {
-            state: Mutex::new(State {
-                idle: None,
-                child: None,
-                busy: false,
-                queue: Vec::new(),
-                arrivals: 0,
-            }),
-            turn: Condvar::new(),
-        }
-    }
-
-    fn pid(&self) -> Option<u32> {
-        let child = lock(&self.state).child.clone()?;
-        let id = lock(&child).id();
-        Some(id)
-    }
-
-    fn stop(&self) {
-        let (idle, child) = {
-            let mut st = lock(&self.state);
-            (st.idle.take(), st.child.take())
-        };
-        drop(idle);
-        if let Some(child) = child {
-            let mut c = lock(&child);
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-    }
-
-    /// Waits for this caller's turn (highest priority first, then arrival), leaving the queue as
-    /// soon as `ticket` is cancelled. Returns the helper to use, spawned on first need.
-    fn acquire(&self, prio: u8, ticket: &Ticket) -> Result<Client, Error> {
-        let mut st = lock(&self.state);
-        st.arrivals += 1;
-        let me = (prio, st.arrivals);
-        st.queue.push(me);
-        loop {
-            let cancelled = ticket.cancelled();
-            let first = st.queue.iter().min() == Some(&me);
-            if cancelled || (first && !st.busy) {
-                st.queue.retain(|q| *q != me);
-                if cancelled {
-                    self.turn.notify_all();
-                    return Err(Error::Io("cancelled".into()));
-                }
-                break;
-            }
-            st = self
-                .turn
-                .wait_timeout(st, POLL)
-                .unwrap_or_else(|e| e.into_inner())
-                .0;
-        }
-        st.busy = true;
-        // A helper that was idle past its exit time is gone: drop it, spawn a fresh one.
-        let idle = st
-            .idle
-            .take()
-            .filter(|c| c.last_used.elapsed() < idle_exit());
-        drop(st);
-        match idle {
-            Some(c) => Ok(c),
-            None => self.spawn().inspect_err(|_| self.release(None)),
-        }
-    }
-
-    fn spawn(&self) -> Result<Client, Error> {
-        let client = Client::spawn()?;
-        lock(&self.state).child = Some(Arc::clone(&client.child));
-        Ok(client)
-    }
-
-    /// Ends this caller's turn; `None` when the helper was killed.
-    fn release(&self, client: Option<Client>) {
-        let mut st = lock(&self.state);
-        st.busy = false;
-        match client {
-            Some(mut c) => {
-                c.last_used = Instant::now();
-                st.idle = Some(c);
-            }
-            None => st.child = None,
-        }
-        drop(st);
-        self.turn.notify_all();
-    }
-}
-
-enum Outcome {
-    Frame(Vec<u8>),
-    /// The helper confirmed a cancel (it is still alive and warm).
-    Cancelled,
-    Timeout,
-    Dead,
-    /// Cancelled while developing: the helper was not worth waiting for.
-    Abandon,
-    /// The helper is a different build than this app.
-    Mismatch,
-}
+/// How the RAW helper is started and recognised (the process plumbing is `lucidra_core::helper`).
+static SPEC: Spec = Spec {
+    name: "RAW",
+    command: || resolve_command().map_err(|e| std::io::Error::other(e.to_string())),
+    env: || {
+        HELPER_ENV
+            .iter()
+            .chain(HELPER_HOOKS)
+            .filter_map(|n| Some((OsString::from(n), std::env::var_os(n)?)))
+            .collect()
+    },
+    hello: encode_hello,
+    mem_limit: mem_limit_bytes,
+    idle_exit,
+    max_frame: MAX_FRAME,
+    // First helper of this run: also clears the files a killed earlier run left behind.
+    prepare: || {
+        let _ = super::guard::private_dir();
+    },
+};
 
 fn round_trip(
     slot: Slot,
-    prio: u8,
-    req_id: u64,
+    priority: u8,
+    id: u64,
     payload: &[u8],
     temp_path: &Path,
     timeout: Duration,
     ticket: &Ticket,
 ) -> Result<DecodedResponse, Error> {
-    let hub = hub(slot);
-    // Twice: an idle helper may have died (or been upgraded) since its last request.
-    for _ in 0..2 {
-        let mut client = hub.acquire(prio, ticket)?;
-        // An idle helper may be exiting on its own (idle timeout) just as this request arrives.
-        let maybe_exiting = client.last_used.elapsed() > idle_exit() / 2;
-        if client.send(payload).is_err() {
-            client.kill_and_reap();
-            hub.release(None);
-            continue;
-        }
-        match client.wait(req_id, timeout, ticket) {
-            Outcome::Frame(frame) => {
-                hub.release(Some(client));
-                return decode_response(req_id, &frame, temp_path);
-            }
-            Outcome::Cancelled => {
-                hub.release(Some(client));
-                return Err(Error::Io("cancelled".into()));
-            }
-            Outcome::Timeout => {
-                client.kill_and_reap();
-                hub.release(None);
-                return Err(Error::Damaged("RAW decode timed out".into()));
-            }
-            Outcome::Abandon => {
-                client.kill_and_reap();
-                hub.release(None);
-                return Err(Error::Io("cancelled".into()));
-            }
-            Outcome::Dead if maybe_exiting => {
-                client.kill_and_reap();
-                hub.release(None);
-            }
-            Outcome::Dead => {
-                // Crashed (SIGSEGV, OOM abort, ...): the next request spawns a fresh helper.
-                client.kill_and_reap();
-                hub.release(None);
-                return Err(Error::Damaged("corrupt or unsupported RAW file".into()));
-            }
-            Outcome::Mismatch => {
-                client.kill_and_reap();
-                hub.release(None);
-            }
-        }
-    }
-    Err(Error::Io("RAW helper unavailable".into()))
-}
-
-struct Client {
-    child: Arc<Mutex<Child>>,
-    stdin: Option<ChildStdin>,
-    rx: mpsc::Receiver<Result<Vec<u8>, Error>>,
-    /// The first frame of a fresh helper is its version hello.
-    hello_pending: bool,
-    /// When it last finished a request (or was spawned): the idle exit is measured from here.
-    last_used: Instant,
-    #[cfg(windows)]
-    _job: Option<WinJob>,
-}
-
-impl Client {
-    fn spawn() -> Result<Client, Error> {
-        // First helper of this run: also clears the files a killed earlier run left behind.
-        let _ = super::guard::private_dir();
-        let (exe, args) = resolve_command()?;
-        let mut cmd = Command::new(&exe);
-        cmd.args(&args)
-            .env_clear()
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        for name in HELPER_ENV.iter().chain(HELPER_HOOKS) {
-            if let Some(v) = std::env::var_os(name) {
-                cmd.env(name, v);
-            }
-        }
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| Error::Io(format!("spawning RAW helper: {e}")))?;
-
-        #[cfg(windows)]
-        let _job = WinJob::assign(&child, super::mem_limit_bytes());
-        #[cfg(windows)]
-        if _job.is_none() {
-            super::guard::warn_no_job();
-        }
-
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| Error::Io("RAW helper stdin missing".into()))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| Error::Io("RAW helper stdout missing".into()))?;
-
-        let (tx, rx) = mpsc::channel();
-        let _ = std::thread::Builder::new()
-            .name("lucidra-raw-read".into())
-            .spawn(move || {
-                let mut r = BufReader::new(stdout);
-                loop {
-                    match read_frame(&mut r) {
-                        Ok(Some(frame)) => {
-                            if tx.send(Ok(frame)).is_err() {
-                                break;
-                            }
-                        }
-                        Ok(None) => break,
-                        Err(e) => {
-                            let _ = tx.send(Err(e));
-                            break;
-                        }
-                    }
-                }
-            });
-
-        Ok(Client {
-            child: Arc::new(Mutex::new(child)),
-            stdin: Some(stdin),
-            rx,
-            hello_pending: true,
-            last_used: Instant::now(),
-            #[cfg(windows)]
-            _job,
-        })
-    }
-
-    fn send(&mut self, payload: &[u8]) -> Result<(), Error> {
-        let stdin = self
-            .stdin
-            .as_mut()
-            .ok_or_else(|| Error::Damaged("RAW helper closed".into()))?;
-        write_frame(stdin, payload).map_err(|_| Error::Damaged("RAW helper exited".into()))
-    }
-
-    /// Waits for the reply to `req_id`: forwards a cancel once, and gives up on timeout or when a
-    /// cancelled helper does not stop within [`CANCEL_GRACE`].
-    fn wait(&mut self, req_id: u64, timeout: Duration, ticket: &Ticket) -> Outcome {
-        let started = Instant::now();
-        let mut cancelled_at: Option<Instant> = None;
-        let mut developing = false;
-        loop {
-            if developing && ticket.cancelled() {
-                return Outcome::Abandon;
-            }
-            if cancelled_at.is_none() && ticket.cancelled() {
-                let mut enc = Encoder::new();
-                enc.u64(0);
-                enc.u8(OP_CANCEL);
-                enc.u64(req_id);
-                let _ = self.send(&enc.buf);
-                cancelled_at = Some(Instant::now());
-            }
-            if started.elapsed() >= timeout
-                || cancelled_at.is_some_and(|t| t.elapsed() > CANCEL_GRACE)
-            {
-                return Outcome::Timeout;
-            }
-            match self.rx.recv_timeout(POLL) {
-                Ok(Ok(frame)) => {
-                    if self.hello_pending {
-                        self.hello_pending = false;
-                        if !is_current_hello(&frame) {
-                            return Outcome::Mismatch;
-                        }
-                        continue;
-                    }
-                    if is_developing(&frame, req_id) {
-                        developing = true;
-                        continue;
-                    }
-                    return if cancelled_at.is_some() {
-                        Outcome::Cancelled
-                    } else {
-                        Outcome::Frame(frame)
-                    };
-                }
-                Ok(Err(_)) | Err(mpsc::RecvTimeoutError::Disconnected) => return Outcome::Dead,
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-            }
-        }
-    }
-
-    fn kill_and_reap(&mut self) {
-        // Close stdin first, then force-kill and wait so no zombie remains.
-        self.stdin.take();
-        let mut c = lock(&self.child);
-        let _ = c.kill();
-        let _ = c.wait();
-    }
-}
-
-impl Drop for Client {
-    fn drop(&mut self) {
-        // Graceful EOF first: helper exits cleanly on stdin close.
-        self.stdin.take();
-        let deadline = Instant::now() + Duration::from_millis(200);
-        loop {
-            let mut c = lock(&self.child);
-            match c.try_wait() {
-                Ok(Some(_)) => return,
-                Ok(None) if Instant::now() < deadline => {
-                    drop(c);
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                _ => {
-                    let _ = c.kill();
-                    let _ = c.wait();
-                    return;
-                }
-            }
-        }
+    let cancelled = || ticket.cancelled();
+    let req = Request {
+        id,
+        priority,
+        payload,
+        timeout,
+        cancelled: &cancelled,
+    };
+    match hub(slot).call(&SPEC, &req, None) {
+        Ok(frame) => decode_response(id, &frame, temp_path),
+        Err(Failure::Cancelled) => Err(Error::Io("cancelled".into())),
+        Err(Failure::Timeout) => Err(Error::Damaged("RAW decode timed out".into())),
+        Err(Failure::Dead) => Err(Error::Damaged("corrupt or unsupported RAW file".into())),
+        Err(Failure::Unavailable(m)) => Err(Error::Io(m)),
     }
 }

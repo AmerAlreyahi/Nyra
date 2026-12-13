@@ -2378,8 +2378,10 @@ name = "lucidra-core"
 version = "0.0.0"
 dependencies = [
  "dirs",
+ "libc",
  "serde",
  "toml 1.2.3+spec-1.1.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2431,7 +2433,6 @@ dependencies = [
  "image",
  "jxl-oxide",
  "kamadak-exif",
- "libc",
  "lucidra-core",
  "lucidra-media",
  "rawler",
@@ -2439,7 +2440,6 @@ dependencies = [
  "resvg",
  "symphonia",
  "turbojpeg",
- "windows-sys 0.52.0",
 ]
 
 [[package]]

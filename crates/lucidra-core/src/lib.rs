@@ -2,6 +2,7 @@
 //! lucidra-core: domain types, IDs, config, paths, errors, events (PLAN.md §3).
 
 pub mod folders;
+pub mod helper;
 pub mod paths;
 pub mod placement;
 pub mod scale;
