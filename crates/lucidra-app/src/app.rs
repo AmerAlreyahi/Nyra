@@ -912,6 +912,13 @@ impl State {
             .follow(fades_before, fades_now, self.ctx.as_ref(), now);
         self.follow_notes(now);
         self.follow_stage(now);
+        // the floating player: a copy to leave by, the pick-up of a drag, its pill turning card
+        let gone = self
+            .float_shown()
+            .map(|item| crate::view::current::gone(self, item, crate::i18n::s()));
+        self.current.follow_float(gone, now);
+        let up = self.current.drag.is_some_and(|d| d.moved());
+        self.current.lift_to(up, now);
         // a library grid that comes back (the Viewer or the Player closed, another page left)
         // is a new scroll area: the Timeline is put back where it was (AC-LIB-12), a folder's
         // starts at its top
@@ -2147,6 +2154,7 @@ impl State {
                 self.library.prune_tree(now);
                 self.player.prune_art(now);
                 self.player.list.prune(now);
+                self.current.exit.prune(now);
                 let mut tasks = Vec::new();
                 if self.viewer.gliding() {
                     tasks.push(self.update(Message::Viewer(viewer::Msg::Frame(now))));
@@ -2713,6 +2721,9 @@ impl State {
             || self.viewer.sliding(self.now)
             || self.viewer.spinning(self.now)
             || lucidra_kit::motion::Moving::moving(&self.current.dock, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.current.lift, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.current.card_h, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.current.exit, self.now)
             || lucidra_kit::motion::Moving::moving(&self.notes, self.now)
             || self.library.fading()
             || self.library.tree_moving(self.now)

@@ -211,6 +211,28 @@ fn scenarios() -> Vec<(&'static str, Act)> {
             open_song(s);
             let _ = s.update(Message::Current(lucidra_app::current::Msg::Collapse));
         }),
+        ("floating player: × leaves as a copy (Appear exit)", |s| {
+            use lucidra_app::player::Track;
+            s.player.queue.add([Track::new("/music/a.flac".into())]);
+            s.player.queue.set_current(0);
+            let _ = s.update(Message::Tick(Instant::now()));
+            let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(5)));
+            let _ = s.update(Message::Current(lucidra_app::current::Msg::Press(
+                lucidra_kit::float_player::Press::Stop,
+            )));
+        }),
+        ("floating player: picked up by a drag (1.04)", |s| {
+            use lucidra_app::player::Track;
+            s.player.queue.add([Track::new("/music/a.flac".into())]);
+            s.player.queue.set_current(0);
+            let _ = s.update(Message::Tick(Instant::now()));
+            let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(5)));
+            s.current.drag = Some(lucidra_app::current::Drag {
+                from: Some(100.0),
+                at: 220.0,
+            });
+            let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(5)));
+        }),
         ("player panel tab (GLIDE)", |s| {
             use lucidra_app::current::{Msg, Tab};
             let _ = s.update(Message::Current(Msg::Tab(Tab::Info)));
