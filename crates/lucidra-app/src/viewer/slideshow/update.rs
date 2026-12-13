@@ -130,8 +130,12 @@ impl Viewer {
         }
     }
 
-    /// Esc while the slideshow runs (AC-SS-1).
+    /// Esc while the slideshow runs: closes the interval menu first, then stops (AC-SS-1).
     pub(crate) fn slideshow_escape(&mut self) -> Task<ViewerMsg> {
+        if self.slideshow.interval_menu {
+            self.slideshow.interval_menu = false;
+            return Task::none();
+        }
         self.slideshow_stop()
     }
 
