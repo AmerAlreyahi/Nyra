@@ -113,6 +113,8 @@ pub enum Message {
     ArrowKey(bool),
     /// Timeline zoom (`zoom`): the shortcuts, Ctrl + wheel or pinch, a month or a year clicked.
     Zoom(crate::zoom::Msg),
+    /// The keys held, from every window event (the one copy the kit's hooks read: `wrap::held`).
+    Held(keyboard::Modifiers),
     ToggleSidebar,
     ToggleGroup(Group),
     OpenSettings,
@@ -2132,6 +2134,7 @@ impl State {
                 return self.video_msg(msg);
             }
             Message::Zoom(msg) => return self.zoom(msg),
+            Message::Held(m) => lucidra_kit::wrap::set_held(m),
             Message::Library(msg) => return self.library_msg(msg),
             Message::Current(msg) => {
                 // (a dialog keeps the page's keys; its own presses still act)
@@ -3025,6 +3028,7 @@ pub fn drag_event(event: Event, _: event::Status, _: window::Id) -> Option<Messa
 fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Message> {
     let free = status == event::Status::Ignored;
     match event {
+        Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => Some(Message::Held(m)),
         Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => match key.as_ref() {
             Key::Named(Named::ArrowLeft) if modifiers.alt() => Some(Message::ArrowKey(true)),
             Key::Named(Named::ArrowRight) if modifiers.alt() => Some(Message::ArrowKey(false)),
