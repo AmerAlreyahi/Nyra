@@ -25,6 +25,7 @@ use lucidra_kit::anim::Slide;
 use lucidra_kit::motion::Moving;
 
 use crate::hover::Hover;
+use crate::library::Cover;
 use lucidra_kit::info_panel::Histogram;
 use lucidra_media::image::cache::ByteLru;
 use lucidra_media::image::folder::{self, Siblings};
@@ -63,6 +64,8 @@ pub const NOTE_FOR: Duration = lucidra_kit::motion::NOTE_FOR;
 /// The levels of an image, worst to best.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stage {
+    /// The library grid's thumbnail, shown at once while the photo decodes (AC-FO-1).
+    Thumb,
     Preview,
     Screen,
     Full,
@@ -551,6 +554,7 @@ impl Viewer {
 
     /// The Viewer comes up (a new open): chrome shown, zoom to fit.
     fn begin(&mut self, window: Size) -> u64 {
+        crate::trace::start("photo asked for");
         if !self.shown && window.width > 0.0 && window.height > 0.0 {
             self.viewport = window;
         }
@@ -590,14 +594,56 @@ impl Viewer {
 
     /// Shows `files[index]` with `files` as the sequence ← / → step through (the library's
     /// Timeline or folder order, AC-LIB-12); no folder listing.
-    pub fn open_list(&mut self, files: Vec<PathBuf>, index: usize, window: Size) -> Task<Msg> {
+    /// `cover` is the grid's thumbnail of that photo, drawn from the first frame (scaled up,
+    /// the photo's own levels replace it as they arrive).
+    pub fn open_list(
+        &mut self,
+        files: Vec<PathBuf>,
+        index: usize,
+        window: Size,
+        cover: Option<Cover>,
+    ) -> Task<Msg> {
         if files.is_empty() {
             return Task::none();
         }
         let _ = self.begin(window);
         self.index = index.min(files.len() - 1);
         self.files = files;
+        if let Some(cover) = cover {
+            self.put_cover(cover);
+        }
         self.want()
+    }
+
+    /// The current photo's slot starts with `cover` as its level (nothing to decode or upload:
+    /// the grid already drew it, so its texture is on the GPU). Not for a flipped photo (the
+    /// cover is not mirrored).
+    fn put_cover(&mut self, cover: Cover) {
+        let Some(path) = self.current().cloned() else {
+            return;
+        };
+        if self.images.contains(&path) || self.turns.get(&path).is_some_and(|t| t.flip) {
+            return;
+        }
+        self.next_generation += 1;
+        let level = Level {
+            stage: Stage::Thumb,
+            width: cover.w,
+            height: cover.h,
+            // (the thumbnail is also the glass's backdrop until the photo's own copy is made)
+            backdrop: Some(cover.handle.clone()),
+            handle: cover.handle,
+            flipped: false,
+            alloc: None,
+        };
+        let bytes = level.bytes();
+        let slot = Slot {
+            generation: self.next_generation,
+            level: Some(level),
+            ..Slot::default()
+        };
+        self.images.insert(path, slot, bytes);
+        crate::trace::mark("cover (grid thumbnail) set as the first level");
     }
 
     /// Shows the file `path` (the window size until the stage reports its own).
@@ -1243,7 +1289,19 @@ impl Viewer {
         pool.submit(
             priority,
             move |ticket| {
+                crate::trace::mark("decode job started");
                 media::open(&path, room, ticket, |step| {
+                    if crate::trace::on() {
+                        let n = match &step {
+                            Ok(Step::Header(_)) => "header read",
+                            Ok(Step::Meta(_)) => "facts read",
+                            Ok(Step::Preview(_)) => "preview decoded",
+                            Ok(Step::Screen(_)) => "screen level decoded",
+                            Ok(Step::Full(_)) => "full level decoded",
+                            Err(_) => "decode failed",
+                        };
+                        crate::trace::mark(format_args!("{n} ({})", path.display()));
+                    }
                     let done = match step {
                         Ok(Step::Header(h)) => Done::Header(path.clone(), generation, h),
                         Ok(Step::Meta(m)) => Done::Meta(path.clone(), generation, m),
@@ -1369,7 +1427,7 @@ impl Viewer {
                             if slot
                                 .level
                                 .as_ref()
-                                .is_none_or(|l| l.stage == Stage::Preview)
+                                .is_none_or(|l| l.stage <= Stage::Preview)
                             {
                                 slot.error = Some(error);
                             }
@@ -1436,6 +1494,10 @@ impl Viewer {
     /// A level is on the GPU: it replaces the shown one unless that is better (a late preview
     /// never covers the screen level) or already mirrored as the view wants.
     fn allocated(&mut self, path: &PathBuf, generation: u64, level: Level) {
+        crate::trace::mark(format_args!(
+            "{:?} level uploaded ({}x{})",
+            level.stage, level.width, level.height
+        ));
         let want_flip = self.turns.get(path).is_some_and(|t| t.flip);
         let Some(slot) = self.live_slot(path, generation) else {
             return;
@@ -1631,7 +1693,9 @@ pub fn picture(v: &Viewer) -> Option<(u32, u32, impl AsRef<[u8]> + Send + 'stati
     if slot.error.is_some() {
         return None;
     }
-    match &slot.level.as_ref()?.handle {
+    // (the grid's thumbnail is not the picture)
+    let level = slot.level.as_ref().filter(|l| l.stage > Stage::Thumb)?;
+    match &level.handle {
         Handle::Rgba {
             width,
             height,
@@ -3005,5 +3069,95 @@ mod tests {
             false,
         );
         assert!(!v.needs_full());
+    }
+
+    // ---- first open (docs/specs/first-open.md) ----
+
+    fn cover(w: u32, h: u32) -> Cover {
+        Cover {
+            handle: Handle::from_rgba(w, h, vec![200; (w * h * 4) as usize]),
+            w,
+            h,
+        }
+    }
+
+    /// `open_list` of `/no/such/0.jpg` … with `cover` (the files are never decoded: the pool's
+    /// jobs fail at once and their results are not read).
+    fn opened(cover: Option<Cover>) -> Viewer {
+        let mut v = Viewer::default();
+        let files = (0..3)
+            .map(|i| PathBuf::from(format!("/no/such/{i}.jpg")))
+            .collect();
+        let _ = v.open_list(files, 1, Size::new(1280.0, 800.0), cover);
+        v
+    }
+
+    /// AC-FO-1: the photo asked for is drawn from the first frame, as its grid thumbnail, before
+    /// any decode result; the neighbours have no cover.
+    #[test]
+    fn ac_fo_1_the_photo_opens_as_its_grid_thumbnail() {
+        let _one = serial();
+        let v = opened(Some(cover(320, 213)));
+        let level = v.slot().and_then(|s| s.level.as_ref()).expect("a level");
+        assert_eq!(
+            (level.stage, level.width, level.height),
+            (Stage::Thumb, 320, 213)
+        );
+        assert!(
+            v.slot().unwrap().backdrop().is_some(),
+            "the glass frosts it too"
+        );
+        let next = PathBuf::from("/no/such/2.jpg");
+        assert!(v.images.peek(&next).is_some_and(|s| s.level.is_none()));
+        // the photo's own levels replace it as they arrive, never the other way round
+        let mut v = v;
+        let p = v.current().cloned().unwrap();
+        let g = generation(&v, &p);
+        v.allocated(&p, g, lvl(Stage::Preview, 160, 120));
+        assert_eq!(
+            v.slot().unwrap().level.as_ref().unwrap().stage,
+            Stage::Preview
+        );
+        // (a stale cover is not asked for again: it is not put over a level)
+        v.put_cover(cover(8, 8));
+        assert_eq!(
+            v.slot().unwrap().level.as_ref().unwrap().stage,
+            Stage::Preview
+        );
+    }
+
+    /// AC-FO-1: without a thumbnail (not made yet) nothing is drawn but the stage, as before; a
+    /// failed decode over the cover shows the error card, not the thumbnail; Copy image never
+    /// copies the thumbnail.
+    #[test]
+    fn ac_fo_1_a_cover_is_never_taken_for_the_photo() {
+        let _one = serial();
+        assert!(opened(None).slot().unwrap().level.is_none());
+        let mut v = opened(Some(cover(320, 213)));
+        assert!(picture(&v).is_none(), "the thumbnail is not the picture");
+        let p = v.current().cloned().unwrap();
+        let g = generation(&v, &p);
+        feed(
+            &mut v,
+            Done::Failed(p, g, Error::Damaged("x".into()), Stage::Screen),
+        );
+        assert_eq!(v.slot().unwrap().error, Some(Error::Damaged("x".into())));
+    }
+
+    /// AC-FO-1: a photo the view flipped is not covered by an unflipped thumbnail.
+    #[test]
+    fn ac_fo_1_a_flipped_photo_gets_no_cover() {
+        let _one = serial();
+        let mut v = Viewer::default();
+        let p = PathBuf::from("/no/such/0.jpg");
+        v.turns.insert(
+            p.clone(),
+            Turn {
+                flip: true,
+                ..Turn::default()
+            },
+        );
+        let _ = v.open_list(vec![p], 0, Size::new(1280.0, 800.0), Some(cover(32, 32)));
+        assert!(v.slot().unwrap().level.is_none());
     }
 }

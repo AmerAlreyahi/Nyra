@@ -100,6 +100,8 @@ pub enum Modal {
 #[derive(Debug, Clone)]
 pub enum Message {
     Go(Route),
+    /// The idle warm-up of the glass pipeline (AC-FO-2).
+    Warm(crate::warm::Step),
     Back,
     Forward,
     /// The mouse's Back / Forward button (`true`: Back): in the Viewer the previous / next photo
@@ -289,6 +291,8 @@ pub struct State {
     pub window_size: Size,
     /// The image viewer (shown over the library while an image is open).
     pub viewer: Viewer,
+    /// The glass pipeline's idle warm-up (AC-FO-2).
+    pub warm: crate::warm::Warm,
     /// The video Player (over the window while a film is expanded; in the floating player's
     /// card while it is collapsed).
     pub video: Video,
@@ -402,6 +406,7 @@ impl State {
             player: Player::default(),
             window_size: Size::new(0.0, 0.0),
             viewer: Viewer::default(),
+            warm: crate::warm::Warm::default(),
             video: Video::default(),
             current: Current::default(),
             focused: true,
@@ -1650,7 +1655,7 @@ impl State {
 
     fn library_msg(&mut self, msg: library::Msg) -> Task<Message> {
         let before = (self.library.filter, self.settings.library.layout);
-        let (task, fx) = self.library.update(msg, &mut self.settings.library);
+        let (task, mut fx) = self.library.update(msg, &mut self.settings.library);
         // (a filter or a layout change: the tiles enter again, one after another)
         if before != (self.library.filter, self.settings.library.layout) {
             self.library.stagger.restart(self.now);
@@ -1663,7 +1668,10 @@ impl State {
         let open = match fx.open {
             Some(library::Open::Photos(files, at)) => {
                 let size = self.window_size;
-                self.viewer.open_list(files, at, size).map(Message::Viewer)
+                let cover = fx.cover.take();
+                self.viewer
+                    .open_list(files, at, size, cover)
+                    .map(Message::Viewer)
             }
             Some(library::Open::Video(path)) => self.open_video(path),
             // (a film closes first, one media at a time, AC-FP-1; the list replaces the queue,
@@ -1954,6 +1962,10 @@ impl State {
                 };
             }
             Message::Chrome(event) => return self.chrome(event, Instant::now()),
+            Message::Warm(step) => {
+                let busy = self.viewer.shown || self.video.covers();
+                return self.warm.step(step, busy).map(Message::Warm);
+            }
             Message::Opened(id) => {
                 self.window = Some(id);
                 if let Some((data, cache)) = self.library_paths.take() {
@@ -1961,6 +1973,8 @@ impl State {
                 }
                 self.video.opened_window(id);
                 return Task::batch([
+                    crate::warm::later(crate::warm::AFTER, crate::warm::Step::Start)
+                        .map(Message::Warm),
                     snap::install(id),
                     self.viewer.opened_window(id).map(Message::Viewer),
                     window::scale_factor(id).map(Message::Scale),
@@ -3461,7 +3475,9 @@ mod tests {
         let _ = s.update(Message::MouseNav(true));
         let files: Vec<std::path::PathBuf> =
             (0..3).map(|i| format!("/nowhere/{i}.jpg").into()).collect();
-        let _ = s.viewer.open_list(files, 1, iced::Size::new(800.0, 600.0));
+        let _ = s
+            .viewer
+            .open_list(files, 1, iced::Size::new(800.0, 600.0), None);
         let _ = s.update(Message::MouseNav(false));
         assert_eq!(s.viewer.index, 2, "forward: the next photo");
         let _ = s.update(Message::MouseNav(true));
