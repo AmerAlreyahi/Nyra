@@ -16,7 +16,7 @@ use iced::{Border, Center, Element, Fill, Point, Rectangle, mouse};
 use super::floating_toolbar::{Action, action, bare};
 use super::icon::{self, Icon};
 use super::scale::{half, len};
-use super::themes::c;
+use super::themes::{c, edge};
 use super::tokens::{Role, radius, settings, size, space, viewer as v};
 use super::{dir, divider, focus, media, scroll, text, tooltip};
 
@@ -317,7 +317,7 @@ pub fn tag<'a, M: Clone + 'a>(label: &'a str, remove: Option<Action<'a, M>>) -> 
             border: Border::default()
                 .rounded(half(radius::FULL))
                 .width(len(1.0))
-                .color(c().divider),
+                .color(edge()),
             ..container::Style::default()
         })
         .into()
@@ -345,7 +345,7 @@ pub fn add<'a, M: Clone + 'a>(
         .padding([0.0, len(10.0)])
         .style(move |_, status| {
             let mut s = super::icon_button::quiet_style(false, false, corner, c().text_sub, status);
-            s.border = s.border.width(len(1.0)).color(c().divider);
+            s.border = s.border.width(len(1.0)).color(edge());
             s
         });
     let why = match keys.is_empty() {

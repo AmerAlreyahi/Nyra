@@ -13,6 +13,7 @@
 use iced::font::Weight;
 use std::borrow::Cow;
 
+pub use super::settings_mode::{MODE_ORDER, lists_colour_themes, mode_words};
 use iced::widget::{Space, button, column, container, opaque, stack, text_input};
 use iced::{Border, Center, Color, Element, Fill, Padding};
 use lucidra_core::settings::{Density, GlassStyle, ReplayGain, ThemeMode};
@@ -69,7 +70,9 @@ const BOX_RADIUS: f32 = 16.0;
 const BOX_GAP: f32 = 16.0;
 const BOX_TOP: f32 = 24.0;
 /// The theme cards' columns and preview heights, the gap between cards.
-const MODE_COLUMNS: usize = 3;
+const MODE_COLUMNS: usize = 4;
+/// A preview card's label with a quiet line: the name's line and room for two lines under it.
+const PREVIEW_LABEL_H_WITH_LINE: f32 = 24.0 + 2.0 + 2.0 * 16.0 + 2.0 + 4.0;
 const THEME_COLUMNS: usize = 5;
 const MODE_PREVIEW_H: f32 = 104.0;
 const THEME_PREVIEW_H: f32 = 68.0;
@@ -470,7 +473,10 @@ fn hit<'a>(
     .center(TILE)
     .style(|_| container::Style {
         background: Some(c().bg.into()),
-        border: Border::default().rounded(8).width(1).color(c().divider),
+        border: Border::default()
+            .rounded(8)
+            .width(1)
+            .color(lucidra_kit::themes::edge()),
         ..container::Style::default()
     });
     let full = (e.title)(s);
@@ -723,15 +729,20 @@ fn chooser<'a>(
             .padding(padding)
             .style(move |_, status| {
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                // (OLED has no outline: the chosen one is a faint white fill, AC-OLED-4 / -5)
+                let oled = themes::oled();
                 button::Style {
-                    background: (hot && !chosen).then(|| c().hover.into()),
-                    border: Border::default()
-                        .rounded(radius)
-                        .width(1.5)
-                        .color(match chosen {
+                    background: match (chosen, hot) {
+                        (true, _) if oled => Some(themes::selected().into()),
+                        (false, true) => Some(c().hover.into()),
+                        _ => None,
+                    },
+                    border: Border::default().rounded(radius).width(1.5).color(
+                        match chosen && !oled {
                             true => c().accent,
                             false => Color::TRANSPARENT,
-                        }),
+                        },
+                    ),
                     ..button::Style::default()
                 }
             }),
@@ -749,23 +760,31 @@ fn preview_card<'a>(
     chosen: bool,
     on_press: Message,
 ) -> Element<'a, Message> {
-    let mut words: Vec<Element<'a, Message>> = vec![text::text(OPTION, name).into()];
-    if let Some(desc) = desc {
-        words.push(sub(DESC, desc).into());
-    }
-    words.push(Space::new().width(Fill).into());
+    // the name, then the check at the end of the same line; a quiet line goes UNDER them (four mode
+    // cards in a row are narrow: beside the name it squeezed the check into an oval and, in Arabic,
+    // wrapped out of the card), room kept for two lines so every card of a row is as tall
+    let mut head: Vec<Element<'a, Message>> = vec![text::text(OPTION, name).into()];
+    head.push(Space::new().width(Fill).into());
     if chosen {
-        words.push(check());
+        head.push(check());
     }
-    let label = container(dir::row(words).spacing(6).align_y(Center))
-        .height(28)
-        .padding(Padding {
+    let head = container(dir::row(head).spacing(6).align_y(Center)).height(24);
+    let label = match desc {
+        Some(desc) => container(column![head, lines(sub(DESC, desc))].spacing(2))
+            .height(PREVIEW_LABEL_H_WITH_LINE)
+            .padding(Padding {
+                top: 2.0,
+                right: 6.0,
+                bottom: 4.0,
+                left: 6.0,
+            }),
+        None => container(head.height(28).align_y(Center)).padding(Padding {
             top: 0.0,
             right: 6.0,
             bottom: 4.0,
             left: 6.0,
-        })
-        .align_y(Center);
+        }),
+    };
     chooser(
         column![preview, label].spacing(6),
         Padding {
@@ -831,7 +850,7 @@ fn pairs<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
 }
 
 /// Settings › Appearance › Glass (spec glass-styles.md AC-GS-1): the design has no row for it (a
-/// listed difference). Shows the style in use, so Midnight's own default is selected (AC-GS-9).
+/// listed difference). Shows the style in use, so the OLED look's own default is selected (AC-GS-9).
 pub fn glass_section<'a>(
     state: &'a State,
     mark: Option<(Spot, f32)>,
@@ -870,15 +889,23 @@ fn appearance<'a>(
         mode_cards(state, s),
         marked_by(mark, Spot::Mode),
     );
+    // (AC-OLED-2: OLED ignores the colour themes; one muted line says so instead of the lists)
+    let (themes_note, themes_body): (_, Element<'a, Message>) = match lists_colour_themes(a.mode) {
+        false => (None, lines(sub(DESC, s.colour_theme_oled))),
+        true => (
+            Some(s.colour_theme_d),
+            column![
+                themes_group(&a.light_theme, true, s.when_light, s),
+                themes_group(&a.dark_theme, false, s.when_dark, s),
+            ]
+            .spacing(24)
+            .into(),
+        ),
+    };
     let themes = section(
         s.colour_theme,
-        Some(s.colour_theme_d),
-        column![
-            themes_group(&a.light_theme, true, s.when_light, s),
-            themes_group(&a.dark_theme, false, s.when_dark, s),
-        ]
-        .spacing(24)
-        .into(),
+        themes_note,
+        themes_body,
         marked_by(mark, Spot::Themes),
     );
     let now = state.lang();
@@ -1152,28 +1179,19 @@ fn pick(state: &State, mode: themes::Mode, os_dark: bool) -> &'static Theme {
     themes::resolve(mode, &a.dark_theme, &a.light_theme, os_dark)
 }
 
-/// Light / Dark / System as tiny windows (System: light and dark cut diagonally).
+/// Light / Dark / OLED / Auto as tiny windows (Auto: light and dark cut diagonally).
 fn mode_cards<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let now = state.settings.appearance.mode;
     let light = pick(state, themes::Mode::Light, false);
     let dark = pick(state, themes::Mode::Dark, true);
-    let cards = [
-        (
-            ThemeMode::Light,
-            (light, light),
-            s.mode_light,
-            s.mode_light_d,
-        ),
-        (ThemeMode::Dark, (dark, dark), s.mode_dark, s.mode_dark_d),
-        (
-            ThemeMode::System,
-            (light, dark),
-            s.mode_system,
-            s.mode_system_d,
-        ),
-    ]
-    .into_iter()
-    .map(|(mode, (a, b), name, desc)| {
+    let cards = MODE_ORDER.into_iter().map(|mode| {
+        let (a, b) = match mode {
+            ThemeMode::Light => (light, light),
+            ThemeMode::Dark => (dark, dark),
+            ThemeMode::Oled => (&themes::OLED, &themes::OLED),
+            ThemeMode::Auto => (light, dark),
+        };
+        let (name, desc) = mode_words(mode, s);
         preview_card(
             mini_window(a, b, MODE_PREVIEW_H),
             name,
@@ -1232,7 +1250,6 @@ fn theme_name(id: &str, s: &'static Strings) -> &'static str {
         "emerald" => s.th_emerald,
         "rose" => s.th_rose,
         "graphite" => s.th_graphite,
-        "midnight" => s.th_midnight,
         "daylight" => s.th_daylight,
         "sandstone" => s.th_sandstone,
         _ => s.th_sapphire,

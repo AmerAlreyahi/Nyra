@@ -49,6 +49,7 @@ pub mod mini_player;
 pub mod modal;
 pub mod nav_card;
 pub mod now_playing;
+pub mod oled;
 pub mod option_bar;
 pub mod option_list;
 pub mod page_head;
@@ -91,6 +92,11 @@ const _: () = assert!(
     SRGB_BLENDING,
     "iced's `web-colors` feature is off: translucent colours would blend in linear light"
 );
+
+#[cfg(test)]
+mod oled_review_tests;
+#[cfg(test)]
+mod oled_tests;
 
 #[cfg(test)]
 mod tests {
@@ -281,12 +287,12 @@ mod tests {
         let id = |m, os_dark| themes::resolve(m, "emerald", "sandstone", os_dark).id;
         assert_eq!(id(Mode::Dark, false), "emerald");
         assert_eq!(id(Mode::Light, true), "sandstone");
-        assert_eq!(id(Mode::System, true), "emerald");
-        assert_eq!(id(Mode::System, false), "sandstone");
+        assert_eq!(id(Mode::Auto, true), "emerald");
+        assert_eq!(id(Mode::Auto, false), "sandstone");
         // unknown, or a pick of the other mode
         assert_eq!(themes::resolve(Mode::Dark, "nope", "", true).id, "sapphire");
         assert_eq!(
-            themes::resolve(Mode::Light, "", "midnight", true).id,
+            themes::resolve(Mode::Light, "", "nope", true).id,
             "daylight"
         );
     }
