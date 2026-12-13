@@ -304,6 +304,40 @@ fn ac_view_8_the_info_panel_is_remembered_and_junk_falls_back() {
 }
 
 #[test]
+fn ac_ss_3_ac_ss_4_slideshow_settings_defaults_round_trip_and_lenient() {
+    let d = Settings::default();
+    assert_eq!(d.viewer.slideshow_interval, 5);
+    assert!(!d.viewer.slideshow_shuffle);
+    assert_eq!(d.viewer.slideshow_transition, SlideshowTransition::Fade);
+    assert_eq!(
+        d.viewer.slideshow_duration(),
+        std::time::Duration::from_secs(5)
+    );
+
+    let mut s = Settings::default();
+    s.viewer.slideshow_interval = 10;
+    s.viewer.slideshow_shuffle = true;
+    s.viewer.slideshow_transition = SlideshowTransition::None;
+    let text = toml::to_string(&s).unwrap();
+    let back: Settings = toml::from_str(&text).unwrap();
+    assert_eq!(back.viewer, s.viewer);
+
+    // Every valid interval stays; anything else falls back to 5.
+    for sec in SLIDESHOW_INTERVALS {
+        let parsed: Settings =
+            toml::from_str(&format!("[viewer]\nslideshow_interval = {sec}\n")).unwrap();
+        assert_eq!(parsed.viewer.slideshow_interval, sec);
+    }
+    let junk: Settings = toml::from_str(
+        "[viewer]\nslideshow_interval = 7\nslideshow_shuffle = \"yes\"\nslideshow_transition = \"wipe\"\n",
+    )
+    .unwrap();
+    assert_eq!(junk.viewer.slideshow_interval, 5);
+    assert!(!junk.viewer.slideshow_shuffle);
+    assert_eq!(junk.viewer.slideshow_transition, SlideshowTransition::Fade);
+}
+
+#[test]
 fn ac_audio_8_the_player_round_trips_and_bad_values_fall_back() {
     let dir = temp("player");
     let path = dir.join("settings.toml");
