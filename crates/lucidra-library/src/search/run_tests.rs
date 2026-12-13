@@ -557,3 +557,54 @@ fn ac_sr_3_a_file_without_exif_is_dated_by_its_path_mtime_as_the_timeline_does()
     assert_eq!(found(&f, "year:2021"), [1]);
     assert_eq!(found(&f, "year:2010"), Vec::<u8>::new());
 }
+
+/// Breaks the search index the way a failed backfill leaves it: no table, flag cleared.
+fn break_index(f: &Fix) -> Connection {
+    let c = Connection::open(f.dir.join(db::FILE)).unwrap();
+    c.execute_batch(
+        "DROP TRIGGER search_fts_delete; DROP TABLE search_fts; \
+         UPDATE meta SET value = '0' WHERE key = 'fts_built';",
+    )
+    .unwrap();
+    c
+}
+
+/// AC-SR-6: an index that cannot be built does not stop the catalog from opening.
+#[test]
+fn ac_sr_6_a_failed_index_backfill_does_not_stop_the_catalog_from_opening() {
+    let f = Fix::new("backfill-fails");
+    let c = break_index(&f);
+    assert!(db::migrate(&c).is_ok());
+    // (the flag is still there: the next open tries again)
+    assert!(!super::fts::ready(&c));
+}
+
+/// AC-SR-6: a query that cannot be answered (here: the index is not there) is an answer that
+/// says so, not "nothing found".
+#[test]
+fn ac_sr_6_a_failed_query_is_told_apart_from_no_results() {
+    let mut f = Fix::new("worker-failed");
+    put(&mut f, &[a(1, "wadi.jpg")]);
+    let cat = std::sync::Arc::new(crate::catalog::load(&f.reader()).unwrap());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let send = super::worker::spawn(f.dir.clone(), move |a| {
+        let _ = tx.send(a);
+    });
+    let ask = |generation, text: &str| {
+        send.send(super::worker::Request {
+            generation,
+            text: text.into(),
+            catalog: cat.clone(),
+        })
+        .unwrap();
+        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap()
+    };
+    let ok = ask(1, "zzzz");
+    assert!(
+        !ok.failed && ok.items.is_empty(),
+        "no match is not a failure"
+    );
+    let _c = break_index(&f);
+    let bad = ask(2, "wadi");
+    assert!(bad.failed && bad.complete && bad.items.is_empty());
+}

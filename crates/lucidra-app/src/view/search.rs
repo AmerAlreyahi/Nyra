@@ -32,6 +32,7 @@ pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 false => grid,
             }
         }
+        (false, true) if hits.failed => quiet(s.sr_failed),
         (false, true) => zero(state, s),
         // (the first answer is on its way: nothing to say yet, and no spinner)
         (false, false) => Space::new().width(Fill).height(Fill).into(),
@@ -64,6 +65,15 @@ pub fn count(hits: &Hits, s: &'static Strings) -> String {
 fn note<'a>(words: &'a str) -> Element<'a, Message> {
     iced::widget::container(text::sub(Role::META, words))
         .padding(iced::Padding::ZERO.left(super::library::PAD_X).bottom(8))
+        .into()
+}
+
+/// The question could not be answered: one quiet line, not the empty state.
+// ponytail: no "try again" button; typing again asks again. Add one with a reason when users ask.
+fn quiet<'a>(words: &'a str) -> Element<'a, Message> {
+    iced::widget::container(text::sub(Role::META, words))
+        .center_x(Fill)
+        .padding(iced::Padding::ZERO.top(48))
         .into()
 }
 

@@ -294,7 +294,7 @@ pub fn migrate(conn: &Connection) -> Result<(), Error> {
         return Err(Error::Newer(at));
     }
     if at as usize == MIGRATIONS.len() {
-        return Ok(search::fts::backfill(conn)?);
+        return backfill_later(conn);
     }
     conn.pragma_update(None, "foreign_keys", "OFF")?;
     let ran = (|| -> Result<(), Error> {
@@ -319,7 +319,16 @@ pub fn migrate(conn: &Connection) -> Result<(), Error> {
     })();
     conn.pragma_update(None, "foreign_keys", "ON")?;
     ran?;
-    Ok(search::fts::backfill(conn)?)
+    backfill_later(conn)
+}
+
+/// Builds the search index if it is not built yet. A failure does not stop the catalog from
+/// opening: the flag stays, searches answer "not ready" and the next open tries again.
+// ponytail: retried at the next open only; retry after a scan too if opens are rare.
+#[allow(clippy::unnecessary_wraps)]
+fn backfill_later(conn: &Connection) -> Result<(), Error> {
+    let _ = search::fts::backfill(conn);
+    Ok(())
 }
 
 /// This install's id in the change log (made once, kept in `meta`).

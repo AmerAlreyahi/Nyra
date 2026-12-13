@@ -14,6 +14,7 @@ pub static AR: Strings = Strings {
     sr_zero_for: "لا نتائج لـ",
     sr_zero_hint: "جرّب كلمات أقل، أو أزل أحد المرشّحات.",
     sr_indexing: "ما زالت الفهرسة جارية: هذه النتائج حتى الآن.",
+    sr_failed: "تعذّر تنفيذ البحث الآن. حاول مرة أخرى بعد قليل.",
     minimise: "تصغير",
     maximise: "تكبير",
     restore: "استعادة",
