@@ -266,7 +266,9 @@ pub(super) fn encode_ok(req_id: u64, ok: &ServerOk) -> Vec<u8> {
                 enc.u32(rgba.height);
                 enc.bytes(&rgba.pixels);
             } else {
-                match File::create(temp_path).and_then(|mut f| f.write_all(&rgba.pixels)) {
+                match super::guard::open_for_write(temp_path)
+                    .and_then(|mut f| f.write_all(&rgba.pixels))
+                {
                     Ok(()) => {
                         enc.u8(PIXEL_TEMP_FILE);
                         enc.u8(*stage);

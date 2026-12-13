@@ -53,7 +53,7 @@ pub fn open(
         return Err(Error::Io("cancelled".into()));
     }
     let req_id = NEXT_REQ.fetch_add(1, Ordering::Relaxed);
-    let temp = TempGuard::new(req_id);
+    let temp = TempGuard::new()?;
     let mut enc = Encoder::new();
     enc.u64(req_id);
     enc.u8(OP_OPEN);
@@ -90,7 +90,7 @@ pub fn thumb(path: &Path, side: u32, ticket: &Ticket) -> Result<Rgba, Error> {
         return Err(Error::Io("cancelled".into()));
     }
     let req_id = NEXT_REQ.fetch_add(1, Ordering::Relaxed);
-    let temp = TempGuard::new(req_id);
+    let temp = TempGuard::new()?;
     let mut enc = Encoder::new();
     enc.u64(req_id);
     enc.u8(OP_OPEN);
@@ -112,7 +112,7 @@ pub fn full(path: &Path, ticket: &Ticket) -> Result<Rgba, Error> {
         return Err(Error::Io("cancelled".into()));
     }
     let req_id = NEXT_REQ.fetch_add(1, Ordering::Relaxed);
-    let temp = TempGuard::new(req_id);
+    let temp = TempGuard::new()?;
     let mut enc = Encoder::new();
     enc.u64(req_id);
     enc.u8(OP_FULL);

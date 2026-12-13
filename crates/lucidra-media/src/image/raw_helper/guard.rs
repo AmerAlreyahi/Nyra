@@ -3,17 +3,42 @@
 //! job object, and the parent-owned temp file for large pixel buffers.
 #[cfg(unix)]
 use super::mem_limit_bytes;
-use std::path::PathBuf;
+use std::fs::File;
+use std::path::{Path, PathBuf};
+
+use crate::image::decode::Error;
 #[cfg(windows)]
 use std::process::Child;
 
-/// Parent-owned temp file path that is ALWAYS unlinked on drop (even on crash, OOM, or timeout).
+/// Parent-owned temp file for one large pixel buffer. Created by the parent with `create_new`
+/// (0600) under an unpredictable name inside a per-user private directory (0700, owner checked),
+/// and ALWAYS unlinked on drop (even on crash, OOM, or timeout). The helper only opens it.
 pub(super) struct TempGuard(pub(super) PathBuf);
 
 impl TempGuard {
-    pub(super) fn new(req_id: u64) -> Self {
-        let name = format!("lucidra-raw-{}-{req_id}.rgba", std::process::id());
-        Self(std::env::temp_dir().join(name))
+    pub(super) fn new() -> Result<Self, Error> {
+        let dir = private_dir()?;
+        let rand = {
+            use std::hash::{BuildHasher, Hasher};
+            // RandomState is seeded from OS entropy per process; mix the clock for per-call variety.
+            let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+            h.write_u128(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_nanos()),
+            );
+            h.finish()
+        };
+        let path = dir.join(format!("{rand:016x}.rgba"));
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        opts.open(&path).map_err(|e| Error::Io(e.to_string()))?;
+        Ok(Self(path))
     }
 }
 
@@ -21,6 +46,74 @@ impl Drop for TempGuard {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
+}
+
+/// `<temp>/lucidra-raw-<uid>`: created 0700 and verified to be ours and not group/world
+/// accessible (a pre-planted directory or symlink is refused). Stale files from a killed parent
+/// (older than ten minutes) are swept once per process.
+fn private_dir() -> Result<PathBuf, Error> {
+    #[cfg(unix)]
+    let name = format!("lucidra-raw-{}", unsafe { libc::geteuid() });
+    // ponytail: %TEMP% is already per-user on Windows; no ACL check. Add one if %TEMP% ever
+    // points at a shared folder.
+    #[cfg(not(unix))]
+    let name = "lucidra-raw".to_string();
+    let dir = std::env::temp_dir().join(name);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+        match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(Error::Io(e.to_string())),
+        }
+        // symlink_metadata: a symlink planted at the directory name is not followed.
+        let md = std::fs::symlink_metadata(&dir).map_err(|e| Error::Io(e.to_string()))?;
+        let ours = md.uid() == unsafe { libc::geteuid() };
+        if !md.is_dir() || !ours || md.mode() & 0o077 != 0 {
+            return Err(Error::Io("RAW temp directory is not private".into()));
+        }
+    }
+    #[cfg(not(unix))]
+    std::fs::create_dir_all(&dir).map_err(|e| Error::Io(e.to_string()))?;
+    static SWEEP: std::sync::Once = std::sync::Once::new();
+    SWEEP.call_once(|| {
+        let old = std::time::Duration::from_secs(600);
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let stale = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t.elapsed().is_ok_and(|d| d > old));
+            if stale {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    });
+    Ok(dir)
+}
+
+/// The helper's side: opens the parent-created file for writing. Never creates, truncates, or
+/// follows a symlink (`O_NOFOLLOW`; on Windows a reparse point is refused), and insists on a
+/// regular file.
+pub(super) fn open_for_write(path: &Path) -> std::io::Result<File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    // ponytail: Windows checks the reparse point before opening (a race remains inside the
+    // private %TEMP%); use FILE_FLAG_OPEN_REPARSE_POINT if that directory can ever be shared.
+    #[cfg(windows)]
+    if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Err(std::io::Error::other("refusing a symlink"));
+    }
+    let f = opts.open(path)?;
+    if !f.metadata()?.is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    Ok(f)
 }
 
 // --- OS process guards (memory cap + parent-death kill) ---
