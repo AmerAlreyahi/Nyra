@@ -129,14 +129,23 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     if state.settings.player.panel || state.fades.panel.visible() {
         layers = layers.push(media::chrome_dark(|| super::current::panel_layer(state, s)));
     }
-    if let Some(menu) = v.menu {
-        layers = layers.push(menu_layer(menu, v, state, s));
-    }
-    if let Some(card) = v.failure.as_ref().map(|f| error(f, v, s)) {
-        layers = layers.push(container(card).center(Fill));
-    } else if v.resume_shown() {
-        layers = layers.push(container(resume(state, s)).center(Fill));
-    }
+    // (the menu and the card are always a layer, an empty space at rest: each grows in and
+    // leaves as a copy, and the stack keeps its shape, AC-ML-5)
+    layers = layers.push(crate::notes::drawn(
+        &state.notes.video_menu,
+        v.menu.filter(|_| v.covers()),
+        state.now,
+        |m| menu_layer(*m, v, state, s),
+    ));
+    layers = layers.push(crate::notes::drawn(
+        &state.notes.video_card,
+        None,
+        state.now,
+        |card| match card {
+            crate::notes::Card::Failure(f) => container(error(f, v, s)).center(Fill).into(),
+            crate::notes::Card::Resume(at) => container(resume(state, s, *at)).center(Fill).into(),
+        },
+    ));
     if let Some(menu) = menu {
         layers = layers.push(menu);
     }
@@ -627,9 +636,8 @@ fn menu_layer<'a>(
 
 /// The resume card over the first frame (design `player/resume`): Resume (Enter) / Start over
 /// and the 8 s countdown line (reduced motion: the words instead).
-fn resume<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+fn resume<'a>(state: &'a State, s: &'static Strings, at: f64) -> Element<'a, Message> {
     let v = &state.video;
-    let at = v.resume.map(|r| r.at).unwrap_or(0.0);
     let total = v.duration.unwrap_or(at) as f32;
     let progress = v.resume_progress(std::time::Instant::now());
     let reduced = state.settings.appearance.reduce_motion;

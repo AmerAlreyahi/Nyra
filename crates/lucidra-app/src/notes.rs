@@ -16,8 +16,15 @@ pub struct Volume {
     pub percent: u8,
 }
 
+/// The card centred over the Player: the error, or the Resume offer (at this many seconds).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Card {
+    Failure(crate::video::Failure),
+    Resume(f64),
+}
+
 /// What the state asks to be shown now.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Asked {
     pub wrap: Option<Wrap>,
     pub copied: bool,
@@ -26,6 +33,10 @@ pub struct Asked {
     pub zoom_menu: bool,
     /// The Viewer's minimap is wanted (the photo is larger than the stage).
     pub minimap: bool,
+    /// The Player's speed / subtitles / audio / more menu.
+    pub video_menu: Option<crate::video::Menu>,
+    /// The Player's error or Resume card.
+    pub video_card: Option<Card>,
 }
 
 #[derive(Debug, Clone)]
@@ -37,6 +48,10 @@ pub struct Notes {
     pub zoom_menu: Appear<()>,
     /// The Viewer's minimap (`MENU`-like: grows in, fades out as a copy).
     pub minimap: Appear<()>,
+    /// The Player's menus (`MENU`: grow in, leave as a copy), like the zoom menu.
+    pub video_menu: Appear<crate::video::Menu>,
+    /// The Player's error and Resume cards (`Appear`).
+    pub video_card: Appear<Card>,
 }
 
 fn follow<T: PartialEq + Clone>(a: &mut Appear<T>, asked: Option<T>, now: Instant) {
@@ -70,6 +85,8 @@ impl Notes {
             volume: Appear::new(motion::TOAST_PACE, motion::TOAST_ENTER, now),
             zoom_menu: Appear::new(motion::WIDGET, motion::MENU_ENTER, now),
             minimap: Appear::new(motion::WIDGET, motion::POPOVER_ENTER, now),
+            video_menu: Appear::new(motion::WIDGET, motion::MENU_ENTER, now),
+            video_card: Appear::new(motion::DIALOG, motion::DIALOG_ENTER, now),
         }
     }
 
@@ -81,6 +98,8 @@ impl Notes {
         follow(&mut self.volume, asked.volume, now);
         follow(&mut self.zoom_menu, asked.zoom_menu.then_some(()), now);
         follow(&mut self.minimap, asked.minimap.then_some(()), now);
+        follow(&mut self.video_menu, asked.video_menu, now);
+        follow(&mut self.video_card, asked.video_card, now);
     }
 
     /// A frame: leaving copies that are gone are let go.
@@ -90,6 +109,8 @@ impl Notes {
         self.volume.prune(now);
         self.zoom_menu.prune(now);
         self.minimap.prune(now);
+        self.video_menu.prune(now);
+        self.video_card.prune(now);
     }
 }
 
@@ -100,6 +121,8 @@ impl Moving for Notes {
             || self.volume.moving(now)
             || self.zoom_menu.moving(now)
             || self.minimap.moving(now)
+            || self.video_menu.moving(now)
+            || self.video_card.moving(now)
     }
 }
 
@@ -171,6 +194,57 @@ mod tests {
             gone,
         );
         assert!(!n.moving(gone) && n.copied.alpha(gone) == 1.0, "instant");
+        motion::set_reduced(false);
+    }
+
+    /// AC-ML-5 MENU / Appear: the Player's speed, subtitle and audio menus grow in and leave as a
+    /// copy (one menu turns into another in place), the resume and error cards likewise; the
+    /// clock stops after; reduced motion is instant.
+    #[test]
+    fn ac_ml_5_the_player_menus_and_cards_come_in_and_leave_as_copies() {
+        use crate::video::{Failure, Menu};
+        lucidra_kit::fade::set_cpu(false);
+        motion::set_reduced(false);
+        let t0 = Instant::now();
+        let mut n = Notes::new(t0);
+        n.follow(
+            Asked {
+                video_menu: Some(Menu::Speed),
+                video_card: Some(Card::Resume(2467.0)),
+                ..Asked::default()
+            },
+            t0,
+        );
+        assert!(n.moving(t0) && n.video_menu.alpha(t0) < 1.0 && n.video_card.alpha(t0) < 1.0);
+        let in_ = t0 + Duration::from_secs(2);
+        assert!(!n.moving(in_));
+        // the menu closes: it stays as a copy while it leaves
+        n.follow(
+            Asked {
+                video_card: Some(Card::Failure(Failure::Unplayable("x".into()))),
+                ..Asked::default()
+            },
+            in_,
+        );
+        assert!(n.moving(in_) && n.video_menu.visible(in_));
+        assert_eq!(n.video_menu.value(), Some(&Menu::Speed), "as a copy");
+        assert!(
+            matches!(n.video_card.value(), Some(Card::Failure(_))),
+            "the card turns into the error in place"
+        );
+        let gone = in_ + Duration::from_secs(2);
+        n.prune(gone);
+        assert!(!n.video_menu.visible(gone) && !n.moving(gone), "clock off");
+        motion::set_reduced(true);
+        let mut n = Notes::new(gone);
+        n.follow(
+            Asked {
+                video_menu: Some(Menu::Audio),
+                ..Asked::default()
+            },
+            gone,
+        );
+        assert!(!n.moving(gone) && n.video_menu.alpha(gone) == 1.0, "instant");
         motion::set_reduced(false);
     }
 }
