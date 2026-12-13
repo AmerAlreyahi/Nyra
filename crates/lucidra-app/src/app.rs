@@ -349,8 +349,16 @@ pub struct State {
     )>,
     /// The same for the Videos page.
     pub videos_body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
+    /// The song stage's cover and words: a new track fades over the old (`CROSSFADE`, AC-ML-5).
+    pub stage: lucidra_kit::anim::Crossfade<Option<crate::view::song::Words>>,
+    /// What `stage`'s words were made from (`view::song::words_key`): rebuilt only when it changes.
+    stage_key: Option<u64>,
+    /// The stage's words as it folded away (`HERO` exit), while its copy is drawn.
+    pub stage_fold: Option<crate::view::song::Words>,
     /// The drop target over the window while files are dragged over it.
     pub drop_over: lucidra_kit::anim::Appear<()>,
+    /// The Viewer's wrap note, the Copied pill and the Player's volume indicator (`Appear`).
+    pub notes: crate::notes::Notes,
     /// A change of theme, mode, language or interface size dips the window through the old
     /// background and back (`CROSSFADE`): the colour and its fade, and what the look was.
     pub veil: lucidra_kit::motion::Shown,
@@ -418,6 +426,7 @@ impl State {
                 Instant::now(),
             ),
             index_share: lucidra_kit::anim::Glide::new([0.0], Instant::now()),
+            notes: crate::notes::Notes::new(Instant::now()),
             group_x: [lucidra_kit::anim::Expand::new(true, Instant::now()); 4],
             lit_x: lucidra_kit::anim::Glide::new([0.0; 14], Instant::now()),
             thumbs: crate::lively::Thumbs::at_rest_default(Instant::now()),
@@ -444,6 +453,9 @@ impl State {
             ),
             reflow: None,
             grid_seen: None,
+            stage: lucidra_kit::anim::Crossfade::new(None, Instant::now()),
+            stage_key: None,
+            stage_fold: None,
             videos_body: lucidra_kit::anim::Crossfade::new(
                 crate::view::library::Body::Waiting,
                 Instant::now(),
@@ -457,6 +469,7 @@ impl State {
                     video: (false, false),
                     song: (false, false),
                     panel: false,
+                    info: false,
                     modal: Modal::None,
                 },
                 Instant::now(),
@@ -778,6 +791,61 @@ impl State {
         self.remember();
     }
 
+    /// The song stage's cover and words follow the track (AC-ML-5): a new one fades over the old;
+    /// the stage opening shows them as they are (its own grow-in is the motion); closed, nothing
+    /// is kept.
+    fn follow_stage(&mut self, now: Instant) {
+        let key = match self.song_expanded() {
+            true => crate::view::song::words_key(self, crate::i18n::s()),
+            false => None,
+        };
+        // (the folded copy is let go once it is gone)
+        if self.stage_fold.is_some() && !self.fades.stage_out.visible() {
+            self.stage_fold = None;
+        }
+        if key == self.stage_key {
+            return;
+        }
+        self.stage_key = key;
+        // the stage closing: its words are kept for the copy that folds away, as it was (the
+        // queue may be cleared by then)
+        if key.is_none() {
+            self.stage_fold = self.stage.value().clone();
+        }
+        let words = key.and_then(|_| crate::view::song::words(self, crate::i18n::s()));
+        match (self.stage.value().is_some(), words) {
+            (false, Some(w)) => self.stage = lucidra_kit::anim::Crossfade::new(Some(w), now),
+            (true, Some(w)) => {
+                self.stage.show(Some(w), now);
+            }
+            (true, None) => self.stage = lucidra_kit::anim::Crossfade::new(None, now),
+            (false, None) => {}
+        }
+    }
+
+    /// The notes over the media turn toward what the state asks (AC-ML-5).
+    fn follow_notes(&mut self, now: Instant) {
+        let p = &self.settings.player;
+        let volume = crate::notes::Volume {
+            silent: p.muted || p.volume() == 0,
+            percent: p.volume(),
+        };
+        let asked = crate::notes::Asked {
+            wrap: self
+                .viewer
+                .note
+                .filter(|_| self.viewer.shown)
+                .map(|(_, w)| w),
+            copied: self.copied_at.is_some(),
+            volume: self.video.volume_note.map(|_| volume),
+            zoom_menu: self.viewer.menu && self.viewer.shown,
+            minimap: self.viewer.shown && self.viewer.minimap_shown(),
+            video_menu: self.video.menu.filter(|_| self.video.covers()),
+            video_card: crate::notes::Card::of(&self.video),
+        };
+        self.notes.follow(asked, now);
+    }
+
     pub fn update(&mut self, message: Message) -> Task<Message> {
         self.now = match &message {
             Message::Tick(t)
@@ -855,6 +923,16 @@ impl State {
         }
         self.fades
             .follow(fades_before, fades_now, self.ctx.as_ref(), now);
+        self.follow_notes(now);
+        self.follow_stage(now);
+        // the floating player: a copy to leave by, the pick-up of a drag, its pill turning card
+        let item = self.float_shown();
+        let float = self
+            .current
+            .float_for(item.map(|item| crate::view::current::look(self, item, crate::i18n::s())));
+        self.current.follow(float, now);
+        let up = self.current.drag.is_some_and(|d| d.moved());
+        self.current.lift_to(up, now);
         // a library grid that comes back (the Viewer or the Player closed, another page left)
         // is a new scroll area: the Timeline is put back where it was (AC-LIB-12), a folder's
         // starts at its top
@@ -990,6 +1068,19 @@ impl State {
         lucidra_kit::float_player::width_for(self.content_width() - 2.0 * inset)
     }
 
+    /// The floating player's left edge in the content card (px) at `corner`, `dx` px off it
+    /// (a drag), kept within the card.
+    pub fn float_left(&self, corner: lucidra_core::settings::Corner, dx: f32) -> f32 {
+        use lucidra_kit::float_player as fp;
+        let room = (self.content_width() - self.float_width() - 2.0 * fp::INSET).max(0.0);
+        match fp::corner_x(corner == lucidra_core::settings::Corner::End) {
+            iced::alignment::Horizontal::Right => {
+                self.content_width() - self.float_width() - fp::INSET - (-dx).clamp(0.0, room)
+            }
+            _ => fp::INSET + dx.clamp(0.0, room),
+        }
+    }
+
     /// The content card's width (logical px): the window less the sidebar, the gutters and the rim.
     pub fn content_width(&self) -> f32 {
         use lucidra_kit::tokens::settings::GUTTER;
@@ -1044,6 +1135,10 @@ impl State {
                         true => {
                             let corner = current::snap(d.at, self.content_width(), self.rtl());
                             if corner != self.settings.player.corner {
+                                // (it settles from where it was let go: AC-ML-5 DOCK)
+                                let from = self.float_left(self.settings.player.corner, d.dx())
+                                    - self.float_left(corner, 0.0);
+                                self.current.dock_from(from, now);
                                 self.settings.player.corner = corner;
                                 self.remember();
                             }
@@ -2054,8 +2149,11 @@ impl State {
                 // (each animation's own state steps by the one clock, only if it moves)
                 self.fades.tick(now);
                 self.pages.prune(now);
+                self.viewer.prune_slide(now);
+                self.notes.prune(now);
                 self.body.prune(now);
                 self.videos_body.prune(now);
+                self.stage.prune(now);
                 if self
                     .reflow
                     .as_ref()
@@ -2069,6 +2167,8 @@ impl State {
                 self.indexing.prune(now);
                 self.library.prune_tree(now);
                 self.player.prune_art(now);
+                self.player.list.prune(now);
+                self.current.exit.prune(now);
                 let mut tasks = Vec::new();
                 if self.viewer.gliding() {
                     tasks.push(self.update(Message::Viewer(viewer::Msg::Frame(now))));
@@ -2632,9 +2732,17 @@ impl State {
     pub fn animating(&self) -> bool {
         self.fades.moving()
             || self.viewer.gliding()
+            || self.viewer.sliding(self.now)
+            || self.viewer.spinning(self.now)
+            || lucidra_kit::motion::Moving::moving(&self.current.dock, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.current.lift, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.current.card_h, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.current.exit, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.notes, self.now)
             || self.library.fading()
             || self.library.tree_moving(self.now)
             || self.player.art_moving(self.now)
+            || lucidra_kit::motion::Moving::moving(&self.player.list, self.now)
             || self.current.moving()
             || lucidra_kit::motion::Moving::moving(&self.pages, self.now)
             || lucidra_kit::motion::Moving::moving(&self.side, self.now)
@@ -2644,6 +2752,7 @@ impl State {
             || lucidra_kit::motion::Moving::moving(&self.thumbs, self.now)
             || lucidra_kit::motion::Moving::moving(&self.body, self.now)
             || lucidra_kit::motion::Moving::moving(&self.videos_body, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.stage, self.now)
             || self
                 .reflow
                 .as_ref()
@@ -3420,6 +3529,66 @@ mod tests {
         assert_eq!(s.modal, Modal::None);
     }
 
+    /// AC-ML-5 DOCK: the distance a drop leaves between the pointer's place and the new corner.
+    #[test]
+    fn ac_ml_5_the_float_left_edge_follows_a_drag_and_each_corner() {
+        use lucidra_core::settings::Corner;
+        let mut s = State::new(lucidra_core::settings::Settings::default());
+        s.window_size = Size::new(1280.0, 800.0);
+        let inset = lucidra_kit::float_player::INSET;
+        let (a, b) = (
+            s.float_left(Corner::Start, 0.0),
+            s.float_left(Corner::End, 0.0),
+        );
+        assert_eq!(a, inset);
+        assert!(b > a, "the end corner is further along");
+        let dragged = s.float_left(Corner::Start, 200.0);
+        assert_eq!(dragged, inset + 200.0);
+        assert!(
+            dragged - b < 0.0,
+            "let go left of the end corner: it glides right"
+        );
+    }
+
+    /// AC-ML-5 DOCK (review): a drop into the other corner wires `dock_from` with the distance
+    /// between where it was let go and the new corner, and it glides to 0; a drop in its own corner
+    /// starts nothing.
+    #[test]
+    fn ac_ml_5_a_drop_in_the_other_corner_starts_the_dock_glide() {
+        use crate::player::Track;
+        use lucidra_core::settings::Corner;
+        use lucidra_kit::motion::Moving;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        s.window_size = Size::new(1280.0, 800.0);
+        s.player.queue.add([Track::new("/m/a.flac".into())]);
+        s.player.queue.set_current(0);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert_eq!(s.settings.player.corner, Corner::End);
+        let mid = s.window_size.width / 2.0;
+        // a drag that ends in its own corner: no glide
+        s.current.drag = Some(current::Drag {
+            from: Some(mid),
+            at: mid + 300.0,
+        });
+        let _ = s.update(Message::Current(current::Msg::Dropped));
+        assert!(!s.current.dock.moving(s.now), "same corner: nothing");
+        // let go a little past the middle: it changes corner and settles from where it was let go
+        s.current.drag = Some(current::Drag {
+            from: Some(mid),
+            at: 200.0,
+        });
+        let _ = s.update(Message::Current(current::Msg::Dropped));
+        assert_eq!(s.settings.player.corner, Corner::Start);
+        let from = s.current.dock.get(0, s.now);
+        assert!(from != 0.0 && s.current.dock.moving(s.now), "from {from}");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        let (a, d) = (s.animating(), s.current.dock.get(0, s.now));
+        assert!(!a && d == 0.0, "settled: animating {a}, dock {d}");
+    }
+
     /// AC-UXF-7: a copy that worked says "Copied" for a moment, and the note goes by itself; a
     /// failed launch says so in the failure line.
     #[test]
@@ -3887,6 +4056,106 @@ mod tests {
         );
         let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
         assert!(!s.animating());
+    }
+
+    /// AC-ML-5 (CROSSFADE): on the song stage a new track's cover and words fade over the old
+    /// ones and the clock stops after; opening the stage shows them as they are (no fade of
+    /// their own); closed, nothing is kept; reduced motion is instant.
+    #[test]
+    fn ac_ml_5_the_stage_words_crossfade_on_a_track_change() {
+        use crate::player::Track;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        s.player
+            .queue
+            .add(["/m/a.flac", "/m/b.flac"].map(|p| Track::new(p.into())));
+        s.player.queue.set_current(0);
+        let _ = s.update(Message::Current(current::Msg::Toggle));
+        assert!(s.song_expanded() && s.stage.value().is_some());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating(), "opening: no crossfade of its own");
+        s.player.queue.set_current(1);
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(1)));
+        assert!(s.animating(), "a new track fades over the old");
+        assert_eq!(
+            s.stage.value().as_ref().map(|w| w.title.as_str()),
+            Some("b"),
+            "the new words are current at once"
+        );
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating(), "the clock stops");
+        lucidra_kit::motion::set_reduced(true);
+        s.player.queue.set_current(0);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(6)));
+        assert!(!s.animating(), "reduced motion: instant");
+        lucidra_kit::motion::set_reduced(false);
+        let _ = s.update(Message::Current(current::Msg::Collapse));
+        assert!(s.stage.value().is_none(), "closed: nothing kept");
+    }
+
+    /// AC-ML-5 (review): the stage's words are rebuilt only when what they are made of changes (a
+    /// tick or a position update builds none), and the folding copy keeps the words the stage
+    /// had, even when the queue is cleared as it folds.
+    #[test]
+    fn ac_ml_5_the_stage_words_are_kept_for_the_fold_and_not_rebuilt_per_update() {
+        use crate::player::Track;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        s.player
+            .queue
+            .add(["/m/a.flac", "/m/b.flac"].map(|p| Track::new(p.into())));
+        s.player.queue.set_current(0);
+        let _ = s.update(Message::Current(current::Msg::Toggle));
+        let key = crate::view::song::words_key(&s, crate::i18n::s());
+        assert!(key.is_some() && key == s.stage_key);
+        s.stage = lucidra_kit::anim::Crossfade::new(None, s.now); // a marker the tick must keep
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(50)));
+        assert!(s.stage.value().is_none(), "same inputs: not rebuilt");
+        s.player.queue.set_current(1);
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(60)));
+        assert!(s.stage.value().is_some(), "a new track: rebuilt");
+        // the stage folds, and the queue is cleared while it does
+        let _ = s.update(Message::Current(current::Msg::Collapse));
+        s.player.queue.clear();
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(40)));
+        assert_eq!(
+            s.stage_fold.as_ref().map(|w| w.title.as_str()),
+            Some("b"),
+            "the copy keeps the words it had"
+        );
+        let _ = crate::view::view(&s);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(s.stage_fold.is_none(), "let go once it is gone");
+    }
+
+    /// AC-ML-5 (GLIDE): the expanded player's Up next | Info tabs share one thumb that glides
+    /// from the old tab to the new one, and the frame clock stops after.
+    #[test]
+    fn ac_ml_5_the_player_tab_thumb_glides_and_the_clock_stops() {
+        use crate::current::{Msg, Tab};
+        use crate::lively::Pick;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        let _ = s.update(Message::Current(Msg::Tab(Tab::Info)));
+        assert!(s.animating());
+        let t = s.thumbs.get(Pick::PlayerTab);
+        assert_eq!((t.from(), t.to()), (0, 1));
+        let mid = t.progress(s.now + Duration::from_millis(70));
+        assert!(mid > 0.05 && mid < 0.95, "{mid}");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        lucidra_kit::motion::set_reduced(true);
+        let _ = s.update(Message::Current(Msg::Tab(Tab::UpNext)));
+        assert!(!s.animating(), "reduced motion: instant");
+        lucidra_kit::motion::set_reduced(false);
     }
 
     /// AC-ML-4 (GLIDE): the Timeline's filter chips share one thumb that glides from the old chip

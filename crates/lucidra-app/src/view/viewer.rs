@@ -22,9 +22,10 @@ use lucidra_media::image::Error;
 
 use super::photo::Photo;
 use crate::app::{Message, State};
-use crate::fades::{Fades, faded};
+use crate::fades::{Fades, chrome as ride, faded};
 use crate::i18n::{self, Strings};
 use crate::viewer::{Go, Msg, Stage as Level, Wrap, region, zoom};
+use lucidra_kit::anim::Edge;
 
 /// The title pill's widest name (the design's 420 px room).
 const TITLE_ROOM: f32 = 420.0;
@@ -54,8 +55,9 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         true => Stage::Checker,
         false => Stage::Theme,
     };
-    // (the window's edge to the panel's far side: the edge button keeps its own inset from there)
-    let panel_room = info::WIDTH + v::EDGE;
+    // (the window's edge to the panel's far side: the edge button keeps its own inset from there;
+    // it glides clear as the panel comes in)
+    let panel_room = (info::WIDTH + v::EDGE) * Fades::alpha(&state.fades.info, settings.info);
     // the photo's area as its stage widget last reported it
     let area = vw.viewport;
     let mut layers: Vec<Element<'a, Message>> = vec![media::stage(stage_kind, Space::new())];
@@ -71,7 +73,15 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         layers.push(container(top(state, s, "", None)).align_top(Fill).into());
         return stack(layers).width(Fill).height(Fill).into();
     }
-    let mut area_layers: Vec<Element<'a, Message>> = Vec::new();
+    // (the photo a step is leaving lies under the new one, drawn only)
+    let mut area_layers: Vec<Element<'a, Message>> = vec![Photo::leaving(state).into()];
+    let arriving = match vw.sliding(state.now) {
+        true => vw.slide.entering(state.now),
+        false => lucidra_kit::anim::SlideLook {
+            alpha: 1.0,
+            dx: 0.0,
+        },
+    };
     match slot {
         Some(slot) if slot.error.is_some() => {
             let e = slot.error.as_ref().expect("checked");
@@ -91,11 +101,15 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                     image,
                     view: vw.shown_view(),
                     turns: turn.quarters,
+                    spin: vw.spin_at(state.now),
                     scale: vw.scale,
                     sharp: level.stage == Level::Full && z >= 2.0,
                     hide_pointer: !chrome_on && !vw.over.any(),
                     backdrop: slot.backdrop().cloned(),
                     stage: media::stage_colour(stage_kind),
+                    dx: arriving.dx,
+                    opacity: arriving.alpha,
+                    live: true,
                 }
                 .into(),
             );
@@ -127,21 +141,33 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         _ => area_layers.push(Photo::empty().into()),
     }
     let several = vw.files.len() > 1;
-    if chrome && several {
-        area_layers.push(faded(alpha, || match settings.info {
+    // (the chrome's layers are always there, an empty space when clear: the tree keeps its shape
+    // while the bars come and go, AC-ML-5)
+    area_layers.push(match chrome && several {
+        true => faded(alpha, || match settings.info {
             // the next button moves clear of the panel over the media
-            true => container(sides(state, s))
+            true => container(sides(state, s, alpha))
                 .padding(dir::pad(Padding::ZERO.right(panel_room)))
                 .into(),
-            false => sides(state, s),
-        }));
-    }
-    if chrome {
-        area_layers.push(faded(alpha, || toolbar_layer(state, s)));
-        if let Some(map) = lucidra_kit::fade::scoped(alpha, || minimap(state)) {
-            area_layers.push(faded(alpha, || map));
-        }
-    }
+            false => sides(state, s, alpha),
+        }),
+        false => Space::new().into(),
+    });
+    area_layers.push(match chrome {
+        true => ride(alpha, Edge::Bottom, || toolbar_layer(state, s)),
+        false => Space::new().into(),
+    });
+    area_layers.push(match chrome {
+        true => ride(alpha, Edge::Bottom, || {
+            crate::notes::drawn(
+                &state.notes.minimap,
+                vw.minimap_shown().then_some(()),
+                state.now,
+                |_| minimap(state).unwrap_or_else(|| Space::new().into()),
+            )
+        }),
+        false => Space::new().into(),
+    });
     // (flow 7 §3.3: the photo's menu; the error card's is Show in folder only)
     let place = match slot.is_some_and(|s| s.error.is_some()) {
         true => crate::context::Place::ViewerError,
@@ -152,29 +178,39 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         false,
         move |at, key| Message::Ctx(crate::context::Msg::Open(place.clone(), at, key)),
     ));
-    if chrome {
-        let name = vw
-            .current()
-            .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let position = several.then(|| (vw.index + 1, vw.files.len()));
-        layers.push(faded(alpha, || {
-            container(top(state, s, &name, position))
-                .align_top(Fill)
-                .into()
-        }));
-    }
-    if settings.info {
-        layers.push(panel_at_end(state, s));
-    }
-    // "Back to the first photo": a step wrapped round the folder (AC-UXF-4)
-    if let Some((_, wrap)) = vw.note {
-        let words = match wrap {
-            Wrap::First => s.v_wrap_first,
-            Wrap::Last => s.v_wrap_last,
-        };
-        layers.push(
+    layers.push(match chrome {
+        true => {
+            let name = vw
+                .current()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let position = several.then(|| (vw.index + 1, vw.files.len()));
+            ride(alpha, Edge::Top, || {
+                container(top(state, s, &name, position))
+                    .align_top(Fill)
+                    .into()
+            })
+        }
+        false => Space::new().into(),
+    });
+    // the info panel comes in from its edge and goes out softly (`PANEL`); its slot is always
+    // there so the tree keeps its shape (AC-ML-5)
+    layers.push(match state.fades.info.visible() || settings.info {
+        true => panel_at_end(state, s),
+        false => Space::new().into(),
+    });
+    // "Back to the first photo": a step wrapped round the folder (AC-UXF-4); it rises in and
+    // fades out as a copy (its slot is always there: AC-ML-5)
+    layers.push(crate::notes::drawn(
+        &state.notes.wrap,
+        vw.note.map(|(_, w)| w),
+        state.now,
+        |wrap| {
+            let words = match wrap {
+                Wrap::First => s.v_wrap_first,
+                Wrap::Last => s.v_wrap_last,
+            };
             container(chrome::text_bar(
                 text::own(Role::ROW_TITLE, words).color(c().text),
             ))
@@ -183,9 +219,9 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             .center_x(Fill)
             .align_bottom(Fill)
             .padding(Padding::ZERO.bottom(NOTE_LIFT))
-            .into(),
-        );
-    }
+            .into()
+        },
+    ));
     if let Some(menu) = super::context::layer(state, lucidra_kit::context_menu::Face::Glass, s) {
         layers.push(menu);
     }
@@ -201,11 +237,39 @@ impl Photo {
             image: Size::new(1.0, 1.0),
             view: zoom::View::default(),
             turns: 0,
+            spin: 0.0,
             scale: 1.0,
             sharp: false,
             hide_pointer: false,
             backdrop: None,
             stage: iced::Color::TRANSPARENT,
+            dx: 0.0,
+            opacity: 1.0,
+            live: true,
+        }
+    }
+
+    /// The photo a step left, drawn only (no pointer), or nothing: its slot stays in the stack so
+    /// the tree keeps its shape.
+    fn leaving(state: &State) -> Photo {
+        let vw = &state.viewer;
+        let look = vw.slide.leaving(state.now);
+        match &vw.ghost {
+            Some(g) if vw.sliding(state.now) => Photo {
+                handle: Some(g.handle.clone()),
+                image: g.image,
+                view: g.view,
+                turns: g.turns,
+                scale: vw.scale,
+                dx: look.dx,
+                opacity: look.alpha,
+                live: false,
+                ..Photo::empty()
+            },
+            _ => Photo {
+                live: false,
+                ..Photo::empty()
+            },
         }
     }
 }
@@ -292,18 +356,20 @@ fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
 fn toolbar_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let vw = &state.viewer;
     let bar_el = toolbar(state, s);
-    let body: Element<'a, Message> = match vw.menu {
-        true => column![
+    // (the menu's slot is always in the column, so the toolbar keeps its place in the tree)
+    let menu = crate::notes::drawn(
+        &state.notes.zoom_menu,
+        vw.menu.then_some(()),
+        state.now,
+        |_| {
             container(zoom_menu(state, s))
                 .width(Fill)
-                .align_x(dir::start()),
-            bar_el,
-        ]
-        .spacing(widget_e::WIDGET_GAP)
-        .width(Length::Shrink)
-        .into(),
-        false => bar_el,
-    };
+                .align_x(dir::start())
+                .padding(Padding::ZERO.bottom(widget_e::WIDGET_GAP))
+                .into()
+        },
+    );
+    let body: Element<'a, Message> = column![menu, bar_el].width(Length::Shrink).into();
     // (`opaque`: a press on the tray's gaps or padding is the chrome's, not a click on the photo
     // under it, which would hide every control: AC-UXF-1)
     bar::bottom(
@@ -370,9 +436,7 @@ fn zoom_menu<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
 /// the image as stored).
 fn minimap<'a>(state: &'a State) -> Option<Element<'a, Message>> {
     let vw = &state.viewer;
-    if !vw.minimap_shown() {
-        return None;
-    }
+    // (a minimap on its way out is drawn from the same data: the zoom only just fell)
     let image = vw.turned()?;
     // (the view as drawn: during a zoom glide the mark follows the picture)
     let shown = vw.shown_view();
@@ -450,7 +514,7 @@ fn top<'a>(
 }
 
 /// The previous / next edge buttons (dimmed at the ends: no wrap).
-fn sides<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+fn sides<'a>(state: &'a State, s: &'static Strings, alpha: f32) -> Element<'a, Message> {
     let vw = &state.viewer;
     let (back_key, next_key) = match state.rtl() {
         false => ("←", "→"),
@@ -459,20 +523,26 @@ fn sides<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let wrap = state.settings.viewer.loop_ends;
     let to = |go: Go| vw.target(go, wrap).map(|_| vm(Msg::Go(go)));
     // (each button its own hover region: the full-width row itself must not count as chrome)
-    let held = |button: Element<'a, Message>| -> Element<'a, Message> {
-        mouse_area(button)
-            .on_enter(vm(Msg::Over(region::SIDES, true)))
-            .on_exit(vm(Msg::Over(region::SIDES, false)))
-            .into()
+    // (each rides out toward its own edge while the chrome shows and hides)
+    let held = |button: Element<'a, Message>, edge: Edge| -> Element<'a, Message> {
+        lucidra_kit::fade::drawn(
+            1.0,
+            lucidra_kit::anim::bar_shift(alpha, edge),
+            mouse_area(button)
+                .on_enter(vm(Msg::Over(region::SIDES, true)))
+                .on_exit(vm(Msg::Over(region::SIDES, false)))
+                .into(),
+        )
     };
     bar::sides(
-        Some(held(bar::nav(
-            false,
-            s.v_previous,
-            back_key,
-            to(Go::Previous),
-        ))),
-        Some(held(bar::nav(true, s.v_next, next_key, to(Go::Next)))),
+        Some(held(
+            bar::nav(false, s.v_previous, back_key, to(Go::Previous)),
+            Edge::Start,
+        )),
+        Some(held(
+            bar::nav(true, s.v_next, next_key, to(Go::Next)),
+            Edge::End,
+        )),
     )
 }
 
@@ -510,9 +580,24 @@ fn error<'a>(e: &Error, s: &'static Strings) -> Element<'a, Message> {
     container(card).width(CARD_W).into()
 }
 
-/// The info panel at the window's end edge, over the media.
+/// The info panel at the window's end edge, over the media: it rides in from the edge as it opens
+/// and fades out as it closes (a leaving copy is drawn, not live).
 fn panel_at_end<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    container(opaque(panel(state, s)))
+    let on = state.settings.viewer.info;
+    let alpha = Fades::alpha(&state.fades.info, on);
+    let shift = lucidra_kit::anim::from_end(
+        state
+            .fades
+            .info
+            .shift(lucidra_kit::motion::PANEL_ENTER, iced::Point::ORIGIN),
+    );
+    let body = crate::fades::layer(alpha, shift, || opaque(panel(state, s)))
+        .unwrap_or_else(|| Space::new().into());
+    let body = match on {
+        true => body,
+        false => lucidra_kit::context_menu::inert(body),
+    };
+    container(body)
         .padding(dir::pad(Padding {
             top: v::TOP_BAR,
             right: v::EDGE,
