@@ -150,15 +150,7 @@ impl Viewer {
                 return self.set_fullscreen(!self.fullscreen);
             }
             // the click that closes the zoom menu does only that (as in the Player)
-            Msg::Click if self.slideshow.active => {
-                self.before_click = None;
-                if self.slideshow.interval_menu {
-                    self.slideshow.interval_menu = false;
-                } else {
-                    self.slideshow.suppress_double_click = true;
-                    return self.slideshow_stop();
-                }
-            }
+            Msg::Click if self.slideshow.active => return self.slideshow_click(),
             Msg::Click if self.menu => {
                 self.slideshow.suppress_double_click = false;
                 self.menu = false;
@@ -305,7 +297,7 @@ impl Viewer {
     /// screen, then the Viewer itself closes to the library.
     pub fn escape(&mut self, settings: &mut settings::Viewer) -> (Task<Msg>, Effects) {
         if self.slideshow.active {
-            return (self.slideshow_stop(), Effects::default());
+            return (self.slideshow_escape(), Effects::default());
         }
         if self.menu {
             self.menu = false;
@@ -366,22 +358,10 @@ impl Viewer {
         fx: &mut Effects,
     ) -> Task<Msg> {
         if self.slideshow.active {
-            let msg = match key {
-                Key::Slideshow => Msg::Slideshow(slideshow::Msg::Stop),
-                Key::NextPhoto => Msg::Slideshow(slideshow::Msg::PauseToggle),
-                Key::Left => Msg::Slideshow(if rtl {
-                    slideshow::Msg::Next
-                } else {
-                    slideshow::Msg::Previous
-                }),
-                Key::Right => Msg::Slideshow(if rtl {
-                    slideshow::Msg::Previous
-                } else {
-                    slideshow::Msg::Next
-                }),
-                _ => return Task::none(),
+            return match slideshow::Slideshow::map_key(key, rtl) {
+                Some(m) => self.step(Msg::Slideshow(m), settings, rtl, fx),
+                None => Task::none(),
             };
-            return self.step(msg, settings, rtl, fx);
         }
         let msg = match key {
             // ← / → as seen: in RTL the next image is on the left
