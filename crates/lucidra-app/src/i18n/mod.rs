@@ -34,6 +34,8 @@ macro_rules! strings {
 strings! {
     // window and top bar
     back, forward, search_label, search_placeholder,
+    // the search results page (docs/specs/search.md)
+    search_nothing, sr_more, sr_ms, sr_zero_for, sr_zero_hint, sr_indexing,
     // the window buttons' tooltips (ADR 0009)
     minimise, maximise, restore, close_window,
     // sidebar

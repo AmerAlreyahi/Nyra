@@ -21,6 +21,7 @@ use lucidra_library::ident::Id;
 use lucidra_library::{Catalog, Cmd, Event, Kind, Progress, Refusal, RootState, thumbs};
 use lucidra_media::image::{Pool, Rgba, Ticket};
 
+pub mod search;
 pub mod songs;
 
 use crate::grid::{Grid, Metrics, Section};
@@ -73,6 +74,8 @@ pub enum Filter {
 pub enum From {
     Timeline,
     Folder,
+    /// The Search page's results (their order).
+    Search,
     /// A year card's cover: a click zooms to that year's months, it opens nothing.
     Cover,
 }
@@ -84,6 +87,8 @@ pub enum Which {
     Folder(u32),
     /// The Videos page: the library's videos, newest first, by day.
     Videos,
+    /// The Search page: the matches of the query, newest first, by day.
+    Search,
 }
 
 /// The Music page's list (its switch at the head's end; the design's tabs).
@@ -115,12 +120,20 @@ pub struct Ordered {
 impl Ordered {
     /// The catalog's Timeline items that `keep`, in order, sectioned by day.
     pub fn of(cat: &Catalog, keep: impl Fn(Kind) -> bool) -> Ordered {
+        Ordered::sectioned(
+            cat,
+            cat.timeline
+                .iter()
+                .copied()
+                .filter(|&i| keep(cat.items[i as usize].kind)),
+        )
+    }
+
+    /// `items` (newest first), sectioned by day.
+    pub fn sectioned(cat: &Catalog, items: impl IntoIterator<Item = u32>) -> Ordered {
         let mut o = Ordered::default();
-        for &i in &cat.timeline {
+        for i in items {
             let it = &cat.items[i as usize];
-            if !keep(it.kind) {
-                continue;
-            }
             let day = it.date.div_euclid(86_400);
             if o.days.last() != Some(&day) {
                 let year = crate::view::library::civil(day).0;
@@ -295,6 +308,8 @@ pub struct Library {
     pub scroll: HashMap<Which, (f32, f32, f32)>,
     /// The Videos page's order and day sections.
     pub videos: Ordered,
+    /// The Search page's query and results.
+    pub hits: search::Hits,
     /// The standard media folders found on this computer (offered, never added on their own),
     /// those the user unticked, and whether they were looked for.
     pub found: Vec<lucidra_core::folders::Found>,
@@ -364,6 +379,7 @@ impl Default for Library {
             today: today(),
             scroll: HashMap::new(),
             videos: Ordered::default(),
+            hits: search::Hits::default(),
             found: Vec::new(),
             unticked: HashSet::new(),
             found_asked: false,
@@ -414,6 +430,8 @@ pub fn today() -> i64 {
 pub const TIMELINE_ID: &str = "library-timeline";
 /// The Videos page's scroll area (its rail scrolls it).
 pub const VIDEOS_ID: &str = "library-videos";
+/// The Search page's scroll area (its rail scrolls it).
+pub const RESULTS_ID: &str = "library-results";
 /// The Music page's song list.
 pub const SONGS_ID: &str = "library-songs";
 

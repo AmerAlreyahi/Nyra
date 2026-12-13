@@ -82,6 +82,7 @@ impl Library {
         self.videos = Ordered::of(&cat, |k| k == Kind::Video);
         self.catalog = Some(cat);
         self.reorder();
+        self.search_again();
     }
 
     /// The Timeline's order and sections for the filter.
@@ -104,6 +105,7 @@ impl Library {
         match which {
             Which::Timeline => (&self.sections, &self.days),
             Which::Videos => (&self.videos.sections, &self.videos.days),
+            Which::Search => (&self.hits.ord.sections, &self.hits.ord.days),
             Which::Folder(_) => (&[], &[]),
         }
     }
@@ -156,6 +158,7 @@ impl Library {
         match which {
             Which::Timeline => &self.order,
             Which::Videos => &self.videos.order,
+            Which::Search => &self.hits.ord.order,
             Which::Folder(d) => self
                 .catalog
                 .as_ref()
@@ -182,6 +185,7 @@ impl Library {
             }
             .regrouped(by),
             Which::Videos => self.videos.regrouped(by),
+            Which::Search => self.hits.ord.regrouped(by),
             Which::Folder(_) => Ordered::default(),
         };
         // ponytail: the day cut is a copy of the Timeline's fields (some hundred KB at 100k);
@@ -204,7 +208,7 @@ impl Library {
             return c.grid.clone();
         }
         let grid = match (&self.catalog, which) {
-            (Some(cat), Which::Timeline | Which::Videos) => {
+            (Some(cat), Which::Timeline | Which::Videos | Which::Search) => {
                 let ord = self.ordered(which, shape.grouping());
                 Grid::build(
                     ord.order.len(),

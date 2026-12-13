@@ -376,8 +376,8 @@ fn title_bar_drags_resizes_and_its_buttons_act() {
     is(at(&s, 300.0, 24.0), &caption("Drag"));
     is(at(&s, 1000.0, 24.0), &caption("Drag"));
     is(at(&s, 20.0, 24.0), &caption("Drag"));
-    // the search pill is hidden (AC-UXF-7): its place drags like the rest of the free space
-    is(at(&s, 640.0, 24.0), &caption("Drag"));
+    // AC-SR-1: the search pill is back; a click on it focuses the field and does not drag
+    assert!(at(&s, 640.0, 24.0).is_empty());
     // the edges and corners
     is(at(&s, 2.0, 400.0), &resize("West"));
     is(at(&s, 1277.0, 400.0), &resize("East"));

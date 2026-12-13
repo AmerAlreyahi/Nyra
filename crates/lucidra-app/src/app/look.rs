@@ -289,7 +289,15 @@ impl State {
         }
     }
 
+    /// Ends the search: the field is empty, the page of the route shows again (the Timeline put
+    /// back where it was, by `update`'s grid follow-up).
+    pub(super) fn end_search(&mut self) {
+        self.library.clear_search();
+        self.search.clear();
+    }
+
     pub(super) fn arrived(&mut self) {
+        self.end_search();
         // the page slides in from the side the navigation came from (`nav_back`: Back)
         let forward = !std::mem::take(&mut self.nav_back);
         self.pages.go(self.route(), forward, self.now);
