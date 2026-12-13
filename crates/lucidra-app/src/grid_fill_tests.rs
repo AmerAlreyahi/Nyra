@@ -93,10 +93,27 @@ fn ac_tz_9_only_small_and_tiny_fill_their_last_row() {
     // Medium keeps the target for the same short row
     let (h, _) = last_row(&[1.5; 7], of(Zoom::Medium, GridLayout::Justified));
     assert_eq!(h, 168.0);
-    // Square cells stay equal squares: the last row ends early as before
+    // Square cells stay equal squares: the rows are exactly those of the same metrics without the
+    // flag (nothing stretched, the last row ends early as before)
     let sq = of(Zoom::Small, GridLayout::Square);
+    let section = [Section { start: 0, len: 10 }];
+    let fill = Grid::build(10, |_| 1.0, &section, W, sq);
+    let plain = Grid::build(
+        10,
+        |_| 1.0,
+        &section,
+        W,
+        Metrics {
+            fill_last: false,
+            ..sq
+        },
+    );
+    assert_eq!(fill, plain);
     let (h, used) = last_row(&[1.0; 3], sq);
-    assert!(used < W - 100.0 && h == sq.target.max(h), "{h} {used}");
+    assert!(
+        used < W - 100.0 && h == plain.rows.last().unwrap().h,
+        "{h} {used}"
+    );
 }
 
 /// AC-TZ-9: a day of many photos: every full row fills as before, and only the last one changes
