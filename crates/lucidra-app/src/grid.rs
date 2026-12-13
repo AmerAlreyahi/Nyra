@@ -2,7 +2,7 @@
 //! The library grid's layout (docs/specs/library-1.md AC-LIB-10, AC-LIB-11; spike C's math,
 //! `spikes/grid/RESULTS.md`): day sections, each a heading row then its tiles, **justified**
 //! (items keep their aspect, each row scaled to fill the width; a section's last row keeps the
-//! target height, not stretched) or **square** (fixed columns stretched to the width). O(n) for
+//! target height, not stretched, except at the small zoom levels, AC-TZ-9) or **square** (fixed columns stretched to the width). O(n) for
 //! 100k items (spike: 0.25–0.58 ms); the visible rows are a binary search. The view builds only
 //! those rows (virtualised); the rest of the height is empty space.
 use std::ops::Range;
@@ -45,6 +45,9 @@ pub struct Metrics {
     pub label: f32,
     /// Square mode: a cell's width over its height (1: square).
     pub cell: f32,
+    /// Justified: a section's short last row is stretched to fill the width, when that keeps its
+    /// height within [`FILL_LAST`] times the target (the Small and Tiny zoom levels, AC-TZ-9).
+    pub fill_last: bool,
 }
 
 /// A computed layout.
@@ -65,6 +68,9 @@ pub struct Grid {
 
 /// The most a justified row may grow past its target (a row of few items).
 const MAX_GROW: f32 = 1.6;
+
+/// The most a section's last row may grow to fill the width, times the target height (AC-TZ-9).
+pub const FILL_LAST: f32 = 1.5;
 
 impl Grid {
     /// Lays out `n` items (`aspect(i)`: width over height of item `i` of the order) in `sections`
@@ -137,8 +143,23 @@ impl Grid {
             }
         }
         if start < items.end {
-            self.emit(start..items.end, aspect, y, m.target, m);
-            y += m.target + m.label + gap;
+            // the short last row: the target height, or (AC-TZ-9) the height that makes it span
+            // the width when that is no more than FILL_LAST x the target
+            let h = match m.fill_last {
+                true => {
+                    let sum: f32 = (start..items.end).map(|i| aspect(i).clamp(0.2, 8.0)).sum();
+                    let k = (items.end - start) as f32;
+                    let fill = (w - gap * (k - 1.0)) / sum;
+                    if fill <= m.target * FILL_LAST {
+                        fill.max(m.target)
+                    } else {
+                        m.target
+                    }
+                }
+                false => m.target,
+            };
+            self.emit(start..items.end, aspect, y, h, m);
+            y += h + m.label + gap;
         }
         y
     }
@@ -280,6 +301,10 @@ impl Grid {
 }
 
 #[cfg(test)]
+#[path = "grid_fill_tests.rs"]
+mod fill_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -290,6 +315,7 @@ mod tests {
         header: 44.0,
         label: 0.0,
         cell: 1.0,
+        fill_last: false,
     };
 
     fn aspects(n: usize) -> Vec<f32> {
