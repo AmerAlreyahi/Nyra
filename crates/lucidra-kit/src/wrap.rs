@@ -10,6 +10,23 @@ use iced::advanced::{Clipboard, Shell, Widget, overlay, renderer};
 use iced::{Element, Event, Rectangle, Size, Vector, mouse};
 
 type R = iced::Renderer;
+
+thread_local! {
+    static HELD: std::cell::Cell<iced::keyboard::Modifiers> =
+        const { std::cell::Cell::new(iced::keyboard::Modifiers::empty()) };
+}
+
+/// The keys held, as the app last told us (`set_held`): ONE copy for every hook that needs it
+/// (a wheel event carries none). The app feeds it from every window event, so a key released
+/// while the part was off screen cannot stay held here.
+pub fn held() -> iced::keyboard::Modifiers {
+    HELD.get()
+}
+
+/// Records the keys held (the app on every `ModifiersChanged`; a hook that sees one, too).
+pub fn set_held(m: iced::keyboard::Modifiers) {
+    HELD.set(m);
+}
 type T = iced::Theme;
 
 /// What a wrapper changes. Both defaults hand the call to the content.
