@@ -266,7 +266,7 @@ pub(super) fn encode_hello() -> Vec<u8> {
 
 /// True when `frame` is a hello from a helper of this very build (same protocol, version and
 /// build id). The hub compares the frame itself; this names the rule for the test.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(super) fn is_current_hello(frame: &[u8]) -> bool {
     frame == encode_hello()
 }
