@@ -5,7 +5,9 @@
 //! [`Slot::Viewer`] (the current image first, neighbours behind it) and [`Slot::Thumbs`]. Each
 //! helper runs ONE request at a time; waiting callers queue by priority and leave the queue when
 //! their ticket is cancelled. A cancelled in-flight request gets a Cancel frame (the helper stops
-//! between stages and stays warm); the helper is killed only on timeout or crash.
+//! between stages and stays warm), except in its develop stage, which cannot stop between stages:
+//! there the helper is killed at once (about 70 ms to respawn, against the rest of a ~430 ms
+//! develop). It is also killed on timeout or crash.
 use std::io::BufReader;
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -42,8 +44,9 @@ const CANCEL_GRACE: Duration = Duration::from_millis(500);
 const POLL: Duration = Duration::from_millis(10);
 
 // ponytail: a running request is never pre-empted by a higher-priority one (it stops only on its
-// own Cancel); it is at most one preview decode (~30 ms, docs/perf.md). One thumbnail helper
-// serves the whole library; run two or three if RAW-heavy folders thumbnail too slowly.
+// own cancel): a preview decode runs to its next stage check (~30 ms), a develop (~430 ms) is
+// abandoned by killing the helper (+~70 ms respawn). One thumbnail helper serves the whole
+// library; run two or three if RAW-heavy folders thumbnail too slowly.
 
 static VIEWER: Hub = Hub::new();
 static THUMBS: Hub = Hub::new();
@@ -300,6 +303,8 @@ enum Outcome {
     Cancelled,
     Timeout,
     Dead,
+    /// Cancelled while developing: the helper was not worth waiting for.
+    Abandon,
     /// The helper is a different build than this app.
     Mismatch,
 }
@@ -335,6 +340,11 @@ fn round_trip(
                 client.kill_and_reap();
                 hub.release(None);
                 return Err(Error::Damaged("RAW decode timed out".into()));
+            }
+            Outcome::Abandon => {
+                client.kill_and_reap();
+                hub.release(None);
+                return Err(Error::Io("cancelled".into()));
             }
             Outcome::Dead => {
                 // Crashed (SIGSEGV, OOM abort, ...): the next request spawns a fresh helper.
@@ -435,7 +445,11 @@ impl Client {
     fn wait(&mut self, req_id: u64, timeout: Duration, ticket: &Ticket) -> Outcome {
         let started = Instant::now();
         let mut cancelled_at: Option<Instant> = None;
+        let mut developing = false;
         loop {
+            if developing && ticket.cancelled() {
+                return Outcome::Abandon;
+            }
             if cancelled_at.is_none() && ticket.cancelled() {
                 let mut enc = Encoder::new();
                 enc.u64(0);
@@ -456,6 +470,10 @@ impl Client {
                         if !is_current_hello(&frame) {
                             return Outcome::Mismatch;
                         }
+                        continue;
+                    }
+                    if is_developing(&frame, req_id) {
+                        developing = true;
                         continue;
                     }
                     return if cancelled_at.is_some() {

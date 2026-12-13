@@ -223,3 +223,39 @@ fn round3_7_an_orphaned_helper_exits_by_itself() {
     }
     assert!(!alive(), "orphaned helper {pid} still running after 3 s");
 }
+
+/// Re-review 3: a cancel that reaches a develop does not wait for it: the helper is killed at once
+/// (a develop cannot stop between stages) and the next image is served by a fresh helper.
+#[test]
+fn rereview_3_cancelling_a_develop_kills_the_helper_at_once() {
+    let _g = setup_helper();
+    unsafe { std::env::set_var("LUCIDRA_RAW_DEVELOP_DELAY_MS", "800") };
+    raw_helper::shutdown();
+    let dir = temp_dir("cancel-develop");
+    let p = slow_dng(&dir);
+    assert_valid_dng_opens(&p); // warm: the cancel then meets a develop, not a spawn
+    let t = Ticket::new();
+    let c = t.clone();
+    let p2 = p.clone();
+    let job = thread::spawn(move || {
+        let mut got = false;
+        media::full(&p2, &t, |s| got |= s.is_ok());
+        got
+    });
+    // the develop starts at once and then takes 800 ms
+    thread::sleep(Duration::from_millis(300));
+    let pid = raw_helper::helper_pid().expect("helper running");
+    let t0 = Instant::now();
+    c.cancel();
+    assert!(!job.join().unwrap(), "a cancelled develop shows nothing");
+    assert!(
+        t0.elapsed() < Duration::from_millis(150),
+        "cancel waited {:?}",
+        t0.elapsed()
+    );
+    assert_ne!(raw_helper::helper_pid(), Some(pid), "the helper was killed");
+    unsafe { std::env::remove_var("LUCIDRA_RAW_DEVELOP_DELAY_MS") };
+    raw_helper::shutdown(); // the next spawn reads the hook again
+    assert_valid_dng_opens(&p);
+    raw_helper::shutdown();
+}

@@ -31,6 +31,9 @@ pub(super) const STATUS_OK: u8 = 0;
 pub(super) const STATUS_ERR: u8 = 1;
 /// The first frame a helper writes: `[id 0][STATUS_HELLO][protocol u32][build id]`.
 pub(super) const STATUS_HELLO: u8 = 2;
+/// `[id][STATUS_DEVELOPING]`: sent once, before the long develop stage of a request. A Cancel that
+/// reaches a request past this point kills the helper (a develop does not stop between stages).
+pub(super) const STATUS_DEVELOPING: u8 = 3;
 /// Bumped whenever the frames change.
 pub(super) const PROTOCOL: u32 = 1;
 
@@ -448,6 +451,18 @@ pub(super) fn encode_hello() -> Vec<u8> {
 /// True when `frame` is a hello from a helper of this very build (same protocol and version).
 pub(super) fn is_current_hello(frame: &[u8]) -> bool {
     frame == encode_hello()
+}
+
+pub(super) fn encode_developing(req_id: u64) -> Vec<u8> {
+    let mut enc = Encoder::new();
+    enc.u64(req_id);
+    enc.u8(STATUS_DEVELOPING);
+    enc.buf
+}
+
+/// True when `frame` is the develop notice of request `req_id`.
+pub(super) fn is_developing(frame: &[u8], req_id: u64) -> bool {
+    frame == encode_developing(req_id)
 }
 
 /// The id a Cancel frame points at (`None` for any other frame).

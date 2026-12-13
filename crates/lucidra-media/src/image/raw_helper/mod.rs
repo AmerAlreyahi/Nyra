@@ -153,6 +153,7 @@ pub(super) const HELPER_HOOKS: &[&str] = &[
     "LUCIDRA_RAW_MEM_LIMIT_MB",
     "LUCIDRA_RAW_INLINE_LIMIT",
     "LUCIDRA_RAW_STAGE_DELAY_MS",
+    "LUCIDRA_RAW_DEVELOP_DELAY_MS",
 ];
 #[cfg(not(any(test, feature = "testing")))]
 pub(super) const HELPER_HOOKS: &[&str] = &[];

@@ -35,11 +35,8 @@ fn time(n: usize, mut f: impl FnMut()) -> Vec<f64> {
         .collect()
 }
 
-#[test]
-#[ignore]
-fn bench_24mp_helper_vs_in_process() {
-    let _g = setup_helper();
-    let dir = temp_dir("perf");
+/// Writes the 24 MP benchmark DNG (a 1920x1280 preview inside) into `dir`.
+fn make_24mp(dir: &std::path::Path) -> PathBuf {
     let path = dir.join("bench_24mp.dng");
     let prev = solid_jpeg(1920, 1280, [48, 112, 176]);
     std::fs::write(
@@ -59,6 +56,15 @@ fn bench_24mp_helper_vs_in_process() {
         ),
     )
     .unwrap();
+    path
+}
+
+#[test]
+#[ignore]
+fn bench_24mp_helper_vs_in_process() {
+    let _g = setup_helper();
+    let dir = temp_dir("perf");
+    let path = make_24mp(&dir);
 
     let full = || {
         let mut ok = false;
@@ -246,4 +252,36 @@ fn bench_rapid_navigation_over_50_raws() {
     }
     raw_helper::shutdown();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Re-review 3: the time from cancelling a running develop until the next image is on screen.
+#[test]
+#[ignore]
+fn bench_next_image_after_cancelling_a_develop() {
+    let _g = setup_helper();
+    let dir = temp_dir("perf-cancel");
+    let a = make_24mp(&dir);
+    let b = dir.join("next.dng");
+    std::fs::hard_link(&a, &b).unwrap();
+    let open = |p: &std::path::Path| {
+        let mut ok = false;
+        media::open(p, (2560, 1440), &Ticket::new(), |s| {
+            ok |= matches!(s, Ok(Step::Screen(_)))
+        });
+        assert!(ok);
+    };
+    open(&a); // warm
+    let mut v = Vec::new();
+    for _ in 0..9 {
+        let t = Ticket::new();
+        let (c, p) = (t.clone(), a.clone());
+        let job = std::thread::spawn(move || media::full(&p, &t, |_| {}));
+        std::thread::sleep(Duration::from_millis(150));
+        let t0 = Instant::now();
+        c.cancel();
+        open(&b);
+        v.push(t0.elapsed().as_secs_f64() * 1e3);
+        job.join().unwrap();
+    }
+    stats("next image after cancelling a develop at 150 ms", v);
 }
