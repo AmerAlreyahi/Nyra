@@ -319,6 +319,9 @@ impl Thumbs {
     }
 }
 
+/// What a cached cut of a grid's sections was made for: grid, catalog generation, filter, cut.
+type GroupKey = (Which, u64, Filter, Grouping);
+
 /// The cached layout of one grid.
 struct Cached {
     key: (Which, u64, Filter, Shape, u32),
@@ -388,7 +391,7 @@ pub struct Library {
     to_app: Option<mpsc::UnboundedSender<Inbox>>,
     channel: u64,
     layouts: RefCell<Vec<Cached>>,
-    groups: RefCell<Vec<((Which, u64, Filter, Grouping), Rc<Ordered>)>>,
+    groups: RefCell<Vec<(GroupKey, Rc<Ordered>)>>,
     /// What was sent to the library (the unit tests).
     #[cfg(test)]
     sent: RefCell<Vec<Cmd>>,
@@ -641,7 +644,7 @@ impl Library {
         // ponytail: the day cut is a copy of the Timeline's fields (some hundred KB at 100k);
         // hold the Timeline as one `Ordered` when more of the app reads it that way.
         let made = Rc::new(day);
-        cache.retain(|c| c.0 .0 != which);
+        cache.retain(|c| c.0.0 != which);
         cache.push((key, made.clone()));
         made
     }
@@ -1025,7 +1028,11 @@ impl Library {
     pub fn year_of(&self, which: Which, item: u32) -> Option<u32> {
         let ord = self.ordered(which, Grouping::Year);
         let k = ord.order.iter().position(|&i| i == item)? as u32;
-        Some(ord.sections.partition_point(|s| s.start <= k).saturating_sub(1) as u32)
+        Some(
+            ord.sections
+                .partition_point(|s| s.start <= k)
+                .saturating_sub(1) as u32,
+        )
     }
 
     /// Puts grid `which`'s scroll offset at `y` now (a zoom step keeps its anchor in place): the
@@ -1805,10 +1812,8 @@ pub(crate) mod tests {
         for zoom in Zoom::ALL {
             let mut l = Library::default();
             l.show(cat.clone());
-            let dir = std::env::temp_dir().join(format!(
-                "lucidra-app-tz6-{}-{zoom:?}",
-                std::process::id()
-            ));
+            let dir = std::env::temp_dir()
+                .join(format!("lucidra-app-tz6-{}-{zoom:?}", std::process::id()));
             l.cache = Some(dir.clone());
             let (to, _from) = mpsc::unbounded();
             l.to_app = Some(to);

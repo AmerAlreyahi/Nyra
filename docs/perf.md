@@ -731,3 +731,25 @@ the first 1.5 s: the `glass pipeline made in the frame the photo appeared` line 
 the first-frame line (the old behaviour: that frame paid N ms). Wait 3 s first: the line
 `glass pipeline made while idle (the warm-up)` shows before the click and none at the click. Send the
 `took N ms` numbers back.
+
+## Timeline zoom (AC-TZ-6)
+
+`cargo test --release -p lucidra-app --test timeline_zoom_perf -- --ignored --nocapture` (CPU renderer host, 1280 x 900,
+100,000 items, ~4 years of days; "frame" = what the UI thread builds: the window view plus the grid's scroll
+area, as `library_perf.rs`; drawing is on the GPU). The step rows go through `State::update(Message::Zoom(..))`:
+the new layout (cached per shape), the anchor, the reflow, the thumbnail wants. 40 steps from four places in the
+library, down and up through the levels. The glide rows build a frame every 16 ms for 400 ms after a step.
+
+| Metric (budget 16 ms) | Before (Medium, no zoom) | After | Verdict |
+|---|---|---|---|
+| Zoom step update, 100k | n/a (no zoom) | p50 1.52 ms, p99 2.51 ms, max 2.56 ms | within budget (16%) |
+| Frame while gliding, 100k | n/a | p50 0.135 ms, p99 1.25 ms, max 2.40 ms | within budget (15%) |
+| Frame at rest, Medium | p50 0.094 ms, p99 0.177 ms | p50 0.094 ms (unchanged path) | same |
+| Frame at rest, Large / Small / Tiny | n/a | p50 0.065 / 0.108 / 0.139 ms | within budget |
+| Frame at rest, Months / Years | n/a | p50 0.206 / 0.080 ms (p99 0.28 / 0.14) | within budget |
+| Idle after a glide | clock off | `animating()` false, clock off (asserted in the test) | 0 % idle held |
+| Thumbnails asked after a step | visible rows only | visible rows only; Years asks the covers (6 per year) | nothing new decoded |
+
+Honest limits: a real GPU's draw time is not in these numbers (the grid draws at most one screenful of tiles at
+every level); the Windows touchpad pinch path is not measured on hardware; the first step to a level builds that
+level's layout once (the max column), later steps hit the layout cache.

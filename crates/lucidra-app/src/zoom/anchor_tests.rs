@@ -34,7 +34,11 @@ fn ac_tz_3_the_tile_under_the_pointer_stays_under_it() {
             l.ordered(Which::Timeline, shape(from).grouping()),
             l.ordered(Which::Timeline, shape(to).grouping()),
         );
-        for (scroll, px, py) in [(1500.0, 300.0, 200.0), (4000.0, 700.0, 500.0), (0.0, 50.0, 400.0)] {
+        for (scroll, px, py) in [
+            (1500.0, 300.0, 200.0),
+            (4000.0, 700.0, 500.0),
+            (0.0, 50.0, 400.0),
+        ] {
             let a = Anchor::at_point(&old, &old_ord, px, py, scroll).unwrap();
             let y = a.scroll_in(&new, &new_ord, viewport, 16.0).unwrap();
             let k = new_ord.index_of(a.pos).expect("a tile of the new level");

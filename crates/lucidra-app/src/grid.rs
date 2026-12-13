@@ -249,7 +249,10 @@ impl Grid {
             .map(|(n, r)| (first + n, *r))
             .or_else(|| {
                 // (past the last row: the last tile row)
-                let r = self.rows.iter().rposition(|r| matches!(r.kind, Kind::Tiles { .. }))?;
+                let r = self
+                    .rows
+                    .iter()
+                    .rposition(|r| matches!(r.kind, Kind::Tiles { .. }))?;
                 Some((r, self.rows[r]))
             })?;
         let Kind::Tiles { items } = row.kind else {

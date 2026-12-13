@@ -30,9 +30,16 @@ fn ac_tz_2_months_hold_every_item_and_years_a_few_covers_and_the_count() {
     let months = l.ordered(Which::Timeline, Grouping::Month);
     let years = l.ordered(Which::Timeline, Grouping::Year);
     assert_eq!(days.sections.len(), 300);
-    assert_eq!(months.order, days.order, "a month keeps every item in order");
+    assert_eq!(
+        months.order, days.order,
+        "a month keeps every item in order"
+    );
     assert_eq!(months.sections.iter().map(|s| s.len).sum::<u32>(), 300);
-    assert!((90..=100).contains(&months.sections.len()), "{}", months.sections.len());
+    assert!(
+        (90..=100).contains(&months.sections.len()),
+        "{}",
+        months.sections.len()
+    );
     // (one per 10 days: 3 or 4 in a month, fewer at the ends)
     assert!(months.sections.iter().all(|s| (1..=4).contains(&s.len)));
     assert_eq!(years.totals.iter().sum::<u32>(), 300);
@@ -40,7 +47,11 @@ fn ac_tz_2_months_hold_every_item_and_years_a_few_covers_and_the_count() {
     assert!(years.sections.len() >= 8 && years.covers);
     // the newest year first, its covers the newest items
     assert_eq!(years.order[..COVERS], days.order[..COVERS]);
-    assert_eq!(years.years.len(), years.sections.len(), "a year card per year");
+    assert_eq!(
+        years.years.len(),
+        years.sections.len(),
+        "a year card per year"
+    );
     // headings: the first day of the group, newest
     assert_eq!(months.days[0], days.days[0]);
 }
@@ -61,5 +72,8 @@ fn ac_tz_3_positions_map_between_the_cuts() {
             None => assert!(pos - years.starts[g] >= COVERS as u32, "pos {pos}"),
         }
     }
-    assert_eq!(years.group_of_pos(299), Some(years.sections.len() as u32 - 1));
+    assert_eq!(
+        years.group_of_pos(299),
+        Some(years.sections.len() as u32 - 1)
+    );
 }

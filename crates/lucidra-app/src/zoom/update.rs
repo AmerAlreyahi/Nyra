@@ -77,7 +77,11 @@ impl State {
             Msg::Wheel(z) => {
                 let mut to = cur;
                 for _ in 0..z.steps.unsigned_abs() {
-                    to = if z.steps > 0 { to.bigger() } else { to.smaller() };
+                    to = if z.steps > 0 {
+                        to.bigger()
+                    } else {
+                        to.smaller()
+                    };
                 }
                 (to, Pin::Pointer(z.at, z.area))
             }
@@ -113,7 +117,11 @@ impl State {
             Pin::TopLeft => Anchor::top_left(&old, &old_ord, y),
             Pin::Pointer(at, size) => {
                 // (x from the start edge: the grid's padding is on that edge, mirrored in Arabic)
-                let x = if lucidra_kit::dir::rtl() { size.width - at.x } else { at.x } - PAD_X;
+                let x = if lucidra_kit::dir::rtl() {
+                    size.width - at.x
+                } else {
+                    at.x
+                } - PAD_X;
                 Anchor::at_point(&old, &old_ord, x.max(0.0), at.y, y)
             }
             Pin::Group(g) => Anchor::of_group(&old_ord, g),

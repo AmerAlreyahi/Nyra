@@ -264,6 +264,18 @@ pub fn load(options: &Options) -> Start {
 // motion-lively: move to motion.rs
 pub const COPIED_FOR: Duration = lucidra_kit::motion::COPIED_FOR;
 
+/// What the thumbnail requests were made for: the grid, catalog generation, scroll offset, viewport
+/// height and width, filter and layout, and zoom level.
+type Wanted = (
+    Option<Which>,
+    u64,
+    u32,
+    u32,
+    u32,
+    u64,
+    lucidra_core::zoom::Zoom,
+);
+
 pub struct State {
     /// What is remembered between runs (the source of truth for those values).
     pub settings: Settings,
@@ -307,7 +319,7 @@ pub struct State {
     /// Where the library starts once the window is open (`State::start` sets it).
     library_paths: Option<(std::path::PathBuf, Option<std::path::PathBuf>)>,
     /// What the thumbnail requests were last made for (they are made again only when it changes).
-    wanted: Option<(Option<Which>, u64, u32, u32, u32, u64, lucidra_core::zoom::Zoom)>,
+    wanted: Option<Wanted>,
     /// The OS's scale factor of the window's monitor (1 until it is known).
     pub os_scale: f32,
     /// The window's monitor in the OS's logical px (`None` until iced reports it).
@@ -1650,7 +1662,10 @@ impl State {
     fn library_msg(&mut self, msg: library::Msg) -> Task<Message> {
         // (a year card's cover opens nothing: it zooms to that year's months)
         if let library::Msg::Open(item, _, library::From::Cover) = msg {
-            return match self.library_grid().and_then(|w| self.library.year_of(w, item)) {
+            return match self
+                .library_grid()
+                .and_then(|w| self.library.year_of(w, item))
+            {
                 Some(year) => self.zoom(crate::zoom::Msg::Into(year)),
                 None => Task::none(),
             };
@@ -4434,7 +4449,12 @@ mod tests {
             .expect("some tile changes row");
         let (a, b) = (before.place(k).unwrap(), after.place(k).unwrap());
         let mid = r
-            .tile(&after, &crate::library::Ordered::default(), k, s.now + Duration::from_millis(60))
+            .tile(
+                &after,
+                &crate::library::Ordered::default(),
+                k,
+                s.now + Duration::from_millis(60),
+            )
             .unwrap();
         assert!(
             (mid.1 - a.1) * (mid.1 - b.1) < 0.0 || (mid.0 - a.0) * (mid.0 - b.0) < 0.0,

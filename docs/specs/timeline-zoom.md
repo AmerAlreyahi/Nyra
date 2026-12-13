@@ -41,3 +41,53 @@ version is an open PR, immich#28641).
 
 Zoom in the Folders grid (later, same code); a smaller "micro" thumbnail tier (measure first);
 place / map groupings.
+
+## Built (branch `feat/timeline-zoom`)
+
+**Levels** (`crates/lucidra-app/src/zoom/shape.rs`; tiles per row measured at the 1280 px window's grid
+width, 958 px, with a mixed-aspect library, `shape_tests.rs`):
+
+| Level | Target tile height | Gap | Heading row | Tiles per row at 958 px |
+|---|---|---|---|---|
+| Large | 440 px | 8 | 44 px, day words as today | 2.0–3 |
+| Medium | 168 px (today) | 6 | 44 px | 5 |
+| Small | 112 px | 4 | 36 px | 8 |
+| Tiny | 56 px | 2 | 26 px, thin label (13 px strong + note) | 14 |
+| Months | 72 px square cells | 2 | 40 px: `December 2026 · 124 items` | about 12 |
+| Years | 130 px square cells, 6 covers | 8 | 56 px: `2026 · 9,431 items` | 6 covers in one row |
+
+Justified or square follows the existing Justified / Square switch for Large to Tiny; Months and Years
+are always square mosaics. A year's covers are its newest six items.
+
+**Settings** (AC-TZ-5): `[library] timeline_zoom` and `videos_zoom` (lowercase level names, junk reads as
+`medium`). Density stays stored and unused (Settings › Appearance › Density still says "applies when lists
+and the grid arrive"; it was never read by the grid and nothing replaces it there, so no setting is removed).
+
+**Gestures** (AC-TZ-1): Ctrl + wheel (kit `zoom_input::zoomable`, captured so the area under it does not
+scroll; a plain wheel scrolls), Ctrl `=` / `+` bigger, Ctrl `-` smaller, Ctrl `0` Medium.
+Touchpad pinch by OS: **Windows** sends a pinch as Ctrl + wheel lines (the driver holds a synthetic Ctrl,
+winit reads it with `GetKeyState` on every wheel message), handled as Ctrl + wheel. **macOS** winit emits
+`PinchGesture`, but `iced_winit` 0.14.1 has no arm for it (`conversion.rs`), so iced delivers no event for it;
+the accumulator (`Pinch::magnify`) is written and tested, the wiring waits for iced (or a patch) to forward it;
+until then macOS zooms with Ctrl + two-finger scroll. **Linux** (X11, Wayland): winit 0.30 has no pinch event
+there; Ctrl + two-finger scroll works. Windows pinch is unverified on real hardware (needs the owner's run).
+
+**Anchor** (AC-TZ-3): the tile under the pointer (the top-left visible tile with the keys) keeps its place on
+screen, as a position in the full day order so it is found in every cut; a month heading or a year heading (or
+a year's cover) opens the next level down at that heading.
+
+**Glide** (AC-TZ-4): the grid's reflow (`reflow.rs`) between the two layouts, tiles found in both by their day-order
+position, riding the scroll offset's move; only tiles near the screen are built; headings of a regrouped step
+appear when the glide ends. Reduced motion: instant.
+
+### Differences from the design
+
+The canvas has no zoom, months or years board (`design/canvas/`: nothing for density, months or years), so
+the owner approves these:
+
+1. Month and year headings are text rows (name and count) with no card, background or divider.
+2. A year "card" is its heading and one row of six covers; it has no card chrome.
+3. Month and year headings are clickable (open the next level down); no hover affordance beyond the pointer.
+4. The Tiny level hides the video length pill (tiles too small), other levels keep it.
+5. No on-screen zoom control or level label; the keys, wheel and pinch are the controls.
+6. The shortcut sheet (`?`) does not list the zoom keys yet (it would change its goldens and strings: a follow-up).

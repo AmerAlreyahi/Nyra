@@ -46,7 +46,10 @@ fn ac_tz_2_large_is_two_to_three_per_row_tiny_twelve_to_sixteen() {
         .collect();
     assert!((2.0..=3.2).contains(&per[0]), "large {per:?}");
     assert!((12.0..=16.0).contains(&per[3]), "tiny {per:?}");
-    assert!(per.windows(2).all(|w| w[0] < w[1]), "denser each step {per:?}");
+    assert!(
+        per.windows(2).all(|w| w[0] < w[1]),
+        "denser each step {per:?}"
+    );
 }
 
 /// AC-TZ-2: Months and Years are square mosaics whatever the layout setting says; the days levels

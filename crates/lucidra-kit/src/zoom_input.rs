@@ -136,7 +136,11 @@ mod tests {
         // a touchpad's smooth scroll: pixels gather into a step
         let px = |y| mouse::ScrollDelta::Pixels { x: 0.0, y };
         let got: Vec<i32> = (0..6).map(|_| p.wheel(px(25.0))).collect();
-        assert_eq!(got.iter().sum::<i32>(), 2, "150 px is two 60 px steps: {got:?}");
+        assert_eq!(
+            got.iter().sum::<i32>(),
+            2,
+            "150 px is two 60 px steps: {got:?}"
+        );
         // a half step up then a turn down starts again from nothing
         let mut p = Pinch::default();
         assert_eq!(p.push(0.6), 0);
@@ -176,9 +180,17 @@ mod tests {
         let mut ui = UserInterface::build(view, size, Cache::default(), &mut renderer);
         let at = mouse::Cursor::Available(Point::new(100.0, 100.0));
         let mut messages = Vec::new();
-        let redraw = Event::Window(iced::window::Event::RedrawRequested(std::time::Instant::now()));
+        let redraw = Event::Window(iced::window::Event::RedrawRequested(
+            std::time::Instant::now(),
+        ));
         let all: Vec<Event> = events.iter().cloned().chain([redraw]).collect();
-        ui.update(&all, at, &mut renderer, &mut iced::advanced::clipboard::Null, &mut messages);
+        ui.update(
+            &all,
+            at,
+            &mut renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut messages,
+        );
         messages
     }
 
