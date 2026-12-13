@@ -186,8 +186,11 @@ impl Fades {
         turn(&mut self.viewer, before.viewer, now_t.viewer, now);
         turn(&mut self.video, before.video, now_t.video, now);
         // (a song stage that closes keeps its chrome as it was: it leaves as a copy of itself)
-        if now_t.song.0 || !(before.song.0 || self.stage_out.visible()) {
-            turn(&mut self.song, before.song, now_t.song, now);
+        let stage_leaving = !now_t.song.0 && (before.song.0 || self.stage_out.visible());
+        match (now_t.song.0, stage_leaving) {
+            (true, _) => turn(&mut self.song, before.song, now_t.song, now),
+            (false, false) if self.song.visible() => self.song.jump(false, now),
+            _ => {}
         }
         let _ = self.panel.set(now_t.panel, now);
         let _ = self.info.set(now_t.info, now);
