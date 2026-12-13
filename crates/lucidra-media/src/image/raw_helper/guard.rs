@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use crate::image::decode::Error;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(super) use lucidra_core::helper::guard::note_once;
 pub(super) use lucidra_core::helper::guard::open_for_write;
 
