@@ -20,6 +20,8 @@ testing = []
 
 [dependencies]
 lucidra-core = { path = "../lucidra-core" }
+# The git hash in the helpers' hello; a crate of its own so a commit rebuilds only its users.
+lucidra-build-id = { path = "../lucidra-build-id" }
 # Cover art (audio player) and the Viewer's formats (ADR 0005): JPEG (fallback), PNG, GIF (first
 # frame), WebP, BMP, TIFF, ICO, TGA, QOI. Pure Rust, MIT OR Apache-2.0, already in the tree through
 # iced (same version). New in the tree for the Viewer: `tiff` and `qoi` (small); size in

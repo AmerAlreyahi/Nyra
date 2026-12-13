@@ -260,7 +260,7 @@ pub(super) fn encode_hello() -> Vec<u8> {
     wire::hello_frame(
         PROTOCOL,
         env!("CARGO_PKG_VERSION"),
-        lucidra_core::helper::BUILD_ID,
+        lucidra_build_id::BUILD_ID,
     )
 }
 
