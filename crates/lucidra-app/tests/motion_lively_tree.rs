@@ -77,9 +77,8 @@ fn ac_ml_5_the_floating_player_and_the_folding_stage_keep_the_widget_tree() {
     let _ = s.update(Message::Tick(Instant::now()));
     assert!(s.animating(), "the widget rises in");
     assert_eq!(tree(&s), rest, "the widget coming changes the tree");
-    // (real time: the springs here run on the wall clock)
-    std::thread::sleep(Duration::from_millis(900));
-    let _ = s.update(Message::Tick(Instant::now()));
+    // (the springs start on the wall clock: a tick well past them settles, no sleeping)
+    let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(3)));
     assert!(!s.animating(), "at rest");
     assert_eq!(tree(&s), rest, "the widget at rest changes the tree");
     let _ = s.update(Message::Current(lucidra_app::current::Msg::Press(
@@ -87,19 +86,16 @@ fn ac_ml_5_the_floating_player_and_the_folding_stage_keep_the_widget_tree() {
     )));
     assert!(s.animating(), "it leaves as a copy");
     assert_eq!(tree(&s), rest, "the leaving copy changes the tree");
-    std::thread::sleep(Duration::from_millis(900));
-    let _ = s.update(Message::Tick(Instant::now()));
+    let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(3)));
     assert_eq!(tree(&s), rest, "the gone widget changes the tree");
     // the stage opens and folds: the library keeps its place under the copy
     s.settings.player.stopped = false;
     let _ = s.update(Message::Current(lucidra_app::current::Msg::Toggle));
-    std::thread::sleep(Duration::from_millis(900));
-    let _ = s.update(Message::Tick(Instant::now()));
+    let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(3)));
     let _ = s.update(Message::Current(lucidra_app::current::Msg::Collapse));
     assert!(s.animating(), "the stage folds");
     let folding = tree(&s);
-    std::thread::sleep(Duration::from_millis(900));
-    let _ = s.update(Message::Tick(Instant::now()));
+    let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(3)));
     assert_eq!(
         tree(&s),
         folding,
