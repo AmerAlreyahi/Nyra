@@ -81,6 +81,18 @@ fn open_video(s: &mut State) {
     s.notes = lucidra_app::notes::Notes::new(Instant::now());
 }
 
+/// The song stage open on the first of two songs, everything settled.
+fn open_song(s: &mut State) {
+    use lucidra_app::player::Track;
+    let tracks = ["/music/a.flac", "/music/b.flac"].map(|p| Track::new(p.into()));
+    s.player.queue.add(tracks);
+    s.player.queue.set_current(0);
+    s.current.expanded = true;
+    let _ = s.update(Message::Tick(Instant::now()));
+    s.fades = lucidra_app::fades::Fades::new(lucidra_app::fades::Targets::of(s), Instant::now());
+    s.notes = lucidra_app::notes::Notes::new(Instant::now());
+}
+
 type Act = fn(&mut State);
 
 /// Every motion of the app, by what the user does: (name, what they do).
@@ -185,6 +197,19 @@ fn scenarios() -> Vec<(&'static str, Act)> {
             open_video(s);
             s.video.failure = Some(lucidra_app::video::Failure::Unplayable("x".into()));
             let _ = s.update(Message::Tick(Instant::now()));
+        }),
+        ("song stage: next track (CROSSFADE)", |s| {
+            open_song(s);
+            s.player.queue.set_current(1);
+            let _ = s.update(Message::Tick(Instant::now()));
+        }),
+        ("song stage folds into the pill (HERO)", |s| {
+            open_song(s);
+            let _ = s.update(Message::Current(lucidra_app::current::Msg::Collapse));
+        }),
+        ("player panel tab (GLIDE)", |s| {
+            use lucidra_app::current::{Msg, Tab};
+            let _ = s.update(Message::Current(Msg::Tab(Tab::Info)));
         }),
         ("drop target (APPEAR)", |s| {
             let _ = s.update(Message::DropOver(true));
