@@ -93,7 +93,8 @@ removes nothing.
 screen ahead), requests that left it are cancelled before they start (tickets), the newest
 request wins. Photos: the decode pipeline of the Viewer (EXIF preview shown first when the file has
 one, then a level fitted in **320 px**); audio: the embedded cover; video: a placeholder tile with a
-film glyph and the duration (ponytail, out of scope 5). Cache: `<cache dir>/thumbs/320/{aa}/{id}`,
+film glyph and the duration until its frame is grabbed; **a frame of the film since the VT item**
+(`docs/specs/video-thumbnails.md`, out of scope 5 is done). Cache: `<cache dir>/thumbs/320/{aa}/{id}`,
 JPEG q80 (QOI when the picture has transparency), written atomically, touched when used, trimmed
 least-recently-used past the cap (Settings › Library › Thumbnail cache size, default 4 GB), **safe
 to delete** (Clear; a missing or damaged file is made again). A thumbnail in memory is kept in a
@@ -163,7 +164,10 @@ is out of scope (no ≤ 50 ms claim yet); binary size delta reported. Numbers: d
 3. Music and Videos library views (Music stays Now playing; Videos the placeholder), Duplicates.
 4. File watcher (`notify`): rescan on start and the Rescan button only; "Watch for changes" is not
    shown.
-5. Video frame thumbnails (mpv at 10 %): placeholder tile.
+5. ~~Video frame thumbnails (mpv at 10 %): placeholder tile.~~ **Done** (spec `docs/specs/video-thumbnails.md`
+   AC-VT-1…6): a frame at 10 % (25 %, 50 % when nearly black) through a headless libmpv grab on the
+   thumbnail pool, in the same cache; the placeholder stays only where libmpv is missing or the file
+   gives no picture.
 6. Matroska / WebM / AVI / MPEG-TS duration and size (an EBML reader).
 7. `full_hash` and collision splitting (PLAN §6.1 stage 2).
 8. Network shares beyond being a path (no credentials, no reconnect logic), Sources (Immich …).
@@ -204,8 +208,9 @@ difference, with its reason (the owner approves them):
    geocoding (no network, no place database yet).
 4. **No favourite heart on tiles** (favorites: out of scope 1); the hover file-name pill of the RTL
    board is not drawn (no hover state in this slice).
-5. **Video tiles without a frame**: placeholder with the film glyph and the duration (out of
-   scope 5); MKV / WebM tiles have no duration (out of scope 6).
+5. **Video tiles**: a frame of the film with the duration pill (spec VT); the placeholder with the
+   film glyph and the duration only where no frame can be made (no libmpv, no picture); MKV / WebM
+   tiles have no duration (out of scope 6).
 6. **Year rail: click to jump**, no drag scrubbing (out of scope 12).
 7. **Folders: Grid only** (the List switch is not drawn) and the sort label is static (out of
    scope 11); folder chips have no folder glyph (the kit's chip).
