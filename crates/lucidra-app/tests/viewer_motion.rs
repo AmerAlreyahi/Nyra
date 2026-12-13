@@ -136,6 +136,7 @@ fn m4() -> Meta {
     Meta {
         taken: Some("2025-06-14 18:42".into()),
         camera: Some("Google Pixel 8 Pro".into()),
+        lens: None,
         f_number: Some(1.7),
         exposure: Some(1.0 / 120.0),
         iso: Some(64),
