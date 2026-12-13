@@ -144,11 +144,7 @@ impl Viewer {
     /// regions, no menu / panel / dialog / focus holds it (`held`), no pan is going.
     pub fn may_hide(&self, held: bool) -> bool {
         if self.slideshow.active {
-            return self.shown
-                && self.slideshow.controls
-                && !self.over.any()
-                && !self.slideshow.interval_menu
-                && !held;
+            return self.slideshow.may_hide(self.shown, self.over.any(), held);
         }
         self.shown
             && self.chrome

@@ -635,8 +635,9 @@ impl State {
                 ));
             }
             Message::ViewerSlideshowTransition(t) => {
-                self.settings.viewer.slideshow_transition = t;
-                self.remember();
+                return self.viewer_msg(viewer::Msg::Slideshow(
+                    viewer::slideshow::Msg::SetTransition(t),
+                ));
             }
             Message::Hwdec(on) => {
                 self.settings.player.hwdec = on;

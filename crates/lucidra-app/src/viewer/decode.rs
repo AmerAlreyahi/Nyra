@@ -26,19 +26,8 @@ impl Viewer {
             push(p, 0);
         }
         if self.slideshow.active {
-            if let Some(idx) = self.slideshow.pending
-                && let Some(p) = self.files.get(idx)
-            {
-                push(p, 0);
-            }
-            for d in 1..=NEIGHBOURS {
-                for offset in [d as isize, -(d as isize)] {
-                    if let Some(i) = self.slideshow.order.peek(offset)
-                        && let Some(p) = self.files.get(i)
-                    {
-                        push(p, d as u8);
-                    }
-                }
+            for (p, prio) in self.slideshow.neighbours(&self.files, NEIGHBOURS) {
+                push(&p, prio);
             }
             return out;
         }

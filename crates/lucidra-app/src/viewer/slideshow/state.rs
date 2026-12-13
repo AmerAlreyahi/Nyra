@@ -105,6 +105,49 @@ impl Slideshow {
         self.awake_refused
     }
 
+    /// Whether the Viewer's chrome/controls fader should be visible right now.
+    pub fn controls_visible(&self, viewer_chrome: bool, viewer_zen: bool) -> bool {
+        match self.active {
+            true => self.controls,
+            false => viewer_chrome && !viewer_zen,
+        }
+    }
+
+    /// Whether the Viewer's info panel may show (hidden while slideshow runs).
+    pub fn allows_info(&self) -> bool {
+        !self.active
+    }
+
+    /// Whether the slideshow's floating control bar may auto-hide after `IDLE`.
+    pub fn may_hide(&self, shown: bool, over_any: bool, held: bool) -> bool {
+        shown && self.controls && !over_any && !self.interval_menu && !held
+    }
+
+    /// Paths to preload in slideshow order: pending target at priority 0, ±`depth` neighbours.
+    pub fn neighbours(&self, files: &[PathBuf], depth: usize) -> Vec<(PathBuf, u8)> {
+        let mut out = Vec::new();
+        let mut push = |p: &PathBuf, prio: u8| {
+            if !out.iter().any(|(existing, _)| existing == p) {
+                out.push((p.clone(), prio));
+            }
+        };
+        if let Some(idx) = self.pending
+            && let Some(p) = files.get(idx)
+        {
+            push(p, 0);
+        }
+        for d in 1..=depth {
+            for offset in [d as isize, -(d as isize)] {
+                if let Some(i) = self.order.peek(offset)
+                    && let Some(p) = files.get(i)
+                {
+                    push(p, d as u8);
+                }
+            }
+        }
+        out
+    }
+
     pub(crate) fn sync_awake(&mut self) {
         let hold = self.active && !self.paused;
         match (hold, self.awake.is_some()) {

@@ -7,8 +7,8 @@ use iced::Task;
 use lucidra_core::settings;
 use lucidra_kit::anim::Crossfade;
 
-use super::{Order, SlideFrame};
-use crate::viewer::{Effects, Msg as ViewerMsg, Viewer, zoom};
+use super::{Order, SlideFrame, Slideshow};
+use crate::viewer::{Effects, Key, Msg as ViewerMsg, Viewer, zoom};
 
 /// Messages handled by the Viewer's slideshow module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,11 +21,31 @@ pub enum Msg {
     Previous,
     SetInterval(u8),
     SetShuffle(bool),
+    SetTransition(settings::SlideshowTransition),
     ToggleShuffle,
     IntervalMenu,
     IntervalMenuClose,
     /// One-shot interval timer fired for generation `0` at `1`.
     Timer(u64, Instant),
+}
+
+impl Slideshow {
+    /// Maps a Viewer key press while the slideshow is running (AC-SS-1, AC-SS-2).
+    pub(crate) fn map_key(key: Key, rtl: bool) -> Option<Msg> {
+        Some(match key {
+            Key::Slideshow => Msg::Stop,
+            Key::NextPhoto => Msg::PauseToggle,
+            Key::Left => match rtl {
+                true => Msg::Next,
+                false => Msg::Previous,
+            },
+            Key::Right => match rtl {
+                true => Msg::Previous,
+                false => Msg::Next,
+            },
+            _ => return None,
+        })
+    }
 }
 
 impl Viewer {
@@ -65,6 +85,11 @@ impl Viewer {
             Msg::Previous => self.slideshow_step(false, settings),
             Msg::SetInterval(secs) => self.set_slideshow_interval(secs, settings, fx),
             Msg::SetShuffle(on) => self.set_slideshow_shuffle(on, settings, fx),
+            Msg::SetTransition(t) => {
+                settings.slideshow_transition = t;
+                fx.save = true;
+                Task::none()
+            }
             Msg::ToggleShuffle => {
                 self.set_slideshow_shuffle(!settings.slideshow_shuffle, settings, fx)
             }
@@ -91,6 +116,23 @@ impl Viewer {
                 self.slideshow_step(true, settings)
             }
         }
+    }
+
+    /// Single click on the stage while the slideshow runs: closes the interval menu, else stops.
+    pub(crate) fn slideshow_click(&mut self) -> Task<ViewerMsg> {
+        self.before_click = None;
+        if self.slideshow.interval_menu {
+            self.slideshow.interval_menu = false;
+            Task::none()
+        } else {
+            self.slideshow.suppress_double_click = true;
+            self.slideshow_stop()
+        }
+    }
+
+    /// Esc while the slideshow runs (AC-SS-1).
+    pub(crate) fn slideshow_escape(&mut self) -> Task<ViewerMsg> {
+        self.slideshow_stop()
     }
 
     /// Shared interval setter used by both the control bar and Settings › Viewer.

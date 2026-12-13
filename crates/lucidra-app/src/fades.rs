@@ -36,15 +36,15 @@ impl Targets {
         Targets {
             viewer: (
                 viewer,
-                match state.viewer.slideshow.active {
-                    true => state.viewer.slideshow.controls,
-                    false => state.viewer.chrome && !state.viewer.zen,
-                },
+                state
+                    .viewer
+                    .slideshow
+                    .controls_visible(state.viewer.chrome, state.viewer.zen),
             ),
             video: (v.covers(), v.chrome || v.failure.is_some()),
             song: (song, state.current.chrome || state.player.failure.is_some()),
             panel: state.settings.player.panel && state.expanded(),
-            info: viewer && state.settings.viewer.info && !state.viewer.slideshow.active,
+            info: viewer && state.settings.viewer.info && state.viewer.slideshow.allows_info(),
             modal: state.modal,
         }
     }
