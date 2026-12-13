@@ -17,9 +17,11 @@ pub mod player;
 pub mod reflow;
 pub mod route;
 pub mod settings_search;
+pub mod trace;
 pub mod video;
 pub mod view;
 pub mod viewer;
+pub mod warm;
 
 pub use app::{Message, Options, State};
 
