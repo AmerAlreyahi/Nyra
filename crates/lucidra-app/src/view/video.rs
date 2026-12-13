@@ -21,9 +21,10 @@ use lucidra_player::TrackKind;
 
 use super::surface::Surface;
 use crate::app::{Message, State};
-use crate::fades::{Fades, faded};
+use crate::fades::{Fades, chrome as ride, faded};
 use crate::i18n::{self, Strings};
 use crate::video::{Failure, Menu, Msg, SPEEDS, Video, region};
+use lucidra_kit::anim::Edge;
 
 /// Controls card: width = window − 2 × 24, at most 1200; 16 above the bottom edge.
 const CARD_MAX: f32 = 1200.0;
@@ -117,10 +118,10 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             true,
             true
         )),
-        faded(alpha, || container(top_bar(state, s))
+        ride(alpha, Edge::Top, || container(top_bar(state, s))
             .align_top(Fill)
             .into()),
-        faded(alpha, || bottom_of(state, card(v, state, s))),
+        ride(alpha, Edge::Bottom, || bottom_of(state, card(v, state, s))),
     ]
     .width(Fill)
     .height(Fill);
@@ -128,42 +129,58 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     if state.settings.player.panel || state.fades.panel.visible() {
         layers = layers.push(media::chrome_dark(|| super::current::panel_layer(state, s)));
     }
-    if let Some(menu) = v.menu {
-        layers = layers.push(menu_layer(menu, v, state, s));
-    }
-    if let Some(card) = v.failure.as_ref().map(|f| error(f, v, s)) {
-        layers = layers.push(container(card).center(Fill));
-    } else if v.resume_shown() {
-        layers = layers.push(container(resume(state, s)).center(Fill));
-    }
+    // (the menu and the card are always a layer, an empty space at rest: each grows in and
+    // leaves as a copy, and the stack keeps its shape, AC-ML-5)
+    layers = layers.push(crate::notes::drawn(
+        &state.notes.video_menu,
+        v.menu.filter(|_| v.covers()),
+        state.now,
+        |m| menu_layer(*m, v, state, s),
+    ));
+    layers = layers.push(crate::notes::drawn(
+        &state.notes.video_card,
+        crate::notes::Card::of(v),
+        state.now,
+        |card| match card {
+            crate::notes::Card::Failure(f) => container(error(f, v, s)).center(Fill).into(),
+            crate::notes::Card::Resume(at) => container(resume(state, s, *at)).center(Fill).into(),
+        },
+    ));
     if let Some(menu) = menu {
         layers = layers.push(menu);
     }
-    if let Some(note) = volume_note(state, s) {
-        layers = layers.push(note);
-    }
+    layers = layers.push(volume_note(state, s));
     // (one frame of glass per draw: the video surface registers what lies behind the chrome)
     glass::scope(layers)
 }
 
-/// The volume indicator the wheel shows for a moment (AC-UXF-5).
-fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
-    state.video.volume_note?;
+/// The volume indicator the wheel shows for a moment (AC-UXF-5); it rises in and fades out as a
+/// copy (AC-ML-5).
+fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let p = &state.settings.player;
-    let words = match p.muted || p.volume() == 0 {
-        true => s.v_muted.to_string(),
-        false => i18n::fmt(s.v_volume_n, &[&p.volume()]),
+    let now_volume = crate::notes::Volume {
+        silent: p.muted || p.volume() == 0,
+        percent: p.volume(),
     };
-    Some(
-        container(chrome::text_bar(
-            text::own(Role::ROW_TITLE, words).color(c().text),
-        ))
-        .width(Fill)
-        .height(Fill)
-        .center_x(Fill)
-        .align_top(Fill)
-        .padding(Padding::ZERO.top(NOTE_DROP))
-        .into(),
+    crate::notes::drawn(
+        &state.notes.volume,
+        state.video.volume_note.map(|_| now_volume),
+        state.now,
+        |v| {
+            let words = match v.silent {
+                true => s.v_muted.to_string(),
+                false => i18n::fmt(s.v_volume_n, &[&v.percent]),
+            };
+            container(chrome::text_bar(
+                text::own(Role::ROW_TITLE, words).color(c().text),
+            ))
+            .width(Fill)
+            .height(Fill)
+            .center_x(Fill)
+            .align_top(Fill)
+            .padding(Padding::ZERO.top(NOTE_DROP))
+            .into()
+        },
     )
 }
 
@@ -619,9 +636,8 @@ fn menu_layer<'a>(
 
 /// The resume card over the first frame (design `player/resume`): Resume (Enter) / Start over
 /// and the 8 s countdown line (reduced motion: the words instead).
-fn resume<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+fn resume<'a>(state: &'a State, s: &'static Strings, at: f64) -> Element<'a, Message> {
     let v = &state.video;
-    let at = v.resume.map(|r| r.at).unwrap_or(0.0);
     let total = v.duration.unwrap_or(at) as f32;
     let progress = v.resume_progress(std::time::Instant::now());
     let reduced = state.settings.appearance.reduce_motion;

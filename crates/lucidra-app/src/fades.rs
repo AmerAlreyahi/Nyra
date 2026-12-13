@@ -21,6 +21,8 @@ pub struct Targets {
     pub video: (bool, bool),
     pub song: (bool, bool),
     pub panel: bool,
+    /// The Viewer's info panel is open.
+    pub info: bool,
     /// The dialog over the page (`Modal::None`: none).
     pub modal: Modal,
 }
@@ -36,6 +38,7 @@ impl Targets {
             video: (v.covers(), v.chrome || v.failure.is_some()),
             song: (song, state.current.chrome || state.player.failure.is_some()),
             panel: state.settings.player.panel && state.expanded(),
+            info: viewer && state.settings.viewer.info,
             modal: state.modal,
         }
     }
@@ -124,6 +127,13 @@ pub struct Fades {
     pub video: Fader,
     pub song: Fader,
     pub panel: Fader,
+    /// The Viewer's info panel (`PANEL`).
+    pub info: Fader,
+    /// A viewer or player opening over the library (`HERO`).
+    pub hero: Fader,
+    /// The song stage collapsing to the pill: it leaves as a drawn copy over the library
+    /// (`HERO` exit, opacity only), the reverse of the grow-in (AC-ML-5).
+    pub stage_out: Fader,
     pub menu: Fader,
     /// The menu fading out after a dismissal (drawn, not live).
     pub leaving: Option<Menu>,
@@ -153,6 +163,9 @@ impl Fades {
             video: Fader::new(motion::CHROME, on(targets.video), now),
             song: Fader::new(motion::CHROME, on(targets.song), now),
             panel: Fader::new(motion::PANEL, targets.panel, now),
+            info: Fader::new(motion::PANEL, targets.info, now),
+            hero: Fader::new(motion::HERO, false, now),
+            stage_out: Fader::new(motion::HERO, false, now),
             menu: Fader::new(motion::WIDGET, false, now),
             leaving: None,
             menu_key: None,
@@ -172,8 +185,34 @@ impl Fades {
     pub fn follow(&mut self, before: Targets, now_t: Targets, menu: Option<&Menu>, now: Instant) {
         turn(&mut self.viewer, before.viewer, now_t.viewer, now);
         turn(&mut self.video, before.video, now_t.video, now);
-        turn(&mut self.song, before.song, now_t.song, now);
+        // (a song stage that closes keeps its chrome as it was: it leaves as a copy of itself)
+        let stage_leaving = !now_t.song.0 && (before.song.0 || self.stage_out.visible());
+        match (now_t.song.0, stage_leaving) {
+            (true, _) => turn(&mut self.song, before.song, now_t.song, now),
+            (false, false) if self.song.visible() => self.song.jump(false, now),
+            _ => {}
+        }
         let _ = self.panel.set(now_t.panel, now);
+        let _ = self.info.set(now_t.info, now);
+        // a viewer or player coming up grows in; leaving is at once (the library is there)
+        let media = |t: Targets| t.viewer.0 || t.video.0 || t.song.0;
+        match (media(before), media(now_t)) {
+            (false, true) => {
+                self.hero.jump(false, now);
+                let _ = self.hero.set(true, now);
+            }
+            (_, false) => self.hero.jump(false, now),
+            _ => {}
+        }
+        // the song stage folding into the pill: a copy of it fades out over the library
+        match (before.song.0 && !now_t.song.0, media(now_t)) {
+            (true, false) => {
+                self.stage_out.jump(true, now);
+                let _ = self.stage_out.set(false, now);
+            }
+            (_, true) => self.stage_out.jump(false, now),
+            _ => {}
+        }
         self.follow_dialog(before.modal, now_t.modal, now);
         // the menu: a new one fades in; one closed by a choice is gone at once (the result
         // shows); a dismissed one (`dismiss`) fades out
@@ -305,6 +344,9 @@ impl Fades {
             &mut self.video,
             &mut self.song,
             &mut self.panel,
+            &mut self.info,
+            &mut self.hero,
+            &mut self.stage_out,
             &mut self.menu,
             &mut self.dialog,
             &mut self.confirm,
@@ -337,6 +379,9 @@ impl Fades {
             self.video,
             self.song,
             self.panel,
+            self.info,
+            self.hero,
+            self.stage_out,
             self.menu,
             self.dialog,
             self.confirm,
@@ -394,6 +439,17 @@ pub fn faded<'a, M: 'a>(
     layer(alpha, Shift::NONE, build).unwrap_or_else(|| iced::widget::Space::new().into())
 }
 
+/// A bar of media chrome at `alpha`: faded and riding `CHROME_SHIFT` px toward its `edge` while
+/// it shows or hides (AC-ML-5); in place at 1, an empty space at 0.
+pub fn chrome<'a, M: 'a>(
+    alpha: f32,
+    edge: lucidra_kit::anim::Edge,
+    build: impl FnOnce() -> iced::Element<'a, M>,
+) -> iced::Element<'a, M> {
+    layer(alpha, lucidra_kit::anim::bar_shift(alpha, edge), build)
+        .unwrap_or_else(|| iced::widget::Space::new().into())
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -406,6 +462,7 @@ mod tests {
             video: (false, false),
             song: (false, false),
             panel: false,
+            info: false,
             modal: Modal::None,
         }
     }
@@ -445,6 +502,97 @@ mod tests {
         assert_eq!(Fades::alpha(&f.viewer, true), 1.0);
     }
 
+    /// AC-ML-5 HERO: a viewer or player coming up over the library grows in (the clock runs, the
+    /// shift shrinks to nothing) and then rests; going back is at once; the info panel follows its
+    /// own target.
+    #[test]
+    fn ac_ml_5_a_viewer_coming_up_grows_in_and_rests() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let shown = Targets {
+            viewer: (true, true),
+            ..off()
+        };
+        let closed = Targets {
+            viewer: (false, true),
+            ..off()
+        };
+        let mut f = Fades::new(closed, t0);
+        assert!(!f.moving());
+        f.follow(closed, shown, None, ms(0));
+        assert!(f.moving() && f.hero.alpha() < 1.0, "it grows in");
+        f.tick(ms(60));
+        let mid = f.hero.shift(motion::HERO_ENTER, Point::ORIGIN);
+        assert!(
+            mid.scale > motion::HERO_ENTER.scale && mid.scale < 1.0,
+            "{}",
+            mid.scale
+        );
+        f.tick(ms(900));
+        assert!(!f.moving());
+        assert_eq!(f.hero.shift(motion::HERO_ENTER, Point::ORIGIN).scale, 1.0);
+        f.follow(shown, closed, None, ms(1000));
+        assert!(!f.moving(), "closing is at once");
+        let with_info = Targets {
+            info: true,
+            ..shown
+        };
+        f.follow(shown, with_info, None, ms(2000));
+        assert!(f.moving() && f.info.on(), "the panel comes in");
+    }
+
+    /// AC-ML-5 HERO (song stage collapse): the stage folding into the pill leaves as a copy that
+    /// fades out over the library and then is gone (the clock stops); the song's chrome keeps
+    /// its look meanwhile; a viewer opening over the stage leaves no copy; reduced motion is
+    /// instant.
+    #[test]
+    fn ac_ml_5_the_song_stage_folds_away_as_a_fading_copy() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let none = Targets {
+            viewer: (false, false),
+            ..off()
+        };
+        let up = Targets {
+            song: (true, true),
+            ..none
+        };
+        let mut f = Fades::new(up, t0);
+        assert!(!f.moving() && !f.stage_out.visible());
+        f.follow(up, none, None, ms(0));
+        assert!(f.stage_out.visible() && f.moving(), "a copy leaves");
+        assert!(f.song.on() && !f.song.moving(), "its chrome stays");
+        f.tick(ms(100));
+        let a = Fades::alpha(&f.stage_out, false);
+        assert!(a > 0.0 && a < 1.0, "{a}");
+        f.follow(none, none, None, ms(150));
+        assert!(f.stage_out.visible(), "an update does not end it");
+        f.tick(ms(900));
+        f.follow(none, none, None, ms(900));
+        f.tick(ms(2000));
+        assert!(!f.moving() && !f.stage_out.visible(), "gone, clock off");
+        // over a viewer: no copy
+        let mut g = Fades::new(up, t0);
+        let viewer = Targets {
+            viewer: (true, true),
+            ..none
+        };
+        g.follow(up, viewer, None, ms(0));
+        assert!(!g.stage_out.visible());
+        // reduced motion: instant
+        lucidra_kit::motion::set_reduced(true);
+        let mut h = Fades::new(up, t0);
+        h.follow(up, none, None, ms(0));
+        assert!(!h.stage_out.visible() || !h.moving());
+        lucidra_kit::motion::set_reduced(false);
+    }
+
     /// AC-FADE-4: the Viewer opening brings its chrome at once (the page itself is instant);
     /// a state that never updated draws at full opacity.
     #[test]
@@ -462,7 +610,8 @@ mod tests {
             ..off()
         };
         f.follow(closed, shown, None, t0);
-        assert!(!f.moving());
+        // (the chrome is at once; the page itself grows in: HERO)
+        assert!(!f.viewer.moving() && f.hero.moving());
         assert_eq!(Fades::alpha(&f.viewer, true), 1.0);
         // a Fades at rest says 1 for what is on, whatever it was made with
         let rest = Fades::new(off(), t0);

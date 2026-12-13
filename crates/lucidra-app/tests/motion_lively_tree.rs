@@ -58,3 +58,51 @@ fn ac_ml_8_the_theme_veil_and_the_drop_target_keep_the_widget_tree() {
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(3)));
     assert_eq!(tree(&s), rest, "the gone drop target changes the tree");
 }
+
+/// AC-ML-5: the floating player coming, leaving as a copy and gone keeps the pages' place in the
+/// tree (a layer that came and went would reset the page's scroll), and so does the song stage
+/// folding into the pill.
+#[test]
+fn ac_ml_5_the_floating_player_and_the_folding_stage_keep_the_widget_tree() {
+    use lucidra_app::player::Track;
+    gpu();
+    let mut s = State::new(Settings::default());
+    s.apply();
+    s.window_size = Size::new(1280.0, 800.0);
+    s.library.show(catalog(50));
+    let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(3)));
+    let rest = tree(&s);
+    s.player.queue.add([Track::new("/music/a.flac".into())]);
+    s.player.queue.set_current(0);
+    let _ = s.update(Message::Tick(Instant::now()));
+    assert!(s.animating(), "the widget rises in");
+    assert_eq!(tree(&s), rest, "the widget coming changes the tree");
+    // (real time: the springs here run on the wall clock)
+    std::thread::sleep(Duration::from_millis(900));
+    let _ = s.update(Message::Tick(Instant::now()));
+    assert!(!s.animating(), "at rest");
+    assert_eq!(tree(&s), rest, "the widget at rest changes the tree");
+    let _ = s.update(Message::Current(lucidra_app::current::Msg::Press(
+        lucidra_kit::float_player::Press::Stop,
+    )));
+    assert!(s.animating(), "it leaves as a copy");
+    assert_eq!(tree(&s), rest, "the leaving copy changes the tree");
+    std::thread::sleep(Duration::from_millis(900));
+    let _ = s.update(Message::Tick(Instant::now()));
+    assert_eq!(tree(&s), rest, "the gone widget changes the tree");
+    // the stage opens and folds: the library keeps its place under the copy
+    s.settings.player.stopped = false;
+    let _ = s.update(Message::Current(lucidra_app::current::Msg::Toggle));
+    std::thread::sleep(Duration::from_millis(900));
+    let _ = s.update(Message::Tick(Instant::now()));
+    let _ = s.update(Message::Current(lucidra_app::current::Msg::Collapse));
+    assert!(s.animating(), "the stage folds");
+    let folding = tree(&s);
+    std::thread::sleep(Duration::from_millis(900));
+    let _ = s.update(Message::Tick(Instant::now()));
+    assert_eq!(
+        tree(&s),
+        folding,
+        "the folded stage's copy going changes the tree"
+    );
+}

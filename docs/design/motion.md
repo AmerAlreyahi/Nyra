@@ -54,7 +54,7 @@ a distance (`crates/lucidra-app/tests/motion_guard.rs` fails on it). The owner t
 | `PANEL` (`Appear` + `Expand`) | 300 ms spring | 200 ms | slides in from its edge (`PANEL_SHIFT` 32 px with the fade today; the full width and the content beside it resizing with `Expand` come with the panels) |
 | `EXPAND` (`Expand`) | 300 ms spring | 240 ms | size: sidebar, groups, error details, controls card; layout follows |
 | `HERO` (`Morph`) | 340 ms spring | 280 ms | a rect turns into another: grid tile -> viewer/player, mini player <-> stage |
-| `SLIDE` (`Switch`) | 260 ms spring | 260 ms | next/previous: the new one slides 40 px in from the travel side over the old, fading |
+| `SLIDE` (`Switch`) | 260 ms spring | 260 ms | next/previous: the new one is opaque at once and slides 40 px in from the travel side over the old, which fades out under it |
 | `STAGGER` (`Stagger`) | 30 ms per item, 12 items at most (<= 360 ms) | n/a | grid/list items enter: scale 0.9 + 10 px + fade; only on screen enter or filter change |
 | `TOAST` (`Appear`) | 280 ms spring | 160 ms | rise 12 px + fade |
 | `LIST` (`Expand`) | 240 ms spring | 160 ms | rows move to new places, removed rows collapse |

@@ -25,16 +25,19 @@ pub enum Pick {
     CacheSize,
     /// All media | Photos | Videos (the Timeline's chips).
     Filter,
+    /// Up next | Info (the expanded player's panel).
+    PlayerTab,
 }
 
 impl Pick {
-    pub const ALL: [Pick; 6] = [
+    pub const ALL: [Pick; 7] = [
         Pick::Layout,
         Pick::MusicTab,
         Pick::ReplayGain,
         Pick::Skip,
         Pick::CacheSize,
         Pick::Filter,
+        Pick::PlayerTab,
     ];
 
     /// The index of the option the state has chosen.
@@ -63,13 +66,17 @@ impl Pick {
                 Filter::Photos => 1,
                 Filter::Videos => 2,
             },
+            Pick::PlayerTab => match s.current.tab {
+                crate::current::Tab::UpNext => 0,
+                crate::current::Tab::Info => 1,
+            },
         }
     }
 }
 
 /// One thumb per [`Pick`].
 #[derive(Debug, Clone, Copy)]
-pub struct Thumbs([Thumb; 6]);
+pub struct Thumbs([Thumb; 7]);
 
 impl Thumbs {
     /// Every thumb at rest on what `s` has chosen.
@@ -79,7 +86,7 @@ impl Thumbs {
 
     /// Every thumb at rest on the first option (a state not yet loaded).
     pub fn at_rest_default(now: Instant) -> Thumbs {
-        Thumbs([Thumb::new(0, now); 6])
+        Thumbs([Thumb::new(0, now); 7])
     }
 
     /// Points every thumb at the state's choice (call after each message).

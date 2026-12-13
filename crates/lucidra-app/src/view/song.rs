@@ -24,7 +24,7 @@ use super::player::{failure, on, repeat, shown};
 use crate::app::{Message, State};
 use crate::current::{Msg as Cm, region};
 use crate::i18n::Strings;
-use crate::player::{Msg, Track};
+use crate::player::Msg;
 
 /// The art's side at most (rev 4: 380), and the room it keeps from the chrome.
 const ART: f32 = 380.0;
@@ -50,6 +50,16 @@ pub fn art_side(w: f32, h: f32) -> f32 {
 
 /// The whole window while a song is expanded.
 pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    view_as(state, s, None)
+}
+
+/// The stage; with `fold` the copy that folds away: it shows the words it had (the state may
+/// have moved on: the queue cleared).
+pub fn view_as<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    fold: Option<&'a Words>,
+) -> Element<'a, Message> {
     let pl = &state.player;
     let window = state.window_size;
     let panel = state.settings.player.panel;
@@ -60,8 +70,28 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         false => 0.0,
     };
     let middle: Element<'a, Message> = match (&pl.failure, shown(pl)) {
+        _ if fold.is_some() => {
+            let (w, h) = (window.width - room_end, window.height);
+            container(art_and_words(fold.expect("checked"), w, h))
+                .center(Fill)
+                .into()
+        }
         (Some(f), _) => failure(f, pl.details, s),
-        (None, Some(t)) => art_and_words(state, t, window.width - room_end, window.height, s),
+        // (a new song's cover and words fade over the old ones)
+        (None, Some(_)) => {
+            let (w, h) = (window.width - room_end, window.height);
+            let draw = |words: &Words| -> Element<'a, Message> {
+                container(art_and_words(words, w, h)).center(Fill).into()
+            };
+            match state.stage.value() {
+                // (a state never updated, a golden: the song as it is)
+                None => words(state, s).map_or_else(|| Space::new().into(), |x| draw(&x)),
+                Some(_) => state.stage.view(state.now, |x| match x {
+                    Some(x) => draw(x),
+                    None => Space::new().into(),
+                }),
+            }
+        }
         (None, None) => Space::new().into(),
     };
     let middle = container(middle)
@@ -71,10 +101,13 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // (it fades out when it hides and in when it comes back: CHROME_OUT / CHROME_IN)
     let alpha = crate::fades::Fades::alpha(&state.fades.song, chrome_on);
     if alpha > 0.0 {
-        layers.push(crate::fades::faded(alpha, || {
+        use lucidra_kit::anim::Edge;
+        layers.push(crate::fades::chrome(alpha, Edge::Top, || {
             container(top(state, s)).align_top(Fill).into()
         }));
-        layers.push(crate::fades::faded(alpha, || controls(state, s)));
+        layers.push(crate::fades::chrome(alpha, Edge::Bottom, || {
+            controls(state, s)
+        }));
     }
     if panel || state.fades.panel.visible() {
         layers.push(super::current::panel_layer(state, s));
@@ -84,22 +117,68 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     glass::scope(stage)
 }
 
-/// The art, the title and `artist · album · year · format` under it (the album in `accent`).
-fn art_and_words<'a>(
-    state: &'a State,
-    t: &'a Track,
-    w: f32,
-    h: f32,
-    s: &'static Strings,
-) -> Element<'a, Message> {
+/// What the stage says about the song (its art, title and byline), kept by the app as a
+/// `Crossfade` so a new track's words and cover fade over the old ones (AC-ML-5).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Words {
+    /// The cover (`None`: the note tile).
+    pub art: Option<iced::widget::image::Handle>,
+    pub title: String,
+    /// `artist`, `album`, `year`, `format`, each with whether it is the album (in `accent`).
+    pub parts: Vec<(String, bool)>,
+}
+
+/// What `words` is made of, as one number: the shown song's file, whether its tags are read and
+/// its cover decoded, the language. The app rebuilds the words only when it changes (no
+/// `String` per update).
+pub fn words_key(state: &State, s: &'static Strings) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
     let pl = &state.player;
-    let side = art_side(w, h);
+    let t = shown(pl)?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    t.path.hash(&mut h);
+    t.tags.is_some().hash(&mut h);
+    t.title.hash(&mut h);
+    let art = pl.stage_art.as_ref().map(|(k, _)| k.as_str());
+    (art.is_some() && art == t.art_key()).hash(&mut h);
+    (s as *const Strings as usize).hash(&mut h);
+    Some(h.finish())
+}
+
+/// The stage's words now: the song the stage shows, its cover once it is decoded.
+pub fn words(state: &State, s: &'static Strings) -> Option<Words> {
+    let pl = &state.player;
+    let t = shown(pl)?;
     let art = pl
         .stage_art
         .as_ref()
         .and_then(|(k, h)| (t.art_key() == Some(k.as_str())).then(|| h.clone()));
-    let art: Element<'a, Message> = match art {
-        Some(h) => image(h)
+    let mut parts = vec![(t.artist().unwrap_or(s.unknown_artist).to_string(), false)];
+    if let Some(album) = t.album() {
+        parts.push((album.to_string(), true));
+    }
+    if let Some(y) = &t.year {
+        parts.push((y.clone(), false));
+    }
+    let format = super::player::details(state, t, s)
+        .into_iter()
+        .find_map(|d| match d {
+            lucidra_kit::waveform::Detail::Text(x) => Some(x),
+            _ => None,
+        });
+    parts.extend(format.map(|x| (x, false)));
+    Some(Words {
+        art,
+        title: t.title.clone(),
+        parts,
+    })
+}
+
+/// The art, the title and `artist · album · year · format` under it (the album in `accent`).
+fn art_and_words<'a>(words: &Words, w: f32, h: f32) -> Element<'a, Message> {
+    let side = art_side(w, h);
+    let art: Element<'a, Message> = match &words.art {
+        Some(h) => image(h.clone())
             .width(side)
             .height(side)
             .content_fit(iced::ContentFit::Cover)
@@ -123,7 +202,7 @@ fn art_and_words<'a>(
     };
     let room = side.max(320.0);
     let title = text::cut(
-        &t.title,
+        &words.title,
         text::size(Role::PAGE_HEAD),
         text::font(Role::PAGE_HEAD),
         room,
@@ -133,31 +212,13 @@ fn art_and_words<'a>(
     let sub = |x: String, colour| -> Element<'a, Message> {
         text::own(Role::ROW_DESC, x).color(colour).into()
     };
-    let mut parts: Vec<Element<'a, Message>> = vec![sub(
-        t.artist().unwrap_or(s.unknown_artist).to_string(),
-        c().text_sub,
-    )];
-    if let Some(album) = t.album() {
-        parts.push(sub(album.to_string(), c().accent));
-    }
-    if let Some(y) = &t.year {
-        parts.push(sub(y.clone(), c().text_sub));
-    }
-    if let Some(x) = super::player::details(state, t, s)
-        .into_iter()
-        .find_map(|d| match d {
-            lucidra_kit::waveform::Detail::Text(x) => Some(x),
-            _ => None,
-        })
-    {
-        parts.push(sub(x, c().text_sub));
-    }
     let mut byline: Vec<Element<'a, Message>> = Vec::new();
-    for (i, p) in parts.into_iter().enumerate() {
+    for (i, (p, album)) in words.parts.iter().enumerate() {
         if i > 0 {
             byline.push(sub("\u{00B7}".to_string(), c().text_sub));
         }
-        byline.push(p);
+        let colour = if *album { c().accent } else { c().text_sub };
+        byline.push(sub(p.clone(), colour));
     }
     column![
         art,

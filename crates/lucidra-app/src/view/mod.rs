@@ -7,7 +7,7 @@
 //! Lucidra draws it (logo, name, back / forward, the search field centred, the window buttons),
 //! drags the window from its free space and resizes it from invisible edges.
 pub mod context;
-mod current;
+pub mod current;
 mod found;
 pub mod library;
 mod music;
@@ -15,7 +15,7 @@ mod photo;
 mod player;
 pub mod settings;
 mod shortcuts;
-mod song;
+pub mod song;
 pub(crate) mod surface;
 pub mod video;
 mod videos;
@@ -41,6 +41,44 @@ use crate::route::{Route, Soon};
 /// The search field at its widest: 480 (polish 2026-12-07, proposal §3.3; was 560).
 pub const SEARCH_W: f32 = 480.0;
 
+/// A viewer or player coming up grows in from 0.94, fully opaque from the first frame (`HERO`,
+/// AC-ML-5; PLAN §2 "show something immediately": a fade from 0 drew an empty window first);
+/// at rest it is `build()` as it is.
+fn hero_look(state: &State) -> (f32, Shift) {
+    let centre = Point::new(
+        state.window_size.width / 2.0,
+        state.window_size.height / 2.0,
+    );
+    (
+        1.0,
+        state
+            .fades
+            .hero
+            .shift(lucidra_kit::motion::HERO_ENTER, centre),
+    )
+}
+
+fn hero<'a>(
+    state: &'a State,
+    build: impl FnOnce() -> Element<'a, Message>,
+) -> Element<'a, Message> {
+    let (alpha, shift) = hero_look(state);
+    crate::fades::layer(alpha, shift, build).unwrap_or_else(|| Space::new().into())
+}
+
+/// The song stage leaving (`HERO` exit): a copy of it, fading, over the library; it takes no
+/// press. An empty space at rest.
+fn stage_out<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let f = &state.fades.stage_out;
+    match f.visible() {
+        true => lucidra_kit::context_menu::inert(crate::fades::faded(
+            crate::fades::Fades::alpha(f, false),
+            || song::view_as(state, s, state.stage_fold.as_ref()),
+        )),
+        false => Space::new().into(),
+    }
+}
+
 /// The whole window.
 pub fn view(state: &State) -> Element<'_, Message> {
     state.apply();
@@ -48,15 +86,23 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let s = i18n::s();
     // an open image covers the library (the Viewer is its own full-window page)
     let base = match (state.video.covers(), state.viewer.shown) {
-        (true, _) => video::view(state, s),
-        (false, true) => viewer::view(state, s),
+        (true, _) => hero(state, || video::view(state, s)),
+        (false, true) => hero(state, || viewer::view(state, s)),
         // the song's expanded view takes the whole window like the Viewer (AC-FP-7)
-        (false, false) if state.song_expanded() => song::view(state, s),
-        (false, false) => pane(
-            column![top_bar(state, s), body(state, s)]
-                .width(Fill)
-                .height(Fill),
-        ),
+        (false, false) if state.song_expanded() => hero(state, || song::view(state, s)),
+        // (the library, and over it the song stage folding into the pill as a drawn copy: the
+        // slot is always there, empty at rest, so the library's widgets keep their state)
+        (false, false) => stack![
+            pane(
+                column![top_bar(state, s), body(state, s)]
+                    .width(Fill)
+                    .height(Fill),
+            ),
+            stage_out(state, s)
+        ]
+        .width(Fill)
+        .height(Fill)
+        .into(),
     };
     // a dialog traps the keyboard focus: only its own content is a focus scope then; the window
     // buttons stay over its dim. It fades in with its dim (180 ms, growing 0.98 -> 1) and out
@@ -602,10 +648,10 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // keeps its widget state (a scrolled grid slides out where it was scrolled)
     let pages = state.pages.view(state.now, |route| page(state, s, *route));
     // (the floating player stays where it is while the pages slide under it)
-    match current::layer(state, s) {
-        Some(layer) => stack![pages, layer].width(Fill).height(Fill).into(),
-        None => pages,
-    }
+    // (the layer is always there, an empty space when nothing floats: a floating player that
+    // came and went would change the pages' place in the tree and reset their scroll)
+    let layer = current::layer(state, s).unwrap_or_else(|| Space::new().into());
+    stack![pages, layer].width(Fill).height(Fill).into()
 }
 
 /// The page of `route` in its card.
@@ -696,4 +742,40 @@ fn framed<'a>(page: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
         .height(Fill)
         .style(|_| floating_card::card_style(CARD_RADIUS))
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use lucidra_core::settings::Settings;
+
+    use super::*;
+
+    /// AC-ML-5 HERO (review): the first frame after a viewer, player or stage opens already draws
+    /// it (fully opaque, a little smaller), never an empty window.
+    #[test]
+    fn ac_ml_5_the_first_frame_after_opening_draws_the_page() {
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let t0 = Instant::now();
+        let mut s = State::new(Settings::default());
+        s.fades.hero = lucidra_kit::fade::Fader::new(lucidra_kit::motion::HERO, false, t0);
+        let _ = s.fades.hero.set(true, t0);
+        let (alpha, shift) = hero_look(&s);
+        assert!(s.fades.hero.moving(), "it is growing");
+        assert_eq!(alpha, 1.0, "drawn at once");
+        assert!(
+            shift.scale < 1.0 && shift.scale > 0.0,
+            "a little smaller: {}",
+            shift.scale
+        );
+        assert!(
+            crate::fades::layer(alpha, shift, || -> Element<'_, Message> {
+                Space::new().into()
+            })
+            .is_some(),
+            "a layer, not an empty slot"
+        );
+    }
 }
