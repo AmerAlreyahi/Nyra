@@ -3550,6 +3550,45 @@ mod tests {
         );
     }
 
+    /// AC-ML-5 DOCK (review): a drop into the other corner wires `dock_from` with the distance
+    /// between where it was let go and the new corner, and it glides to 0; a drop in its own corner
+    /// starts nothing.
+    #[test]
+    fn ac_ml_5_a_drop_in_the_other_corner_starts_the_dock_glide() {
+        use crate::player::Track;
+        use lucidra_core::settings::Corner;
+        use lucidra_kit::motion::Moving;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        s.window_size = Size::new(1280.0, 800.0);
+        s.player.queue.add([Track::new("/m/a.flac".into())]);
+        s.player.queue.set_current(0);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert_eq!(s.settings.player.corner, Corner::End);
+        let mid = s.window_size.width / 2.0;
+        // a drag that ends in its own corner: no glide
+        s.current.drag = Some(current::Drag {
+            from: Some(mid),
+            at: mid + 300.0,
+        });
+        let _ = s.update(Message::Current(current::Msg::Dropped));
+        assert!(!s.current.dock.moving(s.now), "same corner: nothing");
+        // let go a little past the middle: it changes corner and settles from where it was let go
+        s.current.drag = Some(current::Drag {
+            from: Some(mid),
+            at: 200.0,
+        });
+        let _ = s.update(Message::Current(current::Msg::Dropped));
+        assert_eq!(s.settings.player.corner, Corner::Start);
+        let from = s.current.dock.get(0, s.now);
+        assert!(from != 0.0 && s.current.dock.moving(s.now), "from {from}");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
+        let (a, d) = (s.animating(), s.current.dock.get(0, s.now));
+        assert!(!a && d == 0.0, "settled: animating {a}, dock {d}");
+    }
+
     /// AC-UXF-7: a copy that worked says "Copied" for a moment, and the note goes by itself; a
     /// failed launch says so in the failure line.
     #[test]
