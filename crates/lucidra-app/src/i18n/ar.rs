@@ -238,6 +238,7 @@ pub static AR: Strings = Strings {
     v_copy_path: "نسخ المسار",
     sec_camera: "الكاميرا",
     v_camera: "الكاميرا",
+    v_lens: "العدسة",
     v_exposure: "التعريض",
     v_focal: "البعد البؤري",
     sec_location: "الموقع",

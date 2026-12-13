@@ -1,8 +1,9 @@
 # Spec RAW: camera RAW photos in the viewer (v0.1.0)
 
 Phase 1 (PLAN.md §8, v0.1 "Formats per ADR 0005"); out-of-scope item 2 of
-`docs/specs/image-viewer.md`. Decoder choice already decided: ADR 0005 — **rawler in-process,
-embedded preview first, full develop on zoom; +4.3 MB, not loaded until used**.
+`docs/specs/image-viewer.md`. Decoder choice: ADR 0005 (rawler, embedded preview first, full develop on zoom), run
+**out of process** since ADR 0017 (the `lucidra --raw-helper` child: a hostile file kills only the
+helper).
 
 ## Acceptance criteria
 
@@ -22,11 +23,25 @@ embedded preview first, full develop on zoom; +4.3 MB, not loaded until used**.
   formats; ±2 neighbours preload their previews only (never a full develop for a neighbour).
 - **AC-RAW-6 Info panel.** EXIF (camera, lens, exposure, ISO, date) shows in the info panel as for
   JPEG.
-- **AC-RAW-7 Lazy and light.** rawler is not touched until the first RAW opens (cold start and idle
-  RAM unchanged: measure before/after); dependency justified (purpose, size, license
+- **AC-RAW-7 Lazy and light.** rawler is not touched, and no helper process is spawned, until the
+  first RAW opens (cold start and idle RAM unchanged: measure before/after); dependency justified (purpose, size, license
   GPL-compatible, `default-features = false`).
 - **AC-RAW-8 Open with.** The installers register the RAW extensions for Open with (Inno, MSIX,
   `.desktop`), like the other formats.
+
+- **AC-RAW-9 Library thumbnails.** Given a RAW in the library, its tile shows the smallest
+  embedded preview whose long side covers the tile (320 px), fitted to it; never a sensor develop.
+  A RAW with no preview that big keeps the placeholder (`Unsupported`, no error card). Thumbnails
+  run in their own helper process, so one never delays the viewer's current image (measured:
+  docs/perf.md) and a crash in one never reaches the viewer's helper.
+- **AC-RAW-10 Crash safety.** Given a RAW that crashes, loops or exhausts memory in `rawler` (the
+  committed inputs in `crates/lucidra-media/tests/fixtures/raw-crash/`), only the helper dies: the
+  app shows the friendly Damaged card, the next RAW opens on a fresh helper, the helper's pid
+  changes (test asserts it). The helper has a memory cap, a wall-clock timeout (5 s open and
+  thumbnail, 15 s develop), a cleared environment, a private temp directory, and exits when its
+  parent dies. The current image goes before neighbours in the helper's queue; cancelling stops
+  the running request with a Cancel frame and leaves the helper warm; the helper is killed only on
+  timeout or crash.
 
 ## Tests and evidence
 
@@ -38,5 +53,5 @@ RAW in the viewer (Daylight + Sapphire, LTR + RTL) compared with the design rend
 
 ## Out of scope
 
-Editing / white balance controls; RAW thumbnails in the library grid (library PR); a helper
-process for crash isolation (ADR 0005 says: only if damaged files ever crash it).
+Editing / white balance controls. (RAW thumbnails and the crash-isolation helper were out of scope
+until round 3; the owner brought both into v0.1.0, AC-RAW-9 and AC-RAW-10.)

@@ -140,10 +140,9 @@ fn image(
 ) -> std::io::Result<Option<lucidra_media::image::probe::Probe>> {
     use lucidra_media::image::format::Format;
     let p = lucidra_media::image::probe::probe(first, path);
-    let more = p
-        .as_ref()
-        .is_some_and(|p| p.size.is_none() && !matches!(p.format, Format::Svg | Format::Jxl))
-        && size > first.len() as u64;
+    let more = p.as_ref().is_some_and(|p| {
+        p.size.is_none() && !matches!(p.format, Format::Svg | Format::Jxl | Format::Raw)
+    }) && size > first.len() as u64;
     if !more {
         return Ok(p);
     }

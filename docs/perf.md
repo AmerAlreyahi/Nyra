@@ -567,6 +567,31 @@ default now picks Vulkan (DX12 without a Vulkan loader), `lucidra_platform::gpu`
   (needs renderer switching, which iced 0.14 lacks); (d) patch or fork iced_wgpu for a lazy
   engine and a pipeline cache.
 
+### Camera RAW photos (2026-12-12, `docs/specs/raw-photos.md`, ADR 0005)
+
+WSL Ubuntu (20 logical cores, 31 GB RAM, Xvfb + lavapipe for windowed rows), release builds in
+`target-raw`, `before` = branch base (`feat/raw-photos` before adding `rawler`), `after` = with
+`rawler` 0.8.0 (`default-features = false`). RAW decode rows: `lucidra --self-test-image` on a
+generated 24 MP (6000 × 4000, 48.1 MB) 16-bit Bayer RGGB DNG with a 1920 × 1280 embedded JPEG
+preview (n = 5, 1 warm-up).
+
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| 24 MP RAW: open → embedded preview (1920 × 1280) | — | **74.1 / 80.3 / 82.0 ms** (min / med / p95, n=5) | — | — | ✅ ≤ 150 ms open budget (AC-RAW-1); screen level 9.4 MB RGBA |
+| 24 MP RAW: full develop (6000 × 4000 Bayer → sRGB) | — | **555.0 / 586.2 / 622.1 ms** (n=5), peak RSS 826.9 MB | — | — | worker thread only when zoomed past preview (AC-RAW-2) |
+| Cold start, `--tiny-skia` (`--measure-startup`, n=7 median) | 26.00 ms (peak 23.0 MB) | **22.40 ms** (peak 23.2 MB) | −13.8 % | 0.86× | ✅ unchanged within noise: rawler not touched at start (AC-RAW-7) |
+| Idle RSS 5 s, `--tiny-skia` (`--no-settings`, n=3 median) | 28.00 MB | **27.90 MB** | −0.4 % | 1.00× | ✅ unchanged (AC-RAW-7) |
+| Cold start, wgpu/lavapipe (`--measure-startup`, n=5 median) | 157.70 ms (peak 171.3 MB) | **177.00 ms** (peak 171.9 MB) | +12.2 % (RSS +0.4 %) | 1.12× (1.00×) | CPU noise while DNG generator ran concurrently; peak RSS unchanged |
+| Idle RSS 5 s, wgpu/lavapipe (`--no-settings`, n=3 median) | 178.50 MB | **182.60 MB** | +2.3 % | 1.02× | mapped binary pages + lavapipe variance; zero rawler heap |
+| Binary size, stripped x86-64 Linux | 28,149,144 B | **32,451,864 B** | +4,302,720 B (+15.3 %) | 1.15× | matches ADR 0005's accepted +4.3 MB estimate for `rawler` |
+
+**Camera RAW review fixes (2026-12-12, `docs/reviews/2026-12-12-raw-photos.md`):** dropped `RawImage` before converting `Intermediate` directly to RGBA8 (eliminating `pixels.flatten()` + `ImageRgb16` + `into_rgba8()`), read DNG header dimensions from `WellKnownIFD::Raw` without unpacking strips, capped `rawler`'s global rayon pool lazily to ≤ 4 threads, and raised `DEVELOP_BYTES_PER_PX = 36` so `budget::MEMORY` serialises 24 MP+ develops. Same 24 MP DNG (`n = 5`, 1 warm-up):
+
+| Metric | Before (`fef8f84`) | After (`15c407a`) | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| 24 MP RAW preview open (1920 × 1280, median) | 80.3 ms | **68.5 ms** (66.7–69.7) | −11.8 ms (−14.7 %) | 1.17× faster | header reads `WellKnownIFD::Raw` without unpacking strips |
+| 24 MP RAW full develop (6000 × 4000, median) | 586.2 ms | **325.9 ms** (317.7–345.3) | −260.3 ms (−44.4 %) | 1.80× faster | direct `Intermediate` → RGBA8 + rayon capped to 4 threads |
+| 24 MP RAW full develop peak RSS (median) | 826.9 MB | **780.9 MB** (32.5 B/px) | −46.0 MB (−5.6 %) | 0.94× | within `DEVELOP_BYTES_PER_PX = 36` (864 MB reservation) |
 
 ### The six soft animations (2026-12-12, `docs/specs/motion-rest.md`, builder; Linux, release, no GPU)
 
@@ -671,6 +696,116 @@ The breaker's independent run agreed (all about 1.00x still, 1.01x changing).
   5.2 MB at 2x; asserted: `content_bytes` = half of w x h x 4 in each style).
 - **Material buffer:** unchanged at 144 bytes per surface (saturation in the shadow vector's spare
   float, the tint in the slot that was zeros).
+
+### 2026-12-13 — Camera RAW photos, `lucidra-raw` helper process (`docs/decisions/0017-raw-helper-process.md`)
+
+WSL Ubuntu (20 logical cores, 31 GB RAM, page cache warm), release builds in `target-ag`,
+`cargo test --release -p lucidra-app --test raw_helper_bin bench_raw_helper_24mp -- --ignored --nocapture`.
+Same generated 24 MP (6000 × 4000, 45.8 MiB) 16-bit Bayer RGGB DNG with a 1920 × 1280 embedded
+JPEG preview. "Before" = in-process `rawler` after Round 1 fixes (`15c407a`, `lucidra --self-test-image`,
+n = 5); "After" = out-of-process `lucidra --raw-helper` (ADR 0017).
+
+| Metric | Before (in-process) | After (`lucidra --raw-helper`) | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| ~~96 MB RGBA8 IPC transport (24 MP, Linux, n = 5)~~ | ~~179.7 ms (pipe)~~ | ~~60.4 ms (shared temp file)~~ | ~~−66.4 %~~ | ~~2.98× faster~~ | **Superseded, withdrawn:** a Python `os.pipe` micro-benchmark that did not describe the shipped Rust; the Rust numbers (pipe 122.0 ms, temp file 99.5 ms, 1.5×) are in "RAW helper, round 3" below |
+| First RAW open: cold helper spawn + 24 MP preview (1920 × 1280, n = 5) | 68.5 ms (cold process) | **81.9 ms** (min 78.2, max 93.1) | +13.4 ms (+19.6 %) | 1.20× | ✅ ≤ 150 ms open budget; +13.4 ms is the one-time helper spawn |
+| Warm helper: 24 MP preview open (1920 × 1280, n = 10) | 68.5 ms (cold) | **34.6 ms** (min 30.6, max 38.2) | −33.9 ms (−49.5 %) | 0.51× (1.98× faster) | ✅ `RawLoader` stays warm; preloaded neighbour step on UI thread stays 0.022 ms (≤ 16 ms) |
+| Warm helper: 320 px library thumbnail (n = 10) | — | **32.2 ms** (min 31.3, max 33.9) | — | — | inline over pipe (~307 KB RGBA8) |
+| Warm helper: 24 MP full develop (6000 × 4000, n = 5) | 325.9 ms (**superseded**: another session, see round 3, finding 6) | **523.2 ms** (min 500.1, max 543.7) | ~~+197.3 ms (+60.5 %)~~ → +17 to +28 % measured together | ~~1.61×~~ | worker thread on zoom past preview only; includes 96 MB temp-file write + read-back (~60 ms) and helper-side file read |
+| Binary size, stripped x86-64 Linux | 32,451,864 B | **32,842,256 B** | +390,392 B (+1.2 %) | 1.01× | same `lucidra` binary (`--raw-helper`), no second shipped binary, no new crate |
+
+### 2026-12-13 — RAW helper, round 3 (`docs/reviews/2026-12-12-raw-photos.md` Round 3, ADR 0017)
+
+WSL Ubuntu (20 logical cores, 31 GB RAM, page cache warm), release build in `target-raw`,
+`cargo test --release -p lucidra-media --test raw_helper_perf -- --ignored --nocapture`. Same
+generated 24 MP DNG (6000 × 4000, 1920 × 1280 preview) as above. Medians.
+
+**Finding 6: warm against warm.** The round-2 "+60 %" set the helper's warm 523.2 ms (n = 5, one
+warm-up, 2026-12-13) against 325.9 ms, the in-process median of round-1 (also n = 5 with a warm-up,
+`--self-test-image`, in an earlier session). Both were warm, so "cold against warm" was the wrong
+explanation (corrected here). The two were not measured together: the in-process develop of this
+same file moves between sessions with the machine's load (326 ms in round 1, 429.6 ms and 470.9 ms in
+round 3; the box ran at load average 19-24 from other agents' builds while round 3 was measured, and
+the load of the round-1 run was not recorded). Same run, same harness, both warm (7 runs after one
+warm-up):
+
+| Metric | In-process | Helper | Change | Ratio |
+|---|---|---|---|---|
+| 24 MP full develop | 429.6 ms | 503.2 ms | +73.6 ms (+17.1 %) | 1.17× |
+| 24 MP preview open (1920 × 1280) | 24.2 ms | 31.6 ms | +7.4 ms (+30.6 %) | 1.31× |
+| Cold helper spawn + preview open | n/a | 68.7 ms | one-time | well under the 150 ms budget |
+| 320 px RAW thumbnail (helper) | n/a | 27.3 ms | | 50 in a row: 28.4 ms each (the per-request temp file costs nothing visible) |
+
+A second run the same afternoon (load average 19-24 again): in-process 470.9 ms, helper 600.8 ms
+(+129.9 ms, +27.6 %); preview open 26.8 against 32.9 ms; cold spawn + open 77.8 ms; 320 px thumbnail
+30.9 ms. So the helper's price on a develop is +17 % to +28 % depending on load, not +60 %, and it
+is paid only on a zoom past the preview.
+
+The +73.6 ms of the develop is the 96 MB pixel hand-over (write 96 MB in the helper, read it back and
+allocate it in the app: ~48 ms measured in isolation below) plus the second page-faulting of a
+96 MB buffer and the frame round-trip. It happens once per zoom past the preview, on a worker
+thread, never on the UI thread.
+
+**Pixel transport, shipped Rust (not the Python `os.pipe` figure in ADR 0017's first draft).** 96 MB
+from a child to its parent, n = 7, child spawn and a 96 MB fill included (that base costs 51.4 ms):
+
+| Transport | Median | Over the base |
+|---|---|---|
+| Pipe, default buffer | 122.0 ms | +70.6 ms |
+| Pipe, 1 MiB buffer (`F_SETPIPE_SZ`) | 146.5 ms | +95.1 ms |
+| Temp file in `/tmp` | 99.5 ms | +48.1 ms |
+| `/dev/shm` file | 143.1 ms | +91.7 ms (noisy; no better than the temp file) |
+
+The temp file stays (1.5× cheaper than the pipe, not 3×); a bigger pipe buffer or shared memory
+does not beat it here.
+
+**Finding 4: priorities, Cancel, two helpers.** 50 hard-linked 24 MP RAWs browsed by a key press
+every N ms; each press cancels the previous current image and its two neighbours and opens the new
+ones (neighbours previews only); optionally three threads library-thumbnail the same files
+meanwhile. Before = `c2bfe49` (one global lock, a cancel kills and respawns the helper); after =
+this branch.
+
+| Scenario | Before | After |
+|---|---|---|
+| Key every 40 ms | 7 of 50 current images shown, median 90.4 ms, 4 helper processes | 22 of 50, median 36.5 ms, 1 helper process |
+| Key every 40 ms + 3 thumbnail threads | 29 of 50, median 178.4 ms, p95 560.3 ms, last image 1057 ms, 36 helper processes | 18 of 50, median 37.7 ms, p95 48.8 ms, last image 48.8 ms, 1 helper process |
+| Key every 150 ms + 3 thumbnail threads | 43 of 50, median 134.4 ms, p95 260.1 ms, 8 helper processes | 50 of 50, median 32.3 ms, p95 61.6 ms, 1 helper process |
+
+Caveat: in the old code `helper_pid()` took the same global lock a running request held, so the
+benchmark's own key loop stalled and its real cadence was slower than 40 ms: the "before" counts of
+images shown are not comparable. The comparable numbers are the latency, the last image and the
+number of helper processes (the old code respawned the helper on nearly every cancel).
+
+"Shown" counts the current images whose preview arrived before the next key press cancelled them
+(40 ms is faster than one preview decode of ~30 ms plus the neighbour already running, which is not
+pre-empted: `ponytail:` in `client.rs`). The last image after the final key press arrives within 49
+ms in every case; thumbnails never touched the viewer's helper.
+
+**Finding 12: no extra read for non-RAW files.** Every non-RAW open and thumbnail used to `stat` +
+open + read 4 KiB (`sniff_file`) before the decode read the file again; RAW is now decided by the
+extension and a disguised RAW is caught from the bytes the plain read already has. Nothing is read
+twice for JPEG/PNG/etc. Counted (`rereview_6_…`, `decode::SOURCE_OPENS`): this process opens a JPEG
+once per thumbnail and once per open, a RAW-named file zero times (the helper reads it), a DNG named
+`.jpg` once. What the removed sniff cost: an open + 32-byte read of each of 2000 cached files takes
+2.0 ms in total (median of 9), 1.0 µs per photo, so a 100,000-photo folder saved 0.1 s of syscalls
+with warm caches; on a cold disk or a network share each sniff was a separate seek or round trip
+(not measured).
+
+**Re-review fixes (2026-12-13).**
+
+| Metric | Before | After | Change |
+|---|---|---|---|
+| Next image after cancelling a running develop (24 MP, cancel 150 ms in, median of 9) | 337.0 ms (min 320.6, max 365.1) | **104.7 ms** (min 99.0, max 128.9) | −232.3 ms (−68.9 %), 3.2× faster |
+| Idle helper wake-ups (2 s, all threads, context switches) | 10 (200 ms watchdog poll) | **0-2** | no polling at rest |
+| RSS of a helper after a develop / after a thumbnail | 46 MB / 45 MB | 46 MB / 45 MB while in use | the helpers are **not** ~6 MB: ~91 MB for both |
+| Helpers alive after 32 s idle | 2 (forever) | **0** (each exits after 30 s idle) | idle helper RAM 91 MB → 0 |
+| First RAW open after the idle exit (24 MP preview) | n/a | **79.9 ms** (warm 36.8 ms) | +43 ms, once, under the 150 ms budget |
+
+`cargo test --release -p lucidra-media --test raw_helper_perf bench_next_image_after_cancelling_a_develop bench_idle_rss_and_respawn -- --ignored --nocapture`.
+The "before" of the first row is the same build with the kill-at-once switched off (the graceful
+Cancel waits for the develop to end). PLAN §2 "idle RAM ≤ 80 MB" holds once the helpers have left
+(30 s after the last RAW); in the 30 s after a RAW both helpers can stand at ~46 MB each on top of
+the app. A develop cancelled while it runs costs the 70 ms respawn instead of the remaining develop.
 
 ## First open ("the first photo takes a while", 2026-12-13)
 

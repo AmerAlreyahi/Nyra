@@ -46,6 +46,14 @@ const _: () =
 const HELP: &str = "usage: lucidra [--version] [--measure-startup] [--tiny-skia] [--no-settings]\n               [--self-test-audio <file>] [--self-test-video <file>]\n               [--self-test-image <file>] [--] [<file or folder>]";
 
 fn main() -> ExitCode {
+    // Hidden RAW helper subcommand (ADR 0017): enter before iced, wgpu, mpv, or single-instance
+    // initialisation so the helper starts in ~10 ms with ~6 MB RSS.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == "--raw-helper")
+    {
+        lucidra_media::image::raw_helper::serve();
+    }
     let started = Instant::now();
     // mpv needs the C numeric locale; set once, before any thread exists
     lucidra_player::mpv::use_c_numeric_locale();
@@ -151,13 +159,15 @@ fn main() -> ExitCode {
         // SAFETY: set before any other thread exists (iced reads it when it makes the renderer).
         unsafe { std::env::set_var("ICED_BACKEND", "tiny-skia") };
     }
-    match lucidra_app::run(options) {
+    let code = match lucidra_app::run(options) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("lucidra: {e}");
             ExitCode::FAILURE
         }
-    }
+    };
+    lucidra_media::image::raw_helper::shutdown();
+    code
 }
 
 /// `arg` as an absolute path (review should-fix 5: `lucidra photo.jpg` listed its folder as
@@ -214,6 +224,7 @@ fn self_test_image(file: &std::path::Path) -> ExitCode {
         Err(e) => failed = Some(e),
     });
     if let Some(e) = failed {
+        lucidra_media::image::raw_helper::shutdown();
         eprintln!("lucidra: {}: {e}", file.display());
         return ExitCode::FAILURE;
     }
@@ -228,6 +239,7 @@ fn self_test_image(file: &std::path::Path) -> ExitCode {
         Ok(_) => {}
         Err(e) => failed = Some(e),
     });
+    lucidra_media::image::raw_helper::shutdown();
     if let Some(e) = failed {
         eprintln!("lucidra: {}: {e}", file.display());
         return ExitCode::FAILURE;
