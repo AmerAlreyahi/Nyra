@@ -32,7 +32,7 @@ fn settled() -> (State, Instant) {
     let _ = s.update(Message::Tick(t0));
     let _ = s.update(Message::Tick(t0 + Duration::from_secs(3)));
     let t0 = s.now;
-    assert!(!s.animating() && !s.look_fade.held());
+    assert!(!s.animating() && !s.look_fade.has_shot());
     (s, t0)
 }
 
@@ -61,10 +61,10 @@ fn ac_tcf_1_the_old_frame_fades_from_opaque_to_clear_and_is_freed() {
     let (mut s, t0) = settled();
     let t = t0 + MS(10);
     let ticket = change_mode(&mut s, t).expect("AC-TCF-2: asked once per change");
-    assert!(!s.look_fade.held(), "nothing to draw until it arrives");
+    assert!(!s.look_fade.has_shot(), "nothing to draw until it arrives");
     deliver(&mut s, ticket, t + MS(2));
     assert!(
-        s.look_fade.held() && s.animating(),
+        s.look_fade.has_shot() && s.animating(),
         "the clock runs while it fades"
     );
     assert!(
@@ -81,7 +81,7 @@ fn ac_tcf_1_the_old_frame_fades_from_opaque_to_clear_and_is_freed() {
     // (the fade is not a spring: no overshoot, and over in about CROSSFADE_PACE)
     assert!(alpha(&s, s.now + MS(400)) == 0.0, "gone after the pace");
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
-    assert!(!s.look_fade.held(), "AC-TCF-2: freed after the fade");
+    assert!(!s.look_fade.has_shot(), "AC-TCF-2: freed after the fade");
     assert!(!s.animating(), "AC-TCF-7: the clock stops after");
     // no change, no ask: idle frames capture nothing
     for i in 1..5 {
@@ -117,17 +117,17 @@ fn ac_tcf_3_a_late_or_stale_picture_is_not_shown() {
         ticket,
         t + lucidra_kit::motion::CROSSFADE_LATE + MS(1),
     );
-    assert!(!s.look_fade.held() && !s.animating(), "late: instant");
+    assert!(!s.look_fade.has_shot() && !s.animating(), "late: instant");
     let (mut s, t0) = settled();
     let ticket = change_mode(&mut s, t0 + MS(10)).unwrap();
     deliver(&mut s, ticket + 7, t0 + MS(12));
-    assert!(!s.look_fade.held(), "stale: dropped");
+    assert!(!s.look_fade.has_shot(), "stale: dropped");
     deliver(&mut s, ticket, t0 + MS(14));
-    assert!(s.look_fade.held(), "the right ask still lands");
+    assert!(s.look_fade.has_shot(), "the right ask still lands");
 }
 
-/// AC-TCF-3: a second change in the middle of a fade does not flash: what shows meanwhile is the
-/// fade going on, and the new picture (which already holds what was shown) starts opaque.
+/// AC-TCF-3: a second change in the middle of a fade does not flash and costs no second capture:
+/// the running fade goes on over the newer look, never jumping up.
 #[test]
 fn ac_tcf_3_a_second_change_mid_fade_does_not_flash() {
     let (mut s, t0) = settled();
@@ -137,22 +137,129 @@ fn ac_tcf_3_a_second_change_mid_fade_does_not_flash() {
     let mid = s.now + MS(120);
     let before = alpha(&s, mid);
     assert!(before > 0.0 && before < 0.9, "mid-fade: {before}");
+    let theme = s.theme();
     s.settings.appearance.language = "ar".into();
     let _ = s.update(Message::Tick(mid));
-    let second = s.look_fade.pending().expect("asked again");
+    assert_eq!(
+        s.look_fade.pending(),
+        None,
+        "one capture per fade, not one per change"
+    );
     assert!(
-        alpha(&s, mid) <= before + 0.001,
-        "until the picture arrives the old fade goes on: {} after {before}",
+        s.lang() == lucidra_app::i18n::Lang::of("ar"),
+        "the newer look is drawn at once"
+    );
+    assert!(std::ptr::eq(theme, s.theme()));
+    assert!(
+        (alpha(&s, mid) - before).abs() < 0.001,
+        "the same fade goes on: {} after {before}",
         alpha(&s, mid)
     );
     assert!(
         alpha(&s, mid + MS(10)) < before,
         "and it still fades, never jumps up"
     );
-    deliver(&mut s, second, mid + MS(8));
-    assert!(alpha(&s, s.now) > 0.99, "the new picture is what was shown");
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
-    assert!(!s.look_fade.held() && !s.animating());
+    assert!(!s.look_fade.has_shot() && !s.animating());
+}
+
+/// AC-TCF-3: until the old frame is in hand the window keeps drawing the old look (a redraw before
+/// the answer must not show the new one); the new look comes in with the picture, or after 50 ms
+/// without it.
+#[test]
+fn ac_tcf_3_the_old_look_is_held_until_the_picture_lands() {
+    let (mut s, t0) = settled();
+    let (old, old_lang) = (s.theme(), s.lang());
+    s.settings.appearance.language = "ar".into();
+    let t = t0 + MS(10);
+    let ticket = change_mode(&mut s, t).unwrap();
+    assert!(
+        std::ptr::eq(old, s.theme()),
+        "the old colours are still drawn"
+    );
+    assert!(old_lang == s.lang() && !s.rtl(), "and the old language");
+    assert!(s.animating(), "the frame clock runs while it waits");
+    // (a frame goes by, no answer yet)
+    let _ = s.update(Message::Tick(t + MS(16)));
+    assert!(std::ptr::eq(old, s.theme()));
+    deliver(&mut s, ticket, t + MS(20));
+    assert!(
+        !std::ptr::eq(old, s.theme()) && s.rtl(),
+        "the new look comes in with the picture"
+    );
+    assert!(alpha(&s, s.now) > 0.99);
+    // no answer at all: instant after CROSSFADE_LATE
+    let (mut s, t0) = settled();
+    let old = s.theme();
+    let t = t0 + MS(10);
+    let _ = change_mode(&mut s, t).unwrap();
+    let _ = s.update(Message::Tick(t + MS(40)));
+    assert!(std::ptr::eq(old, s.theme()), "still waiting at 40 ms");
+    let _ = s.update(Message::Tick(
+        t + lucidra_kit::motion::CROSSFADE_LATE + MS(1),
+    ));
+    assert!(!std::ptr::eq(old, s.theme()), "the new look after the wait");
+    assert!(!s.look_fade.has_shot() && !s.animating() && s.look_fade.pending().is_none());
+}
+
+/// AC-TCF-5: a window of no area (minimised on Windows) is not captured (wgpu would panic on a
+/// texture of no size): the change is instant.
+#[test]
+fn ac_tcf_5_a_minimised_window_is_not_captured() {
+    let (mut s, t0) = settled();
+    let _ = s.update(Message::WindowResized(
+        iced::window::Id::unique(),
+        Size::ZERO,
+    ));
+    let _ = s.update(Message::Tick(t0 + MS(5)));
+    let old = s.theme();
+    assert_eq!(change_mode(&mut s, t0 + MS(10)), None, "no capture asked");
+    assert!(!std::ptr::eq(old, s.theme()), "the new look at once");
+    assert!(!s.animating() && !s.look_fade.has_shot());
+}
+
+/// AC-TCF-5: a resize, maximise or restore while the old frame is awaited or fading ends the fade
+/// at once (the picture would be stretched).
+#[test]
+fn ac_tcf_5_a_resize_ends_the_fade() {
+    let (mut s, t0) = settled();
+    let ticket = change_mode(&mut s, t0 + MS(10)).unwrap();
+    let old = s.theme();
+    let _ = s.update(Message::WindowResized(
+        iced::window::Id::unique(),
+        Size::new(900.0, 700.0),
+    ));
+    assert_eq!(s.look_fade.pending(), None, "no longer awaited");
+    assert!(!std::ptr::eq(old, s.theme()), "the new look at once");
+    let at = s.now + MS(1);
+    deliver(&mut s, ticket, at);
+    assert!(!s.look_fade.has_shot(), "the late answer is dropped");
+    // while fading
+    let (mut s, t0) = settled();
+    let ticket = change_mode(&mut s, t0 + MS(10)).unwrap();
+    deliver(&mut s, ticket, t0 + MS(12));
+    assert!(s.look_fade.has_shot());
+    let _ = s.update(Message::WindowResized(
+        iced::window::Id::unique(),
+        Size::new(1400.0, 900.0),
+    ));
+    assert!(!s.look_fade.has_shot(), "the fade ended at once");
+    assert!(!s.look_fade.moving(s.now), "and its clock is off");
+}
+
+/// AC-TCF-5: an OS scale change in the same batch as a theme change captures at the new scale:
+/// instant. (An interface size change is the same case.)
+#[test]
+fn ac_tcf_5_a_dpi_change_with_a_theme_change_is_instant() {
+    let (mut s, t0) = settled();
+    s.settings.appearance.mode = match s.theme().light {
+        true => ThemeMode::Dark,
+        false => ThemeMode::Light,
+    };
+    let _ = s.update(Message::Rescaled(1.5));
+    let _ = t0;
+    assert_eq!(s.look_fade.pending(), None, "no capture at the new scale");
+    assert!(!s.animating() && !s.look_fade.has_shot());
 }
 
 /// AC-TCF-4: the picture takes no click; what is under it works during the fade.
@@ -203,7 +310,7 @@ fn ac_tcf_5_reduced_motion_and_the_cpu_renderer_are_instant() {
         None,
         "reduced motion: no capture"
     );
-    assert!(!s.look_fade.held() && !s.animating());
+    assert!(!s.look_fade.has_shot() && !s.animating());
     lucidra_kit::motion::set_reduced(false);
     let (mut s, t0) = settled();
     fade::set_cpu(true);
@@ -212,7 +319,7 @@ fn ac_tcf_5_reduced_motion_and_the_cpu_renderer_are_instant() {
         None,
         "CPU renderer: no capture"
     );
-    assert!(!s.look_fade.held() && !s.animating());
+    assert!(!s.look_fade.has_shot() && !s.animating());
     fade::set_cpu(false);
 }
 
@@ -224,7 +331,7 @@ fn ac_tcf_5_reduced_while_waiting_drops_the_picture() {
     lucidra_kit::motion::set_reduced(true);
     deliver(&mut s, ticket, t0 + MS(12));
     lucidra_kit::motion::set_reduced(false);
-    assert!(!s.look_fade.held() && !s.animating());
+    assert!(!s.look_fade.has_shot() && !s.animating());
 }
 
 /// The interface size changes the scale the window draws at, so the old frame cannot be taken
@@ -238,7 +345,7 @@ fn ac_tcf_5_a_new_interface_size_is_instant() {
     assert_eq!(s.look_fade.pending(), None);
     let at = s.now + MS(1);
     deliver(&mut s, ticket, at);
-    assert!(!s.look_fade.held());
+    assert!(!s.look_fade.has_shot());
 }
 
 /// No window yet: nothing to capture, instant.
