@@ -76,7 +76,13 @@ fn lucidra_binary_raw_helper_subcommand_round_trip_and_recovery() {
             err = Some(e);
         }
     });
-    assert!(matches!(err, Some(Error::Damaged(_))));
+    // (the parent is alive and the user gets a friendly error: Damaged where the helper's memory
+    // cap or rawler refuses it; macOS has no hard cap (RLIMIT_DATA misses mmap, ADR 0017), so
+    // there the refusal can come out as another friendly kind)
+    assert!(
+        matches!(err, Some(Error::Damaged(_))) || (cfg!(target_os = "macos") && err.is_some()),
+        "a process-fatal RAW gives a friendly error, got {err:?}"
+    );
 
     // 3. Helper restarts cleanly on the next valid DNG
     let mut recovered = false;
