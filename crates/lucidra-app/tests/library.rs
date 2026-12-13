@@ -1757,3 +1757,45 @@ fn ac_ml_8_mid_motion_page_sidebar_and_chip_thumb() {
         })
     });
 }
+
+/// A film that gave no frame is not asked again in the same session, even after the thumbnail
+/// LRU dropped its placeholder entry.
+#[test]
+fn review_a_failed_thumbnail_is_not_retried_after_the_lru_forgets_it() {
+    let mut s = State::new(Settings::default());
+    with_library(&mut s);
+    let film = s
+        .library
+        .catalog
+        .as_ref()
+        .unwrap()
+        .items
+        .iter()
+        .find(|it| it.kind == Kind::Video)
+        .unwrap()
+        .id;
+    let _ = s.update(Message::Library(Msg::In(library::Inbox::Thumb(
+        film, None, true, 0,
+    ))));
+    assert!(s.library.failed(&film));
+    // the LRU drops it under pressure
+    for n in 0..400u32 {
+        let mut id = [9u8; 32];
+        id[..4].copy_from_slice(&n.to_le_bytes());
+        s.library.thumbs.insert(
+            id,
+            Thumb::Picture {
+                handle: Handle::from_rgba(1, 1, vec![0, 0, 0, 255]),
+                w: 1,
+                h: 1,
+                final_: true,
+            },
+            library::THUMB_BUDGET / 8,
+        );
+    }
+    assert!(s.library.thumbs.peek(&film).is_none(), "the LRU dropped it");
+    assert!(
+        s.library.failed(&film),
+        "but the session remembers the failure"
+    );
+}
