@@ -146,7 +146,12 @@ fn scenarios() -> Vec<(&'static str, Act)> {
                 true => ThemeMode::Dark,
                 false => ThemeMode::Light,
             };
+            // (the old frame is asked for from the window and arrives as a message)
+            let _ = s.update(Message::Opened(iced::window::Id::unique()));
             let _ = s.update(Message::Mode(other));
+            let ticket = s.look_fade.pending().unwrap_or(0);
+            let shot = lucidra_app::look_fade::Shot::new(1, 1, vec![255u8; 4].into(), 1.0);
+            let _ = s.update(Message::LookShot(ticket, shot, s.now));
         }),
         ("viewer chrome hides (CHROME slide)", |s| {
             open_viewer(s, 1);

@@ -731,3 +731,47 @@ the first 1.5 s: the `glass pipeline made in the frame the photo appeared` line 
 the first-frame line (the old behaviour: that frame paid N ms). Wait 3 s first: the line
 `glass pipeline made while idle (the warm-up)` shows before the click and none at the click. Send the
 `took N ms` numbers back.
+
+### Theme crossfade (2026-12-13, `docs/specs/theme-crossfade.md` AC-TCF-6, builder; reviewer fixes)
+
+`LUCIDRA_TCF_MEASURE=9 cargo test --release -p lucidra-app --test theme_crossfade_gpu -- --nocapture
+--test-threads=1` (best of 9; the first-fade-frame figure is the best of 5 fresh changes). The app's
+real library page (60 thumbnails) drawn by iced's wgpu renderer offscreen on **lavapipe** (CPU Vulkan),
+release, in a shared container with a load average of 14-20 (so absolutes are noisy and a CPU
+rasteriser is slow at 4K; read the ratios). Every frame includes the harness's full read-back.
+
+| Screen | Page | Capture (once per change) | First fade frame (uploads the picture) | Steady fade frame | Page after | Held (CPU) |
+|---|---|---|---|---|---|---|
+| 1280 x 800, 1x | 4.7 ms | **4.2 ms** | 5.7 ms (+1.0) | 4.2-4.8 ms | 3.2 ms | 4.10 MB |
+| 2560 x 1440 (1280 x 720 at 2x) | 18.5 ms | **18.6 ms** | 25.3 ms (+6.8) | 21.8-25 ms | 19.8 ms | 14.75 MB |
+| 3840 x 2160, 1x | 45.4 ms | **44.8 ms** | 62.9 ms (+17.5) | 50-54 ms | 43.2 ms | 33.18 MB |
+
+- **The capture costs about one page frame** (`Headless::screenshot` re-renders the layers into a
+  texture and reads them back), on the UI thread, once. On lavapipe that is the rasteriser; a real
+  GPU renders it in ~1 ms but waits for the read-back (33 MB across the bus at 4K). iced also grows
+  the read-back `Vec` from empty (not ours to change). Budget at 4K on a real GPU: one frame
+  longer than a normal one, once; owner to run the same command on the RTX 3090.
+- **A fade frame costs the page plus the blend** of one full-screen picture: +0 to +1.5 ms at 1x
+  (the page here is the cost, the picture is a textured quad per strip).
+- **Quick changes:** 20 changes 20 ms apart cost **2 captures** (11.7 ms in all at 1280 x 800), not
+  20. A change while a picture is awaited joins that ask; one while a fade runs does not capture
+  (the running fade goes on over the newer look). Before this, each superseded ask paid a read-back.
+- **No flash:** with the old look held until the picture lands, a redraw between the ask and the
+  answer is the old frame pixel for pixel, and the first frame after the answer is the old frame
+  (`ac_tcf_3_no_frame_shows_the_new_look_before_the_picture`). The cost is at most
+  `CROSSFADE_LATE` (50 ms) of the old look on screen after the change, then instant if no picture came.
+- **Idle after the fade:** the picture is freed (`has_shot()` false), `animating()` false, no frame
+  subscription, 0 % CPU (asserted).
+
+**GPU memory (corrected).** The CPU copy is freed when the fade ends, but the **GPU copy is not
+returned**: iced_wgpu's raster atlas (`image/atlas.rs`, 2048 x 2048 layers of 16 MiB) grows and never
+shrinks, and the strips (under 2 MiB, so uploaded in the draw) go into it. After the first fade the
+session holds up to one more screen of RGBA in VRAM: about 4 MB at 1280 x 800 (inside a layer that
+may already have room), up to ~33 MB (about 2 layers) at 4K, until the window closes. Measured here:
+only the CPU side (lavapipe has no VRAM). Avoiding it needs a picture of 2 MiB or more (own atlas,
+dropped after use) which iced uploads on a worker thread: the late-upload flash comes back. Left as
+is, marked `ponytail:` (`STRIP_BYTES`, `look_fade.rs`); a custom shader primitive drawing a texture of
+our own would fix both.
+
+What the owner's real GPU adds (not measured): the capture's GPU->CPU wait, and a staging copy of
+the picture in the first fade frame (sub-millisecond at 1x, a few ms at 4K).
