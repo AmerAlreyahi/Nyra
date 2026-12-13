@@ -330,6 +330,8 @@ pub struct Viewer {
     pub ghost: Option<Ghost>,
     /// When the last step was taken: a step soon after it is a held key (no slide, AC-ML-5).
     last_step: Option<Instant>,
+    /// The clock a step reads, when set (tests drive time with it: no sleeps); the wall clock if not.
+    pub clock: Option<Instant>,
     /// A quarter turn in flight (`GLIDE`, AC-ML-5): how many quarter turns the photo is still
     /// short of the turn it was given (-1 at a clockwise press, gliding to 0).
     pub spin: lucidra_kit::anim::Glide<1>,
@@ -369,6 +371,7 @@ impl Default for Viewer {
             slide: Slide::idle(Instant::now()),
             ghost: None,
             last_step: None,
+            clock: None,
             spin: lucidra_kit::anim::Glide::new([0.0], Instant::now()),
             zen: false,
             fullscreen: false,
@@ -1038,7 +1041,7 @@ impl Viewer {
         };
         // the photo it leaves slides out while the new one slides in (AC-ML-5); the new one is
         // current at once, and a step that finds a slide still going (a held key) skips it
-        let now = Instant::now();
+        let now = self.clock.unwrap_or_else(Instant::now);
         let forward = match go {
             Go::Next => true,
             Go::Previous => false,
