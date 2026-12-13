@@ -22,6 +22,7 @@ use lucidra_library::{Catalog, Cmd, Event, Kind, Progress, Refusal, RootState, t
 use lucidra_media::image::{Pool, Rgba, Ticket};
 
 use crate::grid::{Grid, Metrics, Section};
+use crate::zoom::shape::{Grouping, Shape};
 
 /// The textures kept in memory (the rest are on disk: a cached thumbnail decodes in ~1 ms).
 pub const THUMB_BUDGET: usize = 48 << 20;
@@ -68,6 +69,8 @@ pub enum Filter {
 pub enum From {
     Timeline,
     Folder,
+    /// A year card's cover: a click zooms to that year's months, it opens nothing.
+    Cover,
 }
 
 /// A grid the view and the thumbnail requests share.
@@ -97,6 +100,12 @@ pub struct Ordered {
     pub days: Vec<i64>,
     /// The first section of each year, newest first (the year rail).
     pub years: Vec<(i64, u32)>,
+    /// Months and Years levels (`zoom::groups`): per section, the items it stands for (empty: the
+    /// section's length), where it begins in the full day order (empty: its own start), and
+    /// whether the order holds covers only (a grid index is then not a day-order position).
+    pub totals: Vec<u32>,
+    pub starts: Vec<u32>,
+    pub covers: bool,
 }
 
 impl Ordered {
@@ -312,7 +321,7 @@ impl Thumbs {
 
 /// The cached layout of one grid.
 struct Cached {
-    key: (Which, u64, Filter, GridLayout, u32),
+    key: (Which, u64, Filter, Shape, u32),
     grid: Rc<Grid>,
 }
 
@@ -379,6 +388,7 @@ pub struct Library {
     to_app: Option<mpsc::UnboundedSender<Inbox>>,
     channel: u64,
     layouts: RefCell<Vec<Cached>>,
+    groups: RefCell<Vec<((Which, u64, Filter, Grouping), Rc<Ordered>)>>,
     /// What was sent to the library (the unit tests).
     #[cfg(test)]
     sent: RefCell<Vec<Cmd>>,
@@ -426,6 +436,7 @@ impl Default for Library {
             to_app: None,
             channel: 0,
             layouts: RefCell::new(Vec::new()),
+            groups: RefCell::new(Vec::new()),
             #[cfg(test)]
             sent: RefCell::new(Vec::new()),
         }
@@ -607,32 +618,60 @@ impl Library {
         }
     }
 
+    /// The sections of grid `which` cut by `by` (the zoom levels: day, month, year), cached per
+    /// catalog, filter and cut. A folder has none.
+    pub fn ordered(&self, which: Which, by: Grouping) -> Rc<Ordered> {
+        let key = (which, self.generation, self.filter, by);
+        let mut cache = self.groups.borrow_mut();
+        if let Some(c) = cache.iter().find(|c| c.0 == key) {
+            return c.1.clone();
+        }
+        let day = match which {
+            Which::Timeline => Ordered {
+                order: self.order.clone(),
+                sections: self.sections.clone(),
+                days: self.days.clone(),
+                years: self.years.clone(),
+                ..Ordered::default()
+            }
+            .regrouped(by),
+            Which::Videos => self.videos.regrouped(by),
+            Which::Folder(_) => Ordered::default(),
+        };
+        // ponytail: the day cut is a copy of the Timeline's fields (some hundred KB at 100k);
+        // hold the Timeline as one `Ordered` when more of the app reads it that way.
+        let made = Rc::new(day);
+        cache.retain(|c| c.0 .0 != which);
+        cache.push((key, made.clone()));
+        made
+    }
+
     /// The layout of grid `which` at `width` (cached: a relayout only when the catalog, the
-    /// filter, the mode or the width changes).
-    pub fn layout(&self, which: Which, width: f32, mode: GridLayout) -> Rc<Grid> {
+    /// filter, the shape or the width changes). `shape`: the layout setting and the zoom level
+    /// (a bare layout is the Medium level).
+    pub fn layout(&self, which: Which, width: f32, shape: impl Into<Shape>) -> Rc<Grid> {
+        let shape = shape.into();
         let width = width.max(1.0).floor();
-        let key = (which, self.generation, self.filter, mode, width as u32);
+        let key = (which, self.generation, self.filter, shape, width as u32);
         let mut cache = self.layouts.borrow_mut();
         if let Some(c) = cache.iter().find(|c| c.key == key) {
             return c.grid.clone();
         }
-        let items = self.items_of(which);
         let grid = match (&self.catalog, which) {
-            (Some(cat), Which::Timeline) => Grid::build(
-                items.len(),
-                |i| cat.items[items[i] as usize].aspect(),
-                &self.sections,
-                width,
-                Metrics { mode, ..TIMELINE },
-            ),
-            (Some(cat), Which::Videos) => Grid::build(
-                items.len(),
-                |i| cat.items[items[i] as usize].aspect(),
-                &self.videos.sections,
-                width,
-                Metrics { mode, ..TIMELINE },
-            ),
-            (Some(_), Which::Folder(_)) => Grid::build(items.len(), |_| 1.0, &[], width, FOLDER),
+            (Some(cat), Which::Timeline | Which::Videos) => {
+                let ord = self.ordered(which, shape.grouping());
+                Grid::build(
+                    ord.order.len(),
+                    |i| cat.items[ord.order[i] as usize].aspect(),
+                    &ord.sections,
+                    width,
+                    shape.metrics(),
+                )
+            }
+            (Some(_), Which::Folder(_)) => {
+                let items = self.items_of(which);
+                Grid::build(items.len(), |_| 1.0, &[], width, FOLDER)
+            }
             (None, _) => Grid::default(),
         };
         let grid = Rc::new(grid);
@@ -921,6 +960,9 @@ impl Library {
 
     /// What opening `item` means.
     fn open(&self, item: u32, from: From) -> Option<Open> {
+        if from == From::Cover {
+            return None;
+        }
         let cat = self.catalog.as_ref()?;
         let it = cat.items.get(item as usize)?;
         let path = cat.path(item)?;
@@ -943,7 +985,7 @@ impl Library {
             Kind::Image => {
                 let seq: &[u32] = match from {
                     From::Timeline => &self.order,
-                    From::Folder => &cat.dirs[it.dir as usize].items,
+                    From::Folder | From::Cover => &cat.dirs[it.dir as usize].items,
                 };
                 let photos: Vec<u32> = seq
                     .iter()
@@ -976,6 +1018,24 @@ impl Library {
         if !moving {
             self.jump = None;
         }
+        scroll_both(y)
+    }
+
+    /// The year card (its section at the Years level) that shows catalog item `item` as a cover.
+    pub fn year_of(&self, which: Which, item: u32) -> Option<u32> {
+        let ord = self.ordered(which, Grouping::Year);
+        let k = ord.order.iter().position(|&i| i == item)? as u32;
+        Some(ord.sections.partition_point(|s| s.start <= k).saturating_sub(1) as u32)
+    }
+
+    /// Puts grid `which`'s scroll offset at `y` now (a zoom step keeps its anchor in place): the
+    /// view draws from it at once and the scroll area is told. A glide to a date lets go.
+    pub fn scroll_to(&mut self, which: Which, y: f32) -> Task<Msg> {
+        if let Some(v) = self.scroll.get_mut(&which) {
+            v.0 = y;
+        }
+        self.last_scrolled = Some((which, y));
+        self.jump = None;
         scroll_both(y)
     }
 
@@ -1084,7 +1144,8 @@ impl Library {
 
     /// Asks for the thumbnails of what `which` shows (and one screen ahead), cancels what left
     /// it (AC-LIB-6). Called after every update that may change what is on screen.
-    pub fn want(&mut self, which: Option<Which>, mode: GridLayout, fallback_width: f32) {
+    pub fn want(&mut self, which: Option<Which>, shape: impl Into<Shape>, fallback_width: f32) {
+        let shape = shape.into();
         let Some(which) = which else {
             self.cancel_all();
             self.thumbs.pin(HashSet::new());
@@ -1101,10 +1162,13 @@ impl Library {
             .get(&which)
             .copied()
             .unwrap_or((0.0, 900.0, fallback_width));
-        let grid = self.layout(which, w, mode);
+        let grid = self.layout(which, w, shape);
         let screen = grid.items_in(y, y + h);
         let ahead = grid.items_in((y - h).max(0.0), y + 2.0 * h);
-        let items: Vec<u32> = self.items_of(which)[ahead.clone()].to_vec();
+        let items: Vec<u32> = match which {
+            Which::Folder(_) => self.items_of(which)[ahead.clone()].to_vec(),
+            _ => self.ordered(which, shape.grouping()).order[ahead.clone()].to_vec(),
+        };
         let wanted: HashSet<Id> = items.iter().map(|&i| cat.items[i as usize].id).collect();
         // what is on screen and around it stays in memory whatever the budget (it is asked first,
         // so it is the oldest: an unpinned LRU evicted the screen for the prefetch)
@@ -1268,6 +1332,8 @@ impl Library {
                 c.key.0 == which
                     && c.key.1 == self.generation
                     && c.key.2 == self.filter
+                    // (a year card lays out covers: its indexes are not day-order positions)
+                    && c.key.3.grouping() != Grouping::Year
                     && (w <= 0.0 || c.key.4 == w.max(1.0).floor() as u32)
             })
             .map(|c| c.grid.clone())?;
@@ -1284,13 +1350,15 @@ impl Library {
         Some((row.y + row.h / 2.0 - h / 2.0).max(0.0))
     }
 
-    /// A grid's year rail: (year, y) for the first section of each year, newest first.
-    pub fn years(&self, which: Which, grid: &Grid) -> Vec<(i64, f32)> {
-        let years = match which {
-            Which::Videos => &self.videos.years,
-            _ => &self.years,
-        };
-        years
+    /// A grid's year rail: (year, y) for the first section of each year, newest first, at the
+    /// level `shape` (the Years level has none).
+    pub fn years(&self, which: Which, grid: &Grid, shape: impl Into<Shape>) -> Vec<(i64, f32)> {
+        let shape = shape.into();
+        if shape.zoom == lucidra_core::zoom::Zoom::Years || matches!(which, Which::Folder(_)) {
+            return Vec::new();
+        }
+        let ord = self.ordered(which, shape.grouping());
+        ord.years
             .iter()
             .filter_map(|&(year, s)| grid.section_y(s).map(|y| (year, y)))
             .collect()
@@ -1721,6 +1789,57 @@ pub(crate) mod tests {
         l.want(None, GridLayout::Justified, 1200.0);
         assert!(l.pending.is_empty());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// AC-TZ-6: at every zoom level only the thumbnails on screen and one screen around them are
+    /// asked (the cached 320 px ones, nothing else is decoded), and the Years level asks a few
+    /// covers per year, not the library.
+    #[test]
+    fn ac_tz_6_every_level_asks_only_what_is_on_screen_and_the_year_cards_only_covers() {
+        use lucidra_core::settings::GridLayout;
+        use lucidra_core::zoom::Zoom;
+        let mut cat = catalog(6000);
+        for (i, it) in cat.items.iter_mut().enumerate() {
+            it.date = (20_000 - 2 * i as i64) * 86_400 + 3600;
+        }
+        for zoom in Zoom::ALL {
+            let mut l = Library::default();
+            l.show(cat.clone());
+            let dir = std::env::temp_dir().join(format!(
+                "lucidra-app-tz6-{}-{zoom:?}",
+                std::process::id()
+            ));
+            l.cache = Some(dir.clone());
+            let (to, _from) = mpsc::unbounded();
+            l.to_app = Some(to);
+            let shape = Shape {
+                mode: GridLayout::Justified,
+                zoom,
+            };
+            let grid = l.layout(Which::Timeline, 958.0, shape);
+            let (y, h) = (grid.height / 3.0, 700.0);
+            l.scroll.insert(Which::Timeline, (y, h, 958.0));
+            l.want(Some(Which::Timeline), shape, 958.0);
+            let ahead = grid.items_in((y - h).max(0.0), y + 2.0 * h);
+            let ord = l.ordered(Which::Timeline, shape.grouping());
+            let allowed: HashSet<Id> = ord.order[ahead.clone()]
+                .iter()
+                .map(|&i| l.catalog.as_ref().unwrap().items[i as usize].id)
+                .collect();
+            let asked: HashSet<Id> = l.pending.keys().copied().collect();
+            assert!(!asked.is_empty(), "{zoom:?}: nothing asked");
+            assert!(asked.is_subset(&allowed), "{zoom:?}: asked past the screen");
+            assert!(asked.len() < 1500, "{zoom:?}: {} asked", asked.len());
+            if zoom == Zoom::Years {
+                assert!(
+                    ord.order.len() <= crate::zoom::shape::COVERS * ord.sections.len()
+                        && ord.order.len() < 300,
+                    "covers only: {}",
+                    ord.order.len()
+                );
+            }
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     /// Bug (breaker, 6e63eaf): a tiny window's viewport (0 or 1 px high, 0 to 120 wide), then a
