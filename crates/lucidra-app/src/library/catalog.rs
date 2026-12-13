@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The catalog the library shows: layout, sections, offline state and the messages it sends.
+
+use super::*;
+
+impl Library {
+    /// Starts the library: the catalog in `data`, thumbnails in `cache` (both off the UI thread
+    /// from here on). Called once, from `State::start`.
+    pub fn start(&mut self, data: PathBuf, cache: Option<PathBuf>, s: &settings::Library) {
+        let (to, from) = mpsc::unbounded();
+        self.channel = NEXT_CHANNEL.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        *INBOX.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.channel, from));
+        let events = to.clone();
+        self.handle = Some(lucidra_library::Library::start(
+            data,
+            lucidra_library::Options {
+                skip_hidden: s.skip_hidden,
+                // the start's rescan waits for the first catalog to be shown (`event`): it never
+                // competes with the first frame and the catalog load
+                scan_on_start: false,
+                ..lucidra_library::Options::default()
+            },
+            move |e| {
+                let _ = events.unbounded_send(Inbox::Event(e));
+            },
+        ));
+        if let Some(dir) = &cache {
+            trim_later(dir.clone(), s.cache_bytes(), to.clone());
+        }
+        self.cache = cache;
+        self.to_app = Some(to);
+    }
+
+    /// The library's channel, while it runs (no timer: it wakes only when something is sent).
+    pub fn subscription(&self) -> Option<Subscription<Msg>> {
+        (self.channel != 0).then(|| Subscription::run_with(self.channel, inbox).map(Msg::In))
+    }
+
+    /// Thumbnails into `cache` without a library thread (measurements and tests: the requests and
+    /// the pool run as in the app; their results go to a channel nobody reads).
+    pub fn attach_cache(&mut self, cache: PathBuf) {
+        let (to, _from) = mpsc::unbounded();
+        self.cache = Some(cache);
+        self.to_app = Some(to);
+    }
+
+    /// Shows `catalog` (tests and goldens; the app gets it from the library).
+    pub fn show(&mut self, catalog: Catalog) {
+        self.set_catalog(Arc::new(catalog));
+    }
+
+    pub(super) fn set_catalog(&mut self, cat: Arc<Catalog>) {
+        self.generation += 1;
+        self.today = today().max(self.today);
+        // the chosen folder, the open ones and the folder's scroll follow their folders by path:
+        // a new catalog (every second while indexing) numbers folders anew (a folder found
+        // before them shifts them); a folder that is gone is no longer chosen
+        if let Some(old) = self.catalog.clone() {
+            let moved = |d: u32| dir_key(&old, d).and_then(|k| find_dir(&cat, &k));
+            let was = self.folder;
+            self.folder = was.and_then(moved);
+            if let (Some(a), Some(b)) = (was, self.folder)
+                && let Some(at) = self.scroll.remove(&Which::Folder(a))
+            {
+                self.scroll.insert(Which::Folder(b), at);
+            }
+            self.open_dirs = self.open_dirs.iter().filter_map(|&d| moved(d)).collect();
+        }
+        if self.folder.is_none() {
+            self.folder = cat.root_dirs.first().copied();
+        }
+        if self.open_dirs.is_empty() || self.catalog.is_none() {
+            self.open_dirs = cat.root_dirs.iter().copied().collect();
+        }
+        let g = |n: usize| crate::view::library::group(n as u64);
+        self.counts = [
+            g(cat.timeline.len()),
+            g(cat.roots.len()),
+            g(cat.audio as usize),
+            g(cat.videos as usize),
+        ];
+        self.videos = Ordered::of(&cat, |k| k == Kind::Video);
+        self.catalog = Some(cat);
+        self.reorder();
+    }
+
+    /// The Timeline's order and sections for the filter.
+    pub(super) fn reorder(&mut self) {
+        let Some(cat) = &self.catalog else {
+            (self.order, self.sections, self.days, self.years) = Default::default();
+            return;
+        };
+        let filter = self.filter;
+        let o = Ordered::of(cat, |k| match filter {
+            Filter::All => k != Kind::Audio,
+            Filter::Photos => k == Kind::Image,
+            Filter::Videos => k == Kind::Video,
+        });
+        (self.order, self.sections, self.days, self.years) = (o.order, o.sections, o.days, o.years);
+    }
+
+    /// The day sections and days of grid `which` (a folder has none).
+    pub fn sections_of(&self, which: Which) -> (&[Section], &[i64]) {
+        match which {
+            Which::Timeline => (&self.sections, &self.days),
+            Which::Videos => (&self.videos.sections, &self.videos.days),
+            Which::Folder(_) => (&[], &[]),
+        }
+    }
+
+    /// Whether the library has no root (the empty state shows only once the catalog says so, or
+    /// when the library is off: `--no-settings`, no data folder).
+    pub fn empty(&self) -> bool {
+        match &self.catalog {
+            Some(c) => c.roots.is_empty(),
+            None => self.handle.is_none() && !self.expected,
+        }
+    }
+
+    /// The catalog is on its way (started or about to, not loaded yet): the page waits, empty, no
+    /// spinner.
+    pub fn loading(&self) -> bool {
+        self.catalog.is_none() && (self.handle.is_some() || self.expected)
+    }
+
+    /// The library will start (once the window is open).
+    pub fn expect(&mut self) {
+        self.expected = true;
+    }
+
+    /// The window changed size, so every grid's area did too. iced reports a scroll area's
+    /// viewport only while its content overflows it (`scrollable::notify_viewport`): a grid that
+    /// fits the new size never reports again and kept the viewport it last reported — after a
+    /// tiny window, a height of ~0 that put no row in the visible range (a blank grid, its
+    /// thumbnails never asked). Each grid's viewport size becomes `area` (no smaller than the
+    /// real one: then a grid that fits is drawn and asked whole); its offset is kept. A grid that
+    /// overflows reports its exact viewport on the next frame.
+    pub fn resized(&mut self, area: iced::Size) {
+        for v in self.scroll.values_mut() {
+            (v.1, v.2) = (area.height, area.width);
+        }
+    }
+
+    /// Grid `which`'s scroll offset and viewport height as the view draws it, in an area `area`
+    /// high around content `content` high: the offset it last reported, kept inside the content
+    /// (a grid that fits has none), and the area's own height — iced's report is stale once the
+    /// content fits (see [`Library::resized`]); the area (`responsive`'s) is always current.
+    pub fn viewport(&self, which: Which, content: f32, area: f32) -> (f32, f32) {
+        let y = self.scroll.get(&which).map_or(0.0, |v| v.0);
+        let area = area.max(0.0);
+        (y.clamp(0.0, (content - area).max(0.0)), area)
+    }
+
+    /// The items of grid `which`, in order.
+    pub fn items_of(&self, which: Which) -> &[u32] {
+        match which {
+            Which::Timeline => &self.order,
+            Which::Videos => &self.videos.order,
+            Which::Folder(d) => self
+                .catalog
+                .as_ref()
+                .and_then(|c| c.dirs.get(d as usize))
+                .map_or(&[][..], |d| &d.items[..]),
+        }
+    }
+
+    /// The sections of grid `which` cut by `by` (the zoom levels: day, month, year), cached per
+    /// catalog, filter and cut. A folder has none.
+    pub fn ordered(&self, which: Which, by: Grouping) -> Rc<Ordered> {
+        let key = (which, self.generation, self.filter, by);
+        let mut cache = self.groups.borrow_mut();
+        if let Some(c) = cache.iter().find(|c| c.0 == key) {
+            return c.1.clone();
+        }
+        let day = match which {
+            Which::Timeline => Ordered {
+                order: self.order.clone(),
+                sections: self.sections.clone(),
+                days: self.days.clone(),
+                years: self.years.clone(),
+                ..Ordered::default()
+            }
+            .regrouped(by),
+            Which::Videos => self.videos.regrouped(by),
+            Which::Folder(_) => Ordered::default(),
+        };
+        // ponytail: the day cut is a copy of the Timeline's fields (some hundred KB at 100k);
+        // hold the Timeline as one `Ordered` when more of the app reads it that way.
+        let made = Rc::new(day);
+        cache.retain(|c| c.0.0 != which);
+        cache.push((key, made.clone()));
+        made
+    }
+
+    /// The layout of grid `which` at `width` (cached: a relayout only when the catalog, the
+    /// filter, the shape or the width changes). `shape`: the layout setting and the zoom level
+    /// (a bare layout is the Medium level).
+    pub fn layout(&self, which: Which, width: f32, shape: impl Into<Shape>) -> Rc<Grid> {
+        let shape = shape.into();
+        let width = width.max(1.0).floor();
+        let key = (which, self.generation, self.filter, shape, width as u32);
+        let mut cache = self.layouts.borrow_mut();
+        if let Some(c) = cache.iter().find(|c| c.key == key) {
+            return c.grid.clone();
+        }
+        let grid = match (&self.catalog, which) {
+            (Some(cat), Which::Timeline | Which::Videos) => {
+                let ord = self.ordered(which, shape.grouping());
+                Grid::build(
+                    ord.order.len(),
+                    |i| cat.items[ord.order[i] as usize].aspect(),
+                    &ord.sections,
+                    width,
+                    shape.metrics(),
+                )
+            }
+            (Some(_), Which::Folder(_)) => {
+                let items = self.items_of(which);
+                Grid::build(items.len(), |_| 1.0, &[], width, FOLDER)
+            }
+            (None, _) => Grid::default(),
+        };
+        let grid = Rc::new(grid);
+        // (one grid is on screen at a time; the Timeline, a folder and Videos stay cached)
+        cache.retain(|c| c.key.0 != which);
+        cache.push(Cached {
+            key,
+            grid: grid.clone(),
+        });
+        if cache.len() > 4 {
+            cache.remove(0);
+        }
+        grid
+    }
+
+    /// The width of the layout cached for grid `which` (what the view last laid out).
+    pub fn laid_width(&self, which: Which) -> Option<u32> {
+        let cache = self.layouts.borrow();
+        cache.iter().find(|c| c.key.0 == which).map(|c| c.key.4)
+    }
+
+    /// Whether the item's root is offline (its tile is dimmed).
+    pub fn offline(&self, item: u32) -> bool {
+        let Some(cat) = &self.catalog else {
+            return false;
+        };
+        let Some(it) = cat.items.get(item as usize) else {
+            return false;
+        };
+        let root = cat.dirs[it.dir as usize].root as usize;
+        cat.roots
+            .get(root)
+            .is_some_and(|r| self.states.get(&r.id) == Some(&RootState::Offline))
+    }
+
+    /// How many commands were sent (the app's unit tests).
+    #[cfg(test)]
+    pub(crate) fn sent_count(&self) -> usize {
+        self.sent.borrow().len()
+    }
+
+    pub fn send(&self, cmd: Cmd) {
+        #[cfg(test)]
+        self.sent.borrow_mut().push(cmd.clone());
+        if let Some(h) = &self.handle {
+            h.send(cmd);
+        }
+    }
+}
