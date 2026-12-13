@@ -152,9 +152,8 @@ pub fn install_process_guards(limit: u64) {
     }
     #[cfg(target_os = "macos")]
     unsafe {
-        // ponytail: macOS does not enforce RLIMIT_DATA for mmap, so a looping hostile file can
-        // still grow ~2 GB/s until the 5 s timeout kills it; sample the task footprint in the
-        // watchdog and exit over the cap when a macOS machine shows it matters.
+        // RLIMIT_DATA misses mmap'd memory on macOS, so it only catches the brk heap; the watchdog
+        // ([`spawn_watchdog`]) enforces the real cap by sampling the task footprint.
         let rlim = libc::rlimit {
             rlim_cur: limit,
             rlim_max: limit,
@@ -240,6 +239,19 @@ impl Drop for WinJob {
     }
 }
 
+/// This process's physical footprint in bytes (what Activity Monitor shows as "Memory"): dirty and
+/// compressed pages, not address space, so a lazy allocation nobody touches does not count.
+#[cfg(target_os = "macos")]
+fn footprint() -> Option<u64> {
+    // SAFETY: `proc_pid_rusage` fills a `rusage_info_v2` for our own pid and is given exactly one.
+    unsafe {
+        let mut info: libc::rusage_info_v2 = std::mem::zeroed();
+        let ok =
+            libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V2, (&raw mut info).cast());
+        (ok == 0).then_some(info.ri_phys_footprint)
+    }
+}
+
 static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
 pub fn millis_since_start() -> u64 {
@@ -249,15 +261,24 @@ pub fn millis_since_start() -> u64 {
         .as_millis() as u64
 }
 
-/// Exits the helper when its parent has changed (it died; the helper was re-parented) or when a
-/// request has run past `deadline_ms` (`started` is the request start in ms + 1, 0 idle).
+/// Exits the helper when its parent has changed (it died; the helper was re-parented), when a
+/// request has run past `deadline_ms` (`started` is the request start in ms + 1, 0 idle), or, on
+/// macOS only, when its footprint is over `mem_limit`.
 ///
 /// It sleeps (parked, no wake-ups) while no request runs; the caller unparks it at each request
 /// start. An idle helper is covered by stdin closing when the parent dies and by the idle exit.
 pub fn spawn_watchdog(
     started: &'static std::sync::atomic::AtomicU64,
     deadline_ms: u64,
+    mem_limit: u64,
 ) -> Option<std::thread::Thread> {
+    // macOS has no hard cap (see `install_process_guards`): while a request runs the footprint is
+    // sampled every 50 ms and the helper exits over the limit (an idle helper allocates nothing)
+    #[cfg(target_os = "macos")]
+    const TICK: u64 = 50;
+    #[cfg(not(target_os = "macos"))]
+    const TICK: u64 = 200;
+    let _ = mem_limit;
     #[cfg(unix)]
     let parent = unsafe { libc::getppid() };
     millis_since_start();
@@ -269,7 +290,11 @@ pub fn spawn_watchdog(
                     std::thread::park();
                     continue;
                 }
-                std::thread::sleep(std::time::Duration::from_millis(200));
+                std::thread::sleep(std::time::Duration::from_millis(TICK));
+                #[cfg(target_os = "macos")]
+                if footprint().is_some_and(|f| f > mem_limit) {
+                    std::process::exit(2);
+                }
                 #[cfg(unix)]
                 if unsafe { libc::getppid() } != parent {
                     std::process::exit(0);
