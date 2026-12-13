@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The one lookup of a song's cover (docs/specs/song-covers.md, AC-SC-1): Recently played, All
+//! songs, the song stage, the mini player and the queue all ask here, so a cover is found the same
+//! way everywhere (embedded picture, else the folder's: `lucidra_core::folder_art`) and drawn the
+//! same way (the queue's 40 px tile, fading in when it arrives). Pure: no IO.
+use std::time::Instant;
+
+use iced::Element;
+use iced::widget::image::Handle;
+use lucidra_core::settings::Played;
+use lucidra_kit::tokens::{player as p, radius};
+use lucidra_library::ident::Id;
+
+use crate::library::{Library, Thumb};
+use crate::player::{Player, Track};
+
+/// A row's cover: the picture if it is made, and how much of it shows (it fades in as it arrives).
+#[derive(Debug, Clone)]
+pub struct Cover {
+    pub handle: Option<Handle>,
+    pub shown: f32,
+}
+
+impl Cover {
+    /// The 40 px tile: the plain tile with the picture fading in over it while `shown` < 1.
+    pub fn tile<'a, M: 'a>(self) -> Element<'a, M> {
+        let make = |h| lucidra_kit::now_playing::art(h, p::QUEUE_ART, radius::MENU_ITEM);
+        match (self.handle, self.shown < 1.0) {
+            (Some(h), true) => iced::widget::stack![
+                make(None),
+                lucidra_kit::fade::fade(self.shown, lucidra_kit::fade::Shift::NONE, || make(Some(
+                    h
+                )))
+            ]
+            .into(),
+            (art, _) => make(art),
+        }
+    }
+}
+
+/// The queue's, the mini player's and the pill's art for a track: its row-size cover, once decoded.
+pub fn of_track<'a>(pl: &'a Player, t: &Track) -> Option<&'a Handle> {
+    t.art_key().and_then(|k| pl.row_art(k)).map(|a| &a.row)
+}
+
+/// The stage's art for a track: its large cover, once decoded (never another track's).
+pub fn stage_of(pl: &Player, t: &Track) -> Option<Handle> {
+    pl.stage_art
+        .as_ref()
+        .and_then(|(k, h)| (t.art_key() == Some(k.as_str())).then(|| h.clone()))
+}
+
+/// Recently played's cover for a song played before (its saved key), at `now`.
+pub fn of_recent(pl: &Player, r: &Played, now: Instant) -> Cover {
+    let key = r.cover_key.as_deref();
+    Cover {
+        handle: key.and_then(|k| pl.row_art(k)).map(|a| a.row.clone()),
+        shown: key.map_or(1.0, |k| pl.art_alpha(k, now)),
+    }
+}
+
+/// All songs' cover for the library item `id`: the picture the library made for it, fading in if
+/// it has just arrived.
+pub fn of_song(lib: &Library, id: &Id) -> Cover {
+    let handle = match lib.thumbs.peek(id) {
+        Some(Thumb::Picture { handle, .. }) => Some(handle.clone()),
+        _ => None,
+    };
+    Cover {
+        shown: lib.thumb_alpha(id),
+        handle,
+    }
+}

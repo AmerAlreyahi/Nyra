@@ -502,6 +502,41 @@ fn ac_vm_4_music_all_songs() {
     });
 }
 
+/// All songs with covers made for most songs (80 px row textures, as the library's worker makes
+/// them); two songs have none, so the plain tile shows beside the pictures.
+fn songs_with_covers(s: &mut State) {
+    s.library.show(music_catalog());
+    s.library.today = today();
+    let cat = s.library.catalog.clone().unwrap();
+    for (n, song) in cat.songs.iter().enumerate() {
+        let id = cat.items[song.item as usize].id;
+        let thumb = match n {
+            2 | 5 => Thumb::None,
+            _ => Thumb::Picture {
+                handle: mock::handle(Scene::pick(n as u64 % 7), 80, 80, n as u64),
+                w: 80,
+                h: 80,
+                final_: true,
+            },
+        };
+        s.library.thumbs.insert(id, thumb, 80 * 80 * 4);
+    }
+    let _ = s.update(Message::Go(Route::Music));
+}
+
+/// AC-SC-6: All songs with its covers (Daylight and Sapphire, LTR and RTL): the pictures, and the
+/// plain tile where a song has none.
+#[test]
+fn ac_sc_6_music_all_songs_with_covers() {
+    check("music-songs-covers", songs_with_covers);
+}
+
+/// AC-SC-6: the same in the OLED mode (LTR and RTL).
+#[test]
+fn ac_sc_6_music_all_songs_with_covers_oled() {
+    check_oled("music-songs-covers", |s, _| songs_with_covers(s));
+}
+
 /// AC-VM-3: no song and nothing played: the empty state, the Music folder offered.
 #[test]
 fn ac_vm_3_music_empty_with_the_music_folder() {

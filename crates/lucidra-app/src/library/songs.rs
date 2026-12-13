@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! All songs' covers (docs/specs/song-covers.md, AC-SC-1): which rows of the song list are built
+//! and which are on screen (one rule, the view and the thumbnail requests share it), and the
+//! requests for the covers of those rows through the library's thumbnail pool and cache.
+use std::ops::Range;
+
+use super::Library;
+
+/// A list row's pitch: the queue's row and the gap under it.
+pub const PITCH: f32 = lucidra_kit::tokens::player::QUEUE_ROW + lucidra_kit::now_playing::ROW_GAP;
+
+/// The side of a row's cover texture, px: twice the 40 pt art (sharp at 200 %; a 320 px thumbnail
+/// would be 16 times the memory). ponytail: a fixed 2x; take the window's scale when the library
+/// knows it.
+pub const ROW_PX: u32 = 2 * lucidra_media::cover::ROW_PX;
+
+/// The rows of a list of `n` songs shown in an area `h` high, scrolled to `y`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Window {
+    /// The rows built: the screen and a screen above and below it.
+    pub built: Range<usize>,
+    /// The rows on screen (a row partly shown counts).
+    pub seen: Range<usize>,
+}
+
+/// The window of `n` songs in an area `h` high, scrolled to `y`, under `bottom` px of clearance.
+pub fn window(y: f32, h: f32, n: usize, bottom: f32) -> Window {
+    let h = h.max(1.0);
+    let content = n as f32 * PITCH + bottom;
+    let y = y.clamp(0.0, (content - h).max(0.0));
+    let row = |at: f32, up: bool| {
+        let r = at / PITCH;
+        (if up { r.ceil() } else { r.floor() }.max(0.0) as usize).min(n)
+    };
+    Window {
+        built: row(y - h, false)..row(y + 2.0 * h, true),
+        seen: row(y, false)..row(y + h, true),
+    }
+}
+
+impl Library {
+    /// Asks for the covers of the song rows on screen and a screen around them, the rows on screen
+    /// first; cancels the covers of rows that left (AC-SC-1). `fallback_h` stands in for the list's
+    /// height until it has been scrolled once and reported its own.
+    pub fn want_songs(&mut self, bottom: f32, fallback_h: f32) {
+        let (Some(cat), Some(cache)) = (self.catalog.clone(), self.cache.clone()) else {
+            return;
+        };
+        let (y, h) = self.songs_scroll;
+        let w = window(
+            y,
+            if h > 0.0 { h } else { fallback_h },
+            cat.songs.len(),
+            bottom,
+        );
+        let items = cat.songs[w.built.clone()].iter().map(|s| s.item).collect();
+        let urgent = w.seen.start - w.built.start..w.seen.end - w.built.start;
+        self.ask(&cat, cache, items, urgent, Some(ROW_PX));
+    }
+}
+
+#[cfg(test)]
+#[path = "songs_tests.rs"]
+mod tests;

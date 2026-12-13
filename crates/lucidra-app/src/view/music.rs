@@ -19,8 +19,9 @@ use lucidra_kit::tokens::{Role, player as p, radius};
 use lucidra_kit::{dir, focus, text};
 
 use crate::app::{Message, State};
+use crate::covers::Cover;
 use crate::i18n::Strings;
-use crate::library::{self, MusicTab};
+use crate::library::{self, MusicTab, songs};
 use crate::player::Msg;
 use crate::route::Route;
 
@@ -109,14 +110,11 @@ fn song_rows<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'
     let Some(cat) = lib.catalog.as_ref() else {
         return Space::new().into();
     };
-    let pitch = p::QUEUE_ROW + ROW_GAP;
+    let pitch = songs::PITCH;
     let n = cat.songs.len();
     let bottom = state.clearance().max(24.0);
-    let content = n as f32 * pitch + bottom;
-    let h = size.height.max(1.0);
-    let y = lib.songs_scroll.0.clamp(0.0, (content - h).max(0.0));
-    let first = (((y - h) / pitch).floor().max(0.0) as usize).min(n);
-    let last = (((y + 2.0 * h) / pitch).ceil().max(0.0) as usize).min(n);
+    let win = songs::window(lib.songs_scroll.0, size.height, n, bottom);
+    let (first, last) = (win.built.start, win.built.end);
     let mut col = column![Space::new().height(first as f32 * pitch)]
         .spacing(0)
         .width(Fill);
@@ -137,6 +135,7 @@ fn song_rows<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'
         };
         col = col.push(
             container(song_row(
+                crate::covers::of_song(lib, &it.id),
                 title,
                 artist,
                 song.album.as_deref().unwrap_or(""),
@@ -166,8 +165,9 @@ fn song_rows<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'
         .into()
 }
 
-/// One song of All songs: the art placeholder, its title over its artist, its album, its length.
+/// One song of All songs: its cover (the plain tile until it is made), its title over its artist, its album, its length.
 fn song_row<'a>(
+    cover: Cover,
     title: String,
     artist: &'a str,
     album: &'a str,
@@ -200,7 +200,7 @@ fn song_row<'a>(
     .align_x(start)
     .clip(true);
     let content = dir::row([
-        now_playing::art(None, p::QUEUE_ART, radius::MENU_ITEM),
+        cover.tile(),
         words.into(),
         album.into(),
         container(text::sub(Role::META, len))
@@ -256,18 +256,14 @@ fn recent_body<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message
     }
     let today = state.library.today;
     let rows = list.iter().enumerate().map(|(i, r)| {
-        let art = (r.cover_key.as_deref())
-            .and_then(|k| state.player.row_art(k))
-            .map(|a| a.row.clone());
         // (a cover that has just arrived fades in over the plain tile: `THUMB_IN`)
-        let shown = (r.cover_key.as_deref()).map_or(1.0, |k| state.player.art_alpha(k, state.now));
+        let cover = crate::covers::of_recent(&state.player, r, state.now);
         // ponytail: the day only ("Today", "Yesterday", a weekday, a date), in UTC like the
         // Timeline's sections; add the clock time once a local zone offset is read.
         let when = section_words(r.at.div_euclid(86_400), today, 0, s).0;
         row(
             i,
-            art,
-            shown,
+            cover,
             &r.title,
             r.artist.as_deref().unwrap_or(s.unknown_artist),
             when,
@@ -289,24 +285,10 @@ fn recent_body<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message
     .into()
 }
 
-/// A row's cover: at `shown` < 1 it fades in over the plain tile.
-fn cover<'a>(art: Option<iced::widget::image::Handle>, shown: f32) -> Element<'a, Message> {
-    let make = |h| now_playing::art(h, p::QUEUE_ART, radius::MENU_ITEM);
-    match (art, shown < 1.0) {
-        (Some(h), true) => iced::widget::stack![
-            make(None),
-            lucidra_kit::fade::fade(shown, lucidra_kit::fade::Shift::NONE, || make(Some(h)))
-        ]
-        .into(),
-        (art, _) => make(art),
-    }
-}
-
 /// One row (the queue's look: 52 high, 40 px art, title over artist), when it played at the end.
 fn row<'a>(
     i: usize,
-    art: Option<iced::widget::image::Handle>,
-    shown: f32,
+    cover: Cover,
     title: &'a str,
     artist: &'a str,
     when: String,
@@ -329,7 +311,7 @@ fn row<'a>(
     .spacing(2)
     .width(Fill);
     let content = dir::row([
-        cover(art, shown),
+        cover.tile(),
         words.into(),
         text::sub(Role::META, when).into(),
         Space::new().width(0).into(),
