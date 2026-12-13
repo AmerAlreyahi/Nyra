@@ -3,7 +3,7 @@
 use super::pill::Pill;
 
 /// A portrait phone video at Medium (about 94 x 168) and a Months cell (72 x 72) keep the pill;
-/// a Tiny tile (about 56 px high) and a sliver do not.
+/// a tile too short or a sliver does not (the Tiny level is left out by the caller).
 #[test]
 fn ac_tz_2_the_pill_fits_narrow_tiles_by_its_own_width() {
     assert_eq!(Pill::fit(94.5, 168.0, 4), Pill::Full, "portrait at Medium");
@@ -14,7 +14,7 @@ fn ac_tz_2_the_pill_fits_narrow_tiles_by_its_own_width() {
         Pill::Full,
         "1:02:03 on a wide tile"
     );
-    assert_eq!(Pill::fit(90.0, 56.0, 4), Pill::None, "Tiny: too short");
+    assert_eq!(Pill::fit(90.0, 40.0, 4), Pill::None, "too short for it");
     assert_eq!(Pill::fit(40.0, 168.0, 4), Pill::None, "a sliver");
     assert!(Pill::Compact.margin() < Pill::Full.margin());
 }
