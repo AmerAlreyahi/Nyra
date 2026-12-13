@@ -5,7 +5,7 @@
 //! directly — no new widgets, colours, or hardcoded sizes.
 
 use iced::widget::{Space, column, container, mouse_area, opaque};
-use iced::{Element, Fill, Length, Padding};
+use iced::{Element, Fill, Length, Padding, Size};
 use lucidra_core::settings::SLIDESHOW_INTERVALS;
 use lucidra_kit::chrome;
 use lucidra_kit::floating_toolbar::{self as bar, Action};
@@ -17,7 +17,10 @@ use lucidra_kit::tokens::widget_e;
 use super::{MENU_W, Photo, vm};
 use crate::app::{Message, State};
 use crate::i18n::Strings;
-use crate::viewer::{Msg, region, slideshow::Msg as SsMsg};
+use crate::viewer::{
+    Msg, region,
+    slideshow::{Msg as SsMsg, SlideFrame},
+};
 
 fn ss(m: SsMsg) -> Message {
     vm(Msg::Slideshow(m))
@@ -35,40 +38,69 @@ pub fn interval_label(secs: u8, s: &'static Strings) -> &'static str {
 }
 
 /// Crossfading photo stage while the slideshow is running (AC-SS-4: no dip to black).
+///
+/// The current photo is read live from `Viewer::slot()` so progressive levels
+/// (`Thumb → Preview → Screen → Full`) refine in place; only the outgoing photo is frozen.
 pub(super) fn photo_layer<'a>(
     state: &'a State,
     stage_kind: Stage,
     controls_on: bool,
 ) -> Element<'a, Message> {
     let vw = &state.viewer;
-    let current_path = vw.current().cloned();
-    let backdrop = vw.slot().and_then(|s| s.backdrop()).cloned();
     let hide_pointer = !controls_on && !vw.over.any();
     let scale = vw.scale;
     let stage = media::stage_colour(stage_kind);
 
-    vw.slideshow.crossfade.view(state.now, move |frame| {
-        let Some(frame) = frame else {
-            return Photo::empty().into();
-        };
-        let is_current = current_path.as_ref() == Some(&frame.path);
-        Photo {
-            handle: Some(frame.ghost.handle.clone()),
-            image: frame.ghost.image,
-            view: frame.ghost.view,
-            turns: frame.ghost.turns,
-            spin: 0.0,
-            scale,
-            sharp: false,
-            hide_pointer,
-            backdrop: is_current.then(|| backdrop.clone()).flatten(),
-            stage,
-            dx: 0.0,
-            opacity: 1.0,
-            live: true,
-        }
-        .into()
-    })
+    vw.slideshow
+        .crossfade
+        .view(state.now, move |frame| match frame {
+            Some(SlideFrame::Leaving(ghost)) => Photo {
+                handle: Some(ghost.handle.clone()),
+                image: ghost.image,
+                view: ghost.view,
+                turns: ghost.turns,
+                spin: 0.0,
+                scale,
+                sharp: false,
+                hide_pointer: false,
+                backdrop: None,
+                stage,
+                dx: 0.0,
+                opacity: 1.0,
+                live: false,
+            }
+            .into(),
+            Some(SlideFrame::Live(_)) => {
+                let Some(slot) = vw.slot() else {
+                    return Photo::empty().into();
+                };
+                let Some(level) = slot.level.as_ref() else {
+                    return Photo::empty().into();
+                };
+                let image = slot
+                    .header
+                    .map_or(Size::new(level.width as f32, level.height as f32), |h| {
+                        Size::new(h.width as f32, h.height as f32)
+                    });
+                Photo {
+                    handle: Some(level.handle.clone()),
+                    image,
+                    view: vw.shown_view(),
+                    turns: vw.turn().quarters,
+                    spin: 0.0,
+                    scale,
+                    sharp: false,
+                    hide_pointer,
+                    backdrop: slot.backdrop().cloned(),
+                    stage,
+                    dx: 0.0,
+                    opacity: 1.0,
+                    live: true,
+                }
+                .into()
+            }
+            None => Photo::empty().into(),
+        })
 }
 
 /// Floating slideshow control bar: pause/play, previous, next, interval, shuffle, stop (AC-SS-2).

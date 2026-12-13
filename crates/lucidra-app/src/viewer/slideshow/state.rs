@@ -14,10 +14,14 @@ use super::Order;
 use crate::viewer::Ghost;
 
 /// One frame held by [`Crossfade`] during a slideshow transition (AC-SS-4).
+///
+/// The current photo is drawn live from `Viewer::slot()` so progressive levels
+/// (`Thumb → Preview → Screen → Full`) refine in place; only the outgoing photo is kept as a
+/// frozen [`Ghost`] while the incoming photo fades in over it.
 #[derive(Debug, Clone, PartialEq)]
-pub struct SlideFrame {
-    pub path: PathBuf,
-    pub ghost: Ghost,
+pub enum SlideFrame {
+    Live(PathBuf),
+    Leaving(Ghost),
 }
 
 /// Viewer slideshow state.
@@ -128,18 +132,34 @@ impl Slideshow {
         }
     }
 
-    pub(crate) fn show_frame(
+    /// The image handle currently drawn for the active slideshow frame (used in tests).
+    #[cfg(test)]
+    pub(crate) fn shown_handle<'a>(
+        &'a self,
+        viewer: &'a crate::viewer::Viewer,
+    ) -> Option<&'a iced::widget::image::Handle> {
+        match self.crossfade.value() {
+            Some(SlideFrame::Live(_)) => viewer.slot()?.level.as_ref().map(|l| &l.handle),
+            Some(SlideFrame::Leaving(g)) => Some(&g.handle),
+            None => None,
+        }
+    }
+
+    pub(crate) fn show_live(
         &mut self,
-        frame: Option<SlideFrame>,
+        outgoing: Option<Ghost>,
+        incoming: PathBuf,
         transition: SlideshowTransition,
         now: Instant,
     ) {
-        match transition {
-            SlideshowTransition::Fade => {
-                self.crossfade.show(frame, now);
+        let target = Some(SlideFrame::Live(incoming));
+        match (transition, outgoing) {
+            (SlideshowTransition::Fade, Some(prev)) => {
+                self.crossfade = Crossfade::new(Some(SlideFrame::Leaving(prev)), now);
+                self.crossfade.show(target, now);
             }
-            SlideshowTransition::None => {
-                self.crossfade = Crossfade::new(frame, now);
+            _ => {
+                self.crossfade = Crossfade::new(target, now);
             }
         }
     }
