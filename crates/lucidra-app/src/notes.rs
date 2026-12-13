@@ -23,6 +23,19 @@ pub enum Card {
     Resume(f64),
 }
 
+impl Card {
+    /// The card the Player shows now: the error, else the Resume offer.
+    pub fn of(v: &crate::video::Video) -> Option<Card> {
+        match (v.covers(), &v.failure) {
+            (false, _) => None,
+            (true, Some(f)) => Some(Card::Failure(f.clone())),
+            (true, None) => v
+                .resume_shown()
+                .then(|| Card::Resume(v.resume.map_or(0.0, |r| r.at))),
+        }
+    }
+}
+
 /// What the state asks to be shown now.
 #[derive(Debug, Clone, Default)]
 pub struct Asked {
