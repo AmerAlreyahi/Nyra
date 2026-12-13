@@ -128,7 +128,7 @@ impl Widget<Message, T, R> for Photo {
             },
             rotation: Radians(FRAC_PI_2 * (f32::from(self.turns % 4) + self.spin)),
             border_radius: Default::default(),
-            opacity: self.opacity,
+            opacity: self.opacity * lucidra_kit::fade::alpha(),
             snap: true,
         };
         r.draw_image(image, at, b);

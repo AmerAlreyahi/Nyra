@@ -107,6 +107,10 @@ strings! {
     m_copied,
     // UX fixes batch 1 (docs/specs/ux-fixes-1.md)
     k_v_space, k_v_mouse,
+    // Viewer slideshow (docs/specs/slideshow.md)
+    secs_2, secs_3, secs_20, ss_interval, ss_interval_d, kw_ss_interval,
+    ss_shuffle, ss_shuffle_d, kw_ss_shuffle, ss_transition, ss_transition_d, kw_ss_transition,
+    ss_fade, ss_none, k_v_slideshow,
     // right-click menus (docs/specs/context-menus-1.md; the vocabulary of flow 7 §1.2)
     m_open, m_play, m_pause, m_previous, m_next, m_play_next, m_add_to_queue, m_speed, m_audio, m_subtitles, m_actual_size, m_fit, m_full_screen, m_show_folder, m_open_with, m_open_file, m_now_playing, m_info, m_hide_controls, m_remove_queue, m_rescan, m_remove_folder, m_add_folder, m_cut, m_copy, m_copy_image, m_paste, m_select_all, m_remove_title, m_remove_body, m_remove, m_cancel, m_err_no_launcher, m_err_no_app, m_err_open, m_err_folder, m_err_copy, m_dismiss,
 }

@@ -27,6 +27,9 @@ use crate::i18n::{self, Strings};
 use crate::viewer::{Go, Msg, Stage as Level, Wrap, region, zoom};
 use lucidra_kit::anim::Edge;
 
+mod slideshow;
+pub use self::slideshow::interval_label;
+
 /// The title pill's widest name (the design's 420 px room).
 const TITLE_ROOM: f32 = 420.0;
 /// The zoom menu's width and the minimap's.
@@ -61,6 +64,16 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // the photo's area as its stage widget last reported it
     let area = vw.viewport;
     let mut layers: Vec<Element<'a, Message>> = vec![media::stage(stage_kind, Space::new())];
+    if vw.slideshow.active {
+        let controls_on = vw.slideshow.controls;
+        let ss_alpha = Fades::alpha(&state.fades.viewer, controls_on);
+        layers.push(slideshow::photo_layer(state, stage_kind, controls_on));
+        layers.push(match ss_alpha > 0.0 {
+            true => ride(ss_alpha, Edge::Bottom, || slideshow::control_layer(state, s)),
+            false => Space::new().into(),
+        });
+        return glass::scope(focus::scope(stack(layers).width(Fill).height(Fill)));
+    }
     if vw.files.is_empty() {
         layers.push(empty_state::placed(empty_state::empty_state(EmptyState {
             glyph: Icon::ImagePlus,
@@ -344,9 +357,15 @@ fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 Action::new(Icon::Info, s.v_info, "I", Some(vm(Msg::Info)))
                     .on(state.settings.viewer.info),
             ),
-            // ponytail: compare (Icon::Columns2, s.v_compare), slideshow (Icon::Presentation,
-            // s.v_slideshow), trash (Icon::Trash, s.v_trash) and ⋯ (Icon::More, s.w_more) are
-            // hidden until they are built (AC-UXF-7); a group with no button is not drawn.
+            bar::action(Action::new(
+                Icon::Presentation,
+                s.v_slideshow,
+                "F5",
+                live.then(|| vm(Msg::Slideshow(crate::viewer::slideshow::Msg::Start))),
+            )),
+            // ponytail: compare (Icon::Columns2, s.v_compare), trash (Icon::Trash, s.v_trash)
+            // and ⋯ (Icon::More, s.w_more) are hidden until they are built (AC-UXF-7); a group
+            // with no button is not drawn.
         ]),
     ])
 }

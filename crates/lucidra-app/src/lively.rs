@@ -6,7 +6,7 @@
 use std::time::Instant;
 
 use iced::Element;
-use lucidra_core::settings::{GridLayout, Library, ReplayGain};
+use lucidra_core::settings::{GridLayout, Library, ReplayGain, SlideshowTransition};
 use lucidra_kit::anim::Thumb;
 use lucidra_kit::motion::Moving;
 use lucidra_kit::segmented;
@@ -27,10 +27,12 @@ pub enum Pick {
     Filter,
     /// Up next | Info (the expanded player's panel).
     PlayerTab,
+    /// Fade | None (Settings › Viewer › Slideshow transition).
+    SlideshowTransition,
 }
 
 impl Pick {
-    pub const ALL: [Pick; 7] = [
+    pub const ALL: [Pick; 8] = [
         Pick::Layout,
         Pick::MusicTab,
         Pick::ReplayGain,
@@ -38,6 +40,7 @@ impl Pick {
         Pick::CacheSize,
         Pick::Filter,
         Pick::PlayerTab,
+        Pick::SlideshowTransition,
     ];
 
     /// The index of the option the state has chosen.
@@ -70,13 +73,17 @@ impl Pick {
                 crate::current::Tab::UpNext => 0,
                 crate::current::Tab::Info => 1,
             },
+            Pick::SlideshowTransition => match s.settings.viewer.slideshow_transition {
+                SlideshowTransition::Fade => 0,
+                SlideshowTransition::None => 1,
+            },
         }
     }
 }
 
 /// One thumb per [`Pick`].
 #[derive(Debug, Clone, Copy)]
-pub struct Thumbs([Thumb; 7]);
+pub struct Thumbs([Thumb; 8]);
 
 impl Thumbs {
     /// Every thumb at rest on what `s` has chosen.
@@ -86,7 +93,7 @@ impl Thumbs {
 
     /// Every thumb at rest on the first option (a state not yet loaded).
     pub fn at_rest_default(now: Instant) -> Thumbs {
-        Thumbs([Thumb::new(0, now); 7])
+        Thumbs([Thumb::new(0, now); 8])
     }
 
     /// Points every thumb at the state's choice (call after each message).
