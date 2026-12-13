@@ -228,6 +228,44 @@ fn ac_ss_7_shortcuts_and_strings() {
     }
 }
 
+/// Review item 6: toggling shuffle or changing interval from Settings mid-show uses the same
+/// shared setters as the control bar (rebuilds order and restarts timer).
+#[test]
+fn review_ss_6_settings_shuffle_and_interval_use_shared_setters_mid_show() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    let t0 = Instant::now();
+    let files: Vec<PathBuf> = (0..6)
+        .map(|i| PathBuf::from(format!("/Photos/IMG_{i}.jpg")))
+        .collect();
+    s.viewer.clock = Some(t0);
+    s.now = t0;
+    for i in 0..6 {
+        s.viewer
+            .show_decoded(files.clone(), i, header(), m1(), None);
+    }
+    s.viewer.index = 2;
+    let _ = s.update(Message::Viewer(ViewerMsg::Slideshow(SsMsg::Start)));
+    assert!(!s.viewer.slideshow.order.is_shuffled());
+    let gen0 = s.viewer.slideshow.timer_gen;
+
+    // Changing interval from Settings mid-show restarts the timer.
+    let _ = s.update(Message::ViewerSlideshowInterval(10));
+    assert_eq!(s.settings.viewer.slideshow_interval, 10);
+    assert!(
+        s.viewer.slideshow.timer_gen > gen0,
+        "Settings interval change mid-show must restart timer"
+    );
+
+    // Toggling shuffle from Settings mid-show rebuilds the order anchored at current photo.
+    let _ = s.update(Message::ViewerSlideshowShuffle(true));
+    assert!(s.settings.viewer.slideshow_shuffle);
+    assert!(
+        s.viewer.slideshow.order.is_shuffled(),
+        "Settings shuffle toggle mid-show must rebuild order"
+    );
+    assert_eq!(s.viewer.slideshow.order.current(), Some(2));
+}
+
 /// Perf measurement for the session log (run in release with `--ignored --nocapture`).
 #[test]
 #[ignore]

@@ -228,6 +228,11 @@ pub const SLIDESHOW_INTERVALS: [u8; 5] = [2, 3, 5, 10, 20];
 /// Default slideshow interval in seconds (AC-SS-3).
 pub const SLIDESHOW_INTERVAL_DEFAULT: u8 = 5;
 
+/// Whether `secs` is one of the supported slideshow intervals.
+pub fn valid_slideshow_interval(secs: u8) -> bool {
+    SLIDESHOW_INTERVALS.contains(&secs)
+}
+
 /// Slideshow transition between photos (AC-SS-4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -240,7 +245,7 @@ pub enum SlideshowTransition {
 fn lenient_slideshow_interval<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
     let value = toml::Value::deserialize(d)?;
     let n = u8::deserialize(value).unwrap_or(SLIDESHOW_INTERVAL_DEFAULT);
-    Ok(if SLIDESHOW_INTERVALS.contains(&n) {
+    Ok(if valid_slideshow_interval(n) {
         n
     } else {
         SLIDESHOW_INTERVAL_DEFAULT
@@ -274,7 +279,7 @@ pub struct Viewer {
 impl Viewer {
     /// The clamped slideshow interval as a `Duration`.
     pub fn slideshow_duration(&self) -> std::time::Duration {
-        let secs = if SLIDESHOW_INTERVALS.contains(&self.slideshow_interval) {
+        let secs = if valid_slideshow_interval(self.slideshow_interval) {
             self.slideshow_interval
         } else {
             SLIDESHOW_INTERVAL_DEFAULT

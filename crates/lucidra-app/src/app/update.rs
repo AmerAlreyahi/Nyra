@@ -625,14 +625,14 @@ impl State {
                 self.remember();
             }
             Message::ViewerSlideshowInterval(secs) => {
-                if lucidra_core::settings::SLIDESHOW_INTERVALS.contains(&secs) {
-                    self.settings.viewer.slideshow_interval = secs;
-                    self.remember();
-                }
+                return self.viewer_msg(viewer::Msg::Slideshow(
+                    viewer::slideshow::Msg::SetInterval(secs),
+                ));
             }
             Message::ViewerSlideshowShuffle(on) => {
-                self.settings.viewer.slideshow_shuffle = on;
-                self.remember();
+                return self.viewer_msg(viewer::Msg::Slideshow(
+                    viewer::slideshow::Msg::SetShuffle(on),
+                ));
             }
             Message::ViewerSlideshowTransition(t) => {
                 self.settings.viewer.slideshow_transition = t;

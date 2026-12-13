@@ -50,6 +50,10 @@ impl Order {
         self.len == 0
     }
 
+    pub fn is_shuffled(&self) -> bool {
+        self.seq.is_some()
+    }
+
     pub fn current(&self) -> Option<usize> {
         self.at(self.pos)
     }

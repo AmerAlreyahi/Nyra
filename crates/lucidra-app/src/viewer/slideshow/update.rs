@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use iced::Task;
-use lucidra_core::settings::{self, SLIDESHOW_INTERVALS};
+use lucidra_core::settings;
 use lucidra_kit::anim::Crossfade;
 
 use super::{Order, SlideFrame};
@@ -20,6 +20,7 @@ pub enum Msg {
     Next,
     Previous,
     SetInterval(u8),
+    SetShuffle(bool),
     ToggleShuffle,
     IntervalMenu,
     IntervalMenuClose,
@@ -62,31 +63,10 @@ impl Viewer {
             }
             Msg::Next => self.slideshow_step(true, settings),
             Msg::Previous => self.slideshow_step(false, settings),
-            Msg::SetInterval(secs) => {
-                if SLIDESHOW_INTERVALS.contains(&secs) {
-                    settings.slideshow_interval = secs;
-                    fx.save = true;
-                    self.slideshow.interval_menu = false;
-                    if self.slideshow.active && !self.slideshow.paused {
-                        self.slideshow.arm_timer(now);
-                    }
-                }
-                Task::none()
-            }
+            Msg::SetInterval(secs) => self.set_slideshow_interval(secs, settings, fx),
+            Msg::SetShuffle(on) => self.set_slideshow_shuffle(on, settings, fx),
             Msg::ToggleShuffle => {
-                settings.slideshow_shuffle = !settings.slideshow_shuffle;
-                fx.save = true;
-                if self.slideshow.active {
-                    let seed = self.slideshow.next_seed();
-                    self.slideshow.order = Order::new(
-                        self.files.len(),
-                        self.index,
-                        settings.slideshow_shuffle,
-                        seed,
-                    );
-                    return self.want();
-                }
-                Task::none()
+                self.set_slideshow_shuffle(!settings.slideshow_shuffle, settings, fx)
             }
             Msg::IntervalMenu => {
                 if self.slideshow.active {
@@ -111,6 +91,42 @@ impl Viewer {
                 self.slideshow_step(true, settings)
             }
         }
+    }
+
+    /// Shared interval setter used by both the control bar and Settings › Viewer.
+    fn set_slideshow_interval(
+        &mut self,
+        secs: u8,
+        settings: &mut settings::Viewer,
+        fx: &mut Effects,
+    ) -> Task<ViewerMsg> {
+        if settings::valid_slideshow_interval(secs) {
+            let now = self.now();
+            settings.slideshow_interval = secs;
+            fx.save = true;
+            self.slideshow.interval_menu = false;
+            if self.slideshow.active && !self.slideshow.paused {
+                self.slideshow.arm_timer(now);
+            }
+        }
+        Task::none()
+    }
+
+    /// Shared shuffle setter used by both the control bar and Settings › Viewer.
+    fn set_slideshow_shuffle(
+        &mut self,
+        on: bool,
+        settings: &mut settings::Viewer,
+        fx: &mut Effects,
+    ) -> Task<ViewerMsg> {
+        settings.slideshow_shuffle = on;
+        fx.save = true;
+        if self.slideshow.active {
+            let seed = self.slideshow.next_seed();
+            self.slideshow.order = Order::new(self.files.len(), self.index, on, seed);
+            return self.want();
+        }
+        Task::none()
     }
 
     pub(crate) fn slideshow_start(&mut self, settings: &settings::Viewer) -> Task<ViewerMsg> {
