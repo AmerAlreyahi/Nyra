@@ -28,6 +28,15 @@ mod tests;
 pub use client::{full, helper_pid, open, shutdown, thumb, thumb_helper_pid};
 pub use server::serve;
 
+/// The helper's answer for a file that is not a RAW although its name says so (a JPEG named
+/// `.nef`): the caller falls back to the normal in-process decode.
+pub(super) const NOT_RAW: &str = "not a RAW file";
+
+/// True when `e` is the helper's [`NOT_RAW`] answer.
+pub(super) fn is_not_raw(e: &Error) -> bool {
+    matches!(e, Error::Damaged(m) if m == NOT_RAW)
+}
+
 /// Default OS memory cap on the helper process (2 GiB).
 pub(super) const DEFAULT_MEM_LIMIT_MB: u64 = 2048;
 /// Default wall-clock timeout for preview / open / thumbnail requests (5 s).

@@ -108,7 +108,7 @@ fn handle_open(req_id: u64, dec: &mut Decoder<'_>) -> Result<ServerOk, Error> {
 
     let src = decode::read(&path)?;
     if src.format != Format::Raw {
-        return Err(Error::Damaged("not a RAW file".into()));
+        return Err(Error::Damaged(super::NOT_RAW.into()));
     }
     check(req_id)?;
     let header = raw::header(&src)?;
@@ -152,7 +152,7 @@ fn handle_full(req_id: u64, dec: &mut Decoder<'_>) -> Result<ServerOk, Error> {
         .ok_or_else(|| Error::Damaged("missing temp_path".into()))?;
     let src = decode::read(&path)?;
     if src.format != Format::Raw {
-        return Err(Error::Damaged("not a RAW file".into()));
+        return Err(Error::Damaged(super::NOT_RAW.into()));
     }
     check(req_id)?;
     let header = raw::header(&src)?;

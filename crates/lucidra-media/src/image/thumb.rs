@@ -29,7 +29,11 @@ pub fn make(path: &Path, ticket: &Ticket, mut preview: impl FnMut(Rgba)) -> Resu
         super::raw_helper::thumb(path, SIDE, ticket)
     };
     if super::raw_helper::use_helper() && Format::of_path(path) == Some(Format::Raw) {
-        return via_helper();
+        // A JPEG named .nef: the helper says so and the normal decode below takes it.
+        match via_helper() {
+            Err(e) if super::raw_helper::is_not_raw(&e) => {}
+            r => return r,
+        }
     }
     let src = decode::read(path)?;
     if src.format == Format::Raw && super::raw_helper::use_helper() {
