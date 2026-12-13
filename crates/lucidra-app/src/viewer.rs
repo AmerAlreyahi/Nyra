@@ -328,6 +328,9 @@ pub struct Viewer {
     /// The step in flight between two photos (AC-ML-5) and the photo it leaves.
     pub slide: Slide,
     pub ghost: Option<Ghost>,
+    /// A quarter turn in flight (`GLIDE`, AC-ML-5): how many quarter turns the photo is still
+    /// short of the turn it was given (-1 at a clockwise press, gliding to 0).
+    pub spin: lucidra_kit::anim::Glide<1>,
     pub zen: bool,
     pub fullscreen: bool,
     window: Option<window::Id>,
@@ -363,6 +366,7 @@ impl Default for Viewer {
             note: None,
             slide: Slide::idle(Instant::now()),
             ghost: None,
+            spin: lucidra_kit::anim::Glide::new([0.0], Instant::now()),
             zen: false,
             fullscreen: false,
             window: None,
@@ -428,6 +432,16 @@ impl Viewer {
     /// A zoom glide runs (the frame clock is wanted, only then).
     pub fn gliding(&self) -> bool {
         self.glide.is_some()
+    }
+
+    /// How many quarter turns the drawn photo is still short of its turn at `now` (0 at rest).
+    pub fn spin_at(&self, now: Instant) -> f32 {
+        self.spin.get(0, now)
+    }
+
+    /// A quarter turn is gliding (the frame clock is wanted, only then).
+    pub fn spinning(&self, now: Instant) -> bool {
+        lucidra_kit::motion::Moving::moving(&self.spin, now)
     }
 
     /// A step between two photos is sliding (the frame clock is wanted, only then).
@@ -597,6 +611,7 @@ impl Viewer {
     /// Back to the library: every job cancelled, every image let go (idle RAM, AC-VIEW-7).
     pub fn close(&mut self) -> Task<Msg> {
         self.snap();
+        self.spin = lucidra_kit::anim::Glide::new([0.0], Instant::now());
         self.shown = false;
         self.menu = false;
         self.over.clear();
@@ -820,12 +835,38 @@ impl Viewer {
             }
             Msg::Rotate(cw) => {
                 if let Some(path) = self.current().cloned() {
+                    // the photo turns from where it is drawn (size and place glide with the
+                    // turn; instant with reduced motion and on the CPU renderer)
+                    let now = Instant::now();
+                    let carried = self.spin_at(now);
+                    let from = self
+                        .turned()
+                        .map(|im| self.shown_view().pose(im, self.viewport, self.scale));
                     let t = self.turns.entry(path).or_default();
                     t.quarters = (t.quarters + if cw { 1 } else { 3 }) % 4;
                     self.view.set(self.mode_kept(settings.lock_zoom));
                     self.snap();
+                    if let (Some(from), Some(image)) = (from, self.turned()) {
+                        let to = self.view.pose(image, self.viewport, self.scale);
+                        self.glide = zoom::Glide::new(from, to, now);
+                        self.drawn = self.glide.map(|g| zoom::View::posed(g.at(now)));
+                    }
+                    // (the turn itself; none with reduced motion or on the CPU renderer)
+                    self.spin = lucidra_kit::anim::Glide::new([0.0], now);
+                    if !lucidra_kit::motion::reduced() && !lucidra_kit::fade::cpu() {
+                        // (a turn while one glides carries on from where it is drawn)
+                        let by = carried - if cw { 1.0 } else { -1.0 };
+                        self.spin = lucidra_kit::anim::Glide::with(
+                            [by],
+                            lucidra_kit::motion::Move::spring(lucidra_kit::motion::GLIDE),
+                            now,
+                        );
+                        self.spin.set([0.0], now);
+                    }
                 }
             }
+            // ponytail: the flip swaps when the mirrored texture arrives (a decode, no tween);
+            // keep the old level as a leaving copy and crossfade (`Ghost`) when it feels abrupt.
             Msg::Flip => {
                 if let Some(path) = self.current().cloned() {
                     let t = self.turns.entry(path.clone()).or_default();
@@ -1004,6 +1045,8 @@ impl Viewer {
             false => self.ghost_now(),
         };
         self.slide = Slide::idle(now);
+        // (a step shows the next photo as it was left: no turn in flight)
+        self.spin = lucidra_kit::anim::Glide::new([0.0], now);
         if self.ghost.is_some() {
             self.slide.start(forward, now);
             self.prune_slide(now);
@@ -1827,6 +1870,43 @@ mod tests {
         let later = Instant::now() + Duration::from_secs(2);
         v.prune_slide(later);
         assert!(v.ghost.is_none() && !v.sliding(later));
+    }
+
+    /// AC-ML-5 GLIDE: a quarter turn glides (the photo turns by the shortest way, its size and
+    /// place glide with it), the frame clock is wanted only meanwhile, a step to another photo
+    /// carries no turn, and with reduced motion the turn is instant.
+    #[test]
+    fn ac_ml_5_a_quarter_turn_glides_and_the_clock_stops() {
+        let _one = serial();
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let mut v = decoded_all(5, 1);
+        v.viewport = Size::new(800.0, 600.0);
+        let t0 = Instant::now();
+        assert!(!v.spinning(t0) && v.spin_at(t0) == 0.0);
+        let _ = send(&mut v, Msg::Rotate(true), false);
+        assert_eq!(v.turn().quarters, 1, "the turn is given at once");
+        assert!(v.spinning(Instant::now()) && v.gliding(), "it glides");
+        let mid = v.spin_at(Instant::now() + Duration::from_millis(80));
+        assert!(mid < 0.0 && mid > -1.0, "a clockwise turn is short of it: {mid}");
+        let drawn = v.spin_at(Instant::now());
+        let _ = send(&mut v, Msg::Rotate(false), false);
+        let back = v.spin_at(Instant::now());
+        assert!(
+            (back - (drawn + 1.0)).abs() < 0.05,
+            "turning back starts from where it is drawn: {drawn} {back}"
+        );
+        let later = Instant::now() + Duration::from_secs(3);
+        assert!(!v.spinning(later) && v.spin_at(later).abs() < 0.01, "at rest");
+        // a step shows the next photo with no turn
+        let _ = send(&mut v, Msg::Rotate(true), false);
+        let _ = send(&mut v, Msg::Go(Go::Next), false);
+        assert!(v.spin_at(Instant::now() + Duration::from_millis(40)) == 0.0);
+        // reduced motion: instant
+        lucidra_kit::motion::set_reduced(true);
+        let _ = send(&mut v, Msg::Rotate(true), false);
+        lucidra_kit::motion::set_reduced(false);
+        assert!(!v.spinning(Instant::now()) && !v.gliding(), "instant");
     }
 
     /// AC-ML-8: with reduced motion a step keeps nothing and moves nothing.

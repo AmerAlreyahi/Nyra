@@ -2710,6 +2710,7 @@ impl State {
         self.fades.moving()
             || self.viewer.gliding()
             || self.viewer.sliding(self.now)
+            || self.viewer.spinning(self.now)
             || lucidra_kit::motion::Moving::moving(&self.current.dock, self.now)
             || lucidra_kit::motion::Moving::moving(&self.notes, self.now)
             || self.library.fading()
