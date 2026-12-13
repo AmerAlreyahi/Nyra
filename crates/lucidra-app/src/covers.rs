@@ -3,6 +3,11 @@
 //! songs, the song stage, the mini player and the queue all ask here, so a cover is found the same
 //! way everywhere (embedded picture, else the folder's: `lucidra_core::folder_art`) and drawn the
 //! same way (the queue's 40 px tile, fading in when it arrives). Pure: no IO.
+//!
+//! ponytail: one *lookup*, two *caches*. The queue, pill, stage and Recently played read the
+//! player's decoded art (one cover per album folder, stage size too); All songs reads the
+//! library's row textures (one per song). Fold them into one cache when the player's queue is
+//! library-backed (songs known by catalog id); until then a cover can be decoded once by each.
 use std::time::Instant;
 
 use iced::Element;
