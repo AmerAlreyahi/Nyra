@@ -1,0 +1,463 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The query language against a real catalog (AC-SR-2, AC-SR-3, AC-SR-4, AC-SR-7).
+use std::path::{Path, PathBuf};
+
+use rusqlite::Connection;
+
+use super::parse;
+use super::run::ids;
+use crate::db::{self, Facts, Row, Writer};
+use crate::kind::Kind;
+
+struct Fix {
+    dir: PathBuf,
+    w: Writer,
+    root: i64,
+}
+
+impl Fix {
+    fn new(name: &str) -> Fix {
+        let dir = std::env::temp_dir().join(format!("lucidra-sr-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (mut w, _) = db::open(&dir, db::BUSY).unwrap();
+        let root = w.add_root(Path::new("/pics")).unwrap().unwrap().id;
+        Fix { dir, w, root }
+    }
+
+    fn reader(&self) -> Connection {
+        db::open_reader(&self.dir).unwrap()
+    }
+}
+
+impl Drop for Fix {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// An asset with every field the language reads.
+struct A {
+    id: u8,
+    rel: &'static str,
+    kind: Kind,
+    ext: &'static str,
+    size: u64,
+    wh: (u32, u32),
+    taken: Option<i64>,
+    dur: Option<u64>,
+    camera: Option<&'static str>,
+    title: Option<&'static str>,
+    artist: Option<&'static str>,
+    album: Option<&'static str>,
+}
+
+fn a(id: u8, rel: &'static str) -> A {
+    A {
+        id,
+        rel,
+        kind: Kind::Image,
+        ext: "jpg",
+        size: 1000,
+        wh: (4000, 3000),
+        taken: Some(1_700_000_000),
+        dur: None,
+        camera: None,
+        title: None,
+        artist: None,
+        album: None,
+    }
+}
+
+fn row(root: i64, x: &A) -> Row {
+    Row::Put {
+        root,
+        rel: x.rel.into(),
+        mtime: 1_000_000,
+        facts: Box::new(Facts {
+            id: [x.id; 32],
+            kind: x.kind,
+            ext: x.ext.into(),
+            size: x.size,
+            width: Some(x.wh.0),
+            height: Some(x.wh.1),
+            orientation: None,
+            duration_ms: x.dur,
+            taken_at: x.taken,
+            modified_at: 1_000_000,
+            camera: x.camera.map(String::from),
+            title: x.title.map(String::from),
+            artist: x.artist.map(String::from),
+            album: x.album.map(String::from),
+            track_no: None,
+            disc_no: None,
+            year: None,
+            audio_codec: None,
+        }),
+    }
+}
+
+fn put(f: &mut Fix, list: &[A]) {
+    let rows: Vec<Row> = list.iter().map(|x| row(f.root, x)).collect();
+    f.w.apply(&rows).unwrap();
+}
+
+/// The ids (first byte) matching `q`, newest first.
+fn found(f: &Fix, q: &str) -> Vec<u8> {
+    ids(&f.reader(), &parse(q), None)
+        .unwrap()
+        .iter()
+        .map(|i| i[0])
+        .collect()
+}
+
+fn sorted(mut v: Vec<u8>) -> Vec<u8> {
+    v.sort_unstable();
+    v
+}
+
+/// 100 days: 2023-11-14 (1_700_000_000) and others.
+fn library(name: &str) -> Fix {
+    let mut f = Fix::new(name);
+    let day = 86_400;
+    put(
+        &mut f,
+        &[
+            A {
+                camera: Some("Pixel 8 Pro"),
+                ..a(1, "2026/Wadi Rum/dunes.jpg")
+            },
+            A {
+                taken: Some(1_700_000_000 - 400 * day),
+                wh: (3000, 4000),
+                ..a(2, "2026/Wadi Rum/camp.jpg")
+            },
+            A {
+                ext: "png",
+                taken: Some(1_700_000_000 - 800 * day),
+                wh: (3440, 1440),
+                ..a(3, "2025/Amman/city.png")
+            },
+            A {
+                ext: "png",
+                wh: (1000, 1000),
+                ..a(4, "2025/Amman/logo.png")
+            },
+            A {
+                kind: Kind::Video,
+                ext: "mp4",
+                size: 600_000_000,
+                wh: (3840, 2160),
+                dur: Some(125_000),
+                ..a(5, "2026/Wadi Rum/clip.mp4")
+            },
+            A {
+                kind: Kind::Audio,
+                ext: "flac",
+                size: 30_000_000,
+                wh: (0, 0),
+                dur: Some(200_000),
+                title: Some("Nassam Alayna"),
+                artist: Some("Fairuz"),
+                album: Some("Wadi"),
+                ..a(6, "music/Fairuz/nassam.flac")
+            },
+            A {
+                ext: "cr2",
+                wh: (6000, 4000),
+                ..a(7, "2026/raw/IMG_0001.CR2")
+            },
+            A {
+                ext: "gif",
+                wh: (400, 400),
+                ..a(8, "2026/fun/loop.gif")
+            },
+            A {
+                title: Some("Café du Monde"),
+                ..a(9, "2026/Paris/photo.jpg")
+            },
+            A {
+                wh: (7680, 2000),
+                ..a(10, "2026/wide/superwide.jpg")
+            },
+            A {
+                title: Some("مرحبا بالعالم"),
+                ..a(11, "2026/عمان/صورة.jpg")
+            },
+        ],
+    );
+    f
+}
+
+#[test]
+fn ac_sr_2_words_match_name_folder_title_artist_album_camera_by_prefix() {
+    let f = library("free");
+    assert_eq!(found(&f, "dunes"), [1]);
+    assert_eq!(found(&f, "dun"), [1]);
+    assert_eq!(sorted(found(&f, "wadi")), [1, 2, 5, 6]); // folder, folder, folder, album
+    assert_eq!(found(&f, "fairuz"), [6]);
+    assert_eq!(found(&f, "nassam"), [6]);
+    assert_eq!(found(&f, "pixel"), [1]);
+    assert_eq!(found(&f, "pixel pro"), [1]);
+    // several words AND together
+    assert_eq!(sorted(found(&f, "wadi rum")), [1, 2, 5]);
+    assert_eq!(found(&f, "wadi fairuz"), [6]);
+    assert_eq!(found(&f, "wadi nothingthere"), Vec::<u8>::new());
+    // the file name split at its punctuation
+    assert_eq!(found(&f, "IMG_0001"), [7]);
+    assert_eq!(found(&f, "img 0001 cr2"), [7]);
+}
+
+#[test]
+fn ac_sr_2_case_and_accents_are_ignored_and_arabic_is_matched_as_typed() {
+    let f = library("accents");
+    assert_eq!(found(&f, "CAFE"), [9]);
+    assert_eq!(found(&f, "café"), [9]);
+    assert_eq!(found(&f, "DUNES"), [1]);
+    assert_eq!(found(&f, "مرحبا"), [11]);
+    assert_eq!(found(&f, "عمان"), [11]);
+    assert_eq!(found(&f, "صورة"), [11]);
+    assert_eq!(found(&f, "مرحبا بالعالم"), [11]);
+    assert_eq!(found(&f, "\u{200F}مرحبا\u{200F}"), [11]);
+}
+
+#[test]
+fn ac_sr_2_results_come_newest_first() {
+    let f = library("order");
+    // 1 (now-ish), 4, 8, 9.. all taken at 1_700_000_000; 2 is 400 days older, 3 is 800 older
+    let all = found(&f, "type:image");
+    let pos = |x| all.iter().position(|v| *v == x).unwrap();
+    assert!(pos(1) < pos(2) && pos(2) < pos(3));
+}
+
+#[test]
+fn ac_sr_3_type_ext_orient_ratio() {
+    let f = library("tokens-a");
+    assert_eq!(found(&f, "type:video"), [5]);
+    assert_eq!(found(&f, "type:audio"), [6]);
+    assert_eq!(found(&f, "type:raw"), [7]);
+    assert_eq!(found(&f, "type:gif"), [8]);
+    assert_eq!(sorted(found(&f, "type:video,audio")), [5, 6]);
+    assert_eq!(sorted(found(&f, "ext:png")), [3, 4]);
+    assert_eq!(sorted(found(&f, "ext:PNG,gif")), [3, 4, 8]);
+    assert_eq!(found(&f, "orient:portrait"), [2]);
+    assert_eq!(sorted(found(&f, "orient:square")), [4, 8]);
+    assert!(found(&f, "orient:landscape").contains(&1));
+    assert_eq!(sorted(found(&f, "is:ultrawide")), [3, 10]);
+    assert_eq!(found(&f, "is:superwide"), [10]);
+    assert_eq!(sorted(found(&f, "ratio:>2.2")), [3, 10]);
+    assert_eq!(sorted(found(&f, "ratio:<1")), [2]);
+    assert_eq!(sorted(found(&f, "ratio:1")), [4, 8]);
+    assert_eq!(sorted(found(&f, "ratio:4:3")), [1, 9, 11]);
+}
+
+#[test]
+fn ac_sr_3_res_w_h_size_duration() {
+    let f = library("tokens-b");
+    assert_eq!(sorted(found(&f, "res:>=4k")), [1, 2, 5, 7, 9, 10, 11]);
+    assert_eq!(found(&f, "res:8k"), [10]);
+    assert_eq!(sorted(found(&f, "res:4k")), [1, 2, 5, 7, 9, 11]);
+    assert_eq!(found(&f, "res:1080p"), [3]);
+    assert_eq!(sorted(found(&f, "w:>=3440")), [1, 3, 5, 7, 9, 10, 11]);
+    assert_eq!(found(&f, "w:3440"), [3]);
+    assert_eq!(sorted(found(&f, "h:>=4000")), [2, 7]);
+    assert_eq!(found(&f, "size:>500mb"), [5]);
+    assert_eq!(found(&f, "size:>20mb size:<100mb"), [6]);
+    assert_eq!(sorted(found(&f, "duration:>2m")), [5, 6]);
+    assert_eq!(found(&f, "duration:<150s duration:>2m"), [5]);
+}
+
+#[test]
+fn ac_sr_3_dates_cameras_folders_artists() {
+    let f = library("tokens-c");
+    // 1_700_000_000 is 2023-11-14; asset 2 is 2022-10-10, asset 3 is 2021-09-05
+    assert_eq!(found(&f, "year:2022"), [2]);
+    assert_eq!(found(&f, "year:2021"), [3]);
+    assert_eq!(found(&f, "year:2023").len(), 9);
+    assert_eq!(found(&f, "date:2023-11").len(), 9);
+    assert_eq!(found(&f, "date:2023-10"), Vec::<u8>::new());
+    assert_eq!(found(&f, "date:2023-11-14").len(), 9);
+    assert_eq!(found(&f, "date:2023-11-15"), Vec::<u8>::new());
+    assert_eq!(sorted(found(&f, "date:2020..2022")), [2, 3]);
+    assert_eq!(found(&f, "date:2022-10..2022-10"), [2]);
+    assert_eq!(found(&f, "camera:\"pixel 8\""), [1]);
+    assert_eq!(found(&f, "camera:pixel"), [1]);
+    assert_eq!(found(&f, "artist:fairuz"), [6]);
+    assert_eq!(found(&f, "album:wadi"), [6]);
+    assert_eq!(found(&f, "lens:x"), Vec::<u8>::new());
+    assert_eq!(sorted(found(&f, "in:\"/pics/2025\"")), [3, 4]);
+    assert_eq!(sorted(found(&f, "in:\"/pics/2026/Wadi Rum\"")), [1, 2, 5]);
+    assert_eq!(found(&f, "in:\"/pics/2026/Wad\""), Vec::<u8>::new());
+    assert_eq!(found(&f, "in:\"/elsewhere\""), Vec::<u8>::new());
+    assert_eq!(found(&f, "in:\"/pics\"").len(), 11);
+}
+
+#[test]
+fn ac_sr_3_negation_or_and_unknown_tokens() {
+    let f = library("logic");
+    assert_eq!(sorted(found(&f, "wadi -rum")), [6]);
+    assert_eq!(sorted(found(&f, "wadi -type:video -type:audio")), [1, 2]);
+    assert_eq!(sorted(found(&f, "type:video OR type:audio")), [5, 6]);
+    assert_eq!(sorted(found(&f, "dunes OR fairuz")), [1, 6]);
+    assert_eq!(sorted(found(&f, "wadi type:video OR fairuz")), [5, 6]);
+    // a negated token keeps the rows that lack the column
+    assert_eq!(found(&f, "-camera:pixel").len(), 10);
+    // unknown tokens are text: nothing has `tag:wall` in its words, no error
+    assert_eq!(found(&f, "tag:wall"), Vec::<u8>::new());
+    assert_eq!(found(&f, "dunes tag:wall"), Vec::<u8>::new());
+    assert_eq!(found(&f, "year:abc"), Vec::<u8>::new());
+}
+
+#[test]
+fn ac_sr_4_hostile_queries_are_safe_and_the_catalog_is_untouched() {
+    let f = library("hostile");
+    let before = found(&f, "type:image").len();
+    let long = "wadi ".repeat(2000);
+    let evil: Vec<String> = [
+        "'; DROP TABLE assets; --",
+        "\" OR 1=1 --",
+        "\"",
+        "\"\"\"",
+        "%",
+        "_",
+        "%%%___",
+        ";",
+        "--",
+        "-- -- --",
+        "a\0b",
+        "\0",
+        "NEAR(",
+        "wadi AND OR NOT",
+        "*",
+        "wadi*",
+        "^wadi",
+        "col:wadi",
+        "filename:wadi",
+        "{filename path}: wadi",
+        "(((",
+        ")",
+        "😀🎉",
+        "²",
+        "\u{200F}\u{202E}",
+        "وادي رم 😀 ‏",
+        "camera:\"",
+        "in:\"",
+        "in:'; --",
+        "camera:%",
+        "camera:_",
+        "ext:'",
+        "date:..",
+        "year:9999999999999999999999",
+        "w:1e999",
+        "size:99999999999999999999gb",
+    ]
+    .map(String::from)
+    .into_iter()
+    .chain([
+        long,
+        "x".repeat(10_240),
+        "-".repeat(10_240),
+        "\"".repeat(10_240),
+    ])
+    .collect();
+    for q in &evil {
+        let r = ids(&f.reader(), &parse(q), None);
+        assert!(r.is_ok(), "{:?}: {r:?}", &q[..q.len().min(40)]);
+    }
+    // nothing was dropped or changed: the same count, the table still there
+    assert_eq!(found(&f, "type:image").len(), before);
+    let n: i64 = f
+        .reader()
+        .query_row("SELECT count(*) FROM assets", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 11);
+}
+
+#[test]
+fn ac_sr_4_a_quote_or_percent_in_a_value_matches_literally() {
+    let mut f = Fix::new("literal");
+    put(
+        &mut f,
+        &[
+            A {
+                camera: Some("100% Cam_X"),
+                ..a(1, "a.jpg")
+            },
+            A {
+                camera: Some("100x CamyX"),
+                ..a(2, "b.jpg")
+            },
+        ],
+    );
+    assert_eq!(found(&f, "camera:\"100%\""), [1]);
+    assert_eq!(found(&f, "camera:cam_x"), [1]);
+}
+
+#[test]
+fn ac_sr_7_the_index_follows_inserts_moves_rescans_and_deletions() {
+    let mut f = Fix::new("sync");
+    put(&mut f, &[a(1, "old/name.jpg"), a(2, "keep/other.jpg")]);
+    f.w.sweep(f.root).unwrap();
+    assert_eq!(found(&f, "name"), [1]);
+    // a rescan that finds the same file under a new name and folder: found there, not by the old
+    f.w.apply(&[
+        row(f.root, &a(1, "new/shiny.jpg")),
+        Row::Seen {
+            root: f.root,
+            rel: "keep/other.jpg".into(),
+        },
+    ])
+    .unwrap();
+    f.w.sweep(f.root).unwrap();
+    assert_eq!(found(&f, "shiny"), [1]);
+    assert_eq!(found(&f, "name"), Vec::<u8>::new());
+    // a rescan that no longer finds it: the asset and its index row go with its last path
+    f.w.apply(&[Row::Seen {
+        root: f.root,
+        rel: "keep/other.jpg".into(),
+    }])
+    .unwrap();
+    f.w.sweep(f.root).unwrap();
+    assert_eq!(found(&f, "shiny"), Vec::<u8>::new());
+    assert_eq!(found(&f, "other"), [2]);
+    let rows = |f: &Fix| -> i64 {
+        f.reader()
+            .query_row("SELECT count(*) FROM search_fts", [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(rows(&f), 1);
+    // removing the library folder empties both
+    f.w.remove_root(f.root).unwrap();
+    assert_eq!(rows(&f), 0);
+    assert_eq!(found(&f, "other"), Vec::<u8>::new());
+}
+
+#[test]
+fn ac_sr_5_a_catalog_made_before_the_index_gets_it_from_the_migration() {
+    let dir = std::env::temp_dir().join(format!("lucidra-sr-old-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    {
+        let (mut w, _) = db::open(&dir, db::BUSY).unwrap();
+        let root = w.add_root(Path::new("/pics")).unwrap().unwrap().id;
+        w.apply(&[row(
+            root,
+            &A {
+                title: Some("Sunset"),
+                ..a(1, "trip/beach.jpg")
+            },
+        )])
+        .unwrap();
+        // as a catalog from before migration 4: no index, version 3
+        let c = w.conn();
+        c.execute_batch(
+            "DROP TRIGGER search_fts_delete; DROP TABLE search_fts; \
+             DELETE FROM meta WHERE key = 'fts_built'; PRAGMA user_version = 3;",
+        )
+        .unwrap();
+    }
+    let (w, _) = db::open(&dir, db::BUSY).unwrap();
+    drop(w);
+    let r = db::open_reader(&dir).unwrap();
+    let got = |q: &str| ids(&r, &parse(q), None).unwrap().len();
+    assert_eq!((got("beach"), got("trip"), got("sunset")), (1, 1, 1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
