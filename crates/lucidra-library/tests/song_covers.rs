@@ -71,7 +71,15 @@ fn song_with_picture(path: &Path, bytes: Vec<u8>, mime: MimeType) {
 }
 
 fn make(cache: &Path, id: u8, song: &Path) -> Made {
-    thumbs::load_or_make(cache, &[id; 32], song, Kind::Audio, &Ticket::new(), |_| {})
+    thumbs::load_or_make(
+        cache,
+        &[id; 32],
+        song,
+        Kind::Audio,
+        &Ticket::new(),
+        |_| {},
+        &lucidra_library::frames::none,
+    )
 }
 
 fn colour(m: &Made) -> Option<[u8; 3]> {
@@ -163,7 +171,15 @@ fn ac_sc_4_many_songs_of_a_folder_cost_one_directory_read() {
         let mut id = [0u8; 32];
         id[..4].copy_from_slice(&i.to_le_bytes());
         id[31] = 77;
-        let m = thumbs::load_or_make(&cache, &id, song, Kind::Audio, &Ticket::new(), |_| {});
+        let m = thumbs::load_or_make(
+            &cache,
+            &id,
+            song,
+            Kind::Audio,
+            &Ticket::new(),
+            |_| {},
+            &lucidra_library::frames::none,
+        );
         assert!(matches!(m, Made::Picture(_)));
     }
     assert_eq!(folder_art::shared().reads() - before, 1);

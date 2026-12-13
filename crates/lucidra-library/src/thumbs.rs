@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime};
 
 use lucidra_media::image::{Error, Rgba, Ticket, thumb};
 
+use crate::frames::{self, Source};
 use crate::ident::{self, Id};
 use crate::kind::Kind;
 
@@ -25,13 +26,54 @@ pub fn file(cache: &Path, id: &Id) -> PathBuf {
     folder(cache).join(&hex[..2]).join(hex)
 }
 
+/// A folder for the frame files a film's source writes while it works (`frames::Source`): under
+/// the thumbnail folder, so the trim removes what a kill left behind (`sweep_scratch`).
+pub fn scratch(cache: &Path) -> PathBuf {
+    folder(cache).join("tmp")
+}
+
+/// A frame file younger than this may belong to a running grab (whose timeout is 5 s): the trim
+/// leaves it alone.
+pub const SCRATCH_STALE: Duration = Duration::from_secs(60);
+
+/// Removes the frame files (and emptied per-process folders) in [`scratch`] that no running grab
+/// can still need: older than [`SCRATCH_STALE`].
+pub fn sweep_scratch(cache: &Path) {
+    fn walk(dir: &Path, now: SystemTime) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let Ok(m) = fs::symlink_metadata(e.path()) else {
+                continue;
+            };
+            let old = m
+                .modified()
+                .ok()
+                .and_then(|t| now.duration_since(t).ok())
+                .is_some_and(|age| age >= SCRATCH_STALE);
+            if m.is_dir() {
+                walk(&e.path(), now);
+                // (a folder a live process still uses is made again by its next grab)
+                if old {
+                    let _ = fs::remove_dir(e.path());
+                }
+            } else if old {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
+    walk(&scratch(cache), SystemTime::now());
+}
+
 /// What a thumbnail request gives.
 #[derive(Debug)]
 pub enum Made {
     /// A picture (from the cache or just made).
     Picture(Rgba),
-    /// Nothing to show: a video (placeholder tile), audio without a cover, or a file that does
-    /// not decode (its tile shows the kind's glyph). Final: not asked again.
+    /// Nothing to show: a video the frame source gave nothing for (placeholder tile), audio
+    /// without a cover, or a file that does not decode (its tile shows the kind's glyph). Final:
+    /// not asked again this session.
     None,
     /// The request was cancelled before its picture was made (its tile scrolled away), or an I/O
     /// failure stopped it (an unreadable disk, no RAW helper): nothing is known about the file,
@@ -44,7 +86,8 @@ pub enum Made {
 pub const TOUCH_EVERY: Duration = Duration::from_secs(3600);
 
 /// `id`'s thumbnail: from the cache when it is there (and touched), else made from `path` and
-/// written. `preview` gets the embedded EXIF preview first while a photo is decoded.
+/// written. `preview` gets the embedded EXIF preview first while a photo is decoded; `film_frames`
+/// gives a film's frames (AC-VT-1; `frames::none` where there is no grabber).
 pub fn load_or_make(
     cache: &Path,
     id: &Id,
@@ -52,6 +95,7 @@ pub fn load_or_make(
     kind: Kind,
     ticket: &Ticket,
     preview: impl FnMut(Rgba),
+    film_frames: Source,
 ) -> Made {
     let at = file(cache, id);
     if let Ok(bytes) = fs::read(&at)
@@ -81,9 +125,12 @@ pub fn load_or_make(
         Kind::Audio => crate::probe::audio_cover(path)
             .and_then(|b| thumb::from_bytes(b).ok())
             .or_else(|| crate::probe::folder_cover(path).and_then(|b| thumb::from_bytes(b).ok())),
-        // ponytail: videos get a placeholder tile (film glyph + duration); grab a frame at 10 %
-        // through the runtime-loaded mpv (lucidra-player, from the app) in the seek-thumbs PR.
-        Kind::Video => None,
+        Kind::Video => match frames::best(film_frames, path, &scratch(cache)) {
+            frames::Found::Frame(f) => Some(f),
+            frames::Found::None => None,
+            // (its grabber is stuck just now: not final, asked again when the tile comes back)
+            frames::Found::Later => return Made::Cancelled,
+        },
     };
     match made {
         None if ticket.cancelled() => Made::Cancelled,
@@ -138,7 +185,7 @@ fn files(cache: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
     let Ok(fans) = fs::read_dir(folder(cache)) else {
         return out;
     };
-    for fan in fans.flatten() {
+    for fan in fans.flatten().filter(|f| f.file_name() != "tmp") {
         let Ok(entries) = fs::read_dir(fan.path()) else {
             continue;
         };
@@ -165,6 +212,7 @@ pub fn usage(cache: &Path) -> u64 {
 /// Deletes the least recently used thumbnails (and stray temp files) until the cache holds at
 /// most 90 % of `cap` bytes; returns what it holds after. Blocking (a directory walk).
 pub fn trim(cache: &Path, cap: u64) -> u64 {
+    sweep_scratch(cache);
     let mut all = files(cache);
     let mut used: u64 = all.iter().map(|f| f.1).sum();
     for (p, n, _) in all
@@ -217,9 +265,15 @@ mod tests {
         fs::write(&photo, solid_jpeg(800, 600, [200, 100, 50])).unwrap();
         let id = [7u8; 32];
         let cache = d.join("cache");
-        let Made::Picture(a) =
-            load_or_make(&cache, &id, &photo, Kind::Image, &Ticket::new(), |_| {})
-        else {
+        let Made::Picture(a) = load_or_make(
+            &cache,
+            &id,
+            &photo,
+            Kind::Image,
+            &Ticket::new(),
+            |_| {},
+            &frames::none,
+        ) else {
             panic!("no thumbnail")
         };
         assert_eq!((a.width, a.height), (320, 240));
@@ -227,20 +281,44 @@ mod tests {
         // the source gone: the cache still answers
         fs::remove_file(&photo).unwrap();
         assert!(matches!(
-            load_or_make(&cache, &id, &photo, Kind::Image, &Ticket::new(), |_| {}),
+            load_or_make(
+                &cache,
+                &id,
+                &photo,
+                Kind::Image,
+                &Ticket::new(),
+                |_| {},
+                &frames::none
+            ),
             Made::Picture(_)
         ));
         // a damaged cache file is a miss, never a crash
         fs::write(file(&cache, &id), b"garbage").unwrap();
         assert!(matches!(
-            load_or_make(&cache, &id, &photo, Kind::Image, &Ticket::new(), |_| {}),
+            load_or_make(
+                &cache,
+                &id,
+                &photo,
+                Kind::Image,
+                &Ticket::new(),
+                |_| {},
+                &frames::none
+            ),
             Made::None
         ));
         assert!(clear(&cache) > 0);
         assert_eq!(usage(&cache), 0);
         // videos: a placeholder
         assert!(matches!(
-            load_or_make(&cache, &id, &photo, Kind::Video, &Ticket::new(), |_| {}),
+            load_or_make(
+                &cache,
+                &id,
+                &photo,
+                Kind::Video,
+                &Ticket::new(),
+                |_| {},
+                &frames::none
+            ),
             Made::None
         ));
         let _ = fs::remove_dir_all(&d);
@@ -260,6 +338,7 @@ mod tests {
             Kind::Image,
             &t,
             |_| {},
+            &frames::none,
         );
         assert!(matches!(got, Made::Cancelled), "{got:?}");
         assert!(!file(&d.join("cache"), &[3u8; 32]).exists());
@@ -280,6 +359,7 @@ mod tests {
             Kind::Image,
             &Ticket::new(),
             |_| {},
+            &frames::none,
         );
         assert!(matches!(got, Made::Cancelled), "{got:?}");
         let _ = fs::remove_dir_all(&d);
@@ -292,7 +372,15 @@ mod tests {
         fs::write(&photo, solid_jpeg(64, 48, [9, 9, 9])).unwrap();
         let cache = d.join("cache");
         let id = [5u8; 32];
-        load_or_make(&cache, &id, &photo, Kind::Image, &Ticket::new(), |_| {});
+        load_or_make(
+            &cache,
+            &id,
+            &photo,
+            Kind::Image,
+            &Ticket::new(),
+            |_| {},
+            &frames::none,
+        );
         let at = file(&cache, &id);
         let set = |age: u64| {
             let f = fs::OpenOptions::new().write(true).open(&at).unwrap();
@@ -303,7 +391,15 @@ mod tests {
         // used a minute ago: a hit leaves the file alone
         set(60);
         let before = mtime();
-        load_or_make(&cache, &id, &photo, Kind::Image, &Ticket::new(), |_| {});
+        load_or_make(
+            &cache,
+            &id,
+            &photo,
+            Kind::Image,
+            &Ticket::new(),
+            |_| {},
+            &frames::none,
+        );
         assert_eq!(
             mtime(),
             before,
@@ -312,7 +408,15 @@ mod tests {
         // used two days ago: moved to now (the trim keeps it)
         set(2 * 86_400);
         let before = mtime();
-        load_or_make(&cache, &id, &photo, Kind::Image, &Ticket::new(), |_| {});
+        load_or_make(
+            &cache,
+            &id,
+            &photo,
+            Kind::Image,
+            &Ticket::new(),
+            |_| {},
+            &frames::none,
+        );
         assert!(mtime() > before);
         let _ = fs::remove_dir_all(&d);
     }
