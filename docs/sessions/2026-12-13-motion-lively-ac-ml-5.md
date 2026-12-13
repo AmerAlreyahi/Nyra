@@ -59,6 +59,8 @@ Viewer next image (one `update` + one `view` per step, `viewer_perf`, 3 runs), m
 |---|---|---|
 | p50 | 0.012 ms | 0.013 ms |
 | p95 | 0.014 to 0.019 ms | 0.016 to 0.020 ms |
+After the review fixes (3 runs): p50 0.012 to 0.013 ms, p95 0.015 to 0.016 ms; 10k queue: rest 0.29 ms, gliding 0.31 ms (one removal;
+a held Delete keeps up to 8 changes, 100 held removals in debug stayed under 16 ms per frame).
 Budget 16 ms. The new image is current at once; the slide only moves a transform and an opacity. During the 260 ms two
 textures are drawn instead of one. Not measured: frame rate on a real GPU.
 
