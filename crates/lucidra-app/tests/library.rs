@@ -341,6 +341,45 @@ fn ac_vt_6_timeline_with_film_frames() {
     check("timeline-films", with_film_frames);
 }
 
+/// AC-VT-6 (owner 2026-12-13, "the Videos page has no thumbnail"): the Videos page with the
+/// films' frames, drawn like the Timeline's (Daylight and Sapphire, LTR and RTL; OLED below).
+#[test]
+fn ac_vt_6_videos_page_with_film_frames() {
+    check("videos-frames", |s| {
+        with_film_frames(s);
+        let _ = s.update(Message::Go(Route::Videos));
+    });
+}
+
+/// AC-VT-6: the same in OLED (pure black), LTR and RTL.
+#[test]
+fn ac_vt_6_videos_page_with_film_frames_oled() {
+    check_oled("videos-frames", |s, _| {
+        with_film_frames(s);
+        let _ = s.update(Message::Go(Route::Videos));
+    });
+}
+
+/// AC-VT-6: a folder holding films, with their frames (Daylight and Sapphire, LTR and RTL).
+#[test]
+fn ac_vt_6_folder_with_film_frames() {
+    check("folders-frames", |s| {
+        with_film_frames(s);
+        let _ = s.update(Message::Go(Route::Folders));
+        let cat = s.library.catalog.clone().unwrap();
+        let d = cat
+            .dirs
+            .iter()
+            .position(|d| {
+                d.items
+                    .iter()
+                    .any(|&i| cat.items[i as usize].kind == Kind::Video)
+            })
+            .unwrap() as u32;
+        let _ = s.update(Message::Library(Msg::Select(d)));
+    });
+}
+
 /// AC-VT-6: the same in OLED (pure black), LTR and RTL.
 #[test]
 fn ac_vt_6_timeline_with_film_frames_oled() {
@@ -421,6 +460,53 @@ fn ac_vm_1_videos() {
         with_library(s);
         let _ = s.update(Message::Go(Route::Videos));
     });
+}
+
+/// The films of the catalog that sit in folder `d` (all films when `None`).
+fn films(s: &State, d: Option<u32>) -> Vec<lucidra_library::ident::Id> {
+    let cat = s.library.catalog.clone().unwrap();
+    let in_dir: Option<HashSet<u32>> =
+        d.map(|d| cat.dirs[d as usize].items.iter().copied().collect());
+    (0..cat.items.len() as u32)
+        .filter(|i| cat.items[*i as usize].kind == Kind::Video)
+        .filter(|i| in_dir.as_ref().is_none_or(|set| set.contains(i)))
+        .map(|i| cat.items[i as usize].id)
+        .collect()
+}
+
+/// AC-VT-2, AC-VT-6 (owner 2026-12-13, "the Videos page has no thumbnail"): every page that draws
+/// films asks for their frames through the same path as the Timeline: the Timeline, the Videos
+/// page and a folder holding films each have their visible films `pending`.
+#[test]
+fn ac_vt_2_the_videos_page_and_folders_ask_for_film_frames_like_the_timeline() {
+    let cache = std::env::temp_dir().join(format!("lucidra-vt-asks-{}", std::process::id()));
+    let mut s = State::new(Settings::default());
+    s.window_size = SIZE;
+    s.library.show(mock_catalog(true));
+    s.library.today = today();
+    s.library.attach_cache(cache.clone());
+    let cat = s.library.catalog.clone().unwrap();
+    let all = films(&s, None);
+    assert!(!all.is_empty(), "the mock library has films");
+    // the Videos page
+    let _ = s.update(Message::Go(Route::Videos));
+    let asked = all.iter().filter(|id| s.library.asked(id)).count();
+    assert!(asked > 0, "the Videos page asked for no film frame");
+    // a folder with films
+    let d = (0..cat.dirs.len() as u32)
+        .find(|d| !films(&s, Some(*d)).is_empty())
+        .expect("a folder holds a film");
+    let _ = s.update(Message::Go(Route::Folders));
+    let _ = s.update(Message::Library(Msg::Select(d)));
+    let of_d = films(&s, Some(d));
+    assert!(
+        of_d.iter().any(|id| s.library.asked(id)),
+        "the Folders grid asked for no film frame"
+    );
+    // the Timeline (the control)
+    let _ = s.update(Message::Go(Route::Timeline));
+    assert!(all.iter().any(|id| s.library.asked(id)), "the Timeline");
+    let _ = std::fs::remove_dir_all(cache);
 }
 
 /// AC-VM-2: no video in the library: the empty state, the Videos folder offered.
