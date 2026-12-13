@@ -100,5 +100,9 @@ fn ac_ml_5_the_floating_player_and_the_folding_stage_keep_the_widget_tree() {
     let folding = tree(&s);
     std::thread::sleep(Duration::from_millis(900));
     let _ = s.update(Message::Tick(Instant::now()));
-    assert_eq!(tree(&s), folding, "the folded stage's copy going changes the tree");
+    assert_eq!(
+        tree(&s),
+        folding,
+        "the folded stage's copy going changes the tree"
+    );
 }

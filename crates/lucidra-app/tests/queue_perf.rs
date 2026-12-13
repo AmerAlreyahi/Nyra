@@ -43,7 +43,9 @@ fn ac_ml_7_a_frame_of_a_ten_thousand_song_queue() {
     fn nodes(t: &iced::advanced::widget::Tree) -> usize {
         1 + t.children.iter().map(nodes).sum::<usize>()
     }
-    let n = nodes(&iced::advanced::widget::Tree::new(&lucidra_app::view::view(&s)));
+    let n = nodes(&iced::advanced::widget::Tree::new(lucidra_app::view::view(
+        &s,
+    )));
     eprintln!("{n} widgets in the frame");
     let mut best = |s: &State| (0..30).map(|_| frame(s)).fold(f64::MAX, f64::min);
     let rest = best(&s);

@@ -137,7 +137,9 @@ pub fn gone(state: &State, item: Item, s: &'static Strings) -> crate::current::G
                     .and_then(|k| pl.row_art(k))
                     .map(|a| a.row.clone()),
                 t.map_or(String::new(), |t| t.title.clone()),
-                t.and_then(|t| t.artist()).unwrap_or(s.unknown_artist).to_string(),
+                t.and_then(|t| t.artist())
+                    .unwrap_or(s.unknown_artist)
+                    .to_string(),
                 pl.playing(),
                 (pl.has_previous(), true),
                 match pl.duration {

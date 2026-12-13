@@ -538,7 +538,11 @@ pub fn queue_moving<'a, M: Clone + 'a>(
         );
         // (a row glides from where it was: drawn that far from its place)
         let off = change.steps(i) * step * left;
-        super::fade::drawn(1.0, super::fade::Shift::by(iced::Vector::new(0.0, off)), row)
+        super::fade::drawn(
+            1.0,
+            super::fade::Shift::by(iced::Vector::new(0.0, off)),
+            row,
+        )
     }));
     let after = q.total.saturating_sub(q.start + shown);
     if after > 0 {
@@ -815,7 +819,11 @@ mod tests {
         assert_eq!(steps, [0.0, 2.0, -1.0, -1.0, 0.0], "moved up");
         let gone = Change::Removed { at: 2 };
         let steps: Vec<f32> = (0..5).map(|j| gone.steps(j)).collect();
-        assert_eq!(steps, [0.0, 0.0, 1.0, 1.0, 1.0], "the rows after it slide up");
+        assert_eq!(
+            steps,
+            [0.0, 0.0, 1.0, 1.0, 1.0],
+            "the rows after it slide up"
+        );
         assert_eq!(Change::None.steps(2), 0.0);
     }
 }

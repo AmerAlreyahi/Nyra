@@ -1813,7 +1813,10 @@ pub(crate) mod tests {
         assert_eq!((*at, gone.title.as_str()), (1, "2"), "{:?}", gone.title);
         let later = now + std::time::Duration::from_secs(3);
         pl.list.prune(later);
-        assert!(!pl.list.moving(later) && pl.list.leaving.is_none(), "clock off");
+        assert!(
+            !pl.list.moving(later) && pl.list.leaving.is_none(),
+            "clock off"
+        );
         assert_eq!(pl.list.change, Change::None);
         lucidra_kit::motion::set_reduced(true);
         go(&mut pl, &mut p, Msg::Key(Key::MoveDown));
