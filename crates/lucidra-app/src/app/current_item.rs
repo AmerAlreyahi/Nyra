@@ -300,6 +300,7 @@ impl State {
     /// menu or dialog over it, keyboard focus on a chrome control.
     pub(super) fn viewer_held(&self) -> bool {
         self.settings.viewer.info
+            || self.viewer.edits.renaming.is_some()
             || self.ctx.is_some()
             || self.modal != Modal::None
             || lucidra_kit::focus::holding()
@@ -339,6 +340,13 @@ impl State {
         if fx.save {
             self.remember();
         }
-        task.map(Message::Viewer)
+        // the library follows the files that left, came back or were renamed
+        let follow: Vec<_> = fx.changed.iter().map(|c| self.library.changed(c)).collect();
+        Task::batch(
+            follow
+                .into_iter()
+                .map(|t| t.map(Message::Library))
+                .chain([task.map(Message::Viewer)]),
+        )
     }
 }

@@ -107,6 +107,10 @@ pub enum Action {
     HideControls,
     RemoveFromQueue,
     RemoveFolder,
+    /// The Viewer's photo: rename in place (F2).
+    Rename,
+    /// The Viewer's photo: to the OS trash, with Undo (Del).
+    MoveToTrash,
 }
 
 /// An action's one label, key, icon and group.
@@ -190,6 +194,8 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::HideControls => v(s.m_hide_controls, Some("H"), Icon::EyeOff, PlaybackView),
         Action::RemoveFromQueue => v(s.m_remove_queue, Some("Del"), Icon::Close, Destructive),
         Action::RemoveFolder => v(s.m_remove_folder, None, Icon::FolderMinus, Destructive),
+        Action::Rename => v(s.v_rename, Some("F2"), Icon::Pencil, Organise),
+        Action::MoveToTrash => v(s.v_trash, Some("Del"), Icon::Trash, Destructive),
     }
 }
 
@@ -259,6 +265,8 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
                 Row::on(ShowInFolder),
                 Row::on(OpenWith),
                 Row::check(Info, state.settings.viewer.info),
+                Row::on(Rename),
+                Row::on(MoveToTrash),
             ]
         }
         Place::ViewerError => {
@@ -268,7 +276,7 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
                 .is_some_and(|s| matches!(s.error, Some(lucidra_media::image::Error::Missing)));
             match missing {
                 true => vec![],
-                false => vec![Row::on(ShowInFolder)],
+                false => vec![Row::on(ShowInFolder), Row::on(Rename), Row::on(MoveToTrash)],
             }
         }
         Place::Tile { item, .. } => {
@@ -288,9 +296,10 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             rows.push(Row::when(Copy, !offline));
             rows.push(Row::when(ShowInFolder, !offline));
             rows.push(Row::when(OpenWith, !offline));
-            // ponytail: Move to Trash (no OS trash with a safe Undo everywhere; owner 2026-12-12:
-            // hidden until Lucidra's own trash), Info, tags, rating and rename are hidden until
-            // TRASH, INFO-LIB, TAG, RATE and RENAME land (owner 2026-12-07: hidden, not dimmed).
+            // ponytail: a tile's Move to Trash and Rename (the Viewer's are built, TR; the grid's
+            // need the selection and the grid's own Undo, owner 2026-12-12), Info, tags and rating
+            // are hidden until SEL, INFO-LIB, TAG and RATE land (owner 2026-12-07: hidden, not
+            // dimmed).
             rows
         }
         Place::Folder { dir, .. } => {

@@ -38,3 +38,19 @@ exactly (AGENTS "Design fidelity"). The toolbar slot for Trash exists (hidden un
 
 Lucidra's own 30-day trash page and purge, multi-select trash from the grid, batch rename patterns,
 trash/rename of videos and songs from the Player (next slice, same functions).
+
+## Review fixes (2026-12-14)
+
+- **macOS Undo is manual.** The `trash` crate cannot list or restore there and does not return the
+  trashed item's URL, so the app never guesses a file in `~/.Trash`: Undo says "Open the Trash to put
+  it back". macOS trashes through `NSFileManager.trashItemAtURL` (no Automation permission, no Finder
+  sound). Test by hand on a Mac: Del a photo, check it is in the Trash, drag it back. CI sets
+  `LUCIDRA_REQUIRE_TRASH=1` on Linux and Windows only. Upgrade: call NSFileManager through
+  objc2-foundation and keep the resulting URL with the Undo entry.
+- **Rename never replaces:** `renameat2(RENAME_NOREPLACE)` (Linux), `renamex_np(RENAME_EXCL)` (macOS),
+  `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING` (Windows); a case-only change goes through a temp
+  name. "Same file" means the same directory entry (device + inode / volume + file index), never the
+  same link target. The Windows and macOS code was compiled for Windows (`cargo check`) but run only on
+  Linux; macOS is not compiled here.
+- **Filesystems with neither the no-replace flag nor hard links** (some FUSE and MTP mounts): the rename fails with a clear message (`Failure::Failed`), never lossy; nothing is moved.
+- **Windows restore race (ponytail):** the crate restores through a shell move that may replace a file another program creates after our "is the place free" check; see the note in `trash.rs`.

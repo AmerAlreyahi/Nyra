@@ -159,6 +159,9 @@ impl Ordered {
 pub enum Msg {
     /// From the library's threads (events, thumbnails, the cache's size).
     In(Inbox),
+    /// The catalog with a trashed file gone or a renamed one under its new name (`files.rs`), made
+    /// from the catalog of this generation: dropped when a newer one came meanwhile.
+    Patched(u64, Option<Arc<Catalog>>),
     /// A frame of the thumbnails' fade clock (only while one fades in).
     Frame(Instant),
     /// The Timeline / folder grid scrolled or was laid out: offset, viewport height and width.
@@ -472,6 +475,7 @@ impl Jump {
 mod ask;
 mod catalog;
 mod dirs;
+mod files;
 mod scrolling;
 mod tasks;
 mod thumb_cache;

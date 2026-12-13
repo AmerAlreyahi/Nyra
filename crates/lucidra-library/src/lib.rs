@@ -8,6 +8,7 @@
 //! a channel when there is no work.
 pub mod catalog;
 pub mod db;
+pub mod edit;
 pub mod frames;
 pub mod ident;
 pub mod index;

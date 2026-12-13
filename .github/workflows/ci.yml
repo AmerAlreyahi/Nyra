@@ -59,6 +59,12 @@ jobs:
           # glass golden compare (docs/specs/glass-styles.md) run here instead of skipping, and a
           # missing adapter fails them (owner, 2026-12-12). Linux only: `golden::enabled` is Linux-only.
           echo "LUCIDRA_REQUIRE_GPU=1" >> "$GITHUB_ENV"
+      # The OS-trash tests (docs/specs/trash-rename.md): a missing trash fails them on Linux and
+      # Windows instead of skipping. macOS is a manual test (the crate cannot list or restore there).
+      - name: Require an OS trash (Linux, Windows)
+        if: runner.os != 'macOS'
+        shell: bash
+        run: echo "LUCIDRA_REQUIRE_TRASH=1" >> "$GITHUB_ENV"
       # libmpv is loaded at run time (ADR 0010): the build never needs it, the engine tests do.
       # nasm: libjpeg-turbo's SIMD (ADR 0011 §8; cmake is on every runner).
       - name: libmpv and nasm (macOS, Homebrew)

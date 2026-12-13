@@ -10,12 +10,15 @@ use std::sync::OnceLock;
 
 use iced::{Size, Vector};
 use lucidra_app::app::State;
+use lucidra_app::viewer::files::{Entry, Renaming};
 use lucidra_app::viewer::zoom::{Mode, View};
 use lucidra_core::settings::{Settings, ThemeMode};
 use lucidra_kit::testing::mock::{Scene, rgba};
 use lucidra_kit::testing::{self, Direction, ThemeId};
 use lucidra_media::image::orient::Orientation;
 use lucidra_media::image::{Error, Format, Header, Meta};
+use lucidra_platform::fileop::Failure;
+use lucidra_platform::names::Refusal;
 
 const SIZE: Size = Size::new(1280.0, 800.0);
 
@@ -233,6 +236,87 @@ fn ac_view_11_toolbar() {
     check("toolbar", &ALL, m1_shown);
 }
 
+/// viewer/trash-undo: Del moved the photo to the trash, the next one (IMG_2042.HEIC, 3 of 127)
+/// shows, and "Moved to trash · Undo" sits over the toolbar (AC-TR-2; design
+/// `design/screens/viewer-trash-undo`).
+fn trash_undo_shown(s: &mut State, _: Direction) {
+    static PX: OnceLock<Vec<u8>> = OnceLock::new();
+    let (w, h) = (1920, 1280);
+    let px = PX.get_or_init(|| rgba(Scene::Sunset, w, h, 1)).clone();
+    let (files, index) = folder_of(127, 2, "IMG_2042.HEIC");
+    s.viewer.show_decoded(
+        files,
+        index,
+        header(6000, 4000, Format::Jpeg),
+        (w, h, px),
+        None,
+    );
+    let gone = PathBuf::from("/photos/IMG_2041.HEIC");
+    s.viewer.edits.undo.push(
+        Entry::Trashed { path: gone, at: 1 },
+        std::time::Instant::now(),
+    );
+}
+
+#[test]
+fn ac_tr_5_trash_undo() {
+    check("trash-undo", &ALL, trash_undo_shown);
+}
+
+#[test]
+fn ac_tr_5_trash_undo_oled() {
+    check_oled("trash-undo", trash_undo_shown);
+}
+
+/// Three trashes in a row: the toast counts them (Arabic: the count after the colon).
+#[test]
+fn ac_tr_2_trash_undo_counts() {
+    check("trash-undo-3", &ALL[1..2], |s, dir| {
+        trash_undo_shown(s, dir);
+        for i in 0..2 {
+            let path = PathBuf::from(format!("/photos/gone-{i}.jpg"));
+            s.viewer
+                .edits
+                .undo
+                .push(Entry::Trashed { path, at: 1 }, std::time::Instant::now());
+        }
+    });
+}
+
+/// F2: the title pill's name is a field (AC-TR-3).
+fn rename_shown(s: &mut State, dir: Direction) {
+    trash_undo_shown(s, dir);
+    s.viewer.edits = Default::default();
+    s.viewer.edits.renaming = Some(Renaming {
+        text: match dir {
+            Direction::Ltr => "IMG_2042.HEIC".into(),
+            Direction::Rtl => "غروب الشمس 📷.heic".into(),
+        },
+        refused: None,
+    });
+}
+
+#[test]
+fn ac_tr_5_rename_field() {
+    check("rename", &ALL, rename_shown);
+}
+
+#[test]
+fn ac_tr_5_rename_field_oled() {
+    check_oled("rename", rename_shown);
+}
+
+/// A name the OS refuses: the reason sits under the field, the file is untouched (AC-TR-3).
+#[test]
+fn ac_tr_3_rename_refused() {
+    check("rename-refused", &ALL[..2], |s, dir| {
+        rename_shown(s, dir);
+        let r = s.viewer.edits.renaming.as_mut().unwrap();
+        r.text = "a/b.jpg".into();
+        r.refused = Some(Failure::Name(Refusal::Forbidden('/')));
+    });
+}
+
 /// viewer/zen: the same photo, no chrome (AC-VIEW-7).
 #[test]
 fn ac_view_7_zen() {
@@ -396,7 +480,7 @@ fn ac_ctx_1_viewer_photo_menu() {
     });
 }
 
-/// AC-CTX-1: the photo's rows and their states; the error card's menu is Show in folder alone
+/// AC-CTX-1: the photo's rows and their states; the error card's menu is Rename, Show in folder and Move to trash
 /// (none for a missing file); Actual size dims at exactly 100 %.
 #[test]
 fn ac_ctx_1_viewer_rows() {
@@ -417,15 +501,19 @@ fn ac_ctx_1_viewer_rows() {
             (Fit, false, false),
             (FullScreen, true, false),
             (HideControls, true, false),
+            (Rename, true, false),
             (CopyImage, true, false),
             (ShowInFolder, true, false),
             (OpenWith, true, false),
             (Info, true, false),
+            (MoveToTrash, true, false),
         ]
     );
     assert_eq!(
         m.breaks(),
-        [false, false, false, false, true, true, false, true]
+        [
+            false, false, false, false, true, true, true, false, true, true
+        ]
     );
     let v = ctx::vocab(CopyImage, lucidra_app::i18n::s());
     assert_eq!((v.label, v.group), ("Copy image", ctx::Group::Copy));
@@ -440,10 +528,10 @@ fn ac_ctx_1_viewer_rows() {
         "at 100 %: Actual size dims"
     );
     // Info checks when the panel is open
-    let _ = s.update(Message::Ctx(ctx::Msg::Pick(7)));
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(8)));
     assert!(s.settings.viewer.info);
     open_photo_menu(&mut s, Direction::Ltr);
-    assert!(s.ctx.as_ref().unwrap().rows[7].checked);
+    assert!(s.ctx.as_ref().unwrap().rows[8].checked);
     // the error card
     let _ = s.update(Message::Ctx(ctx::Msg::Open(
         Place::ViewerError,
@@ -458,7 +546,7 @@ fn ac_ctx_1_viewer_rows() {
         .iter()
         .map(|r| r.action)
         .collect();
-    assert_eq!(rows, [ShowInFolder]);
+    assert_eq!(rows, [Rename, ShowInFolder, MoveToTrash]);
 }
 
 /// Owner 2026-12-12 (Copy image): the row and Ctrl+C hand the picture on screen (its decoded

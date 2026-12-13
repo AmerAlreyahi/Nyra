@@ -11,13 +11,23 @@
 //!   menus).
 //! - [`awake`]: no sleep while a video plays (AC-VIDEO-11).
 //! - [`clipboard`]: files and pictures on the OS clipboard (Copy, Copy image).
+//! - [`trash`], [`rename`], [`names`], [`fileop`]: move to the OS trash and put back, rename in
+//!   place, the names an OS allows, and how those fail (the Viewer's Del, F2 and Undo).
 //! - [`instance`]: one Lucidra per user and library; a second launch forwards its paths (ADR
 //!   0015).
 pub mod awake;
 pub mod clipboard;
 pub mod console;
+pub mod fileop;
 pub mod gpu;
 pub mod instance;
 pub mod monitors;
+pub mod names;
+pub mod noreplace;
+pub mod rename;
 pub mod reveal;
 pub mod snap;
+pub mod trash;
+
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;

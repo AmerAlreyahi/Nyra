@@ -11,6 +11,8 @@ impl Viewer {
             self.viewport = window;
         }
         self.shown = true;
+        // (the last photo's Undo, name field and job are not this one's)
+        self.edits.close();
         self.zen = false;
         self.menu = false;
         // (a region the pointer was on when the last Viewer closed never said it left; nor a
@@ -123,6 +125,7 @@ impl Viewer {
         self.over.clear();
         self.panning = false;
         self.note = None;
+        self.edits.close();
         self.ghost = None;
         self.zen = false;
         for (_, slot) in self.images.iter_mut() {
@@ -172,6 +175,7 @@ impl Viewer {
                 | Msg::Press(_)
                 | Msg::ShowInFolder
                 | Msg::CopyPath
+                | Msg::Files(_)
         );
         if acts {
             self.last_move = Instant::now();
