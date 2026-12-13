@@ -22,6 +22,12 @@ pub const QUALITY: u8 = 80;
 /// into `SIDE`. Stops (an error of `Error::Io("cancelled")`) once `ticket` is cancelled.
 pub fn make(path: &Path, ticket: &Ticket, mut preview: impl FnMut(Rgba)) -> Result<Rgba, Error> {
     let cancelled = || Error::Io("cancelled".into());
+    if super::raw_helper::use_helper() && matches!(decode::sniff_file(path), Ok(Format::Raw)) {
+        if ticket.cancelled() {
+            return Err(cancelled());
+        }
+        return super::raw_helper::thumb(path, SIDE, ticket);
+    }
     let src = decode::read(path)?;
     let header = decode::header(&src)?;
     if ticket.cancelled() {

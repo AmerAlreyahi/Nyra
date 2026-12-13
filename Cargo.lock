@@ -2431,12 +2431,15 @@ dependencies = [
  "image",
  "jxl-oxide",
  "kamadak-exif",
+ "libc",
  "lucidra-core",
+ "lucidra-media",
  "rawler",
  "rayon",
  "resvg",
  "symphonia",
  "turbojpeg",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

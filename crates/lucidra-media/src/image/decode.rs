@@ -136,6 +136,38 @@ fn io_error(e: std::io::Error) -> Error {
     }
 }
 
+/// Reads at most 4 KiB from `path` (regular files only) to detect its [`Format`] without loading
+/// a 50 MB RAW file into the parent process before delegating to the helper (ADR 0017).
+pub(super) fn sniff_file(path: &Path) -> Result<Format, Error> {
+    let not_a_file = || Error::Io("not a regular file".into());
+    let meta = std::fs::metadata(path).map_err(io_error)?;
+    if !meta.is_file() {
+        return Err(not_a_file());
+    }
+    if meta.len() > MAX_FILE_BYTES {
+        return Err(Error::TooLarge);
+    }
+    let file = std::fs::File::open(path).map_err(io_error)?;
+    let meta = file.metadata().map_err(io_error)?;
+    if !meta.is_file() {
+        return Err(not_a_file());
+    }
+    let mut prefix = Vec::with_capacity(4096);
+    file.take(4096).read_to_end(&mut prefix).map_err(io_error)?;
+    if prefix.is_empty() {
+        return Err(Error::Empty);
+    }
+    Format::detect(&prefix, path)
+        .filter(|f| f.supported())
+        .ok_or_else(|| {
+            Error::Unsupported(
+                path.extension()
+                    .map(|e| e.to_string_lossy().to_lowercase())
+                    .unwrap_or_default(),
+            )
+        })
+}
+
 /// Reads `path` whole (one read; every level decodes from these bytes). Regular files only, at
 /// most [`MAX_FILE_BYTES`]; the bytes are held from the decode budget while the source lives.
 pub fn read(path: &Path) -> Result<Source, Error> {

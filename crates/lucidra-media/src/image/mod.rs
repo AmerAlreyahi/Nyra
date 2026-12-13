@@ -13,6 +13,7 @@ pub mod orient;
 pub mod pool;
 pub mod probe;
 pub mod raw;
+pub mod raw_helper;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod thumb;
@@ -57,6 +58,43 @@ pub fn open_with(
     mut on: impl FnMut(Result<Step, Error>),
 ) {
     let live = || !ticket.cancelled();
+    if raw_helper::use_helper() {
+        match decode::sniff_file(path) {
+            Ok(Format::Raw) => {
+                if !live() {
+                    return;
+                }
+                match raw_helper::open(path, room, allow_raw_develop, ticket) {
+                    Ok(reply) => {
+                        if !live() {
+                            return;
+                        }
+                        on(Ok(Step::Header(reply.header)));
+                        if !live() {
+                            return;
+                        }
+                        on(Ok(Step::Meta(reply.meta)));
+                        if !live() {
+                            return;
+                        }
+                        match reply.pixels {
+                            Some(raw_helper::OpenPixels::Screen(px)) => on(Ok(Step::Screen(px))),
+                            Some(raw_helper::OpenPixels::Full(px)) => on(Ok(Step::Full(px))),
+                            None => {}
+                        }
+                    }
+                    Err(e) => {
+                        if live() {
+                            on(Err(e));
+                        }
+                    }
+                }
+                return;
+            }
+            Ok(_) => {}
+            Err(e) => return on(Err(e)),
+        }
+    }
     let src = match decode::read(path) {
         Ok(src) => src,
         Err(e) => return on(Err(e)),
@@ -115,6 +153,22 @@ pub fn open_with(
 
 /// The full level of `path` (asked for when the zoom needs more pixels than the screen level).
 pub fn full(path: &Path, ticket: &Ticket, mut on: impl FnMut(Result<Step, Error>)) {
+    if raw_helper::use_helper() {
+        match decode::sniff_file(path) {
+            Ok(Format::Raw) => {
+                if ticket.cancelled() {
+                    return;
+                }
+                let result = raw_helper::full(path, ticket);
+                if !ticket.cancelled() {
+                    on(result.map(Step::Full));
+                }
+                return;
+            }
+            Ok(_) => {}
+            Err(e) => return on(Err(e)),
+        }
+    }
     let result = decode::read(path).and_then(|src| {
         let header = decode::header(&src)?;
         decode::full(&src, &header)
