@@ -6,6 +6,10 @@
 use crate::grid::Grid;
 use crate::library::Ordered;
 
+/// A step from a row's middle that lands in the next row (a gap or a heading in between only
+/// makes `item_at` pick the tile below, which is no worse).
+const ROW_PROBE: f32 = 8.0;
+
 /// A spot of the grid that a zoom step keeps where it is on screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Anchor {
@@ -18,6 +22,9 @@ pub struct Anchor {
     /// Aim at the heading of the section that holds `pos` (a click on a month or a year) rather
     /// than the tile.
     pub heading: bool,
+    /// The pointer's distance from the start edge of the grid, when there is a pointer: the
+    /// new level keeps the spot within one tile of it sideways, too.
+    pub x: Option<f32>,
 }
 
 impl Anchor {
@@ -30,6 +37,7 @@ impl Anchor {
             frac,
             from_top: y,
             heading: false,
+            x: Some(x),
         })
     }
 
@@ -42,6 +50,7 @@ impl Anchor {
             frac: 0.0,
             from_top: top - scroll,
             heading: false,
+            x: None,
         })
     }
 
@@ -57,6 +66,7 @@ impl Anchor {
             frac: 0.0,
             from_top: 0.0,
             heading: true,
+            x: None,
         })
     }
 
@@ -65,8 +75,24 @@ impl Anchor {
     pub fn place(&self, grid: &Grid, ord: &Ordered) -> Option<f32> {
         if !self.heading
             && let Some(k) = ord.index_of(self.pos)
-            && let Some((_, y, _, h)) = grid.place(k)
+            && let Some((x, y, w, h)) = grid.place(k)
         {
+            // sideways: the tile may land far from the pointer in the new rows (a row of 14
+            // tiles against a row of 2). Then the tile under the pointer in the row above, the
+            // same row or the row below, whichever is nearest to it in the day order, takes its
+            // place: the picture under the pointer is a neighbour, in the same stretch of days.
+            if let Some(px) = self.x
+                && (x + w / 2.0 - px).abs() > w
+            {
+                let near = [-(h + ROW_PROBE), 0.0, h + ROW_PROBE]
+                    .into_iter()
+                    .filter_map(|d| grid.item_at(px, y + h / 2.0 + d))
+                    .map(|(n, _)| n)
+                    .min_by_key(|&n| ord.pos_of(n).abs_diff(self.pos));
+                if let Some((_, ny, _, nh)) = near.and_then(|n| grid.place(n)) {
+                    return Some(ny + self.frac * nh);
+                }
+            }
             return Some(y + self.frac * h);
         }
         grid.section_y(ord.group_of_pos(self.pos)?)
