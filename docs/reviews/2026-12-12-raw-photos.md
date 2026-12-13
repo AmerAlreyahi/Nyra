@@ -55,3 +55,24 @@
 | Minor: cap EXIF camera/lens strings to 128 chars and strip NULs | `0615e8e` | `lucidra_media::image::raw::tests::review_minor_exif_camera_and_lens_are_capped_and_nul_stripped` |
 | Minor: library thumbnails never full-develop RAW (embedded preview only, `// ponytail:` marked) | `0615e8e` | `lucidra_media::image::thumb::tests::review_minor_thumb_never_full_develops_previewless_raw` |
 | Minor: add `// ponytail:` markers to `.tif`-named DNG detection and triple `open_decoder` | `0615e8e`, `15c407a` | `git grep "ponytail:" crates/lucidra-media/src/image/{format,raw,thumb}.rs` |
+
+## Round 2
+
+Re-review and non-process-fatal break findings (items 7–10; break items 1–6 deferred pending owner decision between helper process and pre-validation). Integration branch `claude/sleepy-cannon-e4uhiu` merged in `2836ad0` (both `docs/perf.md` sections kept, `viewer_motion.rs` `Meta` updated in `ea0af5f`).
+
+| Finding | Commit | Test |
+|---|---|---|
+| Re-review HIGH: ≥ 45 MP develop refusal (`DEVELOP_BYTES_PER_PX = 36` blocked > 44.7 MP) — 2×2 Bayer superpixel half-size develop when wider than `MAX_SIDE` or over full-develop budget (12 B/px; accepts 45 MP, 61 MP, 100 MP, still refuses 144 MP+ bombs) | `780613c`, `ea0af5f` | `lucidra_media::image::raw::tests::rereview_high_45mp_and_61mp_use_half_size_develop_and_stay_in_budget` |
+| Re-review MED: DNG crop mismatch — match `rawler`'s `dng.rs` (`DefaultCropOrigin` + `DefaultCropSize` on raw IFD, else `ActiveArea`, else full sensor) | `780613c` | `lucidra_media::image::raw::tests::rereview_med_dng_crop_matches_rawler_origin_plus_size_or_active_area` |
+| Re-review MED: merge `claude/sleepy-cannon-e4uhiu` and regenerate 4 `viewer-raw-*` goldens (borderless chrome, visually verified Daylight + Sapphire × LTR + RTL) | `2836ad0`, `c7530c1`, `ea0af5f` | `lucidra_app` `tests/viewer.rs::ac_raw_1_viewer_raw` |
+| Re-review LOW: skip RAW files in `thumb::fit` (`Error::Unsupported("raw")`, `// ponytail:` marked; RAW library thumbnails out of scope for v0.1) | `fb6456a` | `lucidra_media::image::thumb::tests::rereview_low_thumb_skips_raw_files` |
+| Re-review LOW: `// ponytail:` marker on non-DNG preview size header estimate in `raw::preview` | `780613c` | `raw.rs` comment + `ac_raw_1_opens_embedded_preview_with_exif_orientation` |
+| Re-review LOW: `leave_full` must not cancel non-RAW opens whose header has not arrived yet (`Slot::open_is_raw` from `Format::of_path`) | `a648eb0` | `lucidra_app::viewer::tests::rereview_low_leave_full_does_not_cancel_non_raw_without_header` |
+| Re-review LOW: call `cap_rayon_pool()` before preview decode too (JXL-compressed DNG previews) | `780613c` | `raw::preview_inner` calls `cap_rayon_pool()` |
+| Re-review NIT: remove duplicated doc comment in `raw.rs` | `780613c` | `raw.rs:declared_preview_size` |
+| Break MED 7 (`brk_08`): cross-check DNG preview JPEG SOF dimensions against IFD size before reserving/decoding | `780613c` | `lucidra_media::image::raw::tests::brk_08_preview_jpeg_sof_mismatch_refused_before_decoding` |
+| Break LOW 8 (`brk_03`): catch `rawler` panics in `raw.rs` and map to `Error::Damaged` (friendly damaged error text instead of `Error::Crashed`) | `780613c` | `lucidra_media::image::raw::tests::brk_03_rawler_panic_maps_to_damaged` |
+| Break LOW 9 (`brk_10`): sniff DNG by TIFF IFD0 `DNGVersion` (`0xC612`) tag regardless of extension (`.jpg`, `.png`, `.tif`, no extension) | `f89f11d` | `lucidra_media::image::format::tests::brk_10_dng_sniffed_by_content_regardless_of_extension` |
+| Break LOW 10 (`brk_09`): reject `rawler`'s `"!!!INVALID UTF8!!!"` / U+FFFD placeholders as `None` and strip Unicode bidi control chars (`U+202A–202E`, `U+2066–2069`, `U+200E–200F`, `U+061C`) | `320e545` | `lucidra_media::image::meta::tests::brk_09_exif_strips_bidi_and_drops_invalid_utf8` |
+
+Gate (`CARGO_TARGET_DIR=<worktree>/target-ag`): `cargo fmt --all --check` **PASS**, `cargo clippy --workspace --all-targets -- -D warnings` **PASS**, `cargo test --workspace` **PASS** (0 failures).
