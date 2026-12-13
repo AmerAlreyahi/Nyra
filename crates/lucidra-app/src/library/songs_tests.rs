@@ -201,6 +201,8 @@ fn ac_sc_1_a_cover_arrives_as_a_row_texture_that_fades_in_and_ac_sc_3_none_is_fi
     );
 }
 
+type Ask = dyn Fn(&mut Library);
+
 /// AC-SC-1 (review): a song's row cover is its own small picture; the 320 px thumbnail stays the
 /// file's picture for the Folders grid. In both orders: All songs then Folders, Folders then All
 /// songs, a folder tile of a song is a 320 px picture (not the stretched row texture) and the row
@@ -227,7 +229,7 @@ fn ac_sc_1_the_row_cover_and_the_folder_tile_are_different_pictures_in_both_orde
         let ask_songs = |l: &mut Library| l.want_songs(24.0, 900.0);
         let ask_folder =
             |l: &mut Library| l.want(Some(Which::Folder(0)), GridLayout::Square, 900.0);
-        let (a, b): (&dyn Fn(&mut Library), &dyn Fn(&mut Library)) = match songs_first {
+        let (a, b): (&Ask, &Ask) = match songs_first {
             true => (&ask_songs, &ask_folder),
             false => (&ask_folder, &ask_songs),
         };

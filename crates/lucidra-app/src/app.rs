@@ -1680,12 +1680,10 @@ impl State {
     /// when what is on screen changed (AC-LIB-6, AC-SC-1).
     fn want_thumbs(&mut self) {
         let which = self.library_grid();
-        let songs = self.songs_shown().then(|| {
-            (
-                self.library.songs_scroll.0 as u32,
-                self.window_size.height as u32,
-            )
-        });
+        let songs = self.songs_shown().then_some((
+            self.library.songs_scroll.0 as u32,
+            self.window_size.height as u32,
+        ));
         let (y, h, w) = which
             .and_then(|w| self.library.scroll.get(&w).copied())
             .unwrap_or((0.0, 0.0, 0.0));
