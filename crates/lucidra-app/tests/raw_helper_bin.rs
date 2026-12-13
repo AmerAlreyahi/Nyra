@@ -76,10 +76,10 @@ fn lucidra_binary_raw_helper_subcommand_round_trip_and_recovery() {
             err = Some(e);
         }
     });
-    // ponytail: macOS has no hard memory cap for the helper (RLIMIT_DATA misses mmap, ADR 0017),
-    // so there this bomb's huge allocation can simply succeed lazily and the file opens; the
-    // crash path is proven on Linux and Windows. Add a macOS cap (a watchdog on the helper's
-    // footprint) and drop this exception.
+    // ponytail: macOS has no address-space cap (RLIMIT_DATA misses mmap, ADR 0017), and this bomb's
+    // huge allocation is never touched, so the footprint watchdog cannot see it either: there the
+    // file simply opens. The crash path is proven on Linux and Windows; drop this if macOS gets an
+    // address-space cap.
     if cfg!(target_os = "macos") {
         eprintln!("raw_helper_bin: macOS has no hard memory cap, the bomb gave {err:?}");
     } else {
