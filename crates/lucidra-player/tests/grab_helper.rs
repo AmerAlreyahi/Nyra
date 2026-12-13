@@ -11,9 +11,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use lucidra_player::mpv::grab::{
-    Fail, Limits,
-    child::{frames, frames_within, helper_pids, set_executable, shutdown},
+    Fail,
+    child::{frames, helper_pids, set_executable, shutdown},
 };
+#[cfg(unix)]
+use lucidra_player::mpv::grab::{Limits, child::frames_within};
 use support::{Dir, serial};
 
 fn film(dir: &Dir, name: &str, secs: f32) -> PathBuf {
