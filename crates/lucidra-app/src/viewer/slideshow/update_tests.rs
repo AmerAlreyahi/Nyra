@@ -551,3 +551,22 @@ fn review_ss_4_no_zoom_pan_or_double_click_during_slideshow() {
         "double-click that ended a slideshow must not re-enter fullscreen"
     );
 }
+
+#[test]
+fn review_ss_10_esc_closes_interval_menu_before_stopping() {
+    let t0 = Instant::now();
+    let mut v = viewer_with(3, 0, t0);
+    let mut s = settings::Viewer::default();
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    let _ = v.update(Msg::Slideshow(SsMsg::IntervalMenu), &mut s, false);
+    assert!(v.slideshow.active && v.slideshow.interval_menu);
+
+    // First Esc closes the interval menu; the slideshow keeps running.
+    let _ = v.escape(&mut s);
+    assert!(!v.slideshow.interval_menu, "first Esc closes interval menu");
+    assert!(v.slideshow.active, "slideshow stays running after menu Esc");
+
+    // Second Esc stops the slideshow.
+    let _ = v.escape(&mut s);
+    assert!(!v.slideshow.active, "second Esc stops the slideshow");
+}
