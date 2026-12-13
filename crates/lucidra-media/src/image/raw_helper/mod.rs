@@ -2,15 +2,15 @@
 //! Out-of-process camera RAW decoder (`lucidra-raw`, ADR 0017, amending ADR 0005).
 //!
 //! All `rawler` execution (viewer open, full develop, EXIF metadata, and library thumbnails for
-//! `Format::Raw`) runs inside a single lazily spawned, long-lived child process (`lucidra
-//! --raw-helper`). Hostile RAW files that trigger OOM, infinite IFD loops, allocation aborts, or
+//! `Format::Raw`) runs inside lazily spawned, long-lived child processes (`lucidra
+//! --raw-helper`: one for the viewer, one for library thumbnails). Hostile RAW files that trigger OOM, infinite IFD loops, allocation aborts, or
 //! SIGSEGV inside `rawler` kill only the helper; the main process stays alive, returns
 //! `Error::Damaged`, and lazily spawns a fresh helper on the next RAW request.
 //!
 //! Protocol: length-prefixed binary frames over stdin/stdout (`[u32 le_len][payload]`). Payloads
 //! ≤ 4 MiB travel inline; larger pixel buffers (> 4 MiB, e.g. 24 MP = 96 MB RGBA8) are written by
-//! the helper to a parent-owned temp file unlinked via a `Drop` guard (3.0× faster than a pipe on
-//! 24 MP, zero leaked files even on SIGKILL).
+//! the helper to a private, parent-created temp file unlinked via a `Drop` guard (~1.5× cheaper
+//! than a pipe on 24 MP, zero leaked files even on SIGKILL).
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;

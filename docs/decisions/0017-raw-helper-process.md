@@ -2,7 +2,7 @@
 
 - Status: accepted (owner decision, 2026-12-13)
 - Amends: [0005 — Image decoders](0005-image-decoders.md)
-- Evidence: `docs/reviews/2026-12-12-raw-photos.md`, breaker findings (`brk_04`, `brk_05`, `brk_06`, `brk_14`, `brk_15`, `brk_17`)
+- Evidence: `docs/reviews/2026-12-12-raw-photos.md` (Round 3), breaker findings (`brk_04`, `brk_05`, `brk_06`, `brk_14`, `brk_15`, `brk_17`)
 
 ## Context
 
@@ -12,14 +12,14 @@ Adversarial testing of `rawler` 0.8.0 uncovered six process-fatal failure modes 
 
 1. **TIFF IFD chain self-loop (`brk_04`):** `rawler`'s `GenericTiffReader` loops unboundedly (`max_chained = None`), leaking ~1.9 GB/s until OOM.
 2. **Trusted TIFF entry count (`brk_14`):** `vec![0; count]` triggers 17–34 GB allocation aborts.
-3. **Tile bombs (`brk_05`, `brk_06`):** `TileWidth`/`TileLength` of 300,000 on a small IFD allocates 180–540 GB → process abort (both raw and preview IFDs).
-4. **RW2 SIGSEGV (`brk_15`):** a tiny RW2 sensor with an overflowing `ActiveArea` wraps in release mode and segfaults inside `rawler`'s `unsafe` develop path.
+3. **Tile bomb (`brk_05`):** `TileWidth`/`TileLength` of 300,000 on the raw IFD kills the helper during the develop (the embedded preview still opens). Round 3 found that the same tags on the *preview* IFD (`brk_06`) do nothing in `rawler` 0.8, and that the original generators for `brk_05`/`brk_06` never reproduced a crash; the committed fixture is a real one.
+4. **RW2 SIGSEGV (`brk_15`):** a tiny RW2 sensor with borders outside the sensor wraps (`usize` subtraction) in release mode inside `rawler`. Lucidra's own header checks now refuse the committed input (`Damaged`, no crash needed); the fixture guards that.
 5. **SamplesPerPixel bomb (`brk_17`):** `SamplesPerPixel = 16387` in a preview IFD allocates 7.5 GB outside the budget.
 6. **Non-DNG preview bypass (`brk_07`):** `rawler` 0.8 exposes `ifd()` only for DNG, so non-DNG embedded JPEGs cannot be dimension-checked before `rawler` allocates them.
 
 ## Decision
 
-Move all `rawler` execution (viewer open, full develop, EXIF metadata, and library thumbnails for `Format::Raw`) out of the main `lucidra` process into a single long-lived, lazily spawned helper process (`lucidra-raw`), invoked as the same binary with a hidden subcommand:
+Move all `rawler` execution (viewer open, full develop, EXIF metadata, and library thumbnails for `Format::Raw`) out of the main `lucidra` process into long-lived, lazily spawned helper processes (`lucidra-raw`), invoked as the same binary with a hidden subcommand. There are **two** helpers (round 3): one for the viewer and one for library thumbnails, so a thumbnail can neither delay nor (if hostile) kill the viewer's image:
 
 ```text
 lucidra --raw-helper
@@ -34,48 +34,46 @@ lucidra --raw-helper
 ### Process lifecycle and ownership (`rust-processes` principles)
 
 - **Lazy start:** Not spawned until the first `Format::Raw` file is opened or thumbnailed. Cold start and idle RAM of `lucidra` remain unchanged.
-- **One long-lived helper:** Serialised request channel (one active decode at a time, matching `budget::MEMORY` serialisation of heavy RAW develops) with a single persistent child so subsequent RAW previews pay zero process-spawn overhead.
+- **Long-lived helpers, one request at a time each** (matching `budget::MEMORY` serialisation of heavy RAW develops), so later previews pay no spawn cost. Waiting callers queue by priority (the current image, then neighbours) and leave the queue when their ticket is cancelled; a request cancelled while queued never reaches the helper. A running request is never pre-empted (it is at most one preview decode, ~30 ms; `ponytail:` in `client.rs`).
+- **Version handshake:** the first frame a helper writes is a hello (protocol + build version). A mismatch (an exe replaced by an upgrade) is killed and respawned once, then the request fails cleanly.
 - **Clean exit and orphan prevention:**
   - Closing stdin (`EOF`) tells the helper to exit cleanly.
-  - **Linux:** helper calls `prctl(PR_SET_PDEATHSIG, SIGKILL)` on startup so an unexpected parent crash kills the helper immediately.
+  - **Unix:** a watchdog thread polls `getppid()` every 200 ms and exits when the parent changed. `PR_SET_PDEATHSIG` is **not** used: Linux ties it to the parent's *spawning thread*, so a pool thread that exits would kill a healthy helper mid-request (found in round 3). The same thread also exits the helper if one request runs over 30 s (the parent's own timeouts are 5 s and 15 s).
   - **Windows:** helper is assigned to a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
-  - **Drop / shutdown:** parent closes stdin, waits briefly, then `kill()` + `wait()` so no zombie is left behind.
-- **Crash / OOM / timeout recovery:** On any broken pipe, non-zero exit, signal death, or wall-clock timeout, the parent kills and reaps the child, drops the handle, returns `Error::Damaged` (friendly "damaged or incomplete" card in the UI), and spawns a fresh helper lazily on the next RAW request.
+  - **Shutdown:** kills the child under its own lock without waiting for an in-flight request (the app closes at once); an idle helper gets stdin EOF first.
+- **Environment:** the child starts with a cleared environment plus `SystemRoot`/`TMPDIR`/`TMP`/`TEMP`. The test hooks (`LUCIDRA_RAW_HELPER`, `_TIMEOUT_MS`, `_MEM_LIMIT_MB`, `_INLINE_LIMIT`, `_STAGE_DELAY_MS`, `_IN_PROCESS`) exist only in builds with the `testing` feature, never in the shipped app.
+- **Crash / OOM / timeout recovery:** On any broken pipe, signal death, or wall-clock timeout, the parent kills and reaps the child, returns `Error::Damaged` (friendly "damaged or incomplete" card), and spawns a fresh helper on the next request. Only the one in-flight request can be the culprit, because each helper runs one at a time.
 
 ### OS memory cap and wall-clock timeout
 
-| Platform | Memory limit (default 2 GiB, overridable via `LUCIDRA_RAW_MEM_LIMIT_MB`) | Orphan cleanup |
+| Platform | Memory limit (default 2 GiB) | Orphan cleanup |
 |---|---|---|
-| Linux | `setrlimit(RLIMIT_AS, limit)` inside `serve()` before reading any request | `prctl(PR_SET_PDEATHSIG, SIGKILL)` |
+| Linux | `setrlimit(RLIMIT_AS, limit)` inside `serve()` before reading any request | `getppid()` watchdog |
 | Windows | Job Object `JOB_OBJECT_LIMIT_PROCESS_MEMORY` (`ProcessMemoryLimit = limit`) | `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` |
-| macOS | Best-effort `setrlimit(RLIMIT_DATA, limit)` (modern macOS ignores `RLIMIT_AS`); bounded by wall-clock timeout and `budget::MEMORY` | stdin EOF + `Drop` kill/wait |
+| macOS | Best-effort `setrlimit(RLIMIT_DATA, limit)`; macOS does not enforce it for `mmap`, so a looping file can grow ~2 GB/s until the 5 s timeout (`ponytail:` in `guard.rs`) | stdin EOF + the `getppid()` watchdog |
 
-- **Wall-clock timeout per request** (overridable via `LUCIDRA_RAW_TIMEOUT_MS` for tests): 5 s for preview/open/thumbnail, 15 s for full develop.
-- **Cancellation:** Every request carries a `u64` request ID and checks the caller's `Ticket::cancelled()`. When cancelled while in flight, the parent sends a `Cancel` frame (or kills and reaps the helper if it is blocked inside a hung decode) so navigating away never blocks the next image.
+- **Wall-clock timeout per request:** 5 s for preview/open/thumbnail, 15 s for full develop.
+- **Cancellation:** every request carries a `u64` id. When the caller's `Ticket` is cancelled while the request runs, the parent sends a `Cancel` frame; a reader thread in the helper records it and the request stops between its stages (read, header, metadata, preview, develop) with a "cancelled" reply, leaving the helper warm. The helper is killed only if it has not stopped 500 ms after the Cancel, on timeout, or on crash.
 
 ### IPC protocol and pixel transport (measured)
 
 Minimal length-prefixed binary protocol over stdin/stdout (`[u32 le_len][payload]`, no new dependencies, no serde):
 
-- **Requests:** `Open` (path bytes, room W×H, `allow_develop`, `thumb_only`, optional temp-file path), `Full` (path bytes, optional temp-file path), `Cancel` (target request ID). File paths are sent as raw OS bytes (non-UTF-8 safe on Unix; UTF-16LE on Windows), so the main process never reads 50 MB RAW files into its own RAM.
-- **Pixel transport — pipe vs shared temp file (measured on 24 MP = 96 MB RGBA8, n = 5, Linux):**
+- **Requests:** `Open` (path bytes, room W×H, flags, temp-file path), `Full` (path bytes, temp-file path), `Cancel` (target request id). A thumbnail is an `Open` with the thumbnail flag: it decodes the smallest embedded preview whose long side covers the tile and never develops. Paths are sent as raw OS bytes (non-UTF-8 safe on Unix; UTF-16LE on Windows), so the main process never reads 50 MB RAW files into its own RAM. Files are recognised as RAW by extension first; a RAW under another extension is caught after the plain read.
+- **Pixel transport — pipe vs temp file.** The first measurement (a Python `os.pipe` micro-benchmark: 179.7 vs 60.4 ms, "3.0×") did not describe the shipped Rust and is withdrawn. Rust, 96 MB child → parent, n = 7, median, child spawn and fill included: nothing sent 51.4 ms; pipe 122.0 ms (+70.6); temp file 99.5 ms (+48.1); `/dev/shm` and a 1 MiB pipe buffer were no better than the temp file. The temp file is ~1.5× cheaper than the pipe, not 3×, and still the better choice above 4 MiB (the pipe would also need frames far above `MAX_FRAME`).
 
-| Transport | Min | Median | Ratio |
-|---|---|---|---|
-| Pipe (`os.pipe`, 1 MiB chunks) | 149.8 ms | 179.7 ms | 1.00× |
-| Shared temp file (write + read + unlink) | **58.4 ms** | **60.4 ms** | **2.98× faster (−66.4 %)** |
-
-**Choice:** Hybrid transport:
-- Payloads `≤ 4 MiB` (headers, EXIF metadata, errors, 320 px library thumbnails) travel **inline over stdout** (zero filesystem touch).
-- Pixel payloads `> 4 MiB` (large embedded previews and full 24 MP+ develops) are written by the helper to a **parent-owned temp file** whose path the parent passes in the request and unlinks via a `Drop` guard — 3.0× faster for 24 MP and guaranteed zero leaked temp files even if the helper is `SIGKILL`ed on OOM or timeout.
+**Choice:** hybrid transport:
+- Payloads `≤ 4 MiB` (headers, EXIF metadata, errors, library thumbnails) travel **inline over stdout**.
+- Larger pixel payloads (large previews, full 24 MP+ develops) go through a **temp file the parent creates** (`create_new`, mode 0600, unpredictable name, in a per-user 0700 directory whose owner and mode are checked; stale files swept). The helper only opens it (`O_NOFOLLOW`, no create, no truncate, regular files only). A `Drop` guard unlinks it even when the helper is killed.
 
 ### Dependencies and network
 
-- **No new crates:** reuses `libc` (Unix) and `windows-sys` (Windows, adding only `Win32_System_JobObjects` to the existing `windows-sys` 0.52 dependency).
+- **No new crates:** reuses `libc` (Unix) and `windows-sys` (Windows, adding `Win32_Security` (needed by `CreateJobObjectW`) and `Win32_System_JobObjects` to the existing `windows-sys` 0.52 dependency).
 - **No network:** the helper performs local file reads and local stdin/stdout + temp-file IPC only.
 
 ## Consequences
 
 - Hostile RAW files (IFD loops, entry-count bombs, tile bombs, RW2 segfaults, `SamplesPerPixel` bombs, non-DNG preview bombs) kill only the helper process; Lucidra stays alive, shows the friendly damaged card, and restarts the helper on the next RAW.
-- Library thumbnails for RAW files also route through the helper (preview-only, never full develop), isolating the background indexer from hostile RAWs.
+- Library thumbnails for RAW files route through their own helper (preview-only, smallest covering preview, never a develop), isolating the background indexer from hostile RAWs and from the viewer (owner decision, round 3).
+- Measured contention and rapid browsing: `docs/perf.md` "RAW helper, round 3".
 - Opening a RAW in the Viewer now makes one IPC round-trip (`Header + Meta + Preview`) instead of parsing the container three times.

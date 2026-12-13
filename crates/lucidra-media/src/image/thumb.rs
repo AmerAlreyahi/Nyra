@@ -61,7 +61,7 @@ pub fn from_bytes(bytes: Vec<u8>) -> Result<Rgba, Error> {
 
 fn fit(src: &Source, header: &decode::Header) -> Result<Rgba, Error> {
     if src.format == Format::Raw {
-        // AC-RAW-7: the smallest embedded preview that covers the tile, never a develop. (Shipped
+        // AC-RAW-9: the smallest embedded preview that covers the tile, never a develop. (Shipped
         // builds reach here only inside the helper process, through `raw_helper::thumb`.)
         return super::raw::thumb_preview(src, header, SIDE)?
             .ok_or_else(|| Error::Unsupported("raw".into()));
@@ -227,11 +227,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// AC-RAW-7 (was `rereview_low_thumb_skips_raw_files`): a RAW's library thumbnail is its
+    /// AC-RAW-9 (was `rereview_low_thumb_skips_raw_files`): a RAW's library thumbnail is its
     /// embedded preview fitted to the tile, never a develop; a RAW with no usable preview is
     /// `Unsupported` (the tile keeps its placeholder).
     #[test]
-    fn ac_raw_7_thumb_uses_the_embedded_preview_and_never_develops() {
+    fn ac_raw_9_thumb_uses_the_embedded_preview_and_never_develops() {
         let dir = std::env::temp_dir().join(format!("lucidra-thumb-raw-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let prev_jpg = solid_jpeg(800, 600, [10, 120, 200]);

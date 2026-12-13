@@ -714,6 +714,68 @@ n = 5); "After" = out-of-process `lucidra --raw-helper` (ADR 0017).
 | Warm helper: 24 MP full develop (6000 × 4000, n = 5) | 325.9 ms | **523.2 ms** (min 500.1, max 543.7) | +197.3 ms (+60.5 %) | 1.61× | worker thread on zoom past preview only; includes 96 MB temp-file write + read-back (~60 ms) and helper-side file read |
 | Binary size, stripped x86-64 Linux | 32,451,864 B | **32,842,256 B** | +390,392 B (+1.2 %) | 1.01× | same `lucidra` binary (`--raw-helper`), no second shipped binary, no new crate |
 
+### 2026-12-13 — RAW helper, round 3 (`docs/reviews/2026-12-12-raw-photos.md` Round 3, ADR 0017)
+
+WSL Ubuntu (20 logical cores, 31 GB RAM, page cache warm), release build in `target-raw`,
+`cargo test --release -p lucidra-media --test raw_helper_perf -- --ignored --nocapture`. Same
+generated 24 MP DNG (6000 × 4000, 1920 × 1280 preview) as above. Medians.
+
+**Finding 6: warm against warm.** The round-1 "before" (325.9 ms) was one cold in-process run in a
+fresh `--self-test-image` process; the helper figure was a warm repeat, so the "+60 %" compared two
+different things. Measured the same way, both warm, 7 runs after one warm-up:
+
+| Metric | In-process | Helper | Change | Ratio |
+|---|---|---|---|---|
+| 24 MP full develop | 429.6 ms | 503.2 ms | +73.6 ms (+17.1 %) | 1.17× |
+| 24 MP preview open (1920 × 1280) | 24.2 ms | 31.6 ms | +7.4 ms (+30.6 %) | 1.31× |
+| Cold helper spawn + preview open | n/a | 68.7 ms | one-time | well under the 150 ms budget |
+| 320 px RAW thumbnail (helper) | n/a | 27.3 ms | | 50 in a row: 28.4 ms each (the per-request temp file costs nothing visible) |
+
+The +73.6 ms of the develop is the 96 MB pixel hand-over (write 96 MB in the helper, read it back and
+allocate it in the app: ~48 ms measured in isolation below) plus the second page-faulting of a
+96 MB buffer and the frame round-trip. It happens once per zoom past the preview, on a worker
+thread, never on the UI thread.
+
+**Pixel transport, shipped Rust (not the Python `os.pipe` figure in ADR 0017's first draft).** 96 MB
+from a child to its parent, n = 7, child spawn and a 96 MB fill included (that base costs 51.4 ms):
+
+| Transport | Median | Over the base |
+|---|---|---|
+| Pipe, default buffer | 122.0 ms | +70.6 ms |
+| Pipe, 1 MiB buffer (`F_SETPIPE_SZ`) | 146.5 ms | +95.1 ms |
+| Temp file in `/tmp` | 99.5 ms | +48.1 ms |
+| `/dev/shm` file | 143.1 ms | +91.7 ms (noisy; no better than the temp file) |
+
+The temp file stays (1.5× cheaper than the pipe, not 3×); a bigger pipe buffer or shared memory
+does not beat it here.
+
+**Finding 4: priorities, Cancel, two helpers.** 50 hard-linked 24 MP RAWs browsed by a key press
+every N ms; each press cancels the previous current image and its two neighbours and opens the new
+ones (neighbours previews only); optionally three threads library-thumbnail the same files
+meanwhile. Before = `c2bfe49` (one global lock, a cancel kills and respawns the helper); after =
+this branch.
+
+| Scenario | Before | After |
+|---|---|---|
+| Key every 40 ms | 7 of 50 current images shown, median 90.4 ms, 4 helper processes | 22 of 50, median 36.5 ms, 1 helper process |
+| Key every 40 ms + 3 thumbnail threads | 29 of 50, median 178.4 ms, p95 560.3 ms, last image 1057 ms, 36 helper processes | 18 of 50, median 37.7 ms, p95 48.8 ms, last image 48.8 ms, 1 helper process |
+| Key every 150 ms + 3 thumbnail threads | 43 of 50, median 134.4 ms, p95 260.1 ms, 8 helper processes | 50 of 50, median 32.3 ms, p95 61.6 ms, 1 helper process |
+
+Caveat: in the old code `helper_pid()` took the same global lock a running request held, so the
+benchmark's own key loop stalled and its real cadence was slower than 40 ms: the "before" counts of
+images shown are not comparable. The comparable numbers are the latency, the last image and the
+number of helper processes (the old code respawned the helper on nearly every cancel).
+
+"Shown" counts the current images whose preview arrived before the next key press cancelled them
+(40 ms is faster than one preview decode of ~30 ms plus the neighbour already running, which is not
+pre-empted: `ponytail:` in `client.rs`). The last image after the final key press arrives within 49
+ms in every case; thumbnails never touched the viewer's helper.
+
+**Finding 12: no extra read for non-RAW files.** Every non-RAW open and thumbnail used to `stat` +
+open + read 4 KiB (`sniff_file`) before the decode read the file again; RAW is now decided by the
+extension and a disguised RAW is caught from the bytes the plain read already has. Nothing is read
+twice for JPEG/PNG/etc.
+
 ## First open ("the first photo takes a while", 2026-12-13)
 
 Owner report (installed Windows build, CI run 49069025496): the first photo of a session opens late,
