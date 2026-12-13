@@ -2,10 +2,10 @@
 lucidra-app/src/main.rs | FORWARD_TIMEOUT | how long a second launch waits for the running one to answer (a process handshake, not a UI motion)
 lucidra-app/src/main.rs | from_secs(30) | headless --measure-startup deadline, not UI
 lucidra-app/src/main.rs | from_secs(60) | headless --measure-startup deadline, not UI
-lucidra-app/src/app.rs | saver.flush( | how long quitting waits for settings to be written to disk, not UI
+lucidra-app/src/app/title_bar.rs | saver.flush( | how long quitting waits for settings to be written to disk, not UI
 lucidra-kit/src/glass/material.rs | amount + (1.0 - amount) * k | a static material blend (glass tint by its coverage), not an animation
 lucidra-kit/src/fade.rs | self.rest(1.0) | Fader::shift is the one place a spring becomes a Shift (it is part of the motion machinery)
-lucidra-app/src/app.rs | window::frames( | the headless --measure-startup frame counter, not a UI motion (the clock is motion::frames)
+lucidra-app/src/app/subscription.rs | window::frames( | the headless --measure-startup frame counter, not a UI motion (the clock is motion::frames)
 lucidra-app/src/main.rs | made_ms | a startup measurement printed in ms, not a UI motion
 lucidra-kit/src/colour.rs | + (b. | a static colour mix (callers pass the factor), not an animation
 lucidra-kit/src/fade.rs | - self.origin. | Drawn::draw's scale about an origin: the transform maths of the motion machinery

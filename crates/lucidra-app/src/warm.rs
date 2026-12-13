@@ -34,7 +34,7 @@ pub enum Step {
 /// `step` after `wait`, once (a thread that sleeps, not a timer that repeats).
 pub fn later(wait: Duration, step: Step) -> Task<Step> {
     Task::perform(
-        crate::context::blocking(move || std::thread::sleep(wait)),
+        crate::jobs::blocking("lucidra-menu-job", move || std::thread::sleep(wait)),
         move |_| step,
     )
 }

@@ -28,17 +28,5 @@ impl Hover {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn regions_are_independent() {
-        let mut h = Hover::default();
-        h.set(0, true);
-        h.set(2, true);
-        h.set(0, false);
-        assert!(h.any(), "region 2 is still hovered");
-        h.set(2, false);
-        assert!(!h.any());
-    }
-}
+#[path = "hover_tests.rs"]
+mod tests;

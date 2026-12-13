@@ -1,0 +1,140 @@
+// Composition ported from OpenCircle (https://github.com/AmerAlreyahi/OpenCircle), src/features/settings/window.rs and pages/appearance.rs. MIT License, Copyright (c) 2026 Amer Zuher Alreyahi — see LICENSES/MIT-OpenCircle.txt. Lucidra modifications: GPL-3.0-or-later.
+//! Rows the pages share: choosers, preview cards, choice rows.
+
+use super::*;
+use iced::widget::column;
+
+/// The outlined choice every picker uses: the accent outline round the chosen one, a soft fill
+/// under the cursor.
+pub(super) fn chooser<'a>(
+    content: impl Into<Element<'a, Message>>,
+    padding: Padding,
+    radius: f32,
+    chosen: bool,
+    on_press: Message,
+) -> Element<'a, Message> {
+    focus::press(
+        button(content)
+            .width(Fill)
+            .padding(padding)
+            .style(move |_, status| {
+                let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                // (OLED has no outline: the chosen one is a faint white fill, AC-OLED-4 / -5)
+                let oled = themes::oled();
+                button::Style {
+                    background: match (chosen, hot) {
+                        (true, _) if oled => Some(themes::selected().into()),
+                        (false, true) => Some(c().hover.into()),
+                        _ => None,
+                    },
+                    border: Border::default().rounded(radius).width(1.5).color(
+                        match chosen && !oled {
+                            true => c().accent,
+                            false => Color::TRANSPARENT,
+                        },
+                    ),
+                    ..button::Style::default()
+                }
+            }),
+        radius,
+        Some(on_press),
+    )
+    .into()
+}
+
+/// A preview card (`.op`): the tiny window, then its name (and a quiet line), the check.
+pub(super) fn preview_card<'a>(
+    preview: Element<'a, Message>,
+    name: &'a str,
+    desc: Option<&'a str>,
+    chosen: bool,
+    on_press: Message,
+) -> Element<'a, Message> {
+    // the name, then the check at the end of the same line; a quiet line goes UNDER them (four mode
+    // cards in a row are narrow: beside the name it squeezed the check into an oval and, in Arabic,
+    // wrapped out of the card), room kept for two lines so every card of a row is as tall
+    let mut head: Vec<Element<'a, Message>> = vec![text::text(OPTION, name).into()];
+    head.push(Space::new().width(Fill).into());
+    if chosen {
+        head.push(check());
+    }
+    let head = container(dir::row(head).spacing(6).align_y(Center)).height(24);
+    let label = match desc {
+        Some(desc) => container(column![head, lines(sub(DESC, desc))].spacing(2))
+            .height(PREVIEW_LABEL_H_WITH_LINE)
+            .padding(Padding {
+                top: 2.0,
+                right: 6.0,
+                bottom: 4.0,
+                left: 6.0,
+            }),
+        None => container(head.height(28).align_y(Center)).padding(Padding {
+            top: 0.0,
+            right: 6.0,
+            bottom: 4.0,
+            left: 6.0,
+        }),
+    };
+    chooser(
+        column![preview, label].spacing(6),
+        Padding {
+            top: 4.0,
+            right: 4.0,
+            bottom: 0.0,
+            left: 4.0,
+        },
+        14.0,
+        chosen,
+        on_press,
+    )
+}
+
+/// A choice row (`.lr`): its name, a quiet second name, the check.
+pub(super) fn choice_row<'a>(
+    name: &'a str,
+    second: Option<&'a str>,
+    chosen: bool,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let mut parts: Vec<Element<'a, Message>> = vec![text::own(CHOICE, name).into()];
+    if let Some(second) = second {
+        parts.push(sub(DESC, second).into());
+    }
+    parts.push(Space::new().width(Fill).into());
+    if chosen {
+        parts.push(check());
+    }
+    chooser(
+        container(dir::row(parts).spacing(10).align_y(Center))
+            .height(40)
+            .align_y(Center),
+        Padding::from([0.0, 12.0]),
+        12.0,
+        chosen,
+        on_press,
+    )
+}
+
+/// `p` % as the interface size rows write it (Auto's 90–150 in 5 % steps: static text).
+pub(super) fn percent_label(p: u32) -> &'static str {
+    const LABELS: [&str; 13] = [
+        "90%", "95%", "100%", "105%", "110%", "115%", "120%", "125%", "130%", "135%", "140%",
+        "145%", "150%",
+    ];
+    let i = (p.clamp(90, 150) - 90) / 5;
+    LABELS[i as usize]
+}
+
+/// Choice rows two to a line.
+pub(super) fn pairs<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    let mut out = column![].spacing(8);
+    let mut rows = rows.into_iter().peekable();
+    while rows.peek().is_some() {
+        let mut line: Vec<Element<'a, Message>> = rows.by_ref().take(2).collect();
+        if line.len() < 2 {
+            line.push(Space::new().width(Fill).into());
+        }
+        out = out.push(dir::row(line).spacing(16));
+    }
+    out.into()
+}

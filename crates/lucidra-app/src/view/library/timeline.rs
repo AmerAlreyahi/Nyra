@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The Timeline page and its dated grid.
+
+use super::*;
+use iced::widget::column;
+
+/// Timeline (AC-LIB-10).
+pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let lib = &state.library;
+    let title = s.timeline;
+    let kind = Body::of(lib);
+    let mode = state.settings.library.layout;
+    let switch = (kind == Body::Grid).then(|| {
+        crate::lively::inline(
+            state,
+            crate::lively::Pick::Layout,
+            &[
+                (GridLayout::Justified, s.l_justified),
+                (GridLayout::Square, s.l_square),
+            ],
+            mode,
+            |l| lm(Msg::Layout(l)),
+        )
+    });
+    let content = move |k: &Body| -> Element<'a, Message> {
+        match k {
+            Body::Waiting => Space::new().width(Fill).height(Fill).into(),
+            Body::Empty => empty_block(state, s),
+            Body::Grid => timeline_body(state, s, mode),
+        }
+    };
+    // (the empty state and the grid fade into each other; a state the last update has not seen
+    // yet is drawn as it is)
+    let body = match state.body.value() == &kind {
+        true => state.body.view(state.now, content),
+        false => content(&kind),
+    };
+    page(title, switch, body)
+}
+
+/// The chips and the grid under the Timeline's title.
+pub(super) fn timeline_body<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    mode: GridLayout,
+) -> Element<'a, Message> {
+    let lib = &state.library;
+    let chips = crate::lively::chips(
+        state,
+        &[
+            (Filter::All, s.l_all_media),
+            (Filter::Photos, s.l_photos),
+            (Filter::Videos, s.videos),
+        ],
+        lib.filter,
+        |f| lm(Msg::Filter(f)),
+    );
+    let chips = container(chips)
+        .width(Fill)
+        .align_x(dir::start())
+        .padding([0.0, PAD_X]);
+    let grid = responsive(move |size| timeline_grid(state, s, size, mode));
+    column![chips, Space::new().height(8), grid]
+        .width(Fill)
+        .height(Fill)
+        .into()
+}
+
+/// The Timeline's scroll area and year rail in `size` (the card's inner width, the height left
+/// under the chips). Public for the frame measurement (`tests/library_perf.rs`): the page builds
+/// it inside a `responsive`.
+pub fn timeline_grid<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    size: Size,
+    mode: GridLayout,
+) -> Element<'a, Message> {
+    dated_grid(state, s, size, mode, Which::Timeline)
+}
+
+/// A grid by day with its year rail (the Timeline's; the Videos page's, `which`).
+pub fn dated_grid<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    size: Size,
+    mode: GridLayout,
+    which: Which,
+) -> Element<'a, Message> {
+    let lib = &state.library;
+    let shape = Shape {
+        mode,
+        zoom: state.zoom_of(Some(which)),
+    };
+    // (the card changed width, or the zoom level: the tiles glide from the old layout to the one
+    // at the new width and level)
+    let reflow = state
+        .reflow
+        .as_ref()
+        .filter(|r| r.which == which && r.moving(state.now));
+    let grid_w = reflow.map_or_else(|| grid_width(size.width, true), |r| r.to_w());
+    let grid = lib.layout(which, grid_w, shape);
+    let bottom = state.clearance().max(16.0);
+    let (y, h) = lib.viewport(which, grid.height + bottom, size.height);
+    let rows = match reflow {
+        Some(r) => reflow_rows(state, s, r, &grid, which, shape, y, h),
+        None => virtual_rows(state, s, &grid, which, shape, y, h),
+    };
+    // (no scrollbar: the year rail is the Timeline's scroll indicator, as the design draws it;
+    // the wheel, the keys and the rail scroll it)
+    let area = iced::widget::scrollable(container(rows).padding(Padding::ZERO.bottom(bottom)))
+        .direction(iced::widget::scrollable::Direction::Vertical(
+            iced::widget::scrollable::Scrollbar::hidden(),
+        ))
+        .id(match which {
+            Which::Videos => library::VIDEOS_ID,
+            _ => library::TIMELINE_ID,
+        })
+        .on_scroll(move |v| {
+            lm(Msg::Scrolled(
+                which,
+                v.absolute_offset().y,
+                v.bounds().height,
+                v.bounds().width,
+            ))
+        })
+        .width(Fill)
+        .height(Fill);
+    // (the Years level has no rail: its cards are the years; the room stays so the width holds)
+    let rail: Element<'a, Message> = match shape.zoom {
+        Zoom::Years => Space::new().width(RAIL_W).into(),
+        _ => rail(state, s, &grid, which, shape, y, h),
+    };
+    let body = container(dir::row([area.into(), rail])).padding(dir::pad(Padding {
+        top: 0.0,
+        right: RAIL_END,
+        bottom: 0.0,
+        left: PAD_X,
+    }));
+    // (Ctrl + wheel and a pinch zoom instead of scrolling: `zoom::update`)
+    lucidra_kit::zoom_input::zoomable(body, |z| Message::Zoom(crate::zoom::Msg::Wheel(z)))
+}
+
+/// The room after the year rail (the card's end edge).
+pub(super) const RAIL_END: f32 = 8.0;
+
+/// The Timeline grid's width in a card `outer` wide (the page's padding and the rail out).
+pub fn grid_width(outer: f32, rail: bool) -> f32 {
+    let rail = if rail { RAIL_W + RAIL_END } else { PAD_X };
+    (outer - rail - PAD_X).max(120.0)
+}
