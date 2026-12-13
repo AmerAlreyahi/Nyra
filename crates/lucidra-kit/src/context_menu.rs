@@ -33,7 +33,7 @@ use super::scale::{half, len};
 use super::text::font;
 use super::themes::c;
 use super::tokens::{Role, radius, widget_e};
-use super::wrap::{Hook, wrap};
+use super::wrap::{Hook, held, set_held, wrap};
 
 /// The menu's narrowest (the spec's 244; Arabic 264) and widest (320); a submenu's narrowest.
 pub const MIN_W: f32 = widget_e::MENU_W;
@@ -213,11 +213,6 @@ fn selection(tree: &Tree) -> Option<Selection> {
     })
 }
 
-thread_local! {
-    /// The modifiers held (macOS's Ctrl+click).
-    static MODIFIERS: Cell<keyboard::Modifiers> = const { Cell::new(keyboard::Modifiers::empty()) };
-}
-
 impl<M> Hook<M> for Area<'_, M> {
     fn update(
         &mut self,
@@ -250,7 +245,7 @@ impl<M> Hook<M> for Area<'_, M> {
         let by_key = matches!(event, Event::Keyboard(_));
         let open = match event {
             Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => {
-                MODIFIERS.set(*m);
+                set_held(*m);
                 None
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))
@@ -264,7 +259,7 @@ impl<M> Hook<M> for Area<'_, M> {
                 at_pointer()
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-                if over && cfg!(target_os = "macos") && MODIFIERS.get().control() =>
+                if over && cfg!(target_os = "macos") && held().control() =>
             {
                 at_pointer()
             }

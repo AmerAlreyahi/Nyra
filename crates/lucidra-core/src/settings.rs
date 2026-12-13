@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use crate::zoom::Zoom;
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// Overrides the config folder (tests, a portable install).
@@ -269,6 +270,11 @@ pub struct Library {
     pub thumb_cache_gb: u8,
     #[serde(deserialize_with = "lenient")]
     pub layout: GridLayout,
+    /// The Timeline's and the Videos page's zoom level (docs/specs/timeline-zoom.md AC-TZ-5).
+    #[serde(deserialize_with = "lenient")]
+    pub timeline_zoom: Zoom,
+    #[serde(deserialize_with = "lenient")]
+    pub videos_zoom: Zoom,
 }
 
 impl Library {
@@ -287,6 +293,8 @@ impl Default for Library {
             skip_hidden: true,
             thumb_cache_gb: 4,
             layout: GridLayout::Justified,
+            timeline_zoom: Zoom::Medium,
+            videos_zoom: Zoom::Medium,
         }
     }
 }
@@ -966,6 +974,7 @@ mod tests {
             skip_hidden: false,
             thumb_cache_gb: 16,
             layout: GridLayout::Square,
+            ..Library::default()
         };
         save(&path, &s).unwrap();
         assert_eq!(load(&path).0.library, s.library);

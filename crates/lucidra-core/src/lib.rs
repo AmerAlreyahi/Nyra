@@ -10,6 +10,9 @@ mod settings_oled;
 mod settings_recover;
 #[cfg(test)]
 mod settings_recover_tests;
+pub mod zoom;
+#[cfg(test)]
+mod zoom_tests;
 
 /// The application's name as shown to users.
 pub const APP_NAME: &str = "Lucidra";

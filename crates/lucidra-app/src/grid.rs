@@ -227,9 +227,49 @@ impl Grid {
         let Kind::Tiles { items } = row.kind else {
             return None;
         };
+        // (an item no row holds: a year card lays out a few covers of its items)
+        if k < items.0 {
+            return None;
+        }
         let before = &self.widths[items.0 as usize..k as usize];
         let x = before.iter().sum::<f32>() + self.gap * before.len() as f32;
         Some((x, row.y, self.widths[k as usize], row.h))
+    }
+
+    /// The tile at `(x, y)` (`x` from the start edge): its index and how far down it `y` is
+    /// (0 to 1). A heading, a gap or the margins give the nearest tile below, past the end the
+    /// last one; `None` for a grid without tiles. O(log rows + a row's tiles).
+    pub fn item_at(&self, x: f32, y: f32) -> Option<(u32, f32)> {
+        let i = self.rows.partition_point(|r| r.y + r.h <= y);
+        let first = i.min(self.rows.len().checked_sub(1)?);
+        let (at, row) = self.rows[first..]
+            .iter()
+            .enumerate()
+            .find(|(_, r)| matches!(r.kind, Kind::Tiles { .. }))
+            .map(|(n, r)| (first + n, *r))
+            .or_else(|| {
+                // (past the last row: the last tile row)
+                let r = self
+                    .rows
+                    .iter()
+                    .rposition(|r| matches!(r.kind, Kind::Tiles { .. }))?;
+                Some((r, self.rows[r]))
+            })?;
+        let Kind::Tiles { items } = row.kind else {
+            return None;
+        };
+        let frac = match at == i && row.h > 0.0 {
+            true => ((y - row.y) / row.h).clamp(0.0, 1.0),
+            false => 0.0,
+        };
+        let mut edge = 0.0;
+        for k in items.0..items.1 {
+            edge += self.widths[k as usize] + self.gap;
+            if x < edge {
+                return Some((k, frac));
+            }
+        }
+        Some((items.1 - 1, frac))
     }
 
     /// The top of section `s`'s heading (or its first row).

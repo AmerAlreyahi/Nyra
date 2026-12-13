@@ -12,6 +12,9 @@ mod found;
 pub mod library;
 mod music;
 mod photo;
+pub mod pill;
+#[cfg(test)]
+mod pill_tests;
 mod player;
 pub mod settings;
 mod settings_mode;

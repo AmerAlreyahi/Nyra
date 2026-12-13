@@ -9,6 +9,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Border, Center, Element, Fill, Length, Padding, Point, Size};
 use lucidra_core::settings::GridLayout;
+use lucidra_core::zoom::Zoom;
 use lucidra_kit::icon::{self, Icon};
 use lucidra_kit::motion::Moving as _;
 use lucidra_kit::scroll::scroll;
@@ -21,7 +22,9 @@ use lucidra_library::{Kind, RootState};
 use crate::app::{Message, State};
 use crate::grid::{Grid, Kind as RowKind};
 use crate::i18n::{self, Strings};
-use crate::library::{self, Filter, From, Msg, Thumb, Which};
+use crate::library::{self, Filter, From, Msg, Ordered, Thumb, Which};
+use crate::view::pill::Pill;
+use crate::zoom::shape::{Grouping, Shape};
 
 /// The page's side padding (the title's, `view::content`'s): polish 2026-12-07, 32 (was 24).
 pub const PAD_X: f32 = 32.0;
@@ -68,7 +71,7 @@ pub fn weekday(day: i64) -> usize {
     (day + 4).rem_euclid(7) as usize
 }
 
-fn nth(list: &'static str, i: usize) -> &'static str {
+pub(crate) fn nth(list: &'static str, i: usize) -> &'static str {
     list.split(' ').nth(i).unwrap_or("")
 }
 
@@ -300,18 +303,23 @@ pub fn dated_grid<'a>(
     which: Which,
 ) -> Element<'a, Message> {
     let lib = &state.library;
-    // (the card changed width: the tiles glide from the old layout to the one at the new width)
+    let shape = Shape {
+        mode,
+        zoom: state.zoom_of(Some(which)),
+    };
+    // (the card changed width, or the zoom level: the tiles glide from the old layout to the one
+    // at the new width and level)
     let reflow = state
         .reflow
         .as_ref()
         .filter(|r| r.which == which && r.moving(state.now));
     let grid_w = reflow.map_or_else(|| grid_width(size.width, true), |r| r.to_w());
-    let grid = lib.layout(which, grid_w, mode);
+    let grid = lib.layout(which, grid_w, shape);
     let bottom = state.clearance().max(16.0);
     let (y, h) = lib.viewport(which, grid.height + bottom, size.height);
     let rows = match reflow {
-        Some(r) => reflow_rows(state, s, r, &grid, which, y, h),
-        None => virtual_rows(state, s, &grid, which, y, h),
+        Some(r) => reflow_rows(state, s, r, &grid, which, shape, y, h),
+        None => virtual_rows(state, s, &grid, which, shape, y, h),
     };
     // (no scrollbar: the year rail is the Timeline's scroll indicator, as the design draws it;
     // the wheel, the keys and the rail scroll it)
@@ -333,15 +341,19 @@ pub fn dated_grid<'a>(
         })
         .width(Fill)
         .height(Fill);
-    let rail = rail(state, s, &grid, which, y, h);
-    container(dir::row([area.into(), rail]))
-        .padding(dir::pad(Padding {
-            top: 0.0,
-            right: RAIL_END,
-            bottom: 0.0,
-            left: PAD_X,
-        }))
-        .into()
+    // (the Years level has no rail: its cards are the years; the room stays so the width holds)
+    let rail: Element<'a, Message> = match shape.zoom {
+        Zoom::Years => Space::new().width(RAIL_W).into(),
+        _ => rail(state, s, &grid, which, shape, y, h),
+    };
+    let body = container(dir::row([area.into(), rail])).padding(dir::pad(Padding {
+        top: 0.0,
+        right: RAIL_END,
+        bottom: 0.0,
+        left: PAD_X,
+    }));
+    // (Ctrl + wheel and a pinch zoom instead of scrolling: `zoom::update`)
+    lucidra_kit::zoom_input::zoomable(body, |z| Message::Zoom(crate::zoom::Msg::Wheel(z)))
 }
 
 /// The room after the year rail (the card's end edge).
@@ -360,10 +372,12 @@ fn virtual_rows<'a>(
     s: &'static Strings,
     grid: &Grid,
     which: Which,
+    shape: Shape,
     y: f32,
     h: f32,
 ) -> Element<'a, Message> {
     let lib = &state.library;
+    let ord = lib.ordered(which, shape.grouping());
     let shown = grid.visible((y - h).max(0.0), y + 2.0 * h);
     let mut out = column![].width(Fill).align_x(dir::start());
     let top = shown.clone().next().map_or(grid.height, |i| grid.rows[i].y);
@@ -379,14 +393,12 @@ fn virtual_rows<'a>(
             out = out.push(Space::new().height(r.y - bottom));
         }
         out = out.push(match r.kind {
-            RowKind::Header(sec) => section_head(lib, which, sec, r.h, s),
+            RowKind::Header(sec) => head(state, which, shape, &ord, sec, r.h, s),
             RowKind::Tiles { items } => {
-                let ids = lib.items_of(which);
-                let from = match which {
-                    Which::Timeline | Which::Videos => From::Timeline,
-                    Which::Folder(_) => From::Folder,
-                };
+                let ids = grid_items(lib, which, &ord);
+                let from = from_of(which, shape);
                 let label = matches!(which, Which::Folder(_));
+                let pill = shape.zoom != lucidra_core::zoom::Zoom::Tiny;
                 let tiles: Vec<Element<'a, Message>> = (items.0..items.1)
                     .map(|k| {
                         let item = ids[k as usize];
@@ -400,8 +412,18 @@ fn virtual_rows<'a>(
                             // (above the screen: nobody sees it enter)
                             false => 0,
                         };
-                        let build =
-                            || tile(state, item, grid.widths[k as usize], r.h, from, label, s);
+                        let build = || {
+                            tile(
+                                state,
+                                item,
+                                grid.widths[k as usize],
+                                r.h,
+                                from,
+                                label,
+                                pill,
+                                s,
+                            )
+                        };
                         match entering {
                             true => lib.stagger.view(state.now, place, build),
                             false => build(),
@@ -410,7 +432,7 @@ fn virtual_rows<'a>(
                     .collect();
                 dir::row(tiles)
                     .spacing(match which {
-                        Which::Timeline | Which::Videos => library::TIMELINE.gap,
+                        Which::Timeline | Which::Videos => shape.metrics().gap,
                         Which::Folder(_) => library::FOLDER.gap,
                     })
                     .height(r.h)
@@ -423,59 +445,119 @@ fn virtual_rows<'a>(
     out.into()
 }
 
+/// The catalog item behind each index of a grid: a folder's items, or the order of the zoom level.
+fn grid_items<'o>(lib: &'o library::Library, which: Which, ord: &'o Ordered) -> &'o [u32] {
+    match which {
+        Which::Folder(_) => lib.items_of(which),
+        _ => &ord.order,
+    }
+}
+
+/// Where a tile of grid `which` at `shape` was opened from: a year card's cover opens nothing, it
+/// zooms to its year.
+fn from_of(which: Which, shape: Shape) -> From {
+    match (which, shape.grouping()) {
+        (Which::Folder(_), _) => From::Folder,
+        (_, Grouping::Year) => From::Cover,
+        _ => From::Timeline,
+    }
+}
+
+/// A heading row: a day's, or at the Months and Years levels a month's or a year's.
+fn head<'a>(
+    state: &'a State,
+    which: Which,
+    shape: Shape,
+    ord: &Ordered,
+    sec: u32,
+    h: f32,
+    s: &'static Strings,
+) -> Element<'a, Message> {
+    match shape.grouping() {
+        Grouping::Day => section_head(&state.library, which, sec, h, shape.thin_heads(), s),
+        by => crate::zoom::view::group_head(state, ord, by, sec, h, s),
+    }
+}
+
 /// `virtual_rows` while the tiles glide (`Reflow`): each tile near the screen, in the old layout or
 /// the new, is pinned at its place between the two; the headings too. The box is as wide as the
-/// new layout and as tall as the glide's height.
+/// new layout and as tall as the glide's height. A zoom step (`Reflow::zoomed`) glides between
+/// layouts cut by other levels: a tile is found in both by its place in the full day order, and
+/// rides the scroll offset's move (`Reflow::lag`).
 // ponytail: no `STAGGER` wrapper on a gliding tile (a filter change is not a reflow, so the two
 // rarely overlap); wrap `tile` in `lib.stagger.view` if they ever do.
+#[allow(clippy::too_many_arguments)]
 fn reflow_rows<'a>(
     state: &'a State,
     s: &'static Strings,
     r: &crate::reflow::Reflow,
     grid: &Grid,
     which: Which,
+    shape: Shape,
     y: f32,
     h: f32,
 ) -> Element<'a, Message> {
     let lib = &state.library;
     let now = state.now;
+    let ord = lib.ordered(which, shape.grouping());
+    let lag = r.lag(now);
     let (y0, y1) = ((y - h).max(0.0), y + 2.0 * h);
-    let (a, b) = (grid.items_in(y0, y1), r.from().items_in(y0, y1));
-    // only the tiles near the screen in the new layout or in the old, never the span between them
-    // (deep in 100k that span is thousands of tiles)
-    let items = a.clone().chain(b.clone().filter(|k| !a.contains(k)));
+    let yf = r.from_y(y);
+    let (f0, f1) = ((yf - h).max(0.0), yf + 2.0 * h);
+    let (a, b) = (grid.items_in(y0, y1), r.from().items_in(f0, f1));
+    let from_ord = r.from_ord().unwrap_or(&ord);
     let w = r.to_w();
-    let ids = lib.items_of(which);
+    let ids = grid_items(lib, which, &ord);
+    let old_ids = grid_items(lib, which, from_ord);
+    let from = from_of(which, shape);
+    let pill = shape.zoom != lucidra_core::zoom::Zoom::Tiny;
     let mut layers: Vec<Element<'a, Message>> = Vec::with_capacity(a.len() + b.len() + 8);
     for i in grid.visible(y0, y1) {
         if let RowKind::Header(sec) = grid.rows[i].kind
             && let Some((hy, hh)) = r.head(grid, sec, now)
         {
             layers.push(
-                pin(container(section_head(lib, which, sec, hh, s)).width(w))
-                    .position(Point::new(0.0, hy))
+                pin(container(head(state, which, shape, &ord, sec, hh, s)).width(w))
+                    .position(Point::new(0.0, hy + lag))
                     .into(),
             );
         }
     }
-    for k in items {
-        // (a tile near the screen in one layout only has no glide to show: it is where it is
-        // there, so nothing flies a screen's height or a whole library's)
-        let place = match (a.contains(&k), b.contains(&k)) {
-            (true, true) => r.tile(grid, k as u32, now),
-            (true, false) => grid.place(k as u32),
-            _ => r.from().place(k as u32),
-        };
-        let (Some(&item), Some((x, ty, tw, th))) = (ids.get(k), place) else {
-            continue;
-        };
+    let mut put = |item: u32, (x, ty, tw, th): (f32, f32, f32, f32)| {
         // (x counts from the start edge: the end edge in right-to-left)
         let x = if dir::rtl() { w - x - tw } else { x };
         layers.push(
-            pin(tile(state, item, tw, th, From::Timeline, false, s))
-                .position(Point::new(x, ty))
+            pin(tile(state, item, tw, th, from, false, pill, s))
+                .position(Point::new(x, ty + lag))
                 .into(),
         );
+    };
+    // only the tiles near the screen in the new layout or in the old, never the span between them
+    // (deep in 100k that span is thousands of tiles)
+    for k in a.clone() {
+        // (a tile near the screen in one layout only has no glide to show: it is where it is
+        // there, so nothing flies a screen's height or a whole library's)
+        let near_old = r
+            .old_of(&ord, k as u32)
+            .filter(|o| b.contains(&(*o as usize)));
+        let place = match near_old {
+            Some(_) => r.tile(grid, &ord, k as u32, now),
+            None => grid.place(k as u32),
+        };
+        if let (Some(&item), Some(p)) = (ids.get(k), place) {
+            put(item, p);
+        }
+    }
+    for k in b {
+        let seen_new = r
+            .new_of(&ord, k as u32)
+            .is_some_and(|n| a.contains(&(n as usize)));
+        if seen_new {
+            continue;
+        }
+        if let (Some(&item), Some(p)) = (old_ids.get(k), r.from_place(k as u32)) {
+            put(item, p);
+        }
     }
     let content = iced::widget::Stack::with_children(layers)
         .width(w)
@@ -489,15 +571,21 @@ fn section_head<'a>(
     which: Which,
     sec: u32,
     h: f32,
+    thin: bool,
     s: &'static Strings,
 ) -> Element<'a, Message> {
     let (sections, days) = lib.sections_of(which);
     let day = days.get(sec as usize).copied().unwrap_or(0);
     let n = sections.get(sec as usize).map_or(0, |x| x.len as usize);
     let (head, line) = section_words(day, lib.today, n, s);
+    // (the Tiny level: a thin label)
+    let (role, pad) = match thin {
+        true => (Role::META_STRONG, 4.0),
+        false => (SECTION_HEAD, 10.0),
+    };
     container(
         dir::row([
-            text::text(SECTION_HEAD, head).into(),
+            text::text(role, head).into(),
             text::sub(Role::NOTE, line).into(),
         ])
         .spacing(10)
@@ -507,7 +595,7 @@ fn section_head<'a>(
     .width(Fill)
     .align_x(dir::start())
     .align_y(Alignment::End)
-    .padding(Padding::ZERO.bottom(10))
+    .padding(Padding::ZERO.bottom(pad))
     .into()
 }
 
@@ -535,6 +623,7 @@ fn blank<'a>(w: f32, h: f32, opacity: f32, inner: Element<'a, Message>) -> Eleme
 
 /// One tile: the thumbnail cropped to the tile (or the kind's placeholder), a video's `▶ 0:42`
 /// pill at its bottom end, dimmed while its root is offline; a press (or Enter) opens it.
+#[allow(clippy::too_many_arguments)]
 fn tile<'a>(
     state: &'a State,
     item: u32,
@@ -542,6 +631,7 @@ fn tile<'a>(
     h: f32,
     from: From,
     label: bool,
+    pill: bool,
     s: &'static Strings,
 ) -> Element<'a, Message> {
     let lib = &state.library;
@@ -596,16 +686,22 @@ fn tile<'a>(
             blank(w, pic_h, opacity, inner)
         }
     };
-    let pic: Element<'a, Message> = match (it.kind, it.duration_ms) {
-        (Kind::Video, ms) if ms > 0 => {
-            let pill = media::glass_pill(
-                row![
-                    icon::icon(Icon::Play, 10.0).color(m::ON_GLASS),
-                    text::text(Role::META_STRONG, duration(ms)).color(m::ON_GLASS)
-                ]
-                .spacing(4)
-                .align_y(Center),
-            );
+    // (every level but Tiny; the pill fits its tile by its own width: `pill::Pill`)
+    let len =
+        (pill && it.kind == Kind::Video && it.duration_ms > 0).then(|| duration(it.duration_ms));
+    let form = len
+        .as_ref()
+        .map_or(Pill::None, |l| Pill::fit(w, pic_h, l.chars().count()));
+    let pic: Element<'a, Message> = match len {
+        Some(len) if form != Pill::None => {
+            let label = text::text(Role::META_STRONG, len).color(m::ON_GLASS);
+            let pill = media::glass_pill(match form {
+                Pill::Full => row![icon::icon(Icon::Play, 10.0).color(m::ON_GLASS), label]
+                    .spacing(4)
+                    .align_y(Center)
+                    .into(),
+                _ => Element::from(label),
+            });
             stack![
                 pic,
                 container(pill)
@@ -613,7 +709,7 @@ fn tile<'a>(
                     .height(pic_h)
                     .align_x(dir::end())
                     .align_y(Alignment::End)
-                    .padding(8)
+                    .padding(form.margin())
             ]
             .into()
         }
@@ -690,11 +786,12 @@ fn rail<'a>(
     s: &'static Strings,
     grid: &Grid,
     which: Which,
+    shape: Shape,
     y: f32,
     h: f32,
 ) -> Element<'a, Message> {
     let lib = &state.library;
-    let years = lib.years(which, grid);
+    let years = lib.years(which, grid, shape);
     let total = grid.height.max(1.0);
     let room = (h - 40.0).max(40.0);
     // the year shown at the top of the view (bold)
@@ -1077,10 +1174,11 @@ fn folder_grid<'a>(
 ) -> Element<'a, Message> {
     let lib = &state.library;
     let grid_w = (size.width - BAR_ROOM).max(120.0);
-    let grid = lib.layout(which, grid_w, GridLayout::Square);
+    let shape = Shape::from(GridLayout::Square);
+    let grid = lib.layout(which, grid_w, shape);
     let bottom = state.clearance().max(16.0);
     let (y, h) = lib.viewport(which, grid.height + bottom, size.height);
-    let rows = virtual_rows(state, s, &grid, which, y, h);
+    let rows = virtual_rows(state, s, &grid, which, shape, y, h);
     scroll(container(rows).padding(Padding {
         top: 0.0,
         right: if dir::rtl() { 0.0 } else { BAR_ROOM },
