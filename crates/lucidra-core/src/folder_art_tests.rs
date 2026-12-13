@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use crate::folder_art::{FolderArt, find};
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("lucidra-folder-art-{name}-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("lucidra-folder-art-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -32,7 +33,10 @@ fn ac_sc_2_names_rank_in_order_and_any_case() {
     assert_eq!(find(&dir), Some(dir.join("COVER.Jpg")));
     // a name that only starts with a cover name is not one
     let other = temp("rank-near");
-    touch(&other, &["covers.jpg", "cover art.png", "cover.gif", "cover.jpg.bak"]);
+    touch(
+        &other,
+        &["covers.jpg", "cover art.png", "cover.gif", "cover.jpg.bak"],
+    );
     assert_eq!(find(&other), None);
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&other);
@@ -62,7 +66,11 @@ fn ac_sc_3_no_art_is_none_and_asked_once() {
     for _ in 0..50 {
         assert_eq!(cache.get(&dir), None);
     }
-    assert_eq!(cache.reads(), 1, "50 songs of a folder without art: one read");
+    assert_eq!(
+        cache.reads(),
+        1,
+        "50 songs of a folder without art: one read"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
