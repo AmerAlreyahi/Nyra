@@ -79,6 +79,10 @@ pub const TOAST_RISE: f32 = 12.0;
 pub const GLIDE: Duration = Duration::from_millis(260);
 /// Old content fading to new (`Crossfade`): art, text, slideshow, theme, placeholder -> photo.
 pub const CROSSFADE: Duration = Duration::from_millis(250);
+
+/// How long the old frame of a look change may take to arrive and still be shown (a later one
+/// is dropped: the change stays instant, never a late jump back to the old look).
+pub const CROSSFADE_LATE: Duration = Duration::from_millis(50);
 /// The bar's body swapped in place (viewer <-> selection bar).
 pub const MORPH: Duration = Duration::from_millis(200);
 /// A thumbnail arriving in the grid.
@@ -111,6 +115,12 @@ pub const SCROLLBAR_FADE: Duration = Duration::from_millis(300);
 // --- Behaviour timers (not animations, but time the user feels: defined once, here) ---
 /// Media chrome hides after this long without the pointer or a key (viewer, player).
 pub const IDLE: Duration = Duration::from_millis(2000);
+/// The idle warm-up of the glass pipeline starts this long after the window opened (the library has
+/// drawn its first screen; a one-shot wait, not a poll), reads the adapter probe `WARM_PROBE` later
+/// and keeps its empty primitive in the view for `WARM_HOLD` (a frame or two).
+pub const WARM_AFTER: Duration = Duration::from_millis(1500);
+pub const WARM_PROBE: Duration = Duration::from_millis(400);
+pub const WARM_HOLD: Duration = Duration::from_millis(150);
 /// Two clicks this close are a double click.
 pub const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 /// A toast (resume, Copied, Undo) stays this long.

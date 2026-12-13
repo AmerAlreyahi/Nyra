@@ -16,7 +16,7 @@ use iced::{Border, Center, Element, Fill, Length, Padding};
 use super::floating_toolbar::{self as ft, Action};
 use super::icon::Icon;
 use super::scale::{half, len};
-use super::themes::c;
+use super::themes::{c, control};
 use super::tokens::{Role, chrome as k};
 use super::{chrome, dir, media, text};
 
@@ -349,7 +349,7 @@ fn line<'a, M: 'a>(progress: f32) -> Element<'a, M> {
         .height(len(LINE_H))
         .style(move |_| {
             container::Style::default()
-                .background(c().track)
+                .background(control())
                 .border(Border::default().rounded(r))
         });
     container(track)

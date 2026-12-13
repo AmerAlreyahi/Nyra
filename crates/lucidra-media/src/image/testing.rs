@@ -93,6 +93,11 @@ pub fn encode(rgba: &[u8], w: u32, h: u32, format: image::ImageFormat) -> Vec<u8
     out.into_inner()
 }
 
+/// `rgba` (`w × h`) as a JPEG (a photo-like picture makes a realistic decode, unlike a flat one).
+pub fn jpeg_of(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
+    encode(rgba, w, h, image::ImageFormat::Jpeg)
+}
+
 /// A JPEG of one colour.
 pub fn solid_jpeg(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
     let px: Vec<u8> = (0..w * h)

@@ -144,7 +144,7 @@ impl Bar {
 /// The Viewer toolbar: [− zoom +] [rotate flip ♡] [info compare slideshow] [trash more].
 fn viewer_bar(b: &Bar) -> Element<'static, ()> {
     let live = b.live.then_some(());
-    bar::tray(vec![
+    bar::toolbar(vec![
         bar::segment(vec![
             bar::action(Action::new(
                 Icon::ZoomOut,

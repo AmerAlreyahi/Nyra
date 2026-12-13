@@ -90,6 +90,25 @@ pub struct Primitive {
 }
 
 impl Primitive {
+    /// A primitive that draws nothing (epoch 0: `prepare` skips it, but the pipeline it is
+    /// handed to is made first).
+    pub fn empty(bounds: Rectangle) -> Self {
+        Primitive::new(
+            0,
+            bounds,
+            0.0,
+            true,
+            1.0,
+            Backdrop {
+                source: Source::Video,
+                at: bounds,
+                turns: 0,
+                stage: iced::Color::BLACK,
+            },
+            Material::lucidra(),
+        )
+    }
+
     pub fn new(
         epoch: u64,
         rect: Rectangle,
@@ -490,6 +509,7 @@ pub struct Pipeline {
 
 impl shader::Pipeline for Pipeline {
     fn new(device: &wgpu::Device, _: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        let started = std::time::Instant::now();
         let limits = device.limits();
         let can = limits.max_storage_buffers_per_shader_stage >= 3
             && limits.max_storage_buffer_binding_size >= 65_536;
@@ -501,6 +521,9 @@ impl shader::Pipeline for Pipeline {
         // (what `glass::available` reads: until this is known the surfaces keep their flat face)
         super::note_support(p.supported);
         STATS.pipelines.fetch_add(1, Ordering::Relaxed);
+        STATS
+            .pipeline_us
+            .store(started.elapsed().as_micros() as u64, Ordering::Relaxed);
         p
     }
 }

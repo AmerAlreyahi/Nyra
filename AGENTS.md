@@ -42,6 +42,25 @@ nothing that adds delay or weight without a measured reason gets merged.
 - **Measure, don't guess:** a claimed speed-up comes with a number; a regression found later is
   fixed before new features.
 
+## File structure and reuse (owner, 2026-12-13) — binding
+
+Extends the kit's ENG-04 ("small single-purpose files, folders by job"), ENG-02 ("one source of
+truth") and ARC-03 ("every control built once"), which Lucidra already follows in spirit.
+
+- **One folder per feature, many small files, each doing one part** (state, update, view, keys,
+  navigation, …), joined by imports. A part that could serve another feature later goes where
+  both can reach it (the kit, `lucidra-core`, `lucidra-media`), not inside one feature.
+- **App code aims for under ~1,000 lines a file** (most 200–500). It is a guide, not a hard limit:
+  split when a file does more than one job, whatever its length. **Tests don't count** and may
+  stay longer, but live in their own files, not at the bottom of the code file.
+- **Do it twice → share it.** The second time the same logic is needed, move it into one shared
+  function, widget or module and use it from both places. No copied logic where sharing is
+  possible; where it truly isn't, say why in a `ponytail:` comment. Reviewers flag copies.
+- New code follows this now. The existing oversized app files (app.rs 5,047 lines, viewer.rs,
+  video.rs, player.rs, library.rs, view/settings.rs, …) are split in one pure-move refactor right
+  after OLED mode and RAW merge (no behaviour change: every test and golden stays identical); it
+  adds a CI check that warns about any app-code file over 1,000 lines and a duplicate-code report.
+
 ## Pro SDLC for every worker (owner, 2026-12-06) — binding
 
 Lucidra follows the owner's **SDLC Kit** (`AmerAlreyahi/sdlc-kit`, rule IDs from its `RULES.md`, cited
@@ -102,6 +121,11 @@ Reviewers treat an unmarked shortcut as a finding; `rg "ponytail:"` is the list 
 | handover `docs/internal/NEXT_SESSION.md` | `docs/NEXT_SESSION.md`, **committed** (PLAN.md §15.3: nothing lives only in a session) |
 | ADRs `docs/adr/` | `docs/decisions/` |
 | gate in `sdlc.json` | same command as CI's gate job |
+
+**Kit problems are reported by the agent itself** (owner, 2026-12-13): when the kit has a
+missing, wrong or misfiring rule, check, hook or brief, the lead opens (or comments on) an issue on
+`AmerAlreyahi/sdlc-kit` without asking first and gives the owner the link; workers report it to
+the lead. Example: issue #64 (ENG-04 file structure and "do it twice, share it").
 
 Conflicts kept open for the owner (not enabled, see `docs/STATUS.md` "Waiting on the owner"):
 1. **GIT-01 (no AI attribution) vs this environment.** Commits here are authored by the agent and must

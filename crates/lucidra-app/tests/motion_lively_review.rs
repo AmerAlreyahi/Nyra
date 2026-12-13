@@ -70,19 +70,22 @@ fn ac_ml_5_review_a_held_key_slides_once_and_the_new_photo_is_never_faint() {
         let mut s = fresh(lang);
         open_viewer(&mut s, 300, 0);
         let (mut slides, mut faint) = (0, 0);
-        for i in 0..200 {
+        // synthetic time (no sleeps: a loaded runner cannot change the repeat): a step every 33 ms
+        let base = Instant::now();
+        for i in 0..200u32 {
+            let step = base + Duration::from_millis(33) * i;
+            s.viewer.clock = Some(step);
             let before = s.viewer.index;
             let _ = s.update(Message::Viewer(V::Go(Go::Next)));
             assert_eq!(s.viewer.index, before + 1, "step {i}: current at once");
             slides += usize::from(s.viewer.ghost.is_some());
-            std::thread::sleep(Duration::from_millis(16));
-            let now = Instant::now();
+            let now = step + Duration::from_millis(16);
             let _ = s.update(Message::Tick(now));
             if s.viewer.sliding(now) && s.viewer.slide.entering(now).alpha < 1.0 {
                 faint += 1;
             }
-            std::thread::sleep(Duration::from_millis(17));
         }
+        s.viewer.clock = None;
         assert!(
             slides <= 1,
             "[{lang}] a held key slid on {slides} of 200 steps"
@@ -113,7 +116,6 @@ fn ac_ml_5_review_rotate_spam_never_piles_up_turns() {
     for _ in 0..60 {
         let _ = s.update(Message::Viewer(V::Key(Key::RotateCw)));
         worst = worst.max(s.viewer.spin_at(Instant::now()).abs());
-        std::thread::sleep(Duration::from_millis(33));
     }
     assert!(
         worst <= 1.0 + 1e-3,
@@ -148,7 +150,8 @@ fn ac_ml_8_review_reduce_on_then_off_revives_nothing() {
 }
 
 /// AC-ML-5 LIST (B4): a held Delete on a 10,000-song queue keeps every leaving copy in the
-/// bounded list, every frame stays inside the budget, and the clock is off once let go.
+/// bounded list and the clock is off once let go (the frame budget is the ignored release test
+/// `ac_ml_5_held_delete_on_a_10k_queue_frame_cost`: wall-clock asserts do not belong in the gate).
 #[test]
 fn ac_ml_5_review_held_delete_on_a_10k_queue() {
     use lucidra_app::player::{Key, Msg as P, Track};
@@ -162,23 +165,46 @@ fn ac_ml_5_review_held_delete_on_a_10k_queue() {
     s.current.expanded = true;
     let _ = s.update(Message::Tick(Instant::now()));
     s.player.focus = Some(10);
-    let mut r = lucidra_kit::testing::shot::renderer();
-    let mut worst = 0.0f64;
     let mut most = 0;
     for _ in 0..100 {
         let _ = s.update(Message::Player(P::Key(Key::Remove)));
         most = most.max(s.player.list.steps().len());
+        let _ = s.update(Message::Tick(Instant::now()));
+    }
+    assert!(most > 3 && most <= 8, "changes kept in flight: {most}");
+    assert_eq!(s.player.queue.len(), 9_900);
+    let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(3)));
+    assert!(!s.animating());
+    assert!(s.player.list.steps().is_empty());
+}
+
+/// AC-ML-5 perf (release only): the held Delete above, every frame inside 16 ms.
+/// `cargo test --release -p lucidra-app --test motion_lively_review -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement: run with --release --ignored --nocapture"]
+fn ac_ml_5_held_delete_on_a_10k_queue_frame_cost() {
+    use lucidra_app::player::{Key, Msg as P, Track};
+    let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = fresh("en");
+    s.settings.player.panel = true;
+    s.player
+        .queue
+        .add((0..10_000).map(|i| Track::new(format!("/m/t{i}.flac").into())));
+    s.player.queue.set_current(9_000);
+    s.current.expanded = true;
+    let _ = s.update(Message::Tick(Instant::now()));
+    s.player.focus = Some(10);
+    let mut r = lucidra_kit::testing::shot::renderer();
+    let mut worst = 0.0f64;
+    for _ in 0..100 {
+        let _ = s.update(Message::Player(P::Key(Key::Remove)));
         std::thread::sleep(Duration::from_millis(16));
         let _ = s.update(Message::Tick(Instant::now()));
         worst = worst.max(frame(&s, &mut r));
         std::thread::sleep(Duration::from_millis(17));
     }
-    assert!(most > 3 && most <= 8, "changes kept in flight: {most}");
+    println!("PERF held Delete on 10k: worst frame {worst:.2} ms");
     assert!(worst < 16.0, "worst frame {worst:.2} ms");
-    assert_eq!(s.player.queue.len(), 9_900);
-    let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(3)));
-    assert!(!s.animating());
-    assert!(s.player.list.steps().is_empty());
 }
 
 /// Hostile time (B5): ticks going backwards and a huge jump forward never panic and settle.

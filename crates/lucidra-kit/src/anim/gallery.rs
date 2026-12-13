@@ -13,7 +13,7 @@ use iced::{Border, Element, Fill, Length, Rectangle};
 use super::super::context_menu::inert;
 use super::super::dir;
 use super::super::motion::{self, Moving};
-use super::super::themes::c;
+use super::super::themes::{c, edge};
 use super::{Appear, Crossfade, Expand, Glide, Look, Morph, Reactive, Stagger, Switch, Track};
 
 /// The moments a sheet shows, as time since the motion began.
@@ -328,7 +328,7 @@ pub fn sheet(phase: Phase, t0: Instant) -> Element<'static, ()> {
                 .clip(true)
                 .style(|_| container::Style {
                     background: Some(c().elevated.into()),
-                    border: Border::default().rounded(10).color(c().divider).width(1),
+                    border: Border::default().rounded(10).color(edge()).width(1),
                     ..container::Style::default()
                 }),
         ]

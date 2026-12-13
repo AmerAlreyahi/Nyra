@@ -88,7 +88,7 @@ fn no_drawn_shadows() {
 }
 
 /// The files that hold colours as data: tokens, the themes and the screen-edge looks.
-const PALETTES: [&str; 3] = ["tokens.rs", "themes.rs", "looks.rs"];
+const PALETTES: [&str; 4] = ["tokens.rs", "themes.rs", "looks.rs", "oled.rs"];
 
 /// A colour written as numbers: `Color::from_rgb*(<digit>…`, `Color::new(<digit>…`, or a
 /// `0xRRGGBB` literal.
@@ -302,8 +302,19 @@ fn every_text_names_a_bundled_face() {
 }
 
 /// Not components: the kit's data, clock and plumbing.
-const KIT_DATA: [&str; 9] = [
-    "dir", "fade", "lib", "looks", "motion", "scale", "themes", "tokens", "wrap",
+const KIT_DATA: [&str; 12] = [
+    "dir",
+    "fade",
+    "lib",
+    "looks",
+    "motion",
+    "oled",
+    "oled_tests",
+    "oled_review_tests",
+    "scale",
+    "themes",
+    "tokens",
+    "wrap",
 ];
 
 /// Each kit component has its gallery sheet (`testing/gallery.rs`) and its golden images in
