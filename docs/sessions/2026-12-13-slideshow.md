@@ -35,9 +35,25 @@ Branch: `feat/slideshow` (worktree `ag-slideshow`). Spec: `docs/specs/slideshow.
 
 ## Performance
 
-- **Crossfade frame time** (`cargo test --release -p lucidra-app --test slideshow ac_ss_perf_crossfade_frame -- --ignored --nocapture`, 60 frames, `update + view`):
+- **Crossfade `update + view` CPU time (excludes GPU/raster draw)** (`cargo test --release -p lucidra-app --test slideshow ac_ss_perf_crossfade_frame -- --ignored --nocapture`, 60 frames):
   - `p50 = 0.001 ms`, `p95 = 0.003 ms`, `max = 0.028 ms` (budget: `≤ 2.0 ms`, AC-ML-7).
 - **Idle CPU between steps**: `0%` (`State::animating() == false` between fades and when paused; only a single `motion::once` channel timeout thread sleeps until the next step, and nothing runs when paused).
+
+## Review fixes (round 1)
+
+| # | Finding | Commit | Test |
+|---|---|---|---|
+| 1 (HIGH) | Frozen current photo never refined (`Thumb → Screen` / `Preview → Screen`); draw current slot live, freeze only outgoing copy | `84ce5a4` | `viewer::slideshow::update::tests::review_ss_1_thumb_and_preview_refine_live_during_slideshow` |
+| 2 (HIGH) | Mouse Back/Forward (`Msg::Go`) bypassed slideshow and drifted `index` vs `order.pos` | `9550b7c` | `viewer::slideshow::update::tests::review_ss_2_mouse_back_forward_routes_through_slideshow` |
+| 3 (MED) | Uncounted `Awake` holds cancelled each other on Windows; reference-counted `HoldCount` in `lucidra-platform/src/awake.rs` (+ lazy `then` fix in `7c09793`) | `226aec5`, `7c09793` | `awake::tests::review_ss_3_counted_hold_sets_on_first_and_clears_on_last` |
+| 4 (MED) | Wheel, pan, zoom keys, and trailing double-click acted during slideshow | `b6525f5` | `viewer::slideshow::update::tests::review_ss_4_no_zoom_pan_or_double_click_during_slideshow` |
+| 5 (LOW) | Low-entropy shuffle seed; seeded from `std::collections::hash_map::RandomState` | `effc211` | `viewer::slideshow::state::tests::review_ss_5_shuffle_seed_has_entropy` |
+| 6 (LOW) | Duplicated `SLIDESHOW_INTERVALS.contains` and Settings/control-bar setters; unified via `valid_slideshow_interval` and shared setters | `032f4bc` | `slideshow::review_ss_6_settings_shuffle_and_interval_use_shared_setters_mid_show` |
+| 7 (LOW) | Slideshow branches spread across `decode.rs`, `step.rs`, `pose.rs`, `fades.rs`, `app/update.rs`; moved behind slideshow module helpers | `1cbc496`, `963453d` | `viewer::slideshow::state::tests::review_ss_7_slideshow_helpers_cover_neighbours_keys_and_visibility` |
+| 8 (LOW) | Missing kit unit test for `motion::once` firing and drop cancellation | `183af05` | `motion::tests::review_ss_8_once_fires_once_and_drop_exits_thread` |
+| 9 (LOW) | Document `Photo` `fade::alpha()` scaling and test opacity unchanged at rest | `7a70ad7` | `view::photo::tests::review_ss_9_photo_effective_opacity_unchanged_at_rest` |
+| 10 (LOW) | Esc while interval menu is open should close menu before stopping show | `01ae82a` | `viewer::slideshow::update::tests::review_ss_10_esc_closes_interval_menu_before_stopping` |
+| 11 (LOW) | Label perf as `update + view` only; update `STATUS.md`, `NEXT_SESSION.md`, and add review-fixes table | (this commit) | — |
 
 ## Differences from spec
 
