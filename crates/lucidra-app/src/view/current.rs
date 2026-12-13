@@ -4,8 +4,9 @@
 //! while it is dragged, a transparent layer follows the pointer; the 4 s Resume toast after ×.
 //! Pure: a function of `State`.
 use iced::widget::{Space, container, mouse_area, shader, stack};
-use iced::{Element, Fill, Padding};
+use iced::{Element, Fill, Length, Padding};
 use lucidra_core::settings::Corner;
+use lucidra_kit::fade::Shift;
 use lucidra_kit::float_player::{self as fp, FloatPlayer, Press, Words};
 use lucidra_kit::{glass, media, toast};
 
@@ -106,11 +107,96 @@ fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, 
     })
 }
 
+/// The floating player as it was when it went (a drawn copy: no transport answers).
+fn copy<'a>(g: &'a crate::current::Gone, s: &'static Strings) -> Element<'a, Message> {
+    fp::float_player(
+        FloatPlayer {
+            size: g.size,
+            art: g.art.clone(),
+            picture: None,
+            title: &g.title,
+            byline: &g.byline,
+            playing: g.playing,
+            siblings: g.siblings,
+            progress: g.progress,
+            words: words(s),
+            width: g.width,
+        },
+        on,
+    )
+}
+
+/// What the floating player shows now, to be kept for its exit.
+pub fn gone(state: &State, item: Item, s: &'static Strings) -> crate::current::Gone {
+    let pl = &state.player;
+    let (art, title, byline, playing, siblings, progress) = match item {
+        Item::Song => {
+            let t = pl.current().or_else(|| pl.queue.get(0));
+            (
+                t.and_then(|t| t.art_key())
+                    .and_then(|k| pl.row_art(k))
+                    .map(|a| a.row.clone()),
+                t.map_or(String::new(), |t| t.title.clone()),
+                t.and_then(|t| t.artist()).unwrap_or(s.unknown_artist).to_string(),
+                pl.playing(),
+                (pl.has_previous(), true),
+                match pl.duration {
+                    Some(d) if d > 0.0 => (pl.position / d) as f32,
+                    _ => 0.0,
+                },
+            )
+        }
+        Item::Video => {
+            let v = &state.video;
+            (
+                None,
+                v.path
+                    .as_deref()
+                    .and_then(|p| p.file_stem())
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("")
+                    .to_string(),
+                s.g_media.to_string(),
+                v.playing(),
+                (false, false),
+                match v.duration {
+                    Some(d) if d > 0.0 => (v.position / d) as f32,
+                    _ => 0.0,
+                },
+            )
+        }
+    };
+    crate::current::Gone {
+        size: item.size(),
+        art,
+        title,
+        byline,
+        playing,
+        siblings,
+        progress,
+        width: state.float_width(),
+    }
+}
+
 /// The layer over the content card: the floating player at its corner (or following a drag),
 /// the Resume toast. `None` when there is nothing to show.
 pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
     let mut layers: Vec<Element<'a, Message>> = Vec::new();
-    if let Some(item) = state.float_shown() {
+    let live = state.float_shown();
+    // the widget, or (it just went: × stopped it, a stage or the Viewer covered it) the copy of
+    // how it was, fading out and taking no press (`Appear` exit, AC-ML-5)
+    let exit = &state.current.exit;
+    let drawn: Option<(Element<'a, Message>, f32)> = match live {
+        Some(item) => Some((widget(state, item, s), state.current.rise_alpha())),
+        None if exit.visible(state.now) => exit.value().map(|g| {
+            (
+                lucidra_kit::context_menu::inert(copy(g, s)),
+                exit.alpha(state.now),
+            )
+        }),
+        None => None,
+    };
+    if let Some((widget, alpha)) = drawn {
         let end = state.settings.player.corner == Corner::End;
         let x = fp::corner_x(end);
         let right = x == iced::alignment::Horizontal::Right;
@@ -129,10 +215,25 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
                 (fp::INSET + shift, 0.0)
             }
         };
-        // (rising in: a fade with the move)
-        let alpha = state.current.rise_alpha();
+        // (rising in, or leaving: a fade; picked up by a drag: it grows a little; a pill that
+        // turns into a card grows upward, its height gliding. The wrappers are always there, so
+        // the tree keeps its shape between moving and rest.)
+        let pose = Shift {
+            scale: state.current.lift_at(state.now),
+            ..Shift::NONE
+        }
+        .centred();
+        let growing = lucidra_kit::motion::Moving::moving(&state.current.card_h, state.now);
+        let height = match growing {
+            true => Length::Fixed(state.current.card_h.get(0, state.now).max(0.0)),
+            false => Length::Shrink,
+        };
+        let sized = container(lucidra_kit::fade::fade(alpha, pose, || widget))
+            .height(height)
+            .align_y(iced::alignment::Vertical::Bottom)
+            .clip(growing);
         layers.push(
-            container(crate::fades::faded(alpha, || widget(state, item, s)))
+            container(sized)
                 .width(Fill)
                 .height(Fill)
                 .align_x(x)

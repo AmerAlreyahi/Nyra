@@ -7,7 +7,7 @@
 //! Lucidra draws it (logo, name, back / forward, the search field centred, the window buttons),
 //! drags the window from its free space and resizes it from invisible edges.
 pub mod context;
-mod current;
+pub mod current;
 mod found;
 pub mod library;
 mod music;
@@ -641,10 +641,10 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // keeps its widget state (a scrolled grid slides out where it was scrolled)
     let pages = state.pages.view(state.now, |route| page(state, s, *route));
     // (the floating player stays where it is while the pages slide under it)
-    match current::layer(state, s) {
-        Some(layer) => stack![pages, layer].width(Fill).height(Fill).into(),
-        None => pages,
-    }
+    // (the layer is always there, an empty space when nothing floats: a floating player that
+    // came and went would change the pages' place in the tree and reset their scroll)
+    let layer = current::layer(state, s).unwrap_or_else(|| Space::new().into());
+    stack![pages, layer].width(Fill).height(Fill).into()
 }
 
 /// The page of `route` in its card.

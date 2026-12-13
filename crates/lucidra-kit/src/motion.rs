@@ -93,6 +93,8 @@ pub const CHROME_SHIFT: f32 = 8.0;
 pub const ZOOM: Duration = Duration::from_millis(240);
 /// A dragged widget let go settles into its corner; picked up it scales to `DRAG_SCALE`.
 pub const DOCK: Duration = Duration::from_millis(340);
+/// The floating player picked up by a drag grows by this much (a spring, `DOCK`'s pace).
+pub const PICK_UP: f32 = 1.04;
 pub const DRAG_SCALE: f32 = 1.04;
 /// How near a dragged widget may come to the screen's left, right and top
 /// edges, and to its bottom (the taskbar strip), design 3.4.

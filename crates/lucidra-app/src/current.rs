@@ -57,6 +57,19 @@ pub enum Tab {
     Info,
 }
 
+/// The floating player as it was last drawn, kept to be drawn leaving (`Appear` exit, AC-ML-5).
+#[derive(Debug, Clone)]
+pub struct Gone {
+    pub size: Size,
+    pub art: Option<iced::widget::image::Handle>,
+    pub title: String,
+    pub byline: String,
+    pub playing: bool,
+    pub siblings: (bool, bool),
+    pub progress: f32,
+    pub width: f32,
+}
+
 /// What × stopped (the toast's Resume brings it back).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stopped {
@@ -163,6 +176,12 @@ pub struct Current {
     /// The widget settling into its corner after a drop (`DOCK`): how far (screen px, + to the
     /// right) it still is from its place.
     pub dock: lucidra_kit::anim::Glide<1>,
+    /// The widget picked up by a drag: its scale (`PICK_UP`), and its height while a pill turns
+    /// into a card or back (`HERO`).
+    pub lift: lucidra_kit::anim::Glide<1>,
+    pub card_h: lucidra_kit::anim::Glide<1>,
+    /// The widget leaving (× stopped it, a stage or the Viewer covered it): a copy fades out.
+    pub exit: lucidra_kit::anim::Appear<Gone>,
 }
 
 impl Default for Current {
@@ -183,6 +202,21 @@ impl Default for Current {
             dock: lucidra_kit::anim::Glide::with(
                 [0.0],
                 motion::Move::spring(motion::DOCK),
+                Instant::now(),
+            ),
+            lift: lucidra_kit::anim::Glide::with(
+                [1.0],
+                motion::Move::spring(motion::DOCK),
+                Instant::now(),
+            ),
+            card_h: lucidra_kit::anim::Glide::with(
+                [0.0],
+                motion::Move::spring(motion::HERO_OPEN),
+                Instant::now(),
+            ),
+            exit: lucidra_kit::anim::Appear::new(
+                motion::TOAST_PACE,
+                motion::TOAST_ENTER,
                 Instant::now(),
             ),
         }
@@ -263,6 +297,48 @@ impl Current {
         self.dock.set([0.0], now);
     }
 
+    /// After an update: what the floating player shows now (`None`: nothing). A widget that goes
+    /// leaves as a copy of how it was last drawn; a pill that turns into a card (or back) grows
+    /// (shrinks) in height; one that appears starts at rest at its height.
+    pub fn follow_float(&mut self, shown: Option<Gone>, now: Instant) {
+        match shown {
+            Some(g) => {
+                let h = g.size.height_at(g.width);
+                match self.exit.on() {
+                    false => {
+                        self.card_h = lucidra_kit::anim::Glide::with(
+                            [h],
+                            motion::Move::spring(motion::HERO_OPEN),
+                            now,
+                        );
+                        self.exit.show(g, now);
+                    }
+                    true => {
+                        if (self.card_h.target()[0] - h).abs() > 0.5 {
+                            self.card_h.set([h], now);
+                        }
+                        self.exit.refresh(g);
+                    }
+                }
+            }
+            None if self.exit.on() => self.exit.hide(now),
+            None => {}
+        }
+    }
+
+    /// A drag picks the widget up (`PICK_UP`) and the drop puts it down.
+    pub fn lift_to(&mut self, up: bool, now: Instant) {
+        let to = if up { motion::PICK_UP } else { 1.0 };
+        if self.lift.target()[0] != to {
+            self.lift.set([to], now);
+        }
+    }
+
+    /// The widget's drawing scale at `now` (1 at rest).
+    pub fn lift_at(&self, now: Instant) -> f32 {
+        self.lift.get(0, now)
+    }
+
     /// A frame: the clock moves; finished motions are dropped.
     pub fn frame(&mut self, now: Instant) {
         self.now = now;
@@ -324,6 +400,82 @@ mod tests {
         c.dock_from(-300.0, t0);
         motion::set_reduced(false);
         assert_eq!(c.dock.get(0, t0), 0.0, "reduced: already there");
+    }
+
+    fn gone(size: Size) -> Gone {
+        Gone {
+            size,
+            art: None,
+            title: "Glass Harbour".into(),
+            byline: "Artist".into(),
+            playing: true,
+            siblings: (false, true),
+            progress: 0.4,
+            width: 420.0,
+        }
+    }
+
+    /// AC-ML-5 Appear exit: a widget that goes (×, a stage over it) leaves as a copy of how it
+    /// was, which fades out and is let go; the clock stops after; reduced motion is instant.
+    #[test]
+    fn ac_ml_5_the_floating_player_leaves_as_a_fading_copy() {
+        use lucidra_kit::motion::Moving;
+        lucidra_kit::fade::set_cpu(false);
+        motion::set_reduced(false);
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut c = Current::default();
+        c.follow_float(Some(gone(Size::Pill)), t0);
+        assert!(c.exit.on() && c.exit.value().is_some());
+        c.follow_float(Some(gone(Size::Pill)), ms(2000));
+        assert!(!c.exit.moving(ms(2000)), "it stays while shown");
+        c.follow_float(None, ms(2000));
+        assert!(!c.exit.on() && c.exit.visible(ms(2050)), "a copy leaves");
+        assert!(c.exit.alpha(ms(2050)) < 1.0 && c.exit.moving(ms(2050)));
+        assert_eq!(
+            c.exit.value().map(|g| g.title.as_str()),
+            Some("Glass Harbour"),
+            "as it was"
+        );
+        c.exit.prune(ms(5000));
+        assert!(!c.exit.visible(ms(5000)) && !c.exit.moving(ms(5000)), "gone");
+        motion::set_reduced(true);
+        let mut c = Current::default();
+        c.follow_float(Some(gone(Size::Pill)), t0);
+        c.follow_float(None, t0);
+        motion::set_reduced(false);
+        assert!(!c.exit.visible(t0) && !c.exit.moving(t0), "instant");
+    }
+
+    /// AC-ML-5 HERO (pill to card): a pill that turns into a card grows in height by a spring
+    /// and rests at the card's; a widget that appears starts at its height; the pick-up scale
+    /// grows to `PICK_UP` on a drag and returns on the drop.
+    #[test]
+    fn ac_ml_5_a_pill_grows_into_a_card_and_a_drag_picks_it_up() {
+        use lucidra_kit::motion::Moving;
+        lucidra_kit::fade::set_cpu(false);
+        motion::set_reduced(false);
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut c = Current::default();
+        c.follow_float(Some(gone(Size::Pill)), t0);
+        assert_eq!(c.card_h.get(0, t0), Size::Pill.height_at(420.0));
+        assert!(!c.card_h.moving(t0), "a new widget starts at rest");
+        c.follow_float(Some(gone(Size::Card)), ms(100));
+        assert!(c.card_h.moving(ms(100)));
+        let mid = c.card_h.get(0, ms(180));
+        let (a, b) = (Size::Pill.height_at(420.0), Size::Card.height_at(420.0));
+        assert!(mid > a && mid < b + 8.0, "{mid}");
+        assert!(!c.card_h.moving(ms(3000)) && (c.card_h.get(0, ms(3000)) - b).abs() < 0.5);
+        // the pick-up
+        assert_eq!(c.lift_at(t0), 1.0);
+        c.lift_to(true, ms(3000));
+        let m = c.lift_at(ms(3060));
+        assert!(m > 1.0 && m < motion::PICK_UP + 0.02, "{m}");
+        assert!((c.lift_at(ms(6000)) - motion::PICK_UP).abs() < 0.002);
+        c.lift_to(false, ms(6000));
+        assert!((c.lift_at(ms(9000)) - 1.0).abs() < 0.002, "put down");
+        assert!(!c.lift.moving(ms(9000)));
     }
 
     /// AC-FP-5: a drop snaps to the nearer bottom corner, in reading order.
