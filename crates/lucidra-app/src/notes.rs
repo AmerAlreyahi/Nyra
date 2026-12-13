@@ -25,6 +25,8 @@ pub enum Card {
 
 impl Card {
     /// The card the Player shows now: the error, else the Resume offer.
+    // ponytail: the error card clones its message each update while it shows (a rare, short
+    // state); borrow it in `Asked` when an error card is ever up for long.
     pub fn of(v: &crate::video::Video) -> Option<Card> {
         match (v.covers(), &v.failure) {
             (false, _) => None,
