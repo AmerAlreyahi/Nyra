@@ -57,48 +57,19 @@ pub fn open_with(
     ticket: &Ticket,
     mut on: impl FnMut(Result<Step, Error>),
 ) {
-    let live = || !ticket.cancelled();
-    if raw_helper::use_helper() {
-        match decode::sniff_file(path) {
-            Ok(Format::Raw) => {
-                if !live() {
-                    return;
-                }
-                match raw_helper::open(path, room, allow_raw_develop, ticket) {
-                    Ok(reply) => {
-                        if !live() {
-                            return;
-                        }
-                        on(Ok(Step::Header(reply.header)));
-                        if !live() {
-                            return;
-                        }
-                        on(Ok(Step::Meta(reply.meta)));
-                        if !live() {
-                            return;
-                        }
-                        match reply.pixels {
-                            Some(raw_helper::OpenPixels::Screen(px)) => on(Ok(Step::Screen(px))),
-                            Some(raw_helper::OpenPixels::Full(px)) => on(Ok(Step::Full(px))),
-                            None => {}
-                        }
-                    }
-                    Err(e) => {
-                        if live() {
-                            on(Err(e));
-                        }
-                    }
-                }
-                return;
-            }
-            Ok(_) => {}
-            Err(e) => return on(Err(e)),
-        }
+    if is_raw_by_extension(path) {
+        return open_raw(path, room, allow_raw_develop, ticket, &mut on);
     }
+    let live = || !ticket.cancelled();
     let src = match decode::read(path) {
         Ok(src) => src,
         Err(e) => return on(Err(e)),
     };
+    if src.format == Format::Raw && raw_helper::use_helper() {
+        // A RAW under another extension (a DNG named .jpg): never decoded in this process.
+        drop(src);
+        return open_raw(path, room, allow_raw_develop, ticket, &mut on);
+    }
     let header = match decode::header(&src) {
         Ok(h) => h,
         Err(e) => return on(Err(e)),
@@ -151,28 +122,74 @@ pub fn open_with(
     }
 }
 
-/// The full level of `path` (asked for when the zoom needs more pixels than the screen level).
-pub fn full(path: &Path, ticket: &Ticket, mut on: impl FnMut(Result<Step, Error>)) {
-    if raw_helper::use_helper() {
-        match decode::sniff_file(path) {
-            Ok(Format::Raw) => {
-                if ticket.cancelled() {
-                    return;
-                }
-                let result = raw_helper::full(path, ticket);
-                if !ticket.cancelled() {
-                    on(result.map(Step::Full));
-                }
+/// True when `path` names a camera RAW and RAWs go through the helper process. Decided by the
+/// extension alone: no extra stat/open/read for the other formats (round 3, finding 12). A RAW
+/// under a non-RAW extension is caught after the plain read (`Source::format`).
+fn is_raw_by_extension(path: &Path) -> bool {
+    raw_helper::use_helper() && Format::of_path(path) == Some(Format::Raw)
+}
+
+/// [`open_with`] for a RAW, all of it inside the helper process.
+fn open_raw(
+    path: &Path,
+    room: (u32, u32),
+    allow_raw_develop: bool,
+    ticket: &Ticket,
+    on: &mut impl FnMut(Result<Step, Error>),
+) {
+    let live = || !ticket.cancelled();
+    if !live() {
+        return;
+    }
+    match raw_helper::open(path, room, allow_raw_develop, ticket) {
+        Ok(reply) => {
+            if !live() {
                 return;
             }
-            Ok(_) => {}
-            Err(e) => return on(Err(e)),
+            on(Ok(Step::Header(reply.header)));
+            if !live() {
+                return;
+            }
+            on(Ok(Step::Meta(reply.meta)));
+            if !live() {
+                return;
+            }
+            match reply.pixels {
+                Some(raw_helper::OpenPixels::Screen(px)) => on(Ok(Step::Screen(px))),
+                Some(raw_helper::OpenPixels::Full(px)) => on(Ok(Step::Full(px))),
+                None => {}
+            }
+        }
+        Err(e) => {
+            if live() {
+                on(Err(e));
+            }
         }
     }
-    let result = decode::read(path).and_then(|src| {
-        let header = decode::header(&src)?;
-        decode::full(&src, &header)
-    });
+}
+
+/// The full level of `path` (asked for when the zoom needs more pixels than the screen level).
+pub fn full(path: &Path, ticket: &Ticket, mut on: impl FnMut(Result<Step, Error>)) {
+    let via_helper = |on: &mut dyn FnMut(Result<Step, Error>)| {
+        if !ticket.cancelled() {
+            let result = raw_helper::full(path, ticket);
+            if !ticket.cancelled() {
+                on(result.map(Step::Full));
+            }
+        }
+    };
+    if is_raw_by_extension(path) {
+        return via_helper(&mut on);
+    }
+    let src = match decode::read(path) {
+        Ok(src) => src,
+        Err(e) => return on(Err(e)),
+    };
+    if src.format == Format::Raw && raw_helper::use_helper() {
+        drop(src);
+        return via_helper(&mut on);
+    }
+    let result = decode::header(&src).and_then(|h| decode::full(&src, &h));
     if !ticket.cancelled() {
         on(result.map(Step::Full));
     }
