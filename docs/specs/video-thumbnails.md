@@ -1,5 +1,8 @@
 # Spec VT: video frame thumbnails in the library
 
+Status: built on branch `feat/video-thumbnails` (from `claude/sleepy-cannon-e4uhiu`; not pushed). Notes
+`docs/sessions/2026-12-13-video-thumbnails.md`, numbers `docs/perf.md` "Video thumbnails".
+
 Owner, 2026-12-13 (screenshot of the Timeline, red label "No thumbnail yet" on the film tiles).
 Closes library-1 out of scope 5 ("Video frame thumbnails (mpv at 10 %): placeholder tile").
 
@@ -32,3 +35,30 @@ Closes library-1 out of scope 5 ("Video frame thumbnails (mpv at 10 %): placehol
 
 Hover scrubbing previews on tiles; seek-bar thumbnails in the Player (separate item); audio
 cover art in the grid (separate item).
+
+## As built (differences from the text above, and why)
+
+- **Where it lives.** `lucidra-player::mpv::grab` (the handle, the grab, the idle janitor),
+  `lucidra-library::frames` (which frame is good: mean luma < 16 is "nearly black"; the library may not
+  depend on the player, PLAN.md §3, so it is given a `Source`), `lucidra-app::film_frames` (joins them on
+  the pool thread with the tile's ticket). The photo cache, LRU, Clear, ordering and cancellation are
+  `thumbs::load_or_make`'s, unchanged.
+- **One handle per concurrent grab, not per pool thread:** handles are kept in a shared idle store (at most
+  the pool's 3), taken and given back around each grab, and freed by a janitor thread after 30 s idle (the
+  thread exists only while handles do). Same bound, and it frees them without a hook in the pool.
+- **The frame travels as a JPEG file:** mpv's `screenshot-to-file` (JPEG q85, in `<cache>/thumbs/320/tmp/`,
+  removed at once, strays removed by the trim) and the library's existing `thumb::from_bytes` decode it
+  (DCT-scaled). ponytail: `screenshot-raw` through `mpv_command_node` would skip the encode and decode;
+  measured cost is in `docs/perf.md`.
+- **Decode threads: 1 per handle** (`vd-lavc-threads=1`): a 4K HEVC grab peaks ~230 MB instead of ~330 MB
+  and one grab never takes more than a core (three at once: the pool's bound).
+- **Hardware decoding follows the Settings switch** as specified. **Measured finding for the owner:** on the
+  machine that measured here (no usable GPU decoder), the switch ON made a one-frame grab 3-5x slower than
+  OFF (the failed probe costs ~250 ms per film); on a real GPU it is unmeasured. Decision waiting: keep
+  following the switch, or always decode thumbnails in software?
+- **No libmpv:** the first grab finds out, every later one returns at once, nothing is written and nothing is
+  logged; the tile keeps the placeholder until the next start.
+- **A failed film** is `Made::None`, kept for the session by the existing `Thumb::None` in memory; it is not
+  written to disk, so the next start tries it once more.
+- **Reaper bound (ponytail):** at most 4 handles may be closing at once; a drive that hangs mpv's close
+  (4 stuck handles) makes the session's remaining grabs refuse. Retry after a pause once that is seen.
