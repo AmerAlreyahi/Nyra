@@ -15,6 +15,7 @@ pub mod kind;
 pub mod mp4;
 pub mod pathbytes;
 pub mod probe;
+pub mod search;
 pub mod thumbs;
 #[cfg(test)]
 mod thumbs_film_tests;
@@ -111,6 +112,8 @@ pub enum Event {
     Progress(Progress),
     /// Every queued scan is done (or cancelled): the title bar's line goes.
     Idle,
+    /// A search's answer (`search::worker`): its first page, then the rest.
+    Found(search::worker::Found),
     Refused(Refusal),
     /// Rows of a scan could not be written (another program holds the catalog's write lock, the
     /// disk is full; SQLite's words): that scan removes nothing, the next one tries again.
@@ -179,6 +182,7 @@ enum Msg {
 pub struct Library {
     tx: Sender<Msg>,
     cancel: Arc<Mutex<Arc<AtomicBool>>>,
+    search: Sender<search::worker::Request>,
 }
 
 impl Library {
@@ -192,6 +196,8 @@ impl Library {
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(Mutex::new(Arc::new(AtomicBool::new(false))));
         let events: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(events);
+        let found = events.clone();
+        let search = search::worker::spawn(data.clone(), move |f| found(Event::Found(f)));
         let core = Core {
             data,
             options,
@@ -202,7 +208,17 @@ impl Library {
         let _ = std::thread::Builder::new()
             .name("lucidra-db".into())
             .spawn(move || core.run(rx));
-        Library { tx, cancel }
+        Library { tx, cancel, search }
+    }
+
+    /// Searches `text` among `catalog`'s items (AC-SR-5): the answers come as [`Event::Found`] of
+    /// this `generation`; a newer request makes an older one stale.
+    pub fn search(&self, generation: u64, text: String, catalog: Arc<Catalog>) {
+        let _ = self.search.send(search::worker::Request {
+            generation,
+            text,
+            catalog,
+        });
     }
 
     pub fn send(&self, cmd: Cmd) {

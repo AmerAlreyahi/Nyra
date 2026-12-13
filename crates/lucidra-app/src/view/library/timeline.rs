@@ -10,18 +10,7 @@ pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
     let title = s.timeline;
     let kind = Body::of(lib);
     let mode = state.settings.library.layout;
-    let switch = (kind == Body::Grid).then(|| {
-        crate::lively::inline(
-            state,
-            crate::lively::Pick::Layout,
-            &[
-                (GridLayout::Justified, s.l_justified),
-                (GridLayout::Square, s.l_square),
-            ],
-            mode,
-            |l| lm(Msg::Layout(l)),
-        )
-    });
+    let switch = (kind == Body::Grid).then(|| layout_switch(state, s, mode));
     let content = move |k: &Body| -> Element<'a, Message> {
         match k {
             Body::Waiting => Space::new().width(Fill).height(Fill).into(),
@@ -36,6 +25,25 @@ pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
         false => content(&kind),
     };
     page(title, switch, body)
+}
+
+/// The Justified / Square switch at the end of a grid page's head (the Timeline's, the Videos
+/// page's, the Search page's).
+pub fn layout_switch<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    mode: GridLayout,
+) -> Element<'a, Message> {
+    crate::lively::inline(
+        state,
+        crate::lively::Pick::Layout,
+        &[
+            (GridLayout::Justified, s.l_justified),
+            (GridLayout::Square, s.l_square),
+        ],
+        mode,
+        |l| lm(Msg::Layout(l)),
+    )
 }
 
 /// The chips and the grid under the Timeline's title.
@@ -113,6 +121,7 @@ pub fn dated_grid<'a>(
         ))
         .id(match which {
             Which::Videos => library::VIDEOS_ID,
+            Which::Search => library::RESULTS_ID,
             _ => library::TIMELINE_ID,
         })
         .on_scroll(move |v| {

@@ -128,7 +128,7 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
                 match c.to_lowercase().as_str() {
                     "b" => Some(Message::ToggleSidebar),
                     "," => Some(Message::OpenSettings),
-                    "k" => Some(Message::FocusSearch),
+                    "k" | "f" => Some(Message::FocusSearch),
                     "o" if modifiers.shift() => Some(Message::Player(player::Msg::OpenFolder)),
                     "p" if modifiers.shift() && free => {
                         Some(Message::Current(current::Msg::Toggle))

@@ -16,6 +16,7 @@ pub mod pill;
 #[cfg(test)]
 mod pill_tests;
 mod player;
+pub mod search;
 pub mod settings;
 mod settings_mode;
 mod shortcuts;
@@ -35,10 +36,10 @@ use lucidra_kit::sidebar::{self, Group as SideGroup, Item, Sidebar, Storage as M
 use lucidra_kit::text;
 use lucidra_kit::themes::{self, c};
 use lucidra_kit::tokens::{Role, settings::CARD_RADIUS, settings::GUTTER, settings::HEADER};
-use lucidra_kit::tooltip::Why;
-use lucidra_kit::{dir, floating_card, focus, header, logo, modal};
+use lucidra_kit::tooltip::{Why, hint};
+use lucidra_kit::{dir, field, floating_card, focus, header, logo, modal};
 
-use crate::app::{Group, Message, Modal, State};
+use crate::app::{Group, Message, Modal, SEARCH_ID, State};
 use crate::i18n::{self, Strings};
 use crate::route::{Route, Soon};
 
@@ -425,6 +426,24 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         forward_keys,
         state.history.can_forward().then_some(Message::Forward),
     );
+    // (a library with nothing in it has nothing to search: the field says so)
+    let hint_text = match state.library.empty() {
+        true => s.search_nothing,
+        false => s.search_placeholder,
+    };
+    let search = field::search_pill(hint_text, &state.search)
+        .id(SEARCH_ID)
+        .on_input(Message::Search)
+        .width(Fill);
+    // (flow 7 §3.13: the edit menu)
+    let search = lucidra_kit::context_menu::text_area(search, |at, sel, key| {
+        Message::Ctx(crate::context::Msg::Open(
+            crate::context::Place::Text(crate::context::Field::Search, sel),
+            at,
+            key,
+        ))
+    });
+    let search = hint(search, s.search_label, Why::Keys("Ctrl+K"), tooltip_below());
     let mark = image(logo::logo(LOGO)).width(LOGO).height(LOGO);
     let name = text::text(Role::CARD_HEADING, lucidra_core::APP_NAME);
     let start = dir::row([
@@ -464,10 +483,10 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     drag_space(
         dir::row([
             container(start).width(side).align_x(dir::start()).into(),
-            // ponytail: the search pill is hidden until the library can search (AC-UXF-7: a box
-            // that takes text and finds nothing); bring it back (field::search_pill, SEARCH_ID,
-            // Message::Search, s.search_placeholder, s.search_label) with the search itself.
-            Space::new().width(Fill).into(),
+            container(container(search).max_width(SEARCH_W))
+                .center_x(Fill)
+                .padding([0.0, 16.0])
+                .into(),
             container(end).width(side).align_x(dir::end()).into(),
         ])
         .height(HEADER)
@@ -668,8 +687,17 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
 fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, Message> {
     // the Music page is Recently played until the music library arrives (owner 2026-12-12);
     // the floating player shows over it as over every page (what plays is always on screen)
-    if route == Route::Music {
+    if route == Route::Music && !state.searching() {
         return card(state, route, music::page(state, s));
+    }
+    // a search shows its results in the card of the page it was typed on
+    if state.searching() && route == state.route() {
+        let page = search::page(state, s);
+        let page = match library::notice(state, s) {
+            Some(line) => column![page, line].into(),
+            None => page,
+        };
+        return card(state, route, page);
     }
     if route == Route::Videos {
         let page = videos::page(state, s);
@@ -726,6 +754,7 @@ fn card<'a>(
     // room below it, so it never covers the page's words; grids pad their own scroll content)
     let lib = &state.library;
     let scrolls = match route {
+        _ if state.searching() => state.results_grid().is_some(),
         Route::Timeline | Route::Folders => {
             lib.catalog.as_ref().is_some_and(|c| !c.roots.is_empty())
         }

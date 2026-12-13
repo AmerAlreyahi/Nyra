@@ -38,7 +38,8 @@ impl State {
     /// The zoom level of grid `which` (a folder has none).
     pub fn zoom_of(&self, which: Option<Which>) -> Zoom {
         match which {
-            Some(Which::Timeline) => self.settings.library.timeline_zoom,
+            // (the results zoom as the Timeline does: one level for both)
+            Some(Which::Timeline | Which::Search) => self.settings.library.timeline_zoom,
             Some(Which::Videos) => self.settings.library.videos_zoom,
             _ => Zoom::Medium,
         }
@@ -140,7 +141,7 @@ impl State {
         let (generation, filter) = (lib.generation, lib.filter);
         // the level is remembered per page
         match which {
-            Which::Timeline => self.settings.library.timeline_zoom = target,
+            Which::Timeline | Which::Search => self.settings.library.timeline_zoom = target,
             _ => self.settings.library.videos_zoom = target,
         }
         self.remember();
