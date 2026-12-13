@@ -20,6 +20,8 @@ Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single 
 
 ## ✅ Done
 
+- **Library search, first slice** (feat/search, 2026-12-13): FTS5 index, query language (types, dates, sizes, ratios, camera, `in:` …), title-bar search with Ctrl+K / Ctrl+F, results page, zero state; first results ≤ 23 ms p95 on 100k items. Session: `docs/sessions/2026-12-13-search.md`.
+
 | What | Where |
 |---|---|
 | Plan, agent rules (incl. performance-first), ADRs 0001–0005 | `PLAN.md`, `AGENTS.md`, `docs/decisions/` |

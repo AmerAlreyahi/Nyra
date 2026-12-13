@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// Scrolls the Timeline's and the Videos page's grid to `y` (one dated grid is on screen at a time:
+/// Scrolls the Timeline's, the Videos page's and the Search page's grid to `y` (one dated grid is on screen at a time:
 /// the other id finds no scroll area).
 pub(super) fn scroll_both(y: f32) -> Task<Msg> {
     let to = |id| {
@@ -12,7 +12,7 @@ pub(super) fn scroll_both(y: f32) -> Task<Msg> {
             iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
         )
     };
-    Task::batch([to(TIMELINE_ID), to(VIDEOS_ID)])
+    Task::batch([to(TIMELINE_ID), to(VIDEOS_ID), to(RESULTS_ID)])
 }
 
 pub(super) fn to_top() -> Task<Msg> {
