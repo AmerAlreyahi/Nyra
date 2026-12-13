@@ -221,7 +221,72 @@ struct Pending {
     paused: bool,
 }
 
+/// A removed queue row, kept to be drawn leaving.
+#[derive(Debug, Clone)]
+pub struct Gone {
+    pub art: Option<image::Handle>,
+    pub title: String,
+    pub artist: String,
+    pub seconds: u32,
+    pub failed: bool,
+}
+
+/// The queue list's motion after a move or a removal (`LIST`, AC-ML-5): the rows glide from where
+/// they were; a removed row leaves as a drawn copy. At rest: no change, nothing kept.
+#[derive(Debug, Clone)]
+pub struct ListAnim {
+    /// 0 to 1 as the rows settle.
+    k: lucidra_kit::anim::Glide<1>,
+    pub change: lucidra_kit::now_playing::Change,
+    pub leaving: Option<(usize, Gone)>,
+}
+
+impl ListAnim {
+    pub fn at_rest(now: std::time::Instant) -> ListAnim {
+        ListAnim {
+            k: lucidra_kit::anim::Glide::new([1.0], now),
+            change: lucidra_kit::now_playing::Change::None,
+            leaving: None,
+        }
+    }
+
+    /// The rows turn by `change` (a removed one is `gone`); with reduced motion, nothing moves.
+    pub fn start(
+        &mut self,
+        change: lucidra_kit::now_playing::Change,
+        gone: Option<(usize, Gone)>,
+        now: std::time::Instant,
+    ) {
+        use lucidra_kit::motion::{self, Move};
+        self.k = lucidra_kit::anim::Glide::with([0.0], Move::spring(motion::LIST_OPEN), now);
+        self.k.set([1.0], now);
+        (self.change, self.leaving) = (change, gone);
+        self.prune(now);
+    }
+
+    /// How far the rows have settled at `now` (1 at rest).
+    pub fn k(&self, now: std::time::Instant) -> f32 {
+        self.k.get(0, now)
+    }
+
+    /// Lets the motion go once it is over (call on a frame).
+    pub fn prune(&mut self, now: std::time::Instant) {
+        if !lucidra_kit::motion::Moving::moving(&self.k, now) {
+            self.change = lucidra_kit::now_playing::Change::None;
+            self.leaving = None;
+        }
+    }
+}
+
+impl lucidra_kit::motion::Moving for ListAnim {
+    fn moving(&self, now: std::time::Instant) -> bool {
+        lucidra_kit::motion::Moving::moving(&self.k, now)
+    }
+}
+
 pub struct Player {
+    /// The queue's rows gliding after a move or a removal.
+    pub list: ListAnim,
     pub queue: Queue<Track>,
     engine: Option<Arc<dyn PlaybackEngine>>,
     /// The engine is being made (on a worker thread).
@@ -291,6 +356,7 @@ impl Default for Player {
             queue_open: false,
             hover: None,
             queue_scroll: 0.0,
+            list: ListAnim::at_rest(std::time::Instant::now()),
             art: Vec::new(),
             art_at: std::collections::HashMap::new(),
             stage_art: None,
@@ -925,6 +991,10 @@ impl Player {
                 if let Some(f) = self.focus {
                     let by = if key == Key::MoveUp { -1 } else { 1 };
                     self.focus = self.queue.move_by(f, by);
+                    if let Some(to) = self.focus.filter(|to| *to != f) {
+                        let change = lucidra_kit::now_playing::Change::Moved { from: f, to };
+                        self.list.start(change, None, std::time::Instant::now());
+                    }
                     self.queue_dirty = true;
                     self.relink();
                     fx.save = true;
@@ -932,8 +1002,20 @@ impl Player {
             }
             Key::Remove => {
                 if let Some(f) = self.focus
-                    && let Some((_, was_current)) = self.queue.remove(f)
+                    && let Some((gone, was_current)) = self.queue.remove(f)
                 {
+                    let gone = Gone {
+                        art: (gone.art_key())
+                            .and_then(|k| self.row_art(k))
+                            .map(|a| a.row.clone()),
+                        title: gone.title.clone(),
+                        artist: gone.artist().unwrap_or("").to_string(),
+                        seconds: gone.seconds().unwrap_or(0.0).round() as u32,
+                        failed: gone.failed,
+                    };
+                    let change = lucidra_kit::now_playing::Change::Removed { at: f };
+                    self.list
+                        .start(change, Some((f, gone)), std::time::Instant::now());
                     self.queue_dirty = true;
                     self.focus = match self.queue.len() {
                         0 => None,
@@ -965,6 +1047,10 @@ impl Player {
                 if let Some(f) = self.focus
                     && let Some(at) = self.queue.play_next(f)
                 {
+                    if at != f {
+                        let change = lucidra_kit::now_playing::Change::Moved { from: f, to: at };
+                        self.list.start(change, None, std::time::Instant::now());
+                    }
                     self.queue_dirty = true;
                     self.focus = Some(at);
                     self.relink();
@@ -1691,6 +1777,48 @@ pub(crate) mod tests {
         assert_eq!(name(&pl.current().unwrap().path), "3.flac");
         go(&mut pl, &mut p, Msg::Clear);
         assert!(pl.queue.is_empty() && p.queue.is_empty());
+    }
+
+    /// AC-ML-5 LIST: moving a row (Alt+Up) makes the rows glide from where they were; removing
+    /// one makes the rest slide up and the removed row leave as a copy; the clock stops after;
+    /// reduced motion moves nothing.
+    #[test]
+    fn ac_ml_5_queue_reorder_and_remove_glide_and_the_clock_stops() {
+        use lucidra_kit::motion::Moving;
+        use lucidra_kit::now_playing::Change;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let (mut pl, _fake, mut p) = player(4);
+        go(&mut pl, &mut p, Msg::Press(Press::Row(1)));
+        go(&mut pl, &mut p, Msg::Key(Key::Down));
+        assert_eq!(pl.focus, Some(2));
+        let now = std::time::Instant::now();
+        assert!(!pl.list.moving(now) && pl.list.k(now) == 1.0);
+        go(&mut pl, &mut p, Msg::Key(Key::MoveUp));
+        let now = std::time::Instant::now();
+        assert!(pl.list.moving(now), "the rows glide");
+        let Change::Moved { from, to } = pl.list.change else {
+            panic!("{:?}", pl.list.change)
+        };
+        assert_eq!((from, to), (2, 1));
+        let mid = pl.list.k(now + std::time::Duration::from_millis(60));
+        assert!(mid > 0.0 && mid < 1.0, "{mid}");
+        // the row now at `to` was drawn one place lower, the one it passed one place higher
+        assert_eq!(pl.list.change.steps(1), 1.0);
+        assert_eq!(pl.list.change.steps(2), -1.0);
+        assert_eq!(pl.list.change.steps(3), 0.0);
+        go(&mut pl, &mut p, Msg::Key(Key::Remove));
+        assert!(matches!(pl.list.change, Change::Removed { at: 1 }));
+        let (at, gone) = pl.list.leaving.as_ref().expect("the removed row is kept");
+        assert_eq!((*at, gone.title.as_str()), (1, "2"), "{:?}", gone.title);
+        let later = now + std::time::Duration::from_secs(3);
+        pl.list.prune(later);
+        assert!(!pl.list.moving(later) && pl.list.leaving.is_none(), "clock off");
+        assert_eq!(pl.list.change, Change::None);
+        lucidra_kit::motion::set_reduced(true);
+        go(&mut pl, &mut p, Msg::Key(Key::MoveDown));
+        lucidra_kit::motion::set_reduced(false);
+        assert!(!pl.list.moving(std::time::Instant::now()), "instant");
     }
 
     #[test]

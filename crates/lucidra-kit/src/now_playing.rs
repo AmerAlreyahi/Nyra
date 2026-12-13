@@ -432,7 +432,60 @@ pub fn visible_rows(offset: f32, height: f32, total: usize) -> (usize, usize) {
     (first, count)
 }
 
+/// What the last change to the list did to its rows (`LIST`, AC-ML-5): the rows glide from
+/// where they were to where they are, and a removed one leaves as a drawn copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Change {
+    #[default]
+    None,
+    /// The item at `from` now sits at `to`.
+    Moved { from: usize, to: usize },
+    /// The item at `at` was taken out.
+    Removed { at: usize },
+}
+
+impl Change {
+    /// How many rows lower than now (negative: higher) the row now at index `j` was drawn.
+    pub fn steps(self, j: usize) -> f32 {
+        match self {
+            Change::None => 0.0,
+            Change::Moved { from, to } if j == to => from as f32 - to as f32,
+            Change::Moved { from, to } if from < to && (from..to).contains(&j) => 1.0,
+            Change::Moved { from, to } if to < from && (to + 1..=from).contains(&j) => -1.0,
+            Change::Moved { .. } => 0.0,
+            Change::Removed { at } if j >= at => 1.0,
+            Change::Removed { .. } => 0.0,
+        }
+    }
+}
+
+/// The list's motion at one moment: `k` goes 0 to 1 as the rows settle (`REST`: at rest).
+pub struct ListMotion<'a> {
+    pub k: f32,
+    pub change: Change,
+    /// A removed row, at the index it had: drawn fading out in its place, taking no press.
+    pub leaving: Option<(usize, Row<'a>)>,
+}
+
+impl ListMotion<'_> {
+    pub const REST: ListMotion<'static> = ListMotion {
+        k: 1.0,
+        change: Change::None,
+        leaving: None,
+    };
+}
+
 pub fn queue<'a, M: Clone + 'a>(q: Queue<'a>, on: impl Fn(Press) -> M + 'a) -> Element<'a, M> {
+    queue_moving(q, ListMotion::REST, on)
+}
+
+/// [`queue`] with its rows gliding after a change. Every row is wrapped the same way moving or
+/// at rest and the removed row's slot is always a layer, so the tree never changes shape.
+pub fn queue_moving<'a, M: Clone + 'a>(
+    q: Queue<'a>,
+    list: ListMotion<'a>,
+    on: impl Fn(Press) -> M + 'a,
+) -> Element<'a, M> {
     let on = std::rc::Rc::new(on);
     let on_scroll = {
         let on = on.clone();
@@ -467,11 +520,12 @@ pub fn queue<'a, M: Clone + 'a>(q: Queue<'a>, on: impl Fn(Press) -> M + 'a) -> E
                 .into(),
         );
     }
+    let (left, change) = (1.0 - list.k, list.change);
     rows.extend((q.rows.into_iter().enumerate()).map(|(k, r)| {
         let i = q.start + k;
         let menu = menu.clone();
         // (a right-click, Shift+F10 or the Menu key on a row: its menu, flow 7 §3.8)
-        super::context_menu::area(
+        let row = super::context_menu::area(
             row(i, r, i == current, focused == Some(i), &on),
             true,
             move |p, key| {
@@ -481,7 +535,10 @@ pub fn queue<'a, M: Clone + 'a>(q: Queue<'a>, on: impl Fn(Press) -> M + 'a) -> E
                     key,
                 ))
             },
-        )
+        );
+        // (a row glides from where it was: drawn that far from its place)
+        let off = change.steps(i) * step * left;
+        super::fade::drawn(1.0, super::fade::Shift::by(iced::Vector::new(0.0, off)), row)
     }));
     let after = q.total.saturating_sub(q.start + shown);
     if after > 0 {
@@ -491,10 +548,30 @@ pub fn queue<'a, M: Clone + 'a>(q: Queue<'a>, on: impl Fn(Press) -> M + 'a) -> E
                 .into(),
         );
     }
-    let list =
-        scroll::scroll(container(column(rows).spacing(len(ROW_GAP))).padding([0.0, len(8.0)]))
-            .on_scroll(move |v| on_scroll(v.absolute_offset().y))
-            .height(Fill);
+    // (the removed row's slot: always a layer over the rows, an empty space at rest)
+    let gone: Element<'a, M> = match list.leaving {
+        Some((at, r)) if left > 0.0 => super::context_menu::inert(super::fade::fade(
+            left.clamp(0.0, 1.0),
+            super::fade::Shift::NONE,
+            || {
+                container(row(at, r, false, false, &on))
+                    .padding(Padding {
+                        top: step * at as f32,
+                        left: len(8.0),
+                        right: len(8.0),
+                        bottom: 0.0,
+                    })
+                    .into()
+            },
+        )),
+        _ => Space::new().into(),
+    };
+    let list = scroll::scroll(stack![
+        container(column(rows).spacing(len(ROW_GAP))).padding([0.0, len(8.0)]),
+        gone
+    ])
+    .on_scroll(move |v| on_scroll(v.absolute_offset().y))
+    .height(Fill);
     let foot = container(super::button::button(
         super::button::label(w.clear),
         super::button::Kind::Quiet,
@@ -724,5 +801,21 @@ mod tests {
         let (first, count) = visible_rows(1e9, 700.0, 10_000);
         assert_eq!(first + count, 10_000);
         assert_eq!(visible_rows(0.0, 700.0, 0), (0, 0));
+    }
+
+    /// AC-ML-5 LIST: after a move or a removal each row knows how far from its place it was
+    /// drawn (in rows), so the rows glide there; the list keeps its sum (what goes up comes down).
+    #[test]
+    fn ac_ml_5_a_change_says_where_each_row_came_from() {
+        let down = Change::Moved { from: 1, to: 3 };
+        let steps: Vec<f32> = (0..5).map(|j| down.steps(j)).collect();
+        assert_eq!(steps, [0.0, 1.0, 1.0, -2.0, 0.0], "moved down");
+        let up = Change::Moved { from: 3, to: 1 };
+        let steps: Vec<f32> = (0..5).map(|j| up.steps(j)).collect();
+        assert_eq!(steps, [0.0, 2.0, -1.0, -1.0, 0.0], "moved up");
+        let gone = Change::Removed { at: 2 };
+        let steps: Vec<f32> = (0..5).map(|j| gone.steps(j)).collect();
+        assert_eq!(steps, [0.0, 0.0, 1.0, 1.0, 1.0], "the rows after it slide up");
+        assert_eq!(Change::None.steps(2), 0.0);
     }
 }
