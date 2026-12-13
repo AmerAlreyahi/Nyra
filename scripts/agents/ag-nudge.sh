@@ -11,7 +11,8 @@ marker="$tree/.lead-reviewed"
 newest=$(find "$tree" -path "$tree/target-*" -prune -o -path "$tree/.git" -prune -o -type f -newermt "-${idle} minutes" -print -quit 2>/dev/null)
 last_commit=$(git -C "$tree" log -1 --format=%ct 2>/dev/null || echo 0)
 if [ -n "$newest" ] || [ $(( $(date +%s) - last_commit )) -lt $(( idle * 60 )) ]; then echo busy; exit 0; fi
-if [ -f "$marker" ] && [ "$last_commit" -gt "$(stat -c %Y "$marker")" ]; then echo done; exit 0; fi
+dirty=$(git -C "$tree" status --porcelain --untracked-files=no 2>/dev/null | head -1)
+if [ -z "$dirty" ] && [ -f "$marker" ] && [ "$last_commit" -gt "$(stat -c %Y "$marker")" ]; then echo done; exit 0; fi
 H=$(ls -t ~/.gemini/antigravity/daemon/hub_*.json | head -1)
 export ANTIGRAVITY_LS_ADDRESS=127.0.0.1:$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['httpPort'])" "$H")
 export ANTIGRAVITY_CSRF_TOKEN=$(python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print(d.get('csrfToken') or d.get('csrf_token'))" "$H")
