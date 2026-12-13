@@ -107,6 +107,11 @@ pub fn frames_within(
     let deadline = Instant::now() + limits.timeout;
     // (mpv would block on a pipe, or play a folder as a playlist: only a regular file goes in)
     regular_file(path, deadline)?;
+    // (a deadline already gone, e.g. a zero timeout whose file check still answered in time, takes
+    // no handle: it would only be thrown away at the first wait)
+    if Instant::now() >= deadline {
+        return Err(Fail::Timeout);
+    }
     if cancelled() {
         return Err(Fail::Cancelled);
     }

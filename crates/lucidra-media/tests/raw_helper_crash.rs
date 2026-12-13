@@ -20,6 +20,12 @@ struct Case {
     bytes: fn() -> Vec<u8>,
     /// Opening (the viewer's first step) kills the helper; otherwise only the full develop does.
     open_kills: bool,
+    /// The crash is an allocation nobody touches (lazy, no footprint): only a hard address-space cap
+    /// ends it, and macOS has none (ADR 0017), so there the file opens, or the develop runs on
+    /// (brk05: the helper's pid unchanged in CI run 49140135111).
+    // ponytail: macOS skips the crash assertions for these; no cap exists to test, and a footprint
+    // watchdog cannot see untouched memory. Drop the flag if macOS gets an address-space cap.
+    lazy_alloc: bool,
 }
 
 const CRASHES: &[Case] = &[
@@ -27,27 +33,32 @@ const CRASHES: &[Case] = &[
         file: "brk04-ifd-self-loop.dng",
         bytes: gen_brk_04_ifd_self_loop,
         open_kills: true,
+        lazy_alloc: false,
     },
     Case {
         file: "brk14-entry-count-bomb.dng",
         bytes: gen_brk_14_entry_count_bomb,
         open_kills: true,
+        lazy_alloc: true,
     },
     Case {
         file: "brk17-samples-per-pixel-bomb.dng",
         bytes: gen_brk_17_samples_per_pixel_bomb,
         open_kills: true,
+        lazy_alloc: false,
     },
     Case {
         file: "brk05-raw-tile-bomb.dng",
         bytes: gen_brk_05_raw_tile_bomb,
         open_kills: false,
+        lazy_alloc: true,
     },
 ];
 const REFUSED: Case = Case {
     file: "brk15-rw2-borders-outside-sensor.rw2",
     bytes: gen_brk_15_rw2_borders_outside_sensor,
     open_kills: false,
+    lazy_alloc: false,
 };
 
 fn fixture(c: &Case) -> PathBuf {
@@ -106,6 +117,15 @@ fn crash_inputs_kill_the_helper_and_the_app_shows_damaged() {
         assert_valid_dng_opens(&good);
         let before = raw_helper::helper_pid().expect("warm helper");
         let path = fixture(c);
+        if c.lazy_alloc && cfg!(target_os = "macos") {
+            eprintln!(
+                "{}: macOS has no address-space cap: {:?}",
+                c.file,
+                open_err(&path)
+            );
+            assert_valid_dng_opens(&good);
+            continue;
+        }
         if c.open_kills {
             assert!(
                 matches!(open_err(&path), Some(Error::Damaged(_))),
@@ -158,7 +178,8 @@ fn a_crashing_library_thumbnail_leaves_the_viewers_helper_alone() {
     let viewer = raw_helper::helper_pid().unwrap();
     let thumbs = raw_helper::thumb_helper_pid().unwrap();
     assert_ne!(viewer, thumbs, "two helpers");
-    let bomb = fixture(&CRASHES[1]);
+    // (the entry-count bomb is a lazy allocation, which macOS cannot stop: the loop crashes there too)
+    let bomb = fixture(&CRASHES[if cfg!(target_os = "macos") { 0 } else { 1 }]);
     assert!(matches!(
         thumb::make(&bomb, &Ticket::new(), |_| {}),
         Err(Error::Damaged(_))
