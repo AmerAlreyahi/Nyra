@@ -243,6 +243,12 @@ pub enum Key {
     /// Space / Shift+Space: the next / previous photo (never mirrored: not an arrow).
     NextPhoto,
     PreviousPhoto,
+    /// Del (macOS: Cmd+Backspace): the shown photo to the OS trash.
+    Trash,
+    /// F2: rename the shown photo.
+    Rename,
+    /// Ctrl+Z: take back the last trash or rename (while its toast shows).
+    Undo,
 }
 
 #[derive(Debug, Clone)]
@@ -300,13 +306,17 @@ pub enum Msg {
     Library,
     ShowInFolder,
     CopyPath,
+    /// Move to trash, Undo and rename (docs/specs/trash-rename.md).
+    Files(files::Act),
 }
 
 /// What an update asks of the app beyond its task.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Effects {
     /// Save `settings.viewer`.
     pub save: bool,
+    /// Files that left, came back or were renamed: the library follows.
+    pub changed: Vec<files::Change>,
 }
 
 /// The photo a step has just left, kept to be drawn while it fades and drifts out (`SLIDE`,
@@ -364,6 +374,8 @@ pub struct Viewer {
     pub spin: lucidra_kit::anim::Glide<1>,
     pub zen: bool,
     pub fullscreen: bool,
+    /// Del, Undo and the name field (docs/specs/trash-rename.md).
+    pub edits: files::Edits,
     window: Option<window::Id>,
     pool: Option<Pool>,
     to_app: Option<mpsc::UnboundedSender<Done>>,
@@ -402,6 +414,7 @@ impl Default for Viewer {
             spin: lucidra_kit::anim::Glide::new([0.0], Instant::now()),
             zen: false,
             fullscreen: false,
+            edits: files::Edits::default(),
             window: None,
             pool: None,
             to_app: None,
@@ -419,6 +432,7 @@ static NEXT_CHANNEL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64
 // One part of the Viewer per file (ADR 0019); the children see this file's items and imports.
 mod decode;
 mod events;
+pub mod files;
 mod open;
 mod pictures;
 mod pose;

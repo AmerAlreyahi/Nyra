@@ -5,6 +5,7 @@
 use super::scale::{half, len};
 use iced::widget::{Space, container};
 use iced::{Border, Center, Element, Fill, Size};
+use std::borrow::Cow;
 
 use super::text::{font, width};
 use super::themes::c;
@@ -59,14 +60,20 @@ pub fn size_with_actions(label: &str, actions: &[&str]) -> Size {
 }
 
 /// The pill with `label`, corners of `radius` (the window's cut).
-pub fn toast<'a, Message: 'a>(label: &'a str, tone: Tone, radius: f32) -> Element<'a, Message> {
-    made(label, tone, radius, Vec::new(), size(label))
+pub fn toast<'a, Message: 'a>(
+    label: impl Into<Cow<'a, str>>,
+    tone: Tone,
+    radius: f32,
+) -> Element<'a, Message> {
+    let label = label.into();
+    let at = size(&label);
+    made(label, tone, radius, Vec::new(), at)
 }
 
 /// The pill with an action after its label ("Steps cleared · Undo"): the
 /// action's word in `accent`, `text` under the cursor.
 pub fn with_action<'a, Message: Clone + 'a>(
-    label: &'a str,
+    label: impl Into<Cow<'a, str>>,
     tone: Tone,
     radius: f32,
     action: &'a str,
@@ -78,14 +85,15 @@ pub fn with_action<'a, Message: Clone + 'a>(
 /// The pill with several actions after its label ("Exported . Open  Show in
 /// folder"), each an accent word.
 pub fn with_actions<'a, Message: Clone + 'a>(
-    label: &'a str,
+    label: impl Into<Cow<'a, str>>,
     tone: Tone,
     radius: f32,
     actions: Vec<(&'a str, Message)>,
 ) -> Element<'a, Message> {
     use iced::widget::button;
+    let label = label.into();
     let words: Vec<&str> = actions.iter().map(|(a, _)| *a).collect();
-    let at = size_with_actions(label, &words);
+    let at = size_with_actions(&label, &words);
     let words = actions.into_iter().map(|(action, on_press)| {
         let word = button(
             super::text::text(Role::NOTE, action)
@@ -106,7 +114,7 @@ pub fn with_actions<'a, Message: Clone + 'a>(
 }
 
 fn made<'a, Message: 'a>(
-    label: &'a str,
+    label: Cow<'a, str>,
     tone: Tone,
     radius: f32,
     actions: Vec<Element<'a, Message>>,

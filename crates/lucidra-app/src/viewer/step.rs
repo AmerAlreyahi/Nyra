@@ -231,7 +231,9 @@ impl Viewer {
                 fx.save = true;
                 self.menu = false;
             }
+            Msg::Files(act) => return self.files_step(act, settings, fx),
             Msg::Beat(now) => {
+                self.edits.tick(now);
                 if self
                     .note
                     .is_some_and(|(at, _)| now.saturating_duration_since(at) >= NOTE_FOR)
@@ -258,7 +260,13 @@ impl Viewer {
             self.menu = false;
         } else if settings.info {
             settings.info = false;
-            return (Task::none(), Effects { save: true });
+            return (
+                Task::none(),
+                Effects {
+                    save: true,
+                    ..Effects::default()
+                },
+            );
         } else if self.zen {
             self.zen = false;
             self.chrome = true;
@@ -326,6 +334,9 @@ impl Viewer {
             Key::Fullscreen => Msg::Fullscreen,
             Key::NextPhoto => Msg::Go(Go::Next),
             Key::PreviousPhoto => Msg::Go(Go::Previous),
+            Key::Trash => Msg::Files(files::Act::Trash),
+            Key::Rename => Msg::Files(files::Act::Rename),
+            Key::Undo => Msg::Files(files::Act::Undo),
         };
         self.step(msg, settings, rtl, fx)
     }
@@ -346,31 +357,17 @@ impl Viewer {
         (to != self.index).then_some(to)
     }
 
-    pub(super) fn go(&mut self, go: Go, settings: &settings::Viewer) -> Task<Msg> {
-        let Some(to) = self.target(go, settings.loop_ends) else {
-            return Task::none();
-        };
-        // a step past an end says where it came to (AC-UXF-4)
-        self.note = match (go, to.cmp(&self.index)) {
-            (Go::Next, Ordering::Less) => Some((Instant::now(), Wrap::First)),
-            (Go::Previous, Ordering::Greater) => Some((Instant::now(), Wrap::Last)),
-            _ => None,
-        };
-        // the photo it leaves slides out while the new one slides in (AC-ML-5); the new one is
-        // current at once, and a step that finds a slide still going (a held key) skips it
+    /// The photo shown now slides out while the next one slides in (AC-ML-5; a step, or a trash
+    /// that takes the photo away); a step that finds a slide still going (a held key) skips it.
+    pub(super) fn slide_from_here(&mut self, forward: bool) {
         let now = self.clock.unwrap_or_else(Instant::now);
-        let forward = match go {
-            Go::Next => true,
-            Go::Previous => false,
-            Go::First | Go::Last => to > self.index,
-        };
         // (a held key is told by the time since the last step, not by the slide still going: a
         // skipped step leaves the slide idle, and the next repeat would slide again)
         let held = self
             .last_step
             .is_some_and(|t| now.saturating_duration_since(t) < lucidra_kit::motion::SLIDE);
         self.last_step = Some(now);
-        self.ghost = match held || to == self.index {
+        self.ghost = match held {
             true => None,
             false => self.ghost_now(),
         };
@@ -381,6 +378,26 @@ impl Viewer {
             self.slide.start(forward, now);
             self.prune_slide(now);
         }
+    }
+
+    pub(super) fn go(&mut self, go: Go, settings: &settings::Viewer) -> Task<Msg> {
+        let Some(to) = self.target(go, settings.loop_ends) else {
+            return Task::none();
+        };
+        // a step past an end says where it came to (AC-UXF-4)
+        self.note = match (go, to.cmp(&self.index)) {
+            (Go::Next, Ordering::Less) => Some((Instant::now(), Wrap::First)),
+            (Go::Previous, Ordering::Greater) => Some((Instant::now(), Wrap::Last)),
+            _ => None,
+        };
+        let forward = match go {
+            Go::Next => true,
+            Go::Previous => false,
+            Go::First | Go::Last => to > self.index,
+        };
+        self.slide_from_here(forward);
+        // (the name field is for the photo it was opened on)
+        self.edits.renaming = None;
         self.index = to;
         // fit and fill are kept, a set zoom resets (flow 1 step 6) unless it is locked
         self.view.set(self.mode_kept(settings.lock_zoom));

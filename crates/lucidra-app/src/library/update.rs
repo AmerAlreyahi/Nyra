@@ -12,6 +12,12 @@ impl Library {
                 self.event(e);
                 Task::none()
             }
+            Msg::Patched(made_at, cat) => {
+                if let (Some(cat), true) = (cat, made_at == self.generation) {
+                    self.set_catalog(cat);
+                }
+                Task::none()
+            }
             Msg::In(Inbox::Thumb(id, rgba, final_, wrote)) => {
                 self.thumb(id, rgba, final_, wrote, settings.cache_bytes());
                 Task::none()

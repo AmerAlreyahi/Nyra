@@ -360,6 +360,11 @@ impl State {
             minimap: self.viewer.shown && self.viewer.minimap_shown(),
             video_menu: self.video.menu.filter(|_| self.video.covers()),
             video_card: crate::notes::Card::of(&self.video),
+            files: self
+                .viewer
+                .shown
+                .then(|| self.viewer.edits.line())
+                .flatten(),
         };
         self.notes.follow(asked, now);
     }

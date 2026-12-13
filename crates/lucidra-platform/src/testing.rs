@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! What the tests of the file operations share (rename, trash, the Viewer's Del): a scratch
+//! folder that goes with the test, and the probe for a usable OS trash.
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// A fresh folder on the home's own disk (an OS trash needs a drive it can use; the temp dir may
+/// be a RAM disk with none) that is removed when the test ends. Only ever our own scratch folder.
+pub struct Scratch(pub PathBuf);
+
+impl Scratch {
+    pub fn new(tag: &str) -> Scratch {
+        let base = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from)
+            .filter(|h| h.is_dir())
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join(format!(".lucidra-test-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        Scratch(dir)
+    }
+
+    /// A file `name` holding `body`.
+    pub fn file(&self, name: &str, body: &str) -> PathBuf {
+        let p = self.0.join(name);
+        fs::write(&p, body).unwrap();
+        p
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        // a read-only folder (a test made one) must be writable to go
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        }
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The OS has a trash these tests can use (probed by trashing a file in `d`); else the test is to
+/// be skipped (`SKIPPED` on stderr), or fails when `LUCIDRA_REQUIRE_TRASH=1` (the CI jobs set it).
+pub fn has_trash(d: &Scratch) -> bool {
+    let probe = d.file("probe.txt", "probe");
+    let ok = crate::trash::trash(&probe).is_ok();
+    if ok {
+        forget(&probe);
+    } else if std::env::var_os("LUCIDRA_REQUIRE_TRASH").is_some_and(|v| v == "1") {
+        panic!("LUCIDRA_REQUIRE_TRASH=1 but this OS has no usable trash");
+    } else {
+        eprintln!("SKIPPED: no usable OS trash here (set LUCIDRA_REQUIRE_TRASH=1 to require it)");
+    }
+    ok
+}
+
+/// Takes what a test trashed out of the OS trash for good, so a run leaves the user's trash as it
+/// found it (the trash crate's own purge; macOS has none: the item stays, tiny).
+pub fn forget(path: &Path) {
+    #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
+    {
+        use ::trash::os_limited::{list, purge_all};
+        let mine: Vec<_> = list()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|i| i.original_path() == path)
+            .collect();
+        let _ = purge_all(mine);
+    }
+    #[cfg(target_os = "macos")]
+    let _ = path;
+}

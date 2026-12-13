@@ -17,13 +17,14 @@ use lucidra_kit::media::{self, Stage};
 use lucidra_kit::option_list;
 use lucidra_kit::themes::c;
 use lucidra_kit::tokens::{Role, viewer as v, widget_e};
-use lucidra_kit::{chrome, dir, focus, glass, text};
+use lucidra_kit::{chrome, dir, field, focus, glass, text, toast};
 use lucidra_media::image::Error;
 
 use super::photo::Photo;
 use crate::app::{Message, State};
 use crate::fades::{Fades, chrome as ride, faded};
 use crate::i18n::{self, Strings};
+use crate::viewer::files::{self, Act, Line};
 use crate::viewer::{Go, Msg, Stage as Level, Wrap, region, zoom};
 use lucidra_kit::anim::Edge;
 
@@ -187,9 +188,12 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 .unwrap_or_default();
             let position = several.then(|| (vw.index + 1, vw.files.len()));
             ride(alpha, Edge::Top, || {
-                container(top(state, s, &name, position))
-                    .align_top(Fill)
-                    .into()
+                container(column![
+                    top(state, s, &name, position),
+                    rename_refused(state, s)
+                ])
+                .align_top(Fill)
+                .into()
             })
         }
         false => Space::new().into(),
@@ -222,6 +226,8 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             .into()
         },
     ));
+    // "Moved to trash · Undo" (design `viewer/trash-undo`), or why a trash or an Undo failed
+    layers.push(files_note(state, s));
     if let Some(menu) = super::context::layer(state, lucidra_kit::context_menu::Face::Glass, s) {
         layers.push(menu);
     }
@@ -348,6 +354,13 @@ fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             // s.v_slideshow), trash (Icon::Trash, s.v_trash) and ⋯ (Icon::More, s.w_more) are
             // hidden until they are built (AC-UXF-7); a group with no button is not drawn.
         ]),
+        // (trash is built, TR; the design's [trash more] group has ⋯ hidden until it is built)
+        bar::segment(vec![bar::action(Action::new(
+            Icon::Trash,
+            s.v_trash,
+            "Del",
+            Some(vm(Msg::Files(Act::Trash))),
+        ))]),
     ])
 }
 
@@ -467,6 +480,106 @@ fn minimap<'a>(state: &'a State) -> Option<Element<'a, Message>> {
     )
 }
 
+/// The toast over the toolbar, 8 px above it (design `viewer/trash-undo`): "Moved to trash · Undo"
+/// (a count for several, "Renamed · Undo" for a rename), or the failure's line. Its slot is always
+/// there, empty at rest (AC-ML-5).
+fn files_note<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let lift = v::EDGE + chrome_h() + widget_e::WIDGET_GAP;
+    crate::notes::drawn(
+        &state.notes.files,
+        state
+            .viewer
+            .shown
+            .then(|| state.viewer.edits.line())
+            .flatten(),
+        state.now,
+        |line| {
+            let words = files::words::line(line, s);
+            let pill: Element<'a, Message> = match line {
+                Line::Undo { .. } => {
+                    let at = toast::size_with_action(&words, s.v_undo);
+                    container(toast::with_action(
+                        words,
+                        toast::Tone::Neutral,
+                        lucidra_kit::tokens::radius::CARD,
+                        s.v_undo,
+                        vm(Msg::Files(Act::Undo)),
+                    ))
+                    .width(at.width)
+                    .height(at.height)
+                    .into()
+                }
+                Line::Failed(..) => {
+                    toast::toast(words, toast::Tone::Error, lucidra_kit::tokens::radius::CARD)
+                }
+            };
+            container(pill)
+                .width(Fill)
+                .height(Fill)
+                .center_x(Fill)
+                .align_bottom(Fill)
+                .padding(Padding::ZERO.bottom(lift))
+                .into()
+        },
+    )
+}
+
+/// A bar's height (the toolbar the toast stands on).
+fn chrome_h() -> f32 {
+    lucidra_kit::tokens::chrome::HEIGHT
+}
+
+/// The name field in the title pill (F2): the name as typed, Enter renames, Esc cancels.
+fn rename_field<'a>(
+    r: &'a files::Renaming,
+    position: Option<(usize, usize)>,
+) -> Element<'a, Message> {
+    let rtl = dir::rtl();
+    let input = field::input("", &r.text, false, r.refused.is_some())
+        .id(files::FIELD_ID)
+        .on_input(|t| vm(Msg::Files(Act::Edit(t))))
+        .on_submit(vm(Msg::Files(Act::Commit)))
+        .align_x(match rtl {
+            true => iced::alignment::Horizontal::Right,
+            false => iced::alignment::Horizontal::Left,
+        })
+        .width(TITLE_ROOM);
+    let mut line: Vec<Element<'a, Message>> = vec![input.into()];
+    if let Some((at, of)) = position {
+        line.push(
+            text::own(lucidra_kit::tokens::Role::FIGURE, format!("{at} / {of}"))
+                .color(c().text_sub)
+                .wrapping(iced::widget::text::Wrapping::None)
+                .into(),
+        );
+    }
+    chrome::text_bar(dir::row(line).spacing(10.0).align_y(iced::Center))
+}
+
+/// Why the last Enter changed nothing, under the name field.
+fn rename_refused<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let Some(why) = state
+        .viewer
+        .edits
+        .renaming
+        .as_ref()
+        .and_then(|r| r.refused.as_ref())
+    else {
+        return Space::new().into();
+    };
+    // (under the pill: past the back button, as far in as the pill starts)
+    let start = v::EDGE + chrome_h() + widget_e::WIDGET_GAP;
+    container(toast::toast(
+        files::words::failure(why, s),
+        toast::Tone::Error,
+        lucidra_kit::tokens::radius::CARD,
+    ))
+    .width(Fill)
+    .align_x(dir::start())
+    .padding(dir::pad(Padding::ZERO.left(start)))
+    .into()
+}
+
 /// The top bar: back and the title pill at the start, the caption buttons at the end; its free
 /// space drags the window (ADR 0009). macOS keeps its own traffic lights.
 fn top<'a>(
@@ -485,8 +598,11 @@ fn top<'a>(
         if state.rtl() { "Alt+→" } else { "Alt+←" },
         Some(vm(Msg::Library)),
     )));
-    if !name.is_empty() {
-        start.push(bar::title(name, position, TITLE_ROOM));
+    match &state.viewer.edits.renaming {
+        // F2: the name is a field (design-silent: the pill's own look, the field inside it)
+        Some(r) => start.push(rename_field(r, position)),
+        None if !name.is_empty() => start.push(bar::title(name, position, TITLE_ROOM)),
+        None => {}
     }
     let end: Vec<Element<'a, Message>> = match cfg!(target_os = "macos") {
         true => Vec::new(),

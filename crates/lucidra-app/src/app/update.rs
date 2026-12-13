@@ -400,6 +400,14 @@ impl State {
                     return self.collapse();
                 }
             }
+            // Esc in the name field (it keeps its own Esc: the shell hears it captured)
+            Message::Escape | Message::EscapeCaptured
+                if self.modal == Modal::None
+                    && self.viewer.shown
+                    && self.viewer.edits.renaming.is_some() =>
+            {
+                return self.viewer_msg(viewer::Msg::Files(viewer::files::Act::Cancel));
+            }
             Message::Escape if self.modal == Modal::None && self.viewer.shown => {
                 let (task, fx) = self.viewer.escape(&mut self.settings.viewer);
                 if fx.save {
