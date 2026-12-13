@@ -53,8 +53,17 @@ session (no retry), nothing written. The folder picture is opened non-blocking, 
 **All songs** (`library/songs.rs`, `Library::want_songs`, `Library::ask` shared with the grids' `want`): the rows built
 and the rows on screen come from one `window()` the view and the asks share; the asked covers are pinned, stale asks
 are cancelled on scroll (and when the page is left), the worker shrinks the 320 px picture to an 80 px square
-(`cover::row_from_thumb`; texture 25 KB, not 400 KB), a cover made now fades in (`THUMB_IN`), one read back from the
-cache does not.
+(`cover::row_from_thumb`; texture 25 KB, not 400 KB) and sends it as its own `Inbox::Row`, kept in `Library::rows`
+with its own pending map: the 320 px thumbnail stays the file's one picture for the Folders grid (review: the 80 px
+picture had been stored as the file's thumbnail and drawn stretched in Folders; tested in both orders). A cover made
+now fades in (`THUMB_IN`), one read back from the cache does not. The list asks by the window's height, so a resize
+asks the rows it now shows.
+
+**One cover-bytes reader** (`lucidra-core/src/cover_bytes.rs`: `embedded`, `file`, `open`): non-blocking open, regular
+files only, 24 MB cap, used by the library's thumbnails and the player's cover decode (a FIFO named `cover.jpg` or
+like a song no longer blocks the player; `lucidra-player/tests/tags.rs::ac_sc_5_a_fifo_*`). An embedded picture that
+cannot be used (over 4096 px, a GIF, damaged) falls back to the folder's picture in the library's thumbnails
+(`song_covers.rs::ac_sc_2_an_unusable_*`); the player's art choice (embedded when the tag has a picture) is unchanged.
 
 ### AC to tests
 
@@ -75,8 +84,10 @@ cache does not.
    album's `cover.jpg` once when first shown; the folder listing is shared (one read), not the decode.
    ponytail: key the cached thumbnail by the cover file when an album-level key exists.
 3. The row texture is a fixed 80 px (2x of the 40 pt art; `songs::ROW_PX`). ponytail: take the window's scale.
-4. The queue, mini player and stage still draw the player's decoded art by its key (one cover per album
+4. A replaced `cover.jpg` shows its old picture until the thumbnail cache is cleared (the cached thumbnail is
+   trusted by the song's id; a `ponytail:` in `thumbs.rs` names the upgrade: compare the folder art's modified time).
+5. The queue, mini player and stage still draw the player's decoded art by its key (one cover per album
    folder, decoded at the right size for the stage); only their lookup is shared with All songs, not the cache.
    Merging the two caches is a follow-up once the player's queue is library-backed.
-5. The embedded-cover size limit now applies to library thumbnails too (a side over 4096 px gets the
+6. The embedded-cover size limit now applies to library thumbnails too (a side over 4096 px gets the
    placeholder, as the player's cover decode already did).
