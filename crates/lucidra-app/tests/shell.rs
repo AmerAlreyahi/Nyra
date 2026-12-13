@@ -119,10 +119,15 @@ fn timeline() {
 /// The OLED mode (AC-OLED-4, AC-OLED-7): every surface `#000000`, no edge anywhere; English and
 /// Arabic, at 1x. Files: `shell-<name>-oled-<ltr|rtl>@1x.png`.
 fn oled_render(dir: Direction, prepare: impl Fn(&mut State)) -> (u32, u32, Vec<u8>) {
-    oled_render_at(SIZE, dir, prepare)
+    oled_render_at(SIZE, 1.0, dir, prepare)
 }
 
-fn oled_render_at(size: Size, dir: Direction, prepare: impl Fn(&mut State)) -> (u32, u32, Vec<u8>) {
+fn oled_render_at(
+    size: Size,
+    scale: f32,
+    dir: Direction,
+    prepare: impl Fn(&mut State),
+) -> (u32, u32, Vec<u8>) {
     let mut s = state(ThemeId::Sapphire, dir);
     s.settings.appearance.mode = ThemeMode::Oled;
     prepare(&mut s);
@@ -130,7 +135,7 @@ fn oled_render_at(size: Size, dir: Direction, prepare: impl Fn(&mut State)) -> (
     let out = testing::render_rgba_in(
         || lucidra_app::view::view(&s),
         size,
-        1.0,
+        scale,
         &lucidra_kit::themes::OLED,
         dir,
     );
@@ -139,34 +144,22 @@ fn oled_render_at(size: Size, dir: Direction, prepare: impl Fn(&mut State)) -> (
 }
 
 fn check_oled(name: &str, prepare: impl Fn(&mut State)) {
-    check_oled_at(name, SIZE, prepare);
+    check_oled_at(name, SIZE, 1.0, prepare);
 }
 
-fn check_oled_at(name: &str, size: Size, prepare: impl Fn(&mut State)) {
+fn check_oled_at(name: &str, size: Size, scale: f32, prepare: impl Fn(&mut State)) {
     if !testing::goldens_comparable() {
         return;
     }
     for dir in Direction::ALL {
-        let (w, h, px) = oled_render_at(size, dir, &prepare);
-        let path = file(&format!("shell-{name}-oled-{}@1x", dir.id()));
-        if std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some() {
-            testing::write_png(&path, w, h, &px).unwrap();
-            continue;
+        let (w, h, px) = oled_render_at(size, scale, dir, &prepare);
+        let path = file(&format!("shell-{name}-oled-{}@{scale}x", dir.id()));
+        // ponytail: zero channel slack for OLED (a grey fill must fail; the other themes' 24
+        // levels would hide it); still 1 pixel in 1000 may differ across CPUs.
+        let name = format!("{name}-oled-{}", dir.id());
+        if let Err(e) = testing::golden::compare_within(&path, "shell", &name, w, h, &px, 0) {
+            panic!("{e}");
         }
-        let bytes =
-            std::fs::read(&path).unwrap_or_else(|_| panic!("{}: no golden", path.display()));
-        let (gw, gh, golden) = testing::decode_png(&bytes).unwrap();
-        assert_eq!((gw, gh), (w, h), "{}", path.display());
-        // ponytail: zero channel tolerance for OLED (a grey fill must fail, the 24-level slack of
-        // the other themes would hide it); still 1 pixel in 1000 may differ across CPUs.
-        let off = (px.chunks(4).zip(golden.chunks(4)))
-            .filter(|(a, b)| a != b)
-            .count();
-        assert!(
-            off * 1000 <= (w * h) as usize,
-            "{}: {off} pixels differ",
-            path.display()
-        );
     }
 }
 
@@ -178,6 +171,10 @@ fn check_oled_at(name: &str, size: Size, prepare: impl Fn(&mut State)) {
 fn ac_oled_7_goldens() {
     check_oled("timeline", |_| {});
     check_oled("settings-appearance", |s| {
+        let _ = s.update(Message::OpenSettings);
+    });
+    // (the mode row at 1.5x: a narrower dialog, the cards narrower still)
+    check_oled_at("settings-appearance", SIZE, 1.5, |s| {
         let _ = s.update(Message::OpenSettings);
     });
     check_oled("shortcuts", |s| {
@@ -231,7 +228,7 @@ fn organise_closed_on_a_placeholder() {
 
 #[test]
 fn settings_appearance() {
-    check("settings-appearance", &[1.0], |s| {
+    check("settings-appearance", &[1.0, 1.5], |s| {
         let _ = s.update(Message::OpenSettings);
         assert_eq!(s.modal, Modal::Settings(SettingsPage::Appearance));
     });
