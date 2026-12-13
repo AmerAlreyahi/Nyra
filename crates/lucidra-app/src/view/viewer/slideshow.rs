@@ -7,12 +7,12 @@
 use iced::widget::{Space, column, container, mouse_area, opaque};
 use iced::{Element, Fill, Length, Padding};
 use lucidra_core::settings::SLIDESHOW_INTERVALS;
+use lucidra_kit::chrome;
 use lucidra_kit::floating_toolbar::{self as bar, Action};
 use lucidra_kit::icon::Icon;
 use lucidra_kit::media::{self, Stage};
 use lucidra_kit::option_list;
 use lucidra_kit::tokens::widget_e;
-use lucidra_kit::chrome;
 
 use super::{MENU_W, Photo, vm};
 use crate::app::{Message, State};
@@ -113,8 +113,13 @@ pub(super) fn control_layer<'a>(state: &'a State, s: &'static Strings) -> Elemen
                 Some(ss(SsMsg::IntervalMenu)),
             ),
             bar::action(
-                Action::new(Icon::Shuffle, s.w_shuffle, "", Some(ss(SsMsg::ToggleShuffle)))
-                    .on(settings.slideshow_shuffle),
+                Action::new(
+                    Icon::Shuffle,
+                    s.w_shuffle,
+                    "",
+                    Some(ss(SsMsg::ToggleShuffle)),
+                )
+                .on(settings.slideshow_shuffle),
             ),
         ]),
         bar::segment(vec![bar::action(Action::new(

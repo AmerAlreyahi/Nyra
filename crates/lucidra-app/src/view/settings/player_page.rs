@@ -201,7 +201,10 @@ const INTERVALS: [Interval; 5] = [
 
 impl std::fmt::Display for Interval {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(crate::view::viewer::interval_label(self.0, crate::i18n::s()))
+        f.write_str(crate::view::viewer::interval_label(
+            self.0,
+            crate::i18n::s(),
+        ))
     }
 }
 

@@ -85,8 +85,12 @@ impl Viewer {
                 fx.save = true;
                 if self.slideshow.active {
                     let seed = self.slideshow.next_seed(now);
-                    self.slideshow.order =
-                        Order::new(self.files.len(), self.index, settings.slideshow_shuffle, seed);
+                    self.slideshow.order = Order::new(
+                        self.files.len(),
+                        self.index,
+                        settings.slideshow_shuffle,
+                        seed,
+                    );
                     return self.want();
                 }
                 Task::none()
@@ -131,8 +135,12 @@ impl Viewer {
         self.slideshow.pending = None;
         self.slideshow.pending_forward = true;
         self.slideshow.failed.clear();
-        self.slideshow.order =
-            Order::new(self.files.len(), self.index, settings.slideshow_shuffle, seed);
+        self.slideshow.order = Order::new(
+            self.files.len(),
+            self.index,
+            settings.slideshow_shuffle,
+            seed,
+        );
 
         // Hide chrome (as zen) and fit the photo (AC-SS-2).
         self.zen = true;
@@ -301,8 +309,12 @@ impl Viewer {
         }
         let now = self.now();
         let seed = self.slideshow.next_seed(now);
-        self.slideshow.order =
-            Order::new(self.files.len(), self.index, settings.slideshow_shuffle, seed);
+        self.slideshow.order = Order::new(
+            self.files.len(),
+            self.index,
+            settings.slideshow_shuffle,
+            seed,
+        );
         if self.slideshow.pending.is_none()
             && self.slideshow.armed_at.is_none()
             && !self.slideshow.paused
