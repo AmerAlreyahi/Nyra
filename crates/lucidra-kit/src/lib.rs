@@ -78,6 +78,7 @@ pub mod toast;
 pub mod tooltip;
 pub mod waveform;
 pub mod wrap;
+pub mod zoom_input;
 
 #[cfg(feature = "testing")]
 pub mod testing;
