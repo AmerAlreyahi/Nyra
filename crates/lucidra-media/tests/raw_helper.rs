@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use lucidra_media::image::raw_helper;
+use lucidra_media::image::testing::solid_jpeg;
 use lucidra_media::image::{self as media, Error, Step, Ticket, thumb};
 
 #[test]
@@ -161,6 +162,36 @@ fn round3_9_the_helper_does_not_inherit_the_parents_environment() {
     assert!(
         !seen.contains("hunter2") && !seen.contains("HOME="),
         "leaked: {seen}"
+    );
+    raw_helper::shutdown();
+}
+
+/// Round 3, finding 12: RAW is decided by extension (no extra read for other formats); a DNG
+/// renamed `.jpg` is still caught from the bytes the plain read has and goes to the helper, and a
+/// real JPEG never starts one.
+#[test]
+fn round3_12_extension_decides_and_a_disguised_dng_still_reaches_the_helper() {
+    let _g = setup_helper();
+    raw_helper::shutdown();
+    let dir = temp_dir("disguise");
+    let jpg = dir.join("real.jpg");
+    std::fs::write(&jpg, solid_jpeg(64, 48, [1, 2, 3])).unwrap();
+    let mut got = false;
+    media::open(&jpg, (640, 480), &Ticket::new(), |s| {
+        got |= matches!(s, Ok(Step::Screen(_)))
+    });
+    assert!(got);
+    assert_eq!(
+        raw_helper::helper_pid(),
+        None,
+        "a JPEG never starts the helper"
+    );
+    let fake = dir.join("renamed.jpg");
+    std::fs::write(&fake, valid_dng_bytes()).unwrap();
+    assert_valid_dng_opens(&fake);
+    assert!(
+        raw_helper::helper_pid().is_some(),
+        "a DNG named .jpg is decoded in the helper"
     );
     raw_helper::shutdown();
 }
