@@ -384,6 +384,9 @@ pub struct Library {
     last_scrolled: Option<(Which, f32)>,
     fade_now: Instant,
     pending: HashMap<Id, Ticket>,
+    /// Files whose thumbnail could not be made (a film mpv cannot play, a damaged photo): not asked
+    /// again this session even after the LRU dropped their `Thumb::None`.
+    failed: HashSet<Id>,
     pool: Option<Pool>,
     cache: Option<PathBuf>,
     pub cache_used: Option<u64>,
@@ -432,6 +435,7 @@ impl Default for Library {
             last_scrolled: None,
             fade_now: Instant::now(),
             pending: HashMap::new(),
+            failed: HashSet::new(),
             pool: None,
             cache: None,
             cache_used: None,
@@ -1083,6 +1087,11 @@ impl Library {
     }
 
     /// `id`'s thumbnail opacity (0..1, `Soft`): 1 unless it arrived a moment ago.
+    /// Whether `id`'s thumbnail failed this session (it is not asked again).
+    pub fn failed(&self, id: &Id) -> bool {
+        self.failed.contains(id)
+    }
+
     pub fn thumb_alpha(&self, id: &Id) -> f32 {
         match self.fresh.get(id) {
             Some(shown) => shown.alpha(self.fade_now),
@@ -1118,7 +1127,12 @@ impl Library {
                     bytes,
                 )
             }
-            None => (Thumb::None, 64),
+            None => {
+                if final_ {
+                    self.failed.insert(id);
+                }
+                (Thumb::None, 64)
+            }
         };
         // AC-MR-6: a picture that turns up on a tile that had none fades in, if it was made just
         // now (a preview, or written to the cache: `wrote`); one read back from the disk cache
@@ -1203,7 +1217,7 @@ impl Library {
                 self.thumbs.get_mut(&it.id),
                 Some(Thumb::None | Thumb::Picture { final_: true, .. })
             );
-            if has_final || self.pending.contains_key(&it.id) {
+            if has_final || self.failed.contains(&it.id) || self.pending.contains_key(&it.id) {
                 continue;
             }
             let Some(path) = cat.path(item) else { continue };
