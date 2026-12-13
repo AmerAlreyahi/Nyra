@@ -121,8 +121,9 @@ pub(super) fn open_for_write(path: &Path) -> std::io::Result<File> {
 pub(super) fn install_process_guards() {
     #[cfg(target_os = "linux")]
     unsafe {
-        // Die immediately if parent exits or is killed (no orphaned helper).
-        let _ = libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+        // No PR_SET_PDEATHSIG: Linux ties it to the parent's SPAWNING THREAD, so a pool thread
+        // that exits would kill a healthy helper mid-request. The watchdog (parent changed) ends
+        // an orphan within 200 ms instead (round 3, finding 10).
         let limit = mem_limit_bytes();
         let rlim = libc::rlimit {
             rlim_cur: limit,
@@ -132,7 +133,9 @@ pub(super) fn install_process_guards() {
     }
     #[cfg(target_os = "macos")]
     unsafe {
-        // Best-effort data segment cap (modern macOS ignores RLIMIT_AS).
+        // ponytail: macOS does not enforce RLIMIT_DATA for mmap, so a looping hostile file can
+        // still grow ~2 GB/s until the 5 s timeout kills it; sample the task footprint in the
+        // watchdog and exit over the cap when a macOS machine shows it matters.
         let limit = mem_limit_bytes();
         let rlim = libc::rlimit {
             rlim_cur: limit,
@@ -193,4 +196,41 @@ impl Drop for WinJob {
             windows_sys::Win32::Foundation::CloseHandle(self.0);
         }
     }
+}
+
+/// Longest a single request may run inside the helper before it exits on its own (above the
+/// parent's own longest timeout, so the parent normally acts first; this is the net when the
+/// parent is hung or gone).
+const SELF_DEADLINE_MS: u64 = 30_000;
+
+static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+pub(super) fn millis_since_start() -> u64 {
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
+}
+
+/// Exits the helper when its parent has changed (it died; the helper was re-parented) or when a
+/// request has run past [`SELF_DEADLINE_MS`] (`started` is the request start in ms + 1, 0 idle).
+pub(super) fn spawn_watchdog(started: &'static std::sync::atomic::AtomicU64) {
+    #[cfg(unix)]
+    let parent = unsafe { libc::getppid() };
+    millis_since_start();
+    let _ = std::thread::Builder::new()
+        .name("lucidra-raw-watchdog".into())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                #[cfg(unix)]
+                if unsafe { libc::getppid() } != parent {
+                    std::process::exit(0);
+                }
+                let s = started.load(std::sync::atomic::Ordering::Relaxed);
+                if s != 0 && millis_since_start() + 1 > s + SELF_DEADLINE_MS {
+                    std::process::exit(2);
+                }
+            }
+        });
 }

@@ -21,12 +21,18 @@ pub(super) const MAX_TEMP_PIXELS: u64 = 268_435_456;
 
 pub(super) const OP_OPEN: u8 = 1;
 pub(super) const OP_FULL: u8 = 2;
+/// `[id 0][OP_CANCEL][target id u64]`: stop the running request with that id between stages.
+pub(super) const OP_CANCEL: u8 = 3;
 
 pub(super) const FLAG_ALLOW_DEVELOP: u8 = 1 << 0;
 pub(super) const FLAG_THUMB_ONLY: u8 = 1 << 1;
 
 pub(super) const STATUS_OK: u8 = 0;
 pub(super) const STATUS_ERR: u8 = 1;
+/// The first frame a helper writes: `[id 0][STATUS_HELLO][protocol u32][build id]`.
+pub(super) const STATUS_HELLO: u8 = 2;
+/// Bumped whenever the frames change.
+pub(super) const PROTOCOL: u32 = 1;
 
 pub(super) const PIXEL_NONE: u8 = 0;
 pub(super) const PIXEL_INLINE: u8 = 1;
@@ -259,7 +265,7 @@ pub(super) fn encode_ok(req_id: u64, ok: &ServerOk) -> Vec<u8> {
     match &ok.pixels {
         None => enc.u8(PIXEL_NONE),
         Some((stage, rgba, temp_path)) => {
-            if rgba.pixels.len() <= INLINE_PIXEL_LIMIT {
+            if rgba.pixels.len() <= super::inline_pixel_limit() {
                 enc.u8(PIXEL_INLINE);
                 enc.u8(*stage);
                 enc.u32(rgba.width);
@@ -426,4 +432,24 @@ pub(super) fn decode_response(
         meta,
         pixels,
     })
+}
+
+pub(super) fn encode_hello() -> Vec<u8> {
+    let mut enc = Encoder::new();
+    enc.u64(0);
+    enc.u8(STATUS_HELLO);
+    enc.u32(PROTOCOL);
+    enc.bytes(env!("CARGO_PKG_VERSION").as_bytes());
+    enc.buf
+}
+
+/// True when `frame` is a hello from a helper of this very build (same protocol and version).
+pub(super) fn is_current_hello(frame: &[u8]) -> bool {
+    frame == encode_hello()
+}
+
+/// The id a Cancel frame points at (`None` for any other frame).
+pub(super) fn cancel_target(frame: &[u8]) -> Option<u64> {
+    let mut dec = Decoder::new(frame);
+    (dec.u64()? == 0 && dec.u8()? == OP_CANCEL).then(|| dec.u64())?
 }
