@@ -504,3 +504,50 @@ fn review_ss_2_mouse_back_forward_routes_through_slideshow() {
     let _ = v.update(Msg::Slideshow(SsMsg::Stop), &mut s, false);
     assert_eq!(v.index, shown);
 }
+
+#[test]
+fn review_ss_4_no_zoom_pan_or_double_click_during_slideshow() {
+    use iced::Vector;
+
+    let t0 = Instant::now();
+    let mut v = viewer_with(3, 0, t0);
+    let mut s = settings::Viewer::default();
+    v.fullscreen = false;
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    assert!(v.slideshow.active);
+    assert!(v.fullscreen);
+    let fit_view = v.view;
+
+    // Wheel, pan, zoom messages, and zoom keys do nothing while slideshow runs.
+    let _ = v.update(
+        Msg::Wheel {
+            notches: 2.0,
+            at: Point::new(200.0, 200.0),
+        },
+        &mut s,
+        false,
+    );
+    let _ = v.update(Msg::Pan(Vector::new(40.0, 40.0)), &mut s, false);
+    let _ = v.update(Msg::ZoomIn, &mut s, false);
+    let _ = v.update(Msg::Zoom(zoom::Mode::Scale(2.0)), &mut s, false);
+    let _ = v.update(Msg::Key(Key::ZoomIn), &mut s, false);
+    let _ = v.update(Msg::Key(Key::Actual), &mut s, false);
+    assert_eq!(v.view, fit_view, "view stays at Fit during slideshow");
+    assert!(v.glide.is_none());
+
+    // Direct DoubleClick while running does not toggle fullscreen.
+    let _ = v.update(Msg::DoubleClick, &mut s, false);
+    assert!(v.fullscreen);
+
+    // Real double-click sequence: Click stops the slideshow (restoring fullscreen=false),
+    // and the trailing UndoClick + DoubleClick must NOT toggle fullscreen back on.
+    let _ = v.update(Msg::Click, &mut s, false);
+    assert!(!v.slideshow.active);
+    assert!(!v.fullscreen);
+    let _ = v.update(Msg::UndoClick, &mut s, false);
+    let _ = v.update(Msg::DoubleClick, &mut s, false);
+    assert!(
+        !v.fullscreen,
+        "double-click that ended a slideshow must not re-enter fullscreen"
+    );
+}
