@@ -22,6 +22,8 @@ mod client;
 mod codec;
 mod guard;
 mod server;
+#[cfg(test)]
+mod tests;
 
 pub use client::{full, helper_pid, open, shutdown, thumb};
 pub use server::serve;
