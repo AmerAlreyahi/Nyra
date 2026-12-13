@@ -31,7 +31,7 @@ pub(super) const FLAG_THUMB_ONLY: u8 = 1 << 1;
 
 pub(super) const STATUS_OK: u8 = 0;
 pub(super) const STATUS_ERR: u8 = 1;
-/// The first frame a helper writes: `[id 0][STATUS_HELLO][protocol u32][build id]`.
+/// The first frame a helper writes: `[id 0][STATUS_HELLO][protocol u32][version][build id]`.
 pub(super) const STATUS_HELLO: u8 = 2;
 /// `[id][STATUS_DEVELOPING]`: sent once, before the long develop stage of a request. A Cancel that
 /// reaches a request past this point kills the helper (a develop does not stop between stages).
@@ -447,10 +447,12 @@ pub(super) fn encode_hello() -> Vec<u8> {
     enc.u8(STATUS_HELLO);
     enc.u32(PROTOCOL);
     enc.bytes(env!("CARGO_PKG_VERSION").as_bytes());
+    enc.bytes(env!("LUCIDRA_BUILD_ID").as_bytes());
     enc.buf
 }
 
-/// True when `frame` is a hello from a helper of this very build (same protocol and version).
+/// True when `frame` is a hello from a helper of this very build (same protocol, version and
+/// build id).
 pub(super) fn is_current_hello(frame: &[u8]) -> bool {
     frame == encode_hello()
 }
