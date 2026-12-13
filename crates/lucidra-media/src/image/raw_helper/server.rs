@@ -1,21 +1,15 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-//! The helper process's side (`lucidra --raw-helper`): the request loop.
-use std::io::{BufReader, BufWriter};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc;
+use std::io::Write;
+
+use lucidra_core::helper::server::{self as shared, announce_unstoppable};
 
 use super::codec::*;
-use super::guard::{install_process_guards, millis_since_start, spawn_watchdog};
 use crate::image::decode::{self, Error};
 use crate::image::format::Format;
 use crate::image::raw;
 
-/// The id the app asked to cancel last (see `OP_CANCEL`); the running request checks it between
-/// its stages. Request ids are never reused, so a late cancel for a finished request is harmless.
-static CANCELLED: AtomicU64 = AtomicU64::new(0);
-/// Milliseconds since start (+1) when the running request began; 0 while idle (the watchdog's
-/// self-imposed deadline reads it).
-static REQUEST_STARTED: AtomicU64 = AtomicU64::new(0);
+/// A request running this long inside the helper ends it (above the parent's longest timeout, 15 s,
+/// so the parent normally acts first; the net when the parent is hung or gone).
+const SELF_DEADLINE_MS: u64 = 30_000;
 
 /// Testing builds can slow every stage, to give a Cancel something to interrupt.
 fn stage_delay() {
@@ -26,67 +20,36 @@ fn stage_delay() {
 
 fn check(req_id: u64) -> Result<(), Error> {
     stage_delay();
-    if CANCELLED.load(Ordering::Relaxed) == req_id {
+    if shared::cancelled(req_id) {
         return Err(Error::Io("cancelled".into()));
     }
     Ok(())
 }
 
-/// Runs the `lucidra-raw` helper loop on stdin/stdout until stdin closes, then exits 0.
-/// A reader thread takes frames off stdin so a Cancel is seen while a request is running; the
-/// requests themselves run one at a time on this thread. Never returns.
+/// Runs the `lucidra-raw` helper loop on stdin/stdout until stdin closes, then exits 0 (the loop,
+/// cancel, idle exit and guards are `lucidra_core::helper::server`). Never returns.
 pub fn serve() -> ! {
-    install_process_guards();
-    let watchdog = spawn_watchdog(&REQUEST_STARTED);
-    let stdout = std::io::stdout();
-    let mut writer = BufWriter::new(stdout.lock());
-    if write_frame(&mut writer, &encode_hello()).is_err() {
-        std::process::exit(0);
-    }
-    let (tx, rx) = mpsc::channel::<Vec<u8>>();
-    let _ = std::thread::Builder::new()
-        .name("lucidra-raw-stdin".into())
-        .spawn(move || {
-            let stdin = std::io::stdin();
-            let mut reader = BufReader::new(stdin.lock());
-            while let Ok(Some(frame)) = read_frame(&mut reader) {
-                match cancel_target(&frame) {
-                    Some(id) => CANCELLED.store(id, Ordering::Relaxed),
-                    None => {
-                        if tx.send(frame).is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
-            std::process::exit(0);
-        });
-    // No request for `idle_exit()`: exit, the app starts a new helper when a RAW comes again.
-    while let Ok(req_buf) = rx.recv_timeout(super::idle_exit()) {
-        REQUEST_STARTED.store(millis_since_start() + 1, Ordering::Relaxed);
-        if let Some(w) = &watchdog {
-            w.unpark();
-        }
-        let resp_buf = handle_request(&req_buf, &mut writer);
-        REQUEST_STARTED.store(0, Ordering::Relaxed);
-        if write_frame(&mut writer, &resp_buf).is_err() {
-            break;
-        }
-    }
-    std::process::exit(0);
+    let spec = shared::Spec {
+        hello: encode_hello,
+        mem_limit: super::mem_limit_bytes,
+        idle_exit: super::idle_exit,
+        max_frame: MAX_FRAME,
+        self_deadline_ms: SELF_DEADLINE_MS,
+    };
+    shared::serve(&spec, handle_request)
 }
 
 /// Tells the app the long develop stage begins: from here a Cancel cannot stop the request
 /// between stages, so the app kills this helper instead of waiting (about 70 ms to respawn).
-fn announce_develop(req_id: u64, w: &mut impl std::io::Write) {
-    let _ = write_frame(w, &encode_developing(req_id));
+fn announce_develop(req_id: u64, w: &mut dyn Write) {
+    announce_unstoppable(req_id, w);
     // (testing builds: a develop that takes long enough to cancel)
     if let Some(ms) = super::hook("LUCIDRA_RAW_DEVELOP_DELAY_MS").and_then(|v| v.parse().ok()) {
         std::thread::sleep(std::time::Duration::from_millis(ms));
     }
 }
 
-fn handle_request(buf: &[u8], w: &mut impl std::io::Write) -> Vec<u8> {
+fn handle_request(buf: &[u8], w: &mut dyn Write) -> Vec<u8> {
     let mut dec = Decoder::new(buf);
     let Some(req_id) = dec.u64() else {
         return encode_err(0, &Error::Damaged("malformed helper request".into()));
@@ -105,11 +68,7 @@ fn handle_request(buf: &[u8], w: &mut impl std::io::Write) -> Vec<u8> {
     }
 }
 
-fn handle_open(
-    req_id: u64,
-    dec: &mut Decoder<'_>,
-    w: &mut impl std::io::Write,
-) -> Result<ServerOk, Error> {
+fn handle_open(req_id: u64, dec: &mut Decoder<'_>, w: &mut dyn Write) -> Result<ServerOk, Error> {
     let path = dec
         .path()
         .ok_or_else(|| Error::Damaged("missing path".into()))?;
@@ -166,11 +125,7 @@ fn handle_open(
     })
 }
 
-fn handle_full(
-    req_id: u64,
-    dec: &mut Decoder<'_>,
-    w: &mut impl std::io::Write,
-) -> Result<ServerOk, Error> {
+fn handle_full(req_id: u64, dec: &mut Decoder<'_>, w: &mut dyn Write) -> Result<ServerOk, Error> {
     let path = dec
         .path()
         .ok_or_else(|| Error::Damaged("missing path".into()))?;

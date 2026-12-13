@@ -348,6 +348,7 @@ mod tests {
             Kind::Image,
             &Ticket::new(),
             |_| {},
+            &frames::none,
         );
         assert!(matches!(got, Made::Cancelled), "{got:?}");
         let _ = fs::remove_dir_all(&d);
