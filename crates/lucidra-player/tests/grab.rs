@@ -291,7 +291,7 @@ fn ac_vt_4_a_film_deleted_while_it_is_grabbed_never_hangs() {
     }
     let d = Dir::new("vt-deleted");
     for pause_ms in [0u64, 5, 20, 60] {
-        let film = ramp(&d, "going.y4m", 30.0);
+        let film = ramp(&d, &format!("going-{pause_ms}.y4m"), 30.0);
         let victim = film.clone();
         let killer = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(pause_ms));

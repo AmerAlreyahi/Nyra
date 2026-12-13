@@ -36,7 +36,7 @@ fn ac_vt_2_a_film_gets_a_cached_frame_thumbnail_through_the_real_grab() {
         Kind::Video,
         &ticket,
         |_| {},
-        &film_frames::source(&ticket),
+        &*film_frames::source(&ticket),
     );
     let Made::Picture(px) = made else {
         panic!("no frame: {made:?}")
@@ -56,7 +56,7 @@ fn ac_vt_2_a_film_gets_a_cached_frame_thumbnail_through_the_real_grab() {
         Kind::Video,
         &ticket,
         |_| {},
-        &film_frames::source(&ticket),
+        &*film_frames::source(&ticket),
     );
     assert!(matches!(again, Made::Picture(_)));
     let _ = std::fs::remove_dir_all(&dir);
