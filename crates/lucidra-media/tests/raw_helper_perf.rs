@@ -285,3 +285,55 @@ fn bench_next_image_after_cancelling_a_develop() {
     }
     stats("next image after cancelling a develop at 150 ms", v);
 }
+
+/// Re-review 4: the helpers' memory at rest, the default 30 s idle exit, and what the next RAW
+/// pays for the respawn.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore]
+fn bench_idle_rss_and_respawn() {
+    let _g = setup_helper();
+    let dir = temp_dir("perf-idle");
+    let a = make_24mp(&dir);
+    let rss = |pid: u32| {
+        std::fs::read_to_string(format!("/proc/{pid}/status"))
+            .ok()
+            .and_then(|s| {
+                s.lines()
+                    .find(|l| l.starts_with("VmRSS:"))?
+                    .split_whitespace()
+                    .nth(1)?
+                    .parse::<u64>()
+                    .ok()
+            })
+    };
+    let open = |p: &std::path::Path| {
+        let t = Instant::now();
+        let mut ok = false;
+        media::open(p, (2560, 1440), &Ticket::new(), |s| {
+            ok |= matches!(s, Ok(Step::Screen(_)))
+        });
+        assert!(ok);
+        t.elapsed().as_secs_f64() * 1e3
+    };
+    let warm = (0..5).map(|_| open(&a)).fold(f64::MAX, f64::min);
+    media::full(&a, &Ticket::new(), |_| {});
+    thumb::make(&a, &Ticket::new(), |_| {}).unwrap();
+    let (v, t) = (
+        raw_helper::helper_pid().unwrap(),
+        raw_helper::thumb_helper_pid().unwrap(),
+    );
+    eprintln!(
+        "RSS after a develop / a thumbnail: viewer helper {} MB, thumbnail helper {} MB",
+        rss(v).unwrap() / 1024,
+        rss(t).unwrap() / 1024
+    );
+    std::thread::sleep(Duration::from_secs(32));
+    let gone = |pid: u32| {
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .map_or(true, |s| s[s.rfind(')').unwrap() + 2..].starts_with('Z'))
+    };
+    eprintln!("after 32 s idle: viewer helper gone {}, thumbnail helper gone {}", gone(v), gone(t));
+    let respawn = open(&a);
+    eprintln!("first open after the idle exit {respawn:.1} ms (warm {warm:.1} ms)");
+}
