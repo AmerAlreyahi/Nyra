@@ -121,12 +121,17 @@ impl Appearance {
 fn lenient_theme<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let id: String = lenient(d)?;
     Ok(match id.as_str() {
-        "obsidian" => "midnight".into(),
         "mica" => "sapphire".into(),
         "frost" => "daylight".into(),
+        // (obsidian and midnight, the pure-black ids, are the OLED migration's: `migrate_oled`)
+        _ if id.len() > MAX_THEME_ID => String::new(),
         _ => id,
     })
 }
+
+/// The longest theme id read back (the real ones are under 12 characters); a longer one is junk
+/// and reads as "" instead of being written back on every save (review B8).
+const MAX_THEME_ID: usize = 64;
 
 /// Auto's last percent: junk reads as 100.
 fn lenient_auto<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
@@ -662,7 +667,18 @@ pub fn load(path: &Path) -> (Settings, Found) {
             settings.appearance.migrate_oled();
             (settings, Found::File)
         }
-        Err(e) => (Settings::default(), Found::Corrupt(e.message().to_string())),
+        Err(e) => {
+            // a key or table written twice: the last value wins and the rest stays (B7), but the
+            // file is still reported corrupt so the first save keeps its copy
+            let why = e.message().to_string();
+            match toml::from_str::<Settings>(&crate::settings_recover::last_wins(&text)) {
+                Ok(mut settings) => {
+                    settings.appearance.migrate_oled();
+                    (settings, Found::Corrupt(why))
+                }
+                Err(_) => (Settings::default(), Found::Corrupt(why)),
+            }
+        }
     }
 }
 
@@ -1011,11 +1027,8 @@ mod tests {
     /// under the new name, and an unknown id still loads as itself (the app falls back to the default).
     #[test]
     fn ac_tc_2_removed_themes_migrate() {
-        for (old, new) in [
-            ("obsidian", "midnight"),
-            ("mica", "sapphire"),
-            ("frost", "daylight"),
-        ] {
+        // (obsidian: pure black, the OLED migration's, see `settings_oled`)
+        for (old, new) in [("mica", "sapphire"), ("frost", "daylight")] {
             let text = format!("[appearance]\nlight_theme = \"{old}\"\ndark_theme = \"{old}\"\n");
             let s: Settings = toml::from_str(&text).unwrap();
             assert_eq!(s.appearance.dark_theme, new);

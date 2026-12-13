@@ -9,13 +9,16 @@ impl Appearance {
     /// the unused dark pick: Sapphire too. Other ids are left as they are (the app falls back
     /// for an unknown one).
     pub(crate) fn migrate_oled(&mut self) {
-        if self.dark_theme == "midnight" {
+        // (the removed Obsidian was read as Midnight: pure black; case and spaces do not matter)
+        let pure_black =
+            |id: &str| matches!(id.trim().to_lowercase().as_str(), "midnight" | "obsidian");
+        if pure_black(&self.dark_theme) {
             self.dark_theme = "sapphire".into();
             if matches!(self.mode, ThemeMode::Auto | ThemeMode::Dark) {
                 self.mode = ThemeMode::Oled;
             }
         }
-        if self.light_theme == "midnight" {
+        if pure_black(&self.light_theme) {
             self.light_theme = "daylight".into();
         }
     }
@@ -124,6 +127,35 @@ mod tests {
             (a.dark_theme.as_str(), a.light_theme.as_str()),
             ("sapphire", "daylight")
         );
+    }
+
+    /// Review B9: `Midnight`, `MIDNIGHT` and ` midnight ` migrate like `midnight`.
+    #[test]
+    fn b9_midnight_matches_without_case_or_spaces() {
+        for id in ["Midnight", "MIDNIGHT", " midnight ", "obsidian", "Obsidian"] {
+            let a = loaded(
+                "oled-b9",
+                &format!("[appearance]\nmode = \"dark\"\ndark_theme = \"{id}\"\n"),
+            );
+            assert_eq!(
+                (a.mode, a.dark_theme.as_str()),
+                (ThemeMode::Oled, "sapphire"),
+                "{id:?}"
+            );
+        }
+    }
+
+    /// Review B8: a junk theme id of any length is not kept (and so not written back on every
+    /// save); a real id is.
+    #[test]
+    fn b8_an_over_long_theme_id_reads_as_empty() {
+        let junk = "x".repeat(5_000);
+        let a = loaded(
+            "oled-b8",
+            &format!("[appearance]\ndark_theme = \"{junk}\"\nlight_theme = \"sandstone\"\n"),
+        );
+        assert_eq!(a.dark_theme, "");
+        assert_eq!(a.light_theme, "sandstone");
     }
 
     /// AC-OLED-3: the other values keep today's fallbacks: an unknown dark theme stays as it is
