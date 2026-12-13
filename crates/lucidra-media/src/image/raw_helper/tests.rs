@@ -49,3 +49,14 @@ fn rereview_10_the_hello_carries_the_build_id_and_another_build_is_refused() {
     *other.last_mut().unwrap() ^= 1; // the same version, another build
     assert!(!is_current_hello(&other));
 }
+
+/// Re-review 11: the "no job object" notice is said once, however many helpers start.
+#[test]
+fn rereview_11_the_job_object_notice_is_written_once() {
+    let once = std::sync::Once::new();
+    let mut out = Vec::new();
+    for _ in 0..3 {
+        super::guard::note_once(&once, &mut out, "no job");
+    }
+    assert_eq!(String::from_utf8(out).unwrap(), "no job\n");
+}

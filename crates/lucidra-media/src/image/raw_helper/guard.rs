@@ -169,6 +169,28 @@ pub(super) fn install_process_guards() {
     }
 }
 
+/// Writes `line` to `sink` the first time only for this `once` (no secrets in the text).
+#[cfg(any(windows, test))]
+pub(super) fn note_once(once: &std::sync::Once, sink: &mut impl std::io::Write, line: &str) {
+    once.call_once(|| {
+        let _ = writeln!(sink, "{line}");
+    });
+}
+
+/// Said once per run when the Windows job object could not be set up for the helper.
+// ponytail: without the job the helper has no memory cap and is not killed with the app; the idle
+// exit (30 s) and the 5/15 s request timeouts still bound it. Fail the spawn instead if CI or a
+// report shows the job failing on a supported Windows.
+#[cfg(windows)]
+pub(super) fn warn_no_job() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    note_once(
+        &ONCE,
+        &mut std::io::stderr(),
+        "lucidra: the RAW helper runs without a Windows job object (no memory cap, not killed with the app)",
+    );
+}
+
 #[cfg(windows)]
 pub(super) struct WinJob(windows_sys::Win32::Foundation::HANDLE);
 
