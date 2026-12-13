@@ -1,42 +1,75 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The app's side: the lazily spawned helper child and the requests sent to it.
+//! The app's side: the lazily spawned helper children and the requests sent to them.
+//!
+//! Two helpers, so a library thumbnail can never delay (or, if hostile, kill) the viewer's image:
+//! [`Slot::Viewer`] (the current image first, neighbours behind it) and [`Slot::Thumbs`]. Each
+//! helper runs ONE request at a time; waiting callers queue by priority and leave the queue when
+//! their ticket is cancelled. A cancelled in-flight request gets a Cancel frame (the helper stops
+//! between stages and stays warm); the helper is killed only on timeout or crash.
 use std::io::BufReader;
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use super::codec::*;
 use super::guard::TempGuard;
 #[cfg(windows)]
 use super::guard::WinJob;
-#[cfg(windows)]
-use super::mem_limit_bytes;
 use super::{
-    DEFAULT_FULL_TIMEOUT, DEFAULT_OPEN_TIMEOUT, OpenPixels, OpenReply, request_timeout,
-    resolve_command,
+    DEFAULT_FULL_TIMEOUT, DEFAULT_OPEN_TIMEOUT, HELPER_ENV, HELPER_HOOKS, OpenPixels, OpenReply,
+    request_timeout, resolve_command,
 };
-use crate::image::decode::Error;
-use crate::image::decode::Rgba;
+use crate::image::decode::{Error, Rgba};
 use crate::image::pool::Ticket;
 
-static HELPER: Mutex<Option<Client>> = Mutex::new(None);
 static NEXT_REQ: AtomicU64 = AtomicU64::new(1);
 
-/// Stops and reaps the running helper process, if any.
-pub fn shutdown() {
-    let old = HELPER.lock().unwrap_or_else(|e| e.into_inner()).take();
-    drop(old);
+/// Which helper process a request goes to.
+#[derive(Clone, Copy)]
+enum Slot {
+    Viewer,
+    Thumbs,
 }
 
-/// PID of the currently running helper process (`None` before the first RAW or after a crash).
+/// Queue priority inside a helper (0 first).
+const PRIO_CURRENT: u8 = 0;
+const PRIO_NEIGHBOUR: u8 = 1;
+/// How long a cancelled in-flight request may take to stop before its helper is killed.
+const CANCEL_GRACE: Duration = Duration::from_millis(500);
+/// How often a waiting caller looks at its ticket.
+const POLL: Duration = Duration::from_millis(10);
+
+// ponytail: a running request is never pre-empted by a higher-priority one (it stops only on its
+// own Cancel); it is at most one preview decode (~30 ms, docs/perf.md). One thumbnail helper
+// serves the whole library; run two or three if RAW-heavy folders thumbnail too slowly.
+
+static VIEWER: Hub = Hub::new();
+static THUMBS: Hub = Hub::new();
+
+fn hub(slot: Slot) -> &'static Hub {
+    match slot {
+        Slot::Viewer => &VIEWER,
+        Slot::Thumbs => &THUMBS,
+    }
+}
+
+/// Stops and reaps both helper processes, if any. Never waits for an in-flight request: the
+/// child is killed under its own lock, the request then fails.
+pub fn shutdown() {
+    VIEWER.stop();
+    THUMBS.stop();
+}
+
+/// PID of the viewer helper (`None` before the first RAW or after a crash).
 pub fn helper_pid() -> Option<u32> {
-    HELPER
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
-        .map(|c| c.child.id())
+    VIEWER.pid()
+}
+
+/// PID of the library-thumbnail helper.
+pub fn thumb_helper_pid() -> Option<u32> {
+    THUMBS.pid()
 }
 
 // --- Public client entry points ---
@@ -67,7 +100,19 @@ pub fn open(
     } else {
         DEFAULT_OPEN_TIMEOUT
     });
-    let resp = send_request(req_id, &enc.buf, &temp.0, timeout, ticket)?;
+    let resp = round_trip(
+        Slot::Viewer,
+        if allow_develop {
+            PRIO_CURRENT
+        } else {
+            PRIO_NEIGHBOUR
+        },
+        req_id,
+        &enc.buf,
+        &temp.0,
+        timeout,
+        ticket,
+    )?;
     let header = resp
         .header
         .ok_or_else(|| Error::Damaged("missing RAW header".into()))?;
@@ -100,7 +145,15 @@ pub fn thumb(path: &Path, side: u32, ticket: &Ticket) -> Result<Rgba, Error> {
     enc.u8(FLAG_THUMB_ONLY);
     enc.path(&temp.0);
     let timeout = request_timeout(DEFAULT_OPEN_TIMEOUT);
-    let resp = send_request(req_id, &enc.buf, &temp.0, timeout, ticket)?;
+    let resp = round_trip(
+        Slot::Thumbs,
+        PRIO_CURRENT,
+        req_id,
+        &enc.buf,
+        &temp.0,
+        timeout,
+        ticket,
+    )?;
     resp.pixels
         .map(|(_, rgba)| rgba)
         .ok_or_else(|| Error::Unsupported("raw".into()))
@@ -119,18 +172,191 @@ pub fn full(path: &Path, ticket: &Ticket) -> Result<Rgba, Error> {
     enc.path(path);
     enc.path(&temp.0);
     let timeout = request_timeout(DEFAULT_FULL_TIMEOUT);
-    let resp = send_request(req_id, &enc.buf, &temp.0, timeout, ticket)?;
+    let resp = round_trip(
+        Slot::Viewer,
+        PRIO_CURRENT,
+        req_id,
+        &enc.buf,
+        &temp.0,
+        timeout,
+        ticket,
+    )?;
     resp.pixels
         .map(|(_, rgba)| rgba)
         .ok_or_else(|| Error::Damaged("RAW develop produced no image".into()))
 }
 
-// --- Client process ownership ---
+// --- One helper: turn-taking, spawn, exchange ---
+
+/// A helper's shared state. The `Client` is taken out of it for the duration of a request, so
+/// nothing holds the lock while a decode runs.
+struct Hub {
+    state: Mutex<State>,
+    turn: Condvar,
+}
+
+struct State {
+    idle: Option<Client>,
+    /// The running child, also while its client is out on a request (for `stop` and `pid`).
+    child: Option<Arc<Mutex<Child>>>,
+    busy: bool,
+    /// (priority, arrival) of every caller waiting for its turn.
+    queue: Vec<(u8, u64)>,
+    arrivals: u64,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Hub {
+    const fn new() -> Self {
+        Hub {
+            state: Mutex::new(State {
+                idle: None,
+                child: None,
+                busy: false,
+                queue: Vec::new(),
+                arrivals: 0,
+            }),
+            turn: Condvar::new(),
+        }
+    }
+
+    fn pid(&self) -> Option<u32> {
+        let child = lock(&self.state).child.clone()?;
+        let id = lock(&child).id();
+        Some(id)
+    }
+
+    fn stop(&self) {
+        let (idle, child) = {
+            let mut st = lock(&self.state);
+            (st.idle.take(), st.child.take())
+        };
+        drop(idle);
+        if let Some(child) = child {
+            let mut c = lock(&child);
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+
+    /// Waits for this caller's turn (highest priority first, then arrival), leaving the queue as
+    /// soon as `ticket` is cancelled. Returns the helper to use, spawned on first need.
+    fn acquire(&self, prio: u8, ticket: &Ticket) -> Result<Client, Error> {
+        let mut st = lock(&self.state);
+        st.arrivals += 1;
+        let me = (prio, st.arrivals);
+        st.queue.push(me);
+        loop {
+            let cancelled = ticket.cancelled();
+            let first = st.queue.iter().min() == Some(&me);
+            if cancelled || (first && !st.busy) {
+                st.queue.retain(|q| *q != me);
+                if cancelled {
+                    self.turn.notify_all();
+                    return Err(Error::Io("cancelled".into()));
+                }
+                break;
+            }
+            st = self
+                .turn
+                .wait_timeout(st, POLL)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+        st.busy = true;
+        let idle = st.idle.take();
+        drop(st);
+        match idle {
+            Some(c) => Ok(c),
+            None => self.spawn().inspect_err(|_| self.release(None)),
+        }
+    }
+
+    fn spawn(&self) -> Result<Client, Error> {
+        let client = Client::spawn()?;
+        lock(&self.state).child = Some(Arc::clone(&client.child));
+        Ok(client)
+    }
+
+    /// Ends this caller's turn; `None` when the helper was killed.
+    fn release(&self, client: Option<Client>) {
+        let mut st = lock(&self.state);
+        st.busy = false;
+        match client {
+            Some(c) => st.idle = Some(c),
+            None => st.child = None,
+        }
+        drop(st);
+        self.turn.notify_all();
+    }
+}
+
+enum Outcome {
+    Frame(Vec<u8>),
+    /// The helper confirmed a cancel (it is still alive and warm).
+    Cancelled,
+    Timeout,
+    Dead,
+    /// The helper is a different build than this app.
+    Mismatch,
+}
+
+fn round_trip(
+    slot: Slot,
+    prio: u8,
+    req_id: u64,
+    payload: &[u8],
+    temp_path: &Path,
+    timeout: Duration,
+    ticket: &Ticket,
+) -> Result<DecodedResponse, Error> {
+    let hub = hub(slot);
+    // Twice: an idle helper may have died (or been upgraded) since its last request.
+    for _ in 0..2 {
+        let mut client = hub.acquire(prio, ticket)?;
+        if client.send(payload).is_err() {
+            client.kill_and_reap();
+            hub.release(None);
+            continue;
+        }
+        match client.wait(req_id, timeout, ticket) {
+            Outcome::Frame(frame) => {
+                hub.release(Some(client));
+                return decode_response(req_id, &frame, temp_path);
+            }
+            Outcome::Cancelled => {
+                hub.release(Some(client));
+                return Err(Error::Io("cancelled".into()));
+            }
+            Outcome::Timeout => {
+                client.kill_and_reap();
+                hub.release(None);
+                return Err(Error::Damaged("RAW decode timed out".into()));
+            }
+            Outcome::Dead => {
+                // Crashed (SIGSEGV, OOM abort, ...): the next request spawns a fresh helper.
+                client.kill_and_reap();
+                hub.release(None);
+                return Err(Error::Damaged("corrupt or unsupported RAW file".into()));
+            }
+            Outcome::Mismatch => {
+                client.kill_and_reap();
+                hub.release(None);
+            }
+        }
+    }
+    Err(Error::Io("RAW helper unavailable".into()))
+}
 
 struct Client {
-    child: Child,
+    child: Arc<Mutex<Child>>,
     stdin: Option<ChildStdin>,
     rx: mpsc::Receiver<Result<Vec<u8>, Error>>,
+    /// The first frame of a fresh helper is its version hello.
+    hello_pending: bool,
     #[cfg(windows)]
     _job: Option<WinJob>,
 }
@@ -140,15 +366,21 @@ impl Client {
         let (exe, args) = resolve_command()?;
         let mut cmd = Command::new(&exe);
         cmd.args(&args)
+            .env_clear()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        for name in HELPER_ENV.iter().chain(HELPER_HOOKS) {
+            if let Some(v) = std::env::var_os(name) {
+                cmd.env(name, v);
+            }
+        }
         let mut child = cmd
             .spawn()
             .map_err(|e| Error::Io(format!("spawning RAW helper: {e}")))?;
 
         #[cfg(windows)]
-        let _job = WinJob::assign(&child, mem_limit_bytes());
+        let _job = WinJob::assign(&child, super::mem_limit_bytes());
 
         let stdin = child
             .stdin
@@ -181,9 +413,10 @@ impl Client {
             });
 
         Ok(Client {
-            child,
+            child: Arc::new(Mutex::new(child)),
             stdin: Some(stdin),
             rx,
+            hello_pending: true,
             #[cfg(windows)]
             _job,
         })
@@ -197,11 +430,52 @@ impl Client {
         write_frame(stdin, payload).map_err(|_| Error::Damaged("RAW helper exited".into()))
     }
 
+    /// Waits for the reply to `req_id`: forwards a cancel once, and gives up on timeout or when a
+    /// cancelled helper does not stop within [`CANCEL_GRACE`].
+    fn wait(&mut self, req_id: u64, timeout: Duration, ticket: &Ticket) -> Outcome {
+        let started = Instant::now();
+        let mut cancelled_at: Option<Instant> = None;
+        loop {
+            if cancelled_at.is_none() && ticket.cancelled() {
+                let mut enc = Encoder::new();
+                enc.u64(0);
+                enc.u8(OP_CANCEL);
+                enc.u64(req_id);
+                let _ = self.send(&enc.buf);
+                cancelled_at = Some(Instant::now());
+            }
+            if started.elapsed() >= timeout
+                || cancelled_at.is_some_and(|t| t.elapsed() > CANCEL_GRACE)
+            {
+                return Outcome::Timeout;
+            }
+            match self.rx.recv_timeout(POLL) {
+                Ok(Ok(frame)) => {
+                    if self.hello_pending {
+                        self.hello_pending = false;
+                        if !is_current_hello(&frame) {
+                            return Outcome::Mismatch;
+                        }
+                        continue;
+                    }
+                    return if cancelled_at.is_some() {
+                        Outcome::Cancelled
+                    } else {
+                        Outcome::Frame(frame)
+                    };
+                }
+                Ok(Err(_)) | Err(mpsc::RecvTimeoutError::Disconnected) => return Outcome::Dead,
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
+
     fn kill_and_reap(&mut self) {
         // Close stdin first, then force-kill and wait so no zombie remains.
         self.stdin.take();
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let mut c = lock(&self.child);
+        let _ = c.kill();
+        let _ = c.wait();
     }
 }
 
@@ -211,71 +485,19 @@ impl Drop for Client {
         self.stdin.take();
         let deadline = Instant::now() + Duration::from_millis(200);
         loop {
-            match self.child.try_wait() {
+            let mut c = lock(&self.child);
+            match c.try_wait() {
                 Ok(Some(_)) => return,
                 Ok(None) if Instant::now() < deadline => {
+                    drop(c);
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 _ => {
-                    let _ = self.child.kill();
-                    let _ = self.child.wait();
+                    let _ = c.kill();
+                    let _ = c.wait();
                     return;
                 }
             }
         }
     }
-}
-
-fn send_request(
-    req_id: u64,
-    payload: &[u8],
-    temp_path: &Path,
-    timeout: Duration,
-    ticket: &Ticket,
-) -> Result<DecodedResponse, Error> {
-    let mut guard = HELPER.lock().unwrap_or_else(|e| e.into_inner());
-    if guard.is_none() {
-        *guard = Some(Client::spawn()?);
-    }
-    let client = guard.as_mut().expect("spawned above");
-    if client.send(payload).is_err() {
-        // Helper died while idle; respawn once and retry.
-        if let Some(mut old) = guard.take() {
-            old.kill_and_reap();
-        }
-        *guard = Some(Client::spawn()?);
-        let client = guard.as_mut().expect("respawned");
-        client.send(payload)?;
-    }
-    let started = Instant::now();
-    let frame = loop {
-        if ticket.cancelled() {
-            if let Some(mut c) = guard.take() {
-                c.kill_and_reap();
-            }
-            return Err(Error::Io("cancelled".into()));
-        }
-        let elapsed = started.elapsed();
-        if elapsed >= timeout {
-            if let Some(mut c) = guard.take() {
-                c.kill_and_reap();
-            }
-            return Err(Error::Damaged("RAW decode timed out".into()));
-        }
-        let wait = (timeout - elapsed).min(Duration::from_millis(50));
-        let recv = guard.as_ref().expect("alive").rx.recv_timeout(wait);
-        match recv {
-            Ok(Ok(frame)) => break frame,
-            Ok(Err(_)) | Err(mpsc::RecvTimeoutError::Disconnected) => {
-                // Helper crashed (SIGSEGV, OOM abort, etc.): kill/reap, report friendly Damaged,
-                // and leave HELPER = None so the next RAW request spawns a fresh helper.
-                if let Some(mut c) = guard.take() {
-                    c.kill_and_reap();
-                }
-                return Err(Error::Damaged("corrupt or unsupported RAW file".into()));
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-        }
-    };
-    decode_response(req_id, &frame, temp_path)
 }

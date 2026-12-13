@@ -25,10 +25,10 @@ mod server;
 #[cfg(test)]
 mod tests;
 
-pub use client::{full, helper_pid, open, shutdown, thumb};
+pub use client::{full, helper_pid, open, shutdown, thumb, thumb_helper_pid};
 pub use server::serve;
 
-/// Default OS memory cap on the helper process (2 GiB; overridable via `LUCIDRA_RAW_MEM_LIMIT_MB`).
+/// Default OS memory cap on the helper process (2 GiB).
 pub(super) const DEFAULT_MEM_LIMIT_MB: u64 = 2048;
 /// Default wall-clock timeout for preview / open / thumbnail requests (5 s).
 pub(super) const DEFAULT_OPEN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -67,23 +67,32 @@ pub fn set_executable(exe: PathBuf, args: Vec<String>) {
     shutdown();
 }
 
+/// A test hook read from the environment: only in `testing` builds (and unit tests), never in the
+/// shipped app (round 3, finding 9).
+#[cfg(any(test, feature = "testing"))]
+pub(super) fn hook(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.is_empty())
+}
+#[cfg(not(any(test, feature = "testing")))]
+pub(super) fn hook(_name: &str) -> Option<String> {
+    None
+}
+
 /// True when RAW decoding should route through the `lucidra-raw` helper process.
 /// Always `true` in the shipped binary and integration tests; inside `lucidra-media --lib` unit
 /// tests (where `current_exe()` is the test runner), `true` once `set_executable` or
-/// `LUCIDRA_RAW_HELPER` is set.
+/// `LUCIDRA_RAW_HELPER` is set. `LUCIDRA_RAW_IN_PROCESS` (testing builds) turns it off to time the
+/// in-process path.
 pub fn use_helper() -> bool {
     #[cfg(not(test))]
-    {
-        true
-    }
+    let on = true;
     #[cfg(test)]
-    {
-        EXEC_OVERRIDE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .is_some()
-            || std::env::var_os("LUCIDRA_RAW_HELPER").is_some_and(|v| !v.is_empty())
-    }
+    let on = EXEC_OVERRIDE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_some()
+        || hook("LUCIDRA_RAW_HELPER").is_some();
+    on && hook("LUCIDRA_RAW_IN_PROCESS").is_none()
 }
 
 pub(super) fn resolve_command() -> Result<(PathBuf, Vec<String>), Error> {
@@ -94,18 +103,17 @@ pub(super) fn resolve_command() -> Result<(PathBuf, Vec<String>), Error> {
     {
         return Ok((spec.exe.clone(), spec.args.clone()));
     }
-    if let Ok(env_exe) = std::env::var("LUCIDRA_RAW_HELPER")
-        && !env_exe.is_empty()
-    {
+    if let Some(env_exe) = hook("LUCIDRA_RAW_HELPER") {
         return Ok((PathBuf::from(env_exe), Vec::new()));
     }
     let exe = std::env::current_exe().map_err(|e| Error::Io(e.to_string()))?;
     Ok((exe, vec!["--raw-helper".into()]))
 }
 
+/// The helper's memory cap (read by the parent for the Windows job and by the helper itself, which
+/// gets the hook through [`HELPER_HOOKS`] in testing builds).
 pub(super) fn mem_limit_bytes() -> u64 {
-    let mb = std::env::var("LUCIDRA_RAW_MEM_LIMIT_MB")
-        .ok()
+    let mb = hook("LUCIDRA_RAW_MEM_LIMIT_MB")
         .and_then(|s| s.parse::<u64>().ok())
         .map(|v| v.clamp(64, 16_384))
         .unwrap_or(DEFAULT_MEM_LIMIT_MB);
@@ -113,10 +121,29 @@ pub(super) fn mem_limit_bytes() -> u64 {
 }
 
 pub(super) fn request_timeout(default: Duration) -> Duration {
-    std::env::var("LUCIDRA_RAW_TIMEOUT_MS")
-        .ok()
+    hook("LUCIDRA_RAW_TIMEOUT_MS")
         .and_then(|s| s.parse::<u64>().ok())
         .filter(|&ms| ms > 0)
         .map(Duration::from_millis)
         .unwrap_or(default)
 }
+
+/// Pixel buffers up to this size travel inline in the reply frame; larger ones use the temp file.
+pub(super) fn inline_pixel_limit() -> usize {
+    hook("LUCIDRA_RAW_INLINE_LIMIT")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(codec::INLINE_PIXEL_LIMIT)
+}
+
+/// The only environment variables the helper child inherits (it is started with a cleared
+/// environment): enough for the OS to find a temp directory and system DLLs. The `LUCIDRA_RAW_*`
+/// hooks follow in testing builds.
+pub(super) const HELPER_ENV: &[&str] = &["SystemRoot", "TMPDIR", "TMP", "TEMP"];
+#[cfg(any(test, feature = "testing"))]
+pub(super) const HELPER_HOOKS: &[&str] = &[
+    "LUCIDRA_RAW_MEM_LIMIT_MB",
+    "LUCIDRA_RAW_INLINE_LIMIT",
+    "LUCIDRA_RAW_STAGE_DELAY_MS",
+];
+#[cfg(not(any(test, feature = "testing")))]
+pub(super) const HELPER_HOOKS: &[&str] = &[];

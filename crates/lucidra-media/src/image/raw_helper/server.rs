@@ -1,25 +1,66 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The helper process's side (`lucidra --raw-helper`): the request loop.
 use std::io::{BufReader, BufWriter};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 
 use super::codec::*;
-use super::guard::install_process_guards;
+use super::guard::{install_process_guards, millis_since_start, spawn_watchdog};
 use crate::image::decode::{self, Error};
 use crate::image::format::Format;
 use crate::image::raw;
 
-// --- Helper server loop (`lucidra --raw-helper`) ---
+/// The id the app asked to cancel last (see `OP_CANCEL`); the running request checks it between
+/// its stages. Request ids are never reused, so a late cancel for a finished request is harmless.
+static CANCELLED: AtomicU64 = AtomicU64::new(0);
+/// Milliseconds since start (+1) when the running request began; 0 while idle (the watchdog's
+/// self-imposed deadline reads it).
+static REQUEST_STARTED: AtomicU64 = AtomicU64::new(0);
+
+fn check(req_id: u64) -> Result<(), Error> {
+    // Testing builds can slow every stage, to give a Cancel something to interrupt.
+    if let Some(ms) = super::hook("LUCIDRA_RAW_STAGE_DELAY_MS").and_then(|v| v.parse().ok()) {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+    if CANCELLED.load(Ordering::Relaxed) == req_id {
+        return Err(Error::Io("cancelled".into()));
+    }
+    Ok(())
+}
 
 /// Runs the `lucidra-raw` helper loop on stdin/stdout until stdin closes, then exits 0.
-/// Never returns.
+/// A reader thread takes frames off stdin so a Cancel is seen while a request is running; the
+/// requests themselves run one at a time on this thread. Never returns.
 pub fn serve() -> ! {
     install_process_guards();
-    let stdin = std::io::stdin();
+    spawn_watchdog(&REQUEST_STARTED);
     let stdout = std::io::stdout();
-    let mut reader = BufReader::new(stdin.lock());
     let mut writer = BufWriter::new(stdout.lock());
-    while let Ok(Some(req_buf)) = read_frame(&mut reader) {
+    if write_frame(&mut writer, &encode_hello()).is_err() {
+        std::process::exit(0);
+    }
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    let _ = std::thread::Builder::new()
+        .name("lucidra-raw-stdin".into())
+        .spawn(move || {
+            let stdin = std::io::stdin();
+            let mut reader = BufReader::new(stdin.lock());
+            while let Ok(Some(frame)) = read_frame(&mut reader) {
+                match cancel_target(&frame) {
+                    Some(id) => CANCELLED.store(id, Ordering::Relaxed),
+                    None => {
+                        if tx.send(frame).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+            std::process::exit(0);
+        });
+    while let Ok(req_buf) = rx.recv() {
+        REQUEST_STARTED.store(millis_since_start() + 1, Ordering::Relaxed);
         let resp_buf = handle_request(&req_buf);
+        REQUEST_STARTED.store(0, Ordering::Relaxed);
         if write_frame(&mut writer, &resp_buf).is_err() {
             break;
         }
@@ -36,8 +77,8 @@ fn handle_request(buf: &[u8]) -> Vec<u8> {
         return encode_err(req_id, &Error::Damaged("malformed helper op".into()));
     };
     let result = match op {
-        OP_OPEN => handle_open(&mut dec),
-        OP_FULL => handle_full(&mut dec),
+        OP_OPEN => handle_open(req_id, &mut dec),
+        OP_FULL => handle_full(req_id, &mut dec),
         _ => Err(Error::Damaged("unknown helper op".into())),
     };
     match result {
@@ -46,7 +87,7 @@ fn handle_request(buf: &[u8]) -> Vec<u8> {
     }
 }
 
-fn handle_open(dec: &mut Decoder<'_>) -> Result<ServerOk, Error> {
+fn handle_open(req_id: u64, dec: &mut Decoder<'_>) -> Result<ServerOk, Error> {
     let path = dec
         .path()
         .ok_or_else(|| Error::Damaged("missing path".into()))?;
@@ -69,9 +110,12 @@ fn handle_open(dec: &mut Decoder<'_>) -> Result<ServerOk, Error> {
     if src.format != Format::Raw {
         return Err(Error::Damaged("not a RAW file".into()));
     }
+    check(req_id)?;
     let header = raw::header(&src)?;
+    check(req_id)?;
     if thumb_only {
-        let Some(prev) = raw::preview(&src, &header, (room_w, room_h))? else {
+        // The smallest embedded preview that covers the tile (round 3, owner decision on item 5).
+        let Some(prev) = raw::thumb_preview(&src, &header, room_w.max(1))? else {
             return Err(Error::Unsupported("raw".into()));
         };
         let fitted = decode::halve_to(prev, None, room_w.max(1));
@@ -82,9 +126,11 @@ fn handle_open(dec: &mut Decoder<'_>) -> Result<ServerOk, Error> {
         });
     }
     let meta = raw::meta(&src).unwrap_or_default();
+    check(req_id)?;
     let pixels = match raw::preview(&src, &header, (room_w, room_h)) {
         Ok(Some(px)) => Some((STAGE_SCREEN, px, temp_path)),
         Ok(None) | Err(_) if allow_develop => {
+            check(req_id)?;
             let dev = raw::develop(&src, &header)?;
             Some((STAGE_FULL, dev, temp_path))
         }
@@ -97,7 +143,7 @@ fn handle_open(dec: &mut Decoder<'_>) -> Result<ServerOk, Error> {
     })
 }
 
-fn handle_full(dec: &mut Decoder<'_>) -> Result<ServerOk, Error> {
+fn handle_full(req_id: u64, dec: &mut Decoder<'_>) -> Result<ServerOk, Error> {
     let path = dec
         .path()
         .ok_or_else(|| Error::Damaged("missing path".into()))?;
@@ -108,7 +154,9 @@ fn handle_full(dec: &mut Decoder<'_>) -> Result<ServerOk, Error> {
     if src.format != Format::Raw {
         return Err(Error::Damaged("not a RAW file".into()));
     }
+    check(req_id)?;
     let header = raw::header(&src)?;
+    check(req_id)?;
     let dev = raw::develop(&src, &header)?;
     Ok(ServerOk {
         header: Some(header),
