@@ -349,24 +349,21 @@ pub fn chrome_dark<'a, M: 'a>(build: impl FnOnce() -> Element<'a, M>) -> Element
     themed(chrome(), build)
 }
 
-/// The theme of the always-dark Player chrome, as the app set it (`set_chrome`).
-static CHROME: std::sync::RwLock<Option<&'static Theme>> = std::sync::RwLock::new(None);
+thread_local! {
+    /// The theme of the always-dark Player chrome, as the app set it (`set_chrome`).
+    // (per thread like `themes::set`: the UI thread builds and draws; parallel tests stay apart)
+    static CHROME: std::cell::Cell<Option<&'static Theme>> = const { std::cell::Cell::new(None) };
+}
 
-/// Sets the dark theme the Player chrome is drawn in (the app's Sapphire, with its accent: a
-/// light window's Player keeps the accent the user chose for the dark theme).
+/// Sets the dark theme the Player chrome is drawn in: the app's (`State::chrome_theme`: OLED in
+/// the OLED mode, else the dark pick, so a light window's Player keeps the dark theme chosen).
 pub fn set_chrome(theme: &'static Theme) {
-    if let Ok(mut t) = CHROME.write() {
-        *t = Some(theme);
-    }
+    CHROME.with(|t| t.set(Some(theme)));
 }
 
 /// The Player chrome's theme: `set_chrome`'s, else `SAPPHIRE`.
 pub fn chrome() -> &'static Theme {
-    CHROME
-        .read()
-        .ok()
-        .and_then(|t| *t)
-        .unwrap_or(&themes::SAPPHIRE)
+    CHROME.with(|t| t.get()).unwrap_or(&themes::SAPPHIRE)
 }
 
 /// `build`'s view built AND laid out, updated and drawn in `theme` (kit parts read the theme
