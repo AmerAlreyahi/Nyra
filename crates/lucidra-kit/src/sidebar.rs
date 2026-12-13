@@ -22,7 +22,7 @@ use super::focus;
 use super::icon::{self, Icon};
 use super::scroll::scroll;
 use super::text::{self, sub};
-use super::themes::{self, c};
+use super::themes::{self, c, control};
 use super::tokens::{Role, radius, size};
 use super::tooltip::{Why, hint};
 use super::{dir, floating_card};
@@ -456,7 +456,7 @@ fn meter<'a, M: 'a>(st: Storage<'a>) -> Element<'a, M> {
     let bar = container(dir::row(parts))
         .width(Fill)
         .height(METER_H)
-        .style(pill(|| c().track));
+        .style(pill(control));
     container(column![line, bar].spacing(6))
         .padding(Padding {
             top: 8.0,

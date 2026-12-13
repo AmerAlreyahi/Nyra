@@ -677,3 +677,68 @@ fn measure(r: &mut iced::Renderer) {
         }
     }
 }
+
+/// AC-OLED-6 (review B4): in OLED the Viewer's tray and its capsule groups are one face. Over a
+/// grey photo under Smoked glass the capsules must not be darker holes in a lighter tray (the
+/// flat black capsule fill used to be laid over the glass).
+#[test]
+fn ac_oled_6_the_tray_and_its_capsules_are_one_face() {
+    gpu_test(|r| {
+        let mut s = viewer(Scene::Mountains, false, false, GlassStyle::Smoked);
+        s.settings.appearance.mode = ThemeMode::Oled;
+        // (a dark grey with a faint texture: a perfectly flat picture never counts as drawn)
+        let grey: Vec<u8> = (0..1920 * 1280u32)
+            .flat_map(|i| {
+                let (x, y) = (i % 1920, i / 1920);
+                [
+                    60 + (x % 8) as u8,
+                    60 + (y % 8) as u8,
+                    60 + ((x / 8 + y / 8) % 8) as u8,
+                    255,
+                ]
+            })
+            .collect();
+        let files = (0..128)
+            .map(|i| PathBuf::from(format!("/photos/{i}.jpg")))
+            .collect();
+        s.viewer.show_decoded(
+            files,
+            2,
+            Header {
+                format: Format::Jpeg,
+                width: 4080,
+                height: 2720,
+                orientation: Orientation::UPRIGHT,
+                file_bytes: 1,
+            },
+            (1920, 1280, grey),
+            None,
+        );
+        let (w, _, glassy) = draw_state(r, &s, 1.0);
+        s.settings.appearance.reduce_transparency = true;
+        let (_, _, flat) = draw_state(r, &s, 1.0);
+        // where the glass shows in the window's middle half: the tray's whole pill, capsules
+        // included (the flat face is black)
+        let d =
+            |x: u32, y: u32| (luma(px_at(&glassy, w, x, y)) - luma(px_at(&flat, w, x, y))).abs();
+        let lit: Vec<(u32, u32)> = (780..899)
+            .flat_map(|y| (w / 4..w * 3 / 4).map(move |x| (x, y)))
+            .filter(|&(x, y)| d(x, y) > 5.0)
+            .collect();
+        let (x0, x1) = (
+            lit.iter().map(|p| p.0).min().unwrap(),
+            lit.iter().map(|p| p.0).max().unwrap(),
+        );
+        let (y0, y1) = (
+            lit.iter().map(|p| p.1).min().unwrap(),
+            lit.iter().map(|p| p.1).max().unwrap(),
+        );
+        let mid = (y0 + y1) / 2;
+        // in the middle band, every pixel that is not an icon shows the glass (no black hole)
+        let holes = (mid - 6..mid + 6)
+            .flat_map(|y| (x0 + 24..x1 - 24).map(move |x| (x, y)))
+            .filter(|&(x, y)| d(x, y) < 3.0 && luma(px_at(&glassy, w, x, y)) < 60.0)
+            .count();
+        assert_eq!(holes, 0, "a capsule is a black hole in the glass tray");
+    });
+}

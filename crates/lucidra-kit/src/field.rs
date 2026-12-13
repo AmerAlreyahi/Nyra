@@ -10,7 +10,7 @@ use iced::{Border, Element};
 
 use super::button::faded;
 use super::text::mono;
-use super::themes::c;
+use super::themes::{c, control};
 use super::tokens::radius;
 
 /// `.oc-input`: 12 px (`mono`: the mono font) on `track`, 6x11 px, radius 10,
@@ -35,7 +35,7 @@ pub fn input<'a, Message: Clone + 'a>(
         .line_height(1.5)
         .padding([len(6.0), len(11.0)])
         .style(move |_, status| text_input::Style {
-            background: c().track.into(),
+            background: control().into(),
             border: Border::default()
                 .rounded(half(radius::TRACK))
                 .width(len(1.0))
@@ -165,7 +165,7 @@ pub fn field<'a, Message: Clone + 'a>(
         .padding([len(4.0), len(8.0)])
         .on_submit(on_submit)
         .style(|_, status| text_input::Style {
-            background: c().track.into(),
+            background: control().into(),
             border: Border::default()
                 .rounded(half(radius::TRACK))
                 .width(len(1.0))

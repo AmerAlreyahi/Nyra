@@ -86,8 +86,9 @@ impl<M> wrap::Hook<M> for Capsule {
         use iced::advanced::Renderer as _;
         let light = themes::current().light;
         let fill = match (glass::available(renderer), light) {
-            // (OLED: no raised group, the capsule is the black surface; AC-OLED-4)
-            _ if themes::oled() => themes::c().widget,
+            // (OLED: no raised group: the capsule is the tray's own face, so over glass it is not
+            // a black hole in a lighter tray; AC-OLED-4, AC-OLED-6)
+            _ if themes::oled() => iced::Color::TRANSPARENT,
             (true, true) => m::CHROME_SEGMENT_LIGHT,
             (true, false) => m::CHROME_SEGMENT,
             (false, true) => themes::c().widget,
@@ -189,7 +190,7 @@ impl<M> wrap::Hook<M> for Surface {
         let (fill, rim, _) = face();
         let fill = match self.skin {
             Skin::Glass => fill,
-            Skin::Tray => fade::apply(themes::tray()),
+            Skin::Tray => fade::apply(themes::c().track),
             Skin::Round => fade::apply(themes::c().widget),
         };
         // (OLED has no rim, flat or lit: AC-OLED-4, AC-OLED-6)
@@ -324,10 +325,31 @@ pub fn panel<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
 /// A menu over media (the Viewer's zoom menu, the Player's menus): `items` (the option list's
 /// floating rows) `width` wide on a chrome panel.
 pub fn menu<'a, M: 'a>(width: f32, items: Vec<Element<'a, M>>) -> Element<'a, M> {
+    // (OLED: a menu is plain #000000 over media too, never glass; AC-OLED-4)
+    if themes::oled() {
+        return flat_menu(width, None, items);
+    }
     surface(
         container(column(items))
             .padding(len(widget_e::MENU_PAD))
             .width(len(width)),
+    )
+}
+
+/// A menu on the option list's own card (`dropdown`), the frosted glass where there is a snapshot
+/// of the window under it: the app's menus ([`super::context_menu::Face::Flat`]), and OLED's menus
+/// over media. Scrolls past `max_height` (the whole menu's height) when it is given.
+pub(crate) fn flat_menu<'a, M: 'a>(
+    width: f32,
+    max_height: Option<f32>,
+    items: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    super::glass::frosted(
+        half(super::tokens::radius::DROPDOWN),
+        match max_height {
+            Some(max) => super::option_list::floating_menu_scrolling(width, max, items),
+            None => super::option_list::floating_menu_width(width, items),
+        },
     )
 }
 
@@ -337,6 +359,9 @@ pub fn menu_scrolling<'a, M: 'a>(
     max_height: f32,
     items: Vec<Element<'a, M>>,
 ) -> Element<'a, M> {
+    if themes::oled() {
+        return flat_menu(width, Some(max_height), items);
+    }
     let pad = len(widget_e::MENU_PAD);
     let rows = super::scroll::scroll(column(items));
     surface(

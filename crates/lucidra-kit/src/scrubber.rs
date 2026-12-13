@@ -25,7 +25,7 @@ use super::button::faded;
 use super::dir;
 use super::scale::{half, len};
 use super::text;
-use super::themes::c;
+use super::themes::{c, control};
 use super::tokens::player as p;
 use super::tokens::{Role, radius};
 
@@ -471,7 +471,7 @@ impl<M: Clone> Widget<M, T, R> for Rail<'_, M> {
             let lit = (s.hover.as_ref()).is_some_and(|h| h.at >= t0 && h.at < t1.max(t0 + 0.001));
             let h = if lit { hot } else { rail };
             let round = h / 2.0;
-            quad(r, bar(x0, x1, cy, h), c().track, round, Some(c().rim));
+            quad(r, bar(x0, x1, cy, h), control(), round, Some(c().rim));
             let upto = |t: f32| x0.max(self.x(b, t).min(x1));
             if let (true, Some(buf)) = (known, s.buffered) {
                 let end = upto(buf);

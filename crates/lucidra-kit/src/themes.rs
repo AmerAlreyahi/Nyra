@@ -9,7 +9,7 @@ use std::cell::Cell;
 
 use iced::Color;
 
-pub use super::oled::{OLED, edge, glass, oled, scroller, tray};
+pub use super::oled::{OLED, control, edge, glass, oled, on_accent, scroller};
 
 pub struct Theme {
     pub id: &'static str,
@@ -96,7 +96,6 @@ pub fn canvas() -> Color {
     match t.id {
         "daylight" => Color::from_rgb8(0xec, 0xef, 0xf5),
         "sapphire" => Color::from_rgb8(0x08, 0x10, 0x1f),
-        _ if oled() => t.c.bg,
         _ => t.c.track,
     }
 }
@@ -122,10 +121,9 @@ pub mod tone {
 /// ones (Daylight `#eaeef4`).
 pub fn window() -> Color {
     let t = current();
-    match (t.light, oled()) {
-        (true, _) => t.c.sidebar,
-        (false, true) => t.c.bg,
-        (false, false) => t.c.track,
+    match t.light {
+        true => t.c.sidebar,
+        false => t.c.track,
     }
 }
 
@@ -196,11 +194,7 @@ pub fn dialog_edge() -> Option<Color> {
 /// white where that reads under 4.5:1 (Daylight's blue: 3.9:1 dark, 5.2:1
 /// white).
 pub fn on(fill: Color) -> Color {
-    // (OLED's primary button: black on white)
-    if fill == Color::WHITE {
-        return Color::BLACK;
-    }
-    let dark = super::tokens::fixed::ON_ACCENT;
+    let dark = on_accent();
     match contrast(dark, fill) >= 4.5 {
         true => dark,
         false => Color::WHITE,

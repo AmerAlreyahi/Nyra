@@ -137,7 +137,12 @@ mod themes_oled {
         assert!(themes::oled());
         assert_eq!(themes::window(), black);
         assert_eq!(themes::canvas(), black);
-        assert_eq!(themes::tray(), black);
+        assert_eq!(c.track, black);
+        assert_eq!(
+            themes::control().into_rgba8()[..3],
+            [0x14; 3],
+            "a control keeps its grey"
+        );
         assert!(themes::card_edge().is_none() && themes::dialog_edge().is_none());
         assert_eq!(themes::glass().r, 0.0, "the chrome's glass is black");
         // AC-OLED-5: white accent, black text on it, faint white hover (~5 %) and selection (~10 %)
