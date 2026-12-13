@@ -25,6 +25,7 @@ ignore = [
     { id = "RUSTSEC-2026-0253", reason = "lru < 0.18.2 unsound only if a key's Drop panics during pop(); iced_wgpu -> cryoglyph pins lru 0.16 and its glyph keys have trivial Drop" },
     { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained (merged into zbus 6), via iced_winit -> mundy -> zbus 5 (Linux theme detection over D-Bus)" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained (merged into zbus 6), same path as RUSTSEC-2026-0370" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, via rawler (RAW, ADR 0005/0017) for EXIF dates only, inside the RAW helper process; not a vulnerability; revisit when rawler drops or replaces it" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained (merged into zbus 6), same path as RUSTSEC-2026-0370" },
 ]
 
@@ -63,7 +64,8 @@ private = { ignore = true }
 # which permits applying GPL v2 or any later version. Scoped here so no other crate inherits it.
 [[licenses.exceptions]]
 crate = "rawler"
-allow = ["LGPL-2.1-only"]
+# (rawler 0.8 declares the deprecated SPDX id "LGPL-2.1", the same licence as "LGPL-2.1-only")
+allow = ["LGPL-2.1-only", "LGPL-2.1"]
 
 [bans]
 # Two versions of one crate cost size and build time: shown as warnings, fixed when cheap.
