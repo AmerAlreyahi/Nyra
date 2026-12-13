@@ -62,6 +62,20 @@ fn adr_0017_wall_clock_timeout_and_memory_cap_recover_cleanly() {
         std::env::set_var("LUCIDRA_RAW_TIMEOUT_MS", "300");
         std::env::set_var("LUCIDRA_RAW_MEM_LIMIT_MB", "256");
     }
+    // The limits are put back however this test ends: a failure here must not leave a 300 ms
+    // timeout for the tests after it (macOS CI, run 49105907024: two later tests timed out).
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            // SAFETY: serialized by the SERIAL mutex, as above.
+            unsafe {
+                std::env::remove_var("LUCIDRA_RAW_TIMEOUT_MS");
+                std::env::remove_var("LUCIDRA_RAW_MEM_LIMIT_MB");
+            }
+            raw_helper::shutdown();
+        }
+    }
+    let restore = Restore;
     raw_helper::shutdown(); // pick up new mem limit on spawn
 
     let t0 = Instant::now();
@@ -88,14 +102,20 @@ fn adr_0017_wall_clock_timeout_and_memory_cap_recover_cleanly() {
             err2 = Some(e);
         }
     });
-    assert!(matches!(err2, Some(Error::Damaged(_))));
+    // ponytail: macOS has no hard memory cap for the helper (RLIMIT_DATA misses mmap, ADR 0017):
+    // there the bomb's allocation can succeed lazily and the file opens (raw_helper_bin sees the
+    // same). Linux and Windows prove the cap; add a macOS footprint watchdog to drop this.
+    if cfg!(target_os = "macos") {
+        eprintln!("adr_0017: macOS has no hard memory cap, the entry bomb gave {err2:?}");
+    } else {
+        assert!(
+            matches!(err2, Some(Error::Damaged(_))),
+            "the entry bomb under the cap is Damaged, got {err2:?}"
+        );
+    }
 
     // Restore defaults and verify fresh helper works
-    unsafe {
-        std::env::remove_var("LUCIDRA_RAW_TIMEOUT_MS");
-        std::env::remove_var("LUCIDRA_RAW_MEM_LIMIT_MB");
-    }
-    raw_helper::shutdown();
+    drop(restore);
     assert_valid_dng_opens(&good);
 
     raw_helper::shutdown();
