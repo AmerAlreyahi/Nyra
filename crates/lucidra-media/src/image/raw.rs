@@ -6,13 +6,18 @@
 //!
 //! Nothing in this module runs until a [`Format::Raw`] file is opened (AC-RAW-7: `rawler`'s
 //! camera table is `lazy_static!` inside `rawler::get_decoder`).
+use std::io::Cursor;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Once};
 
 use rawler::decoders::{Decoder, RawDecodeParams, RawMetadata, WellKnownIFD};
 use rawler::formats::tiff::Rational;
-use rawler::imgop::develop::{Intermediate, RawDevelop};
+use rawler::imgop::develop::{Intermediate, ProcessingStep, RawDevelop};
+use rawler::imgop::sensor::SensorType;
+use rawler::imgop::{Point, Rect};
+use rawler::rawimage::{RawImage, RawImageData, RawPhotometricInterpretation};
 use rawler::rawsource::RawSource;
-use rawler::tags::TiffCommonTag;
+use rawler::tags::{DngTag, TiffCommonTag};
 
 use super::budget;
 use super::decode::{self, Error, Header, MAX_SIDE, Rgba, Source};
@@ -25,10 +30,16 @@ use super::pool::Pool;
 /// treated as absent and triggers direct full develop for the current image).
 pub const MIN_PREVIEW_SIDE: u32 = 640;
 
-/// Peak bytes per sensor pixel during `rawler` full develop (u16 raw + f32 RGB demosaic + RGBA8
-/// output). At 36 B/px, a 24 MP develop reserves 864 MB so `budget::MEMORY` (1.5 GiB) serialises
-/// concurrent 24 MP+ develops and refuses dimension bombs before allocating (review blocker 1).
+/// Peak bytes per sensor pixel during full PPG demosaic (`rawler` full develop: u16 raw + f32 RGB
+/// demosaic + RGBA8 output). At 36 B/px, a 24 MP develop reserves 864 MB so `budget::MEMORY`
+/// (1.5 GiB) serialises concurrent 24 MP+ develops (review blocker 1).
 const DEVELOP_BYTES_PER_PX: u64 = 36;
+
+/// Peak bytes per sensor pixel during half-size 2×2 Bayer superpixel develop (u16 raw 2 B/px +
+/// quarter-pixel RGB f32 3 B/px + WB/calibrate/sRGB ~7 B/px ≈ 12 B/px). Allows 45–100 MP cameras
+/// (Canon R5, Nikon Z8/Z9, Sony A7R IV/V, Fuji GFX) inside `budget::DECODE_BUDGET` while refusing
+/// 144 MP+ dimension bombs (re-review HIGH).
+const HALF_DEVELOP_BYTES_PER_PX: u64 = 12;
 
 /// Largest embedded preview decoded (512 MiB at 8 B/px ≈ 64 MP; refuses preview bombs before
 /// decoding, review blocker 3).
@@ -75,16 +86,49 @@ fn map_orientation(o: rawler::Orientation) -> Orientation {
     }
 }
 
-/// Estimated peak memory for a full RAW develop of a stored `sw × sh` sensor.
-pub(super) fn develop_cost(sw: u32, sh: u32) -> u64 {
+/// Runs a `rawler` operation inside `catch_unwind`, mapping any panic on corrupt input to
+/// `Error::Damaged` so the viewer shows the friendly "damaged" card instead of `Error::Crashed`
+/// (break LOW 8, `brk_03`).
+fn catch_rawler<T>(f: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(res) => res,
+        Err(_) => Err(Error::Damaged("corrupt RAW data".into())),
+    }
+}
+
+/// Full PPG demosaic peak memory estimate for `sw × sh`.
+fn full_develop_cost(sw: u32, sh: u32) -> u64 {
     u64::from(sw)
         .saturating_mul(u64::from(sh))
         .saturating_mul(DEVELOP_BYTES_PER_PX)
 }
 
-/// True when a full develop of `sw × sh` would exceed the shared decode budget.
+/// Half-size 2×2 Bayer superpixel peak memory estimate for `sw × sh`.
+fn half_develop_cost(sw: u32, sh: u32) -> u64 {
+    u64::from(sw)
+        .saturating_mul(u64::from(sh))
+        .saturating_mul(HALF_DEVELOP_BYTES_PER_PX)
+}
+
+/// True when `sw × sh` should use half-size 2×2 Bayer superpixel develop: either wider than
+/// [`MAX_SIDE`] (would be halved anyway) or full PPG demosaic would exceed `budget::DECODE_BUDGET`
+/// (e.g. 45 MP Canon R5 / Nikon Z8, 61 MP Sony A7R V; re-review HIGH).
+pub(super) fn use_half_develop(sw: u32, sh: u32) -> bool {
+    sw.max(sh) > MAX_SIDE || full_develop_cost(sw, sh) > budget::DECODE_BUDGET as u64
+}
+
+/// Estimated peak memory for developing a stored `sw × sh` sensor.
+pub(super) fn develop_cost(sw: u32, sh: u32) -> u64 {
+    if use_half_develop(sw, sh) {
+        half_develop_cost(sw, sh)
+    } else {
+        full_develop_cost(sw, sh)
+    }
+}
+
+/// True when even half-size develop of `sw × sh` would exceed the shared decode budget (> ~128 MP).
 pub(super) fn too_large(sw: u32, sh: u32) -> bool {
-    develop_cost(sw, sh) > budget::DECODE_BUDGET as u64
+    half_develop_cost(sw, sh) > budget::DECODE_BUDGET as u64
 }
 
 /// Declared uncropped `(width, height)` of the raw sensor IFD when the decoder exposes
@@ -98,33 +142,53 @@ fn declared_raw_size(dec: &dyn Decoder) -> Option<(u32, u32)> {
     Some((w, h))
 }
 
-/// Optional `DefaultCropSize` (DNG tag `0xC620`) on the raw IFD (or root IFD).
-fn declared_crop_size(dec: &dyn Decoder) -> Option<(u32, u32)> {
-    const DEFAULT_CROP_SIZE: u16 = 0xC620;
-    for wk in [WellKnownIFD::Raw, WellKnownIFD::Root] {
-        if let Ok(Some(ifd)) = dec.ifd(wk)
-            && let Some(entry) = ifd.get_entry(DEFAULT_CROP_SIZE)
-        {
-            let w = entry.force_u32(0);
-            let h = entry.force_u32(1);
+/// Shown sensor dimensions on a DNG raw IFD, matching `rawler`'s `dng.rs` (`get_crop` +
+/// `get_active_area_borders`): uses `DefaultCropSize` ONLY when `DefaultCropOrigin` is also
+/// present on the raw IFD; otherwise falls back to `ActiveArea` (`[top, left, bottom, right]`);
+/// otherwise `(raw_w, raw_h)` (re-review MED).
+fn declared_crop_size(dec: &dyn Decoder, raw_w: u32, raw_h: u32) -> (u32, u32) {
+    let Ok(Some(ifd)) = dec.ifd(WellKnownIFD::Raw) else {
+        return (raw_w, raw_h);
+    };
+    if ifd.get_entry(DngTag::DefaultCropOrigin).is_some()
+        && let Some(size) = ifd.get_entry(DngTag::DefaultCropSize)
+    {
+        let w = size.force_u32(0);
+        let h = size.force_u32(1);
+        if w > 0 && h > 0 {
+            return (w.min(raw_w), h.min(raw_h));
+        }
+    }
+    if let Some(active) = ifd.get_entry(DngTag::ActiveArea) {
+        let top = active.force_u32(0);
+        let left = active.force_u32(1);
+        let bottom = active.force_u32(2);
+        let right = active.force_u32(3);
+        if bottom > top && right > left {
+            let w = (right - left).min(raw_w);
+            let h = (bottom - top).min(raw_h);
             if w > 0 && h > 0 {
-                return Some((w, h));
+                return (w, h);
             }
         }
     }
-    None
+    (raw_w, raw_h)
 }
 
 /// Reads the RAW header (full sensor dimensions after crop + EXIF orientation) without decoding
 /// sensor pixels (uses `WellKnownIFD::Raw` when available, else `dummy = true`).
 pub(super) fn header(src: &Source) -> Result<Header, Error> {
+    catch_rawler(|| header_inner(src))
+}
+
+fn header_inner(src: &Source) -> Result<Header, Error> {
     let (raw_src, dec) = open_decoder(src)?;
     let params = RawDecodeParams::default();
     if let Some((raw_w, raw_h)) = declared_raw_size(dec.as_ref()) {
         if raw_w == 0 || raw_h == 0 {
             return Err(Error::Damaged("zero RAW dimensions".into()));
         }
-        let (sw, sh) = declared_crop_size(dec.as_ref()).unwrap_or((raw_w, raw_h));
+        let (sw, sh) = declared_crop_size(dec.as_ref(), raw_w, raw_h);
         let mut orientation = Orientation::UPRIGHT;
         if let Ok(Some(root)) = dec.ifd(WellKnownIFD::Root)
             && let Some(entry) = root.get_entry(TiffCommonTag::Orientation)
@@ -147,7 +211,7 @@ pub(super) fn header(src: &Source) -> Result<Header, Error> {
     let dummy = dec
         .raw_image(&raw_src, &params, true)
         .map_err(|e| Error::Damaged(e.to_string()))?;
-    let (raw_w, raw_h) = match dummy.crop_area {
+    let (raw_w, raw_h) = match dummy.crop_area.or(dummy.active_area) {
         Some(r) if r.d.w > 0 && r.d.h > 0 => (r.d.w, r.d.h),
         _ => (dummy.width, dummy.height),
     };
@@ -175,15 +239,49 @@ pub(super) fn header(src: &Source) -> Result<Header, Error> {
     })
 }
 
-/// Extracts the embedded JPEG preview if the file has one with long side ≥ [`MIN_PREVIEW_SIDE`],
-/// halved down to fit `room` and oriented by `header.orientation` (AC-RAW-1, AC-RAW-3).
+/// Reads the JPEG SOF dimensions of a JPEG-compressed preview IFD's strip (if present in `buf`),
+/// so a hostile DNG whose IFD claims 800×600 while the JPEG SOF claims 12000×12000 cannot bypass
+/// the preview memory budget (break MED 7, `brk_08`).
+fn preview_jpeg_sof_size(ifd: &rawler::formats::tiff::IFD, buf: &[u8]) -> Option<(u32, u32)> {
+    const JPEG_INTERCHANGE_FORMAT: u16 = 0x0201;
+    const JPEG_INTERCHANGE_LENGTH: u16 = 0x0202;
+    let compression = ifd
+        .get_entry(TiffCommonTag::Compression)
+        .map(|e| e.force_u32(0));
+    if !matches!(compression, Some(6 | 7)) {
+        return None;
+    }
+    let (off, len) = if let (Some(o), Some(l)) = (
+        ifd.get_entry(TiffCommonTag::StripOffsets),
+        ifd.get_entry(TiffCommonTag::StripByteCounts),
+    ) {
+        (o.force_usize(0), l.force_usize(0))
+    } else if let (Some(o), Some(l)) = (
+        ifd.get_entry(JPEG_INTERCHANGE_FORMAT),
+        ifd.get_entry(JPEG_INTERCHANGE_LENGTH),
+    ) {
+        (o.force_usize(0), l.force_usize(0))
+    } else {
+        return None;
+    };
+    let end = off.checked_add(len)?;
+    let slice = buf.get(off..end)?;
+    image::ImageReader::with_format(Cursor::new(slice), image::ImageFormat::Jpeg)
+        .into_dimensions()
+        .ok()
+}
+
 /// Declared `(width, height)` of the embedded preview IFD when the decoder exposes TIFF IFDs,
-/// read before any preview pixel is decoded (review blocker 3).
-fn declared_preview_size(dec: &dyn Decoder) -> Option<(u32, u32)> {
+/// cross-checked against the embedded JPEG SOF header before any preview pixel is decoded
+/// (review blocker 3, break MED 7).
+fn declared_preview_size(dec: &dyn Decoder, buf: &[u8]) -> Option<(u32, u32)> {
     let dims = |ifd: &rawler::formats::tiff::IFD| -> Option<(u32, u32)> {
         let w = ifd.get_entry(TiffCommonTag::ImageWidth)?.force_u32(0);
         let h = ifd.get_entry(TiffCommonTag::ImageLength)?.force_u32(0);
-        Some((w, h))
+        match preview_jpeg_sof_size(ifd, buf) {
+            Some((sw, sh)) => Some((w.max(sw), h.max(sh))),
+            None => Some((w, h)),
+        }
     };
     if let Ok(Some(ifd)) = dec.ifd(WellKnownIFD::Preview)
         && let Some(d) = dims(&ifd)
@@ -215,15 +313,20 @@ fn declared_preview_size(dec: &dyn Decoder) -> Option<(u32, u32)> {
 
 /// Extracts the embedded JPEG preview if the file has one with long side ≥ [`MIN_PREVIEW_SIDE`],
 /// halved down to fit `room` and oriented by `header.orientation` (AC-RAW-1, AC-RAW-3).
-/// Checks declared preview dimensions and reserves from `budget::MEMORY` *before* decoding any
-/// preview pixel (review blocker 3). Returns `Ok(None)` when no usable preview is present.
+/// Checks declared preview dimensions (including JPEG SOF) and reserves from `budget::MEMORY`
+/// *before* decoding any preview pixel (review blocker 3, break MED 7). Returns `Ok(None)` when
+/// no usable preview is present.
 pub(super) fn preview(
     src: &Source,
     header: &Header,
     room: (u32, u32),
 ) -> Result<Option<Rgba>, Error> {
+    catch_rawler(|| preview_inner(src, header, room))
+}
+
+fn preview_inner(src: &Source, header: &Header, room: (u32, u32)) -> Result<Option<Rgba>, Error> {
     let (raw_src, dec) = open_decoder(src)?;
-    let estimated_bytes = match declared_preview_size(dec.as_ref()) {
+    let estimated_bytes = match declared_preview_size(dec.as_ref(), raw_src.buf()) {
         Some((pw, ph)) => {
             if pw == 0 || ph == 0 || pw.max(ph) < MIN_PREVIEW_SIDE {
                 return Ok(None);
@@ -236,6 +339,9 @@ pub(super) fn preview(
             }
             b
         }
+        // ponytail: `rawler` 0.8 exposes `ifd()` only for DNG, so non-DNG preview sizes are
+        // estimated from the RAW header dimensions (capped at MAX_PREVIEW_BYTES); inspect the
+        // container's preview JPEG SOF directly once rawler exposes preview offsets.
         None => u64::from(header.width)
             .saturating_mul(u64::from(header.height))
             .saturating_mul(8)
@@ -243,6 +349,9 @@ pub(super) fn preview(
     };
     // Reserve BEFORE decoding the embedded JPEG so concurrent neighbours stay within budget::MEMORY.
     src.need(estimated_bytes);
+    // Cap rayon before decoding previews too: a JXL-compressed DNG preview uses jxl-oxide/rayon
+    // (re-review LOW).
+    cap_rayon_pool();
     let params = RawDecodeParams::default();
     let img = dec
         .preview_image(&raw_src, &params)
@@ -333,11 +442,112 @@ fn intermediate_to_rgba(intermediate: Intermediate) -> Rgba {
     }
 }
 
+/// Reduces a 1-channel Bayer RGB `RawImage` to a half-size (`w/2 × h/2`) 3-channel linear RGB
+/// image via 2×2 superpixel averaging with black/white level scaling (re-review HIGH: lets 45–100
+/// MP sensors develop well within `budget::DECODE_BUDGET` at ~12 B/px instead of 36 B/px).
+/// Returns `Err(raw)` unchanged if the sensor is not a standard 2×2 Bayer RGB CFA.
+fn superpixel_bayer_half(mut raw: RawImage) -> Result<RawImage, RawImage> {
+    if raw.cpp != 1 || raw.fuji_rotation_width.is_some() {
+        return Err(raw);
+    }
+    let cfa = match &raw.photometric {
+        RawPhotometricInterpretation::Cfa(cfg)
+            if cfg.cfa.is_rgb() && cfg.sensor == SensorType::Bayer =>
+        {
+            cfg.cfa.clone()
+        }
+        _ => return Err(raw),
+    };
+    let roi = raw
+        .active_area
+        .unwrap_or_else(|| Rect::new(Point::zero(), raw.dim()));
+    let (ow, oh) = (roi.d.w / 2, roi.d.h / 2);
+    if ow == 0 || oh == 0 || roi.p.x + ow * 2 > raw.width || roi.p.y + oh * 2 > raw.height {
+        return Err(raw);
+    }
+    // Map each of the 4 positions in a 2×2 cell (dy, dx) -> colour channel (0=R, 1=G, 2=B)
+    let mut chan = [[0usize; 2]; 2];
+    for (dy, row) in chan.iter_mut().enumerate() {
+        for (dx, slot) in row.iter_mut().enumerate() {
+            let c = cfa.color_at(dy, dx);
+            if c > 2 {
+                return Err(raw);
+            }
+            *slot = c;
+        }
+    }
+    let bl = raw.blacklevel.as_bayer_array();
+    let wl = raw.whitelevel.as_bayer_array();
+    let inv = [
+        1.0 / (wl[0] - bl[0]).max(1.0),
+        1.0 / (wl[1] - bl[1]).max(1.0),
+        1.0 / (wl[2] - bl[2]).max(1.0),
+        1.0 / (wl[3] - bl[3]).max(1.0),
+    ];
+    let stride = raw.width;
+    let mut out = vec![0.0f32; ow * oh * 3];
+    let sample_at = |data: &RawImageData, idx: usize| -> f32 {
+        match data {
+            RawImageData::Integer(v) => f32::from(v[idx]),
+            RawImageData::Float(v) => v[idx],
+        }
+    };
+    for by in 0..oh {
+        let sy0 = roi.p.y + by * 2;
+        let sy1 = sy0 + 1;
+        for bx in 0..ow {
+            let sx0 = roi.p.x + bx * 2;
+            let mut rgb = [0.0f32; 3];
+            let mut cnt = [0u8; 3];
+            let coords = [
+                (sy0, sx0, 0, 0, 0),
+                (sy0, sx0 + 1, 0, 1, 1),
+                (sy1, sx0, 1, 0, 2),
+                (sy1, sx0 + 1, 1, 1, 3),
+            ];
+            for (sy, sx, dy, dx, bi) in coords {
+                let v =
+                    ((sample_at(&raw.data, sy * stride + sx) - bl[bi]) * inv[bi]).clamp(0.0, 1.0);
+                let c = chan[dy][dx];
+                rgb[c] += v;
+                cnt[c] += 1;
+            }
+            let dst = (by * ow + bx) * 3;
+            for c in 0..3 {
+                out[dst + c] = if cnt[c] > 1 {
+                    rgb[c] / f32::from(cnt[c])
+                } else {
+                    rgb[c]
+                };
+            }
+        }
+    }
+    raw.width = ow;
+    raw.height = oh;
+    raw.cpp = 3;
+    raw.data = RawImageData::Float(out);
+    raw.photometric = RawPhotometricInterpretation::LinearRaw;
+    if let Some(mut crop) = raw.crop_area {
+        if let Some(active) = raw.active_area {
+            crop = crop.adapt(&active);
+        }
+        crop.scale(0.5);
+        raw.crop_area = Some(crop);
+    }
+    raw.active_area = None;
+    Ok(raw)
+}
+
 /// Full RAW develop (demosaic, white balance, colour calibration, sRGB), capped at [`MAX_SIDE`]
 /// and oriented by `header.orientation` (AC-RAW-2, AC-RAW-3). Checks the uncropped sensor size
-/// before allocating (review blocker 2) and converts `Intermediate` directly to RGBA8 after
-/// dropping the raw sensor buffer (review blocker 1).
+/// before allocating (review blocker 2), uses half-size 2×2 Bayer superpixel develop when wider
+/// than [`MAX_SIDE`] or over the full-develop budget (re-review HIGH: supports 45–100 MP cameras),
+/// and converts `Intermediate` directly to RGBA8 after dropping the raw sensor buffer (blocker 1).
 pub(super) fn develop(src: &Source, header: &Header) -> Result<Rgba, Error> {
+    catch_rawler(|| develop_inner(src, header))
+}
+
+fn develop_inner(src: &Source, header: &Header) -> Result<Rgba, Error> {
     let (raw_src, dec) = open_decoder(src)?;
     let params = RawDecodeParams::default();
     // Check uncropped sensor dimensions before allocating pixels (review blocker 2: a hostile DNG
@@ -366,6 +576,7 @@ pub(super) fn develop(src: &Source, header: &Header) -> Result<Rgba, Error> {
     if too_large(check_w, check_h) {
         return Err(Error::TooLarge);
     }
+    let half = use_half_develop(check_w, check_h);
     src.need(develop_cost(check_w, check_h));
     cap_rayon_pool();
     let raw = dec
@@ -373,11 +584,40 @@ pub(super) fn develop(src: &Source, header: &Header) -> Result<Rgba, Error> {
         .map_err(|e| Error::Damaged(e.to_string()))?;
     drop(dec);
     drop(raw_src);
-    let dev = RawDevelop::default();
-    let intermediate = dev
-        .develop_intermediate(&raw)
-        .map_err(|e| Error::Damaged(e.to_string()))?;
-    drop(raw);
+    let intermediate = if half {
+        match superpixel_bayer_half(raw) {
+            Ok(half_raw) => {
+                let dev = RawDevelop::new_with(&[
+                    ProcessingStep::WhiteBalance,
+                    ProcessingStep::Calibrate,
+                    ProcessingStep::CropDefault,
+                    ProcessingStep::SRgb,
+                ]);
+                let out = dev
+                    .develop_intermediate(&half_raw)
+                    .map_err(|e| Error::Damaged(e.to_string()))?;
+                drop(half_raw);
+                out
+            }
+            Err(orig_raw) => {
+                if full_develop_cost(check_w, check_h) > budget::DECODE_BUDGET as u64 {
+                    return Err(Error::TooLarge);
+                }
+                src.need(full_develop_cost(check_w, check_h));
+                let out = RawDevelop::default()
+                    .develop_intermediate(&orig_raw)
+                    .map_err(|e| Error::Damaged(e.to_string()))?;
+                drop(orig_raw);
+                out
+            }
+        }
+    } else {
+        let out = RawDevelop::default()
+            .develop_intermediate(&raw)
+            .map_err(|e| Error::Damaged(e.to_string()))?;
+        drop(raw);
+        out
+    };
     let rgba = intermediate_to_rgba(intermediate);
     let rgba = decode::halve_to(rgba, None, MAX_SIDE);
     let (pixels, width, height) = header
@@ -392,11 +632,15 @@ pub(super) fn develop(src: &Source, header: &Header) -> Result<Rgba, Error> {
 
 /// EXIF facts for a RAW file via `rawler`'s metadata reader (AC-RAW-6).
 pub(super) fn meta(src: &Source) -> Option<Meta> {
-    let (raw_src, dec) = open_decoder(src).ok()?;
-    let md = dec
-        .raw_metadata(&raw_src, &RawDecodeParams::default())
-        .ok()?;
-    Some(from_raw_metadata(&md))
+    catch_unwind(AssertUnwindSafe(|| {
+        let (raw_src, dec) = open_decoder(src).ok()?;
+        let md = dec
+            .raw_metadata(&raw_src, &RawDecodeParams::default())
+            .ok()?;
+        Some(from_raw_metadata(&md))
+    }))
+    .ok()
+    .flatten()
 }
 
 fn rational(r: Option<Rational>) -> Option<f64> {
@@ -849,5 +1093,125 @@ mod tests {
         let lens = m.lens.expect("lens");
         assert!(lens.chars().count() <= meta::MAX_EXIF_TEXT);
         assert!(!lens.contains('\0'));
+    }
+
+    #[test]
+    fn rereview_high_45mp_and_61mp_use_half_size_develop_and_stay_in_budget() {
+        // 24 MP (6000×4000) stays on full PPG develop
+        assert!(!use_half_develop(6_000, 4_000));
+        assert!(!too_large(6_000, 4_000));
+        // 45 MP (Canon R5 / Nikon Z8: 8192×5464) and 61 MP (Sony A7R V: 9504×6336) use half-size
+        // superpixel develop and are NOT refused as TooLarge.
+        for (label, w, h) in [
+            ("45 MP (Canon R5 / Nikon Z8)", 8_192, 5_464),
+            ("61 MP (Sony A7R V)", 9_504, 6_336),
+            ("100 MP (Fuji GFX)", 11_648, 8_736),
+        ] {
+            assert!(use_half_develop(w, h), "{label} must use half-size develop");
+            assert!(!too_large(w, h), "{label} must not be refused as TooLarge");
+            assert!(
+                develop_cost(w, h) <= budget::DECODE_BUDGET as u64,
+                "{label} cost must fit in DECODE_BUDGET"
+            );
+        }
+        // 144 MP+ bomb is still refused
+        assert!(too_large(12_000, 12_000));
+
+        // Exercise superpixel_bayer_half end-to-end on a real synthetic Bayer DNG
+        let bytes = dng(
+            128,
+            96,
+            |_, _| [10_000, 55_000, 10_000],
+            None,
+            Some(1),
+            &[],
+            &[],
+            &[],
+        );
+        let src = Source::new(bytes, Format::Raw);
+        let (raw_src, dec) = open_decoder(&src).unwrap();
+        let raw = dec
+            .raw_image(&raw_src, &RawDecodeParams::default(), false)
+            .unwrap();
+        let half = superpixel_bayer_half(raw).expect("Bayer superpixel succeeds");
+        assert_eq!((half.width, half.height, half.cpp), (64, 48, 3));
+        let dev = RawDevelop::new_with(&[
+            ProcessingStep::WhiteBalance,
+            ProcessingStep::Calibrate,
+            ProcessingStep::CropDefault,
+            ProcessingStep::SRgb,
+        ]);
+        let rgba = intermediate_to_rgba(dev.develop_intermediate(&half).unwrap());
+        assert_eq!((rgba.width, rgba.height), (64, 48));
+        let centre = mean(&rgba.pixels, rgba.width, (20, 16, 24, 16));
+        assert!(
+            centre[1] > centre[0] && centre[1] > centre[2],
+            "expected green-dominant half-developed sensor, got {centre:?}"
+        );
+    }
+
+    #[test]
+    fn rereview_med_dng_crop_matches_rawler_origin_plus_size_or_active_area() {
+        // DefaultCropSize on root IFD (or without DefaultCropOrigin on raw IFD): rawler does NOT
+        // apply it, so header must report full sensor size 64×48 (not 32×24).
+        let bytes = dng(
+            64,
+            48,
+            |_, _| [30_000, 30_000, 30_000],
+            None,
+            Some(1),
+            &[E::Longs(0xC620, &[32, 24])],
+            &[],
+            &[],
+        );
+        let src = Source::new(bytes, Format::Raw);
+        let h = decode::header(&src).unwrap();
+        let dev = decode::full(&src, &h).unwrap();
+        assert_eq!(
+            (h.width, h.height),
+            (dev.width, dev.height),
+            "header dimensions must match developed dimensions"
+        );
+    }
+
+    #[test]
+    fn brk_08_preview_jpeg_sof_mismatch_refused_before_decoding() {
+        // A hostile DNG whose preview SubIFD claims 800×600 while the embedded JPEG SOF header
+        // claims 12000×12000 (1.15 GB at 8 B/px > MAX_PREVIEW_BYTES).
+        let mut prev_jpg = solid_jpeg(800, 600, [100, 150, 200]);
+        let sof = prev_jpg
+            .windows(2)
+            .position(|w| w == [0xFF, 0xC0])
+            .expect("baseline JPEG SOF0");
+        prev_jpg[sof + 5..sof + 7].copy_from_slice(&12_000u16.to_be_bytes());
+        prev_jpg[sof + 7..sof + 9].copy_from_slice(&12_000u16.to_be_bytes());
+        let bytes = dng(
+            64,
+            48,
+            |_, _| [30_000, 30_000, 30_000],
+            Some((800, 600, &prev_jpg)),
+            Some(1),
+            &[],
+            &[],
+            &[],
+        );
+        let src = Source::new(bytes, Format::Raw);
+        let h = decode::header(&src).unwrap();
+        let t = std::time::Instant::now();
+        assert_eq!(
+            decode::raw_preview(&src, &h, (1280, 800)).err(),
+            Some(Error::TooLarge),
+            "JPEG SOF claiming 12000×12000 inside 800×600 IFD must be refused before decoding"
+        );
+        assert!(t.elapsed() < std::time::Duration::from_millis(200));
+    }
+
+    #[test]
+    fn brk_03_rawler_panic_maps_to_damaged() {
+        let err: Result<(), Error> = catch_rawler(|| panic!("simulated rawler panic"));
+        assert!(
+            matches!(err, Err(Error::Damaged(_))),
+            "rawler panic must map to Error::Damaged, got {err:?}"
+        );
     }
 }
