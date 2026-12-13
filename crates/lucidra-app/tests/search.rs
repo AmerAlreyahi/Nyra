@@ -221,6 +221,60 @@ fn ac_sr_6_nothing_found_says_so_with_a_way_back_and_indexing_and_no_library_are
     let _ = lucidra_app::view::view(&e);
 }
 
+/// AC-SR-5: a catalog that comes under a search maps the matches by asset id: a smaller one
+/// neither panics the grid nor shows files that are gone.
+#[test]
+fn ac_sr_5_a_smaller_catalog_under_a_search_does_not_panic_and_keeps_the_matches() {
+    let mut s = state(600);
+    search(&mut s, "wadi", every(5, 600), true);
+    assert_eq!(s.shown_grid(), Some(Which::Search));
+    let ids = |s: &State| {
+        s.library
+            .items_of(Which::Search)
+            .iter()
+            .map(|&i| s.library.catalog.as_ref().unwrap().items[i as usize].id)
+            .collect::<Vec<_>>()
+    };
+    // a rescan removed files: the new catalog is smaller, the answer to the re-asked query is not here yet
+    s.library.show(catalog(100));
+    let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+    let _ = lucidra_kit::testing::render_rgba_in(
+        || lucidra_app::view::view(&s),
+        goldens::SIZE,
+        1.0,
+        lucidra_kit::testing::ThemeId::Daylight.theme(),
+        lucidra_kit::testing::Direction::Ltr,
+    );
+    // (the matches that are still in the library stay)
+    assert_eq!(ids(&s).len(), 20);
+}
+
+/// AC-SR-5: a renumbered catalog leaves the results on the same files.
+#[test]
+fn ac_sr_5_a_renumbered_catalog_keeps_the_results_on_the_same_files() {
+    let mut s = state(600);
+    search(&mut s, "wadi", vec![0, 1, 2], true);
+    let before: Vec<_> = s
+        .library
+        .items_of(Which::Search)
+        .iter()
+        .map(|&i| s.library.catalog.as_ref().unwrap().items[i as usize].id)
+        .collect();
+    let mut cat = catalog(600);
+    cat.items.rotate_left(1);
+    s.library.show(cat);
+    let after: Vec<_> = s
+        .library
+        .items_of(Which::Search)
+        .iter()
+        .map(|&i| s.library.catalog.as_ref().unwrap().items[i as usize].id)
+        .collect();
+    assert_eq!(
+        before, after,
+        "results point at other files until the new answer comes"
+    );
+}
+
 // ---- goldens (AC-SR-7) ----
 
 fn check(name: &str, prepare: impl Fn(&mut State)) {

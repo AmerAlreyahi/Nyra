@@ -80,6 +80,7 @@ impl Library {
             g(cat.videos as usize),
         ];
         self.videos = Ordered::of(&cat, |k| k == Kind::Video);
+        self.carry_hits(&cat);
         self.catalog = Some(cat);
         self.reorder();
         self.search_again();
