@@ -34,3 +34,18 @@ fn round3_8_helper_refuses_a_planted_symlink_and_never_touches_its_target() {
     let _ = std::fs::remove_file(victim);
     let _ = std::fs::remove_file(link);
 }
+
+/// Re-review 10: the hello names the build (git hash), so a helper of another build of the same
+/// version is refused.
+#[test]
+fn rereview_10_the_hello_carries_the_build_id_and_another_build_is_refused() {
+    use super::codec::{encode_hello, is_current_hello};
+    let id = env!("LUCIDRA_BUILD_ID");
+    assert!(!id.is_empty());
+    let hello = encode_hello();
+    assert!(hello.ends_with(id.as_bytes()), "the build id ends the hello");
+    assert!(is_current_hello(&hello));
+    let mut other = hello.clone();
+    *other.last_mut().unwrap() ^= 1; // the same version, another build
+    assert!(!is_current_hello(&other));
+}
