@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use lucidra_core::helper::client::{Failure, Hub, Request, Spec};
+use lucidra_core::helper::client::{Failure, Hub, Request, Retire, Spec};
 
 /// Hello `HELLO`; request `[id u64][mode u8]`; reply `[id][0][tag][pid]`. Modes 1, 2 and 3 answer
 /// after 0.4 s, 3 s and 5 s (the child reads nothing meanwhile, so it ignores a cancel).
@@ -64,7 +64,7 @@ fn call(
     hub: &Hub,
     id: u64,
     mode: u8,
-    retire: Option<&dyn Fn(&[u8]) -> bool>,
+    retire: Option<&Retire>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, Failure> {
     let mut p = id.to_le_bytes().to_vec();
