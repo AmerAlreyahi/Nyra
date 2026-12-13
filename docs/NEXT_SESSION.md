@@ -16,6 +16,8 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
 
 ## State on 2026-12-13, local lead (read this first; older sections below are history)
 
+- **Timeline zoom** is built on branch `feat/timeline-zoom` (not pushed; spec `docs/specs/timeline-zoom.md`, notes `docs/sessions/2026-12-13-timeline-zoom.md`): review round fixed; open owner questions: Years look, rows edge to edge at the small levels, an on-screen zoom control; macOS pinch waits on iced.
+
 - **Approved version plan** (`docs/design/owner-decisions-2026-12-07.md`, "Version plan"): stable is
   **v0.1.0** = photos, videos and music + library + organise + branding; everything before it is a
   phase (`v0.1.0-alpha.N`). Then v0.2.0 Photo Studio + SIQE AI (studio tools shared with OpenCircle in a
