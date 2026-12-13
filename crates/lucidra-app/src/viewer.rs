@@ -135,8 +135,6 @@ pub struct Slot {
 impl Slot {
     /// The small copy the chrome's glass frosts: the drawn level's, else (the full level) the
     /// screen level's kept beside it.
-    // ponytail: a full level flipped after the screen level shows the unflipped copy under the
-    // glass (frosted 13 pt: barely visible); mirror the spare too if an owner test notices.
     pub fn backdrop(&self) -> Option<&Handle> {
         let own = self.level.as_ref().and_then(|l| l.backdrop.as_ref());
         own.or_else(|| self.spare.as_ref().and_then(|l| l.backdrop.as_ref()))
@@ -1484,6 +1482,20 @@ impl Viewer {
         pixels: (u32, u32, Vec<u8>),
         meta: Option<Meta>,
     ) {
+        self.show_decoded_at(Stage::Screen, files, index, header, pixels, meta);
+    }
+
+    /// [`Self::show_decoded`] with the level at `stage` (the full level has no backdrop copy).
+    #[doc(hidden)]
+    pub fn show_decoded_at(
+        &mut self,
+        stage: Stage,
+        files: Vec<PathBuf>,
+        index: usize,
+        header: Header,
+        pixels: (u32, u32, Vec<u8>),
+        meta: Option<Meta>,
+    ) {
         self.shown = true;
         self.files = files;
         self.index = index;
@@ -1491,9 +1503,14 @@ impl Viewer {
         let alpha = pixels.2.as_chunks::<4>().0.iter().any(|p| p[3] != 255);
         let histogram = Some(Histogram::of_rgba(&pixels.2));
         let (w, h, px) = pixels;
-        let backdrop = Some(lucidra_kit::glass::backdrop_copy(&px, w, h));
+        let px_copy = if stage == Stage::Full {
+            px.clone()
+        } else {
+            Vec::new()
+        };
+        let backdrop = (stage != Stage::Full).then(|| lucidra_kit::glass::backdrop_copy(&px, w, h));
         let level = Level {
-            stage: Stage::Screen,
+            stage,
             handle: Handle::from_rgba(w, h, px),
             width: w,
             height: h,
@@ -1501,9 +1518,16 @@ impl Viewer {
             alloc: None,
             backdrop,
         };
+        // (the full level has the screen level beside it, as after a zoom past the fit)
+        let spare = (stage == Stage::Full).then(|| Level {
+            stage: Stage::Screen,
+            backdrop: Some(lucidra_kit::glass::backdrop_copy(&px_copy, w, h)),
+            ..level.clone()
+        });
         let bytes = level.bytes();
         let slot = Slot {
             header: Some(header),
+            spare,
             level: Some(level),
             meta,
             histogram,
@@ -1511,6 +1535,24 @@ impl Viewer {
             ..Slot::default()
         };
         self.images.insert(path, slot, bytes);
+    }
+
+    /// A test: the Flip button's effect on the shown level, at once (the pool's mirror job and the
+    /// upload, in one step: the same `mirrored` and `allocated`).
+    #[doc(hidden)]
+    pub fn flip_now(&mut self) {
+        let Some(path) = self.current().cloned() else {
+            return;
+        };
+        let t = self.turns.entry(path.clone()).or_default();
+        t.flip = !t.flip;
+        let Some(slot) = self.images.peek(&path) else {
+            return;
+        };
+        let generation = slot.generation;
+        if let Some(level) = slot.level.as_ref().and_then(mirrored) {
+            self.allocated(&path, generation, level);
+        }
     }
 
     /// A test or a golden: `path` (current) failed with `error`, or has only its header.
@@ -1664,8 +1706,11 @@ fn mirrored(level: &Level) -> Option<Level> {
         height: *height,
         pixels: pixels.to_vec(),
     });
-    let backdrop = (level.stage != Stage::Full)
-        .then(|| lucidra_kit::glass::backdrop_copy(&px.pixels, px.width, px.height));
+    // (a full level too: it has no screen level beside it that is mirrored with it, and without
+    // a copy the chrome's glass drops to its flat cool fill; the pool pays ~10 ms, not the UI)
+    let backdrop = Some(lucidra_kit::glass::backdrop_copy(
+        &px.pixels, px.width, px.height,
+    ));
     Some(Level {
         stage: level.stage,
         handle: Handle::from_rgba(px.width, px.height, px.pixels),
