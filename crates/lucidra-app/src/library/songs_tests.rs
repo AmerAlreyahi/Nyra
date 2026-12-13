@@ -252,3 +252,29 @@ fn ac_sc_1_the_row_cover_and_the_folder_tile_are_different_pictures_in_both_orde
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// AC-SC-1 (review): a taller window shows more song rows, and their covers are asked without a
+/// scroll (the list reports its height only when scrolled).
+#[test]
+fn ac_sc_1_a_window_resize_asks_the_covers_of_the_rows_it_now_shows() {
+    use crate::app::{Message, State};
+    use crate::route::Route;
+    let dir = temp("resize");
+    let mut s = State::new(lucidra_core::settings::Settings::default());
+    s.window_size = iced::Size::new(1280.0, 400.0);
+    s.library.show(catalog(&dir, 1000));
+    s.library.cache = Some(dir.join("cache"));
+    let (to, _from) = mpsc::unbounded();
+    s.library.to_app = Some(to);
+    let _ = s.update(Message::Go(Route::Music));
+    let small = s.library.row_pending.len();
+    assert!(small > 0);
+    let id = iced::window::Id::unique();
+    let _ = s.update(Message::WindowResized(id, iced::Size::new(1280.0, 1400.0)));
+    let big = s.library.row_pending.len();
+    assert!(
+        big > small + 10,
+        "{small} asked at 400 px, {big} at 1400 px"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -40,19 +40,16 @@ pub fn window(y: f32, h: f32, n: usize, bottom: f32) -> Window {
 
 impl Library {
     /// Asks for the covers of the song rows on screen and a screen around them, the rows on screen
-    /// first; cancels the covers of rows that left (AC-SC-1). `fallback_h` stands in for the list's
-    /// height until it has been scrolled once and reported its own.
-    pub fn want_songs(&mut self, bottom: f32, fallback_h: f32) {
+    /// first; cancels the covers of rows that left (AC-SC-1). `window_h` is the window's height:
+    /// the list is never taller, and unlike the height the list reports when scrolled it follows a
+    /// resize (a taller window shows more rows). ponytail: a few rows more than the list's own
+    /// height (the heading and the title bar) are asked; take the list's height when iced reports
+    /// it on resize.
+    pub fn want_songs(&mut self, bottom: f32, window_h: f32) {
         let (Some(cat), Some(cache)) = (self.catalog.clone(), self.cache.clone()) else {
             return;
         };
-        let (y, h) = self.songs_scroll;
-        let w = window(
-            y,
-            if h > 0.0 { h } else { fallback_h },
-            cat.songs.len(),
-            bottom,
-        );
+        let w = window(self.songs_scroll.0, window_h, cat.songs.len(), bottom);
         let items = cat.songs[w.built.clone()].iter().map(|s| s.item).collect();
         let urgent = w.seen.start - w.built.start..w.seen.end - w.built.start;
         self.ask(&cat, cache, items, urgent, Some(ROW_PX));

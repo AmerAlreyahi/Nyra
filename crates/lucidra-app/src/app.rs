@@ -270,7 +270,7 @@ pub const COPIED_FOR: Duration = lucidra_kit::motion::COPIED_FOR;
 
 /// What the thumbnail requests were made for: the grid, catalog generation, scroll offset, viewport
 /// height and width, filter and layout, and zoom level; and, while All songs shows, its scroll
-/// offset and height.
+/// offset and the window height.
 type Wanted = (
     Option<Which>,
     u64,
@@ -1681,8 +1681,10 @@ impl State {
     fn want_thumbs(&mut self) {
         let which = self.library_grid();
         let songs = self.songs_shown().then(|| {
-            let (y, h) = self.library.songs_scroll;
-            (y as u32, h as u32)
+            (
+                self.library.songs_scroll.0 as u32,
+                self.window_size.height as u32,
+            )
         });
         let (y, h, w) = which
             .and_then(|w| self.library.scroll.get(&w).copied())
@@ -2153,6 +2155,8 @@ impl State {
                 self.window_size = size;
                 // (a grid that now fits its area is not reported again by iced)
                 self.library.resized(self.grid_area());
+                // (All songs asks the covers of the rows the new height shows)
+                self.want_thumbs();
                 let _ = self
                     .video
                     .update(video::Msg::Viewport(size), &mut self.settings);
