@@ -76,3 +76,43 @@ Re-review and non-process-fatal break findings (items 7–10; break items 1–6 
 | Break LOW 10 (`brk_09`): reject `rawler`'s `"!!!INVALID UTF8!!!"` / U+FFFD placeholders as `None` and strip Unicode bidi control chars (`U+202A–202E`, `U+2066–2069`, `U+200E–200F`, `U+061C`) | `320e545` | `lucidra_media::image::meta::tests::brk_09_exif_strips_bidi_and_drops_invalid_utf8` |
 
 Gate (`CARGO_TARGET_DIR=<worktree>/target-ag`): `cargo fmt --all --check` **PASS**, `cargo clippy --workspace --all-targets -- -D warnings` **PASS**, `cargo test --workspace` **PASS** (0 failures).
+
+## Round 3
+
+Review of `7a07f27..c2bfe49` (`BRIEF-RAW-FINDINGS-3.md`, 16 findings) plus the owner decisions on item 5
+(RAW library thumbnails ARE wanted in v0.1.0, through the helper, smallest covering preview, never
+delaying the viewer) and "RAW crash safety" (the helper stays). `claude/sleepy-cannon-e4uhiu` (`f1a31ac`) merged
+in `0048a9b`; the four `viewer-raw-*` goldens regenerated and looked at (`7822a24`). One logical change per
+commit from here (finding 15); the review's item order was not followed where a split first made later
+edits smaller (13 before 4/7/9/10/11).
+
+| # | Finding | Commit | Test |
+|---|---|---|---|
+| 1 | Windows did not compile (`HANDLE` is `isize`, `Win32_Security` missing) | `78d3cf2` | `cargo check --target x86_64-pc-windows-msvc -p lucidra-media --no-default-features` failed with `unresolved import CreateJobObjectW` before, passes after (the target is installed; `lucidra-app` cannot be checked from Linux: `blake3`/`sqlite`/`turbojpeg` need an MSVC C toolchain, so CI's Windows job is the proof for the app) |
+| 2 | Crash inputs did not reproduce; corpus test skipped silently | commit "feat(media): two RAW helpers ..." (`dbbe1e3`) | `tests/raw_helper_crash.rs`: fixtures in `tests/fixtures/raw-crash/` (4 real crash inputs + 1 refused); each asserts the pid changed and `Damaged`; `fixtures_are_the_recipes_output` fails when a fixture is missing or stale. See "What the crash inputs really do" below |
+| 3 | Half-size develop: hand-rolled superpixel ignored the odd active-area origin | `9f62d54` | `raw::tests::round3_3_half_develop_odd_active_area_origin_keeps_channels_and_black_levels` (fails with the old code: channel 0 `0.163` vs `0.671`); now uses `rawler`'s `Superpixel3Channel` |
+| 4 | One global lock; cancel killed the helper; no Cancel frame | `dbbe1e3` | `raw_helper_queue.rs`: `round3_4_cancel_frame_stops_the_request_and_keeps_the_helper_warm`, `..._the_current_image_goes_before_waiting_neighbours`, `..._a_request_cancelled_while_queued_never_reaches_the_helper`, `..._a_hanging_thumbnail_does_not_delay_the_current_image`; numbers in `docs/perf.md` |
+| 5 | RAW library thumbnails: owner says wanted | `3ff0b62` (smallest covering preview), `dbbe1e3` (own helper) | `thumb::tests::ac_raw_9_thumb_uses_the_embedded_preview_and_never_develops` (was `rereview_low_thumb_skips_raw_files`); spec AC-RAW-9 |
+| 6 | Transport measured on Python; "+60 %" unexplained | docs (`docs/perf.md`, ADR 0017) | `raw_helper_perf.rs` (ignored). Warm vs warm the develop is 429.6 → 503.2 ms (+17.1 %, 1.17×); the +60 % compared a cold single run with a warm repeat. Pipe is 1.5× (not 3×) dearer than the temp file; kept |
+| 7 | macOS memory cap leak; no parent-death watch; no request deadline | `dbbe1e3` | `raw_helper_queue::round3_7_an_orphaned_helper_exits_by_itself` (fails with the watchdog off); `ponytail:` for macOS RLIMIT_DATA; 30 s self-deadline in the watchdog |
+| 8 | Predictable temp name, `File::create` follows symlinks | `a31dd77` | `raw_helper::tests::round3_8_helper_refuses_a_planted_symlink_and_never_touches_its_target` (fails without `O_NOFOLLOW`), `..._temp_file_is_private_unpredictable_and_removed_on_drop` |
+| 9 | Env hooks honoured in release; full env inherited | `dbbe1e3` | `raw_helper::round3_9_the_helper_does_not_inherit_the_parents_environment`; hooks only with the `testing` feature |
+| 10 | `PDEATHSIG` fires on the spawning thread; no version handshake | `dbbe1e3` | `PDEATHSIG` removed (it killed a healthy helper in the priority test when the spawning thread ended); `raw_helper::round3_10_a_helper_of_another_build_is_refused` |
+| 11 | `shutdown()` waited for a running request | `dbbe1e3` | `raw_helper_queue::round3_11_shutdown_does_not_wait_for_a_running_request` |
+| 12 | Extra stat+open+read per non-RAW open/thumbnail | `3ff0b62` | RAW decided by extension; `sniff_file` deleted; existing viewer/thumb/format tests (`brk_10`, helper tests with `.dng` renamed) still pass; saving in `docs/perf.md` |
+| 13 | `raw_helper.rs` (996 lines) and `raw.rs` tests inline | `3bb7993` | pure move: `raw_helper/{mod,client,server,guard,codec}.rs`, `raw/tests.rs`; same 85 lib tests |
+| 14 | Untested crop branches; rayon cap before preview | `766bba7` | `raw::tests::round3_14_dng_crop_origin_and_size_and_active_area_set_the_shown_size`, `..._cap_rayon_pool_runs_before_the_first_preview` (fails without the cap: 20 default threads) |
+| 15 | Commits bundled several changes | this round | one change per commit, except `dbbe1e3`, whose items 4/7/9/10/11 all rewrite `client.rs`/`server.rs`/`guard.rs` together |
+| 16 | Docs | docs commit | ADR 0005 points to 0017; ADR 0017 rewritten to what ships; spec AC-RAW-9/10 and out-of-scope list; `docs/perf.md` |
+
+### What the crash inputs really do
+
+Built from the breaker's recipes and checked against `rawler` 0.8 in this tree (debug build, helper
+run for each; `raw_helper_crash.rs`):
+
+- `brk04` IFD self-loop: open and develop both hit the timeout; the helper is killed.
+- `brk14` entry-count bomb: the allocation aborts the helper at once.
+- `brk17` SamplesPerPixel 16387 on the preview IFD: opening kills the helper (the develop does not touch it).
+- `brk05` tile bomb: the old generator (a hand-made file) was refused by `rawler` as "no CFAPattern". Rebuilt by renaming the strip tags of a valid DNG's raw IFD to the tile tags with 300 000 x 300 000: the preview opens, the **develop kills the helper**.
+- `brk06` tile bomb on the preview IFD: `rawler` ignores tile tags on a JPEG preview IFD, nothing crashes. Not committed (it is not a crash input).
+- `brk15` RW2 borders outside the sensor: a proper Panasonic RW2 (make/model, strip offset, borders 8/8/200/8 on a 64 x 2 sensor) is refused by Lucidra's own header checks ("corrupt RAW data") before `rawler`'s decode; committed as a *refused* fixture (the helper is asserted to stay alive). The release-mode wrap in `rawler` could not be reproduced in a debug build; if it matters, CI's release run is the place.

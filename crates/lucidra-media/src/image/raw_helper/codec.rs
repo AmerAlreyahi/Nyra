@@ -12,7 +12,7 @@ use crate::image::meta::Meta;
 use crate::image::orient::Orientation;
 
 /// Pixel buffers up to this size travel inline in the stdout frame; larger ones use the
-/// parent-owned temp file (measured 3.0× faster for 24 MP RGBA8 in ADR 0017).
+/// parent-created temp file (~1.5× cheaper than the pipe for 24 MP RGBA8, ADR 0017).
 pub(super) const INLINE_PIXEL_LIMIT: usize = 4 << 20;
 /// Maximum stdout/stdin frame size (16 MiB — pixel payloads > 4 MiB use the temp file).
 pub(super) const MAX_FRAME: usize = 16 << 20;
