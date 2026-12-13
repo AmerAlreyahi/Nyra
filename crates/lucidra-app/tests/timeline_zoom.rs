@@ -69,11 +69,15 @@ fn thumb(seed: u64, aspect: f32) -> Thumb {
     }
 }
 
-fn state(zoom: Level, n: usize) -> State {
-    common::gpu();
-    let mut s = State::new(Settings::default());
-    s.window_size = SIZE;
-    s.library.show(catalog(n));
+/// Shows `cat` with a picture for each photo; a video gets one only when `portrait` (a phone's
+/// 9:16 clip, which makes a tile of about 94 px at Medium), else its plain tile.
+fn fill(s: &mut State, mut cat: Catalog, portrait: bool) {
+    if portrait {
+        for it in cat.items.iter_mut().filter(|it| it.kind == Kind::Video) {
+            (it.width, it.height) = (1080, 1920);
+        }
+    }
+    s.library.show(cat);
     s.library.today = TODAY;
     let cat = s.library.catalog.clone().unwrap();
     for (i, it) in cat.items.iter().enumerate() {
@@ -83,9 +87,21 @@ fn state(zoom: Level, n: usize) -> State {
                     .thumbs
                     .insert(it.id, thumb(i as u64 * 7 + 3, it.aspect()), 1000)
             }
+            Kind::Video if portrait => {
+                s.library
+                    .thumbs
+                    .insert(it.id, thumb(i as u64 * 7 + 5, it.aspect()), 1000)
+            }
             _ => s.library.thumbs.insert(it.id, Thumb::None, 64),
         }
     }
+}
+
+fn state(zoom: Level, n: usize) -> State {
+    common::gpu();
+    let mut s = State::new(Settings::default());
+    s.window_size = SIZE;
+    fill(&mut s, catalog(n), false);
     s.settings.library.timeline_zoom = zoom;
     // (the first layout is not a glide; time passes)
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
@@ -358,6 +374,18 @@ golden!(ac_tz_8_golden_small, "small", Level::Small);
 golden!(ac_tz_8_golden_tiny, "tiny", Level::Tiny);
 golden!(ac_tz_8_golden_months, "months", Level::Months);
 golden!(ac_tz_8_golden_years, "years", Level::Years);
+
+/// AC-TZ-2: a portrait phone video at Medium (about 94 px wide) and in a Months cell keeps its
+/// length pill (it needs the pill's own width, not a fixed 96 px); Tiny shows none.
+#[test]
+fn ac_tz_2_golden_portrait_videos_keep_the_pill() {
+    check("medium-portrait", Level::Medium, |s| {
+        fill(s, catalog(900), true);
+    });
+    check("months-portrait", Level::Months, |s| {
+        fill(s, catalog(900), true);
+    });
+}
 
 #[allow(dead_code)]
 fn _unused(_: library::Filter, _: Handle) {}
