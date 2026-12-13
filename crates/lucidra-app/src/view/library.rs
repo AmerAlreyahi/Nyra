@@ -623,6 +623,7 @@ fn blank<'a>(w: f32, h: f32, opacity: f32, inner: Element<'a, Message>) -> Eleme
 
 /// One tile: the thumbnail cropped to the tile (or the kind's placeholder), a video's `▶ 0:42`
 /// pill at its bottom end, dimmed while its root is offline; a press (or Enter) opens it.
+#[allow(clippy::too_many_arguments)]
 fn tile<'a>(
     state: &'a State,
     item: u32,
