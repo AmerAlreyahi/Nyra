@@ -267,6 +267,10 @@ fn ac_sc_1_a_window_resize_asks_the_covers_of_the_rows_it_now_shows() {
     let (to, _from) = mpsc::unbounded();
     s.library.to_app = Some(to);
     let _ = s.update(Message::Go(Route::Music));
+    // (scrolled once: the list has reported its own height, 300, which a resize does not update)
+    let _ = s.update(Message::Library(crate::library::Msg::SongsScrolled(
+        0.0, 300.0,
+    )));
     let small = s.library.row_pending.len();
     assert!(small > 0);
     let id = iced::window::Id::unique();

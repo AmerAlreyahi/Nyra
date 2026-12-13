@@ -2155,8 +2155,6 @@ impl State {
                 self.window_size = size;
                 // (a grid that now fits its area is not reported again by iced)
                 self.library.resized(self.grid_area());
-                // (All songs asks the covers of the rows the new height shows)
-                self.want_thumbs();
                 let _ = self
                     .video
                     .update(video::Msg::Viewport(size), &mut self.settings);
