@@ -106,6 +106,27 @@ impl Library {
         !self.hits.query.is_empty()
     }
 
+    /// A new catalog is about to replace the current one: the matches move to it by asset id
+    /// (item numbers are the catalog's own; a match that is gone drops out).
+    pub(super) fn carry_hits(&mut self, new: &Catalog) {
+        let Some(old) = self
+            .catalog
+            .as_ref()
+            .filter(|_| !self.hits.ord.order.is_empty())
+        else {
+            return;
+        };
+        let at: std::collections::HashMap<_, _> = (new.items.iter().enumerate())
+            .map(|(i, it)| (it.id, i as u32))
+            .collect();
+        let items = (self.hits.ord.order.iter())
+            .filter_map(|&i| at.get(&old.items.get(i as usize)?.id).copied())
+            .collect::<Vec<_>>();
+        self.hits.ord = Ordered::sectioned(new, items);
+        self.hits.rev += 1;
+        self.forget_results();
+    }
+
     /// The catalog changed under a search: asks again so the results follow it.
     pub(super) fn search_again(&mut self) {
         if self.searching() {
