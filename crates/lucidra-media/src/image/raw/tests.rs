@@ -457,6 +457,90 @@ fn rereview_med_dng_crop_matches_rawler_origin_plus_size_or_active_area() {
     );
 }
 
+/// Round 3, finding 14: a DNG crop is `DefaultCropOrigin` + `DefaultCropSize` on the raw IFD, or
+/// else the `ActiveArea`; the header reports it and the develop produces exactly that size.
+#[test]
+fn round3_14_dng_crop_origin_and_size_and_active_area_set_the_shown_size() {
+    use crate::image::testing::{PatchValue, patch_entry};
+    let shorts = |v: &[u16]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+    let base = || {
+        dng(
+            64,
+            48,
+            |_, _| [30_000, 30_000, 30_000],
+            None,
+            Some(1),
+            &[],
+            &[],
+            &[],
+        )
+    };
+    let sizes = |bytes: Vec<u8>| {
+        let src = Source::new(bytes, Format::Raw);
+        let h = decode::header(&src).unwrap();
+        let dev = decode::full(&src, &h).unwrap();
+        ((h.width, h.height), (dev.width, dev.height))
+    };
+    let inline = |a: u16, c: u16| {
+        PatchValue::Inline(
+            [a.to_le_bytes(), c.to_le_bytes()]
+                .concat()
+                .try_into()
+                .unwrap(),
+        )
+    };
+
+    // DefaultCropOrigin (0xC61F) + DefaultCropSize (0xC620), SHORT x2 (inline)
+    let mut b = base();
+    patch_entry(&mut b, (0xC61A, 4), (0xC61F, 3, 2), inline(8, 4), 0);
+    patch_entry(&mut b, (0xC61D, 4), (0xC620, 3, 2), inline(32, 24), 0);
+    assert_eq!(sizes(b), ((32, 24), (32, 24)), "origin + size");
+
+    // ActiveArea (0xC68D) [top, left, bottom, right] = [4, 8, 36, 40]: 32 x 32
+    let mut b = base();
+    let area = shorts(&[4, 8, 36, 40]);
+    patch_entry(
+        &mut b,
+        (0xC61A, 4),
+        (0xC68D, 3, 4),
+        PatchValue::Data(&area),
+        0,
+    );
+    assert_eq!(sizes(b), ((32, 32), (32, 32)), "active area");
+}
+
+/// Round 3, finding 14: even a preview-only open caps `rawler`'s global rayon pool first (named
+/// `lucidra-raw-N`, at most 4 threads), before any JXL/rayon preview work can build the default
+/// one. The pool is process-global, so the check runs in a fresh child process.
+#[test]
+fn round3_14_cap_rayon_pool_runs_before_the_first_preview() {
+    if std::env::var_os("LUCIDRA_RAYON_CHILD").is_some() {
+        let src = Source::new(dng_with_preview(Some(1)), Format::Raw);
+        let h = header(&src).unwrap();
+        assert!(preview(&src, &h, (1280, 800)).unwrap().is_some());
+        let names = rayon::broadcast(|_| std::thread::current().name().map(str::to_owned));
+        assert!(names.len() <= 4, "{} threads", names.len());
+        assert!(
+            names
+                .iter()
+                .all(|n| n.as_deref().is_some_and(|n| n.starts_with("lucidra-raw-"))),
+            "{names:?}"
+        );
+        return;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "--test-threads=1"])
+        .arg("image::raw::tests::round3_14_cap_rayon_pool_runs_before_the_first_preview")
+        .env("LUCIDRA_RAYON_CHILD", "1")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
 #[test]
 fn brk_08_preview_jpeg_sof_mismatch_refused_before_decoding() {
     // A hostile DNG whose preview SubIFD claims 800×600 while the embedded JPEG SOF header

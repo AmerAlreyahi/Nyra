@@ -467,3 +467,46 @@ pub fn dng(
     }
     out
 }
+
+/// How [`patch_entry`] stores the new value.
+pub enum PatchValue<'a> {
+    /// Four bytes written into the entry's own value field.
+    Inline([u8; 4]),
+    /// Bytes appended to the file; the entry points at them.
+    Data(&'a [u8]),
+}
+
+/// Rewrites the `nth` TIFF entry whose head is (`from_tag`, `from_ty`, count 1) in a file made by
+/// [`dng`] into (`to_tag`, `to_ty`, `to_count`) with `value`: a way to put tags into the raw IFD
+/// (which [`dng`] does not take) and to forge hostile ones. Panics when there is no such entry.
+pub fn patch_entry(
+    b: &mut Vec<u8>,
+    (from_tag, from_ty): (u16, u16),
+    (to_tag, to_ty, to_count): (u16, u16, u32),
+    value: PatchValue<'_>,
+    nth: usize,
+) {
+    let mut head = [0u8; 8];
+    head[0..2].copy_from_slice(&from_tag.to_le_bytes());
+    head[2..4].copy_from_slice(&from_ty.to_le_bytes());
+    head[4..8].copy_from_slice(&1u32.to_le_bytes());
+    let pos = b
+        .windows(8)
+        .enumerate()
+        .filter(|(_, w)| *w == head)
+        .map(|(i, _)| i)
+        .nth(nth)
+        .expect("entry to patch");
+    let val = match value {
+        PatchValue::Inline(v) => v,
+        PatchValue::Data(d) => {
+            let at = b.len() as u32;
+            b.extend_from_slice(d);
+            at.to_le_bytes()
+        }
+    };
+    b[pos..pos + 2].copy_from_slice(&to_tag.to_le_bytes());
+    b[pos + 2..pos + 4].copy_from_slice(&to_ty.to_le_bytes());
+    b[pos + 4..pos + 8].copy_from_slice(&to_count.to_le_bytes());
+    b[pos + 8..pos + 12].copy_from_slice(&val);
+}
