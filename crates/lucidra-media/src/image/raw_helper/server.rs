@@ -37,7 +37,7 @@ fn check(req_id: u64) -> Result<(), Error> {
 /// requests themselves run one at a time on this thread. Never returns.
 pub fn serve() -> ! {
     install_process_guards();
-    spawn_watchdog(&REQUEST_STARTED);
+    let watchdog = spawn_watchdog(&REQUEST_STARTED);
     let stdout = std::io::stdout();
     let mut writer = BufWriter::new(stdout.lock());
     if write_frame(&mut writer, &encode_hello()).is_err() {
@@ -63,6 +63,9 @@ pub fn serve() -> ! {
         });
     while let Ok(req_buf) = rx.recv() {
         REQUEST_STARTED.store(millis_since_start() + 1, Ordering::Relaxed);
+        if let Some(w) = &watchdog {
+            w.unpark();
+        }
         let resp_buf = handle_request(&req_buf, &mut writer);
         REQUEST_STARTED.store(0, Ordering::Relaxed);
         if write_frame(&mut writer, &resp_buf).is_err() {
