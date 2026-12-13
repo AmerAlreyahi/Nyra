@@ -44,6 +44,10 @@ pub(super) const DEFAULT_OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 /// Default wall-clock timeout for full RAW develop requests (15 s).
 pub(super) const DEFAULT_FULL_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// A helper that has had no request for this long exits (freeing its ~47 MB; the app starts a new
+/// one, ~70 ms, on the next RAW): PLAN.md §2 idle RAM ≤ 80 MB.
+pub(super) const DEFAULT_IDLE_EXIT: Duration = Duration::from_secs(30);
+
 /// What [`open`] returns from the helper in a single round-trip.
 #[derive(Debug)]
 pub struct OpenReply {
@@ -137,6 +141,16 @@ pub(super) fn request_timeout(default: Duration) -> Duration {
         .unwrap_or(default)
 }
 
+/// How long an idle helper lives (read by the helper to exit, and by the app to know when a
+/// helper it holds is gone).
+pub(super) fn idle_exit() -> Duration {
+    hook("LUCIDRA_RAW_IDLE_MS")
+        .and_then(|s| s.parse::<u64>().ok())
+        .filter(|&ms| ms > 0)
+        .map(Duration::from_millis)
+        .unwrap_or(DEFAULT_IDLE_EXIT)
+}
+
 /// Pixel buffers up to this size travel inline in the reply frame; larger ones use the temp file.
 pub(super) fn inline_pixel_limit() -> usize {
     hook("LUCIDRA_RAW_INLINE_LIMIT")
@@ -154,6 +168,7 @@ pub(super) const HELPER_HOOKS: &[&str] = &[
     "LUCIDRA_RAW_INLINE_LIMIT",
     "LUCIDRA_RAW_STAGE_DELAY_MS",
     "LUCIDRA_RAW_DEVELOP_DELAY_MS",
+    "LUCIDRA_RAW_IDLE_MS",
 ];
 #[cfg(not(any(test, feature = "testing")))]
 pub(super) const HELPER_HOOKS: &[&str] = &[];

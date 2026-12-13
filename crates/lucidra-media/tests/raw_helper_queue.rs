@@ -250,6 +250,17 @@ fn round3_7_an_orphaned_helper_exits_by_itself() {
     assert!(lived.is_some(), "an orphaned helper kept working after 3 s");
 }
 
+/// Re-review 9: an idle orphan has no watchdog polling; the idle exit ends it.
+#[cfg(target_os = "linux")]
+#[test]
+fn rereview_9_an_idle_orphan_leaves_by_the_idle_exit() {
+    let _g = setup_helper();
+    unsafe { std::env::set_var("LUCIDRA_RAW_IDLE_MS", "1000") };
+    let lived = orphan_lifetime(None, Duration::from_secs(3));
+    unsafe { std::env::remove_var("LUCIDRA_RAW_IDLE_MS") };
+    assert!(lived.is_some(), "an idle orphan outlived its idle time");
+}
+
 /// Re-review 3: a cancel that reaches a develop does not wait for it: the helper is killed at once
 /// (a develop cannot stop between stages) and the next image is served by a fresh helper.
 #[test]
