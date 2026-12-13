@@ -94,7 +94,7 @@ fn ac_sc_4_a_frame_of_all_songs_over_ten_thousand_songs() {
         let plain = (0..30).map(|_| frame(&s)).fold(f64::MAX, f64::min);
         for song in &cat.songs[w.built.clone()] {
             let id = cat.items[song.item as usize].id;
-            s.library.thumbs.insert(
+            s.library.rows.insert(
                 id,
                 Thumb::Picture {
                     handle: handle.clone(),

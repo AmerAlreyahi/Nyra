@@ -102,20 +102,20 @@ fn ac_sc_1_only_the_rows_on_screen_and_around_are_asked_and_stale_asks_are_cance
     let (mut l, _from) = library(&dir, 10_000);
     l.songs_scroll = (0.0, 600.0);
     l.want_songs(24.0, 900.0);
-    let first: HashSet<Id> = l.pending.keys().copied().collect();
+    let first: HashSet<Id> = l.row_pending.keys().copied().collect();
     assert!(
         !first.is_empty() && first.len() <= 40,
         "{} asked",
         first.len()
     );
-    let tickets: Vec<Ticket> = l.pending.values().cloned().collect();
+    let tickets: Vec<Ticket> = l.row_pending.values().cloned().collect();
     l.songs_scroll = (300_000.0, 600.0);
     l.want_songs(24.0, 900.0);
-    assert!(l.pending.keys().all(|id| !first.contains(id)));
+    assert!(l.row_pending.keys().all(|id| !first.contains(id)));
     assert!(tickets.iter().all(Ticket::cancelled));
     // the page left: asked for nothing, nothing in flight
     l.want(None, lucidra_core::settings::GridLayout::Justified, 1200.0);
-    assert!(l.pending.is_empty());
+    assert!(l.row_pending.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -131,6 +131,10 @@ fn pump(l: &mut Library, from: &mut mpsc::UnboundedReceiver<Inbox>, want: usize)
             Ok(Inbox::Thumb(id, px, fin, wrote)) => {
                 l.thumb(id, px, fin, wrote, u64::MAX);
                 got += usize::from(fin);
+            }
+            Ok(Inbox::Row(id, px, wrote)) => {
+                l.row(id, px, wrote, u64::MAX);
+                got += 1;
             }
             Ok(_) => {}
             Err(_) => std::thread::yield_now(),
@@ -159,7 +163,7 @@ fn ac_sc_1_a_cover_arrives_as_a_row_texture_that_fades_in_and_ac_sc_3_none_is_fi
     pump(&mut l, &mut from, 3);
     let cat = l.catalog.clone().unwrap();
     for it in &cat.items {
-        match l.thumbs.peek(&it.id) {
+        match l.rows.peek(&it.id) {
             Some(Thumb::Picture { w, h, .. }) => assert_eq!((*w, *h), (ROW_PX, ROW_PX)),
             other => panic!("no cover for a song of that folder: {other:?}"),
         }
@@ -168,7 +172,7 @@ fn ac_sc_1_a_cover_arrives_as_a_row_texture_that_fades_in_and_ac_sc_3_none_is_fi
     assert!(l.fading());
     // nothing is asked again for covers already there
     l.want_songs(24.0, 900.0);
-    assert!(l.pending.is_empty());
+    assert!(l.row_pending.is_empty());
 
     // a folder with no picture: final, and not asked again
     let none = temp("none");
@@ -183,13 +187,68 @@ fn ac_sc_1_a_cover_arrives_as_a_row_texture_that_fades_in_and_ac_sc_3_none_is_fi
         cat.items
             .iter()
             .take(2)
-            .all(|it| matches!(l.thumbs.peek(&it.id), None | Some(Thumb::None)))
+            .all(|it| matches!(l.rows.peek(&it.id), None | Some(Thumb::None)))
     );
-    assert!(l.pending.is_empty());
+    assert!(l.row_pending.is_empty());
     l.want_songs(24.0, 900.0);
-    assert!(l.pending.is_empty(), "a song with no cover is not retried");
+    assert!(
+        l.row_pending.is_empty(),
+        "a song with no cover is not retried"
+    );
     let _ = (
         std::fs::remove_dir_all(&dir),
         std::fs::remove_dir_all(&none),
     );
+}
+
+/// AC-SC-1 (review): a song's row cover is its own small picture; the 320 px thumbnail stays the
+/// file's picture for the Folders grid. In both orders: All songs then Folders, Folders then All
+/// songs, a folder tile of a song is a 320 px picture (not the stretched row texture) and the row
+/// is the small square.
+#[test]
+fn ac_sc_1_the_row_cover_and_the_folder_tile_are_different_pictures_in_both_orders() {
+    use crate::library::Which;
+    use lucidra_core::settings::GridLayout;
+    for songs_first in [true, false] {
+        let dir = temp(if songs_first { "order-a" } else { "order-b" });
+        let (mut l, mut from) = library(&dir, 2);
+        std::fs::write(
+            dir.join("cover.jpg"),
+            lucidra_media::image::testing::solid_jpeg(600, 600, [200, 80, 20]),
+        )
+        .unwrap();
+        for i in 0..2 {
+            std::fs::write(dir.join(format!("{i:05}.mp3")), b"not really audio").unwrap();
+        }
+        l.songs_scroll = (0.0, 600.0);
+        l.scroll.insert(Which::Folder(0), (0.0, 600.0, 900.0));
+        let cat = l.catalog.clone().unwrap();
+        let first = cat.items[0].id;
+        let ask_songs = |l: &mut Library| l.want_songs(24.0, 900.0);
+        let ask_folder =
+            |l: &mut Library| l.want(Some(Which::Folder(0)), GridLayout::Square, 900.0);
+        let (a, b): (&dyn Fn(&mut Library), &dyn Fn(&mut Library)) = match songs_first {
+            true => (&ask_songs, &ask_folder),
+            false => (&ask_folder, &ask_songs),
+        };
+        a(&mut l);
+        pump(&mut l, &mut from, 2);
+        b(&mut l);
+        pump(&mut l, &mut from, 2);
+        match l.thumbs.peek(&first) {
+            Some(Thumb::Picture { w, h, .. }) => {
+                assert_eq!(
+                    (*w, *h),
+                    (320, 320),
+                    "the folder tile is the 320 px thumbnail"
+                )
+            }
+            other => panic!("folder tile: {other:?} (songs first: {songs_first})"),
+        }
+        match l.rows.peek(&first) {
+            Some(Thumb::Picture { w, h, .. }) => assert_eq!((*w, *h), (ROW_PX, ROW_PX)),
+            other => panic!("row: {other:?} (songs first: {songs_first})"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

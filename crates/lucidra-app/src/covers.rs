@@ -59,10 +59,10 @@ pub fn of_recent(pl: &Player, r: &Played, now: Instant) -> Cover {
     }
 }
 
-/// All songs' cover for the library item `id`: the picture the library made for it, fading in if
+/// All songs' cover for the library item `id`: the small picture the library made for its row, fading in if
 /// it has just arrived.
 pub fn of_song(lib: &Library, id: &Id) -> Cover {
-    let handle = match lib.thumbs.peek(id) {
+    let handle = match lib.rows.peek(id) {
         Some(Thumb::Picture { handle, .. }) => Some(handle.clone()),
         _ => None,
     };
