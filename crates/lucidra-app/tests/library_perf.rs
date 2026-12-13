@@ -77,6 +77,36 @@ fn stats(mut v: Vec<f64>) -> String {
     )
 }
 
+/// A fling through the whole grid: 2,000 scroll steps, each the update a scroll sends and the
+/// view the window builds. Returns the two times (ms) of every step.
+fn fling(s: &mut State, height: f32, width: f32) -> (Vec<f64>, Vec<f64>) {
+    let (mut updates, mut views) = (Vec::new(), Vec::new());
+    for k in 0..2000 {
+        let y = (k as f32 * 2357.0) % (height - 900.0);
+        let t = Instant::now();
+        let _ = s.update(Message::Library(Msg::Scrolled(
+            Which::Timeline,
+            y,
+            900.0,
+            width,
+        )));
+        updates.push(t.elapsed().as_secs_f64() * 1e3);
+        let t = Instant::now();
+        // the window's view, and the grid the Timeline's `responsive` builds at layout
+        let e = lucidra_app::view::view(s);
+        let grid = lucidra_app::view::library::timeline_grid(
+            s,
+            lucidra_app::i18n::s(),
+            // (the card width whose grid is `width`: rail 44 + 8, padding 24)
+            iced::Size::new(width + 76.0, 900.0),
+            GridLayout::Justified,
+        );
+        drop((e, grid));
+        views.push(t.elapsed().as_secs_f64() * 1e3);
+    }
+    (updates, views)
+}
+
 #[test]
 #[ignore = "a measurement: run with --release --ignored --nocapture"]
 fn ac_lib_10_a_timeline_frame_with_100k_items() {
@@ -104,31 +134,7 @@ fn ac_lib_10_a_timeline_frame_with_100k_items() {
         .library
         .layout(Which::Timeline, width, GridLayout::Justified)
         .height;
-    let (mut updates, mut views) = (Vec::new(), Vec::new());
-    // a fling through the whole grid: 2,000 scroll steps
-    for k in 0..2000 {
-        let y = (k as f32 * 2357.0) % (height - 900.0);
-        let t = Instant::now();
-        let _ = s.update(Message::Library(Msg::Scrolled(
-            Which::Timeline,
-            y,
-            900.0,
-            width,
-        )));
-        updates.push(t.elapsed().as_secs_f64() * 1e3);
-        let t = Instant::now();
-        // the window's view, and the grid the Timeline's `responsive` builds at layout
-        let e = lucidra_app::view::view(&s);
-        let grid = lucidra_app::view::library::timeline_grid(
-            &s,
-            lucidra_app::i18n::s(),
-            // (the card width whose grid is `width`: rail 44 + 8, padding 24)
-            iced::Size::new(width + 76.0, 900.0),
-            GridLayout::Justified,
-        );
-        drop((e, grid));
-        views.push(t.elapsed().as_secs_f64() * 1e3);
-    }
+    let (updates, views) = fling(&mut s, height, width);
     println!("PERF scroll_update_100k {}", stats(updates));
     println!("PERF view_build_100k {}", stats(views));
     // a window resize: a relayout per width
@@ -212,4 +218,66 @@ fn ac_mr_8_a_scroll_with_thumbnails_fading_in_100k_items() {
             stats(ticks)
         );
     }
+}
+
+/// AC-VT-5: the same fling alone, then while three threads grab frames of a film (the thumbnail
+/// pool at full tilt): the UI thread's update and view times must not move. The film is
+/// `LUCIDRA_VT_FILM` (default: the 4K HEVC fixture). Needs libmpv.
+#[test]
+#[ignore = "a measurement: run with --release --ignored --nocapture"]
+fn ac_vt_5_a_scroll_while_films_are_grabbed() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let film = std::env::var_os("LUCIDRA_VT_FILM").map_or_else(
+        || {
+            PathBuf::from(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../tests/fixtures/media/video/hevc-4k.mp4"
+            ))
+        },
+        PathBuf::from,
+    );
+    assert!(
+        film.is_file(),
+        "no film at {} (scripts/fixtures.sh)",
+        film.display()
+    );
+    let mut s = State::new(Settings::default());
+    s.library.show(catalog(100_000));
+    let width = 958.0;
+    let height = s
+        .library
+        .layout(Which::Timeline, width, GridLayout::Justified)
+        .height;
+    fling(&mut s, height, width); // (warm)
+    let (u0, v0) = fling(&mut s, height, width);
+    let stop = AtomicBool::new(false);
+    let scratch = std::env::temp_dir().join(format!("lucidra-vt-perf-{}", std::process::id()));
+    let grabs = std::sync::atomic::AtomicUsize::new(0);
+    let (u1, v1) = std::thread::scope(|sc| {
+        for _ in 0..3 {
+            sc.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    let got =
+                        lucidra_player::mpv::grab::frames(&film, &scratch, &|| false, &mut |_| {
+                            true
+                        });
+                    assert!(got.is_ok(), "{got:?}");
+                    grabs.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let r = fling(&mut s, height, width);
+        stop.store(true, Ordering::Relaxed);
+        r
+    });
+    println!("PERF scroll_update_alone {}", stats(u0));
+    println!("PERF scroll_update_while_grabbing {}", stats(u1));
+    println!("PERF view_build_alone {}", stats(v0));
+    println!(
+        "PERF view_build_while_grabbing {} ({} grabs ran)",
+        stats(v1),
+        grabs.load(Ordering::Relaxed)
+    );
+    let _ = std::fs::remove_dir_all(scratch);
 }

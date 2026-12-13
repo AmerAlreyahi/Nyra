@@ -1218,14 +1218,22 @@ impl Library {
                     }
                     let before = thumbs::file(&cache, &id).exists();
                     let preview_to = to.clone();
-                    let made = thumbs::load_or_make(&cache, &id, &path, kind, ticket, |p| {
-                        let _ = preview_to.unbounded_send(Inbox::Thumb(
-                            id,
-                            Some(Arc::new(p)),
-                            false,
-                            0,
-                        ));
-                    });
+                    let made = thumbs::load_or_make(
+                        &cache,
+                        &id,
+                        &path,
+                        kind,
+                        ticket,
+                        |p| {
+                            let _ = preview_to.unbounded_send(Inbox::Thumb(
+                                id,
+                                Some(Arc::new(p)),
+                                false,
+                                0,
+                            ));
+                        },
+                        &crate::film_frames::source(ticket),
+                    );
                     let wrote = match (&made, before) {
                         (thumbs::Made::Picture(_), false) => {
                             std::fs::metadata(thumbs::file(&cache, &id)).map_or(0, |m| m.len())
