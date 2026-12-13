@@ -54,6 +54,8 @@ impl Shape {
             target,
             gap,
             header,
+            // (AC-TZ-9: the small levels run edge to edge)
+            fill_last: matches!(self.zoom, Zoom::Small | Zoom::Tiny),
             ..TIMELINE
         }
     }

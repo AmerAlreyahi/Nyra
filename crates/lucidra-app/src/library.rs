@@ -41,6 +41,7 @@ pub const TIMELINE: Metrics = Metrics {
     header: 44.0,
     label: 0.0,
     cell: 1.0,
+    fill_last: false,
 };
 /// The Folders view's square grid (`LibraryFolders.dc.html`: 154 px cells, 10 px apart, names
 /// under the tiles in a 26 px line; cells of the board's 154 × 136 shape).
@@ -51,6 +52,7 @@ pub const FOLDER: Metrics = Metrics {
     header: 0.0,
     label: 26.0,
     cell: 154.0 / 136.0,
+    fill_last: false,
 };
 /// Songs queued from one clicked in All songs.
 pub const SONGS_QUEUED: usize = 500;
