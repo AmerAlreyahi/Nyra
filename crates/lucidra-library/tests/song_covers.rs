@@ -45,18 +45,26 @@ fn wav(path: &Path, n: u32) {
 
 /// A song with a picture inside it.
 fn song_with_cover(path: &Path, rgb: [u8; 3]) {
-    wav(path, 4410);
     let px: Vec<u8> = (0..64 * 64)
         .flat_map(|_| [rgb[0], rgb[1], rgb[2], 255])
         .collect();
-    let png = encode(&px, 64, 64, image::ImageFormat::Png);
+    song_with_picture(
+        path,
+        encode(&px, 64, 64, image::ImageFormat::Png),
+        MimeType::Png,
+    );
+}
+
+/// A song with `bytes` as its front cover, whatever they are.
+fn song_with_picture(path: &Path, bytes: Vec<u8>, mime: MimeType) {
+    wav(path, 4410);
     let mut file = lofty::read_from_path(path).unwrap();
     let mut tag = Tag::new(TagType::Id3v2);
     tag.push_picture(Picture::new_unchecked(
         PictureType::CoverFront,
-        Some(MimeType::Png),
+        Some(mime),
         None,
-        png,
+        bytes,
     ));
     file.insert_tag(tag);
     file.save_to_path(path, WriteOptions::default()).unwrap();
@@ -209,4 +217,45 @@ fn ac_sc_5_hostile_covers_and_folders_show_the_placeholder() {
         Made::None | Made::Cancelled
     ));
     let _ = std::fs::remove_dir_all(d.parent().unwrap());
+}
+
+/// AC-SC-2 (review): an embedded picture that cannot be used (a GIF, a 7071 px header, damaged)
+/// falls back to the folder's picture instead of leaving the song bare.
+#[test]
+fn ac_sc_2_an_unusable_embedded_picture_falls_back_to_the_folders() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let d = temp("unusable");
+    let cache = d.join("cache");
+    std::fs::write(d.join("cover.jpg"), solid_jpeg(300, 300, [30, 30, 220])).unwrap();
+    let mut huge = solid_jpeg(16, 16, [8, 8, 8]);
+    let sof = huge.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+    huge[sof + 5..sof + 9].copy_from_slice(&[0x1B, 0x9F, 0x1B, 0x9F]);
+    let bad: [(u8, Vec<u8>, MimeType); 3] = [
+        (
+            20,
+            b"GIF89a\x01\x00\x01\x00\x00\x00\x00;".to_vec(),
+            MimeType::Gif,
+        ),
+        (21, huge, MimeType::Jpeg),
+        (22, b"\xFF\xD8\xFF\xE0 damaged".to_vec(), MimeType::Jpeg),
+    ];
+    for (id, bytes, mime) in bad {
+        let song = d.join(format!("{id}.wav"));
+        song_with_picture(&song, bytes, mime);
+        let got = make(&cache, id, &song);
+        assert!(
+            near(colour(&got).expect("the folder's picture"), [30, 30, 220]),
+            "{id}: {got:?}"
+        );
+    }
+    // and with no folder picture the song stays bare
+    std::fs::remove_file(d.join("cover.jpg")).unwrap();
+    let song = d.join("bare.wav");
+    song_with_picture(
+        &song,
+        b"GIF89a\x01\x00\x01\x00\x00\x00\x00;".to_vec(),
+        MimeType::Gif,
+    );
+    assert!(matches!(make(&cache, 23, &song), Made::None));
+    let _ = std::fs::remove_dir_all(&d);
 }
