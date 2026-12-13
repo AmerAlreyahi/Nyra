@@ -180,6 +180,12 @@ fn ac_sr_5_first_results_on_100k() {
         ("or", "petra OR aqaba"),
         ("word + token", "amman type:image year:2022"),
         ("no match", "zzzzqx"),
+        // broad: most of the library matches, so the sort has the most to do
+        ("broad type:image", "type:image"),
+        ("broad in:/lib", "in:/lib"),
+        ("broad -in:", "-in:\"/lib/2020/Petra\""),
+        ("broad OR chain", "type:image OR type:video OR type:audio"),
+        ("broad in: bare name", "in:Petra"),
     ];
     println!("| query | token | first page p50 ms | p95 ms | all results p50 ms |");
     let mut worst: f64 = 0.0;
