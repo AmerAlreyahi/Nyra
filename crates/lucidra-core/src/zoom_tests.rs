@@ -38,14 +38,20 @@ fn ac_tz_5_the_level_is_remembered_per_page_and_junk_falls_back() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("timeline_zoom = \"months\""), "{text}");
     let back = load(&path).0.library;
-    assert_eq!((back.timeline_zoom, back.videos_zoom), (Zoom::Months, Zoom::Tiny));
+    assert_eq!(
+        (back.timeline_zoom, back.videos_zoom),
+        (Zoom::Months, Zoom::Tiny)
+    );
     std::fs::write(
         &path,
         "[library]\ntimeline_zoom = \"huge\"\nvideos_zoom = 9\nthumb_cache_gb = 8\n",
     )
     .unwrap();
     let back = load(&path).0.library;
-    assert_eq!((back.timeline_zoom, back.videos_zoom), (Zoom::Medium, Zoom::Medium));
+    assert_eq!(
+        (back.timeline_zoom, back.videos_zoom),
+        (Zoom::Medium, Zoom::Medium)
+    );
     assert_eq!(back.thumb_cache_gb, 8);
     let _ = std::fs::remove_dir_all(dir);
 }

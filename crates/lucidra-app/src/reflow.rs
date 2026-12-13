@@ -118,7 +118,13 @@ impl Reflow {
 
     /// Tile `k` of the new layout (sections `to_ord`) at `now`: `(x from the start edge, y, width,
     /// row height)` between its place in the old layout and in `to`.
-    pub fn tile(&self, to: &Grid, to_ord: &Ordered, k: u32, now: Instant) -> Option<(f32, f32, f32, f32)> {
+    pub fn tile(
+        &self,
+        to: &Grid,
+        to_ord: &Ordered,
+        k: u32,
+        now: Instant,
+    ) -> Option<(f32, f32, f32, f32)> {
         let (a, b) = (self.from.place(self.old_of(to_ord, k)?)?, to.place(k)?);
         let k = self.k(now);
         Some((

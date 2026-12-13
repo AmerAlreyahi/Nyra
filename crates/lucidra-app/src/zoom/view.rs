@@ -3,9 +3,9 @@
 //! and its count, or the year and its count; a press zooms into it.
 use iced::widget::{container, mouse_area};
 use iced::{Alignment, Element, Fill, Padding};
+use lucidra_kit::dir;
 use lucidra_kit::text;
 use lucidra_kit::tokens::Role;
-use lucidra_kit::dir;
 
 use super::shape::Grouping;
 use crate::app::{Message, State};

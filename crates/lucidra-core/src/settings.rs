@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use serde::{Deserialize, Deserializer, Serialize};
 use crate::zoom::Zoom;
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Overrides the config folder (tests, a portable install).
 pub const CONFIG_DIR_ENV: &str = "LUCIDRA_CONFIG_DIR";

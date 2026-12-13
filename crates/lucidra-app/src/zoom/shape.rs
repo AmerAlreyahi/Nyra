@@ -44,7 +44,7 @@ impl Shape {
             Zoom::Small => (112.0, 4.0, 36.0),
             Zoom::Tiny => (56.0, 2.0, 26.0),
             Zoom::Months => (72.0, 2.0, 40.0),
-            Zoom::Years => (150.0, 8.0, 56.0),
+            Zoom::Years => (130.0, 8.0, 56.0),
         };
         Metrics {
             mode: match self.zoom.is_overview() {

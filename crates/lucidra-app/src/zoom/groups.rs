@@ -50,7 +50,8 @@ impl Ordered {
             };
             let take = sec.len.min(room);
             let from = sec.start as usize;
-            out.order.extend_from_slice(&self.order[from..from + take as usize]);
+            out.order
+                .extend_from_slice(&self.order[from..from + take as usize]);
             group.len += take;
         }
         out.covers = by == Grouping::Year;
@@ -68,7 +69,12 @@ impl Ordered {
 
     /// The group that holds position `pos` of the full day order.
     pub fn group_of_pos(&self, pos: u32) -> Option<u32> {
-        let start = |i: usize| self.starts.get(i).copied().unwrap_or(self.sections[i].start);
+        let start = |i: usize| {
+            self.starts
+                .get(i)
+                .copied()
+                .unwrap_or(self.sections[i].start)
+        };
         let (mut lo, mut hi) = (0, self.sections.len());
         while lo < hi {
             let mid = (lo + hi) / 2;
@@ -85,7 +91,10 @@ impl Ordered {
         if !self.covers {
             return k;
         }
-        let g = self.sections.partition_point(|s| s.start <= k).saturating_sub(1);
+        let g = self
+            .sections
+            .partition_point(|s| s.start <= k)
+            .saturating_sub(1);
         let (first, start) = (self.sections.get(g), self.starts.get(g));
         match (first, start) {
             (Some(s), Some(p)) => p + (k - s.start),

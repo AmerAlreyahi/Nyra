@@ -352,9 +352,7 @@ pub fn dated_grid<'a>(
         left: PAD_X,
     }));
     // (Ctrl + wheel and a pinch zoom instead of scrolling: `zoom::update`)
-    lucidra_kit::zoom_input::zoomable(body, |z| {
-        Message::Zoom(crate::zoom::Msg::Wheel(z))
-    })
+    lucidra_kit::zoom_input::zoomable(body, |z| Message::Zoom(crate::zoom::Msg::Wheel(z)))
 }
 
 /// The room after the year rail (the card's end edge).
@@ -526,7 +524,9 @@ fn reflow_rows<'a>(
     for k in a.clone() {
         // (a tile near the screen in one layout only has no glide to show: it is where it is
         // there, so nothing flies a screen's height or a whole library's)
-        let near_old = r.old_of(&ord, k as u32).filter(|o| b.contains(&(*o as usize)));
+        let near_old = r
+            .old_of(&ord, k as u32)
+            .filter(|o| b.contains(&(*o as usize)));
         let place = match near_old {
             Some(_) => r.tile(grid, &ord, k as u32, now),
             None => grid.place(k as u32),
@@ -536,7 +536,9 @@ fn reflow_rows<'a>(
         }
     }
     for k in b {
-        let seen_new = r.new_of(&ord, k as u32).is_some_and(|n| a.contains(&(n as usize)));
+        let seen_new = r
+            .new_of(&ord, k as u32)
+            .is_some_and(|n| a.contains(&(n as usize)));
         if seen_new {
             continue;
         }
@@ -583,6 +585,9 @@ fn section_head<'a>(
     .padding(Padding::ZERO.bottom(pad))
     .into()
 }
+
+/// The least tile (width, height) that shows a video's length pill.
+const PILL_MIN: (f32, f32) = (96.0, 80.0);
 
 /// A section heading's role (the canvas's 17 px semibold; the kit's nearest, 16 px).
 const SECTION_HEAD: Role = Role::PAGE_TITLE;
@@ -670,7 +675,8 @@ fn tile<'a>(
         }
     };
     let pic: Element<'a, Message> = match (it.kind, it.duration_ms) {
-        (Kind::Video, ms) if ms > 0 => {
+        // (the length pill needs room: the Tiny level's tiles are too small for it)
+        (Kind::Video, ms) if ms > 0 && w >= PILL_MIN.0 && pic_h >= PILL_MIN.1 => {
             let pill = media::glass_pill(
                 row![
                     icon::icon(Icon::Play, 10.0).color(m::ON_GLASS),
