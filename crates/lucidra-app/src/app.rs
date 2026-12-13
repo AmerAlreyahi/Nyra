@@ -364,7 +364,9 @@ pub struct State {
     /// A change of theme, mode or language fades the old frame out over the new UI (`CROSSFADE`,
     /// AC-TCF-1): the picture and its fade; `look` is what the look was.
     pub look_fade: crate::look_fade::LookFade,
-    look: Option<(usize, String, u32)>,
+    /// The device scale and window size the last frame was drawn at: a change of either ends a
+    /// crossfade (the old picture would be stretched) and cannot start one.
+    look_geom: Option<(f32, Size)>,
     /// Settings' page on screen and the one leaving it, and the nav's page list or search results
     /// (`Switch`: a slide with a fade, toward the page after it in the list).
     pub settings_pages: lucidra_kit::anim::Switch<SettingsPage>,
@@ -437,7 +439,7 @@ impl State {
             ),
             settings_find: lucidra_kit::anim::Switch::slide(false, Instant::now()),
             look_fade: crate::look_fade::LookFade::new(Instant::now()),
-            look: None,
+            look_geom: None,
             drop_over: lucidra_kit::anim::Appear::new(
                 lucidra_kit::motion::WIDGET,
                 lucidra_kit::motion::POPOVER_ENTER,
@@ -559,7 +561,14 @@ impl State {
         }
     }
 
+    /// The language drawn: the old one while a crossfade waits for the old frame.
     pub fn lang(&self) -> Lang {
+        self.look_fade
+            .held()
+            .map_or_else(|| self.live_lang(), |l| l.lang)
+    }
+
+    fn live_lang(&self) -> Lang {
         Lang::of(&self.settings.appearance.language)
     }
 
@@ -569,6 +578,12 @@ impl State {
 
     /// The kit theme shown: the mode's pick (System: the OS's; dark while it has not said).
     pub fn theme(&self) -> &'static Theme {
+        self.look_fade
+            .held()
+            .map_or_else(|| self.live_theme(), |l| l.theme)
+    }
+
+    fn live_theme(&self) -> &'static Theme {
         let a = &self.settings.appearance;
         let mode = match a.mode {
             ThemeMode::Auto => themes::Mode::Auto,
@@ -587,6 +602,12 @@ impl State {
     /// The theme of the always-dark Player chrome (`media::set_chrome`): OLED in the OLED mode,
     /// else the dark pick (a light window's Player keeps the dark theme the user chose).
     pub fn chrome_theme(&self) -> &'static Theme {
+        self.look_fade
+            .held()
+            .map_or_else(|| self.live_chrome(), |l| l.chrome)
+    }
+
+    fn live_chrome(&self) -> &'static Theme {
         let a = &self.settings.appearance;
         let mode = match a.mode {
             ThemeMode::Oled => themes::Mode::Oled,
@@ -726,26 +747,57 @@ impl State {
         self.lit_x.get(i, self.now).clamp(0.0, 1.0)
     }
 
+    /// The look the settings ask for now.
+    fn live_look(&self) -> crate::look_fade::Look {
+        crate::look_fade::Look {
+            theme: self.live_theme(),
+            chrome: self.live_chrome(),
+            lang: self.live_lang(),
+        }
+    }
+
+    /// The live look is what the window draws, at once: no picture, none awaited.
+    fn look_now(&mut self) {
+        self.look_fade.instant();
+        self.look_fade.settle(self.live_look());
+    }
+
     /// A new theme, mode or language: the last presented frame is asked for now (the renderer
-    /// still holds the old one) and fades out over the new UI when it arrives (AC-TCF-1..3). A
-    /// new interface size changes the scale the window draws at, so the old frame cannot be
-    /// captured true: instant (AC-TCF-5).
+    /// still holds the old one), the window keeps drawing the old look until it arrives, and the
+    /// new look then comes in under it, fading it out (AC-TCF-1..3). Instant where no true old
+    /// frame can be had: a window with no area, a changed size or scale (iced synchronises the new
+    /// viewport before it runs the screenshot, so the old layers would be stretched), a fade that
+    /// is still running (it simply goes on over the newer look: one read-back per fade).
     // ponytail: the interface size changes without a fade; a capture at the old scale needs the
-    // renderer's own viewport (iced synchronises the new scale before it runs the screenshot).
+    // renderer's own viewport.
     fn follow_look(&mut self, now: Instant) -> Task<Message> {
-        let theme = self.theme();
-        let (id, pct) = (theme as *const Theme as usize, self.ui_percent());
-        let was = self
-            .look
-            .replace((id, self.settings.appearance.language.clone(), pct));
-        let Some((i, l, p)) = was else {
-            return Task::none();
-        };
-        if (i, p) == (id, pct) && l == self.settings.appearance.language {
+        let geom = (self.device_scale(), self.window_size);
+        if self.look_geom.replace(geom).is_some_and(|g| g != geom) {
+            self.look_now();
             return Task::none();
         }
-        let (Some(window), true) = (self.window, p == pct) else {
-            self.look_fade.instant();
+        if self.look_fade.pending().is_some() {
+            return Task::none();
+        }
+        let live = self.live_look();
+        match self.look_fade.shown() {
+            Some(shown) if shown.same(&live) => return Task::none(),
+            Some(_) => {}
+            None => {
+                self.look_fade.settle(live);
+                return Task::none();
+            }
+        }
+        let size = self.window_size;
+        let window = self
+            .window
+            .filter(|_| size.width >= 1.0 && size.height >= 1.0);
+        let (Some(window), false) = (window, self.look_fade.busy(now)) else {
+            // (a running fade is not dropped: it goes on over the newer look)
+            self.look_fade.settle(live);
+            if window.is_none() {
+                self.look_fade.instant();
+            }
             return Task::none();
         };
         match self.look_fade.ask(now) {
@@ -758,7 +810,10 @@ impl State {
                 );
                 Message::LookShot(ticket, shot, Instant::now())
             }),
-            None => Task::none(),
+            None => {
+                self.look_now();
+                Task::none()
+            }
         }
     }
 
@@ -2159,7 +2214,11 @@ impl State {
                 tasks.push(self.player_msg(player::Msg::Dropped(path)));
                 return Task::batch(tasks);
             }
-            Message::LookShot(ticket, shot, at) => self.look_fade.arrive(ticket, shot, at),
+            Message::LookShot(ticket, shot, at) => {
+                if self.look_fade.arrive(ticket, shot, at) {
+                    self.look_fade.settle(self.live_look());
+                }
+            }
             Message::Tick(now) => {
                 // (each animation's own state steps by the one clock, only if it moves)
                 self.fades.tick(now);
@@ -2178,6 +2237,9 @@ impl State {
                 }
                 self.drop_over.prune(now);
                 self.look_fade.prune(now);
+                if self.look_fade.expire(now) {
+                    self.look_fade.settle(self.live_look());
+                }
                 self.settings_pages.prune(now);
                 self.settings_find.prune(now);
                 self.indexing.prune(now);
@@ -2775,6 +2837,7 @@ impl State {
                 .is_some_and(|r| lucidra_kit::motion::Moving::moving(r, self.now))
             || lucidra_kit::motion::Moving::moving(&self.drop_over, self.now)
             || self.look_fade.moving(self.now)
+            || self.look_fade.pending().is_some()
             || self.mark.is_some() && self.mark_fade.moving(self.now)
             || lucidra_kit::motion::Moving::moving(&self.settings_pages, self.now)
             || lucidra_kit::motion::Moving::moving(&self.settings_find, self.now)
