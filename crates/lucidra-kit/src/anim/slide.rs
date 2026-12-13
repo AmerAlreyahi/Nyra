@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `Slide`: a step from one photo to the next (`SLIDE`, AC-ML-5). The new photo is current at
-//! once (input and decode are never delayed): it is drawn `SLIDE_SHIFT` px away on the travel
-//! side and comes to its place while it fades in over the old one, which drifts the other way
-//! and fades out. Forward comes in from the end edge (the right; the left in RTL), back from the
+//! once (input and decode are never delayed) and fully opaque from the first frame (PLAN §2 "next
+//! image instant"): it is drawn `SLIDE_SHIFT` px away on the travel side and glides to its place
+//! on top of the old one, which drifts the other way and fades out underneath. Forward comes in from the end edge (the right; the left in RTL), back from the
 //! start edge. Instant under reduced motion and on the CPU renderer.
 use std::time::Instant;
 
@@ -47,10 +47,10 @@ impl Slide {
         };
     }
 
-    /// Where the arriving photo is drawn at `now`.
+    /// Where the arriving photo is drawn at `now`: always opaque, only its place glides.
     pub fn entering(&self, now: Instant) -> Look {
         Look {
-            alpha: self.shown.alpha(now),
+            alpha: 1.0,
             dx: self.side * self.shown.rest(now, motion::SLIDE_SHIFT),
         }
     }
@@ -83,7 +83,7 @@ mod tests {
     }
 
     /// AC-ML-5 SLIDE: the arriving photo starts `SLIDE_SHIFT` px out on the travel side, fully
-    /// clear, and ends in place; the leaving one is the mirror (fades out, drifts away); back
+    /// opaque (+16 ms after a step too), and ends in place; the leaving one is the mirror (fades out, drifts away); back
     /// travels the other way; RTL swaps the sides; at rest nothing moves.
     #[test]
     fn ac_ml_5_a_step_slides_in_from_the_travel_side() {
@@ -96,18 +96,19 @@ mod tests {
         let (e, l) = (s.entering(t0), s.leaving(t0));
         assert_eq!(
             (e.alpha, e.dx),
-            (0.0, motion::SLIDE_SHIFT),
-            "forward: from the right"
+            (1.0, motion::SLIDE_SHIFT),
+            "forward: from the right, opaque at once"
         );
         assert_eq!((l.alpha, l.dx), (1.0, 0.0), "the old one starts in place");
+        let first = s.entering(t0 + Duration::from_millis(16));
+        assert_eq!(first.alpha, 1.0, "the new photo is never faint");
         let mid = t0 + Duration::from_millis(80);
         let (e, l) = (s.entering(mid), s.leaving(mid));
-        assert!(e.alpha > 0.0 && e.alpha < 1.0 && e.dx > 0.0 && e.dx < motion::SLIDE_SHIFT);
+        assert!(e.alpha == 1.0 && e.dx > 0.0 && e.dx < motion::SLIDE_SHIFT);
         assert!(
             l.alpha > 0.0 && l.alpha < 1.0 && l.dx < 0.0,
             "the old one drifts left"
         );
-        assert!((e.alpha + l.alpha - 1.0).abs() < 1e-4, "they cross-fade");
         let end = t0 + Duration::from_secs(2);
         assert!(!s.moving(end));
         assert_eq!((s.entering(end).alpha, s.entering(end).dx), (1.0, 0.0));
