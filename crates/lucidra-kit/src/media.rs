@@ -43,13 +43,15 @@ pub enum Stage {
 
 /// `stage`'s fill (the checker's light square for `Checker`).
 pub fn stage_colour(stage: Stage) -> Color {
-    match stage {
+    // (in a fade scope the stage fades too: a page growing in or folding away shows what is
+    // under it, instead of an opaque stage with fading content)
+    super::fade::apply(match stage {
         Stage::Theme => themes::canvas(),
         Stage::Black => m::STAGE_BLACK,
         Stage::Grey => m::STAGE_GREY,
         Stage::Checker => m::CHECKER.0,
         Stage::Video => m::STAGE_VIDEO,
-    }
+    })
 }
 
 /// `content` centred on a full-window `stage`.
