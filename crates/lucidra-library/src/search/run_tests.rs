@@ -540,3 +540,20 @@ fn ac_sr_3_in_matches_backslash_paths_and_bare_folder_names() {
     );
     assert_eq!(run("old/Wadi Rum"), [4]);
 }
+
+/// AC-SR-3: `year:` and `date:` use the date the Timeline shows: taken, else the path's modified
+/// time (not the asset row's own).
+#[test]
+fn ac_sr_3_a_file_without_exif_is_dated_by_its_path_mtime_as_the_timeline_does() {
+    let mut f = Fix::new("date-mtime");
+    let mut x = a(1, "no-exif.jpg");
+    x.taken = None;
+    let mut r = row(f.root, &x);
+    if let Row::Put { mtime, facts, .. } = &mut r {
+        facts.modified_at = 1_262_304_000_000; // 2010: the asset row
+        *mtime = 1_609_459_200_000; // 2021: what the Timeline shows
+    }
+    f.w.apply(&[r]).unwrap();
+    assert_eq!(found(&f, "year:2021"), [1]);
+    assert_eq!(found(&f, "year:2010"), Vec::<u8>::new());
+}

@@ -11,8 +11,8 @@ use crate::db::Root;
 use crate::pathbytes;
 use lucidra_media::image::Format;
 
-/// The date an asset is shown under (the Timeline's: taken, else modified; seconds).
-pub const DATE: &str = "coalesce(a.taken_at, a.modified_at / 1000)";
+/// The date an asset is shown under: the Timeline's ([`crate::catalog::item_date`]).
+pub use crate::catalog::DATE_SQL as DATE;
 
 /// A condition on `assets a` and its parameters.
 #[derive(Debug, Clone, PartialEq)]
