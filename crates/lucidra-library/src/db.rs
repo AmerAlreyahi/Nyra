@@ -506,7 +506,9 @@ impl Writer {
              SELECT 'asset_path', asset_id, 'delete', NULL, ?2, ?3 FROM asset_paths WHERE root_id = ?1",
             params![id, now, self.device],
         )?;
+        let touched = asset_ids(&tx, "root_id = ?1", id)?;
         tx.execute("DELETE FROM asset_paths WHERE root_id = ?1", params![id])?;
+        search::fts::reindex_all(&tx, &touched)?;
         tx.execute("DELETE FROM roots WHERE id = ?1", params![id])?;
         self.log("root", &id.to_string(), "delete", None)?;
         self.drop_orphans()?;
@@ -553,9 +555,6 @@ impl Writer {
                 "INSERT INTO change_log(entity, entity_id, op, payload, ts, device_id) \
                  VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
             )?;
-            // the search index row, in this transaction (a moved file's name is written again)
-            let mut drop_fts = tx.prepare_cached(search::fts::DROP)?;
-            let mut put_fts = tx.prepare_cached(search::fts::PUT)?;
             let device = self.device.as_str();
             for row in rows {
                 match row {
@@ -595,11 +594,6 @@ impl Writer {
                             f.audio_codec,
                             now,
                         ])?;
-                        let (name, folder) = search::fts::names(rel);
-                        drop_fts.execute(params![id])?;
-                        put_fts.execute(params![
-                            id, name, folder, f.title, f.artist, f.album, f.camera
-                        ])?;
                         if new > 0 {
                             let payload =
                                 format!("{{\"kind\":\"{}\",\"size\":{}}}", f.kind.as_str(), f.size);
@@ -607,6 +601,8 @@ impl Writer {
                         }
                         let rel_bytes = pathbytes::to_bytes(rel);
                         path.execute(params![id, root, rel_bytes, mtime, f.size as i64])?;
+                        // the search index row, from every path the asset has (this transaction)
+                        search::fts::reindex(&tx, &id)?;
                         seen.execute(params![root, rel_bytes])?;
                         let payload = format!(
                             "{{\"root\":{root},\"path\":{}}}",
@@ -636,11 +632,13 @@ impl Writer {
             ),
             params![id, now, self.device],
         )?;
+        let touched = asset_ids(&tx, unseen, id)?;
         let gone = tx.execute(
             &format!("DELETE FROM asset_paths WHERE {unseen}"),
             params![id],
         )?;
         tx.execute("DELETE FROM temp.seen WHERE root = ?1", params![id])?;
+        search::fts::reindex_all(&tx, &touched)?;
         self.drop_orphans()?;
         tx.execute(
             "UPDATE roots SET last_scan_at = ?2, updated_at = ?2 WHERE id = ?1",
@@ -655,6 +653,15 @@ impl Writer {
         tx.commit()?;
         Ok(gone)
     }
+}
+
+/// The assets with a path where `cond` (one `?1`: the root) holds.
+fn asset_ids(conn: &Connection, cond: &str, root: i64) -> rusqlite::Result<Vec<String>> {
+    conn.prepare(&format!(
+        "SELECT DISTINCT asset_id FROM asset_paths WHERE {cond}"
+    ))?
+    .query_map(params![root], |r| r.get(0))?
+    .collect()
 }
 
 /// The roots in `conn`, oldest first.

@@ -461,3 +461,38 @@ fn ac_sr_5_a_catalog_made_before_the_index_gets_it_from_the_migration() {
     assert_eq!((got("beach"), got("trip"), got("sunset")), (1, 1, 1));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// AC-SR-7: an asset kept in two places is found by both names.
+#[test]
+fn ac_sr_7_two_paths_one_asset_both_names_found() {
+    let mut f = Fix::new("rv-dup");
+    put(&mut f, &[a(1, "x/alpha.jpg"), a(1, "y/beta.jpg")]);
+    f.w.sweep(f.root).unwrap();
+    assert_eq!(found(&f, "beta"), [1], "beta");
+    assert_eq!(found(&f, "alpha"), [1], "alpha (first copy's name)");
+}
+
+/// AC-SR-7: when one copy is deleted its name goes and the other's stays.
+#[test]
+fn ac_sr_7_delete_one_copy_index_follows() {
+    let mut f = Fix::new("rv-dup2");
+    put(&mut f, &[a(1, "x/alpha.jpg"), a(1, "y/beta.jpg")]);
+    f.w.sweep(f.root).unwrap();
+    // beta deleted from disk; alpha unchanged
+    f.w.apply(&[Row::Seen {
+        root: f.root,
+        rel: "x/alpha.jpg".into(),
+    }])
+    .unwrap();
+    f.w.sweep(f.root).unwrap();
+    assert_eq!(
+        found(&f, "beta"),
+        Vec::<u8>::new(),
+        "deleted name still found"
+    );
+    assert_eq!(
+        found(&f, "alpha"),
+        [1],
+        "remaining file not found by its name"
+    );
+}

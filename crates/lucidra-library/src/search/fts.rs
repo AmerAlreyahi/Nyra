@@ -24,14 +24,39 @@ pub const MIGRATION: &str = r#"
     INSERT INTO meta(key, value) VALUES('fts_built', '0');
 "#;
 
-/// Removes an asset's row (before [`PUT`] writes it again).
-pub const DROP: &str =
-    "DELETE FROM search_fts WHERE rowid = (SELECT rowid FROM assets WHERE id = ?1)";
+/// Writes the asset's row again from the asset and every path it has now (a file kept in two
+/// folders is found by both names; a copy that is gone is no longer found by its name). An asset
+/// with no path has no row. `conn` is the writer's open transaction.
+pub fn reindex(conn: &Connection, id: &str) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "DELETE FROM search_fts WHERE rowid = (SELECT rowid FROM assets WHERE id = ?1)",
+    )?
+    .execute(params![id])?;
+    let (mut names_, mut dirs) = (Vec::new(), Vec::new());
+    let mut paths = conn.prepare_cached(
+        "SELECT rel_path FROM asset_paths WHERE asset_id = ?1 ORDER BY root_id, rel_path",
+    )?;
+    let mut rows = paths.query(params![id])?;
+    while let Some(r) = rows.next()? {
+        let (name, dir) = names(&pathbytes::from_bytes(&r.get::<_, Vec<u8>>(0)?));
+        names_.push(name);
+        dirs.push(dir);
+    }
+    if names_.is_empty() {
+        return Ok(());
+    }
+    conn.prepare_cached(
+        "INSERT INTO search_fts(rowid, asset_id, filename, path, tags, title, artist, album, camera) \
+         SELECT rowid, id, ?2, ?3, '', title, artist, album, camera_model FROM assets WHERE id = ?1",
+    )?
+    .execute(params![id, names_.join(" "), dirs.join(" ")])?;
+    Ok(())
+}
 
-/// Writes an asset's row: `?1` its id, `?2` file name, `?3` folder, `?4` title, `?5` artist,
-/// `?6` album, `?7` camera.
-pub const PUT: &str = "INSERT INTO search_fts(rowid, asset_id, filename, path, tags, title, artist, album, camera) \
-    SELECT rowid, id, ?2, ?3, '', ?4, ?5, ?6, ?7 FROM assets WHERE id = ?1";
+/// [`reindex`] for each of `ids`.
+pub fn reindex_all(conn: &Connection, ids: &[String]) -> rusqlite::Result<()> {
+    ids.iter().try_for_each(|id| reindex(conn, id))
+}
 
 /// The words a path gives the index: its file name and its folders (below the library folder).
 pub fn names(rel: &Path) -> (String, String) {
@@ -47,7 +72,7 @@ pub fn names(rel: &Path) -> (String, String) {
 }
 
 /// Builds the index from the catalog once (migration 4 left `fts_built` at 0): one row per asset,
-/// from its first path. Idempotent; a failure leaves the flag, so the next open tries again.
+/// from all its paths. Idempotent; a failure leaves the flag, so the next open tries again.
 pub fn backfill(conn: &Connection) -> rusqlite::Result<()> {
     let built: Option<String> = conn
         .query_row("SELECT value FROM meta WHERE key = 'fts_built'", [], |r| {
@@ -59,35 +84,11 @@ pub fn backfill(conn: &Connection) -> rusqlite::Result<()> {
     }
     let tx = conn.unchecked_transaction()?;
     tx.execute("DELETE FROM search_fts", [])?;
-    {
-        let mut all = tx.prepare(
-            "SELECT a.rowid, a.id, a.title, a.artist, a.album, a.camera_model, \
-             (SELECT p.rel_path FROM asset_paths p WHERE p.asset_id = a.id \
-              ORDER BY p.root_id, p.rel_path LIMIT 1) FROM assets a",
-        )?;
-        let mut put = tx.prepare(
-            "INSERT INTO search_fts(rowid, asset_id, filename, path, tags, title, artist, album, camera) \
-             VALUES(?1, ?2, ?3, ?4, '', ?5, ?6, ?7, ?8)",
-        )?;
-        let mut rows = all.query([])?;
-        while let Some(r) = rows.next()? {
-            let rel = r
-                .get::<_, Option<Vec<u8>>>(6)?
-                .map(|b| pathbytes::from_bytes(&b))
-                .unwrap_or_default();
-            let (name, dir) = names(&rel);
-            put.execute(params![
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                name,
-                dir,
-                r.get::<_, Option<String>>(2)?,
-                r.get::<_, Option<String>>(3)?,
-                r.get::<_, Option<String>>(4)?,
-                r.get::<_, Option<String>>(5)?,
-            ])?;
-        }
-    }
+    let ids = tx
+        .prepare("SELECT id FROM assets")?
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    reindex_all(&tx, &ids)?;
     tx.execute("UPDATE meta SET value = '1' WHERE key = 'fts_built'", [])?;
     tx.commit()
 }
