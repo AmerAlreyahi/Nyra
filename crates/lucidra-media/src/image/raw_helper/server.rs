@@ -61,7 +61,8 @@ pub fn serve() -> ! {
             }
             std::process::exit(0);
         });
-    while let Ok(req_buf) = rx.recv() {
+    // No request for `idle_exit()`: exit, the app starts a new helper when a RAW comes again.
+    while let Ok(req_buf) = rx.recv_timeout(super::idle_exit()) {
         REQUEST_STARTED.store(millis_since_start() + 1, Ordering::Relaxed);
         if let Some(w) = &watchdog {
             w.unpark();

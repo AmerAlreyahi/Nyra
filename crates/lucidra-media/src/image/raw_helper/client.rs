@@ -21,7 +21,7 @@ use super::guard::TempGuard;
 use super::guard::WinJob;
 use super::{
     DEFAULT_FULL_TIMEOUT, DEFAULT_OPEN_TIMEOUT, HELPER_ENV, HELPER_HOOKS, OpenPixels, OpenReply,
-    request_timeout, resolve_command,
+    idle_exit, request_timeout, resolve_command,
 };
 use crate::image::decode::{Error, Rgba};
 use crate::image::pool::Ticket;
@@ -285,7 +285,8 @@ impl Hub {
                 .0;
         }
         st.busy = true;
-        let idle = st.idle.take();
+        // A helper that was idle past its exit time is gone: drop it, spawn a fresh one.
+        let idle = st.idle.take().filter(|c| c.last_used.elapsed() < idle_exit());
         drop(st);
         match idle {
             Some(c) => Ok(c),
@@ -304,7 +305,10 @@ impl Hub {
         let mut st = lock(&self.state);
         st.busy = false;
         match client {
-            Some(c) => st.idle = Some(c),
+            Some(mut c) => {
+                c.last_used = Instant::now();
+                st.idle = Some(c);
+            }
             None => st.child = None,
         }
         drop(st);
@@ -337,6 +341,8 @@ fn round_trip(
     // Twice: an idle helper may have died (or been upgraded) since its last request.
     for _ in 0..2 {
         let mut client = hub.acquire(prio, ticket)?;
+        // An idle helper may be exiting on its own (idle timeout) just as this request arrives.
+        let maybe_exiting = client.last_used.elapsed() > idle_exit() / 2;
         if client.send(payload).is_err() {
             client.kill_and_reap();
             hub.release(None);
@@ -361,6 +367,10 @@ fn round_trip(
                 hub.release(None);
                 return Err(Error::Io("cancelled".into()));
             }
+            Outcome::Dead if maybe_exiting => {
+                client.kill_and_reap();
+                hub.release(None);
+            }
             Outcome::Dead => {
                 // Crashed (SIGSEGV, OOM abort, ...): the next request spawns a fresh helper.
                 client.kill_and_reap();
@@ -382,6 +392,8 @@ struct Client {
     rx: mpsc::Receiver<Result<Vec<u8>, Error>>,
     /// The first frame of a fresh helper is its version hello.
     hello_pending: bool,
+    /// When it last finished a request (or was spawned): the idle exit is measured from here.
+    last_used: Instant,
     #[cfg(windows)]
     _job: Option<WinJob>,
 }
@@ -442,6 +454,7 @@ impl Client {
             stdin: Some(stdin),
             rx,
             hello_pending: true,
+            last_used: Instant::now(),
             #[cfg(windows)]
             _job,
         })
