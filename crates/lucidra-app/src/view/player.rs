@@ -131,20 +131,24 @@ fn queue_with<'a>(
         })
         .collect();
     let list = ListMotion {
-        k: pl.list.k(now),
-        change: pl.list.change,
-        leaving: pl.list.leaving.as_ref().map(|(at, g)| {
-            (
-                *at,
-                Row {
-                    art: g.art.clone(),
-                    title: &g.title,
-                    artist: &g.artist,
-                    seconds: g.seconds,
-                    failed: g.failed,
-                },
-            )
-        }),
+        steps: (pl.list.steps().iter())
+            .map(|st| now_playing::Step {
+                k: st.k(now),
+                change: st.change,
+                leaving: st.leaving.as_ref().map(|(at, g)| {
+                    (
+                        *at,
+                        Row {
+                            art: g.art.clone(),
+                            title: &g.title,
+                            artist: &g.artist,
+                            seconds: g.seconds,
+                            failed: g.failed,
+                        },
+                    )
+                }),
+            })
+            .collect(),
     };
     now_playing::queue_moving(
         Queue {
