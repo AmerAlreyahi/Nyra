@@ -77,7 +77,7 @@ impl Viewer {
                 settings.slideshow_shuffle = !settings.slideshow_shuffle;
                 fx.save = true;
                 if self.slideshow.active {
-                    let seed = self.slideshow.next_seed(now);
+                    let seed = self.slideshow.next_seed();
                     self.slideshow.order = Order::new(
                         self.files.len(),
                         self.index,
@@ -118,7 +118,7 @@ impl Viewer {
             return Task::none();
         }
         let now = self.now();
-        let seed = self.slideshow.next_seed(now);
+        let seed = self.slideshow.next_seed();
         self.slideshow.was_fullscreen = self.fullscreen;
         self.slideshow.was_zen = self.zen;
         self.slideshow.active = true;
@@ -293,7 +293,7 @@ impl Viewer {
             return;
         }
         let now = self.now();
-        let seed = self.slideshow.next_seed(now);
+        let seed = self.slideshow.next_seed();
         self.slideshow.order = Order::new(
             self.files.len(),
             self.index,

@@ -40,6 +40,8 @@ pub struct Slideshow {
     pub crossfade: Crossfade<Option<SlideFrame>>,
     pub was_fullscreen: bool,
     pub was_zen: bool,
+    /// Set when a single click stops the show so a trailing DoubleClick does nothing extra.
+    pub(crate) suppress_double_click: bool,
     /// Monotonic generation of the active one-shot interval timer (0 = none).
     pub timer_gen: u64,
     pub armed_at: Option<Instant>,
@@ -63,6 +65,7 @@ impl Default for Slideshow {
             crossfade: Crossfade::new(None, now),
             was_fullscreen: false,
             was_zen: false,
+            suppress_double_click: false,
             timer_gen: 0,
             armed_at: None,
             awake: None,
@@ -117,10 +120,14 @@ impl Slideshow {
         }
     }
 
-    pub(crate) fn next_seed(&mut self, now: Instant) -> u64 {
+    pub(crate) fn next_seed(&mut self) -> u64 {
+        use std::collections::hash_map::RandomState;
+        use std::hash::{BuildHasher, Hasher};
+
         self.seed = self.seed.wrapping_add(1);
-        let t = now.elapsed().as_nanos() as u64;
-        self.seed ^ t.rotate_left(17) ^ 0x9e37_79b9_7f4a_7c15
+        let mut h = RandomState::new().build_hasher();
+        h.write_u64(self.seed);
+        h.finish()
     }
 
     pub(crate) fn arm_timer(&mut self, now: Instant) {
@@ -176,3 +183,7 @@ impl Slideshow {
         self.sync_awake();
     }
 }
+
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;
