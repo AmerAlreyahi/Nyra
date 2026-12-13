@@ -110,8 +110,10 @@ fn ac_sc_5_hostile_folders_give_an_answer_or_none() {
     {
         use std::os::unix::ffi::OsStrExt;
         let odd = dir.join(std::ffi::OsStr::from_bytes(b"cov\xFFer.jpg"));
-        std::fs::write(&odd, b"x").unwrap();
-        assert_eq!(find(&dir), Some(dir.join("cover.jpg")));
+        // (macOS's APFS refuses names that are not UTF-8: such a file cannot exist there)
+        if std::fs::write(&odd, b"x").is_ok() {
+            assert_eq!(find(&dir), Some(dir.join("cover.jpg")));
+        }
         // a symlink loop, named like a cover and as a folder
         let looped = temp("loop");
         std::os::unix::fs::symlink(looped.join("cover.jpg"), looped.join("cover.jpg")).unwrap();
