@@ -111,6 +111,10 @@ pub enum Message {
     ViewerLoop(bool),
     /// Alt + ← (`true`) or Alt + → as seen: back / forward, mirrored in RTL.
     ArrowKey(bool),
+    /// Timeline zoom (`zoom`): the shortcuts, Ctrl + wheel or pinch, a month or a year clicked.
+    Zoom(crate::zoom::Msg),
+    /// The keys held, from every window event (the one copy the kit's hooks read: `wrap::held`).
+    Held(keyboard::Modifiers),
     ToggleSidebar,
     ToggleGroup(Group),
     OpenSettings,
@@ -264,6 +268,18 @@ pub fn load(options: &Options) -> Start {
 // motion-lively: move to motion.rs
 pub const COPIED_FOR: Duration = lucidra_kit::motion::COPIED_FOR;
 
+/// What the thumbnail requests were made for: the grid, catalog generation, scroll offset, viewport
+/// height and width, filter and layout, and zoom level.
+type Wanted = (
+    Option<Which>,
+    u64,
+    u32,
+    u32,
+    u32,
+    u64,
+    lucidra_core::zoom::Zoom,
+);
+
 pub struct State {
     /// What is remembered between runs (the source of truth for those values).
     pub settings: Settings,
@@ -307,7 +323,7 @@ pub struct State {
     /// Where the library starts once the window is open (`State::start` sets it).
     library_paths: Option<(std::path::PathBuf, Option<std::path::PathBuf>)>,
     /// What the thumbnail requests were last made for (they are made again only when it changes).
-    wanted: Option<(Option<Which>, u64, u32, u32, u32, u64)>,
+    wanted: Option<Wanted>,
     /// The OS's scale factor of the window's monitor (1 until it is known).
     pub os_scale: f32,
     /// The window's monitor in the OS's logical px (`None` until iced reports it).
@@ -346,13 +362,7 @@ pub struct State {
     /// The grid's tiles gliding to their new places after the card changed width (`LIST`), and
     /// what the grid was last laid out as (which grid, catalog, filter, layout, width).
     pub reflow: Option<crate::reflow::Reflow>,
-    grid_seen: Option<(
-        Which,
-        u64,
-        library::Filter,
-        lucidra_core::settings::GridLayout,
-        u32,
-    )>,
+    pub(crate) grid_seen: Option<(Which, u64, library::Filter, crate::zoom::shape::Shape, u32)>,
     /// The same for the Videos page.
     pub videos_body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
     /// The song stage's cover and words: a new track fades over the old (`CROSSFADE`, AC-ML-5).
@@ -720,7 +730,7 @@ impl State {
     }
 
     /// Something remembered changed: queue a save (the saver's thread writes it, debounced).
-    fn remember(&mut self) {
+    pub(crate) fn remember(&mut self) {
         if let Some(saver) = &self.saver {
             saver.save(&self.settings);
         }
@@ -1605,7 +1615,7 @@ impl State {
         let which = self
             .library_grid()
             .filter(|w| !matches!(w, Which::Folder(_)));
-        let mode = self.settings.library.layout;
+        let mode = self.shape_of(which);
         let seen = which.filter(|_| self.window_size.width > 0.0).map(|w| {
             let width = crate::view::library::grid_width(self.content_width(), true).floor();
             (
@@ -1663,17 +1673,15 @@ impl State {
             h as u32,
             w as u32,
             self.library.filter as u64 * 2 + self.settings.library.layout as u64,
+            self.shape_of(which).zoom,
         );
         if self.wanted == Some(key) {
             return;
         }
         self.wanted = Some(key);
         let fallback = self.grid_area().width;
-        let mode = match which {
-            Some(Which::Folder(_)) => lucidra_core::settings::GridLayout::Square,
-            _ => self.settings.library.layout,
-        };
-        self.library.want(which, mode, fallback);
+        let shape = self.shape_of(which);
+        self.library.want(which, shape, fallback);
     }
 
     /// A library grid's area until the grid reports its own: the window's width less the sidebar
@@ -1681,7 +1689,7 @@ impl State {
     // ponytail: one estimate for the Timeline and a folder (the folder's is narrower, its tree
     // aside) and the sidebar counted as open; the grid's own report (iced's, while its content
     // overflows) replaces it; measure the real areas if a folder ever asks too few thumbnails.
-    fn grid_area(&self) -> Size {
+    pub(crate) fn grid_area(&self) -> Size {
         Size::new(
             crate::view::library::grid_width(
                 self.window_size.width - lucidra_kit::sidebar::WIDTH - 3.0 * 12.0 - 2.0,
@@ -1710,6 +1718,16 @@ impl State {
     }
 
     fn library_msg(&mut self, msg: library::Msg) -> Task<Message> {
+        // (a year card's cover opens nothing: it zooms to that year's months)
+        if let library::Msg::Open(item, _, library::From::Cover) = msg {
+            return match self
+                .library_grid()
+                .and_then(|w| self.library.year_of(w, item))
+            {
+                Some(year) => self.zoom(crate::zoom::Msg::Into(year)),
+                None => Task::none(),
+            };
+        }
         let before = (self.library.filter, self.settings.library.layout);
         let (task, mut fx) = self.library.update(msg, &mut self.settings.library);
         // (a filter or a layout change: the tiles enter again, one after another)
@@ -2171,6 +2189,8 @@ impl State {
                 }
                 return self.video_msg(msg);
             }
+            Message::Zoom(msg) => return self.zoom(msg),
+            Message::Held(m) => lucidra_kit::wrap::set_held(m),
             Message::Library(msg) => return self.library_msg(msg),
             Message::Current(msg) => {
                 // (a dialog keeps the page's keys; its own presses still act)
@@ -3074,6 +3094,7 @@ pub fn drag_event(event: Event, _: event::Status, _: window::Id) -> Option<Messa
 fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Message> {
     let free = status == event::Status::Ignored;
     match event {
+        Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => Some(Message::Held(m)),
         Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => match key.as_ref() {
             Key::Named(Named::ArrowLeft) if modifiers.alt() => Some(Message::ArrowKey(true)),
             Key::Named(Named::ArrowRight) if modifiers.alt() => Some(Message::ArrowKey(false)),
@@ -3122,6 +3143,9 @@ fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Messa
                 Some(Message::SearchMove(1))
             }
             Key::Character(c) if modifiers.command() && !modifiers.alt() => {
+                if let Some(step) = crate::zoom::keys::step_of(c, modifiers) {
+                    return Some(Message::Zoom(crate::zoom::Msg::Key(step)));
+                }
                 match c.to_lowercase().as_str() {
                     "b" => Some(Message::ToggleSidebar),
                     "," => Some(Message::OpenSettings),
@@ -4495,7 +4519,12 @@ mod tests {
             .expect("some tile changes row");
         let (a, b) = (before.place(k).unwrap(), after.place(k).unwrap());
         let mid = r
-            .tile(&after, k, s.now + Duration::from_millis(60))
+            .tile(
+                &after,
+                &crate::library::Ordered::default(),
+                k,
+                s.now + Duration::from_millis(60),
+            )
             .unwrap();
         assert!(
             (mid.1 - a.1) * (mid.1 - b.1) < 0.0 || (mid.0 - a.0) * (mid.0 - b.0) < 0.0,

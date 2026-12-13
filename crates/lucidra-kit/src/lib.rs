@@ -78,6 +78,7 @@ pub mod toast;
 pub mod tooltip;
 pub mod waveform;
 pub mod wrap;
+pub mod zoom_input;
 
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -97,6 +98,8 @@ const _: () = assert!(
 mod oled_review_tests;
 #[cfg(test)]
 mod oled_tests;
+#[cfg(test)]
+mod zoom_input_tests;
 
 #[cfg(test)]
 mod tests {

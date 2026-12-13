@@ -239,6 +239,10 @@ fn one_scrollbar_and_one_dropdown() {
         if name == "scroll.rs" {
             continue;
         }
+        // (a widget's test file may scroll an iced area to prove it does not)
+        if name.ends_with("_tests.rs") {
+            continue;
+        }
         for line in code(&src) {
             if IRON.iter().any(|w| line.contains(w)) && !line.contains("fn scrollable(") {
                 found.push(format!("{name}: {}", line.trim()));
@@ -301,8 +305,8 @@ fn every_text_names_a_bundled_face() {
     assert!(found.is_empty(), "{found:#?}");
 }
 
-/// Not components: the kit's data, clock and plumbing.
-const KIT_DATA: [&str; 12] = [
+/// Not components: the kit's data, clock and plumbing (`zoom_input` is an input hook over `wrap`).
+const KIT_DATA: [&str; 14] = [
     "dir",
     "fade",
     "lib",
@@ -315,6 +319,8 @@ const KIT_DATA: [&str; 12] = [
     "themes",
     "tokens",
     "wrap",
+    "zoom_input",
+    "zoom_input_tests",
 ];
 
 /// Each kit component has its gallery sheet (`testing/gallery.rs`) and its golden images in
