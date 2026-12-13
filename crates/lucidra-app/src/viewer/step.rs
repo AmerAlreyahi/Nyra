@@ -1,0 +1,391 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `step`: every message the Viewer answers, its keys, going to the next image and fullscreen.
+
+use super::*;
+
+impl Viewer {
+    /// The minimap is on screen: the image is larger than the stage and not turned a quarter (the
+    /// map shows the image as stored).
+    pub fn minimap_shown(&self) -> bool {
+        let Some(image) = self.turned() else {
+            return false;
+        };
+        self.turn().quarters.is_multiple_of(2)
+            && self
+                .shown_view()
+                .overflows(image, self.viewport, self.scale)
+            && self.slot().is_some_and(|s| s.level.is_some())
+    }
+
+    pub(super) fn step(
+        &mut self,
+        msg: Msg,
+        settings: &mut settings::Viewer,
+        rtl: bool,
+        fx: &mut Effects,
+    ) -> Task<Msg> {
+        match msg {
+            Msg::Open(path) => return self.open(path, self.viewport),
+            Msg::Listed(generation, result) => {
+                if generation != self.opened {
+                    return Task::none();
+                }
+                match result {
+                    Ok(s) if !s.files.is_empty() => {
+                        // keep the current image current (it may have been the only one so far)
+                        let current = self.current().cloned();
+                        self.index = current
+                            .and_then(|c| s.files.iter().position(|f| *f == c))
+                            .unwrap_or(s.index.min(s.files.len() - 1));
+                        self.files = s.files;
+                        return self.want();
+                    }
+                    // an empty folder: the empty state; an unreadable one keeps the single file
+                    Ok(_) => {
+                        if self.files.is_empty() {
+                            self.index = 0;
+                        }
+                    }
+                    Err(e) => eprintln!("lucidra: listing the folder: {e}"),
+                }
+            }
+            Msg::Done(done) => return self.done(done),
+            Msg::Allocated(path, generation, level) => self.allocated(&path, generation, level),
+            Msg::Go(go) => return self.go(go, settings),
+            Msg::Key(key) => return self.key(key, settings, rtl, fx),
+            Msg::ZoomIn | Msg::ZoomOut => {
+                let up = matches!(msg, Msg::ZoomIn);
+                let centre = Point::new(self.viewport.width / 2.0, self.viewport.height / 2.0);
+                self.glide_step(|v, image, stage, sf| v.step(up, centre, image, stage, sf));
+                self.menu = false;
+                return self.want();
+            }
+            Msg::Zoom(mode) => {
+                self.snap();
+                match mode {
+                    zoom::Mode::Scale(z) => {
+                        if let Some(image) = self.turned() {
+                            let centre =
+                                Point::new(self.viewport.width / 2.0, self.viewport.height / 2.0);
+                            self.view
+                                .zoom_to(z, centre, image, self.viewport, self.scale);
+                        }
+                    }
+                    other => self.view.set(other),
+                }
+                self.menu = false;
+                return self.want();
+            }
+            Msg::Menu => self.menu = !self.menu && self.zoom().is_some(),
+            Msg::MenuClose => self.menu = false,
+            Msg::Wheel { notches, at } => {
+                // (a NaN or infinite delta would make the zoom NaN: ignored)
+                if self.turned().is_some()
+                    && notches.is_finite()
+                    && at.x.is_finite()
+                    && at.y.is_finite()
+                {
+                    let notch = notches.abs() >= 1.0;
+                    // a trackpad's continuous zoom stays direct (no easing); a notch glides
+                    if !notch {
+                        self.take_over();
+                    }
+                    self.glide_step(|v, image, stage, sf| {
+                        let z = v.zoom(image, stage, sf);
+                        let to = match notch {
+                            true => zoom::step_from(z, notches > 0.0),
+                            false => z * 2f32.powf(notches / 2.0),
+                        };
+                        v.zoom_to(to, at, image, stage, sf);
+                    });
+                    if !notch {
+                        self.snap();
+                    }
+                    return self.want();
+                }
+            }
+            Msg::Toggle(at) => {
+                if self.turned().is_some() {
+                    self.glide_step(|v, image, stage, sf| v.toggle(at, image, stage, sf));
+                    return self.want();
+                }
+            }
+            Msg::Frame(now) => match self.glide {
+                Some(g) if !g.done(now) => self.drawn = Some(zoom::View::posed(g.at(now))),
+                _ => self.snap(),
+            },
+            Msg::DoubleClick => return self.set_fullscreen(!self.fullscreen),
+            // the click that closes the zoom menu does only that (as in the Player)
+            Msg::Click if self.menu => {
+                self.menu = false;
+                // (nothing of the controls changed: a double click has nothing to take back)
+                self.before_click = None;
+            }
+            Msg::Click => {
+                self.before_click = Some((self.zen, self.chrome));
+                // visible: hide on purpose; hidden (idle or zen): show
+                let hide = self.chrome && !self.zen;
+                self.zen = hide;
+                self.chrome = !hide;
+                self.menu = false;
+                self.over.clear();
+            }
+            Msg::UndoClick => {
+                if let Some((zen, chrome)) = self.before_click.take() {
+                    (self.zen, self.chrome) = (zen, chrome);
+                }
+            }
+            Msg::Pan(by) => {
+                self.panning = true;
+                self.take_over();
+                if let Some(image) = self.turned() {
+                    self.view.pan_by(by, image, self.viewport, self.scale);
+                }
+            }
+            Msg::Viewport(size) => {
+                if size != self.viewport && size.width > 0.0 && size.height > 0.0 {
+                    self.stage_changed();
+                    self.viewport = size;
+                    return self.want();
+                }
+            }
+            Msg::Scale(s) => {
+                if s.is_finite() && s > 0.0 && s != self.scale {
+                    self.stage_changed();
+                    self.scale = s;
+                    return self.want();
+                }
+            }
+            Msg::Rotate(cw) => {
+                if let Some(path) = self.current().cloned() {
+                    // the photo turns from where it is drawn (size and place glide with the
+                    // turn; instant with reduced motion and on the CPU renderer)
+                    let now = Instant::now();
+                    let carried = self.spin_at(now);
+                    let from = self
+                        .turned()
+                        .map(|im| self.shown_view().pose(im, self.viewport, self.scale));
+                    let t = self.turns.entry(path).or_default();
+                    t.quarters = (t.quarters + if cw { 1 } else { 3 }) % 4;
+                    self.view.set(self.mode_kept(settings.lock_zoom));
+                    self.snap();
+                    if let (Some(from), Some(image)) = (from, self.turned()) {
+                        let to = self.view.pose(image, self.viewport, self.scale);
+                        self.glide = zoom::Glide::new(from, to, now);
+                        self.drawn = self.glide.map(|g| zoom::View::posed(g.at(now)));
+                    }
+                    // (the turn itself; none with reduced motion or on the CPU renderer)
+                    self.spin = lucidra_kit::anim::Glide::new([0.0], now);
+                    if !lucidra_kit::motion::reduced() && !lucidra_kit::fade::cpu() {
+                        // (a turn while one glides carries on from where it is drawn)
+                        // (never more than a quarter turn behind: a held key does not pile up)
+                        let by = (carried - if cw { 1.0 } else { -1.0 }).clamp(-1.0, 1.0);
+                        self.spin = lucidra_kit::anim::Glide::with(
+                            [by],
+                            lucidra_kit::motion::Move::spring(lucidra_kit::motion::GLIDE),
+                            now,
+                        );
+                        self.spin.set([0.0], now);
+                    }
+                }
+            }
+            // ponytail: the flip swaps when the mirrored texture arrives (a decode, no tween);
+            // keep the old level as a leaving copy and crossfade (`Ghost`) when it feels abrupt.
+            Msg::Flip => {
+                if let Some(path) = self.current().cloned() {
+                    let t = self.turns.entry(path.clone()).or_default();
+                    t.flip = !t.flip;
+                    return self.flip_shown(&path);
+                }
+            }
+            Msg::Info => {
+                settings.info = !settings.info;
+                fx.save = true;
+                // (the panel is chrome: asking for it leaves zen, never both at once)
+                self.zen = false;
+                self.chrome = true;
+            }
+            Msg::CloseInfo => {
+                settings.info = false;
+                fx.save = true;
+            }
+            Msg::Zen => {
+                self.zen = !self.zen;
+                self.chrome = !self.zen;
+                self.over.clear();
+                self.menu = false;
+                self.last_move = Instant::now();
+            }
+            Msg::Fullscreen => return self.set_fullscreen(!self.fullscreen),
+            Msg::Moved(at) => self.moved(at),
+            Msg::Press(up) => self.panning &= !up,
+            Msg::Over(region, over) => {
+                self.over.set(region, over);
+                if over {
+                    self.chrome = !self.zen || self.chrome;
+                }
+                self.last_move = Instant::now();
+            }
+            Msg::LockZoom => {
+                settings.lock_zoom = !settings.lock_zoom;
+                fx.save = true;
+                self.menu = false;
+            }
+            Msg::Beat(now) => {
+                if self
+                    .note
+                    .is_some_and(|(at, _)| now.saturating_duration_since(at) >= NOTE_FOR)
+                {
+                    self.note = None;
+                }
+                if self.may_hide(self.held) && now.saturating_duration_since(self.last_move) >= IDLE
+                {
+                    self.chrome = false;
+                    self.over.clear();
+                }
+            }
+            Msg::Library => return self.close(),
+            // (the app does these: it owns the failure line and the Copied note)
+            Msg::ShowInFolder | Msg::CopyPath => {}
+        }
+        Task::none()
+    }
+
+    /// Esc (spec flow 1 step 10, AC-UXF-3): the menu, then the info panel, then zen, then full
+    /// screen, then the Viewer itself closes to the library.
+    pub fn escape(&mut self, settings: &mut settings::Viewer) -> (Task<Msg>, Effects) {
+        if self.menu {
+            self.menu = false;
+        } else if settings.info {
+            settings.info = false;
+            return (Task::none(), Effects { save: true });
+        } else if self.zen {
+            self.zen = false;
+            self.chrome = true;
+            self.last_move = Instant::now();
+        } else if self.fullscreen {
+            return (self.set_fullscreen(false), Effects::default());
+        } else {
+            return (self.close(), Effects::default());
+        }
+        (Task::none(), Effects::default())
+    }
+
+    pub(super) fn set_fullscreen(&mut self, on: bool) -> Task<Msg> {
+        self.fullscreen = on;
+        let mode = match on {
+            true => window::Mode::Fullscreen,
+            false => window::Mode::Windowed,
+        };
+        match self.window {
+            Some(id) => window::set_mode(id, mode),
+            None => window::oldest().and_then(move |id| window::set_mode(id, mode)),
+        }
+    }
+
+    pub(super) fn moved(&mut self, at: Point) {
+        let far = self.last_at.is_none_or(|p| p.distance(at) > MOVE_SLOP);
+        self.last_at = Some(at);
+        if !far {
+            return;
+        }
+        self.last_move = Instant::now();
+        if self.zen {
+            // zen: only the bottom band brings the toolbar back (spec §9.2)
+            if at.y >= self.viewport.height - ZEN_EDGE {
+                self.zen = false;
+                self.chrome = true;
+            }
+        } else {
+            self.chrome = true;
+        }
+    }
+
+    pub(super) fn key(
+        &mut self,
+        key: Key,
+        settings: &mut settings::Viewer,
+        rtl: bool,
+        fx: &mut Effects,
+    ) -> Task<Msg> {
+        let msg = match key {
+            // ← / → as seen: in RTL the next image is on the left
+            Key::Left => Msg::Go(if rtl { Go::Next } else { Go::Previous }),
+            Key::Right => Msg::Go(if rtl { Go::Previous } else { Go::Next }),
+            Key::Home => Msg::Go(Go::First),
+            Key::End => Msg::Go(Go::Last),
+            Key::ZoomIn => Msg::ZoomIn,
+            Key::ZoomOut => Msg::ZoomOut,
+            Key::Fit => Msg::Zoom(zoom::Mode::Fit),
+            Key::Actual => Msg::Zoom(zoom::Mode::Scale(1.0)),
+            Key::Double => Msg::Zoom(zoom::Mode::Scale(2.0)),
+            Key::RotateCw => Msg::Rotate(true),
+            Key::RotateCcw => Msg::Rotate(false),
+            Key::Info => Msg::Info,
+            Key::Zen => Msg::Zen,
+            Key::Fullscreen => Msg::Fullscreen,
+            Key::NextPhoto => Msg::Go(Go::Next),
+            Key::PreviousPhoto => Msg::Go(Go::Previous),
+        };
+        self.step(msg, settings, rtl, fx)
+    }
+
+    /// The index `go` leads to (`None`: there is nothing that way). With `wrap` (Settings ›
+    /// Viewer › Loop at folder ends) Next on the last photo leads to the first and Previous on
+    /// the first to the last (AC-UXF-4); without, AC-VIEW-2's no-wrap.
+    pub fn target(&self, go: Go, wrap: bool) -> Option<usize> {
+        let last = self.files.len().checked_sub(1)?;
+        let to = match go {
+            Go::Next if self.index < last => self.index + 1,
+            Go::Next => wrap.then_some(0)?,
+            Go::Previous if self.index > 0 => self.index - 1,
+            Go::Previous => wrap.then_some(last)?,
+            Go::First => 0,
+            Go::Last => last,
+        };
+        (to != self.index).then_some(to)
+    }
+
+    pub(super) fn go(&mut self, go: Go, settings: &settings::Viewer) -> Task<Msg> {
+        let Some(to) = self.target(go, settings.loop_ends) else {
+            return Task::none();
+        };
+        // a step past an end says where it came to (AC-UXF-4)
+        self.note = match (go, to.cmp(&self.index)) {
+            (Go::Next, Ordering::Less) => Some((Instant::now(), Wrap::First)),
+            (Go::Previous, Ordering::Greater) => Some((Instant::now(), Wrap::Last)),
+            _ => None,
+        };
+        // the photo it leaves slides out while the new one slides in (AC-ML-5); the new one is
+        // current at once, and a step that finds a slide still going (a held key) skips it
+        let now = self.clock.unwrap_or_else(Instant::now);
+        let forward = match go {
+            Go::Next => true,
+            Go::Previous => false,
+            Go::First | Go::Last => to > self.index,
+        };
+        // (a held key is told by the time since the last step, not by the slide still going: a
+        // skipped step leaves the slide idle, and the next repeat would slide again)
+        let held = self
+            .last_step
+            .is_some_and(|t| now.saturating_duration_since(t) < lucidra_kit::motion::SLIDE);
+        self.last_step = Some(now);
+        self.ghost = match held || to == self.index {
+            true => None,
+            false => self.ghost_now(),
+        };
+        self.slide = Slide::idle(now);
+        // (a step shows the next photo as it was left: no turn in flight)
+        self.spin = lucidra_kit::anim::Glide::new([0.0], now);
+        if self.ghost.is_some() {
+            self.slide.start(forward, now);
+            self.prune_slide(now);
+        }
+        self.index = to;
+        // fit and fill are kept, a set zoom resets (flow 1 step 6) unless it is locked
+        self.view.set(self.mode_kept(settings.lock_zoom));
+        self.snap(); // (next / previous is instant)
+        self.menu = false;
+        self.want()
+    }
+}

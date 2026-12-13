@@ -41,8 +41,10 @@ fn code(src: &str) -> impl Iterator<Item = &str> {
     src.lines().filter(|l| !l.trim_start().starts_with("//"))
 }
 
+/// The test harness, and the test files (`*_tests.rs`, `tests.rs`) that hold what used to be a
+/// file's trailing `#[cfg(test)]` block (the guards that cut at `#[cfg(test)]` skip them).
 fn is_test_harness(name: &str) -> bool {
-    name.starts_with("testing/")
+    name.starts_with("testing/") || name.ends_with("_tests.rs") || name.ends_with("/tests.rs")
 }
 
 /// No drawn shadow anywhere in the kit: elevation is a rim (a 1 px edge), never a
@@ -334,7 +336,7 @@ fn every_kit_component_has_a_gallery_sheet() {
         let Some(c) = name.strip_suffix(".rs") else {
             continue;
         };
-        if c.contains('/') || KIT_DATA.contains(&c) {
+        if c.contains('/') || c.ends_with("_tests") || KIT_DATA.contains(&c) {
             continue;
         }
         // a component's sheet is named after it, or a sheet uses it (`<c>::`)

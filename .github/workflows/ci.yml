@@ -164,6 +164,18 @@ jobs:
           persist-credentials: false
       - uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
 
+  # File structure (AGENTS.md "File structure and reuse", ADR 0019): WARNS about app-code files
+  # over 1,000 lines and about duplicated 10+ line blocks. Never fails the build.
+  structure:
+    name: structure (warnings)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: scripts/check-file-size.sh
+      - run: python3 scripts/duplicate-code.py
+
   # Installable test builds of `lucidra` on every push and PR (AGENTS.md: "drop it for me to
   # install"). Unsigned, not a release: no tags, no publishing. Download: Actions → this run →
   # Artifacts (kept 14 days). How to run each: README-run.txt inside.

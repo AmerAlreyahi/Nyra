@@ -72,12 +72,5 @@ pub fn thinking<'a, Message: 'a>(
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn one_steady_turn_every_turn_length() {
-        use super::{TURN, turn};
-        assert_eq!(turn(TURN / 4), 0.25);
-        assert_eq!(turn(TURN / 2), 0.5);
-        assert!(turn(TURN + TURN / 4) - 0.25 < 1e-5, "it goes round again");
-    }
-}
+#[path = "spinner_tests.rs"]
+mod tests;

@@ -12,6 +12,7 @@ pub mod grid;
 pub mod hover;
 pub mod i18n;
 pub mod instance;
+pub mod jobs;
 pub mod library;
 pub mod lively;
 pub mod look_fade;

@@ -7,9 +7,5 @@
 pub const BUILD_ID: &str = env!("LUCIDRA_BUILD_ID");
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn the_hash_is_stamped() {
-        assert!(!super::BUILD_ID.is_empty());
-    }
-}
+#[path = "lib_tests.rs"]
+mod tests;
