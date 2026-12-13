@@ -181,6 +181,7 @@ impl Viewer {
                         | slideshow::Msg::Next
                         | slideshow::Msg::Previous
                         | slideshow::Msg::SetInterval(_)
+                        | slideshow::Msg::SetShuffle(_)
                         | slideshow::Msg::ToggleShuffle
                         | slideshow::Msg::IntervalMenu
                         | slideshow::Msg::IntervalMenuClose
