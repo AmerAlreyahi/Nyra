@@ -54,14 +54,15 @@ strings! {
     // settings search
     settings_search, search_clear, search_keys, search_results, search_none,
     results_one, results_two, results_few, results_many,
-    kw_mode, kw_theme, kw_language, kw_motion, kw_density, kw_server, kw_transparency, kw_interface_size,
+    kw_mode, kw_theme, kw_language, kw_motion, kw_density, kw_server, kw_transparency, kw_glass, kw_interface_size,
     // appearance
     mode, mode_d, mode_light, mode_light_d, mode_dark, mode_dark_d, mode_system,
     mode_system_d, colour_theme, colour_theme_d, when_light, when_dark, themes_n,
     sec_language, app_language, app_language_d, lang_english, lang_arabic,
     sec_motion, reduce_motion, reduce_motion_d, off, on,
     sec_layout, density, density_d, comfortable, compact,
-    reduce_transparency, reduce_transparency_d, interface_size, interface_size_d, size_auto,
+    reduce_transparency, reduce_transparency_d, glass, glass_d, glass_tinted, glass_liquid,
+    glass_smoked, interface_size, interface_size_d, size_auto,
     // theme names (kit theme ids)
     th_sapphire, th_titanium, th_amethyst, th_emerald, th_rose,
     th_graphite, th_midnight, th_daylight, th_sandstone,
@@ -98,8 +99,16 @@ strings! {
     f_add_these, f_add_this, f_add_other, f_pictures, f_videos, f_music, f_note, v_empty_title, v_empty_body, mu_empty_title, mu_empty_body, mu_songs, mu_all_songs,
     // the floating player (docs/specs/floating-player.md)
     fp_expand, fp_collapse, fp_info, fp_file, fp_folder, fp_length, fp_format, fp_stop, fp_stopped, fp_resume,
+    // UX fixes batch 1 (docs/specs/ux-fixes-1.md)
+    v_wrap_first, v_wrap_last, v_lock_zoom, loop_ends, loop_ends_d, kw_loop_ends,
+    // UX fixes batch 1 (docs/specs/ux-fixes-1.md)
+    v_volume_n, v_muted,
+    // UX fixes batch 1 (docs/specs/ux-fixes-1.md)
+    m_copied,
+    // UX fixes batch 1 (docs/specs/ux-fixes-1.md)
+    k_v_space, k_v_mouse,
     // right-click menus (docs/specs/context-menus-1.md; the vocabulary of flow 7 §1.2)
-    m_open, m_play, m_pause, m_previous, m_next, m_play_next, m_add_to_queue, m_speed, m_audio, m_subtitles, m_actual_size, m_fit, m_full_screen, m_show_folder, m_open_with, m_open_file, m_now_playing, m_info, m_remove_queue, m_rescan, m_remove_folder, m_add_folder, m_cut, m_copy, m_copy_image, m_paste, m_select_all, m_remove_title, m_remove_body, m_remove, m_cancel, m_err_no_launcher, m_err_no_app, m_err_open, m_err_folder, m_err_copy, m_dismiss,
+    m_open, m_play, m_pause, m_previous, m_next, m_play_next, m_add_to_queue, m_speed, m_audio, m_subtitles, m_actual_size, m_fit, m_full_screen, m_show_folder, m_open_with, m_open_file, m_now_playing, m_info, m_hide_controls, m_remove_queue, m_rescan, m_remove_folder, m_add_folder, m_cut, m_copy, m_copy_image, m_paste, m_select_all, m_remove_title, m_remove_body, m_remove, m_cancel, m_err_no_launcher, m_err_no_app, m_err_open, m_err_folder, m_err_copy, m_dismiss,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

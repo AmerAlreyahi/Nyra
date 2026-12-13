@@ -133,11 +133,16 @@ pub fn pill_fill() -> iced::Color {
 /// The search pill's look in `status`: filled, no border; the accent edge while focused.
 pub fn pill_style(status: text_input::Status) -> text_input::Style {
     let border = Border::default().rounded(PILL_RADIUS);
+    // (the edge fades in and out: `anim::glow`)
+    let lit = super::anim::glow::level(matches!(status, text_input::Status::Focused { .. }));
     text_input::Style {
         background: pill_fill().into(),
-        border: match status {
-            text_input::Status::Focused { .. } => border.width(1.0).color(c().accent),
-            _ => border,
+        border: match lit > 0.0 {
+            true => border.width(1.0).color(iced::Color {
+                a: c().accent.a * lit,
+                ..c().accent
+            }),
+            false => border,
         },
         icon: c().text_sub,
         placeholder: c().text_sub,

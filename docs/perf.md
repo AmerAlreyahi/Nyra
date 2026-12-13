@@ -592,3 +592,107 @@ preview (n = 5, 1 warm-up).
 | 24 MP RAW preview open (1920 × 1280, median) | 80.3 ms | **68.5 ms** (66.7–69.7) | −11.8 ms (−14.7 %) | 1.17× faster | header reads `WellKnownIFD::Raw` without unpacking strips |
 | 24 MP RAW full develop (6000 × 4000, median) | 586.2 ms | **325.9 ms** (317.7–345.3) | −260.3 ms (−44.4 %) | 1.80× faster | direct `Intermediate` → RGBA8 + rayon capped to 4 threads |
 | 24 MP RAW full develop peak RSS (median) | 826.9 MB | **780.9 MB** (32.5 B/px) | −46.0 MB (−5.6 %) | 0.94× | within `DEVELOP_BYTES_PER_PX = 36` (864 MB reservation) |
+
+### The six soft animations (2026-12-12, `docs/specs/motion-rest.md`, builder; Linux, release, no GPU)
+
+Method: `cargo test --release -p lucidra-app --test library_perf ac_mr_8 -- --ignored --nocapture`
+(100,000 items, 2,000 scroll steps, 6 thumbnails arriving per step), and
+`cargo test -p lucidra-app --test motion_rest_perf -- --nocapture` (counting allocator).
+
+| What | Without the fades | With them | Budget |
+|---|---|---|---|
+| Timeline view build while scrolling, p50 / p99 | 0.077 / 0.269 ms | 0.077 / 0.247 ms | one frame, 16 ms |
+| Thumbnail fade clock's step (`Library::tick`), p50 / p99 / max | n/a (no fades) | 0.019 / 0.073 / 0.211 ms | |
+| Heap allocations in 1,000 frames of a dialog fade (the fader's tick + looks; not `update` / `view`) | | **0** | 0 (AC-MR-8) |
+| Heap allocations in 1,000 frames of a zoom glide (pose + rect) and of the thumbnail fade (tick + alpha of 50 tiles) | | **0** and **0** | 0 (AC-MR-8) |
+| Frame clock after everything settles | | not subscribed: `Fades::moving`, `Viewer::gliding`, `Library::fading` are all false (tests `ac_mr_*`) | idle CPU 0 % |
+
+- The faders, the zoom glide and the thumbnail fade are pure arithmetic on a stored start time (no
+  decode, no disk, nothing on the UI thread but the view). A tile that is fading draws two layers (the
+  plain tile and the picture at its opacity) for 120 ms; a tile at rest draws exactly as before.
+- Not measured here: a real GPU's frame time while a 100k grid scrolls with fades, and idle CPU of the
+  running app on Windows (no display or GPU on this machine). Manual test script in the spec.
+- **Scope of "zero allocation" (breaker B8):** it holds for the animation arithmetic only (fader tick and
+  looks, glide pose, thumbnail tick and alpha). Through the app a frame still allocates: `update` of a
+  frame message 3 (viewer / fades) to 7 (library) times (iced's update wrapper, pre-existing), and
+  `view()` of Settings mid-fade 2602 against 2064 allocations at rest (+26 %: the fade scope's wrapper
+  elements and faded theme lookups). Not a hitch at the measured sizes (Settings `view()` 127 µs mid-fade
+  vs 128 µs at rest), but not zero.
+
+### Lively motion, Part A: springs, shared clock, widgets (2026-12-12, `docs/specs/motion-lively.md`, builder; Linux, release, no GPU)
+
+Method: `cargo test --release -p lucidra-app --test motion_lively_perf -- --ignored --nocapture` (frame cost per
+animation: build the view, lay it out, record the draw, best / median of 200; the micro measurement), and
+`cargo test -p lucidra-app --test motion_lively_perf` (counting allocator). Before = base `ddb9c28`
+(same micro code run there with a throwaway test file).
+
+| What | Before (`ddb9c28`) | After | Budget |
+|---|---|---|---|
+| `Fades::tick` + `dialog_look` + `moving` of a dialog fade (8 faders), p50 / p99 of 20,000 frames | 1,523 / 1,709 ns (a 24-step bisection per fader per frame) | **71 / 197 ns** (closed-form spring; settled faders return at once) | |
+| Frame of each animation, mid-motion (best / median, ms): `Appear` 0.001, `Switch` 0.002, `Expand` 0.003, `Morph` 0.001, `Glide` 0.000, `Crossfade` 0.002, `Stagger` 0.003, `Reactive` 0.001 | n/a (these did not exist) | all <= **0.003 ms**; the whole 12-cell gallery sheet 0.066 / 0.069 ms mid-motion vs 0.058 / 0.059 at rest | <= 2 ms (AC-ML-7) |
+| Heap allocations in 1,000 frames of every motion type's maths (spring, `Shown` pose, `Glide`, `Morph`, `Expand`, `Stagger`, `Track`, dialog fader tick + look) | not measured for the new types | **0** | 0 |
+| Frame clock after everything settles | four separate subscriptions | one (`Message::Tick`), subscribed only while `State::animating()`; false after a dialog opens and closes (`ac_ml_7_the_one_frame_clock_runs_only_while_something_moves`) | idle CPU 0 % |
+
+- These are CPU costs of the view/layout/draw recording, not rasterisation or a GPU frame: the real-GPU
+  frame rate at the display's refresh needs the owner's machine (manual test in the session note).
+- `Reactive` (hover / press) needs no app state and no subscription: it asks for its next frame only while it
+  moves (`ac_ml_7_reactive_asks_for_frames_only_while_it_moves`).
+
+### Lively motion, Part B (round 3): grid reflow, filter thumb, focus ring (2026-12-12, builder; Linux, release, no GPU)
+
+`cargo test --release -p lucidra-app --test motion_lively_grid -- --ignored --nocapture`, 100,000 placeholder
+tiles, whole-window frame (build the view, lay out, record the draw), best / median of 60:
+
+| Frame | best / median (ms) | Budget |
+|---|---|---|
+| mid-stagger | 0.309 / 0.316 | <= 2 |
+| at rest | 0.303 / 0.313 | <= 2 |
+| **mid-reflow** (sidebar toggled, tiles gliding between two layouts) | **0.323 / 0.335** | <= 2 |
+| hover (event + draw) | 0.015 / 0.016 | <= 2 |
+
+- Only the tiles near the screen (a screen above and below, either layout) are built; each place is a binary
+  search plus one row's widths (`Grid::place`), so a reflow frame costs what a plain one does. The new layout
+  is built once when the width changes (the same O(n) as before, 0.25 to 0.6 ms at 100k), the old one is kept.
+- The focus ring, the search pill's edge and the tooltip rise are a few float operations per frame and ask
+  for frames only while they move.
+
+### 2026-12-12 — Glass styles (Tinted, Liquid, Smoked; `docs/specs/glass-styles.md` AC-GS-8)
+
+Redone after the break report found the first table mismeasured (each kind has its own photo, so
+round-robin "still" frames changed the backdrop, and best-of-48 picked unchanged frames).
+**Owner 2026-12-12: Liquid's full-resolution mode was dropped** (no visible gain on real photos for
++3.9 / +15.6 MB, 1.17-1.19x of the frame while the backdrop changes and a slow switch frame). Liquid
+is the spike's material on the one half-size path: it is what shipped before the styles (plus the
+edge fix and no flat ring), so it is the baseline here.
+
+Shared 4-vCPU box, **no GPU: Mesa lavapipe**, debug test build, own target dir, nothing else
+running (load 1.1): `LUCIDRA_GLASS_MEASURE=48 cargo test -p lucidra-app --test glass_styles_gpu
+ac_gs_8 -- --nocapture`. One "frame" = the Viewer's real view (1440 x 900 logical, 1.5 x zoomed mock
+photo, all chrome, Daylight), built, drawn by iced's wgpu renderer and read back. Each kind runs by
+itself (warm-up, 48 frames of **the same photo** = still, 48 frames **alternating two photos** =
+the backdrop changes every frame, as a video's); median of 48, best of 3 rounds. Ratios against
+Liquid: of the whole frame, and of the glass part (frame minus flat). These numbers were taken
+before Liquid's full-resolution path was removed (Liquid then measured as `force_half_res`, the
+same code Liquid runs now; Tinted and Smoked are untouched by the removal). A re-run after the
+removal was discarded: another project's build held the box at load 15.
+**Real-GPU numbers (RTX 3090, DX12): the lead adds them** (the same command on Windows).
+PLAN §2 budgets are now <= 520 ms cold start / <= 125 MB idle RAM on the GPU renderer; this change
+touches neither (the pipeline is lazy, no style holds more than the half-size content texture).
+
+| Frame (lavapipe) | Flat | Liquid (baseline) | Tinted | Smoked |
+|---|---|---|---|---|
+| Still, 1x | 8.3 ms | 13.4 | 13.5 (1.01x frame, 1.03x glass) | 13.4 (1.00x, 1.01x) |
+| Still, 2x | 28.8 ms | 36.9 | 36.7 (1.00x, 0.98x) | 37.1 (1.01x, 1.03x) |
+| Backdrop changing every frame, 1x | 8.3 ms | 20.0 | 20.4 (1.02x, 1.03x) | 20.3 (1.01x, 1.02x) |
+| Backdrop changing every frame, 2x | 28.7 ms | 46.9 | 47.0 (1.00x, 1.00x) | 47.2 (1.01x, 1.01x) |
+
+The breaker's independent run agreed (all about 1.00x still, 1.01x changing).
+
+- **Budget (<= 1.3x today):** all three styles are within 3 % of today's frame and glass part, still
+  and changing.
+- **Switching** changes uniforms only: `glass::STATS.pipelines` stays at 1 over all three styles, no
+  texture is made or freed (the one slow "switch" frame the full-resolution Liquid had is gone).
+- **GPU memory:** the same for every style, the half-size content texture (1.3 MB at 1440 x 900 1x,
+  5.2 MB at 2x; asserted: `content_bytes` = half of w x h x 4 in each style).
+- **Material buffer:** unchanged at 144 bytes per surface (saturation in the shadow vector's spare
+  float, the tint in the slot that was zeros).

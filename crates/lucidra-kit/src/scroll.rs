@@ -384,8 +384,8 @@ mod floating_bar {
     const INSET: f32 = 12.0;
     const MIN_THUMB: f32 = 24.0;
     /// The bar stays this long after the last scroll, then fades over `FADE`.
-    const HOLD: Duration = Duration::from_millis(900);
-    const FADE: Duration = Duration::from_millis(300);
+    const HOLD: Duration = super::super::motion::SCROLLBAR_HOLD;
+    const FADE: Duration = super::super::motion::SCROLLBAR_FADE;
 
     pub struct Floating<'a, Message> {
         pub inner: Element<'a, Message>,
@@ -458,7 +458,7 @@ mod floating_bar {
             } else if super::super::motion::reduced() || e >= HOLD + FADE {
                 0.0
             } else {
-                1.0 - (e - HOLD).as_secs_f32() / FADE.as_secs_f32()
+                1.0 - super::super::motion::done(at + HOLD, at + e, FADE)
             }
         }
         fn busy(&self) -> bool {

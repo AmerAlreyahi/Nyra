@@ -441,8 +441,8 @@ mod style_e_tests {
             let snip_px = shot::render(snip_group, 100, 36);
             let [edge, fill] = rows(&snip_px);
             assert!(
-                !near(edge, rgb(theme.c.widget)) && near(fill, rgb(theme.c.widget)),
-                "{}: snip row group must be a raised `widget` segment with an edge",
+                near(edge, rgb(theme.c.widget)) && near(fill, rgb(theme.c.widget)),
+                "{}: snip row group must be a raised `widget` segment with no edge (AC-UXF-10)",
                 theme.id
             );
         }

@@ -73,13 +73,25 @@ pub fn each_theme(mut each: impl FnMut(&'static Theme, &mut Vec<String>)) {
 /// anti-aliasing between CPUs are fine: a channel off by more than 24 counts,
 /// on more than 0.1 % of the pixels.
 pub fn compare(dir: &str, name: &str, w: u32, h: u32, pixels: &[u8]) -> Result<(), String> {
-    let file = file(dir, name);
+    compare_at(&file(dir, name), dir, name, w, h, pixels)
+}
+
+/// [`compare`] with the golden at `file` (another crate's fixtures); `dir` and `name` only
+/// name the copy CI uploads on a failure.
+pub fn compare_at(
+    file: &Path,
+    dir: &str,
+    name: &str,
+    w: u32,
+    h: u32,
+    pixels: &[u8],
+) -> Result<(), String> {
     if std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some() {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        super::write_png(&file, w, h, pixels).unwrap();
+        super::write_png(file, w, h, pixels).unwrap();
         return Ok(());
     }
-    let Ok(golden) = std::fs::read(&file) else {
+    let Ok(golden) = std::fs::read(file) else {
         return Err(format!("{name}: no golden image"));
     };
     let (gw, gh, golden) = decode(&golden);

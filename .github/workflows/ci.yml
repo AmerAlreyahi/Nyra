@@ -54,7 +54,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
-            libvulkan-dev libfontconfig1-dev libmpv-dev ffmpeg nasm libdav1d-dev
+            libvulkan-dev libfontconfig1-dev libmpv-dev ffmpeg nasm libdav1d-dev mesa-vulkan-drivers
+          # lavapipe (mesa-vulkan-drivers) is a software Vulkan GPU: the glass GPU tests and the
+          # glass golden compare (docs/specs/glass-styles.md) run here instead of skipping, and a
+          # missing adapter fails them (owner, 2026-12-12). Linux only: `golden::enabled` is Linux-only.
+          echo "LUCIDRA_REQUIRE_GPU=1" >> "$GITHUB_ENV"
       # libmpv is loaded at run time (ADR 0010): the build never needs it, the engine tests do.
       # nasm: libjpeg-turbo's SIMD (ADR 0011 §8; cmake is on every runner).
       - name: libmpv and nasm (macOS, Homebrew)

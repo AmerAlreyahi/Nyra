@@ -20,7 +20,7 @@ type R = iced::Renderer;
 type T = iced::Theme;
 
 /// Two presses closer than this (and `SLOP` px) are a double-click.
-const DOUBLE: Duration = Duration::from_millis(400);
+const DOUBLE: Duration = lucidra_kit::motion::DOUBLE_CLICK;
 const SLOP: f32 = 4.0;
 /// One wheel notch in pixel deltas (trackpads send pixels).
 const NOTCH_PX: f32 = 50.0;
@@ -33,6 +33,8 @@ pub struct Photo {
     pub image: Size,
     pub view: zoom::View,
     pub turns: u8,
+    /// Quarter turns still to go while a turn glides (0 at rest, AC-ML-5).
+    pub spin: f32,
     pub scale: f32,
     /// Draw nearest-neighbour (real pixels at high zoom).
     pub sharp: bool,
@@ -41,6 +43,11 @@ pub struct Photo {
     /// The level's small copy for the chrome's glass, and the stage's colour round the photo.
     pub backdrop: Option<Handle>,
     pub stage: iced::Color,
+    /// Drawn `dx` px to the side at this opacity while a step slides (AC-ML-5); 0 and 1 at rest.
+    pub dx: f32,
+    pub opacity: f32,
+    /// Takes the pointer and reports the stage's size (the leaving photo only draws).
+    pub live: bool,
 }
 
 #[derive(Debug, Default)]
@@ -107,7 +114,7 @@ impl Widget<Message, T, R> for Photo {
             b.y + shown.y + shown.height / 2.0,
         );
         let at = Rectangle::new(
-            Point::new(centre.x - w / 2.0, centre.y - h / 2.0),
+            Point::new(centre.x - w / 2.0 + self.dx, centre.y - h / 2.0),
             Size::new(w, h),
         );
         let image = Image {
@@ -116,14 +123,14 @@ impl Widget<Message, T, R> for Photo {
                 true => FilterMethod::Nearest,
                 false => FilterMethod::Linear,
             },
-            rotation: Radians(FRAC_PI_2 * f32::from(self.turns % 4)),
+            rotation: Radians(FRAC_PI_2 * (f32::from(self.turns % 4) + self.spin)),
             border_radius: Default::default(),
-            opacity: 1.0,
+            opacity: self.opacity,
             snap: true,
         };
         r.draw_image(image, at, b);
         // what the chrome's glass frosts: this photo where it is drawn (drawn before the chrome)
-        if let Some(copy) = &self.backdrop {
+        if let Some(copy) = self.backdrop.as_ref().filter(|_| self.live) {
             lucidra_kit::glass::behind(lucidra_kit::glass::Backdrop {
                 source: lucidra_kit::glass::Source::Image(copy.clone()),
                 at: Rectangle::new(
@@ -147,6 +154,9 @@ impl Widget<Message, T, R> for Photo {
         shell: &mut Shell<'_, Message>,
         _: &Rectangle,
     ) {
+        if !self.live {
+            return;
+        }
         let b = layout.bounds();
         let state = tree.state.downcast_mut::<State>();
         if state.reported != Some(b.size()) {
@@ -173,13 +183,22 @@ impl Widget<Message, T, R> for Photo {
                 let double = state.press.is_some_and(|(t, p)| {
                     now.duration_since(t) <= DOUBLE && p.distance(at) <= SLOP
                 });
+                let pannable = self.pannable(b.size());
                 if double {
                     state.press = None;
                     state.drag = None;
-                    shell.publish(Message::Viewer(Msg::Toggle(at)));
+                    // (the first click of the pair toggled the controls: put them back)
+                    if !pannable {
+                        shell.publish(Message::Viewer(Msg::UndoClick));
+                    }
+                    shell.publish(Message::Viewer(Msg::DoubleClick));
                 } else {
                     state.press = Some((now, at));
-                    state.drag = self.pannable(b.size()).then_some(at);
+                    state.drag = pannable.then_some(at);
+                    // a click on a fitted photo hides / shows the controls (AC-UXF-2)
+                    if !pannable {
+                        shell.publish(Message::Viewer(Msg::Click));
+                    }
                 }
                 shell.capture_event();
             }
@@ -208,7 +227,7 @@ impl Widget<Message, T, R> for Photo {
         _: &R,
     ) -> mouse::Interaction {
         let b = layout.bounds();
-        if !cursor.is_over(b) {
+        if !self.live || !cursor.is_over(b) {
             return mouse::Interaction::None;
         }
         if self.hide_pointer {

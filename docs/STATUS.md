@@ -106,7 +106,6 @@ Every push and PR builds the app on Windows, Linux and macOS (CI job `app-build`
 ## Known gaps
 
 - Older contrast gaps (theme break, `docs/reviews/2026-12-12-themes-cleanup.md` "Break"): `text_muted` < 4.5:1 on 8 of 9 themes; Sandstone accent < 3:1; smaller `text_sub` / accent gaps on Graphite, Rose, Daylight, Sapphire, Emerald. Needs an accessibility pass.
-- Flaky under load: `ac_ctx_6_opening_reads_nothing_and_fits_a_frame` (debug-build 16 ms wall-clock assert); passes alone and on CI.
 
 - Kit-rendered screens still have square photo corners (fix after the shell lands).
 - Mirror the libmpv build before Phase 2 video (the Windows checksum is pinned).

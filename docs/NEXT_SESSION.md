@@ -14,6 +14,40 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
   → break → CI → installer); drop an installable build to the owner whenever something is testable;
   performance first; check every screen at a narrow/tall window too.
 
+## State on 2026-12-13, local lead (read this first; older sections below are history)
+
+- **Approved version plan** (`docs/design/owner-decisions-2026-12-07.md`, "Version plan"): stable is
+  **v0.1.0** = photos, videos and music + library + organise + branding; everything before it is a
+  phase (`v0.1.0-alpha.N`). Then v0.2.0 Photo Studio + SIQE AI (studio tools shared with OpenCircle in a
+  new MIT repo — ask before creating it), v0.3.0 Immich, v0.4.0 Jellyfin, v0.5.0 Navidrome, v0.6.0 video
+  editor, v0.7.0 audio editor. PLAN.md §8 and docs/roadmap still use the old numbering: rewrite them.
+- **Merged into `claude/sleepy-cannon-e4uhiu` and pushed:** motion-rest (soft dialogs/submenus/zoom/thumbs),
+  ac_ctx_6 flake fix, glass styles (Tinted · Liquid · Smoked). CI run 49016229589 green on Windows/macOS;
+  that Windows build is installed on the owner's PC.
+- **Owner decisions today (all in the decisions file):** OLED = fourth mode (spec `docs/specs/oled-mode.md`,
+  not built); **lively, springy motion everywhere** (spec `docs/specs/motion-lively.md`, audit
+  `docs/research/2026-12-12-motion-audit.md`); **UX fixes batch 1 with the lead's behaviour picks**
+  (spec `docs/specs/ux-fixes-1.md`, research `docs/research/2026-12-12-ux-annoyances.md`); **no outer
+  border anywhere**; viewer toolbar exactly as `design/screens/viewer-toolbar`; music stays in v0.1.0.
+- **In flight (branches, not pushed):**
+  - `feat/motion-lively` (worktree `.claude/worktrees/agent-a68073b9264148e7e`): Part A done + reviewed +
+    fixed; Part B mostly done except AC-ML-5 (viewer/players, waits for ux-batch-1) — a builder is finishing
+    the rest; Handover in `docs/sessions/2026-12-12-motion-lively-a.md`. Then: review, break, merge.
+  - `fix/ux-batch-1` (worktree `.claude/worktrees/agent-ae09e2b2d3093960f`): AC-UXF-1…9 built; review =
+    fix first (dead-space clicks hide chrome, stale hover bits, Tab blocks hiding, toolbar colours vs
+    design, missing goldens); builder fixing + adding AC-UXF-10 (no border anywhere). Antigravity breaker
+    report goes to `docs/reviews/2026-12-12-ux-fixes-1-break.md`.
+  - `feat/raw-photos` (worktree `.claude/worktrees/ag-raw`, Antigravity builder): review = fix first
+    (develop memory, crop-area bomb, preview before budget, cancel on navigate, deny.toml scope);
+    brief `BRIEF-RAW-FIX.md` (untracked, not to commit).
+- **Antigravity CLI:** see memory note / `agentapi` with `ANTIGRAVITY_LS_ADDRESS` + CSRF from
+  `~/.gemini/antigravity/daemon/hub_*.json` (never print it); model `gemini-4-neon-medium`.
+- **Logo:** owner exploring with GPT; wants nature, calm, night, logo-style (2–4 simple shapes, the first
+  reference sheet's style). Not blocking. Icon/installer branding is part of v0.1.0.
+- **Next after merges:** motion AC-ML-5 on viewer/players; OLED mode; viewer features (HEIC/AVIF, ICC,
+  animated, tiled, slideshow, rename/trash+Undo/wallpaper/copy, Settings › Viewer, folder refresh); then
+  video/music finishing, library, organise, branding, release check. Realistic estimate ~35 agent-hours.
+
 ## State at the end of 2026-12-12, local lead (owner's PC; branch `claude/sleepy-cannon-e4uhiu`, all pushed)
 
 - **First task done:** single instance + media folders reviewed (fix first: Windows pipe squatting

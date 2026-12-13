@@ -4,15 +4,18 @@
 //! (`EmptyStates.dc.html`) and the title bar's indexing line. A pure function of the state: the
 //! grid is virtualised (only the rows on screen and one screen around them are built; the rest
 //! of the height is empty space), thumbnails are the textures `library::Library` holds.
-use iced::widget::{Space, button, column, container, image, mouse_area, responsive, row, stack};
-use iced::{Alignment, Border, Center, Element, Fill, Length, Padding, Size};
+use iced::widget::{
+    Space, button, column, container, image, mouse_area, pin, responsive, row, stack,
+};
+use iced::{Alignment, Border, Center, Element, Fill, Length, Padding, Point, Size};
 use lucidra_core::settings::GridLayout;
 use lucidra_kit::icon::{self, Icon};
+use lucidra_kit::motion::Moving as _;
 use lucidra_kit::scroll::scroll;
 use lucidra_kit::text;
 use lucidra_kit::themes::c;
 use lucidra_kit::tokens::{Role, fixed, media as m, radius};
-use lucidra_kit::{dir, focus, media, segmented, setting_row};
+use lucidra_kit::{dir, focus, media, setting_row};
 use lucidra_library::{Kind, RootState};
 
 use crate::app::{Message, State};
@@ -162,7 +165,11 @@ pub fn page<'a>(
 /// The empty state (`EmptyStates.dc.html`): no library folder yet; the user's standard folders
 /// offered as a checklist when they were found (`view::found`, the Onboarding board's list).
 pub fn empty<'a>(state: &'a State, title: &'a str, s: &'static Strings) -> Element<'a, Message> {
-    let block = super::found::empty(
+    page(title, None, empty_block(state, s))
+}
+
+fn empty_block<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    super::found::empty(
         state,
         s,
         super::found::Offer {
@@ -173,8 +180,35 @@ pub fn empty<'a>(state: &'a State, title: &'a str, s: &'static Strings) -> Eleme
             other: Some((s.l_open_file, Message::Open)),
             hint: Some(s.l_drop_hint),
         },
-    );
-    page(title, None, block)
+    )
+}
+
+/// What the Timeline's body is: nothing yet (the catalog is not there), the empty state, or the
+/// grid. A change between the last two is a `Crossfade`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Body {
+    Waiting,
+    Empty,
+    Grid,
+}
+
+impl Body {
+    pub fn of(lib: &library::Library) -> Body {
+        match (lib.loading(), lib.empty()) {
+            (true, _) => Body::Waiting,
+            (false, true) => Body::Empty,
+            (false, false) => Body::Grid,
+        }
+    }
+
+    /// The Videos page's: the same, by whether the library has a video.
+    pub fn of_videos(lib: &library::Library) -> Body {
+        match (lib.loading(), lib.videos.order.is_empty()) {
+            (true, _) => Body::Waiting,
+            (false, true) => Body::Empty,
+            (false, false) => Body::Grid,
+        }
+    }
 }
 
 /// The page while the catalog is not there yet (the first frame): the title alone, no spinner,
@@ -183,79 +217,66 @@ pub fn waiting<'a>(title: &'a str) -> Element<'a, Message> {
     page(title, None, Space::new().width(Fill).height(Fill).into())
 }
 
-/// A chip of the Timeline's filter row (`LibraryTimeline.dc.html`: 28 px, round, a divider edge;
-/// the chosen one on `accent_soft`).
-fn chip<'a>(label: &'a str, on: bool, msg: Message) -> Element<'a, Message> {
-    let b = button(text::text(Role::CONTROL, label))
-        .padding([6.0, 12.0])
-        .style(move |_, status| button::Style {
-            background: Some(
-                match (on, status) {
-                    (true, _) => c().accent_soft,
-                    (false, button::Status::Hovered | button::Status::Pressed) => c().hover,
-                    (false, _) => iced::Color::TRANSPARENT,
-                }
-                .into(),
-            ),
-            text_color: c().text,
-            border: Border::default()
-                .rounded(radius::FULL)
-                .width(1)
-                .color(if on { c().accent_soft } else { c().divider }),
-            ..button::Style::default()
-        });
-    focus::press(b, radius::FULL, Some(msg)).into()
-}
-
 /// Timeline (AC-LIB-10).
 pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let lib = &state.library;
     let title = s.timeline;
-    if lib.loading() {
-        return waiting(title);
-    }
-    if lib.empty() {
-        return empty(state, title, s);
-    }
+    let kind = Body::of(lib);
     let mode = state.settings.library.layout;
-    let switch = segmented::inline(
+    let switch = (kind == Body::Grid).then(|| {
+        crate::lively::inline(
+            state,
+            crate::lively::Pick::Layout,
+            &[
+                (GridLayout::Justified, s.l_justified),
+                (GridLayout::Square, s.l_square),
+            ],
+            mode,
+            |l| lm(Msg::Layout(l)),
+        )
+    });
+    let content = move |k: &Body| -> Element<'a, Message> {
+        match k {
+            Body::Waiting => Space::new().width(Fill).height(Fill).into(),
+            Body::Empty => empty_block(state, s),
+            Body::Grid => timeline_body(state, s, mode),
+        }
+    };
+    // (the empty state and the grid fade into each other; a state the last update has not seen
+    // yet is drawn as it is)
+    let body = match state.body.value() == &kind {
+        true => state.body.view(state.now, content),
+        false => content(&kind),
+    };
+    page(title, switch, body)
+}
+
+/// The chips and the grid under the Timeline's title.
+fn timeline_body<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    mode: GridLayout,
+) -> Element<'a, Message> {
+    let lib = &state.library;
+    let chips = crate::lively::chips(
+        state,
         &[
-            (GridLayout::Justified, s.l_justified),
-            (GridLayout::Square, s.l_square),
+            (Filter::All, s.l_all_media),
+            (Filter::Photos, s.l_photos),
+            (Filter::Videos, s.videos),
         ],
-        mode,
-        mode,
-        1.0,
-        |l| lm(Msg::Layout(l)),
+        lib.filter,
+        |f| lm(Msg::Filter(f)),
     );
-    let chips = dir::row([
-        chip(
-            s.l_all_media,
-            lib.filter == Filter::All,
-            lm(Msg::Filter(Filter::All)),
-        ),
-        chip(
-            s.l_photos,
-            lib.filter == Filter::Photos,
-            lm(Msg::Filter(Filter::Photos)),
-        ),
-        chip(
-            s.videos,
-            lib.filter == Filter::Videos,
-            lm(Msg::Filter(Filter::Videos)),
-        ),
-    ])
-    .spacing(8);
     let chips = container(chips)
         .width(Fill)
         .align_x(dir::start())
         .padding([0.0, PAD_X]);
     let grid = responsive(move |size| timeline_grid(state, s, size, mode));
-    let body = column![chips, Space::new().height(8), grid]
+    column![chips, Space::new().height(8), grid]
         .width(Fill)
         .height(Fill)
-        .into();
-    page(title, Some(switch), body)
+        .into()
 }
 
 /// The Timeline's scroll area and year rail in `size` (the card's inner width, the height left
@@ -279,11 +300,19 @@ pub fn dated_grid<'a>(
     which: Which,
 ) -> Element<'a, Message> {
     let lib = &state.library;
-    let grid_w = grid_width(size.width, true);
+    // (the card changed width: the tiles glide from the old layout to the one at the new width)
+    let reflow = state
+        .reflow
+        .as_ref()
+        .filter(|r| r.which == which && r.moving(state.now));
+    let grid_w = reflow.map_or_else(|| grid_width(size.width, true), |r| r.to_w());
     let grid = lib.layout(which, grid_w, mode);
     let bottom = state.clearance().max(16.0);
     let (y, h) = lib.viewport(which, grid.height + bottom, size.height);
-    let rows = virtual_rows(state, s, &grid, which, y, h);
+    let rows = match reflow {
+        Some(r) => reflow_rows(state, s, r, &grid, which, y, h),
+        None => virtual_rows(state, s, &grid, which, y, h),
+    };
     // (no scrollbar: the year rail is the Timeline's scroll indicator, as the design draws it;
     // the wheel, the keys and the rail scroll it)
     let area = iced::widget::scrollable(container(rows).padding(Padding::ZERO.bottom(bottom)))
@@ -340,6 +369,9 @@ fn virtual_rows<'a>(
     let top = shown.clone().next().map_or(grid.height, |i| grid.rows[i].y);
     out = out.push(Space::new().height(top));
     let mut bottom = top;
+    let mut placed = 0usize;
+    // (a page sliding out keeps its full grid: only the grid of the page being shown brings tiles in)
+    let entering = state.shown_grid() == Some(which);
     for i in shown {
         let r = grid.rows[i];
         // (rows sit at their computed places: the gap is the space before the next one)
@@ -358,7 +390,22 @@ fn virtual_rows<'a>(
                 let tiles: Vec<Element<'a, Message>> = (items.0..items.1)
                     .map(|k| {
                         let item = ids[k as usize];
-                        tile(state, item, grid.widths[k as usize], r.h, from, label, s)
+                        // (`STAGGER`: the first tiles on screen enter 30 ms apart; a tile is
+                        // numbered by its place among the visible ones, not in the catalog)
+                        let place = match r.y + r.h > y {
+                            true => {
+                                placed += 1;
+                                placed - 1
+                            }
+                            // (above the screen: nobody sees it enter)
+                            false => 0,
+                        };
+                        let build =
+                            || tile(state, item, grid.widths[k as usize], r.h, from, label, s);
+                        match entering {
+                            true => lib.stagger.view(state.now, place, build),
+                            false => build(),
+                        }
                     })
                     .collect();
                 dir::row(tiles)
@@ -374,6 +421,66 @@ fn virtual_rows<'a>(
     }
     out = out.push(Space::new().height((grid.height - bottom).max(0.0)));
     out.into()
+}
+
+/// `virtual_rows` while the tiles glide (`Reflow`): each tile near the screen, in the old layout or
+/// the new, is pinned at its place between the two; the headings too. The box is as wide as the
+/// new layout and as tall as the glide's height.
+// ponytail: no `STAGGER` wrapper on a gliding tile (a filter change is not a reflow, so the two
+// rarely overlap); wrap `tile` in `lib.stagger.view` if they ever do.
+fn reflow_rows<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    r: &crate::reflow::Reflow,
+    grid: &Grid,
+    which: Which,
+    y: f32,
+    h: f32,
+) -> Element<'a, Message> {
+    let lib = &state.library;
+    let now = state.now;
+    let (y0, y1) = ((y - h).max(0.0), y + 2.0 * h);
+    let (a, b) = (grid.items_in(y0, y1), r.from().items_in(y0, y1));
+    // only the tiles near the screen in the new layout or in the old, never the span between them
+    // (deep in 100k that span is thousands of tiles)
+    let items = a.clone().chain(b.clone().filter(|k| !a.contains(k)));
+    let w = r.to_w();
+    let ids = lib.items_of(which);
+    let mut layers: Vec<Element<'a, Message>> = Vec::with_capacity(a.len() + b.len() + 8);
+    for i in grid.visible(y0, y1) {
+        if let RowKind::Header(sec) = grid.rows[i].kind
+            && let Some((hy, hh)) = r.head(grid, sec, now)
+        {
+            layers.push(
+                pin(container(section_head(lib, which, sec, hh, s)).width(w))
+                    .position(Point::new(0.0, hy))
+                    .into(),
+            );
+        }
+    }
+    for k in items {
+        // (a tile near the screen in one layout only has no glide to show: it is where it is
+        // there, so nothing flies a screen's height or a whole library's)
+        let place = match (a.contains(&k), b.contains(&k)) {
+            (true, true) => r.tile(grid, k as u32, now),
+            (true, false) => grid.place(k as u32),
+            _ => r.from().place(k as u32),
+        };
+        let (Some(&item), Some((x, ty, tw, th))) = (ids.get(k), place) else {
+            continue;
+        };
+        // (x counts from the start edge: the end edge in right-to-left)
+        let x = if dir::rtl() { w - x - tw } else { x };
+        layers.push(
+            pin(tile(state, item, tw, th, From::Timeline, false, s))
+                .position(Point::new(x, ty))
+                .into(),
+        );
+    }
+    let content = iced::widget::Stack::with_children(layers)
+        .width(w)
+        .height(r.height(grid, now));
+    container(content).width(Fill).align_x(dir::start()).into()
 }
 
 /// A day's heading row: `Today  Saturday 6 December · 7 items`.
@@ -407,6 +514,25 @@ fn section_head<'a>(
 /// A section heading's role (the canvas's 17 px semibold; the kit's nearest, 16 px).
 const SECTION_HEAD: Role = Role::PAGE_TITLE;
 
+/// The plain tile (the kind's glyph, or nothing while a photo loads), dimmed by `opacity`.
+fn blank<'a>(w: f32, h: f32, opacity: f32, inner: Element<'a, Message>) -> Element<'a, Message> {
+    container(inner)
+        .center_x(w)
+        .center_y(h)
+        .style(move |_| container::Style {
+            background: Some(
+                iced::Color {
+                    a: c().hover.a * opacity,
+                    ..c().hover
+                }
+                .into(),
+            ),
+            border: Border::default().rounded(m::TILE_RADIUS),
+            ..container::Style::default()
+        })
+        .into()
+}
+
 /// One tile: the thumbnail cropped to the tile (or the kind's placeholder), a video's `▶ 0:42`
 /// pill at its bottom end, dimmed while its root is offline; a press (or Enter) opens it.
 fn tile<'a>(
@@ -435,17 +561,23 @@ fn tile<'a>(
         }) => {
             let tile_a = w / pic_h.max(1.0);
             let thumb_a = *tw as f32 / (*th).max(1) as f32;
+            let fade = lib.thumb_alpha(&it.id);
             let img = image(handle.clone())
                 .width(w)
                 .height(pic_h)
                 .border_radius(m::TILE_RADIUS)
-                .opacity(opacity);
-            match ((thumb_a - tile_a) / tile_a).abs() < 0.03 {
+                .opacity(opacity * fade);
+            let img: Element<'a, Message> = match ((thumb_a - tile_a) / tile_a).abs() < 0.03 {
                 // a justified tile has the thumbnail's own aspect: drawn as it is
                 true => img.content_fit(iced::ContentFit::Fill).into(),
                 // a square cell: cropped to it in a layer of its own (the CPU renderer ignores
                 // an image's own clip; `media::cover`'s note)
                 false => media::clip(img.content_fit(iced::ContentFit::Cover)),
+            };
+            match fade < 1.0 {
+                // arriving (AC-MR-6): the picture comes up over the plain tile
+                true => stack![blank(w, pic_h, opacity, Space::new().into()), img].into(),
+                false => img,
             }
         }
         _ => {
@@ -461,21 +593,7 @@ fn tile<'a>(
                 Some(g) => icon::icon(g, 22.0).color(c().text_muted).into(),
                 None => Space::new().into(),
             };
-            container(inner)
-                .center_x(w)
-                .center_y(pic_h)
-                .style(move |_| container::Style {
-                    background: Some(
-                        iced::Color {
-                            a: c().hover.a * opacity,
-                            ..c().hover
-                        }
-                        .into(),
-                    ),
-                    border: Border::default().rounded(m::TILE_RADIUS),
-                    ..container::Style::default()
-                })
-                .into()
+            blank(w, pic_h, opacity, inner)
         }
     };
     let pic: Element<'a, Message> = match (it.kind, it.duration_ms) {
@@ -528,7 +646,9 @@ fn tile<'a>(
         .width(w)
         .height(h)
         .style(|_, _| button::Style::default());
-    let stop = focus::press(b, m::TILE_RADIUS, Some(lm(Msg::Open(item, it.id, from))));
+    // (hover lifts the tile 4 px and grows it 1.02, a press shrinks it: `Look::TILE`)
+    let stop = focus::press(b, m::TILE_RADIUS, Some(lm(Msg::Open(item, it.id, from))))
+        .look(lucidra_kit::anim::Look::TILE);
     // (flow 7 §3.4: the tile's menu; while it is open the tile wears the board's 2 px accent
     // ring, AC-CTX-3)
     let id = it.id;
@@ -715,23 +835,9 @@ fn tree<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 })
             },
         ));
-        let mut stack: Vec<(u32, u16)> = cat.dirs[rd as usize]
-            .children
-            .iter()
-            .rev()
-            .map(|&d| (d, 0u16))
-            .collect();
-        while let Some((d, depth)) = stack.pop() {
-            col = col.push(tree_row(state, d, depth, offline));
-            if lib.open_dirs.contains(&d) {
-                stack.extend(
-                    cat.dirs[d as usize]
-                        .children
-                        .iter()
-                        .rev()
-                        .map(|&c| (c, depth + 1)),
-                );
-            }
+        let (rows, n) = folder_rows(state, rd, 0, offline);
+        if n > 0 {
+            col = col.push(rows);
         }
         // a root with media of its own (no subfolder holds them): the root's own row
         if !cat.dirs[rd as usize].items.is_empty() {
@@ -747,6 +853,46 @@ fn tree<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     .padding(12);
     column![list, add].width(TREE_W).height(Fill).into()
 }
+
+/// The rows of `d`'s subfolders at `depth`, each open one followed by its own (an `Expand` by
+/// height: the rows grow and shrink, the ones below follow), and how many rows there are.
+fn folder_rows<'a>(
+    state: &'a State,
+    d: u32,
+    depth: u16,
+    offline: bool,
+) -> (Element<'a, Message>, usize) {
+    let lib = &state.library;
+    let cat = lib.catalog.as_ref().expect("checked by the caller");
+    let mut col = column![].spacing(TREE_GAP).width(Fill);
+    let mut rows = 0;
+    for &child in &cat.dirs[d as usize].children {
+        col = col.push(tree_row(state, child, depth, offline));
+        rows += 1;
+        let x = lib.tree_x.get(&child);
+        // (closed at rest: not there; closing: there until it has shut)
+        if !lib.open_dirs.contains(&child) && !x.is_some_and(|x| x.moving(state.now)) {
+            continue;
+        }
+        let (sub, n) = folder_rows(state, child, depth + 1, offline);
+        if n > 0 {
+            rows += n;
+            col = col.push(match x {
+                Some(x) => x.height(
+                    state.now,
+                    n as f32 * (TREE_ROW_H + TREE_GAP) - TREE_GAP,
+                    sub,
+                ),
+                None => sub,
+            });
+        }
+    }
+    (col.into(), rows)
+}
+
+/// A tree row's height, and the gap under it (the rows of a subfolder list are this far apart).
+const TREE_ROW_H: f32 = 30.0;
+const TREE_GAP: f32 = 2.0;
 
 /// A round status pill (`Offline` amber with a warning glyph, `Online` green with a dot).
 fn status_pill<'a>(label: &'a str, tone: iced::Color, warn: bool) -> Element<'a, Message> {
@@ -807,7 +953,7 @@ fn tree_row<'a>(state: &'a State, d: u32, depth: u16, offline: bool) -> Element<
     ])
     .spacing(8)
     .align_y(Center)
-    .height(30)
+    .height(TREE_ROW_H)
     .padding([0.0, 8.0]);
     let b = button(line)
         .padding(0)
@@ -995,17 +1141,19 @@ pub fn notice<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, M
 
 /// The title bar's line while indexing (`Indexing 2 of 3 folders · 84%` and a 100 px bar).
 pub fn progress<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
-    let p = state.library.progress.as_ref()?;
-    let n = (p.done_roots + 1).min(p.of.max(1));
-    let pct = (p.share() * 100.0).round() as u32;
-    let line = i18n::fmt(s.l_indexing, &[&n, &p.of.max(1), &pct]);
-    let bar = container(lucidra_kit::progress::bar(p.share())).width(100);
-    Some(
+    // (`Appear`: the line fades in with the first scan event and out after the last, as a copy;
+    // its bar glides to each share)
+    state.indexing.view(state.now, None, |p| {
+        let n = (p.done_roots + 1).min(p.of.max(1));
+        let share = state.index_share.get(0, state.now).clamp(0.0, 1.0);
+        let pct = (share * 100.0).round() as u32;
+        let line = i18n::fmt(s.l_indexing, &[&n, &p.of.max(1), &pct]);
+        let bar = container(lucidra_kit::progress::bar(share)).width(100);
         dir::row([text::sub(Role::META, line).into(), bar.into()])
             .spacing(10)
             .align_y(Center)
-            .into(),
-    )
+            .into()
+    })
 }
 
 #[cfg(test)]

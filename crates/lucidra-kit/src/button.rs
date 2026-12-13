@@ -371,6 +371,13 @@ pub fn toggle<'a, Message: Clone + 'a>(
             border: Border::default().rounded(radius::FULL),
             ..container::Style::default()
         });
+    // the knob glides between its two ends when `on` flips (drawing only: it is laid out at its end)
+    let travel = TOGGLE.width - 6.0 - TOGGLE_KNOB;
+    let glide = super::anim::Follow::new(
+        knob,
+        f32::from(u8::from(on)),
+        iced::Vector::new(if super::dir::rtl() { -travel } else { travel }, 0.0),
+    );
     // right to left: "on" is the knob at the left
     let side = if on != super::dir::rtl() {
         Horizontal::Right
@@ -378,7 +385,7 @@ pub fn toggle<'a, Message: Clone + 'a>(
         Horizontal::Left
     };
     super::focus::press(
-        iced_button(container(knob).align_x(side).center_y(Fill).width(Fill))
+        iced_button(container(glide).align_x(side).center_y(Fill).width(Fill))
             .width(TOGGLE.width)
             .height(TOGGLE.height)
             .padding(3)

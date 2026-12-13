@@ -99,6 +99,10 @@ impl<M> Hook<M> for Root {
         if let Event::Mouse(_) = event {
             POINTER.set(cursor.position());
         }
+        // (a frame begins: the focus ring knows whether one was drawn in the last)
+        if let Event::Window(iced::window::Event::RedrawRequested(now)) = event {
+            super::anim::ring::begin(*now);
+        }
         // (which renderer this window draws with: fades run on the GPU only)
         super::fade::note_renderer(renderer);
         content.as_widget_mut().update(
@@ -385,10 +389,20 @@ pub fn ghost<'a, M: 'a>(cards: Vec<(Element<'a, M>, Point)>) -> Element<'a, M> {
     super::glass::snapshot(wrap(stack(layers).width(Fill).height(Fill), Inert))
 }
 
+/// `content` drawn and nothing else: no event, no hover, no pointer, no keyboard focus. For a
+/// copy that only fades out (a closed dialog) over a page that is live again at once.
+pub fn inert<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
+    wrap(content, Inert)
+}
+
 /// Takes no event, shows no hover and no pointer of its own (the page under it is live).
 struct Inert;
 
 impl<M> Hook<M> for Inert {
+    fn operates(&self) -> bool {
+        false
+    }
+
     fn draw(
         &self,
         content: &Element<'_, M>,

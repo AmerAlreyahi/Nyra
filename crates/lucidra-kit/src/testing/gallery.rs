@@ -2819,6 +2819,7 @@ fn sidebar_sheet() {
             label,
             count,
             active,
+            lit: None,
             quiet: false,
             on_press: (),
             id: None,

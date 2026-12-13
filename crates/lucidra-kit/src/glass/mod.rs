@@ -20,10 +20,13 @@ pub mod gpu;
 pub mod material;
 mod snapshot;
 
+pub use material::Style;
 pub use snapshot::{SNAPSHOT_MAX, frosted, frosting, snapshot};
 
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+
+use super::themes;
 
 use iced::advanced::Widget;
 use iced::advanced::layout::{self, Layout};
@@ -34,6 +37,7 @@ use iced::widget::image::Handle;
 use iced::{Color, Element, Rectangle, mouse};
 
 use super::wrap;
+use material::Material;
 
 /// What the media stage shows behind the chrome.
 #[derive(Debug, Clone)]
@@ -95,6 +99,8 @@ pub struct Stats {
     pub snapshots: AtomicU64,
     /// The last snapshot's capture time (µs: the offscreen render and its read-back).
     pub snapshot_us: AtomicU64,
+    /// The content texture's size now (bytes): a quarter of the window, Liquid's the window's.
+    pub content_bytes: AtomicU64,
 }
 
 pub static STATS: Stats = Stats {
@@ -105,6 +111,7 @@ pub static STATS: Stats = Stats {
     draws: AtomicU64::new(0),
     snapshots: AtomicU64::new(0),
     snapshot_us: AtomicU64::new(0),
+    content_bytes: AtomicU64::new(0),
 };
 
 /// Unknown (no glass pipeline made yet), supported, not supported (`gpu::Pipeline::new`).
@@ -213,6 +220,41 @@ fn probe() {
     }
 }
 
+/// The glass look in use (`Style` as a number: Tinted, Liquid, Smoked).
+static STYLE: AtomicU8 = AtomicU8::new(0);
+
+/// Chooses the glass look (Settings › Appearance › Glass): the next frame draws it, with the
+/// same pipeline (only the material's values change).
+pub fn set_style(style: Style) {
+    STYLE.store(style as u8, Ordering::Relaxed);
+}
+
+/// Test hook (as `chrome::keep_rim_under_glass`): the material's saturation, whatever the style
+/// says (`u32::MAX`: none).
+// ponytail: a test hook in the shipped draw path (one relaxed load per glass draw); a cargo
+// feature if the draw path is ever measured on it.
+static FORCE_SAT: AtomicU32 = AtomicU32::new(u32::MAX);
+
+#[doc(hidden)]
+pub fn force_sat(sat: Option<f32>) {
+    FORCE_SAT.store(sat.map_or(u32::MAX, f32::to_bits), Ordering::Relaxed);
+}
+
+fn test_sat() -> Option<f32> {
+    match FORCE_SAT.load(Ordering::Relaxed) {
+        u32::MAX => None,
+        bits => Some(f32::from_bits(bits)),
+    }
+}
+
+pub fn style() -> Style {
+    match STYLE.load(Ordering::Relaxed) {
+        1 => Style::Liquid,
+        2 => Style::Smoked,
+        _ => Style::Tinted,
+    }
+}
+
 /// Turns glass on or off (Reduce transparency): off, every surface keeps its flat fill.
 pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
@@ -271,7 +313,8 @@ impl<M> wrap::Hook<M> for Scope {
     }
 }
 
-/// Glass for a surface at `bounds` with corner `radius` (logical px), when this frame has a
+/// Glass for a surface at `bounds` with corner `radius` (logical px) and, when `rim`, its lit rim
+/// and edge hairline (none for the viewer's and player's floating chrome, AC-UXF-9), when this frame has a
 /// backdrop, glass is on and the renderer is wgpu. `true`: a glass primitive was drawn (over the
 /// caller's flat fill, which stays as the fallback underneath). The caller draws its content in
 /// a layer of its own after this (iced draws a layer's quads before its primitives).
@@ -282,6 +325,7 @@ pub fn draw(
     bounds: Rectangle,
     radius: f32,
     dark: bool,
+    rim: bool,
 ) -> bool {
     // (support unknown: drawn, so the pipeline gets made, over the caller's flat face)
     if !enabled() || !matches!(renderer, iced::Renderer::Primary(_)) || support() == Some(false) {
@@ -304,11 +348,19 @@ pub fn draw(
     let bounds = shift.map(bounds);
     let radius = radius * shift.scale;
     let epoch = EPOCH.load(Ordering::Relaxed);
+    let look = self::style();
+    let mut material = look.material(themes::c().accent, dark);
+    if !rim {
+        material = material.rimless();
+    }
+    if let Some(sat) = test_sat() {
+        material.sat = sat;
+    }
     // (2 px round it: the glass's darkened outer hairline sits just outside its shape)
     let room = bounds.expand(2.0);
     // iced hands a primitive to the renderer through its shader widget only: draw one, once
     let shader = iced::widget::Shader::<(), _>::new(Once(Cell::new(Some(gpu::Primitive::new(
-        epoch, bounds, radius, dark, alpha, backdrop,
+        epoch, bounds, radius, dark, alpha, backdrop, material,
     )))));
     let tree = Tree {
         tag: tree::Tag::of::<()>(),
@@ -362,6 +414,7 @@ impl<M> iced::widget::shader::Program<M> for Once {
                     turns: 0,
                     stage: Color::BLACK,
                 },
+                Material::lucidra(),
             )
         })
     }
