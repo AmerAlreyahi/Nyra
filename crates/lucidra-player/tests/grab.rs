@@ -402,3 +402,57 @@ fn ac_vt_4_a_truncated_mp4_fails_quietly() {
     let good = ramp(&d, "good.y4m", 8.0);
     assert_eq!(within_budget(&good, &d.scratch()), Ok(()));
 }
+
+/// Frame files under `dir`, any depth.
+fn files_under(dir: &Path) -> usize {
+    std::fs::read_dir(dir).map_or(0, |d| {
+        d.flatten()
+            .map(|e| match e.path().is_dir() {
+                true => files_under(&e.path()),
+                false => 1,
+            })
+            .sum()
+    })
+}
+
+#[test]
+fn review_a_cancel_and_timeout_storm_leaves_no_frame_files() {
+    let _one = serial();
+    if !mpv_here() {
+        return;
+    }
+    let d = Dir::new("vt-storm");
+    // 1080p frames at 1 fps: a screenshot takes real time, so cancels land mid-write
+    let film = d.0.join("big.y4m");
+    support::y4m_luma(&film, 1920, 1080, 1, 12.0, |f, x, _| {
+        (40 + f * 5 + x / 16) as u8
+    });
+    for round in 0..60u64 {
+        let polls = std::cell::Cell::new(0u64);
+        let after = 2 + round % 14;
+        let limits = Limits {
+            timeout: Duration::from_millis(if round % 3 == 0 { 30 + round * 3 } else { 5000 }),
+            ..Limits::default()
+        };
+        let _ = grab::frames_within(
+            &film,
+            &d.scratch(),
+            limits,
+            &|| {
+                polls.set(polls.get() + 1);
+                round % 3 != 0 && polls.get() > after
+            },
+            &mut |_| false,
+        );
+    }
+    // (handles still closing sweep after themselves)
+    let clean = (0..100).any(|_| {
+        std::thread::sleep(Duration::from_millis(100));
+        files_under(&d.scratch()) == 0
+    });
+    assert!(
+        clean,
+        "{} frame files left behind",
+        files_under(&d.scratch())
+    );
+}
