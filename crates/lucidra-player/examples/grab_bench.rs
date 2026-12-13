@@ -8,6 +8,9 @@
 //! loop for `secs`, with RSS and CPU sampled while they run, right after, and again after
 //! `idle secs` (the handles are freed after 30 s idle; the CPU used while idle is counted).
 //!
+//! `LUCIDRA_BENCH_CHILD=<path to the lucidra-grab binary>` grabs through the helper process (what
+//! the app does, ADR 0018): the RSS columns are then the app's alone, `helpers_rss_mb` the children's.
+//!
 //! `cargo run --release -p lucidra-player --example grab_bench -- one tests/fixtures/media/video/h264-1080p.mp4`
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -35,9 +38,47 @@ fn main() {
     let _ = std::fs::remove_dir_all(&scratch);
 }
 
+/// The in-process engine, or the helper process when `LUCIDRA_BENCH_CHILD` names its binary.
+fn frames(
+    film: &Path,
+    scratch: &Path,
+    accept: &mut dyn FnMut(&[u8]) -> bool,
+) -> Result<(), grab::Fail> {
+    if let Some(exe) = std::env::var_os("LUCIDRA_BENCH_CHILD") {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| grab::child::set_executable(PathBuf::from(exe), Vec::new()));
+        return grab::child::frames(film, scratch, &|| false, accept);
+    }
+    grab::frames(film, scratch, &|| false, accept)
+}
+
+/// Helper processes alive (not exited and waiting to be reaped), on Linux.
+fn helpers_alive() -> usize {
+    grab::child::helper_pids()
+        .iter()
+        .filter(|p| {
+            std::fs::read_to_string(format!("/proc/{p}/stat")).is_ok_and(|s| {
+                s.rsplit_once(')')
+                    .is_some_and(|(_, r)| !r.trim_start().starts_with('Z'))
+            })
+        })
+        .count()
+}
+
+/// Resident MB of the helper processes (Linux).
+fn helpers_rss_mb() -> f64 {
+    grab::child::helper_pids()
+        .iter()
+        .filter_map(|p| std::fs::read_to_string(format!("/proc/{p}/statm")).ok())
+        .filter_map(|s| s.split_whitespace().nth(1)?.parse::<f64>().ok())
+        .sum::<f64>()
+        * 4096.0
+        / 1e6
+}
+
 fn grab_ms(film: &Path, scratch: &Path, all: bool) -> f64 {
     let t = Instant::now();
-    let got = grab::frames(film, scratch, &|| false, &mut |_| !all);
+    let got = frames(film, scratch, &mut |_| !all);
     assert!(got.is_ok(), "{}: {got:?}", film.display());
     t.elapsed().as_secs_f64() * 1e3
 }
@@ -84,6 +125,7 @@ fn pool(film: PathBuf, threads: usize, secs: u64, idle: u64, scratch: &Path) {
     let (rss0, _) = usage();
     let stop = Instant::now() + Duration::from_secs(secs);
     let peak = std::sync::atomic::AtomicU64::new(0);
+    let hpeak = std::sync::atomic::AtomicU64::new(0);
     let done = std::sync::atomic::AtomicU64::new(0);
     let t0 = Instant::now();
     let (_, cpu0) = usage();
@@ -102,16 +144,21 @@ fn pool(film: PathBuf, threads: usize, secs: u64, idle: u64, scratch: &Path) {
                 (usage().0 * 10.0) as u64,
                 std::sync::atomic::Ordering::Relaxed,
             );
+            hpeak.fetch_max(
+                (helpers_rss_mb() * 10.0) as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
         }
     });
     let wall = t0.elapsed().as_secs_f64();
     let (rss1, cpu1) = usage();
     let n = done.load(std::sync::atomic::Ordering::Relaxed);
     println!(
-        "PERF pool threads={threads} grabs={n} per_sec={:.1} cpu_percent_of_one_core={:.0} rss_before_mb={rss0:.0} rss_peak_mb={:.0} rss_after_mb={rss1:.0} idle_handles={}",
+        "PERF pool threads={threads} grabs={n} per_sec={:.1} cpu_percent_of_one_core={:.0} rss_before_mb={rss0:.0} rss_peak_mb={:.0} rss_after_mb={rss1:.0} helpers_rss_peak_mb={:.0} idle_handles={}",
         n as f64 / wall,
         (cpu1 - cpu0) / (wall * 10.0),
         peak.load(std::sync::atomic::Ordering::Relaxed) as f64 / 10.0,
+        hpeak.load(std::sync::atomic::Ordering::Relaxed) as f64 / 10.0,
         grab::idle_handles()
     );
     // the idle window: handles freed after 30 s, CPU while idle
@@ -120,8 +167,9 @@ fn pool(film: PathBuf, threads: usize, secs: u64, idle: u64, scratch: &Path) {
     std::thread::sleep(Duration::from_secs(5));
     let (rss3, cpu3) = usage();
     println!(
-        "PERF idle after={idle}s idle_handles={} rss_mb={rss2:.0} cpu_ms_in_next_5s={:.0} rss_5s_later_mb={rss3:.0} (cpu_before_idle_window={:.0} ms)",
+        "PERF idle after={idle}s idle_handles={} helpers_running={} rss_mb={rss2:.0} cpu_ms_in_next_5s={:.0} rss_5s_later_mb={rss3:.0} (cpu_before_idle_window={:.0} ms)",
         grab::idle_handles(),
+        helpers_alive(),
         cpu3 - cpu2,
         cpu2 - cpu1
     );

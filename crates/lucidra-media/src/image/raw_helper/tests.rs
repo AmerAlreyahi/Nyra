@@ -40,7 +40,7 @@ fn round3_8_helper_refuses_a_planted_symlink_and_never_touches_its_target() {
 #[test]
 fn rereview_10_the_hello_carries_the_build_id_and_another_build_is_refused() {
     use super::codec::{encode_hello, is_current_hello};
-    let id = env!("LUCIDRA_BUILD_ID");
+    let id = lucidra_core::helper::BUILD_ID;
     assert!(!id.is_empty());
     let hello = encode_hello();
     assert!(

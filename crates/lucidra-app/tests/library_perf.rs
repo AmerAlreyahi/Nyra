@@ -251,16 +251,23 @@ fn ac_vt_5_a_scroll_while_films_are_grabbed() {
     fling(&mut s, height, width); // (warm)
     let (u0, v0) = fling(&mut s, height, width);
     let stop = AtomicBool::new(false);
+    // (the grabs run in the helper process, as in the app: ADR 0018)
+    lucidra_player::mpv::grab::child::set_executable(
+        std::path::PathBuf::from(env!("CARGO_BIN_EXE_lucidra")),
+        vec!["--grab-helper".into()],
+    );
     let scratch = std::env::temp_dir().join(format!("lucidra-vt-perf-{}", std::process::id()));
     let grabs = std::sync::atomic::AtomicUsize::new(0);
     let (u1, v1) = std::thread::scope(|sc| {
         for _ in 0..3 {
             sc.spawn(|| {
                 while !stop.load(Ordering::Relaxed) {
-                    let got =
-                        lucidra_player::mpv::grab::frames(&film, &scratch, &|| false, &mut |_| {
-                            true
-                        });
+                    let got = lucidra_player::mpv::grab::child::frames(
+                        &film,
+                        &scratch,
+                        &|| false,
+                        &mut |_| true,
+                    );
                     assert!(got.is_ok(), "{got:?}");
                     grabs.fetch_add(1, Ordering::Relaxed);
                 }

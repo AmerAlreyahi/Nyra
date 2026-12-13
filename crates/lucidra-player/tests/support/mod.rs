@@ -1,7 +1,50 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tiny generated fixtures (never committed media, AGENTS.md): sine tones as WAV.
+//! Tiny generated fixtures (never committed media, AGENTS.md): sine tones as WAV, films as Y4M, and
+//! the shared test guards for the real-libmpv tests.
 #![allow(dead_code)]
 use std::path::{Path, PathBuf};
+
+pub fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `true` where grabs can run; else the visible skip (or the failure, in CI).
+pub fn mpv_here() -> bool {
+    match lucidra_player::mpv::library() {
+        Ok(_) => true,
+        Err(e) => {
+            if std::env::var_os("LUCIDRA_REQUIRE_MPV").is_some_and(|v| v == "1") {
+                panic!("LUCIDRA_REQUIRE_MPV=1 but libmpv did not load: {e}");
+            }
+            eprintln!("SKIP grab test (no libmpv here): {e}");
+            false
+        }
+    }
+}
+
+pub fn need_ffmpeg() -> bool {
+    let ok = ffmpeg();
+    if !ok {
+        eprintln!("SKIP grab test (no ffmpeg on PATH)");
+    }
+    ok
+}
+
+pub struct Dir(pub PathBuf);
+impl Dir {
+    pub fn new(name: &str) -> Dir {
+        Dir(temp_dir(name))
+    }
+    pub fn scratch(&self) -> PathBuf {
+        self.0.join("scratch")
+    }
+}
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 /// A fresh, empty folder for one test.
 pub fn temp_dir(name: &str) -> PathBuf {

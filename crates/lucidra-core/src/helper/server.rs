@@ -5,8 +5,8 @@
 //! when one request runs past its own deadline.
 use std::io::{BufReader, BufWriter, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc;
-use std::time::Duration;
+use std::sync::{Condvar, Mutex, mpsc};
+use std::time::{Duration, Instant};
 
 use super::guard::{install_process_guards, millis_since_start, spawn_watchdog};
 use super::wire::{cancel_target, read_frame, unstoppable_frame, write_frame};
@@ -29,9 +29,33 @@ static CANCELLED: AtomicU64 = AtomicU64::new(0);
 /// Milliseconds since start (+1) when the running request began; 0 while idle.
 static REQUEST_STARTED: AtomicU64 = AtomicU64::new(0);
 
+/// Woken when a Cancel arrives (see [`wait_cancelled`]).
+static CANCEL_SEEN: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
+
 /// Whether the app asked to cancel request `req_id`.
 pub fn cancelled(req_id: u64) -> bool {
     CANCELLED.load(Ordering::Relaxed) == req_id
+}
+
+/// Waits up to `within` for the app's Cancel of `req_id`; `true` if it came. A job that sends part
+/// frames uses it as the app's verdict ("enough"), which the app gives by cancelling.
+pub fn wait_cancelled(req_id: u64, within: Duration) -> bool {
+    let end = Instant::now() + within;
+    let mut seen = CANCEL_SEEN.0.lock().unwrap_or_else(|e| e.into_inner());
+    loop {
+        if cancelled(req_id) {
+            return true;
+        }
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        seen = CANCEL_SEEN
+            .1
+            .wait_timeout(seen, left)
+            .unwrap_or_else(|e| e.into_inner())
+            .0;
+    }
 }
 
 /// Tells the app the request enters a stage a Cancel cannot stop: from here it kills this process
@@ -60,7 +84,13 @@ pub fn serve(spec: &Spec, mut handle: impl FnMut(&[u8], &mut dyn Write) -> Vec<u
             let mut reader = BufReader::new(stdin.lock());
             while let Ok(Some(frame)) = read_frame(&mut reader, max) {
                 match cancel_target(&frame) {
-                    Some(id) => CANCELLED.store(id, Ordering::Relaxed),
+                    Some(id) => {
+                        CANCELLED.store(id, Ordering::Relaxed);
+                        // (taking the lock first: a waiter between its check and its wait
+                        // cannot miss this)
+                        drop(CANCEL_SEEN.0.lock());
+                        CANCEL_SEEN.1.notify_all();
+                    }
                     None => {
                         if tx.send(frame).is_err() {
                             break;

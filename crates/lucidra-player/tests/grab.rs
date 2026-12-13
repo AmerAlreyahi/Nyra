@@ -11,52 +11,9 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use lucidra_player::mpv::{
-    self,
-    grab::{self, Fail, Limits},
-};
+use lucidra_player::mpv::grab::{self, Fail, Limits};
 
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// `true` where grabs can run; else the visible skip (or the failure, in CI).
-fn mpv_here() -> bool {
-    match mpv::library() {
-        Ok(_) => true,
-        Err(e) => {
-            if std::env::var_os("LUCIDRA_REQUIRE_MPV").is_some_and(|v| v == "1") {
-                panic!("LUCIDRA_REQUIRE_MPV=1 but libmpv did not load: {e}");
-            }
-            eprintln!("SKIP grab test (no libmpv here): {e}");
-            false
-        }
-    }
-}
-
-fn need_ffmpeg() -> bool {
-    let ok = support::ffmpeg();
-    if !ok {
-        eprintln!("SKIP grab test (no ffmpeg on PATH)");
-    }
-    ok
-}
-
-struct Dir(PathBuf);
-impl Dir {
-    fn new(name: &str) -> Dir {
-        Dir(support::temp_dir(name))
-    }
-    fn scratch(&self) -> PathBuf {
-        self.0.join("scratch")
-    }
-}
-impl Drop for Dir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use support::{Dir, mpv_here, need_ffmpeg, serial};
 
 /// The mean luma (0–255) of a JPEG.
 fn luma(jpeg: &[u8]) -> f32 {

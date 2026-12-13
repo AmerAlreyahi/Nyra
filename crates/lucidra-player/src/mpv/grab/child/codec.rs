@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Request and reply layout of the grab helper. Request: `[id u64][OP_GRAB][film path][scratch
+//! path][timeout ms u32]`. Reply: part frames (`wire::part_frame`, one JPEG each), then
+//! `[id][STATUS_OK][result u8]`.
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use lucidra_core::helper::wire::{self, Decoder, Encoder, STATUS_OK};
+
+use super::super::Fail;
+
+pub(super) const OP_GRAB: u8 = 1;
+/// Bumped whenever the frames change.
+const PROTOCOL: u32 = 1;
+/// The largest frame: a JPEG at [`super::super::MAX_FRAME`] plus slack.
+pub(super) const MAX_FRAME: usize = super::super::MAX_FRAME as usize + (1 << 20);
+
+pub(super) fn hello() -> Vec<u8> {
+    wire::hello_frame(
+        PROTOCOL,
+        env!("CARGO_PKG_VERSION"),
+        lucidra_core::helper::BUILD_ID,
+    )
+}
+
+pub(super) fn request(id: u64, film: &Path, scratch: &Path, timeout: Duration) -> Vec<u8> {
+    let mut enc = Encoder::new();
+    enc.u64(id);
+    enc.u8(OP_GRAB);
+    enc.path(film);
+    enc.path(scratch);
+    enc.u32(timeout.as_millis().min(u128::from(u32::MAX)) as u32);
+    enc.buf
+}
+
+pub(super) struct Request {
+    pub(super) id: u64,
+    pub(super) film: PathBuf,
+    pub(super) scratch: PathBuf,
+    pub(super) timeout: Duration,
+}
+
+/// `None` for anything that is not a well-formed grab request.
+pub(super) fn parse(buf: &[u8]) -> Option<Request> {
+    let mut dec = Decoder::new(buf);
+    let id = dec.u64()?;
+    (dec.u8()? == OP_GRAB).then_some(())?;
+    Some(Request {
+        id,
+        film: dec.path()?,
+        scratch: dec.path()?,
+        timeout: Duration::from_millis(u64::from(dec.u32()?)),
+    })
+}
+
+// The grab's outcome on the wire: 0 is a normal end (every picture the app wanted was given, or
+// the film has no more); 6 is "stopped because the app said so" (its verdict or its cancel).
+pub(super) fn reply(id: u64, result: Result<(), Fail>) -> Vec<u8> {
+    let code = match result {
+        Ok(()) => 0,
+        Err(Fail::NoLibrary) => 1,
+        Err(Fail::NotAFile) => 2,
+        Err(Fail::Unplayable) => 3,
+        Err(Fail::Timeout) => 4,
+        Err(Fail::Stuck) => 5,
+        Err(Fail::Cancelled) => 6,
+    };
+    let mut enc = Encoder::new();
+    enc.u64(id);
+    enc.u8(STATUS_OK);
+    enc.u8(code);
+    enc.buf
+}
+
+/// The outcome in a final frame of request `id`; `None` if the frame is not a reply to it.
+pub(super) fn outcome(id: u64, frame: &[u8]) -> Option<Result<(), Fail>> {
+    let mut dec = Decoder::new(frame);
+    (dec.u64()? == id && dec.u8()? == STATUS_OK).then_some(())?;
+    Some(match dec.u8()? {
+        0 => Ok(()),
+        1 => Err(Fail::NoLibrary),
+        2 => Err(Fail::NotAFile),
+        3 => Err(Fail::Unplayable),
+        4 => Err(Fail::Timeout),
+        5 => Err(Fail::Stuck),
+        6 => Err(Fail::Cancelled),
+        _ => return None,
+    })
+}
