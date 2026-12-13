@@ -436,7 +436,10 @@ mod tests {
             "as it was"
         );
         c.exit.prune(ms(5000));
-        assert!(!c.exit.visible(ms(5000)) && !c.exit.moving(ms(5000)), "gone");
+        assert!(
+            !c.exit.visible(ms(5000)) && !c.exit.moving(ms(5000)),
+            "gone"
+        );
         motion::set_reduced(true);
         let mut c = Current::default();
         c.follow_float(Some(gone(Size::Pill)), t0);

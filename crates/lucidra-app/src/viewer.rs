@@ -1888,7 +1888,10 @@ mod tests {
         assert_eq!(v.turn().quarters, 1, "the turn is given at once");
         assert!(v.spinning(Instant::now()) && v.gliding(), "it glides");
         let mid = v.spin_at(Instant::now() + Duration::from_millis(80));
-        assert!(mid < 0.0 && mid > -1.0, "a clockwise turn is short of it: {mid}");
+        assert!(
+            mid < 0.0 && mid > -1.0,
+            "a clockwise turn is short of it: {mid}"
+        );
         let drawn = v.spin_at(Instant::now());
         let _ = send(&mut v, Msg::Rotate(false), false);
         let back = v.spin_at(Instant::now());
@@ -1897,7 +1900,10 @@ mod tests {
             "turning back starts from where it is drawn: {drawn} {back}"
         );
         let later = Instant::now() + Duration::from_secs(3);
-        assert!(!v.spinning(later) && v.spin_at(later).abs() < 0.01, "at rest");
+        assert!(
+            !v.spinning(later) && v.spin_at(later).abs() < 0.01,
+            "at rest"
+        );
         // a step shows the next photo with no turn
         let _ = send(&mut v, Msg::Rotate(true), false);
         let _ = send(&mut v, Msg::Go(Go::Next), false);

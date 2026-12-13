@@ -119,7 +119,11 @@ fn ac_ml_8_mid_motion_stage_fold_and_pill_exit() {
     check("exit-mid", |s| {
         let t0 = Instant::now();
         // the pill was up; × stopped it
-        let g = lucidra_app::view::current::gone(s, lucidra_app::current::Item::Song, lucidra_app::i18n::s());
+        let g = lucidra_app::view::current::gone(
+            s,
+            lucidra_app::current::Item::Song,
+            lucidra_app::i18n::s(),
+        );
         s.current.exit = lucidra_kit::anim::Appear::new(
             lucidra_kit::motion::TOAST_PACE,
             lucidra_kit::motion::TOAST_ENTER,

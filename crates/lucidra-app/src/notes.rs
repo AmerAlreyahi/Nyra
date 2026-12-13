@@ -244,7 +244,10 @@ mod tests {
             },
             gone,
         );
-        assert!(!n.moving(gone) && n.video_menu.alpha(gone) == 1.0, "instant");
+        assert!(
+            !n.moving(gone) && n.video_menu.alpha(gone) == 1.0,
+            "instant"
+        );
         motion::set_reduced(false);
     }
 }
