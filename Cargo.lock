@@ -2278,6 +2278,7 @@ dependencies = [
 name = "lucidra-player"
 version = "0.0.0"
 dependencies = [
+ "image",
  "libc",
  "libloading",
  "lofty",

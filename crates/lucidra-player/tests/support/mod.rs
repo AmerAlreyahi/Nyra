@@ -40,6 +40,39 @@ pub fn wav_tone(path: &Path, secs: f32, hz: f32) {
 /// Writes a `secs`-long `w × h` YUV4MPEG2 clip at `fps` (4:2:0, a moving gradient): a video any
 /// FFmpeg demuxes, written without an encoder (the video tests' input).
 pub fn y4m_clip(path: &Path, w: u32, h: u32, fps: u32, secs: f32) {
+    y4m_planes(
+        path,
+        w,
+        h,
+        fps,
+        secs,
+        |f, x, y| (x + y + f * 4) as u8,
+        |f| (f * 8) as u8,
+    );
+}
+
+/// A `y4m_clip` whose luma is `luma(frame, x, y)` and whose chroma is grey: a film whose picture
+/// says which frame it is (the frame-grab tests).
+pub fn y4m_luma(
+    path: &Path,
+    w: u32,
+    h: u32,
+    fps: u32,
+    secs: f32,
+    luma: impl Fn(u32, u32, u32) -> u8,
+) {
+    y4m_planes(path, w, h, fps, secs, luma, |_| 128);
+}
+
+fn y4m_planes(
+    path: &Path,
+    w: u32,
+    h: u32,
+    fps: u32,
+    secs: f32,
+    luma: impl Fn(u32, u32, u32) -> u8,
+    blue: impl Fn(u32) -> u8,
+) {
     let frames = (secs * fps as f32).round() as u32;
     let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
     let mut b = format!("YUV4MPEG2 W{w} H{h} F{fps}:1 Ip A1:1 C420jpeg\n").into_bytes();
@@ -47,13 +80,10 @@ pub fn y4m_clip(path: &Path, w: u32, h: u32, fps: u32, secs: f32) {
         b.extend_from_slice(b"FRAME\n");
         for y in 0..h {
             for x in 0..w {
-                b.push(((x + y + f * 4) % 256) as u8);
+                b.push(luma(f, x, y));
             }
         }
-        b.extend(std::iter::repeat_n(
-            ((f * 8) % 256) as u8,
-            (cw * ch) as usize,
-        ));
+        b.extend(std::iter::repeat_n(blue(f), (cw * ch) as usize));
         b.extend(std::iter::repeat_n(128u8, (cw * ch) as usize));
     }
     std::fs::write(path, b).unwrap();

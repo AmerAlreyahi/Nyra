@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! One headless mpv handle for frame grabs: no window (`vo=null`), no audio, no subtitles, no
+//! scripts or config, and no event thread (the grabbing thread owns `mpv_wait_event` while it
+//! grabs; nothing runs between grabs). Made by [`Session::new`], freed on a reaper thread by
+//! [`Session::discard`] (`mpv_terminate_destroy` can wait on a stuck demuxer: never on a pool
+//! thread).
+use std::ffi::{CStr, CString, c_int};
+
+use super::super::{Client, Error, cstring, ffi, library};
+use crate::video::hwdec_value;
+
+/// What a grab needs of mpv's events (everything else is `Other`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ev {
+    /// Nothing within the wait.
+    None,
+    Shutdown,
+    /// An async command finished (`error` < 0: it failed).
+    Reply {
+        id: u64,
+        error: c_int,
+    },
+    FileLoaded,
+    /// The file ended (`error`: it did not play).
+    EndFile {
+        error: bool,
+    },
+    /// A seek (or the first frame after a load) is shown.
+    Restart,
+    Other,
+}
+
+pub(super) struct Session {
+    client: Client,
+    replies: u64,
+    /// A film was asked for and its `END_FILE` has not come yet: it must be stopped before the
+    /// handle is reused.
+    busy: std::cell::Cell<bool>,
+}
+
+impl Session {
+    pub(super) fn new(hwdec: bool) -> Result<Session, Error> {
+        let lib = library()?;
+        // SAFETY: mpv_create has no preconditions; NULL means it failed.
+        let handle = unsafe { (lib.create)() };
+        if handle.is_null() {
+            return Err(Error::Init("mpv_create returned nothing".into()));
+        }
+        let client = Client { lib, handle };
+        let opts: &[(&CStr, CString)] = &[
+            // frames only: no window, no sound, no subtitles, no cover art "video"
+            (c"vo", c"null".into()),
+            (c"ao", c"null".into()),
+            (c"aid", c"no".into()),
+            (c"sid", c"no".into()),
+            (c"audio-display", c"no".into()),
+            (c"sub-auto", c"no".into()),
+            (c"audio-file-auto", c"no".into()),
+            (c"cover-art-auto", c"no".into()),
+            (c"hwdec", cstring(hwdec_value(hwdec))),
+            // a playlist or EDL file named like a film is not followed: it could point at a URL
+            // and turn a local file into a network request (AGENTS.md rule 4)
+            (c"access-references", c"no".into()),
+            (c"ytdl", c"no".into()),
+            (c"config", c"no".into()),
+            (c"load-scripts", c"no".into()),
+            (c"load-stats-overlay", c"no".into()),
+            (c"load-osd-console", c"no".into()),
+            (c"load-auto-profiles", c"no".into()),
+            (c"input-default-bindings", c"no".into()),
+            (c"terminal", c"no".into()),
+            (c"msg-level", c"all=no".into()),
+            // one still frame: paused on load, exact seeks, JPEG screenshots; the handle stays
+            // alive between films, and holds little (a small demuxer cache, one decode thread: a 4K
+            // HEVC grab peaks at ~230 MB with one, ~330 MB with two, docs/perf.md)
+            (c"idle", c"yes".into()),
+            (c"pause", c"yes".into()),
+            (c"hr-seek", c"yes".into()),
+            (c"keep-open", c"yes".into()),
+            (c"screenshot-format", c"jpeg".into()),
+            (c"screenshot-jpeg-quality", c"85".into()),
+            (c"cache", c"no".into()),
+            (c"demuxer-max-bytes", c"8MiB".into()),
+            (c"demuxer-max-back-bytes", c"0".into()),
+            (c"vd-lavc-threads", c"1".into()),
+        ];
+        for (name, value) in opts {
+            // SAFETY: valid C strings; before initialisation, as the API requires.
+            unsafe { (lib.set_option_string)(handle, name.as_ptr(), value.as_ptr()) };
+        }
+        // SAFETY: called once on a created handle.
+        let r = unsafe { (lib.initialize)(handle) };
+        if r < 0 {
+            let why = client.error_text(r);
+            // SAFETY: the handle is ours and no other thread uses it.
+            unsafe { (lib.terminate_destroy)(handle) };
+            return Err(Error::Init(why));
+        }
+        Ok(Session {
+            client,
+            replies: 0,
+            busy: std::cell::Cell::new(false),
+        })
+    }
+
+    /// Queues `args` and returns the id its [`Ev::Reply`] will carry.
+    pub(super) fn ask(&mut self, args: &[&CStr]) -> u64 {
+        self.replies += 1;
+        self.client.command_with(self.replies, args);
+        self.replies
+    }
+
+    /// Asks mpv to play `file` (paused); `busy` until its `END_FILE`.
+    pub(super) fn load(&mut self, file: &CStr) -> u64 {
+        self.busy.set(true);
+        self.ask(&[c"loadfile", file, c"replace"])
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        self.busy.get()
+    }
+
+    /// The next event, waiting at most `secs`.
+    pub(super) fn wait(&self, secs: f64) -> Ev {
+        // SAFETY: the handle is live; the event is read before the next wait.
+        let ev = unsafe { &*(self.client.lib.wait_event)(self.client.handle, secs) };
+        match ev.event_id {
+            0 => Ev::None,
+            ffi::EVENT_SHUTDOWN => Ev::Shutdown,
+            ffi::EVENT_COMMAND_REPLY => Ev::Reply {
+                id: ev.reply_userdata,
+                error: ev.error,
+            },
+            ffi::EVENT_FILE_LOADED => Ev::FileLoaded,
+            ffi::EVENT_END_FILE => {
+                self.busy.set(false);
+                Ev::EndFile {
+                    // SAFETY: END_FILE carries an mpv_event_end_file (NULL checked).
+                    error: ev.data.is_null()
+                        || unsafe { (*(ev.data as *const ffi::mpv_event_end_file)).reason }
+                            == ffi::END_ERROR,
+                }
+            }
+            ffi::EVENT_PLAYBACK_RESTART => Ev::Restart,
+            _ => Ev::Other,
+        }
+    }
+
+    pub(super) fn duration(&self) -> Option<f64> {
+        self.client.get_double(c"duration").filter(|d| *d > 0.0)
+    }
+
+    /// Frees the handle on a reaper thread (it may wait on a stuck demuxer); counted in
+    /// [`super::REAPING`] until it is done.
+    pub(super) fn discard(self) {
+        super::REAPING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // ponytail: if the OS refuses the thread the handle leaks (and stays counted, which
+        // makes grabs refuse sooner); nothing better to do at that point.
+        let _ = std::thread::Builder::new()
+            .name("lucidra-mpv-reaper".into())
+            .spawn(move || {
+                let session = self; // (the whole struct moves, not just its pointer)
+                // SAFETY: the handle is ours; no thread waits on it.
+                unsafe { (session.client.lib.terminate_destroy)(session.client.handle) };
+                // the last one out gives the heap mpv and FFmpeg left behind back to the system
+                if super::REAPING.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) == 1 {
+                    crate::trim_heap();
+                }
+            });
+    }
+}

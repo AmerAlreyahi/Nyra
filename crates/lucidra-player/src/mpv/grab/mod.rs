@@ -1,0 +1,312 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Frame grabs for the library's video thumbnails (docs/specs/video-thumbnails.md, AC-VT-3 and
+//! AC-VT-4): [`frames`] opens a film in a headless, reused mpv handle ([`session`], [`idle`]),
+//! seeks to 10 % (then 25 %, 50 %), saves each frame as a JPEG in a scratch folder and hands its
+//! bytes to the caller, until the caller says the frame is good.
+//!
+//! Called on the thumbnail pool's threads (blocking; at most the pool's three at once). Bounded
+//! everywhere: a 5 s [`TIMEOUT`] per film, a [`MAX_FRAME`] cap on a frame's bytes, at most
+//! [`MAX_REAPING`] handles being freed at once, and a film that does not play is [`Fail`], never
+//! a hang. libmpv missing: [`Fail::NoLibrary`] at once, for the rest of the run.
+mod idle;
+mod session;
+
+use std::ffi::CString;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use self::session::{Ev, Session};
+use super::{library, path_c};
+
+/// A grab's whole budget, from the film's load to its last frame.
+pub const TIMEOUT: Duration = Duration::from_secs(5);
+/// A frame's JPEG larger than this is refused (a 8K frame at quality 85 is about 3 MB).
+pub const MAX_FRAME: u64 = 16 << 20;
+/// Handles being freed on their reaper threads (one may be stuck on a dead drive): at this many
+/// a grab refuses to start another handle ([`Fail::Stuck`]).
+// ponytail: a global count, never reset by time; a hung drive costs the thumbnails of the
+// session's films that are not made yet. Retry after a pause once that is seen in the field.
+pub const MAX_REAPING: usize = 4;
+/// How often a wait looks at the cancel flag (events wake it at once).
+const SLICE: Duration = Duration::from_millis(100);
+/// Where in the film the frames are taken, as shares of its length: 10 %, then 25 %, then 50 %.
+const SHARES: [f64; 3] = [0.10, 0.25, 0.50];
+
+static REAPING: AtomicUsize = AtomicUsize::new(0);
+/// libmpv would not load or start: no grab tries again this run (no retries, no noise).
+static UNAVAILABLE: AtomicBool = AtomicBool::new(false);
+/// Settings › Player › Hardware decoding, for handles made from now on.
+static HWDEC: AtomicBool = AtomicBool::new(true);
+
+/// Why no frame was handed over. Everything but `Cancelled` is final for that film this session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fail {
+    /// No libmpv on this machine (or it would not start): the placeholder stays.
+    NoLibrary,
+    /// Not a regular, non-empty file (a 0-byte file, a folder, a pipe, gone).
+    NotAFile,
+    /// mpv could not play it, or it has no picture (truncated, audio only, a codec mpv lacks).
+    Unplayable,
+    /// It did not finish within [`TIMEOUT`].
+    Timeout,
+    /// The caller cancelled (the tile scrolled away): not final, asked again on return.
+    Cancelled,
+    /// Too many handles are stuck closing ([`MAX_REAPING`]).
+    Stuck,
+}
+
+/// Follows Settings › Player › Hardware decoding for the handles made from now on (a handle
+/// that exists keeps its setting until it is freed, 30 s after the last grab).
+pub fn set_hwdec(on: bool) {
+    HWDEC.store(on, Ordering::Relaxed);
+}
+
+/// The two clocks of a grab, apart from the constants (the tests shorten them).
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// The grab's whole budget.
+    pub timeout: Duration,
+    /// How long a handle waits for the next grab before it is freed.
+    pub idle_for: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits {
+            timeout: TIMEOUT,
+            idle_for: idle::IDLE_FOR,
+        }
+    }
+}
+
+/// Idle handles kept for the next grab (the tests and the perf numbers read it).
+pub fn idle_handles() -> usize {
+    idle::count()
+}
+
+/// Takes frames of the film at `path` and gives each one's JPEG bytes to `accept`, at 10 %, 25 %
+/// and 50 % of its length in turn, until `accept` returns `true` (or the three are used).
+/// `scratch` is a folder for the JPEG files mpv writes (made if missing; each is removed at
+/// once). `cancelled` is looked at between steps and while waiting. Blocking: pool threads only.
+pub fn frames(
+    path: &Path,
+    scratch: &Path,
+    cancelled: &dyn Fn() -> bool,
+    accept: &mut dyn FnMut(&[u8]) -> bool,
+) -> Result<(), Fail> {
+    frames_within(path, scratch, Limits::default(), cancelled, accept)
+}
+
+/// [`frames`] with its clocks given.
+pub fn frames_within(
+    path: &Path,
+    scratch: &Path,
+    limits: Limits,
+    cancelled: &dyn Fn() -> bool,
+    accept: &mut dyn FnMut(&[u8]) -> bool,
+) -> Result<(), Fail> {
+    if UNAVAILABLE.load(Ordering::Relaxed) {
+        return Err(Fail::NoLibrary);
+    }
+    // (mpv would block on a pipe, or play a folder as a playlist: only a regular file goes in)
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_file() && m.len() > 0 => {}
+        _ => return Err(Fail::NotAFile),
+    }
+    if cancelled() {
+        return Err(Fail::Cancelled);
+    }
+    let mut session = match idle::take() {
+        Some(s) => s,
+        None => {
+            if REAPING.load(Ordering::Relaxed) >= MAX_REAPING {
+                return Err(Fail::Stuck);
+            }
+            if library().is_err() {
+                UNAVAILABLE.store(true, Ordering::Relaxed);
+                return Err(Fail::NoLibrary);
+            }
+            match Session::new(HWDEC.load(Ordering::Relaxed)) {
+                Ok(s) => s,
+                Err(_) => {
+                    UNAVAILABLE.store(true, Ordering::Relaxed);
+                    return Err(Fail::NoLibrary);
+                }
+            }
+        }
+    };
+    let deadline = Instant::now() + limits.timeout;
+    let result = run(&mut session, path, scratch, deadline, cancelled, accept);
+    // a handle that finished cleanly (or whose film merely did not play) is stopped and kept; one
+    // that timed out, or would not stop within a moment, is freed on a reaper thread
+    match result {
+        Err(Fail::Timeout) => session.discard(),
+        _ if stop(&mut session) => idle::give_for(session, limits.idle_for),
+        _ => session.discard(),
+    }
+    result
+}
+
+/// What one grab does on `session` (loaded fresh, stopped by the caller).
+fn run(
+    s: &mut Session,
+    path: &Path,
+    scratch: &Path,
+    deadline: Instant,
+    cancelled: &dyn Fn() -> bool,
+    accept: &mut dyn FnMut(&[u8]) -> bool,
+) -> Result<(), Fail> {
+    // (events left from an earlier film)
+    while s.wait(0.0) != Ev::None {}
+    let file = path_c(path);
+    let load = s.load(&file);
+    pump(s, deadline, cancelled, |ev| match ev {
+        Ev::FileLoaded => Flow::Done,
+        Ev::EndFile { .. } | Ev::Shutdown => Flow::Fail(Fail::Unplayable),
+        Ev::Reply { id, error } if id == load && error < 0 => Flow::Fail(Fail::Unplayable),
+        _ => Flow::Go,
+    })?;
+    // the first frame is up (paused): seeks before it would race it
+    pump(s, deadline, cancelled, |ev| match ev {
+        Ev::Restart => Flow::Done,
+        Ev::EndFile { .. } | Ev::Shutdown => Flow::Fail(Fail::Unplayable),
+        _ => Flow::Go,
+    })?;
+    std::fs::create_dir_all(scratch).map_err(|_| Fail::Unplayable)?;
+    // no length known (a stream that does not say): the first frame is all there is
+    let Some(times) = s.duration().map(positions) else {
+        screenshot(s, scratch, deadline, cancelled).map(|bytes| {
+            accept(&bytes);
+        })?;
+        return Ok(());
+    };
+    for t in times {
+        seek(s, t, deadline, cancelled)?;
+        let bytes = screenshot(s, scratch, deadline, cancelled)?;
+        if accept(&bytes) {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// The seconds to try: 10 % of the length (1 s for a film under 10 s, but never past its middle),
+/// then 25 % and 50 %.
+fn positions(duration: f64) -> Vec<f64> {
+    let first = match duration < 10.0 {
+        true => 1.0f64.min(duration * 0.5),
+        false => duration * SHARES[0],
+    };
+    [first, duration * SHARES[1], duration * SHARES[2]]
+        .into_iter()
+        .map(|t| (t * 1000.0).round() / 1000.0)
+        .collect()
+}
+
+fn seek(
+    s: &mut Session,
+    secs: f64,
+    deadline: Instant,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(), Fail> {
+    let at = CString::new(format!("{secs:.3}")).unwrap_or_default();
+    let id = s.ask(&[c"seek", &at, c"absolute+exact"]);
+    let mut replied = false;
+    pump(s, deadline, cancelled, |ev| match ev {
+        Ev::Reply { id: r, error } if r == id => match error < 0 {
+            true => Flow::Fail(Fail::Unplayable),
+            false => {
+                replied = true;
+                Flow::Go
+            }
+        },
+        Ev::Restart if replied => Flow::Done,
+        Ev::EndFile { .. } | Ev::Shutdown => Flow::Fail(Fail::Unplayable),
+        _ => Flow::Go,
+    })
+}
+
+/// Saves the shown frame as a JPEG in `scratch`, reads it (capped), removes it.
+fn screenshot(
+    s: &mut Session,
+    scratch: &Path,
+    deadline: Instant,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, Fail> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let file: PathBuf = scratch.join(format!(
+        "frame-{}-{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let name = path_c(&file);
+    let id = s.ask(&[c"screenshot-to-file", &name, c"video"]);
+    let done = pump(s, deadline, cancelled, |ev| match ev {
+        // (no picture to save: an audio-only file)
+        Ev::Reply { id: r, error } if r == id => match error < 0 {
+            true => Flow::Fail(Fail::Unplayable),
+            false => Flow::Done,
+        },
+        Ev::EndFile { .. } | Ev::Shutdown => Flow::Fail(Fail::Unplayable),
+        _ => Flow::Go,
+    });
+    let read = done.and_then(|()| {
+        let mut bytes = Vec::new();
+        std::fs::File::open(&file)
+            .and_then(|f| f.take(MAX_FRAME + 1).read_to_end(&mut bytes))
+            .map_err(|_| Fail::Unplayable)?;
+        (bytes.len() as u64 <= MAX_FRAME)
+            .then_some(bytes)
+            .ok_or(Fail::Unplayable)
+    });
+    let _ = std::fs::remove_file(&file);
+    read
+}
+
+/// Stops the film (releases its file) and waits a moment for mpv to say so; `false` if it did
+/// not (the handle is then freed, not reused).
+fn stop(s: &mut Session) -> bool {
+    if !s.busy() {
+        return true;
+    }
+    s.ask(&[c"stop"]);
+    let end = Instant::now() + Duration::from_millis(500);
+    while s.busy() {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() || s.wait(left.as_secs_f64()) == Ev::Shutdown {
+            return false;
+        }
+    }
+    true
+}
+
+enum Flow {
+    Go,
+    Done,
+    Fail(Fail),
+}
+
+/// Reads events until `on` says done or failed, the deadline passes or `cancelled`.
+fn pump(
+    s: &Session,
+    deadline: Instant,
+    cancelled: &dyn Fn() -> bool,
+    mut on: impl FnMut(Ev) -> Flow,
+) -> Result<(), Fail> {
+    loop {
+        if cancelled() {
+            return Err(Fail::Cancelled);
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(Fail::Timeout);
+        }
+        match on(s.wait(left.min(SLICE).as_secs_f64())) {
+            Flow::Go => {}
+            Flow::Done => return Ok(()),
+            Flow::Fail(f) => return Err(f),
+        }
+    }
+}

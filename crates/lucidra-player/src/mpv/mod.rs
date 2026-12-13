@@ -8,6 +8,7 @@
 //! and then frees the handle (`mpv_terminate_destroy` must not race `mpv_wait_event`, and it waits
 //! for the audio output to close, which the UI thread must not).
 mod ffi;
+pub mod grab;
 pub mod video;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
