@@ -153,4 +153,74 @@ mod tests {
         assert_eq!(p.magnify(f64::NAN), 0);
         assert_eq!(p.magnify(-0.3), -1);
     }
+
+    #[derive(Debug, PartialEq)]
+    enum Out {
+        Zoom(i32),
+        /// The scroll area's offset as it reported it.
+        Scrolled(i32),
+    }
+
+    /// Runs `events` over a tall scroll area inside `zoomable`, the pointer at its middle.
+    fn run(events: &[Event]) -> Vec<Out> {
+        use iced::Fill;
+        use iced::widget::{Space, column, scrollable};
+        use iced_runtime::user_interface::{Cache, UserInterface};
+        let size = Size::new(300.0, 200.0);
+        let tall = scrollable(column![Space::new().width(Fill).height(3000)])
+            .width(Fill)
+            .height(Fill)
+            .on_scroll(|v| Out::Scrolled(v.absolute_offset().y as i32));
+        let view = zoomable(tall, |z| Out::Zoom(z.steps));
+        let mut renderer = crate::testing::shot::renderer();
+        let mut ui = UserInterface::build(view, size, Cache::default(), &mut renderer);
+        let at = mouse::Cursor::Available(Point::new(100.0, 100.0));
+        let mut messages = Vec::new();
+        let redraw = Event::Window(iced::window::Event::RedrawRequested(std::time::Instant::now()));
+        let all: Vec<Event> = events.iter().cloned().chain([redraw]).collect();
+        ui.update(&all, at, &mut renderer, &mut iced::advanced::clipboard::Null, &mut messages);
+        messages
+    }
+
+    fn ctrl() -> Event {
+        Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::CTRL))
+    }
+
+    fn wheel(delta: mouse::ScrollDelta) -> Event {
+        Event::Mouse(mouse::Event::WheelScrolled { delta })
+    }
+
+    /// AC-TZ-1: a plain wheel scrolls the area and zooms nothing.
+    #[test]
+    fn ac_tz_1_a_plain_wheel_still_scrolls() {
+        let out = run(&[wheel(mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 })]);
+        assert!(
+            out.iter().any(|o| matches!(o, Out::Scrolled(y) if *y > 0)),
+            "{out:?}"
+        );
+        assert!(!out.iter().any(|o| matches!(o, Out::Zoom(_))), "{out:?}");
+    }
+
+    /// AC-TZ-8 (Windows: a touchpad pinch arrives as Ctrl + wheel lines): the step is reported
+    /// and the area under it does not scroll.
+    #[test]
+    fn ac_tz_8_ctrl_wheel_lines_zoom_and_do_not_scroll() {
+        let out = run(&[ctrl(), wheel(mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 })]);
+        assert_eq!(out, [Out::Zoom(1), Out::Scrolled(0)]);
+        let out = run(&[ctrl(), wheel(mouse::ScrollDelta::Lines { x: 0.0, y: -2.0 })]);
+        assert_eq!(out, [Out::Zoom(-2), Out::Scrolled(0)]);
+    }
+
+    /// AC-TZ-8 (macOS and Linux touchpads: Ctrl + two-finger scroll in pixels): small deltas
+    /// gather, a step is reported once 60 px have passed, and none of it scrolls.
+    #[test]
+    fn ac_tz_8_ctrl_pixel_scroll_gathers_into_steps() {
+        let px = |y| wheel(mouse::ScrollDelta::Pixels { x: 0.0, y });
+        // (the area reports its offset once, at rest: it never moved)
+        assert_eq!(run(&[ctrl(), px(30.0)]), [Out::Scrolled(0)]);
+        assert_eq!(
+            run(&[ctrl(), px(30.0), px(40.0)]),
+            [Out::Zoom(1), Out::Scrolled(0)]
+        );
+    }
 }

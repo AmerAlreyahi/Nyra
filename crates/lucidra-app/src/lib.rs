@@ -22,6 +22,7 @@ pub mod video;
 pub mod view;
 pub mod viewer;
 pub mod warm;
+pub mod zoom;
 
 pub use app::{Message, Options, State};
 
