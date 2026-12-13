@@ -687,13 +687,5 @@ pub fn glyph<'a>(glyph: char, px: f32) -> Text<'a> {
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn every_icon_is_in_the_subset_font() {
-        let script = include_str!("../assets/lucide/subset.sh");
-        for icon in super::Icon::ALL {
-            let code = format!("U+{:04X}", icon.glyph() as u32);
-            assert!(script.contains(&code), "add {code} ({icon:?}) to subset.sh");
-        }
-    }
-}
+#[path = "icon_tests.rs"]
+mod tests;
