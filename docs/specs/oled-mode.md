@@ -42,6 +42,19 @@ edge on the window, sidebar, cards, dialogs and menus (because black-on-black is
 - **AC-OLED-8 Perf.** Switching mode is instant (no pipeline rebuild, uniforms only), cold start
   and idle RAM unchanged.
 
+## Contrast (measured, AC-OLED-5 / -7; `themes::tests::ac_oled_5_contrast_of_text_and_accent`)
+
+WCAG contrast of each ink on the surface it sits on in OLED (text and accent are #FFFFFF; secondary
+text white 72 %, muted white 56 %; a control's grey is #141414, a selected / raised fill #1A1A1A):
+
+| Ink | on #000000 | on #141414 (control) | on #1A1A1A (selected) | Needs |
+|---|---|---|---|---|
+| text | 21.0 | 18.4 | 17.4 | 4.5 |
+| text_sub (white 72 %) | 10.5 | 9.8 | 9.5 | 4.5 |
+| text_muted (white 56 %) | 6.5 | 6.4 | 6.2 | 4.5 |
+| accent (white) | 21.0 | 18.4 | 17.4 | 4.5 |
+| black text on the white accent fill | 21.0 | | | 4.5 |
+
 ## Out of scope
 
 A separate OLED glass style; per-page accent colours; changing the six coloured dark themes.
@@ -49,4 +62,30 @@ A separate OLED glass style; per-page accent colours; changing the six coloured 
 ## Design differences (to list as built)
 
 The approved canvas Settings boards show Light · Dark · System and 12 themes; this spec changes
-them on the owner's word (2026-12-12). List every other difference here.
+them on the owner's word (2026-12-12). Every other difference, as built (2026-12-13):
+
+1. **Four mode cards in one row** (Light · Dark · OLED · Auto), not three; the cards are a quarter
+   of the width, so a card's quiet line ("Pure black, no borders", "Follows your system") wraps to
+   two lines. The OLED preview is flat black with white bars and no edge (as the spec says); on the
+   black dialog it is therefore only its bars that show.
+2. **A menu, dialog, tooltip or card over a black page has no visible edge** (owner's accepted
+   trade-off, 2026-12-13): nothing separates a menu from the page behind it but its own rows,
+   spacing and the 7 % separators. Over a photo (the Viewer) the menu is a black shape on the photo.
+   No border, tone or shadow was added to part them.
+3. **Selection is a fill, not a ring.** The chosen card / row in Settings is a white 10 % fill and
+   its check, with no accent ring (the other themes ring it in the accent, 1.5 px). Keyboard focus
+   keeps its 1 px ring (PLAN §14).
+4. **Controls keep a grey so they can be found**: an input, a slider rail, a segmented bar, a chip's
+   fill and a toggle's off state are #141414 (white 8 % on black); a raised button #1A1A1A, hover
+   #262626. They are controls, not surfaces; no surface (window, sidebar, card, menu, dialog,
+   dropdown, tooltip, tray, the chrome's capsule groups) has a tone. Where a box was raised inside a
+   card (a Settings section) it is not raised in OLED.
+5. **No rim anywhere, glass included**: the chrome surfaces are black at the same opacity as the
+   Smoked flat face, with no hairline, and the glass is drawn rimless. A menu or dropdown is plain
+   black, never glass, in OLED (glass over a black page would lift it to dark grey).
+6. **The scrollbar thumb** is white 22 % (it was the `rim` colour; OLED's `rim` is nothing).
+7. **The Studio's dark stage** (Settings › Studio › Background › Dark, #16181E) is the user's own
+   choice of backdrop and stays; OLED's Studio canvas is black.
+8. **`mode = "system"` is written back as `auto`** after the first save; an older build reading a
+   new file sees an unknown mode and falls back to its default (System), as for any unknown value.
+9. **Midnight in the light slot** (never valid) falls back to Daylight, in the dark slot to Sapphire.
