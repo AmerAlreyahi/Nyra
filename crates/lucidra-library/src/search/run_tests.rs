@@ -404,7 +404,9 @@ fn ac_sr_7_the_index_follows_inserts_moves_rescans_and_deletions() {
         row(f.root, &a(1, "new/shiny.jpg")),
         Row::Seen {
             root: f.root,
-            rel: "keep/other.jpg".into(),
+            rel: "keep/other.jpg"
+                .replace('/', std::path::MAIN_SEPARATOR_STR)
+                .into(),
         },
     ])
     .unwrap();
@@ -414,7 +416,9 @@ fn ac_sr_7_the_index_follows_inserts_moves_rescans_and_deletions() {
     // a rescan that no longer finds it: the asset and its index row go with its last path
     f.w.apply(&[Row::Seen {
         root: f.root,
-        rel: "keep/other.jpg".into(),
+        rel: "keep/other.jpg"
+            .replace('/', std::path::MAIN_SEPARATOR_STR)
+            .into(),
     }])
     .unwrap();
     f.w.sweep(f.root).unwrap();
@@ -482,7 +486,9 @@ fn ac_sr_7_delete_one_copy_index_follows() {
     // beta deleted from disk; alpha unchanged
     f.w.apply(&[Row::Seen {
         root: f.root,
-        rel: "x/alpha.jpg".into(),
+        rel: "x/alpha.jpg"
+            .replace('/', std::path::MAIN_SEPARATOR_STR)
+            .into(),
     }])
     .unwrap();
     f.w.sweep(f.root).unwrap();
