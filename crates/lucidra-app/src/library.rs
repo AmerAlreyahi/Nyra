@@ -21,6 +21,8 @@ use lucidra_library::ident::Id;
 use lucidra_library::{Catalog, Cmd, Event, Kind, Progress, Refusal, RootState, thumbs};
 use lucidra_media::image::{Pool, Rgba, Ticket};
 
+pub mod songs;
+
 use crate::grid::{Grid, Metrics, Section};
 use crate::zoom::shape::{Grouping, Shape};
 
@@ -39,6 +41,7 @@ pub const TIMELINE: Metrics = Metrics {
     header: 44.0,
     label: 0.0,
     cell: 1.0,
+    fill_last: false,
 };
 /// The Folders view's square grid (`LibraryFolders.dc.html`: 154 px cells, 10 px apart, names
 /// under the tiles in a 26 px line; cells of the board's 154 × 136 shape).
@@ -49,6 +52,7 @@ pub const FOLDER: Metrics = Metrics {
     header: 0.0,
     label: 26.0,
     cell: 154.0 / 136.0,
+    fill_last: false,
 };
 /// Songs queued from one clicked in All songs.
 pub const SONGS_QUEUED: usize = 500;
@@ -189,6 +193,9 @@ pub enum Inbox {
     /// A thumbnail: the item's id, the picture (none: a placeholder tile), whether it is the
     /// final one (an EXIF preview comes first), and the bytes it wrote to the disk cache.
     Thumb(Id, Option<Arc<Rgba>>, bool, u64),
+    /// A song row's cover (small square; none: no cover) and the bytes its thumbnail wrote to the
+    /// disk cache.
+    Row(Id, Option<Arc<Rgba>>, u64),
     /// The disk cache's size after a trim or a clear.
     CacheUsed(u64),
     /// The user's standard media folders that exist and hold something (`lucidra_core::folders`).
@@ -387,6 +394,12 @@ pub struct Library {
     /// Files whose thumbnail could not be made (a film mpv cannot play, a damaged photo): not asked
     /// again this session even after the LRU dropped their `Thumb::None`.
     failed: HashSet<Id>,
+    /// The song rows' own requests (AC-SC-1): a row's small cover is a different picture from the
+    /// grid's thumbnail of the same file, asked and kept apart from it.
+    row_pending: HashMap<Id, Ticket>,
+    /// The song rows' covers (`songs::ROW_PX` px squares, by the song's id): derived from the
+    /// 320 px thumbnail, never stored as it, so a grid tile of the same song keeps its own.
+    pub rows: Thumbs,
     pool: Option<Pool>,
     cache: Option<PathBuf>,
     pub cache_used: Option<u64>,
@@ -436,6 +449,8 @@ impl Default for Library {
             fade_now: Instant::now(),
             pending: HashMap::new(),
             failed: HashSet::new(),
+            row_pending: HashMap::new(),
+            rows: Thumbs::new(THUMB_BUDGET),
             pool: None,
             cache: None,
             cache_used: None,
@@ -737,6 +752,10 @@ impl Library {
             }
             Msg::In(Inbox::Thumb(id, rgba, final_, wrote)) => {
                 self.thumb(id, rgba, final_, wrote, settings.cache_bytes());
+                Task::none()
+            }
+            Msg::In(Inbox::Row(id, rgba, wrote)) => {
+                self.row(id, rgba, wrote, settings.cache_bytes());
                 Task::none()
             }
             Msg::Frame(now) => {
@@ -1146,26 +1165,62 @@ impl Library {
         // the first frame's tiles if a freshly started grid should not fade its first screen.
         let first = matches!(entry.0, Thumb::Picture { .. })
             && !matches!(self.thumbs.peek(&id), Some(Thumb::Picture { .. }));
-        if first
-            && (wrote > 0 || !final_)
-            && !lucidra_kit::motion::reduced()
-            && !lucidra_kit::fade::cpu()
-        {
-            let now = Instant::now();
-            self.fade_now = now;
-            self.fresh.insert(
-                id,
-                lucidra_kit::motion::Shown::opening(lucidra_kit::motion::THUMB, now),
-            );
+        if first && (wrote > 0 || !final_) {
+            self.fade_in(id);
         }
         self.thumbs.insert(id, entry.0, entry.1);
         self.written += wrote;
+        self.maybe_trim(cap);
+    }
+
+    /// `id`'s picture fades in from now (not with reduced motion or on the CPU renderer).
+    fn fade_in(&mut self, id: Id) {
+        if lucidra_kit::motion::reduced() || lucidra_kit::fade::cpu() {
+            return;
+        }
+        let now = Instant::now();
+        self.fade_now = now;
+        self.fresh.insert(
+            id,
+            lucidra_kit::motion::Shown::opening(lucidra_kit::motion::THUMB, now),
+        );
+    }
+
+    /// Trims the disk cache to `cap` once enough was written since the last trim.
+    fn maybe_trim(&mut self, cap: u64) {
         if self.written >= TRIM_EVERY {
             self.written = 0;
             if let (Some(dir), Some(to)) = (&self.cache, &self.to_app) {
                 trim_later(dir.clone(), cap, to.clone());
             }
         }
+    }
+
+    /// A song row's cover arrived (or none: the song has no cover). Fades in like a thumbnail made
+    /// just now (`wrote`), appears at once when it came from the disk cache.
+    fn row(&mut self, id: Id, rgba: Option<Arc<Rgba>>, wrote: u64, cap: u64) {
+        self.row_pending.remove(&id);
+        let entry = match rgba {
+            Some(px) => {
+                let bytes = px.pixels.len();
+                let px = Arc::try_unwrap(px).unwrap_or_else(|a| (*a).clone());
+                let (w, h) = (px.width, px.height);
+                let picture = Thumb::Picture {
+                    handle: Handle::from_rgba(w, h, px.pixels),
+                    w,
+                    h,
+                    final_: true,
+                };
+                if wrote > 0 && !matches!(self.rows.peek(&id), Some(Thumb::Picture { .. })) {
+                    self.fade_in(id);
+                }
+                (picture, bytes)
+            }
+            None => (Thumb::None, 64),
+        };
+        self.rows.insert(id, entry.0, entry.1);
+        self.written += wrote;
+        self.maybe_trim(cap);
     }
 
     /// Asks for the thumbnails of what `which` shows (and one screen ahead), cancels what left
@@ -1175,6 +1230,7 @@ impl Library {
         let Some(which) = which else {
             self.cancel_all();
             self.thumbs.pin(HashSet::new());
+            self.rows.pin(HashSet::new());
             return;
         };
         let Some(cat) = self.catalog.clone() else {
@@ -1195,18 +1251,41 @@ impl Library {
             Which::Folder(_) => self.items_of(which)[ahead.clone()].to_vec(),
             _ => self.ordered(which, shape.grouping()).order[ahead.clone()].to_vec(),
         };
+        let urgent =
+            screen.start.saturating_sub(ahead.start)..screen.end.saturating_sub(ahead.start);
+        self.ask(&cat, cache, items, urgent, None);
+    }
+
+    /// Pins `items` (catalog indexes: what is on screen and around it), cancels the requests of
+    /// what left it and asks for the thumbnails not made yet, the `urgent` positions first. With
+    /// `row`, a picture is made that many px square (a song's cover in a list row) on the worker.
+    fn ask(
+        &mut self,
+        cat: &Arc<Catalog>,
+        cache: PathBuf,
+        items: Vec<u32>,
+        urgent: std::ops::Range<usize>,
+        row: Option<u32>,
+    ) {
         let wanted: HashSet<Id> = items.iter().map(|&i| cat.items[i as usize].id).collect();
-        // what is on screen and around it stays in memory whatever the budget (it is asked first,
-        // so it is the oldest: an unpinned LRU evicted the screen for the prefetch)
-        self.thumbs.pin(wanted.clone());
-        // stale requests: cancelled before they start
-        self.pending.retain(|id, t| {
-            let keep = wanted.contains(id);
-            if !keep {
-                t.cancel();
-            }
-            keep
-        });
+        let rows = row.is_some();
+        {
+            let (store, pending) = match rows {
+                true => (&mut self.rows, &mut self.row_pending),
+                false => (&mut self.thumbs, &mut self.pending),
+            };
+            // what is on screen and around it stays in memory whatever the budget (it is asked
+            // first, so it is the oldest: an unpinned LRU evicted the screen for the prefetch)
+            store.pin(wanted.clone());
+            // stale requests: cancelled before they start
+            pending.retain(|id, t| {
+                let keep = wanted.contains(id);
+                if !keep {
+                    t.cancel();
+                }
+                keep
+            });
+        }
         let Some(to) = self.to_app.clone() else {
             return;
         };
@@ -1216,17 +1295,22 @@ impl Library {
             ));
         }
         let pool = self.pool.as_ref().expect("made above");
+        let (store, pending) = match rows {
+            true => (&mut self.rows, &mut self.row_pending),
+            false => (&mut self.thumbs, &mut self.pending),
+        };
         for (k, &item) in items.iter().enumerate() {
             let it = &cat.items[item as usize];
             let has_final = matches!(
-                self.thumbs.get_mut(&it.id),
+                store.get_mut(&it.id),
                 Some(Thumb::None | Thumb::Picture { final_: true, .. })
             );
-            if has_final || self.failed.contains(&it.id) || self.pending.contains_key(&it.id) {
+            if has_final || (!rows && self.failed.contains(&it.id)) || pending.contains_key(&it.id)
+            {
                 continue;
             }
             let Some(path) = cat.path(item) else { continue };
-            let on_screen = screen.contains(&(ahead.start + k));
+            let on_screen = urgent.contains(&k);
             let (id, kind, cache, to, to_panic) =
                 (it.id, it.kind, cache.clone(), to.clone(), to.clone());
             let ticket = pool.submit(
@@ -1244,12 +1328,14 @@ impl Library {
                         kind,
                         ticket,
                         |p| {
-                            let _ = preview_to.unbounded_send(Inbox::Thumb(
-                                id,
-                                Some(Arc::new(p)),
-                                false,
-                                0,
-                            ));
+                            if row.is_none() {
+                                let _ = preview_to.unbounded_send(Inbox::Thumb(
+                                    id,
+                                    Some(Arc::new(p)),
+                                    false,
+                                    0,
+                                ));
+                            }
                         },
                         &*crate::film_frames::source(ticket),
                     );
@@ -1266,13 +1352,27 @@ impl Library {
                         // `pending`); asked again when it comes back
                         thumbs::Made::Cancelled => return,
                     };
-                    let _ = to.unbounded_send(Inbox::Thumb(id, px, true, wrote));
+                    let _ = match row {
+                        // (a list row's cover: shrunk here, off the UI thread, to a small texture
+                        // of its own; the 320 px thumbnail stays the file's one cached picture)
+                        Some(side) => to.unbounded_send(Inbox::Row(
+                            id,
+                            px.and_then(|p| {
+                                lucidra_media::cover::row_from_thumb(&p, side).map(Arc::new)
+                            }),
+                            wrote,
+                        )),
+                        None => to.unbounded_send(Inbox::Thumb(id, px, true, wrote)),
+                    };
                 },
                 move || {
-                    let _ = to_panic.unbounded_send(Inbox::Thumb(id, None, true, 0));
+                    let _ = match row {
+                        Some(_) => to_panic.unbounded_send(Inbox::Row(id, None, 0)),
+                        None => to_panic.unbounded_send(Inbox::Thumb(id, None, true, 0)),
+                    };
                 },
             );
-            self.pending.insert(it.id, ticket);
+            pending.insert(it.id, ticket);
         }
     }
 
@@ -1337,7 +1437,7 @@ impl Library {
     }
 
     fn cancel_all(&mut self) {
-        for (_, t) in self.pending.drain() {
+        for (_, t) in self.pending.drain().chain(self.row_pending.drain()) {
             t.cancel();
         }
     }

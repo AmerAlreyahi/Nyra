@@ -37,6 +37,13 @@ version is an open PR, immich#28641).
   the anchor item stays under the pointer, key and Ctrl-wheel tests, and a pinch test per OS
   event type.
 
+- **AC-TZ-9 Edge to edge at the small levels** (owner, 2026-12-13, "Timeline zoom look": "Perfect all 3 are
+  good"). At Small and Tiny a day whose items fit in less than a full row (its last row) fills the width
+  instead of ending early with empty space at the end side, but only when that keeps its tiles within 1.5x of
+  the level's target height; a day of one or two photos would grow into giants and stays a short row at the
+  target height (the usual justified rule). Large, Medium, Months, Years and the Square layout are unchanged
+  (Square cells stay equal squares).
+
 ## Out of scope
 
 Zoom in the Folders grid (later, same code); a smaller "micro" thumbnail tier (measure first);
@@ -79,6 +86,12 @@ a year's cover) opens the next level down at that heading.
 **Glide** (AC-TZ-4): the grid's reflow (`reflow.rs`) between the two layouts, tiles found in both by their day-order
 position, riding the scroll offset's move; only tiles near the screen are built; headings of a regrouped step
 appear when the glide ends. Reduced motion: instant.
+
+**Last row fill** (AC-TZ-9, `Metrics::fill_last`, set for Small and Tiny by `Shape::metrics`; `Grid::justified`):
+the last row of a day is laid out at the height that makes it span the width exactly,
+`(width - gaps) / sum of aspects`, when that is at most 1.5 x the target (Small 112 px: up to 168 px; Tiny
+56 px: up to 84 px); otherwise at the target height as before. Tests: `grid_fill_tests.rs`. Goldens
+`zoom-small-*` / `zoom-tiny-*` (Daylight, Sapphire, OLED, LTR, RTL) regenerated.
 
 ### Differences from the design
 
