@@ -41,15 +41,22 @@ fn every_language_has_every_string() {
 /// Every string is used by the shell (a dead string is deleted, not kept).
 #[test]
 fn every_string_is_used() {
-    let mut src = String::new();
-    for dir in ["src", "src/view"] {
+    // every file under src/, whatever folder a feature's parts live in (ADR 0019)
+    fn read_all(dir: &std::path::Path, src: &mut String) {
         for e in std::fs::read_dir(dir).unwrap().flatten() {
             let p = e.path();
-            if p.extension().is_some_and(|x| x == "rs") {
+            if p.is_dir() {
+                // (the string tables themselves are not uses)
+                if p.file_name().is_none_or(|n| n != "i18n") {
+                    read_all(&p, src);
+                }
+            } else if p.extension().is_some_and(|x| x == "rs") {
                 src.push_str(&std::fs::read_to_string(&p).unwrap());
             }
         }
     }
+    let mut src = String::new();
+    read_all(std::path::Path::new("src"), &mut src);
     let unused: Vec<_> = (LANGUAGES[0].strings.all().into_iter())
         .map(|(k, _)| k)
         .filter(|k| !src.contains(&format!("s.{k}")) && !src.contains(&format!("s().{k}")))
