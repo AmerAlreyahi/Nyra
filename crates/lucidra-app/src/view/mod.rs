@@ -59,6 +59,19 @@ fn hero<'a>(
     crate::fades::layer(alpha, shift, build).unwrap_or_else(|| Space::new().into())
 }
 
+/// The song stage leaving (`HERO` exit): a copy of it, fading, over the library; it takes no
+/// press. An empty space at rest.
+fn stage_out<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let f = &state.fades.stage_out;
+    match f.visible() {
+        true => lucidra_kit::context_menu::inert(crate::fades::faded(
+            crate::fades::Fades::alpha(f, false),
+            || song::view(state, s),
+        )),
+        false => Space::new().into(),
+    }
+}
+
 /// The whole window.
 pub fn view(state: &State) -> Element<'_, Message> {
     state.apply();
@@ -70,11 +83,19 @@ pub fn view(state: &State) -> Element<'_, Message> {
         (false, true) => hero(state, || viewer::view(state, s)),
         // the song's expanded view takes the whole window like the Viewer (AC-FP-7)
         (false, false) if state.song_expanded() => hero(state, || song::view(state, s)),
-        (false, false) => pane(
-            column![top_bar(state, s), body(state, s)]
-                .width(Fill)
-                .height(Fill),
-        ),
+        // (the library, and over it the song stage folding into the pill as a drawn copy: the
+        // slot is always there, empty at rest, so the library's widgets keep their state)
+        (false, false) => stack![
+            pane(
+                column![top_bar(state, s), body(state, s)]
+                    .width(Fill)
+                    .height(Fill),
+            ),
+            stage_out(state, s)
+        ]
+        .width(Fill)
+        .height(Fill)
+        .into(),
     };
     // a dialog traps the keyboard focus: only its own content is a focus scope then; the window
     // buttons stay over its dim. It fades in with its dim (180 ms, growing 0.98 -> 1) and out
