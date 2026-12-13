@@ -3,6 +3,10 @@
 //! under `LUCIDRA_REQUIRE_MPV=1`).
 use super::session::Session;
 
+/// `frame_path` keeps ONE folder per process (`MADE`, the helper's single scratch), so the tests that
+/// make frame folders take turns: parallel, one's folder replaced the other's record.
+static ONE_FOLDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn session() -> Option<Session> {
     match Session::new() {
         Ok(s) => Some(s),
@@ -28,6 +32,7 @@ fn review_a_grab_handle_always_decodes_in_software() {
 /// (mpv takes the format from it).
 #[test]
 fn review_frame_files_are_unpredictable_in_a_private_folder() {
+    let _one = ONE_FOLDER.lock().unwrap_or_else(|e| e.into_inner());
     let scratch = std::env::temp_dir().join(format!("lucidra-vt-names-{}", std::process::id()));
     let a = super::frame_path(&scratch).unwrap();
     let b = super::frame_path(&scratch).unwrap();
@@ -70,6 +75,7 @@ fn review_only_work_past_its_limit_is_stuck() {
 /// A helper that exits by itself takes its (empty) frame folder with it.
 #[test]
 fn review_an_exiting_helper_removes_its_frame_folder() {
+    let _one = ONE_FOLDER.lock().unwrap_or_else(|e| e.into_inner());
     let scratch = std::env::temp_dir().join(format!("lucidra-vt-exit-{}", std::process::id()));
     let file = super::frame_path(&scratch).unwrap();
     let dir = file.parent().unwrap().to_path_buf();
