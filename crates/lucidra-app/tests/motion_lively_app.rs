@@ -70,6 +70,17 @@ fn open_viewer(s: &mut State, at: usize) {
     s.notes = lucidra_app::notes::Notes::new(Instant::now());
 }
 
+/// A film in the Player (no engine), its chrome up, everything settled.
+fn open_video(s: &mut State) {
+    let v = &mut s.video;
+    v.shown = true;
+    v.loaded = true;
+    v.viewport = s.window_size;
+    v.path = Some(std::path::PathBuf::from("/films/a.mkv"));
+    s.fades = lucidra_app::fades::Fades::new(lucidra_app::fades::Targets::of(s), Instant::now());
+    s.notes = lucidra_app::notes::Notes::new(Instant::now());
+}
+
 type Act = fn(&mut State);
 
 /// Every motion of the app, by what the user does: (name, what they do).
@@ -149,6 +160,31 @@ fn scenarios() -> Vec<(&'static str, Act)> {
         ("zoom menu (MENU)", |s| {
             open_viewer(s, 1);
             let _ = s.update(Message::Viewer(lucidra_app::viewer::Msg::Menu));
+        }),
+        ("video speed menu (MENU)", |s| {
+            use lucidra_app::video::{Menu, Msg};
+            open_video(s);
+            let _ = s.update(Message::Video(Msg::Menu(Menu::Speed)));
+        }),
+        ("video subtitle menu, then closed (MENU)", |s| {
+            use lucidra_app::video::{Menu, Msg};
+            open_video(s);
+            let _ = s.update(Message::Video(Msg::Menu(Menu::Subtitles)));
+            let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(5)));
+            let _ = s.update(Message::Video(Msg::CloseMenu));
+        }),
+        ("video resume card (Appear)", |s| {
+            open_video(s);
+            s.video.resume = Some(lucidra_app::video::Resume {
+                at: 2467.0,
+                since: None,
+            });
+            let _ = s.update(Message::Tick(Instant::now()));
+        }),
+        ("video error card (Appear)", |s| {
+            open_video(s);
+            s.video.failure = Some(lucidra_app::video::Failure::Unplayable("x".into()));
+            let _ = s.update(Message::Tick(Instant::now()));
         }),
         ("drop target (APPEAR)", |s| {
             let _ = s.update(Message::DropOver(true));
