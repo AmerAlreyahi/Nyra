@@ -213,7 +213,9 @@ fn rereview_2_a_jpeg_with_a_raw_extension_decodes_normally() {
         });
         assert!(screen && err.is_none(), "{ext}: open gave {err:?}");
         let mut full = false;
-        media::full(&p, &Ticket::new(), |s| full |= matches!(s, Ok(Step::Full(_))));
+        media::full(&p, &Ticket::new(), |s| {
+            full |= matches!(s, Ok(Step::Full(_)))
+        });
         assert!(full, "{ext}: full level");
         let t = thumb::make(&p, &Ticket::new(), |_| {}).unwrap_or_else(|e| panic!("{ext}: {e}"));
         assert_eq!((t.width, t.height), (64, 48), "{ext}: thumbnail");
@@ -297,6 +299,10 @@ fn rereview_6_the_extension_decides_without_an_extra_read_of_the_file() {
         // a DNG named .jpg: one plain read finds out, then the helper reads it
         reads(&|| assert_valid_dng_opens(&disguised)),
     ];
-    assert_eq!(got, [1, 1, 0, 0, 0, 1], "reads by this process: jpg thumb, jpg open, dng open, dng thumb, dng full, disguised dng");
+    assert_eq!(
+        got,
+        [1, 1, 0, 0, 0, 1],
+        "reads by this process: jpg thumb, jpg open, dng open, dng thumb, dng full, disguised dng"
+    );
     raw_helper::shutdown();
 }

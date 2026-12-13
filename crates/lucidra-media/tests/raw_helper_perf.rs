@@ -333,7 +333,11 @@ fn bench_idle_rss_and_respawn() {
         std::fs::read_to_string(format!("/proc/{pid}/stat"))
             .map_or(true, |s| s[s.rfind(')').unwrap() + 2..].starts_with('Z'))
     };
-    eprintln!("after 32 s idle: viewer helper gone {}, thumbnail helper gone {}", gone(v), gone(t));
+    eprintln!(
+        "after 32 s idle: viewer helper gone {}, thumbnail helper gone {}",
+        gone(v),
+        gone(t)
+    );
     let respawn = open(&a);
     eprintln!("first open after the idle exit {respawn:.1} ms (warm {warm:.1} ms)");
 }
@@ -361,7 +365,10 @@ fn bench_the_saved_sniff_read() {
         }
     };
     let ms = time(9, sniff_all);
-    stats("sniff (open + 32-byte read) of 2000 cached files", ms.clone());
+    stats(
+        "sniff (open + 32-byte read) of 2000 cached files",
+        ms.clone(),
+    );
     let mut m = ms;
     m.sort_by(|a, b| a.total_cmp(b));
     eprintln!("= {:.1} us per file", m[m.len() / 2] * 1e3 / 2000.0);

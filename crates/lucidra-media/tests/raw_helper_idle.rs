@@ -18,7 +18,10 @@ fn alive(pid: u32) -> bool {
 /// Voluntary + involuntary context switches summed over all threads of `pid`.
 fn switches(pid: u32) -> u64 {
     let mut n = 0;
-    for t in std::fs::read_dir(format!("/proc/{pid}/task")).unwrap().flatten() {
+    for t in std::fs::read_dir(format!("/proc/{pid}/task"))
+        .unwrap()
+        .flatten()
+    {
         let st = std::fs::read_to_string(t.path().join("status")).unwrap_or_default();
         n += st
             .lines()
@@ -69,6 +72,9 @@ fn rereview_9_an_idle_helper_does_not_wake_up() {
     thread::sleep(Duration::from_millis(2000));
     let woke = switches(pid) - before;
     // a 200 ms poll would be 10 wake-ups in two seconds
-    assert!(woke <= 2, "an idle helper switched context {woke} times in 2 s");
+    assert!(
+        woke <= 2,
+        "an idle helper switched context {woke} times in 2 s"
+    );
     raw_helper::shutdown();
 }

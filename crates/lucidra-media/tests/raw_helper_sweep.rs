@@ -17,8 +17,11 @@ fn rereview_8_files_of_a_dead_pid_and_old_files_are_swept_at_helper_start() {
     let uid = std::fs::metadata(&tmp).unwrap().uid();
     let private = tmp.join(format!("lucidra-raw-{uid}"));
     std::fs::create_dir_all(&private).unwrap();
-    std::fs::set_permissions(&private, std::os::unix::fs::PermissionsExt::from_mode(0o700))
-        .unwrap();
+    std::fs::set_permissions(
+        &private,
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )
+    .unwrap();
     let dead = {
         let mut c = std::process::Command::new("true").spawn().unwrap();
         let pid = c.id();
@@ -47,6 +50,9 @@ fn rereview_8_files_of_a_dead_pid_and_old_files_are_swept_at_helper_start() {
 
     assert!(!dead_owner.exists(), "a dead pid's file stays");
     assert!(!aged.exists(), "an old file stays");
-    assert!(live_owner.exists(), "a running owner's fresh file was swept");
+    assert!(
+        live_owner.exists(),
+        "a running owner's fresh file was swept"
+    );
     lucidra_media::image::raw_helper::shutdown();
 }

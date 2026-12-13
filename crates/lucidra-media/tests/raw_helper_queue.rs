@@ -214,7 +214,10 @@ fn orphan_lifetime(request: Option<&std::path::Path>, wait: Duration) -> Option<
     let pid: u32 = line.trim().parse().unwrap();
     let alive = || std::path::Path::new(&format!("/proc/{pid}")).exists();
     thread::sleep(Duration::from_millis(300));
-    assert!(alive(), "helper {pid} should be running while its parent lives");
+    assert!(
+        alive(),
+        "helper {pid} should be running while its parent lives"
+    );
     parent.kill().unwrap();
     let _ = parent.wait();
     let t0 = Instant::now();
