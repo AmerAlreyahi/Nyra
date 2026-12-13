@@ -42,15 +42,24 @@ nothing that adds delay or weight without a measured reason gets merged.
 - **Measure, don't guess:** a claimed speed-up comes with a number; a regression found later is
   fixed before new features.
 
-## File structure (owner, 2026-12-13) — binding
+## File structure and reuse (owner, 2026-12-13) — binding
 
-- **One folder per feature**, split by job (state, update, view, keys, tests …), not one big file.
-- **No file over 1,000 lines**, tests included; aim for 200–500. Split before you pass it, never after.
-- **Tests live in their own files** (`tests/` folder or `<feature>/tests.rs`), not at the bottom of the
-  code file.
-- New code follows this now. The 23 existing files over 1,000 lines are split in one pure-move
-  refactor right after OLED mode and RAW merge (no behaviour change: every test and golden stays
-  identical); that refactor adds a CI test that fails on any file over 1,000 lines.
+Extends the kit's ENG-04 ("small single-purpose files, folders by job"), ENG-02 ("one source of
+truth") and ARC-03 ("every control built once"), which Lucidra already follows in spirit.
+
+- **One folder per feature, many small files, each doing one part** (state, update, view, keys,
+  navigation, …), joined by imports. A part that could serve another feature later goes where
+  both can reach it (the kit, `lucidra-core`, `lucidra-media`), not inside one feature.
+- **App code aims for under ~1,000 lines a file** (most 200–500). It is a guide, not a hard limit:
+  split when a file does more than one job, whatever its length. **Tests don't count** and may
+  stay longer, but live in their own files, not at the bottom of the code file.
+- **Do it twice → share it.** The second time the same logic is needed, move it into one shared
+  function, widget or module and use it from both places. No copied logic where sharing is
+  possible; where it truly isn't, say why in a `ponytail:` comment. Reviewers flag copies.
+- New code follows this now. The existing oversized app files (app.rs 5,047 lines, viewer.rs,
+  video.rs, player.rs, library.rs, view/settings.rs, …) are split in one pure-move refactor right
+  after OLED mode and RAW merge (no behaviour change: every test and golden stays identical); it
+  adds a CI check that warns about any app-code file over 1,000 lines and a duplicate-code report.
 
 ## Pro SDLC for every worker (owner, 2026-12-06) — binding
 
