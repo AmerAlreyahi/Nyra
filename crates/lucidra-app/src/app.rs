@@ -3958,6 +3958,32 @@ mod tests {
         assert!(!s.animating());
     }
 
+    /// AC-ML-5 (GLIDE): the expanded player's Up next | Info tabs share one thumb that glides
+    /// from the old tab to the new one, and the frame clock stops after.
+    #[test]
+    fn ac_ml_5_the_player_tab_thumb_glides_and_the_clock_stops() {
+        use crate::current::{Msg, Tab};
+        use crate::lively::Pick;
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::glass::assume_hardware();
+        lucidra_kit::motion::set_reduced(false);
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        let _ = s.update(Message::Current(Msg::Tab(Tab::Info)));
+        assert!(s.animating());
+        let t = s.thumbs.get(Pick::PlayerTab);
+        assert_eq!((t.from(), t.to()), (0, 1));
+        let mid = t.progress(s.now + Duration::from_millis(70));
+        assert!(mid > 0.05 && mid < 0.95, "{mid}");
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.animating());
+        lucidra_kit::motion::set_reduced(true);
+        let _ = s.update(Message::Current(Msg::Tab(Tab::UpNext)));
+        assert!(!s.animating(), "reduced motion: instant");
+        lucidra_kit::motion::set_reduced(false);
+    }
+
     /// AC-ML-4 (GLIDE): the Timeline's filter chips share one thumb that glides from the old chip
     /// to the new one, and the frame clock stops after.
     #[test]
