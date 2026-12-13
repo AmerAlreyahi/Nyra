@@ -420,6 +420,10 @@ impl Client {
 
         #[cfg(windows)]
         let _job = WinJob::assign(&child, super::mem_limit_bytes());
+        #[cfg(windows)]
+        if _job.is_none() {
+            super::guard::warn_no_job();
+        }
 
         let stdin = child
             .stdin
