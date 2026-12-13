@@ -459,20 +459,34 @@ impl Change {
     }
 }
 
-/// The list's motion at one moment: `k` goes 0 to 1 as the rows settle (`REST`: at rest).
-pub struct ListMotion<'a> {
+/// One change of the list still settling: `k` goes 0 to 1 as its rows settle.
+pub struct Step<'a> {
     pub k: f32,
     pub change: Change,
     /// A removed row, at the index it had: drawn fading out in its place, taking no press.
     pub leaving: Option<(usize, Row<'a>)>,
 }
 
+/// The list's motion at one moment: the changes still settling, the oldest first (a held key
+/// makes several at once; each row is drawn from where the one before left it). Empty: at rest.
+pub struct ListMotion<'a> {
+    pub steps: Vec<Step<'a>>,
+}
+
 impl ListMotion<'_> {
-    pub const REST: ListMotion<'static> = ListMotion {
-        k: 1.0,
-        change: Change::None,
-        leaving: None,
-    };
+    pub const REST: ListMotion<'static> = ListMotion { steps: Vec::new() };
+
+    /// How many rows lower than its place (negative: higher) the row now at `j` is drawn, given
+    /// the changes from the newest back to `from` (each shifts the index the older ones see).
+    fn offset(&self, j: usize, from: usize) -> f32 {
+        let (mut at, mut rows) = (j as isize, 0.0);
+        for s in self.steps[from..].iter().rev() {
+            let by = s.change.steps(at.max(0) as usize);
+            rows += by * (1.0 - s.k);
+            at += by as isize;
+        }
+        rows
+    }
 }
 
 pub fn queue<'a, M: Clone + 'a>(q: Queue<'a>, on: impl Fn(Press) -> M + 'a) -> Element<'a, M> {
@@ -520,7 +534,6 @@ pub fn queue_moving<'a, M: Clone + 'a>(
                 .into(),
         );
     }
-    let (left, change) = (1.0 - list.k, list.change);
     rows.extend((q.rows.into_iter().enumerate()).map(|(k, r)| {
         let i = q.start + k;
         let menu = menu.clone();
@@ -537,7 +550,7 @@ pub fn queue_moving<'a, M: Clone + 'a>(
             },
         );
         // (a row glides from where it was: drawn that far from its place)
-        let off = change.steps(i) * step * left;
+        let off = list.offset(i, 0) * step;
         super::fade::drawn(
             1.0,
             super::fade::Shift::by(iced::Vector::new(0.0, off)),
@@ -552,23 +565,42 @@ pub fn queue_moving<'a, M: Clone + 'a>(
                 .into(),
         );
     }
-    // (the removed row's slot: always a layer over the rows, an empty space at rest)
-    let gone: Element<'a, M> = match list.leaving {
-        Some((at, r)) if left > 0.0 => super::context_menu::inert(super::fade::fade(
-            left.clamp(0.0, 1.0),
-            super::fade::Shift::NONE,
-            || {
-                container(row(at, r, false, false, &on))
-                    .padding(Padding {
-                        top: step * at as f32,
-                        left: len(8.0),
-                        right: len(8.0),
-                        bottom: 0.0,
-                    })
-                    .into()
-            },
-        )),
-        _ => Space::new().into(),
+    // (the removed rows' slot: always one layer over the rows, an empty space at rest; each copy
+    // fades out in the place it had, moving with the changes made after it)
+    let places: Vec<Option<(f32, f32)>> = (0..list.steps.len())
+        .map(|n| {
+            let s = &list.steps[n];
+            (s.leaving.as_ref().filter(|_| s.k < 1.0)).map(|(at, _)| {
+                let top = step * (*at as f32 + list.offset(*at, n + 1));
+                (1.0 - s.k, top.max(0.0))
+            })
+        })
+        .collect();
+    let leaving: Vec<Element<'a, M>> = list
+        .steps
+        .into_iter()
+        .zip(places)
+        .filter_map(|(s, place)| {
+            let ((left, top), (at, r)) = (place?, s.leaving?);
+            Some(super::fade::fade(
+                left.clamp(0.0, 1.0),
+                super::fade::Shift::NONE,
+                || {
+                    container(row(at, r, false, false, &on))
+                        .padding(Padding {
+                            top,
+                            left: len(8.0),
+                            right: len(8.0),
+                            bottom: 0.0,
+                        })
+                        .into()
+                },
+            ))
+        })
+        .collect();
+    let gone: Element<'a, M> = match leaving.is_empty() {
+        true => Space::new().into(),
+        false => super::context_menu::inert(stack(leaving).width(Fill).height(Fill).into()),
     };
     let list = scroll::scroll(stack![
         container(column(rows).spacing(len(ROW_GAP))).padding([0.0, len(8.0)]),
@@ -825,5 +857,41 @@ mod tests {
             "the rows after it slide up"
         );
         assert_eq!(Change::None.steps(2), 0.0);
+    }
+
+    /// AC-ML-5 LIST (breaker B4): a change made while an older one still settles starts from where
+    /// the rows are drawn, never from where the older change had finished: two removals in a row
+    /// draw the row below both exactly where one removal had it, plus the new place it gives up.
+    #[test]
+    fn ac_ml_5_a_change_in_flight_carries_the_older_offsets() {
+        let step = |k, change| Step {
+            k,
+            change,
+            leaving: None,
+        };
+        let rm = Change::Removed { at: 3 };
+        // a row that was at 5: after the first removal it is at 4, drawn one place low
+        let one = ListMotion {
+            steps: vec![step(0.4, rm)],
+        };
+        let before = 4.0 + one.offset(4, 0);
+        // the same removal again at once (k 0): the row is at 3, and drawn exactly where it was
+        let two = ListMotion {
+            steps: vec![step(0.4, rm), step(0.0, rm)],
+        };
+        let after = 3.0 + two.offset(3, 0);
+        assert!(
+            (before - after).abs() < 1e-4,
+            "{before} vs {after}: no jump"
+        );
+        assert!((two.offset(3, 0) - (1.0 + 0.6)).abs() < 1e-4);
+        // settled: nothing is left over
+        let done = ListMotion {
+            steps: vec![step(1.0, rm), step(1.0, rm)],
+        };
+        assert_eq!(done.offset(3, 0), 0.0);
+        assert_eq!(ListMotion::REST.offset(3, 0), 0.0);
+        // a leaving copy moves with the changes made after it
+        assert!((two.offset(3, 1) - 1.0).abs() < 1e-4);
     }
 }
