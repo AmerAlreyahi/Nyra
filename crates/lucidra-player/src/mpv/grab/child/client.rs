@@ -108,6 +108,9 @@ pub fn frames_within(
         payload: &payload,
         timeout: limits.timeout + MARGIN,
         cancelled,
+        // the child has handles that will not close: a new one starts clean, before anyone queued
+        // behind this grab can be given the old one
+        retire: Some(&|frame| matches!(codec::outcome(id, frame), Some(Err(Fail::Stuck)))),
     };
     // the app said "enough": the helper is told to stop and its last frame still comes
     let mut enough = false;
@@ -124,16 +127,11 @@ pub fn frames_within(
         Ok(frame) => match codec::outcome(id, &frame) {
             Some(Err(Fail::Cancelled)) if enough => Ok(()),
             Some(Err(Fail::NoLibrary)) => Err(unavailable()),
-            Some(Err(Fail::Stuck)) => {
-                // the helper has handles that will not close: a new one starts clean
-                hub.stop();
-                Err(Fail::Stuck)
-            }
             Some(done) => done,
             None => Err(Fail::Unplayable),
         },
         Err(Failure::Cancelled) if enough => Ok(()),
-        Err(Failure::Cancelled) => Err(Fail::Cancelled),
+        Err(Failure::Cancelled | Failure::Stopped) => Err(Fail::Cancelled),
         Err(Failure::Timeout) => Err(Fail::Timeout),
         // (it died on this film: a crash, over its memory cap)
         Err(Failure::Dead) => Err(Fail::Unplayable),

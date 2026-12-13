@@ -44,6 +44,9 @@ pub enum Failure {
     Timeout,
     /// The child died on this request (a crash, an abort, over its memory cap).
     Dead,
+    /// The child was stopped under this request ([`Hub::stop`], a shutdown): not the request's
+    /// fault, never a verdict on its input.
+    Stopped,
     /// No child could be started or understood.
     Unavailable(String),
 }
@@ -77,6 +80,9 @@ struct State {
     /// (priority, arrival) of every caller waiting for its turn.
     queue: Vec<(Priority, u64)>,
     arrivals: u64,
+    /// Counts [`Hub::stop`] calls: a request whose child died while this moved was stopped, not
+    /// crashed.
+    stops: u64,
 }
 
 /// What a request asks of the hub.
@@ -87,6 +93,9 @@ pub struct Request<'a> {
     pub timeout: Duration,
     /// True once the caller wants out.
     pub cancelled: &'a dyn Fn() -> bool,
+    /// Asked of the final frame: `true` retires the child (killed before the next caller's turn,
+    /// the frame still returned), for a reply that says the child is unfit to go on.
+    pub retire: Option<&'a dyn Fn(&[u8]) -> bool>,
 }
 
 impl Hub {
@@ -98,6 +107,7 @@ impl Hub {
                 busy: false,
                 queue: Vec::new(),
                 arrivals: 0,
+                stops: 0,
             }),
             turn: Condvar::new(),
         }
@@ -120,6 +130,7 @@ impl Hub {
     pub fn stop(&self) {
         let (idle, child) = {
             let mut st = lock(&self.state);
+            st.stops += 1;
             (st.idle.take(), st.child.take())
         };
         drop(idle);
@@ -141,7 +152,7 @@ impl Hub {
     ) -> Result<Vec<u8>, Failure> {
         // Twice: an idle child may have died (or been upgraded) since its last request.
         for _ in 0..2 {
-            let mut client = self.acquire(spec, req)?;
+            let (mut client, stops) = self.acquire(spec, req)?;
             // An idle child may be exiting on its own (idle timeout) just as this request arrives.
             let maybe_exiting = client.last_used.elapsed() > (spec.idle_exit)() / 2;
             if client.send(spec, req.payload).is_err() {
@@ -154,7 +165,13 @@ impl Hub {
                 .map(|p| &mut **p as &mut dyn FnMut(&[u8]) -> bool);
             match client.wait(spec, req, reborrow) {
                 Outcome::Frame(frame) => {
-                    self.release(Some(client));
+                    if req.retire.is_some_and(|r| r(&frame)) {
+                        // (before the turn passes: nobody queued behind gets this child)
+                        client.kill_and_reap();
+                        self.release(None);
+                    } else {
+                        self.release(Some(client));
+                    }
                     return Ok(frame);
                 }
                 Outcome::Cancelled => {
@@ -179,6 +196,9 @@ impl Hub {
                     // Crashed (SIGSEGV, OOM abort, ...): the next request spawns a fresh child.
                     client.kill_and_reap();
                     self.release(None);
+                    if lock(&self.state).stops != stops {
+                        return Err(Failure::Stopped);
+                    }
                     return Err(Failure::Dead);
                 }
                 Outcome::Mismatch => {
@@ -195,7 +215,7 @@ impl Hub {
 
     /// Waits for this caller's turn (highest priority first, then arrival), leaving the queue as
     /// soon as the request is cancelled. Returns the child to use, spawned on first need.
-    fn acquire(&self, spec: &Spec, req: &Request<'_>) -> Result<Client, Failure> {
+    fn acquire(&self, spec: &Spec, req: &Request<'_>) -> Result<(Client, u64), Failure> {
         let mut st = lock(&self.state);
         st.arrivals += 1;
         let me = (req.priority, st.arrivals);
@@ -218,13 +238,17 @@ impl Hub {
                 .0;
         }
         st.busy = true;
+        let stops = st.stops;
         // A child that was idle past its exit time is gone: drop it, spawn a fresh one.
         let idle_exit = (spec.idle_exit)();
         let idle = st.idle.take().filter(|c| c.last_used.elapsed() < idle_exit);
         drop(st);
         match idle {
-            Some(c) => Ok(c),
-            None => self.spawn(spec).inspect_err(|_| self.release(None)),
+            Some(c) => Ok((c, stops)),
+            None => self
+                .spawn(spec)
+                .map(|c| (c, stops))
+                .inspect_err(|_| self.release(None)),
         }
     }
 
@@ -373,10 +397,13 @@ impl Client {
                 let _ = self.send(spec, &wire::cancel_frame(req.id));
                 cancelled_at = Some(Instant::now());
             }
-            if started.elapsed() >= req.timeout
-                || cancelled_at.is_some_and(|t| t.elapsed() > CANCEL_GRACE)
-            {
+            if started.elapsed() >= req.timeout {
                 return Outcome::Timeout;
+            }
+            // (a cancelled child that will not stop is killed, and it is the caller's cancel that
+            // ended the request, not a timeout)
+            if cancelled_at.is_some_and(|t| t.elapsed() > CANCEL_GRACE) {
+                return Outcome::Abandon;
             }
             match self.rx.recv_timeout(POLL) {
                 Ok(Ok(frame)) => {
