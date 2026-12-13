@@ -752,4 +752,4 @@ library, down and up through the levels. The glide rows build a frame every 16 m
 
 Honest limits: a real GPU's draw time is not in these numbers (the grid draws at most one screenful of tiles at
 every level); the Windows touchpad pinch path is not measured on hardware; the first step to a level builds that
-level's layout once (the max column), later steps hit the layout cache.
+level's layout once .

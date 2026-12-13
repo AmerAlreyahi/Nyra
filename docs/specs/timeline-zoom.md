@@ -63,13 +63,13 @@ are always square mosaics. A year's covers are its newest six items.
 `medium`). Density stays stored and unused (Settings › Appearance › Density still says "applies when lists
 and the grid arrive"; it was never read by the grid and nothing replaces it there, so no setting is removed).
 
-**Gestures** (AC-TZ-1): Ctrl + wheel (kit `zoom_input::zoomable`, captured so the area under it does not
+**Gestures** (AC-TZ-1; "Ctrl" is `modifiers.command()`: Ctrl on Windows and Linux, Cmd on macOS, the Mac convention, so Cmd + scroll and Cmd `+` / `-` / `0` there): Ctrl + wheel (kit `zoom_input::zoomable`, captured so the area under it does not
 scroll; a plain wheel scrolls), Ctrl `=` / `+` bigger, Ctrl `-` smaller, Ctrl `0` Medium.
 Touchpad pinch by OS: **Windows** sends a pinch as Ctrl + wheel lines (the driver holds a synthetic Ctrl,
 winit reads it with `GetKeyState` on every wheel message), handled as Ctrl + wheel. **macOS** winit emits
 `PinchGesture`, but `iced_winit` 0.14.1 has no arm for it (`conversion.rs`), so iced delivers no event for it;
 the accumulator (`Pinch::magnify`) is written and tested, the wiring waits for iced (or a patch) to forward it;
-until then macOS zooms with Ctrl + two-finger scroll. **Linux** (X11, Wayland): winit 0.30 has no pinch event
+until then macOS zooms with Cmd + two-finger scroll. **Linux** (X11, Wayland): winit 0.30 has no pinch event
 there; Ctrl + two-finger scroll works. Windows pinch is unverified on real hardware (needs the owner's run).
 
 **Anchor** (AC-TZ-3): the tile under the pointer (the top-left visible tile with the keys) keeps its place on
@@ -90,4 +90,11 @@ the owner approves these:
 3. Month and year headings are clickable (open the next level down); no hover affordance beyond the pointer.
 4. The Tiny level hides the video length pill (tiles too small), other levels keep it.
 5. No on-screen zoom control or level label; the keys, wheel and pinch are the controls.
-6. The shortcut sheet (`?`) does not list the zoom keys yet (it would change its goldens and strings: a follow-up).
+6. Sideways, the spot stays within one tile of the pointer only as far as the rows allow: the tile lands
+   where its row puts it, and when that is more than a tile width from the pointer the step pins the
+   tile under the pointer in the row above, the same row or the row below (the nearest in the day order,
+   a neighbour of the one first under the pointer). A row that ends short of the pointer gives its last
+   tile. Exact x of the very same photo is impossible in a justified layout.
+7. The video length pill shows on every level but Tiny; on a narrow tile it is the compact form (the
+   length alone, a 4 px margin) or, if even that does not fit, absent.
+8. The shortcut sheet (`?`) does not list the zoom keys yet (it would change its goldens and strings: a follow-up).
