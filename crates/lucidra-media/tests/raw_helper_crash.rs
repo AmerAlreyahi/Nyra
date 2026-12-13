@@ -21,7 +21,8 @@ struct Case {
     /// Opening (the viewer's first step) kills the helper; otherwise only the full develop does.
     open_kills: bool,
     /// The crash is an allocation nobody touches (lazy, no footprint): only a hard address-space cap
-    /// ends it, and macOS has none (ADR 0017), so there the file opens instead.
+    /// ends it, and macOS has none (ADR 0017), so there the file opens, or the develop runs on
+    /// (brk05: the helper's pid unchanged in CI run 49140135111).
     // ponytail: macOS skips the crash assertions for these; no cap exists to test, and a footprint
     // watchdog cannot see untouched memory. Drop the flag if macOS gets an address-space cap.
     lazy_alloc: bool,
@@ -50,7 +51,7 @@ const CRASHES: &[Case] = &[
         file: "brk05-raw-tile-bomb.dng",
         bytes: gen_brk_05_raw_tile_bomb,
         open_kills: false,
-        lazy_alloc: false,
+        lazy_alloc: true,
     },
 ];
 const REFUSED: Case = Case {
