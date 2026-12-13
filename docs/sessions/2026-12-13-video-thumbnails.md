@@ -95,7 +95,7 @@ fmt, clippy `-D warnings` and `cargo test --workspace`: 1125 passed, 0 failed, 2
 
 1. Grabs always decode in software (lead decision); the owner can still measure
    `grab_bench one <film>` on the RTX 3090 if hardware decoding for thumbnails is ever wanted again.
-2. libmpv is no longer loaded by the app for thumbnails: idle RSS 3 MB. A library of films costs three child
+2. libmpv is no longer loaded by the app for thumbnails (the bench process standing for the app stays at 3 MB; the real app's number is not measured here). A library of films costs three child
    processes (up to ~430 MB at 1080p, ~800 MB at 4K at full tilt) while thumbnails are made, then none after 30 s.
 3. CI is the first run on Windows and macOS for the helper: the Job Object path, the `--grab-helper` entry,
    `DYLD_*` / `PATH` environment for finding libmpv. The owner can see a film tile with a real GPU: open the
@@ -110,3 +110,18 @@ Nothing in progress. Next: push the branch, let CI run on all three OS (watch th
 Windows and macOS: the child's environment, the job object, file names with `screenshot-to-file`, a file deleted
 while mpv holds it), then review + break the helper (a film that hangs the child, 8K at the 4 GiB cap, kill -9
 mid-part-frame).
+
+## Re-review round (second "fix first")
+
+| # | Fix | Commit |
+|---|---|---|
+| 1 | Windows clippy: the unix-only imports of `grab_helper.rs` are gated. `cargo clippy --target x86_64-pc-windows-msvc --all-targets -- -D warnings` is clean for `lucidra-core` and `lucidra-player`; `lucidra-media`, `-library` and `-app` cannot be cross-checked here (their C build scripts, turbojpeg / blake3 / sqlite, need a Windows C toolchain), so CI's Windows job is their check | `fix(player): the grab helper test imports only what its Windows build uses` |
+| 2 | Flaky timeout test: it assumed the 1 ms reaches the handle; now it asserts the idle count does not grow, and a test pins the file-check timeout (0 / 20 failures, before and after) | `test(player): the timeout test no longer assumes...` |
+| 3, 7 | Retire inside the hub: `Request::retire` kills the child before the turn passes, so a caller queued behind never gets it; a child the app stops is `Failure::Stopped` (the grab maps it to the non-final Cancelled; RAW keeps its Damaged); a cancel past the grace is `Cancelled`, not `Timeout`. Core tests with a scripted child fail without each | `fix(core,player): a retired child is killed...` |
+| 4, 6 | One constant each for the 4 GiB and 30 s; only the child's own "no libmpv" turns thumbnails off, a failing spawn is a retriable Cancelled | `fix(player): only a helper that reports no libmpv...` |
+| 5 | Frame names use `random_u64` | `refactor(player): frame file names come from the shared random_u64` |
+| 9 | The hub's `on_exit` hook removes the child's empty frame folder; the trim sweeps a killed one's | `fix(core,player,library): a helper that exits by itself removes its frame folder...` |
+| 10 | The git-hash stamp is its own crate `lucidra-build-id` (users: lucidra-media, lucidra-player); `lucidra-core` has no build script (test) | `build: the git hash stamp moves...` |
+| 8, 11 | perf.md, ADR 0018 and the spec label the 3 MB as the `grab_bench` process and give like-for-like CPU; ADR §6 corrected | this docs commit |
+
+Measured again in one quiet session: in process 35.9 grabs/s and 332 % CPU, helpers 36.1 and 332 % (1080p); 8.3 and 316 % against 8.2 and 323 % (4K). The earlier -9 % was noise.

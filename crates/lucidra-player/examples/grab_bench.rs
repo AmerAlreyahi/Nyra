@@ -65,6 +65,24 @@ fn helpers_alive() -> usize {
         .count()
 }
 
+/// CPU ms the live helper processes have used so far (Linux; they start fresh with the run).
+fn helpers_cpu_ms() -> f64 {
+    grab::child::helper_pids()
+        .iter()
+        .filter_map(|p| std::fs::read_to_string(format!("/proc/{p}/stat")).ok())
+        .filter_map(|s| {
+            let f: Vec<_> = s
+                .rsplit_once(')')?
+                .1
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect();
+            Some(f.get(11)?.parse::<f64>().ok()? + f.get(12)?.parse::<f64>().ok()?)
+        })
+        .sum::<f64>()
+        * 10.0
+}
+
 /// Resident MB of the helper processes (Linux).
 fn helpers_rss_mb() -> f64 {
     grab::child::helper_pids()
@@ -152,11 +170,13 @@ fn pool(film: PathBuf, threads: usize, secs: u64, idle: u64, scratch: &Path) {
     });
     let wall = t0.elapsed().as_secs_f64();
     let (rss1, cpu1) = usage();
+    let hcpu = helpers_cpu_ms();
     let n = done.load(std::sync::atomic::Ordering::Relaxed);
     println!(
-        "PERF pool threads={threads} grabs={n} per_sec={:.1} cpu_percent_of_one_core={:.0} rss_before_mb={rss0:.0} rss_peak_mb={:.0} rss_after_mb={rss1:.0} helpers_rss_peak_mb={:.0} idle_handles={}",
+        "PERF pool threads={threads} grabs={n} per_sec={:.1} cpu_percent_of_one_core={:.0} helpers_cpu_percent_of_one_core={:.0} rss_before_mb={rss0:.0} rss_peak_mb={:.0} rss_after_mb={rss1:.0} helpers_rss_peak_mb={:.0} idle_handles={}",
         n as f64 / wall,
         (cpu1 - cpu0) / (wall * 10.0),
+        hcpu / (wall * 10.0),
         peak.load(std::sync::atomic::Ordering::Relaxed) as f64 / 10.0,
         hpeak.load(std::sync::atomic::Ordering::Relaxed) as f64 / 10.0,
         grab::idle_handles()

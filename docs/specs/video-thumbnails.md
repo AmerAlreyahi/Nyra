@@ -44,8 +44,8 @@ cover art in the grid (separate item).
   luma < 16 is "nearly black"; the library may not depend on the player, PLAN.md §3, so it is given a `Source`),
   `lucidra-app::film_frames` (joins them on the pool thread with the tile's ticket). The photo cache, LRU, Clear,
   ordering and cancellation are `thumbs::load_or_make`'s, unchanged.
-- **The grab runs in a helper process (ADR 0018, after the review).** libmpv never loads into the app: idle RSS is
-  3 MB after any number of grabs (the in-process design kept +58 to +144 MB), a hung drive or a crashing decoder
+- **The grab runs in a helper process (ADR 0018, after the review).** libmpv never loads into the app: the bench process
+  that stands for it stays at 3 MB after any number of grabs (the in-process design kept +58 to +144 MB), a hung drive or a crashing decoder
   costs one film and a fresh child, and a cancelled grab leaves no frame file. Three children grab at once; the
   engine's handle reuse, positions and 5 s budget are unchanged inside each. Measured cost in `docs/perf.md`.
 - **One handle per concurrent grab** (inside each helper): handles are kept in the engine's idle store, taken and
