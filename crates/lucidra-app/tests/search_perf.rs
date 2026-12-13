@@ -35,6 +35,7 @@ fn ac_sr_5_ui_thread_cost_of_a_100k_answer() {
             items: items.clone(),
             complete: true,
             millis: 1,
+            failed: false,
         };
         let t = Instant::now();
         let _ = s.update(Message::Library(Msg::In(Inbox::Event(Event::Found(found)))));
