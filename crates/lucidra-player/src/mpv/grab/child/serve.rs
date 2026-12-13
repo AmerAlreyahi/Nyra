@@ -10,11 +10,6 @@ use lucidra_core::helper::wire::{part_frame, write_frame};
 use super::super::{Fail, Limits, frames_within};
 use super::codec;
 
-/// Memory cap on the helper (address space on Linux, the job's limit on Windows). Measured peak of
-/// one grab: ~230 MB resident (8K HEVC the most); the rest is address space libmpv and FFmpeg map.
-const MEM_LIMIT: u64 = 4 << 30;
-/// An idle helper exits (frees libmpv's ~60 MB and FFmpeg's heap); the app starts one in ~100 ms.
-const IDLE_EXIT: Duration = Duration::from_secs(30);
 /// A request running this long ends the helper (the app's own limit is the grab's 5 s plus a
 /// margin: it acts first; this is the net when the app is hung or gone).
 const SELF_DEADLINE_MS: u64 = 20_000;
@@ -30,8 +25,8 @@ pub fn serve() -> ! {
     crate::limit_heap_arenas();
     let spec = shared::Spec {
         hello: codec::hello,
-        mem_limit: || MEM_LIMIT,
-        idle_exit: || IDLE_EXIT,
+        mem_limit: || codec::MEM_LIMIT,
+        idle_exit: || codec::IDLE_EXIT,
         max_frame: 1 << 16,
         self_deadline_ms: SELF_DEADLINE_MS,
     };

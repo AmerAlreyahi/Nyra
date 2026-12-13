@@ -183,16 +183,42 @@ fn adr_0018_helpers_grab_in_parallel() {
 }
 
 #[test]
-fn adr_0018_a_missing_helper_is_no_library_and_not_retried() {
+fn review_a_helper_that_cannot_start_is_retried_not_no_library() {
     let _one = serial();
     let d = Dir::new("vt-h-missing");
     set_executable(d.0.join("no-such-helper"), Vec::new());
     let f = film(&d, "a.y4m", 4.0);
+    // (a spawn that fails says nothing about libmpv: the film is asked again)
+    assert_eq!(grab_one(&f, &d.scratch()), Err(Fail::Cancelled));
+    assert_eq!(grab_one(&f, &d.scratch()), Err(Fail::Cancelled));
+    set_executable(
+        PathBuf::from(env!("CARGO_BIN_EXE_lucidra-grab")),
+        Vec::new(),
+    );
+    shutdown();
+}
+
+#[test]
+fn adr_0018_a_helper_that_finds_no_libmpv_is_no_library_and_not_retried() {
+    let _one = serial();
+    let d = Dir::new("vt-h-nolib");
+    set_executable(
+        PathBuf::from(env!("CARGO_BIN_EXE_lucidra-grab")),
+        Vec::new(),
+    );
+    let f = film(&d, "a.y4m", 4.0);
+    // SAFETY: the tests of this file take turns (`serial`), and nothing else reads the variable.
+    unsafe { std::env::set_var("LUCIDRA_LIBMPV", d.0.join("no-libmpv.so")) };
     assert_eq!(grab_one(&f, &d.scratch()), Err(Fail::NoLibrary));
     let t = Instant::now();
     assert_eq!(grab_one(&f, &d.scratch()), Err(Fail::NoLibrary));
     assert!(t.elapsed() < Duration::from_millis(50), "no second spawn");
-    set_executable(PathBuf::from("/nonexistent"), Vec::new());
+    unsafe { std::env::remove_var("LUCIDRA_LIBMPV") };
+    set_executable(
+        PathBuf::from(env!("CARGO_BIN_EXE_lucidra-grab")),
+        Vec::new(),
+    );
+    shutdown();
 }
 
 /// Signals the helper(s) to stall or die while a grab runs on another thread.
