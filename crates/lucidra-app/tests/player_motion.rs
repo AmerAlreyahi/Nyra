@@ -136,3 +136,70 @@ fn ac_ml_8_mid_motion_stage_fold_and_pill_exit() {
         s.current.now = s.now;
     });
 }
+
+/// A pill that turns into a card, `ms` into its height glide (a film started while a song's pill
+/// shows): the film's card is live, the height grows from the pill's.
+fn pill_to_card(s: &mut State, ms: u64) {
+    use lucidra_app::current::Item;
+    use lucidra_kit::float_player::Size as Fsize;
+    let t0 = Instant::now();
+    let pill = lucidra_app::view::current::gone(s, Item::Song, lucidra_app::i18n::s());
+    s.current.follow_float(Some(pill.clone()), t0);
+    s.video.shown = true;
+    s.video.mini = true;
+    s.video.path = Some("/films/a.mkv".into());
+    let mut card = pill;
+    card.size = Fsize::Card;
+    s.current
+        .follow_float(Some(card), t0 + Duration::from_millis(16));
+    s.now = t0 + Duration::from_millis(ms);
+    s.current.now = s.now;
+}
+
+/// AC-ML-8 (golden): the pill 60 ms into growing upward into the film's card.
+#[test]
+fn ac_ml_8_mid_motion_pill_to_card() {
+    check("pill-card-mid", |s| pill_to_card(s, 60));
+}
+
+fn pixels(s: &State) -> Vec<u8> {
+    common::gpu();
+    testing::render_rgba(
+        || lucidra_app::view::view(s),
+        SIZE,
+        1.0,
+        ThemeId::Daylight,
+        Direction::Ltr,
+    )
+    .2
+}
+
+/// AC-ML-5 (review): the floating player's layer draws from `Current`'s dock offset, pick-up
+/// scale and card height: each one changes the frame while it moves (a layer that ignored one of
+/// them would draw the same pixels).
+#[test]
+fn ac_ml_5_the_layer_draws_the_dock_the_lift_and_the_card_height() {
+    let t0 = Instant::now();
+    let at = t0 + Duration::from_millis(60);
+    let mut s = state(ThemeId::Daylight, Direction::Ltr);
+    s.now = t0;
+    let rest = pixels(&s);
+    // let go 300 px left of its corner (the render turned the GPU's motion state off)
+    common::gpu();
+    s.current.dock_from(-300.0, t0);
+    s.now = at;
+    assert!(pixels(&s) != rest, "the dock glide moves it");
+    let mut s = state(ThemeId::Daylight, Direction::Ltr);
+    common::gpu();
+    s.current.lift_to(true, t0);
+    s.now = at;
+    assert!(pixels(&s) != rest, "the pick-up grows it");
+    let mut s = state(ThemeId::Daylight, Direction::Ltr);
+    common::gpu();
+    pill_to_card(&mut s, 60);
+    let grown = pixels(&s);
+    let mut settled = state(ThemeId::Daylight, Direction::Ltr);
+    common::gpu();
+    pill_to_card(&mut settled, 3000);
+    assert!(grown != pixels(&settled), "the height glide clips the card");
+}

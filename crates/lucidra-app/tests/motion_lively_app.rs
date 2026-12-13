@@ -233,6 +233,34 @@ fn scenarios() -> Vec<(&'static str, Act)> {
             });
             let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(5)));
         }),
+        ("floating player: dropped in the other corner (DOCK)", |s| {
+            use lucidra_app::player::Track;
+            use lucidra_core::settings::Corner;
+            s.player.queue.add([Track::new("/music/a.flac".into())]);
+            s.player.queue.set_current(0);
+            let _ = s.update(Message::Tick(Instant::now()));
+            let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(5)));
+            // let go far toward the corner it is not in
+            let to = match s.settings.player.corner {
+                Corner::End => 20.0,
+                _ => s.window_size.width - 20.0,
+            };
+            s.current.drag = Some(lucidra_app::current::Drag {
+                from: Some(s.window_size.width / 2.0),
+                at: to,
+            });
+            let _ = s.update(Message::Current(lucidra_app::current::Msg::Dropped));
+        }),
+        ("queue: a row removed, the rows glide (LIST)", |s| {
+            use lucidra_app::player::{Key, Msg as P, Track};
+            open_song(s);
+            s.player
+                .queue
+                .add((0..4).map(|i| Track::new(format!("/music/q{i}.flac").into())));
+            s.settings.player.panel = true;
+            s.player.focus = Some(2);
+            let _ = s.update(Message::Player(P::Key(Key::Remove)));
+        }),
         ("player panel tab (GLIDE)", |s| {
             use lucidra_app::current::{Msg, Tab};
             let _ = s.update(Message::Current(Msg::Tab(Tab::Info)));
