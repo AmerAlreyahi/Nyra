@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use lucidra_media::image::raw_helper;
-use lucidra_media::image::testing::{ExifEntry as E, dng, solid_jpeg};
+use lucidra_media::image::testing::{ExifEntry as E, PatchValue, dng, patch_entry, solid_jpeg};
 use lucidra_media::image::{self as media, Format, Step, Ticket};
 
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -45,24 +45,9 @@ pub fn valid_dng_bytes() -> Vec<u8> {
     )
 }
 
-/// Renames the first/`nth` 8-byte entry head (`tag`, `ty`, count 1) in `b` to tag `to`, optionally
-/// setting its value.
-fn retag(b: &mut [u8], from: u16, ty: u16, to: u16, val: Option<u32>, nth: usize) {
-    let mut pat = [0u8; 8];
-    pat[0..2].copy_from_slice(&from.to_le_bytes());
-    pat[2..4].copy_from_slice(&ty.to_le_bytes());
-    pat[4..8].copy_from_slice(&1u32.to_le_bytes());
-    let pos = b
-        .windows(8)
-        .enumerate()
-        .filter(|(_, w)| *w == pat)
-        .map(|(i, _)| i)
-        .nth(nth)
-        .expect("entry to retag");
-    b[pos..pos + 2].copy_from_slice(&to.to_le_bytes());
-    if let Some(v) = val {
-        b[pos + 8..pos + 12].copy_from_slice(&v.to_le_bytes());
-    }
+/// A long value for [`patch_entry`].
+fn long(v: u32) -> PatchValue<'static> {
+    PatchValue::Inline(v.to_le_bytes())
 }
 
 /// `brk_04`: IFD0's next-IFD pointer points back at IFD0, so `rawler` loops until the timeout.
@@ -103,10 +88,31 @@ pub fn gen_brk_17_samples_per_pixel_bomb() -> Vec<u8> {
 /// `TileLength` = 300 000. The preview still opens; the develop is what dies.
 pub fn gen_brk_05_raw_tile_bomb() -> Vec<u8> {
     let mut b = valid_dng_bytes();
-    retag(&mut b, 0x0116, 4, 0x0143, Some(300_000), 0); // RowsPerStrip -> TileLength
-    retag(&mut b, 0xC61A, 4, 0x0142, Some(300_000), 0); // BlackLevel   -> TileWidth
-    retag(&mut b, 0x0111, 4, 0x0144, None, 0); // StripOffsets    -> TileOffsets
-    retag(&mut b, 0x0117, 4, 0x0145, None, 0); // StripByteCounts -> TileByteCounts
+    patch_entry(&mut b, (0x0116, 4), (0x0143, 4, 1), long(300_000), 0); // RowsPerStrip -> TileLength
+    patch_entry(&mut b, (0xC61A, 4), (0x0142, 4, 1), long(300_000), 0); // BlackLevel -> TileWidth
+    let strip_at = |b: &[u8], tag: u16| {
+        let mut h = [0u8; 8];
+        h[0..2].copy_from_slice(&tag.to_le_bytes());
+        h[2..4].copy_from_slice(&4u16.to_le_bytes());
+        h[4..8].copy_from_slice(&1u32.to_le_bytes());
+        let p = b.windows(8).position(|w| w == h).unwrap();
+        <[u8; 4]>::try_from(&b[p + 8..p + 12]).unwrap()
+    };
+    let (offs, counts) = (strip_at(&b, 0x0111), strip_at(&b, 0x0117));
+    patch_entry(
+        &mut b,
+        (0x0111, 4),
+        (0x0144, 4, 1),
+        PatchValue::Inline(offs),
+        0,
+    ); // -> TileOffsets
+    patch_entry(
+        &mut b,
+        (0x0117, 4),
+        (0x0145, 4, 1),
+        PatchValue::Inline(counts),
+        0,
+    ); // -> TileByteCounts
     b
 }
 
