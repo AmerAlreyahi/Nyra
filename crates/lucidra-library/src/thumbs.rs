@@ -113,7 +113,18 @@ pub fn load_or_make(
             Err(Error::Io(_)) => return Made::Cancelled,
             Err(_) => None,
         },
-        Kind::Audio => crate::probe::audio_cover(path).and_then(|b| thumb::from_bytes(b).ok()),
+        // (the song's own picture, else its folder's: one listing per folder, AC-SC-2)
+        // ponytail: the thumbnail is cached per song, so the songs of one album each decode the
+        // album's cover.jpg once when first shown (the folder listing is shared, the decode is not);
+        // key the cached thumbnail by the cover file once albums have an id.
+        // ponytail: a cached thumbnail is trusted by the song's id alone, so a cover.jpg replaced
+        // later shows the old picture until the cache is cleared; compare the folder art's modified
+        // time (one stat, kept beside the thumbnail) if replaced covers prove common.
+        // (an embedded picture that cannot be used, over 4096 px, a GIF, damaged, falls through to
+        // the folder's: the song is not left bare for a bad tag)
+        Kind::Audio => crate::probe::audio_cover(path)
+            .and_then(|b| thumb::from_bytes(b).ok())
+            .or_else(|| crate::probe::folder_cover(path).and_then(|b| thumb::from_bytes(b).ok())),
         Kind::Video => match frames::best(film_frames, path, &scratch(cache)) {
             frames::Found::Frame(f) => Some(f),
             frames::Found::None => None,

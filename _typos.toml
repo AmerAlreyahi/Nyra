@@ -25,6 +25,8 @@ extend-ignore-re = [
 ]
 
 [default.extend-words]
+# "pre-empted" (typos splits it at the hyphen)
+empted = "empted"
 # Spec ID of "first open" (AC-FO-1..4, ac_fo_*, target-fo)
 FO = "FO"
 fo = "fo"

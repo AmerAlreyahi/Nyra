@@ -120,10 +120,7 @@ fn queue_with<'a>(
     let (start, count) = now_playing::visible_rows(pl.queue_scroll, height, total);
     let rows = (pl.queue.items()[start..start + count].iter())
         .map(|t| Row {
-            art: t
-                .art_key()
-                .and_then(|k| pl.row_art(k))
-                .map(|a| a.row.clone()),
+            art: crate::covers::of_track(pl, t).cloned(),
             title: &t.title,
             artist: t.artist().unwrap_or(s.unknown_artist),
             seconds: t.seconds().unwrap_or(0.0).round() as u32,

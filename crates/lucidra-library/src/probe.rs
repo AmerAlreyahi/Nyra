@@ -47,18 +47,7 @@ impl From<std::io::Error> for Skip {
 /// walk's stat would block a plain open until a writer comes: `O_NONBLOCK` returns at once; it
 /// changes nothing for a regular file). The caller checks the handle is a file.
 pub fn open_file(path: &Path) -> std::io::Result<File> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(path)
-    }
-    #[cfg(not(unix))]
-    {
-        File::open(path)
-    }
+    lucidra_core::cover_bytes::open(path)
 }
 
 /// The facts of `f`.
@@ -197,26 +186,18 @@ fn audio(file: &mut File, facts: &mut Facts) {
 }
 
 /// The embedded cover of the audio file at `path` (front cover, else the first picture), at most
-/// 24 MB; `None` when there is none. For the thumbnail generator.
+/// 24 MB; `None` when there is none. For the thumbnail generator (`lucidra_core::cover_bytes`,
+/// the reader the player uses too).
 pub fn audio_cover(path: &Path) -> Option<Vec<u8>> {
-    use lofty::picture::PictureType;
-    let handle = open_file(path).ok()?;
-    if !handle.metadata().ok()?.is_file() {
-        return None;
-    }
-    let file = Probe::new(BufReader::new(handle))
-        .guess_file_type()
-        .map_err(lofty::error::LoftyError::from)
-        .and_then(|p| p.read())
-        .ok()?;
-    let tag = file.primary_tag().or_else(|| file.first_tag())?;
-    let pictures = tag.pictures();
-    let front = pictures
-        .iter()
-        .find(|p| p.pic_type() == PictureType::CoverFront)
-        .or_else(|| pictures.first())?;
-    let data = front.data();
-    (data.len() <= 24 * 1024 * 1024).then(|| data.to_vec())
+    lucidra_core::cover_bytes::embedded(path)
+}
+
+/// The bytes of the picture in the folder of the audio file at `path` (`folder_art`: `cover.jpg`
+/// and its kin, one directory read per folder), at most 24 MB; `None` when there is none or it
+/// is not a readable regular file (a folder, a link loop, a FIFO). For the thumbnail generator.
+pub fn folder_cover(path: &Path) -> Option<Vec<u8>> {
+    let art = lucidra_core::folder_art::shared().get(path.parent()?)?;
+    lucidra_core::cover_bytes::file(&art)
 }
 
 #[cfg(test)]

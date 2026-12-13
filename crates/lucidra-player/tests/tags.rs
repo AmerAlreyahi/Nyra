@@ -147,3 +147,32 @@ fn ac_audio_5_tags_of_mp3_flac_ogg_opus_m4a_via_ffmpeg() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// AC-SC-5 (review): a FIFO named `cover.jpg`, or named like a song, never hangs the player's
+/// cover read (it was a blocking `fs::read` / `Probe::open`).
+#[cfg(unix)]
+#[test]
+fn ac_sc_5_a_fifo_cover_or_song_does_not_block_the_player() {
+    let dir = support::temp_dir("tags-fifo");
+    let (cover, song) = (dir.join("cover.jpg"), dir.join("song.mp3"));
+    for f in [&cover, &song] {
+        if !std::process::Command::new("mkfifo")
+            .arg(f)
+            .status()
+            .is_ok_and(|s| s.success())
+        {
+            return;
+        }
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let a = tags::cover(&Art::Folder(cover));
+        let b = tags::cover(&Art::Embedded(song));
+        let _ = tx.send((a, b));
+    });
+    let got = rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the player's cover read blocked on a FIFO");
+    assert_eq!(got, (None, None));
+    let _ = std::fs::remove_dir_all(&dir);
+}

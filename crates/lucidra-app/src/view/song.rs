@@ -149,10 +149,7 @@ pub fn words_key(state: &State, s: &'static Strings) -> Option<u64> {
 pub fn words(state: &State, s: &'static Strings) -> Option<Words> {
     let pl = &state.player;
     let t = shown(pl)?;
-    let art = pl
-        .stage_art
-        .as_ref()
-        .and_then(|(k, h)| (t.art_key() == Some(k.as_str())).then(|| h.clone()));
+    let art = crate::covers::stage_of(pl, t);
     let mut parts = vec![(t.artist().unwrap_or(s.unknown_artist).to_string(), false)];
     if let Some(album) = t.album() {
         parts.push((album.to_string(), true));

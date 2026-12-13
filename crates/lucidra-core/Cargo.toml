@@ -17,9 +17,12 @@ toml = { version = "1", default-features = false, features = ["std", "serde", "p
 # The platform config dir (XDG on Linux, %APPDATA% on Windows, Application Support on macOS).
 # Tiny (dirs + dirs-sys + option-ext), no default features to turn off. MIT OR Apache-2.0.
 dirs = "6"
+# Cover bytes (the one reader of a song's embedded picture, shared by the library and the player;
+# the same pinned lofty they use, no default features: nothing new in the tree). MIT OR Apache-2.0.
+lofty = { version = "=0.22.4", default-features = false }
 
 # The helper-process plumbing (`helper`, ADR 0017/0018): OS memory cap and parent-death check for
-# the child (`setrlimit`, `getppid`), the private temp dir (`geteuid`). Already in the tree
+# the child (`setrlimit`, `getppid`), the private temp dir (`geteuid`), and a cover file's O_NONBLOCK open. Already in the tree
 # (lucidra-media, lucidra-player, lucidra-platform); no new crate.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

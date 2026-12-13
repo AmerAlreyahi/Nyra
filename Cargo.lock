@@ -2383,6 +2383,7 @@ version = "0.0.0"
 dependencies = [
  "dirs",
  "libc",
+ "lofty",
  "serde",
  "toml 1.2.3+spec-1.1.0",
  "windows-sys 0.52.0",
