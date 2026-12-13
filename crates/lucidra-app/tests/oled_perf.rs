@@ -46,11 +46,18 @@ fn ac_oled_8_a_whole_window_frame_in_oled_against_sapphire() {
     );
 }
 
+/// How many subscriptions the state holds.
+fn subscriptions(s: &State) -> usize {
+    iced::advanced::subscription::into_recipes(s.subscription()).len()
+}
+
 /// AC-OLED-8: switching mode only changes which colours are read: the clock is not left running
-/// and nothing but the event listener (and, in Auto, the OS theme) is subscribed.
+/// and the set of subscriptions is the same in OLED, Dark and Light (the event listener); Auto adds
+/// only the OS theme's.
 #[test]
 fn ac_oled_8_a_mode_switch_leaves_nothing_running() {
     let mut s = State::new(Settings::default());
+    let mut counts = Vec::new();
     for mode in [
         ThemeMode::Oled,
         ThemeMode::Dark,
@@ -62,5 +69,13 @@ fn ac_oled_8_a_mode_switch_leaves_nothing_running() {
             !s.animating(),
             "{mode:?}: a mode switch starts no animation"
         );
+        counts.push(subscriptions(&s));
     }
+    assert_eq!(counts[0], counts[1], "OLED subscribes to what Dark does");
+    assert_eq!(counts[1], counts[2]);
+    assert_eq!(
+        counts[3],
+        counts[2] + 1,
+        "Auto adds the OS theme, nothing else"
+    );
 }
