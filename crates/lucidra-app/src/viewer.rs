@@ -99,9 +99,12 @@ pub struct Slot {
     /// Neighbour RAW had no ≥ 640 px preview: skip neighbour retries until it becomes current.
     preview_missing: bool,
     /// `ticket` was submitted as current (`allow_raw_develop = true`): if it becomes a neighbour
-    /// before delivering a level, `leave_full()` cancels it so a preview-less RAW develop never
-    /// keeps running for a neighbour (review should-fix 4).
+    /// before delivering a level, `leave_full()` cancels it when it is a RAW so a preview-less RAW
+    /// develop never keeps running for a neighbour (review should-fix 4, re-review LOW).
     open_allows_develop: bool,
+    /// Path extension names a RAW format (used by `leave_full()` when `header` has not arrived yet
+    /// so non-RAW opens are never cancelled as neighbours).
+    open_is_raw: bool,
     /// Its jobs were cancelled: results still in flight are dropped, and the next request gets
     /// a new generation.
     stale: bool,
@@ -140,6 +143,7 @@ impl Slot {
         self.flip_asked = false;
         self.preview_missing = false;
         self.open_allows_develop = false;
+        self.open_is_raw = false;
         self.stale = true;
         self.error = None;
     }
@@ -152,10 +156,10 @@ impl Slot {
             t.cancel();
         }
         self.full_asked = false;
-        if self.open_allows_develop
-            && self.level.is_none()
-            && self.header.is_none_or(|h| h.format == media::Format::Raw)
-        {
+        let is_raw = self
+            .header
+            .map_or(self.open_is_raw, |h| h.format == media::Format::Raw);
+        if self.open_allows_develop && self.level.is_none() && is_raw {
             if let Some(t) = self.ticket.take() {
                 t.cancel();
             }
@@ -837,6 +841,7 @@ impl Viewer {
             if let Some(slot) = self.images.get_mut(&path) {
                 slot.ticket = Some(ticket);
                 slot.open_allows_develop = priority == 0;
+                slot.open_is_raw = media::Format::of_path(&path) == Some(media::Format::Raw);
             }
         }
         // the full level, when the zoom asks for more pixels than the screen level has
@@ -2217,6 +2222,36 @@ mod tests {
         assert!(
             v.images.peek(&p0).unwrap().level.is_none(),
             "late Stage::Full from cancelled develop must be dropped"
+        );
+    }
+
+    #[test]
+    fn rereview_low_leave_full_does_not_cancel_non_raw_without_header() {
+        let _one = serial();
+        let p0 = PathBuf::from("/p/0.jpg");
+        let p1 = PathBuf::from("/p/1.jpg");
+        let mut v = Viewer {
+            shown: true,
+            files: vec![p0.clone(), p1.clone()],
+            index: 0,
+            viewport: Size::new(1280.0, 800.0),
+            ..Viewer::default()
+        };
+        let _ = v.want();
+        let jpg_ticket = v
+            .images
+            .peek(&p0)
+            .unwrap()
+            .ticket
+            .clone()
+            .expect("in-flight JPEG open");
+        // Navigate to p1 BEFORE p0's header has arrived: p0 is a JPEG (not RAW) and is still in
+        // the ±2 window, so its ticket must NOT be cancelled.
+        let mut s = settings::Viewer::default();
+        let _ = v.update(Msg::Go(Go::Next), &mut s, false);
+        assert!(
+            !jpg_ticket.cancelled(),
+            "non-RAW open without header must keep running as a neighbour"
         );
     }
 }
