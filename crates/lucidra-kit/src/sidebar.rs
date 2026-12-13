@@ -16,7 +16,7 @@ use iced::widget::tooltip::Position;
 use iced::widget::{Space, button, column, container};
 use iced::{Border, Center, Element, Fill, Padding};
 
-use super::anim::{Expand, Moving};
+use super::anim::{Expand, Look, Moving};
 use super::divider::divider;
 use super::focus;
 use super::icon::{self, Icon};
@@ -267,7 +267,9 @@ fn header<'a, M: Clone + 'a>(label: &'a str, open: bool, on: M) -> Element<'a, M
         .height(HEAD_H)
         .padding(dir::pad(Padding::ZERO.left(ROW_PAD_X).right(ROW_PAD_X)))
         .style(move |_, status| quiet(false, status));
-    focus::press(b, ROW_RADIUS, Some(on)).into()
+    focus::press(b, ROW_RADIUS, Some(on))
+        .look(Look::STILL)
+        .into()
 }
 
 /// An expanded row: glyph, label, count.
@@ -407,7 +409,7 @@ fn toggle<'a, M: Clone + 'a>(glyph: Icon, label: &'a str, keys: &'a str, on: M) 
         .padding(0)
         .style(move |_, status| quiet(false, status));
     hint(
-        focus::press(b, ROW_RADIUS, Some(on)),
+        focus::press(b, ROW_RADIUS, Some(on)).look(Look::STILL),
         label,
         Why::Keys(keys),
         side(),
@@ -494,7 +496,7 @@ fn stop<'a, M: Clone + 'a>(
     on: M,
     id: Option<&'static str>,
 ) -> Element<'a, M> {
-    let s = focus::press(b, corner, Some(on));
+    let s = focus::press(b, corner, Some(on)).look(Look::STILL);
     match id {
         Some(id) => s.id(id).into(),
         None => s.into(),
