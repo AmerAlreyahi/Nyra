@@ -70,6 +70,53 @@ pub struct Gone {
     pub width: f32,
 }
 
+/// What the floating player shows, borrowed from the state: compared with the kept `Gone` each
+/// update, and only cloned into a new one when something but the progress changed (no String
+/// allocated per update).
+pub struct Look<'a> {
+    pub size: Size,
+    pub art: Option<&'a iced::widget::image::Handle>,
+    pub title: &'a str,
+    pub byline: &'a str,
+    pub playing: bool,
+    pub siblings: (bool, bool),
+    pub progress: f32,
+    pub width: f32,
+}
+
+impl Look<'_> {
+    /// Everything but the progress is what `g` keeps.
+    fn same(&self, g: &Gone) -> bool {
+        self.size == g.size
+            && self.art == g.art.as_ref()
+            && self.title == g.title
+            && self.byline == g.byline
+            && self.playing == g.playing
+            && self.siblings == g.siblings
+            && self.width == g.width
+    }
+
+    pub fn own(&self) -> Gone {
+        Gone {
+            size: self.size,
+            art: self.art.cloned(),
+            title: self.title.to_string(),
+            byline: self.byline.to_string(),
+            playing: self.playing,
+            siblings: self.siblings,
+            progress: self.progress,
+            width: self.width,
+        }
+    }
+}
+
+/// What the floating player's follow found: only its progress moved, or it is a new `Gone`
+/// (`None`: nothing shows).
+pub enum Float {
+    Progress(f32),
+    Set(Option<Gone>),
+}
+
 /// What × stopped (the toast's Resume brings it back).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stopped {
@@ -301,6 +348,28 @@ impl Current {
     // ponytail: pill to card is a height glide with the new content in place (a card to pill has
     // no card remnant); a `Morph` of one rect into the other with the old card kept as a copy
     // (`exit`) is the full version.
+    pub fn float_for(&self, look: Option<Look<'_>>) -> Float {
+        match look {
+            // (nothing but the progress moved: no clone, no rebuild)
+            Some(l) if self.exit.on() && self.exit.value().is_some_and(|g| l.same(g)) => {
+                Float::Progress(l.progress)
+            }
+            l => Float::Set(l.map(|l| l.own())),
+        }
+    }
+
+    /// Applies what `float_for` found.
+    pub fn follow(&mut self, float: Float, now: Instant) {
+        match float {
+            Float::Progress(p) => {
+                if let Some(g) = self.exit.value_mut() {
+                    g.progress = p;
+                }
+            }
+            Float::Set(g) => self.follow_float(g, now),
+        }
+    }
+
     pub fn follow_float(&mut self, shown: Option<Gone>, now: Instant) {
         match shown {
             Some(g) => {
@@ -449,6 +518,41 @@ mod tests {
         c.follow_float(None, t0);
         motion::set_reduced(false);
         assert!(!c.exit.visible(t0) && !c.exit.moving(t0), "instant");
+    }
+
+    fn look(g: &Gone) -> Look<'_> {
+        Look {
+            size: g.size,
+            art: g.art.as_ref(),
+            title: &g.title,
+            byline: &g.byline,
+            playing: g.playing,
+            siblings: g.siblings,
+            progress: g.progress,
+            width: g.width,
+        }
+    }
+
+    /// AC-ML-5 (review): the update borrows what the widget shows and only builds a new `Gone`
+    /// (clones its strings) when something but the progress changed.
+    #[test]
+    fn ac_ml_5_the_float_is_rebuilt_only_when_its_inputs_change() {
+        lucidra_kit::fade::set_cpu(false);
+        motion::set_reduced(false);
+        let t0 = Instant::now();
+        let mut c = Current::default();
+        c.follow_float(Some(gone(Size::Pill)), t0);
+        let mut g = gone(Size::Pill);
+        g.progress = 0.9;
+        assert!(matches!(c.float_for(Some(look(&g))), Float::Progress(p) if p == 0.9));
+        c.follow(c.float_for(Some(look(&g))), t0);
+        assert_eq!(c.exit.value().map(|g| g.progress), Some(0.9), "progress moves in place");
+        g.title.push('!');
+        assert!(matches!(c.float_for(Some(look(&g))), Float::Set(Some(_))), "a title");
+        let mut g = gone(Size::Pill);
+        g.playing = false;
+        assert!(matches!(c.float_for(Some(look(&g))), Float::Set(Some(_))), "playing");
+        assert!(matches!(c.float_for(None), Float::Set(None)));
     }
 
     /// AC-ML-5 HERO (pill to card): a pill that turns into a card grows in height by a spring

@@ -126,8 +126,8 @@ fn copy<'a>(g: &'a crate::current::Gone, s: &'static Strings) -> Element<'a, Mes
     )
 }
 
-/// What the floating player shows now, to be kept for its exit.
-pub fn gone(state: &State, item: Item, s: &'static Strings) -> crate::current::Gone {
+/// What the floating player shows now, borrowed: kept for its exit by `Current::follow_look`.
+pub fn look<'a>(state: &'a State, item: Item, s: &'static Strings) -> crate::current::Look<'a> {
     let pl = &state.player;
     let (art, title, byline, playing, siblings, progress) = match item {
         Item::Song => {
@@ -135,11 +135,9 @@ pub fn gone(state: &State, item: Item, s: &'static Strings) -> crate::current::G
             (
                 t.and_then(|t| t.art_key())
                     .and_then(|k| pl.row_art(k))
-                    .map(|a| a.row.clone()),
-                t.map_or(String::new(), |t| t.title.clone()),
-                t.and_then(|t| t.artist())
-                    .unwrap_or(s.unknown_artist)
-                    .to_string(),
+                    .map(|a| &a.row),
+                t.map_or("", |t| t.title.as_str()),
+                t.and_then(|t| t.artist()).unwrap_or(s.unknown_artist),
                 pl.playing(),
                 (pl.has_previous(), true),
                 match pl.duration {
@@ -156,9 +154,8 @@ pub fn gone(state: &State, item: Item, s: &'static Strings) -> crate::current::G
                     .as_deref()
                     .and_then(|p| p.file_stem())
                     .and_then(|n| n.to_str())
-                    .unwrap_or("")
-                    .to_string(),
-                s.g_media.to_string(),
+                    .unwrap_or(""),
+                s.g_media,
                 v.playing(),
                 (false, false),
                 match v.duration {
@@ -168,7 +165,7 @@ pub fn gone(state: &State, item: Item, s: &'static Strings) -> crate::current::G
             )
         }
     };
-    crate::current::Gone {
+    crate::current::Look {
         size: item.size(),
         art,
         title,
@@ -178,6 +175,11 @@ pub fn gone(state: &State, item: Item, s: &'static Strings) -> crate::current::G
         progress,
         width: state.float_width(),
     }
+}
+
+/// What the floating player shows now, to be kept for its exit.
+pub fn gone(state: &State, item: Item, s: &'static Strings) -> crate::current::Gone {
+    look(state, item, s).own()
 }
 
 /// The layer over the content card: the floating player at its corner (or following a drag),
