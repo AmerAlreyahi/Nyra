@@ -22,13 +22,20 @@ pub const QUALITY: u8 = 80;
 /// into `SIDE`. Stops (an error of `Error::Io("cancelled")`) once `ticket` is cancelled.
 pub fn make(path: &Path, ticket: &Ticket, mut preview: impl FnMut(Rgba)) -> Result<Rgba, Error> {
     let cancelled = || Error::Io("cancelled".into());
-    if super::raw_helper::use_helper() && matches!(decode::sniff_file(path), Ok(Format::Raw)) {
+    let via_helper = || {
         if ticket.cancelled() {
             return Err(cancelled());
         }
-        return super::raw_helper::thumb(path, SIDE, ticket);
+        super::raw_helper::thumb(path, SIDE, ticket)
+    };
+    if super::raw_helper::use_helper() && Format::of_path(path) == Some(Format::Raw) {
+        return via_helper();
     }
     let src = decode::read(path)?;
+    if src.format == Format::Raw && super::raw_helper::use_helper() {
+        drop(src);
+        return via_helper();
+    }
     let header = decode::header(&src)?;
     if ticket.cancelled() {
         return Err(cancelled());
@@ -54,10 +61,10 @@ pub fn from_bytes(bytes: Vec<u8>) -> Result<Rgba, Error> {
 
 fn fit(src: &Source, header: &decode::Header) -> Result<Rgba, Error> {
     if src.format == Format::Raw {
-        // ponytail: RAW library thumbnails are out of scope for v0.1 (`docs/specs/raw-photos.md`);
-        // skip RAW in `thumb::make` so the grid never decodes full embedded previews or runs full
-        // Bayer develops for 320 px tiles (re-review LOW).
-        return Err(Error::Unsupported("raw".into()));
+        // AC-RAW-7: the smallest embedded preview that covers the tile, never a develop. (Shipped
+        // builds reach here only inside the helper process, through `raw_helper::thumb`.)
+        return super::raw::thumb_preview(src, header, SIDE)?
+            .ok_or_else(|| Error::Unsupported("raw".into()));
     }
     let screen = decode::screen(src, header, (SIDE, SIDE))?;
     Ok(decode::halve_to(screen, None, SIDE))
@@ -220,14 +227,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// AC-RAW-7 (was `rereview_low_thumb_skips_raw_files`): a RAW's library thumbnail is its
+    /// embedded preview fitted to the tile, never a develop; a RAW with no usable preview is
+    /// `Unsupported` (the tile keeps its placeholder).
     #[test]
-    fn rereview_low_thumb_skips_raw_files() {
+    fn ac_raw_7_thumb_uses_the_embedded_preview_and_never_develops() {
         let dir = std::env::temp_dir().join(format!("lucidra-thumb-raw-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let prev_jpg = solid_jpeg(800, 600, [10, 120, 200]);
-        for (name, prev) in [("no_prev.dng", false), ("with_prev.dng", true)] {
-            let path = dir.join(name);
-            let bytes = crate::image::testing::dng(
+        let dng_with = |prev: bool| {
+            crate::image::testing::dng(
                 64,
                 48,
                 |_, _| [30_000, 30_000, 30_000],
@@ -236,16 +245,20 @@ mod tests {
                 &[],
                 &[],
                 &[],
-            );
-            std::fs::write(&path, &bytes).unwrap();
-            assert!(
-                matches!(
-                    make(&path, &Ticket::new(), |_| {}),
-                    Err(Error::Unsupported(_))
-                ),
-                "{name}: library thumbnail skips RAW in v0.1"
-            );
-        }
+            )
+        };
+        let none = dir.join("no_prev.dng");
+        std::fs::write(&none, dng_with(false)).unwrap();
+        assert!(matches!(
+            make(&none, &Ticket::new(), |_| {}),
+            Err(Error::Unsupported(_))
+        ));
+        let some = dir.join("with_prev.dng");
+        std::fs::write(&some, dng_with(true)).unwrap();
+        let t = make(&some, &Ticket::new(), |_| {}).unwrap();
+        assert_eq!((t.width, t.height), (400, 300)); // 800 halved once: stops above SIDE
+        // the preview's colour (blue-ish), not the grey sensor
+        assert!(t.pixels[2] > t.pixels[0]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

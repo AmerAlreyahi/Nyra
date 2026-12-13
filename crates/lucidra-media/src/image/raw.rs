@@ -323,14 +323,48 @@ pub(super) fn preview(
     header: &Header,
     room: (u32, u32),
 ) -> Result<Option<Rgba>, Error> {
-    catch_rawler(|| preview_inner(src, header, room))
+    catch_rawler(|| preview_inner(src, header, room, Want::Screen))
 }
 
-fn preview_inner(src: &Source, header: &Header, room: (u32, u32)) -> Result<Option<Rgba>, Error> {
+/// A library tile's picture: the SMALLEST embedded preview whose long side is at least `side`
+/// (thumbnail, then preview, then the large one), decoded and fitted to `side`. `Ok(None)` when
+/// the file has none that big (the tile keeps its placeholder). Never develops the sensor data.
+pub(super) fn thumb_preview(
+    src: &Source,
+    header: &Header,
+    side: u32,
+) -> Result<Option<Rgba>, Error> {
+    catch_rawler(|| preview_inner(src, header, (side, side), Want::Tile(side)))
+}
+
+/// What a preview is for: the Viewer's stage (largest first, at least [`MIN_PREVIEW_SIDE`]) or a
+/// library tile (smallest first, at least the tile's side).
+#[derive(Clone, Copy)]
+enum Want {
+    Screen,
+    Tile(u32),
+}
+
+impl Want {
+    fn min_side(self) -> u32 {
+        match self {
+            Want::Screen => MIN_PREVIEW_SIDE,
+            Want::Tile(side) => side,
+        }
+    }
+}
+
+fn preview_inner(
+    src: &Source,
+    header: &Header,
+    room: (u32, u32),
+    want: Want,
+) -> Result<Option<Rgba>, Error> {
+    let min_side = want.min_side();
     let (raw_src, dec) = open_decoder(src)?;
     let estimated_bytes = match declared_preview_size(dec.as_ref(), raw_src.buf()) {
         Some((pw, ph)) => {
-            if pw == 0 || ph == 0 || pw.max(ph) < MIN_PREVIEW_SIDE {
+            if pw == 0 || ph == 0 || pw.max(ph) < min_side {
                 return Ok(None);
             }
             let b = u64::from(pw)
@@ -355,23 +389,20 @@ fn preview_inner(src: &Source, header: &Header, room: (u32, u32)) -> Result<Opti
     // (re-review LOW).
     cap_rayon_pool();
     let params = RawDecodeParams::default();
-    let img = dec
-        .preview_image(&raw_src, &params)
-        .ok()
-        .flatten()
-        .filter(|i| i.width().max(i.height()) >= MIN_PREVIEW_SIDE)
-        .or_else(|| {
-            dec.full_image(&raw_src, &params)
-                .ok()
-                .flatten()
-                .filter(|i| i.width().max(i.height()) >= MIN_PREVIEW_SIDE)
-        })
-        .or_else(|| {
-            dec.thumbnail_image(&raw_src, &params)
-                .ok()
-                .flatten()
-                .filter(|i| i.width().max(i.height()) >= MIN_PREVIEW_SIDE)
-        });
+    let big_enough = |i: &image::DynamicImage| i.width().max(i.height()) >= min_side;
+    let preview = || dec.preview_image(&raw_src, &params).ok().flatten();
+    let large = || dec.full_image(&raw_src, &params).ok().flatten();
+    let small = || dec.thumbnail_image(&raw_src, &params).ok().flatten();
+    let img = match want {
+        Want::Screen => preview()
+            .filter(big_enough)
+            .or_else(|| large().filter(big_enough))
+            .or_else(|| small().filter(big_enough)),
+        Want::Tile(_) => small()
+            .filter(big_enough)
+            .or_else(|| preview().filter(big_enough))
+            .or_else(|| large().filter(big_enough)),
+    };
     let Some(img) = img else {
         return Ok(None);
     };
