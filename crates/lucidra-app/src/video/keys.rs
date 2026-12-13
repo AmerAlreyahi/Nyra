@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The Player's keys, the chrome's beat and small state helpers.
+
+use super::*;
+
+impl Video {
+    pub(super) fn key(&mut self, key: Key, settings: &mut Settings, fx: &mut Effects) -> Task<Msg> {
+        let msg = match key {
+            Key::PlayPause => Msg::PlayPause,
+            Key::Seek { forward, fine } => {
+                let by = if fine { SEEK_FINE } else { SEEK };
+                let to = self.position + if forward { by } else { -by };
+                self.seek_to(to, true);
+                return Task::none();
+            }
+            Key::Jump { forward } => {
+                let to = self.position + if forward { SEEK_LONG } else { -SEEK_LONG };
+                self.seek_to(to, true);
+                return Task::none();
+            }
+            Key::Start => {
+                self.seek_to(0.0, true);
+                return Task::none();
+            }
+            Key::End => {
+                if let Some(d) = self.duration {
+                    self.seek_to(d, true);
+                }
+                return Task::none();
+            }
+            Key::Frame { forward } => {
+                if self.playable()
+                    && let Some(e) = &self.engine
+                {
+                    self.resume = None;
+                    if !forward {
+                        self.ended = false;
+                    }
+                    e.frame_step(forward);
+                }
+                return Task::none();
+            }
+            Key::Slower => Msg::Speed(round_speed(self.speed - SPEED_STEP)),
+            Key::Faster => Msg::Speed(round_speed(self.speed + SPEED_STEP)),
+            Key::NormalSpeed => Msg::Speed(1.0),
+            Key::VolumeUp => Msg::Volume(settings.player.volume().saturating_add(VOLUME_STEP)),
+            Key::VolumeDown => Msg::Volume(settings.player.volume().saturating_sub(VOLUME_STEP)),
+            Key::Mute => Msg::Mute,
+            Key::SubtitleMenu => {
+                self.show_chrome();
+                Msg::Menu(Menu::Subtitles)
+            }
+            Key::AudioMenu => {
+                self.show_chrome();
+                Msg::Menu(Menu::Audio)
+            }
+            Key::NextSubtitle => Msg::Subtitle(self.next_subtitle()),
+            Key::Fullscreen => Msg::Fullscreen,
+            Key::Enter => match self.resume_shown() {
+                true => Msg::Resume,
+                false => return Task::none(),
+            },
+        };
+        self.step(msg, settings, fx)
+    }
+
+    /// V: the subtitle after the selected one, Off after the last (AC-VIDEO-7).
+    pub fn next_subtitle(&self) -> Option<i64> {
+        let subs: Vec<&Track> = self.tracks_of(TrackKind::Subtitle).collect();
+        match subs.iter().position(|t| t.selected) {
+            None => subs.first().map(|t| t.id),
+            Some(i) => subs.get(i + 1).map(|t| t.id),
+        }
+    }
+
+    /// Something held the chrome and let go (a menu, the panel, a context menu closed): its
+    /// idle clock starts again (AC-UXF-1).
+    pub fn touch(&mut self) {
+        self.last_move = Instant::now();
+    }
+
+    pub(super) fn show_chrome(&mut self) {
+        self.chrome = true;
+        self.last_move = Instant::now();
+    }
+
+    pub(super) fn moved(&mut self, at: Point) {
+        let far = self.last_at.is_none_or(|p| p.distance(at) > MOVE_SLOP);
+        self.last_at = Some(at);
+        if far {
+            self.show_chrome();
+        }
+    }
+
+    pub(super) fn beat(&mut self, now: Instant) {
+        if self
+            .volume_note
+            .is_some_and(|at| now.saturating_duration_since(at) >= VOLUME_NOTE_FOR)
+        {
+            self.volume_note = None;
+        }
+        if self.may_hide() && now.saturating_duration_since(self.last_move) >= IDLE {
+            self.chrome = false;
+            self.hover = None;
+        }
+        if let Some(Resume {
+            since: Some(since), ..
+        }) = self.resume
+            && now.saturating_duration_since(since) >= RESUME_AFTER
+            && let Some(r) = self.resume.take()
+            && let Some(e) = &self.engine
+        {
+            self.position = r.at;
+            e.seek(r.at, true);
+            e.set_paused(false);
+        }
+    }
+
+    /// The resume card's countdown, 0 → 1 (the line's drawn share).
+    pub fn resume_progress(&self, now: Instant) -> f32 {
+        match self.resume.and_then(|r| r.since) {
+            Some(since) => (now.saturating_duration_since(since).as_secs_f32()
+                / RESUME_AFTER.as_secs_f32())
+            .clamp(0.0, 1.0),
+            None => 0.0,
+        }
+    }
+
+    /// Settings › Player › Hardware decoding changed (applies at once, AC-VIDEO-12).
+    pub fn set_hwdec(&self, on: bool) {
+        if let Some(e) = &self.engine {
+            e.set_hwdec(on);
+        }
+    }
+
+    /// The tracks' menu labels again (the tracks changed, or the language did).
+    pub fn relabel(&mut self) {
+        let s = crate::i18n::s();
+        self.labels = self.tracks.iter().map(|t| label(t, s)).collect();
+    }
+
+    /// The idle clock, for tests.
+    #[cfg(test)]
+    pub(super) fn idle_since(&mut self, t: Instant) {
+        self.last_move = t;
+    }
+}

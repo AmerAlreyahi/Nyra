@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! What the film shows and allows: title, tracks, rates, chrome hiding, dialogs.
+
+use super::*;
+
+impl Video {
+    /// The film's name without its extension (the controls card's title).
+    // ponytail: the file's name; mpv's `media-title` (the container's title tag) once the
+    // library reads video metadata
+    pub fn title(&self) -> String {
+        self.path
+            .as_deref()
+            .and_then(Path::file_stem)
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    /// The tracks of a kind, in mpv's order.
+    pub fn tracks_of(&self, kind: TrackKind) -> impl Iterator<Item = &Track> {
+        self.tracks.iter().filter(move |t| t.kind == kind)
+    }
+
+    /// A subtitle track is on.
+    pub fn subtitles_on(&self) -> bool {
+        self.tracks_of(TrackKind::Subtitle).any(|t| t.selected)
+    }
+
+    /// Something can be played (no error, loaded).
+    pub fn playable(&self) -> bool {
+        self.failure.is_none() && self.loaded
+    }
+
+    pub fn playing(&self) -> bool {
+        self.playable() && !self.paused && !self.ended
+    }
+
+    /// The narrow layout (`⋯`).
+    pub fn narrow(&self) -> bool {
+        self.viewport.width <= NARROW
+    }
+
+    /// The window was minimised (`true`) or shown again: the picture rate follows.
+    pub fn set_hidden(&mut self, hidden: bool) {
+        self.hidden = hidden;
+        self.sync();
+    }
+
+    /// How many pictures a second the engine publishes (`None`: all of them).
+    pub fn max_rate(&self) -> Option<u32> {
+        match (self.hidden, self.mini) {
+            (true, _) => Some(HIDDEN_FPS),
+            (false, true) => Some(CARD_FPS),
+            (false, false) => None,
+        }
+    }
+
+    /// The expanded Player covers the window (a film is open and not collapsed into the card).
+    pub fn covers(&self) -> bool {
+        self.shown && !self.mini
+    }
+
+    /// The chrome may hide by itself now (design spec §9.2).
+    pub fn may_hide(&self) -> bool {
+        self.covers()
+            && !self.panel
+            && self.chrome
+            && self.playing()
+            && !self.over.any()
+            && !self.held
+            && self.menu.is_none()
+            && self.resume.is_none()
+            && !self.scrubbing
+            && !self.dialog
+    }
+
+    /// The resume card is on screen (it shows once the film loaded: the engine is there);
+    /// before that, Enter and Esc do not act on it (the saved place must not be lost).
+    pub fn resume_shown(&self) -> bool {
+        self.resume.is_some() && self.loaded && self.failure.is_none()
+    }
+
+    /// A dialog opened or closed over the Player: the chrome stays while it is open, and its
+    /// idle clock starts again when it closes.
+    pub fn set_dialog(&mut self, open: bool) {
+        if self.dialog != open {
+            self.dialog = open;
+            self.show_chrome();
+        }
+    }
+
+    /// A beat is needed: the chrome may hide, or the resume card counts down.
+    pub fn needs_beat(&self) -> bool {
+        self.may_hide()
+            || (self.covers() && self.volume_note.is_some())
+            || (self.covers() && self.resume.is_some_and(|r| r.since.is_some()))
+    }
+
+    /// The window opened: fullscreen acts on it.
+    pub fn opened_window(&mut self, id: window::Id) {
+        self.window = Some(id);
+    }
+
+    /// The engine's events and the beat, while they can happen.
+    pub fn subscription(&self) -> Option<Subscription<Msg>> {
+        (self.engine.is_some() || self.starting)
+            .then(|| Subscription::run_with(self.generation, events).map(Msg::Engine))
+    }
+}
