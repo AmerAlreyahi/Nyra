@@ -14,10 +14,12 @@ use crate::image::orient::Orientation;
 /// Pixel buffers up to this size travel inline in the stdout frame; larger ones use the
 /// parent-created temp file (~1.5× cheaper than the pipe for 24 MP RGBA8, ADR 0017).
 pub(super) const INLINE_PIXEL_LIMIT: usize = 4 << 20;
-/// Maximum stdout/stdin frame size (16 MiB — pixel payloads > 4 MiB use the temp file).
-pub(super) const MAX_FRAME: usize = 16 << 20;
 /// Maximum temp-file pixel payload the parent will read back (8192 × 8192 × 4 = 256 MiB).
 pub(super) const MAX_TEMP_PIXELS: u64 = 268_435_456;
+/// Maximum stdout/stdin frame size: the largest pixel payload plus slack. Payloads over
+/// `INLINE_PIXEL_LIMIT` use the temp file; they travel in a frame only when there is none
+/// (the private directory is unusable): slower, but it works.
+pub(super) const MAX_FRAME: usize = MAX_TEMP_PIXELS as usize + (1 << 20);
 
 pub(super) const OP_OPEN: u8 = 1;
 pub(super) const OP_FULL: u8 = 2;
@@ -270,25 +272,25 @@ pub(super) fn encode_ok(req_id: u64, ok: &ServerOk) -> Vec<u8> {
     match &ok.pixels {
         None => enc.u8(PIXEL_NONE),
         Some((stage, rgba, temp_path)) => {
-            if rgba.pixels.len() <= super::inline_pixel_limit() {
+            // Over the inline limit the temp file is used when the app made one and it takes the
+            // pixels; otherwise they go in the frame (the pipe), never an error.
+            let in_temp = rgba.pixels.len() > super::inline_pixel_limit()
+                && !temp_path.as_os_str().is_empty()
+                && super::guard::open_for_write(temp_path)
+                    .and_then(|mut f| f.write_all(&rgba.pixels))
+                    .is_ok();
+            if in_temp {
+                enc.u8(PIXEL_TEMP_FILE);
+                enc.u8(*stage);
+                enc.u32(rgba.width);
+                enc.u32(rgba.height);
+                enc.u64(rgba.pixels.len() as u64);
+            } else {
                 enc.u8(PIXEL_INLINE);
                 enc.u8(*stage);
                 enc.u32(rgba.width);
                 enc.u32(rgba.height);
                 enc.bytes(&rgba.pixels);
-            } else {
-                match super::guard::open_for_write(temp_path)
-                    .and_then(|mut f| f.write_all(&rgba.pixels))
-                {
-                    Ok(()) => {
-                        enc.u8(PIXEL_TEMP_FILE);
-                        enc.u8(*stage);
-                        enc.u32(rgba.width);
-                        enc.u32(rgba.height);
-                        enc.u64(rgba.pixels.len() as u64);
-                    }
-                    Err(e) => return encode_err(req_id, &Error::Io(e.to_string())),
-                }
             }
         }
     }

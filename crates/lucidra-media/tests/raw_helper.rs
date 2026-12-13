@@ -220,3 +220,47 @@ fn rereview_2_a_jpeg_with_a_raw_extension_decodes_normally() {
     }
     raw_helper::shutdown();
 }
+
+/// Re-review 5: an unwritable temp dir, or a planted `lucidra-raw-<uid>`, must not break RAW opens
+/// and thumbnails: a thumbnail never needs a file, a big payload without one takes the pipe.
+#[cfg(unix)]
+#[test]
+fn rereview_5_an_unusable_temp_dir_falls_back_to_the_pipe() {
+    use std::os::unix::fs::MetadataExt;
+    let _g = setup_helper();
+    let dir = temp_dir("bad-tmp");
+    let p = dir.join("shot.dng");
+    std::fs::write(&p, valid_dng_bytes()).unwrap();
+    let uid = std::fs::metadata(&dir).unwrap().uid();
+    // 1) the temp dir cannot be created; 2) the private name is a planted symlink
+    let planted = dir.join("planted");
+    std::fs::create_dir_all(&planted).unwrap();
+    std::os::unix::fs::symlink(&dir, planted.join(format!("lucidra-raw-{uid}"))).unwrap();
+    let old = std::env::var_os("TMPDIR");
+    for tmp in [dir.join("missing/deeper"), planted] {
+        unsafe {
+            std::env::set_var("TMPDIR", &tmp);
+            // every pixel payload is "large": the temp file would be used if there were one
+            std::env::set_var("LUCIDRA_RAW_INLINE_LIMIT", "1000");
+        }
+        raw_helper::shutdown();
+        let t = thumb::make(&p, &Ticket::new(), |_| {}).expect("thumbnail without a temp dir");
+        assert_eq!((t.width, t.height), (320, 240));
+        assert_valid_dng_opens(&p);
+        let mut full = None;
+        media::full(&p, &Ticket::new(), |s| {
+            if let Ok(Step::Full(px)) = s {
+                full = Some((px.width, px.height));
+            }
+        });
+        assert_eq!(full, Some((128, 96)), "develop over the pipe with {tmp:?}");
+    }
+    unsafe {
+        std::env::remove_var("LUCIDRA_RAW_INLINE_LIMIT");
+        match old {
+            Some(v) => std::env::set_var("TMPDIR", v),
+            None => std::env::remove_var("TMPDIR"),
+        }
+    }
+    raw_helper::shutdown();
+}

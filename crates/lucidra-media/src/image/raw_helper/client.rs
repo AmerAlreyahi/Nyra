@@ -26,6 +26,18 @@ use super::{
 use crate::image::decode::{Error, Rgba};
 use crate::image::pool::Ticket;
 
+/// The parent-owned file for a payload that can exceed the inline limit, `None` when it cannot or
+/// when the private directory is unusable (unwritable, planted): the pixels then take the pipe.
+fn temp_file(can_exceed: bool) -> Option<TempGuard> {
+    // ponytail: the reason the temp file was skipped is not logged; add a once-only log line if
+    // slow 96 MB transfers are ever reported.
+    can_exceed.then(|| TempGuard::new().ok()).flatten()
+}
+
+fn temp_path(temp: &Option<TempGuard>) -> &Path {
+    temp.as_ref().map_or(Path::new(""), |t| &t.0)
+}
+
 static NEXT_REQ: AtomicU64 = AtomicU64::new(1);
 
 /// Which helper process a request goes to.
@@ -89,7 +101,9 @@ pub fn open(
         return Err(Error::Io("cancelled".into()));
     }
     let req_id = NEXT_REQ.fetch_add(1, Ordering::Relaxed);
-    let temp = TempGuard::new()?;
+    let can_exceed = allow_develop
+        || u64::from(room.0) * u64::from(room.1) * 4 > super::inline_pixel_limit() as u64;
+    let temp = temp_file(can_exceed);
     let mut enc = Encoder::new();
     enc.u64(req_id);
     enc.u8(OP_OPEN);
@@ -97,7 +111,7 @@ pub fn open(
     enc.u32(room.0);
     enc.u32(room.1);
     enc.u8(if allow_develop { FLAG_ALLOW_DEVELOP } else { 0 });
-    enc.path(&temp.0);
+    enc.path(temp_path(&temp));
     let timeout = request_timeout(if allow_develop {
         DEFAULT_FULL_TIMEOUT
     } else {
@@ -112,7 +126,7 @@ pub fn open(
         },
         req_id,
         &enc.buf,
-        &temp.0,
+        temp_path(&temp),
         timeout,
         ticket,
     )?;
@@ -138,7 +152,8 @@ pub fn thumb(path: &Path, side: u32, ticket: &Ticket) -> Result<Rgba, Error> {
         return Err(Error::Io("cancelled".into()));
     }
     let req_id = NEXT_REQ.fetch_add(1, Ordering::Relaxed);
-    let temp = TempGuard::new()?;
+    // A tile is at most `side` x `side`: always inline, never a temp file.
+    let temp = None;
     let mut enc = Encoder::new();
     enc.u64(req_id);
     enc.u8(OP_OPEN);
@@ -146,14 +161,14 @@ pub fn thumb(path: &Path, side: u32, ticket: &Ticket) -> Result<Rgba, Error> {
     enc.u32(side);
     enc.u32(side);
     enc.u8(FLAG_THUMB_ONLY);
-    enc.path(&temp.0);
+    enc.path(temp_path(&temp));
     let timeout = request_timeout(DEFAULT_OPEN_TIMEOUT);
     let resp = round_trip(
         Slot::Thumbs,
         PRIO_CURRENT,
         req_id,
         &enc.buf,
-        &temp.0,
+        temp_path(&temp),
         timeout,
         ticket,
     )?;
@@ -168,19 +183,19 @@ pub fn full(path: &Path, ticket: &Ticket) -> Result<Rgba, Error> {
         return Err(Error::Io("cancelled".into()));
     }
     let req_id = NEXT_REQ.fetch_add(1, Ordering::Relaxed);
-    let temp = TempGuard::new()?;
+    let temp = temp_file(true);
     let mut enc = Encoder::new();
     enc.u64(req_id);
     enc.u8(OP_FULL);
     enc.path(path);
-    enc.path(&temp.0);
+    enc.path(temp_path(&temp));
     let timeout = request_timeout(DEFAULT_FULL_TIMEOUT);
     let resp = round_trip(
         Slot::Viewer,
         PRIO_CURRENT,
         req_id,
         &enc.buf,
-        &temp.0,
+        temp_path(&temp),
         timeout,
         ticket,
     )?;
