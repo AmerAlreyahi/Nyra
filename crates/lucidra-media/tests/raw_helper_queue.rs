@@ -190,17 +190,20 @@ fn round3_11_shutdown_does_not_wait_for_a_running_request() {
     unsafe { std::env::remove_var("LUCIDRA_RAW_TIMEOUT_MS") };
 }
 
-/// Round 3, finding 7/10: a helper whose parent dies (even by SIGKILL) exits on its own.
+/// Starts `sleep | helper &` in a shell (so the helper's stdin stays open after its parent dies and
+/// only the watchdog or the idle exit can end it), kills the shell, and returns how long the
+/// orphan lived (`None` when it was still there after `wait`). `request` is fed to the helper.
 #[cfg(target_os = "linux")]
-#[test]
-fn round3_7_an_orphaned_helper_exits_by_itself() {
+fn orphan_lifetime(request: Option<&std::path::Path>, wait: Duration) -> Option<Duration> {
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
     let exe = env!("CARGO_BIN_EXE_lucidra-raw");
-    // `sleep | helper &`: the helper's stdin stays open, so only the watchdog can end it.
+    let feed = request.map_or(String::new(), |f| format!("cat '{}'; ", f.display()));
     let mut parent = Command::new("sh")
         .arg("-c")
-        .arg(format!("sleep 20 | '{exe}' >/dev/null & echo $!; wait"))
+        .arg(format!(
+            "({feed}sleep 20) | '{exe}' >/dev/null & echo $!; wait"
+        ))
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
@@ -211,17 +214,40 @@ fn round3_7_an_orphaned_helper_exits_by_itself() {
     let pid: u32 = line.trim().parse().unwrap();
     let alive = || std::path::Path::new(&format!("/proc/{pid}")).exists();
     thread::sleep(Duration::from_millis(300));
-    assert!(
-        alive(),
-        "helper {pid} should be running while its parent lives"
-    );
+    assert!(alive(), "helper {pid} should be running while its parent lives");
     parent.kill().unwrap();
     let _ = parent.wait();
     let t0 = Instant::now();
-    while alive() && t0.elapsed() < Duration::from_secs(3) {
+    while alive() && t0.elapsed() < wait {
         thread::sleep(Duration::from_millis(50));
     }
-    assert!(!alive(), "orphaned helper {pid} still running after 3 s");
+    (!alive()).then(|| t0.elapsed())
+}
+
+/// Round 3, finding 7/10: a helper whose parent dies (even by SIGKILL) while it works exits on its
+/// own (the watchdog), though its stdin stays open.
+#[cfg(target_os = "linux")]
+#[test]
+fn round3_7_an_orphaned_helper_exits_by_itself() {
+    let _g = setup_helper();
+    let dir = temp_dir("orphan");
+    let p = dir.join("shot.dng");
+    std::fs::write(&p, valid_dng_bytes()).unwrap();
+    // a develop request: `[id 1][OP_FULL][path][temp path ""]`, framed
+    let mut payload = 1u64.to_le_bytes().to_vec();
+    payload.push(2);
+    let path = p.to_str().unwrap().as_bytes();
+    payload.extend((path.len() as u32).to_le_bytes());
+    payload.extend(path);
+    payload.extend(0u32.to_le_bytes());
+    let mut frame = (payload.len() as u32).to_le_bytes().to_vec();
+    frame.extend(payload);
+    let f = dir.join("request.bin");
+    std::fs::write(&f, frame).unwrap();
+    unsafe { std::env::set_var("LUCIDRA_RAW_STAGE_DELAY_MS", "3000") }; // the request keeps it busy
+    let lived = orphan_lifetime(Some(&f), Duration::from_secs(3));
+    unsafe { std::env::remove_var("LUCIDRA_RAW_STAGE_DELAY_MS") };
+    assert!(lived.is_some(), "an orphaned helper kept working after 3 s");
 }
 
 /// Re-review 3: a cancel that reaches a develop does not wait for it: the helper is killed at once

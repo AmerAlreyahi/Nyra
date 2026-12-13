@@ -214,14 +214,23 @@ pub(super) fn millis_since_start() -> u64 {
 
 /// Exits the helper when its parent has changed (it died; the helper was re-parented) or when a
 /// request has run past [`SELF_DEADLINE_MS`] (`started` is the request start in ms + 1, 0 idle).
-pub(super) fn spawn_watchdog(started: &'static std::sync::atomic::AtomicU64) {
+///
+/// It sleeps (parked, no wake-ups) while no request runs; the caller unparks it at each request
+/// start. An idle helper is covered by stdin closing when the parent dies and by the idle exit.
+pub(super) fn spawn_watchdog(
+    started: &'static std::sync::atomic::AtomicU64,
+) -> Option<std::thread::Thread> {
     #[cfg(unix)]
     let parent = unsafe { libc::getppid() };
     millis_since_start();
-    let _ = std::thread::Builder::new()
+    std::thread::Builder::new()
         .name("lucidra-raw-watchdog".into())
         .spawn(move || {
             loop {
+                if started.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+                    std::thread::park();
+                    continue;
+                }
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 #[cfg(unix)]
                 if unsafe { libc::getppid() } != parent {
@@ -232,5 +241,7 @@ pub(super) fn spawn_watchdog(started: &'static std::sync::atomic::AtomicU64) {
                     std::process::exit(2);
                 }
             }
-        });
+        })
+        .ok()
+        .map(|h| h.thread().clone())
 }
