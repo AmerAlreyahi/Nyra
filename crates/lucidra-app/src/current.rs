@@ -385,7 +385,20 @@ impl Current {
                     }
                     true => {
                         if (self.card_h.target()[0] - h).abs() > 0.5 {
-                            self.card_h.set([h], now);
+                            // (only a pill turning card, or back, glides; the height of a card
+                            // that is resized with the window follows the width, or the card
+                            // would spring and clip at every step of a drag of the edge)
+                            let turned = self.exit.value().is_some_and(|old| old.size != g.size);
+                            match turned || lucidra_kit::motion::Moving::moving(&self.card_h, now) {
+                                true => self.card_h.set([h], now),
+                                false => {
+                                    self.card_h = lucidra_kit::anim::Glide::with(
+                                        [h],
+                                        motion::Move::spring(motion::HERO_OPEN),
+                                        now,
+                                    )
+                                }
+                            }
                         }
                         self.exit.refresh(g);
                     }
@@ -531,6 +544,31 @@ mod tests {
             progress: g.progress,
             width: g.width,
         }
+    }
+
+    /// AC-ML-5 (review): a card that is resized with the window (or the sidebar) follows the
+    /// width at once; only a pill turning card, or back, glides in height.
+    #[test]
+    fn ac_ml_5_a_resized_card_follows_the_width_and_does_not_glide() {
+        use lucidra_kit::motion::Moving;
+        lucidra_kit::fade::set_cpu(false);
+        motion::set_reduced(false);
+        let t0 = Instant::now();
+        let mut c = Current::default();
+        c.follow_float(Some(gone(Size::Card)), t0);
+        for (i, w) in [400.0, 380.0, 360.0, 340.0].into_iter().enumerate() {
+            let now = t0 + Duration::from_millis(16 * (i as u64 + 1));
+            let mut g = gone(Size::Card);
+            g.width = w;
+            c.follow_float(Some(g), now);
+            assert!(!c.card_h.moving(now), "step {i}: no spring while resizing");
+            assert_eq!(c.card_h.get(0, now), Size::Card.height_at(w), "step {i}");
+        }
+        // a pill turning card still glides
+        let mut p = Current::default();
+        p.follow_float(Some(gone(Size::Pill)), t0);
+        p.follow_float(Some(gone(Size::Card)), t0 + Duration::from_millis(50));
+        assert!(p.card_h.moving(t0 + Duration::from_millis(50)));
     }
 
     /// AC-ML-5 (review): the update borrows what the widget shows and only builds a new `Gone`
