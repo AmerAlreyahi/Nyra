@@ -16,6 +16,9 @@ pub use video::{Frame, Frames, Track, TrackKind, VideoEngine, VideoEvent, VideoO
 /// Gives the memory the allocator keeps after a video engine is freed back to the system
 /// (glibc keeps freed pages of the many threads' arenas mpv and FFmpeg used; docs/perf.md
 /// "Memory after close"). A no-op elsewhere.
+// ponytail: glibc only; on Windows and macOS the freed heap stays. Film thumbnails no longer need it
+// (their libmpv lives in a helper process that exits when idle, ADR 0018); the video Player still
+// does. Upgrade: `HeapCompact` / `malloc_zone_pressure_relief` if the Player's idle memory shows it.
 pub fn trim_heap() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: malloc_trim has no preconditions; it only returns free memory.

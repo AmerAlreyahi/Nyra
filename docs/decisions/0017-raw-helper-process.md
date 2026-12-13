@@ -2,6 +2,8 @@
 
 - Status: accepted (owner decision, 2026-12-13)
 - Amends: [0005 — Image decoders](0005-image-decoders.md)
+- Shared plumbing: moved to `lucidra_core::helper` by [0018](0018-frame-grabs-in-a-helper.md); the
+  decisions below are unchanged, RAW keeps its request/reply layout, limits and handler.
 - Evidence: `docs/reviews/2026-12-12-raw-photos.md` (Round 3), breaker findings (`brk_04`, `brk_05`, `brk_06`, `brk_14`, `brk_15`, `brk_17`)
 
 ## Context

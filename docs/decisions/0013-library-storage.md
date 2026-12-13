@@ -3,6 +3,8 @@
 - Status: **proposed** (builder, 2026-12-07), for the library's first slice
   (`docs/specs/library-1.md`). Needs the owner on §7 (RUSTSEC-2026-0459 vs the MSRV). §3 decided
   by the owner on 2026-12-12 (64 KiB chunks, migration 3 re-keys old catalogs).
+- Amended by: [0018](0018-frame-grabs-in-a-helper.md) (decision 5: a film's frame comes from a helper
+  process through the `frames::Source`; the cache, sizes and trim are unchanged).
 - Builds on: PLAN.md §2 budgets, §4.2 threads, §6 data model and caches, §8 Phase 3; ADR 0011
   (decode pool, tickets, preview first); spike C (`spikes/grid/RESULTS.md`).
 

@@ -21,6 +21,18 @@ dirs = "6"
 # the same pinned lofty they use, no default features: nothing new in the tree). MIT OR Apache-2.0.
 lofty = { version = "=0.22.4", default-features = false }
 
+# The helper-process plumbing (`helper`, ADR 0017/0018): OS memory cap and parent-death check for
+# the child (`setrlimit`, `getppid`), the private temp dir (`geteuid`), and a cover file's O_NONBLOCK open. Already in the tree
+# (lucidra-media, lucidra-player, lucidra-platform); no new crate.
 [target.'cfg(unix)'.dependencies]
-# O_NONBLOCK for opening a cover file (already in the tree: lucidra-library, lucidra-player; no size).
 libc = "0.2"
+
+# Windows Job Object (memory cap + kill-on-close) for the helper child. Already in the tree via
+# `lucidra-media` / `lucidra-platform` / `winit`; no new crate.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", default-features = false, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }

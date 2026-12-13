@@ -933,6 +933,111 @@ Honest limits: a real GPU's draw time is not in these numbers (the grid draws at
 every level); the Windows touchpad pinch path is not measured on hardware; the first step to a level builds that
 level's layout once .
 
+## Video thumbnails (2026-12-13, `docs/specs/video-thumbnails.md` AC-VT-5, builder)
+
+Machine: the builder's WSL2 container, **20 vCPU shared with other agents' builds (load average 9-20 during the
+runs, so every number is noisy and a quiet laptop should do better)**, Ubuntu 24.04, release build,
+**libmpv 0.37.0 (Ubuntu) with no GPU video decoder** (hardware decoding falls back to software here), films
+from `scripts/fixtures.sh` (ffmpeg: H.264 / HEVC / VP9 / AV1 test patterns of 2-3 s). Not measured: Windows 11 +
+RTX 3090 and macOS (the owner's runs; the commands are below, `grab_bench one` works on every OS).
+
+Method. `cargo run --release -p lucidra-player --example grab_bench -- one <films>` (first grab on a new handle,
+then the median of 7 on the kept handle; "first frame" = the 10 % frame accepted, "three frames" = 10 %, 25 % and
+50 % all taken, the cost of a black first frame) and `-- pool <film> 3 10 33` (three threads grabbing in a loop
+for 10 s, RSS and CPU sampled from /proc, then 33 s idle). The scroll rows are
+`cargo test --release -p lucidra-app --test library_perf -- --ignored --nocapture ac_vt_5` (the 100k-item fling
+of `ac_lib_10`, alone and then with three threads grabbing the 4K film at full tilt).
+
+**Grab time per film** (ms, medians; one grab = open, first frame, seek, screenshot to JPEG; the decode to 320 px is excluded):
+
+| Film | Software decoding (Settings off): new handle / first frame / three frames | Hardware decoding on (the Settings default): new handle / first frame / three frames |
+|---|---|---|
+| 1080p H.264 | 138 / **84** / 234 | 419 / 231 / 391 |
+| 4K HEVC | 388 / **366** / 795 | 299 / 272 / 409 |
+| 1080p HEVC | 101 / 91 / 247 | 177 / 173 / 226 |
+| 1080p VP9 | 76 / 82 / 239 | 232 / 226 / 370 |
+| 8K H.264 (3 frames) | 263 / 234 / 626 | 407 / 404 / 713 |
+| 640x360 H.264, black for 4 s (30 s long) | 31 / 26 / 59 | 175 / 172 / 256 |
+| 10 hours, 64x36 | 7 / 7 / 12 | 258 / 247 / 266 |
+
+Reading. A 1080p film costs about 85 ms of one core (so 3 pool threads make ~30 a second on a busy machine:
+`pool` row below), a 4K HEVC one about 370 ms (8 a second). A nearly black first frame costs the extra seeks
+(+150-430 ms for the 4K and 1080p films here). **On this machine the hardware-decoding switch makes a grab
+slower, not faster, for everything but 4K HEVC** (a failed probe costs ~150-250 ms per grab); on a real GPU it
+is unmeasured. Decided (lead, after the review): a grab always decodes in software; the switch is for
+playback.
+
+**Pool at full tilt** (3 threads, software decoding, one film in a loop for 10 s, then idle):
+
+| Film | Grabs/s | CPU | RSS peak (3 handles) | RSS right after | RSS 33 s idle (handles freed) | CPU while idle |
+|---|---|---|---|---|---|---|
+| 1080p H.264 | 31.4 | 311 % of one core | 296 MB | 296 MB | 81 MB | 0 ms in 5 s |
+| 4K HEVC | 8.3 | 328 % | 679 MB | 657 MB | 67 MB | 0 ms in 5 s |
+
+The idle 67-81 MB is libmpv and FFmpeg's code and tables, loaded at the first grab and never unloaded (a
+shared, file-backed share of it): the **idle-RSS cost of a library with films is one libmpv load**, which
+before this item happened only at the first play. `idle_handles` is 3 right after the load and **0** after 30 s;
+the janitor thread exists only in between, so nothing ticks while idle. The handles carry 8 MiB demuxer caches,
+one decode thread each (two threads: peak 334 / 986 MB), and the heap is trimmed when the last one is freed
+(before the trim: 140 / 265 MB left after idle).
+
+**Scroll while grabbing** (100,000 items, the UI thread's work per scroll step, 2,000 steps, three threads
+grabbing the 4K film during the second run; release):
+
+| Metric (budget 16 ms) | Alone | While grabbing |
+|---|---|---|
+| Scroll update | p50 0.001, p99 0.006, max 1.113 ms | p50 0.001, p99 0.007, max 0.045 ms |
+| View build | p50 0.086, p99 0.239, max 0.887 ms | p50 0.092, p99 0.240, max 4.266 ms |
+
+Unchanged within noise (the one 4.3 ms maximum is a single step on an oversubscribed machine, a quarter of
+the frame budget). Not measured: a real GPU's draw time and a real scroll with the compositor (nothing here
+touches them: a frame arrives as a thumbnail like a photo's).
+
+**Cost of the JPEG hop** (mpv writes a JPEG, the library decodes it DCT-scaled to 320 px): the encode is inside
+the grab times above; the decode was not timed separately (the same `thumb::from_bytes` path as a photo cover,
+docs/perf.md "Library - thumbnails"). If the grab ever needs to be faster, `screenshot-raw` through
+`mpv_command_node` skips both (ponytail in the spec); not worth it before a number says so.
+
+### Video thumbnails after the review (2026-12-13): the grab in a helper process (ADR 0018)
+
+Same machine and method as above (noisy shared box; release; software decoding, now the only mode). The in-process
+column is the engine called directly (`grab_bench` without `LUCIDRA_BENCH_CHILD`), the helper column is what the
+app does (`LUCIDRA_BENCH_CHILD=target/release/lucidra-grab`). Commands: `grab_bench one <films>` and
+`grab_bench pool <film> 3 8 34`.
+
+| Film | In process: new handle / first frame / three frames (ms) | Through the helper: new handle / first frame / three frames (ms) |
+|---|---|---|
+| 1080p H.264 | 144 / 82 / 228 | 215 / 102 / 380 |
+| 4K HEVC | 392 / 346 / 745 | 395 / 383 / 891 |
+| 8K H.264 | 234 / 236 / 745 | 241 / 208 / 608 |
+
+Reading. The helper adds about 20 ms to a grab (a pipe round trip and one JPEG copy; +24 % at 1080p, +11 % at 4K,
+none at 8K where it is noise), 70 ms once per child (the spawn: first handle 144 → 215 ms). The three-frame column
+is the cost of a nearly black first frame: each rejected frame also costs the 40 ms the child waits for the app's
+verdict, so 228 → 380 ms at 1080p (a good first frame, the usual case, pays nothing).
+
+Pool of 3 threads, one film in a loop for 8 s, in the SAME session (the box was quieter than for the first
+run, so these supersede the 31.7 / 28.9 pair: the earlier -9 % was noise). "grab_bench RSS" is the resident size of
+the `grab_bench` process, which stands in for the app (it holds nothing but the bench loop and the library
+crates; the real app's idle number is a separate measurement, not made here); the helpers' columns are summed
+over the three children.
+
+| Pool of 3, one film in a loop | Grabs/s | grab_bench CPU | Helpers' CPU | grab_bench RSS peak / after | Helpers' RSS peak |
+|---|---|---|---|---|---|
+| 1080p, in process | 35.9 | 332 % of one core | none | 302 / 279 MB | none |
+| 1080p, helpers | 36.1 | 1 % | 332 % | **3 / 3 MB** | 429 MB |
+| 4K HEVC, in process | 8.3 | 316 % | none | 654 / 590 MB | none |
+| 4K HEVC, helpers | 8.2 | 0 % | 323 % | **3 / 4 MB** | 791 MB |
+
+Reading. The work moved, it did not grow: the same grabs per second for the same total CPU (the pipe and the
+JPEG copy are inside the noise). What changed is where the memory and the CPU sit and for how long: the
+process that holds the UI no longer holds libmpv.
+
+Idle (34 s after the last grab): `grab_bench` RSS **3 MB**, helpers alive **0**, CPU 0 ms in 5 s (in process: 67-81 MB
+resident for the rest of the session, +58 MB after one grab and +144 MB after a mixed run in the break round).
+After 500 scrolled films (a third cancelled at once, 99 unplayable): **0 frame files left** (was 94 files,
+54 MB), the bench's file descriptors 7 against 4 at the start (one idle pipe per child, bounded by the three).
+
 ## Song covers (AC-SC-4, branch `feat/song-covers`)
 
 Release build, CPU side, this machine. 10,000 songs; All songs builds only the rows on screen and a screen

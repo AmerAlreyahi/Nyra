@@ -391,6 +391,9 @@ pub struct Library {
     last_scrolled: Option<(Which, f32)>,
     fade_now: Instant,
     pending: HashMap<Id, Ticket>,
+    /// Files whose thumbnail could not be made (a film mpv cannot play, a damaged photo): not asked
+    /// again this session even after the LRU dropped their `Thumb::None`.
+    failed: HashSet<Id>,
     /// The song rows' own requests (AC-SC-1): a row's small cover is a different picture from the
     /// grid's thumbnail of the same file, asked and kept apart from it.
     row_pending: HashMap<Id, Ticket>,
@@ -445,6 +448,7 @@ impl Default for Library {
             last_scrolled: None,
             fade_now: Instant::now(),
             pending: HashMap::new(),
+            failed: HashSet::new(),
             row_pending: HashMap::new(),
             rows: Thumbs::new(THUMB_BUDGET),
             pool: None,
@@ -1102,6 +1106,16 @@ impl Library {
     }
 
     /// `id`'s thumbnail opacity (0..1, `Soft`): 1 unless it arrived a moment ago.
+    /// Whether `id`'s thumbnail failed this session (it is not asked again).
+    pub fn failed(&self, id: &Id) -> bool {
+        self.failed.contains(id)
+    }
+
+    /// Whether `id`'s thumbnail is being made now (asked, not yet in).
+    pub fn asked(&self, id: &Id) -> bool {
+        self.pending.contains_key(id)
+    }
+
     pub fn thumb_alpha(&self, id: &Id) -> f32 {
         match self.fresh.get(id) {
             Some(shown) => shown.alpha(self.fade_now),
@@ -1137,7 +1151,12 @@ impl Library {
                     bytes,
                 )
             }
-            None => (Thumb::None, 64),
+            None => {
+                if final_ {
+                    self.failed.insert(id);
+                }
+                (Thumb::None, 64)
+            }
         };
         // AC-MR-6: a picture that turns up on a tile that had none fades in, if it was made just
         // now (a preview, or written to the cache: `wrote`); one read back from the disk cache
@@ -1286,7 +1305,8 @@ impl Library {
                 store.get_mut(&it.id),
                 Some(Thumb::None | Thumb::Picture { final_: true, .. })
             );
-            if has_final || pending.contains_key(&it.id) {
+            if has_final || (!rows && self.failed.contains(&it.id)) || pending.contains_key(&it.id)
+            {
                 continue;
             }
             let Some(path) = cat.path(item) else { continue };
@@ -1301,16 +1321,24 @@ impl Library {
                     }
                     let before = thumbs::file(&cache, &id).exists();
                     let preview_to = to.clone();
-                    let made = thumbs::load_or_make(&cache, &id, &path, kind, ticket, |p| {
-                        if row.is_none() {
-                            let _ = preview_to.unbounded_send(Inbox::Thumb(
-                                id,
-                                Some(Arc::new(p)),
-                                false,
-                                0,
-                            ));
-                        }
-                    });
+                    let made = thumbs::load_or_make(
+                        &cache,
+                        &id,
+                        &path,
+                        kind,
+                        ticket,
+                        |p| {
+                            if row.is_none() {
+                                let _ = preview_to.unbounded_send(Inbox::Thumb(
+                                    id,
+                                    Some(Arc::new(p)),
+                                    false,
+                                    0,
+                                ));
+                            }
+                        },
+                        &*crate::film_frames::source(ticket),
+                    );
                     let wrote = match (&made, before) {
                         (thumbs::Made::Picture(_), false) => {
                             std::fs::metadata(thumbs::file(&cache, &id)).map_or(0, |m| m.len())

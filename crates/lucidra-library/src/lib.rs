@@ -8,6 +8,7 @@
 //! a channel when there is no work.
 pub mod catalog;
 pub mod db;
+pub mod frames;
 pub mod ident;
 pub mod index;
 pub mod kind;
@@ -15,6 +16,8 @@ pub mod mp4;
 pub mod pathbytes;
 pub mod probe;
 pub mod thumbs;
+#[cfg(test)]
+mod thumbs_film_tests;
 pub mod walk;
 
 use std::collections::{HashSet, VecDeque};

@@ -36,7 +36,15 @@ fn ac_sc_4_ten_thousand_songs_in_five_hundred_folders() {
         for (i, song) in songs.iter().enumerate() {
             let mut id = [3u8; 32];
             id[..8].copy_from_slice(&(i as u64).to_le_bytes());
-            let m = thumbs::load_or_make(&cache, &id, song, Kind::Audio, &Ticket::new(), |_| {});
+            let m = thumbs::load_or_make(
+                &cache,
+                &id,
+                song,
+                Kind::Audio,
+                &Ticket::new(),
+                |_| {},
+                &lucidra_library::frames::none,
+            );
             assert!(matches!(m, Made::Picture(_)));
         }
         let ms = t.elapsed().as_secs_f64() * 1e3;

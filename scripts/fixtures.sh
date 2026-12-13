@@ -242,6 +242,30 @@ if has_enc libvpx-vp9; then
   vclip video/vp9-1080p.webm 1920x1080 3 -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -b:v 2M -pix_fmt yuv420p -- -c:a libopus
 else skip "video/vp9-*" "ffmpeg has no libvpx-vp9"; fi
 
+# ---------------------------------------------------------------- film thumbnails (docs/specs/video-thumbnails.md)
+# Inputs for the frame-grab checks and `docs/perf.md` "Video thumbnails": a film that starts black
+# (the 10 % frame is dark, the 25 % one is not), a short one (the 1 s rule), the hostile ones.
+if has_enc libx264; then
+  gen video/vt-dark-start-30s.mp4 "${FF[@]}" -f lavfi -i "testsrc2=size=640x360:rate=25,eq=brightness=-1:enable='lt(t,4)'" \
+    -t 30 -c:v libx264 -preset veryfast -pix_fmt yuv420p "$VID/vt-dark-start-30s.mp4"
+  gen video/vt-short-5s.mp4 "${FF[@]}" -f lavfi -i "testsrc2=size=320x180:rate=25" \
+    -t 5 -c:v libx264 -preset veryfast -pix_fmt yuv420p "$VID/vt-short-5s.mp4"
+  if [ "$QUICK" = 0 ]; then
+    # ten hours long (one 64 x 36 frame a second: small, quick to make)
+    gen video/vt-long-10h.mp4 "${FF[@]}" -f lavfi -i "testsrc2=size=64x36:rate=1" \
+      -t 36000 -c:v libx264 -preset ultrafast -g 250 -pix_fmt yuv420p "$VID/vt-long-10h.mp4"
+    gen video/vt-8k.mp4 "${FF[@]}" -f lavfi -i "testsrc2=size=7680x4320:rate=1" \
+      -t 3 -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$VID/vt-8k.mp4"
+  else skip "video/vt-long-10h.mp4, video/vt-8k.mp4" "--quick"; fi
+  # no picture at all
+  gen video/vt-audio-only.mp4 "${FF[@]}" -f lavfi -i "sine=frequency=440:sample_rate=48000" \
+    -t 3 -vn -c:a aac "$VID/vt-audio-only.mp4"
+  [ -s "$VID/h264-1080p.mp4" ] && gen video/vt-truncated.mp4 bash -c \
+    'head -c $(( $(wc -c < "$1") / 2 )) "$1" > "$0"' "$VID/vt-truncated.mp4" "$VID/h264-1080p.mp4"
+else skip "video/vt-*" "ffmpeg has no libx264"; fi
+[ -e "$VID/vt-empty.mp4" ] || { : > "$VID/vt-empty.mp4"; MADE+=("video/vt-empty.mp4 (0 bytes)"); }
+gen video/vt-undecodable.mkv bash -c 'head -c 65536 /dev/urandom > "$0"' "$VID/vt-undecodable.mkv"
+
 # ---------------------------------------------------------------- audio (tags + cover)
 COVER="$TMP/cover.jpg"
 "${FF[@]}" -f lavfi -i "testsrc2=size=600x600:rate=1" -frames:v 1 -q:v 4 "$COVER" 2>/dev/null

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Wire format of the `lucidra-raw` helper: length-prefixed frames, the little-endian
 //! encoder/decoder, request/response layout.
-use std::ffi::OsString;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -23,19 +22,11 @@ pub(super) const MAX_FRAME: usize = MAX_TEMP_PIXELS as usize + (1 << 20);
 
 pub(super) const OP_OPEN: u8 = 1;
 pub(super) const OP_FULL: u8 = 2;
-/// `[id 0][OP_CANCEL][target id u64]`: stop the running request with that id between stages.
-pub(super) const OP_CANCEL: u8 = 3;
 
 pub(super) const FLAG_ALLOW_DEVELOP: u8 = 1 << 0;
 pub(super) const FLAG_THUMB_ONLY: u8 = 1 << 1;
 
-pub(super) const STATUS_OK: u8 = 0;
-pub(super) const STATUS_ERR: u8 = 1;
-/// The first frame a helper writes: `[id 0][STATUS_HELLO][protocol u32][version][build id]`.
-pub(super) const STATUS_HELLO: u8 = 2;
-/// `[id][STATUS_DEVELOPING]`: sent once, before the long develop stage of a request. A Cancel that
-/// reaches a request past this point kills the helper (a develop does not stop between stages).
-pub(super) const STATUS_DEVELOPING: u8 = 3;
+/// Reply statuses and the hello/cancel/unstoppable frames are the plumbing's (`wire`).
 /// Bumped whenever the frames change.
 pub(super) const PROTOCOL: u32 = 1;
 
@@ -46,186 +37,10 @@ pub(super) const PIXEL_TEMP_FILE: u8 = 2;
 pub(super) const STAGE_SCREEN: u8 = 1;
 pub(super) const STAGE_FULL: u8 = 2;
 
-// --- Framing & binary codec ---
+// --- Framing & binary codec (shared with every helper: `lucidra_core::helper::wire`) ---
 
-pub(super) fn write_frame(w: &mut impl Write, payload: &[u8]) -> std::io::Result<()> {
-    let len = u32::try_from(payload.len())
-        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "frame too large"))?;
-    w.write_all(&len.to_le_bytes())?;
-    w.write_all(payload)?;
-    w.flush()
-}
-
-pub(super) fn read_frame(r: &mut impl Read) -> Result<Option<Vec<u8>>, Error> {
-    let mut len_buf = [0u8; 4];
-    match r.read_exact(&mut len_buf) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
-        Err(e) => return Err(Error::Io(e.to_string())),
-    }
-    let len = u32::from_le_bytes(len_buf) as usize;
-    if len > MAX_FRAME {
-        return Err(Error::Damaged("helper frame exceeds limit".into()));
-    }
-    let mut buf = vec![0u8; len];
-    r.read_exact(&mut buf)
-        .map_err(|_| Error::Damaged("truncated helper frame".into()))?;
-    Ok(Some(buf))
-}
-
-pub(super) struct Encoder {
-    pub(super) buf: Vec<u8>,
-}
-
-impl Encoder {
-    pub(super) fn new() -> Self {
-        Self {
-            buf: Vec::with_capacity(256),
-        }
-    }
-    pub(super) fn u8(&mut self, v: u8) {
-        self.buf.push(v);
-    }
-    pub(super) fn u32(&mut self, v: u32) {
-        self.buf.extend_from_slice(&v.to_le_bytes());
-    }
-    pub(super) fn u64(&mut self, v: u64) {
-        self.buf.extend_from_slice(&v.to_le_bytes());
-    }
-    pub(super) fn f64(&mut self, v: f64) {
-        self.buf.extend_from_slice(&v.to_le_bytes());
-    }
-    pub(super) fn bytes(&mut self, b: &[u8]) {
-        self.u32(b.len() as u32);
-        self.buf.extend_from_slice(b);
-    }
-    pub(super) fn opt_str(&mut self, s: Option<&str>) {
-        match s {
-            Some(v) => {
-                self.u8(1);
-                self.bytes(v.as_bytes());
-            }
-            None => self.u8(0),
-        }
-    }
-    pub(super) fn opt_f64(&mut self, v: Option<f64>) {
-        match v {
-            Some(x) => {
-                self.u8(1);
-                self.f64(x);
-            }
-            None => self.u8(0),
-        }
-    }
-    pub(super) fn opt_u32(&mut self, v: Option<u32>) {
-        match v {
-            Some(x) => {
-                self.u8(1);
-                self.u32(x);
-            }
-            None => self.u8(0),
-        }
-    }
-    pub(super) fn path(&mut self, p: &Path) {
-        let raw = path_to_bytes(p);
-        self.bytes(&raw);
-    }
-}
-
-pub(super) struct Decoder<'a> {
-    buf: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Decoder<'a> {
-    pub(super) fn new(buf: &'a [u8]) -> Self {
-        Self { buf, pos: 0 }
-    }
-    pub(super) fn take(&mut self, n: usize) -> Option<&'a [u8]> {
-        let end = self.pos.checked_add(n)?;
-        let s = self.buf.get(self.pos..end)?;
-        self.pos = end;
-        Some(s)
-    }
-    pub(super) fn u8(&mut self) -> Option<u8> {
-        Some(self.take(1)?[0])
-    }
-    pub(super) fn u32(&mut self) -> Option<u32> {
-        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
-    }
-    pub(super) fn u64(&mut self) -> Option<u64> {
-        Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
-    }
-    pub(super) fn f64(&mut self) -> Option<f64> {
-        Some(f64::from_le_bytes(self.take(8)?.try_into().ok()?))
-    }
-    pub(super) fn bytes(&mut self) -> Option<&'a [u8]> {
-        let len = self.u32()? as usize;
-        self.take(len)
-    }
-    pub(super) fn opt_str(&mut self) -> Option<Option<String>> {
-        match self.u8()? {
-            0 => Some(None),
-            1 => Some(Some(String::from_utf8_lossy(self.bytes()?).into_owned())),
-            _ => None,
-        }
-    }
-    pub(super) fn opt_f64(&mut self) -> Option<Option<f64>> {
-        match self.u8()? {
-            0 => Some(None),
-            1 => Some(Some(self.f64()?)),
-            _ => None,
-        }
-    }
-    pub(super) fn opt_u32(&mut self) -> Option<Option<u32>> {
-        match self.u8()? {
-            0 => Some(None),
-            1 => Some(Some(self.u32()?)),
-            _ => None,
-        }
-    }
-    pub(super) fn path(&mut self) -> Option<PathBuf> {
-        bytes_to_path(self.bytes()?)
-    }
-}
-
-#[cfg(unix)]
-pub(super) fn path_to_bytes(p: &Path) -> Vec<u8> {
-    use std::os::unix::ffi::OsStrExt;
-    p.as_os_str().as_bytes().to_vec()
-}
-
-#[cfg(unix)]
-pub(super) fn bytes_to_path(b: &[u8]) -> Option<PathBuf> {
-    use std::os::unix::ffi::OsStrExt;
-    Some(PathBuf::from(OsString::from(std::ffi::OsStr::from_bytes(
-        b,
-    ))))
-}
-
-#[cfg(windows)]
-pub(super) fn path_to_bytes(p: &Path) -> Vec<u8> {
-    use std::os::windows::ffi::OsStrExt;
-    p.as_os_str()
-        .encode_wide()
-        .flat_map(|w| w.to_le_bytes())
-        .collect()
-}
-
-#[cfg(windows)]
-pub(super) fn bytes_to_path(b: &[u8]) -> Option<PathBuf> {
-    use std::os::windows::ffi::OsStringExt;
-    if !b.len().is_multiple_of(2) {
-        return None;
-    }
-    let wide: Vec<u16> = b
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| u16::from_le_bytes(*c))
-        .collect();
-    Some(PathBuf::from(OsString::from_wide(&wide)))
-}
+use lucidra_core::helper::wire::{self, STATUS_ERR, STATUS_OK};
+pub(super) use lucidra_core::helper::wire::{Decoder, Encoder};
 
 /// What the helper returns for a successful request.
 pub(super) struct ServerOk {
@@ -442,35 +257,16 @@ pub(super) fn decode_response(
 }
 
 pub(super) fn encode_hello() -> Vec<u8> {
-    let mut enc = Encoder::new();
-    enc.u64(0);
-    enc.u8(STATUS_HELLO);
-    enc.u32(PROTOCOL);
-    enc.bytes(env!("CARGO_PKG_VERSION").as_bytes());
-    enc.bytes(env!("LUCIDRA_BUILD_ID").as_bytes());
-    enc.buf
+    wire::hello_frame(
+        PROTOCOL,
+        env!("CARGO_PKG_VERSION"),
+        lucidra_build_id::BUILD_ID,
+    )
 }
 
 /// True when `frame` is a hello from a helper of this very build (same protocol, version and
-/// build id).
+/// build id). The hub compares the frame itself; this names the rule for the test.
+#[cfg(test)]
 pub(super) fn is_current_hello(frame: &[u8]) -> bool {
     frame == encode_hello()
-}
-
-pub(super) fn encode_developing(req_id: u64) -> Vec<u8> {
-    let mut enc = Encoder::new();
-    enc.u64(req_id);
-    enc.u8(STATUS_DEVELOPING);
-    enc.buf
-}
-
-/// True when `frame` is the develop notice of request `req_id`.
-pub(super) fn is_developing(frame: &[u8], req_id: u64) -> bool {
-    frame == encode_developing(req_id)
-}
-
-/// The id a Cancel frame points at (`None` for any other frame).
-pub(super) fn cancel_target(frame: &[u8]) -> Option<u64> {
-    let mut dec = Decoder::new(frame);
-    (dec.u64()? == 0 && dec.u8()? == OP_CANCEL).then(|| dec.u64())?
 }
