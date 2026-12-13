@@ -99,7 +99,12 @@ pub fn view(state: &State) -> Element<'_, Message> {
                     .width(Fill)
                     .height(Fill),
             ),
-            stage_out(state, s)
+            stage_out(state, s),
+            // (the glass pipeline made while idle, AC-FO-2: draws nothing; an empty space after)
+            match state.warm.drawing() {
+                true => lucidra_kit::glass::warm(),
+                false => iced::widget::Space::new().into(),
+            }
         ]
         .width(Fill)
         .height(Fill)

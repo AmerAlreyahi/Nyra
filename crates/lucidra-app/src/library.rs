@@ -191,6 +191,17 @@ pub enum Inbox {
 pub struct Effects {
     pub save: bool,
     pub open: Option<Open>,
+    /// The grid's thumbnail of the photo `open` asks for, if it has one in memory: the Viewer
+    /// shows it at once while the photo decodes (AC-FO-1).
+    pub cover: Option<Cover>,
+}
+
+/// A thumbnail on its way to the Viewer as the first picture of a photo being opened.
+#[derive(Debug, Clone)]
+pub struct Cover {
+    pub handle: Handle,
+    pub w: u32,
+    pub h: u32,
 }
 
 /// An item to open.
@@ -715,6 +726,15 @@ impl Library {
             }
             Msg::Open(item, id, from) => {
                 fx.open = self.resolve(item, &id).and_then(|i| self.open(i, from));
+                if let (Some(Open::Photos(..)), Some(Thumb::Picture { handle, w, h, .. })) =
+                    (&fx.open, self.thumbs.peek(&id))
+                {
+                    fx.cover = Some(Cover {
+                        handle: handle.clone(),
+                        w: *w,
+                        h: *h,
+                    });
+                }
                 Task::none()
             }
             Msg::Jump(y) => {

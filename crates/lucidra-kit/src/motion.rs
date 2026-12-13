@@ -111,6 +111,12 @@ pub const SCROLLBAR_FADE: Duration = Duration::from_millis(300);
 // --- Behaviour timers (not animations, but time the user feels: defined once, here) ---
 /// Media chrome hides after this long without the pointer or a key (viewer, player).
 pub const IDLE: Duration = Duration::from_millis(2000);
+/// The idle warm-up of the glass pipeline starts this long after the window opened (the library has
+/// drawn its first screen; a one-shot wait, not a poll), reads the adapter probe `WARM_PROBE` later
+/// and keeps its empty primitive in the view for `WARM_HOLD` (a frame or two).
+pub const WARM_AFTER: Duration = Duration::from_millis(1500);
+pub const WARM_PROBE: Duration = Duration::from_millis(400);
+pub const WARM_HOLD: Duration = Duration::from_millis(150);
 /// Two clicks this close are a double click.
 pub const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 /// A toast (resume, Copied, Undo) stays this long.
