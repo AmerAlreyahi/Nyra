@@ -17,11 +17,15 @@ static CANCELLED: AtomicU64 = AtomicU64::new(0);
 /// self-imposed deadline reads it).
 static REQUEST_STARTED: AtomicU64 = AtomicU64::new(0);
 
-fn check(req_id: u64) -> Result<(), Error> {
-    // Testing builds can slow every stage, to give a Cancel something to interrupt.
+/// Testing builds can slow every stage, to give a Cancel something to interrupt.
+fn stage_delay() {
     if let Some(ms) = super::hook("LUCIDRA_RAW_STAGE_DELAY_MS").and_then(|v| v.parse().ok()) {
         std::thread::sleep(std::time::Duration::from_millis(ms));
     }
+}
+
+fn check(req_id: u64) -> Result<(), Error> {
+    stage_delay();
     if CANCELLED.load(Ordering::Relaxed) == req_id {
         return Err(Error::Io("cancelled".into()));
     }
@@ -59,7 +63,7 @@ pub fn serve() -> ! {
         });
     while let Ok(req_buf) = rx.recv() {
         REQUEST_STARTED.store(millis_since_start() + 1, Ordering::Relaxed);
-        let resp_buf = handle_request(&req_buf);
+        let resp_buf = handle_request(&req_buf, &mut writer);
         REQUEST_STARTED.store(0, Ordering::Relaxed);
         if write_frame(&mut writer, &resp_buf).is_err() {
             break;
@@ -68,7 +72,17 @@ pub fn serve() -> ! {
     std::process::exit(0);
 }
 
-fn handle_request(buf: &[u8]) -> Vec<u8> {
+/// Tells the app the long develop stage begins: from here a Cancel cannot stop the request
+/// between stages, so the app kills this helper instead of waiting (about 70 ms to respawn).
+fn announce_develop(req_id: u64, w: &mut impl std::io::Write) {
+    let _ = write_frame(w, &encode_developing(req_id));
+    // (testing builds: a develop that takes long enough to cancel)
+    if let Some(ms) = super::hook("LUCIDRA_RAW_DEVELOP_DELAY_MS").and_then(|v| v.parse().ok()) {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+}
+
+fn handle_request(buf: &[u8], w: &mut impl std::io::Write) -> Vec<u8> {
     let mut dec = Decoder::new(buf);
     let Some(req_id) = dec.u64() else {
         return encode_err(0, &Error::Damaged("malformed helper request".into()));
@@ -77,8 +91,8 @@ fn handle_request(buf: &[u8]) -> Vec<u8> {
         return encode_err(req_id, &Error::Damaged("malformed helper op".into()));
     };
     let result = match op {
-        OP_OPEN => handle_open(req_id, &mut dec),
-        OP_FULL => handle_full(req_id, &mut dec),
+        OP_OPEN => handle_open(req_id, &mut dec, w),
+        OP_FULL => handle_full(req_id, &mut dec, w),
         _ => Err(Error::Damaged("unknown helper op".into())),
     };
     match result {
@@ -87,7 +101,11 @@ fn handle_request(buf: &[u8]) -> Vec<u8> {
     }
 }
 
-fn handle_open(req_id: u64, dec: &mut Decoder<'_>) -> Result<ServerOk, Error> {
+fn handle_open(
+    req_id: u64,
+    dec: &mut Decoder<'_>,
+    w: &mut impl std::io::Write,
+) -> Result<ServerOk, Error> {
     let path = dec
         .path()
         .ok_or_else(|| Error::Damaged("missing path".into()))?;
@@ -131,6 +149,7 @@ fn handle_open(req_id: u64, dec: &mut Decoder<'_>) -> Result<ServerOk, Error> {
         Ok(Some(px)) => Some((STAGE_SCREEN, px, temp_path)),
         Ok(None) | Err(_) if allow_develop => {
             check(req_id)?;
+            announce_develop(req_id, w);
             let dev = raw::develop(&src, &header)?;
             Some((STAGE_FULL, dev, temp_path))
         }
@@ -143,7 +162,11 @@ fn handle_open(req_id: u64, dec: &mut Decoder<'_>) -> Result<ServerOk, Error> {
     })
 }
 
-fn handle_full(req_id: u64, dec: &mut Decoder<'_>) -> Result<ServerOk, Error> {
+fn handle_full(
+    req_id: u64,
+    dec: &mut Decoder<'_>,
+    w: &mut impl std::io::Write,
+) -> Result<ServerOk, Error> {
     let path = dec
         .path()
         .ok_or_else(|| Error::Damaged("missing path".into()))?;
@@ -157,6 +180,7 @@ fn handle_full(req_id: u64, dec: &mut Decoder<'_>) -> Result<ServerOk, Error> {
     check(req_id)?;
     let header = raw::header(&src)?;
     check(req_id)?;
+    announce_develop(req_id, w);
     let dev = raw::develop(&src, &header)?;
     Ok(ServerOk {
         header: Some(header),
