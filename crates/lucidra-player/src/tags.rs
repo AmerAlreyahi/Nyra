@@ -4,7 +4,6 @@
 use std::path::{Path, PathBuf};
 
 use lofty::config::ParseOptions;
-use lofty::picture::PictureType;
 use lofty::prelude::*;
 use lofty::probe::Probe;
 use lofty::tag::ItemKey;
@@ -154,30 +153,13 @@ pub fn folder_cover(dir: &Path) -> Option<PathBuf> {
     lucidra_core::folder_art::find(dir)
 }
 
-/// The art's encoded bytes (JPEG / PNG): the front cover inside the file, else its first
-/// picture; or the folder image. `None` when it is gone or unreadable.
+/// The art's encoded bytes (JPEG / PNG / WebP): the front cover inside the file, else its first
+/// picture; or the folder image. `None` when it is gone, unreadable or not a regular file (the
+/// shared reader, `lucidra_core::cover_bytes`: non-blocking open, 24 MB cap).
 pub fn cover(art: &Art) -> Option<Vec<u8>> {
     match art {
-        Art::Folder(p) => {
-            let size = std::fs::metadata(p).ok().filter(|m| m.is_file())?.len();
-            (size <= 24 * 1024 * 1024)
-                .then(|| std::fs::read(p).ok())
-                .flatten()
-        }
-        Art::Embedded(p) => {
-            let file = Probe::open(p)
-                .and_then(|p| Ok(p.guess_file_type()?))
-                .and_then(|p| p.read())
-                .ok()?;
-            let tag = file.primary_tag().or_else(|| file.first_tag())?;
-            let pictures = tag.pictures();
-            let front = pictures
-                .iter()
-                .find(|p| p.pic_type() == PictureType::CoverFront)
-                .or_else(|| pictures.first())?;
-            // (a picture past 24 MB is not a cover worth reading into memory)
-            (front.data().len() <= 24 * 1024 * 1024).then(|| front.data().to_vec())
-        }
+        Art::Folder(p) => lucidra_core::cover_bytes::file(p),
+        Art::Embedded(p) => lucidra_core::cover_bytes::embedded(p),
     }
 }
 
