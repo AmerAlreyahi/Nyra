@@ -2146,6 +2146,7 @@ impl State {
                 self.indexing.prune(now);
                 self.library.prune_tree(now);
                 self.player.prune_art(now);
+                self.player.list.prune(now);
                 let mut tasks = Vec::new();
                 if self.viewer.gliding() {
                     tasks.push(self.update(Message::Viewer(viewer::Msg::Frame(now))));
@@ -2716,6 +2717,7 @@ impl State {
             || self.library.fading()
             || self.library.tree_moving(self.now)
             || self.player.art_moving(self.now)
+            || lucidra_kit::motion::Moving::moving(&self.player.list, self.now)
             || self.current.moving()
             || lucidra_kit::motion::Moving::moving(&self.pages, self.now)
             || lucidra_kit::motion::Moving::moving(&self.side, self.now)

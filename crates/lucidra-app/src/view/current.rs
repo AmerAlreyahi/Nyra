@@ -213,7 +213,7 @@ fn panel<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     );
     let body: Element<'a, Message> = match (tab, state.current_item()) {
         (Tab::UpNext, Some(Item::Song)) => {
-            super::player::queue_in_panel(&state.player, state.window_size.height, s)
+            super::player::queue_in_panel(&state.player, state.window_size.height, state.now, s)
         }
         (Tab::UpNext, _) => film_up_next(state),
         (Tab::Info, _) => lucidra_kit::scroll::scroll(
