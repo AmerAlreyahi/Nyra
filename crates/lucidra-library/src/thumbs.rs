@@ -70,9 +70,11 @@ pub fn load_or_make(
             Err(_) => None,
         },
         // (the song's own picture, else its folder's: one listing per folder, AC-SC-2)
+        // (an embedded picture that cannot be used, over 4096 px, a GIF, damaged, falls through to
+        // the folder's: the song is not left bare for a bad tag)
         Kind::Audio => crate::probe::audio_cover(path)
-            .or_else(|| crate::probe::folder_cover(path))
-            .and_then(|b| thumb::from_bytes(b).ok()),
+            .and_then(|b| thumb::from_bytes(b).ok())
+            .or_else(|| crate::probe::folder_cover(path).and_then(|b| thumb::from_bytes(b).ok())),
         // ponytail: videos get a placeholder tile (film glyph + duration); grab a frame at 10 %
         // through the runtime-loaded mpv (lucidra-player, from the app) in the seek-thumbs PR.
         Kind::Video => None,
