@@ -35,7 +35,13 @@ fn helper_here(dir: &Dir) -> bool {
     match frames(&probe, &dir.scratch(), &|| false, &mut |_| true) {
         Err(Fail::NoLibrary) => {
             if std::env::var_os("LUCIDRA_REQUIRE_MPV").is_some_and(|v| v == "1") {
-                panic!("LUCIDRA_REQUIRE_MPV=1 but the grab helper could not load libmpv: {:?} env={:?}", std::fs::read_to_string(std::env::temp_dir().join("lucidra-grab-diag.txt")), std::env::var_os("LUCIDRA_LIBMPV"));
+                panic!(
+                    "LUCIDRA_REQUIRE_MPV=1 but the grab helper could not load libmpv: {:?} env={:?}",
+                    std::fs::read_to_string(
+                        PathBuf::from(env!("CARGO_BIN_EXE_lucidra-grab")).with_extension("diag")
+                    ),
+                    std::env::var_os("LUCIDRA_LIBMPV")
+                );
             }
             eprintln!("SKIP grab helper test (no libmpv here)");
             false
