@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A helper at rest costs nothing (re-review items 4 and 9): it exits after its idle time and the
-//! app starts a new one on demand, and while it lives idle it does not wake up.
+//! app starts a new one on demand, and while it lives idle it does not wake up. Linux only: it
+//! reads `/proc` (the idle exit itself is the same code on every OS).
+#![cfg(target_os = "linux")]
 mod common;
 
 use std::thread;
