@@ -328,6 +328,8 @@ pub struct Viewer {
     /// The step in flight between two photos (AC-ML-5) and the photo it leaves.
     pub slide: Slide,
     pub ghost: Option<Ghost>,
+    /// When the last step was taken: a step soon after it is a held key (no slide, AC-ML-5).
+    last_step: Option<Instant>,
     /// A quarter turn in flight (`GLIDE`, AC-ML-5): how many quarter turns the photo is still
     /// short of the turn it was given (-1 at a clockwise press, gliding to 0).
     pub spin: lucidra_kit::anim::Glide<1>,
@@ -366,6 +368,7 @@ impl Default for Viewer {
             note: None,
             slide: Slide::idle(Instant::now()),
             ghost: None,
+            last_step: None,
             spin: lucidra_kit::anim::Glide::new([0.0], Instant::now()),
             zen: false,
             fullscreen: false,
@@ -1040,7 +1043,13 @@ impl Viewer {
             Go::Previous => false,
             Go::First | Go::Last => to > self.index,
         };
-        self.ghost = match self.slide.moving(now) || to == self.index {
+        // (a held key is told by the time since the last step, not by the slide still going: a
+        // skipped step leaves the slide idle, and the next repeat would slide again)
+        let held = self
+            .last_step
+            .is_some_and(|t| now.saturating_duration_since(t) < lucidra_kit::motion::SLIDE);
+        self.last_step = Some(now);
+        self.ghost = match held || to == self.index {
             true => None,
             false => self.ghost_now(),
         };
@@ -1864,12 +1873,35 @@ mod tests {
         assert_eq!(v.index, 3);
         assert!(v.ghost.is_none(), "a step during a slide skips it");
         // once over, the leaving photo is let go
-        std::thread::sleep(Duration::from_millis(5));
+        v.last_step = Instant::now().checked_sub(lucidra_kit::motion::SLIDE * 2);
         let _ = send(&mut v, Msg::Go(Go::Previous), false);
         assert!(v.ghost.is_some());
         let later = Instant::now() + Duration::from_secs(2);
         v.prune_slide(later);
         assert!(v.ghost.is_none() && !v.sliding(later));
+    }
+
+    /// AC-ML-5 SLIDE (breaker B1): a held key slides on the first step only. The old rule
+    /// ("a step that finds a slide going skips it") reset the slide to idle on the skipped step, so
+    /// every other repeat slid again; the time since the last step tells a held key now.
+    #[test]
+    fn ac_ml_5_a_held_key_slides_once_not_every_other_step() {
+        let _one = serial();
+        lucidra_kit::fade::set_cpu(false);
+        lucidra_kit::motion::set_reduced(false);
+        let mut v = decoded_all(300, 0);
+        let mut slides = 0;
+        for i in 0..200 {
+            let _ = send(&mut v, Msg::Go(Go::Next), false);
+            assert_eq!(v.index, i + 1, "current at once");
+            slides += usize::from(v.ghost.is_some());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(slides, 1, "only the first of 200 held steps slides");
+        // a pause longer than the slide: the next step slides again
+        v.last_step = Instant::now().checked_sub(lucidra_kit::motion::SLIDE * 2);
+        let _ = send(&mut v, Msg::Go(Go::Previous), false);
+        assert!(v.ghost.is_some(), "a deliberate step after a pause slides");
     }
 
     /// AC-ML-5 GLIDE: a quarter turn glides (the photo turns by the shortest way, its size and
