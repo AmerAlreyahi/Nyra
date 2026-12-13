@@ -137,7 +137,11 @@ pub fn frames_within(
     // that timed out, or would not stop within a moment, is freed on a reaper thread
     match result {
         Err(Fail::Timeout) => session.discard(),
-        _ if stop(&mut session) => idle::give_for(session, limits.idle_for),
+        _ if stop(&mut session) => {
+            // (mpv is idle: no frame file will be written any more)
+            session.sweep();
+            idle::give_for(session, limits.idle_for)
+        }
         _ => session.discard(),
     }
     result
@@ -236,6 +240,7 @@ fn screenshot(
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let name = path_c(&file);
+    s.track(&file);
     let id = s.ask(&[c"screenshot-to-file", &name, c"video"]);
     let done = pump(s, deadline, cancelled, |ev| match ev {
         // (no picture to save: an audio-only file)
@@ -246,6 +251,9 @@ fn screenshot(
         Ev::EndFile { .. } | Ev::Shutdown => Flow::Fail(Fail::Unplayable),
         _ => Flow::Go,
     });
+    // a grab that gave up (cancelled, timed out) leaves mpv with the screenshot still to write:
+    // wait a moment for its answer, or the file appears after the delete below
+    let answered = done.is_ok() || settle(s, id);
     let read = done.and_then(|()| {
         let mut bytes = Vec::new();
         std::fs::File::open(&file)
@@ -256,7 +264,29 @@ fn screenshot(
             .ok_or(Fail::Unplayable)
     });
     let _ = std::fs::remove_file(&file);
+    if answered {
+        s.forget(&file);
+    }
     read
+}
+
+/// How long a gave-up screenshot may take to be answered before it is left to the handle's sweep.
+const SETTLE: Duration = Duration::from_millis(500);
+
+/// Waits (bounded, ignoring the cancel flag) for the answer to command `id`; `false` if none came.
+fn settle(s: &mut Session, id: u64) -> bool {
+    let end = Instant::now() + SETTLE;
+    loop {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        match s.wait(left.as_secs_f64()) {
+            Ev::Reply { id: r, .. } if r == id => return true,
+            Ev::Shutdown => return false,
+            _ => {}
+        }
+    }
 }
 
 /// Stops the film (releases its file) and waits a moment for mpv to say so; `false` if it did

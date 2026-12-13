@@ -35,6 +35,9 @@ pub(super) struct Session {
     /// A film was asked for and its `END_FILE` has not come yet: it must be stopped before the
     /// handle is reused.
     busy: std::cell::Cell<bool>,
+    /// Frame files mpv may still write (a screenshot was asked and not yet answered): removed
+    /// once the handle is idle again or freed, so a cancelled grab leaves none behind.
+    files: std::cell::RefCell<Vec<std::path::PathBuf>>,
 }
 
 impl Session {
@@ -101,6 +104,7 @@ impl Session {
             client,
             replies: 0,
             busy: std::cell::Cell::new(false),
+            files: std::cell::RefCell::new(Vec::new()),
         })
     }
 
@@ -115,6 +119,23 @@ impl Session {
     pub(super) fn load(&mut self, file: &CStr) -> u64 {
         self.busy.set(true);
         self.ask(&[c"loadfile", file, c"replace"])
+    }
+
+    /// A frame file mpv is about to write.
+    pub(super) fn track(&self, file: &std::path::Path) {
+        self.files.borrow_mut().push(file.to_path_buf());
+    }
+
+    /// `file` is written and read, or known not to come: no longer watched.
+    pub(super) fn forget(&self, file: &std::path::Path) {
+        self.files.borrow_mut().retain(|f| f != file);
+    }
+
+    /// Removes every frame file still watched (mpv is idle or gone: nothing writes them now).
+    pub(super) fn sweep(&self) {
+        for f in self.files.borrow_mut().drain(..) {
+            let _ = std::fs::remove_file(f);
+        }
     }
 
     pub(super) fn busy(&self) -> bool {
@@ -171,6 +192,8 @@ impl Session {
                 let session = self; // (the whole struct moves, not just its pointer)
                 // SAFETY: the handle is ours; no thread waits on it.
                 unsafe { (session.client.lib.terminate_destroy)(session.client.handle) };
+                // (mpv may have written a frame after its grab gave up)
+                session.sweep();
                 // the last one out gives the heap mpv and FFmpeg left behind back to the system
                 if super::REAPING.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) == 1 {
                     crate::trim_heap();
