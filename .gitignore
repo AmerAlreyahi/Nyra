@@ -18,3 +18,5 @@ builds/
 # per-worker build caches (target-lead, target-tz, ...)
 /target-*/
 **/target-*/
+.lead-reviewed
+BRIEF-*.md

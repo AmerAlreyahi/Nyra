@@ -14,7 +14,35 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
   → break → CI → installer); drop an installable build to the owner whenever something is testable;
   performance first; check every screen at a narrow/tall window too.
 
-## State on 2026-12-13, local lead (read this first; older sections below are history)
+## Handover, end of 2026-12-13 (local lead) — READ THIS FIRST (sections below are history)
+
+**Branch `claude/sleepy-cannon-e4uhiu`, head pushed (bf9a511 or later).** Owner stopped the session near the usage limit.
+
+**On the owner's PC (installed, CI green):** OLED mode; viewer toolbar back to one glass pill; glass keeps its backdrop after a flip; first photo opens on the grid thumbnail (glass pipeline warmed while idle); theme change crossfade; timeline zoom (Ctrl+wheel / Ctrl +/-/0, Large…Years).
+
+**Merged and pushed, NOT yet on the PC (CI was red only on test issues; fixes pushed, CI running at handover):**
+- RAW photos with crash-safe helper processes (ADR 0017), three review rounds.
+- Sidebar rows don't move on hover (owner; `Look::STILL`).
+- Song covers in All songs + folder art (SC) and the zoom's last-row fill (AC-TZ-9).
+- Video frame thumbnails through the shared helper (VT, ADR 0018); process plumbing now in `lucidra-core::helper`, build id in the new crate `lucidra-build-id`.
+- Last CI fixes: Windows test-build lint (55b8227); macOS RAW tests (bf9a511: the timeout test restores its env vars; macOS has no hard memory cap for the helper, marked `ponytail:`).
+- **CI at handover (runs 49108820722 / 49108827692) was still red on two platform test failures** (the RAW tests are fixed): Windows `lucidra-library` `thumbs_film_tests::review_the_trim_removes_stale_frame_files_but_not_a_running_grabs` (thumbs_film_tests.rs:124, likely Windows file times or a file kept open) and macOS `lucidra-app` `library::songs::tests::ac_sc_1_a_cover_arrives_as_a_row_texture_that_fades_in_and_ac_sc_3_none_is_final` (songs_tests.rs:170, likely timing). Read `gh run view <id> --log-failed`, fix with rust-debugging, push, re-check.
+- **Next step 1:** check CI on the head (`gh run list -R AmerAlreyahi/lucidra -b claude/sleepy-cannon-e4uhiu -L 2`). If green: install on the PC (download `lucidra-windows-x64`, silent install, see AGENTS/STATUS) and tell the owner. If red: read `gh run view <id> --log-failed`.
+
+**File-structure split: done on branch `refactor/file-structure` (pushed, 14 commits from 19bfaa0, ADR 0019; worktree `.claude/worktrees/agent-a464781909137ed29`).** app.rs 5141 → 418 lines (largest part 729), viewer/video/player/library/settings all split into folders; 0 app files over 1,000 lines; tests moved to `*_tests.rs`; one shared `jobs::blocking`; a warn-only CI `structure` job (file size + duplicate report, 13 duplicate blocks listed in the ADR). Owed before merge: one full `cargo test --workspace --no-fail-fast` (expect 1,168 passed, 30 ignored; compare names with the baseline), cold start + 100k grid perf before/after, `git diff --stat 19bfaa0.. -- '*.png'` empty, review (pure move), then merge the newer integration commits into it, CI. Details: `docs/sessions/2026-12-13-file-structure.md` Handover.
+**(was) In progress:** the file-structure split (owner rule, pure move; ADR 0019, branch `refactor/file-structure` in a worker worktree under `.claude/worktrees/`). The worker was told to stop at a green commit and write a Handover in its session note. **Next step 2:** read that handover, continue the plan, then review (pure move: identical tests and goldens), merge, CI.
+
+**Known gaps (ponytail):** macOS RAW helper has no hard memory cap (add a footprint watchdog); the video Player still uses `trim_heap` (glibc only); macOS pinch zoom waits on iced; the flip-glass test is skipped on macOS CI (task chip offered to the owner).
+
+**Owner decisions this session** are all in `docs/design/owner-decisions-2026-12-07.md` (OLED B, RAW helper, file structure, kit issues, RAW thumbnails yes, toolbar one pill, crossfade, full zoom, measure grid glass on the real GPU, zoom look as recommended, sidebar no movement).
+
+**Waiting on the owner:** a real-GPU run for (a) the mini player glass over the grid, (b) the first-open trace (`LUCIDRA_TRACE_OPEN=1`), (c) the crossfade GPU test; the logo; Antigravity needs its app opened once on Windows to restart its service (died in the disk-full crash).
+
+**Housekeeping:** remove merged worktrees and their `target-*` dirs after each merge (they filled the disk once).
+
+**Next after that (v0.1.0, about 58 %):** HEIC/AVIF, search, slideshow, trash + Undo, ICC, animated images, player extras (media keys, A-B loop, seek previews), organise, branding, release check.
+
+## State on 2026-12-13, local lead (earlier in the day; history)
 
 - **Video frame thumbnails** are built on branch `feat/video-thumbnails` (not pushed; spec `docs/specs/video-thumbnails.md`, notes `docs/sessions/2026-12-13-video-thumbnails.md`): review round 1 fixed (grabs always decode in software; frame files cleaned and private; stuck work retried; failed films remembered; the grab runs in a helper process on the plumbing shared with RAW, ADR 0018); gate below; next: push, CI on Windows and macOS (first run of the helper there), review round 2, break.
 
