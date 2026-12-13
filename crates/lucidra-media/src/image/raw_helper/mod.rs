@@ -10,7 +10,8 @@
 //! Protocol: length-prefixed binary frames over stdin/stdout (`[u32 le_len][payload]`). Payloads
 //! ≤ 4 MiB travel inline; larger pixel buffers (> 4 MiB, e.g. 24 MP = 96 MB RGBA8) are written by
 //! the helper to a private, parent-created temp file unlinked via a `Drop` guard (~1.5× cheaper
-//! than a pipe on 24 MP, zero leaked files even on SIGKILL).
+//! than a pipe on 24 MP). A killed app leaves its file behind; the next run sweeps files older than
+//! ten minutes or named for a dead pid. Without a usable temp dir the pixels take the pipe.
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
