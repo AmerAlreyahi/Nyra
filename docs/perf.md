@@ -1078,3 +1078,27 @@ three songs of one album each decode the same `cover.jpg` once (their thumbnails
 `timeline_zoom_perf` with the change (100k items): zoom step p50 1.21 ms (p99 1.80), glide frame p50 0.128 ms,
 Small frame p50 0.088 ms, Tiny 0.133 ms (before: 1.52 ms, 0.135 ms, 0.108 ms, 0.139 ms): unchanged within noise,
 the fill adds one pass over a day's last row.
+
+## Library search, first slice (2026-12-13)
+
+Where: this Linux container (WSL2, shared CPUs), release build, a generated 100,000-item catalog
+(images, films, songs; dates over ~15 years; random paths, cameras, tags). Command:
+`cargo test --release -p lucidra-library --test search_perf -- --ignored --nocapture`.
+Budget: ≤ 50 ms to first results (PLAN.md §2). The measure is the search thread's own work for
+the first page of 300 (FTS5 / SQL, then the ids mapped to catalog items), p95 of repeated runs.
+
+| Query kind | p95 first page |
+|---|---|
+| the very first search (builds the id map) | 6.8 ms |
+| free text (words, prefixes) | 3.1 – 6.2 ms |
+| `type:` / `ext:` | 7.2 / 8.1 ms |
+| `year:` / `date:` range | 4.8 / 4.8 ms |
+| `orient:` / `ratio:` / `is:ultrawide` | 5.8 / 5.4 / 6.2 ms |
+| `res:` / `w:` `h:` | 8.7 / 6.4 ms |
+| `camera:` / `artist:` `album:` | 7.8 / 6.5 ms |
+| `duration:` / `size:` | 4.9 / 4.1 ms |
+| negation / `OR` | 3.5 / 7.2 ms |
+| `in:` (worst) | 22.3 ms |
+
+The whole answer (every match, second phase) is 4 – 20 ms at p50; the slowest is `res:>=4k` at
+63 ms (it matches a large share of the library). All first pages are under the 50 ms budget.
