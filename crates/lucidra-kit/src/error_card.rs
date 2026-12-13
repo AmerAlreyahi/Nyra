@@ -168,93 +168,9 @@ pub fn error_card<'a, M: Clone + 'a>(card: ErrorCard<M>) -> Element<'a, M> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_long_detail_shows_two_lines_until_opened() {
-        let long = "HTTP 404: This model models/old-model is no longer available. Please update \
-                    your code to use a newer model for the latest features and improvements.";
-        let short = clamp(long, 300.0).expect("longer than two lines at 300 px");
-        assert!(short.ends_with('…') && short.len() < long.len(), "{short}");
-        let (size, font) = (super::text::size(Role::NOTE), text::font(Role::NOTE));
-        assert_eq!(text::lines(&short, size, font, 300.0), LINES);
-        assert_eq!(clamp("HTTP 503", 300.0), None, "fits: shown whole");
-        // its card: the cut detail and Show details, then (opened) the whole one
-        let card = |open| {
-            let card = error_card(ErrorCard {
-                headline: "This model isn't available".into(),
-                hint: String::new(),
-                detail: long.into(),
-                width: 300.0 + 2.0 * PAD + size::ICON + ICON_GAP,
-                open,
-                on_details: (),
-                fix: Some(("Choose another model", ())),
-                retry: Some(()),
-                words: Words {
-                    show: "Show details",
-                    hide: "Hide details",
-                    retry: "Retry",
-                },
-            });
-            super::super::testing::shot::texts(card)
-        };
-        let closed = card(false);
-        assert!(
-            closed.contains(&short) && closed.iter().any(|t| t == "Show details"),
-            "{closed:?}"
-        );
-        assert!(
-            closed.iter().any(|t| t == "Choose another model")
-                && closed.iter().any(|t| t == "Retry")
-        );
-        let open = card(true);
-        assert!(
-            open.iter().any(|t| t == long) && open.iter().any(|t| t == "Hide details"),
-            "{open:?}"
-        );
-    }
-}
+#[path = "error_card_tests.rs"]
+mod tests;
 
 #[cfg(test)]
-mod f12_tests {
-    use super::*;
-
-    /// F12-1: with a hint the card is the one failure card: headline, what to
-    /// do, the fix button; the system's own text stays folded until Show details.
-    #[test]
-    fn f12_the_system_text_is_folded_behind_show_details() {
-        let card = |open| {
-            let card = error_card(ErrorCard {
-                headline: "Download could not finish".into(),
-                hint: "Try again in a minute.".into(),
-                detail: "response 1 (cancelled)".into(),
-                width: 400.0,
-                open,
-                on_details: (),
-                fix: Some(("Try again", ())),
-                retry: None,
-                words: Words {
-                    show: "Show details",
-                    hide: "Hide details",
-                    retry: "Retry",
-                },
-            });
-            super::super::testing::shot::texts(card)
-        };
-        let has = |t: &[String], s: &str| t.iter().any(|x| x == s);
-        let closed = card(false);
-        for want in [
-            "Download could not finish",
-            "Try again in a minute.",
-            "Try again",
-            "Show details",
-        ] {
-            assert!(has(&closed, want), "{want}: {closed:?}");
-        }
-        assert!(!has(&closed, "response 1 (cancelled)"), "{closed:?}");
-        let open = card(true);
-        assert!(has(&open, "response 1 (cancelled)"), "{open:?}");
-        assert!(has(&open, "Hide details"), "{open:?}");
-    }
-}
+#[path = "error_card_f12_tests.rs"]
+mod f12_tests;
