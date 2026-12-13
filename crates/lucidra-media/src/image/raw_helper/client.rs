@@ -400,6 +400,8 @@ struct Client {
 
 impl Client {
     fn spawn() -> Result<Client, Error> {
+        // First helper of this run: also clears the files a killed earlier run left behind.
+        let _ = super::guard::private_dir();
         let (exe, args) = resolve_command()?;
         let mut cmd = Command::new(&exe);
         cmd.args(&args)

@@ -29,7 +29,8 @@ impl TempGuard {
             );
             h.finish()
         };
-        let path = dir.join(format!("{rand:016x}.rgba"));
+        // The owner's pid leads the name: the sweep removes the files of a pid that is gone.
+        let path = dir.join(format!("{}-{rand:016x}.rgba", std::process::id()));
         let mut opts = std::fs::OpenOptions::new();
         opts.write(true).create_new(true);
         #[cfg(unix)]
@@ -49,9 +50,10 @@ impl Drop for TempGuard {
 }
 
 /// `<temp>/lucidra-raw-<uid>`: created 0700 and verified to be ours and not group/world
-/// accessible (a pre-planted directory or symlink is refused). Stale files from a killed parent
-/// (older than ten minutes) are swept once per process.
-fn private_dir() -> Result<PathBuf, Error> {
+/// accessible (a pre-planted directory or symlink is refused). Files left by a killed app (older
+/// than ten minutes, or named for a pid that is gone) are swept once per process, when the first
+/// helper starts or the first temp file is made.
+pub(super) fn private_dir() -> Result<PathBuf, Error> {
     #[cfg(unix)]
     let name = format!("lucidra-raw-{}", unsafe { libc::geteuid() });
     // ponytail: %TEMP% is already per-user on Windows; no ACL check. Add one if %TEMP% ever
@@ -80,16 +82,38 @@ fn private_dir() -> Result<PathBuf, Error> {
     SWEEP.call_once(|| {
         let old = std::time::Duration::from_secs(600);
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let stale = e
+            let aged = e
                 .metadata()
                 .and_then(|m| m.modified())
                 .is_ok_and(|t| t.elapsed().is_ok_and(|d| d > old));
-            if stale {
+            let owner_gone = e
+                .file_name()
+                .to_str()
+                .and_then(|n| n.split('-').next()?.parse::<u32>().ok())
+                .is_some_and(|pid| !pid_alive(pid));
+            if aged || owner_gone {
                 let _ = std::fs::remove_file(e.path());
             }
         }
     });
     Ok(dir)
+}
+
+/// Whether process `pid` still exists (another running Lucidra's files are not swept).
+#[cfg(unix)]
+fn pid_alive(pid: u32) -> bool {
+    // signal 0 only checks: EPERM means it exists but is not ours.
+    let Ok(p) = i32::try_from(pid) else {
+        return false;
+    };
+    let exists = unsafe { libc::kill(p, 0) } == 0;
+    exists || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+// ponytail: no pid check on Windows (the age rule alone sweeps); OpenProcess + GetExitCodeProcess
+// if leftovers there are ever seen.
+#[cfg(not(unix))]
+fn pid_alive(_pid: u32) -> bool {
+    true
 }
 
 /// The helper's side: opens the parent-created file for writing. Never creates, truncates, or
