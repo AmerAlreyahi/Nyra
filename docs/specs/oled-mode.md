@@ -30,7 +30,7 @@ edge on the window, sidebar, cards, dialogs and menus (because black-on-black is
   black); the **accent is white** (selected row text/indicator, primary button fill with black
   text, toggles, sliders, the progress bar, links). Selection and hover use a faint white fill
   (hover ~5 %, selected ~10 %) instead of colour. Semantic colours (error red, destructive
-  confirm) stay — they carry meaning. No other hue.
+  confirm, the green / amber status marks: difference 10) stay — they carry meaning. No other hue.
 - **AC-OLED-6 Glass.** OLED uses the Smoked glass style by default (owner decision 2026-12-12,
   AC-GS-9, now keyed on the mode instead of the Midnight theme), with no rim / outer hairline in
   OLED. An explicit glass choice still wins.
@@ -65,8 +65,9 @@ The approved canvas Settings boards show Light · Dark · System and 12 themes; 
 them on the owner's word (2026-12-12). Every other difference, as built (2026-12-13):
 
 1. **Four mode cards in one row** (Light · Dark · OLED · Auto), not three; the cards are a quarter
-   of the width, so a card's quiet line ("Pure black, no borders", "Follows your system") wraps to
-   two lines. The OLED preview is flat black with white bars and no edge (as the spec says); on the
+   of the width, so a card's text is two lines: the name with the check at the end, the quiet line
+   ("Pure black, no borders", "Follows your system") under it, wrapping inside the card (in every
+   theme, LTR and RTL; the design's single row of name · line · check does not fit). The OLED preview is flat black with white bars and no edge (as the spec says); on the
    black dialog it is therefore only its bars that show.
 2. **A menu, dialog, tooltip or card over a black page has no visible edge** (owner's accepted
    trade-off, 2026-12-13): nothing separates a menu from the page behind it but its own rows,
@@ -77,15 +78,32 @@ them on the owner's word (2026-12-12). Every other difference, as built (2026-12
    keeps its 1 px ring (PLAN §14).
 4. **Controls keep a grey so they can be found**: an input, a slider rail, a segmented bar, a chip's
    fill and a toggle's off state are #141414 (white 8 % on black); a raised button #1A1A1A, hover
-   #262626. They are controls, not surfaces; no surface (window, sidebar, card, menu, dialog,
+   #262626. They read `themes::control()`; a surface reads `track`, which is black in OLED. They are controls, not surfaces; no surface (window, sidebar, card, menu, dialog,
    dropdown, tooltip, tray, the chrome's capsule groups) has a tone. Where a box was raised inside a
    card (a Settings section) it is not raised in OLED.
 5. **No rim anywhere, glass included**: the chrome surfaces are black at the same opacity as the
    Smoked flat face, with no hairline, and the glass is drawn rimless. A menu or dropdown is plain
-   black, never glass, in OLED (glass over a black page would lift it to dark grey).
+   black, never glass, in OLED (glass over a black page would lift it to dark grey): also the menus
+   over a photo or a film (the Viewer's zoom menu, the Player's menus).
 6. **The scrollbar thumb** is white 22 % (it was the `rim` colour; OLED's `rim` is nothing).
 7. **The Studio's dark stage** (Settings › Studio › Background › Dark, #16181E) is the user's own
    choice of backdrop and stays; OLED's Studio canvas is black.
 8. **`mode = "system"` is written back as `auto`** after the first save; an older build reading a
    new file sees an unknown mode and falls back to its default (System), as for any unknown value.
 9. **Midnight in the light slot** (never valid) falls back to Daylight, in the dark slot to Sapphire.
+10. **Status colours stay.** The green Online / "up to date" marks and the amber Offline pill, like
+    the error red, carry meaning (a state, not decoration) and are kept in OLED, as are the
+    histogram's channels and the media itself. They are the only hues besides error red.
+11. **Auto → OLED.** A saved `dark_theme = "midnight"` (or Obsidian, case and spaces ignored) with
+    mode Auto becomes mode OLED, so an Auto user (Daylight by day) is black all day after the
+    update; the dark theme falls back to Sapphire. It follows AC-OLED-3 as written (the user had
+    picked pure black); the way back is the Mode row.
+12. **Smoked glass over a very dark photo** is not exactly black: the 72 % black face over a
+    near-black picture is about `#0a0a0b` (the Viewer's tray, pills and arrows). The tray's
+    capsule groups have no fill of their own in OLED, so they are the same face as the tray, never
+    darker holes in it. A menu is exactly `#000000`; the CPU path is pure black everywhere.
+13. **The Player's chrome follows the mode** (OLED in OLED, else the dark pick, also under a light
+    window; `State::chrome_theme`, `media::set_chrome` called from `apply`). Before, it always drew
+    Sapphire, so a user's other dark theme never reached the Player.
+14. **One selected fill**: white 10 % (`#1a1a1a`) for the open row, a chosen card, a chosen menu
+    row and a chip, whichever token a widget reads (`accent_soft` = `card_selected` = `selected()`).
