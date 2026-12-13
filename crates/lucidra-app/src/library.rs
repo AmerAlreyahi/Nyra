@@ -21,6 +21,8 @@ use lucidra_library::ident::Id;
 use lucidra_library::{Catalog, Cmd, Event, Kind, Progress, Refusal, RootState, thumbs};
 use lucidra_media::image::{Pool, Rgba, Ticket};
 
+pub mod songs;
+
 use crate::grid::{Grid, Metrics, Section};
 use crate::zoom::shape::{Grouping, Shape};
 
@@ -1176,6 +1178,22 @@ impl Library {
             Which::Folder(_) => self.items_of(which)[ahead.clone()].to_vec(),
             _ => self.ordered(which, shape.grouping()).order[ahead.clone()].to_vec(),
         };
+        let urgent =
+            screen.start.saturating_sub(ahead.start)..screen.end.saturating_sub(ahead.start);
+        self.ask(&cat, cache, items, urgent, None);
+    }
+
+    /// Pins `items` (catalog indexes: what is on screen and around it), cancels the requests of
+    /// what left it and asks for the thumbnails not made yet, the `urgent` positions first. With
+    /// `row`, a picture is made that many px square (a song's cover in a list row) on the worker.
+    fn ask(
+        &mut self,
+        cat: &Arc<Catalog>,
+        cache: PathBuf,
+        items: Vec<u32>,
+        urgent: std::ops::Range<usize>,
+        row: Option<u32>,
+    ) {
         let wanted: HashSet<Id> = items.iter().map(|&i| cat.items[i as usize].id).collect();
         // what is on screen and around it stays in memory whatever the budget (it is asked first,
         // so it is the oldest: an unpinned LRU evicted the screen for the prefetch)
@@ -1207,7 +1225,7 @@ impl Library {
                 continue;
             }
             let Some(path) = cat.path(item) else { continue };
-            let on_screen = screen.contains(&(ahead.start + k));
+            let on_screen = urgent.contains(&k);
             let (id, kind, cache, to, to_panic) =
                 (it.id, it.kind, cache.clone(), to.clone(), to.clone());
             let ticket = pool.submit(
@@ -1233,7 +1251,11 @@ impl Library {
                         _ => 0,
                     };
                     let px = match made {
-                        thumbs::Made::Picture(p) => Some(Arc::new(p)),
+                        // (a list row's cover: shrunk here, off the UI thread, to a small texture)
+                        thumbs::Made::Picture(p) => Some(Arc::new(
+                            row.and_then(|side| lucidra_media::cover::row_from_thumb(&p, side))
+                                .unwrap_or(p),
+                        )),
                         thumbs::Made::None => None,
                         // nothing final: the tile left the screen (its request is already out of
                         // `pending`); asked again when it comes back

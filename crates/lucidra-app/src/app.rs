@@ -269,7 +269,8 @@ pub fn load(options: &Options) -> Start {
 pub const COPIED_FOR: Duration = lucidra_kit::motion::COPIED_FOR;
 
 /// What the thumbnail requests were made for: the grid, catalog generation, scroll offset, viewport
-/// height and width, filter and layout, and zoom level.
+/// height and width, filter and layout, and zoom level; and, while All songs shows, its scroll
+/// offset and height.
 type Wanted = (
     Option<Which>,
     u64,
@@ -278,6 +279,7 @@ type Wanted = (
     u32,
     u64,
     lucidra_core::zoom::Zoom,
+    Option<(u32, u32)>,
 );
 
 pub struct State {
@@ -1660,9 +1662,28 @@ impl State {
         }
     }
 
-    /// Asks for the thumbnails of the grid on screen when what is on screen changed (AC-LIB-6).
+    /// All songs is on screen (the Music page's list, nothing covering it).
+    pub(crate) fn songs_shown(&self) -> bool {
+        self.route() == Route::Music
+            && self.library.music_tab == crate::library::MusicTab::Songs
+            && !self.viewer.shown
+            && !self.expanded()
+            && self.modal == Modal::None
+            && self
+                .library
+                .catalog
+                .as_ref()
+                .is_some_and(|c| !c.songs.is_empty())
+    }
+
+    /// Asks for the thumbnails of the grid on screen, or the covers of All songs' rows on screen,
+    /// when what is on screen changed (AC-LIB-6, AC-SC-1).
     fn want_thumbs(&mut self) {
         let which = self.library_grid();
+        let songs = self.songs_shown().then(|| {
+            let (y, h) = self.library.songs_scroll;
+            (y as u32, h as u32)
+        });
         let (y, h, w) = which
             .and_then(|w| self.library.scroll.get(&w).copied())
             .unwrap_or((0.0, 0.0, 0.0));
@@ -1674,11 +1695,17 @@ impl State {
             w as u32,
             self.library.filter as u64 * 2 + self.settings.library.layout as u64,
             self.shape_of(which).zoom,
+            songs,
         );
         if self.wanted == Some(key) {
             return;
         }
         self.wanted = Some(key);
+        if songs.is_some() {
+            self.library
+                .want_songs(self.clearance().max(24.0), self.window_size.height);
+            return;
+        }
         let fallback = self.grid_area().width;
         let shape = self.shape_of(which);
         self.library.want(which, shape, fallback);
