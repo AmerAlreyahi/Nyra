@@ -8,7 +8,7 @@ use super::keys::{Step, step_of};
 /// keys do nothing.
 #[test]
 fn ac_tz_1_ctrl_equals_minus_and_zero_step_the_zoom() {
-    let ctrl = Modifiers::CTRL;
+    let ctrl = Modifiers::COMMAND;
     assert_eq!(step_of("=", ctrl), Some(Step::Bigger));
     assert_eq!(step_of("+", ctrl | Modifiers::SHIFT), Some(Step::Bigger));
     assert_eq!(step_of("-", ctrl), Some(Step::Smaller));
