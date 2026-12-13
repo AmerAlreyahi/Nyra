@@ -39,6 +39,7 @@ struct Harness {
     idle: bool,
     progress: Option<Progress>,
     write_failed: Vec<String>,
+    found: Vec<lucidra_library::search::worker::Found>,
 }
 
 impl Harness {
@@ -66,6 +67,7 @@ impl Harness {
             idle: false,
             progress: None,
             write_failed: Vec::new(),
+            found: Vec::new(),
         }
     }
 
@@ -84,6 +86,7 @@ impl Harness {
                     self.progress = Some(p);
                 }
                 Ok(Event::WriteFailed(e)) => self.write_failed.push(e),
+                Ok(Event::Found(f)) => self.found.push(f),
                 Ok(Event::InUse) => panic!("the catalog is in use"),
                 Ok(Event::Opened(r)) => assert!(r.is_ok(), "opened: {r:?}"),
                 Err(_) => panic!("timed out waiting for {what}"),
@@ -220,7 +223,7 @@ fn owner_2026_12_12_an_old_catalog_is_re_keyed_to_64_kib_ids_by_the_next_scan() 
     };
     assert_ne!(old_id, new_id);
     let hex = lucidra_library::ident::hex;
-    // the catalog as the first slice left it: schema 2, the 1 MiB id, no `rekey` column
+    // the catalog as the first slice left it: schema 2, the 1 MiB id, no `rekey` column, no search index
     {
         let c = rusqlite_conn(&data);
         c.execute_batch(&format!(
@@ -229,6 +232,9 @@ fn owner_2026_12_12_an_old_catalog_is_re_keyed_to_64_kib_ids_by_the_next_scan() 
              UPDATE asset_paths SET asset_id = '{old}';
              ALTER TABLE asset_paths DROP COLUMN rekey;
              DELETE FROM change_log;
+             DROP TRIGGER search_fts_delete;
+             DROP TABLE search_fts;
+             DELETE FROM meta WHERE key = 'fts_built';
              PRAGMA user_version = 2;",
             old = hex(&old_id)
         ))
@@ -568,6 +574,83 @@ fn ac_lib_2_a_forced_kill_during_indexing_leaves_a_consistent_catalog() {
     // the next start finishes the job
     let mut h = Harness::start(&base.join("data"), true);
     h.settle(N);
+    drop(h);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// AC-SR-7: a search through the library thread finds what the indexer wrote, follows a rescan
+/// (a file renamed, deleted and added) and answers a stale request with nothing newer than the
+/// last one.
+#[test]
+fn ac_sr_7_search_follows_the_indexer_through_rescans_and_deletions() {
+    let base = temp("search");
+    let pics = base.join("p");
+    media(&pics, 30);
+    let data = base.join("data");
+    let mut h = Harness::start(&data, true);
+    h.lib.send(Cmd::AddRoot(pics.clone()));
+    h.settle(30);
+    let ask = |h: &mut Harness, generation: u64, text: &str| -> Vec<u32> {
+        let cat = h.catalog.clone().unwrap();
+        h.found.clear();
+        h.lib.search(generation, text.into(), cat);
+        h.until("an answer", |h| {
+            h.found
+                .iter()
+                .any(|f| f.generation == generation && f.complete)
+        });
+        h.found
+            .iter()
+            .rev()
+            .find(|f| f.generation == generation)
+            .unwrap()
+            .items
+            .clone()
+    };
+    let name_of = |h: &Harness, i: u32| {
+        h.catalog.as_ref().unwrap().items[i as usize]
+            .name
+            .to_string_lossy()
+            .into_owned()
+    };
+    // a word of the file name, by prefix; a folder's name
+    let hits = ask(&mut h, 1, "img_0000");
+    assert_eq!(hits.len(), 10);
+    assert_eq!(ask(&mut h, 2, "IMG_00012").len(), 1);
+    // renamed, deleted and added files are found (and not found) after the rescan
+    std::fs::rename(
+        pics.join("0").join("IMG_00000.jpg"),
+        pics.join("0").join("sunset.jpg"),
+    )
+    .unwrap();
+    std::fs::remove_file(pics.join("1").join("IMG_00001.jpg")).unwrap();
+    std::fs::write(pics.join("new.jpeg"), solid_jpeg(3, 3, [200, 0, 0])).unwrap();
+    h.idle = false;
+    h.lib.send(Cmd::Rescan(None));
+    h.until("rescan", |h| {
+        h.idle
+            && h.items() == 30
+            && h.catalog
+                .as_ref()
+                .unwrap()
+                .items
+                .iter()
+                .any(|i| &*i.name == "sunset.jpg")
+    });
+    let sun = ask(&mut h, 4, "sunset");
+    assert_eq!(sun.len(), 1);
+    assert_eq!(name_of(&h, sun[0]), "sunset.jpg");
+    assert_eq!(ask(&mut h, 5, "IMG_00000").len(), 0);
+    assert_eq!(ask(&mut h, 6, "IMG_00001").len(), 0);
+    assert_eq!(ask(&mut h, 7, "new").len(), 1);
+    // typing fast: only the last request is answered
+    let cat = h.catalog.clone().unwrap();
+    h.found.clear();
+    for (g, t) in [(10, "s"), (11, "su"), (12, "sun")] {
+        h.lib.search(g, t.into(), cat.clone());
+    }
+    h.until("the last", |h| h.found.iter().any(|f| f.generation == 12));
+    assert!(h.found.iter().all(|f| f.generation == 12), "{:?}", h.found);
     drop(h);
     let _ = std::fs::remove_dir_all(&base);
 }

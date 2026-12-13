@@ -13,6 +13,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use crate::ident::{self, Id};
 use crate::kind::Kind;
 use crate::pathbytes;
+use crate::search;
 
 /// SQLite's connection type (tests and tools that open the catalog as another program would).
 pub type RawConnection = Connection;
@@ -115,6 +116,8 @@ pub const MIGRATIONS: &[&str] = &[
             coalesce((SELECT value FROM meta WHERE key = 'device_id'), '')
         WHERE EXISTS (SELECT 1 FROM asset_paths);
     "#,
+    // 4: the search index (AC-SR-5); `search::fts::backfill` fills it for the assets already there.
+    search::fts::MIGRATION,
 ];
 
 /// Why the catalog did not open.
@@ -291,7 +294,7 @@ pub fn migrate(conn: &Connection) -> Result<(), Error> {
         return Err(Error::Newer(at));
     }
     if at as usize == MIGRATIONS.len() {
-        return Ok(());
+        return Ok(search::fts::backfill(conn)?);
     }
     conn.pragma_update(None, "foreign_keys", "OFF")?;
     let ran = (|| -> Result<(), Error> {
@@ -315,7 +318,8 @@ pub fn migrate(conn: &Connection) -> Result<(), Error> {
         Ok(())
     })();
     conn.pragma_update(None, "foreign_keys", "ON")?;
-    ran
+    ran?;
+    Ok(search::fts::backfill(conn)?)
 }
 
 /// This install's id in the change log (made once, kept in `meta`).
@@ -549,6 +553,9 @@ impl Writer {
                 "INSERT INTO change_log(entity, entity_id, op, payload, ts, device_id) \
                  VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
             )?;
+            // the search index row, in this transaction (a moved file's name is written again)
+            let mut drop_fts = tx.prepare_cached(search::fts::DROP)?;
+            let mut put_fts = tx.prepare_cached(search::fts::PUT)?;
             let device = self.device.as_str();
             for row in rows {
                 match row {
@@ -587,6 +594,11 @@ impl Writer {
                             f.year,
                             f.audio_codec,
                             now,
+                        ])?;
+                        let (name, folder) = search::fts::names(rel);
+                        drop_fts.execute(params![id])?;
+                        put_fts.execute(params![
+                            id, name, folder, f.title, f.artist, f.album, f.camera
                         ])?;
                         if new > 0 {
                             let payload =
