@@ -671,3 +671,63 @@ The breaker's independent run agreed (all about 1.00x still, 1.01x changing).
   5.2 MB at 2x; asserted: `content_bytes` = half of w x h x 4 in each style).
 - **Material buffer:** unchanged at 144 bytes per surface (saturation in the shadow vector's spare
   float, the tint in the slot that was zeros).
+
+## First open ("the first photo takes a while", 2026-12-13)
+
+Owner report (installed Windows build, CI run 49069025496): the first photo of a session opens late,
+later ones are fast. Spec `docs/specs/first-open.md` (AC-FO-1…4). Measured on the **cloud/dev box,
+Mesa lavapipe (CPU Vulkan), release, load average 17–21 from other agents' builds** — noisy; the
+shape holds, the absolute numbers do not carry to a real GPU. `cargo test --release -p lucidra-app
+--test first_open_perf --test first_open -- --ignored --nocapture --test-threads=1`.
+
+**Where the time goes** (a grainy 24 MP JPEG, 1440 × 900 window; medians of 5 runs):
+
+| Phase | First open | Second open | Verdict |
+|---|---|---|---|
+| Decode pool start (5 threads) | 0.2 ms | n/a | not a cost |
+| File read + header | 2.2 ms | 2.2 ms | same |
+| Screen-level decode (2880 × 1800) | 72–79 ms | 74–83 ms | **no first-time penalty**: decoder, codec tables and pool are not the cause |
+| Thumbnail-cache lookup | in memory (the grid drew it) | — | **unused by the Viewer before the fix**: blank stage until the decode landed |
+| Viewer page, first frame without glass | 28 ms | 8–9 ms steady | +19 ms: ~11 ms is renderer-bound (text/glyph atlas, icons), ~8 ms the photo's texture upload; unchanged, out of scope |
+| Glass pipeline (3 shaders, 4 pipelines) | **28.5–31.7 ms inside the frame the photo appears** | 0 | **root cause 2**; on DX12 (HLSL compile) expected several times more |
+| Adapter probe (a second wgpu instance, own thread) | started on that same frame | — | moved to the warm-up |
+| mpv / video | not touched | — | not a cost |
+
+**Root cause.** (1) The Viewer opened on a blank stage and waited for the decode, ignoring the
+thumbnail the grid holds on the GPU; later photos were already decoded as ±2 neighbours of the first.
+(2) The glass pipeline is created on the first glass primitive, and glass needs a photo behind it,
+so its shader compile stalled the very frame in which the first photo appeared.
+
+**Fix.** (1) The grid's thumbnail travels with the click (`Effects::cover`) and is the slot's first
+level (`Stage::Thumb`, no decode, no upload), replaced by the preview and screen levels; never over
+a failure, never copied, not for a flipped photo. (2) One-shot idle warm-up (`warm.rs`): 1.5 s after
+the window opened, in the library, the adapter probe starts and one empty glass primitive is drawn for
+150 ms; skipped when glass is off, the Viewer is up, the pipeline exists, the CPU renderer or a
+software adapter is in use.
+
+| Metric (lavapipe) | Before | After | Δ | Ratio |
+|---|---|---|---|---|
+| First Viewer frame with glass (median of 5; same 5 runs also steady 8.5 ms) | 73.2 ms (8.6× steady) | 34.0 ms (4.0× steady) | −39.2 ms (−54 %) | 0.46× |
+| …of which the pipeline compile (`STATS.pipeline_us`) | 28.5–31.7 ms inside it | 0 inside it (27–30 ms spent while idle) | moved | — |
+| Click → first picture on screen, 24 MP JPEG (decode 75 + first glass frame 73; composed from the rows above) | ≈ 150 ms, blank until then | click update 0.35 ms + first frame 27 ms ≈ **28 ms**, a picture from frame 1 | ≈ −120 ms (−81 %) | ≈ 0.19× |
+| Photos with no embedded preview (HEIC, WebP, PNG): blank stage time | the whole decode | none | — | — |
+| Cold start, `--measure-startup`, 12 × 2 interleaved runs, median | 112.0 ms (min 106.3) | 112.6 ms (min 105.3) | +0.6 ms, noise | 1.01× ✅ |
+| Idle CPU, 6 s after 4 s up (2 runs each) | 0–1 tick | 0–1 tick | none | ✅ ~0 |
+| Idle RSS / threads (2 runs each) | 187–192 MB / 116 | 190–191 MB / 116 | none | ✅ |
+| Binary size | 28,441,624 B | 28,474,392 B | +32 KB (+0.1 %) | ✅ (< +2 MB flag) |
+
+The warmed first frame is still 4× a steady one on lavapipe: what is left is the first blur of the
+photo's backdrop, which lavapipe rasterises on the CPU (a real GPU: sub-millisecond).
+The cold-start run cannot show the warm-up (it starts 1.5 s after the window and `--measure-startup`
+exits at the first frame); the idle rows are from the real app, but llvmpipe is a software
+adapter, so the warm-up skips itself there (the trace prints `warm-up: skipped`): the drawing step is covered by
+`ac_fo_2_the_empty_primitive_makes_the_pipeline_and_shows_nothing` and `ac_fo_4_…`.
+
+**Only a real GPU can tell** how big the pipeline compile is on DX12 (HLSL through FXC/DXC). For the owner: `set LUCIDRA_TRACE_OPEN=1` (PowerShell `$env:LUCIDRA_TRACE_OPEN=1`), run
+`lucidra.exe` from that console, open a photo from the grid, and read the `open-trace` lines on
+stderr: `cover … set`, `decode job started`, `header read`, `screen level decoded`, `… level
+uploaded`, `glass pipeline made … took N ms` and `first frame with the photo`. Open a photo within
+the first 1.5 s: the `glass pipeline made in the frame the photo appeared` line shows right after
+the first-frame line (the old behaviour: that frame paid N ms). Wait 3 s first: the line
+`glass pipeline made while idle (the warm-up)` shows before the click and none at the click. Send the
+`took N ms` numbers back.
