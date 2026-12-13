@@ -73,6 +73,13 @@ impl Viewer {
             }
             Msg::Go(go) => return self.go(go, settings),
             Msg::Key(key) => return self.key(key, settings, rtl, fx),
+            Msg::ZoomIn
+            | Msg::ZoomOut
+            | Msg::Zoom(_)
+            | Msg::Wheel { .. }
+            | Msg::Toggle(_)
+            | Msg::Pan(_)
+                if self.slideshow.active => {}
             Msg::ZoomIn | Msg::ZoomOut => {
                 let up = matches!(msg, Msg::ZoomIn);
                 let centre = Point::new(self.viewport.width / 2.0, self.viewport.height / 2.0);
@@ -134,22 +141,32 @@ impl Viewer {
                 Some(g) if !g.done(now) => self.drawn = Some(zoom::View::posed(g.at(now))),
                 _ => self.snap(),
             },
-            Msg::DoubleClick => return self.set_fullscreen(!self.fullscreen),
+            Msg::DoubleClick => {
+                if self.slideshow.active
+                    || std::mem::take(&mut self.slideshow.suppress_double_click)
+                {
+                    return Task::none();
+                }
+                return self.set_fullscreen(!self.fullscreen);
+            }
             // the click that closes the zoom menu does only that (as in the Player)
             Msg::Click if self.slideshow.active => {
                 self.before_click = None;
                 if self.slideshow.interval_menu {
                     self.slideshow.interval_menu = false;
                 } else {
+                    self.slideshow.suppress_double_click = true;
                     return self.slideshow_stop();
                 }
             }
             Msg::Click if self.menu => {
+                self.slideshow.suppress_double_click = false;
                 self.menu = false;
                 // (nothing of the controls changed: a double click has nothing to take back)
                 self.before_click = None;
             }
             Msg::Click => {
+                self.slideshow.suppress_double_click = false;
                 self.before_click = Some((self.zen, self.chrome));
                 // visible: hide on purpose; hidden (idle or zen): show
                 let hide = self.chrome && !self.zen;
