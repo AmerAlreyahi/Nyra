@@ -219,6 +219,23 @@ pub fn audio_cover(path: &Path) -> Option<Vec<u8>> {
     (data.len() <= 24 * 1024 * 1024).then(|| data.to_vec())
 }
 
+/// The bytes of the picture in the folder of the audio file at `path` (`folder_art`: `cover.jpg`
+/// and its kin, one directory read per folder), at most 24 MB; `None` when there is none or it
+/// is not a readable file (a folder, a link loop). For the thumbnail generator.
+pub fn folder_cover(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let art = lucidra_core::folder_art::shared().get(path.parent()?)?;
+    // (opened without blocking, so a swapped-in FIFO is refused, not waited on)
+    let handle = open_file(&art).ok()?;
+    let len = handle.metadata().ok().filter(|m| m.is_file())?.len();
+    if len > 24 * 1024 * 1024 {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(len as usize);
+    handle.take(len).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
