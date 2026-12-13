@@ -62,10 +62,7 @@ fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, 
             let t = pl.current().or_else(|| pl.queue.get(0));
             FloatPlayer {
                 size: fp::Size::Pill,
-                art: t
-                    .and_then(|t| t.art_key())
-                    .and_then(|k| pl.row_art(k))
-                    .map(|a| a.row.clone()),
+                art: t.and_then(|t| crate::covers::of_track(pl, t)).cloned(),
                 picture: None,
                 title: t.map_or("", |t| t.title.as_str()),
                 byline: t.and_then(|t| t.artist()).unwrap_or(s.unknown_artist),
@@ -133,9 +130,7 @@ pub fn look<'a>(state: &'a State, item: Item, s: &'static Strings) -> crate::cur
         Item::Song => {
             let t = pl.current().or_else(|| pl.queue.get(0));
             (
-                t.and_then(|t| t.art_key())
-                    .and_then(|k| pl.row_art(k))
-                    .map(|a| &a.row),
+                t.and_then(|t| crate::covers::of_track(pl, t)),
                 t.map_or("", |t| t.title.as_str()),
                 t.and_then(|t| t.artist()).unwrap_or(s.unknown_artist),
                 pl.playing(),

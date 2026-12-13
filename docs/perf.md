@@ -932,3 +932,44 @@ library, down and up through the levels. The glide rows build a frame every 16 m
 Honest limits: a real GPU's draw time is not in these numbers (the grid draws at most one screenful of tiles at
 every level); the Windows touchpad pinch path is not measured on hardware; the first step to a level builds that
 level's layout once .
+
+## Song covers (AC-SC-4, branch `feat/song-covers`)
+
+Release build, CPU side, this machine. 10,000 songs; All songs builds only the rows on screen and a screen
+around them (24 to 37 rows).
+
+`cargo test --release -p lucidra-app --test song_covers_perf -- --ignored --nocapture` (a frame = one `view` plus
+one layout, best of 30; "plain tiles" is what All songs drew before this change, "with covers" has the 80 px row
+textures in the rows):
+
+| Metric (budget 16 ms) | Before (plain tiles) | After (covers) | Verdict |
+|---|---|---|---|
+| Frame, 10k songs, list at the top (24 rows) | 0.42 ms | 0.40 ms | within budget (2.5 %), no change |
+| Frame, scrolled to the middle (37 rows) | 0.56 ms | 0.49 ms | same |
+| Frame, scrolled to the end (24 rows) | 0.40 ms | 0.38 ms | same |
+| Asking for the covers after a scroll step | n/a | 0.012 ms (window arithmetic, a hash-set diff, the pool's jobs) | negligible |
+
+`cargo test --release -p lucidra-library --test song_covers_perf -- --ignored --nocapture` (10,000 songs in 500
+album folders of 20, one 600 x 600 JPEG `Folder.jpg` each, one thread; the app runs three):
+
+| Metric | Result |
+|---|---|
+| Directory reads | **500 for 10,000 songs** (one per folder; 0 on the second pass) |
+| A cover made (embedded probe, folder art, decode 600 px to 320 px, JPEG write) | 3.2 ms a song (32.3 s for all 10,000, once, on pool threads) |
+| A cover read back from the thumbnail cache | 0.136 ms a song |
+| Texture per row | 80 x 80 RGBA = 25 KB (the 320 px thumbnail would be 400 KB: the rows shrink it on the worker) |
+
+Only the rows on screen and a screen around are asked (about 40 songs: roughly 40 ms of pool work spread over
+three threads on a cold cache, none on a warm one); scrolled-away asks are cancelled before they start. The UI
+thread never reads a folder, decodes or hashes: it holds ready textures. Idle after the covers load: `fading()`
+is false once the 120 ms fade ends, the frame clock stops (asserted in the library tests of the fade).
+
+Honest limits: a real GPU's texture upload for a burst of new covers is not in these numbers (about 40 uploads of
+25 KB); a network drive's directory read is slower than a local disk's (one read per folder, off the UI thread);
+three songs of one album each decode the same `cover.jpg` once (their thumbnails are per song).
+
+### Timeline last-row fill (AC-TZ-9)
+
+`timeline_zoom_perf` with the change (100k items): zoom step p50 1.21 ms (p99 1.80), glide frame p50 0.128 ms,
+Small frame p50 0.088 ms, Tiny 0.133 ms (before: 1.52 ms, 0.135 ms, 0.108 ms, 0.139 ms): unchanged within noise,
+the fill adds one pass over a day's last row.

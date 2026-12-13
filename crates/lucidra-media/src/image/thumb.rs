@@ -53,13 +53,18 @@ pub fn make(path: &Path, ticket: &Ticket, mut preview: impl FnMut(Rgba)) -> Resu
     fit(&src, &header)
 }
 
-/// The thumbnail of encoded image `bytes` (an audio file's cover: JPEG or PNG).
+/// The thumbnail of encoded image `bytes` (an audio file's cover: JPEG, PNG or WebP). A cover
+/// past the player's size limit ([`crate::cover::MAX_SIDE`] a side: a 50 MP scan) is refused by
+/// its header, before any pixel is made.
 pub fn from_bytes(bytes: Vec<u8>) -> Result<Rgba, Error> {
     let format = Format::sniff(&bytes)
-        .filter(|f| matches!(f, Format::Jpeg | Format::Png))
+        .filter(|f| matches!(f, Format::Jpeg | Format::Png | Format::WebP))
         .ok_or_else(|| Error::Unsupported(String::new()))?;
     let src = Source::new(bytes, format);
     let header = decode::header(&src)?;
+    if header.width.max(header.height) > crate::cover::MAX_SIDE {
+        return Err(Error::TooLarge);
+    }
     fit(&src, &header)
 }
 

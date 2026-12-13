@@ -1532,7 +1532,7 @@ fn read_tags(paths: Vec<PathBuf>, first: usize) -> Task<Msg> {
             for (k, path) in paths.into_iter().enumerate() {
                 let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
                 if folder.as_ref().is_none_or(|(d, _)| *d != dir) {
-                    let cover = tags::folder_cover(&dir);
+                    let cover = lucidra_core::folder_art::shared().get(&dir);
                     folder = Some((dir, cover));
                 }
                 let cover = folder.as_ref().and_then(|(_, c)| c.as_deref());
