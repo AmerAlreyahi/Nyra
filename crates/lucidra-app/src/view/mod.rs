@@ -66,7 +66,7 @@ fn stage_out<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
     match f.visible() {
         true => lucidra_kit::context_menu::inert(crate::fades::faded(
             crate::fades::Fades::alpha(f, false),
-            || song::view(state, s),
+            || song::view_as(state, s, state.stage_fold.as_ref()),
         )),
         false => Space::new().into(),
     }

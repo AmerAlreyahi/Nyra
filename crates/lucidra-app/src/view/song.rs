@@ -50,6 +50,16 @@ pub fn art_side(w: f32, h: f32) -> f32 {
 
 /// The whole window while a song is expanded.
 pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    view_as(state, s, None)
+}
+
+/// The stage; with `fold` the copy that folds away: it shows the words it had (the state may
+/// have moved on: the queue cleared).
+pub fn view_as<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    fold: Option<&'a Words>,
+) -> Element<'a, Message> {
     let pl = &state.player;
     let window = state.window_size;
     let panel = state.settings.player.panel;
@@ -60,6 +70,12 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         false => 0.0,
     };
     let middle: Element<'a, Message> = match (&pl.failure, shown(pl)) {
+        _ if fold.is_some() => {
+            let (w, h) = (window.width - room_end, window.height);
+            container(art_and_words(fold.expect("checked"), w, h))
+                .center(Fill)
+                .into()
+        }
         (Some(f), _) => failure(f, pl.details, s),
         // (a new song's cover and words fade over the old ones)
         (None, Some(_)) => {
@@ -110,6 +126,23 @@ pub struct Words {
     pub title: String,
     /// `artist`, `album`, `year`, `format`, each with whether it is the album (in `accent`).
     pub parts: Vec<(String, bool)>,
+}
+
+/// What `words` is made of, as one number: the shown song's file, whether its tags are read and
+/// its cover decoded, the language. The app rebuilds the words only when it changes (no
+/// `String` per update).
+pub fn words_key(state: &State, s: &'static Strings) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let pl = &state.player;
+    let t = shown(pl)?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    t.path.hash(&mut h);
+    t.tags.is_some().hash(&mut h);
+    t.title.hash(&mut h);
+    let art = pl.stage_art.as_ref().map(|(k, _)| k.as_str());
+    (art.is_some() && art == t.art_key()).hash(&mut h);
+    (s as *const Strings as usize).hash(&mut h);
+    Some(h.finish())
 }
 
 /// The stage's words now: the song the stage shows, its cover once it is decoded.
