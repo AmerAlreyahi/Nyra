@@ -69,7 +69,9 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         let ss_alpha = Fades::alpha(&state.fades.viewer, controls_on);
         layers.push(slideshow::photo_layer(state, stage_kind, controls_on));
         layers.push(match ss_alpha > 0.0 {
-            true => ride(ss_alpha, Edge::Bottom, || slideshow::control_layer(state, s)),
+            true => ride(ss_alpha, Edge::Bottom, || {
+                slideshow::control_layer(state, s)
+            }),
             false => Space::new().into(),
         });
         return glass::scope(focus::scope(stack(layers).width(Fill).height(Fill)));

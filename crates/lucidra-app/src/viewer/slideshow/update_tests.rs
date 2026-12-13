@@ -21,13 +21,21 @@ fn header() -> Header {
 }
 
 fn px(seed: u8) -> (u32, u32, Vec<u8>) {
-    (4, 3, vec![seed, seed.wrapping_add(40), seed.wrapping_add(80), 255].repeat(12))
+    (
+        4,
+        3,
+        [seed, seed.wrapping_add(40), seed.wrapping_add(80), 255].repeat(12),
+    )
 }
 
 fn viewer_with(n: usize, start: usize, now: Instant) -> Viewer {
-    let mut v = Viewer::default();
-    v.clock = Some(now);
-    let files: Vec<PathBuf> = (0..n).map(|i| PathBuf::from(format!("/p/{i:04}.jpg"))).collect();
+    let mut v = Viewer {
+        clock: Some(now),
+        ..Viewer::default()
+    };
+    let files: Vec<PathBuf> = (0..n)
+        .map(|i| PathBuf::from(format!("/p/{i:04}.jpg")))
+        .collect();
     for i in 0..n {
         v.show_decoded(files.clone(), i, header(), px((i % 200) as u8 + 10), None);
     }
@@ -135,15 +143,21 @@ fn ac_ss_2_chrome_fullscreen_restore_controls_idle_and_keys() {
 fn ac_ss_3_interval_shuffle_and_loop() {
     let t0 = Instant::now();
     let mut v = viewer_with(3, 2, t0);
-    let mut s = settings::Viewer::default();
-    s.loop_ends = false; // Slideshow still loops even if viewer loop_ends is off.
+    let mut s = settings::Viewer {
+        loop_ends: false, // Slideshow still loops even if viewer loop_ends is off.
+        ..settings::Viewer::default()
+    };
 
     let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
     let (timer_gen, dur) = v.slideshow.timer(&s).expect("timer armed");
     assert_eq!(dur, Duration::from_secs(5));
 
     // Timer fires -> loops from index 2 to 0.
-    let _ = v.update(Msg::Slideshow(SsMsg::Timer(timer_gen, t0 + dur)), &mut s, false);
+    let _ = v.update(
+        Msg::Slideshow(SsMsg::Timer(timer_gen, t0 + dur)),
+        &mut s,
+        false,
+    );
     assert_eq!(v.index, 0);
 
     // Change interval to 2 s: saved and timer restarted.
@@ -195,16 +209,25 @@ fn ac_ss_4_crossfade_reduced_motion_and_wait_for_decode() {
 
     // Wait-for-decode: photo 1 is not decoded yet -> stays on photo 0, no timer armed,
     // until Allocated arrives, then switches to photo 1 and arms timer from then.
-    let mut v2 = Viewer::default();
-    v2.clock = Some(t0);
+    let mut v2 = Viewer {
+        clock: Some(t0),
+        ..Viewer::default()
+    };
     let files = vec![PathBuf::from("/p/a.jpg"), PathBuf::from("/p/b.jpg")];
     v2.show_decoded(files.clone(), 0, header(), px(10), None);
     let _ = v2.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
     let (timer_gen, _) = v2.slideshow.timer(&s).expect("photo 0 ready");
     let t_fire = t0 + Duration::from_secs(5);
     v2.clock = Some(t_fire);
-    let _ = v2.update(Msg::Slideshow(SsMsg::Timer(timer_gen, t_fire)), &mut s, false);
-    assert_eq!(v2.index, 0, "keeps showing outgoing photo while incoming decodes");
+    let _ = v2.update(
+        Msg::Slideshow(SsMsg::Timer(timer_gen, t_fire)),
+        &mut s,
+        false,
+    );
+    assert_eq!(
+        v2.index, 0,
+        "keeps showing outgoing photo while incoming decodes"
+    );
     assert_eq!(v2.slideshow.pending, Some(1));
     assert!(v2.slideshow.timer(&s).is_none(), "timer waits until shown");
 
@@ -212,8 +235,16 @@ fn ac_ss_4_crossfade_reduced_motion_and_wait_for_decode() {
     let t_ready = t_fire + Duration::from_millis(400);
     v2.clock = Some(t_ready);
     let path_b = files[1].clone();
-    let gen_b = v2.images.peek(&path_b).map(|slot| slot.generation).unwrap_or(1);
-    let _ = v2.update(Msg::Done(Done::Header(path_b.clone(), gen_b, header())), &mut s, false);
+    let gen_b = v2
+        .images
+        .peek(&path_b)
+        .map(|slot| slot.generation)
+        .unwrap_or(1);
+    let _ = v2.update(
+        Msg::Done(Done::Header(path_b.clone(), gen_b, header())),
+        &mut s,
+        false,
+    );
     let level = Level {
         stage: Stage::Screen,
         handle: iced::widget::image::Handle::from_rgba(4, 3, px(80).2),
@@ -276,8 +307,10 @@ fn ac_ss_6_hostile_single_photo_decode_error_deleted_and_all_failed() {
     assert_eq!(one.index, 0);
 
     // Photo 1 fails to decode / deleted mid-show (Error::Missing): skipped, show goes on to 2.
-    let mut v = Viewer::default();
-    v.clock = Some(t0);
+    let mut v = Viewer {
+        clock: Some(t0),
+        ..Viewer::default()
+    };
     let files = vec![
         PathBuf::from("/p/0.jpg"),
         PathBuf::from("/p/1_deleted.jpg"),
@@ -292,7 +325,11 @@ fn ac_ss_6_hostile_single_photo_decode_error_deleted_and_all_failed() {
     // Timer fires -> tries index 1 (not decoded yet -> pending = Some(1)).
     let _ = v.update(Msg::Slideshow(SsMsg::Timer(timer_gen, t0)), &mut s, false);
     assert_eq!(v.slideshow.pending, Some(1));
-    let gen_1 = v.images.peek(&files[1]).map(|sl| sl.generation).unwrap_or(1);
+    let gen_1 = v
+        .images
+        .peek(&files[1])
+        .map(|sl| sl.generation)
+        .unwrap_or(1);
     // Pool reports file deleted (Error::Missing) -> skipped, advances to photo 2!
     let _ = v.update(
         Msg::Done(Done::Failed(
@@ -309,12 +346,14 @@ fn ac_ss_6_hostile_single_photo_decode_error_deleted_and_all_failed() {
     assert!(v.slideshow.failed.contains(&files[1]));
 
     // All photos failing: stops slideshow with error card on the failed slot.
-    let mut bad = Viewer::default();
-    bad.clock = Some(t0);
     let bad_files = vec![PathBuf::from("/bad/0.jpg"), PathBuf::from("/bad/1.jpg")];
-    bad.shown = true;
-    bad.files = bad_files.clone();
-    bad.index = 0;
+    let mut bad = Viewer {
+        clock: Some(t0),
+        shown: true,
+        files: bad_files.clone(),
+        index: 0,
+        ..Viewer::default()
+    };
     for p in &bad_files {
         let slot = Slot {
             error: Some(Error::Empty),

@@ -33,7 +33,11 @@ fn ac_ss_3_shuffle_visits_every_photo_once_per_round_from_current() {
     }
     let unique: HashSet<usize> = seen.iter().copied().collect();
     assert_eq!(unique.len(), 12, "every photo visited once per round");
-    assert_eq!(o.step(true), Some(5), "loops back to start after a full round");
+    assert_eq!(
+        o.step(true),
+        Some(5),
+        "loops back to start after a full round"
+    );
     // Peek matches the shuffled sequence.
     assert_eq!(o.peek(1), Some(seen[1]));
     assert_eq!(o.peek(2), Some(seen[2]));
