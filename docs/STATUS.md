@@ -14,6 +14,8 @@ Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single 
 [macOS arm64](https://github.com/AmerAlreyahi/lucidra/actions/runs/48990315658/artifacts/16624195638) (Lucidra.app in a .dmg)
 (unsigned test builds, 14-day retention; what to test: `docs/manual-tests/`; Windows results so far: `docs/manual-tests/results-2026-12-12-windows.md`).
 
+> 2026-12-13: file-structure split (ADR 0019, branch `refactor/file-structure`, pure move, ready to merge): tests in sibling `*_tests.rs`, the seven oversized app files and three kit/player files are folders of small parts, 0 app-code files over 1,000 lines, CI `structure` job (size check + duplicate report, warn only). Workspace tests 1,169 passed / 30 ignored / 0 failed (baseline 1,168 + the adapter-probe test), no golden PNG changed. Also merged: `fix/ci-platform-tests` (Windows trim test, macOS cover-fade race). Still open from ADR 0019: kit `testing/gallery.rs` and `testing/shot.rs`, 13 duplicate blocks, narrowing the blanket `pub(super)`.
+
 > 2026-12-13: the Viewer's toolbar is ONE glass pill again (as before `d5e94af`), same face as the title pill, arrows and buttons; goldens regenerated (AC-UXF-9, branch `fix/toolbar-one-pill`).
 
 ## ✅ Done
