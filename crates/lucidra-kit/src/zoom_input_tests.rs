@@ -72,7 +72,9 @@ fn run(events: &[Event]) -> Vec<Out> {
 }
 
 fn ctrl() -> Event {
-    Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::COMMAND))
+    Event::Keyboard(keyboard::Event::ModifiersChanged(
+        keyboard::Modifiers::COMMAND,
+    ))
 }
 
 fn wheel(delta: mouse::ScrollDelta) -> Event {
@@ -129,10 +131,7 @@ fn ac_tz_8_shift_alone_does_not_zoom() {
 #[test]
 fn ac_tz_8_a_ctrl_released_while_the_grid_was_hidden_does_not_stick() {
     use crate::wrap::set_held;
-    let out = run(&[
-        ctrl(),
-        wheel(mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 }),
-    ]);
+    let out = run(&[ctrl(), wheel(mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 })]);
     assert_eq!(out, [Out::Zoom(1), Out::Scrolled(0)]);
     // (the same thread, a new frame: the app saw the release, the grid did not)
     set_held(keyboard::Modifiers::empty());
