@@ -15,3 +15,6 @@ builds/
 
 # Isolated worktrees of parallel agents (never committed)
 /.claude/worktrees/
+# per-worker build caches (target-lead, target-tz, ...)
+/target-*/
+**/target-*/
