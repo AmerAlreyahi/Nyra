@@ -496,3 +496,47 @@ fn ac_sr_7_delete_one_copy_index_follows() {
         "remaining file not found by its name"
     );
 }
+
+/// AC-SR-3: `in:` works on paths stored with `\` (Windows) as on `/`: typed with either, by a
+/// root-relative path or by a bare folder name at any depth.
+#[test]
+fn ac_sr_3_in_matches_backslash_paths_and_bare_folder_names() {
+    let mut f = Fix::new("in-win");
+    put(
+        &mut f,
+        &[
+            a(1, "2026\\Wadi Rum\\a.jpg"),
+            a(2, "2026\\Petra\\b.jpg"),
+            a(3, "Wadi Rum\\c.jpg"),
+            a(4, "old\\Wadi Rum\\deep\\d.jpg"),
+            a(5, "Wadi Rumble\\e.jpg"),
+        ],
+    );
+    let roots = f.w.roots().unwrap();
+    let run = |q: &str| -> Vec<u8> {
+        let (cond, params) = super::sql::inside_with(q, &roots, '\\');
+        let conn = f.reader();
+        let mut st = conn
+            .prepare(&format!(
+                "SELECT a.id FROM assets a WHERE {cond} ORDER BY a.id"
+            ))
+            .unwrap();
+        let got: Vec<String> = st
+            .query_map(rusqlite::params_from_iter(params), |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        got.iter()
+            .map(|h| crate::ident::parse(h).unwrap()[0])
+            .collect()
+    };
+    assert_eq!(run("/pics/2026/Wadi Rum"), [1], "typed with /");
+    assert_eq!(run("\\pics\\2026\\Wadi Rum"), [1], "typed with \\");
+    assert_eq!(run("/pics/2026"), [1, 2]);
+    assert_eq!(
+        run("Wadi Rum"),
+        [1, 3, 4],
+        "any folder of that name, not Wadi Rumble"
+    );
+    assert_eq!(run("old/Wadi Rum"), [4]);
+}
