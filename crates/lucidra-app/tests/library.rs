@@ -320,6 +320,33 @@ fn ac_lib_10_timeline() {
     });
 }
 
+/// [`with_library`] once the films' frames have come in (AC-VT-1): every video has a picture at
+/// its aspect, as a grab gives it, instead of the placeholder glyph.
+fn with_film_frames(s: &mut State) {
+    with_library(s);
+    indexing(s);
+    let cat = s.library.catalog.clone().unwrap();
+    for it in cat.items.iter().filter(|it| it.kind == Kind::Video) {
+        let seed = it.name.as_encoded_bytes().len() as u64 + 3;
+        s.library
+            .thumbs
+            .insert(it.id, thumb(seed, it.aspect()), 1000);
+    }
+}
+
+/// AC-VT-6: the Timeline with the films' frames, cropped like photo tiles, each with its `▶ 0:42`
+/// pill (Daylight and Sapphire, LTR and RTL; OLED below).
+#[test]
+fn ac_vt_6_timeline_with_film_frames() {
+    check("timeline-films", with_film_frames);
+}
+
+/// AC-VT-6: the same in OLED (pure black), LTR and RTL.
+#[test]
+fn ac_vt_6_timeline_with_film_frames_oled() {
+    check_oled("timeline-films", |s, _| with_film_frames(s));
+}
+
 /// AC-LIB-10: the square layout and the Photos chip.
 #[test]
 fn ac_lib_10_timeline_square_photos() {
