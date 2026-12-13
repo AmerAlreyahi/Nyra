@@ -181,7 +181,7 @@ impl State {
                 return Task::none();
             };
             Task::perform(
-                context::blocking(move || match open {
+                crate::jobs::blocking("lucidra-menu-job", move || match open {
                     true => lucidra_platform::reveal::open_default(&path),
                     false => lucidra_platform::reveal::show_in_folder(&path),
                 }),

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use iced::futures::channel::{mpsc, oneshot};
+use iced::futures::channel::mpsc;
 use iced::futures::{Stream, StreamExt};
 use iced::widget::image;
 use iced::{Color, Subscription, Task};
@@ -410,19 +410,6 @@ impl Default for Player {
 
 /// The engine's event channel for the subscription to pick up: (generation, receiver).
 static EVENTS: Mutex<Option<(u64, mpsc::UnboundedReceiver<Event>)>> = Mutex::new(None);
-
-/// Runs `f` on a thread of its own once awaited, and resolves to its result (blocking work
-/// stays off iced's executor threads).
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    let (to, from) = oneshot::channel();
-    std::thread::Builder::new()
-        .name("lucidra-player-job".into())
-        .spawn(move || {
-            let _ = to.send(f());
-        })
-        .ok()?;
-    from.await.ok()
-}
 
 /// The engine's options from Settings › Player.
 pub fn options(p: &settings::Player) -> AudioOptions {

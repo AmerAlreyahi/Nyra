@@ -52,7 +52,7 @@ impl Player {
         *EVENTS.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.generation, from));
         let options = options(p);
         Task::perform(
-            blocking(move || {
+            crate::jobs::blocking("lucidra-player-job", move || {
                 mpv::Mpv::new(&options, move |e| {
                     let _ = to.unbounded_send(e);
                 })

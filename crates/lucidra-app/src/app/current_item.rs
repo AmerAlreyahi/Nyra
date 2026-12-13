@@ -313,7 +313,9 @@ impl State {
                 self.viewer.menu = false;
                 return match self.viewer.current().cloned() {
                     Some(path) => Task::perform(
-                        context::blocking(move || lucidra_platform::reveal::show_in_folder(&path)),
+                        crate::jobs::blocking("lucidra-menu-job", move || {
+                            lucidra_platform::reveal::show_in_folder(&path)
+                        }),
                         |r| {
                             let r = r.unwrap_or(Err(lucidra_platform::reveal::Failure::Failed));
                             Message::Ctx(context::Msg::Launched(false, r))

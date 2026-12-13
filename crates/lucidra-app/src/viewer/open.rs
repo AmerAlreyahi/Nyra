@@ -35,7 +35,7 @@ impl Viewer {
         self.files.clear();
         self.index = 0;
         Task::perform(
-            blocking(move || {
+            crate::jobs::blocking("lucidra-viewer-job", move || {
                 folder::images_in(&dir)
                     .map(|files| Siblings { files, index: 0 })
                     .map_err(|e| e.to_string())
@@ -106,7 +106,9 @@ impl Viewer {
         self.index = 0;
         let decode = self.want();
         let list = Task::perform(
-            blocking(move || folder::siblings(&path).map_err(|e| e.to_string())),
+            crate::jobs::blocking("lucidra-viewer-job", move || {
+                folder::siblings(&path).map_err(|e| e.to_string())
+            }),
             move |r| Msg::Listed(opened, r.unwrap_or_else(|| Err("no thread".into()))),
         );
         Task::batch([decode, list])

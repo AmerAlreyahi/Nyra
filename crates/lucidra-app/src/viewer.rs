@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use iced::futures::channel::{mpsc, oneshot};
+use iced::futures::channel::mpsc;
 use iced::futures::{Stream, StreamExt};
 use iced::widget::image::Handle;
 use iced::{Point, Size, Subscription, Task, Vector, window};
@@ -428,18 +428,6 @@ pub use self::events::on_event;
 use self::events::*;
 pub use self::pictures::picture;
 use self::pictures::*;
-
-/// Runs `f` on a thread of its own once awaited (the folder listing, the file manager).
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    let (to, from) = oneshot::channel();
-    std::thread::Builder::new()
-        .name("lucidra-viewer-job".into())
-        .spawn(move || {
-            let _ = to.send(f());
-        })
-        .ok()?;
-    from.await.ok()
-}
 
 #[cfg(test)]
 #[path = "viewer_tests.rs"]

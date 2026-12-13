@@ -619,19 +619,6 @@ pub fn card_size(labels: &[(&str, Option<&str>, bool)], separators: usize, min: 
     )
 }
 
-/// Runs `f` on a thread of its own once awaited (the file manager, the default app: both wait
-/// for their launcher).
-pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    let (to, from) = iced::futures::channel::oneshot::channel();
-    std::thread::Builder::new()
-        .name("lucidra-menu-job".into())
-        .spawn(move || {
-            let _ = to.send(f());
-        })
-        .ok()?;
-    from.await.ok()
-}
-
 /// `value` with `sel` replaced by `with`, and the caret's byte offset after it.
 pub fn replaced(value: &str, sel: Selection, with: &str) -> (String, usize) {
     let start = floor_char(value, sel.start.min(value.len()));
