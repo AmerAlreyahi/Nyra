@@ -13,8 +13,10 @@ use std::sync::{Arc, Once};
 use rawler::decoders::{Decoder, RawDecodeParams, RawMetadata, WellKnownIFD};
 use rawler::formats::tiff::Rational;
 use rawler::imgop::develop::{Intermediate, ProcessingStep, RawDevelop};
-use rawler::imgop::sensor::SensorType;
+use rawler::imgop::sensor::bayer::superpixel::Superpixel3Channel;
+use rawler::imgop::sensor::{Demosaic, SensorType};
 use rawler::imgop::{Point, Rect};
+use rawler::pixarray::PixF32;
 use rawler::rawimage::{RawImage, RawImageData, RawPhotometricInterpretation};
 use rawler::rawsource::RawSource;
 use rawler::tags::{DngTag, TiffCommonTag};
@@ -443,18 +445,22 @@ fn intermediate_to_rgba(intermediate: Intermediate) -> Rgba {
 }
 
 /// Reduces a 1-channel Bayer RGB `RawImage` in place to a half-size (`w/2 × h/2`) 3-channel linear
-/// RGB image via 2×2 superpixel averaging with black/white level scaling (re-review HIGH: lets
-/// 45–100 MP sensors develop well within `budget::DECODE_BUDGET` at ~12 B/px instead of 36 B/px).
+/// RGB image through `rawler`'s own 2×2 superpixel demosaic (re-review HIGH: lets 45–100 MP sensors
+/// develop well within `budget::DECODE_BUDGET` at ~12 B/px instead of 36 B/px). `rawler` scales the
+/// black/white levels per CFA position from the frame origin and shifts the CFA to the active area's
+/// origin, so an odd origin keeps R/G/B and the black levels right (round 3, finding 3).
 /// Returns `false` (leaving `raw` unchanged) if the sensor is not a standard 2×2 Bayer RGB CFA.
 fn superpixel_bayer_half(raw: &mut RawImage) -> bool {
     if raw.cpp != 1 || raw.fuji_rotation_width.is_some() {
         return false;
     }
-    let cfa = match &raw.photometric {
+    let (cfa, colors) = match &raw.photometric {
         RawPhotometricInterpretation::Cfa(cfg)
-            if cfg.cfa.is_rgb() && cfg.sensor == SensorType::Bayer =>
+            if cfg.cfa.is_rgb()
+                && cfg.sensor == SensorType::Bayer
+                && cfg.colors.plane_count() == 3 =>
         {
-            cfg.cfa.clone()
+            (cfg.cfa.clone(), cfg.colors.clone())
         }
         _ => return false,
     };
@@ -465,67 +471,22 @@ fn superpixel_bayer_half(raw: &mut RawImage) -> bool {
     if ow == 0 || oh == 0 || roi.p.x + ow * 2 > raw.width || roi.p.y + oh * 2 > raw.height {
         return false;
     }
-    // Map each of the 4 positions in a 2×2 cell (dy, dx) -> colour channel (0=R, 1=G, 2=B)
-    let mut chan = [[0usize; 2]; 2];
-    for (dy, row) in chan.iter_mut().enumerate() {
-        for (dx, slot) in row.iter_mut().enumerate() {
-            let c = cfa.color_at(dy, dx);
-            if c > 2 {
-                return false;
-            }
-            *slot = c;
-        }
+    // Cannot fail for a CFA image; levels are reset to 0/1 afterwards, so a later rescale is a no-op.
+    if raw.apply_scaling().is_err() {
+        return false;
     }
-    let bl = raw.blacklevel.as_bayer_array();
-    let wl = raw.whitelevel.as_bayer_array();
-    let inv = [
-        1.0 / (wl[0] - bl[0]).max(1.0),
-        1.0 / (wl[1] - bl[1]).max(1.0),
-        1.0 / (wl[2] - bl[2]).max(1.0),
-        1.0 / (wl[3] - bl[3]).max(1.0),
-    ];
-    let stride = raw.width;
-    let mut out = vec![0.0f32; ow * oh * 3];
-    let sample_at = |data: &RawImageData, idx: usize| -> f32 {
-        match data {
-            RawImageData::Integer(v) => f32::from(v[idx]),
-            RawImageData::Float(v) => v[idx],
-        }
+    let RawImageData::Float(scaled) =
+        std::mem::replace(&mut raw.data, RawImageData::Float(Vec::new()))
+    else {
+        return false;
     };
-    for by in 0..oh {
-        let sy0 = roi.p.y + by * 2;
-        let sy1 = sy0 + 1;
-        for bx in 0..ow {
-            let sx0 = roi.p.x + bx * 2;
-            let mut rgb = [0.0f32; 3];
-            let mut cnt = [0u8; 3];
-            let coords = [
-                (sy0, sx0, 0, 0, 0),
-                (sy0, sx0 + 1, 0, 1, 1),
-                (sy1, sx0, 1, 0, 2),
-                (sy1, sx0 + 1, 1, 1, 3),
-            ];
-            for (sy, sx, dy, dx, bi) in coords {
-                let v =
-                    ((sample_at(&raw.data, sy * stride + sx) - bl[bi]) * inv[bi]).clamp(0.0, 1.0);
-                let c = chan[dy][dx];
-                rgb[c] += v;
-                cnt[c] += 1;
-            }
-            let dst = (by * ow + bx) * 3;
-            for c in 0..3 {
-                out[dst + c] = if cnt[c] > 1 {
-                    rgb[c] / f32::from(cnt[c])
-                } else {
-                    rgb[c]
-                };
-            }
-        }
-    }
-    raw.width = ow;
-    raw.height = oh;
+    let mosaic = PixF32::new_with(scaled, raw.width, raw.height);
+    let rgb = Superpixel3Channel::new().demosaic(&mosaic, &cfa, &colors, roi);
+    drop(mosaic);
+    raw.width = rgb.width;
+    raw.height = rgb.height;
     raw.cpp = 3;
-    raw.data = RawImageData::Float(out);
+    raw.data = RawImageData::Float(rgb.into_flatten());
     raw.photometric = RawPhotometricInterpretation::LinearRaw;
     if let Some(mut crop) = raw.crop_area {
         if let Some(active) = raw.active_area {
@@ -1195,6 +1156,57 @@ mod tests {
             "JPEG SOF claiming 12000×12000 inside 800×600 IFD must be refused before decoding"
         );
         assert!(t.elapsed() < std::time::Duration::from_millis(200));
+    }
+
+    /// Round 3, finding 3: the half-size develop reads the CFA and the black levels from the active
+    /// area's ODD origin, on a non-green-dominant BGGR sensor (red 40000, green 20000, blue 10000
+    /// above per-position blacks).
+    #[test]
+    fn round3_3_half_develop_odd_active_area_origin_keeps_channels_and_black_levels() {
+        let bytes = dng(64, 48, |_, _| [0, 0, 0], None, Some(1), &[], &[], &[]);
+        let src = Source::new(bytes, Format::Raw);
+        let (raw_src, dec) = open_decoder(&src).unwrap();
+        let mut raw = dec
+            .raw_image(&raw_src, &RawDecodeParams::default(), false)
+            .unwrap();
+        let bl = [100.0f32, 200.0, 300.0, 400.0]; // by (y % 2, x % 2) of the frame
+        let sig = [40_000.0f32, 20_000.0, 10_000.0]; // R, G, B
+        let colour = |y: usize, x: usize| match (y % 2, x % 2) {
+            (0, 0) => 2, // BGGR
+            (1, 1) => 0,
+            _ => 1,
+        };
+        let mut px = Vec::with_capacity(64 * 48);
+        for y in 0..48 {
+            for x in 0..64 {
+                px.push((bl[(y % 2) * 2 + x % 2] + sig[colour(y, x)]) as u16);
+            }
+        }
+        raw.data = RawImageData::Integer(px);
+        raw.blacklevel = rawler::rawimage::BlackLevel::new(&bl, 2, 2, 1);
+        raw.whitelevel = rawler::rawimage::WhiteLevel::new(vec![60_000u32]);
+        raw.active_area = Some(Rect::new(
+            Point::new(1, 1),
+            rawler::imgop::Dim2::new(60, 44),
+        ));
+        raw.crop_area = None;
+        if let RawPhotometricInterpretation::Cfa(cfg) = &mut raw.photometric {
+            cfg.cfa = rawler::CFA::new("BGGR");
+        }
+        assert!(superpixel_bayer_half(&mut raw));
+        assert_eq!((raw.width, raw.height, raw.cpp), (30, 22, 3));
+        let RawImageData::Float(out) = &raw.data else {
+            panic!("half develop yields float RGB");
+        };
+        // Output (0,0) covers frame (1,1)=R, (1,2)+(2,1)=G, (2,2)=B: each (signal) / (60000 - black).
+        let want = [
+            sig[0] / (60_000.0 - bl[3]),
+            (sig[1] / (60_000.0 - bl[2]) + sig[1] / (60_000.0 - bl[1])) / 2.0,
+            sig[2] / (60_000.0 - bl[0]),
+        ];
+        for (c, w) in want.iter().enumerate() {
+            assert!((out[c] - w).abs() < 1e-3, "channel {c}: {} vs {w}", out[c]);
+        }
     }
 
     #[test]
