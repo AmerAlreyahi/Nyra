@@ -2374,6 +2374,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "lucidra-build-id"
+version = "0.0.0"
+
+[[package]]
 name = "lucidra-core"
 version = "0.0.0"
 dependencies = [
@@ -2433,6 +2437,7 @@ dependencies = [
  "image",
  "jxl-oxide",
  "kamadak-exif",
+ "lucidra-build-id",
  "lucidra-core",
  "lucidra-media",
  "rawler",
@@ -2460,6 +2465,7 @@ dependencies = [
  "libc",
  "libloading",
  "lofty",
+ "lucidra-build-id",
  "lucidra-core",
 ]
 

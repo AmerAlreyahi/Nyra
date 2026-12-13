@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Stamps `LUCIDRA_BUILD_ID` (the short git hash, `unknown` outside a checkout): the
-//! hello of every helper process (`lucidra_core::helper`) carries it, so an app never talks to a
-//! helper left over from another build.
+//! Stamps `LUCIDRA_BUILD_ID` (the short git hash, `unknown` outside a checkout) for `BUILD_ID`.
 use std::process::Command;
 
 fn git(args: &[&str]) -> Option<String> {

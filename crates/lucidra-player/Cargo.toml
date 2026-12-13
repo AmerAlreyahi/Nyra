@@ -8,6 +8,8 @@ publish = false
 
 [dependencies]
 lucidra-core = { path = "../lucidra-core" }
+# The git hash in the helpers' hello; a crate of its own so a commit rebuilds only its users.
+lucidra-build-id = { path = "../lucidra-build-id" }
 # Loads libmpv at run time (ADR 0010 §2): the app starts and shows an error card where libmpv is
 # missing, and no build needs libmpv. ISC; already in the tree (wgpu, winit), +0 crates.
 libloading = "0.8"
