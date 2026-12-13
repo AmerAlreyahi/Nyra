@@ -696,3 +696,20 @@ The breaker's independent run agreed (all about 1.00x still, 1.01x changing).
   5.2 MB at 2x; asserted: `content_bytes` = half of w x h x 4 in each style).
 - **Material buffer:** unchanged at 144 bytes per surface (saturation in the shadow vector's spare
   float, the tint in the slot that was zeros).
+
+### 2026-12-13 — Camera RAW photos, `lucidra-raw` helper process (`docs/decisions/0017-raw-helper-process.md`)
+
+WSL Ubuntu (20 logical cores, 31 GB RAM, page cache warm), release builds in `target-ag`,
+`cargo test --release -p lucidra-app --test raw_helper_bin bench_raw_helper_24mp -- --ignored --nocapture`.
+Same generated 24 MP (6000 × 4000, 45.8 MiB) 16-bit Bayer RGGB DNG with a 1920 × 1280 embedded
+JPEG preview. "Before" = in-process `rawler` after Round 1 fixes (`15c407a`, `lucidra --self-test-image`,
+n = 5); "After" = out-of-process `lucidra --raw-helper` (ADR 0017).
+
+| Metric | Before (in-process) | After (`lucidra --raw-helper`) | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| 96 MB RGBA8 IPC transport (24 MP, Linux, n = 5) | 179.7 ms (pipe) | **60.4 ms** (shared temp file) | −119.3 ms (−66.4 %) | 0.34× (2.98× faster) | why ADR 0017 uses hybrid inline ≤ 4 MiB / temp file > 4 MiB |
+| First RAW open: cold helper spawn + 24 MP preview (1920 × 1280, n = 5) | 68.5 ms (cold process) | **81.9 ms** (min 78.2, max 93.1) | +13.4 ms (+19.6 %) | 1.20× | ✅ ≤ 150 ms open budget; +13.4 ms is the one-time helper spawn |
+| Warm helper: 24 MP preview open (1920 × 1280, n = 10) | 68.5 ms (cold) | **34.6 ms** (min 30.6, max 38.2) | −33.9 ms (−49.5 %) | 0.51× (1.98× faster) | ✅ `RawLoader` stays warm; preloaded neighbour step on UI thread stays 0.022 ms (≤ 16 ms) |
+| Warm helper: 320 px library thumbnail (n = 10) | — | **32.2 ms** (min 31.3, max 33.9) | — | — | inline over pipe (~307 KB RGBA8) |
+| Warm helper: 24 MP full develop (6000 × 4000, n = 5) | 325.9 ms | **523.2 ms** (min 500.1, max 543.7) | +197.3 ms (+60.5 %) | 1.61× | worker thread on zoom past preview only; includes 96 MB temp-file write + read-back (~60 ms) and helper-side file read |
+| Binary size, stripped x86-64 Linux | 32,451,864 B | **32,842,256 B** | +390,392 B (+1.2 %) | 1.01× | same `lucidra` binary (`--raw-helper`), no second shipped binary, no new crate |
