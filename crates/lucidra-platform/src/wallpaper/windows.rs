@@ -136,13 +136,24 @@ impl Desktop for Windows {
         })
     }
 
-    fn in_use(&self) -> Vec<PathBuf> {
+    fn in_use(&self) -> Option<Vec<PathBuf>> {
+        // (every monitor the shell lists, with or without a rectangle: a detached monitor may
+        // still hold a copy; any COM error means "unknown", never "nothing")
         with(|wp| {
-            Ok(monitors(wp)?
-                .into_iter()
-                .filter_map(|(id, _)| picture_of(wp, &id))
-                .collect())
+            let n = unsafe { wp.GetMonitorDevicePathCount() }.map_err(failed)?;
+            let mut out = Vec::new();
+            for i in 0..n {
+                // SAFETY: plain calls on a live interface; `take` frees the id.
+                let id = take(unsafe { wp.GetMonitorDevicePathAt(i) }.map_err(failed)?);
+                // SAFETY: `id` outlives the call.
+                let got = unsafe { wp.GetWallpaper(&HSTRING::from(&id)) }.map_err(failed)?;
+                let path = take(got);
+                if !path.is_empty() {
+                    out.push(PathBuf::from(path));
+                }
+            }
+            Ok(out)
         })
-        .unwrap_or_default()
+        .ok()
     }
 }

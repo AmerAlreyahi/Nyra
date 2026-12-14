@@ -129,7 +129,9 @@ impl Desktop for Mac {
         Ok(())
     }
 
-    fn in_use(&self) -> Vec<PathBuf> {
-        screens().iter().filter_map(|s| picture_of(s)).collect()
+    fn in_use(&self) -> Option<Vec<PathBuf>> {
+        // ponytail: only the current Space's pictures are visible here; the newest copies the
+        // clean-up always keeps cover the others for a while.
+        Some(screens().iter().filter_map(|s| picture_of(s)).collect())
     }
 }

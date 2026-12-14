@@ -181,38 +181,72 @@ fn ac_wp_2_copy_names() {
     assert_ne!(a, store::copy_path(dir, &other_screen));
 }
 
-/// AC-WP-2: the clean-up keeps what a screen shows and the new copy, deletes the other copies and
-/// nothing else (never a file that is not Lucidra's copy).
+/// A copy named `<n as 16 hex>.jpg` whose mtime is `age` seconds in the past (bigger: older).
+fn copy(dir: &Path, n: u64, age: u64) -> PathBuf {
+    let p = dir.join(format!("{n:016x}.jpg"));
+    let f = std::fs::File::create(&p).unwrap();
+    f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(age))
+        .unwrap();
+    p
+}
+
+/// AC-WP-2: the clean-up keeps what a screen shows, the new copy and the newest eight, deletes the
+/// other copies and nothing else (never a file that is not Lucidra's copy).
 #[test]
 fn ac_wp_2_cleanup_keeps_the_current_copies() {
     let s = Scratch::new("wp-prune");
     let dir = s.0.join("wallpapers");
     std::fs::create_dir_all(&dir).unwrap();
-    let mk = |n: &str| {
-        let p = dir.join(n);
-        std::fs::write(&p, "x").unwrap();
-        p
-    };
-    let (new, shown, old) = (
-        mk("00000000000000aa.jpg"),
-        mk("00000000000000bb.jpg"),
-        mk("00000000000000cc.jpg"),
-    );
-    let (note, upper) = (mk("notes.txt"), mk("00000000000000DD.jpg"));
+    // twelve old copies (ages 100..), one of them shown, and the new one
+    let olds: Vec<PathBuf> = (0..12).map(|i| copy(&dir, i + 1, 100 + i * 10)).collect();
+    let new = copy(&dir, 0xaa, 0);
+    let shown = olds[11].clone(); // the oldest of all
+    let note = dir.join("notes.txt");
+    std::fs::write(&note, "x").unwrap();
+    let upper = dir.join("00000000000000DD.jpg");
+    std::fs::write(&upper, "x").unwrap();
     std::fs::create_dir(dir.join("00000000000000ee.jpg")).unwrap();
     // the OS spells the path its own way: only the file name is compared
-    let gone = store::prune(
-        &dir,
-        &[
-            new.clone(),
-            PathBuf::from("/elsewhere").join("00000000000000bb.jpg"),
-        ],
-    );
-    assert_eq!(gone, 1);
+    let elsewhere = PathBuf::from("/elsewhere").join(shown.file_name().unwrap());
+    let gone = store::prune(&dir, Some(&[new.clone(), elsewhere]));
+    // newest 8 = the new copy and olds[0..7]; shown stays; olds[7..11] (4) go
+    assert_eq!(gone, 4);
     assert!(new.exists() && shown.exists() && note.exists() && upper.exists());
-    assert!(!old.exists());
+    assert!(olds[..7].iter().all(|p| p.exists()));
+    assert!(olds[7..11].iter().all(|p| !p.exists()));
     assert!(dir.join("00000000000000ee.jpg").is_dir());
-    assert_eq!(store::prune(&s.0.join("missing"), &[]), 0);
+    assert_eq!(store::prune(&s.0.join("missing"), Some(&[])), 0);
+}
+
+/// Review 3: when the OS could not say what it shows, no copy is deleted (an unfinished write still
+/// goes, and nothing that is not ours).
+#[test]
+fn review_wp_3_an_unknown_in_use_deletes_no_copy() {
+    let s = Scratch::new("wp-unknown");
+    let dir = s.0.join("wallpapers");
+    std::fs::create_dir_all(&dir).unwrap();
+    let olds: Vec<PathBuf> = (0..12).map(|i| copy(&dir, i + 1, 100 + i)).collect();
+    let tmp = dir.join("00000000000000ab.tmp");
+    std::fs::write(&tmp, "half").unwrap();
+    let other_tmp = dir.join("x.tmp");
+    std::fs::write(&other_tmp, "mine").unwrap();
+    assert_eq!(store::prune(&dir, None), 1);
+    assert!(olds.iter().all(|p| p.exists()));
+    assert!(!tmp.exists(), "our own unfinished write goes");
+    assert!(other_tmp.exists(), "a .tmp that is not ours stays");
+}
+
+/// Review 10: a copy made for a set the OS refused goes; nothing that is not ours does.
+#[test]
+fn review_wp_10_discard_removes_only_our_copy() {
+    let s = Scratch::new("wp-discard");
+    let ours = copy(&s.0, 7, 0);
+    let other = s.0.join("holiday.jpg");
+    std::fs::write(&other, "photo").unwrap();
+    store::discard(&other);
+    assert!(other.exists());
+    store::discard(&ours);
+    assert!(!ours.exists());
 }
 
 /// AC-WP-5: the fake desktop picks the screen the window is on, and "all screens" the largest size.

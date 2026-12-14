@@ -715,6 +715,8 @@ fn ac_tr_4_nothing_in_this_feature_removes_a_file() {
         platform.join("names.rs"),
         platform.join("fileop.rs"),
         platform.join("noreplace.rs"),
+        // the wallpaper copies' clean-up: its deletions are allow-listed below, by count
+        platform.join("wallpaper/store.rs"),
     ];
     for e in std::fs::read_dir(app.join("viewer/files"))
         .unwrap()
@@ -735,6 +737,9 @@ fn ac_tr_4_nothing_in_this_feature_removes_a_file() {
             // (the link fallback of the no-replace move drops the old name after linking the new
             // one: the only `unlink`, and the only place a name is dropped)
             let unlink_ok = f.ends_with("noreplace.rs");
+            // (`store.rs` may call `remove_file` in exactly three places, two in `prune` and `discard`, all
+            // only on `<16 hex>.jpg|.tmp` files in Lucidra's own folder: counted after the loop)
+            let store = f.ends_with("wallpaper/store.rs");
             for bad in [
                 "remove_file",
                 "remove_dir",
@@ -752,11 +757,21 @@ fn ac_tr_4_nothing_in_this_feature_removes_a_file() {
                 "libc::renameat(",
                 "MOVEFILE_REPLACE_EXISTING",
             ] {
-                if bad == "unlink" && unlink_ok {
+                if (bad == "unlink" && unlink_ok) || (bad == "remove_file" && store) {
                     continue;
                 }
                 assert!(!line.contains(bad), "{}:{}: {bad}", f.display(), n + 1);
             }
+        }
+        if f.ends_with("wallpaper/store.rs") {
+            let deletions = code
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//") && l.contains("remove_file"))
+                .count();
+            assert_eq!(
+                deletions, 3,
+                "a new deletion in wallpaper/store.rs needs a review (AC-TR-4)"
+            );
         }
         seen += 1;
     }

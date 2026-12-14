@@ -25,6 +25,8 @@ pub struct Fake {
     pub fail: Mutex<Option<Failure>>,
     /// The OS cannot say what a screen shows (no Undo).
     pub blind: bool,
+    /// The OS cannot say what is in use (the clean-up must delete nothing).
+    pub blind_in_use: bool,
 }
 
 impl Fake {
@@ -45,6 +47,7 @@ impl Fake {
             calls: Mutex::default(),
             fail: Mutex::default(),
             blind: false,
+            blind_in_use: false,
         }
     }
 
@@ -106,8 +109,11 @@ impl Desktop for Fake {
         Ok(())
     }
 
-    fn in_use(&self) -> Vec<PathBuf> {
+    fn in_use(&self) -> Option<Vec<PathBuf>> {
+        if self.blind_in_use {
+            return None;
+        }
         let screens = self.screens.lock().unwrap();
-        screens.iter().filter_map(|s| s.shows.clone()).collect()
+        Some(screens.iter().filter_map(|s| s.shows.clone()).collect())
     }
 }

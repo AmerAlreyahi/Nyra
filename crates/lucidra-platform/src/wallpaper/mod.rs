@@ -121,8 +121,9 @@ pub trait Desktop: Send + Sync + std::fmt::Debug {
     /// Shows `picture` on `target`, filling the screen.
     fn set(&self, target: &Target, picture: &Path) -> Result<(), Failure>;
 
-    /// Every picture some screen shows now (the copies the clean-up must keep).
-    fn in_use(&self) -> Vec<PathBuf>;
+    /// Every picture some screen shows now (the copies the clean-up must keep); `None`: the OS
+    /// could not say, so nothing is deleted.
+    fn in_use(&self) -> Option<Vec<PathBuf>>;
 }
 
 /// A desktop that does nothing: every call says "unsupported". The Viewer holds it until the app
@@ -144,8 +145,8 @@ impl Desktop for Unavailable {
         Err(Failure::Unsupported)
     }
 
-    fn in_use(&self) -> Vec<PathBuf> {
-        Vec::new()
+    fn in_use(&self) -> Option<Vec<PathBuf>> {
+        None
     }
 }
 

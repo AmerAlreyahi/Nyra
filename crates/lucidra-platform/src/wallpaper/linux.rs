@@ -96,13 +96,15 @@ impl Desktop for Linux {
         cmds.iter().try_for_each(|c| run(c).map(drop))
     }
 
-    fn in_use(&self) -> Vec<PathBuf> {
-        let Some(adapter) = self.adapter() else {
-            return Vec::new();
-        };
+    fn in_use(&self) -> Option<Vec<PathBuf>> {
+        let adapter = self.adapter()?;
+        // ponytail: a desktop that cannot be asked (KDE, XFCE, the compositors) has one wallpaper
+        // for every screen, the one just set, which the clean-up keeps as the newest copy: an empty
+        // list. A gsettings desktop that fails to answer is "unknown".
         detect::get_cmds(adapter)
             .iter()
-            .filter_map(|c| detect::parse_got(&run(c).ok()?))
-            .collect()
+            .map(|c| run(c).ok().and_then(|o| detect::parse_got(&o)))
+            .collect::<Option<Vec<_>>>()
+            .or_else(|| detect::get_cmds(adapter).is_empty().then(Vec::new))
     }
 }
