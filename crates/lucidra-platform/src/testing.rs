@@ -3,6 +3,11 @@
 //! folder that goes with the test, and the probe for a usable OS trash.
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// Makes every scratch folder unique within the process (tests run in parallel; a reused tag
+/// once made two tests delete each other's folder).
+static N: AtomicU32 = AtomicU32::new(0);
 
 /// A fresh folder on the home's own disk (an OS trash needs a drive it can use; the temp dir may
 /// be a RAM disk with none) that is removed when the test ends. Only ever our own scratch folder.
@@ -15,7 +20,11 @@ impl Scratch {
             .map(PathBuf::from)
             .filter(|h| h.is_dir())
             .unwrap_or_else(std::env::temp_dir);
-        let dir = base.join(format!(".lucidra-test-{tag}-{}", std::process::id()));
+        let dir = base.join(format!(
+            ".lucidra-test-{tag}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Scratch(dir)
