@@ -38,3 +38,165 @@ fn review_ab_1_chip_matches_design_height_and_uses_measured_width() {
     let with = super::title_room(1200.0, false, w + 4.0);
     assert!((without - with - (w + 4.0)).abs() < 0.01);
 }
+
+#[test]
+fn review_ab_5_floating_player_shows_same_chip_and_click_clears() {
+    use iced::advanced::clipboard;
+    use iced::{Event, Point, Size, mouse};
+    use iced_runtime::user_interface::{Cache, UserInterface};
+    use lucidra_core::settings::Settings;
+
+    let mut state = crate::app::State::new(Settings::default());
+    state.window_size = Size::new(1280.0, 800.0);
+    state.video.shown = true;
+    state.video.mini = true;
+    state.video.loaded = true;
+    state.video.duration = Some(100.0);
+    state.video.position = 25.0;
+    state.video.path = Some("/films/clip.mkv".into());
+    state.video.abloop.a = Some(10.0);
+    state.video.abloop.b = Some(30.0);
+
+    let s = crate::i18n::s();
+    let bounds = Size::new(1280.0, 800.0);
+    let with_chip = crate::view::current::layer(&state, s).expect("floating player shown");
+    let px_with = lucidra_kit::testing::shot::render(with_chip, 1280, 800);
+
+    let mut clean = crate::app::State::new(Settings::default());
+    clean.window_size = bounds;
+    clean.video.shown = true;
+    clean.video.mini = true;
+    clean.video.loaded = true;
+    clean.video.duration = Some(100.0);
+    clean.video.position = 25.0;
+    clean.video.path = Some("/films/clip.mkv".into());
+    let without_chip = crate::view::current::layer(&clean, s).expect("floating player shown");
+    let px_without = lucidra_kit::testing::shot::render(without_chip, 1280, 800);
+
+    // Find the bounding box of pixels where the A–B chip differs from the clean floating card.
+    let mut xs = Vec::new();
+    let mut ys = Vec::new();
+    for y in 0..800usize {
+        for x in 0..1280usize {
+            let i = (y * 1280 + x) * 4;
+            if px_with[i..i + 4] != px_without[i..i + 4] {
+                xs.push(x);
+                ys.push(y);
+            }
+        }
+    }
+    assert!(
+        !xs.is_empty(),
+        "floating player must render the A–B chip from Video::abloop"
+    );
+    let cx = (*xs.iter().min().unwrap() + *xs.iter().max().unwrap()) as f32 / 2.0;
+    let cy = (*ys.iter().min().unwrap() + *ys.iter().max().unwrap()) as f32 / 2.0;
+
+    // Click the chip's centre on the live floating player layer and verify ClearAb fires.
+    let mut r = lucidra_kit::testing::shot::renderer();
+    let el = crate::view::current::layer(&state, s).expect("floating player shown");
+    let mut ui = UserInterface::build(el, bounds, Cache::default(), &mut r);
+    let mut out = Vec::new();
+    let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+    let _ = ui.update(
+        &[press, release],
+        mouse::Cursor::Available(Point::new(cx, cy)),
+        &mut r,
+        &mut clipboard::Null,
+        &mut out,
+    );
+    assert!(
+        out.iter().any(|m| matches!(
+            m,
+            crate::app::Message::Video(crate::video::Msg::AbLoop(
+                crate::video::abloop::Action::ClearAb
+            ))
+        )),
+        "clicking the floating-player A–B chip must emit ClearAb, got: {out:?}"
+    );
+    assert!(
+        !out.iter().any(|m| matches!(
+            m,
+            crate::app::Message::Current(crate::current::Msg::Press(
+                lucidra_kit::float_player::Press::Expand
+            ))
+        )),
+        "clicking the chip must not also expand the floating player: {out:?}"
+    );
+    // Feeding ClearAb into State clears the loop.
+    drop(ui);
+    let _ = state.update(crate::app::Message::Video(crate::video::Msg::AbLoop(
+        crate::video::abloop::Action::ClearAb,
+    )));
+    assert!(!state.video.abloop.has_ab());
+}
+
+#[test]
+fn review_ab_5_speed_menu_rows_send_cycle_ab_and_toggle_loop() {
+    use iced::advanced::clipboard;
+    use iced::{Event, Point, Size, mouse};
+    use iced_runtime::user_interface::{Cache, UserInterface};
+    use lucidra_core::settings::Settings;
+
+    let mut state = crate::app::State::new(Settings::default());
+    let bounds = Size::new(1280.0, 800.0);
+    state.window_size = bounds;
+    state.video.shown = true;
+    state.video.viewport = bounds;
+    state.video.loaded = true;
+    state.video.duration = Some(100.0);
+    state.video.position = 15.0;
+    state.video.path = Some("/films/clip.mkv".into());
+    state.video.menu = Some(crate::video::Menu::Speed);
+
+    let s = crate::i18n::s();
+    let mut r = lucidra_kit::testing::shot::renderer();
+    let mut saw_cycle = false;
+    let mut saw_loop = false;
+
+    // Probe vertical slices through the Speed menu (anchored above the 1x button on the right)
+    // to click both the "A-B loop" row and the "Loop this video" row.
+    let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+    let menu_x = 920.0;
+    for y in (420..680).step_by(12) {
+        let mut ui = UserInterface::build(
+            super::view(&state, s),
+            bounds,
+            Cache::default(),
+            &mut r,
+        );
+        let mut out = Vec::new();
+        let _ = ui.update(
+            &[press.clone(), release.clone()],
+            mouse::Cursor::Available(Point::new(menu_x, y as f32)),
+            &mut r,
+            &mut clipboard::Null,
+            &mut out,
+        );
+        for m in &out {
+            if matches!(
+                m,
+                crate::app::Message::Video(crate::video::Msg::AbLoop(
+                    crate::video::abloop::Action::CycleAb
+                ))
+            ) {
+                saw_cycle = true;
+            }
+            if matches!(
+                m,
+                crate::app::Message::Video(crate::video::Msg::AbLoop(
+                    crate::video::abloop::Action::ToggleLoop
+                ))
+            ) {
+                saw_loop = true;
+            }
+        }
+        if saw_cycle && saw_loop {
+            break;
+        }
+    }
+    assert!(saw_cycle, "clicking 'A-B loop' row in Speed menu must send CycleAb");
+    assert!(saw_loop, "clicking 'Loop this video' row in Speed menu must send ToggleLoop");
+}
