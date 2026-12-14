@@ -472,7 +472,7 @@ pub static AR: Strings = Strings {
     ss_fade: "تلاشي",
     ss_none: "بلا",
     k_v_slideshow: "عرض الشرائح (بدء / إيقاف مؤقت / إنهاء)",
-    k_v_anim_play: "تشغيل / إيقاف الحركة مؤقتاً (Shift Space للتنقّل)",
+    k_v_anim_play: "تشغيل / إيقاف الحركة مؤقتاً (Shift Space: الصورة السابقة)",
     k_v_anim_step: "خطوة إطار واحد (عند الإيقاف المؤقت)",
     v_anim_error: "توقفت الحركة مبكراً — تعذّر فك ترميز إطار",
     v_trashed: "نُقلت إلى سلة المهملات",
