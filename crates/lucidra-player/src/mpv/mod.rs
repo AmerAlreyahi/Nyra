@@ -52,31 +52,27 @@ impl std::error::Error for Error {}
 /// next play looks again (the user may have installed it meanwhile).
 pub fn library() -> Result<&'static ffi::Lib, Error> {
     static LIB: Mutex<Option<&'static ffi::Lib>> = Mutex::new(None);
-    let mut slot = LIB.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(lib) = *slot {
-        return Ok(lib);
-    }
-    // `LUCIDRA_LIBMPV`: one library to use instead of the search (a custom mpv build; tests)
-    let candidates = match std::env::var_os(LIBMPV_ENV) {
-        Some(path) if !path.is_empty() => vec![PathBuf::from(path)],
-        _ => {
-            let exe = std::env::current_exe().ok();
-            ffi::candidates(exe.as_deref().and_then(Path::parent))
+    // (the shared keeper: loaded for the life of the process, as the engine's function pointers
+    // point into it; a failure, a too-old libmpv included, is looked at again next time)
+    lucidra_core::loader::keep(&LIB, || {
+        // `LUCIDRA_LIBMPV`: one library to use instead of the search (a custom mpv build; tests)
+        let candidates = match lucidra_core::loader::env_candidate(LIBMPV_ENV) {
+            Some(path) => vec![path],
+            None => {
+                let exe = std::env::current_exe().ok();
+                ffi::candidates(exe.as_deref().and_then(Path::parent))
+            }
+        };
+        let lib = ffi::load(&candidates).map_err(|tried| match tried.is_empty() {
+            true => Error::Missing(format!("{}: not found", candidates[0].display())),
+            false => Error::Missing(tried),
+        })?;
+        // client API 1.108+ (mpv 0.33, playlist entry ids) or 2.x (mpv 0.35+); nothing else is known
+        match lib.api {
+            (1, 108..) | (2, _) => Ok(lib),
+            (major, minor) => Err(Error::TooOld(format!("API {major}.{minor}"))),
         }
-    };
-    let lib = ffi::load(&candidates).map_err(|tried| match tried.is_empty() {
-        true => Error::Missing(format!("{}: not found", candidates[0].display())),
-        false => Error::Missing(tried),
-    })?;
-    // client API 1.108+ (mpv 0.33, playlist entry ids) or 2.x (mpv 0.35+); nothing else is known
-    match lib.api {
-        (1, 108..) | (2, _) => {}
-        (major, minor) => return Err(Error::TooOld(format!("API {major}.{minor}"))),
-    }
-    // (loaded for the life of the process: the engine's function pointers point into it)
-    let lib: &'static ffi::Lib = Box::leak(Box::new(lib));
-    *slot = Some(lib);
-    Ok(lib)
+    })
 }
 
 /// Sets the C numeric locale, which mpv requires (it parses numbers with `strtod`). Call it

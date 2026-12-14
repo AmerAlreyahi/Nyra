@@ -114,7 +114,7 @@ Every push and PR builds the app on Windows, Linux and macOS (CI job `app-build`
 1. Shell done — owner's real-machine test (`docs/manual-tests/shell.md`); idle RAM on a real GPU vs the 80 MB budget.
 2. Apply the chosen Settings concept to the canvas and the shell.
 3. **Audio player** — built (in review). Next PR: media keys + OS now playing (`souvlaki`), then the mini-player window.
-4. **Image viewer** — built (in review). Next PRs: HEIC + AVIF bundled (one PR), RAW, ICC → sRGB, animation, tiles > 64 MP, then compare / slideshow / trash with Undo.
+4. **Image viewer** — built (in review). **HEIC through the OS decoder** (spec HC, ADR 0020): built on `claude/heic`, CI running; the HEIF thumbnail as first frame is open. Next PRs: AVIF bundled, RAW, ICC → sRGB, animation, tiles > 64 MP, then compare / slideshow / trash with Undo.
 5. **Video player** — built (SW render path). Next: review + breaker, CI, owner's real-GPU run; then GPU zero-copy (ADR 0012 §5), seek thumbnails + chapters, A-B loop, playlist, mini player.
 6. Library, one feature at a time, each measured and tested — **first slice built** (roots, catalog, indexer, thumbnails, Timeline, Folders); next slices in the spec's out-of-scope order (albums / favorites / trash, search, Music and Videos views, watcher, video frames).
 

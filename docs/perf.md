@@ -1118,6 +1118,39 @@ The whole answer (every match, second phase) is 4 – 20 ms at p50; the slowest 
 
 The review measured 13 – 17 ms for the sectioning (probably a debug build); in release it is far under a frame, so it stays on the UI thread (marked `ponytail:` in `library/search.rs`) and moves to the search thread if it ever passes 8 ms.
 
+## HEIC through the OS decoder (spec HC, ADR 0020)
+
+A 4032 × 3024 (12 MP) HEIC, measured by `ac_hc_6_perf_of_a_12_megapixel_heic` (release build; header
+= container parse, no decoder; "screen level" is what the first frame costs; Linux numbers from a
+20-thread dev machine, libheif 1.23 + libde265, a noisy synthetic file of 7.2 MB, harder than an
+iPhone's ~2 MB):
+
+| OS | Header | Screen level (first frame, 2560 × 1440 stage) | Full level | Source |
+|---|---|---|---|---|
+| Linux (libheif, 3 runs) | 0.00 ms | 675–686 ms (decodes whole, then halved) | 651 ms | local |
+| macOS (ImageIO, GitHub `macos-latest` runner, 3.5 MB file made by `sips`, one run) | 0.02 ms | 1534 ms (first call: includes ImageIO start-up; scaled to 1920 × 1440) | 1195 ms | CI run 49222189373 |
+| Windows (WIC) | 0.0x ms | not measurable: the runner's HEIF codec cannot initialise HEVC (`0x88982F8B`, reported as the missing HEVC extension) | — | CI run 49222189373 |
+
+Not within the 150 ms first-frame budget on Linux: libde265 decodes HEVC at about 20 MP/s on one
+thread. The decode runs off the UI thread with a ticket, so the UI never blocks and a step away
+cancels it, but the photo shows after ~0.7 s. The fix is the HEIF `thmb` thumbnail as the first
+frame (listed as a `ponytail:` debt in ADR 0020), not done in this PR.
+
+### HEIC first frame: the `thmb` thumbnail (review round, ADR 0020 §9)
+
+Before = the screen-level decode was the first frame; after = the file's own thumbnail (320 px)
+decodes first. Same 12 MP, 7.1 MB noisy synthetic file (`scripts/make-heic-thumbnail-fixture.py
+out.heic 4032 3024 320`), Linux, libheif 1.23 + libde265, release, 3 runs
+(`ac_hc_6_thumbnail_time_against_the_screen_level`):
+
+| | Before (first frame) | After (first frame) | Δ | Ratio |
+|---|---|---|---|---|
+| Linux, Viewer first frame | 575–587 ms | 3.8–4.4 ms | −572 to −583 ms (−99 %) | ≈ 0.007× |
+| Linux, library tile (a thumbnail of ≥ 320 px covers it) | 651 ms full decode | 3.8–4.4 ms | −99 % | ≈ 0.007× |
+
+macOS (CI run 49358543389): the `sips`-made file has no `thmb` item (`thumbnail None 0.1 ms`), so
+the ImageIO thumbnail path is covered only by the committed fixture test and not timed; screen
+level 1798 ms, full 1566 ms on the runner. Windows: no HEVC on the runner, not measurable.
 ## Colour profiles (ICC to sRGB, 2026-12-14, spec CM)
 
 `cargo run --release -p lucidra-media --example icc_bench -- <dir> 31`: one 6000 x 4000 camera-like JPEG, with and
