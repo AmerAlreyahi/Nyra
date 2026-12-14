@@ -604,3 +604,28 @@ fn review2_an_3_viewport_resize_updates_frame_size_and_keeps_ring_under_64mb() {
     );
     assert!(vw.anim.in_memory_bytes() <= super::super::MAX_RING_BYTES);
 }
+
+#[test]
+fn review2_an_4_single_frame_budget_stays_still_instead_of_freezing() {
+    use iced::Size;
+
+    let t0 = Instant::now();
+    let mut vw = make_viewer(t0);
+    // 3200x3200 RGBA = 40.96 MB -> only 1 frame fits in 64 MiB (max_frames == 1).
+    vw.viewport = Size::new(3200.0, 3200.0);
+    vw.scale = 1.0;
+    let info = AnimInfo {
+        width: 3200,
+        height: 3200,
+        frame_count: Some(10),
+        loop_count: LoopCount::Infinite,
+        format: Format::Gif,
+    };
+    let path = vw.files[0].clone();
+    vw.anim_start(path, info, None);
+    assert!(
+        !vw.anim.active,
+        "when max_frames == 1 (only 1 frame fits in 64 MiB), must stay a still instead of freezing on frame 0"
+    );
+    assert!(vw.anim_timer().is_none());
+}
