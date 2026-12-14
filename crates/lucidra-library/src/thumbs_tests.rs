@@ -212,3 +212,25 @@ fn ac_lib_6_trim_keeps_the_newest_under_the_cap() {
     assert!(file(&d, &[9; 32]).exists() && !file(&d, &[0; 32]).exists());
     let _ = fs::remove_dir_all(&d);
 }
+
+/// AC-CM-1: thumbnails made before colour management (folder `320`) are not shown again, and the
+/// next trim removes them.
+#[test]
+fn ac_cm_1_old_unconverted_thumbnails_are_not_read_and_are_swept() {
+    let d = temp("pipeline");
+    let cache = d.join("cache");
+    let id = [9u8; 32];
+    let old = cache.join("thumbs").join("320").join("09");
+    fs::create_dir_all(&old).unwrap();
+    fs::write(old.join(ident::hex(&id)), b"an old unconverted thumbnail").unwrap();
+    assert!(!file(&cache, &id).starts_with(cache.join("thumbs").join("320")));
+    assert!(!file(&cache, &id).exists());
+    trim(&cache, u64::MAX);
+    assert!(!cache.join("thumbs").join("320").exists());
+    // the current folder is left alone
+    let now = file(&cache, &id);
+    fs::create_dir_all(now.parent().unwrap()).unwrap();
+    fs::write(&now, b"x").unwrap();
+    trim(&cache, u64::MAX);
+    assert!(now.exists());
+}
