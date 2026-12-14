@@ -108,7 +108,7 @@ impl Photo {
             true => level.handle.clone(),
             false => vw
                 .anim
-                .current_handle()
+                .current_handle_for(vw.current())
                 .cloned()
                 .unwrap_or_else(|| level.handle.clone()),
         };

@@ -123,9 +123,9 @@ impl AnimState {
         self.active && !self.paused && !self.finished
     }
 
-    /// Current frame's texture handle when active.
-    pub fn current_handle(&self) -> Option<&Handle> {
-        self.active
+    /// Current frame's texture handle when active and matching `current` (review item 1).
+    pub fn current_handle_for(&self, current: Option<&PathBuf>) -> Option<&Handle> {
+        (self.active && self.path.as_ref() == current)
             .then(|| self.current.as_ref().map(|f| &f.handle))
             .flatten()
     }

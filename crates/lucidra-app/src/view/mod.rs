@@ -11,7 +11,7 @@ pub mod current;
 mod found;
 pub mod library;
 mod music;
-mod photo;
+pub(crate) mod photo;
 pub mod pill;
 #[cfg(test)]
 mod pill_tests;
