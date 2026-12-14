@@ -20,6 +20,7 @@ impl Video {
     ) -> (Task<Msg>, Effects) {
         let mut fx = Effects::default();
         self.leave(settings, &mut fx);
+        abloop::reset(&mut self.abloop, self.engine.as_ref());
         let resume = settings
             .video
             .resume_at(&key(&path))
@@ -139,6 +140,7 @@ impl Video {
     pub fn close(&mut self, settings: &mut Settings) -> (Task<Msg>, Effects) {
         let mut fx = Effects::default();
         self.leave(settings, &mut fx);
+        abloop::reset(&mut self.abloop, self.engine.as_ref());
         let task = match self.fullscreen {
             true => self.set_fullscreen(false),
             false => Task::none(),

@@ -1118,6 +1118,21 @@ The whole answer (every match, second phase) is 4 – 20 ms at p50; the slowest 
 
 The review measured 13 – 17 ms for the sectioning (probably a debug build); in release it is far under a frame, so it stays on the UI thread (marked `ponytail:` in `library/search.rs`) and moves to the search thread if it ever passes 8 ms.
 
+## Colour profiles (ICC to sRGB, 2026-12-14, spec CM)
+
+`cargo run --release -p lucidra-media --example icc_bench -- <dir> 31`: one 6000 x 4000 camera-like JPEG, with and
+without an embedded Display P3 profile (same encoder), WSL2 Linux, median of 31, transform cache warm.
+
+| | no profile | Display P3 | added |
+|---|---|---|---|
+| screen level (2560 x 1440 stage) | 150 - 155 ms | 153 - 156 ms | 1 - 3 ms (≈ 2 %) |
+| full level (24 MP), converter on 1 thread | 262 - 264 ms | 292 - 294 ms | 27 - 31 ms (10 - 12 %) |
+| full level (24 MP), converter on 4 threads (shipped) | 266 ms | 271 ms | 5 ms (≈ 2 %) |
+| converter alone, 24 MP | | 7.7 ms (3,100 MP/s) | 1 thread: 28 ms (860 MP/s) |
+
+Target (AC-CM-3) <= 10 % of the decode: met. An image without a profile or with an sRGB one pays one marker walk
+(JPEG) and a cached lookup. Transform build, once per profile: under 1 ms for matrix profiles.
+
 ## Viewer — animated GIF / WebP / APNG (2026-12-14)
 
 Command: `cargo test -p lucidra-app --test animated review_an_10 -- --nocapture` (debug build, Linux container, generated 100-frame 1920 × 1080 GIF streamed through the real `Viewer::pool()` → `mpsc` channel → `Done::Anim` → `Msg::Allocated` → `motion::once` timer pipeline).
