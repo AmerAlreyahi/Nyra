@@ -109,6 +109,10 @@ strings! {
     m_copied,
     // UX fixes batch 1 (docs/specs/ux-fixes-1.md)
     k_v_space, k_v_mouse,
+    // Viewer slideshow (docs/specs/slideshow.md)
+    secs_2, secs_3, secs_20, ss_interval, ss_interval_d, kw_ss_interval,
+    ss_shuffle, ss_shuffle_d, kw_ss_shuffle, ss_transition, ss_transition_d, kw_ss_transition,
+    ss_fade, ss_none, k_v_slideshow,
     // move to trash, Undo and rename in the Viewer (docs/specs/trash-rename.md)
     v_trashed, v_trashed_n, v_renamed, v_undo, v_rename, f_trash_failed, f_undo_failed, f_missing, f_exists, f_denied, f_in_use, f_no_trash, f_no_restore, f_failed, n_empty, n_dots, n_long, n_reserved, n_trailing, n_hidden, n_forbidden,
     // right-click menus (docs/specs/context-menus-1.md; the vocabulary of flow 7 §1.2)

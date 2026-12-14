@@ -16,6 +16,11 @@ impl State {
                 if self.modal != Modal::None && !in_dialog {
                     return Task::none();
                 }
+                if self.viewer.slideshow.active
+                    && matches!(place, Place::ViewerImage | Place::ViewerError)
+                {
+                    return Task::none();
+                }
                 // AC-CTX-3: the target follows the selection; outside selection mode a
                 // right-click acts on that one item and changes no mode
                 // ponytail: no selection mode yet (SEL); the selection's own menu comes with it.
@@ -29,7 +34,10 @@ impl State {
                 }
                 let place = match () {
                     _ if self.video.covers() => Some(Place::VideoStage),
-                    _ if self.viewer.shown && !self.viewer.files.is_empty() => {
+                    _ if self.viewer.shown
+                        && !self.viewer.files.is_empty()
+                        && !self.viewer.slideshow.active =>
+                    {
                         match self.viewer.slot().is_some_and(|s| s.error.is_some()) {
                             true => Some(Place::ViewerError),
                             false => Some(Place::ViewerImage),

@@ -657,6 +657,21 @@ impl State {
                 self.settings.viewer.loop_ends = on;
                 self.remember();
             }
+            Message::ViewerSlideshowInterval(secs) => {
+                return self.viewer_msg(viewer::Msg::Slideshow(
+                    viewer::slideshow::Msg::SetInterval(secs),
+                ));
+            }
+            Message::ViewerSlideshowShuffle(on) => {
+                return self.viewer_msg(viewer::Msg::Slideshow(
+                    viewer::slideshow::Msg::SetShuffle(on),
+                ));
+            }
+            Message::ViewerSlideshowTransition(t) => {
+                return self.viewer_msg(viewer::Msg::Slideshow(
+                    viewer::slideshow::Msg::SetTransition(t),
+                ));
+            }
             Message::Hwdec(on) => {
                 self.settings.player.hwdec = on;
                 self.video.set_hwdec(on);
@@ -712,6 +727,7 @@ impl State {
                 self.fades.tick(now);
                 self.pages.prune(now);
                 self.viewer.prune_slide(now);
+                self.viewer.slideshow.prune(now);
                 self.notes.prune(now);
                 self.body.prune(now);
                 self.videos_body.prune(now);

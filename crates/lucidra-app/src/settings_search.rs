@@ -38,8 +38,11 @@ pub enum Spot {
     ReplayGain,
     Volume,
     Skip,
-    /// Viewer's row.
+    /// Viewer's rows.
     LoopEnds,
+    SlideshowInterval,
+    SlideshowShuffle,
+    SlideshowTransition,
     /// Library's rows.
     LibraryFolders,
     SkipHidden,
@@ -56,6 +59,9 @@ impl Spot {
             | Spot::Hwdec
             | Spot::LibraryFolders
             | Spot::LoopEnds => 0.0,
+            Spot::SlideshowInterval => 0.3,
+            Spot::SlideshowShuffle => 0.65,
+            Spot::SlideshowTransition => 1.0,
             Spot::SkipHidden => 0.6,
             Spot::ThumbCache => 1.0,
             Spot::Gapless => 0.15,
@@ -107,7 +113,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 29] = [
+pub static INDEX: [Entry; 32] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -183,6 +189,27 @@ pub static INDEX: [Entry; 29] = [
         |s| s.loop_ends,
         |s| s.loop_ends_d,
         |s| s.kw_loop_ends,
+    ),
+    row(
+        P::Viewer,
+        Spot::SlideshowInterval,
+        |s| s.ss_interval,
+        |s| s.ss_interval_d,
+        |s| s.kw_ss_interval,
+    ),
+    row(
+        P::Viewer,
+        Spot::SlideshowShuffle,
+        |s| s.ss_shuffle,
+        |s| s.ss_shuffle_d,
+        |s| s.kw_ss_shuffle,
+    ),
+    row(
+        P::Viewer,
+        Spot::SlideshowTransition,
+        |s| s.ss_transition,
+        |s| s.ss_transition_d,
+        |s| s.kw_ss_transition,
     ),
     row(
         P::Library,

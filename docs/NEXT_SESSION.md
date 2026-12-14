@@ -44,6 +44,8 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
 
 **Next after that (v0.1.0, about 58 %):** HEIC/AVIF, search, slideshow, trash + Undo, ICC, animated images, player extras (media keys, A-B loop, seek previews), organise, branding, release check.
 
+- **Viewer slideshow (`feat/slideshow`, spec `docs/specs/slideshow.md`):** built with goldens and review round 1 fixes (items 1–11) complete; ready for re-review, breaker, and merge (`docs/sessions/2026-12-13-slideshow.md`).
+
 ## State on 2026-12-13, local lead (earlier in the day; history)
 
 - **Video frame thumbnails** are built on branch `feat/video-thumbnails` (not pushed; spec `docs/specs/video-thumbnails.md`, notes `docs/sessions/2026-12-13-video-thumbnails.md`): review round 1 fixed (grabs always decode in software; frame files cleaned and private; stuck work retried; failed films remembered; the grab runs in a helper process on the plumbing shared with RAW, ADR 0018); gate below; next: push, CI on Windows and macOS (first run of the helper there), review round 2, break.

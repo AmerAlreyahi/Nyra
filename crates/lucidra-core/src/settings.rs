@@ -223,6 +223,35 @@ pub struct Sidebar {
     pub closed_groups: Vec<String>,
 }
 
+/// Valid slideshow interval choices in seconds (AC-SS-3).
+pub const SLIDESHOW_INTERVALS: [u8; 5] = [2, 3, 5, 10, 20];
+/// Default slideshow interval in seconds (AC-SS-3).
+pub const SLIDESHOW_INTERVAL_DEFAULT: u8 = 5;
+
+/// Whether `secs` is one of the supported slideshow intervals.
+pub fn valid_slideshow_interval(secs: u8) -> bool {
+    SLIDESHOW_INTERVALS.contains(&secs)
+}
+
+/// Slideshow transition between photos (AC-SS-4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SlideshowTransition {
+    #[default]
+    Fade,
+    None,
+}
+
+fn lenient_slideshow_interval<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    let value = toml::Value::deserialize(d)?;
+    let n = u8::deserialize(value).unwrap_or(SLIDESHOW_INTERVAL_DEFAULT);
+    Ok(if valid_slideshow_interval(n) {
+        n
+    } else {
+        SLIDESHOW_INTERVAL_DEFAULT
+    })
+}
+
 /// The image viewer (docs/specs/image-viewer.md, AC-VIEW-8): the info panel open. (Its docked
 /// mode was removed by the owner, 2026-12-07; an old file's `docked` key is ignored.)
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -236,6 +265,27 @@ pub struct Viewer {
     /// The zoom stays when the next / previous photo comes (AC-UXF-4).
     #[serde(deserialize_with = "lenient")]
     pub lock_zoom: bool,
+    /// Seconds per photo during a slideshow: 2, 3, 5 (default), 10, 20 (AC-SS-3).
+    #[serde(deserialize_with = "lenient_slideshow_interval")]
+    pub slideshow_interval: u8,
+    /// Random order per round during a slideshow (AC-SS-3); off by default.
+    #[serde(deserialize_with = "lenient")]
+    pub slideshow_shuffle: bool,
+    /// Slideshow transition: Fade (default) or None (AC-SS-4).
+    #[serde(deserialize_with = "lenient")]
+    pub slideshow_transition: SlideshowTransition,
+}
+
+impl Viewer {
+    /// The clamped slideshow interval as a `Duration`.
+    pub fn slideshow_duration(&self) -> std::time::Duration {
+        let secs = if valid_slideshow_interval(self.slideshow_interval) {
+            self.slideshow_interval
+        } else {
+            SLIDESHOW_INTERVAL_DEFAULT
+        };
+        std::time::Duration::from_secs(u64::from(secs))
+    }
 }
 
 impl Default for Viewer {
@@ -244,6 +294,9 @@ impl Default for Viewer {
             info: false,
             loop_ends: true,
             lock_zoom: false,
+            slideshow_interval: SLIDESHOW_INTERVAL_DEFAULT,
+            slideshow_shuffle: false,
+            slideshow_transition: SlideshowTransition::Fade,
         }
     }
 }

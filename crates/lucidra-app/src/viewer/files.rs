@@ -169,7 +169,10 @@ impl Viewer {
                 self.edits.renaming = None;
                 Task::none()
             }
-            Act::Done(done) => self.files_done(done, settings, fx),
+            Act::Done(done) => {
+                let t = self.files_done(done, settings, fx);
+                Task::batch([t, self.slideshow_on_files_changed(settings)])
+            }
         }
     }
 

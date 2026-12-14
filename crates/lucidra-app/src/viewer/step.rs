@@ -38,6 +38,7 @@ impl Viewer {
                             .and_then(|c| s.files.iter().position(|f| *f == c))
                             .unwrap_or(s.index.min(s.files.len() - 1));
                         self.files = s.files;
+                        self.slideshow_on_listed(settings);
                         return self.want();
                     }
                     // an empty folder: the empty state; an unreadable one keeps the single file
@@ -49,10 +50,36 @@ impl Viewer {
                     Err(e) => eprintln!("lucidra: listing the folder: {e}"),
                 }
             }
-            Msg::Done(done) => return self.done(done),
-            Msg::Allocated(path, generation, level) => self.allocated(&path, generation, level),
+            Msg::Done(done) => {
+                let t = self.done(done);
+                if self.slideshow.active {
+                    let s = self.slideshow_on_decode(settings);
+                    return Task::batch([t, s]);
+                }
+                return t;
+            }
+            Msg::Allocated(path, generation, level) => {
+                self.allocated(&path, generation, level);
+                if self.slideshow.active {
+                    return self.slideshow_on_decode(settings);
+                }
+            }
+            Msg::Go(go) if self.slideshow.active => {
+                return match go {
+                    Go::Next => self.slideshow_step(true, settings),
+                    Go::Previous => self.slideshow_step(false, settings),
+                    Go::First | Go::Last => Task::none(),
+                };
+            }
             Msg::Go(go) => return self.go(go, settings),
             Msg::Key(key) => return self.key(key, settings, rtl, fx),
+            Msg::ZoomIn
+            | Msg::ZoomOut
+            | Msg::Zoom(_)
+            | Msg::Wheel { .. }
+            | Msg::Toggle(_)
+            | Msg::Pan(_)
+                if self.slideshow.active => {}
             Msg::ZoomIn | Msg::ZoomOut => {
                 let up = matches!(msg, Msg::ZoomIn);
                 let centre = Point::new(self.viewport.width / 2.0, self.viewport.height / 2.0);
@@ -114,14 +141,24 @@ impl Viewer {
                 Some(g) if !g.done(now) => self.drawn = Some(zoom::View::posed(g.at(now))),
                 _ => self.snap(),
             },
-            Msg::DoubleClick => return self.set_fullscreen(!self.fullscreen),
+            Msg::DoubleClick => {
+                if self.slideshow.active
+                    || std::mem::take(&mut self.slideshow.suppress_double_click)
+                {
+                    return Task::none();
+                }
+                return self.set_fullscreen(!self.fullscreen);
+            }
             // the click that closes the zoom menu does only that (as in the Player)
+            Msg::Click if self.slideshow.active => return self.slideshow_click(),
             Msg::Click if self.menu => {
+                self.slideshow.suppress_double_click = false;
                 self.menu = false;
                 // (nothing of the controls changed: a double click has nothing to take back)
                 self.before_click = None;
             }
             Msg::Click => {
+                self.slideshow.suppress_double_click = false;
                 self.before_click = Some((self.zen, self.chrome));
                 // visible: hide on purpose; hidden (idle or zen): show
                 let hide = self.chrome && !self.zen;
@@ -242,13 +279,18 @@ impl Viewer {
                 }
                 if self.may_hide(self.held) && now.saturating_duration_since(self.last_move) >= IDLE
                 {
-                    self.chrome = false;
+                    if self.slideshow.active {
+                        self.slideshow.controls = false;
+                    } else {
+                        self.chrome = false;
+                    }
                     self.over.clear();
                 }
             }
             Msg::Library => return self.close(),
             // (the app does these: it owns the failure line and the Copied note)
             Msg::ShowInFolder | Msg::CopyPath => {}
+            Msg::Slideshow(m) => return self.slideshow_msg(m, settings, fx),
         }
         Task::none()
     }
@@ -256,6 +298,9 @@ impl Viewer {
     /// Esc (spec flow 1 step 10, AC-UXF-3): the menu, then the info panel, then zen, then full
     /// screen, then the Viewer itself closes to the library.
     pub fn escape(&mut self, settings: &mut settings::Viewer) -> (Task<Msg>, Effects) {
+        if self.slideshow.active {
+            return (self.slideshow_escape(), Effects::default());
+        }
         if self.menu {
             self.menu = false;
         } else if settings.info {
@@ -297,7 +342,11 @@ impl Viewer {
         if !far {
             return;
         }
-        self.last_move = Instant::now();
+        self.last_move = self.now();
+        if self.slideshow.active {
+            self.slideshow.controls = true;
+            return;
+        }
         if self.zen {
             // zen: only the bottom band brings the toolbar back (spec §9.2)
             if at.y >= self.viewport.height - ZEN_EDGE {
@@ -316,6 +365,12 @@ impl Viewer {
         rtl: bool,
         fx: &mut Effects,
     ) -> Task<Msg> {
+        if self.slideshow.active {
+            return match slideshow::Slideshow::map_key(key, rtl) {
+                Some(m) => self.step(Msg::Slideshow(m), settings, rtl, fx),
+                None => Task::none(),
+            };
+        }
         let msg = match key {
             // ← / → as seen: in RTL the next image is on the left
             Key::Left => Msg::Go(if rtl { Go::Next } else { Go::Previous }),
@@ -332,6 +387,7 @@ impl Viewer {
             Key::Info => Msg::Info,
             Key::Zen => Msg::Zen,
             Key::Fullscreen => Msg::Fullscreen,
+            Key::Slideshow => Msg::Slideshow(slideshow::Msg::Start),
             Key::NextPhoto => Msg::Go(Go::Next),
             Key::PreviousPhoto => Msg::Go(Go::Previous),
             Key::Trash => Msg::Files(files::Act::Trash),
