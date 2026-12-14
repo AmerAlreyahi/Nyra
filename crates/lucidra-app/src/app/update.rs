@@ -797,6 +797,7 @@ impl State {
                         "PERF first_frame_ms={:.1}",
                         start.elapsed().as_secs_f64() * 1e3
                     );
+                    self.os_media.shutdown();
                     return iced::exit();
                 }
             }

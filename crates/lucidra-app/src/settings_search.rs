@@ -263,13 +263,6 @@ pub static INDEX: [Entry; 33] = [
     ),
     row(
         P::Player,
-        Spot::MediaKeys,
-        |s| s.media_keys,
-        |s| s.media_keys_d,
-        |s| s.kw_media_keys,
-    ),
-    row(
-        P::Player,
         Spot::Gapless,
         |s| s.gapless,
         |s| s.gapless_d,
@@ -295,6 +288,13 @@ pub static INDEX: [Entry; 33] = [
         |s| s.skip_interval,
         |s| s.skip_interval_d,
         |s| s.kw_skip,
+    ),
+    row(
+        P::Player,
+        Spot::MediaKeys,
+        |s| s.media_keys,
+        |s| s.media_keys_d,
+        |s| s.kw_media_keys,
     ),
 ];
 
