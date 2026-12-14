@@ -9,19 +9,26 @@
 //! an owner test asks.
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 use super::detect::{self, Adapter, Cmd};
 use super::{DEFAULT_ROOM, Desktop, Failure, Previous, Resolved, Scope, Spot, Target};
 
+#[derive(Debug, Default)]
 pub struct Linux {
-    adapter: Option<Adapter>,
+    /// Found on the first call (a worker thread): the PATH is scanned there, not at start-up.
+    adapter: OnceLock<Option<Adapter>>,
 }
 
 impl Linux {
     pub fn new() -> Linux {
-        Linux {
-            adapter: detect::detect(&|k| std::env::var(k).ok(), &on_path),
-        }
+        Linux::default()
+    }
+
+    fn adapter(&self) -> Option<Adapter> {
+        *self
+            .adapter
+            .get_or_init(|| detect::detect(&|k| std::env::var(k).ok(), &on_path))
     }
 }
 
@@ -55,7 +62,7 @@ fn run(cmd: &Cmd) -> Result<String, Failure> {
 
 impl Desktop for Linux {
     fn resolve(&self, _: Scope, _: Spot) -> Result<Resolved, Failure> {
-        self.adapter.ok_or(Failure::Unsupported)?;
+        self.adapter().ok_or(Failure::Unsupported)?;
         Ok(Resolved {
             target: Target::All,
             room: DEFAULT_ROOM,
@@ -63,13 +70,13 @@ impl Desktop for Linux {
     }
 
     fn previous(&self, _: &Target) -> Option<Previous> {
-        let first = detect::get_cmds(self.adapter?).first().cloned()?;
+        let first = detect::get_cmds(self.adapter()?).first().cloned()?;
         let path = detect::parse_got(&run(&first).ok()?)?;
         Some(vec![(Target::All, path)])
     }
 
     fn set(&self, _: &Target, picture: &Path) -> Result<(), Failure> {
-        let adapter = self.adapter.ok_or(Failure::Unsupported)?;
+        let adapter = self.adapter().ok_or(Failure::Unsupported)?;
         let cmds = match adapter {
             Adapter::Xfce => {
                 let listing = run(&Cmd {
@@ -90,7 +97,7 @@ impl Desktop for Linux {
     }
 
     fn in_use(&self) -> Vec<PathBuf> {
-        let Some(adapter) = self.adapter else {
+        let Some(adapter) = self.adapter() else {
             return Vec::new();
         };
         detect::get_cmds(adapter)

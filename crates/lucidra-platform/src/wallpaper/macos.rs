@@ -15,6 +15,7 @@ use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 
 use super::{Desktop, Failure, Previous, Resolved, Scope, Spot, Target};
 
+#[derive(Debug)]
 pub struct Mac;
 
 /// `NSImageScaleProportionallyUpOrDown`: with clipping allowed, it fills the screen.

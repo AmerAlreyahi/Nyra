@@ -67,7 +67,7 @@ pub type Previous = Vec<(Target, PathBuf)>;
 pub const DEFAULT_ROOM: (u32, u32) = (3840, 2160);
 
 /// The OS's wallpaper, the only thing the app talks to (the fake in `fake` for tests).
-pub trait Desktop: Send + Sync {
+pub trait Desktop: Send + Sync + std::fmt::Debug {
     /// The target for `scope` with the window at `at`, and its resolution.
     fn resolve(&self, scope: Scope, at: Spot) -> Result<Resolved, Failure>;
 
@@ -79,6 +79,30 @@ pub trait Desktop: Send + Sync {
 
     /// Every picture some screen shows now (the copies the clean-up must keep).
     fn in_use(&self) -> Vec<PathBuf>;
+}
+
+/// A desktop that does nothing: every call says "unsupported". The Viewer holds it until the app
+/// installs [`system`], so no test, golden or tool ever changes a real wallpaper by accident
+/// (AC-WP-5).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Unavailable;
+
+impl Desktop for Unavailable {
+    fn resolve(&self, _: Scope, _: Spot) -> Result<Resolved, Failure> {
+        Err(Failure::Unsupported)
+    }
+
+    fn previous(&self, _: &Target) -> Option<Previous> {
+        None
+    }
+
+    fn set(&self, _: &Target, _: &Path) -> Result<(), Failure> {
+        Err(Failure::Unsupported)
+    }
+
+    fn in_use(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
 }
 
 /// This OS's desktop.

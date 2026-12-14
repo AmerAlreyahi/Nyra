@@ -111,6 +111,8 @@ pub enum Action {
     Rename,
     /// The Viewer's photo: to the OS trash, with Undo (Del).
     MoveToTrash,
+    /// The Viewer's photo as the wallpaper: a submenu, This screen / All screens (docs/specs/wallpaper.md).
+    SetWallpaper,
 }
 
 /// An action's one label, key, icon and group.
@@ -196,6 +198,11 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::RemoveFolder => v(s.m_remove_folder, None, Icon::FolderMinus, Destructive),
         Action::Rename => v(s.v_rename, Some("F2"), Icon::Pencil, Organise),
         Action::MoveToTrash => v(s.v_trash, Some("Del"), Icon::Trash, Destructive),
+        // (a submenu of the Organise group, beside Rename: unlike the Player's, it acts on the file)
+        Action::SetWallpaper => Vocab {
+            submenu: true,
+            ..v(s.m_wallpaper, None, Icon::Monitor, Organise)
+        },
     }
 }
 
@@ -266,6 +273,8 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
                 Row::on(OpenWith),
                 Row::check(Info, state.settings.viewer.info),
                 Row::on(Rename),
+                // (dimmed until a picture is decoded, like Copy image: never on an error card)
+                Row::when(SetWallpaper, crate::viewer::picture(vw).is_some()),
                 Row::on(MoveToTrash),
             ]
         }
@@ -437,6 +446,8 @@ pub enum Sub {
     Speed,
     Audio,
     Subtitles,
+    /// Set as wallpaper: This screen, All screens.
+    Wallpaper,
 }
 
 impl Sub {
@@ -445,6 +456,7 @@ impl Sub {
             Action::Speed => Some(Sub::Speed),
             Action::Audio => Some(Sub::Audio),
             Action::Subtitles => Some(Sub::Subtitles),
+            Action::SetWallpaper => Some(Sub::Wallpaper),
             _ => None,
         }
     }
@@ -457,6 +469,8 @@ pub enum Choice {
     Audio(i64),
     Subtitle(Option<i64>),
     LoadSubtitle,
+    /// Set as wallpaper on these screens.
+    Wallpaper(lucidra_platform::wallpaper::Scope),
 }
 
 /// The speeds' labels (the Player's speed menu's).
@@ -488,6 +502,13 @@ pub fn sub_rows<'a>(
             );
             rows.push((s.p_load_file, false, Choice::LoadSubtitle));
             rows
+        }
+        Sub::Wallpaper => {
+            use lucidra_platform::wallpaper::Scope;
+            vec![
+                (s.m_wp_this, false, Choice::Wallpaper(Scope::ThisScreen)),
+                (s.m_wp_all, false, Choice::Wallpaper(Scope::AllScreens)),
+            ]
         }
     }
 }

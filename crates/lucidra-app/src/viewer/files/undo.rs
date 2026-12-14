@@ -14,6 +14,11 @@ pub enum Entry {
         from: PathBuf,
         to: PathBuf,
     },
+    /// A wallpaper was set; what each screen showed before (`None`: the OS does not say, so Undo
+    /// is not offered, AC-WP-4).
+    Wallpaper {
+        previous: Option<lucidra_platform::wallpaper::Previous>,
+    },
 }
 
 /// What Undo can take back now, oldest first, and when the last of it happened.
@@ -38,6 +43,9 @@ impl Undo {
     pub fn line(&self) -> Option<Line> {
         let last = self.entries.last()?;
         Some(match last {
+            Entry::Wallpaper { previous } => Line::Wallpaper {
+                undo: previous.is_some(),
+            },
             Entry::Renamed { .. } => Line::Undo {
                 renamed: true,
                 count: 1,
@@ -74,7 +82,7 @@ impl Undo {
                 .rev()
                 .take_while(|e| is_trash(e))
                 .count(),
-            Some(Entry::Renamed { .. }) => 1,
+            Some(Entry::Renamed { .. } | Entry::Wallpaper { .. }) => 1,
             None => 0,
         };
         let from = self.entries.len() - run;
@@ -104,12 +112,21 @@ impl Viewer {
                 let (to, old) = (to.clone(), from.clone());
                 self.spawn(Some(Op::Restore), move || jobs::rename_back(to, old))
             }
+            Entry::Wallpaper { previous } => {
+                let Some(previous) = previous.clone() else {
+                    return Task::none();
+                };
+                let desktop = self.desktop.clone();
+                self.spawn(Some(Op::Restore), move || {
+                    jobs::wallpaper_back(&*desktop, previous)
+                })
+            }
             Entry::Trashed { .. } => {
                 let each = taken
                     .into_iter()
                     .filter_map(|e| match e {
                         Entry::Trashed { path, at } => Some((path, at)),
-                        Entry::Renamed { .. } => None,
+                        Entry::Renamed { .. } | Entry::Wallpaper { .. } => None,
                     })
                     .collect();
                 self.spawn(Some(Op::Restore), move || jobs::restore(each))
