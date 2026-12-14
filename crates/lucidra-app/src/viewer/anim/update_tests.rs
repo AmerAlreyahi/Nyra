@@ -681,3 +681,40 @@ fn review2_an_7_double_flip_mid_play_holds_decoding_and_skips_no_frames() {
         "second flip must also hold decoding=true for its rewind without racing decode-ahead"
     );
 }
+
+#[test]
+fn review2_an_10_anim_start_refuses_over_budget_frame_and_keeps_still() {
+    use crate::view::photo::Photo;
+    use iced::Size;
+
+    let t0 = Instant::now();
+    let mut vw = make_viewer(t0);
+    // 5000x5000 screen-sized RGBA frame = 100 MB > 64 MiB budget.
+    vw.viewport = Size::new(5000.0, 5000.0);
+    vw.scale = 1.0;
+    let info = AnimInfo {
+        width: 5000,
+        height: 5000,
+        frame_count: Some(6),
+        loop_count: LoopCount::Infinite,
+        format: Format::Gif,
+    };
+    let still_handle = vw.slot().unwrap().level.as_ref().unwrap().handle.clone();
+    let path = vw.files[0].clone();
+    vw.anim_start(path, info, None);
+
+    assert!(
+        !vw.anim.active,
+        "anim_start must refuse frames that exceed the 64 MiB ring budget"
+    );
+    assert!(vw.anim_timer().is_none());
+    // First frame stays displayed as a still through Photo::from_slot.
+    let photo = Photo::from_slot(&vw, vw.slot().unwrap(), iced::Color::BLACK, false).unwrap();
+    assert_eq!(photo.handle.unwrap().id(), still_handle.id());
+
+    // Space behaves like a still and steps to the next photo.
+    let mut s = settings::Viewer::default();
+    let mut fx = Effects::default();
+    let _ = vw.step(ViewerMsg::Key(Key::NextPhoto), &mut s, false, &mut fx);
+    assert_eq!(vw.index, 1);
+}
