@@ -288,12 +288,11 @@ fn review_an_2_in_flight_allocation_reserves_ring_slots_and_never_drops_frames()
     };
     vw.anim_start(gif_path.clone(), info, None);
 
-    // Simulate the real async pipeline: pool sends 8 frames + BatchDone BEFORE any
-    // `Msg::Allocated` comes back from iced's GPU uploader.
+    // Simulate the real async pipeline: pool sends 8 frames in one `AnimDone::Frames` batch
+    // BEFORE `Msg::Allocated` comes back from iced's GPU uploader.
     let generation = vw.anim.generation;
-    let mut pending_allocs = Vec::new();
-    for i in 0..8 {
-        let f = FrameEntry {
+    let pending_allocs: Vec<FrameEntry> = (0..8)
+        .map(|i| FrameEntry {
             index: i,
             handle: Handle::from_rgba(16, 12, px(i as u8).2),
             width: 16,
@@ -301,18 +300,12 @@ fn review_an_2_in_flight_allocation_reserves_ring_slots_and_never_drops_frames()
             delay: Duration::from_millis(50),
             flipped: false,
             alloc: None,
-        };
-        let _ = vw.anim_done(AnimDone::Frame {
-            path: gif_path.clone(),
-            generation,
-            frame: f.clone(),
-        });
-        pending_allocs.push(f);
-    }
-    // BatchDone arrives while all 8 frames are still in flight to `allocate`.
-    let _ = vw.anim_done(AnimDone::BatchDone {
+        })
+        .collect();
+    let _ = vw.anim_done(AnimDone::Frames {
         path: gif_path.clone(),
         generation,
+        frames: pending_allocs.clone(),
     });
     // Because 8 frames are in flight to allocate, room MUST be 0 and no second batch may start.
     assert_eq!(
@@ -519,10 +512,10 @@ fn review2_an_2_rename_with_batch_in_flight_does_not_stall() {
         flipped: false,
         alloc: None,
     };
-    let _ = vw.anim_done(AnimDone::Frame {
+    let _ = vw.anim_done(AnimDone::Frames {
         path: to.clone(),
         generation: new_gen,
-        frame: f1.clone(),
+        frames: vec![f1.clone()],
     });
     let _ = vw.anim_msg(Msg::Allocated {
         path: to.clone(),
