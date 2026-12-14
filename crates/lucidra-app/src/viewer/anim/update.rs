@@ -309,6 +309,51 @@ impl Viewer {
         Task::none()
     }
 
+    /// Updates `frame_size` and shrinks the ring/history when the stage viewport or DPI scale
+    /// changes so total buffered bytes stay within `MAX_RING_BYTES` (round-2 review item 3).
+    pub(crate) fn anim_on_room_changed(&mut self) {
+        if !self.anim.active {
+            return;
+        }
+        let Some(info) = self.anim.info else {
+            return;
+        };
+        let new_size = screen_frame_size(info.width, info.height, self.room());
+        if new_size == self.anim.frame_size {
+            return;
+        }
+        self.anim.frame_size = new_size;
+        let cap = self.anim.max_frames();
+        if cap == 0 {
+            // Even one screen-sized frame exceeds 64 MiB: fall back to showing the first frame.
+            self.anim.stop();
+            return;
+        }
+        while self.anim.in_memory_frames() > cap
+            || self.anim.in_memory_bytes() > super::MAX_RING_BYTES
+        {
+            if self.anim.history.pop_front().is_some() {
+                continue;
+            }
+            if self.anim.ring.pop_back().is_some() {
+                continue;
+            }
+            break;
+        }
+        // Cancel any in-flight batch decoded for the old room size so new frames match the budget.
+        if self.anim.decoding || self.anim.in_flight_decode > 0 || self.anim.in_flight_alloc > 0 {
+            if let Some(t) = self.anim.ticket.take() {
+                t.cancel();
+            }
+            self.next_generation += 1;
+            self.anim.generation = self.next_generation;
+            self.anim.decoding = false;
+            self.anim.in_flight_decode = 0;
+            self.anim.in_flight_alloc = 0;
+        }
+        self.anim_decode_ahead();
+    }
+
     /// Moves `anim.path` across a rename and, if a decode/upload batch was in flight under the
     /// old path, cancels it, bumps generation, resets in-flight counters, and re-requests so
     /// playback never stalls (round-2 review item 2).

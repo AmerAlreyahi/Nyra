@@ -186,6 +186,7 @@ impl Viewer {
                 if size != self.viewport && size.width > 0.0 && size.height > 0.0 {
                     self.stage_changed();
                     self.viewport = size;
+                    self.anim_on_room_changed();
                     return self.want();
                 }
             }
@@ -193,6 +194,7 @@ impl Viewer {
                 if s.is_finite() && s > 0.0 && s != self.scale {
                     self.stage_changed();
                     self.scale = s;
+                    self.anim_on_room_changed();
                     return self.want();
                 }
             }

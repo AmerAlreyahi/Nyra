@@ -543,3 +543,64 @@ fn review2_an_2_rename_with_batch_in_flight_does_not_stall() {
     );
     assert_eq!(vw.anim.in_flight_alloc, 0);
 }
+
+#[test]
+fn review2_an_3_viewport_resize_updates_frame_size_and_keeps_ring_under_64mb() {
+    use iced::Size;
+
+    let t0 = Instant::now();
+    let mut vw = make_viewer(t0);
+    vw.viewport = Size::new(800.0, 600.0);
+    vw.scale = 1.0;
+    let mut s = settings::Viewer::default();
+    let mut fx = Effects::default();
+
+    // 4K animated GIF opened in an 800x600 viewport -> screen-scaled to 960x540 -> max_frames == 8.
+    let info_4k = AnimInfo {
+        width: 3840,
+        height: 2160,
+        frame_count: Some(12),
+        loop_count: LoopCount::Infinite,
+        format: Format::Gif,
+    };
+    let path = vw.files[0].clone();
+    vw.anim_start(path, info_4k, None);
+    assert_eq!(vw.anim.max_frames(), 8);
+    // Populate 6 small frames (current + 5 in ring).
+    for i in 0..6 {
+        vw.anim.push_frame(
+            FrameEntry {
+                index: i,
+                handle: Handle::from_rgba(960, 540, vec![i as u8; 960 * 540 * 4]),
+                width: 960,
+                height: 540,
+                delay: Duration::from_millis(50),
+                flipped: false,
+                alloc: None,
+            },
+            t0,
+        );
+    }
+    assert_eq!(vw.anim.in_memory_frames(), 6);
+
+    // Resize viewport to 3840x2160: each 4K frame is 33.17 MB -> max_frames must drop to 2 and
+    // ring must shrink so total bytes never exceed 64 MiB.
+    let _ = vw.step(
+        ViewerMsg::Viewport(Size::new(3840.0, 2160.0)),
+        &mut s,
+        false,
+        &mut fx,
+    );
+    assert_eq!(vw.anim.frame_size, (3840, 2160));
+    assert_eq!(
+        vw.anim.max_frames(),
+        2,
+        "max_frames must recalculate for new 4K viewport"
+    );
+    assert!(
+        vw.anim.in_memory_frames() <= 2,
+        "ring must shrink to new max_frames (got {})",
+        vw.anim.in_memory_frames()
+    );
+    assert!(vw.anim.in_memory_bytes() <= super::super::MAX_RING_BYTES);
+}
