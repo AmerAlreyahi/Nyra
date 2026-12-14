@@ -73,6 +73,22 @@ pub enum AnimDone {
     },
 }
 
+/// Opens or reuses the worker-owned [`AnimDecoder`] (one shared helper, round-3 items 1 & 5).
+fn open_or_reuse_decoder<'a>(
+    guard: &'a mut Option<AnimDecoder>,
+    shared: Option<SharedSource>,
+    path: &Path,
+) -> Result<Option<&'a mut AnimDecoder>, media::Error> {
+    if guard.is_none() {
+        let opened = match shared {
+            Some(src) => AnimDecoder::from_shared(src)?,
+            None => AnimDecoder::open(path)?,
+        };
+        *guard = opened;
+    }
+    Ok(guard.as_mut())
+}
+
 fn frame_entry(index: usize, mut px: Rgba, delay: Duration, flip: bool) -> FrameEntry {
     if flip {
         media::orient::mirror(&mut px.pixels, px.width);
@@ -335,111 +351,105 @@ impl Viewer {
         Task::none()
     }
 
-    /// Updates `frame_size` and shrinks the ring/history when the stage viewport or DPI scale
-    /// changes so total buffered bytes stay within `MAX_RING_BYTES` (round-2 review item 3).
-    pub(crate) fn anim_on_room_changed(&mut self) {
-        if !self.anim.active {
-            return;
-        }
-        let Some(info) = self.anim.info else {
-            return;
-        };
-        let new_size = screen_frame_size(info.width, info.height, self.room());
-        if new_size == self.anim.frame_size {
-            return;
-        }
-        self.anim.frame_size = new_size;
-        let cap = self.anim.max_frames();
-        if cap < 2 {
-            // Fewer than 2 screen-sized frames fit in 64 MiB: fall back to showing the first frame.
-            self.anim.stop();
-            return;
-        }
-        while self.anim.in_memory_frames() > cap
-            || self.anim.in_memory_bytes() > super::MAX_RING_BYTES
-        {
-            if self.anim.history.pop_front().is_some() {
-                continue;
-            }
-            if self.anim.ring.pop_back().is_some() {
-                continue;
-            }
-            break;
-        }
-        // Cancel any in-flight batch decoded for the old room size so new frames match the budget.
-        if self.anim.decoding || self.anim.in_flight_decode > 0 || self.anim.in_flight_alloc > 0 {
-            if let Some(t) = self.anim.ticket.take() {
-                t.cancel();
-            }
-            self.next_generation += 1;
-            self.anim.generation = self.next_generation;
-            self.anim.decoding = false;
-            self.anim.in_flight_decode = 0;
-            self.anim.in_flight_alloc = 0;
-        }
-        self.anim_decode_ahead();
-    }
-
-    /// Moves `anim.path` across a rename and, if a decode/upload batch was in flight under the
-    /// old path, cancels it, bumps generation, resets in-flight counters, and re-requests so
-    /// playback never stalls (round-2 review item 2).
-    pub(crate) fn anim_on_rename(&mut self, from: &Path, to: PathBuf) {
-        if self.anim.path.as_deref() != Some(from) {
-            return;
-        }
-        self.anim.path = Some(to);
-        if self.anim.decoding || self.anim.in_flight_decode > 0 || self.anim.in_flight_alloc > 0 {
-            if let Some(t) = self.anim.ticket.take() {
-                t.cancel();
-            }
-            self.next_generation += 1;
-            self.anim.generation = self.next_generation;
-            self.anim.decoding = false;
-            self.anim.in_flight_decode = 0;
-            self.anim.in_flight_alloc = 0;
-            self.anim_decode_ahead();
-        }
-    }
-
-    /// Re-mirrors the current animation frame, cancels stale in-flight batches, bumps generation,
-    /// and rewinds the decoder to `current.index + 1` at screen room size — holding `decoding=true`
-    /// until the rewind finishes (`BatchDone`) so decode-ahead never races the rewind and flipping
-    /// mid-play (even twice rapidly) skips no frames (AC-AN-2, round-2 item 7).
-    pub(crate) fn anim_on_flip(&mut self, path: &Path) {
-        if !self.anim.active || self.anim.path.as_deref() != Some(path) {
-            return;
-        }
-        let want_flip = self.turns.get(path).is_some_and(|t| t.flip);
+    /// Cancels any in-flight animation job, bumps `anim.generation`, and resets in-flight
+    /// counters (one shared helper, round-3 items 1 & 5).
+    fn cancel_and_bump(&mut self) -> u64 {
         if let Some(t) = self.anim.ticket.take() {
             t.cancel();
         }
         self.next_generation += 1;
         self.anim.generation = self.next_generation;
-        self.anim.history.clear();
-        self.anim.ring.clear();
         self.anim.in_flight_decode = 0;
         self.anim.in_flight_alloc = 0;
-        // Hold `decoding = true` until this rewind job sends `BatchDone` so `anim_decode_ahead`
-        // cannot race on `decoder_cell` before the rewind lands.
+        self.anim.generation
+    }
+
+    /// One shared restart helper used by flip, resize, rename and paused seek (round-3 item 1):
+    /// cancels the previous batch, bumps generation, clears `history`/`ring`, holds
+    /// `decoding = true` until the rewind lands (`BatchDone`), and repositions the streaming
+    /// decoder at `room` size right after `current` (or at `seek_to` for `,`/`.`).
+    fn restart_after_current(
+        &mut self,
+        room: (u32, u32),
+        seek_to: Option<usize>,
+        mirror_current: Option<bool>,
+    ) {
+        let Some(path) = self.anim.path.clone() else {
+            return;
+        };
+        let generation = self.cancel_and_bump();
+        self.anim.history.clear();
+        self.anim.ring.clear();
         self.anim.decoding = true;
 
-        let generation = self.anim.generation;
+        let flip = self.turns.get(&path).is_some_and(|t| t.flip);
         let cur = self.anim.current.clone();
         let cur_idx = cur.as_ref().map(|f| f.index);
-        let path_buf = path.to_path_buf();
-        let room = self.room();
         let decoder_cell = self.anim.decoder.clone();
+        let shared_source = self.anim.source.clone();
         let (pool, to) = self.pool();
+        let failed_to = to.clone();
+        let failed_path = path.clone();
         let ticket = pool.submit(
             0,
             move |ticket| {
-                // Rewind the streaming decoder to `cur.index + 1` at `room` size on EVERY flip
-                // that cleared the ring (even if `cur.flipped == want_flip` after a double flip).
-                if let Some(idx) = cur_idx {
-                    let mut guard = decoder_cell.0.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Some(dec) = guard.as_mut()
-                        && dec.rewind().is_ok()
-                    {
+                let mut guard = decoder_cell.0.lock().unwrap_or_else(|e| e.into_inner());
+                let dec = match open_or_reuse_decoder(&mut guard, shared_source, &path) {
+                    Ok(Some(dec)) => dec,
+                    _ => {
+                        let _ =
+                            to.unbounded_send(Done::Anim(AnimDone::BatchDone { path, generation }));
+                        return;
+                    }
+                };
+                if dec.rewind().is_err() {
+                    let _ = to.unbounded_send(Done::Anim(AnimDone::BatchDone { path, generation }));
+                    return;
+                }
+                if let Some(target) = seek_to {
+                    // Paused `,` / `.` seek: decode up to `target` at `room` size and emit it.
+                    let mut last = None;
+                    loop {
+                        if ticket.cancelled() {
+                            return;
+                        }
+                        match dec.next_frame_for(Some(room), ticket) {
+                            FrameStep::Frame(f) => {
+                                let idx = f.index;
+                                last = Some(f);
+                                if idx >= target {
+                                    break;
+                                }
+                            }
+                            FrameStep::Done => {
+                                let total = dec.next_index();
+                                let _ = to.unbounded_send(Done::Anim(AnimDone::PassDone {
+                                    path: path.clone(),
+                                    generation,
+                                    total,
+                                }));
+                                break;
+                            }
+                            FrameStep::Truncated | FrameStep::Error(_) | FrameStep::Cancelled => {
+                                break;
+                            }
+                        }
+                    }
+                    if ticket.cancelled() {
+                        return;
+                    }
+                    if let Some(f) = last {
+                        let entry = frame_entry(f.index, f.rgba, f.delay, flip);
+                        let _ = to.unbounded_send(Done::Anim(AnimDone::SeekFrame {
+                            path: path.clone(),
+                            generation,
+                            frame: entry,
+                        }));
+                    }
+                } else {
+                    // Flip / resize / rename: advance decoder past `cur.index` at `room` size so
+                    // the next decode-ahead batch starts cleanly at `cur.index + 1`.
+                    if let Some(idx) = cur_idx {
                         for _ in 0..=idx {
                             if ticket.cancelled() {
                                 return;
@@ -452,44 +462,92 @@ impl Viewer {
                             }
                         }
                     }
+                    if ticket.cancelled() {
+                        return;
+                    }
+                    if let Some(want_flip) = mirror_current
+                        && let Some(cur) = cur
+                        && cur.flipped != want_flip
+                        && let Handle::Rgba {
+                            width,
+                            height,
+                            pixels,
+                            ..
+                        } = &cur.handle
+                    {
+                        let mut px = pixels.to_vec();
+                        media::orient::mirror(&mut px, *width);
+                        let mirrored = FrameEntry {
+                            index: cur.index,
+                            handle: Handle::from_rgba(*width, *height, px),
+                            width: *width,
+                            height: *height,
+                            delay: cur.delay,
+                            flipped: want_flip,
+                            alloc: None,
+                        };
+                        let _ = to.unbounded_send(Done::Anim(AnimDone::SeekFrame {
+                            path: path.clone(),
+                            generation,
+                            frame: mirrored,
+                        }));
+                    }
                 }
-                if ticket.cancelled() {
-                    return;
-                }
-                if let Some(cur) = cur
-                    && cur.flipped != want_flip
-                    && let Handle::Rgba {
-                        width,
-                        height,
-                        pixels,
-                        ..
-                    } = &cur.handle
-                {
-                    let mut px = pixels.to_vec();
-                    media::orient::mirror(&mut px, *width);
-                    let mirrored = FrameEntry {
-                        index: cur.index,
-                        handle: Handle::from_rgba(*width, *height, px),
-                        width: *width,
-                        height: *height,
-                        delay: cur.delay,
-                        flipped: want_flip,
-                        alloc: None,
-                    };
-                    let _ = to.unbounded_send(Done::Anim(AnimDone::SeekFrame {
-                        path: path_buf.clone(),
-                        generation,
-                        frame: mirrored,
-                    }));
-                }
-                let _ = to.unbounded_send(Done::Anim(AnimDone::BatchDone {
-                    path: path_buf,
+                let _ = to.unbounded_send(Done::Anim(AnimDone::BatchDone { path, generation }));
+            },
+            move || {
+                let _ = failed_to.unbounded_send(Done::Anim(AnimDone::FrameError {
+                    path: failed_path,
                     generation,
                 }));
             },
-            || {},
         );
         self.anim.ticket = Some(ticket);
+    }
+
+    /// Updates `frame_size` and shrinks/restarts the ring when the stage viewport or DPI scale
+    /// changes so total buffered bytes stay within `MAX_RING_BYTES` (round-2 item 3, round-3 item 1).
+    pub(crate) fn anim_on_room_changed(&mut self) {
+        if !self.anim.active {
+            return;
+        }
+        let Some(info) = self.anim.info else {
+            return;
+        };
+        let room = self.room();
+        let new_size = screen_frame_size(info.width, info.height, room);
+        if new_size == self.anim.frame_size {
+            return;
+        }
+        self.anim.frame_size = new_size;
+        if self.anim.max_frames() < 2 {
+            // Fewer than 2 screen-sized frames fit in 64 MiB: fall back to showing the first frame.
+            self.anim.stop();
+            return;
+        }
+        self.restart_after_current(room, None, None);
+    }
+
+    /// Moves `anim.path` across a rename and, if a decode/rewind batch was in flight under the
+    /// old path, restarts cleanly at `current + 1` (round-2 item 2, round-3 item 1).
+    pub(crate) fn anim_on_rename(&mut self, from: &Path, to: PathBuf) {
+        if self.anim.path.as_deref() != Some(from) {
+            return;
+        }
+        self.anim.path = Some(to);
+        if self.anim.decoding || self.anim.in_flight_decode > 0 || self.anim.in_flight_alloc > 0 {
+            self.restart_after_current(self.room(), None, None);
+        }
+    }
+
+    /// Re-mirrors the current animation frame and restarts decoding at `current + 1` at screen
+    /// room size so flipping mid-play skips no frames (AC-AN-2, round-2 item 7, round-3 item 1).
+    pub(crate) fn anim_on_flip(&mut self, path: &Path) {
+        if !self.anim.active || self.anim.path.as_deref() != Some(path) {
+            return;
+        }
+        let want_flip = self.turns.get(path).is_some_and(|t| t.flip);
+        self.restart_after_current(self.room(), None, Some(want_flip));
     }
 
     fn upload_anim_frame(
@@ -543,31 +601,18 @@ impl Viewer {
             priority,
             move |ticket| {
                 let mut guard = decoder_cell.0.lock().unwrap_or_else(|e| e.into_inner());
-                if guard.is_none() {
-                    let opened = match shared_source {
-                        Some(src) => AnimDecoder::from_shared(src),
-                        None => AnimDecoder::open(&path),
-                    };
-                    match opened {
-                        Ok(Some(dec)) => *guard = Some(dec),
-                        Ok(None) => {
-                            let _ = to.unbounded_send(Done::Anim(AnimDone::Truncated {
-                                path,
-                                generation,
-                            }));
-                            return;
-                        }
-                        Err(_) => {
-                            let _ = to.unbounded_send(Done::Anim(AnimDone::FrameError {
-                                path,
-                                generation,
-                            }));
-                            return;
-                        }
+                let dec = match open_or_reuse_decoder(&mut guard, shared_source, &path) {
+                    Ok(Some(dec)) => dec,
+                    Ok(None) => {
+                        let _ =
+                            to.unbounded_send(Done::Anim(AnimDone::Truncated { path, generation }));
+                        return;
                     }
-                }
-                let Some(dec) = guard.as_mut() else {
-                    return;
+                    Err(_) => {
+                        let _ = to
+                            .unbounded_send(Done::Anim(AnimDone::FrameError { path, generation }));
+                        return;
+                    }
                 };
                 let mut batch = Vec::with_capacity(want);
                 let mut terminal: Option<AnimDone> = None;
@@ -639,99 +684,7 @@ impl Viewer {
 
     /// Decodes to a specific frame index `target` on the pool (used for `,` / `.` while paused).
     fn anim_seek_frame(&mut self, target: usize) {
-        let Some(path) = self.anim.path.clone() else {
-            return;
-        };
-        if let Some(t) = self.anim.ticket.take() {
-            t.cancel();
-        }
-        // Review item 7: bump generation so any in-flight frames from the cancelled batch are
-        // dropped instead of landing in the ring after the seek.
-        self.next_generation += 1;
-        self.anim.generation = self.next_generation;
-        self.anim.history.clear();
-        self.anim.ring.clear();
-        self.anim.in_flight_decode = 0;
-        self.anim.in_flight_alloc = 0;
-        self.anim.decoding = true;
-        let generation = self.anim.generation;
-        let flip = self.turns.get(&path).is_some_and(|t| t.flip);
-        let room = self.room();
-        let decoder_cell = self.anim.decoder.clone();
-        let shared_source = self.anim.source.clone();
-        let (pool, to) = self.pool();
-        let failed_to = to.clone();
-        let failed_path = path.clone();
-        let ticket = pool.submit(
-            0,
-            move |ticket| {
-                let mut guard = decoder_cell.0.lock().unwrap_or_else(|e| e.into_inner());
-                if guard.is_none() {
-                    let opened = match shared_source {
-                        Some(src) => AnimDecoder::from_shared(src),
-                        None => AnimDecoder::open(&path),
-                    };
-                    match opened {
-                        Ok(Some(dec)) => *guard = Some(dec),
-                        _ => {
-                            let _ = to.unbounded_send(Done::Anim(AnimDone::BatchDone {
-                                path,
-                                generation,
-                            }));
-                            return;
-                        }
-                    }
-                }
-                let Some(dec) = guard.as_mut() else {
-                    return;
-                };
-                if dec.rewind().is_err() {
-                    let _ = to.unbounded_send(Done::Anim(AnimDone::BatchDone { path, generation }));
-                    return;
-                }
-                let mut last = None;
-                loop {
-                    if ticket.cancelled() {
-                        return;
-                    }
-                    match dec.next_frame_for(Some(room), ticket) {
-                        FrameStep::Frame(f) => {
-                            let idx = f.index;
-                            last = Some(f);
-                            if idx >= target {
-                                break;
-                            }
-                        }
-                        FrameStep::Done => {
-                            let total = dec.next_index();
-                            let _ = to.unbounded_send(Done::Anim(AnimDone::PassDone {
-                                path: path.clone(),
-                                generation,
-                                total,
-                            }));
-                            break;
-                        }
-                        FrameStep::Truncated | FrameStep::Error(_) | FrameStep::Cancelled => break,
-                    }
-                }
-                if let Some(f) = last {
-                    let entry = frame_entry(f.index, f.rgba, f.delay, flip);
-                    let _ = to.unbounded_send(Done::Anim(AnimDone::SeekFrame {
-                        path: path.clone(),
-                        generation,
-                        frame: entry,
-                    }));
-                }
-                let _ = to.unbounded_send(Done::Anim(AnimDone::BatchDone { path, generation }));
-            },
-            move || {
-                let _ = failed_to.unbounded_send(Done::Anim(AnimDone::FrameError {
-                    path: failed_path,
-                    generation,
-                }));
-            },
-        );
-        self.anim.ticket = Some(ticket);
+        self.restart_after_current(self.room(), Some(target), None);
     }
 
     /// Test / golden helper: puts the Viewer on an animated photo at `frame_index` of `total`,

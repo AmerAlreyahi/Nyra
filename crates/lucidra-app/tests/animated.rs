@@ -765,3 +765,152 @@ fn review2_an_5_batched_refill_cuts_wakeups_per_frame() {
         "expected < 2.8 app wake-ups per frame with batched refills, got {per_frame:.2}"
     );
 }
+
+/// Round-3 item 1 & item 3: drives the REAL decode pool across flip, resize, flip-then-resize,
+/// and rename-during-rewind, asserting frame indices advance by exactly +1 with zero skips,
+/// zero repeats, and `loops_done == 0` within the first pass.
+#[test]
+fn review3_an_1_real_pool_flip_resize_and_rename_never_jump_or_repeat() {
+    use lucidra_app::viewer::Done;
+    use lucidra_app::viewer::anim::{AnimDone, Msg as AnimMsg};
+    use lucidra_app::viewer::files::{Act, Done as FileDone};
+
+    let _guard = PERF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let total_frames = 36usize;
+    let spec: Vec<([u8; 3], u32)> = (0..total_frames)
+        .map(|i| ([((i * 11) % 255) as u8, 80, 160], 50))
+        .collect();
+    let dir = std::env::temp_dir().join(format!("lucidra-review3-an-1-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let gif_path = dir.join("seq.gif");
+    let renamed_path = dir.join("seq_renamed.gif");
+    let gif_bytes = img_test::animated_gif(256, 192, &spec, Some(1));
+
+    for scenario in [
+        "flip_twice",
+        "resize",
+        "flip_then_resize",
+        "rename_during_rewind",
+    ] {
+        std::fs::write(&gif_path, &gif_bytes).unwrap();
+        let _ = std::fs::remove_file(&renamed_path);
+
+        let t0 = Instant::now();
+        let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+        s.now = t0;
+        s.viewer.clock = Some(t0);
+        let mut rx = s.viewer.take_done_rx().expect("pool channel");
+        let _ = s.viewer.open_list(vec![gif_path.clone()], 0, SIZE, None);
+
+        let mut sim_now = t0;
+        let mut shown: Vec<usize> = Vec::new();
+        let mut pending: Vec<(PathBuf, u64, FrameEntry, bool)> = Vec::new();
+        let mut acted = false;
+        let deadline = Instant::now() + Duration::from_secs(20);
+
+        while shown.len() < 26 && Instant::now() < deadline {
+            let mut got_any = false;
+            while let Ok(done) = rx.try_recv() {
+                got_any = true;
+                if let Done::Anim(ref ad) = done {
+                    match ad {
+                        AnimDone::Frames {
+                            path,
+                            generation,
+                            frames,
+                        } => {
+                            for f in frames {
+                                pending.push((path.clone(), *generation, f.clone(), false));
+                            }
+                        }
+                        AnimDone::SeekFrame {
+                            path,
+                            generation,
+                            frame,
+                        } => {
+                            pending.push((path.clone(), *generation, frame.clone(), true));
+                        }
+                        _ => {}
+                    }
+                }
+                let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
+            }
+            for (path, generation, frame, seek) in pending.drain(..) {
+                let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Allocated {
+                    path,
+                    generation,
+                    frame,
+                    seek,
+                })));
+                if shown.is_empty()
+                    && let Some(cur) = &s.viewer.anim.current
+                {
+                    shown.push(cur.index);
+                }
+            }
+            if !s.viewer.anim.ring.is_empty()
+                && let Some((key, wait)) = s.viewer.anim_timer()
+            {
+                sim_now += wait;
+                s.viewer.clock = Some(sim_now);
+                let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Timer(
+                    key, sim_now,
+                ))));
+                if let Some(cur) = &s.viewer.anim.current {
+                    shown.push(cur.index);
+                }
+                if shown.len() == 10 && !acted {
+                    acted = true;
+                    match scenario {
+                        "flip_twice" => {
+                            let _ = s.update(Message::Viewer(ViewerMsg::Flip));
+                            let _ = s.update(Message::Viewer(ViewerMsg::Flip));
+                        }
+                        "resize" => {
+                            let _ = s.update(Message::Viewer(ViewerMsg::Viewport(Size::new(
+                                128.0, 96.0,
+                            ))));
+                        }
+                        "flip_then_resize" => {
+                            let _ = s.update(Message::Viewer(ViewerMsg::Flip));
+                            let _ = s.update(Message::Viewer(ViewerMsg::Viewport(Size::new(
+                                128.0, 96.0,
+                            ))));
+                        }
+                        "rename_during_rewind" => {
+                            let _ = s.update(Message::Viewer(ViewerMsg::Flip));
+                            std::fs::rename(&gif_path, &renamed_path).unwrap();
+                            let _ = s.update(Message::Viewer(ViewerMsg::Files(Act::Done(
+                                FileDone::Renamed {
+                                    from: gif_path.clone(),
+                                    result: Ok(renamed_path.clone()),
+                                    undo: false,
+                                },
+                            ))));
+                        }
+                        _ => {}
+                    }
+                }
+            } else if !got_any {
+                std::thread::yield_now();
+            }
+        }
+
+        assert_eq!(
+            shown.len(),
+            26,
+            "{scenario}: stalled before 26 frames (got {:?})",
+            shown
+        );
+        let expected: Vec<usize> = (0..26).collect();
+        assert_eq!(
+            shown, expected,
+            "{scenario}: frames must advance by exactly +1 with no jump or repeat"
+        );
+        assert_eq!(
+            s.viewer.anim.loops_done, 0,
+            "{scenario}: loops_done must stay 0 within the first pass"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
