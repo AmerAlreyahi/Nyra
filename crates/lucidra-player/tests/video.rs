@@ -111,6 +111,41 @@ fn ac_video_2_a_clip_loads_renders_frames_and_ends() {
     engine.shutdown();
 }
 
+/// AC-AB-1, AC-AB-3, AC-AB-5: real mpv honors `loop-file=inf` (no Ended past clip length),
+/// `ab-loop-a` / `ab-loop-b` (loops within the span without Ended), and clearing both lets the
+/// clip finish normally.
+#[test]
+fn ac_ab_1_and_3_mpv_ab_loop_and_loop_file() {
+    let _one = serial();
+    let Some((engine, rx)) = engine() else {
+        return;
+    };
+    let dir = support::temp_dir("video-ab-loop");
+    let file = clip(&dir, "ab.y4m", 0.8);
+    engine.frames().set_target(160, 160);
+    engine.set_loop_file(true);
+    engine.load(&file, 0.0, false);
+    let (loaded, _) = wait_for(&rx, 10, |e| matches!(e, VideoEvent::Loaded { .. }));
+    assert!(loaded.is_some(), "clip loaded");
+
+    // With loop-file=inf on a 0.8 s clip, waiting 1.4 s must NOT produce Ended.
+    let (ended, _) = wait_for(&rx, 1, |e| *e == VideoEvent::Ended);
+    assert!(ended.is_none(), "loop-file=inf must not fire Ended");
+
+    // Switch to A-B loop [0.15, 0.45] with loop-file off: still must not fire Ended.
+    engine.set_loop_file(false);
+    engine.set_ab_loop(Some(0.15), Some(0.45));
+    engine.seek(0.2, true);
+    let (ended, _) = wait_for(&rx, 1, |e| *e == VideoEvent::Ended);
+    assert!(ended.is_none(), "A-B loop must not fire Ended");
+
+    // Clear A-B loop: clip now plays to completion and fires Ended.
+    engine.set_ab_loop(None, None);
+    let (ended, seen) = wait_for(&rx, 10, |e| *e == VideoEvent::Ended);
+    assert!(ended.is_some(), "cleared A-B loop reaches Ended: {seen:?}");
+    engine.shutdown();
+}
+
 #[test]
 fn ac_video_7_subtitles_beside_the_film_and_in_subs_load_by_themselves() {
     let _one = serial();
