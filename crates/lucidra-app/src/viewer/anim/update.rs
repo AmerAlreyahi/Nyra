@@ -476,7 +476,13 @@ impl Viewer {
         if let Some(t) = self.anim.ticket.take() {
             t.cancel();
         }
+        // Review item 7: bump generation so any in-flight frames from the cancelled batch are
+        // dropped instead of landing in the ring after the seek.
+        self.next_generation += 1;
+        self.anim.generation = self.next_generation;
         self.anim.ring.clear();
+        self.anim.in_flight_decode = 0;
+        self.anim.in_flight_alloc = 0;
         self.anim.decoding = true;
         let generation = self.anim.generation;
         let flip = self.turns.get(&path).is_some_and(|t| t.flip);
