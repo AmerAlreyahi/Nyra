@@ -67,7 +67,7 @@ fn shown(
         };
     }
     if decode::has_alpha(&px) {
-        for p in px.pixels.chunks_exact_mut(4) {
+        for p in px.pixels.as_chunks_mut::<4>().0 {
             let a = u16::from(p[3]);
             for c in &mut p[..3] {
                 *c = ((u16::from(*c) * a + 127) / 255) as u8;
