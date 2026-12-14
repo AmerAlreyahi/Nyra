@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Native event-driven Linux MPRIS 2 backend over `zbus` (`docs/specs/media-keys.md`, AC-MK-1..6).
+//!
+//! Serves `org.mpris.MediaPlayer2` and `org.mpris.MediaPlayer2.Player` on `/org/mpris/MediaPlayer2`
+//! using `zbus::blocking::Connection`. Incoming D-Bus method calls invoke `on_event` directly;
+//! outgoing metadata/playback updates emit `PropertiesChanged` only when state changes. Zero timer
+//! polling: while paused, `zbus`'s `async-io` reactor sleeps in `epoll_wait` (0 wake-ups/s).
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use zbus::blocking::Connection;
+use zbus::blocking::connection::Builder;
+use zbus::interface;
+use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
+
+use super::{Event, Metadata, Playback};
+
+const OBJECT_PATH: &str = "/org/mpris/MediaPlayer2";
+const BASE_NAME: &str = "org.mpris.MediaPlayer2.lucidra";
+
+#[derive(Default)]
+struct Shared {
+    status: &'static str,
+    position_us: i64,
+    meta: HashMap<String, OwnedValue>,
+}
+
+struct Root;
+
+#[interface(name = "org.mpris.MediaPlayer2")]
+impl Root {
+    fn raise(&self) {}
+    fn quit(&self) {}
+
+    #[zbus(property)]
+    fn can_quit(&self) -> bool {
+        false
+    }
+
+    #[zbus(property)]
+    fn can_raise(&self) -> bool {
+        false
+    }
+
+    #[zbus(property)]
+    fn has_track_list(&self) -> bool {
+        false
+    }
+
+    #[zbus(property)]
+    fn identity(&self) -> &str {
+        "Lucidra"
+    }
+
+    #[zbus(property)]
+    fn desktop_entry(&self) -> &str {
+        "lucidra"
+    }
+
+    #[zbus(property)]
+    fn supported_uri_schemes(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    #[zbus(property)]
+    fn supported_mime_types(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+struct PlayerIface {
+    shared: Arc<Mutex<Shared>>,
+    on_event: Arc<dyn Fn(Event) + Send + Sync>,
+}
+
+#[interface(name = "org.mpris.MediaPlayer2.Player")]
+impl PlayerIface {
+    fn play(&self) {
+        (self.on_event)(Event::Play);
+    }
+
+    fn pause(&self) {
+        (self.on_event)(Event::Pause);
+    }
+
+    fn play_pause(&self) {
+        (self.on_event)(Event::Toggle);
+    }
+
+    fn stop(&self) {
+        (self.on_event)(Event::Stop);
+    }
+
+    fn next(&self) {
+        (self.on_event)(Event::Next);
+    }
+
+    fn previous(&self) {
+        (self.on_event)(Event::Previous);
+    }
+
+    fn seek(&self, offset_us: i64) {
+        (self.on_event)(Event::SeekBy(offset_us as f64 / 1_000_000.0));
+    }
+
+    fn set_position(&self, _track_id: ObjectPath<'_>, position_us: i64) {
+        (self.on_event)(Event::SeekTo((position_us.max(0) as f64) / 1_000_000.0));
+    }
+
+    #[zbus(property)]
+    fn playback_status(&self) -> String {
+        self.shared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .status
+            .to_string()
+    }
+
+    #[zbus(property)]
+    fn metadata(&self) -> HashMap<String, OwnedValue> {
+        self.shared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .meta
+            .clone()
+    }
+
+    #[zbus(property)]
+    fn position(&self) -> i64 {
+        self.shared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .position_us
+    }
+
+    #[zbus(property)]
+    fn rate(&self) -> f64 {
+        1.0
+    }
+
+    #[zbus(property)]
+    fn minimum_rate(&self) -> f64 {
+        1.0
+    }
+
+    #[zbus(property)]
+    fn maximum_rate(&self) -> f64 {
+        1.0
+    }
+
+    #[zbus(property)]
+    fn volume(&self) -> f64 {
+        1.0
+    }
+
+    #[zbus(property)]
+    fn can_go_next(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn can_go_previous(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn can_play(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn can_pause(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn can_seek(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn can_control(&self) -> bool {
+        true
+    }
+}
+
+/// Live MPRIS 2 session on the user's D-Bus session bus. Dropping it releases the bus name.
+pub(super) struct Session {
+    conn: Connection,
+    shared: Arc<Mutex<Shared>>,
+    bus_name: String,
+}
+
+impl Session {
+    pub(super) fn connect(on_event: Arc<dyn Fn(Event) + Send + Sync>) -> Result<Self, String> {
+        let shared = Arc::new(Mutex::new(Shared {
+            status: "Stopped",
+            position_us: 0,
+            meta: HashMap::new(),
+        }));
+        let make = |name: &str| -> zbus::Result<Connection> {
+            Builder::session()?
+                .name(name)?
+                .serve_at(OBJECT_PATH, Root)?
+                .serve_at(
+                    OBJECT_PATH,
+                    PlayerIface {
+                        shared: shared.clone(),
+                        on_event: on_event.clone(),
+                    },
+                )?
+                .build()
+        };
+        let (conn, bus_name) = match make(BASE_NAME) {
+            Ok(c) => (c, BASE_NAME.to_string()),
+            Err(_) => {
+                let unique = format!("{BASE_NAME}.instance{}", std::process::id());
+                let c = make(&unique).map_err(|e| format!("D-Bus session failed: {e}"))?;
+                (c, unique)
+            }
+        };
+        Ok(Self {
+            conn,
+            shared,
+            bus_name,
+        })
+    }
+
+    pub(super) fn bus_name(&self) -> &str {
+        &self.bus_name
+    }
+
+    pub(super) fn update(
+        &mut self,
+        meta: &Metadata,
+        cover_url: Option<&str>,
+        playback: Playback,
+    ) -> Result<(), String> {
+        let status = match playback {
+            Playback::Playing(_) => "Playing",
+            Playback::Paused(_) => "Paused",
+            Playback::Stopped => "Stopped",
+        };
+        let position_us = playback
+            .position()
+            .map_or(0, |d| d.as_micros().min(i64::MAX as u128) as i64);
+        let map = build_metadata_map(meta, cover_url);
+        let (status_changed, meta_changed) = {
+            let mut s = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            let sc = s.status != status;
+            let mc = s.meta != map;
+            s.status = status;
+            s.position_us = position_us;
+            s.meta = map;
+            (sc, mc)
+        };
+        if let Ok(iface) = self
+            .conn
+            .object_server()
+            .interface::<_, PlayerIface>(OBJECT_PATH)
+        {
+            let emitter = iface.signal_emitter();
+            let guard = iface.get();
+            if status_changed {
+                let _ = zbus::block_on(guard.playback_status_changed(emitter));
+            }
+            if meta_changed {
+                let _ = zbus::block_on(guard.metadata_changed(emitter));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn build_metadata_map(meta: &Metadata, cover_url: Option<&str>) -> HashMap<String, OwnedValue> {
+    let mut map = HashMap::new();
+    if let Ok(path) = OwnedObjectPath::try_from("/org/lucidra/track/1")
+        && let Ok(v) = OwnedValue::try_from(Value::from(path))
+    {
+        map.insert("mpris:trackid".to_string(), v);
+    }
+    if let Ok(v) = OwnedValue::try_from(Value::from(meta.title.as_str())) {
+        map.insert("xesam:title".to_string(), v);
+    }
+    if let Some(artist) = &meta.artist {
+        let artists: Vec<&str> = vec![artist.as_str()];
+        if let Ok(v) = OwnedValue::try_from(Value::from(artists)) {
+            map.insert("xesam:artist".to_string(), v);
+        }
+    }
+    if let Some(album) = &meta.album
+        && let Ok(v) = OwnedValue::try_from(Value::from(album.as_str()))
+    {
+        map.insert("xesam:album".to_string(), v);
+    }
+    if let Some(dur) = meta.duration {
+        let us = dur.as_micros().min(i64::MAX as u128) as i64;
+        map.insert("mpris:length".to_string(), OwnedValue::from(us));
+    }
+    if let Some(url) = cover_url
+        && let Ok(v) = OwnedValue::try_from(Value::from(url))
+    {
+        map.insert("mpris:artUrl".to_string(), v);
+    }
+    map
+}
