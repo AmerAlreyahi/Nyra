@@ -48,7 +48,7 @@ fn ac_an_1_decodes_animated_gif_with_delays_and_loop_count() {
     let mut dec = AnimDecoder::from_source(&src).unwrap().expect("animated");
     assert_eq!(dec.info().width, 8);
     assert_eq!(dec.info().height, 6);
-    assert_eq!(dec.info().loop_count, LoopCount::Finite(2));
+    assert_eq!(dec.info().loop_count, LoopCount::Finite(3));
 
     let ticket = Ticket::new();
     let mut got = Vec::new();
@@ -300,4 +300,20 @@ fn review_an_12_truncated_gif_apng_and_webp_return_truncated_not_error() {
         assert!(good >= 1, "{name}: must decode at least one good frame");
         assert!(saw_truncated, "{name}: must report FrameStep::Truncated");
     }
+}
+
+#[test]
+fn review_an_13_gif_netscape_loop_count_n_means_n_plus_1_plays() {
+    let bytes = testing::animated_gif(
+        8,
+        6,
+        &[([255, 0, 0], 50), ([0, 255, 0], 50)],
+        Some(1), // NETSCAPE repeat = 1 -> 2 total plays (initial + 1 repeat)
+    );
+    let info = probe_info(&bytes, Format::Gif).unwrap().unwrap();
+    assert_eq!(
+        info.loop_count,
+        LoopCount::Finite(2),
+        "GIF NETSCAPE repeat N must mean N + 1 total plays"
+    );
 }

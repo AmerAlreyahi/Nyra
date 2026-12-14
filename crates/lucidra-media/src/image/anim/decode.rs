@@ -189,9 +189,11 @@ fn probe_gif(bytes: &[u8]) -> Result<Option<AnimInfo>, Error> {
                     let sub_at = pos + 12;
                     if sub_at + 4 <= bytes.len() && bytes[sub_at] == 3 && bytes[sub_at + 1] == 1 {
                         let n = u16::from_le_bytes([bytes[sub_at + 2], bytes[sub_at + 3]]);
+                        // GIF NETSCAPE repeat N means N additional repeats after the first play,
+                        // i.e. N + 1 total plays (matching browsers, review item 13).
                         loop_count = match n {
                             0 => LoopCount::Infinite,
-                            k => LoopCount::Finite(u32::from(k)),
+                            k => LoopCount::Finite(u32::from(k) + 1),
                         };
                         saw_netscape = true;
                         if frames >= 2 {
