@@ -97,3 +97,18 @@ fn ac_mk_2_and_5_cover_file_writes_private_temp_and_cleans_up_on_clear_and_drop(
     drop(cf);
     assert!(!p2.exists());
 }
+
+#[test]
+fn review_mk_2_file_url_formats_windows_native_and_unix_percent_encoded() {
+    // Windows souvlaki strips "file://" and passes the remainder straight to GetFileFromPathAsync,
+    // which requires an unencoded native path with no leading slash.
+    assert_eq!(
+        file_url_windows(r"C:\Users\My Music\cover 1.jpg"),
+        r"file://C:\Users\My Music\cover 1.jpg"
+    );
+    // Unix / MPRIS / macOS require a standard percent-encoded file:// URL.
+    assert_eq!(
+        file_url_unix("/home/user/My Music/cover 1.jpg"),
+        "file:///home/user/My%20Music/cover%201.jpg"
+    );
+}
