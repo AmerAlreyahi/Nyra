@@ -93,6 +93,46 @@ pub fn encode(rgba: &[u8], w: u32, h: u32, format: image::ImageFormat) -> Vec<u8
     out.into_inner()
 }
 
+/// Like [`encode`] with the ICC profile `icc` embedded: JPEG (APP2, quality 95), PNG (iCCP) and
+/// WebP (ICCP). An empty `icc` writes the same file without a profile (the baseline to compare).
+pub fn encode_with_icc(
+    rgba: &[u8],
+    w: u32,
+    h: u32,
+    format: image::ImageFormat,
+    icc: &[u8],
+) -> Vec<u8> {
+    use image::{ExtendedColorType as C, ImageEncoder};
+    let mut out = Cursor::new(Vec::new());
+    let rgb: Vec<u8> = rgba.chunks(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    match format {
+        image::ImageFormat::Jpeg => {
+            let mut e = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 95);
+            if !icc.is_empty() {
+                e.set_icc_profile(icc.to_vec()).expect("jpeg icc");
+            }
+            e.write_image(&rgb, w, h, C::Rgb8)
+        }
+        image::ImageFormat::Png => {
+            let mut e = image::codecs::png::PngEncoder::new(&mut out);
+            if !icc.is_empty() {
+                e.set_icc_profile(icc.to_vec()).expect("png icc");
+            }
+            e.write_image(rgba, w, h, C::Rgba8)
+        }
+        image::ImageFormat::WebP => {
+            let mut e = image::codecs::webp::WebPEncoder::new_lossless(&mut out);
+            if !icc.is_empty() {
+                e.set_icc_profile(icc.to_vec()).expect("webp icc");
+            }
+            e.write_image(rgba, w, h, C::Rgba8)
+        }
+        other => panic!("no ICC writer for {other:?}"),
+    }
+    .expect("encode");
+    out.into_inner()
+}
+
 /// `rgba` (`w × h`) as a JPEG (a photo-like picture makes a realistic decode, unlike a flat one).
 pub fn jpeg_of(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
     encode(rgba, w, h, image::ImageFormat::Jpeg)
