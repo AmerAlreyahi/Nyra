@@ -181,19 +181,43 @@ fn ac_mk_2_throttles_position_while_playing_and_silent_while_paused() {
 
     // 400 ms later: throttled.
     v.position = 10.4;
-    let _ = ctl.sync(true, Some(Item::Video), &pl, &v, t0 + Duration::from_millis(400));
+    let _ = ctl.sync(
+        true,
+        Some(Item::Video),
+        &pl,
+        &v,
+        t0 + Duration::from_millis(400),
+    );
     assert!(fake.take().is_empty());
 
     // 1000 ms later: updates once.
     v.position = 11.0;
-    let _ = ctl.sync(true, Some(Item::Video), &pl, &v, t0 + Duration::from_secs(1));
+    let _ = ctl.sync(
+        true,
+        Some(Item::Video),
+        &pl,
+        &v,
+        t0 + Duration::from_secs(1),
+    );
     assert_eq!(fake.take().len(), 1);
 
     // Paused: sends transition once, then zero updates on subsequent ticks.
     v.paused = true;
-    let _ = ctl.sync(true, Some(Item::Video), &pl, &v, t0 + Duration::from_millis(1200));
+    let _ = ctl.sync(
+        true,
+        Some(Item::Video),
+        &pl,
+        &v,
+        t0 + Duration::from_millis(1200),
+    );
     assert_eq!(fake.take().len(), 1);
-    let _ = ctl.sync(true, Some(Item::Video), &pl, &v, t0 + Duration::from_secs(5));
+    let _ = ctl.sync(
+        true,
+        Some(Item::Video),
+        &pl,
+        &v,
+        t0 + Duration::from_secs(5),
+    );
     assert!(fake.take().is_empty());
 }
 
@@ -212,7 +236,13 @@ fn ac_mk_4_and_5_setting_off_and_stop_unregister_cleanly() {
     fake.take();
 
     // Turning off Settings › Player › Media keys unregisters immediately (AC-MK-4).
-    let _ = ctl.sync(false, Some(Item::Song), &pl, &v, t0 + Duration::from_secs(1));
+    let _ = ctl.sync(
+        false,
+        Some(Item::Song),
+        &pl,
+        &v,
+        t0 + Duration::from_secs(1),
+    );
     assert!(!ctl.registered());
     assert_eq!(fake.take(), vec![Call::Unregister]);
 

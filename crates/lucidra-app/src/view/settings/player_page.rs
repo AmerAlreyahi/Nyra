@@ -130,9 +130,7 @@ pub(super) fn player<'a>(
         column![heading(s.sec_audio), gapless, gain, volume, skip]
             .spacing(4)
             .into(),
-        column![heading(s.grp_system), media_keys]
-            .spacing(4)
-            .into(),
+        column![heading(s.grp_system), media_keys].spacing(4).into(),
     ]
 }
 
