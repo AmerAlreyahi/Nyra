@@ -565,22 +565,13 @@ fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
         let mut got_any = false;
         while let Ok(done) = rx.try_recv() {
             got_any = true;
-            match &done {
-                Done::Anim(AnimDone::Frame {
-                    path,
-                    generation,
-                    frame,
-                }) => {
-                    pending_allocs.push((path.clone(), *generation, vec![frame.clone()], false));
-                }
-                Done::Anim(AnimDone::Frames {
-                    path,
-                    generation,
-                    frames,
-                }) => {
-                    pending_allocs.push((path.clone(), *generation, frames.clone(), false));
-                }
-                _ => {}
+            if let Done::Anim(AnimDone::Frames {
+                path,
+                generation,
+                frames,
+            }) = &done
+            {
+                pending_allocs.push((path.clone(), *generation, frames.clone(), false));
             }
             let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
         }
@@ -699,27 +690,13 @@ fn review2_an_5_batched_refill_cuts_wakeups_per_frame() {
             if let Done::Anim(ref ad) = done {
                 pool_msgs += 1;
                 total_msgs += 1;
-                match ad {
-                    AnimDone::Frame {
-                        path,
-                        generation,
-                        frame,
-                    } => {
-                        pending_allocs.push((
-                            path.clone(),
-                            *generation,
-                            vec![frame.clone()],
-                            false,
-                        ));
-                    }
-                    AnimDone::Frames {
-                        path,
-                        generation,
-                        frames,
-                    } => {
-                        pending_allocs.push((path.clone(), *generation, frames.clone(), false));
-                    }
-                    _ => {}
+                if let AnimDone::Frames {
+                    path,
+                    generation,
+                    frames,
+                } = ad
+                {
+                    pending_allocs.push((path.clone(), *generation, frames.clone(), false));
                 }
             }
             let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));

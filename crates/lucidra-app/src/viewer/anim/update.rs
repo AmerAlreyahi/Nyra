@@ -37,11 +37,6 @@ pub enum Msg {
 /// Pool results for animated playback (sent over the Viewer's existing `Done` channel).
 #[derive(Debug, Clone)]
 pub enum AnimDone {
-    Frame {
-        path: PathBuf,
-        generation: u64,
-        frame: FrameEntry,
-    },
     /// A whole decode-ahead batch in one message (replaces N `Frame` + 1 `BatchDone` messages,
     /// round-2 review item 5).
     Frames {
@@ -280,18 +275,6 @@ impl Viewer {
             s.anim.active && s.anim.path.as_ref() == Some(p) && s.anim.generation == g
         };
         match done {
-            AnimDone::Frame {
-                path,
-                generation,
-                frame,
-            } => {
-                if !is_live(self, &path, generation) {
-                    return Task::none();
-                }
-                self.anim.in_flight_decode = self.anim.in_flight_decode.saturating_sub(1);
-                self.anim.in_flight_alloc = self.anim.in_flight_alloc.saturating_add(1);
-                return Self::upload_anim_frames(path, generation, vec![frame], false);
-            }
             AnimDone::Frames {
                 path,
                 generation,
