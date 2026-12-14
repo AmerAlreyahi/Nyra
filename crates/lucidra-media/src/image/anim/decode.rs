@@ -13,7 +13,7 @@ use image::codecs::webp::WebPDecoder;
 use image::{AnimationDecoder, ImageDecoder, Limits};
 
 use super::timing::{LoopCount, from_image_delay};
-use crate::image::decode::{self, Error, MAX_ALLOC, MAX_SIDE, Rgba, Source};
+use crate::image::decode::{self, Error, MAX_ALLOC, MAX_SIDE, Rgba, SharedSource, Source};
 use crate::image::format::Format;
 use crate::image::pool::Ticket;
 
@@ -385,13 +385,38 @@ impl AnimDecoder {
     /// Opens an animated image from disk using the existing size-budgeted reader.
     pub fn open(path: &Path) -> Result<Option<AnimDecoder>, Error> {
         let src = decode::read(path)?;
-        Self::from_source(&src)
+        Self::from_shared(src.into_shared())
     }
 
     /// Opens an animated image from an already-read [`Source`].
     /// Returns `Ok(None)` for still images.
     pub fn from_source(src: &Source) -> Result<Option<AnimDecoder>, Error> {
         Self::from_bytes(src.bytes.clone(), src.format)
+    }
+
+    /// Opens an animated image from a [`SharedSource`] without re-reading disk, keeping its
+    /// decode-budget reservation alive while the decoder runs (review item 15).
+    pub fn from_shared(shared: SharedSource) -> Result<Option<AnimDecoder>, Error> {
+        let Some(info) = probe_info(&shared.bytes, shared.format)? else {
+            return Ok(None);
+        };
+        let (tx, rx) = mpsc::sync_channel::<DecoderCmd>(1);
+        let (init_tx, init_rx) = mpsc::sync_channel::<Result<(), Error>>(1);
+        std::thread::Builder::new()
+            .name("lucidra-anim-dec".into())
+            .spawn(move || {
+                // Keep `_keep` alive for the full lifetime of the decoder thread so the
+                // decode-budget reservation is held while the bytes are in use.
+                let _keep = shared.clone();
+                run_decoder_thread(shared.bytes, shared.format, rx, init_tx);
+            })
+            .map_err(|e| Error::Io(e.to_string()))?;
+        init_rx.recv().unwrap_or_else(|_| Err(Error::Crashed))?;
+        Ok(Some(AnimDecoder {
+            info,
+            next_index: 0,
+            tx,
+        }))
     }
 
     /// Opens an animated image from shared bytes and a detected [`Format`].

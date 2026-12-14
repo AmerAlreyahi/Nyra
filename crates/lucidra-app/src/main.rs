@@ -228,7 +228,7 @@ fn self_test_image(file: &std::path::Path) -> ExitCode {
                 ms()
             )
         }
-        Ok(Step::Full(_)) | Ok(Step::Animated(_)) => {}
+        Ok(Step::Full(_)) | Ok(Step::Animated(_, _)) => {}
         Err(e) => failed = Some(e),
     });
     if let Some(e) = failed {

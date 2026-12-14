@@ -126,6 +126,25 @@ impl Source {
     pub fn exif(&self) -> Option<&exif::Exif> {
         self.exif.as_ref()
     }
+
+    /// Transfers this source's bytes, format, and decode-budget reservation into a [`SharedSource`]
+    /// so an [`super::anim::AnimDecoder`] can stream frames without re-reading disk (review item 15).
+    pub fn into_shared(self) -> SharedSource {
+        SharedSource {
+            bytes: self.bytes,
+            format: self.format,
+            _memory: self.memory.into_inner().map(Arc::new),
+        }
+    }
+}
+
+/// Shared file bytes plus their decode-budget [`Reservation`], kept alive while an animation
+/// decoder streams frames (review item 15).
+#[derive(Debug, Clone)]
+pub struct SharedSource {
+    pub bytes: Arc<Vec<u8>>,
+    pub format: Format,
+    _memory: Option<Arc<Reservation>>,
 }
 
 fn io_error(e: std::io::Error) -> Error {

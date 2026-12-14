@@ -176,7 +176,7 @@ fn ac_an_5_slideshow_stops_animation_and_shows_first_frame_only() {
 
     // Receiving Done::Animated during slideshow does not start animation
     let path = vw.files[0].clone();
-    vw.anim_start(path, anim_info(4));
+    vw.anim_start(path, anim_info(4), None);
     assert!(!vw.anim.active);
     assert!(!vw.animating());
 }
@@ -286,7 +286,7 @@ fn review_an_2_in_flight_allocation_reserves_ring_slots_and_never_drops_frames()
         loop_count: LoopCount::Finite(1),
         format: Format::Gif,
     };
-    vw.anim_start(gif_path.clone(), info);
+    vw.anim_start(gif_path.clone(), info, None);
 
     // Simulate the real async pipeline: pool sends 8 frames + BatchDone BEFORE any
     // `Msg::Allocated` comes back from iced's GPU uploader.
@@ -414,4 +414,53 @@ fn review_an_8_space_on_finished_animation_steps_to_next_photo() {
         "Space on a finished animation must step to the next photo"
     );
     assert!(!vw.anim.active);
+}
+
+#[test]
+fn review_an_15_rename_keeps_animation_and_flip_bumps_generation_without_skipping() {
+    use crate::viewer::files::{Act, Done as FileDone};
+
+    let t0 = Instant::now();
+    let mut vw = make_viewer(t0);
+    let mut s = settings::Viewer::default();
+    let mut fx = Effects::default();
+
+    let from = vw.files[0].clone();
+    let to = PathBuf::from("/tmp/renamed.gif");
+    vw.show_animated_frame(
+        anim_info(6),
+        2,
+        px(20),
+        Duration::from_millis(50),
+        false,
+        None,
+    );
+    let gen_before_flip = vw.anim.generation;
+
+    // Flip mid-play must cancel/bump generation so unflipped in-flight frames are dropped and
+    // upcoming frames resume right after the current frame without skipping.
+    let _ = vw.step(ViewerMsg::Flip, &mut s, false, &mut fx);
+    assert_ne!(
+        vw.anim.generation, gen_before_flip,
+        "flip mid-play must bump anim.generation"
+    );
+
+    // Renaming the active animated photo must move `anim.path` and keep playback + flip alive.
+    let _ = vw.step(
+        ViewerMsg::Files(Act::Done(FileDone::Renamed {
+            from,
+            result: Ok(to.clone()),
+            undo: false,
+        })),
+        &mut s,
+        false,
+        &mut fx,
+    );
+    assert!(vw.anim.active, "rename must keep animation active");
+    assert_eq!(
+        vw.anim.path.as_ref(),
+        Some(&to),
+        "rename must move anim.path to the new path"
+    );
+    assert!(vw.turn().flip, "rename must preserve flip state");
 }

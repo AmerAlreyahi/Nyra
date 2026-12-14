@@ -210,7 +210,7 @@ impl Viewer {
                             Ok(Step::Preview(_)) => "preview decoded",
                             Ok(Step::Screen(_)) => "screen level decoded",
                             Ok(Step::Full(_)) => "full level decoded",
-                            Ok(Step::Animated(_)) => "animated probed",
+                            Ok(Step::Animated(_, _)) => "animated probed",
                             Err(_) => "decode failed",
                         };
                         crate::trace::mark(format_args!("{n} ({})", path.display()));
@@ -229,7 +229,9 @@ impl Viewer {
                             sent_level = true;
                             level(&path, generation, Stage::Full, px, flip, true)
                         }
-                        Ok(Step::Animated(info)) => Done::Animated(path.clone(), generation, info),
+                        Ok(Step::Animated(info, source)) => {
+                            Done::Animated(path.clone(), generation, info, source)
+                        }
                         Err(e) => {
                             failed = true;
                             Done::Failed(path.clone(), generation, e, Stage::Screen)
@@ -335,12 +337,13 @@ impl Viewer {
                     slot.meta = Some(meta);
                 }
             }
-            Done::Animated(path, generation, info) => {
+            Done::Animated(path, generation, info, source) => {
                 if let Some(slot) = self.live_slot(&path, generation) {
                     slot.anim_info = Some(info);
+                    slot.anim_source = Some(source.clone());
                 }
                 if self.current() == Some(&path) && !self.slideshow.active && !self.anim.active {
-                    self.anim_start(path, info);
+                    self.anim_start(path, info, Some(source));
                 }
             }
             Done::Anim(anim_done) => return self.anim_done(anim_done),

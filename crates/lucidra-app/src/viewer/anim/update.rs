@@ -11,6 +11,7 @@ use iced::Task;
 use iced::widget::image::Handle;
 use iced_runtime::image::allocate;
 use lucidra_media::image::anim::{AnimDecoder, AnimInfo, FrameStep, screen_frame_size};
+use lucidra_media::image::decode::SharedSource;
 use lucidra_media::image::{self as media, Rgba};
 
 use super::state::{AnimNote, FrameEntry};
@@ -107,8 +108,13 @@ impl Viewer {
     }
 
     /// Starts animated playback of `path` from frame 0 if it is the current photo and no slideshow
-    /// is active (AC-AN-1, AC-AN-5).
-    pub(crate) fn anim_start(&mut self, path: PathBuf, info: AnimInfo) {
+    /// is active (AC-AN-1, AC-AN-5). Reuses `source` bytes + budget reservation when available.
+    pub(crate) fn anim_start(
+        &mut self,
+        path: PathBuf,
+        info: AnimInfo,
+        source: Option<SharedSource>,
+    ) {
         if !self.shown || self.slideshow.active || self.current() != Some(&path) {
             return;
         }
@@ -127,6 +133,7 @@ impl Viewer {
         let now = self.now();
         self.anim.start(path, generation, info, now);
         self.anim.frame_size = frame_size;
+        self.anim.source = source;
         self.anim_decode_ahead();
     }
 
@@ -141,9 +148,12 @@ impl Viewer {
         let Some(path) = self.current().cloned() else {
             return;
         };
-        let info = self.images.peek(&path).and_then(|s| s.anim_info);
-        if let Some(info) = info {
-            self.anim_start(path, info);
+        let found = self
+            .images
+            .peek(&path)
+            .and_then(|s| s.anim_info.map(|info| (info, s.anim_source.clone())));
+        if let Some((info, source)) = found {
+            self.anim_start(path, info, source);
         }
     }
 
@@ -302,23 +312,54 @@ impl Viewer {
         Task::none()
     }
 
-    /// Re-mirrors the current animation frame and drops stale unflipped ring frames when the user
-    /// flips an animated photo (AC-AN-2).
+    /// Re-mirrors the current animation frame, cancels stale in-flight batches, bumps generation,
+    /// and rewinds the decoder to `current.index + 1` so flipping mid-play skips no frames
+    /// (AC-AN-2, review item 15).
     pub(crate) fn anim_on_flip(&mut self, path: &Path) {
         if !self.anim.active || self.anim.path.as_deref() != Some(path) {
             return;
         }
         let want_flip = self.turns.get(path).is_some_and(|t| t.flip);
+        if let Some(t) = self.anim.ticket.take() {
+            t.cancel();
+        }
+        self.next_generation += 1;
+        self.anim.generation = self.next_generation;
+        self.anim.history.clear();
         self.anim.ring.clear();
-        if let Some(cur) = self.anim.current.clone()
+        self.anim.in_flight_decode = 0;
+        self.anim.in_flight_alloc = 0;
+        self.anim.decoding = false;
+
+        let generation = self.anim.generation;
+        let cur = self.anim.current.clone();
+        let cur_idx = cur.as_ref().map(|f| f.index);
+        if let Some(cur) = cur
             && cur.flipped != want_flip
         {
-            let generation = self.anim.generation;
-            let path = path.to_path_buf();
+            let path_buf = path.to_path_buf();
+            let decoder_cell = self.anim.decoder.clone();
             let (pool, to) = self.pool();
             pool.submit(
                 0,
-                move |_| {
+                move |ticket| {
+                    // Rewind the streaming decoder to `cur.index + 1` so the next decode-ahead
+                    // batch continues right after the flipped frame with zero skipped frames.
+                    if let Some(idx) = cur_idx {
+                        let mut guard = decoder_cell.0.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(dec) = guard.as_mut()
+                            && dec.rewind().is_ok()
+                        {
+                            for _ in 0..=idx {
+                                if ticket.cancelled() {
+                                    break;
+                                }
+                                if !matches!(dec.next_frame(ticket), FrameStep::Frame(_)) {
+                                    break;
+                                }
+                            }
+                        }
+                    }
                     if let Handle::Rgba {
                         width,
                         height,
@@ -338,7 +379,7 @@ impl Viewer {
                             alloc: None,
                         };
                         let _ = to.unbounded_send(Done::Anim(AnimDone::SeekFrame {
-                            path,
+                            path: path_buf,
                             generation,
                             frame: mirrored,
                         }));
@@ -383,6 +424,7 @@ impl Viewer {
         let flip = self.turns.get(&path).is_some_and(|t| t.flip);
         let room = self.room();
         let decoder_cell = self.anim.decoder.clone();
+        let shared_source = self.anim.source.clone();
         let priority = if self.anim.current.is_none() { 0 } else { 1 };
         self.anim.decoding = true;
         self.anim.in_flight_decode = self.anim.in_flight_decode.saturating_add(want);
@@ -395,7 +437,11 @@ impl Viewer {
             move |ticket| {
                 let mut guard = decoder_cell.0.lock().unwrap_or_else(|e| e.into_inner());
                 if guard.is_none() {
-                    match AnimDecoder::open(&path) {
+                    let opened = match shared_source {
+                        Some(src) => AnimDecoder::from_shared(src),
+                        None => AnimDecoder::open(&path),
+                    };
+                    match opened {
                         Ok(Some(dec)) => *guard = Some(dec),
                         Ok(None) => {
                             let _ = to.unbounded_send(Done::Anim(AnimDone::Truncated {
@@ -496,6 +542,7 @@ impl Viewer {
         let flip = self.turns.get(&path).is_some_and(|t| t.flip);
         let room = self.room();
         let decoder_cell = self.anim.decoder.clone();
+        let shared_source = self.anim.source.clone();
         let (pool, to) = self.pool();
         let failed_to = to.clone();
         let failed_path = path.clone();
@@ -504,7 +551,11 @@ impl Viewer {
             move |ticket| {
                 let mut guard = decoder_cell.0.lock().unwrap_or_else(|e| e.into_inner());
                 if guard.is_none() {
-                    match AnimDecoder::open(&path) {
+                    let opened = match shared_source {
+                        Some(src) => AnimDecoder::from_shared(src),
+                        None => AnimDecoder::open(&path),
+                    };
+                    match opened {
                         Ok(Some(dec)) => *guard = Some(dec),
                         _ => {
                             let _ = to.unbounded_send(Done::Anim(AnimDone::BatchDone {

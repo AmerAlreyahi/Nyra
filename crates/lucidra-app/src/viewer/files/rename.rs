@@ -124,6 +124,10 @@ impl Viewer {
         if let Some(turn) = self.turns.remove(&from) {
             self.turns.insert(to.clone(), turn);
         }
+        // Review item 15: keep active animation and its flip intact across a rename.
+        if self.anim.path.as_ref() == Some(&from) {
+            self.anim.path = Some(to.clone());
+        }
         if !undo {
             self.edits.renaming = None;
             self.edits
