@@ -392,3 +392,76 @@ fn review2_an_1_into_shared_shrinks_reservation_so_many_slots_do_not_exhaust_bud
     drop(held);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn review2_an_8_p3_apng_frames_match_still_srgb_colours() {
+    let p3 = crate::colour::tests::p3();
+    let rgb = [200u8, 60, 40];
+    // Build a 2-frame APNG where both frames are solid `rgb`, then inject the Display P3 iCCP
+    // chunk (copied from a P3 still PNG) right after IHDR.
+    let raw_apng = testing::animated_apng(8, 6, &[(rgb, 40), (rgb, 40)], 0);
+    let mut still_px = Vec::with_capacity(8 * 6 * 4);
+    for _ in 0..(8 * 6) {
+        still_px.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+    }
+    let p3_still = testing::encode_with_icc(&still_px, 8, 6, image::ImageFormat::Png, &p3);
+
+    // Extract the iCCP chunk (including length, type, data, CRC) from `p3_still`.
+    let iccp_chunk = {
+        let mut pos = 8usize;
+        let mut found = None;
+        while pos + 12 <= p3_still.len() {
+            let len = u32::from_be_bytes([
+                p3_still[pos],
+                p3_still[pos + 1],
+                p3_still[pos + 2],
+                p3_still[pos + 3],
+            ]) as usize;
+            if &p3_still[pos + 4..pos + 8] == b"iCCP" {
+                found = Some(p3_still[pos..pos + 12 + len].to_vec());
+                break;
+            }
+            pos += 12 + len;
+        }
+        found.expect("iCCP chunk in P3 PNG")
+    };
+    // Insert iCCP right after IHDR in `raw_apng` (IHDR is 8 sig + 4 len + 4 type + 13 data + 4 crc = 33).
+    let mut p3_apng = Vec::with_capacity(raw_apng.len() + iccp_chunk.len());
+    p3_apng.extend_from_slice(&raw_apng[..33]);
+    p3_apng.extend_from_slice(&iccp_chunk);
+    p3_apng.extend_from_slice(&raw_apng[33..]);
+
+    // Decode still (frame 0 via still pipeline) and animated frames 0 & 1 via AnimDecoder.
+    let still_src = Source::new(p3_apng.clone(), Format::Png);
+    let hdr = crate::image::decode::header(&still_src).unwrap();
+    let still_rgba = crate::image::decode::screen(&still_src, &hdr, (64, 64)).unwrap();
+
+    let mut dec = AnimDecoder::from_bytes(Arc::new(p3_apng), Format::Png)
+        .unwrap()
+        .expect("p3 apng");
+    let ticket = Ticket::new();
+    let f0 = match dec.next_frame(&ticket) {
+        FrameStep::Frame(f) => f,
+        other => panic!("expected frame 0, got {other:?}"),
+    };
+    let f1 = match dec.next_frame(&ticket) {
+        FrameStep::Frame(f) => f,
+        other => panic!("expected frame 1, got {other:?}"),
+    };
+
+    assert_ne!(
+        &still_rgba.pixels[0..3],
+        &rgb,
+        "Display P3 conversion must shift raw RGB values"
+    );
+    assert_eq!(
+        &f0.rgba.pixels[0..4],
+        &still_rgba.pixels[0..4],
+        "animated frame 0 must match still sRGB colours"
+    );
+    assert_eq!(
+        &f1.rgba.pixels[0..4],
+        &still_rgba.pixels[0..4],
+        "animated frame 1 must match still sRGB colours"
+    );
+}
