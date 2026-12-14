@@ -134,11 +134,12 @@ impl Controller {
         self.custom_backend = true;
     }
 
-    /// Injects a fake backend factory for tests that exercise restart after `is_alive() == false`.
+    /// Injects a fake backend factory for tests that exercise lifecycle (restart, drop,
+    /// subscription) without touching the host's real OS media bus.
     #[cfg(test)]
     pub fn set_backend_factory(&mut self, factory: impl FnMut() -> Box<dyn Backend> + 'static) {
         self.backend_factory = Some(Box::new(factory));
-        self.custom_backend = true;
+        self.custom_backend = false;
     }
 
     /// Whether an OS media session is currently registered.
@@ -247,6 +248,9 @@ impl Controller {
         if self.backend.is_none() {
             #[cfg(test)]
             if let Some(factory) = &mut self.backend_factory {
+                let (_to, from) = mpsc::unbounded();
+                self.generation += 1;
+                install_receiver(self.generation, from);
                 self.backend = Some(factory());
             }
             if self.backend.is_none() && !self.is_custom_backend() {

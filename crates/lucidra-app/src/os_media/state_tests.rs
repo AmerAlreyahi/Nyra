@@ -487,10 +487,15 @@ fn review_mk_9_app_starts_without_hwnd_then_registers_on_os_media_hwnd() {
 
 #[test]
 fn review_mk_13_unregister_drops_live_backend_and_ends_subscription() {
-    // Use a real OsMedia worker (not custom_backend) to verify subscription is Some while
-    // registered and None once unregister() drops the backend.
+    // Use a fake backend factory (never touches the host's real D-Bus) to verify subscription is
+    // Some while registered and None once unregister() drops the backend (review2_mk_10).
+    let fake = FakeBackend::default();
     let mut ctl = Controller::default();
     ctl.set_require_hwnd(false);
+    {
+        let fake = fake.clone();
+        ctl.set_backend_factory(move || Box::new(fake.clone()));
+    }
     let pl = song_player(true, 5.0);
     let v = Video::default();
     let t0 = Instant::now();
@@ -509,6 +514,7 @@ fn review_mk_13_unregister_drops_live_backend_and_ends_subscription() {
         ctl.subscription().is_none(),
         "unregister must drop live backend so subscription ends"
     );
+    assert!(fake.take().contains(&Call::Unregister));
 }
 
 #[test]
