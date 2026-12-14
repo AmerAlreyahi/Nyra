@@ -325,15 +325,13 @@ fn review_an_2_in_flight_allocation_reserves_ring_slots_and_never_drops_frames()
         "must not start a second decode batch while ring slots are reserved by in-flight allocs"
     );
 
-    // Now deliver the 8 pending allocations and verify every frame 0..8 is present with none dropped.
-    for f in pending_allocs {
-        let _ = vw.anim_msg(Msg::Allocated {
-            path: gif_path.clone(),
-            generation,
-            frame: f,
-            seek: false,
-        });
-    }
+    // Now deliver the 8 pending allocations in one batch and verify every frame 0..8 is present with none dropped.
+    let _ = vw.anim_msg(Msg::Allocated {
+        path: gif_path.clone(),
+        generation,
+        frames: pending_allocs,
+        seek: false,
+    });
     assert_eq!(vw.anim.current.as_ref().unwrap().index, 0);
     let ring_indices: Vec<usize> = vw.anim.ring.iter().map(|f| f.index).collect();
     assert_eq!(ring_indices, vec![1, 2, 3, 4, 5, 6, 7]);
@@ -379,7 +377,7 @@ fn review_an_7_seek_bumps_generation_and_drops_stale_in_flight_frames() {
     let _ = vw.anim_msg(Msg::Allocated {
         path,
         generation: old_gen,
-        frame: stale,
+        frames: vec![stale],
         seek: false,
     });
     assert!(
@@ -529,7 +527,7 @@ fn review2_an_2_rename_with_batch_in_flight_does_not_stall() {
     let _ = vw.anim_msg(Msg::Allocated {
         path: to.clone(),
         generation: new_gen,
-        frame: f1,
+        frames: vec![f1],
         seek: false,
     });
     let _ = vw.anim_done(AnimDone::BatchDone {

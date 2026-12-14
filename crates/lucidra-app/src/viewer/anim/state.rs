@@ -211,7 +211,7 @@ impl AnimState {
 
     /// Maximum recent frames kept behind `current` for instant `,` back-step (at most 3 and never
     /// starving forward decode-ahead).
-    fn max_history(&self) -> usize {
+    pub(crate) fn max_history(&self) -> usize {
         let cap = self.max_frames();
         if cap <= 2 { 0 } else { (cap / 3).min(3) }
     }

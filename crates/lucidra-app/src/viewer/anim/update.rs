@@ -25,11 +25,11 @@ pub enum Msg {
     StepFrame(isize),
     /// One-shot frame deadline fired from `motion::once(key, wait)` (review item 5).
     Timer(u64, Instant),
-    /// A decoded animation frame finished GPU upload.
+    /// A batch of decoded animation frames finished GPU upload (`Task::collect`, round-3 item 2).
     Allocated {
         path: PathBuf,
         generation: u64,
-        frame: FrameEntry,
+        frames: Vec<FrameEntry>,
         seek: bool,
     },
 }
@@ -243,7 +243,7 @@ impl Viewer {
             Msg::Allocated {
                 path,
                 generation,
-                frame,
+                frames,
                 seek,
             } => {
                 if !self.anim.active
@@ -253,18 +253,20 @@ impl Viewer {
                     return Task::none();
                 }
                 if !seek {
-                    self.anim.in_flight_alloc = self.anim.in_flight_alloc.saturating_sub(1);
+                    self.anim.in_flight_alloc =
+                        self.anim.in_flight_alloc.saturating_sub(frames.len());
                 }
                 let want_flip = self.turns.get(&path).is_some_and(|t| t.flip);
-                if frame.flipped != want_flip {
-                    self.anim_decode_ahead();
-                    return Task::none();
-                }
                 let now = self.now();
-                if seek {
-                    self.anim.set_current(frame);
-                } else {
-                    self.anim.push_frame(frame, now);
+                for frame in frames {
+                    if frame.flipped != want_flip {
+                        continue;
+                    }
+                    if seek {
+                        self.anim.set_current(frame);
+                    } else {
+                        self.anim.push_frame(frame, now);
+                    }
                 }
                 self.anim_decode_ahead();
             }
@@ -288,7 +290,7 @@ impl Viewer {
                 }
                 self.anim.in_flight_decode = self.anim.in_flight_decode.saturating_sub(1);
                 self.anim.in_flight_alloc = self.anim.in_flight_alloc.saturating_add(1);
-                return Self::upload_anim_frame(path, generation, frame, false);
+                return Self::upload_anim_frames(path, generation, vec![frame], false);
             }
             AnimDone::Frames {
                 path,
@@ -301,11 +303,7 @@ impl Viewer {
                 self.anim.in_flight_decode = 0;
                 self.anim.decoding = false;
                 self.anim.in_flight_alloc = self.anim.in_flight_alloc.saturating_add(frames.len());
-                let tasks: Vec<Task<ViewerMsg>> = frames
-                    .into_iter()
-                    .map(|f| Self::upload_anim_frame(path.clone(), generation, f, false))
-                    .collect();
-                return Task::batch(tasks);
+                return Self::upload_anim_frames(path, generation, frames, false);
             }
             AnimDone::SeekFrame {
                 path,
@@ -315,7 +313,7 @@ impl Viewer {
                 if !is_live(self, &path, generation) {
                     return Task::none();
                 }
-                return Self::upload_anim_frame(path, generation, frame, true);
+                return Self::upload_anim_frames(path, generation, vec![frame], true);
             }
             AnimDone::PassDone {
                 path,
@@ -550,35 +548,51 @@ impl Viewer {
         self.restart_after_current(self.room(), None, Some(want_flip));
     }
 
-    fn upload_anim_frame(
+    fn upload_anim_frames(
         path: PathBuf,
         generation: u64,
-        frame: FrameEntry,
+        frames: Vec<FrameEntry>,
         seek: bool,
     ) -> Task<ViewerMsg> {
-        allocate(frame.handle.clone()).map(move |res| {
-            let mut frame = frame.clone();
-            if let Ok(a) = res {
-                frame.alloc = Some(a);
-            }
+        let tasks: Vec<Task<(usize, FrameEntry)>> = frames
+            .into_iter()
+            .enumerate()
+            .map(|(pos, frame)| {
+                allocate(frame.handle.clone()).map(move |res| {
+                    let mut frame = frame.clone();
+                    if let Ok(a) = res {
+                        frame.alloc = Some(a);
+                    }
+                    (pos, frame)
+                })
+            })
+            .collect();
+        Task::batch(tasks).collect().map(move |mut uploaded| {
+            uploaded.sort_by_key(|(pos, _)| *pos);
+            let frames = uploaded.into_iter().map(|(_, f)| f).collect();
             ViewerMsg::Anim(Msg::Allocated {
                 path: path.clone(),
                 generation,
-                frame,
+                frames,
                 seek,
             })
         })
     }
 
     /// Submits a bounded decode-ahead batch to the existing decode pool when the ring is empty
-    /// or at/below half full (round-2 review item 5: batch refills cut wake-ups per frame).
+    /// or at/below half full (round-2 item 5 / round-3 item 2: batch decode + batch allocate).
     pub(crate) fn anim_decode_ahead(&mut self) {
         let want = self.anim.ring_room();
         if want == 0 || self.anim.decoding || !self.anim.active {
             return;
         }
-        // Only refill when we still need the first frame or the ring has drained to <= half full.
-        let half = self.anim.max_frames().saturating_sub(1) / 2;
+        // Only refill when we still need the first frame or the forward ring has drained to <= half
+        // of its usable forward capacity (excluding `current` and `history`).
+        let forward_cap = self
+            .anim
+            .max_frames()
+            .saturating_sub(1 + self.anim.max_history());
+        let half = forward_cap / 2;
         if self.anim.current.is_some() && self.anim.ring.len() > half {
             return;
         }
