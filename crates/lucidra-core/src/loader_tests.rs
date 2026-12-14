@@ -29,7 +29,7 @@ fn a_library_the_resolver_refuses_is_listed_too() {
     let name = if cfg!(windows) {
         "kernel32.dll"
     } else if cfg!(target_os = "macos") {
-        "/usr/lib/libSystem.B.dylib"
+        "libSystem.B.dylib"
     } else {
         "libc.so.6"
     };
