@@ -57,9 +57,9 @@ pub fn library() -> Result<&'static ffi::Lib, Error> {
         return Ok(lib);
     }
     // `LUCIDRA_LIBMPV`: one library to use instead of the search (a custom mpv build; tests)
-    let candidates = match std::env::var_os(LIBMPV_ENV) {
-        Some(path) if !path.is_empty() => vec![PathBuf::from(path)],
-        _ => {
+    let candidates = match lucidra_core::loader::env_candidate(LIBMPV_ENV) {
+        Some(path) => vec![path],
+        None => {
             let exe = std::env::current_exe().ok();
             ffi::candidates(exe.as_deref().and_then(Path::parent))
         }
