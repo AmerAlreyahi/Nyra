@@ -34,6 +34,13 @@ impl Undo {
         self.at = Some(now);
     }
 
+    /// Drops the wallpaper entries (a newer wallpaper replaces them: its clean-up may delete the
+    /// copies an older one would put back).
+    pub fn forget_wallpapers(&mut self) {
+        self.entries
+            .retain(|e| !matches!(e, Entry::Wallpaper { .. }));
+    }
+
     /// Undo has something to take back (the toast shows).
     pub fn live(&self) -> bool {
         !self.entries.is_empty()

@@ -308,3 +308,23 @@ fn ac_wp_1_the_notes_have_words_in_english_and_arabic() {
         assert!(!s.m_wallpaper.is_empty() && !s.m_wp_this.is_empty() && !s.m_wp_all.is_empty());
     }
 }
+
+/// Review 2: a new wallpaper replaces the older wallpaper entry in the Undo stack, so Undo never
+/// restores a picture whose copy the clean-up of the newer set has deleted.
+#[test]
+fn review_wp_2_a_second_set_replaces_the_first_undo_entry() {
+    let mut v = viewer();
+    let first = vec![(Target::Screen("a".into()), PathBuf::from("/w/one.jpg"))];
+    let second = vec![(Target::Screen("a".into()), PathBuf::from("/w/two.jpg"))];
+    send(&mut v, Act::Done(Done::Wallpaper(Ok(Some(first)))));
+    send(&mut v, Act::Done(Done::Wallpaper(Ok(Some(second.clone())))));
+    let taken = v.edits.undo.take();
+    assert_eq!(
+        taken,
+        [crate::viewer::files::Entry::Wallpaper {
+            previous: Some(second)
+        }]
+    );
+    // ... and nothing older is left behind it to be offered next
+    assert!(!v.edits.undo.live());
+}
