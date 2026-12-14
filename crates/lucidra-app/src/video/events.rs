@@ -27,20 +27,22 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                 K::Character(c)
                     if !modifiers.command() && !modifiers.control() && !modifiers.alt() =>
                 {
-                    match c.to_lowercase().as_str() {
-                        "k" => Key::PlayPause,
-                        "j" => Key::Jump { forward: false },
-                        "l" => Key::Jump { forward: true },
-                        "," => Key::Frame { forward: false },
-                        "." => Key::Frame { forward: true },
-                        "[" => Key::Slower,
-                        "]" => Key::Faster,
-                        "\\" => Key::NormalSpeed,
-                        "m" => Key::Mute,
-                        "c" => Key::SubtitleMenu,
-                        "v" => Key::NextSubtitle,
-                        "a" => Key::AudioMenu,
-                        "f" => Key::Fullscreen,
+                    match (c.to_lowercase().as_str(), modifiers.shift()) {
+                        ("k", _) => Key::PlayPause,
+                        ("j", _) => Key::Jump { forward: false },
+                        ("l", false) => Key::Jump { forward: true },
+                        ("l", true) => Key::LoopFile,
+                        ("b", false) => Key::AbLoop,
+                        (",", _) => Key::Frame { forward: false },
+                        (".", _) => Key::Frame { forward: true },
+                        ("[", _) => Key::Slower,
+                        ("]", _) => Key::Faster,
+                        ("\\", _) => Key::NormalSpeed,
+                        ("m", _) => Key::Mute,
+                        ("c", _) => Key::SubtitleMenu,
+                        ("v", _) => Key::NextSubtitle,
+                        ("a", _) => Key::AudioMenu,
+                        ("f", _) => Key::Fullscreen,
                         _ => return None,
                     }
                 }
