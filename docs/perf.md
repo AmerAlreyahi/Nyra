@@ -1135,3 +1135,19 @@ Not within the 150 ms first-frame budget on Linux: libde265 decodes HEVC at abou
 thread. The decode runs off the UI thread with a ticket, so the UI never blocks and a step away
 cancels it, but the photo shows after ~0.7 s. The fix is the HEIF `thmb` thumbnail as the first
 frame (listed as a `ponytail:` debt in ADR 0020), not done in this PR.
+
+### HEIC first frame: the `thmb` thumbnail (review round, ADR 0020 §9)
+
+Before = the screen-level decode was the first frame; after = the file's own thumbnail (320 px)
+decodes first. Same 12 MP, 7.1 MB noisy synthetic file (`scripts/make-heic-thumbnail-fixture.py
+out.heic 4032 3024 320`), Linux, libheif 1.23 + libde265, release, 3 runs
+(`ac_hc_6_thumbnail_time_against_the_screen_level`):
+
+| | Before (first frame) | After (first frame) | Δ | Ratio |
+|---|---|---|---|---|
+| Linux, Viewer first frame | 575–587 ms | 3.8–4.4 ms | −572 to −583 ms (−99 %) | ≈ 0.007× |
+| Linux, library tile (a thumbnail of ≥ 320 px covers it) | 651 ms full decode | 3.8–4.4 ms | −99 % | ≈ 0.007× |
+
+macOS (CI run 49358543389): the `sips`-made file has no `thmb` item (`thumbnail None 0.1 ms`), so
+the ImageIO thumbnail path is covered only by the committed fixture test and not timed; screen
+level 1798 ms, full 1566 ms on the runner. Windows: no HEVC on the runner, not measurable.
