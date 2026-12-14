@@ -60,13 +60,27 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
 
 /// The pool's results for the subscription keyed `channel` (an empty stream once taken).
 pub(super) fn results(channel: &u64) -> impl Stream<Item = Done> + use<> {
+    let rx = take_done_rx_for(*channel);
+    iced::futures::stream::iter(rx).flatten()
+}
+
+pub(super) fn take_done_rx_for(channel: u64) -> Option<mpsc::UnboundedReceiver<Done>> {
     let mut slot = DONE.lock().unwrap_or_else(|e| e.into_inner());
-    let rx = match slot.take() {
-        Some((c, rx)) if c == *channel => Some(rx),
+    match slot.take() {
+        Some((c, rx)) if c == channel => Some(rx),
         other => {
             *slot = other;
             None
         }
-    };
-    iced::futures::stream::iter(rx).flatten()
+    }
+}
+
+impl Viewer {
+    /// Test helper: takes the real decode pool's result receiver so integration tests can drive
+    /// the real `Pool -> channel -> Done -> Allocated` pipeline (review item 10).
+    #[doc(hidden)]
+    pub fn take_done_rx(&mut self) -> Option<mpsc::UnboundedReceiver<Done>> {
+        let _ = self.pool();
+        take_done_rx_for(self.channel)
+    }
 }
