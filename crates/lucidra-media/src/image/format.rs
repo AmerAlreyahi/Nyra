@@ -4,6 +4,8 @@
 //! still opens).
 use std::path::Path;
 
+use super::heic;
+
 /// An image format the Viewer knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Format {
@@ -20,10 +22,12 @@ pub enum Format {
     Jxl,
     Svg,
     Raw,
+    /// HEIC / HEIF (iPhone photos): the OS's decoder (ADR 0020).
+    Heic,
 }
 
 impl Format {
-    pub const ALL: [Format; 13] = [
+    pub const ALL: [Format; 14] = [
         Format::Jpeg,
         Format::Png,
         Format::Gif,
@@ -37,6 +41,7 @@ impl Format {
         Format::Jxl,
         Format::Svg,
         Format::Raw,
+        Format::Heic,
     ];
 
     /// The file extensions of the format (lower case, without the dot).
@@ -57,6 +62,7 @@ impl Format {
             Format::Raw => &[
                 "cr2", "cr3", "nef", "arw", "dng", "raf", "orf", "rw2", "pef", "srw",
             ],
+            Format::Heic => &["heic", "heif", "hif"],
         }
     }
 
@@ -94,6 +100,7 @@ impl Format {
                 "image/x-samsung-srw",
                 "image/x-dcraw",
             ],
+            Format::Heic => &["image/heic", "image/heif"],
         }
     }
 
@@ -158,6 +165,8 @@ impl Format {
             Some(Format::Avif)
         } else if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" && &bytes[8..12] == b"crx " {
             Some(Format::Raw)
+        } else if heic::is_heif(bytes) {
+            Some(Format::Heic)
         } else if starts(&[0xFF, 0x0A]) || starts(b"\0\0\0\x0cJXL \r\n\x87\n") {
             Some(Format::Jxl)
         } else if is_svg(bytes) {

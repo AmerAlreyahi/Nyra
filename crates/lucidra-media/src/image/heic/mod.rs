@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! HEIC / HEIF through the operating system's decoder (spec HC, ADR 0020): WIC on Windows,
+//! ImageIO on macOS, the system libheif loaded at run time on Linux. Lucidra never ships an HEVC
+//! decoder. Everything here blocks and runs on the decode pool, never on the UI thread; each
+//! platform returns upright RGBA8.
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+pub mod sniff;
+#[cfg(windows)]
+mod windows;
+
+use super::decode::Rgba;
+pub use sniff::{Info, info, is_heif};
+
+#[cfg(target_os = "linux")]
+use linux as os;
+#[cfg(target_os = "macos")]
+use macos as os;
+#[cfg(windows)]
+use windows as os;
+
+/// What the OS lacks to decode a HEIC (AC-HC-5): the card says what to install.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Missing {
+    /// No HEIF decoder at all (Windows: the "HEIF Image Extensions"; Linux: libheif).
+    Codec,
+    /// The container opens but HEVC does not (Windows: the "HEVC Video Extensions").
+    Hevc,
+}
+
+/// Why a HEIC did not decode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    Missing(Missing),
+    /// The decoder refused the file (its words).
+    Damaged(String),
+}
+
+/// Decodes the primary image of `bytes`, upright, at most about `max_side` px on its long side
+/// where the OS can scale while decoding (macOS); other platforms decode whole and the caller
+/// halves. `info` is the container's own view of the size (checked against the decoder's).
+pub fn decode(bytes: &[u8], info: Option<Info>, max_side: u32) -> Result<Rgba, Failure> {
+    if let Some(m) = forced() {
+        return Err(Failure::Missing(m));
+    }
+    os::decode(bytes, info, max_side)
+}
+
+/// The forced "not available" hook (AC-HC-7): the missing-decoder path on every OS.
+#[cfg(any(test, feature = "testing"))]
+static FORCED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Forces every HEIC decode to fail as `missing` (`None`: the real decoder again).
+#[cfg(any(test, feature = "testing"))]
+pub fn force_missing(missing: Option<Missing>) {
+    let v = match missing {
+        None => 0,
+        Some(Missing::Codec) => 1,
+        Some(Missing::Hevc) => 2,
+    };
+    FORCED.store(v, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[cfg(any(test, feature = "testing"))]
+fn forced() -> Option<Missing> {
+    match FORCED.load(std::sync::atomic::Ordering::SeqCst) {
+        1 => Some(Missing::Codec),
+        2 => Some(Missing::Hevc),
+        _ => None,
+    }
+}
+
+#[cfg(not(any(test, feature = "testing")))]
+fn forced() -> Option<Missing> {
+    None
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;
