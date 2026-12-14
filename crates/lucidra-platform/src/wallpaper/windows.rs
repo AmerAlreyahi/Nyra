@@ -11,7 +11,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::UI::Shell::{DWPOS_FILL, DesktopWallpaper, IDesktopWallpaper};
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 
-use super::{Desktop, Failure, Previous, Resolved, Scope, Spot, Target};
+use super::{Desktop, Failure, Previous, Resolved, Scope, Screen, Spot, Target, pick};
 
 #[derive(Debug)]
 pub struct Windows;
@@ -90,29 +90,20 @@ fn picture_of(wp: &IDesktopWallpaper, id: &str) -> Option<PathBuf> {
 impl Desktop for Windows {
     fn resolve(&self, scope: Scope, at: Spot) -> Result<Resolved, Failure> {
         with(|wp| {
-            let all = monitors(wp)?;
-            let size = |r: &Rect| ((r.2 - r.0).max(1) as u32, (r.3 - r.1).max(1) as u32);
-            match scope {
-                Scope::AllScreens => Ok(Resolved {
-                    target: Target::All,
-                    room: all
-                        .iter()
-                        .map(|(_, r)| size(r))
-                        .fold((0, 0), |m, s| (m.0.max(s.0), m.1.max(s.1))),
-                }),
-                Scope::ThisScreen => {
-                    let (x, y) = (at.x as i32, at.y as i32);
-                    let (id, r) = all
-                        .iter()
-                        .find(|(_, r)| x >= r.0 && x < r.2 && y >= r.1 && y < r.3)
-                        .or(all.first())
-                        .ok_or(Failure::Missing)?;
-                    Ok(Resolved {
-                        target: Target::Screen(id.clone()),
-                        room: size(r),
-                    })
-                }
-            }
+            let screens: Vec<Screen> = monitors(wp)?
+                .into_iter()
+                .map(|(id, r)| Screen {
+                    id,
+                    rect: (
+                        f64::from(r.0),
+                        f64::from(r.1),
+                        f64::from(r.2),
+                        f64::from(r.3),
+                    ),
+                    px: ((r.2 - r.0).max(1) as u32, (r.3 - r.1).max(1) as u32),
+                })
+                .collect();
+            pick(&screens, at, scope)
         })
     }
 

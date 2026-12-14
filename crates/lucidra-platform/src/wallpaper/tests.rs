@@ -241,3 +241,86 @@ fn ac_wp_5_fake_resolves_screens() {
     assert_eq!(d.shows("b"), Some(PathBuf::from("/c/new.jpg")));
     assert_eq!(d.shows("a"), Some(PathBuf::from("/w/a.jpg")));
 }
+
+fn screen(id: &str, rect: (f64, f64, f64, f64), px: (u32, u32)) -> Screen {
+    Screen {
+        id: id.into(),
+        rect,
+        px,
+    }
+}
+
+/// Review 6: one rule picks the screen: the rectangle that holds the point (a monitor left of the
+/// primary has a negative origin), else the first; all screens come to the largest resolution.
+#[test]
+fn review_wp_6_pick_finds_the_screen_under_the_window() {
+    let screens = [
+        screen("main", (0.0, 0.0, 1920.0, 1080.0), (1920, 1080)),
+        screen("left", (-2560.0, -200.0, 0.0, 1240.0), (2560, 1440)),
+    ];
+    let at = |x, y| Spot { x, y, scale: 1.0 };
+    let r = pick(&screens, at(-100.0, 50.0), Scope::ThisScreen).unwrap();
+    assert_eq!(
+        (r.target, r.room),
+        (Target::Screen("left".into()), (2560, 1440))
+    );
+    let r = pick(&screens, at(0.0, 0.0), Scope::ThisScreen).unwrap();
+    assert_eq!(
+        r.target,
+        Target::Screen("main".into()),
+        "the right edge is exclusive"
+    );
+    // a window off every screen: the first one
+    let r = pick(&screens, at(9000.0, 9000.0), Scope::ThisScreen).unwrap();
+    assert_eq!(
+        (r.target, r.room),
+        (Target::Screen("main".into()), (1920, 1080))
+    );
+    let r = pick(&screens, at(0.0, 0.0), Scope::AllScreens).unwrap();
+    assert_eq!((r.target, r.room), (Target::All, (2560, 1440)));
+    // mixed: the widest and the tallest come from different screens
+    let mixed = [
+        screen("a", (0.0, 0.0, 3000.0, 100.0), (3000, 100)),
+        screen("b", (3000.0, 0.0, 3100.0, 2000.0), (100, 2000)),
+    ];
+    assert_eq!(
+        pick(&mixed, at(0.0, 0.0), Scope::AllScreens).unwrap().room,
+        (3000, 2000)
+    );
+    assert_eq!(
+        pick(&[], at(0.0, 0.0), Scope::ThisScreen),
+        Err(Failure::Missing)
+    );
+    assert_eq!(
+        pick(&[], at(0.0, 0.0), Scope::AllScreens),
+        Err(Failure::Missing)
+    );
+}
+
+/// Review 6: Cocoa's y runs up from the primary's bottom: a screen above the primary has a top
+/// above the desktop's zero, one below it a top below.
+#[test]
+fn review_wp_6_cocoa_y_is_flipped_before_picking() {
+    // the primary: 900 tall at origin 0; one above it (origin y 900, 800 tall); one below (origin -700, 700 tall)
+    assert_eq!(cocoa_top(900.0, 0.0, 900.0), 0.0);
+    assert_eq!(cocoa_top(900.0, 900.0, 800.0), -800.0);
+    assert_eq!(cocoa_top(900.0, -700.0, 700.0), 900.0);
+    // a window centred 100 down from the desktop's top is on the primary, not the one above
+    let screens = [
+        screen(
+            "above",
+            (0.0, cocoa_top(900.0, 900.0, 800.0), 1440.0, 0.0),
+            (1440, 800),
+        ),
+        screen("main", (0.0, 0.0, 1440.0, 900.0), (1440, 900)),
+    ];
+    let at = Spot {
+        x: 700.0,
+        y: 100.0,
+        scale: 1.0,
+    };
+    assert_eq!(
+        pick(&screens, at, Scope::ThisScreen).unwrap().target,
+        Target::Screen("main".into())
+    );
+}
