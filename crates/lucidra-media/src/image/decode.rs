@@ -300,7 +300,7 @@ pub fn preview(src: &Source, header: &Header) -> Option<Rgba> {
         return None;
     }
     // the thumbnail is in the photo's colours (the EXIF thumbnail has no profile of its own)
-    super::icc::to_srgb(src, &mut rgba);
+    super::icc::to_srgb(src, &mut rgba, None);
     let (pixels, width, height) = header
         .orientation
         .apply(rgba.pixels, rgba.width, rgba.height);
@@ -424,15 +424,21 @@ fn level(src: &Source, header: &Header, want: Option<(u32, u32)>) -> Result<Rgba
     // the decoders see the stored (not turned) image
     let stored_want = want.map(|w| stored(header, w));
     src.need(cost(src, header, want));
+    // the profile the image decoder read (PNG, WebP): its decoder is already open, no second parse
+    let mut icc = None;
     let rgba = match src.format {
         Format::Svg => return svg(&src.bytes, svg_size(header, want)),
         Format::Jxl => jxl_rgba(&src.bytes)?,
         Format::Jpeg => jpeg(src, stored_want)?,
-        _ => decode_image(&src.bytes, src.format)?,
+        _ => {
+            let (rgba, profile) = decode_image_icc(&src.bytes, src.format)?;
+            icc = profile;
+            rgba
+        }
     };
     let mut rgba = halve_to(rgba, stored_want, MAX_SIDE);
     // after the halving: the screen level has a quarter of the pixels to convert
-    super::icc::to_srgb(src, &mut rgba);
+    super::icc::to_srgb(src, &mut rgba, icc);
     let (pixels, width, height) = header
         .orientation
         .apply(rgba.pixels, rgba.width, rgba.height);
@@ -680,20 +686,28 @@ pub(super) fn reader(
 
 /// A whole image through `image` (GIF: its first frame), as RGBA8 (an RGBA8 file is not copied).
 fn decode_image(bytes: &[u8], format: Format) -> Result<Rgba, Error> {
+    decode_image_icc(bytes, format).map(|(rgba, _)| rgba)
+}
+
+/// [`decode_image`] and the ICC profile its decoder found (PNG iCCP, WebP ICCP; ADR 0021).
+fn decode_image_icc(bytes: &[u8], format: Format) -> Result<(Rgba, Option<Vec<u8>>), Error> {
     use image::ImageDecoder;
-    let decoder = reader(bytes, format)?.into_decoder().map_err(image_error)?;
+    let mut decoder = reader(bytes, format)?.into_decoder().map_err(image_error)?;
     // the RGBA8 copy is past `image`'s limit too (breaker 4: an 18000² RGB PNG peaked at 2.2 GB)
     let (w, h) = decoder.dimensions();
     if u64::from(w) * u64::from(h) * 4 > MAX_ALLOC {
         return Err(Error::TooLarge);
     }
+    // (a damaged profile is no profile: the image still opens)
+    let icc = decoder.icc_profile().ok().flatten();
     let img = image::DynamicImage::from_decoder(decoder).map_err(image_error)?;
     let rgba = img.into_rgba8();
-    Ok(Rgba {
+    let rgba = Rgba {
         width: rgba.width(),
         height: rgba.height(),
         pixels: rgba.into_raw(),
-    })
+    };
+    Ok((rgba, icc))
 }
 
 fn image_error(e: image::ImageError) -> Error {
