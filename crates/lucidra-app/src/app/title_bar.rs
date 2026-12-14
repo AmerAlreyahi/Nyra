@@ -47,10 +47,11 @@ impl State {
             (WindowAct::Close, Some(id)) => self.close(id),
             (act, Some(id)) => act.on(id),
             // (no Opened event seen yet: ask iced for the window)
-            (act, None) => window::oldest().and_then(move |id| match act {
-                WindowAct::Close => window::close(id).chain(iced::exit()),
-                act => act.on(id),
-            }),
+            (WindowAct::Close, None) => {
+                self.os_media.shutdown();
+                window::oldest().and_then(|id| window::close(id).chain(iced::exit()))
+            }
+            (act, None) => window::oldest().and_then(move |id| act.on(id)),
         }
     }
 

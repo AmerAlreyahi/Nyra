@@ -71,6 +71,7 @@ fn fast_key(item: Item, player: &Player, video: &Video, cover_ready: bool) -> Fa
 pub struct Controller {
     backend: Option<Box<dyn Backend>>,
     /// True when a test injected a fake backend (so `sync` never spawns real `OsMedia`).
+    #[cfg(test)]
     custom_backend: bool,
     registered: bool,
     closing: bool,
@@ -88,6 +89,7 @@ impl Default for Controller {
     fn default() -> Self {
         Self {
             backend: None,
+            #[cfg(test)]
             custom_backend: false,
             registered: false,
             closing: false,
@@ -126,10 +128,24 @@ impl Controller {
         self.registered
     }
 
+    fn is_custom_backend(&self) -> bool {
+        #[cfg(test)]
+        {
+            self.custom_backend
+        }
+        #[cfg(not(test))]
+        {
+            false
+        }
+    }
+
     /// Subscription for OS media-key events: active ONLY while a live OS session exists (no
     /// polling, zero idle cost when nothing plays or the setting is off).
     pub fn subscription(&self) -> Option<Subscription<Msg>> {
-        (self.backend.is_some() && !self.custom_backend && self.generation > 0)
+        (self.registered
+            && self.backend.is_some()
+            && !self.is_custom_backend()
+            && self.generation > 0)
             .then(|| Subscription::run_with(self.generation, events))
     }
 
@@ -186,7 +202,7 @@ impl Controller {
             return Task::none();
         }
 
-        if self.backend.is_none() && !self.custom_backend {
+        if self.backend.is_none() && !self.is_custom_backend() {
             let (to, from) = mpsc::unbounded();
             self.generation += 1;
             let generation = self.generation;
@@ -229,12 +245,16 @@ impl Controller {
         task
     }
 
-    /// Unregisters the OS media session and clears cached state (AC-MK-1, AC-MK-4, AC-MK-5).
+    /// Unregisters the OS media session, drops any live backend so its subscription ends, and
+    /// clears cached state (AC-MK-1, AC-MK-4, AC-MK-5).
     pub fn unregister(&mut self) {
         if self.registered
             && let Some(b) = &mut self.backend
         {
             b.unregister();
+        }
+        if !self.is_custom_backend() && self.backend.take().is_some() {
+            clear_receiver(self.generation);
         }
         self.registered = false;
         self.last_fast = None;

@@ -484,3 +484,42 @@ fn review_mk_9_app_starts_without_hwnd_then_registers_on_os_media_hwnd() {
     );
     assert_eq!(fake.take().len(), 1);
 }
+
+#[test]
+fn review_mk_13_unregister_drops_live_backend_and_ends_subscription() {
+    // Use a real OsMedia worker (not custom_backend) to verify subscription is Some while
+    // registered and None once unregister() drops the backend.
+    let mut ctl = Controller::default();
+    ctl.set_require_hwnd(false);
+    let pl = song_player(true, 5.0);
+    let v = Video::default();
+    let t0 = Instant::now();
+
+    assert!(ctl.subscription().is_none());
+    let _ = ctl.sync(true, Some(Item::Song), &pl, &v, t0);
+    assert!(ctl.registered());
+    assert!(
+        ctl.subscription().is_some(),
+        "live session must expose an event subscription"
+    );
+
+    ctl.unregister();
+    assert!(!ctl.registered());
+    assert!(
+        ctl.subscription().is_none(),
+        "unregister must drop live backend so subscription ends"
+    );
+}
+
+#[test]
+fn review_mk_13_close_without_window_id_unregisters() {
+    let (mut s, fake, _) = app_with_song();
+    // `State::new` starts with `window == None` (before `Window::Opened`).
+    assert!(s.os_media.registered());
+
+    let _ = s.update(Message::Chrome(lucidra_kit::header::Event::Caption(
+        lucidra_kit::header::Caption::Close,
+    )));
+    assert!(!s.os_media.registered());
+    assert_eq!(fake.take(), vec![Call::Unregister]);
+}
