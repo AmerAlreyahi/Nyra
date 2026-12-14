@@ -57,26 +57,19 @@ impl Fake {
 
 impl Desktop for Fake {
     fn resolve(&self, scope: Scope, at: Spot) -> Result<Resolved, Failure> {
-        let screens = self.screens.lock().unwrap();
-        let room = |it: &mut dyn Iterator<Item = &Screen>| {
-            it.fold((0, 0), |m, s| (m.0.max(s.size.0), m.1.max(s.size.1)))
-        };
-        match scope {
-            Scope::AllScreens => Ok(Resolved {
-                target: Target::All,
-                room: room(&mut screens.iter()),
-            }),
-            Scope::ThisScreen => {
-                let here = screens
-                    .iter()
-                    .find(|s| at.x >= s.left && at.x < s.left + f64::from(s.size.0))
-                    .ok_or(Failure::Missing)?;
-                Ok(Resolved {
-                    target: Target::Screen(here.id.clone()),
-                    room: here.size,
-                })
-            }
-        }
+        let screens: Vec<super::Screen> = (self.screens.lock().unwrap().iter())
+            .map(|s| super::Screen {
+                id: s.id.clone(),
+                rect: (
+                    s.left,
+                    0.0,
+                    s.left + f64::from(s.size.0),
+                    f64::from(s.size.1),
+                ),
+                px: s.size,
+            })
+            .collect();
+        super::pick(&screens, at, scope)
     }
 
     fn previous(&self, target: &Target) -> Option<Previous> {

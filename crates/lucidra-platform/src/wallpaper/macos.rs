@@ -13,7 +13,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 
-use super::{Desktop, Failure, Previous, Resolved, Scope, Spot, Target};
+use super::{Desktop, Failure, Previous, Resolved, Scope, Screen, Spot, Target, cocoa_top, pick};
 
 #[derive(Debug)]
 pub struct Mac;
@@ -64,40 +64,35 @@ fn each<'a>(all: &'a [Retained<NSScreen>], target: &Target) -> Vec<(usize, &'a N
 impl Desktop for Mac {
     fn resolve(&self, scope: Scope, at: Spot) -> Result<Resolved, Failure> {
         let all = screens();
-        match scope {
-            Scope::AllScreens => Ok(Resolved {
-                target: Target::All,
-                room: all
-                    .iter()
-                    .map(|s| px(s))
-                    .fold((0, 0), |m, s| (m.0.max(s.0), m.1.max(s.1))),
-            }),
-            Scope::ThisScreen => {
-                // (the window's spot is in px from the desktop's top-left; Cocoa's frames are in
-                // points from the primary screen's bottom-left)
-                let primary = all
-                    .first()
-                    .map(|s| s.frame().size.height)
-                    .ok_or(Failure::Missing)?;
-                let (x, y) = (at.x / at.scale, primary - at.y / at.scale);
-                let (i, s) = all
-                    .iter()
-                    .enumerate()
-                    .find(|(_, s)| {
-                        let f = s.frame();
-                        x >= f.origin.x
-                            && x < f.origin.x + f.size.width
-                            && y >= f.origin.y
-                            && y < f.origin.y + f.size.height
-                    })
-                    .or(all.first().map(|s| (0, s)))
-                    .ok_or(Failure::Missing)?;
-                Ok(Resolved {
-                    target: Target::Screen(i.to_string()),
-                    room: px(s),
-                })
-            }
-        }
+        let primary = all
+            .first()
+            .map(|s| s.frame().size.height)
+            .ok_or(Failure::Missing)?;
+        let list: Vec<Screen> = all
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let f = s.frame();
+                let top = cocoa_top(primary, f.origin.y, f.size.height);
+                Screen {
+                    id: i.to_string(),
+                    rect: (
+                        f.origin.x,
+                        top,
+                        f.origin.x + f.size.width,
+                        top + f.size.height,
+                    ),
+                    px: px(s),
+                }
+            })
+            .collect();
+        // (the window's spot is in px; Cocoa's frames are in points)
+        let at = Spot {
+            x: at.x / at.scale,
+            y: at.y / at.scale,
+            ..at
+        };
+        pick(&list, at, scope)
     }
 
     fn previous(&self, target: &Target) -> Option<Previous> {

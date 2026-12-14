@@ -58,6 +58,50 @@ pub struct Resolved {
     pub room: (u32, u32),
 }
 
+/// A screen as the OS lists it: its id, its rectangle (left, top, right, bottom) in the same px as
+/// [`Spot`], and its resolution.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Screen {
+    pub id: String,
+    pub rect: (f64, f64, f64, f64),
+    pub px: (u32, u32),
+}
+
+/// The target a `scope` comes to over `screens`, the window being at `at`: the screen whose
+/// rectangle holds the point (else the first one: a window half off the desktop still has a
+/// screen), or every screen at the largest resolution. One rule for every OS (the three adapters
+/// only list their screens and call this).
+pub fn pick(screens: &[Screen], at: Spot, scope: Scope) -> Result<Resolved, Failure> {
+    match scope {
+        Scope::AllScreens if !screens.is_empty() => Ok(Resolved {
+            target: Target::All,
+            room: screens
+                .iter()
+                .fold((0, 0), |m, s| (m.0.max(s.px.0), m.1.max(s.px.1))),
+        }),
+        Scope::AllScreens => Err(Failure::Missing),
+        Scope::ThisScreen => {
+            let (x, y) = (at.x, at.y);
+            let here = screens
+                .iter()
+                .find(|s| x >= s.rect.0 && x < s.rect.2 && y >= s.rect.1 && y < s.rect.3)
+                .or(screens.first())
+                .ok_or(Failure::Missing)?;
+            Ok(Resolved {
+                target: Target::Screen(here.id.clone()),
+                room: here.px,
+            })
+        }
+    }
+}
+
+/// Cocoa measures y up from the primary screen's bottom edge; [`Spot`] measures it down from the
+/// desktop's top. The top edge, in the second sense, of a screen whose bottom-left corner is at
+/// `origin_y` and that is `height` tall, when the primary screen is `primary_height` tall.
+pub fn cocoa_top(primary_height: f64, origin_y: f64, height: f64) -> f64 {
+    primary_height - (origin_y + height)
+}
+
 /// What a wallpaper had before: each screen and its picture (so Undo can put each back).
 pub type Previous = Vec<(Target, PathBuf)>;
 
