@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Pure state for A-B loop and file loop (`docs/specs/ab-loop.md`).
 
-/// Minimum gap (seconds) between A and B; closer presses are treated as equal and ignored.
-const MIN_SPAN: f64 = 1e-6;
+/// Minimum A–B span (seconds; one frame at 10 fps); shorter spans are refused.
+const MIN_SPAN: f64 = 0.1;
 /// Margin at the end of the file (seconds) within which setting A is refused (e.g. end card).
 const END_MARGIN: f64 = 0.1;
 
@@ -37,7 +37,7 @@ impl AbLoop {
                 true
             }
             (Some(a), None) => {
-                if (t - a).abs() < MIN_SPAN {
+                if (t - a).abs() + 1e-9 < MIN_SPAN {
                     return false;
                 }
                 if t < a {

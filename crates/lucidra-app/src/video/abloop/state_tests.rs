@@ -92,3 +92,20 @@ fn ac_ab_4_clear_all_resets_ab_and_loop() {
     assert_eq!(ab, AbLoop::default());
     assert!(!ab.clear_all());
 }
+
+#[test]
+fn review_ab_6_refuses_span_shorter_than_100ms() {
+    let mut ab = AbLoop::default();
+    assert!(ab.press_ab(10.0, Some(60.0)));
+
+    // Shorter than 0.1 s (forward or backward) is refused.
+    assert!(!ab.press_ab(10.05, Some(60.0)));
+    assert!(!ab.press_ab(9.95, Some(60.0)));
+    assert_eq!(ab.a, Some(10.0));
+    assert_eq!(ab.b, None);
+
+    // 0.1 s or longer is accepted.
+    assert!(ab.press_ab(10.1, Some(60.0)));
+    assert_eq!(ab.a, Some(10.0));
+    assert_eq!(ab.b, Some(10.1));
+}
