@@ -119,6 +119,8 @@ strings! {
     v_trashed, v_trashed_n, v_renamed, v_undo, v_rename, f_trash_failed, f_undo_failed, f_missing, f_exists, f_denied, f_in_use, f_no_trash, f_no_restore, f_failed, n_empty, n_dots, n_long, n_reserved, n_trailing, n_hidden, n_forbidden,
     // right-click menus (docs/specs/context-menus-1.md; the vocabulary of flow 7 §1.2)
     m_open, m_play, m_pause, m_previous, m_next, m_play_next, m_add_to_queue, m_speed, m_audio, m_subtitles, m_actual_size, m_fit, m_full_screen, m_show_folder, m_open_with, m_open_file, m_now_playing, m_info, m_hide_controls, m_remove_queue, m_rescan, m_remove_folder, m_add_folder, m_cut, m_copy, m_copy_image, m_paste, m_select_all, m_remove_title, m_remove_body, m_remove, m_cancel, m_err_no_launcher, m_err_no_app, m_err_open, m_err_folder, m_err_copy, m_dismiss,
+    // video A-B loop and file loop (docs/specs/ab-loop.md)
+    p_ab_loop, p_ab_clear, p_loop_video, p_loop_chip, k_p_ab_loop,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

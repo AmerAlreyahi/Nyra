@@ -111,6 +111,76 @@ fn ac_video_2_a_clip_loads_renders_frames_and_ends() {
     engine.shutdown();
 }
 
+/// AC-AB-1, AC-AB-3, AC-AB-5, review_ab_4: real mpv wraps position back to A inside `[A, B]`
+/// without firing Ended, honors `loop-file=inf` past the clip's length without firing Ended, and
+/// finishes normally once both are cleared. Properties are configured before each `load` so there
+/// is no race between `loop-file` and `ab-loop-*`.
+#[test]
+fn review_ab_4_ac_ab_1_and_3_mpv_ab_loop_and_loop_file() {
+    let _one = serial();
+    let Some((engine, rx)) = engine() else {
+        return;
+    };
+    let dir = support::temp_dir("video-ab-loop");
+    let long_file = clip(&dir, "ab-long.y4m", 2.0);
+    let short_file = clip(&dir, "ab-short.y4m", 0.8);
+    engine.frames().set_target(160, 160);
+    engine.want_position(true);
+
+    // Phase 1: A-B loop [0.3, 0.9] configured before load (loop-file off).
+    engine.set_loop_file(false);
+    engine.set_ab_loop(Some(0.3), Some(0.9));
+    engine.load(&long_file, 0.3, false);
+    let (loaded, _) = wait_for(&rx, 10, |e| matches!(e, VideoEvent::Loaded { .. }));
+    assert!(loaded.is_some(), "long clip loaded");
+
+    // Over 2 s of playback on a 0.6 s [0.3, 0.9] loop, mpv wraps back to A multiple times:
+    // Ended must not fire and every reported position stays near/within [0.3, 0.9] (never near 2.0).
+    let (ended, seen) = wait_for(&rx, 2, |e| *e == VideoEvent::Ended);
+    assert!(ended.is_none(), "A-B loop must not fire Ended");
+    let positions: Vec<f64> = seen
+        .iter()
+        .filter_map(|e| match e {
+            VideoEvent::Position(t) => Some(*t),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !positions.is_empty(),
+        "expected position events while looping: {seen:?}"
+    );
+    assert!(
+        positions.iter().all(|&t| t <= 1.2),
+        "position must wrap back to A instead of advancing past B: {positions:?}"
+    );
+    assert!(
+        positions.iter().any(|&t| (0.2..=0.95).contains(&t)),
+        "expected position inside [A, B] after wrap: {positions:?}"
+    );
+
+    // Clear A-B loop and seek near the end: clip now finishes cleanly.
+    engine.set_ab_loop(None, None);
+    engine.seek(1.6, true);
+    let (ended, seen) = wait_for(&rx, 10, |e| *e == VideoEvent::Ended);
+    assert!(ended.is_some(), "cleared A-B loop reaches Ended: {seen:?}");
+
+    // Phase 2: loop-file=inf configured before loading the 0.8 s clip.
+    engine.set_loop_file(true);
+    engine.load(&short_file, 0.0, false);
+    let (loaded, _) = wait_for(&rx, 10, |e| matches!(e, VideoEvent::Loaded { .. }));
+    assert!(loaded.is_some(), "short clip loaded");
+
+    // With loop-file=inf on a 0.8 s clip, waiting 2 s must NOT produce Ended.
+    let (ended, _) = wait_for(&rx, 2, |e| *e == VideoEvent::Ended);
+    assert!(ended.is_none(), "loop-file=inf must not fire Ended");
+
+    // Turning loop-file off lets the clip finish.
+    engine.set_loop_file(false);
+    let (ended, seen) = wait_for(&rx, 10, |e| *e == VideoEvent::Ended);
+    assert!(ended.is_some(), "cleared loop-file reaches Ended: {seen:?}");
+    engine.shutdown();
+}
+
 #[test]
 fn ac_video_7_subtitles_beside_the_film_and_in_subs_load_by_themselves() {
     let _one = serial();

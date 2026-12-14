@@ -325,6 +325,12 @@ pub static AR: Strings = Strings {
     k_p_sub_next: "مسار الترجمة التالي",
     k_p_audio: "مسار الصوت",
     k_p_sheet: "الاختصارات",
+    // video A-B loop and file loop (docs/specs/ab-loop.md)
+    p_ab_loop: "تكرار A-B",
+    p_ab_clear: "إلغاء تكرار A-B",
+    p_loop_video: "تكرار هذا الفيديو",
+    p_loop_chip: "تكرار",
+    k_p_ab_loop: "تكرار A-B (A، B، إلغاء)",
     // the library (docs/specs/library-1.md)
     l_all_media: "كل الوسائط",
     l_photos: "الصور",
