@@ -629,3 +629,16 @@ fn review2_an_4_single_frame_budget_stays_still_instead_of_freezing() {
     );
     assert!(vw.anim_timer().is_none());
 }
+
+#[test]
+fn review2_an_6_ponytail_states_real_10k_bound_not_20ms() {
+    let src = include_str!("update.rs");
+    assert!(
+        !src.contains("10k tiny frames < 20 ms"),
+        "ponytail comment must not claim an unmeasured < 20 ms bound"
+    );
+    assert!(
+        src.contains("379 ms"),
+        "ponytail comment must record the measured ~379 ms bound"
+    );
+}

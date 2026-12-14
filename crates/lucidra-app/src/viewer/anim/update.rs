@@ -211,10 +211,11 @@ impl Viewer {
                             .and_then(|t| t.checked_sub(1))
                             .unwrap_or(0),
                     };
-                    // ponytail: stepping back past the 3-frame recent history rewinds and decodes
-                    // forward on the pool (bounded by `Ticket` cancel; 10k tiny frames < 20 ms);
-                    // keep periodic composited keyframes (e.g. every 32nd frame) if long-GIF HD
-                    // backward scrubbing becomes a priority.
+                    // ponytail: stepping back past the 3-frame recent history rewinds to frame 0
+                    // and decodes forward on the decode pool (measured ~379 ms for 10k tiny frames
+                    // in debug, cancellable via `Ticket` off the UI thread); add periodic decoder
+                    // state snapshots / keyframes (every Nth frame within the 64 MiB budget) if
+                    // deep backward scrubbing on multi-thousand-frame HD animations is needed.
                     self.anim_seek_frame(target);
                 }
             }
