@@ -44,10 +44,10 @@ pub fn load<T>(
 /// The library `slot` holds, or the one `load` makes now. Only a success is kept (leaked: its
 /// function pointers point into it for the life of the process); a failure is looked at again
 /// on the next call.
-pub fn keep<T>(
+pub fn keep<T, E>(
     slot: &Mutex<Option<&'static T>>,
-    load: impl FnOnce() -> Result<T, String>,
-) -> Result<&'static T, String> {
+    load: impl FnOnce() -> Result<T, E>,
+) -> Result<&'static T, E> {
     let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(found) = *held {
         return Ok(found);
