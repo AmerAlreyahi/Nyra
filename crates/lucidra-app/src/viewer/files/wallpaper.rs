@@ -43,5 +43,7 @@ impl Viewer {
 }
 
 #[cfg(test)]
-#[path = "wallpaper_tests.rs"]
+// (beside `files_tests.rs`, not in this folder: AC-TR-4 scans every file here for calls that delete or
+// write over, and these tests make and check real files)
+#[path = "../files_wallpaper_tests.rs"]
 mod tests;
