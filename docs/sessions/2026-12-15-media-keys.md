@@ -59,7 +59,24 @@ Base merge: `65c9639` (`Merge branch 'claude/sleepy-cannon-e4uhiu' into feat/med
 | 11 | LOW: temp cover files hardening | Private `0o700` per-process folder, 128-bit unpredictable names, `create_new(true)` on all OSes, magic-byte ext (PNG/JPEG/WebP/GIF), stale dead-PID sweep at start | `1fa2da5` | `review_mk_11_temp_cover_uses_private_folder_format_ext_and_sweeps_stale` |
 | 12 | LOW: duplicated static-slot receiver | Extracted `jobs::Slot<T>` and wired `os_media` to use it | `13ef746` | `review_mk_12_slot_install_take_clear_respects_generation` |
 | 13 | LOW: backend drop, `cfg(test)`, search order, all close paths | Drop live `backend` + clear receiver on unregister; gate `custom_backend` under `#[cfg(test)]`; move `Spot::MediaKeys` to page order; unregister on all close/exit paths | `e03a180` | `review_mk_13_unregister_drops_live_backend_and_ends_subscription`, `review_mk_13_close_without_window_id_unregisters` |
-| 14 | Docs: review fixes table | Added this table and verified full workspace gate + cross-checks | (this commit) | Full gate |
+| 14 | Docs: review fixes table | Added this table and verified full workspace gate + cross-checks | `0c9df7b` | Full gate |
+
+## Review fixes (round 2)
+
+| # | Finding | Fix | Commit | Test / Verification |
+|---|---|---|---|---|
+| 1 | HIGH (Windows): `if hwnd.is_none() { return None; }` fails `clippy::question_mark` | Use `let _ = hwnd?;` | `61222cc` | `cargo clippy --target x86_64-pc-windows-msvc -p lucidra-platform --all-targets -- -D warnings` |
+| 2 | MED (Linux): NUL bytes in metadata drop MPRIS connection | Sanitize control chars + cap fields to 1 KB on char boundary in `mpris.rs`; propagate emit errors and bounded-retry reconnect (max 3) in `linux_worker` | `1e96398` | `review2_mk_2_nul_and_long_metadata_stay_registered_and_readable` |
+| 3 | MED (Linux): second instance steals bus name (zbus 5 default flags allow replacement) | `.allow_name_replacements(false).replace_existing_names(false)` + unique fallback name | `0d97732` | `review2_mk_3_two_sessions_get_distinct_bus_names_both_alive` |
+| 4 | MED (Linux): MPRIS spec `Seeked` signal + `Position` `emits_changed_signal = "false"` | Marked `Position` `emits_changed_signal = "false"`, added `Seeked(i64)` signal emitted on position jumps (seek, A-B loop, track restart) | `15592dc` | `review2_mk_4_seek_jump_emits_mpris_seeked_signal` |
+| 5 | MED (Linux): `zbus` `Builder::session()` spawns `blocking-1` thread (2 wake-ups/s) | Connect Unix socket directly via `std::os::unix::net::UnixStream` (`DBUS_SESSION_BUS_ADDRESS` / `$XDG_RUNTIME_DIR/bus`) + `Builder::async_io_unix_stream`; measured **0** wake-ups across **all** non-test threads over 10 s paused and 10 s after unregister (no `blocking-1` thread created); updated `docs/perf.md` | `9947b5f` | `review_mk_3_idle_wakeups_while_paused_over_10s` (under `dbus-run-session`) |
+| 6 | LOW (Win/macOS): souvlaki failure/panic leaves worker alive with `unavailable = true` | Exit `souvlaki_worker` on failure/panic so `is_alive()` turns `false`; cap controller restarts to at most once per media change | `7e59b91` | `review2_mk_6_dead_backend_restarts_at_most_once_per_media_change` |
+| 7 | LOW (Win/macOS): text-only fallback leaves previous thumbnail | Extracted `push_metadata_with_fallback`: sends empty `Metadata::default()` to clear previous thumbnail before retrying text-only | `ff80643` | `review2_mk_7_text_only_fallback_clears_previous_thumbnail_then_sends_text` |
+| 8 | LOW: `OsMedia::drop` joined worker on UI thread | `Drop` sends `Cmd::Shutdown` and detaches without joining; `Backend::shutdown_bounded` joins with 250 ms deadline at app exit only | `def1535` | `review2_mk_8_drop_detaches_without_blocking_and_shutdown_respects_deadline` |
+| 9 | LOW (Linux): static `mpris:trackid` | Increment `/org/lucidra/track/<n>` per track identity and ignore `SetPosition` for stale track IDs | `047bc17` | `review2_mk_9_track_id_increments_and_set_position_ignores_stale_track_id` |
+| 10 | LOW: `review_mk_13` touched real host D-Bus during `cargo test` | Switched `review_mk_13` to `set_backend_factory` with `FakeBackend` | `e58b6c2` | `review_mk_13_unregister_drops_live_backend_and_ends_subscription` |
+| 11 | LOW: Settings › Player "Audio" card also controls films | Documented placement difference in `docs/specs/media-keys.md` | `4b2fca8` | Spec updated |
+| 12 | Docs: round-2 table + STATUS + NEXT_SESSION | Updated session note, `docs/STATUS.md`, `docs/NEXT_SESSION.md` + full gate + Windows/macOS clippy | (this commit) | Full gate + cross-clippy |
 
 ## Differences / ponytail notes
 
