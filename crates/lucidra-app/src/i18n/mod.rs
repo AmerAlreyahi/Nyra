@@ -119,6 +119,8 @@ strings! {
     m_open, m_play, m_pause, m_previous, m_next, m_play_next, m_add_to_queue, m_speed, m_audio, m_subtitles, m_actual_size, m_fit, m_full_screen, m_show_folder, m_open_with, m_open_file, m_now_playing, m_info, m_hide_controls, m_remove_queue, m_rescan, m_remove_folder, m_add_folder, m_cut, m_copy, m_copy_image, m_paste, m_select_all, m_remove_title, m_remove_body, m_remove, m_cancel, m_err_no_launcher, m_err_no_app, m_err_open, m_err_folder, m_err_copy, m_dismiss,
     // video A-B loop and file loop (docs/specs/ab-loop.md)
     p_ab_loop, p_ab_clear, p_loop_video, p_loop_chip, k_p_ab_loop,
+    // set as wallpaper (docs/specs/wallpaper.md)
+    m_wallpaper, m_wp_this, m_wp_all, v_wallpaper, f_wallpaper_failed, f_wp_unsupported,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

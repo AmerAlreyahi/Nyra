@@ -14,6 +14,13 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
   → break → CI → installer); drop an installable build to the owner whenever something is testable;
   performance first; check every screen at a narrow/tall window too.
 
+## Set as wallpaper (branch `claude/wallpaper`, 2026-12-15)
+
+Built and reviewed (spec `docs/specs/wallpaper.md`, session note `docs/sessions/2026-12-15-wallpaper.md` with the review-fix
+table and the owner's Windows 11 manual test script). Waits for: CI on the head, the owner's Windows run, a macOS run
+(the `run_on_main` hop and "This screen" were never run on a Mac), merge. Known differences: Linux has one wallpaper for both
+scopes; Undo restores the picture not its fit; RAW wallpapers use the embedded preview.
+
 ## Handover, end of 2026-12-13 (local lead) — READ THIS FIRST (sections below are history)
 
 - **Library search (branch `feat/search`, built and reviewed, not merged):** see `docs/sessions/2026-12-13-search.md` (differences from the design, review fixes); owner to try it in a real window (typing, Ctrl+K, Esc).
