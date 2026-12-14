@@ -138,6 +138,10 @@ pub enum Key {
     NextSubtitle,
     AudioMenu,
     Fullscreen,
+    /// B: set A, set B, clear (AC-AB-1).
+    AbLoop,
+    /// Shift+L: toggle loop this video (AC-AB-3).
+    LoopFile,
     /// Enter: the resume card's Resume.
     Enter,
 }
@@ -166,6 +170,7 @@ pub enum Msg {
     Menu(Menu),
     CloseMenu,
     Speed(f64),
+    AbLoop(abloop::Action),
     Audio(Option<i64>),
     Subtitle(Option<i64>),
     /// "Load file…": the dialog; what it picked.
@@ -236,6 +241,8 @@ pub struct Video {
     pub position: f64,
     pub duration: Option<f64>,
     pub speed: f64,
+    /// Session-only A-B loop points and file-loop toggle (AC-AB-1..4).
+    pub abloop: abloop::AbLoop,
     pub tracks: Vec<Track>,
     /// Each track's menu label (in `tracks`' order).
     pub labels: Vec<String>,
@@ -311,6 +318,7 @@ impl Default for Video {
             position: 0.0,
             duration: None,
             speed: 1.0,
+            abloop: abloop::AbLoop::default(),
             tracks: Vec::new(),
             labels: Vec::new(),
             chrome: true,
