@@ -33,10 +33,46 @@ fn review_ab_1_chip_matches_design_height_and_uses_measured_width() {
         h >= 23,
         "expected design ab_chip height >= 23 px (Role::CONTROL + 4x10 pad), got {h} px"
     );
-    let w = lucidra_kit::chip::ab_chip_width("A–B");
-    let without = super::title_room(1200.0, false, 0.0);
-    let with = super::title_room(1200.0, false, w + 4.0);
-    assert!((without - with - (w + 4.0)).abs() < 0.01);
+    let s = crate::i18n::s();
+    let base = crate::video::Video::default();
+    let without = super::title_room(1200.0, &base, s);
+
+    // A-only chip ("A…")
+    let mut a_only = crate::video::Video::default();
+    a_only.abloop.a = Some(10.0);
+    let expected_a = lucidra_kit::chip::ab_chip_width("A…") + 4.0;
+    assert!(
+        (without - super::title_room(1200.0, &a_only, s) - expected_a).abs() < 0.01,
+        "A-only title_room must deduct measured ab_chip_width(\"A…\") + gap"
+    );
+
+    // A–B chip ("A–B")
+    let mut ab = crate::video::Video::default();
+    ab.abloop.a = Some(10.0);
+    ab.abloop.b = Some(20.0);
+    let expected_ab = lucidra_kit::chip::ab_chip_width("A–B") + 4.0;
+    assert!(
+        (without - super::title_room(1200.0, &ab, s) - expected_ab).abs() < 0.01,
+        "A–B title_room must deduct measured ab_chip_width(\"A–B\") + gap"
+    );
+
+    // Loop chip ("Loop")
+    let mut loop_only = crate::video::Video::default();
+    loop_only.abloop.loop_file = true;
+    let expected_loop = lucidra_kit::chip::ab_chip_width(s.p_loop_chip) + 4.0;
+    assert!(
+        (without - super::title_room(1200.0, &loop_only, s) - expected_loop).abs() < 0.01,
+        "Loop title_room must deduct measured ab_chip_width(loop) + gap"
+    );
+
+    // Both chips together
+    let mut both = ab;
+    both.abloop.loop_file = true;
+    assert!(
+        (without - super::title_room(1200.0, &both, s) - (expected_ab + expected_loop)).abs()
+            < 0.01,
+        "combined title_room must deduct the sum of both measured chips"
+    );
 }
 
 #[test]
