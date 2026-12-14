@@ -449,6 +449,22 @@ impl VideoEngine for VideoMpv {
         }
     }
 
+    fn set_ab_loop(&self, a: Option<f64>, b: Option<f64>) {
+        match a {
+            Some(t) if t.is_finite() => self.core.set_double(c"ab-loop-a", t.max(0.0)),
+            _ => self.core.set_string(c"ab-loop-a", c"no"),
+        }
+        match b {
+            Some(t) if t.is_finite() => self.core.set_double(c"ab-loop-b", t.max(0.0)),
+            _ => self.core.set_string(c"ab-loop-b", c"no"),
+        }
+    }
+
+    fn set_loop_file(&self, on: bool) {
+        self.core
+            .set_string(c"loop-file", if on { c"inf" } else { c"no" });
+    }
+
     fn set_volume(&self, percent: u8) {
         self.core.set_double(c"volume", f64::from(percent.min(100)));
     }
