@@ -17,12 +17,12 @@ Spec: `docs/specs/media-keys.md`.
 - **App & Settings wiring:**
   - Wired `State::os_media`, `Message::OsMedia`, `Message::MediaKeys`, `Message::OsMediaHwnd` (forwarded from Win32 `HWND` in `app/helpers.rs`), `title_bar::close` unregister, Settings › Player › System › "Media keys and system controls" (`Spot::MediaKeys`), `settings_search`, and EN + AR strings.
 
-## `souvlaki` dependency justification (AGENTS rule 9, AC-MK-6)
+## Dependency justification (AGENTS rule 9, AC-MK-6)
 
-- **Crate:** `souvlaki = "0.9"` (`0.9.3`), **License:** `MIT` (GPL-3.0-or-later compatible), **MSRV:** 1.87 (workspace is 1.89).
-- **Features:** `default-features = false` (avoids pulling `libdbus-1` C dependency on Linux); on Linux `features = ["use_zbus"]` reuses `zbus 5.19` already in `Cargo.lock`.
-- **New crates added to `Cargo.lock`:** 3 (`souvlaki 0.9.3`, `pollster 1.0.3`, `core-graphics 0.25.0` on macOS).
-- **Binary size delta:** Measured by CI release builds (`app-build` on Windows, Linux, macOS); `souvlaki` itself is ~40 KB of Rust source wrapping OS APIs (`windows` / `objc2` / `zbus` already in the workspace tree), so release stripped delta is expected < 150 KB.
+- **Windows & macOS:** `souvlaki = "0.9"` (`0.9.3`, `default-features = false`, **License:** `MIT`, **MSRV:** 1.87 vs workspace 1.89) under `[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]`.
+  - **Duplicate note:** on macOS `souvlaki` pulls `core-graphics 0.25.0`, which duplicates `core-graphics 0.23.2` already in `Cargo.lock` (from `winit`).
+- **Linux:** native MPRIS 2 implemented directly in `crates/lucidra-platform/src/os_media/mpris.rs` over `zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }` (already in `Cargo.lock` via `mundy`/`rfd`). Removing `souvlaki` on Linux also eliminated the `pollster 1.0.3` duplicate (only `pollster 0.4.0` remains).
+- **Binary size delta (stripped x86-64 Linux release `lucidra`):** `34,293,400 B → 34,813,208 B` (**+519,808 B / +1.52 % / 1.015×**), well under the +2 MB flag. Windows and macOS release sizes are tracked by CI `app-build`.
 
 ## AC → Test table
 
