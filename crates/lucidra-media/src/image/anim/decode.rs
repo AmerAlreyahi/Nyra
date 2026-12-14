@@ -502,10 +502,10 @@ fn run_decoder_thread(
     rx: mpsc::Receiver<DecoderCmd>,
     init_tx: mpsc::SyncSender<Result<(), Error>>,
 ) {
-    let mut frames = match make_frames(bytes.clone(), format) {
-        Ok(f) => {
+    let (mut frames, icc) = match make_frames(bytes.clone(), format) {
+        Ok(pair) => {
             let _ = init_tx.send(Ok(()));
-            f
+            pair
         }
         Err(e) => {
             let _ = init_tx.send(Err(e));
@@ -519,7 +519,7 @@ fn run_decoder_thread(
     while let Ok(cmd) = rx.recv() {
         match cmd {
             DecoderCmd::Rewind { reply } => {
-                let res = make_frames(bytes.clone(), format).map(|f| {
+                let res = make_frames(bytes.clone(), format).map(|(f, _)| {
                     frames = f;
                     next_index = 0;
                 });
@@ -534,6 +534,7 @@ fn run_decoder_thread(
                 let _work = budget::MEMORY.reserve(canvas_bytes);
                 let step = decode_one(
                     &mut frames,
+                    icc.as_deref(),
                     &mut next_index,
                     &mut decoded_any,
                     truncated_container,
@@ -549,6 +550,7 @@ fn run_decoder_thread(
 
 fn decode_one(
     frames: &mut image::Frames<'static>,
+    icc: Option<&[u8]>,
     next_index: &mut usize,
     decoded_any: &mut bool,
     truncated_container: bool,
@@ -576,6 +578,9 @@ fn decode_one(
                 let fit = decode::fit_size(width, height, room);
                 rgba = decode::halve_to(rgba, Some(fit), MAX_SIDE);
             }
+            if let Some(icc) = icc {
+                crate::colour::to_srgb(&mut rgba, icc);
+            }
             let index = *next_index;
             *next_index += 1;
             *decoded_any = true;
@@ -591,24 +596,29 @@ fn decode_one(
     }
 }
 
-fn make_frames(bytes: Arc<Vec<u8>>, format: Format) -> Result<image::Frames<'static>, Error> {
+fn make_frames(
+    bytes: Arc<Vec<u8>>,
+    format: Format,
+) -> Result<(image::Frames<'static>, Option<Vec<u8>>), Error> {
     let cursor = Cursor::new(SharedBytes(bytes));
     let limits = image_limits();
     match format {
         Format::Gif => {
             let mut dec = GifDecoder::new(cursor).map_err(decode::image_error)?;
             dec.set_limits(limits).map_err(decode::image_error)?;
-            Ok(dec.into_frames())
+            Ok((dec.into_frames(), None))
         }
         Format::WebP => {
             let mut dec = WebPDecoder::new(cursor).map_err(decode::image_error)?;
             dec.set_limits(limits).map_err(decode::image_error)?;
-            Ok(dec.into_frames())
+            let icc = dec.icc_profile().ok().flatten();
+            Ok((dec.into_frames(), icc))
         }
         Format::Png => {
-            let dec = PngDecoder::with_limits(cursor, limits).map_err(decode::image_error)?;
+            let mut dec = PngDecoder::with_limits(cursor, limits).map_err(decode::image_error)?;
+            let icc = dec.icc_profile().ok().flatten();
             let apng = dec.apng().map_err(decode::image_error)?;
-            Ok(apng.into_frames())
+            Ok((apng.into_frames(), icc))
         }
         other => Err(Error::Unsupported(other.extensions()[0].into())),
     }
