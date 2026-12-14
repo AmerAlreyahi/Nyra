@@ -412,7 +412,6 @@ fn ac_view_10_error() {
 fn heic_missing(s: &mut State, _: Direction) {
     let (files, index) = folder_of(128, 4, "IMG_4821.HEIC");
     s.viewer.decoder_store = true;
-    s.viewer.decoder_hint = Some(files[index].clone());
     s.viewer.show_state(
         files,
         index,
