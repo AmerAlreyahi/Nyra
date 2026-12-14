@@ -1174,6 +1174,7 @@ Command: `cargo test -p lucidra-app --test animated review_an_10 -- --nocapture`
 |---|---|---|
 | Per-frame UI tick while playing (median over 100 frames, real pool) | 0.005 ms (5 µs) | ≤ 2 ms |
 | Wake-ups per frame (`motion::once` + batched refill, `review2_an_5`) | 2.33 app messages / frame (1 timer + 1 `Allocated` + 0.33 batched `AnimDone::Frames`; 62.5 Hz clock off; down from ~3.17–4.0) | exact timer + batched decode |
+| Wake-ups per frame (round-3 `Task::batch(..).collect()` batched GPU upload, `review3_an_2`) | **2.33 → 1.54** app messages / frame (−33.9 %, 1.51× fewer; 37 msgs / 24 frames: 23 timer + 7 `AnimDone::Frames` + 7 `Msg::Allocated`) | ~1–1.5 msgs / frame |
 | Decoded-frame ring bookkeeping high-water (100 × 7.91 MiB = 791 MiB total) | 63.28 MiB (8 frames; 92.0 % less, 12.5× smaller) | ≤ 64 MiB and ≤ 8 frames |
 | Process RSS / VmHWM (real pool, 100 × 1080p frames, Linux `/proc/self/status`) | RSS 40.6 → 114.3 MiB (+73.7 MiB), VmHWM 129.3 MiB (83.7 % less than 791 MiB unstreamed, 6.1× smaller) | ≤ 64 MiB ring + 32 MiB margin |
 | 8192 × 8192 max-canvas animated GIF (downscaled to screen room, real playback) | RSS 283 MB while playing, peak 596 MB, ~3.7 fps (canvases > 8192 px refused with `Error::TooLarge`) | bounded within `MAX_SIDE` / 64 MiB ring |

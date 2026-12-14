@@ -556,7 +556,7 @@ fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
     let mut sim_now = t0;
     let mut frames_shown = 0usize;
     let mut tick_times_us = Vec::with_capacity(100);
-    let mut pending_allocs: Vec<(PathBuf, u64, FrameEntry, bool)> = Vec::new();
+    let mut pending_allocs: Vec<(PathBuf, u64, Vec<FrameEntry>, bool)> = Vec::new();
 
     // Drive the real pool channel until all 100 frames have been decoded, uploaded and displayed.
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -571,27 +571,25 @@ fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
                     generation,
                     frame,
                 }) => {
-                    pending_allocs.push((path.clone(), *generation, frame.clone(), false));
+                    pending_allocs.push((path.clone(), *generation, vec![frame.clone()], false));
                 }
                 Done::Anim(AnimDone::Frames {
                     path,
                     generation,
                     frames,
                 }) => {
-                    for f in frames {
-                        pending_allocs.push((path.clone(), *generation, f.clone(), false));
-                    }
+                    pending_allocs.push((path.clone(), *generation, frames.clone(), false));
                 }
                 _ => {}
             }
             let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
         }
-        // Complete simulated async GPU uploads.
-        for (path, generation, frame, seek) in pending_allocs.drain(..) {
+        // Complete simulated async GPU uploads (one `Allocated` per batch via `Task::collect`).
+        for (path, generation, frames, seek) in pending_allocs.drain(..) {
             let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Allocated {
                 path,
                 generation,
-                frame,
+                frames,
                 seek,
             })));
             if frames_shown == 0 && s.viewer.anim.current.is_some() {
@@ -691,7 +689,7 @@ fn review2_an_5_batched_refill_cuts_wakeups_per_frame() {
     let mut frames_shown = 0usize;
     let mut pool_msgs = 0usize;
     let mut total_msgs = 0usize;
-    let mut pending_allocs: Vec<(PathBuf, u64, FrameEntry, bool)> = Vec::new();
+    let mut pending_allocs: Vec<(PathBuf, u64, Vec<FrameEntry>, bool)> = Vec::new();
 
     let deadline = Instant::now() + Duration::from_secs(15);
     while frames_shown < 24 && Instant::now() < deadline {
@@ -707,28 +705,31 @@ fn review2_an_5_batched_refill_cuts_wakeups_per_frame() {
                         generation,
                         frame,
                     } => {
-                        pending_allocs.push((path.clone(), *generation, frame.clone(), false));
+                        pending_allocs.push((
+                            path.clone(),
+                            *generation,
+                            vec![frame.clone()],
+                            false,
+                        ));
                     }
                     AnimDone::Frames {
                         path,
                         generation,
                         frames,
                     } => {
-                        for f in frames {
-                            pending_allocs.push((path.clone(), *generation, f.clone(), false));
-                        }
+                        pending_allocs.push((path.clone(), *generation, frames.clone(), false));
                     }
                     _ => {}
                 }
             }
             let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
         }
-        for (path, generation, frame, seek) in pending_allocs.drain(..) {
+        for (path, generation, frames, seek) in pending_allocs.drain(..) {
             total_msgs += 1;
             let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Allocated {
                 path,
                 generation,
-                frame,
+                frames,
                 seek,
             })));
             if frames_shown == 0 && s.viewer.anim.current.is_some() {
@@ -763,6 +764,94 @@ fn review2_an_5_batched_refill_cuts_wakeups_per_frame() {
     assert!(
         per_frame < 2.8,
         "expected < 2.8 app wake-ups per frame with batched refills, got {per_frame:.2}"
+    );
+}
+
+/// Round-3 item 2: batch GPU allocation via `Task::collect` sends ONE `Allocated` message per
+/// decoded batch instead of one per frame, cutting total app wake-ups per frame from ~2.33 to
+/// ~1.4.
+#[test]
+fn review3_an_2_batch_allocate_cuts_wakeups_near_one_per_frame() {
+    use lucidra_app::viewer::Done;
+    use lucidra_app::viewer::anim::{AnimDone, Msg as AnimMsg};
+
+    let dir = std::env::temp_dir().join(format!("lucidra-review3-an-2-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let gif_path = dir.join("32f.gif");
+    let spec: Vec<([u8; 3], u32)> = (0..32)
+        .map(|i| ([((i * 11) % 255) as u8, 80, 160], 50))
+        .collect();
+    std::fs::write(&gif_path, img_test::animated_gif(32, 24, &spec, Some(1))).unwrap();
+
+    let t0 = Instant::now();
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.now = t0;
+    s.viewer.clock = Some(t0);
+    let mut rx = s.viewer.take_done_rx().expect("pool channel");
+    let _ = s.viewer.open_list(vec![gif_path], 0, SIZE, None);
+
+    let mut sim_now = t0;
+    let mut frames_shown = 0usize;
+    let mut pool_msgs = 0usize;
+    let mut alloc_msgs = 0usize;
+    let mut timer_msgs = 0usize;
+    let mut pending_allocs: Vec<(PathBuf, u64, Vec<FrameEntry>, bool)> = Vec::new();
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while frames_shown < 24 && Instant::now() < deadline {
+        let mut got_any = false;
+        while let Ok(done) = rx.try_recv() {
+            got_any = true;
+            if let Done::Anim(ref ad) = done {
+                pool_msgs += 1;
+                if let AnimDone::Frames {
+                    path,
+                    generation,
+                    frames,
+                } = ad
+                {
+                    pending_allocs.push((path.clone(), *generation, frames.clone(), false));
+                }
+            }
+            let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
+        }
+        for (path, generation, frames, seek) in pending_allocs.drain(..) {
+            alloc_msgs += 1;
+            let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Allocated {
+                path,
+                generation,
+                frames,
+                seek,
+            })));
+            if frames_shown == 0 && s.viewer.anim.current.is_some() {
+                frames_shown = 1;
+            }
+        }
+        if !s.viewer.anim.ring.is_empty()
+            && let Some((key, wait)) = s.viewer.anim_timer()
+        {
+            sim_now += wait;
+            s.viewer.clock = Some(sim_now);
+            timer_msgs += 1;
+            let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Timer(
+                key, sim_now,
+            ))));
+            frames_shown += 1;
+        } else if !got_any {
+            std::thread::yield_now();
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(frames_shown, 24);
+    let total_msgs = pool_msgs + alloc_msgs + timer_msgs;
+    let per_frame = total_msgs as f64 / frames_shown as f64;
+    println!(
+        "PERF review3_an_2_wakeups frames={frames_shown} pool={pool_msgs} alloc={alloc_msgs} timer={timer_msgs} total={total_msgs} msgs_per_frame={per_frame:.2}"
+    );
+    assert!(
+        per_frame < 1.6,
+        "expected < 1.6 app wake-ups per frame with batched allocation, got {per_frame:.2} (pool={pool_msgs}, alloc={alloc_msgs}, timer={timer_msgs})"
     );
 }
 
@@ -804,7 +893,7 @@ fn review3_an_1_real_pool_flip_resize_and_rename_never_jump_or_repeat() {
 
         let mut sim_now = t0;
         let mut shown: Vec<usize> = Vec::new();
-        let mut pending: Vec<(PathBuf, u64, FrameEntry, bool)> = Vec::new();
+        let mut pending: Vec<(PathBuf, u64, Vec<FrameEntry>, bool)> = Vec::new();
         let mut acted = false;
         let deadline = Instant::now() + Duration::from_secs(20);
 
@@ -819,27 +908,25 @@ fn review3_an_1_real_pool_flip_resize_and_rename_never_jump_or_repeat() {
                             generation,
                             frames,
                         } => {
-                            for f in frames {
-                                pending.push((path.clone(), *generation, f.clone(), false));
-                            }
+                            pending.push((path.clone(), *generation, frames.clone(), false));
                         }
                         AnimDone::SeekFrame {
                             path,
                             generation,
                             frame,
                         } => {
-                            pending.push((path.clone(), *generation, frame.clone(), true));
+                            pending.push((path.clone(), *generation, vec![frame.clone()], true));
                         }
                         _ => {}
                     }
                 }
                 let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
             }
-            for (path, generation, frame, seek) in pending.drain(..) {
+            for (path, generation, frames, seek) in pending.drain(..) {
                 let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Allocated {
                     path,
                     generation,
-                    frame,
+                    frames,
                     seek,
                 })));
                 if shown.is_empty()
