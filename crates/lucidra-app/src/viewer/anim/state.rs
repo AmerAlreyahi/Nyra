@@ -68,6 +68,8 @@ pub struct AnimState {
     pub current: Option<FrameEntry>,
     pub ring: VecDeque<FrameEntry>,
     pub paused: bool,
+    /// Window is minimised / hidden: no wake-ups until restored (review item 6).
+    pub hidden: bool,
     /// Reached loop limit, truncated end, or mid-way error (holding last good frame).
     pub finished: bool,
     pub note: Option<AnimNote>,
@@ -153,9 +155,25 @@ impl AnimState {
         self.armed_wait = None;
     }
 
-    /// True only when an animation is actively advancing frames (controls the shared frame clock).
+    /// True only when an animation is actively advancing frames on a visible window.
     pub fn is_playing(&self) -> bool {
-        self.active && !self.paused && !self.finished
+        self.active && !self.paused && !self.finished && !self.hidden
+    }
+
+    /// Updates window visibility (review item 6): hiding stops wake-ups; restoring resumes.
+    pub fn set_hidden(&mut self, hidden: bool, now: Instant) {
+        if self.hidden == hidden {
+            return;
+        }
+        self.hidden = hidden;
+        if hidden {
+            self.disarm();
+        } else if self.is_playing()
+            && let Some(cur) = &self.current
+        {
+            let delay = cur.delay;
+            self.arm(now, now + delay);
+        }
     }
 
     /// Current frame's texture handle when active and matching `current` (review item 1).
