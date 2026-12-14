@@ -11,12 +11,14 @@ use super::{profile, transform::Converter};
 pub const SLOTS: usize = 8;
 
 type Key = (u64, usize);
+/// One slot: the key, the profile's bytes, the transform (`None`: unusable).
+type Slot = (Key, Arc<[u8]>, Option<Arc<Converter>>);
 
 /// The LRU itself (the process has one, [`global`]; tests make their own).
 pub struct Cache {
     /// Most recently used first: the key, the profile's bytes (a hit must match them, so a hash
     /// collision cannot hand one profile another's transform) and the transform.
-    slots: Vec<(Key, Arc<[u8]>, Option<Arc<Converter>>)>,
+    slots: Vec<Slot>,
     /// How many transforms were built (tests: a folder builds one).
     pub builds: usize,
     hash: fn(&[u8]) -> Key,
