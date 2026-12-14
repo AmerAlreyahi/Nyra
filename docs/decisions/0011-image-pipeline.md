@@ -64,7 +64,7 @@ tiles is waste. iced 0.14's wgpu renderer has an image worker thread that upload
    96 MP one is shown at 8192 × 5461 (sharp up to ~68 % zoom). Tiled rendering (512 px tiles, LOD,
    VRAM budget; the spike's `tiles.rs`) is a later PR for images above 64 MP.
 
-7. **Colour: sRGB assumed in this PR (owner OK needed).** Embedded ICC profiles are not converted
+7. **Colour: sRGB assumed in this PR (owner OK needed). Amended by ADR 0021: ICC profiles are converted.** Embedded ICC profiles are not converted
    yet. Most camera and phone JPEGs are sRGB; Display-P3 photos look slightly less saturated than in
    a colour-managed viewer. The follow-up converts to sRGB on the worker with `moxcms` (pure Rust,
    BSD-3/Apache-2.0) when a profile is present (cost measured then).

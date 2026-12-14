@@ -13,6 +13,9 @@ use super::pool::Ticket;
 /// a 16:9 tile in it 391 px wide at most; 320 covers the design's rows of 168 px).
 /// ponytail: one size for every scale; add a 640 px level for HiDPI screens (PLAN §4.3's 512).
 pub const SIDE: u32 = 320;
+/// The thumbnail pipeline's version, part of the cache folder's name: bump it when what a thumbnail
+/// looks like changes, so old cached files are not shown (2: converted to sRGB, ADR 0021).
+pub const PIPELINE: u32 = 2;
 /// The cache's JPEG quality (measured in docs/perf.md "Library — thumbnails": 320 px photos are
 /// 14–22 KB at 80, no visible blocking at grid size).
 pub const QUALITY: u8 = 80;

@@ -31,10 +31,11 @@ fn words(s: &'static Strings) -> Words {
 }
 
 /// The film's live picture for the card: the engine's surface (no second engine), the newest
-/// frame as an image on the CPU renderer, or the goldens' still.
-fn picture<'a>(state: &'a State) -> Element<'a, Message> {
+/// frame as an image on the CPU renderer, or the goldens' still. Active A-B / loop chips overlay
+/// in the top-start corner from the same `Video::abloop` state (AC-AB-4).
+fn picture<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let v = &state.video;
-    match (&v.still, &v.frames) {
+    let base: Element<'a, Message> = match (&v.still, &v.frames) {
         (Some(h), _) => glass::contained(h.clone(), iced::Color::BLACK),
         (None, Some(_)) if super::surface::cpu_renderer() => match &v.cpu_frame {
             Some(h) => media::contain(h.clone()),
@@ -47,7 +48,20 @@ fn picture<'a>(state: &'a State) -> Element<'a, Message> {
         .height(Fill)
         .into(),
         _ => Space::new().into(),
+    };
+    if !v.abloop.has_ab() && !v.abloop.loop_file {
+        return base;
     }
+    let badge = media::chrome_dark(|| {
+        container(lucidra_kit::dir::row(super::video::loop_chips(v, s)).spacing(4))
+            .padding(8)
+            .width(Fill)
+            .height(Fill)
+            .align_x(lucidra_kit::dir::start())
+            .align_y(iced::alignment::Vertical::Top)
+            .into()
+    });
+    stack![base, badge].width(Fill).height(Fill).into()
 }
 
 /// The floating player itself, for the item shown.
@@ -78,7 +92,7 @@ fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, 
             FloatPlayer {
                 size: fp::Size::Card,
                 art: None,
-                picture: Some(picture(state)),
+                picture: Some(picture(state, s)),
                 title: v
                     .path
                     .as_deref()

@@ -410,6 +410,9 @@ fn preview_inner(
     if pw == 0 || ph == 0 {
         return Ok(None);
     }
+    // ponytail: the RAW's embedded preview is not colour converted: `rawler` hands back a decoded
+    // image without the JPEG's ICC profile (ADR 0021 §5). Convert here with `colour::to_srgb` once
+    // rawler exposes the preview bytes (read the profile with `colour::profile::from_jpeg`).
     let rgba = img.into_rgba8();
     let rgba = Rgba {
         width: rgba.width(),

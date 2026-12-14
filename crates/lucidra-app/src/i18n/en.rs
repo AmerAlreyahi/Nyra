@@ -330,6 +330,12 @@ pub static EN: Strings = Strings {
     k_p_sub_next: "Next subtitle track",
     k_p_audio: "Audio track",
     k_p_sheet: "Shortcuts",
+    // video A-B loop and file loop (docs/specs/ab-loop.md)
+    p_ab_loop: "A-B loop",
+    p_ab_clear: "Clear A-B loop",
+    p_loop_video: "Loop this video",
+    p_loop_chip: "Loop",
+    k_p_ab_loop: "A-B loop (A, B, clear)",
     // the library (docs/specs/library-1.md)
     l_all_media: "All media",
     l_photos: "Photos",

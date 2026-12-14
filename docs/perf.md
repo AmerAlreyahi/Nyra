@@ -1151,3 +1151,17 @@ out.heic 4032 3024 320`), Linux, libheif 1.23 + libde265, release, 3 runs
 macOS (CI run 49358543389): the `sips`-made file has no `thmb` item (`thumbnail None 0.1 ms`), so
 the ImageIO thumbnail path is covered only by the committed fixture test and not timed; screen
 level 1798 ms, full 1566 ms on the runner. Windows: no HEVC on the runner, not measurable.
+## Colour profiles (ICC to sRGB, 2026-12-14, spec CM)
+
+`cargo run --release -p lucidra-media --example icc_bench -- <dir> 31`: one 6000 x 4000 camera-like JPEG, with and
+without an embedded Display P3 profile (same encoder), WSL2 Linux, median of 31, transform cache warm.
+
+| | no profile | Display P3 | added |
+|---|---|---|---|
+| screen level (2560 x 1440 stage) | 150 - 155 ms | 153 - 156 ms | 1 - 3 ms (≈ 2 %) |
+| full level (24 MP), converter on 1 thread | 262 - 264 ms | 292 - 294 ms | 27 - 31 ms (10 - 12 %) |
+| full level (24 MP), converter on 4 threads (shipped) | 266 ms | 271 ms | 5 ms (≈ 2 %) |
+| converter alone, 24 MP | | 7.7 ms (3,100 MP/s) | 1 thread: 28 ms (860 MP/s) |
+
+Target (AC-CM-3) <= 10 % of the decode: met. An image without a profile or with an sRGB one pays one marker walk
+(JPEG) and a cached lookup. Transform build, once per profile: under 1 ms for matrix profiles.

@@ -146,6 +146,10 @@ pub trait VideoEngine: Send + Sync {
     /// One frame forward (`true`) or back; pauses.
     fn frame_step(&self, forward: bool);
     fn set_speed(&self, speed: f64);
+    /// Sets mpv's A-B loop points (`ab-loop-a`, `ab-loop-b`; `None` clears the point).
+    fn set_ab_loop(&self, a: Option<f64>, b: Option<f64>);
+    /// Toggles single-file looping (`loop-file`: `"inf"` / `"no"`).
+    fn set_loop_file(&self, on: bool);
     fn set_volume(&self, percent: u8);
     fn set_muted(&self, muted: bool);
     /// The audio track (`None`: no audio).
