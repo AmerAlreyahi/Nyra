@@ -139,14 +139,22 @@ impl Video {
             Msg::AbLoop(action) => {
                 self.menu = None;
                 let playable = self.playable();
-                abloop::apply(
+                if let Some(from) = abloop::apply(
                     &mut self.abloop,
                     action,
                     self.position,
                     self.duration,
                     playable,
+                    self.ended,
                     self.engine.as_ref(),
-                );
+                ) {
+                    self.ended = false;
+                    self.position = from;
+                    if let Some(e) = &self.engine {
+                        e.seek(from, true);
+                        e.set_paused(false);
+                    }
+                }
             }
             Msg::Audio(id) => {
                 self.menu = None;

@@ -23,18 +23,22 @@ pub enum Action {
 /// While only A is set, mpv is not armed yet (setting `ab-loop-a` alone would make mpv loop EOF
 /// back to A); mpv receives `ab-loop-a` + `ab-loop-b` once both points are set, and `None, None`
 /// when an active loop is cleared.
+///
+/// Returns `Some(start)` when playback was on the end card (`ended`) and should replay from
+/// `start` (e.g. `0.0` when loop-file turns on).
 pub fn apply(
     ab: &mut AbLoop,
     action: Action,
     position: f64,
     duration: Option<f64>,
     playable: bool,
+    ended: bool,
     engine: Option<&Arc<dyn VideoEngine>>,
-) {
+) -> Option<f64> {
     match action {
         Action::CycleAb => {
             if !playable {
-                return;
+                return None;
             }
             let was_active = ab.active();
             if ab.press_ab(position, duration)
@@ -46,6 +50,7 @@ pub fn apply(
                     e.set_ab_loop(None, None);
                 }
             }
+            None
         }
         Action::ClearAb => {
             let was_active = ab.active();
@@ -55,15 +60,17 @@ pub fn apply(
             {
                 e.set_ab_loop(None, None);
             }
+            None
         }
         Action::ToggleLoop => {
             if !playable {
-                return;
+                return None;
             }
             let on = ab.toggle_loop();
             if let Some(e) = engine {
                 e.set_loop_file(on);
             }
+            (on && ended).then_some(0.0)
         }
     }
 }
