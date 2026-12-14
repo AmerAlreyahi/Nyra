@@ -57,12 +57,12 @@ fn an_empty_variable_is_no_override() {
 #[test]
 fn a_failed_load_is_not_kept_and_a_success_is_loaded_once() {
     static SLOT: Mutex<Option<&'static u32>> = Mutex::new(None);
-    assert_eq!(
-        keep(&SLOT, || Err("not installed".into())),
-        Err("not installed".into())
-    );
+    let fail = |why: &'static str| move || Err::<u32, &str>(why);
+    assert_eq!(keep(&SLOT, fail("not installed")), Err("not installed"));
+    // a typed failure (libmpv's too-old library) is not kept either
+    assert_eq!(keep(&SLOT, fail("too old")), Err("too old"));
     // installed meanwhile: found without a restart
-    assert_eq!(keep(&SLOT, || Ok(7)), Ok(&7));
+    assert_eq!(keep(&SLOT, || Ok::<u32, &str>(7)), Ok(&7));
     // kept: not loaded again
-    assert_eq!(keep(&SLOT, || Err("never asked".into())), Ok(&7));
+    assert_eq!(keep(&SLOT, fail("never asked")), Ok(&7));
 }
