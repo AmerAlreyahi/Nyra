@@ -41,13 +41,16 @@ pub fn apply(
                 return None;
             }
             let was_active = ab.active();
-            if ab.press_ab(position, duration)
-                && let Some(e) = engine
-            {
-                if ab.active() {
-                    e.set_ab_loop(ab.a, ab.b);
-                } else if was_active {
-                    e.set_ab_loop(None, None);
+            if ab.press_ab(position, duration) {
+                if let Some(e) = engine {
+                    if ab.active() {
+                        e.set_ab_loop(ab.a, ab.b);
+                    } else if was_active {
+                        e.set_ab_loop(None, None);
+                    }
+                }
+                if !was_active && ab.active() && ended {
+                    return ab.a;
                 }
             }
             None

@@ -221,3 +221,26 @@ fn review_ab2_1_toggle_loop_while_ended_clears_ended_and_replays_from_zero() {
         ["loop-file true", "seek 0 true", "pause false"]
     );
 }
+
+#[test]
+fn review_ab2_2_arming_ab_while_ended_clears_ended_and_replays_from_a() {
+    let mut s = Settings::default();
+    let (mut v, fake) = playing("clip.mkv", 100.0, &mut s);
+    // Set A at 40 s, then let the clip reach the end card (position = 100 s).
+    v.position = 40.0;
+    send(&mut v, Msg::Key(Key::AbLoop), &mut s);
+    send(&mut v, Msg::Engine(VideoEvent::Ended), &mut s);
+    assert!(v.ended && v.position == 100.0);
+    fake.take();
+
+    // Pressing B on the end card arms A..duration (40..100), clears ended, and replays from A.
+    send(&mut v, Msg::Key(Key::AbLoop), &mut s);
+    assert_eq!(v.abloop.a, Some(40.0));
+    assert_eq!(v.abloop.b, Some(100.0));
+    assert!(!v.ended, "arming A-B while ended must clear ended");
+    assert_eq!(v.position, 40.0);
+    assert_eq!(
+        calls(&fake),
+        ["ab Some(40.0) Some(100.0)", "seek 40 true", "pause false"]
+    );
+}
