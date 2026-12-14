@@ -103,6 +103,10 @@ pub fn cocoa_top(primary_height: f64, origin_y: f64, height: f64) -> f64 {
 }
 
 /// What a wallpaper had before: each screen and its picture (so Undo can put each back).
+// ponytail: the picture only, not how it fitted (Windows `GetPosition`, GNOME `picture-options`):
+// Undo puts the old picture back in Fill, as the new one was set. Add a `fit` to this pair and
+// restore it where the OS lets us read it when an owner test shows a Center or Tile wallpaper
+// coming back stretched.
 pub type Previous = Vec<(Target, PathBuf)>;
 
 /// The room when the OS does not say what the screen is (a 4K screen).
