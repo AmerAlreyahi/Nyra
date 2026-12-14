@@ -162,12 +162,28 @@ fn ac_sc_1_a_cover_arrives_as_a_row_texture_that_fades_in_and_ac_sc_3_none_is_fi
     l.want_songs(24.0, 900.0);
     pump(&mut l, &mut from, 3);
     let cat = l.catalog.clone().unwrap();
+    // Every cover registered a fade when it arrived. The fades share one clock (`fade_now`, moved
+    // by each arrival), so on a slow runner (macOS CI) the first cover could be judged more than
+    // THUMB_IN (160 ms) after it began and read as finished: judge them all at one instant.
+    for it in &cat.items {
+        assert!(
+            l.fresh.contains_key(&it.id),
+            "a cover made now is fading in"
+        );
+    }
+    l.retime_fades(std::time::Instant::now());
     for it in &cat.items {
         match l.rows.peek(&it.id) {
             Some(Thumb::Picture { w, h, .. }) => assert_eq!((*w, *h), (ROW_PX, ROW_PX)),
             other => panic!("no cover for a song of that folder: {other:?}"),
         }
-        assert!(l.thumb_alpha(&it.id) < 1.0, "a cover made now fades in");
+        assert!(
+            l.thumb_alpha(&it.id) < 1.0,
+            "a cover made now fades in (reduced {}, cpu {}, software adapter {})",
+            lucidra_kit::motion::reduced(),
+            lucidra_kit::fade::cpu(),
+            lucidra_kit::glass::software_adapter_known()
+        );
     }
     assert!(l.fading());
     // nothing is asked again for covers already there
