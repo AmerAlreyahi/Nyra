@@ -59,18 +59,39 @@ mod imp {
     use super::{Failure, Path, failure};
     use ::trash::os_limited::{list, restore_all};
 
-    pub fn restore(path: &Path) -> Result<(), Failure> {
-        if std::fs::symlink_metadata(path).is_ok() {
-            return Err(Failure::Exists);
-        }
-        // the crate files an item under its canonical folder: ask by that, as the user's path may
-        // run through a link
-        let want = path
+    /// `path` with its folder resolved (links, 8.3 short names, case) and without the `\\?\` prefix
+    /// Windows' `canonicalize` adds: the crate files an item under the folder's canonical name, and
+    /// the user's path may run through a link or a short name. Compared as lower case on Windows.
+    fn canonical_spelling(path: &Path) -> std::path::PathBuf {
+        let p = path
             .parent()
             .and_then(|p| p.canonicalize().ok())
             .zip(path.file_name())
             .map(|(p, n)| p.join(n))
             .unwrap_or_else(|| path.to_path_buf());
+        verbatim_free(p)
+    }
+
+    #[cfg(windows)]
+    fn verbatim_free(p: std::path::PathBuf) -> std::path::PathBuf {
+        let s = p.to_string_lossy();
+        match s.strip_prefix(r"\\?\UNC\") {
+            Some(r) => format!(r"\\{r}").to_lowercase(),
+            None => s.strip_prefix(r"\\?\").unwrap_or(&s).to_lowercase(),
+        }
+        .into()
+    }
+
+    #[cfg(not(windows))]
+    fn verbatim_free(p: std::path::PathBuf) -> std::path::PathBuf {
+        p
+    }
+
+    pub fn restore(path: &Path) -> Result<(), Failure> {
+        if std::fs::symlink_metadata(path).is_ok() {
+            return Err(Failure::Exists);
+        }
+        let want = canonical_spelling(path);
         // ponytail: look, then restore: on Windows the crate's restore is a shell move
         // (MoveItem with FOF_NOCONFIRMATION) that could replace a file another program made at
         // `path` after the check above; the crate offers no no-replace flag. Close it with our own
@@ -80,7 +101,8 @@ mod imp {
         // freedesktop backend gives none — the .trashinfo file's own time says which)
         let item = all
             .into_iter()
-            .filter(|i| i.original_path() == want)
+            .filter(|i| i.original_path().file_name() == path.file_name())
+            .filter(|i| canonical_spelling(&i.original_path()) == want)
             .max_by_key(|i| {
                 let made = std::fs::metadata(&i.id).and_then(|m| m.modified()).ok();
                 (i.time_deleted, made)
