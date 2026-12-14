@@ -13,6 +13,7 @@ use image::codecs::webp::WebPDecoder;
 use image::{AnimationDecoder, ImageDecoder, Limits};
 
 use super::timing::{LoopCount, from_image_delay};
+use crate::image::budget;
 use crate::image::decode::{self, Error, MAX_ALLOC, MAX_SIDE, Rgba, SharedSource, Source};
 use crate::image::format::Format;
 use crate::image::pool::Ticket;
@@ -406,9 +407,9 @@ impl AnimDecoder {
             .name("lucidra-anim-dec".into())
             .spawn(move || {
                 // Keep `_keep` alive for the full lifetime of the decoder thread so the
-                // decode-budget reservation is held while the bytes are in use.
+                // file-byte reservation is held while the bytes are in use.
                 let _keep = shared.clone();
-                run_decoder_thread(shared.bytes, shared.format, rx, init_tx);
+                run_decoder_thread(shared.bytes, shared.format, info, rx, init_tx);
             })
             .map_err(|e| Error::Io(e.to_string()))?;
         init_rx.recv().unwrap_or(Err(Error::Crashed))?;
@@ -430,7 +431,7 @@ impl AnimDecoder {
         let thread_bytes = bytes;
         std::thread::Builder::new()
             .name("lucidra-anim-dec".into())
-            .spawn(move || run_decoder_thread(thread_bytes, format, rx, init_tx))
+            .spawn(move || run_decoder_thread(thread_bytes, format, info, rx, init_tx))
             .map_err(|e| Error::Io(e.to_string()))?;
         init_rx.recv().unwrap_or(Err(Error::Crashed))?;
         Ok(Some(AnimDecoder {
@@ -497,6 +498,7 @@ impl AnimDecoder {
 fn run_decoder_thread(
     bytes: Arc<Vec<u8>>,
     format: Format,
+    info: AnimInfo,
     rx: mpsc::Receiver<DecoderCmd>,
     init_tx: mpsc::SyncSender<Result<(), Error>>,
 ) {
@@ -511,6 +513,7 @@ fn run_decoder_thread(
         }
     };
     let truncated_container = is_truncated_container(&bytes, format);
+    let canvas_bytes = u64::from(info.width) * u64::from(info.height) * 4;
     let mut next_index = 0usize;
     let mut decoded_any = false;
     while let Ok(cmd) = rx.recv() {
@@ -527,6 +530,8 @@ fn run_decoder_thread(
                 ticket,
                 reply,
             } => {
+                // Reserve working-set bytes only while actively decoding one frame (round-2 item 1).
+                let _work = budget::MEMORY.reserve(canvas_bytes);
                 let step = decode_one(
                     &mut frames,
                     &mut next_index,
@@ -535,6 +540,7 @@ fn run_decoder_thread(
                     room,
                     &ticket,
                 );
+                drop(_work);
                 let _ = reply.send(step);
             }
         }

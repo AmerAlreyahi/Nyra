@@ -127,13 +127,18 @@ impl Source {
         self.exif.as_ref()
     }
 
-    /// Transfers this source's bytes, format, and decode-budget reservation into a [`SharedSource`]
-    /// so an [`super::anim::AnimDecoder`] can stream frames without re-reading disk (review item 15).
+    /// Transfers this source's bytes, format, and decode-budget reservation (shrunk to the file
+    /// bytes alone, round-2 review item 1) into a [`SharedSource`] so an [`super::anim::AnimDecoder`]
+    /// can stream frames without re-reading disk or parking working-set reservations.
     pub fn into_shared(self) -> SharedSource {
+        let mut memory = self.memory.into_inner();
+        if let Some(r) = memory.as_mut() {
+            r.shrink_to(self.bytes.len() as u64);
+        }
         SharedSource {
             bytes: self.bytes,
             format: self.format,
-            _memory: self.memory.into_inner().map(Arc::new),
+            _memory: memory.map(Arc::new),
         }
     }
 }

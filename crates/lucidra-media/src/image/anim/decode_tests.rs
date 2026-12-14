@@ -351,3 +351,44 @@ fn review_an_15_open_reuses_source_bytes_without_second_read() {
         FrameStep::Frame(_)
     ));
 }
+
+#[test]
+fn review2_an_1_into_shared_shrinks_reservation_so_many_slots_do_not_exhaust_budget() {
+    let dir = std::env::temp_dir().join(format!("lucidra-review2-an-1-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("big_canvas.gif");
+    // 1024x1024 2-frame solid GIF: tiny file (~15 KB), but screen decode grows reservation by ~9 MB.
+    let bytes = testing::animated_gif(1024, 1024, &[([255, 0, 0], 40), ([0, 255, 0], 40)], None);
+    let file_len = bytes.len();
+    std::fs::write(&path, &bytes).unwrap();
+
+    let mut held = Vec::new();
+    for _ in 0..12 {
+        let mut got = None;
+        crate::image::open(&path, (1024, 1024), &Ticket::new(), |step| {
+            if let Ok(crate::image::Step::Animated(_, shared)) = step {
+                got = Some(shared);
+            }
+        });
+        held.push(got.expect("Step::Animated"));
+    }
+    // Held SharedSources must only reserve their file bytes, NOT the grown ~9 MB decode working set!
+    let used = crate::image::budget::MEMORY.used();
+    let max_expected = (file_len * 12) + (1 << 20); // generous 1 MiB slack for parallel tests
+    assert!(
+        used <= max_expected,
+        "12 held SharedSources reserved {used} bytes (expected <= {max_expected} for {}B files)",
+        file_len
+    );
+
+    // 13th open must succeed immediately without blocking.
+    let mut thirteenth = false;
+    crate::image::open(&path, (1024, 1024), &Ticket::new(), |step| {
+        if matches!(step, Ok(crate::image::Step::Animated(_, _))) {
+            thirteenth = true;
+        }
+    });
+    assert!(thirteenth);
+    drop(held);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -340,8 +340,9 @@ impl Viewer {
             Done::Animated(path, generation, info, source) => {
                 if let Some(slot) = self.live_slot(&path, generation) {
                     slot.anim_info = Some(info);
-                    slot.anim_source = Some(source.clone());
                 }
+                // Round-2 item 1: only hand the SharedSource to the CURRENT animation; neighbours
+                // drop `source` immediately so idle LRU slots hold zero decode-budget reservations.
                 if self.current() == Some(&path) && !self.slideshow.active && !self.anim.active {
                     self.anim_start(path, info, Some(source));
                 }
