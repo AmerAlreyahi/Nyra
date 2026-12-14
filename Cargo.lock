@@ -2438,6 +2438,7 @@ dependencies = [
  "image",
  "jxl-oxide",
  "kamadak-exif",
+ "libloading",
  "lucidra-build-id",
  "lucidra-core",
  "lucidra-media",
@@ -2446,6 +2447,7 @@ dependencies = [
  "resvg",
  "symphonia",
  "turbojpeg",
+ "windows 0.62.2",
 ]
 
 [[package]]

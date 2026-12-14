@@ -69,6 +69,19 @@ rawler = { version = "0.8", default-features = false }
 # Already in the tree unconditionally via `rawler`: used directly only to cap the global rayon pool
 # thread count lazily on the first full RAW develop (MIT OR Apache-2.0).
 rayon = { version = "1", default-features = false }
+# HEIC on Linux (ADR 0020): the system's libheif is loaded at run time, never linked, exactly like
+# libmpv (lucidra-player). ISC; already in the tree, +0 crates.
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading = "0.8"
+
+# HEIC on Windows (ADR 0020): WIC through the `windows` crate lucidra-kit already builds (0.62);
+# only two more feature flags of the same crate, +0 crates. macOS needs nothing: ImageIO is
+# declared by hand in heic/macos.rs.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Graphics_Imaging",
+    "Win32_System_Com",
+] }
 
 # Tiny standalone wrapper for `lucidra-media`'s own integration tests (`CARGO_BIN_EXE_lucidra-raw`).
 # The shipped app invokes itself as `lucidra --raw-helper` (ADR 0017: one binary).

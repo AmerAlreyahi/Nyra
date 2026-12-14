@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use super::budget::{self, Reservation};
 use super::format::Format;
+use super::heic;
 use super::orient::Orientation;
 use super::raw;
 pub use crate::cover::Rgba;
@@ -54,6 +55,8 @@ pub enum Error {
     TooLarge,
     /// The decoder panicked (a bug: caught on the worker, AC-VIEW-10).
     Crashed,
+    /// The OS cannot decode this HEIC: what to install (AC-HC-5).
+    NoDecoder(heic::Missing),
 }
 
 impl fmt::Display for Error {
@@ -67,6 +70,7 @@ impl fmt::Display for Error {
             Error::Damaged(e) => write!(f, "damaged or incomplete: {e}"),
             Error::TooLarge => write!(f, "too large to decode"),
             Error::Crashed => write!(f, "the decoder failed"),
+            Error::NoDecoder(_) => write!(f, "this system has no HEIC decoder"),
         }
     }
 }
@@ -90,11 +94,14 @@ impl Source {
 
     fn with_memory(bytes: Vec<u8>, format: Format, memory: Option<Reservation>) -> Source {
         let exif = match format {
-            Format::Jpeg | Format::Tiff | Format::Png | Format::WebP | Format::Avif => {
-                exif::Reader::new()
-                    .read_from_container(&mut Cursor::new(&bytes))
-                    .ok()
-            }
+            Format::Jpeg
+            | Format::Tiff
+            | Format::Png
+            | Format::WebP
+            | Format::Avif
+            | Format::Heic => exif::Reader::new()
+                .read_from_container(&mut Cursor::new(&bytes))
+                .ok(),
             _ => None,
         };
         Source {
@@ -209,13 +216,19 @@ pub fn header(src: &Source) -> Result<Header, Error> {
     }
     let orientation = match src.format {
         // JXL carries its own orientation and jxl-oxide applies it
-        Format::Jxl | Format::Svg => Orientation::UPRIGHT,
+        // (JXL carries its own and jxl-oxide applies it; the OS's HEIC decoders turn by `irot`)
+        Format::Jxl | Format::Svg | Format::Heic => Orientation::UPRIGHT,
         _ => exif_orientation(src),
     };
     let (w, h) = match src.format {
         Format::Jxl => {
             let image = jxl(&src.bytes)?;
             (image.width(), image.height())
+        }
+        Format::Heic => {
+            let i = heic::info(&src.bytes)
+                .ok_or_else(|| Error::Damaged("unreadable HEIF container".into()))?;
+            (i.width, i.height)
         }
         Format::Svg => {
             let size = svg_tree(&src.bytes)?.size();
@@ -381,6 +394,8 @@ pub fn cost(src: &Source, header: &Header, want: Option<(u32, u32)>) -> u64 {
         }
         Format::Jxl => px(sw, sh) * JXL_BYTES_PER_PX,
         Format::Raw => raw::develop_cost(sw, sh),
+        // the decoder's RGBA, then the copy out of it and the halving
+        Format::Heic => px(sw, sh) * 4 * 3,
         #[cfg(feature = "turbo")]
         Format::Jpeg => {
             let n = dct_eighths(sw, sh, want.map(|w| stored(header, w))) as u64;
@@ -426,6 +441,7 @@ fn level(src: &Source, header: &Header, want: Option<(u32, u32)>) -> Result<Rgba
         Format::Svg => return svg(&src.bytes, svg_size(header, want)),
         Format::Jxl => jxl_rgba(&src.bytes)?,
         Format::Jpeg => jpeg(src, stored_want)?,
+        Format::Heic => heic_rgba(src, header, want)?,
         _ => decode_image(&src.bytes, src.format)?,
     };
     let rgba = halve_to(rgba, stored_want, MAX_SIDE);
@@ -436,6 +452,18 @@ fn level(src: &Source, header: &Header, want: Option<(u32, u32)>) -> Result<Rgba
         width,
         height,
         pixels,
+    })
+}
+
+/// A HEIC through the OS decoder (upright, so no turn follows), at least `want` where it scales.
+fn heic_rgba(src: &Source, header: &Header, want: Option<(u32, u32)>) -> Result<Rgba, Error> {
+    if u64::from(header.width) * u64::from(header.height) * 4 > MAX_ALLOC {
+        return Err(Error::TooLarge);
+    }
+    let side = want.map_or(MAX_SIDE, |(w, h)| w.max(h)).min(MAX_SIDE);
+    heic::decode(&src.bytes, heic::info(&src.bytes), side).map_err(|f| match f {
+        heic::Failure::Missing(m) => Error::NoDecoder(m),
+        heic::Failure::Damaged(e) => Error::Damaged(e),
     })
 }
 
@@ -663,7 +691,7 @@ pub(super) fn reader(
         Format::Tga => image::ImageFormat::Tga,
         Format::Qoi => image::ImageFormat::Qoi,
         Format::Avif => image::ImageFormat::Avif,
-        Format::Jxl | Format::Svg | Format::Raw => {
+        Format::Jxl | Format::Svg | Format::Raw | Format::Heic => {
             return Err(Error::Unsupported(format.extensions()[0].into()));
         }
     };

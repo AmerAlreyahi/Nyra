@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! HEIC on macOS (AC-HC-3): ImageIO, which every supported macOS has. The thumbnail call decodes
+//! to at most `max_side` (a scaled decode) and applies `irot`/`imir`, so the pixels come out
+//! upright; drawing into an sRGB bitmap converts Display P3 (the iPhone's) to sRGB.
+//!
+//! The frameworks are declared here by hand (a dozen functions) instead of through a binding
+//! crate: ImageIO has none in the tree, and nothing new is built for it.
+use std::ffi::c_void;
+
+use super::{Failure, Info};
+use crate::image::decode::Rgba;
+
+type Ref = *const c_void;
+
+#[repr(C)]
+struct Rect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    static kCFTypeDictionaryKeyCallBacks: u8;
+    static kCFTypeDictionaryValueCallBacks: u8;
+    static kCFBooleanTrue: Ref;
+    fn CFRelease(cf: Ref);
+    fn CFDataCreate(alloc: Ref, bytes: *const u8, len: isize) -> Ref;
+    fn CFNumberCreate(alloc: Ref, kind: isize, value: *const c_void) -> Ref;
+    fn CFDictionaryCreate(
+        alloc: Ref,
+        keys: *const Ref,
+        values: *const Ref,
+        count: isize,
+        key_callbacks: *const u8,
+        value_callbacks: *const u8,
+    ) -> Ref;
+}
+
+#[link(name = "ImageIO", kind = "framework")]
+unsafe extern "C" {
+    static kCGImageSourceCreateThumbnailFromImageAlways: Ref;
+    static kCGImageSourceCreateThumbnailWithTransform: Ref;
+    static kCGImageSourceThumbnailMaxPixelSize: Ref;
+    fn CGImageSourceCreateWithData(data: Ref, options: Ref) -> Ref;
+    fn CGImageSourceCreateThumbnailAtIndex(source: Ref, index: usize, options: Ref) -> Ref;
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    static kCGColorSpaceSRGB: Ref;
+    fn CGColorSpaceCreateWithName(name: Ref) -> Ref;
+    fn CGColorSpaceRelease(space: Ref);
+    fn CGImageGetWidth(image: Ref) -> usize;
+    fn CGImageGetHeight(image: Ref) -> usize;
+    fn CGImageRelease(image: Ref);
+    fn CGBitmapContextCreate(
+        data: *mut c_void,
+        width: usize,
+        height: usize,
+        bits_per_component: usize,
+        bytes_per_row: usize,
+        space: Ref,
+        bitmap_info: u32,
+    ) -> Ref;
+    fn CGContextDrawImage(context: Ref, rect: Rect, image: Ref);
+    fn CGContextRelease(context: Ref);
+}
+
+/// `kCGImageAlphaPremultipliedLast`: RGBA, byte order as written.
+const ALPHA_PREMULTIPLIED_LAST: u32 = 1;
+const CF_NUMBER_SINT32: isize = 3;
+
+/// Releases a CoreFoundation / CoreGraphics object when it goes out of scope.
+struct Owned(Ref);
+
+impl Drop for Owned {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: a +1 object from a Create call, released once (CGImage is a CF type).
+            unsafe { CFRelease(self.0) };
+        }
+    }
+}
+
+pub fn decode(bytes: &[u8], _info: Option<Info>, max_side: u32) -> Result<Rgba, Failure> {
+    let damaged = |what: &str| Failure::Damaged(what.into());
+    // SAFETY: every object is created by a Create call, checked for null and owned by an `Owned`
+    // (or released below); `pixels` outlives the bitmap context that draws into it.
+    unsafe {
+        let data = Owned(CFDataCreate(
+            std::ptr::null(),
+            bytes.as_ptr(),
+            bytes.len() as isize,
+        ));
+        if data.0.is_null() {
+            return Err(damaged("out of memory"));
+        }
+        let source = Owned(CGImageSourceCreateWithData(data.0, std::ptr::null()));
+        if source.0.is_null() {
+            return Err(damaged("ImageIO does not read this file"));
+        }
+        let side = max_side.max(1) as i32;
+        let number = Owned(CFNumberCreate(
+            std::ptr::null(),
+            CF_NUMBER_SINT32,
+            (&raw const side).cast(),
+        ));
+        let keys = [
+            kCGImageSourceCreateThumbnailFromImageAlways,
+            kCGImageSourceCreateThumbnailWithTransform,
+            kCGImageSourceThumbnailMaxPixelSize,
+        ];
+        let values = [kCFBooleanTrue, kCFBooleanTrue, number.0];
+        let options = Owned(CFDictionaryCreate(
+            std::ptr::null(),
+            keys.as_ptr(),
+            values.as_ptr(),
+            keys.len() as isize,
+            &raw const kCFTypeDictionaryKeyCallBacks,
+            &raw const kCFTypeDictionaryValueCallBacks,
+        ));
+        let image = CGImageSourceCreateThumbnailAtIndex(source.0, 0, options.0);
+        if image.is_null() {
+            return Err(damaged("ImageIO could not decode this image"));
+        }
+        let (w, h) = (CGImageGetWidth(image), CGImageGetHeight(image));
+        let Some(len) = w
+            .checked_mul(h)
+            .and_then(|p| p.checked_mul(4))
+            .filter(|_| w > 0 && h > 0)
+        else {
+            CGImageRelease(image);
+            return Err(damaged("no pixels"));
+        };
+        let mut pixels = vec![0u8; len];
+        let space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        let ctx = CGBitmapContextCreate(
+            pixels.as_mut_ptr().cast(),
+            w,
+            h,
+            8,
+            w * 4,
+            space,
+            ALPHA_PREMULTIPLIED_LAST,
+        );
+        CGColorSpaceRelease(space);
+        if ctx.is_null() {
+            CGImageRelease(image);
+            return Err(damaged("no bitmap"));
+        }
+        CGContextDrawImage(
+            ctx,
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                w: w as f64,
+                h: h as f64,
+            },
+            image,
+        );
+        CGContextRelease(ctx);
+        CGImageRelease(image);
+        unpremultiply(&mut pixels);
+        Ok(Rgba {
+            width: w as u32,
+            height: h as u32,
+            pixels,
+        })
+    }
+}
+
+/// Straight alpha from premultiplied (opaque pixels, the usual photo, are left as they are).
+fn unpremultiply(pixels: &mut [u8]) {
+    for p in pixels.as_chunks_mut::<4>().0 {
+        let a = u32::from(p[3]);
+        if a != 0 && a != 255 {
+            for c in &mut p[..3] {
+                *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+}
