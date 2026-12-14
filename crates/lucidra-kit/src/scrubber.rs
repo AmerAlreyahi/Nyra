@@ -67,8 +67,8 @@ pub struct Scrubber<'a, M> {
     pub buffered: Option<f32>,
     /// Chapter starts, seconds (the first chapter's 0 may be left out).
     pub chapters: Vec<f32>,
-    /// An A-B loop, seconds.
-    pub ab: Option<(f32, f32)>,
+    /// An A-B loop, seconds (`(a, None)` while waiting for B; `(a, Some(b))` once both are set).
+    pub ab: Option<(f32, Option<f32>)>,
     pub hover: Option<Hover>,
     /// The pointer is over the controls card: the handle shows.
     pub handle: bool,
@@ -112,7 +112,15 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
         self
     }
     pub fn ab(mut self, a: f32, b: f32) -> Self {
-        self.ab = Some((a.min(b), a.max(b)));
+        self.ab = Some((a.min(b), Some(a.max(b))));
+        self
+    }
+    /// Sets A (and optionally B) on the rail; when both are present they are ordered `min..max`.
+    pub fn ab_span(mut self, a: f32, b: Option<f32>) -> Self {
+        self.ab = Some(match b {
+            Some(b) => (a.min(b), Some(a.max(b))),
+            None => (a, None),
+        });
         self
     }
     pub fn hover(mut self, hover: Hover) -> Self {
@@ -456,8 +464,8 @@ impl<M: Clone> Widget<M, T, R> for Rail<'_, M> {
             quad(r, b, c().accent_soft, half(radius::CONTROL), None);
         }
         let known = s.duration > 0.0;
-        // the A-B band behind the rail
-        if let (true, Some((a, z))) = (known, s.ab) {
+        // the A-B band behind the rail (only once both A and B are set)
+        if let (true, Some((a, Some(z)))) = (known, s.ab) {
             let band = bar(self.x(b, a), self.x(b, z), cy, len(p::AB_BAND));
             quad(r, band, c().accent_soft, half(2.0), None);
         }
@@ -485,10 +493,10 @@ impl<M: Clone> Widget<M, T, R> for Rail<'_, M> {
                 quad(r, bar(x0, end, cy, h), c().accent, round, None);
             }
         }
-        // A and B marks over the rail
-        if let (true, Some((a, z))) = (known, s.ab) {
+        // A (and B, when set) marks over the rail
+        if let (true, Some((a, b_end))) = (known, s.ab) {
             let [mw, mh] = p::AB_MARK.map(len);
-            for t in [a, z] {
+            for t in std::iter::once(a).chain(b_end) {
                 let x = self.x(b, t);
                 let mark =
                     Rectangle::new(Point::new(x - mw / 2.0, cy - mh / 2.0), Size::new(mw, mh));
