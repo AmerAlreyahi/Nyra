@@ -241,13 +241,24 @@ fn worker_loop(
                 }
                 if let Some(c) = &mut controls {
                     let cover_url = cover_file.resolve(cover.as_ref());
-                    let _ = c.set_metadata(souvlaki::MediaMetadata {
+                    let md = souvlaki::MediaMetadata {
                         title: Some(&meta.title),
                         artist: meta.artist.as_deref(),
                         album: meta.album.as_deref(),
                         duration: meta.duration,
                         cover_url: cover_url.as_deref(),
-                    });
+                    };
+                    // If setting metadata with cover art fails (e.g. Windows SMTC rejecting a
+                    // cover path), retry without cover_url so title/artist/duration still show.
+                    if c.set_metadata(md).is_err() && cover_url.is_some() {
+                        let _ = c.set_metadata(souvlaki::MediaMetadata {
+                            title: Some(&meta.title),
+                            artist: meta.artist.as_deref(),
+                            album: meta.album.as_deref(),
+                            duration: meta.duration,
+                            cover_url: None,
+                        });
+                    }
                     let pb = match playback {
                         Playback::Playing(pos) => souvlaki::MediaPlayback::Playing {
                             progress: Some(souvlaki::MediaPosition(pos)),

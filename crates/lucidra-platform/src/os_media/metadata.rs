@@ -223,27 +223,41 @@ fn write_private_temp(bytes: &[u8]) -> Option<PathBuf> {
     Some(path)
 }
 
-/// Converts an absolute local file path into a `file://` URL with percent-encoded path bytes.
-pub fn file_url(path: &Path) -> Option<String> {
-    let s = path.to_str()?;
-    let mut out = String::with_capacity(s.len() + 16);
+/// Formats a Windows native path for `souvlaki`'s SMTC backend (`souvlaki` strips `"file://"` and
+/// passes the rest verbatim to `StorageFile::GetFileFromPathAsync`, which requires an unencoded
+/// native path with no leading slash).
+pub fn file_url_windows(path: &str) -> String {
+    format!("file://{path}")
+}
+
+/// Formats a Unix / macOS / MPRIS path as a standard percent-encoded `file://` URL.
+pub fn file_url_unix(path: &str) -> String {
+    let mut out = String::with_capacity(path.len() + 16);
     out.push_str("file://");
-    #[cfg(windows)]
-    {
-        out.push('/');
-    }
-    for b in s.bytes() {
+    for b in path.bytes() {
         let ch = b as char;
         let keep = ch.is_ascii_alphanumeric() || matches!(ch, '/' | '-' | '_' | '.' | '~' | ':');
         if keep {
             out.push(ch);
-        } else if cfg!(windows) && ch == '\\' {
-            out.push('/');
         } else {
             out.push_str(&format!("%{b:02X}"));
         }
     }
-    Some(out)
+    out
+}
+
+/// Converts a local file path into the `file://` URL form accepted by the current OS's now-playing
+/// backend.
+pub fn file_url(path: &Path) -> Option<String> {
+    let s = path.to_str()?;
+    #[cfg(windows)]
+    {
+        Some(file_url_windows(s))
+    }
+    #[cfg(not(windows))]
+    {
+        Some(file_url_unix(s))
+    }
 }
 
 #[cfg(test)]
