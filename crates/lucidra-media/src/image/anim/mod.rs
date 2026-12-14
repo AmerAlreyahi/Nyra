@@ -3,5 +3,7 @@
 pub mod decode;
 pub mod timing;
 
-pub use decode::{AnimDecoder, AnimFrame, AnimInfo, FrameStep, is_animated, probe_info};
+pub use decode::{
+    AnimDecoder, AnimFrame, AnimInfo, FrameStep, is_animated, probe_info, screen_frame_size,
+};
 pub use timing::{FALLBACK_DELAY, LoopCount, MIN_DELAY_MS, from_image_delay, normalize_delay};

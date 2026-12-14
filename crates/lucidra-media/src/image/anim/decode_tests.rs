@@ -210,3 +210,35 @@ fn ac_an_4_hostile_10k_frames_streams_without_loading_all() {
     ticket.cancel();
     assert!(matches!(dec.next_frame(&ticket), FrameStep::Cancelled));
 }
+
+#[test]
+fn review_an_3_refuses_canvas_over_max_side_and_downscales_to_screen_room() {
+    // 1. Canvas wider than MAX_SIDE (8192), even if total bytes < MAX_ALLOC (e.g. 9000 x 100),
+    // must be refused with Error::TooLarge (ADR 0011 §6).
+    let mut wide_gif = testing::animated_gif(8, 6, &[([255, 0, 0], 50), ([0, 255, 0], 50)], None);
+    wide_gif[6..8].copy_from_slice(&9000u16.to_le_bytes());
+    wide_gif[8..10].copy_from_slice(&100u16.to_le_bytes());
+    assert_eq!(
+        probe_info(&wide_gif, Format::Gif),
+        Err(Error::TooLarge),
+        "canvas side > MAX_SIDE (8192) must be rejected"
+    );
+
+    // 2. Composited frame larger than screen room is downscaled before entering the ring.
+    let big = testing::animated_gif(256, 256, &[([255, 0, 0], 50), ([0, 255, 0], 50)], None);
+    let mut dec = AnimDecoder::from_bytes(Arc::new(big), Format::Gif)
+        .unwrap()
+        .expect("animated");
+    let ticket = Ticket::new();
+    match dec.next_frame_for(Some((64, 64)), &ticket) {
+        FrameStep::Frame(f) => {
+            assert!(
+                f.rgba.width <= 128 && f.rgba.height <= 128,
+                "expected downscaled frame for 64x64 room, got {}x{}",
+                f.rgba.width,
+                f.rgba.height
+            );
+        }
+        other => panic!("expected frame, got {other:?}"),
+    }
+}

@@ -63,6 +63,8 @@ pub struct AnimState {
     pub path: Option<PathBuf>,
     pub generation: u64,
     pub info: Option<AnimInfo>,
+    /// Screen-scaled frame dimensions stored in the ring (review item 3).
+    pub frame_size: (u32, u32),
     pub current: Option<FrameEntry>,
     pub ring: VecDeque<FrameEntry>,
     pub paused: bool,
@@ -95,6 +97,7 @@ impl AnimState {
         self.path = Some(path);
         self.generation = generation;
         self.info = Some(info);
+        self.frame_size = (info.width, info.height);
         self.known_total = info.frame_count;
         self.decoder = DecoderCell::default();
     }
@@ -108,6 +111,7 @@ impl AnimState {
         self.path = None;
         self.generation = 0;
         self.info = None;
+        self.frame_size = (0, 0);
         self.current = None;
         self.ring.clear();
         self.paused = false;
@@ -147,18 +151,15 @@ impl AnimState {
         usize::from(self.current.is_some()) + self.ring.len()
     }
 
-    /// Maximum total frames allowed in memory for this animation's canvas size (AC-AN-3).
+    /// Maximum total frames allowed in memory for this animation's screen-scaled frame size
+    /// (AC-AN-3, review item 3). Returns `0` if even one frame exceeds `MAX_RING_BYTES`.
     pub fn max_frames(&self) -> usize {
-        let Some(info) = self.info else {
-            return 1;
-        };
-        let frame_bytes = (info.width as usize)
-            .saturating_mul(info.height as usize)
-            .saturating_mul(4);
-        if frame_bytes == 0 {
-            return 1;
+        let (w, h) = self.frame_size;
+        let frame_bytes = (w as usize).saturating_mul(h as usize).saturating_mul(4);
+        if frame_bytes == 0 || frame_bytes > MAX_RING_BYTES {
+            return 0;
         }
-        (MAX_RING_BYTES / frame_bytes).clamp(1, MAX_RING_FRAMES)
+        (MAX_RING_BYTES / frame_bytes).min(MAX_RING_FRAMES)
     }
 
     /// How many additional frames can be decoded ahead into the ring right now, accounting for

@@ -166,3 +166,21 @@ fn ac_an_4_truncated_and_midway_error_hold_last_good_frame() {
     assert!(!anim.is_playing());
     assert_eq!(anim.current.as_ref().unwrap().index, 1);
 }
+
+#[test]
+fn review_an_3_byte_budget_holds_and_oversized_single_frame_stays_still() {
+    let t0 = Instant::now();
+    // Single 5000 x 5000 RGBA frame = 100 MB > 64 MiB MAX_RING_BYTES: must NOT clamp max_frames to 1.
+    let mut huge = AnimState::default();
+    huge.start(
+        PathBuf::from("huge.gif"),
+        1,
+        info(5000, 5000, Some(4), LoopCount::Infinite),
+        t0,
+    );
+    assert_eq!(
+        huge.max_frames(),
+        0,
+        "a single frame exceeding 64 MiB must not be allowed in the ring"
+    );
+}

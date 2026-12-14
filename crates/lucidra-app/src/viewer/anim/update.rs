@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use iced::Task;
 use iced::widget::image::Handle;
 use iced_runtime::image::allocate;
-use lucidra_media::image::anim::{AnimDecoder, AnimInfo, FrameStep};
+use lucidra_media::image::anim::{AnimDecoder, AnimInfo, FrameStep, screen_frame_size};
 use lucidra_media::image::{self as media, Rgba};
 
 use super::state::{AnimNote, FrameEntry};
@@ -95,10 +95,21 @@ impl Viewer {
         if !self.shown || self.slideshow.active || self.current() != Some(&path) {
             return;
         }
+        let room = self.room();
+        let frame_size = screen_frame_size(info.width, info.height, room);
+        let frame_bytes = (frame_size.0 as usize)
+            .saturating_mul(frame_size.1 as usize)
+            .saturating_mul(4);
+        // Review item 3: if even one screen-sized frame exceeds the 64 MiB ring budget, leave the
+        // first frame shown as a still image instead of animating over budget.
+        if frame_bytes == 0 || frame_bytes > super::MAX_RING_BYTES {
+            return;
+        }
         self.next_generation += 1;
         let generation = self.next_generation;
         let now = self.now();
         self.anim.start(path, generation, info, now);
+        self.anim.frame_size = frame_size;
         self.anim_decode_ahead();
     }
 
@@ -341,6 +352,7 @@ impl Viewer {
         };
         let generation = self.anim.generation;
         let flip = self.turns.get(&path).is_some_and(|t| t.flip);
+        let room = self.room();
         let decoder_cell = self.anim.decoder.clone();
         let priority = if self.anim.current.is_none() { 0 } else { 1 };
         self.anim.decoding = true;
@@ -380,7 +392,7 @@ impl Viewer {
                     if ticket.cancelled() {
                         return;
                     }
-                    match dec.next_frame(ticket) {
+                    match dec.next_frame_for(Some(room), ticket) {
                         FrameStep::Frame(f) => {
                             let entry = frame_entry(f.index, f.rgba, f.delay, flip);
                             let _ = to.unbounded_send(Done::Anim(AnimDone::Frame {
@@ -446,6 +458,7 @@ impl Viewer {
         self.anim.decoding = true;
         let generation = self.anim.generation;
         let flip = self.turns.get(&path).is_some_and(|t| t.flip);
+        let room = self.room();
         let decoder_cell = self.anim.decoder.clone();
         let (pool, to) = self.pool();
         let failed_to = to.clone();
@@ -478,7 +491,7 @@ impl Viewer {
                     if ticket.cancelled() {
                         return;
                     }
-                    match dec.next_frame(ticket) {
+                    match dec.next_frame_for(Some(room), ticket) {
                         FrameStep::Frame(f) => {
                             let idx = f.index;
                             last = Some(f);
