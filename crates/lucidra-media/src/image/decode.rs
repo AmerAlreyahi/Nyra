@@ -295,10 +295,12 @@ pub fn preview(src: &Source, header: &Header) -> Option<Rgba> {
     if (a / b - 1.0).abs() >= 0.05 {
         return None;
     }
-    let rgba = jpeg_or_image(thumb, None).ok()?;
+    let mut rgba = jpeg_or_image(thumb, None).ok()?;
     if (rgba.width, rgba.height) != (tw, th) {
         return None;
     }
+    // the thumbnail is in the photo's colours (the EXIF thumbnail has no profile of its own)
+    super::icc::to_srgb(src, &mut rgba);
     let (pixels, width, height) = header
         .orientation
         .apply(rgba.pixels, rgba.width, rgba.height);
@@ -428,7 +430,9 @@ fn level(src: &Source, header: &Header, want: Option<(u32, u32)>) -> Result<Rgba
         Format::Jpeg => jpeg(src, stored_want)?,
         _ => decode_image(&src.bytes, src.format)?,
     };
-    let rgba = halve_to(rgba, stored_want, MAX_SIDE);
+    let mut rgba = halve_to(rgba, stored_want, MAX_SIDE);
+    // after the halving: the screen level has a quarter of the pixels to convert
+    super::icc::to_srgb(src, &mut rgba);
     let (pixels, width, height) = header
         .orientation
         .apply(rgba.pixels, rgba.width, rgba.height);
