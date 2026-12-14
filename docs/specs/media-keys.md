@@ -27,3 +27,7 @@ Now Playing, Linux MPRIS) should control Lucidra's current song or film.
 ## Out of scope
 
 Queue/playlist in the OS panel, rating buttons, lock-screen artwork tuning.
+
+## Differences from the designs
+
+- **Settings › Player placement:** "Media keys and system controls" sits at the bottom of the existing **Audio** card on Settings › Player (so the page keeps its two-card `Video` / `Audio` layout without adding an unspec'd third card), even though the switch controls both songs and films.
