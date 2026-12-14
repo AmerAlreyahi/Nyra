@@ -39,6 +39,10 @@ impl State {
         if let Some(engine) = self.video.subscription() {
             subs.push(engine.map(Message::Video));
         }
+        // (OS media keys / now-playing panel: a channel, only while a session exists; no polling)
+        if let Some(os) = self.os_media.subscription() {
+            subs.push(os.map(Message::OsMedia));
+        }
         // (the current media's beat: only while the Resume toast counts down or the song
         // stage's chrome may hide; nothing while idle, AC-FP-11)
         // (a drag of the floating player: its release anywhere — outside the content card or the
