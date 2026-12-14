@@ -123,9 +123,10 @@ impl Viewer {
         let frame_bytes = (frame_size.0 as usize)
             .saturating_mul(frame_size.1 as usize)
             .saturating_mul(4);
-        // Review item 3: if even one screen-sized frame exceeds the 64 MiB ring budget, leave the
-        // first frame shown as a still image instead of animating over budget.
-        if frame_bytes == 0 || frame_bytes > super::MAX_RING_BYTES {
+        // Review item 3 & round-2 item 4: at least 2 screen-sized frames must fit in 64 MiB
+        // (current + 1 ahead); otherwise leave the first frame shown as a still instead of
+        // freezing on frame 0 or exceeding budget.
+        if frame_bytes == 0 || super::MAX_RING_BYTES / frame_bytes < 2 {
             return;
         }
         self.next_generation += 1;
@@ -324,8 +325,8 @@ impl Viewer {
         }
         self.anim.frame_size = new_size;
         let cap = self.anim.max_frames();
-        if cap == 0 {
-            // Even one screen-sized frame exceeds 64 MiB: fall back to showing the first frame.
+        if cap < 2 {
+            // Fewer than 2 screen-sized frames fit in 64 MiB: fall back to showing the first frame.
             self.anim.stop();
             return;
         }
