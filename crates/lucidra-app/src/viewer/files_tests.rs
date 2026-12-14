@@ -4,7 +4,9 @@
 //! files in their own tests (`ac_tr_*_real_files`).
 use super::*;
 use lucidra_platform::names::Refusal;
-use lucidra_platform::testing::{Scratch, forget, has_trash};
+use lucidra_platform::testing::Scratch;
+#[cfg(not(target_os = "macos"))] // only the real-trash test (skipped on macOS) uses these
+use lucidra_platform::testing::{forget, has_trash};
 
 fn viewer(n: usize, index: usize) -> Viewer {
     Viewer {
@@ -662,6 +664,7 @@ fn ac_tr_5_real_files_a_trash_and_an_undo_round_trip_through_the_jobs() {
     forget(&a);
 }
 
+#[cfg(not(target_os = "macos"))]
 fn trashed_for_real(v: &mut Viewer, done: Done) {
     send(v, Act::Done(done));
 }
