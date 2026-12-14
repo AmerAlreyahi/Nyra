@@ -40,8 +40,9 @@ pub enum Step {
     /// The full level ([`full`]).
     Full(Rgba),
     /// The file is an animated GIF, WebP or APNG (`docs/specs/animated.md`, AC-AN-1).
-    /// Emitted only for multi-frame files; still images never emit this step.
-    Animated(anim::AnimInfo),
+    /// Emitted only for multi-frame files; carries the already-read [`decode::SharedSource`] so
+    /// playback reuses the bytes and keeps the decode-budget reservation alive (review item 15).
+    Animated(anim::AnimInfo, decode::SharedSource),
 }
 
 /// Opens `path` for display in a `room` px stage (device px): header → preview → facts →
@@ -130,7 +131,7 @@ pub fn open_with(
     if live()
         && let Ok(Some(info)) = anim::probe_info(&src.bytes, src.format)
     {
-        on(Ok(Step::Animated(info)));
+        on(Ok(Step::Animated(info, src.into_shared())));
     }
 }
 

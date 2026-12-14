@@ -13,6 +13,7 @@ use iced::widget::image::Handle;
 use iced_runtime::image::Allocation;
 use lucidra_media::image::Ticket;
 use lucidra_media::image::anim::{AnimDecoder, AnimInfo, LoopCount};
+use lucidra_media::image::decode::SharedSource;
 
 /// Worker-owned streaming decoder handle. The UI thread never locks it; it only clones the `Arc`
 /// to hand to pool jobs and drops it on `stop()`.
@@ -94,6 +95,8 @@ pub struct AnimState {
     pub in_flight_alloc: usize,
     /// Shared streaming decoder held for decode-ahead jobs on the pool (never locked on UI thread).
     pub decoder: DecoderCell,
+    /// Shared bytes + decode-budget reservation reused from `open_with` (review item 15).
+    pub source: Option<SharedSource>,
     /// High-water mark of pixel bytes held in `current` + `ring` (measured in perf tests).
     pub peak_bytes: usize,
 }
@@ -136,6 +139,7 @@ impl AnimState {
         self.in_flight_decode = 0;
         self.in_flight_alloc = 0;
         self.decoder = DecoderCell::default();
+        self.source = None;
         self.peak_bytes = 0;
     }
 

@@ -26,3 +26,12 @@ fn review_an_14_shortcuts_sheet_says_shift_space_is_previous_photo() {
         ar.k_v_anim_play
     );
 }
+
+#[test]
+fn review_an_15_shortcuts_sheet_lists_anim_rows() {
+    let s = crate::i18n::s();
+    let rows = super::viewer_rows(false, s);
+    let keys = |label: &str| rows.iter().find(|r| r.0 == label).map(|r| r.1.to_vec());
+    assert_eq!(keys(s.k_v_anim_play), Some(vec!["Space", "Shift Space"]));
+    assert_eq!(keys(s.k_v_anim_step), Some(vec![",", "."]));
+}

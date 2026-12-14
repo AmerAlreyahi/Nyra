@@ -114,7 +114,12 @@ pub enum Done {
     /// A job failed: the open (`Stage::Screen`: header, preview, screen level) or the full level.
     Failed(PathBuf, u64, Error, Stage),
     /// The file is an animated GIF, WebP or APNG (`docs/specs/animated.md`, AC-AN-1).
-    Animated(PathBuf, u64, media::anim::AnimInfo),
+    Animated(
+        PathBuf,
+        u64,
+        media::anim::AnimInfo,
+        media::decode::SharedSource,
+    ),
     /// Pool result for active animated playback.
     Anim(anim::AnimDone),
 }
@@ -153,6 +158,9 @@ pub struct Slot {
     pub error: Option<Error>,
     /// Present only for multi-frame GIF / WebP / APNG files (`None` for still images).
     pub anim_info: Option<media::anim::AnimInfo>,
+    /// Shared bytes + decode-budget reservation from `open_with`, reused by `AnimDecoder`
+    /// without re-reading disk (review item 15).
+    pub anim_source: Option<media::decode::SharedSource>,
 }
 
 impl Slot {
