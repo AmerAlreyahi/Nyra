@@ -402,8 +402,9 @@ impl Viewer {
     }
 
     /// Re-mirrors the current animation frame, cancels stale in-flight batches, bumps generation,
-    /// and rewinds the decoder to `current.index + 1` so flipping mid-play skips no frames
-    /// (AC-AN-2, review item 15).
+    /// and rewinds the decoder to `current.index + 1` at screen room size — holding `decoding=true`
+    /// until the rewind finishes (`BatchDone`) so decode-ahead never races the rewind and flipping
+    /// mid-play (even twice rapidly) skips no frames (AC-AN-2, round-2 item 7).
     pub(crate) fn anim_on_flip(&mut self, path: &Path) {
         if !self.anim.active || self.anim.path.as_deref() != Some(path) {
             return;
@@ -418,66 +419,77 @@ impl Viewer {
         self.anim.ring.clear();
         self.anim.in_flight_decode = 0;
         self.anim.in_flight_alloc = 0;
-        self.anim.decoding = false;
+        // Hold `decoding = true` until this rewind job sends `BatchDone` so `anim_decode_ahead`
+        // cannot race on `decoder_cell` before the rewind lands.
+        self.anim.decoding = true;
 
         let generation = self.anim.generation;
         let cur = self.anim.current.clone();
         let cur_idx = cur.as_ref().map(|f| f.index);
-        if let Some(cur) = cur
-            && cur.flipped != want_flip
-        {
-            let path_buf = path.to_path_buf();
-            let decoder_cell = self.anim.decoder.clone();
-            let (pool, to) = self.pool();
-            pool.submit(
-                0,
-                move |ticket| {
-                    // Rewind the streaming decoder to `cur.index + 1` so the next decode-ahead
-                    // batch continues right after the flipped frame with zero skipped frames.
-                    if let Some(idx) = cur_idx {
-                        let mut guard = decoder_cell.0.lock().unwrap_or_else(|e| e.into_inner());
-                        if let Some(dec) = guard.as_mut()
-                            && dec.rewind().is_ok()
-                        {
-                            for _ in 0..=idx {
-                                if ticket.cancelled() {
-                                    break;
-                                }
-                                if !matches!(dec.next_frame(ticket), FrameStep::Frame(_)) {
-                                    break;
-                                }
+        let path_buf = path.to_path_buf();
+        let room = self.room();
+        let decoder_cell = self.anim.decoder.clone();
+        let (pool, to) = self.pool();
+        let ticket = pool.submit(
+            0,
+            move |ticket| {
+                // Rewind the streaming decoder to `cur.index + 1` at `room` size on EVERY flip
+                // that cleared the ring (even if `cur.flipped == want_flip` after a double flip).
+                if let Some(idx) = cur_idx {
+                    let mut guard = decoder_cell.0.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(dec) = guard.as_mut()
+                        && dec.rewind().is_ok()
+                    {
+                        for _ in 0..=idx {
+                            if ticket.cancelled() {
+                                return;
+                            }
+                            if !matches!(
+                                dec.next_frame_for(Some(room), ticket),
+                                FrameStep::Frame(_)
+                            ) {
+                                break;
                             }
                         }
                     }
-                    if let Handle::Rgba {
+                }
+                if ticket.cancelled() {
+                    return;
+                }
+                if let Some(cur) = cur
+                    && cur.flipped != want_flip
+                    && let Handle::Rgba {
                         width,
                         height,
                         pixels,
                         ..
                     } = &cur.handle
-                    {
-                        let mut px = pixels.to_vec();
-                        media::orient::mirror(&mut px, *width);
-                        let mirrored = FrameEntry {
-                            index: cur.index,
-                            handle: Handle::from_rgba(*width, *height, px),
-                            width: *width,
-                            height: *height,
-                            delay: cur.delay,
-                            flipped: want_flip,
-                            alloc: None,
-                        };
-                        let _ = to.unbounded_send(Done::Anim(AnimDone::SeekFrame {
-                            path: path_buf,
-                            generation,
-                            frame: mirrored,
-                        }));
-                    }
-                },
-                || {},
-            );
-        }
-        self.anim_decode_ahead();
+                {
+                    let mut px = pixels.to_vec();
+                    media::orient::mirror(&mut px, *width);
+                    let mirrored = FrameEntry {
+                        index: cur.index,
+                        handle: Handle::from_rgba(*width, *height, px),
+                        width: *width,
+                        height: *height,
+                        delay: cur.delay,
+                        flipped: want_flip,
+                        alloc: None,
+                    };
+                    let _ = to.unbounded_send(Done::Anim(AnimDone::SeekFrame {
+                        path: path_buf.clone(),
+                        generation,
+                        frame: mirrored,
+                    }));
+                }
+                let _ = to.unbounded_send(Done::Anim(AnimDone::BatchDone {
+                    path: path_buf,
+                    generation,
+                }));
+            },
+            || {},
+        );
+        self.anim.ticket = Some(ticket);
     }
 
     fn upload_anim_frame(
