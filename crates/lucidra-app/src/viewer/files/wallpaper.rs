@@ -33,10 +33,13 @@ impl Viewer {
     pub(super) fn wallpaper_set(&mut self, result: Result<Option<Previous>, Failure>) -> Task<Msg> {
         match result {
             Err(why) => self.failed(Op::Wallpaper, why),
-            Ok(previous) => self
-                .edits
-                .undo
-                .push(Entry::Wallpaper { previous }, Instant::now()),
+            Ok(previous) => {
+                // (the clean-up of this set may have deleted what an older Undo would restore)
+                self.edits.undo.forget_wallpapers();
+                self.edits
+                    .undo
+                    .push(Entry::Wallpaper { previous }, Instant::now());
+            }
         }
         Task::none()
     }
