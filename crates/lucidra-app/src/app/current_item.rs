@@ -299,7 +299,7 @@ impl State {
     /// Something other than the pointer keeps the Viewer's chrome up (AC-UXF-1): its info panel, a
     /// menu or dialog over it, keyboard focus on a chrome control.
     pub(super) fn viewer_held(&self) -> bool {
-        self.settings.viewer.info
+        (self.settings.viewer.info && self.viewer.slideshow.allows_info())
             || self.ctx.is_some()
             || self.modal != Modal::None
             || lucidra_kit::focus::holding()
