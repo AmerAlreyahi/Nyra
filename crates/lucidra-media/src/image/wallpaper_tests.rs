@@ -129,3 +129,54 @@ fn ac_wp_2_a_file_that_is_not_a_picture_makes_no_copy() {
     assert!(write_copy(&dir.join("gone.jpg"), (100, 100), &dest).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Review 5: a big reduction goes through the library's reducer (no f32 resize), the cut lands within a
+/// pixel of the target and never above it.
+#[test]
+fn review_wp_5_a_big_reduction_lands_on_the_target() {
+    let dir = scratch("reduce");
+    let photo = dir.join("big.jpg");
+    std::fs::write(
+        &photo,
+        testing::jpeg_of(&halves(1000, 750, false), 1000, 750),
+    )
+    .unwrap();
+    let (w, h) = write_copy(&photo, (130, 100), &dir.join("c.jpg")).unwrap();
+    let want = cut(1000, 750, (130, 100));
+    assert!(
+        w.abs_diff(want.0) <= 1 && h.abs_diff(want.1) <= 1,
+        "{w}x{h} vs {want:?}"
+    );
+    let px = read(&dir.join("c.jpg"));
+    assert_eq!((px.width, px.height), (w, h));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Perf (docs/perf.md "Set as wallpaper"): a 24 MP JPEG cut for the room in `LUCIDRA_WP_ROOM`
+/// (`3840x2160`): wall time and the process's peak RSS. One room per process (the peak is a
+/// high-water mark): `LUCIDRA_WP_ROOM=1920x1080 cargo test -p lucidra-media --release perf_wp -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn perf_wp_24mp_copy() {
+    let room = std::env::var("LUCIDRA_WP_ROOM").unwrap_or_else(|_| "3840x2160".into());
+    let (w, h) = room.split_once('x').unwrap();
+    let room: (u32, u32) = (w.parse().unwrap(), h.parse().unwrap());
+    // (the fixture is made by the first run and kept: building it would be the peak otherwise)
+    let dir = std::env::temp_dir().join("lucidra-wp-perf");
+    std::fs::create_dir_all(&dir).unwrap();
+    let photo = dir.join("big.jpg");
+    if !photo.exists() {
+        let px = halves(6000, 4000, false);
+        std::fs::write(&photo, testing::jpeg_of(&px, 6000, 4000)).unwrap();
+        println!("fixture made: run again");
+        return;
+    }
+    let t = std::time::Instant::now();
+    let size = write_copy(&photo, room, &dir.join("c.jpg")).unwrap();
+    let ms = t.elapsed().as_millis();
+    let rss = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| s.lines().find(|l| l.starts_with("VmHWM")).map(String::from))
+        .unwrap_or_default();
+    println!("PERF wp 24MP -> {room:?} = {size:?}: {ms} ms, {rss}");
+}

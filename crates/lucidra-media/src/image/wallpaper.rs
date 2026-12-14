@@ -27,6 +27,9 @@ pub fn cut(width: u32, height: u32, room: (u32, u32)) -> (u32, u32) {
 
 /// Writes the wallpaper copy of the photo at `photo` for a screen of `room` px to `dest` (its folder
 /// is made; the file appears whole or not at all). The size it was cut to.
+// ponytail: a RAW photo is cut from its embedded preview when it has one of at least 640 px (what
+// the Viewer shows first), not from a full develop: a soft wallpaper on a big screen. Develop the
+// RAW at the screen's size when an owner test shows it.
 pub fn write_copy(photo: &Path, room: (u32, u32), dest: &Path) -> Result<(u32, u32), Error> {
     let src = decode::read(photo)?;
     let header = decode::header(&src)?;
@@ -55,16 +58,10 @@ fn shown(
 ) -> Result<(Rgba, (u32, u32)), Error> {
     let mut px = decode::screen(src, header, want)?;
     if (px.width, px.height) != want && px.width >= want.0 && px.height >= want.1 {
-        // (the DCT-scaled level is a size up from the screen's: the last step is an exact one)
-        let buf = image::RgbaImage::from_raw(px.width, px.height, px.pixels)
-            .ok_or_else(|| Error::Damaged("pixel buffer".into()))?;
-        let r =
-            image::imageops::resize(&buf, want.0, want.1, image::imageops::FilterType::Lanczos3);
-        px = Rgba {
-            width: want.0,
-            height: want.1,
-            pixels: r.into_raw(),
-        };
+        // (the library's own reducer: halve while both sides stay at least the target, then one
+        // streaming area-average step to the target; the `image` crate's Lanczos took 245 MB of
+        // f32 scratch and 400 ms for 24 MP -> 4K. It may land a pixel off `want` by rounding.)
+        px = decode::halve_to(px, Some(want), want.0.max(want.1));
     }
     if decode::has_alpha(&px) {
         for p in px.pixels.as_chunks_mut::<4>().0 {
