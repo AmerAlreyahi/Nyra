@@ -57,6 +57,34 @@ impl Budget {
         }
     }
 
+    /// Like [`Self::reserve`], but wakes periodically to check `cancelled` so a cancelled job
+    /// returns `None` promptly instead of blocking until another decode frees budget (round-3
+    /// item 8).
+    pub fn reserve_cancellable(
+        &'static self,
+        bytes: u64,
+        cancelled: impl Fn() -> bool,
+    ) -> Option<Reservation> {
+        const SLICE: std::time::Duration = std::time::Duration::from_millis(25);
+        let want = self.clamp(bytes);
+        let mut used = self.lock();
+        while *used + want > self.total {
+            if cancelled() {
+                return None;
+            }
+            let (guard, _) = self
+                .freed
+                .wait_timeout(used, SLICE)
+                .unwrap_or_else(|e| e.into_inner());
+            used = guard;
+        }
+        *used += want;
+        Some(Reservation {
+            budget: self,
+            bytes: want,
+        })
+    }
+
     fn clamp(&self, bytes: u64) -> usize {
         usize::try_from(bytes).unwrap_or(usize::MAX).min(self.total)
     }
