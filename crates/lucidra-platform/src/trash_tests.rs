@@ -4,6 +4,8 @@
 //! `LUCIDRA_REQUIRE_TRASH=1`, which makes a missing trash a failure (the CI jobs set it).
 use super::*;
 use crate::testing::{Scratch, forget, has_trash};
+#[cfg(not(target_os = "macos"))]
+// every use is in a test macOS skips (its Undo is "open the Trash")
 use std::fs;
 
 #[test]
