@@ -75,6 +75,9 @@ fn run_within(cmd: &Cmd, deadline: Duration) -> Result<String, Failure> {
         text
     });
     let end = Instant::now() + deadline;
+    // ponytail: a 10 ms poll of `try_wait` (std has no timed wait); at most a few polls a second
+    // for a call the user asked for, so no busy loop. Use a pidfd / `wait_timeout` crate if a
+    // desktop's tool ever needs to be waited on for long.
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -82,10 +85,18 @@ fn run_within(cmd: &Cmd, deadline: Duration) -> Result<String, Failure> {
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = reader.join();
+                // (the reader is left to end by itself: a grandchild that kept the pipe open must
+                // not hold us here)
+                drop(reader);
                 return Err(Failure::Failed(format!("{} timed out", cmd.program)));
             }
-            Err(e) => return Err(Failure::of_io(&e)),
+            Err(e) => {
+                // (the child is ours to stop and reap whatever went wrong)
+                let _ = child.kill();
+                let _ = child.wait();
+                drop(reader);
+                return Err(Failure::of_io(&e));
+            }
         }
     };
     let text = reader.join().unwrap_or_default();
@@ -125,6 +136,9 @@ impl Desktop for Linux {
             ));
         }
         let adapter = self.adapter().ok_or(Failure::Unsupported)?;
+        if detect::refused_path(adapter, picture) {
+            return Err(Failure::UnsafePath);
+        }
         let cmds: Vec<Cmd> = match adapter {
             Adapter::Xfce => {
                 let listing = run(&Cmd {

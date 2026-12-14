@@ -103,6 +103,16 @@ fn gsettings(a: Adapter) -> Option<(&'static str, &'static [&'static str], bool)
     }
 }
 
+/// This desktop's tool cannot be handed `path` safely. `swaymsg` joins its arguments and sway runs
+/// the line through wordexp, which expands `$` and backticks even inside double quotes and
+/// reads `'` as a quote of its own.
+// ponytail: refused, not escaped: Lucidra's data folder is under the user's home, so only a home
+// with one of these characters in its name hits this; add an escaping layer (or a symlink under
+// /tmp) if a Sway user reports it.
+pub fn refused_path(a: Adapter, path: &Path) -> bool {
+    a == Adapter::Sway && path.to_string_lossy().contains(['\'', '$', '`'])
+}
+
 /// The commands that show `path` filling every screen, in order.
 pub fn set_cmds(a: Adapter, path: &Path, has: &dyn Fn(&str) -> bool) -> Vec<Cmd> {
     let p = path.to_string_lossy();

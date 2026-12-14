@@ -424,3 +424,20 @@ fn review_wp2_3_a_failed_get_of_the_dark_key_is_optional() {
     let no_light = [(&cmds[0], None), (&cmds[1], light)];
     assert_eq!(detect::in_use_of(&no_light), None);
 }
+
+/// WP-2 item 4: sway's wordexp expands `$` and backticks inside double quotes and reads `'`: such a
+/// path is refused for Sway only.
+#[test]
+fn review_wp2_4_sway_refuses_paths_wordexp_would_expand() {
+    for bad in ["/h/it's/w.jpg", "/h/$HOME/w.jpg", "/h/`id`/w.jpg"] {
+        assert!(detect::refused_path(Adapter::Sway, Path::new(bad)), "{bad}");
+        assert!(
+            !detect::refused_path(Adapter::Gnome, Path::new(bad)),
+            "{bad}"
+        );
+    }
+    assert!(!detect::refused_path(
+        Adapter::Sway,
+        Path::new("/h/a b,c;d \"e\"/w.jpg")
+    ));
+}
