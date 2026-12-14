@@ -3,6 +3,11 @@
 //! folder that goes with the test, and the probe for a usable OS trash.
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// Makes every scratch folder unique within the process (tests run in parallel; a reused tag
+/// once made two tests delete each other's folder).
+static N: AtomicU32 = AtomicU32::new(0);
 
 /// A fresh folder on the home's own disk (an OS trash needs a drive it can use; the temp dir may
 /// be a RAM disk with none) that is removed when the test ends. Only ever our own scratch folder.
@@ -15,7 +20,11 @@ impl Scratch {
             .map(PathBuf::from)
             .filter(|h| h.is_dir())
             .unwrap_or_else(std::env::temp_dir);
-        let dir = base.join(format!(".lucidra-test-{tag}-{}", std::process::id()));
+        let dir = base.join(format!(
+            ".lucidra-test-{tag}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Scratch(dir)
@@ -39,6 +48,30 @@ impl Drop for Scratch {
         }
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+/// The folder `d` is on tells `x` from `X` (two entries). Probed, not assumed from the OS: APFS and
+/// NTFS default to no, a Linux mount may be either. A test whose setup needs two names that differ
+/// only in case skips (`SKIPPED` on stderr) when this is false.
+pub fn case_sensitive(d: &Scratch) -> bool {
+    let probe = Scratch::new("case-probe");
+    let _ = (d, probe.file("x", ""), probe.file("X", ""));
+    let yes = fs::read_dir(&probe.0).is_ok_and(|r| r.count() == 2);
+    if !yes {
+        eprintln!("SKIPPED: this disk does not tell x from X apart");
+    }
+    yes
+}
+
+/// The disk accepts a file name that is not valid UTF-8 (APFS refuses with EILSEQ). Same skip.
+#[cfg(unix)]
+pub fn byte_names(d: &Scratch) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let yes = fs::write(d.0.join(std::ffi::OsStr::from_bytes(b"probe\xe9")), "").is_ok();
+    if !yes {
+        eprintln!("SKIPPED: this disk refuses file names that are not UTF-8");
+    }
+    yes
 }
 
 /// The OS has a trash these tests can use (probed by trashing a file in `d`); else the test is to
