@@ -320,15 +320,12 @@ fn review_an_13_gif_netscape_loop_count_n_means_n_plus_1_plays() {
 
 #[test]
 fn review_an_15_open_reuses_source_bytes_without_second_read() {
-    use std::sync::atomic::Ordering;
-
     let dir = std::env::temp_dir().join(format!("lucidra-review-an-15-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("reuse.gif");
     let bytes = testing::animated_gif(8, 6, &[([255, 0, 0], 40), ([0, 255, 0], 40)], None);
     std::fs::write(&path, &bytes).unwrap();
 
-    let opens_before = crate::image::decode::SOURCE_OPENS.load(Ordering::Relaxed);
     let mut got_shared = None;
     crate::image::open(&path, (64, 64), &Ticket::new(), |step| {
         if let Ok(crate::image::Step::Animated(_, shared)) = step {
@@ -336,6 +333,12 @@ fn review_an_15_open_reuses_source_bytes_without_second_read() {
         }
     });
     let shared = got_shared.expect("open must emit Step::Animated with SharedSource");
+    // Delete the file on disk before constructing AnimDecoder: proves from_shared reuses the
+    // already-read bytes (and its budget reservation) without a second disk open, and is immune
+    // to parallel tests mutating the global SOURCE_OPENS counter.
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!path.exists());
+
     let mut dec = AnimDecoder::from_shared(shared)
         .expect("from_shared ok")
         .expect("animated");
@@ -343,11 +346,8 @@ fn review_an_15_open_reuses_source_bytes_without_second_read() {
         dec.next_frame(&Ticket::new()),
         FrameStep::Frame(_)
     ));
-    let opens_after = crate::image::decode::SOURCE_OPENS.load(Ordering::Relaxed);
-    assert_eq!(
-        opens_after - opens_before,
-        1,
-        "animated playback must reuse open_with bytes without reading the file a second time"
-    );
-    let _ = std::fs::remove_dir_all(&dir);
+    assert!(matches!(
+        dec.next_frame(&Ticket::new()),
+        FrameStep::Frame(_)
+    ));
 }
