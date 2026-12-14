@@ -96,7 +96,7 @@ pub fn prune(dir: &Path, keep: Option<&[PathBuf]>) -> usize {
     };
     let keep: Vec<&std::ffi::OsStr> = keep.iter().filter_map(|p| p.file_name()).collect();
     // newest first (a copy whose time cannot be read counts as the oldest)
-    copies.sort_by(|a, b| b.0.cmp(&a.0));
+    copies.sort_by_key(|c| std::cmp::Reverse(c.0));
     for (_, name, path) in copies.into_iter().skip(KEEP_NEWEST) {
         if !keep.contains(&name.as_os_str()) {
             gone += usize::from(std::fs::remove_file(path).is_ok());
