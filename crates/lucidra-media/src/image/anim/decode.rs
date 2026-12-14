@@ -4,7 +4,7 @@
 //! existing decode size budget (`MAX_ALLOC`) and cancels cleanly via [`Ticket`].
 use std::io::Cursor;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use image::codecs::gif::GifDecoder;
@@ -356,20 +356,28 @@ fn scan_apng_actl(bytes: &[u8]) -> (usize, LoopCount) {
     (0, LoopCount::Infinite)
 }
 
-/// Streaming, cancellable, size-budgeted frame decoder for animated GIF, WebP and APNG.
-pub struct AnimDecoder {
-    bytes: Arc<Vec<u8>>,
-    info: AnimInfo,
-    frames: image::Frames<'static>,
-    next_index: usize,
-    decoded_any: bool,
+enum DecoderCmd {
+    Next {
+        room: Option<(u32, u32)>,
+        ticket: Ticket,
+        reply: mpsc::SyncSender<FrameStep>,
+    },
+    Rewind {
+        reply: mpsc::SyncSender<Result<(), Error>>,
+    },
 }
 
-// SAFETY: `frames` is only constructed in `make_frames` from `GifDecoder`, `WebPDecoder`, or
-// `ApngDecoder` over `Cursor<SharedBytes>` — all three are statically asserted `Send` in
-// `make_frames`. `image::Frames<'static>` is only `!Send` because `image` 0.25 erases its
-// iterator into `Box<dyn Iterator>` without `+ Send`.
-unsafe impl Send for AnimDecoder {}
+/// Streaming, cancellable, size-budgeted frame decoder for animated GIF, WebP and APNG.
+///
+/// `image::Frames<'static>` is `!Send` (its internal `Box<dyn Iterator>` omits `+ Send`), so the
+/// decoder keeps `Frames` confined to one sleeping worker thread (`mpsc::Receiver::recv`, zero
+/// polling, exits immediately on drop). That makes `AnimDecoder` safely `Send` with zero `unsafe`
+/// (review item 11).
+pub struct AnimDecoder {
+    info: AnimInfo,
+    next_index: usize,
+    tx: mpsc::SyncSender<DecoderCmd>,
+}
 
 impl AnimDecoder {
     /// Opens an animated image from disk using the existing size-budgeted reader.
@@ -390,13 +398,18 @@ impl AnimDecoder {
         let Some(info) = probe_info(&bytes, format)? else {
             return Ok(None);
         };
-        let frames = make_frames(bytes.clone(), format)?;
+        let (tx, rx) = mpsc::sync_channel::<DecoderCmd>(1);
+        let (init_tx, init_rx) = mpsc::sync_channel::<Result<(), Error>>(1);
+        let thread_bytes = bytes;
+        std::thread::Builder::new()
+            .name("lucidra-anim-dec".into())
+            .spawn(move || run_decoder_thread(thread_bytes, format, rx, init_tx))
+            .map_err(|e| Error::Io(e.to_string()))?;
+        init_rx.recv().unwrap_or_else(|_| Err(Error::Crashed))?;
         Ok(Some(AnimDecoder {
-            bytes,
             info,
-            frames,
             next_index: 0,
-            decoded_any: false,
+            tx,
         }))
     }
 
@@ -412,9 +425,15 @@ impl AnimDecoder {
 
     /// Resets the decoder to frame 0 without re-reading disk.
     pub fn rewind(&mut self) -> Result<(), Error> {
-        self.frames = make_frames(self.bytes.clone(), self.info.format)?;
-        self.next_index = 0;
-        Ok(())
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        self.tx
+            .send(DecoderCmd::Rewind { reply: reply_tx })
+            .map_err(|_| Error::Crashed)?;
+        let res = reply_rx.recv().unwrap_or(Err(Error::Crashed));
+        if res.is_ok() {
+            self.next_index = 0;
+        }
+        res
     }
 
     /// Decodes the next frame at full canvas resolution, stopping if `ticket` is cancelled.
@@ -428,60 +447,131 @@ impl AnimDecoder {
         if ticket.cancelled() {
             return FrameStep::Cancelled;
         }
-        match self.frames.next() {
-            None => FrameStep::Done,
-            Some(Ok(frame)) => {
-                if ticket.cancelled() {
-                    return FrameStep::Cancelled;
-                }
-                let delay = from_image_delay(frame.delay());
-                let buf = frame.into_buffer();
-                let (width, height) = (buf.width(), buf.height());
-                let mut rgba = Rgba {
-                    width,
-                    height,
-                    pixels: buf.into_raw(),
-                };
-                if let Some(room) = room {
-                    let fit = decode::fit_size(width, height, room);
-                    rgba = decode::halve_to(rgba, Some(fit), MAX_SIDE);
-                }
-                let index = self.next_index;
-                self.next_index += 1;
-                self.decoded_any = true;
-                FrameStep::Frame(AnimFrame { index, rgba, delay })
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        if self
+            .tx
+            .send(DecoderCmd::Next {
+                room,
+                ticket: ticket.clone(),
+                reply: reply_tx,
+            })
+            .is_err()
+        {
+            return FrameStep::Error(Error::Crashed);
+        }
+        let step = reply_rx.recv().unwrap_or(FrameStep::Error(Error::Crashed));
+        if matches!(step, FrameStep::Frame(_)) {
+            self.next_index += 1;
+        }
+        step
+    }
+}
+
+fn run_decoder_thread(
+    bytes: Arc<Vec<u8>>,
+    format: Format,
+    rx: mpsc::Receiver<DecoderCmd>,
+    init_tx: mpsc::SyncSender<Result<(), Error>>,
+) {
+    let mut frames = match make_frames(bytes.clone(), format) {
+        Ok(f) => {
+            let _ = init_tx.send(Ok(()));
+            f
+        }
+        Err(e) => {
+            let _ = init_tx.send(Err(e));
+            return;
+        }
+    };
+    let mut next_index = 0usize;
+    let mut decoded_any = false;
+    while let Ok(cmd) = rx.recv() {
+        match cmd {
+            DecoderCmd::Rewind { reply } => {
+                let res = make_frames(bytes.clone(), format).map(|f| {
+                    frames = f;
+                    next_index = 0;
+                });
+                let _ = reply.send(res);
             }
-            Some(Err(e)) => {
-                if self.decoded_any && is_truncation_error(&e) {
-                    FrameStep::Truncated
-                } else {
-                    FrameStep::Error(decode::image_error(e))
-                }
+            DecoderCmd::Next {
+                room,
+                ticket,
+                reply,
+            } => {
+                let step = decode_one(
+                    &mut frames,
+                    &mut next_index,
+                    &mut decoded_any,
+                    room,
+                    &ticket,
+                );
+                let _ = reply.send(step);
+            }
+        }
+    }
+}
+
+fn decode_one(
+    frames: &mut image::Frames<'static>,
+    next_index: &mut usize,
+    decoded_any: &mut bool,
+    room: Option<(u32, u32)>,
+    ticket: &Ticket,
+) -> FrameStep {
+    if ticket.cancelled() {
+        return FrameStep::Cancelled;
+    }
+    match frames.next() {
+        None => FrameStep::Done,
+        Some(Ok(frame)) => {
+            if ticket.cancelled() {
+                return FrameStep::Cancelled;
+            }
+            let delay = from_image_delay(frame.delay());
+            let buf = frame.into_buffer();
+            let (width, height) = (buf.width(), buf.height());
+            let mut rgba = Rgba {
+                width,
+                height,
+                pixels: buf.into_raw(),
+            };
+            if let Some(room) = room {
+                let fit = decode::fit_size(width, height, room);
+                rgba = decode::halve_to(rgba, Some(fit), MAX_SIDE);
+            }
+            let index = *next_index;
+            *next_index += 1;
+            *decoded_any = true;
+            FrameStep::Frame(AnimFrame { index, rgba, delay })
+        }
+        Some(Err(e)) => {
+            if *decoded_any && is_truncation_error(&e) {
+                FrameStep::Truncated
+            } else {
+                FrameStep::Error(decode::image_error(e))
             }
         }
     }
 }
 
 fn make_frames(bytes: Arc<Vec<u8>>, format: Format) -> Result<image::Frames<'static>, Error> {
-    fn assert_send<T: Send>(v: T) -> T {
-        v
-    }
     let cursor = Cursor::new(SharedBytes(bytes));
     let limits = image_limits();
     match format {
         Format::Gif => {
-            let mut dec = assert_send(GifDecoder::new(cursor).map_err(decode::image_error)?);
+            let mut dec = GifDecoder::new(cursor).map_err(decode::image_error)?;
             dec.set_limits(limits).map_err(decode::image_error)?;
             Ok(dec.into_frames())
         }
         Format::WebP => {
-            let mut dec = assert_send(WebPDecoder::new(cursor).map_err(decode::image_error)?);
+            let mut dec = WebPDecoder::new(cursor).map_err(decode::image_error)?;
             dec.set_limits(limits).map_err(decode::image_error)?;
             Ok(dec.into_frames())
         }
         Format::Png => {
             let dec = PngDecoder::with_limits(cursor, limits).map_err(decode::image_error)?;
-            let apng = assert_send(dec.apng().map_err(decode::image_error)?);
+            let apng = dec.apng().map_err(decode::image_error)?;
             Ok(apng.into_frames())
         }
         other => Err(Error::Unsupported(other.extensions()[0].into())),

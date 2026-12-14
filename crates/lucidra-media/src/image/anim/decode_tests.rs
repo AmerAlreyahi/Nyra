@@ -242,3 +242,14 @@ fn review_an_3_refuses_canvas_over_max_side_and_downscales_to_screen_room() {
         other => panic!("expected frame, got {other:?}"),
     }
 }
+
+#[test]
+fn review_an_11_anim_decoder_is_send_without_unsafe() {
+    fn assert_send<T: Send>() {}
+    assert_send::<AnimDecoder>();
+    let src = include_str!("decode.rs");
+    assert!(
+        !src.contains("unsafe "),
+        "anim/decode.rs must not rely on unsafe impl Send"
+    );
+}
