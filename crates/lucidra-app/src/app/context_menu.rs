@@ -97,6 +97,7 @@ impl State {
                     Choice::Audio(id) => self.video_msg(video::Msg::Audio(Some(id))),
                     Choice::Subtitle(id) => self.video_msg(video::Msg::Subtitle(id)),
                     Choice::LoadSubtitle => self.video_msg(video::Msg::LoadSubtitle),
+                    Choice::Wallpaper(scope) => self.wallpaper(scope),
                 };
             }
             context::Msg::Key(k) => {
@@ -307,6 +308,39 @@ impl State {
             (Place::Text(field, sel), _) => self.ctx_text(field, sel, action),
             _ => Task::none(),
         }
+    }
+
+    /// Set as wallpaper (the Viewer's menu, AC-WP-1): asks iced where the window is (an event,
+    /// not a poll), then `wallpaper_at` acts.
+    pub(super) fn wallpaper(&mut self, scope: lucidra_platform::wallpaper::Scope) -> Task<Message> {
+        match self.window {
+            Some(id) => window::position(id).map(move |p| Message::Wallpaper(scope, p)),
+            None => self.wallpaper_at(scope, None),
+        }
+    }
+
+    /// The window's centre as the OS's desktop measures it (physical px; a window the toolkit
+    /// cannot place, as on Wayland, counts as at the desktop's origin), then the photo is set.
+    pub(super) fn wallpaper_at(
+        &mut self,
+        scope: lucidra_platform::wallpaper::Scope,
+        at: Option<Point>,
+    ) -> Task<Message> {
+        let (k, size) = (f64::from(self.device_scale()), self.window_size);
+        let (x, y) = at.map_or((0.0, 0.0), |p| {
+            (
+                f64::from(p.x + size.width / 2.0) * k,
+                f64::from(p.y + size.height / 2.0) * k,
+            )
+        });
+        let spot = lucidra_platform::wallpaper::Spot {
+            x,
+            y,
+            scale: f64::from(self.os_scale),
+        };
+        self.viewer_msg(viewer::Msg::Files(viewer::files::Act::Wallpaper(
+            scope, spot,
+        )))
     }
 
     /// Copy image (the Viewer's menu row, Ctrl+C): the picture on screen to the clipboard, on

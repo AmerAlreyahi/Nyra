@@ -13,6 +13,7 @@ use windows::core::{HSTRING, PCWSTR, PWSTR};
 
 use super::{Desktop, Failure, Previous, Resolved, Scope, Spot, Target};
 
+#[derive(Debug)]
 pub struct Windows;
 
 /// COM on this thread for as long as it lives (the interface must be dropped first: declare it
