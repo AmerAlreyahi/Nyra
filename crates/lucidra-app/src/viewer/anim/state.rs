@@ -160,6 +160,12 @@ impl AnimState {
         self.active && !self.paused && !self.finished && !self.hidden
     }
 
+    /// True while Space should toggle pause/resume rather than stepping to the next photo
+    /// (review item 8: finished animations behave like stills on Space).
+    pub fn can_toggle_pause(&self) -> bool {
+        self.active && !self.finished
+    }
+
     /// Updates window visibility (review item 6): hiding stops wake-ups; restoring resumes.
     pub fn set_hidden(&mut self, hidden: bool, now: Instant) {
         if self.hidden == hidden {
