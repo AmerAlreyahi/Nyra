@@ -3,6 +3,30 @@
 
 use super::*;
 use iced::widget::column;
+use lucidra_core::settings::{SLIDESHOW_INTERVALS, SlideshowTransition};
+
+/// One setting row (title + description on the start side, control on the end side).
+fn setting_row<'a>(
+    name: &'a str,
+    desc: &'a str,
+    control: Element<'a, Message>,
+    spot: Spot,
+    mark: Option<(Spot, f32)>,
+) -> Element<'a, Message> {
+    markable(
+        dir::row([
+            column![text::text(CHOICE, name), lines(sub(DESC, desc))]
+                .spacing(2)
+                .width(Fill)
+                .align_x(dir::start())
+                .into(),
+            control,
+        ])
+        .spacing(16)
+        .align_y(Center),
+        marked_by(mark, spot),
+    )
+}
 
 /// Player (AC-AUDIO-8, AC-VIDEO-12): the canvas `SettingsModal-Player`'s Video group (hardware
 /// decoding) and its Audio group (gapless, ReplayGain, the volume, the skip interval), a row
@@ -15,19 +39,7 @@ pub(super) fn player<'a>(
     let p = &state.settings.player;
     let pm = |m: PlayerMsg| Message::Player(m);
     let line = |name: &'a str, desc: &'a str, control: Element<'a, Message>, spot: Spot| {
-        markable(
-            dir::row([
-                column![text::text(CHOICE, name), lines(sub(DESC, desc))]
-                    .spacing(2)
-                    .width(Fill)
-                    .align_x(dir::start())
-                    .into(),
-                control,
-            ])
-            .spacing(16)
-            .align_y(Center),
-            marked_by(mark, spot),
-        )
+        setting_row(name, desc, control, spot, mark)
     };
     let gapless = line(
         s.gapless,
@@ -108,36 +120,92 @@ pub(super) fn player<'a>(
     ]
 }
 
-/// Settings › Viewer (AC-UXF-4): Loop at folder ends.
+/// Settings › Viewer (AC-UXF-4, AC-SS-3, AC-SS-4): Loop at folder ends and Slideshow options.
 pub(super) fn viewer<'a>(
     state: &'a State,
     mark: Option<(Spot, f32)>,
     s: &'static Strings,
 ) -> Vec<Element<'a, Message>> {
-    let on = state.settings.viewer.loop_ends;
-    vec![markable(
-        dir::row([
-            column![
-                text::text(CHOICE, s.loop_ends),
-                lines(sub(DESC, s.loop_ends_d))
-            ]
-            .spacing(2)
-            .width(Fill)
-            .align_x(dir::start())
-            .into(),
-            container(segmented::boolean(
-                s.loop_ends,
-                [s.off, s.on],
-                on,
-                Message::ViewerLoop,
-            ))
-            .width(56)
-            .into(),
-        ])
-        .spacing(16)
-        .align_y(Center),
-        marked_by(mark, Spot::LoopEnds),
-    )]
+    let v = &state.settings.viewer;
+    let line = |name: &'a str, desc: &'a str, control: Element<'a, Message>, spot: Spot| {
+        setting_row(name, desc, control, spot, mark)
+    };
+    let loop_ends = line(
+        s.loop_ends,
+        s.loop_ends_d,
+        container(segmented::boolean(
+            s.loop_ends,
+            [s.off, s.on],
+            v.loop_ends,
+            Message::ViewerLoop,
+        ))
+        .width(56)
+        .into(),
+        Spot::LoopEnds,
+    );
+    let interval = line(
+        s.ss_interval,
+        s.ss_interval_d,
+        container(lucidra_kit::dropdown::dropdown(
+            &INTERVALS,
+            Some(Interval(v.slideshow_interval)),
+            "",
+            |i| Message::ViewerSlideshowInterval(i.0),
+        ))
+        .width(lucidra_kit::tokens::size::CONTROL_COLUMN)
+        .into(),
+        Spot::SlideshowInterval,
+    );
+    let shuffle = line(
+        s.ss_shuffle,
+        s.ss_shuffle_d,
+        container(segmented::boolean(
+            s.ss_shuffle,
+            [s.off, s.on],
+            v.slideshow_shuffle,
+            Message::ViewerSlideshowShuffle,
+        ))
+        .width(56)
+        .into(),
+        Spot::SlideshowShuffle,
+    );
+    let transition = line(
+        s.ss_transition,
+        s.ss_transition_d,
+        crate::lively::spread(
+            state,
+            crate::lively::Pick::SlideshowTransition,
+            &[
+                (SlideshowTransition::Fade, s.ss_fade),
+                (SlideshowTransition::None, s.ss_none),
+            ],
+            v.slideshow_transition,
+            Message::ViewerSlideshowTransition,
+        ),
+        Spot::SlideshowTransition,
+    );
+    vec![loop_ends, interval, shuffle, transition]
+}
+
+/// Settings › Viewer › Slideshow interval choices (AC-SS-3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Interval(u8);
+
+const INTERVALS: [Interval; 5] = [
+    Interval(SLIDESHOW_INTERVALS[0]),
+    Interval(SLIDESHOW_INTERVALS[1]),
+    Interval(SLIDESHOW_INTERVALS[2]),
+    Interval(SLIDESHOW_INTERVALS[3]),
+    Interval(SLIDESHOW_INTERVALS[4]),
+];
+
+impl std::fmt::Display for Interval {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(crate::view::viewer::interval_label(
+            self.0,
+            crate::i18n::s(),
+        ))
+    }
 }
 
 /// Settings › Player › Hardware decoding's choices (the canvas's dropdown).

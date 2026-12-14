@@ -4,9 +4,20 @@
 use super::*;
 
 impl Viewer {
-    /// The Viewer comes up (a new open): chrome shown, zoom to fit.
-    pub(super) fn begin(&mut self, window: Size) -> u64 {
+    /// The Viewer comes up (a new open): chrome shown, zoom to fit. Stops any running slideshow.
+    pub(super) fn begin(&mut self, window: Size) -> (u64, Task<Msg>) {
         crate::trace::start("photo asked for");
+        let fs_restore = if self.slideshow.active {
+            let was_fs = self.slideshow.was_fullscreen;
+            self.slideshow.reset(self.now());
+            if self.fullscreen != was_fs {
+                self.set_fullscreen(was_fs)
+            } else {
+                Task::none()
+            }
+        } else {
+            Task::none()
+        };
         if !self.shown && window.width > 0.0 && window.height > 0.0 {
             self.viewport = window;
         }
@@ -22,28 +33,29 @@ impl Viewer {
         // (a stop focused on the last page is not on this one)
         lucidra_kit::focus::release();
         self.chrome = true;
-        self.last_move = Instant::now();
+        self.last_move = self.now();
         self.view = zoom::View::default();
         self.snap();
         self.next_generation += 1;
         self.opened = self.next_generation;
-        self.opened
+        (self.opened, fs_restore)
     }
 
     /// Shows the first image of the folder `dir` (listed off the UI thread; an empty folder
     /// shows the empty state).
     pub fn open_folder(&mut self, dir: PathBuf, window: Size) -> Task<Msg> {
-        let opened = self.begin(window);
+        let (opened, fs_restore) = self.begin(window);
         self.files.clear();
         self.index = 0;
-        Task::perform(
+        let list = Task::perform(
             crate::jobs::blocking("lucidra-viewer-job", move || {
                 folder::images_in(&dir)
                     .map(|files| Siblings { files, index: 0 })
                     .map_err(|e| e.to_string())
             }),
             move |r| Msg::Listed(opened, r.unwrap_or_else(|| Err("no thread".into()))),
-        )
+        );
+        Task::batch([fs_restore, list])
     }
 
     /// Shows `files[index]` with `files` as the sequence ← / → step through (the library's
@@ -60,13 +72,13 @@ impl Viewer {
         if files.is_empty() {
             return Task::none();
         }
-        let _ = self.begin(window);
+        let (_, fs_restore) = self.begin(window);
         self.index = index.min(files.len() - 1);
         self.files = files;
         if let Some(cover) = cover {
             self.put_cover(cover);
         }
-        self.want()
+        Task::batch([fs_restore, self.want()])
     }
 
     /// The current photo's slot starts with `cover` as its level (nothing to decode or upload:
@@ -102,7 +114,7 @@ impl Viewer {
 
     /// Shows the file `path` (the window size until the stage reports its own).
     pub fn open(&mut self, path: PathBuf, window: Size) -> Task<Msg> {
-        let opened = self.begin(window);
+        let (opened, fs_restore) = self.begin(window);
         // the image first, its folder after (the listing never delays the first pixels)
         self.files = vec![path.clone()];
         self.index = 0;
@@ -113,7 +125,7 @@ impl Viewer {
             }),
             move |r| Msg::Listed(opened, r.unwrap_or_else(|| Err("no thread".into()))),
         );
-        Task::batch([decode, list])
+        Task::batch([fs_restore, decode, list])
     }
 
     /// Back to the library: every job cancelled, every image let go (idle RAM, AC-VIEW-7).
@@ -128,6 +140,7 @@ impl Viewer {
         self.edits.close();
         self.ghost = None;
         self.zen = false;
+        self.slideshow.reset(self.now());
         for (_, slot) in self.images.iter_mut() {
             slot.cancel();
         }
@@ -175,10 +188,24 @@ impl Viewer {
                 | Msg::Press(_)
                 | Msg::ShowInFolder
                 | Msg::CopyPath
+                | Msg::Slideshow(
+                    slideshow::Msg::Start
+                        | slideshow::Msg::Stop
+                        | slideshow::Msg::Toggle
+                        | slideshow::Msg::PauseToggle
+                        | slideshow::Msg::Next
+                        | slideshow::Msg::Previous
+                        | slideshow::Msg::SetInterval(_)
+                        | slideshow::Msg::SetShuffle(_)
+                        | slideshow::Msg::SetTransition(_)
+                        | slideshow::Msg::ToggleShuffle
+                        | slideshow::Msg::IntervalMenu
+                        | slideshow::Msg::IntervalMenuClose
+                )
                 | Msg::Files(_)
         );
         if acts {
-            self.last_move = Instant::now();
+            self.last_move = self.now();
         }
         let task = self.step(msg, settings, rtl, &mut fx);
         // a region that went away under the pointer never says it left

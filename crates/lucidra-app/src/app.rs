@@ -109,6 +109,10 @@ pub enum Message {
     MouseNav(bool),
     /// Settings › Viewer › Loop at folder ends.
     ViewerLoop(bool),
+    /// Settings › Viewer › Slideshow interval (seconds), shuffle, transition.
+    ViewerSlideshowInterval(u8),
+    ViewerSlideshowShuffle(bool),
+    ViewerSlideshowTransition(lucidra_core::settings::SlideshowTransition),
     /// Alt + ← (`true`) or Alt + → as seen: back / forward, mirrored in RTL.
     ArrowKey(bool),
     /// Timeline zoom (`zoom`): the shortcuts, Ctrl + wheel or pinch, a month or a year clicked.

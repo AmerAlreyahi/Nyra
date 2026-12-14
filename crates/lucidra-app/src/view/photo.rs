@@ -14,7 +14,7 @@ use iced::advanced::{Clipboard, Shell, Widget, renderer};
 use iced::{Element, Event, Length, Point, Radians, Rectangle, Size, Vector, mouse};
 
 use crate::app::Message;
-use crate::viewer::{Msg, zoom};
+use crate::viewer::{Ghost, Msg, Slot, Viewer, zoom};
 
 type R = iced::Renderer;
 type T = iced::Theme;
@@ -59,6 +59,66 @@ struct State {
 }
 
 impl Photo {
+    /// A stage with no texture yet (it still reports its size and takes the pointer).
+    pub fn empty() -> Photo {
+        Photo {
+            handle: None,
+            image: Size::new(1.0, 1.0),
+            view: zoom::View::default(),
+            turns: 0,
+            spin: 0.0,
+            scale: 1.0,
+            sharp: false,
+            hide_pointer: false,
+            backdrop: None,
+            stage: iced::Color::TRANSPARENT,
+            dx: 0.0,
+            opacity: 1.0,
+            live: true,
+        }
+    }
+
+    /// A non-interactive photo drawn from a frozen [`Ghost`] (slide-out or slideshow crossfade).
+    pub fn from_ghost(g: &Ghost, scale: f32, stage: iced::Color, dx: f32, opacity: f32) -> Photo {
+        Photo {
+            handle: Some(g.handle.clone()),
+            image: g.image,
+            view: g.view,
+            turns: g.turns,
+            scale,
+            stage,
+            dx,
+            opacity,
+            live: false,
+            ..Photo::empty()
+        }
+    }
+
+    /// A live photo drawn from the Viewer's current [`Slot`] (shared by the Viewer and slideshow).
+    pub fn from_slot(
+        vw: &Viewer,
+        slot: &Slot,
+        stage: iced::Color,
+        hide_pointer: bool,
+    ) -> Option<Photo> {
+        let level = slot.level.as_ref()?;
+        Some(Photo {
+            handle: Some(level.handle.clone()),
+            image: slot.image_size()?,
+            view: vw.shown_view(),
+            turns: vw.turn().quarters,
+            spin: 0.0,
+            scale: vw.scale,
+            sharp: false,
+            hide_pointer,
+            backdrop: slot.backdrop().cloned(),
+            stage,
+            dx: 0.0,
+            opacity: 1.0,
+            live: true,
+        })
+    }
+
     /// The image as the view turns it (a quarter turn swaps its sides).
     fn turned(&self) -> Size {
         match self.turns % 2 {
@@ -69,6 +129,14 @@ impl Photo {
 
     fn pannable(&self, stage: Size) -> bool {
         self.view.overflows(self.turned(), stage, self.scale)
+    }
+
+    /// Opacity passed to the renderer: multiplies `self.opacity` by the active `fade::fade`
+    /// scope's alpha so `Crossfade::view` can crossfade `Photo` in place during a slideshow
+    /// without an extra layer. Outside a fade scope `fade::alpha()` is `1.0`, leaving all other
+    /// callers unchanged.
+    fn effective_opacity(&self) -> f32 {
+        self.opacity * lucidra_kit::fade::alpha()
     }
 }
 
@@ -128,7 +196,7 @@ impl Widget<Message, T, R> for Photo {
             },
             rotation: Radians(FRAC_PI_2 * (f32::from(self.turns % 4) + self.spin)),
             border_radius: Default::default(),
-            opacity: self.opacity,
+            opacity: self.effective_opacity(),
             snap: true,
         };
         r.draw_image(image, at, b);
@@ -250,3 +318,7 @@ impl<'a> From<Photo> for Element<'a, Message> {
         Element::new(p)
     }
 }
+
+#[cfg(test)]
+#[path = "photo_tests.rs"]
+mod tests;

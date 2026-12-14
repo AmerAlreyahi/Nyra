@@ -28,6 +28,9 @@ use crate::viewer::files::{self, Act, Line};
 use crate::viewer::{Go, Msg, Stage as Level, Wrap, region, zoom};
 use lucidra_kit::anim::Edge;
 
+mod slideshow;
+pub use self::slideshow::interval_label;
+
 /// The title pill's widest name (the design's 420 px room).
 const TITLE_ROOM: f32 = 420.0;
 /// The zoom menu's width and the minimap's.
@@ -62,6 +65,18 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // the photo's area as its stage widget last reported it
     let area = vw.viewport;
     let mut layers: Vec<Element<'a, Message>> = vec![media::stage(stage_kind, Space::new())];
+    if vw.slideshow.active {
+        let controls_on = vw.slideshow.controls;
+        let ss_alpha = Fades::alpha(&state.fades.viewer, controls_on);
+        layers.push(slideshow::photo_layer(state, stage_kind, controls_on));
+        layers.push(match ss_alpha > 0.0 {
+            true => ride(ss_alpha, Edge::Bottom, || {
+                slideshow::control_layer(state, s)
+            }),
+            false => Space::new().into(),
+        });
+        return glass::scope(focus::scope(stack(layers).width(Fill).height(Fill)));
+    }
     if vw.files.is_empty() {
         layers.push(empty_state::placed(empty_state::empty_state(EmptyState {
             glyph: Icon::ImagePlus,
@@ -90,30 +105,19 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         }
         Some(slot) if slot.level.is_some() => {
             let level = slot.level.as_ref().expect("checked");
-            let header = slot.header;
-            let image = header.map_or(Size::new(level.width as f32, level.height as f32), |h| {
-                Size::new(h.width as f32, h.height as f32)
-            });
-            let turn = vw.turn();
             let z = vw.zoom().unwrap_or(1.0);
-            area_layers.push(
-                Photo {
-                    handle: Some(level.handle.clone()),
-                    image,
-                    view: vw.shown_view(),
-                    turns: turn.quarters,
-                    spin: vw.spin_at(state.now),
-                    scale: vw.scale,
-                    sharp: level.stage == Level::Full && z >= 2.0,
-                    hide_pointer: !chrome_on && !vw.over.any(),
-                    backdrop: slot.backdrop().cloned(),
-                    stage: media::stage_colour(stage_kind),
-                    dx: arriving.dx,
-                    opacity: arriving.alpha,
-                    live: true,
-                }
-                .into(),
-            );
+            let mut photo = Photo::from_slot(
+                vw,
+                slot,
+                media::stage_colour(stage_kind),
+                !chrome_on && !vw.over.any(),
+            )
+            .unwrap_or_else(Photo::empty);
+            photo.spin = vw.spin_at(state.now);
+            photo.sharp = level.stage == Level::Full && z >= 2.0;
+            photo.dx = arriving.dx;
+            photo.opacity = arriving.alpha;
+            area_layers.push(photo.into());
             // the scrims over the photo only (where it is), while the chrome shows
             if chrome
                 && !slot.alpha
@@ -236,42 +240,15 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
 }
 
 impl Photo {
-    /// A stage with no texture yet (it still reports its size and takes the pointer).
-    fn empty() -> Photo {
-        Photo {
-            handle: None,
-            image: Size::new(1.0, 1.0),
-            view: zoom::View::default(),
-            turns: 0,
-            spin: 0.0,
-            scale: 1.0,
-            sharp: false,
-            hide_pointer: false,
-            backdrop: None,
-            stage: iced::Color::TRANSPARENT,
-            dx: 0.0,
-            opacity: 1.0,
-            live: true,
-        }
-    }
-
     /// The photo a step left, drawn only (no pointer), or nothing: its slot stays in the stack so
     /// the tree keeps its shape.
     fn leaving(state: &State) -> Photo {
         let vw = &state.viewer;
         let look = vw.slide.leaving(state.now);
         match &vw.ghost {
-            Some(g) if vw.sliding(state.now) => Photo {
-                handle: Some(g.handle.clone()),
-                image: g.image,
-                view: g.view,
-                turns: g.turns,
-                scale: vw.scale,
-                dx: look.dx,
-                opacity: look.alpha,
-                live: false,
-                ..Photo::empty()
-            },
+            Some(g) if vw.sliding(state.now) => {
+                Photo::from_ghost(g, vw.scale, iced::Color::TRANSPARENT, look.dx, look.alpha)
+            }
             _ => Photo {
                 live: false,
                 ..Photo::empty()
@@ -350,8 +327,13 @@ fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 Action::new(Icon::Info, s.v_info, "I", Some(vm(Msg::Info)))
                     .on(state.settings.viewer.info),
             ),
-            // ponytail: compare (Icon::Columns2, s.v_compare), slideshow (Icon::Presentation,
-            // s.v_slideshow), trash (Icon::Trash, s.v_trash) and ⋯ (Icon::More, s.w_more) are
+            bar::action(Action::new(
+                Icon::Presentation,
+                s.v_slideshow,
+                "F5",
+                live.then(|| vm(Msg::Slideshow(crate::viewer::slideshow::Msg::Start))),
+            )),
+            // ponytail: compare (Icon::Columns2, s.v_compare) and ⋯ (Icon::More, s.w_more) are
             // hidden until they are built (AC-UXF-7); a group with no button is not drawn.
         ]),
         // (trash is built, TR; the design's [trash more] group has ⋯ hidden until it is built)

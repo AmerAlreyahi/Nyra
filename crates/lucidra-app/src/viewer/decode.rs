@@ -13,10 +13,23 @@ impl Viewer {
     }
 
     /// The paths of the ±2 window with their priority (current 0, ±1 1, ±2 2).
+    /// During a slideshow, neighbours follow the slideshow order (including shuffle and wrap) and
+    /// any pending decode target gets priority 0 (AC-SS-4).
     pub(super) fn window(&self) -> Vec<(PathBuf, u8)> {
         let mut out = Vec::new();
+        let mut push = |p: &PathBuf, prio: u8| {
+            if !out.iter().any(|(existing, _)| existing == p) {
+                out.push((p.clone(), prio));
+            }
+        };
         if let Some(p) = self.current() {
-            out.push((p.clone(), 0));
+            push(p, 0);
+        }
+        if self.slideshow.active {
+            for (p, prio) in self.slideshow.neighbours(&self.files, NEIGHBOURS) {
+                push(&p, prio);
+            }
+            return out;
         }
         for d in 1..=NEIGHBOURS {
             for i in [self.index.checked_add(d), self.index.checked_sub(d)]
@@ -24,7 +37,7 @@ impl Viewer {
                 .flatten()
             {
                 if let Some(p) = self.files.get(i) {
-                    out.push((p.clone(), d as u8));
+                    push(p, d as u8);
                 }
             }
         }

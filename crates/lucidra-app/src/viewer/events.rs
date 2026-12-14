@@ -18,6 +18,7 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                 K::Named(Named::ArrowRight) if plain => Key::Right,
                 K::Named(Named::Space) if plain => Key::NextPhoto,
                 K::Named(Named::Space) if shift => Key::PreviousPhoto,
+                K::Named(Named::F5) if plain => Key::Slideshow,
                 K::Named(Named::F11) if plain => Key::Fullscreen,
                 K::Named(Named::Home) if plain => Key::Home,
                 K::Named(Named::End) if plain => Key::End,

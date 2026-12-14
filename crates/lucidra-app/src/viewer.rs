@@ -7,6 +7,7 @@
 //! Nothing here reads the disk or decodes on the UI thread: the folder listing runs on a thread
 //! of its own, every decode on the pool, and each level reaches the screen through
 //! `image::allocate` (iced uploads it off the render thread) before it replaces the shown one.
+pub mod slideshow;
 pub mod zoom;
 
 use std::cmp::Ordering;
@@ -155,6 +156,17 @@ impl Slot {
         own.or_else(|| self.spare.as_ref().and_then(|l| l.backdrop.as_ref()))
     }
 
+    /// The image's display size: the header's dimensions when known, else the decoded level's.
+    pub fn image_size(&self) -> Option<Size> {
+        let level = self.level.as_ref()?;
+        Some(
+            self.header
+                .map_or(Size::new(level.width as f32, level.height as f32), |h| {
+                    Size::new(h.width as f32, h.height as f32)
+                }),
+        )
+    }
+
     /// Its jobs stop (queued ones are skipped, running ones stop between stages, results in
     /// flight are dropped) and an error is forgotten: the next visit tries again (breaker 8).
     fn cancel(&mut self) {
@@ -240,6 +252,8 @@ pub enum Key {
     Info,
     Zen,
     Fullscreen,
+    /// F5: start / stop the slideshow (AC-SS-1).
+    Slideshow,
     /// Space / Shift+Space: the next / previous photo (never mirrored: not an arrow).
     NextPhoto,
     PreviousPhoto,
@@ -306,6 +320,7 @@ pub enum Msg {
     Library,
     ShowInFolder,
     CopyPath,
+    Slideshow(slideshow::Msg),
     /// Move to trash, Undo and rename (docs/specs/trash-rename.md).
     Files(files::Act),
 }
@@ -321,7 +336,7 @@ pub struct Effects {
 
 /// The photo a step has just left, kept to be drawn while it fades and drifts out (`SLIDE`,
 /// AC-ML-5): its texture, its size, how it was shown.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Ghost {
     pub handle: Handle,
     pub image: Size,
@@ -374,6 +389,7 @@ pub struct Viewer {
     pub spin: lucidra_kit::anim::Glide<1>,
     pub zen: bool,
     pub fullscreen: bool,
+    pub slideshow: slideshow::Slideshow,
     /// Del, Undo and the name field (docs/specs/trash-rename.md).
     pub edits: files::Edits,
     window: Option<window::Id>,
@@ -414,6 +430,7 @@ impl Default for Viewer {
             spin: lucidra_kit::anim::Glide::new([0.0], Instant::now()),
             zen: false,
             fullscreen: false,
+            slideshow: slideshow::Slideshow::default(),
             edits: files::Edits::default(),
             window: None,
             pool: None,

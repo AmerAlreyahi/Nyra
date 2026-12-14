@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Keeps the system and the display awake while a video plays (AC-VIDEO-11): an [`Awake`] holds
-//! it, dropping it lets the OS sleep again. Cheap OS calls (no thread, no timer).
+//! Keeps the system and the display awake while a video or slideshow plays (AC-VIDEO-11,
+//! AC-SS-5): an [`Awake`] holds it, dropping it lets the OS sleep again. Cheap OS calls (no
+//! thread, no timer). Holds are process-wide reference counted so overlapping holds (e.g. a
+//! video and a slideshow) never cancel each other when one drops.
 //!
 //! - Windows: `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)`.
 //!   The state belongs to the calling thread: hold and drop an [`Awake`] on the same thread (the
@@ -10,45 +12,90 @@
 // ponytail: Linux holds nothing; use org.freedesktop.ScreenSaver.Inhibit (and the portal's
 // Inhibit under Flatpak) once a D-Bus client is in the tree (spec out of scope 10).
 
+use std::sync::Mutex;
+
+/// Process-wide reference counter for OS sleep holds: the first hold acquires the OS state and
+/// the last release clears it.
+pub(crate) struct HoldCount<T> {
+    count: usize,
+    inner: Option<T>,
+}
+
+impl<T> HoldCount<T> {
+    pub(crate) const fn new() -> Self {
+        Self {
+            count: 0,
+            inner: None,
+        }
+    }
+
+    pub(crate) fn acquire(&mut self, start: impl FnOnce() -> Option<T>) -> bool {
+        if self.count == 0 {
+            let Some(inner) = start() else {
+                return false;
+            };
+            self.inner = Some(inner);
+        }
+        self.count += 1;
+        true
+    }
+
+    pub(crate) fn release(&mut self, stop: impl FnOnce(T)) {
+        if self.count == 0 {
+            return;
+        }
+        self.count -= 1;
+        if self.count == 0
+            && let Some(inner) = self.inner.take()
+        {
+            stop(inner);
+        }
+    }
+}
+
+static HOLDS: Mutex<HoldCount<imp::Token>> = Mutex::new(HoldCount::new());
+
 /// While held, the OS neither sleeps nor turns the display off.
 #[derive(Debug)]
 pub struct Awake {
-    #[cfg(target_os = "macos")]
-    id: u32,
-    #[cfg(not(target_os = "macos"))]
     _held: (),
 }
 
 impl Awake {
     /// Holds the system awake (`None` where this OS has no way here, or it refused).
     pub fn hold() -> Option<Awake> {
-        imp::hold()
+        let mut holds = HOLDS.lock().unwrap_or_else(|e| e.into_inner());
+        // Lazy `then` (not `then_some`): constructing `Awake` when `acquire` returns `false`
+        // would drop it while `HOLDS` is still locked and deadlock in `Drop`.
+        holds.acquire(imp::hold).then(|| Awake { _held: () })
     }
 }
 
 impl Drop for Awake {
     fn drop(&mut self) {
-        imp::release(self);
+        let mut holds = HOLDS.lock().unwrap_or_else(|e| e.into_inner());
+        holds.release(imp::release);
     }
 }
 
 #[cfg(windows)]
 mod imp {
-    use super::Awake;
     use windows_sys::Win32::System::Power::{
         ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
     };
 
-    pub fn hold() -> Option<Awake> {
+    pub type Token = ();
+
+    pub fn hold() -> Option<Token> {
         // (it returns the previous state, which may itself be 0: nothing to check)
         // SAFETY: plain flags; no pointers.
         unsafe {
             SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)
         };
-        Some(Awake { _held: () })
+        Some(())
     }
 
-    pub fn release(_: &mut Awake) {
+    pub fn release(_: Token) {
         // SAFETY: plain flags; back to the default (the OS may sleep).
         unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
     }
@@ -56,8 +103,9 @@ mod imp {
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use super::Awake;
     use std::ffi::{c_char, c_void};
+
+    pub type Token = u32;
 
     type CFStringRef = *const c_void;
     const UTF8: u32 = 0x0800_0100; // kCFStringEncodingUTF8
@@ -84,7 +132,7 @@ mod imp {
         fn IOPMAssertionRelease(id: u32) -> i32;
     }
 
-    pub fn hold() -> Option<Awake> {
+    pub fn hold() -> Option<Token> {
         // SAFETY: NUL-terminated literals; the CFStrings are released after the call.
         unsafe {
             let kind = CFStringCreateWithCString(
@@ -94,7 +142,7 @@ mod imp {
             );
             let name = CFStringCreateWithCString(
                 std::ptr::null(),
-                c"Lucidra is playing a video".as_ptr(),
+                c"Lucidra is playing media".as_ptr(),
                 UTF8,
             );
             if kind.is_null() || name.is_null() {
@@ -109,25 +157,25 @@ mod imp {
             let r = IOPMAssertionCreateWithName(kind, LEVEL_ON, name, &mut id);
             CFRelease(kind);
             CFRelease(name);
-            (r == 0).then_some(Awake { id })
+            (r == 0).then_some(id)
         }
     }
 
-    pub fn release(a: &mut Awake) {
+    pub fn release(id: Token) {
         // SAFETY: an id IOKit gave us, released once.
-        unsafe { IOPMAssertionRelease(a.id) };
+        unsafe { IOPMAssertionRelease(id) };
     }
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod imp {
-    use super::Awake;
+    pub type Token = ();
 
-    pub fn hold() -> Option<Awake> {
+    pub fn hold() -> Option<Token> {
         None
     }
 
-    pub fn release(_: &mut Awake) {}
+    pub fn release(_: Token) {}
 }
 
 #[cfg(test)]

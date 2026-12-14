@@ -80,10 +80,9 @@ impl Viewer {
     pub(super) fn ghost_now(&self) -> Option<Ghost> {
         let slot = self.slot()?;
         let level = slot.level.as_ref().filter(|_| slot.error.is_none())?;
-        let h = slot.header?;
         Some(Ghost {
             handle: level.handle.clone(),
-            image: Size::new(h.width as f32, h.height as f32),
+            image: slot.image_size()?,
             view: self.shown_view(),
             turns: self.turn().quarters,
         })
@@ -139,6 +138,9 @@ impl Viewer {
     /// The chrome may hide by itself now (spec §9.2, AC-UXF-1): the pointer is over none of its
     /// regions, no menu / panel / dialog / focus holds it (`held`), no pan is going.
     pub fn may_hide(&self, held: bool) -> bool {
+        if self.slideshow.active {
+            return self.slideshow.may_hide(self.shown, self.over.any(), held);
+        }
         self.shown
             && self.chrome
             && !self.zen
