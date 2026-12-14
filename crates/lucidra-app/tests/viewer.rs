@@ -284,6 +284,35 @@ fn ac_tr_2_trash_undo_counts() {
     });
 }
 
+/// AC-WP-4, AC-WP-5: "Set as wallpaper" over the toolbar, with Undo (the OS said what it replaced)
+/// and without (it did not): no button then.
+fn wallpaper_toast(s: &mut State, dir: Direction, undo: bool) {
+    trash_undo_shown(s, dir);
+    s.viewer.edits = Default::default();
+    let previous = undo.then(|| {
+        vec![(
+            lucidra_platform::wallpaper::Target::All,
+            PathBuf::from("/data/wallpapers/0123456789abcdef.jpg"),
+        )]
+    });
+    s.viewer
+        .edits
+        .undo
+        .push(Entry::Wallpaper { previous }, std::time::Instant::now());
+}
+
+#[test]
+fn ac_wp_5_wallpaper_toast_with_undo() {
+    check("wallpaper-toast", &ALL, |s, d| wallpaper_toast(s, d, true));
+}
+
+#[test]
+fn ac_wp_5_wallpaper_toast_without_undo() {
+    check("wallpaper-toast-no-undo", &ALL, |s, d| {
+        wallpaper_toast(s, d, false)
+    });
+}
+
 /// F2: the title pill's name is a field (AC-TR-3).
 fn rename_shown(s: &mut State, dir: Direction) {
     trash_undo_shown(s, dir);
