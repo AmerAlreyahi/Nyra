@@ -2,10 +2,11 @@
 //! App-side OS media controller: turns current media into `Metadata` / `Playback` and drives
 //! `lucidra_platform::os_media::Backend` without blocking the UI thread (`AC-MK-1..5`).
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use iced::futures::channel::mpsc;
 use iced::{Subscription, Task};
+use lucidra_platform::os_media::metadata::secs;
 use lucidra_platform::os_media::{Backend, Cover, Metadata, OsMedia, Playback, Throttle};
 use lucidra_player::tags::{self, Art};
 
@@ -151,8 +152,8 @@ fn snapshot(
                 .duration
                 .or_else(|| track.and_then(|t| t.seconds()))
                 .filter(|d| d.is_finite() && *d > 0.0)
-                .map(Duration::from_secs_f64);
-            let pos = Duration::from_secs_f64(player.position.max(0.0));
+                .map(secs);
+            let pos = secs(player.position);
             let playback = match player.playing() {
                 true => Playback::Playing(pos),
                 false => Playback::Paused(pos),
@@ -169,11 +170,7 @@ fn snapshot(
                             bytes: b.clone(),
                         });
                     let need = bytes.is_none().then(|| (key.to_string(), art.clone()));
-                    (
-                        bytes.as_ref().map(|_| key.to_string()),
-                        bytes,
-                        need,
-                    )
+                    (bytes.as_ref().map(|_| key.to_string()), bytes, need)
                 }
                 None => (None, None, None),
             };
@@ -197,8 +194,8 @@ fn snapshot(
             let duration = video
                 .duration
                 .filter(|d| d.is_finite() && *d > 0.0)
-                .map(Duration::from_secs_f64);
-            let pos = Duration::from_secs_f64(video.position.max(0.0));
+                .map(secs);
+            let pos = secs(video.position);
             let playback = match video.playing() {
                 true => Playback::Playing(pos),
                 false => Playback::Paused(pos),

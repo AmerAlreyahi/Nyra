@@ -10,6 +10,14 @@ use std::time::{Duration, Instant};
 /// Minimum interval between position-only updates while playing (AC-MK-2).
 pub const POSITION_EVERY: Duration = Duration::from_secs(1);
 
+/// Converts a finite, non-negative media timestamp in seconds to a [`Duration`].
+pub fn secs(seconds: f64) -> Duration {
+    match seconds.is_finite() {
+        true => Duration::from_secs_f64(seconds.max(0.0)),
+        false => Duration::ZERO,
+    }
+}
+
 /// Cover art payload sent to the OS now-playing panel (never fetched from the network).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cover {
@@ -89,7 +97,8 @@ impl Throttle {
         let playback_changed = match self.last_playback {
             None => true,
             Some(prev) => {
-                let kind_changed = std::mem::discriminant(&prev) != std::mem::discriminant(&playback);
+                let kind_changed =
+                    std::mem::discriminant(&prev) != std::mem::discriminant(&playback);
                 if kind_changed {
                     true
                 } else {
@@ -225,8 +234,7 @@ pub fn file_url(path: &Path) -> Option<String> {
     }
     for b in s.bytes() {
         let ch = b as char;
-        let keep = ch.is_ascii_alphanumeric()
-            || matches!(ch, '/' | '-' | '_' | '.' | '~' | ':');
+        let keep = ch.is_ascii_alphanumeric() || matches!(ch, '/' | '-' | '_' | '.' | '~' | ':');
         if keep {
             out.push(ch);
         } else if cfg!(windows) && ch == '\\' {
