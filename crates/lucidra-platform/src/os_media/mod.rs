@@ -15,9 +15,9 @@ mod mpris;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub use self::metadata::{Cover, CoverFile, Metadata, POSITION_EVERY, Playback, Push, Throttle};
 
@@ -47,6 +47,11 @@ pub trait Backend: Send {
     fn is_alive(&self) -> bool {
         true
     }
+    /// Stops the backend and waits up to `deadline` for clean teardown (used at app exit only;
+    /// normal `unregister` + drop never blocks the UI thread).
+    fn shutdown_bounded(&mut self, _deadline: Duration) {
+        self.unregister();
+    }
 }
 
 enum Cmd {
@@ -67,6 +72,7 @@ pub struct OsMedia {
     tx: mpsc::Sender<Cmd>,
     worker: Option<JoinHandle<()>>,
     alive: Arc<AtomicBool>,
+    done: Arc<(Mutex<bool>, Condvar)>,
 }
 
 impl OsMedia {
@@ -81,7 +87,9 @@ impl OsMedia {
         let (tx, rx) = mpsc::channel();
         let on_event: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(on_event);
         let alive = Arc::new(AtomicBool::new(true));
+        let done = Arc::new((Mutex::new(false), Condvar::new()));
         let flag = alive.clone();
+        let done_worker = done.clone();
         let worker = std::thread::Builder::new()
             .name("lucidra-os-media".into())
             .spawn(move || {
@@ -99,21 +107,22 @@ impl OsMedia {
                     let _ = (hwnd, rx, on_event);
                 }
                 flag.store(false, Ordering::Release);
+                let (lock, cv) = &*done_worker;
+                *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                cv.notify_all();
             })
             .ok()?;
         Some(Self {
             tx,
             worker: Some(worker),
             alive,
+            done,
         })
     }
 
-    /// Stops the worker thread and waits for it to unregister cleanly (tests, app exit).
+    /// Stops the worker thread and waits up to 2 s for it to unregister cleanly (tests).
     pub fn shutdown(mut self) {
-        let _ = self.tx.send(Cmd::Shutdown);
-        if let Some(t) = self.worker.take() {
-            let _ = t.join();
-        }
+        self.shutdown_bounded(Duration::from_secs(2));
     }
 }
 
@@ -133,14 +142,35 @@ impl Backend for OsMedia {
     fn is_alive(&self) -> bool {
         self.alive.load(Ordering::Acquire)
     }
+
+    fn shutdown_bounded(&mut self, deadline: Duration) {
+        let _ = self.tx.send(Cmd::Shutdown);
+        let (lock, cv) = &*self.done;
+        let end = Instant::now() + deadline;
+        let mut finished = lock.lock().unwrap_or_else(|e| e.into_inner());
+        while !*finished {
+            let Some(rem) = end.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            let (guard, timeout) = cv
+                .wait_timeout(finished, rem)
+                .unwrap_or_else(|e| e.into_inner());
+            finished = guard;
+            if timeout.timed_out() {
+                break;
+            }
+        }
+        if *finished && let Some(t) = self.worker.take() {
+            let _ = t.join();
+        }
+    }
 }
 
 impl Drop for OsMedia {
     fn drop(&mut self) {
+        // Send Shutdown and detach without joining so dropping on the UI thread never blocks
+        // (review2_mk_8). App exit calls `shutdown_bounded` explicitly with a short deadline.
         let _ = self.tx.send(Cmd::Shutdown);
-        if let Some(t) = self.worker.take() {
-            let _ = t.join();
-        }
     }
 }
 
@@ -499,5 +529,24 @@ mod tests {
             ],
             "fallback must clear previous thumbnail before sending text-only metadata"
         );
+    }
+
+    #[test]
+    fn review2_mk_8_drop_detaches_without_blocking_and_shutdown_respects_deadline() {
+        // Dropping OsMedia detaches without joining on the caller's thread.
+        #[cfg(not(target_os = "windows"))]
+        {
+            let media = OsMedia::start(None, |_| {}).expect("worker starts");
+            let t0 = Instant::now();
+            drop(media);
+            assert!(
+                t0.elapsed() < Duration::from_millis(50),
+                "Drop must detach immediately without blocking"
+            );
+
+            let mut media2 = OsMedia::start(None, |_| {}).expect("worker starts");
+            media2.shutdown_bounded(Duration::from_millis(250));
+            assert!(!media2.is_alive());
+        }
     }
 }
