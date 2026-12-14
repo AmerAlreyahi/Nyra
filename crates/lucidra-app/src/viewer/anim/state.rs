@@ -72,6 +72,10 @@ pub struct AnimState {
     pub finished: bool,
     pub note: Option<AnimNote>,
     pub next_due: Option<Instant>,
+    /// Monotonic key for `motion::once(key, wait)` — one wake-up per frame (review item 5).
+    pub timer_gen: u64,
+    /// Duration passed to `motion::once` for the currently armed deadline.
+    pub armed_wait: Option<Duration>,
     pub known_total: Option<usize>,
     pub loops_done: u32,
     /// Stream reached terminal end (finite loop exhausted, truncated, or mid-way error).
@@ -118,6 +122,7 @@ impl AnimState {
         self.finished = false;
         self.note = None;
         self.next_due = None;
+        self.armed_wait = None;
         self.known_total = None;
         self.loops_done = 0;
         self.stream_ended = false;
@@ -126,6 +131,26 @@ impl AnimState {
         self.in_flight_alloc = 0;
         self.decoder = DecoderCell::default();
         self.peak_bytes = 0;
+    }
+
+    /// Exact one-shot timer `(key, wait)` for `motion::once` while playing (review item 5).
+    /// `None` when paused, finished, inactive, or waiting for the first frame.
+    pub fn timer(&self) -> Option<(u64, Duration)> {
+        if !self.is_playing() || self.timer_gen == 0 {
+            return None;
+        }
+        self.armed_wait.map(|w| (self.timer_gen, w))
+    }
+
+    fn arm(&mut self, now: Instant, due: Instant) {
+        self.next_due = Some(due);
+        self.armed_wait = Some(due.saturating_duration_since(now));
+        self.timer_gen = self.timer_gen.wrapping_add(1).max(1);
+    }
+
+    fn disarm(&mut self) {
+        self.next_due = None;
+        self.armed_wait = None;
     }
 
     /// True only when an animation is actively advancing frames (controls the shared frame clock).
@@ -185,10 +210,14 @@ impl AnimState {
             let delay = frame.delay;
             self.current = Some(frame);
             if self.is_playing() {
-                self.next_due = Some(now + delay);
+                self.arm(now, now + delay);
             }
         } else {
             self.ring.push_back(frame);
+            if self.is_playing() && self.armed_wait.is_none() {
+                let due = self.next_due.unwrap_or(now);
+                self.arm(now, due);
+            }
         }
         self.peak_bytes = self.peak_bytes.max(self.in_memory_bytes());
     }
@@ -209,12 +238,15 @@ impl AnimState {
         }
         if self.paused {
             self.paused = false;
-            if !self.finished {
-                self.next_due = self.current.as_ref().map(|f| now + f.delay);
+            if !self.finished
+                && let Some(cur) = &self.current
+            {
+                let delay = cur.delay;
+                self.arm(now, now + delay);
             }
         } else {
             self.paused = true;
-            self.next_due = None;
+            self.disarm();
         }
     }
 
@@ -226,7 +258,8 @@ impl AnimState {
         }
         let Some(due) = self.next_due else {
             if let Some(cur) = &self.current {
-                self.next_due = Some(now + cur.delay);
+                let delay = cur.delay;
+                self.arm(now, now + delay);
             }
             return false;
         };
@@ -236,7 +269,10 @@ impl AnimState {
         let Some(next) = self.ring.pop_front() else {
             if self.stream_ended {
                 self.finished = true;
-                self.next_due = None;
+                self.disarm();
+            } else {
+                // Waiting on decode-ahead: stop waking until `push_frame` delivers a frame.
+                self.armed_wait = None;
             }
             return false;
         };
@@ -249,7 +285,7 @@ impl AnimState {
             {
                 self.finished = true;
                 self.stream_ended = true;
-                self.next_due = None;
+                self.disarm();
                 self.ring.clear();
                 return false;
             }
@@ -259,7 +295,7 @@ impl AnimState {
         // Review item 4: schedule from planned `due + delay` to avoid cumulative drift on late
         // ticks; if a long stall pushed `due + delay` into the past, catch up without bursting.
         let planned = due + delay;
-        self.next_due = Some(if planned > now { planned } else { now + delay });
+        self.arm(now, if planned > now { planned } else { now + delay });
         self.peak_bytes = self.peak_bytes.max(self.in_memory_bytes());
         true
     }
@@ -291,7 +327,7 @@ impl AnimState {
         self.decoding = false;
         if self.ring.is_empty() {
             self.finished = true;
-            self.next_due = None;
+            self.disarm();
         }
     }
 
@@ -302,7 +338,7 @@ impl AnimState {
         self.note = Some(AnimNote::FrameError);
         if self.ring.is_empty() {
             self.finished = true;
-            self.next_due = None;
+            self.disarm();
         }
     }
 

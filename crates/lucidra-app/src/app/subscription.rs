@@ -93,6 +93,11 @@ impl State {
                     Message::Viewer(viewer::Msg::Slideshow(viewer::slideshow::Msg::Timer(g, t)))
                 }));
             }
+            if let Some((key, wait)) = self.viewer.anim_timer() {
+                subs.push(lucidra_kit::motion::once(key, wait).map(|(k, t)| {
+                    Message::Viewer(viewer::Msg::Anim(viewer::anim::Msg::Timer(k, t)))
+                }));
+            }
         }
         Subscription::batch(subs)
     }
@@ -101,7 +106,6 @@ impl State {
     pub fn animating(&self) -> bool {
         self.fades.moving()
             || self.viewer.gliding()
-            || (!self.video.covers() && self.viewer.animating())
             || self.viewer.sliding(self.now)
             || self.viewer.slideshow.fading(self.now)
             || self.viewer.spinning(self.now)

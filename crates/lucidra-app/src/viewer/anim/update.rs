@@ -22,6 +22,8 @@ pub enum Msg {
     TogglePause,
     /// Step one frame backward (`-1`, `,`) or forward (`+1`, `.`) while paused (AC-AN-2).
     StepFrame(isize),
+    /// One-shot frame deadline fired from `motion::once(key, wait)` (review item 5).
+    Timer(u64, Instant),
     /// A decoded animation frame finished GPU upload.
     Allocated {
         path: PathBuf,
@@ -84,9 +86,14 @@ fn frame_entry(index: usize, mut px: Rgba, delay: Duration, flip: bool) -> Frame
 
 impl Viewer {
     /// True only while an animation is actively playing on screen (AC-AN-3).
-    /// Drives the app's existing shared frame clock; paused, finished, hidden, or slideshow = false.
     pub fn animating(&self) -> bool {
         self.shown && !self.slideshow.active && self.anim.is_playing()
+    }
+
+    /// Exact one-shot timer `(key, wait)` for `motion::once` while an animation plays on screen
+    /// (review item 5: 1 wake-up per frame instead of 62.5 Hz polling).
+    pub fn anim_timer(&self) -> Option<(u64, Duration)> {
+        self.animating().then(|| self.anim.timer()).flatten()
     }
 
     /// Starts animated playback of `path` from frame 0 if it is the current photo and no slideshow
@@ -177,6 +184,11 @@ impl Viewer {
                             .unwrap_or(0),
                     };
                     self.anim_seek_frame(target);
+                }
+            }
+            Msg::Timer(key, now) => {
+                if key == self.anim.timer_gen {
+                    self.anim_tick(now);
                 }
             }
             Msg::Allocated {

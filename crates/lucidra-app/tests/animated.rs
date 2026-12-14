@@ -130,9 +130,10 @@ fn ac_an_3_state_clock_runs_only_while_playing_on_screen() {
     };
     s.viewer
         .show_decoded(files, 0, hdr, (16, 12, vec![10; 16 * 12 * 4]), None);
-    // Still image: animation machinery is inactive, clock is off.
+    // Still image: animation machinery is inactive, no timer and no 62.5 Hz clock.
     assert!(!s.viewer.anim.active);
     assert!(!s.animating());
+    assert!(s.viewer.anim_timer().is_none());
 
     // Activate animation with 2 frames (50 ms each).
     let info = AnimInfo {
@@ -162,23 +163,29 @@ fn ac_an_3_state_clock_runs_only_while_playing_on_screen() {
         },
         t,
     );
-    assert!(s.animating());
+    assert!(!s.animating());
+    let (key, wait) = s.viewer.anim_timer().expect("timer armed while playing");
+    assert_eq!(wait, Duration::from_millis(50));
 
-    // Advance synthetic clock by 50 ms -> moves to frame 1.
-    let _ = s.update(Message::Tick(t + Duration::from_millis(50)));
+    // Fire exact one-shot timer at t + 50 ms -> moves to frame 1.
+    let _ = s.update(Message::Viewer(ViewerMsg::Anim(
+        lucidra_app::viewer::anim::Msg::Timer(key, t + Duration::from_millis(50)),
+    )));
     assert_eq!(s.viewer.anim.current.as_ref().unwrap().index, 1);
-    assert!(s.animating());
+    assert!(s.viewer.anim_timer().is_some());
 
-    // Space pauses -> clock turns off immediately (CPU = 0).
+    // Space pauses -> timer turns off immediately (CPU = 0).
     let _ = s.update(Message::Viewer(ViewerMsg::Key(Key::NextPhoto)));
     assert!(s.viewer.anim.paused);
+    assert!(s.viewer.anim_timer().is_none());
     assert!(!s.animating());
 
-    // Resume, then close Viewer -> clock turns off immediately.
+    // Resume, then close Viewer -> timer turns off immediately.
     let _ = s.update(Message::Viewer(ViewerMsg::Key(Key::NextPhoto)));
-    assert!(s.animating());
+    assert!(s.viewer.anim_timer().is_some());
     let _ = s.update(Message::Viewer(ViewerMsg::Library));
     assert!(!s.viewer.shown);
+    assert!(s.viewer.anim_timer().is_none());
     assert!(!s.animating());
 }
 
@@ -346,8 +353,11 @@ fn ac_an_6_perf_100_frame_1080p_gif() {
         }
         sim_now += Duration::from_millis(40);
         s.viewer.clock = Some(sim_now);
+        let key = s.viewer.anim.timer_gen;
         let start = Instant::now();
-        let _ = s.update(Message::Tick(sim_now));
+        let _ = s.update(Message::Viewer(ViewerMsg::Anim(
+            lucidra_app::viewer::anim::Msg::Timer(key, sim_now),
+        )));
         tick_times_us.push(start.elapsed().as_micros());
         if decoded_frames >= 100 && s.viewer.anim.ring.is_empty() {
             break;
@@ -373,4 +383,73 @@ fn ac_an_6_perf_100_frame_1080p_gif() {
         "PERF anim_1080p_100f median_tick_us={median_us} peak_ring_mib={peak_mb:.2} paused_clock_active={}",
         s.animating()
     );
+}
+
+/// Review item 5: animated playback must use a one-shot timer (`motion::once`) waking once per
+/// frame instead of keeping the 62.5 Hz `State::animating()` frame clock running.
+#[test]
+fn review_an_5_exact_once_timer_one_wakeup_per_frame_and_no_62hz_clock() {
+    let t0 = Instant::now();
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.now = t0;
+    s.viewer.clock = Some(t0);
+    let _ = s.update(Message::Tick(t0 + Duration::from_secs(5)));
+    let t = s.now;
+    s.viewer.clock = Some(t);
+
+    let files = vec![PathBuf::from("/Photos/slow.gif")];
+    let hdr = Header {
+        width: 16,
+        height: 12,
+        format: Format::Gif,
+        orientation: Orientation::UPRIGHT,
+        file_bytes: 512,
+    };
+    s.viewer
+        .show_decoded(files, 0, hdr, (16, 12, vec![10; 16 * 12 * 4]), None);
+    let info = AnimInfo {
+        width: 16,
+        height: 12,
+        frame_count: Some(3),
+        loop_count: LoopCount::Infinite,
+        format: Format::Gif,
+    };
+    s.viewer.show_animated_frame(
+        info,
+        0,
+        (16, 12, vec![10; 16 * 12 * 4]),
+        Duration::from_millis(200),
+        false,
+        None,
+    );
+    s.viewer.anim.push_frame(
+        FrameEntry {
+            index: 1,
+            handle: Handle::from_rgba(16, 12, vec![20; 16 * 12 * 4]),
+            width: 16,
+            height: 12,
+            delay: Duration::from_millis(300),
+            flipped: false,
+            alloc: None,
+        },
+        t,
+    );
+
+    // 62.5 Hz frame clock must NOT be active for an animated GIF.
+    assert!(
+        !s.animating(),
+        "animated GIF must not wake the 62.5 Hz frame clock"
+    );
+    // Exact one-shot timer is armed for 200 ms.
+    let (key0, wait0) = s.viewer.anim_timer().expect("one-shot timer must be armed");
+    assert_eq!(wait0, Duration::from_millis(200));
+
+    // One wake-up at t + 200 ms advances to frame 1 and arms a fresh key for 300 ms.
+    let _ = s.update(Message::Viewer(ViewerMsg::Anim(
+        lucidra_app::viewer::anim::Msg::Timer(key0, t + Duration::from_millis(200)),
+    )));
+    assert_eq!(s.viewer.anim.current.as_ref().unwrap().index, 1);
+    let (key1, wait1) = s.viewer.anim_timer().expect("next one-shot timer");
+    assert_ne!(key0, key1, "each frame gets a fresh once-timer key");
+    assert_eq!(wait1, Duration::from_millis(300));
 }
