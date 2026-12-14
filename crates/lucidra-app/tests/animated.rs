@@ -1,0 +1,376 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Integration tests, goldens and perf proof for animated GIF / WebP / APNG in the Viewer
+//! (`docs/specs/animated.md`, AC-AN-1..6).
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+use iced::Size;
+use iced::widget::image::Handle;
+use lucidra_app::app::{Message, State};
+use lucidra_app::i18n::{self, Lang};
+use lucidra_app::viewer::anim::{FrameEntry, MAX_RING_BYTES, MAX_RING_FRAMES};
+use lucidra_app::viewer::{Key, Msg as ViewerMsg, slideshow::Msg as SsMsg};
+use lucidra_core::settings::{Settings, ThemeMode};
+use lucidra_kit::testing::mock::{Scene, rgba};
+use lucidra_kit::testing::{self, Direction, ThemeId};
+use lucidra_media::image::anim::{AnimDecoder, AnimInfo, FrameStep, LoopCount};
+use lucidra_media::image::orient::Orientation;
+use lucidra_media::image::{Format, Header, Ticket, testing as img_test};
+
+const SIZE: Size = Size::new(1280.0, 800.0);
+
+fn state(theme: ThemeId, dir: Direction) -> State {
+    let mut settings = Settings::default();
+    settings.appearance.mode = match theme {
+        ThemeId::Daylight => ThemeMode::Light,
+        ThemeId::Sapphire => ThemeMode::Dark,
+    };
+    settings.appearance.language = match dir {
+        Direction::Ltr => "en".into(),
+        Direction::Rtl => "ar".into(),
+    };
+    settings.window.maximized = true;
+    let mut s = State::new(settings);
+    s.viewer.viewport = SIZE;
+    s
+}
+
+fn file(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(format!("{name}.png"))
+}
+
+fn scene_px() -> (u32, u32, Vec<u8>) {
+    static PX: OnceLock<Vec<u8>> = OnceLock::new();
+    let (w, h) = (1920, (1920.0 * 3072.0 / 4080.0_f32).round() as u32);
+    let px = PX.get_or_init(|| rgba(Scene::Mountains, w, h, 1)).clone();
+    (w, h, px)
+}
+
+fn gif_header() -> Header {
+    Header {
+        width: 1920,
+        height: 1446,
+        format: Format::Gif,
+        orientation: Orientation::default(),
+        file_bytes: 2_400_000,
+    }
+}
+
+fn check_themes(name: &str, prepare: impl Fn(&mut State, Direction)) {
+    if !testing::goldens_comparable() {
+        return;
+    }
+    let cases = [
+        (ThemeId::Daylight, Direction::Ltr),
+        (ThemeId::Daylight, Direction::Rtl),
+        (ThemeId::Sapphire, Direction::Ltr),
+        (ThemeId::Sapphire, Direction::Rtl),
+    ];
+    for (theme, dir) in cases {
+        let mut s = state(theme, dir);
+        prepare(&mut s, dir);
+        let (w, h, px) =
+            testing::render_rgba(|| lucidra_app::view::view(&s), SIZE, 1.0, theme, dir);
+        let path = file(&format!("viewer-{name}-{}-{}@1x", theme.id(), dir.id()));
+        let label = format!("{name}-{}-{}", theme.id(), dir.id());
+        if let Err(e) = testing::golden::compare_within(&path, "viewer", &label, w, h, &px, 24) {
+            panic!("{e}");
+        }
+    }
+    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+}
+
+fn check_oled(name: &str, prepare: impl Fn(&mut State, Direction)) {
+    if !testing::goldens_comparable() {
+        return;
+    }
+    for dir in Direction::ALL {
+        let mut s = state(ThemeId::Sapphire, dir);
+        s.settings.appearance.mode = ThemeMode::Oled;
+        prepare(&mut s, dir);
+        let (w, h, px) = testing::render_rgba_in(
+            || lucidra_app::view::view(&s),
+            SIZE,
+            1.0,
+            &lucidra_kit::themes::OLED,
+            dir,
+        );
+        lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+        let path = file(&format!("viewer-{name}-oled-{}@1x", dir.id()));
+        let label = format!("{name}-oled-{}", dir.id());
+        if let Err(e) = testing::golden::compare_within(&path, "viewer", &label, w, h, &px, 24) {
+            panic!("{e}");
+        }
+    }
+}
+
+/// AC-AN-1 & AC-AN-3: `Message::Tick(t)` advances frames at the animation's timing while playing,
+/// and `State::animating()` drops to false immediately when paused or closed (CPU = 0).
+#[test]
+fn ac_an_3_state_clock_runs_only_while_playing_on_screen() {
+    let t0 = Instant::now();
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.now = t0;
+    s.viewer.clock = Some(t0);
+    // Settle any initial boot/shell animations so only the Viewer animation drives `animating()`.
+    let _ = s.update(Message::Tick(t0 + Duration::from_secs(5)));
+    let t = s.now;
+    s.viewer.clock = Some(t);
+
+    let files = vec![PathBuf::from("/Photos/wave.gif")];
+    let hdr = Header {
+        width: 16,
+        height: 12,
+        format: Format::Gif,
+        orientation: Orientation::UPRIGHT,
+        file_bytes: 1024,
+    };
+    s.viewer
+        .show_decoded(files, 0, hdr, (16, 12, vec![10; 16 * 12 * 4]), None);
+    // Still image: animation machinery is inactive, clock is off.
+    assert!(!s.viewer.anim.active);
+    assert!(!s.animating());
+
+    // Activate animation with 2 frames (50 ms each).
+    let info = AnimInfo {
+        width: 16,
+        height: 12,
+        frame_count: Some(2),
+        loop_count: LoopCount::Infinite,
+        format: Format::Gif,
+    };
+    s.viewer.show_animated_frame(
+        info,
+        0,
+        (16, 12, vec![20; 16 * 12 * 4]),
+        Duration::from_millis(50),
+        false,
+        None,
+    );
+    s.viewer.anim.push_frame(
+        FrameEntry {
+            index: 1,
+            handle: Handle::from_rgba(16, 12, vec![40; 16 * 12 * 4]),
+            width: 16,
+            height: 12,
+            delay: Duration::from_millis(50),
+            flipped: false,
+            alloc: None,
+        },
+        t,
+    );
+    assert!(s.animating());
+
+    // Advance synthetic clock by 50 ms -> moves to frame 1.
+    let _ = s.update(Message::Tick(t + Duration::from_millis(50)));
+    assert_eq!(s.viewer.anim.current.as_ref().unwrap().index, 1);
+    assert!(s.animating());
+
+    // Space pauses -> clock turns off immediately (CPU = 0).
+    let _ = s.update(Message::Viewer(ViewerMsg::Key(Key::NextPhoto)));
+    assert!(s.viewer.anim.paused);
+    assert!(!s.animating());
+
+    // Resume, then close Viewer -> clock turns off immediately.
+    let _ = s.update(Message::Viewer(ViewerMsg::Key(Key::NextPhoto)));
+    assert!(s.animating());
+    let _ = s.update(Message::Viewer(ViewerMsg::Library));
+    assert!(!s.viewer.shown);
+    assert!(!s.animating());
+}
+
+/// AC-AN-5: library thumbnails decode only the first frame, and slideshow does not start or wait
+/// for animation playback.
+#[test]
+fn ac_an_5_grid_thumbnail_and_slideshow_use_first_frame_only() {
+    let dir = std::env::temp_dir().join(format!("lucidra-ac-an-5-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let gif_path = dir.join("anim.gif");
+    let bytes = img_test::animated_gif(16, 12, &[([255, 0, 0], 50), ([0, 0, 255], 50)], None);
+    std::fs::write(&gif_path, &bytes).unwrap();
+
+    // Grid thumbnail: decodes the first frame (red), never animates.
+    let thumb =
+        lucidra_media::image::thumb::make(&gif_path, &Ticket::new(), |_| {}).expect("thumb");
+    assert!(thumb.pixels[0] > 200 && thumb.pixels[2] < 50);
+
+    // Slideshow: shows first frame, animation stays off.
+    let t0 = Instant::now();
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.now = t0;
+    s.viewer.clock = Some(t0);
+    s.viewer.show_decoded(
+        vec![gif_path.clone()],
+        0,
+        Header {
+            width: 16,
+            height: 12,
+            format: Format::Gif,
+            orientation: Orientation::UPRIGHT,
+            file_bytes: bytes.len() as u64,
+        },
+        (16, 12, vec![255; 16 * 12 * 4]),
+        None,
+    );
+    let info = AnimInfo {
+        width: 16,
+        height: 12,
+        frame_count: Some(2),
+        loop_count: LoopCount::Infinite,
+        format: Format::Gif,
+    };
+    s.viewer.show_animated_frame(
+        info,
+        0,
+        (16, 12, vec![255; 16 * 12 * 4]),
+        Duration::from_millis(50),
+        false,
+        None,
+    );
+    assert!(s.viewer.anim.active);
+    let _ = s.update(Message::Viewer(ViewerMsg::Slideshow(SsMsg::Start)));
+    assert!(s.viewer.slideshow.active);
+    assert!(!s.viewer.anim.active);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// AC-AN-6: EN + AR strings for animated shortcuts and mid-way decode error are non-empty.
+#[test]
+fn ac_an_6_en_and_ar_strings_present() {
+    for lang in [Lang::EN, Lang::of("ar")] {
+        i18n::set(lang);
+        let s = i18n::s();
+        assert!(!s.k_v_anim_play.is_empty());
+        assert!(!s.k_v_anim_step.is_empty());
+        assert!(!s.v_anim_error.is_empty());
+    }
+    i18n::set(Lang::EN);
+}
+
+/// AC-AN-6: paused frame chip ("12 / 48") goldens across Daylight + Sapphire + OLED, LTR + RTL.
+#[test]
+fn ac_an_6_paused_frame_chip_goldens() {
+    let prepare = |s: &mut State, _dir: Direction| {
+        let t0 = Instant::now();
+        s.now = t0;
+        s.viewer.clock = Some(t0);
+        let files = vec![PathBuf::from("/Photos/wave.gif")];
+        let px = scene_px();
+        s.viewer
+            .show_decoded(files, 0, gif_header(), px.clone(), None);
+        let info = AnimInfo {
+            width: px.0,
+            height: px.1,
+            frame_count: Some(48),
+            loop_count: LoopCount::Infinite,
+            format: Format::Gif,
+        };
+        s.viewer.show_animated_frame(
+            info,
+            11, // 0-based -> displays "12 / 48"
+            px,
+            Duration::from_millis(50),
+            true,
+            None,
+        );
+        s.fades.viewer.jump(true, t0);
+    };
+    check_themes("anim-paused", prepare);
+    check_oled("anim-paused", prepare);
+}
+
+/// AC-AN-6 perf proof: 100-frame 1080p GIF -> streams through `AnimDecoder` and `AnimState`
+/// bounded ring (`<= 8` frames, `<= 64 MiB`), measures per-frame tick time while playing,
+/// memory high-water, and verifies CPU at pause = 0 (`!state.animating()`).
+#[test]
+fn ac_an_6_perf_100_frame_1080p_gif() {
+    let spec: Vec<([u8; 3], u32)> = (0..100)
+        .map(|i| ([((i * 7) % 255) as u8, ((i * 13) % 255) as u8, 90], 40))
+        .collect();
+    let gif_bytes = img_test::animated_gif(1920, 1080, &spec, None);
+
+    let mut dec = AnimDecoder::from_bytes(Arc::new(gif_bytes), Format::Gif)
+        .expect("open")
+        .expect("animated");
+    let info = dec.info();
+    assert_eq!((info.width, info.height), (1920, 1080));
+
+    let t0 = Instant::now();
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.now = t0;
+    s.viewer.clock = Some(t0);
+    let _ = s.update(Message::Tick(t0 + Duration::from_secs(5)));
+    let mut sim_now = s.now;
+    s.viewer.clock = Some(sim_now);
+    s.viewer.shown = true;
+    s.viewer
+        .anim
+        .start(PathBuf::from("/Photos/1080p.gif"), 1, info, sim_now);
+
+    let ticket = Ticket::new();
+    let mut tick_times_us = Vec::with_capacity(100);
+    let mut decoded_frames = 0usize;
+
+    // Stream all 100 frames through the bounded ring (never holding more than 8 frames / 64 MiB).
+    loop {
+        while s.viewer.anim.ring_room() > 0 {
+            match dec.next_frame(&ticket) {
+                FrameStep::Frame(f) => {
+                    decoded_frames += 1;
+                    let entry = FrameEntry {
+                        index: f.index,
+                        handle: Handle::from_rgba(f.rgba.width, f.rgba.height, f.rgba.pixels),
+                        width: f.rgba.width,
+                        height: f.rgba.height,
+                        delay: f.delay,
+                        flipped: false,
+                        alloc: None,
+                    };
+                    s.viewer.anim.push_frame(entry, sim_now);
+                    assert!(s.viewer.anim.in_memory_frames() <= MAX_RING_FRAMES);
+                    assert!(s.viewer.anim.in_memory_bytes() <= MAX_RING_BYTES);
+                }
+                FrameStep::Done => {
+                    s.viewer.anim.stream_ended = true;
+                    break;
+                }
+                other => panic!("unexpected step: {other:?}"),
+            }
+        }
+        if s.viewer.anim.finished {
+            break;
+        }
+        sim_now += Duration::from_millis(40);
+        s.viewer.clock = Some(sim_now);
+        let start = Instant::now();
+        let _ = s.update(Message::Tick(sim_now));
+        tick_times_us.push(start.elapsed().as_micros());
+        if decoded_frames >= 100 && s.viewer.anim.ring.is_empty() {
+            break;
+        }
+    }
+
+    assert_eq!(decoded_frames, 100);
+    assert!(
+        s.viewer.anim.peak_bytes <= MAX_RING_BYTES,
+        "peak {} B exceeded 64 MiB budget",
+        s.viewer.anim.peak_bytes
+    );
+
+    tick_times_us.sort_unstable();
+    let median_us = tick_times_us[tick_times_us.len() / 2];
+    let peak_mb = s.viewer.anim.peak_bytes as f64 / (1024.0 * 1024.0);
+
+    // Pause -> frame clock stops completely (CPU at pause = 0).
+    s.viewer.anim.toggle_pause(sim_now);
+    assert!(!s.animating(), "frame clock must be off when paused");
+
+    println!(
+        "PERF anim_1080p_100f median_tick_us={median_us} peak_ring_mib={peak_mb:.2} paused_clock_active={}",
+        s.animating()
+    );
+}
