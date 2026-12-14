@@ -354,6 +354,8 @@ fn review_an_15_open_reuses_source_bytes_without_second_read() {
 
 #[test]
 fn review2_an_1_into_shared_shrinks_reservation_so_many_slots_do_not_exhaust_budget() {
+    use crate::image::budget::Budget;
+
     let dir = std::env::temp_dir().join(format!("lucidra-review2-an-1-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("big_canvas.gif");
@@ -362,35 +364,41 @@ fn review2_an_1_into_shared_shrinks_reservation_so_many_slots_do_not_exhaust_bud
     let file_len = bytes.len();
     std::fs::write(&path, &bytes).unwrap();
 
-    let mut held = Vec::new();
-    for _ in 0..12 {
-        let mut got = None;
-        crate::image::open(&path, (1024, 1024), &Ticket::new(), |step| {
-            if let Ok(crate::image::Step::Animated(_, shared)) = step {
-                got = Some(shared);
-            }
-        });
-        held.push(got.expect("Step::Animated"));
-    }
-    // Held SharedSources must only reserve their file bytes, NOT the grown ~9 MB decode working set!
-    let used = crate::image::budget::MEMORY.used();
-    let max_expected = (file_len * 12) + (1 << 20); // generous 1 MiB slack for parallel tests
-    assert!(
-        used <= max_expected,
-        "12 held SharedSources reserved {used} bytes (expected <= {max_expected} for {}B files)",
-        file_len
-    );
-
-    // 13th open must succeed immediately without blocking.
-    let mut thirteenth = false;
+    // Exact per-source reservation check (immune to parallel tests mutating global MEMORY):
+    // `into_shared()` must shrink the ~9 MB grown decode reservation back to `file_len`.
+    let mut got = None;
     crate::image::open(&path, (1024, 1024), &Ticket::new(), |step| {
-        if matches!(step, Ok(crate::image::Step::Animated(_, _))) {
-            thirteenth = true;
+        if let Ok(crate::image::Step::Animated(_, shared)) = step {
+            got = Some(shared);
         }
     });
-    assert!(thirteenth);
-    drop(held);
+    let shared = got.expect("Step::Animated");
+    assert_eq!(
+        shared.reserved_bytes(),
+        file_len,
+        "SharedSource must hold only file_len ({file_len} B), not the grown decode working set"
+    );
+    drop(shared);
     let _ = std::fs::remove_dir_all(&dir);
+
+    // Meaningful tight-budget test (round-3 item 9): on a 1 MiB budget, 12 reservations that each
+    // grow to 512 KiB (6 MiB total if unshrunk -> would deadlock) and shrink to `file_len` fit
+    // easily and leave room for a 13th 512 KiB decode without blocking.
+    static TIGHT: Budget = Budget::new(1 << 20);
+    let mut held = Vec::new();
+    for _ in 0..12 {
+        let mut r = TIGHT.reserve(file_len as u64);
+        r.grow_to(512 << 10);
+        r.shrink_to(file_len as u64);
+        held.push(r);
+    }
+    assert_eq!(TIGHT.used(), file_len * 12);
+    let thirteenth = TIGHT
+        .reserve_cancellable(512 << 10, || true)
+        .expect("13th 512 KiB reservation must succeed immediately once prior 12 shrunk");
+    drop(thirteenth);
+    drop(held);
+    assert_eq!(TIGHT.used(), 0);
 }
 
 #[test]

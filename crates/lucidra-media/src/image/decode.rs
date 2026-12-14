@@ -159,6 +159,14 @@ pub struct SharedSource {
     _memory: Option<Arc<Reservation>>,
 }
 
+#[cfg(test)]
+impl SharedSource {
+    /// Bytes currently held by this source's decode-budget reservation (for unit tests).
+    pub(crate) fn reserved_bytes(&self) -> usize {
+        self._memory.as_ref().map_or(0, |r| r.bytes())
+    }
+}
+
 fn io_error(e: std::io::Error) -> Error {
     match e.kind() {
         std::io::ErrorKind::NotFound => Error::Missing,
