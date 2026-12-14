@@ -58,9 +58,7 @@ pub(super) fn photo_layer<'a>(
             }
             Some(SlideFrame::Live(_)) => vw
                 .slot()
-                .and_then(|slot| {
-                    Photo::from_slot(vw, slot, stage, hide_pointer, 0.0, false, 0.0, 1.0)
-                })
+                .and_then(|slot| Photo::from_slot(vw, slot, stage, hide_pointer))
                 .unwrap_or_else(Photo::empty)
                 .into(),
             None => Photo::empty().into(),

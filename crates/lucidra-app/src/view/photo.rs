@@ -100,10 +100,6 @@ impl Photo {
         slot: &Slot,
         stage: iced::Color,
         hide_pointer: bool,
-        spin: f32,
-        sharp: bool,
-        dx: f32,
-        opacity: f32,
     ) -> Option<Photo> {
         let level = slot.level.as_ref()?;
         Some(Photo {
@@ -111,14 +107,14 @@ impl Photo {
             image: slot.image_size()?,
             view: vw.shown_view(),
             turns: vw.turn().quarters,
-            spin,
+            spin: 0.0,
             scale: vw.scale,
-            sharp,
+            sharp: false,
             hide_pointer,
             backdrop: slot.backdrop().cloned(),
             stage,
-            dx,
-            opacity,
+            dx: 0.0,
+            opacity: 1.0,
             live: true,
         })
     }

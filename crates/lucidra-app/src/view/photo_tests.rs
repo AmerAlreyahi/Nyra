@@ -79,8 +79,7 @@ fn review2_ss_4_slot_image_size_and_photo_constructors() {
     let slot = vw.slot().expect("decoded slot");
     assert_eq!(slot.image_size(), Some(Size::new(4000.0, 3000.0)));
 
-    let live = Photo::from_slot(&vw, slot, iced::Color::BLACK, true, 0.0, false, 0.0, 1.0)
-        .expect("live photo");
+    let live = Photo::from_slot(&vw, slot, iced::Color::BLACK, true).expect("live photo");
     assert!(live.live && live.hide_pointer && live.image == Size::new(4000.0, 3000.0));
 
     let ghost = Ghost {
