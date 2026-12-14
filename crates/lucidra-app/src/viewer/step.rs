@@ -393,7 +393,7 @@ impl Viewer {
             Key::Zen => Msg::Zen,
             Key::Fullscreen => Msg::Fullscreen,
             Key::Slideshow => Msg::Slideshow(slideshow::Msg::Start),
-            Key::NextPhoto if self.anim.active => Msg::Anim(anim::Msg::TogglePause),
+            Key::NextPhoto if self.anim.can_toggle_pause() => Msg::Anim(anim::Msg::TogglePause),
             Key::NextPhoto => Msg::Go(Go::Next),
             Key::PreviousPhoto => Msg::Go(Go::Previous),
             Key::PrevFrame => Msg::Anim(anim::Msg::StepFrame(-1)),

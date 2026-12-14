@@ -387,3 +387,31 @@ fn review_an_7_seek_bumps_generation_and_drops_stale_in_flight_frames() {
         "stale frame with old generation must not enter the ring"
     );
 }
+
+#[test]
+fn review_an_8_space_on_finished_animation_steps_to_next_photo() {
+    let t0 = Instant::now();
+    let mut vw = make_viewer(t0);
+    let mut s = settings::Viewer::default();
+    let mut fx = Effects::default();
+
+    vw.show_animated_frame(
+        anim_info(2),
+        1,
+        px(20),
+        Duration::from_millis(50),
+        false,
+        None,
+    );
+    // Mark animation finished (e.g. finite loops completed / truncated / mid-way error).
+    vw.anim.mark_truncated();
+    assert!(vw.anim.finished);
+
+    // Space must step to the next photo like a still image instead of toggling pause.
+    let _ = vw.step(ViewerMsg::Key(Key::NextPhoto), &mut s, false, &mut fx);
+    assert_eq!(
+        vw.index, 1,
+        "Space on a finished animation must step to the next photo"
+    );
+    assert!(!vw.anim.active);
+}
