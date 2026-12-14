@@ -60,6 +60,11 @@ impl Viewer {
         let window = self.window();
         let room = self.room();
         let current = self.current().cloned();
+        // Root sync (review item 1): every index/file change (go, trash, undo, listed, open)
+        // flows through `want()`. Stop any stale animation or start the new current one.
+        if self.anim.path != current {
+            self.anim_sync_current();
+        }
         // what left the window: cancelled (queued jobs are skipped, running ones stop); the
         // neighbours keep no full level
         for (path, slot) in self.images.iter_mut() {

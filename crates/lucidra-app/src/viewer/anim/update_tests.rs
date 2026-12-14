@@ -180,3 +180,81 @@ fn ac_an_5_slideshow_stops_animation_and_shows_first_frame_only() {
     assert!(!vw.anim.active);
     assert!(!vw.animating());
 }
+
+#[test]
+fn review_an_1_trash_and_undo_stop_animation_and_photo_checks_path() {
+    use crate::view::photo::Photo;
+    use crate::viewer::files::{Act, Done as FileDone};
+
+    let t0 = Instant::now();
+    let mut vw = make_viewer(t0);
+    let mut s = settings::Viewer::default();
+    let mut fx = Effects::default();
+
+    let anim_path = vw.files[0].clone();
+    vw.show_animated_frame(
+        anim_info(4),
+        0,
+        px(10),
+        Duration::from_millis(50),
+        false,
+        None,
+    );
+    assert!(vw.anim.active);
+    assert_eq!(vw.anim.path.as_ref(), Some(&anim_path));
+
+    // Trashing the animated photo moves to still.png: animation must stop immediately.
+    let _ = vw.step(
+        ViewerMsg::Files(Act::Done(FileDone::Trashed {
+            path: anim_path.clone(),
+            result: Ok(()),
+        })),
+        &mut s,
+        false,
+        &mut fx,
+    );
+    assert_eq!(vw.files.len(), 1);
+    assert!(
+        !vw.anim.active,
+        "trashing animated photo must stop animation"
+    );
+    assert!(!vw.animating());
+
+    // Even if anim.path somehow lagged behind current(), Photo::from_slot must never draw
+    // another photo's animation frame over the current photo.
+    let still_slot = vw.slot().unwrap();
+    let still_handle = still_slot.level.as_ref().unwrap().handle.clone();
+    vw.anim.active = true;
+    vw.anim.path = Some(anim_path.clone());
+    vw.anim.current = Some(FrameEntry {
+        index: 0,
+        handle: Handle::from_rgba(16, 12, px(99).2),
+        width: 16,
+        height: 12,
+        delay: Duration::from_millis(50),
+        flipped: false,
+        alloc: None,
+    });
+    let photo = Photo::from_slot(&vw, vw.slot().unwrap(), iced::Color::BLACK, false).unwrap();
+    assert_eq!(
+        photo.handle.unwrap().id(),
+        still_handle.id(),
+        "Photo::from_slot must check anim.path == current"
+    );
+
+    // Undo (restored) moves index back to anim_path: stale animation on another path stops.
+    let _ = vw.step(
+        ViewerMsg::Files(Act::Done(FileDone::Restored(vec![(
+            PathBuf::from("/tmp/other.png"),
+            0,
+            Ok(()),
+        )]))),
+        &mut s,
+        false,
+        &mut fx,
+    );
+    assert!(
+        !vw.anim.active,
+        "restoring another photo must stop stale animation"
+    );
+}
