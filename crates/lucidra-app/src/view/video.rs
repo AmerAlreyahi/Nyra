@@ -16,13 +16,16 @@ use lucidra_kit::media::{self, Stage};
 use lucidra_kit::scrubber::{Hover, Scrubber, timecode};
 use lucidra_kit::themes::c;
 use lucidra_kit::tokens::{Role, media as m, size};
-use lucidra_kit::{button, chrome, dir, glass, keycap, modal, option_list, slider, text};
+use lucidra_kit::{
+    button, chip, chrome, dir, glass, keycap, modal, option_list, slider, text, tooltip,
+};
 use lucidra_player::TrackKind;
 
 use super::surface::Surface;
 use crate::app::{Message, State};
 use crate::fades::{Fades, chrome as ride, faded};
 use crate::i18n::{self, Strings};
+use crate::video::abloop::Action as AbAction;
 use crate::video::{Failure, Menu, Msg, SPEEDS, Video, region};
 use lucidra_kit::anim::Edge;
 
@@ -394,6 +397,9 @@ fn scrubber<'a>(v: &Video) -> Scrubber<'a, Message> {
         .on_seek(|t| vm(Msg::Seek(t)))
         .on_release(|t| vm(Msg::SeekDone(t)))
         .on_hover(|t| vm(Msg::Hover(t)));
+    if let Some((a, b)) = v.abloop.span_f32() {
+        sc = sc.ab_span(a, b);
+    }
     if let Some(at) = v.hover {
         // ponytail: the timecode pill only; seek thumbnails are a later PR (out of scope 2)
         sc = sc.hover(Hover {
@@ -405,31 +411,71 @@ fn scrubber<'a>(v: &Video) -> Scrubber<'a, Message> {
     sc
 }
 
+/// One clickable status chip (`A–B`, `A…`, `Loop`) built on the kit's `chip::ab_chip`.
+fn status_chip<'a>(label: &'a str, tip: &'a str, msg: Msg) -> Element<'a, Message> {
+    let face = mouse_area(chip::ab_chip(label))
+        .on_press(vm(msg))
+        .interaction(mouse::Interaction::Pointer);
+    tooltip::tip(face, tip, iced::widget::tooltip::Position::Top)
+}
+
+/// The active A-B and file-loop chip labels, tooltips, and click actions.
+fn loop_chip_specs(v: &Video, s: &'static Strings) -> Vec<(&'static str, &'static str, Msg)> {
+    let mut out = Vec::new();
+    if v.abloop.has_ab() {
+        let label = match v.abloop.active() {
+            true => "A–B",
+            false => "A…",
+        };
+        out.push((label, s.p_ab_clear, Msg::AbLoop(AbAction::ClearAb)));
+    }
+    if v.abloop.loop_file {
+        out.push((
+            s.p_loop_chip,
+            s.p_loop_video,
+            Msg::AbLoop(AbAction::ToggleLoop),
+        ));
+    }
+    out
+}
+
+/// The active A-B and file-loop chips for `v` (shared by the controls card and the floating
+/// player so both read the one `Video::abloop` state, AC-AB-2..4).
+pub(super) fn loop_chips<'a>(v: &Video, s: &'static Strings) -> Vec<Element<'a, Message>> {
+    loop_chip_specs(v, s)
+        .into_iter()
+        .map(|(label, tip, msg)| status_chip(label, tip, msg))
+        .collect()
+}
+
 /// The controls card (a floating card over media, `card_edge`, radius 18), dark in both themes.
 fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let card_w = geometry(state).0;
     let card = media::chrome_dark(move || {
+        let chips = loop_chips(v, s);
         let role = Role::ROW_TITLE;
         let line = text::cut(
             &v.title(),
             text::size(role),
             text::font(role),
-            title_room(card_w, v.narrow()),
+            title_room(card_w, v, s),
         );
         let title = text::text(role, line).color(c().text);
-        let row = dir::row(vec![
-            transport(v, s),
+        let mut items: Vec<Element<'a, Message>> = vec![transport(v, s)];
+        items.extend(chips);
+        items.push(
             container(title)
                 .padding([0.0, 12.0])
                 .width(Fill)
                 .align_x(dir::start())
                 .into(),
-            end_cluster(v, state, s),
-        ])
-        .spacing(4)
-        .align_y(Center)
-        .height(TRANSPORT_H)
-        .width(Fill);
+        );
+        items.push(end_cluster(v, state, s));
+        let row = dir::row(items)
+            .spacing(4)
+            .align_y(Center)
+            .height(TRANSPORT_H)
+            .width(Fill);
         let body = column![scrubber(v).full(), row].width(Fill);
         // the controls card: the one chrome surface (glass), the card's own padding kept
         chrome::surface(
@@ -449,16 +495,21 @@ fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, 
         .into()
 }
 
-/// The title's room in the transport row: the card's inside less both clusters and their gaps.
-fn title_room(card_w: f32, narrow: bool) -> f32 {
+/// The title's room in the transport row: the card's inside less both clusters (and any active
+/// loop chips, measured via `chip::ab_chip_width`) and their gaps.
+fn title_room(card_w: f32, v: &Video, s: &'static Strings) -> f32 {
     let inner = card_w - 2.0 * PAD[1];
     let transport = 4.0 * size::ICON_BUTTON + m::CONTROL_PRIMARY + 8.0 + 4.0 * GAP;
     let volume = size::ICON_BUTTON + GAP + VOLUME_W + 6.0;
-    let end = match narrow {
+    let end = match v.narrow() {
         true => volume + 2.0 * (GAP + size::ICON_BUTTON),
         false => volume + 7.0 * size::ICON_BUTTON + 44.0 + 8.0 * GAP,
     };
-    (inner - transport - end - 3.0 * 4.0 - 24.0).max(40.0)
+    let chips_w: f32 = loop_chip_specs(v, s)
+        .iter()
+        .map(|(label, _, _)| chip::ab_chip_width(label) + chip::AB_GAP)
+        .sum();
+    (inner - transport - end - chips_w - 3.0 * 4.0 - 24.0).max(40.0)
 }
 
 /// The controls card's width and its distance from the window's end edge: centred, at most
@@ -532,6 +583,21 @@ fn menu_layer<'a>(
         let item = |label: &'a str, current: bool, hint: Option<String>, msg: Msg| {
             option_list::floating_item(label, false, hint, false, current, vm(msg))
         };
+        let push_loop_rows = |rows: &mut Vec<Element<'a, Message>>| {
+            rows.push(option_list::floating_separator());
+            rows.push(item(
+                s.p_ab_loop,
+                v.abloop.has_ab(),
+                Some("B".into()),
+                Msg::AbLoop(AbAction::CycleAb),
+            ));
+            rows.push(item(
+                s.p_loop_video,
+                v.abloop.loop_file,
+                Some("Shift+L".into()),
+                Msg::AbLoop(AbAction::ToggleLoop),
+            ));
+        };
         match menu {
             Menu::Subtitles => {
                 let mut rows = vec![caption(s.p_subtitles)];
@@ -569,37 +635,42 @@ fn menu_layer<'a>(
                         Msg::Speed(*x),
                     ));
                 }
+                push_loop_rows(&mut rows);
                 rows
             }
-            Menu::More => vec![
-                item(
-                    s.p_subtitles,
-                    false,
-                    Some("C".into()),
-                    Msg::Menu(Menu::Subtitles),
-                ),
-                item(
-                    s.p_audio_track,
-                    false,
-                    Some("A".into()),
-                    Msg::Menu(Menu::Audio),
-                ),
-                item(
-                    s.p_speed,
-                    false,
-                    Some(speed_label(v.speed)),
-                    Msg::Menu(Menu::Speed),
-                ),
-                item(
-                    match v.fullscreen {
-                        true => s.p_exit_fullscreen,
-                        false => s.p_fullscreen,
-                    },
-                    false,
-                    Some("F".into()),
-                    Msg::Fullscreen,
-                ),
-            ],
+            Menu::More => {
+                let mut rows = vec![
+                    item(
+                        s.p_subtitles,
+                        false,
+                        Some("C".into()),
+                        Msg::Menu(Menu::Subtitles),
+                    ),
+                    item(
+                        s.p_audio_track,
+                        false,
+                        Some("A".into()),
+                        Msg::Menu(Menu::Audio),
+                    ),
+                    item(
+                        s.p_speed,
+                        false,
+                        Some(speed_label(v.speed)),
+                        Msg::Menu(Menu::Speed),
+                    ),
+                    item(
+                        match v.fullscreen {
+                            true => s.p_exit_fullscreen,
+                            false => s.p_fullscreen,
+                        },
+                        false,
+                        Some("F".into()),
+                        Msg::Fullscreen,
+                    ),
+                ];
+                push_loop_rows(&mut rows);
+                rows
+            }
         }
     };
     // a long list scrolls under the top bar (breaker 6: 18+ subtitle tracks ran off the window)
@@ -798,6 +869,8 @@ pub fn shortcuts<'a>(
                     shortcut(s.k_p_frame, &[",", "."]),
                     shortcut(s.k_p_speed, &["[", "]"]),
                     shortcut(s.k_p_normal, &["\\"]),
+                    shortcut(s.k_p_ab_loop, &["B"]),
+                    shortcut(s.p_loop_video, &["Shift", "L"]),
                     shortcut(s.k_p_ends, &["Home", "End"]),
                 ],
             );

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The thumbnail disk cache (PLAN.md §6.3, ADR 0013 §5, AC-LIB-6): `cache/thumbs/320/{aa}/{id}`
+//! The thumbnail disk cache (PLAN.md §6.3, ADR 0013 §5, AC-LIB-6): `cache/thumbs/320-v2/{aa}/{id}`
 //! (two-level fan-out by the id's first byte), JPEG or QOI bytes (`lucidra_media::image::thumb`),
 //! written atomically (temp file + rename), touched on use, trimmed oldest-first past the cap.
 //! Always safe to delete: a missing or damaged file is made again. Blocking: pool threads only.
@@ -17,7 +17,23 @@ use crate::kind::Kind;
 
 /// The cache's folder for this thumbnail size under the cache dir.
 pub fn folder(cache: &Path) -> PathBuf {
-    cache.join("thumbs").join(thumb::SIDE.to_string())
+    cache
+        .join("thumbs")
+        .join(format!("{}-v{}", thumb::SIDE, thumb::PIPELINE))
+}
+
+/// Removes the folders of older sizes and pipeline versions next to [`folder`] (`320`, from before
+/// the colour conversion, ADR 0021): their thumbnails are never read again.
+fn sweep_old_versions(cache: &Path) {
+    let current = folder(cache);
+    let Ok(entries) = fs::read_dir(cache.join("thumbs")) else {
+        return;
+    };
+    for e in entries.flatten() {
+        if e.path() != current && e.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = fs::remove_dir_all(e.path());
+        }
+    }
 }
 
 /// Where `id`'s thumbnail lives.
@@ -212,6 +228,7 @@ pub fn usage(cache: &Path) -> u64 {
 /// Deletes the least recently used thumbnails (and stray temp files) until the cache holds at
 /// most 90 % of `cap` bytes; returns what it holds after. Blocking (a directory walk).
 pub fn trim(cache: &Path, cap: u64) -> u64 {
+    sweep_old_versions(cache);
     sweep_scratch(cache);
     let mut all = files(cache);
     let mut used: u64 = all.iter().map(|f| f.1).sum();

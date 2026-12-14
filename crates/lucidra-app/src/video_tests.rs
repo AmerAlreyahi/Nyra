@@ -39,6 +39,12 @@ impl VideoEngine for Fake {
     fn set_speed(&self, speed: f64) {
         self.log(format!("speed {speed}"));
     }
+    fn set_ab_loop(&self, a: Option<f64>, b: Option<f64>) {
+        self.log(format!("ab {a:?} {b:?}"));
+    }
+    fn set_loop_file(&self, on: bool) {
+        self.log(format!("loop-file {on}"));
+    }
     fn set_volume(&self, percent: u8) {
         self.log(format!("volume {percent}"));
     }

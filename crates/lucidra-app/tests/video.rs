@@ -507,3 +507,35 @@ fn ac_uxf_1_a_tab_keeps_the_film_chrome_up_through_the_next_beat() {
     ));
     assert!(s.video.chrome, "a focused control holds the chrome");
 }
+
+/// AC-AB-5: controls with A only (Daylight + Sapphire + OLED, LTR + RTL).
+#[test]
+fn ac_ab_5_controls_a_only() {
+    let prep = |s: &mut State, _: Direction| {
+        s.video.abloop.a = Some(1500.0);
+        s.video.abloop.b = None;
+    };
+    check("ab-a", REVIEW, prep);
+    check_oled("ab-a", prep);
+}
+
+/// AC-AB-5: controls with A-B span (Daylight + Sapphire + OLED, LTR + RTL).
+#[test]
+fn ac_ab_5_controls_ab() {
+    let prep = |s: &mut State, _: Direction| {
+        s.video.abloop.a = Some(1500.0);
+        s.video.abloop.b = Some(3200.0);
+    };
+    check("ab-span", REVIEW, prep);
+    check_oled("ab-span", prep);
+}
+
+/// AC-AB-5: controls with loop-file on (Daylight + Sapphire + OLED, LTR + RTL).
+#[test]
+fn ac_ab_5_controls_loop() {
+    let prep = |s: &mut State, _: Direction| {
+        s.video.abloop.loop_file = true;
+    };
+    check("loop-on", REVIEW, prep);
+    check_oled("loop-on", prep);
+}

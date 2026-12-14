@@ -45,6 +45,7 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
 **Next after that (v0.1.0, about 58 %):** HEIC/AVIF, search, slideshow, trash + Undo, ICC, animated images, player extras (media keys, A-B loop, seek previews), organise, branding, release check.
 
 - **Viewer slideshow (`feat/slideshow`, spec `docs/specs/slideshow.md`):** built with goldens and review round 1 fixes (items 1–11) complete; ready for re-review, breaker, and merge (`docs/sessions/2026-12-13-slideshow.md`).
+- **Video A-B loop and loop modes (`feat/ab-loop`, spec `docs/specs/ab-loop.md`):** built with goldens and review round 1 fixes (items 1–8) complete; ready for re-review, merge, and Linux CI real-mpv run (`docs/sessions/2026-12-14-ab-loop.md`).
 
 ## State on 2026-12-13, local lead (earlier in the day; history)
 

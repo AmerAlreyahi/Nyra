@@ -266,7 +266,7 @@ pub fn card(c: &Controls) -> Element<'static, ()> {
         let title = text::text(role, line).color(lucidra_kit::themes::c().text);
         let mut middle: Vec<Element<'static, ()>> = vec![transport(&c)];
         if c.ab.is_some() {
-            middle.push(ab_chip());
+            middle.push(lucidra_kit::chip::ab_chip("A–B"));
         }
         middle.push(
             container(title)
@@ -294,19 +294,6 @@ pub fn card(c: &Controls) -> Element<'static, ()> {
     })
 }
 
-/// The `A–B` chip beside the transport while a loop is set (on: `accent`).
-fn ab_chip() -> Element<'static, ()> {
-    let figure = text::own(Role::CONTROL, "A–B").color(lucidra_kit::themes::c().accent);
-    container(figure)
-        .padding([4.0, 10.0])
-        .style(|_| {
-            container::Style::default()
-                .background(lucidra_kit::themes::c().accent_soft)
-                .border(iced::Border::default().rounded(radius::FULL))
-        })
-        .into()
-}
-
 /// The title's room in the transport row: the card's inside less both clusters (and the
 /// `A–B` chip) and their gaps.
 fn title_room(c: &Controls) -> f32 {
@@ -317,7 +304,11 @@ fn title_room(c: &Controls) -> f32 {
         true => volume + GAP + size::ICON_BUTTON,
         false => volume + 4.0 * size::ICON_BUTTON + 44.0 + 5.0 * GAP,
     };
-    let chip = if c.ab.is_some() { 56.0 } else { 0.0 };
+    let chip = if c.ab.is_some() {
+        lucidra_kit::chip::ab_chip_width("A–B") + lucidra_kit::chip::AB_GAP
+    } else {
+        0.0
+    };
     (inner - transport - end - chip - 3.0 * 4.0 - 24.0).max(40.0)
 }
 
