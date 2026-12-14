@@ -80,7 +80,7 @@ tiles is waste. iced 0.14's wgpu renderer has an image worker thread that upload
    - AVIF: `image`'s `avif-native` (dav1d, system library) behind the `avif` feature; on in the Linux
      and macOS builds. Windows with the HEIC PR (vcpkg).
    - EXIF: `kamadak-exif` 0.6 (already in the tree through iced).
-   - HEIC and RAW: not in this PR (bundling not ready; spec out-of-scope 1–2).
+   - HEIC: through the OS decoder, ADR 0020 (amends this line). RAW: ADR 0017.
 
 9. **Memory.** Five screen-sized images at a 2560 × 1440 stage are ≤ 5 × 14.7 MB of pixels. An
    RGBA `Handle` owns its pixels (`Bytes`), so each image costs its pixels in RAM *and* its texture in

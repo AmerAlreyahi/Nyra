@@ -1117,3 +1117,21 @@ The whole answer (every match, second phase) is 4 – 20 ms at p50; the slowest 
 | first grid layout | 1.08 ms | 4.6 ms |
 
 The review measured 13 – 17 ms for the sectioning (probably a debug build); in release it is far under a frame, so it stays on the UI thread (marked `ponytail:` in `library/search.rs`) and moves to the search thread if it ever passes 8 ms.
+
+## HEIC through the OS decoder (spec HC, ADR 0020)
+
+A 4032 × 3024 (12 MP) HEIC, measured by `ac_hc_6_perf_of_a_12_megapixel_heic` (release build; header
+= container parse, no decoder; "screen level" is what the first frame costs; Linux numbers from a
+20-thread dev machine, libheif 1.23 + libde265, a noisy synthetic file of 7.2 MB, harder than an
+iPhone's ~2 MB):
+
+| OS | Header | Screen level (first frame, 2560 × 1440 stage) | Full level | Source |
+|---|---|---|---|---|
+| Linux (libheif, 3 runs) | 0.00 ms | 675–686 ms (decodes whole, then halved) | 651 ms | local |
+| macOS (ImageIO) | — | CI job summary | CI job summary | CI, see the run |
+| Windows (WIC) | — | not measurable: the runner has no HEIF extension | — | — |
+
+Not within the 150 ms first-frame budget on Linux: libde265 decodes HEVC at about 20 MP/s on one
+thread. The decode runs off the UI thread with a ticket, so the UI never blocks and a step away
+cancels it, but the photo shows after ~0.7 s. The fix is the HEIF `thmb` thumbnail as the first
+frame (listed as a `ponytail:` debt in ADR 0020), not done in this PR.
