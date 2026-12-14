@@ -124,6 +124,20 @@ fn thumbnail_of(meta: &[u8], primary: u32) -> Option<u32> {
     None
 }
 
+/// An item's turn properties: the `irot` angle (0 when none) and the `imir` axis, if any.
+fn turn_of(props: &[&Box]) -> (u8, Option<u8>) {
+    let byte = |kind: &[u8; 4]| {
+        props
+            .iter()
+            .find(|p| &p.kind == kind)
+            .and_then(|p| p.body.first().copied())
+    };
+    (
+        byte(b"irot").map_or(0, |a| a & 3),
+        byte(b"imir").map(|a| a & 1),
+    )
+}
+
 /// An item's coded (`ispe`) and cropped (`clap`) sizes from its properties. A crop that is not
 /// whole, positive and inside `ispe` gives no size at all (a crop the decoder may read
 /// differently is how a small size hides a huge one).
@@ -195,11 +209,16 @@ pub fn info(bytes: &[u8]) -> Option<Info> {
             .collect()
     };
     let props = props_of(primary);
-    let thumb = thumbnail_of(meta, primary).and_then(|t| {
-        let (_, (w, h)) = sized(&props_of(t))?;
-        (w > 0 && h > 0 && w.max(h) <= MAX_THUMB_SIDE).then_some((w, h))
-    });
     let (coded, (mut w, mut h)) = sized(&props)?;
+    // the thumbnail is the image's own only when it turns the same way (irot, imir: else the OS
+    // would show it a quarter turn off) and is not bigger than the image
+    let thumb = thumbnail_of(meta, primary).and_then(|t| {
+        let theirs = props_of(t);
+        let (_, (tw, th)) = sized(&theirs)?;
+        let fits = u64::from(tw) * u64::from(th) <= u64::from(w) * u64::from(h);
+        let like = turn_of(&theirs) == turn_of(&props);
+        (like && fits && tw > 0 && th > 0 && tw.max(th) <= MAX_THUMB_SIDE).then_some((tw, th))
+    });
     let unturned = (w, h);
     let mut exif_orientation = 1;
     if let Some(irot) = props.iter().find(|p| &p.kind == b"irot") {
