@@ -104,28 +104,19 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         }
         Some(slot) if slot.level.is_some() => {
             let level = slot.level.as_ref().expect("checked");
-            let header = slot.header;
-            let image = header.map_or(Size::new(level.width as f32, level.height as f32), |h| {
-                Size::new(h.width as f32, h.height as f32)
-            });
-            let turn = vw.turn();
             let z = vw.zoom().unwrap_or(1.0);
             area_layers.push(
-                Photo {
-                    handle: Some(level.handle.clone()),
-                    image,
-                    view: vw.shown_view(),
-                    turns: turn.quarters,
-                    spin: vw.spin_at(state.now),
-                    scale: vw.scale,
-                    sharp: level.stage == Level::Full && z >= 2.0,
-                    hide_pointer: !chrome_on && !vw.over.any(),
-                    backdrop: slot.backdrop().cloned(),
-                    stage: media::stage_colour(stage_kind),
-                    dx: arriving.dx,
-                    opacity: arriving.alpha,
-                    live: true,
-                }
+                Photo::from_slot(
+                    vw,
+                    slot,
+                    media::stage_colour(stage_kind),
+                    !chrome_on && !vw.over.any(),
+                    vw.spin_at(state.now),
+                    level.stage == Level::Full && z >= 2.0,
+                    arriving.dx,
+                    arriving.alpha,
+                )
+                .unwrap_or_else(Photo::empty)
                 .into(),
             );
             // the scrims over the photo only (where it is), while the chrome shows
@@ -245,42 +236,15 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
 }
 
 impl Photo {
-    /// A stage with no texture yet (it still reports its size and takes the pointer).
-    fn empty() -> Photo {
-        Photo {
-            handle: None,
-            image: Size::new(1.0, 1.0),
-            view: zoom::View::default(),
-            turns: 0,
-            spin: 0.0,
-            scale: 1.0,
-            sharp: false,
-            hide_pointer: false,
-            backdrop: None,
-            stage: iced::Color::TRANSPARENT,
-            dx: 0.0,
-            opacity: 1.0,
-            live: true,
-        }
-    }
-
     /// The photo a step left, drawn only (no pointer), or nothing: its slot stays in the stack so
     /// the tree keeps its shape.
     fn leaving(state: &State) -> Photo {
         let vw = &state.viewer;
         let look = vw.slide.leaving(state.now);
         match &vw.ghost {
-            Some(g) if vw.sliding(state.now) => Photo {
-                handle: Some(g.handle.clone()),
-                image: g.image,
-                view: g.view,
-                turns: g.turns,
-                scale: vw.scale,
-                dx: look.dx,
-                opacity: look.alpha,
-                live: false,
-                ..Photo::empty()
-            },
+            Some(g) if vw.sliding(state.now) => {
+                Photo::from_ghost(g, vw.scale, iced::Color::TRANSPARENT, look.dx, look.alpha)
+            }
             _ => Photo {
                 live: false,
                 ..Photo::empty()

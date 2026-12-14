@@ -5,7 +5,7 @@
 //! directly — no new widgets, colours, or hardcoded sizes.
 
 use iced::widget::{Space, column, container, mouse_area, opaque};
-use iced::{Element, Fill, Length, Padding, Size};
+use iced::{Element, Fill, Length, Padding};
 use lucidra_core::settings::SLIDESHOW_INTERVALS;
 use lucidra_kit::chrome;
 use lucidra_kit::floating_toolbar::{self as bar, Action};
@@ -48,57 +48,21 @@ pub(super) fn photo_layer<'a>(
 ) -> Element<'a, Message> {
     let vw = &state.viewer;
     let hide_pointer = !controls_on && !vw.over.any();
-    let scale = vw.scale;
     let stage = media::stage_colour(stage_kind);
 
     vw.slideshow
         .crossfade
         .view(state.now, move |frame| match frame {
-            Some(SlideFrame::Leaving(ghost)) => Photo {
-                handle: Some(ghost.handle.clone()),
-                image: ghost.image,
-                view: ghost.view,
-                turns: ghost.turns,
-                spin: 0.0,
-                scale,
-                sharp: false,
-                hide_pointer: false,
-                backdrop: None,
-                stage,
-                dx: 0.0,
-                opacity: 1.0,
-                live: false,
+            Some(SlideFrame::Leaving(ghost)) => {
+                Photo::from_ghost(ghost, vw.scale, stage, 0.0, 1.0).into()
             }
-            .into(),
-            Some(SlideFrame::Live(_)) => {
-                let Some(slot) = vw.slot() else {
-                    return Photo::empty().into();
-                };
-                let Some(level) = slot.level.as_ref() else {
-                    return Photo::empty().into();
-                };
-                let image = slot
-                    .header
-                    .map_or(Size::new(level.width as f32, level.height as f32), |h| {
-                        Size::new(h.width as f32, h.height as f32)
-                    });
-                Photo {
-                    handle: Some(level.handle.clone()),
-                    image,
-                    view: vw.shown_view(),
-                    turns: vw.turn().quarters,
-                    spin: 0.0,
-                    scale,
-                    sharp: false,
-                    hide_pointer,
-                    backdrop: slot.backdrop().cloned(),
-                    stage,
-                    dx: 0.0,
-                    opacity: 1.0,
-                    live: true,
-                }
-                .into()
-            }
+            Some(SlideFrame::Live(_)) => vw
+                .slot()
+                .and_then(|slot| {
+                    Photo::from_slot(vw, slot, stage, hide_pointer, 0.0, false, 0.0, 1.0)
+                })
+                .unwrap_or_else(Photo::empty)
+                .into(),
             None => Photo::empty().into(),
         })
 }
