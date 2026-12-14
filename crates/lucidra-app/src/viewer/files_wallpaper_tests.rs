@@ -138,6 +138,45 @@ fn review_wp_3_when_the_os_cannot_say_what_is_in_use_nothing_is_deleted() {
     );
 }
 
+/// Review (WP-2 item 2): a failed set keeps the copy when the OS may already use it (it lists it, or it
+/// cannot say what it shows).
+#[test]
+fn review_wp2_2_a_failed_set_keeps_a_copy_the_os_may_use() {
+    let meta = |p: &Path| {
+        let m = std::fs::metadata(p).unwrap();
+        (
+            m.len(),
+            m.modified()
+                .unwrap()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs(),
+        )
+    };
+    // the OS cannot say
+    let (_s, photo, dir, mut fake) = setup();
+    fake.blind_in_use = true;
+    *fake.fail.lock().unwrap() = Some(Failure::Failed("x".into()));
+    jobs::wallpaper(&fake, &photo, Scope::ThisScreen, spot(5.0), &dir);
+    assert_eq!(names(&dir).len(), 3, "{:?}", names(&dir));
+    // the OS lists the copy as shown although the call failed
+    let (_s, photo, dir, fake) = setup();
+    let (len, secs) = meta(&photo);
+    let copy = lucidra_platform::wallpaper::store::copy_path(
+        &dir,
+        &lucidra_platform::wallpaper::store::Source {
+            photo: &photo,
+            len,
+            modified_secs: secs,
+            room: (1920, 1080),
+        },
+    );
+    fake.screens.lock().unwrap()[0].shows = Some(copy.clone());
+    *fake.fail.lock().unwrap() = Some(Failure::Failed("x".into()));
+    jobs::wallpaper(&fake, &photo, Scope::ThisScreen, spot(5.0), &dir);
+    assert!(copy.exists());
+}
+
 #[test]
 fn ac_wp_3_all_screens_is_one_call_for_every_screen() {
     let (_s, photo, dir, fake) = setup();
