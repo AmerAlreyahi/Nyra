@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! App-side OS media controller: turns current media into `Metadata` / `Playback` and drives
+//! `lucidra_platform::os_media::Backend` without blocking the UI thread (`AC-MK-1..5`).
+
+use std::time::{Duration, Instant};
+
+use iced::futures::channel::mpsc;
+use iced::{Subscription, Task};
+use lucidra_platform::os_media::{Backend, Cover, Metadata, OsMedia, Playback, Throttle};
+use lucidra_player::tags::{self, Art};
+
+use crate::current::Item;
+use crate::player::Player;
+use crate::video::Video;
+
+use super::{Msg, clear_receiver, events, install_receiver};
+
+/// Owns the optional OS media backend, event subscription generation, and update throttle.
+#[derive(Default)]
+pub struct Controller {
+    backend: Option<Box<dyn Backend>>,
+    /// True when a test injected a fake backend (so `sync` never spawns real `OsMedia`).
+    custom_backend: bool,
+    registered: bool,
+    generation: u64,
+    hwnd: Option<isize>,
+    throttle: Throttle,
+    /// Embedded cover key last requested off-thread, and its loaded bytes.
+    cover_asked: Option<String>,
+    cover_bytes: Option<(String, Vec<u8>)>,
+}
+
+impl Controller {
+    /// Records the Win32 `HWND` once the main window opens (Windows SMTC needs a window handle).
+    pub fn set_hwnd(&mut self, hwnd: isize) {
+        self.hwnd = Some(hwnd);
+    }
+
+    /// Injects a fake backend for tests.
+    #[cfg(test)]
+    pub fn set_backend(&mut self, backend: Box<dyn Backend>) {
+        self.backend = Some(backend);
+        self.custom_backend = true;
+    }
+
+    /// Whether an OS media session is currently registered.
+    pub fn registered(&self) -> bool {
+        self.registered
+    }
+
+    /// Subscription for OS media-key events: active ONLY while a live OS session exists (no
+    /// polling, zero idle cost when nothing plays or the setting is off).
+    pub fn subscription(&self) -> Option<Subscription<Msg>> {
+        (self.backend.is_some() && !self.custom_backend && self.generation > 0)
+            .then(|| Subscription::run_with(self.generation, events))
+    }
+
+    /// Receives embedded cover bytes loaded on a worker thread and triggers a metadata refresh on
+    /// the next [`sync`](Self::sync).
+    pub fn cover_loaded(&mut self, key: String, bytes: Option<Vec<u8>>) {
+        if self.cover_asked.as_deref() == Some(key.as_str()) {
+            self.cover_bytes = bytes.map(|b| (key, b));
+            // Force metadata resend now that cover bytes are ready.
+            self.throttle.reset();
+        }
+    }
+
+    /// Synchronizes the OS now-playing panel with the app's current media state.
+    pub fn sync(
+        &mut self,
+        enabled: bool,
+        item: Option<Item>,
+        player: &Player,
+        video: &Video,
+        now: Instant,
+    ) -> Task<Msg> {
+        let Some(item) = item.filter(|_| enabled) else {
+            self.unregister();
+            return Task::none();
+        };
+
+        if self.backend.is_none() && !self.custom_backend {
+            let (to, from) = mpsc::unbounded();
+            self.generation += 1;
+            let generation = self.generation;
+            install_receiver(generation, from);
+            if let Some(live) = OsMedia::start(self.hwnd, move |ev| {
+                let _ = to.unbounded_send(ev);
+            }) {
+                self.backend = Some(Box::new(live));
+            } else {
+                clear_receiver(generation);
+                return Task::none();
+            }
+        }
+
+        let (meta, cover, playback, need_embedded) =
+            snapshot(item, player, video, self.cover_bytes.as_ref());
+
+        let mut task = Task::none();
+        if let Some((key, art)) = need_embedded
+            && self.cover_asked.as_deref() != Some(key.as_str())
+        {
+            self.cover_asked = Some(key.clone());
+            self.cover_bytes = None;
+            task = Task::perform(
+                crate::jobs::blocking("lucidra-os-cover", move || tags::cover(&art)),
+                move |res| Msg::Cover(key, res.flatten()),
+            );
+        }
+
+        let push = self.throttle.decide(&meta, playback, now);
+        if (!self.registered || push.any())
+            && let Some(b) = &mut self.backend
+        {
+            b.update(meta, cover, playback);
+            self.registered = true;
+        }
+        task
+    }
+
+    /// Unregisters the OS media session and clears cached state (AC-MK-1, AC-MK-4, AC-MK-5).
+    pub fn unregister(&mut self) {
+        if self.registered
+            && let Some(b) = &mut self.backend
+        {
+            b.unregister();
+        }
+        self.registered = false;
+        self.throttle.reset();
+        self.cover_asked = None;
+        self.cover_bytes = None;
+    }
+}
+
+/// Builds the OS panel snapshot for `item` from the app's single source of truth (`Player` /
+/// `Video` and `covers::source_of`). Pure: performs zero disk IO.
+fn snapshot(
+    item: Item,
+    player: &Player,
+    video: &Video,
+    cached_cover: Option<&(String, Vec<u8>)>,
+) -> (Metadata, Option<Cover>, Playback, Option<(String, Art)>) {
+    match item {
+        Item::Song => {
+            let track = player.current().or_else(|| player.queue.get(0));
+            let title = track.map_or_else(String::new, |t| t.title.clone());
+            let artist = track.and_then(|t| t.artist().map(str::to_string));
+            let album = track.and_then(|t| t.album().map(str::to_string));
+            let duration = player
+                .duration
+                .or_else(|| track.and_then(|t| t.seconds()))
+                .filter(|d| d.is_finite() && *d > 0.0)
+                .map(Duration::from_secs_f64);
+            let pos = Duration::from_secs_f64(player.position.max(0.0));
+            let playback = match player.playing() {
+                true => Playback::Playing(pos),
+                false => Playback::Paused(pos),
+            };
+            let (cover_key, cover, need_embedded) = match track.and_then(crate::covers::source_of) {
+                Some((key, Art::Folder(path))) => {
+                    (Some(key.to_string()), Some(Cover::Path(path.clone())), None)
+                }
+                Some((key, art @ Art::Embedded(_))) => {
+                    let bytes = cached_cover
+                        .filter(|(k, _)| k == key)
+                        .map(|(_, b)| Cover::Bytes {
+                            key: key.to_string(),
+                            bytes: b.clone(),
+                        });
+                    let need = bytes.is_none().then(|| (key.to_string(), art.clone()));
+                    (
+                        bytes.as_ref().map(|_| key.to_string()),
+                        bytes,
+                        need,
+                    )
+                }
+                None => (None, None, None),
+            };
+            (
+                Metadata {
+                    title,
+                    artist,
+                    album,
+                    duration,
+                    cover_key,
+                },
+                cover,
+                playback,
+                need_embedded,
+            )
+        }
+        Item::Video => {
+            // ponytail: video frame thumbnail for OS now-playing panel when the thumbnail cache
+            // exposes a local file path per video.
+            let title = video.title();
+            let duration = video
+                .duration
+                .filter(|d| d.is_finite() && *d > 0.0)
+                .map(Duration::from_secs_f64);
+            let pos = Duration::from_secs_f64(video.position.max(0.0));
+            let playback = match video.playing() {
+                true => Playback::Playing(pos),
+                false => Playback::Paused(pos),
+            };
+            (
+                Metadata {
+                    title,
+                    artist: None,
+                    album: None,
+                    duration,
+                    cover_key: None,
+                },
+                None,
+                playback,
+                None,
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;
