@@ -39,3 +39,16 @@ fn review_wp_9_hyprctl_must_say_ok() {
     assert!(refused("hyprctl", ""));
     assert!(!refused("gsettings", ""));
 }
+
+/// WP-2 item 5: a grandchild that keeps the pipe open after the tool is killed must not hold the
+/// caller (the reader is detached, not joined).
+#[test]
+fn review_wp2_5_a_killed_tool_whose_child_holds_the_pipe_does_not_hold_us() {
+    let t = Instant::now();
+    let r = run_within(
+        &cmd("sh", &["-c", "sleep 20 & sleep 20"]),
+        Duration::from_millis(200),
+    );
+    assert!(matches!(r, Err(Failure::Failed(_))), "{r:?}");
+    assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+}

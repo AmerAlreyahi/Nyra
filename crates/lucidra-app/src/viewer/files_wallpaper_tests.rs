@@ -339,6 +339,7 @@ fn ac_wp_1_the_notes_have_words_in_english_and_arabic() {
     for lang in &crate::i18n::LANGUAGES {
         let s = lang.strings;
         for line in [
+            Line::Failed(Op::Wallpaper, Failure::UnsafePath),
             Line::Wallpaper { undo: true },
             Line::Failed(Op::Wallpaper, Failure::Unsupported),
         ] {
