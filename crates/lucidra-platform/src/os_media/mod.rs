@@ -220,8 +220,10 @@ pub fn probe_registration(hwnd: Option<isize>) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 fn linux_worker(rx: mpsc::Receiver<Cmd>, on_event: Arc<dyn Fn(Event) + Send + Sync>) {
+    const MAX_RETRIES: u8 = 3;
     let mut session: Option<mpris::Session> = None;
     let mut unavailable = false;
+    let mut retries: u8 = 0;
     let mut cover_file = CoverFile::default();
 
     while let Ok(cmd) = rx.recv() {
@@ -246,11 +248,23 @@ fn linux_worker(rx: mpsc::Receiver<Cmd>, on_event: Arc<dyn Fn(Event) + Send + Sy
                 }
                 if let Some(s) = &mut session {
                     let cover_url = cover_file.resolve(cover.as_ref());
-                    let _ = s.update(&meta, cover_url.as_deref(), playback);
+                    match s.update(&meta, cover_url.as_deref(), playback) {
+                        Ok(()) => retries = 0,
+                        Err(_) => {
+                            // Bus dropped or emit failed: drop the dead session and allow a
+                            // bounded reconnect on the next sync (never a tight retry loop).
+                            session = None;
+                            retries = retries.saturating_add(1);
+                            if retries >= MAX_RETRIES {
+                                unavailable = true;
+                            }
+                        }
+                    }
                 }
             }
             Cmd::Unregister => {
                 session = None;
+                retries = 0;
                 cover_file.clear();
             }
             Cmd::Shutdown => {
