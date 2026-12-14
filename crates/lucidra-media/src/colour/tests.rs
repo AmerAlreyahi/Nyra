@@ -257,6 +257,9 @@ fn ac_cm_4_a_broken_jpeg_profile_chain_is_no_profile() {
     ] {
         assert_eq!(profile::from_jpeg(&broken), None);
     }
+    // more parts than it announced: refused at the first extra one, however many follow
+    let many: Vec<(u8, u8, &[u8])> = (0..200).map(|_| (1, 1, &icc[..])).collect();
+    assert_eq!(profile::from_jpeg(&jpeg_with(&many)), None);
     // over the limit: 70 parts of 64 KB
     let big = vec![7u8; 65_000];
     let parts: Vec<(u8, u8, &[u8])> = (1..=70).map(|i| (i, 70, &big[..])).collect();
@@ -369,5 +372,62 @@ fn ac_cm_3_a_multi_megapixel_image_converts_on_threads_exactly_like_one_pixel() 
         to_srgb(&mut one, &p3());
         assert_eq!(rgb_of(&big, i), rgb_of(&one, 0), "pixel {i}");
         assert_eq!(big.pixels[i * 4 + 3], src.pixels[i * 4 + 3]);
+    }
+}
+
+/// sRGB primaries with a tone curve that is sRGB except under 6 % (a profile the five mid-range
+/// probes alone would call sRGB).
+fn srgb_but_for_the_darks(darks: f64) -> Vec<u8> {
+    use moxcms::ToneReprCurve;
+    let mut p = ColorProfile::new_srgb();
+    let lut: Vec<u16> = (0..16384)
+        .map(|i| {
+            let x = f64::from(i) / 16383.0;
+            let lin = srgb_decode(x);
+            ((if x < 0.06 { lin * darks } else { lin }) * 65535.0).round() as u16
+        })
+        .collect();
+    p.red_trc = Some(ToneReprCurve::Lut(lut.clone()));
+    p.green_trc = Some(ToneReprCurve::Lut(lut.clone()));
+    p.blue_trc = Some(ToneReprCurve::Lut(lut));
+    p.cicp = None;
+    p.encode().unwrap()
+}
+
+#[test]
+fn ac_cm_1_a_profile_that_differs_only_in_the_darks_is_not_taken_for_srgb() {
+    // control: the same curve without the dark change is sRGB, the five mid probes see nothing
+    assert!(!to_srgb(&mut image(&SAMPLES), &srgb_but_for_the_darks(1.0)));
+    let mut img = image(&[[10, 10, 10], [250, 250, 250]]);
+    assert!(to_srgb(&mut img, &srgb_but_for_the_darks(0.5)));
+    assert!(rgb_of(&img, 0)[0] < 15, "{:?}", rgb_of(&img, 0));
+}
+
+#[test]
+fn ac_cm_2_a_hash_collision_never_gives_one_profile_the_others_transform() {
+    let mut cache = cache::Cache::with_hash(|_| (1, 1));
+    let (a, b) = (p3(), adobe());
+    let (ta, tb) = (cache.get(&a).unwrap(), cache.get(&b).unwrap());
+    assert_eq!(cache.builds, 2);
+    assert!(!std::sync::Arc::ptr_eq(&ta, &tb));
+}
+
+#[test]
+fn ac_cm_3_the_thread_split_never_makes_a_fifth_part() {
+    for px in [
+        4_000_000usize,
+        4_000_001,
+        4_000_002,
+        4_000_003,
+        4_000_005,
+        5_999_999,
+        24_000_000,
+    ] {
+        let part = transform::part_bytes(px * 4);
+        assert_eq!(part % 4, 0);
+        assert!(
+            (px * 4).div_ceil(part) <= transform::PARALLEL_WAYS,
+            "{px} px"
+        );
     }
 }

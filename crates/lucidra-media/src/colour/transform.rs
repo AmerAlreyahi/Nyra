@@ -11,7 +11,7 @@ const CHUNK_PX: usize = 16 * 1024;
 
 /// Images of at least this many pixels are converted on several threads (24 MP: 28 ms -> ~9 ms).
 const PARALLEL_PX: usize = 4_000_000;
-const PARALLEL_WAYS: usize = 4;
+pub(crate) const PARALLEL_WAYS: usize = 4;
 
 /// A built transform from one profile to sRGB.
 pub struct Converter {
@@ -21,7 +21,10 @@ pub struct Converter {
 /// Colours that a wide-gamut or oddly-curved profile moves and sRGB does not: a profile whose
 /// transform leaves all of them within 1/255 is sRGB for our purposes and is not applied
 /// (AC-CM-1: no cost). Saturated primaries are no use (P3 red clips to sRGB red).
-const PROBES: [[u8; 4]; 5] = [
+const PROBES: [[u8; 4]; 7] = [
+    // a curve can differ from sRGB only at the ends: a dark and a near-white probe
+    [10, 10, 10, 255],
+    [250, 248, 252, 255],
     [200, 60, 40, 255],
     [40, 180, 90, 255],
     [70, 90, 210, 255],
@@ -62,9 +65,11 @@ impl Converter {
         if pixels.len() < PARALLEL_PX * 4 {
             return self.apply_chunks(pixels).is_some();
         }
-        // ponytail: fixed 4-way split of one image (scoped threads, no pool); the Viewer decodes
-        // one full level at a time. Share the decode pool's threads if that stops being true.
-        let part = pixels.len().div_ceil(PARALLEL_WAYS) / 4 * 4;
+        // ponytail: fixed 4-way split per image (scoped threads, no pool). Screen levels of 4 MP or
+        // more split too (a 4K stage), and the decode pool runs several images at once, so a burst
+        // of N photos is up to 4N converter threads for a few ms each (measured: no harm with 10
+        // photos). Take the threads from the decode pool if that ever shows in a profile.
+        let part = part_bytes(pixels.len());
         std::thread::scope(|s| {
             let jobs: Vec<_> = pixels
                 .chunks_mut(part)
@@ -89,4 +94,10 @@ impl Converter {
         }))
         .ok()?
     }
+}
+
+/// The bytes one thread takes of `len` bytes of RGBA: whole pixels, and at most [`PARALLEL_WAYS`]
+/// parts (rounding the part *up* to a pixel, so 1-3 left-over pixels do not make a fifth thread).
+pub(crate) fn part_bytes(len: usize) -> usize {
+    (len / 4).div_ceil(PARALLEL_WAYS) * 4
 }
