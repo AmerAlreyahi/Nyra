@@ -716,3 +716,32 @@ fn review2_ss_3_shuffle_while_pending_keeps_index_and_order_in_sync() {
     assert_eq!(app.viewer.slideshow.order.current(), Some(1));
     assert_ne!(app.viewer.slideshow.order.peek(1), Some(1));
 }
+
+#[test]
+fn review2_ss_2_controls_hide_after_idle_with_info_panel_on() {
+    use crate::app::{Message, State};
+    use lucidra_core::settings::Settings;
+
+    let t0 = Instant::now();
+    let mut settings = Settings::default();
+    settings.viewer.info = true;
+    let mut app = State::new(settings);
+    app.viewer.clock = Some(t0);
+    app.now = t0;
+    let files = vec![PathBuf::from("/p/a.jpg"), PathBuf::from("/p/b.jpg")];
+    app.viewer
+        .show_decoded(files.clone(), 0, header(), px(10), None);
+    app.viewer.show_decoded(files, 1, header(), px(50), None);
+    app.viewer.index = 0;
+
+    let _ = app.update(Message::Viewer(Msg::Slideshow(SsMsg::Start)));
+    let _ = app.update(Message::Viewer(Msg::Moved(Point::new(200.0, 200.0))));
+    assert!(app.viewer.slideshow.controls);
+
+    // Beat after IDLE must hide the floating control even though settings.viewer.info is true.
+    let _ = app.update(Message::Viewer(Msg::Beat(t0 + IDLE)));
+    assert!(
+        !app.viewer.slideshow.controls,
+        "slideshow controls must hide after IDLE even when settings.viewer.info is true"
+    );
+}
