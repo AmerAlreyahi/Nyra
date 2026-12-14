@@ -648,7 +648,7 @@ fn sides<'a>(state: &'a State, s: &'static Strings, alpha: f32) -> Element<'a, M
 /// What the card says is missing for a HEIC (AC-HC-5): the full text on the first card of the
 /// session, a short line on the others.
 fn heic_words(m: Missing, s: &'static Strings, vw: &Viewer) -> &'static str {
-    if !vw.hint_here() {
+    if !vw.hint_here(m) {
         return s.v_heic_again;
     }
     match (vw.decoder_store, m) {
@@ -676,7 +676,7 @@ fn error<'a>(e: &Error, s: &'static Strings, vw: &Viewer) -> Element<'a, Message
     let reveal = !matches!(e, Error::Missing | Error::NoDecoder(_));
     // the link to the extension: the first HEIC card of the session, where there is a Store
     let get = match e {
-        Error::NoDecoder(_) if vw.decoder_store && vw.hint_here() => {
+        Error::NoDecoder(m) if vw.decoder_store && vw.hint_here(*m) => {
             Some((s.v_get_extension, vm(Msg::GetDecoder)))
         }
         _ => None,
