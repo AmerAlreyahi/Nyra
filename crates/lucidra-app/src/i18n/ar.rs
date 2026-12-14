@@ -20,7 +20,6 @@ pub static AR: Strings = Strings {
     restore: "استعادة",
     close_window: "إغلاق",
     g_library: "المكتبة",
-    g_smart: "الألبومات الذكية",
     g_media: "الوسائط",
     g_organise: "التنظيم",
     timeline: "الخط الزمني",

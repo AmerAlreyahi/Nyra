@@ -19,7 +19,6 @@ pub static EN: Strings = Strings {
     restore: "Restore",
     close_window: "Close",
     g_library: "Library",
-    g_smart: "Smart albums",
     g_media: "Media",
     g_organise: "Organise",
     timeline: "Timeline",
