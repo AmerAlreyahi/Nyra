@@ -28,7 +28,8 @@ impl AbLoop {
         let t = position.max(0.0);
         match (self.a, self.b) {
             (None, _) => {
-                if duration.is_some_and(|d| d.is_finite() && d > 0.0 && t >= (d - END_MARGIN).max(0.0))
+                if duration
+                    .is_some_and(|d| d.is_finite() && d > 0.0 && t >= (d - END_MARGIN).max(0.0))
                 {
                     return false;
                 }

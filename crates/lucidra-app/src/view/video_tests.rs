@@ -161,12 +161,7 @@ fn review_ab_5_speed_menu_rows_send_cycle_ab_and_toggle_loop() {
     let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
     let menu_x = 920.0;
     for y in (420..680).step_by(12) {
-        let mut ui = UserInterface::build(
-            super::view(&state, s),
-            bounds,
-            Cache::default(),
-            &mut r,
-        );
+        let mut ui = UserInterface::build(super::view(&state, s), bounds, Cache::default(), &mut r);
         let mut out = Vec::new();
         let _ = ui.update(
             &[press.clone(), release.clone()],
@@ -197,6 +192,12 @@ fn review_ab_5_speed_menu_rows_send_cycle_ab_and_toggle_loop() {
             break;
         }
     }
-    assert!(saw_cycle, "clicking 'A-B loop' row in Speed menu must send CycleAb");
-    assert!(saw_loop, "clicking 'Loop this video' row in Speed menu must send ToggleLoop");
+    assert!(
+        saw_cycle,
+        "clicking 'A-B loop' row in Speed menu must send CycleAb"
+    );
+    assert!(
+        saw_loop,
+        "clicking 'Loop this video' row in Speed menu must send ToggleLoop"
+    );
 }

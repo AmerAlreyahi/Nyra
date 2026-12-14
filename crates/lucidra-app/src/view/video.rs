@@ -430,7 +430,11 @@ fn loop_chip_specs(v: &Video, s: &'static Strings) -> Vec<(&'static str, &'stati
         out.push((label, s.p_ab_clear, Msg::AbLoop(AbAction::ClearAb)));
     }
     if v.abloop.loop_file {
-        out.push((s.p_loop_chip, s.p_loop_video, Msg::AbLoop(AbAction::ToggleLoop)));
+        out.push((
+            s.p_loop_chip,
+            s.p_loop_video,
+            Msg::AbLoop(AbAction::ToggleLoop),
+        ));
     }
     out
 }
