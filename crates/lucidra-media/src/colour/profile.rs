@@ -18,6 +18,7 @@ pub fn from_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
     }
     let mut parts: Vec<(u8, &[u8])> = Vec::new();
     let mut total_parts = None;
+    let mut kept = 0usize;
     let mut at = 2;
     while bytes.get(at) == Some(&0xFF) {
         let marker = *bytes.get(at + 1)?;
@@ -33,6 +34,11 @@ pub fn from_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
                 if marker == 0xE2 && segment.len() > 14 && segment.starts_with(SIGNATURE) {
                     let (seq, count) = (segment[12], segment[13]);
                     if count == 0 || *total_parts.get_or_insert(count) != count {
+                        return None;
+                    }
+                    // one part too many, or already past the limit: stop reading, never collect more
+                    kept += segment.len() - 14;
+                    if parts.len() >= count as usize || kept > MAX_BYTES {
                         return None;
                     }
                     parts.push((seq, &segment[14..]));
