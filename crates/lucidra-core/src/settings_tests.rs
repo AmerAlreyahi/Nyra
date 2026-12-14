@@ -480,3 +480,19 @@ fn the_env_override_names_the_config_dir() {
         assert!(d.ends_with("lucidra"), "{d:?}");
     }
 }
+
+#[test]
+fn ac_mk_4_media_keys_defaults_on_and_round_trips() {
+    let mut s = Settings::default();
+    assert!(s.player.media_keys, "media_keys defaults to on");
+
+    // Old TOML without media_keys still loads as true.
+    let old: Settings = toml::from_str("[player]\nhwdec = true\n").unwrap();
+    assert!(old.player.media_keys);
+
+    // Explicit false round-trips.
+    s.player.media_keys = false;
+    let encoded = toml::to_string(&s).unwrap();
+    let decoded: Settings = toml::from_str(&encoded).unwrap();
+    assert!(!decoded.player.media_keys);
+}
