@@ -379,6 +379,7 @@ fn key(path: &Path) -> String {
 }
 
 // One part of the video Player per file (ADR 0019); the children see this file's items and imports.
+pub mod abloop;
 mod engine;
 mod events;
 mod info;
