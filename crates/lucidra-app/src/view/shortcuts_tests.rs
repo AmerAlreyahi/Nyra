@@ -10,3 +10,19 @@ fn ac_uxf_3_the_sheet_lists_the_new_viewer_keys() {
     assert_eq!(keys(s.k_v_mouse), Some(vec!["Mouse 4", "Mouse 5"]));
     assert_eq!(keys(s.k_v_fullscreen), Some(vec!["F", "F11"]));
 }
+
+#[test]
+fn review_an_14_shortcuts_sheet_says_shift_space_is_previous_photo() {
+    let en = &crate::i18n::LANGUAGES[0].strings;
+    let ar = &crate::i18n::LANGUAGES[1].strings;
+    assert!(
+        en.k_v_anim_play.contains("previous photo"),
+        "EN label should state Shift Space is previous photo, got: {}",
+        en.k_v_anim_play
+    );
+    assert!(
+        ar.k_v_anim_play.contains("الصورة السابقة"),
+        "AR label should state Shift Space is previous photo, got: {}",
+        ar.k_v_anim_play
+    );
+}

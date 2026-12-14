@@ -471,7 +471,7 @@ pub static EN: Strings = Strings {
     ss_fade: "Fade",
     ss_none: "None",
     k_v_slideshow: "Slideshow (start / pause / stop)",
-    k_v_anim_play: "Play / pause animation (Shift Space steps)",
+    k_v_anim_play: "Play / pause animation (Shift Space: previous photo)",
     k_v_anim_step: "Step frame (paused)",
     v_anim_error: "Stopped early — a frame could not be decoded",
     v_trashed: "Moved to trash",
