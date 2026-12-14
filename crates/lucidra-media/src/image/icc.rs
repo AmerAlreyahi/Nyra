@@ -5,6 +5,10 @@ use super::decode::{Rgba, Source};
 use super::format::Format;
 use crate::colour;
 
+// ponytail: HEIC is not converted yet. claude/heic (OS decoders) is not merged here; once it is, call
+// `colour::to_srgb` in its `heic_rgba` with libheif's raw colour profile (Linux) or WIC's
+// IWICColorContext (Windows). macOS's decoder is display-ready. See ADR 0021 §5.
+
 /// The profile of `src` that can be read without decoding it: JPEG (APP2) and TIFF (tag 34675,
 /// through the EXIF reader `Source` already ran, so the TIFF decoder's buffer limits do not apply).
 /// PNG (iCCP) and WebP (ICCP) come from the decoder that decodes them (`decode_image_icc`'s
