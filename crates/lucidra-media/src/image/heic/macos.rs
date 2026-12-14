@@ -25,6 +25,8 @@ unsafe extern "C" {
     static kCFTypeDictionaryKeyCallBacks: u8;
     static kCFTypeDictionaryValueCallBacks: u8;
     static kCFBooleanTrue: Ref;
+    fn CFDictionaryGetValue(dict: Ref, key: Ref) -> Ref;
+    fn CFNumberGetValue(number: Ref, kind: isize, out: *mut c_void) -> bool;
     fn CFRelease(cf: Ref);
     fn CFDataCreate(alloc: Ref, bytes: *const u8, len: isize) -> Ref;
     fn CFNumberCreate(alloc: Ref, kind: isize, value: *const c_void) -> Ref;
@@ -43,6 +45,9 @@ unsafe extern "C" {
     static kCGImageSourceCreateThumbnailFromImageAlways: Ref;
     static kCGImageSourceCreateThumbnailWithTransform: Ref;
     static kCGImageSourceThumbnailMaxPixelSize: Ref;
+    static kCGImagePropertyPixelWidth: Ref;
+    static kCGImagePropertyPixelHeight: Ref;
+    fn CGImageSourceCopyPropertiesAtIndex(source: Ref, index: usize, options: Ref) -> Ref;
     fn CGImageSourceCreateWithData(data: Ref, options: Ref) -> Ref;
     fn CGImageSourceCreateThumbnailAtIndex(source: Ref, index: usize, options: Ref) -> Ref;
 }
@@ -84,7 +89,7 @@ impl Drop for Owned {
     }
 }
 
-pub fn decode(bytes: &[u8], _info: Option<Info>, max_side: u32) -> Result<Rgba, Failure> {
+pub fn decode(bytes: &[u8], info: Option<Info>, max_side: u32) -> Result<Rgba, Failure> {
     let damaged = |what: &str| Failure::Damaged(what.into());
     // SAFETY: every object is created by a Create call, checked for null and owned by an `Owned`
     // (or released below); `pixels` outlives the bitmap context that draws into it.
@@ -101,6 +106,9 @@ pub fn decode(bytes: &[u8], _info: Option<Info>, max_side: u32) -> Result<Rgba, 
         if source.0.is_null() {
             return Err(damaged("ImageIO does not read this file"));
         }
+        // the decoder's own size, before it makes an image
+        let (pw, ph) = pixel_size(source.0);
+        super::check_size(pw, ph, info)?;
         let side = max_side.max(1) as i32;
         let number = Owned(CFNumberCreate(
             std::ptr::null(),
@@ -168,6 +176,37 @@ pub fn decode(bytes: &[u8], _info: Option<Info>, max_side: u32) -> Result<Rgba, 
             height: h as u32,
             pixels,
         })
+    }
+}
+
+/// ImageIO's `PixelWidth` / `PixelHeight` of the first image (0 × 0 when it says none).
+///
+/// # Safety
+/// `source` is a live CGImageSource.
+unsafe fn pixel_size(source: Ref) -> (u32, u32) {
+    // SAFETY: per the contract; the properties dictionary is owned here and its numbers are only
+    // read while it lives.
+    unsafe {
+        let props = Owned(CGImageSourceCopyPropertiesAtIndex(
+            source,
+            0,
+            std::ptr::null(),
+        ));
+        if props.0.is_null() {
+            return (0, 0);
+        }
+        let get = |key: Ref| {
+            let n = CFDictionaryGetValue(props.0, key);
+            let mut v: i32 = 0;
+            match !n.is_null() && CFNumberGetValue(n, CF_NUMBER_SINT32, (&raw mut v).cast()) {
+                true => v.max(0) as u32,
+                false => 0,
+            }
+        };
+        (
+            get(kCGImagePropertyPixelWidth),
+            get(kCGImagePropertyPixelHeight),
+        )
     }
 }
 

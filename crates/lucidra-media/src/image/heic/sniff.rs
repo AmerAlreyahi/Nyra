@@ -49,6 +49,8 @@ pub struct Info {
     /// The shown size: `ispe` after the crop and the turn.
     pub width: u32,
     pub height: u32,
+    /// The `ispe` size, before any crop or turn (some decoders return the whole coded image).
+    pub coded: (u32, u32),
     /// The size before the turn (what a decoder that ignores `irot` returns).
     pub unturned: (u32, u32),
     /// The `irot` turn as an EXIF orientation (1 none, 8 = 90° counter-clockwise, 3, 6).
@@ -141,11 +143,19 @@ pub fn info(bytes: &[u8]) -> Option<Info> {
     let ispe = props.iter().find(|p| &p.kind == b"ispe")?;
     let (mut w, mut h) = (u32_at(ispe.body, 4)?, u32_at(ispe.body, 8)?);
     if let Some(clap) = props.iter().find(|p| &p.kind == b"clap") {
-        // widthN/widthD, heightN/heightD
-        let frac = |n: usize| u32_at(clap.body, n)?.checked_div(u32_at(clap.body, n + 4)?);
-        w = frac(0).unwrap_or(w);
-        h = frac(8).unwrap_or(h);
+        // widthN/widthD, heightN/heightD: whole, positive and inside `ispe`, or no size at all
+        // (a crop the decoder may read differently is how a small size hides a huge one)
+        let whole = |n: usize| {
+            let (a, b) = (u32_at(clap.body, n)?, u32_at(clap.body, n + 4)?);
+            (b != 0 && a % b == 0).then(|| a / b)
+        };
+        let (cw, ch) = (whole(0)?, whole(8)?);
+        if cw == 0 || ch == 0 || cw > w || ch > h {
+            return None;
+        }
+        (w, h) = (cw, ch);
     }
+    let coded = (u32_at(ispe.body, 4)?, u32_at(ispe.body, 8)?);
     let unturned = (w, h);
     let mut exif_orientation = 1;
     if let Some(irot) = props.iter().find(|p| &p.kind == b"irot") {
@@ -160,6 +170,7 @@ pub fn info(bytes: &[u8]) -> Option<Info> {
     (w > 0 && h > 0).then_some(Info {
         width: w,
         height: h,
+        coded,
         unturned,
         exif_orientation,
     })

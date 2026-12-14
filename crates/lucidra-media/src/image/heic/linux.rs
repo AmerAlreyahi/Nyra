@@ -21,6 +21,8 @@ struct HeifError {
     message: *const c_char,
 }
 
+/// The longest side libheif may open (16384² × 4 bytes is the decode cap).
+const MAX_SIDE_LIMIT: c_int = 16384;
 const COLORSPACE_RGB: c_int = 1;
 const CHROMA_INTERLEAVED_RGBA: c_int = 11;
 const CHANNEL_INTERLEAVED: c_int = 10;
@@ -42,6 +44,10 @@ struct Api {
         c_int,
         *const c_void,
     ) -> HeifError,
+    handle_width: unsafe extern "C" fn(*const c_void) -> c_int,
+    handle_height: unsafe extern "C" fn(*const c_void) -> c_int,
+    /// `heif_context_set_maximum_image_size_limit` (absent in the oldest libheif).
+    size_limit: Option<unsafe extern "C" fn(Ctx, c_int)>,
     image_width: unsafe extern "C" fn(*const c_void, c_int) -> c_int,
     image_height: unsafe extern "C" fn(*const c_void, c_int) -> c_int,
     plane: unsafe extern "C" fn(*const c_void, c_int, *mut c_int) -> *const u8,
@@ -76,6 +82,12 @@ fn resolve(lib: Library) -> Result<Api, libloading::Error> {
             primary_handle: *lib.get(b"heif_context_get_primary_image_handle\0")?,
             handle_release: *lib.get(b"heif_image_handle_release\0")?,
             decode_image: *lib.get(b"heif_decode_image\0")?,
+            handle_width: *lib.get(b"heif_image_handle_get_width\0")?,
+            handle_height: *lib.get(b"heif_image_handle_get_height\0")?,
+            size_limit: lib
+                .get(b"heif_context_set_maximum_image_size_limit\0")
+                .ok()
+                .map(|f| *f),
             image_width: *lib.get(b"heif_image_get_width\0")?,
             image_height: *lib.get(b"heif_image_get_height\0")?,
             plane: *lib.get(b"heif_image_get_plane_readonly\0")?,
@@ -128,7 +140,7 @@ fn failure(e: &HeifError) -> Failure {
     Failure::Damaged(words)
 }
 
-pub fn decode(bytes: &[u8], _info: Option<Info>, _max_side: u32) -> Result<Rgba, Failure> {
+pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, Failure> {
     let api = api().map_err(|_| Failure::Missing(Missing::Codec))?;
     // SAFETY: `bytes` outlives the guard (the context reads them in place); every pointer handed
     // back is checked and owned by the guard; the plane is copied before the image is released.
@@ -143,6 +155,10 @@ pub fn decode(bytes: &[u8], _info: Option<Info>, _max_side: u32) -> Result<Rgba,
             handle: std::ptr::null_mut(),
             image: std::ptr::null_mut(),
         };
+        // libheif refuses a side past this itself (16384² RGBA is the byte cap)
+        if let Some(limit) = api.size_limit {
+            limit(ctx, MAX_SIDE_LIMIT);
+        }
         let e = (api.read_from_memory)(ctx, bytes.as_ptr().cast(), bytes.len(), std::ptr::null());
         if e.code != 0 {
             return Err(failure(&e));
@@ -151,6 +167,9 @@ pub fn decode(bytes: &[u8], _info: Option<Info>, _max_side: u32) -> Result<Rgba,
         if e.code != 0 {
             return Err(failure(&e));
         }
+        // the decoder's own size, before it decodes a pixel
+        let (hw, hh) = ((api.handle_width)(g.handle), (api.handle_height)(g.handle));
+        super::check_size(hw.max(0) as u32, hh.max(0) as u32, info)?;
         let e = (api.decode_image)(
             g.handle,
             &mut g.image,

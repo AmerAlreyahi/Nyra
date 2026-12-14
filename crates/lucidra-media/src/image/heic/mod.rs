@@ -36,6 +36,29 @@ pub enum Failure {
     Missing(Missing),
     /// The decoder refused the file (its words).
     Damaged(String),
+    /// Past the allocation cap, or a size the container and the decoder do not agree on.
+    TooLarge,
+}
+
+/// The decoder's own size of the image, checked BEFORE it decodes a pixel: within the cap
+/// (`MAX_ALLOC` as RGBA) and equal to the container's own reading: cropped or coded, turned or not. A file that
+/// shows our sniff one size and the decoder another is refused, never decoded.
+pub(super) fn check_size(w: u32, h: u32, info: Option<Info>) -> Result<(), Failure> {
+    if w == 0 || h == 0 {
+        return Err(Failure::Damaged("no pixels".into()));
+    }
+    if u64::from(w) * u64::from(h) * 4 > super::decode::MAX_ALLOC {
+        return Err(Failure::TooLarge);
+    }
+    let agrees = |i: Info| {
+        [(i.width, i.height), i.unturned, i.coded]
+            .iter()
+            .any(|&(a, b)| (w, h) == (a, b) || (h, w) == (a, b))
+    };
+    match info {
+        Some(i) if !agrees(i) => Err(Failure::TooLarge),
+        _ => Ok(()),
+    }
 }
 
 /// Decodes the primary image of `bytes`, upright, at most about `max_side` px on its long side
