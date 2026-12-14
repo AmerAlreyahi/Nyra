@@ -421,9 +421,10 @@ impl Viewer {
     /// The photo on screen claims the hint of its own failure, once per kind: a prefetched
     /// neighbour or a stale job never does.
     pub(crate) fn claim_hint(&mut self) {
-        let Some(Error::NoDecoder(m)) = self.slot().and_then(|s| s.error.clone()) else {
+        let Some(Error::NoDecoder(m)) = self.slot().and_then(|s| s.error.as_ref()) else {
             return;
         };
+        let m = *m;
         if self.decoder_hint.iter().all(|(k, _)| *k != m)
             && let Some(p) = self.current().cloned()
         {
