@@ -9,6 +9,7 @@ pub mod folder_art;
 mod folder_art_tests;
 pub mod folders;
 pub mod helper;
+pub mod loader;
 pub mod paths;
 pub mod placement;
 pub mod scale;

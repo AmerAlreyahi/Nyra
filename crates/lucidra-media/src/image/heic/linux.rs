@@ -3,7 +3,8 @@
 //! the build never links it, and a machine without it gets the friendly card. libheif applies
 //! `irot`/`imir`/`clap` itself, so the pixels come out upright.
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::sync::OnceLock;
+use std::path::PathBuf;
+use std::sync::Mutex;
 
 use libloading::Library;
 
@@ -60,18 +61,16 @@ struct Api {
 unsafe impl Sync for Api {}
 unsafe impl Send for Api {}
 
+/// `LUCIDRA_LIBHEIF` names a libheif to use first (a build with its own copy; tests), like
+/// `LUCIDRA_LIBMPV`: it is a path the user's own environment gives, never read from a file.
+const ENV: &str = "LUCIDRA_LIBHEIF";
+
 fn load() -> Result<Api, String> {
-    let mut tried = Vec::new();
-    // `LUCIDRA_LIBHEIF` names a libheif to use first (tests and builds with their own copy)
-    let own = std::env::var("LUCIDRA_LIBHEIF").ok();
-    for name in own.iter().map(String::as_str).chain(NAMES) {
-        // SAFETY: loading libheif runs its initialisers, which have no preconditions on our side.
-        match unsafe { Library::new(name) } {
-            Ok(lib) => return resolve(lib).map_err(|e| format!("{name}: {e}")),
-            Err(e) => tried.push(format!("{name}: {e}")),
-        }
-    }
-    Err(tried.join("\n"))
+    let candidates: Vec<PathBuf> = lucidra_core::loader::env_candidate(ENV)
+        .into_iter()
+        .chain(NAMES.map(PathBuf::from))
+        .collect();
+    lucidra_core::loader::load(&candidates, |lib, _| resolve(lib))
 }
 
 fn resolve(lib: Library) -> Result<Api, libloading::Error> {
@@ -99,10 +98,12 @@ fn resolve(lib: Library) -> Result<Api, libloading::Error> {
     }
 }
 
-/// libheif, loaded on the first HEIC (never at start-up).
-fn api() -> Result<&'static Api, &'static str> {
-    static API: OnceLock<Result<Api, String>> = OnceLock::new();
-    API.get_or_init(load).as_ref().map_err(String::as_str)
+/// libheif, loaded on the first HEIC (never at start-up). Only a success is kept, for the life of
+/// the process (the function pointers point into it); a failure is looked at again on the next
+/// HEIC, so installing libheif needs no restart (as libmpv, ADR 0010).
+fn api() -> Result<&'static Api, String> {
+    static API: Mutex<Option<&'static Api>> = Mutex::new(None);
+    lucidra_core::loader::keep(&API, load)
 }
 
 /// Frees what a decode holds, in order, when it ends however it ends.
