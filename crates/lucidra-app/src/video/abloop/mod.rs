@@ -5,4 +5,4 @@ mod state;
 mod update;
 
 pub use self::state::AbLoop;
-pub use self::update::Action;
+pub use self::update::{Action, apply, reset};

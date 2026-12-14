@@ -136,6 +136,17 @@ impl Video {
                 settings.video.speed = s;
                 fx.save = true;
             }
+            Msg::AbLoop(action) => {
+                self.menu = None;
+                let playable = self.playable();
+                abloop::apply(
+                    &mut self.abloop,
+                    action,
+                    self.position,
+                    playable,
+                    self.engine.as_ref(),
+                );
+            }
             Msg::Audio(id) => {
                 self.menu = None;
                 if let Some(e) = &self.engine {

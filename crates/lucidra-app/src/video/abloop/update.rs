@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Messages and engine updates for A-B loop and file loop (`docs/specs/ab-loop.md`).
 
+use std::sync::Arc;
+
+use lucidra_player::VideoEngine;
+
+use super::AbLoop;
+
 /// Actions handled by the A-B loop module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -11,3 +17,55 @@ pub enum Action {
     /// Toggle "Loop this video" (`loop-file`).
     ToggleLoop,
 }
+
+/// Applies `action` to `ab` and sends the corresponding mpv properties to `engine`.
+pub fn apply(
+    ab: &mut AbLoop,
+    action: Action,
+    position: f64,
+    playable: bool,
+    engine: Option<&Arc<dyn VideoEngine>>,
+) {
+    match action {
+        Action::CycleAb => {
+            if !playable {
+                return;
+            }
+            if ab.press_ab(position)
+                && let Some(e) = engine
+            {
+                e.set_ab_loop(ab.a, ab.b);
+            }
+        }
+        Action::ClearAb => {
+            if ab.clear_ab()
+                && let Some(e) = engine
+            {
+                e.set_ab_loop(None, None);
+            }
+        }
+        Action::ToggleLoop => {
+            if !playable {
+                return;
+            }
+            let on = ab.toggle_loop();
+            if let Some(e) = engine {
+                e.set_loop_file(on);
+            }
+        }
+    }
+}
+
+/// Clears A, B, and `loop-file` on state and (if anything was active) on `engine`.
+pub fn reset(ab: &mut AbLoop, engine: Option<&Arc<dyn VideoEngine>>) {
+    if ab.clear_all()
+        && let Some(e) = engine
+    {
+        e.set_ab_loop(None, None);
+        e.set_loop_file(false);
+    }
+}
+
+#[cfg(test)]
+#[path = "update_tests.rs"]
+mod tests;

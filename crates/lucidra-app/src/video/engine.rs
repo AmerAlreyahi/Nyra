@@ -60,6 +60,10 @@ impl Video {
                 self.apply_prefs(settings);
             }
             VideoEvent::Ended => {
+                // With file loop on, playback wraps and the end state / card never shows (AC-AB-3).
+                if self.abloop.loop_file {
+                    return;
+                }
                 self.ended = true;
                 self.position = self.duration.unwrap_or(self.position);
                 self.chrome = true;
@@ -74,6 +78,7 @@ impl Video {
                     self.resume = None;
                     self.menu = None;
                     self.chrome = true;
+                    abloop::reset(&mut self.abloop, self.engine.as_ref());
                 }
             }
             // (a new frame: iced draws after this message; the surface uploads it — or, on the
@@ -99,6 +104,7 @@ impl Video {
             self.resume = None;
             self.menu = None;
             self.chrome = true;
+            abloop::reset(&mut self.abloop, self.engine.as_ref());
             if let Some(e) = &self.engine {
                 e.stop();
             }
