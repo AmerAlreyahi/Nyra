@@ -43,12 +43,19 @@ pub fn is_heif(bytes: &[u8]) -> bool {
     brands.iter().any(|b| BRANDS.iter().any(|k| &k[..] == *b))
 }
 
+/// The longest side a thumbnail item may claim (iPhones write about 320 px; a header claiming
+/// more is not a thumbnail).
+pub const MAX_THUMB_SIDE: u32 = 1024;
+
 /// What the container says of the primary image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Info {
     /// The shown size: `ispe` after the crop and the turn.
     pub width: u32,
     pub height: u32,
+    /// The size of the `thmb` thumbnail item of the primary image, when it has one within
+    /// [`MAX_THUMB_SIDE`]: the OS decoder is asked for it as the first frame (AC-HC-1).
+    pub thumb: Option<(u32, u32)>,
     /// The `ispe` size, before any crop or turn (some decoders return the whole coded image).
     pub coded: (u32, u32),
     /// The size before the turn (what a decoder that ignores `irot` returns).
@@ -95,6 +102,46 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?))
 }
 
+/// The item id of the `thmb` thumbnail of `primary`: the `iref` box has `thmb` references from
+/// the thumbnail item to the image it stands for.
+fn thumbnail_of(meta: &[u8], primary: u32) -> Option<u32> {
+    let iref = child(meta, b"iref")?;
+    let version = *iref.first()?;
+    let width = if version == 0 { 2 } else { 4 };
+    for r in boxes(iref.get(4..)?).filter(|r| &r.kind == b"thmb") {
+        let body = r.body;
+        // from_item_ID, reference_count u16, then that many to_item_IDs
+        let get = |at: usize| match version {
+            0 => u16_at(body, at).map(u32::from),
+            _ => u32_at(body, at),
+        };
+        let from = get(0)?;
+        let n = u16_at(body, width)?.min(64) as usize;
+        if (0..n).any(|k| get(width + 2 + k * width) == Some(primary)) {
+            return Some(from);
+        }
+    }
+    None
+}
+
+/// An item's coded (`ispe`) and cropped (`clap`) sizes from its properties. A crop that is not
+/// whole, positive and inside `ispe` gives no size at all (a crop the decoder may read
+/// differently is how a small size hides a huge one).
+fn sized(props: &[&Box]) -> Option<((u32, u32), (u32, u32))> {
+    let ispe = props.iter().find(|p| &p.kind == b"ispe")?;
+    let coded = (u32_at(ispe.body, 4)?, u32_at(ispe.body, 8)?);
+    let Some(clap) = props.iter().find(|p| &p.kind == b"clap") else {
+        return Some((coded, coded));
+    };
+    // widthN/widthD, heightN/heightD
+    let whole = |n: usize| {
+        let (a, b) = (u32_at(clap.body, n)?, u32_at(clap.body, n + 4)?);
+        (b != 0 && a % b == 0).then(|| a / b)
+    };
+    let (cw, ch) = (whole(0)?, whole(8)?);
+    (cw > 0 && ch > 0 && cw <= coded.0 && ch <= coded.1).then_some((coded, (cw, ch)))
+}
+
 /// The primary image's size and turn, `None` when the container is not what this reads (the OS
 /// decoder is then asked for the size).
 pub fn info(bytes: &[u8]) -> Option<Info> {
@@ -110,7 +157,7 @@ pub fn info(bytes: &[u8]) -> Option<Info> {
     // ipma: version, flags (bit 0: 15-bit property indexes), then the entries
     let (version, flags) = (*ipma.first()?, *ipma.get(3)?);
     let mut at = 8;
-    let mut props = Vec::new();
+    let mut assoc: Vec<(u32, &Box)> = Vec::new();
     for _ in 0..u32_at(ipma, 4)?.min(MAX_BOXES as u32) {
         let id = match version {
             0 => {
@@ -135,27 +182,24 @@ pub fn info(bytes: &[u8]) -> Option<Info> {
                     usize::from(u16_at(ipma, at - 2)? & 0x7fff)
                 }
             };
-            if id == primary && index > 0 {
-                props.push(ipco.get(index - 1)?);
+            if index > 0 {
+                assoc.push((id, ipco.get(index - 1)?));
             }
         }
     }
-    let ispe = props.iter().find(|p| &p.kind == b"ispe")?;
-    let (mut w, mut h) = (u32_at(ispe.body, 4)?, u32_at(ispe.body, 8)?);
-    if let Some(clap) = props.iter().find(|p| &p.kind == b"clap") {
-        // widthN/widthD, heightN/heightD: whole, positive and inside `ispe`, or no size at all
-        // (a crop the decoder may read differently is how a small size hides a huge one)
-        let whole = |n: usize| {
-            let (a, b) = (u32_at(clap.body, n)?, u32_at(clap.body, n + 4)?);
-            (b != 0 && a % b == 0).then(|| a / b)
-        };
-        let (cw, ch) = (whole(0)?, whole(8)?);
-        if cw == 0 || ch == 0 || cw > w || ch > h {
-            return None;
-        }
-        (w, h) = (cw, ch);
-    }
-    let coded = (u32_at(ispe.body, 4)?, u32_at(ispe.body, 8)?);
+    let props_of = |item: u32| -> Vec<&Box> {
+        assoc
+            .iter()
+            .filter(|(id, _)| *id == item)
+            .map(|(_, p)| *p)
+            .collect()
+    };
+    let props = props_of(primary);
+    let thumb = thumbnail_of(meta, primary).and_then(|t| {
+        let (_, (w, h)) = sized(&props_of(t))?;
+        (w > 0 && h > 0 && w.max(h) <= MAX_THUMB_SIDE).then_some((w, h))
+    });
+    let (coded, (mut w, mut h)) = sized(&props)?;
     let unturned = (w, h);
     let mut exif_orientation = 1;
     if let Some(irot) = props.iter().find(|p| &p.kind == b"irot") {
@@ -171,6 +215,7 @@ pub fn info(bytes: &[u8]) -> Option<Info> {
         width: w,
         height: h,
         coded,
+        thumb,
         unturned,
         exif_orientation,
     })

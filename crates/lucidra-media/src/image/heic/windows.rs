@@ -4,8 +4,9 @@
 //! thread only. Without the codec the card says which extension to get.
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_MetadataFormatHeif, GUID_WICPixelFormat32bppRGBA,
-    IWICBitmapDecoder, IWICBitmapFrameDecode, IWICImagingFactory, IWICMetadataBlockReader,
-    WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
+    IWICBitmapDecoder, IWICBitmapFrameDecode, IWICBitmapSource, IWICImagingFactory,
+    IWICMetadataBlockReader, WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom,
+    WICDecodeMetadataCacheOnDemand,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{
@@ -53,6 +54,18 @@ fn code(e: &Error) -> i32 {
 }
 
 pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, Failure> {
+    make(bytes, info, false)
+}
+
+/// The frame's own thumbnail (`IWICBitmapFrameDecode::GetThumbnail`), when the codec has one.
+pub fn thumbnail(bytes: &[u8], info: Info) -> Result<Option<Rgba>, Failure> {
+    if info.thumb.is_none() {
+        return Ok(None);
+    }
+    make(bytes, Some(info), true).map(Some)
+}
+
+fn make(bytes: &[u8], info: Option<Info>, thumbnail: bool) -> Result<Rgba, Failure> {
     let _com = Com::init();
     let words = |e: Error| Failure::Damaged(e.message());
     // SAFETY: COM calls on a live factory; `bytes` outlives the stream (it reads them in place)
@@ -77,11 +90,24 @@ pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, 
         let frame = decoder.GetFrame(0).map_err(after_open)?;
         let (mut fw, mut fh) = (0u32, 0u32);
         frame.GetSize(&mut fw, &mut fh).map_err(words)?;
+        // (the frame's own size first, whichever source is read)
         super::check_size(fw, fh, info)?;
+        let orientation = heif_orientation(&frame);
+        let source: IWICBitmapSource = match thumbnail {
+            true => frame.GetThumbnail().map_err(words)?,
+            false => frame.cast().map_err(words)?,
+        };
+        if thumbnail {
+            let (mut tw, mut th) = (0u32, 0u32);
+            source.GetSize(&mut tw, &mut th).map_err(words)?;
+            if let Some(t) = info.and_then(|i| i.thumb) {
+                super::check_thumb_size(tw, th, t)?;
+            }
+        }
         let convert = factory.CreateFormatConverter().map_err(words)?;
         convert
             .Initialize(
-                &frame,
+                &source,
                 &GUID_WICPixelFormat32bppRGBA,
                 WICBitmapDitherTypeNone,
                 None,
@@ -105,7 +131,8 @@ pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, 
             height: h,
             pixels,
         };
-        Ok(turn(rgba, info, heif_orientation(&frame)))
+        // (a thumbnail's size says nothing of the image's turn: only WIC's own orientation counts)
+        Ok(turn(rgba, info.filter(|_| !thumbnail), orientation))
     }
 }
 

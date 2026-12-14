@@ -40,6 +40,38 @@ pub enum Failure {
     TooLarge,
 }
 
+/// A thumbnail's own size, checked before its pixels: within [`sniff::MAX_THUMB_SIDE`] and the
+/// size the container names for it (turned or not).
+pub(super) fn check_thumb_size(w: u32, h: u32, expected: (u32, u32)) -> Result<(), Failure> {
+    let long = w.max(h);
+    if w == 0 || h == 0 || long > sniff::MAX_THUMB_SIDE {
+        return Err(Failure::TooLarge);
+    }
+    match (w, h) == expected || (h, w) == expected {
+        true => Ok(()),
+        false => Err(Failure::TooLarge),
+    }
+}
+
+/// The primary image's embedded `thmb` thumbnail through the same OS decoder, small and upright:
+/// the first frame while the full image decodes, and the library tile's source (AC-HC-1).
+/// `None`: the file has none (the container says so), it is not usable (another aspect than the
+/// image), or the OS cannot give it. Never an error: the full decode follows anyway.
+pub fn thumbnail(bytes: &[u8], info: Option<Info>) -> Option<Rgba> {
+    let i = info?;
+    i.thumb?;
+    if forced().is_some() {
+        return None;
+    }
+    let rgba = os::thumbnail(bytes, i).ok().flatten()?;
+    // a thumbnail of another aspect than the image would jump when the image replaces it
+    let (a, b) = (
+        f64::from(rgba.width) / f64::from(rgba.height),
+        f64::from(i.width) / f64::from(i.height),
+    );
+    ((a / b - 1.0).abs() < 0.05).then_some(rgba)
+}
+
 /// The decoder's own size of the image, checked BEFORE it decodes a pixel: within the cap
 /// (`MAX_ALLOC` as RGBA) and equal to the container's own reading: cropped or coded, turned or not. A file that
 /// shows our sniff one size and the decoder another is refused, never decoded.

@@ -32,6 +32,10 @@ fn heif(brand: &[u8; 4], w: u32, h: u32, extra: &[Vec<u8>]) -> Vec<u8> {
     [ftyp, meta].concat()
 }
 
+fn fixture_bytes() -> Vec<u8> {
+    fixture()
+}
+
 fn fixture() -> Vec<u8> {
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/quadrants.heic");
     std::fs::read(p).expect("the committed HEIC fixture")
@@ -149,4 +153,34 @@ fn ac_hc_6_the_decoders_real_size_must_match_the_container_and_fit() {
         check_size(0, 5, None),
         Err(Failure::Damaged("no pixels".into()))
     );
+}
+
+#[test]
+fn ac_hc_1_the_thumbnail_item_is_found_and_sized_from_the_container() {
+    let fixture = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/quadrants-thmb.heic"),
+    )
+    .unwrap();
+    let i = info(&fixture).expect("a readable container");
+    assert_eq!((i.width, i.height), (128, 96));
+    assert_eq!(i.thumb, Some((32, 24)));
+    // the plain fixture has none
+    assert_eq!(info(&fixture_bytes()).unwrap().thumb, None);
+}
+
+#[test]
+fn ac_hc_6_hostile_thumbnail_references_are_not_followed() {
+    let bytes = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/quadrants-thmb.heic"),
+    )
+    .unwrap();
+    // every prefix and a byte-wise garbling of the whole file: never a panic
+    for n in 0..bytes.len() {
+        let _ = info(&bytes[..n]);
+    }
+    for at in 0..bytes.len().min(600) {
+        let mut b = bytes.clone();
+        b[at] ^= 0xFF;
+        let _ = info(&b);
+    }
 }
