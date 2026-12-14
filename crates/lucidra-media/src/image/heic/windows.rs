@@ -133,8 +133,7 @@ fn make(bytes: &[u8], info: Option<Info>, thumbnail: bool) -> Result<Rgba, Failu
             height: h,
             pixels,
         };
-        // (a thumbnail's size says nothing of the image's turn: only WIC's own orientation counts)
-        Ok(turn(rgba, info.filter(|_| !thumbnail), orientation))
+        Ok(turn(rgba, info, orientation, thumbnail))
     }
 }
 
@@ -163,16 +162,19 @@ fn heif_orientation(frame: &IWICBitmapFrameDecode) -> Option<u32> {
 /// them. The orientation is WIC's own (`heif_orientation`, EXIF numbering: quarter turns, 180° and
 /// mirrors), else `irot` from the container (no mirror). A quarter turn the codec already made is
 /// told by the size (the decoded size is the shown one) and left alone.
-// ponytail: unverified on a machine with the HEVC extension (the CI runner has none): whether WIC
+// ponytail: unverified on a machine with the HEVC extension (the CI runner has none; the thumbnail's
+// `irot` fallback too): whether WIC
 // turns by itself is inferred from the size, so a 180° or a mirror it already applied would be
 // applied twice. Check with a real iPhone photo and the rotated fixtures on Windows.
-fn turn(rgba: Rgba, info: Option<Info>, wic: Option<u32>) -> Rgba {
+fn turn(rgba: Rgba, info: Option<Info>, wic: Option<u32>, thumbnail: bool) -> Rgba {
     let orientation =
         Orientation::new(wic.unwrap_or_else(|| info.map_or(1, |i| u32::from(i.exif_orientation))));
     if orientation.tag() == 1 {
         return rgba;
     }
-    if let Some(i) = info
+    // (a thumbnail's size says nothing of the image's turn, so the shortcut is for the image only;
+    // the thumbnail the container names turns like the image, so `irot` is its fallback too)
+    if let Some(i) = info.filter(|_| !thumbnail)
         && orientation.swaps()
         && (rgba.width, rgba.height) == (i.width, i.height)
         && i.width != i.height
