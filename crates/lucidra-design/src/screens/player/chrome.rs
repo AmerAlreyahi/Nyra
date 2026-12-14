@@ -305,7 +305,7 @@ fn title_room(c: &Controls) -> f32 {
         false => volume + 4.0 * size::ICON_BUTTON + 44.0 + 5.0 * GAP,
     };
     let chip = if c.ab.is_some() {
-        lucidra_kit::chip::ab_chip_width("A–B") + 4.0
+        lucidra_kit::chip::ab_chip_width("A–B") + lucidra_kit::chip::AB_GAP
     } else {
         0.0
     };

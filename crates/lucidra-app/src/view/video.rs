@@ -507,7 +507,7 @@ fn title_room(card_w: f32, v: &Video, s: &'static Strings) -> f32 {
     };
     let chips_w: f32 = loop_chip_specs(v, s)
         .iter()
-        .map(|(label, _, _)| chip::ab_chip_width(label) + 4.0)
+        .map(|(label, _, _)| chip::ab_chip_width(label) + chip::AB_GAP)
         .sum();
     (inner - transport - end - chips_w - 3.0 * 4.0 - 24.0).max(40.0)
 }
