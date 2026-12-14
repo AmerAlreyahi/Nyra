@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use zbus::blocking::Connection;
 use zbus::blocking::connection::Builder;
@@ -128,13 +129,19 @@ impl PlayerIface {
             .clone()
     }
 
-    #[zbus(property)]
+    #[zbus(property(emits_changed_signal = "false"))]
     fn position(&self) -> i64 {
         self.shared
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .position_us
     }
+
+    #[zbus(signal)]
+    async fn seeked(
+        emitter: &zbus::object_server::SignalEmitter<'_>,
+        position: i64,
+    ) -> zbus::Result<()>;
 
     #[zbus(property)]
     fn rate(&self) -> f64 {
@@ -192,6 +199,7 @@ pub(super) struct Session {
     conn: Connection,
     shared: Arc<Mutex<Shared>>,
     bus_name: String,
+    last_pos: Option<(i64, Instant, bool)>,
 }
 
 impl Session {
@@ -234,6 +242,7 @@ impl Session {
             conn,
             shared,
             bus_name,
+            last_pos: None,
         })
     }
 
@@ -265,6 +274,22 @@ impl Session {
             s.meta = map;
             (sc, mc)
         };
+        let now = Instant::now();
+        let seeked = match (meta_changed, self.last_pos) {
+            (false, Some((prev_us, prev_at, was_playing))) => {
+                if was_playing && playback.is_playing() {
+                    let elapsed_us = now.saturating_duration_since(prev_at).as_micros() as i64;
+                    let expected = prev_us.saturating_add(elapsed_us);
+                    position_us < prev_us.saturating_sub(50_000)
+                        || position_us.abs_diff(expected) > 1_500_000
+                } else {
+                    position_us.abs_diff(prev_us) > 50_000
+                }
+            }
+            _ => false,
+        };
+        self.last_pos = Some((position_us, now, playback.is_playing()));
+
         let iface = self
             .conn
             .object_server()
@@ -279,6 +304,10 @@ impl Session {
         if meta_changed {
             zbus::block_on(guard.metadata_changed(emitter))
                 .map_err(|e| format!("MPRIS Metadata emit failed: {e}"))?;
+        }
+        if seeked {
+            zbus::block_on(PlayerIface::seeked(emitter, position_us))
+                .map_err(|e| format!("MPRIS Seeked emit failed: {e}"))?;
         }
         Ok(())
     }
@@ -372,10 +401,11 @@ mod tests {
             .expect("sanitized metadata update must succeed");
 
         // Verify the connection is still alive and Metadata is readable over the real bus.
+        let name = session.bus_name().to_string();
         let client = Connection::session().expect("client bus");
         let proxy = zbus::blocking::Proxy::new(
             &client,
-            session.bus_name(),
+            name.as_str(),
             OBJECT_PATH,
             "org.mpris.MediaPlayer2.Player",
         )
@@ -427,5 +457,57 @@ mod tests {
                 .expect("both sessions must remain reachable on the bus");
             assert_eq!(id, "Lucidra");
         }
+    }
+
+    #[test]
+    fn review2_mk_4_seek_jump_emits_mpris_seeked_signal() {
+        let mut session = match Session::connect(Arc::new(|_| {})) {
+            Ok(s) => s,
+            Err(why) => {
+                if require_dbus() {
+                    panic!("LUCIDRA_REQUIRE_DBUS=1 but connect failed: {why}");
+                }
+                eprintln!("SKIP (no D-Bus): {why}");
+                return;
+            }
+        };
+        let meta = Metadata {
+            title: "Seek Test".into(),
+            artist: Some("Lucidra".into()),
+            album: None,
+            duration: Some(Duration::from_secs(180)),
+            cover_key: None,
+        };
+        session
+            .update(&meta, None, Playback::Playing(Duration::from_secs(10)))
+            .expect("initial update");
+
+        let name = session.bus_name().to_string();
+        let client = Connection::session().expect("client bus");
+        let proxy = zbus::blocking::Proxy::new(
+            &client,
+            name.as_str(),
+            OBJECT_PATH,
+            "org.mpris.MediaPlayer2.Player",
+        )
+        .expect("proxy");
+        let mut signals = proxy.receive_signal("Seeked").expect("subscribe to Seeked");
+
+        // Jump from 10 s to 90 s: must emit Seeked(90_000_000).
+        session
+            .update(&meta, None, Playback::Playing(Duration::from_secs(90)))
+            .expect("seek update");
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            if let Some(sig) = signals.next() {
+                let _ = tx.send(sig.body().deserialize::<i64>().ok());
+            }
+        });
+        let pos = rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("Seeked signal did not arrive within 2 s")
+            .expect("Seeked body i64");
+        assert_eq!(pos, 90_000_000);
     }
 }
