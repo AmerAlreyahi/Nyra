@@ -7,6 +7,7 @@
 //! Nothing here reads the disk or decodes on the UI thread: the folder listing runs on a thread
 //! of its own, every decode on the pool, and each level reaches the screen through
 //! `image::allocate` (iced uploads it off the render thread) before it replaces the shown one.
+pub mod anim;
 pub mod slideshow;
 pub mod zoom;
 
@@ -112,6 +113,10 @@ pub enum Done {
     Deferred(PathBuf, u64),
     /// A job failed: the open (`Stage::Screen`: header, preview, screen level) or the full level.
     Failed(PathBuf, u64, Error, Stage),
+    /// The file is an animated GIF, WebP or APNG (`docs/specs/animated.md`, AC-AN-1).
+    Animated(PathBuf, u64, media::anim::AnimInfo),
+    /// Pool result for active animated playback.
+    Anim(anim::AnimDone),
 }
 
 /// One image the Viewer holds (the current one, a neighbour, or one kept for going back).
@@ -146,6 +151,8 @@ pub struct Slot {
     pub histogram: Option<Histogram>,
     pub alpha: bool,
     pub error: Option<Error>,
+    /// Present only for multi-frame GIF / WebP / APNG files (`None` for still images).
+    pub anim_info: Option<media::anim::AnimInfo>,
 }
 
 impl Slot {
@@ -255,8 +262,12 @@ pub enum Key {
     /// F5: start / stop the slideshow (AC-SS-1).
     Slideshow,
     /// Space / Shift+Space: the next / previous photo (never mirrored: not an arrow).
+    /// While an animation is shown, Space toggles play/pause and Shift+Space still steps.
     NextPhoto,
     PreviousPhoto,
+    /// `,` / `.`: step one animation frame backward / forward while paused (AC-AN-2).
+    PrevFrame,
+    NextFrame,
     /// Del (macOS: Cmd+Backspace): the shown photo to the OS trash.
     Trash,
     /// F2: rename the shown photo.
@@ -321,6 +332,8 @@ pub enum Msg {
     ShowInFolder,
     CopyPath,
     Slideshow(slideshow::Msg),
+    /// Animated GIF / WebP / APNG playback (`docs/specs/animated.md`).
+    Anim(anim::Msg),
     /// Move to trash, Undo and rename (docs/specs/trash-rename.md).
     Files(files::Act),
 }
@@ -390,6 +403,8 @@ pub struct Viewer {
     pub zen: bool,
     pub fullscreen: bool,
     pub slideshow: slideshow::Slideshow,
+    /// Animated GIF / WebP / APNG playback state (`active == false` for still images).
+    pub anim: anim::AnimState,
     /// Del, Undo and the name field (docs/specs/trash-rename.md).
     pub edits: files::Edits,
     window: Option<window::Id>,
@@ -431,6 +446,7 @@ impl Default for Viewer {
             zen: false,
             fullscreen: false,
             slideshow: slideshow::Slideshow::default(),
+            anim: anim::AnimState::default(),
             edits: files::Edits::default(),
             window: None,
             pool: None,

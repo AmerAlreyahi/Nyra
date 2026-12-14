@@ -752,7 +752,7 @@ impl State {
                 self.player.list.prune(now);
                 self.current.exit.prune(now);
                 let mut tasks = Vec::new();
-                if self.viewer.gliding() {
+                if self.viewer.gliding() || (!self.video.covers() && self.viewer.animating()) {
                     tasks.push(self.update(Message::Viewer(viewer::Msg::Frame(now))));
                 }
                 if self.library.fading() {

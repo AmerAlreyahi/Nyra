@@ -101,6 +101,7 @@ impl State {
     pub fn animating(&self) -> bool {
         self.fades.moving()
             || self.viewer.gliding()
+            || (!self.video.covers() && self.viewer.animating())
             || self.viewer.sliding(self.now)
             || self.viewer.slideshow.fading(self.now)
             || self.viewer.spinning(self.now)

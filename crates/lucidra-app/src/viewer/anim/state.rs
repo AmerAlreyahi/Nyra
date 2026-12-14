@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Pure animation playback state machine (`docs/specs/animated.md`, AC-AN-1..4).
+//!
+//! No I/O, no threads, no `Instant::now()` inside transitions: callers pass synthetic or wall
+//! `Instant`s so every timing and loop criterion is tested deterministically without sleeps.
+use std::collections::VecDeque;
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use iced::widget::image::Handle;
+use iced_runtime::image::Allocation;
+use lucidra_media::image::Ticket;
+use lucidra_media::image::anim::{AnimDecoder, AnimInfo, LoopCount};
+
+/// Worker-owned streaming decoder handle. The UI thread never locks it; it only clones the `Arc`
+/// to hand to pool jobs and drops it on `stop()`.
+#[derive(Clone, Default)]
+pub struct DecoderCell(pub Arc<Mutex<Option<AnimDecoder>>>);
+
+impl fmt::Debug for DecoderCell {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("DecoderCell(..)")
+    }
+}
+
+/// Maximum decoded frames held in memory at once (current + decoded-ahead ring, AC-AN-3).
+pub const MAX_RING_FRAMES: usize = 8;
+/// Maximum decoded pixel bytes held in memory at once (64 MiB, AC-AN-3).
+pub const MAX_RING_BYTES: usize = 64 << 20;
+
+/// Quiet status note shown when an animation fails mid-way (AC-AN-4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnimNote {
+    /// A frame failed to decode mid-way; holding the last good frame.
+    FrameError,
+}
+
+/// One decoded animation frame ready for display (and held on the GPU via `alloc`).
+#[derive(Debug, Clone)]
+pub struct FrameEntry {
+    pub index: usize,
+    pub handle: Handle,
+    pub width: u32,
+    pub height: u32,
+    pub delay: Duration,
+    pub flipped: bool,
+    pub alloc: Option<Allocation>,
+}
+
+impl FrameEntry {
+    pub fn bytes(&self) -> usize {
+        self.width as usize * self.height as usize * 4
+    }
+}
+
+/// Playback state for the Viewer's current animated image.
+/// Inactive (`active == false`) for still images: zero animation machinery runs.
+#[derive(Debug, Default)]
+pub struct AnimState {
+    pub active: bool,
+    pub path: Option<PathBuf>,
+    pub generation: u64,
+    pub info: Option<AnimInfo>,
+    pub current: Option<FrameEntry>,
+    pub ring: VecDeque<FrameEntry>,
+    pub paused: bool,
+    /// Reached loop limit, truncated end, or mid-way error (holding last good frame).
+    pub finished: bool,
+    pub note: Option<AnimNote>,
+    pub next_due: Option<Instant>,
+    pub known_total: Option<usize>,
+    pub loops_done: u32,
+    /// Stream reached terminal end (finite loop exhausted, truncated, or mid-way error).
+    pub stream_ended: bool,
+    pub ticket: Option<Ticket>,
+    /// True while a decode-ahead batch is in flight on the pool.
+    pub decoding: bool,
+    /// Shared streaming decoder held for decode-ahead jobs on the pool (never locked on UI thread).
+    pub decoder: DecoderCell,
+    /// High-water mark of pixel bytes held in `current` + `ring` (measured in perf tests).
+    pub peak_bytes: usize,
+}
+
+impl AnimState {
+    /// Starts tracking an animated image from frame 0.
+    pub fn start(&mut self, path: PathBuf, generation: u64, info: AnimInfo, _now: Instant) {
+        self.stop();
+        self.active = true;
+        self.path = Some(path);
+        self.generation = generation;
+        self.info = Some(info);
+        self.known_total = info.frame_count;
+        self.decoder = DecoderCell::default();
+    }
+
+    /// Stops playback, cancels any in-flight decode ticket, and releases all buffered frames.
+    pub fn stop(&mut self) {
+        if let Some(t) = self.ticket.take() {
+            t.cancel();
+        }
+        self.active = false;
+        self.path = None;
+        self.generation = 0;
+        self.info = None;
+        self.current = None;
+        self.ring.clear();
+        self.paused = false;
+        self.finished = false;
+        self.note = None;
+        self.next_due = None;
+        self.known_total = None;
+        self.loops_done = 0;
+        self.stream_ended = false;
+        self.decoding = false;
+        self.decoder = DecoderCell::default();
+        self.peak_bytes = 0;
+    }
+
+    /// True only when an animation is actively advancing frames (controls the shared frame clock).
+    pub fn is_playing(&self) -> bool {
+        self.active && !self.paused && !self.finished
+    }
+
+    /// Current frame's texture handle when active.
+    pub fn current_handle(&self) -> Option<&Handle> {
+        self.active
+            .then(|| self.current.as_ref().map(|f| &f.handle))
+            .flatten()
+    }
+
+    /// Current pixel bytes held across `current` and `ring`.
+    pub fn in_memory_bytes(&self) -> usize {
+        self.current.as_ref().map_or(0, FrameEntry::bytes)
+            + self.ring.iter().map(FrameEntry::bytes).sum::<usize>()
+    }
+
+    /// Number of frames currently held (`current` + `ring`).
+    pub fn in_memory_frames(&self) -> usize {
+        usize::from(self.current.is_some()) + self.ring.len()
+    }
+
+    /// Maximum total frames allowed in memory for this animation's canvas size (AC-AN-3).
+    pub fn max_frames(&self) -> usize {
+        let Some(info) = self.info else {
+            return 1;
+        };
+        let frame_bytes = (info.width as usize)
+            .saturating_mul(info.height as usize)
+            .saturating_mul(4);
+        if frame_bytes == 0 {
+            return 1;
+        }
+        (MAX_RING_BYTES / frame_bytes).clamp(1, MAX_RING_FRAMES)
+    }
+
+    /// How many additional frames can be decoded ahead into the ring right now.
+    pub fn ring_room(&self) -> usize {
+        if !self.active || self.stream_ended {
+            return 0;
+        }
+        self.max_frames().saturating_sub(self.in_memory_frames())
+    }
+
+    /// Pushes a newly decoded (and GPU-allocated) frame into `current` (if empty) or `ring`.
+    /// Enforces the ring cap so memory stays bounded (AC-AN-3).
+    pub fn push_frame(&mut self, frame: FrameEntry, now: Instant) {
+        if !self.active {
+            return;
+        }
+        if self.current.is_none() {
+            let delay = frame.delay;
+            self.current = Some(frame);
+            if self.is_playing() {
+                self.next_due = Some(now + delay);
+            }
+        } else {
+            let max_ring = self.max_frames().saturating_sub(1);
+            if self.ring.len() < max_ring {
+                self.ring.push_back(frame);
+            }
+        }
+        self.peak_bytes = self.peak_bytes.max(self.in_memory_bytes());
+    }
+
+    /// Replaces the displayed frame immediately (used for `,` / `.` seek while paused or flip).
+    pub fn set_current(&mut self, frame: FrameEntry) {
+        if !self.active {
+            return;
+        }
+        self.current = Some(frame);
+        self.peak_bytes = self.peak_bytes.max(self.in_memory_bytes());
+    }
+
+    /// Toggles pause / resume (Space, AC-AN-2).
+    pub fn toggle_pause(&mut self, now: Instant) {
+        if !self.active {
+            return;
+        }
+        if self.paused {
+            self.paused = false;
+            if !self.finished {
+                self.next_due = self.current.as_ref().map(|f| now + f.delay);
+            }
+        } else {
+            self.paused = true;
+            self.next_due = None;
+        }
+    }
+
+    /// Advances playback at synthetic/wall timestamp `now`.
+    /// Returns `true` if a new frame became current.
+    pub fn tick(&mut self, now: Instant) -> bool {
+        if !self.is_playing() {
+            return false;
+        }
+        let Some(due) = self.next_due else {
+            if let Some(cur) = &self.current {
+                self.next_due = Some(now + cur.delay);
+            }
+            return false;
+        };
+        if now < due {
+            return false;
+        }
+        let Some(next) = self.ring.pop_front() else {
+            if self.stream_ended {
+                self.finished = true;
+                self.next_due = None;
+            }
+            return false;
+        };
+        let wrapped = self.current.as_ref().is_some_and(|c| next.index <= c.index);
+        if wrapped {
+            self.loops_done = self.loops_done.saturating_add(1);
+            if let Some(info) = self.info
+                && let LoopCount::Finite(max) = info.loop_count
+                && self.loops_done >= max
+            {
+                self.finished = true;
+                self.stream_ended = true;
+                self.next_due = None;
+                self.ring.clear();
+                return false;
+            }
+        }
+        let delay = next.delay;
+        self.current = Some(next);
+        self.next_due = Some(now + delay);
+        self.peak_bytes = self.peak_bytes.max(self.in_memory_bytes());
+        true
+    }
+
+    /// Steps one frame forward while paused using the ring if available (`.`, AC-AN-2).
+    /// Returns `true` if stepped from the ring, `false` if a decode seek is needed.
+    pub fn step_forward_cached(&mut self) -> bool {
+        if !self.active || !self.paused {
+            return false;
+        }
+        if let Some(next) = self.ring.pop_front() {
+            self.current = Some(next);
+            self.peak_bytes = self.peak_bytes.max(self.in_memory_bytes());
+            return true;
+        }
+        false
+    }
+
+    /// Records the discovered total frame count after completing a pass.
+    pub fn set_total(&mut self, total: usize) {
+        if total > 0 {
+            self.known_total = Some(total);
+        }
+    }
+
+    /// Marks the stream as cleanly ended (finite loop finished) or truncated (AC-AN-4).
+    pub fn mark_truncated(&mut self) {
+        self.stream_ended = true;
+        self.decoding = false;
+        if self.ring.is_empty() {
+            self.finished = true;
+            self.next_due = None;
+        }
+    }
+
+    /// Marks a mid-way decode error: hold last good frame + quiet note (AC-AN-4).
+    pub fn mark_frame_error(&mut self) {
+        self.stream_ended = true;
+        self.decoding = false;
+        self.note = Some(AnimNote::FrameError);
+        if self.ring.is_empty() {
+            self.finished = true;
+            self.next_due = None;
+        }
+    }
+
+    /// Frame chip data when paused: 1-based current frame and optional total (`"12 / 48"`).
+    pub fn frame_chip(&self) -> Option<(usize, Option<usize>)> {
+        if !self.active || !self.paused {
+            return None;
+        }
+        let cur = self.current.as_ref()?;
+        Some((cur.index + 1, self.known_total))
+    }
+
+    /// Formatted frame chip label (`"12 / 48"` or `"12"` when total is not yet known).
+    pub fn frame_chip_label(&self) -> Option<String> {
+        let (cur, total) = self.frame_chip()?;
+        Some(match total {
+            Some(t) => format!("{cur} / {t}"),
+            None => format!("{cur}"),
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;
