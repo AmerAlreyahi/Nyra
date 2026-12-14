@@ -662,3 +662,57 @@ fn review2_ss_1_f5_before_listing_and_decode_starts_on_opened_photo() {
     assert!(v.slideshow.pending.is_none());
     assert!(v.slideshow.timer(&s).is_some());
 }
+
+#[test]
+fn review2_ss_3_shuffle_while_pending_keeps_index_and_order_in_sync() {
+    use crate::app::{Message, State};
+    use lucidra_core::settings::Settings;
+
+    let t0 = Instant::now();
+    let files: Vec<PathBuf> = (0..5)
+        .map(|i| PathBuf::from(format!("/Photos/P_{i}.jpg")))
+        .collect();
+    let mut app = State::new(Settings::default());
+    app.viewer.clock = Some(t0);
+    app.now = t0;
+    app.viewer
+        .show_decoded(files.clone(), 0, header(), px(10), None);
+    app.viewer.index = 0;
+
+    let _ = app.update(Message::Viewer(Msg::Slideshow(SsMsg::Start)));
+    let _ = app.update(Message::Viewer(Msg::Slideshow(SsMsg::Next)));
+    assert_eq!(app.viewer.index, 0);
+    assert_eq!(app.viewer.slideshow.pending.as_ref(), Some(&files[1]));
+
+    // Toggle shuffle from Settings while waiting for photo 1 to decode.
+    let _ = app.update(Message::ViewerSlideshowShuffle(true));
+    assert_eq!(
+        app.viewer.slideshow.order.current(),
+        Some(1),
+        "order must anchor on pending photo 1, not old index 0"
+    );
+
+    // Photo 1 finishes decoding -> index and order.current() match, next step does not repeat 1.
+    let gen1 = app
+        .viewer
+        .images
+        .peek(&files[1])
+        .map(|sl| sl.generation)
+        .unwrap_or(1);
+    let _ = app.update(Message::Viewer(Msg::Allocated(
+        files[1].clone(),
+        gen1,
+        Level {
+            stage: Stage::Screen,
+            handle: iced::widget::image::Handle::from_rgba(4, 3, px(60).2),
+            width: 4,
+            height: 3,
+            flipped: false,
+            alloc: None,
+            backdrop: None,
+        },
+    )));
+    assert_eq!(app.viewer.index, 1);
+    assert_eq!(app.viewer.slideshow.order.current(), Some(1));
+    assert_ne!(app.viewer.slideshow.order.peek(1), Some(1));
+}
