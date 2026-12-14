@@ -1128,8 +1128,8 @@ iPhone's ~2 MB):
 | OS | Header | Screen level (first frame, 2560 × 1440 stage) | Full level | Source |
 |---|---|---|---|---|
 | Linux (libheif, 3 runs) | 0.00 ms | 675–686 ms (decodes whole, then halved) | 651 ms | local |
-| macOS (ImageIO) | — | CI job summary | CI job summary | CI, see the run |
-| Windows (WIC) | — | not measurable: the runner has no HEIF extension | — | — |
+| macOS (ImageIO, GitHub `macos-latest` runner, 3.5 MB file made by `sips`, one run) | 0.02 ms | 1534 ms (first call: includes ImageIO start-up; scaled to 1920 × 1440) | 1195 ms | CI run 49222189373 |
+| Windows (WIC) | 0.0x ms | not measurable: the runner's HEIF codec cannot initialise HEVC (`0x88982F8B`, reported as the missing HEVC extension) | — | CI run 49222189373 |
 
 Not within the 150 ms first-frame budget on Linux: libde265 decodes HEVC at about 20 MP/s on one
 thread. The decode runs off the UI thread with a ticket, so the UI never blocks and a step away
