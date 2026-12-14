@@ -449,7 +449,11 @@ fn level(src: &Source, header: &Header, want: Option<(u32, u32)>) -> Result<Rgba
         Format::Svg => return svg(&src.bytes, svg_size(header, want)),
         Format::Jxl => jxl_rgba(&src.bytes)?,
         Format::Jpeg => jpeg(src, stored_want)?,
-        Format::Heic => heic_rgba(src, header, want)?,
+        Format::Heic => {
+            let (rgba, profile) = heic_rgba(src, header, want)?;
+            icc = profile;
+            rgba
+        }
         _ => {
             let (rgba, profile) = decode_image_icc(&src.bytes, src.format)?;
             icc = profile;
@@ -469,13 +473,18 @@ fn level(src: &Source, header: &Header, want: Option<(u32, u32)>) -> Result<Rgba
     })
 }
 
-/// A HEIC through the OS decoder (upright, so no turn follows), at least `want` where it scales.
-fn heic_rgba(src: &Source, header: &Header, want: Option<(u32, u32)>) -> Result<Rgba, Error> {
+/// A HEIC through the OS decoder (upright, so no turn follows), at least `want` where it scales,
+/// and the profile its pixels still need (`level` converts after the halving).
+fn heic_rgba(
+    src: &Source,
+    header: &Header,
+    want: Option<(u32, u32)>,
+) -> Result<(Rgba, Option<Vec<u8>>), Error> {
     if u64::from(header.width) * u64::from(header.height) * 4 > MAX_ALLOC {
         return Err(Error::TooLarge);
     }
     let side = want.map_or(MAX_SIDE, |(w, h)| w.max(h)).min(MAX_SIDE);
-    heic::decode(&src.bytes, heic::info(&src.bytes), side).map_err(|f| match f {
+    heic::decode_icc(&src.bytes, heic::info(&src.bytes), side).map_err(|f| match f {
         heic::Failure::Missing(m) => Error::NoDecoder(m),
         heic::Failure::Damaged(e) => Error::Damaged(e),
         heic::Failure::TooLarge => Error::TooLarge,

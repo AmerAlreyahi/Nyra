@@ -7,7 +7,7 @@
 //! crate: ImageIO has none in the tree, and nothing new is built for it.
 use std::ffi::c_void;
 
-use super::{Failure, Info};
+use super::{Failure, Info, WithProfile};
 use crate::image::decode::Rgba;
 
 type Ref = *const c_void;
@@ -90,18 +90,19 @@ impl Drop for Owned {
     }
 }
 
-pub fn decode(bytes: &[u8], info: Option<Info>, max_side: u32) -> Result<Rgba, Failure> {
-    make(bytes, info, max_side, true)
+// (the sRGB bitmap the thumbnail is drawn into is the conversion: no profile is left to apply)
+pub fn decode(bytes: &[u8], info: Option<Info>, max_side: u32) -> Result<WithProfile, Failure> {
+    make(bytes, info, max_side, true).map(|px| (px, None))
 }
 
 /// The embedded `thmb` thumbnail: `CreateThumbnailFromImageIfAbsent` makes ImageIO use the file's
 /// own thumbnail when it has one, and only decode (and shrink) the image when it has not.
-pub fn thumbnail(bytes: &[u8], info: Info) -> Result<Option<Rgba>, Failure> {
+pub fn thumbnail(bytes: &[u8], info: Info) -> Result<Option<WithProfile>, Failure> {
     let Some((w, h)) = info.thumb else {
         return Ok(None);
     };
     let px = make(bytes, Some(info), w.max(h), false)?;
-    super::check_thumb_size(px.width, px.height, (w, h)).map(|()| Some(px))
+    super::check_thumb_size(px.width, px.height, (w, h)).map(|()| Some((px, None)))
 }
 
 /// `from_image`: the thumbnail is always made from the full image (a scaled decode); else the

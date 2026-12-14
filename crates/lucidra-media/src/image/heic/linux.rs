@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 use libloading::Library;
 
-use super::{Failure, Info, Missing};
+use super::{Failure, Info, Missing, WithProfile};
 use crate::image::decode::Rgba;
 
 /// The names tried, newest ABI first (the soname is `libheif.so.1` on every distribution).
@@ -55,6 +55,10 @@ struct Api {
     thumb_handle: Option<unsafe extern "C" fn(*const c_void, u32, *mut *mut c_void) -> HeifError>,
     /// `heif_context_get_security_limits` (libheif 1.19+): the context's own limits.
     get_limits: Option<unsafe extern "C" fn(Ctx) -> *const u8>,
+    /// The image's colour profile (libheif 1.x has them; probed anyway).
+    profile_type: Option<unsafe extern "C" fn(*const c_void) -> u32>,
+    profile_size: Option<unsafe extern "C" fn(*const c_void) -> usize>,
+    profile_bytes: Option<unsafe extern "C" fn(*const c_void, *mut c_void) -> HeifError>,
     image_width: unsafe extern "C" fn(*const c_void, c_int) -> c_int,
     image_height: unsafe extern "C" fn(*const c_void, c_int) -> c_int,
     plane: unsafe extern "C" fn(*const c_void, c_int, *mut c_int) -> *const u8,
@@ -109,6 +113,18 @@ fn resolve(lib: Library) -> Result<Api, libloading::Error> {
                 .map(|f| *f),
             get_limits: lib
                 .get(b"heif_context_get_security_limits\0")
+                .ok()
+                .map(|f| *f),
+            profile_type: lib
+                .get(b"heif_image_handle_get_color_profile_type\0")
+                .ok()
+                .map(|f| *f),
+            profile_size: lib
+                .get(b"heif_image_handle_get_raw_color_profile_size\0")
+                .ok()
+                .map(|f| *f),
+            profile_bytes: lib
+                .get(b"heif_image_handle_get_raw_color_profile\0")
                 .ok()
                 .map(|f| *f),
             image_width: *lib.get(b"heif_image_get_width\0")?,
@@ -167,6 +183,33 @@ fn failure(e: &HeifError) -> Failure {
             .into_owned(),
     };
     Failure::Damaged(words)
+}
+
+/// The primary image's ICC profile (`prof` or `rICC`), at most `colour::profile::MAX_BYTES`. An
+/// `nclx` (CICP) description is not read.
+// ponytail: nclx only (a camera that names Display P3 by CICP codes rather than a profile) is shown
+// as decoded; build the profile from the CICP codes with moxcms when such a file turns up.
+fn icc_profile(g: &Guard<'_>) -> Option<Vec<u8>> {
+    const PROF: u32 = u32::from_be_bytes(*b"prof");
+    const RICC: u32 = u32::from_be_bytes(*b"rICC");
+    let (kind, size, read) = (
+        g.api.profile_type?,
+        g.api.profile_size?,
+        g.api.profile_bytes?,
+    );
+    // SAFETY: the handle is live; the buffer is as long as libheif said and is filled by it.
+    unsafe {
+        if !matches!(kind(g.handle), PROF | RICC) {
+            return None;
+        }
+        let n = size(g.handle);
+        if n == 0 || n > crate::colour::profile::MAX_BYTES {
+            return None;
+        }
+        let mut buf = vec![0u8; n];
+        let e = read(g.handle, buf.as_mut_ptr().cast());
+        (e.code == 0).then_some(buf)
+    }
 }
 
 /// A context reading `bytes` in place, with its limits set and the primary handle taken.
@@ -323,19 +366,20 @@ unsafe fn pixels(
 // scaled decode: HEVC has none; ~0.6 s for 12 MP). The `thmb` thumbnail is the first frame; a
 // progressive or tiled partial decode (heif_decode_image with a crop) is the upgrade if a screen
 // level of a thumbnail-less file must be faster.
-pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, Failure> {
+pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<WithProfile, Failure> {
     let api = api().map_err(|_| Failure::Missing(Missing::Codec))?;
     // SAFETY: `bytes` outlives the guard, which is dropped at the end of this function.
     unsafe {
         let mut g = open(api, bytes)?;
         let handle = g.handle;
-        pixels(&mut g, handle, |w, h| super::check_size(w, h, info))
+        let rgba = pixels(&mut g, handle, |w, h| super::check_size(w, h, info))?;
+        Ok((rgba, icc_profile(&g)))
     }
 }
 
 /// The primary image's `thmb` thumbnail, decoded (`None`: the file has none, or this libheif
 /// cannot give it). Upright like the image; the container names its size.
-pub fn thumbnail(bytes: &[u8], info: Info) -> Result<Option<Rgba>, Failure> {
+pub fn thumbnail(bytes: &[u8], info: Info) -> Result<Option<WithProfile>, Failure> {
     let Some(expected) = info.thumb else {
         return Ok(None);
     };
@@ -359,9 +403,10 @@ pub fn thumbnail(bytes: &[u8], info: Info) -> Result<Option<Rgba>, Failure> {
             return Err(failure(&e));
         }
         let handle = g.thumb;
-        pixels(&mut g, handle, |w, h| {
+        let rgba = pixels(&mut g, handle, |w, h| {
             super::check_thumb_size(w, h, expected)
-        })
-        .map(Some)
+        })?;
+        // (the thumbnail is the image's own: the image's profile is its profile)
+        Ok(Some((rgba, icc_profile(&g))))
     }
 }
