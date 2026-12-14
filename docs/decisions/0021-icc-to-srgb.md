@@ -11,7 +11,7 @@
 2. **Where it runs.** `image/icc.rs` finds the profile of a `Source` (JPEG: our APP2 reader, chains joined,
    checked; PNG iCCP, WebP ICCP, TIFF: `image`'s `icc_profile()`), and `decode.rs` calls it after the halving
    in `level` (screen level, full level, hence the library thumbnails and the slideshow) and on the EXIF preview.
-   The cached thumbnail files are already sRGB and are not converted again. Two call lines in `decode.rs`.
+   Thumbnails are cached already converted and are not converted again on read. Thumbnails made before this change were not converted, so the cache folder is versioned (`thumbs/320-v2`, `thumb::PIPELINE`): the old `thumbs/320` is never read and `thumbs::trim` deletes it. Two call lines in `decode.rs`.
 3. **Cache.** Transform per profile hash (+ length), 8 slots, LRU, failures cached too; the lock is held during a
    build so a folder shares one build. A transform that moves none of 5 probe colours by more than 1/255 is
    treated as sRGB and dropped (no cost for sRGB photos, whatever the profile is called).
