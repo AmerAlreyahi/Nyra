@@ -10,6 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use super::detect::{self, Adapter, Cmd};
 use super::{DEFAULT_ROOM, Desktop, Failure, Previous, Resolved, Scope, Spot, Target};
@@ -40,24 +41,65 @@ fn on_path(program: &str) -> bool {
     std::env::split_paths(&path).any(|d| d.join(program).is_file())
 }
 
-/// Runs `cmd`; its standard output.
+/// A tool that has not answered by now is killed: qdbus waits 25 s for a Plasma that is not there.
+const DEADLINE: Duration = Duration::from_secs(5);
+
+/// A tool that exits 0 and still says no: hyprctl answers "ok" or the error's words.
+fn refused(program: &str, answer: &str) -> bool {
+    program == "hyprctl" && answer.trim() != "ok"
+}
+
+/// Runs `cmd`; its standard output. Killed (and an error) after [`DEADLINE`].
 fn run(cmd: &Cmd) -> Result<String, Failure> {
-    let out = Command::new(&cmd.program)
+    run_within(cmd, DEADLINE)
+}
+
+fn run_within(cmd: &Cmd, deadline: Duration) -> Result<String, Failure> {
+    let mut child = Command::new(&cmd.program)
         .args(&cmd.args)
         .stdin(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .output()
+        .spawn()
         .map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound => Failure::Unsupported,
             _ => Failure::of_io(&e),
         })?;
-    match out.status.success() {
-        true => Ok(String::from_utf8_lossy(&out.stdout).into_owned()),
-        false => Err(Failure::Failed(format!(
-            "{} exited with {}",
-            cmd.program, out.status
-        ))),
+    // (read on a thread: a tool that fills the pipe must not stall the wait below)
+    let mut out = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(o) = out.as_mut() {
+            let _ = std::io::Read::read_to_string(o, &mut text);
+        }
+        text
+    });
+    let end = Instant::now() + deadline;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(10)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return Err(Failure::Failed(format!("{} timed out", cmd.program)));
+            }
+            Err(e) => return Err(Failure::of_io(&e)),
+        }
+    };
+    let text = reader.join().unwrap_or_default();
+    if !status.success() {
+        return Err(Failure::Failed(format!(
+            "{} exited with {status}",
+            cmd.program
+        )));
     }
+    // (hyprctl exits 0 whatever happened: its answer is "ok" or the error's words)
+    if refused(&cmd.program, &text) {
+        return Err(Failure::Failed(format!("hyprctl said: {}", text.trim())));
+    }
+    Ok(text)
 }
 
 impl Desktop for Linux {
@@ -76,12 +118,19 @@ impl Desktop for Linux {
     }
 
     fn set(&self, _: &Target, picture: &Path) -> Result<(), Failure> {
+        // (a line break would end a hyprctl / swaymsg command early: no desktop's tool is handed one)
+        if picture.to_string_lossy().chars().any(char::is_control) {
+            return Err(Failure::Failed(
+                "the picture's path has a control character".into(),
+            ));
+        }
         let adapter = self.adapter().ok_or(Failure::Unsupported)?;
-        let cmds = match adapter {
+        let cmds: Vec<Cmd> = match adapter {
             Adapter::Xfce => {
                 let listing = run(&Cmd {
                     program: "xfconf-query".into(),
                     args: vec!["-c".into(), "xfce4-desktop".into(), "-l".into()],
+                    optional: false,
                 })?;
                 detect::xfce_props(&listing)
                     .iter()
@@ -93,7 +142,10 @@ impl Desktop for Linux {
         if cmds.is_empty() {
             return Err(Failure::Unsupported);
         }
-        cmds.iter().try_for_each(|c| run(c).map(drop))
+        cmds.iter().try_for_each(|c| match run(c) {
+            Err(_) if c.optional => Ok(()),
+            other => other.map(drop),
+        })
     }
 
     fn in_use(&self) -> Option<Vec<PathBuf>> {
@@ -108,3 +160,7 @@ impl Desktop for Linux {
             .or_else(|| detect::get_cmds(adapter).is_empty().then(Vec::new))
     }
 }
+
+#[cfg(test)]
+#[path = "linux_tests.rs"]
+mod tests;

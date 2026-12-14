@@ -29,6 +29,9 @@ pub enum Adapter {
 pub struct Cmd {
     pub program: String,
     pub args: Vec<String>,
+    /// The desktop may lack what this sets (GNOME before 42 has no dark picture): a failure of
+    /// it is not a failure of the wallpaper.
+    pub optional: bool,
 }
 
 impl Cmd {
@@ -36,8 +39,15 @@ impl Cmd {
         Cmd {
             program: program.into(),
             args: args.iter().map(|a| (*a).into()).collect(),
+            optional: false,
         }
     }
+}
+
+/// `path` as one word for sway's command parser, which `swaymsg` feeds the joined arguments: in
+/// double quotes, with `\` and `"` escaped (inside them `;` and `,` are text, not separators).
+pub fn sway_quote(path: &str) -> String {
+    format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// The desktop `var` (the environment) and `has` (a program is on the PATH) describe; `None`:
@@ -104,7 +114,11 @@ pub fn set_cmds(a: Adapter, path: &Path, has: &dyn Fn(&str) -> bool) -> Vec<Cmd>
         };
         let mut cmds: Vec<Cmd> = keys
             .iter()
-            .map(|k| Cmd::new("gsettings", &["set", schema, k, &value]))
+            .map(|k| Cmd {
+                // (GNOME before 42 has no `picture-uri-dark`)
+                optional: k.ends_with("-dark"),
+                ..Cmd::new("gsettings", &["set", schema, k, &value])
+            })
             .collect();
         cmds.push(Cmd::new(
             "gsettings",
@@ -134,11 +148,19 @@ pub fn set_cmds(a: Adapter, path: &Path, has: &dyn Fn(&str) -> bool) -> Vec<Cmd>
                 ],
             )]
         }
-        Adapter::Sway => vec![Cmd::new("swaymsg", &["output", "*", "bg", &p, "fill"])],
+        Adapter::Sway => vec![Cmd::new(
+            "swaymsg",
+            &["output", "*", "bg", &sway_quote(&p), "fill"],
+        )],
         Adapter::Hyprland if has("swww") => vec![Cmd::new("swww", &["img", &p])],
         Adapter::Hyprland => vec![
             Cmd::new("hyprctl", &["hyprpaper", "preload", &p]),
             Cmd::new("hyprctl", &["hyprpaper", "wallpaper", &format!(",{p}")]),
+            // (the previous picture stays in memory otherwise)
+            Cmd {
+                optional: true,
+                ..Cmd::new("hyprctl", &["hyprpaper", "unload", "unused"])
+            },
         ],
         // (XFCE sets each of its `last-image` properties: `xfce_sets`, after listing them)
         _ => Vec::new(),
