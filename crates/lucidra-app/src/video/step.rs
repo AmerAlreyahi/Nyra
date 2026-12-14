@@ -143,6 +143,7 @@ impl Video {
                     &mut self.abloop,
                     action,
                     self.position,
+                    self.duration,
                     playable,
                     self.engine.as_ref(),
                 );

@@ -6,10 +6,12 @@ PLAN.md Phase 2 video ("A-B loop, loop file/playlist"); video-player spec out of
 
 ## Acceptance criteria
 
-- **AC-AB-1 Set A, set B, clear.** Key **B**: first press sets A at the current time, second sets B
-  (B before A swaps them; B equal to A is ignored), third clears both. The same actions sit in the
-  player's menus as a row "A-B loop" (reuse how the speed / subtitle menus are built; no new widget).
-  Playback loops between A and B until cleared.
+- **AC-AB-1 Set A, set B, clear.** Key **B**: first press sets A at the current time (refused within
+  the last 0.1 s of the file), second sets B (B before A swaps them; B equal to A or shorter than
+  0.1 s is ignored), third clears both. The same actions sit in the player's menus as a row "A-B loop"
+  (reuse how the speed / subtitle menus are built; no new widget). While only A is set, mpv is not
+  armed yet (so EOF does not loop to A); playback loops between A and B once both are set, until
+  cleared.
 - **AC-AB-2 Shown on the scrubber.** While A (and B) are set, the seek bar marks them: a thin accent mark
   at A, the A-B span tinted (kit tokens only, no new colour), in every theme incl. OLED and RTL (the
   transport stays LTR as the video spec says). A small "A-B" chip in the controls shows the state and

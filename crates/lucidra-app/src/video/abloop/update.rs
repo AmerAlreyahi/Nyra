@@ -19,10 +19,15 @@ pub enum Action {
 }
 
 /// Applies `action` to `ab` and sends the corresponding mpv properties to `engine`.
+///
+/// While only A is set, mpv is not armed yet (setting `ab-loop-a` alone would make mpv loop EOF
+/// back to A); mpv receives `ab-loop-a` + `ab-loop-b` once both points are set, and `None, None`
+/// when an active loop is cleared.
 pub fn apply(
     ab: &mut AbLoop,
     action: Action,
     position: f64,
+    duration: Option<f64>,
     playable: bool,
     engine: Option<&Arc<dyn VideoEngine>>,
 ) {
@@ -31,14 +36,21 @@ pub fn apply(
             if !playable {
                 return;
             }
-            if ab.press_ab(position)
+            let was_active = ab.active();
+            if ab.press_ab(position, duration)
                 && let Some(e) = engine
             {
-                e.set_ab_loop(ab.a, ab.b);
+                if ab.active() {
+                    e.set_ab_loop(ab.a, ab.b);
+                } else if was_active {
+                    e.set_ab_loop(None, None);
+                }
             }
         }
         Action::ClearAb => {
+            let was_active = ab.active();
             if ab.clear_ab()
+                && was_active
                 && let Some(e) = engine
             {
                 e.set_ab_loop(None, None);

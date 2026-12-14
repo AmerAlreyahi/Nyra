@@ -3,6 +3,8 @@
 
 /// Minimum gap (seconds) between A and B; closer presses are treated as equal and ignored.
 const MIN_SPAN: f64 = 1e-6;
+/// Margin at the end of the file (seconds) within which setting A is refused (e.g. end card).
+const END_MARGIN: f64 = 0.1;
 
 /// Session-only A-B loop points and file-loop toggle for the active video.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -16,15 +18,20 @@ pub struct AbLoop {
 }
 
 impl AbLoop {
-    /// Key B / "A-B loop" menu row: first press sets A, second sets B (swapping if B < A,
-    /// ignoring if B == A), third clears both. Returns `true` when the state changed.
-    pub fn press_ab(&mut self, position: f64) -> bool {
+    /// Key B / "A-B loop" menu row: first press sets A (refused within the last 0.1 s of the
+    /// file), second sets B (swapping if B < A, ignoring if B == A), third clears both. Returns
+    /// `true` when the state changed.
+    pub fn press_ab(&mut self, position: f64, duration: Option<f64>) -> bool {
         if !position.is_finite() {
             return false;
         }
         let t = position.max(0.0);
         match (self.a, self.b) {
             (None, _) => {
+                if duration.is_some_and(|d| d.is_finite() && d > 0.0 && t >= (d - END_MARGIN).max(0.0))
+                {
+                    return false;
+                }
                 self.a = Some(t);
                 self.b = None;
                 true
