@@ -5,31 +5,38 @@ use super::decode::{Rgba, Source};
 use super::format::Format;
 use crate::colour;
 
-/// The embedded ICC profile of `src`, if its format carries one this build reads: JPEG (APP2),
-/// PNG (iCCP), WebP (ICCP) and TIFF. JXL is rendered to sRGB by its decoder, GIF/BMP/ICO/TGA/QOI
-/// and SVG have no profile, RAW previews come back from `rawler` already decoded (no profile), and
-/// HEIC/AVIF are the OS decoder's (HEIC) or off (AVIF) in this build.
+/// The profile of `src` that can be read without decoding it: JPEG (APP2) and TIFF (tag 34675,
+/// through the EXIF reader `Source` already ran, so the TIFF decoder's buffer limits do not apply).
+/// PNG (iCCP) and WebP (ICCP) come from the decoder that decodes them (`decode_image_icc`'s
+/// second result). JXL is rendered to sRGB by its decoder; GIF/BMP/ICO/TGA/QOI and SVG have no
+/// profile; RAW previews come back from `rawler` already decoded (ponytail in `raw.rs`); HEIC is
+/// the OS decoder's (ADR 0021 §5).
 pub(super) fn of(src: &Source) -> Option<Vec<u8>> {
-    use image::ImageDecoder;
     match src.format {
         Format::Jpeg => colour::profile::from_jpeg(&src.bytes),
-        Format::Png | Format::WebP | Format::Tiff => {
-            let icc = super::decode::reader(&src.bytes, src.format)
-                .ok()?
-                .into_decoder()
-                .ok()?
-                .icc_profile()
-                .ok()??;
-            (icc.len() <= colour::profile::MAX_BYTES).then_some(icc)
+        Format::Tiff => {
+            let field = src
+                .exif()?
+                .get_field(exif::Tag(exif::Context::Tiff, 34675), exif::In::PRIMARY)?;
+            match &field.value {
+                exif::Value::Undefined(v, _) | exif::Value::Byte(v) => {
+                    (v.len() <= colour::profile::MAX_BYTES).then(|| v.clone())
+                }
+                _ => None,
+            }
         }
         _ => None,
     }
 }
 
-/// Converts `rgba`, decoded from `src`, to sRGB in place when `src` carries a usable profile.
-/// Never fails: a profile that cannot be used leaves the pixels as decoded (AC-CM-4).
-pub(super) fn to_srgb(src: &Source, rgba: &mut Rgba) {
-    if let Some(icc) = of(src) {
+/// Converts `rgba`, decoded from `src`, to sRGB in place: with `decoded` (the profile the image
+/// decoder read, PNG/WebP) or else the one [`of`] finds. Never fails: a profile that cannot be used
+/// leaves the pixels as decoded (AC-CM-4).
+pub(super) fn to_srgb(src: &Source, rgba: &mut Rgba, decoded: Option<Vec<u8>>) {
+    let icc = decoded
+        .filter(|p| p.len() <= colour::profile::MAX_BYTES)
+        .or_else(|| of(src));
+    if let Some(icc) = icc {
         colour::to_srgb(rgba, &icc);
     }
 }

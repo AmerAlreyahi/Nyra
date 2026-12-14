@@ -133,6 +133,42 @@ pub fn encode_with_icc(
     out.into_inner()
 }
 
+/// A baseline uncompressed RGB TIFF of `rgba` (`w × h`, alpha dropped) with the ICC profile `icc`
+/// in tag 34675 (`image`'s TIFF encoder cannot write one). Hand-laid: header, one IFD of ten
+/// entries, the bits-per-sample, the profile, the pixels.
+pub fn tiff_with_icc(rgba: &[u8], w: u32, h: u32, icc: &[u8]) -> Vec<u8> {
+    let rgb: Vec<u8> = rgba.chunks(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let bps_at = 8 + 2 + 10 * 12 + 4;
+    let icc_at = bps_at + 6;
+    let pixels_at = (icc_at + icc.len()).next_multiple_of(2);
+    let mut out = b"II\x2a\x00\x08\x00\x00\x00".to_vec();
+    out.extend(10u16.to_le_bytes());
+    let mut entry = |tag: u16, ty: u16, count: u32, value: u32| {
+        out.extend(tag.to_le_bytes());
+        out.extend(ty.to_le_bytes());
+        out.extend(count.to_le_bytes());
+        out.extend(value.to_le_bytes());
+    };
+    entry(256, 4, 1, w);
+    entry(257, 4, 1, h);
+    entry(258, 3, 3, bps_at as u32);
+    entry(259, 3, 1, 1);
+    entry(262, 3, 1, 2);
+    entry(273, 4, 1, pixels_at as u32);
+    entry(277, 3, 1, 3);
+    entry(278, 4, 1, h);
+    entry(279, 4, 1, rgb.len() as u32);
+    entry(34675, 7, icc.len() as u32, icc_at as u32);
+    out.extend(0u32.to_le_bytes());
+    for _ in 0..3 {
+        out.extend(8u16.to_le_bytes());
+    }
+    out.extend(icc);
+    out.resize(pixels_at, 0);
+    out.extend(rgb);
+    out
+}
+
 /// `rgba` (`w × h`) as a JPEG (a photo-like picture makes a realistic decode, unlike a flat one).
 pub fn jpeg_of(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
     encode(rgba, w, h, image::ImageFormat::Jpeg)

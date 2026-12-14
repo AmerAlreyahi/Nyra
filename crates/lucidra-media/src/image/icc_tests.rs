@@ -126,3 +126,12 @@ fn ac_cm_1_the_embedded_exif_preview_follows_the_photos_profile() {
         mean(&plain.pixels, 16, (1, 1, 5, 5))
     );
 }
+
+#[test]
+fn ac_cm_1_a_small_tiff_with_a_profile_is_converted() {
+    let tagged = testing::tiff_with_icc(&px(), W, H, &p3());
+    let plain = testing::tiff_with_icc(&px(), W, H, &srgb());
+    let (a, b) = (left(&opened(tagged)), left(&opened(plain)));
+    assert_ne!(a, b);
+    assert!(a[0] >= b[0] && a[2] < b[2], "{a:?} vs {b:?}");
+}
