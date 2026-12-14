@@ -506,3 +506,42 @@ mod linux_limits {
         assert_eq!(agree((64, 48), (30_000, 30_000)), Err(Failure::TooLarge));
     }
 }
+
+/// ADR 0021 §5 (AC-CM-1 for HEIC): a Display P3 HEIC is shown as sRGB. The fixture is two flat P3
+/// colours with the profile embedded; the expected pixels are the same two colours put through
+/// `colour::to_srgb` with that profile. Where the OS decoder converts itself (macOS) the same
+/// numbers come out; without the conversion on Linux/Windows the pixels stay P3 and this fails.
+#[test]
+fn ac_cm_5_a_display_p3_heic_is_converted_to_srgb() {
+    let _t = turn();
+    if decoded().is_none() {
+        return;
+    }
+    let path = fixture_path().with_file_name("quadrants-p3.heic");
+    let src = decode::read(&path).unwrap();
+    let header = decode::header(&src).unwrap();
+    let shown = decode::full(&src, &header).unwrap();
+    let profile = std::fs::read(fixture_path().with_file_name("display-p3.icc")).unwrap();
+    let want = |rgb: [u8; 3]| {
+        let mut px = crate::cover::Rgba {
+            width: 1,
+            height: 1,
+            pixels: vec![rgb[0], rgb[1], rgb[2], 255],
+        };
+        assert!(crate::colour::to_srgb(&mut px, &profile));
+        [px.pixels[0], px.pixels[1], px.pixels[2]]
+    };
+    let (left, right) = (at(&shown, 8, 24), at(&shown, 56, 24));
+    for (got, p3) in [(left, [200, 60, 60]), (right, [60, 160, 90])] {
+        let srgb = want(p3);
+        assert!(
+            got.iter().zip(srgb).all(|(a, b)| a.abs_diff(b) <= 8),
+            "got {got:?}, sRGB of the P3 colour {p3:?} is {srgb:?}"
+        );
+        // the conversion moves these colours past the codec's own noise
+        assert!(
+            p3.iter().zip(srgb).any(|(a, b)| a.abs_diff(b) > 15),
+            "{p3:?} vs {srgb:?}"
+        );
+    }
+}

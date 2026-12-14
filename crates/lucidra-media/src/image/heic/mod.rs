@@ -63,7 +63,11 @@ pub fn thumbnail(bytes: &[u8], info: Option<Info>) -> Option<Rgba> {
     if forced().is_some() {
         return None;
     }
-    let rgba = os::thumbnail(bytes, i).ok().flatten()?;
+    let (mut rgba, icc) = os::thumbnail(bytes, i).ok().flatten()?;
+    // (a 320 px thumbnail is converted here: it is the first frame as the image is)
+    if let Some(icc) = icc {
+        crate::colour::to_srgb(&mut rgba, &icc);
+    }
     // a thumbnail of another aspect than the image would jump when the image replaces it
     let (a, b) = (
         f64::from(rgba.width) / f64::from(rgba.height),
@@ -93,10 +97,20 @@ pub(super) fn check_size(w: u32, h: u32, info: Option<Info>) -> Result<(), Failu
     }
 }
 
+/// Pixels and the ICC profile they still need (`None`: they are display-ready or have none).
+pub type WithProfile = (Rgba, Option<Vec<u8>>);
+
 /// Decodes the primary image of `bytes`, upright, at most about `max_side` px on its long side
 /// where the OS can scale while decoding (macOS); other platforms decode whole and the caller
 /// halves. `info` is the container's own view of the size (checked against the decoder's).
 pub fn decode(bytes: &[u8], info: Option<Info>, max_side: u32) -> Result<Rgba, Failure> {
+    decode_icc(bytes, info, max_side).map(|(rgba, _)| rgba)
+}
+
+/// [`decode`] and the ICC profile the pixels still need (ADR 0021 §5): libheif and WIC return the
+/// pixels as stored (an iPhone's are Display P3), so the caller converts them to sRGB with it;
+/// ImageIO returns display-ready pixels and no profile.
+pub fn decode_icc(bytes: &[u8], info: Option<Info>, max_side: u32) -> Result<WithProfile, Failure> {
     if let Some(m) = forced() {
         return Err(Failure::Missing(m));
     }

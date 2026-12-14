@@ -5,16 +5,12 @@ use super::decode::{Rgba, Source};
 use super::format::Format;
 use crate::colour;
 
-// ponytail: HEIC is not converted yet. claude/heic (OS decoders) is not merged here; once it is, call
-// `colour::to_srgb` in its `heic_rgba` with libheif's raw colour profile (Linux) or WIC's
-// IWICColorContext (Windows). macOS's decoder is display-ready. See ADR 0021 §5.
-
 /// The profile of `src` that can be read without decoding it: JPEG (APP2) and TIFF (tag 34675,
 /// through the EXIF reader `Source` already ran, so the TIFF decoder's buffer limits do not apply).
 /// PNG (iCCP) and WebP (ICCP) come from the decoder that decodes them (`decode_image_icc`'s
 /// second result). JXL is rendered to sRGB by its decoder; GIF/BMP/ICO/TGA/QOI and SVG have no
-/// profile; RAW previews come back from `rawler` already decoded (ponytail in `raw.rs`); HEIC is
-/// the OS decoder's (ADR 0021 §5).
+/// profile; RAW previews come back from `rawler` already decoded (ponytail in `raw.rs`); HEIC comes
+/// back from the OS decoder with its profile (`heic::decode_icc`, ADR 0021 §5) and, on macOS, already converted.
 pub(super) fn of(src: &Source) -> Option<Vec<u8>> {
     match src.format {
         Format::Jpeg => colour::profile::from_jpeg(&src.bytes),

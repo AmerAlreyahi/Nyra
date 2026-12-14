@@ -4,9 +4,9 @@
 //! thread only. Without the codec the card says which extension to get.
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_MetadataFormatHeif, GUID_WICPixelFormat32bppRGBA,
-    IWICBitmapDecoder, IWICBitmapFrameDecode, IWICBitmapSource, IWICImagingFactory,
-    IWICMetadataBlockReader, WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom,
-    WICDecodeMetadataCacheOnDemand,
+    IWICBitmapDecoder, IWICBitmapFrameDecode, IWICBitmapSource, IWICColorContext,
+    IWICImagingFactory, IWICMetadataBlockReader, WICBitmapDitherTypeNone,
+    WICBitmapPaletteTypeCustom, WICColorContextProfile, WICDecodeMetadataCacheOnDemand,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{
@@ -14,7 +14,7 @@ use windows::Win32::System::Com::{
 };
 use windows::core::{Error, Interface};
 
-use super::{Failure, Info, Missing};
+use super::{Failure, Info, Missing, WithProfile};
 use crate::image::decode::Rgba;
 use crate::image::orient::Orientation;
 
@@ -55,19 +55,19 @@ fn code(e: &Error) -> i32 {
 
 // ponytail: WIC decodes the whole image and the caller halves it (`IWICBitmapSourceTransform`
 // with a scaled size would let the codec do it); the frame's own thumbnail is the first frame.
-pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, Failure> {
+pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<WithProfile, Failure> {
     make(bytes, info, false)
 }
 
 /// The frame's own thumbnail (`IWICBitmapFrameDecode::GetThumbnail`), when the codec has one.
-pub fn thumbnail(bytes: &[u8], info: Info) -> Result<Option<Rgba>, Failure> {
+pub fn thumbnail(bytes: &[u8], info: Info) -> Result<Option<WithProfile>, Failure> {
     if info.thumb.is_none() {
         return Ok(None);
     }
     make(bytes, Some(info), true).map(Some)
 }
 
-fn make(bytes: &[u8], info: Option<Info>, thumbnail: bool) -> Result<Rgba, Failure> {
+fn make(bytes: &[u8], info: Option<Info>, thumbnail: bool) -> Result<WithProfile, Failure> {
     let _com = Com::init();
     let words = |e: Error| Failure::Damaged(e.message());
     // SAFETY: COM calls on a live factory; `bytes` outlives the stream (it reads them in place)
@@ -133,7 +133,47 @@ fn make(bytes: &[u8], info: Option<Info>, thumbnail: bool) -> Result<Rgba, Failu
             height: h,
             pixels,
         };
-        Ok(turn(rgba, info, orientation, thumbnail))
+        // (the format converter does no colour management: the profile is the caller's to apply)
+        Ok((
+            turn(rgba, info, orientation, thumbnail),
+            icc_profile(&frame),
+        ))
+    }
+}
+
+/// The frame's embedded ICC profile (`IWICColorContext` of type profile), at most
+/// `colour::profile::MAX_BYTES`; EXIF colour-space contexts are ignored.
+// ponytail: unverified on a machine with the HEVC extension (the runner has none).
+fn icc_profile(frame: &IWICBitmapFrameDecode) -> Option<Vec<u8>> {
+    // SAFETY: COM calls on live interfaces; the buffer is as long as the context said.
+    unsafe {
+        let mut count = 0u32;
+        frame.GetColorContexts(&mut [], &mut count).ok()?;
+        if count == 0 || count > 8 {
+            return None;
+        }
+        let factory: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let contexts: Vec<IWICColorContext> = (0..count)
+            .map(|_| factory.CreateColorContext().ok())
+            .collect::<Option<_>>()?;
+        let mut slots: Vec<Option<IWICColorContext>> = contexts.into_iter().map(Some).collect();
+        let mut got = 0u32;
+        frame.GetColorContexts(&mut slots, &mut got).ok()?;
+        for context in slots.iter().flatten() {
+            if context.GetType().ok()? != WICColorContextProfile {
+                continue;
+            }
+            let mut n = 0u32;
+            context.GetProfileBytes(&mut [], &mut n).ok()?;
+            if n == 0 || n as usize > crate::colour::profile::MAX_BYTES {
+                continue;
+            }
+            let mut buf = vec![0u8; n as usize];
+            context.GetProfileBytes(&mut buf, &mut n).ok()?;
+            return Some(buf);
+        }
+        None
     }
 }
 

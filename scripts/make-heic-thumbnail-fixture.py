@@ -45,6 +45,10 @@ for fn in ("heif_context_get_encoder_for_format", "heif_context_encode_image",
 # `... out.heic [W H THUMB]`: the committed fixture is 128 x 96 with a 32 px thumbnail; a 4032 3024 320
 # makes an iPhone-sized file (noisy rows: the encoder's worst case) for the timings in docs/perf.md
 W, H, THUMB = (int(a) for a in sys.argv[2:5]) if len(sys.argv) > 4 else (128, 96, 32)
+# `... out.heic W H THUMB profile.icc`: the picture is two flat Display P3 colours with that ICC
+# profile embedded (quadrants-p3.heic: crates/lucidra-media/tests/fixtures/display-p3.icc, made by
+# moxcms, `write_display_p3_profile`); no thumbnail then
+ICC = sys.argv[5] if len(sys.argv) > 5 else None
 ctx = C.c_void_p(lib.heif_context_alloc())
 img = C.c_void_p()
 ok(lib.heif_image_create(W, H, 1, 10, C.byref(img)))  # RGB, interleaved
@@ -58,15 +62,20 @@ for y in range(H):
     if big:
         row = os.urandom(W * 3).translate(low6)
     else:
-        left, right = colours[y >= H // 2]
+        left, right = ((200, 60, 60), (60, 160, 90)) if ICC else colours[y >= H // 2]
         row = bytes(left) * (W // 2) + bytes(right) * (W // 2)
     C.memmove(C.addressof(plane.contents) + y * stride.value, row, W * 3)
+if ICC:
+    prof = open(ICC, "rb").read()
+    lib.heif_image_set_raw_color_profile.restype = Err
+    ok(lib.heif_image_set_raw_color_profile(img, b"prof", prof, C.c_size_t(len(prof))))
 enc = C.c_void_p()
 ok(lib.heif_context_get_encoder_for_format(ctx, 1, C.byref(enc)))  # HEVC
 ok(lib.heif_encoder_set_lossy_quality(enc, 60))
 handle = C.c_void_p()
 ok(lib.heif_context_encode_image(ctx, img, enc, None, C.byref(handle)))
-thumb = C.c_void_p()
-ok(lib.heif_context_encode_thumbnail(ctx, img, handle, enc, None, THUMB, C.byref(thumb)))
+if not ICC:
+    thumb = C.c_void_p()
+    ok(lib.heif_context_encode_thumbnail(ctx, img, handle, enc, None, THUMB, C.byref(thumb)))
 ok(lib.heif_context_set_primary_image(ctx, handle))
 ok(lib.heif_context_write_to_file(ctx, sys.argv[1].encode()))
