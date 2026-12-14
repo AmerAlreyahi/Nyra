@@ -184,3 +184,37 @@ fn review_an_3_byte_budget_holds_and_oversized_single_frame_stays_still() {
         "a single frame exceeding 64 MiB must not be allowed in the ring"
     );
 }
+
+#[test]
+fn review_an_4_late_ticks_preserve_cadence_without_drift_or_burst() {
+    let t0 = Instant::now();
+    let mut anim = AnimState::default();
+    anim.start(
+        PathBuf::from("cadence.gif"),
+        1,
+        info(8, 6, Some(4), LoopCount::Infinite),
+        t0,
+    );
+    for i in 0..4 {
+        anim.push_frame(frame(i, 8, 6, 50), t0);
+    }
+    assert_eq!(anim.next_due, Some(t0 + Duration::from_millis(50)));
+
+    // Tick 1 arrives 12 ms late (at t0 + 62 ms): next_due must be t0 + 100 ms (due + 50 ms),
+    // NOT t0 + 112 ms (now + 50 ms), so playback does not drift slow.
+    assert!(anim.tick(t0 + Duration::from_millis(62)));
+    assert_eq!(
+        anim.next_due,
+        Some(t0 + Duration::from_millis(100)),
+        "late tick must schedule from planned due + delay, not now + delay"
+    );
+
+    // Extreme stall (tick arrives 500 ms late at t0 + 600 ms): must not burst; next_due resets to
+    // now + delay (t0 + 650 ms).
+    assert!(anim.tick(t0 + Duration::from_millis(600)));
+    assert_eq!(
+        anim.next_due,
+        Some(t0 + Duration::from_millis(650)),
+        "long stall must catch up without bursting"
+    );
+}
