@@ -178,10 +178,22 @@ impl Controller {
         }
     }
 
-    /// Unregisters and prevents any further re-registration while the window is closing.
+    /// Unregisters and prevents any further re-registration while the window is closing, waiting
+    /// up to a short deadline for clean OS teardown at app exit (review2_mk_8).
     pub fn shutdown(&mut self) {
         self.closing = true;
-        self.unregister();
+        if let Some(b) = &mut self.backend {
+            b.shutdown_bounded(lucidra_platform::os_media::metadata::secs(0.25));
+        }
+        if !self.is_custom_backend() && self.backend.take().is_some() {
+            clear_receiver(self.generation);
+        }
+        self.registered = false;
+        self.restarted_for = None;
+        self.last_fast = None;
+        self.throttle.reset();
+        self.cover_asked = None;
+        self.cover_bytes = None;
     }
 
     /// Synchronizes the OS now-playing panel with the app's current media state.
