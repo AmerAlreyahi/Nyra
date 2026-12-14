@@ -127,10 +127,16 @@ pub(super) fn player<'a>(
     );
     vec![
         column![heading(s.sec_video), hwdec].spacing(4).into(),
-        column![heading(s.sec_audio), gapless, gain, volume, skip]
-            .spacing(4)
-            .into(),
-        column![heading(s.grp_system), media_keys].spacing(4).into(),
+        column![
+            heading(s.sec_audio),
+            gapless,
+            gain,
+            volume,
+            skip,
+            media_keys
+        ]
+        .spacing(4)
+        .into(),
     ]
 }
 
