@@ -14,13 +14,14 @@ PLAN.md Phase 2 video ("A-B loop, loop file/playlist"); video-player spec out of
   at A, the A-B span tinted (kit tokens only, no new colour), in every theme incl. OLED and RTL (the
   transport stays LTR as the video spec says). A small "A-B" chip in the controls shows the state and
   clears on click.
-- **AC-AB-3 Loop the file.** Key **L** toggles "Loop this video" (mpv `loop-file`), a toggle row in the
-  same menu and a chip; per session only. With loop on, the end card never shows.
+- **AC-AB-3 Loop the file.** Key **Shift+L** (`L` is Jump +10 s, AC-VIDEO-4; mpv uses `Shift+L` for
+  `loop-file` too; owner decision 2026-12-14) toggles "Loop this video" (mpv `loop-file`), a toggle
+  row in the same menu and a chip; per session only. With loop on, the end card never shows.
 - **AC-AB-4 Clean state.** Opening another file, closing the player, or an error clears A, B and loop.
   Resume is unaffected. The floating player / mini player show the same chip (one source of state).
 - **AC-AB-5 Proof.** Tests per AC (real mpv where CI has it, `LUCIDRA_REQUIRE_MPV=1`; pure state tests
   for the key cycle); goldens of the controls with A only, A-B, and loop on (Daylight + Sapphire + OLED,
-  LTR + RTL); EN + AR strings; the `?` sheet gets the B and L rows.
+  LTR + RTL); EN + AR strings; the `?` sheet gets the B and Shift+L rows.
 
 ## Out of scope
 
