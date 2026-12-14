@@ -2,8 +2,12 @@
 //! Integration tests, goldens and perf proof for animated GIF / WebP / APNG in the Viewer
 //! (`docs/specs/animated.md`, AC-AN-1..6).
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+
+/// Serialises the two 100-frame 1080p GIF perf tests in this binary so their process-wide
+/// `/proc/self/status` VmRSS / VmHWM measurements never overlap each other's 64 MiB rings.
+static PERF_LOCK: Mutex<()> = Mutex::new(());
 
 use iced::Size;
 use iced::widget::image::Handle;
@@ -295,6 +299,7 @@ fn ac_an_6_paused_frame_chip_goldens() {
 /// memory high-water, and verifies CPU at pause = 0 (`!state.animating()`).
 #[test]
 fn ac_an_6_perf_100_frame_1080p_gif() {
+    let _guard = PERF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let spec: Vec<([u8; 3], u32)> = (0..100)
         .map(|i| ([((i * 7) % 255) as u8, ((i * 13) % 255) as u8, 90], 40))
         .collect();
@@ -518,6 +523,7 @@ fn proc_mem_kib(key: &str) -> Option<u64> {
 /// on a 100-frame 1080p GIF and reports real process RSS / VmHWM (not ring bookkeeping).
 #[test]
 fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
+    let _guard = PERF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     use lucidra_app::viewer::Done;
     use lucidra_app::viewer::anim::{AnimDone, Msg as AnimMsg};
 
