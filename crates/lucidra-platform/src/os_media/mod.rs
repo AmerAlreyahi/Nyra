@@ -77,9 +77,7 @@ impl OsMedia {
         on_event: impl Fn(Event) + Send + Sync + 'static,
     ) -> Option<Self> {
         #[cfg(target_os = "windows")]
-        if hwnd.is_none() {
-            return None;
-        }
+        let _ = hwnd?;
         let (tx, rx) = mpsc::channel();
         let on_event: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(on_event);
         let alive = Arc::new(AtomicBool::new(true));
