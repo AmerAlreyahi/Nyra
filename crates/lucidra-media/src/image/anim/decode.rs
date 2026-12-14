@@ -13,7 +13,7 @@ use image::codecs::webp::WebPDecoder;
 use image::{AnimationDecoder, ImageDecoder, Limits};
 
 use super::timing::{LoopCount, from_image_delay};
-use crate::image::decode::{self, Error, MAX_ALLOC, Rgba, Source};
+use crate::image::decode::{self, Error, MAX_ALLOC, MAX_SIDE, Rgba, Source};
 use crate::image::format::Format;
 use crate::image::pool::Ticket;
 
@@ -92,10 +92,25 @@ fn check_canvas_budget(w: u32, h: u32) -> Result<(), Error> {
     if w == 0 || h == 0 {
         return Err(Error::Damaged("zero size".into()));
     }
-    if u64::from(w) * u64::from(h) * 4 > MAX_ALLOC {
+    if w > MAX_SIDE || h > MAX_SIDE || u64::from(w) * u64::from(h) * 4 > MAX_ALLOC {
         return Err(Error::TooLarge);
     }
     Ok(())
+}
+
+/// Dimensions a `w × h` animation frame will have after downscaling to `room` device pixels
+/// (matching `decode::halve_to` used by the still screen level, review item 3).
+pub fn screen_frame_size(w: u32, h: u32, room: (u32, u32)) -> (u32, u32) {
+    let (mw, mh) = decode::fit_size(w, h, room);
+    let (mut cw, mut ch) = (w.max(1), h.max(1));
+    while (cw / 2 >= mw.max(1) && ch / 2 >= mh.max(1)) || cw.max(ch) / 2 >= MAX_SIDE {
+        cw = (cw / 2).max(1);
+        ch = (ch / 2).max(1);
+    }
+    if cw.max(ch) > MAX_SIDE {
+        return decode::fit_size(cw, ch, (MAX_SIDE, MAX_SIDE));
+    }
+    (cw, ch)
 }
 
 fn image_limits() -> Limits {
@@ -402,8 +417,14 @@ impl AnimDecoder {
         Ok(())
     }
 
-    /// Decodes the next frame, stopping immediately if `ticket` is cancelled.
+    /// Decodes the next frame at full canvas resolution, stopping if `ticket` is cancelled.
     pub fn next_frame(&mut self, ticket: &Ticket) -> FrameStep {
+        self.next_frame_for(None, ticket)
+    }
+
+    /// Decodes the next frame, downscaling the composited frame to fit `room` device pixels when
+    /// `room` is `Some` (matching the still pipeline's screen level, review item 3).
+    pub fn next_frame_for(&mut self, room: Option<(u32, u32)>, ticket: &Ticket) -> FrameStep {
         if ticket.cancelled() {
             return FrameStep::Cancelled;
         }
@@ -416,18 +437,19 @@ impl AnimDecoder {
                 let delay = from_image_delay(frame.delay());
                 let buf = frame.into_buffer();
                 let (width, height) = (buf.width(), buf.height());
+                let mut rgba = Rgba {
+                    width,
+                    height,
+                    pixels: buf.into_raw(),
+                };
+                if let Some(room) = room {
+                    let fit = decode::fit_size(width, height, room);
+                    rgba = decode::halve_to(rgba, Some(fit), MAX_SIDE);
+                }
                 let index = self.next_index;
                 self.next_index += 1;
                 self.decoded_any = true;
-                FrameStep::Frame(AnimFrame {
-                    index,
-                    rgba: Rgba {
-                        width,
-                        height,
-                        pixels: buf.into_raw(),
-                    },
-                    delay,
-                })
+                FrameStep::Frame(AnimFrame { index, rgba, delay })
             }
             Some(Err(e)) => {
                 if self.decoded_any && is_truncation_error(&e) {
