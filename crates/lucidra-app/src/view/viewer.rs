@@ -24,6 +24,7 @@ use super::photo::Photo;
 use crate::app::{Message, State};
 use crate::fades::{Fades, chrome as ride, faded};
 use crate::i18n::{self, Strings};
+use crate::viewer::anim::AnimNote;
 use crate::viewer::files::{self, Act, Line};
 use crate::viewer::{Go, Msg, Stage as Level, Wrap, region, zoom};
 use lucidra_kit::anim::Edge;
@@ -232,6 +233,8 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     ));
     // "Moved to trash · Undo" (design `viewer/trash-undo`), or why a trash or an Undo failed
     layers.push(files_note(state, s));
+    // Paused animation frame chip ("12 / 48", AC-AN-2) and quiet mid-way error note (AC-AN-4).
+    layers.push(anim_overlay(state, s));
     if let Some(menu) = super::context::layer(state, lucidra_kit::context_menu::Face::Glass, s) {
         layers.push(menu);
     }
@@ -773,6 +776,35 @@ fn panel<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // (over the media only: its docked mode is gone, owner 2026-12-07)
     let close = Action::new(Icon::Close, s.close, "Esc", Some(vm(Msg::CloseInfo)));
     info::over_media(s.v_info, close, body)
+}
+
+/// Paused animation frame chip (`"12 / 48"`, AC-AN-2) and quiet mid-way error note (AC-AN-4),
+/// reusing the Viewer's existing `chrome::text_bar` pill widget.
+fn anim_overlay<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let vw = &state.viewer;
+    let chip = vw.anim.frame_chip_label();
+    let note = vw.anim.note;
+    if chip.is_none() && note.is_none() {
+        return Space::new().into();
+    }
+    let mut items: Vec<Element<'a, Message>> = Vec::new();
+    if let Some(AnimNote::FrameError) = note {
+        items.push(chrome::text_bar(
+            text::own(Role::ROW_TITLE, s.v_anim_error).color(c().text),
+        ));
+    }
+    if let Some(label) = chip {
+        items.push(chrome::text_bar(
+            text::own(Role::META_STRONG, label).color(c().text),
+        ));
+    }
+    container(column(items).spacing(8).align_x(iced::Center))
+        .width(Fill)
+        .height(Fill)
+        .center_x(Fill)
+        .align_bottom(Fill)
+        .padding(Padding::ZERO.bottom(NOTE_LIFT))
+        .into()
 }
 
 /// `3.1 MB` (decimal megabytes, one decimal; kilobytes below 1 MB).

@@ -90,7 +90,7 @@ fn row<'a>(label: &'static str, keys: &[&'static str]) -> Element<'a, Message> {
 }
 
 /// The Viewer's keys (the sheet shows them in the player's place while an image is open).
-type Rows = [(&'static str, &'static [&'static str]); 15];
+type Rows = [(&'static str, &'static [&'static str]); 17];
 
 fn viewer_rows(rtl: bool, s: &'static Strings) -> Rows {
     // (the arrows are statics per direction: the rows hold 'static slices)
@@ -110,6 +110,8 @@ fn viewer_rows(rtl: bool, s: &'static Strings) -> Rows {
         (s.k_v_zen, &["Z", "H"]),
         (s.k_v_fullscreen, &["F", "F11"]),
         (s.k_v_slideshow, &["F5", "Space", "Esc"]),
+        (s.k_v_anim_play, &["Space", "Shift Space"]),
+        (s.k_v_anim_step, &[",", "."]),
         (s.v_trash, &["Del"]),
         (s.v_rename, &["F2"]),
         (s.v_undo, &["Ctrl", "Z"]),
