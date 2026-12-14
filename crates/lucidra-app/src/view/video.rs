@@ -428,7 +428,11 @@ pub(super) fn loop_chips<'a>(v: &Video, s: &'static Strings) -> Vec<Element<'a, 
             true => "A–B",
             false => "A…",
         };
-        out.push(status_chip(label, s.p_ab_clear, Msg::AbLoop(AbAction::ClearAb)));
+        out.push(status_chip(
+            label,
+            s.p_ab_clear,
+            Msg::AbLoop(AbAction::ClearAb),
+        ));
     }
     if v.abloop.loop_file {
         out.push(status_chip(

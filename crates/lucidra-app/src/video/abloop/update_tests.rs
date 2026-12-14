@@ -25,7 +25,9 @@ fn press(ch: &str, mods: Modifiers) -> Option<Msg> {
     let ev = iced::Event::Keyboard(keyboard::Event::KeyPressed {
         key: IKey::Character(ch.into()),
         modified_key: IKey::Character(ch.into()),
-        physical_key: keyboard::key::Physical::Unidentified(keyboard::key::NativeCode::Unidentified),
+        physical_key: keyboard::key::Physical::Unidentified(
+            keyboard::key::NativeCode::Unidentified,
+        ),
         location: keyboard::Location::Standard,
         modifiers: mods,
         text: None,
