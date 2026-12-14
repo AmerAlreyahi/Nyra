@@ -17,8 +17,14 @@ use crate::image::orient::Orientation;
 
 /// WINCODEC_ERR_COMPONENTNOTFOUND and WINCODEC_ERR_UNKNOWNIMAGEFORMAT: no codec for the file.
 const NO_CODEC: [i32; 2] = [0x8898_2F50_u32 as i32, 0x8898_2F07_u32 as i32];
-/// MF_E_TOPO_CODEC_NOT_FOUND and the component-not-found of the frame: the HEVC part is missing.
-const NO_HEVC: [i32; 2] = [0xC00D_5212_u32 as i32, 0x8898_2F50_u32 as i32];
+/// WINCODEC_ERR_COMPONENTINITIALIZEFAILURE (the HEIF codec is registered but its HEVC part
+/// cannot start: seen on the GitHub Windows runner, run 49219281753), MF_E_TOPO_CODEC_NOT_FOUND
+/// and the component-not-found of the frame: the HEVC part is missing.
+const NO_HEVC: [i32; 3] = [
+    0x8898_2F8B_u32 as i32,
+    0xC00D_5212_u32 as i32,
+    0x8898_2F50_u32 as i32,
+];
 
 /// COM on this thread for as long as it lives.
 struct Com(bool);
@@ -57,9 +63,10 @@ pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, 
         stream.InitializeFromMemory(bytes).map_err(words)?;
         let decoder: IWICBitmapDecoder = factory
             .CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)
-            .map_err(|e| match NO_CODEC.contains(&code(&e)) {
-                true => Failure::Missing(Missing::Codec),
-                false => words(e),
+            .map_err(|e| match code(&e) {
+                c if c == NO_HEVC[0] => Failure::Missing(Missing::Hevc),
+                c if NO_CODEC.contains(&c) => Failure::Missing(Missing::Codec),
+                _ => words(e),
             })?;
         let after_open = |e: Error| match NO_HEVC.contains(&code(&e)) {
             true => Failure::Missing(Missing::Hevc),
