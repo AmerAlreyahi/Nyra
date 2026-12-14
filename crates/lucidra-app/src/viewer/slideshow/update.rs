@@ -191,6 +191,7 @@ impl Viewer {
             return Task::none();
         }
         let now = self.now();
+        self.anim.stop();
         let seed = self.slideshow.next_seed();
         self.slideshow.was_fullscreen = self.fullscreen;
         self.slideshow.was_zen = self.zen;
@@ -252,6 +253,7 @@ impl Viewer {
         self.chrome = !was_zen;
         self.last_move = now;
         self.over.clear();
+        self.anim_sync_current();
 
         let fs = match self.fullscreen != was_fullscreen {
             true => self.set_fullscreen(was_fullscreen),
@@ -375,6 +377,7 @@ impl Viewer {
             return;
         }
         let now = self.now();
+        self.anim.stop();
         let seed = self.slideshow.next_seed();
         let anchor = self.slideshow_anchor();
         self.slideshow.order =

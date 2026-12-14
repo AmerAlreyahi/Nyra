@@ -41,6 +41,8 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                     ("i", false) => Key::Info,
                     ("z" | "h", false) => Key::Zen,
                     ("f", false) => Key::Fullscreen,
+                    (",", false) => Key::PrevFrame,
+                    (".", false) => Key::NextFrame,
                     _ => return None,
                 },
                 _ => return None,

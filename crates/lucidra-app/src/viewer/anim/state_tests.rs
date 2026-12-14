@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use iced::widget::image::Handle;
+use lucidra_media::image::Format;
+use lucidra_media::image::anim::{AnimInfo, LoopCount};
+
+use super::*;
+
+fn frame(index: usize, w: u32, h: u32, delay_ms: u64) -> FrameEntry {
+    FrameEntry {
+        index,
+        handle: Handle::from_rgba(w, h, vec![index as u8; (w * h * 4) as usize]),
+        width: w,
+        height: h,
+        delay: Duration::from_millis(delay_ms),
+        flipped: false,
+        alloc: None,
+    }
+}
+
+fn info(w: u32, h: u32, frame_count: Option<usize>, loop_count: LoopCount) -> AnimInfo {
+    AnimInfo {
+        width: w,
+        height: h,
+        frame_count,
+        loop_count,
+        format: Format::Gif,
+    }
+}
+
+#[test]
+fn ac_an_1_plays_at_frame_timing_and_respects_finite_loop_count() {
+    let t0 = Instant::now();
+    let mut anim = AnimState::default();
+    anim.start(
+        PathBuf::from("a.gif"),
+        1,
+        info(8, 6, Some(2), LoopCount::Finite(2)),
+        t0,
+    );
+    assert!(anim.is_playing());
+    anim.push_frame(frame(0, 8, 6, 50), t0);
+    anim.push_frame(frame(1, 8, 6, 80), t0);
+    // Second pass frames
+    anim.push_frame(frame(0, 8, 6, 50), t0);
+    anim.push_frame(frame(1, 8, 6, 80), t0);
+    // Third pass frame (should trigger finite loop completion)
+    anim.push_frame(frame(0, 8, 6, 50), t0);
+
+    assert_eq!(anim.current.as_ref().unwrap().index, 0);
+    assert!(!anim.tick(t0 + Duration::from_millis(49)));
+    assert_eq!(anim.current.as_ref().unwrap().index, 0);
+
+    // Advance to frame 1 (pass 1)
+    assert!(anim.tick(t0 + Duration::from_millis(50)));
+    assert_eq!(anim.current.as_ref().unwrap().index, 1);
+
+    // Advance to frame 0 (pass 2)
+    assert!(anim.tick(t0 + Duration::from_millis(130)));
+    assert_eq!(anim.current.as_ref().unwrap().index, 0);
+    assert_eq!(anim.loops_done, 1);
+
+    // Advance to frame 1 (pass 2)
+    assert!(anim.tick(t0 + Duration::from_millis(180)));
+    assert_eq!(anim.current.as_ref().unwrap().index, 1);
+
+    // Pass 3 wrap hits LoopCount::Finite(2) -> stops and holds last frame
+    assert!(!anim.tick(t0 + Duration::from_millis(260)));
+    assert!(anim.finished);
+    assert!(!anim.is_playing());
+    assert_eq!(anim.current.as_ref().unwrap().index, 1);
+}
+
+#[test]
+fn ac_an_2_pause_resume_frame_chip_and_step_forward() {
+    let t0 = Instant::now();
+    let mut anim = AnimState::default();
+    anim.start(
+        PathBuf::from("b.gif"),
+        1,
+        info(8, 6, Some(48), LoopCount::Infinite),
+        t0,
+    );
+    anim.push_frame(frame(11, 8, 6, 100), t0);
+    anim.push_frame(frame(12, 8, 6, 100), t0);
+
+    // While playing: no frame chip
+    assert_eq!(anim.frame_chip_label(), None);
+
+    // Pause: clock stops, chip shows "12 / 48"
+    anim.toggle_pause(t0 + Duration::from_millis(20));
+    assert!(!anim.is_playing());
+    assert_eq!(anim.frame_chip_label().as_deref(), Some("12 / 48"));
+
+    // Stepping forward while paused advances to frame 13 ("13 / 48")
+    assert!(anim.step_forward_cached());
+    assert_eq!(anim.frame_chip_label().as_deref(), Some("13 / 48"));
+
+    // Resume: chip hides, clock restarts
+    anim.toggle_pause(t0 + Duration::from_millis(500));
+    assert!(anim.is_playing());
+    assert_eq!(anim.frame_chip_label(), None);
+}
+
+#[test]
+fn ac_an_3_bounded_ring_respects_frame_count_and_64mb_budget() {
+    let t0 = Instant::now();
+    // 1080p: 1920 * 1080 * 4 = 8,294,400 B -> 8 frames fits in 64 MiB
+    let mut hd = AnimState::default();
+    hd.start(
+        PathBuf::from("hd.gif"),
+        1,
+        info(1920, 1080, Some(100), LoopCount::Infinite),
+        t0,
+    );
+    assert_eq!(hd.max_frames(), 8);
+
+    // 4K: 3840 * 2160 * 4 = 33,177,600 B -> at most 2 frames in 64 MiB
+    let mut uhd = AnimState::default();
+    uhd.start(
+        PathBuf::from("4k.gif"),
+        2,
+        info(3840, 2160, Some(100), LoopCount::Infinite),
+        t0,
+    );
+    assert_eq!(uhd.max_frames(), 2);
+
+    // Pushing more frames than max_frames never exceeds the cap
+    let mut small = AnimState::default();
+    small.start(
+        PathBuf::from("small.gif"),
+        3,
+        info(8, 6, Some(100), LoopCount::Infinite),
+        t0,
+    );
+    for i in 0..20 {
+        small.push_frame(frame(i, 8, 6, 40), t0);
+    }
+    assert_eq!(small.in_memory_frames(), MAX_RING_FRAMES);
+    assert!(small.peak_bytes <= MAX_RING_BYTES);
+}
+
+#[test]
+fn ac_an_4_truncated_and_midway_error_hold_last_good_frame() {
+    let t0 = Instant::now();
+    let mut anim = AnimState::default();
+    anim.start(
+        PathBuf::from("bad.gif"),
+        1,
+        info(8, 6, None, LoopCount::Infinite),
+        t0,
+    );
+    anim.push_frame(frame(0, 8, 6, 50), t0);
+    anim.push_frame(frame(1, 8, 6, 50), t0);
+    anim.mark_frame_error();
+    assert_eq!(anim.note, Some(AnimNote::FrameError));
+    // Still plays frame 1 from ring, then finishes and holds frame 1
+    assert!(anim.tick(t0 + Duration::from_millis(50)));
+    assert_eq!(anim.current.as_ref().unwrap().index, 1);
+    assert!(!anim.tick(t0 + Duration::from_millis(100)));
+    assert!(anim.finished);
+    assert!(!anim.is_playing());
+    assert_eq!(anim.current.as_ref().unwrap().index, 1);
+}

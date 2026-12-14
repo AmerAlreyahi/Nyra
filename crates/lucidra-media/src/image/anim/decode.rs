@@ -350,6 +350,12 @@ pub struct AnimDecoder {
     decoded_any: bool,
 }
 
+// SAFETY: `frames` is only constructed in `make_frames` from `GifDecoder`, `WebPDecoder`, or
+// `ApngDecoder` over `Cursor<SharedBytes>` — all three are statically asserted `Send` in
+// `make_frames`. `image::Frames<'static>` is only `!Send` because `image` 0.25 erases its
+// iterator into `Box<dyn Iterator>` without `+ Send`.
+unsafe impl Send for AnimDecoder {}
+
 impl AnimDecoder {
     /// Opens an animated image from disk using the existing size-budgeted reader.
     pub fn open(path: &Path) -> Result<Option<AnimDecoder>, Error> {
@@ -435,22 +441,25 @@ impl AnimDecoder {
 }
 
 fn make_frames(bytes: Arc<Vec<u8>>, format: Format) -> Result<image::Frames<'static>, Error> {
+    fn assert_send<T: Send>(v: T) -> T {
+        v
+    }
     let cursor = Cursor::new(SharedBytes(bytes));
     let limits = image_limits();
     match format {
         Format::Gif => {
-            let mut dec = GifDecoder::new(cursor).map_err(decode::image_error)?;
+            let mut dec = assert_send(GifDecoder::new(cursor).map_err(decode::image_error)?);
             dec.set_limits(limits).map_err(decode::image_error)?;
             Ok(dec.into_frames())
         }
         Format::WebP => {
-            let mut dec = WebPDecoder::new(cursor).map_err(decode::image_error)?;
+            let mut dec = assert_send(WebPDecoder::new(cursor).map_err(decode::image_error)?);
             dec.set_limits(limits).map_err(decode::image_error)?;
             Ok(dec.into_frames())
         }
         Format::Png => {
             let dec = PngDecoder::with_limits(cursor, limits).map_err(decode::image_error)?;
-            let apng = dec.apng().map_err(decode::image_error)?;
+            let apng = assert_send(dec.apng().map_err(decode::image_error)?);
             Ok(apng.into_frames())
         }
         other => Err(Error::Unsupported(other.extensions()[0].into())),

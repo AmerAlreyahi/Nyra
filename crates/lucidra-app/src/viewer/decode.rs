@@ -205,6 +205,7 @@ impl Viewer {
                             Ok(Step::Preview(_)) => "preview decoded",
                             Ok(Step::Screen(_)) => "screen level decoded",
                             Ok(Step::Full(_)) => "full level decoded",
+                            Ok(Step::Animated(_)) => "animated probed",
                             Err(_) => "decode failed",
                         };
                         crate::trace::mark(format_args!("{n} ({})", path.display()));
@@ -223,6 +224,7 @@ impl Viewer {
                             sent_level = true;
                             level(&path, generation, Stage::Full, px, flip, true)
                         }
+                        Ok(Step::Animated(info)) => Done::Animated(path.clone(), generation, info),
                         Err(e) => {
                             failed = true;
                             Done::Failed(path.clone(), generation, e, Stage::Screen)
@@ -328,6 +330,15 @@ impl Viewer {
                     slot.meta = Some(meta);
                 }
             }
+            Done::Animated(path, generation, info) => {
+                if let Some(slot) = self.live_slot(&path, generation) {
+                    slot.anim_info = Some(info);
+                }
+                if self.current() == Some(&path) && !self.slideshow.active && !self.anim.active {
+                    self.anim_start(path, info);
+                }
+            }
+            Done::Anim(anim_done) => return self.anim_done(anim_done),
             Done::Deferred(path, generation) => {
                 if let Some(slot) = self.live_slot(&path, generation) {
                     slot.ticket = None;

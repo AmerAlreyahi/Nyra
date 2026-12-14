@@ -22,7 +22,8 @@ impl Viewer {
             self.viewport = window;
         }
         self.shown = true;
-        // (the last photo's Undo, name field and job are not this one's)
+        // (the last photo's Undo, name field, animation and job are not this one's)
+        self.anim.stop();
         self.edits.close();
         self.zen = false;
         self.menu = false;
@@ -137,6 +138,7 @@ impl Viewer {
         self.over.clear();
         self.panning = false;
         self.note = None;
+        self.anim.stop();
         self.edits.close();
         self.ghost = None;
         self.zen = false;
