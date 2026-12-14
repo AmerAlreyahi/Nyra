@@ -945,6 +945,15 @@ fn review3_an_1_real_pool_flip_resize_and_rename_never_jump_or_repeat() {
                 ))));
                 if let Some(cur) = &s.viewer.anim.current {
                     shown.push(cur.index);
+                    if acted && matches!(scenario, "resize" | "flip_then_resize") {
+                        assert!(
+                            cur.width <= 128 && cur.height <= 96,
+                            "{scenario}: frame {} after resize must be decoded at room size (<= 128x96), got {}x{}",
+                            cur.index,
+                            cur.width,
+                            cur.height
+                        );
+                    }
                 }
                 if shown.len() == 10 && !acted {
                     acted = true;
