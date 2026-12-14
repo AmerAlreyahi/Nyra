@@ -411,50 +411,57 @@ fn scrubber<'a>(v: &Video) -> Scrubber<'a, Message> {
     sc
 }
 
-/// One clickable status chip (`A–B`, `A…`, `Loop`) built on the kit's `chip::chip`.
+/// One clickable status chip (`A–B`, `A…`, `Loop`) built on the kit's `chip::ab_chip`.
 fn status_chip<'a>(label: &'a str, tip: &'a str, msg: Msg) -> Element<'a, Message> {
-    let face = mouse_area(chip::chip(label.to_string()))
+    let face = mouse_area(chip::ab_chip(label))
         .on_press(vm(msg))
         .interaction(mouse::Interaction::Pointer);
     tooltip::tip(face, tip, iced::widget::tooltip::Position::Top)
 }
 
-/// The active A-B and file-loop chips for `v` (shared by the controls card and the floating
-/// player so both read the one `Video::abloop` state, AC-AB-2..4).
-pub(super) fn loop_chips<'a>(v: &Video, s: &'static Strings) -> Vec<Element<'a, Message>> {
+/// The active A-B and file-loop chip labels, tooltips, and click actions.
+fn loop_chip_specs(v: &Video, s: &'static Strings) -> Vec<(&'static str, &'static str, Msg)> {
     let mut out = Vec::new();
     if v.abloop.has_ab() {
         let label = match v.abloop.active() {
             true => "A–B",
             false => "A…",
         };
-        out.push(status_chip(
-            label,
-            s.p_ab_clear,
-            Msg::AbLoop(AbAction::ClearAb),
-        ));
+        out.push((label, s.p_ab_clear, Msg::AbLoop(AbAction::ClearAb)));
     }
     if v.abloop.loop_file {
-        out.push(status_chip(
-            s.p_loop_chip,
-            s.p_loop_video,
-            Msg::AbLoop(AbAction::ToggleLoop),
-        ));
+        out.push((s.p_loop_chip, s.p_loop_video, Msg::AbLoop(AbAction::ToggleLoop)));
     }
     out
+}
+
+/// The active A-B and file-loop chips for `v` (shared by the controls card and the floating
+/// player so both read the one `Video::abloop` state, AC-AB-2..4).
+pub(super) fn loop_chips<'a>(v: &Video, s: &'static Strings) -> Vec<Element<'a, Message>> {
+    loop_chip_specs(v, s)
+        .into_iter()
+        .map(|(label, tip, msg)| status_chip(label, tip, msg))
+        .collect()
 }
 
 /// The controls card (a floating card over media, `card_edge`, radius 18), dark in both themes.
 fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let card_w = geometry(state).0;
     let card = media::chrome_dark(move || {
-        let chips = loop_chips(v, s);
+        let specs = loop_chip_specs(v, s);
+        let chips_w: f32 = specs
+            .iter()
+            .map(|(label, _, _)| chip::ab_chip_width(label) + 4.0)
+            .sum();
+        let chips = specs
+            .into_iter()
+            .map(|(label, tip, msg)| status_chip(label, tip, msg));
         let role = Role::ROW_TITLE;
         let line = text::cut(
             &v.title(),
             text::size(role),
             text::font(role),
-            title_room(card_w, v.narrow(), chips.len()),
+            title_room(card_w, v.narrow(), chips_w),
         );
         let title = text::text(role, line).color(c().text);
         let mut items: Vec<Element<'a, Message>> = vec![transport(v, s)];
@@ -492,8 +499,8 @@ fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, 
 }
 
 /// The title's room in the transport row: the card's inside less both clusters (and any active
-/// loop chips) and their gaps.
-fn title_room(card_w: f32, narrow: bool, chips: usize) -> f32 {
+/// loop chips, measured via `chip::ab_chip_width`) and their gaps.
+fn title_room(card_w: f32, narrow: bool, chips_w: f32) -> f32 {
     let inner = card_w - 2.0 * PAD[1];
     let transport = 4.0 * size::ICON_BUTTON + m::CONTROL_PRIMARY + 8.0 + 4.0 * GAP;
     let volume = size::ICON_BUTTON + GAP + VOLUME_W + 6.0;
@@ -501,8 +508,7 @@ fn title_room(card_w: f32, narrow: bool, chips: usize) -> f32 {
         true => volume + 2.0 * (GAP + size::ICON_BUTTON),
         false => volume + 7.0 * size::ICON_BUTTON + 44.0 + 8.0 * GAP,
     };
-    let chip_w = chips as f32 * 56.0;
-    (inner - transport - end - chip_w - 3.0 * 4.0 - 24.0).max(40.0)
+    (inner - transport - end - chips_w - 3.0 * 4.0 - 24.0).max(40.0)
 }
 
 /// The controls card's width and its distance from the window's end edge: centred, at most
