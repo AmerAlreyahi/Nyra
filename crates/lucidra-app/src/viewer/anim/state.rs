@@ -256,7 +256,10 @@ impl AnimState {
         }
         let delay = next.delay;
         self.current = Some(next);
-        self.next_due = Some(now + delay);
+        // Review item 4: schedule from planned `due + delay` to avoid cumulative drift on late
+        // ticks; if a long stall pushed `due + delay` into the past, catch up without bursting.
+        let planned = due + delay;
+        self.next_due = Some(if planned > now { planned } else { now + delay });
         self.peak_bytes = self.peak_bytes.max(self.in_memory_bytes());
         true
     }
