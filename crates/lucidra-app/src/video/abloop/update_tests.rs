@@ -203,3 +203,21 @@ fn review_ab_3_a_only_does_not_arm_mpv_and_refuses_a_near_eof() {
     send(&mut v, Msg::Key(Key::AbLoop), &mut s);
     assert_eq!(calls(&fake), ["ab Some(10.0) Some(20.0)"]);
 }
+
+#[test]
+fn review_ab2_1_toggle_loop_while_ended_clears_ended_and_replays_from_zero() {
+    let mut s = Settings::default();
+    let (mut v, fake) = playing("clip.mkv", 100.0, &mut s);
+    send(&mut v, Msg::Engine(VideoEvent::Ended), &mut s);
+    assert!(v.ended);
+    fake.take();
+
+    send(&mut v, Msg::Key(Key::LoopFile), &mut s);
+    assert!(v.abloop.loop_file);
+    assert!(!v.ended, "turning loop on while ended must clear ended");
+    assert_eq!(v.position, 0.0);
+    assert_eq!(
+        calls(&fake),
+        ["loop-file true", "seek 0 true", "pause false"]
+    );
+}
