@@ -41,6 +41,12 @@ trash = { version = "5.4", default-features = false, features = ["freedesktop", 
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 souvlaki = { version = "0.9", default-features = false }
 
+# Clear MPNowPlayingInfoCenter.nowPlayingInfo on unregister (`os_media/mod.rs`; souvlaki detaches
+# remote commands but leaves stale track metadata in Control Center). Already in Cargo.lock via
+# iced/winit/arboard; zero new crates.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 

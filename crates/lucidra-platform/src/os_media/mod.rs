@@ -209,6 +209,8 @@ pub fn probe_registration(hwnd: Option<isize>) -> Result<(), String> {
             .map_err(|e| format!("set_playback failed: {e:?}"))?;
         let _ = controls.set_playback(souvlaki::MediaPlayback::Stopped);
         let _ = controls.detach();
+        #[cfg(target_os = "macos")]
+        clear_macos_now_playing();
         Ok(())
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
@@ -394,6 +396,8 @@ fn souvlaki_worker(
                         let _ = c.set_playback(souvlaki::MediaPlayback::Stopped);
                         let _ = c.detach();
                     }));
+                    #[cfg(target_os = "macos")]
+                    clear_macos_now_playing();
                 }
                 cover_file.clear();
             }
@@ -403,10 +407,34 @@ fn souvlaki_worker(
                         let _ = c.set_playback(souvlaki::MediaPlayback::Stopped);
                         let _ = c.detach();
                     }));
+                    #[cfg(target_os = "macos")]
+                    clear_macos_now_playing();
                 }
                 cover_file.clear();
                 break;
             }
         }
     }
+}
+
+/// Clears `MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo = nil` on macOS so no stale track
+/// metadata remains in Control Center after unregistering (`souvlaki::detach` only removes command
+/// handlers). Unverified at runtime here (cross-compiled only; verify on macOS).
+#[cfg(target_os = "macos")]
+fn clear_macos_now_playing() {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if let Some(cls) = AnyClass::get(c"MPNowPlayingInfoCenter") {
+            // SAFETY: `defaultCenter` returns the singleton `MPNowPlayingInfoCenter` (or nil),
+            // and `setNowPlayingInfo:` accepts a nullable `NSDictionary *`.
+            unsafe {
+                let center: *mut AnyObject = msg_send![cls, defaultCenter];
+                if !center.is_null() {
+                    let nil: *mut AnyObject = std::ptr::null_mut();
+                    let _: () = msg_send![center, setNowPlayingInfo: nil];
+                }
+            }
+        }
+    }));
 }
