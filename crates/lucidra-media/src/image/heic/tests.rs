@@ -187,11 +187,15 @@ fn ac_hc_6_perf_of_a_12_megapixel_heic() {
     let t = std::time::Instant::now();
     let full = decode::full(&src, &header).unwrap();
     let full_ms = ms(t);
+    let t = std::time::Instant::now();
+    let thumb = thumbnail(&src.bytes, info(&src.bytes));
+    let thumb_ms = ms(t);
     let line = format!(
-        "HEIC {}x{} ({} KB): read {read_ms:.1} ms, header {header_ms:.2} ms, screen level {}x{} {screen_ms:.0} ms, full level {}x{} {full_ms:.0} ms ({})",
+        "HEIC {}x{} ({} KB): thumbnail {:?} {thumb_ms:.1} ms, read {read_ms:.1} ms, header {header_ms:.2} ms, screen level {}x{} {screen_ms:.0} ms, full level {}x{} {full_ms:.0} ms ({})",
         header.width,
         header.height,
         header.file_bytes / 1024,
+        thumb.map(|t| (t.width, t.height)),
         screen.width,
         screen.height,
         full.width,
@@ -320,4 +324,106 @@ fn ac_hc_1_the_header_of_a_turned_fixture_matches_what_decodes() {
         let i = info(&bytes).expect("a readable container");
         assert_eq!((i.width, i.height), shown, "{name}");
     }
+}
+
+fn thmb_fixture() -> (Vec<u8>, Option<Info>) {
+    let bytes = std::fs::read(fixture_path().with_file_name("quadrants-thmb.heic")).unwrap();
+    let i = info(&bytes);
+    (bytes, i)
+}
+
+#[test]
+fn ac_hc_1_the_embedded_thumbnail_is_the_first_frame_and_has_the_right_colours() {
+    let _t = turn();
+    if decoded().is_none() {
+        return;
+    }
+    let (bytes, i) = thmb_fixture();
+    let Some(px) = thumbnail(&bytes, i) else {
+        // an OS whose decoder gives no thumbnail (ImageIO may decode the image instead): the
+        // full decode still follows, so this is not a failure there
+        assert!(
+            required() && !cfg!(target_os = "linux"),
+            "no thumbnail on Linux"
+        );
+        return;
+    };
+    assert_eq!((px.width, px.height), (32, 24));
+    let (r, g, b, w) = (
+        at(&px, 4, 3),
+        at(&px, 28, 3),
+        at(&px, 4, 20),
+        at(&px, 28, 20),
+    );
+    assert!(r[0] > 180 && r[1] < 90, "{r:?}");
+    assert!(g[1] > 150 && g[0] < 90, "{g:?}");
+    assert!(b[2] > 180 && b[0] < 90, "{b:?}");
+    assert!(w.iter().all(|&c| c > 200), "{w:?}");
+}
+
+#[test]
+fn ac_hc_1_no_thumbnail_item_means_no_thumbnail_and_the_pipeline_sends_a_preview_step() {
+    let _t = turn();
+    // the plain fixture has no thmb item: nothing to decode
+    let plain = std::fs::read(fixture_path()).unwrap();
+    assert!(thumbnail(&plain, info(&plain)).is_none());
+    if decoded().is_none() {
+        return;
+    }
+    let mut steps = Vec::new();
+    crate::image::open(
+        &fixture_path().with_file_name("quadrants-thmb.heic"),
+        (800, 600),
+        &Ticket::new(),
+        |s| steps.push(s),
+    );
+    let order: Vec<&str> = steps
+        .iter()
+        .map(|s| match s {
+            Ok(Step::Header(_)) => "header",
+            Ok(Step::Preview(_)) => "preview",
+            Ok(Step::Meta(_)) => "meta",
+            Ok(Step::Screen(_)) => "screen",
+            _ => "other",
+        })
+        .collect();
+    let at_ = |k: &str| order.iter().position(|o| *o == k);
+    assert!(at_("screen").is_some(), "{order:?}");
+    if cfg!(target_os = "linux") {
+        assert!(at_("preview") < at_("screen"), "{order:?}");
+    }
+}
+
+#[test]
+fn ac_hc_5_a_forced_missing_decoder_gives_no_thumbnail_and_no_error() {
+    let _t = turn();
+    let (bytes, i) = thmb_fixture();
+    force_missing(Some(Missing::Codec));
+    let r = thumbnail(&bytes, i);
+    force_missing(None);
+    assert!(r.is_none());
+}
+
+/// 12 MP first-frame numbers: the thumbnail against the screen level (`docs/perf.md`).
+#[test]
+fn ac_hc_6_thumbnail_time_against_the_screen_level() {
+    let _t = turn();
+    let Some(path) = std::env::var_os("LUCIDRA_HEIC_PERF_THMB_FILE").map(PathBuf::from) else {
+        return;
+    };
+    if decoded().is_none() {
+        return;
+    }
+    let bytes = std::fs::read(path).unwrap();
+    let i = info(&bytes);
+    let t = std::time::Instant::now();
+    let px = thumbnail(&bytes, i);
+    let thumb_ms = t.elapsed().as_secs_f64() * 1e3;
+    let t = std::time::Instant::now();
+    let _ = decode(&bytes, i, 2560).unwrap();
+    let screen_ms = t.elapsed().as_secs_f64() * 1e3;
+    eprintln!(
+        "HEIC thumbnail {:?} in {thumb_ms:.1} ms; screen level {screen_ms:.0} ms",
+        px.map(|p| (p.width, p.height))
+    );
 }

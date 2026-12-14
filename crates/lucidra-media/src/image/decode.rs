@@ -281,6 +281,10 @@ fn stored_size(src: &Source) -> Result<(u32, u32), Error> {
 /// The embedded preview (EXIF IFD1 thumbnail, JPEG), upright. `None`: there is none, or it does
 /// not decode (the screen level follows anyway).
 pub fn preview(src: &Source, header: &Header) -> Option<Rgba> {
+    if src.format == Format::Heic {
+        // the HEIF `thmb` item through the OS decoder (small, upright, of the image's aspect)
+        return heic::thumbnail(&src.bytes, heic::info(&src.bytes));
+    }
     let exif = src.exif()?;
     let offset = exif
         .get_field(exif::Tag::JPEGInterchangeFormat, exif::In::THUMBNAIL)?

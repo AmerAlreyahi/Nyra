@@ -49,6 +49,13 @@ struct Api {
     handle_height: unsafe extern "C" fn(*const c_void) -> c_int,
     /// `heif_context_set_maximum_image_size_limit` (absent in the oldest libheif).
     size_limit: Option<unsafe extern "C" fn(Ctx, c_int)>,
+    /// Thumbnail calls (libheif 1.x has them all; probed anyway).
+    thumb_count: Option<unsafe extern "C" fn(*const c_void) -> c_int>,
+    thumb_ids: Option<unsafe extern "C" fn(*const c_void, *mut u32, c_int) -> c_int>,
+    thumb_handle: Option<unsafe extern "C" fn(*const c_void, u32, *mut *mut c_void) -> HeifError>,
+    /// `heif_context_{get,set}_security_limits` (libheif 1.19+).
+    get_limits: Option<unsafe extern "C" fn(Ctx) -> *const u8>,
+    set_limits: Option<unsafe extern "C" fn(Ctx, *const u8) -> HeifError>,
     image_width: unsafe extern "C" fn(*const c_void, c_int) -> c_int,
     image_height: unsafe extern "C" fn(*const c_void, c_int) -> c_int,
     plane: unsafe extern "C" fn(*const c_void, c_int, *mut c_int) -> *const u8,
@@ -89,6 +96,26 @@ fn resolve(lib: Library) -> Result<Api, libloading::Error> {
                 .get(b"heif_context_set_maximum_image_size_limit\0")
                 .ok()
                 .map(|f| *f),
+            thumb_count: lib
+                .get(b"heif_image_handle_get_number_of_thumbnails\0")
+                .ok()
+                .map(|f| *f),
+            thumb_ids: lib
+                .get(b"heif_image_handle_get_list_of_thumbnail_IDs\0")
+                .ok()
+                .map(|f| *f),
+            thumb_handle: lib
+                .get(b"heif_image_handle_get_thumbnail\0")
+                .ok()
+                .map(|f| *f),
+            get_limits: lib
+                .get(b"heif_context_get_security_limits\0")
+                .ok()
+                .map(|f| *f),
+            set_limits: lib
+                .get(b"heif_context_set_security_limits\0")
+                .ok()
+                .map(|f| *f),
             image_width: *lib.get(b"heif_image_get_width\0")?,
             image_height: *lib.get(b"heif_image_get_height\0")?,
             plane: *lib.get(b"heif_image_get_plane_readonly\0")?,
@@ -111,6 +138,8 @@ struct Guard<'a> {
     api: &'a Api,
     ctx: Ctx,
     handle: *mut c_void,
+    /// The thumbnail's handle, when one is asked for.
+    thumb: *mut c_void,
     image: *mut c_void,
 }
 
@@ -121,8 +150,10 @@ impl Drop for Guard<'_> {
             if !self.image.is_null() {
                 (self.api.image_release)(self.image);
             }
-            if !self.handle.is_null() {
-                (self.api.handle_release)(self.handle);
+            for h in [self.thumb, self.handle] {
+                if !h.is_null() {
+                    (self.api.handle_release)(h);
+                }
             }
             (self.api.context_free)(self.ctx);
         }
@@ -143,10 +174,12 @@ fn failure(e: &HeifError) -> Failure {
     Failure::Damaged(words)
 }
 
-pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, Failure> {
-    let api = api().map_err(|_| Failure::Missing(Missing::Codec))?;
-    // SAFETY: `bytes` outlives the guard (the context reads them in place); every pointer handed
-    // back is checked and owned by the guard; the plane is copied before the image is released.
+/// A context reading `bytes` in place, with its limits set and the primary handle taken.
+///
+/// # Safety
+/// `bytes` must outlive the returned guard.
+unsafe fn open<'a>(api: &'a Api, bytes: &[u8]) -> Result<Guard<'a>, Failure> {
+    // SAFETY: per the contract; every pointer handed back is checked and owned by the guard.
     unsafe {
         let ctx = (api.context_alloc)();
         if ctx.is_null() {
@@ -156,12 +189,10 @@ pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, 
             api,
             ctx,
             handle: std::ptr::null_mut(),
+            thumb: std::ptr::null_mut(),
             image: std::ptr::null_mut(),
         };
-        // libheif refuses a side past this itself (16384² RGBA is the byte cap)
-        if let Some(limit) = api.size_limit {
-            limit(ctx, MAX_SIDE_LIMIT);
-        }
+        cap_limits(api, ctx);
         let e = (api.read_from_memory)(ctx, bytes.as_ptr().cast(), bytes.len(), std::ptr::null());
         if e.code != 0 {
             return Err(failure(&e));
@@ -170,11 +201,64 @@ pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, 
         if e.code != 0 {
             return Err(failure(&e));
         }
+        Ok(g)
+    }
+}
+
+/// libheif refuses what is past the byte cap itself: the older call limits a side (16384² RGBA is
+/// the cap), the newer one the pixel count. Whichever the loaded version has.
+///
+/// # Safety
+/// `ctx` is a live context.
+unsafe fn cap_limits(api: &Api, ctx: Ctx) {
+    // SAFETY: per the contract; the limits struct is copied at the size its version byte names
+    // (heif.h: version 1 is 56 bytes, version 2 is 64; any other version is left alone) and only
+    // `max_image_size_pixels` (offset 8) is lowered.
+    unsafe {
+        if let Some(limit) = api.size_limit {
+            limit(ctx, MAX_SIDE_LIMIT);
+        }
+        let (Some(get), Some(set)) = (api.get_limits, api.set_limits) else {
+            return;
+        };
+        let now = get(ctx);
+        if now.is_null() {
+            return;
+        }
+        let size = match *now {
+            1 => 56,
+            2 => 64,
+            _ => return,
+        };
+        let mut copy = [0u8; 64];
+        std::ptr::copy_nonoverlapping(now, copy.as_mut_ptr(), size);
+        let pixels = u64::from_ne_bytes(copy[8..16].try_into().expect("8 bytes"));
+        let cap = crate::image::decode::MAX_ALLOC / 4;
+        if pixels == 0 || pixels > cap {
+            copy[8..16].copy_from_slice(&cap.to_ne_bytes());
+            let _ = set(ctx, copy.as_ptr());
+        }
+    }
+}
+
+/// The RGBA of `handle`, after `check` has seen the handle's own size and then the decoded one.
+///
+/// # Safety
+/// `g.api` and `handle` are live; `g` owns the image made here.
+unsafe fn pixels(
+    g: &mut Guard<'_>,
+    handle: *mut c_void,
+    check: impl Fn(u32, u32) -> Result<(), Failure>,
+) -> Result<Rgba, Failure> {
+    let api = g.api;
+    // SAFETY: per the contract; the plane is copied before the image is released.
+    unsafe {
         // the decoder's own size, before it decodes a pixel
-        let (hw, hh) = ((api.handle_width)(g.handle), (api.handle_height)(g.handle));
-        super::check_size(hw.max(0) as u32, hh.max(0) as u32, info)?;
+        let size = |w: c_int, h: c_int| (w.max(0) as u32, h.max(0) as u32);
+        let (hw, hh) = size((api.handle_width)(handle), (api.handle_height)(handle));
+        check(hw, hh)?;
         let e = (api.decode_image)(
-            g.handle,
+            handle,
             &mut g.image,
             COLORSPACE_RGB,
             CHROMA_INTERLEAVED_RGBA,
@@ -187,9 +271,15 @@ pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, 
             (api.image_width)(g.image, CHANNEL_INTERLEAVED),
             (api.image_height)(g.image, CHANNEL_INTERLEAVED),
         );
+        // the decoded size is the one the handle said (nothing else was checked before the decode)
+        let (dw, dh) = size(w, h);
+        if (dw, dh) != (hw, hh) {
+            return Err(Failure::TooLarge);
+        }
+        check(dw, dh)?;
         let mut stride: c_int = 0;
         let plane = (api.plane)(g.image, CHANNEL_INTERLEAVED, &mut stride);
-        if plane.is_null() || w <= 0 || h <= 0 || (stride as i64) < i64::from(w) * 4 {
+        if plane.is_null() || (stride as i64) < i64::from(w) * 4 {
             return Err(Failure::Damaged("no pixels".into()));
         }
         let (w, h, stride) = (w as usize, h as usize, stride as usize);
@@ -202,5 +292,48 @@ pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, 
             height: h as u32,
             pixels,
         })
+    }
+}
+
+pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, Failure> {
+    let api = api().map_err(|_| Failure::Missing(Missing::Codec))?;
+    // SAFETY: `bytes` outlives the guard, which is dropped at the end of this function.
+    unsafe {
+        let mut g = open(api, bytes)?;
+        let handle = g.handle;
+        pixels(&mut g, handle, |w, h| super::check_size(w, h, info))
+    }
+}
+
+/// The primary image's `thmb` thumbnail, decoded (`None`: the file has none, or this libheif
+/// cannot give it). Upright like the image; the container names its size.
+pub fn thumbnail(bytes: &[u8], info: Info) -> Result<Option<Rgba>, Failure> {
+    let Some(expected) = info.thumb else {
+        return Ok(None);
+    };
+    let api = api().map_err(|_| Failure::Missing(Missing::Codec))?;
+    let (Some(count), Some(ids), Some(get)) = (api.thumb_count, api.thumb_ids, api.thumb_handle)
+    else {
+        return Ok(None);
+    };
+    // SAFETY: `bytes` outlives the guard; the id list is as long as the count libheif gave.
+    unsafe {
+        let mut g = open(api, bytes)?;
+        if count(g.handle) < 1 {
+            return Ok(None);
+        }
+        let mut id = 0u32;
+        if ids(g.handle, &mut id, 1) < 1 {
+            return Ok(None);
+        }
+        let e = get(g.handle, id, &mut g.thumb);
+        if e.code != 0 {
+            return Err(failure(&e));
+        }
+        let handle = g.thumb;
+        pixels(&mut g, handle, |w, h| {
+            super::check_thumb_size(w, h, expected)
+        })
+        .map(Some)
     }
 }

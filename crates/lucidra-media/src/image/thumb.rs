@@ -44,7 +44,14 @@ pub fn make(path: &Path, ticket: &Ticket, mut preview: impl FnMut(Rgba)) -> Resu
     if ticket.cancelled() {
         return Err(cancelled());
     }
-    if let Some(p) = decode::preview(&src, &header) {
+    let embedded = decode::preview(&src, &header);
+    // (a HEIC's own thumbnail is the tile when it covers it: a small decode, not the whole image)
+    if src.format == Format::Heic
+        && let Some(t) = embedded.as_ref().filter(|t| t.width.max(t.height) >= SIDE)
+    {
+        return Ok(decode::halve_to(t.clone(), None, SIDE));
+    }
+    if let Some(p) = embedded {
         preview(p);
     }
     if ticket.cancelled() {

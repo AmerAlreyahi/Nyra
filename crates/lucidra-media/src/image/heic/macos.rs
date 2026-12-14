@@ -43,6 +43,7 @@ unsafe extern "C" {
 #[link(name = "ImageIO", kind = "framework")]
 unsafe extern "C" {
     static kCGImageSourceCreateThumbnailFromImageAlways: Ref;
+    static kCGImageSourceCreateThumbnailFromImageIfAbsent: Ref;
     static kCGImageSourceCreateThumbnailWithTransform: Ref;
     static kCGImageSourceThumbnailMaxPixelSize: Ref;
     static kCGImagePropertyPixelWidth: Ref;
@@ -90,6 +91,27 @@ impl Drop for Owned {
 }
 
 pub fn decode(bytes: &[u8], info: Option<Info>, max_side: u32) -> Result<Rgba, Failure> {
+    make(bytes, info, max_side, true)
+}
+
+/// The embedded `thmb` thumbnail: `CreateThumbnailFromImageIfAbsent` makes ImageIO use the file's
+/// own thumbnail when it has one, and only decode (and shrink) the image when it has not.
+pub fn thumbnail(bytes: &[u8], info: Info) -> Result<Option<Rgba>, Failure> {
+    let Some((w, h)) = info.thumb else {
+        return Ok(None);
+    };
+    let px = make(bytes, Some(info), w.max(h), false)?;
+    super::check_thumb_size(px.width, px.height, (w, h)).map(|()| Some(px))
+}
+
+/// `from_image`: the thumbnail is always made from the full image (a scaled decode); else the
+/// file's own thumbnail is used when it has one.
+fn make(
+    bytes: &[u8],
+    info: Option<Info>,
+    max_side: u32,
+    from_image: bool,
+) -> Result<Rgba, Failure> {
     let damaged = |what: &str| Failure::Damaged(what.into());
     // SAFETY: every object is created by a Create call, checked for null and owned by an `Owned`
     // (or released below); `pixels` outlives the bitmap context that draws into it.
@@ -116,7 +138,10 @@ pub fn decode(bytes: &[u8], info: Option<Info>, max_side: u32) -> Result<Rgba, F
             (&raw const side).cast(),
         ));
         let keys = [
-            kCGImageSourceCreateThumbnailFromImageAlways,
+            match from_image {
+                true => kCGImageSourceCreateThumbnailFromImageAlways,
+                false => kCGImageSourceCreateThumbnailFromImageIfAbsent,
+            },
             kCGImageSourceCreateThumbnailWithTransform,
             kCGImageSourceThumbnailMaxPixelSize,
         ];
