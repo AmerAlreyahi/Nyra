@@ -258,3 +258,85 @@ fn review_an_1_trash_and_undo_stop_animation_and_photo_checks_path() {
         "restoring another photo must stop stale animation"
     );
 }
+
+#[test]
+fn review_an_2_in_flight_allocation_reserves_ring_slots_and_never_drops_frames() {
+    use lucidra_media::image::testing as img_test;
+
+    let dir = std::env::temp_dir().join(format!("lucidra-review-an-2-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let gif_path = dir.join("12frames.gif");
+    let spec: Vec<([u8; 3], u32)> = (0..12).map(|i| ([(i * 20) as u8, 50, 100], 50)).collect();
+    let bytes = img_test::animated_gif(16, 12, &spec, Some(1));
+    std::fs::write(&gif_path, &bytes).unwrap();
+
+    let t0 = Instant::now();
+    let mut vw = Viewer {
+        clock: Some(t0),
+        shown: true,
+        files: vec![gif_path.clone()],
+        index: 0,
+        ..Viewer::default()
+    };
+    vw.show_decoded(vec![gif_path.clone()], 0, hdr(), px(10), None);
+    let info = AnimInfo {
+        width: 16,
+        height: 12,
+        frame_count: Some(12),
+        loop_count: LoopCount::Finite(1),
+        format: Format::Gif,
+    };
+    vw.anim_start(gif_path.clone(), info);
+
+    // Simulate the real async pipeline: pool sends 8 frames + BatchDone BEFORE any
+    // `Msg::Allocated` comes back from iced's GPU uploader.
+    let generation = vw.anim.generation;
+    let mut pending_allocs = Vec::new();
+    for i in 0..8 {
+        let f = FrameEntry {
+            index: i,
+            handle: Handle::from_rgba(16, 12, px(i as u8).2),
+            width: 16,
+            height: 12,
+            delay: Duration::from_millis(50),
+            flipped: false,
+            alloc: None,
+        };
+        let _ = vw.anim_done(AnimDone::Frame {
+            path: gif_path.clone(),
+            generation,
+            frame: f.clone(),
+        });
+        pending_allocs.push(f);
+    }
+    // BatchDone arrives while all 8 frames are still in flight to `allocate`.
+    let _ = vw.anim_done(AnimDone::BatchDone {
+        path: gif_path.clone(),
+        generation,
+    });
+    // Because 8 frames are in flight to allocate, room MUST be 0 and no second batch may start.
+    assert_eq!(
+        vw.anim.ring_room(),
+        0,
+        "in-flight allocations must reserve ring slots"
+    );
+    assert!(
+        !vw.anim.decoding,
+        "must not start a second decode batch while ring slots are reserved by in-flight allocs"
+    );
+
+    // Now deliver the 8 pending allocations and verify every frame 0..8 is present with none dropped.
+    for f in pending_allocs {
+        let _ = vw.anim_msg(Msg::Allocated {
+            path: gif_path.clone(),
+            generation,
+            frame: f,
+            seek: false,
+        });
+    }
+    assert_eq!(vw.anim.current.as_ref().unwrap().index, 0);
+    let ring_indices: Vec<usize> = vw.anim.ring.iter().map(|f| f.index).collect();
+    assert_eq!(ring_indices, vec![1, 2, 3, 4, 5, 6, 7]);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

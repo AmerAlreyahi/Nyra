@@ -77,6 +77,10 @@ pub struct AnimState {
     pub ticket: Option<Ticket>,
     /// True while a decode-ahead batch is in flight on the pool.
     pub decoding: bool,
+    /// Slots reserved for frames currently being decoded by the active pool batch (review item 2).
+    pub in_flight_decode: usize,
+    /// Slots reserved for decoded frames currently uploading via `image::allocate` (review item 2).
+    pub in_flight_alloc: usize,
     /// Shared streaming decoder held for decode-ahead jobs on the pool (never locked on UI thread).
     pub decoder: DecoderCell,
     /// High-water mark of pixel bytes held in `current` + `ring` (measured in perf tests).
@@ -114,6 +118,8 @@ impl AnimState {
         self.loops_done = 0;
         self.stream_ended = false;
         self.decoding = false;
+        self.in_flight_decode = 0;
+        self.in_flight_alloc = 0;
         self.decoder = DecoderCell::default();
         self.peak_bytes = 0;
     }
@@ -155,16 +161,21 @@ impl AnimState {
         (MAX_RING_BYTES / frame_bytes).clamp(1, MAX_RING_FRAMES)
     }
 
-    /// How many additional frames can be decoded ahead into the ring right now.
+    /// How many additional frames can be decoded ahead into the ring right now, accounting for
+    /// frames already in memory plus those in flight to decode or GPU upload (review item 2).
     pub fn ring_room(&self) -> usize {
         if !self.active || self.stream_ended {
             return 0;
         }
-        self.max_frames().saturating_sub(self.in_memory_frames())
+        let occupied = self
+            .in_memory_frames()
+            .saturating_add(self.in_flight_decode)
+            .saturating_add(self.in_flight_alloc);
+        self.max_frames().saturating_sub(occupied)
     }
 
     /// Pushes a newly decoded (and GPU-allocated) frame into `current` (if empty) or `ring`.
-    /// Enforces the ring cap so memory stays bounded (AC-AN-3).
+    /// Callers reserve slots via [`Self::ring_room`] before decoding so frames are never dropped.
     pub fn push_frame(&mut self, frame: FrameEntry, now: Instant) {
         if !self.active {
             return;
@@ -176,10 +187,7 @@ impl AnimState {
                 self.next_due = Some(now + delay);
             }
         } else {
-            let max_ring = self.max_frames().saturating_sub(1);
-            if self.ring.len() < max_ring {
-                self.ring.push_back(frame);
-            }
+            self.ring.push_back(frame);
         }
         self.peak_bytes = self.peak_bytes.max(self.in_memory_bytes());
     }

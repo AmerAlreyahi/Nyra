@@ -180,8 +180,12 @@ impl Viewer {
                 {
                     return Task::none();
                 }
+                if !seek {
+                    self.anim.in_flight_alloc = self.anim.in_flight_alloc.saturating_sub(1);
+                }
                 let want_flip = self.turns.get(&path).is_some_and(|t| t.flip);
                 if frame.flipped != want_flip {
+                    self.anim_decode_ahead();
                     return Task::none();
                 }
                 let now = self.now();
@@ -210,6 +214,8 @@ impl Viewer {
                 if !is_live(self, &path, generation) {
                     return Task::none();
                 }
+                self.anim.in_flight_decode = self.anim.in_flight_decode.saturating_sub(1);
+                self.anim.in_flight_alloc = self.anim.in_flight_alloc.saturating_add(1);
                 return Self::upload_anim_frame(path, generation, frame, false);
             }
             AnimDone::SeekFrame {
@@ -233,16 +239,19 @@ impl Viewer {
             }
             AnimDone::Truncated { path, generation } => {
                 if is_live(self, &path, generation) {
+                    self.anim.in_flight_decode = 0;
                     self.anim.mark_truncated();
                 }
             }
             AnimDone::FrameError { path, generation } => {
                 if is_live(self, &path, generation) {
+                    self.anim.in_flight_decode = 0;
                     self.anim.mark_frame_error();
                 }
             }
             AnimDone::BatchDone { path, generation } => {
                 if is_live(self, &path, generation) {
+                    self.anim.in_flight_decode = 0;
                     self.anim.decoding = false;
                     if self.anim.is_playing() && self.anim.ring_room() > 0 {
                         self.anim_decode_ahead();
@@ -335,6 +344,7 @@ impl Viewer {
         let decoder_cell = self.anim.decoder.clone();
         let priority = if self.anim.current.is_none() { 0 } else { 1 };
         self.anim.decoding = true;
+        self.anim.in_flight_decode = self.anim.in_flight_decode.saturating_add(want);
 
         let (pool, to) = self.pool();
         let failed_to = to.clone();

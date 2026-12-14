@@ -127,7 +127,7 @@ fn ac_an_3_bounded_ring_respects_frame_count_and_64mb_budget() {
     );
     assert_eq!(uhd.max_frames(), 2);
 
-    // Pushing more frames than max_frames never exceeds the cap
+    // Pushing frames only while ring_room() > 0 never exceeds the cap
     let mut small = AnimState::default();
     small.start(
         PathBuf::from("small.gif"),
@@ -136,7 +136,9 @@ fn ac_an_3_bounded_ring_respects_frame_count_and_64mb_budget() {
         t0,
     );
     for i in 0..20 {
-        small.push_frame(frame(i, 8, 6, 40), t0);
+        if small.ring_room() > 0 {
+            small.push_frame(frame(i, 8, 6, 40), t0);
+        }
     }
     assert_eq!(small.in_memory_frames(), MAX_RING_FRAMES);
     assert!(small.peak_bytes <= MAX_RING_BYTES);
