@@ -80,6 +80,9 @@ fn ac_tr_5_arabic_emoji_and_rtl_mark_names_rename_and_come_back() {
 fn ac_tr_5_a_non_utf8_file_name_renames_to_a_clean_one() {
     use std::os::unix::ffi::OsStrExt;
     let d = Scratch::new("bytes");
+    if !crate::testing::byte_names(&d) {
+        return;
+    }
     let odd = d.0.join(std::ffi::OsStr::from_bytes(b"caf\xe9.jpg"));
     fs::write(&odd, "A").unwrap();
     let to = rename(&odd, "café.jpg").unwrap();
@@ -138,6 +141,9 @@ fn ac_tr_3_a_case_only_rename_is_allowed_where_both_spellings_are_one_file() {
 #[test]
 fn ac_tr_3_a_link_is_not_the_file_it_points_to() {
     let d = Scratch::new("link");
+    if !crate::testing::case_sensitive(&d) {
+        return;
+    }
     let real = d.file("A.jpg", "REAL PHOTO");
     let link = d.0.join("a.jpg");
     std::os::unix::fs::symlink("A.jpg", &link).unwrap();
@@ -157,6 +163,9 @@ fn ac_tr_3_a_link_is_not_the_file_it_points_to() {
 #[test]
 fn ac_tr_3_two_hard_links_are_refused_and_both_stay() {
     let d = Scratch::new("hard");
+    if !crate::testing::case_sensitive(&d) {
+        return;
+    }
     let a = d.file("a.jpg", "X");
     let b = d.0.join("A.jpg");
     fs::hard_link(&a, &b).unwrap();
@@ -198,10 +207,7 @@ fn ac_tr_3_a_case_only_change_goes_through_a_temp_name() {
     // another entry holds the exact new name: refused, both stay. Only where this folder tells
     // `b.jpg` from `B.jpg` (probed, not assumed from the OS: Linux can mount case-insensitive
     // disks); on a case-insensitive one they are a single file and this setup is impossible.
-    let probe = Scratch::new("case-probe");
-    probe.file("x", "");
-    probe.file("X", "");
-    if fs::read_dir(&probe.0).unwrap().count() == 2 {
+    if crate::testing::case_sensitive(&d) {
         let d2 = Scratch::new("case2");
         let a = d2.file("b.jpg", "A");
         let other = d2.file("B.jpg", "OTHER");
@@ -240,6 +246,9 @@ fn ac_tr_5_rename_back_restores_a_non_utf8_name_byte_for_byte() {
     use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;
     let d = Scratch::new("back");
+    if !crate::testing::byte_names(&d) {
+        return;
+    }
     let odd = d.0.join(OsString::from_vec(b"caf\xe9.jpg".to_vec()));
     fs::write(&odd, "X").unwrap();
     let to = rename(&odd, "clean.jpg").unwrap();

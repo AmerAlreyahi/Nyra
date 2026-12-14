@@ -50,6 +50,30 @@ impl Drop for Scratch {
     }
 }
 
+/// The folder `d` is on tells `x` from `X` (two entries). Probed, not assumed from the OS: APFS and
+/// NTFS default to no, a Linux mount may be either. A test whose setup needs two names that differ
+/// only in case skips (`SKIPPED` on stderr) when this is false.
+pub fn case_sensitive(d: &Scratch) -> bool {
+    let probe = Scratch::new("case-probe");
+    let _ = (d, probe.file("x", ""), probe.file("X", ""));
+    let yes = fs::read_dir(&probe.0).is_ok_and(|r| r.count() == 2);
+    if !yes {
+        eprintln!("SKIPPED: this disk does not tell x from X apart");
+    }
+    yes
+}
+
+/// The disk accepts a file name that is not valid UTF-8 (APFS refuses with EILSEQ). Same skip.
+#[cfg(unix)]
+pub fn byte_names(d: &Scratch) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let yes = fs::write(d.0.join(std::ffi::OsStr::from_bytes(b"probe\xe9")), "").is_ok();
+    if !yes {
+        eprintln!("SKIPPED: this disk refuses file names that are not UTF-8");
+    }
+    yes
+}
+
 /// The OS has a trash these tests can use (probed by trashing a file in `d`); else the test is to
 /// be skipped (`SKIPPED` on stderr), or fails when `LUCIDRA_REQUIRE_TRASH=1` (the CI jobs set it).
 pub fn has_trash(d: &Scratch) -> bool {
