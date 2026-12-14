@@ -1140,7 +1140,7 @@ Command: `cargo test -p lucidra-app --test animated review_an_10 -- --nocapture`
 | Metric | Measured | Budget |
 |---|---|---|
 | Per-frame UI tick while playing (median over 100 frames, real pool) | 0.009 ms (9 µs) | ≤ 2 ms |
-| Wake-ups per frame (`motion::once`) | 1 wake-up / frame (62.5 Hz clock off) | exact frame cadence |
+| Wake-ups per frame (`motion::once` + batched refill, `review2_an_5`) | 2.33 app messages / frame (1 timer + 1 `Allocated` + 0.33 batched `AnimDone::Frames`; 62.5 Hz clock off; down from ~3.17–4.0) | exact timer + batched decode |
 | Decoded-frame ring bookkeeping high-water (100 × 7.91 MiB = 791 MiB total) | 63.28 MiB (8 frames; 92.0 % less, 12.5× smaller) | ≤ 64 MiB and ≤ 8 frames |
 | Process RSS / VmHWM (real pool, 100 × 1080p frames, Linux `/proc/self/status`) | RSS 39.2 → 229.6 MiB, VmHWM 251.8 MiB (68.2 % less than 791 MiB unstreamed, 3.1× smaller) | bounded, no unbounded growth |
 | Timer active while paused / minimised / hidden / still image | `false` (0 wake-ups, 0 % idle CPU) | 0 % |

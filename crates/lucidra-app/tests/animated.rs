@@ -557,13 +557,24 @@ fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
         let mut got_any = false;
         while let Ok(done) = rx.try_recv() {
             got_any = true;
-            if let Done::Anim(AnimDone::Frame {
-                path,
-                generation,
-                frame,
-            }) = &done
-            {
-                pending_allocs.push((path.clone(), *generation, frame.clone(), false));
+            match &done {
+                Done::Anim(AnimDone::Frame {
+                    path,
+                    generation,
+                    frame,
+                }) => {
+                    pending_allocs.push((path.clone(), *generation, frame.clone(), false));
+                }
+                Done::Anim(AnimDone::Frames {
+                    path,
+                    generation,
+                    frames,
+                }) => {
+                    for f in frames {
+                        pending_allocs.push((path.clone(), *generation, f.clone(), false));
+                    }
+                }
+                _ => {}
             }
             let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
         }
@@ -626,4 +637,105 @@ fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
     }
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Round-2 item 5: refill in batches when the ring is <= half full instead of waking the app
+/// for every single frame (Frame + BatchDone on every tick).
+#[test]
+fn review2_an_5_batched_refill_cuts_wakeups_per_frame() {
+    use lucidra_app::viewer::Done;
+    use lucidra_app::viewer::anim::{AnimDone, Msg as AnimMsg};
+
+    let dir = std::env::temp_dir().join(format!("lucidra-review2-an-5-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let gif_path = dir.join("32f.gif");
+    let spec: Vec<([u8; 3], u32)> = (0..32)
+        .map(|i| ([((i * 11) % 255) as u8, 80, 160], 50))
+        .collect();
+    std::fs::write(&gif_path, img_test::animated_gif(32, 24, &spec, Some(1))).unwrap();
+
+    let t0 = Instant::now();
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.now = t0;
+    s.viewer.clock = Some(t0);
+    let mut rx = s.viewer.take_done_rx().expect("pool channel");
+    let _ = s.viewer.open_list(vec![gif_path], 0, SIZE, None);
+
+    let mut sim_now = t0;
+    let mut frames_shown = 0usize;
+    let mut pool_msgs = 0usize;
+    let mut total_msgs = 0usize;
+    let mut pending_allocs: Vec<(PathBuf, u64, FrameEntry, bool)> = Vec::new();
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while frames_shown < 24 && Instant::now() < deadline {
+        let mut got_any = false;
+        while let Ok(done) = rx.try_recv() {
+            got_any = true;
+            if let Done::Anim(ref ad) = done {
+                pool_msgs += 1;
+                total_msgs += 1;
+                match ad {
+                    AnimDone::Frame {
+                        path,
+                        generation,
+                        frame,
+                    } => {
+                        pending_allocs.push((path.clone(), *generation, frame.clone(), false));
+                    }
+                    AnimDone::Frames {
+                        path,
+                        generation,
+                        frames,
+                    } => {
+                        for f in frames {
+                            pending_allocs.push((path.clone(), *generation, f.clone(), false));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
+        }
+        for (path, generation, frame, seek) in pending_allocs.drain(..) {
+            total_msgs += 1;
+            let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Allocated {
+                path,
+                generation,
+                frame,
+                seek,
+            })));
+            if frames_shown == 0 && s.viewer.anim.current.is_some() {
+                frames_shown = 1;
+            }
+        }
+        if !s.viewer.anim.ring.is_empty()
+            && let Some((key, wait)) = s.viewer.anim_timer()
+        {
+            sim_now += wait;
+            s.viewer.clock = Some(sim_now);
+            total_msgs += 1;
+            let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Timer(
+                key, sim_now,
+            ))));
+            frames_shown += 1;
+        } else if !got_any {
+            std::thread::yield_now();
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(frames_shown, 24);
+    let per_frame = total_msgs as f64 / frames_shown as f64;
+    println!(
+        "PERF review2_an_5_wakeups frames={frames_shown} pool_msgs={pool_msgs} total_msgs={total_msgs} msgs_per_frame={per_frame:.2}"
+    );
+    assert!(
+        pool_msgs <= 12,
+        "expected batched pool refills (<= 12 pool messages for 24 frames), got {pool_msgs}"
+    );
+    assert!(
+        per_frame < 2.8,
+        "expected < 2.8 app wake-ups per frame with batched refills, got {per_frame:.2}"
+    );
 }

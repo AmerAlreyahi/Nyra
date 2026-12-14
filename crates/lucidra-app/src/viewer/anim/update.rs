@@ -42,6 +42,13 @@ pub enum AnimDone {
         generation: u64,
         frame: FrameEntry,
     },
+    /// A whole decode-ahead batch in one message (replaces N `Frame` + 1 `BatchDone` messages,
+    /// round-2 review item 5).
+    Frames {
+        path: PathBuf,
+        generation: u64,
+        frames: Vec<FrameEntry>,
+    },
     SeekFrame {
         path: PathBuf,
         generation: u64,
@@ -266,6 +273,23 @@ impl Viewer {
                 self.anim.in_flight_alloc = self.anim.in_flight_alloc.saturating_add(1);
                 return Self::upload_anim_frame(path, generation, frame, false);
             }
+            AnimDone::Frames {
+                path,
+                generation,
+                frames,
+            } => {
+                if !is_live(self, &path, generation) {
+                    return Task::none();
+                }
+                self.anim.in_flight_decode = 0;
+                self.anim.decoding = false;
+                self.anim.in_flight_alloc = self.anim.in_flight_alloc.saturating_add(frames.len());
+                let tasks: Vec<Task<ViewerMsg>> = frames
+                    .into_iter()
+                    .map(|f| Self::upload_anim_frame(path.clone(), generation, f, false))
+                    .collect();
+                return Task::batch(tasks);
+            }
             AnimDone::SeekFrame {
                 path,
                 generation,
@@ -475,10 +499,16 @@ impl Viewer {
         })
     }
 
-    /// Submits a bounded decode-ahead batch to the existing decode pool when the ring has room.
+    /// Submits a bounded decode-ahead batch to the existing decode pool when the ring is empty
+    /// or at/below half full (round-2 review item 5: batch refills cut wake-ups per frame).
     pub(crate) fn anim_decode_ahead(&mut self) {
         let want = self.anim.ring_room();
         if want == 0 || self.anim.decoding || !self.anim.active {
+            return;
+        }
+        // Only refill when we still need the first frame or the ring has drained to <= half full.
+        let half = self.anim.max_frames().saturating_sub(1) / 2;
+        if self.anim.current.is_some() && self.anim.ring.len() > half {
             return;
         }
         let Some(path) = self.anim.path.clone() else {
@@ -526,20 +556,15 @@ impl Viewer {
                 let Some(dec) = guard.as_mut() else {
                     return;
                 };
-                let mut decoded = 0usize;
-                while decoded < want {
+                let mut batch = Vec::with_capacity(want);
+                let mut terminal: Option<AnimDone> = None;
+                while batch.len() < want {
                     if ticket.cancelled() {
                         return;
                     }
                     match dec.next_frame_for(Some(room), ticket) {
                         FrameStep::Frame(f) => {
-                            let entry = frame_entry(f.index, f.rgba, f.delay, flip);
-                            let _ = to.unbounded_send(Done::Anim(AnimDone::Frame {
-                                path: path.clone(),
-                                generation,
-                                frame: entry,
-                            }));
-                            decoded += 1;
+                            batch.push(frame_entry(f.index, f.rgba, f.delay, flip));
                         }
                         FrameStep::Done => {
                             let total = dec.next_index();
@@ -549,31 +574,45 @@ impl Viewer {
                                 total,
                             }));
                             if total == 0 || dec.rewind().is_err() {
-                                let _ = to.unbounded_send(Done::Anim(AnimDone::Truncated {
+                                terminal = Some(AnimDone::Truncated {
                                     path: path.clone(),
                                     generation,
-                                }));
-                                return;
+                                });
+                                break;
                             }
                         }
                         FrameStep::Truncated => {
-                            let _ = to.unbounded_send(Done::Anim(AnimDone::Truncated {
+                            terminal = Some(AnimDone::Truncated {
                                 path: path.clone(),
                                 generation,
-                            }));
-                            return;
+                            });
+                            break;
                         }
                         FrameStep::Error(_) => {
-                            let _ = to.unbounded_send(Done::Anim(AnimDone::FrameError {
+                            terminal = Some(AnimDone::FrameError {
                                 path: path.clone(),
                                 generation,
-                            }));
-                            return;
+                            });
+                            break;
                         }
                         FrameStep::Cancelled => return,
                     }
                 }
-                let _ = to.unbounded_send(Done::Anim(AnimDone::BatchDone { path, generation }));
+                if !batch.is_empty() {
+                    let _ = to.unbounded_send(Done::Anim(AnimDone::Frames {
+                        path: path.clone(),
+                        generation,
+                        frames: batch,
+                    }));
+                } else if terminal.is_none() {
+                    let _ = to.unbounded_send(Done::Anim(AnimDone::BatchDone {
+                        path: path.clone(),
+                        generation,
+                    }));
+                }
+                if let Some(end) = terminal {
+                    let _ = to.unbounded_send(Done::Anim(end));
+                }
             },
             move || {
                 let _ = failed_to.unbounded_send(Done::Anim(AnimDone::FrameError {
