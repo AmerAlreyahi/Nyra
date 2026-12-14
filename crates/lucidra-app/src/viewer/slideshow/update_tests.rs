@@ -772,3 +772,30 @@ fn review2_ss_5_keyboard_context_menu_blocked_during_slideshow() {
         "keyboard context menu must be blocked during slideshow"
     );
 }
+
+#[test]
+fn review2_ss_6_opening_new_file_mid_show_stops_slideshow() {
+    let t0 = Instant::now();
+    let mut v = viewer_with(3, 0, t0);
+    let mut s = settings::Viewer::default();
+    v.fullscreen = false;
+
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    assert!(v.slideshow.active);
+    assert!(v.fullscreen);
+
+    // Another launch / drag-drop opens a new file while the show runs.
+    let _ = v.open_list(
+        vec![PathBuf::from("/other/new.jpg")],
+        0,
+        iced::Size::new(1280.0, 800.0),
+        None,
+    );
+    assert!(!v.slideshow.active, "opening a new file must stop the show");
+    assert!(!v.slideshow.holding_awake());
+    assert!(
+        !v.fullscreen,
+        "opening a new file mid-show restores pre-show fullscreen state"
+    );
+    assert!(v.chrome && !v.zen);
+}
