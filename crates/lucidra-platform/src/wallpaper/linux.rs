@@ -153,11 +153,9 @@ impl Desktop for Linux {
         // ponytail: a desktop that cannot be asked (KDE, XFCE, the compositors) has one wallpaper
         // for every screen, the one just set, which the clean-up keeps as the newest copy: an empty
         // list. A gsettings desktop that fails to answer is "unknown".
-        detect::get_cmds(adapter)
-            .iter()
-            .map(|c| run(c).ok().and_then(|o| detect::parse_got(&o)))
-            .collect::<Option<Vec<_>>>()
-            .or_else(|| detect::get_cmds(adapter).is_empty().then(Vec::new))
+        let cmds = detect::get_cmds(adapter);
+        let answers: Vec<_> = cmds.iter().map(|c| (c, run(c).ok())).collect();
+        detect::in_use_of(&answers)
     }
 }
 
