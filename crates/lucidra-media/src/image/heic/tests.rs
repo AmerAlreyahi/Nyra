@@ -478,3 +478,31 @@ fn ac_hc_6_thumbnail_time_against_the_screen_level() {
         px.map(|p| (p.width, p.height))
     );
 }
+
+#[cfg(target_os = "linux")]
+mod linux_limits {
+    use super::*;
+
+    /// Item 9: libheif's pixel limit is ours after `open` (a libheif without the call skips), and a
+    /// decode whose size is not the handle's is refused.
+    #[test]
+    fn ac_hc_6_libheifs_pixel_limit_is_set_to_the_byte_cap() {
+        let _t = turn();
+        let bytes = std::fs::read(fixture_path()).unwrap();
+        let Some(limit) = super::super::linux::pixel_limit_after_open(&bytes) else {
+            eprintln!(
+                "SKIPPED: this libheif has no heif_context_get_security_limits (before 1.19)"
+            );
+            return;
+        };
+        assert_eq!(limit, crate::image::decode::MAX_ALLOC / 4);
+    }
+
+    #[test]
+    fn ac_hc_6_a_decode_that_is_not_the_size_the_handle_gave_is_refused() {
+        use super::super::linux::agree;
+        assert_eq!(agree((64, 48), (64, 48)), Ok(()));
+        assert_eq!(agree((64, 48), (48, 64)), Err(Failure::TooLarge));
+        assert_eq!(agree((64, 48), (30_000, 30_000)), Err(Failure::TooLarge));
+    }
+}
