@@ -124,10 +124,9 @@ impl Viewer {
         if let Some(turn) = self.turns.remove(&from) {
             self.turns.insert(to.clone(), turn);
         }
-        // Review item 15: keep active animation and its flip intact across a rename.
-        if self.anim.path.as_ref() == Some(&from) {
-            self.anim.path = Some(to.clone());
-        }
+        // Review item 15 & round-2 item 2: keep active animation and flip intact across rename
+        // without stalling an in-flight decode batch.
+        self.anim_on_rename(&from, to.clone());
         if !undo {
             self.edits.renaming = None;
             self.edits

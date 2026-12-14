@@ -464,3 +464,82 @@ fn review_an_15_rename_keeps_animation_and_flip_bumps_generation_without_skippin
     );
     assert!(vw.turn().flip, "rename must preserve flip state");
 }
+
+#[test]
+fn review2_an_2_rename_with_batch_in_flight_does_not_stall() {
+    use crate::viewer::files::{Act, Done as FileDone};
+
+    let t0 = Instant::now();
+    let mut vw = make_viewer(t0);
+    let mut s = settings::Viewer::default();
+    let mut fx = Effects::default();
+
+    let from = vw.files[0].clone();
+    let to = PathBuf::from("/tmp/renamed_in_flight.gif");
+    vw.show_animated_frame(
+        anim_info(12),
+        0,
+        px(10),
+        Duration::from_millis(50),
+        false,
+        None,
+    );
+    let old_gen = vw.anim.generation;
+    // Simulate a decode batch in flight carrying the old path.
+    vw.anim.decoding = true;
+    vw.anim.in_flight_decode = 7;
+
+    let _ = vw.step(
+        ViewerMsg::Files(Act::Done(FileDone::Renamed {
+            from: from.clone(),
+            result: Ok(to.clone()),
+            undo: false,
+        })),
+        &mut s,
+        false,
+        &mut fx,
+    );
+    assert_eq!(vw.anim.path.as_ref(), Some(&to));
+    assert_ne!(
+        vw.anim.generation, old_gen,
+        "rename with in-flight batch must bump generation so old-path replies are dropped"
+    );
+
+    // Late BatchDone with the old path is ignored, and the new batch (new generation) is live.
+    let _ = vw.anim_done(AnimDone::BatchDone {
+        path: from,
+        generation: old_gen,
+    });
+    // Now deliver a frame + BatchDone on the new path + new generation: ring must accept it!
+    let new_gen = vw.anim.generation;
+    let f1 = FrameEntry {
+        index: 1,
+        handle: Handle::from_rgba(16, 12, px(20).2),
+        width: 16,
+        height: 12,
+        delay: Duration::from_millis(50),
+        flipped: false,
+        alloc: None,
+    };
+    let _ = vw.anim_done(AnimDone::Frame {
+        path: to.clone(),
+        generation: new_gen,
+        frame: f1.clone(),
+    });
+    let _ = vw.anim_msg(Msg::Allocated {
+        path: to.clone(),
+        generation: new_gen,
+        frame: f1,
+        seek: false,
+    });
+    let _ = vw.anim_done(AnimDone::BatchDone {
+        path: to,
+        generation: new_gen,
+    });
+    assert_eq!(
+        vw.anim.ring.len(),
+        1,
+        "animation must keep receiving frames after rename, not stall"
+    );
+    assert_eq!(vw.anim.in_flight_alloc, 0);
+}
