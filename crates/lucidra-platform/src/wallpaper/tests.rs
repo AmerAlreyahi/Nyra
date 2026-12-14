@@ -110,14 +110,17 @@ fn ac_wp_3_other_desktops_commands() {
     assert_eq!(c[0].program, "qdbus6");
     assert!(args(&c[0])[3].contains("file:///d/w%20x.jpg"));
     let c = detect::set_cmds(Adapter::Sway, p, &none);
-    assert_eq!(args(&c[0]), ["output", "*", "bg", "/d/w x.jpg", "fill"]);
+    assert_eq!(args(&c[0]), ["output", "*", "bg", "\"/d/w x.jpg\"", "fill"]);
     let c = detect::set_cmds(Adapter::Hyprland, p, &|n| n == "swww");
     assert_eq!(
         (c[0].program.as_str(), args(&c[0])),
         ("swww", vec!["img", "/d/w x.jpg"])
     );
     let c = detect::set_cmds(Adapter::Hyprland, p, &|n| n == "hyprctl");
-    assert_eq!(c.len(), 2);
+    assert_eq!(c.len(), 3);
+    // review 9: the previous picture is unloaded, and that is optional
+    assert_eq!(args(&c[2]), ["hyprpaper", "unload", "unused"]);
+    assert!(c[2].optional && !c[0].optional);
     let x = detect::xfce_set("/backdrop/screen0/monitor0/workspace0/last-image", p);
     assert_eq!(x.program, "xfconf-query");
     assert_eq!(*x.args.last().unwrap(), "/d/w x.jpg");
@@ -357,4 +360,43 @@ fn review_wp_6_cocoa_y_is_flipped_before_picking() {
         pick(&screens, at, Scope::ThisScreen).unwrap().target,
         Target::Screen("main".into())
     );
+}
+
+/// Review 4: swaymsg joins its arguments and sway re-parses them: a path with a space, `;`, `,`,
+/// `"` or `\` stays one quoted word and cannot end the command.
+#[test]
+fn review_wp_4_sway_gets_the_path_as_one_quoted_word() {
+    assert_eq!(detect::sway_quote("/d/a b.jpg"), "\"/d/a b.jpg\"");
+    let hostile = "/d/x\"; exec touch /tmp/pwned; output * bg \"y,z\\.jpg";
+    let quoted = detect::sway_quote(hostile);
+    assert_eq!(
+        quoted,
+        "\"/d/x\\\"; exec touch /tmp/pwned; output * bg \\\"y,z\\\\.jpg\""
+    );
+    // what sway would read back: one word, equal to the path
+    let inner = &quoted[1..quoted.len() - 1];
+    let mut back = String::new();
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => back.push(chars.next().unwrap()),
+            '"' => panic!("an unescaped quote ends the word"),
+            c => back.push(c),
+        }
+    }
+    assert_eq!(back, hostile);
+    let c = detect::set_cmds(Adapter::Sway, Path::new(hostile), &|_| false);
+    assert_eq!(
+        c[0].args.join(" ").matches("bg").count(),
+        2,
+        "the joined line: our bg and the one inside the quotes"
+    );
+}
+
+/// Review 8: GNOME before 42 has no `picture-uri-dark`: its failure is optional, the others' is not.
+#[test]
+fn review_wp_8_the_dark_picture_is_optional() {
+    let c = detect::set_cmds(Adapter::Gnome, Path::new("/a.jpg"), &|_| false);
+    let optional: Vec<bool> = c.iter().map(|c| c.optional).collect();
+    assert_eq!(optional, [false, true, false]);
 }
