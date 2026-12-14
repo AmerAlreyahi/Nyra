@@ -321,6 +321,25 @@ fn map_event(ev: souvlaki::MediaControlEvent) -> Option<Event> {
     }
 }
 
+/// Sends metadata (with optional cover URL). If sending with a cover returns `Err` (e.g. Windows
+/// SMTC rejecting a cover path), clears the previous thumbnail with an empty metadata update and
+/// retries text-only so title/artist/duration still appear without stale artwork (review2_mk_7).
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+fn push_metadata_with_fallback(
+    meta: &Metadata,
+    cover_url: Option<&str>,
+    mut send: impl FnMut(&Metadata, Option<&str>) -> Result<(), ()>,
+) -> Result<(), ()> {
+    if send(meta, cover_url).is_ok() {
+        return Ok(());
+    }
+    if cover_url.is_some() {
+        let _ = send(&Metadata::default(), None);
+        return send(meta, None);
+    }
+    Err(())
+}
+
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 fn souvlaki_worker(
     hwnd: Option<isize>,
@@ -366,40 +385,22 @@ fn souvlaki_worker(
                 }
                 if let Some(c) = &mut controls {
                     let cover_url = cover_file.resolve(cover.as_ref());
-                    let md = souvlaki::MediaMetadata {
-                        title: Some(&meta.title),
-                        artist: meta.artist.as_deref(),
-                        album: meta.album.as_deref(),
-                        duration: meta.duration,
-                        cover_url: cover_url.as_deref(),
-                    };
-                    // If setting metadata with cover art fails (e.g. Windows SMTC rejecting a
-                    // cover path), retry without cover_url so title/artist/duration still show.
-                    let md_res = catch_unwind(AssertUnwindSafe(|| c.set_metadata(md)));
-                    let ok = match md_res {
-                        Ok(Ok(())) => true,
-                        Ok(Err(_)) => false,
-                        Err(_) => {
-                            drop(controls.take());
-                            cover_file.clear();
-                            break;
-                        }
-                    };
-                    if !ok && cover_url.is_some() {
-                        let fallback_res = catch_unwind(AssertUnwindSafe(|| {
-                            c.set_metadata(souvlaki::MediaMetadata {
-                                title: Some(&meta.title),
-                                artist: meta.artist.as_deref(),
-                                album: meta.album.as_deref(),
-                                duration: meta.duration,
-                                cover_url: None,
-                            })
-                        }));
-                        if fallback_res.is_err() {
-                            drop(controls.take());
-                            cover_file.clear();
-                            break;
-                        }
+                    let send_res = catch_unwind(AssertUnwindSafe(|| {
+                        push_metadata_with_fallback(&meta, cover_url.as_deref(), |m, url| {
+                            let md = souvlaki::MediaMetadata {
+                                title: (!m.title.is_empty()).then_some(m.title.as_str()),
+                                artist: m.artist.as_deref(),
+                                album: m.album.as_deref(),
+                                duration: m.duration,
+                                cover_url: url,
+                            };
+                            c.set_metadata(md).map_err(|_| ())
+                        })
+                    }));
+                    if send_res.is_err() {
+                        drop(controls.take());
+                        cover_file.clear();
+                        break;
                     }
                     let pb = match playback {
                         Playback::Playing(pos) => souvlaki::MediaPlayback::Playing {
@@ -464,4 +465,39 @@ fn clear_macos_now_playing() {
             }
         }
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn review2_mk_7_text_only_fallback_clears_previous_thumbnail_then_sends_text() {
+        let meta = Metadata {
+            title: "Glass Harbour".into(),
+            artist: Some("A. Composer".into()),
+            album: Some("Tides".into()),
+            duration: Some(Duration::from_secs(180)),
+            cover_key: Some("k1".into()),
+        };
+        let mut recorded: Vec<(String, Option<String>)> = Vec::new();
+        let res =
+            push_metadata_with_fallback(&meta, Some("file://C:\\bad\\cover.jpg"), |m, url| {
+                recorded.push((m.title.clone(), url.map(str::to_string)));
+                if url.is_some() { Err(()) } else { Ok(()) }
+            });
+        assert!(res.is_ok());
+        assert_eq!(
+            recorded,
+            vec![
+                (
+                    "Glass Harbour".into(),
+                    Some("file://C:\\bad\\cover.jpg".into())
+                ),
+                (String::new(), None),
+                ("Glass Harbour".into(), None),
+            ],
+            "fallback must clear previous thumbnail before sending text-only metadata"
+        );
+    }
 }
