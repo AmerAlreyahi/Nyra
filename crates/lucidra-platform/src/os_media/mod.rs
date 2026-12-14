@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! OS media keys and now-playing panel integration (`docs/specs/media-keys.md`, AC-MK-1..6).
 //!
-//! Wraps `souvlaki` (SMTC on Windows, MPNowPlayingInfoCenter on macOS, MPRIS over `zbus` on Linux)
-//! on a dedicated worker thread so nothing ever blocks the UI thread. When Linux has no D-Bus
-//! session bus (headless / container), registration silently disables itself without errors.
+//! - **Linux:** native event-driven MPRIS 2 over `zbus` (`mpris.rs`, zero polling).
+//! - **Windows & macOS:** `souvlaki` (SMTC / MPNowPlayingInfoCenter) on a dedicated worker thread.
+//!
+//! All OS and temp-file calls run on the worker thread so nothing ever blocks the UI thread.
+//! When Linux has no D-Bus session bus (headless / container), registration silently disables
+//! itself once without retries until the setting is toggled.
 
 pub mod metadata;
+#[cfg(target_os = "linux")]
+mod mpris;
 
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -53,10 +59,10 @@ enum Cmd {
     Shutdown,
 }
 
-/// Live OS media-controls handle backed by a worker thread running `souvlaki::MediaControls`.
+/// Live OS media-controls handle backed by a worker thread.
 ///
-/// All `souvlaki` and temp-file calls run on the worker thread; every method here only queues a
-/// channel message and returns immediately (AC-MK-3).
+/// All OS and temp-file calls run on the worker thread; every method here only queues a channel
+/// message and returns immediately (AC-MK-3).
 pub struct OsMedia {
     tx: mpsc::Sender<Cmd>,
     worker: Option<JoinHandle<()>>,
@@ -65,8 +71,7 @@ pub struct OsMedia {
 
 impl OsMedia {
     /// Spawns the worker thread. `hwnd` is the Win32 window handle on Windows (`None` elsewhere);
-    /// `on_event` is invoked from `souvlaki`'s callback thread whenever an OS media key or panel
-    /// control is triggered.
+    /// `on_event` is invoked whenever an OS media key or panel control is triggered.
     pub fn start(
         hwnd: Option<isize>,
         on_event: impl Fn(Event) + Send + Sync + 'static,
@@ -82,7 +87,19 @@ impl OsMedia {
         let worker = std::thread::Builder::new()
             .name("lucidra-os-media".into())
             .spawn(move || {
-                let _ = catch_unwind(AssertUnwindSafe(|| worker_loop(hwnd, rx, on_event)));
+                #[cfg(any(target_os = "windows", target_os = "macos"))]
+                let _ = catch_unwind(AssertUnwindSafe(|| {
+                    souvlaki_worker(hwnd, rx, on_event);
+                }));
+                #[cfg(target_os = "linux")]
+                {
+                    let _ = hwnd;
+                    linux_worker(rx, on_event);
+                }
+                #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+                {
+                    let _ = (hwnd, rx, on_event);
+                }
                 flag.store(false, Ordering::Release);
             })
             .ok()?;
@@ -129,29 +146,123 @@ impl Drop for OsMedia {
     }
 }
 
-/// Probes whether the current environment can register a real `souvlaki::MediaControls` session
-/// (used by the real-backend smoke test; on Linux requires a D-Bus session bus).
+/// Probes whether the current environment can register a real OS media session, publish metadata
+/// and playback, receive a control callback (Linux MPRIS round-trip), and unregister cleanly.
 pub fn probe_registration(hwnd: Option<isize>) -> Result<(), String> {
-    let mut controls = make_controls(hwnd)?;
-    controls
-        .attach(|_| {})
-        .map_err(|e| format!("attach failed: {e:?}"))?;
-    controls
-        .set_metadata(souvlaki::MediaMetadata {
-            title: Some("Lucidra Smoke"),
-            ..Default::default()
-        })
-        .map_err(|e| format!("set_metadata failed: {e:?}"))?;
-    controls
-        .set_playback(souvlaki::MediaPlayback::Playing {
-            progress: Some(souvlaki::MediaPosition(Duration::from_secs(1))),
-        })
-        .map_err(|e| format!("set_playback failed: {e:?}"))?;
-    let _ = controls.set_playback(souvlaki::MediaPlayback::Stopped);
-    let _ = controls.detach();
-    Ok(())
+    #[cfg(target_os = "linux")]
+    {
+        let _ = hwnd;
+        let (tx, rx) = mpsc::channel();
+        let mut session = mpris::Session::connect(Arc::new(move |ev| {
+            let _ = tx.send(ev);
+        }))?;
+        let name = session.bus_name().to_string();
+        session.update(
+            &Metadata {
+                title: "Lucidra Smoke".into(),
+                artist: Some("Lucidra".into()),
+                album: None,
+                duration: Some(Duration::from_secs(60)),
+                cover_key: None,
+            },
+            None,
+            Playback::Paused(Duration::from_secs(5)),
+        )?;
+        // Round-trip over the real D-Bus session bus: call PlayPause and verify the callback fires.
+        let client = zbus::blocking::Connection::session()
+            .map_err(|e| format!("D-Bus client connect failed: {e}"))?;
+        let proxy = zbus::blocking::Proxy::new(
+            &client,
+            name.as_str(),
+            "/org/mpris/MediaPlayer2",
+            "org.mpris.MediaPlayer2.Player",
+        )
+        .map_err(|e| format!("MPRIS proxy failed: {e}"))?;
+        proxy
+            .call_method("PlayPause", &())
+            .map_err(|e| format!("MPRIS PlayPause call failed: {e}"))?;
+        let got = rx
+            .recv_timeout(Duration::from_secs(2))
+            .map_err(|_| "MPRIS PlayPause callback did not arrive".to_string())?;
+        if got != Event::Toggle {
+            return Err(format!("expected Event::Toggle, got {got:?}"));
+        }
+        drop(session);
+        Ok(())
+    }
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        let mut controls = make_controls(hwnd)?;
+        controls
+            .attach(|_| {})
+            .map_err(|e| format!("attach failed: {e:?}"))?;
+        controls
+            .set_metadata(souvlaki::MediaMetadata {
+                title: Some("Lucidra Smoke"),
+                ..Default::default()
+            })
+            .map_err(|e| format!("set_metadata failed: {e:?}"))?;
+        controls
+            .set_playback(souvlaki::MediaPlayback::Playing {
+                progress: Some(souvlaki::MediaPosition(Duration::from_secs(1))),
+            })
+            .map_err(|e| format!("set_playback failed: {e:?}"))?;
+        let _ = controls.set_playback(souvlaki::MediaPlayback::Stopped);
+        let _ = controls.detach();
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    {
+        let _ = hwnd;
+        Err("unsupported OS".into())
+    }
 }
 
+#[cfg(target_os = "linux")]
+fn linux_worker(rx: mpsc::Receiver<Cmd>, on_event: Arc<dyn Fn(Event) + Send + Sync>) {
+    let mut session: Option<mpris::Session> = None;
+    let mut unavailable = false;
+    let mut cover_file = CoverFile::default();
+
+    while let Ok(cmd) = rx.recv() {
+        match cmd {
+            Cmd::Update {
+                meta,
+                cover,
+                playback,
+            } => {
+                if unavailable {
+                    continue;
+                }
+                if session.is_none() {
+                    match mpris::Session::connect(on_event.clone()) {
+                        Ok(s) => session = Some(s),
+                        Err(_) => {
+                            // No D-Bus session bus: silently stay off without retrying (AC-MK-5).
+                            unavailable = true;
+                            continue;
+                        }
+                    }
+                }
+                if let Some(s) = &mut session {
+                    let cover_url = cover_file.resolve(cover.as_ref());
+                    let _ = s.update(&meta, cover_url.as_deref(), playback);
+                }
+            }
+            Cmd::Unregister => {
+                session = None;
+                cover_file.clear();
+            }
+            Cmd::Shutdown => {
+                drop(session.take());
+                cover_file.clear();
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 fn make_controls(hwnd: Option<isize>) -> Result<souvlaki::MediaControls, String> {
     #[cfg(target_os = "windows")]
     let raw_hwnd = Some(hwnd.ok_or_else(|| "missing HWND".to_string())? as *mut std::ffi::c_void);
@@ -170,6 +281,7 @@ fn make_controls(hwnd: Option<isize>) -> Result<souvlaki::MediaControls, String>
         .map_err(|e| format!("{e:?}"))
 }
 
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 fn map_event(ev: souvlaki::MediaControlEvent) -> Option<Event> {
     use souvlaki::{MediaControlEvent as E, SeekDirection};
     match ev {
@@ -195,10 +307,11 @@ fn map_event(ev: souvlaki::MediaControlEvent) -> Option<Event> {
     }
 }
 
-fn worker_loop(
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn souvlaki_worker(
     hwnd: Option<isize>,
     rx: mpsc::Receiver<Cmd>,
-    on_event: std::sync::Arc<dyn Fn(Event) + Send + Sync>,
+    on_event: Arc<dyn Fn(Event) + Send + Sync>,
 ) {
     let mut controls: Option<souvlaki::MediaControls> = None;
     let mut unavailable = false;
@@ -218,13 +331,15 @@ fn worker_loop(
                     match make_controls(hwnd) {
                         Ok(mut c) => {
                             let cb = on_event.clone();
-                            if c.attach(move |ev| {
-                                if let Some(mapped) = map_event(ev) {
-                                    cb(mapped);
-                                }
-                            })
-                            .is_ok()
-                            {
+                            let ok = catch_unwind(AssertUnwindSafe(|| {
+                                c.attach(move |ev| {
+                                    if let Some(mapped) = map_event(ev) {
+                                        cb(mapped);
+                                    }
+                                })
+                            }))
+                            .is_ok_and(|r| r.is_ok());
+                            if ok {
                                 controls = Some(c);
                             } else {
                                 unavailable = true;
@@ -232,8 +347,6 @@ fn worker_loop(
                             }
                         }
                         Err(_) => {
-                            // Linux without D-Bus session bus, or unsupported headless env:
-                            // silently stay off (AC-MK-5).
                             unavailable = true;
                             continue;
                         }
@@ -250,14 +363,18 @@ fn worker_loop(
                     };
                     // If setting metadata with cover art fails (e.g. Windows SMTC rejecting a
                     // cover path), retry without cover_url so title/artist/duration still show.
-                    if c.set_metadata(md).is_err() && cover_url.is_some() {
-                        let _ = c.set_metadata(souvlaki::MediaMetadata {
-                            title: Some(&meta.title),
-                            artist: meta.artist.as_deref(),
-                            album: meta.album.as_deref(),
-                            duration: meta.duration,
-                            cover_url: None,
-                        });
+                    let ok = catch_unwind(AssertUnwindSafe(|| c.set_metadata(md)))
+                        .is_ok_and(|r| r.is_ok());
+                    if !ok && cover_url.is_some() {
+                        let _ = catch_unwind(AssertUnwindSafe(|| {
+                            c.set_metadata(souvlaki::MediaMetadata {
+                                title: Some(&meta.title),
+                                artist: meta.artist.as_deref(),
+                                album: meta.album.as_deref(),
+                                duration: meta.duration,
+                                cover_url: None,
+                            })
+                        }));
                     }
                     let pb = match playback {
                         Playback::Playing(pos) => souvlaki::MediaPlayback::Playing {
@@ -268,20 +385,24 @@ fn worker_loop(
                         },
                         Playback::Stopped => souvlaki::MediaPlayback::Stopped,
                     };
-                    let _ = c.set_playback(pb);
+                    let _ = catch_unwind(AssertUnwindSafe(|| c.set_playback(pb)));
                 }
             }
             Cmd::Unregister => {
                 if let Some(mut c) = controls.take() {
-                    let _ = c.set_playback(souvlaki::MediaPlayback::Stopped);
-                    let _ = c.detach();
+                    let _ = catch_unwind(AssertUnwindSafe(|| {
+                        let _ = c.set_playback(souvlaki::MediaPlayback::Stopped);
+                        let _ = c.detach();
+                    }));
                 }
                 cover_file.clear();
             }
             Cmd::Shutdown => {
                 if let Some(mut c) = controls.take() {
-                    let _ = c.set_playback(souvlaki::MediaPlayback::Stopped);
-                    let _ = c.detach();
+                    let _ = catch_unwind(AssertUnwindSafe(|| {
+                        let _ = c.set_playback(souvlaki::MediaPlayback::Stopped);
+                        let _ = c.detach();
+                    }));
                 }
                 cover_file.clear();
                 break;
