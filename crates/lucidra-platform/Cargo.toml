@@ -43,6 +43,10 @@ libc = "0.2"
 # on these few classes. MIT OR Apache-2.0 OR Zlib.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+# NSScreen is main-thread-only: the calls run there through `run_on_main` (a dispatch_sync to the
+# main queue). Already in the tree (0.3.1, through objc2-app-kit's dependencies); no new crate.
+# Apache-2.0 OR MIT OR Zlib.
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "block2", "objc2"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSScreen", "NSWorkspace", "objc2-core-foundation"] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "NSDictionary",
