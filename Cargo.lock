@@ -2441,6 +2441,7 @@ dependencies = [
  "lucidra-build-id",
  "lucidra-core",
  "lucidra-media",
+ "moxcms",
  "rawler",
  "rayon",
  "resvg",

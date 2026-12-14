@@ -22,8 +22,9 @@ editors carry ICC profiles; drawn as sRGB they look dull or shifted.
   with a CMYK profile converts if the crate supports it, else shows as before.
 - **AC-CM-5 Proof.** Tests per AC with generated fixtures (a P3 and an Adobe RGB profile from the crate or
   public-domain profiles, with their licence noted): known colours land within ΔE < 2 of their sRGB
-  values; fuzz the profile parser path (scratch harness in the session note); a golden of a P3 test image
-  before/after in the Viewer.
+  values; fuzz the profile parser path (scratch harness in the session note).
+  (Lead decision 2026-12-14: no Viewer golden; the decode-level tests, which compare pixels against an
+  independent reference, are the proof.)
 - **AC-CM-6 Dependency.** The crate (`moxcms` as planned, or `qcms` / `lcms2`) justified per AGENTS rule 9:
   licence (GPL-3.0-or-later compatible), size delta, `default-features = false`, maintenance.
 
