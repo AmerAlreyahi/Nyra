@@ -400,3 +400,27 @@ fn review_wp_8_the_dark_picture_is_optional() {
     let optional: Vec<bool> = c.iter().map(|c| c.optional).collect();
     assert_eq!(optional, [false, true, false]);
 }
+
+/// WP-2 item 3: GNOME before 42 has no `picture-uri-dark`: its failed `get` adds nothing, any other
+/// failed `get` makes the answer unknown.
+#[test]
+fn review_wp2_3_a_failed_get_of_the_dark_key_is_optional() {
+    let cmds = detect::get_cmds(Adapter::Gnome);
+    assert_eq!(cmds.len(), 2);
+    let light = Some("'file:///w/a.jpg'".to_string());
+    let both = [
+        (&cmds[0], light.clone()),
+        (&cmds[1], Some("'file:///w/b.jpg'".into())),
+    ];
+    assert_eq!(
+        detect::in_use_of(&both),
+        Some(vec![PathBuf::from("/w/a.jpg"), PathBuf::from("/w/b.jpg")])
+    );
+    let no_dark = [(&cmds[0], light.clone()), (&cmds[1], None)];
+    assert_eq!(
+        detect::in_use_of(&no_dark),
+        Some(vec![PathBuf::from("/w/a.jpg")])
+    );
+    let no_light = [(&cmds[0], None), (&cmds[1], light)];
+    assert_eq!(detect::in_use_of(&no_light), None);
+}

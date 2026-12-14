@@ -173,7 +173,11 @@ pub fn get_cmds(a: Adapter) -> Vec<Cmd> {
     match gsettings(a) {
         Some((schema, keys, _)) => keys
             .iter()
-            .map(|k| Cmd::new("gsettings", &["get", schema, k]))
+            .map(|k| Cmd {
+                // (GNOME before 42 has no `picture-uri-dark`)
+                optional: k.ends_with("-dark"),
+                ..Cmd::new("gsettings", &["get", schema, k])
+            })
             .collect(),
         None => Vec::new(),
     }
@@ -189,6 +193,21 @@ pub fn parse_got(out: &str) -> Option<PathBuf> {
         None if s.is_empty() => None,
         None => Some(PathBuf::from(s)),
     }
+}
+
+/// What `get_cmds`' answers say is in use: each command with its answer (`None`: it failed). A
+/// required command that failed makes the whole list unknown (`None`); an optional one (the dark
+/// picture on GNOME before 42) that failed, or an empty answer, adds nothing.
+pub fn in_use_of(answers: &[(&Cmd, Option<String>)]) -> Option<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    for (cmd, answer) in answers {
+        match answer {
+            Some(text) => out.extend(parse_got(text)),
+            None if cmd.optional => {}
+            None => return None,
+        }
+    }
+    Some(out)
 }
 
 /// XFCE: the `last-image` properties in `xfconf-query -c xfce4-desktop -l`'s listing.
