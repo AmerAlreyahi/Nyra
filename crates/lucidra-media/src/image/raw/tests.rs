@@ -124,6 +124,7 @@ fn ac_raw_3_no_preview_and_tiny_preview_develop_directly() {
             stages.push("full");
         }
         Ok(Step::Preview(_)) => stages.push("preview"),
+        Ok(Step::Animated(_)) => stages.push("animated"),
         Err(e) => panic!("unexpected error: {e}"),
     });
     assert_eq!(stages, ["header", "meta", "full"]);

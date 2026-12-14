@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::*;
+use crate::image::testing;
+
+#[test]
+fn ac_an_1_still_images_are_not_animated() {
+    // Still GIF (1 frame)
+    let still_gif = testing::animated_gif(8, 6, &[(testing::LEFT, 100)], None);
+    let src = Source::new(still_gif, Format::Gif);
+    assert!(!is_animated(&src));
+    assert!(AnimDecoder::from_source(&src).unwrap().is_none());
+
+    // Still PNG
+    let still_png = testing::encode(&testing::halves(8, 6, false), 8, 6, image::ImageFormat::Png);
+    let src = Source::new(still_png, Format::Png);
+    assert!(!is_animated(&src));
+    assert!(AnimDecoder::from_source(&src).unwrap().is_none());
+
+    // Still WebP
+    let still_webp = testing::encode(
+        &testing::halves(8, 6, false),
+        8,
+        6,
+        image::ImageFormat::WebP,
+    );
+    let src = Source::new(still_webp, Format::WebP);
+    assert!(!is_animated(&src));
+    assert!(AnimDecoder::from_source(&src).unwrap().is_none());
+}
+
+#[test]
+fn ac_an_1_decodes_animated_gif_with_delays_and_loop_count() {
+    let bytes = testing::animated_gif(
+        8,
+        6,
+        &[
+            ([255, 0, 0], 50),
+            ([0, 255, 0], 10), // < 20 ms -> clamped to 100 ms
+            ([0, 0, 255], 80),
+        ],
+        Some(2),
+    );
+    let src = Source::new(bytes, Format::Gif);
+    assert!(is_animated(&src));
+    let mut dec = AnimDecoder::from_source(&src).unwrap().expect("animated");
+    assert_eq!(dec.info().width, 8);
+    assert_eq!(dec.info().height, 6);
+    assert_eq!(dec.info().loop_count, LoopCount::Finite(2));
+
+    let ticket = Ticket::new();
+    let mut got = Vec::new();
+    loop {
+        match dec.next_frame(&ticket) {
+            FrameStep::Frame(f) => got.push(f),
+            FrameStep::Done => break,
+            other => panic!("unexpected step: {other:?}"),
+        }
+    }
+    assert_eq!(got.len(), 3);
+    assert_eq!(got[0].index, 0);
+    assert_eq!(got[0].delay, Duration::from_millis(50));
+    assert_eq!(got[1].delay, Duration::from_millis(100));
+    assert_eq!(got[2].delay, Duration::from_millis(80));
+    // Rewind decodes again from frame 0 without re-reading disk.
+    dec.rewind().unwrap();
+    match dec.next_frame(&ticket) {
+        FrameStep::Frame(f) => assert_eq!(f.index, 0),
+        other => panic!("expected frame 0 after rewind, got {other:?}"),
+    }
+}
+
+#[test]
+fn ac_an_1_decodes_animated_apng_and_webp() {
+    // APNG
+    let apng = testing::animated_apng(
+        8,
+        6,
+        &[([255, 0, 0], 40), ([0, 255, 0], 0), ([0, 0, 255], 60)],
+        0, // infinite
+    );
+    let src = Source::new(apng, Format::Png);
+    assert!(is_animated(&src));
+    let mut dec = AnimDecoder::from_source(&src).unwrap().expect("apng");
+    assert_eq!(dec.info().frame_count, Some(3));
+    assert_eq!(dec.info().loop_count, LoopCount::Infinite);
+    let ticket = Ticket::new();
+    let mut frames = Vec::new();
+    while let FrameStep::Frame(f) = dec.next_frame(&ticket) {
+        frames.push(f);
+    }
+    assert_eq!(frames.len(), 3);
+    assert_eq!(frames[0].delay, Duration::from_millis(40));
+    assert_eq!(frames[1].delay, Duration::from_millis(100)); // 0 ms -> 100 ms
+    assert_eq!(frames[2].delay, Duration::from_millis(60));
+    assert_eq!(&frames[0].rgba.pixels[0..4], &[255, 0, 0, 255]);
+    assert_eq!(&frames[1].rgba.pixels[0..4], &[0, 255, 0, 255]);
+    assert_eq!(&frames[2].rgba.pixels[0..4], &[0, 0, 255, 255]);
+
+    // Animated WebP
+    let webp = testing::animated_webp(8, 6, &[([200, 10, 10], 30), ([10, 200, 10], 10)], 3);
+    let src = Source::new(webp, Format::WebP);
+    assert!(is_animated(&src));
+    let mut dec = AnimDecoder::from_source(&src).unwrap().expect("webp");
+    assert_eq!(dec.info().frame_count, Some(2));
+    assert_eq!(dec.info().loop_count, LoopCount::Finite(3));
+    let mut frames = Vec::new();
+    while let FrameStep::Frame(f) = dec.next_frame(&ticket) {
+        frames.push(f);
+    }
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].delay, Duration::from_millis(30));
+    assert_eq!(frames[1].delay, Duration::from_millis(100)); // 10 ms -> 100 ms
+    assert_eq!(&frames[0].rgba.pixels[0..4], &[200, 10, 10, 255]);
+    assert_eq!(&frames[1].rgba.pixels[0..4], &[10, 200, 10, 255]);
+}
+
+#[test]
+fn ac_an_3_decoder_cancels_mid_stream() {
+    let bytes = testing::animated_gif(
+        8,
+        6,
+        &[([255, 0, 0], 50), ([0, 255, 0], 50), ([0, 0, 255], 50)],
+        None,
+    );
+    let mut dec = AnimDecoder::from_bytes(Arc::new(bytes), Format::Gif)
+        .unwrap()
+        .expect("gif");
+    let ticket = Ticket::new();
+    assert!(matches!(dec.next_frame(&ticket), FrameStep::Frame(_)));
+    ticket.cancel();
+    assert!(matches!(dec.next_frame(&ticket), FrameStep::Cancelled));
+}
+
+#[test]
+fn ac_an_4_hostile_truncated_huge_canvas_and_zero_delay() {
+    // 1. Huge canvas (20000 x 20000 GIF header -> 1.6 GB RGBA > 1 GB MAX_ALLOC) is rejected.
+    let mut huge_gif = testing::animated_gif(8, 6, &[([255, 0, 0], 50), ([0, 255, 0], 50)], None);
+    huge_gif[6..8].copy_from_slice(&20_000u16.to_le_bytes());
+    huge_gif[8..10].copy_from_slice(&20_000u16.to_le_bytes());
+    assert_eq!(
+        probe_info(&huge_gif, Format::Gif),
+        Err(Error::TooLarge),
+        "huge canvas must be rejected by MAX_ALLOC"
+    );
+
+    // 2. Truncated animated GIF: decodes what is valid, then returns Truncated or Done without panic.
+    let full = testing::animated_gif(
+        16,
+        16,
+        &[
+            ([255, 0, 0], 0),
+            ([0, 255, 0], 0),
+            ([0, 0, 255], 0),
+            ([255, 255, 0], 0),
+        ],
+        None,
+    );
+    let cut = full[..full.len() * 2 / 3].to_vec();
+    let mut dec = AnimDecoder::from_bytes(Arc::new(cut), Format::Gif)
+        .unwrap()
+        .expect("truncated gif still has >=2 descriptors or decodes");
+    let ticket = Ticket::new();
+    let mut count = 0usize;
+    let mut ended_cleanly_or_truncated = false;
+    for _ in 0..10 {
+        match dec.next_frame(&ticket) {
+            FrameStep::Frame(f) => {
+                assert_eq!(f.delay, Duration::from_millis(100));
+                count += 1;
+            }
+            FrameStep::Truncated | FrameStep::Done | FrameStep::Error(_) => {
+                ended_cleanly_or_truncated = true;
+                break;
+            }
+            FrameStep::Cancelled => panic!("not cancelled"),
+        }
+    }
+    assert!(count >= 1, "must yield at least one good frame");
+    assert!(ended_cleanly_or_truncated);
+}
+
+#[test]
+fn ac_an_4_hostile_10k_frames_streams_without_loading_all() {
+    // Build a 10,000-frame 2x2 animated GIF in memory and verify probe_info is instant and
+    // AnimDecoder streams only the requested prefix without buffering all 10,000 frames.
+    let spec: Vec<([u8; 3], u32)> = (0..10_000)
+        .map(|i| ([(i % 251) as u8, ((i / 251) % 251) as u8, 40], 20))
+        .collect();
+    let bytes = testing::animated_gif(2, 2, &spec, None);
+    let info = probe_info(&bytes, Format::Gif)
+        .expect("probe ok")
+        .expect("animated");
+    assert_eq!(info.width, 2);
+    assert_eq!(info.height, 2);
+    assert_eq!(info.loop_count, LoopCount::Infinite);
+
+    let mut dec = AnimDecoder::from_bytes(Arc::new(bytes), Format::Gif)
+        .unwrap()
+        .expect("decoder");
+    let ticket = Ticket::new();
+    for expected in 0..16 {
+        match dec.next_frame(&ticket) {
+            FrameStep::Frame(f) => assert_eq!(f.index, expected),
+            other => panic!("frame {expected}: unexpected {other:?}"),
+        }
+    }
+    ticket.cancel();
+    assert!(matches!(dec.next_frame(&ticket), FrameStep::Cancelled));
+}

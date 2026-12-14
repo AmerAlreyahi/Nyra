@@ -17,7 +17,7 @@ pub use crate::cover::Rgba;
 /// The full level's longest side (ADR 0011 §6: no tiles yet; every GPU and iced's atlas take it).
 pub const MAX_SIDE: u32 = 8192;
 /// What `image` may allocate for one decode (a 100 MP RGBA16 TIFF is 800 MB: refused, not an OOM).
-const MAX_ALLOC: u64 = 1 << 30;
+pub(super) const MAX_ALLOC: u64 = 1 << 30;
 /// The largest file the Viewer reads (review B1: a 4 GB PSB or `/dev/zero` named `.jpg` is refused
 /// before a byte is read, not read until memory runs out).
 pub const MAX_FILE_BYTES: u64 = 512 << 20;
@@ -692,7 +692,7 @@ fn decode_image(bytes: &[u8], format: Format) -> Result<Rgba, Error> {
     })
 }
 
-fn image_error(e: image::ImageError) -> Error {
+pub(super) fn image_error(e: image::ImageError) -> Error {
     match e {
         image::ImageError::Limits(_) => Error::TooLarge,
         image::ImageError::Unsupported(u) => Error::Damaged(u.to_string()),
