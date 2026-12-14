@@ -68,3 +68,41 @@ fn the_played_range_grows_from_the_left_in_rtl_too() {
         assert!(!at(180), "rtl {rtl}: the right end is not");
     }
 }
+
+/// AC-AB-2: A-only draws an accent mark at A without a band; A-B draws both marks and the tinted
+/// span in LTR and RTL (the rail stays LTR).
+#[test]
+fn ac_ab_2_scrubber_draws_a_only_mark_and_ab_span_in_ltr_and_rtl() {
+    use crate::testing::shot;
+    for rtl in [false, true] {
+        let _d = dir::scope(rtl);
+        let accent = c().accent.into_rgba8();
+        // A-only at 50% (x = 100 in a 200 px rail), position at 10% (x = 20)
+        let a_only = Scrubber::<()>::new(100.0, 10.0).ab_span(50.0, None).thin();
+        let px_a = shot::render(a_only, 200, 14);
+        let mid_accent =
+            |px: &[u8], x: usize| px[(7 * 200 + x) * 4..(7 * 200 + x) * 4 + 4] == accent;
+        assert!(mid_accent(&px_a, 100), "rtl {rtl}: A mark at x=100");
+        assert!(!mid_accent(&px_a, 150), "rtl {rtl}: no B mark yet");
+
+        // A-B from 50% to 75% (x = 100..150): both marks appear, and the band tints pixels above
+        // the rail (row y = 3, where the 3px thin rail does not reach but the 10px AB_BAND does).
+        let ab = Scrubber::<()>::new(100.0, 10.0)
+            .ab_span(50.0, Some(75.0))
+            .thin();
+        let px_ab = shot::render(ab, 200, 14);
+        assert!(mid_accent(&px_ab, 100), "rtl {rtl}: A mark at x=100");
+        assert!(mid_accent(&px_ab, 150), "rtl {rtl}: B mark at x=150");
+        let band_px = &px_ab[(3 * 200 + 125) * 4..(3 * 200 + 125) * 4 + 4];
+        let outside_px = &px_ab[(3 * 200 + 180) * 4..(3 * 200 + 180) * 4 + 4];
+        assert_ne!(band_px, outside_px, "rtl {rtl}: A-B span is tinted");
+    }
+}
+
+#[test]
+fn review_ab_7_ab_delegates_to_ab_span() {
+    let a = Scrubber::<()>::new(100.0, 10.0).ab(75.0, 50.0);
+    let b = Scrubber::<()>::new(100.0, 10.0).ab_span(75.0, Some(50.0));
+    assert_eq!(a.ab, Some((50.0, Some(75.0))));
+    assert_eq!(a.ab, b.ab);
+}
