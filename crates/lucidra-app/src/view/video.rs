@@ -452,20 +452,13 @@ pub(super) fn loop_chips<'a>(v: &Video, s: &'static Strings) -> Vec<Element<'a, 
 fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let card_w = geometry(state).0;
     let card = media::chrome_dark(move || {
-        let specs = loop_chip_specs(v, s);
-        let chips_w: f32 = specs
-            .iter()
-            .map(|(label, _, _)| chip::ab_chip_width(label) + 4.0)
-            .sum();
-        let chips = specs
-            .into_iter()
-            .map(|(label, tip, msg)| status_chip(label, tip, msg));
+        let chips = loop_chips(v, s);
         let role = Role::ROW_TITLE;
         let line = text::cut(
             &v.title(),
             text::size(role),
             text::font(role),
-            title_room(card_w, v.narrow(), chips_w),
+            title_room(card_w, v, s),
         );
         let title = text::text(role, line).color(c().text);
         let mut items: Vec<Element<'a, Message>> = vec![transport(v, s)];
@@ -504,14 +497,18 @@ fn card<'a>(v: &'a Video, state: &'a State, s: &'static Strings) -> Element<'a, 
 
 /// The title's room in the transport row: the card's inside less both clusters (and any active
 /// loop chips, measured via `chip::ab_chip_width`) and their gaps.
-fn title_room(card_w: f32, narrow: bool, chips_w: f32) -> f32 {
+fn title_room(card_w: f32, v: &Video, s: &'static Strings) -> f32 {
     let inner = card_w - 2.0 * PAD[1];
     let transport = 4.0 * size::ICON_BUTTON + m::CONTROL_PRIMARY + 8.0 + 4.0 * GAP;
     let volume = size::ICON_BUTTON + GAP + VOLUME_W + 6.0;
-    let end = match narrow {
+    let end = match v.narrow() {
         true => volume + 2.0 * (GAP + size::ICON_BUTTON),
         false => volume + 7.0 * size::ICON_BUTTON + 44.0 + 8.0 * GAP,
     };
+    let chips_w: f32 = loop_chip_specs(v, s)
+        .iter()
+        .map(|(label, _, _)| chip::ab_chip_width(label) + 4.0)
+        .sum();
     (inner - transport - end - chips_w - 3.0 * 4.0 - 24.0).max(40.0)
 }
 
