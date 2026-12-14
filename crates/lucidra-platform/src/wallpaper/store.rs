@@ -48,22 +48,67 @@ fn ours(name: &std::ffi::OsStr) -> bool {
     })
 }
 
-/// Deletes the copies in `dir` that no screen shows (`keep`: what the OS reports as in use plus
-/// the new copy). Compared by file name: the folder is ours, and the OS may spell the path
-/// differently (case, separators). Returns how many went; a copy that cannot be deleted stays
-/// (the next set tries again).
-pub fn prune(dir: &Path, keep: &[PathBuf]) -> usize {
+/// The newest copies are always kept, whatever the OS says is in use: it may not see every screen
+/// (another macOS Space, a monitor that is unplugged now) and a copy is cheap.
+pub const KEEP_NEWEST: usize = 8;
+
+/// A copy's leftover from a write that never finished: `<16 hex>.tmp`.
+fn leftover(name: &std::ffi::OsStr) -> bool {
+    name.to_str()
+        .and_then(|n| n.strip_suffix(".tmp"))
+        .is_some_and(is_id)
+}
+
+fn is_id(id: &str) -> bool {
+    id.len() == 16
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Deletes what Lucidra left in `dir` that nothing needs: the unfinished writes, and the copies
+/// that no screen shows (`keep`: what the OS reports as in use plus the new copy) and that are not
+/// among the [`KEEP_NEWEST`]. `keep: None` is "the OS could not say": no copy is deleted then.
+/// Compared by file name: the folder is ours, and the OS may spell the path differently (case,
+/// separators). Returns how many went; a file that cannot be deleted stays (the next set tries
+/// again). Only `<16 hex>.jpg` and `<16 hex>.tmp` regular files are ever touched.
+// (AC-TR-4's scan allows exactly three `remove_file` calls in this file: two here and `discard`)
+pub fn prune(dir: &Path, keep: Option<&[PathBuf]>) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
-    let keep: Vec<&std::ffi::OsStr> = keep.iter().filter_map(|p| p.file_name()).collect();
     let mut gone = 0;
+    let mut copies = Vec::new();
     for e in entries.flatten() {
         let name = e.file_name();
-        let is_file = e.file_type().is_ok_and(|t| t.is_file());
-        if is_file && ours(&name) && !keep.contains(&name.as_os_str()) {
+        if !e.file_type().is_ok_and(|t| t.is_file()) {
+            continue;
+        }
+        if leftover(&name) {
             gone += usize::from(std::fs::remove_file(e.path()).is_ok());
+        } else if ours(&name) {
+            let at = e.metadata().and_then(|m| m.modified()).ok();
+            copies.push((at, name, e.path()));
+        }
+    }
+    let Some(keep) = keep else {
+        return gone;
+    };
+    let keep: Vec<&std::ffi::OsStr> = keep.iter().filter_map(|p| p.file_name()).collect();
+    // newest first (a copy whose time cannot be read counts as the oldest)
+    copies.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, name, path) in copies.into_iter().skip(KEEP_NEWEST) {
+        if !keep.contains(&name.as_os_str()) {
+            gone += usize::from(std::fs::remove_file(path).is_ok());
         }
     }
     gone
+}
+
+/// Deletes the copy `path` (a copy of ours that was made for a set the OS then refused). Anything
+/// that is not `<16 hex>.jpg` is left alone.
+pub fn discard(path: &Path) {
+    if path.file_name().is_some_and(ours) && path.is_file() {
+        let _ = std::fs::remove_file(path);
+    }
 }

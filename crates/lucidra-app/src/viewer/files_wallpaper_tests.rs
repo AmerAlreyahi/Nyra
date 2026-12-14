@@ -93,30 +93,49 @@ fn ac_wp_2_the_copy_is_cut_to_the_screen_it_is_for() {
 #[test]
 fn ac_wp_2_older_copies_go_but_the_ones_screens_show_and_the_undo_needs_stay() {
     let (_s, photo, dir, fake) = setup();
-    // a stale copy nothing shows
-    std::fs::write(dir.join("00000000000000c3.jpg"), "stale").unwrap();
+    // ten stale copies nothing shows, older than everything else
+    for i in 0..10u64 {
+        let f = std::fs::File::create(dir.join(format!("{:016x}.jpg", 0x100 + i))).unwrap();
+        f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(1000 + i))
+            .unwrap();
+    }
     std::fs::write(dir.join("readme.txt"), "not ours").unwrap();
     jobs::wallpaper(&fake, &photo, Scope::ThisScreen, spot(5.0), &dir);
     let now = names(&dir);
-    // a.jpg was replaced but is what Undo gives back: it stays until the next set; b stays (shown)
+    // what screens showed when the job began (the previous picture Undo gives back, and the other
+    // screen's) stays; the new copy is there; the oldest stale copies are gone, the newest eight stay
     assert!(
         now.contains(&A.to_string()) && now.contains(&B.to_string()),
         "{now:?}"
     );
-    assert!(
-        !now.contains(&"00000000000000c3.jpg".to_string()),
-        "{now:?}"
+    let copies = now.iter().filter(|n| n.ends_with(".jpg")).count();
+    assert_eq!(
+        copies,
+        2 + 1 + 5,
+        "{now:?}: A, B, the new copy and the newest stale ones"
     );
+    assert!(!now.contains(&format!("{:016x}.jpg", 0x100 + 9)), "{now:?}");
     assert!(
         now.contains(&"readme.txt".to_string()),
         "never a file that is not ours"
     );
-    assert_eq!(now.len(), 4, "{now:?}");
-    // the next set: a.jpg is no longer shown nor undoable: it goes
-    let other = photo.with_file_name("second.jpg");
-    std::fs::copy(&photo, &other).unwrap();
-    jobs::wallpaper(&fake, &other, Scope::ThisScreen, spot(5.0), &dir);
-    assert!(!names(&dir).contains(&A.to_string()), "{:?}", names(&dir));
+}
+
+/// Review 3: an OS that cannot say what it shows (`in_use` unknown) gets nothing deleted.
+#[test]
+fn review_wp_3_when_the_os_cannot_say_what_is_in_use_nothing_is_deleted() {
+    let (_s, photo, dir, mut fake) = setup();
+    fake.blind_in_use = true;
+    for i in 0..10u64 {
+        let f = std::fs::File::create(dir.join(format!("{:016x}.jpg", 0x100 + i))).unwrap();
+        f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(1000 + i))
+            .unwrap();
+    }
+    jobs::wallpaper(&fake, &photo, Scope::ThisScreen, spot(5.0), &dir);
+    assert_eq!(
+        names(&dir).iter().filter(|n| n.ends_with(".jpg")).count(),
+        13
+    );
 }
 
 #[test]
@@ -164,6 +183,8 @@ fn ac_wp_3_a_desktop_that_fails_changes_nothing_and_leaves_no_new_copy() {
     );
     assert!(fake.calls.lock().unwrap().is_empty());
     assert_eq!(fake.shows("a"), Some(dir.join(A)));
+    // review 10: the copy made for the refused set is not left behind
+    assert_eq!(names(&dir), [A, B], "no new copy in the folder");
     // a photo that is gone: said so, nothing set
     *fake.fail.lock().unwrap() = None;
     let done = jobs::wallpaper(

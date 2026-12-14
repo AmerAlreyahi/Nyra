@@ -86,7 +86,8 @@ fn wallpaper_set(
         },
     );
     // (the same photo, edit and screen size made this copy before: it is reused)
-    if !copy.is_file() {
+    let fresh = !copy.is_file();
+    if fresh {
         lucidra_media::image::wallpaper::write_copy(photo, resolved.room, &copy).map_err(|e| {
             match e {
                 lucidra_media::image::Error::Missing => Failure::Missing,
@@ -95,9 +96,18 @@ fn wallpaper_set(
             }
         })?;
     }
-    desktop.set(&resolved.target, &copy)?;
-    keep.push(copy);
-    store::prune(dir, &keep);
+    if let Err(why) = desktop.set(&resolved.target, &copy) {
+        // (a copy made for a set the OS refused is not left behind)
+        if fresh {
+            store::discard(&copy);
+        }
+        return Err(why);
+    }
+    // (`None`: the OS could not say what it shows: nothing is deleted)
+    if let Some(k) = keep.as_mut() {
+        k.push(copy);
+    }
+    store::prune(dir, keep.as_deref());
     Ok(previous)
 }
 
