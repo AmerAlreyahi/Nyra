@@ -330,44 +330,10 @@ pub fn candidates(exe_dir: Option<&Path>) -> Vec<PathBuf> {
     out
 }
 
-/// Loads libmpv from the first of `candidates` that loads and resolves. The error lists what
-/// was tried (shown under "Show details" on the error card).
+/// Loads libmpv from the first of `candidates` that loads and resolves (the shared loader:
+/// lucidra-core). The error lists what was tried (shown under "Show details" on the error card).
 pub fn load(candidates: &[PathBuf]) -> Result<Lib, String> {
-    let mut tried = Vec::new();
-    for path in candidates {
-        // a relative name goes to the OS search; a path that is not there is skipped quietly
-        if path.is_absolute() && !path.exists() {
-            continue;
-        }
-        match open(path) {
-            Ok(lib) => match resolve(lib, path) {
-                Ok(lib) => return Ok(lib),
-                Err(e) => tried.push(format!("{}: {e}", path.display())),
-            },
-            Err(e) => tried.push(format!("{}: {e}", path.display())),
-        }
-    }
-    Err(tried.join("\n"))
-}
-
-/// Opens one candidate. Windows: the DLL's own folder, the app's folder and System32 only
-/// (`LOAD_LIBRARY_SEARCH_*`), for it and for the DLLs it needs.
-fn open(path: &Path) -> Result<Library, libloading::Error> {
-    #[cfg(windows)]
-    {
-        use libloading::os::windows as win;
-        let flags = win::LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
-            | win::LOAD_LIBRARY_SEARCH_APPLICATION_DIR
-            | win::LOAD_LIBRARY_SEARCH_SYSTEM32;
-        // SAFETY: loading libmpv runs its (and FFmpeg's) initialisers, which have no
-        // preconditions on our side.
-        unsafe { win::Library::load_with_flags(path, flags) }.map(Library::from)
-    }
-    #[cfg(not(windows))]
-    // SAFETY: as above.
-    unsafe {
-        Library::new(path)
-    }
+    lucidra_core::loader::load(candidates, resolve)
 }
 
 /// The video engine's functions, or `None` when one is missing (an old or trimmed libmpv).

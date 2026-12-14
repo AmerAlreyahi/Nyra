@@ -431,3 +431,11 @@ fn ac_cm_3_the_thread_split_never_makes_a_fifth_part() {
         );
     }
 }
+
+#[test]
+#[ignore = "writes tests/fixtures/display-p3.icc, the profile the HEIC fixture embeds"]
+fn write_display_p3_profile() {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/display-p3.icc");
+    std::fs::write(path, p3()).unwrap();
+}

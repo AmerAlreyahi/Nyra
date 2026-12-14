@@ -289,7 +289,7 @@ impl Viewer {
             }
             Msg::Library => return self.close(),
             // (the app does these: it owns the failure line and the Copied note)
-            Msg::ShowInFolder | Msg::CopyPath => {}
+            Msg::ShowInFolder | Msg::GetDecoder | Msg::CopyPath => {}
             Msg::Slideshow(m) => return self.slideshow_msg(m, settings, fx),
         }
         Task::none()
