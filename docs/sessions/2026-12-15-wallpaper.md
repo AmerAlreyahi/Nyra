@@ -43,6 +43,27 @@ Branch `claude/wallpaper` (from `claude/sleepy-cannon-e4uhiu`). Spec `docs/specs
    through `trash`/the kit; objc2 0.6 / objc2-foundation 0.3 / objc2-app-kit 0.3 are already there through `trash` and
    iced; only feature flags were added (`Cargo.lock` gains edges, no crate).
 
+## Review fixes (coordinator review, 2026-12-15)
+
+| # | Sev | Finding | Fix | Test |
+|---|---|---|---|---|
+| 1 | HIGH | macOS `MainThreadMarker::new_unchecked` on a worker is UB | every Mac method runs in `dispatch2::run_on_main` (0.3.1, already in the tree; `std`, `block2`, `objc2` features); the UI thread never waits on the files job | compiles for `aarch64-apple-darwin` (the `Send` bounds hold); unverified on a Mac |
+| 2 | MED | stacked Undo entries could restore a pruned copy | a new wallpaper entry replaces any older one (`Undo::forget_wallpapers`); the false test comment is rewritten | `review_wp_2_...` (fails without the fix) |
+| 3 | MED | prune trusted an incomplete `in_use` | `in_use` is `Option` (`None`: skip the prune); the newest 8 copies are always kept; Windows lists every device path and any COM error is `None`; macOS (current Space only) and Linux desktops that cannot be asked are marked `ponytail:` | `review_wp_3_...` (platform and app) |
+| 4 | MED | swaymsg re-parses its joined arguments | the path goes in double quotes with `\` and `"` escaped (`sway_quote`); hyprctl takes the rest of the line after the first comma, so only control characters (a line break) are refused, on every desktop | `review_wp_4_...` (round-trips a hostile path) |
+| 5 | MED | Lanczos3: 245 MB scratch, 277 MB peak, 400 ms | the library's `halve_to` (halve, then a streaming area step); numbers in `docs/perf.md` | `review_wp_5_...` + the ignored `perf_wp_24mp_copy` |
+| 6 | MED | the screen-picking rule written three times | one `pick(&[Screen], Spot, Scope)` in `mod.rs`; Windows, macOS and the fake only list their screens; `cocoa_top` does the y-flip | `review_wp_6_...` (negative origin, mixed sizes, off-screen point, the flip) |
+| 7 | LOW | `Command::output()` without a timeout | a 5 s deadline: the child is killed and an error returned (output read on a thread) | `review_wp_7_...` |
+| 8 | LOW | GNOME before 42 has no `picture-uri-dark` | `Cmd::optional`: the dark key's failure is ignored | `review_wp_8_...` |
+| 9 | LOW | hyprpaper | `hyprctl hyprpaper unload unused` after setting (optional); hyprctl's answer must be `ok` | `review_wp_9_...` |
+| 10 | LOW | the failure test; leftovers | a copy made for a refused set is deleted (`store::discard`); the test asserts the folder has no new copy; prune removes our `<16 hex>.tmp` | `review_wp_10_...`, the failure test |
+| 11 | LOW | AC-TR-4 scan | `wallpaper/store.rs` is scanned; exactly three `remove_file` calls are allowed (two in `prune`, `discard`), a fourth fails the test | `ac_tr_4_nothing_in_this_feature_removes_a_file` |
+| 12 | LOW | toast goldens | `viewer-wallpaper-toast[-no-undo]-{daylight,sapphire}-{ltr,rtl}` (8, looked at) | `ac_wp_5_wallpaper_toast_*` |
+| 13 | LOW | Undo restores the picture, not its position | not done: `ponytail:` in `wallpaper/mod.rs`. **Difference:** Undo puts the old picture back in Fill, whatever the position was (Center, Tile) | - |
+| 14 | LOW | RAW wallpapers | `ponytail:` in `write_copy`. **Difference:** a RAW photo's wallpaper is cut from its embedded preview (>= 640 px) as the Viewer shows it first, not from a full develop | - |
+
+Still listed for the owner: on Linux "This screen" and "All screens" do the same thing (point 3 above).
+
 ## Verified
 
 Local gate on Linux (WSL): `cargo fmt --all --check` clean; `cargo clippy --workspace --all-targets -- -D warnings` clean
