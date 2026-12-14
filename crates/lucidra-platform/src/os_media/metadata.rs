@@ -2,11 +2,13 @@
 //! Now-playing metadata, playback state, 1 s position throttling, and private temp cover files
 //! (`docs/specs/media-keys.md`, AC-MK-2, AC-MK-5).
 
+use std::collections::hash_map::RandomState;
 use std::fs;
+use std::hash::{BuildHasher, Hasher};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Minimum interval between position-only updates while playing (AC-MK-2).
 pub const POSITION_EVERY: Duration = Duration::from_secs(1);
@@ -194,34 +196,136 @@ impl Drop for CoverFile {
     }
 }
 
-/// Writes `bytes` to a private temp file (0o600 on Unix) with an extension guessed from magic bytes.
-fn write_private_temp(bytes: &[u8]) -> Option<PathBuf> {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    let ext = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+/// Detects the image file extension from magic bytes (PNG, JPEG, WebP, GIF).
+pub(crate) fn detect_ext(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         "png"
+    } else if bytes.starts_with(b"\xFF\xD8\xFF") {
+        "jpg"
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "webp"
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        "gif"
     } else {
         "jpg"
-    };
+    }
+}
+
+/// Generates an unpredictable 128-bit hex nonce using `RandomState` + timestamp + PID.
+fn random_hex() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     let pid = std::process::id();
-    let seq = NEXT.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!("lucidra-cover-{pid}-{seq}.{ext}"));
+    let mut h1 = RandomState::new().build_hasher();
+    h1.write_u128(nanos);
+    h1.write_u32(pid);
+    let a = h1.finish();
+    let mut h2 = RandomState::new().build_hasher();
+    h2.write_u64(a);
+    h2.write_usize(&a as *const u64 as usize);
+    let b = h2.finish();
+    format!("{a:016x}{b:016x}")
+}
+
+/// Returns whether a process id is known to be dead (used to sweep stale cover folders).
+fn pid_is_dead(pid: u32) -> bool {
+    if pid == std::process::id() {
+        return false;
+    }
     #[cfg(unix)]
     {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut f = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)
-            .ok()?;
-        f.write_all(bytes).ok()?;
+        // SAFETY: `kill(pid, 0)` only checks process existence without delivering a signal.
+        let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
+        rc == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
     }
     #[cfg(not(unix))]
     {
-        fs::write(&path, bytes).ok()?;
+        let _ = pid;
+        false
     }
-    Some(path)
+}
+
+/// Sweeps stale `lucidra-covers-<pid>-*` folders (from dead processes or > 24 h old) in `root`.
+pub(crate) fn sweep_stale_in(root: &Path, my_pid: u32) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    let cutoff = SystemTime::now().checked_sub(Duration::from_secs(24 * 3600));
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let Some(rest) = name.strip_prefix("lucidra-covers-") else {
+            continue;
+        };
+        let pid = rest.split('-').next().and_then(|p| p.parse::<u32>().ok());
+        if pid == Some(my_pid) {
+            continue;
+        }
+        let dead = pid.is_some_and(pid_is_dead);
+        let old = cutoff.is_some_and(|c| {
+            entry
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .is_some_and(|t| t < c)
+        });
+        if dead || old {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// Returns (and lazily creates) this process's private `0o700` cover temp folder, sweeping stale
+/// folders from previous runs once at start.
+fn cover_dir() -> Option<&'static Path> {
+    static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let root = std::env::temp_dir();
+        let pid = std::process::id();
+        sweep_stale_in(&root, pid);
+        for _ in 0..8 {
+            let candidate = root.join(format!("lucidra-covers-{pid}-{}", random_hex()));
+            #[cfg(unix)]
+            let created = {
+                use std::os::unix::fs::DirBuilderExt;
+                fs::DirBuilder::new().mode(0o700).create(&candidate)
+            };
+            #[cfg(not(unix))]
+            let created = fs::create_dir(&candidate);
+            if created.is_ok() {
+                return Some(candidate);
+            }
+        }
+        None
+    })
+    .as_deref()
+}
+
+/// Writes `bytes` to an unpredictably named file inside the private `0o700` per-process cover
+/// folder using exclusive creation (`create_new(true)`) on all platforms.
+fn write_private_temp(bytes: &[u8]) -> Option<PathBuf> {
+    let dir = cover_dir()?;
+    let ext = detect_ext(bytes);
+    for _ in 0..8 {
+        let path = dir.join(format!("{}.{ext}", random_hex()));
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        if let Ok(mut f) = opts.open(&path) {
+            if f.write_all(bytes).is_ok() {
+                return Some(path);
+            }
+            let _ = fs::remove_file(&path);
+            return None;
+        }
+    }
+    None
 }
 
 /// Formats a Windows native path for `souvlaki`'s SMTC backend (`souvlaki` strips `"file://"` and
