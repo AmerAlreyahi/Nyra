@@ -504,9 +504,18 @@ impl Viewer {
     }
 
     /// Updates `frame_size` and shrinks/restarts the ring when the stage viewport or DPI scale
-    /// changes so total buffered bytes stay within `MAX_RING_BYTES` (round-2 item 3, round-3 item 1).
+    /// changes so total buffered bytes stay within `MAX_RING_BYTES` (round-2 item 3, round-3 items
+    /// 1 & 4). If playback was stopped because fewer than 2 frames fit, restarts it once the
+    /// smaller room allows >= 2 frames.
     pub(crate) fn anim_on_room_changed(&mut self) {
         if !self.anim.active {
+            if self.shown
+                && !self.slideshow.active
+                && let Some(path) = self.current().cloned()
+                && let Some(info) = self.images.peek(&path).and_then(|s| s.anim_info)
+            {
+                self.anim_start(path, info, None);
+            }
             return;
         }
         let Some(info) = self.anim.info else {

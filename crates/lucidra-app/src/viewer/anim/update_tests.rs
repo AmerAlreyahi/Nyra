@@ -677,3 +677,53 @@ fn review2_an_10_anim_start_refuses_over_budget_frame_and_keeps_still() {
     let _ = vw.step(ViewerMsg::Key(Key::NextPhoto), &mut s, false, &mut fx);
     assert_eq!(vw.index, 1);
 }
+
+#[test]
+fn review3_an_4_shrinking_viewport_restarts_stopped_oversized_animation() {
+    use iced::Size;
+
+    let t0 = Instant::now();
+    let mut vw = make_viewer(t0);
+    let mut s = settings::Viewer::default();
+    let mut fx = Effects::default();
+
+    let path = vw.files[0].clone();
+    let info = AnimInfo {
+        width: 3500,
+        height: 3500,
+        frame_count: Some(6),
+        loop_count: LoopCount::Infinite,
+        format: Format::Gif,
+    };
+    if let Some(slot) = vw.images.get_mut(&path) {
+        slot.anim_info = Some(info);
+    }
+
+    // Start in a small viewport (2 frames easily fit in 64 MiB).
+    vw.viewport = Size::new(800.0, 600.0);
+    vw.scale = 1.0;
+    vw.anim_start(path.clone(), info, None);
+    assert!(vw.anim.active);
+
+    // Grow viewport to 3500x3500: 1 frame = 49 MB, so < 2 frames fit -> playback stops.
+    let _ = vw.step(
+        ViewerMsg::Viewport(Size::new(3500.0, 3500.0)),
+        &mut s,
+        false,
+        &mut fx,
+    );
+    assert!(
+        !vw.anim.active,
+        "oversized viewport (< 2 frames in 64 MiB) must stop playback"
+    );
+
+    // Shrink viewport back to 800x600: `anim_on_room_changed` itself must restart playback
+    // when >= 2 frames fit again (without relying on `want()`'s side effect).
+    vw.viewport = Size::new(800.0, 600.0);
+    vw.anim_on_room_changed();
+    assert!(
+        vw.anim.active,
+        "anim_on_room_changed must restart a stopped oversized animation once >= 2 frames fit"
+    );
+    assert_eq!(vw.anim.path.as_ref(), Some(&path));
+}
