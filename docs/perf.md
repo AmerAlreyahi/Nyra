@@ -1078,3 +1078,42 @@ three songs of one album each decode the same `cover.jpg` once (their thumbnails
 `timeline_zoom_perf` with the change (100k items): zoom step p50 1.21 ms (p99 1.80), glide frame p50 0.128 ms,
 Small frame p50 0.088 ms, Tiny 0.133 ms (before: 1.52 ms, 0.135 ms, 0.108 ms, 0.139 ms): unchanged within noise,
 the fill adds one pass over a day's last row.
+
+## Library search, first slice (2026-12-13)
+
+Where: this Linux container (WSL2, shared CPUs), release build, a generated 100,000-item catalog
+(images, films, songs; years 2017-2025, places in the paths, a few cameras, song artists and albums; no tags: the index's `tags` column is empty in this slice). Command:
+`cargo test --release -p lucidra-library --test search_perf -- --ignored --nocapture`.
+Budget: ≤ 50 ms to first results (PLAN.md §2). The measure is the search thread's own work for
+the first page of 300 (FTS5 / SQL, then the ids mapped to catalog items), p95 of repeated runs.
+
+| Query kind | p95 first page |
+|---|---|
+| the very first search (builds the id map) | 6.8 ms |
+| free text (words, prefixes) | 3.1 – 6.2 ms |
+| `type:` / `ext:` | 7.2 / 8.1 ms |
+| `year:` / `date:` range | 4.8 / 4.8 ms |
+| `orient:` / `ratio:` / `is:ultrawide` | 5.8 / 5.4 / 6.2 ms |
+| `res:` / `w:` `h:` | 8.7 / 6.4 ms |
+| `camera:` / `artist:` `album:` | 7.8 / 6.5 ms |
+| `duration:` / `size:` | 4.9 / 4.1 ms |
+| negation / `OR` | 3.5 / 7.2 ms |
+| `in:` (a folder) | 20.8 ms |
+| broad: `type:image` / `in:/lib` | 39.3 / 40.8 ms |
+| broad: `-in:"/lib/2020/Petra"` | 37.1 ms |
+| broad: `type:image OR type:video OR type:audio` | 24.4 ms |
+| broad: `in:Petra` (a bare folder name) | 25.9 ms |
+
+The whole answer (every match, second phase) is 4 – 20 ms at p50; the slowest is `res:>=4k` at
+63 ms (it matches a large share of the library). All first pages are under the 50 ms budget; the broad queries (most of the library matches, so the date sort has the most rows) are the closest, 37 – 41 ms. Re-measured after the review fixes (the date now comes from the path row, one index row per asset from all its paths): within 1 ms of the first run except `in:` (22.3 -> 20.8 ms).
+
+### What the UI thread pays for a 100,000-match answer (2026-12-13)
+
+`cargo test --release -p lucidra-app --test search_perf -- --ignored --nocapture` (taking the answer into the state: day sections, caches reset; then the first grid layout):
+
+| | release p50 | debug p50 |
+|---|---|---|
+| answer taken (sectioning) | 0.61 ms | 2.4 ms |
+| first grid layout | 1.08 ms | 4.6 ms |
+
+The review measured 13 – 17 ms for the sectioning (probably a debug build); in release it is far under a frame, so it stays on the UI thread (marked `ponytail:` in `library/search.rs`) and moves to the search thread if it ever passes 8 ms.

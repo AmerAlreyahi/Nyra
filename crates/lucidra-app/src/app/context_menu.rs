@@ -220,6 +220,12 @@ impl State {
             (Place::ViewerImage | Place::ViewerError, Action::ShowInFolder) => {
                 file(self.viewer.current().cloned(), false)
             }
+            (Place::ViewerImage | Place::ViewerError, Action::Rename) => {
+                self.viewer_msg(viewer::Msg::Files(viewer::files::Act::Rename))
+            }
+            (Place::ViewerImage | Place::ViewerError, Action::MoveToTrash) => {
+                self.viewer_msg(viewer::Msg::Files(viewer::files::Act::Trash))
+            }
             (Place::ViewerImage, Action::OpenWith) => file(self.viewer.current().cloned(), true),
             (Place::ViewerImage, Action::CopyImage) => self.copy_image(),
             // a library tile

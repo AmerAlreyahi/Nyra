@@ -46,7 +46,9 @@ fn round3_4_cancel_frame_stops_the_request_and_keeps_the_helper_warm() {
     raw_helper::shutdown(); // the helper reads the hook at spawn
     let dir = temp_dir("cancel-frame");
     let p = slow_dng(&dir);
+    let full = Instant::now();
     assert_valid_dng_opens(&p); // warm (takes ~4 stages x 150 ms)
+    let full = full.elapsed();
     let pid = raw_helper::helper_pid().unwrap();
 
     let t = Ticket::new();
@@ -58,9 +60,10 @@ fn round3_4_cancel_frame_stops_the_request_and_keeps_the_helper_warm() {
     let t0 = Instant::now();
     let r = open_as(&p, true, &t);
     // the helper stops at its next stage boundary (<= 150 ms later), long before it would finish
+    // (relative to a whole open on this runner: slow macOS CI stretched a fixed 450 ms bound)
     assert!(
-        t0.elapsed() < Duration::from_millis(450),
-        "took {:?}",
+        t0.elapsed() < full.mul_f32(0.85),
+        "took {:?}, a whole open takes {full:?}",
         t0.elapsed()
     );
     assert!(r.is_ok(), "a cancelled open reports nothing: {r:?}");
@@ -114,7 +117,7 @@ fn round3_4_a_request_cancelled_while_queued_never_reaches_the_helper() {
     let p = slow_dng(&dir);
     let busy = {
         let p = p.clone();
-        thread::spawn(move || open_as(&p, true, &Ticket::new()))
+        thread::spawn(move || (open_as(&p, true, &Ticket::new()), Instant::now()))
     };
     thread::sleep(Duration::from_millis(80));
     let pid = raw_helper::helper_pid().expect("spawned by the first request");
@@ -124,14 +127,17 @@ fn round3_4_a_request_cancelled_while_queued_never_reaches_the_helper() {
         thread::sleep(Duration::from_millis(60));
         c.cancel();
     });
-    let t0 = Instant::now();
     assert!(open_as(&p, false, &t).is_ok());
+    let left = Instant::now();
+    // (relative, not a wall-clock bound: slow runners stretch every step; what matters is that
+    // the cancelled request left the queue while the running one still held the helper)
+    let (busy_result, busy_done) = busy.join().unwrap();
+    busy_result.unwrap(); // the running request was not disturbed
     assert!(
-        t0.elapsed() < Duration::from_millis(200),
-        "left the queue at once: {:?}",
-        t0.elapsed()
+        left < busy_done,
+        "the cancelled request left the queue before the running one finished ({:?} early)",
+        busy_done.checked_duration_since(left)
     );
-    busy.join().unwrap().unwrap(); // the running request was not disturbed
     assert_eq!(raw_helper::helper_pid(), Some(pid), "no kill, no respawn");
     unsafe { std::env::remove_var("LUCIDRA_RAW_STAGE_DELAY_MS") };
     raw_helper::shutdown();

@@ -22,6 +22,8 @@ impl Viewer {
             self.viewport = window;
         }
         self.shown = true;
+        // (the last photo's Undo, name field and job are not this one's)
+        self.edits.close();
         self.zen = false;
         self.menu = false;
         // (a region the pointer was on when the last Viewer closed never said it left; nor a
@@ -135,6 +137,7 @@ impl Viewer {
         self.over.clear();
         self.panning = false;
         self.note = None;
+        self.edits.close();
         self.ghost = None;
         self.zen = false;
         self.slideshow.reset(self.now());
@@ -199,6 +202,7 @@ impl Viewer {
                         | slideshow::Msg::IntervalMenu
                         | slideshow::Msg::IntervalMenuClose
                 )
+                | Msg::Files(_)
         );
         if acts {
             self.last_move = self.now();

@@ -7,33 +7,21 @@ use iced::Element;
 use iced::Fill;
 use iced::widget::{Space, responsive};
 use lucidra_core::folders::Standard;
-use lucidra_core::settings::GridLayout;
 use lucidra_kit::icon::Icon;
 
 use crate::app::{Message, State};
 use crate::i18n::Strings;
-use crate::library::{Msg, Which};
+use crate::library::Which;
 use crate::route::Route;
 
-use super::library::{Body, dated_grid, page as titled};
+use super::library::{Body, dated_grid, layout_switch, page as titled};
 
 pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let lib = &state.library;
     let title = Route::Videos.title(s);
     let kind = Body::of_videos(lib);
     let mode = state.settings.library.layout;
-    let switch = (kind == Body::Grid).then(|| {
-        crate::lively::inline(
-            state,
-            crate::lively::Pick::Layout,
-            &[
-                (GridLayout::Justified, s.l_justified),
-                (GridLayout::Square, s.l_square),
-            ],
-            mode,
-            |l| Message::Library(Msg::Layout(l)),
-        )
-    });
+    let switch = (kind == Body::Grid).then(|| layout_switch(state, s, mode));
     let content = move |k: &Body| -> Element<'a, Message> {
         match k {
             Body::Waiting => Space::new().width(Fill).height(Fill).into(),

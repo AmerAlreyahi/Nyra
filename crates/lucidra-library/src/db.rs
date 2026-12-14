@@ -13,6 +13,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use crate::ident::{self, Id};
 use crate::kind::Kind;
 use crate::pathbytes;
+use crate::search;
 
 /// SQLite's connection type (tests and tools that open the catalog as another program would).
 pub type RawConnection = Connection;
@@ -115,6 +116,8 @@ pub const MIGRATIONS: &[&str] = &[
             coalesce((SELECT value FROM meta WHERE key = 'device_id'), '')
         WHERE EXISTS (SELECT 1 FROM asset_paths);
     "#,
+    // 4: the search index (AC-SR-5); `search::fts::backfill` fills it for the assets already there.
+    search::fts::MIGRATION,
 ];
 
 /// Why the catalog did not open.
@@ -291,7 +294,7 @@ pub fn migrate(conn: &Connection) -> Result<(), Error> {
         return Err(Error::Newer(at));
     }
     if at as usize == MIGRATIONS.len() {
-        return Ok(());
+        return backfill_later(conn);
     }
     conn.pragma_update(None, "foreign_keys", "OFF")?;
     let ran = (|| -> Result<(), Error> {
@@ -315,7 +318,17 @@ pub fn migrate(conn: &Connection) -> Result<(), Error> {
         Ok(())
     })();
     conn.pragma_update(None, "foreign_keys", "ON")?;
-    ran
+    ran?;
+    backfill_later(conn)
+}
+
+/// Builds the search index if it is not built yet. A failure does not stop the catalog from
+/// opening: the flag stays, searches answer "not ready" and the next open tries again.
+// ponytail: retried at the next open only; retry after a scan too if opens are rare.
+#[allow(clippy::unnecessary_wraps)]
+fn backfill_later(conn: &Connection) -> Result<(), Error> {
+    let _ = search::fts::backfill(conn);
+    Ok(())
 }
 
 /// This install's id in the change log (made once, kept in `meta`).
@@ -502,7 +515,9 @@ impl Writer {
              SELECT 'asset_path', asset_id, 'delete', NULL, ?2, ?3 FROM asset_paths WHERE root_id = ?1",
             params![id, now, self.device],
         )?;
+        let touched = asset_ids(&tx, "root_id = ?1", id)?;
         tx.execute("DELETE FROM asset_paths WHERE root_id = ?1", params![id])?;
+        search::fts::reindex_all(&tx, &touched)?;
         tx.execute("DELETE FROM roots WHERE id = ?1", params![id])?;
         self.log("root", &id.to_string(), "delete", None)?;
         self.drop_orphans()?;
@@ -595,6 +610,8 @@ impl Writer {
                         }
                         let rel_bytes = pathbytes::to_bytes(rel);
                         path.execute(params![id, root, rel_bytes, mtime, f.size as i64])?;
+                        // the search index row, from every path the asset has (this transaction)
+                        search::fts::reindex(&tx, &id)?;
                         seen.execute(params![root, rel_bytes])?;
                         let payload = format!(
                             "{{\"root\":{root},\"path\":{}}}",
@@ -624,11 +641,13 @@ impl Writer {
             ),
             params![id, now, self.device],
         )?;
+        let touched = asset_ids(&tx, unseen, id)?;
         let gone = tx.execute(
             &format!("DELETE FROM asset_paths WHERE {unseen}"),
             params![id],
         )?;
         tx.execute("DELETE FROM temp.seen WHERE root = ?1", params![id])?;
+        search::fts::reindex_all(&tx, &touched)?;
         self.drop_orphans()?;
         tx.execute(
             "UPDATE roots SET last_scan_at = ?2, updated_at = ?2 WHERE id = ?1",
@@ -643,6 +662,15 @@ impl Writer {
         tx.commit()?;
         Ok(gone)
     }
+}
+
+/// The assets with a path where `cond` (one `?1`: the root) holds.
+fn asset_ids(conn: &Connection, cond: &str, root: i64) -> rusqlite::Result<Vec<String>> {
+    conn.prepare(&format!(
+        "SELECT DISTINCT asset_id FROM asset_paths WHERE {cond}"
+    ))?
+    .query_map(params![root], |r| r.get(0))?
+    .collect()
 }
 
 /// The roots in `conn`, oldest first.

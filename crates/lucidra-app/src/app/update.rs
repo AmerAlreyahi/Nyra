@@ -67,6 +67,7 @@ impl State {
                 }
             }
         }
+        self.library.hits.retitle(crate::i18n::s());
         self.follow_reflow(now);
         self.follow_settings(modal_before, now);
         let look = self.follow_look(now);
@@ -99,10 +100,14 @@ impl State {
         let from_viewer = last_photo.is_some() && !self.viewer.shown;
         let task = match (grid_now != grid_before, grid_now) {
             (true, Some(which))
-                if which == Which::Videos || from_viewer || which == Which::Timeline =>
+                if which == Which::Videos
+                    || which == Which::Search
+                    || from_viewer
+                    || which == Which::Timeline =>
             {
                 let id = match which {
                     Which::Videos => library::VIDEOS_ID,
+                    Which::Search => library::RESULTS_ID,
                     _ => library::TIMELINE_ID,
                 };
                 // back from the Viewer: the grid shows the photo last seen (AC-UXF-4); else
@@ -227,7 +232,11 @@ impl State {
                 };
                 self.modal = Modal::RemoveFolder(id, back);
             }
-            Message::Go(to) => self.go(to),
+            Message::Go(to) => {
+                // (a sidebar click is leaving the search, even for the page it is on)
+                self.end_search();
+                self.go(to)
+            }
             // the expanded player's Back collapses it to the floating player (AC-FP-9)
             Message::Back if self.expanded() && self.modal == Modal::None => {
                 return self.collapse();
@@ -391,6 +400,14 @@ impl State {
                     return self.collapse();
                 }
             }
+            // Esc in the name field (it keeps its own Esc: the shell hears it captured)
+            Message::Escape | Message::EscapeCaptured
+                if self.modal == Modal::None
+                    && self.viewer.shown
+                    && self.viewer.edits.renaming.is_some() =>
+            {
+                return self.viewer_msg(viewer::Msg::Files(viewer::files::Act::Cancel));
+            }
             Message::Escape if self.modal == Modal::None && self.viewer.shown => {
                 let (task, fx) = self.viewer.escape(&mut self.settings.viewer);
                 if fx.save {
@@ -400,6 +417,12 @@ impl State {
             }
             Message::Escape if self.modal == Modal::None && self.player.focus.is_some() => {
                 self.player.focus = None;
+            }
+            // Esc ends a search: the page you came from is back where it was
+            Message::Escape | Message::EscapeCaptured
+                if self.modal == Modal::None && !self.search.is_empty() =>
+            {
+                self.end_search();
             }
             Message::Escape => {
                 if matches!(self.modal, Modal::Settings(_)) && self.find.open() {
@@ -419,9 +442,19 @@ impl State {
                     return self.close_modal();
                 }
             }
-            // ponytail: Ctrl+K has nothing to focus while the search pill is hidden (AC-UXF-7)
+            // (Ctrl+K and Ctrl+F: the title bar's field, its text selected; a dialog or the
+            // Viewer covers the bar: nothing to focus)
+            Message::FocusSearch if self.modal == Modal::None && !self.viewer.shown => {
+                return Task::batch([
+                    iced::widget::operation::focus(SEARCH_ID),
+                    iced::widget::operation::select_all(SEARCH_ID),
+                ]);
+            }
             Message::FocusSearch => {}
-            Message::Search(text) => self.search = text,
+            Message::Search(text) => {
+                self.library.search(&text);
+                self.search = text;
+            }
             Message::Mode(m) => {
                 self.settings.appearance.mode = m;
                 self.remember();

@@ -6,6 +6,11 @@ license.workspace = true
 rust-version.workspace = true
 publish = false
 
+[features]
+# Test helpers other crates' tests share (`testing.rs`: a scratch folder, a probe for a usable OS
+# trash); never in the app.
+testing = []
+
 [dependencies]
 lucidra-core = { path = "../lucidra-core" }
 # The OS clipboard for files and pictures (`clipboard.rs`; owner 2026-12-12): Copy (a library
@@ -15,6 +20,17 @@ lucidra-core = { path = "../lucidra-core" }
 # window_clipboard (x11rb, clipboard-win, objc2-app-kit) and `image` 0.25 through lucidra-media;
 # new: arboard itself (+ percent-encoding on Linux). Size: docs/specs/context-menus-1.md.
 arboard = { version = "3.7", default-features = false, features = ["image-data"] }
+
+# Move to the OS trash and put back (`trash.rs`; AGENTS rule 6: deletions go to the OS trash;
+# PLAN.md §9). MIT, 5.4.2 (the crate says "unmaintained"; it is the one PLAN.md §9 names).
+# default-features off: `freedesktop` (libc, already in the tree, + urlencoding) is the Linux
+# backend, `coinit_apartmentthreaded` the Windows one; no `jiff` (a time-zone database: we only
+# pick the newest of two twins, by the .trashinfo's mtime instead). Windows pulls `windows` 0.62
+# and macOS objc2 + objc2-foundation (their size impact is for CI's release builds to measure:
+# docs/specs/trash-rename.md "Dependency"). macOS has no list/restore in the crate: `trash.rs`
+# puts back from ~/.Trash itself.
+# ponytail: the crate is "unmaintained" by its own README but has no RustSec advisory (local advisory-db of 2026-12-11 has none; CI `deny` is the check). If one appears: ignore it in deny.toml with a reason, or call the OS APIs directly (IFileOperation, NSFileManager.trashItem, the freedesktop spec) in `trash.rs`.
+trash = { version = "5.4", default-features = false, features = ["freedesktop", "coinit_apartmentthreaded"] }
 
 # The single-instance folder's owner check (`geteuid`, instance.rs): libc is already in the tree
 # (lucidra-library, lucidra-player); no new crate. MIT OR Apache-2.0.
