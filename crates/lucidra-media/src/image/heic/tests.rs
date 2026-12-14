@@ -362,36 +362,87 @@ fn ac_hc_1_the_embedded_thumbnail_is_the_first_frame_and_has_the_right_colours()
 }
 
 #[test]
-fn ac_hc_1_no_thumbnail_item_means_no_thumbnail_and_the_pipeline_sends_a_preview_step() {
+fn ac_hc_1_no_thumbnail_item_means_no_thumbnail() {
     let _t = turn();
-    // the plain fixture has no thmb item: nothing to decode
     let plain = std::fs::read(fixture_path()).unwrap();
     assert!(thumbnail(&plain, info(&plain)).is_none());
+}
+
+fn source_of(name: &str) -> decode::Source {
+    let bytes = std::fs::read(fixture_path().with_file_name(name)).unwrap();
+    decode::Source::new(bytes, Format::Heic)
+}
+
+/// `decode::preview` is the HEIF `thmb` item: without the HEIC arm it looks for an EXIF thumbnail
+/// (a HEIC has none) and gives nothing, so this fails.
+#[test]
+fn ac_hc_1_the_viewers_preview_step_is_the_thmb_item() {
+    let _t = turn();
     if decoded().is_none() {
         return;
     }
-    let mut steps = Vec::new();
+    let src = source_of("quadrants-thmb.heic");
+    let header = decode::header(&src).unwrap();
+    let px = decode::preview(&src, &header).expect("the thmb item as the preview");
+    assert_eq!((px.width, px.height), (32, 24));
+    // and the pipeline sends it before the screen level
+    let mut order = Vec::new();
     crate::image::open(
         &fixture_path().with_file_name("quadrants-thmb.heic"),
         (800, 600),
         &Ticket::new(),
-        |s| steps.push(s),
+        |s| match s {
+            Ok(Step::Preview(p)) => order.push(("preview", p.width)),
+            Ok(Step::Screen(p)) => order.push(("screen", p.width)),
+            _ => {}
+        },
     );
-    let order: Vec<&str> = steps
-        .iter()
-        .map(|s| match s {
-            Ok(Step::Header(_)) => "header",
-            Ok(Step::Preview(_)) => "preview",
-            Ok(Step::Meta(_)) => "meta",
-            Ok(Step::Screen(_)) => "screen",
-            _ => "other",
-        })
-        .collect();
-    let at_ = |k: &str| order.iter().position(|o| *o == k);
-    assert!(at_("screen").is_some(), "{order:?}");
-    if cfg!(target_os = "linux") {
-        assert!(at_("preview") < at_("screen"), "{order:?}");
+    assert_eq!(order, [("preview", 32), ("screen", 128)]);
+}
+
+/// A thumbnail turned like the image is shown upright; one turned unlike it is never used.
+#[test]
+fn ac_hc_1_a_thumbnail_follows_the_images_turn_and_a_mismatched_one_is_refused() {
+    let _t = turn();
+    if decoded().is_none() {
+        return;
     }
+    let both = source_of("quadrants-thmb-irot-both.heic");
+    let h = decode::header(&both).unwrap();
+    let px = decode::preview(&both, &h).expect("a thumbnail turned like the image");
+    assert_eq!((px.width, px.height), (24, 32));
+    let (tl, tr) = (at(&px, 4, 4), at(&px, 20, 4));
+    assert!(tl[1] > 150 && tl[0] < 90, "top-left is green: {tl:?}");
+    assert!(tr.iter().all(|&c| c > 200), "top-right is white: {tr:?}");
+    let main = source_of("quadrants-thmb-irot-main.heic");
+    let h = decode::header(&main).unwrap();
+    assert!(decode::preview(&main, &h).is_none());
+}
+
+/// The library tile of a HEIC whose thumbnail covers it is that thumbnail: no embedded-preview
+/// step and no full decode. Without the branch in `thumb::make` the preview callback fires.
+#[test]
+fn ac_hc_1_a_thumbnail_that_covers_the_tile_is_the_tile() {
+    let _t = turn();
+    if decoded().is_none() {
+        return;
+    }
+    let path = fixture_path().with_file_name("quadrants-thmb-320.heic");
+    let mut previews = 0;
+    let tile = crate::image::thumb::make(&path, &Ticket::new(), |_| previews += 1).unwrap();
+    assert_eq!(
+        previews, 0,
+        "the tile came from the thumbnail, not a decode with a preview"
+    );
+    assert_eq!((tile.width, tile.height), (320, 240));
+    let (r, g) = (at(&tile, 40, 30), at(&tile, 280, 30));
+    assert!(r[0] > 180 && r[1] < 90, "{r:?}");
+    assert!(g[1] > 150 && g[0] < 90, "{g:?}");
+    // a thumbnail too small for the tile (32 px) is shown as a preview while the image decodes
+    let small = fixture_path().with_file_name("quadrants-thmb.heic");
+    let mut previews = 0;
+    let _ = crate::image::thumb::make(&small, &Ticket::new(), |_| previews += 1).unwrap();
+    assert_eq!(previews, 1);
 }
 
 #[test]
