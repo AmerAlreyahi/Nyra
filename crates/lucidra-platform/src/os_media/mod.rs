@@ -7,7 +7,9 @@
 
 pub mod metadata;
 
-use std::sync::mpsc;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -34,6 +36,11 @@ pub trait Backend: Send {
     fn update(&mut self, meta: Metadata, cover: Option<Cover>, playback: Playback);
     /// Unregisters the OS session and removes any temporary cover file (AC-MK-1, AC-MK-5).
     fn unregister(&mut self);
+    /// Whether the backend's worker is still alive (false after a panic or fatal exit so the
+    /// controller can drop and restart it on the next sync).
+    fn is_alive(&self) -> bool {
+        true
+    }
 }
 
 enum Cmd {
@@ -53,6 +60,7 @@ enum Cmd {
 pub struct OsMedia {
     tx: mpsc::Sender<Cmd>,
     worker: Option<JoinHandle<()>>,
+    alive: Arc<AtomicBool>,
 }
 
 impl OsMedia {
@@ -63,15 +71,25 @@ impl OsMedia {
         hwnd: Option<isize>,
         on_event: impl Fn(Event) + Send + Sync + 'static,
     ) -> Option<Self> {
+        #[cfg(target_os = "windows")]
+        if hwnd.is_none() {
+            return None;
+        }
         let (tx, rx) = mpsc::channel();
-        let on_event: std::sync::Arc<dyn Fn(Event) + Send + Sync> = std::sync::Arc::new(on_event);
+        let on_event: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(on_event);
+        let alive = Arc::new(AtomicBool::new(true));
+        let flag = alive.clone();
         let worker = std::thread::Builder::new()
             .name("lucidra-os-media".into())
-            .spawn(move || worker_loop(hwnd, rx, on_event))
+            .spawn(move || {
+                let _ = catch_unwind(AssertUnwindSafe(|| worker_loop(hwnd, rx, on_event)));
+                flag.store(false, Ordering::Release);
+            })
             .ok()?;
         Some(Self {
             tx,
             worker: Some(worker),
+            alive,
         })
     }
 
@@ -95,6 +113,10 @@ impl Backend for OsMedia {
 
     fn unregister(&mut self) {
         let _ = self.tx.send(Cmd::Unregister);
+    }
+
+    fn is_alive(&self) -> bool {
+        self.alive.load(Ordering::Acquire)
     }
 }
 
@@ -132,7 +154,7 @@ pub fn probe_registration(hwnd: Option<isize>) -> Result<(), String> {
 
 fn make_controls(hwnd: Option<isize>) -> Result<souvlaki::MediaControls, String> {
     #[cfg(target_os = "windows")]
-    let raw_hwnd = hwnd.map(|h| h as *mut std::ffi::c_void);
+    let raw_hwnd = Some(hwnd.ok_or_else(|| "missing HWND".to_string())? as *mut std::ffi::c_void);
     #[cfg(not(target_os = "windows"))]
     let raw_hwnd = {
         let _ = hwnd;
@@ -143,7 +165,9 @@ fn make_controls(hwnd: Option<isize>) -> Result<souvlaki::MediaControls, String>
         display_name: "Lucidra",
         hwnd: raw_hwnd,
     };
-    souvlaki::MediaControls::new(config).map_err(|e| format!("{e:?}"))
+    catch_unwind(AssertUnwindSafe(|| souvlaki::MediaControls::new(config)))
+        .map_err(|_| "souvlaki::MediaControls::new panicked".to_string())?
+        .map_err(|e| format!("{e:?}"))
 }
 
 fn map_event(ev: souvlaki::MediaControlEvent) -> Option<Event> {
