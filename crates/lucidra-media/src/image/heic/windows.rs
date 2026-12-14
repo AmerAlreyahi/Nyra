@@ -3,13 +3,15 @@
 //! (HEVC comes from "HEVC Video Extensions" or the device's own). COM lives on the decode
 //! thread only. Without the codec the card says which extension to get.
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppRGBA, IWICBitmapDecoder, IWICImagingFactory,
+    CLSID_WICImagingFactory, GUID_MetadataFormatHeif, GUID_WICPixelFormat32bppRGBA,
+    IWICBitmapDecoder, IWICBitmapFrameDecode, IWICImagingFactory, IWICMetadataBlockReader,
     WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
 };
+use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
-use windows::core::Error;
+use windows::core::{Error, Interface};
 
 use super::{Failure, Info, Missing};
 use crate::image::decode::Rgba;
@@ -103,23 +105,52 @@ pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, 
             height: h,
             pixels,
         };
-        Ok(turn(rgba, info))
+        Ok(turn(rgba, info, heif_orientation(&frame)))
     }
 }
 
-/// The turn `irot` asks for, when the codec returned the stored pixels (the decoded size is the
-/// size before the turn) instead of turning them.
-// ponytail: WIC's HEIF codec is not confirmed to turn by itself; a quarter turn is recognised by
-// the size and a 180° or a mirror is left as decoded. Check on a real Windows machine.
-fn turn(rgba: Rgba, info: Option<Info>) -> Rgba {
-    let Some(i) = info.filter(|i| i.unturned != (i.width, i.height)) else {
-        return rgba;
-    };
-    if (rgba.width, rgba.height) != i.unturned {
+/// `WICHeifOrientation` (property 1 of the HEIF metadata format, a `VT_UI2` with the numbering
+/// of `System.Photo.Orientation`: the EXIF 1-8) from the frame's metadata blocks, when the codec
+/// gives it. Found by the format's GUID, never by a query string.
+fn heif_orientation(frame: &IWICBitmapFrameDecode) -> Option<u32> {
+    // SAFETY: COM calls on live interfaces; the PROPVARIANTs are owned here and read as u16.
+    unsafe {
+        let blocks: IWICMetadataBlockReader = frame.cast().ok()?;
+        for i in 0..blocks.GetCount().ok()? {
+            let reader = blocks.GetReaderByIndex(i).ok()?;
+            if reader.GetMetadataFormat().ok()? != GUID_MetadataFormatHeif {
+                continue;
+            }
+            let id = PROPVARIANT::from(1u16);
+            let mut value = PROPVARIANT::default();
+            reader.GetValue(std::ptr::null(), &id, &mut value).ok()?;
+            return u16::try_from(&value).ok().map(u32::from);
+        }
+    }
+    None
+}
+
+/// The turn the container asks for, when the codec returned the stored pixels instead of turning
+/// them. The orientation is WIC's own (`heif_orientation`, EXIF numbering: quarter turns, 180° and
+/// mirrors), else `irot` from the container (no mirror). A quarter turn the codec already made is
+/// told by the size (the decoded size is the shown one) and left alone.
+// ponytail: unverified on a machine with the HEVC extension (the CI runner has none): whether WIC
+// turns by itself is inferred from the size, so a 180° or a mirror it already applied would be
+// applied twice. Check with a real iPhone photo and the rotated fixtures on Windows.
+fn turn(rgba: Rgba, info: Option<Info>, wic: Option<u32>) -> Rgba {
+    let orientation =
+        Orientation::new(wic.unwrap_or_else(|| info.map_or(1, |i| u32::from(i.exif_orientation))));
+    if orientation.tag() == 1 {
         return rgba;
     }
-    let (pixels, width, height) =
-        Orientation::new(u32::from(i.exif_orientation)).apply(rgba.pixels, rgba.width, rgba.height);
+    if let Some(i) = info
+        && orientation.swaps()
+        && (rgba.width, rgba.height) == (i.width, i.height)
+        && i.width != i.height
+    {
+        return rgba;
+    }
+    let (pixels, width, height) = orientation.apply(rgba.pixels, rgba.width, rgba.height);
     Rgba {
         width,
         height,

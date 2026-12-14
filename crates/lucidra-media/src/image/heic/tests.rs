@@ -232,3 +232,92 @@ fn make_with_sips() -> PathBuf {
     assert!(ok.success(), "sips failed");
     out
 }
+
+fn decoded_file(name: &str) -> Option<crate::cover::Rgba> {
+    let path = fixture_path().with_file_name(name);
+    let bytes = std::fs::read(path).unwrap();
+    match decode(&bytes, info(&bytes), 4096) {
+        Ok(px) => Some(px),
+        Err(Failure::Missing(_)) if !required() => {
+            eprintln!("SKIPPED: no HEIC decoder for {name}");
+            None
+        }
+        Err(e) => panic!("{name}: {e:?}"),
+    }
+}
+
+/// `irot` 1 turns the picture a quarter counter-clockwise: red (top-left) lands bottom-left,
+/// green top-left, blue bottom-right, white top-right, and the shown size is 48 × 64.
+#[test]
+fn ac_hc_1_irot_1_is_shown_a_quarter_turn_counter_clockwise() {
+    let _t = turn();
+    let Some(px) = decoded_file("quadrants-irot1.heic") else {
+        return;
+    };
+    assert_eq!((px.width, px.height), (48, 64));
+    let (tl, tr, bl, br) = (
+        at(&px, 6, 8),
+        at(&px, 42, 8),
+        at(&px, 6, 56),
+        at(&px, 42, 56),
+    );
+    assert!(
+        tl[1] > 150 && tl[0] < 90,
+        "top-left should be green: {tl:?}"
+    );
+    assert!(
+        tr.iter().all(|&c| c > 200),
+        "top-right should be white: {tr:?}"
+    );
+    assert!(
+        bl[0] > 180 && bl[1] < 90,
+        "bottom-left should be red: {bl:?}"
+    );
+    assert!(
+        br[2] > 180 && br[0] < 90,
+        "bottom-right should be blue: {br:?}"
+    );
+}
+
+#[test]
+fn ac_hc_1_irot_2_is_shown_upside_down() {
+    let _t = turn();
+    let Some(px) = decoded_file("quadrants-irot2.heic") else {
+        return;
+    };
+    assert_eq!((px.width, px.height), (64, 48));
+    let (tl, tr, bl, br) = (
+        at(&px, 8, 6),
+        at(&px, 56, 6),
+        at(&px, 8, 42),
+        at(&px, 56, 42),
+    );
+    assert!(
+        tl.iter().all(|&c| c > 200),
+        "top-left should be white: {tl:?}"
+    );
+    assert!(
+        tr[2] > 180 && tr[0] < 90,
+        "top-right should be blue: {tr:?}"
+    );
+    assert!(
+        bl[1] > 150 && bl[0] < 90,
+        "bottom-left should be green: {bl:?}"
+    );
+    assert!(
+        br[0] > 180 && br[1] < 90,
+        "bottom-right should be red: {br:?}"
+    );
+}
+
+#[test]
+fn ac_hc_1_the_header_of_a_turned_fixture_matches_what_decodes() {
+    for (name, shown) in [
+        ("quadrants-irot1.heic", (48, 64)),
+        ("quadrants-irot2.heic", (64, 48)),
+    ] {
+        let bytes = std::fs::read(fixture_path().with_file_name(name)).unwrap();
+        let i = info(&bytes).expect("a readable container");
+        assert_eq!((i.width, i.height), shown, "{name}");
+    }
+}
