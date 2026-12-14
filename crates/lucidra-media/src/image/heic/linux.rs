@@ -62,7 +62,9 @@ unsafe impl Send for Api {}
 
 fn load() -> Result<Api, String> {
     let mut tried = Vec::new();
-    for name in NAMES {
+    // `LUCIDRA_LIBHEIF` names a libheif to use first (tests and builds with their own copy)
+    let own = std::env::var("LUCIDRA_LIBHEIF").ok();
+    for name in own.iter().map(String::as_str).chain(NAMES) {
         // SAFETY: loading libheif runs its initialisers, which have no preconditions on our side.
         match unsafe { Library::new(name) } {
             Ok(lib) => return resolve(lib).map_err(|e| format!("{name}: {e}")),

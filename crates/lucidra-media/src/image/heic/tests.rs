@@ -158,3 +158,77 @@ fn ac_hc_6_a_truncated_or_garbled_heic_is_damaged_never_a_crash() {
         }
     }
 }
+
+/// Prints (and, on CI, appends to the job summary) the open times of a 12 MP HEIC: header, the
+/// screen level (what the first frame costs) and the full level. `LUCIDRA_HEIC_PERF_FILE` names
+/// the file; on macOS one is made with `sips` when none is given. Not a pass/fail budget gate:
+/// the numbers go to docs/perf.md.
+#[test]
+fn ac_hc_6_perf_of_a_12_megapixel_heic() {
+    let _t = turn();
+    let path = match std::env::var_os("LUCIDRA_HEIC_PERF_FILE") {
+        Some(p) => PathBuf::from(p),
+        None if cfg!(target_os = "macos") => make_with_sips(),
+        None => return,
+    };
+    if decoded().is_none() {
+        return;
+    }
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
+    let read = std::time::Instant::now();
+    let src = decode::read(&path).unwrap();
+    let read_ms = ms(read);
+    let t = std::time::Instant::now();
+    let header = decode::header(&src).unwrap();
+    let header_ms = ms(t);
+    let t = std::time::Instant::now();
+    let screen = decode::screen(&src, &header, (2560, 1440)).unwrap();
+    let screen_ms = ms(t);
+    let t = std::time::Instant::now();
+    let full = decode::full(&src, &header).unwrap();
+    let full_ms = ms(t);
+    let line = format!(
+        "HEIC {}x{} ({} KB): read {read_ms:.1} ms, header {header_ms:.2} ms, screen level {}x{} {screen_ms:.0} ms, full level {}x{} {full_ms:.0} ms ({})",
+        header.width,
+        header.height,
+        header.file_bytes / 1024,
+        screen.width,
+        screen.height,
+        full.width,
+        full.height,
+        std::env::consts::OS,
+    );
+    eprintln!("{line}");
+    if let Some(summary) = std::env::var_os("GITHUB_STEP_SUMMARY") {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(summary) {
+            let _ = writeln!(f, "{line}");
+        }
+    }
+}
+
+/// macOS: a 4032 × 3024 noisy gradient, written as PNG and converted by `sips`.
+fn make_with_sips() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("lucidra-heic-perf-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (w, h) = (4032u32, 3024u32);
+    let mut seed = 1u32;
+    let img = image::RgbImage::from_fn(w, h, |x, y| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let n = (seed >> 28) as i32 - 8;
+        let c = |v: u32, m: u32| ((v * 255 / m) as i32 + n).clamp(0, 255) as u8;
+        image::Rgb([c(x, w), c(y, h), c(x + y, w + h)])
+    });
+    let png = dir.join("big.png");
+    img.save(&png).unwrap();
+    let out = dir.join("big.heic");
+    let ok = std::process::Command::new("sips")
+        .args(["-s", "format", "heic"])
+        .arg(&png)
+        .arg("--out")
+        .arg(&out)
+        .status()
+        .unwrap();
+    assert!(ok.success(), "sips failed");
+    out
+}
