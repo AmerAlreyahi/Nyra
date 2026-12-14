@@ -78,11 +78,10 @@ fn ac_ab_2_scrubber_draws_a_only_mark_and_ab_span_in_ltr_and_rtl() {
         let _d = dir::scope(rtl);
         let accent = c().accent.into_rgba8();
         // A-only at 50% (x = 100 in a 200 px rail), position at 10% (x = 20)
-        let a_only = Scrubber::<()>::new(100.0, 10.0)
-            .ab_span(50.0, None)
-            .thin();
+        let a_only = Scrubber::<()>::new(100.0, 10.0).ab_span(50.0, None).thin();
         let px_a = shot::render(a_only, 200, 14);
-        let mid_accent = |px: &[u8], x: usize| px[(7 * 200 + x) * 4..(7 * 200 + x) * 4 + 4] == accent;
+        let mid_accent =
+            |px: &[u8], x: usize| px[(7 * 200 + x) * 4..(7 * 200 + x) * 4 + 4] == accent;
         assert!(mid_accent(&px_a, 100), "rtl {rtl}: A mark at x=100");
         assert!(!mid_accent(&px_a, 150), "rtl {rtl}: no B mark yet");
 
