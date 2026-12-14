@@ -349,3 +349,25 @@ fn ac_cm_4_5_fuzzed_profiles_never_panic_or_hang() {
     // no mutation of a 500-byte profile may take seconds (a hang would fail here, not pass)
     assert!(started.elapsed().as_millis() < 60_000 + iters as u128 * 20);
 }
+
+#[test]
+fn ac_cm_3_a_multi_megapixel_image_converts_on_threads_exactly_like_one_pixel() {
+    let n = 4_100_000usize;
+    let mut big = Rgba {
+        width: 4100,
+        height: 1000,
+        pixels: (0..n * 4).map(|i| (i * 13 % 253) as u8).collect(),
+    };
+    let src = big.clone();
+    assert!(to_srgb(&mut big, &p3()));
+    for i in [0usize, 1_025_000, 1_025_001, 2_050_000, 4_099_999] {
+        let mut one = image(&[[
+            src.pixels[i * 4],
+            src.pixels[i * 4 + 1],
+            src.pixels[i * 4 + 2],
+        ]]);
+        to_srgb(&mut one, &p3());
+        assert_eq!(rgb_of(&big, i), rgb_of(&one, 0), "pixel {i}");
+        assert_eq!(big.pixels[i * 4 + 3], src.pixels[i * 4 + 3]);
+    }
+}
