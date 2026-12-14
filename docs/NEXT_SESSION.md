@@ -16,6 +16,7 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
 
 ## Handover, end of 2026-12-13 (local lead) — READ THIS FIRST (sections below are history)
 
+- **Animated GIF / WebP / APNG in the Viewer (branch `feat/animated`, built + 16 review fixes applied, ready for re-review):** see `docs/sessions/2026-12-14-animated.md`.
 - **Library search (branch `feat/search`, built and reviewed, not merged):** see `docs/sessions/2026-12-13-search.md` (differences from the design, review fixes); owner to try it in a real window (typing, Ctrl+K, Esc).
 
 **Branch `claude/sleepy-cannon-e4uhiu`, head pushed (bf9a511 or later).** Owner stopped the session near the usage limit.
