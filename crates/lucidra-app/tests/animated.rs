@@ -540,6 +540,8 @@ fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
 
     #[cfg(target_os = "linux")]
     let rss_before_kib = proc_mem_kib("VmRSS:").unwrap_or(0);
+    #[cfg(target_os = "linux")]
+    let hwm_before_kib = proc_mem_kib("VmHWM:").unwrap_or(0);
 
     let _ = s
         .viewer
@@ -618,21 +620,39 @@ fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
     let _ = s.update(Message::Viewer(ViewerMsg::Key(Key::NextPhoto)));
     assert!(s.viewer.anim_timer().is_none());
 
+    // Assert ring bookkeeping peak stays strictly within the 64 MiB budget (round-2 item 11).
+    assert!(
+        s.viewer.anim.peak_bytes <= MAX_RING_BYTES,
+        "ring peak {} B exceeded 64 MiB budget",
+        s.viewer.anim.peak_bytes
+    );
+
     #[cfg(target_os = "linux")]
     {
         let rss_after_kib = proc_mem_kib("VmRSS:").unwrap_or(0);
         let hwm_kib = proc_mem_kib("VmHWM:").unwrap_or(0);
         let rss_before_mib = rss_before_kib as f64 / 1024.0;
         let rss_after_mib = rss_after_kib as f64 / 1024.0;
+        let hwm_before_mib = hwm_before_kib as f64 / 1024.0;
         let hwm_mib = hwm_kib as f64 / 1024.0;
+        let rss_growth = rss_after_mib - rss_before_mib;
+        let hwm_growth = hwm_mib - hwm_before_mib;
         println!(
-            "PERF review_an_10_real_pool median_tick_us={median_us} rss_before_mib={rss_before_mib:.1} rss_after_mib={rss_after_mib:.1} hwm_mib={hwm_mib:.1} paused_timer={}",
+            "PERF review_an_10_real_pool median_tick_us={median_us} rss_before_mib={rss_before_mib:.1} rss_after_mib={rss_after_mib:.1} hwm_mib={hwm_mib:.1} peak_ring_mib={:.2} paused_timer={}",
+            s.viewer.anim.peak_bytes as f64 / (1024.0 * 1024.0),
             s.viewer.anim_timer().is_some()
         );
-        // 100 unstreamed 1080p frames would be 791 MiB; streaming must stay well under 256 MiB RSS.
+        // Budget (64 MiB ring) + stated margin: 8 MiB screen level + 8 MiB decoder canvas +
+        // 16 MiB allocator/thread-pool overhead = 96 MiB max RSS growth (vs 791 MiB unstreamed).
+        const MAX_RSS_GROWTH_MIB: f64 = 96.0;
+        const MAX_HWM_GROWTH_MIB: f64 = 112.0;
         assert!(
-            rss_after_mib - rss_before_mib < 256.0,
-            "RSS grew too much: {rss_before_mib:.1} -> {rss_after_mib:.1} MiB"
+            rss_growth <= MAX_RSS_GROWTH_MIB,
+            "RSS grew by {rss_growth:.1} MiB ({rss_before_mib:.1} -> {rss_after_mib:.1}), limit {MAX_RSS_GROWTH_MIB} MiB"
+        );
+        assert!(
+            hwm_growth <= MAX_HWM_GROWTH_MIB,
+            "VmHWM grew by {hwm_growth:.1} MiB ({hwm_before_mib:.1} -> {hwm_mib:.1}), limit {MAX_HWM_GROWTH_MIB} MiB"
         );
     }
 
