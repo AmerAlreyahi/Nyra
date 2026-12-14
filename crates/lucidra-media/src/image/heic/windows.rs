@@ -66,6 +66,9 @@ pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, 
             false => words(e),
         };
         let frame = decoder.GetFrame(0).map_err(after_open)?;
+        let (mut fw, mut fh) = (0u32, 0u32);
+        frame.GetSize(&mut fw, &mut fh).map_err(words)?;
+        super::check_size(fw, fh, info)?;
         let convert = factory.CreateFormatConverter().map_err(words)?;
         convert
             .Initialize(

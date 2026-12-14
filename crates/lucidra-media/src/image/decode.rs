@@ -18,7 +18,7 @@ pub use crate::cover::Rgba;
 /// The full level's longest side (ADR 0011 §6: no tiles yet; every GPU and iced's atlas take it).
 pub const MAX_SIDE: u32 = 8192;
 /// What `image` may allocate for one decode (a 100 MP RGBA16 TIFF is 800 MB: refused, not an OOM).
-const MAX_ALLOC: u64 = 1 << 30;
+pub(crate) const MAX_ALLOC: u64 = 1 << 30;
 /// The largest file the Viewer reads (review B1: a 4 GB PSB or `/dev/zero` named `.jpg` is refused
 /// before a byte is read, not read until memory runs out).
 pub const MAX_FILE_BYTES: u64 = 512 << 20;
@@ -464,6 +464,7 @@ fn heic_rgba(src: &Source, header: &Header, want: Option<(u32, u32)>) -> Result<
     heic::decode(&src.bytes, heic::info(&src.bytes), side).map_err(|f| match f {
         heic::Failure::Missing(m) => Error::NoDecoder(m),
         heic::Failure::Damaged(e) => Error::Damaged(e),
+        heic::Failure::TooLarge => Error::TooLarge,
     })
 }
 

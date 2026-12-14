@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
 use crate::image::format::Format;
+use crate::image::heic::{Failure, check_size};
 use std::path::Path;
 
 fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
@@ -104,4 +105,48 @@ fn ac_hc_6_hostile_containers_are_refused_not_followed() {
     assert!(info(&lies).is_none());
     // a zero-sized image is no image
     assert!(info(&heif(b"heic", 0, 8, &[])).is_none());
+}
+
+fn clap(wn: u32, wd: u32, hn: u32, hd: u32) -> Vec<u8> {
+    let body: Vec<u8> = [wn, wd, hn, hd, 0, 1, 0, 1]
+        .iter()
+        .flat_map(|v| v.to_be_bytes())
+        .collect();
+    boxed(b"clap", &body)
+}
+
+#[test]
+fn ac_hc_6_a_crop_outside_the_image_or_not_whole_is_refused() {
+    // inside and whole: used
+    let i = info(&heif(b"heic", 64, 64, &[clap(64, 1, 48, 1)])).unwrap();
+    assert_eq!((i.width, i.height), (64, 48));
+    // bigger than ispe, a zero or fractional size, a zero denominator: no size at all
+    for c in [
+        clap(65, 1, 48, 1),
+        clap(64, 1, 4_000_000, 1),
+        clap(0, 1, 48, 1),
+        clap(64, 1, 0, 1),
+        clap(65, 2, 48, 1),
+        clap(64, 0, 48, 1),
+    ] {
+        assert!(info(&heif(b"heic", 64, 64, &[c])).is_none());
+    }
+}
+
+#[test]
+fn ac_hc_6_the_decoders_real_size_must_match_the_container_and_fit() {
+    let i = info(&heif(b"heic", 4000, 3000, &[boxed(b"irot", &[1])]));
+    // shown 3000 × 4000; a decoder that turned (3000 × 4000) or did not (4000 × 3000) agrees
+    assert_eq!(check_size(3000, 4000, i), Ok(()));
+    assert_eq!(check_size(4000, 3000, i), Ok(()));
+    // another size is a parser differential: refused as too large, whatever it is
+    assert_eq!(check_size(40_000, 30_000, i), Err(Failure::TooLarge));
+    assert_eq!(check_size(3001, 4000, i), Err(Failure::TooLarge));
+    // with no container size only the byte cap holds
+    assert_eq!(check_size(100, 100, None), Ok(()));
+    assert_eq!(check_size(30_000, 30_000, None), Err(Failure::TooLarge));
+    assert_eq!(
+        check_size(0, 5, None),
+        Err(Failure::Damaged("no pixels".into()))
+    );
 }
