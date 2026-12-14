@@ -1120,15 +1120,17 @@ The review measured 13 – 17 ms for the sectioning (probably a debug build); in
 
 ## Viewer — animated GIF / WebP / APNG (2026-12-14)
 
-Command: `cargo test -p lucidra-app --test animated ac_an_6_perf_100_frame_1080p_gif -- --nocapture` (debug build, Linux container, generated 100-frame 1920 × 1080 GIF streamed through `AnimDecoder` and `AnimState`'s bounded ring).
+Command: `cargo test -p lucidra-app --test animated review_an_10 -- --nocapture` (debug build, Linux container, generated 100-frame 1920 × 1080 GIF streamed through the real `Viewer::pool()` → `mpsc` channel → `Done::Anim` → `Msg::Allocated` → `motion::once` timer pipeline).
 
 | Metric | Measured | Budget |
 |---|---|---|
-| Per-frame UI tick while playing (median over 100 frames) | 0.16 ms (159 µs) | ≤ 2 ms |
-| Decoded-frame ring memory high-water (100 frames × 7.91 MiB = 791 MiB total) | 63.28 MiB (8 frames; 92.0 % less than decoding all frames, 12.5× smaller) | ≤ 64 MiB and ≤ 8 frames |
-| Frame clock active while paused / hidden / still image | `false` (0 % idle CPU) | 0 % |
+| Per-frame UI tick while playing (median over 100 frames, real pool) | 0.009 ms (9 µs) | ≤ 2 ms |
+| Wake-ups per frame (`motion::once`) | 1 wake-up / frame (62.5 Hz clock off) | exact frame cadence |
+| Decoded-frame ring bookkeeping high-water (100 × 7.91 MiB = 791 MiB total) | 63.28 MiB (8 frames; 92.0 % less, 12.5× smaller) | ≤ 64 MiB and ≤ 8 frames |
+| Process RSS / VmHWM (real pool, 100 × 1080p frames, Linux `/proc/self/status`) | RSS 39.2 → 229.6 MiB, VmHWM 251.8 MiB (68.2 % less than 791 MiB unstreamed, 3.1× smaller) | bounded, no unbounded growth |
+| Timer active while paused / minimised / hidden / still image | `false` (0 wake-ups, 0 % idle CPU) | 0 % |
 
 Notes:
-- Frames decode off the UI thread on the existing `Viewer::pool()` decode pool; `AnimState::max_frames()` caps memory at `min(8 frames, 64 MiB / frame_bytes)`.
+- Frames decode off the UI thread on the existing `Viewer::pool()` decode pool and are downscaled to the screen size (`decode::halve_to`) before entering the ring; `AnimState::max_frames()` caps memory at `min(8 frames, 64 MiB / frame_bytes)` (0 → stays still if one screen-sized frame exceeds 64 MiB).
 - `iced` 0.14 allocates a fresh `Handle` id per frame (marked `ponytail:` in `viewer/anim/update.rs`); dropping evicted `FrameEntry`s releases their `Allocation` immediately so GPU texture count stays bounded by the ring.
 - Real-GPU playback smoothness and VRAM read-back on Windows/Ubuntu: pending owner manual test.

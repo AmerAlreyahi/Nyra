@@ -502,3 +502,128 @@ fn review_an_6_minimised_window_stops_timer_and_restore_resumes() {
         "restoring window must resume animation timer"
     );
 }
+
+#[cfg(target_os = "linux")]
+fn proc_mem_kib(key: &str) -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix(key) {
+            return rest.split_whitespace().next()?.parse().ok();
+        }
+    }
+    None
+}
+
+/// Review item 10: drives the REAL `Pool -> mpsc channel -> Done -> Allocated -> Timer` pipeline
+/// on a 100-frame 1080p GIF and reports real process RSS / VmHWM (not ring bookkeeping).
+#[test]
+fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
+    use lucidra_app::viewer::Done;
+    use lucidra_app::viewer::anim::{AnimDone, Msg as AnimMsg};
+
+    let dir = std::env::temp_dir().join(format!("lucidra-review-an-10-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let gif_path = dir.join("100f_1080p.gif");
+    let spec: Vec<([u8; 3], u32)> = (0..100)
+        .map(|i| ([((i * 7) % 255) as u8, ((i * 13) % 255) as u8, 90], 40))
+        .collect();
+    let gif_bytes = img_test::animated_gif(1920, 1080, &spec, Some(1));
+    std::fs::write(&gif_path, &gif_bytes).unwrap();
+    drop(gif_bytes);
+
+    let t0 = Instant::now();
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.now = t0;
+    s.viewer.clock = Some(t0);
+    s.viewer.viewport = Size::new(1920.0, 1080.0);
+    let mut rx = s.viewer.take_done_rx().expect("pool channel");
+
+    #[cfg(target_os = "linux")]
+    let rss_before_kib = proc_mem_kib("VmRSS:").unwrap_or(0);
+
+    let _ = s
+        .viewer
+        .open_list(vec![gif_path.clone()], 0, Size::new(1920.0, 1080.0), None);
+
+    let mut sim_now = t0;
+    let mut frames_shown = 0usize;
+    let mut tick_times_us = Vec::with_capacity(100);
+    let mut pending_allocs: Vec<(PathBuf, u64, FrameEntry, bool)> = Vec::new();
+
+    // Drive the real pool channel until all 100 frames have been decoded, uploaded and displayed.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while frames_shown < 100 && Instant::now() < deadline {
+        // Drain all available pool messages without busy-waiting.
+        let mut got_any = false;
+        while let Ok(done) = rx.try_recv() {
+            got_any = true;
+            if let Done::Anim(AnimDone::Frame {
+                path,
+                generation,
+                frame,
+            }) = &done
+            {
+                pending_allocs.push((path.clone(), *generation, frame.clone(), false));
+            }
+            let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
+        }
+        // Complete simulated async GPU uploads.
+        for (path, generation, frame, seek) in pending_allocs.drain(..) {
+            let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Allocated {
+                path,
+                generation,
+                frame,
+                seek,
+            })));
+            if frames_shown == 0 && s.viewer.anim.current.is_some() {
+                frames_shown = 1;
+            }
+        }
+        // Advance timer when a frame is queued in the ring.
+        if !s.viewer.anim.ring.is_empty()
+            && let Some((key, wait)) = s.viewer.anim_timer()
+        {
+            sim_now += wait;
+            s.viewer.clock = Some(sim_now);
+            let start = Instant::now();
+            let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Timer(
+                key, sim_now,
+            ))));
+            tick_times_us.push(start.elapsed().as_micros());
+            frames_shown += 1;
+        } else if !got_any {
+            std::thread::yield_now();
+        }
+    }
+
+    assert!(
+        frames_shown >= 100,
+        "expected 100 frames through real pool, got {frames_shown}"
+    );
+    tick_times_us.sort_unstable();
+    let median_us = tick_times_us[tick_times_us.len() / 2];
+
+    // Pause -> timer off (CPU = 0).
+    let _ = s.update(Message::Viewer(ViewerMsg::Key(Key::NextPhoto)));
+    assert!(s.viewer.anim_timer().is_none());
+
+    #[cfg(target_os = "linux")]
+    {
+        let rss_after_kib = proc_mem_kib("VmRSS:").unwrap_or(0);
+        let hwm_kib = proc_mem_kib("VmHWM:").unwrap_or(0);
+        let rss_before_mib = rss_before_kib as f64 / 1024.0;
+        let rss_after_mib = rss_after_kib as f64 / 1024.0;
+        let hwm_mib = hwm_kib as f64 / 1024.0;
+        println!(
+            "PERF review_an_10_real_pool median_tick_us={median_us} rss_before_mib={rss_before_mib:.1} rss_after_mib={rss_after_mib:.1} hwm_mib={hwm_mib:.1} paused_timer={}",
+            s.viewer.anim_timer().is_some()
+        );
+        // 100 unstreamed 1080p frames would be 791 MiB; streaming must stay well under 256 MiB RSS.
+        assert!(
+            rss_after_mib - rss_before_mib < 256.0,
+            "RSS grew too much: {rss_before_mib:.1} -> {rss_after_mib:.1} MiB"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
