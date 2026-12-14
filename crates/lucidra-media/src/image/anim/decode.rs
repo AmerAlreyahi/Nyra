@@ -483,6 +483,7 @@ fn run_decoder_thread(
             return;
         }
     };
+    let truncated_container = is_truncated_container(&bytes, format);
     let mut next_index = 0usize;
     let mut decoded_any = false;
     while let Ok(cmd) = rx.recv() {
@@ -503,6 +504,7 @@ fn run_decoder_thread(
                     &mut frames,
                     &mut next_index,
                     &mut decoded_any,
+                    truncated_container,
                     room,
                     &ticket,
                 );
@@ -516,6 +518,7 @@ fn decode_one(
     frames: &mut image::Frames<'static>,
     next_index: &mut usize,
     decoded_any: &mut bool,
+    truncated_container: bool,
     room: Option<(u32, u32)>,
     ticket: &Ticket,
 ) -> FrameStep {
@@ -546,7 +549,7 @@ fn decode_one(
             FrameStep::Frame(AnimFrame { index, rgba, delay })
         }
         Some(Err(e)) => {
-            if *decoded_any && is_truncation_error(&e) {
+            if *decoded_any && (has_unexpected_eof(&e) || truncated_container) {
                 FrameStep::Truncated
             } else {
                 FrameStep::Error(decode::image_error(e))
@@ -578,17 +581,77 @@ fn make_frames(bytes: Arc<Vec<u8>>, format: Format) -> Result<image::Frames<'sta
     }
 }
 
-fn is_truncation_error(e: &image::ImageError) -> bool {
-    match e {
-        image::ImageError::IoError(io) => io.kind() == std::io::ErrorKind::UnexpectedEof,
-        other => {
-            let msg = other.to_string().to_lowercase();
-            msg.contains("eof")
-                || msg.contains("unexpected end")
-                || msg.contains("truncated")
-                || msg.contains("fill whole buffer")
-                || msg.contains("no more data")
+/// Walks the `std::error::Error::source` chain for an `io::ErrorKind::UnexpectedEof` (no string
+/// matching, review item 12).
+fn has_unexpected_eof(e: &(dyn std::error::Error + 'static)) -> bool {
+    let mut cur: Option<&(dyn std::error::Error + 'static)> = Some(e);
+    while let Some(err) = cur {
+        if let Some(io) = err.downcast_ref::<std::io::Error>()
+            && io.kind() == std::io::ErrorKind::UnexpectedEof
+        {
+            return true;
         }
+        cur = err.source();
+    }
+    false
+}
+
+/// Structural container truncation check (no error-string matching, review item 12):
+/// - WebP: RIFF declared payload length extends past `bytes.len()`, or an `ANMF` chunk is cut off.
+/// - PNG/APNG: missing `IEND` chunk or a chunk whose length extends past `bytes.len()`.
+/// - GIF: missing trailing `0x3B` trailer byte.
+fn is_truncated_container(bytes: &[u8], format: Format) -> bool {
+    match format {
+        Format::WebP => {
+            if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+                return true;
+            }
+            let riff_len = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
+            if riff_len.saturating_add(8) > bytes.len() {
+                return true;
+            }
+            let mut pos = 12usize;
+            while pos + 8 <= bytes.len() {
+                let size = u32::from_le_bytes([
+                    bytes[pos + 4],
+                    bytes[pos + 5],
+                    bytes[pos + 6],
+                    bytes[pos + 7],
+                ]) as usize;
+                let end = pos.saturating_add(8).saturating_add(size);
+                if end > bytes.len() {
+                    return true;
+                }
+                pos = end.saturating_add(size & 1);
+            }
+            false
+        }
+        Format::Png => {
+            if bytes.len() < 8 || &bytes[0..8] != b"\x89PNG\r\n\x1a\n" {
+                return true;
+            }
+            let mut pos = 8usize;
+            while pos + 12 <= bytes.len() {
+                let len = u32::from_be_bytes([
+                    bytes[pos],
+                    bytes[pos + 1],
+                    bytes[pos + 2],
+                    bytes[pos + 3],
+                ]) as usize;
+                let kind = &bytes[pos + 4..pos + 8];
+                let end = pos.saturating_add(12).saturating_add(len);
+                if end > bytes.len() {
+                    return true;
+                }
+                if kind == b"IEND" {
+                    return false;
+                }
+                pos = end;
+            }
+            true
+        }
+        Format::Gif => bytes.last() != Some(&0x3B),
+        _ => false,
     }
 }
 

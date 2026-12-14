@@ -171,11 +171,11 @@ fn ac_an_4_hostile_truncated_huge_canvas_and_zero_delay() {
                 assert_eq!(f.delay, Duration::from_millis(100));
                 count += 1;
             }
-            FrameStep::Truncated | FrameStep::Done | FrameStep::Error(_) => {
+            FrameStep::Truncated => {
                 ended_cleanly_or_truncated = true;
                 break;
             }
-            FrameStep::Cancelled => panic!("not cancelled"),
+            other => panic!("expected FrameStep::Truncated, got {other:?}"),
         }
     }
     assert!(count >= 1, "must yield at least one good frame");
@@ -252,4 +252,52 @@ fn review_an_11_anim_decoder_is_send_without_unsafe() {
         !src.contains("unsafe "),
         "anim/decode.rs must not rely on unsafe impl Send"
     );
+}
+
+#[test]
+fn review_an_12_truncated_gif_apng_and_webp_return_truncated_not_error() {
+    let gif = testing::animated_gif(
+        16,
+        16,
+        &[([255, 0, 0], 40), ([0, 255, 0], 40), ([0, 0, 255], 40)],
+        None,
+    );
+    let apng = testing::animated_apng(
+        16,
+        16,
+        &[([255, 0, 0], 40), ([0, 255, 0], 40), ([0, 0, 255], 40)],
+        0,
+    );
+    let webp = testing::animated_webp(
+        16,
+        16,
+        &[([255, 0, 0], 40), ([0, 255, 0], 40), ([0, 0, 255], 40)],
+        0,
+    );
+
+    for (name, full, fmt, pct) in [
+        ("gif", gif, Format::Gif, 66usize),
+        ("apng", apng, Format::Png, 80),
+        ("webp", webp, Format::WebP, 80),
+    ] {
+        let cut = full[..full.len() * pct / 100].to_vec();
+        let mut dec = AnimDecoder::from_bytes(Arc::new(cut), fmt)
+            .unwrap()
+            .expect(name);
+        let ticket = Ticket::new();
+        let mut good = 0usize;
+        let mut saw_truncated = false;
+        for _ in 0..10 {
+            match dec.next_frame(&ticket) {
+                FrameStep::Frame(_) => good += 1,
+                FrameStep::Truncated => {
+                    saw_truncated = true;
+                    break;
+                }
+                other => panic!("{name}: expected FrameStep::Truncated, got {other:?}"),
+            }
+        }
+        assert!(good >= 1, "{name}: must decode at least one good frame");
+        assert!(saw_truncated, "{name}: must report FrameStep::Truncated");
+    }
 }
