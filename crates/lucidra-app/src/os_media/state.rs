@@ -73,6 +73,7 @@ pub struct Controller {
     /// True when a test injected a fake backend (so `sync` never spawns real `OsMedia`).
     custom_backend: bool,
     registered: bool,
+    closing: bool,
     generation: u64,
     hwnd: Option<isize>,
     require_hwnd: bool,
@@ -89,6 +90,7 @@ impl Default for Controller {
             backend: None,
             custom_backend: false,
             registered: false,
+            closing: false,
             generation: 0,
             hwnd: None,
             require_hwnd: cfg!(target_os = "windows"),
@@ -142,6 +144,12 @@ impl Controller {
         }
     }
 
+    /// Unregisters and prevents any further re-registration while the window is closing.
+    pub fn shutdown(&mut self) {
+        self.closing = true;
+        self.unregister();
+    }
+
     /// Synchronizes the OS now-playing panel with the app's current media state.
     pub fn sync(
         &mut self,
@@ -151,6 +159,9 @@ impl Controller {
         video: &Video,
         now: Instant,
     ) -> Task<Msg> {
+        if self.closing {
+            return Task::none();
+        }
         let Some(item) = item.filter(|_| enabled) else {
             self.unregister();
             return Task::none();

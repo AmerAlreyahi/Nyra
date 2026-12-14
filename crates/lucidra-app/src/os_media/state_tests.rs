@@ -337,3 +337,150 @@ fn review_mk_5_fast_key_skips_unchanged_ticks_and_shares_arc_cover() {
         other => panic!("expected Update with Arc cover bytes, got {other:?}"),
     }
 }
+
+fn app_with_song() -> (
+    crate::app::State,
+    FakeBackend,
+    Arc<crate::player::tests::Fake>,
+) {
+    let mut s = crate::app::State::new(lucidra_core::settings::Settings::default());
+    let media_fake = FakeBackend::default();
+    s.os_media.set_backend(Box::new(media_fake.clone()));
+    s.os_media.set_require_hwnd(false);
+    let eng_fake = Arc::new(crate::player::tests::Fake::default());
+    s.player = Player::with_engine(eng_fake.clone());
+    let path = PathBuf::from("/music/track.flac");
+    let mut track = Track::new(path.clone());
+    track.tagged(Tags {
+        title: Some("Glass Harbour".into()),
+        artist: Some("A. Composer".into()),
+        album: Some("Tides".into()),
+        seconds: Some(240.0),
+        art: Some(Art::Embedded(path.clone())),
+        ..Tags::default()
+    });
+    s.player.queue.add(vec![track]);
+    s.player.queue.play(0);
+    let _ = s.update(Message::Player(player::Msg::Engine(
+        lucidra_player::Event::Started {
+            path,
+            duration: Some(240.0),
+        },
+    )));
+    s.player.paused = true;
+    // Sync once via a harmless update so the session is registered.
+    let _ = s.update(Message::Player(player::Msg::Engine(
+        lucidra_player::Event::Position(10.0),
+    )));
+    media_fake.take();
+    eng_fake.take();
+    (s, media_fake, eng_fake)
+}
+
+#[test]
+fn review_mk_9_media_keys_toggle_off_unregisters_through_state_update() {
+    let (mut s, fake, _) = app_with_song();
+    assert!(s.os_media.registered());
+
+    let _ = s.update(Message::MediaKeys(false));
+    assert!(!s.settings.player.media_keys);
+    assert!(!s.os_media.registered());
+    assert_eq!(fake.take(), vec![Call::Unregister]);
+
+    let _ = s.update(Message::MediaKeys(true));
+    assert!(s.settings.player.media_keys);
+    assert!(s.os_media.registered());
+    assert_eq!(fake.take().len(), 1);
+}
+
+#[test]
+fn review_mk_9_quit_unregisters_through_state_update() {
+    let (mut s, fake, _) = app_with_song();
+    assert!(s.os_media.registered());
+
+    let _ = s.update(Message::CloseRequested(iced::window::Id::unique()));
+    assert!(!s.os_media.registered());
+    assert_eq!(fake.take(), vec![Call::Unregister]);
+}
+
+#[test]
+fn review_mk_9_os_media_event_routes_through_step_to_engine() {
+    let (mut s, _, eng) = app_with_song();
+    assert!(s.player.paused);
+
+    // Event::Play on a paused song routes through step -> current::Msg::Press(PlayPause) -> engine.
+    let _ = s.update(Message::OsMedia(crate::os_media::Msg::Event(Event::Play)));
+    let cmds = eng.take();
+    assert!(
+        cmds.iter().any(|c| c.contains("pause")),
+        "expected OS Play event to unpause player engine, got {cmds:?}"
+    );
+
+    // Event::SeekTo routes through step -> player::Msg::Seek -> engine.
+    let _ = s.update(Message::OsMedia(crate::os_media::Msg::Event(
+        Event::SeekTo(75.0),
+    )));
+    let cmds = eng.take();
+    assert!(
+        cmds.iter().any(|c| c.contains("seek")),
+        "expected OS SeekTo event to seek player engine, got {cmds:?}"
+    );
+}
+
+#[test]
+fn review_mk_9_embedded_cover_msg_resends_metadata_with_cover() {
+    let (mut s, fake, _) = app_with_song();
+    let key = s
+        .player
+        .queue
+        .get(0)
+        .unwrap()
+        .art_key()
+        .unwrap()
+        .to_string();
+    let bytes: Arc<[u8]> = Arc::from(b"\x89PNG\r\n\x1a\ncover-data".as_slice());
+
+    let _ = s.update(Message::OsMedia(crate::os_media::Msg::Cover(
+        key,
+        Some(bytes.clone()),
+    )));
+    let calls = fake.take();
+    assert_eq!(calls.len(), 1);
+    match &calls[0] {
+        Call::Update(_, Some(Cover::Bytes { bytes: got, .. }), _) => {
+            assert_eq!(got.as_ptr(), bytes.as_ptr());
+        }
+        other => panic!("expected Update with embedded cover bytes, got {other:?}"),
+    }
+}
+
+#[test]
+fn review_mk_9_app_starts_without_hwnd_then_registers_on_os_media_hwnd() {
+    let mut s = crate::app::State::new(lucidra_core::settings::Settings::default());
+    let fake = FakeBackend::default();
+    s.os_media.set_backend(Box::new(fake.clone()));
+    s.os_media.set_require_hwnd(true);
+    let eng_fake = Arc::new(crate::player::tests::Fake::default());
+    s.player = Player::with_engine(eng_fake);
+    let path = PathBuf::from("/music/track.flac");
+    s.player.queue.add(vec![Track::new(path.clone())]);
+    s.player.queue.play(0);
+    let _ = s.update(Message::Player(player::Msg::Engine(
+        lucidra_player::Event::Started {
+            path,
+            duration: Some(120.0),
+        },
+    )));
+    assert!(
+        !s.os_media.registered(),
+        "must not register before OsMediaHwnd arrives"
+    );
+    assert!(fake.take().is_empty());
+
+    let _ = s.update(Message::OsMediaHwnd(0x5678));
+    assert!(
+        s.os_media.registered(),
+        "must register as soon as OsMediaHwnd arrives"
+    );
+    assert_eq!(fake.take().len(), 1);
+}
