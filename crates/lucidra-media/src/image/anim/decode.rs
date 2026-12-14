@@ -512,6 +512,9 @@ fn run_decoder_thread(
             return;
         }
     };
+    // Look up the colour converter once per decoder (round-3 item 7) instead of hashing/locking
+    // `colour::cache::global` on every frame.
+    let converter = icc.as_deref().and_then(crate::colour::converter);
     let truncated_container = is_truncated_container(&bytes, format);
     let canvas_bytes = u64::from(info.width) * u64::from(info.height) * 4;
     let mut next_index = 0usize;
@@ -534,7 +537,7 @@ fn run_decoder_thread(
                 let _work = budget::MEMORY.reserve(canvas_bytes);
                 let step = decode_one(
                     &mut frames,
-                    icc.as_deref(),
+                    converter.as_deref(),
                     &mut next_index,
                     &mut decoded_any,
                     truncated_container,
@@ -550,7 +553,7 @@ fn run_decoder_thread(
 
 fn decode_one(
     frames: &mut image::Frames<'static>,
-    icc: Option<&[u8]>,
+    converter: Option<&crate::colour::transform::Converter>,
     next_index: &mut usize,
     decoded_any: &mut bool,
     truncated_container: bool,
@@ -578,8 +581,8 @@ fn decode_one(
                 let fit = decode::fit_size(width, height, room);
                 rgba = decode::halve_to(rgba, Some(fit), MAX_SIDE);
             }
-            if let Some(icc) = icc {
-                crate::colour::to_srgb(&mut rgba, icc);
+            if let Some(conv) = converter {
+                conv.apply(&mut rgba.pixels);
             }
             let index = *next_index;
             *next_index += 1;
