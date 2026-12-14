@@ -59,8 +59,7 @@ fn review_ab_1_chip_matches_design_height_and_uses_measured_width() {
     // Loop chip ("Loop")
     let mut loop_only = crate::video::Video::default();
     loop_only.abloop.loop_file = true;
-    let expected_loop =
-        lucidra_kit::chip::ab_chip_width(s.p_loop_chip) + lucidra_kit::chip::AB_GAP;
+    let expected_loop = lucidra_kit::chip::ab_chip_width(s.p_loop_chip) + lucidra_kit::chip::AB_GAP;
     assert!(
         (without - super::title_room(1200.0, &loop_only, s) - expected_loop).abs() < 0.01,
         "Loop title_room must deduct measured ab_chip_width(loop) + gap"
