@@ -18,6 +18,8 @@ use super::{Event, Metadata, Playback};
 
 const OBJECT_PATH: &str = "/org/mpris/MediaPlayer2";
 const BASE_NAME: &str = "org.mpris.MediaPlayer2.lucidra";
+/// Maximum byte length of each metadata string sent over D-Bus (cut on a UTF-8 char boundary).
+const MAX_FIELD_BYTES: usize = 1024;
 
 #[derive(Default)]
 struct Shared {
@@ -255,22 +257,37 @@ impl Session {
             s.meta = map;
             (sc, mc)
         };
-        if let Ok(iface) = self
+        let iface = self
             .conn
             .object_server()
             .interface::<_, PlayerIface>(OBJECT_PATH)
-        {
-            let emitter = iface.signal_emitter();
-            let guard = iface.get();
-            if status_changed {
-                let _ = zbus::block_on(guard.playback_status_changed(emitter));
-            }
-            if meta_changed {
-                let _ = zbus::block_on(guard.metadata_changed(emitter));
-            }
+            .map_err(|e| format!("MPRIS interface lookup failed: {e}"))?;
+        let emitter = iface.signal_emitter();
+        let guard = iface.get();
+        if status_changed {
+            zbus::block_on(guard.playback_status_changed(emitter))
+                .map_err(|e| format!("MPRIS PlaybackStatus emit failed: {e}"))?;
+        }
+        if meta_changed {
+            zbus::block_on(guard.metadata_changed(emitter))
+                .map_err(|e| format!("MPRIS Metadata emit failed: {e}"))?;
         }
         Ok(())
     }
+}
+
+/// Replaces NUL and control characters with spaces and caps the UTF-8 byte length to
+/// `MAX_FIELD_BYTES` on a character boundary so D-Bus never rejects or drops the connection.
+fn sanitize_field(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(MAX_FIELD_BYTES));
+    for ch in raw.chars() {
+        let mapped = if ch.is_control() { ' ' } else { ch };
+        if out.len() + mapped.len_utf8() > MAX_FIELD_BYTES {
+            break;
+        }
+        out.push(mapped);
+    }
+    out
 }
 
 fn build_metadata_map(meta: &Metadata, cover_url: Option<&str>) -> HashMap<String, OwnedValue> {
@@ -280,28 +297,97 @@ fn build_metadata_map(meta: &Metadata, cover_url: Option<&str>) -> HashMap<Strin
     {
         map.insert("mpris:trackid".to_string(), v);
     }
-    if let Ok(v) = OwnedValue::try_from(Value::from(meta.title.as_str())) {
+    let title = sanitize_field(&meta.title);
+    if let Ok(v) = OwnedValue::try_from(Value::from(title.as_str())) {
         map.insert("xesam:title".to_string(), v);
     }
     if let Some(artist) = &meta.artist {
-        let artists: Vec<&str> = vec![artist.as_str()];
+        let clean = sanitize_field(artist);
+        let artists: Vec<&str> = vec![clean.as_str()];
         if let Ok(v) = OwnedValue::try_from(Value::from(artists)) {
             map.insert("xesam:artist".to_string(), v);
         }
     }
-    if let Some(album) = &meta.album
-        && let Ok(v) = OwnedValue::try_from(Value::from(album.as_str()))
-    {
-        map.insert("xesam:album".to_string(), v);
+    if let Some(album) = &meta.album {
+        let clean = sanitize_field(album);
+        if let Ok(v) = OwnedValue::try_from(Value::from(clean.as_str())) {
+            map.insert("xesam:album".to_string(), v);
+        }
     }
     if let Some(dur) = meta.duration {
         let us = dur.as_micros().min(i64::MAX as u128) as i64;
         map.insert("mpris:length".to_string(), OwnedValue::from(us));
     }
-    if let Some(url) = cover_url
-        && let Ok(v) = OwnedValue::try_from(Value::from(url))
-    {
-        map.insert("mpris:artUrl".to_string(), v);
+    if let Some(url) = cover_url {
+        let clean = sanitize_field(url);
+        if let Ok(v) = OwnedValue::try_from(Value::from(clean.as_str())) {
+            map.insert("mpris:artUrl".to_string(), v);
+        }
     }
     map
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn require_dbus() -> bool {
+        std::env::var_os("LUCIDRA_REQUIRE_DBUS").is_some_and(|v| v == "1")
+    }
+
+    #[test]
+    fn review2_mk_2_nul_and_long_metadata_stay_registered_and_readable() {
+        let mut session = match Session::connect(Arc::new(|_| {})) {
+            Ok(s) => s,
+            Err(why) => {
+                if require_dbus() {
+                    panic!("LUCIDRA_REQUIRE_DBUS=1 but connect failed: {why}");
+                }
+                eprintln!("SKIP (no D-Bus): {why}");
+                return;
+            }
+        };
+        let huge = "é".repeat(2000);
+        session
+            .update(
+                &Metadata {
+                    title: "Bad\0Title\nLine".into(),
+                    artist: Some("Art\0ist\x07".into()),
+                    album: Some(huge),
+                    duration: Some(Duration::from_secs(60)),
+                    cover_key: None,
+                },
+                None,
+                Playback::Playing(Duration::from_secs(1)),
+            )
+            .expect("sanitized metadata update must succeed");
+
+        // Verify the connection is still alive and Metadata is readable over the real bus.
+        let client = Connection::session().expect("client bus");
+        let proxy = zbus::blocking::Proxy::new(
+            &client,
+            session.bus_name(),
+            OBJECT_PATH,
+            "org.mpris.MediaPlayer2.Player",
+        )
+        .expect("proxy");
+        let meta: HashMap<String, OwnedValue> = proxy
+            .get_property("Metadata")
+            .expect("Metadata property must remain readable after NUL input");
+        let title: String = meta
+            .get("xesam:title")
+            .and_then(|v| String::try_from(v.clone()).ok())
+            .expect("xesam:title");
+        assert!(!title.contains('\0') && !title.contains('\n'));
+        let album: String = meta
+            .get("xesam:album")
+            .and_then(|v| String::try_from(v.clone()).ok())
+            .expect("xesam:album");
+        assert!(
+            album.len() <= 1024,
+            "album must be capped to <= 1024 bytes, got {}",
+            album.len()
+        );
+    }
 }
