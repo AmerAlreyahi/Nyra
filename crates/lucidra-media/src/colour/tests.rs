@@ -188,8 +188,10 @@ fn ac_cm_2_a_folder_with_one_profile_builds_one_transform() {
 fn ac_cm_2_the_cache_keeps_a_few_and_drops_the_least_recently_used() {
     let mut cache = cache::Cache::default();
     // distinct profiles: pad the description-free tail of a v4 profile with different bytes
+    // (one encode: moxcms stamps the current time into a profile, so two encodes a second apart differ)
+    let base = p3();
     let make = |n: u8| {
-        let mut icc = p3();
+        let mut icc = base.clone();
         icc.extend([n; 4]);
         icc
     };
@@ -430,4 +432,12 @@ fn ac_cm_3_the_thread_split_never_makes_a_fifth_part() {
             "{px} px"
         );
     }
+}
+
+#[test]
+#[ignore = "writes tests/fixtures/display-p3.icc, the profile the HEIC fixture embeds"]
+fn write_display_p3_profile() {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/display-p3.icc");
+    std::fs::write(path, p3()).unwrap();
 }

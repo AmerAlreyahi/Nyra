@@ -376,6 +376,8 @@ impl Viewer {
                             }
                         }
                     }
+                    // (only the photo on screen, and only now that it is live, takes the hint)
+                    self.claim_hint();
                 }
             }
             Done::Level {

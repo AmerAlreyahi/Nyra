@@ -31,6 +31,7 @@ use crate::library::Cover;
 use lucidra_kit::info_panel::Histogram;
 use lucidra_media::image::cache::ByteLru;
 use lucidra_media::image::folder::{self, Siblings};
+use lucidra_media::image::heic;
 use lucidra_media::image::{self as media, Error, Header, Meta, Pool, Step, Ticket};
 
 /// Images decoded on each side of the current one (AC-VIEW-3).
@@ -335,6 +336,8 @@ pub enum Msg {
     /// Back to the library.
     Library,
     ShowInFolder,
+    /// "Get the extension" on the missing-HEIC-decoder card (opens the Store on the click).
+    GetDecoder,
     CopyPath,
     Slideshow(slideshow::Msg),
     /// Animated GIF / WebP / APNG playback (`docs/specs/animated.md`).
@@ -412,12 +415,42 @@ pub struct Viewer {
     pub anim: anim::AnimState,
     /// Del, Undo and the name field (docs/specs/trash-rename.md).
     pub edits: files::Edits,
+    /// The photo whose card first said what the OS lacks for HEIC (AC-HC-5): the full text and
+    /// the link show there; later HEIC photos get the short line.
+    pub decoder_hint: Vec<(heic::Missing, PathBuf)>,
+    /// The OS has a Store to send the user to (Windows); a test sets it to draw that card.
+    pub decoder_store: bool,
     window: Option<window::Id>,
     pool: Option<Pool>,
     to_app: Option<mpsc::UnboundedSender<Done>>,
     /// The pool's channel id (the subscription's key).
     channel: u64,
     next_generation: u64,
+}
+
+impl Viewer {
+    /// The card for `missing` on the current photo carries the full text and the link (AC-HC-5):
+    /// no photo has claimed that kind yet (the first card shown is the one), or this one did.
+    pub fn hint_here(&self, missing: heic::Missing) -> bool {
+        match self.decoder_hint.iter().find(|(m, _)| *m == missing) {
+            None => true,
+            Some((_, p)) => Some(p) == self.current(),
+        }
+    }
+
+    /// The photo on screen claims the hint of its own failure, once per kind: a prefetched
+    /// neighbour or a stale job never does.
+    pub(crate) fn claim_hint(&mut self) {
+        let Some(Error::NoDecoder(m)) = self.slot().and_then(|s| s.error.as_ref()) else {
+            return;
+        };
+        let m = *m;
+        if self.decoder_hint.iter().all(|(k, _)| *k != m)
+            && let Some(p) = self.current().cloned()
+        {
+            self.decoder_hint.push((m, p));
+        }
+    }
 }
 
 impl Default for Viewer {
@@ -453,6 +486,8 @@ impl Default for Viewer {
             slideshow: slideshow::Slideshow::default(),
             anim: anim::AnimState::default(),
             edits: files::Edits::default(),
+            decoder_hint: Vec::new(),
+            decoder_store: cfg!(windows),
             window: None,
             pool: None,
             to_app: None,

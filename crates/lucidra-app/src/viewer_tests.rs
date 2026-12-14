@@ -1571,3 +1571,64 @@ fn ac_fo_1_a_flipped_photo_gets_no_cover() {
     let _ = v.open_list(vec![p], 0, Size::new(1280.0, 800.0), Some(cover(32, 32)));
     assert!(v.slot().unwrap().level.is_none());
 }
+
+#[test]
+fn ac_hc_5_only_the_first_missing_decoder_card_carries_the_full_text_and_link() {
+    use lucidra_media::image::heic::Missing;
+    let _one = serial();
+    let mut v = listed(3, 0);
+    let (a, b, c) = (
+        PathBuf::from("/p/0.jpg"),
+        PathBuf::from("/p/1.jpg"),
+        PathBuf::from("/p/2.jpg"),
+    );
+    let _ = v.want();
+    // a prefetched neighbour fails first: it must not take the hint from the photo on screen
+    let gb = generation(&v, &b);
+    feed(
+        &mut v,
+        Done::Failed(
+            b.clone(),
+            gb,
+            Error::NoDecoder(Missing::Codec),
+            Stage::Screen,
+        ),
+    );
+    assert!(
+        v.decoder_hint.is_empty(),
+        "the neighbour's failure claims nothing"
+    );
+    assert_eq!(v.current(), Some(&a));
+    let g = generation(&v, &a);
+    feed(
+        &mut v,
+        Done::Failed(
+            a.clone(),
+            g,
+            Error::NoDecoder(Missing::Codec),
+            Stage::Screen,
+        ),
+    );
+    assert!(
+        v.hint_here(Missing::Codec),
+        "the card on screen says it all"
+    );
+    // the neighbour, once shown, is the short line
+    let _ = v.update(Msg::Go(Go::Next), &mut settings::Viewer::default(), false);
+    assert_eq!(v.current(), Some(&b));
+    assert!(!v.hint_here(Missing::Codec));
+    // another kind of failure is its own first card, with its own extension
+    let gc = generation(&v, &c);
+    let _ = v.update(Msg::Go(Go::Next), &mut settings::Viewer::default(), false);
+    feed(
+        &mut v,
+        Done::Failed(
+            c.clone(),
+            gc,
+            Error::NoDecoder(Missing::Hevc),
+            Stage::Screen,
+        ),
+    );
+    assert!(v.hint_here(Missing::Hevc));
+    assert!(!v.hint_here(Missing::Codec));
+}
