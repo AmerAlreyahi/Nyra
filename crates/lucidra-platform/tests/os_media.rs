@@ -85,8 +85,10 @@ fn worker_ctxt_switches_by_thread() -> std::collections::BTreeMap<String, u64> {
     map
 }
 
-/// review_mk_3: with a live MPRIS session registered and paused, idle wake-ups over 10 s
-/// (run with `dbus-run-session -- cargo test -p lucidra-platform --test os_media review_mk_3 -- --ignored --nocapture`).
+/// review_mk_3 / review2_mk_5: with a live MPRIS session registered and paused, and again after
+/// unregister, measure EVERY non-test thread over 10 s (including any `blocking-*` thread).
+/// Run with:
+/// `dbus-run-session -- cargo test -p lucidra-platform --test os_media review_mk_3 -- --ignored --nocapture`
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore]
@@ -106,30 +108,36 @@ fn review_mk_3_idle_wakeups_while_paused_over_10s() {
     );
     // Let registration and initial PropertiesChanged settle.
     std::thread::sleep(Duration::from_millis(300));
-    let before = worker_ctxt_switches_by_thread();
-    std::thread::sleep(Duration::from_secs(10));
-    let after = worker_ctxt_switches_by_thread();
-    let mut mpris_delta = 0u64;
-    let mut total_delta = 0u64;
-    for (name, a) in &after {
-        let b = before.get(name).copied().unwrap_or(0);
-        let d = a.saturating_sub(b);
-        eprintln!("  thread {name}: +{d} ctxt switches");
-        if name.starts_with("lucidra-os-medi")
-            || name.starts_with("async-io")
-            || name.starts_with("zbus::")
-        {
-            mpris_delta += d;
+    let measure = |label: &str| -> u64 {
+        let before = worker_ctxt_switches_by_thread();
+        std::thread::sleep(Duration::from_secs(10));
+        let after = worker_ctxt_switches_by_thread();
+        let mut total_delta = 0u64;
+        eprintln!("--- {label} (10 s) ---");
+        for (name, a) in &after {
+            let b = before.get(name).copied().unwrap_or(0);
+            let d = a.saturating_sub(b);
+            eprintln!("  thread {name}: +{d} ctxt switches");
+            if !name.starts_with("review_mk_3") {
+                total_delta += d;
+            }
         }
-        if !name.starts_with("review_mk_3") {
-            total_delta += d;
-        }
-    }
-    eprintln!("PERF mpris_idle_wakeups_10s={mpris_delta} (all_non_test_threads={total_delta})");
+        eprintln!("PERF {label}_all_non_test_threads_10s={total_delta}");
+        total_delta
+    };
+
+    let paused_delta = measure("paused");
     media.unregister();
+    std::thread::sleep(Duration::from_millis(300));
+    let unregistered_delta = measure("after_unregister");
     media.shutdown();
+
     assert_eq!(
-        mpris_delta, 0,
-        "expected 0 MPRIS/zbus/async-io wake-ups while paused over 10 s, got {mpris_delta}"
+        paused_delta, 0,
+        "expected 0 wake-ups across ALL non-test threads while paused over 10 s, got {paused_delta}"
+    );
+    assert_eq!(
+        unregistered_delta, 0,
+        "expected 0 wake-ups across ALL non-test threads after unregister over 10 s, got {unregistered_delta}"
     );
 }
