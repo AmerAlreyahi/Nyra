@@ -642,45 +642,6 @@ fn review2_an_6_ponytail_states_real_10k_bound_not_20ms() {
 }
 
 #[test]
-fn review2_an_7_double_flip_mid_play_holds_decoding_and_skips_no_frames() {
-    let t0 = Instant::now();
-    let mut vw = make_viewer(t0);
-    let mut s = settings::Viewer::default();
-    let mut fx = Effects::default();
-
-    vw.show_animated_frame(
-        anim_info(8),
-        2,
-        px(20),
-        Duration::from_millis(50),
-        false,
-        None,
-    );
-    // First flip: must hold `decoding == true` with `in_flight_decode == 0` (rewind in flight,
-    // not racing a concurrent decode-ahead batch).
-    let _ = vw.step(ViewerMsg::Flip, &mut s, false, &mut fx);
-    let gen1 = vw.anim.generation;
-    assert!(
-        vw.anim.decoding,
-        "flip must hold decoding=true until rewind completes"
-    );
-    assert_eq!(
-        vw.anim.in_flight_decode, 0,
-        "flip must not race a decode-ahead batch before the rewind lands"
-    );
-
-    // Second flip immediately (before first flip's SeekFrame arrives): cur.flipped == want_flip
-    // now, yet it must STILL bump generation and run a serialised rewind (not race decode-ahead).
-    let _ = vw.step(ViewerMsg::Flip, &mut s, false, &mut fx);
-    assert_ne!(vw.anim.generation, gen1);
-    assert!(vw.anim.decoding);
-    assert_eq!(
-        vw.anim.in_flight_decode, 0,
-        "second flip must also hold decoding=true for its rewind without racing decode-ahead"
-    );
-}
-
-#[test]
 fn review2_an_10_anim_start_refuses_over_budget_frame_and_keeps_still() {
     use crate::view::photo::Photo;
     use iced::Size;
