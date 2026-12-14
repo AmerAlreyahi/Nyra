@@ -65,7 +65,7 @@ fn ac_mk_2_throttle_sends_metadata_on_change_and_position_at_most_once_per_secon
 #[test]
 fn ac_mk_2_and_5_cover_file_writes_private_temp_and_cleans_up_on_clear_and_drop() {
     let mut cf = CoverFile::default();
-    let png = b"\x89PNG\r\n\x1a\nfake-png-body".to_vec();
+    let png: std::sync::Arc<[u8]> = b"\x89PNG\r\n\x1a\nfake-png-body".as_slice().into();
     let cover = Cover::Bytes {
         key: "album-1".into(),
         bytes: png,

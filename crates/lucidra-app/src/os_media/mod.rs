@@ -23,7 +23,7 @@ pub enum Msg {
     /// An OS media key or now-playing panel event arrived.
     Event(Event),
     /// Embedded cover bytes finished reading off the UI thread.
-    Cover(String, Option<Vec<u8>>),
+    Cover(String, Option<std::sync::Arc<[u8]>>),
 }
 
 /// Event receiver for the active `OsMedia` session (same channel-subscription pattern as `video`

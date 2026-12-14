@@ -282,3 +282,58 @@ fn review_mk_1_waits_for_hwnd_when_required_then_starts_on_arrival() {
     assert!(ctl.registered(), "must register once HWND arrives");
     assert_eq!(fake.take().len(), 1);
 }
+
+#[test]
+fn review_mk_5_fast_key_skips_unchanged_ticks_and_shares_arc_cover() {
+    let fake = FakeBackend::default();
+    let mut ctl = Controller::default();
+    ctl.set_backend(Box::new(fake.clone()));
+    let mut pl = song_player(true, 10.0);
+    // Replace art with embedded cover so we test Arc<[u8]> sharing.
+    if let Some(t) = pl.queue.get_mut(0) {
+        t.tagged(Tags {
+            title: Some("Glass Harbour".into()),
+            artist: Some("A. Composer".into()),
+            album: Some("Tides".into()),
+            seconds: Some(240.0),
+            art: Some(Art::Embedded(PathBuf::from("/music/track.flac"))),
+            ..Tags::default()
+        });
+    }
+    let v = Video::default();
+    let t0 = Instant::now();
+
+    let _ = ctl.sync(true, Some(Item::Song), &pl, &v, t0);
+    assert_eq!(fake.take().len(), 1);
+
+    // 60 unchanged ticks at the same second short-circuit via FastKey (zero backend calls).
+    for i in 1..=60 {
+        let _ = ctl.sync(
+            true,
+            Some(Item::Song),
+            &pl,
+            &v,
+            t0 + Duration::from_millis(i * 16),
+        );
+    }
+    assert!(fake.take().is_empty());
+
+    // Delivering embedded cover bytes as Arc<[u8]> invalidates FastKey and resends the same Arc.
+    let key = pl.queue.get(0).unwrap().art_key().unwrap().to_string();
+    let shared: Arc<[u8]> = Arc::from(b"\x89PNG\r\n\x1a\nembedded".as_slice());
+    let ptr = shared.as_ptr();
+    ctl.cover_loaded(key, Some(shared));
+    let _ = ctl.sync(true, Some(Item::Song), &pl, &v, t0 + Duration::from_secs(2));
+    let calls = fake.take();
+    assert_eq!(calls.len(), 1);
+    match &calls[0] {
+        Call::Update(_, Some(Cover::Bytes { bytes, .. }), _) => {
+            assert_eq!(
+                bytes.as_ptr(),
+                ptr,
+                "cover bytes must be shared via Arc, not cloned"
+            );
+        }
+        other => panic!("expected Update with Arc cover bytes, got {other:?}"),
+    }
+}

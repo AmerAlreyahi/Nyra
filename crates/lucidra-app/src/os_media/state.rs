@@ -2,6 +2,8 @@
 //! App-side OS media controller: turns current media into `Metadata` / `Playback` and drives
 //! `lucidra_platform::os_media::Backend` without blocking the UI thread (`AC-MK-1..5`).
 
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 use std::time::Instant;
 
 use iced::futures::channel::mpsc;
@@ -16,6 +18,55 @@ use crate::video::Video;
 
 use super::{Msg, clear_receiver, events, install_receiver};
 
+/// Cheap, allocation-free key computed on every `sync` (including 60 fps ticks and mouse moves)
+/// so unchanged updates short-circuit without building `Metadata` strings or cloning anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FastKey {
+    item: Item,
+    playing: bool,
+    pos_sec: u64,
+    track_idx: Option<usize>,
+    meta_hash: u64,
+    cover_ready: bool,
+}
+
+fn fast_key(item: Item, player: &Player, video: &Video, cover_ready: bool) -> FastKey {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    match item {
+        Item::Song => {
+            let track = player.current().or_else(|| player.queue.get(0));
+            if let Some(t) = track {
+                t.path.hash(&mut h);
+                t.title.hash(&mut h);
+                t.artist().hash(&mut h);
+                t.album().hash(&mut h);
+                t.art_key().hash(&mut h);
+            }
+            player.duration.map(f64::to_bits).hash(&mut h);
+            FastKey {
+                item,
+                playing: player.playing(),
+                pos_sec: player.position.max(0.0) as u64,
+                track_idx: player.queue.current(),
+                meta_hash: h.finish(),
+                cover_ready,
+            }
+        }
+        Item::Video => {
+            video.path.hash(&mut h);
+            video.duration.map(f64::to_bits).hash(&mut h);
+            FastKey {
+                item,
+                playing: video.playing(),
+                pos_sec: video.position.max(0.0) as u64,
+                track_idx: None,
+                meta_hash: h.finish(),
+                cover_ready: false,
+            }
+        }
+    }
+}
+
 /// Owns the optional OS media backend, event subscription generation, and update throttle.
 pub struct Controller {
     backend: Option<Box<dyn Backend>>,
@@ -26,9 +77,10 @@ pub struct Controller {
     hwnd: Option<isize>,
     require_hwnd: bool,
     throttle: Throttle,
-    /// Embedded cover key last requested off-thread, and its loaded bytes.
+    last_fast: Option<FastKey>,
+    /// Embedded cover key last requested off-thread, and its loaded bytes (`Arc<[u8]>`).
     cover_asked: Option<String>,
-    cover_bytes: Option<(String, Vec<u8>)>,
+    cover_bytes: Option<(String, Arc<[u8]>)>,
 }
 
 impl Default for Controller {
@@ -41,6 +93,7 @@ impl Default for Controller {
             hwnd: None,
             require_hwnd: cfg!(target_os = "windows"),
             throttle: Throttle::default(),
+            last_fast: None,
             cover_asked: None,
             cover_bytes: None,
         }
@@ -80,10 +133,11 @@ impl Controller {
 
     /// Receives embedded cover bytes loaded on a worker thread and triggers a metadata refresh on
     /// the next [`sync`](Self::sync).
-    pub fn cover_loaded(&mut self, key: String, bytes: Option<Vec<u8>>) {
+    pub fn cover_loaded(&mut self, key: String, bytes: Option<Arc<[u8]>>) {
         if self.cover_asked.as_deref() == Some(key.as_str()) {
             self.cover_bytes = bytes.map(|b| (key, b));
             // Force metadata resend now that cover bytes are ready.
+            self.last_fast = None;
             self.throttle.reset();
         }
     }
@@ -111,7 +165,14 @@ impl Controller {
         if self.backend.as_ref().is_some_and(|b| !b.is_alive()) {
             self.backend = None;
             self.registered = false;
+            self.last_fast = None;
             self.throttle.reset();
+        }
+
+        // Fast path (review_mk_5): zero allocations when nothing observable changed since last sync.
+        let key = fast_key(item, player, video, self.cover_bytes.is_some());
+        if self.registered && self.last_fast == Some(key) {
+            return Task::none();
         }
 
         if self.backend.is_none() && !self.custom_backend {
@@ -133,17 +194,20 @@ impl Controller {
             snapshot(item, player, video, self.cover_bytes.as_ref());
 
         let mut task = Task::none();
-        if let Some((key, art)) = need_embedded
-            && self.cover_asked.as_deref() != Some(key.as_str())
+        if let Some((ckey, art)) = need_embedded
+            && self.cover_asked.as_deref() != Some(ckey.as_str())
         {
-            self.cover_asked = Some(key.clone());
+            self.cover_asked = Some(ckey.clone());
             self.cover_bytes = None;
             task = Task::perform(
-                crate::jobs::blocking("lucidra-os-cover", move || tags::cover(&art)),
-                move |res| Msg::Cover(key, res.flatten()),
+                crate::jobs::blocking("lucidra-os-cover", move || {
+                    tags::cover(&art).map(Arc::<[u8]>::from)
+                }),
+                move |res| Msg::Cover(ckey, res.flatten()),
             );
         }
 
+        self.last_fast = Some(key);
         let push = self.throttle.decide(&meta, playback, now);
         if (!self.registered || push.any())
             && let Some(b) = &mut self.backend
@@ -162,6 +226,7 @@ impl Controller {
             b.unregister();
         }
         self.registered = false;
+        self.last_fast = None;
         self.throttle.reset();
         self.cover_asked = None;
         self.cover_bytes = None;
@@ -174,7 +239,7 @@ fn snapshot(
     item: Item,
     player: &Player,
     video: &Video,
-    cached_cover: Option<&(String, Vec<u8>)>,
+    cached_cover: Option<&(String, Arc<[u8]>)>,
 ) -> (Metadata, Option<Cover>, Playback, Option<(String, Art)>) {
     match item {
         Item::Song => {
