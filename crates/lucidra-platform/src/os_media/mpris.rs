@@ -29,6 +29,7 @@ const MAX_FIELD_BYTES: usize = 1024;
 struct Shared {
     status: &'static str,
     position_us: i64,
+    track_id: String,
     meta: HashMap<String, OwnedValue>,
 }
 
@@ -110,7 +111,16 @@ impl PlayerIface {
         (self.on_event)(Event::SeekBy(offset_us as f64 / 1_000_000.0));
     }
 
-    fn set_position(&self, _track_id: ObjectPath<'_>, position_us: i64) {
+    fn set_position(&self, track_id: ObjectPath<'_>, position_us: i64) {
+        let current = self
+            .shared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .track_id
+            .clone();
+        if track_id.as_str() != current {
+            return;
+        }
         (self.on_event)(Event::SeekTo((position_us.max(0) as f64) / 1_000_000.0));
     }
 
@@ -197,12 +207,35 @@ impl PlayerIface {
     }
 }
 
+/// Track identity fields that distinguish one track from another (cover arrival alone does not
+/// mint a new `mpris:trackid`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TrackIdentity {
+    title: String,
+    artist: Option<String>,
+    album: Option<String>,
+    duration: Option<std::time::Duration>,
+}
+
+impl From<&Metadata> for TrackIdentity {
+    fn from(m: &Metadata) -> Self {
+        Self {
+            title: m.title.clone(),
+            artist: m.artist.clone(),
+            album: m.album.clone(),
+            duration: m.duration,
+        }
+    }
+}
+
 /// Live MPRIS 2 session on the user's D-Bus session bus. Dropping it releases the bus name.
 pub(super) struct Session {
     conn: Connection,
     shared: Arc<Mutex<Shared>>,
     bus_name: String,
     last_pos: Option<(i64, Instant, bool)>,
+    track_seq: u64,
+    last_track: Option<TrackIdentity>,
 }
 
 /// Percent-decodes a D-Bus address parameter value (`%XX`).
@@ -270,6 +303,7 @@ impl Session {
         let shared = Arc::new(Mutex::new(Shared {
             status: "Stopped",
             position_us: 0,
+            track_id: String::new(),
             meta: HashMap::new(),
         }));
         let make = |name: &str| -> Result<Connection, String> {
@@ -315,6 +349,8 @@ impl Session {
             shared,
             bus_name,
             last_pos: None,
+            track_seq: 0,
+            last_track: None,
         })
     }
 
@@ -336,13 +372,20 @@ impl Session {
         let position_us = playback
             .position()
             .map_or(0, |d| d.as_micros().min(i64::MAX as u128) as i64);
-        let map = build_metadata_map(meta, cover_url);
+        let identity = TrackIdentity::from(meta);
+        if self.last_track.as_ref() != Some(&identity) || self.track_seq == 0 {
+            self.track_seq = self.track_seq.saturating_add(1);
+            self.last_track = Some(identity);
+        }
+        let track_id = format!("/org/lucidra/track/{}", self.track_seq);
+        let map = build_metadata_map(meta, cover_url, &track_id);
         let (status_changed, meta_changed) = {
             let mut s = self.shared.lock().unwrap_or_else(|e| e.into_inner());
             let sc = s.status != status;
             let mc = s.meta != map;
             s.status = status;
             s.position_us = position_us;
+            s.track_id = track_id;
             s.meta = map;
             (sc, mc)
         };
@@ -399,9 +442,13 @@ fn sanitize_field(raw: &str) -> String {
     out
 }
 
-fn build_metadata_map(meta: &Metadata, cover_url: Option<&str>) -> HashMap<String, OwnedValue> {
+fn build_metadata_map(
+    meta: &Metadata,
+    cover_url: Option<&str>,
+    track_id: &str,
+) -> HashMap<String, OwnedValue> {
     let mut map = HashMap::new();
-    if let Ok(path) = OwnedObjectPath::try_from("/org/lucidra/track/1")
+    if let Ok(path) = OwnedObjectPath::try_from(track_id)
         && let Ok(v) = OwnedValue::try_from(Value::from(path))
     {
         map.insert("mpris:trackid".to_string(), v);
@@ -475,13 +522,16 @@ mod tests {
         // Verify the connection is still alive and Metadata is readable over the real bus.
         let name = session.bus_name().to_string();
         let client = Connection::session().expect("client bus");
-        let proxy = zbus::blocking::Proxy::new(
-            &client,
-            name.as_str(),
-            OBJECT_PATH,
-            "org.mpris.MediaPlayer2.Player",
-        )
-        .expect("proxy");
+        let proxy: zbus::blocking::Proxy<'_> = zbus::blocking::proxy::Builder::new(&client)
+            .destination(name.as_str())
+            .expect("dest")
+            .path(OBJECT_PATH)
+            .expect("path")
+            .interface("org.mpris.MediaPlayer2.Player")
+            .expect("iface")
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
+            .expect("proxy");
         let meta: HashMap<String, OwnedValue> = proxy
             .get_property("Metadata")
             .expect("Metadata property must remain readable after NUL input");
@@ -556,13 +606,16 @@ mod tests {
 
         let name = session.bus_name().to_string();
         let client = Connection::session().expect("client bus");
-        let proxy = zbus::blocking::Proxy::new(
-            &client,
-            name.as_str(),
-            OBJECT_PATH,
-            "org.mpris.MediaPlayer2.Player",
-        )
-        .expect("proxy");
+        let proxy: zbus::blocking::Proxy<'_> = zbus::blocking::proxy::Builder::new(&client)
+            .destination(name.as_str())
+            .expect("dest")
+            .path(OBJECT_PATH)
+            .expect("path")
+            .interface("org.mpris.MediaPlayer2.Player")
+            .expect("iface")
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
+            .expect("proxy");
         let mut signals = proxy.receive_signal("Seeked").expect("subscribe to Seeked");
 
         // Jump from 10 s to 90 s: must emit Seeked(90_000_000).
@@ -581,5 +634,86 @@ mod tests {
             .expect("Seeked signal did not arrive within 2 s")
             .expect("Seeked body i64");
         assert_eq!(pos, 90_000_000);
+    }
+
+    #[test]
+    fn review2_mk_9_track_id_increments_and_set_position_ignores_stale_track_id() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut session = match Session::connect(Arc::new(move |ev| {
+            let _ = tx.send(ev);
+        })) {
+            Ok(s) => s,
+            Err(why) => {
+                if require_dbus() {
+                    panic!("LUCIDRA_REQUIRE_DBUS=1 but connect failed: {why}");
+                }
+                eprintln!("SKIP (no D-Bus): {why}");
+                return;
+            }
+        };
+        let t1 = Metadata {
+            title: "Track One".into(),
+            artist: Some("Lucidra".into()),
+            album: None,
+            duration: Some(Duration::from_secs(120)),
+            cover_key: None,
+        };
+        session
+            .update(&t1, None, Playback::Playing(Duration::from_secs(5)))
+            .expect("track 1 update");
+
+        let name = session.bus_name().to_string();
+        let client = Connection::session().expect("client bus");
+        let proxy: zbus::blocking::Proxy<'_> = zbus::blocking::proxy::Builder::new(&client)
+            .destination(name.as_str())
+            .expect("dest")
+            .path(OBJECT_PATH)
+            .expect("path")
+            .interface("org.mpris.MediaPlayer2.Player")
+            .expect("iface")
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
+            .expect("proxy");
+        let meta1: HashMap<String, OwnedValue> = proxy.get_property("Metadata").expect("meta1");
+        let id1: OwnedObjectPath = meta1
+            .get("mpris:trackid")
+            .and_then(|v| OwnedObjectPath::try_from(v.clone()).ok())
+            .expect("trackid 1");
+
+        // Switch to Track 2 -> mpris:trackid must increment.
+        let t2 = Metadata {
+            title: "Track Two".into(),
+            artist: Some("Lucidra".into()),
+            album: None,
+            duration: Some(Duration::from_secs(200)),
+            cover_key: None,
+        };
+        session
+            .update(&t2, None, Playback::Playing(Duration::from_secs(0)))
+            .expect("track 2 update");
+        let meta2: HashMap<String, OwnedValue> = proxy.get_property("Metadata").expect("meta2");
+        let id2: OwnedObjectPath = meta2
+            .get("mpris:trackid")
+            .and_then(|v| OwnedObjectPath::try_from(v.clone()).ok())
+            .expect("trackid 2");
+        assert_ne!(id1.as_str(), id2.as_str(), "new track must get new trackid");
+
+        // SetPosition with stale id1 must be ignored.
+        proxy
+            .call_method("SetPosition", &(id1.as_ref(), 30_000_000i64))
+            .expect("SetPosition stale");
+        assert!(
+            rx.recv_timeout(Duration::from_millis(150)).is_err(),
+            "stale trackid SetPosition must be ignored"
+        );
+
+        // SetPosition with current id2 must fire Event::SeekTo(42.0).
+        proxy
+            .call_method("SetPosition", &(id2.as_ref(), 42_000_000i64))
+            .expect("SetPosition current");
+        let ev = rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("current trackid SetPosition must fire");
+        assert_eq!(ev, Event::SeekTo(42.0));
     }
 }
