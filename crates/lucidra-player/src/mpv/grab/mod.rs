@@ -134,7 +134,12 @@ pub fn frames_within(
             }
         }
     };
-    let result = run(&mut session, path, scratch, deadline, cancelled, accept);
+    let mut result = run(&mut session, path, scratch, deadline, cancelled, accept);
+    // (a wait that overran the deadline can still hand back its last event as success: a grab
+    // that ends past its deadline is a timeout, whatever it produced)
+    if result.is_ok() && Instant::now() >= deadline {
+        result = Err(Fail::Timeout);
+    }
     // a handle that finished cleanly (or whose film merely did not play) is stopped and kept; one
     // that timed out, or would not stop within a moment, is freed on a reaper thread
     match result {
