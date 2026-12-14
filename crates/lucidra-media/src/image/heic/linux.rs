@@ -200,31 +200,48 @@ unsafe fn open<'a>(api: &'a Api, bytes: &[u8]) -> Result<Guard<'a>, Failure> {
     }
 }
 
-/// libheif refuses what is past the byte cap itself: the older call limits a side (16384² RGBA is
-/// the cap), the newer one the pixel count. Whichever the loaded version has.
+/// Sets libheif's own limits to ours: the older call limits a side (16384² RGBA is the cap), the
+/// newer one the pixel count, whichever the loaded version has. The pixel count is always set to
+/// the cap, up or down: libheif 1.19.0 shipped a default of 16,384 pixels in total, which would
+/// refuse every photo, and a later default may be higher than our byte cap.
 ///
 /// # Safety
 /// `ctx` is a live context.
 unsafe fn cap_limits(api: &Api, ctx: Ctx) {
-    // SAFETY: per the contract; the pointer is the context's own limits struct, whose first
-    // fields are `LimitsPrefix` for the versions checked; only `max_image_size_pixels` is lowered.
+    // SAFETY: per the contract; the pointer is the context's own limits struct. Every version
+    // (1 and later) starts with `LimitsPrefix`, later ones only append; `max_image_size_pixels` is
+    // the only field written.
     unsafe {
-        if let Some(limit) = api.size_limit {
-            limit(ctx, MAX_SIDE_LIMIT);
-        }
         let Some(get) = api.get_limits else {
+            // before libheif 1.19: the older call, a side (which sets the pixel count too)
+            if let Some(limit) = api.size_limit {
+                limit(ctx, MAX_SIDE_LIMIT);
+            }
             return;
         };
         let now = get(ctx).cast_mut().cast::<LimitsPrefix>();
-        // only the versions heif.h defines (1 and 2); any other layout is left alone
-        if now.is_null() || !matches!((*now).version, 1 | 2) {
+        // (version 0 is not a layout heif.h has: nothing is changed)
+        if now.is_null() || (*now).version < 1 {
             return;
         }
-        let cap = crate::image::decode::MAX_ALLOC / 4;
-        let pixels = &mut (*now).max_image_size_pixels;
-        if *pixels == 0 || *pixels > cap {
-            *pixels = cap;
-        }
+        (*now).max_image_size_pixels = PIXEL_CAP;
+    }
+}
+
+/// The pixel count libheif may open: the byte cap as RGBA.
+const PIXEL_CAP: u64 = crate::image::decode::MAX_ALLOC / 4;
+
+/// The pixel limit a fresh libheif context holds after [`open`], when this libheif has the call
+/// (libheif 1.19+): what the limits wiring made of it.
+#[cfg(test)]
+pub fn pixel_limit_after_open(bytes: &[u8]) -> Option<u64> {
+    let api = api().ok()?;
+    let get = api.get_limits?;
+    // SAFETY: `bytes` outlives the guard; the pointer is the context's own limits, read as the prefix.
+    unsafe {
+        let g = open(api, bytes).ok()?;
+        let now = get(g.ctx).cast::<LimitsPrefix>();
+        (!now.is_null()).then(|| (*now).max_image_size_pixels)
     }
 }
 
@@ -240,6 +257,15 @@ struct LimitsPrefix {
 // (heif.h: `uint8_t version;` then `uint64_t max_image_size_pixels;` at offset 8)
 const _: () = assert!(std::mem::offset_of!(LimitsPrefix, max_image_size_pixels) == 8);
 const _: () = assert!(std::mem::offset_of!(LimitsPrefix, version) == 0);
+
+/// The decoded size must be the size the handle gave before the decode (nothing else was checked
+/// before the pixels existed): another one is refused as too large, never copied out.
+pub(super) fn agree(handle: (u32, u32), decoded: (u32, u32)) -> Result<(), Failure> {
+    match handle == decoded {
+        true => Ok(()),
+        false => Err(Failure::TooLarge),
+    }
+}
 
 /// The RGBA of `handle`, after `check` has seen the handle's own size and then the decoded one.
 ///
@@ -273,9 +299,7 @@ unsafe fn pixels(
         );
         // the decoded size is the one the handle said (nothing else was checked before the decode)
         let (dw, dh) = size(w, h);
-        if (dw, dh) != (hw, hh) {
-            return Err(Failure::TooLarge);
-        }
+        agree((hw, hh), (dw, dh))?;
         check(dw, dh)?;
         let mut stride: c_int = 0;
         let plane = (api.plane)(g.image, CHANNEL_INTERLEAVED, &mut stride);
