@@ -1594,7 +1594,11 @@ fn ac_hc_5_only_the_first_missing_decoder_card_carries_the_full_text_and_link() 
             Stage::Screen,
         ),
     );
-    assert!(!v.hint_here(Missing::Codec) || v.current() != Some(&b));
+    assert!(
+        v.decoder_hint.is_empty(),
+        "the neighbour's failure claims nothing"
+    );
+    assert_eq!(v.current(), Some(&a));
     let g = generation(&v, &a);
     feed(
         &mut v,
