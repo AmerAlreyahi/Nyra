@@ -53,9 +53,8 @@ struct Api {
     thumb_count: Option<unsafe extern "C" fn(*const c_void) -> c_int>,
     thumb_ids: Option<unsafe extern "C" fn(*const c_void, *mut u32, c_int) -> c_int>,
     thumb_handle: Option<unsafe extern "C" fn(*const c_void, u32, *mut *mut c_void) -> HeifError>,
-    /// `heif_context_{get,set}_security_limits` (libheif 1.19+).
+    /// `heif_context_get_security_limits` (libheif 1.19+): the context's own limits.
     get_limits: Option<unsafe extern "C" fn(Ctx) -> *const u8>,
-    set_limits: Option<unsafe extern "C" fn(Ctx, *const u8) -> HeifError>,
     image_width: unsafe extern "C" fn(*const c_void, c_int) -> c_int,
     image_height: unsafe extern "C" fn(*const c_void, c_int) -> c_int,
     plane: unsafe extern "C" fn(*const c_void, c_int, *mut c_int) -> *const u8,
@@ -110,10 +109,6 @@ fn resolve(lib: Library) -> Result<Api, libloading::Error> {
                 .map(|f| *f),
             get_limits: lib
                 .get(b"heif_context_get_security_limits\0")
-                .ok()
-                .map(|f| *f),
-            set_limits: lib
-                .get(b"heif_context_set_security_limits\0")
                 .ok()
                 .map(|f| *f),
             image_width: *lib.get(b"heif_image_get_width\0")?,
@@ -211,35 +206,40 @@ unsafe fn open<'a>(api: &'a Api, bytes: &[u8]) -> Result<Guard<'a>, Failure> {
 /// # Safety
 /// `ctx` is a live context.
 unsafe fn cap_limits(api: &Api, ctx: Ctx) {
-    // SAFETY: per the contract; the limits struct is copied at the size its version byte names
-    // (heif.h: version 1 is 56 bytes, version 2 is 64; any other version is left alone) and only
-    // `max_image_size_pixels` (offset 8) is lowered.
+    // SAFETY: per the contract; the pointer is the context's own limits struct, whose first
+    // fields are `LimitsPrefix` for the versions checked; only `max_image_size_pixels` is lowered.
     unsafe {
         if let Some(limit) = api.size_limit {
             limit(ctx, MAX_SIDE_LIMIT);
         }
-        let (Some(get), Some(set)) = (api.get_limits, api.set_limits) else {
+        let Some(get) = api.get_limits else {
             return;
         };
-        let now = get(ctx);
-        if now.is_null() {
+        let now = get(ctx).cast_mut().cast::<LimitsPrefix>();
+        // only the versions heif.h defines (1 and 2); any other layout is left alone
+        if now.is_null() || !matches!((*now).version, 1 | 2) {
             return;
         }
-        let size = match *now {
-            1 => 56,
-            2 => 64,
-            _ => return,
-        };
-        let mut copy = [0u8; 64];
-        std::ptr::copy_nonoverlapping(now, copy.as_mut_ptr(), size);
-        let pixels = u64::from_ne_bytes(copy[8..16].try_into().expect("8 bytes"));
         let cap = crate::image::decode::MAX_ALLOC / 4;
-        if pixels == 0 || pixels > cap {
-            copy[8..16].copy_from_slice(&cap.to_ne_bytes());
-            let _ = set(ctx, copy.as_ptr());
+        let pixels = &mut (*now).max_image_size_pixels;
+        if *pixels == 0 || *pixels > cap {
+            *pixels = cap;
         }
     }
 }
+
+/// The start of libheif's `heif_security_limits` (heif.h, versions 1 and 2 share it): the version
+/// byte, 7 bytes of padding, then `max_image_size_pixels`. Never copied or built here: only the
+/// one field is written, in the context's own struct.
+#[repr(C)]
+struct LimitsPrefix {
+    version: u8,
+    max_image_size_pixels: u64,
+}
+
+// (heif.h: `uint8_t version;` then `uint64_t max_image_size_pixels;` at offset 8)
+const _: () = assert!(std::mem::offset_of!(LimitsPrefix, max_image_size_pixels) == 8);
+const _: () = assert!(std::mem::offset_of!(LimitsPrefix, version) == 0);
 
 /// The RGBA of `handle`, after `check` has seen the handle's own size and then the decoded one.
 ///
