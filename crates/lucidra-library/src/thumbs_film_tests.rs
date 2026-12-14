@@ -47,7 +47,7 @@ fn ac_vt_2_a_film_frame_is_cached_once_like_a_photo() {
     assert_eq!((px.width, px.height), (320, 180));
     assert!(
         file(&cache, &id).exists(),
-        "written to thumbs/320/{{aa}}/{{id}}"
+        "written to thumbs/320-v2/{{aa}}/{{id}}"
     );
     // the second time (a new session, a scroll back) it is the cache's: the film is not opened,
     // and the file may even be gone
