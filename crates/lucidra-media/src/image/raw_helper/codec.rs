@@ -122,6 +122,8 @@ pub(super) fn encode_err(req_id: u64, err: &Error) -> Vec<u8> {
         Error::Damaged(s) => (5, s),
         Error::TooLarge => (6, ""),
         Error::Crashed => (7, ""),
+        // (HEIC never goes through the RAW helper: this arm is for the match to be total)
+        Error::NoDecoder(_) => (5, "no HEIC decoder"),
     };
     let mut enc = Encoder::new();
     enc.u64(req_id);

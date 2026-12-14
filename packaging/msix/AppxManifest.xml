@@ -68,6 +68,9 @@
               <uap:FileType>.rw2</uap:FileType>
               <uap:FileType>.pef</uap:FileType>
               <uap:FileType>.srw</uap:FileType>
+              <uap:FileType>.heic</uap:FileType>
+              <uap:FileType>.heif</uap:FileType>
+              <uap:FileType>.hif</uap:FileType>
             </uap:SupportedFileTypes>
           </uap:FileTypeAssociation>
         </uap:Extension>
