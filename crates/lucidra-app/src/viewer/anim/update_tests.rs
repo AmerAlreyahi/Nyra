@@ -340,3 +340,50 @@ fn review_an_2_in_flight_allocation_reserves_ring_slots_and_never_drops_frames()
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn review_an_7_seek_bumps_generation_and_drops_stale_in_flight_frames() {
+    let t0 = Instant::now();
+    let mut vw = make_viewer(t0);
+    let mut s = settings::Viewer::default();
+    let mut fx = Effects::default();
+
+    let path = vw.files[0].clone();
+    vw.show_animated_frame(
+        anim_info(10),
+        4,
+        px(40),
+        Duration::from_millis(50),
+        true,
+        None,
+    );
+    let old_gen = vw.anim.generation;
+
+    // Step backward (`,`): triggers seek and must bump `anim.generation`.
+    let _ = vw.step(ViewerMsg::Key(Key::PrevFrame), &mut s, false, &mut fx);
+    assert_ne!(
+        vw.anim.generation, old_gen,
+        "seek must bump anim.generation so stale in-flight frames are dropped"
+    );
+
+    // Late frame from the cancelled batch carrying `old_gen` must be dropped.
+    let stale = FrameEntry {
+        index: 7,
+        handle: Handle::from_rgba(16, 12, px(70).2),
+        width: 16,
+        height: 12,
+        delay: Duration::from_millis(50),
+        flipped: false,
+        alloc: None,
+    };
+    let _ = vw.anim_msg(Msg::Allocated {
+        path,
+        generation: old_gen,
+        frame: stale,
+        seek: false,
+    });
+    assert!(
+        vw.anim.ring.is_empty(),
+        "stale frame with old generation must not enter the ring"
+    );
+}
