@@ -8,11 +8,11 @@
 mod state;
 mod update;
 
-use std::sync::Mutex;
-
 use iced::futures::channel::mpsc;
 use iced::futures::{Stream, StreamExt};
 use lucidra_platform::os_media::Event;
+
+use crate::jobs::Slot;
 
 pub use self::state::Controller;
 pub use self::update::to_app_message;
@@ -26,29 +26,17 @@ pub enum Msg {
     Cover(String, Option<std::sync::Arc<[u8]>>),
 }
 
-/// Event receiver for the active `OsMedia` session (same channel-subscription pattern as `video`
-/// and `player`: zero polling, wakes only when an OS media key arrives).
-static EVENTS: Mutex<Option<(u64, mpsc::UnboundedReceiver<Event>)>> = Mutex::new(None);
+/// Event receiver for the active `OsMedia` session (shared `jobs::Slot`, zero polling).
+static EVENTS: Slot<Event> = Slot::new();
 
 pub(super) fn install_receiver(generation: u64, rx: mpsc::UnboundedReceiver<Event>) {
-    *EVENTS.lock().unwrap_or_else(|e| e.into_inner()) = Some((generation, rx));
+    EVENTS.install(generation, rx);
 }
 
 pub(super) fn clear_receiver(generation: u64) {
-    let mut slot = EVENTS.lock().unwrap_or_else(|e| e.into_inner());
-    if slot.as_ref().is_some_and(|(g, _)| *g == generation) {
-        *slot = None;
-    }
+    EVENTS.clear(generation);
 }
 
 pub(super) fn events(generation: &u64) -> impl Stream<Item = Msg> + use<> {
-    let mut slot = EVENTS.lock().unwrap_or_else(|e| e.into_inner());
-    let rx = match slot.take() {
-        Some((g, rx)) if g == *generation => Some(rx),
-        other => {
-            *slot = other;
-            None
-        }
-    };
-    iced::futures::stream::iter(rx).flatten().map(Msg::Event)
+    EVENTS.stream(*generation).map(Msg::Event)
 }
