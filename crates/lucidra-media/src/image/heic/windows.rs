@@ -53,6 +53,8 @@ fn code(e: &Error) -> i32 {
     e.code().0
 }
 
+// ponytail: WIC decodes the whole image and the caller halves it (`IWICBitmapSourceTransform`
+// with a scaled size would let the codec do it); the frame's own thumbnail is the first frame.
 pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, Failure> {
     make(bytes, info, false)
 }

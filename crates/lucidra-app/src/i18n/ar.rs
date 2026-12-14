@@ -268,7 +268,7 @@ pub static AR: Strings = Strings {
     v_heic_win: "لعرض صور آيفون (.heic) يحتاج ويندوز إلى «HEIF Image Extensions» من متجر مايكروسوفت.",
     v_heic_win_hevc: "لعرض صور آيفون (.heic) يحتاج ويندوز إلى «HEVC Video Extensions» من متجر مايكروسوفت.",
     v_heic_pkg: "لعرض صور آيفون (.heic) ثبّت libheif: الحزمة libheif1 في ديبيان وأوبونتو، وlibheif في فيدورا.",
-    v_heic_pkg_hevc: "libheif مثبّتة لكن بلا مفكّك HEVC. ثبّت libheif-plugin-libde265 (ديبيان، أوبونتو) أو libheif-freeworld (فيدورا).",
+    v_heic_pkg_hevc: "libheif مثبّتة لكن بلا مفكّك HEVC. ثبّت الحزمة libheif-plugin-libde265 في ديبيان وأوبونتو، أو الحزمة libheif-freeworld في فيدورا.",
     v_heic_again: "هذه الصورة (.heic) تحتاج المفكّك المذكور في الصورة السابقة. بقية الصور في هذا المجلد تُفتح كالمعتاد.",
     dialog_open: "فتح",
     dialog_images: "صور",

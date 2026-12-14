@@ -295,6 +295,10 @@ unsafe fn pixels(
     }
 }
 
+// ponytail: libheif decodes the whole image and the caller halves it to the screen level (no
+// scaled decode: HEVC has none; ~0.6 s for 12 MP). The `thmb` thumbnail is the first frame; a
+// progressive or tiled partial decode (heif_decode_image with a crop) is the upgrade if a screen
+// level of a thumbnail-less file must be faster.
 pub fn decode(bytes: &[u8], info: Option<Info>, _max_side: u32) -> Result<Rgba, Failure> {
     let api = api().map_err(|_| Failure::Missing(Missing::Codec))?;
     // SAFETY: `bytes` outlives the guard, which is dropped at the end of this function.

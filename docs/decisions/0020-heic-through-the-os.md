@@ -41,11 +41,22 @@ libheif + libde265 (option B) was refused for now. Every desktop OS can already 
    budget, tickets and `catch_unwind`; unlike RAW (ADR 0017) they are not isolated in a helper
    process: a native crash inside libheif/WIC/ImageIO would take the app down.
 
+9. **Thumbnail first.** The HEIF `thmb` item (about 320 px on an iPhone) is read through the same OS
+   path (libheif's thumbnail handle, ImageIO's thumbnail-if-absent, WIC's `GetThumbnail`): the
+   Viewer's first frame, and the library tile when it covers it (a 4 ms decode instead of a 0.6 s
+   one on Linux). The container only says whether it exists and how big (`sniff::info`, bounded).
+10. **Shared loader.** `lucidra_core::loader` (candidates, tried-list, `LUCIDRA_*` override, the
+    Windows `LOAD_LIBRARY_SEARCH_*` hardening, `keep`: a failure is never remembered) serves libmpv
+    and libheif. `LUCIDRA_LIBHEIF` is read in every build, as `LUCIDRA_LIBMPV` is: a path the
+    user's own environment names, never a file's content; it is how a build with its own libheif
+    and the tests choose one.
+
 ## Consequences
 
 - +0 crates. Windows installers/MSIX and the Linux `.desktop` list `.heic .heif .hif`.
 - Measured behaviour and the numbers: `docs/perf.md` (HEIC section).
 - Not done (spec out of scope): bundling libheif (B), saving, Live Photo video, HDR gain maps.
-- `// ponytail:` debts: the HEIF `thmb` embedded thumbnail is not used as the first frame (the
-  screen level is, scaled on macOS); `imir` is not applied where a decoder ignores it; WIC's own
-  handling of `irot` is inferred from the decoded size (unverified on a machine with the extension).
+- `// ponytail:` debts: libheif and WIC decode the whole image and the caller halves it (the
+  thumbnail covers the first frame); `imir` is not applied where a decoder ignores it; whether
+  WIC turns by itself is inferred (unverified on a machine with the HEVC extension, ADR note in
+  `windows.rs`).
