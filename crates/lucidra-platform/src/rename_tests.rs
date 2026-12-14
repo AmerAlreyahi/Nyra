@@ -195,13 +195,18 @@ fn ac_tr_3_a_case_only_change_goes_through_a_temp_name() {
         .map(|e| e.file_name())
         .collect();
     assert_eq!(names.len(), 1, "no temp name left: {names:?}");
-    // another entry holds the exact new name: refused, both stay
-    let d2 = Scratch::new("case2");
-    let a = d2.file("b.jpg", "A");
-    let other = d2.file("B.jpg", "OTHER");
-    assert_eq!(case_only(&a, &other), Err(Failure::Exists));
-    assert_eq!(fs::read_to_string(&a).unwrap(), "A");
-    assert_eq!(fs::read_to_string(&other).unwrap(), "OTHER");
+    // another entry holds the exact new name: refused, both stay (only where `b.jpg` and `B.jpg`
+    // are two entries: on a case-insensitive disk they are one file, and the write below would
+    // overwrite it)
+    #[cfg(target_os = "linux")]
+    {
+        let d2 = Scratch::new("case2");
+        let a = d2.file("b.jpg", "A");
+        let other = d2.file("B.jpg", "OTHER");
+        assert_eq!(case_only(&a, &other), Err(Failure::Exists));
+        assert_eq!(fs::read_to_string(&a).unwrap(), "A");
+        assert_eq!(fs::read_to_string(&other).unwrap(), "OTHER");
+    }
 }
 
 /// The fallback for a filesystem without the no-replace flag: link, then drop the old name; and it
