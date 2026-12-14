@@ -527,7 +527,7 @@ pub fn animated_gif(w: u32, h: u32, frames: &[([u8; 3], u32)], repeat: Option<u1
     use image::{Delay, Frame, RgbaImage};
     let mut out = Vec::new();
     {
-        let mut enc = GifEncoder::new(&mut out);
+        let mut enc = GifEncoder::new_with_speed(&mut out, 30);
         if frames.len() > 1 {
             let r = match repeat {
                 None => Repeat::Infinite,

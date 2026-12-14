@@ -1117,3 +1117,18 @@ The whole answer (every match, second phase) is 4 – 20 ms at p50; the slowest 
 | first grid layout | 1.08 ms | 4.6 ms |
 
 The review measured 13 – 17 ms for the sectioning (probably a debug build); in release it is far under a frame, so it stays on the UI thread (marked `ponytail:` in `library/search.rs`) and moves to the search thread if it ever passes 8 ms.
+
+## Viewer — animated GIF / WebP / APNG (2026-12-14)
+
+Command: `cargo test -p lucidra-app --test animated ac_an_6_perf_100_frame_1080p_gif -- --nocapture` (debug build, Linux container, generated 100-frame 1920 × 1080 GIF streamed through `AnimDecoder` and `AnimState`'s bounded ring).
+
+| Metric | Measured | Budget |
+|---|---|---|
+| Per-frame UI tick while playing (median over 100 frames) | 0.16 ms (159 µs) | ≤ 2 ms |
+| Decoded-frame ring memory high-water (100 frames × 7.91 MiB = 791 MiB total) | 63.28 MiB (8 frames; 92.0 % less than decoding all frames, 12.5× smaller) | ≤ 64 MiB and ≤ 8 frames |
+| Frame clock active while paused / hidden / still image | `false` (0 % idle CPU) | 0 % |
+
+Notes:
+- Frames decode off the UI thread on the existing `Viewer::pool()` decode pool; `AnimState::max_frames()` caps memory at `min(8 frames, 64 MiB / frame_bytes)`.
+- `iced` 0.14 allocates a fresh `Handle` id per frame (marked `ponytail:` in `viewer/anim/update.rs`); dropping evicted `FrameEntry`s releases their `Allocation` immediately so GPU texture count stays bounded by the ring.
+- Real-GPU playback smoothness and VRAM read-back on Windows/Ubuntu: pending owner manual test.
