@@ -3,6 +3,10 @@
 
 use super::*;
 
+/// The Microsoft Store pages of the two extensions a HEIC may need (AC-HC-5).
+const HEIF_STORE_LINK: &str = "ms-windows-store://pdp/?ProductId=9PMMSR1CGPWG";
+const HEVC_STORE_LINK: &str = "ms-windows-store://pdp/?ProductId=9NMZLZ57R3T7";
+
 impl State {
     /// What is the current media (one item at a time, AC-FP-1): the open film, else the music
     /// queue unless × stopped it.
@@ -324,6 +328,24 @@ impl State {
                     ),
                     None => Task::none(),
                 };
+            }
+            viewer::Msg::GetDecoder => {
+                // the click is the only thing that reaches the Store (AC-HC-5, AGENTS rule 4)
+                let link = match self.viewer.slot().and_then(|s| s.error.as_ref()) {
+                    Some(lucidra_media::image::Error::NoDecoder(
+                        lucidra_media::image::heic::Missing::Hevc,
+                    )) => HEVC_STORE_LINK,
+                    _ => HEIF_STORE_LINK,
+                };
+                return Task::perform(
+                    crate::jobs::blocking("lucidra-menu-job", move || {
+                        lucidra_platform::reveal::open_url(link)
+                    }),
+                    |r| {
+                        let r = r.unwrap_or(Err(lucidra_platform::reveal::Failure::Failed));
+                        Message::Ctx(context::Msg::Launched(false, r))
+                    },
+                );
             }
             viewer::Msg::CopyPath => {
                 self.copied_at = Some(Instant::now());

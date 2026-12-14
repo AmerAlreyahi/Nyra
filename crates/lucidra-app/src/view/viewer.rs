@@ -19,13 +19,14 @@ use lucidra_kit::themes::c;
 use lucidra_kit::tokens::{Role, viewer as v, widget_e};
 use lucidra_kit::{chrome, dir, field, focus, glass, text, toast};
 use lucidra_media::image::Error;
+use lucidra_media::image::heic::Missing;
 
 use super::photo::Photo;
 use crate::app::{Message, State};
 use crate::fades::{Fades, chrome as ride, faded};
 use crate::i18n::{self, Strings};
 use crate::viewer::files::{self, Act, Line};
-use crate::viewer::{Go, Msg, Stage as Level, Wrap, region, zoom};
+use crate::viewer::{Go, Msg, Stage as Level, Viewer, Wrap, region, zoom};
 use lucidra_kit::anim::Edge;
 
 mod slideshow;
@@ -101,7 +102,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     match slot {
         Some(slot) if slot.error.is_some() => {
             let e = slot.error.as_ref().expect("checked");
-            area_layers.push(container(error(e, s)).center(Fill).into());
+            area_layers.push(container(error(e, s, vw)).center(Fill).into());
         }
         Some(slot) if slot.level.is_some() => {
             let level = slot.level.as_ref().expect("checked");
@@ -644,8 +645,22 @@ fn sides<'a>(state: &'a State, s: &'static Strings, alpha: f32) -> Element<'a, M
     )
 }
 
+/// What the card says is missing for a HEIC (AC-HC-5): the full text on the first card of the
+/// session, a short line on the others.
+fn heic_words(m: Missing, s: &'static Strings, vw: &Viewer) -> &'static str {
+    if !vw.hint_here() {
+        return s.v_heic_again;
+    }
+    match (vw.decoder_store, m) {
+        (true, Missing::Codec) => s.v_heic_win,
+        (true, Missing::Hevc) => s.v_heic_win_hevc,
+        (false, Missing::Codec) => s.v_heic_pkg,
+        (false, Missing::Hevc) => s.v_heic_pkg_hevc,
+    }
+}
+
 /// The error card on the stage (design `viewer/error`).
-fn error<'a>(e: &Error, s: &'static Strings) -> Element<'a, Message> {
+fn error<'a>(e: &Error, s: &'static Strings, vw: &Viewer) -> Element<'a, Message> {
     let (headline, hint) = match e {
         Error::Unsupported(ext) => (
             i18n::fmt(s.v_unsupported, &[&ext]),
@@ -655,9 +670,17 @@ fn error<'a>(e: &Error, s: &'static Strings) -> Element<'a, Message> {
         Error::Denied => (s.v_cant_open.to_string(), s.v_denied.to_string()),
         Error::TooLarge => (s.v_cant_open.to_string(), s.v_too_large.to_string()),
         Error::Empty => (s.v_cant_open.to_string(), s.v_empty.to_string()),
+        Error::NoDecoder(m) => (s.v_cant_open.to_string(), heic_words(*m, s, vw).to_string()),
         _ => (s.v_cant_open.to_string(), s.v_damaged.to_string()),
     };
-    let reveal = !matches!(e, Error::Missing);
+    let reveal = !matches!(e, Error::Missing | Error::NoDecoder(_));
+    // the link to the extension: the first HEIC card of the session, where there is a Store
+    let get = match e {
+        Error::NoDecoder(_) if vw.decoder_store && vw.hint_here() => {
+            Some((s.v_get_extension, vm(Msg::GetDecoder)))
+        }
+        _ => None,
+    };
     let card = error_card::error_card(ErrorCard {
         headline,
         hint,
@@ -667,7 +690,7 @@ fn error<'a>(e: &Error, s: &'static Strings) -> Element<'a, Message> {
         width: CARD_W,
         open: false,
         on_details: vm(Msg::MenuClose),
-        fix: reveal.then_some((s.v_show_folder, vm(Msg::ShowInFolder))),
+        fix: get.or_else(|| reveal.then_some((s.v_show_folder, vm(Msg::ShowInFolder)))),
         retry: None,
         words: error_card::Words {
             show: s.show_details,

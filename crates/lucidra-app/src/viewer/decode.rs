@@ -336,6 +336,13 @@ impl Viewer {
                 }
             }
             Done::Failed(path, generation, error, stage) => {
+                // (the first card to say what HEIC needs keeps the full text; AC-HC-5)
+                if matches!(error, Error::NoDecoder(_))
+                    && stage != Stage::Full
+                    && self.decoder_hint.is_none()
+                {
+                    self.decoder_hint = Some(path.clone());
+                }
                 if let Some(slot) = self.live_slot(&path, generation) {
                     eprintln!("lucidra: {}: {error}", path.display());
                     match stage {
