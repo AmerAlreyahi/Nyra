@@ -184,6 +184,9 @@ impl Viewer {
                         self.anim_seek_frame(target);
                     }
                 } else if delta < 0 {
+                    if self.anim.step_backward_cached() {
+                        return Task::none();
+                    }
                     let cur_idx = self.anim.current.as_ref().map_or(0, |f| f.index);
                     let target = match cur_idx.checked_sub(1) {
                         Some(prev) => prev,
@@ -193,6 +196,10 @@ impl Viewer {
                             .and_then(|t| t.checked_sub(1))
                             .unwrap_or(0),
                     };
+                    // ponytail: stepping back past the 3-frame recent history rewinds and decodes
+                    // forward on the pool (bounded by `Ticket` cancel; 10k tiny frames < 20 ms);
+                    // keep periodic composited keyframes (e.g. every 32nd frame) if long-GIF HD
+                    // backward scrubbing becomes a priority.
                     self.anim_seek_frame(target);
                 }
             }
@@ -480,6 +487,7 @@ impl Viewer {
         // dropped instead of landing in the ring after the seek.
         self.next_generation += 1;
         self.anim.generation = self.next_generation;
+        self.anim.history.clear();
         self.anim.ring.clear();
         self.anim.in_flight_decode = 0;
         self.anim.in_flight_alloc = 0;
