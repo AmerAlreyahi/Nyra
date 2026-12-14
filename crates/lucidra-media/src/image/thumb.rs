@@ -95,7 +95,7 @@ pub fn encode(rgba: &Rgba) -> Option<Vec<u8>> {
     if decode::has_alpha(rgba) {
         return qoi(rgba);
     }
-    jpeg(rgba)
+    jpeg(rgba, QUALITY)
 }
 
 fn qoi(rgba: &Rgba) -> Option<Vec<u8>> {
@@ -112,10 +112,11 @@ fn qoi(rgba: &Rgba) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// `rgba` (opaque) as a JPEG of this quality (the thumbnail cache's, the wallpaper copy's).
 #[cfg(feature = "turbo")]
-fn jpeg(rgba: &Rgba) -> Option<Vec<u8>> {
+pub(super) fn jpeg(rgba: &Rgba, quality: u8) -> Option<Vec<u8>> {
     let mut c = turbojpeg::Compressor::new().ok()?;
-    c.set_quality(i32::from(QUALITY)).ok()?;
+    c.set_quality(i32::from(quality)).ok()?;
     c.set_subsamp(turbojpeg::Subsamp::Sub2x2).ok()?;
     c.compress_to_vec(turbojpeg::Image {
         pixels: rgba.pixels.as_slice(),
@@ -128,7 +129,7 @@ fn jpeg(rgba: &Rgba) -> Option<Vec<u8>> {
 }
 
 #[cfg(not(feature = "turbo"))]
-fn jpeg(rgba: &Rgba) -> Option<Vec<u8>> {
+pub(super) fn jpeg(rgba: &Rgba, quality: u8) -> Option<Vec<u8>> {
     // (`image`'s own encoder wants RGB: drop the opaque alpha)
     let rgb: Vec<u8> = rgba
         .pixels
@@ -139,7 +140,7 @@ fn jpeg(rgba: &Rgba) -> Option<Vec<u8>> {
         .collect();
     use image::ImageEncoder;
     let mut out = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, QUALITY)
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
         .write_image(
             &rgb,
             rgba.width,

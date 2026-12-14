@@ -21,6 +21,9 @@ pub enum Failure {
     NoTrash,
     /// This OS gives no way to put a trashed file back from the app (macOS): open the Trash.
     NoRestore,
+    /// This desktop has no way to do it from the app (a wallpaper on a Linux desktop Lucidra does not
+    /// know).
+    Unsupported,
     /// Anything else; the OS's words, for the log only.
     Failed(String),
 }

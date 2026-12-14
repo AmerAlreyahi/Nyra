@@ -503,4 +503,10 @@ pub static EN: Strings = Strings {
     n_trailing: "A name can't end with a dot or a space.",
     n_hidden: "A name can't contain that hidden character.",
     n_forbidden: "A name can't contain “{}”.",
+    m_wallpaper: "Set as wallpaper",
+    m_wp_this: "This screen",
+    m_wp_all: "All screens",
+    v_wallpaper: "Set as wallpaper",
+    f_wallpaper_failed: "Couldn't set the wallpaper.",
+    f_wp_unsupported: "Your desktop isn't supported yet.",
 };
