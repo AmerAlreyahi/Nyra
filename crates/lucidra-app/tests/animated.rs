@@ -453,3 +453,52 @@ fn review_an_5_exact_once_timer_one_wakeup_per_frame_and_no_62hz_clock() {
     assert_ne!(key0, key1, "each frame gets a fresh once-timer key");
     assert_eq!(wait1, Duration::from_millis(300));
 }
+
+/// Review item 6: minimising the window stops animation wake-ups; restoring resumes them.
+#[test]
+fn review_an_6_minimised_window_stops_timer_and_restore_resumes() {
+    let t0 = Instant::now();
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.now = t0;
+    s.viewer.clock = Some(t0);
+    let files = vec![PathBuf::from("/Photos/min.gif")];
+    let hdr = Header {
+        width: 16,
+        height: 12,
+        format: Format::Gif,
+        orientation: Orientation::UPRIGHT,
+        file_bytes: 512,
+    };
+    s.viewer
+        .show_decoded(files, 0, hdr, (16, 12, vec![10; 16 * 12 * 4]), None);
+    let info = AnimInfo {
+        width: 16,
+        height: 12,
+        frame_count: Some(2),
+        loop_count: LoopCount::Infinite,
+        format: Format::Gif,
+    };
+    s.viewer.show_animated_frame(
+        info,
+        0,
+        (16, 12, vec![10; 16 * 12 * 4]),
+        Duration::from_millis(100),
+        false,
+        None,
+    );
+    assert!(s.viewer.anim_timer().is_some());
+
+    // Window minimised -> timer must turn off (zero wake-ups).
+    let _ = s.update(Message::Minimised(true));
+    assert!(
+        s.viewer.anim_timer().is_none(),
+        "minimised window must stop animation timer"
+    );
+
+    // Window restored -> timer resumes.
+    let _ = s.update(Message::Minimised(false));
+    assert!(
+        s.viewer.anim_timer().is_some(),
+        "restoring window must resume animation timer"
+    );
+}

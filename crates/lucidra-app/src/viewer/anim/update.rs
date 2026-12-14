@@ -85,6 +85,16 @@ fn frame_entry(index: usize, mut px: Rgba, delay: Duration, flip: bool) -> Frame
 }
 
 impl Viewer {
+    /// Updates window visibility (minimised/restored, review item 6): hidden stops wake-ups,
+    /// restoring resumes playback and decode-ahead.
+    pub fn set_hidden(&mut self, hidden: bool) {
+        let now = self.now();
+        self.anim.set_hidden(hidden, now);
+        if !hidden && self.anim.is_playing() {
+            self.anim_decode_ahead();
+        }
+    }
+
     /// True only while an animation is actively playing on screen (AC-AN-3).
     pub fn animating(&self) -> bool {
         self.shown && !self.slideshow.active && self.anim.is_playing()
