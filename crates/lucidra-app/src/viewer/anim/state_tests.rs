@@ -218,3 +218,39 @@ fn review_an_4_late_ticks_preserve_cadence_without_drift_or_burst() {
         "long stall must catch up without bursting"
     );
 }
+
+#[test]
+fn review_an_9_step_back_uses_history_without_rewinding() {
+    let t0 = Instant::now();
+    let mut anim = AnimState::default();
+    anim.start(
+        PathBuf::from("hist.gif"),
+        1,
+        info(8, 6, Some(10), LoopCount::Infinite),
+        t0,
+    );
+    for i in 0..5 {
+        anim.push_frame(frame(i, 8, 6, 50), t0);
+    }
+    // Advance from 0 -> 1 -> 2 -> 3
+    assert!(anim.tick(t0 + Duration::from_millis(50)));
+    assert!(anim.tick(t0 + Duration::from_millis(100)));
+    assert!(anim.tick(t0 + Duration::from_millis(150)));
+    assert_eq!(anim.current.as_ref().unwrap().index, 3);
+
+    // Pause and step backward twice using cached history (no rewind needed).
+    anim.toggle_pause(t0 + Duration::from_millis(160));
+    assert!(
+        anim.step_backward_cached(),
+        "stepping back 1 frame must hit recent history without rewinding"
+    );
+    assert_eq!(anim.current.as_ref().unwrap().index, 2);
+    assert!(anim.step_backward_cached());
+    assert_eq!(anim.current.as_ref().unwrap().index, 1);
+    // Stepping forward again hits the ring immediately.
+    assert!(anim.step_forward_cached());
+    assert_eq!(anim.current.as_ref().unwrap().index, 2);
+    // Memory stays within MAX_RING_FRAMES and MAX_RING_BYTES.
+    assert!(anim.in_memory_frames() <= MAX_RING_FRAMES);
+    assert!(anim.in_memory_bytes() <= MAX_RING_BYTES);
+}

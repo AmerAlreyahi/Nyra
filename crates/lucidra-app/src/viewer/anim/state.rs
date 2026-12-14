@@ -66,6 +66,9 @@ pub struct AnimState {
     /// Screen-scaled frame dimensions stored in the ring (review item 3).
     pub frame_size: (u32, u32),
     pub current: Option<FrameEntry>,
+    /// Recently shown frames kept behind `current` for instant `,` back-step within the same
+    /// 64 MiB / 8-frame budget (review item 9).
+    pub history: VecDeque<FrameEntry>,
     pub ring: VecDeque<FrameEntry>,
     pub paused: bool,
     /// Window is minimised / hidden: no wake-ups until restored (review item 6).
@@ -119,6 +122,7 @@ impl AnimState {
         self.info = None;
         self.frame_size = (0, 0);
         self.current = None;
+        self.history.clear();
         self.ring.clear();
         self.paused = false;
         self.finished = false;
@@ -189,15 +193,34 @@ impl AnimState {
             .flatten()
     }
 
-    /// Current pixel bytes held across `current` and `ring`.
+    /// Current pixel bytes held across `history`, `current` and `ring`.
     pub fn in_memory_bytes(&self) -> usize {
-        self.current.as_ref().map_or(0, FrameEntry::bytes)
+        self.history.iter().map(FrameEntry::bytes).sum::<usize>()
+            + self.current.as_ref().map_or(0, FrameEntry::bytes)
             + self.ring.iter().map(FrameEntry::bytes).sum::<usize>()
     }
 
-    /// Number of frames currently held (`current` + `ring`).
+    /// Number of frames currently held (`history` + `current` + `ring`).
     pub fn in_memory_frames(&self) -> usize {
-        usize::from(self.current.is_some()) + self.ring.len()
+        self.history.len() + usize::from(self.current.is_some()) + self.ring.len()
+    }
+
+    /// Maximum recent frames kept behind `current` for instant `,` back-step (at most 3 and never
+    /// starving forward decode-ahead).
+    fn max_history(&self) -> usize {
+        let cap = self.max_frames();
+        if cap <= 2 { 0 } else { (cap / 3).min(3) }
+    }
+
+    fn record_history(&mut self, prev: FrameEntry) {
+        let cap = self.max_history();
+        if cap == 0 {
+            return;
+        }
+        while self.history.len() >= cap {
+            self.history.pop_front();
+        }
+        self.history.push_back(prev);
     }
 
     /// Maximum total frames allowed in memory for this animation's screen-scaled frame size
@@ -315,7 +338,9 @@ impl AnimState {
             }
         }
         let delay = next.delay;
-        self.current = Some(next);
+        if let Some(prev) = self.current.replace(next) {
+            self.record_history(prev);
+        }
         // Review item 4: schedule from planned `due + delay` to avoid cumulative drift on late
         // ticks; if a long stall pushed `due + delay` into the past, catch up without bursting.
         let planned = due + delay;
@@ -331,7 +356,25 @@ impl AnimState {
             return false;
         }
         if let Some(next) = self.ring.pop_front() {
-            self.current = Some(next);
+            if let Some(prev) = self.current.replace(next) {
+                self.record_history(prev);
+            }
+            self.peak_bytes = self.peak_bytes.max(self.in_memory_bytes());
+            return true;
+        }
+        false
+    }
+
+    /// Steps one frame backward while paused using recent `history` if available (`,`, review item 9).
+    /// Returns `true` if stepped without rewinding the decoder.
+    pub fn step_backward_cached(&mut self) -> bool {
+        if !self.active || !self.paused {
+            return false;
+        }
+        if let Some(prev) = self.history.pop_back() {
+            if let Some(cur) = self.current.replace(prev) {
+                self.ring.push_front(cur);
+            }
             self.peak_bytes = self.peak_bytes.max(self.in_memory_bytes());
             return true;
         }
