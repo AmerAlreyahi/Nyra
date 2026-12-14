@@ -480,3 +480,47 @@ fn review3_an_7_colour_converter_cached_once_per_decoder() {
         "empty profile returns None"
     );
 }
+
+#[test]
+fn review3_an_8_cancelled_reservation_returns_quickly() {
+    // Minimal 2-frame GIF whose logical screen is 8192x8192 (canvas_bytes = 256 MiB) with 1x1
+    // image descriptors so construction takes < 1 ms while exercising the full 8192² reservation.
+    let mut gif = testing::animated_gif(1, 1, &[([10, 20, 30], 50), ([40, 50, 60], 50)], Some(0));
+    gif[6..8].copy_from_slice(&8192u16.to_le_bytes());
+    gif[8..10].copy_from_slice(&8192u16.to_le_bytes());
+
+    let mut dec = AnimDecoder::from_bytes(Arc::new(gif), Format::Gif)
+        .unwrap()
+        .expect("8192x8192 gif");
+    assert_eq!(dec.info().width, 8192);
+    assert_eq!(dec.info().height, 8192);
+
+    // Fill MEMORY so a 256 MiB reservation cannot fit.
+    let hold_bytes = (crate::image::budget::DECODE_BUDGET - (64 << 20)) as u64;
+    let held = crate::image::budget::MEMORY.reserve(hold_bytes);
+    let ticket = Ticket::new();
+    let cancel_ticket = ticket.clone();
+
+    // Cancel after 25 ms; release `held` after 350 ms as a safety net so a blocking bug fails the
+    // timing assertion instead of hanging the test runner.
+    let releaser = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(25));
+        cancel_ticket.cancel();
+        std::thread::sleep(Duration::from_millis(325));
+        drop(held);
+    });
+
+    let t0 = std::time::Instant::now();
+    let step = dec.next_frame_for(Some((128, 128)), &ticket);
+    let elapsed = t0.elapsed();
+    let _ = releaser.join();
+
+    assert!(
+        matches!(step, FrameStep::Cancelled),
+        "expected FrameStep::Cancelled, got {step:?}"
+    );
+    assert!(
+        elapsed < Duration::from_millis(150),
+        "cancelled reservation took {elapsed:?}, expected < 150 ms"
+    );
+}

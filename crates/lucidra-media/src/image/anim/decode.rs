@@ -487,11 +487,23 @@ impl AnimDecoder {
         {
             return FrameStep::Error(Error::Crashed);
         }
-        let step = reply_rx.recv().unwrap_or(FrameStep::Error(Error::Crashed));
-        if matches!(step, FrameStep::Frame(_)) {
-            self.next_index += 1;
+        loop {
+            if ticket.cancelled() {
+                return FrameStep::Cancelled;
+            }
+            match reply_rx.recv_timeout(std::time::Duration::from_millis(25)) {
+                Ok(step) => {
+                    if matches!(step, FrameStep::Frame(_)) {
+                        self.next_index += 1;
+                    }
+                    return step;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return FrameStep::Error(Error::Crashed);
+                }
+            }
         }
-        step
     }
 }
 
@@ -533,8 +545,18 @@ fn run_decoder_thread(
                 ticket,
                 reply,
             } => {
-                // Reserve working-set bytes only while actively decoding one frame (round-2 item 1).
-                let _work = budget::MEMORY.reserve(canvas_bytes);
+                // ponytail: `image`'s GIF/APNG/WebP decoders allocate their own persistent internal
+                // compositing/disposal canvas buffers (measured ~596 MB peak RSS / ~283 MB steady
+                // on an 8192² GIF) outside `budget::MEMORY`; we reserve `canvas_bytes` per frame
+                // while decoding so concurrent huge decodes serialize, and wake every ~25 ms to
+                // honour `ticket` cancellation (round-2 item 1, round-3 item 8). Switch to custom
+                // compositing if strict accounting of `image`'s internal canvas is ever needed.
+                let Some(_work) =
+                    budget::MEMORY.reserve_cancellable(canvas_bytes, || ticket.cancelled())
+                else {
+                    let _ = reply.send(FrameStep::Cancelled);
+                    continue;
+                };
                 let step = decode_one(
                     &mut frames,
                     converter.as_deref(),
