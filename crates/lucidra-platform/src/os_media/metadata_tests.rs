@@ -112,3 +112,49 @@ fn review_mk_2_file_url_formats_windows_native_and_unix_percent_encoded() {
         "file:///home/user/My%20Music/cover%201.jpg"
     );
 }
+
+#[test]
+fn review_mk_11_temp_cover_uses_private_folder_format_ext_and_sweeps_stale() {
+    // Format detection from magic bytes.
+    assert_eq!(detect_ext(b"\x89PNG\r\n\x1a\nrest"), "png");
+    assert_eq!(detect_ext(b"\xFF\xD8\xFF\xE0rest"), "jpg");
+    assert_eq!(detect_ext(b"RIFF\x00\x00\x00\x00WEBPVP8 "), "webp");
+    assert_eq!(detect_ext(b"GIF89a..."), "gif");
+
+    // Temp cover sits inside a 0o700 per-process folder with an unpredictable name and right ext.
+    let mut cf = CoverFile::default();
+    let webp: std::sync::Arc<[u8]> = b"RIFF\x12\x00\x00\x00WEBPVP8 fake".as_slice().into();
+    let cover = Cover::Bytes {
+        key: "webp-1".into(),
+        bytes: webp,
+    };
+    let _ = cf.resolve(Some(&cover)).expect("webp cover url");
+    let p = cf.temp_path().expect("temp path").to_path_buf();
+    assert_eq!(p.extension().and_then(|e| e.to_str()), Some("webp"));
+    let parent = p.parent().expect("per-process cover folder");
+    let parent_name = parent.file_name().unwrap().to_str().unwrap();
+    assert!(
+        parent_name.starts_with(&format!("lucidra-covers-{}-", std::process::id())),
+        "expected per-process cover folder, got {parent_name}"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let dir_mode = std::fs::metadata(parent).unwrap().permissions().mode() & 0o777;
+        assert_eq!(dir_mode, 0o700, "cover folder must be 0700");
+    }
+
+    // Stale folder from a dead PID is swept while our own live PID folder is preserved.
+    let scratch = std::env::temp_dir().join(format!("lucidra-sweep-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(&scratch).unwrap();
+    let dead = scratch.join("lucidra-covers-999999999-deadbeef");
+    let live = scratch.join(format!("lucidra-covers-{}-alive", std::process::id()));
+    std::fs::create_dir_all(&dead).unwrap();
+    std::fs::create_dir_all(&live).unwrap();
+    sweep_stale_in(&scratch, std::process::id());
+    #[cfg(unix)]
+    assert!(!dead.exists(), "stale folder from dead PID must be swept");
+    assert!(live.exists(), "live process cover folder must stay");
+    let _ = std::fs::remove_dir_all(&scratch);
+}
