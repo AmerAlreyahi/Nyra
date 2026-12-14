@@ -203,6 +203,8 @@ impl Session {
         }));
         let make = |name: &str| -> zbus::Result<Connection> {
             Builder::session()?
+                .allow_name_replacements(false)
+                .replace_existing_names(false)
                 .name(name)?
                 .serve_at(OBJECT_PATH, Root)?
                 .serve_at(
@@ -217,7 +219,13 @@ impl Session {
         let (conn, bus_name) = match make(BASE_NAME) {
             Ok(c) => (c, BASE_NAME.to_string()),
             Err(_) => {
-                let unique = format!("{BASE_NAME}.instance{}", std::process::id());
+                static INSTANCE_SEQ: std::sync::atomic::AtomicU64 =
+                    std::sync::atomic::AtomicU64::new(0);
+                let seq = INSTANCE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let unique = match seq {
+                    0 => format!("{BASE_NAME}.instance{}", std::process::id()),
+                    n => format!("{BASE_NAME}.instance{}_{n}", std::process::id()),
+                };
                 let c = make(&unique).map_err(|e| format!("D-Bus session failed: {e}"))?;
                 (c, unique)
             }
@@ -389,5 +397,35 @@ mod tests {
             "album must be capped to <= 1024 bytes, got {}",
             album.len()
         );
+    }
+
+    #[test]
+    fn review2_mk_3_two_sessions_get_distinct_bus_names_both_alive() {
+        let s1 = match Session::connect(Arc::new(|_| {})) {
+            Ok(s) => s,
+            Err(why) => {
+                if require_dbus() {
+                    panic!("LUCIDRA_REQUIRE_DBUS=1 but s1 connect failed: {why}");
+                }
+                eprintln!("SKIP (no D-Bus): {why}");
+                return;
+            }
+        };
+        let s2 = Session::connect(Arc::new(|_| {})).expect("second session connects");
+        assert_ne!(
+            s1.bus_name(),
+            s2.bus_name(),
+            "second session must not steal the first session's bus name"
+        );
+        let client = Connection::session().expect("client bus");
+        for name in [s1.bus_name(), s2.bus_name()] {
+            let proxy =
+                zbus::blocking::Proxy::new(&client, name, OBJECT_PATH, "org.mpris.MediaPlayer2")
+                    .expect("proxy");
+            let id: String = proxy
+                .get_property("Identity")
+                .expect("both sessions must remain reachable on the bus");
+            assert_eq!(id, "Lucidra");
+        }
     }
 }
