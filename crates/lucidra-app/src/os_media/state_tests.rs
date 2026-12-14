@@ -260,3 +260,25 @@ fn ac_mk_4_and_5_setting_off_and_stop_unregister_cleanly() {
     ctl.unregister();
     assert!(fake.take().is_empty());
 }
+
+#[test]
+fn review_mk_1_waits_for_hwnd_when_required_then_starts_on_arrival() {
+    let fake = FakeBackend::default();
+    let mut ctl = Controller::default();
+    ctl.set_backend(Box::new(fake.clone()));
+    ctl.set_require_hwnd(true);
+    let pl = song_player(true, 10.0);
+    let v = Video::default();
+    let t0 = Instant::now();
+
+    // Without HWND: must not register or call backend.
+    let _ = ctl.sync(true, Some(Item::Song), &pl, &v, t0);
+    assert!(!ctl.registered(), "must wait for HWND before registering");
+    assert!(fake.take().is_empty());
+
+    // Once HWND arrives, next sync registers immediately.
+    ctl.set_hwnd(0x1234);
+    let _ = ctl.sync(true, Some(Item::Song), &pl, &v, t0 + Duration::from_secs(1));
+    assert!(ctl.registered(), "must register once HWND arrives");
+    assert_eq!(fake.take().len(), 1);
+}

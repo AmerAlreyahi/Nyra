@@ -17,7 +17,6 @@ use crate::video::Video;
 use super::{Msg, clear_receiver, events, install_receiver};
 
 /// Owns the optional OS media backend, event subscription generation, and update throttle.
-#[derive(Default)]
 pub struct Controller {
     backend: Option<Box<dyn Backend>>,
     /// True when a test injected a fake backend (so `sync` never spawns real `OsMedia`).
@@ -25,16 +24,39 @@ pub struct Controller {
     registered: bool,
     generation: u64,
     hwnd: Option<isize>,
+    require_hwnd: bool,
     throttle: Throttle,
     /// Embedded cover key last requested off-thread, and its loaded bytes.
     cover_asked: Option<String>,
     cover_bytes: Option<(String, Vec<u8>)>,
 }
 
+impl Default for Controller {
+    fn default() -> Self {
+        Self {
+            backend: None,
+            custom_backend: false,
+            registered: false,
+            generation: 0,
+            hwnd: None,
+            require_hwnd: cfg!(target_os = "windows"),
+            throttle: Throttle::default(),
+            cover_asked: None,
+            cover_bytes: None,
+        }
+    }
+}
+
 impl Controller {
     /// Records the Win32 `HWND` once the main window opens (Windows SMTC needs a window handle).
     pub fn set_hwnd(&mut self, hwnd: isize) {
         self.hwnd = Some(hwnd);
+    }
+
+    /// Overrides the Windows `HWND` requirement in tests.
+    #[cfg(test)]
+    pub fn set_require_hwnd(&mut self, require: bool) {
+        self.require_hwnd = require;
     }
 
     /// Injects a fake backend for tests.
@@ -79,6 +101,18 @@ impl Controller {
             self.unregister();
             return Task::none();
         };
+
+        // On Windows, SMTC requires a live HWND; wait for `OsMediaHwnd` before starting (review_mk_1).
+        if self.require_hwnd && self.hwnd.is_none() {
+            return Task::none();
+        }
+
+        // If a previous worker died (e.g. souvlaki panic), drop it so we can restart cleanly.
+        if self.backend.as_ref().is_some_and(|b| !b.is_alive()) {
+            self.backend = None;
+            self.registered = false;
+            self.throttle.reset();
+        }
 
         if self.backend.is_none() && !self.custom_backend {
             let (to, from) = mpsc::unbounded();
