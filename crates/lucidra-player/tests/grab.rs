@@ -151,6 +151,8 @@ fn ac_vt_3_a_cancelled_grab_stops_and_the_next_film_goes_on() {
     grab::frames(&film, &d.scratch(), &|| false, &mut |_| true).expect("the next film");
 }
 
+/// The deadline passes inside the grab, on the caller's own clock: `cancelled` and `accept` sleep
+/// past it, so the outcome never depends on how fast the machine is.
 #[test]
 fn ac_vt_3_a_grab_past_its_timeout_fails_and_frees_its_handle() {
     let _one = serial();
@@ -160,21 +162,35 @@ fn ac_vt_3_a_grab_past_its_timeout_fails_and_frees_its_handle() {
     let d = Dir::new("vt-timeout");
     let film = ramp(&d, "ramp.y4m", 8.0);
     let limits = Limits {
-        timeout: Duration::from_millis(1),
+        timeout: Duration::from_millis(300),
         ..Limits::default()
+    };
+    let slow = || {
+        std::thread::sleep(Duration::from_millis(400));
+        false
     };
     // (handles other tests left idle are not this grab's: only growth would be a leak)
     let before = grab::idle_handles();
     let t = Instant::now();
-    let got = grab::frames_within(&film, &d.scratch(), limits, &|| false, &mut |_| true);
+    // the deadline passes at the first look at the cancel flag, with a handle in hand
+    let got = grab::frames_within(&film, &d.scratch(), limits, &slow, &mut |_| true);
     assert_eq!(got, Err(Fail::Timeout));
     assert!(t.elapsed() < Duration::from_secs(2));
-    // (it took an idle handle, if one was there, and did not give it back; or, when the 1 ms went
-    // on the file check, took none)
     assert!(
         grab::idle_handles() <= before,
         "a timed-out handle is not kept"
     );
+    // the work all finishes in time, then `accept` runs past the deadline: still a timeout
+    let limits = Limits {
+        timeout: Duration::from_millis(2000),
+        ..Limits::default()
+    };
+    let got = grab::frames_within(&film, &d.scratch(), limits, &|| false, &mut |_| {
+        std::thread::sleep(Duration::from_millis(2100));
+        true
+    });
+    assert_eq!(got, Err(Fail::Timeout), "a grab ending past its deadline");
+    assert!(grab::idle_handles() <= before, "and its handle is not kept");
     grab::frames(&film, &d.scratch(), &|| false, &mut |_| true).expect("a new handle works");
 }
 

@@ -577,20 +577,9 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         items: routes.iter().map(|r| item(*r, now, s)).collect(),
         rail: None,
     };
-    let smart_now = matches!(now, SmartAlbums | Ultrawide | FourK | NewSmartAlbum);
-    let smart = SideGroup {
-        rail: Some(Item {
-            active: smart_now,
-            lit: Some(
-                [SmartAlbums, Ultrawide, FourK, NewSmartAlbum]
-                    .into_iter()
-                    .map(|r| state.lit(r))
-                    .fold(0.0, f32::max),
-            ),
-            ..item(SmartAlbums, now, s)
-        }),
-        ..group(Group::Smart, s.g_smart, &[Ultrawide, FourK, NewSmartAlbum])
-    };
+    // ponytail: the Smart albums group (Ultrawide, 4K and above, New smart album) is hidden until smart
+    // albums exist (owner 2026-12-15: after v0.1.0); its routes stay so saved settings still parse.
+    // Bring it back here and in `SHOWN` below when the feature lands.
     let collapsed = state.settings.sidebar.collapsed;
     // (counts from the catalog snapshot, formatted once per catalog; none until it is there)
     let counted = |route: Route, it: Item<'a, Message>| -> Item<'a, Message> {
@@ -616,7 +605,9 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             .collect(),
         ..g
     };
-    let groups = Group::ALL.map(|g| Some((state.group_x[g.index()], state.now)));
+    // (the groups on screen, in order: each one's open/close motion goes with it by position)
+    const SHOWN: [Group; 3] = [Group::Library, Group::Media, Group::Organise];
+    let groups = SHOWN.map(|g| Some((state.group_x[g.index()], state.now)));
     sidebar::sidebar_with(
         Sidebar {
             groups: vec![
@@ -628,7 +619,6 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                     ),
                     &[Timeline, Folders, Albums, Favorites],
                 ),
-                smart,
                 counted_group(
                     group(Group::Media, s.g_media, &[Music, Videos]),
                     &[Music, Videos],

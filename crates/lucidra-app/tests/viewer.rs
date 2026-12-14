@@ -5,6 +5,7 @@
 //! photos, names and EXIF), in Daylight and Sapphire, English (LTR) and Arabic (RTL). Maximised,
 //! as the design renders (no window rim). Compared on Linux only; `LUCIDRA_UPDATE_GOLDEN=1` writes
 //! them anew. Files: `tests/fixtures/viewer-<name>-<theme>-<dir>@1x.png`.
+use lucidra_media::image::heic::Missing;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -405,6 +406,43 @@ fn ac_view_10_error() {
             Some(Error::Damaged("unexpected end of file".into())),
         );
     });
+}
+
+/// viewer/error-heic*: no HEIC decoder on this OS (AC-HC-5). `store`: Windows (the card offers the
+/// Store link); `missing`: which part; `again`: another photo already said it (the short line).
+fn heic_card(store: bool, missing: Missing, again: bool) -> impl Fn(&mut State, Direction) {
+    move |s, _| {
+        let (files, index) = folder_of(128, 4, "IMG_4821.HEIC");
+        s.viewer.decoder_store = store;
+        if again {
+            s.viewer.decoder_hint = vec![(missing, files[0].clone())];
+        }
+        s.viewer
+            .show_state(files, index, None, Some(Error::NoDecoder(missing)));
+    }
+}
+
+/// The five cards of the missing-decoder family, each in the four theme/direction cases and OLED.
+const HEIC_CARDS: [(&str, bool, Missing, bool); 5] = [
+    ("error-heic", true, Missing::Codec, false),
+    ("error-heic-hevc", true, Missing::Hevc, false),
+    ("error-heic-pkg", false, Missing::Codec, false),
+    ("error-heic-pkg-hevc", false, Missing::Hevc, false),
+    ("error-heic-again", true, Missing::Codec, true),
+];
+
+#[test]
+fn ac_hc_5_missing_decoder_cards() {
+    for (name, store, missing, again) in HEIC_CARDS {
+        check(name, &ALL, heic_card(store, missing, again));
+    }
+}
+
+#[test]
+fn ac_hc_5_missing_decoder_cards_oled() {
+    for (name, store, missing, again) in HEIC_CARDS {
+        check_oled(name, heic_card(store, missing, again));
+    }
 }
 
 /// viewer/loading: the header is read, no pixel yet: a placeholder at the final aspect,

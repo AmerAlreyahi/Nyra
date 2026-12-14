@@ -164,6 +164,8 @@ impl Viewer {
         rtl: bool,
     ) -> (Task<Msg>, Effects) {
         let mut fx = Effects::default();
+        // (a photo that was prefetched with a missing decoder and is now on screen claims here)
+        self.claim_hint();
         // any action on the chrome or the photo restarts the idle clock (AC-UXF-1)
         let acts = matches!(
             msg,

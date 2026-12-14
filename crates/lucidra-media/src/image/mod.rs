@@ -8,6 +8,7 @@ pub mod cache;
 pub mod decode;
 pub mod folder;
 pub mod format;
+pub mod heic;
 mod icc;
 pub mod meta;
 pub mod natural;
