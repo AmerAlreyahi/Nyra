@@ -1,0 +1,476 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Streaming animation decoder for GIF, WebP and APNG (`docs/specs/animated.md`, AC-AN-1, AC-AN-3,
+//! AC-AN-4). Decodes one frame at a time without loading all frames into memory, honours the
+//! existing decode size budget (`MAX_ALLOC`) and cancels cleanly via [`Ticket`].
+use std::io::Cursor;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use image::codecs::gif::GifDecoder;
+use image::codecs::png::PngDecoder;
+use image::codecs::webp::WebPDecoder;
+use image::{AnimationDecoder, ImageDecoder, Limits};
+
+use super::timing::{LoopCount, from_image_delay};
+use crate::image::decode::{self, Error, MAX_ALLOC, Rgba, Source};
+use crate::image::format::Format;
+use crate::image::pool::Ticket;
+
+/// Shared byte buffer that implements `AsRef<[u8]>` so `Cursor<SharedBytes>` is `'static`.
+#[derive(Clone)]
+struct SharedBytes(Arc<Vec<u8>>);
+
+impl AsRef<[u8]> for SharedBytes {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+/// Summary of an animated image, probed from its container headers without decoding pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnimInfo {
+    pub width: u32,
+    pub height: u32,
+    /// Total frame count when known from the container header (APNG `acTL`, or GIF scan when small).
+    /// `None` when the container does not store a frame count up front (streamed to find out).
+    pub frame_count: Option<usize>,
+    pub loop_count: LoopCount,
+    pub format: Format,
+}
+
+/// One decoded animation frame in upright RGBA8.
+#[derive(Debug, Clone)]
+pub struct AnimFrame {
+    /// Zero-based frame index within the current pass.
+    pub index: usize,
+    pub rgba: Rgba,
+    /// Normalised display delay (`< 20 ms` already clamped to `100 ms`).
+    pub delay: Duration,
+}
+
+impl AnimFrame {
+    pub fn bytes(&self) -> usize {
+        self.rgba.pixels.len()
+    }
+}
+
+/// Outcome of requesting the next frame from [`AnimDecoder`].
+#[derive(Debug)]
+pub enum FrameStep {
+    /// Next decoded frame.
+    Frame(AnimFrame),
+    /// Clean end of the animation stream (all frames decoded for this pass).
+    Done,
+    /// Stream ended prematurely after at least one valid frame (AC-AN-4: hold last good frame).
+    Truncated,
+    /// Mid-way decode failure (AC-AN-4: hold last good frame + quiet note).
+    Error(Error),
+    /// Decoding was cancelled via [`Ticket`].
+    Cancelled,
+}
+
+/// Fast check: returns `true` only for multi-frame GIF, WebP or APNG files.
+/// Still GIF, WebP and PNG files return `false` (AC-AN-1).
+pub fn is_animated(src: &Source) -> bool {
+    matches!(probe_info(&src.bytes, src.format), Ok(Some(_)))
+}
+
+/// Probes `bytes` of `format` for animation metadata without decoding any pixels.
+/// Returns `Ok(None)` for still images (including 1-frame GIF/WebP/PNG), `Err(Error::TooLarge)`
+/// when the canvas exceeds `MAX_ALLOC`, and `Ok(Some(AnimInfo))` for animated GIF/WebP/APNG.
+pub fn probe_info(bytes: &[u8], format: Format) -> Result<Option<AnimInfo>, Error> {
+    match format {
+        Format::Gif => probe_gif(bytes),
+        Format::WebP => probe_webp(bytes),
+        Format::Png => probe_apng(bytes),
+        _ => Ok(None),
+    }
+}
+
+fn check_canvas_budget(w: u32, h: u32) -> Result<(), Error> {
+    if w == 0 || h == 0 {
+        return Err(Error::Damaged("zero size".into()));
+    }
+    if u64::from(w) * u64::from(h) * 4 > MAX_ALLOC {
+        return Err(Error::TooLarge);
+    }
+    Ok(())
+}
+
+fn image_limits() -> Limits {
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(MAX_ALLOC);
+    limits
+}
+
+/// Scans GIF block structure without decoding LZW pixels: detects whether there are ≥ 2 image
+/// descriptors and reads any NETSCAPE2.0 / ANIMEXTS1.0 loop count.
+fn probe_gif(bytes: &[u8]) -> Result<Option<AnimInfo>, Error> {
+    if bytes.len() < 13 || (!bytes.starts_with(b"GIF87a") && !bytes.starts_with(b"GIF89a")) {
+        return Err(Error::Damaged("invalid GIF header".into()));
+    }
+    let width = u32::from(u16::from_le_bytes([bytes[6], bytes[7]]));
+    let height = u32::from(u16::from_le_bytes([bytes[8], bytes[9]]));
+    check_canvas_budget(width, height)?;
+
+    let packed = bytes[10];
+    let mut pos = 13usize;
+    if packed & 0x80 != 0 {
+        let gct_len = 3usize << ((packed & 0x07) + 1);
+        pos = pos.saturating_add(gct_len);
+    }
+
+    let mut frames = 0usize;
+    let mut loop_count = LoopCount::Infinite;
+    let mut saw_netscape = false;
+
+    while pos < bytes.len() {
+        match bytes[pos] {
+            0x3B => break, // Trailer
+            0x2C => {
+                // Image Descriptor: 1 byte separator + 9 bytes fields
+                if pos + 10 > bytes.len() {
+                    break;
+                }
+                frames += 1;
+                if frames >= 2 && saw_netscape {
+                    // We already know it's animated and have its loop count; no need to scan 10k
+                    // frames synchronously on open (AC-AN-4).
+                    return Ok(Some(AnimInfo {
+                        width,
+                        height,
+                        frame_count: None,
+                        loop_count,
+                        format: Format::Gif,
+                    }));
+                }
+                let img_packed = bytes[pos + 9];
+                pos += 10;
+                if img_packed & 0x80 != 0 {
+                    let lct_len = 3usize << ((img_packed & 0x07) + 1);
+                    pos = pos.saturating_add(lct_len);
+                }
+                // LZW minimum code size byte
+                if pos >= bytes.len() {
+                    break;
+                }
+                pos += 1;
+                pos = skip_gif_subblocks(bytes, pos);
+            }
+            0x21 => {
+                // Extension block
+                if pos + 2 > bytes.len() {
+                    break;
+                }
+                let label = bytes[pos + 1];
+                pos += 2;
+                if label == 0xFF
+                    && pos + 12 <= bytes.len()
+                    && bytes[pos] == 11
+                    && (&bytes[pos + 1..pos + 12] == b"NETSCAPE2.0"
+                        || &bytes[pos + 1..pos + 12] == b"ANIMEXTS1.0")
+                {
+                    let sub_at = pos + 12;
+                    if sub_at + 4 <= bytes.len() && bytes[sub_at] == 3 && bytes[sub_at + 1] == 1 {
+                        let n = u16::from_le_bytes([bytes[sub_at + 2], bytes[sub_at + 3]]);
+                        loop_count = match n {
+                            0 => LoopCount::Infinite,
+                            k => LoopCount::Finite(u32::from(k)),
+                        };
+                        saw_netscape = true;
+                        if frames >= 2 {
+                            return Ok(Some(AnimInfo {
+                                width,
+                                height,
+                                frame_count: None,
+                                loop_count,
+                                format: Format::Gif,
+                            }));
+                        }
+                    }
+                }
+                pos = skip_gif_subblocks(bytes, pos);
+            }
+            _ => {
+                // Unknown padding or garbage byte: advance by 1 so we never loop forever.
+                pos += 1;
+            }
+        }
+    }
+
+    if frames < 2 {
+        return Ok(None);
+    }
+    Ok(Some(AnimInfo {
+        width,
+        height,
+        frame_count: Some(frames),
+        loop_count,
+        format: Format::Gif,
+    }))
+}
+
+fn skip_gif_subblocks(bytes: &[u8], mut pos: usize) -> usize {
+    while pos < bytes.len() {
+        let len = usize::from(bytes[pos]);
+        pos += 1;
+        if len == 0 {
+            break;
+        }
+        pos = pos.saturating_add(len);
+    }
+    pos
+}
+
+/// Probes WebP for the `ANIM` flag via `WebPDecoder::has_animation()` and reads the `ANIM` chunk's
+/// loop count.
+fn probe_webp(bytes: &[u8]) -> Result<Option<AnimInfo>, Error> {
+    let mut dec = WebPDecoder::new(Cursor::new(bytes)).map_err(decode::image_error)?;
+    dec.set_limits(image_limits())
+        .map_err(decode::image_error)?;
+    let (width, height) = dec.dimensions();
+    check_canvas_budget(width, height)?;
+    if !dec.has_animation() {
+        return Ok(None);
+    }
+    let (loop_count, anmf_count) = scan_webp_anim_chunks(bytes);
+    if anmf_count < 2 {
+        return Ok(None);
+    }
+    Ok(Some(AnimInfo {
+        width,
+        height,
+        frame_count: Some(anmf_count),
+        loop_count,
+        format: Format::WebP,
+    }))
+}
+
+fn scan_webp_anim_chunks(bytes: &[u8]) -> (LoopCount, usize) {
+    let mut loop_count = LoopCount::Infinite;
+    let mut frames = 0usize;
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return (loop_count, frames);
+    }
+    let mut pos = 12usize;
+    while pos + 8 <= bytes.len() {
+        let fourcc = &bytes[pos..pos + 4];
+        let size = u32::from_le_bytes([
+            bytes[pos + 4],
+            bytes[pos + 5],
+            bytes[pos + 6],
+            bytes[pos + 7],
+        ]) as usize;
+        let payload = pos + 8;
+        if fourcc == b"ANIM" && payload + 6 <= bytes.len() && size >= 6 {
+            let n = u16::from_le_bytes([bytes[payload + 4], bytes[payload + 5]]);
+            loop_count = match n {
+                0 => LoopCount::Infinite,
+                k => LoopCount::Finite(u32::from(k)),
+            };
+        } else if fourcc == b"ANMF" {
+            frames += 1;
+        }
+        // RIFF chunks are padded to even byte boundaries.
+        let padded = size.saturating_add(size & 1);
+        pos = payload.saturating_add(padded);
+    }
+    (loop_count, frames)
+}
+
+/// Probes PNG for an `acTL` chunk (APNG) with `num_frames >= 2`.
+fn probe_apng(bytes: &[u8]) -> Result<Option<AnimInfo>, Error> {
+    let mut dec =
+        PngDecoder::with_limits(Cursor::new(bytes), image_limits()).map_err(decode::image_error)?;
+    let (width, height) = dec.dimensions();
+    check_canvas_budget(width, height)?;
+    if !dec.is_apng().map_err(decode::image_error)? {
+        return Ok(None);
+    }
+    let (num_frames, loop_count) = scan_apng_actl(bytes);
+    if num_frames < 2 {
+        return Ok(None);
+    }
+    // Make sure the APNG decoder itself can open under limits.
+    let _ = dec.set_limits(image_limits());
+    Ok(Some(AnimInfo {
+        width,
+        height,
+        frame_count: Some(num_frames),
+        loop_count,
+        format: Format::Png,
+    }))
+}
+
+fn scan_apng_actl(bytes: &[u8]) -> (usize, LoopCount) {
+    if bytes.len() < 8 || &bytes[0..8] != b"\x89PNG\r\n\x1a\n" {
+        return (0, LoopCount::Infinite);
+    }
+    let mut pos = 8usize;
+    while pos + 12 <= bytes.len() {
+        let len = u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]])
+            as usize;
+        let kind = &bytes[pos + 4..pos + 8];
+        let payload = pos + 8;
+        if kind == b"acTL" && len >= 8 && payload + 8 <= bytes.len() {
+            let num_frames = u32::from_be_bytes([
+                bytes[payload],
+                bytes[payload + 1],
+                bytes[payload + 2],
+                bytes[payload + 3],
+            ]) as usize;
+            let num_plays = u32::from_be_bytes([
+                bytes[payload + 4],
+                bytes[payload + 5],
+                bytes[payload + 6],
+                bytes[payload + 7],
+            ]);
+            let loop_count = match num_plays {
+                0 => LoopCount::Infinite,
+                k => LoopCount::Finite(k),
+            };
+            return (num_frames, loop_count);
+        }
+        if kind == b"IDAT" || kind == b"IEND" {
+            // acTL must appear before IDAT per the APNG specification.
+            break;
+        }
+        pos = payload.saturating_add(len).saturating_add(4);
+    }
+    (0, LoopCount::Infinite)
+}
+
+/// Streaming, cancellable, size-budgeted frame decoder for animated GIF, WebP and APNG.
+pub struct AnimDecoder {
+    bytes: Arc<Vec<u8>>,
+    info: AnimInfo,
+    frames: image::Frames<'static>,
+    next_index: usize,
+    decoded_any: bool,
+}
+
+impl AnimDecoder {
+    /// Opens an animated image from disk using the existing size-budgeted reader.
+    pub fn open(path: &Path) -> Result<Option<AnimDecoder>, Error> {
+        let src = decode::read(path)?;
+        Self::from_source(&src)
+    }
+
+    /// Opens an animated image from an already-read [`Source`].
+    /// Returns `Ok(None)` for still images.
+    pub fn from_source(src: &Source) -> Result<Option<AnimDecoder>, Error> {
+        Self::from_bytes(src.bytes.clone(), src.format)
+    }
+
+    /// Opens an animated image from shared bytes and a detected [`Format`].
+    /// Returns `Ok(None)` for still images.
+    pub fn from_bytes(bytes: Arc<Vec<u8>>, format: Format) -> Result<Option<AnimDecoder>, Error> {
+        let Some(info) = probe_info(&bytes, format)? else {
+            return Ok(None);
+        };
+        let frames = make_frames(bytes.clone(), format)?;
+        Ok(Some(AnimDecoder {
+            bytes,
+            info,
+            frames,
+            next_index: 0,
+            decoded_any: false,
+        }))
+    }
+
+    /// Metadata probed from the file's headers.
+    pub fn info(&self) -> AnimInfo {
+        self.info
+    }
+
+    /// Next frame index that will be yielded.
+    pub fn next_index(&self) -> usize {
+        self.next_index
+    }
+
+    /// Resets the decoder to frame 0 without re-reading disk.
+    pub fn rewind(&mut self) -> Result<(), Error> {
+        self.frames = make_frames(self.bytes.clone(), self.info.format)?;
+        self.next_index = 0;
+        Ok(())
+    }
+
+    /// Decodes the next frame, stopping immediately if `ticket` is cancelled.
+    pub fn next_frame(&mut self, ticket: &Ticket) -> FrameStep {
+        if ticket.cancelled() {
+            return FrameStep::Cancelled;
+        }
+        match self.frames.next() {
+            None => FrameStep::Done,
+            Some(Ok(frame)) => {
+                if ticket.cancelled() {
+                    return FrameStep::Cancelled;
+                }
+                let delay = from_image_delay(frame.delay());
+                let buf = frame.into_buffer();
+                let (width, height) = (buf.width(), buf.height());
+                let index = self.next_index;
+                self.next_index += 1;
+                self.decoded_any = true;
+                FrameStep::Frame(AnimFrame {
+                    index,
+                    rgba: Rgba {
+                        width,
+                        height,
+                        pixels: buf.into_raw(),
+                    },
+                    delay,
+                })
+            }
+            Some(Err(e)) => {
+                if self.decoded_any && is_truncation_error(&e) {
+                    FrameStep::Truncated
+                } else {
+                    FrameStep::Error(decode::image_error(e))
+                }
+            }
+        }
+    }
+}
+
+fn make_frames(bytes: Arc<Vec<u8>>, format: Format) -> Result<image::Frames<'static>, Error> {
+    let cursor = Cursor::new(SharedBytes(bytes));
+    let limits = image_limits();
+    match format {
+        Format::Gif => {
+            let mut dec = GifDecoder::new(cursor).map_err(decode::image_error)?;
+            dec.set_limits(limits).map_err(decode::image_error)?;
+            Ok(dec.into_frames())
+        }
+        Format::WebP => {
+            let mut dec = WebPDecoder::new(cursor).map_err(decode::image_error)?;
+            dec.set_limits(limits).map_err(decode::image_error)?;
+            Ok(dec.into_frames())
+        }
+        Format::Png => {
+            let dec = PngDecoder::with_limits(cursor, limits).map_err(decode::image_error)?;
+            let apng = dec.apng().map_err(decode::image_error)?;
+            Ok(apng.into_frames())
+        }
+        other => Err(Error::Unsupported(other.extensions()[0].into())),
+    }
+}
+
+fn is_truncation_error(e: &image::ImageError) -> bool {
+    match e {
+        image::ImageError::IoError(io) => io.kind() == std::io::ErrorKind::UnexpectedEof,
+        other => {
+            let msg = other.to_string().to_lowercase();
+            msg.contains("eof")
+                || msg.contains("unexpected end")
+                || msg.contains("truncated")
+                || msg.contains("fill whole buffer")
+                || msg.contains("no more data")
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "decode_tests.rs"]
+mod tests;
