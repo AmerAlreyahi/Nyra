@@ -42,3 +42,7 @@ LOD = "LOD"
 iy = "iy"
 # ISO 639-2/B language code for French (the video Player's track labels)
 fre = "fre"
+# Win32 FOF_NOCONFIRMATION (a shell file-operation flag named in a comment)
+FOF = "FOF"
+# "caf\xe9" in non-UTF-8 file name tests (a byte string: the bytes of "café" in Latin-1)
+caf = "caf"
