@@ -1165,3 +1165,13 @@ without an embedded Display P3 profile (same encoder), WSL2 Linux, median of 31,
 
 Target (AC-CM-3) <= 10 % of the decode: met. An image without a profile or with an sRGB one pays one marker walk
 (JPEG) and a cached lookup. Transform build, once per profile: under 1 ms for matrix profiles.
+
+## Media keys and OS now-playing panel (2026-12-15, `docs/specs/media-keys.md`)
+
+Where: Linux dev machine (x86-64), release builds of `44ef48b` (`claude/sleepy-cannon-e4uhiu`, before)
+and `feat/media-keys` (after, native `zbus` MPRIS on Linux, `souvlaki` on Windows/macOS only).
+
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| Binary size, stripped x86-64 Linux (`lucidra`) | 34,293,400 B | 34,813,208 B | +519,808 B (+1.52 %) | 1.015× | ✅ well under the +2 MB flag; `zbus` `blocking-api` + native MPRIS + controller/UI; zero new Linux crates (`pollster 1.0.3` removed) |
+| Idle wake-ups while paused with MPRIS registered, 10 s (`dbus-run-session -- cargo test -p lucidra-platform --test os_media review_mk_3 -- --ignored --nocapture`) | ~1,000 / 10 s (`souvlaki` `recv_timeout(10ms)` polling) | **0** on `lucidra-os-media`, `async-io`, `zbus::Connection` | −100 % | — | ✅ target 0 met on all steady-state threads; `blocking-1` (the `blocking` crate pool thread spawned once during `Builder::session()`) recorded 20 context switches during its idle-shrink exit window |
