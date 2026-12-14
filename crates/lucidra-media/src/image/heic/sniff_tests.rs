@@ -184,3 +184,60 @@ fn ac_hc_6_hostile_thumbnail_references_are_not_followed() {
         let _ = info(&b);
     }
 }
+
+fn fixture_named(name: &str) -> Vec<u8> {
+    std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name),
+    )
+    .unwrap()
+}
+
+/// Two items (1 the image, 2 its `thmb` thumbnail) of the sizes given, no turn.
+fn with_thumbnail(main: (u32, u32), thumb: (u32, u32)) -> Vec<u8> {
+    let ispe = |(w, h): (u32, u32)| full(b"ispe", &[w.to_be_bytes(), h.to_be_bytes()].concat());
+    let ipco = boxed(b"ipco", &[ispe(main), ispe(thumb)].concat());
+    // item 1 → property 1, item 2 → property 2
+    let ipma = full(b"ipma", &[0, 0, 0, 2, 0, 1, 1, 0x81, 0, 2, 1, 0x82]);
+    let iprp = boxed(b"iprp", &[ipco, ipma].concat());
+    let pitm = full(b"pitm", &[0, 1]);
+    // iref v0: `thmb` from item 2, one reference, to item 1
+    let iref = full(b"iref", &boxed(b"thmb", &[0, 2, 0, 1, 0, 1]));
+    let meta = full(b"meta", &[pitm, iprp, iref].concat());
+    let ftyp = boxed(b"ftyp", &[&b"heic"[..], &[0u8; 4], &b"mif1"[..]].concat());
+    [ftyp, meta].concat()
+}
+
+#[test]
+fn ac_hc_1_a_thumbnail_is_taken_only_when_it_turns_like_the_image() {
+    // irot on both items: the thumbnail is the image's own, turned the same
+    let both = info(&fixture_named("quadrants-thmb-irot-both.heic")).unwrap();
+    assert_eq!((both.width, both.height), (96, 128));
+    assert_eq!(both.thumb, Some((32, 24)));
+    // irot on the image only: the OS would show the thumbnail a quarter turn off
+    let main = info(&fixture_named("quadrants-thmb-irot-main.heic")).unwrap();
+    assert_eq!((main.width, main.height), (96, 128));
+    assert_eq!(main.thumb, None);
+}
+
+#[test]
+fn ac_hc_6_a_thumbnail_larger_than_the_image_is_refused() {
+    assert_eq!(
+        info(&with_thumbnail((100, 100), (50, 40))).unwrap().thumb,
+        Some((50, 40))
+    );
+    assert_eq!(
+        info(&with_thumbnail((100, 100), (101, 100))).unwrap().thumb,
+        None
+    );
+    assert_eq!(
+        info(&with_thumbnail((100, 100), (200, 200))).unwrap().thumb,
+        None
+    );
+    // the same area is not larger (a turned shape)
+    assert_eq!(
+        info(&with_thumbnail((100, 50), (50, 100))).unwrap().thumb,
+        Some((50, 100))
+    );
+}

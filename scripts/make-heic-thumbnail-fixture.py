@@ -6,6 +6,7 @@ x265 encoder of the libheif that pillow-heif ships:
     python3 -m venv /tmp/v && /tmp/v/bin/pip install pillow-heif
     /tmp/v/bin/python scripts/make-heic-thumbnail-fixture.py crates/lucidra-media/tests/fixtures/quadrants-thmb.heic
 
+`... out.heic 640 480 320` makes quadrants-thmb-320.heic (a thumbnail that covers a library tile).
 (`heif-enc -q 60 --thumb 32 quadrants.png -o quadrants-thmb.heic` makes the same with libheif-examples.)
 """
 import ctypes as C
