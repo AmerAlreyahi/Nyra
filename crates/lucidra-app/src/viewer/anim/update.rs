@@ -309,6 +309,27 @@ impl Viewer {
         Task::none()
     }
 
+    /// Moves `anim.path` across a rename and, if a decode/upload batch was in flight under the
+    /// old path, cancels it, bumps generation, resets in-flight counters, and re-requests so
+    /// playback never stalls (round-2 review item 2).
+    pub(crate) fn anim_on_rename(&mut self, from: &Path, to: PathBuf) {
+        if self.anim.path.as_deref() != Some(from) {
+            return;
+        }
+        self.anim.path = Some(to);
+        if self.anim.decoding || self.anim.in_flight_decode > 0 || self.anim.in_flight_alloc > 0 {
+            if let Some(t) = self.anim.ticket.take() {
+                t.cancel();
+            }
+            self.next_generation += 1;
+            self.anim.generation = self.next_generation;
+            self.anim.decoding = false;
+            self.anim.in_flight_decode = 0;
+            self.anim.in_flight_alloc = 0;
+            self.anim_decode_ahead();
+        }
+    }
+
     /// Re-mirrors the current animation frame, cancels stale in-flight batches, bumps generation,
     /// and rewinds the decoder to `current.index + 1` so flipping mid-play skips no frames
     /// (AC-AN-2, review item 15).
