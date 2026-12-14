@@ -11,7 +11,7 @@ impl State {
             primary.stop();
         }
         // where the queue and the film are, then everything pending, saved
-        self.os_media.unregister();
+        self.os_media.shutdown();
         self.player.remember(&mut self.settings.player);
         self.video.remember(&mut self.settings);
         self.remember();
