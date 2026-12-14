@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -23,9 +24,9 @@ pub fn secs(seconds: f64) -> Duration {
 pub enum Cover {
     /// Existing local file path (e.g. folder art `cover.jpg`); converted to a `file://` URL.
     Path(PathBuf),
-    /// Encoded image bytes (PNG/JPEG) + a stable key; written to a private temp file off the UI
-    /// thread and removed when replaced or unregistered.
-    Bytes { key: String, bytes: Vec<u8> },
+    /// Encoded image bytes (PNG/JPEG) + a stable key; shared via `Arc<[u8]>` to avoid cloning
+    /// cover buffers on updates, written to a private temp file off the UI thread.
+    Bytes { key: String, bytes: Arc<[u8]> },
 }
 
 /// What the OS now-playing panel displays for the current media.
