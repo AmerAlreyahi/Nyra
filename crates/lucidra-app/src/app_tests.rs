@@ -232,6 +232,8 @@ fn the_shell_keys_map_to_their_messages() {
     is(msg(key(ch("B"), ctrl), Captured), "Some(ToggleSidebar)");
     is(msg(key(ch(","), ctrl), Ignored), "Some(OpenSettings)");
     is(msg(key(ch("k"), ctrl), Ignored), "Some(FocusSearch)");
+    // AC-SR-1: Ctrl+F focuses the search field too
+    is(msg(key(ch("f"), ctrl), Ignored), "Some(FocusSearch)");
     // owner 2026-12-12: Ctrl+C copies the Viewer's picture; a text field's own Ctrl+C wins
     is(msg(key(ch("c"), ctrl), Ignored), "Some(CopyKey)");
     is(msg(key(ch("c"), ctrl), Captured), "None");
@@ -524,10 +526,10 @@ fn ac_uxf_7_copied_note_and_failure_line() {
     assert!(s.ctx_failed.is_some());
 }
 
-/// AC-UXF-7: the top search pill is hidden, so Ctrl+K has nothing to focus and does not
+/// AC-SR-1: a dialog covers the title bar, so Ctrl+K has no field to focus there and does not
 /// close the open dialog for it.
 #[test]
-fn ac_uxf_7_ctrl_k_does_nothing_while_the_search_pill_is_hidden() {
+fn ac_sr_1_ctrl_k_does_nothing_while_a_dialog_covers_the_search_field() {
     let mut s = State::new(Settings::default());
     let _ = s.update(Message::OpenSettings);
     let _ = s.update(Message::FocusSearch);

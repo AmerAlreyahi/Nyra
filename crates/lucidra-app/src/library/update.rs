@@ -7,8 +7,15 @@ impl Library {
     pub fn update(&mut self, msg: Msg, settings: &mut settings::Library) -> (Task<Msg>, Effects) {
         let mut fx = Effects::default();
         let task = match msg {
+            Msg::In(Inbox::Event(Event::Found(f))) => self.found(f),
             Msg::In(Inbox::Event(e)) => {
                 self.event(e);
+                Task::none()
+            }
+            Msg::Patched(made_at, cat) => {
+                if let (Some(cat), true) = (cat, made_at == self.generation) {
+                    self.set_catalog(cat);
+                }
                 Task::none()
             }
             Msg::In(Inbox::Thumb(id, rgba, final_, wrote)) => {
@@ -229,6 +236,8 @@ impl Library {
             Event::Progress(p) => self.progress = Some(p),
             Event::Idle => self.progress = None,
             Event::Refused(r) => self.refusal = Some(r),
+            // (answered in `update`: it may scroll)
+            Event::Found(_) => {}
         }
     }
 
@@ -256,10 +265,12 @@ impl Library {
         match it.kind {
             Kind::Video => Some(Open::Video(path)),
             Kind::Audio => {
-                // the folder's music in its order, from this song
-                let dir = &cat.dirs[it.dir as usize];
-                let songs: Vec<u32> = dir
-                    .items
+                // the folder's music in its order, or a search's matches, from this song
+                let seq: &[u32] = match from {
+                    From::Search => &self.hits.ord.order,
+                    _ => &cat.dirs[it.dir as usize].items,
+                };
+                let songs: Vec<u32> = seq
                     .iter()
                     .copied()
                     .filter(|&i| cat.items[i as usize].kind == Kind::Audio)
@@ -272,6 +283,7 @@ impl Library {
             Kind::Image => {
                 let seq: &[u32] = match from {
                     From::Timeline => &self.order,
+                    From::Search => &self.hits.ord.order,
                     From::Folder | From::Cover => &cat.dirs[it.dir as usize].items,
                 };
                 let photos: Vec<u32> = seq

@@ -130,6 +130,20 @@ impl Catalog {
 /// Loads the catalog from `conn` (a reader) in one read transaction: its queries see one
 /// snapshot (an item committed between two of them is never half in). Blocking: the reader
 /// thread calls it.
+/// The date a file is shown under (seconds): when it was taken, else its path's modified time.
+/// The one definition: the Timeline's items use it, and [`DATE_SQL`] is the same in SQL (search's
+/// `year:` / `date:`).
+// ponytail: a file without EXIF is dated by its modified time in UTC (taken_at is wall
+// clock); add the local offset (a zone lookup per platform) when day sections must match
+// the user's calendar for such files.
+pub fn item_date(taken: Option<i64>, mtime_s: i64) -> i64 {
+    taken.unwrap_or(mtime_s)
+}
+
+/// [`item_date`] on `assets a` and its path rows (a file kept in two places: the earliest).
+pub const DATE_SQL: &str = "coalesce(a.taken_at, (SELECT min(p.mtime) FROM asset_paths p \
+     WHERE p.asset_id = a.id) / 1000, a.modified_at / 1000)";
+
 pub fn load(conn: &Connection) -> rusqlite::Result<Catalog> {
     let tx = conn.unchecked_transaction()?;
     let cat = load_in(&tx)?;
@@ -313,10 +327,7 @@ fn push(
         size,
         width: f.width,
         height: f.height,
-        // ponytail: a file without EXIF is dated by its modified time in UTC (taken_at is wall
-        // clock); add the local offset (a zone lookup per platform) when day sections must match
-        // the user's calendar for such files.
-        date: f.taken.unwrap_or(mtime_s),
+        date: item_date(f.taken, mtime_s),
         duration_ms: f.duration_ms,
     };
     match kind {

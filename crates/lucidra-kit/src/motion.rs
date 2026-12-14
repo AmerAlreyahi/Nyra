@@ -125,6 +125,8 @@ pub const WARM_HOLD: Duration = Duration::from_millis(150);
 pub const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 /// A toast (resume, Copied, Undo) stays this long.
 pub const TOAST_FOR: Duration = Duration::from_secs(4);
+/// The Undo toast of a trash or a rename stays this long (PLAN.md §4: 8 s).
+pub const UNDO_FOR: Duration = Duration::from_secs(8);
 /// A found setting stays marked this long before the mark fades.
 pub const MARK: Duration = Duration::from_millis(1500);
 /// Type-ahead in a menu: letters typed within this time make one word.

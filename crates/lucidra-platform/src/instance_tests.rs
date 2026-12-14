@@ -132,10 +132,21 @@ fn ac_si_3_after_the_running_one_is_gone_the_next_launch_runs() {
     // a crash leaves the socket file: the lock is free, so it is stale and replaced
     #[cfg(unix)]
     std::fs::write(&at.socket, b"").unwrap();
-    assert!(matches!(
-        claim(&at, &[], Duration::from_secs(1)),
-        Claim::Primary(_)
-    ));
+    // The lock is released the moment `first` is dropped (its file closes), but a process spawned
+    // by a test running in parallel (`ac_si_1_two_processes…`) holds a copy of every open file
+    // between its fork and its exec (the copies are close-on-exec), and so the lock, for a few
+    // milliseconds on a loaded runner (ubuntu-22.04 failed here 3 times). Poll the real condition,
+    // bounded, with a short forward timeout so a held lock is retried quickly.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut last = claim(&at, &[], Duration::from_millis(50));
+    while !matches!(last, Claim::Primary(_)) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+        last = claim(&at, &[], Duration::from_millis(50));
+    }
+    assert!(
+        matches!(last, Claim::Primary(_)),
+        "not the instance: {last:?}"
+    );
     let _ = std::fs::remove_dir_all(&d);
 }
 

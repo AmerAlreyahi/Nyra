@@ -52,6 +52,8 @@ pub struct Asked {
     pub video_menu: Option<crate::video::Menu>,
     /// The Player's error or Resume card.
     pub video_card: Option<Card>,
+    /// The Viewer's "Moved to trash · Undo" (or a failure) over the toolbar.
+    pub files: Option<crate::viewer::files::Line>,
 }
 
 #[derive(Debug, Clone)]
@@ -67,6 +69,8 @@ pub struct Notes {
     pub video_menu: Appear<crate::video::Menu>,
     /// The Player's error and Resume cards (`Appear`).
     pub video_card: Appear<Card>,
+    /// The Viewer's Undo toast (`Appear`, the toast's rise).
+    pub files: Appear<crate::viewer::files::Line>,
 }
 
 fn follow<T: PartialEq + Clone>(a: &mut Appear<T>, asked: Option<T>, now: Instant) {
@@ -102,6 +106,7 @@ impl Notes {
             minimap: Appear::new(motion::WIDGET, motion::POPOVER_ENTER, now),
             video_menu: Appear::new(motion::WIDGET, motion::MENU_ENTER, now),
             video_card: Appear::new(motion::DIALOG, motion::DIALOG_ENTER, now),
+            files: Appear::new(motion::TOAST_PACE, motion::TOAST_ENTER, now),
         }
     }
 
@@ -115,6 +120,7 @@ impl Notes {
         follow(&mut self.minimap, asked.minimap.then_some(()), now);
         follow(&mut self.video_menu, asked.video_menu, now);
         follow(&mut self.video_card, asked.video_card, now);
+        follow(&mut self.files, asked.files, now);
     }
 
     /// A frame: leaving copies that are gone are let go.
@@ -126,6 +132,7 @@ impl Notes {
         self.minimap.prune(now);
         self.video_menu.prune(now);
         self.video_card.prune(now);
+        self.files.prune(now);
     }
 }
 
@@ -138,6 +145,7 @@ impl Moving for Notes {
             || self.minimap.moving(now)
             || self.video_menu.moving(now)
             || self.video_card.moving(now)
+            || self.files.moving(now)
     }
 }
 
