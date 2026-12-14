@@ -78,7 +78,7 @@ Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single 
 | Milestone numbers vs build order (player before viewer) | Q-03 in `docs/roadmap.json` |
 | Audio: libmpv loaded at run time (amends how ADR 0002 links it) | ADR 0010 §2 — keeps Lucidra starting without libmpv; the video PR must reconcile `mpv-engine` |
 | Audio: Linux AppImage without libmpv for now (system `libmpv2`) | ADR 0010 §8 — bundling Ubuntu's mpv measured 7.7 → 101 MB; options (a) system, (b) bundle anyway, (c) lean decode-only build |
-| Viewer: no tiles yet (full level capped at 8192 px) and no ICC → sRGB in the first PR | ADR 0011 §6–7 |
+| Viewer: no tiles yet (full level capped at 8192 px); ICC → sRGB done (branch claude/icc, ADR 0021) | ADR 0011 §6, 0021 |
 | Viewer: toolbar actions of later PRs (favourite, compare, slideshow, trash, more) dimmed in place, or hidden? | spec "Differences from the designs" |
 | Viewer: binary +5.74 MB (17.5 → 23.3 MB, over the +2 MB flag): JPEG XL ~1.6 MB, SVG ~1.0 MB, codecs ~0.8 MB, libjpeg-turbo ~0.4 MB — accept, or put JXL / SVG behind features? | `docs/perf.md` "Image viewer" |
 | Viewer: AVIF ships only once dav1d is bundled (a system libdav1d would tie the binary to one distro) | spec out-of-scope 1 |
