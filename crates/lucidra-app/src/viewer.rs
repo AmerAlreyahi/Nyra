@@ -156,6 +156,17 @@ impl Slot {
         own.or_else(|| self.spare.as_ref().and_then(|l| l.backdrop.as_ref()))
     }
 
+    /// The image's display size: the header's dimensions when known, else the decoded level's.
+    pub fn image_size(&self) -> Option<Size> {
+        let level = self.level.as_ref()?;
+        Some(
+            self.header
+                .map_or(Size::new(level.width as f32, level.height as f32), |h| {
+                    Size::new(h.width as f32, h.height as f32)
+                }),
+        )
+    }
+
     /// Its jobs stop (queued ones are skipped, running ones stop between stages, results in
     /// flight are dropped) and an error is forgotten: the next visit tries again (breaker 8).
     fn cancel(&mut self) {

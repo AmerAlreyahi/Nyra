@@ -14,7 +14,7 @@ use iced::advanced::{Clipboard, Shell, Widget, renderer};
 use iced::{Element, Event, Length, Point, Radians, Rectangle, Size, Vector, mouse};
 
 use crate::app::Message;
-use crate::viewer::{Msg, zoom};
+use crate::viewer::{Ghost, Msg, Slot, Viewer, zoom};
 
 type R = iced::Renderer;
 type T = iced::Theme;
@@ -59,6 +59,70 @@ struct State {
 }
 
 impl Photo {
+    /// A stage with no texture yet (it still reports its size and takes the pointer).
+    pub fn empty() -> Photo {
+        Photo {
+            handle: None,
+            image: Size::new(1.0, 1.0),
+            view: zoom::View::default(),
+            turns: 0,
+            spin: 0.0,
+            scale: 1.0,
+            sharp: false,
+            hide_pointer: false,
+            backdrop: None,
+            stage: iced::Color::TRANSPARENT,
+            dx: 0.0,
+            opacity: 1.0,
+            live: true,
+        }
+    }
+
+    /// A non-interactive photo drawn from a frozen [`Ghost`] (slide-out or slideshow crossfade).
+    pub fn from_ghost(g: &Ghost, scale: f32, stage: iced::Color, dx: f32, opacity: f32) -> Photo {
+        Photo {
+            handle: Some(g.handle.clone()),
+            image: g.image,
+            view: g.view,
+            turns: g.turns,
+            scale,
+            stage,
+            dx,
+            opacity,
+            live: false,
+            ..Photo::empty()
+        }
+    }
+
+    /// A live photo drawn from the Viewer's current [`Slot`] (shared by the Viewer and slideshow).
+    pub fn from_slot(
+        vw: &Viewer,
+        slot: &Slot,
+        stage: iced::Color,
+        hide_pointer: bool,
+        spin: f32,
+        sharp: bool,
+        dx: f32,
+        opacity: f32,
+    ) -> Option<Photo> {
+        let level = slot.level.as_ref()?;
+        Some(Photo {
+            handle: Some(level.handle.clone()),
+            image: slot.image_size()?,
+            view: vw.shown_view(),
+            turns: vw.turn().quarters,
+            spin,
+            scale: vw.scale,
+            sharp,
+            hide_pointer,
+            backdrop: slot.backdrop().cloned(),
+            stage,
+            dx,
+            opacity,
+            live: true,
+        })
+    }
+
     /// The image as the view turns it (a quarter turn swaps its sides).
     fn turned(&self) -> Size {
         match self.turns % 2 {

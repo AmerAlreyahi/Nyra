@@ -80,14 +80,9 @@ impl Viewer {
     pub(super) fn ghost_now(&self) -> Option<Ghost> {
         let slot = self.slot()?;
         let level = slot.level.as_ref().filter(|_| slot.error.is_none())?;
-        let image = slot
-            .header
-            .map_or(Size::new(level.width as f32, level.height as f32), |h| {
-                Size::new(h.width as f32, h.height as f32)
-            });
         Some(Ghost {
             handle: level.handle.clone(),
-            image,
+            image: slot.image_size()?,
             view: self.shown_view(),
             turns: self.turn().quarters,
         })
