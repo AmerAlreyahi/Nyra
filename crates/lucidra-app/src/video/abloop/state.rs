@@ -4,6 +4,8 @@
 /// Minimum A–B span (seconds; one frame at 10 fps); shorter spans are refused.
 const MIN_SPAN: f64 = 0.1;
 /// Margin at the end of the file (seconds) within which setting A is refused (e.g. end card).
+// ponytail: a clip shorter than or equal to END_MARGIN (0.1 s) cannot take an A point because
+// (d - END_MARGIN).max(0.0) == 0.0; relax or scale the margin if sub-100 ms clips need A-B loop.
 const END_MARGIN: f64 = 0.1;
 
 /// Session-only A-B loop points and file-loop toggle for the active video.
