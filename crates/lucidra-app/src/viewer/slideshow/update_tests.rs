@@ -745,3 +745,30 @@ fn review2_ss_2_controls_hide_after_idle_with_info_panel_on() {
         "slideshow controls must hide after IDLE even when settings.viewer.info is true"
     );
 }
+
+#[test]
+fn review2_ss_5_keyboard_context_menu_blocked_during_slideshow() {
+    use crate::app::{Message, State};
+    use crate::context;
+    use lucidra_core::settings::Settings;
+
+    let t0 = Instant::now();
+    let mut app = State::new(Settings::default());
+    app.viewer.clock = Some(t0);
+    app.now = t0;
+    let files = vec![PathBuf::from("/p/a.jpg"), PathBuf::from("/p/b.jpg")];
+    app.viewer
+        .show_decoded(files.clone(), 0, header(), px(10), None);
+    app.viewer.show_decoded(files, 1, header(), px(50), None);
+    app.viewer.index = 0;
+
+    let _ = app.update(Message::Viewer(Msg::Slideshow(SsMsg::Start)));
+    assert!(app.viewer.slideshow.active);
+
+    // Menu key / Shift+F10 must NOT open a context menu while slideshow is running.
+    let _ = app.update(Message::Ctx(context::Msg::KeyOpen));
+    assert!(
+        app.ctx.is_none(),
+        "keyboard context menu must be blocked during slideshow"
+    );
+}
