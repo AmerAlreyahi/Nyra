@@ -57,13 +57,13 @@ fn ac_ab_1_key_b_cycles_ab_and_sends_mpv_properties() {
     let mut s = Settings::default();
     let (mut v, fake) = playing("clip.mkv", 120.0, &mut s);
 
-    // 1st press at 10s sets A
+    // 1st press at 10s sets A (mpv not armed until B is also set)
     v.position = 10.0;
     let fx = send(&mut v, Msg::Key(Key::AbLoop), &mut s);
     assert!(!fx.save, "A-B loop is per-session only");
     assert_eq!(v.abloop.a, Some(10.0));
     assert_eq!(v.abloop.b, None);
-    assert_eq!(calls(&fake), ["ab Some(10.0) None"]);
+    assert!(calls(&fake).is_empty());
 
     // Equal position is ignored (no mpv call)
     send(&mut v, Msg::Key(Key::AbLoop), &mut s);
@@ -84,13 +84,13 @@ fn ac_ab_1_key_b_cycles_ab_and_sends_mpv_properties() {
     assert_eq!(v.abloop, AbLoop::default());
     assert_eq!(calls(&fake), ["ab None None"]);
 
-    // Chip click (ClearAb) clears A-only too
+    // Chip click (ClearAb) clears A-only cleanly (mpv was not armed)
     v.position = 20.0;
     send(&mut v, Msg::Key(Key::AbLoop), &mut s);
     fake.take();
     send(&mut v, Msg::AbLoop(Action::ClearAb), &mut s);
     assert_eq!(v.abloop.a, None);
-    assert_eq!(calls(&fake), ["ab None None"]);
+    assert!(calls(&fake).is_empty());
 }
 
 #[test]
@@ -171,4 +171,35 @@ fn ac_ab_4_clean_state_on_open_close_error_and_resume_unaffected() {
     let c = calls(&fake);
     assert!(c.contains(&"ab None None".to_string()), "{c:?}");
     assert!(c.contains(&"loop-file false".to_string()), "{c:?}");
+}
+
+#[test]
+fn review_ab_3_a_only_does_not_arm_mpv_and_refuses_a_near_eof() {
+    let mut s = Settings::default();
+    let (mut v, fake) = playing("clip.mkv", 100.0, &mut s);
+
+    // Pressing B within the last 0.1 s (including on the end card where position == duration)
+    // refuses to set A.
+    v.position = 100.0;
+    send(&mut v, Msg::Key(Key::AbLoop), &mut s);
+    assert_eq!(v.abloop.a, None, "must refuse A at duration");
+    v.position = 99.95;
+    send(&mut v, Msg::Key(Key::AbLoop), &mut s);
+    assert_eq!(v.abloop.a, None, "must refuse A within last 0.1 s");
+    assert!(calls(&fake).is_empty());
+
+    // Setting A only must NOT arm mpv's ab-loop-a yet (mpv would loop EOF back to A).
+    v.position = 10.0;
+    send(&mut v, Msg::Key(Key::AbLoop), &mut s);
+    assert_eq!(v.abloop.a, Some(10.0));
+    assert_eq!(v.abloop.b, None);
+    assert!(
+        calls(&fake).is_empty(),
+        "A-only must not arm mpv until B is also set"
+    );
+
+    // Setting B arms mpv with both A and B.
+    v.position = 20.0;
+    send(&mut v, Msg::Key(Key::AbLoop), &mut s);
+    assert_eq!(calls(&fake), ["ab Some(10.0) Some(20.0)"]);
 }
