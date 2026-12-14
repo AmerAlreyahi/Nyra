@@ -75,7 +75,7 @@ impl Converter {
     }
 
     fn apply_chunks(&self, pixels: &mut [u8]) -> Option<()> {
-        if pixels.len() % 4 != 0 {
+        if !pixels.len().is_multiple_of(4) {
             return None;
         }
         let mut scratch = vec![0u8; pixels.len().min(CHUNK_PX * 4)];
