@@ -158,6 +158,16 @@ impl Viewer {
         Task::none()
     }
 
+    /// Index in `self.files` that `slideshow.order` should be anchored at: the pending decode
+    /// target if present, otherwise `self.index`.
+    fn slideshow_anchor(&self) -> usize {
+        self.slideshow
+            .pending
+            .as_ref()
+            .and_then(|p| self.files.iter().position(|f| f == p))
+            .unwrap_or(self.index)
+    }
+
     /// Shared shuffle setter used by both the control bar and Settings › Viewer.
     fn set_slideshow_shuffle(
         &mut self,
@@ -169,7 +179,8 @@ impl Viewer {
         fx.save = true;
         if self.slideshow.active {
             let seed = self.slideshow.next_seed();
-            self.slideshow.order = Order::new(self.files.len(), self.index, on, seed);
+            let anchor = self.slideshow_anchor();
+            self.slideshow.order = Order::new(self.files.len(), anchor, on, seed);
             return self.want();
         }
         Task::none()
@@ -222,7 +233,7 @@ impl Viewer {
             self.slideshow.arm_timer(now);
             self.want()
         } else {
-            self.slideshow.pending = Some(self.index);
+            self.slideshow.pending = self.current().cloned();
             self.want()
         };
         Task::batch([fs, decode])
@@ -289,7 +300,7 @@ impl Viewer {
                 }
             }
             // Not decoded yet: wait on the current photo (never a blank or spinner frame, AC-SS-4).
-            self.slideshow.pending = Some(idx);
+            self.slideshow.pending = Some(path);
             self.slideshow.pending_forward = forward;
             self.slideshow.armed_at = None;
             return self.want();
@@ -304,9 +315,18 @@ impl Viewer {
             return Task::none();
         }
         let now = self.now();
-        let target = self.slideshow.pending.unwrap_or(self.index);
-        let Some(path) = self.files.get(target).cloned() else {
-            return Task::none();
+        let path = match self.slideshow.pending.as_ref() {
+            Some(p) => p.clone(),
+            None => match self.current() {
+                Some(p) => p.clone(),
+                None => return Task::none(),
+            },
+        };
+        let Some(target) = self.files.iter().position(|f| f == &path) else {
+            // Pending path disappeared from `files`: clear and advance.
+            self.slideshow.pending = None;
+            let forward = self.slideshow.pending_forward;
+            return self.slideshow_step(forward, settings);
         };
         let (has_error, err_debug, has_level) = match self.images.peek(&path) {
             Some(slot) => (
@@ -332,7 +352,7 @@ impl Viewer {
             return self.slideshow_step(forward, settings);
         }
         if has_level {
-            if self.slideshow.pending == Some(target) {
+            if self.slideshow.pending.as_ref() == Some(&path) {
                 let outgoing = (target != self.index).then(|| self.ghost_now()).flatten();
                 self.index = target;
                 self.slideshow.pending = None;
@@ -356,12 +376,9 @@ impl Viewer {
         }
         let now = self.now();
         let seed = self.slideshow.next_seed();
-        self.slideshow.order = Order::new(
-            self.files.len(),
-            self.index,
-            settings.slideshow_shuffle,
-            seed,
-        );
+        let anchor = self.slideshow_anchor();
+        self.slideshow.order =
+            Order::new(self.files.len(), anchor, settings.slideshow_shuffle, seed);
         if self.slideshow.pending.is_none()
             && self.slideshow.armed_at.is_none()
             && !self.slideshow.paused

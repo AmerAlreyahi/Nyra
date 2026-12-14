@@ -26,7 +26,7 @@ fn review_ss_7_slideshow_helpers_cover_neighbours_keys_and_visibility() {
     let mut ss = Slideshow {
         active: true,
         order: Order::new(5, 0, false, 1),
-        pending: Some(3),
+        pending: Some(files[3].clone()),
         ..Slideshow::default()
     };
     let n = ss.neighbours(&files, 2);

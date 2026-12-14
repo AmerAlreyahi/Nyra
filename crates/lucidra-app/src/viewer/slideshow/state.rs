@@ -31,8 +31,10 @@ pub struct Slideshow {
     pub controls: bool,
     pub interval_menu: bool,
     pub order: Order,
-    /// Target file index waiting to finish decoding before switching (AC-SS-4).
-    pub pending: Option<usize>,
+    /// Target file path waiting to finish decoding before switching (AC-SS-4).
+    /// Stored as a path (not an index) so `Msg::Listed` reordering `files` never jumps to the
+    /// wrong photo.
+    pub pending: Option<PathBuf>,
     pub pending_forward: bool,
     /// Paths that already failed during this run (noted once, skipped: AC-SS-6).
     pub failed: HashSet<PathBuf>,
@@ -131,9 +133,7 @@ impl Slideshow {
                 out.push((p.clone(), prio));
             }
         };
-        if let Some(idx) = self.pending
-            && let Some(p) = files.get(idx)
-        {
+        if let Some(p) = &self.pending {
             push(p, 0);
         }
         for d in 1..=depth {

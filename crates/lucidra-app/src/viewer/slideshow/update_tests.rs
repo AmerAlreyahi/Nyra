@@ -228,7 +228,7 @@ fn ac_ss_4_crossfade_reduced_motion_and_wait_for_decode() {
         v2.index, 0,
         "keeps showing outgoing photo while incoming decodes"
     );
-    assert_eq!(v2.slideshow.pending, Some(1));
+    assert_eq!(v2.slideshow.pending.as_ref(), Some(&files[1]));
     assert!(v2.slideshow.timer(&s).is_none(), "timer waits until shown");
 
     // Incoming photo finishes decoding at t_ready -> switches and arms timer from t_ready.
@@ -324,7 +324,7 @@ fn ac_ss_6_hostile_single_photo_decode_error_deleted_and_all_failed() {
     let (timer_gen, _) = v.slideshow.timer(&s).unwrap();
     // Timer fires -> tries index 1 (not decoded yet -> pending = Some(1)).
     let _ = v.update(Msg::Slideshow(SsMsg::Timer(timer_gen, t0)), &mut s, false);
-    assert_eq!(v.slideshow.pending, Some(1));
+    assert_eq!(v.slideshow.pending.as_ref(), Some(&files[1]));
     let gen_1 = v
         .images
         .peek(&files[1])
@@ -569,4 +569,96 @@ fn review_ss_10_esc_closes_interval_menu_before_stopping() {
     // Second Esc stops the slideshow.
     let _ = v.escape(&mut s);
     assert!(!v.slideshow.active, "second Esc stops the slideshow");
+}
+
+#[test]
+fn review2_ss_1_f5_before_listing_and_decode_starts_on_opened_photo() {
+    use lucidra_media::image::folder::Siblings;
+
+    let t0 = Instant::now();
+    let files = vec![
+        PathBuf::from("/p/0000.jpg"),
+        PathBuf::from("/p/0001.jpg"),
+        PathBuf::from("/p/0002.jpg"),
+        PathBuf::from("/p/0003.jpg"),
+    ];
+    let opened = files[2].clone();
+    let mut v = Viewer {
+        clock: Some(t0),
+        shown: true,
+        files: vec![opened.clone()],
+        index: 0,
+        ..Viewer::default()
+    };
+    let mut s = settings::Viewer::default();
+
+    // F5 right after opening, before folder listing or first decode arrives.
+    let _ = v.update(Msg::Key(Key::Slideshow), &mut s, false);
+    assert!(v.slideshow.active);
+
+    // Folder listing arrives: `opened` is now at index 2.
+    let opened_gen = v.opened;
+    let _ = v.update(
+        Msg::Listed(
+            opened_gen,
+            Ok(Siblings {
+                files: files.clone(),
+                index: 2,
+            }),
+        ),
+        &mut s,
+        false,
+    );
+    assert_eq!(v.index, 2);
+
+    // Suppose file 0 finishes decoding (e.g. preloaded or stale), then `opened` finishes decoding.
+    let gen0 = v
+        .images
+        .peek(&files[0])
+        .map(|sl| sl.generation)
+        .unwrap_or(1);
+    let _ = v.update(
+        Msg::Allocated(
+            files[0].clone(),
+            gen0,
+            Level {
+                stage: Stage::Screen,
+                handle: iced::widget::image::Handle::from_rgba(4, 3, px(10).2),
+                width: 4,
+                height: 3,
+                flipped: false,
+                alloc: None,
+                backdrop: None,
+            },
+        ),
+        &mut s,
+        false,
+    );
+    assert_eq!(
+        v.index, 2,
+        "show must NOT jump to index 0 after Listed moved opened photo to index 2"
+    );
+
+    let gen2 = v.images.peek(&opened).map(|sl| sl.generation).unwrap_or(1);
+    let _ = v.update(
+        Msg::Allocated(
+            opened.clone(),
+            gen2,
+            Level {
+                stage: Stage::Screen,
+                handle: iced::widget::image::Handle::from_rgba(4, 3, px(80).2),
+                width: 4,
+                height: 3,
+                flipped: false,
+                alloc: None,
+                backdrop: None,
+            },
+        ),
+        &mut s,
+        false,
+    );
+    assert_eq!(v.index, 2, "show starts on the opened photo");
+    assert_eq!(v.slideshow.order.current(), Some(2));
+    assert!(v.slideshow.pending.is_none());
+    assert!(v.slideshow.timer(&s).is_some());
 }
