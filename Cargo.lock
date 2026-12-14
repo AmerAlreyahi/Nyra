@@ -2457,6 +2457,7 @@ name = "lucidra-platform"
 version = "0.0.0"
 dependencies = [
  "arboard",
+ "dispatch2",
  "libc",
  "lucidra-core",
  "objc2 0.6.5",
