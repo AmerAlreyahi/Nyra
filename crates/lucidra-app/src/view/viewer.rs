@@ -105,20 +105,18 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         Some(slot) if slot.level.is_some() => {
             let level = slot.level.as_ref().expect("checked");
             let z = vw.zoom().unwrap_or(1.0);
-            area_layers.push(
-                Photo::from_slot(
-                    vw,
-                    slot,
-                    media::stage_colour(stage_kind),
-                    !chrome_on && !vw.over.any(),
-                    vw.spin_at(state.now),
-                    level.stage == Level::Full && z >= 2.0,
-                    arriving.dx,
-                    arriving.alpha,
-                )
-                .unwrap_or_else(Photo::empty)
-                .into(),
-            );
+            let mut photo = Photo::from_slot(
+                vw,
+                slot,
+                media::stage_colour(stage_kind),
+                !chrome_on && !vw.over.any(),
+            )
+            .unwrap_or_else(Photo::empty);
+            photo.spin = vw.spin_at(state.now);
+            photo.sharp = level.stage == Level::Full && z >= 2.0;
+            photo.dx = arriving.dx;
+            photo.opacity = arriving.alpha;
+            area_layers.push(photo.into());
             // the scrims over the photo only (where it is), while the chrome shows
             if chrome
                 && !slot.alpha
