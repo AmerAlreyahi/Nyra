@@ -2383,6 +2383,7 @@ version = "0.0.0"
 dependencies = [
  "dirs",
  "libc",
+ "libloading",
  "lofty",
  "serde",
  "toml 1.2.3+spec-1.1.0",
@@ -2438,6 +2439,7 @@ dependencies = [
  "image",
  "jxl-oxide",
  "kamadak-exif",
+ "libloading",
  "lucidra-build-id",
  "lucidra-core",
  "lucidra-media",
@@ -2447,6 +2449,7 @@ dependencies = [
  "resvg",
  "symphonia",
  "turbojpeg",
+ "windows 0.62.2",
 ]
 
 [[package]]

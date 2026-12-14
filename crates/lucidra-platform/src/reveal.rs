@@ -48,6 +48,19 @@ pub fn open_default(path: &Path) -> Result<(), Failure> {
     imp::open_default(path)
 }
 
+/// The link schemes [`open_url`] opens.
+const LINK_SCHEMES: [&str; 2] = ["https://", "ms-windows-store://"];
+
+/// Opens `url` in the OS's default handler (the browser, the Microsoft Store): a user's click
+/// only, never a request Lucidra makes itself. Only `https://` and `ms-windows-store://` links
+/// start a launcher, and no option can be smuggled in (the scheme comes first).
+pub fn open_url(url: &str) -> Result<(), Failure> {
+    if !LINK_SCHEMES.iter().any(|s| url.starts_with(s)) || url.chars().any(char::is_control) {
+        return Err(Failure::Failed);
+    }
+    imp::open_url(url)
+}
+
 /// `path` as one argument a launcher can never read as an option (`./-x.png`, not `-x.png`).
 #[cfg_attr(windows, allow(dead_code))]
 fn argument(path: &Path) -> std::path::PathBuf {
@@ -122,6 +135,12 @@ mod imp {
         run(default_app(path))
     }
 
+    pub fn open_url(url: &str) -> Result<(), Failure> {
+        let mut c = Command::new(if MAC { "open" } else { "xdg-open" });
+        c.arg(url);
+        run(c)
+    }
+
     pub fn show_in_folder(path: &Path) -> Result<(), Failure> {
         run(folder(path))
     }
@@ -165,6 +184,11 @@ mod imp {
                 unsafe { windows_sys::Win32::System::Com::CoUninitialize() };
             }
         }
+    }
+
+    pub fn open_url(url: &str) -> Result<(), Failure> {
+        // (ShellExecuteW takes a link as it takes a file name)
+        open_default(Path::new(url))
     }
 
     pub fn open_default(path: &Path) -> Result<(), Failure> {
@@ -238,6 +262,10 @@ mod imp {
     use std::path::Path;
 
     pub fn open_default(_: &Path) -> Result<(), Failure> {
+        Err(Failure::NoLauncher)
+    }
+
+    pub fn open_url(_: &str) -> Result<(), Failure> {
         Err(Failure::NoLauncher)
     }
 
