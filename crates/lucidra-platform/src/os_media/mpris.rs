@@ -7,6 +7,9 @@
 //! polling: while paused, `zbus`'s `async-io` reactor sleeps in `epoll_wait` (0 wake-ups/s).
 
 use std::collections::HashMap;
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::net::{SocketAddr, UnixStream};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -202,6 +205,66 @@ pub(super) struct Session {
     last_pos: Option<(i64, Instant, bool)>,
 }
 
+/// Percent-decodes a D-Bus address parameter value (`%XX`).
+fn percent_decode(s: &str) -> Vec<u8> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3])
+            && let Ok(b) = u8::from_str_radix(hex, 16)
+        {
+            out.push(b);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    out
+}
+
+/// Connects directly to the user's D-Bus session bus with `std::os::unix::net::UnixStream` so
+/// `zbus` never spawns a `blocking` crate thread-pool worker (which wakes 2x/s forever).
+pub(super) fn connect_session_stream() -> Result<UnixStream, String> {
+    if let Ok(addr) = std::env::var("DBUS_SESSION_BUS_ADDRESS")
+        && !addr.is_empty()
+    {
+        let mut last_err = String::from("no unix: address in DBUS_SESSION_BUS_ADDRESS");
+        for part in addr.split(';') {
+            let Some(rest) = part.strip_prefix("unix:") else {
+                continue;
+            };
+            for kv in rest.split(',') {
+                if let Some(raw) = kv.strip_prefix("path=") {
+                    let decoded = percent_decode(raw);
+                    let path = String::from_utf8(decoded)
+                        .map_err(|_| "non-UTF-8 D-Bus socket path".to_string())?;
+                    match UnixStream::connect(&path) {
+                        Ok(s) => return Ok(s),
+                        Err(e) => last_err = format!("connect {path}: {e}"),
+                    }
+                } else if let Some(raw) = kv.strip_prefix("abstract=") {
+                    let decoded = percent_decode(raw);
+                    match SocketAddr::from_abstract_name(&decoded)
+                        .and_then(|sa| UnixStream::connect_addr(&sa))
+                    {
+                        Ok(s) => return Ok(s),
+                        Err(e) => last_err = format!("connect abstract D-Bus socket: {e}"),
+                    }
+                }
+            }
+        }
+        return Err(last_err);
+    }
+    let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .ok_or_else(|| "no DBUS_SESSION_BUS_ADDRESS or XDG_RUNTIME_DIR".to_string())?;
+    let path = PathBuf::from(runtime_dir).join("bus");
+    UnixStream::connect(&path).map_err(|e| format!("connect {}: {e}", path.display()))
+}
+
 impl Session {
     pub(super) fn connect(on_event: Arc<dyn Fn(Event) + Send + Sync>) -> Result<Self, String> {
         let shared = Arc::new(Mutex::new(Shared {
@@ -209,24 +272,33 @@ impl Session {
             position_us: 0,
             meta: HashMap::new(),
         }));
-        let make = |name: &str| -> zbus::Result<Connection> {
-            Builder::session()?
+        let make = |name: &str| -> Result<Connection, String> {
+            let stream = connect_session_stream()?;
+            Builder::async_io_unix_stream(stream)
                 .allow_name_replacements(false)
                 .replace_existing_names(false)
-                .name(name)?
-                .serve_at(OBJECT_PATH, Root)?
+                .name(name)
+                .map_err(|e| format!("D-Bus name failed: {e}"))?
+                .serve_at(OBJECT_PATH, Root)
+                .map_err(|e| format!("D-Bus serve Root failed: {e}"))?
                 .serve_at(
                     OBJECT_PATH,
                     PlayerIface {
                         shared: shared.clone(),
                         on_event: on_event.clone(),
                     },
-                )?
+                )
+                .map_err(|e| format!("D-Bus serve Player failed: {e}"))?
                 .build()
+                .map_err(|e| format!("D-Bus build failed: {e}"))
         };
         let (conn, bus_name) = match make(BASE_NAME) {
             Ok(c) => (c, BASE_NAME.to_string()),
-            Err(_) => {
+            Err(first_err) => {
+                // Only fall back to an instance name if the bus itself is reachable.
+                if connect_session_stream().is_err() {
+                    return Err(first_err);
+                }
                 static INSTANCE_SEQ: std::sync::atomic::AtomicU64 =
                     std::sync::atomic::AtomicU64::new(0);
                 let seq = INSTANCE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -234,7 +306,7 @@ impl Session {
                     0 => format!("{BASE_NAME}.instance{}", std::process::id()),
                     n => format!("{BASE_NAME}.instance{}_{n}", std::process::id()),
                 };
-                let c = make(&unique).map_err(|e| format!("D-Bus session failed: {e}"))?;
+                let c = make(&unique)?;
                 (c, unique)
             }
         };
