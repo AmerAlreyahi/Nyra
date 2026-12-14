@@ -523,3 +523,71 @@ fn review_mk_13_close_without_window_id_unregisters() {
     assert!(!s.os_media.registered());
     assert_eq!(fake.take(), vec![Call::Unregister]);
 }
+
+#[test]
+fn review2_mk_6_dead_backend_restarts_at_most_once_per_media_change() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    #[derive(Clone)]
+    struct DyingFake {
+        alive: Arc<AtomicBool>,
+        updates: Arc<AtomicUsize>,
+    }
+    impl Backend for DyingFake {
+        fn update(&mut self, _: Metadata, _: Option<Cover>, _: Playback) {
+            self.updates.fetch_add(1, Ordering::Relaxed);
+        }
+        fn unregister(&mut self) {}
+        fn is_alive(&self) -> bool {
+            self.alive.load(Ordering::Acquire)
+        }
+    }
+
+    let starts = Arc::new(AtomicUsize::new(0));
+    let updates = Arc::new(AtomicUsize::new(0));
+    let alive = Arc::new(AtomicBool::new(true));
+    let mut ctl = Controller::default();
+    ctl.set_require_hwnd(false);
+    {
+        let starts = starts.clone();
+        let updates = updates.clone();
+        let alive = alive.clone();
+        ctl.set_backend_factory(move || {
+            starts.fetch_add(1, Ordering::Relaxed);
+            alive.store(true, Ordering::Release);
+            Box::new(DyingFake {
+                alive: alive.clone(),
+                updates: updates.clone(),
+            })
+        });
+    }
+
+    let mut pl = song_player(true, 10.0);
+    let v = Video::default();
+    let t0 = Instant::now();
+
+    // Initial start.
+    let _ = ctl.sync(true, Some(Item::Song), &pl, &v, t0);
+    assert_eq!(starts.load(Ordering::Relaxed), 1);
+    assert!(ctl.registered());
+
+    // First death on same track -> restarts once.
+    alive.store(false, Ordering::Release);
+    let _ = ctl.sync(true, Some(Item::Song), &pl, &v, t0 + Duration::from_secs(1));
+    assert_eq!(starts.load(Ordering::Relaxed), 2);
+    assert!(ctl.registered());
+
+    // Second death on same track -> must NOT loop-restart.
+    alive.store(false, Ordering::Release);
+    let _ = ctl.sync(true, Some(Item::Song), &pl, &v, t0 + Duration::from_secs(2));
+    assert_eq!(starts.load(Ordering::Relaxed), 2);
+    assert!(!ctl.registered());
+
+    // Changing to a different track -> allowed to restart once for the new media.
+    if let Some(t) = pl.queue.get_mut(0) {
+        t.title = "Second Track".into();
+    }
+    let _ = ctl.sync(true, Some(Item::Song), &pl, &v, t0 + Duration::from_secs(3));
+    assert_eq!(starts.load(Ordering::Relaxed), 3);
+    assert!(ctl.registered());
+}

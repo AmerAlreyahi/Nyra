@@ -328,7 +328,6 @@ fn souvlaki_worker(
     on_event: Arc<dyn Fn(Event) + Send + Sync>,
 ) {
     let mut controls: Option<souvlaki::MediaControls> = None;
-    let mut unavailable = false;
     let mut cover_file = CoverFile::default();
 
     while let Ok(cmd) = rx.recv() {
@@ -338,9 +337,6 @@ fn souvlaki_worker(
                 cover,
                 playback,
             } => {
-                if unavailable {
-                    continue;
-                }
                 if controls.is_none() {
                     match make_controls(hwnd) {
                         Ok(mut c) => {
@@ -356,13 +352,15 @@ fn souvlaki_worker(
                             if ok {
                                 controls = Some(c);
                             } else {
-                                unavailable = true;
-                                continue;
+                                // Exit worker so `is_alive()` turns false and the controller can
+                                // restart once on a subsequent sync (review2_mk_6).
+                                cover_file.clear();
+                                break;
                             }
                         }
                         Err(_) => {
-                            unavailable = true;
-                            continue;
+                            cover_file.clear();
+                            break;
                         }
                     }
                 }
@@ -377,10 +375,18 @@ fn souvlaki_worker(
                     };
                     // If setting metadata with cover art fails (e.g. Windows SMTC rejecting a
                     // cover path), retry without cover_url so title/artist/duration still show.
-                    let ok = catch_unwind(AssertUnwindSafe(|| c.set_metadata(md)))
-                        .is_ok_and(|r| r.is_ok());
+                    let md_res = catch_unwind(AssertUnwindSafe(|| c.set_metadata(md)));
+                    let ok = match md_res {
+                        Ok(Ok(())) => true,
+                        Ok(Err(_)) => false,
+                        Err(_) => {
+                            drop(controls.take());
+                            cover_file.clear();
+                            break;
+                        }
+                    };
                     if !ok && cover_url.is_some() {
-                        let _ = catch_unwind(AssertUnwindSafe(|| {
+                        let fallback_res = catch_unwind(AssertUnwindSafe(|| {
                             c.set_metadata(souvlaki::MediaMetadata {
                                 title: Some(&meta.title),
                                 artist: meta.artist.as_deref(),
@@ -389,6 +395,11 @@ fn souvlaki_worker(
                                 cover_url: None,
                             })
                         }));
+                        if fallback_res.is_err() {
+                            drop(controls.take());
+                            cover_file.clear();
+                            break;
+                        }
                     }
                     let pb = match playback {
                         Playback::Playing(pos) => souvlaki::MediaPlayback::Playing {
@@ -399,7 +410,11 @@ fn souvlaki_worker(
                         },
                         Playback::Stopped => souvlaki::MediaPlayback::Stopped,
                     };
-                    let _ = catch_unwind(AssertUnwindSafe(|| c.set_playback(pb)));
+                    if catch_unwind(AssertUnwindSafe(|| c.set_playback(pb))).is_err() {
+                        drop(controls.take());
+                        cover_file.clear();
+                        break;
+                    }
                 }
             }
             Cmd::Unregister => {

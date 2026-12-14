@@ -73,11 +73,17 @@ pub struct Controller {
     /// True when a test injected a fake backend (so `sync` never spawns real `OsMedia`).
     #[cfg(test)]
     custom_backend: bool,
+    /// Optional factory for tests verifying restart after `is_alive() == false`.
+    #[cfg(test)]
+    backend_factory: Option<Box<dyn FnMut() -> Box<dyn Backend>>>,
     registered: bool,
     closing: bool,
     generation: u64,
     hwnd: Option<isize>,
     require_hwnd: bool,
+    /// Media identity `(Item, meta_hash)` for which we already restarted a dead backend, capping
+    /// restarts to at most once per media change (review2_mk_6).
+    restarted_for: Option<(Item, u64)>,
     throttle: Throttle,
     last_fast: Option<FastKey>,
     /// Embedded cover key last requested off-thread, and its loaded bytes (`Arc<[u8]>`).
@@ -93,11 +99,14 @@ impl Default for Controller {
             backend: None,
             #[cfg(test)]
             custom_backend: false,
+            #[cfg(test)]
+            backend_factory: None,
             registered: false,
             closing: false,
             generation: 0,
             hwnd: None,
             require_hwnd: cfg!(target_os = "windows"),
+            restarted_for: None,
             throttle: Throttle::default(),
             last_fast: None,
             cover_asked: None,
@@ -122,6 +131,13 @@ impl Controller {
     #[cfg(test)]
     pub fn set_backend(&mut self, backend: Box<dyn Backend>) {
         self.backend = Some(backend);
+        self.custom_backend = true;
+    }
+
+    /// Injects a fake backend factory for tests that exercise restart after `is_alive() == false`.
+    #[cfg(test)]
+    pub fn set_backend_factory(&mut self, factory: impl FnMut() -> Box<dyn Backend> + 'static) {
+        self.backend_factory = Some(Box::new(factory));
         self.custom_backend = true;
     }
 
@@ -190,32 +206,50 @@ impl Controller {
             return Task::none();
         }
 
-        // If a previous worker died (e.g. souvlaki panic), drop it so we can restart cleanly.
+        // Fast path (review_mk_5): zero allocations when nothing observable changed since last sync.
+        let key = fast_key(item, player, video, self.cover_bytes.is_some());
+        let media_id = (item, key.meta_hash);
+
+        // If a previous worker died (e.g. souvlaki failure/panic), drop it and allow at most one
+        // restart per media change (review2_mk_6).
         if self.backend.as_ref().is_some_and(|b| !b.is_alive()) {
             self.backend = None;
+            if !self.is_custom_backend() {
+                clear_receiver(self.generation);
+            }
             self.registered = false;
             self.last_fast = None;
             self.throttle.reset();
+            if self.restarted_for == Some(media_id) {
+                return Task::none();
+            }
+            self.restarted_for = Some(media_id);
+        } else if self.backend.is_none() && self.restarted_for == Some(media_id) {
+            return Task::none();
         }
 
-        // Fast path (review_mk_5): zero allocations when nothing observable changed since last sync.
-        let key = fast_key(item, player, video, self.cover_bytes.is_some());
         if self.registered && self.last_fast == Some(key) {
             return Task::none();
         }
 
-        if self.backend.is_none() && !self.is_custom_backend() {
-            let (to, from) = mpsc::unbounded();
-            self.generation += 1;
-            let generation = self.generation;
-            install_receiver(generation, from);
-            if let Some(live) = OsMedia::start(self.hwnd, move |ev| {
-                let _ = to.unbounded_send(ev);
-            }) {
-                self.backend = Some(Box::new(live));
-            } else {
-                clear_receiver(generation);
-                return Task::none();
+        if self.backend.is_none() {
+            #[cfg(test)]
+            if let Some(factory) = &mut self.backend_factory {
+                self.backend = Some(factory());
+            }
+            if self.backend.is_none() && !self.is_custom_backend() {
+                let (to, from) = mpsc::unbounded();
+                self.generation += 1;
+                let generation = self.generation;
+                install_receiver(generation, from);
+                if let Some(live) = OsMedia::start(self.hwnd, move |ev| {
+                    let _ = to.unbounded_send(ev);
+                }) {
+                    self.backend = Some(Box::new(live));
+                } else {
+                    clear_receiver(generation);
+                    return Task::none();
+                }
             }
         }
 
@@ -259,6 +293,7 @@ impl Controller {
             clear_receiver(self.generation);
         }
         self.registered = false;
+        self.restarted_for = None;
         self.last_fast = None;
         self.throttle.reset();
         self.cover_asked = None;
