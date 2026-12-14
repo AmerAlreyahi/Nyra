@@ -106,6 +106,17 @@ impl Reservation {
         self.bytes = fresh.bytes;
         std::mem::forget(fresh);
     }
+
+    /// Shrinks the held reservation down to `bytes`, returning the excess to the budget at once
+    /// (round-2 review item 1: drop temporary decode working-set bytes once only the file stays).
+    pub fn shrink_to(&mut self, bytes: u64) {
+        let want = self.budget.clamp(bytes);
+        if want < self.bytes {
+            let excess = self.bytes - want;
+            self.bytes = want;
+            self.budget.give_back(excess);
+        }
+    }
 }
 
 impl Drop for Reservation {

@@ -148,12 +148,9 @@ impl Viewer {
         let Some(path) = self.current().cloned() else {
             return;
         };
-        let found = self
-            .images
-            .peek(&path)
-            .and_then(|s| s.anim_info.map(|info| (info, s.anim_source.clone())));
-        if let Some((info, source)) = found {
-            self.anim_start(path, info, source);
+        let info = self.images.peek(&path).and_then(|s| s.anim_info);
+        if let Some(info) = info {
+            self.anim_start(path, info, None);
         }
     }
 

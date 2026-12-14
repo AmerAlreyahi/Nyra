@@ -158,9 +158,6 @@ pub struct Slot {
     pub error: Option<Error>,
     /// Present only for multi-frame GIF / WebP / APNG files (`None` for still images).
     pub anim_info: Option<media::anim::AnimInfo>,
-    /// Shared bytes + decode-budget reservation from `open_with`, reused by `AnimDecoder`
-    /// without re-reading disk (review item 15).
-    pub anim_source: Option<media::decode::SharedSource>,
 }
 
 impl Slot {
