@@ -37,7 +37,7 @@ Branch: `feat/slideshow` (worktree `ag-slideshow`). Spec: `docs/specs/slideshow.
 
 - **Crossfade `update + view` CPU time (excludes GPU/raster draw)** (`cargo test --release -p lucidra-app --test slideshow ac_ss_perf_crossfade_frame -- --ignored --nocapture`, 60 frames):
   - `p50 = 0.001 ms`, `p95 = 0.003 ms`, `max = 0.028 ms` (budget: `≤ 2.0 ms`, AC-ML-7).
-- **Idle CPU between steps**: `0%` (`State::animating() == false` between fades and when paused; only a single `motion::once` channel timeout thread sleeps until the next step, and nothing runs when paused).
+- **Idle CPU between steps**: **inferred ~0 % (not measured via OS process CPU ticks)** — `State::animating() == false` between fades and when paused; only a single `motion::once` channel timeout thread blocks on `recv_timeout` until the next step, and nothing runs when paused.
 
 ## Review fixes (round 1)
 
@@ -53,7 +53,19 @@ Branch: `feat/slideshow` (worktree `ag-slideshow`). Spec: `docs/specs/slideshow.
 | 8 (LOW) | Missing kit unit test for `motion::once` firing and drop cancellation | `183af05` | `motion::tests::review_ss_8_once_fires_once_and_drop_exits_thread` |
 | 9 (LOW) | Document `Photo` `fade::alpha()` scaling and test opacity unchanged at rest | `7a70ad7` | `view::photo::tests::review_ss_9_photo_effective_opacity_unchanged_at_rest` |
 | 10 (LOW) | Esc while interval menu is open should close menu before stopping show | `01ae82a` | `viewer::slideshow::update::tests::review_ss_10_esc_closes_interval_menu_before_stopping` |
-| 11 (LOW) | Label perf as `update + view` only; update `STATUS.md`, `NEXT_SESSION.md`, and add review-fixes table | (this commit) | — |
+| 11 (LOW) | Label perf as `update + view` only; update `STATUS.md`, `NEXT_SESSION.md`, and add review-fixes table | `289dd6a` | — |
+
+## Review fixes (round 2)
+
+| # | Finding | Commit | Test |
+|---|---|---|---|
+| 1 (MED) | F5 before folder listing and first decode jumped to index 0; track `pending` as `Option<PathBuf>` and anchor `order` on pending target | `a442dda` | `viewer::slideshow::update::tests::review2_ss_1_f5_before_listing_and_decode_starts_on_opened_photo` |
+| 2 (MED) | With Settings › Viewer › Info on, floating control never hid; gate `info` in `viewer_held()` by `slideshow.allows_info()` | `deb5f62` | `viewer::slideshow::update::tests::review2_ss_2_controls_hide_after_idle_with_info_panel_on` |
+| 3 (LOW) | Toggling shuffle from Settings while pending decode rebuilt order from old index; anchored on pending target (fix in `a442dda`) | `54680b9` | `viewer::slideshow::update::tests::review2_ss_3_shuffle_while_pending_keeps_index_and_order_in_sync` |
+| 4 (LOW) | Deduplicated header/level size fallback (`Slot::image_size`) and `Photo::from_slot` / `Photo::from_ghost` constructors | `5fd4b72` | `view::photo::tests::review2_ss_4_slot_image_size_and_photo_constructors` |
+| 5 (LOW) | Keyboard context menu (Menu / Shift+F10) still opened during slideshow; blocked in `app/context_menu.rs` | `ea6d2cc` | `viewer::slideshow::update::tests::review2_ss_5_keyboard_context_menu_blocked_during_slideshow` |
+| 6 (LOW) | `Viewer::begin()` (new file opened mid-show) did not stop slideshow; reset slideshow and restore fullscreen in `begin()` | `4ff45eb` | `viewer::slideshow::update::tests::review2_ss_6_opening_new_file_mid_show_stops_slideshow` |
+| 7 (LOW) | Label idle CPU between steps as inferred (not measured) and add round-2 table | (this commit) | — |
 
 ## Differences from spec
 
