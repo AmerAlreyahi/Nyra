@@ -319,6 +319,8 @@ pub enum Msg {
     /// Back to the library.
     Library,
     ShowInFolder,
+    /// "Get the extension" on the missing-HEIC-decoder card (opens the Store on the click).
+    GetDecoder,
     CopyPath,
     Slideshow(slideshow::Msg),
     /// Move to trash, Undo and rename (docs/specs/trash-rename.md).
@@ -392,12 +394,25 @@ pub struct Viewer {
     pub slideshow: slideshow::Slideshow,
     /// Del, Undo and the name field (docs/specs/trash-rename.md).
     pub edits: files::Edits,
+    /// The photo whose card first said what the OS lacks for HEIC (AC-HC-5): the full text and
+    /// the link show there; later HEIC photos get the short line.
+    pub decoder_hint: Option<PathBuf>,
+    /// The OS has a Store to send the user to (Windows); a test sets it to draw that card.
+    pub decoder_store: bool,
     window: Option<window::Id>,
     pool: Option<Pool>,
     to_app: Option<mpsc::UnboundedSender<Done>>,
     /// The pool's channel id (the subscription's key).
     channel: u64,
     next_generation: u64,
+}
+
+impl Viewer {
+    /// The current photo is the one whose card carries the full HEIC text (AC-HC-5).
+    pub fn hint_here(&self) -> bool {
+        self.decoder_hint.is_some()
+            && self.decoder_hint.as_deref() == self.current().map(PathBuf::as_path)
+    }
 }
 
 impl Default for Viewer {
@@ -432,6 +447,8 @@ impl Default for Viewer {
             fullscreen: false,
             slideshow: slideshow::Slideshow::default(),
             edits: files::Edits::default(),
+            decoder_hint: None,
+            decoder_store: cfg!(windows),
             window: None,
             pool: None,
             to_app: None,

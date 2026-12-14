@@ -1571,3 +1571,37 @@ fn ac_fo_1_a_flipped_photo_gets_no_cover() {
     let _ = v.open_list(vec![p], 0, Size::new(1280.0, 800.0), Some(cover(32, 32)));
     assert!(v.slot().unwrap().level.is_none());
 }
+
+#[test]
+fn ac_hc_5_only_the_first_missing_decoder_card_carries_the_full_text_and_link() {
+    use lucidra_media::image::heic::Missing;
+    let _one = serial();
+    let mut v = listed(2, 0);
+    let (a, b) = (PathBuf::from("/p/0.jpg"), PathBuf::from("/p/1.jpg"));
+    let _ = v.want();
+    let g = generation(&v, &a);
+    feed(
+        &mut v,
+        Done::Failed(
+            a.clone(),
+            g,
+            Error::NoDecoder(Missing::Codec),
+            Stage::Screen,
+        ),
+    );
+    assert!(v.hint_here(), "the first card says it all");
+    let _ = v.update(Msg::Go(Go::Next), &mut settings::Viewer::default(), false);
+    let gb = generation(&v, &b);
+    feed(
+        &mut v,
+        Done::Failed(
+            b.clone(),
+            gb,
+            Error::NoDecoder(Missing::Codec),
+            Stage::Screen,
+        ),
+    );
+    assert_eq!(v.current(), Some(&b));
+    assert!(!v.hint_here(), "the next card is the short line");
+    assert_eq!(v.decoder_hint, Some(a));
+}

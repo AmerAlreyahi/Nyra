@@ -43,3 +43,19 @@ fn exit_codes_become_failures() {
         "killed by a signal"
     );
 }
+
+#[test]
+fn ac_hc_5_only_web_and_store_links_start_a_launcher() {
+    for bad in [
+        "",
+        "-x",
+        "file:///etc/passwd",
+        "/bin/sh",
+        "http://insecure",
+        "javascript:alert(1)",
+        "https://ok\n--flag",
+        "ms-windows-store:\\\\x",
+    ] {
+        assert_eq!(open_url(bad), Err(Failure::Failed), "{bad:?}");
+    }
+}

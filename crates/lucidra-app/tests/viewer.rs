@@ -407,6 +407,30 @@ fn ac_view_10_error() {
     });
 }
 
+/// viewer/error-heic: no HEIC decoder on this OS (Windows, without the Store extension): the card
+/// names the extension and offers the link, the first time (AC-HC-5).
+fn heic_missing(s: &mut State, _: Direction) {
+    let (files, index) = folder_of(128, 4, "IMG_4821.HEIC");
+    s.viewer.decoder_store = true;
+    s.viewer.decoder_hint = Some(files[index].clone());
+    s.viewer.show_state(
+        files,
+        index,
+        None,
+        Some(Error::NoDecoder(lucidra_media::image::heic::Missing::Codec)),
+    );
+}
+
+#[test]
+fn ac_hc_5_missing_decoder_card() {
+    check("error-heic", &ALL, heic_missing);
+}
+
+#[test]
+fn ac_hc_5_missing_decoder_card_oled() {
+    check_oled("error-heic", heic_missing);
+}
+
 /// viewer/loading: the header is read, no pixel yet: a placeholder at the final aspect,
 /// readout `—` (AC-VIEW-4).
 #[test]
