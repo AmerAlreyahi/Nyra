@@ -20,9 +20,12 @@
 5. **Not converted, on purpose:** JXL (jxl-oxide renders to sRGB), RAW previews (`rawler` returns decoded pixels
    without the file's profile; RAW develop is already sRGB-ish) - `ponytail:` follow-up when rawler exposes the
    preview bytes; a CMYK JPEG (the decoder has already made naive RGB, so a CMYK profile cannot be applied;
-   `moxcms` itself supports CMYK LUT transforms, for a later CMYK-aware decode); HEIC (spec HC's OS decoders
-   return display-ready pixels; if one is shown to carry a profile, its decode call passes `colour::to_srgb`);
-   AVIF (feature off in shipped builds).
+   `moxcms` itself supports CMYK LUT transforms, for a later CMYK-aware decode); HEIC **not yet**: only
+   macOS's decoder returns display-ready pixels. Linux (libheif) and Windows (WIC) return the pixels
+   untransformed, and iPhone HEIC is Display P3, so those two need the conversion. Follow-up (ponytail in
+   `image/icc.rs`, blocked on `claude/heic` merging): in `heic_rgba` call `colour::to_srgb(&mut rgba, icc)` with
+   the profile from libheif (`heif_image_handle_get_raw_color_profile`, or nclx through CICP) and from WIC
+   (`IWICColorContext`); `colour` needs no change; AVIF (feature off in shipped builds).
 6. Intent: perceptual (matrix profiles ignore it). No black-point compensation.
 
 ## Library choice (rule 9, AC-CM-6)
