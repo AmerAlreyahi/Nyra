@@ -195,11 +195,13 @@ fn ac_tr_3_a_case_only_change_goes_through_a_temp_name() {
         .map(|e| e.file_name())
         .collect();
     assert_eq!(names.len(), 1, "no temp name left: {names:?}");
-    // another entry holds the exact new name: refused, both stay (only where `b.jpg` and `B.jpg`
-    // are two entries: on a case-insensitive disk they are one file, and the write below would
-    // overwrite it)
-    #[cfg(target_os = "linux")]
-    {
+    // another entry holds the exact new name: refused, both stay. Only where this folder tells
+    // `b.jpg` from `B.jpg` (probed, not assumed from the OS: Linux can mount case-insensitive
+    // disks); on a case-insensitive one they are a single file and this setup is impossible.
+    let probe = Scratch::new("case-probe");
+    probe.file("x", "");
+    probe.file("X", "");
+    if fs::read_dir(&probe.0).unwrap().count() == 2 {
         let d2 = Scratch::new("case2");
         let a = d2.file("b.jpg", "A");
         let other = d2.file("B.jpg", "OTHER");
