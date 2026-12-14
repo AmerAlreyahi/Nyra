@@ -411,7 +411,7 @@ impl AnimDecoder {
                 run_decoder_thread(shared.bytes, shared.format, rx, init_tx);
             })
             .map_err(|e| Error::Io(e.to_string()))?;
-        init_rx.recv().unwrap_or_else(|_| Err(Error::Crashed))?;
+        init_rx.recv().unwrap_or(Err(Error::Crashed))?;
         Ok(Some(AnimDecoder {
             info,
             next_index: 0,
@@ -432,7 +432,7 @@ impl AnimDecoder {
             .name("lucidra-anim-dec".into())
             .spawn(move || run_decoder_thread(thread_bytes, format, rx, init_tx))
             .map_err(|e| Error::Io(e.to_string()))?;
-        init_rx.recv().unwrap_or_else(|_| Err(Error::Crashed))?;
+        init_rx.recv().unwrap_or(Err(Error::Crashed))?;
         Ok(Some(AnimDecoder {
             info,
             next_index: 0,
