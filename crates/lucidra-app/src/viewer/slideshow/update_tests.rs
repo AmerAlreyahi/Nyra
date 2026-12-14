@@ -799,3 +799,61 @@ fn review2_ss_6_opening_new_file_mid_show_stops_slideshow() {
     );
     assert!(v.chrome && !v.zen);
 }
+
+#[test]
+fn merge_ss_trash_rename_undo_keys_do_nothing_during_slideshow() {
+    let t0 = Instant::now();
+    let mut v = viewer_with(3, 1, t0);
+    let mut s = settings::Viewer::default();
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    assert!(v.slideshow.active);
+    let files = v.files.clone();
+    for key in [Key::Trash, Key::Rename, Key::Undo] {
+        let _ = v.update(Msg::Key(key), &mut s, false);
+        assert!(v.slideshow.active, "{key:?} must not stop the show");
+        assert!(!v.edits.waiting(), "{key:?} must not start a file job");
+        assert!(
+            v.edits.renaming.is_none(),
+            "{key:?} must not open the name field"
+        );
+        assert_eq!(v.files, files);
+    }
+}
+
+#[test]
+fn merge_ss_trash_mid_show_rebuilds_the_order_and_drops_a_gone_pending() {
+    use crate::viewer::files::{Act, Done as FDone};
+
+    let t0 = Instant::now();
+    let mut v = viewer_with(5, 2, t0);
+    let mut s = settings::Viewer::default();
+    let _ = v.update(Msg::Slideshow(SsMsg::Start), &mut s, false);
+    // a trash started before the show lands during it; the show waits on that very photo
+    let gone = v.files[0].clone();
+    v.slideshow.pending = Some(gone.clone());
+    let _ = v.update(
+        Msg::Files(Act::Done(FDone::Trashed {
+            path: gone.clone(),
+            result: Ok(()),
+        })),
+        &mut s,
+        false,
+    );
+    assert_eq!(v.files.len(), 4);
+    assert!(!v.files.contains(&gone));
+    assert_eq!(
+        v.slideshow.order.len(),
+        4,
+        "order is rebuilt for the shorter folder"
+    );
+    assert_eq!(
+        v.slideshow.order.current(),
+        Some(v.index),
+        "order and index agree"
+    );
+    assert!(
+        v.slideshow.pending.is_none(),
+        "a pending photo that is gone is dropped"
+    );
+    assert!(v.slideshow.active);
+}

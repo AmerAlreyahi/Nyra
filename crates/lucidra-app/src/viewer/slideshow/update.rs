@@ -387,6 +387,30 @@ impl Viewer {
             self.slideshow.arm_timer(now);
         }
     }
+
+    /// A trash, put-back or rename changed `files` mid-show: drop a pending photo that is gone,
+    /// rebuild the order around where the show is (the folder may be shorter or longer now).
+    pub(crate) fn slideshow_on_files_changed(
+        &mut self,
+        settings: &settings::Viewer,
+    ) -> Task<ViewerMsg> {
+        if !self.slideshow.active {
+            return Task::none();
+        }
+        if self.files.is_empty() {
+            return self.slideshow_stop();
+        }
+        if self
+            .slideshow
+            .pending
+            .as_ref()
+            .is_some_and(|p| !self.files.contains(p))
+        {
+            self.slideshow.pending = None;
+        }
+        self.slideshow_on_listed(settings);
+        self.want()
+    }
 }
 
 #[cfg(test)]
