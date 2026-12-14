@@ -85,6 +85,8 @@ pub struct Controller {
     cover_bytes: Option<(String, Arc<[u8]>)>,
 }
 
+// `require_hwnd` is `true` on Windows (`cfg!(target_os = "windows")`), so `Default` cannot be derived.
+#[allow(clippy::derivable_impls)]
 impl Default for Controller {
     fn default() -> Self {
         Self {
