@@ -98,3 +98,11 @@ fn ac_ab_2_scrubber_draws_a_only_mark_and_ab_span_in_ltr_and_rtl() {
         assert_ne!(band_px, outside_px, "rtl {rtl}: A-B span is tinted");
     }
 }
+
+#[test]
+fn review_ab_7_ab_delegates_to_ab_span() {
+    let a = Scrubber::<()>::new(100.0, 10.0).ab(75.0, 50.0);
+    let b = Scrubber::<()>::new(100.0, 10.0).ab_span(75.0, Some(50.0));
+    assert_eq!(a.ab, Some((50.0, Some(75.0))));
+    assert_eq!(a.ab, b.ab);
+}

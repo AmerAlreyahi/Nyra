@@ -111,9 +111,8 @@ impl<'a, M: Clone + 'a> Scrubber<'a, M> {
         self.chapters = starts.into_iter().collect();
         self
     }
-    pub fn ab(mut self, a: f32, b: f32) -> Self {
-        self.ab = Some((a.min(b), Some(a.max(b))));
-        self
+    pub fn ab(self, a: f32, b: f32) -> Self {
+        self.ab_span(a, Some(b))
     }
     /// Sets A (and optionally B) on the rail; when both are present they are ordered `min..max`.
     pub fn ab_span(mut self, a: f32, b: Option<f32>) -> Self {
