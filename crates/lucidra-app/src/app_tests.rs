@@ -1909,7 +1909,7 @@ fn review_the_chrome_stays_while_a_dialog_is_open() {
 #[test]
 fn ac_mv_1_ctrl_1_2_3_pick_the_music_view() {
     use lucidra_core::music_view::MusicView;
-    let ctrl = keyboard::Modifiers::CTRL;
+    let ctrl = keyboard::Modifiers::COMMAND;
     for (k, v) in [
         ("1", MusicView::Covers),
         ("2", MusicView::Songs),
