@@ -30,7 +30,10 @@ pub const PILL_H: f32 = 64.0;
 /// The picture card: the live picture 408 × 230, 6 px inside the surface, over the pill's row.
 pub const PICTURE: (f32, f32) = (408.0, 230.0);
 pub const PICTURE_INSET: f32 = (WIDTH - PICTURE.0) / 2.0;
-pub const CARD_H: f32 = PICTURE_INSET + PICTURE.1 + PILL_H;
+/// A card's row is taller than the pill's by this much: its progress line keeps `LINE_SIDE` from
+/// the bottom edge, as from the sides (owner, 2026-12-15; the pill's is 5), under the same buttons.
+pub const CARD_EXTRA: f32 = LINE_SIDE - LINE_BOTTOM;
+pub const CARD_H: f32 = PICTURE_INSET + PICTURE.1 + PILL_H + CARD_EXTRA;
 const _: () = assert!(PICTURE.0 + 2.0 * PICTURE_INSET == WIDTH);
 /// From the content card's bottom and side edges (design: 16 px inset).
 pub const INSET: f32 = 16.0;
@@ -71,7 +74,7 @@ impl Size {
     pub fn height_at(self, width: f32) -> f32 {
         match self {
             Size::Pill => PILL_H,
-            Size::Card => PICTURE_INSET + picture_h(width) + PILL_H,
+            Size::Card => PICTURE_INSET + picture_h(width) + PILL_H + CARD_EXTRA,
         }
     }
 
@@ -86,9 +89,60 @@ impl Size {
     }
 }
 
-/// The card's picture height in a widget `width` wide.
+/// The card's picture height in a widget `width` wide (16:9, until the film's shape is known).
+pub fn picture_height(width: f32) -> f32 {
+    picture_h(width)
+}
+
 fn picture_h(width: f32) -> f32 {
     ((width - 2.0 * PICTURE_INSET).max(0.0) * PICTURE.1 / PICTURE.0).round()
+}
+
+/// The video card's size: its width and its picture's height.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Card {
+    pub width: f32,
+    pub picture: f32,
+}
+
+impl Card {
+    /// The card's whole height: the picture with its inset, and the pill's row.
+    pub fn height(self) -> f32 {
+        PICTURE_INSET + self.picture + PILL_H + CARD_EXTRA
+    }
+}
+
+/// The tallest a card grows, as a multiple of the 16:9 card's height (a portrait film).
+const TALL: f32 = 1.6;
+/// ... and as a share of the window's height.
+const TALL_SHARE: f32 = 0.55;
+
+/// The card for a film of `aspect` (width / height, its rotation applied): `room` wide at most
+/// ([`width_for`]), its picture exactly the film's shape, so no bars. Landscape keeps the width
+/// and the height follows; a tall film is clamped in height (`TALL` x the 16:9 card, or 55 % of
+/// the window's `window_h`, never below the 16:9 card) and the width narrows to match.
+pub fn card_for(room: f32, window_h: f32, aspect: f32) -> Card {
+    let width = width_for(room);
+    let aspect = match aspect.is_finite() && aspect > 0.0 {
+        true => aspect,
+        false => PICTURE.0 / PICTURE.1,
+    };
+    let across = (width - 2.0 * PICTURE_INSET).max(0.0);
+    let most = (TALL * CARD_H).min(TALL_SHARE * window_h).max(CARD_H)
+        - PICTURE_INSET
+        - PILL_H
+        - CARD_EXTRA;
+    let picture = (across / aspect).round();
+    match picture <= most {
+        true => Card { width, picture },
+        false => {
+            let across = (most * aspect).round().max(MIN_WIDTH - 2.0 * PICTURE_INSET);
+            Card {
+                width: across + 2.0 * PICTURE_INSET,
+                picture: most,
+            }
+        }
+    }
 }
 
 /// The narrowest widget: play and × with the pill's paddings (a window this narrow drops the
@@ -161,12 +215,15 @@ pub enum Press {
     Previous,
     PlayPause,
     Next,
-    /// ⌃ or a press on the widget's free space / picture: the expanded player.
+    /// ⌃ (the pill), Enter on the focused widget: the expanded player.
     Expand,
     /// ×: stop, save the place, remove the widget.
     Stop,
-    /// A press on the widget's free space (the app tells a click from a drag).
+    /// A press on the widget's free space or a video's picture (the app tells a click, which
+    /// opens the Player, from a drag).
     Grab,
+    /// The pointer came into (`true`) or left the hot corner that shows a video's ✕.
+    CloseZone(bool),
 }
 
 /// The widget's state.
@@ -185,8 +242,13 @@ pub struct FloatPlayer<'a, M> {
     /// (`Scrubber::new(1.0, progress)` alone for a drawn copy).
     pub scrub: Scrubber<'a, M>,
     pub words: Words,
-    /// Its width (`width_for` the room it has): 420, or less in a narrow window.
+    /// Its width (`width_for` the room it has): 420, or less in a narrow window; a video
+    /// card's is [`Card::width`].
     pub width: f32,
+    /// A video card's picture height ([`Card::picture`]); unused by the pill.
+    pub picture_h: f32,
+    /// How far the video card's ✕ shows (0 hidden, 1 shown); it is always there to be focused.
+    pub close: f32,
 }
 
 fn press<'a, M: Clone + 'a>(
@@ -206,7 +268,18 @@ fn bar<'a, M: Clone + 'a>(
     art: Option<image::Handle>,
 ) -> Element<'a, M> {
     let w = p.words;
-    let fit = fit(p.width);
+    let card = p.size == Size::Card;
+    let fit = match card {
+        // (a card's row: the title, previous · play · next; no ⌃ or × — the picture opens the
+        // Player and has the ✕)
+        true => Fit {
+            art: false,
+            siblings: p.width >= 200.0,
+            expand: false,
+            words: p.width >= 170.0,
+        },
+        false => fit(p.width),
+    };
     let button = super::tokens::size::ICON_BUTTON;
     let mut lead: Vec<Element<'a, M>> = Vec::new();
     // (the fixed parts' room: play and ×, then what the width keeps)
@@ -313,12 +386,14 @@ fn bar<'a, M: Clone + 'a>(
             Some(on(Press::Expand)),
         ));
     }
-    parts.push(ft::bare(Action::new(
-        Icon::Close,
-        w.stop,
-        "",
-        Some(on(Press::Stop)),
-    )));
+    if !card {
+        parts.push(ft::bare(Action::new(
+            Icon::Close,
+            w.stop,
+            "",
+            Some(on(Press::Stop)),
+        )));
+    }
     container(dir::row(parts).align_y(Center).width(Fill))
         .height(len(PILL_H))
         .center_y(len(PILL_H))
@@ -335,7 +410,7 @@ fn bar<'a, M: Clone + 'a>(
 /// grows it, a click seeks, a drag seeks live; never mirrored: time runs left to right), in
 /// the 14 px band under the buttons. While it is hovered or dragged the timecode shows (the
 /// preview card, no picture on the thin form), above the pill's row: over the picture on the card.
-fn line<'a, M: Clone + 'a>(scrub: Scrubber<'a, M>) -> Element<'a, M> {
+fn line<'a, M: Clone + 'a>(scrub: Scrubber<'a, M>, bottom: f32) -> Element<'a, M> {
     // (the preview clears the pill's row, whose words and buttons it would cover: it sits above
     // the pill, or above the card's row, over its picture)
     let lift = PILL_H - THIN_HIT / 2.0 - THIN_HOT / 2.0 + super::tokens::player::PREVIEW_GAP;
@@ -346,7 +421,7 @@ fn line<'a, M: Clone + 'a>(scrub: Scrubber<'a, M>) -> Element<'a, M> {
         .align_bottom(Fill)
         .padding(Padding {
             top: 0.0,
-            bottom: len((LINE_BOTTOM + LINE_H / 2.0 - THIN_HIT / 2.0).max(0.0)),
+            bottom: len((bottom + LINE_H / 2.0 - THIN_HIT / 2.0).max(0.0)),
             left: len(LINE_SIDE),
             right: len(LINE_SIDE),
         })
@@ -359,24 +434,50 @@ pub fn float_player<'a, M: Clone + 'a>(
     on: impl Fn(Press) -> M + 'a,
 ) -> Element<'a, M> {
     let art = p.art.clone();
-    let row_h = len(PILL_H);
-    let pill = stack![bar(&p, &on, art), line(p.scrub)]
+    let card = p.size == Size::Card;
+    // (a card's row keeps `LINE_SIDE` under its progress line, as at its sides)
+    let row_h = len(match card {
+        true => PILL_H + CARD_EXTRA,
+        false => PILL_H,
+    });
+    let line_bottom = if card { LINE_SIDE } else { LINE_BOTTOM };
+    let pill = stack![bar(&p, &on, art), line(p.scrub, line_bottom)]
         .width(Fill)
         .height(row_h);
     let body: Element<'a, M> = match (p.size, p.picture) {
         (Size::Card, Some(picture)) => {
-            let picture = mouse_area(
-                container(picture)
-                    .width(len((p.width - 2.0 * PICTURE_INSET).max(0.0)))
-                    .height(len(picture_h(p.width)))
-                    .clip(true)
-                    .style(|_| {
-                        container::Style::default()
-                            .background(super::fade::apply(iced::Color::BLACK))
-                            .border(Border::default().rounded(half(PICTURE_RADIUS)))
-                    }),
+            let across = len((p.width - 2.0 * PICTURE_INSET).max(0.0));
+            let picture = container(picture)
+                .width(across)
+                .height(len(p.picture_h))
+                .clip(true)
+                .style(|_| {
+                    container::Style::default()
+                        .background(super::fade::apply(iced::Color::BLACK))
+                        .border(Border::default().rounded(half(PICTURE_RADIUS)))
+                });
+            // the ✕ in the picture's end corner: its hot zone shows it; it is always in the tree,
+            // so the keyboard reaches it (a focused control holds it shown)
+            let close = mouse_area(
+                container(super::fade::fade(p.close, super::fade::Shift::NONE, || {
+                    ft::close_on_glass(Some(on(Press::Stop)))
+                }))
+                .width(len(CLOSE_ZONE))
+                .height(len(CLOSE_ZONE))
+                .padding(len(CLOSE_INSET))
+                .align_x(dir::end())
+                .align_y(iced::alignment::Vertical::Top),
             )
-            .on_press(on(Press::Expand)); // mouse only: ⌃ and Ctrl+Shift+P expand from the keyboard
+            .on_enter(on(Press::CloseZone(true)))
+            .on_exit(on(Press::CloseZone(false)));
+            let picture = stack![
+                picture,
+                container(close)
+                    .width(across)
+                    .height(len(p.picture_h))
+                    .align_x(dir::end())
+                    .align_y(iced::alignment::Vertical::Top)
+            ];
             column![
                 container(picture)
                     .padding(Padding {
@@ -393,14 +494,24 @@ pub fn float_player<'a, M: Clone + 'a>(
         }
         _ => pill.into(),
     };
-    let surface = chrome::surface(
-        container(body)
-            .width(len(p.width))
-            .height(len(p.size.height_at(p.width))),
-    );
-    // a press on the free space: the app starts a drag, or expands on a click (AC-FP-5)
-    mouse_area(surface).on_press(on(Press::Grab)).into() // mouse only: a drag; ⌃ expands
+    let surface = chrome::surface(container(body).width(len(p.width)).height(len(match card {
+        true => PICTURE_INSET + p.picture_h + PILL_H + CARD_EXTRA,
+        false => PILL_H,
+    })));
+    // Enter on the focused card opens the Player, as a click does
+    let surface: Element<'a, M> = match card {
+        true => super::focus::stop(surface, half(k::RADIUS), Some(on(Press::Expand))).into(),
+        false => surface,
+    };
+    // a press anywhere on the widget but a button — the picture included: the app starts a drag
+    // (4 px of travel), or opens the Player on a click (AC-FP-5)
+    mouse_area(surface).on_press(on(Press::Grab)).into() // mouse only: a drag; Enter expands
 }
+
+/// The hot corner that shows a card's ✕ (a square, in the picture's end corner) and the ✕'s
+/// inset in it.
+pub const CLOSE_ZONE: f32 = 64.0;
+const CLOSE_INSET: f32 = 8.0;
 
 /// The widget's corner (it never covers the sidebar, the title bar or a dialog: it lives in
 /// the content card's layer).

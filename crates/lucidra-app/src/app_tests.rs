@@ -1928,3 +1928,63 @@ fn ac_mv_1_ctrl_1_2_3_pick_the_music_view() {
     );
     assert!(!matches!(plain, Some(Message::MusicView(_))));
 }
+
+fn recent_paths(s: &State) -> Vec<String> {
+    s.recent_shown().iter().map(|r| r.path.clone()).collect()
+}
+
+/// Owner 2026-12-15: Recently played does not reorder while the Music page is shown: songs that
+/// start playing move up in the saved list, but the page keeps its order (so a row never jumps
+/// under the pointer, and a click still plays the row it showed); it follows the live list when
+/// the user comes back to Music, or the library refreshes.
+#[test]
+fn owner_2026_12_15_recently_played_is_frozen_while_music_is_shown() {
+    let mut s = State::new(Settings::default());
+    let _ = music_loaded(&mut s);
+    s.player.queue.add([player::Track::new("/m/c.flac".into())]);
+    // (a song loaded paused counts once it plays)
+    let _ = s.update(Message::Player(player::Msg::Engine(
+        lucidra_player::Event::Paused(false),
+    )));
+    let _ = s.update(Message::Go(Route::Music));
+    let _ = s.update(Message::Tick(s.now));
+    assert_eq!(recent_paths(&s), ["/m/a.flac"]);
+    let advance = |s: &mut State, p: &str| {
+        let _ = s.update(Message::Player(player::Msg::Engine(
+            lucidra_player::Event::Advanced {
+                path: p.into(),
+                duration: Some(60.0),
+            },
+        )));
+    };
+    advance(&mut s, "/m/b.flac");
+    advance(&mut s, "/m/c.flac");
+    let live: Vec<&str> = s
+        .settings
+        .player
+        .recent
+        .iter()
+        .map(|r| r.path.as_str())
+        .collect();
+    assert_eq!(
+        live,
+        ["/m/c.flac", "/m/b.flac", "/m/a.flac"],
+        "saved: newest first"
+    );
+    assert_eq!(recent_paths(&s), ["/m/a.flac"], "the page keeps its order");
+    // leave and come back: updated
+    let _ = s.update(Message::Go(Route::Videos));
+    let _ = s.update(Message::Go(Route::Music));
+    assert_eq!(recent_paths(&s), ["/m/c.flac", "/m/b.flac", "/m/a.flac"]);
+    // a library refresh updates it too
+    let _ = s.update(Message::Tick(s.now));
+    advance(&mut s, "/m/a.flac");
+    assert_eq!(recent_paths(&s)[0], "/m/c.flac", "frozen again");
+    s.library.generation += 1;
+    let _ = s.update(Message::Tick(s.now));
+    assert_eq!(
+        recent_paths(&s)[0],
+        "/m/a.flac",
+        "the refresh reads it again"
+    );
+}

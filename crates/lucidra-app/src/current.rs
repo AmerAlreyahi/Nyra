@@ -28,7 +28,10 @@ pub const TOAST_FOR: Duration = lucidra_kit::motion::TOAST_FOR;
 /// The song stage's chrome hides after this long without the pointer moving (the Viewer's).
 pub const IDLE: Duration = crate::viewer::IDLE;
 /// A press that moves less than this (px) is a click (expand), not a drag.
-pub const DRAG_SLOP: f32 = 6.0;
+pub const DRAG_SLOP: f32 = 4.0;
+/// The song view shows its Up next / Info column beside the cover from this window width on
+/// (owner, 2026-12-15; below it the column is the floating sheet).
+pub const SONG_WIDE: f32 = 1000.0;
 /// The Up next / Info panel's width (design: 340, 16 px from the edges).
 pub const PANEL_W: f32 = 340.0;
 
@@ -68,6 +71,15 @@ pub struct Gone {
     pub siblings: (bool, bool),
     pub progress: f32,
     pub width: f32,
+    /// A video card's picture height.
+    pub picture_h: f32,
+}
+
+impl Gone {
+    /// The widget's height.
+    pub fn height(&self) -> f32 {
+        Look::height_of(self.size, self.width, self.picture_h)
+    }
 }
 
 /// What the floating player shows, borrowed from the state: compared with the kept `Gone` each
@@ -82,9 +94,22 @@ pub struct Look<'a> {
     pub siblings: (bool, bool),
     pub progress: f32,
     pub width: f32,
+    pub picture_h: f32,
 }
 
 impl Look<'_> {
+    /// A widget's height: the pill's, or the card's with its picture.
+    pub fn height_of(size: Size, width: f32, picture_h: f32) -> f32 {
+        match size {
+            Size::Pill => size.height_at(width),
+            Size::Card => lucidra_kit::float_player::Card {
+                width,
+                picture: picture_h,
+            }
+            .height(),
+        }
+    }
+
     /// Everything but the progress is what `g` keeps.
     fn same(&self, g: &Gone) -> bool {
         self.size == g.size
@@ -94,6 +119,7 @@ impl Look<'_> {
             && self.playing == g.playing
             && self.siblings == g.siblings
             && self.width == g.width
+            && self.picture_h == g.picture_h
     }
 
     pub fn own(&self) -> Gone {
@@ -106,6 +132,7 @@ impl Look<'_> {
             siblings: self.siblings,
             progress: self.progress,
             width: self.width,
+            picture_h: self.picture_h,
         }
     }
 }
@@ -179,6 +206,11 @@ pub enum Msg {
     /// The Up next button, the panel's ×.
     Panel,
     Tab(Tab),
+    /// The song view's queue / info buttons: that tab (a narrow window opens its sheet on it).
+    ShowTab(Tab),
+    /// The song's Info tab: Show in folder / Copy path.
+    Reveal,
+    CopyPath,
     /// The toast's Resume.
     Resume,
     /// The beat while the toast counts down or the song chrome may hide.
@@ -198,6 +230,8 @@ pub mod region {
     pub const TOP: u8 = 0;
     pub const CONTROLS: u8 = 1;
     pub const FLOAT: u8 = 2;
+    /// The hot corner that shows the video widget's ✕.
+    pub const CLOSE: u8 = 3;
 }
 
 /// The app's part of the current media.
@@ -373,7 +407,7 @@ impl Current {
     pub fn follow_float(&mut self, shown: Option<Gone>, now: Instant) {
         match shown {
             Some(g) => {
-                let h = g.size.height_at(g.width);
+                let h = g.height();
                 match self.exit.on() {
                     false => {
                         self.card_h = lucidra_kit::anim::Glide::with(

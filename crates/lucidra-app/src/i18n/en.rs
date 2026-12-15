@@ -219,6 +219,7 @@ pub static EN: Strings = Strings {
     k_queue: "Go to the queue",
     k_queue_edit: "In the queue: move or remove a row",
     sec_audio: "Audio",
+    sec_tags: "Tags",
     // the image viewer
     v_back: "Back to library",
     v_previous: "Previous",
@@ -438,7 +439,6 @@ pub static EN: Strings = Strings {
     mu_albums: "Albums",
     mu_recent_added: "Recently added",
     mu_all_albums: "All albums",
-    mu_size: "Size",
     mu_title: "Title",
     mu_artist: "Artist",
     mu_album: "Album",
@@ -454,7 +454,6 @@ pub static EN: Strings = Strings {
     mf_year: "Year",
     mf_format: "Format",
     mf_clear_all: "Clear all",
-    mf_search: "Search or type artist:",
     mf_values: "Find a value",
     mf_none: "Nothing to pick here",
     mf_no_match: "No songs match these filters",

@@ -297,6 +297,7 @@ impl State {
     }
 
     pub(super) fn arrived(&mut self) {
+        self.thaw_recent();
         self.end_search();
         // the page slides in from the side the navigation came from (`nav_back`: Back)
         let forward = !std::mem::take(&mut self.nav_back);

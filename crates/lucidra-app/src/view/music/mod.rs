@@ -4,7 +4,7 @@
 //! `covers` (shelves and the album grid), `songs` (the list with sortable headers), `artists`
 //! (round pictures), `detail` (one album or artist), `tile` (the picture tile with the calm
 //! hover), `rows` (a song's row and the recent row, shared), `recent` (the page while the library
-//! has no song), `switch` (the pill), `size` (the Size slider) and `slot` (where the filter chips
+//! has no song), `switch` (the pill), `slot` (where the filter chips
 //! of docs/specs/music-filters.md go). Pure: no IO, no clock (the day is the library's `today`).
 use iced::widget::column;
 use iced::{Element, Fill};
@@ -22,7 +22,6 @@ mod detail;
 mod filters;
 mod recent;
 mod rows;
-mod size;
 mod songs;
 mod switch;
 mod tile;
@@ -36,7 +35,7 @@ pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let title = Route::Music.title(s);
     let songs = lib.catalog.as_ref().map_or(0, |c| c.songs.len());
     if songs == 0 {
-        if state.settings.player.recent.is_empty() {
+        if state.recent_shown().is_empty() {
             if lib.loading() {
                 return super::library::waiting(title);
             }

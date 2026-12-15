@@ -360,6 +360,10 @@ pub struct State {
     measure: Option<Instant>,
     /// The audio player: the queue, the engine (made on the first play), the workers.
     pub player: Player,
+    /// Recently played as the Music page found it (`recent.rs`); `None`: follow the live list.
+    recent_view: Option<Vec<lucidra_core::settings::Played>>,
+    /// The catalog generation `recent_view` was thawed for.
+    recent_gen: u64,
     /// The window's size (logical px): Now playing's layout follows it.
     pub window_size: Size,
     /// The image viewer (shown over the library while an image is open).
@@ -462,6 +466,7 @@ mod helpers;
 mod library_state;
 mod look;
 mod open;
+mod recent;
 mod subscription;
 mod title_bar;
 mod update;

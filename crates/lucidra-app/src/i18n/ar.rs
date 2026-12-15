@@ -220,6 +220,7 @@ pub static AR: Strings = Strings {
     k_queue: "الانتقال إلى القائمة",
     k_queue_edit: "في القائمة: نقل صف أو إزالته",
     sec_audio: "الصوت",
+    sec_tags: "الوسوم",
     // the image viewer
     v_back: "العودة إلى المكتبة",
     v_previous: "السابقة",
@@ -439,7 +440,6 @@ pub static AR: Strings = Strings {
     mu_albums: "الألبومات",
     mu_recent_added: "أُضيفت مؤخرًا",
     mu_all_albums: "كل الألبومات",
-    mu_size: "الحجم",
     mu_title: "العنوان",
     mu_artist: "الفنان",
     mu_album: "الألبوم",
@@ -455,7 +455,6 @@ pub static AR: Strings = Strings {
     mf_year: "السنة",
     mf_format: "الصيغة",
     mf_clear_all: "مسح الكل",
-    mf_search: "ابحث أو اكتب artist:",
     mf_values: "ابحث عن قيمة",
     mf_none: "لا شيء للاختيار هنا",
     mf_no_match: "لا أغنية تطابق هذه المرشحات",

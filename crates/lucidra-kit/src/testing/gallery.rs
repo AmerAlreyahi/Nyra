@@ -2637,6 +2637,8 @@ fn float_player_sheet() {
                 },
                 words,
                 width,
+                picture_h: super::super::float_player::picture_height(width),
+                close: 0.0,
             };
             float_player(p, |_| ())
         }
