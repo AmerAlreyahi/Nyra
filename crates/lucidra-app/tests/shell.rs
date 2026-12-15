@@ -766,8 +766,8 @@ fn settings_other_pages() {
     }
 }
 
-/// AC-SET-9: the four built pages in OLED (English and Arabic, 1x), and About with the licence
-/// text open.
+/// AC-SET-9 / AC-ABOUT-6: the four built pages in OLED (English and Arabic, 1x), and About with the
+/// licence text and the credits open (About itself in all three themes: `settings_other_pages`).
 #[test]
 fn settings_pages_oled_and_licence() {
     for (name, page) in [
@@ -789,6 +789,16 @@ fn settings_pages_oled_and_licence() {
             let _ = s.update(Message::OpenSettings);
             let _ = s.update(Message::SettingsPage(SettingsPage::About));
             let _ = s.update(Message::AboutLicence(true));
+        },
+    );
+    check_cases(
+        "settings-about-credits",
+        &[(ThemeId::Sapphire, Direction::Ltr)],
+        &[1.0],
+        |s| {
+            let _ = s.update(Message::OpenSettings);
+            let _ = s.update(Message::SettingsPage(SettingsPage::About));
+            let _ = s.update(Message::AboutCredits(true));
         },
     );
 }

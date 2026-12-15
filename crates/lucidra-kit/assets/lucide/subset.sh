@@ -192,6 +192,8 @@ ICONS=$(printf '%s,' \
   U+E045 `# archive (Lucidra: trash/archive)` \
   U+E2E0 `# list-start (Lucidra: Play next)` \
   U+E0C4 `# file (Lucidra: Open file...)` \
+  U+E097 `# code (Lucidra: About, Source code)` \
+  U+E0D0 `# file-text (Lucidra: About, Licence)` \
   U+E0DD `# folder-minus (Lucidra: Remove folder from library...)` \
   U+E3E1 `# text-select (Lucidra: Select all)` \
 )

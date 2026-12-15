@@ -326,11 +326,14 @@ pub enum Icon {
     ClipboardPaste,
     /// lucide "app-window" (context menus).
     AppWindow,
+    /// lucide "code" and "file-text" (Settings › About: Source code, Licence).
+    Code,
+    FileText,
 }
 
 impl Icon {
     /// Every icon (the gallery's sheet, the subset check).
-    pub const ALL: [Icon; 162] = [
+    pub const ALL: [Icon; 164] = [
         Icon::Close,
         Icon::Download,
         Icon::Check,
@@ -493,6 +496,8 @@ impl Icon {
         Icon::TextSelect,
         Icon::ClipboardPaste,
         Icon::AppWindow,
+        Icon::Code,
+        Icon::FileText,
     ];
 
     /// A directional icon as the layout direction reads it: Back and Forward,
@@ -672,6 +677,8 @@ impl Icon {
             Icon::TextSelect => '\u{e3e1}',
             Icon::ClipboardPaste => '\u{e3eb}',
             Icon::AppWindow => '\u{e42a}',
+            Icon::Code => '\u{e097}',
+            Icon::FileText => '\u{e0d0}',
         }
     }
 }

@@ -25,10 +25,9 @@
 - **AC-SET-6 Truthful list.** The table lists exactly `network::FEATURES`, every one off in a fresh
   settings file; while it is empty no network library is a direct dependency of any Lucidra crate
   (the test fails when one joins without a feature entry).
-- **AC-SET-7 About.** Then it shows the logo, "Lucidra", the Cargo version, the build id, the
-  licence id (Cargo's `GPL-3.0-or-later`), a "View licence" action that shows the bundled LICENSE
-  text in the page (and "Hide licence"), a GitHub link that opens only on a click, the author card
-  and the credits.
+- **AC-SET-7 About.** Superseded by `docs/specs/about-more-shuffle.md` (AC-ABOUT-*): the approved
+  board `SettingsAbout-Approved-B1-2`. Still true: the Cargo version, the build id and the licence id
+  show; the bundled LICENSE text shows in the page on a click; links open only on a click.
 - **AC-SET-8 Credits.** The Rust libraries list is every direct dependency of the workspace's crates
   with its Cargo licence, in a scrollable list (`assets/third-party.txt`, written by
   `python3 scripts/third-party.py`; a test fails when it is stale).

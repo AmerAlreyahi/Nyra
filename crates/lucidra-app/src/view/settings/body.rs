@@ -62,18 +62,18 @@ pub(super) fn page_content<'a>(
     let mark = state
         .mark
         .map(|(spot, _)| (spot, state.mark_fade.alpha(state.now)));
-    let sections = match page {
-        SettingsPage::Appearance => appearance(state, mark, s),
-        SettingsPage::Library => library(state, mark, s),
-        SettingsPage::Sources => sources(mark, s),
-        SettingsPage::Player => player(state, mark, s),
-        SettingsPage::Viewer => viewer(state, mark, s),
-        SettingsPage::General => general(state, mark, s),
-        SettingsPage::Shortcuts => shortcuts(state, mark, s),
-        SettingsPage::Network => network(state, mark, s),
+    let sections: Element<'a, Message> = match page {
+        SettingsPage::Appearance => parted(appearance(state, mark, s)),
+        SettingsPage::Library => parted(library(state, mark, s)),
+        SettingsPage::Sources => parted(sources(mark, s)),
+        SettingsPage::Player => parted(player(state, mark, s)),
+        SettingsPage::Viewer => parted(viewer(state, mark, s)),
+        SettingsPage::General => parted(general(state, mark, s)),
+        SettingsPage::Shortcuts => parted(shortcuts(state, mark, s)),
+        SettingsPage::Network => parted(network(state, mark, s)),
         SettingsPage::About => about(state, mark, s),
     };
-    let page_body = column![head, parted(sections)].padding(Padding::ZERO.bottom(SECTION_Y));
+    let page_body = column![head, sections].padding(Padding::ZERO.bottom(SECTION_Y));
     scroll(page_body).id(SETTINGS_PAGE_ID).height(Fill).into()
 }
 
