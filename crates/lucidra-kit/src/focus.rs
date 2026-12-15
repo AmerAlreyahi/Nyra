@@ -232,7 +232,7 @@ pub fn stop<'a, Message: 'a>(
         id: None,
         fill: None,
         glyph: None,
-        look: super::anim::Look::BUTTON,
+        look: super::anim::Look::STILL,
     }
 }
 
@@ -276,7 +276,7 @@ impl<'a, Message: 'a> Stop<'a, Message> {
         self.id = Some(Id::new(id));
         self
     }
-    /// How it answers the pointer (default `Look::BUTTON`: lifts 2 px, shrinks when pressed).
+    /// How it answers the pointer (default `Look::STILL`: it never moves; hover and press show in its fill).
     pub fn look(mut self, look: super::anim::Look) -> Self {
         self.look = look;
         self
@@ -288,9 +288,12 @@ impl<'a, Message: 'a> Stop<'a, Message> {
 
 impl<'a, Message: Clone + 'a> From<Stop<'a, Message>> for Element<'a, Message> {
     fn from(stop: Stop<'a, Message>) -> Self {
-        // every kit press lifts on hover and shrinks when pressed (`HOVER`, `PRESS`)
-        // (not a slider or a colour square, which the arrows move, nor a disabled control)
-        let reacts = stop.press.is_some() && stop.steps.is_none() && stop.arrows.is_none();
+        // only a control with a look of its own (a media tile's zoom) needs the `Reactive`; every
+        // other kit press is still (not a slider or a colour square, nor a disabled control)
+        let reacts = stop.press.is_some()
+            && stop.steps.is_none()
+            && stop.arrows.is_none()
+            && !stop.look.is_still();
         let look = stop.look;
         match reacts {
             true => super::anim::Reactive::new(Element::new(stop), look).into(),

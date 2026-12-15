@@ -16,22 +16,17 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-// Lucidra (owner decision 2026-12-12, `docs/specs/motion-lively.md`): lively and springy everywhere.
-// Entries are springs with a small overshoot (<= 6 %, `ZETA`), exits are shorter and never
-// overshoot, a retarget keeps the position and the velocity. `docs/design/motion.md` is the one
+// Lucidra (owner decision 2026-12-15, `docs/specs/calm-hover.md`, reversing the 2026-12-12 "lively
+// and springy" one): calm, no bounce. Every spring is critically damped (`ZETA` = 1), so nothing
+// goes past its target; exits are shorter; a retarget keeps the position and the velocity. `docs/design/motion.md` is the one
 // table; every row is one constant here and nothing else in the app defines a timing
 // (`lucidra-app/tests/motion_guard.rs`). Reduced motion = every motion instant.
 
-// --- Press and hover (`Press`, `Lift`) ---
-/// A press shrinks to `PRESS_SCALE` in 90 ms and springs back in 220 ms.
-pub const PRESS_IN: Duration = Duration::from_millis(90);
-pub const PRESS_OUT: Duration = Duration::from_millis(220);
-pub const PRESS_SCALE: f32 = 0.96;
-/// Hover: in and out 160 ms; lifts 2 px (tiles 4 px), tiles and cards scale 1.02.
-pub const HOVER: Duration = Duration::from_millis(160);
-pub const HOVER_LIFT: f32 = 2.0;
-pub const HOVER_LIFT_TILE: f32 = 4.0;
-pub const HOVER_SCALE_TILE: f32 = 1.02;
+// --- Hover (`Reactive`) ---
+/// Nothing moves on hover or press (owner 2026-12-15); only a media tile's picture, inside its
+/// still frame, zooms to `HOVER_ZOOM` over `HOVER`, eased out (no overshoot).
+pub const HOVER: Duration = Duration::from_millis(200);
+pub const HOVER_ZOOM: f32 = 1.03;
 // --- Screens, dialogs, menus, popovers, panels ---
 /// A screen switch (`Switch`): 280 ms spring in, 160 ms out, sliding `PAGE_SHIFT` px and fading.
 pub const PAGE_OPEN: Duration = Duration::from_millis(280);
@@ -146,8 +141,8 @@ pub const DROP_BATCH: Duration = Duration::from_millis(600);
 /// The CPU renderer shows a video frame at most this often.
 pub const CPU_FRAME_EVERY: Duration = Duration::from_millis(80);
 
-/// Damping of every entering spring: overshoot exp(-pi z / sqrt(1 - z^2)) = 4.6 % (<= 6 %).
-pub const ZETA: f32 = 0.7;
+/// Damping of every spring: critically damped, so it never passes its target (AC-CH-1).
+pub const ZETA: f32 = 1.0;
 
 /// What a thing moves by as it enters: it starts `scale` (about its anchor) and `dx`/`dy` px
 /// away from its place and comes to rest. Exits are opacity only (no overshoot to undo).
@@ -254,7 +249,7 @@ pub struct Move {
     pub shape: Shape,
 }
 
-/// A spring of damping ratio `z` (< 1 overshoots a little; >= 1 never crosses its target), or a
+/// A spring of damping ratio `z` (< 1 overshoots; >= 1 never crosses its target), or a
 /// bezier ease (a fade that must not move past its end).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Shape {
@@ -263,7 +258,7 @@ pub enum Shape {
 }
 
 impl Move {
-    /// An entering spring (`ZETA`), settled by `len`.
+    /// A spring (`ZETA`: never past its target), settled by `len`.
     pub const fn spring(len: Duration) -> Move {
         Move {
             len,
@@ -331,11 +326,10 @@ pub const HERO: Pace = Pace::springs(HERO_OPEN, HERO_CLOSE);
 pub const LIST: Pace = Pace::springs(LIST_OPEN, LIST_CLOSE);
 /// Next / previous: 260 ms spring (the old one leaves on the same).
 pub const SLIDE_PACE: Pace = Pace::springs(SLIDE, SLIDE);
-/// Hover (160 ms both ways) and press (90 ms in, 220 ms spring back).
-pub const HOVER_PACE: Pace = Pace::springs(HOVER, HOVER);
-pub const PRESS: Pace = Pace {
-    open: Move::exit(PRESS_IN),
-    close: Move::spring(PRESS_OUT),
+/// Hover (200 ms both ways), ease-out.
+pub const HOVER_PACE: Pace = Pace {
+    open: Move::ease(HOVER, Curve::Out),
+    close: Move::ease(HOVER, Curve::Out),
 };
 /// Media chrome: 180 ms in, 220 ms out after its idle time (eased: a fade that never overshoots).
 pub const CHROME: Pace = Pace {
@@ -357,7 +351,7 @@ pub const CROSSFADE_PACE: Pace = Pace {
 
 /// One value moving to a target by a `Move`, from the position **and velocity** it has when
 /// retargeted (no jump when it turns mid-way). Pure in time (`at(now)`: never a step per frame),
-/// `Copy`, no allocation. `ZETA` springs overshoot <= 6 %; exit springs never cross the target;
+/// `Copy`, no allocation. No spring crosses its target (`ZETA` >= 1);
 /// instant under reduced motion and when its length is zero.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spring {
@@ -500,7 +494,7 @@ fn settle_window(t: f32, len: f32) -> (f32, f32) {
 
 /// A thing opening or closing by `Pace`: 0 = closed .. 1 = open, from wherever it was when it
 /// turned (a close during the opening goes back from there with its velocity, no jump). `at` may
-/// pass 1 a little as a spring settles (scale and offsets use that); `alpha` never does.
+/// pass 1 only if a spring below `ZETA` 1 were made; `alpha` never does.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shown {
     pace: Pace,
@@ -558,7 +552,7 @@ impl Shown {
         self.open
     }
 
-    /// How open it is at `now`: 0..1, past 1 by at most 6 % while an entering spring settles.
+    /// How open it is at `now`: 0..1.
     pub fn at(&self, now: Instant) -> f32 {
         self.spring.at(now)
     }

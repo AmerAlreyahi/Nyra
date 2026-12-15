@@ -20,6 +20,8 @@ Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single 
 
 ## ✅ Done
 
+- **Calm hover, no bounce** (branch `claude/calm-hover`, 2026-12-15): `ZETA` = 1 so no animation overshoots; nothing lifts, scales or shrinks on hover or press; a media tile's picture zooms 1.03 inside its still frame with an outline and a play icon. Spec `docs/specs/calm-hover.md`, session `docs/sessions/2026-12-15-calm-hover.md`.
+
 - **Sharp thumbnails in three sizes** (branch `claude/thumb-tiers`, 2026-12-15): 320 / 640 / 1280 px tiers in `thumbs/<size>-v2/`, a tile on screen asks the smallest tier that covers it in device pixels (zoomed-in Timeline, Videos, high-DPI), shows the best smaller tier at once and swaps without a flash; nothing pre-made; trim and Clear cover every tier; the sharp 1280 tile of a 24 MP JPEG +10-60 ms over 320. Spec `docs/specs/thumb-tiers.md`, session `docs/sessions/2026-12-15-thumb-tiers.md`, numbers `docs/perf.md`.
 
 - **Seek previews on the scrubber** (branch `claude/seek-previews`, 2026-12-15): lazy slots every 10 s / 20 s through the shared grab helper (no second decoder), nearest-made fallback, cache `seek-thumbs/` trimmed with the thumbnails, 64-texture LRU; first preview 162 ms on a heavy 1080p film (budget 250). Spec `docs/specs/seek-previews.md`, session `docs/sessions/2026-12-15-seek-previews.md`, numbers `docs/perf.md`.
