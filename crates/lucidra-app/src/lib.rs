@@ -17,6 +17,7 @@ pub mod library;
 pub mod lively;
 pub mod look_fade;
 pub mod music_filter;
+pub mod network;
 pub mod notes;
 pub mod os_media;
 pub mod player;

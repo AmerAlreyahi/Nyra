@@ -110,6 +110,14 @@ pub enum Message {
     MouseNav(bool),
     /// Settings › Viewer › Loop at folder ends.
     ViewerLoop(bool),
+    /// Settings › General › Start page: `true` = the page that was open last.
+    StartLast(bool),
+    /// Settings › Network & privacy › Resume positions › Clear.
+    ClearResume,
+    /// Settings › About: the licence text shown or hidden.
+    AboutLicence(bool),
+    /// Settings › About: a link opened in the browser (a click: the only network action there).
+    OpenLink(&'static str),
     /// Settings › Viewer › Slideshow interval (seconds), shuffle, transition.
     ViewerSlideshowInterval(u8),
     ViewerSlideshowShuffle(bool),
@@ -327,6 +335,10 @@ pub struct State {
     pub find: Find,
     /// The setting a search hit opened, marked until `settings_search::MARK` has passed.
     pub mark: Option<(Spot, Instant)>,
+    /// The build's short git hash (About; a field so the goldens show a fixed one).
+    pub build_id: &'static str,
+    /// About shows the licence text.
+    pub about_licence: bool,
     /// How strongly the mark shows (`CROSSFADE`: it fades in with the hit and back out).
     pub mark_fade: lucidra_kit::motion::Shown,
     focus_before: Option<Id>,

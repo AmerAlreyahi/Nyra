@@ -25,12 +25,6 @@ pub(super) fn library<'a>(
     use lucidra_library::RootState;
     let lib = &state.library;
     let lm = Message::Library;
-    let heading = |words: &'a str| {
-        container(text::text(H2, words))
-            .width(Fill)
-            .align_x(dir::start())
-            .padding(MARK_PAD)
-    };
     // the folders: one row each
     let add = container(setting_row::action(
         s.l_add_folder,

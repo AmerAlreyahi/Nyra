@@ -5,7 +5,7 @@ fn titles(query: &str, lang: usize) -> Vec<&'static str> {
     let mut out = Vec::new();
     let s = LANGUAGES[lang].strings;
     find(query, s, LANGUAGES[0].strings, &mut out);
-    out.iter().map(|i| (INDEX[*i as usize].title)(s)).collect()
+    out.iter().map(|i| (entry(*i as usize).title)(s)).collect()
 }
 
 #[test]

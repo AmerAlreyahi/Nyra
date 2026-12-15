@@ -68,11 +68,10 @@ pub(super) fn page_content<'a>(
         SettingsPage::Sources => sources(mark, s),
         SettingsPage::Player => player(state, mark, s),
         SettingsPage::Viewer => viewer(state, mark, s),
-        _ => vec![
-            container(empty_state::small(glyph_of(page), s.arrives_later, None))
-                .padding([8.0, 0.0])
-                .into(),
-        ],
+        SettingsPage::General => general(state, mark, s),
+        SettingsPage::Shortcuts => shortcuts(state, mark, s),
+        SettingsPage::Network => network(state, mark, s),
+        SettingsPage::About => about(state, mark, s),
     };
     let page_body = column![head, parted(sections)].padding(Padding::ZERO.bottom(SECTION_Y));
     scroll(page_body).id(SETTINGS_PAGE_ID).height(Fill).into()

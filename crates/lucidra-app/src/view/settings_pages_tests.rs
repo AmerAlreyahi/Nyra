@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! docs/specs/settings-pages.md: General, Shortcuts, Network & privacy, About.
+use super::*;
+use crate::app::{Modal, SettingsPage, State};
+use lucidra_core::settings::Settings;
+use lucidra_kit::testing::shot;
+
+fn page(p: SettingsPage) -> State {
+    let mut st = State::new(Settings::default());
+    let _ = st.update(Message::OpenSettings);
+    let _ = st.update(Message::SettingsPage(p));
+    st
+}
+
+fn words(st: &State) -> Vec<String> {
+    shot::texts(crate::view::view(st))
+}
+
+fn has(words: &[String], what: &str) -> bool {
+    words.iter().any(|w| w.contains(what))
+}
+
+/// AC-SET-1: the start page is the last page by default; off, a launch starts on the Timeline.
+#[test]
+fn ac_set_1_start_page_follows_the_switch() {
+    let mut settings = Settings::default();
+    assert!(settings.general.start_last, "the last page is the default");
+    settings.last_route = crate::route::Route::Videos.id().to_string();
+    let last = State::new(settings.clone());
+    assert_eq!(last.route(), crate::route::Route::Videos);
+    settings.general.start_last = false;
+    let timeline = State::new(settings);
+    assert_eq!(timeline.route(), crate::route::Route::Timeline);
+    // the page's control sets it
+    let mut st = page(SettingsPage::General);
+    let _ = st.update(Message::StartLast(false));
+    assert!(!st.settings.general.start_last);
+    assert!(has(&words(&st), crate::i18n::s().start_page));
+}
+
+/// AC-SET-2: General's Help row opens the shortcut sheet.
+#[test]
+fn ac_set_2_general_opens_the_shortcut_sheet() {
+    let mut st = page(SettingsPage::General);
+    assert!(has(&words(&st), crate::i18n::s().open_shortcuts));
+    let _ = st.update(Message::ToggleShortcuts);
+    assert_eq!(st.modal, Modal::Shortcuts);
+}
+
+/// AC-SET-3: the Shortcuts page shows every row of the sheet's own data, in both directions.
+#[test]
+fn ac_set_3_shortcuts_page_reads_the_shared_sheet() {
+    let s = crate::i18n::s();
+    let st = page(SettingsPage::Shortcuts);
+    let shown = words(&st);
+    for r in crate::view::shortcuts::SHEET.iter() {
+        assert!(has(&shown, (r.label)(s)), "missing {}", (r.label)(s));
+        for k in r.keys(false) {
+            assert!(has(&shown, k), "missing key {k}");
+        }
+    }
+    // (the groups' heads)
+    for head in [s.settings_general, s.settings_viewer, s.settings_player] {
+        assert!(has(&shown, head));
+    }
+}
+
+/// AC-SET-4: the Settings search finds a shortcut by its label, opens the page and marks the row.
+#[test]
+fn ac_set_4_search_finds_a_shortcut() {
+    use crate::settings_search::{Spot, find};
+    let s = crate::i18n::s();
+    let en = crate::i18n::LANGUAGES[0].strings;
+    let mut hits = Vec::new();
+    let label = s.k_v_zen;
+    find(label, s, &en, &mut hits);
+    let found: Vec<_> = hits
+        .iter()
+        .map(|i| crate::settings_search::entry(*i as usize))
+        .collect();
+    let at = found
+        .iter()
+        .find(|e| matches!(e.spot, Spot::Shortcut(_)) && (e.title)(s) == label)
+        .expect("the shortcut is a search hit");
+    assert_eq!(at.page, SettingsPage::Shortcuts);
+    // every sheet row is in the index, once
+    assert_eq!(
+        crate::settings_search::SHORTCUTS.len(),
+        crate::view::shortcuts::SHEET.len()
+    );
+}
+
+/// AC-SET-5: the page says there is no account and no telemetry, lists what runs here, and Clear
+/// forgets the resume positions.
+#[test]
+fn ac_set_5_network_page_says_what_is_kept() {
+    let s = crate::i18n::s();
+    let mut st = page(SettingsPage::Network);
+    st.settings.video.remember("/a/b.mkv", Some(12.0));
+    let shown = words(&st);
+    for w in [
+        s.net_banner_t,
+        s.net_banner_d,
+        s.net_local,
+        s.sec_kept,
+        s.net_none,
+    ] {
+        assert!(has(&shown, w), "missing {w}");
+    }
+    let _ = st.update(Message::ClearResume);
+    assert!(st.settings.video.resume.is_empty());
+}
+
+/// AC-SET-6: the page lists exactly the network features, and each is off by default (the
+/// dependency check is in `network_tests`).
+#[test]
+fn ac_set_6_network_page_lists_every_feature() {
+    let s = crate::i18n::s();
+    let st = page(SettingsPage::Network);
+    let shown = words(&st);
+    for f in &crate::network::FEATURES {
+        assert!(has(&shown, (f.name)(s)));
+        assert!(!(f.on)(&st.settings));
+    }
+}
+
+/// AC-SET-7: About shows the version (Cargo's), the build id, the licence id, and View licence
+/// shows the bundled text; the links are messages (nothing is fetched by drawing the page).
+#[test]
+fn ac_set_7_about_shows_version_and_licence() {
+    let mut st = page(SettingsPage::About);
+    st.build_id = "abc1234";
+    let shown = words(&st);
+    assert!(has(&shown, concat!("v", env!("CARGO_PKG_VERSION"))));
+    assert!(has(&shown, "abc1234"));
+    assert!(has(&shown, "GPL-3.0-or-later"));
+    assert!(has(&shown, crate::i18n::s().view_licence));
+    assert!(
+        !has(&shown, "GNU GENERAL PUBLIC LICENSE"),
+        "closed: not shaped"
+    );
+    let _ = st.update(Message::AboutLicence(true));
+    let shown = words(&st);
+    assert!(has(&shown, "GNU GENERAL PUBLIC LICENSE"));
+    assert!(has(&shown, crate::i18n::s().hide_licence));
+    assert!(about_page::REPO.starts_with("https://github.com/"));
+}
+
+/// AC-SET-8: the libraries list is every direct dependency of the workspace's crates, with the
+/// licence Cargo has for it (run `python3 scripts/third-party.py` when this fails).
+#[test]
+fn ac_set_8_third_party_list_is_current() {
+    let meta = crate::network::tests::cargo_metadata();
+    let want = crate::network::tests::direct_dependencies(&meta);
+    let have: std::collections::BTreeSet<String> = about_page::libraries()
+        .map(|(n, _)| n.to_string())
+        .collect();
+    assert_eq!(have, want, "third-party.txt is out of date");
+    assert!(about_page::libraries().any(|(n, l)| n == "iced" && l == "MIT"));
+    assert!(about_page::libraries().all(|(_, l)| !l.trim().is_empty()));
+}

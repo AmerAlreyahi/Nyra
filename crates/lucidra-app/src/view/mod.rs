@@ -25,7 +25,7 @@ mod player;
 pub mod search;
 pub mod settings;
 mod settings_mode;
-mod shortcuts;
+pub mod shortcuts;
 pub mod song;
 pub(crate) mod surface;
 pub mod video;

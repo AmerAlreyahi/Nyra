@@ -29,7 +29,7 @@ use lucidra_kit::theme_preview::mini_window;
 use lucidra_kit::themes::{self, THEMES, Theme, c, on};
 use lucidra_kit::tokens::Role;
 use lucidra_kit::tooltip::Why;
-use lucidra_kit::{dir, empty_state, focus};
+use lucidra_kit::{dir, focus};
 
 use crate::app::{Message, SETTINGS_PAGE_ID, SETTINGS_SEARCH_ID, SettingsPage, State};
 use crate::i18n::{self, Strings};
@@ -124,25 +124,36 @@ pub fn view<'a>(state: &'a State, page: SettingsPage, s: &'static Strings) -> El
 }
 
 // One page of the dialog per file (ADR 0019); the children see this file's items and imports.
+mod about_page;
 mod appearance;
 mod body;
+mod general_page;
 mod library_page;
 mod metrics;
 mod nav;
+mod network_page;
 mod player_page;
 mod search;
+mod shortcuts_page;
 mod widgets;
 
+use self::about_page::*;
 pub use self::appearance::glass_section;
 use self::appearance::*;
 use self::body::*;
+use self::general_page::*;
 use self::library_page::*;
 use self::metrics::*;
 use self::nav::*;
+use self::network_page::*;
 use self::player_page::*;
 use self::search::*;
+use self::shortcuts_page::*;
 use self::widgets::*;
 
+#[cfg(test)]
+#[path = "settings_pages_tests.rs"]
+mod pages_tests;
 #[cfg(test)]
 #[path = "settings_tests.rs"]
 mod tests;
