@@ -126,7 +126,8 @@ fn ac_mk_7_windows_media_keys_reach_on_event() {
     press(
         "play/pause",
         &|| session.TryTogglePlayPauseAsync()?.join(),
-        Event::Toggle,
+        // (the shell turns a toggle into the button the state allows: Pause while Playing)
+        Event::Pause,
     );
     press("next", &|| session.TrySkipNextAsync()?.join(), Event::Next);
     press(
