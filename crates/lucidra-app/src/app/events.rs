@@ -75,6 +75,10 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
     match event {
         Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => Some(Message::Held(m)),
         Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => match key.as_ref() {
+            // the hardware media keys: whatever has the focus, whichever route is shown
+            Key::Named(n) if os_media::media_key(n).is_some() => {
+                os_media::media_key(n).map(|ev| Message::OsMedia(os_media::Msg::Event(ev)))
+            }
             Key::Named(Named::ArrowLeft) if modifiers.alt() => Some(Message::ArrowKey(true)),
             Key::Named(Named::ArrowRight) if modifiers.alt() => Some(Message::ArrowKey(false)),
             Key::Named(Named::ArrowUp) if free && only_alt(modifiers) => {

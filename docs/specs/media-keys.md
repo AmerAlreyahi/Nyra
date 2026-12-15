@@ -23,6 +23,17 @@ Now Playing, Linux MPRIS) should control Lucidra's current song or film.
 - **AC-MK-6 Proof.** Unit tests of the adapter with a fake OS backend; a real-backend smoke test where CI
   can (Linux MPRIS on a session bus via `dbus-run-session`; Windows/macOS: registration succeeds or skips
   visibly); binary size delta; the `souvlaki` dependency justified (AGENTS rule 9).
+- **AC-MK-7 Windows round trip.** On Windows a test registers `OsMedia` on a real window and presses
+  Play/Pause, Next and Previous on its SMTC session through the shell's session manager
+  (`tests/os_media_windows.rs`); `on_event` receives `Pause` (the shell turns a toggle into the button the state allows), `Next`, `Previous`.
+- **AC-MK-8 Keyboard media keys.** With Lucidra focused, Windows delivers the keyboard's media keys to the
+  window as key presses (winit does not pass them to the shell, so SMTC never sees them). The shell's
+  `on_event` turns `MediaPlayPause/Play/Pause/TrackNext/TrackPrevious/Stop` into the same `os_media::Event`s
+  (`os_media::media_key`), whatever has the focus; `os_media::to_app_message` stays the one mapping to the
+  song, the video and the mini player. Off in Settings: ignored. `WM_APPCOMMAND` is left to the default
+  procedure (the shell turns it into SMTC events).
+- **AC-MK-9 Once.** One press that arrives twice (key + SMTC) acts once: an identical discrete command
+  within 150 ms of the last is dropped (`Controller::accept`); seeks always pass.
 
 ## Out of scope
 

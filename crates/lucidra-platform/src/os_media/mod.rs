@@ -402,14 +402,23 @@ fn souvlaki_worker(
                     match make_controls(hwnd) {
                         Ok(mut c) => {
                             let cb = on_event.clone();
-                            let ok = catch_unwind(AssertUnwindSafe(|| {
+                            let ok = match catch_unwind(AssertUnwindSafe(|| {
                                 c.attach(move |ev| {
                                     if let Some(mapped) = map_event(ev) {
                                         cb(mapped);
                                     }
                                 })
-                            }))
-                            .is_ok_and(|r| r.is_ok());
+                            })) {
+                                Ok(Ok(())) => true,
+                                Ok(Err(e)) => {
+                                    eprintln!("lucidra: media keys could not attach: {e:?}");
+                                    false
+                                }
+                                Err(_) => {
+                                    eprintln!("lucidra: media keys could not attach (panic)");
+                                    false
+                                }
+                            };
                             if ok {
                                 controls = Some(c);
                             } else {
@@ -419,7 +428,8 @@ fn souvlaki_worker(
                                 break;
                             }
                         }
-                        Err(_) => {
+                        Err(why) => {
+                            eprintln!("lucidra: media keys unavailable: {why}");
                             cover_file.clear();
                             break;
                         }
