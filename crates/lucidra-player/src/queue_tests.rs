@@ -375,3 +375,131 @@ fn ac_qc_4_the_shuffled_play_order_stays_whole_through_edits() {
         }
     }
 }
+
+/// A shuffled queue of `n`: item `play` playing, seeded.
+fn shuffled(n: usize, seed: u64, play: usize) -> Queue<usize> {
+    let mut q = Queue::new();
+    q.seed(seed);
+    q.add(0..n);
+    q.set_shuffle(true);
+    q.play(play);
+    q
+}
+
+/// AC-SHUF-1: with shuffle on the rows are the play order from the playing item: row 0 plays now,
+/// the second row is exactly what Next plays, through the whole queue (20 seeds).
+#[test]
+fn ac_shuf_1_the_second_row_is_what_next_plays() {
+    for seed in 1..=20u64 {
+        let mut q = shuffled(12, seed, (seed % 12) as usize);
+        assert_eq!(q.rows(), 12);
+        assert_eq!(q.current_row(), Some(0));
+        let mut seen = vec![];
+        while q.rows() > 1 {
+            let second = q.item_at_row(1);
+            assert_eq!(second, q.peek_next(Advance::User), "seed {seed}");
+            let rows: Vec<usize> = q.row_items().copied().collect();
+            assert_eq!(rows.len(), q.rows());
+            assert_eq!(Some(rows[1]), second);
+            seen.push(q.item_at_row(0).unwrap());
+            q.next(Advance::User);
+        }
+        seen.push(q.item_at_row(0).unwrap());
+        seen.sort_unstable();
+        assert_eq!(seen, (0..12).collect::<Vec<_>>(), "seed {seed}: each once");
+    }
+}
+
+/// AC-SHUF-1: the rows are not the list (it would not pass for the identity by luck).
+#[test]
+fn ac_shuf_1_the_shuffled_rows_differ_from_the_list() {
+    let differs = (1..=20u64)
+        .filter(|&seed| {
+            let q = shuffled(12, seed, 0);
+            let rows: Vec<usize> = q.row_items().copied().collect();
+            rows != q.items().to_vec()
+        })
+        .count();
+    assert!(differs >= 18, "{differs} of 20");
+}
+
+/// AC-SHUF-2: removing the item a row shows removes that song, whatever the row's place; the rows
+/// after it keep their order (20 seeds).
+#[test]
+fn ac_shuf_2_removing_a_row_removes_that_song() {
+    for seed in 1..=20u64 {
+        for row in [1, 2, 5, 11] {
+            let mut q = shuffled(12, seed, 3);
+            let before: Vec<usize> = q.row_items().copied().collect();
+            // (the items are numbers: an item's value is its first list index)
+            let item = q.item_at_row(row).unwrap();
+            assert_eq!(q.get(item), Some(&before[row]), "the row shows that song");
+            let (gone, was_current) = q.remove(item).unwrap();
+            assert_eq!((gone, was_current), (before[row], false), "that song went");
+            let mut want = before.clone();
+            want.remove(row);
+            let rows: Vec<usize> = q.row_items().copied().collect();
+            assert_eq!(rows, want, "seed {seed} row {row}");
+            assert_eq!(q.len(), 11);
+        }
+    }
+}
+
+/// AC-SHUF-2: play on a row plays that song and it leads the rows; play next on a row puts that
+/// song in row 1; a move changes the play order (what Next plays) and never the playing row.
+#[test]
+fn ac_shuf_2_play_play_next_and_move_act_on_the_row_shown() {
+    for seed in 1..=20u64 {
+        let mut q = shuffled(10, seed, 0);
+        // play next: the song of row 6 is row 1 and what Next plays
+        let item = q.item_at_row(6).unwrap();
+        let at = q.play_next(item).unwrap();
+        assert_eq!(q.row_of(at), Some(1), "seed {seed}");
+        assert_eq!(q.peek_next(Advance::User), Some(at));
+        // move down: row 1 to row 3 (twice); its song is now the third next
+        let song = q.item_at_row(1).unwrap();
+        assert_eq!(q.move_row(1, 2), Some(3));
+        assert_eq!(q.item_at_row(3), Some(song));
+        // the playing row cannot go, nothing goes above it
+        let playing = q.item_at_row(0).unwrap();
+        assert_eq!(q.move_row(0, 3), Some(0));
+        assert_eq!(q.move_row(2, -9), Some(1));
+        assert_eq!(q.item_at_row(0), Some(playing));
+        assert_eq!(
+            q.move_row(1, -1),
+            Some(1),
+            "already first below the playing one"
+        );
+        assert_eq!(q.move_row(99, 1), None);
+        // a move changed the play order, not the list
+        let list = q.items().to_vec();
+        q.move_row(2, 1);
+        assert_eq!(q.items(), list);
+        // play on row 4: that song plays and leads
+        let pick = q.item_at_row(4).unwrap();
+        q.play(pick);
+        assert_eq!((q.current(), q.current_row()), (Some(pick), Some(0)));
+    }
+}
+
+/// AC-SHUF-3: with shuffle off the rows are the list: row = index, as before.
+#[test]
+fn ac_shuf_3_shuffle_off_rows_are_the_list() {
+    let mut q = q(6);
+    q.play(2);
+    assert_eq!(q.rows(), 6);
+    assert_eq!(
+        (0..6).filter_map(|r| q.item_at_row(r)).collect::<Vec<_>>(),
+        [0, 1, 2, 3, 4, 5]
+    );
+    assert_eq!(q.current_row(), Some(2));
+    assert_eq!(q.row_of(4), Some(4));
+    assert_eq!(q.move_row(1, 2), Some(3));
+    assert_eq!(q.items(), &[0, 2, 3, 1, 4, 5]);
+    q.next(Advance::User);
+    assert_eq!(q.rows(), 6, "next hides nothing");
+    // shuffle on then off: the list again
+    q.set_shuffle(true);
+    q.set_shuffle(false);
+    assert_eq!(q.row_items().copied().collect::<Vec<_>>(), q.items());
+}
