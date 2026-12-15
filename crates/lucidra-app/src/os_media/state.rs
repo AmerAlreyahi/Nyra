@@ -18,8 +18,8 @@ use crate::video::Video;
 
 use super::{Msg, clear_receiver, events, install_receiver};
 
-/// Two identical media commands closer than this are one press.
-const SAME_PRESS: std::time::Duration = std::time::Duration::from_millis(150);
+/// Two identical media commands closer than this (seconds) are one press.
+const SAME_PRESS: f64 = 0.15;
 
 /// Cheap, allocation-free key computed on every `sync` (including 60 fps ticks and mouse moves)
 /// so unchanged updates short-circuit without building `Metadata` strings or cloning anything.
@@ -164,7 +164,7 @@ impl Controller {
         }
         if let Some((last, at)) = self.last_command
             && last == ev
-            && now.saturating_duration_since(at) < SAME_PRESS
+            && now.saturating_duration_since(at) < secs(SAME_PRESS)
         {
             return false;
         }
