@@ -405,6 +405,8 @@ fn review_mk_9_media_keys_toggle_off_unregisters_through_state_update() {
 fn review_mk_9_quit_unregisters_through_state_update() {
     let (mut s, fake, _) = app_with_song();
     assert!(s.os_media.registered());
+    // (✕ with a song hides instead since spec BG: the switch off is the plain quit)
+    s.settings.player.background_music = false;
 
     let _ = s.update(Message::CloseRequested(iced::window::Id::unique()));
     assert!(!s.os_media.registered());
