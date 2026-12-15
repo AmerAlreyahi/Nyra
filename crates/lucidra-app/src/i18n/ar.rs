@@ -604,6 +604,7 @@ pub static AR: Strings = Strings {
     about_profile: "ملف GitHub",
     view_licence: "عرض الترخيص",
     view_credits: "عرض الشكر والتقدير",
+    v_transparent: "شفافة",
     licence_d: "يحق لك استخدام Lucidra ودراسته ومشاركته وتعديله وفق هذه الشروط",
     kw_licence: "ترخيص رخصة حقوق النشر شروط قانوني",
     made_by_others: "من صنع آخرين",

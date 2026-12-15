@@ -56,17 +56,19 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // (it fades out when it hides and in when it comes back: CHROME_OUT / CHROME_IN)
     let alpha = Fades::alpha(&state.fades.viewer, chrome_on);
     let chrome = alpha > 0.0;
-    // the stage: what lies under the photo (the checker for a transparent one)
-    let stage_kind = match slot.is_some_and(|s| s.alpha && s.level.is_some()) {
-        true => Stage::Checker,
-        false => Stage::Theme,
-    };
+    // the stage: what lies under the photo; a transparent one keeps the theme's own, with a soft
+    // accent glow over it (no checkerboard, docs/specs/viewer-transparent.md)
+    let stage_kind = Stage::Theme;
+    let glows = slot.is_some_and(|s| s.alpha && s.level.is_some());
     // (the window's edge to the panel's far side: the edge button keeps its own inset from there;
     // it glides clear as the panel comes in)
     let panel_room = (info::WIDTH + v::EDGE) * Fades::alpha(&state.fades.info, settings.info);
     // the photo's area as its stage widget last reported it
     let area = vw.viewport;
     let mut layers: Vec<Element<'a, Message>> = vec![media::stage(stage_kind, Space::new())];
+    if glows {
+        layers.push(lucidra_kit::glow::glow());
+    }
     if vw.slideshow.active {
         let controls_on = vw.slideshow.controls;
         let ss_alpha = Fades::alpha(&state.fades.viewer, controls_on);
@@ -600,7 +602,15 @@ fn top<'a>(
     match &state.viewer.edits.renaming {
         // F2: the name is a field (design-silent: the pill's own look, the field inside it)
         Some(r) => start.push(rename_field(r, position)),
-        None if !name.is_empty() => start.push(bar::title(name, position, TITLE_ROOM)),
+        None if !name.is_empty() => {
+            // (a transparent picture says so in its pill, after the position)
+            let tag = state
+                .viewer
+                .slot()
+                .is_some_and(|s| s.alpha && s.level.is_some())
+                .then_some(s.v_transparent);
+            start.push(bar::title_tagged(name, position, TITLE_ROOM, tag))
+        }
         None => {}
     }
     let end: Vec<Element<'a, Message>> = match cfg!(target_os = "macos") {
