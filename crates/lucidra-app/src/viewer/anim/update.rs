@@ -170,8 +170,10 @@ impl Viewer {
         self.next_generation += 1;
         let generation = self.next_generation;
         let now = self.now();
+        let flip = self.turns.get(&path).is_some_and(|t| t.flip);
         self.anim.start(path, generation, info, now);
         self.anim.frame_size = frame_size;
+        self.anim.want_flip = flip;
         self.anim.source = source;
         self.anim_decode_ahead();
     }
@@ -335,6 +337,12 @@ impl Viewer {
                         }
                     }
                 }
+                if kind == AllocKind::Mirror
+                    && self.anim.is_playing()
+                    && self.anim.armed_wait.is_none()
+                {
+                    let _ = self.anim.tick(now);
+                }
                 self.anim_decode_ahead();
             }
         }
@@ -464,18 +472,17 @@ impl Viewer {
         self.anim.decoding = true;
 
         let flip = self.turns.get(&path).is_some_and(|t| t.flip);
+        let want_mirror = mirror_current.unwrap_or(flip);
         let cur = self.anim.current.clone();
-        // On flip with `keep_ring`, mirror `current` + `ring` frames in memory on the worker so
-        // playback continues with zero pause and zero re-decoding (round-5 item 4).
-        let to_mirror: Vec<FrameEntry> = if let Some(want_flip) = mirror_current {
-            cur.iter()
-                .chain(self.anim.ring.iter())
-                .filter(|f| f.flipped != want_flip)
-                .cloned()
-                .collect()
-        } else {
-            Vec::new()
-        };
+        // Whenever any kept `current` or `ring` frame doesn't match `want_mirror` (e.g. a flip,
+        // or a resize that cancelled an in-flight flip mirror), mirror it in memory on the worker
+        // so playback never stalls waiting for a matching flip tag (round-5 item 4, round-6 item 4).
+        let to_mirror: Vec<FrameEntry> = cur
+            .iter()
+            .chain(self.anim.ring.iter())
+            .filter(|f| f.flipped != want_mirror)
+            .cloned()
+            .collect();
         let after_idx = if keep_ring {
             self.anim
                 .ring
@@ -581,9 +588,7 @@ impl Viewer {
                     if ticket.cancelled() {
                         return;
                     }
-                    if let Some(want_flip) = mirror_current
-                        && !to_mirror.is_empty()
-                    {
+                    if !to_mirror.is_empty() {
                         let mut mirrored = Vec::with_capacity(to_mirror.len());
                         for f in to_mirror {
                             if ticket.cancelled() {
@@ -604,7 +609,7 @@ impl Viewer {
                                     width: *width,
                                     height: *height,
                                     delay: f.delay,
-                                    flipped: want_flip,
+                                    flipped: want_mirror,
                                     alloc: None,
                                 });
                             }
@@ -686,6 +691,7 @@ impl Viewer {
             return;
         }
         let want_flip = self.turns.get(path).is_some_and(|t| t.flip);
+        self.anim.want_flip = want_flip;
         let pending = self.anim.pending_seek;
         self.restart_after_current(self.room(), pending, Some(want_flip), pending.is_none());
     }

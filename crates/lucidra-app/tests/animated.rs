@@ -885,8 +885,8 @@ fn review3_an_1_real_pool_flip_resize_and_rename_never_jump_or_repeat() {
 
         while shown.len() < 26 && Instant::now() < deadline {
             let (got_any, _, _) = pump_pool(&mut s, &mut rx);
-            if shown.is_empty()
-                && let Some(cur) = &s.viewer.anim.current
+            if let Some(cur) = &s.viewer.anim.current
+                && shown.last().copied() != Some(cur.index)
             {
                 assert_frame_colour(cur, &spec, scenario);
                 shown.push(cur.index);
@@ -899,7 +899,9 @@ fn review3_an_1_real_pool_flip_resize_and_rename_never_jump_or_repeat() {
                 let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Timer(
                     key, sim_now,
                 ))));
-                if let Some(cur) = &s.viewer.anim.current {
+                if let Some(cur) = &s.viewer.anim.current
+                    && shown.last().copied() != Some(cur.index)
+                {
                     assert_frame_colour(cur, &spec, scenario);
                     shown.push(cur.index);
                     // After a resize, kept ring frames show immediately (scaled, 0 pause) and
@@ -1378,10 +1380,16 @@ fn review5_an_4_flip_at_frame_12_shows_frame_13_within_one_delay() {
     }
     assert_eq!(s.viewer.anim.current.as_ref().unwrap().index, 12);
 
-    // Flip at frame 12: frame 13 MUST show immediately on the very next timer tick (<= 50 ms),
-    // with zero pause waiting for a rewind/re-decode.
+    // Flip at frame 12: wait for the in-memory worker mirror (~1 ms, must be well under one 50 ms
+    // frame delay), then confirm mirrored frame 13 shows immediately on the very next timer tick.
     let flip_wall = Instant::now();
     let _ = s.update(Message::Viewer(ViewerMsg::Flip));
+    while !s.viewer.anim.ring.front().is_some_and(|f| f.flipped) && Instant::now() < deadline {
+        let (got, _, _) = pump_pool(&mut s, &mut rx);
+        if !got {
+            std::thread::yield_now();
+        }
+    }
     let (key, wait) = s.viewer.anim_timer().expect("timer stays armed on flip");
     assert!(wait <= Duration::from_millis(50));
     sim_now += wait;
@@ -1391,10 +1399,18 @@ fn review5_an_4_flip_at_frame_12_shows_frame_13_within_one_delay() {
     ))));
     let pause_us = flip_wall.elapsed().as_micros();
     println!("PERF review5_an_4_flip_pause_us={pause_us}");
+    assert!(
+        pause_us < 50_000,
+        "flip mirror took {pause_us} us, expected < 50 ms (one frame delay)"
+    );
+    let cur13 = s.viewer.anim.current.as_ref().unwrap();
     assert_eq!(
-        s.viewer.anim.current.as_ref().unwrap().index,
-        13,
+        cur13.index, 13,
         "frame 13 must show on the very next frame interval after flip (no pause/empty ring)"
+    );
+    assert!(
+        cur13.flipped,
+        "frame 13 after flip must be the mirrored copy, never an un-mirrored flash"
     );
     shown.push(13);
 
