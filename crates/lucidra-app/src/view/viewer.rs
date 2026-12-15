@@ -70,7 +70,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     if vw.slideshow.active {
         let controls_on = vw.slideshow.controls;
         let ss_alpha = Fades::alpha(&state.fades.viewer, controls_on);
-        layers.push(slideshow::photo_layer(state, stage_kind, controls_on));
+        layers.push(slideshow::photo_layer(state, stage_kind));
         layers.push(match ss_alpha > 0.0 {
             true => ride(ss_alpha, Edge::Bottom, || {
                 slideshow::control_layer(state, s)
@@ -112,7 +112,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 vw,
                 slot,
                 media::stage_colour(stage_kind),
-                !chrome_on && !vw.over.any(),
+                vw.pointer_hidden(),
             )
             .unwrap_or_else(Photo::empty);
             photo.spin = vw.spin_at(state.now);

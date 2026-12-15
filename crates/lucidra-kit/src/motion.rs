@@ -110,6 +110,15 @@ pub const SCROLLBAR_FADE: Duration = Duration::from_millis(300);
 // --- Behaviour timers (not animations, but time the user feels: defined once, here) ---
 /// Media chrome hides after this long without the pointer or a key (viewer, player).
 pub const IDLE: Duration = Duration::from_millis(2000);
+/// Pointer movement under this many px does not wake the chrome.
+pub const WAKE_SLOP: f32 = 3.0;
+/// Pointer activity: records `at` and says whether it moved far enough to wake the chrome
+/// (the Viewer and the Player share it, so the rule is one).
+pub fn woke(last: &mut Option<iced::Point>, at: iced::Point) -> bool {
+    let far = last.is_none_or(|p| p.distance(at) > WAKE_SLOP);
+    *last = Some(at);
+    far
+}
 /// The idle warm-up of the glass pipeline starts this long after the window opened (the library has
 /// drawn its first screen; a one-shot wait, not a poll), reads the adapter probe `WARM_PROBE` later
 /// and keeps its empty primitive in the view for `WARM_HOLD` (a frame or two).
