@@ -40,6 +40,9 @@ pub struct Metadata {
     pub duration: Option<Duration>,
     /// Stable key identifying the cover art (so equality checks never hash pixels).
     pub cover_key: Option<String>,
+    /// Monotonic play counter bumped on every new item or track restart so MPRIS `mpris:trackid`
+    /// is unique even for repeat-one or tracks with identical tags (review3_mk_5).
+    pub play_seq: u64,
 }
 
 /// Playback state and position published to the OS panel.

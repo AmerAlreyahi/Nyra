@@ -15,6 +15,7 @@ fn ac_mk_2_throttle_sends_metadata_on_change_and_position_at_most_once_per_secon
         album: Some("Tides".into()),
         duration: Some(Duration::from_secs(240)),
         cover_key: Some("k1".into()),
+        ..Default::default()
     };
 
     // First publish sends both metadata and playback.

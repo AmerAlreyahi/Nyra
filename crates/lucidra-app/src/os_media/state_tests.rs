@@ -597,3 +597,50 @@ fn review2_mk_6_dead_backend_restarts_at_most_once_per_media_change() {
     assert_eq!(starts.load(Ordering::Relaxed), 3);
     assert!(ctl.registered());
 }
+
+#[test]
+fn review3_mk_5_identical_tags_and_repeat_one_bump_play_seq() {
+    let fake = FakeBackend::default();
+    let mut ctl = Controller::default();
+    ctl.set_backend(Box::new(fake.clone()));
+    let mut pl = song_player(true, 10.0);
+    // Add a second track with identical title/artist/album tags.
+    let mut track2 = Track::new(PathBuf::from("/music/track_copy.flac"));
+    track2.tagged(Tags {
+        title: Some("Glass Harbour".into()),
+        artist: Some("A. Composer".into()),
+        album: Some("Tides".into()),
+        seconds: Some(240.0),
+        ..Tags::default()
+    });
+    pl.queue.add(vec![track2]);
+    let v = Video::default();
+    let t0 = Instant::now();
+
+    let _ = ctl.sync(true, Some(Item::Song), &pl, &v, t0);
+    let seq1 = match fake.take().pop().unwrap() {
+        Call::Update(m, _, _) => m.play_seq,
+        other => panic!("expected Update, got {other:?}"),
+    };
+
+    // Repeat-one / restart of the same track (10 s -> 0 s): play_seq must bump.
+    pl.position = 0.0;
+    let _ = ctl.sync(true, Some(Item::Song), &pl, &v, t0 + Duration::from_secs(2));
+    let seq2 = match fake.take().pop().unwrap() {
+        Call::Update(m, _, _) => m.play_seq,
+        other => panic!("expected Update, got {other:?}"),
+    };
+    assert!(seq2 > seq1, "repeat-one restart must bump play_seq");
+
+    // Next track with identical tags: play_seq must bump again.
+    pl.queue.set_current(1);
+    let _ = ctl.sync(true, Some(Item::Song), &pl, &v, t0 + Duration::from_secs(4));
+    let seq3 = match fake.take().pop().unwrap() {
+        Call::Update(m, _, _) => m.play_seq,
+        other => panic!("expected Update, got {other:?}"),
+    };
+    assert!(
+        seq3 > seq2,
+        "new item with identical tags must bump play_seq"
+    );
+}

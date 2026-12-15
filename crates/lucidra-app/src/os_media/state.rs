@@ -84,6 +84,10 @@ pub struct Controller {
     /// Media identity `(Item, meta_hash)` for which we already restarted a dead backend, capping
     /// restarts to at most once per media change (review2_mk_6).
     restarted_for: Option<(Item, u64)>,
+    /// Monotonic play counter bumped on every new item or track restart (review3_mk_5).
+    play_seq: u64,
+    last_play_item: Option<(Item, Option<usize>, u64)>,
+    last_play_pos: f64,
     throttle: Throttle,
     last_fast: Option<FastKey>,
     /// Embedded cover key last requested off-thread, and its loaded bytes (`Arc<[u8]>`).
@@ -107,6 +111,9 @@ impl Default for Controller {
             hwnd: None,
             require_hwnd: cfg!(target_os = "windows"),
             restarted_for: None,
+            play_seq: 0,
+            last_play_item: None,
+            last_play_pos: 0.0,
             throttle: Throttle::default(),
             last_fast: None,
             cover_asked: None,
@@ -269,8 +276,26 @@ impl Controller {
             }
         }
 
-        let (meta, cover, playback, need_embedded) =
-            snapshot(item, player, video, self.cover_bytes.as_ref());
+        let pos_now = match item {
+            Item::Song => player.position.max(0.0),
+            Item::Video => video.position.max(0.0),
+        };
+        let play_item = (item, key.track_idx, key.meta_hash);
+        let item_changed = self.last_play_item != Some(play_item);
+        let restarted = !item_changed && self.last_play_pos > 5.0 && pos_now < 1.5;
+        if self.play_seq == 0 || !self.registered || item_changed || restarted {
+            self.play_seq = self.play_seq.saturating_add(1);
+            self.last_play_item = Some(play_item);
+        }
+        self.last_play_pos = pos_now;
+
+        let (meta, cover, playback, need_embedded) = snapshot(
+            item,
+            player,
+            video,
+            self.cover_bytes.as_ref(),
+            self.play_seq,
+        );
 
         let mut task = Task::none();
         if let Some((ckey, art)) = need_embedded
@@ -324,6 +349,7 @@ fn snapshot(
     player: &Player,
     video: &Video,
     cached_cover: Option<&(String, Arc<[u8]>)>,
+    play_seq: u64,
 ) -> (Metadata, Option<Cover>, Playback, Option<(String, Art)>) {
     match item {
         Item::Song => {
@@ -364,6 +390,7 @@ fn snapshot(
                     album,
                     duration,
                     cover_key,
+                    play_seq,
                 },
                 cover,
                 playback,
@@ -390,6 +417,7 @@ fn snapshot(
                     album: None,
                     duration,
                     cover_key: None,
+                    play_seq,
                 },
                 None,
                 playback,

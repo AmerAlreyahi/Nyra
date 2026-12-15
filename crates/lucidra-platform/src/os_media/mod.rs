@@ -193,6 +193,7 @@ pub fn probe_registration(hwnd: Option<isize>) -> Result<(), String> {
                 album: None,
                 duration: Some(Duration::from_secs(60)),
                 cover_key: None,
+                ..Default::default()
             },
             None,
             Playback::Paused(Duration::from_secs(5)),
@@ -522,6 +523,7 @@ mod tests {
             album: Some("Tides".into()),
             duration: Some(Duration::from_secs(180)),
             cover_key: Some("k1".into()),
+            ..Default::default()
         };
         let blank = metadata::blank_cover_url().expect("blank 1x1 PNG URL");
         assert!(blank.starts_with("file://") && blank.ends_with(".png"));
