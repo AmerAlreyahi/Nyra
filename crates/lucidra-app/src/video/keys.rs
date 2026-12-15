@@ -58,6 +58,7 @@ impl Video {
             Key::Fullscreen => Msg::Fullscreen,
             Key::AbLoop => Msg::AbLoop(abloop::Action::CycleAb),
             Key::LoopFile => Msg::AbLoop(abloop::Action::ToggleLoop),
+            Key::Step { forward } => Msg::Step(forward),
             Key::Enter => match self.resume_shown() {
                 true => Msg::Resume,
                 false => return Task::none(),
@@ -94,6 +95,26 @@ impl Video {
         }
     }
 
+    /// Opens `entry` (the previous or next film, or a row of Up next): the one in the Player
+    /// leaves its place in the resume list, the list stays, the card or the expanded Player
+    /// stays as it was (AC-NV-1, AC-NV-3: an earlier film shows the resume card as ever).
+    pub(super) fn step_to(
+        &mut self,
+        entry: Option<playlist::Entry>,
+        settings: &mut Settings,
+        fx: &mut Effects,
+    ) -> Task<Msg> {
+        let Some(entry) = entry else {
+            return Task::none();
+        };
+        let mini = self.mini;
+        let (task, f) = self.open(entry.path, settings);
+        fx.save |= f.save;
+        self.mini = mini;
+        self.chrome = true;
+        task
+    }
+
     pub(super) fn beat(&mut self, now: Instant) {
         if self
             .volume_note
@@ -104,6 +125,11 @@ impl Video {
         if self.may_hide() && now.saturating_duration_since(self.last_move) >= IDLE {
             self.chrome = false;
             self.hover = None;
+        }
+        // the Up next card is gone when the film is played on again (the step opens the next
+        // film when its 5 s are up)
+        if self.next_card.is_some() && !self.ended {
+            self.next_card = None;
         }
         if let Some(Resume {
             since: Some(since), ..

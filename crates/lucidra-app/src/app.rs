@@ -287,6 +287,8 @@ type Wanted = (
     u64,
     lucidra_core::zoom::Zoom,
     Option<(u32, u32)>,
+    // (a film's Up next frames: the playing film's place and how many are asked)
+    Option<(usize, usize)>,
     u32,
 );
 

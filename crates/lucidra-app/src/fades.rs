@@ -133,6 +133,8 @@ pub struct Fades {
     pub video: Fader,
     pub song: Fader,
     pub panel: Fader,
+    /// The Player's Up next card (`PANEL`, opacity only).
+    pub next: Fader,
     /// The Viewer's info panel (`PANEL`).
     pub info: Fader,
     /// A viewer or player opening over the library (`HERO`).
@@ -169,6 +171,7 @@ impl Fades {
             video: Fader::new(motion::CHROME, on(targets.video), now),
             song: Fader::new(motion::CHROME, on(targets.song), now),
             panel: Fader::new(motion::PANEL, targets.panel, now),
+            next: Fader::new(motion::PANEL, false, now),
             info: Fader::new(motion::PANEL, targets.info, now),
             hero: Fader::new(motion::HERO, false, now),
             stage_out: Fader::new(motion::HERO, false, now),
@@ -350,6 +353,7 @@ impl Fades {
             &mut self.video,
             &mut self.song,
             &mut self.panel,
+            &mut self.next,
             &mut self.info,
             &mut self.hero,
             &mut self.stage_out,
@@ -385,6 +389,7 @@ impl Fades {
             self.video,
             self.song,
             self.panel,
+            self.next,
             self.info,
             self.hero,
             self.stage_out,

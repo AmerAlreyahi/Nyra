@@ -83,6 +83,12 @@ impl State {
         }
         self.fades
             .follow(fades_before, fades_now, self.ctx.as_ref(), now);
+        // the Up next card fades in (it goes at once: it is gone because the next film started
+        // or the user said no)
+        let _ = self
+            .fades
+            .next
+            .set(self.video.covers() && self.video.next_card.is_some(), now);
         self.follow_notes(now);
         self.follow_stage(now);
         // the floating player: a copy to leave by, the pick-up of a drag, its pill turning card

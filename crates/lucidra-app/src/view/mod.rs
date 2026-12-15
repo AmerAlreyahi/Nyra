@@ -8,6 +8,12 @@
 //! drags the window from its free space and resizes it from invisible edges.
 pub mod context;
 pub mod current;
+mod film_list;
+
+/// Films round the playing one whose frames Up next asks for.
+pub(crate) fn film_list_near() -> usize {
+    film_list::NEAR
+}
 mod found;
 pub mod library;
 mod music;

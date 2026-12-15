@@ -15,6 +15,9 @@ use crate::app::{Message, State};
 use crate::current::{Item, Msg, PANEL_W, Tab};
 use crate::i18n::Strings;
 
+/// The sheet's most height, as a share of the window's.
+const SHEET_SHARE: f32 = 0.6;
+
 fn on(press: Press) -> Message {
     Message::Current(Msg::Press(press))
 }
@@ -298,18 +301,44 @@ pub fn panel_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Mes
     use lucidra_kit::tokens::viewer as v;
     // (it fades in as it comes in, and out when it closes)
     let alpha = crate::fades::Fades::alpha(&state.fades.panel, state.settings.player.panel);
-    container(crate::fades::faded(alpha, || panel(state, s)))
+    let (top, bottom) = (v::TOP_BAR, super::video::panel_bottom(state));
+    let layer = container(crate::fades::faded(alpha, || panel(state, s)))
         .padding(lucidra_kit::dir::pad(Padding {
-            top: v::TOP_BAR,
+            top,
             // (coming in: a few px nearer the end edge while it enters)
             right: (v::EDGE - state.current.offsets().1).max(0.0),
-            bottom: super::video::panel_bottom(state),
+            bottom,
             left: 0.0,
         }))
         .width(Fill)
         .height(Fill)
-        .align_x(lucidra_kit::dir::end())
-        .into()
+        .align_x(lucidra_kit::dir::end());
+    match narrow_sheet(state) {
+        // a sheet above the bar, across the window, at most this much of its height (AC-NV-5)
+        true => layer
+            .padding(lucidra_kit::dir::pad(Padding {
+                top: (state.window_size.height - bottom - SHEET_SHARE * state.window_size.height)
+                    .max(top),
+                right: v::EDGE,
+                bottom,
+                left: v::EDGE,
+            }))
+            .into(),
+        false => layer.into(),
+    }
+}
+
+/// A film's Player under 800 px: its list is a sheet above the bar, not a side panel.
+fn narrow_sheet(state: &State) -> bool {
+    state.video.covers() && state.video.narrow()
+}
+
+/// The panel's width: the side panel's, or the sheet's (the window less its two edges).
+fn panel_w(state: &State) -> f32 {
+    match narrow_sheet(state) {
+        true => (state.window_size.width - 2.0 * lucidra_kit::tokens::viewer::EDGE).max(0.0),
+        false => PANEL_W,
+    }
 }
 
 fn panel<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
@@ -329,7 +358,7 @@ fn panel<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         (Tab::UpNext, Some(Item::Song)) => {
             super::player::queue_in_panel(&state.player, state.window_size.height, state.now, s)
         }
-        (Tab::UpNext, _) => film_up_next(state),
+        (Tab::UpNext, _) => super::film_list::up_next(state),
         (Tab::Info, _) => lucidra_kit::scroll::scroll(
             iced::widget::column(info_rows(state, s))
                 .spacing(lucidra_kit::scale::len(12.0))
@@ -344,7 +373,7 @@ fn panel<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         "Esc",
         Some(Message::Current(Msg::Panel)),
     );
-    let panel = info::over_media_with(tabs, close, body, PANEL_W);
+    let panel = info::over_media_with(tabs, close, body, panel_w(state));
     // (the pointer over the panel keeps the chrome: it never hides while the panel is open)
     mouse_area(panel)
         .on_enter(Message::Current(Msg::Over(
@@ -356,43 +385,6 @@ fn panel<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             false,
         )))
         .into()
-}
-
-/// Up next for a film: the film itself, highlighted.
-// ponytail: one row until the Player has a playlist (video spec out of scope 3).
-fn film_up_next<'a>(state: &'a State) -> Element<'a, Message> {
-    use lucidra_kit::text;
-    use lucidra_kit::themes::c;
-    use lucidra_kit::tokens::Role;
-    let v = &state.video;
-    let length = v
-        .duration
-        .map(|d| lucidra_kit::scrubber::timecode(d as f32, d as f32))
-        .unwrap_or_default();
-    let row = lucidra_kit::dir::row(vec![
-        text::own(Role::ROW_TITLE, "\u{25B6}")
-            .color(c().accent)
-            .into(),
-        container(text::own(Role::ROW_TITLE, v.title()).color(c().text))
-            .width(Fill)
-            .align_x(lucidra_kit::dir::start())
-            .into(),
-        text::own(Role::META, length)
-            .font(text::mono(iced::font::Weight::Normal))
-            .color(c().text_sub)
-            .into(),
-    ])
-    .spacing(10)
-    .align_y(iced::Center);
-    container(container(row).padding([8.0, 10.0]).width(Fill).style(|_| {
-        container::Style::default()
-            .background(c().accent_soft)
-            .border(iced::Border::default().rounded(8.0))
-    }))
-    .padding([8.0, 8.0])
-    .width(Fill)
-    .height(Fill)
-    .into()
 }
 
 /// The Info tab: the file, its folder, its length and its format.

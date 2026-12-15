@@ -202,17 +202,43 @@ impl Video {
                 self.scrubbing = false;
                 self.over.clear();
                 self.mini = true;
-                if self.fullscreen {
-                    return self.set_fullscreen(false);
-                }
+                let small = self.window_min(false);
+                return match self.fullscreen {
+                    true => Task::batch([self.set_fullscreen(false), small]),
+                    false => small,
+                };
             }
             Msg::Expand => {
                 self.mini = false;
                 self.show_chrome();
+                return self.window_min(true);
+            }
+            Msg::Step(forward) => {
+                return self.step_to(self.list.step(forward).cloned(), settings, fx);
+            }
+            Msg::PlayAt(i) => {
+                let entry = self.list.entries.get(i).cloned();
+                return self.step_to(entry, settings, fx);
+            }
+            Msg::CancelNext => self.next_card = None,
+            Msg::AutoNext(on) => {
+                settings.player.autoplay_next = on;
+                if !on {
+                    self.next_card = None;
+                }
+                fx.save = true;
             }
             Msg::Moved(at) => self.moved(at),
             Msg::Over(region, over) => self.over.set(region, over),
-            Msg::Beat(now) => self.beat(now),
+            Msg::Beat(now) => {
+                self.beat(now);
+                if self
+                    .next_card
+                    .is_some_and(|since| now.saturating_duration_since(since) >= NEXT_AFTER)
+                {
+                    return self.step_to(self.list.next().cloned(), settings, fx);
+                }
+            }
             // (only once the card shows: before, the saved place must stay)
             Msg::Resume if self.resume_shown() => {
                 if let Some(r) = self.resume.take()

@@ -99,12 +99,22 @@ impl State {
         self.current.toast = None;
         tasks.push(self.close_viewer());
         self.video.viewport = self.window_size;
+        self.video.list = self.film_list(&path);
         let (task, fx) = self.video.open(path, &mut self.settings);
         if fx.save {
             self.remember();
         }
         tasks.push(task.map(Message::Video));
         Task::batch(tasks)
+    }
+
+    /// The folder of the film `path` as the Player's list (AC-NV-1), from the library; nothing
+    /// for a film the library does not hold.
+    pub(super) fn film_list(&self, path: &std::path::Path) -> video::playlist::Playlist {
+        match &self.library.catalog {
+            Some(cat) => video::playlist::Playlist::of(cat, path),
+            None => Default::default(),
+        }
     }
 
     /// A message for the Player; a save it asks for is done here.

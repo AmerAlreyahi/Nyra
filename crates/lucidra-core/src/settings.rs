@@ -428,6 +428,10 @@ pub struct Player {
     /// Settings › Player › Hardware decoding (video, AC-VIDEO-12).
     #[serde(deserialize_with = "lenient_true")]
     pub hwdec: bool,
+    /// Settings › Player › Play the next video automatically (AC-NV-2): at a film's end the next
+    /// one in its folder starts after the Up next card's 5 s. On by default.
+    #[serde(deserialize_with = "lenient_true")]
+    pub autoplay_next: bool,
     /// The bottom corner the floating player sits in (docs/specs/floating-player.md AC-FP-5).
     #[serde(deserialize_with = "lenient")]
     pub corner: Corner,
@@ -539,6 +543,7 @@ impl Default for Player {
             queue_index: None,
             queue_position: 0.0,
             hwdec: true,
+            autoplay_next: true,
             corner: Corner::End,
             panel: false,
             stopped: false,

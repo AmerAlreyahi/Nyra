@@ -34,6 +34,7 @@ pub enum Spot {
     Server(u8),
     /// Player › Video's and Audio's rows.
     Hwdec,
+    AutoNext,
     Gapless,
     ReplayGain,
     Volume,
@@ -64,6 +65,7 @@ impl Spot {
             Spot::SlideshowTransition => 1.0,
             Spot::SkipHidden => 0.6,
             Spot::ThumbCache => 1.0,
+            Spot::AutoNext => 0.08,
             Spot::Gapless => 0.15,
             Spot::ReplayGain => 0.3,
             Spot::Volume => 0.6,
@@ -113,7 +115,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 32] = [
+pub static INDEX: [Entry; 33] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -259,6 +261,13 @@ pub static INDEX: [Entry; 32] = [
         |s| s.hwdec,
         |s| s.hwdec_d,
         |s| s.kw_hwdec,
+    ),
+    row(
+        P::Player,
+        Spot::AutoNext,
+        |s| s.nv_auto,
+        |s| s.nv_auto_d,
+        |s| s.kw_nv_auto,
     ),
     row(
         P::Player,
