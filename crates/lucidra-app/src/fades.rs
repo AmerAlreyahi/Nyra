@@ -82,8 +82,12 @@ fn confirm_of(m: Modal) -> Option<Modal> {
     matches!(m, Modal::RemoveFolder(_, Some(_))).then_some(m)
 }
 
+fn of_search(m: Modal) -> Option<Modal> {
+    (m == Modal::Search).then_some(m)
+}
+
 fn some_base(m: Modal) -> Option<Modal> {
-    Some(base_of(m)).filter(|b| *b != Modal::None)
+    Some(base_of(m)).filter(|b| !matches!(b, Modal::None | Modal::Search))
 }
 
 /// One dialog layer turns from `before` to `now_m`: in from clear (or from where it is when it
@@ -164,6 +168,10 @@ pub struct Fades {
     /// (the base dialog: Settings, the `?` sheet, a Remove confirm asked from the tree)
     pub dialog: Fader,
     pub leaving_modal: Option<Modal>,
+    /// The search window's dim and card (`motion::CHROME`: about 150 ms in, opacity only, no
+    /// scale), and the one fading out after it closed.
+    pub search: Fader,
+    pub leaving_search: Option<Modal>,
     /// The Remove-folder confirm asked from Settings, over it (its own fade; Settings stays).
     pub confirm: Fader,
     pub leaving_confirm: Option<Modal>,
@@ -192,8 +200,10 @@ impl Fades {
             menu: Fader::new(motion::WIDGET, false, now),
             leaving: None,
             menu_key: None,
-            dialog: Fader::new(motion::DIALOG, base_of(targets.modal) != Modal::None, now),
+            dialog: Fader::new(motion::DIALOG, some_base(targets.modal).is_some(), now),
             leaving_modal: None,
+            search: Fader::new(motion::CHROME, targets.modal == Modal::Search, now),
+            leaving_search: None,
             confirm: Fader::new(motion::DIALOG, confirm_of(targets.modal).is_some(), now),
             leaving_confirm: None,
             sub: Fader::new(motion::SUBMENU, false, now),
@@ -239,6 +249,7 @@ impl Fades {
             _ => {}
         }
         self.follow_dialog(before.modal, now_t.modal, now);
+        self.follow_search(before.modal, now_t, now);
         // the menu: a new one fades in; one closed by a choice is gone at once (the result
         // shows); a dismissed one (`dismiss`) fades out
         let key = menu.map(|m| (m.at, m.place.clone()));
@@ -281,6 +292,37 @@ impl Fades {
             confirm_of(now_m),
             now,
         );
+    }
+
+    /// The search window fades in and out on its own pace. Another dialog taking its place (its
+    /// action: Settings), or a page opening over it (a photo from the results), ends it at once:
+    /// two frosted layers never stack.
+    fn follow_search(&mut self, before: Modal, now_t: Targets, now: Instant) {
+        let of = |m: Modal| (m == Modal::Search).then_some(m);
+        turn_layer(
+            &mut self.search,
+            &mut self.leaving_search,
+            of(before),
+            of(now_t.modal),
+            now,
+        );
+        let page = now_t.viewer.0 || now_t.video.0 || now_t.song.0;
+        if now_t.modal != Modal::Search && (now_t.modal != Modal::None || page) {
+            self.search.jump(false, now);
+            self.leaving_search = None;
+        }
+    }
+
+    /// The search window to draw now (its opacity, and whether it is closed already, only
+    /// fading out), or `None`. `open` is `state.modal`.
+    pub fn search_look(&self, open: Modal) -> Option<(f32, bool)> {
+        look(
+            &self.search,
+            self.leaving_search,
+            of_search(open),
+            Point::ORIGIN,
+        )
+        .map(|(_, alpha, _)| (alpha, open != Modal::Search))
     }
 
     /// A submenu opens (fades in), or closes while its menu stays (fades out, drawn as it was);
@@ -376,6 +418,7 @@ impl Fades {
             &mut self.stage_out,
             &mut self.menu,
             &mut self.dialog,
+            &mut self.search,
             &mut self.confirm,
             &mut self.sub,
         ] {
@@ -390,6 +433,9 @@ impl Fades {
         }
         if self.leaving_modal.is_some() && !self.dialog.visible() {
             self.leaving_modal = None;
+        }
+        if self.leaving_search.is_some() && !self.search.visible() {
+            self.leaving_search = None;
         }
         if self.leaving_confirm.is_some() && !self.confirm.visible() {
             self.leaving_confirm = None;
@@ -414,6 +460,7 @@ impl Fades {
             self.stage_out,
             self.menu,
             self.dialog,
+            self.search,
             self.confirm,
             self.sub,
         ]

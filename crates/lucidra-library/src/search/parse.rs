@@ -91,6 +91,8 @@ fn filter(key: &str, v: &str) -> Option<Filter> {
                 })
                 .collect::<Option<_>>()?,
         ),
+        // (`year:2020..2023`: the range is `date:`'s)
+        "year" if v.contains("..") => date(v).filter(|_| v.split("..").all(|y| y.len() == 4))?,
         "year" => {
             let (from, to) = span(v).filter(|_| v.len() == 4)?;
             Filter::Date {
@@ -114,6 +116,8 @@ fn filter(key: &str, v: &str) -> Option<Filter> {
             Filter::Ratio(Cmp { op, value })
         }
         "is" => match v.to_lowercase().as_str() {
+            "favorite" | "favourite" => Filter::Is(Flag::Favorite),
+            "screenshot" => Filter::Is(Flag::Screenshot),
             "ultrawide" => Filter::Ratio(Cmp {
                 op: Op::Ge,
                 value: 2.2,
@@ -137,7 +141,7 @@ fn filter(key: &str, v: &str) -> Option<Filter> {
         "h" | "height" => Filter::Height(cmp(v, 1.0, &[])?),
         "camera" => Filter::Camera(v.to_string()),
         "lens" => Filter::Lens(v.to_string()),
-        "in" => Filter::In(v.to_string()),
+        "in" | "folder" => Filter::In(v.to_string()),
         "artist" => Filter::Artist(v.to_string()),
         "album" => Filter::Album(v.to_string()),
         "duration" => Filter::Duration(cmp(

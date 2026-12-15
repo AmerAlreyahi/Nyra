@@ -616,3 +616,14 @@ fn ac_sr_6_a_failed_query_is_told_apart_from_no_results() {
     let bad = ask(2, "wadi");
     assert!(bad.failed && bad.complete && bad.items.is_empty());
 }
+
+/// AC-SA2-5: `is:favorite` finds the favorites, `folder:` is `in:`.
+#[test]
+fn ac_sa2_5_is_favorite_and_folder_find_files() {
+    let f = library("sa2");
+    assert!(found(&f, "is:favorite").is_empty());
+    f.w.set_favorite(&[2; 32], true).unwrap();
+    assert_eq!(found(&f, "is:favorite"), [2]);
+    assert_eq!(found(&f, "-is:favorite").len(), 10);
+    assert_eq!(sorted(found(&f, "folder:Amman")), [3, 4]);
+}

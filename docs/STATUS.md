@@ -1,8 +1,7 @@
 # Lucidra — live status
 
 _The one place to see what is done, in progress and waiting. Updated by the agent after every
-step (and at the end of every session). Last update: 2026-12-15 (About, ⋯ on the wide Player bar, Up next in shuffle order, branch `claude/about-more-shuffle`)._
-step (and at the end of every session). Last update: 2026-12-15 (owner fixes, branch `claude/owner-fixes-1215`)._
+step (and at the end of every session). Last update: 2026-12-15 (Search A2, owner fixes, branch `claude/search-a2`)._
 Detail per task: [issues](https://github.com/AmerAlreyahi/lucidra/issues) · plan: [PLAN.md](../PLAN.md) ·
 roadmap: [roadmap.md](roadmap.md) · handover: [NEXT_SESSION.md](NEXT_SESSION.md).
 Once the GitHub Project board exists (steps in roadmap.md), the board takes over and this page mirrors it.
@@ -20,6 +19,8 @@ Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single 
 > 2026-12-13: the Viewer's toolbar is ONE glass pill again (as before `d5e94af`), same face as the title pill, arrows and buttons; goldens regenerated (AC-UXF-9, branch `fix/toolbar-one-pill`).
 
 ## ✅ Done
+
+- **Search A2: the search window** (branch `claude/search-a2`, 2026-12-15, owner-approved boards `design/canvas/Search-Approved-A2*.dc.html`; spec `docs/specs/search-a2.md`, AC-SA2-1..9): a press on the title-bar field, Ctrl+K or Ctrl+F opens a 900 px card under the bar over Settings' own frosted backdrop (`modal::layered_blurred`, one snapshot); the field stays sharp and lit in the bar's place and is the only field. Quick filters, Recent searches (last 8, in the settings file, each with ✕ and Clear), "Type to filter" help (`folder:`, `is:favorite`, `is:screenshot`, `year:a..b` added to the parser), and Do actions (shortcuts from `SHEET`). Typing swaps the sections for the Search page's grid (`fade::first_half` / `second_half`); ↑ ↓ Enter Esc (clear, then close); fade 150 ms in `motion::CHROME`, no scale. Goldens `shell-search-a2-{idle,open,recent}-*` in Sapphire, Daylight, OLED, LTR and RTL. Differences from the boards: spec "Differences".
 
 - **About = the approved board, ⋯ on the wide Player bar, Up next in shuffle order** (branch `claude/about-more-shuffle`, 2026-12-15, owner-approved; spec `docs/specs/about-more-shuffle.md`, AC-ABOUT-1..6, AC-MORE-1..2, AC-SHUF-1..3): (1) Settings › About is `SettingsAbout-Approved-B1-2` exactly: the logo (120 px) on a soft radial glow of the theme's accent (`lucidra_kit::glow`: 24 stacked discs, no image), "Lucidra" 36 / 700, the tagline, pills Version · Build · GPL-3.0, links Source code (opens the repo) · Licence · Credits (each toggles its text under the card) and the creator chip (the owner's round photo, 96 / 192 px PNG in `lucidra-app/assets/`, in a 2 px gap and a 2 px accent ring; "Amer Alreyahi", "Creator · @AmerAlreyahi", GitHub). No "Report an issue". The kit's lucide subset gained `code` and `file-text`. Goldens `shell-settings-about-*` (Daylight, Sapphire, OLED; LTR + RTL; Licence and Credits open). Not exact: the name's -0.02em tracking (iced has no letter spacing). (2) The wide Player bar has `⋯` before × (the narrow bar's own `Menu::More`; Video size and its submenu hang from it); goldens `player-more-wide-*`, `player-size-wide-*` and every wide-bar golden. (3) With shuffle on, Up next lists the play order from the playing song (the played ones are history, not shown), so the second row is what Next plays; every row action (click, Enter, Del, Shift+Enter, Alt+arrows, right-click menu, art window) maps row -> song through `Queue::item_at_row`; shuffle off: unchanged (rows = list). ponytail: with repeat all the wrap-around after the last row is not shown. Session `docs/sessions/2026-12-15-about-more-shuffle.md`.
 

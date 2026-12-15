@@ -176,6 +176,14 @@ pub const SHEET: [Shortcut; 38] = [
     sc(V, |s| s.k_open, &["Ctrl", "O"]),
 ];
 
+/// The keys of the shell's shortcut named `label` (the sheet's own words), when it has one.
+pub fn keys_for(label: &str, rtl: bool, s: &'static Strings) -> Option<&'static [&'static str]> {
+    SHEET
+        .iter()
+        .find(|r| r.group == Group::General && (r.label)(s) == label)
+        .map(|r| r.keys(rtl))
+}
+
 /// A group's rows as (label, keys) in a language and direction.
 pub fn rows(
     group: Group,
