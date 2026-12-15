@@ -1481,3 +1481,80 @@ fn review5_an_6_rename_before_decoder_opens_re_requests_new_path() {
     assert!(s.viewer.anim.note.is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Round-5 item 7: seeking into the truncated tail of a GIF must clear `pending_seek`, hold the
+/// last good frame, and allow subsequent `,` back-steps without getting stuck on a stale target.
+#[test]
+fn review5_an_7_truncated_seek_clears_pending_seek_and_holds_last_good_frame() {
+    use lucidra_app::viewer::Key;
+
+    let dir = std::env::temp_dir().join(format!("lucidra-review5-an-7-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let gif_path = dir.join("trunc_seek.gif");
+    let spec: Vec<([u8; 3], u32)> = (0..12)
+        .map(|i| ([((i * 20) % 255) as u8, 80, 160], 50))
+        .collect();
+    let full = img_test::animated_gif(64, 48, &spec, Some(1));
+    // Truncate at 75% so the initial 8-frame batch succeeds, then seeking to frame 11 hits the
+    // truncated tail with `last == None`.
+    let trunc = &full[..(full.len() * 3) / 4];
+    std::fs::write(&gif_path, trunc).unwrap();
+
+    let t0 = Instant::now();
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.now = t0;
+    s.viewer.clock = Some(t0);
+    let mut rx = s.viewer.take_done_rx().expect("pool channel");
+    let _ = s.viewer.open_list(vec![gif_path], 0, SIZE, None);
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while s.viewer.anim.current.is_none() && Instant::now() < deadline {
+        let _ = pump_pool(&mut s, &mut rx);
+        std::thread::yield_now();
+    }
+    assert!(s.viewer.anim.current.is_some());
+
+    // Pause, drain ring, and seek past the truncated end (target = 11).
+    let _ = s.update(Message::Viewer(ViewerMsg::Key(Key::NextPhoto)));
+    assert!(s.viewer.anim.paused);
+    s.viewer.anim.ring.clear();
+    for _ in 0..11 {
+        let _ = s.update(Message::Viewer(ViewerMsg::Key(Key::NextFrame)));
+    }
+    assert!(s.viewer.anim.pending_seek.is_some());
+
+    // Drain until the seek job finishes (`decoding == false`).
+    while s.viewer.anim.decoding && Instant::now() < deadline {
+        let (got, _, _) = pump_pool(&mut s, &mut rx);
+        if !got {
+            std::thread::yield_now();
+        }
+    }
+    // Pump one more time in case `Allocated` was queued right after `BatchDone`.
+    let _ = pump_pool(&mut s, &mut rx);
+
+    // Press `.` once more past the last good frame so the decoder immediately hits Truncated
+    // with `last == None` (emitting only BatchDone/Truncated, no SeekFrame).
+    let last_good = s.viewer.anim.current.as_ref().unwrap().index;
+    let _ = s.update(Message::Viewer(ViewerMsg::Key(Key::NextFrame)));
+    assert!(s.viewer.anim.pending_seek.is_some());
+    while s.viewer.anim.decoding && Instant::now() < deadline {
+        let (got, _, _) = pump_pool(&mut s, &mut rx);
+        if !got {
+            std::thread::yield_now();
+        }
+    }
+    let _ = pump_pool(&mut s, &mut rx);
+
+    assert!(
+        s.viewer.anim.pending_seek.is_none(),
+        "pending_seek must be cleared after a truncated seek with no new frame (got {:?})",
+        s.viewer.anim.pending_seek
+    );
+    assert_eq!(
+        s.viewer.anim.current.as_ref().unwrap().index,
+        last_good,
+        "last good frame must stay displayed after a truncated seek"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
