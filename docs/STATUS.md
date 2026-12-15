@@ -128,3 +128,4 @@ Every push and PR builds the app on Windows, Linux and macOS (CI job `app-build`
 - Kit-rendered screens still have square photo corners (fix after the shell lands).
 - Mirror the libmpv build before Phase 2 video (the Windows checksum is pinned).
 - Audio: CPU while playing with Now playing visible is 6.3 % of a core on lavapipe (≈1 redraw/s on a CPU renderer; was 16.6 % at 4 Hz); needs a real-GPU number (owner, `docs/perf.md`).
+- Player with Up next (owner, 2026-12-15, `docs/design/owner-decisions-2026-12-07.md` "Video Up next"): the bar never moves (done); the panel stops above it where they would overlap (done, wide and medium). **Open:** under 800 px the list should become a sheet above the bar and volume / speed / subtitles move into ⋯ (`ponytail:` in `view/video.rs` `panel_bottom`); the panel's new look (option A) is a separate task.

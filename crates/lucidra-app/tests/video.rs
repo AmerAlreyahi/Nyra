@@ -369,10 +369,21 @@ fn ac_video_13_shortcuts() {
 }
 
 /// AC-FP-8: the film's expanded view with the floating Up next / Info panel (rev 4 frames 4, 8):
-/// the controls card's end 16 px before the panel, Up next · ⌄ · × in the card.
+/// the controls card where it always is (centred on the window), the panel stopping above it.
 #[test]
 fn ac_fp_8_film_view_with_the_panel() {
     check("fp-film-panel", Size::new(1440.0, 900.0), |s, _| {
+        s.settings.player.panel = true;
+        let _ = s.update(lucidra_app::app::Message::Search(String::new()));
+        settle(s);
+    });
+}
+
+/// Owner, 2026-12-15: at 2000 x 563 the bar stays centred on the window; the panel stops above
+/// it where they would overlap.
+#[test]
+fn player_bar_1_film_view_with_the_panel_wide() {
+    check("fp-film-panel-wide", Size::new(2000.0, 563.0), |s, _| {
         s.settings.player.panel = true;
         let _ = s.update(lucidra_app::app::Message::Search(String::new()));
         settle(s);
