@@ -163,16 +163,12 @@ fn ac_bg_5_tray_show_brings_the_window_back() {
 
 #[test]
 fn ac_bg_7_without_a_tray_close_minimises_and_never_hides() {
+    // no tray could be made (`pretend` off: the seam `hide` asks), on every platform
     let (mut s, media, _, id) = app(false);
-    // (this platform's own answer, not the test's: Linux has none)
-    s.bg.pretend = false;
     let _ = s.update(Message::CloseRequested(id));
-    if lucidra_platform::tray::AVAILABLE {
-        assert!(!s.os_media.registered() || s.bg.hidden || !media.take().is_empty());
-    } else {
-        assert!(!s.bg.hidden, "never hidden without a tray");
-        assert!(s.os_media.registered(), "and still playing");
-    }
+    assert!(!s.bg.hidden, "never hidden without a tray");
+    assert!(s.os_media.registered(), "and still playing");
+    assert!(!media.take().contains(&"unregister"), "not a quit");
 }
 
 #[test]
