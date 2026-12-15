@@ -1,21 +1,23 @@
 // Ported from OpenCircle (https://github.com/AmerAlreyahi/OpenCircle), src/shared/kit/spinner.rs. MIT License, Copyright (c) 2026 Amer Zuher Alreyahi — see LICENSES/MIT-OpenCircle.txt. Lucidra modifications: GPL-3.0-or-later.
-//! The one loading mark (`UI.LogoSpinner`, `core/motion.js` `ocLogoSpin`):
-//! the OpenCircle logo turning one full turn every `TURN`, steady (linear),
-//! at any size; reduced motion = the logo at rest. No generic spinner or AI
-//! glyph. `turn` (0..1 of a turn) comes from the caller's frame clock, so
-//! nothing here reads a clock; only the logo's square changes between frames.
-use std::f32::consts::TAU;
+//! The one loading mark (`UI.LogoSpinner`): the logo stays still and pulses,
+//! its opacity easing (a plain sine, no scale, no overshoot) between `DIM` and
+//! 1 once every `TURN`, at any size; reduced motion = the logo at full
+//! opacity. No generic spinner or AI glyph. `turn` (0..1 of a turn) comes from the caller's frame clock, so
+//! nothing here reads a clock; only the logo's opacity changes between frames.
 use std::time::Duration;
 
 use iced::border::Radius;
 use iced::widget::{container, image};
-use iced::{Center, Element, Fill, Radians, Rotation};
+use iced::{Center, Element, Fill};
 
 use super::text::sub;
 use super::themes::c;
 use super::tokens::{Role, radius, size};
 
-/// One turn of the logo (`logoSpinnerDuration`).
+/// The logo's lowest opacity in the pulse.
+pub const DIM: f32 = 0.45;
+
+/// One pulse of the logo (`logoSpinnerDuration`).
 pub const TURN: Duration = super::motion::SPIN;
 
 /// The chat's thinking row's logo (`LogoSpinner(16)`).
@@ -30,18 +32,26 @@ pub fn turn(elapsed: Duration) -> f32 {
     super::motion::spin(elapsed)
 }
 
-/// The logo `px` square, `turn` of the way round; `still`: at rest.
+/// The logo's opacity `turn` of the way through a pulse: full at 0, `DIM` at
+/// half, a sine between (never outside `DIM..=1`); `still`: full.
+pub fn opacity(turn: f32, still: bool) -> f32 {
+    if still {
+        return 1.0;
+    }
+    super::motion::pulse(turn, DIM)
+}
+
+/// The logo `px` square, `turn` of the way through a pulse; `still`: full opacity.
 pub fn spinner<'a, Message: 'a>(
     logo: image::Handle,
     px: f32,
     turn: f32,
     still: bool,
 ) -> Element<'a, Message> {
-    let angle = if still { 0.0 } else { turn * TAU };
     image(logo)
         .width(px)
         .height(px)
-        .rotation(Rotation::Floating(Radians(angle)))
+        .opacity(opacity(turn, still))
         .into()
 }
 
