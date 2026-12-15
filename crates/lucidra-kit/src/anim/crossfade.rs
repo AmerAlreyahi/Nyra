@@ -18,6 +18,9 @@ pub struct Crossfade<T> {
     prev: Option<T>,
     /// 0 = the old, 1 = the new.
     k: Spring,
+    /// The old content leaves before the new one comes (`fade::first_half`): for pages and words,
+    /// where two see-through layers would show both. Pictures overlap (the default).
+    sequential: bool,
 }
 
 impl<T: Clone + PartialEq> Crossfade<T> {
@@ -26,6 +29,16 @@ impl<T: Clone + PartialEq> Crossfade<T> {
             cur: value,
             prev: None,
             k: Spring::at_rest(1.0, now),
+            sequential: false,
+        }
+    }
+
+    /// [`Crossfade::new`] for content that is not opaque (a page body, words): the old one is
+    /// gone before the new one shows.
+    pub fn pages(value: T, now: Instant) -> Crossfade<T> {
+        Crossfade {
+            sequential: true,
+            ..Crossfade::new(value, now)
         }
     }
 
@@ -65,13 +78,17 @@ impl<T: Clone + PartialEq> Crossfade<T> {
                 .height(Fill)
                 .into();
         };
-        let new = fade::fade(self.k.at(now).clamp(0.0, 1.0), Shift::NONE, || {
-            build(&self.cur)
-        });
-        stack![inert(build(prev)), new]
-            .width(Fill)
-            .height(Fill)
-            .into()
+        let k = self.k.at(now).clamp(0.0, 1.0);
+        let (old, new) = match self.sequential {
+            true => (fade::first_half(k), fade::second_half(k)),
+            false => (1.0, k),
+        };
+        let new = fade::fade(new, Shift::NONE, || build(&self.cur));
+        let old = match self.sequential {
+            true => fade::fade(old, Shift::NONE, || build(prev)),
+            false => build(prev),
+        };
+        stack![inert(old), new].width(Fill).height(Fill).into()
     }
 }
 

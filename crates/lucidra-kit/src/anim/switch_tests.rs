@@ -25,7 +25,7 @@ fn ac_ml_1_switch_slides_by_direction_and_mirrors_in_rtl() {
         let _rtl = dir::scope(true);
         assert_eq!(s.pose(t0).1, -motion::PAGE_SHIFT, "mirrored");
     }
-    let mid = t0 + Duration::from_millis(80);
+    let mid = t0 + Duration::from_millis(200);
     let (a, new_dx, old_dx) = s.pose(mid);
     assert!(a > 0.0 && a < 1.0 && new_dx > 0.0 && old_dx < 0.0);
     let end = t0 + motion::PAGE_OPEN;
@@ -263,4 +263,31 @@ fn ac_ml_1_switch_is_instant_when_reduced_or_on_the_cpu() {
     s.go(2, true, t0);
     assert!(!s.moving(t0));
     gpu();
+}
+
+/// A page switch never shows the old and the new page together (owner 2026-12-15: both pages
+/// drawn over each other mid-switch): at every frame one of them has no opacity, and the old one
+/// is gone before the new one comes.
+#[test]
+fn a_switch_never_has_both_pages_on_screen() {
+    gpu();
+    let t0 = Instant::now();
+    let mut s = Switch::page("a", t0);
+    s.go("b", true, t0);
+    let (mut old_seen, mut new_seen) = (false, false);
+    for ms in 0..=300u64 {
+        let now = t0 + Duration::from_millis(ms);
+        let new = s.current(now).0;
+        let old = s
+            .leaving
+            .last()
+            .map_or(0.0, |l| l.alpha * (1.0 - fade::first_half(l.k.at(now))));
+        assert!(
+            old == 0.0 || new == 0.0,
+            "{ms} ms: old {old} and new {new} together"
+        );
+        old_seen |= old > 0.0;
+        new_seen |= new > 0.0;
+    }
+    assert!(old_seen && new_seen, "both are shown, one after the other");
 }

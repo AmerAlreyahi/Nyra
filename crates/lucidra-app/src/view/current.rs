@@ -128,6 +128,8 @@ fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, 
                 scrub: scrub(state, item),
                 words: words(s),
                 width: state.float_width(),
+                picture_h: fp::picture_height(state.float_width()),
+                close: 0.0,
             }
         }
         Item::Video => {
@@ -148,6 +150,8 @@ fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, 
                 scrub: scrub(state, item),
                 words: words(s),
                 width: state.float_width(),
+                picture_h: state.float_card().picture,
+                close: state.fades.float_close.alpha(),
             }
         }
     };
@@ -175,6 +179,8 @@ fn copy<'a>(g: &'a crate::current::Gone, s: &'static Strings) -> Element<'a, Mes
             scrub: Scrubber::new(1.0, g.progress),
             words: words(s),
             width: g.width,
+            picture_h: g.picture_h,
+            close: 0.0,
         },
         on,
     )
@@ -226,6 +232,10 @@ pub fn look<'a>(state: &'a State, item: Item, s: &'static Strings) -> crate::cur
         siblings,
         progress,
         width: state.float_width(),
+        picture_h: match item {
+            Item::Video => state.float_card().picture,
+            Item::Song => 0.0,
+        },
     }
 }
 
@@ -338,7 +348,8 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
     (!layers.is_empty()).then(|| {
         // (the band the card can lie in: its height, its inset and the blur's reach, across the
         // window: both bottom corners, a drag between them)
-        let band = (fp::CARD_H + fp::INSET + 48.0).min(state.window_size.height);
+        let band = (state.float_card().height().max(fp::CARD_H) + fp::INSET + 48.0)
+            .min(state.window_size.height);
         let region = iced::Rectangle::new(
             iced::Point::new(0.0, state.window_size.height - band),
             iced::Size::new(state.window_size.width, band),
@@ -423,20 +434,20 @@ fn panel_w(state: &State) -> f32 {
     }
 }
 
-fn panel<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    use lucidra_kit::floating_toolbar::Action;
-    use lucidra_kit::icon::Icon;
-    use lucidra_kit::info_panel as info;
-    let tab = state.current.tab;
-    // (its thumb glides from one tab to the other, AC-ML-5)
-    let tabs = crate::lively::inline(
+/// The Up next / Info tabs (its thumb glides from one tab to the other, AC-ML-5).
+fn tabs_of<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    crate::lively::inline(
         state,
         crate::lively::Pick::PlayerTab,
         &[(Tab::UpNext, s.up_next), (Tab::Info, s.fp_info)],
-        tab,
+        state.current.tab,
         |t| Message::Current(Msg::Tab(t)),
-    );
-    let body: Element<'a, Message> = match (tab, state.current_item()) {
+    )
+}
+
+/// What the open tab holds.
+fn body_of<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    match (state.current.tab, state.current_item()) {
         (Tab::UpNext, Some(Item::Song)) => {
             super::player::queue_in_panel(&state.player, state.window_size.height, state.now, s)
         }
@@ -448,7 +459,31 @@ fn panel<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         )
         .height(Fill)
         .into(),
-    };
+    }
+}
+
+/// The room the removed tab pill took.
+const TAB_ROOM: f32 = 33.0;
+
+/// The song view's column (owner, 2026-12-15, boards `SongView-Approved-M12-*`): the tabs, then
+/// the open tab, inside the layout beside the cover.
+pub fn column<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    iced::widget::column![
+        // (no tab pill: the bar's queue and info buttons switch the tab; its room is kept so the
+        // content stays where it was)
+        iced::widget::Space::new().height(TAB_ROOM + 10.0),
+        body_of(state, s),
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
+}
+
+fn panel<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    use lucidra_kit::floating_toolbar::Action;
+    use lucidra_kit::icon::Icon;
+    use lucidra_kit::info_panel as info;
+    let (tabs, body) = (tabs_of(state, s), body_of(state, s));
     let close = Action::new(
         Icon::Close,
         s.close,
@@ -472,6 +507,9 @@ fn panel<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
 /// The Info tab: the file, its folder, its length and its format.
 fn info_rows<'a>(state: &'a State, s: &'static Strings) -> Vec<Element<'a, Message>> {
     use lucidra_kit::info_panel as info;
+    if state.current_item() != Some(Item::Video) {
+        return song_info_rows(state, s);
+    }
     let (path, length, format) = match state.current_item() {
         Some(Item::Video) => {
             let v = &state.video;
@@ -534,4 +572,78 @@ fn info_rows<'a>(state: &'a State, s: &'static Strings) -> Vec<Element<'a, Messa
         rows.push(info::row(s.fp_format, info::value(format, true)));
     }
     vec![info::section(s.sec_file, rows)]
+}
+
+/// The song's Info tab (boards `SongView-Approved-M12-Info`): FILE (name, folder), AUDIO (length,
+/// format line), TAGS (artist, album, year), then "Show in folder" and "Copy path". Only what the
+/// app already knows: a row it has no value for is left out (no size, date added, genre or plays:
+/// none is read today).
+fn song_info_rows<'a>(state: &'a State, s: &'static Strings) -> Vec<Element<'a, Message>> {
+    use lucidra_kit::button::{Kind, button, label};
+    use lucidra_kit::info_panel as info;
+    let pl = &state.player;
+    let Some(t) = super::player::shown(pl) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut file = Vec::new();
+    if let Some(n) = t.path.file_name() {
+        file.push(info::row(
+            s.fp_file,
+            info::value(n.to_string_lossy(), false),
+        ));
+    }
+    if let Some(d) = t.path.parent() {
+        file.push(info::row(
+            s.fp_folder,
+            info::value(d.to_string_lossy(), true),
+        ));
+    }
+    out.push(info::section(s.sec_file, file));
+    let mut audio = Vec::new();
+    if let Some(d) = pl.duration.filter(|d| *d > 0.0) {
+        audio.push(info::row(
+            s.fp_length,
+            info::value(lucidra_kit::scrubber::timecode(d as f32, d as f32), true),
+        ));
+    }
+    let format = super::player::details(state, t, s)
+        .into_iter()
+        .filter_map(|d| match d {
+            lucidra_kit::waveform::Detail::Text(x) => Some(x),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" · ");
+    if !format.is_empty() {
+        audio.push(info::row(s.fp_format, info::value(format, true)));
+    }
+    if !audio.is_empty() {
+        out.push(info::section(s.sec_audio, audio));
+    }
+    let mut tags = Vec::new();
+    if let Some(a) = t.artist() {
+        tags.push(info::row(s.mu_artist, info::value(a, false)));
+    }
+    if let Some(a) = t.album() {
+        tags.push(info::row(s.mu_album, info::value(a, false)));
+    }
+    if let Some(y) = &t.year {
+        tags.push(info::row(s.mf_year, info::value(y.clone(), true)));
+    }
+    if !tags.is_empty() {
+        out.push(info::section(s.sec_tags, tags));
+    }
+    let link = |words: &'static str, msg: Msg| {
+        button(label(words), Kind::Quiet, Some(Message::Current(msg)))
+    };
+    out.push(
+        lucidra_kit::dir::row([
+            link(s.v_show_folder, Msg::Reveal),
+            link(s.v_copy_path, Msg::CopyPath),
+        ])
+        .spacing(16)
+        .into(),
+    );
+    out
 }

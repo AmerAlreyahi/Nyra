@@ -136,6 +136,20 @@ fn step(alpha: f32) -> u8 {
     }
 }
 
+/// The one rule for two full layers that change places over one surface (a page switch, Settings'
+/// pages, the song stage leaving, a body turning into another): the old one is gone by half of
+/// the move (`first_half`: 1 -> 0 over `k` 0 -> 0.5) and the new one comes in during the other half
+/// (`second_half`: 0 -> 1 over `k` 0.5 -> 1). No frame has both on screen: a layer drawn with one
+/// opacity over another is a see-through double exposure (owner 2026-12-15, three screenshots).
+pub fn first_half(k: f32) -> f32 {
+    (k * 2.0).clamp(0.0, 1.0)
+}
+
+/// See [`first_half`].
+pub fn second_half(k: f32) -> f32 {
+    (k * 2.0 - 1.0).clamp(0.0, 1.0)
+}
+
 /// The open scope's alpha (1 outside a scope).
 pub fn alpha() -> f32 {
     f32::from(STEP.get()) / f32::from(STEPS)

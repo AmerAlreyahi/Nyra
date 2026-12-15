@@ -297,6 +297,7 @@ impl State {
     }
 
     pub(super) fn arrived(&mut self) {
+        self.thaw_recent();
         self.end_search();
         // the page slides in from the side the navigation came from (`nav_back`: Back)
         let forward = !std::mem::take(&mut self.nav_back);
@@ -332,11 +333,11 @@ impl State {
         }
         let words = key.and_then(|_| crate::view::song::words(self, crate::i18n::s()));
         match (self.stage.value().is_some(), words) {
-            (false, Some(w)) => self.stage = lucidra_kit::anim::Crossfade::new(Some(w), now),
+            (false, Some(w)) => self.stage = lucidra_kit::anim::Crossfade::pages(Some(w), now),
             (true, Some(w)) => {
                 self.stage.show(Some(w), now);
             }
-            (true, None) => self.stage = lucidra_kit::anim::Crossfade::new(None, now),
+            (true, None) => self.stage = lucidra_kit::anim::Crossfade::pages(None, now),
             (false, None) => {}
         }
     }

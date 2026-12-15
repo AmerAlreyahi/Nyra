@@ -21,7 +21,7 @@ Owner decision 2026-12-15: build Favorites now; Albums wait. PLAN.md §5 (Librar
   sections, year rail) of the favourites, videos included, newest first. A photo opened from it
   steps through the favourite photos. Nothing marked: the empty state "No favourites yet · Press the
   heart on a photo or video, or Ctrl+D, and it will be here." with "Go to Timeline" (EN and AR).
-- **AC-FAV-3 Order.** Sidebar: Library: Timeline, Favorites, Folders; Media: Music, Videos. Albums
+- **AC-FAV-3 Order.** Sidebar (superseded by G2, `docs/specs/sidebar-g2.md`): Your media: Timeline, Music, Videos; Collections: Favorites, Folders. Albums
   is hidden until it is built (ponytail, as Smart albums and Organise). Favorites shows its count.
 - **AC-FAV-4 Rules.** No bouncy motion: the heart changes colour (the toolbar's `on`), the badge
   appears with the tile; no animation of its own. Nothing on the UI thread: the marked copy of the

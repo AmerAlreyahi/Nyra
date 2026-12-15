@@ -75,9 +75,10 @@ impl Spot {
             Spot::SlideshowInterval => 0.3,
             Spot::SlideshowShuffle => 0.65,
             Spot::SlideshowTransition => 1.0,
-            Spot::StartPage | Spot::Licence => 0.0,
-            Spot::OpenShortcuts | Spot::Resume => 1.0,
-            Spot::Credits => 0.8,
+            Spot::StartPage => 0.0,
+            // ponytail: About's panels open below the card as the hit lands, so the scroll goes to
+            // the page's end (the last panel); measure the real offset if a panel hides under the fold.
+            Spot::OpenShortcuts | Spot::Resume | Spot::Licence | Spot::Credits => 1.0,
             Spot::Shortcut(i) => i as f32 / (SHEET.len() - 1) as f32,
             Spot::SkipHidden => 0.6,
             Spot::ThumbCache => 1.0,
@@ -344,14 +345,14 @@ pub static INDEX: [Entry; 39] = [
     row(
         P::About,
         Spot::Licence,
-        |s| s.view_licence,
+        |s| s.about_licence_link,
         |s| s.licence_d,
         |s| s.kw_licence,
     ),
     row(
         P::About,
         Spot::Credits,
-        |s| s.made_by_others,
+        |s| s.about_credits,
         |s| s.made_by_others_d,
         |s| s.kw_credits,
     ),

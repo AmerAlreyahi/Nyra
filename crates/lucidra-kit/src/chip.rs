@@ -619,26 +619,28 @@ pub fn link<'a, Message: Clone + 'a>(
     super::focus::press(b, radius::MENU, Some(on_press)).into()
 }
 
-/// A circular avatar with a 2 px card-colour gap and an accent ring (About
-/// page variant A). Expects a pre-masked round image so corners stay clear on
-/// the CPU renderer.
+/// A round avatar, `diameter` px, in a 2 px gap of the card's colour and a 2 px accent ring
+/// (Settings › About, `box-shadow: 0 0 0 2px card, 0 0 0 4px accent`): `diameter + 8` px in all.
+/// Expects a pre-masked round image so the corners stay clear on the CPU renderer.
 pub fn avatar_ring<'a, Message: 'a>(
     handle: iced::widget::image::Handle,
     diameter: f32,
 ) -> Element<'a, Message> {
+    const RING: f32 = 2.0;
     let photo = iced::widget::image(handle)
         .width(diameter)
         .height(diameter)
-        .content_fit(iced::ContentFit::Cover)
-        .border_radius(radius::FULL);
-    container(photo)
-        .padding(2.0)
-        .style(|_| container::Style {
-            border: Border::default()
-                .rounded(radius::FULL)
-                .width(2.0)
-                .color(c().accent),
+        .content_fit(iced::ContentFit::Cover);
+    let round = |fill: fn() -> Color| {
+        move |_: &iced::Theme| container::Style {
+            background: Some(fill().into()),
+            border: Border::default().rounded(radius::FULL),
             ..container::Style::default()
-        })
+        }
+    };
+    let gap = container(photo).padding(RING).style(round(|| c().widget));
+    container(gap)
+        .padding(RING)
+        .style(round(|| c().accent))
         .into()
 }

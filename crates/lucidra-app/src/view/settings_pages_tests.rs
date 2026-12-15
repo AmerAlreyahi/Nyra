@@ -124,26 +124,42 @@ fn ac_set_6_network_page_lists_every_feature() {
     }
 }
 
-/// AC-SET-7: About shows the version (Cargo's), the build id and the licence id; Licence and
-/// Credits are rows that open the files on GitHub (`LICENSE`, `CREDITS.md`, both in the repo), never
-/// a panel in the page; the links are messages (nothing is fetched by drawing the page).
+/// AC-SET-7 / AC-ABOUT-1 / AC-ABOUT-3: About shows the card (name, tagline, version, build, licence
+/// id, the three links, the creator) and no text of its own: Licence and Credits are links that open
+/// `LICENSE` and `CREDITS.md` on GitHub in the browser (both files are in the repo); nothing is
+/// fetched by drawing the page.
 #[test]
-fn ac_set_7_about_shows_version_and_links_to_licence_and_credits() {
+fn ac_about_1_card_and_ac_about_3_links_open_the_browser() {
     let s = crate::i18n::s();
     let mut st = page(SettingsPage::About);
     st.build_id = "abc1234";
     let shown = words(&st);
-    assert!(has(&shown, concat!("v", env!("CARGO_PKG_VERSION"))));
-    assert!(has(&shown, "abc1234"));
-    assert!(has(&shown, "GPL-3.0-or-later"));
-    assert!(has(&shown, s.view_licence));
-    assert!(has(&shown, s.view_credits));
+    for w in [
+        "Lucidra",
+        s.about_tagline,
+        &format!("Version {}", env!("CARGO_PKG_VERSION")),
+        "Build abc1234",
+        "GPL-3.0",
+        s.about_source,
+        s.about_licence_link,
+        s.about_credits,
+        "Amer Alreyahi",
+        "Creator · \u{2066}@AmerAlreyahi\u{2069}",
+        "GitHub",
+    ] {
+        assert!(has(&shown, w), "missing {w}: {shown:?}");
+    }
+    assert_eq!(
+        s.about_tagline,
+        "A fast, private home for your photos, videos and music."
+    );
+    assert!(!has(&shown, "GPL-3.0-or-later"), "the pill says GPL-3.0");
+    assert!(!has(&shown, "Report an issue") && !has(&shown, "Privacy"));
     assert!(
         !has(&shown, "GNU GENERAL PUBLIC LICENSE"),
         "no in-page text"
     );
     assert!(!has(&shown, "libjpeg-turbo"), "no in-page credits list");
-    assert!(about_page::REPO.starts_with("https://github.com/"));
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for (url, file) in [
         (about_page::LICENCE_URL, "LICENSE"),
@@ -152,6 +168,46 @@ fn ac_set_7_about_shows_version_and_links_to_licence_and_credits() {
         assert_eq!(url, format!("{}/blob/main/{file}", about_page::REPO));
         assert!(root.join(file).is_file(), "{file} is in the repo");
     }
+}
+
+/// AC-ABOUT-3: a search hit on the licence or the credits just opens the About page.
+#[test]
+fn ac_about_3_a_search_hit_opens_the_page() {
+    for query in ["gpl copyright", "third party libraries"] {
+        let mut st = page(SettingsPage::Network);
+        let _ = st.update(Message::SettingsSearch(query.into()));
+        let _ = st.update(Message::SettingsSearchPick(0));
+        assert!(
+            matches!(st.modal, crate::app::Modal::Settings(SettingsPage::About)),
+            "{query}"
+        );
+    }
+}
+
+/// AC-ABOUT-4: the links are the repository and the owner's profile (opened by a click only).
+#[test]
+fn ac_about_4_links() {
+    assert!(about_page::REPO.starts_with("https://github.com/"));
+    assert_eq!(about_page::PROFILE, "https://github.com/AmerAlreyahi");
+}
+
+/// AC-ABOUT-5: the photo is bundled round at 96 and 192 px, small, and picked by the screen's scale.
+#[test]
+fn ac_about_5_avatar_is_bundled_round_and_small() {
+    for (side, png) in [
+        (96, &include_bytes!("../../assets/avatar-96.png")[..]),
+        (192, &include_bytes!("../../assets/avatar-192.png")[..]),
+    ] {
+        assert!(png.len() < 80_000, "{side}: {} bytes", png.len());
+        let (w, h, px) = lucidra_kit::logo::try_decode(png).expect("a plain RGBA PNG");
+        assert_eq!((w, h), (side, side));
+        assert_eq!(px[3], 0, "{side}: the corner is clear (round)");
+        let mid = ((side / 2 * side + side / 2) * 4) as usize;
+        assert_eq!(px[mid + 3], 255, "{side}: the middle is the photo");
+    }
+    let id = |scale| about_page::avatar(scale).id();
+    assert_eq!(id(1.0), id(2.0), "36 px at 2x is 72 px: the 96 px one");
+    assert_ne!(id(2.0), id(3.0), "108 px wanted: the 192 px one");
 }
 
 /// AC-SET-8: `CREDITS.md` lists every direct dependency of the workspace's crates, with the

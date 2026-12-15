@@ -35,14 +35,19 @@ pub const SETTINGS_PAGE_ID: &str = "settings-page";
 /// A sidebar group (its open / closed state is remembered by `id`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Group {
-    Library,
+    YourMedia,
+    Collections,
     Smart,
-    Media,
-    Organise,
+    Tidy,
 }
 
 impl Group {
-    pub const ALL: [Group; 4] = [Group::Library, Group::Smart, Group::Media, Group::Organise];
+    pub const ALL: [Group; 4] = [
+        Group::YourMedia,
+        Group::Collections,
+        Group::Smart,
+        Group::Tidy,
+    ];
 
     pub fn index(self) -> usize {
         Group::ALL.iter().position(|g| *g == self).unwrap_or(0)
@@ -50,10 +55,10 @@ impl Group {
 
     pub fn id(self) -> &'static str {
         match self {
-            Group::Library => "library",
+            Group::YourMedia => "your-media",
+            Group::Collections => "collections",
             Group::Smart => "smart",
-            Group::Media => "media",
-            Group::Organise => "organise",
+            Group::Tidy => "tidy",
         }
     }
 }
@@ -349,6 +354,10 @@ pub struct State {
     measure: Option<Instant>,
     /// The audio player: the queue, the engine (made on the first play), the workers.
     pub player: Player,
+    /// Recently played as the Music page found it (`recent.rs`); `None`: follow the live list.
+    recent_view: Option<Vec<lucidra_core::settings::Played>>,
+    /// The catalog generation `recent_view` was thawed for.
+    recent_gen: u64,
     /// The window's size (logical px): Now playing's layout follows it.
     pub window_size: Size,
     /// The image viewer (shown over the library while an image is open).
@@ -451,6 +460,7 @@ mod helpers;
 mod library_state;
 mod look;
 mod open;
+mod recent;
 mod subscription;
 mod title_bar;
 mod update;

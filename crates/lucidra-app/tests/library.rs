@@ -856,6 +856,120 @@ fn ac_fp_3_video_card_over_the_timeline() {
     });
 }
 
+/// A film of `w x h` collapsed into the card (the still is the picture; its shape is the film's).
+fn film_shaped(s: &mut State, w: u32, h: u32) {
+    film_in_card(s);
+    s.video.still = Some(mock::handle(Scene::Sunset, w, h, 11));
+}
+
+/// Owner 2026-12-15: the card's shape follows the film's, no bars: 4:3, 9:16 (tall: narrower,
+/// clamped), 1:1 (goldens; the 16:9 one is `fp-card`).
+#[test]
+fn owner_2026_12_15_card_4x3() {
+    check("fp-card-43", |s| {
+        with_library(s);
+        film_shaped(s, 816, 612);
+        settle(s);
+    });
+}
+
+#[test]
+fn owner_2026_12_15_card_9x16() {
+    check("fp-card-916", |s| {
+        with_library(s);
+        film_shaped(s, 460, 816);
+        settle(s);
+    });
+}
+
+#[test]
+fn owner_2026_12_15_card_1x1() {
+    check("fp-card-11", |s| {
+        with_library(s);
+        film_shaped(s, 612, 612);
+        settle(s);
+    });
+}
+
+/// The ✕ shows while the pointer is in the picture's corner (a calm fade, run to its end).
+#[test]
+fn owner_2026_12_15_card_close_shows_in_the_hot_corner() {
+    use lucidra_app::current::Msg as C;
+    use lucidra_kit::float_player::Press;
+    check("fp-card-hot", |s| {
+        with_library(s);
+        film_in_card(s);
+        let _ = s.update(Message::Current(C::Press(Press::CloseZone(true))));
+        let _ = s.update(Message::Tick(s.now + std::time::Duration::from_secs(2)));
+        settle(s);
+    });
+}
+
+/// The ✕ is hidden without the hover, shown on it, hidden again when the pointer leaves.
+#[test]
+fn owner_2026_12_15_card_close_follows_the_hot_corner() {
+    use lucidra_app::current::Msg as C;
+    use lucidra_kit::float_player::Press;
+    let mut s = State::new(Settings::default());
+    with_library(&mut s);
+    film_in_card(&mut s);
+    let tick = |s: &mut State| {
+        let _ = s.update(Message::Tick(s.now + std::time::Duration::from_secs(2)));
+    };
+    tick(&mut s);
+    assert_eq!(s.fades.float_close.alpha(), 0.0, "no hover: hidden");
+    let _ = s.update(Message::Current(C::Press(Press::CloseZone(true))));
+    tick(&mut s);
+    assert_eq!(s.fades.float_close.alpha(), 1.0, "in the corner: shown");
+    let _ = s.update(Message::Current(C::Press(Press::CloseZone(false))));
+    tick(&mut s);
+    assert_eq!(s.fades.float_close.alpha(), 0.0, "left: hidden");
+}
+
+/// Owner 2026-12-15: a press on the card's picture drags the widget past 4 px (and does not open
+/// the Player); released where it began, it opens the Player. A press on the picture reaches
+/// the widget's own press (`Grab`) through the real view.
+#[test]
+fn owner_2026_12_15_card_picture_drags_or_opens() {
+    use lucidra_app::current::Msg as C;
+    use lucidra_kit::float_player::Press;
+    let setup = || {
+        let mut s = State::new(Settings::default());
+        with_library(&mut s);
+        film_in_card(&mut s);
+        settle(&mut s);
+        s
+    };
+    // through the view: the picture's press is `Grab`
+    let s = setup();
+    let card = s.float_card();
+    let at = iced::Point::new(
+        SIZE.width - 12.0 - 16.0 - card.width / 2.0,
+        SIZE.height - 12.0 - 16.0 - card.height() + 6.0 + card.picture / 2.0,
+    );
+    let msgs = lucidra_kit::testing::shot::click(lucidra_app::view::view(&s), SIZE, at);
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::Current(C::Press(Press::Grab)))),
+        "{msgs:?}"
+    );
+    let drag = |s: &mut State, dx: f32| {
+        let _ = s.update(Message::Current(C::Press(Press::Grab)));
+        let _ = s.update(Message::Current(C::Dragged(iced::Point::new(100.0, 0.0))));
+        let _ = s.update(Message::Current(C::Dragged(iced::Point::new(
+            100.0 + dx,
+            0.0,
+        ))));
+        let _ = s.update(Message::Current(C::Dropped));
+    };
+    let mut s = setup();
+    drag(&mut s, 30.0);
+    assert!(!s.video.covers(), "a drag does not open the Player");
+    let mut s = setup();
+    drag(&mut s, 3.0);
+    assert!(s.video.covers(), "under 4 px is a click: the Player opens");
+}
+
 /// AC-FP-4: after × the page is clean but for the Resume toast (frame 6).
 #[test]
 fn ac_fp_4_after_stop_the_toast() {
@@ -1818,7 +1932,7 @@ fn mid(s: &mut State, ms: u64, act: impl FnOnce(&mut State)) {
 #[test]
 fn ac_ml_8_mid_motion_page_sidebar_and_chip_thumb() {
     check("motion-page-mid", |s| {
-        mid(s, 90, |s| {
+        mid(s, 50, |s| {
             let _ = s.update(Message::Go(Route::Folders));
         })
     });

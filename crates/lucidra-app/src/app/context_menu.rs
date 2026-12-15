@@ -293,7 +293,11 @@ impl State {
             }
             // a queue row
             (Place::QueueRow(i), Action::Play | Action::PlayNext | Action::RemoveFromQueue) => {
-                self.player.focus = Some(i);
+                // (`i` is the song; the player's keys act on a row)
+                let Some(row) = self.player.queue.row_of(i) else {
+                    return Task::none();
+                };
+                self.player.focus = Some(row);
                 self.player_msg(player::Msg::Key(match action {
                     Action::Play => PlayerKey::Enter,
                     Action::PlayNext => PlayerKey::PlayNext,
