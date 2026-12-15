@@ -7,6 +7,11 @@ Root cause: mpv's software render API (`vo=libmpv`, `sw`) draws the film as stor
 the container's rotation flag (`vo_libmpv` claims `VO_CAP_ROTATE90`, so the core inserts no
 rotate filter, and `libmpv_sw.c` never rotates). `dwidth` / `dheight` are the stored size.
 
+CI found more (Linux libmpv): with the flag applied mpv lays the frame out as a turned one while
+the software renderer cannot turn it, and aborts in `mp_image_crop`. So the engine sets
+`video-rotate=no` (no rotation applied: frames come as stored) and reads the file's own flag from
+`video-dec-params/rotate`.
+
 Cheap fix chosen by the owner (the GPU path comes later): read mpv's rotation and turn the
 finished frame when it is drawn.
 
