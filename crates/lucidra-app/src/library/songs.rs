@@ -49,8 +49,12 @@ impl Library {
         let (Some(cat), Some(cache)) = (self.catalog.clone(), self.cache.clone()) else {
             return;
         };
-        let w = window(self.songs_scroll.0, window_h, cat.songs.len(), bottom);
-        let items = cat.songs[w.built.clone()].iter().map(|s| s.item).collect();
+        let shown = self.music_shown();
+        let w = window(self.songs_scroll.0, window_h, shown.len(), bottom);
+        let items = (w.built.clone())
+            .filter_map(|k| shown.song(k))
+            .map(|i| cat.songs[i].item)
+            .collect();
         let urgent = w.seen.start - w.built.start..w.seen.end - w.built.start;
         self.ask(&cat, cache, items, urgent, Some(ROW_PX), &|_| {
             lucidra_media::image::thumb::SIDE

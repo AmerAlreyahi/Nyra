@@ -99,6 +99,8 @@ strings! {
     l_catalog_failed, l_write_failed, l_in_use, dialog_add_folder, l_video_tile, l_photo_tile, l_audio_tile, u_gb, u_mb, u_kb, u_b,
     // media folders, the Music and Videos pages (docs/specs/media-folders.md)
     f_add_these, f_add_this, f_add_other, f_pictures, f_videos, f_music, f_note, v_empty_title, v_empty_body, mu_empty_title, mu_empty_body, mu_songs, mu_all_songs,
+    // music filters (docs/specs/music-filters.md)
+    mf_folder, mf_artist, mf_album, mf_genre, mf_year, mf_format, mf_clear_all, mf_search, mf_values, mf_none, mf_no_match, mf_narrow, mf_more_n,
     // the floating player (docs/specs/floating-player.md)
     fp_expand, fp_collapse, fp_info, fp_file, fp_folder, fp_length, fp_format, fp_stop, fp_stopped, fp_resume,
     // UX fixes batch 1 (docs/specs/ux-fixes-1.md)

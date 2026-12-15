@@ -92,6 +92,7 @@ pub fn facts(f: &Found, buf: &mut Buffers) -> Result<Facts, Skip> {
         track_no: None,
         disc_no: None,
         year: None,
+        genre: None,
         audio_codec: None,
     };
     match kind {
@@ -182,6 +183,7 @@ fn audio(file: &mut File, facts: &mut Facts) {
         facts.track_no = tag.track();
         facts.disc_no = tag.disk();
         facts.year = tag.year().filter(|y| (1..=9999).contains(y));
+        facts.genre = clean(tag.genre());
     }
 }
 

@@ -26,6 +26,7 @@ fn facts(id: u8) -> Box<Facts> {
         track_no: None,
         disc_no: None,
         year: None,
+        genre: None,
         audio_codec: None,
     })
 }
