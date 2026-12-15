@@ -646,63 +646,74 @@ fn ac_vz_6_the_sizes_zoom_and_pan_take_effect_on_the_software_render() {
     engine.load(&file, 0.0, true);
     let (loaded, _) = wait_for(&rx, 10, |e| matches!(e, VideoEvent::Loaded { .. }));
     assert!(loaded.is_some());
-    // the newest frame once `want` holds for its size, as (w, h, bright(x, y))
+    // The newest frame once `want` holds: mpv applies a property a moment after it is set, so a
+    // frame of the old geometry may still arrive first. On a miss the last frame is reported.
     type Shot = (u32, u32, Vec<u8>, usize);
-    let shot_if = |want: &dyn Fn(&Shot) -> bool| -> Shot {
-        for _ in 0..40 {
+    let lit = |s: &Shot, x: u32, y: u32| s.2[s.3 * y as usize + 4 * x as usize] > 100;
+    let settle = |what: &str, want: &dyn Fn(&Shot) -> bool| {
+        let mut last = None;
+        for _ in 0..12 {
             let _ = wait_for(&rx, 1, |e| *e == VideoEvent::Frame);
             if let Some(f) = frames.take(0) {
-                let s = (f.width, f.height, f.data.clone(), f.stride);
+                let s: Shot = (f.width, f.height, f.data.clone(), f.stride);
                 if want(&s) {
-                    return s;
+                    return;
                 }
+                last = Some(s);
             }
         }
-        panic!("no frame of the wanted kind");
+        let probes = [
+            (0, 0),
+            (199, 0),
+            (0, 199),
+            (199, 199),
+            (100, 2),
+            (100, 100),
+            (2, 100),
+        ];
+        let seen = last.map(|s| {
+            let at = probes.map(|(x, y)| (x, y, x < s.0 && y < s.1 && lit(&s, x, y)));
+            format!("{}x{} lit {at:?}", s.0, s.1)
+        });
+        panic!("{what}: no frame of that geometry; last {seen:?}");
     };
-    let shot = |want: &dyn Fn(u32, u32) -> bool| shot_if(&|s| want(s.0, s.1));
-    let lit = |s: &Shot, x: u32, y: u32| s.2[s.3 * y as usize + 4 * x as usize] > 100;
     let view = |size, zoom, pan| {
         engine.set_view(View { size, zoom, pan });
     };
+    let sized = |s: &Shot, w, h| (s.0, s.1) == (w, h);
     // Fit, no zoom: the fitted buffer, as always (never the stage's size)
-    let fit = shot(&|w, h| (w, h) == (200, 113));
-    assert!(lit(&fit, 100, 56));
+    settle("Fit", &|s| sized(s, 200, 113) && lit(s, 100, 56));
     // Fill and Stretch: the stage's size, no bars anywhere
-    for size in [VideoSize::Fill, VideoSize::Stretch] {
+    for (size, name) in [(VideoSize::Fill, "Fill"), (VideoSize::Stretch, "Stretch")] {
         view(size, 1.0, (0.0, 0.0));
-        let s = shot(&|w, h| (w, h) == (200, 200));
-        for (x, y) in [(0, 0), (199, 0), (0, 199), (199, 199), (100, 100)] {
-            assert!(lit(&s, x, y), "{size:?} at {x},{y}");
-        }
+        settle(name, &|s| {
+            sized(s, 200, 200)
+                && [(0, 0), (199, 0), (0, 199), (199, 199), (100, 100)]
+                    .iter()
+                    .all(|&(x, y)| lit(s, x, y))
+        });
     }
-    // 100 %: the film's own 320 × 180 pixels, centred in 200 × 200: bars above and below only
+    // 100 %: the film's own 320 x 180 pixels, centred in 200 x 200: bars above and below only
     view(VideoSize::Actual, 1.0, (0.0, 0.0));
-    let s = shot(&|w, h| (w, h) == (200, 200));
-    assert!(
-        !lit(&s, 100, 2) && lit(&s, 100, 100) && lit(&s, 2, 100),
-        "unscaled"
-    );
-    // zoom 1.5 on Fit: the picture (300 × 169) still leaves bars; zoom 2 covers the stage
+    settle("100 %", &|s| {
+        sized(s, 200, 200) && !lit(s, 100, 2) && lit(s, 100, 100) && lit(s, 2, 100)
+    });
+    // zoom 1.5 on Fit: the picture (300 x 169) still leaves bars; zoom 2 covers the stage
     view(VideoSize::Fit, 1.5, (0.0, 0.0));
-    let s = shot(&|w, h| (w, h) == (200, 200));
-    assert!(
-        !lit(&s, 100, 2) && lit(&s, 100, 100),
-        "zoom 1.5 keeps the bars"
-    );
+    settle("zoom 1.5 keeps the bars", &|s| {
+        sized(s, 200, 200) && !lit(s, 100, 2) && lit(s, 100, 100)
+    });
     view(VideoSize::Fit, 2.0, (0.0, 0.0));
-    let s = shot(&|w, h| (w, h) == (200, 200));
-    assert!(
-        lit(&s, 100, 1) && lit(&s, 1, 100) && lit(&s, 198, 198),
-        "zoom 2 covers"
-    );
+    settle("zoom 2 covers", &|s| {
+        sized(s, 200, 200) && lit(s, 100, 1) && lit(s, 1, 100) && lit(s, 198, 198)
+    });
     // a pan of 0.3 of the zoomed picture (400 px) to the right opens a gap at the left edge
     view(VideoSize::Fit, 2.0, (0.3, 0.0));
-    let s = shot_if(&|s| s.0 == 200 && !lit(s, 2, 100));
-    assert!(lit(&s, 198, 100), "pan right");
+    settle("pan right", &|s| {
+        sized(s, 200, 200) && !lit(s, 2, 100) && lit(s, 198, 100)
+    });
     // back to Fit at 100 %: the fitted buffer again
     view(VideoSize::Fit, 1.0, (0.0, 0.0));
-    let s = shot(&|w, h| (w, h) == (200, 113));
-    assert!(lit(&s, 100, 56));
+    settle("back to Fit", &|s| sized(s, 200, 113) && lit(s, 100, 56));
     engine.shutdown();
 }
