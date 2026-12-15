@@ -275,6 +275,42 @@ fn ac_video_4_scrub_hover() {
     });
 }
 
+/// AC-SP-6: the hovered scrubber with a seek-preview picture (the made slot's frame, as the
+/// card shows it), Daylight and Sapphire, LTR and RTL; the scrubber is never mirrored.
+fn seek_thumb(s: &mut State) {
+    s.video.over.set(0, true);
+    s.video.hover = Some(RESUME_AT as f32);
+    let slot = lucidra_library::seek::slot_at(RESUME_AT, DURATION);
+    s.video
+        .seek
+        .keep(slot, handle(Scene::Beach, 160, 90, 31), 16.0 / 9.0);
+}
+
+#[test]
+fn ac_sp_6_scrub_hover_with_a_seek_thumb() {
+    check("scrub-seek-thumb", REVIEW, |s, _| seek_thumb(s));
+}
+
+/// AC-SP-6, OLED (zero slack).
+#[test]
+fn ac_sp_6_scrub_hover_with_a_seek_thumb_oled() {
+    check_oled("scrub-seek-thumb", |s, _| seek_thumb(s));
+}
+
+/// AC-SP-3: nothing made for the hovered slot, a neighbour's picture stands in; none made at all,
+/// the card is the timecode alone (the existing `scrub-hover` golden).
+#[test]
+fn ac_sp_3_the_nearest_made_picture_stands_in() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr, REVIEW);
+    s.video.duration = Some(DURATION);
+    let near = lucidra_library::seek::slot_at(RESUME_AT, DURATION);
+    assert!(s.video.seek_thumb(RESUME_AT as f32).is_none());
+    s.video
+        .seek
+        .keep(near + 2, handle(Scene::Beach, 160, 90, 1), 16.0 / 9.0);
+    assert!(s.video.seek_thumb(RESUME_AT as f32).is_some());
+}
+
 #[test]
 fn ac_video_7_subtitles_menu() {
     check("subtitles-menu", REVIEW, |s, _| subtitles_menu(s));

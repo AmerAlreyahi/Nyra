@@ -29,3 +29,31 @@ card with the chapter title and timecode; what is missing is the picture). Frame
 ## Out of scope
 
 Chapter list menu (open question 2), the playlist panel, thumbnails for audio files, background pre-generation of whole films.
+
+## As built (differences from the text above, and why)
+
+Status: built on branch `claude/seek-previews` (from `claude/sleepy-cannon-e4uhiu`). Notes
+`docs/sessions/2026-12-15-seek-previews.md`, numbers `docs/perf.md` "Seek previews".
+
+- **Where it lives.** `lucidra-library::seek` (slots, the ±5 order, the cache path, the owner-only write, the trim
+  hook), `lucidra-player::mpv::grab` (`frame_at_within`, one more engine entry on the same handle, limits and failures)
+  and `grab::child` (a second request type `OP_AT` on the same helper protocol, protocol 2: no second process type, no
+  second decoder), `lucidra-app::video::seek` (the queue, the cancel flags, the LRU, the job on a `jobs::blocking`
+  thread) and the one line in `view::video` that hands the card its picture. `lucidra-media` gained
+  `thumb::from_bytes_fit(bytes, side)` (the thumbnail's own DCT-scaled decode at 160 px).
+- **A slot is shown by the frame at its middle** (`(slot + 0.5) * step`, kept inside the film), so "the nearest slot" is the
+  slot the position falls in and the first slot is never the black opening frame.
+- **The seek is to the nearest keyframe** (`absolute+keyframes`), not exact: a preview needs the slot's picture, and a
+  keyframe seek decodes one frame instead of a GOP (the thumbnails' 10 % grab stays exact).
+- **The film's cache id is its quick id** (`ident::quick_id`, read from the file on the worker, once per film per
+  session), because the Player opens films the library may not know.
+- **"Dropped with the film's other cache when the film leaves the library"** is done by the cache's existing cleanup
+  only: `thumbs::trim` (least recently used first, same cap) and `thumbs::clear` now include
+  `seek-thumbs/`. The library has no hook that fires when a film leaves it (its thumbnails are not dropped then either);
+  a hook would be one `remove_dir_all` of the film's `seek-thumbs/{id}` folder where that exists.
+- **Failure memory.** A slot that gave nothing is not asked again in the session; three failures in a row end the
+  film's previews for the session (no retry storm); "no libmpv" ends them at once. A cancelled or busy grab is not a
+  failure.
+- **At most 64 decoded previews** (about 57 KB each, 3.7 MB) stay as textures; the least recently shown leave first.
+- **Mini player.** The kit's thin scrubber already drops the picture (`thin()` clears `Hover::thumb`); a test pins it.
+- **Chapter titles** are not on the card yet: the Player does not read chapters (out of scope 2 of the design).

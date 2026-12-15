@@ -17,6 +17,7 @@ pub mod mp4;
 pub mod pathbytes;
 pub mod probe;
 pub mod search;
+pub mod seek;
 pub mod thumbs;
 #[cfg(test)]
 mod thumbs_film_tests;

@@ -401,11 +401,12 @@ fn scrubber<'a>(v: &Video) -> Scrubber<'a, Message> {
         sc = sc.ab_span(a, b);
     }
     if let Some(at) = v.hover {
-        // ponytail: the timecode pill only; seek thumbnails are a later PR (out of scope 2)
+        // (the picture of the hovered slot, else the nearest made, else the timecode alone)
         sc = sc.hover(Hover {
             at,
+            // ponytail: no chapter title on the card; the Player does not read mpv chapters yet
             chapter: None,
-            thumb: None,
+            thumb: v.seek_thumb(at),
         });
     }
     sc
