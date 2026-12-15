@@ -233,12 +233,10 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                     dh = u32::try_from(h).unwrap_or(0);
                     core.frames.set_video(dw, dh);
                 }
-                // the film's own rotation flag as the decoder has it (an iPhone's portrait film;
-                // `video-rotate=no` keeps mpv from applying it to the frame, see `new`)
-                core.frames
-                    .set_rotate(core.get_i64(c"video-dec-params/rotate").unwrap_or(0));
+                sync_rotate(core);
             }
             ffi::EVENT_PLAYBACK_RESTART => {
+                sync_rotate(core);
                 if let Some(t) = core.get_double(c"time-pos") {
                     next_position = Some(Instant::now() + to_next_second(t));
                     on_event(VideoEvent::Position(t.max(0.0)));
@@ -314,6 +312,7 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                             _ => dh = v,
                         }
                         core.frames.set_video(dw, dh);
+                        sync_rotate(core);
                     }
                     _ => {}
                 }
@@ -339,5 +338,17 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                 );
             }
         }
+    }
+}
+
+/// The film's own rotation flag (an iPhone's portrait film), read again wherever the picture's
+/// shape is: the decoder's params (`video-rotate=no` keeps mpv from applying it to the frame,
+/// see `VideoMpv::new`), else the player's; older mpv may not have them at the first reconfig.
+fn sync_rotate(core: &Core) {
+    let flag = core
+        .get_i64(c"video-dec-params/rotate")
+        .or_else(|| core.get_i64(c"video-params/rotate"));
+    if let Some(degrees) = flag {
+        core.frames.set_rotate(degrees);
     }
 }
