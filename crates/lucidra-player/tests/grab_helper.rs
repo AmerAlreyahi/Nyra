@@ -189,8 +189,8 @@ fn review_a_helper_that_cannot_start_is_retried_not_no_library() {
     set_executable(d.0.join("no-such-helper"), Vec::new());
     let f = film(&d, "a.y4m", 4.0);
     // (a spawn that fails says nothing about libmpv: the film is asked again)
-    assert_eq!(grab_one(&f, &d.scratch()), Err(Fail::Cancelled));
-    assert_eq!(grab_one(&f, &d.scratch()), Err(Fail::Cancelled));
+    assert_eq!(grab_one(&f, &d.scratch()), Err(Fail::Unavailable));
+    assert_eq!(grab_one(&f, &d.scratch()), Err(Fail::Unavailable));
     set_executable(
         PathBuf::from(env!("CARGO_BIN_EXE_lucidra-grab")),
         Vec::new(),
@@ -396,5 +396,44 @@ fn ac_sp_2_one_frame_at_a_time_through_the_same_helper() {
         Err(Fail::NotAFile)
     );
     assert_eq!(helper_pids(), pids, "the helper stayed warm");
+    shutdown();
+}
+
+/// Review 3: the preview under the pointer goes before grid thumbnails waiting for a turn.
+#[test]
+fn ac_sp_2_a_hovered_preview_goes_before_queued_grid_thumbnails() {
+    use lucidra_player::mpv::grab::child::frame_at;
+    use std::sync::{Arc, Mutex};
+    let _one = serial();
+    let d = Dir::new("sp-h-prio");
+    if !helper_here(&d) {
+        return;
+    }
+    let f = film(&d, "a.y4m", 20.0);
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let mut threads = Vec::new();
+    // nine grid grabs: three run (each held ~0.6 s by its slow `accept`), six queue behind them
+    for n in 0..9 {
+        let (f, s, order) = (f.clone(), d.scratch(), order.clone());
+        threads.push(std::thread::spawn(move || {
+            let _ = frames(&f, &s, &|| false, &mut |_| {
+                std::thread::sleep(Duration::from_millis(200));
+                false
+            });
+            order.lock().unwrap().push(format!("grid{n}"));
+        }));
+    }
+    std::thread::sleep(Duration::from_millis(400));
+    frame_at(&f, &d.scratch(), 5.0, &|| false).unwrap();
+    order.lock().unwrap().push("hover".to_string());
+    for t in threads {
+        t.join().unwrap();
+    }
+    let order = order.lock().unwrap();
+    let at = order.iter().position(|o| o == "hover").unwrap();
+    assert!(
+        at <= 4,
+        "the hovered preview waited behind the grid: {order:?}"
+    );
     shutdown();
 }

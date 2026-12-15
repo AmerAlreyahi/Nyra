@@ -51,6 +51,10 @@ pub enum Fail {
     Timeout,
     /// The caller cancelled (the tile scrolled away): not final, asked again on return.
     Cancelled,
+    /// No helper process could start or be understood just now (a spawn error, a version
+    /// mismatch twice): not final for the film, but callers that retry count it (previews give up
+    /// after three), so a broken install is not asked again on every hover.
+    Unavailable,
     /// Too much work is stuck (handles that will not close, a drive that will not answer): not
     /// final, the film is asked again later.
     Stuck,

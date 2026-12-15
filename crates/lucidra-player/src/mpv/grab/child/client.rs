@@ -14,6 +14,10 @@ use super::codec;
 /// Helpers grabbing at once: the three thumbnail threads of the library.
 const HUBS: usize = 3;
 static POOL: [Hub; HUBS] = [Hub::new(), Hub::new(), Hub::new()];
+/// Queue priorities inside a helper (0 first): the preview under the pointer goes before the grid's
+/// thumbnails waiting for a turn (a running grab is never interrupted).
+const HOVER: u8 = 0;
+const GRID: u8 = 1;
 /// What the app allows a helper beyond the grab's own deadline (the child's reply, its start).
 const MARGIN: Duration = Duration::from_millis(1500);
 /// Environment the helper gets (it starts with none): where libmpv is found and where temp files go.
@@ -94,7 +98,7 @@ pub fn frames_within(
     cancelled: &dyn Fn() -> bool,
     accept: &mut dyn FnMut(&[u8]) -> bool,
 ) -> Result<(), Fail> {
-    ask(limits, cancelled, accept, |id| {
+    ask(GRID, limits, cancelled, accept, |id| {
         codec::request(id, path, scratch, limits.timeout)
     })
 }
@@ -113,7 +117,7 @@ pub fn frame_at(
         got = Some(jpeg.to_vec());
         true
     };
-    ask(limits, cancelled, &mut take, |id| {
+    ask(HOVER, limits, cancelled, &mut take, |id| {
         codec::request_at(id, path, scratch, limits.timeout, secs)
     })?;
     got.ok_or(Fail::Unplayable)
@@ -122,6 +126,7 @@ pub fn frame_at(
 /// One request to the pool: `make` builds the payload for the request id, `accept` takes each part
 /// (and says when it is enough).
 fn ask(
+    priority: u8,
     limits: Limits,
     cancelled: &dyn Fn() -> bool,
     accept: &mut dyn FnMut(&[u8]) -> bool,
@@ -137,7 +142,7 @@ fn ask(
     let payload = make(id);
     let req = Request {
         id,
-        priority: 0,
+        priority,
         payload: &payload,
         timeout: limits.timeout + MARGIN,
         cancelled,
@@ -168,9 +173,9 @@ fn ask(
         Err(Failure::Timeout) => Err(Fail::Timeout),
         // (it died on this film: a crash, over its memory cap)
         Err(Failure::Dead) => Err(Fail::Unplayable),
-        // (no child could start or be understood just now: the film is asked again, nothing is
-        // concluded about libmpv, which only the child can say is missing)
-        Err(Failure::Unavailable(_)) => Err(Fail::Cancelled),
+        // (no child could start or be understood just now: nothing is concluded about libmpv,
+        // which only the child can say is missing; a caller that retries counts these)
+        Err(Failure::Unavailable(_)) => Err(Fail::Unavailable),
     }
 }
 

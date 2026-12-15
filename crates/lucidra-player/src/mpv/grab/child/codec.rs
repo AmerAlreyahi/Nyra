@@ -76,7 +76,8 @@ pub(super) fn parse(buf: &[u8]) -> Option<Request> {
     let timeout = Duration::from_millis(u64::from(dec.u32()?));
     let at = match op {
         OP_GRAB => None,
-        OP_AT => Some(dec.f64()?),
+        // (a trust boundary: a NaN, an infinity or a negative time is no request)
+        OP_AT => Some(dec.f64().filter(|t| t.is_finite() && *t >= 0.0)?),
         _ => return None,
     };
     Some(Request {
@@ -99,6 +100,8 @@ pub(super) fn reply(id: u64, result: Result<(), Fail>) -> Vec<u8> {
         Err(Fail::Timeout) => 4,
         Err(Fail::Stuck) => 5,
         Err(Fail::Cancelled) => 6,
+        // (never sent: only the app's side can tell the helper would not start)
+        Err(Fail::Unavailable) => 7,
     };
     let mut enc = Encoder::new();
     enc.u64(id);
@@ -119,6 +122,11 @@ pub(super) fn outcome(id: u64, frame: &[u8]) -> Option<Result<(), Fail>> {
         4 => Err(Fail::Timeout),
         5 => Err(Fail::Stuck),
         6 => Err(Fail::Cancelled),
+        7 => Err(Fail::Unavailable),
         _ => return None,
     })
 }
+
+#[cfg(test)]
+#[path = "codec_tests.rs"]
+mod tests;
