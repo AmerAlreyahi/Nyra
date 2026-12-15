@@ -135,6 +135,11 @@ fn ac_rot_1_a_flagged_film_reports_its_quarter_turns() {
         frame.is_some() || seen.contains(&VideoEvent::Frame),
         "a frame"
     );
+    // (older mpv knows the flag a little after the first frame)
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while frames.turns() != 1 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
     assert_eq!(frames.turns(), 1, "mpv's rotate 90 is one quarter turn");
     assert_eq!(frames.video(), (160, 90), "stored sideways");
     assert_eq!(frames.display(), (90, 160), "shown upright: sides swapped");
