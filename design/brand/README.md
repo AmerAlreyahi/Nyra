@@ -1,6 +1,14 @@
-> **Owner decision (2026-12-06):** none of the three logos. The owner will make the logo separately
-> (with Gemini). Logo A stays only as a placeholder in renders until the real logo arrives.
-> Accent: Iris stays the working accent until the owner says otherwise.
+> **Brand art delivered (2026-12-15):** the owner's arched window opening on a moonlit night.
+> - App icon: `source/icon.jpeg` (2048 px, navy square). `packaging/icons/make-icons.py` makes the
+>   `.ico` (rounded square, transparent corners), the `.icns` (Apple grid, 10 % inset), the Linux PNGs
+>   and the MSIX assets. At 32 px and under it uses a zoomed crop (the arch and the moon), because the
+>   whole scene turns to mush. `icon-sizes.png` shows every size at 1x and 2x on a light and a dark
+>   taskbar strip.
+> - In-app logo: `crates/lucidra-kit/assets/logo/logo-<32|64|128|256>.png` (the window on a
+>   transparent background, optimised from the 2048 px original, which is not committed). Rebuild with
+>   `python3 packaging/icons/make-icons.py <path to logo.png>`. Its colours are fixed; it does not
+>   follow the theme's accent.
+> - The three logo proposals below are history; **Iris stays the working accent.**
 
 # Lucidra brand proposals: accent colour and logo
 
