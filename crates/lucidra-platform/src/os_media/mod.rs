@@ -353,22 +353,26 @@ fn map_event(ev: souvlaki::MediaControlEvent) -> Option<Event> {
     }
 }
 
-/// Sends metadata (with optional cover URL). If sending with a cover returns `Err` (e.g. Windows
-/// SMTC rejecting a cover path), retries with `blank_url` (a private 1x1 transparent PNG in the
-/// `0o700` cover folder) so `souvlaki` calls `SetThumbnail` and clears the previous track's cover,
-/// falling back to `None` only if the blank PNG itself fails (review3_mk_3).
+/// Sends metadata (with optional cover URL). When `clear_when_none` is true (Windows SMTC, where
+/// `souvlaki` only calls `SetThumbnail` if a URL is given), a missing cover (`None`) is replaced
+/// with `blank_url` (a private 1x1 transparent PNG in the `0o700` cover folder) so the previous
+/// track's thumbnail does not linger on films or artless songs (review4_mk_3). If sending with a
+/// cover returns `Err`, retries with `blank_url`, falling back to `None` only if that also fails.
 #[cfg(any(target_os = "windows", target_os = "macos", test))]
 fn push_metadata_with_fallback(
     meta: &Metadata,
     cover_url: Option<&str>,
     blank_url: Option<&str>,
+    clear_when_none: bool,
     mut send: impl FnMut(&Metadata, Option<&str>) -> Result<(), ()>,
 ) -> Result<(), ()> {
-    if send(meta, cover_url).is_ok() {
+    let initial = cover_url.or(clear_when_none.then_some(blank_url).flatten());
+    if send(meta, initial).is_ok() {
         return Ok(());
     }
-    if cover_url.is_some() {
-        if let Some(blank) = blank_url
+    if initial.is_some() {
+        if initial != blank_url
+            && let Some(blank) = blank_url
             && send(meta, Some(blank)).is_ok()
         {
             return Ok(());
@@ -429,6 +433,7 @@ fn souvlaki_worker(
                             &meta,
                             cover_url.as_deref(),
                             blank_url.as_deref(),
+                            cfg!(target_os = "windows"),
                             |m, url| {
                                 let md = souvlaki::MediaMetadata {
                                     title: (!m.title.is_empty()).then_some(m.title.as_str()),
@@ -533,11 +538,38 @@ mod tests {
 
         let bad_url = "file://C:\\bad\\cover.jpg";
         let mut applied_url: Option<String> = Some("file://previous/thumb.jpg".into());
-        let res = push_metadata_with_fallback(&meta, Some(bad_url), Some(&blank), |_m, url| {
-            if url == Some(bad_url) {
-                return Err(());
-            }
-            // Mirrors souvlaki on Windows: SetThumbnail is only called when cover_url is Some.
+        let res =
+            push_metadata_with_fallback(&meta, Some(bad_url), Some(&blank), true, |_m, url| {
+                if url == Some(bad_url) {
+                    return Err(());
+                }
+                // Mirrors souvlaki on Windows: SetThumbnail is only called when cover_url is Some.
+                if let Some(u) = url {
+                    applied_url = Some(u.to_string());
+                }
+                Ok(())
+            });
+        assert!(res.is_ok());
+        assert_eq!(
+            applied_url.as_deref(),
+            Some(blank.as_str()),
+            "fallback must replace the previous thumbnail with the 1x1 transparent PNG URL"
+        );
+    }
+
+    #[test]
+    fn review4_mk_3_no_cover_sends_blank_png_url_when_clearing_on_windows() {
+        let meta = Metadata {
+            title: "Film Without Art".into(),
+            artist: None,
+            album: None,
+            duration: Some(Duration::from_secs(600)),
+            cover_key: None,
+            ..Default::default()
+        };
+        let blank = metadata::blank_cover_url().expect("blank 1x1 PNG URL");
+        let mut applied_url: Option<String> = Some("file://previous/song-cover.jpg".into());
+        let res = push_metadata_with_fallback(&meta, None, Some(&blank), true, |_m, url| {
             if let Some(u) = url {
                 applied_url = Some(u.to_string());
             }
@@ -547,7 +579,7 @@ mod tests {
         assert_eq!(
             applied_url.as_deref(),
             Some(blank.as_str()),
-            "fallback must replace the previous thumbnail with the 1x1 transparent PNG URL"
+            "on Windows, cover_url=None must send the 1x1 transparent PNG URL to clear old art"
         );
     }
 
