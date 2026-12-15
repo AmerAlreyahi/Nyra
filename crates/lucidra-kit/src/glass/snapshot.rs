@@ -27,7 +27,7 @@
 // `RETAKE_GAP` (a capture per frame cost +15 ms/frame on lavapipe).
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Headless};
@@ -66,7 +66,7 @@ pub fn snapshot<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M>
 /// The longest a [`live`] snapshot is kept once what lies behind has changed: it is retaken
 /// at most this often (a capture per scroll frame cost +15 ms on lavapipe, ADR 0008), and once
 /// more at the end of the burst.
-pub const RETAKE_GAP: Duration = Duration::from_millis(120);
+pub use crate::motion::GLASS_RETAKE_GAP as RETAKE_GAP;
 
 /// [`snapshot`] for a layer that is smaller than the window and stays open while the page under
 /// it moves (the floating player over the library): `window` is the whole window (what is
