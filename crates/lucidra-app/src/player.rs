@@ -445,3 +445,7 @@ use self::queue::*;
 #[cfg(test)]
 #[path = "player_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "player_cover_tests.rs"]
+mod cover_tests;

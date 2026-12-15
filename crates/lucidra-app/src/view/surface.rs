@@ -58,7 +58,7 @@ impl<Message> shader::Program<Message> for Surface {
         lucidra_kit::glass::behind(lucidra_kit::glass::Backdrop {
             source: lucidra_kit::glass::Source::Video,
             at: bounds,
-            turns: 0,
+            turns: self.frames.turns(),
             stage: lucidra_kit::tokens::media::STAGE_VIDEO,
         });
         // only "at least two" matters: stop counting there (no overflow, no CAS loop; the
@@ -100,10 +100,12 @@ pub struct Pipeline {
     seen: Seen,
     /// The frame's size, 0 × 0 = nothing to draw (a new film is loading).
     size: (u32, u32),
+    /// Quarter turns clockwise the frame is drawn with.
+    turns: u8,
 }
 
 const SHADER: &str = r#"
-struct U { scale: vec2<f32>, srgb: f32, pad: f32 };
+struct U { scale: vec2<f32>, srgb: f32, turns: f32 };
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> u: U;
@@ -113,7 +115,14 @@ struct VO { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
     let y = f32((i >> 1u) & 1u);
     var o: VO;
     o.pos = vec4<f32>((x * 2.0 - 1.0) * u.scale.x, (1.0 - y * 2.0) * u.scale.y, 0.0, 1.0);
-    o.uv = vec2<f32>(x, y);
+    // the stored frame's uv for this corner of the picture turned clockwise by `turns` quarters
+    // (mpv's software renderer draws the film as stored; the film's rotation flag is ours)
+    let t = u32(u.turns + 0.5) % 4u;
+    var uv = vec2<f32>(x, y);
+    if t == 1u { uv = vec2<f32>(y, 1.0 - x); }
+    else if t == 2u { uv = vec2<f32>(1.0 - x, 1.0 - y); }
+    else if t == 3u { uv = vec2<f32>(1.0 - y, x); }
+    o.uv = uv;
     return o;
 }
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
@@ -220,6 +229,7 @@ impl shader::Pipeline for Pipeline {
             current: None,
             seen: Seen::default(),
             size: (0, 0),
+            turns: 0,
         }
     }
 }
@@ -295,6 +305,7 @@ impl shader::Primitive for Primitive {
         );
         if let Some(frame) = self.frames.take_new(&mut pipeline.seen) {
             pipeline.size = (frame.width, frame.height);
+            pipeline.turns = frame.turns;
             if frame.width > 0 && frame.height > 0 {
                 let same = pipeline.current.as_ref().is_some_and(|c| {
                     c.texture.width() == frame.width && c.texture.height() == frame.height
@@ -331,10 +342,14 @@ impl shader::Primitive for Primitive {
             }
         }
         if pipeline.size.0 > 0 {
-            let (sx, sy) = letterbox(pipeline.size, (bounds.width, bounds.height));
+            let shown = lucidra_player::video::turned(pipeline.size, pipeline.turns);
+            let (sx, sy) = letterbox(shown, (bounds.width, bounds.height));
             let srgb = if pipeline.srgb_target { 1.0f32 } else { 0.0 };
             let mut bytes = [0u8; 16];
-            for (i, f) in [sx, sy, srgb, 0.0].into_iter().enumerate() {
+            for (i, f) in [sx, sy, srgb, f32::from(pipeline.turns)]
+                .into_iter()
+                .enumerate()
+            {
                 bytes[i * 4..i * 4 + 4].copy_from_slice(&f.to_ne_bytes());
             }
             queue.write_buffer(&pipeline.uniforms, 0, &bytes);

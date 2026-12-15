@@ -49,7 +49,7 @@ impl Video {
     /// mpv's `sub-pos` (% of the picture's height) that keeps the subtitle clear of the controls
     /// card: the card's top less the letterbox under the picture.
     pub(super) fn sub_lift(&self) -> u32 {
-        let video = self.frames.as_ref().map(|f| f.video()).unwrap_or((16, 9));
+        let video = self.frames.as_ref().map(|f| f.display()).unwrap_or((16, 9));
         let (vw, vh) = (video.0.max(1) as f32, video.1.max(1) as f32);
         let area = self.viewport;
         if area.width <= 0.0 || area.height <= 0.0 {
@@ -364,14 +364,11 @@ impl Video {
             }
             let mut buf =
                 reused.unwrap_or_else(|| iced::advanced::graphics::core::Bytes::new().into());
-            // (under the front lock: one copy of the rows, nothing else)
-            let (w, h) = (f.width as usize, f.height as usize);
+            // (under the front lock: one copy of the rows, turned by the film's rotation flag)
             buf.clear();
-            buf.reserve(w * h * 4);
-            for row in f.data.chunks(f.stride).take(h) {
-                buf.extend_from_slice(&row[..w * 4]);
-            }
-            (f.width, f.height, buf)
+            buf.reserve(f.width as usize * f.height as usize * 4);
+            let (w, h) = f.pack_turned(|px| buf.extend_from_slice(px));
+            (w, h, buf)
         };
         let mut buf = buf;
         self.cpu_at = Some(now);
