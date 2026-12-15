@@ -285,30 +285,26 @@ fn wide_layout<'a>(
 // ponytail: one hue in three tones; a real 2-3 colour palette from the worker's decode when a
 // cover has two strong colours (the board's art shows four).
 fn backdrop<'a>(tint: Option<iced::Color>) -> Element<'a, Message> {
-    let base = media::stage_colour(Stage::Theme);
+    let stage = media::stage(Stage::Theme, Space::new());
     let Some(t) = tint else {
-        return media::stage(Stage::Theme, Space::new());
+        return stage;
     };
-    let mix = |a: iced::Color, b: iced::Color, k: f32| iced::Color {
-        r: a.r + (b.r - a.r) * k,
-        g: a.g + (b.g - a.g) * k,
-        b: a.b + (b.b - a.b) * k,
-        a: 1.0,
-    };
-    let dark = mix(t, iced::Color::BLACK, 0.45);
-    let light = mix(t, iced::Color::WHITE, 0.35);
+    let tone =
+        |k: f32| iced::Color::from_rgb((t.r * k).min(1.0), (t.g * k).min(1.0), (t.b * k).min(1.0));
+    // (translucent stops over the theme's stage: the stage still shows through, as the board's
+    // dimmed, blurred art)
     let gradient = iced::gradient::Linear::new(iced::Radians(160f32.to_radians()))
-        .add_stop(0.0, mix(base, dark, 0.5))
-        .add_stop(0.45, mix(base, t, 0.4))
-        .add_stop(1.0, mix(base, light, 0.4));
-    container(Space::new())
+        .add_stop(0.0, tone(0.55).scale_alpha(0.55))
+        .add_stop(0.45, tone(1.0).scale_alpha(0.40))
+        .add_stop(1.0, tone(1.35).scale_alpha(0.40));
+    let wash = container(Space::new())
         .width(Fill)
         .height(Fill)
         .style(move |_| {
             iced::widget::container::Style::default()
                 .background(iced::Background::Gradient(gradient.into()))
-        })
-        .into()
+        });
+    stack![stage, wash].into()
 }
 
 /// The top bar (the Viewer's): back (collapse to the pill) and the title at the start, the

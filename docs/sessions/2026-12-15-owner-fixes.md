@@ -19,4 +19,13 @@ From `claude/sleepy-cannon-e4uhiu` (11d58e53). One commit per fix.
    55 % of the window, never below the 16:9 card). Drag slop is now 4 px for the pill too (`DRAG_SLOP`).
    Row extra `CARD_EXTRA` = 14 - 5 = 9 px under the card's line (the pill is unchanged).
 
+6. **Songs header (board B)** and **song view M1+M2** (boards cherry-picked from 5788cb21).
+   `SongsSort::cycle_words`, `Music::SortWords`; the header aligns by the rows' own constants.
+   Song view: `view/song.rs` `wide_layout` (>= `SONG_WIDE` 1000 px) puts `view::current::column` (tabs +
+   body, shared with the floating `panel`) beside the cover; `State::sheet_open()` is the floating sheet
+   (video, or a narrow song) and `song_wide()` the layout switch. The backdrop is a translucent 160 deg
+   gradient of the cover's mean colour (`RowArt::tint`, computed once per track by the cover worker): no
+   per-frame work. ponytail: one hue in three tones. Item 1's song float test now covers the narrow sheet;
+   the wide test checks the tabs never move the cover.
+
 Left as it was: the music pill, glass, snapshots, crossfade, Settings > About, the Player's menu, Up next order.
