@@ -65,12 +65,6 @@ impl State {
         }
         if self.video.covers() {
             subs.push(event::listen_with(video::on_event).map(Message::Video));
-            // (the zoom's glide: the frame clock, only while it moves)
-            if self.video.zoom_gliding() {
-                subs.push(
-                    lucidra_kit::motion::frames().map(|t| Message::Video(video::Msg::Frame(t))),
-                );
-            }
             if self.video.needs_beat() {
                 subs.push(
                     lucidra_kit::motion::beats().map(|t| Message::Video(video::Msg::Beat(t))),
@@ -115,6 +109,7 @@ impl State {
     /// Some animation moves: the shared frame clock is wanted (and only then).
     pub fn animating(&self) -> bool {
         self.fades.moving()
+            || self.video.zoom_gliding()
             || self.viewer.gliding()
             || self.viewer.sliding(self.now)
             || self.viewer.slideshow.fading(self.now)

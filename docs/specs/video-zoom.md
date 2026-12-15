@@ -7,8 +7,8 @@
 ## Criteria
 
 **AC-VZ-1 Zoom mode.** **Z** toggles zoom mode. While on: the wheel zooms about the pointer
-(100 %–800 %, steps 100 · 125 · 150 · 200 · 300 · 400 · 600 · 800, each a 240 ms plain ease, no
-overshoot); dragging the picture pans, clamped so the picture never leaves an empty gap (on an axis
+(100 %–800 %, steps 100 · 125 · 150 · 200 · 300 · 400 · 600 · 800, each a 240 ms glide on the Viewer's `Glide`: a spring that never crosses its end, so no
+bounce; instant under reduced motion and on the CPU renderer); dragging the picture pans, clamped so the picture never leaves an empty gap (on an axis
 where the zoomed picture is smaller than the stage it stays centred); a press without a drag is still
 the click (pause, double-click full screen). **Z** again or **Esc** leaves zoom mode and returns to
 100 %; the wheel is the volume again (Shift+wheel seeks, as before). Esc order: zoom first, then a
