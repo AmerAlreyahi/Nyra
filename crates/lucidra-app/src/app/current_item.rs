@@ -191,12 +191,20 @@ impl State {
     /// Expands the current media over the window (AC-FP-7).
     pub(super) fn expand(&mut self, now: Instant) -> Task<Message> {
         self.current.drag = None;
+        self.unhover_scrubbers();
         match self.current_item() {
             Some(Item::Song) => self.current.expand(now),
             Some(Item::Video) => return self.video_msg(video::Msg::Expand),
             None => {}
         }
         Task::none()
+    }
+
+    /// The floating player goes (expanded, stopped): its scrubber's timecode goes with it, not
+    /// back when it returns.
+    fn unhover_scrubbers(&mut self) {
+        self.player.hover = None;
+        self.video.hover = None;
     }
 
     /// Collapses the expanded player back to the floating player (Back, ⌄, Esc).
@@ -213,6 +221,7 @@ impl State {
     pub(super) fn stop(&mut self, now: Instant) -> Task<Message> {
         let s = i18n::s();
         self.current.drag = None;
+        self.unhover_scrubbers();
         self.current.expanded = false;
         let (title, at, what, task) = match self.current_item() {
             Some(Item::Song) => {

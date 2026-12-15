@@ -72,7 +72,7 @@ fn review_play_pause_has_no_visible_tooltip() {
             byline: "Nadia Saleh",
             playing: true,
             siblings: (true, true),
-            progress: 0.5,
+            scrub: crate::scrubber::Scrubber::new(1.0, 0.5),
             words,
             width: WIDTH,
         },

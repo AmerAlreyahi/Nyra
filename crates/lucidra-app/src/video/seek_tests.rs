@@ -362,3 +362,19 @@ fn ac_sp_2_the_cache_dir_is_looked_up_at_the_first_hover_only() {
     let _ = v.seek_hover(Some(25.0));
     assert_eq!(v.seek.cache, first);
 }
+
+/// AC-FG-2: the floating card's scrubber shows the timecode alone: a hover on it keeps the
+/// Player's `hover` (for the timecode) but starts no preview grab; the expanded Player's does.
+#[test]
+fn ac_fg_2_a_hover_on_the_floating_card_makes_no_preview() {
+    let (mut v, _d) = film("card", never);
+    v.mini = true;
+    let mut settings = lucidra_core::settings::Settings::default();
+    let (task, _) = v.update(Msg::Hover(Some(105.0)), &mut settings);
+    assert_eq!(task.units(), 0);
+    assert_eq!(v.hover, Some(105.0), "the timecode follows the pointer");
+    assert!(!v.seek.busy(), "no grab for a picture nobody shows");
+    v.mini = false;
+    let (task, _) = v.update(Msg::Hover(Some(105.0)), &mut settings);
+    assert_eq!(task.units(), 1, "the expanded Player still makes previews");
+}

@@ -8,12 +8,14 @@ use iced::{Element, Fill, Length, Padding};
 use lucidra_core::settings::Corner;
 use lucidra_kit::fade::Shift;
 use lucidra_kit::float_player::{self as fp, FloatPlayer, Press, Words};
+use lucidra_kit::scrubber::{Hover, Scrubber};
 use lucidra_kit::{glass, media, toast};
 
 use super::surface::Surface;
 use crate::app::{Message, State};
 use crate::current::{Item, Msg, PANEL_W, Tab};
 use crate::i18n::Strings;
+use crate::{player, video};
 
 /// The sheet's most height, as a share of the window's.
 const SHEET_SHARE: f32 = 0.6;
@@ -30,6 +32,48 @@ fn words(s: &'static Strings) -> Words {
         next: s.w_next,
         expand: s.fp_expand,
         stop: s.fp_stop,
+    }
+}
+
+/// The floating player's thin scrubber (AC-FG-2): the Player's own seek messages. A song seeks
+/// at once (`player::Msg::Seek`); a film seeks to keyframes while the drag moves and exactly on
+/// release (`video::Msg::Seek` / `SeekDone`, as on the expanded Player's bar). The timecode
+/// shows while the pointer is over the rail or a drag holds it (`hover`).
+fn scrub<'a>(state: &'a State, item: Item) -> Scrubber<'a, Message> {
+    let hover = |at: Option<f32>| {
+        at.map(|at| Hover {
+            at,
+            chapter: None,
+            thumb: None,
+        })
+    };
+    match item {
+        Item::Song => {
+            let pl = &state.player;
+            let s = Scrubber::new(pl.duration.unwrap_or(0.0) as f32, pl.position as f32)
+                .on_seek(|t| Message::Player(player::Msg::Seek(t)))
+                .on_hover(|t| Message::Player(player::Msg::Hover(t)));
+            match hover(pl.hover) {
+                Some(h) => s.hover(h),
+                None => s,
+            }
+        }
+        Item::Video => {
+            let v = &state.video;
+            let d = match (v.failure.is_some(), v.duration) {
+                (false, Some(d)) => d as f32,
+                _ => 0.0,
+            };
+            let s = Scrubber::new(d, v.position as f32)
+                .dragging(v.scrubbing)
+                .on_seek(|t| Message::Video(video::Msg::Seek(t)))
+                .on_release(|t| Message::Video(video::Msg::SeekDone(t)))
+                .on_hover(|t| Message::Video(video::Msg::Hover(t)));
+            match hover(v.hover) {
+                Some(h) => s.hover(h),
+                None => s,
+            }
+        }
     }
 }
 
@@ -69,10 +113,6 @@ fn picture<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
 
 /// The floating player itself, for the item shown.
 fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, Message> {
-    let fraction = |pos: f64, dur: Option<f64>| match dur {
-        Some(d) if d > 0.0 => (pos / d) as f32,
-        _ => 0.0,
-    };
     let p = match item {
         Item::Song => {
             let pl = &state.player;
@@ -85,7 +125,7 @@ fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, 
                 byline: t.and_then(|t| t.artist()).unwrap_or(s.unknown_artist),
                 playing: pl.playing(),
                 siblings: (pl.has_previous(), true),
-                progress: fraction(pl.position, pl.duration),
+                scrub: scrub(state, item),
                 words: words(s),
                 width: state.float_width(),
             }
@@ -105,7 +145,7 @@ fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, 
                 byline: s.g_media,
                 playing: v.playing(),
                 siblings: (false, false),
-                progress: fraction(v.position, v.duration),
+                scrub: scrub(state, item),
                 words: words(s),
                 width: state.float_width(),
             }
@@ -132,7 +172,7 @@ fn copy<'a>(g: &'a crate::current::Gone, s: &'static Strings) -> Element<'a, Mes
             byline: &g.byline,
             playing: g.playing,
             siblings: g.siblings,
-            progress: g.progress,
+            scrub: Scrubber::new(1.0, g.progress),
             words: words(s),
             width: g.width,
         },
@@ -292,7 +332,41 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
             .into(),
         );
     }
-    (!layers.is_empty()).then(|| stack(layers).width(Fill).height(Fill).into())
+    // (glass over the library: the layer frosts a snapshot of the window, retaken when the page
+    // under it moves; AC-FG-1. Over the CPU renderer, Reduce transparency and a software
+    // adapter it is the flat translucent face as before)
+    (!layers.is_empty()).then(|| {
+        glass::live(
+            state.window_size,
+            backdrop_stamp(state),
+            stack(layers).width(Fill).height(Fill),
+        )
+    })
+}
+
+/// A fingerprint of what lies behind the floating player: the page and its scroll, the thumbnails
+/// that arrived, the theme, the window, and (while anything animates) the frame. The glass's
+/// snapshot is retaken when it changes (`glass::live`).
+fn backdrop_stamp(state: &State) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let lib = &state.library;
+    (state.route(), state.searching(), lib.generation).hash(&mut h);
+    lib.thumbs.len().hash(&mut h);
+    // (the scroll offsets of every grid, in no particular order: summed)
+    lib.scroll
+        .values()
+        .map(|(y, ..)| u64::from(y.to_bits()))
+        .fold(lib.songs_scroll.0.to_bits().into(), u64::wrapping_add)
+        .hash(&mut h);
+    let (w, hgt) = (state.window_size.width, state.window_size.height);
+    (w.to_bits(), hgt.to_bits()).hash(&mut h);
+    let c = lucidra_kit::themes::c();
+    (c.bg.r.to_bits(), c.bg.g.to_bits(), c.accent.r.to_bits()).hash(&mut h);
+    if state.animating() {
+        state.now.hash(&mut h);
+    }
+    h.finish()
 }
 
 /// The Up next / Info panel on the end side of an expanded view (AC-FP-8; RTL: the left), below

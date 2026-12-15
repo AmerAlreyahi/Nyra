@@ -2585,7 +2585,7 @@ fn float_player_sheet() {
         expand: "Open player",
         stop: "Stop",
     };
-    let body = move |look: Look, playing: bool, art: bool, width: f32| {
+    let body = move |look: Look, playing: bool, art: bool, width: f32, hover: bool| {
         move |ar: bool| -> Element<'static, ()> {
             let p = FloatPlayer {
                 size: look,
@@ -2601,7 +2601,18 @@ fn float_player_sheet() {
                 byline: s(ar, "Nadia Saleh", "فرقة الطريق"),
                 playing,
                 siblings: (true, true),
-                progress: 0.45,
+                scrub: {
+                    // (hovered: the line grown, its handle and the timecode over it, 1:35 of 3:40)
+                    let s = super::super::scrubber::Scrubber::new(220.0, 99.0);
+                    match hover {
+                        true => s.hover(super::super::scrubber::Hover {
+                            at: 95.0,
+                            chapter: None,
+                            thumb: None,
+                        }),
+                        false => s,
+                    }
+                },
                 words,
                 width,
             };
@@ -2609,20 +2620,50 @@ fn float_player_sheet() {
         }
     };
     let rows = vec![
-        row("pill", Act::Rest, body(Look::Pill, true, true, 420.0)),
+        row(
+            "pill",
+            Act::Rest,
+            body(Look::Pill, true, true, 420.0, false),
+        ),
         row(
             "paused, no art",
             Act::Rest,
-            body(Look::Pill, false, false, 420.0),
+            body(Look::Pill, false, false, 420.0, false),
         ),
-        row("narrow 360", Act::Rest, body(Look::Pill, true, true, 360.0)),
-        row("narrow 280", Act::Rest, body(Look::Pill, true, true, 280.0)),
-        row("narrow 200", Act::Rest, body(Look::Pill, true, true, 200.0)),
-        row("narrow 110", Act::Rest, body(Look::Pill, true, true, 110.0)),
+        row(
+            "narrow 360",
+            Act::Rest,
+            body(Look::Pill, true, true, 360.0, false),
+        ),
+        row(
+            "narrow 280",
+            Act::Rest,
+            body(Look::Pill, true, true, 280.0, false),
+        ),
+        row(
+            "narrow 200",
+            Act::Rest,
+            body(Look::Pill, true, true, 200.0, false),
+        ),
+        row(
+            "narrow 110",
+            Act::Rest,
+            body(Look::Pill, true, true, 110.0, false),
+        ),
         row(
             "video card",
             Act::Rest,
-            body(Look::Card, true, false, 420.0),
+            body(Look::Card, true, false, 420.0, false),
+        ),
+        row(
+            "pill, line hovered",
+            Act::Rest,
+            body(Look::Pill, true, true, 420.0, true),
+        ),
+        row(
+            "card, line hovered",
+            Act::Rest,
+            body(Look::Card, true, false, 420.0, true),
         ),
     ];
     sheet("float_player", Size::new(452.0, 316.0), &rows);
