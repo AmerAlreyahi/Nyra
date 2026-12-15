@@ -140,6 +140,8 @@ impl Desktop for Windows {
         // (every monitor the shell lists, with or without a rectangle: a detached monitor may
         // still hold a copy; any COM error means "unknown", never "nothing")
         with(|wp| {
+            // SAFETY: a plain call on a live interface (COM is up on this thread: `with`); it takes
+            // no pointer and writes nothing of ours.
             let n = unsafe { wp.GetMonitorDevicePathCount() }.map_err(failed)?;
             let mut out = Vec::new();
             for i in 0..n {
