@@ -603,6 +603,7 @@ pub static EN: Strings = Strings {
     about_profile: "GitHub profile",
     view_licence: "View licence",
     view_credits: "View credits",
+    v_transparent: "Transparent",
     licence_d: "You may use, study, share and change Lucidra under these terms",
     kw_licence: "licence license gpl copyright terms legal",
     made_by_others: "Made by others",
