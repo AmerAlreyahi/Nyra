@@ -28,7 +28,6 @@ impl State {
             focus_before: None,
             window: None,
             build_id: lucidra_build_id::BUILD_ID,
-            about_licence: false,
             last_bar_press: None,
             maximise_hot: false,
             saver: None,

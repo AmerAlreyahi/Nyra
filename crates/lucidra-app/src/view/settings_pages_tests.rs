@@ -124,38 +124,51 @@ fn ac_set_6_network_page_lists_every_feature() {
     }
 }
 
-/// AC-SET-7: About shows the version (Cargo's), the build id, the licence id, and View licence
-/// shows the bundled text; the links are messages (nothing is fetched by drawing the page).
+/// AC-SET-7: About shows the version (Cargo's), the build id and the licence id; Licence and
+/// Credits are rows that open the files on GitHub (`LICENSE`, `CREDITS.md`, both in the repo), never
+/// a panel in the page; the links are messages (nothing is fetched by drawing the page).
 #[test]
-fn ac_set_7_about_shows_version_and_licence() {
+fn ac_set_7_about_shows_version_and_links_to_licence_and_credits() {
+    let s = crate::i18n::s();
     let mut st = page(SettingsPage::About);
     st.build_id = "abc1234";
     let shown = words(&st);
     assert!(has(&shown, concat!("v", env!("CARGO_PKG_VERSION"))));
     assert!(has(&shown, "abc1234"));
     assert!(has(&shown, "GPL-3.0-or-later"));
-    assert!(has(&shown, crate::i18n::s().view_licence));
+    assert!(has(&shown, s.view_licence));
+    assert!(has(&shown, s.view_credits));
     assert!(
         !has(&shown, "GNU GENERAL PUBLIC LICENSE"),
-        "closed: not shaped"
+        "no in-page text"
     );
-    let _ = st.update(Message::AboutLicence(true));
-    let shown = words(&st);
-    assert!(has(&shown, "GNU GENERAL PUBLIC LICENSE"));
-    assert!(has(&shown, crate::i18n::s().hide_licence));
+    assert!(!has(&shown, "libjpeg-turbo"), "no in-page credits list");
     assert!(about_page::REPO.starts_with("https://github.com/"));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for (url, file) in [
+        (about_page::LICENCE_URL, "LICENSE"),
+        (about_page::CREDITS_URL, "CREDITS.md"),
+    ] {
+        assert_eq!(url, format!("{}/blob/main/{file}", about_page::REPO));
+        assert!(root.join(file).is_file(), "{file} is in the repo");
+    }
 }
 
-/// AC-SET-8: the libraries list is every direct dependency of the workspace's crates, with the
+/// AC-SET-8: `CREDITS.md` lists every direct dependency of the workspace's crates, with the
 /// licence Cargo has for it (run `python3 scripts/third-party.py` when this fails).
 #[test]
-fn ac_set_8_third_party_list_is_current() {
+fn ac_set_8_credits_file_is_current() {
     let meta = crate::network::tests::cargo_metadata();
     let want = crate::network::tests::direct_dependencies(&meta);
-    let have: std::collections::BTreeSet<String> = about_page::libraries()
-        .map(|(n, _)| n.to_string())
+    let credits = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../CREDITS.md"));
+    let libs: Vec<(&str, &str)> = credits
+        .lines()
+        .filter_map(|l| l.strip_prefix("| `")?.split_once("` | "))
+        .map(|(n, l)| (n, l.trim_end_matches(" |")))
         .collect();
-    assert_eq!(have, want, "third-party.txt is out of date");
-    assert!(about_page::libraries().any(|(n, l)| n == "iced" && l == "MIT"));
-    assert!(about_page::libraries().all(|(_, l)| !l.trim().is_empty()));
+    let have: std::collections::BTreeSet<String> =
+        libs.iter().map(|(n, _)| n.to_string()).collect();
+    assert_eq!(have, want, "CREDITS.md is out of date");
+    assert!(libs.iter().any(|&(n, l)| n == "iced" && l == "MIT"));
+    assert!(libs.iter().all(|(_, l)| !l.trim().is_empty()));
 }

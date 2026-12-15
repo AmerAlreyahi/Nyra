@@ -26,16 +26,15 @@
   settings file; while it is empty no network library is a direct dependency of any Lucidra crate
   (the test fails when one joins without a feature entry).
 - **AC-SET-7 About.** Then it shows the logo, "Lucidra", the Cargo version, the build id, the
-  licence id (Cargo's `GPL-3.0-or-later`), a "View licence" action that shows the bundled LICENSE
-  text in the page (and "Hide licence"), a GitHub link that opens only on a click, the author card
-  and the credits.
-- **AC-SET-8 Credits.** The Rust libraries list is every direct dependency of the workspace's crates
-  with its Cargo licence, in a scrollable list (`assets/third-party.txt`, written by
-  `python3 scripts/third-party.py`; a test fails when it is stale).
+  licence id (Cargo's `GPL-3.0-or-later`), a GitHub link, the author card, and two rows, "View licence"
+  and "View credits", that open `LICENSE` and `CREDITS.md` on GitHub (`main`) in the browser, on a click
+  (2026-12-15: no in-page text or list, no state). Search hits for Licence and Credits open About.
+- **AC-SET-8 Credits.** `CREDITS.md` (repo root, written by `python3 scripts/third-party.py`) lists what
+  is bundled and every direct dependency of the workspace's crates with its Cargo licence; a test fails
+  when it is stale.
 - **AC-SET-9 Goldens.** The four pages in Daylight and Sapphire, LTR and RTL, and in OLED
-  (`shell-settings-{general,shortcuts,network,about}-*`), About with the licence open.
-- Perf: nothing runs while a page is closed; the licence text is shaped only while it is open;
-  the libraries list is 34 lines read from a `&'static str`.
+  (`shell-settings-{general,shortcuts,network,about}-*`).
+- Perf: nothing runs while a page is closed; nothing is fetched until a click.
 
 ## Differences from the boards (the owner approves each)
 
