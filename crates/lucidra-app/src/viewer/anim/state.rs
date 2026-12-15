@@ -96,6 +96,9 @@ pub struct AnimState {
     /// Target frame index of an in-flight paused `,`/`.` seek (accumulated on repeated presses
     /// and preserved across viewport resize, round-4 item 6).
     pub pending_seek: Option<usize>,
+    /// Desired horizontal flip state for frames popped from `ring` (round-6 item 4: never flash
+    /// an un-mirrored frame while `AllocKind::Mirror` is in flight).
+    pub want_flip: bool,
     /// Shared streaming decoder held for decode-ahead jobs on the pool (never locked on UI thread).
     pub decoder: DecoderCell,
     /// Shared bytes + decode-budget reservation reused from `open_with` (review item 15).
@@ -142,6 +145,7 @@ impl AnimState {
         self.in_flight_decode = 0;
         self.in_flight_alloc = 0;
         self.pending_seek = None;
+        self.want_flip = false;
         self.decoder = DecoderCell::default();
         self.source = None;
         self.peak_bytes = 0;
@@ -332,6 +336,17 @@ impl AnimState {
             return false;
         };
         if now < due {
+            return false;
+        }
+        if self
+            .ring
+            .front()
+            .is_some_and(|f| f.flipped != self.want_flip)
+        {
+            // Waiting on in-memory mirror swap (`AllocKind::Mirror`, round-6 item 4): never flash
+            // an un-mirrored frame from the ring. Keep `next_due` intact so playback resumes
+            // immediately once the mirrored frame lands.
+            self.armed_wait = None;
             return false;
         }
         let Some(next) = self.ring.pop_front() else {

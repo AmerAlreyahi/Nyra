@@ -702,3 +702,79 @@ fn review3_an_4_shrinking_viewport_restarts_stopped_oversized_animation() {
     );
     assert_eq!(vw.anim.path.as_ref(), Some(&path));
 }
+
+#[test]
+fn review6_an_4_tick_waits_for_matching_flip_tag_after_flip() {
+    let t0 = Instant::now();
+    let mut vw = make_viewer(t0);
+    let mut s = settings::Viewer::default();
+    let mut fx = Effects::default();
+
+    let path = vw.files[0].clone();
+    vw.show_animated_frame(
+        anim_info(20),
+        12,
+        px(12),
+        Duration::from_millis(50),
+        false,
+        None,
+    );
+    // Queue un-mirrored frame 13 in the ring.
+    vw.anim.push_frame(
+        FrameEntry {
+            index: 13,
+            handle: Handle::from_rgba(16, 12, px(13).2),
+            width: 16,
+            height: 12,
+            delay: Duration::from_millis(50),
+            flipped: false,
+            alloc: None,
+        },
+        t0,
+    );
+
+    // Flip mid-play: ring still holds un-mirrored frame 13 until `AllocKind::Mirror` arrives.
+    let _ = vw.step(ViewerMsg::Flip, &mut s, false, &mut fx);
+    let generation = vw.anim.generation;
+
+    // Timer fires BEFORE the mirrored replacement arrives: must NOT flash un-mirrored frame 13.
+    let t1 = t0 + Duration::from_millis(50);
+    vw.clock = Some(t1);
+    let _ = vw.anim_tick(t1);
+    assert_eq!(
+        vw.anim.current.as_ref().unwrap().index,
+        12,
+        "tick must wait for mirrored frame 13 instead of flashing an un-mirrored copy"
+    );
+
+    // Deliver the in-memory mirrored replacements for frames 12 & 13.
+    let _ = vw.anim_msg(Msg::Allocated {
+        path,
+        generation,
+        frames: vec![
+            FrameEntry {
+                index: 12,
+                handle: Handle::from_rgba(16, 12, px(12).2),
+                width: 16,
+                height: 12,
+                delay: Duration::from_millis(50),
+                flipped: true,
+                alloc: None,
+            },
+            FrameEntry {
+                index: 13,
+                handle: Handle::from_rgba(16, 12, px(13).2),
+                width: 16,
+                height: 12,
+                delay: Duration::from_millis(50),
+                flipped: true,
+                alloc: None,
+            },
+        ],
+        kind: AllocKind::Mirror,
+    });
+    // Now mirrored frame 13 must advance immediately with `flipped == true`!
+    let cur = vw.anim.current.as_ref().unwrap();
+    assert_eq!(cur.index, 13);
+    assert!(cur.flipped, "shown frame 13 must carry flipped == true");
+}
