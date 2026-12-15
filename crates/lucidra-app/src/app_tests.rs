@@ -1999,3 +1999,51 @@ fn owner_2026_12_15_recently_played_is_frozen_while_music_is_shown() {
         "the refresh reads it again"
     );
 }
+
+/// Music plays on while you view photos (owner decision, option B): closing the Viewer by any
+/// route closes only the Viewer; the song keeps its place and the pill comes back.
+#[test]
+fn ac_fp_music_plays_on_when_the_viewer_opens_and_closes_by_any_route() {
+    use crate::player::Track;
+    for name in ["x", "esc", "back"] {
+        let mut s = State::new(Settings::default());
+        let _ = s.update(Message::Opened(window::Id::unique()));
+        s.window_size = iced::Size::new(1280.0, 800.0);
+        s.player
+            .queue
+            .add(["/m/a.flac", "/m/b.flac"].map(|p| Track::new(p.into())));
+        s.player.queue.set_current(0);
+        let _ = s.update(Message::Player(player::Msg::Engine(
+            lucidra_player::Event::Started {
+                path: "/m/a.flac".into(),
+                duration: Some(200.0),
+            },
+        )));
+        s.player.paused = false;
+        s.player.position = 42.0;
+        assert!(s.player.playing() && s.float_shown() == Some(Item::Song));
+        // (the song view up, as `via` says: the photo opens over it)
+        if name != "x" {
+            let _ = s.update(Message::Current(current::Msg::Toggle));
+            assert!(s.song_expanded());
+        }
+        let _ = s.open_paths(vec!["/nowhere/0.jpg".into()], true, false);
+        let _ = s.update(Message::Tick(s.now + Duration::from_millis(50)));
+        assert!(s.viewer.shown && s.player.playing(), "{name}: opening");
+        let _ = s.update(match name {
+            "x" => Message::Viewer(viewer::Msg::Library),
+            "esc" => Message::Escape,
+            _ => Message::Back,
+        });
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        assert!(!s.viewer.shown, "{name}: the Viewer closed");
+        assert!(s.player.playing(), "{name}: still playing");
+        assert_eq!(s.player.position, 42.0, "{name}: same place");
+        assert!(!s.settings.player.stopped, "{name}: not stopped");
+        assert_eq!(
+            s.float_shown(),
+            Some(Item::Song),
+            "{name}: the pill is back"
+        );
+    }
+}

@@ -41,10 +41,7 @@ pub fn interval_label(secs: u8, s: &'static Strings) -> &'static str {
 ///
 /// The current photo is read live from `Viewer::slot()` so progressive levels
 /// (`Thumb → Preview → Screen → Full`) refine in place; only the outgoing photo is frozen.
-pub(super) fn photo_layer<'a>(
-    state: &'a State,
-    stage_kind: Stage,
-) -> Element<'a, Message> {
+pub(super) fn photo_layer<'a>(state: &'a State, stage_kind: Stage) -> Element<'a, Message> {
     let vw = &state.viewer;
     let hide_pointer = vw.pointer_hidden();
     let stage = media::stage_colour(stage_kind);
