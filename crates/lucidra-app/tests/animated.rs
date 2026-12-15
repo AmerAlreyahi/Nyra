@@ -8,6 +8,10 @@ use std::time::{Duration, Instant};
 /// Serialises the two 100-frame 1080p GIF perf tests in this binary so their process-wide
 /// `/proc/self/status` VmRSS / VmHWM measurements never overlap each other's 64 MiB rings.
 static PERF_LOCK: Mutex<()> = Mutex::new(());
+/// The Viewer's decode pool hands its results through ONE process-wide slot, so two tests that
+/// open a Viewer at once steal each other's receiver ("pool channel"). Every test here holds this
+/// for its whole run (a separate lock: `take_pool_rx` takes `PERF_LOCK` inside).
+static SERIAL: Mutex<()> = Mutex::new(());
 
 use iced::Size;
 use iced::widget::image::Handle;
@@ -115,6 +119,7 @@ fn check_oled(name: &str, prepare: impl Fn(&mut State, Direction)) {
 /// and `State::animating()` drops to false immediately when paused or closed (CPU = 0).
 #[test]
 fn ac_an_3_state_clock_runs_only_while_playing_on_screen() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let t0 = Instant::now();
     let mut s = state(ThemeId::Sapphire, Direction::Ltr);
     s.now = t0;
@@ -197,6 +202,7 @@ fn ac_an_3_state_clock_runs_only_while_playing_on_screen() {
 /// for animation playback.
 #[test]
 fn ac_an_5_grid_thumbnail_and_slideshow_use_first_frame_only() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("lucidra-ac-an-5-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     let gif_path = dir.join("anim.gif");
@@ -252,6 +258,7 @@ fn ac_an_5_grid_thumbnail_and_slideshow_use_first_frame_only() {
 /// AC-AN-6: EN + AR strings for animated shortcuts and mid-way decode error are non-empty.
 #[test]
 fn ac_an_6_en_and_ar_strings_present() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     for lang in [Lang::EN, Lang::of("ar")] {
         i18n::set(lang);
         let s = i18n::s();
@@ -265,6 +272,7 @@ fn ac_an_6_en_and_ar_strings_present() {
 /// AC-AN-6: paused frame chip ("12 / 48") goldens across Daylight + Sapphire + OLED, LTR + RTL.
 #[test]
 fn ac_an_6_paused_frame_chip_goldens() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let prepare = |s: &mut State, _dir: Direction| {
         let t0 = Instant::now();
         s.now = t0;
@@ -299,6 +307,7 @@ fn ac_an_6_paused_frame_chip_goldens() {
 /// memory high-water, and verifies CPU at pause = 0 (`!state.animating()`).
 #[test]
 fn ac_an_6_perf_100_frame_1080p_gif() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let _guard = PERF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let spec: Vec<([u8; 3], u32)> = (0..100)
         .map(|i| ([((i * 7) % 255) as u8, ((i * 13) % 255) as u8, 90], 40))
@@ -394,6 +403,7 @@ fn ac_an_6_perf_100_frame_1080p_gif() {
 /// frame instead of keeping the 62.5 Hz `State::animating()` frame clock running.
 #[test]
 fn review_an_5_exact_once_timer_one_wakeup_per_frame_and_no_62hz_clock() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let t0 = Instant::now();
     let mut s = state(ThemeId::Sapphire, Direction::Ltr);
     s.now = t0;
@@ -462,6 +472,7 @@ fn review_an_5_exact_once_timer_one_wakeup_per_frame_and_no_62hz_clock() {
 /// Review item 6: minimising the window stops animation wake-ups; restoring resumes them.
 #[test]
 fn review_an_6_minimised_window_stops_timer_and_restore_resumes() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let t0 = Instant::now();
     let mut s = state(ThemeId::Sapphire, Direction::Ltr);
     s.now = t0;
@@ -592,6 +603,7 @@ fn pump_pool(
 /// on a 100-frame 1080p GIF and reports real process RSS / VmHWM (not ring bookkeeping).
 #[test]
 fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     use lucidra_app::viewer::anim::Msg as AnimMsg;
 
     let dir = std::env::temp_dir().join(format!("lucidra-review-an-10-{}", std::process::id()));
@@ -703,6 +715,7 @@ fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
 /// for every single frame (Frame + BatchDone on every tick).
 #[test]
 fn review2_an_5_batched_refill_cuts_wakeups_per_frame() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     use lucidra_app::viewer::anim::Msg as AnimMsg;
 
     let dir = std::env::temp_dir().join(format!("lucidra-review2-an-5-{}", std::process::id()));
@@ -769,6 +782,7 @@ fn review2_an_5_batched_refill_cuts_wakeups_per_frame() {
 /// ~1.4.
 #[test]
 fn review3_an_2_batch_allocate_cuts_wakeups_near_one_per_frame() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     use lucidra_app::viewer::anim::Msg as AnimMsg;
 
     let dir = std::env::temp_dir().join(format!("lucidra-review3-an-2-{}", std::process::id()));
@@ -849,6 +863,7 @@ fn assert_frame_colour(cur: &FrameEntry, spec: &[([u8; 3], u32)], ctx: &str) {
 /// skips, zero repeats, and `loops_done == 0` within the first pass.
 #[test]
 fn review3_an_1_real_pool_flip_resize_and_rename_never_jump_or_repeat() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     use lucidra_app::viewer::anim::Msg as AnimMsg;
     use lucidra_app::viewer::files::{Act, Done as FileDone};
 
@@ -980,6 +995,7 @@ fn review3_an_1_real_pool_flip_resize_and_rename_never_jump_or_repeat() {
 /// 0 extra frames decoded.
 #[test]
 fn review4_an_3_resize_has_no_pause_and_rename_decodes_zero_extra_frames() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     use lucidra_app::viewer::anim::Msg as AnimMsg;
     use lucidra_app::viewer::files::{Act, Done as FileDone};
     use lucidra_media::image::anim::decode::ANIM_FRAMES_DECODED;
@@ -1162,6 +1178,7 @@ fn review4_an_3_resize_has_no_pause_and_rename_decodes_zero_extra_frames() {
 /// preserves the seek target and lands on the requested frame at the new size.
 #[test]
 fn review4_an_6_seek_accumulates_presses_and_survives_resize() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     use lucidra_app::viewer::Key;
 
     let dir = std::env::temp_dir().join(format!("lucidra-review4-an-6-{}", std::process::id()));
@@ -1246,6 +1263,7 @@ fn review4_an_6_seek_accumulates_presses_and_survives_resize() {
 #[test]
 #[ignore]
 fn review5_an_3_perf_1080p_25_and_50_fps_late_frames() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     use lucidra_app::viewer::anim::Msg as AnimMsg;
 
     let dir = std::env::temp_dir().join(format!("lucidra-review5-an-3-{}", std::process::id()));
@@ -1334,6 +1352,7 @@ fn review5_an_3_perf_1080p_25_and_50_fps_late_frames() {
 /// worker without re-decoding) so frame 13 shows on the very next frame interval (0 pause).
 #[test]
 fn review5_an_4_flip_at_frame_12_shows_frame_13_within_one_delay() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     use lucidra_app::viewer::anim::Msg as AnimMsg;
 
     let total_frames = 32usize;
@@ -1447,6 +1466,7 @@ fn review5_an_4_flip_at_frame_12_shows_frame_13_within_one_delay() {
 /// new path instead of failing with `FrameError`.
 #[test]
 fn review5_an_6_rename_before_decoder_opens_re_requests_new_path() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     use lucidra_app::viewer::files::{Act, Done as FileDone};
     use lucidra_media::image::Format;
     use lucidra_media::image::anim::{AnimInfo, LoopCount};
@@ -1511,6 +1531,7 @@ fn review5_an_6_rename_before_decoder_opens_re_requests_new_path() {
 /// work without getting stuck on a stale target (driven deterministically without the pool).
 #[test]
 fn review5_an_7_truncated_seek_clears_pending_seek_and_holds_last_good_frame() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     use lucidra_app::viewer::anim::AnimDone;
     use lucidra_app::viewer::{Done, Key};
     use lucidra_media::image::Format;
