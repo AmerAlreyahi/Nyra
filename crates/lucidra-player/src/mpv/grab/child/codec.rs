@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Request and reply layout of the grab helper. Request: `[id u64][OP_GRAB][film path][scratch
-//! path][timeout ms u32]`. Reply: part frames (`wire::part_frame`, one JPEG each), then
+//! path][timeout ms u32]`, or `[id][OP_AT][film path][scratch path][timeout ms u32][secs f64]` for one
+//! frame at a time (the scrubber's seek previews). Reply: part frames (`wire::part_frame`, one JPEG each), then
 //! `[id][STATUS_OK][result u8]`.
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -10,13 +11,14 @@ use lucidra_core::helper::wire::{self, Decoder, Encoder, STATUS_OK};
 use super::super::Fail;
 
 pub(super) const OP_GRAB: u8 = 1;
+pub(super) const OP_AT: u8 = 2;
 /// Memory cap on the helper (address space on Linux, the job's limit on Windows). Measured peak of
 /// one grab: ~230 MB resident (8K HEVC the most); the rest is address space libmpv and FFmpeg map.
 pub(super) const MEM_LIMIT: u64 = 4 << 30;
 /// An idle helper exits (frees libmpv's ~60 MB and FFmpeg's heap); the app starts one in ~100 ms.
 pub(super) const IDLE_EXIT: std::time::Duration = std::time::Duration::from_secs(30);
 /// Bumped whenever the frames change.
-const PROTOCOL: u32 = 1;
+const PROTOCOL: u32 = 2;
 /// The largest frame: a JPEG at [`super::super::MAX_FRAME`] plus slack.
 pub(super) const MAX_FRAME: usize = super::super::MAX_FRAME as usize + (1 << 20);
 
@@ -29,13 +31,30 @@ pub(super) fn hello() -> Vec<u8> {
 }
 
 pub(super) fn request(id: u64, film: &Path, scratch: &Path, timeout: Duration) -> Vec<u8> {
+    head(id, OP_GRAB, film, scratch, timeout).buf
+}
+
+/// The request for one frame at `secs`.
+pub(super) fn request_at(
+    id: u64,
+    film: &Path,
+    scratch: &Path,
+    timeout: Duration,
+    secs: f64,
+) -> Vec<u8> {
+    let mut enc = head(id, OP_AT, film, scratch, timeout);
+    enc.f64(secs);
+    enc.buf
+}
+
+fn head(id: u64, op: u8, film: &Path, scratch: &Path, timeout: Duration) -> Encoder {
     let mut enc = Encoder::new();
     enc.u64(id);
-    enc.u8(OP_GRAB);
+    enc.u8(op);
     enc.path(film);
     enc.path(scratch);
     enc.u32(timeout.as_millis().min(u128::from(u32::MAX)) as u32);
-    enc.buf
+    enc
 }
 
 pub(super) struct Request {
@@ -43,18 +62,29 @@ pub(super) struct Request {
     pub(super) film: PathBuf,
     pub(super) scratch: PathBuf,
     pub(super) timeout: Duration,
+    /// `Some(secs)`: one frame at that time ([`OP_AT`]); `None`: the thumbnail grab.
+    pub(super) at: Option<f64>,
 }
 
 /// `None` for anything that is not a well-formed grab request.
 pub(super) fn parse(buf: &[u8]) -> Option<Request> {
     let mut dec = Decoder::new(buf);
     let id = dec.u64()?;
-    (dec.u8()? == OP_GRAB).then_some(())?;
+    let op = dec.u8()?;
+    let film = dec.path()?;
+    let scratch = dec.path()?;
+    let timeout = Duration::from_millis(u64::from(dec.u32()?));
+    let at = match op {
+        OP_GRAB => None,
+        OP_AT => Some(dec.f64()?),
+        _ => return None,
+    };
     Some(Request {
         id,
-        film: dec.path()?,
-        scratch: dec.path()?,
-        timeout: Duration::from_millis(u64::from(dec.u32()?)),
+        film,
+        scratch,
+        timeout,
+        at,
     })
 }
 

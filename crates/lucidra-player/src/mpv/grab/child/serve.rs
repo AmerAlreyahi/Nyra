@@ -7,7 +7,7 @@ use std::time::Duration;
 use lucidra_core::helper::server::{self as shared, wait_cancelled};
 use lucidra_core::helper::wire::{part_frame, write_frame};
 
-use super::super::{Fail, Limits, frames_within};
+use super::super::{Fail, Limits, frame_at_within, frames_within};
 use super::codec;
 
 /// A request running this long ends the helper (the app's own limit is the grab's 5 s plus a
@@ -43,16 +43,15 @@ fn handle(buf: &[u8], w: &mut dyn Write) -> Vec<u8> {
         timeout: req.timeout,
         ..Limits::default()
     };
-    let result = frames_within(
-        &req.film,
-        &req.scratch,
-        limits,
-        &|| shared::cancelled(id),
-        &mut |jpeg| {
-            // a dead pipe means the app is gone: the next read ends the loop
+    let cancelled = || shared::cancelled(id);
+    // (a dead pipe means the app is gone: the next read ends the loop)
+    let result = match req.at {
+        None => frames_within(&req.film, &req.scratch, limits, &cancelled, &mut |jpeg| {
             let _ = write_frame(w, &part_frame(id, jpeg));
             wait_cancelled(id, VERDICT)
-        },
-    );
+        }),
+        Some(at) => frame_at_within(&req.film, &req.scratch, at, limits, &cancelled)
+            .map(|jpeg| drop(write_frame(w, &part_frame(id, &jpeg)))),
+    };
     codec::reply(id, result)
 }

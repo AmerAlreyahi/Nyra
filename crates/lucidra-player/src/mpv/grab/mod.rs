@@ -101,6 +101,34 @@ pub fn frames_within(
     cancelled: &dyn Fn() -> bool,
     accept: &mut dyn FnMut(&[u8]) -> bool,
 ) -> Result<(), Fail> {
+    on_film(path, limits, cancelled, |s, deadline| {
+        run(s, path, scratch, deadline, cancelled, accept)
+    })
+}
+
+/// One frame of the film at `path`, at `secs` (clamped into the film), as JPEG bytes: the scrubber's
+/// seek preview (docs/specs/seek-previews.md). The same handle, limits and failures as [`frames`];
+/// the seek goes to the nearest keyframe (a preview needs the slot's picture, not the exact frame).
+pub fn frame_at_within(
+    path: &Path,
+    scratch: &Path,
+    secs: f64,
+    limits: Limits,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, Fail> {
+    on_film(path, limits, cancelled, |s, deadline| {
+        run_at(s, path, scratch, secs, deadline, cancelled)
+    })
+}
+
+/// Checks the film, takes (or makes) a handle, runs `work` on it within the grab's deadline and
+/// puts the handle back (or frees it): what every grab shares.
+fn on_film<T>(
+    path: &Path,
+    limits: Limits,
+    cancelled: &dyn Fn() -> bool,
+    work: impl FnOnce(&mut Session, Instant) -> Result<T, Fail>,
+) -> Result<T, Fail> {
     if UNAVAILABLE.load(Ordering::Relaxed) {
         return Err(Fail::NoLibrary);
     }
@@ -134,7 +162,7 @@ pub fn frames_within(
             }
         }
     };
-    let mut result = run(&mut session, path, scratch, deadline, cancelled, accept);
+    let mut result = work(&mut session, deadline);
     // (a wait that overran the deadline can still hand back its last event as success: a grab
     // that ends past its deadline is a timeout, whatever it produced)
     if result.is_ok() && Instant::now() >= deadline {
@@ -180,14 +208,13 @@ fn regular_file(path: &Path, deadline: Instant) -> Result<(), Fail> {
     }
 }
 
-/// What one grab does on `session` (loaded fresh, stopped by the caller).
-fn run(
+/// Loads the film into `s` and waits for its first frame (paused), with the scratch folder made.
+fn open(
     s: &mut Session,
     path: &Path,
     scratch: &Path,
     deadline: Instant,
     cancelled: &dyn Fn() -> bool,
-    accept: &mut dyn FnMut(&[u8]) -> bool,
 ) -> Result<(), Fail> {
     // (events left from an earlier film)
     while s.wait(0.0) != Ev::None {}
@@ -205,7 +232,19 @@ fn run(
         Ev::EndFile { .. } | Ev::Shutdown => Flow::Fail(Fail::Unplayable),
         _ => Flow::Go,
     })?;
-    std::fs::create_dir_all(scratch).map_err(|_| Fail::Unplayable)?;
+    std::fs::create_dir_all(scratch).map_err(|_| Fail::Unplayable)
+}
+
+/// What one grab does on `session` (loaded fresh, stopped by the caller).
+fn run(
+    s: &mut Session,
+    path: &Path,
+    scratch: &Path,
+    deadline: Instant,
+    cancelled: &dyn Fn() -> bool,
+    accept: &mut dyn FnMut(&[u8]) -> bool,
+) -> Result<(), Fail> {
+    open(s, path, scratch, deadline, cancelled)?;
     // no length known (a stream that does not say): the first frame is all there is
     let Some(times) = s.duration().map(positions) else {
         screenshot(s, scratch, deadline, cancelled).map(|bytes| {
@@ -214,13 +253,30 @@ fn run(
         return Ok(());
     };
     for t in times {
-        seek(s, t, deadline, cancelled)?;
+        seek(s, t, "absolute+exact", deadline, cancelled)?;
         let bytes = screenshot(s, scratch, deadline, cancelled)?;
         if accept(&bytes) {
             break;
         }
     }
     Ok(())
+}
+
+/// One frame at `secs` (a stream of unknown length gives its first frame).
+fn run_at(
+    s: &mut Session,
+    path: &Path,
+    scratch: &Path,
+    secs: f64,
+    deadline: Instant,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, Fail> {
+    open(s, path, scratch, deadline, cancelled)?;
+    if let Some(d) = s.duration() {
+        let to = secs.clamp(0.0, (d - 0.1).max(0.0));
+        seek(s, to, "absolute+keyframes", deadline, cancelled)?;
+    }
+    screenshot(s, scratch, deadline, cancelled)
 }
 
 /// The seconds to try: 10 % of the length (1 s for a film under 10 s, but never past its middle),
@@ -239,11 +295,13 @@ fn positions(duration: f64) -> Vec<f64> {
 fn seek(
     s: &mut Session,
     secs: f64,
+    mode: &str,
     deadline: Instant,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), Fail> {
     let at = CString::new(format!("{secs:.3}")).unwrap_or_default();
-    let id = s.ask(&[c"seek", &at, c"absolute+exact"]);
+    let mode = CString::new(mode).unwrap_or_default();
+    let id = s.ask(&[c"seek", &at, &mode]);
     let mut replied = false;
     pump(s, deadline, cancelled, |ev| match ev {
         Ev::Reply { id: r, error } if r == id => match error < 0 {
