@@ -60,7 +60,7 @@ fn catalog() -> Catalog {
 
 /// AC-NV-1: the list is the playing film's folder, videos only, in the folder's order.
 #[test]
-fn ac_nv_1_the_list_is_the_films_folder_in_the_librarys_order() {
+fn ac_nv_1_the_list_is_the_films_folder_in_the_library_order() {
     let l = Playlist::of(&catalog(), Path::new("/films/Ep2.mkv"));
     let names: Vec<_> = l
         .entries
