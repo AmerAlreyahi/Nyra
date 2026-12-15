@@ -36,6 +36,7 @@ pub mod floating_card;
 pub mod floating_toolbar;
 pub mod focus;
 pub mod glass;
+pub mod glow;
 pub mod grip;
 pub mod header;
 pub mod icon;

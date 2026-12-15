@@ -136,7 +136,9 @@ impl State {
     pub(super) fn player_msg(&mut self, msg: player::Msg) -> Task<Message> {
         if let player::Msg::Press(lucidra_kit::now_playing::Press::RowMenu(i, [x, y], key)) = msg {
             let at = Point::new(x as f32, y as f32);
-            return self.ctx_msg(context::Msg::Open(Place::QueueRow(i), at, key));
+            // (the menu is for the song the row shows, whatever the rows do while it is open)
+            let song = self.player.queue.item_at_row(i).unwrap_or(usize::MAX);
+            return self.ctx_msg(context::Msg::Open(Place::QueueRow(song), at, key));
         }
         // music opened (or dropped) is the current media again after ×
         let opens = matches!(

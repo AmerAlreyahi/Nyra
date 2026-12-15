@@ -750,3 +750,144 @@ fn ac_audio_8_settings_reach_the_engine() {
     );
     assert_eq!(p.volume, 95);
 }
+
+/// A player of `n` songs with shuffle on (seeded), the song `at` playing; its fake engine's calls
+/// forgotten.
+fn shuffled(n: usize, seed: u64, at: usize) -> (Player, Arc<Fake>, settings::Player) {
+    let (mut pl, fake, mut p) = player(n);
+    pl.queue.seed(seed);
+    go(&mut pl, &mut p, Msg::Press(Press::Row(at)));
+    go(&mut pl, &mut p, Msg::Key(Key::Shuffle));
+    assert!(pl.queue.shuffle());
+    fake.take();
+    (pl, fake, p)
+}
+
+fn song(pl: &Player, row: usize) -> String {
+    name(
+        &pl.queue
+            .get(pl.queue.item_at_row(row).unwrap())
+            .unwrap()
+            .path,
+    )
+}
+
+/// AC-SHUF-1: with shuffle on the second row is exactly what Next plays, at every step of the
+/// queue, for 20 seeds; the playing song leads the rows.
+#[test]
+fn ac_shuf_1_the_second_row_is_what_next_plays() {
+    for seed in 1..=20 {
+        let (mut pl, _, mut p) = shuffled(9, seed, (seed % 9) as usize);
+        for _ in 0..8 {
+            let (playing, second) = (song(&pl, 0), song(&pl, 1));
+            assert_eq!(name(&pl.current().unwrap().path), playing, "seed {seed}");
+            go(&mut pl, &mut p, Msg::Key(Key::Next));
+            assert_eq!(name(&pl.current().unwrap().path), second, "seed {seed}");
+        }
+    }
+}
+
+/// AC-SHUF-2: every row action acts on the song its row shows (20 seeds): play, remove, play next,
+/// move, and Enter on the focused row.
+#[test]
+fn ac_shuf_2_row_actions_map_to_the_right_song() {
+    for seed in 1..=20 {
+        // play (a click on a row)
+        let (mut pl, fake, mut p) = shuffled(9, seed, 0);
+        let pick = song(&pl, 4);
+        go(&mut pl, &mut p, Msg::Press(Press::Row(4)));
+        assert_eq!(name(&pl.current().unwrap().path), pick, "seed {seed}");
+        assert!(
+            fake.take()
+                .iter()
+                .any(|c| *c == format!("load {pick} 0 false"))
+        );
+        assert_eq!(
+            (song(&pl, 0), pl.focus),
+            (pick, Some(0)),
+            "it leads the rows"
+        );
+
+        // remove (Del on the focused row): that song is gone, the rest keep their order
+        let (mut pl, _, mut p) = shuffled(9, seed, 0);
+        let rows: Vec<String> = (0..9).map(|r| song(&pl, r)).collect();
+        pl.focus = Some(5);
+        go(&mut pl, &mut p, Msg::Key(Key::Remove));
+        let mut want = rows.clone();
+        let gone = want.remove(5);
+        let have: Vec<String> = (0..pl.queue.rows()).map(|r| song(&pl, r)).collect();
+        assert_eq!(have, want, "seed {seed}: {gone} removed");
+        assert!(!(0..pl.queue.len()).any(|i| name(&pl.queue.get(i).unwrap().path) == gone));
+
+        // play next (Shift+Enter): the focused row's song is row 1 and what Next plays
+        let (mut pl, _, mut p) = shuffled(9, seed, 0);
+        let pick = song(&pl, 6);
+        pl.focus = Some(6);
+        go(&mut pl, &mut p, Msg::Key(Key::PlayNext));
+        assert_eq!(
+            (song(&pl, 1), pl.focus),
+            (pick.clone(), Some(1)),
+            "seed {seed}"
+        );
+        go(&mut pl, &mut p, Msg::Key(Key::Next));
+        assert_eq!(name(&pl.current().unwrap().path), pick);
+
+        // move (Alt+↓): the row goes one place down the rows; focus follows
+        let (mut pl, _, mut p) = shuffled(9, seed, 0);
+        let (a, b) = (song(&pl, 2), song(&pl, 3));
+        pl.focus = Some(2);
+        go(&mut pl, &mut p, Msg::Key(Key::MoveDown));
+        assert_eq!(
+            (song(&pl, 2), song(&pl, 3), pl.focus),
+            (b, a, Some(3)),
+            "seed {seed}"
+        );
+
+        // Enter on a focused row plays its song
+        let (mut pl, _, mut p) = shuffled(9, seed, 0);
+        let pick = song(&pl, 7);
+        pl.focus = Some(7);
+        go(&mut pl, &mut p, Msg::Key(Key::Enter));
+        assert_eq!(name(&pl.current().unwrap().path), pick, "seed {seed}");
+
+        // Down walks the rows (not the list), and stops at the last
+        let (mut pl, _, mut p) = shuffled(9, seed, 0);
+        pl.focus = Some(7);
+        for _ in 0..4 {
+            go(&mut pl, &mut p, Msg::Key(Key::Down));
+        }
+        assert_eq!(pl.focus, Some(8));
+    }
+}
+
+/// AC-SHUF-2: the keyboard stays on its song when the rows move under it (Next).
+#[test]
+fn ac_shuf_2_the_focus_stays_on_its_song_when_next_moves_the_rows() {
+    let (mut pl, _, mut p) = shuffled(9, 3, 0);
+    let pick = song(&pl, 5);
+    pl.focus = Some(5);
+    go(&mut pl, &mut p, Msg::Key(Key::Next));
+    assert_eq!(pl.focus, Some(4));
+    assert_eq!(song(&pl, 4), pick);
+}
+
+/// AC-SHUF-3: with shuffle off the rows are the list and every row action is as before.
+#[test]
+fn ac_shuf_3_shuffle_off_nothing_changes() {
+    let (mut pl, _, mut p) = player(6);
+    go(&mut pl, &mut p, Msg::Press(Press::Row(3)));
+    assert_eq!(
+        (pl.queue.rows(), pl.focus, pl.queue.current_row()),
+        (6, Some(3), Some(3))
+    );
+    assert_eq!(
+        (0..6).map(|r| song(&pl, r)).collect::<Vec<_>>(),
+        ["0.flac", "1.flac", "2.flac", "3.flac", "4.flac", "5.flac"]
+    );
+    pl.focus = Some(1);
+    go(&mut pl, &mut p, Msg::Key(Key::Remove));
+    assert_eq!(
+        (0..5).map(|r| song(&pl, r)).collect::<Vec<_>>(),
+        ["0.flac", "2.flac", "3.flac", "4.flac", "5.flac"]
+    );
+}
