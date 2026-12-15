@@ -72,7 +72,7 @@ fn player() -> Element<'static, M> {
             byline: "Media",
             playing: true,
             siblings: (false, false),
-            progress: 0.5,
+            scrub: crate::scrubber::Scrubber::new(1.0, 0.5),
             words: words(),
             width: fp::WIDTH,
         },

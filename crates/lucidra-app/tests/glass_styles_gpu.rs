@@ -148,7 +148,7 @@ fn player(ar: bool) -> Element<'static, ()> {
         byline: "Miles Davis · Kind of Blue",
         playing: true,
         siblings: (true, true),
-        progress: 0.35,
+        scrub: lucidra_kit::scrubber::Scrubber::new(1.0, 0.35),
         words: words(ar),
         width: 420.0,
     };

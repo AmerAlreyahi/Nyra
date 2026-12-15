@@ -93,7 +93,7 @@ empty states) keep the widget's room below them.
    (150 ms); the widget still **leaves at once** (its media is gone when it closes: `ponytail:` in
    `current.rs`). Reduced motion and the CPU renderer: no motion. Pill ↔ card size change and
    MORPH / SETTLE are instant.
-5. Over the library grid the widget has the **flat translucent face**, not glass: a snapshot of
+5. ~~Over the library grid the widget has the flat translucent face~~ **Superseded 2026-12-15 (owner): real glass over a live snapshot, `docs/specs/float-glass.md`.** Old reasoning: a snapshot of
    the grid would have to be taken on every scroll frame (+15 ms/frame on lavapipe,
    `spikes/glass-snapshot/RESULTS.md`), so the owner-approved snapshot glass is used for menus
    only. Glass applies over the film (the Player's surface) as before.
