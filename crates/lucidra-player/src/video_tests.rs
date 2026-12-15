@@ -150,3 +150,71 @@ fn ac_video_2_the_render_wait_wakes_on_resize_and_stops() {
     frames.stop();
     assert_eq!(frames.wait(), None);
 }
+
+/// AC-ROT-1: the film's rotation flag is kept as quarter turns (only 90 degree steps), clears with
+/// a new load, and swaps the display size; the render size is fitted to the target turned back.
+#[test]
+fn ac_rot_1_the_rotation_flag_is_quarter_turns_and_swaps_the_display_size() {
+    let f = Frames::new();
+    f.set_video(1920, 1080);
+    for (degrees, turns) in [
+        (0, 0),
+        (90, 1),
+        (180, 2),
+        (270, 3),
+        (-90, 3),
+        (450, 1),
+        (45, 0),
+    ] {
+        f.set_rotate(degrees);
+        assert_eq!(f.turns(), turns, "{degrees}");
+        assert_eq!(f.display(), turned((1920, 1080), turns));
+    }
+    f.set_rotate(90);
+    assert_eq!(f.display(), (1080, 1920), "portrait");
+    f.begin_load();
+    assert_eq!(f.turns(), 0, "the next film starts upright");
+    // a portrait film in a 1280 x 720 window: rendered sideways at 720 x 405 (its stored shape,
+    // turned back from the window), not at 1280 x 720 and not squeezed
+    assert_eq!(fit((1920, 1080), turned((1280, 720), 1)), Some((720, 405)));
+}
+
+/// AC-ROT-1: a turn wakes the render thread (the picture is rendered again at the new shape).
+#[test]
+fn ac_rot_1_a_new_rotation_wakes_the_render_thread() {
+    let f = Frames::new();
+    f.set_video(160, 90);
+    assert_eq!(f.wait(), Some(true));
+    f.set_rotate(90);
+    assert_eq!(f.wait(), Some(true), "resized");
+    f.set_rotate(90);
+    f.stop();
+    assert_eq!(f.wait(), None, "the same turn again wakes nothing");
+}
+
+/// AC-ROT-1: the CPU renderer's copy turns the picture like the shader does: a 2 x 3 frame whose
+/// pixels are numbered row by row.
+#[test]
+fn ac_rot_1_the_cpu_copy_turns_clockwise() {
+    let mut f = Frame::default();
+    f.reserve(2, 3);
+    for y in 0..3usize {
+        for x in 0..2usize {
+            f.data[y * f.stride + x * 4..][..4].copy_from_slice(&[(y * 2 + x) as u8, 0, 0, 0]);
+        }
+    }
+    let mut rows = |turns: u8| {
+        f.turns = turns;
+        let mut out = Vec::new();
+        let size = f.pack_turned(|px| out.extend(px.chunks(4).map(|p| p[0])));
+        (size, out)
+    };
+    // stored      turned 90 (cw)  180          270 (cw)
+    // 0 1         4 2 0           5 4          1 3 5
+    // 2 3         5 3 1           3 2          0 2 4
+    // 4 5                         1 0
+    assert_eq!(rows(0), ((2, 3), vec![0, 1, 2, 3, 4, 5]));
+    assert_eq!(rows(1), ((3, 2), vec![4, 2, 0, 5, 3, 1]));
+    assert_eq!(rows(2), ((2, 3), vec![5, 4, 3, 2, 1, 0]));
+    assert_eq!(rows(3), ((3, 2), vec![1, 3, 5, 0, 2, 4]));
+}
