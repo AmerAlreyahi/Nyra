@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use super::decode::{self, Error, Rgba, Source};
-use super::thumb;
+use super::{resample, thumb};
 
 /// The copy's JPEG quality (spec WP: q92; a wallpaper is looked at for hours, a thumbnail for a second).
 pub const QUALITY: u8 = 92;
@@ -34,7 +34,7 @@ pub fn write_copy(photo: &Path, room: (u32, u32), dest: &Path) -> Result<(u32, u
     let src = decode::read(photo)?;
     let header = decode::header(&src)?;
     let want = cut(header.width, header.height, room);
-    let (px, size) = shown(&src, &header, want)?;
+    let (px, size) = shown(src, &header, want)?;
     let bytes = thumb::jpeg(&px, QUALITY).ok_or_else(|| Error::Damaged("jpeg encode".into()))?;
     let io = |e: std::io::Error| Error::Io(e.to_string());
     if let Some(dir) = dest.parent() {
@@ -52,17 +52,14 @@ pub fn write_copy(photo: &Path, room: (u32, u32), dest: &Path) -> Result<(u32, u
 
 /// The photo upright, in sRGB, exactly `want` px, opaque (transparency is laid on black).
 fn shown(
-    src: &Source,
+    src: Source,
     header: &decode::Header,
     want: (u32, u32),
 ) -> Result<(Rgba, (u32, u32)), Error> {
-    let mut px = decode::screen(src, header, want)?;
-    if (px.width, px.height) != want && px.width >= want.0 && px.height >= want.1 {
-        // (the library's own reducer: halve while both sides stay at least the target, then one
-        // streaming area-average step to the target; the `image` crate's Lanczos took 245 MB of
-        // f32 scratch and 400 ms for 24 MP -> 4K. It may land a pixel off `want` by rounding.)
-        px = decode::halve_to(px, Some(want), want.0.max(want.1));
-    }
+    let mut px = decode::screen(&src, header, want)?;
+    // (the file's bytes are not needed again: the reduction below is the memory peak)
+    drop(src);
+    // opaque first: a filter must not smear a transparent pixel's colour into its neighbours
     if decode::has_alpha(&px) {
         for p in px.pixels.as_chunks_mut::<4>().0 {
             let a = u16::from(p[3]);
@@ -70,6 +67,16 @@ fn shown(
                 *c = ((u16::from(*c) * a + 127) / 255) as u8;
             }
             p[3] = 255;
+        }
+    }
+    if (px.width, px.height) != want && px.width >= want.0 && px.height >= want.1 {
+        // halve with the library's area average only while the result stays at least twice the
+        // target (a box filter aliases near 1:1: a zone plate lost 2.8 dB, moire on fabric), then
+        // the last step is a streaming Lanczos-3 (`resample`): `image`'s own resize took 245 MB of
+        // f32 scratch and 400 ms for 24 MP -> 4K
+        px = decode::halve_to(px, Some((want.0 * 2, want.1 * 2)), u32::MAX);
+        if (px.width, px.height) != want {
+            px = resample::reduce(&px, want.0, want.1);
         }
     }
     let size = (px.width, px.height);
