@@ -96,6 +96,20 @@ pub(super) fn player<'a>(
         .into(),
         Spot::MediaKeys,
     );
+    // ✕ hides to the tray while a song is loaded (AC-BG-3)
+    let keep_playing = line(
+        s.bg_keep,
+        s.bg_keep_d,
+        container(segmented::boolean(
+            s.bg_keep,
+            [s.off, s.on],
+            p.background_music,
+            Message::KeepPlaying,
+        ))
+        .width(56)
+        .into(),
+        Spot::KeepPlaying,
+    );
     // the next video starts by itself after the Up next card (AC-NV-2)
     let auto_next = line(
         s.nv_auto,
@@ -120,7 +134,8 @@ pub(super) fn player<'a>(
             gain,
             volume,
             skip,
-            media_keys
+            media_keys,
+            keep_playing
         ]
         .spacing(4)
         .into(),

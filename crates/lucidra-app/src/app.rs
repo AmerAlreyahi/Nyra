@@ -231,6 +231,10 @@ pub enum Message {
     Hwdec(bool),
     /// Settings › Player › Media keys and system controls (AC-MK-4).
     MediaKeys(bool),
+    /// Settings › Player › Keep playing music when the window is closed (AC-BG-3).
+    KeepPlaying(bool),
+    /// The tray icon or its menu (AC-BG-4, AC-BG-5).
+    Tray(lucidra_platform::tray::Event),
     /// OS media keys and now-playing panel (`os_media.rs`, AC-MK-1..5).
     OsMedia(os_media::Msg),
     /// Windows `HWND` for SMTC registration once the main window opens.
@@ -466,10 +470,13 @@ pub struct State {
     serving: bool,
     /// The endpoint, to stop answering when the window closes (break B10).
     primary: Option<std::sync::Arc<lucidra_platform::instance::Primary>>,
+    /// The tray icon and whether the window is hidden behind it (docs/specs/background-music.md).
+    pub bg: background::Background,
 }
 
 // One part of the shell per file (ADR 0019). The children see this file's imports and each
 // other's `pub(super)` items through the `use` lines below.
+mod background;
 mod boot;
 mod context_menu;
 mod current_item;

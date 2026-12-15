@@ -105,6 +105,7 @@ impl State {
             ),
             copied_at: None,
             serving: false,
+            bg: Default::default(),
             primary: None,
             fades: crate::fades::Fades::new(
                 crate::fades::Targets {
@@ -217,7 +218,12 @@ impl State {
 /// button only; Windows asks the window for these. A 64 px RGBA PNG, decoded once at start
 /// (well under a millisecond); `None` if it ever fails to decode (the system icon, as before).
 pub(crate) fn window_icon() -> Option<window::Icon> {
-    const PNG: &[u8] = include_bytes!("../../../../packaging/icons/lucidra-64.png");
-    let (w, h, rgba) = lucidra_kit::logo::try_decode(PNG)?;
+    let (w, h, rgba) = icon_rgba()?;
     window::icon::from_rgba(rgba, w, h).ok()
+}
+
+/// The app icon as `(width, height, RGBA)`: the window's and the tray's.
+pub(crate) fn icon_rgba() -> Option<(u32, u32, Vec<u8>)> {
+    const PNG: &[u8] = include_bytes!("../../../../packaging/icons/lucidra-64.png");
+    lucidra_kit::logo::try_decode(PNG)
 }

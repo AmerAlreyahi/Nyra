@@ -159,6 +159,7 @@ impl State {
                 now,
             )
             .map(Message::OsMedia);
+        self.sync_tray();
         let task = Task::batch([task, look, os_task]);
         // a dialog over the Player keeps its chrome (AC-VIDEO-3)
         self.video.set_dialog(self.modal != Modal::None);
@@ -641,7 +642,7 @@ impl State {
                 w.maximized = maximized;
                 self.remember();
             }
-            Message::CloseRequested(id) => return self.close(id),
+            Message::CloseRequested(id) => return self.close_requested(id),
             Message::FocusedBefore(id) => self.focus_before = Some(id),
             Message::Player(msg) => return self.player_msg(msg),
             Message::PlayerKey(key) => {
@@ -746,6 +747,11 @@ impl State {
                 }
                 self.remember();
             }
+            Message::KeepPlaying(on) => {
+                self.settings.player.background_music = on;
+                self.remember();
+            }
+            Message::Tray(ev) => return self.tray_event(ev),
             Message::OsMediaHwnd(h) => self.os_media.set_hwnd(h),
             Message::OsMedia(os_media::Msg::Cover(key, bytes)) => {
                 self.os_media.cover_loaded(key, bytes);

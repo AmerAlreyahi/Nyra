@@ -31,6 +31,7 @@ pub mod rename;
 pub mod reveal;
 pub mod snap;
 pub mod trash;
+pub mod tray;
 pub mod wallpaper;
 
 #[cfg(any(test, feature = "testing"))]
