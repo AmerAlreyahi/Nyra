@@ -1,7 +1,7 @@
 # Lucidra — live status
 
 _The one place to see what is done, in progress and waiting. Updated by the agent after every
-step (and at the end of every session). Last update: 2026-12-15 (Music filters, branch `claude/music-filters`)._
+step (and at the end of every session). Last update: 2026-12-15 (Video zoom, branch `claude/video-zoom`)._
 Detail per task: [issues](https://github.com/AmerAlreyahi/lucidra/issues) · plan: [PLAN.md](../PLAN.md) ·
 roadmap: [roadmap.md](roadmap.md) · handover: [NEXT_SESSION.md](NEXT_SESSION.md).
 Once the GitHub Project board exists (steps in roadmap.md), the board takes over and this page mirrors it.
@@ -19,6 +19,8 @@ Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single 
 > 2026-12-13: the Viewer's toolbar is ONE glass pill again (as before `d5e94af`), same face as the title pill, arrows and buttons; goldens regenerated (AC-UXF-9, branch `fix/toolbar-one-pill`).
 
 ## ✅ Done
+
+- **Zoom inside a playing video, and Video size** (branch `claude/video-zoom`, 2026-12-15; spec `docs/specs/video-zoom.md`, AC-VZ-1..6): **Z** zoom mode (wheel zooms about the pointer 100-800 % in a 240 ms plain ease, drag pans clamped, Z / Esc back to 100 %, Esc first), Alt+= / Alt+- / Alt+0 / Alt+arrows without the mode, a glass "Zoom 150 % · Z to exit" pill that fades with the chrome; mpv's own `video-zoom` / `video-pan-x/y`, told only on change. Video size submenu (Fit · Fill (crop) · Stretch · 100 %) in the narrow `⋯` and the right-click menu, keys 0 / Shift+0 / 1, zoom on top. Goldens `player-zoom-pill-*`, `player-size-*`, `player-ctx-stage-size-*`. Session `docs/sessions/2026-12-15-video-zoom.md`.
 
 - **Floating players: real glass and a scrubbable line** (branch `claude/float-glass`, 2026-12-15, owner: "no real liquid glass, can't scrub the timeline"; spec `docs/specs/float-glass.md`, AC-FG-1..4): the pill and the film card are frosted Liquid Glass over the library (`glass::live`, the shared snapshot path, retaken when the page moves, at most every 120 ms; flat face on CPU / software adapters / Reduce transparency), and their line is the kit's thin `Scrubber` (hover grows it, click seeks, drag seeks live, exact seek on release, timecode while hovered or dragged, the card never moves). Goldens `fg-*`; glass renders `docs/design/glass/float-*`.
 
