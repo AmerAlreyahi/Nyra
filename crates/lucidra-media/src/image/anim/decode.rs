@@ -545,6 +545,9 @@ impl AnimDecoder {
     }
 }
 
+// ponytail: one sequential decoder: 1080p above ~30 fps drops frames (realistic 13–19 ms/frame
+// decode shows 247/250 at 25 fps with 4 stalls and 400/500 at 50 fps with 32 stalls); decode ahead
+// on a second thread when that matters.
 #[allow(clippy::too_many_arguments)]
 fn run_decoder_thread(
     bytes: Arc<Vec<u8>>,
