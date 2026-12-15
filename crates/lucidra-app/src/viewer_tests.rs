@@ -837,11 +837,11 @@ fn ac_view_7_zen_and_the_order_of_esc() {
     let mut s = settings::Viewer::default();
     let _ = v.update(Msg::Key(Key::Zen), &mut s, false);
     assert!(v.zen && !v.chrome);
-    // a move in the middle does not end zen; the bottom band does
+    // any move ends zen (the owner's pointer bug: a click hid both and a move did nothing)
     let _ = v.update(Msg::Moved(Point::new(600.0, 300.0)), &mut s, false);
-    assert!(v.zen);
-    let _ = v.update(Msg::Moved(Point::new(600.0, 790.0)), &mut s, false);
     assert!(!v.zen && v.chrome);
+    v.zen = true;
+    v.chrome = false;
     // Esc (AC-UXF-3): the menu, the panel, then zen, then fullscreen, then the Viewer closes
     s.info = true;
     v.zen = true;
@@ -1631,4 +1631,45 @@ fn ac_hc_5_only_the_first_missing_decoder_card_carries_the_full_text_and_link() 
     );
     assert!(v.hint_here(Missing::Hevc));
     assert!(!v.hint_here(Missing::Codec));
+}
+
+#[test]
+fn ac_uxf_1_pointer_activity_shows_the_pointer_and_the_controls_and_idle_hides_them() {
+    let _one = serial();
+    let mut s = settings::Viewer::default();
+    for how in ["idle", "click", "zen key", "fullscreen idle", "slideshow"] {
+        let mut v = shown(3, 1);
+        let hide = |v: &mut Viewer, s: &mut settings::Viewer| {
+            let later = Instant::now() + IDLE + Duration::from_millis(10);
+            let _ = v.update(Msg::Beat(later), s, false);
+        };
+        match how {
+            "idle" => hide(&mut v, &mut s),
+            "click" => {
+                let _ = v.update(Msg::Click, &mut s, false);
+            }
+            "zen key" => {
+                let _ = v.update(Msg::Key(Key::Zen), &mut s, false);
+            }
+            "fullscreen idle" => {
+                v.fullscreen = true;
+                hide(&mut v, &mut s);
+            }
+            _ => {
+                v.slideshow.active = true;
+                v.slideshow.controls = true;
+                hide(&mut v, &mut s);
+            }
+        }
+        assert!(v.pointer_hidden(), "{how}: hidden with the controls");
+        let _ = v.update(Msg::Moved(Point::new(300.0, 200.0)), &mut s, false);
+        assert!(!v.pointer_hidden(), "{how}: a move shows the pointer");
+        if v.slideshow.active {
+            assert!(v.slideshow.controls, "{how}: and the controls");
+        } else {
+            assert!(v.chrome && !v.zen, "{how}: and the controls");
+        }
+        hide(&mut v, &mut s);
+        assert!(v.pointer_hidden(), "{how}: idle hides both again");
+    }
 }

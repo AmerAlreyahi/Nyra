@@ -93,9 +93,7 @@ impl Video {
     }
 
     pub(super) fn moved(&mut self, at: Point) {
-        let far = self.last_at.is_none_or(|p| p.distance(at) > MOVE_SLOP);
-        self.last_at = Some(at);
-        if far {
+        if lucidra_kit::motion::woke(&mut self.last_at, at) {
             self.show_chrome();
         }
     }
