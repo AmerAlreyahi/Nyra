@@ -76,7 +76,18 @@ Base merge: `65c9639` (`Merge branch 'claude/sleepy-cannon-e4uhiu' into feat/med
 | 9 | LOW (Linux): static `mpris:trackid` | Increment `/org/lucidra/track/<n>` per track identity and ignore `SetPosition` for stale track IDs | `047bc17` | `review2_mk_9_track_id_increments_and_set_position_ignores_stale_track_id` |
 | 10 | LOW: `review_mk_13` touched real host D-Bus during `cargo test` | Switched `review_mk_13` to `set_backend_factory` with `FakeBackend` | `e58b6c2` | `review_mk_13_unregister_drops_live_backend_and_ends_subscription` |
 | 11 | LOW: Settings › Player "Audio" card also controls films | Documented placement difference in `docs/specs/media-keys.md` | `4b2fca8` | Spec updated |
-| 12 | Docs: round-2 table + STATUS + NEXT_SESSION | Updated session note, `docs/STATUS.md`, `docs/NEXT_SESSION.md` + full gate + Windows/macOS clippy | (this commit) | Full gate + cross-clippy |
+| 12 | Docs: round-2 table + STATUS + NEXT_SESSION | Updated session note, `docs/STATUS.md`, `docs/NEXT_SESSION.md` + full gate + Windows/macOS clippy | `5512e6f` | Full gate + cross-clippy |
+
+## Review fixes (round 3)
+
+| # | Finding | Fix | Commit | Test / Verification |
+|---|---|---|---|---|
+| 1 | HIGH: merge `claude/sleepy-cannon-e4uhiu` (duplicate macOS dep tables in `lucidra-platform/Cargo.toml`) | Merged `claude/sleepy-cannon-e4uhiu`, unified `[target.'cfg(target_os = "macos")'.dependencies]` into one table, resolved `Cargo.lock`, `i18n/mod.rs`, `docs/perf.md` | `e6e1523` | `cargo metadata --format-version 1`, full clippy on Linux/Win/macOS |
+| 2 | MED: `review2_mk_2/3/4/9` lib tests connected to live host bus & missed CI REQUIRE | Moved all 4 tests into `crates/lucidra-platform/tests/os_media.rs` behind private `dbus-run-session` / `LUCIDRA_REQUIRE_DBUS=1` guard | `b2ce841` | `dbus-run-session -- env LUCIDRA_REQUIRE_DBUS=1 cargo test -p lucidra-platform --test os_media` |
+| 3 | LOW (Windows): `SetThumbnail` only runs when a URL is given | Cached 1×1 transparent PNG (`blank_cover_url()`) in the private `0o700` cover folder for cover-load fallback | `5c6476e` | `review2_mk_7_and_review3_mk_3_fallback_replaces_failed_cover_with_blank_png_url` |
+| 4 | LOW (Linux): play → pause emitted spurious `Seeked` | Compare paused position against projected playing position (`prev + elapsed`) with 1 s tolerance | `d77cea8` | `review3_mk_4_play_to_pause_emits_no_seeked_while_paused_seek_emits_seeked` |
+| 5 | LOW: identical tags / repeat-one reused `mpris:trackid` | Added monotonic `Metadata::play_seq` bumped in `Controller` on every new item or restart (and fallback restart detection in `mpris.rs`) | `b8af635` | `review3_mk_5_identical_tags_and_repeat_one_bump_play_seq`, `review3_mk_5_mpris_uses_play_seq_for_identical_tags` |
+| 6 | Docs: round-3 table | Added this table and verified full gate + Windows/macOS clippy | (this commit) | Full gate |
 
 ## Differences / ponytail notes
 
