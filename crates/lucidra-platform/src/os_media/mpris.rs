@@ -373,11 +373,20 @@ impl Session {
             .position()
             .map_or(0, |d| d.as_micros().min(i64::MAX as u128) as i64);
         let identity = TrackIdentity::from(meta);
-        if self.last_track.as_ref() != Some(&identity) || self.track_seq == 0 {
-            self.track_seq = self.track_seq.saturating_add(1);
+        let restarted = self
+            .last_pos
+            .is_some_and(|(prev_us, _, _)| prev_us > 5_000_000 && position_us < 1_500_000);
+        let track_num = if meta.play_seq > 0 {
             self.last_track = Some(identity);
-        }
-        let track_id = format!("/org/lucidra/track/{}", self.track_seq);
+            meta.play_seq
+        } else {
+            if self.last_track.as_ref() != Some(&identity) || restarted || self.track_seq == 0 {
+                self.track_seq = self.track_seq.saturating_add(1);
+                self.last_track = Some(identity);
+            }
+            self.track_seq
+        };
+        let track_id = format!("/org/lucidra/track/{track_num}");
         let map = build_metadata_map(meta, cover_url, &track_id);
         let (status_changed, meta_changed) = {
             let mut s = self.shared.lock().unwrap_or_else(|e| e.into_inner());

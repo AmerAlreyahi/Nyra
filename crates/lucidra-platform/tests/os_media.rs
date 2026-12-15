@@ -42,6 +42,7 @@ fn ac_mk_5_os_media_worker_starts_updates_and_shuts_down_cleanly() {
             album: None,
             duration: Some(Duration::from_secs(60)),
             cover_key: None,
+            ..Default::default()
         },
         None,
         Playback::Playing(Duration::from_secs(5)),
@@ -102,6 +103,7 @@ fn review_mk_3_idle_wakeups_while_paused_over_10s() {
             album: None,
             duration: Some(Duration::from_secs(120)),
             cover_key: None,
+            ..Default::default()
         },
         None,
         Playback::Paused(Duration::from_secs(10)),
@@ -219,6 +221,7 @@ mod linux_mpris {
                     album: Some(huge),
                     duration: Some(Duration::from_secs(60)),
                     cover_key: None,
+                    ..Default::default()
                 },
                 None,
                 Playback::Playing(Duration::from_secs(1)),
@@ -283,6 +286,7 @@ mod linux_mpris {
             album: None,
             duration: Some(Duration::from_secs(180)),
             cover_key: None,
+            ..Default::default()
         };
         session
             .update(&meta, None, Playback::Playing(Duration::from_secs(10)))
@@ -326,6 +330,7 @@ mod linux_mpris {
             album: None,
             duration: Some(Duration::from_secs(120)),
             cover_key: None,
+            ..Default::default()
         };
         session
             .update(&t1, None, Playback::Playing(Duration::from_secs(5)))
@@ -346,6 +351,7 @@ mod linux_mpris {
             album: None,
             duration: Some(Duration::from_secs(200)),
             cover_key: None,
+            ..Default::default()
         };
         session
             .update(&t2, None, Playback::Playing(Duration::from_secs(0)))
@@ -386,6 +392,7 @@ mod linux_mpris {
             album: None,
             duration: Some(Duration::from_secs(180)),
             cover_key: None,
+            ..Default::default()
         };
         session
             .update(&meta, None, Playback::Playing(Duration::from_secs(10)))
@@ -422,5 +429,45 @@ mod linux_mpris {
             .recv_timeout(Duration::from_secs(2))
             .expect("seek while paused must emit Seeked");
         assert_eq!(pos, 45_000_000);
+    }
+
+    #[test]
+    fn review3_mk_5_mpris_uses_play_seq_for_identical_tags() {
+        let _g = serial();
+        let Some(mut session) = connect_or_skip(Arc::new(|_| {})) else {
+            return;
+        };
+        let mut meta = Metadata {
+            title: "Same Title".into(),
+            artist: Some("Same Artist".into()),
+            album: None,
+            duration: Some(Duration::from_secs(180)),
+            cover_key: None,
+            play_seq: 1,
+        };
+        session
+            .update(&meta, None, Playback::Playing(Duration::from_secs(0)))
+            .expect("first play");
+        let name = session.bus_name().to_string();
+        let client = Connection::session().expect("client bus");
+        let proxy = uncached_player_proxy(&client, &name);
+        let m1: HashMap<String, OwnedValue> = proxy.get_property("Metadata").expect("m1");
+        let id1: OwnedObjectPath = m1
+            .get("mpris:trackid")
+            .and_then(|v| OwnedObjectPath::try_from(v.clone()).ok())
+            .expect("id1");
+
+        // Identical tags, bumped play_seq -> distinct mpris:trackid.
+        meta.play_seq = 2;
+        session
+            .update(&meta, None, Playback::Playing(Duration::from_secs(0)))
+            .expect("second play");
+        let m2: HashMap<String, OwnedValue> = proxy.get_property("Metadata").expect("m2");
+        let id2: OwnedObjectPath = m2
+            .get("mpris:trackid")
+            .and_then(|v| OwnedObjectPath::try_from(v.clone()).ok())
+            .expect("id2");
+        assert_eq!(id1.as_str(), "/org/lucidra/track/1");
+        assert_eq!(id2.as_str(), "/org/lucidra/track/2");
     }
 }
