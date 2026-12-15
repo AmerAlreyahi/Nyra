@@ -44,10 +44,9 @@ pub fn interval_label(secs: u8, s: &'static Strings) -> &'static str {
 pub(super) fn photo_layer<'a>(
     state: &'a State,
     stage_kind: Stage,
-    controls_on: bool,
 ) -> Element<'a, Message> {
     let vw = &state.viewer;
-    let hide_pointer = !controls_on && !vw.over.any();
+    let hide_pointer = vw.pointer_hidden();
     let stage = media::stage_colour(stage_kind);
 
     vw.slideshow

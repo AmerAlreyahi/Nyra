@@ -40,10 +40,6 @@ pub const NEIGHBOURS: usize = 2;
 pub const BUDGET: usize = 256 << 20;
 /// The chrome hides after this long without pointer movement (`CHROME_IDLE`).
 pub const IDLE: Duration = lucidra_kit::motion::IDLE;
-/// In zen, a move into this band at the bottom brings the toolbar back.
-pub const ZEN_EDGE: f32 = 80.0;
-/// Pointer movement under this many px does not wake the chrome.
-const MOVE_SLOP: f32 = 3.0;
 
 /// The chrome regions the pointer can rest on (`Msg::Over`; one bit each in `Viewer::over`).
 pub mod region {

@@ -362,22 +362,15 @@ impl Viewer {
     }
 
     pub(super) fn moved(&mut self, at: Point) {
-        let far = self.last_at.is_none_or(|p| p.distance(at) > MOVE_SLOP);
-        self.last_at = Some(at);
-        if !far {
+        if !lucidra_kit::motion::woke(&mut self.last_at, at) {
             return;
         }
         self.last_move = self.now();
+        // any movement brings the pointer and the controls back, zen too (a hidden pointer
+        // that nothing wakes looks frozen)
+        self.zen = false;
         if self.slideshow.active {
             self.slideshow.controls = true;
-            return;
-        }
-        if self.zen {
-            // zen: only the bottom band brings the toolbar back (spec §9.2)
-            if at.y >= self.viewport.height - ZEN_EDGE {
-                self.zen = false;
-                self.chrome = true;
-            }
         } else {
             self.chrome = true;
         }
