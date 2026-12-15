@@ -313,7 +313,7 @@ impl Viewer {
             }
             Msg::Library => return self.close(),
             // (the app does these: it owns the failure line and the Copied note)
-            Msg::ShowInFolder | Msg::GetDecoder | Msg::CopyPath => {}
+            Msg::ShowInFolder | Msg::GetDecoder | Msg::CopyPath | Msg::Favourite => {}
             Msg::Slideshow(m) => return self.slideshow_msg(m, settings, fx),
             Msg::Anim(m) => return self.anim_msg(m),
         }
@@ -422,6 +422,7 @@ impl Viewer {
             Key::Trash => Msg::Files(files::Act::Trash),
             Key::Rename => Msg::Files(files::Act::Rename),
             Key::Undo => Msg::Files(files::Act::Undo),
+            Key::Favourite => Msg::Favourite,
         };
         self.step(msg, settings, rtl, fx)
     }

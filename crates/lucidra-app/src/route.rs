@@ -30,7 +30,6 @@ pub enum Route {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Soon {
     Albums,
-    Favorites,
     Smart,
     Videos,
     Duplicates,
@@ -142,7 +141,6 @@ impl Route {
     pub fn soon(self) -> Soon {
         match self {
             Route::Albums => Soon::Albums,
-            Route::Favorites => Soon::Favorites,
             Route::Videos | Route::Music => Soon::Videos,
             Route::Duplicates => Soon::Duplicates,
             Route::Wallpapers => Soon::Wallpapers,

@@ -14,6 +14,7 @@ mod film_list;
 pub(crate) fn film_list_near() -> usize {
     film_list::NEAR
 }
+mod favorites;
 mod found;
 pub mod library;
 mod music;
@@ -586,6 +587,8 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // ponytail: the Smart albums group (Ultrawide, 4K and above, New smart album) is hidden until smart
     // albums exist (owner 2026-12-15: after v0.1.0); its routes stay so saved settings still parse.
     // Bring it back here and in `SHOWN` below when the feature lands.
+    // ponytail: Albums is hidden until albums exist (owner 2026-12-15: Favorites first, Albums wait); its
+    // route stays so saved settings still parse. Bring it back in the Library group's two lists below.
     // ponytail: the Organise group (Duplicates, Wallpapers, Storage) is hidden too (owner 2026-12-15: the
     // Organise page moves to v0.2); same routes kept, same way back.
     let collapsed = state.settings.sidebar.collapsed;
@@ -597,6 +600,7 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Folders => 1,
             Music => 2,
             Videos => 3,
+            Favorites => 4,
             _ => return it,
         };
         Item {
@@ -620,12 +624,8 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         Sidebar {
             groups: vec![
                 counted_group(
-                    group(
-                        Group::Library,
-                        s.g_library,
-                        &[Timeline, Folders, Albums, Favorites],
-                    ),
-                    &[Timeline, Folders, Albums, Favorites],
+                    group(Group::Library, s.g_library, &[Timeline, Favorites, Folders]),
+                    &[Timeline, Favorites, Folders],
                 ),
                 counted_group(
                     group(Group::Media, s.g_media, &[Music, Videos]),
@@ -692,6 +692,14 @@ fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, 
         };
         return card(state, route, page);
     }
+    if route == Route::Favorites {
+        let page = favorites::page(state, s);
+        let page = match library::notice(state, s) {
+            Some(line) => column![page, line].into(),
+            None => page,
+        };
+        return card(state, route, page);
+    }
     if route == Route::Videos {
         let page = videos::page(state, s);
         let page = match library::notice(state, s) {
@@ -714,7 +722,6 @@ fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, 
     // (honest copy for a page not built yet: what it will do, never "app shell" talk)
     let (headline, body) = match route.soon() {
         Soon::Albums => (s.soon_albums, s.soon_albums_d),
-        Soon::Favorites => (s.soon_favorites, s.soon_favorites_d),
         Soon::Smart => (s.soon_smart, s.soon_smart_d),
         Soon::Videos => (s.soon_videos, s.soon_videos_d),
         Soon::Duplicates => (s.soon_duplicates, s.soon_duplicates_d),
@@ -752,6 +759,7 @@ fn card<'a>(
             lib.catalog.as_ref().is_some_and(|c| !c.roots.is_empty())
         }
         Route::Videos => !lib.videos.order.is_empty(),
+        Route::Favorites => !lib.favorites.order.is_empty(),
         Route::Music => lib.catalog.as_ref().is_some_and(|c| !c.songs.is_empty()),
         _ => false,
     };
