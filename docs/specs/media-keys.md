@@ -25,7 +25,7 @@ Now Playing, Linux MPRIS) should control Lucidra's current song or film.
   visibly); binary size delta; the `souvlaki` dependency justified (AGENTS rule 9).
 - **AC-MK-7 Windows round trip.** On Windows a test registers `OsMedia` on a real window and presses
   Play/Pause, Next and Previous on its SMTC session through the shell's session manager
-  (`tests/os_media_windows.rs`); `on_event` receives `Toggle`, `Next`, `Previous`.
+  (`tests/os_media_windows.rs`); `on_event` receives `Pause` (the shell turns a toggle into the button the state allows), `Next`, `Previous`.
 - **AC-MK-8 Keyboard media keys.** With Lucidra focused, Windows delivers the keyboard's media keys to the
   window as key presses (winit does not pass them to the shell, so SMTC never sees them). The shell's
   `on_event` turns `MediaPlayPause/Play/Pause/TrackNext/TrackPrevious/Stop` into the same `os_media::Event`s
