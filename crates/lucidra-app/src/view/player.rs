@@ -116,9 +116,10 @@ fn queue_with<'a>(
     s: &'static Strings,
     words: Words,
 ) -> Element<'a, Message> {
-    let total = pl.queue.len();
+    // (rows: the list, or with shuffle on the play order from the playing song)
+    let total = pl.queue.rows();
     let (start, count) = now_playing::visible_rows(pl.queue_scroll, height, total);
-    let rows = (pl.queue.items()[start..start + count].iter())
+    let rows = (pl.queue.row_items().skip(start).take(count))
         .map(|t| Row {
             art: crate::covers::of_track(pl, t).cloned(),
             title: &t.title,
@@ -152,7 +153,7 @@ fn queue_with<'a>(
             rows,
             start,
             total,
-            current: pl.queue.current().unwrap_or(usize::MAX),
+            current: pl.queue.current_row().unwrap_or(usize::MAX),
             focused: pl.focus,
             summary: crate::player::summary(&pl.queue, s),
             words,
