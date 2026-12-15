@@ -162,6 +162,9 @@ pub trait VideoEngine: Send + Sync {
     /// The subtitles' place, % of the picture's height from its top (mpv `sub-pos`; 100 = its
     /// default, at the bottom): raised over the controls card while it shows.
     fn set_subtitle_position(&self, percent: u32);
+    /// The film's size preset, zoom and pan (docs/specs/video-zoom.md). Anything but Fit at 100 %
+    /// makes the engine render at the stage's size, so the stage is filled by mpv itself.
+    fn set_view(&self, view: crate::video_view::View);
     /// Whether position events are wanted (the chrome is shown).
     fn want_position(&self, wanted: bool);
     /// Stops playback (the engine stays).
@@ -234,6 +237,8 @@ pub struct Frames {
     target: AtomicU64,
     /// The video's display size (`w << 32 | h`; 0: no video yet), from mpv's `dwidth`/`dheight`.
     video: AtomicU64,
+    /// Render at the target's size (a size preset or a zoom is set: mpv fills the stage itself).
+    full: AtomicBool,
     /// A [`VideoEvent::Frame`] is out and no frame was taken since (one wake-up at a time).
     pending: AtomicBool,
     /// Published frames, ever (`--self-test-video`, the perf numbers).
@@ -256,6 +261,7 @@ impl Default for Frames {
             front: Mutex::default(),
             target: AtomicU64::default(),
             video: AtomicU64::default(),
+            full: AtomicBool::default(),
             pending: AtomicBool::default(),
             published: AtomicU64::default(),
             gap_us: AtomicU64::default(),
@@ -298,6 +304,17 @@ impl Frames {
         if self.target.swap(v, Ordering::Relaxed) != v {
             self.signal(|w| w.resized = true);
         }
+    }
+
+    /// Render at the target's size (`true`) or the video's fitted size (`false`, the default).
+    pub fn set_full(&self, full: bool) {
+        if self.full.swap(full, Ordering::Relaxed) != full {
+            self.signal(|w| w.resized = true);
+        }
+    }
+
+    pub fn full(&self) -> bool {
+        self.full.load(Ordering::Relaxed)
     }
 
     pub fn target(&self) -> (u32, u32) {
@@ -459,6 +476,14 @@ pub fn fit(video: (u32, u32), target: (u32, u32)) -> Option<(u32, u32)> {
     let w = ((f64::from(vw) * s).round() as u32).max(1);
     let h = ((f64::from(vh) * s).round() as u32).max(1);
     Some((w, h))
+}
+
+/// The size to render at: the stage's own when `full` and it is known, else [`fit`].
+pub fn render_size(video: (u32, u32), target: (u32, u32), full: bool) -> Option<(u32, u32)> {
+    match (full, target) {
+        (true, (w, h)) if w > 0 && h > 0 && video.0 > 0 && video.1 > 0 => Some((w, h)),
+        _ => fit(video, target),
+    }
 }
 
 #[cfg(test)]

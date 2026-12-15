@@ -626,3 +626,83 @@ fn breaker8_a_new_engine_waits_for_a_closing_one() {
     third.join().unwrap().unwrap().shutdown();
     b.shutdown();
 }
+
+/// AC-VZ-4, AC-VZ-6, AC-VZ-1: mpv's own geometry takes effect on the software render the Player
+/// uses (the CPU path too): Fit as before, Fill and Stretch cover the stage, 100 % keeps the
+/// film's pixels, a zoom and a pan move the picture (and its bars), and Fit at 100 % is back to
+/// the fitted buffer. A bright 320 × 180 film in a 200 × 200 stage: bars show as dark rows.
+#[test]
+fn ac_vz_6_the_sizes_zoom_and_pan_take_effect_on_the_software_render() {
+    use lucidra_player::{VideoSize, View};
+    let _one = serial();
+    let Some((engine, rx)) = engine() else {
+        return;
+    };
+    let dir = support::temp_dir("video-zoom");
+    let file = dir.join("bright.y4m");
+    support::y4m_luma(&file, 320, 180, 25, 3.0, |_, _, _| 200);
+    let frames = engine.frames();
+    frames.set_target(200, 200);
+    engine.load(&file, 0.0, true);
+    let (loaded, _) = wait_for(&rx, 10, |e| matches!(e, VideoEvent::Loaded { .. }));
+    assert!(loaded.is_some());
+    // the newest frame once `want` holds for its size, as (w, h, bright(x, y))
+    type Shot = (u32, u32, Vec<u8>, usize);
+    let shot_if = |want: &dyn Fn(&Shot) -> bool| -> Shot {
+        for _ in 0..40 {
+            let _ = wait_for(&rx, 1, |e| *e == VideoEvent::Frame);
+            if let Some(f) = frames.take(0) {
+                let s = (f.width, f.height, f.data.clone(), f.stride);
+                if want(&s) {
+                    return s;
+                }
+            }
+        }
+        panic!("no frame of the wanted kind");
+    };
+    let shot = |want: &dyn Fn(u32, u32) -> bool| shot_if(&|s| want(s.0, s.1));
+    let lit = |s: &Shot, x: u32, y: u32| s.2[s.3 * y as usize + 4 * x as usize] > 100;
+    let view = |size, zoom, pan| {
+        engine.set_view(View { size, zoom, pan });
+    };
+    // Fit, no zoom: the fitted buffer, as always (never the stage's size)
+    let fit = shot(&|w, h| (w, h) == (200, 113));
+    assert!(lit(&fit, 100, 56));
+    // Fill and Stretch: the stage's size, no bars anywhere
+    for size in [VideoSize::Fill, VideoSize::Stretch] {
+        view(size, 1.0, (0.0, 0.0));
+        let s = shot(&|w, h| (w, h) == (200, 200));
+        for (x, y) in [(0, 0), (199, 0), (0, 199), (199, 199), (100, 100)] {
+            assert!(lit(&s, x, y), "{size:?} at {x},{y}");
+        }
+    }
+    // 100 %: the film's own 320 × 180 pixels, centred in 200 × 200: bars above and below only
+    view(VideoSize::Actual, 1.0, (0.0, 0.0));
+    let s = shot(&|w, h| (w, h) == (200, 200));
+    assert!(
+        !lit(&s, 100, 2) && lit(&s, 100, 100) && lit(&s, 2, 100),
+        "unscaled"
+    );
+    // zoom 1.5 on Fit: the picture (300 × 169) still leaves bars; zoom 2 covers the stage
+    view(VideoSize::Fit, 1.5, (0.0, 0.0));
+    let s = shot(&|w, h| (w, h) == (200, 200));
+    assert!(
+        !lit(&s, 100, 2) && lit(&s, 100, 100),
+        "zoom 1.5 keeps the bars"
+    );
+    view(VideoSize::Fit, 2.0, (0.0, 0.0));
+    let s = shot(&|w, h| (w, h) == (200, 200));
+    assert!(
+        lit(&s, 100, 1) && lit(&s, 1, 100) && lit(&s, 198, 198),
+        "zoom 2 covers"
+    );
+    // a pan of 0.3 of the zoomed picture (400 px) to the right opens a gap at the left edge
+    view(VideoSize::Fit, 2.0, (0.3, 0.0));
+    let s = shot_if(&|s| s.0 == 200 && !lit(s, 2, 100));
+    assert!(lit(&s, 198, 100), "pan right");
+    // back to Fit at 100 %: the fitted buffer again
+    view(VideoSize::Fit, 1.0, (0.0, 0.0));
+    let s = shot(&|w, h| (w, h) == (200, 113));
+    assert!(lit(&s, 100, 56));
+    engine.shutdown();
+}
