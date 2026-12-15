@@ -605,6 +605,51 @@ fn ac_fp_8_song_view_with_the_panel() {
     });
 }
 
+/// Owner 2026-12-15 (AC-FP-8): the panel floats over the song's stage and never moves it: every
+/// pixel clear of the sheet is the same with the sheet open and closed (Up next and Info, both
+/// directions, wide and narrow windows).
+#[test]
+fn owner_2026_12_15_song_panel_floats_over_the_stage() {
+    use lucidra_app::current::{Msg as C, Tab};
+    use lucidra_kit::float_player::Press;
+    let sheet = lucidra_app::current::PANEL_W + lucidra_kit::tokens::viewer::EDGE + 40.0;
+    for size in [SIZE, Size::new(720.0, 600.0)] {
+        for dir in Direction::ALL {
+            let draw = |panel: Option<Tab>| {
+                let mut s = state(ThemeId::Sapphire, dir);
+                s.window_size = size;
+                let _ = s.update(Message::Go(Route::Videos));
+                playing(&mut s);
+                let _ = s.update(Message::Current(C::Press(Press::Expand)));
+                if let Some(t) = panel {
+                    let _ = s.update(Message::Current(C::Tab(t)));
+                    let _ = s.update(Message::Current(C::Panel));
+                }
+                settle(&mut s);
+                testing::render_rgba(|| lucidra_app::view::view(&s), size, 1.0, ThemeId::Sapphire, dir).2
+            };
+            let closed = draw(None);
+            for tab in [Tab::UpNext, Tab::Info] {
+                let open = draw(Some(tab));
+                assert_ne!(open, closed, "the sheet is drawn");
+                let w = size.width as usize;
+                let bad = (0..size.height as usize)
+                    .flat_map(|y| (0..w).map(move |x| (x, y)))
+                    .filter(|&(x, _)| match dir {
+                        Direction::Ltr => (x as f32) < size.width - sheet,
+                        Direction::Rtl => (x as f32) > sheet,
+                    })
+                    .filter(|&(x, y)| {
+                        let i = (y * w + x) * 4;
+                        open[i..i + 3] != closed[i..i + 3]
+                    })
+                    .count();
+                assert_eq!(bad, 0, "{size:?} {dir:?} {tab:?}: {bad} px moved");
+            }
+        }
+    }
+}
+
 /// AC-FP-7 / -9 / -10: the song view opens from the pill, Ctrl+Shift+P and Esc close it (the
 /// panel first), the keys act while it shows; the panel's state is remembered.
 #[test]

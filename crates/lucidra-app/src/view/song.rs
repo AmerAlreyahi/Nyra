@@ -64,14 +64,11 @@ pub fn view_as<'a>(
     let window = state.window_size;
     let panel = state.settings.player.panel;
     let chrome_on = state.current.chrome || pl.failure.is_some();
-    // the art (or the error card) in the free space: the window less the panel
-    let room_end = match panel {
-        true => crate::current::PANEL_W + v::EDGE,
-        false => 0.0,
-    };
+    // the art (or the error card) on the whole window: the panel floats over it and never
+    // moves it (owner, 2026-12-15)
     let middle: Element<'a, Message> = match (&pl.failure, shown(pl)) {
         _ if fold.is_some() => {
-            let (w, h) = (window.width - room_end, window.height);
+            let (w, h) = (window.width, window.height);
             container(art_and_words(fold.expect("checked"), w, h))
                 .center(Fill)
                 .into()
@@ -79,7 +76,7 @@ pub fn view_as<'a>(
         (Some(f), _) => failure(f, pl.details, s),
         // (a new song's cover and words fade over the old ones)
         (None, Some(_)) => {
-            let (w, h) = (window.width - room_end, window.height);
+            let (w, h) = (window.width, window.height);
             let draw = |words: &Words| -> Element<'a, Message> {
                 container(art_and_words(words, w, h)).center(Fill).into()
             };
@@ -94,9 +91,7 @@ pub fn view_as<'a>(
         }
         (None, None) => Space::new().into(),
     };
-    let middle = container(middle)
-        .center(Fill)
-        .padding(dir::pad(Padding::ZERO.right(room_end)));
+    let middle = container(middle).center(Fill);
     let mut layers: Vec<Element<'a, Message>> = vec![media::stage(Stage::Theme, middle)];
     // (it fades out when it hides and in when it comes back: CHROME_OUT / CHROME_IN)
     let alpha = crate::fades::Fades::alpha(&state.fades.song, chrome_on);
@@ -269,7 +264,7 @@ fn top<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         .into()
 }
 
-/// The song controls card at the bottom, its end 16 px before the panel when it is open.
+/// The song controls card at the bottom, centred on the window whether or not the panel is open.
 fn controls<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let pl = &state.player;
     let p = &state.settings.player;
