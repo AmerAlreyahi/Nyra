@@ -14,7 +14,39 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
   → break → CI → installer); drop an installable build to the owner whenever something is testable;
   performance first; check every screen at a narrow/tall window too.
 
-## Handover, 2026-12-15 (local lead) — READ THIS FIRST (sections below are history)
+## Handover, 2026-12-15 evening (local lead) — READ THIS FIRST
+
+**Integration `claude/sleepy-cannon-e4uhiu`, head 52b09490 or later, pushed.** CI on GitHub was heavily queued tonight.
+
+**Merged:** About B1·2 + ⋯ on the wide Player bar + Up next in shuffle order (4ae49328); the fade root fix
+(`fade::first_half/second_half`: never two full layers at once) + Settings blurred backdrop + icon-cache refresh (bb2a64bc);
+sidebar G2 (d23d9f89); owner fixes: Recently played frozen per visit, centred title-bar search, one-click dropdowns
+(`popover::catch`), floating video card (drag anywhere / click opens / ✕ on hover / film-shaped), song view M1+M2 without
+the tab pill, Songs header B, Music page without its own search + Size slider (870781f2); the window icon (1a3cf212).
+On the owner's PC: run 49602365457 (fade fix + full-window icon).
+
+**Branches waiting to merge (each worker merges the latest integration itself, then CI):**
+- `claude/zoom-keys-about-links`: Ctrl+wheel zoom (Z removed; Ctrl+Shift+wheel = 1 s seek), Licence/Credits open GitHub
+  (new CREDITS.md), transparent images = soft accent glow over the whole window + "Transparent" tag in the name pill
+  (Tag A), one shared `glow` module. Worker merging integration in.
+- `claude/search-a2`: centred search window, the title-bar field is the only field, blurred backdrop reused. Worker merging.
+- `claude/media-keys-windows`: CRITICAL. SMTC panel buttons work; hardware media keys don't (winit eats VK_MEDIA_* when
+  Lucidra is focused). Fix: one shared media-command function for named keys + WM_APPCOMMAND + SMTC, no double fire.
+- `claude/viewer-pointer`: any pointer move ends zen and shows pointer + controls (shared `motion::woke`); CI 49638746292.
+
+**Decided today (all in docs/design/owner-decisions-2026-12-07.md):** About B1·2; Songs header B; song view M1+M2 (no tab
+pill); sidebar G2 with a "Collapse" row; search A2; transparent images (no checker, soft glow, Tag A); zoom Ctrl+wheel, no
+Z; the Viewer's window ✕ stays "close the app"; **the app is renamed Nyra** (Store-reserved: `docs/release/ms-store.md`).
+
+**Next, in order:** merge the four branches → one test build on the owner's PC → **rename A** (everything the user sees
+becomes Nyra / نيرا, app ID, settings+library folders with automatic migration) → release candidate → publishing session:
+trademark check (Jordan/EU/US, software) → **rename B** (crates `lucidra-*`, repo; ask the owner first) → MSIX per
+`docs/release/ms-store.md` (version 0.1.0 → 1.1.0.0; wallpaper copy must live where Windows can see it).
+
+**Waiting on the owner:** liked songs (♥ for songs) yes/no; All·Photos·Videos chips on the Timeline yes/no; start page
+default; installer wizard images.
+
+## Handover, 2026-12-15 (local lead, earlier) — history
 
 **Integration branch `claude/sleepy-cannon-e4uhiu`, head a82378f or later, pushed.** Workers: up to 2 Claude + 2 Antigravity
 (owner). Antigravity runs via its CLI (`scripts/agents/ag-nudge.sh`, an hourly session cron; it dies on restart: recreate it).
