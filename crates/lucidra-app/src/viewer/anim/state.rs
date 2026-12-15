@@ -251,6 +251,19 @@ impl AnimState {
         self.max_frames().saturating_sub(occupied)
     }
 
+    /// Trims `history` (oldest first) and then `ring` (from the back, preserving immediate next
+    /// frames) until `in_memory_frames() <= max_frames()` and `in_memory_bytes() <= MAX_RING_BYTES`
+    /// (round-4 item 3b).
+    pub fn shrink_to_budget(&mut self) {
+        let cap = self.max_frames();
+        while (self.in_memory_frames() > cap || self.in_memory_bytes() > MAX_RING_BYTES)
+            && self.history.pop_front().is_some()
+        {}
+        while (self.in_memory_frames() > cap || self.in_memory_bytes() > MAX_RING_BYTES)
+            && self.ring.pop_back().is_some()
+        {}
+    }
+
     /// Pushes a newly decoded (and GPU-allocated) frame into `current` (if empty) or `ring`.
     /// Callers reserve slots via [`Self::ring_room`] before decoding so frames are never dropped.
     pub fn push_frame(&mut self, frame: FrameEntry, now: Instant) {

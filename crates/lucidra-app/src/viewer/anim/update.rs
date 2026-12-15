@@ -236,22 +236,26 @@ impl Viewer {
                 }
             }
             Msg::Allocated {
-                path,
                 generation,
                 frames,
                 seek,
+                ..
             } => {
-                if !self.anim.active
-                    || self.anim.path.as_ref() != Some(&path)
-                    || self.anim.generation != generation
-                {
+                // Match on `generation` (monotonic per Viewer) so a rename re-keys in-flight
+                // allocations without dropping or rewinding them (round-4 item 3c).
+                if !self.anim.active || self.anim.generation != generation {
                     return Task::none();
                 }
                 if !seek {
                     self.anim.in_flight_alloc =
                         self.anim.in_flight_alloc.saturating_sub(frames.len());
                 }
-                let want_flip = self.turns.get(&path).is_some_and(|t| t.flip);
+                let want_flip = self
+                    .anim
+                    .path
+                    .as_ref()
+                    .and_then(|p| self.turns.get(p))
+                    .is_some_and(|t| t.flip);
                 let now = self.now();
                 for frame in frames {
                     if frame.flipped != want_flip {
@@ -271,56 +275,56 @@ impl Viewer {
 
     /// Handles pool results for the active animation.
     pub(crate) fn anim_done(&mut self, done: AnimDone) -> Task<ViewerMsg> {
-        let is_live = |s: &Self, p: &PathBuf, g: u64| {
-            s.anim.active && s.anim.path.as_ref() == Some(p) && s.anim.generation == g
-        };
+        // Match on `generation` (monotonic per Viewer) so a rename re-keys in-flight results
+        // seamlessly with 0 extra frames decoded (round-4 item 3c).
+        let is_live = |s: &Self, g: u64| s.anim.active && s.anim.generation == g;
         match done {
             AnimDone::Frames {
                 path,
                 generation,
                 frames,
             } => {
-                if !is_live(self, &path, generation) {
+                if !is_live(self, generation) {
                     return Task::none();
                 }
+                let live_path = self.anim.path.clone().unwrap_or(path);
                 self.anim.in_flight_decode = 0;
                 self.anim.decoding = false;
                 self.anim.in_flight_alloc = self.anim.in_flight_alloc.saturating_add(frames.len());
-                return Self::upload_anim_frames(path, generation, frames, false);
+                return Self::upload_anim_frames(live_path, generation, frames, false);
             }
             AnimDone::SeekFrame {
                 path,
                 generation,
                 frame,
             } => {
-                if !is_live(self, &path, generation) {
+                if !is_live(self, generation) {
                     return Task::none();
                 }
-                return Self::upload_anim_frames(path, generation, vec![frame], true);
+                let live_path = self.anim.path.clone().unwrap_or(path);
+                return Self::upload_anim_frames(live_path, generation, vec![frame], true);
             }
             AnimDone::PassDone {
-                path,
-                generation,
-                total,
+                generation, total, ..
             } => {
-                if is_live(self, &path, generation) {
+                if is_live(self, generation) {
                     self.anim.set_total(total);
                 }
             }
-            AnimDone::Truncated { path, generation } => {
-                if is_live(self, &path, generation) {
+            AnimDone::Truncated { generation, .. } => {
+                if is_live(self, generation) {
                     self.anim.in_flight_decode = 0;
                     self.anim.mark_truncated();
                 }
             }
-            AnimDone::FrameError { path, generation } => {
-                if is_live(self, &path, generation) {
+            AnimDone::FrameError { generation, .. } => {
+                if is_live(self, generation) {
                     self.anim.in_flight_decode = 0;
                     self.anim.mark_frame_error();
                 }
             }
-            AnimDone::BatchDone { path, generation } => {
-                if is_live(self, &path, generation) {
+            AnimDone::BatchDone { generation, .. } => {
+                if is_live(self, generation) {
                     self.anim.in_flight_decode = 0;
                     self.anim.decoding = false;
                     if self.anim.is_playing() && self.anim.ring_room() > 0 {
@@ -345,27 +349,49 @@ impl Viewer {
         self.anim.generation
     }
 
-    /// One shared restart helper used by flip, resize, rename and paused seek (round-3 item 1):
-    /// cancels the previous batch, bumps generation, clears `history`/`ring`, holds
-    /// `decoding = true` until the rewind lands (`BatchDone`), and repositions the streaming
-    /// decoder at `room` size right after `current` (or at `seek_to` for `,`/`.`).
+    /// One shared restart helper used by flip, resize and paused seek (round-3 item 1, round-4
+    /// item 3): cancels the previous batch, bumps generation, holds `decoding = true` until
+    /// `BatchDone`, and positions the streaming decoder at `room` size:
+    /// - skips `dec.rewind()` whenever `dec.next_index()` is already at or before the target;
+    /// - when `keep_ring` is `true` (resize), preserves already-decoded ring frames (trimmed to
+    ///   budget) so playback continues without pausing while new-size frames decode ahead.
     fn restart_after_current(
         &mut self,
         room: (u32, u32),
         seek_to: Option<usize>,
         mirror_current: Option<bool>,
+        keep_ring: bool,
     ) {
         let Some(path) = self.anim.path.clone() else {
             return;
         };
         let generation = self.cancel_and_bump();
-        self.anim.history.clear();
-        self.anim.ring.clear();
+        if keep_ring {
+            self.anim.shrink_to_budget();
+        } else {
+            self.anim.history.clear();
+            self.anim.ring.clear();
+        }
         self.anim.decoding = true;
 
         let flip = self.turns.get(&path).is_some_and(|t| t.flip);
         let cur = self.anim.current.clone();
-        let cur_idx = cur.as_ref().map(|f| f.index);
+        let after_idx = if keep_ring {
+            self.anim
+                .ring
+                .back()
+                .or(self.anim.current.as_ref())
+                .map(|f| f.index)
+        } else {
+            cur.as_ref().map(|f| f.index)
+        };
+        let want_next = after_idx.map(|i| {
+            let next = i + 1;
+            match self.anim.known_total {
+                Some(t) if t > 0 && next >= t => next % t,
+                _ => next,
+            }
+        });
         let decoder_cell = self.anim.decoder.clone();
         let shared_source = self.anim.source.clone();
         let (pool, to) = self.pool();
@@ -383,12 +409,13 @@ impl Viewer {
                         return;
                     }
                 };
-                if dec.rewind().is_err() {
-                    let _ = to.unbounded_send(Done::Anim(AnimDone::BatchDone { path, generation }));
-                    return;
-                }
                 if let Some(target) = seek_to {
-                    // Paused `,` / `.` seek: decode up to `target` at `room` size and emit it.
+                    // Paused `,` / `.` seek: only rewind if the decoder is already past `target`.
+                    if dec.next_index() > target && dec.rewind().is_err() {
+                        let _ =
+                            to.unbounded_send(Done::Anim(AnimDone::BatchDone { path, generation }));
+                        return;
+                    }
                     let mut last = None;
                     loop {
                         if ticket.cancelled() {
@@ -428,10 +455,18 @@ impl Viewer {
                         }));
                     }
                 } else {
-                    // Flip / resize / rename: advance decoder past `cur.index` at `room` size so
-                    // the next decode-ahead batch starts cleanly at `cur.index + 1`.
-                    if let Some(idx) = cur_idx {
-                        for _ in 0..=idx {
+                    // Flip / resize: position decoder at `want_next`, skipping rewind whenever the
+                    // decoder is already at `want_next` (round-4 item 3a).
+                    let target_next = want_next.unwrap_or(0);
+                    if dec.next_index() != target_next {
+                        if dec.next_index() > target_next && dec.rewind().is_err() {
+                            let _ = to.unbounded_send(Done::Anim(AnimDone::BatchDone {
+                                path,
+                                generation,
+                            }));
+                            return;
+                        }
+                        while dec.next_index() < target_next {
                             if ticket.cancelled() {
                                 return;
                             }
@@ -488,8 +523,8 @@ impl Viewer {
 
     /// Updates `frame_size` and shrinks/restarts the ring when the stage viewport or DPI scale
     /// changes so total buffered bytes stay within `MAX_RING_BYTES` (round-2 item 3, round-3 items
-    /// 1 & 4). If playback was stopped because fewer than 2 frames fit, restarts it once the
-    /// smaller room allows >= 2 frames.
+    /// 1 & 4, round-4 item 3b). Keeps already-decoded ring frames so playback continues without
+    /// pausing while new-size frames decode ahead.
     pub(crate) fn anim_on_room_changed(&mut self) {
         if !self.anim.active {
             if self.shown
@@ -515,19 +550,16 @@ impl Viewer {
             self.anim.stop();
             return;
         }
-        self.restart_after_current(room, None, None);
+        self.restart_after_current(room, None, None, true);
     }
 
-    /// Moves `anim.path` across a rename and, if a decode/rewind batch was in flight under the
-    /// old path, restarts cleanly at `current + 1` (round-2 item 2, round-3 item 1).
+    /// Re-keys `anim.path` across a rename without cancelling or rewinding in-flight work
+    /// (round-4 item 3c: pixels do not change when only the filename does).
     pub(crate) fn anim_on_rename(&mut self, from: &Path, to: PathBuf) {
         if self.anim.path.as_deref() != Some(from) {
             return;
         }
         self.anim.path = Some(to);
-        if self.anim.decoding || self.anim.in_flight_decode > 0 || self.anim.in_flight_alloc > 0 {
-            self.restart_after_current(self.room(), None, None);
-        }
     }
 
     /// Re-mirrors the current animation frame and restarts decoding at `current + 1` at screen
@@ -537,7 +569,7 @@ impl Viewer {
             return;
         }
         let want_flip = self.turns.get(path).is_some_and(|t| t.flip);
-        self.restart_after_current(self.room(), None, Some(want_flip));
+        self.restart_after_current(self.room(), None, Some(want_flip), false);
     }
 
     fn upload_anim_frames(
@@ -690,7 +722,7 @@ impl Viewer {
 
     /// Decodes to a specific frame index `target` on the pool (used for `,` / `.` while paused).
     fn anim_seek_frame(&mut self, target: usize) {
-        self.restart_after_current(self.room(), Some(target), None);
+        self.restart_after_current(self.room(), Some(target), None, false);
     }
 
     /// Test / golden helper: puts the Viewer on an animated photo at `frame_index` of `total`,
