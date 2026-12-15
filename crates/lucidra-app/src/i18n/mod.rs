@@ -53,7 +53,7 @@ strings! {
     page_general, page_appearance, page_library, page_sources, page_viewer, page_player,
     page_shortcuts, page_network, page_about,
     // Settings > General, Network & privacy, About (docs/specs/settings-pages.md)
-    sec_basics, sec_help, start_page, start_page_d, start_last, kw_start_page, open_shortcuts, open_shortcuts_d, kw_shortcuts, net_banner_t, net_banner_d, sec_leaves, net_none, col_feature, col_where, net_local_name, net_nothing, net_here, net_local, sec_kept, kept_thumbs, kept_thumbs_d, resume_positions, resume_positions_d, kw_resume, about_tagline, about_build, about_privacy, about_made, about_profile, view_licence, hide_licence, licence_d, kw_licence, made_by_others, made_by_others_d, kw_credits, credits_libs, cr_mpv, cr_ffmpeg, cr_kit, cr_lucide, cr_fonts, cr_jpeg,
+    sec_basics, sec_help, start_page, start_page_d, start_last, kw_start_page, open_shortcuts, open_shortcuts_d, kw_shortcuts, net_banner_t, net_banner_d, sec_leaves, net_none, col_feature, col_where, net_local_name, net_nothing, net_here, net_local, sec_kept, kept_thumbs, kept_thumbs_d, resume_positions, resume_positions_d, kw_resume, about_tagline, about_build, about_version, about_source, about_licence_link, about_credits, about_creator, licence_d, kw_licence, made_by_others, made_by_others_d, kw_credits, credits_libs, cr_mpv, cr_ffmpeg, cr_kit, cr_lucide, cr_fonts, cr_jpeg,
     grp_app, grp_library, grp_playback, grp_system,
     // settings search
     settings_search, search_clear, search_keys, search_results, search_none,

@@ -372,21 +372,17 @@ fn end_cluster<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<
             lucidra_kit::float_player::Press::Stop,
         ))),
     ));
+    // the one `⋯` of both bars (AC-MORE-1): its menu is `menu_layer`'s `Menu::More`
+    let more = ft::action(
+        act(Icon::More, s.w_more, "", Some(Msg::Menu(Menu::More))).chosen(open(Menu::More)),
+    );
     if v.narrow() {
         // (volume, speed and subtitles are in `⋯`, AC-NV-5; the list's button stays)
-        return dir::row(vec![
-            up_next_button(state, s),
-            ft::action(
-                act(Icon::More, s.w_more, "", Some(Msg::Menu(Menu::More))).chosen(open(Menu::More)),
-            ),
-            stop,
-        ])
-        .spacing(GAP)
-        .align_y(Center)
-        .into();
+        return dir::row(vec![up_next_button(state, s), more, stop])
+            .spacing(GAP)
+            .align_y(Center)
+            .into();
     }
-    // ponytail: no Video size button in the wide bar (not designed): the right-click menu and the
-    // keys 0 / Shift+0 / 1 reach it; `⋯` has it when narrow. Add the button when it is drawn.
     let subs = v.subtitles_on();
     let cc = match subs {
         true => Icon::Captions,
@@ -428,6 +424,8 @@ fn end_cluster<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<
             "Ctrl+Shift+P",
             Some(Msg::Collapse),
         )),
+        // (Video size, speed and the other overflow rows: the same menu as the narrow bar's)
+        more,
         stop,
     ])
     .spacing(GAP)
@@ -556,7 +554,7 @@ fn title_room(card_w: f32, v: &Video, s: &'static Strings) -> f32 {
     let volume = size::ICON_BUTTON + GAP + VOLUME_W + 6.0;
     let end = match v.narrow() {
         true => 3.0 * (GAP + size::ICON_BUTTON),
-        false => volume + 7.0 * size::ICON_BUTTON + 44.0 + 8.0 * GAP,
+        false => volume + 8.0 * size::ICON_BUTTON + 44.0 + 9.0 * GAP,
     };
     let chips_w: f32 = loop_chip_specs(v, s)
         .iter()
@@ -622,13 +620,14 @@ fn menu_layer<'a>(
     s: &'static Strings,
 ) -> Element<'a, Message> {
     let window = state.window_size;
-    // (from the card's inner end edge: Up next, ⌄ and × sit after the menus' buttons)
-    let after = buttons_w(3.0, 0.0);
+    // (from the card's inner end edge: Up next, ⌄, ⋯ and × sit after the menus' buttons; `⋯`'s
+    // own menu hangs from the button before ×, as the narrow bar's, and so does Video size, which only it opens)
+    let after = buttons_w(4.0, 0.0);
     let from_end = match (menu, v.narrow()) {
-        (_, true) => buttons_w(1.0, 0.0),
+        (Menu::More | Menu::VideoSize, _) | (_, true) => buttons_w(1.0, 0.0),
         (Menu::Subtitles, _) => after + buttons_w(3.0, 44.0 + 2.0),
         (Menu::Audio, _) => after + buttons_w(2.0, 44.0 + 2.0),
-        (Menu::Speed | Menu::More | Menu::VideoSize, _) => after + buttons_w(2.0, 0.0),
+        (Menu::Speed, _) => after + buttons_w(2.0, 0.0),
     };
     let rows = move || -> Vec<Element<'a, Message>> {
         let item = |label: &'a str, current: bool, hint: Option<String>, msg: Msg| {

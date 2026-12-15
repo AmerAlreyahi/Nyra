@@ -4,15 +4,16 @@
 use super::*;
 
 impl Player {
-    /// The rows whose covers are wanted: the current one's neighbourhood and the rows the queue
-    /// is scrolled to.
+    /// The songs whose covers are wanted (list indexes): the rows round the current one and the
+    /// rows the queue is scrolled to (rows are the play order with shuffle on).
     pub(super) fn art_rows(&self) -> Vec<usize> {
-        let current = self.queue.current().unwrap_or(0);
-        let n = self.queue.len();
+        let current = self.queue.current_row().unwrap_or(0);
+        let n = self.queue.rows();
         let (shown, count) = lucidra_kit::now_playing::visible_rows(self.queue_scroll, 1200.0, n);
         let near = current.saturating_sub(4)..(current + 24).min(n);
         near.clone()
             .chain((shown..shown + count).filter(|i| !near.contains(i)))
+            .filter_map(|row| self.queue.item_at_row(row))
             .collect()
     }
 
