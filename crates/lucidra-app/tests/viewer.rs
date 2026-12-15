@@ -743,11 +743,19 @@ fn ac_uxf_2_the_photo_menu_hides_the_controls() {
     let v = ctx::vocab(Action::HideControls, lucidra_app::i18n::s());
     assert_eq!((v.label, v.key), ("Hide controls", Some("H")));
     open_photo_menu(&mut s, Direction::Ltr);
-    let _ = s.update(Message::Ctx(ctx::Msg::Pick(3)));
+    let hide = s
+        .ctx
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .position(|r| r.action == Action::HideControls)
+        .expect("Hide controls row");
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(hide)));
     assert!(s.viewer.zen && !s.viewer.chrome);
     open_photo_menu(&mut s, Direction::Ltr);
-    assert!(s.ctx.as_ref().unwrap().rows[3].checked);
-    let _ = s.update(Message::Ctx(ctx::Msg::Pick(3)));
+    assert!(s.ctx.as_ref().unwrap().rows[hide].checked);
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(hide)));
     assert!(!s.viewer.zen && s.viewer.chrome);
 }
 
