@@ -106,13 +106,23 @@ impl Body {
         }
     }
 
-    /// The Videos page's: the same, by whether the library has a video.
-    pub fn of_videos(lib: &library::Library) -> Body {
-        match (lib.loading(), lib.videos.order.is_empty()) {
+    /// A list page's (Videos, Favorites): the same, by whether its list is empty.
+    pub fn of_list(lib: &library::Library, order: &[u32]) -> Body {
+        match (lib.loading(), order.is_empty()) {
             (true, _) => Body::Waiting,
             (false, true) => Body::Empty,
             (false, false) => Body::Grid,
         }
+    }
+
+    /// The Videos page's: by whether the library has a video.
+    pub fn of_videos(lib: &library::Library) -> Body {
+        Body::of_list(lib, &lib.videos.order)
+    }
+
+    /// The Favorites page's: by whether anything is a favourite.
+    pub fn of_favorites(lib: &library::Library) -> Body {
+        Body::of_list(lib, &lib.favorites.order)
     }
 }
 

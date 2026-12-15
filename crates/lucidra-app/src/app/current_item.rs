@@ -324,6 +324,22 @@ impl State {
             || lucidra_kit::focus::holding()
     }
 
+    /// ♥ on or off for the photo the Viewer shows (AC-FAV-1): by its asset id in the library, so a
+    /// photo opened from outside the library, or while a slideshow runs, does nothing.
+    pub(super) fn favourite_shown(&mut self) -> Task<Message> {
+        if self.viewer.slideshow.active {
+            return Task::none();
+        }
+        let Some((id, on)) = self
+            .viewer
+            .current()
+            .and_then(|p| self.library.favorite_at(p))
+        else {
+            return Task::none();
+        };
+        self.library_msg(library::Msg::Favorite(id, !on))
+    }
+
     pub(super) fn viewer_msg(&mut self, msg: viewer::Msg) -> Task<Message> {
         // Show in folder (the error card) and Copy path (the info panel) say how they went
         // (AC-UXF-7): the failure line, the Copied note
@@ -360,6 +376,9 @@ impl State {
                         Message::Ctx(context::Msg::Launched(false, r))
                     },
                 );
+            }
+            viewer::Msg::Favourite | viewer::Msg::Key(viewer::Key::Favourite) => {
+                return self.favourite_shown();
             }
             viewer::Msg::CopyPath => {
                 self.copied_at = Some(Instant::now());

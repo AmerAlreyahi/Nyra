@@ -31,6 +31,7 @@ impl State {
             Route::Timeline => Some(Which::Timeline),
             Route::Folders => self.library.folder.map(Which::Folder),
             Route::Videos if !self.library.videos.order.is_empty() => Some(Which::Videos),
+            Route::Favorites if !self.library.favorites.order.is_empty() => Some(Which::Favorites),
             _ => None,
         }
     }
@@ -88,6 +89,7 @@ impl State {
             Route::Timeline => Some(Which::Timeline),
             Route::Folders => self.library.folder.map(Which::Folder),
             Route::Videos if !self.library.videos.order.is_empty() => Some(Which::Videos),
+            Route::Favorites if !self.library.favorites.order.is_empty() => Some(Which::Favorites),
             _ => None,
         }
     }

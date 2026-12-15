@@ -525,6 +525,25 @@ impl Writer {
         tx.commit()
     }
 
+    /// Marks asset `id` as a favourite (or not), logged. Keyed by the asset's content id, so a
+    /// rename or a move keeps it (AC-FAV-1). Returns whether an asset changed.
+    pub fn set_favorite(&self, id: &Id, on: bool) -> rusqlite::Result<bool> {
+        let id = ident::hex(id);
+        let n = self.conn.execute(
+            "UPDATE assets SET favorite = ?2, updated_at = ?3 WHERE id = ?1 AND favorite != ?2",
+            params![id, i64::from(on), now_ms()],
+        )?;
+        if n > 0 {
+            self.log(
+                "asset",
+                &id,
+                "update",
+                Some(&format!("{{\"favorite\":{on}}}")),
+            )?;
+        }
+        Ok(n > 0)
+    }
+
     /// Deletes (and logs) the assets no path refers to any more.
     fn drop_orphans(&self) -> rusqlite::Result<usize> {
         let now = now_ms();

@@ -16,6 +16,7 @@ fn item(n: u8, kind: Kind, dir: u32, name: &str, size: u64) -> Item {
         height: 2,
         date: 100 - i64::from(n),
         duration_ms: 0,
+        favorite: false,
     }
 }
 

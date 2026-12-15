@@ -158,6 +158,7 @@ fn catalog() -> Catalog {
             height: 0,
             date: 1000,
             duration_ms: 180_000 + 7_000 * i as u32,
+            favorite: false,
         });
         cat.dirs[at as usize].items.push(i as u32);
         let tag = |t: &str| (!t.is_empty()).then(|| Box::<str>::from(t));

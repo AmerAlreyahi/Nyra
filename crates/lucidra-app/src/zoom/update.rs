@@ -39,7 +39,9 @@ impl State {
     pub fn zoom_of(&self, which: Option<Which>) -> Zoom {
         match which {
             // (the results zoom as the Timeline does: one level for both)
-            Some(Which::Timeline | Which::Search) => self.settings.library.timeline_zoom,
+            Some(Which::Timeline | Which::Search | Which::Favorites) => {
+                self.settings.library.timeline_zoom
+            }
             Some(Which::Videos) => self.settings.library.videos_zoom,
             _ => Zoom::Medium,
         }
@@ -141,7 +143,9 @@ impl State {
         let (generation, filter) = (lib.generation, lib.filter);
         // the level is remembered per page
         match which {
-            Which::Timeline | Which::Search => self.settings.library.timeline_zoom = target,
+            Which::Timeline | Which::Search | Which::Favorites => {
+                self.settings.library.timeline_zoom = target
+            }
             _ => self.settings.library.videos_zoom = target,
         }
         self.remember();

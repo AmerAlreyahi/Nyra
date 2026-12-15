@@ -27,6 +27,34 @@ pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
     page(title, switch, body)
 }
 
+/// A dated list page (Videos, Favorites): the title, the layout switch, and the body, which is
+/// `empty` while the list has nothing and the grid `which` otherwise (fading into each other, in
+/// `fade`; a state the last update has not seen yet is drawn as it is).
+pub fn dated_page<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    title: &'a str,
+    which: Which,
+    kind: Body,
+    fade: &'a lucidra_kit::anim::Crossfade<Body>,
+    empty: impl Fn() -> Element<'a, Message> + 'a,
+) -> Element<'a, Message> {
+    let mode = state.settings.library.layout;
+    let switch = (kind == Body::Grid).then(|| layout_switch(state, s, mode));
+    let content = move |k: &Body| -> Element<'a, Message> {
+        match k {
+            Body::Waiting => Space::new().width(Fill).height(Fill).into(),
+            Body::Empty => empty(),
+            Body::Grid => responsive(move |size| dated_grid(state, s, size, mode, which)).into(),
+        }
+    };
+    let body = match fade.value() == &kind {
+        true => fade.view(state.now, content),
+        false => content(&kind),
+    };
+    page(title, switch, body)
+}
+
 /// The Justified / Square switch at the end of a grid page's head (the Timeline's, the Videos
 /// page's, the Search page's).
 pub fn layout_switch<'a>(
@@ -122,6 +150,7 @@ pub fn dated_grid<'a>(
         .id(match which {
             Which::Videos => library::VIDEOS_ID,
             Which::Search => library::RESULTS_ID,
+            Which::Favorites => library::FAVORITES_ID,
             _ => library::TIMELINE_ID,
         })
         .on_scroll(move |v| {

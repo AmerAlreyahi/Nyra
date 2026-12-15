@@ -57,6 +57,7 @@ impl State {
         for (field, kind) in [
             (&mut self.body, Body::of(&self.library)),
             (&mut self.videos_body, Body::of_videos(&self.library)),
+            (&mut self.favorites_body, Body::of_favorites(&self.library)),
         ] {
             if *field.value() != kind {
                 match *field.value() == Body::Waiting {
@@ -108,12 +109,14 @@ impl State {
             (true, Some(which))
                 if which == Which::Videos
                     || which == Which::Search
+                    || which == Which::Favorites
                     || from_viewer
                     || which == Which::Timeline =>
             {
                 let id = match which {
                     Which::Videos => library::VIDEOS_ID,
                     Which::Search => library::RESULTS_ID,
+                    Which::Favorites => library::FAVORITES_ID,
                     _ => library::TIMELINE_ID,
                 };
                 // back from the Viewer: the grid shows the photo last seen (AC-UXF-4); else
@@ -779,6 +782,7 @@ impl State {
                 self.notes.prune(now);
                 self.body.prune(now);
                 self.videos_body.prune(now);
+                self.favorites_body.prune(now);
                 self.stage.prune(now);
                 if self
                     .reflow

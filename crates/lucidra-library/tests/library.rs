@@ -654,3 +654,65 @@ fn ac_sr_7_search_follows_the_indexer_through_rescans_and_deletions() {
     drop(h);
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// AC-FAV-1, AC-FAV-4: `Cmd::Favorite` is written on the db thread and the next catalog carries
+/// it; a rename on disk (to an Arabic name) and a rescan keep it, and so does a restart.
+#[test]
+fn ac_fav_1_a_favourite_is_written_off_thread_and_survives_a_rename_and_a_restart() {
+    let base = temp("fav");
+    let pics = base.join("Pictures");
+    media(&pics, 5);
+    let data = base.join("data");
+    let mut h = Harness::start(&data, true);
+    h.until("first catalog", |h| h.catalog.is_some());
+    h.lib.send(Cmd::AddRoot(pics.clone()));
+    h.settle(5);
+    let cat = h.catalog.clone().unwrap();
+    let first = cat
+        .items
+        .iter()
+        .find(|i| &*i.name == "IMG_00001.jpg")
+        .unwrap();
+    assert!(!first.favorite);
+    h.lib.send(Cmd::Favorite(first.id, true));
+    h.until("the marked catalog", |h| {
+        h.catalog
+            .as_ref()
+            .is_some_and(|c| c.items.iter().filter(|i| i.favorite).count() == 1)
+    });
+    // renamed on disk, to an Arabic name, in another folder: the same content, a new path
+    let from = pics.join("1").join("IMG_00001.jpg");
+    let to = pics.join("2").join("صورة.jpg");
+    std::fs::rename(&from, &to).unwrap();
+    h.idle = false;
+    h.lib.send(Cmd::Rescan(None));
+    h.until("the renamed file", |h| {
+        h.idle
+            && h.catalog
+                .as_ref()
+                .is_some_and(|c| c.items.iter().any(|i| &*i.name == "صورة.jpg"))
+    });
+    let c = h.catalog.clone().unwrap();
+    assert_eq!(c.items.len(), 5);
+    let marked: Vec<_> = c.items.iter().filter(|i| i.favorite).collect();
+    assert_eq!(marked.len(), 1);
+    assert_eq!(
+        &*marked[0].name, "صورة.jpg",
+        "the favourite followed the rename"
+    );
+    drop(h);
+    // a restart reads it from the database
+    let mut h = Harness::start(&data, false);
+    h.until("the catalog again", |h| {
+        h.catalog
+            .as_ref()
+            .is_some_and(|c| c.items.iter().any(|i| i.favorite))
+    });
+    h.lib.send(Cmd::Favorite(first.id, false));
+    h.until("unmarked", |h| {
+        h.catalog
+            .as_ref()
+            .is_some_and(|c| c.items.iter().all(|i| !i.favorite))
+    });
+    let _ = std::fs::remove_dir_all(&base);
+}
