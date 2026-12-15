@@ -1,7 +1,7 @@
 # Lucidra — live status
 
 _The one place to see what is done, in progress and waiting. Updated by the agent after every
-step (and at the end of every session). Last update: 2026-12-15 (sharp thumbnail tiers, branch `claude/thumb-tiers`)._
+step (and at the end of every session). Last update: 2026-12-15 (Music filters, branch `claude/music-filters`)._
 Detail per task: [issues](https://github.com/AmerAlreyahi/lucidra/issues) · plan: [PLAN.md](../PLAN.md) ·
 roadmap: [roadmap.md](roadmap.md) · handover: [NEXT_SESSION.md](NEXT_SESSION.md).
 Once the GitHub Project board exists (steps in roadmap.md), the board takes over and this page mirrors it.
@@ -19,6 +19,8 @@ Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single 
 > 2026-12-13: the Viewer's toolbar is ONE glass pill again (as before `d5e94af`), same face as the title pill, arrows and buttons; goldens regenerated (AC-UXF-9, branch `fix/toolbar-one-pill`).
 
 ## ✅ Done
+
+- **Music filters** (branch `claude/music-filters`, 2026-12-15; spec MF, owner choice A + D): a chip per field under the Music title (Folder, Artist, Album, Genre, Year, Format; a checklist with search and counts under the other filters; filled chip with its pick and a ✕; Clear all) and typed tokens in the page's search box (`artist:` `album:` `folder:` `genre:` `year:` `format:`, suggestions with counts, Enter makes a token, Backspace removes the last; plain words search names); one filter state (`music_filter`, pure `apply` + worker) for every Music view; Arabic values, folders without tags and year ranges work. Songs have genre and year now (the scanner writes genre). Filtering 10,000 songs: see `docs/perf.md` (budget 16 ms). Session `docs/sessions/2026-12-15-music-filters.md`; goldens `music-filters-*` (24). Waits on: the three-view page (`claude/music-views`) calling `Library::music_shown()` and `filters::bar` / `with_panels`.
 
 - **Sharp thumbnails in three sizes** (branch `claude/thumb-tiers`, 2026-12-15): 320 / 640 / 1280 px tiers in `thumbs/<size>-v2/`, a tile on screen asks the smallest tier that covers it in device pixels (zoomed-in Timeline, Videos, high-DPI), shows the best smaller tier at once and swaps without a flash; nothing pre-made; trim and Clear cover every tier; the sharp 1280 tile of a 24 MP JPEG +10-60 ms over 320. Spec `docs/specs/thumb-tiers.md`, session `docs/sessions/2026-12-15-thumb-tiers.md`, numbers `docs/perf.md`.
 

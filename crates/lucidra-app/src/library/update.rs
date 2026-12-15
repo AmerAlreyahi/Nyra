@@ -195,6 +195,18 @@ impl Library {
                 fx.open = self.songs_from(at, &id).map(Open::Music);
                 Task::none()
             }
+            Msg::Music(m) => {
+                let task = self.music.update(m, self.catalog.as_ref());
+                self.music_rewound(task)
+            }
+        };
+        // (a new catalog renumbers the songs: the filter asks again)
+        let task = match std::mem::take(&mut self.music_stale) {
+            true if self.catalog.is_some() => Task::batch([
+                task,
+                self.music.refresh(self.catalog.as_ref()).map(Msg::Music),
+            ]),
+            _ => task,
         };
         (task, fx)
     }

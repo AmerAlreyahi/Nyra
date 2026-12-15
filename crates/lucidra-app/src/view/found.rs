@@ -218,13 +218,22 @@ fn row<'a>(
 
 /// The board's 18 px checkbox: the accent with a check when ticked, an outline when not.
 fn checkbox<'a>(on: bool) -> Element<'a, Message> {
+    // (a tick pops in from 0.75 and an untick lets go from 1.25: `Follow`, no state in the app)
+    lucidra_kit::anim::Follow::new(tick_box(on), f32::from(u8::from(on)), iced::Vector::ZERO)
+        .scaling(0.25)
+        .into()
+}
+
+/// The checkbox at rest, still: the Music filters' checklists use it (owner 2026-12-15: nothing
+/// pops or bounces).
+pub(super) fn tick_box<'a>(on: bool) -> Element<'a, Message> {
     let inner: Element<'a, Message> = match on {
         true => icon::icon(Icon::Check, 13.0)
             .color(lucidra_kit::themes::on(c().accent))
             .into(),
         false => Space::new().into(),
     };
-    let boxed = container(inner)
+    container(inner)
         .center(18)
         .style(move |_| container::Style {
             background: on.then(|| c().accent.into()),
@@ -233,9 +242,6 @@ fn checkbox<'a>(on: bool) -> Element<'a, Message> {
                 .width(if on { 0.0 } else { 1.5 })
                 .color(c().text_muted),
             ..container::Style::default()
-        });
-    // (a tick pops in from 0.75 and an untick lets go from 1.25: `Follow`, no state in the app)
-    lucidra_kit::anim::Follow::new(boxed, f32::from(u8::from(on)), iced::Vector::ZERO)
-        .scaling(0.25)
+        })
         .into()
 }
