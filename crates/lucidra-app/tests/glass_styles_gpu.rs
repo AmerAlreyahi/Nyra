@@ -151,6 +151,8 @@ fn player(ar: bool) -> Element<'static, ()> {
         scrub: lucidra_kit::scrubber::Scrubber::new(1.0, 0.35),
         words: words(ar),
         width: 420.0,
+        picture_h: lucidra_kit::float_player::PICTURE.1,
+        close: 0.0,
     };
     glass::scope(stack![
         glass::contained(grid(), iced::Color::BLACK),

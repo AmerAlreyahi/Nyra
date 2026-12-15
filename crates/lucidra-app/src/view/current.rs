@@ -128,6 +128,8 @@ fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, 
                 scrub: scrub(state, item),
                 words: words(s),
                 width: state.float_width(),
+                picture_h: fp::picture_height(state.float_width()),
+                close: 0.0,
             }
         }
         Item::Video => {
@@ -148,6 +150,8 @@ fn widget<'a>(state: &'a State, item: Item, s: &'static Strings) -> Element<'a, 
                 scrub: scrub(state, item),
                 words: words(s),
                 width: state.float_width(),
+                picture_h: state.float_card().picture,
+                close: state.fades.float_close.alpha(),
             }
         }
     };
@@ -175,6 +179,8 @@ fn copy<'a>(g: &'a crate::current::Gone, s: &'static Strings) -> Element<'a, Mes
             scrub: Scrubber::new(1.0, g.progress),
             words: words(s),
             width: g.width,
+            picture_h: g.picture_h,
+            close: 0.0,
         },
         on,
     )
@@ -226,6 +232,10 @@ pub fn look<'a>(state: &'a State, item: Item, s: &'static Strings) -> crate::cur
         siblings,
         progress,
         width: state.float_width(),
+        picture_h: match item {
+            Item::Video => state.float_card().picture,
+            Item::Song => 0.0,
+        },
     }
 }
 
@@ -338,7 +348,8 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
     (!layers.is_empty()).then(|| {
         // (the band the card can lie in: its height, its inset and the blur's reach, across the
         // window: both bottom corners, a drag between them)
-        let band = (fp::CARD_H + fp::INSET + 48.0).min(state.window_size.height);
+        let band = (state.float_card().height().max(fp::CARD_H) + fp::INSET + 48.0)
+            .min(state.window_size.height);
         let region = iced::Rectangle::new(
             iced::Point::new(0.0, state.window_size.height - band),
             iced::Size::new(state.window_size.width, band),

@@ -16,6 +16,11 @@ impl Hover {
         }
     }
 
+    /// Over `region`.
+    pub fn has(self, region: u8) -> bool {
+        self.0 & (1 << region) != 0
+    }
+
     /// Over any region.
     pub fn any(self) -> bool {
         self.0 != 0
