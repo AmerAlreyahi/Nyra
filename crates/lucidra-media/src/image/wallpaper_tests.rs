@@ -130,26 +130,31 @@ fn ac_wp_2_a_file_that_is_not_a_picture_makes_no_copy() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Review 5: a big reduction goes through the library's reducer (no f32 resize), the cut lands within a
-/// pixel of the target and never above it.
+/// Review 5: the cut keeps the detail. A zone plate reduced to 85 % (the case where an area average
+/// aliases) matches the `image` crate's Lanczos3 of the same decoded picture (before the JPEG
+/// encode, which would swamp the difference) and lands exactly on the target.
 #[test]
-fn review_wp_5_a_big_reduction_lands_on_the_target() {
-    let dir = scratch("reduce");
-    let photo = dir.join("big.jpg");
-    std::fs::write(
-        &photo,
-        testing::jpeg_of(&halves(1000, 750, false), 1000, 750),
-    )
-    .unwrap();
-    let (w, h) = write_copy(&photo, (130, 100), &dir.join("c.jpg")).unwrap();
-    let want = cut(1000, 750, (130, 100));
-    assert!(
-        w.abs_diff(want.0) <= 1 && h.abs_diff(want.1) <= 1,
-        "{w}x{h} vs {want:?}"
+fn review_wp_5_a_near_1_to_1_cut_keeps_the_detail_and_lands_on_the_target() {
+    let plate = super::super::resample::tests::zone_plate(1000, 750);
+    let bytes = testing::jpeg_of(&plate.pixels, 1000, 750);
+    let src = decode::Source::new(bytes, super::super::Format::Jpeg);
+    let header = decode::header(&src).unwrap();
+    let want = cut(1000, 750, (850, 640));
+    let (px, size) = shown(src, &header, want).unwrap();
+    assert_eq!((size, (px.width, px.height)), (want, want));
+    let again = decode::Source::new(
+        testing::jpeg_of(&plate.pixels, 1000, 750),
+        super::super::Format::Jpeg,
     );
-    let px = read(&dir.join("c.jpg"));
-    assert_eq!((px.width, px.height), (w, h));
-    let _ = std::fs::remove_dir_all(&dir);
+    // (the same first step, the library's screen level: JPEG's DCT scaling is its own filter)
+    let decoded = decode::screen(&again, &header, want).unwrap();
+    let buf = image::RgbaImage::from_raw(decoded.width, decoded.height, decoded.pixels).unwrap();
+    let lz = image::imageops::resize(&buf, want.0, want.1, image::imageops::FilterType::Lanczos3);
+    let se: f64 = (px.pixels.chunks(4).zip(lz.pixels()))
+        .flat_map(|(a, b)| (0..3).map(move |c| (f64::from(a[c]) - f64::from(b[c])).powi(2)))
+        .sum();
+    let psnr = 10.0 * (255.0f64 * 255.0 / (se / f64::from(want.0 * want.1 * 3))).log10();
+    assert!(psnr > 40.0, "{psnr:.1} dB from Lanczos3");
 }
 
 /// Perf (docs/perf.md "Set as wallpaper"): a 24 MP JPEG cut for the room in `LUCIDRA_WP_ROOM`

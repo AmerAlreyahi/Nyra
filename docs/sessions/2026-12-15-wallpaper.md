@@ -96,7 +96,10 @@ Needs two monitors for steps 3-4 (one is enough for the rest). Note your current
 8. Right-click a photo that has not loaded yet (or a broken file): "Set as wallpaper" is dimmed / absent.
 9. Switch the language to Arabic: the row reads "تعيين كخلفية", the submenu "هذه الشاشة" / "كل الشاشات", and the
    submenu opens to the left.
-10. If the wallpaper is a slideshow or a solid colour before step 2: Undo is not offered (the note has no button).
+10. Set ten different photos in a row (This screen, one after another). Then count the files in
+    `%LOCALAPPDATA%\lucidra\wallpapers\`: at most 8 plus the copies the screens still show (with one monitor, at most 9; a
+    few seconds after each set the older ones are gone, and no `.tmp` file is left).
+11. If the wallpaper is a slideshow or a solid colour before step 2: Undo is not offered (the note has no button).
 
 ## Unverified per OS
 
@@ -107,3 +110,15 @@ Needs two monitors for steps 3-4 (one is enough for the rest). Note your current
 - **Linux:** the desktop detection and the exact commands are unit-tested with fake environments (every
   desktop above); the tools themselves (`gsettings`, `plasma-apply-wallpaperimage`, ...) were not run, because that would change
   the machine's wallpaper.
+
+## Follow-up (branch `claude/wallpaper-2`)
+
+| # | Change |
+|---|---|
+| 1 | The cut ends in a streaming Lanczos-3 (`lucidra-media/src/image/resample.rs`), halving with the library's area average only while the result stays at least twice the target. Zone plate PSNR 19.90 dB (= the first Lanczos3; area average was 17.09), 4K cut 214 ms / 131 MB (Lanczos3 `imageops` 521 ms / 304 MB), whole copy of a 24 MP photo 131 ms / 102 MB; numbers and the Triangle / CatmullRom attempts in `docs/perf.md`. `review_wp_5` checks quality (fails with the area average). Transparency is laid on black before filtering. |
+| 2 | A failed `set` keeps the copy when `in_use` lists it or is unknown. |
+| 3 | A failed `get` of `picture-uri-dark` is optional in `in_use` (`detect::in_use_of`). |
+| 4 | Sway refuses paths with `'`, `$` or a backtick (`Failure::UnsafePath`, a friendly line in EN and AR, `ponytail:`). |
+| 5 | `run_within` kills and reaps the child on a `try_wait` error and detaches the reader instead of joining it; `ponytail:` on the 10 ms poll. |
+| 6 | SAFETY comment on `GetMonitorDevicePathCount` in `windows.rs` `in_use`. |
+| 7 | Step 10 of the owner's script counts the files after ten sets. |

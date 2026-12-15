@@ -122,7 +122,7 @@ strings! {
     // video A-B loop and file loop (docs/specs/ab-loop.md)
     p_ab_loop, p_ab_clear, p_loop_video, p_loop_chip, k_p_ab_loop,
     // set as wallpaper (docs/specs/wallpaper.md)
-    m_wallpaper, m_wp_this, m_wp_all, v_wallpaper, f_wallpaper_failed, f_wp_unsupported,
+    m_wallpaper, m_wp_this, m_wp_all, v_wallpaper, f_wallpaper_failed, f_wp_unsupported, f_wp_path,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

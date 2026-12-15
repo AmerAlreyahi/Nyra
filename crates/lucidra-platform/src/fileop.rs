@@ -24,6 +24,8 @@ pub enum Failure {
     /// This desktop has no way to do it from the app (a wallpaper on a Linux desktop Lucidra does not
     /// know).
     Unsupported,
+    /// The picture's path has a character this desktop's tool cannot take (Sway's `'`, `$`, backtick).
+    UnsafePath,
     /// Anything else; the OS's words, for the log only.
     Failed(String),
 }
