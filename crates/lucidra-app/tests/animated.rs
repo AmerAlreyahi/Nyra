@@ -1417,3 +1417,67 @@ fn review5_an_4_flip_at_frame_12_shows_frame_13_within_one_delay() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Round-5 item 6: renaming an animated photo BEFORE the decoder has opened from disk (no
+/// `SharedSource`, `current == None`) must cancel the old-path open job and re-request under the
+/// new path instead of failing with `FrameError`.
+#[test]
+fn review5_an_6_rename_before_decoder_opens_re_requests_new_path() {
+    use lucidra_app::viewer::files::{Act, Done as FileDone};
+    use lucidra_media::image::Format;
+    use lucidra_media::image::anim::{AnimInfo, LoopCount};
+
+    let dir = std::env::temp_dir().join(format!("lucidra-review5-an-6-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let old_path = dir.join("before_open.gif");
+    let new_path = dir.join("after_open.gif");
+    let spec: Vec<([u8; 3], u32)> = (0..6)
+        .map(|i| ([((i * 35) % 255) as u8, 90, 180], 50))
+        .collect();
+    // Write ONLY at `new_path` so any job attempting to open `old_path` from disk fails immediately.
+    std::fs::write(&new_path, img_test::animated_gif(64, 48, &spec, Some(1))).unwrap();
+
+    let t0 = Instant::now();
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.now = t0;
+    s.viewer.clock = Some(t0);
+    let mut rx = s.viewer.take_done_rx().expect("pool channel");
+    s.viewer.files = vec![old_path.clone()];
+    s.viewer.index = 0;
+    s.viewer.shown = true;
+
+    let info = AnimInfo {
+        width: 64,
+        height: 48,
+        frame_count: Some(6),
+        loop_count: LoopCount::Finite(1),
+        format: Format::Gif,
+    };
+    // Queue initial decode with `source = None` pointing at `old_path`, then rename to `new_path`.
+    s.viewer.anim.start(old_path.clone(), 1, info, t0);
+    s.viewer.anim.frame_size = (64, 48);
+    s.viewer.anim.source = None;
+    s.viewer.anim.decoding = true;
+
+    let _ = s.update(Message::Viewer(ViewerMsg::Files(Act::Done(
+        FileDone::Renamed {
+            from: old_path,
+            result: Ok(new_path),
+            undo: false,
+        },
+    ))));
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while s.viewer.anim.current.is_none() && Instant::now() < deadline {
+        let (got, _, _) = pump_pool(&mut s, &mut rx);
+        if !got {
+            std::thread::yield_now();
+        }
+    }
+    assert!(
+        s.viewer.anim.current.is_some(),
+        "rename before decoder opens must re-request under the new path and decode frame 0"
+    );
+    assert!(s.viewer.anim.note.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
