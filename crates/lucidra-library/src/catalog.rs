@@ -68,6 +68,9 @@ pub struct Song {
     pub title: Option<Box<str>>,
     pub artist: Option<Box<str>>,
     pub album: Option<Box<str>>,
+    pub genre: Option<Box<str>>,
+    /// The year (0: none).
+    pub year: u16,
     /// The disc number (0: none).
     pub disc: u32,
     /// The track number (0: none).
@@ -208,7 +211,7 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
     // no extra column (measured: the tags in the scan above cost +6 % on 10k photos)
     {
         let mut st = conn.prepare(
-            "SELECT id, title, artist, album, track_no, disc_no FROM assets WHERE kind = ?1",
+            "SELECT id, title, artist, album, track_no, disc_no, genre, year FROM assets WHERE kind = ?1",
         )?;
         let mut rows = st.query([Kind::Audio.as_str()])?;
         while let Some(r) = rows.next()? {
@@ -234,6 +237,10 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
                 disc: r
                     .get::<_, Option<i64>>(5)?
                     .map_or(0, |t| t.clamp(0, 9999) as u32),
+                genre: text(6)?,
+                year: r
+                    .get::<_, Option<i64>>(7)?
+                    .map_or(0, |y| y.clamp(0, 9999) as u16),
             }));
         }
     }
