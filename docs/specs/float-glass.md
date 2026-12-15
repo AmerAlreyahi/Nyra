@@ -45,3 +45,12 @@ scrub the timeline". Their look is otherwise unchanged. Related: `floating-playe
 The stamp is a fingerprint, not a pixel diff: a tile's hover wash under the glass shows from the next
 change. Real-GPU numbers (capture time per retake): owner pending; lavapipe is treated as software, so
 CI draws flat in the app and the GPU test forces hardware.
+
+## Perf (lavapipe, `LUCIDRA_GLASS_MEASURE=12 cargo test -p lucidra-app --test float_glass_gpu measure -- --nocapture`)
+
+A retake = offscreen capture of the window (<= 1024 px long side) + read-back + upload + blur of the
+band the card can lie in (bottom `CARD_H + INSET + 48` px, full width: both corners). One retake frame
+vs the same page without one (noisy: another build was running): 1280x800 +10.5 ms (capture alone
+3-5 ms); 2560x1440 (physical) +10.7 ms (capture 3-4 ms). Before the band crop: +8.3 / +11.4 ms
+(quieter machine). Fires at most every 120 ms while the page moves (<= 8/s, ~80 ms/s on a software
+rasteriser) and not at all when the page is still. Real-GPU numbers: owner pending.

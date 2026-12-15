@@ -336,8 +336,16 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
     // under it moves; AC-FG-1. Over the CPU renderer, Reduce transparency and a software
     // adapter it is the flat translucent face as before)
     (!layers.is_empty()).then(|| {
+        // (the band the card can lie in: its height, its inset and the blur's reach, across the
+        // window: both bottom corners, a drag between them)
+        let band = (fp::CARD_H + fp::INSET + 48.0).min(state.window_size.height);
+        let region = iced::Rectangle::new(
+            iced::Point::new(0.0, state.window_size.height - band),
+            iced::Size::new(state.window_size.width, band),
+        );
         glass::live(
             state.window_size,
+            region,
             backdrop_stamp(state),
             stack(layers).width(Fill).height(Fill),
         )
