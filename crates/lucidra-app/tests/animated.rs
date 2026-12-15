@@ -519,6 +519,19 @@ fn proc_mem_kib(key: &str) -> Option<u64> {
     None
 }
 
+/// Acquires `PERF_LOCK` and takes the global Viewer decode-pool result receiver together so
+/// parallel tests can never steal each other's `Done` receiver (round-6 item 2).
+fn take_pool_rx(
+    s: &mut lucidra_app::State,
+) -> (
+    std::sync::MutexGuard<'static, ()>,
+    iced::futures::channel::mpsc::UnboundedReceiver<lucidra_app::viewer::Done>,
+) {
+    let guard = PERF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let rx = s.viewer.take_done_rx().expect("pool channel");
+    (guard, rx)
+}
+
 /// Drains all ready pool `Done` messages, feeds them to `s.update(...)`, and delivers the
 /// matching collected `Msg::Allocated` batch messages (one per `AnimDone::Frames`/`SeekFrame`).
 /// Returns `(got_any, pool_anim_msgs, alloc_msgs)`.
@@ -579,7 +592,6 @@ fn pump_pool(
 /// on a 100-frame 1080p GIF and reports real process RSS / VmHWM (not ring bookkeeping).
 #[test]
 fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
-    let _guard = PERF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     use lucidra_app::viewer::anim::Msg as AnimMsg;
 
     let dir = std::env::temp_dir().join(format!("lucidra-review-an-10-{}", std::process::id()));
@@ -597,7 +609,7 @@ fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
     s.now = t0;
     s.viewer.clock = Some(t0);
     s.viewer.viewport = Size::new(1920.0, 1080.0);
-    let mut rx = s.viewer.take_done_rx().expect("pool channel");
+    let (_guard, mut rx) = take_pool_rx(&mut s);
 
     #[cfg(target_os = "linux")]
     let rss_before_kib = proc_mem_kib("VmRSS:").unwrap_or(0);
@@ -705,7 +717,7 @@ fn review2_an_5_batched_refill_cuts_wakeups_per_frame() {
     let mut s = state(ThemeId::Sapphire, Direction::Ltr);
     s.now = t0;
     s.viewer.clock = Some(t0);
-    let mut rx = s.viewer.take_done_rx().expect("pool channel");
+    let (_guard, mut rx) = take_pool_rx(&mut s);
     let _ = s.viewer.open_list(vec![gif_path], 0, SIZE, None);
 
     let mut sim_now = t0;
@@ -771,7 +783,7 @@ fn review3_an_2_batch_allocate_cuts_wakeups_near_one_per_frame() {
     let mut s = state(ThemeId::Sapphire, Direction::Ltr);
     s.now = t0;
     s.viewer.clock = Some(t0);
-    let mut rx = s.viewer.take_done_rx().expect("pool channel");
+    let (_guard, mut rx) = take_pool_rx(&mut s);
     let _ = s.viewer.open_list(vec![gif_path], 0, SIZE, None);
 
     let mut sim_now = t0;
@@ -840,7 +852,6 @@ fn review3_an_1_real_pool_flip_resize_and_rename_never_jump_or_repeat() {
     use lucidra_app::viewer::anim::Msg as AnimMsg;
     use lucidra_app::viewer::files::{Act, Done as FileDone};
 
-    let _guard = PERF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let total_frames = 36usize;
     let spec: Vec<([u8; 3], u32)> = (0..total_frames)
         .map(|i| ([((i * 11) % 255) as u8, 80, 160], 50))
@@ -864,7 +875,7 @@ fn review3_an_1_real_pool_flip_resize_and_rename_never_jump_or_repeat() {
         let mut s = state(ThemeId::Sapphire, Direction::Ltr);
         s.now = t0;
         s.viewer.clock = Some(t0);
-        let mut rx = s.viewer.take_done_rx().expect("pool channel");
+        let (_guard, mut rx) = take_pool_rx(&mut s);
         let _ = s.viewer.open_list(vec![gif_path.clone()], 0, SIZE, None);
 
         let mut sim_now = t0;
@@ -972,7 +983,6 @@ fn review4_an_3_resize_has_no_pause_and_rename_decodes_zero_extra_frames() {
     use lucidra_media::image::anim::decode::ANIM_FRAMES_DECODED;
     use std::sync::atomic::Ordering;
 
-    let _guard = PERF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let total_frames = 32usize;
     let spec: Vec<([u8; 3], u32)> = (0..total_frames)
         .map(|i| ([((i * 11) % 255) as u8, 80, 160], 50))
@@ -990,7 +1000,7 @@ fn review4_an_3_resize_has_no_pause_and_rename_decodes_zero_extra_frames() {
         let mut s = state(ThemeId::Sapphire, Direction::Ltr);
         s.now = t0;
         s.viewer.clock = Some(t0);
-        let mut rx = s.viewer.take_done_rx().expect("pool channel");
+        let (_guard, mut rx) = take_pool_rx(&mut s);
         let _ = s.viewer.open_list(vec![gif_path.clone()], 0, SIZE, None);
 
         let mut sim_now = t0;
@@ -1086,7 +1096,7 @@ fn review4_an_3_resize_has_no_pause_and_rename_decodes_zero_extra_frames() {
         let mut s = state(ThemeId::Sapphire, Direction::Ltr);
         s.now = t0;
         s.viewer.clock = Some(t0);
-        let mut rx = s.viewer.take_done_rx().expect("pool channel");
+        let (_guard, mut rx) = take_pool_rx(&mut s);
         let _ = s.viewer.open_list(vec![gif_path.clone()], 0, SIZE, None);
 
         let mut sim_now = t0;
@@ -1164,7 +1174,7 @@ fn review4_an_6_seek_accumulates_presses_and_survives_resize() {
     let mut s = state(ThemeId::Sapphire, Direction::Ltr);
     s.now = t0;
     s.viewer.clock = Some(t0);
-    let mut rx = s.viewer.take_done_rx().expect("pool channel");
+    let (_guard, mut rx) = take_pool_rx(&mut s);
     let _ = s.viewer.open_list(vec![gif_path], 0, SIZE, None);
 
     // Wait for frame 0 to arrive, then pause and clear ring so `.` triggers a pool seek.
@@ -1236,7 +1246,6 @@ fn review4_an_6_seek_accumulates_presses_and_survives_resize() {
 fn review5_an_3_perf_1080p_25_and_50_fps_late_frames() {
     use lucidra_app::viewer::anim::Msg as AnimMsg;
 
-    let _guard = PERF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("lucidra-review5-an-3-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
 
@@ -1256,7 +1265,7 @@ fn review5_an_3_perf_1080p_25_and_50_fps_late_frames() {
         let mut s = state(ThemeId::Sapphire, Direction::Ltr);
         s.now = t0;
         s.viewer.viewport = Size::new(1920.0, 1080.0);
-        let mut rx = s.viewer.take_done_rx().expect("pool channel");
+        let (_guard, mut rx) = take_pool_rx(&mut s);
         let _ = s
             .viewer
             .open_list(vec![gif_path.clone()], 0, Size::new(1920.0, 1080.0), None);
@@ -1325,7 +1334,6 @@ fn review5_an_3_perf_1080p_25_and_50_fps_late_frames() {
 fn review5_an_4_flip_at_frame_12_shows_frame_13_within_one_delay() {
     use lucidra_app::viewer::anim::Msg as AnimMsg;
 
-    let _guard = PERF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let total_frames = 32usize;
     let spec: Vec<([u8; 3], u32)> = (0..total_frames)
         .map(|i| ([((i * 7) % 255) as u8, 80, 160], 50))
@@ -1339,7 +1347,7 @@ fn review5_an_4_flip_at_frame_12_shows_frame_13_within_one_delay() {
     let mut s = state(ThemeId::Sapphire, Direction::Ltr);
     s.now = t0;
     s.viewer.clock = Some(t0);
-    let mut rx = s.viewer.take_done_rx().expect("pool channel");
+    let (_guard, mut rx) = take_pool_rx(&mut s);
     let _ = s.viewer.open_list(vec![gif_path], 0, SIZE, None);
 
     let mut sim_now = t0;
@@ -1441,7 +1449,7 @@ fn review5_an_6_rename_before_decoder_opens_re_requests_new_path() {
     let mut s = state(ThemeId::Sapphire, Direction::Ltr);
     s.now = t0;
     s.viewer.clock = Some(t0);
-    let mut rx = s.viewer.take_done_rx().expect("pool channel");
+    let (_guard, mut rx) = take_pool_rx(&mut s);
     s.viewer.files = vec![old_path.clone()];
     s.viewer.index = 0;
     s.viewer.shown = true;
