@@ -109,6 +109,7 @@ impl State {
     /// Some animation moves: the shared frame clock is wanted (and only then).
     pub fn animating(&self) -> bool {
         self.fades.moving()
+            || self.video.zoom_gliding()
             || self.viewer.gliding()
             || self.viewer.sliding(self.now)
             || self.viewer.slideshow.fading(self.now)

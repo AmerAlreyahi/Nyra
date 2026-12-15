@@ -69,6 +69,12 @@ impl VideoEngine for Fake {
     fn set_subtitle_position(&self, percent: u32) {
         self.log(format!("sub-pos {percent}"));
     }
+    fn set_view(&self, view: lucidra_player::View) {
+        self.log(format!(
+            "view {:?} {:.3} {:.3} {:.3}",
+            view.size, view.zoom, view.pan.0, view.pan.1
+        ));
+    }
     fn want_position(&self, wanted: bool) {
         self.wanted
             .store(wanted, std::sync::atomic::Ordering::Relaxed);

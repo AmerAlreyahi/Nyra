@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use super::{Asked, Client, Error, c_path, cstring, ffi, library, path_c, to_next_second};
 use crate::video::{
     Frame, Frames, SUBTITLE_EXTENSIONS, Track, TrackKind, VideoEngine, VideoEvent, VideoOptions,
-    fit, hwdec_value,
+    hwdec_value,
 };
 
 /// The subtitle folder beside the film (AC-VIDEO-7), matched in any case.
@@ -496,6 +496,24 @@ impl VideoEngine for VideoMpv {
             .set_string(c"sub-pos", &cstring(&percent.min(100).to_string()));
     }
 
+    fn set_view(&self, view: crate::video_view::View) {
+        let (panscan, keepaspect, unscaled) = view.mpv_size();
+        self.core.set_double(c"panscan", panscan);
+        self.core.set_flag(c"keepaspect", keepaspect);
+        self.core.set_flag(c"video-unscaled", unscaled);
+        self.core.set_double(c"video-zoom", view.mpv_zoom());
+        let pan = |v: f64| {
+            if v.is_finite() {
+                v.clamp(-4.0, 4.0)
+            } else {
+                0.0
+            }
+        };
+        self.core.set_double(c"video-pan-x", pan(view.pan.0));
+        self.core.set_double(c"video-pan-y", pan(view.pan.1));
+        self.core.frames.set_full(!view.is_default());
+    }
+
     fn want_position(&self, wanted: bool) {
         let changed = {
             let mut s = self.core.shared();
@@ -560,10 +578,11 @@ fn render_loop(api: &ffi::VideoApi, ctx: Ctx, frames: &Frames, on_event: &dyn Fn
         // (mpv's first frame can come before its size reaches the event thread: render it at
         // the surface's size, letterboxed by mpv, rather than skip it — a skipped frame stalls
         // mpv's start by ~200 ms)
-        let (w, h) = fit(frames.video(), frames.target()).unwrap_or(match frames.target() {
-            (0, _) | (_, 0) => (1280, 720),
-            t => t,
-        });
+        let (w, h) = crate::video::render_size(frames.video(), frames.target(), frames.full())
+            .unwrap_or(match frames.target() {
+                (0, _) | (_, 0) => (1280, 720),
+                t => t,
+            });
         back.reserve(w, h);
         if !render(api, ctx, &mut back) {
             continue;
