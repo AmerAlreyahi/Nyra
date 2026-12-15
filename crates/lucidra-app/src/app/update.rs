@@ -696,7 +696,6 @@ impl State {
                 self.settings.video.resume.clear();
                 self.remember();
             }
-            Message::AboutLicence(on) => self.about_licence = on,
             Message::OpenLink(url) => {
                 // ponytail: a launcher that fails is silent (the link is also readable in the page);
                 // a friendly line comes with the first place that needs it.
