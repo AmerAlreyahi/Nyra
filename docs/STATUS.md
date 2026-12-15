@@ -1,7 +1,7 @@
 # Lucidra — live status
 
 _The one place to see what is done, in progress and waiting. Updated by the agent after every
-step (and at the end of every session). Last update: 2026-12-15 (Video zoom, branch `claude/video-zoom`)._
+step (and at the end of every session). Last update: 2026-12-15 (owner fixes, branch `claude/owner-fixes-1215`)._
 Detail per task: [issues](https://github.com/AmerAlreyahi/lucidra/issues) · plan: [PLAN.md](../PLAN.md) ·
 roadmap: [roadmap.md](roadmap.md) · handover: [NEXT_SESSION.md](NEXT_SESSION.md).
 Once the GitHub Project board exists (steps in roadmap.md), the board takes over and this page mirrors it.
@@ -19,6 +19,8 @@ Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single 
 > 2026-12-13: the Viewer's toolbar is ONE glass pill again (as before `d5e94af`), same face as the title pill, arrows and buttons; goldens regenerated (AC-UXF-9, branch `fix/toolbar-one-pill`).
 
 ## ✅ Done
+
+- **Owner fixes of 2026-12-15** (branch `claude/owner-fixes-1215`, five commits): (1) the song view's Up next / Info sheet floats over the stage and never moves the cover, title or controls (the video Player already floated); (2) Music › Recently played keeps its order while the page is shown (frozen once per visit; read again when you leave and come back, or on a library refresh; there is no other "Recently" shelf that changes); (3) the title bar's search field is centred between the window's top and the cards' top (11 px above, 11 below; was 6 / 16); (4) `popover::catch`: a press on another dropdown's trigger closes the open list and opens that one in one click (the open chip's own press only closes); (5) the floating video widget: no ⌃ / ✕ in its row, a round glass ✕ in the picture's top-end corner (shown by its 64 px hot zone or keyboard focus, calm fade, the Viewer arrows' face), the picture and the whole widget drag after 4 px and a click opens the Player, Enter on the focused widget does too, the card follows the film's shape (no bars; tall films clamped and narrower), and its progress line keeps 14 px (was 5) from the bottom edge. Session `docs/sessions/2026-12-15-owner-fixes.md`; goldens `shell-fp-song-panel-*`, `library-fp-card-{43,916,11,hot}-*`, `fg-*`, and every screen with the title bar.
 
 - **Pulsing logo spinner and sidebar icons that keep their height** (branch `claude/pulse-align`, 2026-12-15, owner requests): the loading logo stays still and its opacity eases 0.45..1 on a 1.2 s sine (reduced motion: full opacity; same API and frame clock); the sidebar card's rows and group headings share the rail's vertical grid, so every item's icon sits at the same y expanded and collapsed. Session `docs/sessions/2026-12-15-pulse-align.md`; goldens `spinner-*`, `sidebar-*` and the app screens that show the sidebar.
 
