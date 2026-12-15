@@ -129,6 +129,16 @@ impl Viewer {
         self.drawn = self.glide.map(|g| zoom::View::posed(g.at(now)));
     }
 
+    /// The pointer is hidden over the photo: only together with the controls (idle or zen), and
+    /// never over a control. Movement wakes both (`moved`).
+    pub fn pointer_hidden(&self) -> bool {
+        let shown = match self.slideshow.active {
+            true => self.slideshow.controls,
+            false => self.chrome && !self.zen,
+        };
+        !shown && !self.over.any()
+    }
+
     /// Something held the chrome and let go (a menu, a panel, a dialog closed): its idle clock
     /// starts again (AC-UXF-1).
     pub fn touch(&mut self) {
