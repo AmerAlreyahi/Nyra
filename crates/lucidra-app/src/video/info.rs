@@ -53,6 +53,25 @@ impl Video {
         }
     }
 
+    /// The film's shape, width / height, rotation applied (an iPhone's portrait film is tall):
+    /// from the engine's frames, else the still a golden uses; 16:9 until it is known.
+    pub fn aspect(&self) -> f32 {
+        let (w, h) = match (&self.frames, &self.still) {
+            (Some(f), _) if f.video().0 > 0 => {
+                let (w, h) = f.display();
+                (w as f32, h as f32)
+            }
+            (_, Some(iced::widget::image::Handle::Rgba { width, height, .. })) => {
+                (*width as f32, *height as f32)
+            }
+            _ => (16.0, 9.0),
+        };
+        match h > 0.0 {
+            true => w / h,
+            false => 16.0 / 9.0,
+        }
+    }
+
     /// The expanded Player covers the window (a film is open and not collapsed into the card).
     pub fn covers(&self) -> bool {
         self.shown && !self.mini

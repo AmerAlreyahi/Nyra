@@ -42,14 +42,32 @@ impl State {
     /// The bottom padding scrolling pages keep clear for the floating player (AC-FP-6): its
     /// height + 32 px while it shows, else none.
     pub fn clearance(&self) -> f32 {
-        let w = self.float_width();
-        self.float_shown().map_or(0.0, |i| i.size().clearance_at(w))
+        use lucidra_kit::float_player as fp;
+        match self.float_shown() {
+            None => 0.0,
+            Some(Item::Video) => self.float_card().height() + fp::CLEARANCE,
+            Some(i) => i.size().clearance_at(self.float_width()),
+        }
     }
 
-    /// The floating player's width: 420, or the content card's room in a narrow window.
+    /// The floating player's width: 420, or the content card's room in a narrow window; a
+    /// film's card follows the film's shape (a tall film is narrower).
     pub fn float_width(&self) -> f32 {
+        match self.float_shown() {
+            Some(Item::Video) => self.float_card().width,
+            _ => self.float_room_width(),
+        }
+    }
+
+    fn float_room_width(&self) -> f32 {
         let inset = lucidra_kit::float_player::INSET;
         lucidra_kit::float_player::width_for(self.content_width() - 2.0 * inset)
+    }
+
+    /// The video card now: the room, the window and the film's shape (16:9 until it is known).
+    pub fn float_card(&self) -> lucidra_kit::float_player::Card {
+        let room = self.float_room_width();
+        lucidra_kit::float_player::card_for(room, self.window_size.height, self.video.aspect())
     }
 
     /// The floating player's left edge in the content card (px) at `corner`, `dx` px off it
@@ -100,6 +118,7 @@ impl State {
                 (Press::Previous | Press::Next, Some(Item::Video)) => {}
                 (Press::Expand, Some(_)) => return self.expand(now),
                 (Press::Stop, Some(_)) => return self.stop(now),
+                (Press::CloseZone(over), _) => self.current.over.set(current::region::CLOSE, over),
                 (Press::Grab, Some(_)) => {
                     self.current.drag = Some(current::Drag {
                         from: None,

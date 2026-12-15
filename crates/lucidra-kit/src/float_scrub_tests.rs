@@ -58,6 +58,8 @@ fn pill(hover: Option<f32>) -> Element<'static, G> {
                 stop: "Stop",
             },
             width: fp::WIDTH,
+            picture_h: crate::float_player::PICTURE.1,
+            close: 0.0,
         },
         G::Press,
     );

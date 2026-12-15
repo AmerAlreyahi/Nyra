@@ -32,6 +32,7 @@ fn gone(size: Size) -> Gone {
         siblings: (false, true),
         progress: 0.4,
         width: 420.0,
+        picture_h: 230.0,
     }
 }
 
@@ -80,6 +81,7 @@ fn look(g: &Gone) -> Look<'_> {
         siblings: g.siblings,
         progress: g.progress,
         width: g.width,
+        picture_h: g.picture_h,
     }
 }
 
@@ -97,9 +99,11 @@ fn ac_ml_5_a_resized_card_follows_the_width_and_does_not_glide() {
         let now = t0 + Duration::from_millis(16 * (i as u64 + 1));
         let mut g = gone(Size::Card);
         g.width = w;
+        g.picture_h = lucidra_kit::float_player::picture_height(w);
+        let h = g.height();
         c.follow_float(Some(g), now);
         assert!(!c.card_h.moving(now), "step {i}: no spring while resizing");
-        assert_eq!(c.card_h.get(0, now), Size::Card.height_at(w), "step {i}");
+        assert_eq!(c.card_h.get(0, now), h, "step {i}");
     }
     // a pill turning card still glides
     let mut p = Current::default();
