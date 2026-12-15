@@ -16,13 +16,14 @@ pub(crate) const RINGS: usize = 24;
 
 /// The alpha of each disc (disc `k` has radius `(k + 1) / RINGS` of the whole), so that the discs
 /// piled up give a pixel in ring `i` (covered by discs `i..`) the gradient's alpha at the ring's
-/// middle, `peak * (1 - (i + 0.5) / RINGS)`.
+/// middle, `peak * (RINGS - i - 0.5) / RINGS`.
 pub(crate) fn alphas(peak: f32) -> [f32; RINGS] {
     let mut out = [0.0; RINGS];
     // what is left (the product of `1 - a`) of the discs outside the ring
     let mut left = 1.0;
     for i in (0..RINGS).rev() {
-        let want = peak * (1.0 - (i as f32 + 0.5) / RINGS as f32);
+        // (the gradient's line: `peak` in the middle, nothing at the rim)
+        let want = peak * (RINGS as f32 - i as f32 - 0.5) / RINGS as f32;
         let keep = (1.0 - want) / left;
         out[i] = 1.0 - keep;
         left *= keep;
