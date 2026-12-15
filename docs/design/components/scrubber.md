@@ -124,3 +124,10 @@ the Player row, `.thin()` for the mini player; `timecode`). Gallery: `scrubber`,
 - Unknown duration (loading, error): the whole rail without chapters, `--:--`.
 - Thin form: rail 3 (6 hovered) centred in a 14 px hit area; the mini player insets it 12 px from
   the sides and 8 from the bottom (its 16 px window corners would cut a rail at the very edge).
+
+## Implemented (seek previews, spec SP)
+
+The picture is supplied by the Player (`lucidra-app::video::seek`): slots every 10 s (20 s from one hour), each shown by the
+frame at its middle, made lazily from the first hover through the shared grab helper (ADR 0018), cached in
+`cache/seek-thumbs/{film id}/{slot}.jpg`, the nearest made slot standing in meanwhile. The card itself is unchanged.
+Difference from the anatomy: no chapter title yet (the Player does not read chapters). See `docs/specs/seek-previews.md`.
