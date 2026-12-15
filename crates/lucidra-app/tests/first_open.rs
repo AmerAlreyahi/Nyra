@@ -215,6 +215,7 @@ fn ac_fo_1_the_first_frame_after_the_click_shows_the_cached_thumbnail() {
                 w: 320,
                 h: 213,
                 final_: true,
+                tier: 320,
             };
             s.library.thumbs.insert(it.id, thumb, 320 * 213 * 4);
         }
@@ -259,6 +260,7 @@ fn ac_fo_1_click_to_first_picture_ms() {
         w: 320,
         h: 213,
         final_: true,
+        tier: 320,
     };
     s.library.thumbs.insert(id, thumb, 320 * 213 * 4);
     let frame = |r: &mut iced::Renderer, s: &State| {

@@ -63,7 +63,7 @@ pub fn album<'a>(
     size: f32,
 ) -> Option<Element<'a, Message>> {
     let lib = &state.library;
-    let (cat, m) = (lib.catalog.as_ref()?, lib.music.as_ref()?);
+    let (cat, m) = (lib.catalog.as_ref()?, lib.index.as_ref()?);
     let al = m.albums.get(a as usize)?;
     let cover = m
         .cover(cat, a)
@@ -80,7 +80,7 @@ pub fn album<'a>(
         (None, true) => s.mu_various.to_string(),
         (None, false) => s.unknown_artist.to_string(),
     };
-    let msg = |m| Message::Library(library::Msg::Music(m));
+    let msg = |m| Message::Library(library::Msg::MusicPage(m));
     Some(tile(
         Tile {
             cover,
@@ -101,9 +101,10 @@ pub fn album<'a>(
 /// The scroll content and area in `size`.
 fn body<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Message> {
     let lib = &state.library;
-    let Some(m) = lib.music.as_ref() else {
+    if lib.index.is_none() {
         return Space::new().into();
-    };
+    }
+    let vis = lib.visible();
     let recent = &state.settings.player.recent;
     let width = (size.width - 2.0 * PAD_X).max(1.0);
     let plan = lib.plan(
@@ -135,8 +136,8 @@ fn body<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Me
             .push(head(s.recently_played))
             .push(tiles(played.collect(), pitch));
     }
-    if !m.albums.is_empty() {
-        let added = m
+    if !vis.albums.is_empty() {
+        let added = vis
             .added
             .iter()
             .take(geo.cols)
@@ -145,14 +146,14 @@ fn body<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Me
         col = col.push(head(s.mu_recent_added)).push(tiles(added, pitch));
     }
     col = col.push(head(s.mu_all_albums));
-    let n = m.albums.len();
+    let n = vis.albums.len();
     let bottom = state.clearance().max(24.0);
     let win = plan.grid(lib.covers_scroll.0, size.height, n);
     col = col.push(Space::new().height(win.built.start as f32 * pitch));
     for r in win.built.clone() {
         let row = geo
             .tiles(r..r + 1, n)
-            .filter_map(|a| album(state, s, a as u32, geo.tile))
+            .filter_map(|a| album(state, s, vis.albums[a], geo.tile))
             .collect();
         col = col.push(tiles(row, pitch));
     }
@@ -160,9 +161,9 @@ fn body<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Me
     col = col.push(Space::new().height(rows.saturating_sub(win.built.end) as f32 * pitch + bottom));
     let area =
         lucidra_kit::scroll::scroll(container(col).padding(Padding::ZERO.left(PAD_X).right(PAD_X)))
-            .id(library::music::COVERS_ID)
+            .id(library::music_page::COVERS_ID)
             .on_scroll(|v| {
-                Message::Library(library::Msg::Music(Music::Scrolled(
+                Message::Library(library::Msg::MusicPage(Music::Scrolled(
                     v.absolute_offset().y,
                     v.bounds().height,
                 )))
@@ -171,6 +172,6 @@ fn body<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Me
             .height(Fill);
     // (Ctrl + wheel sets the cover size instead of scrolling, as it zooms the Timeline)
     lucidra_kit::zoom_input::zoomable(area, |z| {
-        Message::Library(library::Msg::Music(Music::Wheel(z)))
+        Message::Library(library::Msg::MusicPage(Music::Wheel(z)))
     })
 }

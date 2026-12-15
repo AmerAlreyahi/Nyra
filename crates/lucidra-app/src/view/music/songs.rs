@@ -9,7 +9,7 @@ use lucidra_kit::themes::c;
 use lucidra_kit::tokens::Role;
 use lucidra_kit::{dir, text};
 
-use super::rows;
+use super::rows as lines;
 use crate::app::{Message, State};
 use crate::i18n::Strings;
 use crate::library::{self, Music, songs};
@@ -68,7 +68,7 @@ fn header<'a>(sort: SongsSort, s: &'static Strings) -> Element<'a, Message> {
                     ..button::Style::default()
                 }
             })
-            .on_press(Message::Library(library::Msg::Music(Music::Sort(col))))
+            .on_press(Message::Library(library::Msg::MusicPage(Music::Sort(col))))
             .into()
     };
     let words = dir::row([
@@ -77,9 +77,9 @@ fn header<'a>(sort: SongsSort, s: &'static Strings) -> Element<'a, Message> {
     ])
     .spacing(4)
     .width(Fill);
-    let album = container(col(s.mu_album, SongCol::Album)).width(rows::ALBUM_W);
+    let album = container(col(s.mu_album, SongCol::Album)).width(lines::ALBUM_W);
     let time = container(col(s.mu_time, SongCol::Time))
-        .width(rows::TIME_W + 12.0)
+        .width(lines::TIME_W + 12.0)
         .align_x(dir::end());
     // (the rows' own padding: 12 inside the list's PAD_X - 12; the cover's 40 and gap 12)
     dir::row([
@@ -107,7 +107,8 @@ fn list<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Me
     };
     let sort = state.settings.library.songs_sort;
     let pitch = songs::PITCH;
-    let n = cat.songs.len();
+    let rows = lib.rows(sort);
+    let n = rows.len();
     let bottom = state.clearance().max(24.0);
     let win = songs::window(lib.songs_scroll.0, size.height, n, bottom);
     let (first, last) = (win.built.start, win.built.end);
@@ -115,7 +116,7 @@ fn list<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Me
         .spacing(0)
         .width(Fill);
     for at in first..last {
-        let Some(song) = lib.song_at(sort, at).and_then(|i| cat.songs.get(i)) else {
+        let Some(song) = rows.song(at).and_then(|i| cat.songs.get(i)) else {
             continue;
         };
         let Some(it) = cat.items.get(song.item as usize) else {
@@ -131,7 +132,7 @@ fn list<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Me
             ms => duration(ms),
         };
         col = col.push(
-            container(rows::song(
+            container(lines::song(
                 crate::covers::of_song(lib, &it.id),
                 title,
                 song.artist.as_deref().unwrap_or(s.unknown_artist),

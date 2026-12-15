@@ -17,6 +17,6 @@ pub fn pill<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             (MusicView::Artists, s.mu_artists),
         ],
         state.settings.library.music_view,
-        |v| Message::Library(library::Msg::Music(Music::View(v))),
+        |v| Message::Library(library::Msg::MusicPage(Music::View(v))),
     )
 }

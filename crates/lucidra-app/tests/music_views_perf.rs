@@ -51,7 +51,7 @@ fn ac_mv_6_views_over_ten_thousand_songs() {
     for view in [MusicView::Covers, MusicView::Songs, MusicView::Artists] {
         s.settings.library.music_view = view;
         for (label, y) in [("top", 0.0), ("middle", 30_000.0), ("end", 1e9)] {
-            let _ = s.update(Message::Library(Msg::Music(Music::Scrolled(y, 640.0))));
+            let _ = s.update(Message::Library(Msg::MusicPage(Music::Scrolled(y, 640.0))));
             let _ = s.update(Message::Library(Msg::SongsScrolled(y, 640.0)));
             let ms = (0..30).map(|_| frame(&s)).fold(f64::MAX, f64::min);
             worst = worst.max(ms);

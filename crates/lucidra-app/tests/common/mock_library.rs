@@ -50,6 +50,7 @@ fn put(root: i64, rel: &str, aspect: f32, taken: i64, n: usize) -> Row {
             track_no: None,
             disc_no: None,
             year: None,
+            genre: None,
             audio_codec: None,
         }),
     }
@@ -110,6 +111,7 @@ pub fn state(theme: ThemeId) -> State {
             w,
             h,
             final_: true,
+            tier: 320,
         };
         lib.thumbs.insert(it.id, thumb, 1000);
     }

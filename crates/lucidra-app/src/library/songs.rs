@@ -53,13 +53,30 @@ impl Library {
     /// height (the heading and the title bar) are asked; take the list's height when iced reports
     /// it on resize.
     pub fn want_songs(&mut self, bottom: f32, window_h: f32) {
+        self.want_songs_sorted(bottom, window_h, Default::default());
+    }
+
+    /// `want_songs` for the list sorted by `sort` (the rows on screen are those of the sorted,
+    /// filtered list).
+    pub fn want_songs_sorted(
+        &mut self,
+        bottom: f32,
+        window_h: f32,
+        sort: lucidra_core::music_view::SongsSort,
+    ) {
         let (Some(cat), Some(cache)) = (self.catalog.clone(), self.cache.clone()) else {
             return;
         };
-        let w = window(self.songs_scroll.0, window_h, cat.songs.len(), bottom);
-        let items = cat.songs[w.built.clone()].iter().map(|s| s.item).collect();
+        let shown = self.rows(sort);
+        let w = window(self.songs_scroll.0, window_h, shown.len(), bottom);
+        let items = (w.built.clone())
+            .filter_map(|k| shown.song(k))
+            .map(|i| cat.songs[i].item)
+            .collect();
         let urgent = w.seen.start - w.built.start..w.seen.end - w.built.start;
-        self.ask(&cat, cache, items, urgent, Some(ROW_PX));
+        self.ask(&cat, cache, items, urgent, Some(ROW_PX), &|_| {
+            lucidra_media::image::thumb::SIDE
+        });
     }
 }
 

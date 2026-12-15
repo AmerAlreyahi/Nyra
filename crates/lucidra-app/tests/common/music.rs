@@ -87,6 +87,7 @@ pub fn catalog(albums: usize, per: usize) -> Catalog {
                 album: Some(album.clone().into()),
                 disc: 0,
                 track: t as u32 + 1,
+                ..Song::default()
             };
             songs.push((artist_of_song, album.clone(), t as u32, song, item));
         }
@@ -115,7 +116,7 @@ pub fn show(s: &mut State, albums: usize, per: usize, has: impl Fn(usize) -> boo
     let cat = s.library.catalog.clone().unwrap();
     let m = s
         .library
-        .music
+        .index
         .clone()
         .expect("the groups are made at once without a thread");
     for (a, _) in m.albums.iter().enumerate() {

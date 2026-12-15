@@ -19,12 +19,13 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         false => (["Alt", "←"], ["Alt", "→"]),
         true => (["Alt", "→"], ["Alt", "←"]),
     };
-    let rows: [(&'static str, &[&'static str]); 7] = [
+    let rows: [(&'static str, &[&'static str]); 8] = [
         (s.k_back, &back),
         (s.k_forward, &forward),
         (s.k_sidebar, &["Ctrl", "B"]),
         (s.k_search, &["Ctrl", "K"]),
         (s.k_settings, &["Ctrl", ","]),
+        (s.k_music_view, &["Ctrl", "1 2 3"]),
         (s.k_sheet, &["?"]),
         (s.k_close, &["Esc"]),
     ];

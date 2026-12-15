@@ -418,6 +418,9 @@ impl State {
             Message::Escape if self.modal == Modal::None && self.player.focus.is_some() => {
                 self.player.focus = None;
             }
+            // Esc closes the Music filter's checklist, or empties its suggestions
+            Message::Escape | Message::EscapeCaptured
+                if self.modal == Modal::None && self.library.music.escape() => {}
             // Esc ends a search: the page you came from is back where it was
             Message::Escape | Message::EscapeCaptured
                 if self.modal == Modal::None && !self.search.is_empty() =>
@@ -647,7 +650,7 @@ impl State {
             Message::Zoom(msg) => return self.zoom(msg),
             Message::MusicView(v) => {
                 return match self.route() == Route::Music && !self.searching() {
-                    true => self.library_msg(library::Msg::Music(library::Music::View(v))),
+                    true => self.library_msg(library::Msg::MusicPage(library::Music::View(v))),
                     false => Task::none(),
                 };
             }
