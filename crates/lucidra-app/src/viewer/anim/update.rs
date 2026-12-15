@@ -399,12 +399,14 @@ impl Viewer {
             AnimDone::Truncated { generation, .. } => {
                 if is_live(self, generation) {
                     self.anim.in_flight_decode = 0;
+                    self.anim.pending_seek = None;
                     self.anim.mark_truncated();
                 }
             }
             AnimDone::FrameError { generation, .. } => {
                 if is_live(self, generation) {
                     self.anim.in_flight_decode = 0;
+                    self.anim.pending_seek = None;
                     self.anim.mark_frame_error();
                 }
             }
@@ -412,6 +414,7 @@ impl Viewer {
                 if is_live(self, generation) {
                     self.anim.in_flight_decode = 0;
                     self.anim.decoding = false;
+                    self.anim.pending_seek = None;
                     if self.anim.is_playing() && self.anim.ring_room() > 0 {
                         self.anim_decode_ahead();
                     }
