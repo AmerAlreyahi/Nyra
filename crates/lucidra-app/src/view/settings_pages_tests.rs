@@ -125,10 +125,11 @@ fn ac_set_6_network_page_lists_every_feature() {
 }
 
 /// AC-SET-7 / AC-ABOUT-1 / AC-ABOUT-3: About shows the card (name, tagline, version, build, licence
-/// id, the three links, the creator), its Licence and Credits closed; the links toggle them and
-/// the text shows in the page. Nothing of the old page (the chips, "Report an issue") is there.
+/// id, the three links, the creator) and no text of its own: Licence and Credits are links that open
+/// `LICENSE` and `CREDITS.md` on GitHub in the browser (both files are in the repo); nothing is
+/// fetched by drawing the page.
 #[test]
-fn ac_about_1_card_and_ac_about_3_panels() {
+fn ac_about_1_card_and_ac_about_3_links_open_the_browser() {
     let s = crate::i18n::s();
     let mut st = page(SettingsPage::About);
     st.build_id = "abc1234";
@@ -156,30 +157,28 @@ fn ac_about_1_card_and_ac_about_3_panels() {
     assert!(!has(&shown, "Report an issue") && !has(&shown, "Privacy"));
     assert!(
         !has(&shown, "GNU GENERAL PUBLIC LICENSE"),
-        "closed: not shaped"
+        "no in-page text"
     );
-    assert!(!has(&shown, s.made_by_others), "credits closed");
-    let _ = st.update(Message::AboutLicence(true));
-    assert!(has(&words(&st), "GNU GENERAL PUBLIC LICENSE"));
-    let _ = st.update(Message::AboutCredits(true));
-    let shown = words(&st);
-    assert!(has(&shown, s.made_by_others) && has(&shown, "mpv"));
-    let _ = st.update(Message::AboutLicence(false));
-    let _ = st.update(Message::AboutCredits(false));
-    assert!(!has(&words(&st), "GNU GENERAL PUBLIC LICENSE"));
-    assert!(!has(&words(&st), s.made_by_others));
+    assert!(!has(&shown, "libjpeg-turbo"), "no in-page credits list");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for (url, file) in [
+        (about_page::LICENCE_URL, "LICENSE"),
+        (about_page::CREDITS_URL, "CREDITS.md"),
+    ] {
+        assert_eq!(url, format!("{}/blob/main/{file}", about_page::REPO));
+        assert!(root.join(file).is_file(), "{file} is in the repo");
+    }
 }
 
-/// AC-ABOUT-3: a search hit on the licence or the credits opens its panel.
+/// AC-ABOUT-3: a search hit on the licence or the credits just opens the About page.
 #[test]
-fn ac_about_3_a_search_hit_opens_the_panel() {
-    for (query, credits) in [("gpl copyright", false), ("third party libraries", true)] {
-        let mut st = page(SettingsPage::About);
+fn ac_about_3_a_search_hit_opens_the_page() {
+    for query in ["gpl copyright", "third party libraries"] {
+        let mut st = page(SettingsPage::Network);
         let _ = st.update(Message::SettingsSearch(query.into()));
         let _ = st.update(Message::SettingsSearchPick(0));
-        assert_eq!(
-            (st.about_licence, st.about_credits),
-            (!credits, credits),
+        assert!(
+            matches!(st.modal, crate::app::Modal::Settings(SettingsPage::About)),
             "{query}"
         );
     }
@@ -211,16 +210,21 @@ fn ac_about_5_avatar_is_bundled_round_and_small() {
     assert_ne!(id(2.0), id(3.0), "108 px wanted: the 192 px one");
 }
 
-/// AC-SET-8: the libraries list is every direct dependency of the workspace's crates, with the
+/// AC-SET-8: `CREDITS.md` lists every direct dependency of the workspace's crates, with the
 /// licence Cargo has for it (run `python3 scripts/third-party.py` when this fails).
 #[test]
-fn ac_set_8_third_party_list_is_current() {
+fn ac_set_8_credits_file_is_current() {
     let meta = crate::network::tests::cargo_metadata();
     let want = crate::network::tests::direct_dependencies(&meta);
-    let have: std::collections::BTreeSet<String> = about_page::libraries()
-        .map(|(n, _)| n.to_string())
+    let credits = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../CREDITS.md"));
+    let libs: Vec<(&str, &str)> = credits
+        .lines()
+        .filter_map(|l| l.strip_prefix("| `")?.split_once("` | "))
+        .map(|(n, l)| (n, l.trim_end_matches(" |")))
         .collect();
-    assert_eq!(have, want, "third-party.txt is out of date");
-    assert!(about_page::libraries().any(|(n, l)| n == "iced" && l == "MIT"));
-    assert!(about_page::libraries().all(|(_, l)| !l.trim().is_empty()));
+    let have: std::collections::BTreeSet<String> =
+        libs.iter().map(|(n, _)| n.to_string()).collect();
+    assert_eq!(have, want, "CREDITS.md is out of date");
+    assert!(libs.iter().any(|&(n, l)| n == "iced" && l == "MIT"));
+    assert!(libs.iter().all(|(_, l)| !l.trim().is_empty()));
 }

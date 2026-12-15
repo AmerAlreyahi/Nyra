@@ -2007,6 +2007,13 @@ fn media_sheet() {
         row("stage checker", Act::Rest, |_| {
             media::stage(Stage::Checker, iced::widget::Space::new())
         }),
+        row("transparent glow", Act::Rest, |_| {
+            iced::widget::stack![
+                media::stage(Stage::Theme, iced::widget::Space::new()),
+                crate::glow::window(),
+            ]
+            .into()
+        }),
         row("scrims", Act::Rest, |_| {
             media::scrims(photo(Scene::Mountains, 1), true, true)
         }),

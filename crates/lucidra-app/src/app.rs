@@ -123,9 +123,6 @@ pub enum Message {
     /// Settings › Network & privacy › Resume positions › Clear.
     ClearResume,
     /// Settings › About: the licence text shown or hidden.
-    AboutLicence(bool),
-    /// Settings › About: the third-party list shown or hidden.
-    AboutCredits(bool),
     /// Settings › About: a link opened in the browser (a click: the only network action there).
     OpenLink(&'static str),
     /// Settings › Viewer › Slideshow interval (seconds), shuffle, transition.
@@ -358,9 +355,6 @@ pub struct State {
     pub mark: Option<(Spot, Instant)>,
     /// The build's short git hash (About; a field so the goldens show a fixed one).
     pub build_id: &'static str,
-    /// About shows the licence text, the third-party list.
-    pub about_licence: bool,
-    pub about_credits: bool,
     /// How strongly the mark shows (`CROSSFADE`: it fades in with the hit and back out).
     pub mark_fade: lucidra_kit::motion::Shown,
     focus_before: Option<Id>,

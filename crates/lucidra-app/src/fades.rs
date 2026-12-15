@@ -50,7 +50,8 @@ impl Targets {
             panel: state.sheet_open() && state.expanded(),
             info: viewer && state.settings.viewer.info && state.viewer.slideshow.allows_info(),
             modal: state.modal,
-            zoom: v.covers() && v.zoomed(),
+            // (one toast at a time: the volume note replaces the zoom pill)
+            zoom: v.zoom_pill_shown(),
             close: state.float_shown() == Some(crate::current::Item::Video)
                 && (state.current.over.has(crate::current::region::CLOSE)
                     || lucidra_kit::focus::holding()),

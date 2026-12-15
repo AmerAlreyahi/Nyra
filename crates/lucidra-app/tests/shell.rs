@@ -885,26 +885,6 @@ fn settings_pages_oled_and_licence() {
             let _ = s.update(Message::SettingsPage(page));
         });
     }
-    check_cases(
-        "settings-about-licence",
-        &[(ThemeId::Sapphire, Direction::Ltr)],
-        &[1.0],
-        |s| {
-            let _ = s.update(Message::OpenSettings);
-            let _ = s.update(Message::SettingsPage(SettingsPage::About));
-            let _ = s.update(Message::AboutLicence(true));
-        },
-    );
-    check_cases(
-        "settings-about-credits",
-        &[(ThemeId::Sapphire, Direction::Ltr)],
-        &[1.0],
-        |s| {
-            let _ = s.update(Message::OpenSettings);
-            let _ = s.update(Message::SettingsPage(SettingsPage::About));
-            let _ = s.update(Message::AboutCredits(true));
-        },
-    );
 }
 
 /// AC-SA2-2: the search window against `design/canvas/Search-Approved-A2*.dc.html`: the bar idle

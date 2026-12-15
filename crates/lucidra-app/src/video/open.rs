@@ -182,8 +182,8 @@ impl Video {
     /// expanded Player collapses into the floating player's card (the film keeps playing; ×
     /// stops it).
     pub fn escape(&mut self, settings: &mut Settings) -> (Task<Msg>, Effects) {
-        // (zoom mode first, AC-VZ-1)
-        if self.zoom_exit_wanted() {
+        // (a zoomed picture first, AC-VZ-1)
+        if self.zoomed() {
             self.exit_zoom();
         } else if self.menu.is_some() {
             self.menu = None;
@@ -202,7 +202,7 @@ impl Video {
     /// Esc would do something before the Player collapses (a menu, the resume card, full
     /// screen): the app closes the Up next panel only after these.
     pub fn escape_inside(&self) -> bool {
-        self.zoom_exit_wanted()
+        self.zoomed()
             || self.menu.is_some()
             || self.resume_shown()
             || self.next_card.is_some()
