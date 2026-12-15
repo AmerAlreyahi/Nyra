@@ -32,3 +32,39 @@ fn w90c_a_popover_has_an_x_and_an_outside_press_closes_it() {
         vec![7]
     );
 }
+
+/// Owner 2026-12-15: a press outside a card closes it and is taken, except on a `pass` place (a
+/// sibling trigger): there it closes AND goes on, so one press switches to the other trigger.
+#[test]
+fn owner_2026_12_15_catch_lets_a_press_through_to_another_trigger() {
+    use iced::widget::button;
+    let size = Size::new(300.0, 100.0);
+    // (B's place, as `track` would have written it)
+    let anchor = Anchor(Rc::new(Cell::new(Rectangle::new(
+        iced::Point::new(80.0, 0.0),
+        Size::new(80.0, 40.0),
+    ))));
+    let view = |pass: &[Anchor]| -> Element<'static, u8> {
+        let page = iced::widget::row![
+            button("A").width(80).height(40).on_press(1),
+            button("B").width(80).height(40).on_press(2),
+        ];
+        stack![container(page).width(Fill).height(Fill), catch(9, pass)].into()
+    };
+    let on_b = iced::Point::new(120.0, 20.0);
+    assert_eq!(
+        shot::click(view(&[]), size, on_b),
+        vec![9],
+        "taken: only closes"
+    );
+    assert_eq!(
+        shot::click(view(std::slice::from_ref(&anchor)), size, on_b),
+        vec![9, 2],
+        "closes and presses B"
+    );
+    assert_eq!(
+        shot::click(view(&[anchor]), size, iced::Point::new(250.0, 90.0)),
+        vec![9],
+        "empty space: only closes"
+    );
+}

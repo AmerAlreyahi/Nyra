@@ -5,7 +5,7 @@
 //! search box with its suggestions. [`bar`] is the row (a view puts it under its title);
 //! [`with_panels`] wraps the page so the checklist and the suggestions hang from where the chips and
 //! the box are drawn. Colour-only hover (owner 2026-12-15: nothing moves). Pure: no IO.
-use iced::widget::{Space, button, column, container, mouse_area, pin, stack};
+use iced::widget::{Space, button, column, container, pin, stack};
 use iced::{Border, Center, Element, Fill, Length, Padding, Point, Rectangle};
 use lucidra_kit::icon::{self, Icon};
 use lucidra_kit::popover::track;
@@ -189,7 +189,12 @@ pub fn with_panels<'a>(
         return page;
     }
     let at = place(from, base);
-    let catch = mouse_area(Space::new().width(Fill).height(Fill)).on_press(msg(Msg::Close));
+    // (a press on another chip closes this list and goes on to open that chip's: one click)
+    let others: Vec<_> = (Field::ALL.into_iter())
+        .filter(|&f| Some(f) != m.open)
+        .map(|f| m.chips[f.index()].clone())
+        .collect();
+    let catch = lucidra_kit::popover::catch(msg(Msg::Close), &others);
     let mut layers = stack![page];
     if m.open.is_some() {
         layers = layers.push(catch);
