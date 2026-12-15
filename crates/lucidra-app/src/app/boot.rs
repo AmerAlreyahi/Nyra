@@ -106,6 +106,7 @@ impl State {
                     panel: false,
                     info: false,
                     modal: Modal::None,
+                    zoom: false,
                 },
                 Instant::now(),
             ),

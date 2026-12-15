@@ -291,6 +291,8 @@ impl State {
                     self.arrived();
                 }
             }
+            // (Alt+arrows pan a zoomed film; they are not history then, AC-VZ-2)
+            Message::ArrowKey(_) if self.video.covers() && self.video.zoomed() => {}
             Message::ArrowKey(left) => {
                 // as seen: the back button is at the left in LTR, at the right in RTL
                 let back = left != self.rtl();
@@ -824,6 +826,10 @@ impl State {
                 let mut tasks = Vec::new();
                 if self.viewer.gliding() {
                     tasks.push(self.update(Message::Viewer(viewer::Msg::Frame(now))));
+                }
+                // (the film's zoom glide steps by the same clock, only while it runs)
+                if self.video.zoom_gliding() {
+                    tasks.push(self.update(Message::Video(video::Msg::Frame(now))));
                 }
                 if self.library.fading() {
                     tasks.push(self.update(Message::Library(library::Msg::Frame(now))));

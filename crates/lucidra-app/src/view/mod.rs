@@ -30,6 +30,7 @@ pub mod shortcuts;
 pub mod song;
 pub(crate) mod surface;
 pub mod video;
+pub mod video_zoom;
 mod videos;
 pub mod viewer;
 

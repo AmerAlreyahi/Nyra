@@ -458,10 +458,15 @@ fn ac_ctx_1_video_stage_rows() {
         .iter()
         .map(|r| r.action)
         .collect();
-    assert_eq!(rows, [Pause, Speed, Audio, Subtitles, FullScreen, OpenFile]);
+    assert_eq!(
+        rows,
+        [
+            Pause, Speed, Audio, Subtitles, VideoSize, FullScreen, OpenFile
+        ]
+    );
     assert_eq!(
         s.ctx.as_ref().unwrap().breaks(),
-        [false, true, false, false, false, true]
+        [false, true, false, false, false, false, true]
     );
     s.video.paused = true;
     s.video.tracks.retain(|t| t.kind != TrackKind::Audio);
@@ -474,7 +479,10 @@ fn ac_ctx_1_video_stage_rows() {
         .iter()
         .map(|r| r.action)
         .collect();
-    assert_eq!(rows, [Play, Speed, Subtitles, FullScreen, OpenFile]);
+    assert_eq!(
+        rows,
+        [Play, Speed, Subtitles, VideoSize, FullScreen, OpenFile]
+    );
 }
 
 /// AC-CTX-3, AC-CTX-5: the menu changes nothing by opening (the film keeps playing, the
@@ -725,4 +733,108 @@ fn ac_nv_2_the_up_next_card() {
         let _ = s.update(lucidra_app::app::Message::Video(VideoMsg::Viewport(REVIEW)));
         s.now = since + Duration::from_millis(1500);
     });
+}
+
+// Video zoom and size (docs/specs/video-zoom.md): the view layer. The still stands where mpv's
+// frame is; mpv's own geometry is proven on the real engine (`lucidra-player` tests/video.rs).
+
+use lucidra_app::video::{Key as VKey, Msg as VMsg, ZoomKey};
+use lucidra_player::VideoSize;
+
+/// Zoomed in `steps` rungs (the pill shows; the still is not zoomed: the CPU renderer has no mpv).
+fn zoomed(s: &mut State, steps: usize) {
+    for _ in 0..steps {
+        let _ = s
+            .video
+            .update(VMsg::Key(VKey::Zoom(ZoomKey::In)), &mut s.settings);
+    }
+    s.video.over.set(0, true);
+}
+
+/// AC-VZ-3, AC-VZ-5: "Zoom 150 % · Z to exit", top centre under the top bar, in every theme and
+/// both directions.
+#[test]
+fn ac_vz_5_the_zoom_pill() {
+    check_all("zoom-pill", REVIEW, |s, _| zoomed(s, 2));
+}
+
+/// AC-VZ-3: the pill goes with the chrome (hidden: nothing of it).
+#[test]
+fn ac_vz_3_the_pill_is_hidden_with_the_chrome() {
+    check("zoom-pill-hidden", REVIEW, |s, _| {
+        zoomed(s, 2);
+        s.video.chrome = false;
+    });
+}
+
+/// AC-VZ-6: the picture as each size preset lays it out (Sapphire, LTR): Fit keeps its bars, Fill
+/// and Stretch cover the stage (the engine renders at the stage's size then), 100 % is the film's
+/// own pixels.
+#[test]
+fn ac_vz_6_each_size_sapphire_ltr() {
+    if !testing::goldens_comparable() {
+        return;
+    }
+    for (name, size) in [
+        ("size-fit", VideoSize::Fit),
+        ("size-fill", VideoSize::Fill),
+        ("size-stretch", VideoSize::Stretch),
+        ("size-actual", VideoSize::Actual),
+    ] {
+        let theme = ThemeId::Sapphire;
+        let dir = Direction::Ltr;
+        let mut s = state(theme, dir, REVIEW);
+        s.video.size = size;
+        s.video.over.set(0, true);
+        if size != VideoSize::Fit {
+            // (the engine renders at the stage's size: the still too)
+            s.video.still = Some(handle(Scene::Beach, 2560, 1600, 11));
+        }
+        let (w, h, px) =
+            testing::render_rgba(|| lucidra_app::view::view(&s), REVIEW, 1.0, theme, dir);
+        let path = file(&format!("player-{name}-sapphire-ltr@1x"));
+        if std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some() {
+            testing::write_png(&path, w, h, &px).unwrap();
+            continue;
+        }
+        let (gw, gh, golden) = testing::decode_png(&std::fs::read(&path).expect("golden")).unwrap();
+        assert_eq!((w, h), (gw, gh), "{name}");
+        let off = (px.chunks(4).zip(golden.chunks(4)))
+            .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 24))
+            .count();
+        assert!(
+            off * 1000 <= (w * h) as usize,
+            "{name}: {off} pixels differ"
+        );
+    }
+    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+}
+
+/// AC-VZ-6: the narrow `⋯` menu with its Video size row, and the Video size menu itself.
+#[test]
+fn ac_vz_6_video_size_menu_in_more() {
+    check_all("size-more-700", Size::new(700.0, 480.0), |s, dir| {
+        folder(s, dir);
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::More);
+    });
+    check_all("size-menu-700", Size::new(700.0, 480.0), |s, dir| {
+        folder(s, dir);
+        s.video.over.set(0, true);
+        s.video.size = VideoSize::Fill;
+        s.video.menu = Some(Menu::VideoSize);
+    });
+}
+
+/// AC-VZ-6: the right-click menu's Video size submenu (the current one marked).
+#[test]
+fn ac_vz_6_video_size_submenu_of_the_picture_menu() {
+    let prepare = |s: &mut State, dir: Direction| {
+        s.video.over.set(0, true);
+        s.video.size = VideoSize::Stretch;
+        open_stage_menu(s, dir);
+        let _ = s.update(Message::Ctx(ctx::Msg::Hover(4)));
+    };
+    check("ctx-stage-size", REVIEW, prepare);
+    check_oled("ctx-stage-size", prepare);
 }
