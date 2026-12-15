@@ -1092,13 +1092,13 @@ fn review4_an_3_resize_has_no_pause_and_rename_decodes_zero_extra_frames() {
     {
         std::fs::write(&gif_path, &gif_bytes).unwrap();
         let _ = std::fs::remove_file(&renamed_path);
-        ANIM_FRAMES_DECODED.store(0, Ordering::SeqCst);
 
         let t0 = Instant::now();
         let mut s = state(ThemeId::Sapphire, Direction::Ltr);
         s.now = t0;
         s.viewer.clock = Some(t0);
         let (_guard, mut rx) = take_pool_rx(&mut s);
+        ANIM_FRAMES_DECODED.store(0, Ordering::SeqCst);
         let _ = s.viewer.open_list(vec![gif_path.clone()], 0, SIZE, None);
 
         let mut sim_now = t0;
