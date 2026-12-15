@@ -107,3 +107,17 @@ windows = { version = "0.62", default-features = false, features = [
     "Win32_System_Com",
     "Win32_UI_Shell",
 ] }
+
+# Windows-only test of the media keys (tests/os_media_windows.rs): the same `windows` 0.62 as above,
+# plus the WinRT "global media session" reader that stands in for a media key. Dev-only: no effect
+# on the app's build. MIT OR Apache-2.0.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", default-features = false, features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Media_Control",
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+] }
