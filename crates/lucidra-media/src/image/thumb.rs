@@ -60,13 +60,18 @@ pub fn make(path: &Path, ticket: &Ticket, mut preview: impl FnMut(Rgba)) -> Resu
     if ticket.cancelled() {
         return Err(cancelled());
     }
-    fit(&src, &header)
+    fit(&src, &header, SIDE)
 }
 
 /// The thumbnail of encoded image `bytes` (an audio file's cover: JPEG, PNG or WebP). A cover
 /// past the player's size limit ([`crate::cover::MAX_SIDE`] a side: a 50 MP scan) is refused by
 /// its header, before any pixel is made.
 pub fn from_bytes(bytes: Vec<u8>) -> Result<Rgba, Error> {
+    from_bytes_fit(bytes, SIDE)
+}
+
+/// [`from_bytes`] fitted into `side` px on the long side (the scrubber's 160 px seek previews).
+pub fn from_bytes_fit(bytes: Vec<u8>, side: u32) -> Result<Rgba, Error> {
     let format = Format::sniff(&bytes)
         .filter(|f| matches!(f, Format::Jpeg | Format::Png | Format::WebP))
         .ok_or_else(|| Error::Unsupported(String::new()))?;
@@ -75,18 +80,18 @@ pub fn from_bytes(bytes: Vec<u8>) -> Result<Rgba, Error> {
     if header.width.max(header.height) > crate::cover::MAX_SIDE {
         return Err(Error::TooLarge);
     }
-    fit(&src, &header)
+    fit(&src, &header, side)
 }
 
-fn fit(src: &Source, header: &decode::Header) -> Result<Rgba, Error> {
+fn fit(src: &Source, header: &decode::Header, side: u32) -> Result<Rgba, Error> {
     if src.format == Format::Raw {
         // AC-RAW-9: the smallest embedded preview that covers the tile, never a develop. (Shipped
         // builds reach here only inside the helper process, through `raw_helper::thumb`.)
-        return super::raw::thumb_preview(src, header, SIDE)?
+        return super::raw::thumb_preview(src, header, side)?
             .ok_or_else(|| Error::Unsupported("raw".into()));
     }
-    let screen = decode::screen(src, header, (SIDE, SIDE))?;
-    Ok(decode::halve_to(screen, None, SIDE))
+    let screen = decode::screen(src, header, (side, side))?;
+    Ok(decode::halve_to(screen, None, side))
 }
 
 /// The cached bytes of `rgba`: JPEG when every pixel is opaque, QOI (lossless, keeps alpha)
