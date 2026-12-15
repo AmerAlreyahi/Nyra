@@ -31,14 +31,12 @@ fn curves_are_monotonic_and_bounded() {
 
 /// AC-ML-1: the tokens are `docs/design/motion.md`'s table (owner decision 2026-12-12): the
 /// numbers, every exit shorter than its entry, the stagger inside 360 ms, every entering
-/// move a spring of `ZETA`, every exit one that never crosses.
+/// move a spring of `ZETA` (critically damped), every exit one that never crosses.
 #[test]
 fn ac_ml_1_the_tokens_are_the_table() {
     let n = |d: Duration| d.as_millis();
     assert_eq!(
         [
-            n(PRESS_IN),
-            n(PRESS_OUT),
             n(HOVER),
             n(PAGE_OPEN),
             n(PAGE_CLOSE),
@@ -69,18 +67,13 @@ fn ac_ml_1_the_tokens_are_the_table() {
             n(DOCK),
         ],
         [
-            90, 220, 160, 280, 160, 300, 160, 220, 120, 180, 100, 180, 100, 300, 200, 300, 240,
-            340, 280, 260, 30, 240, 160, 280, 160, 260, 250, 180, 220, 340
+            200, 280, 160, 300, 160, 220, 120, 180, 100, 180, 100, 300, 200, 300, 240, 340, 280,
+            260, 30, 240, 160, 280, 160, 260, 250, 180, 220, 340
         ]
     );
     assert_eq!(
-        (
-            PRESS_SCALE,
-            DIALOG_ENTER.scale,
-            MENU_ENTER.scale,
-            DRAG_SCALE
-        ),
-        (0.96, 0.9, 0.92, 1.04)
+        (DIALOG_ENTER.scale, MENU_ENTER.scale, DRAG_SCALE),
+        (0.9, 0.92, 1.04)
     );
     assert_eq!(
         (
@@ -91,10 +84,7 @@ fn ac_ml_1_the_tokens_are_the_table() {
         ),
         (12.0, 6.0, 8.0, 12.0)
     );
-    assert_eq!(
-        (HOVER_LIFT, HOVER_LIFT_TILE, HOVER_SCALE_TILE),
-        (2.0, 4.0, 1.02)
-    );
+    assert_eq!(HOVER_ZOOM, 1.03);
     assert_eq!(
         (PAGE_SHIFT, SLIDE_SHIFT, STAGGER_ENTER.dy),
         (24.0, 40.0, 10.0)
@@ -130,27 +120,24 @@ fn ac_ml_1_the_tokens_are_the_table() {
     );
 }
 
-/// AC-ML-1: an entering spring overshoots a little (more than 0, at most 6 %) and is exactly
-/// at its target by its length, from either direction; it never goes the wrong way first.
+/// AC-ML-1 / AC-CH-1: a spring never goes past its target (no bounce), is exactly at it by its
+/// length, from either direction, and never goes the wrong way first.
 #[test]
-fn ac_ml_1_a_spring_overshoots_at_most_six_percent_and_settles_on_time() {
+fn ac_ml_1_a_spring_settles_on_time_without_overshoot() {
     let t0 = Instant::now();
     for len in [100u64, 180, 300, 340] {
         let mut s = Spring::at_rest(0.0, t0);
         s.retarget(1.0, Move::spring(Duration::from_millis(len)), t0);
-        let peak = (0..=len).map(|t| s.at(ms(t0, t))).fold(0.0f32, f32::max);
-        assert!(peak > 1.01 && peak <= 1.06, "{len} ms: peak {peak}");
         assert!(
-            (0..=len).all(|t| s.at(ms(t0, t)) >= 0.0),
-            "never backwards first"
+            (0..=len).all(|t| (0.0..=1.0).contains(&s.at(ms(t0, t)))),
+            "{len} ms: stays inside 0..1"
         );
         assert_eq!(s.at(ms(t0, len)), 1.0);
         assert!(s.moving(ms(t0, len - 1)) && !s.moving(ms(t0, len)));
         // downward (a scale 1 -> 0.9): the mirror image
         let mut d = Spring::at_rest(1.0, t0);
         d.retarget(0.0, Move::spring(Duration::from_millis(len)), t0);
-        let low = (0..=len).map(|t| d.at(ms(t0, t))).fold(0.0f32, f32::min);
-        assert!((-0.06..-0.01).contains(&low), "{len} ms: low {low}");
+        assert!((0..=len).all(|t| (0.0..=1.0).contains(&d.at(ms(t0, t)))));
     }
 }
 
@@ -277,7 +264,7 @@ fn shown_opens_and_closes_from_where_it_is() {
     let mut s = Shown::opening(WIDGET, t0);
     assert_eq!(s.at(t0), 0.0);
     assert!(s.at(ms(t0, 100)) > 0.5 && s.moving(ms(t0, 100)));
-    assert!((0..=220).any(|t| s.at(ms(t0, t)) > 1.0), "overshoots");
+    assert!((0..=220).all(|t| s.at(ms(t0, t)) <= 1.0), "no overshoot");
     assert!((0..=220).all(|t| s.alpha(ms(t0, t)) <= 1.0), "alpha never");
     assert_eq!(s.at(ms(t0, 220)), 1.0);
     assert!(!s.moving(ms(t0, 220)));
@@ -410,4 +397,49 @@ fn review_ss_8_once_fires_once_and_drop_exits_thread() {
         exited.load(Ordering::Acquire),
         "dropping once_stream must exit the sleeper thread immediately"
     );
+}
+
+/// AC-CH-1: no animation goes past its target (owner 2026-12-15, "no bounce"). Every `Pace`
+/// and `Move` of the table, opening and closing, alone and turned half-way, never leaves 0..1.
+#[test]
+fn ac_ch_1_no_pace_overshoots() {
+    let t0 = Instant::now();
+    const { assert!(ZETA >= 1.0, "ZETA is critically damped or more") };
+    let paces = [
+        WIDGET,
+        DIALOG,
+        SUBMENU,
+        POPOVER,
+        PANEL,
+        PAGE,
+        EXPAND,
+        HERO,
+        LIST,
+        SLIDE_PACE,
+        HOVER_PACE,
+        CHROME,
+        TOAST_PACE,
+        THUMB,
+        CROSSFADE_PACE,
+    ];
+    let inside = |v: f32, what: &str| assert!((-1e-4..=1.0 + 1e-4).contains(&v), "{what}: {v}");
+    for pace in paces {
+        for (from, to, mv) in [(0.0, 1.0, pace.open), (1.0, 0.0, pace.close)] {
+            let mut s = Spring::at_rest(from, t0);
+            s.retarget(to, mv, t0);
+            for t in 0..=mv.len.as_millis() as u64 + 20 {
+                inside(s.at(ms(t0, t)), &format!("{mv:?} at {t} ms"));
+            }
+        }
+        // turned half-way (a close during the opening)
+        for at in (0..pace.open.len.as_millis() as u64).step_by(9) {
+            let mut s = Spring::at_rest(0.0, t0);
+            s.retarget(1.0, pace.open, t0);
+            s.retarget(0.0, pace.close, ms(t0, at));
+            let end = at + pace.close.len.as_millis() as u64;
+            for t in at..=end {
+                inside(s.at(ms(t0, t)), &format!("{pace:?} turned at {at}, {t} ms"));
+            }
+        }
+    }
 }

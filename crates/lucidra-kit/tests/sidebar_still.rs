@@ -3,13 +3,14 @@
 //! A hovered or pressed sidebar control keeps its place and size; only its fill changes.
 use lucidra_kit::anim::Look;
 
+/// AC-CH-2: nothing moves on hover or press: the one look of a control is still, and only a
+/// media tile's picture zooms (inside its frame).
 #[test]
-fn the_still_look_never_moves_or_scales() {
-    for (h, p) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.2, 1.1)] {
-        assert_eq!(Look::STILL.pose(h, p), (1.0, 0.0), "hover {h}, press {p}");
+fn the_still_look_never_zooms() {
+    for h in [0.0, 1.0, 1.2] {
+        assert_eq!(Look::STILL.zoom_at(h), 1.0, "hover {h}");
     }
-    // (the other looks still move: the change is the sidebar's alone)
-    assert_ne!(Look::BUTTON.pose(1.0, 0.0), (1.0, 0.0));
+    assert!(Look::STILL.is_still() && !Look::MEDIA.is_still());
 }
 
 #[test]

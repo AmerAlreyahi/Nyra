@@ -1,6 +1,7 @@
 // Ported from OpenCircle (https://github.com/AmerAlreyahi/OpenCircle), src/shared/kit/focus.rs. MIT License, Copyright (c) 2026 Amer Zuher Alreyahi — see LICENSES/MIT-OpenCircle.txt. Lucidra modifications: GPL-3.0-or-later.
-/// AC-ML-3: a live kit press answers the pointer (a `Reactive` around the stop: lift on hover,
-/// shrink on press); a disabled one and a control the arrows move (a slider) do not.
+/// AC-ML-3 / AC-CH-2: a kit press is still (no `Reactive` around it: it never lifts, grows or
+/// shrinks); only one given a look of its own (a media tile's zoom) is wrapped. A disabled one and
+/// a control the arrows move (a slider) never are.
 #[test]
 fn ac_ml_3_a_live_press_is_reactive_and_a_slider_or_disabled_one_is_not() {
     use iced::advanced::widget::tree::Tag;
@@ -13,10 +14,19 @@ fn ac_ml_3_a_live_press_is_reactive_and_a_slider_or_disabled_one_is_not() {
             false => s.into(),
         }
     };
-    assert_ne!(
+    assert_eq!(
         make(Some(M::A), false).as_widget().tag(),
         stop_tag,
-        "wrapped"
+        "a live press is still"
+    );
+    let b = iced::widget::button(text("x"));
+    let tile: Element<'static, M> = super::press(b, 4.0, Some(M::A))
+        .look(crate::anim::Look::MEDIA)
+        .into();
+    assert_ne!(
+        tile.as_widget().tag(),
+        stop_tag,
+        "a look of its own is wrapped"
     );
     assert_eq!(make(None, false).as_widget().tag(), stop_tag, "disabled");
     assert_eq!(

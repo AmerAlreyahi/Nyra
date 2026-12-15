@@ -67,7 +67,7 @@ fn ac_ml_7_a_frame_of_every_motion_allocates_nothing() {
     let mut stagger = Stagger::new();
     stagger.restart(t0);
     let mut track = Track::new(t0);
-    track.pointer(true, true, t0);
+    track.pointer(true, t0);
     let mut fades = Fades::new(off(), t0);
     fades.follow(
         off(),
@@ -90,8 +90,7 @@ fn ac_ml_7_a_frame_of_every_motion_allocates_nothing() {
         sink += morph.rect(now).width;
         sink += expand.length(now, 120.0);
         sink += f32::from(u8::from(stagger.moving(now)));
-        let (h, pr) = track.at(now);
-        sink += lucidra_kit::anim::Look::TILE.pose(h, pr).0;
+        sink += lucidra_kit::anim::Look::MEDIA.zoom_at(track.at(now));
         fades.tick(now);
         let _ = fades.dialog_look(Modal::Shortcuts, centre);
         let _ = fades.moving();
