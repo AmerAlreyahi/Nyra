@@ -88,6 +88,8 @@ strings! {
     // the video player (docs/specs/video-player.md)
     p_back_10, p_forward_10, p_subtitles, p_audio_track, p_speed, p_pip, p_fullscreen, p_exit_fullscreen, p_load_file, p_delay, p_size, p_track, p_resume_from, p_resume, p_start_over, p_resuming, p_cant_play, p_cant_play_hint, p_missing_hint, p_start_hint, p_retry, p_load_subtitle, p_subtitle_files, dialog_videos, hwdec, hwdec_d, hwdec_auto, kw_hwdec, sec_video, p_player, p_sec_playback, p_sec_sound, k_p_play, k_p_seek5, k_p_seek1, k_p_jump, k_p_frame, k_p_speed, k_p_normal, k_p_ends, k_p_volume, k_p_sub_menu, k_p_sub_next, k_p_audio, k_p_sheet,
     // next video (docs/specs/next-video.md)
+    // video zoom and size (docs/specs/video-zoom.md)
+    p_video_size, p_vs_fit, p_vs_fill, p_vs_stretch, p_vs_actual, p_zoom_pill, k_p_zoom, k_p_zoom_step, k_p_zoom_reset, k_p_zoom_pan, k_p_size_fit, k_p_size_fill, k_p_size_actual, m_video_size,
     p_prev_video, p_next_video, nv_play_now, nv_cancel, nv_playing_in, nv_auto, nv_auto_d, kw_nv_auto, k_p_step,
     // the library (docs/specs/library-1.md)
     l_all_media, l_photos, l_justified, l_square, l_today, l_yesterday, l_weekdays, l_months,

@@ -288,6 +288,8 @@ impl State {
                     self.arrived();
                 }
             }
+            // (Alt+arrows pan a zoomed film; they are not history then, AC-VZ-2)
+            Message::ArrowKey(_) if self.video.covers() && self.video.zoomed() => {}
             Message::ArrowKey(left) => {
                 // as seen: the back button is at the left in LTR, at the right in RTL
                 let back = left != self.rtl();

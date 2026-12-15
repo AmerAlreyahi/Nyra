@@ -9,10 +9,20 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
     use iced::keyboard::{self, Key as K, key::Named};
     let free = status == iced::event::Status::Ignored;
     match event {
-        iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) if free => {
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key,
+            modifiers,
+            physical_key,
+            ..
+        }) if free => {
             let plain = modifiers.is_empty();
             let shift = modifiers == keyboard::Modifiers::SHIFT;
             let k = match key.as_ref() {
+                // Alt: zoom and pan the picture, as mpv's (AC-VZ-2); the keys by what they say or
+                // by where they are (Option changes the characters on a Mac)
+                _ if modifiers == keyboard::Modifiers::ALT => {
+                    Key::Zoom(alt_zoom(&key.as_ref(), physical_key)?)
+                }
                 K::Named(Named::Space) if plain => Key::PlayPause,
                 K::Named(Named::ArrowLeft | Named::ArrowRight) if plain || shift => Key::Seek {
                     forward: matches!(key.as_ref(), K::Named(Named::ArrowRight)),
@@ -44,6 +54,10 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                         ("v", _) => Key::NextSubtitle,
                         ("a", _) => Key::AudioMenu,
                         ("f", _) => Key::Fullscreen,
+                        ("z", false) => Key::Zoom(ZoomKey::Mode),
+                        ("0" | ")", true) => Key::Size(VideoSize::Fill),
+                        ("0", false) => Key::Size(VideoSize::Fit),
+                        ("1", false) => Key::Size(VideoSize::Actual),
                         _ => return None,
                     }
                 }
@@ -52,6 +66,9 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
             Some(Msg::Key(k))
         }
         iced::Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => Some(Msg::Modifiers(m)),
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
+            Some(Msg::StageRelease)
+        }
         iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
             Some(Msg::Moved(position))
         }
@@ -60,6 +77,32 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
             Some(Msg::Wheel(delta))
         }
         _ => None,
+    }
+}
+
+/// Alt+= / Alt+− / Alt+0 and Alt+arrows (docs/specs/video-zoom.md AC-VZ-2).
+fn alt_zoom(
+    key: &iced::keyboard::Key<&str>,
+    physical: iced::keyboard::key::Physical,
+) -> Option<ZoomKey> {
+    use iced::keyboard::Key as K;
+    use iced::keyboard::key::{Code, Named, Physical};
+    let by_code = match physical {
+        Physical::Code(Code::Equal | Code::NumpadAdd) => Some(ZoomKey::In),
+        Physical::Code(Code::Minus | Code::NumpadSubtract) => Some(ZoomKey::Out),
+        Physical::Code(Code::Digit0 | Code::Numpad0) => Some(ZoomKey::Reset),
+        _ => None,
+    };
+    match key {
+        K::Character("=" | "+") => Some(ZoomKey::In),
+        K::Character("-" | "_") => Some(ZoomKey::Out),
+        K::Character("0") => Some(ZoomKey::Reset),
+        // (the picture follows the key: Alt+← shows more of the picture's left, as mpv's)
+        K::Named(Named::ArrowLeft) => Some(ZoomKey::Pan(1, 0)),
+        K::Named(Named::ArrowRight) => Some(ZoomKey::Pan(-1, 0)),
+        K::Named(Named::ArrowUp) => Some(ZoomKey::Pan(0, 1)),
+        K::Named(Named::ArrowDown) => Some(ZoomKey::Pan(0, -1)),
+        _ => by_code,
     }
 }
 

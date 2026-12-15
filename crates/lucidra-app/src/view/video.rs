@@ -19,7 +19,7 @@ use lucidra_kit::tokens::{Role, media as m, size};
 use lucidra_kit::{
     button, chip, chrome, dir, glass, keycap, modal, option_list, slider, text, tooltip,
 };
-use lucidra_player::TrackKind;
+use lucidra_player::{TrackKind, VideoSize};
 
 use super::surface::Surface;
 use crate::app::{Message, State};
@@ -125,6 +125,10 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             .align_top(Fill)
             .into()),
         ride(alpha, Edge::Bottom, || bottom_of(state, card(v, state, s))),
+        // (the zoom pill: a plain fade, hidden with the chrome, AC-VZ-3)
+        faded(alpha * Fades::alpha(&state.fades.zoom, v.zoomed()), || {
+            zoom_pill(v, s)
+        }),
     ]
     .width(Fill)
     .height(Fill);
@@ -210,6 +214,20 @@ fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message
             .into()
         },
     )
+}
+
+/// "Zoom 150 % · Z to exit", top centre under the top bar, on the chrome's glass.
+fn zoom_pill<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
+    let words = i18n::fmt(s.p_zoom_pill, &[&v.zoom.percent()]);
+    container(chrome::text_bar(
+        text::own(Role::ROW_TITLE, words).color(c().text),
+    ))
+    .width(Fill)
+    .height(Fill)
+    .center_x(Fill)
+    .align_top(Fill)
+    .padding(Padding::ZERO.top(TOP_ROOM))
+    .into()
 }
 
 /// The volume indicator's distance from the window's top.
@@ -380,6 +398,8 @@ fn end_cluster<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<
         .align_y(Center)
         .into();
     }
+    // ponytail: no Video size button in the wide bar (not designed): the right-click menu and the
+    // keys 0 / Shift+0 / 1 reach it; `⋯` has it when narrow. Add the button when it is drawn.
     let subs = v.subtitles_on();
     let cc = match subs {
         true => Icon::Captions,
@@ -607,6 +627,16 @@ fn caption<'a>(words: &'a str) -> Element<'a, Message> {
         .into()
 }
 
+/// A size preset's words (the Video size menus).
+pub(crate) fn size_label(size: VideoSize, s: &'static Strings) -> &'static str {
+    match size {
+        VideoSize::Fit => s.p_vs_fit,
+        VideoSize::Fill => s.p_vs_fill,
+        VideoSize::Stretch => s.p_vs_stretch,
+        VideoSize::Actual => s.p_vs_actual,
+    }
+}
+
 /// The open menu, upward from its button, its end edge on the button's end edge.
 fn menu_layer<'a>(
     menu: Menu,
@@ -621,7 +651,7 @@ fn menu_layer<'a>(
         (_, true) => buttons_w(1.0, 0.0),
         (Menu::Subtitles, _) => after + buttons_w(3.0, 44.0 + 2.0),
         (Menu::Audio, _) => after + buttons_w(2.0, 44.0 + 2.0),
-        (Menu::Speed | Menu::More, _) => after + buttons_w(2.0, 0.0),
+        (Menu::Speed | Menu::More | Menu::VideoSize, _) => after + buttons_w(2.0, 0.0),
     };
     let rows = move || -> Vec<Element<'a, Message>> {
         let item = |label: &'a str, current: bool, hint: Option<String>, msg: Msg| {
@@ -682,6 +712,23 @@ fn menu_layer<'a>(
                 push_loop_rows(&mut rows);
                 rows
             }
+            Menu::VideoSize => {
+                let mut rows = vec![caption(s.p_video_size)];
+                for (size, hint) in [
+                    (VideoSize::Fit, Some("0")),
+                    (VideoSize::Fill, Some("Shift+0")),
+                    (VideoSize::Stretch, None),
+                    (VideoSize::Actual, Some("1")),
+                ] {
+                    rows.push(item(
+                        size_label(size, s),
+                        v.size == size,
+                        hint.map(String::from),
+                        Msg::Size(size),
+                    ));
+                }
+                rows
+            }
             Menu::More => {
                 let mut rows = vec![
                     // the volume the narrow bar lost (AC-NV-5)
@@ -705,6 +752,12 @@ fn menu_layer<'a>(
                         false,
                         Some(speed_label(v.speed)),
                         Msg::Menu(Menu::Speed),
+                    ),
+                    item(
+                        s.p_video_size,
+                        false,
+                        Some(size_label(v.size, s).to_string()),
+                        Msg::Menu(Menu::VideoSize),
                     ),
                     item(
                         match v.fullscreen {
@@ -921,6 +974,10 @@ pub fn shortcuts<'a>(
                     shortcut(s.p_loop_video, &["Shift", "L"]),
                     shortcut(s.k_p_ends, &["Home", "End"]),
                     shortcut(s.k_p_step, &["Shift+N", "N"]),
+                    shortcut(s.k_p_zoom, &["Z"]),
+                    shortcut(s.k_p_zoom_step, &["Alt", "=", "-"]),
+                    shortcut(s.k_p_zoom_reset, &["Alt", "0"]),
+                    shortcut(s.k_p_zoom_pan, &["Alt", "←", "→", "↑", "↓"]),
                 ],
             );
             let view = section(
@@ -932,6 +989,9 @@ pub fn shortcuts<'a>(
                     shortcut(s.k_p_sub_next, &["V"]),
                     shortcut(s.k_p_audio, &["A"]),
                     shortcut(s.p_fullscreen, &["F"]),
+                    shortcut(s.k_p_size_fit, &["0"]),
+                    shortcut(s.k_p_size_fill, &["Shift", "0"]),
+                    shortcut(s.k_p_size_actual, &["1"]),
                     shortcut(s.k_p_sheet, &["?"]),
                 ],
             );
