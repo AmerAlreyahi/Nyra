@@ -514,4 +514,5 @@ pub static AR: Strings = Strings {
     v_wallpaper: "تم تعيين الخلفية",
     f_wallpaper_failed: "تعذّر تعيين الخلفية.",
     f_wp_unsupported: "سطح مكتبك غير مدعوم بعد.",
+    f_wp_path: "لا يقبل سطح المكتب هذا خلفية من مجلد في اسمه ' أو $ أو `.",
 };

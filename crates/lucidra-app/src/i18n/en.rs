@@ -513,4 +513,5 @@ pub static EN: Strings = Strings {
     v_wallpaper: "Set as wallpaper",
     f_wallpaper_failed: "Couldn't set the wallpaper.",
     f_wp_unsupported: "Your desktop isn't supported yet.",
+    f_wp_path: "This desktop can't take a wallpaper from a folder whose name has ' $ or `.",
 };

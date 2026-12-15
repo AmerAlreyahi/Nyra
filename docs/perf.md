@@ -1180,6 +1180,27 @@ process's peak RSS (`VmHWM`).
 
 The 4K "before" included 245 MB of f32 scratch inside the resize. The job runs on a worker thread, never the UI thread.
 
+### Set as wallpaper: the cut's quality (follow-up, 2026-12-15)
+
+The area average of the first fix aliased near 1:1 (moire on fabric and grilles). `imageops` Triangle and CatmullRom were tried
+as the last step and measured with the reviewer's zone plate (6000 x 4000, `wpbench`): PSNR against the reference (higher is
+better), the cut alone (decode + reduce, no JPEG encode), release, Linux, 20 cores.
+
+| Last step (after halving only while >= 2x the target) | 4K PSNR | 4K time | 4K peak RSS | 1080p PSNR |
+|---|---|---|---|---|
+| Lanczos3 `imageops` (the first version) | 19.90 dB | 521 ms | 304 MB | 18.06 dB |
+| area average (`halve_to`, the first fix) | 17.09 dB | 277 ms | 129 MB | 16.73 dB |
+| Triangle `imageops` | 16.64 dB | 441 ms | 304 MB | 16.53 dB |
+| CatmullRom `imageops` | 18.78 dB | 461 ms | 304 MB | 17.56 dB |
+| **streaming Lanczos-3 (`image/resample.rs`)** | **19.90 dB** | **214 ms** | **131 MB** | **18.06 dB** |
+
+Triangle and CatmullRom are worse than the old Lanczos and use its 245 MB f32 scratch, so neither meets the target; the new
+`resample::reduce` is the same filter as `imageops` Lanczos3 (matches it to > 40 dB), holds a few rows per thread and splits the
+output rows over the cores (up to 8). The whole `write_copy` (decode, cut, q92 encode, write; the source bytes are dropped before
+the cut): 24 MP photo 4K **131 ms, 102 MB**, 1080p **37 ms, 30 MB**; zone plate (a 28 MB, incompressible JPEG: the decode
+and the encode dominate) 4K **302 ms, 128 MB**, 1080p 168 ms, 58 MB. On a 2-core machine the cut takes about 4x longer (the
+threads are the speed-up); it runs on a worker thread, never the UI's.
+
 ## Viewer — animated GIF / WebP / APNG (2026-12-14)
 
 Command: `cargo test -p lucidra-app --test animated review_an_10 -- --nocapture` (debug build, Linux container, generated 100-frame 1920 × 1080 GIF streamed through the real `Viewer::pool()` → `mpsc` channel → `Done::Anim` → `Msg::Allocated` → `motion::once` timer pipeline).

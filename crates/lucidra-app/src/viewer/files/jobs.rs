@@ -97,8 +97,12 @@ fn wallpaper_set(
         })?;
     }
     if let Err(why) = desktop.set(&resolved.target, &copy) {
-        // (a copy made for a set the OS refused is not left behind)
-        if fresh {
+        // (a copy made for a set the OS refused is not left behind, unless the OS may already
+        // use it: it is listed as shown, or the OS cannot say; the next clean-up decides)
+        let may_be_used = desktop
+            .in_use()
+            .is_none_or(|used| used.iter().any(|p| p.file_name() == copy.file_name()));
+        if fresh && !may_be_used {
             store::discard(&copy);
         }
         return Err(why);

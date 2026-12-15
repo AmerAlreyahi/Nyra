@@ -14,14 +14,37 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
   → break → CI → installer); drop an installable build to the owner whenever something is testable;
   performance first; check every screen at a narrow/tall window too.
 
-## Set as wallpaper (branch `claude/wallpaper`, 2026-12-15)
+## Handover, 2026-12-15 (local lead) — READ THIS FIRST (sections below are history)
 
-Built and reviewed (spec `docs/specs/wallpaper.md`, session note `docs/sessions/2026-12-15-wallpaper.md` with the review-fix
-table and the owner's Windows 11 manual test script). Waits for: CI on the head, the owner's Windows run, a macOS run
-(the `run_on_main` hop and "This screen" were never run on a Mac), merge. Known differences: Linux has one wallpaper for both
-scopes; Undo restores the picture not its fit; RAW wallpapers use the embedded preview.
+**Integration branch `claude/sleepy-cannon-e4uhiu`, head a82378f or later, pushed.** Workers: up to 2 Claude + 2 Antigravity
+(owner). Antigravity runs via its CLI (`scripts/agents/ag-nudge.sh`, an hourly session cron; it dies on restart: recreate it).
 
-## Handover, end of 2026-12-13 (local lead) — READ THIS FIRST (sections below are history)
+**On the owner's PC (installed from CI):** everything up to the wallpaper merge (run 49420856789): HEIC (OS decoders,
+embedded thumbnail first, ICC), ICC colour profiles, A-B loop, slideshow, search, trash/Undo, rename, RAW, video and song
+thumbnails, OLED, timeline zoom, the Smart albums group hidden (owner: smart albums after v0.1.0), set as wallpaper.
+**Waiting on the owner:** the Windows 11 wallpaper test script (`docs/sessions/2026-12-15-wallpaper.md`); whether to also
+hide the other placeholder sidebar rows (Albums, Favorites, Duplicates, Wallpapers, Storage); OK on the four wallpaper
+choices (cover the screen, keep recent copies, Linux one picture for both scopes, right-click menu only).
+
+**Merged this stretch:** HEIC (0eb20d4), wallpaper (19501a4) and its follow-up with a streaming Lanczos-3
+(`image/resample.rs`, a82378f), the grab-deadline fix (c61b3eb: a grab past its deadline was reported Ok), the colour
+LRU test flake (05fedb1: moxcms stamps the time into encoded profiles).
+
+**In progress (Antigravity):**
+- Animated images, `feat/animated` (pushed as `claude/animated`), worktree `.claude/worktrees/ag-animated`: round-4
+  findings in `BRIEF-ANIMATED-FINDINGS-4.md` (CI red on clippy/typos; flip/resize/rename re-decode pauses playback).
+  Reviewer probes live in the scratchpad; re-review with the same checks when it reports done.
+- Media keys, `feat/media-keys` (pushed as `claude/media-keys`), worktree `.claude/worktrees/ag-mediakeys`: round-2
+  findings in `BRIEF-MEDIAKEYS-FINDINGS-2.md` (Windows clippy, NUL in tags kills MPRIS, bus-name replacement, Seeked
+  signal, connect the D-Bus socket with std so zbus spawns no `blocking` thread).
+
+**Follow-ups noted (Low, not started):** wallpaper: KDE/XFCE/Sway/Hyprland `in_use` should say unknown, reader join on
+success, per-row allocations in `resample.rs`, one reducer engine shared by `shrink`/`reduce`/cover.rs, resample thread
+cap; A-B loop replay logic copied in video/step.rs vs engine.rs; RAW previews not ICC-converted.
+
+**Next (v0.1.0, about 75 %):** video seek previews, playlist, organise page, logo (owner), release check.
+
+## Handover, end of 2026-12-13 (local lead) (history)
 
 - **Animated GIF / WebP / APNG in the Viewer (branch `feat/animated`, merged with `claude/sleepy-cannon-e4uhiu`, review rounds 1–3 complete, ready for final sign-off/merge):** see `docs/sessions/2026-12-14-animated.md`.
 - **Library search (branch `feat/search`, built and reviewed, not merged):** see `docs/sessions/2026-12-13-search.md` (differences from the design, review fixes); owner to try it in a real window (typing, Ctrl+K, Esc).
