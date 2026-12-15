@@ -20,7 +20,7 @@ Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single 
 
 ## ✅ Done
 
-- **Animated GIF / WebP / APNG in the Viewer** (`feat/animated`, 2026-12-14): streaming `AnimDecoder`, bounded 8-frame / 64 MiB ring, `motion::once` per-frame timer, single-message batch refills (**1.17 msgs/frame**), zero-pause resize & zero-rewind rename, Space/`,`/`.` controls with seek accumulation, paused frame chip goldens, and review rounds 1–4 complete (merged with `claude/sleepy-cannon-e4uhiu`). Session: `docs/sessions/2026-12-14-animated.md`.
+- **Animated GIF / WebP / APNG in the Viewer** (`feat/animated`, 2026-12-14): streaming `AnimDecoder`, bounded 8-frame / 64 MiB ring, `motion::once` per-frame timer, collected `image::allocate` pre-upload + half-ring refill (**0 late frames** over 10 s at 1080p 25/50 fps; **1.67–1.68 msgs/frame**), zero-pause resize (43 µs) & flip (73 µs), zero-rewind rename, Space/`,`/`.` controls with seek accumulation, paused frame chip goldens, and review rounds 1–5 complete (merged with `claude/sleepy-cannon-e4uhiu`). Session: `docs/sessions/2026-12-14-animated.md`.
 - **Library search, first slice** (feat/search, 2026-12-13): FTS5 index, query language (types, dates, sizes, ratios, camera, `in:` …), title-bar search with Ctrl+K / Ctrl+F, results page, zero state; first results ≤ 23 ms p95 on 100k items. Session: `docs/sessions/2026-12-13-search.md`.
 
 | What | Where |
