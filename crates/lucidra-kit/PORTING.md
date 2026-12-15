@@ -56,9 +56,9 @@ tooltip, wrap, dir (RTL).
   `dir::set_default(rtl)`, which the app sets. `testing::arabic()` only scopes RTL.
 - **Fonts in tests:** system faces are removed from the font system when the `testing`
   feature is on (was `cfg(test)`), not on Windows. A render then depends only on bundled fonts.
-- **Logo:** OpenCircle's mark is replaced by a **placeholder** lens mark
-  (`assets/logo/placeholder-tones.py` writes `tones.png`) until the owner picks a logo
-  (PLAN.md §16). `logo::window_icon` was removed (the app owns its window icon).
+- **Logo:** OpenCircle's accent-tinted tone-ramp mark is replaced by the owner's
+  arched-window logo (`assets/logo/logo-<32|64|128|256>.png`, made by
+  `packaging/icons/make-icons.py`; fixed colours, it does not follow the accent). `logo::window_icon` was removed (the app owns its window icon).
 - **Colours:** the last literal colours in components (card, option_bar, theme_preview)
   moved to `tokens::fixed` (`MINI_PANE_TINT`, `MINI_LINE`, `MIXED_SWATCH`, `GLASS_LINE`).
 - **`button::cta_label`** lays out in reading order (it used `row!`).
