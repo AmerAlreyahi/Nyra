@@ -73,7 +73,7 @@ fn ac_set_4_search_finds_a_shortcut() {
     let en = crate::i18n::LANGUAGES[0].strings;
     let mut hits = Vec::new();
     let label = s.k_v_zen;
-    find(label, s, &en, &mut hits);
+    find(label, s, en, &mut hits);
     let found: Vec<_> = hits
         .iter()
         .map(|i| crate::settings_search::entry(*i as usize))
