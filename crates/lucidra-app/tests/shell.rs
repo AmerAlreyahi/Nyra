@@ -744,3 +744,21 @@ fn review_song_view_without_art() {
         },
     );
 }
+
+/// The other Settings pages, for comparison with their approved boards (ADR 0007,
+/// design/canvas/SettingsModal-*.dc.html).
+#[test]
+fn settings_other_pages() {
+    for (name, page) in [
+        ("settings-general", SettingsPage::General),
+        ("settings-library", SettingsPage::Library),
+        ("settings-shortcuts", SettingsPage::Shortcuts),
+        ("settings-network", SettingsPage::Network),
+        ("settings-about", SettingsPage::About),
+    ] {
+        check(name, &[1.0], move |s| {
+            let _ = s.update(Message::OpenSettings);
+            let _ = s.update(Message::SettingsPage(page));
+        });
+    }
+}
