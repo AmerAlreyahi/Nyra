@@ -18,7 +18,10 @@ fn pulse_keeps_size_and_opacity_in_range() {
         assert!((DIM - 1e-5..=1.0 + 1e-5).contains(&o), "{o}");
         let el: iced::Element<'_, ()> = spinner(logo.clone(), 24.0, i as f32 / 120.0, false);
         let s = el.as_widget().size();
-        assert_eq!((s.width, s.height), (Length::Fixed(24.0), Length::Fixed(24.0)));
+        assert_eq!(
+            (s.width, s.height),
+            (Length::Fixed(24.0), Length::Fixed(24.0))
+        );
     }
     assert!((opacity(0.5, false) - DIM).abs() < 1e-5 && (opacity(0.0, false) - 1.0).abs() < 1e-5);
     assert_eq!(opacity(0.5, true), 1.0, "reduced motion: full opacity");

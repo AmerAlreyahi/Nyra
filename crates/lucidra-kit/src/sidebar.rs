@@ -33,14 +33,21 @@ pub const RAIL: f32 = 64.0;
 /// The card's inner padding (expanded; the rail pads 8 top and bottom only). Polish 2026-12-07
 /// (owner: more room inside the cards): 10, the rows 10 px from the card's edge as the board draws.
 const PAD: f32 = 10.0;
-/// A group header's height, and the room above every header but the first (polish 2026-12-07,
-/// proposal §3.3: 26 high, 16 above).
-const HEAD_H: f32 = 26.0;
-const HEAD_GAP: f32 = 16.0;
-/// A row: its height, the room between rows (pitch 38), side padding, the icon -> label gap, its
-/// corners (polish 2026-12-07: 36 / 2 / 12 / 12, was 34 / 0 / 10 / 10).
-const ROW_H: f32 = 36.0;
-const ROW_SPACE: f32 = 2.0;
+/// One vertical grid for the rail and the card, so every item's icon sits at the same y in both
+/// (owner 2026-12-15: collapsing must not move the icons; the rail is the reference). The rail
+/// stacks its 40 high tiles 2 apart and puts a hairline block (`RULE_H`) between groups; the card's
+/// group heading takes exactly that room (`HEAD_H` = the gap and the hairline's block) and its rows
+/// are the tiles' height and gap.
+const RAIL_SPACE: f32 = 2.0;
+const RULE_PAD: f32 = 6.0;
+const RULE_H: f32 = 2.0 * RULE_PAD + super::divider::WIDTH;
+/// A group header's height: the rail's gap and hairline block between two groups (the rows' own
+/// leading `ROW_SPACE` is the rail's gap under it; the heading's 11 px text fits).
+const HEAD_H: f32 = RAIL_SPACE + RULE_H;
+/// A row: its height and the room between rows (the rail tile's), side padding, the icon -> label
+/// gap, its corners (polish 2026-12-07: 12 / 12).
+const ROW_H: f32 = RAIL_ITEM.1;
+const ROW_SPACE: f32 = RAIL_SPACE;
 const ROW_PAD_X: f32 = 12.0;
 const ROW_GAP: f32 = 12.0;
 const ROW_RADIUS: f32 = radius::CONTROL;
@@ -170,13 +177,15 @@ fn expanded<'a, M: Clone + 'a>(s: Sidebar<'a, M>, motions: &[Option<Motion>]) ->
         let open = motion.map_or(g.open, |(e, _)| e.is_open());
         let head = header(g.label, open, g.on_toggle);
         // the first header shares its line with the toggle, at the line's end
+        // (the toggle's line is as tall as the rail's toggle + hairline block: the rows start
+        // where the rail's do)
         let line: Element<'a, M> = match toggle.take() {
-            Some(t) => dir::row([head, t]).align_y(Center).into(),
-            None => column![
-                Space::new().height(HEAD_GAP),
-                container(head).width(Fill).align_x(dir::start())
+            Some(t) => column![
+                dir::row([head, t]).align_y(Center).height(TOGGLE),
+                Space::new().height(HEAD_H)
             ]
             .into(),
+            None => container(head).width(Fill).align_x(dir::start()).into(),
         };
         list = list.push(line);
         let full = g.items.len() as f32 * (ROW_H + ROW_SPACE);
@@ -219,7 +228,7 @@ fn rail<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
         toggle(Icon::PanelLeft, s.toggle_label, s.toggle_keys, s.on_toggle),
         rule()
     ]
-    .spacing(2)
+    .spacing(RAIL_SPACE)
     .align_x(Center)
     .width(Fill);
     let n = s.groups.len();
@@ -237,10 +246,10 @@ fn rail<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
         }
     }
     let foot = column![railed(s.trash), railed(s.settings)]
-        .spacing(2)
+        .spacing(RAIL_SPACE)
         .align_x(Center)
         .width(Fill);
-    floating_card::floating_card(column![scroll(list).height(Fill), foot].spacing(2))
+    floating_card::floating_card(column![scroll(list).height(Fill), foot].spacing(RAIL_SPACE))
         .padding([PAD, 0.0])
         .width(RAIL)
         .height(Fill)
@@ -478,7 +487,7 @@ fn figure<'a, M: 'a>(s: &'a str) -> Element<'a, M> {
 /// The rail's hairline between groups.
 fn rule<'a, M: 'a>() -> Element<'a, M> {
     container(container(divider()).width(RAIL_RULE))
-        .padding([6.0, 0.0])
+        .padding([RULE_PAD, 0.0])
         .into()
 }
 

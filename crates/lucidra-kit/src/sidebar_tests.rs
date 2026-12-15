@@ -196,19 +196,20 @@ fn ac_polish_4_long_labels_stop_short_of_the_card_edge() {
     }
 }
 
-/// AC-POLISH-5: nav rows 36 high and 38 apart, 14 px labels (the open one 600), 18 px icons;
+/// AC-POLISH-5: nav rows 40 high and 42 apart (the rail's tiles: the icons keep their y when the
+/// sidebar collapses), 14 px labels (the open one 600), 18 px icons;
 /// group headings stay UPPERCASE (owner) in `text_sub`, quieter than the rows' 80 % text.
 #[test]
-fn ac_polish_5_rows_are_38_apart_and_headings_upper_case() {
+fn ac_polish_5_rows_are_42_apart_and_headings_upper_case() {
     use iced::font::Weight;
-    assert_eq!((ROW_H, ROW_H + ROW_SPACE, GLYPH), (36.0, 38.0, 18.0));
+    assert_eq!((ROW_H, ROW_H + ROW_SPACE, GLYPH), (40.0, 42.0, 18.0));
     assert_eq!((LABEL.size, LABEL.weight), (14.0, Weight::Normal));
     assert_eq!((LABEL_ON.size, LABEL_ON.weight), (14.0, Weight::Semibold));
     assert_eq!(Role::PAGE.size, 28.0);
     let texts = shot::texts_at(sidebar(data(false, true)), Size::new(400.0, 600.0));
     let y = |t: &str| texts.iter().find(|(_, s)| s == t).unwrap().0.center_y();
     assert!(
-        (y("Folders") - y("Timeline") - 38.0).abs() < 0.5,
+        (y("Folders") - y("Timeline") - 42.0).abs() < 0.5,
         "{texts:?}"
     );
     assert!(texts.iter().any(|(_, t)| t == "LIBRARY"), "{texts:?}");
@@ -253,8 +254,8 @@ fn ac_polish_6_the_open_row_is_a_tint_and_a_start_bar() {
             .filter(|(x, _)| (*x as f32) >= lo - 1.0 && (*x as f32) <= hi)
             .collect();
         assert!(bar_px.len() >= 3 * 14, "rtl {rtl}: {} bar px", bar_px.len());
-        let first_row =
-            (PAD + 34.0 + ROW_SPACE) as usize..(PAD + 34.0 + ROW_SPACE + ROW_H) as usize;
+        let first_row = (PAD + 34.0 + HEAD_H + ROW_SPACE) as usize
+            ..(PAD + 34.0 + HEAD_H + ROW_SPACE + ROW_H) as usize;
         assert!(
             ys.iter().all(|y| first_row.contains(y)),
             "rtl {rtl}: {ys:?}"
@@ -266,14 +267,62 @@ fn ac_polish_6_the_open_row_is_a_tint_and_a_start_bar() {
 #[test]
 fn rows_send_their_message_and_the_card_is_its_width() {
     let size = Size::new(400.0, 600.0);
-    // the second Library row: header 34 (toggle line) + one row 34, in its middle
+    // the second Library row: the toggle line (34 + the hairline block 15) + two rows' room, in its middle
     let got = shot::click(
         sidebar(data(false, true)),
         size,
-        iced::Point::new(60.0, 8.0 + 34.0 + 34.0 + 17.0),
+        iced::Point::new(
+            60.0,
+            PAD + 34.0 + HEAD_H + 2.0 * ROW_SPACE + ROW_H + ROW_H / 2.0,
+        ),
     );
     assert_eq!(got, vec![Msg::Go("Folders")]);
     let right = shot::right_edge(sidebar(data(false, true)), size);
     assert_eq!(right, WIDTH);
     assert_eq!(shot::right_edge(sidebar(data(true, true)), size), RAIL);
+}
+
+/// The y of each icon-sized ink run in the column band a 18 px icon covers in both modes
+/// (x 26..36), in a view laid out 300 x 600, none of its rows active.
+fn icon_ys(collapsed: bool) -> Vec<f32> {
+    let (w, h) = (300usize, 600usize);
+    let mut d = data(collapsed, true);
+    d.groups[0].items[0].active = false;
+    let px = shot::render(sidebar(d), w as u32, h as u32);
+    let at = |x: usize, y: usize| &px[(y * w + x) * 4..(y * w + x) * 4 + 4];
+    let ink = |y: usize| (26..36).any(|x| at(x, y) != at(x, 2));
+    // (an icon's ink comes in pieces: runs less than 10 px apart are one; hairlines and a heading's
+    // text are shorter than an icon)
+    let (mut runs, mut from): (Vec<(usize, usize)>, _) = (vec![], None);
+    for y in 0..=h {
+        match (y < h && ink(y), from) {
+            (true, None) => from = Some(y),
+            (false, Some(f)) => {
+                match runs.last_mut() {
+                    Some(l) if f - l.1 < 10 => l.1 = y,
+                    _ => runs.push((f, y)),
+                }
+                from = None;
+            }
+            _ => {}
+        }
+    }
+    runs.iter()
+        .filter(|(f, t)| (10..=20).contains(&(t - f)))
+        .map(|(f, t)| (f + t) as f32 / 2.0)
+        .collect()
+}
+
+/// Owner 2026-12-15: every group item's icon sits at the same y expanded and collapsed (the rail is
+/// the reference: its hairlines and the card's group headings take the same room).
+#[test]
+fn icons_keep_their_height_when_the_sidebar_collapses() {
+    let (card, rail) = (icon_ys(false), icon_ys(true));
+    // the card: three items, then Trash; the rail: the toggle, three items, Trash, Settings
+    let (card, rail) = (&card[..3], &rail[1..4]);
+    for (c, r) in card.iter().zip(rail) {
+        // (the card's glyph is 18 px, the rail's 16: the ink differs by a pixel, the centres do not)
+        assert!((c - r).abs() < 1.5, "card {card:?} rail {rail:?}");
+    }
+    assert!((card[2] - card[1] - (ROW_H + HEAD_H + ROW_SPACE)).abs() < 1.5);
 }
