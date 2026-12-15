@@ -101,7 +101,7 @@ pub const DRAG_EDGE: f32 = 6.0;
 pub const DRAG_EDGE_BOTTOM: f32 = 54.0;
 /// A widget's scale when closed (menus: it grows to 1 as it opens).
 pub const OPEN_SCALE: f32 = 0.92;
-/// The logo spinner's one turn (linear: the only steady motion).
+/// The logo spinner's one pulse (opacity, a sine ease).
 pub const SPIN: Duration = Duration::from_millis(1200);
 /// The floating scrollbar stays after the last scroll, then fades.
 pub const SCROLLBAR_HOLD: Duration = Duration::from_millis(900);
@@ -750,9 +750,14 @@ pub fn refresh() {
     }
 }
 
-/// How far round a spinner is `elapsed` after it began (0..1, linear, endless: `SPIN` a turn).
+/// How far through its pulse a spinner is `elapsed` after it began (0..1, endless: `SPIN` a pulse).
 pub fn spin(elapsed: Duration) -> f32 {
     (elapsed.as_secs_f32() / SPIN.as_secs_f32()).fract()
+}
+
+/// A sine pulse between `low` and 1 `turn` (0..1) of the way through: 1 at 0, `low` at half.
+pub fn pulse(turn: f32, low: f32) -> f32 {
+    low + (1.0 - low) * 0.5 * (1.0 + (turn * std::f32::consts::TAU).cos())
 }
 
 /// The OS or the user asks for no animations: motions are instant.
