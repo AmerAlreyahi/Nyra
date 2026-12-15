@@ -383,7 +383,7 @@ pub static ANIM_FRAMES_DECODED: std::sync::atomic::AtomicUsize =
 /// (review item 11).
 pub struct AnimDecoder {
     info: AnimInfo,
-    next_index: usize,
+    next_index: Arc<std::sync::atomic::AtomicUsize>,
     tx: mpsc::SyncSender<DecoderCmd>,
     #[cfg(test)]
     converter_lookups: Arc<std::sync::atomic::AtomicUsize>,
@@ -445,6 +445,8 @@ impl AnimDecoder {
     ) -> Result<Option<AnimDecoder>, Error> {
         let (tx, rx) = mpsc::sync_channel::<DecoderCmd>(1);
         let (init_tx, init_rx) = mpsc::sync_channel::<Result<(), Error>>(1);
+        let next_index = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let next_for_thread = next_index.clone();
         #[cfg(test)]
         let converter_lookups = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         #[cfg(test)]
@@ -460,6 +462,7 @@ impl AnimDecoder {
                     format,
                     info,
                     budget,
+                    next_for_thread,
                     rx,
                     init_tx,
                     #[cfg(test)]
@@ -470,7 +473,7 @@ impl AnimDecoder {
         init_rx.recv().unwrap_or(Err(Error::Crashed))?;
         Ok(Some(AnimDecoder {
             info,
-            next_index: 0,
+            next_index,
             tx,
             #[cfg(test)]
             converter_lookups,
@@ -490,9 +493,9 @@ impl AnimDecoder {
         self.info
     }
 
-    /// Next frame index that will be yielded.
+    /// Next frame index that will be yielded (single source of truth shared with the worker).
     pub fn next_index(&self) -> usize {
-        self.next_index
+        self.next_index.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Resets the decoder to frame 0 without re-reading disk.
@@ -501,11 +504,7 @@ impl AnimDecoder {
         self.tx
             .send(DecoderCmd::Rewind { reply: reply_tx })
             .map_err(|_| Error::Crashed)?;
-        let res = reply_rx.recv().unwrap_or(Err(Error::Crashed));
-        if res.is_ok() {
-            self.next_index = 0;
-        }
-        res
+        reply_rx.recv().unwrap_or(Err(Error::Crashed))
     }
 
     /// Decodes the next frame at full canvas resolution, stopping if `ticket` is cancelled.
@@ -536,12 +535,7 @@ impl AnimDecoder {
                 return FrameStep::Cancelled;
             }
             match reply_rx.recv_timeout(std::time::Duration::from_millis(25)) {
-                Ok(step) => {
-                    if matches!(step, FrameStep::Frame(_)) {
-                        self.next_index += 1;
-                    }
-                    return step;
-                }
+                Ok(step) => return step,
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     return FrameStep::Error(Error::Crashed);
@@ -551,11 +545,13 @@ impl AnimDecoder {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_decoder_thread(
     bytes: Arc<Vec<u8>>,
     format: Format,
     info: AnimInfo,
     budget: &'static budget::Budget,
+    next_index: Arc<std::sync::atomic::AtomicUsize>,
     rx: mpsc::Receiver<DecoderCmd>,
     init_tx: mpsc::SyncSender<Result<(), Error>>,
     #[cfg(test)] converter_lookups: Arc<std::sync::atomic::AtomicUsize>,
@@ -579,14 +575,17 @@ fn run_decoder_thread(
     });
     let truncated_container = is_truncated_container(&bytes, format);
     let canvas_bytes = u64::from(info.width) * u64::from(info.height) * 4;
-    let mut next_index = 0usize;
     let mut decoded_any = false;
+    // If a ticket cancels right after `frames.next()`, stash the raw frame here so the next
+    // request consumes it without losing or shifting frame indices (round-5 item 1).
+    let mut stashed: Option<image::Frame> = None;
     while let Ok(cmd) = rx.recv() {
         match cmd {
             DecoderCmd::Rewind { reply } => {
                 let res = make_frames(bytes.clone(), format).map(|(f, _)| {
                     frames = f;
-                    next_index = 0;
+                    stashed = None;
+                    next_index.store(0, std::sync::atomic::Ordering::Release);
                 });
                 let _ = reply.send(res);
             }
@@ -608,8 +607,9 @@ fn run_decoder_thread(
                 };
                 let step = decode_one(
                     &mut frames,
+                    &mut stashed,
                     converter.as_deref(),
-                    &mut next_index,
+                    &next_index,
                     &mut decoded_any,
                     truncated_container,
                     room,
@@ -622,10 +622,12 @@ fn run_decoder_thread(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn decode_one(
     frames: &mut image::Frames<'static>,
+    stashed: &mut Option<image::Frame>,
     converter: Option<&crate::colour::transform::Converter>,
-    next_index: &mut usize,
+    next_index: &std::sync::atomic::AtomicUsize,
     decoded_any: &mut bool,
     truncated_container: bool,
     room: Option<(u32, u32)>,
@@ -634,10 +636,16 @@ fn decode_one(
     if ticket.cancelled() {
         return FrameStep::Cancelled;
     }
-    match frames.next() {
+    let next = match stashed.take() {
+        Some(f) => Some(Ok(f)),
+        None => frames.next(),
+    };
+    match next {
         None => FrameStep::Done,
         Some(Ok(frame)) => {
             if ticket.cancelled() {
+                // Never drop a frame already pulled from `frames.next()` (round-5 item 1).
+                *stashed = Some(frame);
                 return FrameStep::Cancelled;
             }
             let delay = from_image_delay(frame.delay());
@@ -655,8 +663,7 @@ fn decode_one(
             if let Some(conv) = converter {
                 conv.apply(&mut rgba.pixels);
             }
-            let index = *next_index;
-            *next_index += 1;
+            let index = next_index.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
             *decoded_any = true;
             #[cfg(any(test, feature = "testing"))]
             ANIM_FRAMES_DECODED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

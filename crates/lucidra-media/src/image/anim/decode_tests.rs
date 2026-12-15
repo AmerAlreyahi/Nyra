@@ -581,3 +581,68 @@ fn review3_an_8_cancelled_reservation_returns_quickly() {
         "cancelled reservation took {elapsed:?}, expected < 100 ms"
     );
 }
+
+#[test]
+fn review5_an_1_cancel_never_loses_or_mislabels_a_frame() {
+    // 8-frame GIF where frame i is solid colour (i*30, 80, 160) so pixel content uniquely
+    // identifies each frame (round-5 item 1). Use 256x256 so each frame takes a few ms in debug,
+    // allowing cancellation to land right after `frames.next()`.
+    let spec: Vec<([u8; 3], u32)> = (0..8).map(|i| ([(i * 30) as u8, 80, 160], 50)).collect();
+    let gif = Arc::new(testing::animated_gif(256, 256, &spec, Some(1)));
+
+    for delay_us in [0u64, 50, 200, 500, 1_500, 4_000, 10_000] {
+        let mut dec = AnimDecoder::from_bytes(gif.clone(), Format::Gif)
+            .unwrap()
+            .expect("8-frame gif");
+        let t_ok = Ticket::new();
+        let f0 = match dec.next_frame(&t_ok) {
+            FrameStep::Frame(f) => f,
+            other => panic!("delay {delay_us}us: expected frame 0, got {other:?}"),
+        };
+        assert_eq!(f0.index, 0);
+        assert!(f0.rgba.pixels[0] <= 5, "frame 0 red channel mismatch");
+
+        // Cancel during frame 1 at `delay_us`.
+        let t_cancel = Ticket::new();
+        let c = t_cancel.clone();
+        let handle = std::thread::spawn(move || {
+            if delay_us > 0 {
+                std::thread::sleep(Duration::from_micros(delay_us));
+            }
+            c.cancel();
+        });
+        let step1 = dec.next_frame(&t_cancel);
+        let _ = handle.join();
+        if let FrameStep::Frame(f) = step1 {
+            assert_eq!(f.index, 1);
+            let got = f.rgba.pixels[0];
+            assert!(
+                got.abs_diff(30) <= 5,
+                "delay {delay_us}us: frame 1 colour mismatch: got {got}, expected ~30"
+            );
+        }
+
+        // Drain all remaining frames with a fresh ticket: every yielded frame's pixel colour MUST
+        // match `f.index * 30`, and the pass must end with `dec.next_index() == 8`.
+        loop {
+            match dec.next_frame(&t_ok) {
+                FrameStep::Frame(f) => {
+                    let want = (f.index * 30) as u8;
+                    let got = f.rgba.pixels[0];
+                    assert!(
+                        got.abs_diff(want) <= 5,
+                        "delay {delay_us}us: frame {} colour mismatch: got R={got}, expected ~{want} (frame was lost/shifted on cancel!)",
+                        f.index
+                    );
+                }
+                FrameStep::Done => break,
+                other => panic!("delay {delay_us}us: unexpected step {other:?}"),
+            }
+        }
+        assert_eq!(
+            dec.next_index(),
+            8,
+            "delay {delay_us}us: total frames at pass end must stay 8"
+        );
+    }
+}
