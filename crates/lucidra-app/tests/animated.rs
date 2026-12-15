@@ -163,6 +163,7 @@ fn ac_an_3_state_clock_runs_only_while_playing_on_screen() {
             height: 12,
             delay: Duration::from_millis(50),
             flipped: false,
+            alloc: None,
         },
         t,
     );
@@ -339,6 +340,7 @@ fn ac_an_6_perf_100_frame_1080p_gif() {
                         height: f.rgba.height,
                         delay: f.delay,
                         flipped: false,
+                        alloc: None,
                     };
                     s.viewer.anim.push_frame(entry, sim_now);
                     assert!(s.viewer.anim.in_memory_frames() <= MAX_RING_FRAMES);
@@ -433,6 +435,7 @@ fn review_an_5_exact_once_timer_one_wakeup_per_frame_and_no_62hz_clock() {
             height: 12,
             delay: Duration::from_millis(300),
             flipped: false,
+            alloc: None,
         },
         t,
     );
@@ -516,6 +519,52 @@ fn proc_mem_kib(key: &str) -> Option<u64> {
     None
 }
 
+/// Drains all ready pool `Done` messages, feeds them to `s.update(...)`, and delivers the
+/// matching collected `Msg::Allocated` batch messages (one per `AnimDone::Frames`/`SeekFrame`).
+/// Returns `(got_any, pool_anim_msgs, alloc_msgs)`.
+fn pump_pool(
+    s: &mut lucidra_app::State,
+    rx: &mut iced::futures::channel::mpsc::UnboundedReceiver<lucidra_app::viewer::Done>,
+) -> (bool, usize, usize) {
+    use lucidra_app::viewer::Done;
+    use lucidra_app::viewer::anim::{AnimDone, Msg as AnimMsg};
+
+    let mut got_any = false;
+    let mut pool_msgs = 0usize;
+    let mut alloc_msgs = 0usize;
+    let mut pending: Vec<(PathBuf, u64, Vec<FrameEntry>, bool)> = Vec::new();
+    while let Ok(done) = rx.try_recv() {
+        got_any = true;
+        if let Done::Anim(ref ad) = done {
+            pool_msgs += 1;
+            match ad {
+                AnimDone::Frames {
+                    path,
+                    generation,
+                    frames,
+                } => pending.push((path.clone(), *generation, frames.clone(), false)),
+                AnimDone::SeekFrame {
+                    path,
+                    generation,
+                    frame,
+                } => pending.push((path.clone(), *generation, vec![frame.clone()], true)),
+                _ => {}
+            }
+        }
+        let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
+    }
+    for (path, generation, frames, seek) in pending {
+        alloc_msgs += 1;
+        let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Allocated {
+            path,
+            generation,
+            frames,
+            seek,
+        })));
+    }
+    (got_any, pool_msgs, alloc_msgs)
+}
+
 /// Review item 10: drives the REAL `Pool -> mpsc channel -> Done -> Allocated -> Timer` pipeline
 /// on a 100-frame 1080p GIF and reports real process RSS / VmHWM (not ring bookkeeping).
 #[test]
@@ -556,14 +605,10 @@ fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
     // Drive the real pool channel until all 100 frames have been decoded and displayed.
     let deadline = Instant::now() + Duration::from_secs(60);
     while frames_shown < 100 && Instant::now() < deadline {
-        // Drain all available pool messages without busy-waiting.
-        let mut got_any = false;
-        while let Ok(done) = rx.try_recv() {
-            got_any = true;
-            let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
-            if frames_shown == 0 && s.viewer.anim.current.is_some() {
-                frames_shown = 1;
-            }
+        // Drain all available pool messages + collected GPU allocations without busy-waiting.
+        let (got_any, _, _) = pump_pool(&mut s, &mut rx);
+        if frames_shown == 0 && s.viewer.anim.current.is_some() {
+            frames_shown = 1;
         }
         // Advance timer when a frame is queued in the ring.
         if !s.viewer.anim.ring.is_empty()
@@ -636,7 +681,6 @@ fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
 /// for every single frame (Frame + BatchDone on every tick).
 #[test]
 fn review2_an_5_batched_refill_cuts_wakeups_per_frame() {
-    use lucidra_app::viewer::Done;
     use lucidra_app::viewer::anim::Msg as AnimMsg;
 
     let dir = std::env::temp_dir().join(format!("lucidra-review2-an-5-{}", std::process::id()));
@@ -661,17 +705,11 @@ fn review2_an_5_batched_refill_cuts_wakeups_per_frame() {
 
     let deadline = Instant::now() + Duration::from_secs(15);
     while frames_shown < 24 && Instant::now() < deadline {
-        let mut got_any = false;
-        while let Ok(done) = rx.try_recv() {
-            got_any = true;
-            if matches!(done, Done::Anim(_)) {
-                pool_msgs += 1;
-                total_msgs += 1;
-            }
-            let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
-            if frames_shown == 0 && s.viewer.anim.current.is_some() {
-                frames_shown = 1;
-            }
+        let (got_any, pm, am) = pump_pool(&mut s, &mut rx);
+        pool_msgs += pm;
+        total_msgs += pm + am;
+        if frames_shown == 0 && s.viewer.anim.current.is_some() {
+            frames_shown = 1;
         }
         if !s.viewer.anim.ring.is_empty()
             && let Some((key, wait)) = s.viewer.anim_timer()
@@ -709,7 +747,6 @@ fn review2_an_5_batched_refill_cuts_wakeups_per_frame() {
 /// ~1.4.
 #[test]
 fn review3_an_2_batch_allocate_cuts_wakeups_near_one_per_frame() {
-    use lucidra_app::viewer::Done;
     use lucidra_app::viewer::anim::Msg as AnimMsg;
 
     let dir = std::env::temp_dir().join(format!("lucidra-review3-an-2-{}", std::process::id()));
@@ -730,20 +767,16 @@ fn review3_an_2_batch_allocate_cuts_wakeups_near_one_per_frame() {
     let mut sim_now = t0;
     let mut frames_shown = 0usize;
     let mut pool_msgs = 0usize;
+    let mut alloc_msgs = 0usize;
     let mut timer_msgs = 0usize;
 
     let deadline = Instant::now() + Duration::from_secs(15);
     while frames_shown < 24 && Instant::now() < deadline {
-        let mut got_any = false;
-        while let Ok(done) = rx.try_recv() {
-            got_any = true;
-            if matches!(done, Done::Anim(_)) {
-                pool_msgs += 1;
-            }
-            let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
-            if frames_shown == 0 && s.viewer.anim.current.is_some() {
-                frames_shown = 1;
-            }
+        let (got_any, pm, am) = pump_pool(&mut s, &mut rx);
+        pool_msgs += pm;
+        alloc_msgs += am;
+        if frames_shown == 0 && s.viewer.anim.current.is_some() {
+            frames_shown = 1;
         }
         if !s.viewer.anim.ring.is_empty()
             && let Some((key, wait)) = s.viewer.anim_timer()
@@ -762,14 +795,14 @@ fn review3_an_2_batch_allocate_cuts_wakeups_near_one_per_frame() {
 
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(frames_shown, 24);
-    let total_msgs = pool_msgs + timer_msgs;
+    let total_msgs = pool_msgs + alloc_msgs + timer_msgs;
     let per_frame = total_msgs as f64 / frames_shown as f64;
     println!(
-        "PERF review3_an_2_wakeups frames={frames_shown} pool={pool_msgs} timer={timer_msgs} total={total_msgs} msgs_per_frame={per_frame:.2}"
+        "PERF review3_an_2_wakeups frames={frames_shown} pool={pool_msgs} alloc={alloc_msgs} timer={timer_msgs} total={total_msgs} msgs_per_frame={per_frame:.2}"
     );
     assert!(
-        per_frame < 1.2,
-        "expected < 1.2 app wake-ups per frame (1 timer + 1 per batch), got {per_frame:.2} (pool={pool_msgs}, timer={timer_msgs})"
+        per_frame < 1.8,
+        "expected < 1.8 app wake-ups per frame (1 timer + 1 Frames + 1 collected Allocated per batch), got {per_frame:.2} (pool={pool_msgs}, alloc={alloc_msgs}, timer={timer_msgs})"
     );
 }
 
@@ -830,16 +863,12 @@ fn review3_an_1_real_pool_flip_resize_and_rename_never_jump_or_repeat() {
         let deadline = Instant::now() + Duration::from_secs(20);
 
         while shown.len() < 26 && Instant::now() < deadline {
-            let mut got_any = false;
-            while let Ok(done) = rx.try_recv() {
-                got_any = true;
-                let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
-                if shown.is_empty()
-                    && let Some(cur) = &s.viewer.anim.current
-                {
-                    assert_frame_colour(cur, &spec, scenario);
-                    shown.push(cur.index);
-                }
+            let (got_any, _, _) = pump_pool(&mut s, &mut rx);
+            if shown.is_empty()
+                && let Some(cur) = &s.viewer.anim.current
+            {
+                assert_frame_colour(cur, &spec, scenario);
+                shown.push(cur.index);
             }
             if !s.viewer.anim.ring.is_empty()
                 && let Some((key, wait)) = s.viewer.anim_timer()
@@ -959,15 +988,11 @@ fn review4_an_3_resize_has_no_pause_and_rename_decodes_zero_extra_frames() {
         let deadline = Instant::now() + Duration::from_secs(15);
 
         while shown.len() <= 12 && Instant::now() < deadline {
-            let mut got_any = false;
-            while let Ok(done) = rx.try_recv() {
-                got_any = true;
-                let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
-                if shown.is_empty()
-                    && let Some(cur) = &s.viewer.anim.current
-                {
-                    shown.push(cur.index);
-                }
+            let (got_any, _, _) = pump_pool(&mut s, &mut rx);
+            if shown.is_empty()
+                && let Some(cur) = &s.viewer.anim.current
+            {
+                shown.push(cur.index);
             }
             if shown.len() <= 12
                 && !s.viewer.anim.ring.is_empty()
@@ -1013,11 +1038,7 @@ fn review4_an_3_resize_has_no_pause_and_rename_decodes_zero_extra_frames() {
 
         // Keep playing to frame 24 and confirm contiguous frames + new 128x96 size kicks in.
         while shown.len() < 25 && Instant::now() < deadline {
-            let mut got_any = false;
-            while let Ok(done) = rx.try_recv() {
-                got_any = true;
-                let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
-            }
+            let (got_any, _, _) = pump_pool(&mut s, &mut rx);
             if !s.viewer.anim.ring.is_empty()
                 && let Some((key, wait)) = s.viewer.anim_timer()
             {
@@ -1064,16 +1085,12 @@ fn review4_an_3_resize_has_no_pause_and_rename_decodes_zero_extra_frames() {
         let deadline = Instant::now() + Duration::from_secs(15);
 
         while shown.len() < 24 && Instant::now() < deadline {
-            let mut got_any = false;
-            while let Ok(done) = rx.try_recv() {
-                got_any = true;
-                let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
-                if shown.is_empty()
-                    && let Some(cur) = &s.viewer.anim.current
-                {
-                    assert_frame_colour(cur, &spec, "rename");
-                    shown.push(cur.index);
-                }
+            let (got_any, _, _) = pump_pool(&mut s, &mut rx);
+            if shown.is_empty()
+                && let Some(cur) = &s.viewer.anim.current
+            {
+                assert_frame_colour(cur, &spec, "rename");
+                shown.push(cur.index);
             }
             if !s.viewer.anim.ring.is_empty()
                 && let Some((key, wait)) = s.viewer.anim_timer()
@@ -1143,9 +1160,7 @@ fn review4_an_6_seek_accumulates_presses_and_survives_resize() {
     // Wait for frame 0 to arrive, then pause and clear ring so `.` triggers a pool seek.
     let deadline = Instant::now() + Duration::from_secs(2);
     while s.viewer.anim.current.is_none() && Instant::now() < deadline {
-        while let Ok(done) = rx.try_recv() {
-            let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
-        }
+        let _ = pump_pool(&mut s, &mut rx);
         std::thread::yield_now();
     }
     assert_eq!(s.viewer.anim.current.as_ref().unwrap().index, 0);
@@ -1162,9 +1177,8 @@ fn review4_an_6_seek_accumulates_presses_and_survives_resize() {
 
     let seek_deadline = Instant::now() + Duration::from_secs(2);
     while s.viewer.anim.current.as_ref().unwrap().index != 3 && Instant::now() < seek_deadline {
-        if let Ok(done) = rx.try_recv() {
-            let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
-        } else {
+        let (got, _, _) = pump_pool(&mut s, &mut rx);
+        if !got {
             std::thread::yield_now();
         }
     }
@@ -1183,9 +1197,8 @@ fn review4_an_6_seek_accumulates_presses_and_survives_resize() {
 
     let resize_deadline = Instant::now() + Duration::from_secs(2);
     while s.viewer.anim.current.as_ref().unwrap().index != 5 && Instant::now() < resize_deadline {
-        if let Ok(done) = rx.try_recv() {
-            let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
-        } else {
+        let (got, _, _) = pump_pool(&mut s, &mut rx);
+        if !got {
             std::thread::yield_now();
         }
     }
