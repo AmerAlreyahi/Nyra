@@ -590,70 +590,88 @@ fn ac_fp_7_song_view() {
     });
 }
 
-/// AC-FP-8: the floating Up next / Info panel on the song's view (end side; left in RTL; the
-/// controls card stops 16 px before it; rev 4 frame 7).
+/// Owner 2026-12-15 (boards `SongView-Approved-M12-*`): the wide song view is the cover with its
+/// words at the start and the Up next / Info column at the end, inside the layout (tabs, no
+/// float); the cover's backdrop is washed with its colour. Goldens: Up next (`fp-song`) and Info.
 #[test]
-fn ac_fp_8_song_view_with_the_panel() {
-    use lucidra_app::current::Msg as C;
+fn ac_fp_8_song_view_info_tab() {
+    use lucidra_app::current::{Msg as C, Tab};
     use lucidra_kit::float_player::Press;
-    check("fp-song-panel", &[1.0], |s| {
+    check("fp-song-info", &[1.0], |s| {
         let _ = s.update(Message::Go(Route::Videos));
         playing(s);
         let _ = s.update(Message::Current(C::Press(Press::Expand)));
-        let _ = s.update(Message::Current(C::Panel));
+        let _ = s.update(Message::Current(C::ShowTab(Tab::Info)));
         settle(s);
     });
 }
 
-/// Owner 2026-12-15 (AC-FP-8): the panel floats over the song's stage and never moves it: every
-/// pixel clear of the sheet is the same with the sheet open and closed (Up next and Info, both
-/// directions, wide and narrow windows).
+/// The narrow song view (under 1000 px): the column is the floating sheet over the centred cover.
 #[test]
-fn owner_2026_12_15_song_panel_floats_over_the_stage() {
+fn ac_fp_8_song_view_with_the_sheet_narrow() {
+    use lucidra_app::current::Msg as C;
+    use lucidra_kit::float_player::Press;
+    let cases: Vec<(ThemeId, Direction)> = ThemeId::ALL
+        .into_iter()
+        .flat_map(|t| Direction::ALL.map(|d| (t, d)))
+        .collect();
+    check_at(
+        "fp-song-sheet-narrow",
+        Size::new(720.0, 600.0),
+        &cases,
+        &[1.0],
+        |s| {
+            s.window_size = Size::new(720.0, 600.0);
+            let _ = s.update(Message::Go(Route::Videos));
+            playing(s);
+            let _ = s.update(Message::Current(C::Press(Press::Expand)));
+            let _ = s.update(Message::Current(C::Panel));
+            settle(s);
+        },
+    );
+}
+
+/// Owner 2026-12-15: switching the tabs never moves the cover: everything left of the column is
+/// the same pixel for pixel on Up next and on Info (wide window; LTR and RTL).
+#[test]
+fn owner_2026_12_15_song_column_tabs_leave_the_cover_alone() {
     use lucidra_app::current::{Msg as C, Tab};
     use lucidra_kit::float_player::Press;
-    let sheet = lucidra_app::current::PANEL_W + lucidra_kit::tokens::viewer::EDGE + 40.0;
-    for size in [SIZE, Size::new(720.0, 600.0)] {
-        for dir in Direction::ALL {
-            let draw = |panel: Option<Tab>| {
-                let mut s = state(ThemeId::Sapphire, dir);
-                s.window_size = size;
-                let _ = s.update(Message::Go(Route::Videos));
-                playing(&mut s);
-                let _ = s.update(Message::Current(C::Press(Press::Expand)));
-                if let Some(t) = panel {
-                    let _ = s.update(Message::Current(C::Tab(t)));
-                    let _ = s.update(Message::Current(C::Panel));
-                }
-                settle(&mut s);
-                testing::render_rgba(
-                    || lucidra_app::view::view(&s),
-                    size,
-                    1.0,
-                    ThemeId::Sapphire,
-                    dir,
-                )
-                .2
-            };
-            let closed = draw(None);
-            for tab in [Tab::UpNext, Tab::Info] {
-                let open = draw(Some(tab));
-                assert_ne!(open, closed, "the sheet is drawn");
-                let w = size.width as usize;
-                let bad = (0..size.height as usize)
-                    .flat_map(|y| (0..w).map(move |x| (x, y)))
-                    .filter(|&(x, _)| match dir {
-                        Direction::Ltr => (x as f32) < size.width - sheet,
-                        Direction::Rtl => (x as f32) > sheet,
-                    })
-                    .filter(|&(x, y)| {
-                        let i = (y * w + x) * 4;
-                        open[i..i + 3] != closed[i..i + 3]
-                    })
-                    .count();
-                assert_eq!(bad, 0, "{size:?} {dir:?} {tab:?}: {bad} px moved");
-            }
-        }
+    for dir in Direction::ALL {
+        let draw = |tab: Tab| {
+            let mut s = state(ThemeId::Sapphire, dir);
+            let _ = s.update(Message::Go(Route::Videos));
+            playing(&mut s);
+            let _ = s.update(Message::Current(C::Press(Press::Expand)));
+            let _ = s.update(Message::Current(C::ShowTab(tab)));
+            settle(&mut s);
+            testing::render_rgba(
+                || lucidra_app::view::view(&s),
+                SIZE,
+                1.0,
+                ThemeId::Sapphire,
+                dir,
+            )
+            .2
+        };
+        let (a, b) = (draw(Tab::UpNext), draw(Tab::Info));
+        assert_ne!(a, b, "the tabs differ");
+        let w = SIZE.width as usize;
+        // (the column starts at 640 of 1280 at the start side; the cover's block ends at 600)
+        let bad = (0..SIZE.height as usize)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let left = match dir {
+                    Direction::Ltr => x < 600,
+                    Direction::Rtl => x >= w - 600,
+                };
+                let i = (y * w + x) * 4;
+                // (the bottom controls and the top bar are not the cover's: their tab buttons
+                // light up)
+                left && y > 90 && y < 650 && a[i..i + 3] != b[i..i + 3]
+            })
+            .count();
+        assert_eq!(bad, 0, "{dir:?}: {bad} px of the cover's side moved");
     }
 }
 
@@ -663,6 +681,8 @@ fn owner_2026_12_15_song_panel_floats_over_the_stage() {
 fn ac_fp_9_song_view_keys_and_esc_order() {
     use lucidra_app::current::Msg as C;
     let mut s = State::new(Settings::default());
+    // (narrow: the Up next / Info sheet floats; wide, the column is in the layout)
+    s.window_size = Size::new(720.0, 600.0);
     let _ = s.update(Message::Go(Route::Videos));
     playing(&mut s);
     assert!(s.float_shown().is_some() && !s.expanded());

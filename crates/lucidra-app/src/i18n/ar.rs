@@ -218,6 +218,7 @@ pub static AR: Strings = Strings {
     k_queue: "الانتقال إلى القائمة",
     k_queue_edit: "في القائمة: نقل صف أو إزالته",
     sec_audio: "الصوت",
+    sec_tags: "الوسوم",
     // the image viewer
     v_back: "العودة إلى المكتبة",
     v_previous: "السابقة",

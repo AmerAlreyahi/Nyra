@@ -16,7 +16,7 @@ impl State {
         let grid_before = self.shown_grid();
         let modal_before = self.modal;
         let float_before = self.float_shown().is_some();
-        let panel_before = self.settings.player.panel && self.expanded();
+        let panel_before = self.sheet_open() && self.expanded();
         let fades_before = crate::fades::Targets::of(self);
         // the photo the Viewer shows now: the grid comes back to it (AC-UXF-4)
         let last_photo = self
@@ -192,7 +192,7 @@ impl State {
         self.player.want_position(seen);
         // the widget's and the panel's entrances (PANEL, AC-FP-11)
         let widget_in = !float_before && self.float_shown().is_some();
-        let panel_in = !panel_before && self.settings.player.panel && self.expanded();
+        let panel_in = !panel_before && self.sheet_open() && self.expanded();
         if widget_in || panel_in {
             let reduced = lucidra_kit::motion::reduced();
             self.current
@@ -415,7 +415,7 @@ impl State {
                 return task.map(Message::Video);
             }
             Message::Escape if self.modal == Modal::None && self.song_expanded() => {
-                if self.settings.player.panel {
+                if self.sheet_open() {
                     self.settings.player.panel = false;
                     self.remember();
                 } else {
