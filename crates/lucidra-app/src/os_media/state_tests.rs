@@ -45,6 +45,14 @@ impl Backend for FakeBackend {
     }
 }
 
+/// Shared test constructor: disables the Windows HWND wait so controller tests that are not
+/// testing HWND arrival run identically on every OS (review4_mk_1).
+fn controller() -> Controller {
+    let mut ctl = Controller::default();
+    ctl.set_require_hwnd(false);
+    ctl
+}
+
 fn song_player(playing: bool, pos: f64) -> Player {
     let mut pl = Player::default();
     let path = PathBuf::from("/music/track.flac");
@@ -86,7 +94,7 @@ fn playing_video(playing: bool, pos: f64) -> Video {
 #[test]
 fn ac_mk_1_registers_only_when_current_media_exists() {
     let fake = FakeBackend::default();
-    let mut ctl = Controller::default();
+    let mut ctl = controller();
     ctl.set_backend(Box::new(fake.clone()));
     let pl = Player::default();
     let v = Video::default();
@@ -170,7 +178,7 @@ fn ac_mk_1_and_3_events_route_to_existing_player_and_video_commands() {
 #[test]
 fn ac_mk_2_throttles_position_while_playing_and_silent_while_paused() {
     let fake = FakeBackend::default();
-    let mut ctl = Controller::default();
+    let mut ctl = controller();
     ctl.set_backend(Box::new(fake.clone()));
     let pl = Player::default();
     let mut v = playing_video(true, 10.0);
@@ -224,7 +232,7 @@ fn ac_mk_2_throttles_position_while_playing_and_silent_while_paused() {
 #[test]
 fn ac_mk_4_and_5_setting_off_and_stop_unregister_cleanly() {
     let fake = FakeBackend::default();
-    let mut ctl = Controller::default();
+    let mut ctl = controller();
     ctl.set_backend(Box::new(fake.clone()));
     let pl = song_player(true, 5.0);
     let v = Video::default();
@@ -286,7 +294,7 @@ fn review_mk_1_waits_for_hwnd_when_required_then_starts_on_arrival() {
 #[test]
 fn review_mk_5_fast_key_skips_unchanged_ticks_and_shares_arc_cover() {
     let fake = FakeBackend::default();
-    let mut ctl = Controller::default();
+    let mut ctl = controller();
     ctl.set_backend(Box::new(fake.clone()));
     let mut pl = song_player(true, 10.0);
     // Replace art with embedded cover so we test Arc<[u8]> sharing.
@@ -490,8 +498,7 @@ fn review_mk_13_unregister_drops_live_backend_and_ends_subscription() {
     // Use a fake backend factory (never touches the host's real D-Bus) to verify subscription is
     // Some while registered and None once unregister() drops the backend (review2_mk_10).
     let fake = FakeBackend::default();
-    let mut ctl = Controller::default();
-    ctl.set_require_hwnd(false);
+    let mut ctl = controller();
     {
         let fake = fake.clone();
         ctl.set_backend_factory(move || Box::new(fake.clone()));
@@ -552,8 +559,7 @@ fn review2_mk_6_dead_backend_restarts_at_most_once_per_media_change() {
     let starts = Arc::new(AtomicUsize::new(0));
     let updates = Arc::new(AtomicUsize::new(0));
     let alive = Arc::new(AtomicBool::new(true));
-    let mut ctl = Controller::default();
-    ctl.set_require_hwnd(false);
+    let mut ctl = controller();
     {
         let starts = starts.clone();
         let updates = updates.clone();
@@ -601,7 +607,7 @@ fn review2_mk_6_dead_backend_restarts_at_most_once_per_media_change() {
 #[test]
 fn review3_mk_5_identical_tags_and_repeat_one_bump_play_seq() {
     let fake = FakeBackend::default();
-    let mut ctl = Controller::default();
+    let mut ctl = controller();
     ctl.set_backend(Box::new(fake.clone()));
     let mut pl = song_player(true, 10.0);
     // Add a second track with identical title/artist/album tags.
