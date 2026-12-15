@@ -674,12 +674,49 @@ pub struct General {
     /// Start on the page that was open last time (the default); off: start on the Timeline.
     #[serde(deserialize_with = "lenient_true")]
     pub start_last: bool,
+    /// The last searches, newest first, at most [`General::MAX_SEARCHES`] (the search window's
+    /// "Recent searches"; stored here only, never sent anywhere).
+    #[serde(deserialize_with = "lenient_searches")]
+    pub recent_searches: Vec<String>,
+}
+
+impl General {
+    pub const MAX_SEARCHES: usize = 8;
+
+    /// Remembers `query` as the newest search (trimmed; an older copy of it goes; blank is not
+    /// kept).
+    pub fn remember_search(&mut self, query: &str) {
+        let q = query.trim();
+        if q.is_empty() {
+            return;
+        }
+        self.recent_searches.retain(|r| r != q);
+        self.recent_searches.insert(0, q.to_string());
+        self.recent_searches.truncate(General::MAX_SEARCHES);
+    }
 }
 
 impl Default for General {
     fn default() -> General {
-        General { start_last: true }
+        General {
+            start_last: true,
+            recent_searches: Vec::new(),
+        }
     }
+}
+
+/// The recent searches: entries that are not text (or are blank) are dropped; at most
+/// [`General::MAX_SEARCHES`].
+fn lenient_searches<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let value = toml::Value::deserialize(d)?;
+    Ok(match value {
+        toml::Value::Array(items) => (items.into_iter())
+            .filter_map(|v| v.as_str().map(|s| s.trim().to_string()))
+            .filter(|s| !s.is_empty())
+            .take(General::MAX_SEARCHES)
+            .collect(),
+        _ => Vec::new(),
+    })
 }
 
 /// Everything Lucidra remembers between runs (global scope, spec §11).
