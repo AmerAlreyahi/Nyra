@@ -49,6 +49,7 @@ fn catalog(songs: &[Spec]) -> Catalog {
             album: album.map(Into::into),
             disc: 0,
             track: i as u32,
+            ..Song::default()
         });
     }
     cat
