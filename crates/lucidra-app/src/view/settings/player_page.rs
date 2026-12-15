@@ -125,8 +125,24 @@ pub(super) fn player<'a>(
         .into(),
         Spot::MediaKeys,
     );
+    // the next video starts by itself after the Up next card (AC-NV-2)
+    let auto_next = line(
+        s.nv_auto,
+        s.nv_auto_d,
+        container(segmented::boolean(
+            s.nv_auto,
+            [s.off, s.on],
+            p.autoplay_next,
+            |on| Message::Video(crate::video::Msg::AutoNext(on)),
+        ))
+        .width(56)
+        .into(),
+        Spot::AutoNext,
+    );
     vec![
-        column![heading(s.sec_video), hwdec].spacing(4).into(),
+        column![heading(s.sec_video), hwdec, auto_next]
+            .spacing(4)
+            .into(),
         column![
             heading(s.sec_audio),
             gapless,

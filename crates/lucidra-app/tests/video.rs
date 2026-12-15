@@ -17,6 +17,8 @@ use lucidra_kit::testing::mock::{Scene, handle};
 use lucidra_kit::testing::{self, Direction, ThemeId};
 use lucidra_player::{Track, TrackKind};
 
+mod common;
+
 /// The design's sizes (crates/lucidra-design/src/lib.rs).
 const REVIEW: Size = Size::new(1280.0, 800.0);
 const WIDE: Size = Size::new(1920.0, 1080.0);
@@ -193,17 +195,22 @@ fn check(name: &str, size: Size, prepare: impl Fn(&mut State, Direction)) {
 /// no sky blue (the Player's chrome theme is the app's, `State::chrome_theme`). Zero channel slack.
 /// Files `player-<name>-oled-<dir>@1x.png`.
 fn check_oled(name: &str, prepare: impl Fn(&mut State, Direction)) {
+    check_oled_at(name, REVIEW, prepare);
+}
+
+/// [`check_oled`] at `size`.
+fn check_oled_at(name: &str, size: Size, prepare: impl Fn(&mut State, Direction)) {
     if !testing::goldens_comparable() {
         return;
     }
     for dir in Direction::ALL {
-        let mut s = state(ThemeId::Sapphire, dir, REVIEW);
+        let mut s = state(ThemeId::Sapphire, dir, size);
         s.settings.appearance.mode = ThemeMode::Oled;
         prepare(&mut s, dir);
         lucidra_kit::media::set_chrome(s.chrome_theme());
         let (w, h, px) = testing::render_rgba_in(
             || lucidra_app::view::view(&s),
-            REVIEW,
+            size,
             1.0,
             &lucidra_kit::themes::OLED,
             dir,
@@ -585,4 +592,137 @@ fn ac_ab_5_controls_loop() {
     };
     check("loop-on", REVIEW, prep);
     check_oled("loop-on", prep);
+}
+
+// Next video (docs/specs/next-video.md AC-NV-1..6): the folder's list in Up next, ⏮ ⏭, the Up
+// next card, the small windows. Daylight, Sapphire and OLED, LTR and RTL.
+
+use lucidra_app::video::Msg as VideoMsg;
+use lucidra_app::video::playlist::{Entry, Playlist};
+
+/// Five films in the folder, the third playing (the state's own); frames in the library's
+/// thumbnail store; the first part-way watched, the fourth begun.
+fn folder(s: &mut State, dir: Direction) {
+    let rtl = dir == Direction::Rtl;
+    let name = |n: u32, title: &str| match rtl {
+        true => format!("/films/الحلقة {n} · {title}.mkv"),
+        false => format!("/films/Episode {n} · {title}.mkv"),
+    };
+    let pick = |en: &'static str, ar: &'static str| if rtl { ar } else { en };
+    let films = [
+        (1, pick("The Arrival", "الوصول"), 7468.0, 1080),
+        (2, pick("Low Tide", "الجزر"), 5921.0, 1080),
+        (3, pick("The Pass", "الممر"), 6482.0, 2160),
+        (4, pick("Night Crossing", "العبور ليلاً"), 3305.0, 720),
+        (5, pick("Glass Harbour", "ميناء الزجاج"), 5400.0, 1080),
+    ];
+    let mut entries = Vec::new();
+    for (n, title, secs, height) in films {
+        let path = PathBuf::from(name(n, title));
+        let id = [n as u8; 32];
+        s.library.thumbs.insert(
+            id,
+            common::goldens::thumb(u64::from(n) * 7 + 5, 16.0 / 9.0),
+            1000,
+        );
+        entries.push(Entry {
+            path,
+            id,
+            length: Some(secs),
+            height,
+        });
+    }
+    s.settings
+        .video
+        .remember(entries[0].path.to_str().unwrap(), Some(4100.0));
+    s.settings
+        .video
+        .remember(entries[3].path.to_str().unwrap(), Some(400.0));
+    s.video.list = Playlist {
+        entries,
+        at: Some(2),
+    };
+}
+
+/// The panel open on the list, the entrances run to their end.
+fn list_open(s: &mut State, dir: Direction) {
+    folder(s, dir);
+    s.settings.player.panel = true;
+    let _ = s.update(lucidra_app::app::Message::Search(String::new()));
+    settle(s);
+}
+
+/// All three themes of `prepare` at `size`.
+fn check_all(name: &str, size: Size, prepare: impl Fn(&mut State, Direction) + Copy) {
+    check(name, size, prepare);
+    check_oled_at(name, size, prepare);
+}
+
+/// AC-NV-4, AC-NV-6: Up next as option A on a wide window (docked beside the picture): frames,
+/// one-line titles, `length · quality`, the playing film highlighted with its progress, ⏮ ⏭.
+#[test]
+fn ac_nv_4_up_next_wide() {
+    check_all("nv-list-wide", Size::new(1440.0, 900.0), list_open);
+}
+
+/// AC-NV-6: a medium window (1000 px): the panel floats over the picture's end, above the bar.
+#[test]
+fn ac_nv_6_up_next_1000() {
+    check_all("nv-list-1000", Size::new(1000.0, 640.0), list_open);
+}
+
+/// AC-NV-5, AC-NV-6: under 800 px the list is a sheet above the bar; the bar keeps ⏮ ⏭, play,
+/// seek and time and holds volume, speed and subtitles in `⋯`.
+#[test]
+fn ac_nv_5_up_next_700_is_a_sheet() {
+    check_all("nv-list-700", Size::new(700.0, 480.0), list_open);
+}
+
+/// AC-NV-5: `⋯` open on a narrow window shows the volume it took over, with subtitles and speed.
+#[test]
+fn ac_nv_5_more_menu_holds_volume() {
+    check_all("nv-more-700", Size::new(700.0, 480.0), |s, dir| {
+        folder(s, dir);
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::More);
+    });
+}
+
+/// AC-NV-5: the Player's smallest window, 480 x 270: the bar fits, ⏮ ⏭ in it.
+#[test]
+fn ac_nv_5_the_smallest_window() {
+    check_all("nv-min", Size::new(480.0, 270.0), |s, dir| {
+        folder(s, dir);
+        s.video.over.set(0, true);
+    });
+}
+
+/// AC-NV-1: the first film of the folder dims ⏮ and the last dims ⏭ (no repeat).
+#[test]
+fn ac_nv_1_the_ends_dim() {
+    check("nv-first", REVIEW, |s, dir| {
+        folder(s, dir);
+        s.video.list.at = Some(0);
+    });
+    check("nv-last", REVIEW, |s, dir| {
+        folder(s, dir);
+        s.video.list.at = Some(4);
+    });
+}
+
+/// AC-NV-2, AC-NV-6: the film is over; the Up next card, bottom end above the bar, 3.5 s into its
+/// 5 (Play now, Cancel).
+#[test]
+fn ac_nv_2_the_up_next_card() {
+    check_all("nv-card", REVIEW, |s, dir| {
+        folder(s, dir);
+        s.video.ended = true;
+        s.video.paused = true;
+        s.video.position = DURATION;
+        let since = Instant::now();
+        s.video.next_card = Some(since);
+        s.now = since + Duration::from_millis(1500);
+        let _ = s.update(lucidra_app::app::Message::Video(VideoMsg::Viewport(REVIEW)));
+        s.now = since + Duration::from_millis(1500);
+    });
 }

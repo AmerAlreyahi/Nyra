@@ -38,6 +38,7 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                         ("[", _) => Key::Slower,
                         ("]", _) => Key::Faster,
                         ("\\", _) => Key::NormalSpeed,
+                        ("n", shift) => Key::Step { forward: !shift },
                         ("m", _) => Key::Mute,
                         ("c", _) => Key::SubtitleMenu,
                         ("v", _) => Key::NextSubtitle,
