@@ -14,7 +14,7 @@ Writes (committed, so CI needs no image tools):
   crates/lucidra-kit/assets/logo/logo-<32|64|128|256>.png   the in-app logo (only with argv[1])
   design/brand/icon-sizes.png          preview: every size at 1x and 2x on a light and a dark taskbar
 
-Sizes <= 32 px use a simplified crop (the arch and the moon), because the whole scene is mush there.
+Every size shows the whole window (owner, 2026-12-15); sizes <= 32 px are sharpened a little.
 Run from the repository root: python3 packaging/icons/make-icons.py [logo.png]  (needs Pillow).
 """
 import struct
@@ -38,8 +38,8 @@ SMALL = (500, 300, 1500, 1300)    # the arch, the moon and the first ridge
 
 
 def crop_for(side):
-    box = SMALL if side <= SMALL_MAX else FULL
-    return SRC.crop(box)
+    # (owner 2026-12-15: the whole window at every size; the small sizes only get sharpened)
+    return SRC.crop(FULL)
 
 
 def rounded(art, side, radius, shadow=False):
