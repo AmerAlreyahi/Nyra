@@ -84,10 +84,23 @@ fn hero<'a>(
 fn stage_out<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let f = &state.fades.stage_out;
     match f.visible() {
-        true => lucidra_kit::context_menu::inert(crate::fades::faded(
-            crate::fades::Fades::alpha(f, false),
-            || song::view_as(state, s, state.stage_fold.as_ref()),
-        )),
+        // (the words go first over the stage's own opaque backdrop, which then fades over the
+        // library: no frame shows the library through the words, owner 2026-12-15)
+        true => {
+            let a = crate::fades::Fades::alpha(f, false);
+            let backdrop = crate::fades::faded((a * 2.0).min(1.0), || {
+                lucidra_kit::media::stage(
+                    lucidra_kit::media::Stage::Theme,
+                    Space::new().width(Fill).height(Fill),
+                )
+            });
+            let words = crate::fades::faded((a * 2.0 - 1.0).max(0.0), || {
+                song::view_as(state, s, state.stage_fold.as_ref())
+            });
+            lucidra_kit::context_menu::inert(
+                stack![backdrop, words].width(Fill).height(Fill).into(),
+            )
+        }
         false => Space::new().into(),
     }
 }

@@ -61,7 +61,7 @@ impl State {
         ] {
             if *field.value() != kind {
                 match *field.value() == Body::Waiting {
-                    true => *field = lucidra_kit::anim::Crossfade::new(kind, now),
+                    true => *field = lucidra_kit::anim::Crossfade::pages(kind, now),
                     false => {
                         field.show(kind, now);
                     }
