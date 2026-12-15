@@ -40,7 +40,7 @@ use lucidra_kit::empty_state::{self, EmptyState};
 use lucidra_kit::fade::Shift;
 use lucidra_kit::icon::Icon;
 use lucidra_kit::icon_button;
-use lucidra_kit::sidebar::{self, Group as SideGroup, Item, Sidebar, Storage as Meter};
+use lucidra_kit::sidebar::{self, Group as SideGroup, Item, Sidebar};
 use lucidra_kit::text;
 use lucidra_kit::themes::{self, c};
 use lucidra_kit::tokens::{Role, settings::CARD_RADIUS, settings::GUTTER, settings::HEADER};
@@ -568,7 +568,6 @@ fn item(route: Route, now: Route, s: &'static Strings) -> Item<'static, Message>
         count: None,
         active: route == now,
         lit: None,
-        quiet: route == Route::NewSmartAlbum,
         on_press: Message::Go(route),
         id: Some(route.focus_id()),
         // (flow 7 §3.11: Collapse sidebar on every entry, Add folder… on the library's)
@@ -591,21 +590,6 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         lit: Some(state.lit(r)),
         ..item(r, now, s)
     };
-    let group = |g: Group, label: &'static str, routes: &[Route]| SideGroup {
-        label,
-        open: state.group_open(g),
-        on_toggle: Message::ToggleGroup(g),
-        items: routes.iter().map(|r| item(*r, now, s)).collect(),
-        rail: None,
-    };
-    // ponytail: the Smart albums group (Ultrawide, 4K and above, New smart album) is hidden until smart
-    // albums exist (owner 2026-12-15: after v0.1.0); its routes stay so saved settings still parse.
-    // Bring it back here and in `SHOWN` below when the feature lands.
-    // ponytail: Albums is hidden until albums exist (owner 2026-12-15: Favorites first, Albums wait); its
-    // route stays so saved settings still parse. Bring it back in the Library group's two lists below.
-    // ponytail: the Organise group (Duplicates, Wallpapers, Storage) is hidden too (owner 2026-12-15: the
-    // Organise page moves to v0.2); same routes kept, same way back.
-    let collapsed = state.settings.sidebar.collapsed;
     // (counts from the catalog snapshot, formatted once per catalog; none until it is there)
     let counted = |route: Route, it: Item<'a, Message>| -> Item<'a, Message> {
         let lib = &state.library;
@@ -622,36 +606,50 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             ..it
         }
     };
-    let counted_group = |g: SideGroup<'a, Message>, routes: &[Route]| SideGroup {
-        items: g
-            .items
-            .into_iter()
-            .zip(routes)
-            .map(|(it, r)| counted(*r, it))
+    // a group's rows: the routes on the list that are not hidden (a group with none is not drawn)
+    let group = |g: Group, label: &'static str, routes: &[Route]| SideGroup {
+        label,
+        open: state.group_open(g),
+        on_toggle: Message::ToggleGroup(g),
+        items: routes
+            .iter()
+            .filter(|r| !HIDDEN.contains(r))
+            .map(|r| counted(*r, item(*r, now, s)))
             .collect(),
-        ..g
     };
-    // (the groups on screen, in order: each one's open/close motion goes with it by position)
-    const SHOWN: [Group; 2] = [Group::Library, Group::Media];
-    let groups = SHOWN.map(|g| Some((state.group_x[g.index()], state.now)));
+    // ponytail: the Smart albums group (Ultrawide, 4K and above, Smart album) is hidden until smart
+    // albums exist (owner 2026-12-15: after v0.1.0); its routes stay so saved settings still parse.
+    // Take them off `HIDDEN` when the feature lands.
+    // ponytail: Albums is hidden until albums exist (owner 2026-12-15: Favorites first, Albums wait); its
+    // route stays so saved settings still parse. Take it off `HIDDEN`.
+    // ponytail: the Tidy up group (Duplicates, Wallpapers, Storage) is hidden too (owner 2026-12-15: the
+    // Organise page moves to v0.2); same routes kept, same way back.
+    // (a group whose rows are all hidden is not drawn, title and all)
+    const HIDDEN: [Route; 8] = [
+        Albums,
+        SmartAlbums,
+        Ultrawide,
+        FourK,
+        NewSmartAlbum,
+        Duplicates,
+        Wallpapers,
+        Storage,
+    ];
+    let collapsed = state.settings.sidebar.collapsed;
+    // (every group's open/close motion goes with it by position, drawn or not)
+    let groups = Group::ALL.map(|g| Some((state.group_x[g.index()], state.now)));
     sidebar::sidebar_with(
         Sidebar {
             groups: vec![
-                counted_group(
-                    group(Group::Library, s.g_library, &[Timeline, Favorites, Folders]),
-                    &[Timeline, Favorites, Folders],
+                group(Group::YourMedia, s.g_your_media, &[Timeline, Music, Videos]),
+                group(
+                    Group::Collections,
+                    s.g_collections,
+                    &[Favorites, Albums, Folders],
                 ),
-                counted_group(
-                    group(Group::Media, s.g_media, &[Music, Videos]),
-                    &[Music, Videos],
-                ),
+                group(Group::Smart, s.g_smart, &[Ultrawide, FourK, NewSmartAlbum]),
+                group(Group::Tidy, s.g_tidy, &[Duplicates, Wallpapers, Storage]),
             ],
-            // (sizes come from the library's cached stats; none yet)
-            storage: Some(Meter {
-                label: s.storage_meter,
-                value: s.storage_unknown,
-                share: 0.0,
-            }),
             trash: item(Trash, now, s),
             settings: Item {
                 icon: Icon::Settings,
@@ -659,7 +657,6 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 count: None,
                 active: matches!(state.modal, Modal::Settings(_)),
                 lit: None,
-                quiet: false,
                 on_press: Message::OpenSettings,
                 id: Some("nav-settings"),
                 // (flow 7 §3.11: Settings has no menu)
@@ -667,8 +664,8 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             },
             collapsed,
             toggle_label: match collapsed {
-                false => s.collapse_sidebar,
-                true => s.expand_sidebar,
+                false => s.side_collapse,
+                true => s.side_expand,
             },
             toggle_keys: "Ctrl+B",
             on_toggle: Message::ToggleSidebar,

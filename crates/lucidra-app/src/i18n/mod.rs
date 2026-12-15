@@ -39,10 +39,10 @@ strings! {
     // the window buttons' tooltips (ADR 0009)
     minimise, maximise, restore, close_window,
     // sidebar
-    g_library, g_media,
+    g_your_media, g_collections, g_smart, g_tidy, g_media,
     timeline, folders, albums, favorites, smart_albums, ultrawide, four_k, new_smart_album,
     music, videos, duplicates, wallpapers, storage, trash, settings,
-    collapse_sidebar, expand_sidebar, storage_meter, storage_unknown,
+    collapse_sidebar, side_collapse, side_expand,
     // pages not built yet: an honest heading and line each (polish 2026-12-07)
     soon_albums, soon_albums_d, soon_smart, soon_smart_d,
     soon_videos, soon_videos_d, soon_duplicates, soon_duplicates_d, soon_wallpapers,

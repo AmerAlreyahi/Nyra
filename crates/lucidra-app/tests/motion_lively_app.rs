@@ -109,7 +109,7 @@ fn scenarios() -> Vec<(&'static str, Act)> {
             let _ = s.update(Message::ToggleSidebar);
         }),
         ("sidebar group (EXPAND)", |s| {
-            let _ = s.update(Message::ToggleGroup(Group::Media));
+            let _ = s.update(Message::ToggleGroup(Group::YourMedia));
         }),
         ("filter chips (GLIDE) + grid stagger", |s| {
             let _ = s.update(Message::Library(Msg::Filter(Filter::Photos)));
