@@ -951,7 +951,7 @@ pub fn shortcuts<'a>(
                     shortcut(s.p_loop_video, &["Shift", "L"]),
                     shortcut(s.k_p_ends, &["Home", "End"]),
                     shortcut(s.k_p_step, &["Shift+N", "N"]),
-                    shortcut(s.k_p_zoom, &["Z"]),
+                    shortcut(s.k_p_zoom, &["Ctrl", "Wheel"]),
                     shortcut(s.k_p_zoom_step, &["Alt", "=", "-"]),
                     shortcut(s.k_p_zoom_reset, &["Alt", "0"]),
                     shortcut(s.k_p_zoom_pan, &["Alt", "←", "→", "↑", "↓"]),
