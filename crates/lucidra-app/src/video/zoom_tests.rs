@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! docs/specs/video-zoom.md: AC-VZ-1 zoom mode, AC-VZ-2 keys, AC-VZ-4 how it works, AC-VZ-6 sizes.
+//! docs/specs/video-zoom.md: AC-VZ-1 Ctrl + wheel, AC-VZ-2 keys, AC-VZ-4 how it works, AC-VZ-6 sizes.
 use super::tests::{Fake, playing, send};
 use super::zoom::{self, MAX, Pose};
 use super::*;
@@ -27,68 +27,179 @@ fn wheel(v: &mut Video, s: &mut Settings, y: f32) {
     send(v, Msg::Wheel(ScrollDelta::Lines { x: 0.0, y }), s);
 }
 
+fn wheel_px(v: &mut Video, s: &mut Settings, y: f32) {
+    send(v, Msg::Wheel(ScrollDelta::Pixels { x: 0.0, y }), s);
+}
+
 fn at(v: &mut Video, s: &mut Settings, x: f32, y: f32) {
     send(v, Msg::Moved(Point::new(x, y)), s);
 }
 
-/// AC-VZ-1: Z toggles zoom mode; the wheel zooms only in it and is the volume otherwise (Shift
-/// still seeks); Z again leaves and returns to 100 %.
+fn ctrl(v: &mut Video, s: &mut Settings, on: bool) {
+    let m = if on {
+        iced::keyboard::Modifiers::CTRL
+    } else {
+        iced::keyboard::Modifiers::empty()
+    };
+    send(v, Msg::Modifiers(m), s);
+}
+
+/// AC-VZ-1: Ctrl + wheel zooms about the pointer with no mode, and changes neither the volume nor
+/// the position; the plain wheel is the volume and never the zoom; Ctrl+Shift+wheel seeks 1 s.
 #[test]
-fn ac_vz_1_z_toggles_and_the_wheel_zooms_only_in_zoom_mode() {
+fn ac_vz_1_ctrl_wheel_zooms_plain_wheel_is_the_volume() {
     let (mut v, f, mut s) = film();
     s.player.volume = 50;
-    wheel(&mut v, &mut s, 1.0);
-    assert_eq!(s.player.volume, 55, "off: the wheel is the volume");
-    assert!(!v.zoomed());
-    f.take();
-    key(&mut v, &mut s, Key::Zoom(ZoomKey::Mode));
-    assert!(v.zoom_mode() && !v.zoomed(), "on, still 100 %");
-    wheel(&mut v, &mut s, 1.0);
-    assert_eq!(
-        s.player.volume, 55,
-        "on: the wheel does not change the volume"
-    );
-    assert!(v.zoomed());
-    assert!((v.zoom.target().z - 1.25).abs() < 1e-5);
-    assert!(f.take().iter().any(|c| c.starts_with("view Fit 1.250")));
-    // Shift+wheel still seeks
     v.position = 40.0;
+    wheel(&mut v, &mut s, 1.0);
+    assert_eq!(s.player.volume, 55, "plain: the volume");
+    assert!(!v.zoomed(), "plain: never the zoom");
+    f.take();
+    ctrl(&mut v, &mut s, true);
+    wheel(&mut v, &mut s, 1.0);
+    assert_eq!(s.player.volume, 55, "Ctrl: the volume is untouched");
+    assert!(v.zoomed());
+    assert!((v.zoom.target().z - 1.1).abs() < 1e-5, "x1.1 a notch");
+    let told = f.take();
+    assert!(
+        told.iter().any(|c| c.starts_with("view Fit 1.100")),
+        "{told:?}"
+    );
+    assert!(!told.iter().any(|c| c.starts_with("seek")), "{told:?}");
+    assert_eq!(v.position, 40.0);
+    // a touchpad's pixels are proportional (half a notch: x1.1^0.5)
+    wheel_px(&mut v, &mut s, 20.0);
+    assert!((v.zoom.target().z - 1.1 * 1.1f32.sqrt()).abs() < 1e-4);
+    // Ctrl+Shift: the fine seek, no zoom
+    let z = v.zoom.target().z;
+    send(
+        &mut v,
+        Msg::Modifiers(iced::keyboard::Modifiers::CTRL | iced::keyboard::Modifiers::SHIFT),
+        &mut s,
+    );
+    f.take();
+    wheel(&mut v, &mut s, 1.0);
+    assert!(f.take().contains(&"seek 41 true".to_string()));
+    assert_eq!(v.zoom.target().z, z);
+    // Shift: 5 s
     send(
         &mut v,
         Msg::Modifiers(iced::keyboard::Modifiers::SHIFT),
         &mut s,
     );
     wheel(&mut v, &mut s, 1.0);
-    assert!(f.take().contains(&"seek 45 true".to_string()));
-    send(
-        &mut v,
-        Msg::Modifiers(iced::keyboard::Modifiers::empty()),
-        &mut s,
-    );
-    // Z again: off, 100 %, and the engine is told
-    key(&mut v, &mut s, Key::Zoom(ZoomKey::Mode));
-    assert!(!v.zoom_mode() && !v.zoomed());
-    assert!(
-        f.take()
-            .iter()
-            .any(|c| c.starts_with("view Fit 1.000 0.000 0.000"))
-    );
+    assert!(f.take().contains(&"seek 46 true".to_string()));
+    assert_eq!(v.zoom.target().z, z);
+    // released: the volume again
+    ctrl(&mut v, &mut s, false);
     wheel(&mut v, &mut s, 1.0);
-    assert_eq!(s.player.volume, 60, "off again: the volume");
+    assert_eq!(s.player.volume, 60);
+    assert_eq!(v.zoom.target().z, z);
+}
+
+/// AC-VZ-1: wheel-down from 200 % reaches 100 % (fit, centred) and stops there.
+#[test]
+fn ac_vz_1_wheel_down_from_200_reaches_fit_and_stops() {
+    let (mut v, _f, mut s) = film();
+    ctrl(&mut v, &mut s, true);
+    at(&mut v, &mut s, 900.0, 300.0);
+    for _ in 0..8 {
+        wheel(&mut v, &mut s, 1.0);
+    }
+    let z = v.zoom.target().z;
+    assert!(z > 2.0 && z < 2.3, "{z}");
+    for _ in 0..30 {
+        wheel(&mut v, &mut s, -1.0);
+    }
+    assert_eq!(v.zoom.target(), Pose::REST, "fit, the pan reset");
+    wheel(&mut v, &mut s, -5.0);
+    assert_eq!(v.zoom.target(), Pose::REST, "stops at fit");
+    wheel(&mut v, &mut s, 500.0);
+    assert_eq!(v.zoom.target().z, MAX, "stops at 800 %");
+}
+
+/// The root cause of the owner's report (2026-12-15): holding Z sent key repeats, each of which
+/// toggled the old zoom mode, so it was on or off by luck and the wheel fell through to the
+/// volume. There is no Z mode now; a held Z does nothing in the Player.
+#[test]
+fn ac_vz_1_a_held_z_does_nothing_and_the_wheel_stays_the_volume() {
+    let (mut v, _f, mut s) = film();
+    s.player.volume = 50;
+    let press = |repeat| {
+        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            key: iced::keyboard::Key::Character("z".into()),
+            modified_key: iced::keyboard::Key::Character("z".into()),
+            physical_key: iced::keyboard::key::Physical::Unidentified(
+                iced::keyboard::key::NativeCode::Unidentified,
+            ),
+            location: iced::keyboard::Location::Standard,
+            modifiers: iced::keyboard::Modifiers::empty(),
+            text: None,
+            repeat,
+        })
+    };
+    for i in 0..6 {
+        let m = on_event(
+            press(i > 0),
+            iced::event::Status::Ignored,
+            window::Id::unique(),
+        );
+        assert!(m.is_none(), "Z is not a Player key");
+    }
+    wheel(&mut v, &mut s, 1.0);
+    assert_eq!(s.player.volume, 55);
+    assert!(!v.zoomed());
+}
+
+/// AC-VZ-3: one toast at a time: a volume note replaces the zoom pill, and zooming replaces the
+/// volume note.
+#[test]
+fn ac_vz_3_toasts_never_stack() {
+    let (mut v, _f, mut s) = film();
+    let shown = |v: &Video| (v.volume_note.is_some(), v.zoom_pill_shown());
+    ctrl(&mut v, &mut s, true);
+    wheel(&mut v, &mut s, 3.0);
+    assert_eq!(shown(&v), (false, true), "the zoom pill");
+    ctrl(&mut v, &mut s, false);
+    wheel(&mut v, &mut s, 1.0);
+    assert_eq!(shown(&v), (true, false), "the volume note replaced it");
+    ctrl(&mut v, &mut s, true);
+    wheel(&mut v, &mut s, 1.0);
+    assert_eq!(shown(&v), (false, true), "and back");
+}
+
+/// AC-VZ-1: a double click on a zoomed picture goes back to fit (not full screen); unzoomed it
+/// is still full screen.
+#[test]
+fn ac_vz_1_double_click_resets_a_zoomed_picture() {
+    let (mut v, _f, mut s) = film();
+    key(&mut v, &mut s, Key::Zoom(ZoomKey::In));
+    key(&mut v, &mut s, Key::Zoom(ZoomKey::In));
+    for _ in 0..2 {
+        send(&mut v, Msg::StagePress, &mut s);
+        send(&mut v, Msg::StageRelease, &mut s);
+    }
+    assert_eq!(v.zoom.target(), Pose::REST);
+    assert!(!v.fullscreen);
+    for _ in 0..2 {
+        send(&mut v, Msg::StagePress, &mut s);
+        send(&mut v, Msg::StageRelease, &mut s);
+    }
+    assert!(v.fullscreen, "not zoomed: full screen as before");
 }
 
 /// AC-VZ-1: the zoom keeps the point under the pointer still, 100 %–800 %, no gap at the edges.
 #[test]
 fn ac_vz_1_zoom_about_the_pointer_in_range_without_a_gap() {
     let (mut v, _f, mut s) = film();
-    key(&mut v, &mut s, Key::Zoom(ZoomKey::Mode));
+    ctrl(&mut v, &mut s, true);
     // the pointer at the picture's top-left quarter
-    at(&mut v, &mut s, 320.0, 200.0);
+    at(&mut v, &mut s, 320.0, 300.0);
     wheel(&mut v, &mut s, 2.0);
     let p = v.zoom.target();
-    assert!((p.z - 1.5).abs() < 1e-4);
+    assert!((p.z - 1.21).abs() < 1e-4);
     // the picture point under the pointer is where it was (inside the clamp here)
-    let (px, py) = (320.0 - 640.0, 200.0 - 400.0);
+    let (px, py) = (320.0 - 640.0, 300.0 - 400.0);
     let (ux, uy) = ((px - 0.0) / 1.0, (py - 0.0) / 1.0);
     assert!((px - p.x - ux * p.z).abs() < 1e-2 && (py - p.y - uy * p.z).abs() < 1e-2);
     // far past the end: held at 800 %, never below 100 %
@@ -117,8 +228,9 @@ fn ac_vz_1_the_steps_are_a_ladder() {
 #[test]
 fn ac_vz_1_drag_pans_clamped_and_a_click_still_pauses() {
     let (mut v, f, mut s) = film();
-    key(&mut v, &mut s, Key::Zoom(ZoomKey::Mode));
-    wheel(&mut v, &mut s, 3.0); // 2.0
+    for _ in 0..3 {
+        key(&mut v, &mut s, Key::Zoom(ZoomKey::In)); // 2.0
+    }
     let z = v.zoom.target().z;
     at(&mut v, &mut s, 600.0, 400.0);
     f.take();
@@ -161,37 +273,36 @@ fn ac_vz_1_drag_pans_clamped_and_a_click_still_pauses() {
     );
 }
 
-/// AC-VZ-1: Esc leaves zoom mode first (before a menu, fullscreen), back to 100 %.
+/// AC-VZ-1: Esc leaves a zoom first (before a menu, fullscreen), back to 100 %.
 #[test]
-fn ac_vz_1_esc_leaves_zoom_mode_first_and_returns_to_100() {
+fn ac_vz_1_esc_leaves_a_zoom_first_and_returns_to_100() {
     let (mut v, f, mut s) = film();
-    key(&mut v, &mut s, Key::Zoom(ZoomKey::Mode));
-    wheel(&mut v, &mut s, 2.0);
+    key(&mut v, &mut s, Key::Zoom(ZoomKey::In));
     v.fullscreen = true;
     v.menu = Some(Menu::Audio);
     assert!(v.escape_inside());
     f.take();
     let _ = v.escape(&mut s);
-    assert!(!v.zoom_mode() && !v.zoomed());
+    assert!(!v.zoomed());
     assert!(
         v.menu.is_some() && v.fullscreen,
         "the menu and fullscreen wait"
     );
-    let _ = v.update(Msg::Key(Key::Zoom(ZoomKey::Mode)), &mut s); // (sync pushes the view)
+    let _ = v.update(Msg::Key(Key::Zoom(ZoomKey::In)), &mut s); // (sync pushes the view)
     let _ = v.escape(&mut s);
-    assert!(!v.zoom_mode());
+    assert!(!v.zoomed());
     let _ = v.escape(&mut s);
     assert!(v.menu.is_none() && v.fullscreen, "then the menu, as before");
 }
 
 /// AC-VZ-2: Alt+= / Alt+− step, Alt+0 resets the free zoom only, Alt+arrows pan; all without
-/// zoom mode, and the keys map from the events.
+/// a mode, and the keys map from the events.
 #[test]
-fn ac_vz_2_alt_keys_zoom_reset_and_pan_without_zoom_mode() {
+fn ac_vz_2_alt_keys_zoom_reset_and_pan_with_no_mode() {
     let (mut v, f, mut s) = film();
     key(&mut v, &mut s, Key::Zoom(ZoomKey::In));
     key(&mut v, &mut s, Key::Zoom(ZoomKey::In));
-    assert!(!v.zoom_mode() && v.zoomed());
+    assert!(v.zoomed());
     assert!((v.zoom.target().z - 1.5).abs() < 1e-5);
     key(&mut v, &mut s, Key::Zoom(ZoomKey::Pan(-1, 0)));
     assert!(
@@ -241,7 +352,8 @@ fn ac_vz_2_the_events_map_to_the_zoom_keys() {
     let z = |k| Some(Key::Zoom(k));
     assert_eq!(
         map(ev(K::Character("z".into()), none, plain)),
-        z(ZoomKey::Mode)
+        None,
+        "no Z mode"
     );
     assert_eq!(map(ev(K::Character("=".into()), none, alt)), z(ZoomKey::In));
     assert_eq!(
@@ -320,10 +432,9 @@ fn ac_vz_4_new_film_resets_zoom_and_the_card_is_plain() {
     assert!(f.take().iter().any(|c| c.starts_with("view Fit 1.000")));
     send(&mut v, Msg::Expand, &mut s);
     assert!(f.take().iter().any(|c| c.starts_with("view Fill 1.250")));
-    // a new film: 100 %, zoom mode off, the size stays
-    key(&mut v, &mut s, Key::Zoom(ZoomKey::Mode));
+    // a new film: 100 %, the size stays
     let _ = v.open(PathBuf::from("/films/b.mkv"), &mut s);
-    assert!(!v.zoom_mode() && !v.zoomed());
+    assert!(!v.zoomed());
     assert_eq!(v.size, VideoSize::Fill);
     assert!(
         f.take()
@@ -451,7 +562,7 @@ fn ac_vz_6_the_picture_of_each_size() {
     );
     assert_eq!(p, Pose::REST);
     assert_eq!(
-        zoom::view(VideoSize::Fit, Pose::REST, Size::ZERO).pan,
+        zoom::view(VideoSize::Fit, Pose::REST, Size::ZERO, 0).pan,
         (0.0, 0.0)
     );
 }
@@ -477,4 +588,45 @@ fn ac_vz_6_free_zoom_applies_on_top_of_the_size() {
     send(&mut v, Msg::Size(VideoSize::Fit), &mut s);
     let p = v.zoom.target();
     assert!((p.x + (1280.0 * 1.25 - 1280.0) / 2.0).abs() < 1e-2, "{p:?}");
+}
+
+/// AC-VZ-4 (the merge's known gap): a film flagged as turned (an iPhone's portrait one, stored
+/// sideways, shown a quarter turn clockwise) fits as shown, and a drag to the screen's right
+/// pushes mpv's stored frame down, not right.
+#[test]
+fn ac_vz_4_zoom_pan_follows_a_turned_film() {
+    let (mut v, f, mut s) = film();
+    // stored 1600 x 900, flagged 90: shown 900 x 1600 (portrait) in the 1280 x 800 stage
+    v.frames.as_ref().unwrap().set_rotate(90);
+    assert!((v.picture().width - 450.0).abs() < 0.5 && (v.picture().height - 800.0).abs() < 0.5);
+    for _ in 0..4 {
+        key(&mut v, &mut s, Key::Zoom(ZoomKey::In)); // 2.0
+    }
+    f.take();
+    key(&mut v, &mut s, Key::Zoom(ZoomKey::Pan(-1, 0))); // the picture 128 px to the left
+    let told = f.take();
+    let line = told.iter().find(|c| c.starts_with("view")).unwrap();
+    let p: Vec<f64> = line
+        .split(' ')
+        .skip(3)
+        .map(|n| n.parse().unwrap())
+        .collect();
+    assert_eq!(p[0], 0.0, "{line}: nothing along the stored width");
+    assert!(
+        p[1] > 0.0,
+        "{line}: left on the screen is down in the stored frame"
+    );
+    // the pure turn for each quarter: right on the screen
+    let at = Pose {
+        z: 2.0,
+        x: 10.0,
+        y: 0.0,
+    };
+    let pic = Size::new(100.0, 200.0);
+    let pan = |t| zoom::view(VideoSize::Fit, at, pic, t).pan;
+    let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6;
+    assert!(near(pan(0), (0.05, 0.0)));
+    assert!(near(pan(1), (0.0, -0.05)), "(stored height 100)");
+    assert!(near(pan(2), (-0.05, 0.0)));
+    assert!(near(pan(3), (0.0, 0.05)));
 }

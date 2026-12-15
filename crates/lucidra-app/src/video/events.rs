@@ -54,7 +54,6 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                         ("v", _) => Key::NextSubtitle,
                         ("a", _) => Key::AudioMenu,
                         ("f", _) => Key::Fullscreen,
-                        ("z", false) => Key::Zoom(ZoomKey::Mode),
                         ("0" | ")", true) => Key::Size(VideoSize::Fill),
                         ("0", false) => Key::Size(VideoSize::Fit),
                         ("1", false) => Key::Size(VideoSize::Actual),

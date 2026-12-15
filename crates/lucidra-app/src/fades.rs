@@ -48,7 +48,8 @@ impl Targets {
             panel: state.settings.player.panel && state.expanded(),
             info: viewer && state.settings.viewer.info && state.viewer.slideshow.allows_info(),
             modal: state.modal,
-            zoom: v.covers() && v.zoomed(),
+            // (one toast at a time: the volume note replaces the zoom pill)
+            zoom: v.zoom_pill_shown(),
         }
     }
 }
