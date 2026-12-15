@@ -170,7 +170,7 @@ pub fn rotated_film(path: &Path) -> bool {
         plain.as_os_str(),
     ]) && (
         // (ffmpeg 5+: a display matrix input option; older ones: the `rotate` tag the mov
-        // muxer turns into one)
+        // muxer turns into one, which mpv reads the other way round: 270 is its 90)
         run(&[
             os("-display_rotation:v:0"),
             os("-90"),
@@ -185,7 +185,7 @@ pub fn rotated_film(path: &Path) -> bool {
             os("-c"),
             os("copy"),
             os("-metadata:s:v:0"),
-            os("rotate=90"),
+            os("rotate=270"),
             path.as_os_str(),
         ])
     )
