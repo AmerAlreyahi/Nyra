@@ -168,15 +168,27 @@ pub fn rotated_film(path: &Path) -> bool {
         os("-pix_fmt"),
         os("yuv420p"),
         plain.as_os_str(),
-    ]) && run(&[
-        os("-display_rotation:v:0"),
-        os("-90"),
-        os("-i"),
-        plain.as_os_str(),
-        os("-c"),
-        os("copy"),
-        path.as_os_str(),
-    ])
+    ]) && (
+        // (ffmpeg 5+: a display matrix input option; older ones: the `rotate` tag the mov
+        // muxer turns into one)
+        run(&[
+            os("-display_rotation:v:0"),
+            os("-90"),
+            os("-i"),
+            plain.as_os_str(),
+            os("-c"),
+            os("copy"),
+            path.as_os_str(),
+        ]) || run(&[
+            os("-i"),
+            plain.as_os_str(),
+            os("-c"),
+            os("copy"),
+            os("-metadata:s:v:0"),
+            os("rotate=90"),
+            path.as_os_str(),
+        ])
+    )
 }
 
 /// A local HTTP listener that counts the connections made to it (the network-beacon tests):
