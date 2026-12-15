@@ -46,53 +46,74 @@ pub fn heading<'a>(label: &'a str) -> Element<'a, Message> {
         .into()
 }
 
-/// The column headers: over the cover's room, then Title and Artist (the words' column), Album
-/// and Time over theirs.
+/// The column headers, each exactly over its column in the rows (owner, 2026-12-15, board B):
+/// one "Title · Artist" button starting at the x of the rows' title text (after the cover's room),
+/// which cycles title up, title down, artist up, artist down and shows which is on; Album over
+/// the album column; Time at the end over the times.
 fn header<'a>(sort: SongsSort, s: &'static Strings) -> Element<'a, Message> {
-    let col = |label: &'static str, col: SongCol| -> Element<'a, Message> {
-        let on = sort.col == Some(col);
-        let arrow = match (on, sort.desc) {
-            (false, _) => "",
-            (true, false) => " ↑",
-            (true, true) => " ↓",
-        };
-        button(text::own(Role::META, format!("{label}{arrow}")))
-            .padding([4.0, 6.0])
+    let tab = |label: String, on: bool, msg: Message| -> Element<'a, Message> {
+        button(text::own(Role::META, label))
+            .padding([4.0, 0.0])
             .style(move |_, status| {
                 let hot = on || matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
-                    text_color: if hot { c().text } else { c().text_sub },
-                    background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                        .then(|| c().hover.into()),
-                    border: iced::Border::default().rounded(6),
+                    text_color: match (on, hot) {
+                        (true, _) => c().accent,
+                        (false, true) => c().text,
+                        _ => c().text_sub,
+                    },
                     ..button::Style::default()
                 }
             })
-            .on_press(Message::Library(library::Msg::MusicPage(Music::Sort(col))))
+            .on_press(msg)
             .into()
     };
-    let words = dir::row([
-        col(s.mu_title, SongCol::Title),
-        col(s.mu_artist, SongCol::Artist),
-    ])
-    .spacing(4)
-    .width(Fill);
-    let album = container(col(s.mu_album, SongCol::Album)).width(lines::ALBUM_W);
-    let time = container(col(s.mu_time, SongCol::Time))
-        .width(lines::TIME_W + 12.0)
-        .align_x(dir::end());
-    // (the rows' own padding: 12 inside the list's PAD_X - 12; the cover's 40 and gap 12)
+    let go = |col: SongCol| Message::Library(library::Msg::MusicPage(Music::Sort(col)));
+    let arrow = |col: SongCol| match (sort.col == Some(col), sort.desc) {
+        (false, _) => "",
+        (true, false) => " ↑",
+        (true, true) => " ↓",
+    };
+    let words = tab(
+        format!(
+            "{}{} · {}{}",
+            s.mu_title,
+            arrow(SongCol::Title),
+            s.mu_artist,
+            arrow(SongCol::Artist)
+        ),
+        matches!(sort.col, Some(SongCol::Title | SongCol::Artist)),
+        Message::Library(library::Msg::MusicPage(Music::SortWords)),
+    );
+    let album = tab(
+        format!("{}{}", s.mu_album, arrow(SongCol::Album)),
+        sort.col == Some(SongCol::Album),
+        go(SongCol::Album),
+    );
+    let time = tab(
+        format!("{}{}", s.mu_time, arrow(SongCol::Time)),
+        sort.col == Some(SongCol::Time),
+        go(SongCol::Time),
+    );
+    // (the rows: 12 spacing; the cover's 40 before the words, the album's and the time's widths;
+    // the list's `PAD_X - 12` plus the row's 12 is `PAD_X` at both ends)
     dir::row([
-        Space::new().width(40.0 + 12.0 - 6.0).into(),
-        words.into(),
-        album.into(),
-        time.into(),
+        Space::new().width(40.0).into(),
+        container(words).width(Fill).align_x(dir::start()).into(),
+        container(album)
+            .width(lines::ALBUM_W)
+            .align_x(dir::start())
+            .into(),
+        container(time)
+            .width(lines::TIME_W)
+            .align_x(dir::end())
+            .into(),
     ])
     .spacing(12)
     .height(HEAD_H)
     .padding(Padding {
         top: 0.0,
-        right: PAD_X - 6.0,
+        right: PAD_X,
         bottom: 4.0,
         left: PAD_X,
     })
