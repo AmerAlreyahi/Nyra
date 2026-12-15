@@ -3,7 +3,7 @@
 //! what it reports back, and [`Frames`], where the render thread leaves the newest frame for the
 //! app's video surface. No toolkit here (PLAN.md §3 dependency rule).
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 /// Video file extensions (lower case) the Player opens (AC-VIDEO-1). The installers and the
@@ -178,10 +178,32 @@ pub struct Frame {
     pub stride: usize,
     /// Increases with every published frame (the surface uploads a frame once).
     pub seq: u64,
+    /// Quarter turns clockwise the picture is shown with (0..=3): the film's rotation flag.
+    /// mpv's software renderer does not apply it, so `data` is as stored and the surface turns it.
+    pub turns: u8,
     pub data: Vec<u8>,
 }
 
 impl Frame {
+    /// Hands `put` the picture as tightly packed `RGBA` rows, turned by [`Frame::turns`] (the CPU
+    /// renderer's copy: it has no shader to turn it); the size it makes. Pixels are copied as
+    /// they are (the fourth byte is not touched).
+    pub fn pack_turned(&self, mut put: impl FnMut(&[u8])) -> (u32, u32) {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let px = |x: usize, y: usize| &self.data[y * self.stride + x * 4..][..4];
+        match self.turns % 4 {
+            0 => (0..h).for_each(|y| put(&self.data[y * self.stride..][..w * 4])),
+            // (the turned picture's pixel (x, y) is the stored one the clockwise turn put there)
+            1 => (0..w).for_each(|y| (0..h).for_each(|x| put(px(y, h - 1 - x)))),
+            2 => (0..h).for_each(|y| (0..w).for_each(|x| put(px(w - 1 - x, h - 1 - y)))),
+            _ => (0..w).for_each(|y| (0..h).for_each(|x| put(px(w - 1 - y, x)))),
+        }
+        match self.turns % 2 {
+            1 => (self.height, self.width),
+            _ => (self.width, self.height),
+        }
+    }
+
     /// Makes room for `w × h` (rows of 64-byte multiples); reuses the buffer when it fits.
     pub fn reserve(&mut self, w: u32, h: u32) {
         let stride = (w as usize * 4).next_multiple_of(64);
@@ -232,8 +254,12 @@ pub struct Frames {
     front: Mutex<Frame>,
     /// The surface's size in physical px (`w << 32 | h`; 0: not drawn yet).
     target: AtomicU64,
-    /// The video's display size (`w << 32 | h`; 0: no video yet), from mpv's `dwidth`/`dheight`.
+    /// The video's display size (`w << 32 | h`; 0: no video yet), from mpv's `dwidth`/`dheight`
+    /// (as stored: mpv does not swap it for a rotated film).
     video: AtomicU64,
+    /// The film's rotation flag in quarter turns clockwise (0..=3), from mpv's
+    /// `video-out-params/rotate`: an iPhone's portrait film is stored sideways and flagged 90.
+    turns: AtomicU8,
     /// A [`VideoEvent::Frame`] is out and no frame was taken since (one wake-up at a time).
     pending: AtomicBool,
     /// Published frames, ever (`--self-test-video`, the perf numbers).
@@ -256,6 +282,7 @@ impl Default for Frames {
             front: Mutex::default(),
             target: AtomicU64::default(),
             video: AtomicU64::default(),
+            turns: AtomicU8::default(),
             pending: AtomicBool::default(),
             published: AtomicU64::default(),
             gap_us: AtomicU64::default(),
@@ -314,6 +341,29 @@ impl Frames {
 
     pub fn video(&self) -> (u32, u32) {
         unpack(self.video.load(Ordering::Relaxed))
+    }
+
+    /// The film's rotation flag, in degrees clockwise (mpv's `rotate`). Only the quarter turns
+    /// are kept; any other angle shows as stored.
+    pub fn set_rotate(&self, degrees: i64) {
+        let turns = match degrees.rem_euclid(360) {
+            d if d % 90 == 0 => (d / 90) as u8,
+            _ => 0,
+        };
+        if self.turns.swap(turns, Ordering::Relaxed) != turns {
+            self.signal(|w| w.resized = true);
+        }
+    }
+
+    /// Quarter turns clockwise the picture is shown with (0..=3).
+    pub fn turns(&self) -> u8 {
+        self.turns.load(Ordering::Relaxed)
+    }
+
+    /// The size the picture is shown at: the video's, width and height swapped for a quarter turn
+    /// (layout, fitting, the subtitle lift).
+    pub fn display(&self) -> (u32, u32) {
+        turned(self.video(), self.turns())
     }
 
     /// The newest frame, locked, if it is newer than `seen`; taking it allows the next wake-up.
@@ -383,6 +433,7 @@ impl Frames {
             f.seq += 1;
         }
         self.video.store(0, Ordering::Relaxed);
+        self.turns.store(0, Ordering::Relaxed);
     }
 
     /// The file loaded: its frames are published again (and the current one rendered again,
@@ -438,6 +489,14 @@ impl Frames {
         w.update = false;
         w.resized = false;
         Some(resized)
+    }
+}
+
+/// `size` as shown after `turns` quarter turns: width and height swap on an odd count.
+pub fn turned(size: (u32, u32), turns: u8) -> (u32, u32) {
+    match turns % 2 {
+        1 => (size.1, size.0),
+        _ => size,
     }
 }
 

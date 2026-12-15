@@ -560,11 +560,17 @@ fn render_loop(api: &ffi::VideoApi, ctx: Ctx, frames: &Frames, on_event: &dyn Fn
         // (mpv's first frame can come before its size reaches the event thread: render it at
         // the surface's size, letterboxed by mpv, rather than skip it — a skipped frame stalls
         // mpv's start by ~200 ms)
-        let (w, h) = fit(frames.video(), frames.target()).unwrap_or(match frames.target() {
+        // (mpv's software renderer draws the film as stored, ignoring its rotation flag: it is
+        // rendered into the target turned back, and the surface turns the picture)
+        // ponytail: SDR colours only, as the render API gives them; HDR waits for the GPU path.
+        let turns = frames.turns();
+        let target = crate::video::turned(frames.target(), turns);
+        let (w, h) = fit(frames.video(), target).unwrap_or(match target {
             (0, _) | (_, 0) => (1280, 720),
             t => t,
         });
         back.reserve(w, h);
+        back.turns = turns;
         if !render(api, ctx, &mut back) {
             continue;
         }

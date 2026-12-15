@@ -145,6 +145,40 @@ pub fn ffmpeg() -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
+/// A 160 × 90 landscape MP4 flagged as an iPhone flags a portrait film (a display matrix of
+/// -90 degrees, which mpv reports as `rotate` 90): it is stored sideways and shows upright.
+/// `false` when ffmpeg could not make it.
+pub fn rotated_film(path: &Path) -> bool {
+    let plain = path.with_extension("plain.mp4");
+    let run = |args: &[&std::ffi::OsStr]| {
+        std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y"])
+            .args(args)
+            .status()
+            .is_ok_and(|s| s.success())
+    };
+    let os = |s: &'static str| std::ffi::OsStr::new(s);
+    run(&[
+        os("-f"),
+        os("lavfi"),
+        os("-i"),
+        os("testsrc2=s=160x90:r=5:d=2"),
+        os("-c:v"),
+        os("mpeg4"),
+        os("-pix_fmt"),
+        os("yuv420p"),
+        plain.as_os_str(),
+    ]) && run(&[
+        os("-display_rotation:v:0"),
+        os("-90"),
+        os("-i"),
+        plain.as_os_str(),
+        os("-c"),
+        os("copy"),
+        path.as_os_str(),
+    ])
+}
+
 /// A local HTTP listener that counts the connections made to it (the network-beacon tests):
 /// its URL and a counter read after the test's wait.
 pub fn listener() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
