@@ -10,6 +10,7 @@
 //! on the fly while comparing (no folded copies) and refills the one reused hit list.
 use crate::app::SettingsPage;
 use crate::i18n::{self, Strings};
+use crate::view::shortcuts::SHEET;
 
 /// The most hits listed (the rest are counted).
 pub const MAX_HITS: usize = 8;
@@ -49,6 +50,16 @@ pub enum Spot {
     LibraryFolders,
     SkipHidden,
     ThumbCache,
+    /// General's rows.
+    StartPage,
+    OpenShortcuts,
+    /// Network & privacy's kept-here rows.
+    Resume,
+    /// About's licence and credits.
+    Licence,
+    Credits,
+    /// A row of Settings › Shortcuts, by its place in `view::shortcuts::SHEET`.
+    Shortcut(u8),
 }
 
 impl Spot {
@@ -64,6 +75,10 @@ impl Spot {
             Spot::SlideshowInterval => 0.3,
             Spot::SlideshowShuffle => 0.65,
             Spot::SlideshowTransition => 1.0,
+            Spot::StartPage | Spot::Licence => 0.0,
+            Spot::OpenShortcuts | Spot::Resume => 1.0,
+            Spot::Credits => 0.8,
+            Spot::Shortcut(i) => i as f32 / (SHEET.len() - 1) as f32,
             Spot::SkipHidden => 0.6,
             Spot::ThumbCache => 1.0,
             Spot::AutoNext => 0.08,
@@ -116,7 +131,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 34] = [
+pub static INDEX: [Entry; 39] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -305,7 +320,72 @@ pub static INDEX: [Entry; 34] = [
         |s| s.media_keys_d,
         |s| s.kw_media_keys,
     ),
+    row(
+        P::General,
+        Spot::StartPage,
+        |s| s.start_page,
+        |s| s.start_page_d,
+        |s| s.kw_start_page,
+    ),
+    row(
+        P::General,
+        Spot::OpenShortcuts,
+        |s| s.shortcuts_title,
+        |s| s.open_shortcuts_d,
+        |s| s.kw_shortcuts,
+    ),
+    row(
+        P::Network,
+        Spot::Resume,
+        |s| s.resume_positions,
+        |s| s.resume_positions_d,
+        |s| s.kw_resume,
+    ),
+    row(
+        P::About,
+        Spot::Licence,
+        |s| s.view_licence,
+        |s| s.licence_d,
+        |s| s.kw_licence,
+    ),
+    row(
+        P::About,
+        Spot::Credits,
+        |s| s.made_by_others,
+        |s| s.made_by_others_d,
+        |s| s.kw_credits,
+    ),
 ];
+
+/// Every shortcut of the sheet as a search entry, built from the sheet itself (no second list).
+pub static SHORTCUTS: [Entry; SHEET.len()] = shortcut_entries();
+
+const fn shortcut_entries() -> [Entry; SHEET.len()] {
+    const BLANK: Entry = page(P::Shortcuts, |s| s.settings_shortcuts, |s| s.page_shortcuts);
+    let mut out = [BLANK; SHEET.len()];
+    let mut i = 0;
+    while i < SHEET.len() {
+        out[i] = row(
+            P::Shortcuts,
+            Spot::Shortcut(i as u8),
+            SHEET[i].label,
+            |_| "",
+            |_| "",
+        );
+        i += 1;
+    }
+    out
+}
+
+/// Every entry: the index, then the shortcuts. A hit is a position in this order.
+fn all() -> impl Iterator<Item = &'static Entry> {
+    INDEX.iter().chain(SHORTCUTS.iter())
+}
+
+/// The entry at position `i` of [`all`].
+pub fn entry(i: usize) -> &'static Entry {
+    INDEX.get(i).unwrap_or_else(|| &SHORTCUTS[i - INDEX.len()])
+}
 
 /// The servers the Sources page lists (product names: never translated).
 pub const SERVERS: [&str; 3] = ["Immich", "Navidrome · OpenSubsonic", "Jellyfin"];
@@ -324,7 +404,7 @@ impl Default for Find {
         Find {
             query: String::new(),
             // room for every entry once: a keystroke never grows it
-            hits: Vec::with_capacity(INDEX.len()),
+            hits: Vec::with_capacity(INDEX.len() + SHORTCUTS.len()),
             at: 0,
         }
     }
@@ -366,7 +446,7 @@ impl Find {
 
     /// The hits listed.
     pub fn shown(&self) -> impl Iterator<Item = &'static Entry> + '_ {
-        self.hits.iter().take(MAX_HITS).map(|i| &INDEX[*i as usize])
+        self.hits.iter().take(MAX_HITS).map(|i| entry(*i as usize))
     }
 
     /// The `i`th hit listed.
@@ -403,13 +483,13 @@ pub fn find(query: &str, s: &Strings, en: &Strings, out: &mut Vec<u8>) {
             })
         })
     };
-    for (i, e) in INDEX.iter().enumerate() {
+    for (i, e) in all().enumerate() {
         if in_title(e) {
             out.push(i as u8);
         }
     }
     let titled = out.len();
-    for (i, e) in INDEX.iter().enumerate() {
+    for (i, e) in all().enumerate() {
         if !out[..titled].contains(&(i as u8)) && anywhere(e) {
             out.push(i as u8);
         }
