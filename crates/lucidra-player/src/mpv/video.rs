@@ -197,6 +197,11 @@ impl VideoMpv {
             (c"idle", c"yes".into()),
             // the last frame stays at the end (Replay), `eof-reached` says it ended
             (c"keep-open", c"yes".into()),
+            // the software renderer cannot turn a picture, but mpv still lays the frame out as a
+            // turned one when the film's flag is applied (and asserts in `mp_image_crop` on a
+            // film flagged 90: the render aborts); so no rotation is applied: the frame comes as
+            // stored and the app turns it by the flag read from `video-dec-params/rotate`
+            (c"video-rotate", c"no".into()),
             (c"osd-level", c"0".into()),
             (c"osd-bar", c"no".into()),
             (c"stop-screensaver", c"no".into()),
@@ -578,12 +583,20 @@ fn render_loop(api: &ffi::VideoApi, ctx: Ctx, frames: &Frames, on_event: &dyn Fn
         // (mpv's first frame can come before its size reaches the event thread: render it at
         // the surface's size, letterboxed by mpv, rather than skip it — a skipped frame stalls
         // mpv's start by ~200 ms)
-        let (w, h) = crate::video::render_size(frames.video(), frames.target(), frames.full())
-            .unwrap_or(match frames.target() {
+        // (mpv's software renderer draws the film as stored, ignoring its rotation flag: it is
+        // rendered into the target turned back, and the surface turns the picture; a size preset or
+        // a zoom renders at the whole stage)
+        // ponytail: SDR colours only, as the render API gives them; HDR waits for the GPU path.
+        let turns = frames.turns();
+        let target = crate::video::turned(frames.target(), turns);
+        let (w, h) = crate::video::render_size(frames.video(), target, frames.full()).unwrap_or(
+            match target {
                 (0, _) | (_, 0) => (1280, 720),
                 t => t,
-            });
+            },
+        );
         back.reserve(w, h);
+        back.turns = turns;
         if !render(api, ctx, &mut back) {
             continue;
         }

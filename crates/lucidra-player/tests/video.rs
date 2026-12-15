@@ -111,6 +111,55 @@ fn ac_video_2_a_clip_loads_renders_frames_and_ends() {
     engine.shutdown();
 }
 
+/// AC-ROT-1: a film flagged as rotated (an iPhone's portrait film) reports its quarter turns; its
+/// frames are published as stored and carry the turns, and the display size is the stored one with
+/// width and height swapped. A plain film reports none.
+#[test]
+fn ac_rot_1_a_flagged_film_reports_its_quarter_turns() {
+    let _one = serial();
+    if !support::ffmpeg() {
+        eprintln!("SKIP (no ffmpeg here)");
+        return;
+    }
+    let Some((engine, rx)) = engine() else {
+        return;
+    };
+    let dir = support::temp_dir("video-rotated");
+    let file = dir.join("portrait.mp4");
+    assert!(support::rotated_film(&file), "ffmpeg made the film");
+    let frames = engine.frames();
+    frames.set_target(200, 200);
+    engine.load(&file, 0.0, true);
+    let (frame, seen) = wait_for(&rx, 10, |e| *e == VideoEvent::Frame);
+    assert!(
+        frame.is_some() || seen.contains(&VideoEvent::Frame),
+        "a frame"
+    );
+    // (older mpv knows the flag a little after the first frame)
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while frames.turns() != 1 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(frames.turns(), 1, "mpv's rotate 90 is one quarter turn");
+    assert_eq!(frames.video(), (160, 90), "stored sideways");
+    assert_eq!(frames.display(), (90, 160), "shown upright: sides swapped");
+    // (a frame rendered before mpv's reconfig reached us is rendered again once the turn is known)
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let (turns, size) = loop {
+        let got = {
+            let f = frames.take(0).expect("a published frame");
+            (f.turns, (f.width, f.height))
+        };
+        if got.0 == 1 || Instant::now() > deadline {
+            break got;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(turns, 1, "the frame says how to turn it");
+    assert_eq!(size, (160, 90), "pixels as stored");
+    engine.shutdown();
+}
+
 /// AC-AB-1, AC-AB-3, AC-AB-5, review_ab_4: real mpv wraps position back to A inside `[A, B]`
 /// without firing Ended, honors `loop-file=inf` past the clip's length without firing Ended, and
 /// finishes normally once both are cleared. Properties are configured before each `load` so there

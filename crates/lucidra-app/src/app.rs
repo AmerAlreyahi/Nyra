@@ -465,3 +465,7 @@ use self::helpers::*;
 #[cfg(test)]
 #[path = "app_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "exit_fade_tests.rs"]
+mod exit_fade_tests;

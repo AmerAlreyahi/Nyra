@@ -252,7 +252,14 @@ impl Pipeline {
         };
         let at = match backdrop.source {
             // the frame letterboxed into the surface, as the video pass draws it
-            Source::Video => contain(frame_size, backdrop.at),
+            // (a film turned by its rotation flag is shown with its sides swapped)
+            Source::Video => contain(
+                match backdrop.turns % 2 {
+                    1 => (frame_size.1, frame_size.0),
+                    _ => frame_size,
+                },
+                backdrop.at,
+            ),
             Source::Image(_) => backdrop.at,
         };
         let (w, h) = (self.screen.0 as f32, self.screen.1 as f32);

@@ -1171,3 +1171,23 @@ fn breaker5_frames_become_images_on_the_cpu_renderer() {
     assert_eq!(pixels[0], 5);
     assert_eq!(pixels.as_ptr(), before, "no allocation per frame");
 }
+
+/// AC-ROT-1: the subtitle lift reads the picture's shape as shown: a film flagged as rotated has
+/// its sides swapped (a portrait film has side bars, no letterbox bars).
+#[test]
+fn ac_rot_1_the_subtitle_lift_uses_the_turned_shape() {
+    let mut v = Video {
+        viewport: iced::Size::new(1280.0, 1000.0),
+        ..Video::default()
+    };
+    let frames = lucidra_player::Frames::new();
+    frames.set_video(1920, 1080);
+    v.frames = Some(frames.clone());
+    let upright = v.sub_lift();
+    frames.set_rotate(90);
+    assert_ne!(
+        v.sub_lift(),
+        upright,
+        "portrait is taller than the stage: no bar to lift over"
+    );
+}

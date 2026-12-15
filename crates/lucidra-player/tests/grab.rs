@@ -61,6 +61,28 @@ fn ac_vt_1_frames_come_from_10_then_25_then_50_percent() {
     assert_near(got[2], 130.0, "50 %");
 }
 
+/// AC-ROT-2: a frame grabbed from a film flagged as rotated (an iPhone's portrait film, stored
+/// sideways) is upright: thumbnails and seek previews are taller than wide.
+#[test]
+fn ac_rot_2_a_flagged_film_is_grabbed_upright() {
+    let _one = serial();
+    if !need_ffmpeg() || !mpv_here() {
+        return;
+    }
+    let d = Dir::new("vt-rotated");
+    let film = d.0.join("portrait.mp4");
+    assert!(support::rotated_film(&film), "ffmpeg made the film");
+    let mut size = None;
+    grab::frames(&film, &d.scratch(), &|| false, &mut |b| {
+        let img = image::load_from_memory_with_format(b, image::ImageFormat::Jpeg).unwrap();
+        size = Some((img.width(), img.height()));
+        true
+    })
+    .unwrap();
+    let (w, h) = size.expect("a frame");
+    assert!(h > w, "stored 160 x 90, shown upright: got {w} x {h}");
+}
+
 #[test]
 fn ac_vt_1_a_good_first_frame_stops_the_grab() {
     let _one = serial();
