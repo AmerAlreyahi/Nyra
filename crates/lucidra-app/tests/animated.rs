@@ -608,8 +608,6 @@ fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
         frames_shown >= 100,
         "expected 100 frames through real pool, got {frames_shown}"
     );
-    tick_times_us.sort_unstable();
-    let median_us = tick_times_us[tick_times_us.len() / 2];
 
     // Pause -> timer off (CPU = 0).
     let _ = s.update(Message::Viewer(ViewerMsg::Key(Key::NextPhoto)));
@@ -624,6 +622,8 @@ fn review_an_10_perf_real_pool_and_rss_100_frame_1080p_gif() {
 
     #[cfg(target_os = "linux")]
     {
+        tick_times_us.sort_unstable();
+        let median_us = tick_times_us[tick_times_us.len() / 2];
         let rss_after_kib = proc_mem_kib("VmRSS:").unwrap_or(0);
         let hwm_kib = proc_mem_kib("VmHWM:").unwrap_or(0);
         let rss_before_mib = rss_before_kib as f64 / 1024.0;
