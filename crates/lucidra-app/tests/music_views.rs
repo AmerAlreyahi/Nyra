@@ -236,6 +236,9 @@ fn ac_mv_2_no_recent_songs_no_recent_shelf() {
     let mut s = state();
     page(&mut s);
     s.settings.player.recent.clear();
+    // (the shelf is frozen while the page is shown: back to the page, it reads the list again)
+    let _ = s.update(Message::Go(Route::Videos));
+    let _ = s.update(Message::Go(Route::Music));
     let t = shown(&s);
     assert!(!t.iter().any(|(_, x)| x == "Recently played"));
     assert!(t.iter().any(|(_, x)| x == "Recently added"));
