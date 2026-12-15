@@ -28,6 +28,12 @@ fn missing(_: &Path, _: &Path, _: f64, _: &dyn Fn() -> bool) -> Result<Vec<u8>, 
     Err(Fail::NoLibrary)
 }
 
+static TRIES: AtomicUsize = AtomicUsize::new(0);
+fn unavailable(_: &Path, _: &Path, _: f64, _: &dyn Fn() -> bool) -> Result<Vec<u8>, Fail> {
+    TRIES.fetch_add(1, Ordering::Relaxed);
+    Err(Fail::Unavailable)
+}
+
 fn dir(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("lucidra-sp-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -302,4 +308,56 @@ fn ac_sp_1_each_slot_is_taken_at_its_middle() {
         vec![35],
         "slot 3 of 10 s is shown by the frame at 35 s"
     );
+}
+
+/// Review 1: a helper that cannot start is a strike each time: hovering again and again starts at
+/// most three attempts, then previews stop for the film.
+#[test]
+fn ac_sp_4_a_helper_that_cannot_start_is_tried_three_times_not_on_every_hover() {
+    let (mut v, _d) = film("unavail", unavailable);
+    TRIES.store(0, Ordering::Relaxed);
+    for i in 0..40 {
+        let _ = v.seek_hover(Some(5.0 + i as f32 * 4.0));
+        if v.seek.flying.is_some() {
+            let _ = finish(&mut v);
+        }
+    }
+    assert_eq!(TRIES.load(Ordering::Relaxed), 3);
+    assert!(v.seek.dead);
+}
+
+/// Review 4: a job whose thread never answered is a failure, not a grab in flight for ever.
+#[test]
+fn ac_sp_2_a_job_that_never_answered_is_a_failure() {
+    let (mut v, _d) = film("lost", never);
+    let _ = v.seek_hover(Some(55.0));
+    let (token, slot) = (v.seek.token, 5);
+    let lost = or_failed(None, token, slot, None);
+    assert!(matches!(lost.outcome, Outcome::Failed));
+    let _ = v.seek_made(lost);
+    assert!(v.seek.failed.contains(&5));
+    assert!(
+        v.seek.flying.as_ref().is_none_or(|f| f.0 != 5),
+        "slot 5 is no longer in flight"
+    );
+}
+
+/// Review 6: the cache directory is looked up once, at the first hover.
+#[test]
+fn ac_sp_2_the_cache_dir_is_looked_up_at_the_first_hover_only() {
+    let d = dir("cachedir");
+    let path = d.join("film.mp4");
+    std::fs::write(&path, vec![1u8; 4096]).unwrap();
+    let mut v = Video {
+        path: Some(path),
+        duration: Some(200.0),
+        ..Video::default()
+    };
+    v.seek.source = never;
+    assert!(v.seek.cache.is_none(), "nothing looked up before a hover");
+    let _ = v.seek_hover(Some(5.0));
+    let first = v.seek.cache.clone();
+    assert_eq!(first, lucidra_core::paths::cache_dir());
+    let _ = v.seek_hover(Some(25.0));
+    assert_eq!(v.seek.cache, first);
 }
