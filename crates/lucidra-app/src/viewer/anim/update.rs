@@ -181,12 +181,37 @@ impl Viewer {
                     let now = self.now();
                     self.anim.toggle_pause(now);
                     if self.anim.is_playing() {
+                        self.anim.pending_seek = None;
                         self.anim_decode_ahead();
                     }
                 }
             }
             Msg::StepFrame(delta) => {
                 if !self.anim.active || !self.anim.paused {
+                    return Task::none();
+                }
+                // Round-4 item 6a: if a seek is already in flight, accumulate from `pending_seek`
+                // instead of losing extra `,`/`.` presses.
+                if let Some(base) = self.anim.pending_seek {
+                    let target = if delta > 0 {
+                        let next = base.saturating_add(delta as usize);
+                        match self.anim.known_total {
+                            Some(t) if t > 0 => next % t,
+                            _ => next,
+                        }
+                    } else if delta < 0 {
+                        match base.checked_sub((-delta) as usize) {
+                            Some(prev) => prev,
+                            None => self
+                                .anim
+                                .known_total
+                                .and_then(|t| t.checked_sub(1))
+                                .unwrap_or(0),
+                        }
+                    } else {
+                        return Task::none();
+                    };
+                    self.anim_seek_frame(target);
                     return Task::none();
                 }
                 if delta > 0 {
@@ -265,6 +290,7 @@ impl Viewer {
                 if !is_live(self, generation) {
                     return Task::none();
                 }
+                self.anim.pending_seek = None;
                 let want_flip = self
                     .anim
                     .path
@@ -336,6 +362,7 @@ impl Viewer {
             return;
         };
         let generation = self.cancel_and_bump();
+        self.anim.pending_seek = seek_to;
         if keep_ring {
             self.anim.shrink_to_budget();
         } else {
@@ -519,7 +546,8 @@ impl Viewer {
             self.anim.stop();
             return;
         }
-        self.restart_after_current(room, None, None, true);
+        let pending = self.anim.pending_seek;
+        self.restart_after_current(room, pending, None, pending.is_none());
     }
 
     /// Re-keys `anim.path` across a rename without cancelling or rewinding in-flight work
@@ -538,7 +566,8 @@ impl Viewer {
             return;
         }
         let want_flip = self.turns.get(path).is_some_and(|t| t.flip);
-        self.restart_after_current(self.room(), None, Some(want_flip), false);
+        let pending = self.anim.pending_seek;
+        self.restart_after_current(self.room(), pending, Some(want_flip), false);
     }
 
     /// Submits a bounded decode-ahead batch to the existing decode pool when the ring is empty

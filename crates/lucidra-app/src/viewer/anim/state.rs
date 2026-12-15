@@ -89,6 +89,9 @@ pub struct AnimState {
     pub decoding: bool,
     /// Slots reserved for frames currently being decoded by the active pool batch (review item 2).
     pub in_flight_decode: usize,
+    /// Target frame index of an in-flight paused `,`/`.` seek (accumulated on repeated presses
+    /// and preserved across viewport resize, round-4 item 6).
+    pub pending_seek: Option<usize>,
     /// Shared streaming decoder held for decode-ahead jobs on the pool (never locked on UI thread).
     pub decoder: DecoderCell,
     /// Shared bytes + decode-budget reservation reused from `open_with` (review item 15).
@@ -133,6 +136,7 @@ impl AnimState {
         self.stream_ended = false;
         self.decoding = false;
         self.in_flight_decode = 0;
+        self.pending_seek = None;
         self.decoder = DecoderCell::default();
         self.source = None;
         self.peak_bytes = 0;

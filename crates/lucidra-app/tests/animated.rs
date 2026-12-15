@@ -1095,3 +1095,89 @@ fn review4_an_3_resize_has_no_pause_and_rename_decodes_zero_extra_frames() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Round-4 item 6: (a) pressing `.` multiple times while a seek is in flight accumulates the
+/// target frame instead of losing extra presses; (b) a viewport resize during a pending seek
+/// preserves the seek target and lands on the requested frame at the new size.
+#[test]
+fn review4_an_6_seek_accumulates_presses_and_survives_resize() {
+    use lucidra_app::viewer::Key;
+
+    let dir = std::env::temp_dir().join(format!("lucidra-review4-an-6-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let gif_path = dir.join("seek.gif");
+    let spec: Vec<([u8; 3], u32)> = (0..16)
+        .map(|i| ([((i * 15) % 255) as u8, 100, 200], 50))
+        .collect();
+    std::fs::write(&gif_path, img_test::animated_gif(128, 96, &spec, Some(1))).unwrap();
+
+    let t0 = Instant::now();
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.now = t0;
+    s.viewer.clock = Some(t0);
+    let mut rx = s.viewer.take_done_rx().expect("pool channel");
+    let _ = s.viewer.open_list(vec![gif_path], 0, SIZE, None);
+
+    // Wait for frame 0 to arrive, then pause and clear ring so `.` triggers a pool seek.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while s.viewer.anim.current.is_none() && Instant::now() < deadline {
+        while let Ok(done) = rx.try_recv() {
+            let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
+        }
+        std::thread::yield_now();
+    }
+    assert_eq!(s.viewer.anim.current.as_ref().unwrap().index, 0);
+
+    // Pause and drain ring so pressing `.` uses the pool seek path.
+    let _ = s.update(Message::Viewer(ViewerMsg::Key(Key::NextPhoto)));
+    assert!(s.viewer.anim.paused);
+    s.viewer.anim.ring.clear();
+
+    // (a) Press `.` three times rapidly before the first seek lands -> must land on frame 3!
+    let _ = s.update(Message::Viewer(ViewerMsg::Key(Key::NextFrame)));
+    let _ = s.update(Message::Viewer(ViewerMsg::Key(Key::NextFrame)));
+    let _ = s.update(Message::Viewer(ViewerMsg::Key(Key::NextFrame)));
+
+    let seek_deadline = Instant::now() + Duration::from_secs(2);
+    while s.viewer.anim.current.as_ref().unwrap().index != 3 && Instant::now() < seek_deadline {
+        if let Ok(done) = rx.try_recv() {
+            let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
+        } else {
+            std::thread::yield_now();
+        }
+    }
+    assert_eq!(
+        s.viewer.anim.current.as_ref().unwrap().index,
+        3,
+        "pressing `.` 3 times while a seek is running must accumulate target to frame 3"
+    );
+
+    // (b) Press `.` twice (target = 5) and immediately resize viewport -> must STILL land on 5
+    // at the new room size (<= 64x48)!
+    s.viewer.anim.ring.clear();
+    let _ = s.update(Message::Viewer(ViewerMsg::Key(Key::NextFrame)));
+    let _ = s.update(Message::Viewer(ViewerMsg::Key(Key::NextFrame)));
+    let _ = s.update(Message::Viewer(ViewerMsg::Viewport(Size::new(64.0, 48.0))));
+
+    let resize_deadline = Instant::now() + Duration::from_secs(2);
+    while s.viewer.anim.current.as_ref().unwrap().index != 5 && Instant::now() < resize_deadline {
+        if let Ok(done) = rx.try_recv() {
+            let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
+        } else {
+            std::thread::yield_now();
+        }
+    }
+    let cur = s.viewer.anim.current.as_ref().unwrap();
+    assert_eq!(
+        cur.index, 5,
+        "resize during a pending seek must keep the seek target and land on frame 5"
+    );
+    assert!(
+        cur.width <= 64 && cur.height <= 48,
+        "seek frame after resize must be decoded at new room size <= 64x48, got {}x{}",
+        cur.width,
+        cur.height
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
