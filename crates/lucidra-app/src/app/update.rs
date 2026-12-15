@@ -25,7 +25,9 @@ impl State {
             .then(|| self.viewer.current().cloned())
             .flatten();
         let held_before = self.holds_chrome();
+        self.freeze_recent();
         let task = self.step(message);
+        self.follow_recent();
         // a menu, panel or dialog that let go (Esc, a click outside, ×) restarts every idle
         // clock: the chrome does not vanish at the next beat (AC-UXF-1)
         if held_before && !self.holds_chrome() {
@@ -200,9 +202,8 @@ impl State {
         self.want_thumbs();
         // Recently played's covers, only while the Music page is on screen (owner 2026-12-12)
         if self.route() == Route::Music && !self.expanded() && !self.viewer.shown {
-            let covers = (self.player)
-                .ask_recent_art(&self.settings.player.recent)
-                .map(Message::Player);
+            let recent = (self.recent_view.as_deref()).unwrap_or(&self.settings.player.recent);
+            let covers = (self.player).ask_recent_art(recent).map(Message::Player);
             return Task::batch([task, covers]);
         }
         task
@@ -238,7 +239,7 @@ impl State {
             }
             Message::PlayRecent(i) => {
                 // (the file is looked for off the UI thread; one that is gone is not queued)
-                if let Some(r) = self.settings.player.recent.get(i) {
+                if let Some(r) = self.recent_shown().get(i) {
                     let path = std::path::PathBuf::from(&r.path);
                     return self.open_paths(vec![path], true, false);
                 }

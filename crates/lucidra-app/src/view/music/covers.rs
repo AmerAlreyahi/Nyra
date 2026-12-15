@@ -105,7 +105,7 @@ fn body<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Me
         return Space::new().into();
     }
     let vis = lib.visible();
-    let recent = &state.settings.player.recent;
+    let recent = state.recent_shown();
     let width = (size.width - 2.0 * PAD_X).max(1.0);
     let plan = lib.plan(
         width,

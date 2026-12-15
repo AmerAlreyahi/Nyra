@@ -626,7 +626,14 @@ fn owner_2026_12_15_song_panel_floats_over_the_stage() {
                     let _ = s.update(Message::Current(C::Panel));
                 }
                 settle(&mut s);
-                testing::render_rgba(|| lucidra_app::view::view(&s), size, 1.0, ThemeId::Sapphire, dir).2
+                testing::render_rgba(
+                    || lucidra_app::view::view(&s),
+                    size,
+                    1.0,
+                    ThemeId::Sapphire,
+                    dir,
+                )
+                .2
             };
             let closed = draw(None);
             for tab in [Tab::UpNext, Tab::Info] {
