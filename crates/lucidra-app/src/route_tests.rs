@@ -8,7 +8,6 @@ fn ac_polish_8_pages_not_built_yet_say_what_comes() {
     use crate::i18n::LANGUAGES;
     let placeholders = [
         Route::Albums,
-        Route::Favorites,
         Route::SmartAlbums,
         Route::Ultrawide,
         Route::FourK,
@@ -23,7 +22,6 @@ fn ac_polish_8_pages_not_built_yet_say_what_comes() {
         let s = lang.strings;
         let copy = |soon: Soon| match soon {
             Soon::Albums => (s.soon_albums, s.soon_albums_d),
-            Soon::Favorites => (s.soon_favorites, s.soon_favorites_d),
             Soon::Smart => (s.soon_smart, s.soon_smart_d),
             Soon::Videos => (s.soon_videos, s.soon_videos_d),
             Soon::Duplicates => (s.soon_duplicates, s.soon_duplicates_d),
@@ -47,7 +45,7 @@ fn ac_polish_8_pages_not_built_yet_say_what_comes() {
         heads.dedup();
         assert_eq!(
             heads.len(),
-            8,
+            7,
             "{}: one heading per kind of page",
             lang.code
         );

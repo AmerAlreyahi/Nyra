@@ -1169,6 +1169,7 @@ fn ac_ml_4_a_folder_opens_by_height_and_the_rows_below_follow() {
         height: 100,
         date: 20_400 * 86_400,
         duration_ms: 0,
+        favorite: false,
     });
     cat.timeline.push(0);
     let mut s = State::new(Settings::default());

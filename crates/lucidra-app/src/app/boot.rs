@@ -86,6 +86,10 @@ impl State {
                 crate::view::library::Body::Waiting,
                 Instant::now(),
             ),
+            favorites_body: lucidra_kit::anim::Crossfade::new(
+                crate::view::library::Body::Waiting,
+                Instant::now(),
+            ),
             copied_at: None,
             serving: false,
             primary: None,

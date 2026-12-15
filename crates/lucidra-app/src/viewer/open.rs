@@ -195,6 +195,7 @@ impl Viewer {
                 | Msg::Press(_)
                 | Msg::ShowInFolder
                 | Msg::CopyPath
+                | Msg::Favourite
                 | Msg::Slideshow(
                     slideshow::Msg::Start
                         | slideshow::Msg::Stop

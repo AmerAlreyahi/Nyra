@@ -138,6 +138,7 @@ pub fn many(specs: impl Iterator<Item = Spec>) -> Catalog {
             height: 0,
             date: 1000,
             duration_ms: 1000,
+            favorite: false,
         });
         cat.dirs[at as usize].items.push(i as u32);
         let own = |t: Option<&str>| t.map(Box::<str>::from);

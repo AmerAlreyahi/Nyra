@@ -131,6 +131,7 @@ impl State {
             || lucidra_kit::motion::Moving::moving(&self.thumbs, self.now)
             || lucidra_kit::motion::Moving::moving(&self.body, self.now)
             || lucidra_kit::motion::Moving::moving(&self.videos_body, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.favorites_body, self.now)
             || lucidra_kit::motion::Moving::moving(&self.stage, self.now)
             || self
                 .reflow

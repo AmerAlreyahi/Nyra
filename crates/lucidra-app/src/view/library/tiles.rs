@@ -255,6 +255,23 @@ pub(super) fn tile<'a>(
         }
         _ => pic,
     };
+    // (a favourite wears a small heart at the top end, on glass like the video's pill; the
+    // Tiny level has no badges; AC-FAV-1)
+    let pic: Element<'a, Message> = match it.favorite && pill {
+        true => stack![
+            pic,
+            container(media::glass_pill(
+                lucidra_kit::floating_toolbar::glyph_filled(Icon::Heart, 12.0)
+            ))
+            .width(w)
+            .height(pic_h)
+            .align_x(dir::end())
+            .align_y(Alignment::Start)
+            .padding(6)
+        ]
+        .into(),
+        false => pic,
+    };
     let content: Element<'a, Message> = match label {
         true => column![
             pic,

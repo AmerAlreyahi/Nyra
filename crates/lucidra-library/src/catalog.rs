@@ -30,6 +30,8 @@ pub struct Item {
     /// When it was taken (wall-clock seconds from EXIF), else its modified time (UTC seconds).
     pub date: i64,
     pub duration_ms: u32,
+    /// Marked as a favourite (AC-FAV-1); stored on the asset, so it survives a rename or a move.
+    pub favorite: bool,
 }
 
 impl Item {
@@ -182,8 +184,9 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
     // every asset up by its text key (100k: ~370 ms); two table scans are ~70 ms each
     let mut facts: HashMap<Id, Facts> = HashMap::new();
     {
-        let mut st =
-            conn.prepare("SELECT id, kind, width, height, taken_at, duration_ms FROM assets")?;
+        let mut st = conn.prepare(
+            "SELECT id, kind, width, height, taken_at, duration_ms, favorite FROM assets",
+        )?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
             let (Some(id), Some(kind)) = (
@@ -203,6 +206,7 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
                     duration_ms: r
                         .get::<_, Option<i64>>(5)?
                         .map_or(0, |d| d.clamp(0, i64::from(u32::MAX)) as u32),
+                    favorite: r.get::<_, i64>(6)? != 0,
                 },
             );
         }
@@ -312,6 +316,7 @@ struct Facts {
     height: u32,
     taken: Option<i64>,
     duration_ms: u32,
+    favorite: bool,
 }
 
 /// Adds the item of path row `r` to folder `dir`.
@@ -336,6 +341,7 @@ fn push(
         height: f.height,
         date: item_date(f.taken, mtime_s),
         duration_ms: f.duration_ms,
+        favorite: f.favorite,
     };
     match kind {
         Kind::Image => cat.images += 1,

@@ -295,6 +295,26 @@ fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         None => "—".into(),
     };
     let turn = vw.turn();
+    // rotate, flip and the heart (AC-FAV-1: on = a favourite, drawn filled in the accent colour;
+    // none for a photo outside the library, which has no asset to mark: AC-UXF-7)
+    let mut edit = vec![
+        bar::action(Action::new(
+            Icon::RotateCw,
+            s.v_rotate,
+            "R",
+            when(Msg::Rotate(true)),
+        )),
+        bar::action(Action::new(Icon::FlipHorizontal, s.v_flip, "", when(Msg::Flip)).on(turn.flip)),
+    ];
+    if let Some((_, on)) = vw.current().and_then(|p| state.library.favorite_at(p)) {
+        let label = match on {
+            true => s.m_remove_favorite,
+            false => s.m_add_favorite,
+        };
+        edit.push(bar::action(
+            Action::new(Icon::Heart, label, "Ctrl+D", Some(vm(Msg::Favourite))).on(on),
+        ));
+    }
     bar::toolbar(vec![
         bar::segment(vec![
             // (no tooltips on zoom ±: everyone knows them, owner 2026-12-07)
@@ -312,20 +332,7 @@ fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 when(Msg::ZoomIn),
             )),
         ]),
-        bar::segment(vec![
-            bar::action(Action::new(
-                Icon::RotateCw,
-                s.v_rotate,
-                "R",
-                when(Msg::Rotate(true)),
-            )),
-            bar::action(
-                Action::new(Icon::FlipHorizontal, s.v_flip, "", when(Msg::Flip)).on(turn.flip),
-            ),
-            // ponytail: favourite is hidden until favourites exist (AC-UXF-7: no dimmed
-            // buttons that do nothing); back as `Action::new(Icon::Heart, s.w_favourite,
-            // "Ctrl+D", ..)` with the feature.
-        ]),
+        bar::segment(edit),
         bar::segment(vec![
             bar::action(
                 Action::new(Icon::Info, s.v_info, "I", Some(vm(Msg::Info)))
