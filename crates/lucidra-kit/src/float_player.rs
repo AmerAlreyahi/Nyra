@@ -10,14 +10,18 @@
 //! follows the theme: light glass in light themes, dark glass in dark ones. Transport, the
 //! progress line and the picture never mirror (design spec §6.2); in RTL the text is
 //! right-aligned and expand / × sit on the outer (left) side. Pure: no IO, no clock.
-use iced::widget::{Space, column, container, image, mouse_area, row, stack};
-use iced::{Border, Center, Element, Fill, Length, Padding};
+use iced::widget::{Space, column, container, image, mouse_area, stack};
+use iced::{Border, Center, Element, Fill, Padding};
 
 use super::floating_toolbar::{self as ft, Action};
 use super::icon::Icon;
 use super::scale::{half, len};
-use super::themes::{c, control};
-use super::tokens::{Role, chrome as k};
+use super::scrubber::Scrubber;
+use super::themes::c;
+use super::tokens::{
+    Role, chrome as k,
+    player::{THIN_HIT, THIN_HOT},
+};
 use super::{chrome, dir, media, text};
 
 /// The pill (design: 420 × 64).
@@ -177,8 +181,9 @@ pub struct FloatPlayer<'a, M> {
     pub playing: bool,
     /// Previous / next can act.
     pub siblings: (bool, bool),
-    /// 0..1 of the way through (the line along the bottom).
-    pub progress: f32,
+    /// The line along the bottom: a [`Scrubber`] with its position, hover and seek messages
+    /// (`Scrubber::new(1.0, progress)` alone for a drawn copy).
+    pub scrub: Scrubber<'a, M>,
     pub words: Words,
     /// Its width (`width_for` the room it has): 420, or less in a narrow window.
     pub width: f32,
@@ -326,39 +331,22 @@ fn bar<'a, M: Clone + 'a>(
         .into()
 }
 
-/// The progress line along the bottom (never mirrored: time runs left to right).
-fn line<'a, M: 'a>(progress: f32) -> Element<'a, M> {
-    let done = (progress.clamp(0.0, 1.0) * 1000.0).round() as u16;
-    let r = half(LINE_H);
-    let filled: Element<'a, M> = match done {
-        0 => Space::new().width(Length::FillPortion(1)).into(),
-        _ => container(Space::new().height(len(LINE_H)))
-            .width(Length::FillPortion(done))
-            .style(move |_| {
-                container::Style::default()
-                    .background(c().accent)
-                    .border(Border::default().rounded(r))
-            })
-            .into(),
-    };
-    let rest: Element<'a, M> = Space::new()
-        .width(Length::FillPortion((1000 - done).max(1)))
-        .into();
-    let track = container(row![filled, rest].height(len(LINE_H)))
-        .width(Fill)
-        .height(len(LINE_H))
-        .style(move |_| {
-            container::Style::default()
-                .background(control())
-                .border(Border::default().rounded(r))
-        });
-    container(track)
+/// The progress line along the bottom: the kit's thin [`Scrubber`] (3 px, 6 hovered; hover
+/// grows it, a click seeks, a drag seeks live; never mirrored: time runs left to right), in
+/// the 14 px band under the buttons. While it is hovered or dragged the timecode shows (the
+/// preview card, no picture on the thin form), above the pill's row: over the picture on the card.
+fn line<'a, M: Clone + 'a>(scrub: Scrubber<'a, M>) -> Element<'a, M> {
+    // (the preview clears the pill's row, whose words and buttons it would cover: it sits above
+    // the pill, or above the card's row, over its picture)
+    let lift = PILL_H - THIN_HIT / 2.0 - THIN_HOT / 2.0 + super::tokens::player::PREVIEW_GAP;
+    let shown = scrub.hover.is_some();
+    container(scrub.lift(lift).handle(shown).thin())
         .width(Fill)
         .height(Fill)
         .align_bottom(Fill)
         .padding(Padding {
             top: 0.0,
-            bottom: len(LINE_BOTTOM),
+            bottom: len((LINE_BOTTOM + LINE_H / 2.0 - THIN_HIT / 2.0).max(0.0)),
             left: len(LINE_SIDE),
             right: len(LINE_SIDE),
         })
@@ -372,7 +360,7 @@ pub fn float_player<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let art = p.art.clone();
     let row_h = len(PILL_H);
-    let pill = stack![bar(&p, &on, art), line(p.progress)]
+    let pill = stack![bar(&p, &on, art), line(p.scrub)]
         .width(Fill)
         .height(row_h);
     let body: Element<'a, M> = match (p.size, p.picture) {
@@ -426,3 +414,7 @@ pub fn corner_x(end: bool) -> iced::alignment::Horizontal {
 #[cfg(test)]
 #[path = "float_player_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "float_scrub_tests.rs"]
+mod scrub_tests;

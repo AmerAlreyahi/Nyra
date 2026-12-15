@@ -10,6 +10,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+mod common;
+use common::floating::{film_in_card, settle, song};
 use iced::Size;
 use iced::widget::image::Handle;
 use lucidra_app::app::{Message, Modal, SettingsPage, State};
@@ -833,53 +835,6 @@ fn ac_lib_12_back_from_the_viewer_puts_the_timeline_where_it_was() {
 
 // ---- the floating player over the library (docs/specs/floating-player.md) ----
 
-/// A song playing (the design's "Glass Harbour" by Nadia Saleh at 45 %), with its row art.
-fn song(s: &mut State) {
-    use lucidra_app::player::{Msg as P, RowArt, Track};
-    use lucidra_player::tags::{Art, Tags};
-    let path = PathBuf::from("/music/Low Tide Letters/Glass Harbour.flac");
-    let mut t = Track::new(path.clone());
-    t.tagged(Tags {
-        title: Some("Glass Harbour".into()),
-        artist: Some("Nadia Saleh".into()),
-        album: Some("Low Tide Letters".into()),
-        seconds: Some(248.0),
-        year: Some(2025),
-        codec: Some("FLAC"),
-        bit_depth: Some(24),
-        sample_rate: Some(96_000),
-        art: Some(Art::Folder("/music/Low Tide Letters/cover.jpg".into())),
-        ..Tags::default()
-    });
-    s.player.queue.add([t]);
-    s.player.queue.play(0);
-    let _ = s.update(Message::Player(P::Engine(lucidra_player::Event::Started {
-        path,
-        duration: Some(248.0),
-    })));
-    s.player.paused = false;
-    s.player.position = 112.0;
-    let key = "/music/Low Tide Letters/cover.jpg".to_string();
-    let row = RowArt {
-        row: mock::handle(Scene::Abstract, 80, 80, 24),
-        tint: iced::Color::from_rgb(0.2, 0.5, 0.6),
-    };
-    let stage = mock::handle(Scene::Abstract, 720, 720, 24);
-    let _ = s.update(Message::Player(P::Cover(key, Some((row, stage)))));
-}
-
-/// A film collapsed into the floating player's card (the design's sunset frame).
-fn film_in_card(s: &mut State) {
-    let v = &mut s.video;
-    v.shown = true;
-    v.mini = true;
-    v.loaded = true;
-    v.path = Some(PathBuf::from("/films/The Long Road · S1E3.mkv"));
-    v.duration = Some(7112.0);
-    v.position = 2530.0;
-    v.still = Some(mock::handle(Scene::Sunset, 816, 460, 11));
-}
-
 /// AC-FP-2: a song plays while the Timeline is browsed — the glass pill at the content card's
 /// bottom-end corner (bottom-left in RTL), nothing docked (`NowPlayingStudy` frames 2, 9).
 #[test]
@@ -1000,14 +955,6 @@ fn ac_fp_5_drag_between_the_bottom_corners() {
     let _ = s.update(Message::Current(C::Press(Press::Grab)));
     let _ = s.update(Message::Current(C::Dropped));
     assert!(s.song_expanded());
-}
-
-/// The entrances (PANEL, 200 ms) run to their end, as the first frames after them draw.
-fn settle(s: &mut State) {
-    let later = std::time::Instant::now() + std::time::Duration::from_secs(1);
-    let _ = s.update(lucidra_app::app::Message::Current(
-        lucidra_app::current::Msg::Frame(later),
-    ));
 }
 
 // Right-click menus, first PR (docs/specs/context-menus-1.md): the library's places.

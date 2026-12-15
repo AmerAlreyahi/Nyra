@@ -574,11 +574,13 @@ impl<M: Clone> Widget<M, T, R> for Rail<'_, M> {
                     state.last = t;
                     seek(shell, t);
                 }
-                if over || state.over {
+                // (a drag keeps the preview, wherever the pointer strays: "hovered or dragging")
+                let shown = over || state.dragging;
+                if shown || state.over {
                     if let Some(f) = &self.s.on_hover {
-                        shell.publish(f(at.filter(|_| over)));
+                        shell.publish(f(at.filter(|_| shown)));
                     }
-                    state.over = over;
+                    state.over = shown;
                 }
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
@@ -597,6 +599,13 @@ impl<M: Clone> Widget<M, T, R> for Rail<'_, M> {
                 // (released outside the window: no position, the drag ends where it was)
                 if std::mem::replace(&mut state.dragging, false) {
                     release(shell, at.unwrap_or(state.last));
+                    // (the preview a drag kept goes when the pointer is no longer over the rail)
+                    if !over && state.over {
+                        state.over = false;
+                        if let Some(f) = &self.s.on_hover {
+                            shell.publish(f(None));
+                        }
+                    }
                 }
             }
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if over => {

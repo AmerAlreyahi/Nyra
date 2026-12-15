@@ -98,7 +98,10 @@ impl Video {
             }
             Msg::Hover(at) => {
                 self.hover = at;
-                return self.seek_hover(at);
+                // (the floating card's scrubber shows the timecode alone: no previews made for it)
+                if !self.mini {
+                    return self.seek_hover(at);
+                }
             }
             Msg::SeekThumb(made) => return self.seek_made(made),
             Msg::Volume(v) => {
