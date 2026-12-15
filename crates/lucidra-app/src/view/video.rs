@@ -404,6 +404,7 @@ fn scrubber<'a>(v: &Video) -> Scrubber<'a, Message> {
         // (the picture of the hovered slot, else the nearest made, else the timecode alone)
         sc = sc.hover(Hover {
             at,
+            // ponytail: no chapter title on the card; the Player does not read mpv chapters yet
             chapter: None,
             thumb: v.seek_thumb(at),
         });

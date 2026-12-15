@@ -56,7 +56,7 @@ impl Made {
 }
 
 pub struct SeekThumbs {
-    /// Where the cache is (`None`: the app's, looked up at the first hover).
+    /// Where the cache is (`None`: the app's, looked up once at the first hover).
     pub cache: Option<PathBuf>,
     /// Where the frames come from.
     pub source: FrameFn,
@@ -167,6 +167,11 @@ impl Video {
             return Task::none();
         };
         s.hovering = true;
+        // (looked up once, at the first hover; no cache dir: no previews)
+        if s.cache.is_none() {
+            s.cache = lucidra_core::paths::cache_dir();
+            s.dead |= s.cache.is_none();
+        }
         if s.dead || self.failure.is_some() {
             return Task::none();
         }
@@ -205,8 +210,7 @@ impl Video {
         let Some(slot) = s.queue.pop_front() else {
             return Task::none();
         };
-        let Some(cache) = s.cache.clone().or_else(lucidra_core::paths::cache_dir) else {
-            s.dead = true;
+        let Some(cache) = s.cache.clone() else {
             return Task::none();
         };
         if s.token == 0 {
@@ -216,10 +220,17 @@ impl Video {
         s.flying = Some((slot, flag.clone()));
         let (token, id, source) = (s.token, s.id, s.source);
         let secs = seek::time_of(slot, duration);
-        Task::future(crate::jobs::blocking("lucidra-seek-thumb", move || {
-            make(&cache, &path, token, id, slot, secs, source, &flag)
-        }))
-        .and_then(|made| Task::done(Msg::SeekThumb(made)))
+        // ponytail: the seek is to the nearest keyframe, so a film with a long GOP can show a frame
+        // up to a GOP (more than a slot) off the slot's middle; exact seeks (`absolute+exact`) cost
+        // a GOP of decoding per preview: switch if a number says the picture matters more.
+        Task::future(async move {
+            // (a thread that could not start, or died: a failure, never a grab in flight for ever)
+            let made = crate::jobs::blocking("lucidra-seek-thumb", move || {
+                make(&cache, &path, token, id, slot, secs, source, &flag)
+            })
+            .await;
+            Msg::SeekThumb(or_failed(made, token, slot, id))
+        })
     }
 
     /// A job finished.
@@ -258,6 +269,16 @@ impl Video {
     }
 }
 
+/// The job's answer, or a failure when its thread never gave one.
+fn or_failed(made: Option<Made>, token: u64, slot: u32, id: Option<Id>) -> Made {
+    made.unwrap_or(Made {
+        token,
+        slot,
+        id,
+        outcome: Outcome::Failed,
+    })
+}
+
 /// The job: the cached preview, else a frame from the helper, shrunk, cached and decoded.
 #[allow(clippy::too_many_arguments)]
 pub fn make(
@@ -276,6 +297,8 @@ pub fn make(
         id,
         outcome,
     };
+    // ponytail: the cache key is the film's quick id (size plus three sampled 64 KiB chunks), so an
+    // edit that keeps the size and those chunks shows stale previews; `full_hash` would fix it.
     let id = match id.map(Ok).unwrap_or_else(|| seek::film_id(film)) {
         Ok(id) => id,
         Err(_) => return done(None, Outcome::Failed),
