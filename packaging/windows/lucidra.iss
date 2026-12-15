@@ -40,7 +40,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
-; Explorer refreshes "Open with" at once (review should-fix 10)
+; Explorer refreshes "Open with" at once (review should-fix 10); also makes the installer call SHChangeNotify, so the Start menu drops the old icon
 ChangesAssociations=yes
 
 [Languages]
@@ -169,4 +169,5 @@ Name: "{autoprograms}\Lucidra"; Filename: "{app}\lucidra.exe"
 Name: "{autodesktop}\Lucidra"; Filename: "{app}\lucidra.exe"; Tasks: desktopicon
 
 [Run]
+Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden skipifdoesntexist; StatusMsg: "Refreshing the icon cache..."
 Filename: "{app}\lucidra.exe"; Description: "{cm:LaunchProgram,Lucidra}"; Flags: nowait postinstall skipifsilent
