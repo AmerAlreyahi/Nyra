@@ -773,9 +773,25 @@ fn review3_an_2_batch_allocate_cuts_wakeups_near_one_per_frame() {
     );
 }
 
+/// Asserts that a displayed `FrameEntry`'s actual RGBA pixel matches the expected colour from
+/// `spec[cur.index]` (within GIF palette tolerance) so shifted/mislabeled frames can never pass
+/// (round-5 item 1).
+fn assert_frame_colour(cur: &FrameEntry, spec: &[([u8; 3], u32)], ctx: &str) {
+    let want = spec[cur.index].0[0];
+    let got = match &cur.handle {
+        Handle::Rgba { pixels, .. } => pixels[0],
+        other => panic!("{ctx}: expected Handle::Rgba, got {other:?}"),
+    };
+    assert!(
+        got.abs_diff(want) <= 5,
+        "{ctx}: frame {} pixel R={got} does not match expected R={want} (frame lost or shifted)",
+        cur.index
+    );
+}
+
 /// Round-3 item 1 & item 3: drives the REAL decode pool across flip, resize, flip-then-resize,
-/// and rename-during-rewind, asserting frame indices advance by exactly +1 with zero skips,
-/// zero repeats, and `loops_done == 0` within the first pass.
+/// and rename-during-rewind, asserting frame indices AND pixel colours advance by +1 with zero
+/// skips, zero repeats, and `loops_done == 0` within the first pass.
 #[test]
 fn review3_an_1_real_pool_flip_resize_and_rename_never_jump_or_repeat() {
     use lucidra_app::viewer::anim::Msg as AnimMsg;
@@ -821,6 +837,7 @@ fn review3_an_1_real_pool_flip_resize_and_rename_never_jump_or_repeat() {
                 if shown.is_empty()
                     && let Some(cur) = &s.viewer.anim.current
                 {
+                    assert_frame_colour(cur, &spec, scenario);
                     shown.push(cur.index);
                 }
             }
@@ -833,6 +850,7 @@ fn review3_an_1_real_pool_flip_resize_and_rename_never_jump_or_repeat() {
                     key, sim_now,
                 ))));
                 if let Some(cur) = &s.viewer.anim.current {
+                    assert_frame_colour(cur, &spec, scenario);
                     shown.push(cur.index);
                     // After a resize, kept ring frames show immediately (scaled, 0 pause) and
                     // subsequent frames arrive at the new room size (<= 128x96).
@@ -990,6 +1008,7 @@ fn review4_an_3_resize_has_no_pause_and_rename_decodes_zero_extra_frames() {
             13,
             "frame 13 must show on the very next frame interval after resize (no pause/empty ring)"
         );
+        assert_frame_colour(s.viewer.anim.current.as_ref().unwrap(), &spec, "resize");
         shown.push(13);
 
         // Keep playing to frame 24 and confirm contiguous frames + new 128x96 size kicks in.
@@ -1008,6 +1027,7 @@ fn review4_an_3_resize_has_no_pause_and_rename_decodes_zero_extra_frames() {
                     key, sim_now,
                 ))));
                 if let Some(cur) = &s.viewer.anim.current {
+                    assert_frame_colour(cur, &spec, "resize");
                     shown.push(cur.index);
                 }
             } else if !got_any {
@@ -1051,6 +1071,7 @@ fn review4_an_3_resize_has_no_pause_and_rename_decodes_zero_extra_frames() {
                 if shown.is_empty()
                     && let Some(cur) = &s.viewer.anim.current
                 {
+                    assert_frame_colour(cur, &spec, "rename");
                     shown.push(cur.index);
                 }
             }
@@ -1063,6 +1084,7 @@ fn review4_an_3_resize_has_no_pause_and_rename_decodes_zero_extra_frames() {
                     key, sim_now,
                 ))));
                 if let Some(cur) = &s.viewer.anim.current {
+                    assert_frame_colour(cur, &spec, "rename");
                     shown.push(cur.index);
                 }
                 if shown.len() == 13 && !renamed {
