@@ -1,123 +1,34 @@
 // Ported from OpenCircle (https://github.com/AmerAlreyahi/OpenCircle), src/shared/kit/logo.rs. MIT License, Copyright (c) 2026 Amer Zuher Alreyahi — see LICENSES/MIT-OpenCircle.txt. Lucidra modifications: GPL-3.0-or-later.
-//! The app's mark in the theme's colour: the design's 16 tone ramp, mixed from
-//! the theme's accent. The mark is baked once into `assets/logo/tones.png` (per
-//! pixel where on the ramp it sits, 0..255 = tone 0..15 in 1/17 steps, plus
-//! alpha); no SVG at run time.
-//!
-//! Lucidra: `tones.png` is a PLACEHOLDER lens mark (`assets/logo/placeholder-tones.py`)
-//! until the owner picks a logo (PLAN.md §16). The window/taskbar icon is the app's.
-use std::cell::RefCell;
-
-use iced::Color;
+//! The app's logo: the owner's arched window, in its own colours (not the theme's accent).
+//! Bundled once as PNGs at the sizes drawn; no SVG at run time.
 use iced::widget::image::Handle;
 
-use super::themes;
-
-const TONES: &[u8] = include_bytes!("../assets/logo/tones.png");
-/// Pixels drawn per logical pixel (the CPU renderer scales down, so it stays sharp at 2x).
+/// The owner's logo (the arched window on transparency), optimised to the sizes drawn
+/// (`packaging/icons/make-icons.py` writes them from the 2048 px original).
+const SIZES: [(u32, &[u8]); 4] = [
+    (32, include_bytes!("../assets/logo/logo-32.png")),
+    (64, include_bytes!("../assets/logo/logo-64.png")),
+    (128, include_bytes!("../assets/logo/logo-128.png")),
+    (256, include_bytes!("../assets/logo/logo-256.png")),
+];
+/// Pixels wanted per logical pixel (the renderer scales down, so it stays sharp at 2x).
 const SCALE: u32 = 2;
 
-/// `--logo-t0…t15` from `accent` (`tokens.css`): t0-t7 mix the accent with black at
-/// these percentages, t8 is the accent, t9-t15 mix it with white.
-pub fn ramp(accent: [u8; 3]) -> [[u8; 3]; 16] {
-    const DARK: [u32; 8] = [26, 36, 46, 57, 68, 79, 89, 97];
-    const LIGHT: [u32; 7] = [88, 77, 66, 54, 42, 28, 14];
-    let mix = |pct: u32, to: u32| {
-        accent.map(|c| ((u32::from(c) * pct + to * (100 - pct) + 50) / 100) as u8)
-    };
-    std::array::from_fn(|i| match i {
-        0..=7 => mix(DARK[i], 0),
-        8 => accent,
-        _ => mix(LIGHT[i - 9], 255),
-    })
-}
-
-fn rgb8(c: Color) -> [u8; 3] {
-    [c.r, c.g, c.b].map(|v| (v * 255.0).round() as u8)
-}
-
-/// The 256 colours between the 16 tones (what a baked value stands for).
-fn lut(ramp: &[[u8; 3]; 16]) -> [[u8; 3]; 256] {
-    std::array::from_fn(|v| {
-        let i = (v / 17).min(14);
-        let u = (v - i * 17) as f32 / 17.0;
-        std::array::from_fn(|k| {
-            (f32::from(ramp[i][k]) * (1.0 - u) + f32::from(ramp[i + 1][k]) * u).round() as u8
-        })
-    })
-}
-
-/// The logo as `side` x `side` RGBA in `accent`'s colours (box-filtered).
-fn render(accent: [u8; 3], side: u32) -> Vec<u8> {
-    let mut reader = png::Decoder::new(std::io::Cursor::new(TONES))
-        .read_info()
-        .expect("the bundled tones decode");
-    let mut grey = vec![0; reader.output_buffer_size().expect("sized")];
-    let info = reader
-        .next_frame(&mut grey)
-        .expect("the bundled tones decode");
-    let n = info.width as usize;
-    let side = side as usize;
-    let lut = lut(&ramp(accent));
-    let span = |o: usize| {
-        let from = o * n / side;
-        (from, ((o + 1) * n / side).max(from + 1).min(n))
-    };
-    let mut out = Vec::with_capacity(side * side * 4);
-    for y in 0..side {
-        let (y0, y1) = span(y);
-        for x in 0..side {
-            let (x0, x1) = span(x);
-            let (mut sum, mut a_sum, mut count) = ([0u32; 3], 0u32, 0u32);
-            for sy in y0..y1 {
-                for sx in x0..x1 {
-                    let i = (sy * n + sx) * 2;
-                    let (v, a) = (grey[i] as usize, u32::from(grey[i + 1]));
-                    for k in 0..3 {
-                        sum[k] += u32::from(lut[v][k]) * a;
-                    }
-                    a_sum += a;
-                    count += 1;
-                }
-            }
-            match a_sum {
-                0 => out.extend([0, 0, 0, 0]),
-                _ => out.extend([
-                    (sum[0] / a_sum) as u8,
-                    (sum[1] / a_sum) as u8,
-                    (sum[2] / a_sum) as u8,
-                    (a_sum / count) as u8,
-                ]),
-            }
-        }
-    }
-    out
-}
-
-type Cached = ([u8; 3], Vec<(u32, Handle)>);
-
 thread_local! {
-    /// The handles of the accent in use, by size; a new accent drops them all.
-    static CACHE: RefCell<Cached> = const { RefCell::new(([0; 3], Vec::new())) };
+    /// The decoded handle of each bundled size, made once (so the renderer's image cache
+    /// keeps its pixels between frames).
+    static HANDLES: Vec<Handle> = SIZES.iter().map(|(_, png)| png_handle(png)).collect();
 }
 
-/// The logo `px` logical pixels square, in the current theme's accent (one handle
-/// per size, so the renderer's image cache keeps its pixels between frames).
+/// The logo `px` logical pixels square: the smallest bundled size with `SCALE` pixels per
+/// logical pixel (the largest when none is). Its colours are fixed: they do not follow the accent.
 pub fn logo(px: u32) -> Handle {
-    let accent = rgb8(themes::c().accent);
-    CACHE.with_borrow_mut(|(of, handles)| {
-        if *of != accent {
-            *of = accent;
-            handles.clear();
-        }
-        if let Some((_, h)) = handles.iter().find(|(p, _)| *p == px) {
-            return h.clone();
-        }
-        let side = (px * SCALE).clamp(1, 512);
-        let h = Handle::from_rgba(side, side, render(accent, side));
-        handles.push((px, h.clone()));
-        h
-    })
+    let want = px.saturating_mul(SCALE);
+    let i = SIZES
+        .iter()
+        .position(|(s, _)| *s >= want)
+        .unwrap_or(SIZES.len() - 1);
+    HANDLES.with(|h| h[i].clone())
 }
 
 /// A bundled RGBA PNG as an image (decode it once: keep the handle).

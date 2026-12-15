@@ -1,74 +1,152 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Makes the app icons from the kit's PLACEHOLDER mark (crates/lucidra-kit/assets/logo/tones.png).
+"""Makes every brand raster from the owner's art (design/brand/source/).
 
-The mark is drawn in the Sapphire accent (Iris #b197ff) the way `lucidra_kit::logo` mixes its
-16-tone ramp, on a rounded Sapphire plate (#091224), so it reads on light and dark taskbars.
+  icon.jpeg  2048², the arched window on a navy square: the APP ICON.
+  logo.png   2048² RGBA, the same window on transparency: the IN-APP LOGO (optional input; the
+             6.8 MB original is not committed, pass its path as argv[1] to rebuild the logo).
 
 Writes (committed, so CI needs no image tools):
-  packaging/icons/lucidra-<size>.png   16 … 512 (Linux AppImage / hicolor, sources for the rest)
-  packaging/icons/lucidra.ico          16, 24, 32, 48, 64, 128, 256 (exe resource, Inno Setup)
-  packaging/icons/lucidra.icns         16 … 512 (macOS .app)
+  packaging/icons/lucidra-<size>.png   16 … 512, Linux hicolor (AppImage)
+  packaging/icons/lucidra.ico          16, 24, 32, 48, 64, 128, 256: rounded square, transparent corners
+  packaging/icons/lucidra.icns         16 … 512: Apple grid, art inset 10 %, squircle-like radius
   packaging/msix/Assets/*.png          the MSIX manifest's logos
+  crates/lucidra-kit/assets/logo/logo-<32|64|128|256>.png   the in-app logo (only with argv[1])
+  design/brand/icon-sizes.png          preview: every size at 1x and 2x on a light and a dark taskbar
 
-Run from the repository root: python3 packaging/icons/make-icons.py (needs Pillow).
-ponytail: placeholder art; rerun with the owner's real logo (PLAN.md §16, design/brand/README.md).
+Sizes <= 32 px use a simplified crop (the arch and the moon), because the whole scene is mush there.
+Run from the repository root: python3 packaging/icons/make-icons.py [logo.png]  (needs Pillow).
 """
+import struct
+import sys
+from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2]
-ACCENT = (0xB1, 0x97, 0xFF)  # Sapphire accent (Iris)
-PLATE = (0x09, 0x12, 0x24)   # Sapphire pane
-RIM = (0x2A, 0x3B, 0x5C)
+SRC = Image.open(ROOT / "design/brand/source/icon.jpeg").convert("RGB")
+SMALL_MAX = 32      # at or under this, the simplified crop
+WIN_RADIUS = 0.22   # Windows / Linux rounded square
+MAC_RADIUS = 0.2237 # Apple's grid corner (close to the squircle)
+MAC_INSET = 0.10
+BIG = 1024          # masks are drawn at this size and scaled down (anti-aliased)
+
+# crops of the 2048 source, as (left, top, right, bottom)
+FULL = (205, 205, 1843, 1843)     # whole window with a little navy around it
+SMALL = (500, 300, 1500, 1300)    # the arch, the moon and the first ridge
 
 
-def ramp(accent):
-    """`lucidra_kit::logo::ramp`: t0-t7 mixed with black, t8 the accent, t9-t15 with white."""
-    dark = [26, 36, 46, 57, 68, 79, 89, 97]
-    light = [88, 77, 66, 54, 42, 28, 14]
-    mix = lambda pct, to: tuple((c * pct + to * (100 - pct) + 50) // 100 for c in accent)
-    return [mix(p, 0) for p in dark] + [accent] + [mix(p, 255) for p in light]
+def crop_for(side):
+    box = SMALL if side <= SMALL_MAX else FULL
+    return SRC.crop(box)
 
 
-def mark(side):
-    tones = Image.open(ROOT / "crates/lucidra-kit/assets/logo/tones.png").convert("LA")
-    r = ramp(ACCENT)
-    out = Image.new("RGBA", tones.size)
-    px, src = out.load(), tones.load()
-    for y in range(tones.height):
-        for x in range(tones.width):
-            v, a = src[x, y]
-            i = min(v // 17, 14)
-            u = (v - i * 17) / 17
-            c = tuple(round(r[i][k] * (1 - u) + r[i + 1][k] * u) for k in range(3))
-            px[x, y] = (*c, a)
-    return out.resize((side, side), Image.LANCZOS)
+def rounded(art, side, radius, shadow=False):
+    """`art` as a rounded square `side` px with transparent corners."""
+    big = art.resize((BIG, BIG), Image.LANCZOS).convert("RGBA")
+    mask = Image.new("L", (BIG, BIG), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, BIG - 1, BIG - 1), radius=BIG * radius, fill=255)
+    big.putalpha(ImageChops.multiply(big.getchannel("A"), mask))
+    out = big.resize((side, side), Image.LANCZOS)
+    if side <= SMALL_MAX:  # crisp the arch edge and the moon
+        rgb = out.convert("RGB").filter(ImageFilter.UnsharpMask(1, 90, 2))
+        rgb.putalpha(out.getchannel("A"))
+        out = rgb
+    return out
 
 
-def icon(side):
-    big = 1024
-    img = Image.new("RGBA", (big, big), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    inset = big * 0.06
-    d.rounded_rectangle(
-        (inset, inset, big - inset, big - inset), radius=big * 0.22, fill=PLATE, outline=RIM,
-        width=max(1, big // 128),
-    )
-    m = int(big * 0.62)
-    img.alpha_composite(mark(m), ((big - m) // 2, (big - m) // 2))
-    return img.resize((side, side), Image.LANCZOS)
+def win_icon(side):
+    return rounded(crop_for(side), side, WIN_RADIUS)
+
+
+def mac_icon(side):
+    """Art inset 10 % on a rounded square, with a soft shadow."""
+    canvas = Image.new("RGBA", (BIG, BIG), (0, 0, 0, 0))
+    inner = int(BIG * (1 - 2 * MAC_INSET))
+    tile = rounded(crop_for(side), inner, MAC_RADIUS)
+    off = (BIG - inner) // 2
+    shade = Image.new("RGBA", (BIG, BIG), (0, 0, 0, 0))
+    shade.paste((0, 0, 0, 90), (off, off + BIG // 64), tile.getchannel("A"))
+    canvas.alpha_composite(shade.filter(ImageFilter.GaussianBlur(BIG / 80)))
+    canvas.alpha_composite(tile, (off, off))
+    return canvas.resize((side, side), Image.LANCZOS)
+
+
+def png_bytes(im):
+    b = BytesIO()
+    im.save(b, "PNG", optimize=True)
+    return b.getvalue()
+
+
+def write_ico(path, images):
+    """ICO of PNG entries (Pillow would resample one image; the small sizes are their own art)."""
+    blobs = [png_bytes(im) for im in images]
+    head = struct.pack("<HHH", 0, 1, len(blobs))
+    offset = 6 + 16 * len(blobs)
+    entries = b""
+    for im, blob in zip(images, blobs):
+        w = im.width % 256  # 256 is stored as 0
+        entries += struct.pack("<BBBBHHII", w, w, 0, 0, 1, 32, len(blob), offset)
+        offset += len(blob)
+    path.write_bytes(head + entries + b"".join(blobs))
+
+
+def write_icns(path, made):
+    """ICNS of PNG entries; the @2x types reuse the next size up."""
+    types = [("icp4", 16), ("icp5", 32), ("icp6", 64), ("ic07", 128), ("ic08", 256), ("ic09", 512),
+             ("ic11", 32), ("ic12", 64), ("ic13", 256), ("ic14", 512)]
+    body = b""
+    for tag, px in types:
+        blob = png_bytes(made[px])
+        body += tag.encode() + struct.pack(">I", 8 + len(blob)) + blob
+    path.write_bytes(b"icns" + struct.pack(">I", 8 + len(body)) + body)
+
+
+def logo_assets(source):
+    """The in-app logo: the window on transparency, noise cleaned, cropped square, 4 sizes."""
+    im = Image.open(source).convert("RGBA")
+    r, g, b, a = im.split()
+    a = a.point(lambda v: 0 if v < 24 else v)  # the hidden grey noise outside the art
+    im = Image.merge("RGBA", (r, g, b, a))
+    l, t, rt, bt = a.point(lambda v: 255 if v > 128 else 0).getbbox()
+    side = max(rt - l, bt - t) + 40
+    cx, cy = (l + rt) // 2, (bt + t) // 2
+    box = (cx - side // 2, cy - side // 2, cx - side // 2 + side, cy - side // 2 + side)
+    sq = im.crop(box)
+    out = ROOT / "crates/lucidra-kit/assets/logo"
+    for px in (32, 64, 128, 256):
+        sq.resize((px, px), Image.LANCZOS).save(out / f"logo-{px}.png", optimize=True)
+
+
+def preview():
+    """design/brand/icon-sizes.png: each size at 1x and 2x on a light and a dark taskbar strip."""
+    sizes = [16, 24, 32, 48, 64, 128]
+    pad, font = 14, ImageFont.load_default()
+    w = pad + sum(s * 3 + 6 + pad for s in sizes)
+    h = 128 * 2 + 2 * pad + 14
+    sheet = Image.new("RGB", (w, h * 2))
+    for row, bg in enumerate([(243, 243, 243), (32, 32, 32)]):
+        strip = Image.new("RGBA", (w, h), bg + (255,))
+        d = ImageDraw.Draw(strip)
+        x = pad
+        for s in sizes:
+            d.text((x, pad - 4), f"{s} 1x | 2x", fill=(20, 20, 20) if row == 0 else (230, 230, 230), font=font)
+            strip.alpha_composite(win_icon(s), (x, pad + 14))
+            strip.alpha_composite(win_icon(s * 2), (x + s + 6, pad + 14))
+            x += s * 3 + 6 + pad
+        sheet.paste(strip.convert("RGB"), (0, row * h))
+    sheet.save(ROOT / "design/brand/icon-sizes.png", optimize=True)
 
 
 def main():
     icons = ROOT / "packaging/icons"
-    sizes = [16, 24, 32, 48, 64, 128, 256, 512]
-    made = {s: icon(s) for s in sizes}
+    png_sizes = [16, 24, 32, 48, 64, 128, 256, 512]
+    made = {s: win_icon(s) for s in png_sizes}
     for s, im in made.items():
         im.save(icons / f"lucidra-{s}.png", optimize=True)
-    made[256].save(icons / "lucidra.ico", sizes=[(s, s) for s in sizes if s <= 256])
-    made[512].save(icons / "lucidra.icns")
+    write_ico(icons / "lucidra.ico", [made[s] for s in (16, 24, 32, 48, 64, 128, 256)])
+    write_icns(icons / "lucidra.icns", {s: mac_icon(s) for s in (16, 32, 64, 128, 256, 512)})
     # MSIX logos (AppxManifest.xml): name -> size; scale-100 is the plain name
     assets = ROOT / "packaging/msix/Assets"
     assets.mkdir(parents=True, exist_ok=True)
@@ -80,8 +158,11 @@ def main():
     }.items():
         canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         side = min(w, h)
-        canvas.alpha_composite(icon(side), ((w - side) // 2, (h - side) // 2))
+        canvas.alpha_composite(win_icon(side), ((w - side) // 2, (h - side) // 2))
         canvas.save(assets / name, optimize=True)
+    if len(sys.argv) > 1:
+        logo_assets(Path(sys.argv[1]))
+    preview()
 
 
 if __name__ == "__main__":
