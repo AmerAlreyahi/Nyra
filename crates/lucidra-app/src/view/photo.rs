@@ -102,8 +102,18 @@ impl Photo {
         hide_pointer: bool,
     ) -> Option<Photo> {
         let level = slot.level.as_ref()?;
+        // Draw the active animation frame through this same Photo widget (AC-AN-2, AC-AN-3);
+        // slideshows always show the first frame from `level` (AC-AN-5).
+        let handle = match vw.slideshow.active {
+            true => level.handle.clone(),
+            false => vw
+                .anim
+                .current_handle_for(vw.current())
+                .cloned()
+                .unwrap_or_else(|| level.handle.clone()),
+        };
         Some(Photo {
-            handle: Some(level.handle.clone()),
+            handle: Some(handle),
             image: slot.image_size()?,
             view: vw.shown_view(),
             turns: vw.turn().quarters,

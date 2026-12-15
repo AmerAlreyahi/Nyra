@@ -17,7 +17,7 @@ pub(crate) fn film_list_near() -> usize {
 mod found;
 pub mod library;
 mod music;
-mod photo;
+pub(crate) mod photo;
 pub mod pill;
 #[cfg(test)]
 mod pill_tests;

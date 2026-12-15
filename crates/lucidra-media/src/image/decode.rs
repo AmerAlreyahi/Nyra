@@ -133,6 +133,38 @@ impl Source {
     pub fn exif(&self) -> Option<&exif::Exif> {
         self.exif.as_ref()
     }
+
+    /// Transfers this source's bytes, format, and decode-budget reservation (shrunk to the file
+    /// bytes alone, round-2 review item 1) into a [`SharedSource`] so an [`super::anim::AnimDecoder`]
+    /// can stream frames without re-reading disk or parking working-set reservations.
+    pub fn into_shared(self) -> SharedSource {
+        let mut memory = self.memory.into_inner();
+        if let Some(r) = memory.as_mut() {
+            r.shrink_to(self.bytes.len() as u64);
+        }
+        SharedSource {
+            bytes: self.bytes,
+            format: self.format,
+            _memory: memory.map(Arc::new),
+        }
+    }
+}
+
+/// Shared file bytes plus their decode-budget [`Reservation`], kept alive while an animation
+/// decoder streams frames (review item 15).
+#[derive(Debug, Clone)]
+pub struct SharedSource {
+    pub bytes: Arc<Vec<u8>>,
+    pub format: Format,
+    _memory: Option<Arc<Reservation>>,
+}
+
+#[cfg(test)]
+impl SharedSource {
+    /// Bytes currently held by this source's decode-budget reservation (for unit tests).
+    pub(crate) fn reserved_bytes(&self) -> usize {
+        self._memory.as_ref().map_or(0, |r| r.bytes())
+    }
 }
 
 fn io_error(e: std::io::Error) -> Error {
@@ -752,7 +784,7 @@ fn decode_image_icc(bytes: &[u8], format: Format) -> Result<(Rgba, Option<Vec<u8
     Ok((rgba, icc))
 }
 
-fn image_error(e: image::ImageError) -> Error {
+pub(super) fn image_error(e: image::ImageError) -> Error {
     match e {
         image::ImageError::Limits(_) => Error::TooLarge,
         image::ImageError::Unsupported(u) => Error::Damaged(u.to_string()),

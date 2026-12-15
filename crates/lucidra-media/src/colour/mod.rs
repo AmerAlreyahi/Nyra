@@ -9,20 +9,30 @@ pub mod cache;
 pub mod profile;
 pub mod transform;
 
+use std::sync::Arc;
+
 use crate::cover::Rgba;
 
 #[cfg(test)]
 pub(crate) mod tests;
 
+/// Returns the shared cached ICC-to-sRGB [`transform::Converter`] for `icc`, or `None` when `icc`
+/// is empty, over [`profile::MAX_BYTES`], sRGB, or unsupported (round-3 item 7). Callers decoding
+/// many frames with the same profile can hold the `Arc` once per decoder instead of hitting
+/// [`cache::global`] on every frame.
+pub fn converter(icc: &[u8]) -> Option<Arc<transform::Converter>> {
+    if icc.is_empty() || icc.len() > profile::MAX_BYTES {
+        return None;
+    }
+    cache::global(icc)
+}
+
 /// Converts `rgba` (RGBA8, straight alpha) from the colours of the ICC profile `icc` to sRGB, in
 /// place. True when the pixels changed; false when they are as they were (no profile, sRGB, or a
 /// profile this build does not convert).
 pub fn to_srgb(rgba: &mut Rgba, icc: &[u8]) -> bool {
-    if icc.is_empty() || icc.len() > profile::MAX_BYTES {
-        return false;
-    }
-    match cache::global(icc) {
-        Some(converter) => converter.apply(&mut rgba.pixels),
+    match converter(icc) {
+        Some(c) => c.apply(&mut rgba.pixels),
         None => false,
     }
 }
