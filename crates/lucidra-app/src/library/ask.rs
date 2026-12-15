@@ -159,27 +159,31 @@ impl Library {
             .collect()
     }
 
-    /// The songs of All songs from song `at` (asset `id`; found again after a reload) on, in the
-    /// list's order, as paths for the player's queue.
-    // ponytail: at most SONGS_QUEUED songs are queued from the clicked one; queue lazily (or the
-    // album / artist) once the Music library has its own views.
-    pub(super) fn songs_from(&self, at: u32, id: &Id) -> Option<Vec<PathBuf>> {
+    /// The songs of All songs from position `at` of the list sorted by `sort` (asset `id`; found
+    /// again after a reload) on, in the list's order, as paths for the player's queue.
+    // ponytail: at most SONGS_QUEUED songs are queued from the clicked one; queue lazily once
+    // the Music library has its own queue.
+    pub(super) fn songs_from(
+        &self,
+        at: u32,
+        id: &Id,
+        sort: lucidra_core::music_view::SongsSort,
+    ) -> Option<Vec<PathBuf>> {
         let cat = self.catalog.as_ref()?;
-        let same = |i: usize| {
-            cat.songs
-                .get(i)
+        let song = |pos: usize| self.song_at(sort, pos).and_then(|i| cat.songs.get(i));
+        let same = |pos: usize| {
+            song(pos)
                 .and_then(|s| cat.items.get(s.item as usize))
                 .is_some_and(|it| it.id == *id)
         };
         let at = match same(at as usize) {
             true => at as usize,
-            false => (0..cat.songs.len()).find(|&i| same(i))?,
+            false => (0..cat.songs.len()).find(|&p| same(p))?,
         };
         Some(
-            cat.songs[at..]
-                .iter()
+            (at..cat.songs.len())
                 .take(SONGS_QUEUED)
-                .filter_map(|s| cat.path(s.item))
+                .filter_map(|p| song(p).and_then(|s| cat.path(s.item)))
                 .collect(),
         )
     }

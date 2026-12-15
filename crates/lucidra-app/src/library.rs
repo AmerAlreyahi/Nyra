@@ -21,8 +21,12 @@ use lucidra_library::ident::Id;
 use lucidra_library::{Catalog, Cmd, Event, Kind, Progress, Refusal, RootState, thumbs};
 use lucidra_media::image::{Pool, Rgba, Ticket};
 
+pub mod music;
+pub mod music_layout;
 pub mod search;
 pub mod songs;
+
+pub use music::{Detail, Music};
 
 use crate::grid::{Grid, Metrics, Section};
 use crate::zoom::shape::{Grouping, Shape};
@@ -89,15 +93,6 @@ pub enum Which {
     Videos,
     /// The Search page: the matches of the query, newest first, by day.
     Search,
-}
-
-/// The Music page's list (its switch at the head's end; the design's tabs).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum MusicTab {
-    /// The library's songs (the default once there are any).
-    #[default]
-    Songs,
-    Recent,
 }
 
 /// Items in a date order with their day sections (the Timeline's, the Videos page's).
@@ -193,8 +188,8 @@ pub enum Msg {
     /// "Add these folders": the ticked found folders (of `kind` only, when given) become library
     /// folders (the user's explicit action: nothing is scanned before it).
     AddFound(Option<lucidra_core::folders::Standard>),
-    /// The Music page's switch (Songs / Recently played).
-    MusicTab(MusicTab),
+    /// The Music page (docs/specs/music-views.md).
+    Music(Music),
     /// The Music page's song list scrolled: offset and viewport height.
     SongsScrolled(f32, f32),
     /// A song of All songs was clicked: its index in `Catalog::songs` and its asset id (found
@@ -212,6 +207,8 @@ pub enum Inbox {
     /// A song row's cover (small square; none: no cover) and the bytes its thumbnail wrote to the
     /// disk cache.
     Row(Id, Option<Arc<Rgba>>, u64),
+    /// The Music page's groups, made for the catalog of this generation.
+    Music(u64, Arc<lucidra_library::albums::MusicIndex>),
     /// The disk cache's size after a trim or a clear.
     CacheUsed(u64),
     /// The user's standard media folders that exist and hold something (`lucidra_core::folders`).
@@ -318,9 +315,14 @@ pub struct Library {
     pub found: Vec<lucidra_core::folders::Found>,
     pub unticked: HashSet<PathBuf>,
     found_asked: bool,
-    /// The Music page's list and its song list's scroll (offset, viewport height).
-    pub music_tab: MusicTab,
+    /// The Music page's groups (albums, artists, sort orders; `None` while there is no song), the
+    /// album or artist open, the song list's scroll and the Covers and Artists pages' (offset,
+    /// viewport height).
+    pub music: Option<Arc<lucidra_library::albums::MusicIndex>>,
+    pub detail: Option<Detail>,
     pub songs_scroll: (f32, f32),
+    pub covers_scroll: (f32, f32),
+    pub detail_scroll: (f32, f32),
     /// The Folders view's folder and the tree's open folders.
     pub folder: Option<u32>,
     pub open_dirs: HashSet<u32>,
@@ -386,8 +388,11 @@ impl Default for Library {
             found: Vec::new(),
             unticked: HashSet::new(),
             found_asked: false,
-            music_tab: MusicTab::Songs,
+            music: None,
+            detail: None,
             songs_scroll: (0.0, 0.0),
+            covers_scroll: (0.0, 0.0),
+            detail_scroll: (0.0, 0.0),
             folder: None,
             open_dirs: HashSet::new(),
             thumbs: Thumbs::new(THUMB_BUDGET),

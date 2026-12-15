@@ -21,6 +21,7 @@ use super::motion::{Move, Spring};
 
 mod appear;
 mod bars;
+pub mod calm;
 mod crossfade;
 mod expand;
 mod follow;

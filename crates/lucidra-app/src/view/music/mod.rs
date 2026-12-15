@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The Music page (docs/specs/music-views.md): three views of the library, switched by a pill at
+//! the head's end and by Ctrl+1 / 2 / 3, one file per part:
+//! `covers` (shelves and the album grid), `songs` (the list with sortable headers), `artists`
+//! (round pictures), `detail` (one album or artist), `tile` (the picture tile with the calm
+//! hover), `rows` (a song's row and the recent row, shared), `recent` (the page while the library
+//! has no song), `switch` (the pill), `size` (the Size slider) and `slot` (where the filter chips
+//! of docs/specs/music-filters.md go). Pure: no IO, no clock (the day is the library's `today`).
+use iced::widget::column;
+use iced::{Element, Fill};
+use lucidra_core::music_view::MusicView;
+use lucidra_kit::icon::Icon;
+
+use crate::app::{Message, State};
+use crate::i18n::Strings;
+use crate::route::Route;
+
+mod artists;
+mod covers;
+mod detail;
+mod recent;
+mod rows;
+mod size;
+mod slot;
+mod songs;
+mod switch;
+mod tile;
+
+pub use recent::recent;
+
+/// The Music page: the chosen view with the library's songs, Recently played alone while the
+/// library has no song, the empty state when nothing was played either.
+pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let lib = &state.library;
+    let title = Route::Music.title(s);
+    let songs = lib.catalog.as_ref().map_or(0, |c| c.songs.len());
+    if songs == 0 {
+        if state.settings.player.recent.is_empty() {
+            if lib.loading() {
+                return super::library::waiting(title);
+            }
+            let empty = super::found::empty(
+                state,
+                s,
+                super::found::Offer {
+                    glyph: Icon::Music,
+                    headline: s.mu_empty_title,
+                    body: s.mu_empty_body,
+                    kind: Some(lucidra_core::folders::Standard::Music),
+                    other: Some((s.open_music, Message::Player(crate::player::Msg::OpenFiles))),
+                    hint: None,
+                },
+            );
+            return super::library::page(title, None, empty);
+        }
+        return recent(state, s);
+    }
+    let body = match (lib.detail, state.settings.library.music_view) {
+        (Some(d), _) => detail::view(state, s, d),
+        (None, MusicView::Covers) => covers::view(state, s),
+        (None, MusicView::Songs) => songs::view(state, s),
+        (None, MusicView::Artists) => artists::view(state, s),
+    };
+    let body = column![slot::chips(state, s), body]
+        .width(Fill)
+        .height(Fill);
+    super::library::page(title, Some(switch::pill(state, s)), body.into())
+}

@@ -71,6 +71,7 @@ fn ac_sc_4_a_frame_of_all_songs_over_ten_thousand_songs() {
     lucidra_kit::motion::set_reduced(false);
     let mut s = State::new(Settings::default());
     s.window_size = Size::new(1280.0, 800.0);
+    s.settings.library.music_view = lucidra_core::music_view::MusicView::Songs;
     s.library.show(catalog(10_000));
     let _ = s.update(Message::Go(Route::Music));
     let cat = s.library.catalog.clone().unwrap();

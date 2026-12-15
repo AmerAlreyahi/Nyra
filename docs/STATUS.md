@@ -20,6 +20,8 @@ Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single 
 
 ## ✅ Done
 
+- **Music page views: Covers · Songs · Artists** (branch `claude/music-views`, 2026-12-15): pill + Ctrl+1/2/3 (remembered, Covers default), Covers shelves (Recently played, Recently added) + All albums grid with Size slider and Ctrl+wheel (the Timeline's four tile levels), Songs with sortable header, Artists round pictures, album/artist pages, calm hover (`lucidra_kit::calm`: picture zooms 3 % over 200 ms, no motion of the frame, outline, play badge). Groups made once per catalog on a worker (11 ms for 10k songs); worst frame 0.63 ms. Slot for the filter chips: `view/music/slot.rs`. Spec `docs/specs/music-views.md`, session `docs/sessions/2026-12-15-music-views.md`, numbers `docs/perf.md`.
+
 - **Seek previews on the scrubber** (branch `claude/seek-previews`, 2026-12-15): lazy slots every 10 s / 20 s through the shared grab helper (no second decoder), nearest-made fallback, cache `seek-thumbs/` trimmed with the thumbnails, 64-texture LRU; first preview 162 ms on a heavy 1080p film (budget 250). Spec `docs/specs/seek-previews.md`, session `docs/sessions/2026-12-15-seek-previews.md`, numbers `docs/perf.md`.
 
 - **Library search, first slice** (feat/search, 2026-12-13): FTS5 index, query language (types, dates, sizes, ratios, camera, `in:` …), title-bar search with Ctrl+K / Ctrl+F, results page, zero state; first results ≤ 23 ms p95 on 100k items. Session: `docs/sessions/2026-12-13-search.md`.

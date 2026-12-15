@@ -328,6 +328,13 @@ pub struct Library {
     pub timeline_zoom: Zoom,
     #[serde(deserialize_with = "lenient")]
     pub videos_zoom: Zoom,
+    /// The Music page's view, the size of its covers (one of the four tile levels:
+    /// `music_view::cover_size`) and how its song list is sorted (docs/specs/music-views.md).
+    #[serde(deserialize_with = "lenient")]
+    pub music_view: crate::music_view::MusicView,
+    #[serde(deserialize_with = "lenient_cover")]
+    pub cover_size: Zoom,
+    pub songs_sort: crate::music_view::SongsSort,
 }
 
 impl Library {
@@ -348,8 +355,28 @@ impl Default for Library {
             layout: GridLayout::Justified,
             timeline_zoom: Zoom::Medium,
             videos_zoom: Zoom::Medium,
+            music_view: Default::default(),
+            cover_size: Zoom::Medium,
+            songs_sort: Default::default(),
         }
     }
+}
+
+/// A cover size: one of the four tile levels, else Medium.
+fn lenient_cover<'de, D: Deserializer<'de>>(d: D) -> Result<Zoom, D::Error> {
+    let value = toml::Value::deserialize(d)?;
+    Ok(Zoom::deserialize(value)
+        .ok()
+        .filter(|z| !z.is_overview())
+        .unwrap_or(Zoom::Medium))
+}
+
+/// A choice that may be absent: junk reads as none (`pub(crate)`: `music_view` uses it).
+pub(crate) fn lenient_opt<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    let value = toml::Value::deserialize(d)?;
+    Ok(T::deserialize(value).ok())
 }
 
 /// A cache size Settings offers, else the default 4 GB.
