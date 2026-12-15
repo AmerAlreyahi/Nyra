@@ -142,3 +142,6 @@ and the context-menu design (`docs/design/flows/context-menus.md`).
 | Sidebar icons | **Same height expanded and collapsed** (owner, 2026-12-15), at the collapsed positions. |
 | Installer | **English only** (owner, 2026-12-15: no Arabic installer). Signing: options researched for an individual in Jordan; Microsoft Store (free, no SmartScreen) proposed, waiting on the owner. |
 | Feature discovery | **After v0.1.0** (owner, 2026-12-15): one-time tips in context (one per session, a switch to turn them off), a "What's new" card after updates, and a command palette (Ctrl+K); designs on a canvas first. No forced tour. |
+| Settings › General | **Keep the page** (owner, 2026-12-15) with what works today (Start page, shortcuts button); more rows return as their features land. |
+| Report an issue | **Not in About** (owner, 2026-12-15: "why is report issue in the About page? no need"). |
+| Player ⋯ button | **Add a ⋯ button to the wide control bar too** (owner, 2026-12-15), so Video size is reachable there (not only right-click and keys). |
