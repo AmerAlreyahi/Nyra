@@ -38,7 +38,7 @@ fn ac_ml_4_a_thumb_glides_from_the_old_choice_to_the_new() {
     gpu();
 }
 
-/// AC-ML-1: a glide overshoots its target a little and settles on it; a retarget keeps each
+/// AC-ML-1 / AC-CH-1: a glide never passes its target and settles on it; a retarget keeps each
 /// value's position and speed.
 #[test]
 fn ac_ml_1_glide_springs_and_keeps_velocity_when_retargeted() {
@@ -48,7 +48,7 @@ fn ac_ml_1_glide_springs_and_keeps_velocity_when_retargeted() {
     let mut g = Glide::new([0.0, 10.0], t0);
     g.set([100.0, 10.0], t0);
     let peak = (0..=260).map(|t| g.get(0, ms(t))).fold(0.0f32, f32::max);
-    assert!(peak > 100.0 && peak <= 106.0, "{peak}");
+    assert!(peak == 100.0, "{peak}");
     assert_eq!(g.all(ms(260)), [100.0, 10.0]);
     assert!(g.moving(ms(100)) && !g.moving(ms(260)));
     let (before, speed) = (g.get(0, ms(80)), g.springs[0].velocity(ms(80)));
@@ -142,10 +142,11 @@ fn ac_ml_1_morph_never_pads_negatively() {
     };
     let mut m = Morph::new(at(100.0), t0);
     m.to(at(0.0), t0);
-    let now = (0..=340)
-        .map(|t| t0 + Duration::from_millis(t))
-        .find(|&n| m.rect(n).x < -2.0)
-        .expect("the spring passes below zero");
+    assert!(
+        (0..=340).all(|t| m.rect(t0 + Duration::from_millis(t)).x >= 0.0),
+        "AC-CH-1: the spring never passes below zero"
+    );
+    let now = t0 + Duration::from_millis(340);
     let (w, h, px) = testing::render_rgba(
         || {
             gpu();

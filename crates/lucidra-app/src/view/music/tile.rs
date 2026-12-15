@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A picture tile of the Music page (AC-MV-2, AC-MV-4, AC-MV-5): the cover (square, or round for
-//! an artist) over a two-line caption. The calm hover (`lucidra_kit::calm`): the frame stays
+//! an artist) over a two-line caption. The calm hover (`Reactive` with `Look::MEDIA`): the frame stays
 //! still, the picture inside zooms 3 % over 200 ms, a soft outline and a play badge appear. A
 //! click opens, the badge plays.
 use iced::Element;
 use iced::widget::{button, column, container};
-use lucidra_kit::anim::calm::Calm;
+use lucidra_kit::anim::{Look, Reactive};
 use lucidra_kit::focus;
 use lucidra_kit::themes::c;
 use lucidra_kit::tokens::Role;
@@ -15,8 +15,6 @@ use crate::app::Message;
 use crate::covers::Cover;
 use crate::library::music_layout::CAPTION;
 
-/// The play badge's diameter.
-const BADGE: f32 = 44.0;
 /// A square cover's corners.
 pub const CORNER: f32 = 10.0;
 
@@ -35,7 +33,7 @@ pub struct Tile {
     pub play: Message,
 }
 
-/// `Calm` at rest (`posed`): the goldens' and the tests' tile; `hover` is how far the calm hover
+/// `Reactive` (`posed`): the goldens' and the tests' tile; `hover` is how far the calm hover
 /// has come (0..1).
 pub fn tile<'a>(t: Tile, hover: Option<f32>) -> Element<'a, Message> {
     let corner = match t.round {
@@ -46,7 +44,9 @@ pub fn tile<'a>(t: Tile, hover: Option<f32>) -> Element<'a, Message> {
         .padding(0)
         .style(|_, _| button::Style::default());
     let art = focus::press(art, corner, Some(t.open.clone()));
-    let mut calm = Calm::new(art, corner).badge(BADGE, t.play);
+    let mut calm = Reactive::new(art, Look::MEDIA)
+        .radius(corner)
+        .on_play(t.play);
     if let Some(h) = hover {
         calm = calm.posed(h);
     }

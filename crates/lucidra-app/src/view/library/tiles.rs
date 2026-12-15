@@ -216,6 +216,16 @@ pub(super) fn tile<'a>(
             blank(w, pic_h, opacity, inner)
         }
     };
+    // (hover: the picture zooms inside its still frame, a soft outline and, for a video or a track,
+    // a play icon fade in: `Look::MEDIA`, AC-CH-3; a still tile of a gliding reflow has no hover)
+    let pic: Element<'a, Message> = {
+        let r = lucidra_kit::anim::Reactive::new(pic, lucidra_kit::anim::Look::MEDIA)
+            .radius(m::TILE_RADIUS);
+        match it.kind {
+            Kind::Image => r.into(),
+            Kind::Video | Kind::Audio => r.play().into(),
+        }
+    };
     // (every level but Tiny; the pill fits its tile by its own width: `pill::Pill`)
     let len =
         (pill && it.kind == Kind::Video && it.duration_ms > 0).then(|| duration(it.duration_ms));
@@ -272,9 +282,8 @@ pub(super) fn tile<'a>(
         .width(w)
         .height(h)
         .style(|_, _| button::Style::default());
-    // (hover lifts the tile 4 px and grows it 1.02, a press shrinks it: `Look::TILE`)
-    let stop = focus::press(b, m::TILE_RADIUS, Some(lm(Msg::Open(item, it.id, from))))
-        .look(lucidra_kit::anim::Look::TILE);
+    // (the tile's frame never moves on hover or press: only its picture zooms, above)
+    let stop = focus::press(b, m::TILE_RADIUS, Some(lm(Msg::Open(item, it.id, from))));
     // (flow 7 §3.4: the tile's menu; while it is open the tile wears the board's 2 px accent
     // ring, AC-CTX-3)
     let id = it.id;

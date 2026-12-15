@@ -86,18 +86,17 @@ fn ac_fade_2_a_fader_follows_the_motion_tokens() {
     f.set(false, ms(1100));
     f.tick(ms(1100 + 220));
     assert_eq!((f.alpha(), f.visible(), f.moving()), (0.0, false, false));
-    // a spring pace (AC-ML-1): the shift comes in and passes its place a little, opacity never
+    // a spring pace (AC-ML-1): the shift comes in and never passes its place (AC-CH-1), nor does opacity
     let mut sp = Fader::new(motion::DIALOG, false, t0);
     sp.set(true, t0);
     let pose = sp.shift(motion::DIALOG_ENTER, Point::new(10.0, 10.0));
     assert!((pose.scale - 0.9).abs() < 1e-3 && (pose.offset.y - 12.0).abs() < 1e-2);
-    let mut past = false;
     for t in 0..=300 {
         sp.tick(ms(t));
-        past |= sp.shift(motion::DIALOG_ENTER, Point::ORIGIN).scale > 1.0;
+        assert!(sp.shift(motion::DIALOG_ENTER, Point::ORIGIN).scale <= 1.0);
         assert!(sp.alpha() <= 1.0);
     }
-    assert!(past && !sp.moving());
+    assert!(!sp.moving());
     assert_eq!(sp.shift(motion::DIALOG_ENTER, Point::ORIGIN).scale, 1.0);
     // a jump: at once, whatever the pace
     let mut m = Fader::new(motion::WIDGET, true, t0);

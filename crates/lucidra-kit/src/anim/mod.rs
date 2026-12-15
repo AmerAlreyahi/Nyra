@@ -21,7 +21,6 @@ use super::motion::{Move, Spring};
 
 mod appear;
 mod bars;
-pub mod calm;
 mod crossfade;
 mod expand;
 mod follow;
@@ -42,7 +41,7 @@ pub use crossfade::Crossfade;
 pub use expand::Expand;
 pub use follow::Follow;
 pub use glide::{Glide, Morph, Thumb};
-pub use reactive::{Look, Reactive, Track, button, lift, press};
+pub use reactive::{Look, Reactive, Track};
 pub use slide::{Look as SlideLook, Slide};
 pub use stagger::Stagger;
 pub use switch::Switch;

@@ -300,7 +300,12 @@ fn ac_mv_3_the_header_sorts_on_a_click() {
         assert!(t.iter().any(|(_, x)| x.starts_with(h)), "{h}");
     }
     // (the filter's "Album" chip is above the header)
-    let r = t.iter().filter(|(_, x)| x == "Album").map(|(r, _)| *r).last().unwrap();
+    let r = t
+        .iter()
+        .filter(|(_, x)| x == "Album")
+        .map(|(r, _)| *r)
+        .last()
+        .unwrap();
     let msgs = shot::click(
         lucidra_app::view::view(&s),
         SIZE,
