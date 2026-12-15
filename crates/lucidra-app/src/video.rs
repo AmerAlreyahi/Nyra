@@ -165,6 +165,8 @@ pub enum Msg {
     Seek(f32),
     SeekDone(f32),
     Hover(Option<f32>),
+    /// A seek preview was made (or could not be).
+    SeekThumb(SeekMade),
     Volume(u8),
     Mute,
     Menu(Menu),
@@ -261,6 +263,8 @@ pub struct Video {
     /// A scrubber drag is under way (positions from mpv do not move the handle then).
     pub scrubbing: bool,
     pub hover: Option<f32>,
+    /// The scrubber's seek previews (made on the first hover).
+    pub seek: SeekThumbs,
     pub viewport: Size,
     window: Option<window::Id>,
     last_press: Option<Instant>,
@@ -333,6 +337,7 @@ impl Default for Video {
             details: false,
             scrubbing: false,
             hover: None,
+            seek: SeekThumbs::default(),
             viewport: Size::new(1280.0, 800.0),
             window: None,
             last_press: None,
@@ -393,11 +398,13 @@ mod events;
 mod info;
 mod keys;
 mod open;
+mod seek;
 mod step;
 mod tracks;
 
 pub use self::events::on_event;
 use self::events::*;
+pub use self::seek::{Made as SeekMade, SeekThumbs, make as seek_job};
 pub use self::tracks::label;
 use self::tracks::*;
 
