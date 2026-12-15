@@ -33,19 +33,25 @@ fn ac_an_1_delay_normalization_clamps_under_20ms_to_100ms() {
 #[test]
 fn ac_an_4_zero_and_degenerate_image_delays_become_100ms() {
     assert_eq!(
-        from_image_delay(image::Delay::from_numer_denom_ms(0, 1)),
+        from_image_delay(image::Delay::from_saturating_duration(Duration::ZERO)),
         Duration::from_millis(100)
     );
     assert_eq!(
-        from_image_delay(image::Delay::from_numer_denom_ms(10, 1)),
+        from_image_delay(image::Delay::from_saturating_duration(
+            Duration::from_millis(10)
+        )),
         Duration::from_millis(100)
     );
     assert_eq!(
-        from_image_delay(image::Delay::from_numer_denom_ms(40, 1)),
+        from_image_delay(image::Delay::from_saturating_duration(
+            Duration::from_millis(40)
+        )),
         Duration::from_millis(40)
     );
     assert_eq!(
-        from_image_delay(image::Delay::from_numer_denom_ms(100, 3)),
+        from_image_delay(image::Delay::from_saturating_duration(
+            Duration::from_millis(33) + Duration::from_nanos(333_333)
+        )),
         Duration::from_millis(33) + Duration::from_nanos(333_333)
     );
 }
