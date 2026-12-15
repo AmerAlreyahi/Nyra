@@ -577,8 +577,10 @@ fn review3_an_8_cancelled_reservation_returns_quickly() {
         "expected FrameStep::Cancelled, got {step:?}"
     );
     assert!(
-        elapsed < Duration::from_millis(100),
-        "cancelled reservation took {elapsed:?}, expected < 100 ms"
+        // (the bug held the decoder for seconds; 500 ms leaves room for a slow CI runner's
+        // scheduling: macOS took 165 ms once, of which 20 ms is the canceller's own wait)
+        elapsed < Duration::from_millis(500),
+        "cancelled reservation took {elapsed:?}, expected < 500 ms"
     );
 }
 
