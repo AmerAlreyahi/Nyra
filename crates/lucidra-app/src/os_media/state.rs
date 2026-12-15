@@ -282,6 +282,9 @@ impl Controller {
         };
         let play_item = (item, key.track_idx, key.meta_hash);
         let item_changed = self.last_play_item != Some(play_item);
+        // ponytail: `last_play_pos > 5.0 && pos_now < 1.5` also fires when the user seeks back to
+        // the start of the same track, minting a fresh `mpris:trackid` (harmless; upgrade: bump
+        // from an explicit `Started`/loop event from the player/video engine).
         let restarted = !item_changed && self.last_play_pos > 5.0 && pos_now < 1.5;
         if self.play_seq == 0 || !self.registered || item_changed || restarted {
             self.play_seq = self.play_seq.saturating_add(1);
