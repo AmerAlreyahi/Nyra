@@ -661,12 +661,19 @@ impl Viewer {
     }
 
     /// Re-keys `anim.path` across a rename without cancelling or rewinding in-flight work
-    /// (round-4 item 3c: pixels do not change when only the filename does).
+    /// (round-4 item 3c: pixels do not change when only the filename does). If the decoder has
+    /// not yet opened from disk and has no in-memory `SharedSource`, cancels and re-requests
+    /// under `to` so a queued open job doesn't fail on the old path (round-5 item 6).
     pub(crate) fn anim_on_rename(&mut self, from: &Path, to: PathBuf) {
         if self.anim.path.as_deref() != Some(from) {
             return;
         }
         self.anim.path = Some(to);
+        if self.anim.current.is_none() && self.anim.source.is_none() {
+            self.cancel_and_bump();
+            self.anim.decoding = false;
+            self.anim_decode_ahead();
+        }
     }
 
     /// Mirrors the current and buffered ring frames in memory on the worker without clearing the
