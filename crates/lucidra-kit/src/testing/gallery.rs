@@ -2865,12 +2865,13 @@ fn now_playing_stage_sheet() {
     sheet("now_playing_stage", Size::new(560.0, 520.0), &rows);
 }
 
-/// Lucidra: the library sidebar (ADR 0003): expanded with one group closed, collapsed to the rail,
-/// and the rail with a smart-album group standing as one icon; Latin and Arabic (mirrored).
+/// Lucidra: the library sidebar G2 (`design/canvas/Sidebar-Approved-G2.dc.html`, as the board
+/// draws it: all four groups, the later pages included): every group open, Collections folded, and
+/// each as the icon rail; Latin and Arabic (mirrored). The board's rows at 1x are the same y.
 #[test]
 fn sidebar_sheet() {
     use super::super::icon::Icon;
-    use super::super::sidebar::{self, Group, Item, Sidebar, Storage};
+    use super::super::sidebar::{self, Group, Item, Sidebar};
     fn item(
         icon: Icon,
         label: &'static str,
@@ -2883,112 +2884,98 @@ fn sidebar_sheet() {
             count,
             active,
             lit: None,
-            quiet: false,
             on_press: (),
             id: None,
             on_menu: None,
         }
     }
-    fn data(ar: bool, collapsed: bool) -> Sidebar<'static, ()> {
-        let smart = Item {
-            quiet: true,
-            ..item(
-                Icon::Plus,
-                s(ar, "New smart album", "ألبوم ذكي جديد"),
-                None,
-                false,
-            )
+    fn data(ar: bool, collapsed: bool, collections_open: bool) -> Sidebar<'static, ()> {
+        let g = |label, open, items| Group {
+            label,
+            open,
+            on_toggle: (),
+            items,
         };
         Sidebar {
             groups: vec![
-                Group {
-                    label: s(ar, "Library", "المكتبة"),
-                    open: true,
-                    on_toggle: (),
-                    items: vec![
+                g(
+                    s(ar, "Your media", "وسائطك"),
+                    true,
+                    vec![
                         item(
                             Icon::Picture,
                             s(ar, "Timeline", "الخط الزمني"),
-                            Some("12,480"),
+                            Some("2,341"),
                             true,
                         ),
-                        item(Icon::Folder, s(ar, "Folders", "المجلدات"), Some("3"), false),
-                        item(Icon::Album, s(ar, "Albums", "الألبومات"), Some("24"), false),
-                        item(
-                            Icon::Heart,
-                            s(ar, "Favorites", "المفضلة"),
-                            Some("312"),
-                            false,
-                        ),
+                        item(Icon::Music, s(ar, "Music", "الموسيقى"), Some("230"), false),
+                        item(Icon::Film, s(ar, "Videos", "الفيديو"), Some("169"), false),
                     ],
-                    rail: None,
-                },
-                Group {
-                    label: s(ar, "Smart albums", "الألبومات الذكية"),
-                    open: true,
-                    on_toggle: (),
-                    items: vec![
+                ),
+                g(
+                    s(ar, "Collections", "المجموعات"),
+                    collections_open,
+                    vec![
+                        item(Icon::Heart, s(ar, "Favorites", "المفضلة"), Some("0"), false),
+                        item(Icon::Album, s(ar, "Albums", "الألبومات"), None, false),
+                        item(Icon::Folder, s(ar, "Folders", "المجلدات"), Some("3"), false),
+                    ],
+                ),
+                g(
+                    s(ar, "Smart albums", "الألبومات الذكية"),
+                    true,
+                    vec![
+                        item(Icon::Sparkles, s(ar, "Ultrawide", "عريضة جدًا"), None, false),
                         item(
                             Icon::Sparkles,
-                            s(ar, "Ultrawide", "عريضة جدًا"),
-                            Some("186"),
+                            s(ar, "4K and above", "4K وأعلى"),
+                            None,
                             false,
                         ),
-                        smart,
+                        item(Icon::Plus, s(ar, "Smart album", "ألبوم ذكي"), None, false),
                     ],
-                    rail: Some(item(
-                        Icon::Sparkles,
-                        s(ar, "Smart albums", "الألبومات الذكية"),
-                        None,
-                        false,
-                    )),
-                },
-                Group {
-                    label: s(ar, "Media", "الوسائط"),
-                    open: true,
-                    on_toggle: (),
-                    items: vec![
-                        item(Icon::Music, s(ar, "Music", "الموسيقى"), None, false),
-                        item(Icon::Film, s(ar, "Videos", "الفيديو"), None, false),
+                ),
+                g(
+                    s(ar, "Tidy up", "ترتيب"),
+                    true,
+                    vec![
+                        item(Icon::Copy, s(ar, "Duplicates", "المكررات"), None, false),
+                        item(
+                            Icon::Wallpaper,
+                            s(ar, "Wallpapers", "الخلفيات"),
+                            None,
+                            false,
+                        ),
+                        item(Icon::HardDrive, s(ar, "Storage", "التخزين"), None, false),
                     ],
-                    rail: None,
-                },
-                Group {
-                    label: s(ar, "Organise", "التنظيم"),
-                    open: false,
-                    on_toggle: (),
-                    items: vec![item(
-                        Icon::Copy,
-                        s(ar, "Duplicates", "المكررات"),
-                        None,
-                        false,
-                    )],
-                    rail: None,
-                },
+                ),
             ],
-            storage: Some(Storage {
-                label: s(ar, "Storage", "التخزين"),
-                value: "412 GB / 1 TB",
-                share: 0.41,
-            }),
-            trash: item(Icon::Trash, s(ar, "Trash", "المهملات"), Some("62"), false),
+            trash: item(Icon::Trash, s(ar, "Trash", "المهملات"), None, false),
             settings: item(Icon::Settings, s(ar, "Settings", "الإعدادات"), None, false),
             collapsed,
-            toggle_label: s(ar, "Collapse sidebar", "طي الشريط الجانبي"),
+            toggle_label: match collapsed {
+                false => s(ar, "Collapse", "طي"),
+                true => s(ar, "Expand", "توسيع"),
+            },
             toggle_keys: "Ctrl+B",
             on_toggle: (),
         }
     }
     let rows = vec![
-        row("expanded", Act::Rest, |ar| {
-            sidebar::sidebar(data(ar, false))
+        row("all open", Act::Rest, |ar| {
+            sidebar::sidebar(data(ar, false, true))
         }),
-        row("rail", Act::Rest, |ar| sidebar::sidebar(data(ar, true))),
-        row("tab focus", Act::Tab, |ar| {
-            sidebar::sidebar(data(ar, false))
+        row("Collections folded", Act::Rest, |ar| {
+            sidebar::sidebar(data(ar, false, false))
+        }),
+        row("rail, all open", Act::Rest, |ar| {
+            sidebar::sidebar(data(ar, true, true))
+        }),
+        row("rail, folded", Act::Rest, |ar| {
+            sidebar::sidebar(data(ar, true, false))
         }),
     ];
-    sheet("sidebar", Size::new(300.0, 640.0), &rows);
+    sheet("sidebar", Size::new(300.0, 760.0), &rows);
 }
 
 /// `context_menu`: a row at rest, under the pointer, the keyboard's, a toggle that is on, a
