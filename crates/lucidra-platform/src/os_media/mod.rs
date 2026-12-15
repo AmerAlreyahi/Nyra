@@ -9,8 +9,9 @@
 //! itself once without retries until the setting is toggled.
 
 pub mod metadata;
+#[doc(hidden)]
 #[cfg(target_os = "linux")]
-mod mpris;
+pub mod mpris;
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 use std::panic::{AssertUnwindSafe, catch_unwind};

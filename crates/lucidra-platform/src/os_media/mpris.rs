@@ -20,7 +20,7 @@ use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
 use super::{Event, Metadata, Playback};
 
-const OBJECT_PATH: &str = "/org/mpris/MediaPlayer2";
+pub const OBJECT_PATH: &str = "/org/mpris/MediaPlayer2";
 const BASE_NAME: &str = "org.mpris.MediaPlayer2.lucidra";
 /// Maximum byte length of each metadata string sent over D-Bus (cut on a UTF-8 char boundary).
 const MAX_FIELD_BYTES: usize = 1024;
@@ -229,7 +229,7 @@ impl From<&Metadata> for TrackIdentity {
 }
 
 /// Live MPRIS 2 session on the user's D-Bus session bus. Dropping it releases the bus name.
-pub(super) struct Session {
+pub struct Session {
     conn: Connection,
     shared: Arc<Mutex<Shared>>,
     bus_name: String,
@@ -299,7 +299,7 @@ pub(super) fn connect_session_stream() -> Result<UnixStream, String> {
 }
 
 impl Session {
-    pub(super) fn connect(on_event: Arc<dyn Fn(Event) + Send + Sync>) -> Result<Self, String> {
+    pub fn connect(on_event: Arc<dyn Fn(Event) + Send + Sync>) -> Result<Self, String> {
         let shared = Arc::new(Mutex::new(Shared {
             status: "Stopped",
             position_us: 0,
@@ -354,11 +354,11 @@ impl Session {
         })
     }
 
-    pub(super) fn bus_name(&self) -> &str {
+    pub fn bus_name(&self) -> &str {
         &self.bus_name
     }
 
-    pub(super) fn update(
+    pub fn update(
         &mut self,
         meta: &Metadata,
         cover_url: Option<&str>,
@@ -481,239 +481,4 @@ fn build_metadata_map(
         }
     }
     map
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::Duration;
-
-    fn require_dbus() -> bool {
-        std::env::var_os("LUCIDRA_REQUIRE_DBUS").is_some_and(|v| v == "1")
-    }
-
-    #[test]
-    fn review2_mk_2_nul_and_long_metadata_stay_registered_and_readable() {
-        let mut session = match Session::connect(Arc::new(|_| {})) {
-            Ok(s) => s,
-            Err(why) => {
-                if require_dbus() {
-                    panic!("LUCIDRA_REQUIRE_DBUS=1 but connect failed: {why}");
-                }
-                eprintln!("SKIP (no D-Bus): {why}");
-                return;
-            }
-        };
-        let huge = "é".repeat(2000);
-        session
-            .update(
-                &Metadata {
-                    title: "Bad\0Title\nLine".into(),
-                    artist: Some("Art\0ist\x07".into()),
-                    album: Some(huge),
-                    duration: Some(Duration::from_secs(60)),
-                    cover_key: None,
-                },
-                None,
-                Playback::Playing(Duration::from_secs(1)),
-            )
-            .expect("sanitized metadata update must succeed");
-
-        // Verify the connection is still alive and Metadata is readable over the real bus.
-        let name = session.bus_name().to_string();
-        let client = Connection::session().expect("client bus");
-        let proxy: zbus::blocking::Proxy<'_> = zbus::blocking::proxy::Builder::new(&client)
-            .destination(name.as_str())
-            .expect("dest")
-            .path(OBJECT_PATH)
-            .expect("path")
-            .interface("org.mpris.MediaPlayer2.Player")
-            .expect("iface")
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .build()
-            .expect("proxy");
-        let meta: HashMap<String, OwnedValue> = proxy
-            .get_property("Metadata")
-            .expect("Metadata property must remain readable after NUL input");
-        let title: String = meta
-            .get("xesam:title")
-            .and_then(|v| String::try_from(v.clone()).ok())
-            .expect("xesam:title");
-        assert!(!title.contains('\0') && !title.contains('\n'));
-        let album: String = meta
-            .get("xesam:album")
-            .and_then(|v| String::try_from(v.clone()).ok())
-            .expect("xesam:album");
-        assert!(
-            album.len() <= 1024,
-            "album must be capped to <= 1024 bytes, got {}",
-            album.len()
-        );
-    }
-
-    #[test]
-    fn review2_mk_3_two_sessions_get_distinct_bus_names_both_alive() {
-        let s1 = match Session::connect(Arc::new(|_| {})) {
-            Ok(s) => s,
-            Err(why) => {
-                if require_dbus() {
-                    panic!("LUCIDRA_REQUIRE_DBUS=1 but s1 connect failed: {why}");
-                }
-                eprintln!("SKIP (no D-Bus): {why}");
-                return;
-            }
-        };
-        let s2 = Session::connect(Arc::new(|_| {})).expect("second session connects");
-        assert_ne!(
-            s1.bus_name(),
-            s2.bus_name(),
-            "second session must not steal the first session's bus name"
-        );
-        let client = Connection::session().expect("client bus");
-        for name in [s1.bus_name(), s2.bus_name()] {
-            let proxy =
-                zbus::blocking::Proxy::new(&client, name, OBJECT_PATH, "org.mpris.MediaPlayer2")
-                    .expect("proxy");
-            let id: String = proxy
-                .get_property("Identity")
-                .expect("both sessions must remain reachable on the bus");
-            assert_eq!(id, "Lucidra");
-        }
-    }
-
-    #[test]
-    fn review2_mk_4_seek_jump_emits_mpris_seeked_signal() {
-        let mut session = match Session::connect(Arc::new(|_| {})) {
-            Ok(s) => s,
-            Err(why) => {
-                if require_dbus() {
-                    panic!("LUCIDRA_REQUIRE_DBUS=1 but connect failed: {why}");
-                }
-                eprintln!("SKIP (no D-Bus): {why}");
-                return;
-            }
-        };
-        let meta = Metadata {
-            title: "Seek Test".into(),
-            artist: Some("Lucidra".into()),
-            album: None,
-            duration: Some(Duration::from_secs(180)),
-            cover_key: None,
-        };
-        session
-            .update(&meta, None, Playback::Playing(Duration::from_secs(10)))
-            .expect("initial update");
-
-        let name = session.bus_name().to_string();
-        let client = Connection::session().expect("client bus");
-        let proxy: zbus::blocking::Proxy<'_> = zbus::blocking::proxy::Builder::new(&client)
-            .destination(name.as_str())
-            .expect("dest")
-            .path(OBJECT_PATH)
-            .expect("path")
-            .interface("org.mpris.MediaPlayer2.Player")
-            .expect("iface")
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .build()
-            .expect("proxy");
-        let mut signals = proxy.receive_signal("Seeked").expect("subscribe to Seeked");
-
-        // Jump from 10 s to 90 s: must emit Seeked(90_000_000).
-        session
-            .update(&meta, None, Playback::Playing(Duration::from_secs(90)))
-            .expect("seek update");
-
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            if let Some(sig) = signals.next() {
-                let _ = tx.send(sig.body().deserialize::<i64>().ok());
-            }
-        });
-        let pos = rx
-            .recv_timeout(Duration::from_secs(2))
-            .expect("Seeked signal did not arrive within 2 s")
-            .expect("Seeked body i64");
-        assert_eq!(pos, 90_000_000);
-    }
-
-    #[test]
-    fn review2_mk_9_track_id_increments_and_set_position_ignores_stale_track_id() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut session = match Session::connect(Arc::new(move |ev| {
-            let _ = tx.send(ev);
-        })) {
-            Ok(s) => s,
-            Err(why) => {
-                if require_dbus() {
-                    panic!("LUCIDRA_REQUIRE_DBUS=1 but connect failed: {why}");
-                }
-                eprintln!("SKIP (no D-Bus): {why}");
-                return;
-            }
-        };
-        let t1 = Metadata {
-            title: "Track One".into(),
-            artist: Some("Lucidra".into()),
-            album: None,
-            duration: Some(Duration::from_secs(120)),
-            cover_key: None,
-        };
-        session
-            .update(&t1, None, Playback::Playing(Duration::from_secs(5)))
-            .expect("track 1 update");
-
-        let name = session.bus_name().to_string();
-        let client = Connection::session().expect("client bus");
-        let proxy: zbus::blocking::Proxy<'_> = zbus::blocking::proxy::Builder::new(&client)
-            .destination(name.as_str())
-            .expect("dest")
-            .path(OBJECT_PATH)
-            .expect("path")
-            .interface("org.mpris.MediaPlayer2.Player")
-            .expect("iface")
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .build()
-            .expect("proxy");
-        let meta1: HashMap<String, OwnedValue> = proxy.get_property("Metadata").expect("meta1");
-        let id1: OwnedObjectPath = meta1
-            .get("mpris:trackid")
-            .and_then(|v| OwnedObjectPath::try_from(v.clone()).ok())
-            .expect("trackid 1");
-
-        // Switch to Track 2 -> mpris:trackid must increment.
-        let t2 = Metadata {
-            title: "Track Two".into(),
-            artist: Some("Lucidra".into()),
-            album: None,
-            duration: Some(Duration::from_secs(200)),
-            cover_key: None,
-        };
-        session
-            .update(&t2, None, Playback::Playing(Duration::from_secs(0)))
-            .expect("track 2 update");
-        let meta2: HashMap<String, OwnedValue> = proxy.get_property("Metadata").expect("meta2");
-        let id2: OwnedObjectPath = meta2
-            .get("mpris:trackid")
-            .and_then(|v| OwnedObjectPath::try_from(v.clone()).ok())
-            .expect("trackid 2");
-        assert_ne!(id1.as_str(), id2.as_str(), "new track must get new trackid");
-
-        // SetPosition with stale id1 must be ignored.
-        proxy
-            .call_method("SetPosition", &(id1.as_ref(), 30_000_000i64))
-            .expect("SetPosition stale");
-        assert!(
-            rx.recv_timeout(Duration::from_millis(150)).is_err(),
-            "stale trackid SetPosition must be ignored"
-        );
-
-        // SetPosition with current id2 must fire Event::SeekTo(42.0).
-        proxy
-            .call_method("SetPosition", &(id2.as_ref(), 42_000_000i64))
-            .expect("SetPosition current");
-        let ev = rx
-            .recv_timeout(Duration::from_secs(2))
-            .expect("current trackid SetPosition must fire");
-        assert_eq!(ev, Event::SeekTo(42.0));
-    }
 }

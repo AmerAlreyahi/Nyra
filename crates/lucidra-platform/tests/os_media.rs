@@ -141,3 +141,236 @@ fn review_mk_3_idle_wakeups_while_paused_over_10s() {
         "expected 0 wake-ups across ALL non-test threads after unregister over 10 s, got {unregistered_delta}"
     );
 }
+
+#[cfg(target_os = "linux")]
+mod linux_mpris {
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use lucidra_platform::os_media::mpris::{OBJECT_PATH, Session};
+    use lucidra_platform::os_media::{Event, Metadata, Playback};
+    use zbus::blocking::Connection;
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+
+    use super::serial;
+
+    /// Returns true only when `LUCIDRA_REQUIRE_DBUS=1` or `DBUS_SESSION_BUS_ADDRESS` points at a
+    /// private `dbus-run-session` bus (`/tmp/dbus-...`), so plain `cargo test` never registers
+    /// "Lucidra" on the developer's live desktop session bus (review3_mk_2).
+    fn allow_real_bus() -> bool {
+        if std::env::var_os("LUCIDRA_REQUIRE_DBUS").is_some_and(|v| v == "1") {
+            return true;
+        }
+        std::env::var("DBUS_SESSION_BUS_ADDRESS")
+            .ok()
+            .is_some_and(|a| a.contains("=/tmp/dbus-"))
+    }
+
+    fn require_dbus() -> bool {
+        std::env::var_os("LUCIDRA_REQUIRE_DBUS").is_some_and(|v| v == "1")
+    }
+
+    fn connect_or_skip(on_event: Arc<dyn Fn(Event) + Send + Sync>) -> Option<Session> {
+        if !allow_real_bus() {
+            eprintln!("SKIP (not a private dbus-run-session bus; set LUCIDRA_REQUIRE_DBUS=1)");
+            return None;
+        }
+        match Session::connect(on_event) {
+            Ok(s) => Some(s),
+            Err(why) => {
+                if require_dbus() {
+                    panic!("LUCIDRA_REQUIRE_DBUS=1 but connect failed: {why}");
+                }
+                eprintln!("SKIP (no D-Bus): {why}");
+                None
+            }
+        }
+    }
+
+    fn uncached_player_proxy<'a>(
+        client: &'a Connection,
+        dest: &'a str,
+    ) -> zbus::blocking::Proxy<'a> {
+        zbus::blocking::proxy::Builder::new(client)
+            .destination(dest)
+            .expect("dest")
+            .path(OBJECT_PATH)
+            .expect("path")
+            .interface("org.mpris.MediaPlayer2.Player")
+            .expect("iface")
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
+            .expect("proxy")
+    }
+
+    #[test]
+    fn review2_mk_2_nul_and_long_metadata_stay_registered_and_readable() {
+        let _g = serial();
+        let Some(mut session) = connect_or_skip(Arc::new(|_| {})) else {
+            return;
+        };
+        let huge = "é".repeat(2000);
+        session
+            .update(
+                &Metadata {
+                    title: "Bad\0Title\nLine".into(),
+                    artist: Some("Art\0ist\x07".into()),
+                    album: Some(huge),
+                    duration: Some(Duration::from_secs(60)),
+                    cover_key: None,
+                },
+                None,
+                Playback::Playing(Duration::from_secs(1)),
+            )
+            .expect("sanitized metadata update must succeed");
+
+        let name = session.bus_name().to_string();
+        let client = Connection::session().expect("client bus");
+        let proxy = uncached_player_proxy(&client, &name);
+        let meta: HashMap<String, OwnedValue> = proxy
+            .get_property("Metadata")
+            .expect("Metadata property must remain readable after NUL input");
+        let title: String = meta
+            .get("xesam:title")
+            .and_then(|v| String::try_from(v.clone()).ok())
+            .expect("xesam:title");
+        assert!(!title.contains('\0') && !title.contains('\n'));
+        let album: String = meta
+            .get("xesam:album")
+            .and_then(|v| String::try_from(v.clone()).ok())
+            .expect("xesam:album");
+        assert!(
+            album.len() <= 1024,
+            "album must be capped to <= 1024 bytes, got {}",
+            album.len()
+        );
+    }
+
+    #[test]
+    fn review2_mk_3_two_sessions_get_distinct_bus_names_both_alive() {
+        let _g = serial();
+        let Some(s1) = connect_or_skip(Arc::new(|_| {})) else {
+            return;
+        };
+        let s2 = Session::connect(Arc::new(|_| {})).expect("second session connects");
+        assert_ne!(
+            s1.bus_name(),
+            s2.bus_name(),
+            "second session must not steal the first session's bus name"
+        );
+        let client = Connection::session().expect("client bus");
+        for name in [s1.bus_name(), s2.bus_name()] {
+            let proxy =
+                zbus::blocking::Proxy::new(&client, name, OBJECT_PATH, "org.mpris.MediaPlayer2")
+                    .expect("proxy");
+            let id: String = proxy
+                .get_property("Identity")
+                .expect("both sessions must remain reachable on the bus");
+            assert_eq!(id, "Lucidra");
+        }
+    }
+
+    #[test]
+    fn review2_mk_4_seek_jump_emits_mpris_seeked_signal() {
+        let _g = serial();
+        let Some(mut session) = connect_or_skip(Arc::new(|_| {})) else {
+            return;
+        };
+        let meta = Metadata {
+            title: "Seek Test".into(),
+            artist: Some("Lucidra".into()),
+            album: None,
+            duration: Some(Duration::from_secs(180)),
+            cover_key: None,
+        };
+        session
+            .update(&meta, None, Playback::Playing(Duration::from_secs(10)))
+            .expect("initial update");
+
+        let name = session.bus_name().to_string();
+        let client = Connection::session().expect("client bus");
+        let proxy = uncached_player_proxy(&client, &name);
+        let mut signals = proxy.receive_signal("Seeked").expect("subscribe to Seeked");
+
+        // Jump from 10 s to 90 s: must emit Seeked(90_000_000).
+        session
+            .update(&meta, None, Playback::Playing(Duration::from_secs(90)))
+            .expect("seek update");
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            if let Some(sig) = signals.next() {
+                let _ = tx.send(sig.body().deserialize::<i64>().ok());
+            }
+        });
+        let pos = rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("Seeked signal did not arrive within 2 s")
+            .expect("Seeked body i64");
+        assert_eq!(pos, 90_000_000);
+    }
+
+    #[test]
+    fn review2_mk_9_track_id_increments_and_set_position_ignores_stale_track_id() {
+        let _g = serial();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let Some(mut session) = connect_or_skip(Arc::new(move |ev| {
+            let _ = tx.send(ev);
+        })) else {
+            return;
+        };
+        let t1 = Metadata {
+            title: "Track One".into(),
+            artist: Some("Lucidra".into()),
+            album: None,
+            duration: Some(Duration::from_secs(120)),
+            cover_key: None,
+        };
+        session
+            .update(&t1, None, Playback::Playing(Duration::from_secs(5)))
+            .expect("track 1 update");
+
+        let name = session.bus_name().to_string();
+        let client = Connection::session().expect("client bus");
+        let proxy = uncached_player_proxy(&client, &name);
+        let meta1: HashMap<String, OwnedValue> = proxy.get_property("Metadata").expect("meta1");
+        let id1: OwnedObjectPath = meta1
+            .get("mpris:trackid")
+            .and_then(|v| OwnedObjectPath::try_from(v.clone()).ok())
+            .expect("trackid 1");
+
+        let t2 = Metadata {
+            title: "Track Two".into(),
+            artist: Some("Lucidra".into()),
+            album: None,
+            duration: Some(Duration::from_secs(200)),
+            cover_key: None,
+        };
+        session
+            .update(&t2, None, Playback::Playing(Duration::from_secs(0)))
+            .expect("track 2 update");
+        let meta2: HashMap<String, OwnedValue> = proxy.get_property("Metadata").expect("meta2");
+        let id2: OwnedObjectPath = meta2
+            .get("mpris:trackid")
+            .and_then(|v| OwnedObjectPath::try_from(v.clone()).ok())
+            .expect("trackid 2");
+        assert_ne!(id1.as_str(), id2.as_str(), "new track must get new trackid");
+
+        proxy
+            .call_method("SetPosition", &(id1.as_ref(), 30_000_000i64))
+            .expect("SetPosition stale");
+        assert!(
+            rx.recv_timeout(Duration::from_millis(150)).is_err(),
+            "stale trackid SetPosition must be ignored"
+        );
+
+        proxy
+            .call_method("SetPosition", &(id2.as_ref(), 42_000_000i64))
+            .expect("SetPosition current");
+        let ev = rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("current trackid SetPosition must fire");
+        assert_eq!(ev, Event::SeekTo(42.0));
+    }
+}
