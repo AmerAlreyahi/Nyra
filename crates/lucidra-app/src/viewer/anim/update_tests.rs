@@ -73,6 +73,7 @@ fn ac_an_2_space_toggles_pause_shift_space_steps_leave_stops_and_return_restarts
             height: 12,
             delay: Duration::from_millis(50),
             flipped: false,
+            alloc: None,
         },
         t0,
     );
@@ -232,6 +233,7 @@ fn review_an_1_trash_and_undo_stop_animation_and_photo_checks_path() {
         height: 12,
         delay: Duration::from_millis(50),
         flipped: false,
+        alloc: None,
     });
     let photo = Photo::from_slot(&vw, vw.slot().unwrap(), iced::Color::BLACK, false).unwrap();
     assert_eq!(
@@ -286,7 +288,8 @@ fn review_an_2_in_flight_allocation_reserves_ring_slots_and_never_drops_frames()
     };
     vw.anim_start(gif_path.clone(), info, None);
 
-    // Simulate the real async pipeline: pool sends 8 frames in one `AnimDone::Frames` batch.
+    // Simulate the real async pipeline: pool sends 8 frames in one `AnimDone::Frames` batch
+    // BEFORE `Msg::Allocated` comes back from iced's GPU uploader.
     let generation = vw.anim.generation;
     let batch: Vec<FrameEntry> = (0..8)
         .map(|i| FrameEntry {
@@ -296,16 +299,33 @@ fn review_an_2_in_flight_allocation_reserves_ring_slots_and_never_drops_frames()
             height: 12,
             delay: Duration::from_millis(50),
             flipped: false,
+            alloc: None,
         })
         .collect();
     let _ = vw.anim_done(AnimDone::Frames {
         path: gif_path.clone(),
         generation,
-        frames: batch,
+        frames: batch.clone(),
     });
-    // All 8 frames entered the ring in one message with none dropped and no second batch started.
-    assert_eq!(vw.anim.ring_room(), 0);
-    assert!(!vw.anim.decoding);
+    // Because 8 frames are in flight to `allocate`, room MUST be 0 and no second batch may start.
+    assert_eq!(
+        vw.anim.ring_room(),
+        0,
+        "in-flight allocations must reserve ring slots"
+    );
+    assert!(
+        !vw.anim.decoding,
+        "must not start a second decode batch while ring slots are reserved by in-flight allocs"
+    );
+
+    // Deliver the single collected `Msg::Allocated` batch: all 8 frames enter with none dropped.
+    let _ = vw.anim_msg(Msg::Allocated {
+        path: gif_path.clone(),
+        generation,
+        frames: batch,
+        seek: false,
+    });
+    assert_eq!(vw.anim.in_flight_alloc, 0);
     assert_eq!(vw.anim.current.as_ref().unwrap().index, 0);
     let ring_indices: Vec<usize> = vw.anim.ring.iter().map(|f| f.index).collect();
     assert_eq!(ring_indices, vec![1, 2, 3, 4, 5, 6, 7]);
@@ -346,11 +366,13 @@ fn review_an_7_seek_bumps_generation_and_drops_stale_in_flight_frames() {
         height: 12,
         delay: Duration::from_millis(50),
         flipped: false,
+        alloc: None,
     };
-    let _ = vw.anim_done(AnimDone::Frames {
+    let _ = vw.anim_msg(Msg::Allocated {
         path,
         generation: old_gen,
         frames: vec![stale],
+        seek: false,
     });
     assert!(
         vw.anim.ring.is_empty(),
@@ -483,11 +505,18 @@ fn review2_an_2_rename_with_batch_in_flight_does_not_stall() {
         height: 12,
         delay: Duration::from_millis(50),
         flipped: false,
+        alloc: None,
     };
     let _ = vw.anim_done(AnimDone::Frames {
         path: from.clone(),
         generation: old_gen,
+        frames: vec![f1.clone()],
+    });
+    let _ = vw.anim_msg(Msg::Allocated {
+        path: to,
+        generation: old_gen,
         frames: vec![f1],
+        seek: false,
     });
     let _ = vw.anim_done(AnimDone::BatchDone {
         path: from,
@@ -498,6 +527,7 @@ fn review2_an_2_rename_with_batch_in_flight_does_not_stall() {
         1,
         "animation must keep receiving frames after rename, not stall"
     );
+    assert_eq!(vw.anim.in_flight_alloc, 0);
 }
 
 #[test]
@@ -532,6 +562,7 @@ fn review2_an_3_viewport_resize_updates_frame_size_and_keeps_ring_under_64mb() {
                 height: 540,
                 delay: Duration::from_millis(50),
                 flipped: false,
+                alloc: None,
             },
             t0,
         );

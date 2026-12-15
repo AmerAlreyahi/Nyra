@@ -2,13 +2,16 @@
 //! Viewer animation update and decode-ahead wiring (`docs/specs/animated.md`, AC-AN-1..5).
 //!
 //! All frame decoding runs on the Viewer's existing decode pool (`Viewer::pool()`), streaming
-//! into the bounded ring (`AnimState`) and uploading through `iced_runtime::image::allocate`.
+//! batches into the bounded ring (`AnimState`) and pre-uploading each batch through
+//! `iced_runtime::image::allocate` collected into one `Msg::Allocated` per batch so large GPU
+//! texture uploads never land on the render thread during a draw (round-5 item 2).
 //! Nothing decodes or blocks on the UI thread.
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use iced::Task;
 use iced::widget::image::Handle;
+use iced_runtime::image::allocate;
 use lucidra_media::image::anim::{AnimDecoder, AnimInfo, FrameStep, screen_frame_size};
 use lucidra_media::image::decode::SharedSource;
 use lucidra_media::image::{self as media, Rgba};
@@ -24,6 +27,14 @@ pub enum Msg {
     StepFrame(isize),
     /// One-shot frame deadline fired from `motion::once(key, wait)` (review item 5).
     Timer(u64, Instant),
+    /// A decoded batch finished off-thread GPU pre-upload (`Task::batch(..).collect()`, round-5
+    /// item 2).
+    Allocated {
+        path: PathBuf,
+        generation: u64,
+        frames: Vec<FrameEntry>,
+        seek: bool,
+    },
 }
 
 /// Pool results for animated playback (sent over the Viewer's existing `Done` channel).
@@ -82,8 +93,8 @@ fn frame_entry(index: usize, mut px: Rgba, delay: Duration, flip: bool) -> Frame
     }
     // ponytail: iced 0.14's `Handle::from_rgba` assigns a fresh handle id per frame and does not
     // expose in-place GPU texture updates without a custom wgpu shader; dropping replaced
-    // `FrameEntry`s lets iced evict unused handles so at most `max_frames()` textures live on the
-    // GPU. Upgrade to a reusable wgpu texture when iced exposes mutable image handles.
+    // `FrameEntry`s frees their `Allocation` immediately so at most `max_frames()` textures live
+    // on the GPU. Upgrade to a reusable wgpu texture when iced exposes mutable image handles.
     FrameEntry {
         index,
         handle: Handle::from_rgba(px.width, px.height, px.pixels),
@@ -91,6 +102,7 @@ fn frame_entry(index: usize, mut px: Rgba, delay: Duration, flip: bool) -> Frame
         height: px.height,
         delay,
         flipped: flip,
+        alloc: None,
     }
 }
 
@@ -251,24 +263,23 @@ impl Viewer {
                     self.anim_tick(now);
                 }
             }
-        }
-        Task::none()
-    }
-
-    /// Handles pool results for the active animation (1 message per decoded batch, round-4 item 4).
-    pub(crate) fn anim_done(&mut self, done: AnimDone) -> Task<ViewerMsg> {
-        // Match on `generation` (monotonic per Viewer) so a rename re-keys in-flight results
-        // seamlessly with 0 extra frames decoded (round-4 item 3c).
-        let is_live = |s: &Self, g: u64| s.anim.active && s.anim.generation == g;
-        match done {
-            AnimDone::Frames {
-                generation, frames, ..
+            Msg::Allocated {
+                generation,
+                frames,
+                seek,
+                ..
             } => {
-                if !is_live(self, generation) {
+                // Match on `generation` (monotonic per Viewer) so a rename re-keys in-flight
+                // allocations without dropping or rewinding them (round-4 item 3c).
+                if !self.anim.active || self.anim.generation != generation {
                     return Task::none();
                 }
-                self.anim.in_flight_decode = 0;
-                self.anim.decoding = false;
+                if !seek {
+                    self.anim.in_flight_alloc =
+                        self.anim.in_flight_alloc.saturating_sub(frames.len());
+                } else {
+                    self.anim.pending_seek = None;
+                }
                 let want_flip = self
                     .anim
                     .path
@@ -280,26 +291,49 @@ impl Viewer {
                     if frame.flipped != want_flip {
                         continue;
                     }
-                    self.anim.push_frame(frame, now);
+                    if seek {
+                        self.anim.set_current(frame);
+                    } else {
+                        self.anim.push_frame(frame, now);
+                    }
                 }
                 self.anim_decode_ahead();
             }
-            AnimDone::SeekFrame {
-                generation, frame, ..
+        }
+        Task::none()
+    }
+
+    /// Handles pool results for the active animation (1 `Frames` message per batch + 1 collected
+    /// `Allocated` message per batch, round-5 item 2).
+    pub(crate) fn anim_done(&mut self, done: AnimDone) -> Task<ViewerMsg> {
+        // Match on `generation` (monotonic per Viewer) so a rename re-keys in-flight results
+        // seamlessly with 0 extra frames decoded (round-4 item 3c).
+        let is_live = |s: &Self, g: u64| s.anim.active && s.anim.generation == g;
+        match done {
+            AnimDone::Frames {
+                path,
+                generation,
+                frames,
             } => {
                 if !is_live(self, generation) {
                     return Task::none();
                 }
-                self.anim.pending_seek = None;
-                let want_flip = self
-                    .anim
-                    .path
-                    .as_ref()
-                    .and_then(|p| self.turns.get(p))
-                    .is_some_and(|t| t.flip);
-                if frame.flipped == want_flip {
-                    self.anim.set_current(frame);
+                let live_path = self.anim.path.clone().unwrap_or(path);
+                self.anim.in_flight_decode = 0;
+                self.anim.decoding = false;
+                self.anim.in_flight_alloc = self.anim.in_flight_alloc.saturating_add(frames.len());
+                return Self::upload_anim_frames(live_path, generation, frames, false);
+            }
+            AnimDone::SeekFrame {
+                path,
+                generation,
+                frame,
+            } => {
+                if !is_live(self, generation) {
+                    return Task::none();
                 }
+                let live_path = self.anim.path.clone().unwrap_or(path);
+                return Self::upload_anim_frames(live_path, generation, vec![frame], true);
             }
             AnimDone::PassDone {
                 generation, total, ..
@@ -342,6 +376,7 @@ impl Viewer {
         self.next_generation += 1;
         self.anim.generation = self.next_generation;
         self.anim.in_flight_decode = 0;
+        self.anim.in_flight_alloc = 0;
         self.anim.generation
     }
 
@@ -497,6 +532,7 @@ impl Viewer {
                             height: *height,
                             delay: cur.delay,
                             flipped: want_flip,
+                            alloc: None,
                         };
                         let _ = to.unbounded_send(Done::Anim(AnimDone::SeekFrame {
                             path: path.clone(),
@@ -570,8 +606,41 @@ impl Viewer {
         self.restart_after_current(self.room(), pending, Some(want_flip), false);
     }
 
+    /// Pre-uploads a decoded batch on iced's GPU uploader and collects the results into one
+    /// `Msg::Allocated` message (round-5 item 2: never upload 8–33 MB textures during draw).
+    fn upload_anim_frames(
+        path: PathBuf,
+        generation: u64,
+        frames: Vec<FrameEntry>,
+        seek: bool,
+    ) -> Task<ViewerMsg> {
+        let tasks: Vec<Task<(usize, FrameEntry)>> = frames
+            .into_iter()
+            .enumerate()
+            .map(|(pos, frame)| {
+                allocate(frame.handle.clone()).map(move |res| {
+                    let mut frame = frame.clone();
+                    if let Ok(a) = res {
+                        frame.alloc = Some(a);
+                    }
+                    (pos, frame)
+                })
+            })
+            .collect();
+        Task::batch(tasks).collect().map(move |mut uploaded| {
+            uploaded.sort_by_key(|(pos, _)| *pos);
+            let frames = uploaded.into_iter().map(|(_, f)| f).collect();
+            ViewerMsg::Anim(Msg::Allocated {
+                path: path.clone(),
+                generation,
+                frames,
+                seek,
+            })
+        })
+    }
+
     /// Submits a bounded decode-ahead batch to the existing decode pool when the ring is empty
-    /// or down to 1 buffered frame (round-4 item 4: 1 message per decoded batch, < 1.2 msgs/frame).
+    /// or down to 1 buffered frame.
     pub(crate) fn anim_decode_ahead(&mut self) {
         let want = self.anim.ring_room();
         if want == 0 || self.anim.decoding || !self.anim.active {
@@ -719,6 +788,7 @@ impl Viewer {
             height: h,
             delay,
             flipped: false,
+            alloc: None,
         };
         self.anim.push_frame(entry, now);
         if paused {

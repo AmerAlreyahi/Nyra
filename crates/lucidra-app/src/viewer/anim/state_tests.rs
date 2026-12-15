@@ -16,6 +16,7 @@ fn frame(index: usize, w: u32, h: u32, delay_ms: u64) -> FrameEntry {
         height: h,
         delay: Duration::from_millis(delay_ms),
         flipped: false,
+        alloc: None,
     }
 }
 

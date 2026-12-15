@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use iced::widget::image::Handle;
+use iced_runtime::image::Allocation;
 use lucidra_media::image::Ticket;
 use lucidra_media::image::anim::{AnimDecoder, AnimInfo, LoopCount};
 use lucidra_media::image::decode::SharedSource;
@@ -37,7 +38,7 @@ pub enum AnimNote {
     FrameError,
 }
 
-/// One decoded animation frame ready for display.
+/// One decoded animation frame ready for display (pre-uploaded on the GPU via `alloc`).
 #[derive(Debug, Clone)]
 pub struct FrameEntry {
     pub index: usize,
@@ -46,6 +47,7 @@ pub struct FrameEntry {
     pub height: u32,
     pub delay: Duration,
     pub flipped: bool,
+    pub alloc: Option<Allocation>,
 }
 
 impl FrameEntry {
@@ -89,6 +91,8 @@ pub struct AnimState {
     pub decoding: bool,
     /// Slots reserved for frames currently being decoded by the active pool batch (review item 2).
     pub in_flight_decode: usize,
+    /// Slots reserved for decoded frames currently uploading via `image::allocate` (round-5 item 2).
+    pub in_flight_alloc: usize,
     /// Target frame index of an in-flight paused `,`/`.` seek (accumulated on repeated presses
     /// and preserved across viewport resize, round-4 item 6).
     pub pending_seek: Option<usize>,
@@ -136,6 +140,7 @@ impl AnimState {
         self.stream_ended = false;
         self.decoding = false;
         self.in_flight_decode = 0;
+        self.in_flight_alloc = 0;
         self.pending_seek = None;
         self.decoder = DecoderCell::default();
         self.source = None;
@@ -245,7 +250,8 @@ impl AnimState {
         }
         let occupied = self
             .in_memory_frames()
-            .saturating_add(self.in_flight_decode);
+            .saturating_add(self.in_flight_decode)
+            .saturating_add(self.in_flight_alloc);
         self.max_frames().saturating_sub(occupied)
     }
 
