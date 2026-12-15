@@ -520,7 +520,7 @@ pub fn sub_rows<'a>(
                 .into_iter()
                 .map(|z| {
                     (
-                        crate::view::video::size_label(z, s),
+                        crate::view::video_zoom::size_label(z, s),
                         v.size == z,
                         Choice::Size(z),
                     )

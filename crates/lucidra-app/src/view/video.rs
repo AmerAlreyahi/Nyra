@@ -22,6 +22,7 @@ use lucidra_kit::{
 use lucidra_player::{TrackKind, VideoSize};
 
 use super::surface::Surface;
+use super::video_zoom::{size_label, zoom_pill};
 use crate::app::{Message, State};
 use crate::fades::{Fades, chrome as ride, faded};
 use crate::i18n::{self, Strings};
@@ -39,7 +40,7 @@ pub(super) const PAD: [f32; 3] = [8.0, 16.0, 0.0];
 pub(super) const TRANSPORT_H: f32 = 56.0;
 pub(super) const CARD_H: f32 = 96.0;
 /// Room a menu leaves over itself: the top bar and a gap (design `player`).
-const TOP_ROOM: f32 = lucidra_kit::tokens::viewer::TOP_BAR + MENU_GAP;
+pub(super) const TOP_ROOM: f32 = lucidra_kit::tokens::viewer::TOP_BAR + MENU_GAP;
 /// Between the buttons of a cluster.
 const GAP: f32 = 2.0;
 /// The volume slider beside its button.
@@ -214,20 +215,6 @@ fn volume_note<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message
             .into()
         },
     )
-}
-
-/// "Zoom 150 % · Z to exit", top centre under the top bar, on the chrome's glass.
-fn zoom_pill<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
-    let words = i18n::fmt(s.p_zoom_pill, &[&v.zoom.percent()]);
-    container(chrome::text_bar(
-        text::own(Role::ROW_TITLE, words).color(c().text),
-    ))
-    .width(Fill)
-    .height(Fill)
-    .center_x(Fill)
-    .align_top(Fill)
-    .padding(Padding::ZERO.top(TOP_ROOM))
-    .into()
 }
 
 /// The volume indicator's distance from the window's top.
@@ -625,16 +612,6 @@ fn caption<'a>(words: &'a str) -> Element<'a, Message> {
         .width(Fill)
         .align_x(dir::start())
         .into()
-}
-
-/// A size preset's words (the Video size menus).
-pub(crate) fn size_label(size: VideoSize, s: &'static Strings) -> &'static str {
-    match size {
-        VideoSize::Fit => s.p_vs_fit,
-        VideoSize::Fill => s.p_vs_fill,
-        VideoSize::Stretch => s.p_vs_stretch,
-        VideoSize::Actual => s.p_vs_actual,
-    }
 }
 
 /// The open menu, upward from its button, its end edge on the button's end edge.
