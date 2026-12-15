@@ -183,8 +183,9 @@ impl Library {
                 }
                 Task::none()
             }
-            Msg::MusicTab(t) => {
-                self.music_tab = t;
+            Msg::MusicPage(m) => self.music_update(m, settings, &mut fx),
+            Msg::In(Inbox::Music(generation, index)) => {
+                self.music_made(generation, index);
                 Task::none()
             }
             Msg::SongsScrolled(y, h) => {
@@ -192,7 +193,9 @@ impl Library {
                 Task::none()
             }
             Msg::PlaySong(at, id) => {
-                fx.open = self.songs_from(at, &id).map(Open::Music);
+                fx.open = self
+                    .songs_from(at, &id, settings.songs_sort)
+                    .map(Open::Music);
                 Task::none()
             }
             Msg::Music(m) => {

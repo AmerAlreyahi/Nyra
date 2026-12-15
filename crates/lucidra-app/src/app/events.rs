@@ -125,6 +125,9 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
                 if let Some(step) = crate::zoom::keys::step_of(c, modifiers) {
                     return Some(Message::Zoom(crate::zoom::Msg::Key(step)));
                 }
+                if let Some(v) = lucidra_core::music_view::MusicView::of_key(c) {
+                    return Some(Message::MusicView(v));
+                }
                 match c.to_lowercase().as_str() {
                     "b" => Some(Message::ToggleSidebar),
                     "," => Some(Message::OpenSettings),

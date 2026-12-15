@@ -132,3 +132,49 @@ fn ac_ml_7_reactive_asks_for_frames_only_while_it_moves() {
         "idle: no frame requested"
     );
 }
+
+/// AC-MV-5: at full hover the picture grows inside its frame, an outline and the play icon are
+/// drawn, and not one pixel outside the frame changes: nothing moves.
+#[test]
+fn ac_mv_5_the_frame_stays_still_and_the_picture_zooms_inside_it() {
+    use crate::testing::{mock, shot};
+    use iced::widget::image;
+    let draw = |h: f32| {
+        let pic = image(mock::handle(mock::Scene::Abstract, 100, 100, 1))
+            .width(100)
+            .height(100);
+        let r = Reactive::new(pic, Look::MEDIA).radius(10.0).play().posed(h);
+        let view: Element<'_, ()> = container(Element::from(r)).padding(30).into();
+        shot::render(view, 160, 160)
+    };
+    let (rest, hot) = (draw(0.0), draw(1.0));
+    let (mut inside, mut outside) = (0, 0);
+    for y in 0..160usize {
+        for x in 0..160usize {
+            let i = (y * 160 + x) * 4;
+            if rest[i..i + 4] != hot[i..i + 4] {
+                match (30..130).contains(&x) && (30..130).contains(&y) {
+                    true => inside += 1,
+                    false => outside += 1,
+                }
+            }
+        }
+    }
+    assert_eq!(outside, 0, "{outside} pixels changed outside the frame");
+    assert!(inside > 1000, "only {inside} pixels changed inside it");
+}
+
+/// AC-MV-2: a press on the play icon is the icon's own message; anywhere else it reaches the
+/// picture (the tile opens).
+#[test]
+fn ac_mv_2_a_press_on_the_play_icon_is_the_icons_own() {
+    use crate::testing::shot;
+    use iced::widget::button;
+    let make = || -> Element<'static, u8> {
+        let under = button(Space::new().width(100).height(100)).on_press(1u8);
+        Reactive::new(under, Look::MEDIA).on_play(2u8).into()
+    };
+    let size = iced::Size::new(100.0, 100.0);
+    assert_eq!(shot::click(make(), size, Point::new(50.0, 50.0)), vec![2]);
+    assert_eq!(shot::click(make(), size, Point::new(5.0, 5.0)), vec![1]);
+}

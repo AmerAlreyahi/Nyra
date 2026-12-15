@@ -35,8 +35,13 @@ fn ac_mf_3_the_filter_survives_switching_views() {
     answer(&mut l);
     assert_eq!(l.music_shown().len(), 2);
     let mut set = settings::Library::default();
-    let _ = l.update(Msg::MusicTab(MusicTab::Recent), &mut set);
-    let _ = l.update(Msg::MusicTab(MusicTab::Songs), &mut set);
+    for v in [
+        lucidra_core::music_view::MusicView::Artists,
+        lucidra_core::music_view::MusicView::Covers,
+        lucidra_core::music_view::MusicView::Songs,
+    ] {
+        let _ = l.update(Msg::MusicPage(Music::View(v)), &mut set);
+    }
     assert_eq!(l.music_shown().len(), 2);
     assert_eq!(
         (l.music_shown().song(0), l.music_shown().song(1)),

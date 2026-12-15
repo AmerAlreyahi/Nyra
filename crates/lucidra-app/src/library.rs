@@ -22,8 +22,12 @@ use lucidra_library::{Catalog, Cmd, Event, Kind, Progress, Refusal, RootState, t
 use lucidra_media::image::{Pool, Rgba, Ticket, thumb};
 
 pub mod films;
+pub mod music_layout;
+pub mod music_page;
 pub mod search;
 pub mod songs;
+
+pub use music_page::{Detail, Music};
 
 use crate::grid::{Grid, Metrics, Section};
 use crate::zoom::shape::{Grouping, Shape};
@@ -90,15 +94,6 @@ pub enum Which {
     Videos,
     /// The Search page: the matches of the query, newest first, by day.
     Search,
-}
-
-/// The Music page's list (its switch at the head's end; the design's tabs).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum MusicTab {
-    /// The library's songs (the default once there are any).
-    #[default]
-    Songs,
-    Recent,
 }
 
 /// Items in a date order with their day sections (the Timeline's, the Videos page's).
@@ -194,8 +189,8 @@ pub enum Msg {
     /// "Add these folders": the ticked found folders (of `kind` only, when given) become library
     /// folders (the user's explicit action: nothing is scanned before it).
     AddFound(Option<lucidra_core::folders::Standard>),
-    /// The Music page's switch (Songs / Recently played).
-    MusicTab(MusicTab),
+    /// The Music page (docs/specs/music-views.md).
+    MusicPage(Music),
     /// The Music page's song list scrolled: offset and viewport height.
     SongsScrolled(f32, f32),
     /// A song of All songs was clicked: its index in `Catalog::songs` and its asset id (found
@@ -219,6 +214,8 @@ pub enum Inbox {
     /// A song row's cover (small square; none: no cover) and the bytes its thumbnail wrote to the
     /// disk cache.
     Row(Id, Option<Arc<Rgba>>, u64),
+    /// The Music page's groups, made for the catalog of this generation.
+    Music(u64, Arc<lucidra_library::albums::MusicIndex>),
     /// The disk cache's size after a trim or a clear.
     CacheUsed(u64),
     /// The user's standard media folders that exist and hold something (`lucidra_core::folders`).
@@ -286,6 +283,15 @@ pub struct Thumbs {
 /// What a cached cut of a grid's sections was made for: grid, catalog generation, filter, cut.
 type GroupKey = (Which, u64, Filter, Grouping);
 
+/// The groups the Music page shows under the filter, and what they were made from.
+type VisibleCache = Option<((u64, usize), Rc<music_page::Visible>)>;
+
+/// The Songs view's filtered and sorted song numbers, and what they were made from.
+type RowsCache = Option<(
+    (u64, usize, Option<lucidra_core::music_view::SongCol>),
+    Rc<[u32]>,
+)>;
+
 /// The cached layout of one grid.
 struct Cached {
     key: (Which, u64, Filter, Shape, u32),
@@ -328,9 +334,17 @@ pub struct Library {
     pub found: Vec<lucidra_core::folders::Found>,
     pub unticked: HashSet<PathBuf>,
     found_asked: bool,
-    /// The Music page's list and its song list's scroll (offset, viewport height).
-    pub music_tab: MusicTab,
+    /// The Music page's groups (albums, artists, sort orders; `None` while there is no song), the
+    /// album or artist open, the song list's scroll and the Covers and Artists pages' (offset,
+    /// viewport height).
+    pub index: Option<Arc<lucidra_library::albums::MusicIndex>>,
+    pub detail: Option<Detail>,
     pub songs_scroll: (f32, f32),
+    pub covers_scroll: (f32, f32),
+    pub detail_scroll: (f32, f32),
+    /// What the Music page shows under the filter, made when the filter or the groups change.
+    visible_cache: RefCell<VisibleCache>,
+    rows_cache: RefCell<RowsCache>,
     /// The Music page's filter: chips, typed tokens and the last answer (AC-MF-3: not saved).
     pub music: crate::music_filter::State,
     /// A new catalog came: the filter asks again (at the end of `update`).
@@ -404,8 +418,13 @@ impl Default for Library {
             found: Vec::new(),
             unticked: HashSet::new(),
             found_asked: false,
-            music_tab: MusicTab::Songs,
+            index: None,
+            detail: None,
             songs_scroll: (0.0, 0.0),
+            covers_scroll: (0.0, 0.0),
+            detail_scroll: (0.0, 0.0),
+            visible_cache: RefCell::new(None),
+            rows_cache: RefCell::new(None),
             music: Default::default(),
             music_stale: false,
             folder: None,

@@ -611,6 +611,7 @@ fn music_catalog() -> lucidra_library::Catalog {
 #[test]
 fn ac_vm_4_music_all_songs() {
     check("music-songs", |s| {
+        s.settings.library.music_view = lucidra_core::music_view::MusicView::Songs;
         s.library.show(music_catalog());
         s.library.today = today();
         let _ = s.update(Message::Go(Route::Music));
@@ -620,6 +621,7 @@ fn ac_vm_4_music_all_songs() {
 /// All songs with covers made for most songs (80 px row textures, as the library's worker makes
 /// them); two songs have none, so the plain tile shows beside the pictures.
 fn songs_with_covers(s: &mut State) {
+    s.settings.library.music_view = lucidra_core::music_view::MusicView::Songs;
     s.library.show(music_catalog());
     s.library.today = today();
     let cat = s.library.catalog.clone().unwrap();

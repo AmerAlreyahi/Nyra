@@ -1229,6 +1229,21 @@ rebuild and a texture upload of 160 x 90 px; at most 64 textures (about 3.7 MB) 
 started, no timer). The grab helper's idle exit (30 s) frees libmpv as for thumbnails. Not measured here: a real
 GPU / Windows / macOS machine (the owner's runs: set `LUCIDRA_SEEK_FILM=<a film of 2 min or more>`).
 
+## Music page views over 10,000 songs (AC-MV-6, branch `claude/music-views`, 2026-12-15)
+
+Linux container, CPU side (no GPU), release: `cargo test --release -p lucidra-app --test music_views_perf -- --ignored --nocapture`.
+Budget: switching views <= 16 ms a frame; grouping off the UI thread.
+
+| What | Measured |
+|---|---|
+| Groups of 10,008 songs (834 albums, 296 artists, three sort orders), once per catalog, on a worker thread | 11.0 ms |
+| One frame (view + layout), Covers, top / middle / end | 0.40 / 0.51 / 0.24 ms |
+| Songs (sortable header), top / middle / end | 0.45 / 0.57 / 0.63 ms |
+| Artists, top / middle / end | 0.42 / 0.15 / 0.16 ms |
+
+Worst 0.63 ms against 16 ms: only the grid rows on screen and a screen around them are built. Covers: only those tiles are
+asked (unit test: under 120 of 1,000 albums), the ones scrolled away are cancelled. Not measured: a real GPU, hover easing
+(no work at rest; frames only while it eases 200 ms).
 ## Thumbnail tiers (2026-12-15, spec TT, AC-TT-5)
 
 `cargo run --release -p lucidra-library --example tier_bench -- <scratch dir>` (a 6000 x 4000 JPEG q90, 7.5 MB, gradients
