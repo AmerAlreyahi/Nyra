@@ -179,28 +179,31 @@ impl Library {
             .collect()
     }
 
-    /// The songs of All songs from song `at` (asset `id`; found again after a reload) on, in the
-    /// list's order, as paths for the player's queue.
-    // ponytail: at most SONGS_QUEUED songs are queued from the clicked one; queue lazily (or the
-    // album / artist) once the Music library has its own views.
-    pub(super) fn songs_from(&self, at: u32, id: &Id) -> Option<Vec<PathBuf>> {
+    /// The songs of All songs from position `at` of the list sorted by `sort` (asset `id`; found
+    /// again after a reload) on, in the list's order, as paths for the player's queue.
+    // ponytail: at most SONGS_QUEUED songs are queued from the clicked one; queue lazily once
+    // the Music library has its own queue.
+    pub(super) fn songs_from(
+        &self,
+        at: u32,
+        id: &Id,
+        sort: lucidra_core::music_view::SongsSort,
+    ) -> Option<Vec<PathBuf>> {
         let cat = self.catalog.as_ref()?;
-        let same = |i: usize| {
-            cat.songs
-                .get(i)
+        let rows = self.rows(sort);
+        let song = |pos: usize| rows.song(pos).and_then(|i| cat.songs.get(i));
+        let same = |pos: usize| {
+            song(pos)
                 .and_then(|s| cat.items.get(s.item as usize))
                 .is_some_and(|it| it.id == *id)
         };
         let at = match same(at as usize) {
             true => at as usize,
-            false => (0..cat.songs.len()).find(|&i| same(i))?,
+            false => (0..rows.len()).find(|&p| same(p))?,
         };
-        // (the filter's songs when one is on and the song is among them, else the catalog's)
-        let shown = self.music_shown();
-        let row = shown.row_of(at).unwrap_or(at);
         Some(
-            (row..shown.len())
-                .filter_map(|k| shown.song(k))
+            (at..rows.len())
+                .filter_map(|k| rows.song(k))
                 .take(SONGS_QUEUED)
                 .filter_map(|i| cat.path(cat.songs[i].item))
                 .collect(),

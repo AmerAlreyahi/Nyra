@@ -6,20 +6,22 @@
 use std::time::Instant;
 
 use iced::Element;
+use lucidra_core::music_view::MusicView;
 use lucidra_core::settings::{GridLayout, Library, ReplayGain, SlideshowTransition};
 use lucidra_kit::anim::Thumb;
 use lucidra_kit::motion::Moving;
 use lucidra_kit::segmented;
 
 use crate::app::{Message, State};
-use crate::library::{Filter, MusicTab};
+use crate::library::Filter;
 
 /// The segmented controls that glide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pick {
     /// Justified | Square (the Timeline's and the Videos page's).
     Layout,
-    MusicTab,
+    /// Covers | Songs | Artists (the Music page's).
+    MusicView,
     ReplayGain,
     Skip,
     CacheSize,
@@ -34,7 +36,7 @@ pub enum Pick {
 impl Pick {
     pub const ALL: [Pick; 8] = [
         Pick::Layout,
-        Pick::MusicTab,
+        Pick::MusicView,
         Pick::ReplayGain,
         Pick::Skip,
         Pick::CacheSize,
@@ -50,9 +52,10 @@ impl Pick {
                 GridLayout::Justified => 0,
                 GridLayout::Square => 1,
             },
-            Pick::MusicTab => match s.library.music_tab {
-                MusicTab::Songs => 0,
-                MusicTab::Recent => 1,
+            Pick::MusicView => match s.settings.library.music_view {
+                MusicView::Covers => 0,
+                MusicView::Songs => 1,
+                MusicView::Artists => 2,
             },
             Pick::ReplayGain => match s.settings.player.replaygain {
                 ReplayGain::Off => 0,

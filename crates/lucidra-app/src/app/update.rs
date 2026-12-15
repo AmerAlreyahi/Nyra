@@ -668,6 +668,12 @@ impl State {
                 return self.video_msg(msg);
             }
             Message::Zoom(msg) => return self.zoom(msg),
+            Message::MusicView(v) => {
+                return match self.route() == Route::Music && !self.searching() {
+                    true => self.library_msg(library::Msg::MusicPage(library::Music::View(v))),
+                    false => Task::none(),
+                };
+            }
             Message::Held(m) => lucidra_kit::wrap::set_held(m),
             Message::Library(msg) => return self.library_msg(msg),
             Message::Current(msg) => {

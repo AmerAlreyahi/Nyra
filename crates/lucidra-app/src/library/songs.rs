@@ -25,11 +25,18 @@ pub struct Window {
 
 /// The window of `n` songs in an area `h` high, scrolled to `y`, under `bottom` px of clearance.
 pub fn window(y: f32, h: f32, n: usize, bottom: f32) -> Window {
-    let h = h.max(1.0);
     let content = n as f32 * PITCH + bottom;
-    let y = y.clamp(0.0, (content - h).max(0.0));
+    let y = y.clamp(0.0, (content - h.max(1.0)).max(0.0));
+    rows(PITCH, y, h, n)
+}
+
+/// The rows of `n` rows `pitch` px apart, in an area `h` high, scrolled to `y` (`y` less than 0:
+/// the area starts above the first row; the music grids' shelves sit there): the screen and a
+/// screen above and below it are built, the rows on screen are seen.
+pub fn rows(pitch: f32, y: f32, h: f32, n: usize) -> Window {
+    let h = h.max(1.0);
     let row = |at: f32, up: bool| {
-        let r = at / PITCH;
+        let r = at / pitch;
         (if up { r.ceil() } else { r.floor() }.max(0.0) as usize).min(n)
     };
     Window {
@@ -46,10 +53,21 @@ impl Library {
     /// height (the heading and the title bar) are asked; take the list's height when iced reports
     /// it on resize.
     pub fn want_songs(&mut self, bottom: f32, window_h: f32) {
+        self.want_songs_sorted(bottom, window_h, Default::default());
+    }
+
+    /// `want_songs` for the list sorted by `sort` (the rows on screen are those of the sorted,
+    /// filtered list).
+    pub fn want_songs_sorted(
+        &mut self,
+        bottom: f32,
+        window_h: f32,
+        sort: lucidra_core::music_view::SongsSort,
+    ) {
         let (Some(cat), Some(cache)) = (self.catalog.clone(), self.cache.clone()) else {
             return;
         };
-        let shown = self.music_shown();
+        let shown = self.rows(sort);
         let w = window(self.songs_scroll.0, window_h, shown.len(), bottom);
         let items = (w.built.clone())
             .filter_map(|k| shown.song(k))

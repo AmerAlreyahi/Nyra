@@ -118,6 +118,8 @@ pub enum Message {
     ArrowKey(bool),
     /// Timeline zoom (`zoom`): the shortcuts, Ctrl + wheel or pinch, a month or a year clicked.
     Zoom(crate::zoom::Msg),
+    /// Ctrl+1 / 2 / 3: the Music page's view (only while that page is open).
+    MusicView(lucidra_core::music_view::MusicView),
     /// The keys held, from every window event (the one copy the kit's hooks read: `wrap::held`).
     Held(keyboard::Modifiers),
     ToggleSidebar,
@@ -283,7 +285,20 @@ pub const COPIED_FOR: Duration = lucidra_kit::motion::COPIED_FOR;
 
 /// What the thumbnail requests were made for: the grid, catalog generation, scroll offset, viewport
 /// height and width, filter and layout, the search results' revision, and zoom level; and, while All songs shows, its scroll
-/// offset and the window height.
+/// offset and the window height, and while the Covers or Artists view shows, what it was laid out for.
+/// What the Music page's covers were asked for (AC-MV-6): the view and size, what is open, the
+/// groups they were made from, the scroll and the width they were laid out at.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CoversWanted {
+    pub view: u8,
+    pub size: lucidra_core::zoom::Zoom,
+    pub detail: Option<crate::library::Detail>,
+    pub index: usize,
+    pub scroll: (u32, u32),
+    pub width: u32,
+    pub recent: bool,
+}
+
 type Wanted = (
     Option<Which>,
     u64,
@@ -293,9 +308,10 @@ type Wanted = (
     u64,
     u64,
     lucidra_core::zoom::Zoom,
-    Option<(u32, u32)>,
+    Option<(u32, u32, usize)>,
     // (a film's Up next frames: the playing film's place and how many are asked)
     Option<(usize, usize)>,
+    Option<CoversWanted>,
     u32,
 );
 

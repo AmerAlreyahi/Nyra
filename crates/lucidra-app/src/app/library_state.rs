@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The library grid the window shows: reflow, thumbnails wanted, indexing and its messages.
 
+use lucidra_core::music_view::MusicView;
+
 use super::*;
 
 impl State {
@@ -93,7 +95,8 @@ impl State {
     /// All songs is on screen (the Music page's list, nothing covering it).
     pub(crate) fn songs_shown(&self) -> bool {
         self.route() == Route::Music
-            && self.library.music_tab == crate::library::MusicTab::Songs
+            && self.settings.library.music_view == MusicView::Songs
+            && self.library.detail.is_none()
             && !self.viewer.shown
             && !self.expanded()
             && self.modal == Modal::None
@@ -104,6 +107,18 @@ impl State {
                 .is_some_and(|c| !c.songs.is_empty())
     }
 
+    /// The Covers or Artists view, or an album or artist opened from them, is on screen.
+    pub(crate) fn covers_shown(&self) -> bool {
+        self.route() == Route::Music
+            && (self.settings.library.music_view != MusicView::Songs
+                || self.library.detail.is_some())
+            && !self.viewer.shown
+            && !self.expanded()
+            && self.modal == Modal::None
+            && !self.searching()
+            && self.library.index.is_some()
+    }
+
     /// Asks for the thumbnails of the grid on screen, or the covers of All songs' rows on screen,
     /// when what is on screen changed (AC-LIB-6, AC-SC-1).
     pub(super) fn want_thumbs(&mut self) {
@@ -111,7 +126,22 @@ impl State {
         let songs = self.songs_shown().then_some((
             self.library.songs_scroll.0 as u32,
             self.window_size.height as u32,
+            self.library.music_rev(self.settings.library.songs_sort),
         ));
+        let width = (self.content_width() - 2.0 * crate::view::library::PAD_X).max(0.0);
+        let recent = !self.settings.player.recent.is_empty();
+        let covers = self.covers_shown().then(|| CoversWanted {
+            view: self.settings.library.music_view as u8,
+            size: self.settings.library.cover_size,
+            detail: self.library.detail,
+            index: self.library.music_rev(Default::default()),
+            scroll: (
+                self.library.covers_scroll.0 as u32,
+                self.library.covers_scroll.1 as u32,
+            ),
+            width: width as u32,
+            recent,
+        });
         let (y, h, w) = which
             .and_then(|w| self.library.scroll.get(&w).copied())
             .unwrap_or((0.0, 0.0, 0.0));
@@ -128,6 +158,7 @@ impl State {
             self.shape_of(which).zoom,
             songs,
             films.as_ref().map(|f| (f.0, f.1.len())),
+            covers,
             // (a tile's tier follows the device scale: a move to another screen asks again)
             (self.device_scale() * 100.0) as u32,
         );
@@ -141,8 +172,21 @@ impl State {
             return;
         }
         if songs.is_some() {
-            self.library
-                .want_songs(self.clearance().max(24.0), self.window_size.height);
+            self.library.want_songs_sorted(
+                self.clearance().max(24.0),
+                self.window_size.height,
+                self.settings.library.songs_sort,
+            );
+            return;
+        }
+        if covers.is_some() {
+            self.library.want_covers(
+                self.settings.library.music_view,
+                self.settings.library.cover_size,
+                recent,
+                width,
+                self.window_size.height,
+            );
             return;
         }
         let fallback = self.grid_area().width;

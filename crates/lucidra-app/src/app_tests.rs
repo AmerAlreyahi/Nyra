@@ -1904,3 +1904,26 @@ fn review_the_chrome_stays_while_a_dialog_is_open() {
     assert_eq!(s.modal, Modal::None);
     assert!(s.video.may_hide());
 }
+
+/// AC-MV-1: Ctrl+1 / 2 / 3 are the Music page's views (a plain 1 is not).
+#[test]
+fn ac_mv_1_ctrl_1_2_3_pick_the_music_view() {
+    use lucidra_core::music_view::MusicView;
+    let ctrl = keyboard::Modifiers::COMMAND;
+    for (k, v) in [
+        ("1", MusicView::Covers),
+        ("2", MusicView::Songs),
+        ("3", MusicView::Artists),
+    ] {
+        let m = msg(key(Key::Character(k.into()), ctrl), event::Status::Ignored);
+        assert!(
+            matches!(m, Some(Message::MusicView(x)) if x == v),
+            "Ctrl+{k}"
+        );
+    }
+    let plain = msg(
+        key(Key::Character("1".into()), keyboard::Modifiers::empty()),
+        event::Status::Ignored,
+    );
+    assert!(!matches!(plain, Some(Message::MusicView(_))));
+}

@@ -101,6 +101,8 @@ pub struct Reactive<'a, M> {
     look: Look,
     /// A play icon fades in over the picture on hover (videos, albums).
     play: bool,
+    /// What a press on the play icon says (an album's tile: it plays, the rest of the tile opens).
+    on_play: Option<M>,
     /// The outline's corner radius.
     radius: f32,
     /// Gallery and goldens: draw at this hover instead of the pointer's.
@@ -113,6 +115,7 @@ impl<'a, M: 'a> Reactive<'a, M> {
             content: content.into(),
             look,
             play: false,
+            on_play: None,
             radius: 0.0,
             fixed: None,
         }
@@ -130,6 +133,13 @@ impl<'a, M: 'a> Reactive<'a, M> {
         self
     }
 
+    /// A press on the play icon sends `msg` instead of reaching the picture (also shows the icon).
+    pub fn on_play(mut self, msg: M) -> Self {
+        self.play = true;
+        self.on_play = Some(msg);
+        self
+    }
+
     /// Draws at this hover (0..1) whatever the pointer does.
     pub fn posed(mut self, hover: f32) -> Self {
         self.fixed = Some(hover);
@@ -137,7 +147,7 @@ impl<'a, M: 'a> Reactive<'a, M> {
     }
 }
 
-impl<'a, M: 'a> From<Reactive<'a, M>> for Element<'a, M> {
+impl<'a, M: Clone + 'a> From<Reactive<'a, M>> for Element<'a, M> {
     fn from(r: Reactive<'a, M>) -> Self {
         Element::new(r)
     }
@@ -149,7 +159,7 @@ struct State {
     now: Cell<Instant>,
 }
 
-impl<M> Widget<M, iced::Theme, iced::Renderer> for Reactive<'_, M> {
+impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Reactive<'_, M> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
@@ -204,6 +214,15 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Reactive<'_, M> {
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
+        // (a press on the play icon is the icon's: the picture under it never sees it)
+        if let (Some(msg), Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))) =
+            (&self.on_play, event)
+            && cursor.is_over(play_disc(layout.bounds()))
+        {
+            shell.publish(msg.clone());
+            shell.capture_event();
+            return;
+        }
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -347,15 +366,21 @@ const OUTLINE_W: f32 = 2.0;
 const PLAY_PX: f32 = 22.0;
 const PLAY_DISC: f32 = 44.0;
 
+/// The glass disc behind the play icon, centred in a tile.
+fn play_disc(bounds: Rectangle) -> Rectangle {
+    let c = bounds.center();
+    Rectangle::new(
+        Point::new(c.x - PLAY_DISC / 2.0, c.y - PLAY_DISC / 2.0),
+        Size::new(PLAY_DISC, PLAY_DISC),
+    )
+}
+
 /// The play icon (white on the glass disc) fading in with the hover `h`.
 fn play_icon(renderer: &mut iced::Renderer, bounds: Rectangle, h: f32) {
     use iced::advanced::Renderer as _;
     use iced::advanced::text::Renderer as _;
     let c = bounds.center();
-    let disc = Rectangle::new(
-        Point::new(c.x - PLAY_DISC / 2.0, c.y - PLAY_DISC / 2.0),
-        Size::new(PLAY_DISC, PLAY_DISC),
-    );
+    let disc = play_disc(bounds);
     renderer.fill_quad(
         renderer::Quad {
             bounds: disc,

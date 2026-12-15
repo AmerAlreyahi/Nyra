@@ -29,7 +29,13 @@ pub struct Cover {
 impl Cover {
     /// The 40 px tile: the plain tile with the picture fading in over it while `shown` < 1.
     pub fn tile<'a, M: 'a>(self) -> Element<'a, M> {
-        let make = |h| lucidra_kit::now_playing::art(h, p::QUEUE_ART, radius::MENU_ITEM);
+        self.art(p::QUEUE_ART, radius::MENU_ITEM)
+    }
+
+    /// The cover `px` square with rounded `corner`s (the Music page's tiles use it at their size):
+    /// the plain tile, the picture fading in over it while `shown` < 1.
+    pub fn art<'a, M: 'a>(self, px: f32, corner: f32) -> Element<'a, M> {
+        let make = |h| lucidra_kit::now_playing::art(h, px, corner);
         match (self.handle, self.shown < 1.0) {
             (Some(h), true) => iced::widget::stack![
                 make(None),
@@ -73,6 +79,19 @@ pub fn of_recent(pl: &Player, r: &Played, now: Instant) -> Cover {
 /// it has just arrived.
 pub fn of_song(lib: &Library, id: &Id) -> Cover {
     let handle = match lib.rows.peek(id) {
+        Some(Thumb::Picture { handle, .. }) => Some(handle.clone()),
+        _ => None,
+    };
+    Cover {
+        shown: lib.thumb_alpha(id),
+        handle,
+    }
+}
+
+/// An album's or artist's cover tile: the grid-sized thumbnail the library made of its cover song
+/// (the Music page asks for those: `Library::want_covers`), fading in if it has just arrived.
+pub fn of_tile(lib: &Library, id: &Id) -> Cover {
+    let handle = match lib.thumbs.peek(id) {
         Some(Thumb::Picture { handle, .. }) => Some(handle.clone()),
         _ => None,
     };
