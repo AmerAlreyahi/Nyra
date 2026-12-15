@@ -415,6 +415,9 @@ pub struct Viewer {
     pub anim: anim::AnimState,
     /// Del, Undo and the name field (docs/specs/trash-rename.md).
     pub edits: files::Edits,
+    /// The OS's wallpaper (docs/specs/wallpaper.md): nothing until the app installs the real one at
+    /// start, so a test never changes a machine's wallpaper; tests put the fake here.
+    pub desktop: std::sync::Arc<dyn lucidra_platform::wallpaper::Desktop>,
     /// The photo whose card first said what the OS lacks for HEIC (AC-HC-5): the full text and
     /// the link show there; later HEIC photos get the short line.
     pub decoder_hint: Vec<(heic::Missing, PathBuf)>,
@@ -486,6 +489,7 @@ impl Default for Viewer {
             slideshow: slideshow::Slideshow::default(),
             anim: anim::AnimState::default(),
             edits: files::Edits::default(),
+            desktop: std::sync::Arc::new(lucidra_platform::wallpaper::Unavailable),
             decoder_hint: Vec::new(),
             decoder_store: cfg!(windows),
             window: None,

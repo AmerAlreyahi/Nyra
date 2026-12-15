@@ -158,6 +158,8 @@ pub enum Message {
     /// part to the OS for its snap-layout flyout (`lucidra_platform::snap`).
     SnapHot(bool),
     WindowMoved(Point),
+    /// "Set as wallpaper" picked on these screens, with the window's position (`window::position`).
+    Wallpaper(lucidra_platform::wallpaper::Scope, Option<Point>),
     WindowResized(window::Id, Size),
     Maximized(Size, bool),
     CloseRequested(window::Id),

@@ -120,6 +120,8 @@ impl State {
     /// The app at start from what [`load`] read: the saver started, the OS theme asked for.
     pub fn start(start: Start, options: &Options) -> (State, Task<Message>) {
         let mut state = State::new(start.settings);
+        // (the real wallpaper only here: `State::new`, which tests and goldens use, holds none)
+        state.viewer.desktop = std::sync::Arc::from(lucidra_platform::wallpaper::system());
         state.measure = options.measure_startup;
         // (the endpoint's listener thread starts now: a launch that came meanwhile waited in its
         // queue)

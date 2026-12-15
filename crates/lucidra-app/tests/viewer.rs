@@ -284,6 +284,35 @@ fn ac_tr_2_trash_undo_counts() {
     });
 }
 
+/// AC-WP-4, AC-WP-5: "Set as wallpaper" over the toolbar, with Undo (the OS said what it replaced)
+/// and without (it did not): no button then.
+fn wallpaper_toast(s: &mut State, dir: Direction, undo: bool) {
+    trash_undo_shown(s, dir);
+    s.viewer.edits = Default::default();
+    let previous = undo.then(|| {
+        vec![(
+            lucidra_platform::wallpaper::Target::All,
+            PathBuf::from("/data/wallpapers/0123456789abcdef.jpg"),
+        )]
+    });
+    s.viewer
+        .edits
+        .undo
+        .push(Entry::Wallpaper { previous }, std::time::Instant::now());
+}
+
+#[test]
+fn ac_wp_5_wallpaper_toast_with_undo() {
+    check("wallpaper-toast", &ALL, |s, d| wallpaper_toast(s, d, true));
+}
+
+#[test]
+fn ac_wp_5_wallpaper_toast_without_undo() {
+    check("wallpaper-toast-no-undo", &ALL, |s, d| {
+        wallpaper_toast(s, d, false)
+    });
+}
+
 /// F2: the title pill's name is a field (AC-TR-3).
 fn rename_shown(s: &mut State, dir: Direction) {
     trash_undo_shown(s, dir);
@@ -540,6 +569,7 @@ fn ac_ctx_1_viewer_rows() {
             (FullScreen, true, false),
             (HideControls, true, false),
             (Rename, true, false),
+            (SetWallpaper, true, false),
             (CopyImage, true, false),
             (ShowInFolder, true, false),
             (OpenWith, true, false),
@@ -550,7 +580,7 @@ fn ac_ctx_1_viewer_rows() {
     assert_eq!(
         m.breaks(),
         [
-            false, false, false, false, true, true, true, false, true, true
+            false, false, false, false, true, false, true, true, false, true, true
         ]
     );
     let v = ctx::vocab(CopyImage, lucidra_app::i18n::s());
@@ -566,10 +596,10 @@ fn ac_ctx_1_viewer_rows() {
         "at 100 %: Actual size dims"
     );
     // Info checks when the panel is open
-    let _ = s.update(Message::Ctx(ctx::Msg::Pick(8)));
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(9)));
     assert!(s.settings.viewer.info);
     open_photo_menu(&mut s, Direction::Ltr);
-    assert!(s.ctx.as_ref().unwrap().rows[8].checked);
+    assert!(s.ctx.as_ref().unwrap().rows[9].checked);
     // the error card
     let _ = s.update(Message::Ctx(ctx::Msg::Open(
         Place::ViewerError,
@@ -585,6 +615,90 @@ fn ac_ctx_1_viewer_rows() {
         .map(|r| r.action)
         .collect();
     assert_eq!(rows, [Rename, ShowInFolder, MoveToTrash]);
+}
+
+/// AC-WP-1: the photo's menu has "Set as wallpaper" with a submenu, "This screen" and "All
+/// screens", in English and Arabic; it is on once a picture is decoded and not on the error card.
+#[test]
+fn ac_wp_1_the_photo_menu_has_set_as_wallpaper_with_two_screens() {
+    use lucidra_platform::wallpaper::Scope;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    m1_shown(&mut s, Direction::Ltr);
+    open_photo_menu(&mut s, Direction::Ltr);
+    let m = s.ctx.as_ref().unwrap();
+    let at = m
+        .rows
+        .iter()
+        .position(|r| r.action == Action::SetWallpaper)
+        .unwrap();
+    assert!(m.rows[at].enabled);
+    let v = ctx::vocab(Action::SetWallpaper, lucidra_app::i18n::s());
+    assert_eq!(
+        (v.label, v.submenu, v.key),
+        ("Set as wallpaper", true, None)
+    );
+    // hovering the row opens the submenu: This screen, All screens
+    let _ = s.update(Message::Ctx(ctx::Msg::Hover(at)));
+    let sub = s.ctx.as_ref().unwrap().sub.expect("the submenu opens");
+    let rows = ctx::sub_rows(sub.sub, &s, lucidra_app::i18n::s());
+    let got: Vec<(&str, ctx::Choice)> = rows.iter().map(|r| (r.0, r.2)).collect();
+    assert_eq!(
+        got,
+        [
+            ("This screen", ctx::Choice::Wallpaper(Scope::ThisScreen)),
+            ("All screens", ctx::Choice::Wallpaper(Scope::AllScreens)),
+        ]
+    );
+    // Arabic
+    let ar = lucidra_app::i18n::LANGUAGES
+        .iter()
+        .find(|l| l.code == "ar")
+        .unwrap()
+        .strings;
+    let rows = ctx::sub_rows(sub.sub, &s, ar);
+    assert_eq!((rows[0].0, rows[1].0), ("هذه الشاشة", "كل الشاشات"));
+    assert_eq!(ctx::vocab(Action::SetWallpaper, ar).label, "تعيين كخلفية");
+    // a choice closes the menu; it reaches the OS only through the viewer's desktop (none here)
+    let _ = s.update(Message::Ctx(ctx::Msg::Choose(ctx::Choice::Wallpaper(
+        Scope::AllScreens,
+    ))));
+    assert!(s.ctx.is_none());
+    // a photo with no decoded picture yet: dimmed
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    let (files, index) = folder_of(3, 1, "x.jpg");
+    s.viewer.files = files;
+    s.viewer.index = index;
+    s.viewer.shown = true;
+    open_photo_menu(&mut s, Direction::Ltr);
+    let m = s.ctx.as_ref().unwrap();
+    assert!(
+        !m.rows
+            .iter()
+            .find(|r| r.action == Action::SetWallpaper)
+            .unwrap()
+            .enabled
+    );
+}
+
+/// AC-WP-1, AC-WP-5: the menu with the submenu open (Daylight, Sapphire, OLED; LTR, RTL) on the
+/// chrome's glass.
+fn open_wallpaper_sub(s: &mut State, dir: Direction) {
+    m1_shown(s, dir);
+    open_photo_menu(s, dir);
+    let at = (s.ctx.as_ref().unwrap().rows.iter())
+        .position(|r| r.action == Action::SetWallpaper)
+        .unwrap();
+    let _ = s.update(Message::Ctx(ctx::Msg::Hover(at)));
+}
+
+#[test]
+fn ac_wp_5_wallpaper_submenu() {
+    check("ctx-wallpaper", &ALL, open_wallpaper_sub);
+}
+
+#[test]
+fn ac_wp_5_wallpaper_submenu_oled() {
+    check_oled("ctx-wallpaper", open_wallpaper_sub);
 }
 
 /// Owner 2026-12-12 (Copy image): the row and Ctrl+C hand the picture on screen (its decoded
