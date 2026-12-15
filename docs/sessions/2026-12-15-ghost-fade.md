@@ -43,3 +43,14 @@ words got their own opaque backdrop), all four pass with it. The page-switch tes
 - No capture on the owner's PC; the glass-snapshot hypothesis was checked by reading
   `glass/snapshot.rs` and its callers (context menu, floating player), not by a Windows run.
 - Viewer / Player open and close were already opaque from frame 0 (`hero_look`, alpha 1).
+
+## Settings: the window behind it is blurred (owner, same day)
+
+`modal::layered_blurred` (Settings only): `glass::snapshot` over the page (captured once when the
+dialog first draws, kept while open, retaken only after a resize) and `glass::veil` (glass with no
+shape under the dim; OLED adds `MODAL_BLACK`). The blur is the glass's own (13 pt at half
+resolution), not a new 24 px blur. No glass (CPU, Reduce transparency, software adapter): the dim
+alone, as before (the CPU goldens are unchanged by it).
+Measured on lavapipe with `tests/settings_blur_gpu.rs` (1280 x 800, release): capture 2.2 to 4.4 ms,
+first open frame 5.3 to 10.5 ms (the Light run includes making the glass pipeline); debug build 15 ms
+capture. Exactly one capture across 60 frames and a page switch. Within the 8 ms budget in release.
