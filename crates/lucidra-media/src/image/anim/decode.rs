@@ -385,6 +385,8 @@ pub struct AnimDecoder {
     info: AnimInfo,
     next_index: usize,
     tx: mpsc::SyncSender<DecoderCmd>,
+    #[cfg(test)]
+    converter_lookups: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl AnimDecoder {
@@ -406,23 +408,9 @@ impl AnimDecoder {
         let Some(info) = probe_info(&shared.bytes, shared.format)? else {
             return Ok(None);
         };
-        let (tx, rx) = mpsc::sync_channel::<DecoderCmd>(1);
-        let (init_tx, init_rx) = mpsc::sync_channel::<Result<(), Error>>(1);
-        std::thread::Builder::new()
-            .name("lucidra-anim-dec".into())
-            .spawn(move || {
-                // Keep `_keep` alive for the full lifetime of the decoder thread so the
-                // file-byte reservation is held while the bytes are in use.
-                let _keep = shared.clone();
-                run_decoder_thread(shared.bytes, shared.format, info, rx, init_tx);
-            })
-            .map_err(|e| Error::Io(e.to_string()))?;
-        init_rx.recv().unwrap_or(Err(Error::Crashed))?;
-        Ok(Some(AnimDecoder {
-            info,
-            next_index: 0,
-            tx,
-        }))
+        let bytes = shared.bytes.clone();
+        let format = shared.format;
+        Self::spawn(bytes, format, info, Some(shared))
     }
 
     /// Opens an animated image from shared bytes and a detected [`Format`].
@@ -431,19 +419,54 @@ impl AnimDecoder {
         let Some(info) = probe_info(&bytes, format)? else {
             return Ok(None);
         };
+        Self::spawn(bytes, format, info, None)
+    }
+
+    fn spawn(
+        bytes: Arc<Vec<u8>>,
+        format: Format,
+        info: AnimInfo,
+        keep: Option<SharedSource>,
+    ) -> Result<Option<AnimDecoder>, Error> {
         let (tx, rx) = mpsc::sync_channel::<DecoderCmd>(1);
         let (init_tx, init_rx) = mpsc::sync_channel::<Result<(), Error>>(1);
-        let thread_bytes = bytes;
+        #[cfg(test)]
+        let converter_lookups = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        #[cfg(test)]
+        let lookups_for_thread = converter_lookups.clone();
         std::thread::Builder::new()
             .name("lucidra-anim-dec".into())
-            .spawn(move || run_decoder_thread(thread_bytes, format, info, rx, init_tx))
+            .spawn(move || {
+                // Keep `_keep` alive for the full lifetime of the decoder thread so the
+                // file-byte reservation is held while the bytes are in use.
+                let _keep = keep;
+                run_decoder_thread(
+                    bytes,
+                    format,
+                    info,
+                    rx,
+                    init_tx,
+                    #[cfg(test)]
+                    lookups_for_thread,
+                );
+            })
             .map_err(|e| Error::Io(e.to_string()))?;
         init_rx.recv().unwrap_or(Err(Error::Crashed))?;
         Ok(Some(AnimDecoder {
             info,
             next_index: 0,
             tx,
+            #[cfg(test)]
+            converter_lookups,
         }))
+    }
+
+    /// Number of `colour::converter` cache lookups made by this decoder (tests: must be 1 per
+    /// decoder, not 1 per frame, round-4 item 5).
+    #[cfg(test)]
+    pub(crate) fn converter_lookups(&self) -> usize {
+        self.converter_lookups
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Metadata probed from the file's headers.
@@ -518,6 +541,7 @@ fn run_decoder_thread(
     info: AnimInfo,
     rx: mpsc::Receiver<DecoderCmd>,
     init_tx: mpsc::SyncSender<Result<(), Error>>,
+    #[cfg(test)] converter_lookups: Arc<std::sync::atomic::AtomicUsize>,
 ) {
     let (mut frames, icc) = match make_frames(bytes.clone(), format) {
         Ok(pair) => {
@@ -531,7 +555,11 @@ fn run_decoder_thread(
     };
     // Look up the colour converter once per decoder (round-3 item 7) instead of hashing/locking
     // `colour::cache::global` on every frame.
-    let converter = icc.as_deref().and_then(crate::colour::converter);
+    let converter = icc.as_deref().and_then(|icc| {
+        #[cfg(test)]
+        converter_lookups.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::colour::converter(icc)
+    });
     let truncated_container = is_truncated_container(&bytes, format);
     let canvas_bytes = u64::from(info.width) * u64::from(info.height) * 4;
     let mut next_index = 0usize;

@@ -487,6 +487,55 @@ fn review3_an_7_colour_converter_cached_once_per_decoder() {
         crate::colour::converter(&[]).is_none(),
         "empty profile returns None"
     );
+
+    // Build a 4-frame Display P3 APNG and decode all 4 frames + rewind + 2 more frames:
+    // the decoder must look up the colour converter exactly ONCE (not once per frame).
+    let rgb = [200u8, 60, 40];
+    let raw_apng = testing::animated_apng(8, 6, &[(rgb, 40), (rgb, 40), (rgb, 40), (rgb, 40)], 0);
+    let mut still_px = Vec::with_capacity(8 * 6 * 4);
+    for _ in 0..(8 * 6) {
+        still_px.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+    }
+    let p3_still = testing::encode_with_icc(&still_px, 8, 6, image::ImageFormat::Png, &p3);
+    let iccp_chunk = {
+        let mut pos = 8usize;
+        let mut found = None;
+        while pos + 12 <= p3_still.len() {
+            let len = u32::from_be_bytes([
+                p3_still[pos],
+                p3_still[pos + 1],
+                p3_still[pos + 2],
+                p3_still[pos + 3],
+            ]) as usize;
+            if &p3_still[pos + 4..pos + 8] == b"iCCP" {
+                found = Some(p3_still[pos..pos + 12 + len].to_vec());
+                break;
+            }
+            pos += 12 + len;
+        }
+        found.expect("iCCP chunk")
+    };
+    let mut p3_apng = Vec::with_capacity(raw_apng.len() + iccp_chunk.len());
+    p3_apng.extend_from_slice(&raw_apng[..33]);
+    p3_apng.extend_from_slice(&iccp_chunk);
+    p3_apng.extend_from_slice(&raw_apng[33..]);
+
+    let mut dec = AnimDecoder::from_bytes(Arc::new(p3_apng), Format::Png)
+        .unwrap()
+        .expect("p3 apng");
+    let ticket = Ticket::new();
+    for _ in 0..4 {
+        assert!(matches!(dec.next_frame(&ticket), FrameStep::Frame(_)));
+    }
+    dec.rewind().unwrap();
+    for _ in 0..2 {
+        assert!(matches!(dec.next_frame(&ticket), FrameStep::Frame(_)));
+    }
+    assert_eq!(
+        dec.converter_lookups(),
+        1,
+        "AnimDecoder must look up the colour converter once per decoder, not once per frame"
+    );
 }
 
 #[test]
