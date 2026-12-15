@@ -604,11 +604,11 @@ fn appearance_picks_the_theme_by_mode_and_os() {
 fn groups_and_the_sidebar_are_remembered() {
     let mut s = State::new(Settings::default());
     assert!(Group::ALL.iter().all(|g| s.group_open(*g)));
-    let _ = s.update(Message::ToggleGroup(Group::Organise));
-    assert!(!s.group_open(Group::Organise));
-    assert_eq!(s.settings.sidebar.closed_groups, ["organise"]);
-    let _ = s.update(Message::ToggleGroup(Group::Organise));
-    assert!(s.group_open(Group::Organise));
+    let _ = s.update(Message::ToggleGroup(Group::Tidy));
+    assert!(!s.group_open(Group::Tidy));
+    assert_eq!(s.settings.sidebar.closed_groups, ["tidy"]);
+    let _ = s.update(Message::ToggleGroup(Group::Tidy));
+    assert!(s.group_open(Group::Tidy));
     let _ = s.update(Message::ToggleSidebar);
     assert!(s.settings.sidebar.collapsed);
 }
@@ -853,13 +853,13 @@ fn ac_ml_3_the_sidebar_and_its_groups_animate_and_the_clock_stops() {
     assert!(s.animating(), "the card is turning into the rail");
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
     assert!(!s.animating());
-    let _ = s.update(Message::ToggleGroup(Group::Organise));
+    let _ = s.update(Message::ToggleGroup(Group::Tidy));
     assert!(s.animating(), "a group is closing");
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
     assert!(!s.animating());
     lucidra_kit::motion::set_reduced(true);
     let _ = s.update(Message::ToggleSidebar);
-    let _ = s.update(Message::ToggleGroup(Group::Organise));
+    let _ = s.update(Message::ToggleGroup(Group::Tidy));
     assert!(!s.animating(), "reduced motion: at once");
     lucidra_kit::motion::set_reduced(false);
 }

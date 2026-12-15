@@ -212,19 +212,51 @@ fn ac_oled_7_surfaces_render_exactly_black() {
     }
 }
 
+/// AC-SB-7 (sidebar G2): the real window with the sidebar's four states, all groups open and
+/// Collections folded, expanded and as the rail (`shell-sidebar-g2-<state>-...`): the app shows
+/// Your media and Collections (Favorites, Folders); the later pages stay hidden.
+fn g2(name: &str, rail: bool, folded: bool) {
+    check(name, &[1.0], |s| {
+        if rail {
+            let _ = s.update(Message::ToggleSidebar);
+        }
+        if folded {
+            let _ = s.update(Message::ToggleGroup(lucidra_app::app::Group::Collections));
+        }
+    });
+}
+
+#[test]
+fn sidebar_g2_open() {
+    g2("sidebar-g2-open", false, false);
+}
+
+#[test]
+fn sidebar_g2_collections_folded() {
+    g2("sidebar-g2-folded", false, true);
+}
+
+#[test]
+fn sidebar_g2_rail_open() {
+    g2("sidebar-g2-rail-open", true, false);
+}
+
+#[test]
+fn sidebar_g2_rail_collections_folded() {
+    g2("sidebar-g2-rail-folded", true, true);
+}
+
 #[test]
 fn sidebar_collapsed() {
     check("collapsed", &[1.0], |s| {
         let _ = s.update(Message::ToggleSidebar);
-        let _ = s.update(Message::ToggleGroup(lucidra_app::app::Group::Organise));
         let _ = s.update(Message::Go(Route::Music));
     });
 }
 
 #[test]
-fn organise_closed_on_a_placeholder() {
+fn videos_page() {
     check("videos", &[1.0], |s| {
-        let _ = s.update(Message::ToggleGroup(lucidra_app::app::Group::Organise));
         let _ = s.update(Message::Go(Route::Videos));
     });
 }
