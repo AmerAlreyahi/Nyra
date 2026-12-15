@@ -304,7 +304,7 @@ fn ac_mv_3_the_header_sorts_on_a_click() {
         .iter()
         .filter(|(_, x)| x == "Album")
         .map(|(r, _)| *r)
-        .last()
+        .next_back()
         .unwrap();
     let msgs = shot::click(
         lucidra_app::view::view(&s),

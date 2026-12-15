@@ -282,6 +282,9 @@ pub struct Thumbs {
 /// What a cached cut of a grid's sections was made for: grid, catalog generation, filter, cut.
 type GroupKey = (Which, u64, Filter, Grouping);
 
+/// The groups the Music page shows under the filter, and what they were made from.
+type VisibleCache = Option<((u64, usize), Rc<music_page::Visible>)>;
+
 /// The Songs view's filtered and sorted song numbers, and what they were made from.
 type RowsCache = Option<(
     (u64, usize, Option<lucidra_core::music_view::SongCol>),
@@ -339,7 +342,7 @@ pub struct Library {
     pub covers_scroll: (f32, f32),
     pub detail_scroll: (f32, f32),
     /// What the Music page shows under the filter, made when the filter or the groups change.
-    visible_cache: RefCell<Option<((u64, usize), Rc<music_page::Visible>)>>,
+    visible_cache: RefCell<VisibleCache>,
     rows_cache: RefCell<RowsCache>,
     /// The Music page's filter: chips, typed tokens and the last answer (AC-MF-3: not saved).
     pub music: crate::music_filter::State,
