@@ -32,7 +32,7 @@ pub fn recent<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message>
 
 /// Recently played under a page head (its heading and rows, or the empty state).
 fn body<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    let list = &state.settings.player.recent;
+    let list = state.recent_shown();
     if list.is_empty() {
         return empty_state::placed(empty_state::empty_state(EmptyState {
             glyph: Icon::Music,

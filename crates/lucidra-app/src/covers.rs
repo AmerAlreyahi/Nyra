@@ -54,6 +54,11 @@ pub fn of_track<'a>(pl: &'a Player, t: &Track) -> Option<&'a Handle> {
     t.art_key().and_then(|k| pl.row_art(k)).map(|a| &a.row)
 }
 
+/// The art's mean colour for a track (the song view's backdrop), once its cover is decoded.
+pub fn tint_of(pl: &Player, t: &Track) -> Option<iced::Color> {
+    t.art_key().and_then(|k| pl.row_art(k)).map(|a| a.tint)
+}
+
 /// The cover key and on-disk/embedded source of `t` (shared by OS now-playing metadata, AC-MK-2).
 pub fn source_of(t: &Track) -> Option<(&str, &lucidra_player::tags::Art)> {
     Some((t.art_key()?, t.tags.as_ref()?.art.as_ref()?))
