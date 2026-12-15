@@ -39,10 +39,14 @@ impl Player {
                 self.queue_scroll = y as f32;
                 return self.ask_art();
             }
-            Press::Row(i) => {
-                self.focus = Some(i);
+            Press::Row(row) => {
+                // (a row, not a list index: with shuffle on the rows are the play order)
+                let Some(i) = self.queue.item_at_row(row) else {
+                    return Task::none();
+                };
                 fx.save = true;
                 self.queue.play(i);
+                self.focus = self.queue.current_row();
                 return self.play_index(i, 0.0, false, p);
             }
         }
@@ -91,7 +95,7 @@ impl Player {
                 let down = key == Key::Down;
                 match self.focus {
                     Some(f) if !self.queue.is_empty() => {
-                        let last = self.queue.len() - 1;
+                        let last = self.queue.rows() - 1;
                         self.focus = Some(match down {
                             true => (f + 1).min(last),
                             false => f.saturating_sub(1),
@@ -114,8 +118,12 @@ impl Player {
                 fx.save = true;
             }
             Key::Shuffle => {
+                // (the rows turn into the play order or back: the keyboard stays on its song)
+                let song = self.focus.and_then(|f| self.queue.item_at_row(f));
                 let on = !self.queue.shuffle();
                 self.queue.set_shuffle(on);
+                self.focus = song.and_then(|i| self.queue.row_of(i));
+                self.list.reset();
                 self.relink();
                 fx.save = true;
             }
@@ -126,7 +134,7 @@ impl Player {
             }
             Key::FocusQueue => {
                 if !self.queue.is_empty() {
-                    self.focus = Some(self.queue.current().unwrap_or(0));
+                    self.focus = Some(self.queue.current_row().unwrap_or(0));
                     self.queue_open = true;
                     fx.go_music = true;
                 }
@@ -134,7 +142,7 @@ impl Player {
             Key::MoveUp | Key::MoveDown => {
                 if let Some(f) = self.focus {
                     let by = if key == Key::MoveUp { -1 } else { 1 };
-                    self.focus = self.queue.move_by(f, by);
+                    self.focus = self.queue.move_row(f, by);
                     if let Some(to) = self.focus.filter(|to| *to != f) {
                         let change = lucidra_kit::now_playing::Change::Moved { from: f, to };
                         self.list.start(change, None, std::time::Instant::now());
@@ -146,7 +154,8 @@ impl Player {
             }
             Key::Remove => {
                 if let Some(f) = self.focus
-                    && let Some((gone, was_current)) = self.queue.remove(f)
+                    && let Some(item) = self.queue.item_at_row(f)
+                    && let Some((gone, was_current)) = self.queue.remove(item)
                 {
                     let gone = Gone {
                         art: (gone.art_key())
@@ -161,7 +170,7 @@ impl Player {
                     self.list
                         .start(change, Some((f, gone)), std::time::Instant::now());
                     self.queue_dirty = true;
-                    self.focus = match self.queue.len() {
+                    self.focus = match self.queue.rows() {
                         0 => None,
                         n => Some(f.min(n - 1)),
                     };
@@ -181,22 +190,27 @@ impl Player {
                 }
             }
             Key::Enter => {
-                if let Some(f) = self.focus {
+                if let Some(f) = self.focus
+                    && let Some(i) = self.queue.item_at_row(f)
+                {
                     fx.save = true;
-                    self.queue.play(f);
-                    return self.play_index(f, 0.0, false, p);
+                    self.queue.play(i);
+                    self.focus = self.queue.current_row();
+                    return self.play_index(i, 0.0, false, p);
                 }
             }
             Key::PlayNext => {
                 if let Some(f) = self.focus
-                    && let Some(at) = self.queue.play_next(f)
+                    && let Some(item) = self.queue.item_at_row(f)
+                    && let Some(at) = self.queue.play_next(item)
                 {
-                    if at != f {
-                        let change = lucidra_kit::now_playing::Change::Moved { from: f, to: at };
+                    let to = self.queue.row_of(at).unwrap_or(f);
+                    if to != f {
+                        let change = lucidra_kit::now_playing::Change::Moved { from: f, to };
                         self.list.start(change, None, std::time::Instant::now());
                     }
                     self.queue_dirty = true;
-                    self.focus = Some(at);
+                    self.focus = Some(to);
                     self.relink();
                     fx.save = true;
                 }
