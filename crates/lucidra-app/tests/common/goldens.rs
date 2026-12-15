@@ -40,6 +40,7 @@ pub fn thumb(seed: u64, aspect: f32) -> Thumb {
         w,
         h,
         final_: true,
+        tier: 320,
     }
 }
 

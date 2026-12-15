@@ -125,6 +125,8 @@ impl State {
             self.library.hits.rev,
             self.shape_of(which).zoom,
             songs,
+            // (a tile's tier follows the device scale: a move to another screen asks again)
+            (self.device_scale() * 100.0) as u32,
         );
         if self.wanted == Some(key) {
             return;
@@ -137,6 +139,7 @@ impl State {
         }
         let fallback = self.grid_area().width;
         let shape = self.shape_of(which);
+        self.library.scale = self.device_scale();
         self.library.want(which, shape, fallback);
     }
 

@@ -19,7 +19,7 @@ use iced::{Subscription, Task};
 use lucidra_core::settings::{self, GridLayout};
 use lucidra_library::ident::Id;
 use lucidra_library::{Catalog, Cmd, Event, Kind, Progress, Refusal, RootState, thumbs};
-use lucidra_media::image::{Pool, Rgba, Ticket};
+use lucidra_media::image::{Pool, Rgba, Ticket, thumb};
 
 pub mod search;
 pub mod songs;
@@ -209,6 +209,10 @@ pub enum Inbox {
     /// A thumbnail: the item's id, the picture (none: a placeholder tile), whether it is the
     /// final one (an EXIF preview comes first), and the bytes it wrote to the disk cache.
     Thumb(Id, Option<Arc<Rgba>>, bool, u64),
+    /// A thumbnail of a tier above the base (`thumb::TIERS`, AC-TT-2), always final: the item's
+    /// id, the tier asked, the picture (none: the file has nothing that sharp, keep what shows)
+    /// and the bytes it wrote to the disk cache.
+    Sharp(Id, u32, Option<Arc<Rgba>>, u64),
     /// A song row's cover (small square; none: no cover) and the bytes its thumbnail wrote to the
     /// disk cache.
     Row(Id, Option<Arc<Rgba>>, u64),
@@ -254,6 +258,9 @@ pub enum Thumb {
         w: u32,
         h: u32,
         final_: bool,
+        /// The tier this picture answers (`thumb::TIERS`; 0 for an embedded preview): a tile that
+        /// shows larger asks for the next one up (AC-TT-1).
+        tier: u32,
     },
     /// Nothing to show (video, audio without a cover, a file that does not decode).
     None,
@@ -339,13 +346,17 @@ pub struct Library {
     // after the new one); key it by grid when `Msg::Jump` carries which grid the rail is on.
     last_scrolled: Option<(Which, f32)>,
     fade_now: Instant,
-    pending: HashMap<Id, Ticket>,
+    /// The requests out: the ticket and the tier asked (one request per file: a sharper one
+    /// replaces a smaller one, AC-TT-3).
+    pending: HashMap<Id, (Ticket, u32)>,
+    /// The window's device pixels per UI px (set by the app; a tile's tier follows it, AC-TT-1).
+    pub scale: f32,
     /// Files whose thumbnail could not be made (a film mpv cannot play, a damaged photo): not asked
     /// again this session even after the LRU dropped their `Thumb::None`.
     failed: HashSet<Id>,
     /// The song rows' own requests (AC-SC-1): a row's small cover is a different picture from the
     /// grid's thumbnail of the same file, asked and kept apart from it.
-    row_pending: HashMap<Id, Ticket>,
+    row_pending: HashMap<Id, (Ticket, u32)>,
     /// The song rows' covers (`songs::ROW_PX` px squares, by the song's id): derived from the
     /// 320 px thumbnail, never stored as it, so a grid tile of the same song keeps its own.
     pub rows: Thumbs,
@@ -398,6 +409,7 @@ impl Default for Library {
             last_scrolled: None,
             fade_now: Instant::now(),
             pending: HashMap::new(),
+            scale: 1.0,
             failed: HashSet::new(),
             row_pending: HashMap::new(),
             rows: Thumbs::new(THUMB_BUDGET),
@@ -479,6 +491,8 @@ mod files;
 mod scrolling;
 mod tasks;
 mod thumb_cache;
+#[cfg(test)]
+mod tiers_tests;
 mod update;
 
 use self::dirs::*;

@@ -22,6 +22,10 @@ impl Library {
                 self.thumb(id, rgba, final_, wrote, settings.cache_bytes());
                 Task::none()
             }
+            Msg::In(Inbox::Sharp(id, tier, rgba, wrote)) => {
+                self.sharp(id, tier, rgba, wrote, settings.cache_bytes());
+                Task::none()
+            }
             Msg::In(Inbox::Row(id, rgba, wrote)) => {
                 self.row(id, rgba, wrote, settings.cache_bytes());
                 Task::none()

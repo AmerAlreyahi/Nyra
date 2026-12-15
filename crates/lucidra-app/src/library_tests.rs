@@ -281,7 +281,7 @@ fn ac_lib_6_only_what_is_on_screen_and_ahead_is_asked_and_stale_is_cancelled() {
         first.len()
     );
     // far down: the first screen's requests are cancelled, new ones asked
-    let tickets: Vec<Ticket> = l.pending.values().cloned().collect();
+    let tickets: Vec<Ticket> = l.pending.values().map(|p| p.0.clone()).collect();
     l.scroll.insert(Which::Timeline, (200_000.0, 900.0, 1200.0));
     l.want(Some(Which::Timeline), GridLayout::Justified, 1200.0);
     assert!(l.pending.keys().all(|id| !first.contains(id)));

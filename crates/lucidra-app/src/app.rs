@@ -287,6 +287,7 @@ type Wanted = (
     u64,
     lucidra_core::zoom::Zoom,
     Option<(u32, u32)>,
+    u32,
 );
 
 pub struct State {

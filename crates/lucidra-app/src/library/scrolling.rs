@@ -80,6 +80,7 @@ impl Library {
         }
     }
 
+    /// A base-tier thumbnail arrived (`final_`: not an embedded preview).
     pub(super) fn thumb(
         &mut self,
         id: Id,
@@ -88,18 +89,44 @@ impl Library {
         wrote: u64,
         cap: u64,
     ) {
-        if final_ {
+        // (a preview is no tier's answer: 0)
+        let tier = if final_ { thumb::SIDE } else { 0 };
+        self.put(id, rgba, (final_, tier), wrote, cap);
+    }
+
+    /// A thumbnail of a tier above the base arrived (none: the file has nothing that sharp).
+    pub(super) fn sharp(
+        &mut self,
+        id: Id,
+        tier: u32,
+        rgba: Option<Arc<Rgba>>,
+        wrote: u64,
+        cap: u64,
+    ) {
+        self.put(id, rgba, (true, tier), wrote, cap);
+    }
+
+    /// A thumbnail of `tier` arrived (`final_`: not a preview, which stands in only while the
+    /// tile has no picture at all).
+    fn put(
+        &mut self,
+        id: Id,
+        rgba: Option<Arc<Rgba>>,
+        (final_, tier): (bool, u32),
+        wrote: u64,
+        cap: u64,
+    ) {
+        if final_ && self.pending.get(&id).is_some_and(|p| p.1 == tier) {
             self.pending.remove(&id);
         }
+        let shown = match self.thumbs.peek(&id) {
+            Some(Thumb::Picture { tier, .. }) => Some(*tier),
+            _ => None,
+        };
         let entry = match rgba {
             Some(px) => {
-                // a preview never replaces a final picture
-                if !final_
-                    && matches!(
-                        self.thumbs.peek(&id),
-                        Some(Thumb::Picture { final_: true, .. })
-                    )
-                {
+                // a preview never replaces a picture; a smaller tier never replaces a sharper one
+                if shown.is_some_and(|t| !final_ || t > tier) {
                     return;
                 }
                 let bytes = px.pixels.len();
@@ -111,9 +138,18 @@ impl Library {
                         w,
                         h,
                         final_,
+                        tier,
                     },
                     bytes,
                 )
+            }
+            // the file has nothing sharper than what shows: that is its answer for this tier
+            // (AC-TT-4: a RAW without a large enough preview), asked no more
+            None if shown.is_some() => {
+                if let Some(Thumb::Picture { tier: t, .. }) = self.thumbs.get_mut(&id) {
+                    *t = (*t).max(tier);
+                }
+                return;
             }
             None => {
                 if final_ {
@@ -125,10 +161,11 @@ impl Library {
         // AC-MR-6: a picture that turns up on a tile that had none fades in, if it was made just
         // now (a preview, or written to the cache: `wrote`); one read back from the disk cache
         // appears at once (it was "already cached"), and so does a final one after its preview.
+        // A sharper tier takes the place of the smaller one at once, no fade (AC-TT-2): same
+        // picture, same size on screen, only crisper.
         // ponytail: "cached" is the disk cache's, not "already in view at first paint"; track
         // the first frame's tiles if a freshly started grid should not fade its first screen.
-        let first = matches!(entry.0, Thumb::Picture { .. })
-            && !matches!(self.thumbs.peek(&id), Some(Thumb::Picture { .. }));
+        let first = matches!(entry.0, Thumb::Picture { .. }) && shown.is_none();
         if first && (wrote > 0 || !final_) {
             self.fade_in(id);
         }
@@ -174,6 +211,7 @@ impl Library {
                     w,
                     h,
                     final_: true,
+                    tier: thumb::SIDE,
                 };
                 if wrote > 0 && !matches!(self.rows.peek(&id), Some(Thumb::Picture { .. })) {
                     self.fade_in(id);
@@ -217,6 +255,20 @@ impl Library {
         };
         let urgent =
             screen.start.saturating_sub(ahead.start)..screen.end.saturating_sub(ahead.start);
-        self.ask(&cat, cache, items, urgent, None);
+        // each tile on screen asks for the tier that covers it in device pixels (AC-TT-1); what is
+        // only around it keeps to the base tier (AC-TT-3: nothing sharper is made unseen)
+        // ponytail: a tile cropped to a square cell (Folders) is sized by its longer side, not by
+        // the thumbnail's own scale-to-cover; measure it if a folder tile shows soft.
+        let first = ahead.start;
+        let scale = self.scale;
+        let tier_of = |k: usize| match urgent.contains(&k) {
+            true => grid
+                .place((first + k) as u32)
+                .map_or(thumb::SIDE, |(_, _, w, h)| {
+                    thumb::tier_for(w.max(h) * scale)
+                }),
+            false => thumb::SIDE,
+        };
+        self.ask(&cat, cache, items, urgent.clone(), None, &tier_of);
     }
 }
