@@ -172,3 +172,24 @@ fn ac_sr_4_nothing_to_match_is_no_expression() {
         assert_eq!(parse(s).expr, None, "{s:?}");
     }
 }
+
+/// AC-SA2-5: the words the search window's "Type to filter" list teaches are the parser's own.
+#[test]
+fn ac_sa2_5_the_typed_filters_of_the_search_window_parse() {
+    assert_eq!(f("folder:Japanese"), Filter::In("Japanese".into()));
+    assert_eq!(f("is:favorite"), Filter::Is(Flag::Favorite));
+    assert_eq!(f("is:screenshot"), Filter::Is(Flag::Screenshot));
+    assert_eq!(
+        f("artist:\"Leo Rojas\""),
+        Filter::Artist("Leo Rojas".into())
+    );
+    assert_eq!(
+        f("year:2020..2023"),
+        Filter::Date {
+            from: Some(days(2020, 1, 1) * 86_400),
+            to: Some(days(2024, 1, 1) * 86_400)
+        }
+    );
+    // (a range of anything but years is `date:`'s: here it is text)
+    is_text("year:2020-06..2023", &["year:2020-06..2023"]);
+}
