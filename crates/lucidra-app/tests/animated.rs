@@ -527,12 +527,12 @@ fn pump_pool(
     rx: &mut iced::futures::channel::mpsc::UnboundedReceiver<lucidra_app::viewer::Done>,
 ) -> (bool, usize, usize) {
     use lucidra_app::viewer::Done;
-    use lucidra_app::viewer::anim::{AnimDone, Msg as AnimMsg};
+    use lucidra_app::viewer::anim::{AllocKind, AnimDone, Msg as AnimMsg};
 
     let mut got_any = false;
     let mut pool_msgs = 0usize;
     let mut alloc_msgs = 0usize;
-    let mut pending: Vec<(PathBuf, u64, Vec<FrameEntry>, bool)> = Vec::new();
+    let mut pending: Vec<(PathBuf, u64, Vec<FrameEntry>, AllocKind)> = Vec::new();
     while let Ok(done) = rx.try_recv() {
         got_any = true;
         if let Done::Anim(ref ad) = done {
@@ -542,24 +542,34 @@ fn pump_pool(
                     path,
                     generation,
                     frames,
-                } => pending.push((path.clone(), *generation, frames.clone(), false)),
+                } => pending.push((path.clone(), *generation, frames.clone(), AllocKind::Batch)),
                 AnimDone::SeekFrame {
                     path,
                     generation,
                     frame,
-                } => pending.push((path.clone(), *generation, vec![frame.clone()], true)),
+                } => pending.push((
+                    path.clone(),
+                    *generation,
+                    vec![frame.clone()],
+                    AllocKind::Seek,
+                )),
+                AnimDone::Mirrored {
+                    path,
+                    generation,
+                    frames,
+                } => pending.push((path.clone(), *generation, frames.clone(), AllocKind::Mirror)),
                 _ => {}
             }
         }
         let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
     }
-    for (path, generation, frames, seek) in pending {
+    for (path, generation, frames, kind) in pending {
         alloc_msgs += 1;
         let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Allocated {
             path,
             generation,
             frames,
-            seek,
+            kind,
         })));
     }
     (got_any, pool_msgs, alloc_msgs)
@@ -1306,5 +1316,104 @@ fn review5_an_3_perf_1080p_25_and_50_fps_late_frames() {
         assert_eq!(late, 0, "1080p {fps} fps had {late} late frames over 10 s");
     }
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Round-5 item 4: flipping at frame 12 keeps the decoded ring (mirroring frames in memory on a
+/// worker without re-decoding) so frame 13 shows on the very next frame interval (0 pause).
+#[test]
+fn review5_an_4_flip_at_frame_12_shows_frame_13_within_one_delay() {
+    use lucidra_app::viewer::anim::Msg as AnimMsg;
+
+    let _guard = PERF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let total_frames = 32usize;
+    let spec: Vec<([u8; 3], u32)> = (0..total_frames)
+        .map(|i| ([((i * 7) % 255) as u8, 80, 160], 50))
+        .collect();
+    let dir = std::env::temp_dir().join(format!("lucidra-review5-an-4-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let gif_path = dir.join("flip.gif");
+    std::fs::write(&gif_path, img_test::animated_gif(256, 192, &spec, Some(1))).unwrap();
+
+    let t0 = Instant::now();
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    s.now = t0;
+    s.viewer.clock = Some(t0);
+    let mut rx = s.viewer.take_done_rx().expect("pool channel");
+    let _ = s.viewer.open_list(vec![gif_path], 0, SIZE, None);
+
+    let mut sim_now = t0;
+    let mut shown: Vec<usize> = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while shown.len() <= 12 && Instant::now() < deadline {
+        let (got_any, _, _) = pump_pool(&mut s, &mut rx);
+        if shown.is_empty()
+            && let Some(cur) = &s.viewer.anim.current
+        {
+            shown.push(cur.index);
+        }
+        if shown.len() <= 12
+            && !s.viewer.anim.ring.is_empty()
+            && let Some((key, wait)) = s.viewer.anim_timer()
+        {
+            sim_now += wait;
+            s.viewer.clock = Some(sim_now);
+            let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Timer(
+                key, sim_now,
+            ))));
+            if let Some(cur) = &s.viewer.anim.current {
+                shown.push(cur.index);
+            }
+        } else if !got_any {
+            std::thread::yield_now();
+        }
+    }
+    assert_eq!(s.viewer.anim.current.as_ref().unwrap().index, 12);
+
+    // Flip at frame 12: frame 13 MUST show immediately on the very next timer tick (<= 50 ms),
+    // with zero pause waiting for a rewind/re-decode.
+    let flip_wall = Instant::now();
+    let _ = s.update(Message::Viewer(ViewerMsg::Flip));
+    let (key, wait) = s.viewer.anim_timer().expect("timer stays armed on flip");
+    assert!(wait <= Duration::from_millis(50));
+    sim_now += wait;
+    s.viewer.clock = Some(sim_now);
+    let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Timer(
+        key, sim_now,
+    ))));
+    let pause_us = flip_wall.elapsed().as_micros();
+    println!("PERF review5_an_4_flip_pause_us={pause_us}");
+    assert_eq!(
+        s.viewer.anim.current.as_ref().unwrap().index,
+        13,
+        "frame 13 must show on the very next frame interval after flip (no pause/empty ring)"
+    );
+    shown.push(13);
+
+    // Continue playing to frame 24 and verify frames stay contiguous, match colour, and become flipped.
+    while shown.len() < 25 && Instant::now() < deadline {
+        let (got_any, _, _) = pump_pool(&mut s, &mut rx);
+        if !s.viewer.anim.ring.is_empty()
+            && let Some((key, wait)) = s.viewer.anim_timer()
+        {
+            sim_now += wait;
+            s.viewer.clock = Some(sim_now);
+            let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Timer(
+                key, sim_now,
+            ))));
+            if let Some(cur) = &s.viewer.anim.current {
+                assert_frame_colour(cur, &spec, "flip");
+                shown.push(cur.index);
+            }
+        } else if !got_any {
+            std::thread::yield_now();
+        }
+    }
+    let expected: Vec<usize> = (0..25).collect();
+    assert_eq!(shown, expected);
+    assert!(
+        s.viewer.anim.current.as_ref().unwrap().flipped,
+        "frames after flip must carry flipped=true"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

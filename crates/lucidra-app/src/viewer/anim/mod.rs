@@ -4,4 +4,4 @@ pub mod state;
 pub mod update;
 
 pub use state::{AnimNote, AnimState, FrameEntry, MAX_RING_BYTES, MAX_RING_FRAMES};
-pub use update::{AnimDone, Msg};
+pub use update::{AllocKind, AnimDone, Msg};
