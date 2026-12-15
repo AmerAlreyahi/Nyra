@@ -43,6 +43,8 @@ pub const SPEED_MIN: f64 = 0.25;
 pub const SPEED_MAX: f64 = 4.0;
 /// The speed menu's rows (the design's).
 pub const SPEEDS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+/// The Player's smallest window (owner, 2026-12-15, AC-NV-5); the library's is `Window::MIN`.
+pub const PLAYER_MIN: Size = Size::new(480.0, 270.0);
 /// A film is offered to resume when it was left after this (s) and before this share of it.
 pub const RESUME_FROM: f64 = 30.0;
 pub const WATCHED: f64 = 0.95;
@@ -52,8 +54,11 @@ pub const RESUME_AFTER: Duration = lucidra_kit::motion::RESUME_AFTER;
 const DOUBLE_CLICK: Duration = lucidra_kit::motion::DOUBLE_CLICK;
 /// How long the volume indicator stays after the last wheel notch.
 pub const VOLUME_NOTE_FOR: Duration = lucidra_kit::motion::VOLUME_NOTE_FOR;
-/// At this width or narrower the end cluster folds into `⋯` (design `player/narrow`).
-pub const NARROW: f32 = 760.0;
+/// The Up next card counts down this long before the next film starts (AC-NV-2).
+pub const NEXT_AFTER: Duration = Duration::from_secs(5);
+/// Under this width the list is a sheet above the bar and the bar folds volume, speed and
+/// subtitles into `⋯` (owner, 2026-12-15, AC-NV-5; design `player/narrow`).
+pub const NARROW: f32 = 800.0;
 /// The subtitle's lift over the controls card (design spec §9.1: card + 16 over its 16 px edge),
 /// and mpv's own place (`sub-pos` 100, its default) while the chrome is hidden.
 pub const SUB_LIFT: f32 = 16.0 + 96.0 + 16.0;
@@ -144,6 +149,10 @@ pub enum Key {
     LoopFile,
     /// Enter: the resume card's Resume.
     Enter,
+    /// N / Shift+N: the next / previous video in the folder (AC-NV-1).
+    Step {
+        forward: bool,
+    },
 }
 
 /// The chrome regions the pointer can rest on (`Msg::Over`; one bit each in `Video::over`).
@@ -191,6 +200,14 @@ pub enum Msg {
     /// The pointer entered / left one of the chrome's regions (it never hides then).
     Over(u8, bool),
     Beat(Instant),
+    /// ⏮ ⏭, N / Shift+N, "Play now" (AC-NV-1): the previous or the next film of the folder.
+    Step(bool),
+    /// A row of Up next: that film of the list (AC-NV-4).
+    PlayAt(usize),
+    /// The Up next card's Cancel, and Esc over it: the film stays at its end (AC-NV-2).
+    CancelNext,
+    /// Settings › Player › Play the next video automatically (AC-NV-2).
+    AutoNext(bool),
     /// The resume card.
     Resume,
     StartOver,
@@ -258,6 +275,10 @@ pub struct Video {
     pub menu: Option<Menu>,
     pub fullscreen: bool,
     pub resume: Option<Resume>,
+    /// The film's folder as a list, made from the library when the film is opened (AC-NV-1).
+    pub list: playlist::Playlist,
+    /// The Up next card counts down to the next film since this moment (AC-NV-2).
+    pub next_card: Option<Instant>,
     pub failure: Option<Failure>,
     pub details: bool,
     /// A scrubber drag is under way (positions from mpv do not move the handle then).
@@ -333,6 +354,8 @@ impl Default for Video {
             menu: None,
             fullscreen: false,
             resume: None,
+            list: playlist::Playlist::default(),
+            next_card: None,
             failure: None,
             details: false,
             scrubbing: false,
@@ -376,7 +399,7 @@ pub fn options(s: &Settings) -> VideoOptions {
 
 /// The path as the resume list keys it: the path itself when it is Unicode; else its bytes
 /// in hex after a `raw:` mark (lossless: two non-UTF-8 names never share a key).
-fn key(path: &Path) -> String {
+pub(crate) fn key(path: &Path) -> String {
     match path.to_str() {
         Some(s) => s.to_string(),
         None => {
@@ -398,6 +421,7 @@ mod events;
 mod info;
 mod keys;
 mod open;
+pub mod playlist;
 mod seek;
 mod step;
 mod tracks;
@@ -408,6 +432,9 @@ pub use self::seek::{Made as SeekMade, SeekThumbs, make as seek_job};
 pub use self::tracks::label;
 use self::tracks::*;
 
+#[cfg(test)]
+#[path = "video/next_tests.rs"]
+mod next_tests;
 #[cfg(test)]
 #[path = "video_tests.rs"]
 pub mod tests;

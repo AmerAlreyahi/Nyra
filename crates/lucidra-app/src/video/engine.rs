@@ -47,6 +47,7 @@ impl Video {
                 self.paused = p;
                 if !p {
                     self.ended = false;
+                    self.next_card = None;
                 }
                 if p && self.cpu_stale {
                     self.cpu_frame(true);
@@ -67,6 +68,9 @@ impl Video {
                 self.ended = true;
                 self.position = self.duration.unwrap_or(self.position);
                 self.chrome = true;
+                // the next film of the folder follows after the card's 5 s (AC-NV-2)
+                self.next_card = (settings.player.autoplay_next && self.list.next().is_some())
+                    .then(Instant::now);
                 if self.cpu_stale {
                     self.cpu_frame(true);
                 }

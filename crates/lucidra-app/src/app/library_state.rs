@@ -115,6 +115,8 @@ impl State {
         let (y, h, w) = which
             .and_then(|w| self.library.scroll.get(&w).copied())
             .unwrap_or((0.0, 0.0, 0.0));
+        // (a film's Up next list or card is on screen: the frames round the playing film)
+        let films = self.film_frames();
         let key = (
             which,
             self.library.generation,
@@ -125,6 +127,7 @@ impl State {
             self.library.hits.rev,
             self.shape_of(which).zoom,
             songs,
+            films.as_ref().map(|f| (f.0, f.1.len())),
             // (a tile's tier follows the device scale: a move to another screen asks again)
             (self.device_scale() * 100.0) as u32,
         );
@@ -132,6 +135,11 @@ impl State {
             return;
         }
         self.wanted = Some(key);
+        if let Some((_, paths)) = films {
+            let paths: Vec<&std::path::Path> = paths.iter().map(|p| p.as_path()).collect();
+            self.library.want_films(&paths);
+            return;
+        }
         if songs.is_some() {
             self.library
                 .want_songs(self.clearance().max(24.0), self.window_size.height);
@@ -141,6 +149,27 @@ impl State {
         let shape = self.shape_of(which);
         self.library.scale = self.device_scale();
         self.library.want(which, shape, fallback);
+    }
+
+    /// The films whose frames Up next shows: (the playing film's place, the paths round it), when
+    /// the film's list or its Up next card is on screen.
+    fn film_frames(&self) -> Option<(usize, Vec<std::path::PathBuf>)> {
+        let v = &self.video;
+        let listed = self.settings.player.panel && self.current.tab == crate::current::Tab::UpNext;
+        let at = v
+            .list
+            .at
+            .filter(|_| v.covers() && (listed || v.next_card.is_some()))?;
+        let near = crate::view::film_list_near();
+        let from = at.saturating_sub(near);
+        let to = (at + near + 1).min(v.list.entries.len());
+        Some((
+            at,
+            v.list.entries[from..to]
+                .iter()
+                .map(|e| e.path.clone())
+                .collect(),
+        ))
     }
 
     /// A library grid's area until the grid reports its own: the window's width less the sidebar
