@@ -410,7 +410,7 @@ impl AnimDecoder {
         };
         let bytes = shared.bytes.clone();
         let format = shared.format;
-        Self::spawn(bytes, format, info, Some(shared))
+        Self::spawn(bytes, format, info, Some(shared), &budget::MEMORY)
     }
 
     /// Opens an animated image from shared bytes and a detected [`Format`].
@@ -419,7 +419,21 @@ impl AnimDecoder {
         let Some(info) = probe_info(&bytes, format)? else {
             return Ok(None);
         };
-        Self::spawn(bytes, format, info, None)
+        Self::spawn(bytes, format, info, None, &budget::MEMORY)
+    }
+
+    /// Opens an animated image using a caller-provided [`budget::Budget`] (tests: avoids blocking
+    /// the global `MEMORY` budget while other media tests run in parallel, round-4 item 7).
+    #[cfg(test)]
+    pub(crate) fn from_bytes_with_budget(
+        bytes: Arc<Vec<u8>>,
+        format: Format,
+        budget: &'static budget::Budget,
+    ) -> Result<Option<AnimDecoder>, Error> {
+        let Some(info) = probe_info(&bytes, format)? else {
+            return Ok(None);
+        };
+        Self::spawn(bytes, format, info, None, budget)
     }
 
     fn spawn(
@@ -427,6 +441,7 @@ impl AnimDecoder {
         format: Format,
         info: AnimInfo,
         keep: Option<SharedSource>,
+        budget: &'static budget::Budget,
     ) -> Result<Option<AnimDecoder>, Error> {
         let (tx, rx) = mpsc::sync_channel::<DecoderCmd>(1);
         let (init_tx, init_rx) = mpsc::sync_channel::<Result<(), Error>>(1);
@@ -444,6 +459,7 @@ impl AnimDecoder {
                     bytes,
                     format,
                     info,
+                    budget,
                     rx,
                     init_tx,
                     #[cfg(test)]
@@ -539,6 +555,7 @@ fn run_decoder_thread(
     bytes: Arc<Vec<u8>>,
     format: Format,
     info: AnimInfo,
+    budget: &'static budget::Budget,
     rx: mpsc::Receiver<DecoderCmd>,
     init_tx: mpsc::SyncSender<Result<(), Error>>,
     #[cfg(test)] converter_lookups: Arc<std::sync::atomic::AtomicUsize>,
@@ -584,8 +601,7 @@ fn run_decoder_thread(
                 // while decoding so concurrent huge decodes serialize, and wake every ~25 ms to
                 // honour `ticket` cancellation (round-2 item 1, round-3 item 8). Switch to custom
                 // compositing if strict accounting of `image`'s internal canvas is ever needed.
-                let Some(_work) =
-                    budget::MEMORY.reserve_cancellable(canvas_bytes, || ticket.cancelled())
+                let Some(_work) = budget.reserve_cancellable(canvas_bytes, || ticket.cancelled())
                 else {
                     let _ = reply.send(FrameStep::Cancelled);
                     continue;
