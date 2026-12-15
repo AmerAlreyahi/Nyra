@@ -79,12 +79,17 @@ pub const RETAKE_GAP: Duration = Duration::from_millis(120);
 // owner notices.
 pub fn live<'a, M: 'a>(
     window: Size,
+    region: Rectangle,
     stamp: u64,
     content: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
     Element::new(Snapshot {
         content: content.into(),
-        live: Some(Live { window, stamp }),
+        live: Some(Live {
+            window,
+            stamp,
+            region: Some(region),
+        }),
     })
 }
 
@@ -92,6 +97,7 @@ pub fn live<'a, M: 'a>(
 struct Live {
     window: Size,
     stamp: u64,
+    region: Option<Rectangle>,
 }
 
 /// `card` (a floating card with corner `radius`) on Liquid Glass when something lies behind it
@@ -147,9 +153,11 @@ impl<M> wrap::Hook<M> for Frosted {
 struct Taken {
     size: Size,
     picture: Handle,
+    /// Where the picture lies in the window (the whole window, or a live snapshot's region).
+    area: Rectangle,
     /// A live snapshot's fingerprint of what lay behind, and when it was taken.
     stamp: u64,
-    at: Instant,
+    taken_at: Instant,
 }
 
 /// The snapshot kept while open, and the size the layer was last drawn at.
@@ -171,7 +179,12 @@ struct Snapshot<'a, M> {
 
 impl<M> Snapshot<'_, M> {
     /// What lies behind (captured now, or kept from an earlier frame of this open).
-    fn backdrop(&self, tree: &Tree, renderer: &mut iced::Renderer, b: Rectangle) -> Option<Handle> {
+    fn backdrop(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        b: Rectangle,
+    ) -> Option<(Handle, Rectangle)> {
         let state = tree.state.downcast_ref::<State>();
         let last = state.borrow_mut().last.replace(b.size());
         let stamp = self.live.as_ref().map(|l| l.stamp);
@@ -179,7 +192,7 @@ impl<M> Snapshot<'_, M> {
             .borrow()
             .taken
             .as_ref()
-            .map(|t| (t.size, t.picture.clone(), t.stamp, t.at));
+            .map(|t| (t.size, (t.picture.clone(), t.area), t.stamp, t.taken_at));
         match kept {
             Some((size, picture, taken_stamp, at)) if size == b.size() => {
                 // (live: what lay behind changed; retake it unless that was done just now)
@@ -222,14 +235,43 @@ impl<M> Snapshot<'_, M> {
             return None;
         }
         STATS.snapshots.fetch_add(1, Ordering::Relaxed);
-        let picture = Handle::from_rgba(w, h, bytes);
+        // (live: only the band the glass lies in goes on to the GPU; the blur and the upload
+        // cost by its pixels)
+        let (picture, area) = match self.live.as_ref().and_then(|l| l.region) {
+            Some(region) => {
+                let (x0, y0) = (
+                    ((region.x * k).floor().max(0.0) as u32).min(w - 1),
+                    ((region.y * k).floor().max(0.0) as u32).min(h - 1),
+                );
+                let (x1, y1) = (
+                    ((region.x + region.width) * k)
+                        .ceil()
+                        .clamp(x0 as f32 + 1.0, w as f32) as u32,
+                    ((region.y + region.height) * k)
+                        .ceil()
+                        .clamp(y0 as f32 + 1.0, h as f32) as u32,
+                );
+                let mut crop = Vec::with_capacity(((x1 - x0) * (y1 - y0) * 4) as usize);
+                for y in y0..y1 {
+                    let i = ((y * w + x0) * 4) as usize;
+                    crop.extend_from_slice(&bytes[i..i + ((x1 - x0) * 4) as usize]);
+                }
+                let at = Rectangle::new(
+                    iced::Point::new(x0 as f32 / k, y0 as f32 / k),
+                    Size::new((x1 - x0) as f32 / k, (y1 - y0) as f32 / k),
+                );
+                (Handle::from_rgba(x1 - x0, y1 - y0, crop), at)
+            }
+            None => (Handle::from_rgba(w, h, bytes), b),
+        };
         state.borrow_mut().taken = Some(Taken {
             size: b.size(),
             picture: picture.clone(),
+            area,
             stamp: stamp.unwrap_or(0),
-            at: Instant::now(),
+            taken_at: Instant::now(),
         });
-        Some(picture)
+        Some((picture, area))
     }
 }
 
@@ -293,7 +335,8 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Snapshot<'_, M> {
             Some(l) => Rectangle::new(iced::Point::ORIGIN, l.window),
             None => layout.bounds(),
         };
-        let Some(picture) = wanted.then(|| self.backdrop(tree, renderer, b)).flatten() else {
+        let Some((picture, area)) = wanted.then(|| self.backdrop(tree, renderer, b)).flatten()
+        else {
             return draw(renderer);
         };
         // its own frame of glass, as a media window's `scope` opens one
@@ -309,7 +352,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Snapshot<'_, M> {
         BEHIND.with_borrow_mut(|behind| {
             *behind = Some(Backdrop {
                 source: Source::Image(picture),
-                at: b,
+                at: area,
                 turns: 0,
                 stage: themes::base().c.bg,
             })
@@ -341,7 +384,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Snapshot<'_, M> {
         if let Event::Window(iced::window::Event::RedrawRequested(now)) = event {
             let kept = tree.state.downcast_ref::<State>().borrow();
             if let (true, Some(t)) = (kept.late, &kept.taken) {
-                let due = t.at + RETAKE_GAP;
+                let due = t.taken_at + RETAKE_GAP;
                 shell.request_redraw_at(due.max(*now));
             }
         }
