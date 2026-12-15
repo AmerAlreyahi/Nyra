@@ -491,9 +491,16 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     drag_space(
         dir::row([
             container(start).width(side).align_x(dir::start()).into(),
+            // (the field is centred between the window's top and the cards' top: `BODY_TOP`
+            // extra room under the bar, half of it moved above the field)
             container(container(search).max_width(SEARCH_W))
                 .center_x(Fill)
-                .padding([0.0, 16.0])
+                .padding(Padding {
+                    top: BODY_TOP,
+                    right: 16.0,
+                    bottom: 0.0,
+                    left: 16.0,
+                })
                 .into(),
             container(end).width(side).align_x(dir::end()).into(),
         ])
@@ -528,9 +535,9 @@ fn nav_button<'a>(
     lucidra_kit::tooltip::hint_for(glyph, b, label, Why::Keys(keys), tooltip_below())
 }
 
-/// The room between the title bar and the two cards: the search field (36 high, centred in the
-/// 48 px bar, so 6 px above the bar's bottom) then 10 more = 16 px from the field to the cards
-/// (owner 2026-12-07: more gap under the search; the proposal's 4/8 px rhythm).
+/// The room between the title bar and the two cards. The search field (36 high) is centred
+/// between the window's top and the cards' top (48 + this = 58 px): 11 px above and below
+/// (owner 2026-12-15; it sat 6 above and 16 below).
 pub const BODY_TOP: f32 = 10.0;
 
 /// The sidebar and the content card, side by side (the sidebar at the start: right in RTL).
