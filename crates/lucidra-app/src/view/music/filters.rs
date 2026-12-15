@@ -5,7 +5,7 @@
 //! search box with its suggestions. [`bar`] is the row (a view puts it under its title);
 //! [`with_panels`] wraps the page so the checklist and the suggestions hang from where the chips and
 //! the box are drawn. Colour-only hover (owner 2026-12-15: nothing moves). Pure: no IO.
-use iced::widget::{Space, button, column, container, mouse_area, pin, stack};
+use iced::widget::{Space, button, column, container, pin, stack};
 use iced::{Border, Center, Element, Fill, Length, Padding, Point, Rectangle};
 use lucidra_kit::icon::{self, Icon};
 use lucidra_kit::popover::track;
@@ -16,7 +16,7 @@ use lucidra_kit::{dir, field, focus, option_list, scale, text};
 use crate::app::{Message, State};
 use crate::i18n::{self, Strings};
 use crate::library;
-use crate::music_filter::{Field, INPUT_ID, Msg, PANEL_ID, Suggest};
+use crate::music_filter::{Field, Msg, PANEL_ID, Suggest};
 use crate::view::found::tick_box;
 use crate::view::library::PAD_X;
 
@@ -29,7 +29,6 @@ const PANEL_MAX: f32 = 260.0;
 const ROWS: usize = 200;
 /// The longest pick a chip shows whole.
 const SHOWN: usize = 22;
-const SEARCH_W: f32 = 280.0;
 
 fn msg(m: Msg) -> Message {
     Message::Library(library::Msg::Music(m))
@@ -56,15 +55,10 @@ pub fn bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     if !m.filter.picks.is_empty() {
         row.push(clear_all(s));
     }
-    let search = field::search(s.mf_search, &m.draft)
-        .id(INPUT_ID)
-        .on_input(|t| msg(Msg::Draft(t)))
-        .on_submit(msg(Msg::Enter))
-        .width(Fill);
-    let search = container(track(search, &m.input))
-        .width(Fill)
-        .max_width(SEARCH_W);
-    row.push(container(search).width(Fill).align_x(dir::end()).into());
+    // ponytail: the page's own search box ("Search or type artist:") is gone (owner, 2026-12-15:
+    // the title bar's search covers it). The typed-token logic (`artist:` ..., `Msg::Draft` /
+    // `Enter`, `Suggest`, the suggestions panel below) stays and moves to the global search with
+    // Search A2; until then nothing sets a draft, so those parts are idle.
     container(dir::row(row).spacing(GAP).align_y(Center))
         .padding(Padding::ZERO.left(PAD_X).right(PAD_X).bottom(12.0))
         .width(Fill)
@@ -189,7 +183,12 @@ pub fn with_panels<'a>(
         return page;
     }
     let at = place(from, base);
-    let catch = mouse_area(Space::new().width(Fill).height(Fill)).on_press(msg(Msg::Close));
+    // (a press on another chip closes this list and goes on to open that chip's: one click)
+    let others: Vec<_> = (Field::ALL.into_iter())
+        .filter(|&f| Some(f) != m.open)
+        .map(|f| m.chips[f.index()].clone())
+        .collect();
+    let catch = lucidra_kit::popover::catch(msg(Msg::Close), &others);
     let mut layers = stack![page];
     if m.open.is_some() {
         layers = layers.push(catch);

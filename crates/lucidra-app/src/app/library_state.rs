@@ -131,7 +131,7 @@ impl State {
             self.library.music_rev(self.settings.library.songs_sort),
         ));
         let width = (self.content_width() - 2.0 * crate::view::library::PAD_X).max(0.0);
-        let recent = !self.settings.player.recent.is_empty();
+        let recent = !self.recent_shown().is_empty();
         let covers = self.covers_shown().then(|| CoversWanted {
             view: self.settings.library.music_view as u8,
             size: self.settings.library.cover_size,

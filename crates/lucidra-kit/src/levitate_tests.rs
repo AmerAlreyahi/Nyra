@@ -75,6 +75,8 @@ fn player() -> Element<'static, M> {
             scrub: crate::scrubber::Scrubber::new(1.0, 0.5),
             words: words(),
             width: fp::WIDTH,
+            picture_h: crate::float_player::PICTURE.1,
+            close: 0.0,
         },
         |_| M::Card,
     )

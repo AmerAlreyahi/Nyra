@@ -5,7 +5,7 @@
 //! (`Library::want_covers`: visible first, cancelled when scrolled away). The Size slider and
 //! Ctrl + wheel set the cover size.
 use iced::widget::{Space, column, container, responsive};
-use iced::{Center, Element, Fill, Padding, Size};
+use iced::{Element, Fill, Padding, Size};
 use lucidra_core::music_view::cover_size;
 use lucidra_kit::dir;
 use lucidra_kit::tokens::Role;
@@ -19,25 +19,10 @@ use crate::library::music_layout::{GAP, HEAD};
 use crate::library::{self, Detail, Music};
 use crate::view::library::PAD_X;
 
-/// The Covers view: the Size slider, then the shelves and the grid in a scroll area.
+/// The Covers view: the shelves and the grid in a scroll area.
 pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    column![
-        container(dir::row([
-            Space::new().width(Fill).into(),
-            super::size::control(state, s)
-        ]))
-        .padding(Padding {
-            top: 0.0,
-            right: PAD_X,
-            bottom: 8.0,
-            left: PAD_X,
-        })
-        .align_y(Center),
-        responsive(move |size| body(state, s, size))
-    ]
-    .width(Fill)
-    .height(Fill)
-    .into()
+    // (no Size slider any more, owner 2026-12-15: Ctrl + wheel sets the size, the size is remembered)
+    responsive(move |size| body(state, s, size)).into()
 }
 
 /// A shelf's or the grid's heading: `HEAD` high, so the rows' places are known.
@@ -105,7 +90,7 @@ fn body<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Me
         return Space::new().into();
     }
     let vis = lib.visible();
-    let recent = &state.settings.player.recent;
+    let recent = state.recent_shown();
     let width = (size.width - 2.0 * PAD_X).max(1.0);
     let plan = lib.plan(
         width,

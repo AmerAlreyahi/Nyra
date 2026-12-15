@@ -49,6 +49,22 @@ pub struct SongsSort {
 }
 
 impl SongsSort {
+    /// A click on the one "Title · Artist" header (owner, 2026-12-15): title ascending, title
+    /// descending, artist ascending, artist descending, then round again; from any other column
+    /// it starts at title ascending.
+    pub fn cycle_words(self) -> SongsSort {
+        let (col, desc) = match (self.col, self.desc) {
+            (Some(SongCol::Title), false) => (SongCol::Title, true),
+            (Some(SongCol::Title), true) => (SongCol::Artist, false),
+            (Some(SongCol::Artist), false) => (SongCol::Artist, true),
+            _ => (SongCol::Title, false),
+        };
+        SongsSort {
+            col: Some(col),
+            desc,
+        }
+    }
+
     /// A click on `col`'s header: sorts by it, ascending; again reverses it.
     pub fn click(self, col: SongCol) -> SongsSort {
         match self.col == Some(col) {

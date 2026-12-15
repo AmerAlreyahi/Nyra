@@ -16,7 +16,7 @@ impl State {
         let grid_before = self.shown_grid();
         let modal_before = self.modal;
         let float_before = self.float_shown().is_some();
-        let panel_before = self.settings.player.panel && self.expanded();
+        let panel_before = self.sheet_open() && self.expanded();
         let fades_before = crate::fades::Targets::of(self);
         // the photo the Viewer shows now: the grid comes back to it (AC-UXF-4)
         let last_photo = self
@@ -25,7 +25,9 @@ impl State {
             .then(|| self.viewer.current().cloned())
             .flatten();
         let held_before = self.holds_chrome();
+        self.freeze_recent();
         let task = self.step(message);
+        self.follow_recent();
         // a menu, panel or dialog that let go (Esc, a click outside, ×) restarts every idle
         // clock: the chrome does not vanish at the next beat (AC-UXF-1)
         if held_before && !self.holds_chrome() {
@@ -190,7 +192,7 @@ impl State {
         self.player.want_position(seen);
         // the widget's and the panel's entrances (PANEL, AC-FP-11)
         let widget_in = !float_before && self.float_shown().is_some();
-        let panel_in = !panel_before && self.settings.player.panel && self.expanded();
+        let panel_in = !panel_before && self.sheet_open() && self.expanded();
         if widget_in || panel_in {
             let reduced = lucidra_kit::motion::reduced();
             self.current
@@ -200,9 +202,8 @@ impl State {
         self.want_thumbs();
         // Recently played's covers, only while the Music page is on screen (owner 2026-12-12)
         if self.route() == Route::Music && !self.expanded() && !self.viewer.shown {
-            let covers = (self.player)
-                .ask_recent_art(&self.settings.player.recent)
-                .map(Message::Player);
+            let recent = (self.recent_view.as_deref()).unwrap_or(&self.settings.player.recent);
+            let covers = (self.player).ask_recent_art(recent).map(Message::Player);
             return Task::batch([task, covers]);
         }
         task
@@ -238,7 +239,7 @@ impl State {
             }
             Message::PlayRecent(i) => {
                 // (the file is looked for off the UI thread; one that is gone is not queued)
-                if let Some(r) = self.settings.player.recent.get(i) {
+                if let Some(r) = self.recent_shown().get(i) {
                     let path = std::path::PathBuf::from(&r.path);
                     return self.open_paths(vec![path], true, false);
                 }
@@ -414,7 +415,7 @@ impl State {
                 return task.map(Message::Video);
             }
             Message::Escape if self.modal == Modal::None && self.song_expanded() => {
-                if self.settings.player.panel {
+                if self.sheet_open() {
                     self.settings.player.panel = false;
                     self.remember();
                 } else {
