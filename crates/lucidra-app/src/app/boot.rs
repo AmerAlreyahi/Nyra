@@ -7,6 +7,8 @@ impl State {
     /// A state showing `settings` (no saving: goldens and tests).
     pub fn new(settings: Settings) -> State {
         let now = Route::of(&settings.last_route).unwrap_or(Route::Timeline);
+        let mut viewer = Viewer::default();
+        viewer.default_mode = settings.viewer.zoom_mode.into();
         let state = State {
             settings,
             history: History::new(now),
@@ -28,7 +30,7 @@ impl State {
             measure: None,
             player: Player::default(),
             window_size: Size::new(0.0, 0.0),
-            viewer: Viewer::default(),
+            viewer,
             warm: crate::warm::Warm::default(),
             video: Video::default(),
             current: Current::default(),

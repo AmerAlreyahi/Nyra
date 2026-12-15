@@ -547,6 +547,14 @@ fn ac_ctx_1_viewer_photo_menu() {
     });
 }
 
+#[test]
+fn ac_ctx_1_viewer_photo_menu_oled() {
+    check_oled("ctx-photo", |s, dir| {
+        m1_shown(s, dir);
+        open_photo_menu(s, dir);
+    });
+}
+
 /// AC-CTX-1: the photo's rows and their states; the error card's menu is Rename, Show in folder and Move to trash
 /// (none for a missing file); Actual size dims at exactly 100 %.
 #[test]
@@ -566,6 +574,7 @@ fn ac_ctx_1_viewer_rows() {
         [
             (ActualSize, true, false),
             (Fit, false, false),
+            (Fill, true, false),
             (FullScreen, true, false),
             (HideControls, true, false),
             (Rename, true, false),
@@ -580,7 +589,7 @@ fn ac_ctx_1_viewer_rows() {
     assert_eq!(
         m.breaks(),
         [
-            false, false, false, false, true, false, true, true, false, true, true
+            false, false, false, false, false, true, false, true, true, false, true, true
         ]
     );
     let v = ctx::vocab(CopyImage, lucidra_app::i18n::s());
@@ -596,10 +605,10 @@ fn ac_ctx_1_viewer_rows() {
         "at 100 %: Actual size dims"
     );
     // Info checks when the panel is open
-    let _ = s.update(Message::Ctx(ctx::Msg::Pick(9)));
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(10)));
     assert!(s.settings.viewer.info);
     open_photo_menu(&mut s, Direction::Ltr);
-    assert!(s.ctx.as_ref().unwrap().rows[9].checked);
+    assert!(s.ctx.as_ref().unwrap().rows[10].checked);
     // the error card
     let _ = s.update(Message::Ctx(ctx::Msg::Open(
         Place::ViewerError,
@@ -985,4 +994,110 @@ fn ac_uxf_7_the_copied_note_does_not_cover_the_toolbar() {
         assert_eq!(a, b, "row {y} of the tray is covered by the note");
     }
     assert_ne!(with, without, "the note is drawn somewhere");
+}
+
+/// AC-FW-2: Shift+0 (both `)` and `0` with Shift) and the Viewer right-click menu row
+/// "Fill window" set `Mode::Fill` immediately (no bouncy glide), dim the Fill row while active,
+/// and still allow zooming and panning afterward.
+#[test]
+fn ac_fw_2_shift_0_and_the_menu_row_set_fill() {
+    use iced::keyboard::{self, Key as K, Modifiers};
+    use lucidra_app::viewer::{Key, Msg as VMsg, on_event};
+
+    // Shift+0 event mapping (both shifted character ")" on US keyboards and "0" + Shift).
+    for ch in [")", "0"] {
+        let ev = iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: K::Character(ch.into()),
+            modified_key: K::Character(ch.into()),
+            physical_key: keyboard::key::Physical::Unidentified(
+                keyboard::key::NativeCode::Unidentified,
+            ),
+            location: keyboard::Location::Standard,
+            modifiers: Modifiers::SHIFT,
+            text: None,
+            repeat: false,
+        });
+        assert!(
+            matches!(
+                on_event(ev, iced::event::Status::Ignored, iced::window::Id::unique()),
+                Some(VMsg::Key(Key::Fill))
+            ),
+            "Shift+{ch} must map to Key::Fill"
+        );
+    }
+
+    // Shift+0 via State::update sets Mode::Fill with no glide.
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    m1_shown(&mut s, Direction::Ltr);
+    assert_eq!(s.viewer.view.mode, Mode::Fit);
+    let _ = s.update(Message::Viewer(VMsg::Key(Key::Fill)));
+    assert_eq!(s.viewer.view.mode, Mode::Fill);
+    assert!(
+        !s.viewer.gliding(),
+        "Fill must be instant (no bouncy glide)"
+    );
+
+    // While in Fill, the Fill row is dimmed and Fit is enabled; picking Fit restores Fit.
+    open_photo_menu(&mut s, Direction::Ltr);
+    let m = s.ctx.as_ref().unwrap();
+    assert_eq!(m.rows[1].action, Action::Fit);
+    assert_eq!(m.rows[2].action, Action::Fill);
+    assert!(m.rows[1].enabled && !m.rows[2].enabled);
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(1)));
+    assert_eq!(s.viewer.view.mode, Mode::Fit);
+
+    // Picking the Fill menu row sets Fill again.
+    open_photo_menu(&mut s, Direction::Ltr);
+    let _ = s.update(Message::Ctx(ctx::Msg::Pick(2)));
+    assert_eq!(s.viewer.view.mode, Mode::Fill);
+
+    // After Fill, user can still pan and zoom.
+    let before = s.viewer.view.zoom(Size::new(4080.0, 3072.0), SIZE, 1.0);
+    let _ = s.update(Message::Viewer(VMsg::Pan(Vector::new(20.0, 0.0))));
+    assert!(matches!(s.viewer.view.mode, Mode::Scale(_)));
+    let _ = s.update(Message::Viewer(VMsg::ZoomIn));
+    let after = s.viewer.view.zoom(Size::new(4080.0, 3072.0), SIZE, 1.0);
+    assert!(after > before, "ZoomIn after Fill must zoom further in");
+}
+
+/// AC-FW-3: Fill mode is persisted in `settings.viewer.zoom_mode`, stays across next/previous
+/// photos, and restores when a new `State` starts with those saved settings.
+#[test]
+fn ac_fw_3_fill_is_remembered() {
+    use lucidra_core::settings::ViewerZoom;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+    m1_shown(&mut s, Direction::Ltr);
+    let _ = s.update(Message::Viewer(lucidra_app::viewer::Msg::Key(
+        lucidra_app::viewer::Key::Fill,
+    )));
+    assert_eq!(s.settings.viewer.zoom_mode, ViewerZoom::Fill);
+    assert_eq!(s.viewer.default_mode, Mode::Fill);
+
+    // Restart with saved settings: a newly opened photo starts in Fill.
+    let saved = s.settings.clone();
+    let mut s2 = State::new(saved);
+    s2.viewer.viewport = SIZE;
+    let (files, index) = folder_of(3, 0, "portrait.jpg");
+    let _ = s2.viewer.open_list(files, index, SIZE, None);
+    assert_eq!(
+        s2.viewer.view.mode,
+        Mode::Fill,
+        "remembered Fill mode must apply on next open / restart"
+    );
+}
+
+/// Filled portrait photo in the landscape Viewer window: covers both axes with no side bars.
+#[test]
+fn ac_fw_fill_portrait() {
+    let setup = |s: &mut State, dir: Direction| {
+        let (w, h) = (1200, 1800);
+        let px = rgba(Scene::CityNight, w, h, 3);
+        let (files, index) = folder_of(4, 1, "IMG_PORTRAIT.JPG");
+        s.viewer
+            .show_decoded(files, index, header(w, h, Format::Jpeg), (w, h, px), None);
+        s.viewer.chrome = false;
+        let _ = dir;
+        let _ = s.update(Message::Viewer(lucidra_app::viewer::Msg::Zoom(Mode::Fill)));
+    };
+    check("fill-portrait", &ALL, setup);
 }

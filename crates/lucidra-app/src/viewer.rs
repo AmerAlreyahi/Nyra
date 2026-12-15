@@ -246,6 +246,7 @@ pub enum Key {
     ZoomIn,
     ZoomOut,
     Fit,
+    Fill,
     Actual,
     Double,
     RotateCw,
@@ -358,6 +359,8 @@ pub struct Viewer {
     images: ByteLru<PathBuf, Slot>,
     turns: HashMap<PathBuf, Turn>,
     pub view: zoom::View,
+    /// Initial zoom mode applied on each open (synced with `settings.viewer.zoom_mode`, AC-FW-3).
+    pub default_mode: zoom::Mode,
     /// A zoom step gliding to `view` (AC-MR-4), and the view as drawn mid-glide; both `None` at
     /// rest, when `view` is what is drawn.
     pub glide: Option<zoom::Glide>,
@@ -446,6 +449,7 @@ impl Default for Viewer {
             images: ByteLru::new(BUDGET),
             turns: HashMap::new(),
             view: zoom::View::default(),
+            default_mode: zoom::Mode::Fit,
             glide: None,
             drawn: None,
             viewport: Size::new(1280.0, 800.0),

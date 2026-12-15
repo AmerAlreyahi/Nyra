@@ -86,6 +86,7 @@ pub enum Action {
     Subtitles,
     ActualSize,
     Fit,
+    Fill,
     FullScreen,
     /// Cut / Copy / Paste / Select all: the text fields' edit menu. Copy is also a library
     /// tile's: its file to the clipboard (owner 2026-12-12).
@@ -161,6 +162,7 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::Subtitles => sub(s.m_subtitles, Some("C"), Icon::Captions),
         Action::ActualSize => v(s.m_actual_size, Some("1"), Icon::ZoomIn, PlaybackView),
         Action::Fit => v(s.m_fit, Some("0"), Icon::Scan, PlaybackView),
+        Action::Fill => v(s.m_fill, Some("Shift+0"), Icon::Maximize2, PlaybackView),
         Action::FullScreen => v(s.m_full_screen, Some("F"), Icon::Fullscreen, PlaybackView),
         Action::Cut => v(s.m_cut, cmd("Ctrl+X", "Cmd+X"), Icon::Scissors, Copy),
         Action::Copy => v(s.m_copy, cmd("Ctrl+C", "Cmd+C"), Icon::Copy, Copy),
@@ -265,6 +267,7 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             vec![
                 Row::when(ActualSize, !actual),
                 Row::when(Fit, vw.view.mode != crate::viewer::zoom::Mode::Fit),
+                Row::when(Fill, vw.view.mode != crate::viewer::zoom::Mode::Fill),
                 Row::check(FullScreen, vw.fullscreen),
                 Row::check(HideControls, vw.zen),
                 // (dimmed until a picture is decoded)
