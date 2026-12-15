@@ -210,6 +210,14 @@ impl Library {
         )
     }
 
+    /// Every song in `sort`'s order (as far as `songs_from` queues), for "Shuffle all music".
+    pub fn all_songs(&self, sort: lucidra_core::music_view::SongsSort) -> Option<Vec<PathBuf>> {
+        let cat = self.catalog.as_ref()?;
+        let first = self.rows(sort).song(0).and_then(|i| cat.songs.get(i))?;
+        let id = cat.items.get(first.item as usize)?.id;
+        self.songs_from(0, &id, sort)
+    }
+
     pub(super) fn cancel_all(&mut self) {
         for (_, (t, _)) in self.pending.drain().chain(self.row_pending.drain()) {
             t.cancel();

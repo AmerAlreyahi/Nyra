@@ -72,6 +72,13 @@ impl State {
                 Instant::now(),
             ),
             settings_find: lucidra_kit::anim::Switch::slide(false, Instant::now()),
+            search_find: lucidra_kit::anim::Switch::with(
+                false,
+                lucidra_kit::motion::CROSSFADE_PACE,
+                0.0,
+                Instant::now(),
+            ),
+            search_sel: None,
             look_fade: crate::look_fade::LookFade::new(Instant::now()),
             look_geom: None,
             drop_over: lucidra_kit::anim::Appear::new(

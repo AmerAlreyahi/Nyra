@@ -24,6 +24,7 @@ pub mod pill;
 mod pill_tests;
 mod player;
 pub mod search;
+pub mod search_window;
 pub mod settings;
 mod settings_mode;
 pub mod shortcuts;
@@ -150,7 +151,10 @@ pub fn view(state: &State) -> Element<'_, Message> {
     // (closed already, only fading out: it takes no click, key or focus)
     let open = crate::fades::base_of(state.modal);
     let ghost = open == Modal::None && modal_now != Modal::None;
+    // (the search window: its own fade; the page under it takes no focus while it shows)
+    let search = state.fades.search_look(state.modal);
     let base = match (modal_now, open) {
+        _ if search.is_some() => base,
         // (leaving: the page under it is live again)
         (Modal::None, _) | (_, Modal::None) => focus::scope(base),
         _ => base,
@@ -159,7 +163,10 @@ pub fn view(state: &State) -> Element<'_, Message> {
     // when the whole stack closes it fades with Settings, as a closed copy
     let with_confirm = |under| confirm_over(state, s, centre, under);
     let window = match modal_now {
-        Modal::None => base,
+        Modal::None | Modal::Search => match search {
+            Some((alpha, ghost)) => search_window::over(state, s, base, alpha, ghost),
+            None => base,
+        },
         Modal::Settings(page) => stack![
             with_confirm(modal::layered_blurred(
                 base,
@@ -447,24 +454,11 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         forward_keys,
         state.history.can_forward().then_some(Message::Forward),
     );
-    // (a library with nothing in it has nothing to search: the field says so)
-    let hint_text = match state.library.empty() {
-        true => s.search_nothing,
-        false => s.search_placeholder,
+    let search = match state.search_layer() {
+        // (the window is up: the live field is in its layer, over the dim; this is its place)
+        true => Space::new().width(Fill).into(),
+        false => search_field(state, s, true),
     };
-    let search = field::search_pill(hint_text, &state.search)
-        .id(SEARCH_ID)
-        .on_input(Message::Search)
-        .width(Fill);
-    // (flow 7 §3.13: the edit menu)
-    let search = lucidra_kit::context_menu::text_area(search, |at, sel, key| {
-        Message::Ctx(crate::context::Msg::Open(
-            crate::context::Place::Text(crate::context::Field::Search, sel),
-            at,
-            key,
-        ))
-    });
-    let search = hint(search, s.search_label, Why::Keys("Ctrl+K"), tooltip_below());
     let mark = image(logo::logo(LOGO)).width(LOGO).height(LOGO);
     let name = text::text(Role::CARD_HEADING, lucidra_core::APP_NAME);
     let start = dir::row([
@@ -500,19 +494,84 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             .into(),
         None => buttons,
     };
-    // (both sides as wide, so the field is centred on the window)
-    drag_space(
-        dir::row([
-            container(start).width(side).align_x(dir::start()).into(),
-            container(container(search).max_width(SEARCH_W))
-                .center_x(Fill)
-                .padding([0.0, 16.0])
-                .into(),
-            container(end).width(side).align_x(dir::end()).into(),
-        ])
-        .height(HEADER)
-        .padding([0.0, BAR_PAD])
-        .align_y(Center),
+    drag_space(bar_row(side, start, search, end))
+}
+
+/// The bar's row: the two sides as wide, so the field is centred on the window.
+fn bar_row<'a>(
+    side: f32,
+    start: Element<'a, Message>,
+    middle: Element<'a, Message>,
+    end: Element<'a, Message>,
+) -> Element<'a, Message> {
+    dir::row([
+        container(start).width(side).align_x(dir::start()).into(),
+        container(container(middle).max_width(SEARCH_W))
+            .center_x(Fill)
+            .padding([0.0, 16.0])
+            .into(),
+        container(end).width(side).align_x(dir::end()).into(),
+    ])
+    .height(HEADER)
+    .padding([0.0, BAR_PAD])
+    .align_y(Center)
+    .into()
+}
+
+/// The title bar's search field. `in_bar`: in the bar, where a press on it opens the search
+/// window and it has its tooltip; in the window's layer it is the same field (the one id).
+fn search_field<'a>(state: &'a State, s: &'static Strings, in_bar: bool) -> Element<'a, Message> {
+    // (a library with nothing in it has nothing to search: the field says so)
+    let hint_text = match state.library.empty() {
+        true => s.search_nothing,
+        false => s.search_placeholder,
+    };
+    let search = field::search_pill(hint_text, &state.search)
+        .id(SEARCH_ID)
+        .on_input(Message::Search)
+        .on_submit(Message::SearchSubmit)
+        .width(Fill);
+    let search = match in_bar {
+        true => search,
+        false => search.style(|_, _| {
+            field::pill_style(iced::widget::text_input::Status::Focused { is_hovered: false })
+        }),
+    };
+    // (flow 7 §3.13: the edit menu)
+    let search = lucidra_kit::context_menu::text_area(search, |at, sel, key| {
+        Message::Ctx(crate::context::Msg::Open(
+            crate::context::Place::Text(crate::context::Field::Search, sel),
+            at,
+            key,
+        ))
+    });
+    match in_bar {
+        true => {
+            let search = lucidra_kit::press::pressed(search, Message::OpenSearch);
+            hint(search, s.search_label, Why::Keys("Ctrl+K"), tooltip_below())
+        }
+        // (in the window it is always the one that has the keyboard: lit at once, not when the
+        // focus gets there)
+        false => search,
+    }
+}
+
+/// The bar's width on each side of the field (wider while the index line is there).
+fn bar_side(state: &State, s: &'static Strings) -> f32 {
+    match library::progress(state, s).is_some() {
+        true => BAR_SIDE_INDEXING,
+        false => BAR_SIDE,
+    }
+}
+
+/// Over the search window's dim: the field where the bar has it, sharp and lit (the bar's own
+/// place for it is empty then).
+fn bar_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    bar_row(
+        bar_side(state, s),
+        Space::new().into(),
+        search_field(state, s, false),
+        Space::new().into(),
     )
 }
 
@@ -694,11 +753,13 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
 fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, Message> {
     // the Music page is Recently played until the music library arrives (owner 2026-12-12);
     // the floating player shows over it as over every page (what plays is always on screen)
-    if route == Route::Music && !state.searching() {
+    // (the search window shows the results itself: the page under it stays the page)
+    let results_here = state.searching() && state.modal != Modal::Search;
+    if route == Route::Music && !results_here {
         return card(state, route, music::page(state, s));
     }
     // a search shows its results in the card of the page it was typed on
-    if state.searching() && route == state.route() {
+    if results_here && route == state.route() {
         let page = search::page(state, s);
         let page = match library::notice(state, s) {
             Some(line) => column![page, line].into(),
