@@ -26,8 +26,8 @@ Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single 
 
 - **Sharp thumbnails in three sizes** (branch `claude/thumb-tiers`, 2026-12-15): 320 / 640 / 1280 px tiers in `thumbs/<size>-v2/`, a tile on screen asks the smallest tier that covers it in device pixels (zoomed-in Timeline, Videos, high-DPI), shows the best smaller tier at once and swaps without a flash; nothing pre-made; trim and Clear cover every tier; the sharp 1280 tile of a 24 MP JPEG +10-60 ms over 320. Spec `docs/specs/thumb-tiers.md`, session `docs/sessions/2026-12-15-thumb-tiers.md`, numbers `docs/perf.md`.
 
+- **Animated GIF / WebP / APNG in the Viewer** (`feat/animated`, 2026-12-14): streaming `AnimDecoder`, bounded 8-frame / 64 MiB ring, `motion::once` per-frame timer, collected `image::allocate` pre-upload + half-ring refill (realistic 1080p: 247/250 at 25 fps, 400/500 at 50 fps; **1.67–1.68 msgs/frame**), zero-pause resize (43 µs) & flip (73 µs), zero-rewind rename, Space/`,`/`.` controls with seek accumulation, paused frame chip goldens, and review rounds 1–6 complete (merged with `claude/sleepy-cannon-e4uhiu`). Session: `docs/sessions/2026-12-14-animated.md`.
 - **Seek previews on the scrubber** (branch `claude/seek-previews`, 2026-12-15): lazy slots every 10 s / 20 s through the shared grab helper (no second decoder), nearest-made fallback, cache `seek-thumbs/` trimmed with the thumbnails, 64-texture LRU; first preview 162 ms on a heavy 1080p film (budget 250). Spec `docs/specs/seek-previews.md`, session `docs/sessions/2026-12-15-seek-previews.md`, numbers `docs/perf.md`.
-
 - **Library search, first slice** (feat/search, 2026-12-13): FTS5 index, query language (types, dates, sizes, ratios, camera, `in:` …), title-bar search with Ctrl+K / Ctrl+F, results page, zero state; first results ≤ 23 ms p95 on 100k items. Session: `docs/sessions/2026-12-13-search.md`.
 
 | What | Where |

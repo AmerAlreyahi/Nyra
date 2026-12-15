@@ -60,6 +60,11 @@ impl Viewer {
         let window = self.window();
         let room = self.room();
         let current = self.current().cloned();
+        // Root sync (review item 1): every index/file change (go, trash, undo, listed, open)
+        // flows through `want()`. Stop any stale animation or start the new current one.
+        if self.anim.path != current {
+            self.anim_sync_current();
+        }
         // what left the window: cancelled (queued jobs are skipped, running ones stop); the
         // neighbours keep no full level
         for (path, slot) in self.images.iter_mut() {
@@ -205,6 +210,7 @@ impl Viewer {
                             Ok(Step::Preview(_)) => "preview decoded",
                             Ok(Step::Screen(_)) => "screen level decoded",
                             Ok(Step::Full(_)) => "full level decoded",
+                            Ok(Step::Animated(_, _)) => "animated probed",
                             Err(_) => "decode failed",
                         };
                         crate::trace::mark(format_args!("{n} ({})", path.display()));
@@ -222,6 +228,9 @@ impl Viewer {
                         Ok(Step::Full(px)) => {
                             sent_level = true;
                             level(&path, generation, Stage::Full, px, flip, true)
+                        }
+                        Ok(Step::Animated(info, source)) => {
+                            Done::Animated(path.clone(), generation, info, source)
                         }
                         Err(e) => {
                             failed = true;
@@ -328,6 +337,17 @@ impl Viewer {
                     slot.meta = Some(meta);
                 }
             }
+            Done::Animated(path, generation, info, source) => {
+                if let Some(slot) = self.live_slot(&path, generation) {
+                    slot.anim_info = Some(info);
+                }
+                // Round-2 item 1: only hand the SharedSource to the CURRENT animation; neighbours
+                // drop `source` immediately so idle LRU slots hold zero decode-budget reservations.
+                if self.current() == Some(&path) && !self.slideshow.active && !self.anim.active {
+                    self.anim_start(path, info, Some(source));
+                }
+            }
+            Done::Anim(anim_done) => return self.anim_done(anim_done),
             Done::Deferred(path, generation) => {
                 if let Some(slot) = self.live_slot(&path, generation) {
                     slot.ticket = None;

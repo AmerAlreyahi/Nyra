@@ -46,6 +46,7 @@ cap; A-B loop replay logic copied in video/step.rs vs engine.rs; RAW previews no
 
 ## Handover, end of 2026-12-13 (local lead) (history)
 
+- **Animated GIF / WebP / APNG in the Viewer (branch `feat/animated`, merged with `claude/sleepy-cannon-e4uhiu`, review rounds 1–3 complete, ready for final sign-off/merge):** see `docs/sessions/2026-12-14-animated.md`.
 - **Library search (branch `feat/search`, built and reviewed, not merged):** see `docs/sessions/2026-12-13-search.md` (differences from the design, review fixes); owner to try it in a real window (typing, Ctrl+K, Esc).
 
 **Branch `claude/sleepy-cannon-e4uhiu`, head pushed (bf9a511 or later).** Owner stopped the session near the usage limit.

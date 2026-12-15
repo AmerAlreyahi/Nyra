@@ -586,3 +586,198 @@ pub fn patch_entry(
     b[pos + 4..pos + 8].copy_from_slice(&to_count.to_le_bytes());
     b[pos + 8..pos + 12].copy_from_slice(&val);
 }
+
+/// Solid `w × h` RGBA buffer filled with `[r, g, b, 255]`.
+fn solid_rgba(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
+    let mut px = Vec::with_capacity((w * h * 4) as usize);
+    for _ in 0..(w * h) {
+        px.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+    }
+    px
+}
+
+/// Encodes an animated (or 1-frame still) GIF with `frames` as `(rgb, delay_ms)` and optional
+/// Netscape repeat count (`None` = infinite, `Some(n)` = `Repeat::Finite(n)`).
+pub fn animated_gif(w: u32, h: u32, frames: &[([u8; 3], u32)], repeat: Option<u16>) -> Vec<u8> {
+    use image::codecs::gif::{GifEncoder, Repeat};
+    use image::{Delay, Frame, RgbaImage};
+    let mut out = Vec::new();
+    {
+        let mut enc = GifEncoder::new_with_speed(&mut out, 30);
+        if frames.len() > 1 {
+            let r = match repeat {
+                None => Repeat::Infinite,
+                Some(n) => Repeat::Finite(n),
+            };
+            enc.set_repeat(r).expect("set gif repeat");
+        }
+        for &(rgb, delay_ms) in frames {
+            let img = RgbaImage::from_raw(w, h, solid_rgba(w, h, rgb)).expect("rgba");
+            let delay = Delay::from_saturating_duration(std::time::Duration::from_millis(
+                u64::from(delay_ms),
+            ));
+            enc.encode_frame(Frame::from_parts(img, 0, 0, delay))
+                .expect("encode gif frame");
+        }
+    }
+    out
+}
+
+/// Standard PNG CRC-32 (ISO 3309 / ITU-T V.42).
+fn png_crc32(kind: &[u8; 4], data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in kind.iter().chain(data.iter()) {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+fn push_png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    out.extend_from_slice(kind);
+    out.extend_from_slice(data);
+    out.extend_from_slice(&png_crc32(kind, data).to_be_bytes());
+}
+
+/// Extracts `(IHDR_data, concatenated_IDAT_data)` from a single-frame PNG encoded by `image`.
+fn png_ihdr_idat(png: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let mut ihdr = Vec::new();
+    let mut idat = Vec::new();
+    let mut pos = 8usize;
+    while pos + 12 <= png.len() {
+        let len = u32::from_be_bytes([png[pos], png[pos + 1], png[pos + 2], png[pos + 3]]) as usize;
+        let kind = &png[pos + 4..pos + 8];
+        let payload = &png[pos + 8..pos + 8 + len];
+        if kind == b"IHDR" {
+            ihdr.extend_from_slice(payload);
+        } else if kind == b"IDAT" {
+            idat.extend_from_slice(payload);
+        }
+        pos += 12 + len;
+    }
+    (ihdr, idat)
+}
+
+/// Encodes a valid APNG with `frames` as `(rgb, delay_ms)` and `num_plays` (`0` = infinite).
+pub fn animated_apng(w: u32, h: u32, frames: &[([u8; 3], u16)], num_plays: u32) -> Vec<u8> {
+    assert!(!frames.is_empty());
+    let encoded: Vec<(Vec<u8>, Vec<u8>)> = frames
+        .iter()
+        .map(|&(rgb, _)| {
+            let png = encode(&solid_rgba(w, h, rgb), w, h, image::ImageFormat::Png);
+            png_ihdr_idat(&png)
+        })
+        .collect();
+
+    let mut out = Vec::new();
+    out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    push_png_chunk(&mut out, b"IHDR", &encoded[0].0);
+
+    // acTL: num_frames, num_plays
+    let mut actl = Vec::with_capacity(8);
+    actl.extend_from_slice(&(frames.len() as u32).to_be_bytes());
+    actl.extend_from_slice(&num_plays.to_be_bytes());
+    push_png_chunk(&mut out, b"acTL", &actl);
+
+    let mut seq = 0u32;
+    for (i, &(_, delay_ms)) in frames.iter().enumerate() {
+        let mut fctl = Vec::with_capacity(26);
+        fctl.extend_from_slice(&seq.to_be_bytes());
+        seq += 1;
+        fctl.extend_from_slice(&w.to_be_bytes());
+        fctl.extend_from_slice(&h.to_be_bytes());
+        fctl.extend_from_slice(&0u32.to_be_bytes()); // x_offset
+        fctl.extend_from_slice(&0u32.to_be_bytes()); // y_offset
+        fctl.extend_from_slice(&delay_ms.to_be_bytes()); // delay_num
+        fctl.extend_from_slice(&1000u16.to_be_bytes()); // delay_den
+        fctl.push(0); // dispose_op: NONE
+        fctl.push(0); // blend_op: SOURCE
+        push_png_chunk(&mut out, b"fcTL", &fctl);
+
+        if i == 0 {
+            push_png_chunk(&mut out, b"IDAT", &encoded[i].1);
+        } else {
+            let mut fdat = Vec::with_capacity(4 + encoded[i].1.len());
+            fdat.extend_from_slice(&seq.to_be_bytes());
+            seq += 1;
+            fdat.extend_from_slice(&encoded[i].1);
+            push_png_chunk(&mut out, b"fdAT", &fdat);
+        }
+    }
+    push_png_chunk(&mut out, b"IEND", &[]);
+    out
+}
+
+fn push_riff_chunk(out: &mut Vec<u8>, fourcc: &[u8; 4], data: &[u8]) {
+    out.extend_from_slice(fourcc);
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(data);
+    if data.len() & 1 == 1 {
+        out.push(0);
+    }
+}
+
+/// Extracts the `VP8L` (or `VP8 `) chunk bytes (including its 8-byte header) from a single-frame WebP.
+fn webp_bitstream_chunk(webp: &[u8]) -> Vec<u8> {
+    let mut pos = 12usize;
+    while pos + 8 <= webp.len() {
+        let fourcc = &webp[pos..pos + 4];
+        let size = u32::from_le_bytes([webp[pos + 4], webp[pos + 5], webp[pos + 6], webp[pos + 7]])
+            as usize;
+        if fourcc == b"VP8L" || fourcc == b"VP8 " {
+            let end = (pos + 8 + size + (size & 1)).min(webp.len());
+            return webp[pos..end].to_vec();
+        }
+        pos += 8 + size + (size & 1);
+    }
+    panic!("no VP8L/VP8 chunk in encoded WebP");
+}
+
+/// Encodes a valid animated WebP with `frames` as `(rgb, delay_ms)` and `loop_count` (`0` = infinite).
+pub fn animated_webp(w: u32, h: u32, frames: &[([u8; 3], u32)], loop_count: u16) -> Vec<u8> {
+    assert!(!frames.is_empty());
+    let mut body = Vec::new();
+    body.extend_from_slice(b"WEBP");
+
+    // VP8X: flags (bit 1 = ANIM = 0x02, bit 4 = ALPHA = 0x10), 3 reserved bytes, (w-1) 24-bit, (h-1) 24-bit
+    let mut vp8x = [0u8; 10];
+    vp8x[0] = 0x02 | 0x10;
+    let wm1 = (w - 1).to_le_bytes();
+    let hm1 = (h - 1).to_le_bytes();
+    vp8x[4..7].copy_from_slice(&wm1[..3]);
+    vp8x[7..10].copy_from_slice(&hm1[..3]);
+    push_riff_chunk(&mut body, b"VP8X", &vp8x);
+
+    // ANIM: 4-byte BGRA background + 2-byte loop count
+    let mut anim = [0u8; 6];
+    anim[4..6].copy_from_slice(&loop_count.to_le_bytes());
+    push_riff_chunk(&mut body, b"ANIM", &anim);
+
+    for &(rgb, delay_ms) in frames {
+        let single = encode(&solid_rgba(w, h, rgb), w, h, image::ImageFormat::WebP);
+        let bitstream = webp_bitstream_chunk(&single);
+        let mut anmf = Vec::with_capacity(16 + bitstream.len());
+        anmf.extend_from_slice(&[0, 0, 0]); // frame_x / 2
+        anmf.extend_from_slice(&[0, 0, 0]); // frame_y / 2
+        anmf.extend_from_slice(&wm1[..3]); // frame_w - 1
+        anmf.extend_from_slice(&hm1[..3]); // frame_h - 1
+        let dur = delay_ms.to_le_bytes();
+        anmf.extend_from_slice(&dur[..3]); // duration_ms (24-bit)
+        anmf.push(0x02); // blending = do not blend (overwrite), disposal = none
+        anmf.extend_from_slice(&bitstream);
+        push_riff_chunk(&mut body, b"ANMF", &anmf);
+    }
+
+    let mut out = Vec::with_capacity(8 + body.len());
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    out.extend_from_slice(&body);
+    out
+}
