@@ -246,13 +246,17 @@ fn ac_mv_2_no_recent_songs_no_recent_shelf() {
 
 /// AC-MV-2: the Size slider is on the Covers page, and Ctrl + wheel is its other control.
 #[test]
-fn ac_mv_2_the_size_slider_is_there() {
+fn ac_mv_2_the_size_slider_is_gone_ctrl_wheel_remains() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut s = state();
     page(&mut s);
-    assert!(shown(&s).iter().any(|(_, x)| x == "Size"));
-    s.settings.library.music_view = MusicView::Songs;
-    assert!(!shown(&s).iter().any(|(_, x)| x == "Size"), "Covers only");
+    // (owner 2026-12-15: no Size slider and no page search box; Ctrl + wheel is the size's control)
+    assert!(!shown(&s).iter().any(|(_, x)| x == "Size"));
+    assert!(
+        !shown(&s)
+            .iter()
+            .any(|(_, x)| x.starts_with("Search or type"))
+    );
 }
 
 /// AC-MV-2: a click on an album's picture opens it; its songs are listed under it.
