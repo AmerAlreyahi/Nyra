@@ -21,11 +21,13 @@
 // view, needs the device before the first glass) to save the read-back's GPU wait and 2.5 MB.
 // ponytail: while the window is resized under an open menu the card is flat; the snapshot is
 // retaken on the first frame drawn at an unchanged size (the next event after the resize ends).
-// ponytail: the snapshot is not retaken while the layer stays open (a thumbnail arriving under an
-// open menu shows from the next open); a backdrop that keeps moving (the floating player over a
-// scrolling grid) stays flat: a capture per frame cost +15 ms/frame on lavapipe.
+// ponytail: a `snapshot` is not retaken while the layer stays open (a thumbnail arriving under an
+// open menu shows from the next open); a layer over a backdrop that keeps moving (the floating
+// player over a scrolling grid) is a `live` one: retaken when its stamp changes, at most every
+// `RETAKE_GAP` (a capture per frame cost +15 ms/frame on lavapipe).
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Headless};
@@ -57,7 +59,45 @@ pub fn frosting() -> bool {
 pub fn snapshot<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     Element::new(Snapshot {
         content: content.into(),
+        live: None,
     })
+}
+
+/// The longest a [`live`] snapshot is kept once what lies behind has changed: it is retaken
+/// at most this often (a capture per scroll frame cost +15 ms on lavapipe, ADR 0008), and once
+/// more at the end of the burst.
+pub use crate::motion::GLASS_RETAKE_GAP as RETAKE_GAP;
+
+/// [`snapshot`] for a layer that is smaller than the window and stays open while the page under
+/// it moves (the floating player over the library): `window` is the whole window (what is
+/// captured and what the glass frosts: the layer's own bounds are only where it draws), and the
+/// picture is retaken when `stamp` changes (the caller's fingerprint of what lies behind: the
+/// page, its scroll, its thumbnails, the theme), at most every [`RETAKE_GAP`] and once more when
+/// the changes stop. A stamp that stays the same costs nothing: no timer, no capture.
+// ponytail: the stamp is the caller's fingerprint, not a diff of the pixels: what it leaves out
+// (a tile's hover wash under the glass) shows from the next change. Hash more into it if the
+// owner notices.
+pub fn live<'a, M: 'a>(
+    window: Size,
+    region: Rectangle,
+    stamp: u64,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    Element::new(Snapshot {
+        content: content.into(),
+        live: Some(Live {
+            window,
+            stamp,
+            region: Some(region),
+        }),
+    })
+}
+
+/// What a [`live`] snapshot is told.
+struct Live {
+    window: Size,
+    stamp: u64,
+    region: Option<Rectangle>,
 }
 
 /// `card` (a floating card with corner `radius`) on Liquid Glass when something lies behind it
@@ -113,6 +153,11 @@ impl<M> wrap::Hook<M> for Frosted {
 struct Taken {
     size: Size,
     picture: Handle,
+    /// Where the picture lies in the window (the whole window, or a live snapshot's region).
+    area: Rectangle,
+    /// A live snapshot's fingerprint of what lay behind, and when it was taken.
+    stamp: u64,
+    taken_at: Instant,
 }
 
 /// The snapshot kept while open, and the size the layer was last drawn at.
@@ -120,31 +165,53 @@ struct Taken {
 struct Kept {
     taken: Option<Taken>,
     last: Option<Size>,
+    /// A live snapshot drew an older picture because a retake was too soon: it asks for a frame
+    /// when the gap has passed.
+    late: bool,
 }
 
 type State = RefCell<Kept>;
 
 struct Snapshot<'a, M> {
     content: Element<'a, M>,
+    live: Option<Live>,
 }
 
 impl<M> Snapshot<'_, M> {
     /// What lies behind (captured now, or kept from an earlier frame of this open).
-    fn backdrop(&self, tree: &Tree, renderer: &mut iced::Renderer, b: Rectangle) -> Option<Handle> {
+    fn backdrop(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        b: Rectangle,
+    ) -> Option<(Handle, Rectangle)> {
         let state = tree.state.downcast_ref::<State>();
         let last = state.borrow_mut().last.replace(b.size());
+        let stamp = self.live.as_ref().map(|l| l.stamp);
         let kept = state
             .borrow()
             .taken
             .as_ref()
-            .map(|t| (t.size, t.picture.clone()));
+            .map(|t| (t.size, (t.picture.clone(), t.area), t.stamp, t.taken_at));
         match kept {
-            Some((size, picture)) if size == b.size() => return Some(picture),
+            Some((size, picture, taken_stamp, at)) if size == b.size() => {
+                // (live: what lay behind changed; retake it unless that was done just now)
+                let changed = stamp.is_some_and(|s| s != taken_stamp);
+                if !changed {
+                    state.borrow_mut().late = false;
+                    return Some(picture);
+                }
+                if at.elapsed() < RETAKE_GAP {
+                    state.borrow_mut().late = true;
+                    return Some(picture);
+                }
+            }
             // the window is being resized under an open menu: the flat card until the size
             // holds for two frames (a capture per resize frame cost ~250 ms each on lavapipe)
             Some(_) if last != Some(b.size()) => return None,
             _ => {}
         }
+        state.borrow_mut().late = false;
         let k = (SNAPSHOT_MAX as f32 / b.width.max(b.height)).min(1.0);
         let (w, h) = ((b.width * k).round() as u32, (b.height * k).round() as u32);
         if w == 0 || h == 0 || !k.is_finite() {
@@ -168,12 +235,43 @@ impl<M> Snapshot<'_, M> {
             return None;
         }
         STATS.snapshots.fetch_add(1, Ordering::Relaxed);
-        let picture = Handle::from_rgba(w, h, bytes);
+        // (live: only the band the glass lies in goes on to the GPU; the blur and the upload
+        // cost by its pixels)
+        let (picture, area) = match self.live.as_ref().and_then(|l| l.region) {
+            Some(region) => {
+                let (x0, y0) = (
+                    ((region.x * k).floor().max(0.0) as u32).min(w - 1),
+                    ((region.y * k).floor().max(0.0) as u32).min(h - 1),
+                );
+                let (x1, y1) = (
+                    ((region.x + region.width) * k)
+                        .ceil()
+                        .clamp(x0 as f32 + 1.0, w as f32) as u32,
+                    ((region.y + region.height) * k)
+                        .ceil()
+                        .clamp(y0 as f32 + 1.0, h as f32) as u32,
+                );
+                let mut crop = Vec::with_capacity(((x1 - x0) * (y1 - y0) * 4) as usize);
+                for y in y0..y1 {
+                    let i = ((y * w + x0) * 4) as usize;
+                    crop.extend_from_slice(&bytes[i..i + ((x1 - x0) * 4) as usize]);
+                }
+                let at = Rectangle::new(
+                    iced::Point::new(x0 as f32 / k, y0 as f32 / k),
+                    Size::new((x1 - x0) as f32 / k, (y1 - y0) as f32 / k),
+                );
+                (Handle::from_rgba(x1 - x0, y1 - y0, crop), at)
+            }
+            None => (Handle::from_rgba(w, h, bytes), b),
+        };
         state.borrow_mut().taken = Some(Taken {
             size: b.size(),
             picture: picture.clone(),
+            area,
+            stamp: stamp.unwrap_or(0),
+            taken_at: Instant::now(),
         });
-        Some(picture)
+        Some((picture, area))
     }
 }
 
@@ -232,8 +330,13 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Snapshot<'_, M> {
             && !super::software_adapter()
             && super::current().is_none()
             && !CAPTURING.get();
-        let b = layout.bounds();
-        let Some(picture) = wanted.then(|| self.backdrop(tree, renderer, b)).flatten() else {
+        // (a live snapshot captures and frosts the whole window, whatever its layer's own bounds)
+        let b = match &self.live {
+            Some(l) => Rectangle::new(iced::Point::ORIGIN, l.window),
+            None => layout.bounds(),
+        };
+        let Some((picture, area)) = wanted.then(|| self.backdrop(tree, renderer, b)).flatten()
+        else {
             return draw(renderer);
         };
         // its own frame of glass, as a media window's `scope` opens one
@@ -249,7 +352,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Snapshot<'_, M> {
         BEHIND.with_borrow_mut(|behind| {
             *behind = Some(Backdrop {
                 source: Source::Image(picture),
-                at: b,
+                at: area,
                 turns: 0,
                 stage: themes::base().c.bg,
             })
@@ -276,6 +379,15 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Snapshot<'_, M> {
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
+        // (a live picture that was too young to retake: a frame when it may be, so the end of a
+        // burst of changes shows; only while one waits, never at rest)
+        if let Event::Window(iced::window::Event::RedrawRequested(now)) = event {
+            let kept = tree.state.downcast_ref::<State>().borrow();
+            if let (true, Some(t)) = (kept.late, &kept.taken) {
+                let due = t.taken_at + RETAKE_GAP;
+                shell.request_redraw_at(due.max(*now));
+            }
+        }
         (self.content.as_widget_mut()).update(
             &mut tree.children[0],
             event,

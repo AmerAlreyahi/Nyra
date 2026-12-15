@@ -139,6 +139,10 @@ pub const VOLUME_NOTE_FOR: Duration = Duration::from_millis(1200);
 /// A tooltip waits this long under a resting pointer (AC-UXF-7).
 pub const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
 /// Files dropped within this time are one batch.
+/// A live glass snapshot (the floating players) is retaken at most this often while the page under it
+/// moves (a capture per frame cost +15 ms/frame on lavapipe; spec FG).
+pub const GLASS_RETAKE_GAP: Duration = Duration::from_millis(120);
+/// (see below)
 pub const DROP_BATCH: Duration = Duration::from_millis(600);
 /// The CPU renderer shows a video frame at most this often.
 pub const CPU_FRAME_EVERY: Duration = Duration::from_millis(80);
