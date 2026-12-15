@@ -144,6 +144,7 @@ impl State {
             || self.mark.is_some() && self.mark_fade.moving(self.now)
             || lucidra_kit::motion::Moving::moving(&self.settings_pages, self.now)
             || lucidra_kit::motion::Moving::moving(&self.settings_find, self.now)
+            || lucidra_kit::motion::Moving::moving(&self.search_find, self.now)
             || lucidra_kit::motion::Moving::moving(&self.indexing, self.now)
             || lucidra_kit::motion::Moving::moving(&self.index_share, self.now)
             || self

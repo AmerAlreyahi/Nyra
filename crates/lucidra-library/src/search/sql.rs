@@ -207,6 +207,9 @@ fn filter(f: &Filter, roots: &[Root]) -> Piece {
         Filter::Duration(c) => compare("a.duration_ms", *c),
         Filter::Size(c) => compare("a.size", *c),
         Filter::In(v) => inside(v, roots),
+        Filter::Is(Flag::Favorite) => ("a.favorite = 1".into(), vec![]),
+        // ponytail: nothing sets `is_screenshot` yet (the indexer will); the chip finds none until it does.
+        Filter::Is(Flag::Screenshot) => ("a.is_screenshot = 1".into(), vec![]),
     }
 }
 

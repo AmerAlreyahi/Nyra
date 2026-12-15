@@ -26,8 +26,10 @@ impl State {
             .flatten();
         let held_before = self.holds_chrome();
         self.freeze_recent();
+        let media_before = self.viewer.shown || self.video.covers();
         let task = self.step(message);
         self.follow_recent();
+        self.follow_search_opened(media_before);
         // a menu, panel or dialog that let go (Esc, a click outside, ×) restarts every idle
         // clock: the chrome does not vanish at the next beat (AC-UXF-1)
         if held_before && !self.holds_chrome() {
@@ -48,6 +50,7 @@ impl State {
         // moves)
         let fades_now = crate::fades::Targets::of(self);
         let now = self.now;
+        self.follow_search_find(modal_before, now);
         // the window's rim and corners glide out and back as it is maximised or full screen
         let rim = self.rim_target();
         if self.rim.target() != rim {
@@ -344,7 +347,9 @@ impl State {
                 }
             }
             Message::SearchMove(by) => {
-                if matches!(self.modal, Modal::Settings(_)) && self.find.open() {
+                if self.modal == Modal::Search {
+                    self.search_move(by);
+                } else if matches!(self.modal, Modal::Settings(_)) && self.find.open() {
                     self.find.step(by);
                 } else if self.modal == Modal::None
                     && self.current_item() == Some(Item::Song)
@@ -394,13 +399,16 @@ impl State {
                     self.modal = Modal::Shortcuts;
                     return self.remember_focus();
                 }
-                Modal::Settings(_) => self.modal = Modal::Shortcuts,
+                Modal::Settings(_) | Modal::Search => self.modal = Modal::Shortcuts,
                 Modal::RemoveFolder(..) => {}
             },
             Message::CloseModal => return self.close_modal(),
             // Esc (AC-FP-9): the Player's own order (a menu, the resume card, full screen), then
             // the Up next panel, then the expanded player collapses to the floating player
             // Esc during a drag of the floating player: it goes back to its corner (review)
+            Message::Escape | Message::EscapeCaptured if self.modal == Modal::Search => {
+                return self.search_escape();
+            }
             Message::Escape if self.current.drag.is_some() => self.current.drag = None,
             Message::Escape if self.modal == Modal::None && self.video.covers() => {
                 if !self.video.escape_inside() && self.settings.player.panel {
@@ -469,17 +477,18 @@ impl State {
             }
             // (Ctrl+K and Ctrl+F: the title bar's field, its text selected; a dialog or the
             // Viewer covers the bar: nothing to focus)
-            Message::FocusSearch if self.modal == Modal::None && !self.viewer.shown => {
-                return Task::batch([
-                    iced::widget::operation::focus(SEARCH_ID),
-                    iced::widget::operation::select_all(SEARCH_ID),
-                ]);
-            }
-            Message::FocusSearch => {}
+            Message::FocusSearch => return self.open_search(true),
+            Message::OpenSearch => return self.open_search(false),
             Message::Search(text) => {
                 self.library.search(&text);
                 self.search = text;
+                self.search_sel = None;
             }
+            Message::SearchSubmit => return self.search_submit(),
+            Message::SearchPick(pick) => return self.search_pick(pick),
+            Message::SearchForget(i) => self.search_forget(i),
+            Message::SearchForgetAll => self.search_forget_all(),
+            Message::ShuffleAllMusic => return self.shuffle_all_music(),
             Message::Mode(m) => {
                 self.settings.appearance.mode = m;
                 self.remember();
@@ -820,6 +829,7 @@ impl State {
                 }
                 self.settings_pages.prune(now);
                 self.settings_find.prune(now);
+                self.search_find.prune(now);
                 self.indexing.prune(now);
                 self.library.prune_tree(now);
                 self.player.prune_art(now);

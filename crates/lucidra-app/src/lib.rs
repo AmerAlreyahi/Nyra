@@ -23,6 +23,7 @@ pub mod os_media;
 pub mod player;
 pub mod reflow;
 pub mod route;
+pub mod search_window;
 pub mod settings_search;
 pub mod trace;
 pub mod video;

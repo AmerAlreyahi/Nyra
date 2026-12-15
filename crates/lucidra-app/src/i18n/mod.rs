@@ -36,6 +36,9 @@ strings! {
     back, forward, search_label, search_placeholder,
     // the search results page (docs/specs/search.md)
     search_nothing, sr_more, sr_ms, sr_zero_for, sr_zero_hint, sr_indexing, sr_failed,
+    // the search window over the title bar (docs/specs/search-a2.md)
+    sa_quick, sa_this_year, sa_screenshots, sa_recent, sa_recent_none, sa_help, sa_h_year, sa_do,
+    sa_shuffle_all, sa_add_folder, sa_show_favorites,
     // the window buttons' tooltips (ADR 0009)
     minimise, maximise, restore, close_window,
     // sidebar

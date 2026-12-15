@@ -97,6 +97,9 @@ pub enum Modal {
     None,
     Settings(SettingsPage),
     Shortcuts,
+    /// The search window over the blurred page (docs/specs/search-a2.md): the title bar's field
+    /// stays on top and is where the query is typed.
+    Search,
     /// "Remove folder from library…" asks first (the root's id; its files stay on disk), and
     /// the Settings page it was asked from (Settings › Library's Remove: the dialog comes back
     /// when it closes; owner 2026-12-12).
@@ -159,7 +162,18 @@ pub enum Message {
     /// The beat that takes the Copied note away.
     CopiedTick(Instant),
     FocusSearch,
+    /// A press on the title bar's field: the search window opens (the field keeps the press).
+    OpenSearch,
     Search(String),
+    /// Enter in the field: the lit row, else keep the search and show its results.
+    SearchSubmit,
+    /// A quick filter, a recent search or an action of the search window.
+    SearchPick(crate::search_window::Pick),
+    /// The ✕ of a recent search, and "Clear" over them.
+    SearchForget(usize),
+    SearchForgetAll,
+    /// The search window's "Shuffle all music".
+    ShuffleAllMusic,
     Mode(ThemeMode),
     LightTheme(&'static str),
     DarkTheme(&'static str),
@@ -448,6 +462,10 @@ pub struct State {
     /// (`Switch`: a slide with a fade, toward the page after it in the list).
     pub settings_pages: lucidra_kit::anim::Switch<SettingsPage>,
     pub settings_find: lucidra_kit::anim::Switch<bool>,
+    /// The search window's sections and its results turning into each other (`fade::first_half`:
+    /// the old one is gone before the new one comes in), and the row ↑ / ↓ lit.
+    pub search_find: lucidra_kit::anim::Switch<bool>,
+    pub search_sel: Option<usize>,
     /// The last navigation was Back (the page comes from the start edge).
     nav_back: bool,
     /// This process serves the single-instance endpoint (ADR 0015).
@@ -467,6 +485,7 @@ mod library_state;
 mod look;
 mod open;
 mod recent;
+mod search_window;
 mod subscription;
 mod title_bar;
 mod update;
