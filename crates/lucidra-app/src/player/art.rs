@@ -4,17 +4,43 @@
 use super::*;
 
 impl Player {
-    /// Asks for the covers not yet decoded: the current track's (stage size too), the rows
-    /// around it and the rows the queue is scrolled to.
-    pub(super) fn ask_art(&mut self) -> Task<Msg> {
+    /// The rows whose covers are wanted: the current one's neighbourhood and the rows the queue
+    /// is scrolled to.
+    pub(super) fn art_rows(&self) -> Vec<usize> {
         let current = self.queue.current().unwrap_or(0);
         let n = self.queue.len();
         let (shown, count) = lucidra_kit::now_playing::visible_rows(self.queue_scroll, 1200.0, n);
         let near = current.saturating_sub(4)..(current + 24).min(n);
-        let rows = near.chain(
-            (shown..shown + count)
-                .filter(|i| !(current.saturating_sub(4)..current + 24).contains(i)),
-        );
+        near.clone()
+            .chain((shown..shown + count).filter(|i| !near.contains(i)))
+            .collect()
+    }
+
+    /// Keeps the decoded covers within [`ART_CACHE`], dropping the oldest, but never one a row on
+    /// screen or Recently played asks for: dropping those left rows bare with nothing to ask again
+    /// (the asked window is wider than the cache), until the song became the current one.
+    pub(super) fn trim_art(&mut self, recent: &[settings::Played]) {
+        let mut keep: Vec<&str> = recent
+            .iter()
+            .filter_map(|r| r.cover_key.as_deref())
+            .collect();
+        for i in self.art_rows() {
+            keep.extend(self.queue.get(i).and_then(Track::art_key));
+        }
+        let mut i = self.art.len();
+        while self.art.len() > ART_CACHE && i > 0 {
+            i -= 1;
+            if !keep.contains(&self.art[i].0.as_str()) {
+                self.art.remove(i);
+            }
+        }
+    }
+
+    /// Asks for the covers not yet decoded: the current track's (stage size too), the rows
+    /// around it and the rows the queue is scrolled to.
+    pub(super) fn ask_art(&mut self) -> Task<Msg> {
+        let current = self.queue.current().unwrap_or(0);
+        let rows = self.art_rows();
         let mut wanted: Vec<(String, Art, bool)> = Vec::new();
         for i in rows {
             let Some(t) = self.queue.get(i) else { continue };
