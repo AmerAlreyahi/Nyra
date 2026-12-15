@@ -160,12 +160,60 @@ pub fn layered<'a, Message: Clone + 'a>(
     shift: super::fade::Shift,
     inert: bool,
 ) -> Element<'a, Message> {
+    layered_with(base, layer, close, alpha, shift, inert, false)
+}
+
+/// [`layered`] with what lies behind frosted (Settings: the focus is on the dialog, owner
+/// 2026-12-15): the window is captured once when the dialog first draws (`glass::snapshot`, kept
+/// while it is open, again only after a resize) and drawn blurred under the dim. Where there is
+/// no glass it is the plain dim.
+pub fn layered_blurred<'a, Message: Clone + 'a>(
+    base: Element<'a, Message>,
+    layer: impl FnOnce() -> Element<'a, Message>,
+    close: Message,
+    alpha: f32,
+    shift: super::fade::Shift,
+    inert: bool,
+) -> Element<'a, Message> {
+    layered_with(base, layer, close, alpha, shift, inert, true)
+}
+
+fn layered_with<'a, Message: Clone + 'a>(
+    base: Element<'a, Message>,
+    layer: impl FnOnce() -> Element<'a, Message>,
+    close: Message,
+    alpha: f32,
+    shift: super::fade::Shift,
+    inert: bool,
+    blur: bool,
+) -> Element<'a, Message> {
+    // (the dim, and over a frosted window the veil under it; OLED dims it on to black)
+    let dimmer = |close: Message| -> Element<'a, Message> {
+        match blur {
+            false => dim(close),
+            true => stack![
+                super::glass::veil(),
+                match super::themes::oled() {
+                    true => black_veil(),
+                    false => iced::widget::Space::new().into(),
+                },
+                dim(close)
+            ]
+            .width(Fill)
+            .height(Fill)
+            .into(),
+        }
+    };
     if alpha >= 1.0 && shift == super::fade::Shift::NONE && !inert {
-        return stack![base, dim(close), layer()].into();
+        return match blur {
+            true => stack![base, super::glass::snapshot(stack![dimmer(close), layer()])].into(),
+            false => stack![base, dimmer(close), layer()].into(),
+        };
     }
     let fading: Element<'a, Message> = stack![
-        super::fade::drawn(alpha, super::fade::Shift::NONE, dim(close)),
-        super::fade::fade(alpha, shift, layer)
+        super::fade::drawn(alpha, super::fade::Shift::NONE, dimmer(close)),
+        // (the card is opaque after a third of the fade: the page is not seen through its words)
+        super::fade::fade((alpha * 3.0).min(1.0), shift, layer)
     ]
     .width(Fill)
     .height(Fill)
@@ -174,7 +222,22 @@ pub fn layered<'a, Message: Clone + 'a>(
         true => super::context_menu::inert(fading),
         false => fading,
     };
-    stack![base, fading].into()
+    match blur {
+        true => stack![base, super::glass::snapshot(fading)].into(),
+        false => stack![base, fading].into(),
+    }
+}
+
+/// OLED: the dim goes on to black (the blurred picture is a ghost of the page).
+fn black_veil<'a, Message: 'a>() -> Element<'a, Message> {
+    container(iced::widget::Space::new())
+        .width(Fill)
+        .height(Fill)
+        .style(|_| container::Style {
+            background: Some(super::fade::apply(fixed::MODAL_BLACK).into()),
+            ..container::Style::default()
+        })
+        .into()
 }
 
 /// `over_sized` fading: the dim and the card at `alpha`, the card moved by `shift` (about the

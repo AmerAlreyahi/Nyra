@@ -402,6 +402,8 @@ pub mod fixed {
     /// 2026-12-07, proposal §3.8): black scales every colour alike, so the app behind keeps the
     /// same presence in every theme (its text ~3.9-4.2:1, recognisable, clearly behind).
     pub const MODAL_DIM: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
+    /// OLED: Settings' blurred backdrop goes on to black under this.
+    pub const MODAL_BLACK: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.6);
     /// The squares behind a picture with a cut-out background (the same on
     /// any theme, like every editor's transparency grid).
     pub const CHECKER: (Color, Color) = (
