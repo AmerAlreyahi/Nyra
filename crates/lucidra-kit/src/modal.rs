@@ -165,7 +165,8 @@ pub fn layered<'a, Message: Clone + 'a>(
     }
     let fading: Element<'a, Message> = stack![
         super::fade::drawn(alpha, super::fade::Shift::NONE, dim(close)),
-        super::fade::fade(alpha, shift, layer)
+        // (the card is opaque after a third of the fade: the page is not seen through its words)
+        super::fade::fade((alpha * 3.0).min(1.0), shift, layer)
     ]
     .width(Fill)
     .height(Fill)
