@@ -76,6 +76,7 @@ cap; A-B loop replay logic copied in video/step.rs vs engine.rs; RAW previews no
 
 - **Viewer slideshow (`feat/slideshow`, spec `docs/specs/slideshow.md`):** built with goldens and review round 1 fixes (items 1–11) complete; ready for re-review, breaker, and merge (`docs/sessions/2026-12-13-slideshow.md`).
 - **Video A-B loop and loop modes (`feat/ab-loop`, spec `docs/specs/ab-loop.md`):** built with goldens and review round 1 fixes (items 1–8) complete; ready for re-review, merge, and Linux CI real-mpv run (`docs/sessions/2026-12-14-ab-loop.md`).
+- **Media keys and OS now-playing panel (`feat/media-keys`, spec `docs/specs/media-keys.md`):** built + review rounds 1 & 2 fixed (native `zbus` MPRIS over `std` `UnixStream` with 0 wake-ups across all threads, +519 KB Linux release delta, Windows + macOS `clippy -D warnings` green, Settings › Player goldens updated); ready for final review, merge, and CI on all OS (`docs/sessions/2026-12-15-media-keys.md`).
 
 ## State on 2026-12-13, local lead (earlier in the day; history)
 

@@ -112,11 +112,31 @@ pub(super) fn player<'a>(
         .into(),
         Spot::Hwdec,
     );
+    let media_keys = line(
+        s.media_keys,
+        s.media_keys_d,
+        container(segmented::boolean(
+            s.media_keys,
+            [s.off, s.on],
+            p.media_keys,
+            Message::MediaKeys,
+        ))
+        .width(56)
+        .into(),
+        Spot::MediaKeys,
+    );
     vec![
         column![heading(s.sec_video), hwdec].spacing(4).into(),
-        column![heading(s.sec_audio), gapless, gain, volume, skip]
-            .spacing(4)
-            .into(),
+        column![
+            heading(s.sec_audio),
+            gapless,
+            gain,
+            volume,
+            skip,
+            media_keys
+        ]
+        .spacing(4)
+        .into(),
     ]
 }
 

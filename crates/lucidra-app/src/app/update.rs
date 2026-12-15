@@ -135,7 +135,17 @@ impl State {
             }
             _ => task,
         };
-        let task = Task::batch([task, look]);
+        let os_task = self
+            .os_media
+            .sync(
+                self.settings.player.media_keys,
+                self.current_item(),
+                &self.player,
+                &self.video,
+                now,
+            )
+            .map(Message::OsMedia);
+        let task = Task::batch([task, look, os_task]);
         // a dialog over the Player keeps its chrome (AC-VIDEO-3)
         self.video.set_dialog(self.modal != Modal::None);
         // a context menu or keyboard focus on a control keeps it too (AC-UXF-1)
@@ -678,6 +688,24 @@ impl State {
                 self.video.set_hwdec(on);
                 self.remember();
             }
+            Message::MediaKeys(on) => {
+                self.settings.player.media_keys = on;
+                if !on {
+                    self.os_media.unregister();
+                }
+                self.remember();
+            }
+            Message::OsMediaHwnd(h) => self.os_media.set_hwnd(h),
+            Message::OsMedia(os_media::Msg::Cover(key, bytes)) => {
+                self.os_media.cover_loaded(key, bytes);
+            }
+            Message::OsMedia(os_media::Msg::Event(ev)) => {
+                if let Some(msg) =
+                    os_media::to_app_message(ev, self.current_item(), &self.player, &self.video)
+                {
+                    return self.step(msg);
+                }
+            }
             Message::Open => return pick_media(),
             Message::Picked(paths) => return self.open_paths(paths, true, false),
             Message::DropOver(on) => {
@@ -770,6 +798,7 @@ impl State {
                         "PERF first_frame_ms={:.1}",
                         start.elapsed().as_secs_f64() * 1e3
                     );
+                    self.os_media.shutdown();
                     return iced::exit();
                 }
             }

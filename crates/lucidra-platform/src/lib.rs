@@ -26,6 +26,7 @@ pub mod instance;
 pub mod monitors;
 pub mod names;
 pub mod noreplace;
+pub mod os_media;
 pub mod rename;
 pub mod reveal;
 pub mod snap;

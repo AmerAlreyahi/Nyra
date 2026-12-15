@@ -101,7 +101,7 @@ pub(super) mod snap {
         }
     }
 
-    /// Subclasses the window `id` (Windows; elsewhere nothing).
+    /// Subclasses the window `id` (Windows; elsewhere nothing) and forwards its `HWND` for SMTC.
     #[cfg(windows)]
     pub fn install(id: window::Id) -> Task<Message> {
         window::run(id, |w| {
@@ -109,10 +109,16 @@ pub(super) mod snap {
             if let Ok(handle) = w.window_handle()
                 && let RawWindowHandle::Win32(h) = handle.as_raw()
             {
-                lucidra_platform::snap::install(h.hwnd.get(), geometry(), changed);
+                let hwnd = h.hwnd.get();
+                lucidra_platform::snap::install(hwnd, geometry(), changed);
+                return Some(hwnd);
             }
+            None
         })
-        .discard()
+        .then(|hwnd| match hwnd {
+            Some(h) => Task::done(Message::OsMediaHwnd(h)),
+            None => Task::none(),
+        })
     }
 
     #[cfg(not(windows))]
