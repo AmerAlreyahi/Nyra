@@ -8,10 +8,12 @@ pub mod mpv;
 pub mod queue;
 pub mod tags;
 pub mod video;
+pub mod video_view;
 
 pub use engine::{AudioOptions, Event, PlaybackEngine, ReplayGain};
 pub use queue::{Advance, Queue, Repeat};
 pub use video::{Frame, Frames, Track, TrackKind, VideoEngine, VideoEvent, VideoOptions};
+pub use video_view::{VideoSize, View};
 
 /// Gives the memory the allocator keeps after a video engine is freed back to the system
 /// (glibc keeps freed pages of the many threads' arenas mpv and FFmpeg used; docs/perf.md

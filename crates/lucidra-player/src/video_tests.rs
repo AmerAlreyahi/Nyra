@@ -150,3 +150,22 @@ fn ac_video_2_the_render_wait_wakes_on_resize_and_stops() {
     frames.stop();
     assert_eq!(frames.wait(), None);
 }
+
+#[test]
+fn ac_vz_6_a_size_or_zoom_renders_at_the_stage_and_fit_as_before() {
+    assert_eq!(
+        render_size((1920, 1080), (1280, 800), false),
+        Some((1280, 720))
+    );
+    assert_eq!(
+        render_size((1920, 1080), (1280, 800), true),
+        Some((1280, 800))
+    );
+    // (stage or film not known yet: the fitted size as ever)
+    assert_eq!(render_size((1920, 1080), (0, 0), true), Some((1920, 1080)));
+    assert_eq!(render_size((0, 0), (1280, 800), true), None);
+    let f = Frames::new();
+    assert!(!f.full());
+    f.set_full(true);
+    assert!(f.full());
+}
