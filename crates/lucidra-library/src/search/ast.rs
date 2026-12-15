@@ -61,6 +61,13 @@ pub enum Orient {
 /// The long-edge classes of `res:` (name, pixels), smallest first.
 pub const CLASSES: [(&str, u32); 4] = [("720p", 1280), ("1080p", 1920), ("4k", 3840), ("8k", 7680)];
 
+/// What `is:` names besides the shapes: a flag of the asset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Flag {
+    Favorite,
+    Screenshot,
+}
+
 /// A token of the query language.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Filter {
@@ -81,7 +88,9 @@ pub enum Filter {
     Height(Cmp),
     Camera(String),
     Lens(String),
-    /// A folder or a library root, as typed.
+    /// `is:favorite`, `is:screenshot`.
+    Is(Flag),
+    /// A folder or a library root, as typed (`in:`, or `folder:`).
     In(String),
     Artist(String),
     Album(String),
