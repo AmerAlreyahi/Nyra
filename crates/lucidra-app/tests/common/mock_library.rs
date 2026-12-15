@@ -110,6 +110,7 @@ pub fn state(theme: ThemeId) -> State {
             w,
             h,
             final_: true,
+            tier: 320,
         };
         lib.thumbs.insert(it.id, thumb, 1000);
     }

@@ -1,7 +1,7 @@
 # Lucidra — live status
 
 _The one place to see what is done, in progress and waiting. Updated by the agent after every
-step (and at the end of every session). Last update: 2026-12-15 (set as wallpaper, branch `claude/wallpaper`)._
+step (and at the end of every session). Last update: 2026-12-15 (sharp thumbnail tiers, branch `claude/thumb-tiers`)._
 Detail per task: [issues](https://github.com/AmerAlreyahi/lucidra/issues) · plan: [PLAN.md](../PLAN.md) ·
 roadmap: [roadmap.md](roadmap.md) · handover: [NEXT_SESSION.md](NEXT_SESSION.md).
 Once the GitHub Project board exists (steps in roadmap.md), the board takes over and this page mirrors it.
@@ -19,6 +19,8 @@ Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single 
 > 2026-12-13: the Viewer's toolbar is ONE glass pill again (as before `d5e94af`), same face as the title pill, arrows and buttons; goldens regenerated (AC-UXF-9, branch `fix/toolbar-one-pill`).
 
 ## ✅ Done
+
+- **Sharp thumbnails in three sizes** (branch `claude/thumb-tiers`, 2026-12-15): 320 / 640 / 1280 px tiers in `thumbs/<size>-v2/`, a tile on screen asks the smallest tier that covers it in device pixels (zoomed-in Timeline, Videos, high-DPI), shows the best smaller tier at once and swaps without a flash; nothing pre-made; trim and Clear cover every tier; the sharp 1280 tile of a 24 MP JPEG +10-60 ms over 320. Spec `docs/specs/thumb-tiers.md`, session `docs/sessions/2026-12-15-thumb-tiers.md`, numbers `docs/perf.md`.
 
 - **Seek previews on the scrubber** (branch `claude/seek-previews`, 2026-12-15): lazy slots every 10 s / 20 s through the shared grab helper (no second decoder), nearest-made fallback, cache `seek-thumbs/` trimmed with the thumbnails, 64-texture LRU; first preview 162 ms on a heavy 1080p film (budget 250). Spec `docs/specs/seek-previews.md`, session `docs/sessions/2026-12-15-seek-previews.md`, numbers `docs/perf.md`.
 

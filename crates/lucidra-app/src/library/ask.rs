@@ -5,8 +5,9 @@ use super::*;
 
 impl Library {
     /// Pins `items` (catalog indexes: what is on screen and around it), cancels the requests of
-    /// what left it and asks for the thumbnails not made yet, the `urgent` positions first. With
-    /// `row`, a picture is made that many px square (a song's cover in a list row) on the worker.
+    /// what left it and asks for the thumbnails not made yet, the `urgent` positions first, each
+    /// at the tier `tier_of(position)` (AC-TT-1; a sharper one replaces a smaller request still out).
+    /// With `row`, a picture is made that many px square (a song's cover in a list row) on the worker.
     pub(super) fn ask(
         &mut self,
         cat: &Arc<Catalog>,
@@ -14,6 +15,7 @@ impl Library {
         items: Vec<u32>,
         urgent: std::ops::Range<usize>,
         row: Option<u32>,
+        tier_of: &dyn Fn(usize) -> u32,
     ) {
         let wanted: HashSet<Id> = items.iter().map(|&i| cat.items[i as usize].id).collect();
         let rows = row.is_some();
@@ -26,7 +28,7 @@ impl Library {
             // first, so it is the oldest: an unpinned LRU evicted the screen for the prefetch)
             store.pin(wanted.clone());
             // stale requests: cancelled before they start
-            pending.retain(|id, t| {
+            pending.retain(|id, (t, _)| {
                 let keep = wanted.contains(id);
                 if !keep {
                     t.cancel();
@@ -49,13 +51,23 @@ impl Library {
         };
         for (k, &item) in items.iter().enumerate() {
             let it = &cat.items[item as usize];
-            let has_final = matches!(
-                store.get_mut(&it.id),
-                Some(Thumb::None | Thumb::Picture { final_: true, .. })
-            );
-            if has_final || (!rows && self.failed.contains(&it.id)) || pending.contains_key(&it.id)
-            {
+            let side = if rows { thumb::SIDE } else { tier_of(k) };
+            let have = match store.get_mut(&it.id) {
+                Some(Thumb::None) => u32::MAX,
+                Some(Thumb::Picture {
+                    final_: true, tier, ..
+                }) => *tier,
+                _ => 0,
+            };
+            if have >= side || (!rows && self.failed.contains(&it.id)) {
                 continue;
+            }
+            match pending.get(&it.id) {
+                Some((_, asked)) if *asked >= side => continue,
+                // (the smaller one is not wanted any more: the sharper request shows its own
+                // smaller tier from the disk first)
+                Some((old, _)) => old.cancel(),
+                None => {}
             }
             let Some(path) = cat.path(item) else { continue };
             let on_screen = urgent.contains(&k);
@@ -67,13 +79,14 @@ impl Library {
                     if ticket.cancelled() {
                         return;
                     }
-                    let before = thumbs::file(&cache, &id).exists();
+                    let before = thumbs::file_at(&cache, &id, side).exists();
                     let preview_to = to.clone();
-                    let made = thumbs::load_or_make(
+                    let made = thumbs::load_or_make_at(
                         &cache,
                         &id,
                         &path,
                         kind,
+                        side,
                         ticket,
                         |p| {
                             if row.is_none() {
@@ -89,7 +102,8 @@ impl Library {
                     );
                     let wrote = match (&made, before) {
                         (thumbs::Made::Picture(_), false) => {
-                            std::fs::metadata(thumbs::file(&cache, &id)).map_or(0, |m| m.len())
+                            std::fs::metadata(thumbs::file_at(&cache, &id, side))
+                                .map_or(0, |m| m.len())
                         }
                         _ => 0,
                     };
@@ -110,17 +124,23 @@ impl Library {
                             }),
                             wrote,
                         )),
+                        None if side > thumb::SIDE => {
+                            to.unbounded_send(Inbox::Sharp(id, side, px, wrote))
+                        }
                         None => to.unbounded_send(Inbox::Thumb(id, px, true, wrote)),
                     };
                 },
                 move || {
                     let _ = match row {
                         Some(_) => to_panic.unbounded_send(Inbox::Row(id, None, 0)),
+                        None if side > thumb::SIDE => {
+                            to_panic.unbounded_send(Inbox::Sharp(id, side, None, 0))
+                        }
                         None => to_panic.unbounded_send(Inbox::Thumb(id, None, true, 0)),
                     };
                 },
             );
-            pending.insert(it.id, ticket);
+            pending.insert(it.id, (ticket, side));
         }
     }
 
@@ -185,7 +205,7 @@ impl Library {
     }
 
     pub(super) fn cancel_all(&mut self) {
-        for (_, t) in self.pending.drain().chain(self.row_pending.drain()) {
+        for (_, (t, _)) in self.pending.drain().chain(self.row_pending.drain()) {
             t.cancel();
         }
     }

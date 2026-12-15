@@ -93,3 +93,47 @@ fn ac_raw_9_thumb_uses_the_embedded_preview_and_never_develops() {
     assert!(t.pixels[2] > t.pixels[0]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// AC-TT-1: the grid picks the smallest tier that covers the tile's physical size.
+#[test]
+fn ac_tt_1_the_smallest_tier_that_covers_the_tile_is_picked() {
+    assert_eq!(TIERS, [320, 640, 1280]);
+    for (px, tier) in [
+        (1.0, 320),
+        (320.0, 320),
+        (320.5, 640),
+        (391.0, 640),
+        (640.0, 640),
+        (641.0, 1280),
+        (900.0 * 1.0, 1280),
+        (1280.0, 1280),
+        (5000.0, 1280),
+    ] {
+        assert_eq!(tier_for(px), tier, "{px} px");
+    }
+}
+
+/// AC-TT-4: a larger tier decodes the real image to that size (never an upscale of the small
+/// one), and the cached bytes of a tier read back only at that tier's size.
+#[test]
+fn ac_tt_4_a_larger_tier_is_decoded_from_the_photo_and_read_back_at_its_size() {
+    let dir = std::env::temp_dir().join(format!("lucidra-thumb-t-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("big.jpg");
+    std::fs::write(&path, solid_jpeg(3000, 2000, [10, 120, 200])).unwrap();
+    let t = |side| make_at(&path, &Ticket::new(), side, |_| {}).unwrap();
+    assert_eq!((t(640).width, t(640).height), (640, 427));
+    let big = t(1280);
+    assert_eq!((big.width, big.height), (1280, 853));
+    let bytes = encode(&big).unwrap();
+    assert_eq!(decode_cached_at(&bytes, 1280).unwrap().width, 1280);
+    assert!(matches!(
+        decode_cached_at(&bytes, 640),
+        Err(Error::TooLarge)
+    ));
+    assert!(matches!(decode_cached(&bytes), Err(Error::TooLarge)));
+    // a small picture is never made bigger than it is
+    std::fs::write(&path, solid_jpeg(500, 300, [1, 2, 3])).unwrap();
+    assert_eq!(t(1280).width, 500);
+    let _ = std::fs::remove_dir_all(&dir);
+}
