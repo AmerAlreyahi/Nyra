@@ -79,6 +79,8 @@ pub enum Music {
     PlayFrom(Detail, u32),
     /// A song list header was clicked.
     Sort(SongCol),
+    /// The "Title · Artist" header: title up, title down, artist up, artist down.
+    SortWords,
     /// The Size slider.
     Size(Zoom),
     /// Ctrl + wheel over the covers.
@@ -173,6 +175,11 @@ impl Library {
             }
             Music::Sort(col) => {
                 settings.songs_sort = settings.songs_sort.click(col);
+                fx.save = true;
+                top(SONGS_ID)
+            }
+            Music::SortWords => {
+                settings.songs_sort = settings.songs_sort.cycle_words();
                 fx.save = true;
                 top(SONGS_ID)
             }

@@ -400,3 +400,69 @@ fn ac_mv_5_hovering_a_tile_moves_nothing() {
     );
     assert_eq!(shown(&s), before);
 }
+
+/// Owner 2026-12-15 (board B): the one "Title · Artist" header starts at the x of the rows' title
+/// text, "Album" at the album column's x, "Time" ends where the times end; a click cycles
+/// title up, title down, artist up, artist down, and the label shows which is on.
+#[test]
+fn owner_2026_12_15_the_songs_header_sits_over_its_columns() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = state();
+    page(&mut s);
+    s.settings.library.music_view = MusicView::Songs;
+    let t = shown(&s);
+    let head = |t: &[(iced::Rectangle, String)], word: &str| {
+        t.iter()
+            .filter(|(_, x)| x.starts_with(word) && x.contains('·') || x == word)
+            .map(|(r, _)| *r)
+            .next_back()
+            .unwrap_or_else(|| panic!("{word}: {t:#?}"))
+    };
+    let title = head(&t, "Title");
+    // a row's title: the first "Song ..." text
+    let row = t.iter().find(|(_, x)| x.starts_with("Song ")).unwrap().0;
+    assert!(
+        (title.x - row.x).abs() <= 1.0,
+        "title {} vs row {}",
+        title.x,
+        row.x
+    );
+    // the album column: a row's album text (the first album line)
+    let album_head = t
+        .iter()
+        .filter(|(_, x)| x == "Album")
+        .map(|(r, _)| *r)
+        .next_back()
+        .unwrap();
+    let album_row = t
+        .iter()
+        .find(|(r, x)| r.y > album_head.y && x.contains("Album"))
+        .map(|(r, _)| *r);
+    if let Some(a) = album_row {
+        assert!(
+            (album_head.x - a.x).abs() <= 1.0,
+            "album {} vs {}",
+            album_head.x,
+            a.x
+        );
+    }
+    // the cycle
+    let words = |s: &State| -> String {
+        shown(s)
+            .into_iter()
+            .map(|(_, x)| x)
+            .find(|x| x.contains(" · ") && x.starts_with("Title"))
+            .unwrap()
+    };
+    assert_eq!(words(&s), "Title · Artist");
+    for want in [
+        "Title ↑ · Artist",
+        "Title ↓ · Artist",
+        "Title · Artist ↑",
+        "Title · Artist ↓",
+        "Title ↑ · Artist",
+    ] {
+        lib(&mut s, Music::SortWords);
+        assert_eq!(words(&s), want);
+    }
+}
