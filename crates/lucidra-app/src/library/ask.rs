@@ -195,11 +195,14 @@ impl Library {
             true => at as usize,
             false => (0..cat.songs.len()).find(|&i| same(i))?,
         };
+        // (the filter's songs when one is on and the song is among them, else the catalog's)
+        let shown = self.music_shown();
+        let row = shown.row_of(at).unwrap_or(at);
         Some(
-            cat.songs[at..]
-                .iter()
+            (row..shown.len())
+                .filter_map(|k| shown.song(k))
                 .take(SONGS_QUEUED)
-                .filter_map(|s| cat.path(s.item))
+                .filter_map(|i| cat.path(cat.songs[i].item))
                 .collect(),
         )
     }

@@ -200,6 +200,8 @@ pub enum Msg {
     /// A song of All songs was clicked: its index in `Catalog::songs` and its asset id (found
     /// again after a reload).
     PlaySong(u32, Id),
+    /// The Music page's filter (docs/specs/music-filters.md).
+    Music(crate::music_filter::Msg),
 }
 
 /// What the library threads send (one channel for all of it).
@@ -328,6 +330,10 @@ pub struct Library {
     /// The Music page's list and its song list's scroll (offset, viewport height).
     pub music_tab: MusicTab,
     pub songs_scroll: (f32, f32),
+    /// The Music page's filter: chips, typed tokens and the last answer (AC-MF-3: not saved).
+    pub music: crate::music_filter::State,
+    /// A new catalog came: the filter asks again (at the end of `update`).
+    music_stale: bool,
     /// The Folders view's folder and the tree's open folders.
     pub folder: Option<u32>,
     pub open_dirs: HashSet<u32>,
@@ -399,6 +405,8 @@ impl Default for Library {
             found_asked: false,
             music_tab: MusicTab::Songs,
             songs_scroll: (0.0, 0.0),
+            music: Default::default(),
+            music_stale: false,
             folder: None,
             open_dirs: HashSet::new(),
             thumbs: Thumbs::new(THUMB_BUDGET),
@@ -488,6 +496,7 @@ mod ask;
 mod catalog;
 mod dirs;
 mod files;
+mod music;
 mod scrolling;
 mod tasks;
 mod thumb_cache;

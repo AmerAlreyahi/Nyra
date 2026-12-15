@@ -1245,3 +1245,27 @@ at a size that needs it ever get one (zoomed in, the Videos page, a high-DPI scr
 Settings cap) and Clear cover all three folders. Memory: the grid's 48 MB budget counts real bytes; a 1280 texture is
 4.4 MB, so the ~6 tiles of a zoomed-in screen hold ~26 MB, pinned like the rest of the screen. Not measured: Windows /
 macOS, a real GPU upload of the 1280 texture, a 1080p grab with libmpv (the owner's runs).
+
+## Music filters (2026-12-15, spec MF, AC-MF-4)
+
+`cargo test --release -p lucidra-app --test music_filter_perf -- --ignored --nocapture`: the filter's whole job as the worker
+runs it (`music_filter::run`: the matching songs and, with a chip open, its checklist with counts) over 10,000 songs in 1,000
+folders (800 artists, 1,000 albums, 24 genres, 60 years, 4 formats, one song in twenty with no tags). Linux (WSL2, shared
+vCPUs, noisy), release, median of 25 runs. Budget 16 ms; it runs on a worker (`jobs::blocking`), the list keeps showing the
+last answer until the new one comes, so nothing here is on the UI thread.
+
+| Filter | Songs left | ms |
+|---|---|---|
+| One word (`number 77`, title / artist / album / file name) | 361 | 0.43 |
+| Words that match nothing | 0 | 0.29 |
+| One artist | 13 | 0.03 |
+| 3 artists + years 1960-1999 + mp3 | 9 | 0.05 |
+| One folder | 10 | 0.11 |
+| Genre + the checklist of albums (counts under the genre) | 417 | 0.15 |
+| Years 1970-1989 + word + the checklist of artists | 3,173 | 0.29 |
+| Nothing picked + the checklist of folders | 10,000 | 0.36 |
+
+**Worst median 0.43 ms against 16 ms (about 2.7 % of the budget).** A pass is one compare per song (no allocation for ASCII
+words and picks; a lower-cased copy only for a non-ASCII compare), the checklist one more pass with a hash of the values.
+The 10,000-song list itself still draws only the rows on screen (`songs::window`, spec SC): a filter changes the number of
+rows, not the cost of a frame. Not measured: 100k songs (extrapolates to about 4 ms), Windows / macOS.
