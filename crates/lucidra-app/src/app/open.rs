@@ -58,10 +58,7 @@ impl State {
         let mut tasks = Vec::new();
         // ponytail: no Wayland activation token is forwarded (ADR 0015), so the compositor may
         // only flag the window instead of raising it; send `XDG_ACTIVATION_TOKEN` along.
-        if let Some(id) = self.window {
-            tasks.push(window::minimize(id, false));
-            tasks.push(window::gain_focus(id));
-        }
+        tasks.push(self.reveal());
         let Some(first) = items.first() else {
             return Task::batch(tasks);
         };

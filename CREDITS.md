@@ -15,7 +15,7 @@ This file is written by `python3 scripts/third-party.py`; do not edit it by hand
 | Inter, JetBrains Mono, Noto Sans Arabic | Fonts | OFL-1.1 |
 | libjpeg-turbo | JPEG decoding | BSD-3-Clause, IJG, Zlib |
 
-## Rust libraries (34)
+## Rust libraries (35)
 
 Every library the crates depend on directly.
 
@@ -51,6 +51,7 @@ Every library the crates depend on directly.
 | `tiny-skia` | BSD-3-Clause |
 | `toml` | MIT OR Apache-2.0 |
 | `trash` | MIT |
+| `tray-icon` | MIT OR Apache-2.0 |
 | `turbojpeg` | Unlicense OR MIT |
 | `windows` | MIT OR Apache-2.0 |
 | `windows-sys` | MIT OR Apache-2.0 |

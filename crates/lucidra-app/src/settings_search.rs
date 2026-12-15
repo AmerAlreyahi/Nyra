@@ -41,6 +41,7 @@ pub enum Spot {
     Volume,
     Skip,
     MediaKeys,
+    KeepPlaying,
     /// Viewer's rows.
     LoopEnds,
     SlideshowInterval,
@@ -86,7 +87,7 @@ impl Spot {
             Spot::Gapless => 0.15,
             Spot::ReplayGain => 0.3,
             Spot::Volume => 0.6,
-            Spot::Skip | Spot::MediaKeys => 1.0,
+            Spot::Skip | Spot::MediaKeys | Spot::KeepPlaying => 1.0,
             Spot::Themes => 0.2,
             Spot::Language => 0.72,
             // ponytail: eyeballed from the page's section heights (Glass sits between the
@@ -132,7 +133,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 39] = [
+pub static INDEX: [Entry; 40] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -320,6 +321,13 @@ pub static INDEX: [Entry; 39] = [
         |s| s.media_keys,
         |s| s.media_keys_d,
         |s| s.kw_media_keys,
+    ),
+    row(
+        P::Player,
+        Spot::KeepPlaying,
+        |s| s.bg_keep,
+        |s| s.bg_keep_d,
+        |s| s.kw_bg_keep,
     ),
     row(
         P::General,
