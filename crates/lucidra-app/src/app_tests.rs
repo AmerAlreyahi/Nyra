@@ -645,6 +645,17 @@ fn the_window_opens_on_a_screen_even_when_it_was_saved_off_one() {
     assert!(matches!(w.position, window::Position::Specific(p) if p == Point::new(722.0, 100.0)));
 }
 
+/// Owner 2026-12-15: Alt+Tab and the taskbar preview showed the system's blank icon; the window
+/// carries the app icon.
+#[test]
+fn the_window_carries_the_app_icon() {
+    assert!(
+        State::window_settings(&Settings::default(), &[])
+            .icon
+            .is_some()
+    );
+}
+
 #[test]
 fn a_second_bar_press_soon_after_maximises_instead_of_dragging() {
     let t = Instant::now();
