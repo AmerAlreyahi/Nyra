@@ -252,6 +252,16 @@ fn lenient_slideshow_interval<'de, D: serde::Deserializer<'de>>(d: D) -> Result<
     })
 }
 
+/// How the Viewer fits a newly opened photo (Fit default, Fill window, or Actual size).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ViewerZoom {
+    #[default]
+    Fit,
+    Fill,
+    Actual,
+}
+
 /// The image viewer (docs/specs/image-viewer.md, AC-VIEW-8): the info panel open. (Its docked
 /// mode was removed by the owner, 2026-12-07; an old file's `docked` key is ignored.)
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -274,6 +284,9 @@ pub struct Viewer {
     /// Slideshow transition: Fade (default) or None (AC-SS-4).
     #[serde(deserialize_with = "lenient")]
     pub slideshow_transition: SlideshowTransition,
+    /// Remembered initial zoom mode: Fit (default), Fill window, or Actual size (AC-FW-3).
+    #[serde(deserialize_with = "lenient")]
+    pub zoom_mode: ViewerZoom,
 }
 
 impl Viewer {
@@ -297,6 +310,7 @@ impl Default for Viewer {
             slideshow_interval: SLIDESHOW_INTERVAL_DEFAULT,
             slideshow_shuffle: false,
             slideshow_transition: SlideshowTransition::Fade,
+            zoom_mode: ViewerZoom::Fit,
         }
     }
 }

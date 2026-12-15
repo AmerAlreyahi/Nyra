@@ -126,3 +126,37 @@ fn ac_view_5_readout_text() {
     assert_eq!(percent(0.015), "1.5%");
     assert_eq!(percent(0.05), "5%");
 }
+
+#[test]
+fn ac_fw_1_fill_covers_the_window_with_no_bars() {
+    let cases = [
+        // Landscape photo in portrait window
+        (Size::new(4000.0, 2000.0), Size::new(600.0, 900.0), 1.0),
+        // Portrait photo in landscape window
+        (Size::new(2000.0, 4000.0), Size::new(1280.0, 800.0), 1.0),
+        // HiDPI 2x scale
+        (Size::new(2000.0, 3000.0), Size::new(1280.0, 800.0), 2.0),
+    ];
+    for (image, stage, sf) in cases {
+        let v = View {
+            mode: Mode::Fill,
+            pan: Vector::ZERO,
+        };
+        let r = v.rect(image, stage, sf);
+        assert!(
+            r.width >= stage.width - 1e-3 && r.height >= stage.height - 1e-3,
+            "fill must cover both axes with no bars: rect={r:?} stage={stage:?}"
+        );
+        let eq_w = (r.width - stage.width).abs() < 1e-2;
+        let eq_h = (r.height - stage.height).abs() < 1e-2;
+        assert!(
+            eq_w || eq_h,
+            "fill must match stage on one axis: rect={r:?} stage={stage:?}"
+        );
+        assert!(
+            ((r.x + r.width / 2.0) - stage.width / 2.0).abs() < 1e-2
+                && ((r.y + r.height / 2.0) - stage.height / 2.0).abs() < 1e-2,
+            "fill must be centred: rect={r:?} stage={stage:?}"
+        );
+    }
+}

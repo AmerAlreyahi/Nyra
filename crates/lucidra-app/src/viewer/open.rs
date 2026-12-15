@@ -35,7 +35,10 @@ impl Viewer {
         lucidra_kit::focus::release();
         self.chrome = true;
         self.last_move = self.now();
-        self.view = zoom::View::default();
+        self.view = zoom::View {
+            mode: self.default_mode,
+            pan: Vector::ZERO,
+        };
         self.snap();
         self.next_generation += 1;
         self.opened = self.next_generation;

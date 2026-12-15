@@ -30,6 +30,16 @@ pub enum Mode {
     Scale(f32),
 }
 
+impl From<lucidra_core::settings::ViewerZoom> for Mode {
+    fn from(z: lucidra_core::settings::ViewerZoom) -> Self {
+        match z {
+            lucidra_core::settings::ViewerZoom::Fit => Mode::Fit,
+            lucidra_core::settings::ViewerZoom::Fill => Mode::Fill,
+            lucidra_core::settings::ViewerZoom::Actual => Mode::Scale(1.0),
+        }
+    }
+}
+
 /// The current image's view: zoom mode and pan.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View {

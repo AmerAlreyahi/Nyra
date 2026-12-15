@@ -338,6 +338,23 @@ fn ac_ss_3_ac_ss_4_slideshow_settings_defaults_round_trip_and_lenient() {
 }
 
 #[test]
+fn ac_fw_3_viewer_zoom_mode_defaults_round_trips_and_lenient() {
+    let d = Settings::default();
+    assert_eq!(d.viewer.zoom_mode, ViewerZoom::Fit);
+
+    for mode in [ViewerZoom::Fit, ViewerZoom::Fill, ViewerZoom::Actual] {
+        let mut s = Settings::default();
+        s.viewer.zoom_mode = mode;
+        let text = toml::to_string(&s).unwrap();
+        let back: Settings = toml::from_str(&text).unwrap();
+        assert_eq!(back.viewer.zoom_mode, mode);
+    }
+
+    let junk: Settings = toml::from_str("[viewer]\nzoom_mode = \"stretch\"\n").unwrap();
+    assert_eq!(junk.viewer.zoom_mode, ViewerZoom::Fit);
+}
+
+#[test]
 fn ac_audio_8_the_player_round_trips_and_bad_values_fall_back() {
     let dir = temp("player");
     let path = dir.join("settings.toml");
