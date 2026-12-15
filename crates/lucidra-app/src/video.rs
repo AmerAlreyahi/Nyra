@@ -55,7 +55,7 @@ const DOUBLE_CLICK: Duration = lucidra_kit::motion::DOUBLE_CLICK;
 /// How long the volume indicator stays after the last wheel notch.
 pub const VOLUME_NOTE_FOR: Duration = lucidra_kit::motion::VOLUME_NOTE_FOR;
 /// The Up next card counts down this long before the next film starts (AC-NV-2).
-pub const NEXT_AFTER: Duration = Duration::from_secs(5);
+pub const NEXT_AFTER: Duration = lucidra_kit::motion::NEXT_AFTER;
 /// Under this width the list is a sheet above the bar and the bar folds volume, speed and
 /// subtitles into `⋯` (owner, 2026-12-15, AC-NV-5; design `player/narrow`).
 pub const NARROW: f32 = 800.0;
