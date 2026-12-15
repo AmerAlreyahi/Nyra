@@ -136,3 +136,9 @@ and the context-menu design (`docs/design/flows/context-menus.md`).
 | Organise page | **Moved to v0.2** (owner, 2026-12-15): Duplicates, Wallpapers and Storage are not built for v0.1.0 (saves about 4–5 days; v0.1.0 then aims at about 19–21 December before branding). |
 | Worker split | **Claude takes the big features, Antigravity only small, well-defined ones** (owner, 2026-12-15), to cut long review loops. |
 | Claude workers | **More Claude workers** (owner, 2026-12-15: "add more claude worker"): up to 4 Claude workers plus the 2 Antigravity ones; small fixes get the lead's review + green CI instead of a separate reviewer. |
+| Brand art | **The owner's arched-window art** (owner, 2026-12-15: icon.jpeg = app icon, logo.png = in-app logo; ≤32 px use a close-up of the arch and moon). The loading spinner **pulses** (opacity, no turning, no bounce). |
+| Favorites | **Built for v0.1.0** (owner, 2026-12-15): ♥ on photos and videos, a Favorites page; sidebar Timeline · Favorites · Folders · Music · Videos; Albums hidden until built. |
+| Video zoom | **Z zoom mode** (owner, 2026-12-15): Z toggles; the wheel zooms and drag pans only in zoom mode (else the wheel still seeks); Alt +/−/0 like mpv; a "Zoom 150 % · Z to exit" pill. A Video size menu (Fit · Fill · Stretch · 100 %) comes later. |
+| Sidebar icons | **Same height expanded and collapsed** (owner, 2026-12-15), at the collapsed positions. |
+| Installer | **English only** (owner, 2026-12-15: no Arabic installer). Signing: options researched for an individual in Jordan; Microsoft Store (free, no SmartScreen) proposed, waiting on the owner. |
+| Feature discovery | **After v0.1.0** (owner, 2026-12-15): one-time tips in context (one per session, a switch to turn them off), a "What's new" card after updates, and a command palette (Ctrl+K); designs on a canvas first. No forced tour. |
