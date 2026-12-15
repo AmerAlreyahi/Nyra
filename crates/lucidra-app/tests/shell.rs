@@ -24,7 +24,10 @@ fn state(theme: ThemeId, dir: Direction) -> State {
         Direction::Ltr => "en".into(),
         Direction::Rtl => "ar".into(),
     };
-    State::new(settings)
+    let mut state = State::new(settings);
+    // (the build's git hash would change every golden with every commit)
+    state.build_id = "0000000";
+    state
 }
 
 fn file(name: &str) -> PathBuf {
@@ -761,4 +764,31 @@ fn settings_other_pages() {
             let _ = s.update(Message::SettingsPage(page));
         });
     }
+}
+
+/// AC-SET-9: the four built pages in OLED (English and Arabic, 1x), and About with the licence
+/// text open.
+#[test]
+fn settings_pages_oled_and_licence() {
+    for (name, page) in [
+        ("settings-general", SettingsPage::General),
+        ("settings-shortcuts", SettingsPage::Shortcuts),
+        ("settings-network", SettingsPage::Network),
+        ("settings-about", SettingsPage::About),
+    ] {
+        check_oled(name, move |s| {
+            let _ = s.update(Message::OpenSettings);
+            let _ = s.update(Message::SettingsPage(page));
+        });
+    }
+    check_cases(
+        "settings-about-licence",
+        &[(ThemeId::Sapphire, Direction::Ltr)],
+        &[1.0],
+        |s| {
+            let _ = s.update(Message::OpenSettings);
+            let _ = s.update(Message::SettingsPage(SettingsPage::About));
+            let _ = s.update(Message::AboutLicence(true));
+        },
+    );
 }

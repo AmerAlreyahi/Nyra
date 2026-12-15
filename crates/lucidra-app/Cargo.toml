@@ -3,6 +3,7 @@ name = "lucidra-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 publish = false
 default-run = "lucidra"
@@ -32,6 +33,8 @@ lucidra-library = { path = "../lucidra-library" }
 lucidra-platform = { path = "../lucidra-platform" }
 lucidra-sources = { path = "../lucidra-sources" }
 lucidra-ext = { path = "../lucidra-ext" }
+# The build's git hash (About); a crate of its own so only its readers rebuild per commit.
+lucidra-build-id = { path = "../lucidra-build-id" }
 # The UI toolkit (ADR 0001): the same iced the kit builds, with the kit's features (wgpu +
 # tiny-skia fallback, x11, wayland, thread-pool executor, linux theme detection). No new crate,
 # no size impact. MIT.

@@ -31,10 +31,12 @@ pub enum Pick {
     PlayerTab,
     /// Fade | None (Settings › Viewer › Slideshow transition).
     SlideshowTransition,
+    /// Timeline | Last page (Settings › General › Start page).
+    StartPage,
 }
 
 impl Pick {
-    pub const ALL: [Pick; 8] = [
+    pub const ALL: [Pick; 9] = [
         Pick::Layout,
         Pick::MusicView,
         Pick::ReplayGain,
@@ -43,6 +45,7 @@ impl Pick {
         Pick::Filter,
         Pick::PlayerTab,
         Pick::SlideshowTransition,
+        Pick::StartPage,
     ];
 
     /// The index of the option the state has chosen.
@@ -80,13 +83,14 @@ impl Pick {
                 SlideshowTransition::Fade => 0,
                 SlideshowTransition::None => 1,
             },
+            Pick::StartPage => usize::from(s.settings.general.start_last),
         }
     }
 }
 
 /// One thumb per [`Pick`].
 #[derive(Debug, Clone, Copy)]
-pub struct Thumbs([Thumb; 8]);
+pub struct Thumbs([Thumb; 9]);
 
 impl Thumbs {
     /// Every thumb at rest on what `s` has chosen.
@@ -96,7 +100,7 @@ impl Thumbs {
 
     /// Every thumb at rest on the first option (a state not yet loaded).
     pub fn at_rest_default(now: Instant) -> Thumbs {
-        Thumbs([Thumb::new(0, now); 8])
+        Thumbs([Thumb::new(0, now); 9])
     }
 
     /// Points every thumb at the state's choice (call after each message).

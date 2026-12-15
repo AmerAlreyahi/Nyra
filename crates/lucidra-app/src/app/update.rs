@@ -686,6 +686,24 @@ impl State {
                 }
                 return self.current_msg(msg);
             }
+            Message::StartLast(on) => {
+                self.settings.general.start_last = on;
+                self.remember();
+            }
+            Message::ClearResume => {
+                self.settings.video.resume.clear();
+                self.remember();
+            }
+            Message::AboutLicence(on) => self.about_licence = on,
+            Message::OpenLink(url) => {
+                // ponytail: a launcher that fails is silent (the link is also readable in the page);
+                // a friendly line comes with the first place that needs it.
+                let _ = std::thread::Builder::new()
+                    .name("lucidra-open-link".into())
+                    .spawn(move || {
+                        let _ = lucidra_platform::reveal::open_url(url);
+                    });
+            }
             Message::ViewerLoop(on) => {
                 self.settings.viewer.loop_ends = on;
                 self.remember();

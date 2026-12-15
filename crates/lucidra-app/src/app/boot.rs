@@ -6,7 +6,10 @@ use super::*;
 impl State {
     /// A state showing `settings` (no saving: goldens and tests).
     pub fn new(settings: Settings) -> State {
-        let now = Route::of(&settings.last_route).unwrap_or(Route::Timeline);
+        let now = match settings.general.start_last {
+            true => Route::of(&settings.last_route).unwrap_or(Route::Timeline),
+            false => Route::Timeline,
+        };
         let mut viewer = Viewer::default();
         viewer.default_mode = settings.viewer.zoom_mode.into();
         let state = State {
@@ -24,6 +27,8 @@ impl State {
             ),
             focus_before: None,
             window: None,
+            build_id: lucidra_build_id::BUILD_ID,
+            about_licence: false,
             last_bar_press: None,
             maximise_hot: false,
             saver: None,
