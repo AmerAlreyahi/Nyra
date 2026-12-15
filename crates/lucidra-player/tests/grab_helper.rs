@@ -350,3 +350,51 @@ fn review_a_helper_stopped_by_the_app_never_makes_a_film_final() {
     assert!(matches!(r, Err(Fail::Cancelled) | Ok(_)), "{r:?}");
     shutdown();
 }
+
+/// AC-SP-2 (the engine's part): one frame at a time, by the same helper process, at the asked
+/// time (a film whose picture brightens with time), clamped into the film, quietly failing for a
+/// bad file, and stopped by a cancel.
+#[test]
+fn ac_sp_2_one_frame_at_a_time_through_the_same_helper() {
+    use lucidra_player::mpv::grab::child::frame_at;
+    let _one = serial();
+    let d = Dir::new("sp-h-at");
+    if !helper_here(&d) {
+        return;
+    }
+    let f = d.0.join("ramp.y4m");
+    // 5 fps, 20 s: frame n has luma 20 + n (so 2 s in is 30, 18 s in is 110)
+    support::y4m_luma(&f, 96, 54, 5, 20.0, |n, _, _| (20 + n).min(250) as u8);
+    let early = frame_at(&f, &d.scratch(), 2.0, &|| false).unwrap();
+    let late = frame_at(&f, &d.scratch(), 18.0, &|| false).unwrap();
+    let beyond = frame_at(&f, &d.scratch(), 9999.0, &|| false).unwrap();
+    assert!(early.starts_with(&[0xFF, 0xD8]), "a JPEG");
+    let luma = |b: &[u8]| {
+        let img = image::load_from_memory(b).unwrap().to_luma8();
+        img.pixels().map(|p| u64::from(p.0[0])).sum::<u64>() / img.pixels().len() as u64
+    };
+    assert!(
+        luma(&late) > luma(&early) + 30,
+        "{} vs {}",
+        luma(&late),
+        luma(&early)
+    );
+    assert!(
+        luma(&beyond) >= luma(&late),
+        "past the end gives the last frame"
+    );
+    let pids = helper_pids();
+    assert_eq!(pids.len(), 1, "the grab helper, not another process type");
+    assert_eq!(
+        frame_at(&f, &d.scratch(), 1.0, &|| true),
+        Err(Fail::Cancelled)
+    );
+    let empty = d.0.join("empty.y4m");
+    std::fs::write(&empty, b"").unwrap();
+    assert_eq!(
+        frame_at(&empty, &d.scratch(), 1.0, &|| false),
+        Err(Fail::NotAFile)
+    );
+    assert_eq!(helper_pids(), pids, "the helper stayed warm");
+    shutdown();
+}

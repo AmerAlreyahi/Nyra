@@ -94,6 +94,39 @@ pub fn frames_within(
     cancelled: &dyn Fn() -> bool,
     accept: &mut dyn FnMut(&[u8]) -> bool,
 ) -> Result<(), Fail> {
+    ask(limits, cancelled, accept, |id| {
+        codec::request(id, path, scratch, limits.timeout)
+    })
+}
+
+/// One frame of the film at `secs` as JPEG bytes (the scrubber's seek preview), by the same
+/// helpers, limits and failures as [`frames`].
+pub fn frame_at(
+    path: &Path,
+    scratch: &Path,
+    secs: f64,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, Fail> {
+    let limits = Limits::default();
+    let mut got = None;
+    let mut take = |jpeg: &[u8]| {
+        got = Some(jpeg.to_vec());
+        true
+    };
+    ask(limits, cancelled, &mut take, |id| {
+        codec::request_at(id, path, scratch, limits.timeout, secs)
+    })?;
+    got.ok_or(Fail::Unplayable)
+}
+
+/// One request to the pool: `make` builds the payload for the request id, `accept` takes each part
+/// (and says when it is enough).
+fn ask(
+    limits: Limits,
+    cancelled: &dyn Fn() -> bool,
+    accept: &mut dyn FnMut(&[u8]) -> bool,
+    make: impl FnOnce(u64) -> Vec<u8>,
+) -> Result<(), Fail> {
     if NO_LIBRARY.load(Ordering::Relaxed) {
         return Err(Fail::NoLibrary);
     }
@@ -101,7 +134,7 @@ pub fn frames_within(
         return Err(Fail::Cancelled);
     }
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let payload = codec::request(id, path, scratch, limits.timeout);
+    let payload = make(id);
     let req = Request {
         id,
         priority: 0,
