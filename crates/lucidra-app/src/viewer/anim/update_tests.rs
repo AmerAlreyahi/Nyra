@@ -740,7 +740,7 @@ fn review6_an_4_tick_waits_for_matching_flip_tag_after_flip() {
     // Timer fires BEFORE the mirrored replacement arrives: must NOT flash un-mirrored frame 13.
     let t1 = t0 + Duration::from_millis(50);
     vw.clock = Some(t1);
-    let _ = vw.anim_tick(t1);
+    vw.anim_tick(t1);
     assert_eq!(
         vw.anim.current.as_ref().unwrap().index,
         12,
