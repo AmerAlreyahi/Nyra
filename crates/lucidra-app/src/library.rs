@@ -21,6 +21,7 @@ use lucidra_library::ident::Id;
 use lucidra_library::{Catalog, Cmd, Event, Kind, Progress, Refusal, RootState, thumbs};
 use lucidra_media::image::{Pool, Rgba, Ticket, thumb};
 
+pub mod films;
 pub mod search;
 pub mod songs;
 

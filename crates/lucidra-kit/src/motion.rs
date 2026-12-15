@@ -128,6 +128,8 @@ pub const MARK: Duration = Duration::from_millis(1500);
 pub const TYPED_FOR: Duration = Duration::from_millis(600);
 /// The resume card counts down this long before it plays on.
 pub const RESUME_AFTER: Duration = Duration::from_secs(8);
+/// The Up next card counts down this long before the next video plays (AC-NV-2).
+pub const NEXT_AFTER: Duration = Duration::from_secs(5);
 /// The "Copied" note stays this long.
 pub const COPIED_FOR: Duration = Duration::from_millis(1500);
 /// The viewer's note (zoom level, rotation) stays this long.

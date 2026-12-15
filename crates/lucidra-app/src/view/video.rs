@@ -149,12 +149,37 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             crate::notes::Card::Resume(at) => container(resume(state, s, *at)).center(Fill).into(),
         },
     ));
+    // the Up next card at a film's end, bottom end above the bar; it fades with the `next` fader
+    // (AC-NV-2; no motion but opacity)
+    if let Some(card) = super::film_list::next_card(state, s) {
+        layers = layers.push(next_layer(state, card));
+    }
     if let Some(menu) = menu {
         layers = layers.push(menu);
     }
     layers = layers.push(volume_note(state, s));
     // (one frame of glass per draw: the video surface registers what lies behind the chrome)
     glass::scope(layers)
+}
+
+/// The Up next card where it belongs: the bottom end, `MENU_GAP` above the bar, in the bar's
+/// own end edge; faded by the `next` fader.
+fn next_layer<'a>(state: &'a State, card: Element<'a, Message>) -> Element<'a, Message> {
+    let alpha = Fades::alpha(&state.fades.next, state.video.next_card.is_some());
+    faded(alpha, move || {
+        let (_, gap) = geometry(state);
+        container(card)
+            .width(Fill)
+            .height(Fill)
+            .align_x(dir::end())
+            .align_bottom(Fill)
+            .padding(dir::pad(Padding {
+                bottom: EDGE + CARD_H + MENU_GAP,
+                right: gap,
+                ..Padding::ZERO
+            }))
+            .into()
+    })
 }
 
 /// The volume indicator the wheel shows for a moment (AC-UXF-5); it rises in and fades out as a
@@ -234,9 +259,9 @@ fn act<'a>(icon: Icon, label: &'a str, keys: &'a str, on: Option<Msg>) -> Action
     Action::new(icon, label, keys, on.map(vm))
 }
 
-/// The transport cluster: previous, back 10 s, play / pause, forward 10 s, next. Its order and
-/// glyphs never mirror (spec §6.2): laid out left to right in both directions. Previous / next
-/// wait for the playlist (out of scope 3): dimmed.
+/// The transport cluster: previous video, back 10 s, play / pause, forward 10 s, next video. Its
+/// order and glyphs never mirror (spec §6.2): laid out left to right in both directions. Previous
+/// and next dim at the ends of the folder (AC-NV-1: no repeat).
 fn transport<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
     let _ltr = dir::scope(false);
     let live = v.playable();
@@ -247,8 +272,12 @@ fn transport<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
     };
     let when = |m: Msg| live.then_some(m);
     dir::row(vec![
-        // ponytail: previous / next video (Icon::SkipBack "Shift+N", Icon::SkipForward "N") are
-        // hidden until the Player has a playlist (AC-UXF-7).
+        ft::action(act(
+            Icon::SkipBack,
+            s.p_prev_video,
+            "Shift+N",
+            v.list.previous().map(|_| Msg::Step(false)),
+        )),
         ft::action(act(
             Icon::Rewind,
             s.p_back_10,
@@ -267,6 +296,12 @@ fn transport<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
             "L",
             when(Msg::Key(crate::video::Key::Jump { forward: true })),
         )),
+        ft::action(act(
+            Icon::SkipForward,
+            s.p_next_video,
+            "N",
+            v.list.next().map(|_| Msg::Step(true)),
+        )),
     ])
     .spacing(GAP)
     .align_y(Center)
@@ -280,16 +315,14 @@ pub fn speed_label(speed: f64) -> String {
     format!("{t}×")
 }
 
-/// The end cluster: volume (+ its slider), subtitles, audio track, speed, picture in picture,
-/// fullscreen; or, narrow, volume and `⋯`.
-fn end_cluster<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+/// The mute button and the volume slider (the end cluster's, and the `⋯` menu's when narrow).
+fn volume_control<'a>(state: &State, s: &'static Strings) -> Element<'a, Message> {
     let p = &state.settings.player;
-    let open = |menu| v.menu == Some(menu);
     let mute_glyph = match (p.muted, p.volume()) {
         (true, _) | (_, 0) => Icon::VolumeX,
         _ => Icon::Volume2,
     };
-    let volume = dir::row(vec![
+    dir::row(vec![
         ft::action(act(mute_glyph, s.w_mute, "M", Some(Msg::Mute))),
         container(slider::bare(
             0..=100,
@@ -306,7 +339,26 @@ fn end_cluster<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<
     ])
     .spacing(GAP)
     .align_y(Center)
-    .into();
+    .into()
+}
+
+/// The Up next button (it opens the list: a side panel, or the sheet when narrow).
+fn up_next_button<'a>(state: &State, s: &'static Strings) -> Element<'a, Message> {
+    ft::action(
+        Action::new(
+            Icon::ListVideo,
+            s.up_next,
+            "",
+            Some(Message::Current(crate::current::Msg::Panel)),
+        )
+        .on(state.settings.player.panel),
+    )
+}
+
+/// The end cluster: volume (+ its slider), subtitles, audio track, speed, picture in picture,
+/// fullscreen; or, narrow, Up next and `⋯` (which holds volume, subtitles, speed).
+fn end_cluster<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let open = |menu| v.menu == Some(menu);
     let stop = ft::bare(Action::new(
         Icon::Close,
         s.fp_stop,
@@ -316,8 +368,9 @@ fn end_cluster<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<
         ))),
     ));
     if v.narrow() {
+        // (volume, speed and subtitles are in `⋯`, AC-NV-5; the list's button stays)
         return dir::row(vec![
-            volume,
+            up_next_button(state, s),
             ft::action(
                 act(Icon::More, s.w_more, "", Some(Msg::Menu(Menu::More))).chosen(open(Menu::More)),
             ),
@@ -337,7 +390,7 @@ fn end_cluster<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<
         false => (Icon::Fullscreen, s.p_fullscreen),
     };
     dir::row(vec![
-        volume,
+        volume_control(state, s),
         ft::action(
             act(cc, s.p_subtitles, "C", Some(Msg::Menu(Menu::Subtitles)))
                 .on(subs)
@@ -361,15 +414,7 @@ fn end_cluster<'a>(v: &Video, state: &'a State, s: &'static Strings) -> Element<
         // the mini player exists (AC-UXF-7).
         ft::action(act(full.0, full.1, "F", Some(Msg::Fullscreen))),
         // rev 4 §3.2: Up next (the panel), ⌄ collapse, × stop
-        ft::action(
-            Action::new(
-                Icon::ListVideo,
-                s.up_next,
-                "",
-                Some(Message::Current(crate::current::Msg::Panel)),
-            )
-            .on(state.settings.player.panel),
-        ),
+        up_next_button(state, s),
         ft::action(act(
             Icon::ChevronDown,
             s.fp_collapse,
@@ -503,7 +548,7 @@ fn title_room(card_w: f32, v: &Video, s: &'static Strings) -> f32 {
     let transport = 4.0 * size::ICON_BUTTON + m::CONTROL_PRIMARY + 8.0 + 4.0 * GAP;
     let volume = size::ICON_BUTTON + GAP + VOLUME_W + 6.0;
     let end = match v.narrow() {
-        true => volume + 2.0 * (GAP + size::ICON_BUTTON),
+        true => 3.0 * (GAP + size::ICON_BUTTON),
         false => volume + 7.0 * size::ICON_BUTTON + 44.0 + 8.0 * GAP,
     };
     let chips_w: f32 = loop_chip_specs(v, s)
@@ -523,8 +568,6 @@ pub(super) fn geometry(state: &State) -> (f32, f32) {
 
 /// The open panel's distance from the window's bottom: `EDGE`, but above the card (and the gap
 /// a menu keeps) where the two would overlap, so the panel never covers the bar.
-// ponytail: under 800 the list should become a sheet above the bar with volume, speed and
-// subtitles moved into ⋯ (owner, 2026-12-15); until then the panel stays above the bar.
 pub(crate) fn panel_bottom(state: &State) -> f32 {
     let (_, from_end) = geometry(state);
     match from_end < crate::current::PANEL_W + EDGE {
@@ -641,6 +684,10 @@ fn menu_layer<'a>(
             }
             Menu::More => {
                 let mut rows = vec![
+                    // the volume the narrow bar lost (AC-NV-5)
+                    container(volume_control(state, s))
+                        .padding([2.0, 6.0])
+                        .into(),
                     item(
                         s.p_subtitles,
                         false,
@@ -873,6 +920,7 @@ pub fn shortcuts<'a>(
                     shortcut(s.k_p_ab_loop, &["B"]),
                     shortcut(s.p_loop_video, &["Shift", "L"]),
                     shortcut(s.k_p_ends, &["Home", "End"]),
+                    shortcut(s.k_p_step, &["Shift+N", "N"]),
                 ],
             );
             let view = section(

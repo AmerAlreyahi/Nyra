@@ -42,13 +42,14 @@ impl Video {
             hidden: self.hidden,
             modifiers: self.modifiers,
             resume: resume.map(|at| Resume { at, since: None }),
+            list: std::mem::take(&mut self.list),
             ..Video::default()
         };
         // (with the card: the first frame, paused; else from the start (or `at`), playing)
         let paused = self.resume.is_some();
         let task = self.load(at.unwrap_or(0.0).max(0.0), paused, settings);
         self.sync();
-        (task, fx)
+        (Task::batch([task, self.window_min(true)]), fx)
     }
 
     /// Loads the film into the engine, or makes the engine first.
@@ -141,10 +142,13 @@ impl Video {
         let mut fx = Effects::default();
         self.leave(settings, &mut fx);
         abloop::reset(&mut self.abloop, self.engine.as_ref());
-        let task = match self.fullscreen {
-            true => self.set_fullscreen(false),
-            false => Task::none(),
-        };
+        let task = Task::batch([
+            match self.fullscreen {
+                true => self.set_fullscreen(false),
+                false => Task::none(),
+            },
+            self.window_min(false),
+        ]);
         if let Some(e) = &self.engine {
             e.stop();
         }
@@ -177,6 +181,8 @@ impl Video {
             self.menu = None;
         } else if self.resume_shown() {
             return self.update(Msg::Resume, settings);
+        } else if self.next_card.is_some() {
+            self.next_card = None; // Esc stops the countdown (AC-NV-2)
         } else if self.fullscreen {
             return (self.set_fullscreen(false), Effects::default());
         } else {
@@ -188,7 +194,22 @@ impl Video {
     /// Esc would do something before the Player collapses (a menu, the resume card, full
     /// screen): the app closes the Up next panel only after these.
     pub fn escape_inside(&self) -> bool {
-        self.menu.is_some() || self.resume_shown() || self.fullscreen
+        self.menu.is_some() || self.resume_shown() || self.next_card.is_some() || self.fullscreen
+    }
+
+    /// The window's smallest size: the Player's while a film covers it, else the library's.
+    pub fn window_min(&self, player: bool) -> Task<Msg> {
+        let min = match player {
+            true => PLAYER_MIN,
+            false => Size::new(
+                lucidra_core::settings::Window::MIN.0,
+                lucidra_core::settings::Window::MIN.1,
+            ),
+        };
+        match self.window {
+            Some(id) => window::set_min_size(id, Some(min)),
+            None => window::oldest().and_then(move |id| window::set_min_size(id, Some(min))),
+        }
     }
 
     pub(super) fn set_fullscreen(&mut self, on: bool) -> Task<Msg> {

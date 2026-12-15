@@ -266,13 +266,18 @@ impl State {
                 let quiet = self.stop_music();
                 let left = self.close_viewer();
                 self.video.viewport = self.window_size;
+                self.video.list = self.film_list(&path);
                 let (task, fx) = self.video.open_at(path, Some(at), &mut self.settings);
                 if fx.save {
                     self.remember();
                 }
                 // (back where it was stopped: the card stays a card, review nit)
                 self.video.mini = mini;
-                Task::batch([quiet, left, task.map(Message::Video)])
+                let small = match mini {
+                    true => self.video.window_min(false).map(Message::Video),
+                    false => Task::none(),
+                };
+                Task::batch([quiet, left, task.map(Message::Video), small])
             }
         }
     }

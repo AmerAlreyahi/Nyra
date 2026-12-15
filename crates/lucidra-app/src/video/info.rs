@@ -10,8 +10,7 @@ impl Video {
     pub fn title(&self) -> String {
         self.path
             .as_deref()
-            .and_then(Path::file_stem)
-            .map(|n| n.to_string_lossy().into_owned())
+            .map(playlist::title_of)
             .unwrap_or_default()
     }
 
@@ -36,7 +35,7 @@ impl Video {
 
     /// The narrow layout (`⋯`).
     pub fn narrow(&self) -> bool {
-        self.viewport.width <= NARROW
+        self.viewport.width < NARROW
     }
 
     /// The window was minimised (`true`) or shown again: the picture rate follows.
@@ -88,9 +87,10 @@ impl Video {
         }
     }
 
-    /// A beat is needed: the chrome may hide, or the resume card counts down.
+    /// A beat is needed: the chrome may hide, or the resume card or the Up next card counts down.
     pub fn needs_beat(&self) -> bool {
         self.may_hide()
+            || self.next_card.is_some()
             || (self.covers() && self.volume_note.is_some())
             || (self.covers() && self.resume.is_some_and(|r| r.since.is_some()))
     }

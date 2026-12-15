@@ -496,3 +496,21 @@ fn ac_mk_4_media_keys_defaults_on_and_round_trips() {
     let decoded: Settings = toml::from_str(&encoded).unwrap();
     assert!(!decoded.player.media_keys);
 }
+
+/// AC-NV-2: "Play the next video automatically" is on by default, an old file without it reads
+/// as on, off round-trips, and junk reads as on.
+#[test]
+fn ac_nv_2_autoplay_next_is_on_by_default_and_remembered() {
+    let dir = temp("autoplay");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.toml");
+    assert!(Settings::default().player.autoplay_next);
+    std::fs::write(&path, "[player]\nhwdec = true\n").unwrap();
+    assert!(load(&path).0.player.autoplay_next);
+    let mut s = Settings::default();
+    s.player.autoplay_next = false;
+    save(&path, &s).unwrap();
+    assert!(!load(&path).0.player.autoplay_next);
+    std::fs::write(&path, "[player]\nautoplay_next = 7\n").unwrap();
+    assert!(load(&path).0.player.autoplay_next);
+}
