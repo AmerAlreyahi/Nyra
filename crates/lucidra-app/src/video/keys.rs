@@ -59,6 +59,11 @@ impl Video {
             Key::AbLoop => Msg::AbLoop(abloop::Action::CycleAb),
             Key::LoopFile => Msg::AbLoop(abloop::Action::ToggleLoop),
             Key::Step { forward } => Msg::Step(forward),
+            Key::Zoom(z) => {
+                self.zoom_key(z);
+                return Task::none();
+            }
+            Key::Size(size) => Msg::Size(size),
             Key::Enter => match self.resume_shown() {
                 true => Msg::Resume,
                 false => return Task::none(),

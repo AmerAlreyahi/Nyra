@@ -34,6 +34,9 @@ impl Video {
             starting: self.starting,
             generation: self.generation,
             fullscreen: self.fullscreen,
+            // (the size preset stays for the session; the zoom starts again at 100 %, AC-VZ-4)
+            size: self.size,
+            sent: self.sent,
             window: self.window,
             viewport: self.viewport,
             awake: self.awake.take(),
@@ -152,13 +155,15 @@ impl Video {
         if let Some(e) = &self.engine {
             e.stop();
         }
-        let (window, dialog, modifiers) = (self.window, self.dialog, self.modifiers);
+        let (window, dialog, modifiers, size) =
+            (self.window, self.dialog, self.modifiers, self.size);
         // (a new generation: events still on their way from the dropped engine are ignored)
         let generation = self.generation + 1;
         *self = Video {
             window,
             dialog,
             modifiers,
+            size,
             hidden: self.hidden,
             generation,
             ..Video::default()
@@ -177,7 +182,10 @@ impl Video {
     /// expanded Player collapses into the floating player's card (the film keeps playing; ×
     /// stops it).
     pub fn escape(&mut self, settings: &mut Settings) -> (Task<Msg>, Effects) {
-        if self.menu.is_some() {
+        // (zoom mode first, AC-VZ-1)
+        if self.zoom_exit_wanted() {
+            self.exit_zoom();
+        } else if self.menu.is_some() {
             self.menu = None;
         } else if self.resume_shown() {
             return self.update(Msg::Resume, settings);
@@ -194,7 +202,11 @@ impl Video {
     /// Esc would do something before the Player collapses (a menu, the resume card, full
     /// screen): the app closes the Up next panel only after these.
     pub fn escape_inside(&self) -> bool {
-        self.menu.is_some() || self.resume_shown() || self.next_card.is_some() || self.fullscreen
+        self.zoom_exit_wanted()
+            || self.menu.is_some()
+            || self.resume_shown()
+            || self.next_card.is_some()
+            || self.fullscreen
     }
 
     /// The window's smallest size: the Player's while a film covers it, else the library's.
@@ -236,6 +248,7 @@ impl Video {
                 | Msg::Moved(_)
                 | Msg::Viewport(_)
                 | Msg::Modifiers(_)
+                | Msg::Frame(_)
         ) {
             self.last_move = Instant::now();
         }

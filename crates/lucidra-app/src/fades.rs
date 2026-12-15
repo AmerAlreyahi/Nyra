@@ -25,6 +25,8 @@ pub struct Targets {
     pub info: bool,
     /// The dialog over the page (`Modal::None`: none).
     pub modal: Modal,
+    /// The Player is zoomed in (its pill shows).
+    pub zoom: bool,
 }
 
 impl Targets {
@@ -46,6 +48,7 @@ impl Targets {
             panel: state.settings.player.panel && state.expanded(),
             info: viewer && state.settings.viewer.info && state.viewer.slideshow.allows_info(),
             modal: state.modal,
+            zoom: v.covers() && v.zoomed(),
         }
     }
 }
@@ -137,6 +140,8 @@ pub struct Fades {
     pub next: Fader,
     /// The Viewer's info panel (`PANEL`).
     pub info: Fader,
+    /// The Player's zoom pill (`CHROME`, opacity only; AC-VZ-3).
+    pub zoom: Fader,
     /// A viewer or player opening over the library (`HERO`).
     pub hero: Fader,
     /// The song stage collapsing to the pill: it leaves as a drawn copy over the library
@@ -173,6 +178,7 @@ impl Fades {
             panel: Fader::new(motion::PANEL, targets.panel, now),
             next: Fader::new(motion::PANEL, false, now),
             info: Fader::new(motion::PANEL, targets.info, now),
+            zoom: Fader::new(motion::CHROME, targets.zoom, now),
             hero: Fader::new(motion::HERO, false, now),
             stage_out: Fader::new(motion::HERO, false, now),
             menu: Fader::new(motion::WIDGET, false, now),
@@ -203,6 +209,7 @@ impl Fades {
         }
         let _ = self.panel.set(now_t.panel, now);
         let _ = self.info.set(now_t.info, now);
+        let _ = self.zoom.set(now_t.zoom, now);
         // a viewer or player coming up grows in; leaving is at once (the library is there)
         let media = |t: Targets| t.viewer.0 || t.video.0 || t.song.0;
         match (media(before), media(now_t)) {
@@ -355,6 +362,7 @@ impl Fades {
             &mut self.panel,
             &mut self.next,
             &mut self.info,
+            &mut self.zoom,
             &mut self.hero,
             &mut self.stage_out,
             &mut self.menu,
@@ -391,6 +399,7 @@ impl Fades {
             self.panel,
             self.next,
             self.info,
+            self.zoom,
             self.hero,
             self.stage_out,
             self.menu,

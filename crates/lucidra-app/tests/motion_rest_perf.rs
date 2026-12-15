@@ -37,6 +37,7 @@ fn off(modal: Modal) -> Targets {
         panel: false,
         info: false,
         modal,
+        zoom: false,
     }
 }
 

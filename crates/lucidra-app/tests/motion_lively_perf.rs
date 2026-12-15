@@ -46,6 +46,7 @@ fn off() -> Targets {
         panel: false,
         info: false,
         modal: Modal::None,
+        zoom: false,
     }
 }
 

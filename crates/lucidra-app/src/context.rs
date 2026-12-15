@@ -84,6 +84,8 @@ pub enum Action {
     Speed,
     Audio,
     Subtitles,
+    /// The Player's Video size: Fit, Fill, Stretch, 100 %.
+    VideoSize,
     ActualSize,
     Fit,
     Fill,
@@ -160,6 +162,7 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::Speed => sub(s.m_speed, Some("[ ] \\"), Icon::Gauge),
         Action::Audio => sub(s.m_audio, Some("A"), Icon::AudioLines),
         Action::Subtitles => sub(s.m_subtitles, Some("C"), Icon::Captions),
+        Action::VideoSize => sub(s.m_video_size, None, Icon::Scan),
         Action::ActualSize => v(s.m_actual_size, Some("1"), Icon::ZoomIn, PlaybackView),
         Action::Fit => v(s.m_fit, Some("0"), Icon::Scan, PlaybackView),
         Action::Fill => v(s.m_fill, Some("Shift+0"), Icon::Maximize2, PlaybackView),
@@ -256,6 +259,7 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
                 rows.push(Row::on(Audio));
             }
             rows.push(Row::on(Subtitles));
+            rows.push(Row::on(VideoSize));
             rows.push(Row::check(FullScreen, v.fullscreen));
             rows.push(Row::on(OpenFile));
             rows
@@ -449,6 +453,7 @@ pub enum Sub {
     Speed,
     Audio,
     Subtitles,
+    VideoSize,
     /// Set as wallpaper: This screen, All screens.
     Wallpaper,
 }
@@ -459,6 +464,7 @@ impl Sub {
             Action::Speed => Some(Sub::Speed),
             Action::Audio => Some(Sub::Audio),
             Action::Subtitles => Some(Sub::Subtitles),
+            Action::VideoSize => Some(Sub::VideoSize),
             Action::SetWallpaper => Some(Sub::Wallpaper),
             _ => None,
         }
@@ -472,6 +478,8 @@ pub enum Choice {
     Audio(i64),
     Subtitle(Option<i64>),
     LoadSubtitle,
+    /// A Video size preset.
+    Size(lucidra_player::VideoSize),
     /// Set as wallpaper on these screens.
     Wallpaper(lucidra_platform::wallpaper::Scope),
 }
@@ -505,6 +513,19 @@ pub fn sub_rows<'a>(
             );
             rows.push((s.p_load_file, false, Choice::LoadSubtitle));
             rows
+        }
+        Sub::VideoSize => {
+            use lucidra_player::VideoSize::*;
+            [Fit, Fill, Stretch, Actual]
+                .into_iter()
+                .map(|z| {
+                    (
+                        crate::view::video::size_label(z, s),
+                        v.size == z,
+                        Choice::Size(z),
+                    )
+                })
+                .collect()
         }
         Sub::Wallpaper => {
             use lucidra_platform::wallpaper::Scope;

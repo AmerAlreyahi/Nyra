@@ -31,6 +31,10 @@ impl Video {
         // hidden: it is what the resume list saves when the film is left (breaker 1); one
         // message a second, no drawing (the timecode is not on screen then)
         e.want_position(self.shown);
+        self.sync_view();
+        let Some(e) = &self.engine else {
+            return;
+        };
         let shown = self.covers() && self.chrome;
         let pos = match shown {
             true => self.sub_lift(),
@@ -231,7 +235,10 @@ impl Video {
                 }
                 fx.save = true;
             }
-            Msg::Moved(at) => self.moved(at),
+            Msg::Moved(at) => {
+                self.drag_to(at);
+                self.moved(at);
+            }
             Msg::Over(region, over) => self.over.set(region, over),
             Msg::Beat(now) => {
                 self.beat(now);
@@ -272,43 +279,17 @@ impl Video {
                 }
                 return self.load(at, false, settings);
             }
-            Msg::StagePress => {
-                let now = Instant::now();
-                let double = self
-                    .last_press
-                    .is_some_and(|t| now.saturating_duration_since(t) <= DOUBLE_CLICK);
-                match (double, self.menu.take()) {
-                    // a double click is fullscreen, not two toggles: the first click's is undone
-                    (true, _) => {
-                        self.last_press = None;
-                        if let Some(e) = &self.engine
-                            && self.playable()
-                        {
-                            if let Some((ended, resume, at)) = self.before_press.take() {
-                                (self.ended, self.resume, self.position) = (ended, resume, at);
-                                e.seek(at, true);
-                            }
-                            e.set_paused(self.paused_before_press);
-                        }
-                        self.before_press = None;
-                        return self.set_fullscreen(!self.fullscreen);
-                    }
-                    // the click that closes a menu does only that
-                    (false, Some(_)) => self.last_press = None,
-                    // a single click plays or pauses (AC-UXF-5)
-                    (false, None) => {
-                        self.last_press = Some(now);
-                        self.paused_before_press = self.paused;
-                        self.before_press = (self.ended || self.resume.is_some()).then_some((
-                            self.ended,
-                            self.resume,
-                            self.position,
-                        ));
-                        self.play_pause();
-                    }
-                }
+            Msg::StagePress => return self.stage_press(),
+            Msg::StageRelease => return self.stage_release(),
+            Msg::Frame(now) => self.zoom.tick(now),
+            Msg::Size(size) => {
+                self.set_size(size);
+                self.menu = None;
             }
-            Msg::Viewport(size) => self.viewport = size,
+            Msg::Viewport(size) => {
+                self.viewport = size;
+                self.reclamp();
+            }
             Msg::Modifiers(m) => self.modifiers = m,
             Msg::Wheel(delta) => {
                 // (a hostile or broken device: NaN / infinity change nothing, a huge delta is a
@@ -335,6 +316,9 @@ impl Video {
                         false => SEEK,
                     };
                     self.seek_to(self.position + f64::from(notches) * step, true);
+                } else if notches != 0.0 && self.zoom.mode {
+                    // zoom mode: the wheel zooms about the pointer (AC-VZ-1)
+                    self.zoom_notches(notches as i32, true);
                 } else if notches != 0.0 {
                     // the wheel is the volume (AC-UXF-5): a notch is one volume step
                     let now = i32::from(settings.player.volume());

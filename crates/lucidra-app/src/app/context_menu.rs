@@ -97,6 +97,7 @@ impl State {
                     Choice::Audio(id) => self.video_msg(video::Msg::Audio(Some(id))),
                     Choice::Subtitle(id) => self.video_msg(video::Msg::Subtitle(id)),
                     Choice::LoadSubtitle => self.video_msg(video::Msg::LoadSubtitle),
+                    Choice::Size(size) => self.video_msg(video::Msg::Size(size)),
                     Choice::Wallpaper(scope) => self.wallpaper(scope),
                 };
             }

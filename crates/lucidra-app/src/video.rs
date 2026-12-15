@@ -20,7 +20,9 @@ use crate::hover::Hover;
 use lucidra_platform::awake::Awake;
 use lucidra_player::mpv;
 use lucidra_player::mpv::video::VideoMpv;
-use lucidra_player::{Frames, Track, TrackKind, VideoEngine, VideoEvent, VideoOptions};
+use lucidra_player::{
+    Frames, Track, TrackKind, VideoEngine, VideoEvent, VideoOptions, VideoSize, View,
+};
 
 /// The chrome hides after this long without pointer movement (design spec §9.2).
 pub const IDLE: Duration = lucidra_kit::motion::IDLE;
@@ -83,6 +85,8 @@ pub enum Menu {
     Speed,
     /// The narrow window's `⋯` (the end cluster's items).
     More,
+    /// Video size: Fit, Fill, Stretch, 100 % (docs/specs/video-zoom.md AC-VZ-6).
+    VideoSize,
 }
 
 /// Why the error card shows.
@@ -153,6 +157,23 @@ pub enum Key {
     Step {
         forward: bool,
     },
+    /// Z, Alt+= / Alt+− / Alt+0, Alt+arrows (docs/specs/video-zoom.md AC-VZ-1, AC-VZ-2).
+    Zoom(ZoomKey),
+    /// 0 Fit, Shift+0 Fill, 1 100 % (AC-VZ-6).
+    Size(VideoSize),
+}
+
+/// The zoom keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZoomKey {
+    /// Z: zoom mode on, or off (back to 100 %).
+    Mode,
+    In,
+    Out,
+    /// Alt+0: the free zoom only.
+    Reset,
+    /// Alt+arrows: pan the picture this way (-1, 0 or 1 on each axis).
+    Pan(i8, i8),
 }
 
 /// The chrome regions the pointer can rest on (`Msg::Over`; one bit each in `Video::over`).
@@ -223,6 +244,13 @@ pub enum Msg {
     Wheel(iced::mouse::ScrollDelta),
     /// The keyboard's modifiers (the wheel's Ctrl).
     Modifiers(iced::keyboard::Modifiers),
+    /// The primary button went up (a zoomed picture's drag ends; a press without a drag was a
+    /// click).
+    StageRelease,
+    /// A frame of the zoom's glide.
+    Frame(Instant),
+    /// A Video size row (menus).
+    Size(VideoSize),
 }
 
 /// What an update asks of the app beyond its task.
@@ -319,6 +347,13 @@ pub struct Video {
     cpu_stale: bool,
     /// The subtitle place last asked of mpv (`sub-pos`).
     sub_pos: u32,
+    /// The size preset (kept for the session, across films) and the free zoom (AC-VZ-1, AC-VZ-6).
+    pub size: VideoSize,
+    pub zoom: zoom::Zoom,
+    /// What the engine was last told (`sync` tells it again only when this changes).
+    sent: View,
+    /// A press on a zoomed stage: where, and whether it became a drag (else it is a click).
+    pressed: Option<(Point, bool)>,
     /// Goldens only: a still drawn where the live surface would be (the CPU renderer cannot run
     /// the surface's shader).
     pub still: Option<Handle>,
@@ -379,6 +414,10 @@ impl Default for Video {
             cpu_at: None,
             cpu_stale: false,
             sub_pos: SUB_REST,
+            size: VideoSize::Fit,
+            zoom: zoom::Zoom::default(),
+            sent: View::default(),
+            pressed: None,
             still: None,
         }
     }
@@ -425,6 +464,8 @@ pub mod playlist;
 mod seek;
 mod step;
 mod tracks;
+pub mod zoom;
+mod zoom_step;
 
 pub use self::events::on_event;
 use self::events::*;
@@ -438,3 +479,6 @@ mod next_tests;
 #[cfg(test)]
 #[path = "video_tests.rs"]
 pub mod tests;
+#[cfg(test)]
+#[path = "video/zoom_tests.rs"]
+mod zoom_tests;
