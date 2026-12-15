@@ -40,7 +40,8 @@ pub enum Place {
     /// its identity (a catalog reload renumbers the folders; roots never nest, so a folder's
     /// path names one folder), `dir` where it was last seen.
     Folder { dir: u32, path: std::path::PathBuf },
-    /// A row of the music queue (§3.8).
+    /// A row of the music queue (§3.8): the song it shows, by its list index (the rows move
+    /// while the menu is open, with shuffle on: the song stays).
     QueueRow(usize),
     /// The floating player (the docked bar's successor, §3.9).
     FloatPlayer,

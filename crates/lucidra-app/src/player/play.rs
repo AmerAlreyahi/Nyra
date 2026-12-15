@@ -4,6 +4,17 @@
 use super::*;
 
 impl Player {
+    /// `queue.set_current`, the keyboard's row staying on the same song: with shuffle on the rows
+    /// start at the playing song, so every step moves them up.
+    fn set_current(&mut self, i: usize) -> bool {
+        let song = self.focus.and_then(|f| self.queue.item_at_row(f));
+        let ok = self.queue.set_current(i);
+        if let Some(song) = song {
+            self.focus = self.queue.row_of(song);
+        }
+        ok
+    }
+
     /// Plays row `i` from `start` (paused or not); makes the engine first when there is none.
     pub(super) fn play_index(
         &mut self,
@@ -13,7 +24,7 @@ impl Player {
         p: &settings::Player,
     ) -> Task<Msg> {
         // (the play order is kept: a row the user picks was `queue.play`ed by the caller)
-        if !self.queue.set_current(i) {
+        if !self.set_current(i) {
             return Task::none();
         }
         self.ended = false;
@@ -152,7 +163,7 @@ impl Player {
                         .find(|&i| self.queue.get(i).is_some_and(|t| t.path == path)),
                 };
                 if let Some(i) = i {
-                    self.queue.set_current(i);
+                    self.set_current(i);
                 }
                 self.loaded = true;
                 self.position = 0.0;
