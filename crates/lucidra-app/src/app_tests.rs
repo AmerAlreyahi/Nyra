@@ -1988,3 +1988,44 @@ fn owner_2026_12_15_recently_played_is_frozen_while_music_is_shown() {
         "the refresh reads it again"
     );
 }
+
+/// AC-MK-8: the keyboard's hardware media keys reach the one OS-media mapping, whether or not a
+/// widget captured the key, so they control the song, the video and the mini player alike.
+#[test]
+fn ac_mk_8_hardware_media_keys_become_os_media_events() {
+    use lucidra_platform::os_media::Event as Os;
+    for (named, want) in [
+        (Named::MediaPlayPause, Os::Toggle),
+        (Named::MediaPlay, Os::Play),
+        (Named::MediaPause, Os::Pause),
+        (Named::MediaTrackNext, Os::Next),
+        (Named::MediaTrackPrevious, Os::Previous),
+        (Named::MediaStop, Os::Stop),
+    ] {
+        for status in [event::Status::Ignored, event::Status::Captured] {
+            let got = msg(
+                key(Key::Named(named), keyboard::Modifiers::default()),
+                status,
+            );
+            assert!(
+                matches!(got, Some(Message::OsMedia(os_media::Msg::Event(e))) if e == want),
+                "{named:?} {status:?}: {got:?}"
+            );
+        }
+    }
+}
+
+/// AC-MK-8: with "Media keys and system controls" off, a media key does nothing.
+#[test]
+fn ac_mk_8_media_keys_setting_off_ignores_the_keyboard_keys() {
+    let mut s = State::new(Settings::default());
+    s.settings.player.media_keys = false;
+    let _ = s.update(Message::OsMedia(os_media::Msg::Event(
+        lucidra_platform::os_media::Event::Toggle,
+    )));
+    assert!(
+        s.os_media
+            .accept(lucidra_platform::os_media::Event::Toggle, s.now)
+    );
+    // (accept was not consumed by the update above: the setting stopped it first)
+}

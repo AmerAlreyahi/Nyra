@@ -9,7 +9,7 @@ use std::time::Instant;
 use iced::futures::channel::mpsc;
 use iced::{Subscription, Task};
 use lucidra_platform::os_media::metadata::secs;
-use lucidra_platform::os_media::{Backend, Cover, Metadata, OsMedia, Playback, Throttle};
+use lucidra_platform::os_media::{Backend, Cover, Event, Metadata, OsMedia, Playback, Throttle};
 use lucidra_player::tags::{self, Art};
 
 use crate::current::Item;
@@ -17,6 +17,9 @@ use crate::player::Player;
 use crate::video::Video;
 
 use super::{Msg, clear_receiver, events, install_receiver};
+
+/// Two identical media commands closer than this are one press.
+const SAME_PRESS: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// Cheap, allocation-free key computed on every `sync` (including 60 fps ticks and mouse moves)
 /// so unchanged updates short-circuit without building `Metadata` strings or cloning anything.
@@ -93,6 +96,8 @@ pub struct Controller {
     /// Embedded cover key last requested off-thread, and its loaded bytes (`Arc<[u8]>`).
     cover_asked: Option<String>,
     cover_bytes: Option<(String, Arc<[u8]>)>,
+    /// The last discrete command and when it arrived (see [`Controller::accept`]).
+    last_command: Option<(Event, Instant)>,
 }
 
 // `require_hwnd` is `true` on Windows (`cfg!(target_os = "windows")`), so `Default` cannot be derived.
@@ -118,6 +123,7 @@ impl Default for Controller {
             last_fast: None,
             cover_asked: None,
             cover_bytes: None,
+            last_command: None,
         }
     }
 }
@@ -147,6 +153,23 @@ impl Controller {
     pub fn set_backend_factory(&mut self, factory: impl FnMut() -> Box<dyn Backend> + 'static) {
         self.backend_factory = Some(Box::new(factory));
         self.custom_backend = false;
+    }
+
+    /// Whether a command from the keyboard or the OS panel should act. One physical press can
+    /// arrive twice (the key event and the shell's copy through SMTC): an identical discrete
+    /// command within [`SAME_PRESS`] of the last one is dropped. Seeks always pass.
+    pub fn accept(&mut self, ev: Event, now: Instant) -> bool {
+        if matches!(ev, Event::SeekTo(_) | Event::SeekBy(_)) {
+            return true;
+        }
+        if let Some((last, at)) = self.last_command
+            && last == ev
+            && now.saturating_duration_since(at) < SAME_PRESS
+        {
+            return false;
+        }
+        self.last_command = Some((ev, now));
+        true
     }
 
     /// Whether an OS media session is currently registered.

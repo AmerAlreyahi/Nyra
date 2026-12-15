@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Translates OS media-key events into existing player/video messages (`AC-MK-1`, `AC-MK-3`).
 
+use iced::keyboard::key::Named;
 use lucidra_kit::float_player::Press as FloatPress;
 use lucidra_platform::os_media::Event;
 
@@ -63,5 +64,22 @@ pub fn to_app_message(
                 }
             }
         }
+    }
+}
+
+/// The keyboard's hardware media keys as iced reports them. With Lucidra focused, Windows hands
+/// them to the window as `VK_MEDIA_*` key presses, which winit turns into key events and never
+/// forwards to the shell, so the SMTC panel (the other source of [`Event`]) never sees them.
+/// They join the same [`Event`] path here, so [`to_app_message`] stays the one mapping to the
+/// player for every route (song stage, mini player, Viewer, video Player).
+pub fn media_key(key: Named) -> Option<Event> {
+    match key {
+        Named::MediaPlayPause => Some(Event::Toggle),
+        Named::MediaPlay => Some(Event::Play),
+        Named::MediaPause => Some(Event::Pause),
+        Named::MediaTrackNext => Some(Event::Next),
+        Named::MediaTrackPrevious => Some(Event::Previous),
+        Named::MediaStop => Some(Event::Stop),
+        _ => None,
     }
 }
