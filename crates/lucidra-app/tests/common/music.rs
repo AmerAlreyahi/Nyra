@@ -75,6 +75,7 @@ pub fn catalog(albums: usize, per: usize) -> Catalog {
                 height: 0,
                 date: TODAY * 86_400 - a as i64 * 86_400,
                 duration_ms: 150_000 + (n as u32 * 7919) % 200_000,
+                favorite: false,
             };
             let artist_of_song = match artist.as_str() {
                 "Various" => format!("Guest {t}"),

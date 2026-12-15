@@ -50,6 +50,7 @@ fn catalog(dir: &Path, n: usize) -> Catalog {
             height: 0,
             date: 1000,
             duration_ms: 1000,
+            favorite: false,
         });
         cat.dirs[0].items.push(i as u32);
         cat.songs.push(Song {

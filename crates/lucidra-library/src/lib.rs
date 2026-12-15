@@ -10,6 +10,8 @@ pub mod albums;
 pub mod catalog;
 pub mod db;
 pub mod edit;
+#[cfg(test)]
+mod favorites_tests;
 pub mod frames;
 pub mod ident;
 pub mod index;
@@ -49,6 +51,8 @@ pub enum Cmd {
     SkipHidden(bool),
     /// Stops a running scan (the rows written so far stay).
     Cancel,
+    /// Marks an asset (by id) as a favourite, or not (AC-FAV-1): written on the db thread.
+    Favorite(ident::Id, bool),
 }
 
 /// Why a folder was not added.
@@ -501,6 +505,17 @@ impl Core {
                 self.next_scan(run);
             }
             Cmd::SkipHidden(on) => run.skip_hidden = on,
+            Cmd::Favorite(id, on) => match run.writer.set_favorite(&id, on) {
+                // (the views already show it: this load only confirms what the database holds)
+                Ok(true) => run.dirty = true,
+                Ok(false) => {}
+                Err(e) => {
+                    eprintln!("lucidra: favourite write failed: {e}");
+                    self.emit(Event::WriteFailed(e.to_string()));
+                    // the views were told it is done: load what the database really holds
+                    run.dirty = true;
+                }
+            },
             Cmd::Cancel => {
                 run.queue.clear();
                 lock(&self.cancel).store(true, Ordering::Relaxed);

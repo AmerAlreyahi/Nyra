@@ -78,6 +78,15 @@ impl Catalog {
         Some(c)
     }
 
+    /// The catalog with `item` marked (or unmarked) as a favourite (the grid and the Viewer show
+    /// it at once; the database follows from `Cmd::Favorite`).
+    pub fn favored(&self, item: u32, on: bool) -> Option<Catalog> {
+        self.items.get(item as usize)?;
+        let mut c = self.clone();
+        c.items[item as usize].favorite = on;
+        Some(c)
+    }
+
     /// The catalog with `item` named `name` (the same asset, a new path).
     pub fn renamed(&self, item: u32, name: &OsStr) -> Option<Catalog> {
         self.items.get(item as usize)?;
