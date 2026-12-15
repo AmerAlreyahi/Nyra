@@ -3,9 +3,12 @@
 //! to the OS trash (never deleted: AGENTS rule 6) or is renamed in its folder, each on a thread
 //! of its own, and the Undo toast takes it back for 8 s.
 //!
-//! One part per file (ADR 0019): `jobs` the blocking work (the OS calls), `trash` and `undo` the
-//! state changes after it, `rename` the name field, `words` the friendly lines. The OS side is
-//! `lucidra_platform::{trash, rename, names}`.
+//! "Set as wallpaper" (docs/specs/wallpaper.md, AC-WP-1..5) rides on the same Undo toast: the copy
+//! is cut and the OS asked on a thread of its own, and Undo puts the previous picture back.
+//!
+//! One part per file (ADR 0019): `jobs` the blocking work (the OS calls), `trash`, `wallpaper` and
+//! `undo` the state changes after it, `rename` the name field, `words` the friendly lines. The OS
+//! side is `lucidra_platform::{trash, rename, names, wallpaper}`.
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -19,6 +22,7 @@ mod jobs;
 mod rename;
 mod trash;
 mod undo;
+mod wallpaper;
 pub mod words;
 
 pub use self::rename::{FIELD_ID, Renaming};
@@ -44,6 +48,11 @@ pub enum Act {
     Commit,
     /// Esc in the field.
     Cancel,
+    /// "Set as wallpaper" on these screens, the window being at this spot.
+    Wallpaper(
+        lucidra_platform::wallpaper::Scope,
+        lucidra_platform::wallpaper::Spot,
+    ),
     /// A job finished.
     Done(Done),
 }
@@ -64,6 +73,10 @@ pub enum Done {
         result: Result<PathBuf, Failure>,
         undo: bool,
     },
+    /// A wallpaper was set (what each screen showed before, when the OS says: Undo needs it), or why not.
+    Wallpaper(Result<Option<lucidra_platform::wallpaper::Previous>, Failure>),
+    /// Undo put the previous wallpaper back, or why not.
+    WallpaperBack(Result<(), Failure>),
     /// The job's thread could not start or died; what it was doing (`None`: a rename).
     Lost(Option<Op>),
 }
@@ -95,6 +108,7 @@ impl Change {
 pub enum Op {
     Trash,
     Restore,
+    Wallpaper,
 }
 
 /// The line over the toolbar (a note: `Appear` in `notes.rs`).
@@ -102,6 +116,8 @@ pub enum Op {
 pub enum Line {
     /// "Moved to trash · Undo": `count` trashes (or one rename) the Undo takes back.
     Undo { renamed: bool, count: usize },
+    /// "Set as wallpaper", with its Undo when the OS told what it replaced.
+    Wallpaper { undo: bool },
     /// A trash or an Undo that failed.
     Failed(Op, Failure),
 }
@@ -159,6 +175,7 @@ impl Viewer {
         match act {
             Act::Trash => self.trash_shown(),
             Act::Undo => self.undo(),
+            Act::Wallpaper(scope, spot) => self.set_wallpaper(scope, spot),
             Act::Rename => self.begin_rename(),
             Act::Edit(text) => {
                 self.edit_name(text);
@@ -202,6 +219,13 @@ impl Viewer {
             }
             Done::Restored(each) => self.restored(each, fx),
             Done::Renamed { from, result, undo } => self.renamed(from, result, undo, fx),
+            Done::Wallpaper(result) => self.wallpaper_set(result),
+            Done::WallpaperBack(result) => {
+                if let Err(why) = result {
+                    self.failed(Op::Restore, why);
+                }
+                Task::none()
+            }
         }
     }
 

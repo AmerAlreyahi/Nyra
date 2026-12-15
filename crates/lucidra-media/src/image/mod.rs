@@ -16,9 +16,11 @@ pub mod pool;
 pub mod probe;
 pub mod raw;
 pub mod raw_helper;
+pub mod resample;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod thumb;
+pub mod wallpaper;
 
 use std::path::Path;
 

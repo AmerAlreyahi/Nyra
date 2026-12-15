@@ -17,6 +17,8 @@ pub fn failure(f: &Failure, s: &Strings) -> String {
         Failure::InUse => s.f_in_use.into(),
         Failure::NoTrash => s.f_no_trash.into(),
         Failure::NoRestore => s.f_no_restore.into(),
+        Failure::Unsupported => s.f_wp_unsupported.into(),
+        Failure::UnsafePath => s.f_wp_path.into(),
         Failure::Failed(_) => s.f_failed.into(),
     }
 }
@@ -42,10 +44,15 @@ pub fn line(line: &Line, s: &Strings) -> String {
         Line::Undo { renamed: true, .. } => s.v_renamed.into(),
         Line::Undo { count: 1, .. } | Line::Undo { count: 0, .. } => s.v_trashed.into(),
         Line::Undo { count, .. } => i18n::fmt(s.v_trashed_n, &[count]),
+        Line::Wallpaper { .. } => s.v_wallpaper.into(),
+        // (a desktop Lucidra does not know says so alone: nothing went wrong)
+        Line::Failed(Op::Wallpaper, Failure::Unsupported) => s.f_wp_unsupported.into(),
+        Line::Failed(Op::Wallpaper, Failure::UnsafePath) => s.f_wp_path.into(),
         Line::Failed(op, why) => {
             let head = match op {
                 Op::Trash => s.f_trash_failed,
                 Op::Restore => s.f_undo_failed,
+                Op::Wallpaper => s.f_wallpaper_failed,
             };
             format!("{head} {}", failure(why, s))
         }
