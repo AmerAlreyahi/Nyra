@@ -422,7 +422,6 @@ impl Viewer {
                 if is_live(self, generation) {
                     self.anim.in_flight_decode = 0;
                     self.anim.decoding = false;
-                    self.anim.pending_seek = None;
                     if self.anim.is_playing() && self.anim.ring_room() > 0 {
                         self.anim_decode_ahead();
                     }
@@ -559,6 +558,14 @@ impl Viewer {
                             path: path.clone(),
                             generation,
                             frame: entry,
+                        }));
+                    } else {
+                        // Seek produced no frame (truncated tail or decode error): notify so
+                        // `pending_seek` clears while the last good frame stays displayed
+                        // (round-5 item 7, round-6 item 5).
+                        let _ = to.unbounded_send(Done::Anim(AnimDone::Truncated {
+                            path: path.clone(),
+                            generation,
                         }));
                     }
                 } else {

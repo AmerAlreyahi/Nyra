@@ -778,3 +778,79 @@ fn review6_an_4_tick_waits_for_matching_flip_tag_after_flip() {
     assert_eq!(cur.index, 13);
     assert!(cur.flipped, "shown frame 13 must carry flipped == true");
 }
+
+#[test]
+fn review6_an_5_step_between_batch_done_and_seek_allocated_still_counts() {
+    let t0 = Instant::now();
+    let mut vw = make_viewer(t0);
+    let mut s = settings::Viewer::default();
+    let mut fx = Effects::default();
+
+    let path = vw.files[0].clone();
+    vw.show_animated_frame(
+        anim_info(16),
+        2,
+        px(20),
+        Duration::from_millis(50),
+        true,
+        None,
+    );
+
+    // Press `.` while paused with empty ring -> starts seek to frame 3.
+    let _ = vw.step(ViewerMsg::Key(Key::NextFrame), &mut s, false, &mut fx);
+    assert_eq!(vw.anim.pending_seek, Some(3));
+    let gen1 = vw.anim.generation;
+
+    // Pool delivers `SeekFrame(3)` + `BatchDone`, BEFORE `Msg::Allocated { kind: Seek }` arrives.
+    let f3 = FrameEntry {
+        index: 3,
+        handle: Handle::from_rgba(16, 12, px(30).2),
+        width: 16,
+        height: 12,
+        delay: Duration::from_millis(50),
+        flipped: false,
+        alloc: None,
+    };
+    let _ = vw.anim_done(AnimDone::SeekFrame {
+        path: path.clone(),
+        generation: gen1,
+        frame: f3,
+    });
+    let _ = vw.anim_done(AnimDone::BatchDone {
+        path: path.clone(),
+        generation: gen1,
+    });
+    assert_eq!(
+        vw.anim.pending_seek,
+        Some(3),
+        "BatchDone must not clear pending_seek before Msg::Allocated(Seek) installs frame 3"
+    );
+
+    // Pressing `.` in the window between BatchDone and Msg::Allocated(Seek) must accumulate to 4!
+    let _ = vw.step(ViewerMsg::Key(Key::NextFrame), &mut s, false, &mut fx);
+    assert_eq!(
+        vw.anim.pending_seek,
+        Some(4),
+        "`.` pressed between BatchDone and Allocated(Seek) must accumulate target to frame 4"
+    );
+
+    // Once Allocated(Seek) for frame 4 lands, frame 4 becomes current and pending_seek clears.
+    let gen2 = vw.anim.generation;
+    let f4 = FrameEntry {
+        index: 4,
+        handle: Handle::from_rgba(16, 12, px(40).2),
+        width: 16,
+        height: 12,
+        delay: Duration::from_millis(50),
+        flipped: false,
+        alloc: None,
+    };
+    let _ = vw.anim_msg(Msg::Allocated {
+        path,
+        generation: gen2,
+        frames: vec![f4],
+        kind: AllocKind::Seek,
+    });
+    assert_eq!(vw.anim.current.as_ref().unwrap().index, 4);
+    assert!(vw.anim.pending_seek.is_none());
+}
