@@ -258,7 +258,7 @@ pub struct Frames {
     /// (as stored: mpv does not swap it for a rotated film).
     video: AtomicU64,
     /// The film's rotation flag in quarter turns clockwise (0..=3), from mpv's
-    /// `video-out-params/rotate`: an iPhone's portrait film is stored sideways and flagged 90.
+    /// `video-dec-params/rotate`: an iPhone's portrait film is stored sideways and flagged 90.
     turns: AtomicU8,
     /// A [`VideoEvent::Frame`] is out and no frame was taken since (one wake-up at a time).
     pending: AtomicBool,

@@ -197,6 +197,11 @@ impl VideoMpv {
             (c"idle", c"yes".into()),
             // the last frame stays at the end (Replay), `eof-reached` says it ended
             (c"keep-open", c"yes".into()),
+            // the software renderer cannot turn a picture, but mpv still lays the frame out as a
+            // turned one when the film's flag is applied (and asserts in `mp_image_crop` on a
+            // film flagged 90: the render aborts); so no rotation is applied: the frame comes as
+            // stored and the app turns it by the flag read from `video-dec-params/rotate`
+            (c"video-rotate", c"no".into()),
             (c"osd-level", c"0".into()),
             (c"osd-bar", c"no".into()),
             (c"stop-screensaver", c"no".into()),

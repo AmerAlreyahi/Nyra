@@ -233,9 +233,10 @@ pub(super) fn events(core: &Core, api: &ffi::VideoApi, on_event: &dyn Fn(VideoEv
                     dh = u32::try_from(h).unwrap_or(0);
                     core.frames.set_video(dw, dh);
                 }
-                // the film's rotation flag, as the output has it (an iPhone's portrait film)
+                // the film's own rotation flag as the decoder has it (an iPhone's portrait film;
+                // `video-rotate=no` keeps mpv from applying it to the frame, see `new`)
                 core.frames
-                    .set_rotate(core.get_i64(c"video-out-params/rotate").unwrap_or(0));
+                    .set_rotate(core.get_i64(c"video-dec-params/rotate").unwrap_or(0));
             }
             ffi::EVENT_PLAYBACK_RESTART => {
                 if let Some(t) = core.get_double(c"time-pos") {
