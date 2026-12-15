@@ -106,3 +106,50 @@ fn review_ab_7_ab_delegates_to_ab_span() {
     assert_eq!(a.ab, Some((50.0, Some(75.0))));
     assert_eq!(a.ab, b.ab);
 }
+
+/// AC-SP-6: the mini player's thin bar shows the timecode only, whatever picture it is given: the
+/// window is too small for one. The same pixels with and without a thumbnail.
+#[test]
+fn ac_sp_6_the_thin_scrubber_never_draws_a_picture() {
+    use crate::testing::{mock, shot};
+    let draw = |thumb| {
+        let hover = Hover {
+            at: 40.0,
+            chapter: None,
+            thumb,
+        };
+        let bar: Element<'static, ()> = Scrubber::new(100.0, 25.0).hover(hover).thin();
+        let view = iced::widget::container(bar)
+            .align_bottom(iced::Length::Fill)
+            .padding([0, 12]);
+        shot::render(view.into(), 300, 160)
+    };
+    let with = draw(Some((
+        mock::handle(mock::Scene::Beach, 320, 180, 3),
+        16.0 / 9.0,
+    )));
+    let without = draw(None);
+    assert!(with == without, "the thin bar drew the thumbnail");
+    // (and the full bar does draw it: the test sees a difference where there is one)
+    let full = |thumb| {
+        let hover = Hover {
+            at: 40.0,
+            chapter: None,
+            thumb,
+        };
+        let bar: Element<'static, ()> = Scrubber::new(100.0, 25.0).hover(hover).full();
+        shot::render(
+            iced::widget::container(bar)
+                .align_bottom(iced::Length::Fill)
+                .padding([0, 12])
+                .into(),
+            300,
+            160,
+        )
+    };
+    let shown = full(Some((
+        mock::handle(mock::Scene::Beach, 320, 180, 3),
+        16.0 / 9.0,
+    )));
+    assert!(shown != full(None), "the full bar shows the thumbnail");
+}

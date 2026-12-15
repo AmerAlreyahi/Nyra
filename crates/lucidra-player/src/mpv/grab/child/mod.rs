@@ -18,5 +18,5 @@ mod client;
 mod codec;
 mod serve;
 
-pub use client::{frames, frames_within, helper_pids, set_executable, shutdown};
+pub use client::{frame_at, frames, frames_within, helper_pids, set_executable, shutdown};
 pub use serve::serve;

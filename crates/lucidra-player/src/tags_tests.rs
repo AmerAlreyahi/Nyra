@@ -42,3 +42,18 @@ fn ac_audio_5_a_file_that_is_not_audio_gives_empty_tags_and_its_name() {
     assert_eq!(t.art, None);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Bug (owner, 2026-12-15): a film's name read twice. The display title is the tag's title or
+/// the file's stem, never both: a tag equal to the stem, no tag, and a different tag.
+#[test]
+fn player_bar_2_the_title_is_the_tag_or_the_stem_never_both() {
+    let p = std::path::Path::new("/films/[Reaktor] Akira - 30th Anniversary [1080p].mkv");
+    let stem = "[Reaktor] Akira - 30th Anniversary [1080p]";
+    let with = |t: Option<&str>| Tags {
+        title: t.map(String::from),
+        ..Tags::default()
+    };
+    assert_eq!(with(Some(stem)).title_or(p), stem);
+    assert_eq!(with(None).title_or(p), stem);
+    assert_eq!(with(Some("Akira")).title_or(p), "Akira");
+}

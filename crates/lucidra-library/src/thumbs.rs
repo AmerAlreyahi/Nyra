@@ -164,7 +164,7 @@ pub fn load_or_make(
 
 /// Writes `bytes` to `path` through a temp file in the same folder and a rename (a reader never
 /// sees half a thumbnail; a kill leaves at most a stray `.tmp`, removed by the next trim).
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
     fs::create_dir_all(dir)?;
     // (unique per write: two pool threads making the same thumbnail never share a temp file)
@@ -172,8 +172,12 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let tmp = path.with_extension(format!("{}-{n}.tmp", std::process::id()));
     {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
+        // (owner only: a cache file is nobody else's business)
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+        opts.open(&tmp)?.write_all(bytes)?;
     }
     fs::rename(&tmp, path).inspect_err(|_| {
         let _ = fs::remove_file(&tmp);
@@ -182,7 +186,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 /// Marks a cached thumbnail used now (its modified time is the LRU's clock), unless it was within
 /// [`TOUCH_EVERY`] (a stat, no write).
-fn touch(path: &Path) {
+pub(crate) fn touch(path: &Path) {
     let now = SystemTime::now();
     let recent = fs::metadata(path)
         .and_then(|m| m.modified())
@@ -198,6 +202,8 @@ fn touch(path: &Path) {
 /// The cache's files: (path, bytes, last used).
 fn files(cache: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
     let mut out = Vec::new();
+    // (the scrubber's seek previews live in the same budget: the same trim, the same Clear)
+    out.extend(crate::seek::files(cache));
     let Ok(fans) = fs::read_dir(folder(cache)) else {
         return out;
     };
@@ -253,6 +259,7 @@ pub fn trim(cache: &Path, cap: u64) -> u64 {
             used = used.saturating_sub(n);
         }
     }
+    crate::seek::remove_empty_folders(cache);
     used
 }
 
@@ -260,6 +267,7 @@ pub fn trim(cache: &Path, cap: u64) -> u64 {
 pub fn clear(cache: &Path) -> u64 {
     let used = usage(cache);
     let _ = fs::remove_dir_all(folder(cache));
+    let _ = fs::remove_dir_all(crate::seek::root(cache));
     used
 }
 

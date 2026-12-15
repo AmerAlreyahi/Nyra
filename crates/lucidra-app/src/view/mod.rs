@@ -580,6 +580,8 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // ponytail: the Smart albums group (Ultrawide, 4K and above, New smart album) is hidden until smart
     // albums exist (owner 2026-12-15: after v0.1.0); its routes stay so saved settings still parse.
     // Bring it back here and in `SHOWN` below when the feature lands.
+    // ponytail: the Organise group (Duplicates, Wallpapers, Storage) is hidden too (owner 2026-12-15: the
+    // Organise page moves to v0.2); same routes kept, same way back.
     let collapsed = state.settings.sidebar.collapsed;
     // (counts from the catalog snapshot, formatted once per catalog; none until it is there)
     let counted = |route: Route, it: Item<'a, Message>| -> Item<'a, Message> {
@@ -606,7 +608,7 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         ..g
     };
     // (the groups on screen, in order: each one's open/close motion goes with it by position)
-    const SHOWN: [Group; 3] = [Group::Library, Group::Media, Group::Organise];
+    const SHOWN: [Group; 2] = [Group::Library, Group::Media];
     let groups = SHOWN.map(|g| Some((state.group_x[g.index()], state.now)));
     sidebar::sidebar_with(
         Sidebar {
@@ -622,11 +624,6 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 counted_group(
                     group(Group::Media, s.g_media, &[Music, Videos]),
                     &[Music, Videos],
-                ),
-                group(
-                    Group::Organise,
-                    s.g_organise,
-                    &[Duplicates, Wallpapers, Storage],
                 ),
             ],
             // (sizes come from the library's cached stats; none yet)

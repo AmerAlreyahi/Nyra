@@ -93,6 +93,27 @@ struct Surface {
 }
 
 impl<M> wrap::Hook<M> for Surface {
+    /// A floating surface has the pointer over all of it: iced's `stack` hides the pointer from
+    /// the layers under it only where a layer above reports a look, so the padding and the
+    /// picture must report one too (else the list under a floating card keeps hovering).
+    fn mouse_interaction(
+        &self,
+        content: &Element<'_, M>,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        match content
+            .as_widget()
+            .mouse_interaction(tree, layout, cursor, viewport, renderer)
+        {
+            mouse::Interaction::None if cursor.is_over(layout.bounds()) => mouse::Interaction::Idle,
+            look => look,
+        }
+    }
+
     fn draw(
         &self,
         content: &Element<'_, M>,

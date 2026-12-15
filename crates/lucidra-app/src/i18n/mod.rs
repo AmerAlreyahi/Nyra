@@ -39,7 +39,7 @@ strings! {
     // the window buttons' tooltips (ADR 0009)
     minimise, maximise, restore, close_window,
     // sidebar
-    g_library, g_media, g_organise,
+    g_library, g_media,
     timeline, folders, albums, favorites, smart_albums, ultrawide, four_k, new_smart_album,
     music, videos, duplicates, wallpapers, storage, trash, settings,
     collapse_sidebar, expand_sidebar, storage_meter, storage_unknown,

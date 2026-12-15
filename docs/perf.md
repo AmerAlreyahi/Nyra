@@ -1201,6 +1201,23 @@ the cut): 24 MP photo 4K **131 ms, 102 MB**, 1080p **37 ms, 30 MB**; zone plate 
 and the encode dominate) 4K **302 ms, 128 MB**, 1080p 168 ms, 58 MB. On a 2-core machine the cut takes about 4x longer (the
 threads are the speed-up); it runs on a worker thread, never the UI's.
 
+## Seek previews (2026-12-15, spec SP, AC-SP-5)
+
+`cargo test --release -p lucidra-app --test seek_previews -- --nocapture` (the app's real job `seek_job`: cache check, the
+shared grab helper, 160 px decode and encode, cache write, texture bytes; helper started cold by the first hover).
+Linux, libmpv 0.37 software decoding, release. Budget: first preview <= 250 ms.
+
+| Film | First (helper cold) | Warm helper, median of 5 | From cache (next session, no helper) |
+|---|---|---|---|
+| 1080p H.264 ultrafast, 120 s (ffmpeg testsrc2, GOP 250) | 64 ms | 17 ms | 0.2 ms |
+| **1080p H.264 medium crf 22, 130 s, 784 MB (ffmpeg mandelbrot: a heavy, high-bitrate worst case), GOP 240**, 3 runs | **162-165 ms** | **127-136 ms** | **0.24-0.26 ms** |
+
+Both are inside the 250 ms budget; the cold figure includes starting the helper and loading libmpv (~70 ms of it). The seek
+goes to the nearest keyframe (one decoded frame, not a GOP). Hovering costs the UI thread a message, a <= 11-slot queue
+rebuild and a texture upload of 160 x 90 px; at most 64 textures (about 3.7 MB) are kept; no hover, no work (nothing is
+started, no timer). The grab helper's idle exit (30 s) frees libmpv as for thumbnails. Not measured here: a real
+GPU / Windows / macOS machine (the owner's runs: set `LUCIDRA_SEEK_FILM=<a film of 2 min or more>`).
+
 ## Viewer — animated GIF / WebP / APNG (2026-12-14)
 
 Command: `cargo test -p lucidra-app --test animated review_an_10 -- --nocapture` (debug build, Linux container, generated 100-frame 1920 × 1080 GIF streamed through the real `Viewer::pool()` → `mpsc` channel → `Done::Anim` → `Msg::Allocated` → `motion::once` timer pipeline).

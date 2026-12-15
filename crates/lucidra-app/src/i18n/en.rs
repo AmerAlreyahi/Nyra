@@ -20,7 +20,6 @@ pub static EN: Strings = Strings {
     close_window: "Close",
     g_library: "Library",
     g_media: "Media",
-    g_organise: "Organise",
     timeline: "Timeline",
     folders: "Folders",
     albums: "Albums",

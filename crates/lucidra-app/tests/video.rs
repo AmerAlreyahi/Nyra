@@ -275,6 +275,42 @@ fn ac_video_4_scrub_hover() {
     });
 }
 
+/// AC-SP-6: the hovered scrubber with a seek-preview picture (the made slot's frame, as the
+/// card shows it), Daylight and Sapphire, LTR and RTL; the scrubber is never mirrored.
+fn seek_thumb(s: &mut State) {
+    s.video.over.set(0, true);
+    s.video.hover = Some(RESUME_AT as f32);
+    let slot = lucidra_library::seek::slot_at(RESUME_AT, DURATION);
+    s.video
+        .seek
+        .keep(slot, handle(Scene::Beach, 160, 90, 31), 16.0 / 9.0);
+}
+
+#[test]
+fn ac_sp_6_scrub_hover_with_a_seek_thumb() {
+    check("scrub-seek-thumb", REVIEW, |s, _| seek_thumb(s));
+}
+
+/// AC-SP-6, OLED (zero slack).
+#[test]
+fn ac_sp_6_scrub_hover_with_a_seek_thumb_oled() {
+    check_oled("scrub-seek-thumb", |s, _| seek_thumb(s));
+}
+
+/// AC-SP-3: nothing made for the hovered slot, a neighbour's picture stands in; none made at all,
+/// the card is the timecode alone (the existing `scrub-hover` golden).
+#[test]
+fn ac_sp_3_the_nearest_made_picture_stands_in() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr, REVIEW);
+    s.video.duration = Some(DURATION);
+    let near = lucidra_library::seek::slot_at(RESUME_AT, DURATION);
+    assert!(s.video.seek_thumb(RESUME_AT as f32).is_none());
+    s.video
+        .seek
+        .keep(near + 2, handle(Scene::Beach, 160, 90, 1), 16.0 / 9.0);
+    assert!(s.video.seek_thumb(RESUME_AT as f32).is_some());
+}
+
 #[test]
 fn ac_video_7_subtitles_menu() {
     check("subtitles-menu", REVIEW, |s, _| subtitles_menu(s));
@@ -333,10 +369,21 @@ fn ac_video_13_shortcuts() {
 }
 
 /// AC-FP-8: the film's expanded view with the floating Up next / Info panel (rev 4 frames 4, 8):
-/// the controls card's end 16 px before the panel, Up next · ⌄ · × in the card.
+/// the controls card where it always is (centred on the window), the panel stopping above it.
 #[test]
 fn ac_fp_8_film_view_with_the_panel() {
     check("fp-film-panel", Size::new(1440.0, 900.0), |s, _| {
+        s.settings.player.panel = true;
+        let _ = s.update(lucidra_app::app::Message::Search(String::new()));
+        settle(s);
+    });
+}
+
+/// Owner, 2026-12-15: at 2000 x 563 the bar stays centred on the window; the panel stops above
+/// it where they would overlap.
+#[test]
+fn player_bar_1_film_view_with_the_panel_wide() {
+    check("fp-film-panel-wide", Size::new(2000.0, 563.0), |s, _| {
         s.settings.player.panel = true;
         let _ = s.update(lucidra_app::app::Message::Search(String::new()));
         settle(s);

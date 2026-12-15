@@ -20,7 +20,8 @@ Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single 
 
 ## ✅ Done
 
-- **Animated GIF / WebP / APNG in the Viewer** (`feat/animated`, 2026-12-14): streaming `AnimDecoder`, bounded 8-frame / 64 MiB ring, `motion::once` per-frame timer, collected `image::allocate` pre-upload + half-ring refill (**0 late frames** over 10 s at 1080p 25/50 fps; **1.67–1.68 msgs/frame**), zero-pause resize (43 µs) & flip (73 µs), zero-rewind rename, Space/`,`/`.` controls with seek accumulation, paused frame chip goldens, and review rounds 1–5 complete (merged with `claude/sleepy-cannon-e4uhiu`). Session: `docs/sessions/2026-12-14-animated.md`.
+- **Animated GIF / WebP / APNG in the Viewer** (`feat/animated`, 2026-12-14): streaming `AnimDecoder`, bounded 8-frame / 64 MiB ring, `motion::once` per-frame timer, collected `image::allocate` pre-upload + half-ring refill (realistic 1080p: 247/250 at 25 fps, 400/500 at 50 fps; **1.67–1.68 msgs/frame**), zero-pause resize (43 µs) & flip (73 µs), zero-rewind rename, Space/`,`/`.` controls with seek accumulation, paused frame chip goldens, and review rounds 1–6 complete (merged with `claude/sleepy-cannon-e4uhiu`). Session: `docs/sessions/2026-12-14-animated.md`.
+- **Seek previews on the scrubber** (branch `claude/seek-previews`, 2026-12-15): lazy slots every 10 s / 20 s through the shared grab helper (no second decoder), nearest-made fallback, cache `seek-thumbs/` trimmed with the thumbnails, 64-texture LRU; first preview 162 ms on a heavy 1080p film (budget 250). Spec `docs/specs/seek-previews.md`, session `docs/sessions/2026-12-15-seek-previews.md`, numbers `docs/perf.md`.
 - **Library search, first slice** (feat/search, 2026-12-13): FTS5 index, query language (types, dates, sizes, ratios, camera, `in:` …), title-bar search with Ctrl+K / Ctrl+F, results page, zero state; first results ≤ 23 ms p95 on 100k items. Session: `docs/sessions/2026-12-13-search.md`.
 
 | What | Where |
@@ -127,3 +128,4 @@ Every push and PR builds the app on Windows, Linux and macOS (CI job `app-build`
 - Kit-rendered screens still have square photo corners (fix after the shell lands).
 - Mirror the libmpv build before Phase 2 video (the Windows checksum is pinned).
 - Audio: CPU while playing with Now playing visible is 6.3 % of a core on lavapipe (≈1 redraw/s on a CPU renderer; was 16.6 % at 4 Hz); needs a real-GPU number (owner, `docs/perf.md`).
+- Player with Up next (owner, 2026-12-15, `docs/design/owner-decisions-2026-12-07.md` "Video Up next"): the bar never moves (done); the panel stops above it where they would overlap (done, wide and medium). **Open:** under 800 px the list should become a sheet above the bar and volume / speed / subtitles move into ⋯ (`ponytail:` in `view/video.rs` `panel_bottom`); the panel's new look (option A) is a separate task.
