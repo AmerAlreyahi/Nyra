@@ -237,3 +237,50 @@ fn review_ab_5_speed_menu_rows_send_cycle_ab_and_toggle_loop() {
         "clicking 'Loop this video' row in Speed menu must send ToggleLoop"
     );
 }
+
+/// The owner's film: its name, once (the card's title and the Up next row both read
+/// `Video::title`).
+#[test]
+fn player_bar_2_the_film_title_is_its_stem_once() {
+    let mut v = crate::video::Video::default();
+    let stem = "[Reaktor] Akira - 30th Anniversary [1080p][x265][10-bit][Dual-Audio]";
+    v.path = Some(format!("/films/{stem}.mkv").into());
+    assert_eq!(v.title(), stem);
+}
+
+fn state_at(w: f32, panel: bool) -> crate::app::State {
+    let mut s = crate::app::State::new(lucidra_core::settings::Settings::default());
+    s.window_size = iced::Size::new(w, 700.0);
+    s.settings.player.panel = panel;
+    s
+}
+
+/// Owner, 2026-12-15: the bar never moves or changes width when Up next opens.
+#[test]
+fn player_bar_1_the_card_does_not_move_when_the_panel_opens() {
+    for w in [720.0, 800.0, 1280.0, 1440.0, 2000.0] {
+        assert_eq!(
+            super::geometry(&state_at(w, false)),
+            super::geometry(&state_at(w, true))
+        );
+        let (cw, gap) = super::geometry(&state_at(w, true));
+        assert_eq!(cw, (w - 48.0).min(1200.0));
+        assert!((gap - (w - cw) / 2.0).abs() < 0.01);
+    }
+}
+
+/// The panel never covers the bar: it stops above it where they would overlap (1280, 1440),
+/// and keeps its usual inset where they cannot (2000).
+#[test]
+fn player_bar_1_the_panel_stops_above_the_bar_where_they_overlap() {
+    let edge = lucidra_kit::tokens::viewer::EDGE;
+    for w in [800.0, 1280.0, 1440.0] {
+        let s = state_at(w, true);
+        assert_eq!(
+            super::panel_bottom(&s),
+            edge + super::CARD_H + super::MENU_GAP,
+            "w {w}"
+        );
+    }
+    assert_eq!(super::panel_bottom(&state_at(2000.0, true)), edge);
+}

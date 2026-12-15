@@ -303,7 +303,7 @@ pub fn panel_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Mes
             top: v::TOP_BAR,
             // (coming in: a few px nearer the end edge while it enters)
             right: (v::EDGE - state.current.offsets().1).max(0.0),
-            bottom: v::EDGE,
+            bottom: super::video::panel_bottom(state),
             left: 0.0,
         }))
         .width(Fill)

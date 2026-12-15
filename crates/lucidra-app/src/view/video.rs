@@ -401,11 +401,12 @@ fn scrubber<'a>(v: &Video) -> Scrubber<'a, Message> {
         sc = sc.ab_span(a, b);
     }
     if let Some(at) = v.hover {
-        // ponytail: the timecode pill only; seek thumbnails are a later PR (out of scope 2)
+        // (the picture of the hovered slot, else the nearest made, else the timecode alone)
         sc = sc.hover(Hover {
             at,
+            // ponytail: no chapter title on the card; the Player does not read mpv chapters yet
             chapter: None,
-            thumb: None,
+            thumb: v.seek_thumb(at),
         });
     }
     sc
@@ -512,25 +513,25 @@ fn title_room(card_w: f32, v: &Video, s: &'static Strings) -> f32 {
     (inner - transport - end - chips_w - 3.0 * 4.0 - 24.0).max(40.0)
 }
 
-/// The controls card's width and its distance from the window's end edge: centred, at most
-/// 1200; with the Up next panel open, its end edge 16 px before the panel (rev 4 §3.2).
+/// The controls card's width and its distance from the window's end edge: centred on the
+/// window, at most 1200, whether or not the Up next panel is open (owner, 2026-12-15: the bar
+/// never moves or changes width).
 pub(super) fn geometry(state: &State) -> (f32, f32) {
-    let w = state.window_size.width;
-    match state.settings.player.panel {
-        false => {
-            let cw = (w - 2.0 * CARD_SIDE).min(CARD_MAX);
-            (cw, (w - cw) / 2.0)
-        }
-        true => {
-            let gap = crate::current::PANEL_W + EDGE + PANEL_GAP;
-            let cw = (w - gap - CARD_SIDE).clamp(0.0, CARD_MAX);
-            (cw, gap)
-        }
-    }
+    let cw = (state.window_size.width - 2.0 * CARD_SIDE).min(CARD_MAX);
+    (cw, (state.window_size.width - cw) / 2.0)
 }
 
-/// Between the controls card and the open panel (rev 4 §3.2).
-const PANEL_GAP: f32 = 16.0;
+/// The open panel's distance from the window's bottom: `EDGE`, but above the card (and the gap
+/// a menu keeps) where the two would overlap, so the panel never covers the bar.
+// ponytail: under 800 the list should become a sheet above the bar with volume, speed and
+// subtitles moved into ⋯ (owner, 2026-12-15); until then the panel stays above the bar.
+pub(crate) fn panel_bottom(state: &State) -> f32 {
+    let (_, from_end) = geometry(state);
+    match from_end < crate::current::PANEL_W + EDGE {
+        true => EDGE + CARD_H + MENU_GAP,
+        false => EDGE,
+    }
+}
 
 /// A controls card at the bottom of the window, placed by [`geometry`].
 pub(super) fn bottom_of<'a>(state: &State, card: Element<'a, Message>) -> Element<'a, Message> {

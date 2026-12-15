@@ -96,7 +96,11 @@ impl Video {
                 self.scrubbing = false;
                 self.seek_to(f64::from(t), true);
             }
-            Msg::Hover(at) => self.hover = at,
+            Msg::Hover(at) => {
+                self.hover = at;
+                return self.seek_hover(at);
+            }
+            Msg::SeekThumb(made) => return self.seek_made(made),
             Msg::Volume(v) => {
                 let v = v.min(100);
                 settings.player.volume = v;
@@ -194,6 +198,7 @@ impl Video {
             Msg::Collapse => {
                 self.menu = None;
                 self.hover = None;
+                let _ = self.seek_hover(None);
                 self.scrubbing = false;
                 self.over.clear();
                 self.mini = true;
