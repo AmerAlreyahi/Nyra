@@ -21,6 +21,7 @@ use lucidra_library::ident::Id;
 use lucidra_library::{Catalog, Cmd, Event, Kind, Progress, Refusal, RootState, thumbs};
 use lucidra_media::image::{Pool, Rgba, Ticket, thumb};
 
+pub mod favorites;
 pub mod films;
 pub mod music_layout;
 pub mod music_page;
@@ -83,6 +84,8 @@ pub enum From {
     Search,
     /// A year card's cover: a click zooms to that year's months, it opens nothing.
     Cover,
+    /// The Favorites page's items (their order).
+    Favorites,
 }
 
 /// A grid the view and the thumbnail requests share.
@@ -94,6 +97,8 @@ pub enum Which {
     Videos,
     /// The Search page: the matches of the query, newest first, by day.
     Search,
+    /// The Favorites page: the favourite photos and videos, newest first, by day.
+    Favorites,
 }
 
 /// Items in a date order with their day sections (the Timeline's, the Videos page's).
@@ -198,6 +203,9 @@ pub enum Msg {
     PlaySong(u32, Id),
     /// The Music page's filter (docs/specs/music-filters.md).
     Music(crate::music_filter::Msg),
+    /// ♥ on or off for an item (by its asset id): shown at once, written on the db thread
+    /// (AC-FAV-1, AC-FAV-4).
+    Favorite(Id, bool),
 }
 
 /// What the library threads send (one channel for all of it).
@@ -306,8 +314,9 @@ pub struct Library {
     pub catalog: Option<Arc<Catalog>>,
     /// Bumped per catalog (the layout cache's key).
     pub generation: u64,
-    /// The sidebar's counts, formatted once per catalog: Timeline, Folders, Music, Videos.
-    pub counts: [String; 4],
+    /// The sidebar's counts, formatted once per catalog: Timeline, Folders, Music, Videos,
+    /// Favorites.
+    pub counts: [String; 5],
     /// The catalog failed to open (its words), or was replaced (the notice shows once).
     pub notice: Option<String>,
     pub states: HashMap<i64, RootState>,
@@ -327,6 +336,8 @@ pub struct Library {
     pub scroll: HashMap<Which, (f32, f32, f32)>,
     /// The Videos page's order and day sections.
     pub videos: Ordered,
+    /// The Favorites page's: the favourite photos and videos, newest first, by day.
+    pub favorites: Ordered,
     /// The Search page's query and results.
     pub hits: search::Hits,
     /// The standard media folders found on this computer (offered, never added on their own),
@@ -388,6 +399,8 @@ pub struct Library {
     to_app: Option<mpsc::UnboundedSender<Inbox>>,
     channel: u64,
     layouts: RefCell<Vec<Cached>>,
+    /// The Viewer's heart: the asset at a path in a catalog generation (`favorite_at`).
+    favorite_memo: RefCell<Option<(u64, PathBuf, Option<(Id, bool)>)>>,
     groups: RefCell<Vec<(GroupKey, Rc<Ordered>)>>,
     /// What was sent to the library (the unit tests).
     #[cfg(test)]
@@ -414,6 +427,7 @@ impl Default for Library {
             today: today(),
             scroll: HashMap::new(),
             videos: Ordered::default(),
+            favorites: Ordered::default(),
             hits: search::Hits::default(),
             found: Vec::new(),
             unticked: HashSet::new(),
@@ -448,6 +462,7 @@ impl Default for Library {
             to_app: None,
             channel: 0,
             layouts: RefCell::new(Vec::new()),
+            favorite_memo: RefCell::new(None),
             groups: RefCell::new(Vec::new()),
             #[cfg(test)]
             sent: RefCell::new(Vec::new()),
@@ -473,6 +488,8 @@ pub fn today() -> i64 {
 pub const TIMELINE_ID: &str = "library-timeline";
 /// The Videos page's scroll area (its rail scrolls it).
 pub const VIDEOS_ID: &str = "library-videos";
+/// The Favorites page's scroll area (its rail scrolls it).
+pub const FAVORITES_ID: &str = "library-favorites";
 /// The Search page's scroll area (its rail scrolls it).
 pub const RESULTS_ID: &str = "library-results";
 /// The Music page's song list.

@@ -71,7 +71,9 @@ pub(super) fn virtual_rows<'a>(
                     .collect();
                 dir::row(tiles)
                     .spacing(match which {
-                        Which::Timeline | Which::Videos | Which::Search => shape.metrics().gap,
+                        Which::Timeline | Which::Videos | Which::Search | Which::Favorites => {
+                            shape.metrics().gap
+                        }
                         Which::Folder(_) => library::FOLDER.gap,
                     })
                     .height(r.h)
@@ -103,6 +105,7 @@ pub(super) fn from_of(which: Which, shape: Shape) -> From {
         (Which::Folder(_), _) => From::Folder,
         (_, Grouping::Year) => From::Cover,
         (Which::Search, _) => From::Search,
+        (Which::Favorites, _) => From::Favorites,
         _ => From::Timeline,
     }
 }

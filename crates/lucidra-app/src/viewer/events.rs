@@ -30,6 +30,7 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                 }
                 K::Named(Named::F2) if plain => Key::Rename,
                 K::Character("z") if modifiers == keyboard::Modifiers::COMMAND => Key::Undo,
+                K::Character("d") if modifiers == keyboard::Modifiers::COMMAND => Key::Favourite,
                 K::Character(c) if !modifiers.command() && !modifiers.alt() => match (c, shift) {
                     ("+" | "=", _) => Key::ZoomIn,
                     ("-" | "_", _) => Key::ZoomOut,

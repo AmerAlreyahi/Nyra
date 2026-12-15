@@ -78,8 +78,20 @@ impl Library {
             g(cat.roots.len()),
             g(cat.audio as usize),
             g(cat.videos as usize),
+            g(cat
+                .timeline
+                .iter()
+                .filter(|&&i| cat.items[i as usize].favorite)
+                .count()),
         ];
         self.videos = Ordered::of(&cat, |k| k == Kind::Video);
+        self.favorites = Ordered::sectioned(
+            &cat,
+            cat.timeline
+                .iter()
+                .copied()
+                .filter(|&i| cat.items[i as usize].favorite),
+        );
         self.carry_hits(&cat);
         self.catalog = Some(cat.clone());
         self.make_music(&cat);
@@ -109,6 +121,7 @@ impl Library {
             Which::Timeline => (&self.sections, &self.days),
             Which::Videos => (&self.videos.sections, &self.videos.days),
             Which::Search => (&self.hits.ord.sections, &self.hits.ord.days),
+            Which::Favorites => (&self.favorites.sections, &self.favorites.days),
             Which::Folder(_) => (&[], &[]),
         }
     }
@@ -162,6 +175,7 @@ impl Library {
             Which::Timeline => &self.order,
             Which::Videos => &self.videos.order,
             Which::Search => &self.hits.ord.order,
+            Which::Favorites => &self.favorites.order,
             Which::Folder(d) => self
                 .catalog
                 .as_ref()
@@ -189,6 +203,7 @@ impl Library {
             .regrouped(by),
             Which::Videos => self.videos.regrouped(by),
             Which::Search => self.hits.ord.regrouped(by),
+            Which::Favorites => self.favorites.regrouped(by),
             Which::Folder(_) => Ordered::default(),
         };
         // ponytail: the day cut is a copy of the Timeline's fields (some hundred KB at 100k);
@@ -211,7 +226,7 @@ impl Library {
             return c.grid.clone();
         }
         let grid = match (&self.catalog, which) {
-            (Some(cat), Which::Timeline | Which::Videos | Which::Search) => {
+            (Some(cat), Which::Timeline | Which::Videos | Which::Search | Which::Favorites) => {
                 let ord = self.ordered(which, shape.grouping());
                 Grid::build(
                     ord.order.len(),

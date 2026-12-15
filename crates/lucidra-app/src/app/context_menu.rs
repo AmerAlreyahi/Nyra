@@ -232,9 +232,15 @@ impl State {
             }
             (Place::ViewerImage, Action::OpenWith) => file(self.viewer.current().cloned(), true),
             (Place::ViewerImage, Action::CopyImage) => self.copy_image(),
+            (Place::ViewerImage, Action::AddFavorite | Action::RemoveFavorite) => {
+                self.favourite_shown()
+            }
             // a library tile
             (Place::Tile { item, id, from }, Action::Open | Action::Play) => {
                 self.library_msg(library::Msg::Open(item, id, from))
+            }
+            (Place::Tile { id, .. }, Action::AddFavorite | Action::RemoveFavorite) => {
+                self.library_msg(library::Msg::Favorite(id, action == Action::AddFavorite))
             }
             (Place::Tile { item, id, .. }, Action::Copy) => {
                 // ponytail: one tile (no selection yet); Copy acts on the selection with SEL

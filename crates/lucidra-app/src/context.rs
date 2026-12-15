@@ -112,6 +112,9 @@ pub enum Action {
     Rename,
     /// The Viewer's photo: to the OS trash, with Undo (Del).
     MoveToTrash,
+    /// ♥ the photo, video or tile (AC-FAV-1): the two rows are one toggle, named by what it does now.
+    AddFavorite,
+    RemoveFavorite,
     /// The Viewer's photo as the wallpaper: a submenu, This screen / All screens (docs/specs/wallpaper.md).
     SetWallpaper,
 }
@@ -198,6 +201,8 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::HideControls => v(s.m_hide_controls, Some("H"), Icon::EyeOff, PlaybackView),
         Action::RemoveFromQueue => v(s.m_remove_queue, Some("Del"), Icon::Close, Destructive),
         Action::RemoveFolder => v(s.m_remove_folder, None, Icon::FolderMinus, Destructive),
+        Action::AddFavorite => v(s.m_add_favorite, None, Icon::Heart, Organise),
+        Action::RemoveFavorite => v(s.m_remove_favorite, None, Icon::Heart, Organise),
         Action::Rename => v(s.v_rename, Some("F2"), Icon::Pencil, Organise),
         Action::MoveToTrash => v(s.v_trash, Some("Del"), Icon::Trash, Destructive),
         // (a submenu of the Organise group, beside Rename: unlike the Player's, it acts on the file)
@@ -264,7 +269,7 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             let vw = &state.viewer;
             // (at 100 % already, fitted or set: a small photo fits at 100 %)
             let actual = vw.zoom().is_some_and(|z| (z - 1.0).abs() < 1e-3);
-            vec![
+            let mut rows = vec![
                 Row::when(ActualSize, !actual),
                 Row::when(Fit, vw.view.mode != crate::viewer::zoom::Mode::Fit),
                 Row::when(Fill, vw.view.mode != crate::viewer::zoom::Mode::Fill),
@@ -279,7 +284,12 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
                 // (dimmed until a picture is decoded, like Copy image: never on an error card)
                 Row::when(SetWallpaper, crate::viewer::picture(vw).is_some()),
                 Row::on(MoveToTrash),
-            ]
+            ];
+            // (a photo outside the library has no asset to mark: no row)
+            if let Some((_, on)) = vw.current().and_then(|p| state.library.favorite_at(p)) {
+                rows.push(Row::on(favorite_action(on)));
+            }
+            rows
         }
         Place::ViewerError => {
             let missing = state
@@ -308,6 +318,15 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             rows.push(Row::when(Copy, !offline));
             rows.push(Row::when(ShowInFolder, !offline));
             rows.push(Row::when(OpenWith, !offline));
+            // (a song has its own heart in the Player, not here)
+            if let Some(it) = lib
+                .catalog
+                .as_ref()
+                .and_then(|c| c.items.get(*item as usize))
+                .filter(|it| it.kind != lucidra_library::Kind::Audio)
+            {
+                rows.push(Row::on(favorite_action(it.favorite)));
+            }
             // ponytail: a tile's Move to Trash and Rename (the Viewer's are built, TR; the grid's
             // need the selection and the grid's own Undo, owner 2026-12-12), Info, tags and rating
             // are hidden until SEL, INFO-LIB, TAG and RATE land (owner 2026-12-07: hidden, not
@@ -367,6 +386,14 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
     // the fixed group order (stable: the order within a group is the place's)
     rows.sort_by_key(|r| vocab(r.action, s).group);
     rows
+}
+
+/// The row that toggles ♥: what it does now (AC-FAV-1).
+fn favorite_action(is_favorite: bool) -> Action {
+    match is_favorite {
+        true => Action::RemoveFavorite,
+        false => Action::AddFavorite,
+    }
 }
 
 impl Place {

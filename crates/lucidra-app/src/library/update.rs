@@ -74,6 +74,7 @@ impl Library {
                 }
                 Task::none()
             }
+            Msg::Favorite(id, on) => self.favorite(id, on),
             Msg::Jump(y) => {
                 // the offset glides to the date; at once where nothing animates
                 use lucidra_kit::motion::Moving;
@@ -287,6 +288,7 @@ impl Library {
                 // the folder's music in its order, or a search's matches, from this song
                 let seq: &[u32] = match from {
                     From::Search => &self.hits.ord.order,
+                    From::Favorites => &self.favorites.order,
                     _ => &cat.dirs[it.dir as usize].items,
                 };
                 let songs: Vec<u32> = seq
@@ -303,6 +305,7 @@ impl Library {
                 let seq: &[u32] = match from {
                     From::Timeline => &self.order,
                     From::Search => &self.hits.ord.order,
+                    From::Favorites => &self.favorites.order,
                     From::Folder | From::Cover => &cat.dirs[it.dir as usize].items,
                 };
                 let photos: Vec<u32> = seq

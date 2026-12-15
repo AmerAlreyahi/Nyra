@@ -281,6 +281,8 @@ pub enum Key {
     Rename,
     /// Ctrl+Z: take back the last trash or rename (while its toast shows).
     Undo,
+    /// Ctrl+D: the shown photo is a favourite, or no longer (AC-FAV-1).
+    Favourite,
 }
 
 #[derive(Debug, Clone)]
@@ -340,6 +342,9 @@ pub enum Msg {
     /// "Get the extension" on the missing-HEIC-decoder card (opens the Store on the click).
     GetDecoder,
     CopyPath,
+    /// ♥ on or off for the shown photo (Ctrl+D, the toolbar, the menu): the app does it, it owns
+    /// the library (AC-FAV-1).
+    Favourite,
     Slideshow(slideshow::Msg),
     /// Animated GIF / WebP / APNG playback (`docs/specs/animated.md`).
     Anim(anim::Msg),
