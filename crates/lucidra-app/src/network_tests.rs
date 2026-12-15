@@ -43,7 +43,13 @@ fn ac_set_6_the_list_is_empty_only_while_no_crate_talks_to_the_network() {
 /// `cargo metadata` of the workspace (the dependency-direction test's call).
 pub(crate) fn cargo_metadata() -> serde_json::Value {
     let out = std::process::Command::new(env!("CARGO"))
-        .args(["metadata", "--format-version", "1", "--offline"])
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--offline",
+        ])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
         .expect("cargo metadata runs");
