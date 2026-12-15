@@ -29,13 +29,7 @@ pub fn normalize_delay(delay: Duration) -> Duration {
 
 /// Converts an `image::Delay` into a normalised [`Duration`].
 pub fn from_image_delay(delay: image::Delay) -> Duration {
-    let (numer, denom) = delay.numer_denom_ms();
-    if numer == 0 || denom == 0 {
-        return FALLBACK_DELAY;
-    }
-    let ms = u64::from(numer) / u64::from(denom);
-    let rem_ns = (u64::from(numer) % u64::from(denom)) * 1_000_000 / u64::from(denom);
-    normalize_delay(Duration::from_millis(ms) + Duration::from_nanos(rem_ns))
+    normalize_delay(Duration::from(delay))
 }
 
 #[cfg(test)]

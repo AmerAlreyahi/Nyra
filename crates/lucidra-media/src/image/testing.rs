@@ -613,7 +613,9 @@ pub fn animated_gif(w: u32, h: u32, frames: &[([u8; 3], u32)], repeat: Option<u1
         }
         for &(rgb, delay_ms) in frames {
             let img = RgbaImage::from_raw(w, h, solid_rgba(w, h, rgb)).expect("rgba");
-            let delay = Delay::from_numer_denom_ms(delay_ms, 1);
+            let delay = Delay::from_saturating_duration(std::time::Duration::from_millis(
+                u64::from(delay_ms),
+            ));
             enc.encode_frame(Frame::from_parts(img, 0, 0, delay))
                 .expect("encode gif frame");
         }
