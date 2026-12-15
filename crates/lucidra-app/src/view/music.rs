@@ -9,6 +9,8 @@
 //!
 //! The rows are the queue's look (52 px rows, 40 px art), kept minimal (docs/specs/music-recent.md,
 //! docs/specs/media-folders.md list the differences from the board).
+mod filters;
+
 use iced::widget::{Space, button, column, container, responsive};
 use iced::{Border, Center, Element, Fill, Padding, Size};
 use lucidra_kit::empty_state::{self, EmptyState};
@@ -75,19 +77,40 @@ pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         MusicTab::Songs => all_songs(state, s),
         MusicTab::Recent => recent_body(state, s),
     };
-    super::library::page(title, Some(switch), body)
+    let page = super::library::page(title, Some(switch), body);
+    // (the filter's checklist and suggestions hang over the Songs page)
+    match tab {
+        MusicTab::Songs => filters::with_panels(state, s, page),
+        MusicTab::Recent => page,
+    }
 }
 
 /// All songs: a heading and the virtualised list (only the rows on screen and a screen around
 /// them are built; 10,000 songs cost what 40 do).
 fn all_songs<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    column![
-        heading(s.mu_all_songs),
-        responsive(move |size| song_rows(state, s, size))
-    ]
-    .width(Fill)
-    .height(Fill)
-    .into()
+    let rows: Element<'a, Message> = match state.library.music_shown().is_empty() {
+        true => no_match(s),
+        false => responsive(move |size| song_rows(state, s, size)).into(),
+    };
+    column![filters::bar(state, s), heading(s.mu_all_songs), rows]
+        .width(Fill)
+        .height(Fill)
+        .into()
+}
+
+/// The filter lets no song through: say so, with the way back.
+fn no_match<'a>(s: &'static Strings) -> Element<'a, Message> {
+    empty_state::placed(empty_state::empty_state(EmptyState {
+        glyph: Icon::Music,
+        headline: s.mf_no_match,
+        body: s.sr_zero_hint,
+        primary: Some((
+            s.mf_clear_all,
+            Message::Library(library::Msg::Music(crate::music_filter::Msg::Clear)),
+        )),
+        secondary: None,
+        keys: &[],
+    }))
 }
 
 /// A section heading (the Timeline's `PAGE_TITLE`).
@@ -111,15 +134,17 @@ fn song_rows<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'
         return Space::new().into();
     };
     let pitch = songs::PITCH;
-    let n = cat.songs.len();
+    let shown = lib.music_shown();
+    let n = shown.len();
     let bottom = state.clearance().max(24.0);
     let win = songs::window(lib.songs_scroll.0, size.height, n, bottom);
     let (first, last) = (win.built.start, win.built.end);
     let mut col = column![Space::new().height(first as f32 * pitch)]
         .spacing(0)
         .width(Fill);
-    for (k, song) in cat.songs[first..last].iter().enumerate() {
-        let at = first + k;
+    for k in first..last {
+        let Some(at) = shown.song(k) else { continue };
+        let song = &cat.songs[at];
         let Some(it) = cat.items.get(song.item as usize) else {
             continue;
         };

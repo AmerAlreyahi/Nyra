@@ -418,6 +418,9 @@ impl State {
             Message::Escape if self.modal == Modal::None && self.player.focus.is_some() => {
                 self.player.focus = None;
             }
+            // Esc closes the Music filter's checklist, or empties its suggestions
+            Message::Escape | Message::EscapeCaptured
+                if self.modal == Modal::None && self.library.music.escape() => {}
             // Esc ends a search: the page you came from is back where it was
             Message::Escape | Message::EscapeCaptured
                 if self.modal == Modal::None && !self.search.is_empty() =>
