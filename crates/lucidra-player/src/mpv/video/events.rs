@@ -360,6 +360,19 @@ fn sync_rotate(core: &Core) {
             core.get_i64(&of("demux-rotation"))
         })
     });
+    // DIAG (temporary)
+    eprintln!(
+        "DIAG rotate: dec={:?} params={:?} out={:?} count={:?} t0type={:?} t0rot={:?} t1type={:?} t1rot={:?} flag={:?}",
+        core.get_i64(c"video-dec-params/rotate"),
+        core.get_i64(c"video-params/rotate"),
+        core.get_i64(c"video-out-params/rotate"),
+        core.get_i64(c"track-list/count"),
+        core.get_string(c"track-list/0/type"),
+        core.get_i64(c"track-list/0/demux-rotation"),
+        core.get_string(c"track-list/1/type"),
+        core.get_i64(c"track-list/1/demux-rotation"),
+        flag
+    );
     if let Some(degrees) = flag {
         core.frames.set_rotate(degrees);
     }
