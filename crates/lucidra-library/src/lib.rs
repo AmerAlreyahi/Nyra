@@ -6,6 +6,7 @@
 //! connection; a scan runs on `lucidra-index-N` walk threads, each with a reader for the
 //! incremental check. Nothing here runs on the UI thread and nothing polls: every thread sleeps on
 //! a channel when there is no work.
+pub mod albums;
 pub mod catalog;
 pub mod db;
 pub mod edit;

@@ -279,6 +279,7 @@ fn ac_sc_1_a_window_resize_asks_the_covers_of_the_rows_it_now_shows() {
     use crate::route::Route;
     let dir = temp("resize");
     let mut s = State::new(lucidra_core::settings::Settings::default());
+    s.settings.library.music_view = lucidra_core::music_view::MusicView::Songs;
     s.window_size = iced::Size::new(1280.0, 400.0);
     s.library.show(catalog(&dir, 1000));
     s.library.cache = Some(dir.join("cache"));

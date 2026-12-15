@@ -746,10 +746,7 @@ fn card<'a>(
             lib.catalog.as_ref().is_some_and(|c| !c.roots.is_empty())
         }
         Route::Videos => !lib.videos.order.is_empty(),
-        Route::Music => {
-            lib.music_tab == crate::library::MusicTab::Songs
-                && lib.catalog.as_ref().is_some_and(|c| !c.songs.is_empty())
-        }
+        Route::Music => lib.catalog.as_ref().is_some_and(|c| !c.songs.is_empty()),
         _ => false,
     };
     let room = match scrolls {

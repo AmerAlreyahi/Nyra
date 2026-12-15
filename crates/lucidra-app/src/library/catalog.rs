@@ -81,7 +81,8 @@ impl Library {
         ];
         self.videos = Ordered::of(&cat, |k| k == Kind::Video);
         self.carry_hits(&cat);
-        self.catalog = Some(cat);
+        self.catalog = Some(cat.clone());
+        self.make_music(&cat);
         self.reorder();
         self.search_again();
     }
