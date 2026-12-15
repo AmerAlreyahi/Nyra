@@ -180,3 +180,198 @@ fn ac_audio_2_clear_empties_everything() {
     assert_eq!(q.peek_next(Advance::User), None);
     assert!(!q.has_previous());
 }
+
+/// A reference of the list: labels in list order and the current label.
+struct Model {
+    list: Vec<usize>,
+    current: Option<usize>,
+    next_label: usize,
+}
+
+/// What `Queue::next(User)` must visit from the current item with repeat off and no shuffle: the
+/// labels after it, in list order.
+fn after(m: &Model) -> Vec<usize> {
+    match m.current.and_then(|c| m.list.iter().position(|&l| l == c)) {
+        Some(p) => m.list[p + 1..].to_vec(),
+        None => m.list.clone(),
+    }
+}
+
+/// The labels `q` visits by `next(User)` from where it is (a copy: the queue is not moved).
+fn walk(q: &Queue<usize>) -> Vec<usize> {
+    let mut copy = q.clone();
+    copy.set_repeat(Repeat::Off);
+    let mut out = Vec::new();
+    while let Some(i) = copy.next(Advance::User) {
+        out.push(*copy.get(i).unwrap());
+    }
+    out
+}
+
+fn rng(state: &mut u64) -> usize {
+    *state ^= *state << 13;
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+    (*state >> 11) as usize
+}
+
+/// AC-QC-3: without shuffle the list is the play order, whatever was done to it: after picking a
+/// song, adding, removing, moving and "play next", `next` visits exactly the rows below the
+/// current one, top to bottom; with repeat all it wraps to the first row.
+#[test]
+fn ac_qc_3_the_list_order_is_the_play_order_without_shuffle() {
+    for seed in 1..40u64 {
+        let mut s = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut q: Queue<usize> = Queue::new();
+        let mut m = Model {
+            list: Vec::new(),
+            current: None,
+            next_label: 0,
+        };
+        for step in 0..120 {
+            let n = m.list.len();
+            let op = rng(&mut s) % 6;
+            let what = format!("seed {seed} step {step} op {op}");
+            match (op, n) {
+                (0, _) | (_, 0) => {
+                    let k = rng(&mut s) % 4 + 1;
+                    let labels: Vec<usize> = (m.next_label..m.next_label + k).collect();
+                    m.next_label += k;
+                    q.add(labels.clone());
+                    m.list.extend(labels);
+                }
+                (1, _) => {
+                    let i = rng(&mut s) % n;
+                    q.play(i);
+                    m.current = Some(m.list[i]);
+                }
+                (2, _) => {
+                    let i = rng(&mut s) % n;
+                    let label = m.list[i];
+                    let was_current = m.current == Some(label);
+                    q.remove(i);
+                    m.list.remove(i);
+                    if was_current {
+                        // the row that took its place (the next one down), none at the end
+                        m.current = m.list.get(i).copied();
+                    }
+                }
+                (3, _) => {
+                    let i = rng(&mut s) % n;
+                    let by = (rng(&mut s) % 5) as isize - 2;
+                    q.move_by(i, by);
+                    let to = (i as isize + by).clamp(0, n as isize - 1) as usize;
+                    let label = m.list.remove(i);
+                    m.list.insert(to, label);
+                }
+                (4, _) => {
+                    let i = rng(&mut s) % n;
+                    if let Some(c) = m.current
+                        && m.list[i] != c
+                    {
+                        q.play_next(i);
+                        let label = m.list.remove(i);
+                        let c = m.list.iter().position(|&l| l == c).unwrap();
+                        m.list.insert(c + 1, label);
+                    }
+                }
+                _ => {
+                    q.set_repeat(Repeat::All);
+                    if m.current.is_some() {
+                        let first = q.peek_next(Advance::User);
+                        let want = after(&m).first().or(m.list.first()).copied();
+                        assert_eq!(
+                            first.map(|i| q.get(i).copied().unwrap()),
+                            want,
+                            "{what}: wrap"
+                        );
+                    }
+                    q.set_repeat(Repeat::Off);
+                }
+            }
+            let items: Vec<usize> = q.items().to_vec();
+            assert_eq!(items, m.list, "{what}: list");
+            assert_eq!(q.current_item().copied(), m.current, "{what}: current");
+            assert_eq!(
+                q.play_order(),
+                (0..items.len()).collect::<Vec<_>>().as_slice(),
+                "{what}: the play order is the list"
+            );
+            if m.current.is_some() {
+                assert_eq!(walk(&q), after(&m), "{what}: next visits the rows below");
+            }
+        }
+    }
+}
+
+/// AC-QC-4: with shuffle the play order stays a permutation of the list through picks, adds and
+/// removals: the current song leads after a pick, a song added joins what is still to come, a song
+/// removed leaves the rest as it was, and `next` visits every song still to come exactly once.
+#[test]
+fn ac_qc_4_the_shuffled_play_order_stays_whole_through_edits() {
+    for seed in 1..40u64 {
+        let mut s = seed.wrapping_mul(0xD1B5_4A32_D192_ED03) | 1;
+        let mut q: Queue<usize> = Queue::new();
+        q.seed(seed);
+        q.add(0..8);
+        q.set_shuffle(true);
+        let mut next_label = 8;
+        for step in 0..120 {
+            let n = q.len();
+            let what = format!("seed {seed} step {step}");
+            match rng(&mut s) % 4 {
+                0 => {
+                    let before = walk(&q);
+                    q.add([next_label]);
+                    next_label += 1;
+                    if q.current().is_some() {
+                        let mut got = walk(&q);
+                        let added = got.iter().position(|&l| l == next_label - 1);
+                        assert!(added.is_some(), "{what}: the new song is still to come");
+                        got.remove(added.unwrap());
+                        assert_eq!(got, before, "{what}: the others keep their order");
+                    }
+                }
+                1 if n > 0 => {
+                    let i = rng(&mut s) % n;
+                    q.play(i);
+                    assert_eq!(q.play_order()[0], i, "{what}: a pick leads");
+                }
+                2 if n > 1 => {
+                    let i = rng(&mut s) % n;
+                    let label = q.items()[i];
+                    let was_current = q.current() == Some(i);
+                    let mut want = walk(&q);
+                    want.retain(|&l| l != label);
+                    q.remove(i);
+                    if !was_current && q.current().is_some() {
+                        assert_eq!(walk(&q), want, "{what}: removal leaves the order");
+                    }
+                }
+                _ => {
+                    if q.next(Advance::User).is_none() && n > 0 {
+                        q.play(0);
+                    }
+                }
+            }
+            let mut order = q.play_order().to_vec();
+            order.sort_unstable();
+            assert_eq!(
+                order,
+                (0..q.len()).collect::<Vec<_>>(),
+                "{what}: permutation"
+            );
+            if q.current().is_some() {
+                let seen = walk(&q);
+                let mut again = seen.clone();
+                again.sort_unstable();
+                again.dedup();
+                assert_eq!(again.len(), seen.len(), "{what}: a song visited twice");
+                assert!(
+                    !seen.contains(&q.current_item().copied().unwrap()),
+                    "{what}"
+                );
+            }
+        }
+    }
+}

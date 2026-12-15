@@ -171,7 +171,7 @@ impl Player {
                     self.art.retain(|(k, _)| *k != key);
                     self.art_at.insert(key.clone(), std::time::Instant::now());
                     self.art.insert(0, (key, row));
-                    self.art.truncate(ART_CACHE);
+                    self.trim_art(&p.recent);
                 }
             }
             Msg::Started(Ok(Engine(engine))) => {

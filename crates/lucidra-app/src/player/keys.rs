@@ -202,7 +202,9 @@ impl Player {
                 }
             }
         }
-        Task::none()
+        // (an edit moves rows into the asked window: their covers are asked now, not at the
+        // next scroll or song)
+        self.ask_art()
     }
 
     /// Play / pause; from nothing (or the end) the queue starts; without an engine it is made.
