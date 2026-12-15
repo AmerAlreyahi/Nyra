@@ -237,3 +237,13 @@ fn review_ab_5_speed_menu_rows_send_cycle_ab_and_toggle_loop() {
         "clicking 'Loop this video' row in Speed menu must send ToggleLoop"
     );
 }
+
+/// The owner's film: its name, once (the card's title and the Up next row both read
+/// `Video::title`).
+#[test]
+fn player_bar_2_the_film_title_is_its_stem_once() {
+    let mut v = crate::video::Video::default();
+    let stem = "[Reaktor] Akira - 30th Anniversary [1080p][x265][10-bit][Dual-Audio]";
+    v.path = Some(format!("/films/{stem}.mkv").into());
+    assert_eq!(v.title(), stem);
+}
