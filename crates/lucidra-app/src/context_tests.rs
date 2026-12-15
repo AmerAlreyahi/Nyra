@@ -3,7 +3,7 @@ use super::*;
 use crate::app::Message;
 use lucidra_core::settings::Settings;
 
-const ALL: [Action; 28] = [
+const ALL: [Action; 29] = [
     Action::Open,
     Action::Play,
     Action::Pause,
@@ -16,6 +16,7 @@ const ALL: [Action; 28] = [
     Action::Subtitles,
     Action::ActualSize,
     Action::Fit,
+    Action::Fill,
     Action::FullScreen,
     Action::Cut,
     Action::Copy,

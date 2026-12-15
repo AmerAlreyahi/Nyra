@@ -34,6 +34,7 @@ pub fn on_event(event: iced::Event, status: iced::event::Status, _: window::Id) 
                     ("+" | "=", _) => Key::ZoomIn,
                     ("-" | "_", _) => Key::ZoomOut,
                     ("0", false) => Key::Fit,
+                    ("0" | ")", true) => Key::Fill,
                     ("1", false) => Key::Actual,
                     ("2", false) => Key::Double,
                     ("r", false) => Key::RotateCw,

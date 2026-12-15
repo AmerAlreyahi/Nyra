@@ -104,7 +104,7 @@ fn viewer_rows(rtl: bool, s: &'static Strings) -> Rows {
         (s.k_v_mouse, &["Mouse 4", "Mouse 5"]),
         (s.k_v_ends, &["Home", "End"]),
         (s.k_v_zoom, &["+", "−"]),
-        (s.k_v_fit, &["0", "1"]),
+        (s.k_v_fit, &["0", "Shift 0", "1"]),
         (s.k_v_rotate, &["R", "Shift R"]),
         (s.k_v_info, &["I"]),
         (s.k_v_zen, &["Z", "H"]),
