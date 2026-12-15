@@ -15,7 +15,7 @@ use lucidra_platform::os_media::Event;
 use crate::jobs::Slot;
 
 pub use self::state::Controller;
-pub use self::update::to_app_message;
+pub use self::update::{media_key, to_app_message};
 
 /// Messages belonging to the OS media integration.
 #[derive(Debug, Clone)]

@@ -650,3 +650,17 @@ fn review3_mk_5_identical_tags_and_repeat_one_bump_play_seq() {
         "new item with identical tags must bump play_seq"
     );
 }
+
+/// AC-MK-9: a key press and the shell's copy of it count once; a later press counts again;
+/// a different command and seeks are never swallowed.
+#[test]
+fn ac_mk_9_identical_command_within_150ms_acts_once() {
+    let mut c = Controller::default();
+    let t0 = Instant::now();
+    assert!(c.accept(Event::Toggle, t0));
+    assert!(!c.accept(Event::Toggle, t0 + Duration::from_millis(40)));
+    assert!(c.accept(Event::Next, t0 + Duration::from_millis(50)));
+    assert!(c.accept(Event::Next, t0 + Duration::from_millis(400)));
+    assert!(c.accept(Event::SeekBy(5.0), t0 + Duration::from_millis(401)));
+    assert!(c.accept(Event::SeekBy(5.0), t0 + Duration::from_millis(402)));
+}
