@@ -300,6 +300,9 @@ type RowsCache = Option<(
     Rc<[u32]>,
 )>;
 
+/// The asset at a path (and whether it is a favourite) in a catalog generation.
+type FavoriteMemo = (u64, PathBuf, Option<(Id, bool)>);
+
 /// The cached layout of one grid.
 struct Cached {
     key: (Which, u64, Filter, Shape, u32),
@@ -400,7 +403,7 @@ pub struct Library {
     channel: u64,
     layouts: RefCell<Vec<Cached>>,
     /// The Viewer's heart: the asset at a path in a catalog generation (`favorite_at`).
-    favorite_memo: RefCell<Option<(u64, PathBuf, Option<(Id, bool)>)>>,
+    favorite_memo: RefCell<Option<FavoriteMemo>>,
     groups: RefCell<Vec<(GroupKey, Rc<Ordered>)>>,
     /// What was sent to the library (the unit tests).
     #[cfg(test)]
