@@ -2,6 +2,7 @@
 //! Images for the Viewer (docs/specs/image-viewer.md, ADR 0011): formats, the folder in natural
 //! order, the decoders and their levels, EXIF orientation and facts, the decode pool and a
 //! byte-budget LRU. No iced here (dependency rule): the app turns [`decode::Rgba`] into textures.
+pub mod anim;
 pub mod budget;
 pub mod cache;
 pub mod decode;
@@ -42,6 +43,10 @@ pub enum Step {
     Screen(Rgba),
     /// The full level ([`full`]).
     Full(Rgba),
+    /// The file is an animated GIF, WebP or APNG (`docs/specs/animated.md`, AC-AN-1).
+    /// Emitted only for multi-frame files; carries the already-read [`decode::SharedSource`] so
+    /// playback reuses the bytes and keeps the decode-budget reservation alive (review item 15).
+    Animated(anim::AnimInfo, decode::SharedSource),
 }
 
 /// Opens `path` for display in a `room` px stage (device px): header → preview → facts →
@@ -126,6 +131,11 @@ pub fn open_with(
     let screen = decode::screen(&src, &header, room);
     if live() {
         on(screen.map(Step::Screen));
+    }
+    if live()
+        && let Ok(Some(info)) = anim::probe_info(&src.bytes, src.format)
+    {
+        on(Ok(Step::Animated(info, src.into_shared())));
     }
 }
 

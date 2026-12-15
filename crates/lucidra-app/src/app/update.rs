@@ -572,7 +572,10 @@ impl State {
                 self.focused = on;
                 // (minimised or not: the film's pictures are held back while nobody sees them)
                 match (on, self.window) {
-                    (true, _) => self.video.set_hidden(false),
+                    (true, _) => {
+                        self.video.set_hidden(false);
+                        self.viewer.set_hidden(false);
+                    }
                     (false, Some(id)) => {
                         return window::is_minimized(id)
                             .map(|m| Message::Minimised(m.unwrap_or(false)));
@@ -582,6 +585,7 @@ impl State {
             }
             Message::Minimised(hidden) => {
                 self.video.set_hidden(hidden);
+                self.viewer.set_hidden(hidden);
             }
             Message::SnapHot(hot) => self.maximise_hot = hot,
             Message::Wallpaper(scope, at) => return self.wallpaper_at(scope, at),
