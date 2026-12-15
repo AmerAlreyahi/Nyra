@@ -1465,6 +1465,28 @@ fn dotted_sheet() {
 }
 
 #[test]
+fn glow_sheet() {
+    use crate::glow::glow;
+    let rows = vec![
+        row("the logo's halo", Act::Rest, |_| {
+            let logo = container(
+                iced::widget::image(crate::logo::logo(64))
+                    .width(64)
+                    .height(64),
+            )
+            .center(Fill);
+            glow(logo, 0.18, 60.0, 65.0)
+        }),
+        row("a round photo in its ring", Act::Rest, |_| {
+            container(crate::chip::avatar_ring(crate::logo::logo(36), 36.0))
+                .center(Fill)
+                .into()
+        }),
+    ];
+    sheet("glow", Size::new(200.0, 130.0), &rows);
+}
+
+#[test]
 fn table_sheet() {
     use crate::table;
     let rows = vec![row("hot / rest", Act::Rest, |_| {
