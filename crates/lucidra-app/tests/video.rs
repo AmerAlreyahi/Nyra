@@ -826,6 +826,67 @@ fn ac_vz_6_video_size_menu_in_more() {
     });
 }
 
+/// The wide bar's `⋯` opens the same menu as the narrow bar's: a click somewhere on the bar's end
+/// sends `Menu::More`, and the menu it opens lists Video size and speed.
+fn more_clicks(s: &State, size: Size) -> usize {
+    use lucidra_app::app::Message;
+    use lucidra_app::video::Msg;
+    // (the card is centred, 24 px off each side, at most 1200: its end edge; `⋯` is the second
+    // button from it)
+    let end = (size.width + (size.width - 48.0).min(1200.0)) / 2.0;
+    let points: Vec<iced::Point> = (0..9)
+        .flat_map(|r| (0..14).map(move |c| (r, c)))
+        .map(|(r, c)| {
+            iced::Point::new(
+                end - 130.0 + 8.0 * c as f32,
+                size.height - 100.0 + 10.0 * r as f32,
+            )
+        })
+        .collect();
+    let sent = lucidra_kit::testing::shot::clicks(|| lucidra_app::view::view(s), size, &points);
+    (sent.iter())
+        .filter(|m| matches!(m, Message::Video(Msg::Menu(Menu::More))))
+        .count()
+}
+
+/// AC-MORE-1: the wide bar has `⋯` at its end (1280 and 1920 wide), and its menu is the narrow
+/// bar's own: Video size and speed rows.
+#[test]
+fn ac_more_1_the_wide_bar_has_more() {
+    for size in [REVIEW, WIDE] {
+        let mut s = state(ThemeId::Sapphire, Direction::Ltr, size);
+        s.video.over.set(0, true);
+        assert!(!s.video.narrow());
+        assert!(more_clicks(&s, size) > 0, "{size:?}: no ⋯ on the bar");
+        s.video.menu = Some(Menu::More);
+        let words = lucidra_kit::testing::shot::texts(lucidra_app::view::view(&s));
+        let t = lucidra_app::i18n::s();
+        for w in [t.p_video_size, t.p_speed, t.p_ab_loop] {
+            assert!(
+                words.iter().any(|x| x == w),
+                "{size:?}: {w} not in {words:?}"
+            );
+        }
+    }
+}
+
+/// AC-MORE-2: the wide bar with the `⋯` menu open (1280 x 800), and with Video size open from it.
+#[test]
+fn ac_more_2_wide_bar_with_the_menu_open() {
+    check("more-wide", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::More);
+    });
+    check("size-wide", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::VideoSize);
+    });
+    check_oled("more-wide", |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::More);
+    });
+}
+
 /// AC-VZ-6: the right-click menu's Video size submenu (the current one marked).
 #[test]
 fn ac_vz_6_video_size_submenu_of_the_picture_menu() {
