@@ -751,8 +751,12 @@ impl State {
                 self.os_media.cover_loaded(key, bytes);
             }
             Message::OsMedia(os_media::Msg::Event(ev)) => {
-                if let Some(msg) =
-                    os_media::to_app_message(ev, self.current_item(), &self.player, &self.video)
+                // (off in Settings: no control from the keyboard either; a key and the shell's
+                // copy of the same press count once)
+                if self.settings.player.media_keys
+                    && self.os_media.accept(ev, self.now)
+                    && let Some(msg) =
+                        os_media::to_app_message(ev, self.current_item(), &self.player, &self.video)
                 {
                     return self.step(msg);
                 }
