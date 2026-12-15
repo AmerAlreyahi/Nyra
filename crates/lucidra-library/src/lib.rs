@@ -21,6 +21,8 @@ pub mod seek;
 pub mod thumbs;
 #[cfg(test)]
 mod thumbs_film_tests;
+#[cfg(test)]
+mod thumbs_tiers_tests;
 pub mod walk;
 
 use std::collections::{HashSet, VecDeque};
