@@ -802,3 +802,39 @@ fn settings_pages_oled_and_licence() {
         },
     );
 }
+
+/// AC-SA2-2: the search window against `design/canvas/Search-Approved-A2*.dc.html`: the bar idle
+/// (before), the window open with an empty field, and with recent searches. Daylight and
+/// Sapphire, LTR and RTL, then OLED. Files `shell-search-a2-<idle|open|recent>-...`.
+fn recents(s: &mut State) {
+    s.settings.general.recent_searches = [
+        "beach 2024",
+        "artist:Leo Rojas",
+        "screenshots",
+        "type:video year:2025",
+        "Joji",
+    ]
+    .map(String::from)
+    .to_vec();
+}
+
+fn search_open(s: &mut State) {
+    let _ = s.update(Message::FocusSearch);
+    assert_eq!(s.modal, Modal::Search);
+}
+
+#[test]
+fn ac_sa2_2_search_window_goldens() {
+    check("search-a2-idle", &[1.0], |_| {});
+    check("search-a2-open", &[1.0], search_open);
+    check("search-a2-recent", &[1.0], |s| {
+        recents(s);
+        search_open(s);
+    });
+    check_oled("search-a2-idle", |_| {});
+    check_oled("search-a2-open", search_open);
+    check_oled("search-a2-recent", |s| {
+        recents(s);
+        search_open(s);
+    });
+}
