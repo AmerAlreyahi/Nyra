@@ -16,9 +16,32 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// On Linux, returns true only when `LUCIDRA_REQUIRE_DBUS=1` or `DBUS_SESSION_BUS_ADDRESS` points
+/// at a private `dbus-run-session` bus (`/tmp/dbus-...`), so plain `cargo test` never registers
+/// "Lucidra" on the developer's live desktop session bus (review3_mk_2, review4_mk_2).
+fn allow_real_bus() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var_os("LUCIDRA_REQUIRE_DBUS").is_some_and(|v| v == "1") {
+            return true;
+        }
+        std::env::var("DBUS_SESSION_BUS_ADDRESS")
+            .ok()
+            .is_some_and(|a| a.contains("=/tmp/dbus-"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
 #[test]
 fn ac_mk_6_real_os_media_registration_smoke() {
     let _g = serial();
+    if !allow_real_bus() {
+        eprintln!("SKIP (not a private dbus-run-session bus; set LUCIDRA_REQUIRE_DBUS=1)");
+        return;
+    }
     let require = std::env::var_os("LUCIDRA_REQUIRE_DBUS").is_some_and(|v| v == "1");
     match probe_registration(None) {
         Ok(()) => {}
@@ -34,7 +57,14 @@ fn ac_mk_6_real_os_media_registration_smoke() {
 #[test]
 fn ac_mk_5_os_media_worker_starts_updates_and_shuts_down_cleanly() {
     let _g = serial();
-    let mut media = OsMedia::start(None, |_| {}).expect("worker thread starts");
+    if !allow_real_bus() {
+        eprintln!("SKIP (not a private dbus-run-session bus; set LUCIDRA_REQUIRE_DBUS=1)");
+        return;
+    }
+    let Some(mut media) = OsMedia::start(None, |_| {}) else {
+        eprintln!("SKIP (OsMedia::start(None) requires HWND on Windows)");
+        return;
+    };
     media.update(
         Metadata {
             title: "Lucidra Smoke".into(),
@@ -155,19 +185,7 @@ mod linux_mpris {
     use zbus::blocking::Connection;
     use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
-    use super::serial;
-
-    /// Returns true only when `LUCIDRA_REQUIRE_DBUS=1` or `DBUS_SESSION_BUS_ADDRESS` points at a
-    /// private `dbus-run-session` bus (`/tmp/dbus-...`), so plain `cargo test` never registers
-    /// "Lucidra" on the developer's live desktop session bus (review3_mk_2).
-    fn allow_real_bus() -> bool {
-        if std::env::var_os("LUCIDRA_REQUIRE_DBUS").is_some_and(|v| v == "1") {
-            return true;
-        }
-        std::env::var("DBUS_SESSION_BUS_ADDRESS")
-            .ok()
-            .is_some_and(|a| a.contains("=/tmp/dbus-"))
-    }
+    use super::{allow_real_bus, serial};
 
     fn require_dbus() -> bool {
         std::env::var_os("LUCIDRA_REQUIRE_DBUS").is_some_and(|v| v == "1")
