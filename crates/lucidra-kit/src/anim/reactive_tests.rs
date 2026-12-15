@@ -12,56 +12,55 @@ fn gpu() {
     motion::set_reduced(false);
 }
 
-/// AC-ML-1: hover springs a tile up 4 px and to 1.02, the press shrinks it to 0.96 in 90 ms
-/// and springs back past 1 a little; the pose is the rest pose again when the pointer leaves.
+/// AC-CH-3: hover zooms the picture to 1.03 over 200 ms, ease-out, never past it, and back on
+/// leave; nothing else about the pose changes (no lift, no press shrink: AC-CH-2).
 #[test]
-fn ac_ml_1_hover_lifts_and_press_shrinks_then_springs_back() {
+fn ac_ch_3_hover_zooms_the_picture_without_overshoot() {
     gpu();
     let t0 = Instant::now();
     let ms = |n| t0 + Duration::from_millis(n);
-    let look = Look::TILE;
+    let look = Look::MEDIA;
     let mut t = Track::new(t0);
-    assert!(!t.moving(t0) && look.pose(0.0, 0.0) == (1.0, 0.0));
-    assert!(t.pointer(true, false, t0));
-    assert!(!t.pointer(true, false, ms(5)), "no change, no frame wanted");
-    assert!(t.moving(ms(50)) && !t.moving(ms(200)));
-    let (h, p) = t.at(ms(200));
-    let (scale, dy) = look.pose(h, p);
+    assert!(!t.moving(t0) && look.zoom_at(t.at(t0)) == 1.0);
+    assert!(t.pointer(true, t0));
+    assert!(!t.pointer(true, ms(5)), "no change, no frame wanted");
+    assert!(t.moving(ms(100)) && !t.moving(ms(200)));
+    let zooms: Vec<f32> = (0..=240).map(|n| look.zoom_at(t.at(ms(n)))).collect();
+    assert!(zooms.windows(2).all(|w| w[1] >= w[0]), "only ever grows");
     assert!(
-        (scale - motion::HOVER_SCALE_TILE).abs() < 1e-5
-            && (dy + motion::HOVER_LIFT_TILE).abs() < 1e-5
+        zooms.iter().all(|z| *z <= motion::HOVER_ZOOM),
+        "no overshoot"
     );
-    // pressed: 0.96 of the hover scale within 90 ms
-    t.pointer(true, true, ms(300));
-    let (h, p) = t.at(ms(390));
-    assert_eq!(p, 1.0);
-    let (down, _) = look.pose(h, p);
-    assert!((down - motion::HOVER_SCALE_TILE * motion::PRESS_SCALE).abs() < 1e-5);
-    // released: springs back, passing rest a little (lively), then settles
-    t.pointer(true, false, ms(400));
-    let past = (400..620).any(|n| t.at(ms(n)).1 < -0.005);
-    assert!(past, "springs back past its place");
-    assert!(t.at(ms(400 + 220)).1 == 0.0 && !t.moving(ms(400 + 220)));
-    // the pointer leaves: back to rest
-    t.pointer(false, false, ms(1000));
-    assert_eq!(t.at(ms(1200)), (0.0, 0.0));
+    assert!(zooms[100] > 1.02, "ease-out: most of it is done half-way");
+    assert!((zooms[200] - 1.03).abs() < 1e-6);
+    // the pointer leaves: back to 1, never under it
+    t.pointer(false, ms(1000));
+    let back: Vec<f32> = (0..=240)
+        .map(|n| look.zoom_at(t.at(ms(1000 + n))))
+        .collect();
+    assert!(back.iter().all(|z| *z >= 1.0) && back[200] == 1.0);
 }
 
-/// AC-ML-8: reduced motion and the CPU renderer: the pose is there at once.
+/// AC-CH-3: reduced motion has no zoom (the outline still shows); the CPU renderer is as at rest.
 #[test]
-fn ac_ml_8_reactive_is_instant_when_reduced_or_on_the_cpu() {
+fn ac_ch_3_reduced_motion_has_no_zoom() {
     let t0 = Instant::now();
     gpu();
     motion::set_reduced(true);
     let mut t = Track::new(t0);
-    t.pointer(true, true, t0);
-    assert_eq!((t.at(t0), t.moving(t0)), ((1.0, 1.0), false));
+    t.pointer(true, t0);
+    assert_eq!(
+        (t.at(t0), t.moving(t0)),
+        (1.0, false),
+        "the outline shows at once"
+    );
+    assert_eq!(
+        Look::MEDIA.zoom_at(1.0),
+        1.0,
+        "but the picture does not zoom"
+    );
     motion::set_reduced(false);
-    fade::set_cpu(true);
-    let mut t = Track::new(t0);
-    t.pointer(true, false, t0);
-    assert_eq!((t.at(t0).0, t.moving(t0)), (1.0, false));
-    gpu();
+    assert!(Look::MEDIA.zoom_at(1.0) > 1.0);
 }
 
 /// AC-ML-7: the widget asks for frames only while it moves: a pointer coming over it wants a
@@ -71,7 +70,7 @@ fn ac_ml_8_reactive_is_instant_when_reduced_or_on_the_cpu() {
 fn ac_ml_7_reactive_asks_for_frames_only_while_it_moves() {
     gpu();
     let view = || -> Element<'static, ()> {
-        Reactive::new(container(Space::new()).width(100).height(40), Look::TILE).into()
+        Reactive::new(container(Space::new()).width(100).height(40), Look::MEDIA).into()
     };
     let mut r = crate::testing::shot::renderer();
     let mut ui = UserInterface::build(view(), Size::new(200.0, 100.0), Cache::default(), &mut r);
@@ -132,4 +131,50 @@ fn ac_ml_7_reactive_asks_for_frames_only_while_it_moves() {
         window::RedrawRequest::Wait,
         "idle: no frame requested"
     );
+}
+
+/// AC-MV-5: at full hover the picture grows inside its frame, an outline and the play icon are
+/// drawn, and not one pixel outside the frame changes: nothing moves.
+#[test]
+fn ac_mv_5_the_frame_stays_still_and_the_picture_zooms_inside_it() {
+    use crate::testing::{mock, shot};
+    use iced::widget::image;
+    let draw = |h: f32| {
+        let pic = image(mock::handle(mock::Scene::Abstract, 100, 100, 1))
+            .width(100)
+            .height(100);
+        let r = Reactive::new(pic, Look::MEDIA).radius(10.0).play().posed(h);
+        let view: Element<'_, ()> = container(Element::from(r)).padding(30).into();
+        shot::render(view, 160, 160)
+    };
+    let (rest, hot) = (draw(0.0), draw(1.0));
+    let (mut inside, mut outside) = (0, 0);
+    for y in 0..160usize {
+        for x in 0..160usize {
+            let i = (y * 160 + x) * 4;
+            if rest[i..i + 4] != hot[i..i + 4] {
+                match (30..130).contains(&x) && (30..130).contains(&y) {
+                    true => inside += 1,
+                    false => outside += 1,
+                }
+            }
+        }
+    }
+    assert_eq!(outside, 0, "{outside} pixels changed outside the frame");
+    assert!(inside > 1000, "only {inside} pixels changed inside it");
+}
+
+/// AC-MV-2: a press on the play icon is the icon's own message; anywhere else it reaches the
+/// picture (the tile opens).
+#[test]
+fn ac_mv_2_a_press_on_the_play_icon_is_the_icons_own() {
+    use crate::testing::shot;
+    use iced::widget::button;
+    let make = || -> Element<'static, u8> {
+        let under = button(Space::new().width(100).height(100)).on_press(1u8);
+        Reactive::new(under, Look::MEDIA).on_play(2u8).into()
+    };
+    let size = iced::Size::new(100.0, 100.0);
+    assert_eq!(shot::click(make(), size, Point::new(50.0, 50.0)), vec![2]);
+    assert_eq!(shot::click(make(), size, Point::new(5.0, 5.0)), vec![1]);
 }

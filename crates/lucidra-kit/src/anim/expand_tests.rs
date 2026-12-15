@@ -69,9 +69,9 @@ fn ac_ml_1_expand_moves_what_is_around_it() {
     );
 }
 
-/// AC-ML-1: the length overshoots by at most 6 % opening and never goes below 0 closing.
+/// AC-ML-1 / AC-CH-1: the length never passes its full size opening and never goes below 0 closing.
 #[test]
-fn ac_ml_1_expand_overshoots_a_little_and_closes_without_going_under() {
+fn ac_ml_1_expand_never_overshoots_and_closes_without_going_under() {
     gpu();
     let t0 = Instant::now();
     let mut e = Expand::new(false, t0);
@@ -79,7 +79,7 @@ fn ac_ml_1_expand_overshoots_a_little_and_closes_without_going_under() {
     let top = (0..=300)
         .map(|t| e.length(t0 + Duration::from_millis(t), 100.0))
         .fold(0.0f32, f32::max);
-    assert!(top > 100.0 && top <= 106.0, "{top}");
+    assert!(top == 100.0, "{top}");
     let t1 = t0 + Duration::from_secs(1);
     e.set(false, t1);
     assert!((0..=240).all(|t| e.length(t1 + Duration::from_millis(t), 100.0) >= 0.0));

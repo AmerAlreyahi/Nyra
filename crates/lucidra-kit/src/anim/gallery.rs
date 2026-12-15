@@ -277,23 +277,22 @@ pub fn cells() -> Vec<Cell> {
                 .into()
             },
         ),
-        reactive("HOVER  Reactive (Lift)", Look::TILE, false),
-        reactive("PRESS  Reactive (Press)", Look::TILE, true),
+        reactive("HOVER  Reactive (Zoom)", Look::MEDIA),
     ]
 }
 
-/// A `Reactive` as the pointer brings it: over the card from `t0` (and pressed, if `press`).
-fn reactive(name: &'static str, look: Look, press: bool) -> Cell {
+/// A `Reactive` as the pointer brings it: over the card from `t0`.
+fn reactive(name: &'static str, look: Look) -> Cell {
     let at = move |t0: Instant| {
         let mut t = Track::new(t0);
-        t.pointer(true, press, t0);
+        t.pointer(true, t0);
         t
     };
     Cell {
         name,
         view: Box::new(move |t0, now| {
-            let (h, p) = at(t0).at(now);
-            centred(Reactive::new(card("Tile"), look).posed(h, p).into())
+            let h = at(t0).at(now);
+            centred(Reactive::new(card("Tile"), look).play().posed(h).into())
         }),
         moving: Box::new(move |t0, now| at(t0).moving(now)),
     }

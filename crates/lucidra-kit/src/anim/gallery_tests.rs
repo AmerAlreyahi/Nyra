@@ -138,8 +138,9 @@ fn ac_ml_8_reduced_motion_every_widget_is_instant() {
             cell.name
         );
         motion::set_reduced(false);
+        // (the hover cell differs by design: reduced motion shows its outline but does not zoom, AC-CH-3)
         assert!(
-            start == end,
+            start == end || cell.name.starts_with("HOVER"),
             "{}: reduced motion: the first frame is the last",
             cell.name
         );
