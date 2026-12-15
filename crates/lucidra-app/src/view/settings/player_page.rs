@@ -5,29 +5,6 @@ use super::*;
 use iced::widget::column;
 use lucidra_core::settings::{SLIDESHOW_INTERVALS, SlideshowTransition};
 
-/// One setting row (title + description on the start side, control on the end side).
-fn setting_row<'a>(
-    name: &'a str,
-    desc: &'a str,
-    control: Element<'a, Message>,
-    spot: Spot,
-    mark: Option<(Spot, f32)>,
-) -> Element<'a, Message> {
-    markable(
-        dir::row([
-            column![text::text(CHOICE, name), lines(sub(DESC, desc))]
-                .spacing(2)
-                .width(Fill)
-                .align_x(dir::start())
-                .into(),
-            control,
-        ])
-        .spacing(16)
-        .align_y(Center),
-        marked_by(mark, spot),
-    )
-}
-
 /// Player (AC-AUDIO-8, AC-VIDEO-12): the canvas `SettingsModal-Player`'s Video group (hardware
 /// decoding) and its Audio group (gapless, ReplayGain, the volume, the skip interval), a row
 /// each.
@@ -88,12 +65,6 @@ pub(super) fn player<'a>(
         ),
         Spot::Skip,
     );
-    let heading = |words: &'a str| {
-        container(text::text(H2, words))
-            .width(Fill)
-            .align_x(dir::start())
-            .padding(MARK_PAD)
-    };
     // Video (AC-VIDEO-12): hardware decoding, Auto (recommended) or Off, as the canvas's
     // dropdown; resume, skip and keep-awake options of the canvas arrive with later PRs
     let hwdec = line(

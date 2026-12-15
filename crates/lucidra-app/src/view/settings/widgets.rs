@@ -138,3 +138,35 @@ pub(super) fn pairs<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message>
     }
     out.into()
 }
+
+/// One setting row (title + description on the start side, control on the end side).
+pub(super) fn setting_row<'a>(
+    name: &'a str,
+    desc: impl iced::widget::text::IntoFragment<'a>,
+    control: Element<'a, Message>,
+    spot: Spot,
+    mark: Option<(Spot, f32)>,
+) -> Element<'a, Message> {
+    markable(
+        dir::row([
+            column![text::text(CHOICE, name), lines(sub(DESC, desc))]
+                .spacing(2)
+                .width(Fill)
+                .align_x(dir::start())
+                .into(),
+            control,
+        ])
+        .spacing(16)
+        .align_y(Center),
+        marked_by(mark, spot),
+    )
+}
+
+/// A section's head: its name, level with the rows' text.
+pub(super) fn heading<'a>(words: &'a str) -> Element<'a, Message> {
+    container(text::text(H2, words))
+        .width(Fill)
+        .align_x(dir::start())
+        .padding(MARK_PAD)
+        .into()
+}

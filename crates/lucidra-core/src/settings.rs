@@ -667,6 +667,21 @@ impl Video {
     }
 }
 
+/// Settings › General (docs/specs/settings-pages.md AC-SET-1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct General {
+    /// Start on the page that was open last time (the default); off: start on the Timeline.
+    #[serde(deserialize_with = "lenient_true")]
+    pub start_last: bool,
+}
+
+impl Default for General {
+    fn default() -> General {
+        General { start_last: true }
+    }
+}
+
 /// Everything Lucidra remembers between runs (global scope, spec §11).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -678,6 +693,7 @@ pub struct Settings {
     pub viewer: Viewer,
     pub video: Video,
     pub library: Library,
+    pub general: General,
     /// The last page shown (a route id; the app ignores one it does not know).
     #[serde(deserialize_with = "lenient")]
     pub last_route: String,

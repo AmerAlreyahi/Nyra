@@ -2372,6 +2372,7 @@ version = "0.0.0"
 dependencies = [
  "iced",
  "iced_runtime",
+ "lucidra-build-id",
  "lucidra-core",
  "lucidra-ext",
  "lucidra-kit",

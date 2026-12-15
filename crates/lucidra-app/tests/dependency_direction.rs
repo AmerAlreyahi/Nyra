@@ -17,6 +17,7 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
                 "lucidra-platform",
                 "lucidra-sources",
                 "lucidra-ext",
+                "lucidra-build-id",
             ][..],
         ),
         ("lucidra-kit", &[][..]),
