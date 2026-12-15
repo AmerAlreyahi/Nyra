@@ -472,6 +472,10 @@ pub struct Player {
     /// Settings › Player › Media keys and system controls (AC-MK-4; on by default).
     #[serde(deserialize_with = "lenient_true")]
     pub media_keys: bool,
+    /// Settings › Player › Keep playing music when the window is closed (AC-BG-3; on by default):
+    /// ✕ hides the window (tray icon) while a song is loaded; off, ✕ always quits.
+    #[serde(deserialize_with = "lenient_true")]
+    pub background_music: bool,
     /// Settings › Player › Play the next video automatically (AC-NV-2): at a film's end the next
     /// one in its folder starts after the Up next card's 5 s. On by default.
     #[serde(deserialize_with = "lenient_true")]
@@ -588,6 +592,7 @@ impl Default for Player {
             queue_position: 0.0,
             hwdec: true,
             media_keys: true,
+            background_music: true,
             autoplay_next: true,
             corner: Corner::End,
             panel: false,

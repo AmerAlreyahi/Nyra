@@ -43,6 +43,10 @@ impl State {
         if let Some(os) = self.os_media.subscription() {
             subs.push(os.map(Message::OsMedia));
         }
+        // (the tray icon's clicks and menu: a channel, only while a tray exists; no polling)
+        if let Some(tray) = self.bg.subscription() {
+            subs.push(tray.map(Message::Tray));
+        }
         // (the current media's beat: only while the Resume toast counts down or the song
         // stage's chrome may hide; nothing while idle, AC-FP-11)
         // (a drag of the floating player: its release anywhere — outside the content card or the

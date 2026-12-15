@@ -11,6 +11,7 @@ impl State {
             primary.stop();
         }
         // where the queue and the film are, then everything pending, saved
+        self.bg.drop_tray();
         self.os_media.shutdown();
         self.player.remember(&mut self.settings.player);
         self.video.remember(&mut self.settings);
@@ -44,7 +45,7 @@ impl State {
             Chrome::Resize(direction) => WindowAct::Resize(direction),
         };
         match (press, self.window) {
-            (WindowAct::Close, Some(id)) => self.close(id),
+            (WindowAct::Close, Some(id)) => self.close_requested(id),
             (act, Some(id)) => act.on(id),
             // (no Opened event seen yet: ask iced for the window)
             (WindowAct::Close, None) => {

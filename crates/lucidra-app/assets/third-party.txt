@@ -28,6 +28,7 @@ symphonia	MPL-2.0
 tiny-skia	BSD-3-Clause
 toml	MIT OR Apache-2.0
 trash	MIT
+tray-icon	MIT OR Apache-2.0
 turbojpeg	Unlicense OR MIT
 windows	MIT OR Apache-2.0
 windows-sys	MIT OR Apache-2.0
