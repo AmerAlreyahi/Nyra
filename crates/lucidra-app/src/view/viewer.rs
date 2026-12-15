@@ -67,7 +67,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let area = vw.viewport;
     let mut layers: Vec<Element<'a, Message>> = vec![media::stage(stage_kind, Space::new())];
     if glows {
-        layers.push(lucidra_kit::glow::glow());
+        layers.push(lucidra_kit::glow::window());
     }
     if vw.slideshow.active {
         let controls_on = vw.slideshow.controls;

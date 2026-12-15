@@ -106,6 +106,8 @@ fn clip_poly(pts: &[Point], w: f32, h: f32, half: Half) -> Vec<Point> {
 }
 
 fn fill_clipped(frame: &mut Frame, r: Rectangle, w: f32, h: f32, half: Half, col: Color, rad: f32) {
+    // (a canvas draws no widget colour of the fade scope's: it applies it itself)
+    let col = super::fade::apply(col);
     if half == Half::Full {
         if rad > 0.0 {
             frame.fill(
@@ -304,7 +306,7 @@ impl<Message> canvas::Program<Message> for MiniWindow {
             frame.stroke(
                 &border,
                 Stroke::default()
-                    .with_color(fixed::MINI_BORDER)
+                    .with_color(super::fade::apply(fixed::MINI_BORDER))
                     .with_width(1.0),
             );
         }
@@ -351,7 +353,7 @@ impl<Message> canvas::Program<Message> for LookMini {
         // dark desktop backdrop (.mw.lk, soft 9 px corners)
         frame.fill(
             &Path::rounded_rectangle(Point::ORIGIN, bounds.size(), radius::CONTROL.into()),
-            fixed::LOOK_MINI_BG,
+            super::fade::apply(fixed::LOOK_MINI_BG),
         );
         // soft inset glow (concentric rings fading inward in `b`)
         let steps = 6;
@@ -369,7 +371,10 @@ impl<Message> canvas::Program<Message> for LookMini {
                 frame.stroke(
                     &p,
                     Stroke::default()
-                        .with_color(with_alpha(Color { a: 1.0, ..self.b }, alpha))
+                        .with_color(super::fade::apply(with_alpha(
+                            Color { a: 1.0, ..self.b },
+                            alpha,
+                        )))
                         .with_width(2.5),
                 );
             }
@@ -382,7 +387,9 @@ impl<Message> canvas::Program<Message> for LookMini {
         );
         frame.stroke(
             &border,
-            Stroke::default().with_color(self.a).with_width(2.0),
+            Stroke::default()
+                .with_color(super::fade::apply(self.a))
+                .with_width(2.0),
         );
 
         // inner mini light window (.lkw: 18% left/right, 20% top/bottom)
@@ -392,13 +399,13 @@ impl<Message> canvas::Program<Message> for LookMini {
         let wh = h * 0.60;
         frame.fill(
             &Path::rounded_rectangle(Point::new(wx, wy), Size::new(ww, wh), 5.0.into()),
-            fixed::LOOK_MINI_WIN,
+            super::fade::apply(fixed::LOOK_MINI_WIN),
         );
         // two grey bars inside .lkw
         let pad_x = ww * 0.10;
         let pad_y = wh * 0.16;
         let bar_h = (wh * 0.10).clamp(3.0, 4.5);
-        let bar_col = fixed::LOOK_MINI_BAR;
+        let bar_col = super::fade::apply(fixed::LOOK_MINI_BAR);
         frame.fill(
             &Path::rounded_rectangle(
                 Point::new(wx + pad_x, wy + pad_y),

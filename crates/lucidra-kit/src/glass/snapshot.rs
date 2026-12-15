@@ -106,6 +106,37 @@ pub fn frosted<'a, M: 'a>(radius: f32, card: impl Into<Element<'a, M>>) -> Eleme
     wrap::wrap(card, Frosted { radius })
 }
 
+/// The whole window behind a dialog, frosted (Settings: the focus is on the dialog): glass with
+/// no shape and no rim over the open [`snapshot`]'s picture, in OLED too (dark, then dimmed to
+/// black by the caller). Nothing where there is no glass (the dim alone, as before).
+pub fn veil<'a, M: 'a>() -> Element<'a, M> {
+    wrap::wrap(
+        iced::widget::Space::new()
+            .width(iced::Fill)
+            .height(iced::Fill),
+        Veil,
+    )
+}
+
+struct Veil;
+
+impl<M> wrap::Hook<M> for Veil {
+    fn draw(
+        &self,
+        _: &Element<'_, M>,
+        _: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        _: mouse::Cursor,
+        _: &Rectangle,
+    ) {
+        let dark = themes::oled() || !themes::current().light;
+        let _ = super::draw(renderer, theme, style, layout.bounds(), 0.0, dark, false);
+    }
+}
+
 struct Frosted {
     radius: f32,
 }

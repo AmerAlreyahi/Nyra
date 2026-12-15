@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `Switch<K>`: the content for key `K` slides and fades out while the content for the next key
 //! slides and fades in (screens, search results, tabs, pages, next / previous photo): direction
-//! from navigation, mirrored in RTL, the old content kept (by key) until it has left.
+//! from navigation, mirrored in RTL, the old content kept (by key) until it has left. The old
+//! content is gone in the first half of the move and the new one comes in during the second
+//! (`fade::first_half`: never both on screen, no see-through double exposure of two pages).
 use std::time::Instant;
 
 use iced::widget::{Space, stack};
@@ -153,16 +155,15 @@ impl<K: Clone + PartialEq> Switch<K> {
     /// toward the end edge: forward comes from there).
     fn current(&self, now: Instant) -> (f32, f32) {
         let k = self.k.at(now);
-        (k.clamp(0.0, 1.0), self.sign * (1.0 - k) * self.shift)
+        let a = fade::second_half(k);
+        (a, self.sign * (1.0 - k) * self.shift)
     }
 
     /// (opacity, x offset) of a leaving content at `now`.
     fn leave(&self, l: &Leaving<K>, now: Instant) -> (f32, f32) {
         let k = l.k.at(now);
-        (
-            l.alpha * (1.0 - k.clamp(0.0, 1.0)),
-            motion::lerp(l.dx, l.to_dx, k),
-        )
+        let gone = fade::first_half(k);
+        (l.alpha * (1.0 - gone), motion::lerp(l.dx, l.to_dx, k))
     }
 
     /// The x offset of the content coming in at `now` on screen (positive: to the right): forward

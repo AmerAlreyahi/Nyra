@@ -25,10 +25,10 @@
 - **AC-SET-6 Truthful list.** The table lists exactly `network::FEATURES`, every one off in a fresh
   settings file; while it is empty no network library is a direct dependency of any Lucidra crate
   (the test fails when one joins without a feature entry).
-- **AC-SET-7 About.** Then it shows the logo, "Lucidra", the Cargo version, the build id, the
-  licence id (Cargo's `GPL-3.0-or-later`), a GitHub link, the author card, and two rows, "View licence"
-  and "View credits", that open `LICENSE` and `CREDITS.md` on GitHub (`main`) in the browser, on a click
-  (2026-12-15: no in-page text or list, no state). Search hits for Licence and Credits open About.
+- **AC-SET-7 About.** Superseded by `docs/specs/about-more-shuffle.md` (AC-ABOUT-*): the approved
+  board `SettingsAbout-Approved-B1-2`. Still true: the Cargo version, the build id and the licence id
+  show; links open only on a click. (2026-12-15: Licence and Credits are links that open `LICENSE`
+  and `CREDITS.md` on GitHub in the browser; no in-page text or list, no state.)
 - **AC-SET-8 Credits.** `CREDITS.md` (repo root, written by `python3 scripts/third-party.py`) lists what
   is bundled and every direct dependency of the workspace's crates with its Cargo licence; a test fails
   when it is stale.

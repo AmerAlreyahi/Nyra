@@ -166,7 +166,8 @@ fn ac_fav_3_the_sidebar_order_and_no_albums() {
         t.is_some() && f.is_some() && d.is_some() && m.is_some(),
         "{texts:?}"
     );
-    assert!(t < f && f < d && d < m, "{t:?} {f:?} {d:?} {m:?}");
+    // (sidebar G2: Your media (Timeline, Music) above Collections (Favorites, Folders))
+    assert!(t < m && m < f && f < d, "{t:?} {f:?} {d:?} {m:?}");
     assert!(y("Albums").is_none(), "Albums waits until it is built");
 }
 

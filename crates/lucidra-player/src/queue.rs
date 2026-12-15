@@ -335,6 +335,69 @@ impl<T> Queue<T> {
         &self.order
     }
 
+    // The rows of the Up next list. Shuffle off: the list, row = list index. Shuffle on: the play
+    // order from the current item (row 0, the played ones above it are history and not shown), so
+    // the row after it is exactly what Next plays. Every row action goes row -> item through here.
+
+    /// The play order's position of row 0: the current item's with shuffle on, else 0.
+    fn row_base(&self) -> usize {
+        match self.shuffle {
+            true => self.order_pos().unwrap_or(0),
+            false => 0,
+        }
+    }
+
+    /// How many rows Up next has.
+    pub fn rows(&self) -> usize {
+        self.order.len() - self.row_base()
+    }
+
+    /// The list index of the item in `row`.
+    pub fn item_at_row(&self, row: usize) -> Option<usize> {
+        self.order.get(self.row_base() + row).copied()
+    }
+
+    /// The row showing list item `item` (`None`: played already, with shuffle on, or no such item).
+    pub fn row_of(&self, item: usize) -> Option<usize> {
+        let at = self.order.iter().position(|&o| o == item)?;
+        at.checked_sub(self.row_base())
+    }
+
+    /// The current item's row.
+    pub fn current_row(&self) -> Option<usize> {
+        self.row_of(self.current?)
+    }
+
+    /// The items from row 0 on, in row order.
+    pub fn row_items(&self) -> impl Iterator<Item = &T> {
+        self.order[self.row_base()..]
+            .iter()
+            .map(|&i| &self.items[i])
+    }
+
+    /// Moves the item in `row` by `by` rows (Alt+↑ / Alt+↓), clamped to the rows. Shuffle off:
+    /// [`move_by`](Self::move_by). Shuffle on: the play order changes, not the list; the playing
+    /// row stays first and nothing moves above it. The row it lands on (`None`: no such row).
+    pub fn move_row(&mut self, row: usize, by: isize) -> Option<usize> {
+        if !self.shuffle {
+            return self.move_by(row, by);
+        }
+        let base = self.row_base();
+        let from = base + row;
+        if from >= self.order.len() {
+            return None;
+        }
+        // (the playing item is row 0: it stays, and no other goes above it)
+        let lead = usize::from(self.order_pos().is_some());
+        if row < lead {
+            return Some(row);
+        }
+        let to = (from as isize + by).clamp((base + lead) as isize, self.order.len() as isize - 1);
+        let item = self.order.remove(from);
+        self.order.insert(to as usize, item);
+        Some(to as usize - base)
+    }
+
     fn random(&mut self) -> u64 {
         // xorshift64*
         let mut x = self.seed;

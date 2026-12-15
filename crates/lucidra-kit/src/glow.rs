@@ -1,18 +1,106 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The Viewer's glow behind a transparent image (owner, 2026-12-15): no checkerboard; the theme's
-//! own background keeps the window and a very soft glow in the accent fades across the whole of
-//! it, strongest at the centre, nothing at the corners.
+//! The accent glows (one module, two uses).
 //!
-//! One quad: a small texture (an elliptical radial fade, dithered so it does not band) stretched
-//! over the window by the GPU's linear filter. The texture is built once per look (theme, accent)
-//! and cached: drawing it costs no allocation and no work while the picture is still.
-
+//! [`glow`]: a soft radial glow of the theme's accent behind its content (Settings › About: the logo's halo,
+//! `radial-gradient(circle, accent 18 % -> transparent)`). Neither renderer has a radial
+//! gradient, so it is `RINGS` stacked discs, each with the alpha that makes the pile up to the
+//! gradient's line: no image, no blur, nothing per frame but `RINGS` quads.
+//!
+//! [`window`]: the Viewer's glow behind a transparent image (owner, 2026-12-15): no checkerboard;
+//! the theme's own background keeps the window and a very soft accent glow fades across all of it,
+//! strongest at the centre, nothing at the corners. One quad: a small dithered texture stretched
+//! by the GPU's linear filter, built once per look and cached: nothing per frame while still.
+use iced::advanced::layout::Layout;
+use iced::advanced::widget::Tree;
+use iced::advanced::{Renderer as _, mouse, renderer};
+use iced::{Border, Color, Element, Fill, Point, Rectangle, Size};
 use std::sync::Mutex;
 
+use iced::ContentFit;
 use iced::widget::image::{FilterMethod, Handle};
-use iced::{ContentFit, Element, Fill};
 
-use super::themes::{OLED, base};
+use super::themes::{OLED, base, c};
+use super::wrap::{Hook, wrap};
+
+/// The discs: 24 rings of ~4 px, each step ~2 levels of 255 (finer steps would round to nothing).
+pub(crate) const RINGS: usize = 24;
+
+/// The alpha of each disc (disc `k` has radius `(k + 1) / RINGS` of the whole), so that the discs
+/// piled up give a pixel in ring `i` (covered by discs `i..`) the gradient's alpha at the ring's
+/// middle, `peak * (RINGS - i - 0.5) / RINGS`.
+pub(crate) fn alphas(peak: f32) -> [f32; RINGS] {
+    let mut out = [0.0; RINGS];
+    // what is left (the product of `1 - a`) of the discs outside the ring
+    let mut left = 1.0;
+    for i in (0..RINGS).rev() {
+        // (the gradient's line: `peak` in the middle, nothing at the rim)
+        let want = peak * (RINGS as f32 - i as f32 - 0.5) / RINGS as f32;
+        let keep = (1.0 - want) / left;
+        out[i] = 1.0 - keep;
+        left *= keep;
+    }
+    out
+}
+
+struct Halo {
+    /// The glow's whole radius, the height of its centre from the content's top, its peak alpha.
+    radius: f32,
+    centre_y: f32,
+    peak: f32,
+}
+
+impl<Message> Hook<Message> for Halo {
+    fn draw(
+        &self,
+        content: &Element<'_, Message>,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let b = layout.bounds();
+        let (cx, cy) = (b.x + b.width / 2.0, b.y + self.centre_y);
+        let accent = c().accent;
+        let alpha = alphas(self.peak);
+        // the biggest disc first: each smaller one lies over it
+        for k in (0..RINGS).rev() {
+            let r = self.radius * (k + 1) as f32 / RINGS as f32;
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: Rectangle::new(Point::new(cx - r, cy - r), Size::new(2.0 * r, 2.0 * r)),
+                    border: Border::default().rounded(r),
+                    ..renderer::Quad::default()
+                },
+                Color {
+                    a: accent.a * alpha[k],
+                    ..accent
+                },
+            );
+        }
+        (content.as_widget()).draw(tree, renderer, theme, style, layout, cursor, viewport);
+    }
+}
+
+/// `content` over a glow of the accent: `peak` alpha in its middle, fading to nothing at `radius`
+/// px; the middle `centre_y` px below the content's top edge, centred across.
+pub fn glow<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    peak: f32,
+    radius: f32,
+    centre_y: f32,
+) -> Element<'a, Message> {
+    wrap(
+        content,
+        Halo {
+            radius,
+            centre_y,
+            peak,
+        },
+    )
+}
 
 /// The texture's size: smooth enough once stretched, 160 KB.
 const W: u32 = 256;
@@ -20,7 +108,7 @@ const H: u32 = 160;
 
 /// The accent and its strength at the centre for the theme in use (Sapphire 7 %, Daylight 5 %,
 /// OLED white 3.5 % so its corners stay true black; any other dark theme 7 %, light 5 %).
-pub fn look() -> (iced::Color, f32) {
+pub fn window_look() -> (iced::Color, f32) {
     // (the theme as set, not a fade scope's faded copy: the texture is built once per look)
     let t = base();
     match (t.id == OLED.id, t.light) {
@@ -64,7 +152,7 @@ pub fn pixels(colour: iced::Color, peak: f32) -> Vec<u8> {
 /// The texture for the theme in use, built again only when the look changes.
 fn handle() -> Handle {
     static CACHE: Mutex<Option<([u8; 4], Handle)>> = Mutex::new(None);
-    let (colour, peak) = look();
+    let (colour, peak) = window_look();
     let key = {
         let [r, g, b, _] = colour.into_rgba8();
         [r, g, b, (peak * 1000.0).round() as u8]
@@ -80,8 +168,8 @@ fn handle() -> Handle {
     }
 }
 
-/// The glow, filling its space (a layer over the stage, under the picture).
-pub fn glow<'a, M: 'a>() -> Element<'a, M> {
+/// The window glow, filling its space (a layer over the stage, under the picture).
+pub fn window<'a, M: 'a>() -> Element<'a, M> {
     iced::widget::image(handle())
         .width(Fill)
         .height(Fill)
