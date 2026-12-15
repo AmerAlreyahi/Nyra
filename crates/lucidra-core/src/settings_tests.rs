@@ -531,3 +531,24 @@ fn ac_nv_2_autoplay_next_is_on_by_default_and_remembered() {
     std::fs::write(&path, "[player]\nautoplay_next = 7\n").unwrap();
     assert!(load(&path).0.player.autoplay_next);
 }
+
+/// AC-SA2-4: the recent searches are the last eight, newest first, one copy of each, blank ones
+/// not kept; they round-trip, an old file has none, and junk in the file is dropped.
+#[test]
+fn ac_sa2_4_recent_searches_are_eight_newest_first_and_remembered() {
+    let mut s = Settings::default();
+    assert!(s.general.recent_searches.is_empty());
+    for q in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "  ", "c "] {
+        s.general.remember_search(q);
+    }
+    assert_eq!(
+        s.general.recent_searches,
+        ["c", "i", "h", "g", "f", "e", "d", "b"]
+    );
+    let back: Settings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
+    assert_eq!(back.general.recent_searches, s.general.recent_searches);
+    let old: Settings = toml::from_str("[general]\nstart_last = true\n").unwrap();
+    assert!(old.general.recent_searches.is_empty());
+    let junk: Settings = toml::from_str("[general]\nrecent_searches = [\"x\", 3, \"\"]\n").unwrap();
+    assert_eq!(junk.general.recent_searches, ["x"]);
+}
