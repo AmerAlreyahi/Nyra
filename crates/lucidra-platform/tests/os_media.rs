@@ -373,4 +373,54 @@ mod linux_mpris {
             .expect("current trackid SetPosition must fire");
         assert_eq!(ev, Event::SeekTo(42.0));
     }
+
+    #[test]
+    fn review3_mk_4_play_to_pause_emits_no_seeked_while_paused_seek_emits_seeked() {
+        let _g = serial();
+        let Some(mut session) = connect_or_skip(Arc::new(|_| {})) else {
+            return;
+        };
+        let meta = Metadata {
+            title: "Pause Projection".into(),
+            artist: Some("Lucidra".into()),
+            album: None,
+            duration: Some(Duration::from_secs(180)),
+            cover_key: None,
+        };
+        session
+            .update(&meta, None, Playback::Playing(Duration::from_secs(10)))
+            .expect("play start");
+
+        let name = session.bus_name().to_string();
+        let client = Connection::session().expect("client bus");
+        let proxy = uncached_player_proxy(&client, &name);
+        let mut signals = proxy.receive_signal("Seeked").expect("subscribe to Seeked");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for sig in signals.by_ref() {
+                if let Ok(pos) = sig.body().deserialize::<i64>() {
+                    let _ = tx.send(pos);
+                }
+            }
+        });
+
+        // Play for ~1.5 s then pause at 11.5 s (matches projected position -> NO Seeked).
+        std::thread::sleep(Duration::from_millis(1500));
+        session
+            .update(&meta, None, Playback::Paused(Duration::from_millis(11_500)))
+            .expect("pause update");
+        assert!(
+            rx.recv_timeout(Duration::from_millis(250)).is_err(),
+            "play -> pause at projected position must not emit a spurious Seeked"
+        );
+
+        // Seek while paused to 45 s -> MUST emit Seeked(45_000_000).
+        session
+            .update(&meta, None, Playback::Paused(Duration::from_secs(45)))
+            .expect("paused seek update");
+        let pos = rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("seek while paused must emit Seeked");
+        assert_eq!(pos, 45_000_000);
+    }
 }
