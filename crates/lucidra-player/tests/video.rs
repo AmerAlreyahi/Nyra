@@ -138,11 +138,20 @@ fn ac_rot_1_a_flagged_film_reports_its_quarter_turns() {
     assert_eq!(frames.turns(), 1, "mpv's rotate 90 is one quarter turn");
     assert_eq!(frames.video(), (160, 90), "stored sideways");
     assert_eq!(frames.display(), (90, 160), "shown upright: sides swapped");
-    {
-        let f = frames.take(0).expect("a published frame");
-        assert_eq!(f.turns, 1, "the frame says how to turn it");
-        assert_eq!((f.width, f.height), (160, 90), "pixels as stored");
-    }
+    // (a frame rendered before mpv's reconfig reached us is rendered again once the turn is known)
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let (turns, size) = loop {
+        let got = {
+            let f = frames.take(0).expect("a published frame");
+            (f.turns, (f.width, f.height))
+        };
+        if got.0 == 1 || Instant::now() > deadline {
+            break got;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(turns, 1, "the frame says how to turn it");
+    assert_eq!(size, (160, 90), "pixels as stored");
     engine.shutdown();
 }
 
