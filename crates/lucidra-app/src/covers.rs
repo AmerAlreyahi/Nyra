@@ -48,6 +48,11 @@ pub fn of_track<'a>(pl: &'a Player, t: &Track) -> Option<&'a Handle> {
     t.art_key().and_then(|k| pl.row_art(k)).map(|a| &a.row)
 }
 
+/// The cover key and on-disk/embedded source of `t` (shared by OS now-playing metadata, AC-MK-2).
+pub fn source_of(t: &Track) -> Option<(&str, &lucidra_player::tags::Art)> {
+    Some((t.art_key()?, t.tags.as_ref()?.art.as_ref()?))
+}
+
 /// The stage's art for a track: its large cover, once decoded (never another track's).
 pub fn stage_of(pl: &Player, t: &Track) -> Option<Handle> {
     pl.stage_art

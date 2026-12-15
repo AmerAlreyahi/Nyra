@@ -32,13 +32,26 @@ arboard = { version = "3.7", default-features = false, features = ["image-data"]
 # ponytail: the crate is "unmaintained" by its own README but has no RustSec advisory (local advisory-db of 2026-12-11 has none; CI `deny` is the check). If one appears: ignore it in deny.toml with a reason, or call the OS APIs directly (IFileOperation, NSFileManager.trashItem, the freedesktop spec) in `trash.rs`.
 trash = { version = "5.4", default-features = false, features = ["freedesktop", "coinit_apartmentthreaded"] }
 
+# OS media keys and now-playing panel (docs/specs/media-keys.md, PLAN.md §9):
+# - Windows (SMTC) & macOS (MPNowPlayingInfoCenter): `souvlaki` 0.9.3 (MIT, default-features = false).
+#   Note: on macOS `souvlaki` pulls `core-graphics 0.25` (a duplicate alongside `0.23` from winit).
+# - Linux (MPRIS): implemented directly in `os_media/mpris.rs` over `zbus 5` (`blocking-api` +
+#   `async-io`, already in the tree via `mundy`/`rfd`), avoiding `souvlaki`'s 10 ms polling loop
+#   and `pollster 1.0` duplicate. Size delta: docs/sessions/2026-12-15-media-keys.md.
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+souvlaki = { version = "0.9", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
 # The single-instance folder's owner check (`geteuid`, instance.rs): libc is already in the tree
 # (lucidra-library, lucidra-player); no new crate. MIT OR Apache-2.0.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 # The desktop picture per screen (`wallpaper/macos.rs`, spec WP, AC-WP-3): `NSWorkspace` and
-# `NSScreen`. The same objc2 0.6 / objc2-foundation 0.3 / objc2-app-kit 0.3 the tree already has
+# `NSScreen`, plus `os_media/mod.rs` clearing `MPNowPlayingInfoCenter.nowPlayingInfo` on unregister.
+# The same objc2 0.6 / objc2-foundation 0.3 / objc2-app-kit 0.3 the tree already has
 # (through `trash` and iced's window_clipboard): no new crate; only the feature flags that switch
 # on these few classes. MIT OR Apache-2.0 OR Zlib.
 [target.'cfg(target_os = "macos")'.dependencies]

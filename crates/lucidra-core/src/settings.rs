@@ -428,6 +428,9 @@ pub struct Player {
     /// Settings › Player › Hardware decoding (video, AC-VIDEO-12).
     #[serde(deserialize_with = "lenient_true")]
     pub hwdec: bool,
+    /// Settings › Player › Media keys and system controls (AC-MK-4; on by default).
+    #[serde(deserialize_with = "lenient_true")]
+    pub media_keys: bool,
     /// The bottom corner the floating player sits in (docs/specs/floating-player.md AC-FP-5).
     #[serde(deserialize_with = "lenient")]
     pub corner: Corner,
@@ -539,6 +542,7 @@ impl Default for Player {
             queue_index: None,
             queue_position: 0.0,
             hwdec: true,
+            media_keys: true,
             corner: Corner::End,
             panel: false,
             stopped: false,

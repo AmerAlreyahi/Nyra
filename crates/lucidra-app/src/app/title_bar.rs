@@ -11,6 +11,7 @@ impl State {
             primary.stop();
         }
         // where the queue and the film are, then everything pending, saved
+        self.os_media.shutdown();
         self.player.remember(&mut self.settings.player);
         self.video.remember(&mut self.settings);
         self.remember();
@@ -46,10 +47,11 @@ impl State {
             (WindowAct::Close, Some(id)) => self.close(id),
             (act, Some(id)) => act.on(id),
             // (no Opened event seen yet: ask iced for the window)
-            (act, None) => window::oldest().and_then(move |id| match act {
-                WindowAct::Close => window::close(id).chain(iced::exit()),
-                act => act.on(id),
-            }),
+            (WindowAct::Close, None) => {
+                self.os_media.shutdown();
+                window::oldest().and_then(|id| window::close(id).chain(iced::exit()))
+            }
+            (act, None) => window::oldest().and_then(move |id| act.on(id)),
         }
     }
 

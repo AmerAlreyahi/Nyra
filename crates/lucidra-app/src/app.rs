@@ -19,6 +19,7 @@ use crate::context::{self, Action, Choice, Field, Place};
 use crate::current::{self, Current, Item};
 use crate::i18n::{self, Lang};
 use crate::library::{self, Library, Which};
+use crate::os_media;
 use crate::player::{self, Key as PlayerKey, Player};
 use crate::route::{History, Route};
 use crate::settings_search::{self, Entry, Find, Spot};
@@ -200,6 +201,12 @@ pub enum Message {
     Current(current::Msg),
     /// Settings › Player › Hardware decoding (AC-VIDEO-12).
     Hwdec(bool),
+    /// Settings › Player › Media keys and system controls (AC-MK-4).
+    MediaKeys(bool),
+    /// OS media keys and now-playing panel (`os_media.rs`, AC-MK-1..5).
+    OsMedia(os_media::Msg),
+    /// Windows `HWND` for SMTC registration once the main window opens.
+    OsMediaHwnd(isize),
     /// Ctrl+O and the Viewer's "Open file…": the system dialog for images and music.
     Open,
     /// What the dialog picked (images to the Viewer, music to the player).
@@ -326,6 +333,8 @@ pub struct State {
     pub video: Video,
     /// The current media's own state: the song stage, the panel's tab, the drag, the toast.
     pub current: Current,
+    /// OS media keys and now-playing panel controller (`docs/specs/media-keys.md`).
+    pub os_media: os_media::Controller,
     /// The window has the keyboard focus (minimised or behind another app: it has not).
     pub focused: bool,
     /// The library: its catalog snapshot, scans, thumbnails and the views' state.

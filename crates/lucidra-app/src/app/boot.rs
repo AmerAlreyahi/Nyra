@@ -32,6 +32,7 @@ impl State {
             warm: crate::warm::Warm::default(),
             video: Video::default(),
             current: Current::default(),
+            os_media: os_media::Controller::default(),
             focused: true,
             library: Library::default(),
             library_paths: None,

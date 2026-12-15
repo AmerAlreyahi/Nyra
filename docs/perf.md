@@ -1166,6 +1166,17 @@ without an embedded Display P3 profile (same encoder), WSL2 Linux, median of 31,
 Target (AC-CM-3) <= 10 % of the decode: met. An image without a profile or with an sRGB one pays one marker walk
 (JPEG) and a cached lookup. Transform build, once per profile: under 1 ms for matrix profiles.
 
+## Media keys and OS now-playing panel (2026-12-15, `docs/specs/media-keys.md`)
+
+Where: Linux dev machine (x86-64), release builds of `44ef48b` (`claude/sleepy-cannon-e4uhiu`, before)
+and `feat/media-keys` (after, native `zbus` MPRIS on Linux, `souvlaki` on Windows/macOS only).
+
+| Metric | Before | After | Change | Ratio | Notes |
+|---|---|---|---|---|---|
+| Binary size, stripped x86-64 Linux (`lucidra`) | 34,293,400 B | 34,813,208 B | +519,808 B (+1.52 %) | 1.015× | ✅ well under the +2 MB flag; `zbus` `blocking-api` + native MPRIS + controller/UI; zero new Linux crates (`pollster 1.0.3` removed) |
+| Idle wake-ups while paused with MPRIS registered, 10 s (`dbus-run-session -- cargo test -p lucidra-platform --test os_media review_mk_3 -- --ignored --nocapture`) | ~1,000 / 10 s (`souvlaki` `recv_timeout(10ms)` polling); 20 / 10 s (`zbus` `Builder::session()` `blocking-1` pool) | **0** across **all** non-test threads (`lucidra-os-media`: 0, `async-io`: 0, `zbus::Connection`: 0; no `blocking-1` thread created) | −100 % | — | ✅ target 0 met; connecting via `std::os::unix::net::UnixStream` + `Builder::async_io_unix_stream` eliminates the `blocking` pool thread completely |
+| Idle wake-ups after unregister, 10 s (same test) | 20 / 10 s (`blocking-1` pool thread) | **0** across **all** non-test threads (`lucidra-os-media`: 0, `async-io`: 0; `zbus::Connection` exited) | −100 % | — | ✅ target 0 met |
+
 ## Set as wallpaper (2026-12-15, spec WP review 5)
 
 The copy of a 24 MP photo (6000 x 4000 JPEG, a synthetic two-colour picture) cut for the screen, release build, Linux (WSL),
