@@ -59,6 +59,7 @@ fn catalog(n: usize) -> Catalog {
             // ~5 a day, newest first
             date: 20_400 * 86_400 - i as i64 * 17_000,
             duration_ms: 42_000,
+            favorite: false,
         });
         cat.dirs[0].items.push(i as u32);
         cat.timeline.push(i as u32);
