@@ -353,19 +353,25 @@ fn map_event(ev: souvlaki::MediaControlEvent) -> Option<Event> {
 }
 
 /// Sends metadata (with optional cover URL). If sending with a cover returns `Err` (e.g. Windows
-/// SMTC rejecting a cover path), clears the previous thumbnail with an empty metadata update and
-/// retries text-only so title/artist/duration still appear without stale artwork (review2_mk_7).
+/// SMTC rejecting a cover path), retries with `blank_url` (a private 1x1 transparent PNG in the
+/// `0o700` cover folder) so `souvlaki` calls `SetThumbnail` and clears the previous track's cover,
+/// falling back to `None` only if the blank PNG itself fails (review3_mk_3).
 #[cfg(any(target_os = "windows", target_os = "macos", test))]
 fn push_metadata_with_fallback(
     meta: &Metadata,
     cover_url: Option<&str>,
+    blank_url: Option<&str>,
     mut send: impl FnMut(&Metadata, Option<&str>) -> Result<(), ()>,
 ) -> Result<(), ()> {
     if send(meta, cover_url).is_ok() {
         return Ok(());
     }
     if cover_url.is_some() {
-        let _ = send(&Metadata::default(), None);
+        if let Some(blank) = blank_url
+            && send(meta, Some(blank)).is_ok()
+        {
+            return Ok(());
+        }
         return send(meta, None);
     }
     Err(())
@@ -416,17 +422,23 @@ fn souvlaki_worker(
                 }
                 if let Some(c) = &mut controls {
                     let cover_url = cover_file.resolve(cover.as_ref());
+                    let blank_url = metadata::blank_cover_url();
                     let send_res = catch_unwind(AssertUnwindSafe(|| {
-                        push_metadata_with_fallback(&meta, cover_url.as_deref(), |m, url| {
-                            let md = souvlaki::MediaMetadata {
-                                title: (!m.title.is_empty()).then_some(m.title.as_str()),
-                                artist: m.artist.as_deref(),
-                                album: m.album.as_deref(),
-                                duration: m.duration,
-                                cover_url: url,
-                            };
-                            c.set_metadata(md).map_err(|_| ())
-                        })
+                        push_metadata_with_fallback(
+                            &meta,
+                            cover_url.as_deref(),
+                            blank_url.as_deref(),
+                            |m, url| {
+                                let md = souvlaki::MediaMetadata {
+                                    title: (!m.title.is_empty()).then_some(m.title.as_str()),
+                                    artist: m.artist.as_deref(),
+                                    album: m.album.as_deref(),
+                                    duration: m.duration,
+                                    cover_url: url,
+                                };
+                                c.set_metadata(md).map_err(|_| ())
+                            },
+                        )
                     }));
                     if send_res.is_err() {
                         drop(controls.take());
@@ -503,7 +515,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn review2_mk_7_text_only_fallback_clears_previous_thumbnail_then_sends_text() {
+    fn review2_mk_7_and_review3_mk_3_fallback_replaces_failed_cover_with_blank_png_url() {
         let meta = Metadata {
             title: "Glass Harbour".into(),
             artist: Some("A. Composer".into()),
@@ -511,24 +523,29 @@ mod tests {
             duration: Some(Duration::from_secs(180)),
             cover_key: Some("k1".into()),
         };
-        let mut recorded: Vec<(String, Option<String>)> = Vec::new();
-        let res =
-            push_metadata_with_fallback(&meta, Some("file://C:\\bad\\cover.jpg"), |m, url| {
-                recorded.push((m.title.clone(), url.map(str::to_string)));
-                if url.is_some() { Err(()) } else { Ok(()) }
-            });
+        let blank = metadata::blank_cover_url().expect("blank 1x1 PNG URL");
+        assert!(blank.starts_with("file://") && blank.ends_with(".png"));
+        let path_str = blank.strip_prefix("file://").unwrap();
+        let bytes = std::fs::read(path_str).expect("blank PNG file exists");
+        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+        let bad_url = "file://C:\\bad\\cover.jpg";
+        let mut applied_url: Option<String> = Some("file://previous/thumb.jpg".into());
+        let res = push_metadata_with_fallback(&meta, Some(bad_url), Some(&blank), |_m, url| {
+            if url == Some(bad_url) {
+                return Err(());
+            }
+            // Mirrors souvlaki on Windows: SetThumbnail is only called when cover_url is Some.
+            if let Some(u) = url {
+                applied_url = Some(u.to_string());
+            }
+            Ok(())
+        });
         assert!(res.is_ok());
         assert_eq!(
-            recorded,
-            vec![
-                (
-                    "Glass Harbour".into(),
-                    Some("file://C:\\bad\\cover.jpg".into())
-                ),
-                (String::new(), None),
-                ("Glass Harbour".into(), None),
-            ],
-            "fallback must clear previous thumbnail before sending text-only metadata"
+            applied_url.as_deref(),
+            Some(blank.as_str()),
+            "fallback must replace the previous thumbnail with the 1x1 transparent PNG URL"
         );
     }
 
