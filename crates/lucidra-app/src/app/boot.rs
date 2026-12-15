@@ -201,7 +201,18 @@ impl State {
             decorations: cfg!(target_os = "macos"),
             exit_on_close_request: false,
             platform_specific: platform_window(),
+            icon: window_icon(),
             ..window::Settings::default()
         }
     }
+}
+
+/// The window's own icon (Alt+Tab, the taskbar preview, the title of the window menu): the
+/// app icon, not the system's blank one. The exe's embedded icon covers Explorer and the taskbar
+/// button only; Windows asks the window for these. A 64 px RGBA PNG, decoded once at start
+/// (well under a millisecond); `None` if it ever fails to decode (the system icon, as before).
+pub(crate) fn window_icon() -> Option<window::Icon> {
+    const PNG: &[u8] = include_bytes!("../../../../packaging/icons/lucidra-64.png");
+    let (w, h, rgba) = lucidra_kit::logo::try_decode(PNG)?;
+    window::icon::from_rgba(rgba, w, h).ok()
 }
