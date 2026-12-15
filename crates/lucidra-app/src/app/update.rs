@@ -569,6 +569,7 @@ impl State {
                 self.viewer.set_hidden(hidden);
             }
             Message::SnapHot(hot) => self.maximise_hot = hot,
+            Message::Wallpaper(scope, at) => return self.wallpaper_at(scope, at),
             Message::WindowMoved(p) => {
                 // (iced divides the position by the interface size too: remembered in the OS's)
                 let k = self.scale_factor();

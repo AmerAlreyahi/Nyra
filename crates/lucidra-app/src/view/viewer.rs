@@ -482,7 +482,7 @@ fn files_note<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message>
         |line| {
             let words = files::words::line(line, s);
             let pill: Element<'a, Message> = match line {
-                Line::Undo { .. } => {
+                Line::Undo { .. } | Line::Wallpaper { undo: true } => {
                     let at = toast::size_with_action(&words, s.v_undo);
                     container(toast::with_action(
                         words,
@@ -495,6 +495,12 @@ fn files_note<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message>
                     .height(at.height)
                     .into()
                 }
+                // (the OS did not say what it replaced: nothing to put back, so no Undo, AC-WP-4)
+                Line::Wallpaper { undo: false } => toast::toast(
+                    words,
+                    toast::Tone::Neutral,
+                    lucidra_kit::tokens::radius::CARD,
+                ),
                 Line::Failed(..) => {
                     toast::toast(words, toast::Tone::Error, lucidra_kit::tokens::radius::CARD)
                 }

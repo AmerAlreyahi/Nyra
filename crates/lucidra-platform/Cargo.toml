@@ -37,6 +37,25 @@ trash = { version = "5.4", default-features = false, features = ["freedesktop", 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The desktop picture per screen (`wallpaper/macos.rs`, spec WP, AC-WP-3): `NSWorkspace` and
+# `NSScreen`. The same objc2 0.6 / objc2-foundation 0.3 / objc2-app-kit 0.3 the tree already has
+# (through `trash` and iced's window_clipboard): no new crate; only the feature flags that switch
+# on these few classes. MIT OR Apache-2.0 OR Zlib.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+# NSScreen is main-thread-only: the calls run there through `run_on_main` (a dispatch_sync to the
+# main queue). Already in the tree (0.3.1, through objc2-app-kit's dependencies); no new crate.
+# Apache-2.0 OR MIT OR Zlib.
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "block2", "objc2"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSScreen", "NSWorkspace", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "NSDictionary",
+    "NSError",
+    "NSString",
+    "NSURL",
+    "NSValue",
+] }
+
 # Win32 (console attach, monitor work areas, the snap-layout hit test, the video's sleep hold): the
 # windows-sys winit already builds (0.52, the same features plus `Win32_System_Console` and
 # `Win32_System_Power`, a few declarations; `Win32_UI_Shell` and `Win32_System_Com`
@@ -63,4 +82,15 @@ windows-sys = { version = "0.52", default-features = false, features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
+] }
+
+# The shell's per-monitor wallpaper (`wallpaper/windows.rs`, spec WP, AC-WP-3): `IDesktopWallpaper`
+# is a COM interface; windows-sys has no interface wrappers, the `windows` crate has. Not a new
+# crate: 0.62.2 is already in the tree through `trash`. default-features off; the features add
+# only the shell and COM declarations (a few hundred lines of generated code, no new dependency
+# of its own). MIT OR Apache-2.0.
+windows = { version = "0.62", default-features = false, features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
 ] }

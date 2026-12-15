@@ -1166,6 +1166,20 @@ without an embedded Display P3 profile (same encoder), WSL2 Linux, median of 31,
 Target (AC-CM-3) <= 10 % of the decode: met. An image without a profile or with an sRGB one pays one marker walk
 (JPEG) and a cached lookup. Transform build, once per profile: under 1 ms for matrix profiles.
 
+## Set as wallpaper (2026-12-15, spec WP review 5)
+
+The copy of a 24 MP photo (6000 x 4000 JPEG, a synthetic two-colour picture) cut for the screen, release build, Linux (WSL),
+one room per process, the fixture made beforehand (`LUCIDRA_WP_ROOM=<w>x<h> cargo test -p lucidra-media --release --lib
+perf_wp -- --ignored --nocapture`; the second run measures). Wall time of `write_copy` (decode, cut, q92 encode, write) and the
+process's peak RSS (`VmHWM`).
+
+| Screen | Before (Lanczos3 `imageops::resize` after the DCT level) | After (the library's `halve_to`: halve, then one streaming area step) |
+|---|---|---|
+| 4K (3840 x 2160, cut 3840 x 2560) | 400 ms, 277 MB | 207 ms, 98 MB (-48 % time, -65 % RSS, 1.9x faster) |
+| 1080p (1920 x 1080, cut 1920 x 1280) | 100 ms, 74 MB | 57 ms, 29 MB (-43 % time, -61 % RSS, 1.8x faster) |
+
+The 4K "before" included 245 MB of f32 scratch inside the resize. The job runs on a worker thread, never the UI thread.
+
 ## Viewer — animated GIF / WebP / APNG (2026-12-14)
 
 Command: `cargo test -p lucidra-app --test animated review_an_10 -- --nocapture` (debug build, Linux container, generated 100-frame 1920 × 1080 GIF streamed through the real `Viewer::pool()` → `mpsc` channel → `Done::Anim` → `Msg::Allocated` → `motion::once` timer pipeline).
