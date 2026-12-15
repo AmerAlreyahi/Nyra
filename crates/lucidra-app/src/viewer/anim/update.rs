@@ -640,15 +640,19 @@ impl Viewer {
     }
 
     /// Submits a bounded decode-ahead batch to the existing decode pool when the ring is empty
-    /// or down to 1 buffered frame.
+    /// or at/below half of its usable forward capacity (round-5 item 3: smoothness beats message
+    /// count).
     pub(crate) fn anim_decode_ahead(&mut self) {
         let want = self.anim.ring_room();
         if want == 0 || self.anim.decoding || !self.anim.active {
             return;
         }
-        // Only refill when we still need the first frame or the forward ring has drained to <= 1
-        // buffered frame (4-frame refills on an 8-frame ring -> ~1.17 app messages/frame).
-        if self.anim.current.is_some() && self.anim.ring.len() > 1 {
+        let forward_cap = self
+            .anim
+            .max_frames()
+            .saturating_sub(1 + self.anim.max_history());
+        let half = forward_cap / 2;
+        if self.anim.current.is_some() && self.anim.ring.len() > half {
             return;
         }
         let Some(path) = self.anim.path.clone() else {

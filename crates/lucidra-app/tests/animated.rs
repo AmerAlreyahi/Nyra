@@ -1216,3 +1216,95 @@ fn review4_an_6_seek_accumulates_presses_and_survives_resize() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Round-5 item 3 & item 5: measures real-time 1080p GIF playback through the app path at 25 fps
+/// (40 ms/frame) and 50 fps (20 ms/frame) over 10 s, counting frames shown late (> 1 frame delay)
+/// and every app message kind per frame on a realistic 1080p GIF.
+/// Run with: `cargo test --release -p lucidra-app --test animated review5_an_3_perf -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn review5_an_3_perf_1080p_25_and_50_fps_late_frames() {
+    use lucidra_app::viewer::anim::Msg as AnimMsg;
+
+    let _guard = PERF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("lucidra-review5-an-3-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+
+    for (fps, delay_ms) in [(25u32, 40u32), (50u32, 20u32)] {
+        let gif_path = dir.join(format!("1080p_{fps}fps.gif"));
+        let spec: Vec<([u8; 3], u32)> = (0..50)
+            .map(|i| {
+                (
+                    [((i * 5) % 255) as u8, ((i * 11) % 255) as u8, 120],
+                    delay_ms,
+                )
+            })
+            .collect();
+        std::fs::write(&gif_path, img_test::animated_gif(1920, 1080, &spec, None)).unwrap();
+
+        let t0 = Instant::now();
+        let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+        s.now = t0;
+        s.viewer.viewport = Size::new(1920.0, 1080.0);
+        let mut rx = s.viewer.take_done_rx().expect("pool channel");
+        let _ = s
+            .viewer
+            .open_list(vec![gif_path.clone()], 0, Size::new(1920.0, 1080.0), None);
+
+        // Wait for initial batch so playback starts.
+        let init_deadline = Instant::now() + Duration::from_secs(10);
+        while s.viewer.anim.current.is_none() && Instant::now() < init_deadline {
+            let _ = pump_pool(&mut s, &mut rx);
+            std::thread::yield_now();
+        }
+        assert!(s.viewer.anim.current.is_some());
+
+        let run_start = Instant::now();
+        let run_end = run_start + Duration::from_secs(10);
+        let frame_delay = Duration::from_millis(u64::from(delay_ms));
+        let mut next_due = run_start + frame_delay;
+        let mut shown = 1usize;
+        let mut late = 0usize;
+        let mut pool_msgs = 0usize;
+        let mut alloc_msgs = 0usize;
+        let mut timer_msgs = 0usize;
+
+        while Instant::now() < run_end {
+            let (_, pm, am) = pump_pool(&mut s, &mut rx);
+            pool_msgs += pm;
+            alloc_msgs += am;
+
+            let now = Instant::now();
+            if now >= next_due {
+                if !s.viewer.anim.ring.is_empty()
+                    && let Some((key, _)) = s.viewer.anim_timer()
+                {
+                    if now.saturating_duration_since(next_due) > frame_delay {
+                        late += 1;
+                    }
+                    timer_msgs += 1;
+                    let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Timer(key, now))));
+                    shown += 1;
+                    next_due += frame_delay;
+                    if next_due < now {
+                        next_due = now + frame_delay;
+                    }
+                } else {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            } else {
+                let sleep_for = (next_due - now).min(Duration::from_millis(2));
+                std::thread::sleep(sleep_for);
+            }
+        }
+
+        let total_msgs = pool_msgs + alloc_msgs + timer_msgs;
+        let per_frame = total_msgs as f64 / shown as f64;
+        println!(
+            "PERF review5_an_3_1080p_{fps}fps shown={shown} late={late} pool={pool_msgs} alloc={alloc_msgs} timer={timer_msgs} total={total_msgs} msgs_per_frame={per_frame:.2}"
+        );
+        assert_eq!(late, 0, "1080p {fps} fps had {late} late frames over 10 s");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
