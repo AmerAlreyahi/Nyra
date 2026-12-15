@@ -6,12 +6,13 @@ use std::sync::atomic::AtomicUsize;
 
 use lucidra_media::image::testing::solid_jpeg;
 
-static GRABS: AtomicUsize = AtomicUsize::new(0);
+// (per test thread: other tests call `good()` in parallel)
+thread_local!(static GRABS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
 // (the times the stand-in was asked for)
 thread_local!(static ASKED: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) });
 
 fn good(_: &Path, _: &Path, secs: f64, _: &dyn Fn() -> bool) -> Result<Vec<u8>, Fail> {
-    GRABS.fetch_add(1, Ordering::Relaxed);
+    GRABS.set(GRABS.get() + 1);
     ASKED.with_borrow_mut(|a| a.push(secs as u64));
     Ok(solid_jpeg(1280, 720, [40, 90, 160]))
 }
@@ -213,9 +214,9 @@ fn ac_sp_3_the_card_shows_the_nearest_made_picture_and_never_waits() {
 fn ac_sp_4_a_made_preview_is_cached_and_reused_in_the_next_session() {
     let (mut v, d) = film("cache", good);
     let _ = v.seek_hover(Some(55.0));
-    let before = GRABS.load(Ordering::Relaxed);
+    let before = GRABS.get();
     let _ = finish(&mut v);
-    assert_eq!(GRABS.load(Ordering::Relaxed), before + 1);
+    assert_eq!(GRABS.get(), before + 1);
     let id = v
         .seek
         .id
