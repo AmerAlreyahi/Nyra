@@ -462,12 +462,16 @@ fn body_of<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     }
 }
 
+/// The room the removed tab pill took.
+const TAB_ROOM: f32 = 33.0;
+
 /// The song view's column (owner, 2026-12-15, boards `SongView-Approved-M12-*`): the tabs, then
 /// the open tab, inside the layout beside the cover.
 pub fn column<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     iced::widget::column![
-        container(tabs_of(state, s)).align_x(lucidra_kit::dir::start()),
-        iced::widget::Space::new().height(10),
+        // (no tab pill: the bar's queue and info buttons switch the tab; its room is kept so the
+        // content stays where it was)
+        iced::widget::Space::new().height(TAB_ROOM + 10.0),
         body_of(state, s),
     ]
     .width(Fill)
