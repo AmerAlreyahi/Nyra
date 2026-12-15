@@ -1191,7 +1191,6 @@ process's peak RSS (`VmHWM`).
 
 The 4K "before" included 245 MB of f32 scratch inside the resize. The job runs on a worker thread, never the UI thread.
 
-
 ### Set as wallpaper: the cut's quality (follow-up, 2026-12-15)
 
 The area average of the first fix aliased near 1:1 (moire on fabric and grilles). `imageops` Triangle and CatmullRom were tried
@@ -1212,7 +1211,6 @@ output rows over the cores (up to 8). The whole `write_copy` (decode, cut, q92 e
 the cut): 24 MP photo 4K **131 ms, 102 MB**, 1080p **37 ms, 30 MB**; zone plate (a 28 MB, incompressible JPEG: the decode
 and the encode dominate) 4K **302 ms, 128 MB**, 1080p 168 ms, 58 MB. On a 2-core machine the cut takes about 4x longer (the
 threads are the speed-up); it runs on a worker thread, never the UI's.
-
 
 ## Seek previews (2026-12-15, spec SP, AC-SP-5)
 
@@ -1280,3 +1278,25 @@ last answer until the new one comes, so nothing here is on the UI thread.
 words and picks; a lower-cased copy only for a non-ASCII compare), the checklist one more pass with a hash of the values.
 The 10,000-song list itself still draws only the rows on screen (`songs::window`, spec SC): a filter changes the number of
 rows, not the cost of a frame. Not measured: 100k songs (extrapolates to about 4 ms), Windows / macOS.
+## Viewer — animated GIF / WebP / APNG (2026-12-14)
+
+Command: `cargo test -p lucidra-app --test animated review_an_10 -- --nocapture` (debug build, Linux container, generated 100-frame 1920 × 1080 GIF streamed through the real `Viewer::pool()` → `mpsc` channel → `Done::Anim` → `Msg::Allocated` → `motion::once` timer pipeline).
+
+| Metric | Measured | Budget |
+|---|---|---|
+| Per-frame UI tick while playing (median over 100 frames, real pool) | 0.005 ms (5 µs) | ≤ 2 ms |
+| Wake-ups per frame (`motion::once` + batched refill, `review2_an_5`) | 2.33 app messages / frame (1 timer + 1 `Allocated` + 0.33 batched `AnimDone::Frames`; 62.5 Hz clock off; down from ~3.17–4.0) | exact timer + batched decode |
+| Wake-ups per frame (round-3 `Task::batch(..).collect()` batched GPU upload, `review3_an_2`) | **2.33 → 1.54** app messages / frame (−33.9 %, 1.51× fewer; 37 msgs / 24 frames: 23 timer + 7 `AnimDone::Frames` + 7 `Msg::Allocated`) | ~1–1.5 msgs / frame |
+| Wake-ups per frame (round-4 single message per decoded batch, `review3_an_2`) | **1.54 → 1.17** app messages / frame (−24.0 %, 1.32× fewer; vs round-2 2.33 → 1.17: −49.8 %, 2.00× fewer; 28 msgs / 24 frames: 23 timer + 5 `AnimDone::Frames`) | < 1.2 msgs / frame |
+| Wake-ups per frame & smoothness (round-5/6: collected `image::allocate` pre-upload + half-ring refill, 1080p GIF, `--profile design`) | **Realistic 1080p (13–19 ms/frame decode):** 25 fps shows **247/250** frames (4 stalls), 50 fps shows **400/500** frames (32 stalls; single sequential decoder caps realistic 1080p at ~30 fps — marked `ponytail:` in `anim/decode.rs`). **Synthetic solid-colour 1080p (`review5_an_3_perf`):** 0 late frames at 25 & 50 fps; **1.67 msgs/frame** at 25 fps (249 timer + 87 `Done::Anim` [82 `Frames` + 5 `PassDone`] + 82 `Msg::Allocated` = 418 / 250) and **1.68 msgs/frame** at 50 fps (499 timer + 175 `Done::Anim` [165 `Frames` + 10 `PassDone`] + 165 `Msg::Allocated` = 839 / 500); small 24-frame test (`review3_an_2`): 1.54 msgs/frame | ~1.5–1.7 msgs / frame; realistic 1080p smooth up to ~30 fps |
+| Resize-at-frame-12 pause (round-4 keep ring + skip redundant rewind, `review4_an_3`) | **321 ms (1080p) / 1.23 s (4K) → 0.043 ms** (43 µs; −99.99 %, ~7,500× faster; next frame shows on the very next timer interval; rename decodes 0 extra frames) | ≤ 1 frame interval |
+| Flip-at-frame-12 pause (round-5 mirror buffered ring frames on worker without clearing ring, `review5_an_4`) | **~1.3 s → 0.073 ms** (73 µs; −99.99 %, ~17,800× faster; frame 13 shows on the very next timer interval) | ≤ 1 frame interval |
+| Decoded-frame ring bookkeeping high-water (100 × 7.91 MiB = 791 MiB total) | 63.28 MiB (8 frames; 92.0 % less, 12.5× smaller) | ≤ 64 MiB and ≤ 8 frames |
+| Process RSS / VmHWM (real pool, 100 × 1080p frames, Linux `/proc/self/status`) | RSS 40.6 → 114.3 MiB (+73.7 MiB), VmHWM 129.3 MiB (83.7 % less than 791 MiB unstreamed, 6.1× smaller) | ≤ 64 MiB ring + 32 MiB margin |
+| 8192 × 8192 max-canvas animated GIF (downscaled to screen room, real playback) | RSS 283 MB while playing, peak 596 MB, ~3.7 fps (canvases > 8192 px refused with `Error::TooLarge`) | bounded within `MAX_SIDE` / 64 MiB ring |
+| Timer active while paused / minimised / hidden / still image | `false` (0 wake-ups, 0 % idle CPU) | 0 % |
+
+Notes:
+- Frames decode off the UI thread on the existing `Viewer::pool()` decode pool and are downscaled to the screen size (`decode::halve_to`) before entering the ring; `AnimState::max_frames()` caps memory at `min(8 frames, 64 MiB / frame_bytes)` (0 → stays still if one screen-sized frame exceeds 64 MiB).
+- `iced` 0.14 allocates a fresh `Handle` id per frame (marked `ponytail:` in `viewer/anim/update.rs`); dropping evicted `FrameEntry`s releases their `Allocation` immediately so GPU texture count stays bounded by the ring.
+- Real-GPU playback smoothness and VRAM read-back on Windows/Ubuntu: pending owner manual test.

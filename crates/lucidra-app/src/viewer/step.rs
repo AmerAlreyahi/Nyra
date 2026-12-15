@@ -137,10 +137,13 @@ impl Viewer {
                     return self.want();
                 }
             }
-            Msg::Frame(now) => match self.glide {
-                Some(g) if !g.done(now) => self.drawn = Some(zoom::View::posed(g.at(now))),
-                _ => self.snap(),
-            },
+            Msg::Frame(now) => {
+                match self.glide {
+                    Some(g) if !g.done(now) => self.drawn = Some(zoom::View::posed(g.at(now))),
+                    _ => self.snap(),
+                }
+                self.anim_tick(now);
+            }
             Msg::DoubleClick => {
                 if self.slideshow.active
                     || std::mem::take(&mut self.slideshow.suppress_double_click)
@@ -183,6 +186,7 @@ impl Viewer {
                 if size != self.viewport && size.width > 0.0 && size.height > 0.0 {
                     self.stage_changed();
                     self.viewport = size;
+                    self.anim_on_room_changed();
                     return self.want();
                 }
             }
@@ -190,6 +194,7 @@ impl Viewer {
                 if s.is_finite() && s > 0.0 && s != self.scale {
                     self.stage_changed();
                     self.scale = s;
+                    self.anim_on_room_changed();
                     return self.want();
                 }
             }
@@ -232,6 +237,7 @@ impl Viewer {
                 if let Some(path) = self.current().cloned() {
                     let t = self.turns.entry(path.clone()).or_default();
                     t.flip = !t.flip;
+                    self.anim_on_flip(&path);
                     return self.flip_shown(&path);
                 }
             }
@@ -291,6 +297,7 @@ impl Viewer {
             // (the app does these: it owns the failure line and the Copied note)
             Msg::ShowInFolder | Msg::GetDecoder | Msg::CopyPath => {}
             Msg::Slideshow(m) => return self.slideshow_msg(m, settings, fx),
+            Msg::Anim(m) => return self.anim_msg(m),
         }
         Task::none()
     }
@@ -388,8 +395,11 @@ impl Viewer {
             Key::Zen => Msg::Zen,
             Key::Fullscreen => Msg::Fullscreen,
             Key::Slideshow => Msg::Slideshow(slideshow::Msg::Start),
+            Key::NextPhoto if self.anim.can_toggle_pause() => Msg::Anim(anim::Msg::TogglePause),
             Key::NextPhoto => Msg::Go(Go::Next),
             Key::PreviousPhoto => Msg::Go(Go::Previous),
+            Key::PrevFrame => Msg::Anim(anim::Msg::StepFrame(-1)),
+            Key::NextFrame => Msg::Anim(anim::Msg::StepFrame(1)),
             Key::Trash => Msg::Files(files::Act::Trash),
             Key::Rename => Msg::Files(files::Act::Rename),
             Key::Undo => Msg::Files(files::Act::Undo),
@@ -455,6 +465,7 @@ impl Viewer {
         // (the name field is for the photo it was opened on)
         self.edits.renaming = None;
         self.index = to;
+        self.anim_sync_current();
         // fit and fill are kept, a set zoom resets (flow 1 step 6) unless it is locked
         self.view.set(self.mode_kept(settings.lock_zoom));
         self.snap(); // (next / previous is instant)
