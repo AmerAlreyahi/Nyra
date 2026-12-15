@@ -95,6 +95,8 @@ const _: () = assert!(
 );
 
 #[cfg(test)]
+mod levitate_tests;
+#[cfg(test)]
 mod oled_review_tests;
 #[cfg(test)]
 mod oled_tests;

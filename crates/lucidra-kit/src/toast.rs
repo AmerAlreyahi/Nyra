@@ -156,15 +156,17 @@ fn material<'a, Message: 'a>(
     radius: f32,
     at: Size,
 ) -> Element<'a, Message> {
-    super::surface::tray(
-        false,
-        radius,
-        super::surface::Join::None,
-        content.center_y(Fill),
+    // (`opaque`: the pointer over a toast does not reach what is under it)
+    iced::widget::opaque(
+        super::surface::tray(
+            false,
+            radius,
+            super::surface::Join::None,
+            content.center_y(Fill),
+        )
+        .width(at.width)
+        .height(at.height),
     )
-    .width(at.width)
-    .height(at.height)
-    .into()
 }
 
 /// The two-line pill (the update's, the design's board "Update"): a round
