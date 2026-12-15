@@ -23,7 +23,7 @@ mod warm;
 pub use warm::warm;
 
 pub use material::Style;
-pub use snapshot::{RETAKE_GAP, SNAPSHOT_MAX, frosted, frosting, live, snapshot};
+pub use snapshot::{RETAKE_GAP, SNAPSHOT_MAX, frosted, frosting, live, snapshot, veil};
 
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};

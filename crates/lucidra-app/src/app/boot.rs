@@ -79,20 +79,20 @@ impl State {
                 lucidra_kit::motion::POPOVER_ENTER,
                 Instant::now(),
             ),
-            body: lucidra_kit::anim::Crossfade::new(
+            body: lucidra_kit::anim::Crossfade::pages(
                 crate::view::library::Body::Waiting,
                 Instant::now(),
             ),
             reflow: None,
             grid_seen: None,
-            stage: lucidra_kit::anim::Crossfade::new(None, Instant::now()),
+            stage: lucidra_kit::anim::Crossfade::pages(None, Instant::now()),
             stage_key: None,
             stage_fold: None,
-            videos_body: lucidra_kit::anim::Crossfade::new(
+            videos_body: lucidra_kit::anim::Crossfade::pages(
                 crate::view::library::Body::Waiting,
                 Instant::now(),
             ),
-            favorites_body: lucidra_kit::anim::Crossfade::new(
+            favorites_body: lucidra_kit::anim::Crossfade::pages(
                 crate::view::library::Body::Waiting,
                 Instant::now(),
             ),
