@@ -323,7 +323,7 @@ fn review_an_2_in_flight_allocation_reserves_ring_slots_and_never_drops_frames()
         path: gif_path.clone(),
         generation,
         frames: batch,
-        seek: false,
+        kind: AllocKind::Batch,
     });
     assert_eq!(vw.anim.in_flight_alloc, 0);
     assert_eq!(vw.anim.current.as_ref().unwrap().index, 0);
@@ -372,7 +372,7 @@ fn review_an_7_seek_bumps_generation_and_drops_stale_in_flight_frames() {
         path,
         generation: old_gen,
         frames: vec![stale],
-        seek: false,
+        kind: AllocKind::Batch,
     });
     assert!(
         vw.anim.ring.is_empty(),
@@ -516,7 +516,7 @@ fn review2_an_2_rename_with_batch_in_flight_does_not_stall() {
         path: to,
         generation: old_gen,
         frames: vec![f1],
-        seek: false,
+        kind: AllocKind::Batch,
     });
     let _ = vw.anim_done(AnimDone::BatchDone {
         path: from,

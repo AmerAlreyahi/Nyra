@@ -19,6 +19,17 @@ use lucidra_media::image::{self as media, Rgba};
 use super::state::{AnimNote, FrameEntry};
 use crate::viewer::{Done, Msg as ViewerMsg, Viewer};
 
+/// How a collected `Msg::Allocated` batch should be applied to `AnimState`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AllocKind {
+    /// Append newly decoded frames to the forward ring.
+    Batch,
+    /// Replace `current` from a paused `,`/`.` seek.
+    Seek,
+    /// Swap in-memory mirrored frames into `current`/`ring`/`history` in place (round-5 item 4).
+    Mirror,
+}
+
 /// Messages handled by the Viewer's animation controller.
 #[derive(Debug, Clone)]
 pub enum Msg {
@@ -33,7 +44,7 @@ pub enum Msg {
         path: PathBuf,
         generation: u64,
         frames: Vec<FrameEntry>,
-        seek: bool,
+        kind: AllocKind,
     },
 }
 
@@ -51,6 +62,12 @@ pub enum AnimDone {
         path: PathBuf,
         generation: u64,
         frame: FrameEntry,
+    },
+    /// In-memory mirrored replacements for `current` + `ring` frames on flip (round-5 item 4).
+    Mirrored {
+        path: PathBuf,
+        generation: u64,
+        frames: Vec<FrameEntry>,
     },
     PassDone {
         path: PathBuf,
@@ -266,7 +283,7 @@ impl Viewer {
             Msg::Allocated {
                 generation,
                 frames,
-                seek,
+                kind,
                 ..
             } => {
                 // Match on `generation` (monotonic per Viewer) so a rename re-keys in-flight
@@ -274,11 +291,15 @@ impl Viewer {
                 if !self.anim.active || self.anim.generation != generation {
                     return Task::none();
                 }
-                if !seek {
-                    self.anim.in_flight_alloc =
-                        self.anim.in_flight_alloc.saturating_sub(frames.len());
-                } else {
-                    self.anim.pending_seek = None;
+                match kind {
+                    AllocKind::Batch => {
+                        self.anim.in_flight_alloc =
+                            self.anim.in_flight_alloc.saturating_sub(frames.len());
+                    }
+                    AllocKind::Seek => {
+                        self.anim.pending_seek = None;
+                    }
+                    AllocKind::Mirror => {}
                 }
                 let want_flip = self
                     .anim
@@ -291,10 +312,27 @@ impl Viewer {
                     if frame.flipped != want_flip {
                         continue;
                     }
-                    if seek {
-                        self.anim.set_current(frame);
-                    } else {
-                        self.anim.push_frame(frame, now);
+                    match kind {
+                        AllocKind::Seek => self.anim.set_current(frame),
+                        AllocKind::Batch => self.anim.push_frame(frame, now),
+                        AllocKind::Mirror => {
+                            if let Some(cur) = &mut self.anim.current
+                                && cur.index == frame.index
+                            {
+                                *cur = frame;
+                            } else if let Some(slot) =
+                                self.anim.ring.iter_mut().find(|f| f.index == frame.index)
+                            {
+                                *slot = frame;
+                            } else if let Some(slot) = self
+                                .anim
+                                .history
+                                .iter_mut()
+                                .find(|f| f.index == frame.index)
+                            {
+                                *slot = frame;
+                            }
+                        }
                     }
                 }
                 self.anim_decode_ahead();
@@ -322,7 +360,7 @@ impl Viewer {
                 self.anim.in_flight_decode = 0;
                 self.anim.decoding = false;
                 self.anim.in_flight_alloc = self.anim.in_flight_alloc.saturating_add(frames.len());
-                return Self::upload_anim_frames(live_path, generation, frames, false);
+                return Self::upload_anim_frames(live_path, generation, frames, AllocKind::Batch);
             }
             AnimDone::SeekFrame {
                 path,
@@ -333,7 +371,23 @@ impl Viewer {
                     return Task::none();
                 }
                 let live_path = self.anim.path.clone().unwrap_or(path);
-                return Self::upload_anim_frames(live_path, generation, vec![frame], true);
+                return Self::upload_anim_frames(
+                    live_path,
+                    generation,
+                    vec![frame],
+                    AllocKind::Seek,
+                );
+            }
+            AnimDone::Mirrored {
+                path,
+                generation,
+                frames,
+            } => {
+                if !is_live(self, generation) {
+                    return Task::none();
+                }
+                let live_path = self.anim.path.clone().unwrap_or(path);
+                return Self::upload_anim_frames(live_path, generation, frames, AllocKind::Mirror);
             }
             AnimDone::PassDone {
                 generation, total, ..
@@ -408,6 +462,17 @@ impl Viewer {
 
         let flip = self.turns.get(&path).is_some_and(|t| t.flip);
         let cur = self.anim.current.clone();
+        // On flip with `keep_ring`, mirror `current` + `ring` frames in memory on the worker so
+        // playback continues with zero pause and zero re-decoding (round-5 item 4).
+        let to_mirror: Vec<FrameEntry> = if let Some(want_flip) = mirror_current {
+            cur.iter()
+                .chain(self.anim.ring.iter())
+                .filter(|f| f.flipped != want_flip)
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
         let after_idx = if keep_ring {
             self.anim
                 .ring
@@ -514,31 +579,40 @@ impl Viewer {
                         return;
                     }
                     if let Some(want_flip) = mirror_current
-                        && let Some(cur) = cur
-                        && cur.flipped != want_flip
-                        && let Handle::Rgba {
-                            width,
-                            height,
-                            pixels,
-                            ..
-                        } = &cur.handle
+                        && !to_mirror.is_empty()
                     {
-                        let mut px = pixels.to_vec();
-                        media::orient::mirror(&mut px, *width);
-                        let mirrored = FrameEntry {
-                            index: cur.index,
-                            handle: Handle::from_rgba(*width, *height, px),
-                            width: *width,
-                            height: *height,
-                            delay: cur.delay,
-                            flipped: want_flip,
-                            alloc: None,
-                        };
-                        let _ = to.unbounded_send(Done::Anim(AnimDone::SeekFrame {
-                            path: path.clone(),
-                            generation,
-                            frame: mirrored,
-                        }));
+                        let mut mirrored = Vec::with_capacity(to_mirror.len());
+                        for f in to_mirror {
+                            if ticket.cancelled() {
+                                return;
+                            }
+                            if let Handle::Rgba {
+                                width,
+                                height,
+                                pixels,
+                                ..
+                            } = &f.handle
+                            {
+                                let mut px = pixels.to_vec();
+                                media::orient::mirror(&mut px, *width);
+                                mirrored.push(FrameEntry {
+                                    index: f.index,
+                                    handle: Handle::from_rgba(*width, *height, px),
+                                    width: *width,
+                                    height: *height,
+                                    delay: f.delay,
+                                    flipped: want_flip,
+                                    alloc: None,
+                                });
+                            }
+                        }
+                        if !mirrored.is_empty() {
+                            let _ = to.unbounded_send(Done::Anim(AnimDone::Mirrored {
+                                path: path.clone(),
+                                generation,
+                                frames: mirrored,
+                            }));
+                        }
                     }
                 }
                 let _ = to.unbounded_send(Done::Anim(AnimDone::BatchDone { path, generation }));
@@ -595,15 +669,15 @@ impl Viewer {
         self.anim.path = Some(to);
     }
 
-    /// Re-mirrors the current animation frame and restarts decoding at `current + 1` at screen
-    /// room size so flipping mid-play skips no frames (AC-AN-2, round-2 item 7, round-3 item 1).
+    /// Mirrors the current and buffered ring frames in memory on the worker without clearing the
+    /// ring or rewinding the decoder (AC-AN-2, round-5 item 4: zero flip pause).
     pub(crate) fn anim_on_flip(&mut self, path: &Path) {
         if !self.anim.active || self.anim.path.as_deref() != Some(path) {
             return;
         }
         let want_flip = self.turns.get(path).is_some_and(|t| t.flip);
         let pending = self.anim.pending_seek;
-        self.restart_after_current(self.room(), pending, Some(want_flip), false);
+        self.restart_after_current(self.room(), pending, Some(want_flip), pending.is_none());
     }
 
     /// Pre-uploads a decoded batch on iced's GPU uploader and collects the results into one
@@ -612,7 +686,7 @@ impl Viewer {
         path: PathBuf,
         generation: u64,
         frames: Vec<FrameEntry>,
-        seek: bool,
+        kind: AllocKind,
     ) -> Task<ViewerMsg> {
         let tasks: Vec<Task<(usize, FrameEntry)>> = frames
             .into_iter()
@@ -634,7 +708,7 @@ impl Viewer {
                 path: path.clone(),
                 generation,
                 frames,
-                seek,
+                kind,
             })
         })
     }
