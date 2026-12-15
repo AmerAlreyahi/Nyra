@@ -73,8 +73,8 @@ to the file (rule 6: originals are never modified).
 **AC-VIEW-7 Chrome, zen, fullscreen.** The chrome (top bar, edge buttons, toolbar, scrims) hides
 after 2 s without pointer movement (`CHROME_IDLE`), never while the pointer is over it, a menu or the
 info panel is open, or an error card is shown; pointer movement or a key that is not a pure navigation
-key brings it back. `Z` toggles zen (chrome stays hidden; `Z`, `Esc` or the pointer in the bottom
-80 px brings the toolbar back). `F` toggles fullscreen; `Esc` closes the menu, then the info panel,
+key brings it back. `Z` (or a click on a fitted photo) toggles zen (chrome and pointer stay hidden until `Z`, `Esc` or any
+pointer movement beyond 3 px brings the chrome and the pointer back; idle then hides both again). `F` toggles fullscreen; `Esc` closes the menu, then the info panel,
 then leaves zen, then leaves fullscreen; it never closes the Viewer. `Alt+←` and the back button
 return to the library page. Idle CPU is 0 when nothing changes: the only clock is a 250 ms beat that
 runs while the chrome is shown and waiting to hide, and stops once it hides.
