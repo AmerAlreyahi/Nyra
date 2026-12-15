@@ -171,8 +171,8 @@ fn ac_ml_4_the_reflow_ends_on_the_layout_the_view_really_has() {
 }
 
 /// AC-ML-4 (HOVER): a tile of the grid answers the pointer: moving onto one wants a frame (it
-/// lifts), moving about on the empty room beside it wants none. (The settling and the stop of the
-/// frames is `Reactive`'s own test in the kit: the test renderer is the CPU one, where a lift is
+/// zooms), moving about on the empty room beside it wants none. (The settling and the stop of the
+/// frames is `Reactive`'s own test in the kit: the test renderer is the CPU one, where the zoom is
 /// instant.)
 #[test]
 fn ac_ml_4_a_tile_answers_the_pointer() {
@@ -219,9 +219,9 @@ fn ac_ml_4_a_tile_answers_the_pointer() {
         iced::window::RedrawRequest::NextFrame,
         "a tile under the pointer asks for frames"
     );
-    // (what the tile does: `Look::TILE`, the view's `.look(..)` of a tile: 4 px up, 1.02 bigger)
-    let look = lucidra_kit::anim::Look::TILE;
-    assert_eq!(look.pose(1.0, 0.0), (1.02, -4.0), "the tile's hover lift");
+    // (what the tile does, AC-CH-3: its picture zooms 1.03 inside its still frame, `Look::MEDIA`)
+    let look = lucidra_kit::anim::Look::MEDIA;
+    assert_eq!(look.zoom_at(1.0), 1.03, "the tile's hover zoom");
 }
 
 /// A frame (view, layout, draw) of the window `mid` ms into a reflow started at `from_w -> to_w`

@@ -1,4 +1,14 @@
-# Motion: lively and springy
+# Motion: calm, no bounce
+
+**Update, owner decision 2026-12-15** (`docs/design/owner-decisions-2026-12-07.md`, rows "Bouncy motion" and
+"Hover (replaces bounce)"; `docs/specs/calm-hover.md`): **there is no bounce anywhere.** `ZETA` is 1
+(critically damped): no spring passes its target, so every "overshoot" below is gone (read "spring" as "soft
+settle"). Nothing moves on hover or press (the `PRESS` and lift rows are removed): hover and press show in the
+control's fill. Only a media tile's picture zooms 1.03 inside its still frame (`HOVER` 200 ms, ease-out), with a
+soft outline and a play icon (videos, tracks) fading in; reduced motion: no zoom, outline only. Where the text
+below still says 0.7, 4.6 % or 6 %, this note wins.
+
+(History: lively and springy, 2026-12-12.)
 
 Status: **owner decision 2026-12-12** (`docs/design/owner-decisions-2026-12-07.md`, "Motion style"),
 replacing the "soft, elegant" table of 2026-12-07: the owner tested the build and saw almost no motion.
@@ -44,8 +54,8 @@ a distance (`crates/lucidra-app/tests/motion_guard.rs` fails on it). The owner t
 
 | Token (widget) | Enter | Exit | What moves |
 |---|---|---|---|
-| `PRESS` (`Press`) | 90 ms | spring back 220 ms | scale 0.96 |
-| `HOVER` (`Lift`) | 160 ms | 160 ms | lift 2 px (tiles 4 px), scale 1.02 on tiles and cards, shadow grows |
+| ~~`PRESS`~~ | removed 2026-12-15 | | nothing shrinks on press |
+| `HOVER` (`Reactive`) | 200 ms ease-out | 200 ms | media tile picture zoom 1.03 inside its frame + outline + play icon; nothing else moves |
 | `PAGE` (`Switch`) | 280 ms spring | 160 ms | screen switch: slide 24 px + fade, direction from navigation (forward from the end edge; mirrored in RTL) |
 | `DIALOG` (`Appear`) | 300 ms spring | 160 ms | scale 0.9 -> 1, rise 12 px, the dim fades |
 | `MENU` (`Appear`) | 220 ms spring | 120 ms | scale 0.92 -> 1 from the anchor corner, rise 6 px |
@@ -94,11 +104,11 @@ One state field and one wrapper call per component; `Moving` lists it for the cl
 | `Glide<N>` | `Glide<N>` (N values, each a spring) | `glide.get(i)` |
 | `Crossfade<T>` | `Crossfade<T>` (old and new) | `crossfade.view(\|t\| element)` |
 | `Stagger` | `Stagger` (start time) | `stagger.view(i, element)` |
-| `Lift`, `Press` | none: hover and press are read from the pointer | `Reactive` wraps any element (`lift`, `button`, `press`) |
+| `Reactive` | none: hover is read from the pointer | `Reactive::new(pic, Look::MEDIA)` (a `Look::STILL` control needs no wrapper) |
 
 ## 5. Checks
 
-- `motion::tests`: the numbers of this table, overshoot <= 6 %, settled exactly by the token's length,
+- `motion::tests`: the numbers of this table, no overshoot (`ac_ch_1_no_pace_overshoots`), settled exactly by the token's length,
   retarget keeps position and velocity, an exit never crosses its target, instant under reduced motion.
 - `lucidra-app/tests/motion_guard.rs`: no raw duration, curve, hand-computed progress, token arithmetic,
   visual lerp (any factor, or `a*(1-t)+b*t`), frame subscription or millisecond literal outside `motion.rs` and `anim/` (non-UI timers in `motion_guard_allow.txt`, each with a reason).

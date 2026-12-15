@@ -1,5 +1,9 @@
 # Spec ML: lively, springy motion everywhere (one source of truth)
 
+> **Superseded in part, owner 2026-12-15 (`docs/specs/calm-hover.md`): no bounce anywhere.** `ZETA` = 1
+> (no overshoot), no hover lift / hover scale / press shrink; a media tile's picture zooms 1.03 on hover
+> instead. The overshoot (<= 6 %), hover and press rows below are history.
+
 - Owner decision 2026-12-12 (`docs/design/owner-decisions-2026-12-07.md`, "Motion style"): the owner tested
   the build with `motion-rest` and found almost no motion. **Lively and springy everywhere**, like the demo
   shown in the session (dialog scale 0.85 → 1 with a small overshoot, staggered tiles, screens slide,
