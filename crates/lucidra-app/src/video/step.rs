@@ -292,6 +292,17 @@ impl Video {
             }
             Msg::Modifiers(m) => self.modifiers = m,
             Msg::Wheel(delta) => {
+                // Ctrl + wheel zooms about the pointer, always, with no mode (AC-VZ-1); Ctrl+Shift
+                // is the 1 s seek below. (hostile numbers change nothing; a huge delta is a few notches)
+                let m = self.modifiers;
+                if (m.control() || m.command()) && !m.shift() {
+                    let lines = match delta {
+                        iced::mouse::ScrollDelta::Lines { y, .. } => y,
+                        iced::mouse::ScrollDelta::Pixels { y, .. } => y / WHEEL_NOTCH_PX,
+                    };
+                    self.zoom_wheel(lines.clamp(-MAX_NOTCHES, MAX_NOTCHES));
+                    return Task::none();
+                }
                 // (a hostile or broken device: NaN / infinity change nothing, a huge delta is a
                 // few notches, never an overflow)
                 let notches = match delta {
@@ -310,20 +321,17 @@ impl Video {
                     _ => 0.0,
                 };
                 if notches != 0.0 && self.modifiers.shift() {
-                    // Shift+wheel seeks (Ctrl: 1 s a notch)
+                    // Shift+wheel seeks 5 s, Ctrl+Shift 1 s a notch
                     let step = match self.modifiers.control() || self.modifiers.command() {
                         true => SEEK_FINE,
                         false => SEEK,
                     };
                     self.seek_to(self.position + f64::from(notches) * step, true);
-                } else if notches != 0.0 && self.zoom.mode {
-                    // zoom mode: the wheel zooms about the pointer (AC-VZ-1)
-                    self.zoom_notches(notches as i32, true);
                 } else if notches != 0.0 {
                     // the wheel is the volume (AC-UXF-5): a notch is one volume step
                     let now = i32::from(settings.player.volume());
                     let to = (now + notches as i32 * i32::from(VOLUME_STEP)).clamp(0, 100) as u8;
-                    self.volume_note = Some(Instant::now());
+                    self.volume_note = Some(Instant::now()); // (replaces the zoom pill)
                     return self.step(Msg::Volume(to), settings, fx);
                 }
             }

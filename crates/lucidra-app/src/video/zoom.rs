@@ -15,6 +15,8 @@ use crate::viewer::zoom::{self as photo, Glide};
 /// The zoom range: 100 % to 800 %; the steps are the Viewer's ladder (one ladder in the app).
 pub const MIN: f32 = 1.0;
 pub const MAX: f32 = 8.0;
+/// What one wheel notch multiplies the zoom by (Ctrl + wheel).
+const WHEEL_FACTOR: f32 = 1.1;
 /// A zoom this near 1 is none.
 const EPS: f32 = 1e-3;
 
@@ -40,6 +42,15 @@ pub fn step(mut z: f32, notches: i32) -> f32 {
         z = photo::step_from(z, notches > 0).clamp(MIN, MAX);
     }
     z
+}
+
+/// The zoom after `lines` wheel notches (fractional for a touchpad): ×[`WHEEL_FACTOR`] a notch,
+/// held inside 100 %-800 %.
+pub fn scale(z: f32, lines: f32) -> f32 {
+    match lines.is_finite() {
+        true => (z * WHEEL_FACTOR.powf(lines)).clamp(MIN, MAX),
+        false => z,
+    }
 }
 
 /// The film's size on the stage at zoom 1 (`video`: its display size; `sf`: device px per logical).
@@ -94,8 +105,17 @@ pub fn about(p: Pose, to: f32, at: (f32, f32), pic: Size, stage: Size) -> Pose {
     )
 }
 
-/// The engine's view for `pose` (mpv's pan is a fraction of the zoomed picture).
-pub fn view(size: VideoSize, p: Pose, pic: Size) -> View {
+/// The engine's view for `pose` (mpv's pan is a fraction of the zoomed picture). mpv draws the
+/// film as stored and the surface turns it by the film's flag (`turns` quarter turns clockwise,
+/// an iPhone's portrait film is 1): `p` and `pic` are as shown, so the pan is turned back into
+/// the stored frame's axes (a push to the screen's right is mpv's push down for one turn).
+pub fn view(size: VideoSize, p: Pose, pic: Size, turns: u8) -> View {
+    let (off, side) = match turns % 4 {
+        0 => ((p.x, p.y), (pic.width, pic.height)),
+        1 => ((p.y, -p.x), (pic.height, pic.width)),
+        2 => ((-p.x, -p.y), (pic.width, pic.height)),
+        _ => ((-p.y, p.x), (pic.height, pic.width)),
+    };
     let frac = |off: f32, side: f32| match side * p.z > 0.0 {
         true => f64::from(off / (side * p.z)),
         false => 0.0,
@@ -103,7 +123,7 @@ pub fn view(size: VideoSize, p: Pose, pic: Size) -> View {
     View {
         size,
         zoom: f64::from(p.z),
-        pan: (frac(p.x, pic.width), frac(p.y, pic.height)),
+        pan: (frac(off.0, side.0), frac(off.1, side.1)),
     }
 }
 
@@ -113,12 +133,10 @@ impl Pose {
     }
 }
 
-/// The zoom state: zoom mode (Z: the wheel zooms), and the pose the picture glides to (the
-/// Viewer's [`Glide`]: a spring that never crosses its end, instant under reduced motion and on
-/// the CPU renderer).
+/// The zoom state: the pose the picture glides to (the Viewer's [`Glide`]: a spring that never
+/// crosses its end, instant under reduced motion and on the CPU renderer).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Zoom {
-    pub mode: bool,
     pose: PoseOrRest,
     glide: Option<Glide>,
 }
@@ -186,7 +204,7 @@ impl Zoom {
         }
     }
 
-    /// 100 %, centred, zoom mode off (a new film).
+    /// 100 %, centred (a new film).
     pub fn clear(&mut self) {
         *self = Zoom::default();
     }

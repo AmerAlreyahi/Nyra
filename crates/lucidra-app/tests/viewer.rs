@@ -408,19 +408,62 @@ fn ac_view_5_zoom_100() {
     });
 }
 
-/// viewer/transparent: a PNG with alpha on the checker (AC-VIEW-9).
+/// viewer/transparent (owner, 2026-12-15, AC-VT-1): a PNG or an SVG with alpha sits on the
+/// theme's own background with the accent glow over the whole window: no checkerboard.
+fn transparent(s: &mut State, name: &str, format: Format) {
+    let (files, index) = folder_of(40, 11, name);
+    s.viewer.show_decoded(
+        files,
+        index,
+        header(900, 900, format),
+        (900, 900, transparent_mark(900)),
+        None,
+    );
+}
+
 #[test]
 fn ac_view_9_transparent() {
     check("transparent", &ALL, |s, _| {
-        let (files, index) = folder_of(40, 11, "lucidra-mark.png");
-        s.viewer.show_decoded(
-            files,
-            index,
-            header(900, 900, Format::Png),
-            (900, 900, transparent_mark(900)),
-            None,
-        );
+        transparent(s, "lucidra-mark.png", Format::Png)
     });
+    check_oled("transparent", |s, _| {
+        transparent(s, "lucidra-mark.png", Format::Png)
+    });
+}
+
+#[test]
+fn ac_view_9_transparent_svg() {
+    check("transparent-svg", &ALL, |s, _| {
+        transparent(s, "lucidra-mark.svg", Format::Svg)
+    });
+    check_oled("transparent-svg", |s, _| {
+        transparent(s, "lucidra-mark.svg", Format::Svg)
+    });
+}
+
+/// AC-VT-3: "Transparent" is in the file-name pill only when the picture really has alpha, in
+/// English and Arabic; an opaque photo's pill has no tag (and the glow is only for the former).
+#[test]
+fn ac_vt_3_the_tag_is_there_only_for_a_transparent_picture() {
+    let words = |dir: Direction, alpha: bool| {
+        let mut s = state(ThemeId::Sapphire, dir);
+        match alpha {
+            true => transparent(&mut s, "lucidra-mark.png", Format::Png),
+            false => {
+                let (files, index) = folder_of(40, 11, "IMG_0007.jpg");
+                s.viewer
+                    .show_decoded(files, index, header(4080, 3072, Format::Jpeg), m1(), None);
+            }
+        }
+        lucidra_kit::testing::shot::texts(lucidra_app::view::view(&s))
+    };
+    for (dir, word) in [(Direction::Ltr, "Transparent"), (Direction::Rtl, "شفافة")] {
+        assert!(words(dir, true).iter().any(|w| w == word), "{dir:?} tag");
+        assert!(
+            !words(dir, false).iter().any(|w| w == word),
+            "{dir:?} opaque"
+        );
+    }
 }
 
 /// viewer/error: a damaged file, the kit's error card on the stage (AC-VIEW-10).

@@ -352,7 +352,7 @@ pub static INDEX: [Entry; 39] = [
     row(
         P::About,
         Spot::Credits,
-        |s| s.made_by_others,
+        |s| s.about_credits,
         |s| s.made_by_others_d,
         |s| s.kw_credits,
     ),

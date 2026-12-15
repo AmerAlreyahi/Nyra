@@ -9,19 +9,14 @@ use super::*;
 const PAN_STEP: f32 = 0.1;
 
 impl Video {
-    /// Zoom mode (Z) is on: the wheel zooms.
-    pub fn zoom_mode(&self) -> bool {
-        self.zoom.mode
-    }
-
     /// The picture is zoomed in (the pill shows).
     pub fn zoomed(&self) -> bool {
         self.zoom.zoomed()
     }
 
-    /// Z and Esc have something to leave: zoom mode, or a zoom made with the keys.
-    pub fn zoom_exit_wanted(&self) -> bool {
-        self.zoom.mode || self.zoom.zoomed()
+    /// The zoom pill shows: zoomed, and no volume note (one toast at a time).
+    pub fn zoom_pill_shown(&self) -> bool {
+        self.covers() && self.zoomed() && self.volume_note.is_none()
     }
 
     /// A glide runs: the frame clock is wanted.
@@ -38,9 +33,15 @@ impl Video {
         }
     }
 
+    /// The film's rotation flag in quarter turns (0 with no film).
+    fn turns(&self) -> u8 {
+        self.frames.as_ref().map_or(0, |f| f.turns())
+    }
+
     /// The film's size on the stage before zoom, with the size preset.
     pub fn picture(&self) -> Size {
-        let video = self.frames.as_ref().map_or((0, 0), |f| f.video());
+        // (as shown: a film flagged as turned has its width and height swapped)
+        let video = self.frames.as_ref().map_or((0, 0), |f| f.display());
         zoom::picture(self.size, video, self.viewport, self.device_scale())
     }
 
@@ -55,7 +56,11 @@ impl Video {
     /// Zooms to `to` about `at` (the pointer; `None`: the stage's centre).
     fn zoom_to(&mut self, to: f32, at: Option<Point>) {
         let at = at.map_or((0.0, 0.0), |p| self.centre_offset(p));
-        let pose = zoom::about(self.zoom.target(), to, at, self.picture(), self.viewport);
+        let pose = match to <= zoom::MIN + 1e-3 {
+            // fit: the pan is gone too (the picture is back in its place)
+            true => Pose::REST,
+            false => zoom::about(self.zoom.target(), to, at, self.picture(), self.viewport),
+        };
         self.zoom.go(pose, Instant::now(), true);
     }
 
@@ -63,6 +68,16 @@ impl Video {
     pub(super) fn zoom_notches(&mut self, notches: i32, pointer: bool) {
         let at = pointer.then_some(self.last_at).flatten();
         self.zoom_to(zoom::step(self.zoom.target().z, notches), at);
+    }
+
+    /// Ctrl + wheel: `lines` notches (fractional for a touchpad; positive in) about the pointer,
+    /// whatever else is on: no mode (AC-VZ-1). Only while the Player covers the window.
+    pub(super) fn zoom_wheel(&mut self, lines: f32) {
+        if self.covers() && lines != 0.0 {
+            self.zoom_to(zoom::scale(self.zoom.target().z, lines), self.last_at);
+            // one toast at a time: the zoom pill replaces the volume note
+            self.volume_note = None;
+        }
     }
 
     /// Moves the picture by `by` px (clamped); at once when `glide` is false (a drag).
@@ -83,11 +98,8 @@ impl Video {
         self.zoom.go(pose, Instant::now(), glide);
     }
 
-    /// Back to 100 % and out of zoom mode (Z again, Esc, a new film).
+    /// Back to 100 % (Esc, a double click, a new film).
     pub(super) fn exit_zoom(&mut self) {
-        let mode = self.zoom.mode;
-        self.zoom.mode = false;
-        let _ = mode;
         self.zoom.go(Pose::REST, Instant::now(), true);
     }
 
@@ -99,10 +111,6 @@ impl Video {
 
     pub(super) fn zoom_key(&mut self, key: ZoomKey) {
         match key {
-            ZoomKey::Mode => match self.zoom_exit_wanted() {
-                true => self.exit_zoom(),
-                false => self.zoom.mode = true,
-            },
             ZoomKey::In => self.zoom_notches(1, false),
             ZoomKey::Out => self.zoom_notches(-1, false),
             // the free zoom only: the size preset stays (AC-VZ-6)
@@ -157,7 +165,7 @@ impl Video {
     /// the window; the plain picture in the floating player's card (AC-VZ-4).
     pub(super) fn view_at(&self, now: Instant) -> View {
         match self.covers() {
-            true => zoom::view(self.size, self.zoom.at(now), self.picture()),
+            true => zoom::view(self.size, self.zoom.at(now), self.picture(), self.turns()),
             false => View::default(),
         }
     }
@@ -194,6 +202,12 @@ impl Video {
                     e.set_paused(self.paused_before_press);
                 }
                 self.before_press = None;
+                // zoomed in, a double click is "back to fit" (the picture's own gesture);
+                // otherwise it is full screen
+                if self.zoomed() {
+                    self.exit_zoom();
+                    return Task::none();
+                }
                 return self.set_fullscreen(!self.fullscreen);
             }
             (false, Some(_)) => self.last_press = None,

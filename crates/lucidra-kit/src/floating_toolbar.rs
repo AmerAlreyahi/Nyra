@@ -499,6 +499,18 @@ pub fn captions<'a, M: Clone + 'a>(
 /// The title pill on a chrome bar (§9.3): the file name (its own direction, ellipsised in the
 /// middle past `room` px) and the position in its folder (`3 / 128`, mono, never mirrored).
 pub fn title<'a, M: 'a>(name: &str, position: Option<(usize, usize)>, room: f32) -> Element<'a, M> {
+    title_tagged(name, position, room, None)
+}
+
+/// [`title`] with a tag after the position (the Viewer's "Transparent", owner 2026-12-15): a thin
+/// divider, a 12 px checker icon and the word in the position's size, a little brighter. Same
+/// pill; `None` is exactly [`title`] (no divider, no change of layout).
+pub fn title_tagged<'a, M: 'a>(
+    name: &str,
+    position: Option<(usize, usize)>,
+    room: f32,
+    tag: Option<&'a str>,
+) -> Element<'a, M> {
     let font = text::font(Role::ROW_TITLE);
     let shown = text::cut_middle(name, text::size(Role::ROW_TITLE), font, room);
     let mut line = vec![
@@ -515,7 +527,71 @@ pub fn title<'a, M: 'a>(name: &str, position: Option<(usize, usize)>, room: f32)
                 .into(),
         );
     }
+    if let Some(tag) = tag {
+        line.push(tag_divider());
+        line.push(
+            dir::row([
+                checker_icon(),
+                text::own(Role::FIGURE, tag)
+                    .color(tag_tone())
+                    .wrapping(iced::widget::text::Wrapping::None)
+                    .into(),
+            ])
+            .spacing(len(6.0))
+            .align_y(Center)
+            .into(),
+        );
+    }
     chrome::text_bar(dir::row(line).spacing(len(10.0)).align_y(Center))
+}
+
+/// The tag's tone: between the position's and the name's.
+fn tag_tone() -> iced::Color {
+    let (a, b) = (c().text_sub, c().text);
+    iced::Color {
+        r: (a.r + b.r) / 2.0,
+        g: (a.g + b.g) / 2.0,
+        b: (a.b + b.b) / 2.0,
+        a: (a.a + b.a) / 2.0,
+    }
+}
+
+/// The 1 px divider, 16 px tall, white at 14 %.
+fn tag_divider<'a, M: 'a>() -> Element<'a, M> {
+    container(Space::new())
+        .width(1)
+        .height(len(16.0))
+        .style(|_| container::Style::default().background(fixed::TAG_DIVIDER))
+        .into()
+}
+
+/// A 12 px rounded two-by-two checker.
+fn checker_icon<'a, M: 'a>() -> Element<'a, M> {
+    let tone = tag_tone();
+    let square = move |on: bool| -> Element<'a, M> {
+        container(Space::new())
+            .width(len(6.0))
+            .height(len(6.0))
+            .style(move |_| {
+                container::Style::default().background(iced::Color {
+                    a: tone.a * if on { 0.9 } else { 0.3 },
+                    ..tone
+                })
+            })
+            .into()
+    };
+    container(iced::widget::column![
+        dir::row([square(true), square(false)]),
+        dir::row([square(false), square(true)]),
+    ])
+    .width(len(12.0))
+    .height(len(12.0))
+    .clip(true)
+    .style(|_| container::Style {
+        border: iced::Border::default().rounded(len(3.0)),
+        ..container::Style::default()
+    })
+    .into()
 }
 
 /// The media window's top bar (§10.2, no band): `start` (back, the title) at the start edge,

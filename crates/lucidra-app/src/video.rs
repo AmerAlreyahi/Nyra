@@ -166,8 +166,6 @@ pub enum Key {
 /// The zoom keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ZoomKey {
-    /// Z: zoom mode on, or off (back to 100 %).
-    Mode,
     In,
     Out,
     /// Alt+0: the free zoom only.
@@ -239,8 +237,8 @@ pub enum Msg {
     StagePress,
     /// The stage's size (logical px): the narrow layout and the subtitle lift.
     Viewport(Size),
-    /// The wheel over the stage (a widget did not take it): seeks 5 s a notch, Ctrl 1 s
-    /// (AC-VIDEO-4); up is forward, never mirrored.
+    /// The wheel over the stage (a widget did not take it): the volume; Shift seeks 5 s a notch,
+    /// Ctrl+Shift 1 s (AC-VIDEO-4); Ctrl zooms (AC-VZ-1). Up is forward, never mirrored.
     Wheel(iced::mouse::ScrollDelta),
     /// The keyboard's modifiers (the wheel's Ctrl).
     Modifiers(iced::keyboard::Modifiers),

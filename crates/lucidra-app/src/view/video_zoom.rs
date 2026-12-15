@@ -12,7 +12,7 @@ use crate::app::Message;
 use crate::i18n::{self, Strings};
 use crate::video::Video;
 
-/// "Zoom 150 % · Z to exit", top centre under the top bar, on the chrome's glass.
+/// "Zoom 150 %", top centre under the top bar, on the chrome's glass.
 pub(super) fn zoom_pill<'a>(v: &Video, s: &'static Strings) -> Element<'a, Message> {
     let words = i18n::fmt(s.p_zoom_pill, &[&v.zoom.percent()]);
     container(chrome::text_bar(

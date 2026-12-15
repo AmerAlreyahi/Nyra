@@ -70,12 +70,6 @@ impl State {
     pub(super) fn open_hit(&mut self, e: &'static Entry) -> Task<Message> {
         self.modal = Modal::Settings(e.page);
         self.mark = (e.spot != Spot::Page).then(|| (e.spot, Instant::now()));
-        // (About's licence and credits are closed until asked for: a hit on one opens it)
-        match e.spot {
-            Spot::Licence => self.about_licence = true,
-            Spot::Credits => self.about_credits = true,
-            _ => {}
-        }
         self.fade_mark(self.mark.is_some(), self.now);
         iced::widget::operation::snap_to(
             SETTINGS_PAGE_ID,
