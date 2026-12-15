@@ -116,7 +116,7 @@ impl State {
             && !self.expanded()
             && self.modal == Modal::None
             && !self.searching()
-            && self.library.music.is_some()
+            && self.library.index.is_some()
     }
 
     /// Asks for the thumbnails of the grid on screen, or the covers of All songs' rows on screen,
@@ -126,6 +126,7 @@ impl State {
         let songs = self.songs_shown().then_some((
             self.library.songs_scroll.0 as u32,
             self.window_size.height as u32,
+            self.library.music_rev(self.settings.library.songs_sort),
         ));
         let width = (self.content_width() - 2.0 * crate::view::library::PAD_X).max(0.0);
         let recent = !self.settings.player.recent.is_empty();
@@ -133,11 +134,7 @@ impl State {
             view: self.settings.library.music_view as u8,
             size: self.settings.library.cover_size,
             detail: self.library.detail,
-            index: self
-                .library
-                .music
-                .as_ref()
-                .map_or(0, |m| std::sync::Arc::as_ptr(m) as usize),
+            index: self.library.music_rev(Default::default()),
             scroll: (
                 self.library.covers_scroll.0 as u32,
                 self.library.covers_scroll.1 as u32,
@@ -159,14 +156,19 @@ impl State {
             self.shape_of(which).zoom,
             songs,
             covers,
+            // (a tile's tier follows the device scale: a move to another screen asks again)
+            (self.device_scale() * 100.0) as u32,
         );
         if self.wanted == Some(key) {
             return;
         }
         self.wanted = Some(key);
         if songs.is_some() {
-            self.library
-                .want_songs(self.clearance().max(24.0), self.window_size.height);
+            self.library.want_songs_sorted(
+                self.clearance().max(24.0),
+                self.window_size.height,
+                self.settings.library.songs_sort,
+            );
             return;
         }
         if covers.is_some() {
@@ -181,6 +183,7 @@ impl State {
         }
         let fallback = self.grid_area().width;
         let shape = self.shape_of(which);
+        self.library.scale = self.device_scale();
         self.library.want(which, shape, fallback);
     }
 

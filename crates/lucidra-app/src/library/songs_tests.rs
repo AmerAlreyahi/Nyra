@@ -108,7 +108,7 @@ fn ac_sc_1_only_the_rows_on_screen_and_around_are_asked_and_stale_asks_are_cance
         "{} asked",
         first.len()
     );
-    let tickets: Vec<Ticket> = l.row_pending.values().cloned().collect();
+    let tickets: Vec<Ticket> = l.row_pending.values().map(|p| p.0.clone()).collect();
     l.songs_scroll = (300_000.0, 600.0);
     l.want_songs(24.0, 900.0);
     assert!(l.row_pending.keys().all(|id| !first.contains(id)));

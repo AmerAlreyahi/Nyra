@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The thumbnail disk cache (PLAN.md §6.3, ADR 0013 §5, AC-LIB-6): `cache/thumbs/320-v2/{aa}/{id}`
-//! (two-level fan-out by the id's first byte), JPEG or QOI bytes (`lucidra_media::image::thumb`),
+//! (two-level fan-out by the id's first byte; `640-v2` and `1280-v2` beside it for the larger
+//! tiers, AC-TT-1), JPEG or QOI bytes (`lucidra_media::image::thumb`),
 //! written atomically (temp file + rename), touched on use, trimmed oldest-first past the cap.
 //! Always safe to delete: a missing or damaged file is made again. Blocking: pool threads only.
 use std::fs;
@@ -15,31 +16,46 @@ use crate::frames::{self, Source};
 use crate::ident::{self, Id};
 use crate::kind::Kind;
 
-/// The cache's folder for this thumbnail size under the cache dir.
+/// The cache's folder for the base (320 px) tier under the cache dir.
 pub fn folder(cache: &Path) -> PathBuf {
-    cache
-        .join("thumbs")
-        .join(format!("{}-v{}", thumb::SIDE, thumb::PIPELINE))
+    folder_at(cache, thumb::SIDE)
 }
 
-/// Removes the folders of older sizes and pipeline versions next to [`folder`] (`320`, from before
+/// The cache's folder for tier `side` (one of [`thumb::TIERS`]).
+pub fn folder_at(cache: &Path, side: u32) -> PathBuf {
+    cache
+        .join("thumbs")
+        .join(format!("{side}-v{}", thumb::PIPELINE))
+}
+
+/// Every tier's folder (what the usage, the trim and Clear cover, AC-TT-5).
+fn folders(cache: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    thumb::TIERS.into_iter().map(|t| folder_at(cache, t))
+}
+
+/// Removes the folders of older sizes and pipeline versions next to [`folders`] (`320`, from before
 /// the colour conversion, ADR 0021): their thumbnails are never read again.
 fn sweep_old_versions(cache: &Path) {
-    let current = folder(cache);
+    let current: Vec<PathBuf> = folders(cache).collect();
     let Ok(entries) = fs::read_dir(cache.join("thumbs")) else {
         return;
     };
     for e in entries.flatten() {
-        if e.path() != current && e.file_type().is_ok_and(|t| t.is_dir()) {
+        if !current.contains(&e.path()) && e.file_type().is_ok_and(|t| t.is_dir()) {
             let _ = fs::remove_dir_all(e.path());
         }
     }
 }
 
-/// Where `id`'s thumbnail lives.
+/// Where `id`'s base (320 px) thumbnail lives.
 pub fn file(cache: &Path, id: &Id) -> PathBuf {
+    file_at(cache, id, thumb::SIDE)
+}
+
+/// Where `id`'s thumbnail of tier `side` lives.
+pub fn file_at(cache: &Path, id: &Id, side: u32) -> PathBuf {
     let hex = ident::hex(id);
-    folder(cache).join(&hex[..2]).join(hex)
+    folder_at(cache, side).join(&hex[..2]).join(hex)
 }
 
 /// A folder for the frame files a film's source writes while it works (`frames::Source`): under
@@ -113,15 +129,62 @@ pub fn load_or_make(
     preview: impl FnMut(Rgba),
     film_frames: Source,
 ) -> Made {
-    let at = file(cache, id);
-    if let Ok(bytes) = fs::read(&at)
-        && let Ok(rgba) = thumb::decode_cached(&bytes)
-    {
-        touch(&at);
+    load_or_make_at(
+        cache,
+        id,
+        path,
+        kind,
+        thumb::SIDE,
+        ticket,
+        preview,
+        film_frames,
+    )
+}
+
+/// The cached picture of tier `side`, touched (what [`load_or_make_at`] answers first).
+fn cached(cache: &Path, id: &Id, side: u32) -> Option<Rgba> {
+    let at = file_at(cache, id, side);
+    let rgba = thumb::decode_cached_at(&fs::read(&at).ok()?, side).ok()?;
+    touch(&at);
+    Some(rgba)
+}
+
+/// [`load_or_make`] at tier `side` (AC-TT-2, AC-TT-4). On a miss at a tier above the base, the
+/// largest smaller tier on the disk goes to `preview` first (the tile is never bare while the
+/// sharp one is made), and a source with nothing bigger to give (a RAW without a large enough
+/// preview) answers `Made::None`: the caller keeps the smaller picture.
+#[allow(clippy::too_many_arguments)]
+pub fn load_or_make_at(
+    cache: &Path,
+    id: &Id,
+    path: &Path,
+    kind: Kind,
+    side: u32,
+    ticket: &Ticket,
+    mut preview: impl FnMut(Rgba),
+    film_frames: Source,
+) -> Made {
+    if let Some(rgba) = cached(cache, id, side) {
         return Made::Picture(rgba);
     }
+    let at = file_at(cache, id, side);
+    let smaller = thumb::TIERS
+        .into_iter()
+        .rev()
+        .filter(|&t| t < side)
+        .find_map(|t| cached(cache, id, t));
+    // (a smaller tier from the disk, ~1 ms, beats the embedded preview: that one is not decoded)
+    let embedded = smaller.is_none();
+    if let Some(rgba) = smaller {
+        preview(rgba);
+    }
+    let mut embedded = |p| {
+        if embedded {
+            preview(p);
+        }
+    };
     let made = match kind {
-        Kind::Image => match thumb::make(path, ticket, preview) {
+        Kind::Image => match thumb::make_at(path, ticket, side, &mut embedded) {
             Ok(rgba) => Some(rgba),
             // A read or helper I/O failure says nothing about the file: not final, asked again
             // when the tile comes back. (ponytail: a file the OS keeps failing to read is retried
@@ -139,9 +202,11 @@ pub fn load_or_make(
         // (an embedded picture that cannot be used, over 4096 px, a GIF, damaged, falls through to
         // the folder's: the song is not left bare for a bad tag)
         Kind::Audio => crate::probe::audio_cover(path)
-            .and_then(|b| thumb::from_bytes(b).ok())
-            .or_else(|| crate::probe::folder_cover(path).and_then(|b| thumb::from_bytes(b).ok())),
-        Kind::Video => match frames::best(film_frames, path, &scratch(cache)) {
+            .and_then(|b| thumb::from_bytes_fit(b, side).ok())
+            .or_else(|| {
+                crate::probe::folder_cover(path).and_then(|b| thumb::from_bytes_fit(b, side).ok())
+            }),
+        Kind::Video => match frames::best_at(film_frames, path, &scratch(cache), side) {
             frames::Found::Frame(f) => Some(f),
             frames::Found::None => None,
             // (its grabber is stuck just now: not final, asked again when the tile comes back)
@@ -204,22 +269,24 @@ fn files(cache: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
     let mut out = Vec::new();
     // (the scrubber's seek previews live in the same budget: the same trim, the same Clear)
     out.extend(crate::seek::files(cache));
-    let Ok(fans) = fs::read_dir(folder(cache)) else {
-        return out;
-    };
-    for fan in fans.flatten().filter(|f| f.file_name() != "tmp") {
-        let Ok(entries) = fs::read_dir(fan.path()) else {
+    for dir in folders(cache) {
+        let Ok(fans) = fs::read_dir(dir) else {
             continue;
         };
-        for e in entries.flatten() {
-            if let Ok(m) = e.metadata()
-                && m.is_file()
-            {
-                out.push((
-                    e.path(),
-                    m.len(),
-                    m.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-                ));
+        for fan in fans.flatten().filter(|f| f.file_name() != "tmp") {
+            let Ok(entries) = fs::read_dir(fan.path()) else {
+                continue;
+            };
+            for e in entries.flatten() {
+                if let Ok(m) = e.metadata()
+                    && m.is_file()
+                {
+                    out.push((
+                        e.path(),
+                        m.len(),
+                        m.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                    ));
+                }
             }
         }
     }
@@ -266,7 +333,9 @@ pub fn trim(cache: &Path, cap: u64) -> u64 {
 /// Deletes the whole thumbnail cache (Settings › Library › Clear). Returns the bytes freed.
 pub fn clear(cache: &Path) -> u64 {
     let used = usage(cache);
-    let _ = fs::remove_dir_all(folder(cache));
+    for dir in folders(cache) {
+        let _ = fs::remove_dir_all(dir);
+    }
     let _ = fs::remove_dir_all(crate::seek::root(cache));
     used
 }

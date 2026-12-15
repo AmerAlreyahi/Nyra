@@ -21,7 +21,7 @@ pub fn control<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message
         dir::row([
             text::sub(Role::META, s.mu_size).into(),
             slider::bare(0..=3, step, RAIL, false, |v| {
-                Message::Library(library::Msg::Music(Music::Size(cover_at(v))))
+                Message::Library(library::Msg::MusicPage(Music::Size(cover_at(v))))
             }),
         ])
         .spacing(10)

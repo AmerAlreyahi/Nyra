@@ -25,6 +25,7 @@ fn put(root: i64, rel: &str, id: u8, kind: Kind, taken: Option<i64>) -> Row {
             track_no: None,
             disc_no: None,
             year: None,
+            genre: None,
             audio_codec: None,
         }),
     }
@@ -190,6 +191,7 @@ fn breaker_b1_sorting_songs_builds_each_key_once() {
             album: Some(format!("Album {}", i % 40).into()),
             disc: 0,
             track: i % 12,
+            ..Song::default()
         });
     }
     let t = std::time::Instant::now();
@@ -258,5 +260,56 @@ fn ac_vm_4_songs_are_listed_by_artist_album_track_with_their_tags() {
     assert_eq!(salt.artist.as_deref(), Some("Nour Khalil"));
     assert_eq!(salt.album.as_deref(), Some("Desert Glass"));
     assert_eq!(cat.items[salt.item as usize].kind, Kind::Audio);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// AC-MF-1 / AC-MF-5: a song's genre and year come from the database into the catalog (a
+/// blank genre is none, a year past 9999 is clamped), Arabic as written.
+#[test]
+fn ac_mf_5_songs_carry_genre_and_year() {
+    let dir = std::env::temp_dir().join(format!("lucidra-cat-genre-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (mut w, _) = db::open(&dir, db::BUSY).unwrap();
+    let r = w.add_root(Path::new("/music")).unwrap().unwrap();
+    let mut rows = Vec::new();
+    for (id, genre, year) in [
+        (1u8, Some("Folk"), Some(1994u32)),
+        (2, Some("طرب"), Some(1987)),
+        (3, Some("  "), None),
+        (4, None, Some(100_000)),
+    ] {
+        let mut row = song(
+            r.id,
+            &format!("{id}.flac"),
+            id,
+            (Some(&format!("t{id}")), None, None, 0),
+        );
+        if let Row::Put { facts, .. } = &mut row {
+            facts.genre = genre.map(Into::into);
+            facts.year = year;
+        }
+        rows.push(row);
+    }
+    w.apply(&rows).unwrap();
+    let cat = load(&db::open_reader(&dir).unwrap()).unwrap();
+    let by_title = |t: &str| {
+        cat.songs
+            .iter()
+            .find(|s| s.title.as_deref() == Some(t))
+            .unwrap()
+    };
+    assert_eq!(
+        (by_title("t1").genre.as_deref(), by_title("t1").year),
+        (Some("Folk"), 1994)
+    );
+    assert_eq!(
+        (by_title("t2").genre.as_deref(), by_title("t2").year),
+        (Some("طرب"), 1987)
+    );
+    assert_eq!(
+        (by_title("t3").genre.as_deref(), by_title("t3").year),
+        (None, 0)
+    );
+    assert_eq!(by_title("t4").year, 9999, "clamped, never wrapped");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -19,14 +19,14 @@ use iced::{Subscription, Task};
 use lucidra_core::settings::{self, GridLayout};
 use lucidra_library::ident::Id;
 use lucidra_library::{Catalog, Cmd, Event, Kind, Progress, Refusal, RootState, thumbs};
-use lucidra_media::image::{Pool, Rgba, Ticket};
+use lucidra_media::image::{Pool, Rgba, Ticket, thumb};
 
-pub mod music;
 pub mod music_layout;
+pub mod music_page;
 pub mod search;
 pub mod songs;
 
-pub use music::{Detail, Music};
+pub use music_page::{Detail, Music};
 
 use crate::grid::{Grid, Metrics, Section};
 use crate::zoom::shape::{Grouping, Shape};
@@ -189,12 +189,14 @@ pub enum Msg {
     /// folders (the user's explicit action: nothing is scanned before it).
     AddFound(Option<lucidra_core::folders::Standard>),
     /// The Music page (docs/specs/music-views.md).
-    Music(Music),
+    MusicPage(Music),
     /// The Music page's song list scrolled: offset and viewport height.
     SongsScrolled(f32, f32),
     /// A song of All songs was clicked: its index in `Catalog::songs` and its asset id (found
     /// again after a reload).
     PlaySong(u32, Id),
+    /// The Music page's filter (docs/specs/music-filters.md).
+    Music(crate::music_filter::Msg),
 }
 
 /// What the library threads send (one channel for all of it).
@@ -204,6 +206,10 @@ pub enum Inbox {
     /// A thumbnail: the item's id, the picture (none: a placeholder tile), whether it is the
     /// final one (an EXIF preview comes first), and the bytes it wrote to the disk cache.
     Thumb(Id, Option<Arc<Rgba>>, bool, u64),
+    /// A thumbnail of a tier above the base (`thumb::TIERS`, AC-TT-2), always final: the item's
+    /// id, the tier asked, the picture (none: the file has nothing that sharp, keep what shows)
+    /// and the bytes it wrote to the disk cache.
+    Sharp(Id, u32, Option<Arc<Rgba>>, u64),
     /// A song row's cover (small square; none: no cover) and the bytes its thumbnail wrote to the
     /// disk cache.
     Row(Id, Option<Arc<Rgba>>, u64),
@@ -251,6 +257,9 @@ pub enum Thumb {
         w: u32,
         h: u32,
         final_: bool,
+        /// The tier this picture answers (`thumb::TIERS`; 0 for an embedded preview): a tile that
+        /// shows larger asks for the next one up (AC-TT-1).
+        tier: u32,
     },
     /// Nothing to show (video, audio without a cover, a file that does not decode).
     None,
@@ -272,6 +281,12 @@ pub struct Thumbs {
 
 /// What a cached cut of a grid's sections was made for: grid, catalog generation, filter, cut.
 type GroupKey = (Which, u64, Filter, Grouping);
+
+/// The Songs view's filtered and sorted song numbers, and what they were made from.
+type RowsCache = Option<(
+    (u64, usize, Option<lucidra_core::music_view::SongCol>),
+    Rc<[u32]>,
+)>;
 
 /// The cached layout of one grid.
 struct Cached {
@@ -318,11 +333,18 @@ pub struct Library {
     /// The Music page's groups (albums, artists, sort orders; `None` while there is no song), the
     /// album or artist open, the song list's scroll and the Covers and Artists pages' (offset,
     /// viewport height).
-    pub music: Option<Arc<lucidra_library::albums::MusicIndex>>,
+    pub index: Option<Arc<lucidra_library::albums::MusicIndex>>,
     pub detail: Option<Detail>,
     pub songs_scroll: (f32, f32),
     pub covers_scroll: (f32, f32),
     pub detail_scroll: (f32, f32),
+    /// What the Music page shows under the filter, made when the filter or the groups change.
+    visible_cache: RefCell<Option<((u64, usize), Rc<music_page::Visible>)>>,
+    rows_cache: RefCell<RowsCache>,
+    /// The Music page's filter: chips, typed tokens and the last answer (AC-MF-3: not saved).
+    pub music: crate::music_filter::State,
+    /// A new catalog came: the filter asks again (at the end of `update`).
+    music_stale: bool,
     /// The Folders view's folder and the tree's open folders.
     pub folder: Option<u32>,
     pub open_dirs: HashSet<u32>,
@@ -341,13 +363,17 @@ pub struct Library {
     // after the new one); key it by grid when `Msg::Jump` carries which grid the rail is on.
     last_scrolled: Option<(Which, f32)>,
     fade_now: Instant,
-    pending: HashMap<Id, Ticket>,
+    /// The requests out: the ticket and the tier asked (one request per file: a sharper one
+    /// replaces a smaller one, AC-TT-3).
+    pending: HashMap<Id, (Ticket, u32)>,
+    /// The window's device pixels per UI px (set by the app; a tile's tier follows it, AC-TT-1).
+    pub scale: f32,
     /// Files whose thumbnail could not be made (a film mpv cannot play, a damaged photo): not asked
     /// again this session even after the LRU dropped their `Thumb::None`.
     failed: HashSet<Id>,
     /// The song rows' own requests (AC-SC-1): a row's small cover is a different picture from the
     /// grid's thumbnail of the same file, asked and kept apart from it.
-    row_pending: HashMap<Id, Ticket>,
+    row_pending: HashMap<Id, (Ticket, u32)>,
     /// The song rows' covers (`songs::ROW_PX` px squares, by the song's id): derived from the
     /// 320 px thumbnail, never stored as it, so a grid tile of the same song keeps its own.
     pub rows: Thumbs,
@@ -388,11 +414,15 @@ impl Default for Library {
             found: Vec::new(),
             unticked: HashSet::new(),
             found_asked: false,
-            music: None,
+            index: None,
             detail: None,
             songs_scroll: (0.0, 0.0),
             covers_scroll: (0.0, 0.0),
             detail_scroll: (0.0, 0.0),
+            visible_cache: RefCell::new(None),
+            rows_cache: RefCell::new(None),
+            music: Default::default(),
+            music_stale: false,
             folder: None,
             open_dirs: HashSet::new(),
             thumbs: Thumbs::new(THUMB_BUDGET),
@@ -403,6 +433,7 @@ impl Default for Library {
             last_scrolled: None,
             fade_now: Instant::now(),
             pending: HashMap::new(),
+            scale: 1.0,
             failed: HashSet::new(),
             row_pending: HashMap::new(),
             rows: Thumbs::new(THUMB_BUDGET),
@@ -481,9 +512,12 @@ mod ask;
 mod catalog;
 mod dirs;
 mod files;
+mod music;
 mod scrolling;
 mod tasks;
 mod thumb_cache;
+#[cfg(test)]
+mod tiers_tests;
 mod update;
 
 use self::dirs::*;

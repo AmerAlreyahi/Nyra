@@ -24,10 +24,11 @@ pub fn artist<'a>(
     state: &'a State,
     s: &'static Strings,
     a: u32,
+    songs: u32,
     size: f32,
 ) -> Option<Element<'a, Message>> {
     let lib = &state.library;
-    let (cat, m) = (lib.catalog.as_ref()?, lib.music.as_ref()?);
+    let (cat, m) = (lib.catalog.as_ref()?, lib.index.as_ref()?);
     let ar = m.artists.get(a as usize)?;
     let cover = ar
         .albums
@@ -41,7 +42,7 @@ pub fn artist<'a>(
             },
             |it| crate::covers::of_tile(lib, &it.id),
         );
-    let msg = |m| Message::Library(library::Msg::Music(m));
+    let msg = |m| Message::Library(library::Msg::MusicPage(m));
     Some(tile(
         Tile {
             cover,
@@ -52,12 +53,12 @@ pub fn artist<'a>(
                 false => ar.name.to_string(),
             },
             sub: i18n::fmt(
-                if ar.songs == 1 {
+                if songs == 1 {
                     s.tracks_one
                 } else {
                     s.tracks_many
                 },
-                &[&ar.songs],
+                &[&songs],
             ),
             open: msg(Music::Open(Detail::Artist(a))),
             play: msg(Music::PlayFrom(Detail::Artist(a), 0)),
@@ -68,11 +69,12 @@ pub fn artist<'a>(
 
 fn body<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Message> {
     let lib = &state.library;
-    let Some(m) = lib.music.as_ref() else {
+    if lib.index.is_none() {
         return Space::new().into();
-    };
+    }
+    let vis = lib.visible();
     let geo = Geo::of((size.width - 2.0 * PAD_X).max(1.0), ARTIST);
-    let (n, pitch) = (m.artists.len(), geo.pitch());
+    let (n, pitch) = (vis.artists.len(), geo.pitch());
     let bottom = state.clearance().max(24.0);
     let win = songs::rows(pitch, lib.covers_scroll.0 - HEAD, size.height, geo.rows(n));
     let mut col = column![
@@ -83,7 +85,10 @@ fn body<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Me
     for r in win.built.clone() {
         let row = geo
             .tiles(r..r + 1, n)
-            .filter_map(|a| artist(state, s, a as u32, geo.tile))
+            .filter_map(|a| {
+                let (ar, songs) = vis.artists[a];
+                artist(state, s, ar, songs, geo.tile)
+            })
             .collect();
         col = col.push(tiles(row, pitch));
     }
@@ -91,9 +96,9 @@ fn body<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Me
         Space::new().height(geo.rows(n).saturating_sub(win.built.end) as f32 * pitch + bottom),
     );
     lucidra_kit::scroll::scroll(container(col).padding(Padding::ZERO.left(PAD_X).right(PAD_X)))
-        .id(library::music::ARTISTS_ID)
+        .id(library::music_page::ARTISTS_ID)
         .on_scroll(|v| {
-            Message::Library(library::Msg::Music(Music::Scrolled(
+            Message::Library(library::Msg::MusicPage(Music::Scrolled(
                 v.absolute_offset().y,
                 v.bounds().height,
             )))

@@ -63,6 +63,7 @@ fn put(root: i64, rel: &str, kind: Kind, aspect: f32, taken: i64, ms: u64, n: us
             track_no: None,
             disc_no: None,
             year: None,
+            genre: None,
             audio_codec: None,
         }),
     }
@@ -181,6 +182,7 @@ fn thumb(seed: u64, aspect: f32) -> Thumb {
         w,
         h,
         final_: true,
+        tier: 320,
     }
 }
 
@@ -632,6 +634,7 @@ fn songs_with_covers(s: &mut State) {
                 w: 80,
                 h: 80,
                 final_: true,
+                tier: 320,
             },
         };
         s.library.rows.insert(id, thumb, 80 * 80 * 4);
@@ -791,6 +794,7 @@ fn ac_lib_6_a_thumbnail_texture_is_kept_in_a_bounded_lru() {
                 w: 320,
                 h: 240,
                 final_: true,
+                tier: 320,
             },
             320 * 240 * 4,
         );
@@ -1912,6 +1916,7 @@ fn review_a_failed_thumbnail_is_not_retried_after_the_lru_forgets_it() {
                 w: 1,
                 h: 1,
                 final_: true,
+                tier: 320,
             },
             library::THUMB_BUDGET / 8,
         );

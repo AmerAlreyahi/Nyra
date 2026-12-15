@@ -22,6 +22,10 @@ impl Library {
                 self.thumb(id, rgba, final_, wrote, settings.cache_bytes());
                 Task::none()
             }
+            Msg::In(Inbox::Sharp(id, tier, rgba, wrote)) => {
+                self.sharp(id, tier, rgba, wrote, settings.cache_bytes());
+                Task::none()
+            }
             Msg::In(Inbox::Row(id, rgba, wrote)) => {
                 self.row(id, rgba, wrote, settings.cache_bytes());
                 Task::none()
@@ -179,7 +183,7 @@ impl Library {
                 }
                 Task::none()
             }
-            Msg::Music(m) => self.music_update(m, settings, &mut fx),
+            Msg::MusicPage(m) => self.music_update(m, settings, &mut fx),
             Msg::In(Inbox::Music(generation, index)) => {
                 self.music_made(generation, index);
                 Task::none()
@@ -194,6 +198,18 @@ impl Library {
                     .map(Open::Music);
                 Task::none()
             }
+            Msg::Music(m) => {
+                let task = self.music.update(m, self.catalog.as_ref());
+                self.music_rewound(task)
+            }
+        };
+        // (a new catalog renumbers the songs: the filter asks again)
+        let task = match std::mem::take(&mut self.music_stale) {
+            true if self.catalog.is_some() => Task::batch([
+                task,
+                self.music.refresh(self.catalog.as_ref()).map(Msg::Music),
+            ]),
+            _ => task,
         };
         (task, fx)
     }

@@ -62,7 +62,7 @@ fn page(s: &mut State) {
 }
 
 fn lib(s: &mut State, m: Music) {
-    let _ = s.update(Message::Library(Msg::Music(m)));
+    let _ = s.update(Message::Library(Msg::MusicPage(m)));
 }
 
 fn shown(s: &State) -> Vec<(iced::Rectangle, String)> {
@@ -203,7 +203,7 @@ fn ac_mv_1_a_click_on_the_pill_switches() {
     assert!(
         msgs.iter().any(|m| matches!(
             m,
-            Message::Library(Msg::Music(Music::View(MusicView::Artists)))
+            Message::Library(Msg::MusicPage(Music::View(MusicView::Artists)))
         )),
         "{msgs:?}"
     );
@@ -273,7 +273,7 @@ fn ac_mv_2_a_click_opens_the_album() {
     assert!(
         msgs.iter().any(|m| matches!(
             m,
-            Message::Library(Msg::Music(Music::Open(Detail::Album(_))))
+            Message::Library(Msg::MusicPage(Music::Open(Detail::Album(_))))
         )),
         "{msgs:?}"
     );
@@ -299,15 +299,18 @@ fn ac_mv_3_the_header_sorts_on_a_click() {
     for h in ["Title", "Artist", "Album", "Time"] {
         assert!(t.iter().any(|(_, x)| x.starts_with(h)), "{h}");
     }
-    let r = t.iter().find(|(_, x)| x == "Album").unwrap().0;
+    // (the filter's "Album" chip is above the header)
+    let r = t.iter().filter(|(_, x)| x == "Album").map(|(r, _)| *r).last().unwrap();
     let msgs = shot::click(
         lucidra_app::view::view(&s),
         SIZE,
         Point::new(r.center_x(), r.center_y()),
     );
     assert!(
-        msgs.iter()
-            .any(|m| matches!(m, Message::Library(Msg::Music(Music::Sort(SongCol::Album))))),
+        msgs.iter().any(|m| matches!(
+            m,
+            Message::Library(Msg::MusicPage(Music::Sort(SongCol::Album)))
+        )),
         "{msgs:?}"
     );
     // the chosen column shows its way
@@ -356,7 +359,7 @@ fn ac_mv_4_an_artist_opens_to_its_albums_and_songs() {
     let mut s = state();
     page(&mut s);
     s.settings.library.music_view = MusicView::Artists;
-    let m = s.library.music.clone().unwrap();
+    let m = s.library.index.clone().unwrap();
     let nour = m
         .artists
         .iter()

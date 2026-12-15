@@ -102,6 +102,7 @@ fn ac_sc_4_a_frame_of_all_songs_over_ten_thousand_songs() {
                     w: 80,
                     h: 80,
                     final_: true,
+                    tier: 320,
                 },
                 80 * 80 * 4,
             );

@@ -1,7 +1,7 @@
 # Lucidra — live status
 
 _The one place to see what is done, in progress and waiting. Updated by the agent after every
-step (and at the end of every session). Last update: 2026-12-15 (set as wallpaper, branch `claude/wallpaper`)._
+step (and at the end of every session). Last update: 2026-12-15 (Music filters, branch `claude/music-filters`)._
 Detail per task: [issues](https://github.com/AmerAlreyahi/lucidra/issues) · plan: [PLAN.md](../PLAN.md) ·
 roadmap: [roadmap.md](roadmap.md) · handover: [NEXT_SESSION.md](NEXT_SESSION.md).
 Once the GitHub Project board exists (steps in roadmap.md), the board takes over and this page mirrors it.
@@ -21,6 +21,9 @@ Theme clean-up (9 themes, Midnight OLED true black; reviewed + broken) + single 
 ## ✅ Done
 
 - **Music page views: Covers · Songs · Artists** (branch `claude/music-views`, 2026-12-15): pill + Ctrl+1/2/3 (remembered, Covers default), Covers shelves (Recently played, Recently added) + All albums grid with Size slider and Ctrl+wheel (the Timeline's four tile levels), Songs with sortable header, Artists round pictures, album/artist pages, calm hover (`lucidra_kit::calm`: picture zooms 3 % over 200 ms, no motion of the frame, outline, play badge). Groups made once per catalog on a worker (11 ms for 10k songs); worst frame 0.63 ms. Slot for the filter chips: `view/music/slot.rs`. Spec `docs/specs/music-views.md`, session `docs/sessions/2026-12-15-music-views.md`, numbers `docs/perf.md`.
+- **Music filters** (branch `claude/music-filters`, 2026-12-15; spec MF, owner choice A + D): a chip per field under the Music title (Folder, Artist, Album, Genre, Year, Format; a checklist with search and counts under the other filters; filled chip with its pick and a ✕; Clear all) and typed tokens in the page's search box (`artist:` `album:` `folder:` `genre:` `year:` `format:`, suggestions with counts, Enter makes a token, Backspace removes the last; plain words search names); one filter state (`music_filter`, pure `apply` + worker) for every Music view; Arabic values, folders without tags and year ranges work. Songs have genre and year now (the scanner writes genre). Filtering 10,000 songs: see `docs/perf.md` (budget 16 ms). Session `docs/sessions/2026-12-15-music-filters.md`; goldens `music-filters-*` (24). Waits on: the three-view page (`claude/music-views`) calling `Library::music_shown()` and `filters::bar` / `with_panels`.
+
+- **Sharp thumbnails in three sizes** (branch `claude/thumb-tiers`, 2026-12-15): 320 / 640 / 1280 px tiers in `thumbs/<size>-v2/`, a tile on screen asks the smallest tier that covers it in device pixels (zoomed-in Timeline, Videos, high-DPI), shows the best smaller tier at once and swaps without a flash; nothing pre-made; trim and Clear cover every tier; the sharp 1280 tile of a 24 MP JPEG +10-60 ms over 320. Spec `docs/specs/thumb-tiers.md`, session `docs/sessions/2026-12-15-thumb-tiers.md`, numbers `docs/perf.md`.
 
 - **Seek previews on the scrubber** (branch `claude/seek-previews`, 2026-12-15): lazy slots every 10 s / 20 s through the shared grab helper (no second decoder), nearest-made fallback, cache `seek-thumbs/` trimmed with the thumbnails, 64-texture LRU; first preview 162 ms on a heavy 1080p film (budget 250). Spec `docs/specs/seek-previews.md`, session `docs/sessions/2026-12-15-seek-previews.md`, numbers `docs/perf.md`.
 

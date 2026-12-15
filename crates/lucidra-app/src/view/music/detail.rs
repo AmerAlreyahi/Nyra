@@ -21,7 +21,7 @@ use crate::view::library::{PAD_X, duration};
 /// The back row's height.
 const BACK_H: f32 = 44.0;
 /// The album's own tile.
-const ALBUM_TILE: f32 = 160.0;
+const ALBUM_TILE: f32 = crate::library::music_page::DETAIL_TILE;
 
 /// The detail page of `d`.
 pub fn view<'a>(state: &'a State, s: &'static Strings, d: Detail) -> Element<'a, Message> {
@@ -52,7 +52,7 @@ fn back<'a>(s: &'static Strings) -> Element<'a, Message> {
     let b = focus::press(
         b,
         8.0,
-        Some(Message::Library(library::Msg::Music(Music::Close))),
+        Some(Message::Library(library::Msg::MusicPage(Music::Close))),
     );
     container(b)
         .height(BACK_H)
@@ -78,17 +78,22 @@ fn songs_top(d: Detail, geo: Geo, albums: usize) -> f32 {
 fn body<'a>(state: &'a State, s: &'static Strings, d: Detail, size: Size) -> Element<'a, Message> {
     let lib = &state.library;
     let (Some(cat), Some(m), Some(list)) =
-        (lib.catalog.as_ref(), lib.music.as_ref(), lib.detail_list(d))
+        (lib.catalog.as_ref(), lib.index.as_ref(), lib.detail_list(d))
     else {
         return Space::new().into();
     };
     let geo = Geo::of((size.width - 2.0 * PAD_X).max(1.0), ARTIST);
+    let vis = lib.visible();
     let albums: Vec<u32> = match d {
         Detail::Album(a) => vec![a],
-        Detail::Artist(a) => m
-            .artists
-            .get(a as usize)
-            .map_or_else(Vec::new, |x| x.albums.clone()),
+        Detail::Artist(a) => m.artists.get(a as usize).map_or_else(Vec::new, |x| {
+            // (only the albums that have a song the filter shows)
+            x.albums
+                .iter()
+                .copied()
+                .filter(|al| vis.albums.binary_search(al).is_ok())
+                .collect()
+        }),
     };
     let mut col = column![].width(Fill);
     match d {
@@ -147,7 +152,7 @@ fn body<'a>(state: &'a State, s: &'static Strings, d: Detail, size: Size) -> Ele
                     0 => String::new(),
                     ms => duration(ms),
                 },
-                Message::Library(library::Msg::Music(Music::PlayFrom(d, k as u32))),
+                Message::Library(library::Msg::MusicPage(Music::PlayFrom(d, k as u32))),
             ))
             .padding(Padding::ZERO.bottom(lucidra_kit::now_playing::ROW_GAP)),
         );
@@ -157,9 +162,9 @@ fn body<'a>(state: &'a State, s: &'static Strings, d: Detail, size: Size) -> Ele
     lucidra_kit::scroll::scroll(
         container(col).padding(Padding::ZERO.left(PAD_X - 12.0).right(PAD_X - 12.0)),
     )
-    .id(library::music::DETAIL_ID)
+    .id(library::music_page::DETAIL_ID)
     .on_scroll(|v| {
-        Message::Library(library::Msg::Music(Music::DetailScrolled(
+        Message::Library(library::Msg::MusicPage(Music::DetailScrolled(
             v.absolute_offset().y,
             v.bounds().height,
         )))

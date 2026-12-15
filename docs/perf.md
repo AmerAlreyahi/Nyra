@@ -1235,3 +1235,52 @@ Budget: switching views <= 16 ms a frame; grouping off the UI thread.
 Worst 0.63 ms against 16 ms: only the grid rows on screen and a screen around them are built. Covers: only those tiles are
 asked (unit test: under 120 of 1,000 albums), the ones scrolled away are cancelled. Not measured: a real GPU, hover easing
 (no work at rest; frames only while it eases 200 ms).
+## Thumbnail tiers (2026-12-15, spec TT, AC-TT-5)
+
+`cargo run --release -p lucidra-library --example tier_bench -- <scratch dir>` (a 6000 x 4000 JPEG q90, 7.5 MB, gradients
+with grain and a coarse checker; a 1920 x 1080 JPEG film frame, 660 KB, as the grab helper hands it over). Linux (WSL2,
+shared 20 vCPU, **load average 8-9 during the runs, so every time is noisy**), release, one thread, medians; two runs
+shown as first / second. Bytes are one item's cached file (JPEG q80) times 1,000: a photo with less grain than this
+generator makes smaller files, a busier one larger.
+
+| Tier (long side) | Photo made (24 MP JPEG, read + decode + fit + encode) | Cached tier read back | Cache per 1,000 photos | Film frame, app side (decode to the tier + encode) | Cache per 1,000 films | Texture in memory |
+|---|---|---|---|---|---|---|
+| 320 (today's) | 329 / 232 ms | 0.29 / 0.18 ms | 11.6 MB | 22.9 / 14.5 ms | 6.6 MB | 0.27 MB (320 x 213) |
+| 640 | 359 / 220 ms | 1.43 / 0.76 ms | 47.8 MB | 24.7 / 17.3 ms | 22.8 MB | 1.09 MB |
+| **1280** | **377 / 239 ms** | 6.83 / 3.41 ms | **156.9 MB** | 47.7 / 29.7 ms | **104.1 MB** | 4.37 MB (1280 x 853) |
+
+Reading. **The sharp 1280 tile of a 24 MP JPEG is ready in ~240-380 ms on this loaded machine, 10-60 ms (4-16 %) more
+than the 320 one**: the read and the DCT-scaled decode (1/4 here, 1/8 for the two smaller tiers) dominate, the tier only
+changes the last shrink and the encode. A 1080p film: the helper's grab is the same for every tier (about 85 ms of one
+core, "Video thumbnails" above; libmpv is not installed in this container, so the grab was not re-timed), so the sharp tile is
+about **grab 85 ms + 30-48 ms = ~115-135 ms**, against ~100 ms for the 320 one. A tile that needs a tier shows the best
+smaller tier of the same file from the disk at once (0.2-3 ms) while the sharp one is made, and the embedded preview /
+placeholder when nothing is cached. Cache: a 1280 file costs 13x a 320 one, but only the tiles that were on screen
+at a size that needs it ever get one (zoomed in, the Videos page, a high-DPI screen); the existing trim (oldest first, the
+Settings cap) and Clear cover all three folders. Memory: the grid's 48 MB budget counts real bytes; a 1280 texture is
+4.4 MB, so the ~6 tiles of a zoomed-in screen hold ~26 MB, pinned like the rest of the screen. Not measured: Windows /
+macOS, a real GPU upload of the 1280 texture, a 1080p grab with libmpv (the owner's runs).
+
+## Music filters (2026-12-15, spec MF, AC-MF-4)
+
+`cargo test --release -p lucidra-app --test music_filter_perf -- --ignored --nocapture`: the filter's whole job as the worker
+runs it (`music_filter::run`: the matching songs and, with a chip open, its checklist with counts) over 10,000 songs in 1,000
+folders (800 artists, 1,000 albums, 24 genres, 60 years, 4 formats, one song in twenty with no tags). Linux (WSL2, shared
+vCPUs, noisy), release, median of 25 runs. Budget 16 ms; it runs on a worker (`jobs::blocking`), the list keeps showing the
+last answer until the new one comes, so nothing here is on the UI thread.
+
+| Filter | Songs left | ms |
+|---|---|---|
+| One word (`number 77`, title / artist / album / file name) | 361 | 0.43 |
+| Words that match nothing | 0 | 0.29 |
+| One artist | 13 | 0.03 |
+| 3 artists + years 1960-1999 + mp3 | 9 | 0.05 |
+| One folder | 10 | 0.11 |
+| Genre + the checklist of albums (counts under the genre) | 417 | 0.15 |
+| Years 1970-1989 + word + the checklist of artists | 3,173 | 0.29 |
+| Nothing picked + the checklist of folders | 10,000 | 0.36 |
+
+**Worst median 0.43 ms against 16 ms (about 2.7 % of the budget).** A pass is one compare per song (no allocation for ASCII
+words and picks; a lower-cased copy only for a non-ASCII compare), the checklist one more pass with a hash of the values.
+The 10,000-song list itself still draws only the rows on screen (`songs::window`, spec SC): a filter changes the number of
+rows, not the cost of a frame. Not measured: 100k songs (extrapolates to about 4 ms), Windows / macOS.

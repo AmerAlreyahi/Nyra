@@ -11,8 +11,19 @@ use super::pool::Ticket;
 
 /// The long side of a library thumbnail (device px at scale 1: a justified row is ≤ 220 px tall,
 /// a 16:9 tile in it 391 px wide at most; 320 covers the design's rows of 168 px).
-/// ponytail: one size for every scale; add a 640 px level for HiDPI screens (PLAN §4.3's 512).
 pub const SIDE: u32 = 320;
+/// The long sides thumbnails are made at (AC-TT-1): [`SIDE`] for every tile, the others only for
+/// tiles that show larger (zoomed in, the Videos page, a high-DPI screen). Nothing above the last.
+pub const TIERS: [u32; 3] = [SIDE, 640, 1280];
+
+/// The smallest of [`TIERS`] that covers `px` physical pixels of a tile's long side (the largest
+/// when none does).
+pub fn tier_for(px: f32) -> u32 {
+    TIERS
+        .into_iter()
+        .find(|&t| t as f32 >= px)
+        .unwrap_or(TIERS[TIERS.len() - 1])
+}
 /// The thumbnail pipeline's version, part of the cache folder's name: bump it when what a thumbnail
 /// looks like changes, so old cached files are not shown (2: converted to sRGB, ADR 0021).
 pub const PIPELINE: u32 = 2;
@@ -23,13 +34,24 @@ pub const QUALITY: u8 = 80;
 /// The thumbnail of the image at `path`: the embedded EXIF preview first through `preview` when the
 /// file has one of the right aspect (shown while the real one decodes), then the screen level fitted
 /// into `SIDE`. Stops (an error of `Error::Io("cancelled")`) once `ticket` is cancelled.
-pub fn make(path: &Path, ticket: &Ticket, mut preview: impl FnMut(Rgba)) -> Result<Rgba, Error> {
+pub fn make(path: &Path, ticket: &Ticket, preview: impl FnMut(Rgba)) -> Result<Rgba, Error> {
+    make_at(path, ticket, SIDE, preview)
+}
+
+/// [`make`] fitted into `side` (one of [`TIERS`]): a RAW or HEIC larger than its embedded
+/// preview gives `Err(Unsupported)` when no preview is big enough (the caller keeps the smaller tier).
+pub fn make_at(
+    path: &Path,
+    ticket: &Ticket,
+    side: u32,
+    mut preview: impl FnMut(Rgba),
+) -> Result<Rgba, Error> {
     let cancelled = || Error::Io("cancelled".into());
     let via_helper = || {
         if ticket.cancelled() {
             return Err(cancelled());
         }
-        super::raw_helper::thumb(path, SIDE, ticket)
+        super::raw_helper::thumb(path, side, ticket)
     };
     if super::raw_helper::use_helper() && Format::of_path(path) == Some(Format::Raw) {
         // A JPEG named .nef: the helper says so and the normal decode below takes it.
@@ -50,9 +72,9 @@ pub fn make(path: &Path, ticket: &Ticket, mut preview: impl FnMut(Rgba)) -> Resu
     let embedded = decode::preview(&src, &header);
     // (a HEIC's own thumbnail is the tile when it covers it: a small decode, not the whole image)
     if src.format == Format::Heic
-        && let Some(t) = embedded.as_ref().filter(|t| t.width.max(t.height) >= SIDE)
+        && let Some(t) = embedded.as_ref().filter(|t| t.width.max(t.height) >= side)
     {
-        return Ok(decode::halve_to(t.clone(), None, SIDE));
+        return Ok(decode::halve_to(t.clone(), None, side));
     }
     if let Some(p) = embedded {
         preview(p);
@@ -60,7 +82,7 @@ pub fn make(path: &Path, ticket: &Ticket, mut preview: impl FnMut(Rgba)) -> Resu
     if ticket.cancelled() {
         return Err(cancelled());
     }
-    fit(&src, &header, SIDE)
+    fit(&src, &header, side)
 }
 
 /// The thumbnail of encoded image `bytes` (an audio file's cover: JPEG, PNG or WebP). A cover
@@ -159,13 +181,18 @@ pub(super) fn jpeg(rgba: &Rgba, quality: u8) -> Option<Vec<u8>> {
 /// Decodes cached thumbnail bytes (what [`encode`] wrote). Anything larger than a thumbnail is
 /// refused (a cache file replaced by something else is a miss, never a big decode).
 pub fn decode_cached(bytes: &[u8]) -> Result<Rgba, Error> {
+    decode_cached_at(bytes, SIDE)
+}
+
+/// [`decode_cached`] for a file of tier `side`.
+pub fn decode_cached_at(bytes: &[u8], side: u32) -> Result<Rgba, Error> {
     let format = Format::sniff(bytes);
     if let Some(f @ (Format::Jpeg | Format::Qoi)) = format {
         // the header first: a replaced cache file is never a big decode
         let (w, h) = decode::reader(bytes, f)?
             .into_dimensions()
             .map_err(|e| Error::Damaged(e.to_string()))?;
-        if w.max(h) > SIDE {
+        if w.max(h) > side {
             return Err(Error::TooLarge);
         }
     }
@@ -184,7 +211,7 @@ pub fn decode_cached(bytes: &[u8]) -> Result<Rgba, Error> {
         }
         _ => return Err(Error::Unsupported(String::new())),
     };
-    if rgba.width.max(rgba.height) > SIDE {
+    if rgba.width.max(rgba.height) > side {
         return Err(Error::TooLarge);
     }
     Ok(rgba)

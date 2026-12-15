@@ -85,6 +85,7 @@ impl Library {
         self.make_music(&cat);
         self.reorder();
         self.search_again();
+        self.music_stale = true;
     }
 
     /// The Timeline's order and sections for the filter.

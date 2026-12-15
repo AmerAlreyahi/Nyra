@@ -28,9 +28,15 @@ pub fn none(_film: &Path, _scratch: &Path, _accept: &mut dyn FnMut(&[u8]) -> boo
 /// The film's thumbnail (at most [`thumb::SIDE`] px) from `source`'s frames: the first that is not
 /// nearly black, else the brightest.
 pub fn best(source: Source, film: &Path, scratch: &Path) -> Found {
+    best_at(source, film, scratch, thumb::SIDE)
+}
+
+/// [`best`] fitted into `side` px (a tier of [`thumb::TIERS`]; the frame is grabbed at its own size
+/// whatever the tier, so a larger tier is one more grab and a bigger decode, AC-TT-4).
+pub fn best_at(source: Source, film: &Path, scratch: &Path, side: u32) -> Found {
     let mut best: Option<(f32, Rgba)> = None;
     let later = source(film, scratch, &mut |bytes| {
-        let Ok(frame) = thumb::from_bytes(bytes.to_vec()) else {
+        let Ok(frame) = thumb::from_bytes_fit(bytes.to_vec(), side) else {
             return false;
         };
         let luma = mean_luma(&frame);

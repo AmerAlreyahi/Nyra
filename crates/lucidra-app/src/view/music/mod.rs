@@ -9,6 +9,7 @@
 use iced::widget::column;
 use iced::{Element, Fill};
 use lucidra_core::music_view::MusicView;
+use lucidra_kit::empty_state::{self, EmptyState};
 use lucidra_kit::icon::Icon;
 
 use crate::app::{Message, State};
@@ -18,10 +19,10 @@ use crate::route::Route;
 mod artists;
 mod covers;
 mod detail;
+mod filters;
 mod recent;
 mod rows;
 mod size;
-mod slot;
 mod songs;
 mod switch;
 mod tile;
@@ -61,8 +62,30 @@ pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         (None, MusicView::Songs) => songs::view(state, s),
         (None, MusicView::Artists) => artists::view(state, s),
     };
-    let body = column![slot::chips(state, s), body]
+    // (the filter's chips sit under the title over every view; its checklist and suggestions hang
+    // over the page; a filter that lets no song through replaces the views, not an album's page)
+    let body = match lib.detail.is_none() && lib.music_shown().is_empty() {
+        true => no_match(s),
+        false => body,
+    };
+    let body = column![filters::bar(state, s), body]
         .width(Fill)
         .height(Fill);
-    super::library::page(title, Some(switch::pill(state, s)), body.into())
+    let page = super::library::page(title, Some(switch::pill(state, s)), body.into());
+    filters::with_panels(state, s, page)
+}
+
+/// The filter lets no song through: say so, with the way back.
+fn no_match<'a>(s: &'static Strings) -> Element<'a, Message> {
+    empty_state::placed(empty_state::empty_state(EmptyState {
+        glyph: Icon::Music,
+        headline: s.mf_no_match,
+        body: s.sr_zero_hint,
+        primary: Some((
+            s.mf_clear_all,
+            Message::Library(crate::library::Msg::Music(crate::music_filter::Msg::Clear)),
+        )),
+        secondary: None,
+        keys: &[],
+    }))
 }
