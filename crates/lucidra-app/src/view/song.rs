@@ -62,37 +62,40 @@ pub fn view_as<'a>(
 ) -> Element<'a, Message> {
     let pl = &state.player;
     let window = state.window_size;
-    let panel = state.settings.player.panel;
     let chrome_on = state.current.chrome || pl.failure.is_some();
-    // the art (or the error card) on the whole window: the panel floats over it and never
-    // moves it (owner, 2026-12-15)
-    let middle: Element<'a, Message> = match (&pl.failure, shown(pl)) {
-        _ if fold.is_some() => {
-            let (w, h) = (window.width, window.height);
-            container(art_and_words(fold.expect("checked"), w, h))
+    let wide = state.song_wide();
+    // The cover, title and meta: centred on the window when it is narrow (the sheet floats over
+    // it and never moves it, owner 2026-12-15); at the start of the layout when it is wide, with
+    // the Up next / Info column beside it (boards `SongView-Approved-M12-*`).
+    let draw = |words: &Words| -> Element<'a, Message> {
+        let (w, h) = (window.width, window.height);
+        match wide {
+            true => art_and_words(words, w, h, true),
+            false => container(art_and_words(words, w, h, false))
                 .center(Fill)
-                .into()
+                .into(),
         }
+    };
+    let middle: Element<'a, Message> = match (&pl.failure, shown(pl)) {
+        _ if fold.is_some() => draw(fold.expect("checked")),
         (Some(f), _) => failure(f, pl.details, s),
         // (a new song's cover and words fade over the old ones)
-        (None, Some(_)) => {
-            let (w, h) = (window.width, window.height);
-            let draw = |words: &Words| -> Element<'a, Message> {
-                container(art_and_words(words, w, h)).center(Fill).into()
-            };
-            match state.stage.value() {
-                // (a state never updated, a golden: the song as it is)
-                None => words(state, s).map_or_else(|| Space::new().into(), |x| draw(&x)),
-                Some(_) => state.stage.view(state.now, |x| match x {
-                    Some(x) => draw(x),
-                    None => Space::new().into(),
-                }),
-            }
-        }
+        (None, Some(_)) => match state.stage.value() {
+            // (a state never updated, a golden: the song as it is)
+            None => words(state, s).map_or_else(|| Space::new().into(), |x| draw(&x)),
+            Some(_) => state.stage.view(state.now, |x| match x {
+                Some(x) => draw(x),
+                None => Space::new().into(),
+            }),
+        },
         (None, None) => Space::new().into(),
     };
-    let middle = container(middle).center(Fill);
-    let mut layers: Vec<Element<'a, Message>> = vec![media::stage(Stage::Theme, middle)];
+    let middle: Element<'a, Message> = match (wide, &pl.failure, fold) {
+        (true, None, _) => wide_layout(state, s, middle),
+        _ => container(middle).center(Fill).into(),
+    };
+    let tint = shown(pl).and_then(|t| crate::covers::tint_of(pl, t));
+    let mut layers: Vec<Element<'a, Message>> = vec![backdrop(tint), middle];
     // (it fades out when it hides and in when it comes back: CHROME_OUT / CHROME_IN)
     let alpha = crate::fades::Fades::alpha(&state.fades.song, chrome_on);
     if alpha > 0.0 {
@@ -104,7 +107,7 @@ pub fn view_as<'a>(
             controls(state, s)
         }));
     }
-    if panel || state.fades.panel.visible() {
+    if state.sheet_open() || state.fades.panel.visible() {
         layers.push(super::current::panel_layer(state, s));
     }
     // the pointer over the stage shows the chrome (a move, as the Viewer's)
@@ -167,8 +170,11 @@ pub fn words(state: &State, s: &'static Strings) -> Option<Words> {
 }
 
 /// The art, the title and `artist · album · year · format` under it (the album in `accent`).
-fn art_and_words<'a>(words: &Words, w: f32, h: f32) -> Element<'a, Message> {
-    let side = art_side(w, h);
+fn art_and_words<'a>(words: &Words, w: f32, h: f32, wide: bool) -> Element<'a, Message> {
+    let side = match wide {
+        true => wide_side(h),
+        false => art_side(w, h),
+    };
     let art: Element<'a, Message> = match &words.art {
         Some(h) => image(h.clone())
             .width(side)
@@ -192,7 +198,10 @@ fn art_and_words<'a>(words: &Words, w: f32, h: f32) -> Element<'a, Message> {
             })
             .into(),
     };
-    let room = side.max(320.0);
+    let room = match wide {
+        true => side + 80.0,
+        false => side.max(320.0),
+    };
     let title = text::cut(
         &words.title,
         text::size(Role::PAGE_HEAD),
@@ -219,8 +228,87 @@ fn art_and_words<'a>(words: &Words, w: f32, h: f32) -> Element<'a, Message> {
         Space::new().height(4),
         dir::row(byline).spacing(6).align_y(Center),
     ]
-    .align_x(Center)
+    .align_x(match wide {
+        true => dir::start(),
+        false => iced::alignment::Horizontal::Center,
+    })
     .into()
+}
+
+/// The wide layout's cover side (board: 420 on 1280 x 800), clear of the top bar and the controls.
+fn wide_side(h: f32) -> f32 {
+    (h - WIDE_TOP - 190.0).clamp(ART_MIN, 420.0)
+}
+
+/// The layout's top edge (board: the tabs at 140 of 800) and the room the controls card keeps
+/// at the bottom.
+const WIDE_TOP: f32 = 140.0;
+const WIDE_BOTTOM: f32 = 130.0;
+
+/// The cover with its words at the start, the Up next / Info column at the end (the right
+/// column stays put whichever tab is open: nothing moves the cover).
+fn wide_layout<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    left: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let (w, h) = (state.window_size.width, state.window_size.height);
+    let side = wide_side(h);
+    let pad = (w * 0.094).round();
+    let top = (h * WIDE_TOP / 800.0).max(72.0);
+    let cols = dir::row([
+        container(left)
+            .width(side + 100.0)
+            .padding(Padding::ZERO.top(10))
+            .into(),
+        container(super::current::column(state, s))
+            .width(Fill)
+            .max_width(540)
+            .into(),
+    ])
+    .spacing(0);
+    container(cols)
+        .width(Fill)
+        .height(Fill)
+        .padding(Padding {
+            top,
+            right: pad,
+            bottom: WIDE_BOTTOM,
+            left: pad,
+        })
+        .into()
+}
+
+/// The page's backdrop: the cover's colour washed over the theme's stage, 160 deg, light to dark
+/// (the boards' blurred art). It is made from the art's mean colour the cover worker already
+/// computed (once per track, off the UI thread): no per-frame work, nothing to cache.
+// ponytail: one hue in three tones; a real 2-3 colour palette from the worker's decode when a
+// cover has two strong colours (the board's art shows four).
+fn backdrop<'a>(tint: Option<iced::Color>) -> Element<'a, Message> {
+    let base = media::stage_colour(Stage::Theme);
+    let Some(t) = tint else {
+        return media::stage(Stage::Theme, Space::new());
+    };
+    let mix = |a: iced::Color, b: iced::Color, k: f32| iced::Color {
+        r: a.r + (b.r - a.r) * k,
+        g: a.g + (b.g - a.g) * k,
+        b: a.b + (b.b - a.b) * k,
+        a: 1.0,
+    };
+    let dark = mix(t, iced::Color::BLACK, 0.45);
+    let light = mix(t, iced::Color::WHITE, 0.35);
+    let gradient = iced::gradient::Linear::new(iced::Radians(160f32.to_radians()))
+        .add_stop(0.0, mix(base, dark, 0.5))
+        .add_stop(0.45, mix(base, t, 0.4))
+        .add_stop(1.0, mix(base, light, 0.4));
+    container(Space::new())
+        .width(Fill)
+        .height(Fill)
+        .style(move |_| {
+            iced::widget::container::Style::default()
+                .background(iced::Background::Gradient(gradient.into()))
+        })
+        .into()
 }
 
 /// The top bar (the Viewer's): back (collapse to the pill) and the title at the start, the
@@ -262,6 +350,11 @@ fn top<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         .on_enter(cm(Cm::Over(region::TOP, true)))
         .on_exit(cm(Cm::Over(region::TOP, false)))
         .into()
+}
+
+/// `tab` is the one on show (wide: the column's; narrow: only while the sheet is open).
+fn shown_tab(state: &State, tab: crate::current::Tab) -> bool {
+    state.current.tab == tab && (state.song_wide() || state.sheet_open())
 }
 
 /// The song controls card at the bottom, centred on the window whether or not the panel is open.
@@ -345,9 +438,24 @@ fn controls<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         .align_y(Center)
     };
     let end = dir::row(vec![
+        // (the queue and info buttons switch the column's tabs; narrow: they open the sheet)
         ft::action(
-            Action::new(Icon::ListMusic, s.up_next, "", Some(cm(Cm::Panel)))
-                .on(state.settings.player.panel),
+            Action::new(
+                Icon::ListMusic,
+                s.up_next,
+                "",
+                Some(cm(Cm::ShowTab(crate::current::Tab::UpNext))),
+            )
+            .on(shown_tab(state, crate::current::Tab::UpNext)),
+        ),
+        ft::action(
+            Action::new(
+                Icon::Info,
+                s.fp_info,
+                "",
+                Some(cm(Cm::ShowTab(crate::current::Tab::Info))),
+            )
+            .on(shown_tab(state, crate::current::Tab::Info)),
         ),
         ft::action(Action::new(
             Icon::ChevronDown,

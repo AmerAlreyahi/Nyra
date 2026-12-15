@@ -217,6 +217,7 @@ pub static EN: Strings = Strings {
     k_queue: "Go to the queue",
     k_queue_edit: "In the queue: move or remove a row",
     sec_audio: "Audio",
+    sec_tags: "Tags",
     // the image viewer
     v_back: "Back to library",
     v_previous: "Previous",

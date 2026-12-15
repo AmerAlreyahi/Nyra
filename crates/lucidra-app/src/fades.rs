@@ -47,7 +47,7 @@ impl Targets {
             ),
             video: (v.covers(), v.chrome || v.failure.is_some()),
             song: (song, state.current.chrome || state.player.failure.is_some()),
-            panel: state.settings.player.panel && state.expanded(),
+            panel: state.sheet_open() && state.expanded(),
             info: viewer && state.settings.viewer.info && state.viewer.slideshow.allows_info(),
             modal: state.modal,
             zoom: v.covers() && v.zoomed(),

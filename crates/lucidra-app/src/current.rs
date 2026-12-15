@@ -29,6 +29,9 @@ pub const TOAST_FOR: Duration = lucidra_kit::motion::TOAST_FOR;
 pub const IDLE: Duration = crate::viewer::IDLE;
 /// A press that moves less than this (px) is a click (expand), not a drag.
 pub const DRAG_SLOP: f32 = 4.0;
+/// The song view shows its Up next / Info column beside the cover from this window width on
+/// (owner, 2026-12-15; below it the column is the floating sheet).
+pub const SONG_WIDE: f32 = 1000.0;
 /// The Up next / Info panel's width (design: 340, 16 px from the edges).
 pub const PANEL_W: f32 = 340.0;
 
@@ -203,6 +206,11 @@ pub enum Msg {
     /// The Up next button, the panel's ×.
     Panel,
     Tab(Tab),
+    /// The song view's queue / info buttons: that tab (a narrow window opens its sheet on it).
+    ShowTab(Tab),
+    /// The song's Info tab: Show in folder / Copy path.
+    Reveal,
+    CopyPath,
     /// The toast's Resume.
     Resume,
     /// The beat while the toast counts down or the song chrome may hide.
