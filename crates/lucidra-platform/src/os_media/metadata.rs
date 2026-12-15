@@ -328,6 +328,33 @@ fn write_private_temp(bytes: &[u8]) -> Option<PathBuf> {
     None
 }
 
+/// Minimal valid 1x1 transparent RGBA PNG (67 bytes), written once into the private `0o700`
+/// per-process cover folder so Windows SMTC's `SetThumbnail` can clear a previous track's cover
+/// when a new track's cover fails to load (review3_mk_3).
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+const TRANSPARENT_1X1_PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, // PNG signature
+    0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, // IHDR len + type
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, // 1x1
+    0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, // 8-bit RGBA + CRC
+    0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, // IDAT len + type
+    0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, // zlib 5 zero bytes
+    0x0D, 0x0A, 0x2D, 0xB4, // IDAT CRC
+    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82, // IEND
+];
+
+/// Returns a `file://` URL to a private 1x1 transparent PNG written once into the per-process
+/// `0o700` cover folder (used to clear stale thumbnails on Windows SMTC when cover loading fails).
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+pub fn blank_cover_url() -> Option<String> {
+    static URL: OnceLock<Option<String>> = OnceLock::new();
+    URL.get_or_init(|| {
+        let path = write_private_temp(TRANSPARENT_1X1_PNG)?;
+        file_url(&path)
+    })
+    .clone()
+}
+
 /// Formats a Windows native path for `souvlaki`'s SMTC backend (`souvlaki` strips `"file://"` and
 /// passes the rest verbatim to `StorageFile::GetFileFromPathAsync`, which requires an unencoded
 /// native path with no leading slash).
