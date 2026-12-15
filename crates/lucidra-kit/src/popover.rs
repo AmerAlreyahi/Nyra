@@ -6,7 +6,7 @@
 //! `slide_over`.
 use iced::advanced::layout::Layout;
 use iced::advanced::widget::Tree;
-use iced::widget::{container, mouse_area, opaque, pin, stack};
+use iced::widget::{container, opaque, pin, stack};
 use iced::{Element, Fill, Padding, Point, Rectangle, Size, mouse};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -115,14 +115,59 @@ fn over_with<'a, Message: Clone + 'a>(
             #[cfg(test)]
             Corner::BottomStart => iced::alignment::Vertical::Bottom,
         });
-    let catch = mouse_area(
+    stack![base, catch(close, &[]), placed].into()
+}
+
+/// The layer under an open card that catches a press outside it: a press sends `close` and is
+/// taken (nothing under it acts), except a left press on one of the `pass` places (the other
+/// triggers of a row of dropdowns, `track`ed): that one also goes on to the trigger, so a press
+/// on another chip closes this list AND opens the other in one click (owner, 2026-12-15). Pass
+/// every trigger but the open one's own, whose press must only close. Esc is the host's.
+pub fn catch<'a, Message: Clone + 'a>(close: Message, pass: &[Anchor]) -> Element<'a, Message> {
+    super::wrap::wrap(
         container(iced::widget::Space::new())
             .width(Fill)
             .height(Fill),
+        Catch {
+            close,
+            pass: pass.to_vec(),
+        },
     )
-    .on_press(close.clone()) // mouse only: a press outside closes it (Esc is the host's)
-    .on_right_press(close);
-    stack![base, catch, placed].into()
+}
+
+struct Catch<M> {
+    close: M,
+    pass: Vec<Anchor>,
+}
+
+impl<M: Clone> super::wrap::Hook<M> for Catch<M> {
+    fn update(
+        &mut self,
+        _: &mut Element<'_, M>,
+        _: &mut Tree,
+        event: &iced::Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _: &iced::Renderer,
+        _: &mut dyn iced::advanced::Clipboard,
+        shell: &mut iced::advanced::Shell<'_, M>,
+        _: &Rectangle,
+    ) {
+        use mouse::{Button, Event};
+        // mouse only: Esc is the host's
+        let left = match event {
+            iced::Event::Mouse(Event::ButtonPressed(Button::Left)) => true,
+            iced::Event::Mouse(Event::ButtonPressed(Button::Right)) => false,
+            _ => return,
+        };
+        if !cursor.is_over(layout.bounds()) {
+            return;
+        }
+        shell.publish(self.close.clone());
+        if !(left && self.pass.iter().any(|a| cursor.is_over(a.get()))) {
+            shell.capture_event();
+        }
+    }
 }
 
 /// Where a button was last drawn (window px): `track` writes it, `anchored` reads it.
@@ -266,14 +311,7 @@ fn anchored_with<'a, Message: Clone + 'a>(
     let mut at = place_in(button, size, end, free);
     at.y += rise;
     let card = card_with(content, close.clone(), x);
-    let catch = mouse_area(
-        container(iced::widget::Space::new())
-            .width(Fill)
-            .height(Fill),
-    )
-    .on_press(close.clone()) // mouse only: a press outside closes it (Esc is the host's)
-    .on_right_press(close);
-    stack![base, catch, pin(card).position(at)].into()
+    stack![base, catch(close, &[]), pin(card).position(at)].into()
 }
 
 #[cfg(test)]

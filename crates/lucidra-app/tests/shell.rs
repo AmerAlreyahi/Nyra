@@ -212,19 +212,51 @@ fn ac_oled_7_surfaces_render_exactly_black() {
     }
 }
 
+/// AC-SB-7 (sidebar G2): the real window with the sidebar's four states, all groups open and
+/// Collections folded, expanded and as the rail (`shell-sidebar-g2-<state>-...`): the app shows
+/// Your media and Collections (Favorites, Folders); the later pages stay hidden.
+fn g2(name: &str, rail: bool, folded: bool) {
+    check(name, &[1.0], |s| {
+        if rail {
+            let _ = s.update(Message::ToggleSidebar);
+        }
+        if folded {
+            let _ = s.update(Message::ToggleGroup(lucidra_app::app::Group::Collections));
+        }
+    });
+}
+
+#[test]
+fn sidebar_g2_open() {
+    g2("sidebar-g2-open", false, false);
+}
+
+#[test]
+fn sidebar_g2_collections_folded() {
+    g2("sidebar-g2-folded", false, true);
+}
+
+#[test]
+fn sidebar_g2_rail_open() {
+    g2("sidebar-g2-rail-open", true, false);
+}
+
+#[test]
+fn sidebar_g2_rail_collections_folded() {
+    g2("sidebar-g2-rail-folded", true, true);
+}
+
 #[test]
 fn sidebar_collapsed() {
     check("collapsed", &[1.0], |s| {
         let _ = s.update(Message::ToggleSidebar);
-        let _ = s.update(Message::ToggleGroup(lucidra_app::app::Group::Organise));
         let _ = s.update(Message::Go(Route::Music));
     });
 }
 
 #[test]
-fn organise_closed_on_a_placeholder() {
+fn videos_page() {
     check("videos", &[1.0], |s| {
-        let _ = s.update(Message::ToggleGroup(lucidra_app::app::Group::Organise));
         let _ = s.update(Message::Go(Route::Videos));
     });
 }
@@ -590,19 +622,89 @@ fn ac_fp_7_song_view() {
     });
 }
 
-/// AC-FP-8: the floating Up next / Info panel on the song's view (end side; left in RTL; the
-/// controls card stops 16 px before it; rev 4 frame 7).
+/// Owner 2026-12-15 (boards `SongView-Approved-M12-*`): the wide song view is the cover with its
+/// words at the start and the Up next / Info column at the end, inside the layout (tabs, no
+/// float); the cover's backdrop is washed with its colour. Goldens: Up next (`fp-song`) and Info.
 #[test]
-fn ac_fp_8_song_view_with_the_panel() {
-    use lucidra_app::current::Msg as C;
+fn ac_fp_8_song_view_info_tab() {
+    use lucidra_app::current::{Msg as C, Tab};
     use lucidra_kit::float_player::Press;
-    check("fp-song-panel", &[1.0], |s| {
+    check("fp-song-info", &[1.0], |s| {
         let _ = s.update(Message::Go(Route::Videos));
         playing(s);
         let _ = s.update(Message::Current(C::Press(Press::Expand)));
-        let _ = s.update(Message::Current(C::Panel));
+        let _ = s.update(Message::Current(C::ShowTab(Tab::Info)));
         settle(s);
     });
+}
+
+/// The narrow song view (under 1000 px): the column is the floating sheet over the centred cover.
+#[test]
+fn ac_fp_8_song_view_with_the_sheet_narrow() {
+    use lucidra_app::current::Msg as C;
+    use lucidra_kit::float_player::Press;
+    let cases: Vec<(ThemeId, Direction)> = ThemeId::ALL
+        .into_iter()
+        .flat_map(|t| Direction::ALL.map(|d| (t, d)))
+        .collect();
+    check_at(
+        "fp-song-sheet-narrow",
+        Size::new(720.0, 600.0),
+        &cases,
+        &[1.0],
+        |s| {
+            s.window_size = Size::new(720.0, 600.0);
+            let _ = s.update(Message::Go(Route::Videos));
+            playing(s);
+            let _ = s.update(Message::Current(C::Press(Press::Expand)));
+            let _ = s.update(Message::Current(C::Panel));
+            settle(s);
+        },
+    );
+}
+
+/// Owner 2026-12-15: switching the tabs never moves the cover: everything left of the column is
+/// the same pixel for pixel on Up next and on Info (wide window; LTR and RTL).
+#[test]
+fn owner_2026_12_15_song_column_tabs_leave_the_cover_alone() {
+    use lucidra_app::current::{Msg as C, Tab};
+    use lucidra_kit::float_player::Press;
+    for dir in Direction::ALL {
+        let draw = |tab: Tab| {
+            let mut s = state(ThemeId::Sapphire, dir);
+            let _ = s.update(Message::Go(Route::Videos));
+            playing(&mut s);
+            let _ = s.update(Message::Current(C::Press(Press::Expand)));
+            let _ = s.update(Message::Current(C::ShowTab(tab)));
+            settle(&mut s);
+            testing::render_rgba(
+                || lucidra_app::view::view(&s),
+                SIZE,
+                1.0,
+                ThemeId::Sapphire,
+                dir,
+            )
+            .2
+        };
+        let (a, b) = (draw(Tab::UpNext), draw(Tab::Info));
+        assert_ne!(a, b, "the tabs differ");
+        let w = SIZE.width as usize;
+        // (the column starts at 640 of 1280 at the start side; the cover's block ends at 600)
+        let bad = (0..SIZE.height as usize)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let left = match dir {
+                    Direction::Ltr => x < 600,
+                    Direction::Rtl => x >= w - 600,
+                };
+                let i = (y * w + x) * 4;
+                // (the bottom controls and the top bar are not the cover's: their tab buttons
+                // light up)
+                left && y > 90 && y < 650 && a[i..i + 3] != b[i..i + 3]
+            })
+            .count();
+        assert_eq!(bad, 0, "{dir:?}: {bad} px of the cover's side moved");
+    }
 }
 
 /// AC-FP-7 / -9 / -10: the song view opens from the pill, Ctrl+Shift+P and Esc close it (the
@@ -611,6 +713,8 @@ fn ac_fp_8_song_view_with_the_panel() {
 fn ac_fp_9_song_view_keys_and_esc_order() {
     use lucidra_app::current::Msg as C;
     let mut s = State::new(Settings::default());
+    // (narrow: the Up next / Info sheet floats; wide, the column is in the layout)
+    s.window_size = Size::new(720.0, 600.0);
     let _ = s.update(Message::Go(Route::Videos));
     playing(&mut s);
     assert!(s.float_shown().is_some() && !s.expanded());

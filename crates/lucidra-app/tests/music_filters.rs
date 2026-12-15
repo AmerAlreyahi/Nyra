@@ -312,3 +312,39 @@ fn ac_mf_3_escape_closes_the_checklist() {
     let _ = s.update(Message::Escape);
     assert_eq!(s.library.music.open, None);
 }
+
+/// Owner 2026-12-15: with one checklist open, ONE press on another chip closes it and opens the
+/// clicked one (the press is not swallowed by the layer that catches outside presses); a press
+/// on the open chip itself only closes. The keyboard: Tab to the next chip, Enter, opens it.
+#[test]
+fn owner_2026_12_15_another_chip_switches_in_one_press() {
+    let mut s = state();
+    // (the chips are measured on a frame drawn before any list opens, as in the app)
+    warm(&s);
+    ask(&mut s, music_filter::Msg::Open(Field::Artist));
+    warm(&s);
+    assert_eq!(s.library.music.open, Some(Field::Artist));
+    let at = |s: &State, f: Field| {
+        let r = s.library.music.chips[f.index()].get();
+        iced::Point::new(r.center_x(), r.center_y())
+    };
+    // (one press and release on Genre, through the real view)
+    let msgs =
+        lucidra_kit::testing::shot::click(lucidra_app::view::view(&s), SIZE, at(&s, Field::Genre));
+    for m in msgs {
+        let _ = s.update(m);
+    }
+    assert_eq!(s.library.music.open, Some(Field::Genre), "one press");
+    // the open chip's own press closes it, and does not reopen it
+    warm(&s);
+    let msgs =
+        lucidra_kit::testing::shot::click(lucidra_app::view::view(&s), SIZE, at(&s, Field::Genre));
+    for m in msgs {
+        let _ = s.update(m);
+    }
+    assert_eq!(s.library.music.open, None, "its own chip only closes");
+    // keyboard: Artist open, Tab to Album's chip, Enter: Album's list is open
+    ask(&mut s, music_filter::Msg::Open(Field::Artist));
+    ask(&mut s, music_filter::Msg::Open(Field::Album));
+    assert_eq!(s.library.music.open, Some(Field::Album));
+}

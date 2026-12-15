@@ -42,14 +42,44 @@ impl State {
     /// The bottom padding scrolling pages keep clear for the floating player (AC-FP-6): its
     /// height + 32 px while it shows, else none.
     pub fn clearance(&self) -> f32 {
-        let w = self.float_width();
-        self.float_shown().map_or(0.0, |i| i.size().clearance_at(w))
+        use lucidra_kit::float_player as fp;
+        match self.float_shown() {
+            None => 0.0,
+            Some(Item::Video) => self.float_card().height() + fp::CLEARANCE,
+            Some(i) => i.size().clearance_at(self.float_width()),
+        }
     }
 
-    /// The floating player's width: 420, or the content card's room in a narrow window.
+    /// The song view lays its Up next / Info column beside the cover (window at least
+    /// `SONG_WIDE` wide); narrower, the column is the floating sheet.
+    pub fn song_wide(&self) -> bool {
+        self.window_size.width >= crate::current::SONG_WIDE
+    }
+
+    /// The Up next / Info sheet floats over the expanded player (a film's, or a narrow song's):
+    /// the wide song view has its column inside the layout instead.
+    pub fn sheet_open(&self) -> bool {
+        self.settings.player.panel && !(self.song_expanded() && self.song_wide())
+    }
+
+    /// The floating player's width: 420, or the content card's room in a narrow window; a
+    /// film's card follows the film's shape (a tall film is narrower).
     pub fn float_width(&self) -> f32 {
+        match self.float_shown() {
+            Some(Item::Video) => self.float_card().width,
+            _ => self.float_room_width(),
+        }
+    }
+
+    fn float_room_width(&self) -> f32 {
         let inset = lucidra_kit::float_player::INSET;
         lucidra_kit::float_player::width_for(self.content_width() - 2.0 * inset)
+    }
+
+    /// The video card now: the room, the window and the film's shape (16:9 until it is known).
+    pub fn float_card(&self) -> lucidra_kit::float_player::Card {
+        let room = self.float_room_width();
+        lucidra_kit::float_player::card_for(room, self.window_size.height, self.video.aspect())
     }
 
     /// The floating player's left edge in the content card (px) at `corner`, `dx` px off it
@@ -100,6 +130,7 @@ impl State {
                 (Press::Previous | Press::Next, Some(Item::Video)) => {}
                 (Press::Expand, Some(_)) => return self.expand(now),
                 (Press::Stop, Some(_)) => return self.stop(now),
+                (Press::CloseZone(over), _) => self.current.over.set(current::region::CLOSE, over),
                 (Press::Grab, Some(_)) => {
                     self.current.drag = Some(current::Drag {
                         from: None,
@@ -143,6 +174,35 @@ impl State {
                 self.remember();
             }
             current::Msg::Tab(tab) => self.current.tab = tab,
+            current::Msg::ShowTab(tab) => {
+                // (wide: the column is always there, only the tab changes; narrow: the sheet
+                // opens on it, or closes when it already shows it)
+                let same = self.current.tab == tab;
+                self.current.tab = tab;
+                if !self.song_wide() {
+                    self.settings.player.panel = !(self.settings.player.panel && same);
+                }
+                self.current.show_chrome(now);
+                self.remember();
+            }
+            current::Msg::Reveal | current::Msg::CopyPath => {
+                let path = self.player.current().map(|t| t.path.clone());
+                let Some(path) = path else {
+                    return Task::none();
+                };
+                if matches!(msg, current::Msg::CopyPath) {
+                    return iced::clipboard::write(path.to_string_lossy().into_owned());
+                }
+                return Task::perform(
+                    crate::jobs::blocking("lucidra-reveal", move || {
+                        lucidra_platform::reveal::show_in_folder(&path)
+                    }),
+                    |r| {
+                        let r = r.unwrap_or(Err(lucidra_platform::reveal::Failure::Failed));
+                        Message::Ctx(crate::context::Msg::Launched(false, r))
+                    },
+                );
+            }
             current::Msg::Resume => {
                 if let Some(toast) = self.current.toast.take() {
                     return self.resume(toast.what);
@@ -172,14 +232,14 @@ impl State {
             || self.viewer.menu
             || self.settings.viewer.info
             || self.video.menu.is_some()
-            || self.settings.player.panel
+            || self.sheet_open()
     }
 
     /// The song stage's chrome may hide by itself now.
     pub(super) fn song_may_hide(&self) -> bool {
         self.song_expanded()
             && self.current.may_hide(
-                self.settings.player.panel
+                self.sheet_open()
                     || self.modal != Modal::None
                     || self.player.failure.is_some()
                     || self.ctx.is_some()

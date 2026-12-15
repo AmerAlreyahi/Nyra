@@ -42,10 +42,10 @@ strings! {
     // the window buttons' tooltips (ADR 0009)
     minimise, maximise, restore, close_window,
     // sidebar
-    g_library, g_media,
+    g_your_media, g_collections, g_smart, g_tidy, g_media,
     timeline, folders, albums, favorites, smart_albums, ultrawide, four_k, new_smart_album,
     music, videos, duplicates, wallpapers, storage, trash, settings,
-    collapse_sidebar, expand_sidebar, storage_meter, storage_unknown,
+    collapse_sidebar, side_collapse, side_expand,
     // pages not built yet: an honest heading and line each (polish 2026-12-07)
     soon_albums, soon_albums_d, soon_smart, soon_smart_d,
     soon_videos, soon_videos_d, soon_duplicates, soon_duplicates_d, soon_wallpapers,
@@ -79,7 +79,7 @@ strings! {
     shortcuts_title, shortcuts_sub, k_back, k_forward, k_sidebar, k_search, k_settings,
     k_sheet, k_close,
     // the audio player (docs/specs/audio-player.md)
-    sec_audio, wf_bits, wf_khz, wf_gapless, wf_rg_track, wf_rg_album,
+    sec_audio, sec_tags, wf_bits, wf_khz, wf_gapless, wf_rg_track, wf_rg_album,
     dialog_files, dialog_folder, dialog_filter, hours_minutes, minutes, tracks_one, tracks_many, w_shuffle,
     w_previous, w_play, w_pause, w_next, w_repeat, w_mute, w_favourite, up_next,
     w_more, w_queue, unknown_artist, recently_played, recent_empty, recent_empty_d, open_music,
@@ -109,9 +109,9 @@ strings! {
     // media folders, the Music and Videos pages (docs/specs/media-folders.md)
     f_add_these, f_add_this, f_add_other, f_pictures, f_videos, f_music, f_note, v_empty_title, v_empty_body, mu_empty_title, mu_empty_body, mu_songs, mu_all_songs,
     // the Music page's views (docs/specs/music-views.md)
-    mu_covers, mu_artists, mu_albums, mu_recent_added, mu_all_albums, mu_size, mu_title, mu_artist, mu_album, mu_time, mu_back, mu_unknown_album, mu_various, k_music_view,
+    mu_covers, mu_artists, mu_albums, mu_recent_added, mu_all_albums, mu_title, mu_artist, mu_album, mu_time, mu_back, mu_unknown_album, mu_various, k_music_view,
     // music filters (docs/specs/music-filters.md)
-    mf_folder, mf_artist, mf_album, mf_genre, mf_year, mf_format, mf_clear_all, mf_search, mf_values, mf_none, mf_no_match, mf_narrow, mf_more_n,
+    mf_folder, mf_artist, mf_album, mf_genre, mf_year, mf_format, mf_clear_all, mf_values, mf_none, mf_no_match, mf_narrow, mf_more_n,
     // the floating player (docs/specs/floating-player.md)
     fp_expand, fp_collapse, fp_info, fp_file, fp_folder, fp_length, fp_format, fp_stop, fp_stopped, fp_resume,
     // UX fixes batch 1 (docs/specs/ux-fixes-1.md)
