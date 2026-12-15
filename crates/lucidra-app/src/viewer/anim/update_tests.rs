@@ -491,18 +491,12 @@ fn review2_an_2_rename_with_batch_in_flight_does_not_stall() {
         &mut fx,
     );
     assert_eq!(vw.anim.path.as_ref(), Some(&to));
-    assert_ne!(
+    assert_eq!(
         vw.anim.generation, old_gen,
-        "rename with in-flight batch must bump generation so old-path replies are dropped"
+        "rename keeps in-flight work alive without bumping generation or rewinding (round-4 item 3c)"
     );
 
-    // Late BatchDone with the old path is ignored, and the new batch (new generation) is live.
-    let _ = vw.anim_done(AnimDone::BatchDone {
-        path: from,
-        generation: old_gen,
-    });
-    // Now deliver a frame + BatchDone on the new path + new generation: ring must accept it!
-    let new_gen = vw.anim.generation;
+    // In-flight batch carrying the OLD path + SAME generation is re-keyed and accepted!
     let f1 = FrameEntry {
         index: 1,
         handle: Handle::from_rgba(16, 12, px(20).2),
@@ -513,19 +507,19 @@ fn review2_an_2_rename_with_batch_in_flight_does_not_stall() {
         alloc: None,
     };
     let _ = vw.anim_done(AnimDone::Frames {
-        path: to.clone(),
-        generation: new_gen,
+        path: from.clone(),
+        generation: old_gen,
         frames: vec![f1.clone()],
     });
     let _ = vw.anim_msg(Msg::Allocated {
         path: to.clone(),
-        generation: new_gen,
+        generation: old_gen,
         frames: vec![f1],
         seek: false,
     });
     let _ = vw.anim_done(AnimDone::BatchDone {
-        path: to,
-        generation: new_gen,
+        path: from,
+        generation: old_gen,
     });
     assert_eq!(
         vw.anim.ring.len(),

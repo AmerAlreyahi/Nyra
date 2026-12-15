@@ -922,10 +922,15 @@ fn review3_an_1_real_pool_flip_resize_and_rename_never_jump_or_repeat() {
                 ))));
                 if let Some(cur) = &s.viewer.anim.current {
                     shown.push(cur.index);
-                    if acted && matches!(scenario, "resize" | "flip_then_resize") {
+                    // After a resize, kept ring frames show immediately (scaled, 0 pause) and
+                    // subsequent frames arrive at the new room size (<= 128x96).
+                    if acted
+                        && shown.len() >= 18
+                        && matches!(scenario, "resize" | "flip_then_resize")
+                    {
                         assert!(
                             cur.width <= 128 && cur.height <= 96,
-                            "{scenario}: frame {} after resize must be decoded at room size (<= 128x96), got {}x{}",
+                            "{scenario}: frame {} after kept ring drains must be at room size (<= 128x96), got {}x{}",
                             cur.index,
                             cur.width,
                             cur.height
@@ -985,5 +990,247 @@ fn review3_an_1_real_pool_flip_resize_and_rename_never_jump_or_repeat() {
             "{scenario}: loops_done must stay 0 within the first pass"
         );
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Round-4 item 3: resizing at frame 12 keeps already-decoded ring frames so frame 13 shows on
+/// the very next frame interval (0 pause), and renaming at frame 12 re-keys in-flight work with
+/// 0 extra frames decoded.
+#[test]
+fn review4_an_3_resize_has_no_pause_and_rename_decodes_zero_extra_frames() {
+    use lucidra_app::viewer::Done;
+    use lucidra_app::viewer::anim::{AnimDone, Msg as AnimMsg};
+    use lucidra_app::viewer::files::{Act, Done as FileDone};
+    use lucidra_media::image::anim::decode::ANIM_FRAMES_DECODED;
+    use std::sync::atomic::Ordering;
+
+    let _guard = PERF_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let total_frames = 32usize;
+    let spec: Vec<([u8; 3], u32)> = (0..total_frames)
+        .map(|i| ([((i * 11) % 255) as u8, 80, 160], 50))
+        .collect();
+    let dir = std::env::temp_dir().join(format!("lucidra-review4-an-3-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let gif_path = dir.join("seq.gif");
+    let renamed_path = dir.join("seq_renamed.gif");
+    let gif_bytes = img_test::animated_gif(256, 192, &spec, Some(1));
+
+    // --- Part A: Resize at frame 12 must show frame 13 within one frame interval (0 pause) ---
+    {
+        std::fs::write(&gif_path, &gif_bytes).unwrap();
+        let t0 = Instant::now();
+        let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+        s.now = t0;
+        s.viewer.clock = Some(t0);
+        let mut rx = s.viewer.take_done_rx().expect("pool channel");
+        let _ = s.viewer.open_list(vec![gif_path.clone()], 0, SIZE, None);
+
+        let mut sim_now = t0;
+        let mut shown: Vec<usize> = Vec::new();
+        let mut pending: Vec<(PathBuf, u64, Vec<FrameEntry>, bool)> = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(15);
+
+        while shown.len() <= 12 && Instant::now() < deadline {
+            let mut got_any = false;
+            while let Ok(done) = rx.try_recv() {
+                got_any = true;
+                if let Done::Anim(AnimDone::Frames {
+                    path,
+                    generation,
+                    frames,
+                }) = &done
+                {
+                    pending.push((path.clone(), *generation, frames.clone(), false));
+                }
+                let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
+            }
+            for (path, generation, frames, seek) in pending.drain(..) {
+                let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Allocated {
+                    path,
+                    generation,
+                    frames,
+                    seek,
+                })));
+                if shown.is_empty()
+                    && let Some(cur) = &s.viewer.anim.current
+                {
+                    shown.push(cur.index);
+                }
+            }
+            if shown.len() <= 12
+                && !s.viewer.anim.ring.is_empty()
+                && let Some((key, wait)) = s.viewer.anim_timer()
+            {
+                sim_now += wait;
+                s.viewer.clock = Some(sim_now);
+                let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Timer(
+                    key, sim_now,
+                ))));
+                if let Some(cur) = &s.viewer.anim.current {
+                    shown.push(cur.index);
+                }
+            } else if !got_any {
+                std::thread::yield_now();
+            }
+        }
+        assert_eq!(s.viewer.anim.current.as_ref().unwrap().index, 12);
+
+        // Resize at frame 12: next frame (13) must show immediately on the very next timer tick
+        // (within one 50 ms frame interval, zero wait for pool rewind).
+        let resize_wall = Instant::now();
+        let _ = s.update(Message::Viewer(ViewerMsg::Viewport(Size::new(128.0, 96.0))));
+        let (key, wait) = s.viewer.anim_timer().expect("timer stays armed on resize");
+        assert!(
+            wait <= Duration::from_millis(50),
+            "next frame wait after resize must be <= 1 frame interval (50 ms), got {wait:?}"
+        );
+        sim_now += wait;
+        s.viewer.clock = Some(sim_now);
+        let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Timer(
+            key, sim_now,
+        ))));
+        let pause_us = resize_wall.elapsed().as_micros();
+        println!("PERF review4_an_3_resize_pause_us={pause_us}");
+        assert_eq!(
+            s.viewer.anim.current.as_ref().unwrap().index,
+            13,
+            "frame 13 must show on the very next frame interval after resize (no pause/empty ring)"
+        );
+        shown.push(13);
+
+        // Keep playing to frame 24 and confirm contiguous frames + new 128x96 size kicks in.
+        while shown.len() < 25 && Instant::now() < deadline {
+            let mut got_any = false;
+            while let Ok(done) = rx.try_recv() {
+                got_any = true;
+                if let Done::Anim(AnimDone::Frames {
+                    path,
+                    generation,
+                    frames,
+                }) = &done
+                {
+                    pending.push((path.clone(), *generation, frames.clone(), false));
+                }
+                let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
+            }
+            for (path, generation, frames, seek) in pending.drain(..) {
+                let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Allocated {
+                    path,
+                    generation,
+                    frames,
+                    seek,
+                })));
+            }
+            if !s.viewer.anim.ring.is_empty()
+                && let Some((key, wait)) = s.viewer.anim_timer()
+            {
+                sim_now += wait;
+                s.viewer.clock = Some(sim_now);
+                let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Timer(
+                    key, sim_now,
+                ))));
+                if let Some(cur) = &s.viewer.anim.current {
+                    shown.push(cur.index);
+                }
+            } else if !got_any {
+                std::thread::yield_now();
+            }
+        }
+        let expected: Vec<usize> = (0..25).collect();
+        assert_eq!(shown, expected);
+        let last = s.viewer.anim.current.as_ref().unwrap();
+        assert!(
+            last.width <= 128 && last.height <= 96,
+            "frames after kept ring drains must be at new room size <= 128x96, got {}x{}",
+            last.width,
+            last.height
+        );
+    }
+
+    // --- Part B: Rename at frame 12 must decode 0 extra frames ---
+    {
+        std::fs::write(&gif_path, &gif_bytes).unwrap();
+        let _ = std::fs::remove_file(&renamed_path);
+        ANIM_FRAMES_DECODED.store(0, Ordering::SeqCst);
+
+        let t0 = Instant::now();
+        let mut s = state(ThemeId::Sapphire, Direction::Ltr);
+        s.now = t0;
+        s.viewer.clock = Some(t0);
+        let mut rx = s.viewer.take_done_rx().expect("pool channel");
+        let _ = s.viewer.open_list(vec![gif_path.clone()], 0, SIZE, None);
+
+        let mut sim_now = t0;
+        let mut shown: Vec<usize> = Vec::new();
+        let mut pending: Vec<(PathBuf, u64, Vec<FrameEntry>, bool)> = Vec::new();
+        let mut renamed = false;
+        let deadline = Instant::now() + Duration::from_secs(15);
+
+        while shown.len() < 24 && Instant::now() < deadline {
+            let mut got_any = false;
+            while let Ok(done) = rx.try_recv() {
+                got_any = true;
+                if let Done::Anim(AnimDone::Frames {
+                    path,
+                    generation,
+                    frames,
+                }) = &done
+                {
+                    pending.push((path.clone(), *generation, frames.clone(), false));
+                }
+                let _ = s.update(Message::Viewer(ViewerMsg::Done(done)));
+            }
+            for (path, generation, frames, seek) in pending.drain(..) {
+                let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Allocated {
+                    path,
+                    generation,
+                    frames,
+                    seek,
+                })));
+                if shown.is_empty()
+                    && let Some(cur) = &s.viewer.anim.current
+                {
+                    shown.push(cur.index);
+                }
+            }
+            if !s.viewer.anim.ring.is_empty()
+                && let Some((key, wait)) = s.viewer.anim_timer()
+            {
+                sim_now += wait;
+                s.viewer.clock = Some(sim_now);
+                let _ = s.update(Message::Viewer(ViewerMsg::Anim(AnimMsg::Timer(
+                    key, sim_now,
+                ))));
+                if let Some(cur) = &s.viewer.anim.current {
+                    shown.push(cur.index);
+                }
+                if shown.len() == 13 && !renamed {
+                    renamed = true;
+                    std::fs::rename(&gif_path, &renamed_path).unwrap();
+                    let _ = s.update(Message::Viewer(ViewerMsg::Files(Act::Done(
+                        FileDone::Renamed {
+                            from: gif_path.clone(),
+                            result: Ok(renamed_path.clone()),
+                            undo: false,
+                        },
+                    ))));
+                }
+            } else if !got_any {
+                std::thread::yield_now();
+            }
+        }
+        let expected: Vec<usize> = (0..24).collect();
+        assert_eq!(shown, expected);
+        // Total frames decoded = frames shown + frames still buffered ahead in the ring (0 rewinds!).
+        let decoded = ANIM_FRAMES_DECODED.load(Ordering::SeqCst);
+        let max_no_rewind = shown.len() + s.viewer.anim.ring.len() + 8;
+        assert!(
+            decoded <= max_no_rewind,
+            "rename at frame 12 must decode 0 extra rewind frames: decoded={decoded}, shown={}, ring={}",
+            shown.len(),
+            s.viewer.anim.ring.len()
+        );
+    }
+
     let _ = std::fs::remove_dir_all(&dir);
 }

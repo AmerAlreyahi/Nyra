@@ -370,6 +370,11 @@ enum DecoderCmd {
     },
 }
 
+/// Total frames decoded by `AnimDecoder` (for tests asserting 0 extra frames on rename/resize).
+#[cfg(any(test, feature = "testing"))]
+pub static ANIM_FRAMES_DECODED: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
 /// Streaming, cancellable, size-budgeted frame decoder for animated GIF, WebP and APNG.
 ///
 /// `image::Frames<'static>` is `!Send` (its internal `Box<dyn Iterator>` omits `+ Send`), so the
@@ -609,6 +614,8 @@ fn decode_one(
             let index = *next_index;
             *next_index += 1;
             *decoded_any = true;
+            #[cfg(any(test, feature = "testing"))]
+            ANIM_FRAMES_DECODED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             FrameStep::Frame(AnimFrame { index, rgba, delay })
         }
         Some(Err(e)) => {
