@@ -805,6 +805,10 @@ impl State {
                 if self.viewer.gliding() {
                     tasks.push(self.update(Message::Viewer(viewer::Msg::Frame(now))));
                 }
+                // (the film's zoom glide steps by the same clock, only while it runs)
+                if self.video.zoom_gliding() {
+                    tasks.push(self.update(Message::Video(video::Msg::Frame(now))));
+                }
                 if self.library.fading() {
                     tasks.push(self.update(Message::Library(library::Msg::Frame(now))));
                 }
