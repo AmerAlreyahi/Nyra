@@ -1818,7 +1818,7 @@ fn mid(s: &mut State, ms: u64, act: impl FnOnce(&mut State)) {
 #[test]
 fn ac_ml_8_mid_motion_page_sidebar_and_chip_thumb() {
     check("motion-page-mid", |s| {
-        mid(s, 90, |s| {
+        mid(s, 50, |s| {
             let _ = s.update(Message::Go(Route::Folders));
         })
     });

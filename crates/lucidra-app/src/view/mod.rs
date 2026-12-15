@@ -161,7 +161,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let window = match modal_now {
         Modal::None => base,
         Modal::Settings(page) => stack![
-            with_confirm(modal::layered(
+            with_confirm(modal::layered_blurred(
                 base,
                 || focus::scope(settings::view(state, page, s)),
                 Message::CloseModal,
