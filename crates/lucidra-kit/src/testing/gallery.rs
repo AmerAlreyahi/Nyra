@@ -777,8 +777,8 @@ fn option_list_sheet() {
     sheet("option_list", Size::new(200.0, 44.0), &rows);
 }
 
-/// `spinner`: the logo at 24 px at rest, an eighth and three eighths of a
-/// turn, still (reduced motion), and the chat's thinking row.
+/// `spinner`: the logo at 24 px at full opacity, a quarter and half way
+/// through a pulse (half = dimmest), still (reduced motion), and the chat's thinking row.
 #[test]
 fn spinner_sheet() {
     use super::super::spinner::{spinner, thinking};
@@ -787,17 +787,17 @@ fn spinner_sheet() {
         row("turn 0", Act::Rest, move |_| {
             spinner(logo(), 24.0, 0.0, false)
         }),
-        row("turn 1/8", Act::Rest, move |_| {
-            spinner(logo(), 24.0, 0.125, false)
+        row("turn 1/4", Act::Rest, move |_| {
+            spinner(logo(), 24.0, 0.25, false)
         }),
-        row("turn 3/8", Act::Rest, move |_| {
-            spinner(logo(), 24.0, 0.375, false)
+        row("turn 1/2", Act::Rest, move |_| {
+            spinner(logo(), 24.0, 0.5, false)
         }),
         row("still", Act::Rest, move |_| {
-            spinner(logo(), 24.0, 0.375, true)
+            spinner(logo(), 24.0, 0.5, true)
         }),
         row("thinking", Act::Rest, move |ar| {
-            thinking(logo(), 0.125, false, s(ar, "Thinking…", "يفكر…"))
+            thinking(logo(), 0.25, false, s(ar, "Thinking…", "يفكر…"))
         }),
     ];
     sheet("spinner", Size::new(200.0, 44.0), &rows);
