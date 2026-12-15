@@ -34,6 +34,8 @@ impl State {
             saver: None,
             measure: None,
             player: Player::default(),
+            recent_view: None,
+            recent_gen: 0,
             window_size: Size::new(0.0, 0.0),
             viewer,
             warm: crate::warm::Warm::default(),

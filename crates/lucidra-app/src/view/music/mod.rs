@@ -36,7 +36,7 @@ pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let title = Route::Music.title(s);
     let songs = lib.catalog.as_ref().map_or(0, |c| c.songs.len());
     if songs == 0 {
-        if state.settings.player.recent.is_empty() {
+        if state.recent_shown().is_empty() {
             if lib.loading() {
                 return super::library::waiting(title);
             }
