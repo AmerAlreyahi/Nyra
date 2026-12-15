@@ -392,11 +392,13 @@ impl Session {
         let now = Instant::now();
         let seeked = match (meta_changed, self.last_pos) {
             (false, Some((prev_us, prev_at, was_playing))) => {
-                if was_playing && playback.is_playing() {
+                if was_playing {
+                    // Project from the last sent position while playing (rate = 1.0) so a normal
+                    // play -> pause transition never emits a spurious Seeked (review3_mk_4).
                     let elapsed_us = now.saturating_duration_since(prev_at).as_micros() as i64;
-                    let expected = prev_us.saturating_add(elapsed_us);
+                    let projected = prev_us.saturating_add(elapsed_us);
                     position_us < prev_us.saturating_sub(50_000)
-                        || position_us.abs_diff(expected) > 1_500_000
+                        || position_us.abs_diff(projected) > 1_000_000
                 } else {
                     position_us.abs_diff(prev_us) > 50_000
                 }
