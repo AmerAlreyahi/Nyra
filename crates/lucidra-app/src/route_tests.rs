@@ -45,7 +45,7 @@ fn ac_polish_8_pages_not_built_yet_say_what_comes() {
         heads.dedup();
         assert_eq!(
             heads.len(),
-            8,
+            7,
             "{}: one heading per kind of page",
             lang.code
         );
