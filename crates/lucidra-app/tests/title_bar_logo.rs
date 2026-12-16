@@ -35,8 +35,13 @@ fn edge(
 }
 
 /// AC-OF-1: the logo's start edge equals the Collapse icon's (±2 px for the two glyphs' own
-/// margins), in both themes and directions.
+/// margins), in both themes and directions. Not on macOS: there the native traffic lights hold
+/// the bar's start and the logo follows them (`TRAFFIC_LIGHTS_W`), as before.
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "the traffic lights hold the bar's start on macOS"
+)]
 fn ac_of_1_the_logo_lines_up_with_the_sidebar_icons() {
     for theme in ThemeId::ALL {
         for dir in Direction::ALL {
