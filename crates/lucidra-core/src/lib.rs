@@ -10,6 +10,7 @@ mod folder_art_tests;
 pub mod folders;
 pub mod helper;
 pub mod loader;
+pub mod migrate;
 pub mod music_view;
 pub mod paths;
 pub mod placement;
@@ -24,7 +25,7 @@ pub mod zoom;
 mod zoom_tests;
 
 /// The application's name as shown to users.
-pub const APP_NAME: &str = "Lucidra";
+pub const APP_NAME: &str = "Nyra";
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

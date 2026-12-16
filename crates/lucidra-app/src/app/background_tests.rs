@@ -36,7 +36,7 @@ fn ac_bg_4_tooltip_is_title_dash_artist() {
     assert_eq!(tooltip("Glass Harbour", None), "Glass Harbour");
     assert_eq!(tooltip("Glass Harbour", Some("  ")), "Glass Harbour");
     assert_eq!(tooltip("", Some("A. Composer")), "A. Composer");
-    assert_eq!(tooltip("", None), "Lucidra");
+    assert_eq!(tooltip("", None), "Nyra");
 }
 
 #[derive(Default, Clone)]

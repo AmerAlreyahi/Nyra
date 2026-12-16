@@ -30,7 +30,7 @@ fn temp(name: &str) -> PathBuf {
 fn instance_dir(data: &Path, cache: &Path, runtime: &Path) -> PathBuf {
     match (cfg!(windows), cfg!(target_os = "linux")) {
         (true, _) => data.to_path_buf(),
-        (false, true) => runtime.join("lucidra"),
+        (false, true) => runtime.join("nyra"),
         (false, false) => cache.to_path_buf(),
     }
 }
@@ -43,7 +43,7 @@ fn launch(
     runtime: &Path,
 ) -> (bool, Duration) {
     let started = Instant::now();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_lucidra"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nyra"))
         .args(args)
         .env("LUCIDRA_DATA_DIR", data)
         .env("LUCIDRA_CACHE_DIR", cache)
@@ -113,7 +113,7 @@ fn ac_si_1_a_second_launch_forwards_files_and_folders_and_exits_without_a_window
         ]
     );
     // a relative path arrives absolute (the running app has another working directory)
-    let mut child = Command::new(env!("CARGO_BIN_EXE_lucidra"));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nyra"));
     let st = child
         .arg("رحلة وادي رم.jpg")
         .current_dir(&photos)

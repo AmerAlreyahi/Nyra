@@ -142,7 +142,7 @@ mod imp {
             );
             let name = CFStringCreateWithCString(
                 std::ptr::null(),
-                c"Lucidra is playing media".as_ptr(),
+                c"Nyra is playing media".as_ptr(),
                 UTF8,
             );
             if kind.is_null() || name.is_null() {

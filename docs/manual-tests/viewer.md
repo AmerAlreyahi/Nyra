@@ -10,12 +10,12 @@ have one, a file with an Arabic name, a broken file (rename a `.txt` to `broken.
 file (`empty.jpg`, 0 bytes). Keep a stopwatch (or a phone's slow-motion video) for the timings.
 
 ## Open
-1. **Windows "Open with"**: install `Lucidra-Setup-x64.exe`. Right-click a JPEG in Explorer →
+1. **Windows "Open with"**: install `Nyra-Setup-x64.exe`. Right-click a JPEG in Explorer →
    Open with → Lucidra is listed (also for PNG, WebP, GIF, BMP, TIFF, ICO, TGA, QOI, JXL, SVG).
    Your default photo app is unchanged. Pick Lucidra: the window opens on the photo, sharp, with
    the title pill `name 3 / 128` (its place in the folder).
    MSIX: install it (`docs/manual-tests/shell.md` C), the same Open with entry appears.
-2. **Ubuntu**: `./lucidra-x86_64.AppImage ~/Pictures/IMG_0001.jpg` opens it; a folder path opens
+2. **Ubuntu**: `./nyra-x86_64.AppImage ~/Pictures/IMG_0001.jpg` opens it; a folder path opens
    its first image. (Desktop "Open with" needs the AppImage integrated, e.g. Gear Lever.)
 3. From the library, **Ctrl+O**: the dialog's first filter is "Images and music"; pick a photo:
    the Viewer opens; pick a song: the player plays it as before.

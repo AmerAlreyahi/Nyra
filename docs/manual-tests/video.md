@@ -16,11 +16,11 @@ playing in Lucidra's music player, Task Manager / `htop`, and a stopwatch (or a 
 video) for the first frame.
 
 ## Open
-1. **Windows "Open with"**: install `Lucidra-Setup-x64.exe`. Right-click an `.mkv` / `.mp4` in
+1. **Windows "Open with"**: install `Nyra-Setup-x64.exe`. Right-click an `.mkv` / `.mp4` in
    Explorer → Open with → Lucidra is listed; your default video app is unchanged. Pick Lucidra
    with Lucidra closed: the Player covers the window and plays. Note when the first picture
    appears after the window (target ≤ 400 ms). MSIX: the same entry appears.
-2. **Ubuntu**: `./lucidra-x86_64.AppImage ~/Videos/Film.mkv` plays it (system `libmpv2`).
+2. **Ubuntu**: `./nyra-x86_64.AppImage ~/Videos/Film.mkv` plays it (system `libmpv2`).
 3. With a song playing, press **Ctrl+O** and pick the film: the song pauses, the film plays.
    Ctrl+O's first filter reads "Images, music and videos"; a "Videos" filter is there.
 4. Drag a film onto the window: it opens in the Player.

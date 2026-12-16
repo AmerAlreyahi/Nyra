@@ -17,7 +17,7 @@ use lucidra_media::image::Ticket;
 fn ac_vt_2_a_film_gets_a_cached_frame_thumbnail_through_the_real_grab() {
     // (the helper process loads libmpv, the app and this test never do: it must start from here)
     lucidra_player::mpv::grab::child::set_executable(
-        std::path::PathBuf::from(env!("CARGO_BIN_EXE_lucidra")),
+        std::path::PathBuf::from(env!("CARGO_BIN_EXE_nyra")),
         vec!["--grab-helper".into()],
     );
     let dir = support::temp_dir("film-thumbs");

@@ -8,31 +8,31 @@ pub const DATA_DIR_ENV: &str = "LUCIDRA_DATA_DIR";
 /// Overrides the cache folder.
 pub const CACHE_DIR_ENV: &str = "LUCIDRA_CACHE_DIR";
 
-/// `<platform data dir>/lucidra`: `$XDG_DATA_HOME/lucidra` on Linux, `%LOCALAPPDATA%\lucidra` on
+/// `<platform data dir>/nyra`: `$XDG_DATA_HOME/nyra` on Linux, `%LOCALAPPDATA%\nyra` on
 /// Windows (the catalog is per machine: paths are this machine's), `~/Library/Application
-/// Support/lucidra` on macOS. `LUCIDRA_DATA_DIR` wins when set. `None` without a home.
+/// Support/nyra` on macOS (moved there from `lucidra` by [`crate::migrate`]). `LUCIDRA_DATA_DIR` wins when set. `None` without a home.
 pub fn data_dir() -> Option<PathBuf> {
-    from_env(DATA_DIR_ENV).or_else(|| dirs::data_local_dir().map(|d| d.join("lucidra")))
+    from_env(DATA_DIR_ENV).or_else(|| dirs::data_local_dir().map(|d| d.join("nyra")))
 }
 
-/// `<platform cache dir>/lucidra`: `$XDG_CACHE_HOME/lucidra` on Linux, `%LOCALAPPDATA%\lucidra\cache`
-/// on Windows, `~/Library/Caches/lucidra` on macOS. `LUCIDRA_CACHE_DIR` wins when set.
+/// `<platform cache dir>/nyra`: `$XDG_CACHE_HOME/nyra` on Linux, `%LOCALAPPDATA%\nyra\cache`
+/// on Windows, `~/Library/Caches/nyra` on macOS. `LUCIDRA_CACHE_DIR` wins when set.
 pub fn cache_dir() -> Option<PathBuf> {
     from_env(CACHE_DIR_ENV).or_else(|| match cfg!(windows) {
         // (Windows has no cache dir of its own: dirs gives %LOCALAPPDATA% for both)
-        true => dirs::cache_dir().map(|d| d.join("lucidra").join("cache")),
-        false => dirs::cache_dir().map(|d| d.join("lucidra")),
+        true => dirs::cache_dir().map(|d| d.join("nyra").join("cache")),
+        false => dirs::cache_dir().map(|d| d.join("nyra")),
     })
 }
 
 /// Where the single-instance lock and socket live (ADR 0015), a per-user folder: Linux
 /// `$XDG_RUNTIME_DIR` (0700, per login), else the cache folder; Windows the data folder (the pipe
-/// itself is named, not a file); macOS the cache folder (`~/Library/Caches/lucidra`).
+/// itself is named, not a file); macOS the cache folder (`~/Library/Caches/nyra`).
 pub fn instance_dir() -> Option<PathBuf> {
     match cfg!(windows) {
         true => data_dir(),
         false => dirs::runtime_dir()
-            .map(|d| d.join("lucidra"))
+            .map(|d| d.join("nyra"))
             .or_else(cache_dir),
     }
 }

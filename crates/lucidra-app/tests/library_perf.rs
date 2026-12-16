@@ -254,7 +254,7 @@ fn ac_vt_5_a_scroll_while_films_are_grabbed() {
     let stop = AtomicBool::new(false);
     // (the grabs run in the helper process, as in the app: ADR 0018)
     lucidra_player::mpv::grab::child::set_executable(
-        std::path::PathBuf::from(env!("CARGO_BIN_EXE_lucidra")),
+        std::path::PathBuf::from(env!("CARGO_BIN_EXE_nyra")),
         vec!["--grab-helper".into()],
     );
     let scratch = std::env::temp_dir().join(format!("lucidra-vt-perf-{}", std::process::id()));

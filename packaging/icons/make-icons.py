@@ -7,9 +7,9 @@
              6.8 MB original is not committed, pass its path as argv[1] to rebuild the logo).
 
 Writes (committed, so CI needs no image tools):
-  packaging/icons/lucidra-<size>.png   16 … 512, Linux hicolor (AppImage)
-  packaging/icons/lucidra.ico          16, 24, 32, 48, 64, 128, 256: rounded square, transparent corners
-  packaging/icons/lucidra.icns         16 … 512: Apple grid, art inset 10 %, squircle-like radius
+  packaging/icons/nyra-<size>.png   16 … 512, Linux hicolor (AppImage)
+  packaging/icons/nyra.ico          16, 24, 32, 48, 64, 128, 256: rounded square, transparent corners
+  packaging/icons/nyra.icns         16 … 512: Apple grid, art inset 10 %, squircle-like radius
   packaging/msix/Assets/*.png          the MSIX manifest's logos
   crates/lucidra-kit/assets/logo/logo-<32|64|128|256>.png   the in-app logo (only with argv[1])
   design/brand/icon-sizes.png          preview: every size at 1x and 2x on a light and a dark taskbar
@@ -144,9 +144,9 @@ def main():
     png_sizes = [16, 24, 32, 48, 64, 128, 256, 512]
     made = {s: win_icon(s) for s in png_sizes}
     for s, im in made.items():
-        im.save(icons / f"lucidra-{s}.png", optimize=True)
-    write_ico(icons / "lucidra.ico", [made[s] for s in (16, 24, 32, 48, 64, 128, 256)])
-    write_icns(icons / "lucidra.icns", {s: mac_icon(s) for s in (16, 32, 64, 128, 256, 512)})
+        im.save(icons / f"nyra-{s}.png", optimize=True)
+    write_ico(icons / "nyra.ico", [made[s] for s in (16, 24, 32, 48, 64, 128, 256)])
+    write_icns(icons / "nyra.icns", {s: mac_icon(s) for s in (16, 32, 64, 128, 256, 512)})
     # MSIX logos (AppxManifest.xml): name -> size; scale-100 is the plain name
     assets = ROOT / "packaging/msix/Assets"
     assets.mkdir(parents=True, exist_ok=True)

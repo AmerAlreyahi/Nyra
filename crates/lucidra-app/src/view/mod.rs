@@ -460,7 +460,7 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         false => search_field(state, s, true),
     };
     let mark = image(logo::logo(LOGO)).width(LOGO).height(LOGO);
-    let name = text::text(Role::CARD_HEADING, lucidra_core::APP_NAME);
+    let name = text::text(Role::CARD_HEADING, s.app_name);
     let start = dir::row([
         mark.into(),
         name.into(),

@@ -1,6 +1,6 @@
 # Credits
 
-Lucidra is GPL-3.0-or-later (see [LICENSE](LICENSE)). It bundles or uses the following under their own
+Nyra is GPL-3.0-or-later (see [LICENSE](LICENSE)). It bundles or uses the following under their own
 licences; the licence texts are in [`LICENSES/`](LICENSES/).
 This file is written by `python3 scripts/third-party.py`; do not edit it by hand.
 

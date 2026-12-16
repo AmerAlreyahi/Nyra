@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lucidra perf harness (PLAN.md §2, §8 Phase 0 task 7). Linux + macOS. Windows: run.ps1.
+# Nyra perf harness (PLAN.md §2, §8 Phase 0 task 7). Linux + macOS. Windows: run.ps1.
 #
 # Runs a binary N times and prints min / median / p95 / max of:
 #   wall_ms    process start -> exit (use the binary's own --exit-after-first-frame style flag)
@@ -16,7 +16,7 @@
 # Examples:
 #   scripts/perf/run.sh -n 10 -- target/release/tiles img.jpg --exit-after 1
 #   scripts/perf/run.sh -n 10 -- target/release/imgbench one preview-turbo-dct photo-24mp.jpg --iters 1
-#   scripts/perf/run.sh -n 5 -i 5 -- target/release/lucidra photo.jpg      # idle RSS after 5 s
+#   scripts/perf/run.sh -n 5 -i 5 -- target/release/nyra photo.jpg      # idle RSS after 5 s
 set -euo pipefail
 
 N=20 WARM=2 IDLE="" JSON="" LABEL=""

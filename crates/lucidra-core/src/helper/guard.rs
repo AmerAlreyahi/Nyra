@@ -181,7 +181,7 @@ pub fn warn_no_job(name: &str) {
         &ONCE,
         &mut std::io::stderr(),
         &format!(
-            "lucidra: the {name} helper runs without a Windows job object (no memory cap, not killed with the app)"
+            "nyra: the {name} helper runs without a Windows job object (no memory cap, not killed with the app)"
         ),
     );
 }

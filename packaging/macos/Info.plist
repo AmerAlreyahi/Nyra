@@ -3,12 +3,12 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
-  <key>CFBundleDisplayName</key><string>Lucidra</string>
-  <key>CFBundleExecutable</key><string>lucidra</string>
-  <key>CFBundleIconFile</key><string>lucidra</string>
+  <key>CFBundleDisplayName</key><string>Nyra</string>
+  <key>CFBundleExecutable</key><string>nyra</string>
+  <key>CFBundleIconFile</key><string>nyra</string>
   <key>CFBundleIdentifier</key><string>io.github.ameralreyahi.Lucidra</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>Lucidra</string>
+  <key>CFBundleName</key><string>Nyra</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>@VERSION@</string>
   <key>CFBundleVersion</key><string>@BUILD@</string>

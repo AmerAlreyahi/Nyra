@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A test photo for the image smoke (CI app-build, AC-VIEW-12): a 1600 x 1200 JPEG of smooth
 gradients with an EXIF orientation tag (6: shown turned a quarter clockwise), so
-`lucidra --self-test-image` exercises the turbo decoder, EXIF and orientation on every OS.
+`nyra --self-test-image` exercises the turbo decoder, EXIF and orientation on every OS.
 Needs Pillow (`python3 -m pip install pillow`). Usage: scripts/test-image.py out.jpg"""
 import sys
 

@@ -494,7 +494,7 @@ fn the_env_override_names_the_config_dir() {
     if let Some(d) = std::env::var_os(CONFIG_DIR_ENV) {
         assert_eq!(config_dir(), Some(PathBuf::from(d)));
     } else if let Some(d) = config_dir() {
-        assert!(d.ends_with("lucidra"), "{d:?}");
+        assert!(d.ends_with("nyra"), "{d:?}");
     }
 }
 

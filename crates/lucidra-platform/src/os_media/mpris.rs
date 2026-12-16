@@ -21,7 +21,7 @@ use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 use super::{Event, Metadata, Playback};
 
 pub const OBJECT_PATH: &str = "/org/mpris/MediaPlayer2";
-const BASE_NAME: &str = "org.mpris.MediaPlayer2.lucidra";
+const BASE_NAME: &str = "org.mpris.MediaPlayer2.nyra";
 /// Maximum byte length of each metadata string sent over D-Bus (cut on a UTF-8 char boundary).
 const MAX_FIELD_BYTES: usize = 1024;
 
@@ -57,12 +57,12 @@ impl Root {
 
     #[zbus(property)]
     fn identity(&self) -> &str {
-        "Lucidra"
+        "Nyra"
     }
 
     #[zbus(property)]
     fn desktop_entry(&self) -> &str {
-        "lucidra"
+        "nyra"
     }
 
     #[zbus(property)]
@@ -386,7 +386,7 @@ impl Session {
             }
             self.track_seq
         };
-        let track_id = format!("/org/lucidra/track/{track_num}");
+        let track_id = format!("/org/nyra/track/{track_num}");
         let map = build_metadata_map(meta, cover_url, &track_id);
         let (status_changed, meta_changed) = {
             let mut s = self.shared.lock().unwrap_or_else(|e| e.into_inner());

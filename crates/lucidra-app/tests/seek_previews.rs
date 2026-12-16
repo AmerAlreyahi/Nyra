@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! AC-SP-2 / AC-SP-4 / AC-SP-5 through the real path: the Player's seek-preview job, the shared
-//! grab helper process (`lucidra --grab-helper`) and the disk cache. The 1080p H.264 film is made
+//! grab helper process (`nyra --grab-helper`) and the disk cache. The 1080p H.264 film is made
 //! with ffmpeg (skipped visibly without it); libmpv is loaded by the helper (skipped visibly
 //! without it, a failure under `LUCIDRA_REQUIRE_MPV=1`).
 //!
@@ -49,7 +49,7 @@ fn film_1080p(dir: &Path, secs: u32) -> Option<PathBuf> {
 
 fn helper() {
     set_executable(
-        PathBuf::from(env!("CARGO_BIN_EXE_lucidra")),
+        PathBuf::from(env!("CARGO_BIN_EXE_nyra")),
         vec!["--grab-helper".into()],
     );
 }

@@ -6,7 +6,7 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 publish = false
-default-run = "lucidra"
+default-run = "nyra"
 build = "build.rs"
 
 [features]
@@ -21,7 +21,7 @@ avif = ["lucidra-media/avif"]
 path = "src/lib.rs"
 
 [[bin]]
-name = "lucidra"
+name = "nyra"
 path = "src/main.rs"
 
 [dependencies]

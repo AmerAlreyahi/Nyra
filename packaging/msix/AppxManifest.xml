@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later
-     Lucidra's MSIX manifest (ADR 0004): a full-trust desktop app. CI (app-build) fills in
+     Nyra's MSIX manifest (ADR 0004): a full-trust desktop app. CI (app-build) fills in
      @PUBLISHER@ (the signing certificate's subject: they must be equal) and @VERSION@ (Cargo's
      version + the CI run number as the fourth part, so each test build upgrades the last).
      File-type associations: the image types the Viewer opens (Open with; the user keeps the
@@ -10,10 +10,10 @@
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap rescap">
-  <Identity Name="Lucidra" Publisher="@PUBLISHER@" Version="@VERSION@" ProcessorArchitecture="x64" />
+  <Identity Name="Nyra" Publisher="@PUBLISHER@" Version="@VERSION@" ProcessorArchitecture="x64" />
   <Properties>
-    <DisplayName>Lucidra</DisplayName>
-    <PublisherDisplayName>Lucidra (test build)</PublisherDisplayName>
+    <DisplayName>Nyra</DisplayName>
+    <PublisherDisplayName>Nyra (test build)</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   <Dependencies>
@@ -23,9 +23,9 @@
     <Resource Language="en-us" />
   </Resources>
   <Applications>
-    <Application Id="Lucidra" Executable="lucidra.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="Nyra" Executable="nyra.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="Lucidra"
+        DisplayName="Nyra"
         Description="Photos, videos and music, fast and offline"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
@@ -37,7 +37,7 @@
              Inno Setup installer and lucidra_media::image::format::extensions() (test
              crates/lucidra-app/tests/associations.rs). -->
         <uap:Extension Category="windows.fileTypeAssociation">
-          <uap:FileTypeAssociation Name="lucidra.image">
+          <uap:FileTypeAssociation Name="nyra.image">
             <uap:DisplayName>Image</uap:DisplayName>
             <uap:Logo>Assets\Square44x44Logo.png</uap:Logo>
             <uap:SupportedFileTypes>
@@ -77,7 +77,7 @@
         <!-- "Open with" for the video types the Player opens (AC-VIDEO-1):
              lucidra_player::video::EXTENSIONS, as the Inno Setup installer. -->
         <uap:Extension Category="windows.fileTypeAssociation">
-          <uap:FileTypeAssociation Name="lucidra.video">
+          <uap:FileTypeAssociation Name="nyra.video">
             <uap:DisplayName>Video</uap:DisplayName>
             <uap:Logo>Assets\Square44x44Logo.png</uap:Logo>
             <uap:SupportedFileTypes>

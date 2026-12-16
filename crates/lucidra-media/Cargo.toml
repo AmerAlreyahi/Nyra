@@ -104,7 +104,7 @@ windows = { version = "0.62", features = [
 ] }
 
 # Tiny standalone wrapper for `lucidra-media`'s own integration tests (`CARGO_BIN_EXE_lucidra-raw`).
-# The shipped app invokes itself as `lucidra --raw-helper` (ADR 0017: one binary).
+# The shipped app invokes itself as `nyra --raw-helper` (ADR 0017: one binary).
 [[bin]]
 name = "lucidra-raw"
 path = "src/bin/lucidra_raw.rs"
