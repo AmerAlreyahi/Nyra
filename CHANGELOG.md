@@ -1,0 +1,100 @@
+# Changelog
+
+All notable changes to Lucidra are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+[Semantic Versioning](https://semver.org/) (pre-1.0: `0.N.0-alpha` per phase).
+
+## [Unreleased]
+
+### Added
+- **One floating widget over media, with real Liquid Glass** (`docs/specs/chrome-and-scale.md`,
+  ADR 0008 amended): every piece of Viewer and Player chrome (back, title pill, window buttons,
+  edge buttons, toolbar, minimap, info panel, controls card, menus, resume / error cards) is the
+  kit's `chrome::surface` — one corner, one 44 px bar height, one hairline, one 12 px inset; the
+  Viewer toolbar is one bar with dividers. On wgpu it is Liquid Glass (liquid-rust's refraction and
+  13 pt frost, ported into `lucidra-kit/src/glass/`): the photo or the playing film behind it is
+  refracted and frosted, blurred once over a still photo and only where the glass samples; light
+  themes get light glass, dark themes dark glass. Flat fill on the CPU renderer and with Settings ›
+  Appearance › **Reduce transparency**.
+- **Interface size** (Settings › Appearance): **Auto** (default) sizes the UI for the screen it is
+  on (1440 × 900 logical = 100 %, 1920 × 1080 = 120 %, 90–150 % in 5 % steps), recomputed when the
+  window moves to another monitor; or a fixed 90 / 100 / 110 / 125 / 150 %.
+- Workspace skeleton (9 crates), CI gate on Windows, Ubuntu and macOS, crate dependency-direction test.
+- Master plan, agent rules, ADR 0001 (iced 0.14 + wgpu, CPU-drawn golden snapshots).
+- Roadmap: milestones v0.0 → v1.0, issues and epics.
+- Design system port from OpenCircle (in progress).
+- Design spec, component specs and flows (in progress).
+- Phase 0 spikes: video (mpv in iced), image decoding, 100k-item grid (in progress).
+- App shell: the library window with sidebar A (grouped, collapsible to an icon rail), a top bar
+  (back, forward, search field), placeholder pages, back/forward navigation, keyboard shortcuts
+  (Ctrl+B, Ctrl+,, Ctrl+K, ?, Alt+arrows, Esc) and a shortcut sheet; Settings as a centred
+  dialog with a working Appearance page (mode + colour theme per mode, English / Arabic with
+  live right-to-left, reduce motion, density stored); settings, window and sidebar state
+  remembered in `settings.toml`; `lucidra --version`.
+- Kit: Lucidra's Iris accent in Daylight and Sapphire; the `sidebar` component.
+- Lucidra's own title bar (ADR 0009): the mark and name, back / forward, search, rounded window
+  buttons (mirrored in Arabic); drag, double-click to maximise, resize from every edge; Windows 11
+  snap layouts on the maximise button, rounded corners; macOS traffic lights over the bar.
+- Installable test builds: Windows `Lucidra-Setup-x64.exe` (per user, Start menu, uninstaller) and
+  a test-signed `Lucidra-x64.msix`; Linux `lucidra-x86_64.AppImage`; macOS `Lucidra.app` in a
+  `.dmg`. App icon (placeholder mark) in the exe, installers and bundles.
+- **Audio player** (`docs/specs/audio-player.md`, ADR 0010): open songs and folders (Ctrl+O,
+  Ctrl+Shift+O, drag and drop); mp3, FLAC, Ogg/Opus, M4A/AAC/ALAC, WAV through libmpv (loaded at
+  run time: Lucidra starts without it and says what is missing); a queue (play next, remove,
+  reorder by keyboard, clear), shuffle and repeat; gapless playback and ReplayGain; tags and cover
+  art (embedded or `cover.jpg`); Now playing on the Music page and a now-playing bar docked under
+  every other page; Settings › Player (gapless, ReplayGain, default volume, skip interval);
+  volume, queue and place remembered; player keys in the shortcut sheet; English and Arabic.
+  Now playing draws the track's waveform and its format line (codec, bit depth, sample rate,
+  gapless, ReplayGain). `lucidra --self-test-audio <file>`. Installers carry libmpv on Windows and macOS, with the
+  GPL/LGPL texts and a written offer for the source.
+- **Image viewer** (`docs/specs/image-viewer.md`, ADR 0011): open photos from the command line,
+  "Open with" (Windows installers and the MSIX declare the image types; Linux desktop file), Ctrl+O
+  (images and music in one dialog) and drag and drop; browse the folder in natural order (← / →,
+  Home / End, edge buttons) with ±2 neighbours decoded and uploaded ahead and stale decodes
+  cancelled; the embedded EXIF preview, then a screen-sized decode (libjpeg-turbo DCT scaling),
+  then full resolution when zoomed; zoom (wheel about the pointer, + / − / 0 / 1 / 2, menu,
+  double-click) and pan with a minimap; rotate / flip the view; EXIF orientation; auto-hiding
+  chrome, zen (Z), fullscreen (F); the info panel (file, camera, location, histogram), over the
+  photo or docked, remembered; JPEG, PNG, WebP, GIF (first frame), BMP, TIFF, ICO, TGA, QOI, JPEG
+  XL, SVG (AVIF behind a build feature); transparent images on the checker; a friendly card for
+  files that do not open, with Show in folder; English and Arabic. `lucidra --self-test-image
+  <file>`.
+- **Video player** (`docs/specs/video-player.md`, ADR 0012): open films from the command line,
+  "Open with" (Inno Setup, MSIX, the Linux desktop file declare the video types), Ctrl+O and drag
+  and drop (music pauses); libmpv's software renderer on the same run-time-loaded libmpv as audio,
+  frames into one reused texture; floating controls that hide after 2 s (and the pointer with
+  them); play / pause, seek (click, drag, wheel, ← → J L Home End), frame step (, .), speed
+  0.25–4× (menu, [ ] \), volume and mute; audio-track and subtitle menus; subtitles named like the
+  film beside it or in `Subs/` load by themselves, a dropped `.srt` is added; resume where you
+  left off (a card, 8 s countdown; remembered in `settings.toml`); fullscreen (F, double-click);
+  the screen stays awake while playing (Windows, macOS); Settings › Player › Hardware decoding;
+  a friendly error card with Retry; the Player's shortcut sheet; English and Arabic.
+  `lucidra --self-test-video <file>`.
+- **Library, first slice** (`docs/specs/library-1.md`, ADR 0013): add and remove library folders
+  (Settings › Library, the empty Timeline, or a folder dropped on the window) — nothing is copied
+  or moved; a parallel indexer (photos, videos, music by extension and content; EXIF size,
+  orientation and date; MP4 duration and size; audio tags) into a SQLite catalog (WAL,
+  migrations, a change log for every edit, a quick check on every start, safe against a kill);
+  the next start rescans only what changed; Rescan per folder; Skip hidden and system folders.
+  Timeline (day sections, justified or square grid scrolling 100,000 items, All / Photos /
+  Videos, a year rail to jump) and Folders (the tree as on disk, breadcrumb, subfolders, a grid
+  with names); thumbnails on screen first, cached on disk (JPEG 320 px, size cap, Clear); a
+  drive that is unplugged keeps its items, dimmed and marked Offline; tiles open the Viewer (in
+  Timeline order), the Player or the music player; the title bar shows indexing progress;
+  sidebar counts; English and Arabic.
+
+### Removed
+- The Viewer info panel's docked mode, its Dock button and `Shift+I` (owner); tooltips on
+  controls everyone knows (back, previous / next, zoom ±, the info panel's ×).
+
+### Fixed
+- Audio (review): a stopped player no longer spins a core; a broken or deleted next track no
+  longer stalls gapless playback; failures name the right file; quick next/previous no longer
+  shows the wrong track; the remembered place survives odd file names; drops queue in name
+  order; FIFOs are ignored; huge covers are refused; the end of an album is not cut short;
+  `--self-test-audio` no longer hangs with a relative path on Windows.
+- Windows: no console window opens next to the app (release builds are GUI programs; from a
+  terminal `--version` still prints there).
+- The window opened partly off-screen: it is now clamped onto a monitor's work area, and the first
+  run is centred on the primary monitor at up to 1440 × 900 (90 % of the work area).

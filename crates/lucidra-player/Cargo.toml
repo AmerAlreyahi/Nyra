@@ -1,0 +1,37 @@
+[package]
+name = "lucidra-player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+lucidra-core = { path = "../lucidra-core" }
+# The git hash in the helpers' hello; a crate of its own so a commit rebuilds only its users.
+lucidra-build-id = { path = "../lucidra-build-id" }
+# Loads libmpv at run time (ADR 0010 §2): the app starts and shows an error card where libmpv is
+# missing, and no build needs libmpv. ISC; already in the tree (wgpu, winit), +0 crates.
+libloading = "0.8"
+# Tags and embedded cover art (AC-AUDIO-5). MIT OR Apache-2.0. Pinned to 0.22.4: the newest that
+# builds on the MSRV 1.88 (0.24 claims 1.85 but uses `Take::seek`, stable in 1.89; 0.25+ needs
+# 1.89). ponytail: lofty 0.22; move to the newest once the MSRV reaches 1.89. No default features: drops the ID3v2 compressed-frame support
+# (flate2) — compressed frames are vanishingly rare. +4 small crates (ogg_pager, byteorder,
+# data-encoding, lofty_attr). Binary size: docs/perf.md.
+lofty = { version = "=0.22.4", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+# setlocale(LC_NUMERIC, "C") before mpv_create (mpv refuses other numeric locales). In the tree.
+libc = "0.2"
+
+[dev-dependencies]
+# Decodes the grabbed frames in the tests (never in the binary); already in the tree through
+# lucidra-media, same features.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+
+# Tiny standalone wrapper for this crate's own integration tests of the frame-grab helper
+# (`CARGO_BIN_EXE_lucidra-grab`). The shipped app invokes itself as `nyra --grab-helper`
+# (ADR 0018: one binary).
+[[bin]]
+name = "lucidra-grab"
+path = "src/bin/lucidra_grab.rs"

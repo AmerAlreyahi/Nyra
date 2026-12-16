@@ -1,0 +1,51 @@
+# Liquid Glass spike: liquid-rust's refraction shaders ported to iced 0.14's wgpu 27.
+# Throwaway code: never imported by any crate. See RESULTS.md.
+[package]
+name = "liquid-glass-spike"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Own workspace: keeps the spike out of the root workspace (and its gate/lockfile).
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "glass-render"
+path = "src/bin/glass_render.rs"
+
+[[bin]]
+name = "glass-demo"
+path = "src/bin/glass_demo.rs"
+
+[dependencies]
+# ADR 0001: iced 0.14 with wgpu (same feature set as spikes/mpv-iced).
+iced = { version = "0.14", default-features = false, features = [
+    "wgpu",
+    "tiny-skia",
+    "x11",
+    "wayland",
+    "thread-pool",
+    "advanced",
+    "canvas",
+] }
+# The exact wgpu major iced 0.14 renders with (27), so glass textures live on iced's device.
+# liquid-rust itself needs wgpu 30 + Rust 1.99, hence the port in src/glass/.
+wgpu = { version = "27", default-features = false, features = ["std", "wgsl"] }
+bytemuck = { version = "1", features = ["derive"] }
+# Headless only: labels/icons over the PNGs, PNG output (both already in Lucidra's tree).
+ab_glyph = "0.2"
+png = "0.17"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { version = "27", default-features = false, features = ["vulkan"] }
+[target.'cfg(target_os = "windows")'.dependencies]
+wgpu = { version = "27", default-features = false, features = ["dx12"] }
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "27", default-features = false, features = ["metal"] }
+
+[profile.release]
+debug = "line-tables-only"

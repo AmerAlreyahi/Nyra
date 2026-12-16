@@ -1,0 +1,901 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Golden snapshots of the video Player (docs/specs/video-player.md, AC-VIDEO-13): the window's
+//! real `view` with the design's mock frame as a still in the surface's place (the CPU renderer
+//! cannot run the surface's shader), drawn headlessly at the design renders' sizes
+//! (`design/screens/player-*`, same mock frame, title, times and tracks), in Daylight and
+//! Sapphire, English (LTR) and Arabic (RTL). Maximised, as the design renders (no window rim).
+//! Compared on Linux only; `LUCIDRA_UPDATE_GOLDEN=1` writes them anew. Files:
+//! `tests/fixtures/player-<name>-<theme>-<dir>@1x.png`.
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use iced::Size;
+use lucidra_app::app::{Modal, State};
+use lucidra_app::video::{Failure, Menu, Resume};
+use lucidra_core::settings::{Settings, ThemeMode};
+use lucidra_kit::testing::mock::{Scene, handle};
+use lucidra_kit::testing::{self, Direction, ThemeId};
+use lucidra_player::{Track, TrackKind};
+
+mod common;
+
+/// The design's sizes (crates/lucidra-design/src/lib.rs).
+const REVIEW: Size = Size::new(1280.0, 800.0);
+const WIDE: Size = Size::new(1920.0, 1080.0);
+const MIN: Size = Size::new(720.0, 480.0);
+
+/// V2 (crates/lucidra-design/src/mock.rs): 1:48:02 long, at 0:12:41.
+const DURATION: f64 = 6482.0;
+const POSITION: f64 = 761.0;
+const RESUME_AT: f64 = 2467.0;
+
+fn state(theme: ThemeId, dir: Direction, size: Size) -> State {
+    let mut settings = Settings::default();
+    settings.appearance.mode = match theme {
+        ThemeId::Daylight => ThemeMode::Light,
+        ThemeId::Sapphire => ThemeMode::Dark,
+    };
+    settings.appearance.language = match dir {
+        Direction::Ltr => "en".into(),
+        Direction::Rtl => "ar".into(),
+    };
+    settings.window.maximized = true;
+    settings.player.volume = 72;
+    let mut s = State::new(settings);
+    s.window_size = size;
+    let v = &mut s.video;
+    v.shown = true;
+    v.viewport = size;
+    // V1, the film frame: the design's mock photo at 16:9, 2× (crates/lucidra-design, `film`)
+    let h = (size.width / (16.0 / 9.0)).min(size.height);
+    v.still = Some(handle(
+        Scene::Beach,
+        (h * 16.0 / 9.0 * 2.0).round() as u32,
+        (h * 2.0).round() as u32,
+        11,
+    ));
+    v.path = Some(PathBuf::from(match dir {
+        Direction::Ltr => "/films/Episode 3 · The Pass.mkv",
+        Direction::Rtl => "/films/الحلقة 3 · الممر.mkv",
+    }));
+    v.loaded = true;
+    v.paused = false;
+    v.duration = Some(DURATION);
+    v.position = POSITION;
+    v.over.clear();
+    v.tracks = tracks(dir);
+    v.relabel();
+    s
+}
+
+/// V4: the tracks (subtitles in the design's labels; the first one on).
+fn tracks(dir: Direction) -> Vec<Track> {
+    let t = |kind, id, title: &str, selected| Track {
+        kind,
+        id,
+        title: Some(title.into()),
+        lang: None,
+        codec: None,
+        channels: None,
+        external: false,
+        selected,
+    };
+    let rtl = dir == Direction::Rtl;
+    let pick = |en: &'static str, ar: &'static str| if rtl { ar } else { en };
+    vec![
+        t(TrackKind::Video, 1, "video", true),
+        t(
+            TrackKind::Audio,
+            1,
+            pick("English 5.1", "الإنجليزية 5.1"),
+            true,
+        ),
+        t(
+            TrackKind::Audio,
+            2,
+            pick("Commentary 2.0", "تعليق المخرج 2.0"),
+            false,
+        ),
+        t(
+            TrackKind::Subtitle,
+            1,
+            pick("English (SDH)", "الإنجليزية (للصم وضعاف السمع)"),
+            true,
+        ),
+        t(TrackKind::Subtitle, 2, "العربية", false),
+        t(TrackKind::Subtitle, 3, "Français", false),
+    ]
+}
+
+fn file(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(format!("{name}.png"))
+}
+
+fn subtitles_menu(s: &mut State) {
+    s.video.over.set(0, true);
+    s.video.menu = Some(Menu::Subtitles);
+}
+
+fn speed_menu(s: &mut State) {
+    s.video.over.set(0, true);
+    s.video.menu = Some(Menu::Speed);
+}
+
+/// The 8 s resume countdown with 3 s gone (the design's moment).
+fn resume(s: &mut State) {
+    s.video.resume = Some(Resume {
+        at: RESUME_AT,
+        since: Instant::now().checked_sub(Duration::from_secs(3)),
+    });
+    s.video.paused = true;
+    s.video.position = 0.0;
+}
+
+fn error(s: &mut State) {
+    s.video.still = None;
+    s.video.loaded = false;
+    s.video.position = 0.0;
+    s.video.path = Some(PathBuf::from("/films/camera_raw_prores_4444xq.mov"));
+    s.video.failure = Some(Failure::Unplayable(
+        "codec prores_ks (apcn) unsupported".into(),
+    ));
+    s.video.tracks.clear();
+    s.video.relabel();
+}
+
+/// Draws `prepare`d states in every (theme, direction) at `size` and compares them.
+fn check(name: &str, size: Size, prepare: impl Fn(&mut State, Direction)) {
+    if !testing::goldens_comparable() {
+        return;
+    }
+    let update = std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some();
+    let mut failed = Vec::new();
+    for (theme, dir) in [
+        (ThemeId::Daylight, Direction::Ltr),
+        (ThemeId::Daylight, Direction::Rtl),
+        (ThemeId::Sapphire, Direction::Ltr),
+        (ThemeId::Sapphire, Direction::Rtl),
+    ] {
+        let mut s = state(theme, dir, size);
+        prepare(&mut s, dir);
+        let (w, h, px) =
+            testing::render_rgba(|| lucidra_app::view::view(&s), size, 1.0, theme, dir);
+        let path = file(&format!("player-{name}-{}-{}@1x", theme.id(), dir.id()));
+        if update {
+            testing::write_png(&path, w, h, &px).unwrap();
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&path) else {
+            failed.push(format!("{}: no golden", path.display()));
+            continue;
+        };
+        let (gw, gh, golden) = testing::decode_png(&bytes).unwrap();
+        if (gw, gh) != (w, h) {
+            failed.push(format!("{}: {w}x{h}, golden {gw}x{gh}", path.display()));
+            continue;
+        }
+        let off = (px.chunks(4).zip(golden.chunks(4)))
+            .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 24))
+            .count();
+        if off * 1000 > (w * h) as usize {
+            if let Some(out) = std::env::var_os("LUCIDRA_GOLDEN_OUT") {
+                let p = PathBuf::from(out).join(path.file_name().unwrap());
+                let _ = testing::write_png(&p, w, h, &px);
+            }
+            failed.push(format!("{}: {off} pixels differ", path.display()));
+        }
+    }
+    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// AC-OLED-7 (review B1): the Player in the OLED mode: pure black chrome, white accent, no navy and
+/// no sky blue (the Player's chrome theme is the app's, `State::chrome_theme`). Zero channel slack.
+/// Files `player-<name>-oled-<dir>@1x.png`.
+fn check_oled(name: &str, prepare: impl Fn(&mut State, Direction)) {
+    check_oled_at(name, REVIEW, prepare);
+}
+
+/// [`check_oled`] at `size`.
+fn check_oled_at(name: &str, size: Size, prepare: impl Fn(&mut State, Direction)) {
+    if !testing::goldens_comparable() {
+        return;
+    }
+    for dir in Direction::ALL {
+        let mut s = state(ThemeId::Sapphire, dir, size);
+        s.settings.appearance.mode = ThemeMode::Oled;
+        prepare(&mut s, dir);
+        lucidra_kit::media::set_chrome(s.chrome_theme());
+        let (w, h, px) = testing::render_rgba_in(
+            || lucidra_app::view::view(&s),
+            size,
+            1.0,
+            &lucidra_kit::themes::OLED,
+            dir,
+        );
+        lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+        let path = file(&format!("player-{name}-oled-{}@1x", dir.id()));
+        let name = format!("{name}-oled-{}", dir.id());
+        if let Err(e) = testing::golden::compare_within(&path, "player", &name, w, h, &px, 0) {
+            panic!("{e}");
+        }
+    }
+}
+
+#[test]
+fn ac_oled_7_the_player() {
+    check_oled("controls", |_, _| {});
+    check_oled("shortcuts", |s, _| s.modal = Modal::Shortcuts);
+    check_oled("subtitles-menu", |s, _| subtitles_menu(s));
+    check_oled("speed-menu", |s, _| speed_menu(s));
+    check_oled("resume", |s, _| resume(s));
+    check_oled("error", |s, _| error(s));
+}
+
+/// Review B1: the Player's chrome theme follows the mode: OLED in OLED, else the dark pick (also
+/// under a light window), so no mode shows the Player in a stale Sapphire.
+#[test]
+fn ac_oled_4_the_player_chrome_theme_follows_the_mode() {
+    let mut s = State::new(Settings::default());
+    s.settings.appearance.mode = ThemeMode::Oled;
+    assert_eq!(s.chrome_theme().id, "oled");
+    s.settings.appearance.mode = ThemeMode::Light;
+    s.settings.appearance.dark_theme = "emerald".into();
+    assert_eq!(
+        s.chrome_theme().id,
+        "emerald",
+        "a light window keeps the dark pick"
+    );
+    s.settings.appearance.mode = ThemeMode::Dark;
+    assert_eq!(s.chrome_theme().id, "emerald");
+    s.settings.appearance.dark_theme = "nope".into();
+    assert_eq!(s.chrome_theme().id, "sapphire");
+}
+
+#[test]
+fn ac_video_13_controls() {
+    check("controls", REVIEW, |_, _| {});
+}
+
+#[test]
+fn ac_video_13_controls_wide() {
+    check("controls-wide", WIDE, |_, _| {});
+}
+
+#[test]
+fn ac_video_13_narrow() {
+    check("narrow", MIN, |s, _| s.video.over.set(0, true));
+}
+
+#[test]
+fn ac_video_3_hidden() {
+    check("hidden", REVIEW, |s, _| s.video.chrome = false);
+}
+
+#[test]
+fn ac_video_4_scrub_hover() {
+    check("scrub-hover", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.hover = Some(RESUME_AT as f32);
+    });
+}
+
+/// AC-SP-6: the hovered scrubber with a seek-preview picture (the made slot's frame, as the
+/// card shows it), Daylight and Sapphire, LTR and RTL; the scrubber is never mirrored.
+fn seek_thumb(s: &mut State) {
+    s.video.over.set(0, true);
+    s.video.hover = Some(RESUME_AT as f32);
+    let slot = lucidra_library::seek::slot_at(RESUME_AT, DURATION);
+    s.video
+        .seek
+        .keep(slot, handle(Scene::Beach, 160, 90, 31), 16.0 / 9.0);
+}
+
+#[test]
+fn ac_sp_6_scrub_hover_with_a_seek_thumb() {
+    check("scrub-seek-thumb", REVIEW, |s, _| seek_thumb(s));
+}
+
+/// AC-SP-6, OLED (zero slack).
+#[test]
+fn ac_sp_6_scrub_hover_with_a_seek_thumb_oled() {
+    check_oled("scrub-seek-thumb", |s, _| seek_thumb(s));
+}
+
+/// AC-SP-3: nothing made for the hovered slot, a neighbour's picture stands in; none made at all,
+/// the card is the timecode alone (the existing `scrub-hover` golden).
+#[test]
+fn ac_sp_3_the_nearest_made_picture_stands_in() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr, REVIEW);
+    s.video.duration = Some(DURATION);
+    let near = lucidra_library::seek::slot_at(RESUME_AT, DURATION);
+    assert!(s.video.seek_thumb(RESUME_AT as f32).is_none());
+    s.video
+        .seek
+        .keep(near + 2, handle(Scene::Beach, 160, 90, 1), 16.0 / 9.0);
+    assert!(s.video.seek_thumb(RESUME_AT as f32).is_some());
+}
+
+#[test]
+fn ac_video_7_subtitles_menu() {
+    check("subtitles-menu", REVIEW, |s, _| subtitles_menu(s));
+}
+
+/// Breaker 6: forty subtitle tracks at the minimum window size: the menu stops under the top
+/// bar and scrolls (its first rows show; nothing runs off the window).
+#[test]
+fn breaker6_a_long_subtitle_menu_scrolls() {
+    check("subtitles-long", MIN, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::Subtitles);
+        s.video.tracks.retain(|t| t.kind != TrackKind::Subtitle);
+        for id in 1..=40 {
+            s.video.tracks.push(Track {
+                kind: TrackKind::Subtitle,
+                id,
+                title: Some(format!("Track {id}")),
+                lang: None,
+                codec: None,
+                channels: None,
+                external: false,
+                selected: id == 1,
+            });
+        }
+        s.video.relabel();
+    });
+}
+
+#[test]
+fn ac_video_7_audio_menu() {
+    check("audio-menu", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::Audio);
+    });
+}
+
+#[test]
+fn ac_video_6_speed_menu() {
+    check("speed-menu", REVIEW, |s, _| speed_menu(s));
+}
+
+#[test]
+fn ac_video_9_resume() {
+    check("resume", REVIEW, |s, _| resume(s));
+}
+
+#[test]
+fn ac_video_10_error() {
+    check("error", REVIEW, |s, _| error(s));
+}
+
+#[test]
+fn ac_video_13_shortcuts() {
+    check("shortcuts", REVIEW, |s, _| s.modal = Modal::Shortcuts);
+}
+
+/// AC-FP-8: the film's expanded view with the floating Up next / Info panel (rev 4 frames 4, 8):
+/// the controls card where it always is (centred on the window), the panel stopping above it.
+#[test]
+fn ac_fp_8_film_view_with_the_panel() {
+    check("fp-film-panel", Size::new(1440.0, 900.0), |s, _| {
+        s.settings.player.panel = true;
+        let _ = s.update(lucidra_app::app::Message::Search(String::new()));
+        settle(s);
+    });
+}
+
+/// Owner, 2026-12-15: at 2000 x 563 the bar stays centred on the window; the panel stops above
+/// it where they would overlap.
+#[test]
+fn player_bar_1_film_view_with_the_panel_wide() {
+    check("fp-film-panel-wide", Size::new(2000.0, 563.0), |s, _| {
+        s.settings.player.panel = true;
+        let _ = s.update(lucidra_app::app::Message::Search(String::new()));
+        settle(s);
+    });
+}
+
+/// The entrances (PANEL, 200 ms) run to their end, as the first frames after them draw.
+fn settle(s: &mut State) {
+    let later = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    let _ = s.update(lucidra_app::app::Message::Current(
+        lucidra_app::current::Msg::Frame(later),
+    ));
+}
+
+// Right-click menus, first PR (docs/specs/context-menus-1.md): the Player's picture.
+
+use iced::Point;
+use lucidra_app::app::Message;
+use lucidra_app::context::{self as ctx, Action, Place};
+
+fn open_stage_menu(s: &mut State, dir: Direction) {
+    let x = match dir {
+        Direction::Ltr => 420.0,
+        Direction::Rtl => REVIEW.width - 420.0,
+    };
+    let _ = s.update(Message::Ctx(ctx::Msg::Open(
+        Place::VideoStage,
+        Point::new(x, 220.0),
+        false,
+    )));
+}
+
+/// AC-CTX-1, AC-CTX-4: the picture's menu (Pause · ─ · Speed ▸ · Audio ▸ · Subtitles ▸ · Full
+/// screen · ─ · Open file…) on the Player's dark glass, in both themes.
+#[test]
+fn ac_ctx_1_video_stage_menu() {
+    check("ctx-stage", REVIEW, |s, dir| {
+        s.video.over.set(0, true);
+        open_stage_menu(s, dir);
+    });
+}
+
+/// AC-CTX-1, AC-CTX-5: the Speed submenu beside its row (the Player's own speed rows, the
+/// current one marked), opened from the pointer.
+#[test]
+fn ac_ctx_1_video_stage_speed_submenu() {
+    check("ctx-stage-speed", REVIEW, |s, dir| {
+        s.video.over.set(0, true);
+        open_stage_menu(s, dir);
+        let _ = s.update(Message::Ctx(ctx::Msg::Hover(1)));
+    });
+}
+
+/// AC-CTX-1: the picture's rows today, in the group order; Audio only with audio tracks.
+#[test]
+fn ac_ctx_1_video_stage_rows() {
+    use Action::*;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr, REVIEW);
+    open_stage_menu(&mut s, Direction::Ltr);
+    let rows: Vec<Action> = s
+        .ctx
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .map(|r| r.action)
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            Pause, Speed, Audio, Subtitles, VideoSize, FullScreen, OpenFile
+        ]
+    );
+    assert_eq!(
+        s.ctx.as_ref().unwrap().breaks(),
+        [false, true, false, false, false, false, true]
+    );
+    s.video.paused = true;
+    s.video.tracks.retain(|t| t.kind != TrackKind::Audio);
+    open_stage_menu(&mut s, Direction::Ltr);
+    let rows: Vec<Action> = s
+        .ctx
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .map(|r| r.action)
+        .collect();
+    assert_eq!(
+        rows,
+        [Play, Speed, Subtitles, VideoSize, FullScreen, OpenFile]
+    );
+}
+
+/// AC-CTX-3, AC-CTX-5: the menu changes nothing by opening (the film keeps playing, the
+/// chrome's own menus stay shut); Esc closes the submenu, then the menu, and only then would
+/// the Player act on Esc; the menu key with nothing focused opens the picture's menu at the
+/// window's middle with its first row focused; → opens a submenu, Enter picks.
+#[test]
+fn ac_ctx_5_video_stage_keys() {
+    use lucidra_kit::context_menu::Key;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr, REVIEW);
+    let _ = s.update(Message::Ctx(ctx::Msg::KeyOpen));
+    let m = s
+        .ctx
+        .as_ref()
+        .expect("the menu key opens the picture's menu");
+    assert_eq!(m.place, Place::VideoStage);
+    assert_eq!(m.at, Point::new(REVIEW.width / 2.0, REVIEW.height / 2.0));
+    assert_eq!(m.focus, Some(0));
+    assert!(!s.video.paused && s.video.menu.is_none());
+    let key = |s: &mut State, k| {
+        let _ = s.update(Message::Ctx(ctx::Msg::Key(k)));
+    };
+    key(&mut s, Key::Down);
+    key(&mut s, Key::Into);
+    let sub = s.ctx.as_ref().unwrap().sub.expect("→ opens Speed");
+    assert_eq!((sub.parent, sub.focus), (1, Some(0)));
+    let _ = s.update(Message::Escape);
+    assert!(
+        s.ctx.as_ref().is_some_and(|m| m.sub.is_none()),
+        "Esc: the submenu first"
+    );
+    let _ = s.update(Message::Escape);
+    assert!(
+        s.ctx.is_none() && s.video.covers(),
+        "then the menu; the Player stays"
+    );
+    // Enter on Full screen
+    let _ = s.update(Message::Ctx(ctx::Msg::KeyOpen));
+    let at = (s.ctx.as_ref().unwrap().rows.iter())
+        .position(|r| r.action == Action::FullScreen)
+        .unwrap();
+    for _ in 0..at {
+        key(&mut s, Key::Down);
+    }
+    key(&mut s, Key::Activate);
+    assert!(s.ctx.is_none() && s.video.fullscreen);
+}
+
+/// Review (rows went stale): the film ends (or pauses) under an open menu: its first row turns
+/// from Pause to Play.
+#[test]
+fn review_ctx_video_rows_follow_playback() {
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr, REVIEW);
+    open_stage_menu(&mut s, Direction::Ltr);
+    assert_eq!(s.ctx.as_ref().unwrap().rows[0].action, Action::Pause);
+    s.video.paused = true;
+    let _ = s.update(Message::Video(lucidra_app::video::Msg::Hover(None)));
+    let m = s.ctx.as_ref().expect("the menu stays");
+    assert_eq!(m.rows[0].action, Action::Play);
+}
+
+/// AC-UXF-5 (review): the volume indicator the wheel shows over the stage (the controls stay
+/// up while it shows).
+#[test]
+fn ac_uxf_5_volume_indicator() {
+    check("volume-indicator", REVIEW, |s, _| {
+        s.video.volume_note = Some(std::time::Instant::now());
+    });
+}
+
+/// AC-UXF-1 (break B2): Tab puts focus on a control of the film's chrome without any message; the
+/// next idle Beat must see it and keep the chrome up.
+#[test]
+fn ac_uxf_1_a_tab_keeps_the_film_chrome_up_through_the_next_beat() {
+    use iced::keyboard::key::Named;
+    let mut s = state(ThemeId::Sapphire, Direction::Ltr, REVIEW);
+    s.video.chrome = true;
+    let tab = lucidra_kit::testing::shot::named(Named::Tab, false)[1].clone();
+    let _ = lucidra_kit::testing::shot::focus_walk(|| lucidra_app::view::view(&s), REVIEW, &[tab]);
+    assert!(lucidra_kit::focus::holding(), "Tab focused a control");
+    let later = Instant::now() + Duration::from_secs(5);
+    let _ = s.update(lucidra_app::app::Message::Video(
+        lucidra_app::video::Msg::Beat(later),
+    ));
+    assert!(s.video.chrome, "a focused control holds the chrome");
+}
+
+/// AC-AB-5: controls with A only (Daylight + Sapphire + OLED, LTR + RTL).
+#[test]
+fn ac_ab_5_controls_a_only() {
+    let prep = |s: &mut State, _: Direction| {
+        s.video.abloop.a = Some(1500.0);
+        s.video.abloop.b = None;
+    };
+    check("ab-a", REVIEW, prep);
+    check_oled("ab-a", prep);
+}
+
+/// AC-AB-5: controls with A-B span (Daylight + Sapphire + OLED, LTR + RTL).
+#[test]
+fn ac_ab_5_controls_ab() {
+    let prep = |s: &mut State, _: Direction| {
+        s.video.abloop.a = Some(1500.0);
+        s.video.abloop.b = Some(3200.0);
+    };
+    check("ab-span", REVIEW, prep);
+    check_oled("ab-span", prep);
+}
+
+/// AC-AB-5: controls with loop-file on (Daylight + Sapphire + OLED, LTR + RTL).
+#[test]
+fn ac_ab_5_controls_loop() {
+    let prep = |s: &mut State, _: Direction| {
+        s.video.abloop.loop_file = true;
+    };
+    check("loop-on", REVIEW, prep);
+    check_oled("loop-on", prep);
+}
+
+// Next video (docs/specs/next-video.md AC-NV-1..6): the folder's list in Up next, ⏮ ⏭, the Up
+// next card, the small windows. Daylight, Sapphire and OLED, LTR and RTL.
+
+use lucidra_app::video::Msg as VideoMsg;
+use lucidra_app::video::playlist::{Entry, Playlist};
+
+/// Five films in the folder, the third playing (the state's own); frames in the library's
+/// thumbnail store; the first part-way watched, the fourth begun.
+fn folder(s: &mut State, dir: Direction) {
+    let rtl = dir == Direction::Rtl;
+    let name = |n: u32, title: &str| match rtl {
+        true => format!("/films/الحلقة {n} · {title}.mkv"),
+        false => format!("/films/Episode {n} · {title}.mkv"),
+    };
+    let pick = |en: &'static str, ar: &'static str| if rtl { ar } else { en };
+    let films = [
+        (1, pick("The Arrival", "الوصول"), 7468.0, 1080),
+        (2, pick("Low Tide", "الجزر"), 5921.0, 1080),
+        (3, pick("The Pass", "الممر"), 6482.0, 2160),
+        (4, pick("Night Crossing", "العبور ليلاً"), 3305.0, 720),
+        (5, pick("Glass Harbour", "ميناء الزجاج"), 5400.0, 1080),
+    ];
+    let mut entries = Vec::new();
+    for (n, title, secs, height) in films {
+        let path = PathBuf::from(name(n, title));
+        let id = [n as u8; 32];
+        s.library.thumbs.insert(
+            id,
+            common::goldens::thumb(u64::from(n) * 7 + 5, 16.0 / 9.0),
+            1000,
+        );
+        entries.push(Entry {
+            path,
+            id,
+            length: Some(secs),
+            height,
+        });
+    }
+    s.settings
+        .video
+        .remember(entries[0].path.to_str().unwrap(), Some(4100.0));
+    s.settings
+        .video
+        .remember(entries[3].path.to_str().unwrap(), Some(400.0));
+    s.video.list = Playlist {
+        entries,
+        at: Some(2),
+    };
+}
+
+/// The panel open on the list, the entrances run to their end.
+fn list_open(s: &mut State, dir: Direction) {
+    folder(s, dir);
+    s.settings.player.panel = true;
+    let _ = s.update(lucidra_app::app::Message::Search(String::new()));
+    settle(s);
+}
+
+/// All three themes of `prepare` at `size`.
+fn check_all(name: &str, size: Size, prepare: impl Fn(&mut State, Direction) + Copy) {
+    check(name, size, prepare);
+    check_oled_at(name, size, prepare);
+}
+
+/// AC-NV-4, AC-NV-6: Up next as option A on a wide window (docked beside the picture): frames,
+/// one-line titles, `length · quality`, the playing film highlighted with its progress, ⏮ ⏭.
+#[test]
+fn ac_nv_4_up_next_wide() {
+    check_all("nv-list-wide", Size::new(1440.0, 900.0), list_open);
+}
+
+/// AC-NV-6: a medium window (1000 px): the panel floats over the picture's end, above the bar.
+#[test]
+fn ac_nv_6_up_next_1000() {
+    check_all("nv-list-1000", Size::new(1000.0, 640.0), list_open);
+}
+
+/// AC-NV-5, AC-NV-6: under 800 px the list is a sheet above the bar; the bar keeps ⏮ ⏭, play,
+/// seek and time and holds volume, speed and subtitles in `⋯`.
+#[test]
+fn ac_nv_5_up_next_700_is_a_sheet() {
+    check_all("nv-list-700", Size::new(700.0, 480.0), list_open);
+}
+
+/// AC-NV-5: `⋯` open on a narrow window shows the volume it took over, with subtitles and speed.
+#[test]
+fn ac_nv_5_more_menu_holds_volume() {
+    check_all("nv-more-700", Size::new(700.0, 480.0), |s, dir| {
+        folder(s, dir);
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::More);
+    });
+}
+
+/// AC-NV-5: the Player's smallest window, 480 x 270: the bar fits, ⏮ ⏭ in it.
+#[test]
+fn ac_nv_5_the_smallest_window() {
+    check_all("nv-min", Size::new(480.0, 270.0), |s, dir| {
+        folder(s, dir);
+        s.video.over.set(0, true);
+    });
+}
+
+/// AC-NV-1: the first film of the folder dims ⏮ and the last dims ⏭ (no repeat).
+#[test]
+fn ac_nv_1_the_ends_dim() {
+    check("nv-first", REVIEW, |s, dir| {
+        folder(s, dir);
+        s.video.list.at = Some(0);
+    });
+    check("nv-last", REVIEW, |s, dir| {
+        folder(s, dir);
+        s.video.list.at = Some(4);
+    });
+}
+
+/// AC-NV-2, AC-NV-6: the film is over; the Up next card, bottom end above the bar, 3.5 s into its
+/// 5 (Play now, Cancel).
+#[test]
+fn ac_nv_2_the_up_next_card() {
+    check_all("nv-card", REVIEW, |s, dir| {
+        folder(s, dir);
+        s.video.ended = true;
+        s.video.paused = true;
+        s.video.position = DURATION;
+        let since = Instant::now();
+        s.video.next_card = Some(since);
+        s.now = since + Duration::from_millis(1500);
+        let _ = s.update(lucidra_app::app::Message::Video(VideoMsg::Viewport(REVIEW)));
+        s.now = since + Duration::from_millis(1500);
+    });
+}
+
+// Video zoom and size (docs/specs/video-zoom.md): the view layer. The still stands where mpv's
+// frame is; mpv's own geometry is proven on the real engine (`lucidra-player` tests/video.rs).
+
+use lucidra_app::video::{Key as VKey, Msg as VMsg, ZoomKey};
+use lucidra_player::VideoSize;
+
+/// Zoomed in `steps` rungs (the pill shows; the still is not zoomed: the CPU renderer has no mpv).
+fn zoomed(s: &mut State, steps: usize) {
+    for _ in 0..steps {
+        let _ = s
+            .video
+            .update(VMsg::Key(VKey::Zoom(ZoomKey::In)), &mut s.settings);
+    }
+    s.video.over.set(0, true);
+}
+
+/// AC-VZ-3, AC-VZ-5: "Zoom 150 % · Z to exit", top centre under the top bar, in every theme and
+/// both directions.
+#[test]
+fn ac_vz_5_the_zoom_pill() {
+    check_all("zoom-pill", REVIEW, |s, _| zoomed(s, 2));
+}
+
+/// AC-VZ-3: the pill goes with the chrome (hidden: nothing of it).
+#[test]
+fn ac_vz_3_the_pill_is_hidden_with_the_chrome() {
+    check("zoom-pill-hidden", REVIEW, |s, _| {
+        zoomed(s, 2);
+        s.video.chrome = false;
+    });
+}
+
+/// AC-VZ-6: the picture as each size preset lays it out (Sapphire, LTR): Fit keeps its bars, Fill
+/// and Stretch cover the stage (the engine renders at the stage's size then), 100 % is the film's
+/// own pixels.
+#[test]
+fn ac_vz_6_each_size_sapphire_ltr() {
+    if !testing::goldens_comparable() {
+        return;
+    }
+    for (name, size) in [
+        ("size-fit", VideoSize::Fit),
+        ("size-fill", VideoSize::Fill),
+        ("size-stretch", VideoSize::Stretch),
+        ("size-actual", VideoSize::Actual),
+    ] {
+        let theme = ThemeId::Sapphire;
+        let dir = Direction::Ltr;
+        let mut s = state(theme, dir, REVIEW);
+        s.video.size = size;
+        s.video.over.set(0, true);
+        if size != VideoSize::Fit {
+            // (the engine renders at the stage's size: the still too)
+            s.video.still = Some(handle(Scene::Beach, 2560, 1600, 11));
+        }
+        let (w, h, px) =
+            testing::render_rgba(|| lucidra_app::view::view(&s), REVIEW, 1.0, theme, dir);
+        let path = file(&format!("player-{name}-sapphire-ltr@1x"));
+        if std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some() {
+            testing::write_png(&path, w, h, &px).unwrap();
+            continue;
+        }
+        let (gw, gh, golden) = testing::decode_png(&std::fs::read(&path).expect("golden")).unwrap();
+        assert_eq!((w, h), (gw, gh), "{name}");
+        let off = (px.chunks(4).zip(golden.chunks(4)))
+            .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 24))
+            .count();
+        assert!(
+            off * 1000 <= (w * h) as usize,
+            "{name}: {off} pixels differ"
+        );
+    }
+    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+}
+
+/// AC-VZ-6: the narrow `⋯` menu with its Video size row, and the Video size menu itself.
+#[test]
+fn ac_vz_6_video_size_menu_in_more() {
+    check_all("size-more-700", Size::new(700.0, 480.0), |s, dir| {
+        folder(s, dir);
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::More);
+    });
+    check_all("size-menu-700", Size::new(700.0, 480.0), |s, dir| {
+        folder(s, dir);
+        s.video.over.set(0, true);
+        s.video.size = VideoSize::Fill;
+        s.video.menu = Some(Menu::VideoSize);
+    });
+}
+
+/// The wide bar's `⋯` opens the same menu as the narrow bar's: a click somewhere on the bar's end
+/// sends `Menu::More`, and the menu it opens lists Video size and speed.
+fn more_clicks(s: &State, size: Size) -> usize {
+    use lucidra_app::app::Message;
+    use lucidra_app::video::Msg;
+    // (the card is centred, 24 px off each side, at most 1200: its end edge; `⋯` is the second
+    // button from it)
+    let end = (size.width + (size.width - 48.0).min(1200.0)) / 2.0;
+    let points: Vec<iced::Point> = (0..9)
+        .flat_map(|r| (0..14).map(move |c| (r, c)))
+        .map(|(r, c)| {
+            iced::Point::new(
+                end - 130.0 + 8.0 * c as f32,
+                size.height - 100.0 + 10.0 * r as f32,
+            )
+        })
+        .collect();
+    let sent = lucidra_kit::testing::shot::clicks(|| lucidra_app::view::view(s), size, &points);
+    (sent.iter())
+        .filter(|m| matches!(m, Message::Video(Msg::Menu(Menu::More))))
+        .count()
+}
+
+/// AC-MORE-1: the wide bar has `⋯` at its end (1280 and 1920 wide), and its menu is the narrow
+/// bar's own: Video size and speed rows.
+#[test]
+fn ac_more_1_the_wide_bar_has_more() {
+    for size in [REVIEW, WIDE] {
+        let mut s = state(ThemeId::Sapphire, Direction::Ltr, size);
+        s.video.over.set(0, true);
+        assert!(!s.video.narrow());
+        assert!(more_clicks(&s, size) > 0, "{size:?}: no ⋯ on the bar");
+        s.video.menu = Some(Menu::More);
+        let words = lucidra_kit::testing::shot::texts(lucidra_app::view::view(&s));
+        let t = lucidra_app::i18n::s();
+        for w in [t.p_video_size, t.p_speed, t.p_ab_loop] {
+            assert!(
+                words.iter().any(|x| x == w),
+                "{size:?}: {w} not in {words:?}"
+            );
+        }
+    }
+}
+
+/// AC-MORE-2: the wide bar with the `⋯` menu open (1280 x 800), and with Video size open from it.
+#[test]
+fn ac_more_2_wide_bar_with_the_menu_open() {
+    check("more-wide", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::More);
+    });
+    check("size-wide", REVIEW, |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::VideoSize);
+    });
+    check_oled("more-wide", |s, _| {
+        s.video.over.set(0, true);
+        s.video.menu = Some(Menu::More);
+    });
+}
+
+/// AC-VZ-6: the right-click menu's Video size submenu (the current one marked).
+#[test]
+fn ac_vz_6_video_size_submenu_of_the_picture_menu() {
+    let prepare = |s: &mut State, dir: Direction| {
+        s.video.over.set(0, true);
+        s.video.size = VideoSize::Stretch;
+        open_stage_menu(s, dir);
+        let _ = s.update(Message::Ctx(ctx::Msg::Hover(4)));
+    };
+    check("ctx-stage-size", REVIEW, prepare);
+    check_oled("ctx-stage-size", prepare);
+}

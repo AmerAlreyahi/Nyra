@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Opening files: pickers, forwarded launches, drops, and the video and player messages.
+
+use super::*;
+
+impl State {
+    /// Opens `paths`: the first image in the Viewer, the music in the player (playing when
+    /// `play` and no image was opened). `unknown`: a file of another type opens in the Viewer
+    /// too (its "can't show .xyz" card: the command line), else it is ignored (a drop).
+    pub fn open_paths(
+        &mut self,
+        paths: Vec<std::path::PathBuf>,
+        play: bool,
+        unknown: bool,
+    ) -> Task<Message> {
+        use lucidra_media::image::format::is_image;
+        // a film opens the Player (the first one; AC-VIDEO-1); the rest as before
+        // ponytail: a pick of films with images or music opens the first film alone (the
+        // Player covers the window; music queued behind it would play over the film); open
+        // the rest as the Viewer's list / the queue once the Player has a playlist.
+        if let Some(film) = paths.iter().find(|p| lucidra_player::video::is_video(p)) {
+            return self.open_video(film.clone());
+        }
+        let first_image = paths.iter().position(|p| is_image(p));
+        let music: Vec<_> = paths
+            .iter()
+            .filter(|p| lucidra_player::tags::is_audio(p))
+            .cloned()
+            .collect();
+        let shown = first_image
+            .or_else(|| (unknown && music.is_empty()).then_some(0))
+            .and_then(|i| paths.get(i).cloned());
+        let mut tasks = Vec::new();
+        // the newest open wins (breaker 3): music opened while a film is open closes the
+        // Player (its place saved; one media at a time, AC-FP-1); an image opened over the
+        // expanded Player collapses it into the floating card (it plays on under the Viewer,
+        // §3.7) — never music over the film, never a Viewer behind it
+        if self.video.shown && !music.is_empty() {
+            tasks.push(self.video_msg(video::Msg::Close));
+        } else if self.video.covers() && shown.is_some() {
+            tasks.push(self.video_msg(video::Msg::Collapse));
+        }
+        if let Some(path) = shown.clone() {
+            let size = self.window_size;
+            tasks.push(self.viewer.open(path, size).map(Message::Viewer));
+        }
+        if !music.is_empty() {
+            tasks.push(self.player_msg(player::Msg::Open(music, play && shown.is_none())));
+        }
+        Task::batch(tasks)
+    }
+
+    /// Paths another launch handed over (ADR 0015): the window comes to the front (out of the
+    /// taskbar if minimised) and they open as `lucidra <path>` would open them on a cold start —
+    /// a folder in the Viewer (its first image), files as [`State::open_paths`] opens them. A
+    /// dialog or menu open over the page closes first (what opened must be seen).
+    pub fn forwarded(&mut self, items: Vec<lucidra_platform::instance::Item>) -> Task<Message> {
+        let mut tasks = Vec::new();
+        // ponytail: no Wayland activation token is forwarded (ADR 0015), so the compositor may
+        // only flag the window instead of raising it; send `XDG_ACTIVATION_TOKEN` along.
+        tasks.push(self.reveal());
+        let Some(first) = items.first() else {
+            return Task::batch(tasks);
+        };
+        self.ctx = None;
+        if self.modal != Modal::None {
+            tasks.push(self.step(Message::CloseModal));
+        }
+        if first.folder {
+            if self.video.covers() {
+                tasks.push(self.video_msg(video::Msg::Collapse));
+            }
+            let size = self.window_size;
+            tasks.push(
+                self.viewer
+                    .open_folder(first.path.clone(), size)
+                    .map(Message::Viewer),
+            );
+        } else {
+            // ponytail: folders after the first file are left (the command line's rule: one
+            // folder opens); open them as the Viewer's list when "Open with" on many needs it.
+            let files: Vec<_> = items
+                .into_iter()
+                .filter(|i| !i.folder)
+                .map(|i| i.path)
+                .collect();
+            tasks.push(self.open_paths(files, true, true));
+        }
+        Task::batch(tasks)
+    }
+
+    /// Opens a film, expanded (videos open the player by themselves, AC-FP-7): the music
+    /// stops (one media at a time, AC-FP-1), the Viewer closes under it.
+    pub fn open_video(&mut self, path: std::path::PathBuf) -> Task<Message> {
+        let mut tasks = vec![self.stop_music()];
+        self.current.toast = None;
+        tasks.push(self.close_viewer());
+        self.video.viewport = self.window_size;
+        self.video.list = self.film_list(&path);
+        let (task, fx) = self.video.open(path, &mut self.settings);
+        if fx.save {
+            self.remember();
+        }
+        tasks.push(task.map(Message::Video));
+        Task::batch(tasks)
+    }
+
+    /// The folder of the film `path` as the Player's list (AC-NV-1), from the library; nothing
+    /// for a film the library does not hold.
+    pub(super) fn film_list(&self, path: &std::path::Path) -> video::playlist::Playlist {
+        match &self.library.catalog {
+            Some(cat) => video::playlist::Playlist::of(cat, path),
+            None => Default::default(),
+        }
+    }
+
+    /// A message for the Player; a save it asks for is done here.
+    pub(super) fn video_msg(&mut self, msg: video::Msg) -> Task<Message> {
+        self.video.held = self.ctx.is_some() || lucidra_kit::focus::holding();
+        let before = (self.settings.player.volume, self.settings.player.muted);
+        let (task, fx) = self.video.update(msg, &mut self.settings);
+        // the volume and mute are shared with music (AC-VIDEO-5): its engine follows at once
+        if before != (self.settings.player.volume, self.settings.player.muted) {
+            self.player.sync_volume(&self.settings.player);
+        }
+        if fx.save {
+            self.remember();
+        }
+        task.map(Message::Video)
+    }
+
+    /// A message for the player; what it asks of the app (save, show an error) is done here.
+    pub(super) fn player_msg(&mut self, msg: player::Msg) -> Task<Message> {
+        if let player::Msg::Press(lucidra_kit::now_playing::Press::RowMenu(i, [x, y], key)) = msg {
+            let at = Point::new(x as f32, y as f32);
+            // (the menu is for the song the row shows, whatever the rows do while it is open)
+            let song = self.player.queue.item_at_row(i).unwrap_or(usize::MAX);
+            return self.ctx_msg(context::Msg::Open(Place::QueueRow(song), at, key));
+        }
+        // music opened (or dropped) is the current media again after ×
+        let opens = matches!(
+            msg,
+            player::Msg::Open(..)
+                | player::Msg::PlayList(..)
+                | player::Msg::Found(..)
+                | player::Msg::DropDone
+        );
+        let (task, fx) = self.player.update(msg, &mut self.settings.player);
+        if opens && !self.player.queue.is_empty() && self.settings.player.stopped {
+            self.settings.player.stopped = false;
+            self.current.toast = None;
+            self.remember();
+        }
+        if fx.save {
+            self.remember();
+        }
+        // an error must be seen: the song stage shows its card (songs stay in the pill
+        // otherwise, AC-FP-7)
+        if fx.go_music && self.player.failure.is_some() && !self.video.shown {
+            self.current.expand(Instant::now());
+        }
+        task.map(Message::Player)
+    }
+}

@@ -1,0 +1,4 @@
+{"decode_ms":324.342631,"file":"../../tests/fixtures/media/images/photo-24mp.jpg","h":4000,"levels":5,"pyramid_cpu_mb":121,"pyramid_ms":198.285203,"tile":512,"tiles":129,"w":6000}
+{"decode_ms":304.627969,"file":"../../tests/fixtures/media/images/photo-24mp.jpg","h":4000,"levels":4,"pyramid_cpu_mb":121,"pyramid_ms":225.605307,"tile":1024,"tiles":33,"w":6000}
+{"decode_ms":1253.171844,"file":"../../tests/fixtures/media/images/huge-96mp.jpg","h":8000,"levels":6,"pyramid_cpu_mb":488,"pyramid_ms":833.483522,"tile":512,"tiles":513,"w":12000}
+{"decode_ms":1273.473965,"file":"../../tests/fixtures/media/images/huge-96mp.jpg","h":8000,"levels":5,"pyramid_cpu_mb":487,"pyramid_ms":789.006855,"tile":1024,"tiles":129,"w":12000}

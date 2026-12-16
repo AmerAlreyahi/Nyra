@@ -1,0 +1,805 @@
+{
+"v": 3,
+"createdOnFiles": {
+"v": 1,
+"at": "2026-12-06T09:40:00Z"
+},
+"title": "Lucidra Design v0.0",
+"launch": {
+"view": "canvas",
+"page": "settings"
+},
+"pages": [
+{
+"id": "app",
+"name": "App design"
+},
+{
+"id": "settings",
+"name": "Settings"
+},
+{
+"id": "sidebar",
+"name": "Sidebar options"
+},
+{
+"id": "kit",
+"name": "Kit and brand"
+},
+{
+"id": "polish",
+"name": "Polish (2026-12-07)"
+},
+{
+"id": "nowplaying",
+"name": "Now playing study (2026-12-07)"
+}
+],
+"boards": {
+"Main.dc.html": {
+"x": 0,
+"y": 0,
+"w": 1360,
+"h": 900,
+"title": "Overview",
+"page": "kit"
+},
+"Brand.dc.html": {
+"x": 1440,
+"y": 0,
+"w": 1360,
+"h": 1840,
+"title": "Brand options: accent + logo",
+"page": "kit"
+},
+"Mocks.dc.html": {
+"x": 2880,
+"y": 0,
+"w": 1360,
+"h": 900,
+"title": "Generated mock media",
+"page": "kit"
+},
+"KitMedia.dc.html": {
+"x": 0,
+"y": 1300,
+"w": 1544,
+"h": 1960,
+"title": "Kit: media surfaces",
+"page": "kit"
+},
+"KitIcons.dc.html": {
+"x": 1624,
+"y": 1300,
+"w": 1624,
+"h": 1100,
+"title": "Kit: icons (155)",
+"page": "kit"
+},
+"KitButtons.dc.html": {
+"x": 3328,
+"y": 1300,
+"w": 1384,
+"h": 2140,
+"title": "Kit: buttons",
+"page": "kit"
+},
+"LibraryTimeline.dc.html": {
+"x": 1520,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Library \u00b7 Timeline",
+"page": "app"
+},
+"Viewer.dc.html": {
+"x": 0,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "Viewer",
+"page": "app"
+},
+"ViewerInfo.dc.html": {
+"x": 1520,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "Viewer \u00b7 info panel",
+"page": "app"
+},
+"ViewerCompare.dc.html": {
+"x": 3040,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "Viewer \u00b7 compare",
+"page": "app"
+},
+"ViewerZen.dc.html": {
+"x": 4560,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "Viewer \u00b7 zen mode",
+"page": "app"
+},
+"Player.dc.html": {
+"x": 0,
+"y": 3900,
+"w": 1440,
+"h": 900,
+"title": "Player \u00b7 video",
+"page": "app"
+},
+"PlayerMenus.dc.html": {
+"x": 1520,
+"y": 3900,
+"w": 1440,
+"h": 900,
+"title": "Player \u00b7 subtitles and audio",
+"page": "app"
+},
+"PlayerResume.dc.html": {
+"x": 3040,
+"y": 3900,
+"w": 1440,
+"h": 900,
+"title": "Player \u00b7 resume + A-B loop",
+"page": "app"
+},
+"NowPlaying.dc.html": {
+"x": 4560,
+"y": 3900,
+"w": 1440,
+"h": 900,
+"title": "Music \u00b7 now playing",
+"page": "app"
+},
+"MiniPlayer.dc.html": {
+"x": 6080,
+"y": 3900,
+"w": 1440,
+"h": 900,
+"title": "Mini player (PiP)",
+"page": "app"
+},
+"Duplicates.dc.html": {
+"x": 0,
+"y": 5200,
+"w": 1440,
+"h": 900,
+"title": "Organise \u00b7 duplicates",
+"page": "app"
+},
+"Wallpapers.dc.html": {
+"x": 1520,
+"y": 5200,
+"w": 1440,
+"h": 900,
+"title": "Organise \u00b7 wallpapers",
+"page": "app"
+},
+"Storage.dc.html": {
+"x": 3040,
+"y": 5200,
+"w": 1440,
+"h": 900,
+"title": "Organise \u00b7 storage",
+"page": "app"
+},
+"Trash.dc.html": {
+"x": 4560,
+"y": 5200,
+"w": 1440,
+"h": 900,
+"title": "Trash + Undo toast",
+"page": "app"
+},
+"Onboarding.dc.html": {
+"x": 0,
+"y": 6500,
+"w": 1440,
+"h": 900,
+"title": "First run",
+"page": "app"
+},
+"EmptyStates.dc.html": {
+"x": 1520,
+"y": 6500,
+"w": 1440,
+"h": 900,
+"title": "Empty states",
+"page": "app"
+},
+"AppMap.dc.html": {
+"x": 0,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "How Lucidra is organised",
+"page": "app"
+},
+"LibraryTimelineRTL.dc.html": {
+"x": 3040,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Library \u00b7 Timeline (Arabic, RTL)",
+"page": "app"
+},
+"LibrarySearch.dc.html": {
+"x": 4560,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Library \u00b7 search + autocomplete",
+"page": "app"
+},
+"LibraryFolders.dc.html": {
+"x": 0,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Library \u00b7 folders",
+"page": "app"
+},
+"LibraryAlbums.dc.html": {
+"x": 1520,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Library \u00b7 albums + smart albums",
+"page": "app"
+},
+"LibrarySelection.dc.html": {
+"x": 3040,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Library \u00b7 selection",
+"page": "app"
+},
+"LibraryMusic.dc.html": {
+"x": 4560,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Music \u00b7 artists",
+"page": "app"
+},
+"LibraryVideos.dc.html": {
+"x": 6080,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Videos",
+"page": "app"
+},
+"SidebarCompare.dc.html": {
+"x": 0,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "All five side by side",
+"page": "sidebar"
+},
+"SidebarA.dc.html": {
+"x": 0,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "A \u00b7 Grouped",
+"page": "sidebar"
+},
+"SidebarA-Collapsed.dc.html": {
+"x": 1520,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "A \u00b7 collapsed",
+"page": "sidebar"
+},
+"SidebarB.dc.html": {
+"x": 3040,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "B \u00b7 Two-level rail",
+"page": "sidebar"
+},
+"SidebarB-Collapsed.dc.html": {
+"x": 4560,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "B \u00b7 collapsed",
+"page": "sidebar"
+},
+"SidebarC.dc.html": {
+"x": 0,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "C \u00b7 Places-first",
+"page": "sidebar"
+},
+"SidebarC-Collapsed.dc.html": {
+"x": 1520,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "C \u00b7 collapsed",
+"page": "sidebar"
+},
+"SidebarD.dc.html": {
+"x": 3040,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "D \u00b7 Minimal + search",
+"page": "sidebar"
+},
+"SidebarD-Collapsed.dc.html": {
+"x": 4560,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "D \u00b7 collapsed",
+"page": "sidebar"
+},
+"SidebarE.dc.html": {
+"x": 6080,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "E \u00b7 Floating overlay (peek)",
+"page": "sidebar"
+},
+"SettingsModal-Appearance.dc.html": {
+"x": 0,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Appearance \u00b7 mode + colour theme",
+"page": "settings"
+},
+"SettingsModal-AppearanceLanguage.dc.html": {
+"x": 1520,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Appearance \u00b7 language, accent, motion",
+"page": "settings"
+},
+"SettingsModal-General.dc.html": {
+"x": 3040,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "General",
+"page": "settings"
+},
+"SettingsModal-Search.dc.html": {
+"x": 4560,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Search in settings",
+"page": "settings"
+},
+"SettingsModal-Library.dc.html": {
+"x": 0,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Library",
+"page": "settings"
+},
+"SettingsModal-Sources.dc.html": {
+"x": 1520,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Sources (servers)",
+"page": "settings"
+},
+"SettingsModal-Player.dc.html": {
+"x": 3040,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Player",
+"page": "settings"
+},
+"SettingsModal-Privacy.dc.html": {
+"x": 4560,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Network & privacy",
+"page": "settings"
+},
+"SettingsModal-Shortcuts.dc.html": {
+"x": 0,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "Shortcuts",
+"page": "settings"
+},
+"SettingsModal-About.dc.html": {
+"x": 1520,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "About",
+"page": "settings"
+},
+"SettingsIdeasCompare.dc.html": {
+"x": 0,
+"y": -2900,
+"w": 1440,
+"h": 900,
+"title": "All concepts compared",
+"page": "settings"
+},
+"SettingsIdea1-CalmSheet.dc.html": {
+"x": 1520,
+"y": -2900,
+"w": 1440,
+"h": 900,
+"title": "1 \u00b7 Calm sheet",
+"page": "settings"
+},
+"SettingsIdea2-TwinCards.dc.html": {
+"x": 3040,
+"y": -2900,
+"w": 1440,
+"h": 900,
+"title": "2 \u00b7 Twin cards",
+"page": "settings"
+},
+"SettingsIdea2-TwinCards-Daylight.dc.html": {
+"x": 4560,
+"y": -2900,
+"w": 1440,
+"h": 900,
+"title": "2 \u00b7 Twin cards (Daylight)",
+"page": "settings"
+},
+"SettingsIdea3-TopTabs.dc.html": {
+"x": 0,
+"y": -1600,
+"w": 1440,
+"h": 900,
+"title": "3 \u00b7 Top tabs",
+"page": "settings"
+},
+"SettingsIdea4-FullView.dc.html": {
+"x": 1520,
+"y": -1600,
+"w": 1440,
+"h": 900,
+"title": "4 \u00b7 Full view (recommended)",
+"page": "settings"
+},
+"SettingsIdea5-Spotlight-Home.dc.html": {
+"x": 3040,
+"y": -1600,
+"w": 1440,
+"h": 900,
+"title": "5 \u00b7 Spotlight (first screen)",
+"page": "settings"
+},
+"SettingsIdea5-Spotlight.dc.html": {
+"x": 4560,
+"y": -1600,
+"w": 1440,
+"h": 900,
+"title": "5 \u00b7 Spotlight (Appearance)",
+"page": "settings"
+},
+"SettingsIdea2b-HeaderCard.dc.html": {
+"x": 6080,
+"y": -2900,
+"w": 1440,
+"h": 900,
+"title": "2b \u00b7 Twin cards + header card",
+"page": "settings"
+},
+"SettingsIdea2-Search-InCard.dc.html": {
+"x": 7600,
+"y": -2900,
+"w": 1440,
+"h": 900,
+"title": "2 \u00b7 search open: results in the card",
+"page": "settings"
+},
+"SettingsIdea2-Search-Popover.dc.html": {
+"x": 9120,
+"y": -2900,
+"w": 1440,
+"h": 900,
+"title": "2 \u00b7 search open: OpenCircle-style pop-over",
+"page": "settings"
+},
+"ContextMenus.dc.html": {
+"x": 3040,
+"y": 6500,
+"w": 1440,
+"h": 4816,
+"title": "Right-click menus (rev 2: evidence, glass, soft motion)",
+"page": "app"
+},
+"PolishCompare.dc.html": {
+"x": 0,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Timeline: current vs proposed (Sapphire, OLED)",
+"page": "polish"
+},
+"PolishCompare-Themes.dc.html": {
+"x": 1520,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Proposed: Daylight, RTL, Settings",
+"page": "polish"
+},
+"PolishCompare-Dialog.dc.html": {
+"x": 3040,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "Dialog backdrop: current vs proposed",
+"page": "polish"
+},
+"PolishTimeline-Sapphire.dc.html": {
+"x": 0,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Proposed \u00b7 Timeline \u00b7 Sapphire",
+"page": "polish"
+},
+"PolishTimeline-OLED.dc.html": {
+"x": 1520,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Proposed \u00b7 Timeline \u00b7 Midnight OLED",
+"page": "polish"
+},
+"PolishTimeline-Daylight.dc.html": {
+"x": 3040,
+"y": 1300,
+"w": 1440,
+"h": 900,
+"title": "Proposed \u00b7 Timeline \u00b7 Daylight",
+"page": "polish"
+},
+"PolishTimeline-RTL.dc.html": {
+"x": 0,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "Proposed \u00b7 Timeline \u00b7 Arabic (RTL)",
+"page": "polish"
+},
+"PolishSettings-Sapphire.dc.html": {
+"x": 1520,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "Proposed \u00b7 Settings \u203a Appearance \u00b7 Sapphire",
+"page": "polish"
+},
+"PolishSettings-Daylight.dc.html": {
+"x": 3040,
+"y": 2600,
+"w": 1440,
+"h": 900,
+"title": "Proposed \u00b7 Settings \u203a Appearance \u00b7 Daylight",
+"page": "polish"
+},
+"NowPlayingStudy.dc.html": {
+"x": 0,
+"y": 0,
+"w": 1440,
+"h": 3085,
+"title": "Now playing rev 4 (decided: B, one floating glass player)",
+"page": "nowplaying"
+}
+},
+"order": [
+"Main.dc.html",
+"Brand.dc.html",
+"Mocks.dc.html",
+"KitMedia.dc.html",
+"KitIcons.dc.html",
+"KitButtons.dc.html",
+"LibraryTimeline.dc.html",
+"Viewer.dc.html",
+"ViewerInfo.dc.html",
+"ViewerCompare.dc.html",
+"ViewerZen.dc.html",
+"Player.dc.html",
+"PlayerMenus.dc.html",
+"PlayerResume.dc.html",
+"NowPlaying.dc.html",
+"MiniPlayer.dc.html",
+"Duplicates.dc.html",
+"Wallpapers.dc.html",
+"Storage.dc.html",
+"Trash.dc.html",
+"Onboarding.dc.html",
+"EmptyStates.dc.html",
+"AppMap.dc.html",
+"LibraryTimelineRTL.dc.html",
+"LibrarySearch.dc.html",
+"LibraryFolders.dc.html",
+"LibraryAlbums.dc.html",
+"LibrarySelection.dc.html",
+"LibraryMusic.dc.html",
+"LibraryVideos.dc.html",
+"ContextMenus.dc.html",
+"SidebarCompare.dc.html",
+"SidebarA.dc.html",
+"SidebarA-Collapsed.dc.html",
+"SidebarB.dc.html",
+"SidebarB-Collapsed.dc.html",
+"SidebarC.dc.html",
+"SidebarC-Collapsed.dc.html",
+"SidebarD.dc.html",
+"SidebarD-Collapsed.dc.html",
+"SidebarE.dc.html",
+"SettingsModal-Appearance.dc.html",
+"SettingsModal-AppearanceLanguage.dc.html",
+"SettingsModal-General.dc.html",
+"SettingsModal-Search.dc.html",
+"SettingsModal-Library.dc.html",
+"SettingsModal-Sources.dc.html",
+"SettingsModal-Player.dc.html",
+"SettingsModal-Privacy.dc.html",
+"SettingsModal-Shortcuts.dc.html",
+"SettingsModal-About.dc.html",
+"SettingsIdeasCompare.dc.html",
+"SettingsIdea1-CalmSheet.dc.html",
+"SettingsIdea2-TwinCards.dc.html",
+"SettingsIdea2-TwinCards-Daylight.dc.html",
+"SettingsIdea3-TopTabs.dc.html",
+"SettingsIdea4-FullView.dc.html",
+"SettingsIdea5-Spotlight-Home.dc.html",
+"SettingsIdea5-Spotlight.dc.html",
+"SettingsIdea2b-HeaderCard.dc.html",
+"SettingsIdea2-Search-InCard.dc.html",
+"SettingsIdea2-Search-Popover.dc.html",
+"PolishCompare.dc.html",
+"PolishCompare-Themes.dc.html",
+"PolishCompare-Dialog.dc.html",
+"PolishTimeline-Sapphire.dc.html",
+"PolishTimeline-OLED.dc.html",
+"PolishTimeline-Daylight.dc.html",
+"PolishTimeline-RTL.dc.html",
+"PolishSettings-Sapphire.dc.html",
+"PolishSettings-Daylight.dc.html",
+"NowPlayingStudy.dc.html"
+],
+"notes": {
+"t1": {
+"x": 0,
+"y": -300,
+"text": "Lucidra \u00b7 Phase D design (in progress)",
+"kind": "title1",
+"maxW": 4240,
+"page": "kit"
+},
+"t2": {
+"x": 0,
+"y": 1000,
+"text": "Design kit (ported from OpenCircle)",
+"kind": "title1",
+"maxW": 4712,
+"page": "kit"
+},
+"a1": {
+"x": 0,
+"y": -300,
+"text": "Lucidra \u00b7 the app (Sapphire theme)",
+"kind": "title1",
+"maxW": 5920,
+"page": "app"
+},
+"a3": {
+"x": 0,
+"y": 2300,
+"text": "Viewer",
+"kind": "title1",
+"maxW": 5920,
+"page": "app"
+},
+"a4": {
+"x": 0,
+"y": 3600,
+"text": "Player and music",
+"kind": "title1",
+"maxW": 7520,
+"page": "app"
+},
+"a5": {
+"x": 0,
+"y": 4900,
+"text": "Organise",
+"kind": "title1",
+"maxW": 5920,
+"page": "app"
+},
+"a6": {
+"x": 0,
+"y": 6200,
+"text": "First run and empty states",
+"kind": "title1",
+"maxW": 5920,
+"page": "app"
+},
+"a2": {
+"x": 0,
+"y": 1000,
+"text": "Library",
+"kind": "title1",
+"maxW": 7520,
+"page": "app"
+},
+"s0": {
+"x": 0,
+"y": -300,
+"text": "Sidebar options: pick one",
+"kind": "title1",
+"maxW": 5920,
+"page": "sidebar"
+},
+"s1": {
+"x": 0,
+"y": 1000,
+"text": "Recommended: A or B",
+"kind": "title1",
+"maxW": 5920,
+"page": "sidebar"
+},
+"s2": {
+"x": 0,
+"y": 2300,
+"text": "Other directions",
+"kind": "title1",
+"maxW": 7520,
+"page": "sidebar"
+},
+"st": {
+"x": 0,
+"y": -300,
+"text": "First attempt (not approved)",
+"kind": "title1",
+"maxW": 5920,
+"page": "settings"
+},
+"si": {
+"x": 0,
+"y": -3200,
+"text": "Settings: concept 2 chosen (Twin cards, search in the left card)",
+"kind": "title1",
+"maxW": 10560,
+"page": "settings"
+},
+"p0": {
+"x": 0,
+"y": -300,
+"text": "Polish proposal: tonal surfaces, OpenCircle accents, bigger type, one dialog backdrop (docs/design/research/2026-12-07-why-ms-photos-looks-better.md)",
+"kind": "title1",
+"maxW": 4480,
+"page": "polish"
+}
+},
+"designSystems": []
+}

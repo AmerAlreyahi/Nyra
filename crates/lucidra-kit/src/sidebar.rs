@@ -1,0 +1,485 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The library window's sidebar (sidebar G2, owner 2026-12-15, `design/canvas/Sidebar-Approved-G2.dc.html`):
+//! one floating nav card, a Collapse row on top (a normal row: icon and label), then titled groups
+//! of icon + label rows, each group folding under its title, and Trash and Settings at the bottom.
+//! Collapsed it is a 64 px icon rail built from the SAME rows: one tile per row, and each group
+//! title is a hairline of exactly the title's height, so every icon sits at the same y in both
+//! modes (`TOP`, `ROW_H`, `ROW_SPACE` and `HEAD_H` are the one vertical grid).
+//!
+//! A pure view of data: the caller says what is open, active and counted; the sidebar does no IO
+//! and keeps no state. The open row is a soft accent fill with its glyph in the accent and a 3 x 20
+//! accent bar at the card's start edge (both modes). A group with no rows is not drawn. A folded
+//! group shows no rows in either mode. Every row and title is a keyboard focus stop
+//! (`focus::press`, Enter or Space presses it), in reading order. Right to left everything mirrors
+//! and the folded chevron points left (`Icon::directed`); the caller puts the card on the right
+//! (a `dir::row`).
+use std::time::Instant;
+
+use iced::widget::tooltip::Position;
+use iced::widget::{Space, button, column, container};
+use iced::{Border, Center, Element, Fill, Padding};
+
+use super::anim::{Expand, Look, Moving};
+use super::divider::{self, divider};
+use super::fade::{self, Shift};
+use super::focus;
+use super::icon::{self, Icon};
+use super::scroll::scroll;
+use super::text;
+use super::themes::{self, c};
+use super::tokens::{Role, radius};
+use super::tooltip::{Why, hint};
+use super::{dir, floating_card};
+
+/// The card's width, expanded and as the icon rail.
+pub const WIDTH: f32 = 256.0;
+pub const RAIL: f32 = 64.0;
+/// The one vertical grid of both modes (the board's numbers): the card's room above the Collapse
+/// row and below Settings, a row's height and the room after it, the room between the Collapse
+/// row and the first title, and a group title's height (its hairline in the rail sits `RULE_AT`
+/// down it). Rows, titles and the rail's tiles are built from these, so nothing can drift.
+const TOP: f32 = 12.0;
+const BOTTOM: f32 = 14.0;
+const ROW_H: f32 = 36.0;
+const ROW_SPACE: f32 = 2.0;
+const TOGGLE_GAP: f32 = 12.0;
+const HEAD_H: f32 = 28.0;
+const RULE_AT: f32 = 13.0;
+/// The room each side of a row's pill: the active bar lives in it, `BAR_X` in from the card's edge.
+const SLOT: f32 = 8.0;
+const BAR_X: f32 = 3.0;
+const BAR: (f32, f32) = (3.0, 20.0);
+/// A row: the pill's corners, the room before the icon's cell, the cell (the glyph centred in it,
+/// so the rail's 48 px tile centres it at the same x), the cell -> label gap and the glyph.
+const ROW_RADIUS: f32 = radius::TRACK;
+const ROW_PAD: f32 = 6.0;
+const CELL: f32 = 36.0;
+const LABEL_GAP: f32 = 10.0;
+const GLYPH: f32 = 20.0;
+/// How far a row's icon sits from the card's start edge (slot, row padding, the cell's margin
+/// round the glyph): the title bar's logo lines up with it.
+pub const ICON_INSET: f32 = SLOT + ROW_PAD + (CELL - GLYPH) / 2.0;
+/// The rail's tile (a row's pill at the rail's width) and its hairline.
+const RAIL_TILE: f32 = RAIL - 2.0 * SLOT;
+const RAIL_RULE: f32 = 32.0;
+/// A row's label: 14 / 400, the open page's 14 / 600.
+const LABEL: Role = Role {
+    size: 14.0,
+    weight: iced::font::Weight::Normal,
+    mono: false,
+};
+const LABEL_ON: Role = Role {
+    weight: iced::font::Weight::Semibold,
+    ..LABEL
+};
+/// A group title: UPPERCASE, 11 / 500 in `text_sub` (`text_muted` fails AA, spec §12 gap 5); its
+/// chevron (14) trails at the line's end.
+const HEAD: Role = Role {
+    size: 11.0,
+    weight: iced::font::Weight::Medium,
+    mono: false,
+};
+const HEAD_PAD: f32 = 8.0;
+const CHEVRON: f32 = 14.0;
+
+/// One destination.
+pub struct Item<'a, M> {
+    pub icon: Icon,
+    pub label: &'a str,
+    /// A count at the row's end ("12,480"), already formatted; none while unknown.
+    pub count: Option<&'a str>,
+    /// The page shown now.
+    pub active: bool,
+    /// How lit its mark is (0..=1) while an animation hands the mark from one row to the next
+    /// (`GLIDE`); none = by `active`.
+    pub lit: Option<f32>,
+    pub on_press: M,
+    /// Its focus id (`iced::widget::operation::focus` finds it: focus restored after a dialog).
+    pub id: Option<&'static str>,
+    /// Its right-click menu (a right-click, Shift+F10, the Menu key): where, in window px.
+    pub on_menu: Option<Box<dyn Fn(iced::Point, bool) -> M + 'a>>,
+}
+
+/// A titled group of rows. A group without rows is not drawn at all.
+pub struct Group<'a, M> {
+    pub label: &'a str,
+    /// Its rows show (a folded group shows none, in the card and in the rail).
+    pub open: bool,
+    /// A press on the title.
+    pub on_toggle: M,
+    pub items: Vec<Item<'a, M>>,
+}
+
+/// What the sidebar shows.
+pub struct Sidebar<'a, M> {
+    pub groups: Vec<Group<'a, M>>,
+    pub trash: Item<'a, M>,
+    pub settings: Item<'a, M>,
+    /// The icon rail instead of the card.
+    pub collapsed: bool,
+    /// The top row's name ("Collapse" / "Expand": its label in the card, its tooltip in the
+    /// rail), its keys ("Ctrl+B") and press.
+    pub toggle_label: &'a str,
+    pub toggle_keys: &'a str,
+    pub on_toggle: M,
+}
+
+/// The sidebar, as tall as its room.
+pub fn sidebar<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
+    sidebar_with(s, None, &[])
+}
+
+/// A motion of the sidebar: its `Expand` (open = the card, closed = the rail) and the time.
+pub type Motion = (Expand, Instant);
+
+/// `sidebar` with its motions: `side` turns the card into the rail and back (the width follows
+/// it, the layout beside it moves), `groups` (one per group, in order, drawn or not) fold and
+/// unfold the rows of a group by their height and opacity. A motion that is not moving changes
+/// nothing.
+pub fn sidebar_with<'a, M: Clone + 'a>(
+    s: Sidebar<'a, M>,
+    side: Option<Motion>,
+    groups: &[Option<Motion>],
+) -> Element<'a, M> {
+    match side.filter(|(e, now)| e.moving(*now)) {
+        Some((e, now)) => {
+            // the card while it is wider than the rail, the rail at its width
+            let card = e.at(now) > 0.003;
+            let inner = match card {
+                true => expanded(s, groups),
+                false => rail(s),
+            };
+            e.width_from(now, RAIL, WIDTH, inner)
+        }
+        None => match s.collapsed {
+            false => expanded(s, groups),
+            true => rail(s),
+        },
+    }
+}
+
+/// The top row: the Collapse / Expand toggle as an `Item` (the card draws it as a row).
+fn toggle_item<'a, M>(label: &'a str, on: M) -> Item<'a, M> {
+    Item {
+        icon: Icon::PanelLeft,
+        label,
+        count: None,
+        active: false,
+        lit: None,
+        on_press: on,
+        id: None,
+        on_menu: None,
+    }
+}
+
+fn expanded<'a, M: Clone + 'a>(s: Sidebar<'a, M>, motions: &[Option<Motion>]) -> Element<'a, M> {
+    let toggle = hint(
+        row(toggle_item(s.toggle_label, s.on_toggle)),
+        s.toggle_label,
+        Why::Keys(s.toggle_keys),
+        side(),
+    );
+    let mut list = column![toggle, Space::new().height(TOGGLE_GAP)].spacing(0);
+    for (i, g) in s.groups.into_iter().enumerate() {
+        if g.items.is_empty() {
+            continue;
+        }
+        let motion = motions.get(i).copied().flatten();
+        let open = motion.map_or(g.open, |(e, _)| e.is_open());
+        list = list.push(title(g.label, open, g.on_toggle));
+        let full = g.items.len() as f32 * (ROW_H + ROW_SPACE);
+        let rows = move |items: Vec<Item<'a, M>>| {
+            let mut rows = column![].spacing(0);
+            for it in items {
+                rows = rows.push(row(it));
+                rows = rows.push(Space::new().height(ROW_SPACE));
+            }
+            Element::from(rows)
+        };
+        match motion {
+            // (its rows grow and shrink by their height and fade with it; the groups below follow)
+            Some((e, now)) if e.moving(now) => {
+                let alpha = e.at(now).clamp(0.0, 1.0);
+                let faded = fade::fade(alpha, Shift::NONE, || rows(g.items));
+                list = list.push(e.height(now, full, faded));
+            }
+            _ if open => list = list.push(rows(g.items)),
+            _ => {}
+        }
+    }
+    let foot = column![
+        row(s.trash),
+        Space::new().height(ROW_SPACE),
+        row(s.settings)
+    ];
+    card(
+        column![scroll(list).height(Fill), foot].into(),
+        Padding {
+            top: TOP,
+            right: 0.0,
+            bottom: BOTTOM,
+            left: 0.0,
+        },
+        WIDTH,
+    )
+}
+
+fn rail<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
+    let mut list = column![
+        railed(
+            toggle_item(s.toggle_label, s.on_toggle),
+            Why::Keys(s.toggle_keys)
+        ),
+        Space::new().height(TOGGLE_GAP)
+    ]
+    .spacing(0)
+    .width(Fill);
+    for g in s.groups.into_iter().filter(|g| !g.items.is_empty()) {
+        list = list.push(rule());
+        if g.open {
+            for it in g.items {
+                list = list.push(railed(it, Why::Icon));
+                list = list.push(Space::new().height(ROW_SPACE));
+            }
+        }
+    }
+    let foot = column![
+        railed(s.trash, Why::Icon),
+        Space::new().height(ROW_SPACE),
+        railed(s.settings, Why::Icon)
+    ];
+    card(
+        column![scroll(list).height(Fill), foot].into(),
+        Padding {
+            top: TOP,
+            right: 0.0,
+            bottom: BOTTOM,
+            left: 0.0,
+        },
+        RAIL,
+    )
+}
+
+fn card<'a, M: 'a>(inner: Element<'a, M>, pad: Padding, width: f32) -> Element<'a, M> {
+    floating_card::floating_card(inner)
+        .padding(pad)
+        .width(width)
+        .height(Fill)
+        .into()
+}
+
+/// A line of the card: the `tile` between the two side slots, `bar` in the start one.
+fn lined<'a, M: 'a>(bar: Element<'a, M>, tile: Element<'a, M>) -> Element<'a, M> {
+    dir::row([
+        container(bar)
+            .width(SLOT)
+            .align_x(dir::start())
+            .padding(dir::pad(Padding::ZERO.left(BAR_X)))
+            .into(),
+        tile,
+        Space::new().width(SLOT).into(),
+    ])
+    .align_y(Center)
+    .into()
+}
+
+/// A group title (28 high): the upper-case label and, at the line's end, the chevron (down while
+/// open, toward the reading direction while folded). The whole line is the button.
+fn title<'a, M: Clone + 'a>(label: &'a str, open: bool, on: M) -> Element<'a, M> {
+    let chevron = match open {
+        true => Icon::ChevronDown,
+        false => Icon::ChevronRight.directed(),
+    };
+    let line = dir::row([
+        text::line(HEAD, &label.to_uppercase(), c().text_sub),
+        icon::icon(chevron, CHEVRON).color(c().text_sub).into(),
+    ])
+    .spacing(6)
+    .align_y(Center)
+    .height(Fill);
+    let b = button(line)
+        .width(Fill)
+        .height(HEAD_H)
+        .padding(dir::pad(Padding::ZERO.left(HEAD_PAD).right(HEAD_PAD)))
+        .style(move |_, status| quiet_with(0.0, status));
+    lined(
+        Space::new().into(),
+        focus::press(b, ROW_RADIUS, Some(on))
+            .look(Look::STILL)
+            .into(),
+    )
+}
+
+/// An expanded row (36 high): the glyph in its cell, the label, the count.
+fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
+    let lit = lit_of(&it);
+    let active = lit >= 0.5;
+    let (role, ink) = match active {
+        true => (LABEL_ON, c().text),
+        false => (LABEL, themes::nav_ink()),
+    };
+    // (the label takes the row's room and is cut with "…" before it reaches the count or the
+    // card's edge: a long name, or a long Arabic one, never touches the edge)
+    let mut parts: Vec<Element<'a, M>> =
+        vec![glyph_cell(&it, active), text::line(role, it.label, ink)];
+    if let Some(count) = it.count {
+        parts.push(figure(count));
+    }
+    let b = button(
+        dir::row(parts)
+            .spacing(LABEL_GAP)
+            .align_y(Center)
+            .height(Fill),
+    )
+    .width(Fill)
+    .height(ROW_H)
+    .padding(dir::pad(Padding::ZERO.left(ROW_PAD).right(ROW_PAD)))
+    .style(move |_, status| quiet_with(lit, status));
+    lined(
+        bar_lit(lit),
+        with_menu(stop(b, it.on_press, it.id), it.on_menu, true),
+    )
+}
+
+/// The glyph, centred in its cell (the same cell in the card's row and the rail's tile).
+fn glyph_cell<'a, M: 'a>(it: &Item<'a, M>, active: bool) -> Element<'a, M> {
+    let tint = match active {
+        true => c().accent,
+        false => c().text_sub,
+    };
+    container(icon::icon(it.icon, GLYPH).color(tint))
+        .center(Fill)
+        .width(CELL)
+        .height(ROW_H)
+        .into()
+}
+
+/// `row` with its right-click menu, when it has one.
+fn with_menu<'a, M: 'a>(
+    row: Element<'a, M>,
+    on_menu: Option<Box<dyn Fn(iced::Point, bool) -> M + 'a>>,
+    list: bool,
+) -> Element<'a, M> {
+    match on_menu {
+        Some(f) => super::context_menu::area(row, list, f),
+        None => row,
+    }
+}
+
+/// The open row's mark: a 3 x 20 accent pill (nothing while not `on`), at a row's or the rail's
+/// start edge (polish 2026-12-07, the selection is a soft tint and this bar, no heavy fill).
+pub fn bar<'a, M: 'a>(on: bool) -> Element<'a, M> {
+    bar_lit(f32::from(u8::from(on)))
+}
+
+/// `bar` at `lit` (0..=1) of its colour: the mark of a row the open page is leaving or reaching.
+pub fn bar_lit<'a, M: 'a>(lit: f32) -> Element<'a, M> {
+    container(Space::new().width(BAR.0).height(BAR.1))
+        .style(move |_| container::Style {
+            background: (lit > 0.003).then(|| {
+                let a = c().accent;
+                iced::Color {
+                    a: a.a * lit.clamp(0.0, 1.0),
+                    ..a
+                }
+                .into()
+            }),
+            border: Border::default().rounded(radius::FULL),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// A rail tile: a row's pill at the rail's width, its glyph centred, the active bar at the card's
+/// start edge, its name as a tooltip (`why`: its keys, or just the name).
+fn railed<'a, M: Clone + 'a>(it: Item<'a, M>, why: Why<'a>) -> Element<'a, M> {
+    let lit = lit_of(&it);
+    let active = lit >= 0.5;
+    let b = button(
+        container(icon::icon(it.icon, GLYPH).color(match active {
+            true => c().accent,
+            false => c().text_sub,
+        }))
+        .center(Fill),
+    )
+    .width(RAIL_TILE)
+    .height(ROW_H)
+    .padding(0)
+    .style(move |_, status| quiet_with(lit, status));
+    let label = it.label;
+    let tile = hint(
+        with_menu(stop(b, it.on_press, it.id), it.on_menu, false),
+        label,
+        why,
+        side(),
+    );
+    lined(bar_lit(lit), tile)
+}
+
+/// A count ("12,480"): `text_sub`, in its own (left to right) direction in both languages (spec
+/// §6.2: numbers never mirror).
+fn figure<'a, M: 'a>(s: &'a str) -> Element<'a, M> {
+    text::own(Role::ROW_DESC, s).color(c().text_sub).into()
+}
+
+/// The rail's stand-in for a group title: a hairline `RULE_AT` down a block as tall as the title.
+fn rule<'a, M: 'a>() -> Element<'a, M> {
+    column![
+        Space::new().height(RULE_AT),
+        container(container(divider()).width(RAIL_RULE)),
+        Space::new().height(HEAD_H - RULE_AT - divider::WIDTH),
+    ]
+    .align_x(Center)
+    .width(Fill)
+    .into()
+}
+
+/// Tooltips open toward the content: right of the card, left of it in RTL.
+fn side() -> Position {
+    match dir::rtl() {
+        true => Position::Left,
+        false => Position::Right,
+    }
+}
+
+fn stop<'a, M: Clone + 'a>(
+    b: iced::widget::Button<'a, M>,
+    on: M,
+    id: Option<&'static str>,
+) -> Element<'a, M> {
+    let s = focus::press(b, ROW_RADIUS, Some(on)).look(Look::STILL);
+    match id {
+        Some(id) => s.id(id).into(),
+        None => s.into(),
+    }
+}
+
+/// How lit an item's mark is: what an animation says, else by `active`.
+fn lit_of<M>(it: &Item<'_, M>) -> f32 {
+    it.lit.unwrap_or(f32::from(u8::from(it.active)))
+}
+
+/// Rest: clear; under the cursor: `hover`; open: the soft `themes::selected` tint, at `lit`.
+fn quiet_with(lit: f32, status: button::Status) -> button::Style {
+    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let tint = themes::selected();
+    button::Style {
+        background: match (lit > 0.003, hot) {
+            (true, _) => Some(
+                iced::Color {
+                    a: tint.a * lit.clamp(0.0, 1.0),
+                    ..tint
+                }
+                .into(),
+            ),
+            (false, true) => Some(c().hover.into()),
+            _ => None,
+        },
+        border: Border::default().rounded(ROW_RADIUS),
+        ..button::Style::default()
+    }
+}
+
+#[cfg(test)]
+#[path = "sidebar_tests.rs"]
+mod tests;

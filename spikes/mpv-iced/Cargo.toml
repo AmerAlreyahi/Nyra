@@ -1,0 +1,57 @@
+# Spike A – video (PLAN.md §8 Phase 0 task 4). Throwaway code: never imported by any crate.
+[package]
+name = "mpv-iced-spike"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Own workspace: keeps the spike out of the root workspace (and its gate/lockfile).
+[workspace]
+
+[dependencies]
+# ADR 0001: iced 0.14 with wgpu; tiny-skia stays as iced's fallback renderer.
+# "thread-pool" = iced's executor without tokio (same choice as lucidra-kit).
+iced = { version = "0.14", default-features = false, features = [
+    "wgpu",
+    "tiny-skia",
+    "x11",
+    "wayland",
+    "thread-pool",
+    "advanced",
+] }
+# libmpv embedding core (MIT OR Apache-2.0). Only `export` (hidden GL context → DMA-BUF /
+# shared D3D11 texture / IOSurface frames); NOT its `wgpu` feature, which is locked to wgpu 30
+# while iced 0.14 is on wgpu 27 (see docs/research/mpv-embedding.md). The wgpu-27 import lives
+# in src/gpu_import.rs.
+mpv-engine = { version = "=0.2.1", default-features = false, features = ["export"] }
+# The exact wgpu major iced 0.14 renders with, so our textures live on iced's device.
+wgpu = { version = "27", default-features = false }
+wgpu-hal = { version = "27", default-features = false }
+# RSS sampling on all three OSes (MIT OR Apache-2.0, no deps beyond libc/windows-sys).
+memory-stats = "1.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { version = "27", default-features = false, features = ["vulkan"] }
+wgpu-hal = { version = "27", default-features = false, features = ["vulkan"] }
+ash = "0.38" # must be the ash wgpu-hal 27 uses, so vk::Image types match
+libc = "0.2"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+wgpu = { version = "27", default-features = false, features = ["dx12"] }
+wgpu-hal = { version = "27", default-features = false, features = ["dx12"] }
+# Same `windows` generation as wgpu-hal 27's DX12 backend (0.58) so ID3D12Resource matches.
+windows = { version = "0.58", default-features = false, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D12",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "27", default-features = false, features = ["metal"] }
+wgpu-hal = { version = "27", default-features = false, features = ["metal"] }
+# Same metal-rs as wgpu-hal 27's Metal backend (0.32) so metal::Texture matches.
+metal = "0.32"
+libc = "0.2"
+
+[profile.release]
+debug = "line-tables-only"

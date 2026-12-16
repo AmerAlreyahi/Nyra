@@ -1,0 +1,25 @@
+# Adds new issues and PRs to the "Lucidra Roadmap" GitHub Project (PLAN.md §15.1).
+# No-op until the owner sets the repository variable LUCIDRA_PROJECT_URL
+# (e.g. https://github.com/users/AmerAlreyahi/projects/<NUMBER>) and the secret
+# ADD_TO_PROJECT_PAT (classic PAT with the `project` scope). See docs/roadmap.md.
+name: Add to project
+
+on:
+  issues:
+    types: [opened, reopened, transferred]
+  pull_request:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  add-to-project:
+    name: Add to Lucidra Roadmap
+    if: ${{ vars.LUCIDRA_PROJECT_URL != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/add-to-project@v1
+        with:
+          # Placeholder form: https://github.com/users/AmerAlreyahi/projects/<NUMBER>
+          project-url: ${{ vars.LUCIDRA_PROJECT_URL }}
+          github-token: ${{ secrets.ADD_TO_PROJECT_PAT }}

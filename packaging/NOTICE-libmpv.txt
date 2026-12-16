@@ -1,0 +1,20 @@
+Lucidra plays audio and video with libmpv, which this package includes:
+
+  @BUILD@
+
+libmpv (https://mpv.io, source https://github.com/mpv-player/mpv) is licensed under the GNU
+General Public License, version 2 or later (LICENSES/GPL-2.0-libmpv.txt). It contains FFmpeg
+(https://ffmpeg.org) and other libraries under the GNU Lesser General Public License 2.1 or later
+(LICENSES/LGPL-2.1-FFmpeg.txt) and the GPL; their notices are in the library itself. Lucidra is
+GPL-3.0-or-later (LICENSE.txt). No part of this build was configured with --enable-nonfree.
+
+WRITTEN OFFER FOR SOURCE CODE
+For at least three years from the date you received this package, and for as long as this build
+is offered for download, the Lucidra project will give anyone who asks a complete copy of the
+corresponding source code of libmpv, FFmpeg and every other library in this package that is
+covered by the GPL or LGPL, for no more than the cost of providing it. Ask by opening an issue at
+https://github.com/AmerAlreyahi/lucidra/issues (title "Source request: <this build>"), quoting the
+build line above. The same sources are named by the build recipe:
+  Windows: https://github.com/shinchiro/mpv-winbuild-cmake (the release tag above)
+  macOS:   the Homebrew formulae of the versions above (https://github.com/Homebrew/homebrew-core)
+  Linux AppImage: the Ubuntu source packages of the versions above

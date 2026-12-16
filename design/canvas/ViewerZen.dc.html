@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Viewer · Zen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#b197ff}a:hover{color:#d4c6ff}
+.ph{background-size:cover}
+.sunset{background:radial-gradient(circle at 70% 62%,#ffd27a 0 7%,transparent 8%),linear-gradient(180deg,#2b1b4f 0%,#c2456b 45%,#f39a5b 62%,#3a2140 63%,#1b1230 100%)}
+.mount{background:linear-gradient(160deg,transparent 55%,#2f4a5c 56%),linear-gradient(200deg,transparent 50%,#4b6b7d 51%),linear-gradient(180deg,#a9d3f0 0%,#e8f3fb 60%,#c9d8e2 100%)}
+.city{background:radial-gradient(circle at 20% 30%,#ffe08a 0 1%,transparent 2%),repeating-linear-gradient(90deg,#141a33 0 18px,#1d2647 18px 30px,#0e1328 30px 44px),linear-gradient(180deg,#0b1026,#2a2d5c)}
+.dunes{background:linear-gradient(170deg,transparent 58%,#b8642e 59%),linear-gradient(190deg,transparent 52%,#d9894a 53%),linear-gradient(180deg,#f6c58a 0%,#f2a86b 50%,#e9b47c 100%)}
+.beach{background:linear-gradient(180deg,#7cc8f2 0%,#bfe6fb 45%,#2fa3c7 46%,#3fb6cf 62%,#f1dfb2 63%,#e8cf98 100%)}
+.port{background:radial-gradient(ellipse at 50% 40%,#e3b7a0 0 18%,transparent 19%),radial-gradient(ellipse at 50% 95%,#3c5a8a 0 38%,transparent 39%),linear-gradient(180deg,#d8cfc4,#a99a8c)}
+.forest{background:repeating-linear-gradient(100deg,#1f3b2c 0 14px,#2d5a3e 14px 26px,#16301f 26px 40px),linear-gradient(180deg,#86b48d,#2c4a34)}
+.abstract{background:radial-gradient(circle at 30% 30%,#b197ff 0 22%,transparent 23%),radial-gradient(circle at 70% 65%,#3fdcc4 0 26%,transparent 27%),linear-gradient(135deg,#1c1446,#0d2a3a)}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; position: relative; overflow: hidden; background: #08101f; font-family: Inter, system-ui, sans-serif; color: #f0f7ff; border-radius: 16px; border: 1px solid rgba(155,205,255,0.17)">
+<div class="ph dunes" role="img" aria-label="Sandstone dunes at sunset, Wadi Rum" style="position: absolute; inset: 12px; border-radius: 16px; border: 1px solid rgba(155,205,255,0.17); box-sizing: border-box"></div>
+<div role="status" style="position: absolute; left: 720px; bottom: 44px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px; background: rgba(8,12,24,0.6); backdrop-filter: blur(20px); border: 1px solid rgba(155,205,255,0.17); border-radius: 999px; font-size: 13px; color: rgba(240,247,255,0.9)">Press <kbd style="font: 600 12px Inter; border: 1px solid rgba(155,205,255,0.3); border-radius: 6px; padding: 1px 7px">Esc</kbd> to exit zen mode</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

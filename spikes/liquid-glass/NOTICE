@@ -1,0 +1,20 @@
+Lucidra Liquid Glass spike (spikes/liquid-glass)
+================================================
+
+This spike contains code ported from liquid-rust 0.2.6
+  https://github.com/al1h3n/liquid-rust  (commit e5558cea5c52d5c73ab4a3e01056868ab4a0d1f4)
+  Copyright (c) 2026 al1h3n
+  Licensed under the MIT License OR the Apache License 2.0, at your option.
+  Lucidra uses it under the MIT License; the full text is in LICENSE-liquid-rust.
+
+Ported files (each keeps an attribution header; Lucidra changes are marked "LUCIDRA:"):
+  src/glass/shaders/glass.wgsl    <- liquid-rust src/shaders/glass.wgsl   (2 small changes)
+  src/glass/shaders/pyramid.wgsl  <- liquid-rust src/shaders/pyramid.wgsl (1 small change)
+  src/glass/material.rs           <- liquid-rust src/material.rs          (unchanged logic)
+  src/glass/renderer.rs           <- liquid-rust src/renderer.rs          (reduced, wgpu 27)
+
+Everything else in this directory is Lucidra's own code (GPL-3.0-or-later).
+
+Also used at build time, unmodified, from crates/lucidra-kit/assets/:
+  Inter (SIL OFL 1.1, LICENSES/OFL-Inter.txt) and the Lucide icon subset
+  (ISC, LICENSES/ISC-Lucide.txt).

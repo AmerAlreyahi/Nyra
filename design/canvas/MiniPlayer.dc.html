@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mini player</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#b197ff}a:hover{color:#d4c6ff}
+.ph{background-size:cover}
+.sunset{background:radial-gradient(circle at 70% 62%,#ffd27a 0 7%,transparent 8%),linear-gradient(180deg,#2b1b4f 0%,#c2456b 45%,#f39a5b 62%,#3a2140 63%,#1b1230 100%)}
+.mount{background:linear-gradient(160deg,transparent 55%,#2f4a5c 56%),linear-gradient(200deg,transparent 50%,#4b6b7d 51%),linear-gradient(180deg,#a9d3f0 0%,#e8f3fb 60%,#c9d8e2 100%)}
+.city{background:radial-gradient(circle at 20% 30%,#ffe08a 0 1%,transparent 2%),repeating-linear-gradient(90deg,#141a33 0 18px,#1d2647 18px 30px,#0e1328 30px 44px),linear-gradient(180deg,#0b1026,#2a2d5c)}
+.dunes{background:linear-gradient(170deg,transparent 58%,#b8642e 59%),linear-gradient(190deg,transparent 52%,#d9894a 53%),linear-gradient(180deg,#f6c58a 0%,#f2a86b 50%,#e9b47c 100%)}
+.beach{background:linear-gradient(180deg,#7cc8f2 0%,#bfe6fb 45%,#2fa3c7 46%,#3fb6cf 62%,#f1dfb2 63%,#e8cf98 100%)}
+.port{background:radial-gradient(ellipse at 50% 40%,#e3b7a0 0 18%,transparent 19%),radial-gradient(ellipse at 50% 95%,#3c5a8a 0 38%,transparent 39%),linear-gradient(180deg,#d8cfc4,#a99a8c)}
+.forest{background:repeating-linear-gradient(100deg,#1f3b2c 0 14px,#2d5a3e 14px 26px,#16301f 26px 40px),linear-gradient(180deg,#86b48d,#2c4a34)}
+.abstract{background:radial-gradient(circle at 30% 30%,#b197ff 0 22%,transparent 23%),radial-gradient(circle at 70% 65%,#3fdcc4 0 26%,transparent 27%),linear-gradient(135deg,#1c1446,#0d2a3a)}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; position: relative; overflow: hidden; font-family: Inter, system-ui, sans-serif; color: #f0f7ff; border-radius: 16px; background: radial-gradient(ellipse at 18% 20%, #3b4f8f 0%, transparent 55%), radial-gradient(ellipse at 85% 85%, #8a5a8f 0%, transparent 50%), linear-gradient(135deg, #1a2547 0%, #2e3466 50%, #4a3c6e 100%)">
+<div aria-hidden="true" style="position: absolute; left: 150px; top: 96px; width: 780px; height: 580px; border-radius: 12px; background: rgba(240,244,255,0.07); border: 1px solid rgba(255,255,255,0.14); overflow: hidden">
+<div style="height: 38px; display: flex; align-items: center; padding: 0 14px; border-bottom: 1px solid rgba(255,255,255,0.1); font-size: 12px; color: rgba(240,247,255,0.55)"><span style="flex: 1">Trip notes · Draft</span><span style="letter-spacing: 12px">— ▢ ✕</span></div>
+<div style="padding: 40px 64px"><div style="height: 8px; width: 62%; border-radius: 4px; background: rgba(255,255,255,0.12); margin-bottom: 14px"></div><div style="height: 8px; width: 94%; border-radius: 4px; background: rgba(255,255,255,0.12); margin-bottom: 14px"></div><div style="height: 8px; width: 88%; border-radius: 4px; background: rgba(255,255,255,0.12); margin-bottom: 14px"></div><div style="height: 8px; width: 91%; border-radius: 4px; background: rgba(255,255,255,0.12); margin-bottom: 14px"></div><div style="height: 8px; width: 70%; border-radius: 4px; background: rgba(255,255,255,0.12); margin-bottom: 14px"></div><div style="height: 8px; width: 0%; border-radius: 4px; background: rgba(255,255,255,0.12); margin-bottom: 14px"></div><div style="height: 8px; width: 96%; border-radius: 4px; background: rgba(255,255,255,0.12); margin-bottom: 14px"></div><div style="height: 8px; width: 84%; border-radius: 4px; background: rgba(255,255,255,0.12); margin-bottom: 14px"></div><div style="height: 8px; width: 90%; border-radius: 4px; background: rgba(255,255,255,0.12); margin-bottom: 14px"></div><div style="height: 8px; width: 52%; border-radius: 4px; background: rgba(255,255,255,0.12); margin-bottom: 14px"></div><div style="height: 8px; width: 0%; border-radius: 4px; background: rgba(255,255,255,0.12); margin-bottom: 14px"></div><div style="height: 8px; width: 93%; border-radius: 4px; background: rgba(255,255,255,0.12); margin-bottom: 14px"></div><div style="height: 8px; width: 89%; border-radius: 4px; background: rgba(255,255,255,0.12); margin-bottom: 14px"></div><div style="height: 8px; width: 76%; border-radius: 4px; background: rgba(255,255,255,0.12); margin-bottom: 14px"></div></div>
+</div>
+<div role="region" aria-label="Mini player" style="position: absolute; right: 24px; bottom: 24px; width: 400px; height: 225px; box-sizing: border-box; border-radius: 16px; border: 1px solid rgba(155,205,255,0.17); overflow: hidden; background: #000">
+<div class="ph sunset" role="img" aria-label="Video: The Long Road S1 E3" style="position: absolute; inset: 0; border-radius: 15px"></div>
+<div style="position: absolute; left: 8px; right: 8px; top: 8px; display: flex; align-items: center; gap: 4px">
+<span style="flex: 1; min-width: 0; font-size: 12px; font-weight: 600; padding: 4px 8px; border-radius: 8px; background: rgba(8,12,24,0.66); justify-self: start; max-width: max-content; white-space: nowrap">The Long Road · S1 E3</span><span style="flex: 1"></span>
+<button aria-label="Unpin from top" style="width: 28px; height: 28px; border: none; border-radius: 8px; background: rgba(8,12,24,0.66); color: #b197ff; display: inline-flex; align-items: center; justify-content: center; font: 500 15px Inter; padding: 0; "><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 1.8h5l-.7 4 2.7 2.8H3.5l2.7-2.8zM8 8.6v5.6"></path></svg></button><button aria-label="Back to full window" style="width: 28px; height: 28px; border: none; border-radius: 8px; background: rgba(8,12,24,0.66); color: #f0f7ff; display: inline-flex; align-items: center; justify-content: center; font: 500 15px Inter; padding: 0; "><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 1.8h4.7v4.7M14.2 1.8L9 7M6.5 14.2H1.8V9.5M1.8 14.2L7 9"></path></svg></button><button aria-label="Close mini player" style="width: 28px; height: 28px; border: none; border-radius: 8px; background: rgba(8,12,24,0.66); color: #f0f7ff; display: inline-flex; align-items: center; justify-content: center; font: 500 15px Inter; padding: 0; font-size: 12px">✕</button>
+</div>
+<div style="position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 4px; border-radius: 10px; background: rgba(8,12,24,0.72); backdrop-filter: blur(20px); border: 1px solid rgba(155,205,255,0.17)">
+<button aria-label="Pause" style="width: 30px; height: 30px; flex: none; border-radius: 999px; border: none; background: #b197ff; color: #020617; font: 700 11px Inter; padding: 0">❚❚</button>
+<span style="font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums">42:10</span>
+<div role="slider" aria-label="Seek" aria-valuetext="42:10 of 1:58:32" style="flex: 1; position: relative; height: 4px; border-radius: 999px; background: rgba(155,205,255,0.2)"><span style="position: absolute; left: 0; top: 0; width: 46%; height: 4px; border-radius: 999px; background: rgba(198,222,255,0.38)"></span><span style="position: absolute; left: 0; top: 0; width: 35.6%; height: 4px; border-radius: 999px; background: #b197ff"></span></div>
+<span style="font-size: 12px; color: #c6deff; font-variant-numeric: tabular-nums">1:58:32</span>
+</div>
+</div>
+<div role="region" aria-label="Audio mini player" style="position: absolute; right: 440px; bottom: 24px; width: 360px; height: 88px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 16px; border: 1px solid rgba(155,205,255,0.17); background: #101f3d; overflow: hidden">
+<div class="ph abstract" role="img" aria-label="Album art: Low Tide Letters" style="width: 64px; height: 64px; flex: none; border-radius: 10px"></div>
+<div style="flex: 1; min-width: 0; line-height: 1.3"><div style="font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Glass Harbour</div><div style="font-size: 12px; color: #879ab8">Nadia Saleh</div><div style="height: 3px; border-radius: 999px; background: #071021; margin-top: 9px"><div style="width: 45%; height: 3px; border-radius: 999px; background: #b197ff"></div></div></div>
+<div style="display: flex; align-items: center; gap: 0; flex: none"><button aria-label="Previous" style="width: 30px; height: 30px; border: none; border-radius: 9px; background: transparent; color: #c6deff; display: inline-flex; align-items: center; justify-content: center; font: 500 15px Inter; padding: 0; ">⏮</button><button aria-label="Pause" style="width: 34px; height: 34px; border-radius: 999px; border: none; background: #b197ff; color: #020617; font: 700 11px Inter; padding: 0">❚❚</button><button aria-label="Next" style="width: 30px; height: 30px; border: none; border-radius: 9px; background: transparent; color: #c6deff; display: inline-flex; align-items: center; justify-content: center; font: 500 15px Inter; padding: 0; ">⏭</button><button aria-label="Back to full window" style="width: 26px; height: 26px; border: none; border-radius: 9px; background: transparent; color: #879ab8; display: inline-flex; align-items: center; justify-content: center; font: 500 15px Inter; padding: 0; "><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 1.8h4.7v4.7M14.2 1.8L9 7M6.5 14.2H1.8V9.5M1.8 14.2L7 9"></path></svg></button></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

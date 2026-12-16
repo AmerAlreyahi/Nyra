@@ -1,0 +1,3 @@
+[alias]
+# Draws the design screens (crates/lucidra-design): `cargo render-screens --group viewer`.
+render-screens = "run -p lucidra-design --profile design --"

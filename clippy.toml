@@ -1,0 +1,1 @@
+# Workspace-wide clippy settings. The gate runs `cargo clippy --all-targets -- -D warnings`.

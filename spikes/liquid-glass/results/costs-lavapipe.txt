@@ -1,0 +1,39 @@
+adapter: llvmpipe (LLVM 20.1.2, 256 bits) (Cpu, Vulkan, driver llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2))
+contrast 1440x900 alpine toolbar  glass median   7.3:1 worst(p95)   6.7:1 | flat median  11.2:1 worst  10.7:1
+contrast 1440x900 alpine panel    glass median  13.7:1 worst(p95)  12.3:1 | flat median  11.4:1 worst   8.7:1
+contrast 1440x900 night  toolbar  glass median  15.8:1 worst(p95)  14.7:1 | flat median  18.0:1 worst  17.3:1
+contrast 1440x900 night  panel    glass median  16.6:1 worst(p95)  15.7:1 | flat median  18.0:1 worst  17.3:1
+contrast 1440x900 video  toolbar  glass median   9.0:1 worst(p95)   8.8:1 | flat median  13.4:1 worst  13.0:1
+contrast 1440x900 video  panel    glass median  13.1:1 worst(p95)  12.0:1 | flat median  10.6:1 worst   8.3:1
+== 1440x900 (software rasterizer: lavapipe; real GPUs are 10-100x faster) ==
+photo  baseline (content->frame copy)      min    3.12 ms  median    3.41  p95    3.63
+photo  + glass (3 shapes, blur cached)     min   26.23 ms  median   28.16  p95   30.53  => glass +23.12 ms (min-min)
+video  baseline (new frame + copy)         min   18.95 ms  median   19.82  p95   21.82
+video  + glass (3 shapes, blur rebuilt)    min   48.36 ms  median   56.51  p95   84.21  => glass +29.42 ms (min-min)
+cpu prepare (pack+upload)                  0.4 us/frame
+passes: copy 1 + pyramid 6 (only when content changes) + glass 1 (one instanced draw)
+vram: pyramid+buffers 3.5 MB, content texture 5.2 MB (only needed if media is not already a screen-sized texture)
+tiles  1 x 200x120pt: photo   +3.24 ms   video   +6.23 ms (over baseline, min-min)
+tiles  3 x 200x120pt: photo   +9.29 ms   video  +10.69 ms (over baseline, min-min)
+tiles  6 x 200x120pt: photo  +15.80 ms   video  +18.21 ms (over baseline, min-min)
+tiles 12 x 200x120pt: photo  +31.54 ms   video  +36.44 ms (over baseline, min-min)
+tiles 24 x 200x120pt: photo  +65.19 ms   video  +69.38 ms (over baseline, min-min)
+contrast 2880x1800 alpine toolbar  glass median   7.4:1 worst(p95)   6.7:1 | flat median  11.2:1 worst  10.7:1
+contrast 2880x1800 alpine panel    glass median  13.7:1 worst(p95)  12.3:1 | flat median  11.4:1 worst   8.7:1
+contrast 2880x1800 night  toolbar  glass median  15.8:1 worst(p95)  14.7:1 | flat median  18.0:1 worst  17.3:1
+contrast 2880x1800 night  panel    glass median  16.6:1 worst(p95)  15.7:1 | flat median  18.0:1 worst  17.3:1
+contrast 2880x1800 video  toolbar  glass median   9.0:1 worst(p95)   8.8:1 | flat median  13.4:1 worst  13.0:1
+contrast 2880x1800 video  panel    glass median  13.1:1 worst(p95)  12.0:1 | flat median  10.6:1 worst   8.3:1
+== 2880x1800 (software rasterizer: lavapipe; real GPUs are 10-100x faster) ==
+photo  baseline (content->frame copy)      min   17.21 ms  median   18.90  p95   21.58
+photo  + glass (3 shapes, blur cached)     min  102.11 ms  median  113.00  p95  126.30  => glass +84.90 ms (min-min)
+video  baseline (new frame + copy)         min   77.58 ms  median   88.19  p95  129.64
+video  + glass (3 shapes, blur rebuilt)    min  186.02 ms  median  203.85  p95  297.65  => glass +108.44 ms (min-min)
+cpu prepare (pack+upload)                  0.4 us/frame
+passes: copy 1 + pyramid 7 (only when content changes) + glass 1 (one instanced draw)
+vram: pyramid+buffers 13.8 MB, content texture 20.7 MB (only needed if media is not already a screen-sized texture)
+tiles  1 x 200x120pt: photo   +7.19 ms   video   +8.01 ms (over baseline, min-min)
+tiles  3 x 200x120pt: photo  +26.87 ms   video  +37.05 ms (over baseline, min-min)
+tiles  6 x 200x120pt: photo  +54.68 ms   video  +67.34 ms (over baseline, min-min)
+tiles 12 x 200x120pt: photo +114.75 ms   video +127.88 ms (over baseline, min-min)
+tiles 24 x 200x120pt: photo +235.56 ms   video +257.67 ms (over baseline, min-min)

@@ -1,0 +1,113 @@
+[package]
+name = "lucidra-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+# libjpeg-turbo (ADR 0005, 0011): the DCT-scaled JPEG decode that meets the 150 ms open budget.
+# On by default; off falls back to zune-jpeg through `image` (no scaled decode).
+default = ["turbo"]
+turbo = ["dep:turbojpeg"]
+# AVIF through dav1d (`image`'s avif-native). Needs the system's libdav1d (pkg-config): off in
+# every shipped build (CI lints it and runs its decode test on Linux only); AVIF ships with the
+# HEIC/AVIF bundling PR (spec out-of-scope 1).
+avif = ["image/avif-native"]
+# `image::testing`: tiny generated fixtures for other crates' tests (never in the binary).
+testing = []
+
+[dependencies]
+lucidra-core = { path = "../lucidra-core" }
+# The git hash in the helpers' hello; a crate of its own so a commit rebuilds only its users.
+lucidra-build-id = { path = "../lucidra-build-id" }
+# Cover art (audio player) and the Viewer's formats (ADR 0005): JPEG (fallback), PNG, GIF (first
+# frame), WebP, BMP, TIFF, ICO, TGA, QOI. Pure Rust, MIT OR Apache-2.0, already in the tree through
+# iced (same version). New in the tree for the Viewer: `tiff` and `qoi` (small); size in
+# docs/perf.md. No rayon (the Viewer's pool decodes several images at once).
+image = { version = "0.25", default-features = false, features = [
+    "jpeg",
+    "png",
+    "gif",
+    "webp",
+    "bmp",
+    "tiff",
+    "ico",
+    "tga",
+    "qoi",
+] }
+# libjpeg-turbo, built from its vendored source by cmake and linked statically (nasm enables the
+# SIMD paths; without it the build still works, slower). The only fast reduced-size JPEG decode
+# (spike: 24 MP to screen size 170 ms vs 250 ms full + resize). +0.4 MB. turbojpeg: MIT OR
+# Unlicense; libjpeg-turbo: BSD-3-Clause / IJG / Zlib. `cmake` only: never a system library.
+turbojpeg = { version = "1.5", default-features = false, features = ["cmake"], optional = true }
+# JPEG XL (ADR 0005): pure Rust, MIT OR Apache-2.0. No rayon (one thread per image; the pool runs
+# several). Rare format, slow but correct (spike).
+jxl-oxide = { version = "0.12", default-features = false }
+# SVG: the resvg iced already builds (0.45; iced turns on its default features, which include
+# these two: no new crate in the app). Text in SVGs uses the system fonts, loaded on the first SVG
+# with text. MPL-2.0 (resvg) / Apache-2.0 OR MIT.
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
+# EXIF (orientation, the embedded preview, the info panel): already in the tree through iced.
+# BSD-2-Clause.
+kamadak-exif = "0.6"
+# Waveform peaks for Now playing (decoded off the UI thread, current track only). MPL-2.0
+# (GPL-compatible). No default features: only the containers and codecs Lucidra opens (FLAC,
+# MP3, Ogg Vorbis, AAC and ALAC in MP4, WAV/PCM); no metadata readers (lofty reads tags), no
+# SIMD feature (it pulls a SIMD FFT; the decoders here do not need it). Opus has no symphonia
+# decoder: its waveform stays flat. Size: docs/perf.md.
+symphonia = { version = "0.5", default-features = false, features = ["flac", "mp3", "ogg", "vorbis", "isomp4", "aac", "alac", "wav", "pcm"] }
+# Embedded ICC profiles to sRGB (ADR 0021, docs/specs/icc.md). BSD-3-Clause OR Apache-2.0, pure Rust,
+# already in the tree and already compiled with these features through `image` 0.25 (its ICC and CICP
+# support): no new crate, no size delta (docs/perf.md). Features named so a change in `image` cannot
+# silently drop the SIMD paths: runtime-detected SSE/AVX2 (x86) and NEON (arm) matrix-shaper and LUT
+# kernels, fixed-point. Not enabled: `in_place` (matrix profiles only; the chunked copy below needs no
+# full-size buffer either), `options`, `extended_range`, `any_to_any`.
+moxcms = { version = "0.8", default-features = false, features = [
+    "lut",
+    "sse_shaper_paths",
+    "sse_shaper_fixed_point_paths",
+    "sse_luts",
+    "avx_shaper_paths",
+    "avx_shaper_fixed_point_paths",
+    "avx_luts",
+    "neon_shaper_paths",
+    "neon_shaper_fixed_point_paths",
+    "neon_luts",
+] }
+# Camera RAW photos (ADR 0005, docs/specs/raw-photos.md): embedded JPEG preview first, full develop
+# on demand when zoomed past the preview's resolution. Pure Rust, LGPL-2.1-only (GPL-3.0-compatible:
+# LGPL-2.1 §3 allows applying GPL v2 or any later version; scoped to `rawler` in `deny.toml`).
+# `default-features = false` omits `clap` and `rawdb`/`ureq` (no network crates). Note: `rawler` 0.8
+# unconditionally depends on `rayon` and `jxl-oxide` (with its default `rayon` feature, unifying
+# `jxl-oxide/rayon` in the workspace); the global rayon pool is lazily initialised on the first full
+# RAW develop (capped to ≤ 4 threads via `rayon::ThreadPoolBuilder` in `raw.rs`). Size: docs/perf.md.
+rawler = { version = "0.8", default-features = false }
+# Already in the tree unconditionally via `rawler`: used directly only to cap the global rayon pool
+# thread count lazily on the first full RAW develop (MIT OR Apache-2.0).
+rayon = { version = "1", default-features = false }
+# HEIC on Linux (ADR 0020): the system's libheif is loaded at run time, never linked, exactly like
+# libmpv (lucidra-player). ISC; already in the tree, +0 crates.
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading = "0.8"
+
+# HEIC on Windows (ADR 0020): WIC through the `windows` crate lucidra-kit already builds (0.62);
+# only two more feature flags of the same crate, +0 crates. macOS needs nothing: ImageIO is
+# declared by hand in heic/macos.rs.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Graphics_Imaging",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+] }
+
+# Tiny standalone wrapper for `lucidra-media`'s own integration tests (`CARGO_BIN_EXE_lucidra-raw`).
+# The shipped app invokes itself as `nyra --raw-helper` (ADR 0017: one binary).
+[[bin]]
+name = "lucidra-raw"
+path = "src/bin/lucidra_raw.rs"
+
+[dev-dependencies]
+lucidra-media = { path = ".", features = ["testing"] }

@@ -1,0 +1,42 @@
+[package]
+name = "lucidra-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# Settings (de)serialisation. serde is already in the tree (iced's deps); derive only.
+# MIT OR Apache-2.0.
+serde = { version = "1", default-features = false, features = ["std", "derive"] }
+# The settings file format (settings.toml). toml 1.x shares toml_parser/toml_datetime with the
+# toml_edit iced already builds; parse + display only (no preserve-order, no edit). ~100 KB.
+# MIT OR Apache-2.0.
+toml = { version = "1", default-features = false, features = ["std", "serde", "parse", "display"] }
+# The platform config dir (XDG on Linux, %APPDATA% on Windows, Application Support on macOS).
+# Tiny (dirs + dirs-sys + option-ext), no default features to turn off. MIT OR Apache-2.0.
+dirs = "6"
+# Cover bytes (the one reader of a song's embedded picture, shared by the library and the player;
+# the same pinned lofty they use, no default features: nothing new in the tree). MIT OR Apache-2.0.
+lofty = { version = "=0.22.4", default-features = false }
+
+# Run-time loading of system libraries (`loader`, shared by libmpv and libheif; ADR 0010 §2,
+# ADR 0020): ISC, already in the tree through lucidra-player, +0 crates.
+libloading = "0.8"
+
+# The helper-process plumbing (`helper`, ADR 0017/0018): OS memory cap and parent-death check for
+# the child (`setrlimit`, `getppid`), the private temp dir (`geteuid`), and a cover file's O_NONBLOCK open. Already in the tree
+# (lucidra-media, lucidra-player, lucidra-platform); no new crate.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# Windows Job Object (memory cap + kill-on-close) for the helper child. Already in the tree via
+# `lucidra-media` / `lucidra-platform` / `winit`; no new crate.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", default-features = false, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }

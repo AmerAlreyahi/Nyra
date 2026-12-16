@@ -1,0 +1,22 @@
+[package]
+name = "lucidra-design"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Static design mocks of Lucidra's screens, rendered headlessly from real kit code (PLAN.md §16). Never shipped."
+publish = false
+
+[[bin]]
+name = "render-screens"
+path = "src/main.rs"
+
+[dependencies]
+# The headless renderer (`testing::render_rgba_in`) and the mock media generator.
+lucidra-kit = { path = "../lucidra-kit", features = ["testing"] }
+# iced 0.14 as the kit has it, plus `svg` (the brand logos). Only this crate turns `svg` on; the
+# app's build does not get it from here.
+iced = { version = "0.14", default-features = false, features = ["svg", "image-without-codecs", "tiny-skia"] }
+# Logo PNG exports with a transparent background (already in iced's tree through `svg`;
+# Apache-2.0 OR MIT).
+resvg = { version = "0.45", default-features = false }

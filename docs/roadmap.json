@@ -1,0 +1,571 @@
+{
+ "sample": false,
+ "project": "Lucidra",
+ "tagline": "Native, GPU-accelerated media player and local library for photos, video and audio",
+ "outcome": "Lucidra opens any photo, video or song instantly, and turns the folders you already have into a fast, beautiful, searchable library, with no cloud and no import step.",
+ "status": "on-track",
+ "approval": {
+  "state": "draft"
+ },
+ "updated": "2026-12-06",
+ "links": [
+  {
+   "label": "Plan",
+   "href": "https://github.com/AmerAlreyahi/lucidra/blob/main/PLAN.md"
+  },
+  {
+   "label": "Issues",
+   "href": "https://github.com/AmerAlreyahi/lucidra/issues"
+  },
+  {
+   "label": "Live status",
+   "href": "https://github.com/AmerAlreyahi/lucidra/blob/main/docs/STATUS.md"
+  },
+  {
+   "label": "Handover",
+   "href": "https://github.com/AmerAlreyahi/lucidra/blob/main/docs/NEXT_SESSION.md"
+  }
+ ],
+ "northStar": {
+  "users": [
+   "People with large local photo, video and music folders on Windows and Linux (macOS tier 2)"
+  ],
+  "problem": "Media apps are slow, cloud-first or need an import step. Lucidra is instant, light and local-first, on the folders you already have.",
+  "nonGoals": [
+   "Mobile apps",
+   "A cloud service or account",
+   "Video editor or DAW",
+   "Own codecs",
+   "AI in the core app (extensions and SIQE only)"
+  ],
+  "constraints": [
+   "Rust, iced 0.14 with wgpu",
+   "libmpv for playback",
+   "GPL-3.0-or-later",
+   "No telemetry; no network call the user did not trigger",
+   "Windows and Linux tier 1, macOS tier 2"
+  ],
+  "measures": [
+   {
+    "name": "Cold start to first painted window",
+    "target": "300 ms or less",
+    "now": "measured per release in docs/perf.md"
+   },
+   {
+    "name": "Idle RAM, viewer only",
+    "target": "80 MB or less",
+    "now": "shell measured; real GPU pending"
+   },
+   {
+    "name": "Idle CPU",
+    "target": "about 0 %",
+    "now": "0 % (shell)"
+   },
+   {
+    "name": "Search on 100k items",
+    "target": "50 ms or less",
+    "now": "not built yet"
+   }
+  ]
+ },
+ "waiting": [
+  {
+   "id": "Q-01",
+   "question": "Approve this roadmap as the release-level plan (docs/roadmap.json), with the issues in docs/roadmap.md as the detail?",
+   "recommended": "Yes; keep the 51 issues and the board as the task tracker and do not run sdlc tracker sync",
+   "blocks": "sdlc status past the draft stage"
+  },
+  {
+   "id": "Q-02",
+   "question": "Kit rule GIT-01 forbids AI attribution, but this environment commits as the agent with Co-Authored-By trailers. Which wins for Lucidra?",
+   "recommended": "Keep the trailers for agent commits; leave the kit's commit hooks off for Lucidra",
+   "blocks": "sdlc hooks install, the kit's reusable CI check"
+  },
+  {
+   "id": "Q-03",
+   "question": "Build order is player before viewer, but milestones number the viewer 0.1. Renumber?",
+   "recommended": "Keep the numbers; ship 0.2 Player first and 0.1 Viewer after it",
+   "blocks": ""
+  }
+ ],
+ "releases": [
+  {
+   "version": "0.0",
+   "name": "Design and foundations",
+   "status": "active",
+   "why": "Prove the risky parts and agree on the look before features.",
+   "outcome": "Approved designs, spikes answered, and an app shell with Settings that runs on all three systems.",
+   "items": [
+    {
+     "id": "L-01",
+     "title": "Kit port with goldens and design guards",
+     "status": "done"
+    },
+    {
+     "id": "L-02",
+     "title": "Design spec, component specs and flows",
+     "status": "done"
+    },
+    {
+     "id": "L-03",
+     "title": "Viewer and Player screens rendered from the kit",
+     "status": "done"
+    },
+    {
+     "id": "L-04",
+     "title": "Spikes: video, images, grid, Liquid Glass",
+     "status": "in-progress",
+     "note": "owner manual GPU tests pending"
+    },
+    {
+     "id": "L-05",
+     "title": "App shell: window, sidebar, navigation, i18n",
+     "status": "done"
+    },
+    {
+     "id": "L-06",
+     "title": "Settings as twin cards with search (ADR 0007)",
+     "status": "in-progress"
+    },
+    {
+     "id": "L-07",
+     "title": "Pro SDLC: kit adoption, deny, msrv, typos, installable test builds",
+     "status": "in-progress"
+    },
+    {
+     "id": "L-08",
+     "title": "Design review PR 1 merged",
+     "status": "blocked",
+     "note": "waiting on the owner (PR 50)"
+    }
+   ],
+   "gate": [
+    {
+     "check": "Owner approved the designs",
+     "ok": false
+    },
+    {
+     "check": "Spike results reviewed by the owner",
+     "ok": false
+    },
+    {
+     "check": "Gate green on Windows, Ubuntu (latest + 22.04) and macOS CI, plus deny, msrv, typos",
+     "ok": false
+    },
+    {
+     "check": "Owner tested the app-build artifact on Windows 11 and Ubuntu",
+     "ok": false
+    }
+   ]
+  },
+  {
+   "version": "0.2",
+   "name": "Player",
+   "status": "next",
+   "why": "Owner's build order: audio first, then video.",
+   "outcome": "Plays local audio (queue, gapless, media keys) and video with floating controls through libmpv.",
+   "items": [
+    {
+     "id": "L-21",
+     "title": "Audio player: files and folders, queue, now playing, gapless",
+     "status": "todo"
+    },
+    {
+     "id": "L-22",
+     "title": "Media keys and OS now-playing",
+     "status": "todo"
+    },
+    {
+     "id": "L-23",
+     "title": "Video player with GPU frame import (ADR 0002)",
+     "status": "todo"
+    },
+    {
+     "id": "L-24",
+     "title": "Subtitles, tracks, resume",
+     "status": "todo"
+    },
+    {
+     "id": "L-25",
+     "title": "VLC-parity checklist P2 rows green",
+     "status": "todo"
+    }
+   ],
+   "gate": [
+    {
+     "check": "Gate green on Windows, Ubuntu (latest + 22.04) and macOS CI, plus deny, msrv, typos",
+     "ok": false
+    },
+    {
+     "check": "Budgets in PLAN.md §2 measured and met (docs/perf.md)",
+     "ok": false
+    },
+    {
+     "check": "Goldens: both themes, LTR and RTL",
+     "ok": false
+    },
+    {
+     "check": "Owner tested the app-build artifact on Windows 11 and Ubuntu",
+     "ok": false
+    },
+    {
+     "check": "Owner approved this version",
+     "ok": false
+    }
+   ]
+  },
+  {
+   "version": "0.1",
+   "name": "Viewer",
+   "status": "planned",
+   "why": "Instant image viewing is the first pillar.",
+   "outcome": "Opens and browses images within the open and next-image budgets.",
+   "items": [
+    {
+     "id": "L-11",
+     "title": "Open, browse siblings, preload neighbours",
+     "status": "todo"
+    },
+    {
+     "id": "L-12",
+     "title": "Zoom, pan, rotate, fullscreen, slideshow",
+     "status": "todo"
+    },
+    {
+     "id": "L-13",
+     "title": "Formats per ADR 0005",
+     "status": "todo"
+    },
+    {
+     "id": "L-14",
+     "title": "Info panel, trash with undo",
+     "status": "todo"
+    }
+   ],
+   "gate": [
+    {
+     "check": "Gate green on Windows, Ubuntu (latest + 22.04) and macOS CI, plus deny, msrv, typos",
+     "ok": false
+    },
+    {
+     "check": "Budgets in PLAN.md §2 measured and met (docs/perf.md)",
+     "ok": false
+    },
+    {
+     "check": "Goldens: both themes, LTR and RTL",
+     "ok": false
+    },
+    {
+     "check": "Owner tested the app-build artifact on Windows 11 and Ubuntu",
+     "ok": false
+    },
+    {
+     "check": "Owner approved this version",
+     "ok": false
+    }
+   ]
+  },
+  {
+   "version": "0.3",
+   "name": "Library",
+   "status": "planned",
+   "why": "Turn existing folders into a searchable library with no import.",
+   "outcome": "Indexer, watcher, thumbnails, timeline, search with the query language.",
+   "items": [
+    {
+     "id": "L-31",
+     "title": "Indexer and watcher",
+     "status": "todo"
+    },
+    {
+     "id": "L-32",
+     "title": "Thumbnails, visible first",
+     "status": "todo"
+    },
+    {
+     "id": "L-33",
+     "title": "Timeline, folders, albums, music and videos views",
+     "status": "todo"
+    },
+    {
+     "id": "L-34",
+     "title": "Search and smart albums",
+     "status": "todo"
+    }
+   ],
+   "gate": [
+    {
+     "check": "Gate green on Windows, Ubuntu (latest + 22.04) and macOS CI, plus deny, msrv, typos",
+     "ok": false
+    },
+    {
+     "check": "Budgets in PLAN.md §2 measured and met (docs/perf.md)",
+     "ok": false
+    },
+    {
+     "check": "Goldens: both themes, LTR and RTL",
+     "ok": false
+    },
+    {
+     "check": "Owner tested the app-build artifact on Windows 11 and Ubuntu",
+     "ok": false
+    },
+    {
+     "check": "Owner approved this version",
+     "ok": false
+    }
+   ]
+  },
+  {
+   "version": "0.4",
+   "name": "Organise",
+   "status": "planned",
+   "why": "The features everyone needs without AI.",
+   "outcome": "Duplicates, wallpaper manager, map, batch tools.",
+   "items": [
+    {
+     "id": "L-41",
+     "title": "Duplicates and near-duplicates",
+     "status": "todo"
+    },
+    {
+     "id": "L-42",
+     "title": "Wallpaper manager per monitor",
+     "status": "todo"
+    },
+    {
+     "id": "L-43",
+     "title": "Batch tools and storage insights",
+     "status": "todo"
+    }
+   ],
+   "gate": [
+    {
+     "check": "Gate green on Windows, Ubuntu (latest + 22.04) and macOS CI, plus deny, msrv, typos",
+     "ok": false
+    },
+    {
+     "check": "Budgets in PLAN.md §2 measured and met (docs/perf.md)",
+     "ok": false
+    },
+    {
+     "check": "Goldens: both themes, LTR and RTL",
+     "ok": false
+    },
+    {
+     "check": "Owner tested the app-build artifact on Windows 11 and Ubuntu",
+     "ok": false
+    },
+    {
+     "check": "Owner approved this version",
+     "ok": false
+    }
+   ]
+  },
+  {
+   "version": "0.5",
+   "name": "Sources",
+   "status": "planned",
+   "why": "Use the self-hosted servers people already run.",
+   "outcome": "Immich, OpenSubsonic and Jellyfin in the same views.",
+   "items": [
+    {
+     "id": "L-51",
+     "title": "Immich adapter",
+     "status": "todo"
+    },
+    {
+     "id": "L-52",
+     "title": "OpenSubsonic adapter",
+     "status": "todo"
+    },
+    {
+     "id": "L-53",
+     "title": "Jellyfin adapter",
+     "status": "todo"
+    }
+   ],
+   "gate": [
+    {
+     "check": "Gate green on Windows, Ubuntu (latest + 22.04) and macOS CI, plus deny, msrv, typos",
+     "ok": false
+    },
+    {
+     "check": "Budgets in PLAN.md §2 measured and met (docs/perf.md)",
+     "ok": false
+    },
+    {
+     "check": "Goldens: both themes, LTR and RTL",
+     "ok": false
+    },
+    {
+     "check": "Owner tested the app-build artifact on Windows 11 and Ubuntu",
+     "ok": false
+    },
+    {
+     "check": "Owner approved this version",
+     "ok": false
+    }
+   ]
+  },
+  {
+   "version": "0.6",
+   "name": "Extensions",
+   "status": "planned",
+   "why": "AI and heavy features as separate processes, so the core stays light.",
+   "outcome": "Extension host and the SIQE client.",
+   "items": [
+    {
+     "id": "L-61",
+     "title": "Extension host (JSON-RPC over stdio)",
+     "status": "todo"
+    },
+    {
+     "id": "L-62",
+     "title": "SIQE extension (docs/integrations/siqe.md)",
+     "status": "todo"
+    }
+   ],
+   "gate": [
+    {
+     "check": "Gate green on Windows, Ubuntu (latest + 22.04) and macOS CI, plus deny, msrv, typos",
+     "ok": false
+    },
+    {
+     "check": "Budgets in PLAN.md §2 measured and met (docs/perf.md)",
+     "ok": false
+    },
+    {
+     "check": "Goldens: both themes, LTR and RTL",
+     "ok": false
+    },
+    {
+     "check": "Owner tested the app-build artifact on Windows 11 and Ubuntu",
+     "ok": false
+    },
+    {
+     "check": "Owner approved this version",
+     "ok": false
+    }
+   ]
+  },
+  {
+   "version": "1.0",
+   "name": "Stable",
+   "status": "planned",
+   "why": "Installable, signed builds for everyone.",
+   "outcome": "Signed installers on all three systems, docs and polish.",
+   "items": [
+    {
+     "id": "L-91",
+     "title": "Installers: setup exe, AppImage, deb, rpm, Flatpak, dmg",
+     "status": "todo"
+    },
+    {
+     "id": "L-92",
+     "title": "Signed update channel (minisign)",
+     "status": "todo"
+    }
+   ],
+   "gate": [
+    {
+     "check": "Full release train passed",
+     "ok": false
+    },
+    {
+     "check": "Owner approved this version",
+     "ok": false
+    }
+   ]
+  }
+ ],
+ "criticalPath": [
+  "L-08",
+  "L-06",
+  "L-21",
+  "L-23",
+  "L-11",
+  "L-31"
+ ],
+ "decisions": [
+  {
+   "id": "D-09",
+   "date": "2026-12-06",
+   "decision": "Pro SDLC from the SDLC Kit for every worker; installable test builds on every push",
+   "why": "Owner request",
+   "replaces": ""
+  },
+  {
+   "id": "D-08",
+   "date": "2026-12-06",
+   "decision": "Liquid Glass for media chrome (ADR 0008)",
+   "why": "Spike met the look; frost 13, no shadow",
+   "replaces": ""
+  },
+  {
+   "id": "D-07",
+   "date": "2026-12-06",
+   "decision": "Settings concept 2 (ADR 0007)",
+   "why": "Owner pick",
+   "replaces": ""
+  },
+  {
+   "id": "D-03",
+   "date": "2026-12-06",
+   "decision": "Build order: shell, audio, video, viewer, library",
+   "why": "Solid over fast, one feature at a time",
+   "replaces": ""
+  },
+  {
+   "id": "D-02",
+   "date": "2026-12-06",
+   "decision": "mpv-engine export core with Lucidra's own wgpu import (ADR 0002)",
+   "why": "No iced adapter; wgpu version mismatch",
+   "replaces": ""
+  },
+  {
+   "id": "D-01",
+   "date": "2026-12-06",
+   "decision": "iced 0.14 with wgpu (ADR 0001)",
+   "why": "Same kit as OpenCircle; GPU for video and grids",
+   "replaces": ""
+  }
+ ],
+ "risks": [
+  {
+   "risk": "wgpu idle memory above the 80 MB budget",
+   "impact": "high",
+   "likelihood": "medium",
+   "mitigation": "Measure on real GPUs early; lazy-init pipelines",
+   "status": "open"
+  },
+  {
+   "risk": "libmpv bundling on Windows and macOS",
+   "impact": "high",
+   "likelihood": "medium",
+   "mitigation": "Packaging smoke in spike CI; pinned checksums",
+   "status": "open"
+  },
+  {
+   "risk": "Scope creep toward VLC parity",
+   "impact": "medium",
+   "likelihood": "high",
+   "mitigation": "One feature per PR; parity list with priorities",
+   "status": "open"
+  }
+ ],
+ "parked": [
+  {
+   "item": "Lucidra Hub (own sync)",
+   "why": "Design only until the owner says go",
+   "revisit": "after 0.6"
+  }
+ ],
+ "changelog": [
+  {
+   "date": "2026-12-06",
+   "change": "Roadmap created from PLAN.md and docs/STATUS.md when the project adopted the SDLC Kit (draft)."
+  }
+ ],
+ "archive": []
+}

@@ -1,0 +1,3 @@
+# Full 2x frames are large; CI uploads them as artifacts. Crops of them are committed.
+results/*-2880x1800.png
+ci-results/

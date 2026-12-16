@@ -1,0 +1,73 @@
+[package]
+name = "lucidra-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+default-run = "nyra"
+build = "build.rs"
+
+[features]
+# The Viewer's decoders (ADR 0011 §8): libjpeg-turbo on by default (needs cmake; nasm for SIMD);
+# AVIF needs the system's libdav1d (on in the Linux and macOS builds). A Windows-target clippy from
+# Linux runs with `--no-default-features` (no cross C build).
+default = ["turbo"]
+turbo = ["lucidra-media/turbo"]
+avif = ["lucidra-media/avif"]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "nyra"
+path = "src/main.rs"
+
+[dependencies]
+lucidra-core = { path = "../lucidra-core" }
+lucidra-kit = { path = "../lucidra-kit" }
+lucidra-media = { path = "../lucidra-media", default-features = false }
+lucidra-player = { path = "../lucidra-player" }
+lucidra-library = { path = "../lucidra-library" }
+lucidra-platform = { path = "../lucidra-platform" }
+lucidra-sources = { path = "../lucidra-sources" }
+lucidra-ext = { path = "../lucidra-ext" }
+# The build's git hash (About); a crate of its own so only its readers rebuild per commit.
+lucidra-build-id = { path = "../lucidra-build-id" }
+# The UI toolkit (ADR 0001): the same iced the kit builds, with the kit's features (wgpu +
+# tiny-skia fallback, x11, wayland, thread-pool executor, linux theme detection). No new crate,
+# no size impact. MIT.
+iced = { version = "0.14", default-features = false }
+# `image::allocate` (the Viewer uploads a decoded level and swaps it in once it is on the GPU,
+# ADR 0011 §5): iced re-exports it only with its `image` feature, which would also build `image`'s
+# default codecs. The same iced_runtime iced already builds: no new crate. MIT.
+iced_runtime = "0.14"
+# The system's open dialog (Ctrl+O, AC-AUDIO-1). MIT. 0.17 (0.18 needs Rust 1.92 > MSRV 1.88).
+# No default features: `xdg-portal` alone — the portal over a run-time-loaded libdbus, zenity as
+# the fallback; no GTK at build or run time, no async runtime. Windows/macOS: the native dialogs
+# (windows-sys / objc2, already in the tree through winit). +2 crates on Linux (pollster,
+# percent-encoding). Binary size: docs/perf.md.
+rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"] }
+
+# Windows: the window's HWND for the snap-layout hit test (lucidra_platform::snap). The
+# raw-window-handle iced and winit already build (0.6); no new crate. MIT OR Apache-2.0 OR Zlib.
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+
+# The exe's icon and version info (build.rs; Windows hosts only, so Linux/macOS never build it).
+# Writes an .rc and runs the SDK's rc.exe; no runtime code, nothing in the binary but the resource.
+# default-features off: no toml (it reads nothing from Cargo.toml). MIT.
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
+[dev-dependencies]
+serde_json = "1"
+# Font coverage of the string tables (already in the tree via cosmic-text; tests only).
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+# The shell's goldens draw its view headlessly (kit `testing::render_png`); never in the binary.
+lucidra-kit = { path = "../lucidra-kit", features = ["testing"] }
+# The Viewer's tests: tiny images generated in the test (never in the binary).
+lucidra-media = { path = "../lucidra-media", default-features = false, features = ["testing"] }
+# The file operations' tests (Del, Undo, F2 on real files): a scratch folder and the trash probe.
+lucidra-platform = { path = "../lucidra-platform", features = ["testing"] }
