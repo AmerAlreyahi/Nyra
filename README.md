@@ -5,17 +5,19 @@
 **Open any photo, video or song instantly — and turn the folders you already have into a fast,
 beautiful, searchable library. No cloud. No import step. No account.**
 
-[![CI](https://github.com/AmerAlreyahi/lucidra/actions/workflows/ci.yml/badge.svg)](https://github.com/AmerAlreyahi/lucidra/actions/workflows/ci.yml)
+[![CI](https://github.com/AmerAlreyahi/Nyra/actions/workflows/ci.yml/badge.svg)](https://github.com/AmerAlreyahi/Nyra/actions/workflows/ci.yml)
 [![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
-![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha%20(design%20phase)-orange)
+[![Release](https://img.shields.io/github/v/release/AmerAlreyahi/Nyra?include_prereleases)](https://github.com/AmerAlreyahi/Nyra/releases/latest)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
 
 </div>
 
-> **Status: pre-alpha, design phase.** There is nothing to install yet. The design system,
-> screen designs and technical spikes are being built now — follow the
-> [live status](docs/STATUS.md) and the [roadmap](docs/roadmap.md). Releases will appear on the
-> [Releases page](https://github.com/AmerAlreyahi/lucidra/releases) once Phase 1 ships.
+> **Version 0.1.0, the first public release.** Download it from the
+> [latest release](https://github.com/AmerAlreyahi/Nyra/releases/latest): a Windows installer or
+> portable zip, a Linux AppImage or tarball, and a macOS disk image (Apple Silicon). The builds
+> are not code-signed yet, so Windows SmartScreen and macOS Gatekeeper will ask before the first
+> start. The self-hosted sources (Immich, Navidrome / OpenSubsonic, Jellyfin) and SIQE come next,
+> in v0.2. Follow the [live status](docs/STATUS.md) and the [roadmap](docs/roadmap.md).
 
 ## What Nyra is
 
@@ -88,8 +90,8 @@ Mobile platforms are out of scope. Details: [docs/platform-status.md](docs/platf
 Requires the stable Rust toolchain (pinned by `rust-toolchain.toml`).
 
 ```bash
-git clone https://github.com/AmerAlreyahi/lucidra.git
-cd lucidra
+git clone https://github.com/AmerAlreyahi/Nyra.git
+cd Nyra
 cargo build --release
 ```
 
@@ -130,16 +132,13 @@ Full plan: [PLAN.md](PLAN.md)
 | Version | Content |
 |---|---|
 | v0.0 | Design system, screen designs, technical spikes |
-| v0.1 | Image viewer |
-| v0.2 | Video and audio player |
-| v0.3 | Library: indexer, timeline, search, albums |
-| v0.4 | Organise: duplicates, wallpaper manager, map, batch tools |
-| v0.5 | Self-hosted sources: Immich, OpenSubsonic, Jellyfin |
-| v0.6 | Extensions and AI hooks |
-| v1.0 | Signed installers on all three platforms |
+| **v0.1.0** (released) | Image viewer, video and audio player, library: timeline, search, albums, wallpaper |
+| v0.2 | Self-hosted sources (Immich, Navidrome / OpenSubsonic, Jellyfin) and the extension host with SIQE |
+| v0.3 | Organise: duplicates, map, batch tools |
+| v1.0 | Signed installers on all three platforms; the Microsoft Store |
 
 Live tracking: [docs/roadmap.md](docs/roadmap.md) and the
-[issues](https://github.com/AmerAlreyahi/lucidra/issues).
+[issues](https://github.com/AmerAlreyahi/Nyra/issues).
 
 ## Contributing
 
