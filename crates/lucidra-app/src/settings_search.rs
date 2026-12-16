@@ -89,7 +89,7 @@ impl Spot {
             Spot::Volume => 0.6,
             Spot::Skip | Spot::MediaKeys | Spot::KeepPlaying => 1.0,
             Spot::Themes => 0.2,
-            Spot::Language => 0.72,
+            Spot::Language => 0.3,
             // ponytail: eyeballed from the page's section heights (Glass sits between the
             // motion rows and Density, as in the dialog); measure the real offsets if a row ever
             // lands below the fold.
@@ -162,7 +162,7 @@ pub static INDEX: [Entry; 40] = [
         |s| s.kw_theme,
     ),
     row(
-        P::Appearance,
+        P::General,
         Spot::Language,
         |s| s.app_language,
         |s| s.app_language_d,

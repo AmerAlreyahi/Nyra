@@ -63,6 +63,8 @@ winresource = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 serde_json = "1"
+# Font coverage of the string tables (already in the tree via cosmic-text; tests only).
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 # The shell's goldens draw its view headlessly (kit `testing::render_png`); never in the binary.
 lucidra-kit = { path = "../lucidra-kit", features = ["testing"] }
 # The Viewer's tests: tiny images generated in the test (never in the binary).
