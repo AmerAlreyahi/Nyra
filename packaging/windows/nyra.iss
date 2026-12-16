@@ -37,10 +37,14 @@ OutputBaseFilename=Nyra-Setup-x64
 SetupIconFile=..\icons\nyra.ico
 UninstallDisplayIcon={app}\nyra.exe
 UninstallDisplayName=Nyra
-LicenseFile={#Source}\LICENSE.txt
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+; OpenCircle's installer look (owner, 2026-12-16): a navy side panel with the logo and a cyan edge,
+; the icon tile at the top, pale pages; no licence page (LICENSE.txt is still installed)
+WizardImageFile=wizard\side-100.bmp,wizard\side-150.bmp,wizard\side-200.bmp
+WizardSmallImageFile=wizard\small-100.bmp,wizard\small-150.bmp,wizard\small-200.bmp
+WizardImageStretch=no
 CloseApplications=yes
 ; Explorer refreshes "Open with" at once (review should-fix 10); also makes the installer call SHChangeNotify, so the Start menu drops the old icon
 ChangesAssociations=yes
@@ -186,3 +190,17 @@ Name: "{autodesktop}\Nyra"; Filename: "{app}\nyra.exe"; Tasks: desktopicon
 [Run]
 Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden skipifdoesntexist; StatusMsg: "Refreshing the icon cache..."
 Filename: "{app}\nyra.exe"; Description: "{cm:LaunchProgram,Nyra}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+// The pale page colour of OpenCircle's installer (#F0F7FF; TColor is $00BBGGRR).
+procedure InitializeWizard;
+var
+  Pale: TColor;
+begin
+  Pale := $00FFF7F0;
+  WizardForm.Color := Pale;
+  WizardForm.WelcomePage.Color := Pale;
+  WizardForm.FinishedPage.Color := Pale;
+  WizardForm.InnerPage.Color := Pale;
+  WizardForm.MainPanel.Color := Pale;
+end;
