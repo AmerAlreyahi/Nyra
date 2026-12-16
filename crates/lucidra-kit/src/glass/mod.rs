@@ -352,6 +352,23 @@ pub fn draw(
     dark: bool,
     rim: bool,
 ) -> bool {
+    let mut material = self::style().material(themes::c().accent, dark);
+    if !rim {
+        material = material.rimless();
+    }
+    draw_material(renderer, theme, style, bounds, radius, dark, material)
+}
+
+/// [`draw`] with the glass's `material` given (the dialogs' veil is blur alone).
+pub fn draw_material(
+    renderer: &mut iced::Renderer,
+    theme: &iced::Theme,
+    style: &renderer::Style,
+    bounds: Rectangle,
+    radius: f32,
+    dark: bool,
+    mut material: material::Material,
+) -> bool {
     // (support unknown: drawn, so the pipeline gets made, over the caller's flat face)
     if !enabled() || !matches!(renderer, iced::Renderer::Primary(_)) || support() == Some(false) {
         return false;
@@ -373,11 +390,6 @@ pub fn draw(
     let bounds = shift.map(bounds);
     let radius = radius * shift.scale;
     let epoch = EPOCH.load(Ordering::Relaxed);
-    let look = self::style();
-    let mut material = look.material(themes::c().accent, dark);
-    if !rim {
-        material = material.rimless();
-    }
     if let Some(sat) = test_sat() {
         material.sat = sat;
     }

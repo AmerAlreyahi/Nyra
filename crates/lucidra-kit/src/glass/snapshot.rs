@@ -118,6 +118,9 @@ pub fn veil<'a, M: 'a>() -> Element<'a, M> {
     )
 }
 
+/// The veil's blur radius (pt): the glass's own frost.
+const VEIL_FROST: f32 = 16.0;
+
 struct Veil;
 
 impl<M> wrap::Hook<M> for Veil {
@@ -133,7 +136,8 @@ impl<M> wrap::Hook<M> for Veil {
         _: &Rectangle,
     ) {
         let dark = themes::oled() || !themes::current().light;
-        let _ = super::draw(renderer, theme, style, layout.bounds(), 0.0, dark, false);
+        let blur = super::material::Material::blur_only(VEIL_FROST);
+        let _ = super::draw_material(renderer, theme, style, layout.bounds(), 0.0, dark, blur);
     }
 }
 

@@ -133,12 +133,17 @@ pub fn over_rising<'a, Message: Clone + 'a>(
 /// The dim behind a dialog; a press on it sends `close` (mouse only: Esc is the host's). Its
 /// colour is read when it is drawn, so a fade scope dims it by its opacity.
 fn dim<'a, Message: Clone + 'a>(close: Message) -> Element<'a, Message> {
+    dim_of(fixed::MODAL_DIM, close)
+}
+
+/// [`dim`] in `colour`.
+fn dim_of<'a, Message: Clone + 'a>(colour: iced::Color, close: Message) -> Element<'a, Message> {
     mouse_area(
         container(iced::widget::Space::new())
             .width(Fill)
             .height(Fill)
-            .style(|_| container::Style {
-                background: Some(super::fade::apply(fixed::MODAL_DIM).into()),
+            .style(move |_| container::Style {
+                background: Some(super::fade::apply(colour).into()),
                 ..container::Style::default()
             }),
     )
@@ -191,13 +196,21 @@ fn layered_with<'a, Message: Clone + 'a>(
     let dimmer = |close: Message| -> Element<'a, Message> {
         match blur {
             false => dim(close),
+            // (the blurred page is dimmed lightly, with or without glass: it stays in view)
             true => stack![
                 super::glass::veil(),
+                // (OLED stays dark: black over the blur, then the full dim)
                 match super::themes::oled() {
                     true => black_veil(),
                     false => iced::widget::Space::new().into(),
                 },
-                dim(close)
+                dim_of(
+                    match super::themes::oled() {
+                        true => fixed::MODAL_DIM,
+                        false => fixed::MODAL_DIM_BLURRED,
+                    },
+                    close
+                )
             ]
             .width(Fill)
             .height(Fill)
