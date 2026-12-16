@@ -57,6 +57,11 @@ pub(super) fn lead(keyboard: bool) {
 }
 
 thread_local! {
+    /// The id of the stop `HOLD` is for (none: it has no id).
+    static HOLD_ON: std::cell::RefCell<Option<Id>> = const { std::cell::RefCell::new(None) };
+}
+
+thread_local! {
     /// A stop in the scope is focused by the keyboard right now (Tab landed on one, or a key
     /// acted on one): the floating chrome stays up for it. Unlike `KEYBOARD` it is not set by a
     /// Tab that found nothing to focus, and a pointer move or press lets go of it.
@@ -66,6 +71,19 @@ thread_local! {
 /// A control is focused by the keyboard (the chrome holds still for it, AC-UXF-1).
 pub fn holding() -> bool {
     HOLD.get()
+}
+
+/// The keyboard holds the stop with this `id` (`Stop::id`): focused by Tab or acted on by a key,
+/// and no pointer move since. Other stops holding do not count (a film card's ✕ is shown for its
+/// own focus only).
+pub fn holding_on(id: &'static str) -> bool {
+    HOLD.get() && HOLD_ON.with_borrow(|h| h.as_ref() == Some(&Id::new(id)))
+}
+
+/// The keyboard holds the stop `id` (none: an unnamed one).
+fn hold(id: Option<Id>) {
+    HOLD_ON.with_borrow_mut(|h| *h = id);
+    HOLD.set(true);
 }
 
 /// Lets go of the hold (a screen opened: whatever was focused before is not on it).
@@ -417,7 +435,7 @@ impl<Message: Clone> Widget<Message, T, R> for Stop<'_, Message> {
         }
         if let (Some(arrows), Some((dx, dy))) = (&self.arrows, arrow_dir(event)) {
             lead(true);
-            HOLD.set(true);
+            hold(self.id.clone());
             if let Some(m) = arrows(dx, dy) {
                 shell.publish(m);
             }
@@ -434,7 +452,7 @@ impl<Message: Clone> Widget<Message, T, R> for Stop<'_, Message> {
             None => return,
         };
         lead(true);
-        HOLD.set(true);
+        hold(self.id.clone());
         if let Some(m) = sent {
             shell.publish(m);
         }
@@ -559,15 +577,18 @@ pub fn nth(n: usize) -> impl Operation {
 struct Count {
     total: usize,
     focused: Option<usize>,
+    /// The focused stop's id.
+    id: Option<Id>,
 }
 
 impl Operation for Count {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
         operate(self);
     }
-    fn focusable(&mut self, _: Option<&Id>, _: Rectangle, state: &mut dyn operation::Focusable) {
+    fn focusable(&mut self, id: Option<&Id>, _: Rectangle, state: &mut dyn operation::Focusable) {
         if state.is_focused() {
             self.focused = Some(self.total);
+            self.id = id.cloned();
         }
         self.total += 1;
     }
@@ -787,7 +808,10 @@ impl<Message> Widget<Message, T, R> for Scope<'_, Message> {
         self.content
             .as_widget_mut()
             .operate(child, layout, renderer, &mut n);
-        HOLD.set(n.focused.is_some());
+        match n.focused {
+            Some(_) => hold(n.id.take()),
+            None => HOLD.set(false),
+        }
         lead(true);
         shell.capture_event();
         shell.request_redraw();

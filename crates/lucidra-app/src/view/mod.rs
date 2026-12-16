@@ -470,12 +470,15 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     ])
     .spacing(8)
     .align_y(Center);
-    // macOS: the traffic lights sit at the left (in either language), Lucidra's buttons nowhere
+    // macOS: the traffic lights sit at the left (in either language), Lucidra's buttons nowhere.
+    // Elsewhere the mark lines up with the sidebar rows' icons (owner 2026-12-16).
     let start: Element<'a, Message> = match NATIVE_BUTTONS {
         true => iced::widget::row![Space::new().width(TRAFFIC_LIGHTS_W), start]
             .align_y(Center)
             .into(),
-        false => start.into(),
+        false => container(start)
+            .padding(dir::pad(Padding::ZERO.left(MARK_INSET)))
+            .into(),
     };
     let progress = library::progress(state, s);
     // (while indexing, the line and its bar sit before the window buttons; both sides widen so
@@ -584,6 +587,9 @@ fn bar_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> 
 
 /// The mark in the bar (the design's 22 px).
 const LOGO: u32 = 22;
+/// How far the start group moves in so the mark's left edge is over the sidebar rows' icons
+/// (the body's gutter plus the icon's inset in its row, less the bar's own side padding).
+pub const MARK_INSET: f32 = GUTTER + lucidra_kit::sidebar::ICON_INSET - BAR_PAD;
 /// The bar's side padding: the window buttons sit 8 px from the window's edge (inside the rim).
 pub const BAR_PAD: f32 = 8.0;
 /// The window's rim while it is not maximised.
