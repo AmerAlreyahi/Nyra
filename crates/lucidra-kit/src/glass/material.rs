@@ -88,6 +88,31 @@ impl Material {
         }
     }
 
+    /// Frosted and nothing else: the backdrop blurred by `frost` pt, untoned, untinted, no
+    /// bevel, rim or edge (a dialog's veil: the page behind keeps its own colours, the
+    /// caller's dim sets how dark it is).
+    pub const fn blur_only(frost: f32) -> Self {
+        let none = Tone {
+            lift: 0.0,
+            luminance: 0.0,
+            luminance_mix: 0.0,
+            lighten: 0.0,
+            darken_to: 0.0,
+            darken: 0.0,
+        };
+        Self {
+            refraction: 0.0,
+            depth: 0.0,
+            dispersion: 0.0,
+            frost,
+            adaptive: false,
+            light_tone: none,
+            dark_tone: none,
+            tint: [0.0; 4],
+            ..Self::lucidra().rimless()
+        }
+    }
+
     /// `Glass.regular`: adaptive glass for bars, buttons, menus and anything with text.
     pub const fn regular() -> Self {
         Self {

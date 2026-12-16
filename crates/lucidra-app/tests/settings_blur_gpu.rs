@@ -100,3 +100,62 @@ fn settings_blurs_the_window_behind_it_with_one_capture() {
         );
     }
 }
+
+/// Mean luma (0..255) of the strip left of the dialog: the sidebar and the page's edge.
+fn strip_luma(f: &[u8]) -> f64 {
+    let (mut sum, mut n) = (0f64, 0f64);
+    for y in 100..700usize {
+        for x in 20..110usize {
+            let i = (y * 1280 + x) * 4;
+            sum += 0.2126 * f64::from(f[i])
+                + 0.7152 * f64::from(f[i + 1])
+                + 0.0722 * f64::from(f[i + 2]);
+            n += 1.0;
+        }
+    }
+    sum / n
+}
+
+/// The page behind a dialog stays in view (owner 2026-12-16: "i said blur it, not hide it"):
+/// on the GPU path (blur) it keeps at least half of its brightness behind Settings and behind the
+/// search window, in a dark and a light theme. Before the fix the veil was an opaque dark glass
+/// face under a 55 % dim: ~0.1.
+#[test]
+fn ac_modal_bg_1_the_page_behind_stays_visible_on_the_gpu_path() {
+    let _g = GPU.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut r) = gpu::renderer() else {
+        assert!(
+            std::env::var_os("LUCIDRA_REQUIRE_GPU").is_none(),
+            "no adapter"
+        );
+        return;
+    };
+    common::gpu();
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        for open in [Message::OpenSettings, Message::FocusSearch] {
+            let mut s = state(ThemeId::Sapphire);
+            s.settings.appearance.mode = mode;
+            s.window_size = SIZE;
+            let _ = s.update(Message::Opened(iced::window::Id::unique()));
+            let mut kept = Kept::default();
+            let _ = draw(&mut r, &s, &mut kept);
+            let page = strip_luma(&draw(&mut r, &s, &mut kept));
+            let _ = s.update(open.clone());
+            let t0 = s.now;
+            let mut f = Vec::new();
+            for i in 0..=40u64 {
+                let _ = s.update(Message::Tick(t0 + Duration::from_millis(i * 16)));
+                f = draw(&mut r, &s, &mut kept);
+            }
+            let behind = strip_luma(&f);
+            eprintln!(
+                "{mode:?} {open:?}: page {page:.1}, behind the dialog {behind:.1}, ratio {:.2}",
+                behind / page
+            );
+            assert!(
+                behind >= page * 0.5,
+                "{mode:?}: the page behind is visible ({behind:.1} of {page:.1})"
+            );
+        }
+    }
+}
