@@ -927,6 +927,58 @@ fn ac_sa2_2_search_window_goldens() {
     });
 }
 
+/// The Latin-script languages (AC-LL-6, owner 2026-12-16): Settings > General in German (the
+/// longest words) and French at 1280 x 800, Daylight and Sapphire, LTR. Files:
+/// `shell-ll-general-<code>-<theme>-ltr@1x.png`. (Not at the narrowest window: there every
+/// `setting_row` loses its text in English too, a separate bug.)
+#[test]
+fn ac_ll_6_settings_general_in_german_and_french() {
+    let cases = [
+        (ThemeId::Daylight, Direction::Ltr),
+        (ThemeId::Sapphire, Direction::Ltr),
+    ];
+    for code in ["de", "fr"] {
+        check_cases(&format!("ll-general-{code}"), &cases, &[1.0], |s| {
+            s.settings.appearance.language = code.into();
+            let _ = s.update(Message::OpenSettings);
+            let _ = s.update(Message::SettingsPage(SettingsPage::General));
+            assert_eq!(s.modal, Modal::Settings(SettingsPage::General));
+        });
+    }
+}
+
+/// AC-LL-7: the language list on Settings > General, open (a click on its opener): each language
+/// by its own name, the current one marked, the list scrolling past ten rows; Daylight LTR and
+/// Sapphire RTL. Files: `shell-ll-dropdown-open-<theme>-<dir>@1x.png`.
+#[test]
+fn ac_ll_7_language_dropdown_open() {
+    if !testing::goldens_comparable() {
+        return;
+    }
+    let update = std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some();
+    // (the opener, as the closed page draws it: the control column at the row's end)
+    for (theme, dir, x) in [
+        (ThemeId::Daylight, Direction::Ltr, 944.0),
+        (ThemeId::Sapphire, Direction::Rtl, 336.0),
+    ] {
+        let mut s = state(theme, dir);
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::SettingsPage(SettingsPage::General));
+        let before = lucidra_kit::themes::base();
+        lucidra_kit::themes::set(theme.theme());
+        let _dir = lucidra_kit::dir::scope(dir.is_rtl());
+        let at = iced::Point::new(x, 362.0);
+        let px = testing::shot::after_clicks(|| lucidra_app::view::view(&s), SIZE, &[at]);
+        lucidra_kit::themes::set(before);
+        let name = format!("shell-ll-dropdown-open-{}-{}@1x", theme.id(), dir.id());
+        let (w, h) = (SIZE.width as u32, SIZE.height as u32);
+        match update {
+            true => testing::write_png(&file(&name), w, h, &px).unwrap(),
+            false => testing::golden::compare_at(&file(&name), "shell", &name, w, h, &px).unwrap(),
+        }
+    }
+}
+
 // ---- the wide song view: one centred group, and the Up next button toggles the column ----
 
 /// The song expanded in a `size` window with the column open or closed.

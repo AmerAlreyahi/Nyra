@@ -348,3 +348,29 @@ fn owner_2026_12_15_another_chip_switches_in_one_press() {
     ask(&mut s, music_filter::Msg::Open(Field::Album));
     assert_eq!(s.library.music.open, Some(Field::Album));
 }
+
+/// AC-LL-6: the Music page with its filter chips and an open checklist in German (the longest
+/// words) and French, Daylight and Sapphire, LTR (`music-filters-ll-<code>-...`).
+#[test]
+fn ac_ll_6_golden_german_and_french() {
+    for code in ["de", "fr"] {
+        goldens::check_in(
+            "music-filters",
+            "music-filters",
+            &format!("ll-{code}"),
+            state,
+            |s| {
+                s.settings.appearance.language = code.into();
+                ask(
+                    s,
+                    music_filter::Msg::Toggle(Field::Artist, "Nour Khalil".into()),
+                );
+                ask(s, music_filter::Msg::Open(Field::Year));
+                let _ = s.update(Message::Tick(s.now + Duration::from_secs(9)));
+                warm(s);
+            },
+            &[("daylight", 24), ("sapphire", 24)],
+            &[Direction::Ltr],
+        );
+    }
+}
