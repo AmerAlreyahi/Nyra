@@ -144,7 +144,7 @@ fn ac_about_1_card_and_ac_about_3_links_open_the_browser() {
         s.about_licence_link,
         s.about_credits,
         "Amer Alreyahi",
-        "Creator · \u{2066}@AmerAlreyahi\u{2069}",
+        "Solution Architect",
         "GitHub",
     ] {
         assert!(has(&shown, w), "missing {w}: {shown:?}");
