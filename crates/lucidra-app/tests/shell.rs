@@ -1080,3 +1080,39 @@ fn ac_swt_4_goldens_wide_open_and_closed() {
         check_at(name, size, &cases, &[1.0], |s| expand_wide(s, size, open));
     }
 }
+
+/// The y range of the pixels that differ between two renders, over the whole stage.
+fn diff_y(a: &[u8], b: &[u8], size: Size) -> Option<(usize, usize)> {
+    let (w, h) = (size.width as usize, size.height as usize);
+    let rows =
+        (0..h).filter(|&y| (0..w).any(|x| a[(y * w + x) * 4..][..3] != b[(y * w + x) * 4..][..3]));
+    rows.fold(None, |r, y| {
+        Some(r.map_or((y, y + 1), |(lo, hi)| (lo.min(y), hi.max(y + 1))))
+    })
+}
+
+/// AC-SWT-5: the cover sits at the same y with the column open and closed, and the cover
+/// (art) is vertically centred in the window's free height, at 1920x1080 and 1280x800 (LTR, RTL).
+#[test]
+fn ac_swt_5_cover_is_at_the_same_height_open_and_closed() {
+    for size in [Size::new(1920.0, 1080.0), Size::new(1280.0, 800.0)] {
+        for dir in Direction::ALL {
+            let y_of = |open: bool| {
+                let s = expanded_wide(ThemeId::Sapphire, dir, size, open);
+                let mut bare = expanded_wide(ThemeId::Sapphire, dir, size, open);
+                without_cover(&mut bare);
+                diff_y(&draw(&s, size, dir), &draw(&bare, size, dir), size).expect("cover")
+            };
+            let (open, closed) = (y_of(true), y_of(false));
+            assert_eq!(open, closed, "{size:?} {dir:?}: cover y differs");
+            // (art + title + byline are the block: its centre is the window's, within a few px)
+            let art_mid = (open.0 + open.1) as f32 / 2.0;
+            let block_mid = art_mid + (16.0 + 24.0 + 4.0 + 16.0) / 2.0;
+            assert!(
+                (block_mid - size.height / 2.0).abs() <= 8.0,
+                "{size:?} {dir:?}: block centre {block_mid}, window {}",
+                size.height / 2.0
+            );
+        }
+    }
+}
