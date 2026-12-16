@@ -1,6 +1,6 @@
 Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
-Inter.ttf here is a subset (Latin-1, weights 400-700) of the original font.
+Inter.ttf here is a subset (Latin-1 and Latin Extended-A, weights 400-700) of the original font (scripts/fonts/subset_inter.py).
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

@@ -87,12 +87,26 @@ pub fn check(
     make: impl Fn() -> State,
     prepare: impl Fn(&mut State),
 ) {
+    let all = [("daylight", 24), ("sapphire", 24), ("oled", 0)];
+    check_in(feature, prefix, name, make, prepare, &all, &Direction::ALL);
+}
+
+/// `check` in the given themes (id, slack) and directions only.
+pub fn check_in(
+    feature: &str,
+    prefix: &str,
+    name: &str,
+    make: impl Fn() -> State,
+    prepare: impl Fn(&mut State),
+    themes: &[(&str, u8)],
+    dirs: &[Direction],
+) {
     if !testing::goldens_comparable() {
         return;
     }
     let mut failed = Vec::new();
-    for (id, slack) in [("daylight", 24), ("sapphire", 24), ("oled", 0)] {
-        for dir in Direction::ALL {
+    for &(id, slack) in themes {
+        for &dir in dirs {
             let mut s = make();
             s.settings.appearance.language = match dir {
                 Direction::Ltr => "en".into(),
