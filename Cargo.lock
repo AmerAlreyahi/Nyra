@@ -2391,7 +2391,7 @@ checksum = "7f66e8d5d03f609abc3a39e6f08e4164ebf1447a732906d39eb9b99b7919ef39"
 
 [[package]]
 name = "lucidra-app"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "iced",
  "iced_runtime",
@@ -2413,11 +2413,11 @@ dependencies = [
 
 [[package]]
 name = "lucidra-build-id"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "lucidra-core"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "dirs",
  "libc",
@@ -2430,7 +2430,7 @@ dependencies = [
 
 [[package]]
 name = "lucidra-design"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "iced",
  "lucidra-kit",
@@ -2439,14 +2439,14 @@ dependencies = [
 
 [[package]]
 name = "lucidra-ext"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "lucidra-core",
 ]
 
 [[package]]
 name = "lucidra-kit"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "iced",
  "iced_runtime",
@@ -2459,7 +2459,7 @@ dependencies = [
 
 [[package]]
 name = "lucidra-library"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "blake3",
  "image",
@@ -2472,7 +2472,7 @@ dependencies = [
 
 [[package]]
 name = "lucidra-media"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "image",
  "jxl-oxide",
@@ -2492,7 +2492,7 @@ dependencies = [
 
 [[package]]
 name = "lucidra-platform"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "arboard",
  "dispatch2",
@@ -2511,7 +2511,7 @@ dependencies = [
 
 [[package]]
 name = "lucidra-player"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "image",
  "libc",
@@ -2523,7 +2523,7 @@ dependencies = [
 
 [[package]]
 name = "lucidra-sources"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "lucidra-core",
 ]

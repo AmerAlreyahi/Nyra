@@ -20,3 +20,28 @@ builds/
 **/target-*/
 .lead-reviewed
 BRIEF-*.md
+
+# Internal, local only (owner 2026-12-16): agent rules, plans, handovers, reviews, research,
+# design renders and references, spikes. Not part of the app; kept on the owner's PC.
+/AGENTS.md
+/PLAN.md
+/sdlc.json
+/docs/NEXT_SESSION.md
+/docs/STATUS.md
+/docs/PROJECT_BRIEF.md
+/docs/roadmap.md
+/docs/roadmap.json
+/docs/repo-settings.md
+/docs/sessions
+/docs/reviews
+/docs/research
+/docs/release
+/docs/design/*
+!/docs/design/glass-styles/
+/design/screens
+/design/canvas
+/spikes
+/.github/workflows/spikes.yml
+/scripts/agents
+/scripts/tracking
+/docs/manual-tests/results-*

@@ -1,7 +1,7 @@
 # Spec MR: the six missing soft animations
 
 Owner, 2026-12-12: "Add the missing 6 animations next". Source of truth for values and curves:
-[`docs/design/motion.md`](../design/motion.md) (approved 2026-12-07). The 8 already in the app
+`docs/design/motion.md` (internal) (approved 2026-12-07). The 8 already in the app
 (media chrome, menus, panels, segmented glide, toasts, mini player settle) are not touched.
 
 ## Acceptance criteria

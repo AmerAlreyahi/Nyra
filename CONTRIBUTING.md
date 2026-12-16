@@ -1,13 +1,13 @@
-# Contributing to Lucidra
+# Contributing to Nyra
 
-Thanks for your interest. Lucidra is in its **design phase**: the best contributions right now
-are feedback on the [design review](https://github.com/AmerAlreyahi/lucidra/issues/32), bug
-reports against the spikes, and testing on real hardware.
+Thanks for your interest. Nyra 0.1.0 is out: the best contributions right now are bug reports
+from real use, testing on real hardware, and translations
+([docs/translations](docs/translations/README.md)).
 
 ## Ground rules
 
 - Be kind. The [Code of Conduct](CODE_OF_CONDUCT.md) applies everywhere.
-- Lucidra is **local-first**: no telemetry, no analytics, no network call the user did not
+- Nyra is **local-first**: no telemetry, no analytics, no network call the user did not
   trigger or explicitly enable. PRs that add one will not be merged.
 - User media is sacred: never modify or delete it without an explicit user action; deletions go
   to the trash; originals are never overwritten.
@@ -54,9 +54,5 @@ Look at every changed PNG, and put before/after images in the PR description.
 
 ## Licensing of contributions
 
-Lucidra is GPL-3.0-or-later. By submitting a contribution you agree that it is licensed under
+Nyra is GPL-3.0-or-later. By submitting a contribution you agree that it is licensed under
 GPL-3.0-or-later. Files ported from OpenCircle keep their MIT notice.
-
-## For AI coding agents
-
-Read [AGENTS.md](AGENTS.md) — it is binding for agents working on this repo.
