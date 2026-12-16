@@ -30,12 +30,11 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("lucidra-sources", &["lucidra-core"][..]),
         ("lucidra-ext", &["lucidra-core"][..]),
         // Static design mocks only (PLAN.md §16): never shipped, nothing depends on it.
-        ("lucidra-design", &["lucidra-kit"][..]),
     ])
 }
 
 /// Only these crates may depend on iced (PLAN.md §3).
-const MAY_USE_ICED: &[&str] = &["lucidra-app", "lucidra-kit", "lucidra-design"];
+const MAY_USE_ICED: &[&str] = &["lucidra-app", "lucidra-kit"];
 
 #[test]
 fn crates_depend_only_downwards() {
@@ -76,7 +75,7 @@ fn crates_depend_only_downwards() {
             }
             if dep_name.starts_with("iced") && !MAY_USE_ICED.contains(&name) {
                 wrong.push(format!(
-                    "{name} -> {dep_name} (only app, kit and design may use iced)"
+                    "{name} -> {dep_name} (only app and kit may use iced)"
                 ));
             }
         }

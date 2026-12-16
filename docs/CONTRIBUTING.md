@@ -2,7 +2,7 @@
 
 Thanks for your interest. Nyra 0.1.0 is out: the best contributions right now are bug reports
 from real use, testing on real hardware, and translations
-([docs/translations](docs/translations/README.md)).
+([docs/translations](translations/README.md)).
 
 ## Ground rules
 
@@ -16,7 +16,7 @@ from real use, testing on real hardware, and translations
 ## Developer setup
 
 1. Install Rust stable (the version is pinned by `rust-toolchain.toml`; `rustup` picks it up).
-2. Linux: install the windowing headers listed in the [README](README.md#building-from-source),
+2. Linux: install the windowing headers listed in the [README](../README.md#building-from-source),
    plus `libmpv-dev` once the player lands.
 3. `cargo build` from the repo root.
 
@@ -46,11 +46,11 @@ Look at every changed PNG, and put before/after images in the PR description.
   `fix(player): …`, `docs: …`, `chore: …`.
 - **New dependencies** need a one-line justification in the PR: purpose, size impact, licence.
   Only GPL-3.0-compatible licences. Prefer `default-features = false`.
-- **Performance-sensitive changes** include measured numbers (see [docs/perf.md](docs/perf.md)).
+- **Performance-sensitive changes** include measured numbers (see [docs/perf.md](perf.md)).
 - UI changes: both themes (Daylight, Sapphire), both directions (LTR, RTL), keyboard accessible,
   strings in English and Arabic.
 - Crate boundaries are enforced by a test (`crates/lucidra-app/tests/dependency_direction.rs`);
-  see [docs/architecture.md](docs/architecture.md).
+  see [docs/architecture.md](architecture.md).
 
 ## Licensing of contributions
 

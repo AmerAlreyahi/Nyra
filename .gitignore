@@ -36,10 +36,10 @@ BRIEF-*.md
 /docs/reviews
 /docs/research
 /docs/release
-/docs/design/*
-!/docs/design/glass-styles/
-/design/screens
-/design/canvas
+/docs/design
+/design
+/crates/lucidra-design
+/packaging/store
 /spikes
 /.github/workflows/spikes.yml
 /scripts/agents
