@@ -1763,6 +1763,26 @@ fn review_resume_after_stop_on_a_film_card() {
     );
 }
 
+/// AC-OF-2d: the pointer leaves the window from the film card's ✕ corner: no "left" comes from
+/// the corner, so the window's own `CursorLeft` hides the ✕.
+#[test]
+fn ac_of_2d_leaving_the_window_from_the_corner_hides_the_x() {
+    let (mut s, _fake) = film_playing();
+    let _ = s.update(Message::Video(video::Msg::Collapse));
+    let _ = s.update(Message::Current(current::Msg::Press(
+        lucidra_kit::float_player::Press::CloseZone(true),
+    )));
+    assert!(s.current.over.has(current::region::CLOSE));
+    let m = on_event(
+        Event::Mouse(mouse::Event::CursorLeft),
+        event::Status::Ignored,
+        window::Id::unique(),
+    )
+    .expect("heard");
+    let _ = s.update(m);
+    assert!(!s.current.over.has(current::region::CLOSE));
+}
+
 /// Review: K / J / L (and Space) drive a film collapsed into its card.
 #[test]
 fn review_kjl_drive_a_collapsed_film() {

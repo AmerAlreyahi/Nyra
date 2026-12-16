@@ -54,7 +54,7 @@ impl Targets {
             zoom: v.zoom_pill_shown(),
             close: state.float_shown() == Some(crate::current::Item::Video)
                 && (state.current.over.has(crate::current::region::CLOSE)
-                    || lucidra_kit::focus::holding()),
+                    || lucidra_kit::float_player::holds_close()),
         }
     }
 }

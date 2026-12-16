@@ -18,3 +18,11 @@ Resume toast is `review_resume_after_stop_on_a_film_card` (unchanged). The song 
 here, so nothing changes for it.
 If the owner still sees the x over the centre, his build predates a0590218 or a stale enter
 (the pointer left the window from the corner) is the cause; not reproducible in the sweep.
+
+## AC-OF-2 root cause (lead)
+`fades.rs` showed the x while `lucidra_kit::focus::holding()` was true, and that hold is global:
+any Tab or key on any control held the film card's x up wherever the pointer was. Now
+`focus::holding_on(id)` remembers which stop holds; the card (`CARD_ID`) and its x (`CLOSE_ID`)
+carry ids and only they count (`float_player::holds_close`). A window `CursorLeft` also sends
+`CloseZone(false)`, so a pointer leaving from the corner cannot leave the x up. Tests: AC-OF-2b/2c
+in `tests/float_close_zone.rs`, AC-OF-2d in `app_tests.rs`.

@@ -174,6 +174,10 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
         Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => {
             Some(Message::MouseNav(false))
         }
+        // (the pointer left the window from the film card's ✕ corner: no "leave" comes from there)
+        Event::Mouse(mouse::Event::CursorLeft) => Some(Message::Current(current::Msg::Press(
+            lucidra_kit::float_player::Press::CloseZone(false),
+        ))),
         Event::Window(window::Event::Opened { .. }) => Some(Message::Opened(id)),
         Event::Window(window::Event::Moved(p)) => Some(Message::WindowMoved(p)),
         Event::Window(window::Event::Resized(size)) => Some(Message::WindowResized(id, size)),
