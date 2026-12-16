@@ -4,7 +4,7 @@
 
 Release-level plan for the SDLC Kit (`sdlc status`): [`roadmap.json`](roadmap.json) (draft until the owner approves it); this file stays the issue-level mirror.
 
-Snapshot: 2026-12-06; versions renumbered 2026-12-16 (v0.1.0 is the first public release, PLAN.md §15.2). Issues: https://github.com/AmerAlreyahi/lucidra/issues · Milestones: https://github.com/AmerAlreyahi/lucidra/milestones
+Snapshot: 2026-12-06; versions renumbered 2026-12-16 (v0.1.0 is the first public release, on GitHub; PLAN.md §15.2). Issues: https://github.com/AmerAlreyahi/lucidra/issues · Milestones: https://github.com/AmerAlreyahi/lucidra/milestones
 
 ## Board setup (manual, owner)
 
@@ -94,34 +94,41 @@ mpv/iced/wgpu, images, grid, packaging smoke (PLAN.md Phase 0; runs in parallel 
 
 Milestone: https://github.com/AmerAlreyahi/Nyra/milestone/3
 
-Owner decision 2026-12-16 (PLAN.md §15.2): the first public version. It holds the image viewer,
-the video and audio player, the library, the self-hosted sources (Immich, Navidrome / OpenSubsonic,
-Jellyfin) and the extension host with SIQE; nothing is published (Store, GitHub release) before all
-of it is in. Exit gate: the exit gates of PLAN.md Phases 1, 2, 3, 5 and 6 (viewer budgets and
-goldens; VLC-parity P2 rows and 4K60 HEVC; 100k-item library budgets and kill-safe indexing; each
-source adapter tested against a local Docker server including auth failure and offline; extension
-install / run / cancel / uninstall on all tier-1 OSes and a crashing extension shows an error card),
-then the owner's OK to publish.
+Owner decisions 2026-12-16 (PLAN.md §15.2): the first public release, on GitHub only (the
+Microsoft Store waits for 1.0.0), with the image viewer, the video and audio player and the
+library. Exit gate: the gates of PLAN.md Phases 1, 2 and 3, then the owner's OK to publish.
 
 | # | Title | Area | Priority | Size | Status |
 |---|---|---|---|---|---|
 | [42](https://github.com/AmerAlreyahi/lucidra/issues/42) | Epic: Phase 1 — Viewer (images) → v0.1.0 `epic` | viewer | P1 | — | Backlog |
 | [43](https://github.com/AmerAlreyahi/lucidra/issues/43) | Epic: Phase 2 — Player (video + audio) → v0.1.0 `epic` | player | P1 | — | Backlog |
 | [44](https://github.com/AmerAlreyahi/lucidra/issues/44) | Epic: Phase 3 — Library (studio) → v0.1.0 `epic` | library | P1 | — | Backlog |
-| [46](https://github.com/AmerAlreyahi/lucidra/issues/46) | Epic: Phase 5 — Self-hosted sources → v0.1.0 `epic` | sources | P1 | — | Backlog |
-| [47](https://github.com/AmerAlreyahi/lucidra/issues/47) | Epic: Phase 6 — Extensions and AI hooks → v0.1.0 `epic` | extensions | P2 | — | Backlog |
 
-## v0.2 — Organise
+## v0.2 — Sources and SIQE
 
-Milestone: https://github.com/AmerAlreyahi/lucidra/milestone/6
+Milestone: https://github.com/AmerAlreyahi/Nyra/milestone/7
 
-Duplicates, map, batch tools; the wallpaper manager shipped earlier (PLAN.md Phase 4, v0.2.0). Exit gate: duplicates finder validated on a fixture set with known duplicates; wallpaper rules work on Windows, GNOME, KDE (and documented status per DE).
+Immich, Navidrome / OpenSubsonic and Jellyfin (PLAN.md Phase 5) and the extension host with SIQE
+(Phase 6, `docs/integrations/siqe.md`). Exit gate: each source adapter tested against a local
+Docker server including auth failure and offline; extension install / run / cancel / uninstall on
+all tier-1 OSes, and a crashing extension shows an error card.
 
 | # | Title | Area | Priority | Size | Status |
 |---|---|---|---|---|---|
-| [45](https://github.com/AmerAlreyahi/lucidra/issues/45) | Epic: Phase 4 — Organise+ → v0.2.0 `epic` | organise | P1 | — | Backlog |
+| [46](https://github.com/AmerAlreyahi/lucidra/issues/46) | Epic: Phase 5 — Self-hosted sources → v0.2.0 `epic` | sources | P1 | — | Backlog |
+| [47](https://github.com/AmerAlreyahi/lucidra/issues/47) | Epic: Phase 6 — Extensions and AI hooks → v0.2.0 `epic` | extensions | P2 | — | Backlog |
 
-## v0.3 — Hub (design)
+## v0.3 — Organise
+
+Milestone: https://github.com/AmerAlreyahi/lucidra/milestone/6
+
+Duplicates, map, batch tools; the wallpaper manager shipped earlier (PLAN.md Phase 4, v0.3.0). Exit gate: duplicates finder validated on a fixture set with known duplicates; wallpaper rules work on Windows, GNOME, KDE (and documented status per DE).
+
+| # | Title | Area | Priority | Size | Status |
+|---|---|---|---|---|---|
+| [45](https://github.com/AmerAlreyahi/lucidra/issues/45) | Epic: Phase 4 — Organise+ → v0.3.0 `epic` | organise | P1 | — | Backlog |
+
+## v0.4 — Hub (design)
 
 Milestone: https://github.com/AmerAlreyahi/lucidra/milestone/9
 

@@ -1,10 +1,19 @@
 # Changelog
 
-All notable changes to Lucidra are documented here. The format follows
+All notable changes to Nyra (called Lucidra before 2026-12-16) are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/) (pre-1.0: `0.N.0-alpha` per phase).
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-16
+
+The first public release, on GitHub only (the Microsoft Store waits for 1.0.0). Nyra opens
+photos, films and music instantly and turns the folders you already have into a library:
+Timeline, Videos, Music (covers, songs, artists, the song view), Folders, Favorites and search;
+the Viewer (zoom, rotate, slideshow, wallpaper, trash with Undo, rename); the Player (video and
+music, background music with a tray icon, media keys, A-B loop); Settings with 9 themes and
+OLED; 10 languages including Arabic (right to left). Builds are not code-signed yet.
 
 ### Added
 - **One floating widget over media, with real Liquid Glass** (`docs/specs/chrome-and-scale.md`,

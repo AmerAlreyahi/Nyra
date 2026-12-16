@@ -2,15 +2,14 @@
 
 ## Supported versions
 
-Lucidra has not had a release yet. Once releases start, only the latest release receives
-security fixes.
+Only the latest release receives security fixes (0.1.0 is the first).
 
 ## Reporting a vulnerability
 
 Please **do not open a public issue** for a security problem.
 
 Report it privately through GitHub:
-[Security → Report a vulnerability](https://github.com/AmerAlreyahi/lucidra/security/advisories/new).
+[Security → Report a vulnerability](https://github.com/AmerAlreyahi/Nyra/security/advisories/new).
 
 Include what you found, how to reproduce it (a sample file if a malformed file triggers it), and
 the affected platform and version. You will get an acknowledgement as soon as the maintainer can,
@@ -20,7 +19,7 @@ and a fix or mitigation plan once the report is confirmed.
 
 Of particular interest:
 
-- Malformed media files (images, video, audio, subtitles, playlists) that crash Lucidra, hang it,
+- Malformed media files (images, video, audio, subtitles, playlists) that crash Nyra, hang it,
   or execute code.
 - Anything that sends data off the machine without the user's explicit action.
 - Credential handling for self-hosted sources (credentials must live only in the OS keyring).

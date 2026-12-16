@@ -557,7 +557,7 @@ Immich (timeline, scrubbable rail, virtual scroll), GNOME Loupe/glycin (tiled re
 
 - Create a **private** GitHub Project (Projects v2) owned by `AmerAlreyahi`, named **"Lucidra Roadmap"**, linked to this repo.
 - **Board view only.** Delete the default Table/Roadmap views if they are created. Columns (Status field): `Backlog` → `Ready` → `In progress` → `In review` → `Done`.
-- Custom fields: `Version` (single select: v0.0 Design, v0.0.x Spikes, v0.1.0, v0.2, v0.3, v1.0; §15.2), `Area` (design, viewer, player, library, organise, sources, extensions, platform, release, infra), `Priority` (P0, P1, P2), `Size` (S, M, L).
+- Custom fields: `Version` (single select: v0.0 Design, v0.0.x Spikes, v0.1.0, v0.2, v0.3, v0.4, v1.0; §15.2), `Area` (design, viewer, player, library, organise, sources, extensions, platform, release, infra), `Priority` (P0, P1, P2), `Size` (S, M, L).
 - Every task in this plan becomes an **issue** in this repo, added to the board, labelled by area, assigned to its **milestone**.
 - This board is the only progress tracker for Lucidra. Every status change goes there.
 - **If the cloud session's token cannot create a Project** (GitHub user-level Projects may be outside the session's repo-scoped permissions): do not stall. Create the issues and milestones (repo-scoped, normally allowed), write `docs/roadmap.md` mirroring the board, and tell the owner the one step to do by hand: create the private Project "Lucidra Roadmap" with board view and add all repo issues to it (GitHub can auto-add issues from a repo via a workflow).
@@ -568,18 +568,18 @@ Immich (timeline, scrubbable rail, virtual scroll), GNOME Loupe/glycin (tiled re
 |---|---|---|
 | **v0.0 — Design** | Design system port, design spec, all screen designs, golden snapshots, interaction specs | §16 |
 | **v0.0.x — Spikes** | mpv/iced/wgpu, images, grid, packaging smoke | Phase 0 |
-| **v0.1.0 — First public release** | Image viewer, video + audio player, library (indexer, timeline, search, albums), the self-hosted sources (Immich, Navidrome / OpenSubsonic, Jellyfin) and the extension host with SIQE. Published to the Microsoft Store and GitHub Releases only when all of it is in | Phases 1, 2, 3, 5, 6 |
-| **v0.2 — Organise** | Duplicates, map, batch tools (the wallpaper manager shipped earlier) | Phase 4 |
-| **v0.3 — Hub (design)** | Sync protocol ADR | Phase 7 |
+| **v0.1.0 — First public release** | Image viewer, video + audio player, library (indexer, timeline, search, albums); GitHub release only | Phases 1, 2, 3 |
+| **v0.2 — Sources and SIQE** | Immich, Navidrome / OpenSubsonic, Jellyfin; the extension host with SIQE | Phases 5, 6 |
+| **v0.3 — Organise** | Duplicates, map, batch tools (the wallpaper manager shipped in 0.1.0) | Phase 4 |
+| **v0.4 — Hub (design)** | Sync protocol ADR | Phase 7 |
 | **v1.0 — Stable** | Signed installers on all three OSes, docs, polish | Phase 8 |
 
 Each milestone has a short description, its exit gate copied from this plan, and a target date the owner sets.
 
-**Owner decision, 2026-12-16:** the first public version is **0.1.0**, and nothing is published
-(Store, GitHub release) before the Immich, Navidrome / OpenSubsonic, Jellyfin and SIQE integrations
-are in. It replaces the old one-milestone-per-phase numbering (v0.1 Viewer … v0.7 Hub): Phases 1, 2,
-3, 5 and 6 all land in v0.1.0; Organise becomes v0.2 and the Hub design v0.3. The phases keep their
-numbers and exit gates.
+**Owner decisions, 2026-12-16:** **0.1.0** is the first public release, on GitHub only, with
+what is built (Phases 1 to 3). The self-hosted sources and SIQE follow in v0.2. The Microsoft
+Store waits for **1.0.0**. This replaces the old one-milestone-per-phase numbering (v0.1 Viewer
+… v0.7 Hub); the phases keep their numbers and exit gates.
 
 ### 15.3 Save every artifact in the repo (nothing lives only in a chat or a session)
 

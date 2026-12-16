@@ -162,8 +162,8 @@
    "version": "0.1",
    "name": "First public release",
    "status": "next",
-   "why": "Owner decision 2026-12-16: the first version people can install has the viewer, player and library plus the self-hosted sources and SIQE.",
-   "outcome": "Viewer, player and library, plus Immich, Navidrome / OpenSubsonic and Jellyfin in the same views, and the extension host with the SIQE client; then published to the Microsoft Store and GitHub Releases.",
+   "why": "Owner decisions 2026-12-16: release what is built on GitHub now; the integrations follow.",
+   "outcome": "Viewer, player and library, released on GitHub (the Microsoft Store waits for 1.0.0).",
    "items": [
     {
      "id": "L-11",
@@ -229,7 +229,38 @@
      "id": "L-34",
      "title": "Search and smart albums",
      "status": "todo"
+    }
+   ],
+   "gate": [
+    {
+     "check": "Gate green on Windows, Ubuntu (latest + 22.04) and macOS CI, plus deny, msrv, typos",
+     "ok": false
     },
+    {
+     "check": "Budgets in PLAN.md §2 measured and met (docs/perf.md)",
+     "ok": false
+    },
+    {
+     "check": "Goldens: both themes, LTR and RTL",
+     "ok": false
+    },
+    {
+     "check": "Owner tested the app-build artifact on Windows 11 and Ubuntu",
+     "ok": false
+    },
+    {
+     "check": "Owner approved this version",
+     "ok": false
+    }
+   ]
+  },
+  {
+   "version": "0.2",
+   "name": "Sources and SIQE",
+   "status": "planned",
+   "why": "Use the self-hosted servers people already run, and the owner's SIQE.",
+   "outcome": "Immich, Navidrome / OpenSubsonic and Jellyfin in the same views; the extension host and the SIQE client.",
+   "items": [
     {
      "id": "L-51",
      "title": "Immich adapter",
@@ -258,29 +289,17 @@
    ],
    "gate": [
     {
-     "check": "Gate green on Windows, Ubuntu (latest + 22.04) and macOS CI, plus deny, msrv, typos",
+     "check": "Each adapter tested against a local Docker server, including auth failure and offline",
      "ok": false
     },
     {
-     "check": "Budgets in PLAN.md §2 measured and met (docs/perf.md)",
-     "ok": false
-    },
-    {
-     "check": "Goldens: both themes, LTR and RTL",
-     "ok": false
-    },
-    {
-     "check": "Owner tested the app-build artifact on Windows 11 and Ubuntu",
-     "ok": false
-    },
-    {
-     "check": "Owner approved this version",
+     "check": "Extension install, run, cancel, uninstall on all tier-1 OSes; a crashing extension shows an error card",
      "ok": false
     }
    ]
   },
   {
-   "version": "0.2",
+   "version": "0.3",
    "name": "Organise",
    "status": "planned",
    "why": "The features everyone needs without AI.",
@@ -365,6 +384,13 @@
  ],
  "decisions": [
   {
+   "id": "D-11",
+   "date": "2026-12-16",
+   "decision": "0.1.0 is released on GitHub now with what is built; the sources and SIQE are v0.2; the Microsoft Store waits for 1.0.0",
+   "why": "Owner decision",
+   "replaces": "D-10 (publish nothing before the integrations)"
+  },
+  {
    "id": "D-10",
    "date": "2026-12-16",
    "decision": "First public version is 0.1.0; publish (Store, GitHub release) only after the Immich, Navidrome / OpenSubsonic, Jellyfin and SIQE integrations",
@@ -445,6 +471,10 @@
   }
  ],
  "changelog": [
+  {
+   "date": "2026-12-16",
+   "change": "0.1.0 goes out on GitHub with the viewer, player and library; Sources and SIQE moved to v0.2, Organise to v0.3."
+  },
   {
    "date": "2026-12-16",
    "change": "Renumbered: v0.1.0 is the first public release (old v0.1, v0.2, v0.3, v0.5, v0.6 merged into it); Organise is v0.2. Item statuses not re-audited."
