@@ -73,7 +73,9 @@ pub fn view_as<'a>(
     let draw = |words: &Words| -> Element<'a, Message> {
         let (w, h) = (window.width, window.height);
         match open {
-            true => art_and_words(words, w, h, true, false),
+            true => container(art_and_words(words, w, h, true, false))
+                .center_y(Fill)
+                .into(),
             false => container(art_and_words(words, w, h, wide, true))
                 .center(Fill)
                 .into(),
@@ -271,9 +273,17 @@ fn wide_layout<'a>(
     let top = (h * WIDE_TOP / 800.0).max(72.0);
     // (one group, centred in the window: the cover block, then the column at its fixed width)
     let cols = dir::row([
+        // (the cover block is centred on the window's height, as when the column is closed: this
+        // room is padded off-centre, so the difference is given back)
         container(left)
             .width(side + 100.0)
-            .padding(Padding::ZERO.top(10))
+            .height(Fill)
+            .align_y(Center)
+            .padding(Padding {
+                top: (WIDE_BOTTOM - top).max(0.0),
+                bottom: (top - WIDE_BOTTOM).max(0.0),
+                ..Padding::ZERO
+            })
             .into(),
         container(super::current::column(state, s))
             .width(Fill)
