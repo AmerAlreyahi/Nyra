@@ -617,6 +617,7 @@ fn ac_fp_7_song_view() {
     check("fp-song", &[1.0], |s| {
         let _ = s.update(Message::Go(Route::Videos));
         playing(s);
+        s.settings.player.panel = true;
         let _ = s.update(Message::Current(C::Press(Press::Expand)));
         settle(s);
     });
@@ -632,7 +633,9 @@ fn ac_fp_8_song_view_info_tab() {
     check("fp-song-info", &[1.0], |s| {
         let _ = s.update(Message::Go(Route::Videos));
         playing(s);
+        s.settings.player.panel = true;
         let _ = s.update(Message::Current(C::Press(Press::Expand)));
+        // (the column is open: Info switches the tab)
         let _ = s.update(Message::Current(C::ShowTab(Tab::Info)));
         settle(s);
     });
@@ -674,8 +677,9 @@ fn owner_2026_12_15_song_column_tabs_leave_the_cover_alone() {
             let mut s = state(ThemeId::Sapphire, dir);
             let _ = s.update(Message::Go(Route::Videos));
             playing(&mut s);
+            s.settings.player.panel = true;
             let _ = s.update(Message::Current(C::Press(Press::Expand)));
-            let _ = s.update(Message::Current(C::ShowTab(tab)));
+            let _ = s.update(Message::Current(C::Tab(tab)));
             settle(&mut s);
             testing::render_rgba(
                 || lucidra_app::view::view(&s),
@@ -921,4 +925,158 @@ fn ac_sa2_2_search_window_goldens() {
         recents(s);
         search_open(s);
     });
+}
+
+// ---- the wide song view: one centred group, and the Up next button toggles the column ----
+
+/// The song expanded in a `size` window with the column open or closed.
+fn expanded_wide(theme: ThemeId, dir: Direction, size: Size, open: bool) -> State {
+    let mut s = state(theme, dir);
+    expand_wide(&mut s, size, open);
+    s
+}
+
+fn expand_wide(s: &mut State, size: Size, open: bool) {
+    use lucidra_app::current::Msg as C;
+    use lucidra_kit::float_player::Press;
+    s.window_size = size;
+    let _ = s.update(Message::Go(Route::Videos));
+    playing(s);
+    s.settings.player.panel = open;
+    let _ = s.update(Message::Current(C::Press(Press::Expand)));
+    settle(s);
+}
+
+fn draw(s: &State, size: Size, dir: Direction) -> Vec<u8> {
+    testing::render_rgba(
+        || lucidra_app::view::view(s),
+        size,
+        1.0,
+        ThemeId::Sapphire,
+        dir,
+    )
+    .2
+}
+
+/// The same song with no cover (the note tile), to find where the cover is by what changes.
+fn without_cover(s: &mut State) {
+    let mut w = s.stage.value().clone().expect("the song's words");
+    w.art = None;
+    s.stage = lucidra_kit::anim::Crossfade::pages(Some(w), s.now);
+}
+
+/// The x range (min, max + 1) of the pixels that differ between two renders, over the stage's
+/// rows (clear of the top bar and the controls card).
+fn diff_x(a: &[u8], b: &[u8], size: Size) -> Option<(usize, usize)> {
+    let (w, h) = (size.width as usize, size.height as usize);
+    let xs = (h / 8..h * 3 / 4).flat_map(|y| (0..w).map(move |x| (x, y)));
+    let xs = xs.filter(|&(x, y)| a[(y * w + x) * 4..][..3] != b[(y * w + x) * 4..][..3]);
+    xs.fold(None, |r, (x, _)| match r {
+        None => Some((x, x + 1)),
+        Some((lo, hi)) => Some((lo.min(x), hi.max(x + 1))),
+    })
+}
+
+/// (the cover's x range, the column's x range) in the open wide view, found by what changes
+/// when the cover goes and when the tab changes.
+fn extents(size: Size, dir: Direction) -> ((usize, usize), (usize, usize)) {
+    use lucidra_app::current::{Msg as C, Tab};
+    let mut s = expanded_wide(ThemeId::Sapphire, dir, size, true);
+    let base = draw(&s, size, dir);
+    let mut bare = expanded_wide(ThemeId::Sapphire, dir, size, true);
+    without_cover(&mut bare);
+    let cover = diff_x(&base, &draw(&bare, size, dir), size).expect("the cover shows");
+    let _ = s.update(Message::Current(C::Tab(Tab::Info)));
+    settle(&mut s);
+    let col = diff_x(&base, &draw(&s, size, dir), size).expect("the tabs differ");
+    (cover, col)
+}
+
+/// AC-SWT-1: wide + open: the column is capped (520) and the group (cover + column) is centred
+/// in the window, at 2000 x 1000 and at the board's 1280 x 800 (LTR and RTL).
+#[test]
+fn ac_swt_1_wide_open_group_is_centred_and_the_column_capped() {
+    for size in [Size::new(2000.0, 1000.0), Size::new(1280.0, 800.0)] {
+        for dir in Direction::ALL {
+            let (cover, col) = extents(size, dir);
+            let w = size.width as usize;
+            let (lo, hi) = (cover.0.min(col.0), cover.1.max(col.1));
+            assert!(
+                col.1 - col.0 <= 520,
+                "{size:?} {dir:?}: column {col:?} over the cap"
+            );
+            // (the column's rows end a little inside the column: a few px of slack)
+            let (left, right) = (lo, w - hi);
+            assert!(
+                left.abs_diff(right) <= 40,
+                "{size:?} {dir:?}: margins {left} / {right} (cover {cover:?}, column {col:?})"
+            );
+        }
+    }
+}
+
+/// AC-SWT-2: in the wide song view the Up next / Info buttons toggle the column (remembered),
+/// as the narrow sheet: the same tab closes it, a closed column opens on the tab, the other
+/// tab switches.
+#[test]
+fn ac_swt_2_buttons_toggle_the_wide_column() {
+    use lucidra_app::current::{Msg as C, Tab};
+    let mut s = expanded_wide(
+        ThemeId::Sapphire,
+        Direction::Ltr,
+        Size::new(2000.0, 1000.0),
+        true,
+    );
+    assert!(s.song_wide() && s.song_expanded());
+    let press = |s: &mut State, tab| {
+        let _ = s.update(Message::Current(C::ShowTab(tab)));
+    };
+    // (open on Up next) Up next again: closed
+    s.current.tab = Tab::UpNext;
+    press(&mut s, Tab::UpNext);
+    assert!(!s.settings.player.panel);
+    // closed: Info opens the column on Info
+    press(&mut s, Tab::Info);
+    assert!(s.settings.player.panel && s.current.tab == Tab::Info);
+    // open on Info: Up next switches the tab, stays open
+    press(&mut s, Tab::UpNext);
+    assert!(s.settings.player.panel && s.current.tab == Tab::UpNext);
+    // Info again after closing: closes
+    press(&mut s, Tab::UpNext);
+    assert!(!s.settings.player.panel);
+}
+
+/// AC-SWT-3: wide + closed: the cover alone, centred in the window (LTR and RTL, 2000 and 1280).
+#[test]
+fn ac_swt_3_wide_closed_cover_is_centred() {
+    for size in [Size::new(2000.0, 1000.0), Size::new(1280.0, 800.0)] {
+        for dir in Direction::ALL {
+            let s = expanded_wide(ThemeId::Sapphire, dir, size, false);
+            let mut bare = expanded_wide(ThemeId::Sapphire, dir, size, false);
+            without_cover(&mut bare);
+            let cover = diff_x(&draw(&s, size, dir), &draw(&bare, size, dir), size)
+                .expect("the cover shows");
+            let w = size.width as usize;
+            let (left, right) = (cover.0, w - cover.1);
+            assert!(
+                left.abs_diff(right) <= 4,
+                "{size:?} {dir:?}: cover {cover:?} margins {left} / {right}"
+            );
+        }
+    }
+}
+
+/// AC-SWT-4 (goldens): the wide song view at 1920 x 1080, open and closed, Daylight + Sapphire,
+/// LTR + RTL. (The narrow behaviour is covered by `ac_fp_8_song_view_with_the_sheet_narrow` and
+/// `ac_fp_9_song_view_keys_and_esc_order`, unchanged.)
+#[test]
+fn ac_swt_4_goldens_wide_open_and_closed() {
+    let cases: Vec<(ThemeId, Direction)> = ThemeId::ALL
+        .into_iter()
+        .flat_map(|t| Direction::ALL.map(|d| (t, d)))
+        .collect();
+    let size = Size::new(1920.0, 1080.0);
+    for (name, open) in [("fp-song-wide-open", true), ("fp-song-wide-closed", false)] {
+        check_at(name, size, &cases, &[1.0], |s| expand_wide(s, size, open));
+    }
 }
