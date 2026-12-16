@@ -4,7 +4,7 @@
 //! lavapipe where there is no GPU, as in CI).
 //!
 //! - `LUCIDRA_REQUIRE_GPU=1`: a missing adapter fails instead of skipping.
-//! - `LUCIDRA_GLASS_PNG=1`: writes the renders to `docs/design/glass-styles/` (2× crops of the
+//! - `LUCIDRA_GLASS_PNG=1`: writes the renders to `tests/fixtures/glass-styles/` (2× crops of the
 //!   same regions as `docs/design/glass-options/crops/`, and a sheet per scene with the reference
 //!   crop on the left, the render on the right).
 //! - `LUCIDRA_GLASS_MEASURE=<frames>`: prints the per-frame cost of each style (`docs/perf.md`).
@@ -265,7 +265,7 @@ fn over(a: &[u8], b: &[u8], w: u32, (x0, y0, rw, rh): (u32, u32, u32, u32), by: 
 
 fn out_dir() -> Option<PathBuf> {
     std::env::var_os("LUCIDRA_GLASS_PNG").map(|_| {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/design/glass-styles");
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/glass-styles");
         std::fs::create_dir_all(&dir).unwrap();
         dir
     })
@@ -461,7 +461,7 @@ fn ac_gs_renders_match_their_goldens() {
         // (Linux only: `golden::enabled`), within the kit's tolerance (lavapipe differs a little between
         // CPUs)
         let dir = out.unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/design/glass-styles")
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/glass-styles")
         });
         let writing = std::env::var_os("LUCIDRA_GLASS_PNG").is_some();
         if writing || testing::goldens_comparable() {
@@ -506,7 +506,7 @@ fn ac_gs_8_measure_per_style() {
     gpu_test(measure);
 }
 
-/// The committed renders in `docs/design/glass-styles`.
+/// The committed renders in `tests/fixtures/glass-styles`.
 struct Goldens {
     dir: PathBuf,
     writing: bool,

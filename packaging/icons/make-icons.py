@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Makes every brand raster from the owner's art (design/brand/source/).
+"""Makes every brand raster from the owner's art (packaging/icons/source/).
 
   icon.jpeg  2048², the arched window on a navy square: the APP ICON.
   logo.png   2048² RGBA, the same window on transparency: the IN-APP LOGO (optional input; the
@@ -25,7 +25,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = Image.open(ROOT / "design/brand/source/icon.jpeg").convert("RGB")
+SRC = Image.open(ROOT / "packaging/icons/source/icon.jpeg").convert("RGB")
 SMALL_MAX = 32      # at or under this, the simplified crop
 WIN_RADIUS = 0.22   # Windows / Linux rounded square
 MAC_RADIUS = 0.2237 # Apple's grid corner (close to the squircle)

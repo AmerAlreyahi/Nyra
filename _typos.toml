@@ -16,7 +16,7 @@ extend-exclude = [
     "design/screens/",
     "design/canvas/",
     # Wikimedia Commons file names (place and species names, not English).
-    "packaging/store/screenshots/photo-sources.tsv",
+    "docs/screenshots/photo-sources.tsv",
 ]
 
 [default]
