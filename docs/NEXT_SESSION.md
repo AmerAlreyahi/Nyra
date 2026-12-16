@@ -32,7 +32,7 @@ All/Photos/Videos chips, start page default, installer wizard images, transparen
 
 **Next:** publishing session (separate): trademark check, Rename B (crates, repo; owner OK first), MSIX per
 `docs/release/ms-store.md`, Store submission (owner). Later list: GPU video path, PiP, drag & drop, film title clean-up,
-feature tips, smart albums, Organise page (v0.2), flaky macOS animated + exit_fade tests.
+feature tips, smart albums, Organise page (v0.2), flaky macOS animated + exit_fade tests, **multi-select in the library** (owner 2026-12-16, after v1.0: select many and act on them, like Immich / iOS Photos; issue #53).
 
 ## Rename A: Lucidra → Nyra (branch `claude/rename-nyra-a`, 2026-12-16)
 
