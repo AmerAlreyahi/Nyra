@@ -2,18 +2,33 @@
 use super::*;
 use crate::testing::{Direction, ThemeId, render_rgba};
 
-/// AC-ABOUT-2: the discs piled up give the gradient's line: the alpha of ring `i` (all the discs
-/// from `i` out) is `peak * falloff(mid / RINGS)`, never rising on the way out.
+/// AC-ABOUT-2: the halo texture is the curve: the peak in the middle, nothing at or past the rim,
+/// never rising on the way out (averaged over the dither).
 #[test]
-fn ac_about_2_the_piled_discs_make_the_gradient() {
-    let peak = 0.18;
-    let a = alphas(peak);
-    for i in 0..RINGS {
-        let piled = 1.0 - a[i..].iter().map(|a| 1.0 - a).product::<f32>();
-        let want = peak * falloff((i as f32 + 0.5) / RINGS as f32);
-        assert!((piled - want).abs() < 1e-5, "ring {i}: {piled} vs {want}");
+fn ac_about_2_the_halo_texture_follows_the_curve() {
+    let peak = 0.05;
+    let px = halo_pixels(iced::Color::from_rgb(0.2, 0.7, 0.95), peak);
+    let n = HALO as usize;
+    let alpha = |i: usize, j: usize| px[(j * n + i) * 4 + 3] as f32;
+    let mid = n / 2;
+    // the row through the middle, averaged in 4 px steps
+    let mean = |from: usize| (from..from + 4).map(|i| alpha(i, mid)).sum::<f32>() / 4.0;
+    let centre = mean(mid - 2);
+    assert!((centre - peak * 255.0).abs() < 1.5, "{centre}");
+    let mut last = f32::MAX;
+    for i in (mid..n - 4).step_by(4) {
+        let a = mean(i);
+        assert!(a <= last + 1.0, "rises at {i}: {a} after {last}");
+        last = a;
     }
-    assert!(a.iter().all(|a| (0.0..1.0).contains(a)));
+    assert_eq!(alpha(0, 0), 0.0, "the corner, past the rim");
+    assert_eq!(alpha(n - 1, mid), 0.0, "the rim");
+    // the colour is the accent's, in every channel (not one channel alone)
+    let i = (mid * n + mid) * 4;
+    assert_eq!(
+        &px[i..i + 3],
+        &iced::Color::from_rgb(0.2, 0.7, 0.95).into_rgba8()[..3]
+    );
 }
 
 /// Owner 2026-12-16: the halo fades into the background with no visible rim: the curve is flat
@@ -22,8 +37,10 @@ fn ac_about_2_the_piled_discs_make_the_gradient() {
 fn owner_2026_12_16_the_glow_has_no_rim() {
     assert_eq!(falloff(0.0), 1.0);
     assert_eq!(falloff(1.0), 0.0);
-    // (the last ring is a sliver of the peak, not a step)
-    assert!(falloff((RINGS as f32 - 0.5) / RINGS as f32) < 0.005);
+    assert!(
+        falloff(0.98) < 0.005,
+        "the rim is a sliver of the peak, not a step"
+    );
     let slope = |t: f32| (falloff(t + 1e-3) - falloff(t)) / 1e-3;
     assert!(slope(0.0).abs() < 0.01 && slope(0.999).abs() < 0.01);
     assert!((1..100).all(|k| falloff(k as f32 / 100.0) < falloff((k - 1) as f32 / 100.0)));
