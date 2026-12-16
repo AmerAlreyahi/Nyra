@@ -9,8 +9,8 @@ other, e.g. a live album), a few files of other formats (OGG/Opus, M4A/AAC, WAV)
 Arabic name, and one broken file (rename a `.txt` to `broken.mp3`).
 
 ## Install
-A. Windows: install `Lucidra-Setup-x64.exe`. `libmpv-2.dll` is in the install folder
-   (`%LOCALAPPDATA%\Programs\Lucidra`). Also unzip the portable zip: it has the DLL too.
+A. Windows: install `Nyra-Setup-x64.exe`. `libmpv-2.dll` is in the install folder
+   (`%LOCALAPPDATA%\Programs\Nyra`). Also unzip the portable zip: it has the DLL too.
    MSIX: install as in `docs/manual-tests/shell.md` C; it plays too.
 B. Ubuntu: the AppImage uses the system's libmpv. First run it **without** libmpv
    (`apt list --installed | grep libmpv` shows none): Lucidra starts normally. Open a song: the

@@ -300,7 +300,7 @@ pub fn load(options: &Options) -> Start {
         None => (Settings::default(), Found::Missing),
     };
     if let Found::Corrupt(why) = &found {
-        eprintln!("lucidra: the settings file did not read ({why}); using defaults");
+        eprintln!("nyra: the settings file did not read ({why}); using defaults");
     }
     Start {
         settings,

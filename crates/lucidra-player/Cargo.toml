@@ -30,7 +30,7 @@ libc = "0.2"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 
 # Tiny standalone wrapper for this crate's own integration tests of the frame-grab helper
-# (`CARGO_BIN_EXE_lucidra-grab`). The shipped app invokes itself as `lucidra --grab-helper`
+# (`CARGO_BIN_EXE_lucidra-grab`). The shipped app invokes itself as `nyra --grab-helper`
 # (ADR 0018: one binary).
 [[bin]]
 name = "lucidra-grab"

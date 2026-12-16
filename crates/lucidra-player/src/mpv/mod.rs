@@ -328,7 +328,7 @@ impl Mpv {
             (c"terminal", c"no".into()),
             (c"idle", c"yes".into()),
             (c"keep-open", c"no".into()),
-            (c"audio-client-name", c"Lucidra".into()),
+            (c"audio-client-name", c"Nyra".into()),
             (c"replaygain-clip", c"yes".into()),
             (c"volume-max", c"100".into()),
             // nothing looked up or loaded beside the file: no subtitle, audio or cover-art

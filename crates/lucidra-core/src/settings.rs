@@ -22,13 +22,14 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// Overrides the config folder (tests, a portable install).
 pub const CONFIG_DIR_ENV: &str = "LUCIDRA_CONFIG_DIR";
 
-/// `<platform config dir>/lucidra`: `$XDG_CONFIG_HOME/lucidra` (or `~/.config/lucidra`) on
-/// Linux, `%APPDATA%\lucidra` on Windows, `~/Library/Application Support/lucidra` on macOS.
+/// `<platform config dir>/nyra`: `$XDG_CONFIG_HOME/nyra` (or `~/.config/nyra`) on
+/// Linux, `%APPDATA%\nyra` on Windows, `~/Library/Application Support/nyra` on macOS (moved
+/// there from `lucidra` by [`crate::migrate`]).
 /// `LUCIDRA_CONFIG_DIR` wins when set. `None` when the OS reports no home at all.
 pub fn config_dir() -> Option<PathBuf> {
     match std::env::var_os(CONFIG_DIR_ENV) {
         Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
-        _ => dirs::config_dir().map(|d| d.join("lucidra")),
+        _ => dirs::config_dir().map(|d| d.join("nyra")),
     }
 }
 
@@ -856,9 +857,8 @@ pub fn load(path: &Path) -> (Settings, Found) {
 /// removed and `path` is untouched.
 pub fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
     let body = toml::to_string_pretty(settings).map_err(std::io::Error::other)?;
-    let text = format!(
-        "# Lucidra settings. A value that does not read falls back to its default.\n\n{body}"
-    );
+    let text =
+        format!("# Nyra settings. A value that does not read falls back to its default.\n\n{body}");
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -906,7 +906,7 @@ impl Saver {
             .name("settings-saver".into())
             .spawn(move || run(&path, delay, corrupt, &rx));
         if let Err(e) = spawned {
-            eprintln!("lucidra: settings will not be saved (no thread: {e})");
+            eprintln!("nyra: settings will not be saved (no thread: {e})");
         }
         Saver { tx }
     }
@@ -933,7 +933,7 @@ fn run(path: &Path, delay: Duration, mut corrupt: bool, rx: &mpsc::Receiver<Job>
                 keep_corrupt(path);
             }
             if let Err(e) = save(path, &s) {
-                eprintln!("lucidra: could not save {}: {e}", path.display());
+                eprintln!("nyra: could not save {}: {e}", path.display());
             }
         }
     };

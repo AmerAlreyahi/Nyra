@@ -67,7 +67,7 @@ fn ac_mk_5_os_media_worker_starts_updates_and_shuts_down_cleanly() {
     };
     media.update(
         Metadata {
-            title: "Lucidra Smoke".into(),
+            title: "Nyra Smoke".into(),
             artist: Some("Test".into()),
             album: None,
             duration: Some(Duration::from_secs(60)),
@@ -129,7 +129,7 @@ fn review_mk_3_idle_wakeups_while_paused_over_10s() {
     media.update(
         Metadata {
             title: "Idle Check".into(),
-            artist: Some("Lucidra".into()),
+            artist: Some("Nyra".into()),
             album: None,
             duration: Some(Duration::from_secs(120)),
             cover_key: None,
@@ -288,7 +288,7 @@ mod linux_mpris {
             let id: String = proxy
                 .get_property("Identity")
                 .expect("both sessions must remain reachable on the bus");
-            assert_eq!(id, "Lucidra");
+            assert_eq!(id, "Nyra");
         }
     }
 
@@ -300,7 +300,7 @@ mod linux_mpris {
         };
         let meta = Metadata {
             title: "Seek Test".into(),
-            artist: Some("Lucidra".into()),
+            artist: Some("Nyra".into()),
             album: None,
             duration: Some(Duration::from_secs(180)),
             cover_key: None,
@@ -344,7 +344,7 @@ mod linux_mpris {
         };
         let t1 = Metadata {
             title: "Track One".into(),
-            artist: Some("Lucidra".into()),
+            artist: Some("Nyra".into()),
             album: None,
             duration: Some(Duration::from_secs(120)),
             cover_key: None,
@@ -365,7 +365,7 @@ mod linux_mpris {
 
         let t2 = Metadata {
             title: "Track Two".into(),
-            artist: Some("Lucidra".into()),
+            artist: Some("Nyra".into()),
             album: None,
             duration: Some(Duration::from_secs(200)),
             cover_key: None,
@@ -406,7 +406,7 @@ mod linux_mpris {
         };
         let meta = Metadata {
             title: "Pause Projection".into(),
-            artist: Some("Lucidra".into()),
+            artist: Some("Nyra".into()),
             album: None,
             duration: Some(Duration::from_secs(180)),
             cover_key: None,
@@ -485,7 +485,7 @@ mod linux_mpris {
             .get("mpris:trackid")
             .and_then(|v| OwnedObjectPath::try_from(v.clone()).ok())
             .expect("id2");
-        assert_eq!(id1.as_str(), "/org/lucidra/track/1");
-        assert_eq!(id2.as_str(), "/org/lucidra/track/2");
+        assert_eq!(id1.as_str(), "/org/nyra/track/1");
+        assert_eq!(id2.as_str(), "/org/nyra/track/2");
     }
 }

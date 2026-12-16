@@ -357,7 +357,7 @@ impl Viewer {
             }
             Done::Failed(path, generation, error, stage) => {
                 if let Some(slot) = self.live_slot(&path, generation) {
-                    eprintln!("lucidra: {}: {error}", path.display());
+                    eprintln!("nyra: {}: {error}", path.display());
                     match stage {
                         // a failed full level keeps the screen level (it is still the image),
                         // and is not asked again for this visit
@@ -429,7 +429,7 @@ impl Viewer {
                     let mut level = level.clone();
                     match result {
                         Ok(a) => level.alloc = Some(a),
-                        Err(e) => eprintln!("lucidra: uploading an image: {e}"),
+                        Err(e) => eprintln!("nyra: uploading an image: {e}"),
                     }
                     Msg::Allocated(path.clone(), generation, level)
                 });

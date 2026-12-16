@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The library's source of film frames (AC-VT-3): the headless libmpv grab of `lucidra-player`,
-//! done by a helper process (`lucidra --grab-helper`, ADR 0018) so libmpv stays out of the app,
+//! done by a helper process (`nyra --grab-helper`, ADR 0018) so libmpv stays out of the app,
 //! asked from a thumbnail pool thread, stopped when the tile's ticket is cancelled. `lucidra-library`
 //! cannot depend on the player (PLAN.md §3), so the app joins them here.
 use lucidra_library::frames::SourceFn;

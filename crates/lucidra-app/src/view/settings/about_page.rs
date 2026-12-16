@@ -175,7 +175,7 @@ fn hero<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     .spacing(8);
     column![
         logo,
-        text::own(NAME, "Lucidra"),
+        text::own(NAME, s.app_name),
         container(text::text(TAGLINE, s.about_tagline).color(c().text_sub))
             .padding(Padding::ZERO.top(8)),
         container(pills).padding(Padding::ZERO.top(16)),

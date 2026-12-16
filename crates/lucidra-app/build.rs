@@ -6,18 +6,18 @@
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
-    println!("cargo::rerun-if-changed=../../packaging/icons/lucidra.ico");
+    println!("cargo::rerun-if-changed=../../packaging/icons/nyra.ico");
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let version = env!("CARGO_PKG_VERSION");
         let mut res = winresource::WindowsResource::new();
-        res.set_icon("../../packaging/icons/lucidra.ico")
-            .set("ProductName", "Lucidra")
-            .set("FileDescription", "Lucidra")
-            .set("CompanyName", "Lucidra")
+        res.set_icon("../../packaging/icons/nyra.ico")
+            .set("ProductName", "Nyra")
+            .set("FileDescription", "Nyra")
+            .set("CompanyName", "Nyra")
             .set("LegalCopyright", "GPL-3.0-or-later")
-            .set("OriginalFilename", "lucidra.exe")
-            .set("InternalName", "lucidra")
+            .set("OriginalFilename", "nyra.exe")
+            .set("InternalName", "nyra")
             .set("ProductVersion", version)
             .set("FileVersion", version);
         if let Err(e) = res.compile() {

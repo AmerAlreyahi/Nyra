@@ -449,7 +449,7 @@ impl Core {
             if let Err(e) = result {
                 // the rows of this batch are not in `temp.seen`: a sweep now would delete files
                 // that exist. The scan is incomplete; the next one writes them.
-                eprintln!("lucidra: library write failed: {e}");
+                eprintln!("nyra: library write failed: {e}");
                 run.write_failed = true;
                 self.emit(Event::WriteFailed(e.to_string()));
             }
@@ -510,7 +510,7 @@ impl Core {
                 Ok(true) => run.dirty = true,
                 Ok(false) => {}
                 Err(e) => {
-                    eprintln!("lucidra: favourite write failed: {e}");
+                    eprintln!("nyra: favourite write failed: {e}");
                     self.emit(Event::WriteFailed(e.to_string()));
                     // the views were told it is done: load what the database really holds
                     run.dirty = true;
@@ -694,7 +694,7 @@ impl Core {
                 Ok(n) if n > 0 => run.dirty = true,
                 Ok(_) => {}
                 Err(e) => {
-                    eprintln!("lucidra: library sweep failed: {e}");
+                    eprintln!("nyra: library sweep failed: {e}");
                     // what this scan saw must not count for the next one
                     let _ = run.writer.forget(root);
                 }
@@ -706,7 +706,7 @@ impl Core {
         if run.running.is_none()
             && let Err(e) = run.writer.checkpoint()
         {
-            eprintln!("lucidra: library checkpoint failed: {e}");
+            eprintln!("nyra: library checkpoint failed: {e}");
         }
     }
 }

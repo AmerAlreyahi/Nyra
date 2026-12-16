@@ -20,7 +20,7 @@ labels: ["bug"]
 
 **Actual:** 
 
-**Environment:** OS + version, GPU, desktop (X11/Wayland, DE), Lucidra version/commit, theme, LTR/RTL.
+**Environment:** OS + version, GPU, desktop (X11/Wayland, DE), Nyra version/commit, theme, LTR/RTL.
 
 ## Scope
 
