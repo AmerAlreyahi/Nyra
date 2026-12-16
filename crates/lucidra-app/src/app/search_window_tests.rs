@@ -51,6 +51,27 @@ fn ac_sa2_3_a_chip_types_its_filter_and_searches() {
     assert!(s.searching());
 }
 
+/// Bug (screenshots, 2026-12-16): results shown in the open search window are the grid on screen,
+/// so their thumbnails are asked (they stayed blank until another page had made them); the page
+/// under the window is not, and neither is a window without results.
+#[test]
+fn bug_search_window_results_are_the_grid_whose_thumbnails_are_asked() {
+    let mut s = shell();
+    open(&mut s);
+    assert_eq!(
+        s.library_grid(),
+        None,
+        "no query: the page under the window is covered"
+    );
+    let _ = s.update(Message::SearchPick(Pick::Chip(3)));
+    assert_eq!(s.library_grid(), None, "no results yet");
+    s.library.hits.ord.order = (0..5).collect();
+    assert_eq!(s.modal, Modal::Search);
+    assert_eq!(s.library_grid(), Some(Which::Search));
+    let _ = s.update(Message::OpenSettings);
+    assert_eq!(s.library_grid(), None, "a dialog still covers it");
+}
+
 /// AC-SA2-4: Enter keeps the search (newest first, no copies, at most 8), closes the window
 /// on its results; a recent search re-runs; ✕ and Clear forget.
 #[test]
