@@ -56,6 +56,9 @@ const ROW_PAD: f32 = 6.0;
 const CELL: f32 = 36.0;
 const LABEL_GAP: f32 = 10.0;
 const GLYPH: f32 = 20.0;
+/// How far a row's icon sits from the card's start edge (slot, row padding, the cell's margin
+/// round the glyph): the title bar's logo lines up with it.
+pub const ICON_INSET: f32 = SLOT + ROW_PAD + (CELL - GLYPH) / 2.0;
 /// The rail's tile (a row's pill at the rail's width) and its hairline.
 const RAIL_TILE: f32 = RAIL - 2.0 * SLOT;
 const RAIL_RULE: f32 = 32.0;
