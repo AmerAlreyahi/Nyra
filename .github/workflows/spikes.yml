@@ -51,7 +51,7 @@ jobs:
           ffmpeg $q -f lavfi -i testsrc2=size=1920x1080:rate=30 -t 5 -c:v libsvtav1 -preset 12 \
             -pix_fmt yuv420p av1_1080p.mkv 2>/dev/null
           ls -la
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mpv-clips
           path: clips/
@@ -70,14 +70,14 @@ jobs:
         shell: bash
         working-directory: spikes/mpv-iced
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: spikes/mpv-iced
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: mpv-clips
           path: clips
@@ -266,13 +266,13 @@ jobs:
               echo "<details><summary>$(basename "$f")</summary>"; echo; echo '```json'; cat "$f"; echo '```'; echo "</details>"
             done
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: mpv-iced-reports-${{ matrix.os }}
           path: spikes/mpv-iced/reports/
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mpv-iced-spike-${{ matrix.os }}
           path: spikes/mpv-iced/dist/
@@ -287,7 +287,7 @@ jobs:
     name: images · fixtures
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Encoders (ffmpeg, exiftool, cjxl, heif-enc)
         run: |
           sudo apt-get update
@@ -295,7 +295,7 @@ jobs:
             libjxl-tools libheif-examples libheif-plugin-x265 imagemagick
       - name: Generate image fixtures (+ one CC0 RAW from raw.pixls.us)
         run: scripts/fixtures.sh --images-only --raw
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: media-fixtures-images
           path: tests/fixtures/media/
@@ -321,14 +321,14 @@ jobs:
         shell: bash
         working-directory: spikes/images
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: spikes/images
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: media-fixtures-images
           path: fixtures
@@ -409,13 +409,13 @@ jobs:
               echo "<details><summary>$(basename "$f")</summary>"; echo; echo '```json'; cat "$f"; echo '```'; echo "</details>"
             done
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: images-reports-${{ matrix.os }}
           path: spikes/images/reports/
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: images-spike-${{ matrix.os }}
           path: |
@@ -439,14 +439,14 @@ jobs:
         shell: bash
         working-directory: spikes/grid
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: spikes/grid
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: media-fixtures-images
           path: fixtures
@@ -497,13 +497,13 @@ jobs:
               echo "<details><summary>$(basename "$f")</summary>"; echo; echo '```json'; cat "$f"; echo '```'; echo "</details>"
             done
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: grid-reports-${{ matrix.os }}
           path: spikes/grid/reports/
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: grid-spike-${{ matrix.os }}
           path: |
@@ -531,7 +531,7 @@ jobs:
         shell: bash
         working-directory: spikes/liquid-glass
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -570,7 +570,7 @@ jobs:
           export XDG_RUNTIME_DIR=$(mktemp -d)
           timeout 180 xvfb-run -a -s '-screen 0 1440x900x24' target/release/glass-demo \
             --screenshot ci-results/demo-glass-window.png --measure 5 | tee ci-results/demo-measure.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: liquid-glass-${{ matrix.os }}

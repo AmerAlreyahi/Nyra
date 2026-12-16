@@ -18,7 +18,7 @@ jobs:
     if: ${{ vars.LUCIDRA_PROJECT_URL != '' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/add-to-project@v1
+      - uses: actions/add-to-project@v2
         with:
           # Placeholder form: https://github.com/users/AmerAlreyahi/projects/<NUMBER>
           project-url: ${{ vars.LUCIDRA_PROJECT_URL }}
