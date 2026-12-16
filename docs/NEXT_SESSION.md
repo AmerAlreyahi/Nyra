@@ -14,6 +14,26 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
   → break → CI → installer); drop an installable build to the owner whenever something is testable;
   performance first; check every screen at a narrow/tall window too.
 
+## Handover, 2026-12-16 (local lead) — READ THIS FIRST
+
+**Integration `claude/sleepy-cannon-e4uhiu`, head 6305f149 (Rename A merged), pushed; CI run 49701022535 on it.**
+Everything from 2026-12-15 is merged (search A2, Ctrl+wheel zoom + transparent images, viewer pointer, media keys,
+background music + tray) and Rename A on top. The same tree passed CI as run 49691310585 (11/11 green; the Windows
+`ac_ex_1` exit-fade test failed once and passed on re-run: known flake).
+
+**Owner's PC:** the Nyra release candidate (run 49691310585, `Nyra-Setup-x64.exe`) is installed over Lucidra.
+Verified by the lead: `Programs\Nyra\nyra.exe` present, `Programs\Lucidra` and the Lucidra shortcut gone, Start menu
+`Nyra.lnk`; first start moved `%LOCALAPPDATA%\lucidra` and `%APPDATA%\lucidra` to `...\nyra` (library.db kept), Nyra
+running. Stale `lucidra-*.lock` files remain in the data folder (harmless; old instance locks).
+
+**Waiting on the owner:** his run of the upgrade test (tray tooltip, media overlay says Nyra, Open with, Arabic نيرا,
+uninstall), feedback on the full test build (tray icon first real test); answers on liked songs, Timeline
+All/Photos/Videos chips, start page default, installer wizard images, transparent app icon.
+
+**Next:** publishing session (separate): trademark check, Rename B (crates, repo; owner OK first), MSIX per
+`docs/release/ms-store.md`, Store submission (owner). Later list: GPU video path, PiP, drag & drop, film title clean-up,
+feature tips, smart albums, Organise page (v0.2), flaky macOS animated + exit_fade tests.
+
 ## Rename A: Lucidra → Nyra (branch `claude/rename-nyra-a`, 2026-12-16)
 
 Everything the user sees now says Nyra (Arabic نيرا): strings, window/tray/OS media names, `nyra.exe`, installers
@@ -23,7 +43,7 @@ Everything the user sees now says Nyra (Arabic نيرا): strings, window/tray/O
 (owner OK first). Details and the changed/kept table: `docs/sessions/2026-12-16-rename-nyra-a.md`.
 Download name for install commands is now `nyra-windows-x64` (artifact) → `Nyra-Setup-x64.exe`.
 
-## Handover, 2026-12-15 evening (local lead) — READ THIS FIRST
+## Handover, 2026-12-15 evening (local lead) — history
 
 **Integration `claude/sleepy-cannon-e4uhiu`, head 52b09490 or later, pushed.** CI on GitHub was heavily queued tonight.
 
