@@ -47,6 +47,20 @@ camera:"pixel 8" year:2024 color:blue
 Every filter chip is just a token in the query; save any query as a smart album that updates
 live. Full reference: [docs/query-language.md](docs/query-language.md).
 
+## Screenshots
+
+<p align="center">
+  <img src="packaging/store/screenshots/01-timeline-dark.png" width="49%" alt="Timeline">
+  <img src="packaging/store/screenshots/06-song-upnext-dark.png" width="49%" alt="Song view with Up next">
+  <img src="packaging/store/screenshots/08-player-dark.png" width="49%" alt="Video player">
+  <img src="packaging/store/screenshots/03-viewer-controls-dark.png" width="49%" alt="Viewer">
+  <img src="packaging/store/screenshots/14-timeline-light.png" width="49%" alt="Timeline in the light theme">
+  <img src="packaging/store/screenshots/20-timeline-arabic-dark.png" width="49%" alt="Timeline in Arabic, right to left">
+</p>
+
+Every photo is public domain (CC0), and the music and videos were made for these screenshots. More
+screens and their sources: [packaging/store](packaging/store/README.md).
+
 ## Principles
 
 1. **Instant.** Cold start ≤ 300 ms, next image ≤ 16 ms, 100k thumbnails at display refresh rate.
