@@ -64,14 +64,17 @@ pub fn view_as<'a>(
     let window = state.window_size;
     let chrome_on = state.current.chrome || pl.failure.is_some();
     let wide = state.song_wide();
+    // (wide: the column is open when the remembered panel flag says so; closed, the cover is
+    // alone and centred like the narrow layout, owner 2026-12-16)
+    let open = wide && state.settings.player.panel;
     // The cover, title and meta: centred on the window when it is narrow (the sheet floats over
     // it and never moves it, owner 2026-12-15); at the start of the layout when it is wide, with
     // the Up next / Info column beside it (boards `SongView-Approved-M12-*`).
     let draw = |words: &Words| -> Element<'a, Message> {
         let (w, h) = (window.width, window.height);
-        match wide {
-            true => art_and_words(words, w, h, true),
-            false => container(art_and_words(words, w, h, false))
+        match open {
+            true => art_and_words(words, w, h, true, false),
+            false => container(art_and_words(words, w, h, wide, true))
                 .center(Fill)
                 .into(),
         }
@@ -90,7 +93,7 @@ pub fn view_as<'a>(
         },
         (None, None) => Space::new().into(),
     };
-    let middle: Element<'a, Message> = match (wide, &pl.failure, fold) {
+    let middle: Element<'a, Message> = match (open, &pl.failure, fold) {
         (true, None, _) => wide_layout(state, s, middle),
         _ => container(middle).center(Fill).into(),
     };
@@ -170,7 +173,13 @@ pub fn words(state: &State, s: &'static Strings) -> Option<Words> {
 }
 
 /// The art, the title and `artist · album · year · format` under it (the album in `accent`).
-fn art_and_words<'a>(words: &Words, w: f32, h: f32, wide: bool) -> Element<'a, Message> {
+fn art_and_words<'a>(
+    words: &Words,
+    w: f32,
+    h: f32,
+    wide: bool,
+    centred: bool,
+) -> Element<'a, Message> {
     let side = match wide {
         true => wide_side(h),
         false => art_side(w, h),
@@ -228,9 +237,11 @@ fn art_and_words<'a>(words: &Words, w: f32, h: f32, wide: bool) -> Element<'a, M
         Space::new().height(4),
         dir::row(byline).spacing(6).align_y(Center),
     ]
-    .align_x(match wide {
-        true => dir::start(),
-        false => iced::alignment::Horizontal::Center,
+    // (full width, so the start side is the block's own: the right in RTL)
+    .width(Fill)
+    .align_x(match centred {
+        false => dir::start(),
+        true => iced::alignment::Horizontal::Center,
     })
     .into()
 }
@@ -244,6 +255,8 @@ fn wide_side(h: f32) -> f32 {
 /// at the bottom.
 const WIDE_TOP: f32 = 140.0;
 const WIDE_BOTTOM: f32 = 130.0;
+/// The Up next / Info column's width (board: 520 on 1280 x 800), really capped.
+const COLUMN_W: f32 = 520.0;
 
 /// The cover with its words at the start, the Up next / Info column at the end (the right
 /// column stays put whichever tab is open: nothing moves the cover).
@@ -256,6 +269,7 @@ fn wide_layout<'a>(
     let side = wide_side(h);
     let pad = (w * 0.094).round();
     let top = (h * WIDE_TOP / 800.0).max(72.0);
+    // (one group, centred in the window: the cover block, then the column at its fixed width)
     let cols = dir::row([
         container(left)
             .width(side + 100.0)
@@ -263,20 +277,24 @@ fn wide_layout<'a>(
             .into(),
         container(super::current::column(state, s))
             .width(Fill)
-            .max_width(540)
             .into(),
     ])
     .spacing(0);
-    container(cols)
-        .width(Fill)
-        .height(Fill)
-        .padding(Padding {
-            top,
-            right: pad,
-            bottom: WIDE_BOTTOM,
-            left: pad,
-        })
-        .into()
+    container(
+        container(cols)
+            .width(Fill)
+            .max_width(side + 100.0 + COLUMN_W),
+    )
+    .width(Fill)
+    .height(Fill)
+    .align_x(Center)
+    .padding(Padding {
+        top,
+        right: pad,
+        bottom: WIDE_BOTTOM,
+        left: pad,
+    })
+    .into()
 }
 
 /// The page's backdrop: the cover's colour washed over the theme's stage, 160 deg, light to dark
@@ -348,9 +366,9 @@ fn top<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         .into()
 }
 
-/// `tab` is the one on show (wide: the column's; narrow: only while the sheet is open).
+/// `tab` is the one on show (the column or the sheet is open: the remembered panel flag).
 fn shown_tab(state: &State, tab: crate::current::Tab) -> bool {
-    state.current.tab == tab && (state.song_wide() || state.sheet_open())
+    state.current.tab == tab && state.settings.player.panel
 }
 
 /// The song controls card at the bottom, centred on the window whether or not the panel is open.
