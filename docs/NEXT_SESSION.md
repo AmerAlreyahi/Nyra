@@ -14,23 +14,33 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
   → break → CI → installer); drop an installable build to the owner whenever something is testable;
   performance first; check every screen at a narrow/tall window too.
 
-## Main merged; two bug fixes open, 2026-12-16 evening — READ THIS FIRST
+## End of 2026-12-16 — READ THIS FIRST
 
-- **`main` now holds everything** (owner's OK): PR #54 (screenshots) was squash-merged into
-  `claude/sleepy-cannon-e4uhiu`, then PR #50 was merged into `main` with a merge commit (`3aca39f5`).
-  From now on: one feature per PR, from a fresh branch off `main` (AGENTS.md). For both merges the
-  macOS CI jobs hit their 15-minute limit and were cancelled; Windows and Linux passed. Watch
-  whether macOS keeps timing out on `main`.
-- **PR #55** (`claude/thumb-cover-fixes` into `main`): (1) the results in the open search window are
-  now the grid whose thumbnails are asked for (`State::library_grid`); before, photo tiles stayed
-  blank. (2) Recently played covers in Music › Covers are asked at the tile's size in
-  `Library::want_covers` and drawn with `covers::of_tile`; before, a 40 px row picture was
-  stretched. Each fix has a test that fails without it; all 591 `lucidra-app` tests pass.
-  **Checked on the real app:** the old installed build and this PR's artifact, same steps on the
-  demo profile. Both bugs show in the old build and are fixed in the new one; images are in
-  `docs/manual-tests/results-2026-12-16-pr55/`. Ready for the owner to merge.
-- Still open from the publishing handover: Rename B, version 1.0.0, Store listing, the README
-  status line.
+- **`main` holds everything** (`1189edc0`): PR #50 (all the work so far), #54 (Store and README
+  screenshots, `packaging/store/`), #55 (Search window thumbnails and tile-sized Recently played
+  covers; checked on the real app, `docs/manual-tests/results-2026-12-16-pr55/`), #61 (roadmap
+  renumbered) and #62 (CI: one run per branch). From now on: one feature per PR from a fresh branch
+  off `main`.
+- **Owner decision: v0.1.0 is the first public release** (PLAN.md §15.2, roadmap D-10). It holds
+  the viewer, player and library plus Immich, Navidrome / OpenSubsonic, Jellyfin and the extension
+  host with SIQE. Nothing is published (Store, GitHub release) before all of that is in. GitHub
+  milestones are renumbered: v0.1.0, v0.2 Organise, v0.3 Hub, v1.0. The 1.0.0 steps in
+  `docs/release/publishing-handover.md` are superseded; the Store keeps the `X+1` mapping.
+- **macOS CI:** the cancelled macOS jobs never got a runner (GitHub: "not acquired by Runner ...
+  after multiple attempts"; macOS arm64 capacity is short). #62 removes our duplicate runs per
+  push. On a PR, the cancelled duplicate push run's jobs show as failed; check the PR run itself.
+  If macOS still starves, run only the gate on PRs and build the macOS app on `main`.
+- **Open:** 5 Dependabot PRs (#56 to #60; their failures may be the same macOS starvation; not
+  checked). Rename B; repo metadata (description, website, topics, social preview); the docs
+  rebrand (README status line and links, CHANGELOG, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT,
+  issue templates); roadmap item statuses are not re-audited (many built features still say
+  todo).
+- **Next for v0.1.0:** the sources (PLAN.md Phase 5, issue #46) and the extension host with SIQE
+  (Phase 6, issue #47, `docs/integrations/siqe.md`).
+- **Demo library** for screenshots and manual checks: `C:\Users\amerz\NyraDemo` (`start.ps1
+  [-Exe path]`, `shot.ps1 -Out x.png [-Size 1920x1080]`; the demo profile is now English and opens
+  on Music). Automated clicks stopped reaching windows there late in the day (keys worked); probably
+  something on the desktop, not Nyra.
 
 ## Screenshots, 2026-12-16 (PR #54, merged)
 
