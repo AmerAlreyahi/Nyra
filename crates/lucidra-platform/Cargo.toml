@@ -108,7 +108,7 @@ windows-sys = { version = "0.52", default-features = false, features = [
 # crate: 0.62.2 is already in the tree through `trash`. default-features off; the features add
 # only the shell and COM declarations (a few hundred lines of generated code, no new dependency
 # of its own). MIT OR Apache-2.0.
-windows = { version = "0.62", default-features = false, features = [
+windows = { version = "0.101", default-features = false, features = [
     "Win32_Foundation",
     "Win32_System_Com",
     "Win32_UI_Shell",
@@ -118,7 +118,7 @@ windows = { version = "0.62", default-features = false, features = [
 # plus the WinRT "global media session" reader that stands in for a media key. Dev-only: no effect
 # on the app's build. MIT OR Apache-2.0.
 [target.'cfg(windows)'.dev-dependencies]
-windows = { version = "0.62", default-features = false, features = [
+windows = { version = "0.101", default-features = false, features = [
     "Foundation",
     "Foundation_Collections",
     "Media_Control",
