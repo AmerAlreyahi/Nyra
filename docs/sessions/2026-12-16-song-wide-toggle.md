@@ -15,3 +15,7 @@ Owner: on a ~2000 px window the cover sat at the far left and the Up next list s
 - LTR open: none (pixel-identical to the previous approved goldens). RTL open: the art moves to the column's side of its block (mirror of LTR), as the LTR board mirrored.
 - The remembered flag is off by default, so a first-ever wide song view starts cover-only (before: the column always showed). Decision for the owner: default it to open?
 - Existing board goldens (`fp-song`, `fp-song-info`) now set the panel open explicitly. `fp-song-no-art` and `now-playing-missing` are closed/failed views: the Up next button no longer lights.
+
+## Follow-up (owner: "the cover is not at the same level in both pictures")
+- The cover block (cover, title, byline) is now centred on the window's height in the wide view, open or closed (open: its room is padded off-centre, the difference is given back), so the cover has the same y in both states; only x changes. The column keeps its placement and height. Test: `ac_swt_5_cover_is_at_the_same_height_open_and_closed` (1920x1080 and 1280x800, LTR and RTL).
+- Difference from `SongView-Approved-M12-UpNext` at 1280 x 800: the cover's top is now y=159 (board: 150), 9 px lower, because it is centred (the block is 482 px tall in 800) instead of pinned at 140 + 10. The column and x positions are unchanged. Owner approves or asks to pin it back.
