@@ -7,6 +7,10 @@ extend-exclude = [
     "LICENSES/",
     # Arabic UI strings and Arabic test text: not English.
     "crates/lucidra-app/src/i18n/ar.rs",
+    # The other UI languages (owner's translations): not English. English stays checked.
+    "docs/translations/nyra-strings-*.json",
+    "!docs/translations/nyra-strings-en.json",
+    "crates/lucidra-app/src/i18n/{de,es,fr,id,it,ms,pt_br,tr}.rs",
     # Golden snapshots and rendered screens (binary or generated).
     "**/tests/fixtures/",
     "design/screens/",
