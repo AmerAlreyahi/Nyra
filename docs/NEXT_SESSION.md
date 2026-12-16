@@ -26,8 +26,9 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
   blank. (2) Recently played covers in Music › Covers are asked at the tile's size in
   `Library::want_covers` and drawn with `covers::of_tile`; before, a 40 px row picture was
   stretched. Each fix has a test that fails without it; all 591 `lucidra-app` tests pass.
-  **Not checked on a real screen yet:** install the PR's Windows artifact and use the demo
-  library (steps in the PR).
+  **Checked on the real app:** the old installed build and this PR's artifact, same steps on the
+  demo profile. Both bugs show in the old build and are fixed in the new one; images are in
+  `docs/manual-tests/results-2026-12-16-pr55/`. Ready for the owner to merge.
 - Still open from the publishing handover: Rename B, version 1.0.0, Store listing, the README
   status line.
 
@@ -44,8 +45,9 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
 - **Verified:** each shot looked at by eye. CI's typos job not yet run (`typos` isn't installed
   locally); the photo list is excluded in `_typos.toml`.
 - **App issues found:** (1) and (2), blank Search thumbnails and the blurry Recently played cover,
-  are fixed in PR #55. (3) Not confirmed: the main window sometimes ignored automated clicks
-  until Escape was pressed; check by hand.
+  are fixed in PR #55. (3) Probably not Nyra: late in the session automated clicks stopped
+  reaching the window in both builds, in English and Arabic, while keys and the taskbar worked. That
+  looks like an invisible window on the desktop covering it; check by hand anyway.
 - **Not done:** Arabic Music and song-view shots; the Songs list view; the README status line
   ("pre-alpha, nothing to install") is left for the release pass.
 - **Owner:** pick the Store's 10.
