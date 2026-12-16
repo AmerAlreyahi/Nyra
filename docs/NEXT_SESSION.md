@@ -17,8 +17,8 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
 ## Handover, 2026-12-16 end of day (local lead) — READ THIS FIRST
 
 **Read `docs/release/publishing-handover.md` first**: the owner renames the repo, merges into `main`,
-then the publishing session starts from that file. Integration head `65d9377a` (+ docs), CI run
-49739154884 all green, installed on the owner's PC and laptop. Merged today after Rename A: logo
+then the publishing session starts from that file. Integration head `339c77d9` (+ docs), CI run
+49747764570 all green, installed on the owner's PC. Merged today after Rename A: logo
 over the sidebar icons, the film card's × only from its corner (keyboard hold now per card), the
 About glow (one dithered texture, 6.5 %), "Solution Architect" (chip keeps its old width), the wide
 song view (cover + Up next centred, second press closes, same cover height), the page behind

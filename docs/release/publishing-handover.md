@@ -104,6 +104,8 @@ domain names (§6).
 
 - The tray icon and the new blurred dialogs need the owner's real-screen check (they pass in tests).
 - Multi-select in the library (select many, then act): after 1.0, issue #53.
+- Flaky tests to fix: macOS `ac_rot_1_a_flagged_film_reports_its_quarter_turns` (player rotation,
+  passed on re-run), the macOS animated test, the exit-fade test.
 - Later list: GPU video path (HDR, frame rate), picture-in-picture, drag and drop out of the app,
   film title clean-up, feature tips, smart albums, the Organise page, Chinese/Japanese/Korean via the
   system's fonts, and the flaky macOS animated test and the exit-fade test.
@@ -116,10 +118,14 @@ domain names (§6).
 
 ## 8. Latest build
 
-- **Commit `65d9377a`** on `claude/sleepy-cannon-e4uhiu` (docs after it). **CI run 49739154884: all
-  jobs green** on Windows, Ubuntu (latest + 22.04) and macOS, plus msrv, typos, deny, structure.
+- **Commit `339c77d9`** on `claude/sleepy-cannon-e4uhiu` (docs after it). **CI run 49747764570: all
+  jobs green** on Windows, Ubuntu (latest + 22.04) and macOS (macOS after one re-run: the flaky
+  `ac_rot_1` rotation test, 200x200 vs 160x90, untouched code), plus msrv, typos, deny, structure.
+- After `65d9377a`: a new theme retakes the blurred page behind Settings; the film card's × fades
+  on its own corner (its fader was never stepped); the installer has OpenCircle's look (navy side
+  panel with the logo, icon tile, pale pages) and no licence page.
 - Artifacts: `nyra-windows-x64` (`Nyra-Setup-x64.exe` 46 MB, `Nyra-x64.msix`, portable
-  `nyra-windows-x64.zip`), `nyra-linux-x64`, `nyra-macos-arm64`. Installed on the owner's PC and laptop.
+  `nyra-windows-x64.zip`), `nyra-linux-x64`, `nyra-macos-arm64`. Installed on the owner's PC (laptop: the owner installs from the run's artifact).
 - **Size:** installed ~158 MB, of which `libmpv-2.dll` is 123 MB (the generic mpv/FFmpeg build) and
   `nyra.exe` 35 MB (already stripped, LTO). A lean libmpv with only the formats Nyra plays could cut
   the installer to ~25-30 MB: after 1.0 unless the owner says otherwise.
