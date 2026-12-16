@@ -26,16 +26,16 @@ const TAGLINE: Role = role(15.0, Weight::Normal);
 const LINK: Role = role(14.0, Weight::Normal);
 const CREATOR: Role = role(14.0, Weight::Semibold);
 const GITHUB: Role = role(13.0, Weight::Normal);
-/// The logo and its glow: the logo 120 px in a 200 px box; the glow is the accent at 10 % in its
-/// middle fading on a smooth curve to nothing at 150 px, past the box (owner 2026-12-16: softer,
+/// The logo and its glow: the logo 120 px in a 200 px box; the glow is the accent at 8 % in its
+/// middle fading on a smooth curve to nothing at 190 px, past the box (owner 2026-12-16: softer,
 /// spread more, no edge); the name sits 8 px up into the box's bottom (`margin-top: -8px`), so
 /// the box is laid out 192 px tall.
 const LOGO: u32 = 120;
 const HALO_W: f32 = 200.0;
 const HALO_H: f32 = 192.0;
 const HALO_MIDDLE: f32 = 100.0;
-const HALO_RADIUS: f32 = 150.0;
-const HALO_PEAK: f32 = 0.10;
+const HALO_RADIUS: f32 = 190.0;
+const HALO_PEAK: f32 = 0.08;
 /// The creator's photo, in logical px (the ring and its gap add 4 px a side).
 const PHOTO: f32 = 36.0;
 /// The owner's photo, round, at 96 and 192 px (`assets/avatar-*.png`): the bigger one when the
