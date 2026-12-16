@@ -307,8 +307,9 @@ fn every_text_names_a_bundled_face() {
     assert!(found.is_empty(), "{found:#?}");
 }
 
-/// Not components: the kit's data, clock and plumbing (`zoom_input` is an input hook over `wrap`).
-const KIT_DATA: [&str; 14] = [
+/// Not components: the kit's data, clock and plumbing (`zoom_input` is an input hook over `wrap`;
+/// `side_or_under` only places two elements and draws nothing of its own).
+const KIT_DATA: [&str; 15] = [
     "dir",
     "fade",
     "lib",
@@ -318,6 +319,7 @@ const KIT_DATA: [&str; 14] = [
     "oled_tests",
     "oled_review_tests",
     "scale",
+    "side_or_under",
     "themes",
     "tokens",
     "wrap",
