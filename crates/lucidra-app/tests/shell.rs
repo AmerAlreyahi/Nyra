@@ -870,6 +870,24 @@ fn settings_other_pages() {
     }
 }
 
+/// Bug 2026-12-16: at the minimum window (720 x 480) a setting row keeps its title and
+/// description (the control goes under the text when the row is narrow; before, the text column
+/// collapsed to nothing). Files `shell-settings-general-720x480-...`.
+#[test]
+fn settings_general_at_the_minimum_window() {
+    let min = lucidra_core::settings::Window::MIN;
+    let size = Size::new(min.0, min.1);
+    let cases: Vec<(ThemeId, Direction)> = ThemeId::ALL
+        .into_iter()
+        .flat_map(|t| Direction::ALL.map(|d| (t, d)))
+        .collect();
+    check_at("settings-general-720x480", size, &cases, &[1.0], |s| {
+        s.window_size = size;
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::SettingsPage(SettingsPage::General));
+    });
+}
+
 /// AC-SET-9 / AC-ABOUT-6: the four built pages in OLED (English and Arabic, 1x), and About with the
 /// licence text and the credits open (About itself in all three themes: `settings_other_pages`).
 #[test]

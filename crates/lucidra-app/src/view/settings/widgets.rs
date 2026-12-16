@@ -139,7 +139,12 @@ pub(super) fn pairs<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message>
     out.into()
 }
 
-/// One setting row (title + description on the start side, control on the end side).
+/// The least room a setting row's title and description keep beside the control; narrower, the
+/// control goes under them (bug 2026-12-16: at 720 x 480 the text collapsed to nothing).
+const ROW_TEXT_MIN: f32 = 160.0;
+
+/// One setting row (title + description on the start side, control on the end side, or under
+/// the text when the row is too narrow for both).
 pub(super) fn setting_row<'a>(
     name: &'a str,
     desc: impl iced::widget::text::IntoFragment<'a>,
@@ -148,16 +153,15 @@ pub(super) fn setting_row<'a>(
     mark: Option<(Spot, f32)>,
 ) -> Element<'a, Message> {
     markable(
-        dir::row([
+        lucidra_kit::side_or_under::side_or_under(
             column![text::text(CHOICE, name), lines(sub(DESC, desc))]
                 .spacing(2)
                 .width(Fill)
-                .align_x(dir::start())
-                .into(),
+                .align_x(dir::start()),
             control,
-        ])
-        .spacing(16)
-        .align_y(Center),
+            16.0,
+            ROW_TEXT_MIN,
+        ),
         marked_by(mark, spot),
     )
 }

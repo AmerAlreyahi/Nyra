@@ -65,6 +65,7 @@ pub mod search_card;
 pub mod section;
 pub mod segmented;
 pub mod setting_row;
+pub mod side_or_under;
 pub mod side_panel;
 pub mod sidebar;
 pub mod slide_over;
