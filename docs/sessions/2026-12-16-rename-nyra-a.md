@@ -42,3 +42,14 @@ then the user sets it again (the old file is gone after a rename).
 
 ## Evidence
 See the final report (gate output, CI run id) and the golden review below.
+
+CI run 49691310585 on `dbdeeff9`: all 11 jobs green (Windows gate failed once on
+`app::exit_fade_tests::ac_ex_1_the_song_stage_exit_fades_through_every_frame`, a test and area this change does not
+touch: it sets process-wide fade/motion flags and passed on the re-run; reported as a flake, not fixed here). The
+Windows `app-build` artifact `nyra-windows-x64` holds `Nyra-Setup-x64.exe`, `Nyra-x64.msix`, `Nyra-test.cer`,
+`Install-Nyra-MSIX.ps1` and `nyra-windows-x64.zip`. Goldens: 475 PNGs regenerated (every full-window shot carries the
+title bar name); looked at About (Daylight LTR, Sapphire RTL), General (Sapphire LTR) and the Sapphire RTL timeline:
+the only change is Nyra / نيرا in the title bar, About card, tagline and page captions. Added string `app_name`
+(Arabic نيرا) so the Arabic title bar and About card show نيرا; the OS window title stays Latin "Nyra".
+Test-first proof: with `UsePreviousAppDir=yes` the packaging test fails; the migrate module did not compile its tests
+before it existed.
