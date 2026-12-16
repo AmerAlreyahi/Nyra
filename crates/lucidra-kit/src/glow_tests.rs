@@ -3,17 +3,30 @@ use super::*;
 use crate::testing::{Direction, ThemeId, render_rgba};
 
 /// AC-ABOUT-2: the discs piled up give the gradient's line: the alpha of ring `i` (all the discs
-/// from `i` out) is `peak * (1 - mid / RINGS)`, within one level of 255.
+/// from `i` out) is `peak * falloff(mid / RINGS)`, never rising on the way out.
 #[test]
 fn ac_about_2_the_piled_discs_make_the_gradient() {
     let peak = 0.18;
     let a = alphas(peak);
     for i in 0..RINGS {
         let piled = 1.0 - a[i..].iter().map(|a| 1.0 - a).product::<f32>();
-        let want = peak * (1.0 - (i as f32 + 0.5) / RINGS as f32);
+        let want = peak * falloff((i as f32 + 0.5) / RINGS as f32);
         assert!((piled - want).abs() < 1e-5, "ring {i}: {piled} vs {want}");
     }
     assert!(a.iter().all(|a| (0.0..1.0).contains(a)));
+}
+
+/// Owner 2026-12-16: the halo fades into the background with no visible rim: the curve is flat
+/// at both ends and falls all the way.
+#[test]
+fn owner_2026_12_16_the_glow_has_no_rim() {
+    assert_eq!(falloff(0.0), 1.0);
+    assert_eq!(falloff(1.0), 0.0);
+    // (the last ring is a sliver of the peak, not a step)
+    assert!(falloff((RINGS as f32 - 0.5) / RINGS as f32) < 0.005);
+    let slope = |t: f32| (falloff(t + 1e-3) - falloff(t)) / 1e-3;
+    assert!(slope(0.0).abs() < 0.01 && slope(0.999).abs() < 0.01);
+    assert!((1..100).all(|k| falloff(k as f32 / 100.0) < falloff((k - 1) as f32 / 100.0)));
 }
 
 /// AC-ABOUT-2: drawn, the middle is tinted with the accent, the far corner is untouched, and the
