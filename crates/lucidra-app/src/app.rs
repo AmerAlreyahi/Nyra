@@ -326,7 +326,8 @@ pub struct CoversWanted {
     pub index: usize,
     pub scroll: (u32, u32),
     pub width: u32,
-    pub recent: bool,
+    /// The Recently played shelf: how many songs, and when the newest was played.
+    pub recent: (usize, i64),
 }
 
 type Wanted = (

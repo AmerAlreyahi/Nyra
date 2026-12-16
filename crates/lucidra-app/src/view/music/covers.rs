@@ -40,6 +40,23 @@ pub fn tiles<'a>(tiles: Vec<Element<'a, Message>>, pitch: f32) -> Element<'a, Me
     container(dir::row(tiles).spacing(GAP)).height(pitch).into()
 }
 
+/// A Recently played tile's cover: the tile-sized thumbnail the library made of the song (asked
+/// with the albums' covers: `Library::want_covers`), else the player's small row picture (a song
+/// outside the library, or until the thumbnail comes).
+fn recent_cover(state: &State, r: &lucidra_core::settings::Played) -> Cover {
+    let lib = &state.library;
+    let tile = lib.catalog.as_ref().and_then(|cat| {
+        let i = cat.find(std::path::Path::new(&r.path))?;
+        cat.items
+            .get(i as usize)
+            .map(|it| crate::covers::of_tile(lib, &it.id))
+    });
+    match tile {
+        Some(c) if c.handle.is_some() => c,
+        _ => crate::covers::of_recent(&state.player, r, state.now),
+    }
+}
+
 /// The album `a` as a tile `size` wide.
 pub fn album<'a>(
     state: &'a State,
@@ -103,7 +120,7 @@ fn body<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Me
         let played = recent.iter().enumerate().take(geo.cols).map(|(i, r)| {
             tile(
                 Tile {
-                    cover: crate::covers::of_recent(&state.player, r, state.now),
+                    cover: recent_cover(state, r),
                     size: geo.tile,
                     round: false,
                     name: r.title.clone(),

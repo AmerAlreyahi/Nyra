@@ -76,9 +76,17 @@ impl State {
         }
     }
 
-    /// The library grid on screen (none while a dialog, the Viewer or the Player covers it).
+    /// The library grid on screen (none while a dialog, the Viewer or the Player covers it). The
+    /// search window is no cover for its own results: they are the grid it shows (their thumbnails
+    /// are asked like any page's), while the page under it stays covered.
     pub fn library_grid(&self) -> Option<Which> {
-        if self.viewer.shown || self.expanded() || self.modal != Modal::None {
+        if self.viewer.shown || self.expanded() {
+            return None;
+        }
+        if self.modal == Modal::Search {
+            return self.results_grid();
+        }
+        if self.modal != Modal::None {
             return None;
         }
         if self.searching() {
@@ -131,7 +139,15 @@ impl State {
             self.library.music_rev(self.settings.library.songs_sort),
         ));
         let width = (self.content_width() - 2.0 * crate::view::library::PAD_X).max(0.0);
-        let recent = !self.recent_shown().is_empty();
+        let recent: Vec<std::path::PathBuf> = self
+            .recent_shown()
+            .iter()
+            .map(|r| std::path::PathBuf::from(&r.path))
+            .collect();
+        let recent_key = (
+            recent.len(),
+            self.recent_shown().first().map_or(0, |r| r.at),
+        );
         let covers = self.covers_shown().then(|| CoversWanted {
             view: self.settings.library.music_view as u8,
             size: self.settings.library.cover_size,
@@ -142,7 +158,7 @@ impl State {
                 self.library.covers_scroll.1 as u32,
             ),
             width: width as u32,
-            recent,
+            recent: recent_key,
         });
         let (y, h, w) = which
             .and_then(|w| self.library.scroll.get(&w).copied())
@@ -182,10 +198,11 @@ impl State {
             return;
         }
         if covers.is_some() {
+            let recent: Vec<&std::path::Path> = recent.iter().map(|p| p.as_path()).collect();
             self.library.want_covers(
                 self.settings.library.music_view,
                 self.settings.library.cover_size,
-                recent,
+                &recent,
                 width,
                 self.window_size.height,
             );
