@@ -34,6 +34,15 @@ All/Photos/Videos chips, start page default, installer wizard images, transparen
 `docs/release/ms-store.md`, Store submission (owner). Later list: GPU video path, PiP, drag & drop, film title clean-up,
 feature tips, smart albums, Organise page (v0.2), flaky macOS animated + exit_fade tests.
 
+## Settings rows at the minimum window (branch `fix/settings-row-narrow`, 2026-12-16)
+
+At 720 x 480 every `setting_row` showed only its control: the title/description column (Fill) got 0 px
+beside the 300 px control. Fix (layout only): new kit widget `lucidra_kit::side_or_under` puts the control
+beside the text, or under it at the start side when the text would get less than 160 px
+(`ROW_TEXT_MIN`, `view/settings/widgets.rs`). Wide windows lay out as before. Tests: kit unit tests
+(`side_or_under_tests.rs`: side, under, RTL) and goldens `shell-settings-general-720x480-{daylight,sapphire}-{ltr,rtl}@1x`
+(looked at). Not merged; PR to open against `main`/integration.
+
 ## Rename A: Lucidra → Nyra (branch `claude/rename-nyra-a`, 2026-12-16)
 
 Everything the user sees now says Nyra (Arabic نيرا): strings, window/tray/OS media names, `nyra.exe`, installers
