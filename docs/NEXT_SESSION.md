@@ -14,7 +14,18 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
   → break → CI → installer); drop an installable build to the owner whenever something is testable;
   performance first; check every screen at a narrow/tall window too.
 
-## Handover, 2026-12-16 (local lead) — READ THIS FIRST
+## Handover, 2026-12-16 end of day (local lead) — READ THIS FIRST
+
+**Read `docs/release/publishing-handover.md` first**: the owner renames the repo, merges into `main`,
+then the publishing session starts from that file. Integration head `65d9377a` (+ docs), CI run
+49739154884 all green, installed on the owner's PC and laptop. Merged today after Rename A: logo
+over the sidebar icons, the film card's × only from its corner (keyboard hold now per card), the
+About glow (one dithered texture, 6.5 %), "Solution Architect" (chip keeps its old width), the wide
+song view (cover + Up next centred, second press closes, same cover height), the page behind
+Settings/Search visible and blurred (the veil was an opaque glass face; dim 35 %), 8 more languages
+in a dropdown on Settings › General (Inter with Latin Extended-A), translations in `docs/translations/`.
+
+## Handover, 2026-12-16 morning (local lead) — history
 
 **Integration `claude/sleepy-cannon-e4uhiu`, head 6305f149 (Rename A merged), pushed; CI run 49701022535 on it.**
 Everything from 2026-12-15 is merged (search A2, Ctrl+wheel zoom + transparent images, viewer pointer, media keys,

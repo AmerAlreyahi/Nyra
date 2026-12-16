@@ -1,12 +1,14 @@
 # Nyra (formerly Lucidra) — live status
 
 _The one place to see what is done, in progress and waiting. Updated by the agent after every
-step (and at the end of every session). Last update: 2026-12-16 (Rename A merged: the app is Nyra; release candidate on the owner's PC)._
+step (and at the end of every session). Last update: 2026-12-16 evening (final build of the day; publishing handover in docs/release/publishing-handover.md)._
 Detail per task: [issues](https://github.com/AmerAlreyahi/lucidra/issues) · plan: [PLAN.md](../PLAN.md) ·
 roadmap: [roadmap.md](roadmap.md) · handover: [NEXT_SESSION.md](NEXT_SESSION.md).
 Once the GitHub Project board exists (steps in roadmap.md), the board takes over and this page mirrors it.
 
 ## 📦 Latest test build
+
+**2026-12-16 final:** head `65d9377a`, CI run [49739154884](https://github.com/AmerAlreyahi/lucidra/actions/runs/49739154884) all green: Nyra + 10 languages + today's owner fixes. Artifacts `nyra-windows-x64`, `nyra-linux-x64`, `nyra-macos-arm64`.
 
 **2026-12-16: Nyra release candidate** (head `6305f149`, everything through background music + Rename A; CI run [49691310585](https://github.com/AmerAlreyahi/lucidra/actions/runs/49691310585) all green): artifacts `nyra-windows-x64` (Nyra-Setup-x64.exe, Nyra-x64.msix), `nyra-linux-x64`, `nyra-macos-arm64`. Installed on the owner's PC; upgrade test in `docs/sessions/2026-12-16-rename-nyra-a.md`.
 
