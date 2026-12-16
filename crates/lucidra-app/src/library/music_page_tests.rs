@@ -140,7 +140,13 @@ fn ac_mv_6_only_the_covers_on_screen_are_asked_and_the_rest_cancelled() {
     groups_arrive(&mut l, &mut from);
     let (width, h) = (1100.0, 800.0);
     l.covers_scroll = (0.0, h);
-    l.want_covers(MusicView::Covers, Zoom::Medium, true, width, h);
+    l.want_covers(
+        MusicView::Covers,
+        Zoom::Medium,
+        &[Path::new("/elsewhere.mp3")],
+        width,
+        h,
+    );
     let at_top: std::collections::HashSet<_> = l.pending.keys().copied().collect();
     assert!(!at_top.is_empty());
     assert!(
@@ -151,7 +157,13 @@ fn ac_mv_6_only_the_covers_on_screen_are_asked_and_the_rest_cancelled() {
     // far down: the shelves are off screen, other tiles are asked, the top's are cancelled
     let plan = l.plan(width, Zoom::Medium, true);
     l.covers_scroll = (plan.grid_top() + 40.0 * plan.geo.pitch(), h);
-    l.want_covers(MusicView::Covers, Zoom::Medium, true, width, h);
+    l.want_covers(
+        MusicView::Covers,
+        Zoom::Medium,
+        &[Path::new("/elsewhere.mp3")],
+        width,
+        h,
+    );
     let there: std::collections::HashSet<_> = l.pending.keys().copied().collect();
     assert!(there.len() < 120);
     assert!(
@@ -159,8 +171,45 @@ fn ac_mv_6_only_the_covers_on_screen_are_asked_and_the_rest_cancelled() {
         "the covers of the top are no longer asked"
     );
     // Songs asks none of these
-    l.want_covers(MusicView::Songs, Zoom::Medium, true, width, h);
+    l.want_covers(
+        MusicView::Songs,
+        Zoom::Medium,
+        &[Path::new("/elsewhere.mp3")],
+        width,
+        h,
+    );
     assert_eq!(l.pending.len(), there.len());
+    l.cancel_all();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Bug (screenshots, 2026-12-16): the Recently played shelf's songs that are in the library are
+/// asked at the tile's size, like the albums' covers (the shelf drew the player's 40 px row picture
+/// stretched to a tile: blurry); a song outside the library asks nothing.
+#[test]
+fn bug_recently_played_covers_are_asked_at_the_tile_size() {
+    let dir = temp("recent");
+    let (mut l, mut from) = library(&dir, 40, 4);
+    groups_arrive(&mut l, &mut from);
+    let (width, h) = (1100.0, 800.0);
+    l.covers_scroll = (0.0, h);
+    let played = dir.join("000077.mp3");
+    let elsewhere = Path::new("/elsewhere/song.mp3");
+    l.want_covers(
+        MusicView::Covers,
+        Zoom::Medium,
+        &[played.as_path(), elsewhere],
+        width,
+        h,
+    );
+    let id = l.catalog.as_ref().unwrap().items[77].id;
+    let tile = l.plan(width, Zoom::Medium, true).geo.tile;
+    let px = lucidra_media::image::thumb::tier_for(tile * l.scale);
+    assert_eq!(
+        l.pending.get(&id).map(|p| p.1),
+        Some(px),
+        "the played song's cover is asked at the tile's size"
+    );
     l.cancel_all();
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -172,7 +221,7 @@ fn ac_mv_4_artists_ask_only_the_covers_on_screen() {
     let (mut l, mut from) = library(&dir, 2_000, 4);
     groups_arrive(&mut l, &mut from);
     l.covers_scroll = (0.0, 800.0);
-    l.want_covers(MusicView::Artists, Zoom::Medium, false, 1100.0, 800.0);
+    l.want_covers(MusicView::Artists, Zoom::Medium, &[], 1100.0, 800.0);
     let n = l.pending.len();
     assert!(n > 0 && n < 120, "{n} covers asked of 500 artists");
     l.cancel_all();
@@ -384,7 +433,7 @@ fn ac_mf_3_only_shown_albums_ask_their_covers() {
     groups_arrive(&mut l, &mut from);
     filtered(&mut l);
     l.covers_scroll = (0.0, 800.0);
-    l.want_covers(MusicView::Covers, Zoom::Medium, false, 1100.0, 800.0);
+    l.want_covers(MusicView::Covers, Zoom::Medium, &[], 1100.0, 800.0);
     assert_eq!(l.pending.len(), 3);
     l.cancel_all();
     let _ = std::fs::remove_dir_all(&dir);

@@ -3,6 +3,8 @@
 //! per catalog on a worker thread, AC-MV-6), the open album or artist, the Covers view's scroll,
 //! the messages that change them and the requests for the covers on screen. What is remembered
 //! (the view, the cover size, the sort) lives in `settings::Library`.
+use std::path::Path;
+
 use lucidra_core::music_view::{self, MusicView, SongCol};
 use lucidra_core::zoom::Zoom;
 use lucidra_library::albums::{MusicIndex, Order};
@@ -402,13 +404,14 @@ impl Library {
 
     /// The covers of what the Music page shows now: asks for them (the tiles on screen first, each
     /// at the tier that covers it in device pixels, AC-TT-1), cancels what left the screen
-    /// (AC-MV-6). `width` is the page's content width, `recent` whether the Recently played shelf
-    /// is there.
+    /// (AC-MV-6). `width` is the page's content width, `recent` the songs on the Recently played
+    /// shelf, newest first (none: no shelf); those in the library are asked at the tile's size like
+    /// the albums (their row picture is too small for a tile).
     pub fn want_covers(
         &mut self,
         view: MusicView,
         size: Zoom,
-        recent: bool,
+        recent: &[&Path],
         width: f32,
         window_h: f32,
     ) {
@@ -439,7 +442,7 @@ impl Library {
                 );
             }
             (None, MusicView::Covers) => {
-                let plan = self.plan(width, size, recent);
+                let plan = self.plan(width, size, !recent.is_empty());
                 tile = plan.geo.tile;
                 if plan.shelves_seen(y, h) {
                     let bucket = if y < plan.grid_top() {
@@ -447,6 +450,12 @@ impl Library {
                     } else {
                         &mut near
                     };
+                    bucket.extend(
+                        recent
+                            .iter()
+                            .take(plan.geo.cols)
+                            .filter_map(|p| cat.find(p)),
+                    );
                     bucket.extend(
                         vis.added
                             .iter()
