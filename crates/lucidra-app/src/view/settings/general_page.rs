@@ -38,8 +38,25 @@ pub(super) fn general<'a>(
         Spot::OpenShortcuts,
         mark,
     );
+    // The language is a dropdown of the kit's (owner 2026-12-16): each name in itself, the current
+    // one marked, the list scrolls and mirrors in a right-to-left view.
+    let language = setting_row(
+        s.app_language,
+        s.app_language_d,
+        container(lucidra_kit::dropdown::dropdown(
+            &i18n::CHOICES,
+            Some(state.lang()),
+            "",
+            Message::Language,
+        ))
+        .width(lucidra_kit::tokens::size::CONTROL_COLUMN)
+        .into(),
+        Spot::Language,
+        mark,
+    );
     vec![
         column![heading(s.sec_basics), start].spacing(4).into(),
+        column![heading(s.sec_language), language].spacing(4).into(),
         column![heading(s.sec_help), sheet].spacing(4).into(),
     ]
 }

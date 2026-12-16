@@ -30,7 +30,7 @@ pub fn glass_section<'a>(
 }
 
 /// Appearance (OpenCircle `pages/appearance.rs`, ADR 0007): Mode, Colour theme (one for light,
-/// one for dark), Language, Motion, Layout. No Accent section: the accent belongs to the colour
+/// one for dark), Motion, Layout. No Accent section: the accent belongs to the colour
 /// theme (`kit::themes::accent`), there is no accent of its own to pick.
 pub(super) fn appearance<'a>(
     state: &'a State,
@@ -62,25 +62,6 @@ pub(super) fn appearance<'a>(
         themes_note,
         themes_body,
         marked_by(mark, Spot::Themes),
-    );
-    let now = state.lang();
-    let languages = i18n::CHOICES
-        .iter()
-        .map(|l| {
-            let own = l.language().endonym;
-            let named = match l.code() {
-                "ar" => s.lang_arabic,
-                _ => s.lang_english,
-            };
-            let second = (named != own).then_some(named);
-            choice_row(own, second, *l == now, Message::Language(*l))
-        })
-        .collect();
-    let language = section(
-        s.sec_language,
-        Some(s.app_language_d),
-        pairs(languages),
-        marked_by(mark, Spot::Language),
     );
     let motion_row = dir::row([
         column![
@@ -170,7 +151,7 @@ pub(super) fn appearance<'a>(
         pairs(sizes),
         marked_by(mark, Spot::InterfaceSize),
     );
-    vec![mode, themes, language, motion, glass, layout, size]
+    vec![mode, themes, motion, glass, layout, size]
 }
 
 /// Light / Dark / OLED / Auto as tiny windows (Auto: light and dark cut diagonally).
