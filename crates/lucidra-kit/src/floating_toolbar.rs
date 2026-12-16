@@ -399,19 +399,26 @@ pub fn nav<'a, M: Clone + 'a>(
         false => Icon::ChevronLeft,
     }
     .directed();
-    round_on_glass(glyph, m::ICON_PRIMARY, on_press, false, chrome::round)
+    round_on_glass(glyph, m::ICON_PRIMARY, on_press, false, chrome::round, None)
 }
 
 /// The ✕ of a picture's corner (the floating video widget): the edge buttons' own face (`nav`:
 /// a round chrome surface, a 20 px white glyph) with a close glyph. No tooltip (owner, 2026-12-15).
 pub fn close_on_glass<'a, M: Clone + 'a>(on_press: Option<M>) -> Element<'a, M> {
-    round_on_glass(Icon::Close, m::ICON_PRIMARY, on_press, false, chrome::round)
+    round_on_glass(
+        Icon::Close,
+        m::ICON_PRIMARY,
+        on_press,
+        false,
+        chrome::round,
+        Some(super::float_player::CLOSE_ID),
+    )
 }
 
 /// A round chrome button of the media top bar (back): the same round chrome surface as the edge
 /// buttons, a 16 px white glyph. No tooltip (a back arrow needs none).
 pub fn glass<'a, M: Clone + 'a>(a: Action<'a, M>) -> Element<'a, M> {
-    round_on_glass(a.icon, size::ICON, a.on_press, a.on, chrome::round)
+    round_on_glass(a.icon, size::ICON, a.on_press, a.on, chrome::round, None)
 }
 
 /// A `chrome::HEIGHT` round button on its own round chrome surface: the glyph white (`accent`
@@ -422,6 +429,7 @@ fn round_on_glass<'a, M: Clone + 'a>(
     on_press: Option<M>,
     on: bool,
     on_face: fn(Element<'a, M>) -> Element<'a, M>,
+    id: Option<&'static str>,
 ) -> Element<'a, M> {
     let live = on_press.is_some();
     let edge = len(ck::HEIGHT);
@@ -430,8 +438,11 @@ fn round_on_glass<'a, M: Clone + 'a>(
         .height(edge)
         .padding(0)
         .style(move |_, status| on_glass_style(live, on, edge / 2.0, status));
-    let stop =
+    let mut stop =
         focus::press(b, edge / 2.0, on_press).glyph(glyph.glyph(), len(glyph_px), c().accent);
+    if let Some(id) = id {
+        stop = stop.id(id);
+    }
     on_face(stop.into())
 }
 

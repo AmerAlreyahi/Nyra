@@ -97,3 +97,36 @@ fn ac_of_2_the_x_follows_the_corner_only() {
     let _ = s.update(Message::Current(C::Press(Press::CloseZone(false))));
     assert!(alpha(&mut s, 4000) < 0.01, "moved away: hidden");
 }
+
+/// The ✕ the keyboard holds up, after `tabs` Tab presses through the app's real view.
+fn after_tabs(tabs: usize, then: &[iced::keyboard::key::Named]) -> (bool, bool) {
+    use lucidra_kit::testing::shot;
+    let s = film(false);
+    let mut events = vec![shot::named(iced::keyboard::key::Named::Tab, false)[1].clone(); tabs];
+    events.extend(then.iter().map(|k| shot::named(*k, false)[1].clone()));
+    let _ = shot::focus_walk(|| lucidra_app::view::view(&s), SIZE, &events);
+    (
+        lucidra_kit::focus::holding(),
+        lucidra_app::fades::Targets::of(&s).close,
+    )
+}
+
+/// AC-OF-2b: a Tab (and a key) on another control, the pointer nowhere near the ✕, leaves it
+/// hidden: the keyboard holds it up for the card or its ✕ only.
+#[test]
+fn ac_of_2b_a_key_on_another_control_does_not_show_the_x() {
+    use iced::keyboard::key::Named;
+    let (held, close) = after_tabs(1, &[]);
+    assert!(held, "Tab focused a stop (not the card's)");
+    assert!(!close, "first stop is not the card or its x");
+    let (held, close) = after_tabs(1, &[Named::Enter]);
+    assert!(held && !close, "a key acted on the other control");
+}
+
+/// AC-OF-2c: Tab onto the card or its ✕ shows the ✕.
+#[test]
+fn ac_of_2c_tab_onto_the_card_or_its_x_shows_it() {
+    let shown: Vec<usize> = (1..80).filter(|&n| after_tabs(n, &[]).1).collect();
+    assert!(!shown.is_empty(), "no Tab stop shows the x");
+    assert!(shown.len() <= 3, "only the card and its x: {shown:?}");
+}

@@ -500,12 +500,24 @@ pub fn float_player<'a, M: Clone + 'a>(
     })));
     // Enter on the focused card opens the Player, as a click does
     let surface: Element<'a, M> = match card {
-        true => super::focus::stop(surface, half(k::RADIUS), Some(on(Press::Expand))).into(),
+        true => super::focus::stop(surface, half(k::RADIUS), Some(on(Press::Expand)))
+            .id(CARD_ID)
+            .into(),
         false => surface,
     };
     // a press anywhere on the widget but a button — the picture included: the app starts a drag
     // (4 px of travel), or opens the Player on a click (AC-FP-5)
     mouse_area(surface).on_press(on(Press::Grab)).into() // mouse only: a drag; Enter expands
+}
+
+/// The card's focus stop, and its ✕'s.
+pub const CARD_ID: &str = "kit-float-card";
+pub const CLOSE_ID: &str = "kit-float-close";
+
+/// The keyboard holds the card or its ✕ (Tab landed on one, or a key acted on one): the ✕ shows.
+/// Any other control holding does not show it.
+pub fn holds_close() -> bool {
+    super::focus::holding_on(CARD_ID) || super::focus::holding_on(CLOSE_ID)
 }
 
 /// The hot corner that shows a card's ✕ (a square, in the picture's end corner: the ✕'s inset,
