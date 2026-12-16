@@ -6,8 +6,13 @@ on:
   pull_request:
   workflow_dispatch:
 
+# One run per branch: a push to a branch with an open PR fires both `push` and `pull_request`,
+# and with `github.ref` (refs/heads/x vs refs/pull/N/merge) both ran, queueing every macOS job
+# twice. GitHub's macOS arm64 runners are short ("not acquired by Runner ... after multiple
+# attempts"), so the duplicates starved each other. Keyed on the branch name, the later run of the
+# pair cancels the earlier, as does a newer push.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
