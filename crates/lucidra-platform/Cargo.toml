@@ -1,0 +1,129 @@
+[package]
+name = "lucidra-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+# Test helpers other crates' tests share (`testing.rs`: a scratch folder, a probe for a usable OS
+# trash); never in the app.
+testing = []
+
+[dependencies]
+lucidra-core = { path = "../lucidra-core" }
+# The OS clipboard for files and pictures (`clipboard.rs`; owner 2026-12-12): Copy (a library
+# tile's file as a file: Windows CF_HDROP, macOS file URLs, X11 text/uri-list) and Copy image (the
+# Viewer's picture). iced's clipboard is text only. MIT OR Apache-2.0. No default features; only
+# `image-data` (set_image). Its platform crates are already in the tree through iced's
+# window_clipboard (x11rb, clipboard-win, objc2-app-kit) and `image` 0.25 through lucidra-media;
+# new: arboard itself (+ percent-encoding on Linux). Size: docs/specs/context-menus-1.md.
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
+
+# Move to the OS trash and put back (`trash.rs`; AGENTS rule 6: deletions go to the OS trash;
+# PLAN.md §9). MIT, 5.4.2 (the crate says "unmaintained"; it is the one PLAN.md §9 names).
+# default-features off: `freedesktop` (libc, already in the tree, + urlencoding) is the Linux
+# backend, `coinit_apartmentthreaded` the Windows one; no `jiff` (a time-zone database: we only
+# pick the newest of two twins, by the .trashinfo's mtime instead). Windows pulls `windows` 0.62
+# and macOS objc2 + objc2-foundation (their size impact is for CI's release builds to measure:
+# docs/specs/trash-rename.md "Dependency"). macOS has no list/restore in the crate: `trash.rs`
+# puts back from ~/.Trash itself.
+# ponytail: the crate is "unmaintained" by its own README but has no RustSec advisory (local advisory-db of 2026-12-11 has none; CI `deny` is the check). If one appears: ignore it in deny.toml with a reason, or call the OS APIs directly (IFileOperation, NSFileManager.trashItem, the freedesktop spec) in `trash.rs`.
+trash = { version = "5.4", default-features = false, features = ["freedesktop", "coinit_apartmentthreaded"] }
+
+# OS media keys and now-playing panel (docs/specs/media-keys.md, PLAN.md §9):
+# - Windows (SMTC) & macOS (MPNowPlayingInfoCenter): `souvlaki` 0.9.3 (MIT, default-features = false).
+#   Note: on macOS `souvlaki` pulls `core-graphics 0.25` (a duplicate alongside `0.23` from winit).
+# - Linux (MPRIS): implemented directly in `os_media/mpris.rs` over `zbus 5` (`blocking-api` +
+#   `async-io`, already in the tree via `mundy`/`rfd`), avoiding `souvlaki`'s 10 ms polling loop
+#   and `pollster 1.0` duplicate. Size delta: docs/sessions/2026-12-15-media-keys.md.
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+souvlaki = { version = "0.9", default-features = false }
+# The tray icon / menu-bar item for "keep playing when the window is closed"
+# (`tray/`, docs/specs/background-music.md): Windows notification area and macOS menu bar.
+# tauri-apps `tray-icon` (+ its `muda` menu). MIT OR Apache-2.0. default-features off: no gtk /
+# libappindicator (Linux has no tray here: the window minimises instead) and no libxdo.
+# Size and build-time numbers: docs/sessions/2026-12-15-background-music.md.
+tray-icon = { version = "=0.24.2", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+# The single-instance folder's owner check (`geteuid`, instance.rs): libc is already in the tree
+# (lucidra-library, lucidra-player); no new crate. MIT OR Apache-2.0.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# The desktop picture per screen (`wallpaper/macos.rs`, spec WP, AC-WP-3): `NSWorkspace` and
+# `NSScreen`, plus `os_media/mod.rs` clearing `MPNowPlayingInfoCenter.nowPlayingInfo` on unregister.
+# The same objc2 0.6 / objc2-foundation 0.3 / objc2-app-kit 0.3 the tree already has
+# (through `trash` and iced's window_clipboard): no new crate; only the feature flags that switch
+# on these few classes. MIT OR Apache-2.0 OR Zlib.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+# NSScreen is main-thread-only: the calls run there through `run_on_main` (a dispatch_sync to the
+# main queue). Already in the tree (0.3.1, through objc2-app-kit's dependencies); no new crate.
+# Apache-2.0 OR MIT OR Zlib.
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "block2", "objc2"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSScreen", "NSWorkspace", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "NSDictionary",
+    "NSError",
+    "NSString",
+    "NSURL",
+    "NSValue",
+] }
+
+# Win32 (console attach, monitor work areas, the snap-layout hit test, the video's sleep hold): the
+# windows-sys winit already builds (0.52, the same features plus `Win32_System_Console` and
+# `Win32_System_Power`, a few declarations; `Win32_UI_Shell` and `Win32_System_Com`
+# for ShellExecuteW and COM: "Open with" and "Show in folder" (SHOpenFolderAndSelectItems, declared
+# from shell32 in reveal.rs) without a
+# command line); `Win32_System_Pipes`, `Win32_Storage_FileSystem`, `Win32_Security(_Authorization)`,
+# `Win32_System_IO` and `Win32_System_Threading` for the single-instance pipe (instance.rs, ADR
+# 0015: its DACL from this user's SID). No new crate, no size impact.
+# MIT OR Apache-2.0.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", default-features = false, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+    "Win32_System_Console",
+    "Win32_System_Power",
+    "Win32_UI_HiDpi",
+    "Win32_System_Com",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# The shell's per-monitor wallpaper (`wallpaper/windows.rs`, spec WP, AC-WP-3): `IDesktopWallpaper`
+# is a COM interface; windows-sys has no interface wrappers, the `windows` crate has. Not a new
+# crate: 0.62.2 is already in the tree through `trash`. default-features off; the features add
+# only the shell and COM declarations (a few hundred lines of generated code, no new dependency
+# of its own). MIT OR Apache-2.0.
+windows = { version = "0.62", default-features = false, features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+] }
+
+# Windows-only test of the media keys (tests/os_media_windows.rs): the same `windows` 0.62 as above,
+# plus the WinRT "global media session" reader that stands in for a media key. Dev-only: no effect
+# on the app's build. MIT OR Apache-2.0.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", default-features = false, features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Media_Control",
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+] }

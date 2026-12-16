@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Lucidra's app shell: the library window (sidebar, top bar, content card), navigation with a
+//! back / forward stack, the Settings dialog, the shortcut sheet, i18n and remembered settings.
+//! The binary (`main.rs`) only parses its flags and runs [`run`].
+pub mod app;
+pub mod context;
+pub mod covers;
+pub mod current;
+pub mod fades;
+pub mod film_frames;
+pub mod grid;
+pub mod hover;
+pub mod i18n;
+pub mod instance;
+pub mod jobs;
+pub mod library;
+pub mod lively;
+pub mod look_fade;
+pub mod music_filter;
+pub mod network;
+pub mod notes;
+pub mod os_media;
+pub mod player;
+pub mod reflow;
+pub mod route;
+pub mod search_window;
+pub mod settings_search;
+pub mod trace;
+pub mod video;
+pub mod view;
+pub mod viewer;
+pub mod warm;
+pub mod zoom;
+
+pub use app::{Message, Options, State};
+
+/// Runs the library window until it closes.
+pub fn run(options: Options) -> iced::Result {
+    // the bundled faces (Inter, Noto Sans Arabic, JetBrains Mono, the icons) into iced's font system
+    lucidra_kit::text::load();
+    let start = app::load(&options);
+    let window = State::window_settings(&start.settings, &lucidra_platform::monitors::work_areas());
+    let boot_options = options.clone();
+    let boot = move || State::start(start.clone(), &boot_options);
+    iced::application(boot, State::update, view::view)
+        .title(|_: &State| lucidra_core::APP_NAME.to_string())
+        .subscription(State::subscription)
+        // Interface size (Auto: the UI takes a similar share of every screen)
+        .scale_factor(State::scale_factor)
+        .theme(State::iced_theme)
+        .style(|_: &State, _| iced::theme::Style {
+            background_color: lucidra_kit::themes::c().sidebar,
+            text_color: lucidra_kit::themes::c().text,
+        })
+        .window(window)
+        .default_font(lucidra_kit::text::ui_font())
+        .antialiasing(true)
+        .run()
+}

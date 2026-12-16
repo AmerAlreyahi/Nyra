@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The library grid the window shows: reflow, thumbnails wanted, indexing and its messages.
+
+use lucidra_core::music_view::MusicView;
+
+use super::*;
+
+impl State {
+    /// The search is on and has results: their grid takes the content card.
+    pub fn results_grid(&self) -> Option<Which> {
+        (self.searching() && !self.library.hits.is_empty()).then_some(Which::Search)
+    }
+
+    /// The search field holds a query and the library has something to search: the Search page
+    /// shows instead of the page of the route (Esc or an empty field brings that page back).
+    pub fn searching(&self) -> bool {
+        self.library.searching() && !self.library.empty()
+    }
+
+    /// The library grid in the window's tree (a dialog over it keeps it; the Viewer and the Player
+    /// replace it).
+    pub fn shown_grid(&self) -> Option<Which> {
+        if self.viewer.shown || self.expanded() {
+            return None;
+        }
+        if self.searching() {
+            // (the results' grid, or none: the page of the route is not on screen under a search)
+            return self.results_grid();
+        }
+        match self.route() {
+            Route::Timeline => Some(Which::Timeline),
+            Route::Folders => self.library.folder.map(Which::Folder),
+            Route::Videos if !self.library.videos.order.is_empty() => Some(Which::Videos),
+            Route::Favorites if !self.library.favorites.order.is_empty() => Some(Which::Favorites),
+            _ => None,
+        }
+    }
+
+    /// A new width of the card the Timeline's or the Videos page's grid sits in (a resize, the
+    /// sidebar toggled) makes its tiles glide from the old layout to the new one (`LIST`); a new
+    /// catalog, filter or layout is a plain change (the stagger's), and so is a grid that was not on
+    /// screen. Called after every message.
+    pub(super) fn follow_reflow(&mut self, now: Instant) {
+        let which = self
+            .library_grid()
+            .filter(|w| !matches!(w, Which::Folder(_)));
+        let mode = self.shape_of(which);
+        let seen = which.filter(|_| self.window_size.width > 0.0).map(|w| {
+            let width = crate::view::library::grid_width(self.content_width(), true).floor();
+            (
+                w,
+                self.library.generation,
+                self.library.filter,
+                mode,
+                width as u32,
+            )
+        });
+        let before = std::mem::replace(&mut self.grid_seen, seen);
+        let (Some(before), Some(seen)) = (before, seen) else {
+            self.reflow = None;
+            return;
+        };
+        if (before.0, before.1, before.2, before.3) != (seen.0, seen.1, seen.2, seen.3)
+            || before.4 == seen.4
+        {
+            return;
+        }
+        match self.reflow.as_mut().filter(|r| r.which == seen.0) {
+            Some(r) => r.retarget(seen.4 as f32),
+            None => {
+                let from = self.library.layout(seen.0, before.4 as f32, mode);
+                let r = crate::reflow::Reflow::start(seen.0, from, seen.4 as f32, now);
+                // (reduced motion and the CPU renderer: no glide, nothing to draw)
+                self.reflow = lucidra_kit::motion::Moving::moving(&r, now).then_some(r);
+            }
+        }
+    }
+
+    /// The library grid on screen (none while a dialog, the Viewer or the Player covers it).
+    pub fn library_grid(&self) -> Option<Which> {
+        if self.viewer.shown || self.expanded() || self.modal != Modal::None {
+            return None;
+        }
+        if self.searching() {
+            // (the results' grid, or none: the page of the route is not on screen under a search)
+            return self.results_grid();
+        }
+        match self.route() {
+            Route::Timeline => Some(Which::Timeline),
+            Route::Folders => self.library.folder.map(Which::Folder),
+            Route::Videos if !self.library.videos.order.is_empty() => Some(Which::Videos),
+            Route::Favorites if !self.library.favorites.order.is_empty() => Some(Which::Favorites),
+            _ => None,
+        }
+    }
+
+    /// All songs is on screen (the Music page's list, nothing covering it).
+    pub(crate) fn songs_shown(&self) -> bool {
+        self.route() == Route::Music
+            && self.settings.library.music_view == MusicView::Songs
+            && self.library.detail.is_none()
+            && !self.viewer.shown
+            && !self.expanded()
+            && self.modal == Modal::None
+            && self
+                .library
+                .catalog
+                .as_ref()
+                .is_some_and(|c| !c.songs.is_empty())
+    }
+
+    /// The Covers or Artists view, or an album or artist opened from them, is on screen.
+    pub(crate) fn covers_shown(&self) -> bool {
+        self.route() == Route::Music
+            && (self.settings.library.music_view != MusicView::Songs
+                || self.library.detail.is_some())
+            && !self.viewer.shown
+            && !self.expanded()
+            && self.modal == Modal::None
+            && !self.searching()
+            && self.library.index.is_some()
+    }
+
+    /// Asks for the thumbnails of the grid on screen, or the covers of All songs' rows on screen,
+    /// when what is on screen changed (AC-LIB-6, AC-SC-1).
+    pub(super) fn want_thumbs(&mut self) {
+        let which = self.library_grid();
+        let songs = self.songs_shown().then_some((
+            self.library.songs_scroll.0 as u32,
+            self.window_size.height as u32,
+            self.library.music_rev(self.settings.library.songs_sort),
+        ));
+        let width = (self.content_width() - 2.0 * crate::view::library::PAD_X).max(0.0);
+        let recent = !self.recent_shown().is_empty();
+        let covers = self.covers_shown().then(|| CoversWanted {
+            view: self.settings.library.music_view as u8,
+            size: self.settings.library.cover_size,
+            detail: self.library.detail,
+            index: self.library.music_rev(Default::default()),
+            scroll: (
+                self.library.covers_scroll.0 as u32,
+                self.library.covers_scroll.1 as u32,
+            ),
+            width: width as u32,
+            recent,
+        });
+        let (y, h, w) = which
+            .and_then(|w| self.library.scroll.get(&w).copied())
+            .unwrap_or((0.0, 0.0, 0.0));
+        // (a film's Up next list or card is on screen: the frames round the playing film)
+        let films = self.film_frames();
+        let key = (
+            which,
+            self.library.generation,
+            y as u32,
+            h as u32,
+            w as u32,
+            self.library.filter as u64 * 2 + self.settings.library.layout as u64,
+            self.library.hits.rev,
+            self.shape_of(which).zoom,
+            songs,
+            films.as_ref().map(|f| (f.0, f.1.len())),
+            covers,
+            // (a tile's tier follows the device scale: a move to another screen asks again)
+            (self.device_scale() * 100.0) as u32,
+        );
+        if self.wanted == Some(key) {
+            return;
+        }
+        self.wanted = Some(key);
+        if let Some((_, paths)) = films {
+            let paths: Vec<&std::path::Path> = paths.iter().map(|p| p.as_path()).collect();
+            self.library.want_films(&paths);
+            return;
+        }
+        if songs.is_some() {
+            self.library.want_songs_sorted(
+                self.clearance().max(24.0),
+                self.window_size.height,
+                self.settings.library.songs_sort,
+            );
+            return;
+        }
+        if covers.is_some() {
+            self.library.want_covers(
+                self.settings.library.music_view,
+                self.settings.library.cover_size,
+                recent,
+                width,
+                self.window_size.height,
+            );
+            return;
+        }
+        let fallback = self.grid_area().width;
+        let shape = self.shape_of(which);
+        self.library.scale = self.device_scale();
+        self.library.want(which, shape, fallback);
+    }
+
+    /// The films whose frames Up next shows: (the playing film's place, the paths round it), when
+    /// the film's list or its Up next card is on screen.
+    fn film_frames(&self) -> Option<(usize, Vec<std::path::PathBuf>)> {
+        let v = &self.video;
+        let listed = self.settings.player.panel && self.current.tab == crate::current::Tab::UpNext;
+        let at = v
+            .list
+            .at
+            .filter(|_| v.covers() && (listed || v.next_card.is_some()))?;
+        let near = crate::view::film_list_near();
+        let from = at.saturating_sub(near);
+        let to = (at + near + 1).min(v.list.entries.len());
+        Some((
+            at,
+            v.list.entries[from..to]
+                .iter()
+                .map(|e| e.path.clone())
+                .collect(),
+        ))
+    }
+
+    /// A library grid's area until the grid reports its own: the window's width less the sidebar
+    /// and the gutters, and the window's height (no smaller than the grid's).
+    // ponytail: one estimate for the Timeline and a folder (the folder's is narrower, its tree
+    // aside) and the sidebar counted as open; the grid's own report (iced's, while its content
+    // overflows) replaces it; measure the real areas if a folder ever asks too few thumbnails.
+    pub(crate) fn grid_area(&self) -> Size {
+        Size::new(
+            crate::view::library::grid_width(
+                self.window_size.width - lucidra_kit::sidebar::WIDTH - 3.0 * 12.0 - 2.0,
+                true,
+            ),
+            self.window_size.height,
+        )
+    }
+
+    /// A message for the library; what it asks of the app (open, save) is done here.
+    /// The indexing line follows the library's progress: it appears with the first scan event,
+    /// its bar glides to each new share, and the line fades out when the scan is idle.
+    pub fn sync_indexing(&mut self) {
+        let now = self.now;
+        match self.library.progress.clone() {
+            Some(p) => {
+                self.index_share.set([p.share()], now);
+                match self.indexing.on() {
+                    true => self.indexing.refresh(p),
+                    false => self.indexing.show(p, now),
+                }
+            }
+            None if self.indexing.on() => self.indexing.hide(now),
+            None => {}
+        }
+    }
+
+    pub(super) fn library_msg(&mut self, msg: library::Msg) -> Task<Message> {
+        // (a year card's cover opens nothing: it zooms to that year's months)
+        if let library::Msg::Open(item, _, library::From::Cover) = msg {
+            return match self
+                .library_grid()
+                .and_then(|w| self.library.year_of(w, item))
+            {
+                Some(year) => self.zoom(crate::zoom::Msg::Into(year)),
+                None => Task::none(),
+            };
+        }
+        let before = (self.library.filter, self.settings.library.layout);
+        let (task, mut fx) = self.library.update(msg, &mut self.settings.library);
+        // (a filter or a layout change: the tiles enter again, one after another)
+        if before != (self.library.filter, self.settings.library.layout) {
+            self.library.stagger.restart(self.now);
+        }
+        if fx.save {
+            self.remember();
+        }
+        self.sync_indexing();
+        let task = task.map(Message::Library);
+        let open = match fx.open {
+            Some(library::Open::Photos(files, at)) => {
+                let size = self.window_size;
+                let cover = fx.cover.take();
+                self.viewer
+                    .open_list(files, at, size, cover)
+                    .map(Message::Viewer)
+            }
+            Some(library::Open::Video(path)) => self.open_video(path),
+            // (a film closes first, one media at a time, AC-FP-1; the list replaces the queue,
+            // AC-UXF-6)
+            Some(library::Open::Music(paths)) => {
+                let mut tasks = Vec::new();
+                if self.video.shown {
+                    tasks.push(self.video_msg(video::Msg::Close));
+                }
+                tasks.push(self.player_msg(player::Msg::PlayList(paths)));
+                Task::batch(tasks)
+            }
+            None => Task::none(),
+        };
+        Task::batch([task, open])
+    }
+}

@@ -1,0 +1,12 @@
+contrast 1440x900 alpine toolbar  glass median   7.3:1 worst(p95)   6.7:1 | flat median  11.2:1 worst  10.7:1
+contrast 1440x900 alpine panel    glass median  13.7:1 worst(p95)  12.3:1 | flat median  11.4:1 worst   8.7:1
+contrast 1440x900 night  toolbar  glass median  15.8:1 worst(p95)  14.7:1 | flat median  18.0:1 worst  17.3:1
+contrast 1440x900 night  panel    glass median  16.6:1 worst(p95)  15.7:1 | flat median  18.0:1 worst  17.3:1
+contrast 1440x900 video  toolbar  glass median   9.0:1 worst(p95)   8.8:1 | flat median  13.4:1 worst  13.0:1
+contrast 1440x900 video  panel    glass median  13.1:1 worst(p95)  12.0:1 | flat median  10.6:1 worst   8.3:1
+contrast 2880x1800 alpine toolbar  glass median   7.4:1 worst(p95)   6.7:1 | flat median  11.2:1 worst  10.7:1
+contrast 2880x1800 alpine panel    glass median  13.7:1 worst(p95)  12.3:1 | flat median  11.4:1 worst   8.7:1
+contrast 2880x1800 night  toolbar  glass median  15.8:1 worst(p95)  14.7:1 | flat median  18.0:1 worst  17.3:1
+contrast 2880x1800 night  panel    glass median  16.6:1 worst(p95)  15.7:1 | flat median  18.0:1 worst  17.3:1
+contrast 2880x1800 video  toolbar  glass median   9.0:1 worst(p95)   8.8:1 | flat median  13.4:1 worst  13.0:1
+contrast 2880x1800 video  panel    glass median  13.1:1 worst(p95)  12.0:1 | flat median  10.6:1 worst   8.3:1

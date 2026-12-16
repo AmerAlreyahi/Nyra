@@ -1,0 +1,22 @@
+{
+  "frame_ms": {
+    "max": 75.407318,
+    "p50": 9.70118,
+    "p95": 13.907001000000001,
+    "p99": 17.673097
+  },
+  "frames": 600,
+  "hitches_over_2_frames": 6,
+  "levels": 5,
+  "os": "linux",
+  "prepare_ms": {
+    "p50": 0.016,
+    "p95": 0.027,
+    "p99": 0.069
+  },
+  "resident_vram_mb": 124,
+  "tile": 1024,
+  "tool": "spike-images tiles",
+  "warmup_frames": 30,
+  "warmup_max_frame_ms": 69.48470499999999
+}

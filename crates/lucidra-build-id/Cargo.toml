@@ -1,0 +1,11 @@
+[package]
+name = "lucidra-build-id"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# No dependencies: the build script only reads the git hash. It is a crate of its own because that
+# hash changes with every commit, and whatever holds it rebuilds with it: only the helpers' hello
+# (lucidra-media's RAW, lucidra-player's frame grabs) reads it, so only they and the app rebuild.

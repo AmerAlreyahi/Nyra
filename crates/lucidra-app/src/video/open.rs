@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Opening and closing a film, the engine start-up and `update`.
+
+use super::*;
+
+impl Video {
+    /// Opens `path` in the Player (AC-VIDEO-1): the film it replaces is remembered first; a
+    /// film left part-way shows the resume card (AC-VIDEO-9).
+    pub fn open(&mut self, path: PathBuf, settings: &mut Settings) -> (Task<Msg>, Effects) {
+        self.open_at(path, None, settings)
+    }
+
+    /// [`open`](Self::open), or with `at`: playing from there at once, no resume card (the
+    /// floating player's Resume after ×, AC-FP-4).
+    pub fn open_at(
+        &mut self,
+        path: PathBuf,
+        at: Option<f64>,
+        settings: &mut Settings,
+    ) -> (Task<Msg>, Effects) {
+        let mut fx = Effects::default();
+        self.leave(settings, &mut fx);
+        abloop::reset(&mut self.abloop, self.engine.as_ref());
+        let resume = settings
+            .video
+            .resume_at(&key(&path))
+            .filter(|r| *r >= RESUME_FROM)
+            .filter(|_| at.is_none());
+        *self = Video {
+            shown: true,
+            path: Some(path),
+            engine: self.engine.take(),
+            frames: self.frames.take(),
+            starting: self.starting,
+            generation: self.generation,
+            fullscreen: self.fullscreen,
+            // (the size preset stays for the session; the zoom starts again at 100 %, AC-VZ-4)
+            size: self.size,
+            sent: self.sent,
+            window: self.window,
+            viewport: self.viewport,
+            awake: self.awake.take(),
+            awake_refused: self.awake_refused,
+            dialog: self.dialog,
+            hidden: self.hidden,
+            modifiers: self.modifiers,
+            resume: resume.map(|at| Resume { at, since: None }),
+            list: std::mem::take(&mut self.list),
+            ..Video::default()
+        };
+        // (with the card: the first frame, paused; else from the start (or `at`), playing)
+        let paused = self.resume.is_some();
+        let task = self.load(at.unwrap_or(0.0).max(0.0), paused, settings);
+        self.sync();
+        (Task::batch([task, self.window_min(true)]), fx)
+    }
+
+    /// Loads the film into the engine, or makes the engine first.
+    pub(super) fn load(&mut self, start: f64, paused: bool, settings: &Settings) -> Task<Msg> {
+        self.loaded = false;
+        self.prefs_done = false;
+        self.failure = None;
+        match (&self.engine, &self.path) {
+            (Some(e), Some(p)) => {
+                e.load(p, start, paused);
+                Task::none()
+            }
+            (None, Some(_)) => {
+                self.pending = Some((start, paused));
+                self.start_engine(settings)
+            }
+            _ => Task::none(),
+        }
+    }
+
+    /// Makes the engine on a worker thread (the first video open).
+    pub(super) fn start_engine(&mut self, settings: &Settings) -> Task<Msg> {
+        if self.starting {
+            return Task::none();
+        }
+        self.starting = true;
+        self.generation += 1;
+        let generation = self.generation;
+        let (to, from) = mpsc::unbounded();
+        *EVENTS.lock().unwrap_or_else(|e| e.into_inner()) = Some((generation, from));
+        let options = options(settings);
+        Task::perform(
+            crate::jobs::blocking("lucidra-video-job", move || {
+                VideoMpv::new(&options, move |e| {
+                    let _ = to.unbounded_send(e);
+                })
+                .map(|m| Engine(Arc::new(m) as Arc<dyn VideoEngine>))
+            }),
+            move |made| {
+                Msg::Started(
+                    generation,
+                    made.unwrap_or_else(|| {
+                        Err(mpv::Error::Init("the engine's thread did not start".into()))
+                    }),
+                )
+            },
+        )
+    }
+
+    /// Puts an engine in place (the app's own, or a fake in tests) and plays what waits.
+    pub fn engine_ready(&mut self, engine: Arc<dyn VideoEngine>, settings: &Settings) {
+        self.frames = Some(engine.frames());
+        self.engine = Some(engine);
+        self.starting = false;
+        if let (Some((start, paused)), Some(e), Some(p)) =
+            (self.pending.take(), &self.engine, &self.path)
+        {
+            e.load(p, start, paused);
+        }
+        let _ = settings;
+        self.sync();
+    }
+
+    /// Remembers where the film was left (AC-VIDEO-9): part-way → its position; watched → none.
+    pub(super) fn leave(&mut self, settings: &mut Settings, fx: &mut Effects) {
+        let (Some(path), true) = (&self.path, self.shown) else {
+            return;
+        };
+        if !self.loaded && self.resume.is_none() {
+            return; // never played (an error, or closed before it loaded): keep what was there
+        }
+        let at = match self.resume {
+            // left at the card: the saved position stays
+            Some(r) => Some(r.at),
+            None => {
+                let watched = self.ended
+                    || self
+                        .duration
+                        .is_some_and(|d| d > 0.0 && self.position >= d * WATCHED);
+                (!watched && self.position >= RESUME_FROM).then_some(self.position)
+            }
+        };
+        settings.video.remember(&key(path), at);
+        fx.save = true;
+    }
+
+    /// Closes the Player (back to the library): the position remembered, the engine dropped
+    /// (a reaper thread frees mpv), the sleep hold released, fullscreen left.
+    pub fn close(&mut self, settings: &mut Settings) -> (Task<Msg>, Effects) {
+        let mut fx = Effects::default();
+        self.leave(settings, &mut fx);
+        abloop::reset(&mut self.abloop, self.engine.as_ref());
+        let task = Task::batch([
+            match self.fullscreen {
+                true => self.set_fullscreen(false),
+                false => Task::none(),
+            },
+            self.window_min(false),
+        ]);
+        if let Some(e) = &self.engine {
+            e.stop();
+        }
+        let (window, dialog, modifiers, size) =
+            (self.window, self.dialog, self.modifiers, self.size);
+        // (a new generation: events still on their way from the dropped engine are ignored)
+        let generation = self.generation + 1;
+        *self = Video {
+            window,
+            dialog,
+            modifiers,
+            size,
+            hidden: self.hidden,
+            generation,
+            ..Video::default()
+        };
+        (task, fx)
+    }
+
+    /// The app is closing: the position remembered (the engine goes with the process).
+    pub fn remember(&mut self, settings: &mut Settings) -> bool {
+        let mut fx = Effects::default();
+        self.leave(settings, &mut fx);
+        fx.save
+    }
+
+    /// Esc (AC-VIDEO-11, AC-FP-9): a menu, the resume card (as Resume), fullscreen, then the
+    /// expanded Player collapses into the floating player's card (the film keeps playing; ×
+    /// stops it).
+    pub fn escape(&mut self, settings: &mut Settings) -> (Task<Msg>, Effects) {
+        // (a zoomed picture first, AC-VZ-1)
+        if self.zoomed() {
+            self.exit_zoom();
+        } else if self.menu.is_some() {
+            self.menu = None;
+        } else if self.resume_shown() {
+            return self.update(Msg::Resume, settings);
+        } else if self.next_card.is_some() {
+            self.next_card = None; // Esc stops the countdown (AC-NV-2)
+        } else if self.fullscreen {
+            return (self.set_fullscreen(false), Effects::default());
+        } else {
+            return self.update(Msg::Collapse, settings);
+        }
+        (Task::none(), Effects::default())
+    }
+
+    /// Esc would do something before the Player collapses (a menu, the resume card, full
+    /// screen): the app closes the Up next panel only after these.
+    pub fn escape_inside(&self) -> bool {
+        self.zoomed()
+            || self.menu.is_some()
+            || self.resume_shown()
+            || self.next_card.is_some()
+            || self.fullscreen
+    }
+
+    /// The window's smallest size: the Player's while a film covers it, else the library's.
+    pub fn window_min(&self, player: bool) -> Task<Msg> {
+        let min = match player {
+            true => PLAYER_MIN,
+            false => Size::new(
+                lucidra_core::settings::Window::MIN.0,
+                lucidra_core::settings::Window::MIN.1,
+            ),
+        };
+        match self.window {
+            Some(id) => window::set_min_size(id, Some(min)),
+            None => window::oldest().and_then(move |id| window::set_min_size(id, Some(min))),
+        }
+    }
+
+    pub(super) fn set_fullscreen(&mut self, on: bool) -> Task<Msg> {
+        self.fullscreen = on;
+        let mode = match on {
+            true => window::Mode::Fullscreen,
+            false => window::Mode::Windowed,
+        };
+        match self.window {
+            Some(id) => window::set_mode(id, mode),
+            None => window::oldest().and_then(move |id| window::set_mode(id, mode)),
+        }
+    }
+
+    pub fn update(&mut self, msg: Msg, settings: &mut Settings) -> (Task<Msg>, Effects) {
+        let mut fx = Effects::default();
+        let had = (self.menu.is_some(), self.resume.is_some());
+        // a click, key, scrub or menu action restarts the idle clock (AC-UXF-1)
+        if !matches!(
+            msg,
+            Msg::Started(..)
+                | Msg::Engine(_)
+                | Msg::Beat(_)
+                | Msg::Moved(_)
+                | Msg::Viewport(_)
+                | Msg::Modifiers(_)
+                | Msg::Frame(_)
+        ) {
+            self.last_move = Instant::now();
+        }
+        let task = self.step(msg, settings, &mut fx);
+        // a menu or the resume card went away under the pointer: its `on_exit` never comes, so
+        // the hover is dropped here (the card's own area sends `on_enter` again on a move)
+        if had.0 && self.menu.is_none() {
+            self.over.set(region::MENU, false);
+        }
+        if had.1 && self.resume.is_none() {
+            self.over.set(region::RESUME, false);
+        }
+        self.sync();
+        (task, fx)
+    }
+}

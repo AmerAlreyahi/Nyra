@@ -1,0 +1,482 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The video Player's state and logic in the app (docs/specs/video-player.md, ADR 0012): the
+//! film shown, the engine (made on the first video open, dropped when the Player closes), the
+//! chrome's auto-hide, the menus, the resume card, the error card, fullscreen and the sleep hold.
+//!
+//! Nothing here reads the disk or waits on mpv on the UI thread: the engine is made on a worker
+//! thread, every engine call queues and returns, and frames reach the screen through the video
+//! surface (`view::surface`), which uploads the newest one when iced draws.
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use iced::futures::channel::mpsc;
+use iced::futures::{Stream, StreamExt};
+use iced::widget::image::Handle;
+use iced::{Point, Size, Subscription, Task, window};
+use lucidra_core::settings::Settings;
+
+use crate::hover::Hover;
+use lucidra_platform::awake::Awake;
+use lucidra_player::mpv;
+use lucidra_player::mpv::video::VideoMpv;
+use lucidra_player::{
+    Frames, Track, TrackKind, VideoEngine, VideoEvent, VideoOptions, VideoSize, View,
+};
+
+/// The chrome hides after this long without pointer movement (design spec §9.2).
+pub const IDLE: Duration = lucidra_kit::motion::IDLE;
+/// The floating player's card shows at most this many pictures a second: it is small, and each
+/// picture costs an update, a view of the whole library and a redraw (review: film card cost).
+pub const CARD_FPS: u32 = 24;
+/// While the window is minimised nobody sees the picture: one a second keeps it current.
+pub const HIDDEN_FPS: u32 = 1;
+/// Pointer movement under this many px does not wake the chrome.
+const MOVE_SLOP: f32 = 3.0;
+/// Seek steps (s): ← / →, Shift, J / L (design spec §10.3).
+pub const SEEK: f64 = 5.0;
+pub const SEEK_FINE: f64 = 1.0;
+pub const SEEK_LONG: f64 = 10.0;
+/// Volume keys step (%).
+pub const VOLUME_STEP: u8 = 5;
+/// Speed: `[` / `]` step and the range (AC-VIDEO-6).
+pub const SPEED_STEP: f64 = 0.25;
+pub const SPEED_MIN: f64 = 0.25;
+pub const SPEED_MAX: f64 = 4.0;
+/// The speed menu's rows (the design's).
+pub const SPEEDS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+/// The Player's smallest window (owner, 2026-12-15, AC-NV-5); the library's is `Window::MIN`.
+pub const PLAYER_MIN: Size = Size::new(480.0, 270.0);
+/// A film is offered to resume when it was left after this (s) and before this share of it.
+pub const RESUME_FROM: f64 = 30.0;
+pub const WATCHED: f64 = 0.95;
+/// The resume card resumes by itself after this (AC-VIDEO-9).
+pub const RESUME_AFTER: Duration = lucidra_kit::motion::RESUME_AFTER;
+/// Two presses on the stage within this are a double-click (fullscreen).
+const DOUBLE_CLICK: Duration = lucidra_kit::motion::DOUBLE_CLICK;
+/// How long the volume indicator stays after the last wheel notch.
+pub const VOLUME_NOTE_FOR: Duration = lucidra_kit::motion::VOLUME_NOTE_FOR;
+/// The Up next card counts down this long before the next film starts (AC-NV-2).
+pub const NEXT_AFTER: Duration = lucidra_kit::motion::NEXT_AFTER;
+/// Under this width the list is a sheet above the bar and the bar folds volume, speed and
+/// subtitles into `⋯` (owner, 2026-12-15, AC-NV-5; design `player/narrow`).
+pub const NARROW: f32 = 800.0;
+/// The subtitle's lift over the controls card (design spec §9.1: card + 16 over its 16 px edge),
+/// and mpv's own place (`sub-pos` 100, its default) while the chrome is hidden.
+pub const SUB_LIFT: f32 = 16.0 + 96.0 + 16.0;
+const SUB_REST: u32 = 100;
+/// A touchpad's scroll this many px is one wheel notch.
+const WHEEL_NOTCH_PX: f32 = 40.0;
+/// The most notches one wheel event counts (a broken device cannot overflow the volume or the
+/// seek).
+const MAX_NOTCHES: f32 = 100.0;
+/// The error card's details for a file without a picture (mpv has no message for it).
+pub const NO_PICTURE: &str = "the file has no video track (audio only)";
+/// The CPU renderer's frame rate cap (it copies every frame it shows into an image).
+// ponytail: ~12 fps of copied frames on the CPU renderer (no shader there); a CPU blit widget
+// that draws the frame buffer without a copy would give it full rate.
+pub const CPU_FRAME_EVERY: Duration = lucidra_kit::motion::CPU_FRAME_EVERY;
+
+/// The menus that open upward from the controls card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Menu {
+    Subtitles,
+    Audio,
+    Speed,
+    /// The narrow window's `⋯` (the end cluster's items).
+    More,
+    /// Video size: Fit, Fill, Stretch, 100 % (docs/specs/video-zoom.md AC-VZ-6).
+    VideoSize,
+}
+
+/// Why the error card shows.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Failure {
+    /// libmpv is not on this computer (what was tried).
+    Missing(String),
+    /// mpv would not start (its message).
+    Start(String),
+    /// The file cannot be played (mpv's message).
+    Unplayable(String),
+}
+
+/// The resume card (AC-VIDEO-9): where the film was left, and when the card appeared (its
+/// countdown starts once the first frame shows).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Resume {
+    pub at: f64,
+    pub since: Option<Instant>,
+}
+
+/// The engine, as a message can carry it.
+#[derive(Clone)]
+pub struct Engine(pub Arc<dyn VideoEngine>);
+
+impl std::fmt::Debug for Engine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Engine")
+    }
+}
+
+/// Player keys (`on_event` maps them; they act only with no dialog open).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    PlayPause,
+    /// ← / → (`fine`: Shift, 1 s), never mirrored.
+    Seek {
+        forward: bool,
+        fine: bool,
+    },
+    /// J / L.
+    Jump {
+        forward: bool,
+    },
+    Start,
+    End,
+    /// `,` / `.`.
+    Frame {
+        forward: bool,
+    },
+    Slower,
+    Faster,
+    NormalSpeed,
+    VolumeUp,
+    VolumeDown,
+    Mute,
+    SubtitleMenu,
+    NextSubtitle,
+    AudioMenu,
+    Fullscreen,
+    /// B: set A, set B, clear (AC-AB-1).
+    AbLoop,
+    /// Shift+L: toggle loop this video (AC-AB-3).
+    LoopFile,
+    /// Enter: the resume card's Resume.
+    Enter,
+    /// N / Shift+N: the next / previous video in the folder (AC-NV-1).
+    Step {
+        forward: bool,
+    },
+    /// Z, Alt+= / Alt+− / Alt+0, Alt+arrows (docs/specs/video-zoom.md AC-VZ-1, AC-VZ-2).
+    Zoom(ZoomKey),
+    /// 0 Fit, Shift+0 Fill, 1 100 % (AC-VZ-6).
+    Size(VideoSize),
+}
+
+/// The zoom keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZoomKey {
+    In,
+    Out,
+    /// Alt+0: the free zoom only.
+    Reset,
+    /// Alt+arrows: pan the picture this way (-1, 0 or 1 on each axis).
+    Pan(i8, i8),
+}
+
+/// The chrome regions the pointer can rest on (`Msg::Over`; one bit each in `Video::over`).
+pub mod region {
+    pub const TOP: u8 = 0;
+    pub const CARD: u8 = 1;
+    pub const MENU: u8 = 2;
+    pub const RESUME: u8 = 3;
+}
+
+#[derive(Debug, Clone)]
+pub enum Msg {
+    /// The engine was made for `generation` (or why not).
+    Started(u64, Result<Engine, mpv::Error>),
+    Engine(VideoEvent),
+    Key(Key),
+    PlayPause,
+    /// The scrubber: a press or a drag moves (to a keyframe), and the gesture's end (exact).
+    Seek(f32),
+    SeekDone(f32),
+    Hover(Option<f32>),
+    /// A seek preview was made (or could not be).
+    SeekThumb(SeekMade),
+    Volume(u8),
+    Mute,
+    Menu(Menu),
+    CloseMenu,
+    Speed(f64),
+    AbLoop(abloop::Action),
+    Audio(Option<i64>),
+    Subtitle(Option<i64>),
+    /// "Load file…": the dialog; what it picked.
+    LoadSubtitle,
+    SubtitlePicked(Option<PathBuf>),
+    Fullscreen,
+    /// × (the controls card, the floating player): stop, the place remembered, the Player gone.
+    Close,
+    /// Back, ⌄, Esc: the expanded Player collapses into the floating player's card (AC-FP-3).
+    Collapse,
+    /// The card's picture, ⌃, Ctrl+Shift+P: the Player expands over the window again.
+    Expand,
+
+    /// The pointer moved (window coordinates).
+    Moved(Point),
+    /// The pointer entered / left one of the chrome's regions (it never hides then).
+    Over(u8, bool),
+    Beat(Instant),
+    /// ⏮ ⏭, N / Shift+N, "Play now" (AC-NV-1): the previous or the next film of the folder.
+    Step(bool),
+    /// A row of Up next: that film of the list (AC-NV-4).
+    PlayAt(usize),
+    /// The Up next card's Cancel, and Esc over it: the film stays at its end (AC-NV-2).
+    CancelNext,
+    /// Settings › Player › Play the next video automatically (AC-NV-2).
+    AutoNext(bool),
+    /// The resume card.
+    Resume,
+    StartOver,
+    /// The error card.
+    Details,
+    Retry,
+    /// A press on the stage (two close together: fullscreen).
+    StagePress,
+    /// The stage's size (logical px): the narrow layout and the subtitle lift.
+    Viewport(Size),
+    /// The wheel over the stage (a widget did not take it): the volume; Shift seeks 5 s a notch,
+    /// Ctrl+Shift 1 s (AC-VIDEO-4); Ctrl zooms (AC-VZ-1). Up is forward, never mirrored.
+    Wheel(iced::mouse::ScrollDelta),
+    /// The keyboard's modifiers (the wheel's Ctrl).
+    Modifiers(iced::keyboard::Modifiers),
+    /// The primary button went up (a zoomed picture's drag ends; a press without a drag was a
+    /// click).
+    StageRelease,
+    /// A frame of the zoom's glide.
+    Frame(Instant),
+    /// A Video size row (menus).
+    Size(VideoSize),
+}
+
+/// What an update asks of the app beyond its task.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Effects {
+    /// Save the settings (volume, a resume position).
+    pub save: bool,
+}
+
+pub struct Video {
+    /// A film is open: it is the current media (expanded over the window, or in the floating
+    /// player's picture card while the library is browsed: `mini`).
+    pub shown: bool,
+    /// The film is collapsed into the floating player's picture card (docs/specs/
+    /// floating-player.md AC-FP-3): it keeps playing, the library shows round it.
+    pub mini: bool,
+    /// The Up next / Info panel is open over the Player (the chrome never hides then).
+    pub panel: bool,
+    /// The window is minimised (nobody sees the picture: frames are held back).
+    pub hidden: bool,
+    pub path: Option<PathBuf>,
+    engine: Option<Arc<dyn VideoEngine>>,
+    /// Where the engine's frames arrive (the video surface draws them).
+    pub frames: Option<Arc<Frames>>,
+    /// The engine is being made (on a worker thread).
+    pub starting: bool,
+    /// The engine's generation (its event channel's id; older events are dropped).
+    generation: u64,
+    /// A load waiting for the engine: (start, paused).
+    pending: Option<(f64, bool)>,
+    /// The film is open in the engine (from `Loaded` to a failure or the close).
+    pub loaded: bool,
+    pub paused: bool,
+    pub ended: bool,
+    pub position: f64,
+    pub duration: Option<f64>,
+    pub speed: f64,
+    /// Session-only A-B loop points and file-loop toggle (AC-AB-1..4).
+    pub abloop: abloop::AbLoop,
+    pub tracks: Vec<Track>,
+    /// Each track's menu label (in `tracks`' order).
+    pub labels: Vec<String>,
+    pub chrome: bool,
+    pub(crate) last_move: Instant,
+    last_at: Option<Point>,
+    pub over: Hover,
+    /// The app holds the chrome up: a context menu is open, keyboard focus is on a chrome
+    /// control (AC-UXF-1; set by the app after each update, as `dialog`).
+    pub held: bool,
+    pub menu: Option<Menu>,
+    pub fullscreen: bool,
+    pub resume: Option<Resume>,
+    /// The film's folder as a list, made from the library when the film is opened (AC-NV-1).
+    pub list: playlist::Playlist,
+    /// The Up next card counts down to the next film since this moment (AC-NV-2).
+    pub next_card: Option<Instant>,
+    pub failure: Option<Failure>,
+    pub details: bool,
+    /// A scrubber drag is under way (positions from mpv do not move the handle then).
+    pub scrubbing: bool,
+    pub hover: Option<f32>,
+    /// The scrubber's seek previews (made on the first hover).
+    pub seek: SeekThumbs,
+    pub viewport: Size,
+    window: Option<window::Id>,
+    last_press: Option<Instant>,
+    /// Whether a click that may become a double click had paused the film (AC-UXF-5): the
+    /// second click puts it back.
+    paused_before_press: bool,
+    /// What a first click of a possible double click took away (AC-UXF-5): the ended state or the
+    /// resume card, and the place. The second click puts them back.
+    before_press: Option<(bool, Option<Resume>, f64)>,
+    /// The volume indicator: when the wheel last changed the volume (AC-UXF-5).
+    // ponytail: appears and goes without a fade; motion-lively animates it.
+    pub volume_note: Option<Instant>,
+    /// This film's remembered tracks and speed are applied (once, when its tracks arrive).
+    prefs_done: bool,
+    /// The sleep hold while playing (AC-VIDEO-11).
+    awake: Option<Awake>,
+    /// The OS refused the hold: not asked again until playback stops and starts again.
+    awake_refused: bool,
+    /// A dialog (`?`, Settings) is over the Player: the chrome stays (AC-VIDEO-3).
+    pub dialog: bool,
+    /// Subtitle files dropped before the film loaded: added once it has (AC-VIDEO-7).
+    queued_subtitles: Vec<PathBuf>,
+    /// The wheel's Ctrl, and the pixels of a touchpad's scroll not yet a notch.
+    modifiers: iced::keyboard::Modifiers,
+    wheel_px: f32,
+    /// The CPU renderer (no shader widget): the newest frame as an image, at most
+    /// [`CPU_FRAME_EVERY`] apart, and which frame it is.
+    pub cpu_frame: Option<Handle>,
+    cpu_seen: lucidra_player::video::Seen,
+    cpu_at: Option<Instant>,
+    cpu_stale: bool,
+    /// The subtitle place last asked of mpv (`sub-pos`).
+    sub_pos: u32,
+    /// The size preset (kept for the session, across films) and the free zoom (AC-VZ-1, AC-VZ-6).
+    pub size: VideoSize,
+    pub zoom: zoom::Zoom,
+    /// What the engine was last told (`sync` tells it again only when this changes).
+    sent: View,
+    /// A press on a zoomed stage: where, and whether it became a drag (else it is a click).
+    pressed: Option<(Point, bool)>,
+    /// Goldens only: a still drawn where the live surface would be (the CPU renderer cannot run
+    /// the surface's shader).
+    pub still: Option<Handle>,
+}
+
+impl Default for Video {
+    fn default() -> Self {
+        Video {
+            shown: false,
+            mini: false,
+            panel: false,
+            hidden: false,
+            path: None,
+            engine: None,
+            frames: None,
+            starting: false,
+            generation: 0,
+            pending: None,
+            loaded: false,
+            paused: false,
+            ended: false,
+            position: 0.0,
+            duration: None,
+            speed: 1.0,
+            abloop: abloop::AbLoop::default(),
+            tracks: Vec::new(),
+            labels: Vec::new(),
+            chrome: true,
+            last_move: Instant::now(),
+            last_at: None,
+            over: Hover::default(),
+            held: false,
+            menu: None,
+            fullscreen: false,
+            resume: None,
+            list: playlist::Playlist::default(),
+            next_card: None,
+            failure: None,
+            details: false,
+            scrubbing: false,
+            hover: None,
+            seek: SeekThumbs::default(),
+            viewport: Size::new(1280.0, 800.0),
+            window: None,
+            last_press: None,
+            paused_before_press: false,
+            before_press: None,
+            volume_note: None,
+            prefs_done: false,
+            awake: None,
+            awake_refused: false,
+            dialog: false,
+            queued_subtitles: Vec::new(),
+            modifiers: iced::keyboard::Modifiers::empty(),
+            wheel_px: 0.0,
+            cpu_frame: None,
+            cpu_seen: lucidra_player::video::Seen::default(),
+            cpu_at: None,
+            cpu_stale: false,
+            sub_pos: SUB_REST,
+            size: VideoSize::Fit,
+            zoom: zoom::Zoom::default(),
+            sent: View::default(),
+            pressed: None,
+            still: None,
+        }
+    }
+}
+
+/// The engine's events for the subscription to pick up: (generation, receiver).
+static EVENTS: Mutex<Option<(u64, mpsc::UnboundedReceiver<VideoEvent>)>> = Mutex::new(None);
+
+/// The engine's options from the settings.
+pub fn options(s: &Settings) -> VideoOptions {
+    VideoOptions {
+        hwdec: s.player.hwdec,
+        volume: s.player.volume(),
+        muted: s.player.muted,
+        audio_out: None,
+    }
+}
+
+/// The path as the resume list keys it: the path itself when it is Unicode; else its bytes
+/// in hex after a `raw:` mark (lossless: two non-UTF-8 names never share a key).
+pub(crate) fn key(path: &Path) -> String {
+    match path.to_str() {
+        Some(s) => s.to_string(),
+        None => {
+            let bytes = path.as_os_str().as_encoded_bytes();
+            let mut out = String::with_capacity(4 + bytes.len() * 2);
+            out.push_str("raw:");
+            for b in bytes {
+                out.push_str(&format!("{b:02x}"));
+            }
+            out
+        }
+    }
+}
+
+// One part of the video Player per file (ADR 0019); the children see this file's items and imports.
+pub mod abloop;
+mod engine;
+mod events;
+mod info;
+mod keys;
+mod open;
+pub mod playlist;
+mod seek;
+mod step;
+mod tracks;
+pub mod zoom;
+mod zoom_step;
+
+pub use self::events::on_event;
+use self::events::*;
+pub use self::seek::{Made as SeekMade, SeekThumbs, make as seek_job};
+pub use self::tracks::label;
+use self::tracks::*;
+
+#[cfg(test)]
+#[path = "video/next_tests.rs"]
+mod next_tests;
+#[cfg(test)]
+#[path = "video_tests.rs"]
+pub mod tests;
+#[cfg(test)]
+#[path = "video/zoom_tests.rs"]
+mod zoom_tests;

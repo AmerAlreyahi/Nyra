@@ -1,0 +1,9 @@
+{
+  "tracker": {
+    "type": "github-projects",
+    "repo": "AmerAlreyahi/lucidra",
+    "project": "Lucidra Roadmap"
+  },
+  "gate": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
+  "build": "cargo build --release --locked -p lucidra-app --bin nyra"
+}

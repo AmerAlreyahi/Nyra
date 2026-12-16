@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lucidra design overview</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#b197ff}a:hover{color:#d4c6ff}
+</style>
+</helmet>
+<div style="width: 1360px; height: 900px; font-family: Inter, system-ui, sans-serif; background: #08101f; color: #e6edf7; box-sizing: border-box; padding: 64px; display: flex; flex-direction: column; gap: 36px; border-radius: 16px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<p style="margin: 0; font-size: 14px; letter-spacing: 0.08em; text-transform: uppercase; color: #9fb0c8">Design review v0.0 · work in progress</p>
+<h1 style="margin: 0; font-size: 56px; font-weight: 700; letter-spacing: -0.02em">Lucidra</h1>
+<p style="margin: 0; font-size: 20px; line-height: 1.5; color: #c3cfe0; max-width: 900px">A native media player and local library for photos, video and audio. Content first: media fills the window, chrome floats and hides. Every image on this canvas is rendered by the real Rust design kit, not mocked up by hand.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px">
+<div style="background: #101f3d; border: 1px solid rgba(155,205,255,0.17); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; gap: 10px; align-items: center"><span style="width: 28px; height: 28px; border-radius: 999px; background: #6a3fe0"></span><span style="width: 28px; height: 28px; border-radius: 999px; background: #b197ff"></span></div>
+<h2 style="margin: 0; font-size: 22px">A · Iris</h2>
+<p style="margin: 0; font-size: 15px; color: #c3cfe0">#6a3fe0 Daylight · #b197ff Sapphire. Recommended; used in all renders until you choose.</p>
+</div>
+<div style="background: #101f3d; border: 1px solid rgba(155,205,255,0.17); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; gap: 10px; align-items: center"><span style="width: 28px; height: 28px; border-radius: 999px; background: #9e4f00"></span><span style="width: 28px; height: 28px; border-radius: 999px; background: #ffc24d"></span></div>
+<h2 style="margin: 0; font-size: 22px">B · Ember</h2>
+<p style="margin: 0; font-size: 15px; color: #c3cfe0">#9e4f00 · #ffc24d. Warm; sits close to the warning colours.</p>
+</div>
+<div style="background: #101f3d; border: 1px solid rgba(155,205,255,0.17); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; gap: 10px; align-items: center"><span style="width: 28px; height: 28px; border-radius: 999px; background: #0a7266"></span><span style="width: 28px; height: 28px; border-radius: 999px; background: #3fdcc4"></span></div>
+<h2 style="margin: 0; font-size: 22px">C · Lagoon</h2>
+<p style="margin: 0; font-size: 15px; color: #c3cfe0">#0a7266 · #3fdcc4. Calm; sits close to the success green.</p>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px">
+<div style="background: #101f3d; border: 1px solid rgba(155,205,255,0.17); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 18px">Ready now</h2>
+<p style="margin: 0; font-size: 15px; line-height: 1.6; color: #c3cfe0">Design kit port (both themes, Arabic RTL) · 155 icons · media surfaces · brand options · generated mock photos · design spec, 10 component specs, 6 flows</p>
+</div>
+<div style="background: #101f3d; border: 1px solid rgba(155,205,255,0.17); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 18px">Being drawn now (added here when done)</h2>
+<p style="margin: 0; font-size: 15px; line-height: 1.6; color: #c3cfe0">Viewer: floating toolbar, zen mode, info panel, compare · Player: controls over video, scrubber preview, track menu, mini player, now playing</p>
+</div>
+</div>
+<p style="margin: 0; font-size: 14px; color: #9fb0c8">Source: <a href="https://github.com/AmerAlreyahi/lucidra">github.com/AmerAlreyahi/lucidra</a> · design spec in docs/design · renders in design/screens</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":900}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

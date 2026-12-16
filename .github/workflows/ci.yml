@@ -1,0 +1,540 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Windows libmpv (ADR 0002, ADR 0010): shinchiro/mpv-winbuild-cmake release tag and the SHA256
+  # of its mpv-dev-x86_64-20261204-git-97f1d50712.7z (pinned from CI run 47654146735, equal to
+  # GitHub's asset digest; packaging/windows/fetch-libmpv.ps1 checks both).
+  MPV_WIN_TAG: "20261204"
+  MPV_WIN_SHA256: "eab23d8f7ccdc68e09c12372338a23fee8e279e6f74ddccc5b449cf2919ad201"
+
+# Actions are pinned by commit SHA (sdlc-kit releases-ci); the tag is in the comment.
+# Linux system libraries for building the iced/wgpu stack (windowing, fonts) are installed by the
+# same step in every Linux job.
+
+jobs:
+  # The gate (sdlc.json `gate`) on every OS. Never report "done" while one of these is red.
+  gate:
+    name: gate (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # one cache per OS image: ubuntu-latest's C objects (libjpeg-turbo) need glibc 2.38+
+          # and fail to link on 22.04 (run 47671021842)
+          key: ${{ matrix.os }}
+      - name: Linux system libraries (windowing, fonts) and libmpv + ffmpeg for the audio tests
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libvulkan-dev libfontconfig1-dev libmpv-dev ffmpeg nasm libdav1d-dev mesa-vulkan-drivers \
+            dbus
+          # libheif is loaded at run time (ADR 0020): the HEIC decode tests need the runtime, the
+          # build never does. (the HEVC plugin is its own package from Ubuntu 24.04)
+          sudo apt-get install -y --no-install-recommends libheif1
+          sudo apt-get install -y --no-install-recommends libheif-plugin-libde265 || true
+          echo "LUCIDRA_REQUIRE_HEIC=1" >> "$GITHUB_ENV"
+          # lavapipe (mesa-vulkan-drivers) is a software Vulkan GPU: the glass GPU tests and the
+          # glass golden compare (docs/specs/glass-styles.md) run here instead of skipping, and a
+          # missing adapter fails them (owner, 2026-12-12). Linux only: `golden::enabled` is Linux-only.
+          echo "LUCIDRA_REQUIRE_GPU=1" >> "$GITHUB_ENV"
+      # HEIC (docs/specs/heic.md AC-HC-7): ImageIO is always there on macOS, so a skipped decode
+      # test fails. Windows runners have no HEIF extension: the decode test skips visibly there and
+      # the missing-decoder path runs through the forced hook.
+      - name: Require the OS HEIC decoder (macOS)
+        if: runner.os == 'macOS'
+        run: echo "LUCIDRA_REQUIRE_HEIC=1" >> "$GITHUB_ENV"
+      # The OS-trash tests (docs/specs/trash-rename.md): a missing trash fails them on Linux and
+      # Windows instead of skipping. macOS is a manual test (the crate cannot list or restore there).
+      - name: Require an OS trash (Linux, Windows)
+        if: runner.os != 'macOS'
+        shell: bash
+        run: echo "LUCIDRA_REQUIRE_TRASH=1" >> "$GITHUB_ENV"
+      # libmpv is loaded at run time (ADR 0010): the build never needs it, the engine tests do.
+      # nasm: libjpeg-turbo's SIMD (ADR 0011 §8; cmake is on every runner).
+      - name: libmpv and nasm (macOS, Homebrew)
+        if: runner.os == 'macOS'
+        run: brew install mpv nasm
+      # (pinned action and nasm version, as spikes.yml; review should-fix 11: choco was unpinned)
+      - name: nasm (Windows, libjpeg-turbo's SIMD)
+        if: runner.os == 'Windows'
+        uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+        with:
+          version: 2.16.01
+      - name: libmpv (Windows, pinned shinchiro build, checksum-verified)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pwsh packaging/windows/fetch-libmpv.ps1 "$env:RUNNER_TEMP\libmpv"
+          "LUCIDRA_LIBMPV=$env:RUNNER_TEMP\libmpv\libmpv-2.dll" >> $env:GITHUB_ENV
+      - name: fmt
+        run: cargo fmt --all --check
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: clippy (lucidra-kit, all features)
+        run: cargo clippy -p lucidra-kit --all-targets --all-features -- -D warnings
+      # AVIF (the `avif` feature, system dav1d >= 1.3): linted and its decode test run on the
+      # newest Ubuntu only (22.04 ships dav1d 0.9); the shipped builds get it with the bundling
+      # PR (docs/specs/image-viewer.md, out of scope 1)
+      - name: clippy + test (lucidra-media, all features)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cargo clippy -p lucidra-media --all-targets --all-features -- -D warnings
+          cargo test -p lucidra-media --all-features
+      - name: test
+        run: cargo test --workspace
+        env:
+          # a golden that differs is written here as drawn (lucidra-kit testing::golden)
+          LUCIDRA_GOLDEN_OUT: ${{ github.workspace }}/golden-out
+          # the real-engine audio tests must run (libmpv installed above), never skip
+          LUCIDRA_REQUIRE_MPV: "1"
+      # AC-MK-6 (docs/specs/media-keys.md): real MPRIS registration and method dispatch on a
+      # session bus; LUCIDRA_REQUIRE_DBUS=1 makes a missing bus fail instead of skipping.
+      - name: MPRIS smoke test (Linux)
+        if: runner.os == 'Linux'
+        env:
+          LUCIDRA_REQUIRE_DBUS: "1"
+        run: dbus-run-session -- cargo test -p lucidra-platform --test os_media
+      # AC-HC-6: the 12 MP HEIC open times (docs/perf.md), printed in the log and the job summary
+      - name: HEIC timings (macOS, Ubuntu)
+        if: runner.os != 'Windows' && matrix.os != 'ubuntu-22.04'
+        run: cargo test --release -p lucidra-media --lib perf_of_a_12 -- --nocapture
+      - name: Upload golden diffs on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: golden-diffs-${{ matrix.os }}
+          path: golden-out/
+          if-no-files-found: ignore
+
+  # Licences (GPL-3.0-compatible only), RustSec advisories (replaces cargo-audit), duplicate
+  # versions (warn) and sources (crates.io only). Policy: deny.toml.
+  deny:
+    name: deny (${{ matrix.checks }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        checks: [advisories, "licenses bans sources"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          command: check ${{ matrix.checks }}
+
+  # The oldest Rust that must build Nyra: `rust-version` in the workspace Cargo.toml (one
+  # source of truth; this job reads it).
+  msrv:
+    name: msrv
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Read rust-version
+        id: msrv
+        run: |
+          v=$(sed -n 's/^rust-version *= *"\(.*\)"/\1/p' Cargo.toml | head -n1)
+          test -n "$v" || { echo "rust-version missing in Cargo.toml"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "MSRV: $v"
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Linux system libraries (windowing, fonts)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libvulkan-dev libfontconfig1-dev nasm
+      - name: cargo check on the MSRV
+        # rust-toolchain.toml says stable; the explicit +toolchain overrides it.
+        run: cargo +${{ steps.msrv.outputs.version }} check --workspace --all-targets --locked
+
+  # Spelling in code, docs and comments. Config (exclusions: goldens, binaries, Arabic): _typos.toml.
+  typos:
+    name: typos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
+
+  # File structure (AGENTS.md "File structure and reuse", ADR 0019): WARNS about app-code files
+  # over 1,000 lines and about duplicated 10+ line blocks. Never fails the build.
+  structure:
+    name: structure (warnings)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: scripts/check-file-size.sh
+      - run: python3 scripts/duplicate-code.py
+
+  # Installable test builds of `nyra` on every push and PR (AGENTS.md: "drop it for me to
+  # install"). Unsigned, not a release: no tags, no publishing. Download: Actions → this run →
+  # Artifacts (kept 14 days). How to run each: README-run.txt inside.
+  app-build:
+    # Installable TEST builds, never published (AGENTS.md rule 3): artifacts only, unsigned (the
+    # MSIX test-signed). Windows: Nyra-Setup-x64.exe (Inno Setup, per user), Nyra-x64.msix
+    # (the release format preview, ADR 0004) and the portable zip. Linux: nyra-x86_64.AppImage
+    # and the tarball. macOS: Nyra-macos-arm64.dmg (Nyra.app).
+    name: app-build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            bin: nyra.exe
+          # 22.04's older glibc (2.35) lets the binary run on more Linux distributions.
+          - name: linux-x64
+            os: ubuntu-22.04
+            bin: nyra
+          - name: macos-arm64
+            os: macos-latest
+            bin: nyra
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: release-${{ matrix.name }}
+      - name: Linux system libraries (windowing, fonts) and AppImage tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libvulkan-dev libfontconfig1-dev desktop-file-utils libmpv-dev nasm
+      - name: libmpv (macOS, Homebrew, bundled into the .app) and nasm
+        if: runner.os == 'macOS'
+        run: brew install mpv dylibbundler nasm
+      # (pinned action and nasm version, as spikes.yml; review should-fix 11: choco was unpinned)
+      - name: nasm (Windows, libjpeg-turbo's SIMD)
+        if: runner.os == 'Windows'
+        uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+        with:
+          version: 2.16.01
+      - name: libmpv (Windows, pinned shinchiro build, checksum-verified)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pwsh packaging/windows/fetch-libmpv.ps1 "$env:RUNNER_TEMP\libmpv"
+      - name: A 1-second test tone (the audio smoke's input)
+        shell: bash
+        run: python3 scripts/tone.py tone.wav 1.0 2>/dev/null || python scripts/tone.py tone.wav 1.0
+      - name: A 1-second test clip (the video smoke's input, AC-VIDEO-14)
+        shell: bash
+        run: python3 scripts/test-clip.py clip.y4m 1.0 2>/dev/null || python scripts/test-clip.py clip.y4m 1.0
+      - name: A test photo (the image smoke's input, AC-VIEW-12)
+        shell: bash
+        run: |
+          py=$(command -v python3 || command -v python)
+          # Homebrew's Python on the macOS runner refuses pip installs without this (PEP 668)
+          PIP_BREAK_SYSTEM_PACKAGES=1 "$py" -m pip install --quiet --disable-pip-version-check pillow==12.1.1
+          "$py" scripts/test-image.py photo.jpg
+      - name: Build nyra (release)
+        run: cargo build --release --locked -p lucidra-app --bin nyra
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          v=$(cargo pkgid -p lucidra-app); v=${v##*[#@]}
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Nyra $v, run ${{ github.run_number }}"
+      - name: Smoke (--version, and an image through the Viewer's decoders)
+        shell: bash
+        run: |
+          ./target/release/${{ matrix.bin }} --version
+          ./target/release/${{ matrix.bin }} --self-test-image photo.jpg
+      - name: Binary size
+        shell: bash
+        run: |
+          b=target/release/${{ matrix.bin }}
+          n=$(wc -c < "$b")
+          echo "nyra binary: $n bytes"
+          echo "### Binary size (${{ matrix.name }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`${{ matrix.bin }}\`: $n bytes (without libmpv)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Stage files
+        shell: bash
+        run: |
+          d="dist/nyra-${{ matrix.name }}"
+          mkdir -p "$d/LICENSES" dist/upload
+          cp "target/release/${{ matrix.bin }}" "$d/"
+          cp LICENSE "$d/LICENSE.txt"
+          cp LICENSES/* "$d/LICENSES/"
+          if [ "${{ runner.os }}" = Windows ]; then
+            # libmpv beside nyra.exe (zip, Setup.exe and MSIX all take it from here)
+            cp "$MPV_DLL" "$d/"
+            build="libmpv-2.dll: shinchiro/mpv-winbuild-cmake release $MPV_WIN_TAG, asset $MPV_ASSET (sha256 $MPV_WIN_SHA256)"
+            sed "s|@BUILD@|$build|" packaging/NOTICE-libmpv.txt | sed 's/$/\r/' > "$d/NOTICE-libmpv.txt"
+          fi
+          sha=$(git rev-parse --short HEAD)
+          {
+            echo "Nyra ${{ steps.version.outputs.version }} test build ${{ matrix.name }}, commit $sha (branch ${{ github.ref_name }}), built $(date -u +%Y-%m-%d)."
+            echo "Unsigned and not a release: for testing only. Licence: GPL-3.0-or-later (LICENSE.txt);"
+            echo "bundled assets keep their own licences (LICENSES/)."
+            echo
+            case "${{ matrix.name }}" in
+              windows-x64)
+                echo "INSTALL (recommended): double-click Nyra-Setup-x64.exe."
+                echo "  Installs for you only (no admin) into %LOCALAPPDATA%\\Programs\\Nyra, adds Nyra to"
+                echo "  the Start menu (a desktop shortcut if you tick it) and an uninstaller in"
+                echo "  Settings > Apps > Installed apps. A newer test build installs over it."
+                echo "  SmartScreen may say 'Windows protected your PC' (unsigned build):"
+                echo "  click 'More info' -> 'Run anyway'."
+                echo
+                echo "MSIX (release format preview): trust the test certificate once, then double-click the .msix."
+                echo "  Right-click Install-Nyra-MSIX.ps1 -> 'Run with PowerShell': it asks for admin once"
+                echo "  (UAC) to put Nyra-test.cer into Local Machine > Trusted People (Windows only trusts"
+                echo "  MSIX signers there), then installs Nyra-x64.msix for you. Later builds signed with the"
+                echo "  same certificate install with a double-click; builds without the owner's stable test"
+                echo "  certificate are signed with a new one each time (trust that one once too)."
+                echo "  Remove: Settings > Apps > Installed apps > Nyra > Uninstall."
+                echo
+                echo "PORTABLE: unzip nyra-windows-x64.zip anywhere and double-click nyra.exe."
+                echo
+                echo "From a terminal, nyra --version prints there; double-clicked, no console window opens."
+                echo
+                echo "Audio: libmpv-2.dll (shinchiro build, NOTICE-libmpv.txt) ships next to nyra.exe in every"
+                echo "format. Check it: nyra --self-test-audio <a song> exits 0 after playing it silently." ;;
+              linux-x64)
+                echo "RUN: make it executable and double-click it (or: chmod +x nyra-x86_64.AppImage &&"
+                echo "  ./nyra-x86_64.AppImage). No install needed; AppImageLauncher or Gear Lever can add"
+                echo "  it to the menu. Ubuntu 22.04+ needs FUSE 2 for AppImages: sudo apt install libfuse2"
+                echo "  (24.04: libfuse2t64), or run it with --appimage-extract-and-run."
+                echo
+                echo "TARBALL: tar -xzf nyra-linux-x64.tar.gz && ./nyra-linux-x64/nyra"
+                echo
+                echo "Needs glibc 2.35+ (Ubuntu 22.04 or newer) and a desktop with Vulkan or OpenGL drivers"
+                echo "(Mesa or the vendor driver), libxkbcommon, libwayland-client or libX11/libXcursor/"
+                echo "libXi/libXrandr, and fontconfig: present on any normal desktop install."
+                echo "Ubuntu/Debian if something is missing:"
+                echo "  sudo apt install libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libvulkan1 mesa-vulkan-drivers libfontconfig1"
+                echo
+                echo "AUDIO needs the system's libmpv (not bundled in this test build, see ADR 0010):"
+                echo "  Ubuntu 24.04+ / Debian 12+: sudo apt install libmpv2    Ubuntu 22.04: sudo apt install libmpv1"
+                echo "  Fedora: sudo dnf install mpv-libs (RPM Fusion)          Arch: sudo pacman -S mpv"
+                echo "Without it Nyra starts as usual and the Music page says what is missing."
+                echo
+                echo "Shared libraries the binary links directly (ldd at build time):"
+                ldd "$d/nyra" | sed 's/^/  /' ;;
+              macos-arm64)
+                echo "INSTALL (Apple silicon): open Nyra-macos-arm64.dmg and drag Nyra to Applications."
+                echo "Gatekeeper blocks unsigned downloads the first time: open Nyra once, then"
+                echo "System Settings -> Privacy & Security -> 'Nyra was blocked' -> 'Open Anyway'."
+                echo "Or, in Terminal: xattr -dr com.apple.quarantine /Applications/Nyra.app"
+                echo
+                echo "Audio: libmpv and its libraries (Homebrew's, NOTICE-libmpv.txt) are inside Nyra.app." ;;
+            esac
+          } > dist/upload/README-run.txt
+          ls -l "$d"
+
+      # ---- Windows: Inno Setup installer, MSIX (test-signed, installed on the runner), zip ----
+      - name: Windows installer (Inno Setup)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc /Qp "/DAppVersion=${{ steps.version.outputs.version }}" `
+            "/DSource=$PWD\dist\nyra-windows-x64" "/DOutDir=$PWD\dist\upload" `
+            packaging\windows\nyra.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item dist\upload\Nyra-Setup-x64.exe
+      - name: Windows MSIX (test-signed)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          # The owner's stable test certificate (ADR 0004), when set; else a new one per build.
+          MSIX_TEST_PFX: ${{ secrets.MSIX_TEST_PFX }}
+          MSIX_TEST_PFX_PASSWORD: ${{ secrets.MSIX_TEST_PFX_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The newest SDK whose x64 bin has makeappx (every x64 folder has the same name, so sort
+          # by the SDK version folder above it, as a version, not by the folder name).
+          $kit = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe" |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1 |
+            ForEach-Object { $_.Directory }
+          if (-not $kit) { throw 'No Windows SDK with makeappx.exe found' }
+          Write-Host "Windows SDK tools: $($kit.FullName)"
+          $makeappx = Join-Path $kit.FullName 'makeappx.exe'
+          $signtool = Join-Path $kit.FullName 'signtool.exe'
+          $pfx = Join-Path $env:RUNNER_TEMP 'nyra-test.pfx'
+          if ($env:MSIX_TEST_PFX) {
+            Write-Host 'Signing with the stable test certificate (repository secret).'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:MSIX_TEST_PFX))
+            $password = $env:MSIX_TEST_PFX_PASSWORD
+          } else {
+            Write-Host 'No MSIX_TEST_PFX secret: signing with a new self-signed certificate.'
+            $password = [Guid]::NewGuid().ToString()
+            Write-Host "::add-mask::$password"
+            $made = New-SelfSignedCertificate -Type Custom -Subject 'CN=Nyra Test' `
+              -FriendlyName 'Nyra test signing' -KeyUsage DigitalSignature `
+              -CertStoreLocation Cert:\CurrentUser\My `
+              -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+            $secure = ConvertTo-SecureString $password -AsPlainText -Force
+            Export-PfxCertificate -Cert $made -FilePath $pfx -Password $secure | Out-Null
+            Remove-Item "Cert:\CurrentUser\My\$($made.Thumbprint)"
+          }
+          $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new($pfx, $password)
+          [IO.File]::WriteAllBytes("$PWD\dist\upload\Nyra-test.cer", $cert.Export('Cert'))
+          Write-Host "Publisher: $($cert.Subject), thumbprint $($cert.Thumbprint)"
+          # the package layout: the manifest's Publisher must equal the certificate's subject
+          $layout = Join-Path $env:RUNNER_TEMP 'msix'
+          New-Item -ItemType Directory -Force "$layout\LICENSES" | Out-Null
+          Copy-Item dist\nyra-windows-x64\nyra.exe, dist\nyra-windows-x64\LICENSE.txt $layout
+          Copy-Item dist\nyra-windows-x64\libmpv-2.dll, dist\nyra-windows-x64\NOTICE-libmpv.txt $layout
+          Copy-Item dist\nyra-windows-x64\LICENSES\* "$layout\LICENSES"
+          Copy-Item -Recurse packaging\msix\Assets $layout
+          $v = '${{ steps.version.outputs.version }}'.Split('-')[0]
+          $version = "$v.$([int]'${{ github.run_number }}' % 65536)"
+          $subject = [Security.SecurityElement]::Escape($cert.Subject)
+          (Get-Content packaging\msix\AppxManifest.xml -Raw).
+            Replace('@PUBLISHER@', $subject).Replace('@VERSION@', $version) |
+            Set-Content "$layout\AppxManifest.xml" -Encoding utf8
+          & $makeappx pack /o /d $layout /p dist\upload\Nyra-x64.msix
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $signtool sign /fd SHA256 /f $pfx /p $password dist\upload\Nyra-x64.msix
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item $pfx
+          Copy-Item packaging\msix\Install-Nyra-MSIX.ps1 dist\upload\
+          Get-Item dist\upload\Nyra-x64.msix, dist\upload\Nyra-test.cer
+      - name: Smoke (MSIX installs on the runner)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Import-Certificate -FilePath dist\upload\Nyra-test.cer `
+            -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Add-AppxPackage -Path dist\upload\Nyra-x64.msix
+          $p = Get-AppxPackage Nyra*
+          if (-not $p) { throw 'Nyra is not installed' }
+          $p | Select-Object Name, Version, Publisher, InstallLocation | Format-List
+          if (-not (Test-Path (Join-Path $p.InstallLocation 'nyra.exe'))) { throw 'no nyra.exe' }
+          if (-not (Test-Path (Join-Path $p.InstallLocation 'libmpv-2.dll'))) { throw 'no libmpv-2.dll in the MSIX' }
+          Remove-AppxPackage $p.PackageFullName
+      - name: Windows portable zip
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist\nyra-windows-x64 -DestinationPath dist\upload\nyra-windows-x64.zip
+          Get-ChildItem dist\upload
+      # AC-AUDIO-10: the shipped copies play a tone with the libmpv they carry (no other on the runner)
+      - name: Smoke (audio, from the unzipped zip and the installed Setup.exe)
+        if: runner.os == 'Windows'
+        shell: bash
+        # (--self-test-audio already plays to mpv's null output; the variable keeps any other
+        # path of the app off the runner's sound device too)
+        env:
+          LUCIDRA_AUDIO_OUT: "null"
+        run: |
+          set -euo pipefail
+          tone="$(cygpath -w "$PWD/tone.wav")"
+          mkdir -p "$RUNNER_TEMP/unzip"
+          7z x dist/upload/nyra-windows-x64.zip -o"$RUNNER_TEMP/unzip" >/dev/null
+          # a relative path (the case that hung on run 47654146735: the old engine matched mpv's
+          # `path` property; it now matches playlist entry ids) and an absolute one
+          "$RUNNER_TEMP/unzip/nyra-windows-x64/nyra.exe" --self-test-audio tone.wav
+          "$RUNNER_TEMP/unzip/nyra-windows-x64/nyra.exe" --self-test-video clip.y4m
+          "$RUNNER_TEMP/unzip/nyra-windows-x64/nyra.exe" --self-test-image photo.jpg
+          dist/upload/Nyra-Setup-x64.exe //VERYSILENT //SUPPRESSMSGBOXES //CURRENTUSER //NORESTART
+          app="$(cygpath -u "$LOCALAPPDATA")/Programs/Nyra"
+          ls -l "$app"
+          "$app/nyra.exe" --self-test-audio "$tone"
+          "$app/nyra.exe" --self-test-video "$(cygpath -w "$PWD/clip.y4m")"
+          "$app/nyra.exe" --self-test-image photo.jpg
+          # AC-VIEW-1: Setup.exe registered "Open with" for the image types
+          reg query 'HKCU\Software\Classes\.jpg\OpenWithProgids' //v Nyra.Image
+          reg query 'HKCU\Software\Classes\Applications\nyra.exe\SupportedTypes' //v .jxl
+          # AC-VIDEO-1: and for the video types
+          reg query 'HKCU\Software\Classes\.mkv\OpenWithProgids' //v Nyra.Video
+          "$app/unins000.exe" //VERYSILENT //SUPPRESSMSGBOXES || true
+
+      # ---- Linux: AppImage + tarball (archived so the executable bit survives) ----
+      - name: Linux AppImage
+        if: runner.os == 'Linux'
+        run: |
+          # appimagetool 1.9.0, pinned by hash (it fetches its runtime from AppImage's GitHub)
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
+            https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage
+          echo "46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1  $RUNNER_TEMP/appimagetool" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          packaging/linux/build-appimage.sh target/release/nyra dist/upload "$RUNNER_TEMP/appimagetool"
+          APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/nyra-x86_64.AppImage --version
+          # AC-AUDIO-10 (the AppImage uses the system's libmpv: ADR 0010 §8)
+          APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/nyra-x86_64.AppImage --self-test-audio "$PWD/tone.wav"
+          APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/nyra-x86_64.AppImage --self-test-video "$PWD/clip.y4m"
+          APPIMAGE_EXTRACT_AND_RUN=1 dist/upload/nyra-x86_64.AppImage --self-test-image "$PWD/photo.jpg"
+          tar -C dist -czf dist/upload/nyra-linux-x64.tar.gz nyra-linux-x64
+          ls -l dist/upload
+
+      # ---- macOS: Nyra.app in a .dmg ----
+      - name: macOS app bundle and dmg
+        if: runner.os == 'macOS'
+        run: |
+          BUNDLE_LIBMPV=1 packaging/macos/build-dmg.sh target/release/nyra dist/upload \
+            "${{ steps.version.outputs.version }}" "${{ github.run_number }}"
+          hdiutil attach -nobrowse -mountpoint /tmp/nyra-dmg dist/upload/Nyra-macos-arm64.dmg
+          /tmp/nyra-dmg/Nyra.app/Contents/MacOS/nyra --version
+          # AC-AUDIO-10: the bundled libmpv, not Homebrew's
+          out=$(env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH \
+            /tmp/nyra-dmg/Nyra.app/Contents/MacOS/nyra --self-test-audio "$PWD/tone.wav")
+          echo "$out"
+          echo "$out" | grep -q 'Nyra.app/Contents/' || { echo "::error::libmpv did not load from the bundle"; exit 1; }
+          # AC-VIDEO-14: the video pipeline with the bundled libmpv
+          env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH \
+            /tmp/nyra-dmg/Nyra.app/Contents/MacOS/nyra --self-test-video "$PWD/clip.y4m"
+          /tmp/nyra-dmg/Nyra.app/Contents/MacOS/nyra --self-test-image "$PWD/photo.jpg"
+          hdiutil detach /tmp/nyra-dmg
+          ls -l dist/upload
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nyra-${{ matrix.name }}
+          path: dist/upload/
+          if-no-files-found: error
+          retention-days: 14
