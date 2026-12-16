@@ -98,17 +98,13 @@ fn link<'a>(icon: Icon, label: &'a str, msg: Message) -> Element<'a, Message> {
     )
 }
 
-/// The creator's chip: the photo in its accent ring, the name over "Creator · @handle", a thin
+/// The creator's chip: the photo in its accent ring, the name over the role (owner 2026-12-16:
+/// "Solution Architect", no handle), a thin
 /// divider and the GitHub link; a pill with the pills' fill and edge.
 fn creator<'a>(state: &State, s: &'static Strings) -> Element<'a, Message> {
     let who = column![
         text::own(CREATOR, "Amer Alreyahi"),
-        // (the handle isolated: a right-to-left line would move its "@" to the end)
-        text::text(
-            SMALL,
-            format!("{} · \u{2066}@AmerAlreyahi\u{2069}", s.about_creator)
-        )
-        .color(c().text_sub),
+        text::text(SMALL, s.about_creator).color(c().text_sub),
     ]
     .align_x(dir::start());
     let divider = container(Space::new().width(1).height(24))

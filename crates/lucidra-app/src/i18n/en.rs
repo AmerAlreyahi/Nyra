@@ -621,7 +621,7 @@ pub static EN: Strings = Strings {
     about_source: "Source code",
     about_licence_link: "Licence",
     about_credits: "Credits",
-    about_creator: "Creator",
+    about_creator: "Solution Architect",
     v_transparent: "Transparent",
     licence_d: "You may use, study, share and change Nyra under these terms",
     kw_licence: "licence license gpl copyright terms legal",

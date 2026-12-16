@@ -622,7 +622,7 @@ pub static AR: Strings = Strings {
     about_source: "الشيفرة المصدرية",
     about_licence_link: "الترخيص",
     about_credits: "الشكر والتقدير",
-    about_creator: "المُنشئ",
+    about_creator: "مهندس حلول",
     v_transparent: "شفافة",
     licence_d: "يحق لك استخدام نيرا ودراسته ومشاركته وتعديله وفق هذه الشروط",
     kw_licence: "ترخيص رخصة حقوق النشر شروط قانوني",
