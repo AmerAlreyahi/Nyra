@@ -85,7 +85,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 # 0015: its DACL from this user's SID). No new crate, no size impact.
 # MIT OR Apache-2.0.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.52", default-features = false, features = [
+windows-sys = { version = "0.101", default-features = false, features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Security",

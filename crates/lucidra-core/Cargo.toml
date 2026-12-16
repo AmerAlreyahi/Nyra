@@ -34,7 +34,7 @@ libc = "0.2"
 # Windows Job Object (memory cap + kill-on-close) for the helper child. Already in the tree via
 # `lucidra-media` / `lucidra-platform` / `winit`; no new crate.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.52", default-features = false, features = [
+windows-sys = { version = "0.101", default-features = false, features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_System_JobObjects",
