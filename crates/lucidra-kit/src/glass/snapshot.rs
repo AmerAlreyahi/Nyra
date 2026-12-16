@@ -184,6 +184,11 @@ impl<M> wrap::Hook<M> for Frosted {
     }
 }
 
+/// The theme in use as set (not a fade scope's copy): one per theme, so its address is its key.
+fn look() -> usize {
+    std::ptr::from_ref(crate::themes::base()) as usize
+}
+
 /// What a snapshot layer keeps while it is open.
 struct Taken {
     size: Size,
@@ -193,6 +198,9 @@ struct Taken {
     /// A live snapshot's fingerprint of what lay behind, and when it was taken.
     stamp: u64,
     taken_at: Instant,
+    /// The theme it was taken in: a new theme or mode retakes it (owner 2026-12-16: the page
+    /// behind Settings kept the old theme until Settings was closed).
+    look: usize,
 }
 
 /// The snapshot kept while open, and the size the layer was last drawn at.
@@ -223,13 +231,20 @@ impl<M> Snapshot<'_, M> {
         let state = tree.state.downcast_ref::<State>();
         let last = state.borrow_mut().last.replace(b.size());
         let stamp = self.live.as_ref().map(|l| l.stamp);
-        let kept = state
-            .borrow()
-            .taken
-            .as_ref()
-            .map(|t| (t.size, (t.picture.clone(), t.area), t.stamp, t.taken_at));
+        let look = look();
+        let kept = state.borrow().taken.as_ref().map(|t| {
+            (
+                t.size,
+                (t.picture.clone(), t.area),
+                t.stamp,
+                t.taken_at,
+                t.look,
+            )
+        });
         match kept {
-            Some((size, picture, taken_stamp, at)) if size == b.size() => {
+            Some((size, picture, taken_stamp, at, taken_look))
+                if size == b.size() && taken_look == look =>
+            {
                 // (live: what lay behind changed; retake it unless that was done just now)
                 let changed = stamp.is_some_and(|s| s != taken_stamp);
                 if !changed {
@@ -305,6 +320,7 @@ impl<M> Snapshot<'_, M> {
             area,
             stamp: stamp.unwrap_or(0),
             taken_at: Instant::now(),
+            look,
         });
         Some((picture, area))
     }

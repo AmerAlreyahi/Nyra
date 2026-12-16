@@ -101,6 +101,47 @@ fn settings_blurs_the_window_behind_it_with_one_capture() {
     }
 }
 
+/// Owner 2026-12-16: a new theme chosen in Settings shows behind Settings at once (the picture
+/// behind is retaken once for the new theme, not kept from the old one).
+#[test]
+fn owner_2026_12_16_a_new_theme_retakes_the_page_behind_settings() {
+    let _g = GPU.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut r) = gpu::renderer() else {
+        assert!(
+            std::env::var_os("LUCIDRA_REQUIRE_GPU").is_none(),
+            "no adapter"
+        );
+        return;
+    };
+    common::gpu();
+    let mut s = state(ThemeId::Sapphire);
+    s.settings.appearance.mode = ThemeMode::Dark;
+    s.window_size = SIZE;
+    let _ = s.update(Message::Opened(iced::window::Id::unique()));
+    let mut kept = Kept::default();
+    let _ = draw(&mut r, &s, &mut kept);
+    let _ = s.update(Message::OpenSettings);
+    let t0 = s.now;
+    for i in 1..=10u64 {
+        let _ = s.update(Message::Tick(t0 + Duration::from_millis(i * 16)));
+        let _ = draw(&mut r, &s, &mut kept);
+    }
+    let dark = strip_luma(&draw(&mut r, &s, &mut kept));
+    let before = STATS.snapshots.load(Ordering::Relaxed);
+    s.settings.appearance.mode = ThemeMode::Light;
+    for i in 11..=60u64 {
+        let _ = s.update(Message::Tick(t0 + Duration::from_millis(i * 16)));
+        let _ = draw(&mut r, &s, &mut kept);
+    }
+    let light = strip_luma(&draw(&mut r, &s, &mut kept));
+    let taken = STATS.snapshots.load(Ordering::Relaxed) - before;
+    assert_eq!(taken, 1, "one capture for the new theme ({taken})");
+    assert!(
+        light > dark * 2.0,
+        "the page behind turned light with the theme ({dark:.1} -> {light:.1})"
+    );
+}
+
 /// Mean luma (0..255) of the strip left of the dialog: the sidebar and the page's edge.
 fn strip_luma(f: &[u8]) -> f64 {
     let (mut sum, mut n) = (0f64, 0f64);
