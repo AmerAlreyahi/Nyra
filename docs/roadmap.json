@@ -7,7 +7,7 @@
  "approval": {
   "state": "draft"
  },
- "updated": "2026-12-06",
+ "updated": "2026-12-16",
  "links": [
   {
    "label": "Plan",
@@ -159,12 +159,32 @@
    ]
   },
   {
-   "version": "0.2",
-   "name": "Player",
+   "version": "0.1",
+   "name": "First public release",
    "status": "next",
-   "why": "Owner's build order: audio first, then video.",
-   "outcome": "Plays local audio (queue, gapless, media keys) and video with floating controls through libmpv.",
+   "why": "Owner decision 2026-12-16: the first version people can install has the viewer, player and library plus the self-hosted sources and SIQE.",
+   "outcome": "Viewer, player and library, plus Immich, Navidrome / OpenSubsonic and Jellyfin in the same views, and the extension host with the SIQE client; then published to the Microsoft Store and GitHub Releases.",
    "items": [
+    {
+     "id": "L-11",
+     "title": "Open, browse siblings, preload neighbours",
+     "status": "todo"
+    },
+    {
+     "id": "L-12",
+     "title": "Zoom, pan, rotate, fullscreen, slideshow",
+     "status": "todo"
+    },
+    {
+     "id": "L-13",
+     "title": "Formats per ADR 0005",
+     "status": "todo"
+    },
+    {
+     "id": "L-14",
+     "title": "Info panel, trash with undo",
+     "status": "todo"
+    },
     {
      "id": "L-21",
      "title": "Audio player: files and folders, queue, now playing, gapless",
@@ -189,89 +209,7 @@
      "id": "L-25",
      "title": "VLC-parity checklist P2 rows green",
      "status": "todo"
-    }
-   ],
-   "gate": [
-    {
-     "check": "Gate green on Windows, Ubuntu (latest + 22.04) and macOS CI, plus deny, msrv, typos",
-     "ok": false
     },
-    {
-     "check": "Budgets in PLAN.md §2 measured and met (docs/perf.md)",
-     "ok": false
-    },
-    {
-     "check": "Goldens: both themes, LTR and RTL",
-     "ok": false
-    },
-    {
-     "check": "Owner tested the app-build artifact on Windows 11 and Ubuntu",
-     "ok": false
-    },
-    {
-     "check": "Owner approved this version",
-     "ok": false
-    }
-   ]
-  },
-  {
-   "version": "0.1",
-   "name": "Viewer",
-   "status": "planned",
-   "why": "Instant image viewing is the first pillar.",
-   "outcome": "Opens and browses images within the open and next-image budgets.",
-   "items": [
-    {
-     "id": "L-11",
-     "title": "Open, browse siblings, preload neighbours",
-     "status": "todo"
-    },
-    {
-     "id": "L-12",
-     "title": "Zoom, pan, rotate, fullscreen, slideshow",
-     "status": "todo"
-    },
-    {
-     "id": "L-13",
-     "title": "Formats per ADR 0005",
-     "status": "todo"
-    },
-    {
-     "id": "L-14",
-     "title": "Info panel, trash with undo",
-     "status": "todo"
-    }
-   ],
-   "gate": [
-    {
-     "check": "Gate green on Windows, Ubuntu (latest + 22.04) and macOS CI, plus deny, msrv, typos",
-     "ok": false
-    },
-    {
-     "check": "Budgets in PLAN.md §2 measured and met (docs/perf.md)",
-     "ok": false
-    },
-    {
-     "check": "Goldens: both themes, LTR and RTL",
-     "ok": false
-    },
-    {
-     "check": "Owner tested the app-build artifact on Windows 11 and Ubuntu",
-     "ok": false
-    },
-    {
-     "check": "Owner approved this version",
-     "ok": false
-    }
-   ]
-  },
-  {
-   "version": "0.3",
-   "name": "Library",
-   "status": "planned",
-   "why": "Turn existing folders into a searchable library with no import.",
-   "outcome": "Indexer, watcher, thumbnails, timeline, search with the query language.",
-   "items": [
     {
      "id": "L-31",
      "title": "Indexer and watcher",
@@ -291,84 +229,7 @@
      "id": "L-34",
      "title": "Search and smart albums",
      "status": "todo"
-    }
-   ],
-   "gate": [
-    {
-     "check": "Gate green on Windows, Ubuntu (latest + 22.04) and macOS CI, plus deny, msrv, typos",
-     "ok": false
     },
-    {
-     "check": "Budgets in PLAN.md §2 measured and met (docs/perf.md)",
-     "ok": false
-    },
-    {
-     "check": "Goldens: both themes, LTR and RTL",
-     "ok": false
-    },
-    {
-     "check": "Owner tested the app-build artifact on Windows 11 and Ubuntu",
-     "ok": false
-    },
-    {
-     "check": "Owner approved this version",
-     "ok": false
-    }
-   ]
-  },
-  {
-   "version": "0.4",
-   "name": "Organise",
-   "status": "planned",
-   "why": "The features everyone needs without AI.",
-   "outcome": "Duplicates, wallpaper manager, map, batch tools.",
-   "items": [
-    {
-     "id": "L-41",
-     "title": "Duplicates and near-duplicates",
-     "status": "todo"
-    },
-    {
-     "id": "L-42",
-     "title": "Wallpaper manager per monitor",
-     "status": "todo"
-    },
-    {
-     "id": "L-43",
-     "title": "Batch tools and storage insights",
-     "status": "todo"
-    }
-   ],
-   "gate": [
-    {
-     "check": "Gate green on Windows, Ubuntu (latest + 22.04) and macOS CI, plus deny, msrv, typos",
-     "ok": false
-    },
-    {
-     "check": "Budgets in PLAN.md §2 measured and met (docs/perf.md)",
-     "ok": false
-    },
-    {
-     "check": "Goldens: both themes, LTR and RTL",
-     "ok": false
-    },
-    {
-     "check": "Owner tested the app-build artifact on Windows 11 and Ubuntu",
-     "ok": false
-    },
-    {
-     "check": "Owner approved this version",
-     "ok": false
-    }
-   ]
-  },
-  {
-   "version": "0.5",
-   "name": "Sources",
-   "status": "planned",
-   "why": "Use the self-hosted servers people already run.",
-   "outcome": "Immich, OpenSubsonic and Jellyfin in the same views.",
-   "items": [
     {
      "id": "L-51",
      "title": "Immich adapter",
@@ -383,6 +244,16 @@
      "id": "L-53",
      "title": "Jellyfin adapter",
      "status": "todo"
+    },
+    {
+     "id": "L-61",
+     "title": "Extension host (JSON-RPC over stdio)",
+     "status": "todo"
+    },
+    {
+     "id": "L-62",
+     "title": "SIQE extension (docs/integrations/siqe.md)",
+     "status": "todo"
     }
    ],
    "gate": [
@@ -409,20 +280,25 @@
    ]
   },
   {
-   "version": "0.6",
-   "name": "Extensions",
+   "version": "0.2",
+   "name": "Organise",
    "status": "planned",
-   "why": "AI and heavy features as separate processes, so the core stays light.",
-   "outcome": "Extension host and the SIQE client.",
+   "why": "The features everyone needs without AI.",
+   "outcome": "Duplicates, map, batch tools (the wallpaper manager shipped earlier).",
    "items": [
     {
-     "id": "L-61",
-     "title": "Extension host (JSON-RPC over stdio)",
+     "id": "L-41",
+     "title": "Duplicates and near-duplicates",
      "status": "todo"
     },
     {
-     "id": "L-62",
-     "title": "SIQE extension (docs/integrations/siqe.md)",
+     "id": "L-42",
+     "title": "Wallpaper manager per monitor",
+     "status": "todo"
+    },
+    {
+     "id": "L-43",
+     "title": "Batch tools and storage insights",
      "status": "todo"
     }
    ],
@@ -488,6 +364,13 @@
   "L-31"
  ],
  "decisions": [
+  {
+   "id": "D-10",
+   "date": "2026-12-16",
+   "decision": "First public version is 0.1.0; publish (Store, GitHub release) only after the Immich, Navidrome / OpenSubsonic, Jellyfin and SIQE integrations",
+   "why": "Owner decision",
+   "replaces": "One milestone per phase (v0.1 Viewer ... v0.6 Extensions)"
+  },
   {
    "id": "D-09",
    "date": "2026-12-06",
@@ -562,6 +445,10 @@
   }
  ],
  "changelog": [
+  {
+   "date": "2026-12-16",
+   "change": "Renumbered: v0.1.0 is the first public release (old v0.1, v0.2, v0.3, v0.5, v0.6 merged into it); Organise is v0.2. Item statuses not re-audited."
+  },
   {
    "date": "2026-12-06",
    "change": "Roadmap created from PLAN.md and docs/STATUS.md when the project adopted the SDLC Kit (draft)."
