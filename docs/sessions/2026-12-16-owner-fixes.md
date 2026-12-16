@@ -26,3 +26,11 @@ any Tab or key on any control held the film card's x up wherever the pointer was
 carry ids and only they count (`float_player::holds_close`). A window `CursorLeft` also sends
 `CloseZone(false)`, so a pointer leaving from the corner cannot leave the x up. Tests: AC-OF-2b/2c
 in `tests/float_close_zone.rs`, AC-OF-2d in `app_tests.rs`.
+
+## Film x, second report (claude/film-x-hover)
+Owner: x shows with the pointer ~100 px away, not while on it. Cause: `Fades::tick` did not step
+`float_close` (it was in `moving()` but not in `tick()`), so on a GPU renderer (fades animate;
+the CPU renderer jumps) its opacity stayed at the value of the last `set`: about 0 when the
+pointer entered, the full value when it left. Fix: one line, `float_close` in `tick`. The hot zone
+itself was already where the x is drawn (AC-OF-3 measures drawn box vs zone for 4 film shapes, both
+corners, LTR and RTL). AC-OF-4 runs the update and tick clock with the CPU shortcut off.

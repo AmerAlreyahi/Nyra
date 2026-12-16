@@ -415,6 +415,7 @@ impl Fades {
             &mut self.next,
             &mut self.info,
             &mut self.zoom,
+            &mut self.float_close,
             &mut self.hero,
             &mut self.stage_out,
             &mut self.menu,
