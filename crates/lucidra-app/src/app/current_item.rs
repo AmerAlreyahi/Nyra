@@ -175,13 +175,11 @@ impl State {
             }
             current::Msg::Tab(tab) => self.current.tab = tab,
             current::Msg::ShowTab(tab) => {
-                // (wide: the column is always there, only the tab changes; narrow: the sheet
-                // opens on it, or closes when it already shows it)
+                // (wide column or narrow sheet, one rule: opens on the tab, switches to it, or
+                // closes when it is the one on show)
                 let same = self.current.tab == tab;
                 self.current.tab = tab;
-                if !self.song_wide() {
-                    self.settings.player.panel = !(self.settings.player.panel && same);
-                }
+                self.settings.player.panel = !(self.settings.player.panel && same);
                 self.current.show_chrome(now);
                 self.remember();
             }
