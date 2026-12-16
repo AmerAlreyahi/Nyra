@@ -508,9 +508,9 @@ pub fn float_player<'a, M: Clone + 'a>(
     mouse_area(surface).on_press(on(Press::Grab)).into() // mouse only: a drag; Enter expands
 }
 
-/// The hot corner that shows a card's ✕ (a square, in the picture's end corner) and the ✕'s
-/// inset in it.
-pub const CLOSE_ZONE: f32 = 64.0;
+/// The hot corner that shows a card's ✕ (a square, in the picture's end corner: the ✕'s inset,
+/// its 44 px and a 4 px margin; owner 2026-12-16: not the card's centre) and the ✕'s inset in it.
+pub const CLOSE_ZONE: f32 = 56.0;
 const CLOSE_INSET: f32 = 8.0;
 
 /// The widget's corner (it never covers the sidebar, the title bar or a dialog: it lives in
