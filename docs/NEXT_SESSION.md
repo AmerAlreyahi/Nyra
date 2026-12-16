@@ -14,7 +14,24 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
   → break → CI → installer); drop an installable build to the owner whenever something is testable;
   performance first; check every screen at a narrow/tall window too.
 
-## Screenshots, 2026-12-16 (branch `claude/screenshots`, PR #54 into `claude/sleepy-cannon-e4uhiu`)
+## Main merged; two bug fixes open, 2026-12-16 evening — READ THIS FIRST
+
+- **`main` now holds everything** (owner's OK): PR #54 (screenshots) was squash-merged into
+  `claude/sleepy-cannon-e4uhiu`, then PR #50 was merged into `main` with a merge commit (`3aca39f5`).
+  From now on: one feature per PR, from a fresh branch off `main` (AGENTS.md). For both merges the
+  macOS CI jobs hit their 15-minute limit and were cancelled; Windows and Linux passed. Watch
+  whether macOS keeps timing out on `main`.
+- **PR #55** (`claude/thumb-cover-fixes` into `main`): (1) the results in the open search window are
+  now the grid whose thumbnails are asked for (`State::library_grid`); before, photo tiles stayed
+  blank. (2) Recently played covers in Music › Covers are asked at the tile's size in
+  `Library::want_covers` and drawn with `covers::of_tile`; before, a 40 px row picture was
+  stretched. Each fix has a test that fails without it; all 591 `lucidra-app` tests pass.
+  **Not checked on a real screen yet:** install the PR's Windows artifact and use the demo
+  library (steps in the PR).
+- Still open from the publishing handover: Rename B, version 1.0.0, Store listing, the README
+  status line.
+
+## Screenshots, 2026-12-16 (PR #54, merged)
 
 - **Done:** 20 real screenshots of the installed Windows build (1920×1080, just the app window:
   13 dark, 4 light, 3 Arabic) are in `packaging/store/screenshots/`, and six are in the README.
@@ -26,13 +43,12 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
   retake the shots after UI changes.
 - **Verified:** each shot looked at by eye. CI's typos job not yet run (`typos` isn't installed
   locally); the photo list is excluded in `_typos.toml`.
-- **App issues found (open):** (1) Search shows blank photo thumbnails when they aren't cached yet
-  (videos are fine); visiting the Timeline first fixes it. (2) The "Recently played" album cover
-  in Music › Covers is blurry, while "Recently added" is sharp. (3) Not confirmed: the main window
-  sometimes ignored automated clicks until Escape was pressed; check by hand.
+- **App issues found:** (1) and (2), blank Search thumbnails and the blurry Recently played cover,
+  are fixed in PR #55. (3) Not confirmed: the main window sometimes ignored automated clicks
+  until Escape was pressed; check by hand.
 - **Not done:** Arabic Music and song-view shots; the Songs list view; the README status line
   ("pre-alpha, nothing to install") is left for the release pass.
-- **Owner:** merge PR #54 (or fold it into #50), then pick the Store's 10.
+- **Owner:** pick the Store's 10.
 
 ## Handover, 2026-12-16 end of day (local lead) — READ THIS FIRST
 
