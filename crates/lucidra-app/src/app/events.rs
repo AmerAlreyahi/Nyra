@@ -22,7 +22,7 @@ pub(super) fn platform_window() -> window::settings::PlatformSpecific {
     #[cfg(target_os = "linux")]
     return window::settings::PlatformSpecific {
         // Wayland's app id / X11's class: the desktop file's name, so the dock shows its icon
-        application_id: "lucidra".into(),
+        application_id: "nyra".into(),
         ..Default::default()
     };
     #[allow(unreachable_code)]

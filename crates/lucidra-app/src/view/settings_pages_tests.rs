@@ -135,7 +135,7 @@ fn ac_about_1_card_and_ac_about_3_links_open_the_browser() {
     st.build_id = "abc1234";
     let shown = words(&st);
     for w in [
-        "Lucidra",
+        s.app_name,
         s.about_tagline,
         &format!("Version {}", env!("CARGO_PKG_VERSION")),
         "Build abc1234",

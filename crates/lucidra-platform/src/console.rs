@@ -10,7 +10,7 @@
 /// parent console: nothing happens, and no console window ever opens. Elsewhere: nothing.
 ///
 /// Limit: `cmd.exe` does not wait for a GUI exe, so its prompt may print before the output
-/// (`start /wait lucidra --version`, or PowerShell, which waits).
+/// (`start /wait nyra --version`, or PowerShell, which waits).
 pub fn attach_parent() {
     #[cfg(windows)]
     windows::attach_parent();

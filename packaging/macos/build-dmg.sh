@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Builds dist/Lucidra-macos-arm64.dmg (Lucidra.app + a link to /Applications) from a release
+# Builds dist/Nyra-macos-arm64.dmg (Nyra.app + a link to /Applications) from a release
 # binary (CI app-build, macos-latest). Unsigned: Gatekeeper asks once (README-run.txt).
-# usage: packaging/macos/build-dmg.sh <lucidra binary> <out dir> <version> <build number>
+# usage: packaging/macos/build-dmg.sh <nyra binary> <out dir> <version> <build number>
 # With BUNDLE_LIBMPV=1, Homebrew's libmpv and its dylibs go into Contents/libs (ADR 0010).
 set -euo pipefail
 bin=$1 out=$2 version=$3 build=$4
 root=$(cd "$(dirname "$0")/../.." && pwd)
-stage=$(mktemp -d)/Lucidra
-app="$stage/Lucidra.app"
+stage=$(mktemp -d)/Nyra
+app="$stage/Nyra.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-install -m 755 "$bin" "$app/Contents/MacOS/lucidra"
+install -m 755 "$bin" "$app/Contents/MacOS/nyra"
 sed -e "s/@VERSION@/$version/" -e "s/@BUILD@/$build/" "$root/packaging/macos/Info.plist" \
   > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
-install -m 644 "$root/packaging/icons/lucidra.icns" "$app/Contents/Resources/lucidra.icns"
+install -m 644 "$root/packaging/icons/nyra.icns" "$app/Contents/Resources/nyra.icns"
 printf 'APPL????' > "$app/Contents/PkgInfo"
 mkdir -p "$app/Contents/Resources/LICENSES" "$stage/LICENSES"
 cp "$root"/LICENSES/* "$app/Contents/Resources/LICENSES/"
 cp "$root"/LICENSES/* "$stage/LICENSES/"
 if [ "${BUNDLE_LIBMPV:-0}" = 1 ]; then
   "$root/packaging/macos/bundle-libmpv.sh" "$app"
-  built="Lucidra.app/Contents/libs: Homebrew $(brew list --versions mpv) ($(brew list --versions ffmpeg)), bundled with dylibbundler $(brew list --versions dylibbundler | awk '{print $2}')"
+  built="Nyra.app/Contents/libs: Homebrew $(brew list --versions mpv) ($(brew list --versions ffmpeg)), bundled with dylibbundler $(brew list --versions dylibbundler | awk '{print $2}')"
   echo "$built"
   sed "s|@BUILD@|$built|" "$root/packaging/NOTICE-libmpv.txt" > "$stage/NOTICE-libmpv.txt"
   cp "$stage/NOTICE-libmpv.txt" "$app/Contents/Resources/"
@@ -31,5 +31,5 @@ codesign --force --deep -s - "$app"
 cp "$root/LICENSE" "$stage/LICENSE.txt"
 ln -s /Applications "$stage/Applications"
 mkdir -p "$out"
-hdiutil create -volname Lucidra -srcfolder "$stage" -ov -format UDZO "$out/Lucidra-macos-arm64.dmg"
-ls -l "$out/Lucidra-macos-arm64.dmg"
+hdiutil create -volname Nyra -srcfolder "$stage" -ov -format UDZO "$out/Nyra-macos-arm64.dmg"
+ls -l "$out/Nyra-macos-arm64.dmg"

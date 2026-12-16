@@ -79,3 +79,28 @@ fn codes_pick_a_language_and_unknown_ones_fall_back_to_english() {
     assert_eq!(fmt("{} themes", &[&9]), "9 themes");
     assert_eq!(Lang::of("ar").to_string(), "العربية");
 }
+
+/// AC-RENAME-A-1: the app is called Nyra (نيرا in Arabic): no user-visible string in any
+/// language still says Lucidra, in Latin letters or in Arabic, and each names the app by the
+/// language's own spelling.
+#[test]
+fn ac_rename_a_1_no_string_says_lucidra() {
+    for lang in &LANGUAGES {
+        for (key, s) in lang.strings.all() {
+            let low = s.to_lowercase();
+            assert!(
+                !low.contains("lucidra") && !s.contains("لوسيدرا"),
+                "{}: {key} still names the old app: {s:?}",
+                lang.code
+            );
+        }
+        let all = lang.strings.all();
+        let named = if lang.rtl { "نيرا" } else { "Nyra" };
+        assert!(
+            all.iter()
+                .any(|(k, s)| *k == "tray_show" && s.contains(named)),
+            "{}: tray_show does not say {named}",
+            lang.code
+        );
+    }
+}

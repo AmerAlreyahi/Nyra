@@ -205,7 +205,7 @@ impl VideoMpv {
             (c"osd-level", c"0".into()),
             (c"osd-bar", c"no".into()),
             (c"stop-screensaver", c"no".into()),
-            (c"audio-client-name", c"Lucidra".into()),
+            (c"audio-client-name", c"Nyra".into()),
             (c"volume-max", c"100".into()),
             (c"volume", cstring(&options.volume.min(100).to_string())),
             (c"mute", yes_no(options.muted)),

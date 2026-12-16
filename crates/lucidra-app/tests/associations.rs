@@ -47,17 +47,17 @@ fn values(text: &str, marker: &str, start: &str, end: &str) -> BTreeSet<String> 
 
 #[test]
 fn ac_view_1_inno_setup_lists_every_image_type() {
-    let iss = read("packaging/windows/lucidra.iss");
+    let iss = read("packaging/windows/nyra.iss");
     let supported = values(&iss, "SupportedTypes", "ValueName: \".", "\"");
     let image = values(
         &iss,
-        "ValueName: \"Lucidra.Image\"",
+        "ValueName: \"Nyra.Image\"",
         "Classes\\.",
         "\\OpenWithProgids",
     );
     let video = values(
         &iss,
-        "ValueName: \"Lucidra.Video\"",
+        "ValueName: \"Nyra.Video\"",
         "Classes\\.",
         "\\OpenWithProgids",
     );
@@ -73,7 +73,7 @@ fn ac_view_1_inno_setup_lists_every_image_type() {
 /// key only adds Lucidra to its Open with list.
 #[test]
 fn ac_video_1_inno_setup_never_makes_lucidra_a_video_default() {
-    let iss = read("packaging/windows/lucidra.iss");
+    let iss = read("packaging/windows/nyra.iss");
     for ext in videos() {
         let key = format!("Software\\Classes\\.{ext}");
         for line in iss
@@ -103,8 +103,8 @@ fn ac_view_1_msix_lists_every_image_type() {
 
 #[test]
 fn ac_view_1_the_desktop_file_takes_a_file_and_names_the_types() {
-    let desktop = read("packaging/linux/lucidra.desktop");
-    assert!(desktop.contains("Exec=lucidra %F"));
+    let desktop = read("packaging/linux/nyra.desktop");
+    assert!(desktop.contains("Exec=nyra %F"));
     let line = desktop
         .lines()
         .find(|l| l.starts_with("MimeType="))
@@ -133,9 +133,9 @@ fn ac_view_1_the_desktop_file_takes_a_file_and_names_the_types() {
 #[test]
 fn ac_raw_8_installers_register_camera_raw_extensions() {
     let required = ["cr2", "cr3", "nef", "arw", "dng", "raf", "orf", "rw2"];
-    let iss = read("packaging/windows/lucidra.iss");
+    let iss = read("packaging/windows/nyra.iss");
     let manifest = read("packaging/msix/AppxManifest.xml");
-    let desktop = read("packaging/linux/lucidra.desktop");
+    let desktop = read("packaging/linux/nyra.desktop");
     for ext in required {
         assert!(
             Format::Raw.extensions().contains(&ext),
@@ -157,7 +157,7 @@ fn ac_raw_8_installers_register_camera_raw_extensions() {
     for mime in Format::Raw.mimes() {
         assert!(
             desktop.contains(&format!("{mime};")),
-            "{mime} missing from lucidra.desktop"
+            "{mime} missing from nyra.desktop"
         );
     }
 }

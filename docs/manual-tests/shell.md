@@ -2,13 +2,13 @@
 
 For the owner, on Windows 11 and Ubuntu (X11 and Wayland). About 15 minutes. Get the test build
 from CI (`app-build` artifacts, see `docs/STATUS.md`) and install it as in its `README-run.txt`
-(Windows: `Lucidra-Setup-x64.exe`; Linux: `lucidra-x86_64.AppImage`; macOS: the `.dmg`), or build:
+(Windows: `Nyra-Setup-x64.exe`; Linux: `nyra-x86_64.AppImage`; macOS: the `.dmg`), or build:
 `cargo build --release -p lucidra-app`, run `target/release/lucidra` (`.exe` on Windows).
 Settings live in `%APPDATA%\lucidra\settings.toml` (Windows) / `~/.config/lucidra/settings.toml`
 (Linux); delete the file to start fresh.
 
 ## Install (Windows)
-A. Double-click `Lucidra-Setup-x64.exe` (SmartScreen: More info → Run anyway). No admin prompt.
+A. Double-click `Nyra-Setup-x64.exe` (SmartScreen: More info → Run anyway). No admin prompt.
    Tick "Create a desktop shortcut" once to check it. Finish with "Launch Lucidra" ticked: the
    app opens. Start menu → Lucidra and the desktop shortcut both start it, with the Lucidra icon
    (Start menu, taskbar, Alt+Tab, the exe's Properties → Details shows the version).
@@ -18,11 +18,11 @@ C. MSIX (release format preview): right-click `Install-Lucidra-MSIX.ps1` → Run
    accept the one UAC prompt (it trusts `Lucidra-test.cer` in Local Machine → Trusted People).
    Lucidra installs and is in the Start menu. Uninstall it the same way as B. With the stable test
    certificate set up (ADR 0004), a later `.msix` then installs by double-click.
-D. Double-click `lucidra.exe` from the portable zip: the app opens and **no black console window**
-   opens with it. In PowerShell, `.\lucidra.exe --version` still prints `Lucidra 0.0.0` there.
+D. Double-click `nyra.exe` from the portable zip: the app opens and **no black console window**
+   opens with it. In PowerShell, `.\nyra.exe --version` still prints `Nyra 0.0.0` there.
 
 ## Start and window
-1. `lucidra --version` prints `Lucidra 0.0.0`.
+1. `lucidra --version` prints `Nyra 0.0.0`.
 2. Start it. The window opens in about a blink, **fully on the screen** (never partly off it),
    centred on the main monitor the first time, with **Lucidra's own dark title bar** (no Windows
    bar above it): the Lucidra mark and name, back / forward, the search field in the middle,

@@ -1,4 +1,4 @@
-# Lucidra — live status
+# Nyra (formerly Lucidra) — live status
 
 _The one place to see what is done, in progress and waiting. Updated by the agent after every
 step (and at the end of every session). Last update: 2026-12-15 (Search A2, owner fixes, branch `claude/search-a2`)._
@@ -130,13 +130,13 @@ Every push and PR builds the app on Windows, Linux and macOS (CI job `app-build`
 1. GitHub → **Actions** → workflow **CI** → the latest run on the branch (e.g. `claude/sleepy-cannon-e4uhiu`;
    a green check means the gate passed too).
 2. Scroll to **Artifacts** and download yours (needs a GitHub login):
-   - `lucidra-windows-x64` → unzip → double-click **`Lucidra-Setup-x64.exe`** (per user, no admin;
-     SmartScreen: *More info* → *Run anyway*). Also inside: `Lucidra-x64.msix` (release-format preview:
-     run `Install-Lucidra-MSIX.ps1` once to trust its test certificate) and the portable zip.
-   - `lucidra-linux-x64` → unzip → make **`lucidra-x86_64.AppImage`** executable and double-click it
+   - `nyra-windows-x64` → unzip → double-click **`Nyra-Setup-x64.exe`** (per user, no admin;
+     SmartScreen: *More info* → *Run anyway*). Also inside: `Nyra-x64.msix` (release-format preview:
+     run `Install-Nyra-MSIX.ps1` once to trust its test certificate) and the portable zip.
+   - `nyra-linux-x64` → unzip → make **`nyra-x86_64.AppImage`** executable and double-click it
      (Ubuntu 22.04+ / glibc 2.35+, Vulkan or OpenGL drivers; libs listed in `README-run.txt`); the
      tarball is there too.
-   - `lucidra-macos-arm64` (Apple silicon) → unzip → open **`Lucidra-macos-arm64.dmg`** → drag Lucidra to
+   - `nyra-macos-arm64` (Apple silicon) → unzip → open **`Nyra-macos-arm64.dmg`** → drag Nyra to
      Applications; first time: System Settings → Privacy & Security → *Open Anyway*.
 3. Each archive has `README-run.txt` with the commit it was built from. What to try: `docs/manual-tests/`.
 

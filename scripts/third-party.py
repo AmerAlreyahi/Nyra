@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Writes CREDITS.md: what Lucidra bundles (mpv, FFmpeg, fonts, icons, ...) and the Rust libraries its
+"""Writes CREDITS.md: what Nyra bundles (mpv, FFmpeg, fonts, icons, ...) and the Rust libraries its
 crates depend on directly (normal dependencies, `name | licence`, sorted, from `cargo metadata`).
 Settings > About opens it on GitHub; a test (`settings_pages` AC-SET-8) fails when it is out of date.
 Run from the repository root: `python3 scripts/third-party.py` (add `--check` to only compare)."""
@@ -38,7 +38,7 @@ def text():
     out = [
         "# Credits",
         "",
-        "Lucidra is GPL-3.0-or-later (see [LICENSE](LICENSE)). It bundles or uses the following under their own",
+        "Nyra is GPL-3.0-or-later (see [LICENSE](LICENSE)). It bundles or uses the following under their own",
         "licences; the licence texts are in [`LICENSES/`](LICENSES/).",
         "This file is written by `python3 scripts/third-party.py`; do not edit it by hand.",
         "",

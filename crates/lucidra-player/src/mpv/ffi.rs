@@ -299,7 +299,7 @@ unsafe impl Sync for Lib {}
 /// then the system's.
 pub fn candidates(exe_dir: Option<&Path>) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    // Windows: only next to lucidra.exe — never the working folder or PATH, where anyone
+    // Windows: only next to nyra.exe — never the working folder or PATH, where anyone
     // could plant a libmpv-2.dll (`open` restricts the search the same way)
     #[cfg(windows)]
     let (local, system): (&[&str], &[&str]) = (&["libmpv-2.dll", "mpv-2.dll"], &[]);

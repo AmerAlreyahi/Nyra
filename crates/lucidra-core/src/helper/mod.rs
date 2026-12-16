@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The plumbing every helper process shares (ADR 0017 for RAW, ADR 0018 for frame grabs): work that
 //! can crash, hang or eat memory (a hostile RAW file, a broken film, libmpv) runs in a child of the
-//! app itself (`lucidra --<kind>-helper`), never in the app.
+//! app itself (`nyra --<kind>-helper`), never in the app.
 //!
 //! * [`wire`]: length-prefixed frames over stdin/stdout, the little-endian encoder/decoder, the
 //!   cancel, hello, "no cancel from here" and "part" frames.

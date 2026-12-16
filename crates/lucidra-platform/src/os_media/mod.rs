@@ -188,8 +188,8 @@ pub fn probe_registration(hwnd: Option<isize>) -> Result<(), String> {
         let name = session.bus_name().to_string();
         session.update(
             &Metadata {
-                title: "Lucidra Smoke".into(),
-                artist: Some("Lucidra".into()),
+                title: "Nyra Smoke".into(),
+                artist: Some("Nyra".into()),
                 album: None,
                 duration: Some(Duration::from_secs(60)),
                 cover_key: None,
@@ -228,7 +228,7 @@ pub fn probe_registration(hwnd: Option<isize>) -> Result<(), String> {
             .map_err(|e| format!("attach failed: {e:?}"))?;
         controls
             .set_metadata(souvlaki::MediaMetadata {
-                title: Some("Lucidra Smoke"),
+                title: Some("Nyra Smoke"),
                 ..Default::default()
             })
             .map_err(|e| format!("set_metadata failed: {e:?}"))?;
@@ -318,8 +318,8 @@ fn make_controls(hwnd: Option<isize>) -> Result<souvlaki::MediaControls, String>
         None
     };
     let config = souvlaki::PlatformConfig {
-        dbus_name: "lucidra",
-        display_name: "Lucidra",
+        dbus_name: "nyra",
+        display_name: "Nyra",
         hwnd: raw_hwnd,
     };
     catch_unwind(AssertUnwindSafe(|| souvlaki::MediaControls::new(config)))
@@ -411,11 +411,11 @@ fn souvlaki_worker(
                             })) {
                                 Ok(Ok(())) => true,
                                 Ok(Err(e)) => {
-                                    eprintln!("lucidra: media keys could not attach: {e:?}");
+                                    eprintln!("nyra: media keys could not attach: {e:?}");
                                     false
                                 }
                                 Err(_) => {
-                                    eprintln!("lucidra: media keys could not attach (panic)");
+                                    eprintln!("nyra: media keys could not attach (panic)");
                                     false
                                 }
                             };
@@ -429,7 +429,7 @@ fn souvlaki_worker(
                             }
                         }
                         Err(why) => {
-                            eprintln!("lucidra: media keys unavailable: {why}");
+                            eprintln!("nyra: media keys unavailable: {why}");
                             cover_file.clear();
                             break;
                         }

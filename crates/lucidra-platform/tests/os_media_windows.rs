@@ -58,7 +58,7 @@ fn ac_mk_7_windows_media_keys_reach_on_event() {
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("STATIC"),
-            w!("Lucidra media keys test"),
+            w!("Nyra media keys test"),
             WS_OVERLAPPEDWINDOW,
             0,
             0,
@@ -92,8 +92,8 @@ fn ac_mk_7_windows_media_keys_reach_on_event() {
     .expect("OsMedia starts");
     media.update(
         Metadata {
-            title: "Lucidra Media Keys Test".into(),
-            artist: Some("Lucidra".into()),
+            title: "Nyra Media Keys Test".into(),
+            artist: Some("Nyra".into()),
             duration: Some(Duration::from_secs(120)),
             ..Default::default()
         },

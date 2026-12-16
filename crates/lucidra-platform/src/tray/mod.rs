@@ -25,7 +25,7 @@ pub const AVAILABLE: bool = cfg!(any(target_os = "windows", target_os = "macos")
 /// What the user did on the tray.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
-    /// Left click, or the menu's "Show Lucidra".
+    /// Left click, or the menu's "Show Nyra".
     Show,
     PlayPause,
     Next,

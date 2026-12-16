@@ -224,6 +224,6 @@ pub(crate) fn window_icon() -> Option<window::Icon> {
 
 /// The app icon as `(width, height, RGBA)`: the window's and the tray's.
 pub(crate) fn icon_rgba() -> Option<(u32, u32, Vec<u8>)> {
-    const PNG: &[u8] = include_bytes!("../../../../packaging/icons/lucidra-64.png");
+    const PNG: &[u8] = include_bytes!("../../../../packaging/icons/nyra-64.png");
     lucidra_kit::logo::try_decode(PNG)
 }

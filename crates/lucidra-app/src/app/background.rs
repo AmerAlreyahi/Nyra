@@ -37,14 +37,14 @@ pub fn on_close(keep: bool, item: Option<Item>, tray: bool) -> OnClose {
     }
 }
 
-/// "Title — Artist", the title alone without an artist, "Lucidra" with neither.
+/// "Title — Artist", the title alone without an artist, "Nyra" with neither.
 pub fn tooltip(title: &str, artist: Option<&str>) -> String {
     match (
         title.trim(),
         artist.map(str::trim).filter(|a| !a.is_empty()),
     ) {
         ("", Some(a)) => a.to_string(),
-        ("", None) => "Lucidra".to_string(),
+        ("", None) => "Nyra".to_string(),
         (t, Some(a)) => format!("{t} — {a}"),
         (t, None) => t.to_string(),
     }

@@ -21,7 +21,7 @@ pub fn serve(primary: &Primary) -> bool {
     }) {
         Ok(()) => true,
         Err(e) => {
-            eprintln!("lucidra: single instance off: {e}");
+            eprintln!("nyra: single instance off: {e}");
             false
         }
     }

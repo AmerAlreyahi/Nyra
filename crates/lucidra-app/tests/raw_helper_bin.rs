@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! End-to-end test proving the real `lucidra --raw-helper` hidden subcommand (ADR 0017) handles
+//! End-to-end test proving the real `nyra --raw-helper` hidden subcommand (ADR 0017) handles
 //! valid RAW open/develop/thumb, isolates a process-fatal TIFF entry-count bomb (`brk_14`),
 //! transparently restarts on the next request, and shuts down cleanly.
 use std::path::PathBuf;
@@ -31,7 +31,7 @@ fn entry_count_bomb_bytes() -> Vec<u8> {
 
 #[test]
 fn lucidra_binary_raw_helper_subcommand_round_trip_and_recovery() {
-    let exe = PathBuf::from(env!("CARGO_BIN_EXE_lucidra"));
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_nyra"));
     raw_helper::set_executable(exe, vec!["--raw-helper".into()]);
 
     let dir = std::env::temp_dir().join(format!("lucidra-bin-helper-{}", std::process::id()));
@@ -43,7 +43,7 @@ fn lucidra_binary_raw_helper_subcommand_round_trip_and_recovery() {
     std::fs::write(&good, valid_dng_bytes()).unwrap();
     std::fs::write(&bomb, entry_count_bomb_bytes()).unwrap();
 
-    // 1. Valid DNG opens, develops, and thumbnails via `lucidra --raw-helper`
+    // 1. Valid DNG opens, develops, and thumbnails via `nyra --raw-helper`
     let mut got_screen = false;
     media::open(&good, (1280, 800), &Ticket::new(), |step| match step {
         Ok(Step::Header(h)) => assert_eq!(h.format, Format::Raw),
@@ -108,7 +108,7 @@ fn lucidra_binary_raw_helper_subcommand_round_trip_and_recovery() {
 fn bench_raw_helper_24mp() {
     use std::time::Instant;
 
-    let exe = PathBuf::from(env!("CARGO_BIN_EXE_lucidra"));
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_nyra"));
     raw_helper::set_executable(exe, vec!["--raw-helper".into()]);
 
     let dir = std::env::temp_dir().join(format!("lucidra-raw-bench-{}", std::process::id()));
@@ -204,9 +204,9 @@ fn bench_raw_helper_24mp() {
         warm_full_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
     }
 
-    // 5. Run `lucidra --self-test-image` on the same DNG for wall + RSS check
+    // 5. Run `nyra --self-test-image` on the same DNG for wall + RSS check
     raw_helper::shutdown();
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_lucidra"))
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_nyra"))
         .args(["--self-test-image", dng_path.to_str().unwrap()])
         .output()
         .unwrap();
@@ -214,7 +214,7 @@ fn bench_raw_helper_24mp() {
     let self_test_stdout = String::from_utf8_lossy(&out.stdout);
 
     eprintln!(
-        "=== 24 MP DNG ({file_mb:.1} MB, 6000x4000, 1920x1280 preview) via lucidra --raw-helper ==="
+        "=== 24 MP DNG ({file_mb:.1} MB, 6000x4000, 1920x1280 preview) via nyra --raw-helper ==="
     );
     eprintln!(
         "cold_open_ms:  min={:.1} med={:.1} max={:.1}",
