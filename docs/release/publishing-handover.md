@@ -1,5 +1,12 @@
 # Nyra: handover for the publishing session
 
+> **Owner decision, 2026-12-16 (supersedes the 1.0.0 and "publish now" parts below):** the next
+> and first public version is **0.1.0**, and Nyra is not published (Microsoft Store, GitHub
+> release) until the Immich, Navidrome / OpenSubsonic, Jellyfin and SIQE integrations are in
+> (PLAN.md §15.2). So the version stays 0.x, the Store keeps the `X+1` mapping in `ms-store.md`
+> (0.1.0 → 1.1.0.0), and the changelog starts at 0.1.0. The repo metadata, the docs rebrand and
+> Rename B still apply now.
+
 _Written 2026-12-16 by the local lead for the owner and the next agent. Read with `AGENTS.md`,
 `docs/NEXT_SESSION.md`, `docs/STATUS.md` and `docs/release/ms-store.md`._
 
