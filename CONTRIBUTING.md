@@ -56,7 +56,3 @@ Look at every changed PNG, and put before/after images in the PR description.
 
 Nyra is GPL-3.0-or-later. By submitting a contribution you agree that it is licensed under
 GPL-3.0-or-later. Files ported from OpenCircle keep their MIT notice.
-
-## For AI coding agents
-
-Read [AGENTS.md](AGENTS.md) — it is binding for agents working on this repo.

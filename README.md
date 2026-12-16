@@ -17,7 +17,7 @@ beautiful, searchable library. No cloud. No import step. No account.**
 > portable zip, a Linux AppImage or tarball, and a macOS disk image (Apple Silicon). The builds
 > are not code-signed yet, so Windows SmartScreen and macOS Gatekeeper will ask before the first
 > start. The self-hosted sources (Immich, Navidrome / OpenSubsonic, Jellyfin) and SIQE come next,
-> in v0.2. Follow the [live status](docs/STATUS.md) and the [roadmap](docs/roadmap.md).
+> in v0.2 (see the roadmap below).
 
 ## What Nyra is
 
@@ -123,9 +123,8 @@ docs/                architecture, design spec, decisions (ADRs), roadmap
 spikes/              throwaway technical experiments
 ```
 
-Architecture overview: [docs/architecture.md](docs/architecture.md) · Design system:
-[docs/design/](docs/design/README.md) · Decisions: [docs/decisions/](docs/decisions/) ·
-Full plan: [PLAN.md](PLAN.md)
+Architecture overview: [docs/architecture.md](docs/architecture.md) · Decisions:
+[docs/decisions/](docs/decisions/) · Feature specs: [docs/specs/](docs/specs/)
 
 ## Roadmap
 
@@ -137,7 +136,7 @@ Full plan: [PLAN.md](PLAN.md)
 | v0.3 | Organise: duplicates, map, batch tools |
 | v1.0 | Signed installers on all three platforms; the Microsoft Store |
 
-Live tracking: [docs/roadmap.md](docs/roadmap.md) and the
+Live tracking: the [milestones](https://github.com/AmerAlreyahi/Nyra/milestones) and
 [issues](https://github.com/AmerAlreyahi/Nyra/issues).
 
 ## Contributing
