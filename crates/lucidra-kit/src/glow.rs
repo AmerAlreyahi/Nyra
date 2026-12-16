@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The accent glows (one module, two uses).
 //!
-//! [`glow`]: a soft radial glow of the theme's accent behind its content (Settings › About: the logo's halo,
-//! `radial-gradient(circle, accent 18 % -> transparent)`). Neither renderer has a radial
+//! [`glow`]: a soft radial glow of the theme's accent behind its content (Settings › About: the logo's halo).
+//! It falls off on a smooth curve (flat in the middle, flat at the rim: no visible edge, owner
+//! 2026-12-16 "fade smoothly with the bg"). Neither renderer has a radial
 //! gradient, so it is `RINGS` stacked discs, each with the alpha that makes the pile up to the
 //! gradient's line: no image, no blur, nothing per frame but `RINGS` quads.
 //!
@@ -22,19 +23,27 @@ use iced::widget::image::{FilterMethod, Handle};
 use super::themes::{OLED, base, c};
 use super::wrap::{Hook, wrap};
 
-/// The discs: 24 rings of ~4 px, each step ~2 levels of 255 (finer steps would round to nothing).
-pub(crate) const RINGS: usize = 24;
+/// The discs: 32 rings (~5 px on the About halo), each step ~1 level of 255 (finer steps would
+/// round to nothing).
+pub(crate) const RINGS: usize = 32;
+
+/// The glow's strength at `t` (0 = the middle, 1 = the rim), out of its peak: 1 - smoothstep, so
+/// the fade has no slope at either end (a linear cone shows its rim and its tip).
+pub(crate) fn falloff(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    1.0 - t * t * (3.0 - 2.0 * t)
+}
 
 /// The alpha of each disc (disc `k` has radius `(k + 1) / RINGS` of the whole), so that the discs
 /// piled up give a pixel in ring `i` (covered by discs `i..`) the gradient's alpha at the ring's
-/// middle, `peak * (RINGS - i - 0.5) / RINGS`.
+/// middle, `peak * falloff((i + 0.5) / RINGS)`.
 pub(crate) fn alphas(peak: f32) -> [f32; RINGS] {
     let mut out = [0.0; RINGS];
     // what is left (the product of `1 - a`) of the discs outside the ring
     let mut left = 1.0;
     for i in (0..RINGS).rev() {
-        // (the gradient's line: `peak` in the middle, nothing at the rim)
-        let want = peak * (RINGS as f32 - i as f32 - 0.5) / RINGS as f32;
+        // (the curve: `peak` in the middle, nothing at the rim)
+        let want = peak * falloff((i as f32 + 0.5) / RINGS as f32);
         let keep = (1.0 - want) / left;
         out[i] = 1.0 - keep;
         left *= keep;
