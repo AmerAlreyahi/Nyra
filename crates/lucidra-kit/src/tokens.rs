@@ -404,6 +404,10 @@ pub mod fixed {
     /// 2026-12-07, proposal §3.8): black scales every colour alike, so the app behind keeps the
     /// same presence in every theme (its text ~3.9-4.2:1, recognisable, clearly behind).
     pub const MODAL_DIM: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
+    /// The dim over a window that is blurred behind a dialog (Settings, the search window): black
+    /// 35 %. The page stays recognisable (owner 2026-12-16: "blur it, not hide it"); the blur
+    /// already sets it back. Without glass (no blur) the same light dim is all there is.
+    pub const MODAL_DIM_BLURRED: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.35);
     /// OLED: Settings' blurred backdrop goes on to black under this.
     pub const MODAL_BLACK: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.6);
     /// The squares behind a picture with a cut-out background (the same on
