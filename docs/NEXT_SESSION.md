@@ -14,6 +14,15 @@ _Read with `AGENTS.md` and `PLAN.md`. Live status: `docs/STATUS.md` (read it fir
   → break → CI → installer); drop an installable build to the owner whenever something is testable;
   performance first; check every screen at a narrow/tall window too.
 
+## Rename A: Lucidra → Nyra (branch `claude/rename-nyra-a`, 2026-12-16)
+
+Everything the user sees now says Nyra (Arabic نيرا): strings, window/tray/OS media names, `nyra.exe`, installers
+(`Nyra-Setup-x64.exe`, same Inno AppId so it upgrades Lucidra in place), CI artifacts `nyra-windows-x64`,
+`nyra-linux-x64`, `nyra-macos-arm64`. On first start `…/lucidra` config, data and cache folders are renamed to
+`…/nyra` (`lucidra-core::migrate`). Crates, `lucidra_*` identifiers, `LUCIDRA_*` env vars and the repo are **Rename B**
+(owner OK first). Details and the changed/kept table: `docs/sessions/2026-12-16-rename-nyra-a.md`.
+Download name for install commands is now `nyra-windows-x64` (artifact) → `Nyra-Setup-x64.exe`.
+
 ## Handover, 2026-12-15 evening (local lead) — READ THIS FIRST
 
 **Integration `claude/sleepy-cannon-e4uhiu`, head 52b09490 or later, pushed.** CI on GitHub was heavily queued tonight.
@@ -92,7 +101,7 @@ cap; A-B loop replay logic copied in video/step.rs vs engine.rs; RAW previews no
 - Video frame thumbnails through the shared helper (VT, ADR 0018); process plumbing now in `lucidra-core::helper`, build id in the new crate `lucidra-build-id`.
 - Last CI fixes: Windows test-build lint (55b8227); macOS RAW tests (bf9a511: the timeout test restores its env vars; macOS has no hard memory cap for the helper, marked `ponytail:`).
 - **CI at handover (runs 49108820722 / 49108827692) was still red on two platform test failures** (the RAW tests are fixed): Windows `lucidra-library` `thumbs_film_tests::review_the_trim_removes_stale_frame_files_but_not_a_running_grabs` (thumbs_film_tests.rs:124, likely Windows file times or a file kept open) and macOS `lucidra-app` `library::songs::tests::ac_sc_1_a_cover_arrives_as_a_row_texture_that_fades_in_and_ac_sc_3_none_is_final` (songs_tests.rs:170, likely timing). Read `gh run view <id> --log-failed`, fix with rust-debugging, push, re-check.
-- **Next step 1:** check CI on the head (`gh run list -R AmerAlreyahi/lucidra -b claude/sleepy-cannon-e4uhiu -L 2`). If green: install on the PC (download `lucidra-windows-x64`, silent install, see AGENTS/STATUS) and tell the owner. If red: read `gh run view <id> --log-failed`.
+- **Next step 1:** check CI on the head (`gh run list -R AmerAlreyahi/lucidra -b claude/sleepy-cannon-e4uhiu -L 2`). If green: install on the PC (download `nyra-windows-x64` (renamed from `lucidra-windows-x64` by Rename A), silent install, see AGENTS/STATUS) and tell the owner. If red: read `gh run view <id> --log-failed`.
 
 **File-structure split: done on branch `refactor/file-structure` (pushed, 14 commits from 19bfaa0, ADR 0019; worktree `.claude/worktrees/agent-a464781909137ed29`).** app.rs 5141 → 418 lines (largest part 729), viewer/video/player/library/settings all split into folders; 0 app files over 1,000 lines; tests moved to `*_tests.rs`; one shared `jobs::blocking`; a warn-only CI `structure` job (file size + duplicate report, 13 duplicate blocks listed in the ADR). Owed before merge: one full `cargo test --workspace --no-fail-fast` (expect 1,168 passed, 30 ignored; compare names with the baseline), cold start + 100k grid perf before/after, `git diff --stat 19bfaa0.. -- '*.png'` empty, review (pure move), then merge the newer integration commits into it, CI. Details: `docs/sessions/2026-12-13-file-structure.md` Handover.
 **(was) In progress:** the file-structure split (owner rule, pure move; ADR 0019, branch `refactor/file-structure` in a worker worktree under `.claude/worktrees/`). The worker was told to stop at a green commit and write a Handover in its session note. **Next step 2:** read that handover, continue the plan, then review (pure move: identical tests and goldens), merge, CI.

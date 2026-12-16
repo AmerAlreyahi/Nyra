@@ -252,7 +252,7 @@ impl Viewer {
 
     /// A failed trash or put-back: say so for a few seconds, change nothing.
     fn failed(&mut self, op: Op, why: Failure) {
-        eprintln!("lucidra: {op:?} failed: {why}");
+        eprintln!("nyra: {op:?} failed: {why}");
         self.edits.failed = Some((Instant::now(), op, why));
     }
 

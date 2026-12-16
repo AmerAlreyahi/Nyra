@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copies Homebrew's libmpv and every non-system dylib it needs into <app>/Contents/libs, rewritten
-# to load each other from there (@loader_path), so Lucidra.app plays audio on a Mac without
-# Homebrew (ADR 0010). Lucidra loads libmpv at run time from Contents/libs first.
-# usage: packaging/macos/bundle-libmpv.sh <Lucidra.app>   (needs: brew install mpv dylibbundler)
+# to load each other from there (@loader_path), so Nyra.app plays audio on a Mac without
+# Homebrew (ADR 0010). Nyra loads libmpv at run time from Contents/libs first.
+# usage: packaging/macos/bundle-libmpv.sh <Nyra.app>   (needs: brew install mpv dylibbundler)
 set -euo pipefail
 app=$1
 libs="$app/Contents/libs"

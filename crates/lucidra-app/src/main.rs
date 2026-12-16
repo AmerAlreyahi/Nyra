@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Lucidra: the binary. Flags:
+//! Nyra: the binary. Flags:
 //!
 //! - `--version`: prints the version and exits.
 //! - `--measure-startup`: prints `PERF first_frame_ms=<ms>` (process `main` to the first drawn
@@ -16,9 +16,9 @@
 //!   preview, screen level for a 2560 × 1440 stage, full level), prints `PERF` lines and exits 0
 //!   (1 when it does not decode); no window (CI's smoke, AC-VIEW-12).
 //! - `<path>`: opens an image (the Viewer, with its folder), a folder (its first image) or music
-//!   (the player). This is how the OS's "Open with" and file associations start Lucidra. A
+//!   (the player). This is how the OS's "Open with" and file associations start Nyra. A
 //!   relative path is made absolute against the working directory. After `--` every argument is
-//!   a path (`lucidra -- --odd-name.jpg`).
+//!   a path (`nyra -- --odd-name.jpg`).
 //!
 //! One Lucidra per user and library (ADR 0015): when one already runs, a launch hands it its paths
 //! (none: its window only comes to the front) and exits before it makes a window. Not for the
@@ -43,7 +43,7 @@ const FORWARD_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(15
 const _: () =
     assert!(lucidra_platform::instance::SERVE_DEADLINE.as_millis() < FORWARD_TIMEOUT.as_millis());
 
-const HELP: &str = "usage: lucidra [--version] [--measure-startup] [--tiny-skia] [--no-settings]\n               [--self-test-audio <file>] [--self-test-video <file>]\n               [--self-test-image <file>] [--] [<file or folder>]";
+const HELP: &str = "usage: nyra [--version] [--measure-startup] [--tiny-skia] [--no-settings]\n               [--self-test-audio <file>] [--self-test-video <file>]\n               [--self-test-image <file>] [--] [<file or folder>]";
 
 fn main() -> ExitCode {
     // Hidden RAW helper subcommand (ADR 0017): enter before iced, wgpu, mpv, or single-instance
@@ -83,21 +83,21 @@ fn main() -> ExitCode {
             }
             "--self-test-image" => {
                 let Some(file) = args.next() else {
-                    eprintln!("lucidra: --self-test-image needs a file\n{HELP}");
+                    eprintln!("nyra: --self-test-image needs a file\n{HELP}");
                     return ExitCode::from(2);
                 };
                 return self_test_image(std::path::Path::new(&file));
             }
             "--self-test-video" => {
                 let Some(file) = args.next() else {
-                    eprintln!("lucidra: --self-test-video needs a file\n{HELP}");
+                    eprintln!("nyra: --self-test-video needs a file\n{HELP}");
                     return ExitCode::from(2);
                 };
                 return self_test_video(std::path::Path::new(&file));
             }
             "--self-test-audio" => {
                 let Some(file) = args.next() else {
-                    eprintln!("lucidra: --self-test-audio needs a file\n{HELP}");
+                    eprintln!("nyra: --self-test-audio needs a file\n{HELP}");
                     return ExitCode::from(2);
                 };
                 return self_test_audio(std::path::Path::new(&file));
@@ -117,7 +117,7 @@ fn main() -> ExitCode {
             "--tiny-skia" => cpu = true,
             "--no-settings" => options.no_settings = true,
             other if other.starts_with("--") => {
-                eprintln!("lucidra: unknown argument {other:?}\n{HELP}");
+                eprintln!("nyra: unknown argument {other:?}\n{HELP}");
                 return ExitCode::from(2);
             }
             // a path (kept as the OS gave it: non-UTF-8 names open too)
@@ -135,7 +135,11 @@ fn main() -> ExitCode {
             }
         })
         .collect();
-    // one Lucidra per user and library (ADR 0015): before anything else is made
+    // the app was called Lucidra: its folders move to Nyra's once, before anything reads them
+    if !options.no_settings {
+        lucidra_core::migrate::from_lucidra();
+    }
+    // one Nyra per user and library (ADR 0015): before anything else is made
     let library_on =
         !options.no_settings || std::env::var_os(lucidra_core::paths::DATA_DIR_ENV).is_some();
     if library_on
@@ -144,14 +148,14 @@ fn main() -> ExitCode {
             lucidra_core::paths::data_dir(),
         )
         && let Ok(at) = instance::Endpoint::new(&dir, &data)
-            .inspect_err(|why| eprintln!("lucidra: single instance off: {why}"))
+            .inspect_err(|why| eprintln!("nyra: single instance off: {why}"))
     {
         let checked = Instant::now();
         match instance::claim(&at, &items, FORWARD_TIMEOUT) {
             instance::Claim::Primary(p) => options.instance = Some(std::sync::Arc::new(p)),
             instance::Claim::Forwarded => return ExitCode::SUCCESS,
             // (it starts on its own; the library's lock then says the catalog is in use)
-            instance::Claim::Alone(why) => eprintln!("lucidra: single instance off: {why}"),
+            instance::Claim::Alone(why) => eprintln!("nyra: single instance off: {why}"),
         }
         if options.measure_startup.is_some() {
             println!(
@@ -169,7 +173,7 @@ fn main() -> ExitCode {
     let code = match lucidra_app::run(options) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("lucidra: {e}");
+            eprintln!("nyra: {e}");
             ExitCode::FAILURE
         }
     };
@@ -178,7 +182,7 @@ fn main() -> ExitCode {
     code
 }
 
-/// `arg` as an absolute path (review should-fix 5: `lucidra photo.jpg` listed its folder as
+/// `arg` as an absolute path (review should-fix 5: `nyra photo.jpg` listed its folder as
 /// `./photo.jpg`, lost the shown image and decoded it twice; Explorer and `xdg-open` got a path
 /// relative to another directory). No symlink is resolved (the folder is the one named).
 fn absolute(arg: &std::ffi::OsStr) -> std::path::PathBuf {
@@ -233,7 +237,7 @@ fn self_test_image(file: &std::path::Path) -> ExitCode {
     });
     if let Some(e) = failed {
         lucidra_media::image::raw_helper::shutdown();
-        eprintln!("lucidra: {}: {e}", file.display());
+        eprintln!("nyra: {}: {e}", file.display());
         return ExitCode::FAILURE;
     }
     let full_from = Instant::now();
@@ -249,7 +253,7 @@ fn self_test_image(file: &std::path::Path) -> ExitCode {
     });
     lucidra_media::image::raw_helper::shutdown();
     if let Some(e) = failed {
-        eprintln!("lucidra: {}: {e}", file.display());
+        eprintln!("nyra: {}: {e}", file.display());
         return ExitCode::FAILURE;
     }
     out!("PERF image_screen_bytes={screen_bytes}");
@@ -261,7 +265,7 @@ fn self_test_audio(file: &std::path::Path) -> ExitCode {
     use lucidra_player::mpv::{self, Mpv};
     use lucidra_player::{AudioOptions, Event, PlaybackEngine};
     if let Err(why) = regular_file(file) {
-        eprintln!("lucidra: {}: {why}", file.display());
+        eprintln!("nyra: {}: {why}", file.display());
         return ExitCode::FAILURE;
     }
     let started = Instant::now();
@@ -275,7 +279,7 @@ fn self_test_audio(file: &std::path::Path) -> ExitCode {
     }) {
         Ok(engine) => engine,
         Err(e) => {
-            eprintln!("lucidra: {e}");
+            eprintln!("nyra: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -297,12 +301,12 @@ fn self_test_audio(file: &std::path::Path) -> ExitCode {
                 break ExitCode::SUCCESS;
             }
             Ok(Event::Failed { message, .. }) => {
-                eprintln!("lucidra: {}: {message}", file.display());
+                eprintln!("nyra: {}: {message}", file.display());
                 break ExitCode::FAILURE;
             }
             Ok(_) => {}
             Err(_) => {
-                eprintln!("lucidra: {} did not finish within 30 s", file.display());
+                eprintln!("nyra: {} did not finish within 30 s", file.display());
                 break ExitCode::FAILURE;
             }
         }
@@ -317,7 +321,7 @@ fn self_test_video(file: &std::path::Path) -> ExitCode {
     use lucidra_player::mpv::{self, video::VideoMpv};
     use lucidra_player::{VideoEngine, VideoEvent, VideoOptions};
     if let Err(why) = regular_file(file) {
-        eprintln!("lucidra: {}: {why}", file.display());
+        eprintln!("nyra: {}: {why}", file.display());
         return ExitCode::FAILURE;
     }
     let started = Instant::now();
@@ -331,7 +335,7 @@ fn self_test_video(file: &std::path::Path) -> ExitCode {
     }) {
         Ok(engine) => engine,
         Err(e) => {
-            eprintln!("lucidra: {e}");
+            eprintln!("nyra: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -386,18 +390,18 @@ fn self_test_video(file: &std::path::Path) -> ExitCode {
                 break match first {
                     Some(_) => ExitCode::SUCCESS,
                     None => {
-                        eprintln!("lucidra: {} ended without a frame", file.display());
+                        eprintln!("nyra: {} ended without a frame", file.display());
                         ExitCode::FAILURE
                     }
                 };
             }
             Ok(VideoEvent::Failed { message, .. }) => {
-                eprintln!("lucidra: {}: {message}", file.display());
+                eprintln!("nyra: {}: {message}", file.display());
                 break ExitCode::FAILURE;
             }
             Ok(_) => {}
             Err(_) => {
-                eprintln!("lucidra: {} did not finish within 60 s", file.display());
+                eprintln!("nyra: {} did not finish within 60 s", file.display());
                 break ExitCode::FAILURE;
             }
         }

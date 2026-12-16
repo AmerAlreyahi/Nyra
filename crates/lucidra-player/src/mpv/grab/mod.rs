@@ -5,7 +5,7 @@
 //! bytes to the caller, until the caller says the frame is good.
 //!
 //! This is the ENGINE: it runs in the process that calls it, so only the helper process (ADR 0018,
-//! [`child`], `lucidra --grab-helper`) and the tests call it. The app calls [`child::frames`], the
+//! [`child`], `nyra --grab-helper`) and the tests call it. The app calls [`child::frames`], the
 //! same contract through that process, so libmpv never loads into the app. Bounded everywhere: a
 //! 5 s [`TIMEOUT`] per film, a [`MAX_FRAME`] cap on a frame's bytes, and a film that does not play
 //! is [`Fail`], never a hang. libmpv missing: [`Fail::NoLibrary`] at once, for the rest of the run.

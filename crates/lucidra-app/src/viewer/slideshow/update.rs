@@ -285,7 +285,7 @@ impl Viewer {
             if let Some(slot) = self.images.peek(&path) {
                 if let Some(err) = &slot.error {
                     if self.slideshow.failed.insert(path.clone()) {
-                        eprintln!("lucidra: slideshow skipped {}: {err:?}", path.display());
+                        eprintln!("nyra: slideshow skipped {}: {err:?}", path.display());
                     }
                     continue;
                 }
@@ -341,7 +341,7 @@ impl Viewer {
         if has_error {
             if self.slideshow.failed.insert(path.clone()) {
                 eprintln!(
-                    "lucidra: slideshow skipped {}: {}",
+                    "nyra: slideshow skipped {}: {}",
                     path.display(),
                     err_debug.unwrap_or_default()
                 );

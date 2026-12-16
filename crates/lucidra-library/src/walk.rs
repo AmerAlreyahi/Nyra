@@ -223,7 +223,7 @@ fn list<S>(
             mtime,
         };
         if catch_unwind(AssertUnwindSafe(|| visit(state, found))).is_err() {
-            eprintln!("lucidra: indexing a file panicked; skipped");
+            eprintln!("nyra: indexing a file panicked; skipped");
         }
     }
     subdirs

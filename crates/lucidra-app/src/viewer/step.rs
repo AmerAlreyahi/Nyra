@@ -47,7 +47,7 @@ impl Viewer {
                             self.index = 0;
                         }
                     }
-                    Err(e) => eprintln!("lucidra: listing the folder: {e}"),
+                    Err(e) => eprintln!("nyra: listing the folder: {e}"),
                 }
             }
             Msg::Done(done) => {

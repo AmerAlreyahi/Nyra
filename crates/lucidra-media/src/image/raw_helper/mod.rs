@@ -74,7 +74,7 @@ pub(super) struct ExecSpec {
 pub(super) static EXEC_OVERRIDE: Mutex<Option<ExecSpec>> = Mutex::new(None);
 
 /// Overrides the helper executable and arguments (used by integration tests to point to
-/// `CARGO_BIN_EXE_lucidra-raw` or `CARGO_BIN_EXE_lucidra --raw-helper`). Also stops any running
+/// `CARGO_BIN_EXE_lucidra-raw` or `CARGO_BIN_EXE_nyra --raw-helper`). Also stops any running
 /// helper so the next request spawns the new executable.
 pub fn set_executable(exe: PathBuf, args: Vec<String>) {
     *EXEC_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = Some(ExecSpec { exe, args });

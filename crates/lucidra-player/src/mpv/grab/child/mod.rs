@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Frame grabs in a helper process (ADR 0018, amending ADR 0012 §6 and ADR 0013 §5).
 //!
-//! libmpv, FFmpeg and a hostile film run in a child of the app (`lucidra --grab-helper`), never in
+//! libmpv, FFmpeg and a hostile film run in a child of the app (`nyra --grab-helper`), never in
 //! the app: libmpv stays out of the app's address space until a film needs a thumbnail (idle
 //! memory, PLAN.md §2), and a hung drive or a crashing decoder costs only the child, which the app
 //! kills and replaces. The process plumbing is `lucidra_core::helper` (shared with RAW, ADR 0017).

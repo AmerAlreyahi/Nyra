@@ -1,6 +1,6 @@
 <div align="center">
 
-# Lucidra
+# Nyra
 
 **Open any photo, video or song instantly — and turn the folders you already have into a fast,
 beautiful, searchable library. No cloud. No import step. No account.**
@@ -17,7 +17,7 @@ beautiful, searchable library. No cloud. No import step. No account.**
 > [live status](docs/STATUS.md) and the [roadmap](docs/roadmap.md). Releases will appear on the
 > [Releases page](https://github.com/AmerAlreyahi/lucidra/releases) once Phase 1 ships.
 
-## What Lucidra is
+## What Nyra is
 
 A native, GPU-accelerated, all-in-one **media player and local media library** for photos,
 video and audio, written in Rust.
@@ -134,7 +134,7 @@ Issues and pull requests are welcome — read [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## License
 
-Lucidra is free software: [GPL-3.0-or-later](LICENSE).
+Nyra is free software: [GPL-3.0-or-later](LICENSE).
 
 Design-kit files ported from [OpenCircle](https://github.com/AmerAlreyahi/OpenCircle) keep
 their MIT notice ([LICENSES/MIT-OpenCircle.txt](LICENSES/MIT-OpenCircle.txt)). Third-party

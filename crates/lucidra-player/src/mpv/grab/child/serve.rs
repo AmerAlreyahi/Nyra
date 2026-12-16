@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The grab helper's side (`lucidra --grab-helper`): runs the in-process grab for each request and
+//! The grab helper's side (`nyra --grab-helper`): runs the in-process grab for each request and
 //! sends every picture back as a part frame.
 use std::io::Write;
 use std::time::Duration;

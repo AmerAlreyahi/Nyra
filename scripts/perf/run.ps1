@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Lucidra perf harness for Windows (PLAN.md §2, §8 Phase 0 task 7). Same output as run.sh.
+  Nyra perf harness for Windows (PLAN.md §2, §8 Phase 0 task 7). Same output as run.sh.
 
 .DESCRIPTION
   Runs a binary N times and prints min / median / p95 / max of:
@@ -14,7 +14,7 @@
 .EXAMPLE
   scripts\perf\run.ps1 -N 10 -Json perf.json -Label "owner laptop, release" -- target\release\imgbench.exe one preview-turbo-dct photo-24mp.jpg --iters 1
 .EXAMPLE
-  scripts\perf\run.ps1 -N 5 -IdleSeconds 5 -- target\release\lucidra.exe photo.jpg
+  scripts\perf\run.ps1 -N 5 -IdleSeconds 5 -- target\release\nyra.exe photo.jpg
 #>
 param(
   [int]$N = 20,
