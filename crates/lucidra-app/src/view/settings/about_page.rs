@@ -38,6 +38,8 @@ const HALO_RADIUS: f32 = 190.0;
 const HALO_PEAK: f32 = 0.065;
 /// The creator's photo, in logical px (the ring and its gap add 4 px a side).
 const PHOTO: f32 = 36.0;
+/// The line the chip was sized for before the role replaced it (owner 2026-12-16: same width).
+const WAS: &str = "Creator · @AmerAlreyahi";
 /// The owner's photo, round, at 96 and 192 px (`assets/avatar-*.png`): the bigger one when the
 /// screen would show the smaller below one pixel per pixel. Decoded once per size.
 pub(crate) fn avatar(device_scale: f32) -> iced::widget::image::Handle {
@@ -98,20 +100,19 @@ fn link<'a>(icon: Icon, label: &'a str, msg: Message) -> Element<'a, Message> {
     )
 }
 
-/// The creator's chip: the photo in its accent ring, the name over "role · @handle" (owner
-/// 2026-12-16: "Solution Architect"), a thin
+/// The creator's chip: the photo in its accent ring, the name over the role (owner
+/// 2026-12-16: "Solution Architect", no handle; the chip keeps its old width), a thin
 /// divider and the GitHub link; a pill with the pills' fill and edge.
 fn creator<'a>(state: &State, s: &'static Strings) -> Element<'a, Message> {
     let who = column![
         text::own(CREATOR, "Amer Alreyahi"),
-        // (the handle isolated: a right-to-left line would move its "@" to the end)
-        text::text(
-            SMALL,
-            format!("{} · \u{2066}@AmerAlreyahi\u{2069}", s.about_creator)
-        )
-        .color(c().text_sub),
+        text::text(SMALL, s.about_creator).color(c().text_sub),
     ]
     .align_x(dir::start());
+    // the chip keeps the width it had with "Creator · @handle"; a longer role (a translation)
+    // widens it
+    let line = |x: &str| text::width(x, text::size(SMALL), text::font(SMALL));
+    let room = line(WAS).max(line(s.about_creator)).ceil();
     let divider = container(Space::new().width(1).height(24))
         .style(|_| container::Style::default().background(c().divider));
     let github = text_button(
@@ -122,7 +123,7 @@ fn creator<'a>(state: &State, s: &'static Strings) -> Element<'a, Message> {
     container(
         dir::row([
             lucidra_kit::chip::avatar_ring(avatar(state.device_scale()), PHOTO),
-            who.into(),
+            container(who).width(room).into(),
             container(divider).padding([0.0, 4.0]).into(),
             github,
         ])
