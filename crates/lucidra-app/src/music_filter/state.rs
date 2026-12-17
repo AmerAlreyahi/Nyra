@@ -48,7 +48,7 @@ pub enum Suggest {
     Values(Field, Vec<(Box<str>, u32)>),
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct State {
     pub filter: Filter,
     /// The search box's text.
@@ -64,8 +64,29 @@ pub struct State {
     pub chips: [Anchor; 6],
     pub input: Anchor,
     pub page: Anchor,
+    /// The open checklist's drop (AC-FD-5).
+    pub(super) drop: super::drop::Drop,
     generation: u64,
     rewind: bool,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State {
+            filter: Filter::default(),
+            draft: String::new(),
+            open: None,
+            panel_search: String::new(),
+            hits: None,
+            facet: None,
+            chips: Default::default(),
+            input: Anchor::default(),
+            page: Anchor::default(),
+            drop: super::drop::hidden(),
+            generation: 0,
+            rewind: false,
+        }
+    }
 }
 
 impl State {
@@ -114,7 +135,8 @@ impl State {
 
     /// Esc: closes the open checklist, or empties the suggestions. Whether it did anything.
     pub fn escape(&mut self) -> bool {
-        match (self.open.take(), parse_draft(&self.draft)) {
+        let before = self.open;
+        let done = match (self.open.take(), parse_draft(&self.draft)) {
             (Some(_), _) => true,
             (None, Typed::Token(..)) => {
                 self.draft.clear();
@@ -122,7 +144,9 @@ impl State {
                 true
             }
             _ => false,
-        }
+        };
+        self.sync_drop(before);
+        done
     }
 
     fn changed(&mut self, cat: Option<&Arc<Catalog>>) -> Task<Msg> {
@@ -131,6 +155,13 @@ impl State {
     }
 
     pub fn update(&mut self, msg: Msg, cat: Option<&Arc<Catalog>>) -> Task<Msg> {
+        let before = self.open;
+        let task = self.step(msg, cat);
+        self.sync_drop(before);
+        task
+    }
+
+    fn step(&mut self, msg: Msg, cat: Option<&Arc<Catalog>>) -> Task<Msg> {
         match msg {
             Msg::Open(f) => {
                 self.open = (self.open != Some(f)).then_some(f);

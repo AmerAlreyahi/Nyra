@@ -4,6 +4,13 @@
 //! acts). Esc is the host's (it sends the same `close`). For glance-only
 //! things (picture info, Position, Actions); big temporary tasks use
 //! `slide_over`.
+//!
+//! **Rule for every host (AC-FD-2):** a host never returns `base` alone. Open and closed have ONE
+//! tree shape, [`layers`]: `base` is always child 0 of one `Stack`, the catch and the card are
+//! `Space` while closed. A host that returns `base` alone when closed changes the root of the
+//! widget tree between a press and its release (the press closes the list), iced rebuilds the
+//! tree, and the chip under the press forgets it was pressed: a press on another chip only
+//! closed the open list (owner, 2026-12-17). The same rebuild reset the page's scroll and focus.
 use iced::advanced::layout::Layout;
 use iced::advanced::widget::Tree;
 use iced::widget::{container, opaque, pin, stack};
@@ -115,7 +122,80 @@ fn over_with<'a, Message: Clone + 'a>(
             #[cfg(test)]
             Corner::BottomStart => iced::alignment::Vertical::Bottom,
         });
-    stack![base, catch(close, &[]), placed].into()
+    layers(base, Some(catch(close, &[])), Some(placed.into()), None)
+}
+
+/// [`glass_card`] dropping in, `k` of the way (0 just opened .. 1 in place; `anim::Appear::alpha`):
+/// the glass (blur, tint, rim) is at FULL strength from the first frame, so nothing of the page
+/// shows through the card at any frame (owner, 2026-12-17); only its place moves (it starts a few
+/// px up, `motion::POPOVER_ENTER`, and drops into place) and its rows fade in INSIDE the card.
+/// `content` is built here, in the fade's scope. Reduced motion and the CPU renderer never see
+/// `k < 1` (`Appear` jumps).
+pub fn glass_card_dropping<'a, Message: 'a>(
+    k: f32,
+    content: impl FnOnce() -> Element<'a, Message>,
+    width: f32,
+    pad: f32,
+) -> Element<'a, Message> {
+    if k >= 1.0 {
+        return glass_card(content(), width, pad);
+    }
+    let rows = super::fade::scoped(k.max(0.0), content);
+    let up = super::motion::POPOVER_ENTER.dy * (1.0 - k.max(0.0));
+    super::fade::drawn(
+        1.0,
+        super::fade::Shift::by(iced::Vector::new(0.0, -up)),
+        glass_card(rows, width, pad),
+    )
+}
+
+/// What lies behind a popover's card, for its glass: the whole `window` (captured once, retaken
+/// when `stamp` changes: the caller's fingerprint of the page and its scroll), and the `region`
+/// the card can lie in (only that band is blurred).
+#[derive(Debug, Clone, Copy)]
+pub struct Behind {
+    pub window: Size,
+    pub region: Rectangle,
+    pub stamp: u64,
+}
+
+/// The one shape of a popover host, open or closed: `base`, then the `catch` and the `card`
+/// layers, each an empty `Space` when `None` (closed). Every host goes through it (`over_with`,
+/// `anchored_with`, the Music filters' `with_panels`), so the tree never changes shape.
+///
+/// An open `card` is on the menus' glass (owner, 2026-12-17: "no real glass"): its layer
+/// captures what lies behind it (`glass::live` with `behind`, or `glass::snapshot` of the host's
+/// own area when it is `None`: a host that fills the window) for the card's [`glass_card`] to
+/// frost; a closed host captures nothing. On the CPU renderer, with Reduce transparency and in OLED
+/// the card is the menus' flat face.
+pub fn layers<'a, Message: 'a>(
+    base: Element<'a, Message>,
+    catch: Option<Element<'a, Message>>,
+    card: Option<Element<'a, Message>>,
+    behind: Option<Behind>,
+) -> Element<'a, Message> {
+    let space = || iced::widget::Space::new().into();
+    let card = match (card, behind) {
+        (None, _) => space(),
+        (Some(card), Some(b)) => super::glass::live(b.window, b.region, b.stamp, card),
+        (Some(card), None) => super::glass::snapshot(card),
+    };
+    stack![base, catch.unwrap_or_else(space), card].into()
+}
+
+/// A dropdown's card: `content` `pad` px in, `width` wide, on the menus' surface (what a context
+/// menu over the app's own pages uses: `glass::frosted` over the layer's snapshot, else the
+/// dropdown's flat face). Put it in the card slot of [`layers`]; fade or slide it whole
+/// (`anim::Appear`) so its blur, tint and rows move together.
+pub fn glass_card<'a, Message: 'a>(
+    content: Element<'a, Message>,
+    width: f32,
+    pad: f32,
+) -> Element<'a, Message> {
+    opaque(super::glass::frosted(
+        super::scale::half(radius::DROPDOWN),
+        super::option_list::frame(content).padding(pad).width(width),
+    ))
 }
 
 /// The layer under an open card that catches a press outside it: a press sends `close` and is
@@ -311,7 +391,12 @@ fn anchored_with<'a, Message: Clone + 'a>(
     let mut at = place_in(button, size, end, free);
     at.y += rise;
     let card = card_with(content, close.clone(), x);
-    stack![base, catch(close, &[]), pin(card).position(at)].into()
+    layers(
+        base,
+        Some(catch(close, &[])),
+        Some(pin(card).position(at).into()),
+        None,
+    )
 }
 
 #[cfg(test)]

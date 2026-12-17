@@ -8,6 +8,7 @@ pub mod floating;
 pub mod goldens;
 pub mod mock_library;
 pub mod music;
+pub mod music_filters;
 
 /// Says the GPU renderer draws, motion not reduced.
 pub fn gpu() {
