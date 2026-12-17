@@ -76,6 +76,48 @@ fn ac_fd_6_the_open_list_is_menu_glass_at_rest_and_mid_drop_on_the_gpu() {
                 s.now = t0 + Duration::from_millis(at);
                 let (w, _, glassy, _) = draw(&mut r, &s);
                 let glassy = crop(&glassy, w, dir == Direction::Rtl);
+                if name == "drop" {
+                    // the page under the card changes (Songs instead of Covers: other text, other
+                    // pictures) and a NEW snapshot is taken: the card's pixels must not follow it,
+                    // at the halfway frame (the glass is at full strength from the first frame, so
+                    // no page text shows through the card)
+                    let covers = s.settings.library.music_view;
+                    s.settings.library.music_view = lucidra_core::music_view::MusicView::Songs;
+                    let mut other = Kept::default();
+                    let mut frame = |r: &mut iced::Renderer| {
+                        gpu::frame_in(
+                            r,
+                            &mut other,
+                            || lucidra_app::view::view(&s),
+                            SIZE,
+                            1.0,
+                            theme,
+                            dir,
+                        )
+                    };
+                    let _ = frame(&mut r);
+                    let (_, _, again, _) = frame(&mut r);
+                    s.settings.library.music_view = covers;
+                    // (inside the card only, 8 px in from its edge: the crop holds page around it)
+                    let (x0, x1) = if dir == Direction::Rtl {
+                        (101, 383)
+                    } else {
+                        (120, 404)
+                    };
+                    let again = crop(&again, w, dir == Direction::Rtl);
+                    let d = (0..ch)
+                        .filter(|y| (40..294).contains(y))
+                        .flat_map(|y| (x0..x1).map(move |x| ((y * cw + x) * 4) as usize))
+                        .filter(|&i| {
+                            (0..3).map(|k| glassy[i + k].abs_diff(again[i + k])).max() > Some(40)
+                        })
+                        .count();
+                    println!("{id} {dir:?}: {d} px of the card follow the page");
+                    assert!(
+                        d < 200,
+                        "{id} {dir:?}: the page shows through the card mid-drop ({d} px)"
+                    );
+                }
                 if name == "rest" && id != "oled" {
                     // the same frame with the flat face: the glass is the card's difference
                     s.settings.appearance.reduce_transparency = true;

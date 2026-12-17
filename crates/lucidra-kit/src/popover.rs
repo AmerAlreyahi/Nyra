@@ -125,6 +125,30 @@ fn over_with<'a, Message: Clone + 'a>(
     layers(base, Some(catch(close, &[])), Some(placed.into()), None)
 }
 
+/// [`glass_card`] dropping in, `k` of the way (0 just opened .. 1 in place; `anim::Appear::alpha`):
+/// the glass (blur, tint, rim) is at FULL strength from the first frame, so nothing of the page
+/// shows through the card at any frame (owner, 2026-12-17); only its place moves (it starts a few
+/// px up, `motion::POPOVER_ENTER`, and drops into place) and its rows fade in INSIDE the card.
+/// `content` is built here, in the fade's scope. Reduced motion and the CPU renderer never see
+/// `k < 1` (`Appear` jumps).
+pub fn glass_card_dropping<'a, Message: 'a>(
+    k: f32,
+    content: impl FnOnce() -> Element<'a, Message>,
+    width: f32,
+    pad: f32,
+) -> Element<'a, Message> {
+    if k >= 1.0 {
+        return glass_card(content(), width, pad);
+    }
+    let rows = super::fade::scoped(k.max(0.0), content);
+    let up = super::motion::POPOVER_ENTER.dy * (1.0 - k.max(0.0));
+    super::fade::drawn(
+        1.0,
+        super::fade::Shift::by(iced::Vector::new(0.0, -up)),
+        glass_card(rows, width, pad),
+    )
+}
+
 /// What lies behind a popover's card, for its glass: the whole `window` (captured once, retaken
 /// when `stamp` changes: the caller's fingerprint of the page and its scroll), and the `region`
 /// the card can lie in (only that band is blurred).

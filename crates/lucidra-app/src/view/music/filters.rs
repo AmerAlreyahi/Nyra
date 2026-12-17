@@ -8,7 +8,7 @@
 use iced::widget::{Space, button, column, container, pin};
 use iced::{Border, Center, Element, Fill, Length, Padding, Point, Rectangle};
 use lucidra_kit::icon::{self, Icon};
-use lucidra_kit::popover::{Behind, glass_card, layers, track};
+use lucidra_kit::popover::{Behind, glass_card, glass_card_dropping, layers, track};
 use lucidra_kit::themes::{c, edge};
 use lucidra_kit::tokens::{Role, radius};
 use lucidra_kit::{dir, field, focus, scale, text};
@@ -205,13 +205,15 @@ pub fn with_panels<'a>(
     )
 }
 
-/// `f`'s checklist as it drops from its chip (AC-FD-5): faded and a few px up while it opens, as
-/// built once it is in place.
+/// `f`'s checklist on the menus' glass, dropping from its chip (AC-FD-5): the glass at full
+/// strength from the first frame, the card a few px up and its rows faded in inside it.
 fn dropped<'a>(state: &'a State, s: &'static Strings, f: Field) -> Element<'a, Message> {
     let m = &state.library.music;
-    m.drop()
-        .view(state.now, None, |_| checklist(state, s, f))
-        .unwrap_or_else(|| checklist(state, s, f))
+    let k = match m.drop().value() {
+        Some(_) => m.drop().alpha(state.now),
+        None => 1.0,
+    };
+    glass_card_dropping(k, || checklist(state, s, f), PANEL_W, 6.0)
 }
 
 /// Where a panel hangs, in the page's own space: under `from`, its start edge on it (its end edge
@@ -262,7 +264,7 @@ fn checklist<'a>(state: &'a State, s: &'static Strings, f: Field) -> Element<'a,
         ]
         .into(),
     };
-    card(column![find, Space::new().height(6), body].into())
+    column![find, Space::new().height(6), body].into()
 }
 
 /// One value: its tick, its words (cut at the row's end) and its count.
