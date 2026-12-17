@@ -519,22 +519,58 @@ fn ac_sel_4_shift_arrow_extends_from_the_anchor_and_esc_clears() {
     let first = s.library.items_of(Which::Timeline)[0];
     press(&mut s, first, Modifiers::COMMAND);
     let k = key(&s, first);
-    let right = Act::Move { dx: 1, dy: 0, extend: true };
+    let right = Act::Move {
+        dx: 1,
+        dy: 0,
+        extend: true,
+    };
     let _ = s.update(Message::Select(Msg::Key(first, k, From::Timeline, right)));
     assert_eq!(s.select.len(), 2, "Shift+→ extends by one tile");
     let order = s.library.items_of(Which::Timeline).to_vec();
     let k2 = key(&s, order[1]);
-    let _ = s.update(Message::Select(Msg::Key(order[1], k2, From::Timeline, right)));
+    let _ = s.update(Message::Select(Msg::Key(
+        order[1],
+        k2,
+        From::Timeline,
+        right,
+    )));
     assert_eq!(s.select.len(), 3);
-    let left = Act::Move { dx: -1, dy: 0, extend: true };
-    let _ = s.update(Message::Select(Msg::Key(order[2], key(&s, order[2]), From::Timeline, left)));
-    assert_eq!(s.select.len(), 2, "Shift+← from the anchor shrinks the range");
+    let left = Act::Move {
+        dx: -1,
+        dy: 0,
+        extend: true,
+    };
+    let _ = s.update(Message::Select(Msg::Key(
+        order[2],
+        key(&s, order[2]),
+        From::Timeline,
+        left,
+    )));
+    assert_eq!(
+        s.select.len(),
+        2,
+        "Shift+← from the anchor shrinks the range"
+    );
     // an arrow alone moves the cursor only
-    let plain = Act::Move { dx: 1, dy: 0, extend: false };
-    let _ = s.update(Message::Select(Msg::Key(order[1], key(&s, order[1]), From::Timeline, plain)));
+    let plain = Act::Move {
+        dx: 1,
+        dy: 0,
+        extend: false,
+    };
+    let _ = s.update(Message::Select(Msg::Key(
+        order[1],
+        key(&s, order[1]),
+        From::Timeline,
+        plain,
+    )));
     assert_eq!(s.select.len(), 2);
     assert_eq!(s.select.cursor(), Some(key(&s, order[2])));
-    let _ = s.update(Message::Select(Msg::Key(order[2], key(&s, order[2]), From::Timeline, Act::Clear)));
+    let _ = s.update(Message::Select(Msg::Key(
+        order[2],
+        key(&s, order[2]),
+        From::Timeline,
+        Act::Clear,
+    )));
     assert!(!s.select.active(), "Esc clears the selection");
 }
 
@@ -580,6 +616,9 @@ fn ac_sel_2_the_edge_scrolls_faster_the_closer_the_pointer() {
     let h = 600.0;
     assert_eq!(super::drag::scroll_speed(300.0, h), 0.0);
     assert!(super::drag::scroll_speed(10.0, h) < 0.0, "near the top: up");
-    assert!(super::drag::scroll_speed(h - 10.0, h) > 0.0, "near the bottom: down");
+    assert!(
+        super::drag::scroll_speed(h - 10.0, h) > 0.0,
+        "near the bottom: down"
+    );
     assert!(super::drag::scroll_speed(2.0, h) < super::drag::scroll_speed(30.0, h));
 }

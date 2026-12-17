@@ -327,7 +327,10 @@ impl State {
     /// touches (Ctrl/Cmd adds to what was selected).
     fn sweep(&mut self, grid: Option<Which>, s: lucidra_kit::drag::Sweep) -> Task<Message> {
         use lucidra_kit::drag::Sweep as S;
-        let Some(which) = grid else {
+        // (the Years level shows covers, not items: nothing to sweep there)
+        let Some(which) =
+            grid.filter(|w| self.zoom_of(Some(*w)) != lucidra_core::zoom::Zoom::Years)
+        else {
             return Task::none();
         };
         let (y, h) = self
