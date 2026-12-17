@@ -398,7 +398,7 @@ impl State {
         self.library_msg(library::Msg::Favorite(id, !on))
     }
 
-    pub(super) fn viewer_msg(&mut self, msg: viewer::Msg) -> Task<Message> {
+    pub(crate) fn viewer_msg(&mut self, msg: viewer::Msg) -> Task<Message> {
         // Show in folder (the error card) and Copy path (the info panel) say how they went
         // (AC-UXF-7): the failure line, the Copied note
         match msg {
@@ -449,17 +449,30 @@ impl State {
         }
         let rtl = self.rtl();
         self.viewer.held = self.viewer_held();
-        let (task, fx) = self.viewer.update(msg, &mut self.settings.viewer, rtl);
+        let (task, mut fx) = self.viewer.update(msg, &mut self.settings.viewer, rtl);
         if fx.save {
             self.remember();
         }
-        // the library follows the files that left, came back or were renamed
-        let follow: Vec<_> = fx.changed.iter().map(|c| self.library.changed(c)).collect();
-        Task::batch(
-            follow
-                .into_iter()
-                .map(|t| t.map(Message::Library))
-                .chain([task.map(Message::Viewer)]),
-        )
+        // the Viewer's trashes go on the app's one Undo stack, each its own batch (the catalog still
+        // holds the files here: their asset and name are read before the library drops them)
+        for (path, at) in std::mem::take(&mut fx.trashed) {
+            let t = self.target_of(path, at);
+            self.undo.push_batch(vec![t], self.now);
+        }
+        // Del asked: the delete card first (or straight through)
+        let ask = match fx.ask_trash.take() {
+            Some((path, at)) => {
+                let files = vec![self.target_of(path, at)];
+                self.ask_trash(crate::select::Ask {
+                    files,
+                    dont_ask: false,
+                    viewer: true,
+                })
+            }
+            None => Task::none(),
+        };
+        // the library follows the files that left, came back or were renamed (one catalog update)
+        let follow = self.library.changed_many(&fx.changed).map(Message::Library);
+        Task::batch([follow, ask, task.map(Message::Viewer)])
     }
 }

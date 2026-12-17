@@ -275,6 +275,12 @@ impl Library {
             .is_some_and(|r| self.states.get(&r.id) == Some(&RootState::Offline))
     }
 
+    /// What a selection's contents depend on besides the catalog: the filter and the search's
+    /// revision, as one number (`Selection::day_counts`, `State::follow_select`).
+    pub fn select_stamp(&self) -> u64 {
+        (self.filter as u64) << 56 ^ self.hits.rev
+    }
+
     /// How many commands were sent (the app's unit tests).
     #[cfg(test)]
     pub(crate) fn sent_count(&self) -> usize {

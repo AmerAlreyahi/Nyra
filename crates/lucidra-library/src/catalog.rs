@@ -32,6 +32,9 @@ pub struct Item {
     pub duration_ms: u32,
     /// Marked as a favourite (AC-FAV-1); stored on the asset, so it survives a rename or a move.
     pub favorite: bool,
+    /// This path's own key: a hash of its root and path, so two copies of one asset (one `id`)
+    /// differ (a selection is keyed `(id, file)`, AC-SEL-1). Stable within a session only.
+    pub file: u64,
 }
 
 impl Item {
@@ -342,6 +345,7 @@ fn push(
         date: item_date(f.taken, mtime_s),
         duration_ms: f.duration_ms,
         favorite: f.favorite,
+        file: file_key(r.get::<_, i64>(0)?, r.get_ref(1)?.as_blob()?),
     };
     match kind {
         Kind::Image => cat.images += 1,
@@ -360,6 +364,15 @@ fn push(
     d.bytes += size;
     cat.items.push(item);
     Ok(())
+}
+
+/// The key of a path: a hash of its root and its bytes (`Item::file`).
+fn file_key(root: i64, rel: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    root.hash(&mut h);
+    rel.hash(&mut h);
+    h.finish()
 }
 
 /// The natural-order rank of each text, lower-cased and compared as the file lists are (equal

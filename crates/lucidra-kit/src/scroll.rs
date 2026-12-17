@@ -77,6 +77,7 @@ mod left_bar {
     use iced::widget::scrollable::AbsoluteOffset;
     use iced::{Border, Event, Rectangle, Size, Vector, mouse};
 
+    use super::super::drag::{self, Step};
     use super::super::themes::scroller;
     use super::super::tokens::radius;
 
@@ -243,46 +244,28 @@ mod left_bar {
         ) {
             let area = layout.bounds();
             let state = tree.state.downcast_mut::<State>();
-            match event {
-                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                    // the bar's column, as iced's: a press on it never reaches the page
-                    let column = Rectangle {
-                        x: area.x + INSET,
-                        width: super::WIDTH,
-                        ..area
-                    };
-                    if let (Some(at), Some(bar)) =
-                        (cursor.position_over(column), state.scroller(area))
-                    {
-                        // on the scroller: hold it there; beside it: centre it there
-                        let grab = match bar.contains(at) {
-                            true => at.y - bar.y,
-                            false => bar.height / 2.0,
-                        };
-                        state.grab = Some(grab);
-                        let to = state.offset_at(area, at.y - grab);
-                        self.probe(tree, layout, renderer, Some(to));
-                        shell.capture_event();
-                        shell.request_redraw();
-                        return;
-                    }
+            // the bar's column, as iced's: a press on it never reaches the page
+            let column = Rectangle {
+                x: area.x + INSET,
+                width: super::WIDTH,
+                ..area
+            };
+            let bar = state.scroller(area);
+            let press = cursor.position_over(column).filter(|_| bar.is_some());
+            let len = bar.map_or(0.0, |b| b.height);
+            match drag::step(&mut state.grab, event, press, bar, len) {
+                Some(Step::Start(top) | Step::Move(top)) => {
+                    let to = state.offset_at(area, top);
+                    self.probe(tree, layout, renderer, Some(to));
+                    shell.capture_event();
+                    shell.request_redraw();
+                    return;
                 }
-                Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                    if let Some(grab) = state.grab {
-                        let to = state.offset_at(area, position.y - grab);
-                        self.probe(tree, layout, renderer, Some(to));
-                        shell.capture_event();
-                        shell.request_redraw();
-                        return;
-                    }
-                }
-                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
-                    if state.grab.take().is_some() =>
-                {
+                Some(Step::End) => {
                     shell.capture_event();
                     return;
                 }
-                _ => {}
+                None => {}
             }
             self.inner.update(
                 &mut tree.children[0],
@@ -373,6 +356,7 @@ mod floating_bar {
     use iced::widget::scrollable::AbsoluteOffset;
     use iced::{Border, Element, Event, Point, Rectangle, Size, Vector, mouse, window};
 
+    use super::super::drag::{self, Step};
     use super::super::themes::scroller;
     use super::super::tokens::radius;
     use super::{GAP, HOVER, LANE, THIN};
@@ -629,40 +613,26 @@ mod floating_bar {
                 state.hover = over;
                 shell.request_redraw();
             }
-            match event {
-                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over => {
-                    // on the bar: hold it there; beside it: centre it there
-                    let Some(at) = cursor.position() else {
-                        return;
-                    };
-                    let grab = match state.thumb(true).is_some_and(|b| b.contains(at)) {
-                        true => at.y - state.thumb(true).map_or(0.0, |b| b.y),
-                        false => state.length() / 2.0,
-                    };
-                    state.grab = Some(grab);
-                    let to = state.offset_at(at.y - grab);
+            let press = cursor.position().filter(|_| over);
+            let (thumb, len) = (state.thumb(true), state.length());
+            match drag::step(&mut state.grab, event, press, thumb, len) {
+                Some(Step::Start(top) | Step::Move(top)) => {
+                    let to = state.offset_at(top);
                     self.probe(tree, layout, renderer, Some(to));
                     tree.state.downcast_mut::<State>().last = Some(Instant::now());
                     shell.capture_event();
                     shell.request_redraw();
                     return;
                 }
-                Event::Mouse(mouse::Event::CursorMoved { position }) if state.grab.is_some() => {
-                    let to = state.offset_at(position.y - state.grab.unwrap_or(0.0));
-                    self.probe(tree, layout, renderer, Some(to));
-                    tree.state.downcast_mut::<State>().last = Some(Instant::now());
-                    shell.capture_event();
-                    shell.request_redraw();
-                    return;
-                }
-                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
-                    if state.grab.take().is_some() =>
-                {
+                Some(Step::End) => {
                     state.last = Some(Instant::now());
                     shell.capture_event();
                     shell.request_redraw();
                     return;
                 }
+                None => {}
+            }
+            match event {
                 Event::Window(window::Event::RedrawRequested(_)) if state.busy() => {
                     shell.request_redraw();
                 }

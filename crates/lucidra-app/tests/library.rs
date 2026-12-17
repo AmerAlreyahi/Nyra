@@ -1113,6 +1113,7 @@ fn tile(s: &State, name: &str) -> Place {
     Place::Tile {
         item,
         id,
+        file: s.library.catalog.as_ref().unwrap().items[item as usize].file,
         from: library::From::Timeline,
     }
 }
@@ -1230,19 +1231,35 @@ fn ac_ctx_1_library_places_show_their_rows_in_the_group_order() {
     open_menu(&mut s, photo, Point::new(10.0, 10.0));
     assert_eq!(
         actions(&s),
-        [Open, AddFavorite, Copy, ShowInFolder, OpenWith]
+        [
+            Open,
+            Select,
+            AddFavorite,
+            Copy,
+            ShowInFolder,
+            OpenWith,
+            MoveToTrash
+        ]
     );
     let m = s.ctx.as_ref().unwrap();
     assert_eq!(
         m.breaks(),
-        [false, true, true, true, false],
-        "Favorites and Copy are groups of their own"
+        [false, true, false, true, true, false, true],
+        "Select and Favorites, Copy and Move to Trash are groups of their own"
     );
     let video = tile(&s, "PXL_20261122_0614.mp4");
     open_menu(&mut s, video, Point::new(10.0, 10.0));
     assert_eq!(
         actions(&s),
-        [Play, AddFavorite, Copy, ShowInFolder, OpenWith],
+        [
+            Play,
+            Select,
+            AddFavorite,
+            Copy,
+            ShowInFolder,
+            OpenWith,
+            MoveToTrash
+        ],
         "a video plays"
     );
     let root = root_dir(&s, 0);
@@ -1287,6 +1304,7 @@ fn ac_ctx_1_an_offline_tile_dims_show_in_folder_and_open_with() {
     let place = Place::Tile {
         item: offline,
         id: cat.items[offline as usize].id,
+        file: cat.items[offline as usize].file,
         from: library::From::Timeline,
     };
     open_menu(&mut s, place, Point::new(10.0, 10.0));
@@ -1542,9 +1560,11 @@ fn review_ctx_menus_find_their_item_and_folder_again_after_a_reload() {
     // a tile whose position moved (the place says 0, its id is elsewhere)
     let (item, id) = item_named(&s, "IMG_2047.HEIC");
     assert_ne!(item, 0);
+    let file = s.library.catalog.as_ref().unwrap().items[item as usize].file;
     let moved = Place::Tile {
         item: 0,
         id,
+        file,
         from: library::From::Timeline,
     };
     let _ = s.update(Message::Ctx(ctx::Msg::Open(moved, Point::ORIGIN, false)));
@@ -1554,6 +1574,7 @@ fn review_ctx_menus_find_their_item_and_folder_again_after_a_reload() {
         Place::Tile {
             item,
             id,
+            file,
             from: library::From::Timeline
         }
     );

@@ -412,7 +412,7 @@ impl Viewer {
             Key::PreviousPhoto => Msg::Go(Go::Previous),
             Key::PrevFrame => Msg::Anim(anim::Msg::StepFrame(-1)),
             Key::NextFrame => Msg::Anim(anim::Msg::StepFrame(1)),
-            Key::Trash => Msg::Files(files::Act::Trash),
+            Key::Trash => Msg::Files(files::Act::Ask),
             Key::Rename => Msg::Files(files::Act::Rename),
             Key::Undo => Msg::Files(files::Act::Undo),
             Key::Favourite => Msg::Favourite,

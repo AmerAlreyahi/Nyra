@@ -203,6 +203,11 @@ impl State {
                 .enter(widget_in, panel_in, Instant::now(), reduced);
         }
         self.apply();
+        // the selection follows the grid (a new catalog, filter or page), and the tile the keyboard
+        // went to takes the focus once it is built (after `apply`: the language is current)
+        self.select.relabel(crate::i18n::s());
+        let focus = self.follow_select();
+        let task = Task::batch([task, focus]);
         self.want_thumbs();
         // Recently played's covers, only while the Music page is on screen (owner 2026-12-12)
         if self.route() == Route::Music && !self.expanded() && !self.viewer.shown {
@@ -216,6 +221,9 @@ impl State {
     pub(super) fn step(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Ctx(m) => return self.ctx_msg(m),
+            Message::Tile(item, key, from) => return self.tile_press(item, key, from),
+            Message::Select(m) => return self.select_msg(m),
+            Message::Undo(m) => return self.undo_msg(m),
             // one Esc closes one thing: an open menu (its submenu first) before anything else
             Message::Escape | Message::EscapeCaptured if self.ctx.is_some() => {
                 match self.ctx.as_mut().and_then(|m| m.sub.take()) {
@@ -401,7 +409,7 @@ impl State {
                     return self.remember_focus();
                 }
                 Modal::Settings(_) | Modal::Search => self.modal = Modal::Shortcuts,
-                Modal::RemoveFolder(..) => {}
+                Modal::RemoveFolder(..) | Modal::Trash => {}
             },
             Message::CloseModal => return self.close_modal(),
             // Esc (AC-FP-9): the Player's own order (a menu, the resume card, full screen), then
@@ -448,6 +456,10 @@ impl State {
             }
             Message::Escape if self.modal == Modal::None && self.player.focus.is_some() => {
                 self.player.focus = None;
+            }
+            // Esc ends a selection (the grid's own Esc, before a search ends)
+            Message::Escape if self.modal == Modal::None && self.select.active() => {
+                self.select.clear();
             }
             // Esc closes the Music filter's checklist, or empties its suggestions
             Message::Escape | Message::EscapeCaptured
@@ -703,6 +715,10 @@ impl State {
                 self.settings.general.start_last = on;
                 self.remember();
             }
+            Message::AskTrash(on) => {
+                self.settings.general.ask_trash = on;
+                self.remember();
+            }
             Message::ClearResume => {
                 self.settings.video.resume.clear();
                 self.remember();
@@ -856,6 +872,10 @@ impl State {
                 }
                 if self.current.moving() {
                     tasks.push(self.update(Message::Current(current::Msg::Frame(now))));
+                }
+                // (a rectangle held near the grid's edge scrolls it, on this same clock)
+                if self.select.sweeping() {
+                    tasks.push(self.update(Message::Select(crate::select::Msg::Frame(now))));
                 }
                 return Task::batch(tasks);
             }

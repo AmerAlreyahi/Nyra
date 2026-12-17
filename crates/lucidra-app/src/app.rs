@@ -104,6 +104,9 @@ pub enum Modal {
     /// the Settings page it was asked from (Settings › Library's Remove: the dialog comes back
     /// when it closes; owner 2026-12-12).
     RemoveFolder(i64, Option<SettingsPage>),
+    /// "Move to Trash" asks first (`State::trash_ask`): the approved delete card over the grid,
+    /// from the grids, their menus and the Viewer's Del (docs/specs/selection.md AC-SEL-5).
+    Trash,
 }
 
 #[derive(Debug, Clone)]
@@ -120,6 +123,8 @@ pub enum Message {
     ViewerLoop(bool),
     /// Settings › General › Start page: `true` = the page that was open last.
     StartLast(bool),
+    /// Settings › General › Ask before moving to Trash.
+    AskTrash(bool),
     /// Settings › Network & privacy › Resume positions › Clear.
     ClearResume,
     /// Settings › About: the licence text shown or hidden.
@@ -249,6 +254,13 @@ pub enum Message {
     DropOver(bool),
     /// The right-click menus (`context.rs`).
     Ctx(context::Msg),
+    /// A press on a library tile, from every grid: the one place it is decided whether it opens,
+    /// starts a selection, toggles or extends one (`select`).
+    Tile(u32, crate::select::Key, library::From),
+    /// The selection (`select.rs`): its bars, keys, rectangle and the delete card.
+    Select(crate::select::Msg),
+    /// The Undo toast of Move to Trash (`undo.rs`).
+    Undo(crate::undo::Msg),
     /// The confirm of "Remove folder from library…" said Remove.
     RemoveFolderConfirmed(i64),
     /// Settings › Library's Remove on a root: it asks first, as the menu row does (owner
@@ -402,6 +414,14 @@ pub struct State {
     pub os_scale: f32,
     /// The window's monitor in the OS's logical px (`None` until iced reports it).
     pub screen: Option<(f32, f32)>,
+    /// The selection of the grid on screen (`select.rs`).
+    pub select: crate::select::Selection,
+    /// Everything Move to Trash put in the trash that Undo can bring back (`undo.rs`).
+    pub undo: crate::undo::Stack,
+    /// A Move to Trash waiting on its confirm card.
+    pub trash_ask: Option<crate::select::Ask>,
+    /// A trash or an Undo that failed: when, and the line to say (a few seconds).
+    pub trash_failed: Option<(Instant, String)>,
     /// The open right-click menu (one at a time: two menus never stack).
     pub ctx: Option<context::Menu>,
     /// A launch from a menu that failed (Open with, Show in folder), said at the window's

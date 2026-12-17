@@ -42,6 +42,7 @@ fn catalog(songs: &[Spec]) -> Catalog {
             date: *date,
             duration_ms: *ms,
             favorite: false,
+            file: 0,
         });
         cat.songs.push(Song {
             item: i as u32,

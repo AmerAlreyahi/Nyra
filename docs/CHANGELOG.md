@@ -6,6 +6,18 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
 
 ## [Unreleased]
 
+### Added
+- **Select many, in every grid** (Timeline, Folders, Videos, Search, Favorites): Ctrl/Cmd-click, the
+  check circle on a tile, Shift-click for a range, Ctrl/Cmd+A, a rectangle dragged over the empty
+  space (it scrolls the grid near the edges), or right-click › Select. Arrows, Space, Enter, Delete
+  and Esc work on the focused tile. A bar at the bottom has Favorite, Trash and clear; each day has
+  Select day. Filters and searches keep only what is still shown.
+- **Move to Trash asks first** (the new card, with "Don't ask again"; Settings › General › Ask before
+  moving to Trash brings it back), for a selection, a tile's menu and the Viewer's Del.
+- **One Undo for every delete:** "7 moved to Trash · Undo all"; the arrow opens the last five, each
+  with its own Undo; Ctrl/Cmd+Z puts back the last delete. The Viewer's deletes stay undoable after
+  it closes. Undo all reads the OS trash once, however many files.
+
 ## [0.1.0] - 2026-12-16
 
 The first public release, on GitHub only (the Microsoft Store waits for 1.0.0). Nyra opens

@@ -1,1 +1,9 @@
 # Workspace-wide clippy settings. The gate runs `cargo clippy --all-targets -- -D warnings`.
+
+# One trash path and one undo path for the whole app (docs/specs/selection.md, "Fix once, guard
+# forever"): only `lucidra-app/src/files.rs` calls the platform's trash, with an `#[allow]`.
+disallowed-methods = [
+    { path = "lucidra_platform::trash::trash", reason = "move files to the trash through crate::files::trash_many" },
+    { path = "lucidra_platform::trash::restore", reason = "put files back through crate::files::restore_many" },
+    { path = "lucidra_platform::trash::restore_many", reason = "put files back through crate::files::restore_many" },
+]

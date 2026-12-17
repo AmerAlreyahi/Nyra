@@ -229,7 +229,7 @@ impl State {
                 self.viewer_msg(viewer::Msg::Files(viewer::files::Act::Rename))
             }
             (Place::ViewerImage | Place::ViewerError, Action::MoveToTrash) => {
-                self.viewer_msg(viewer::Msg::Files(viewer::files::Act::Trash))
+                self.viewer_msg(viewer::Msg::Files(viewer::files::Act::Ask))
             }
             (Place::ViewerImage, Action::OpenWith) => file(self.viewer.current().cloned(), true),
             (Place::ViewerImage, Action::CopyImage) => self.copy_image(),
@@ -237,8 +237,27 @@ impl State {
                 self.favourite_shown()
             }
             // a library tile
-            (Place::Tile { item, id, from }, Action::Open | Action::Play) => {
-                self.library_msg(library::Msg::Open(item, id, from))
+            (
+                Place::Tile {
+                    item,
+                    id,
+                    file,
+                    from,
+                },
+                Action::Open | Action::Play,
+            ) => self.open_tile(item, crate::select::Key { asset: id, file }, from),
+            (Place::Tile { id, file, .. }, Action::Select) => {
+                self.select_msg(crate::select::Msg::Pick(crate::select::Key {
+                    asset: id,
+                    file,
+                }))
+            }
+            (Place::Tile { id, file, .. }, Action::MoveToTrash) => {
+                let key = crate::select::Key { asset: id, file };
+                self.select_msg(match self.select.has(&key) {
+                    true => crate::select::Msg::Trash,
+                    false => crate::select::Msg::TrashTile(key),
+                })
             }
             (Place::Tile { id, .. }, Action::AddFavorite | Action::RemoveFavorite) => {
                 self.library_msg(library::Msg::Favorite(id, action == Action::AddFavorite))
@@ -419,7 +438,7 @@ impl State {
         }
     }
 
-    pub(super) fn close_modal(&mut self) -> Task<Message> {
+    pub(crate) fn close_modal(&mut self) -> Task<Message> {
         // (the confirm asked from Settings › Library goes back to it)
         if let Modal::RemoveFolder(_, Some(page)) = self.modal {
             self.modal = Modal::Settings(page);

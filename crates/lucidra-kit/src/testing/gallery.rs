@@ -1209,6 +1209,56 @@ fn tooltip_sheet() {
     sheet("tooltip", Size::new(180.0, 130.0), &rows);
 }
 
+/// The selection's parts (`docs/specs/selection.md`): a tile's ring, check and hover check, the
+/// check box, the glass words in a bar, and the dragged rectangle.
+#[test]
+fn selection_sheet() {
+    use crate::anim::{Look, Pick, Reactive};
+    use crate::glass_words::{self, Tone};
+    let tile = |selecting: bool, selected: bool, hover: Option<f32>| -> Element<'static, ()> {
+        let pic = container(iced::widget::Space::new().width(120).height(64))
+            .style(|_| container::Style::default().background(c().hover));
+        let mut r = Reactive::new(pic, Look::MEDIA).radius(6.0).pick(Pick {
+            selecting,
+            selected,
+            ring: true,
+            press: (),
+        });
+        if let Some(h) = hover {
+            r = r.posed(h);
+        }
+        r.into()
+    };
+    let rows = vec![
+        row("ring", Act::Rest, move |_| tile(true, false, None)),
+        row("selected", Act::Rest, move |_| tile(true, true, None)),
+        row("hover check", Act::Rest, move |_| {
+            tile(false, false, Some(1.0))
+        }),
+        row("check box", Act::Rest, |ar| {
+            crate::checkbox::checkbox(s(ar, "Don't ask again", "عدم السؤال مجددًا"), false, ())
+        }),
+        row("check box on", Act::Rest, |ar| {
+            crate::checkbox::checkbox(s(ar, "Don't ask again", "عدم السؤال مجددًا"), true, ())
+        }),
+        row("glass words", Act::Rest, |ar| {
+            crate::chrome::bar(vec![vec![
+                glass_words::word(s(ar, "Favorite", "تفضيل"), Tone::Plain, ()),
+                glass_words::word(s(ar, "Trash", "السلة"), Tone::Danger, ()),
+                glass_words::close(()),
+            ]])
+        }),
+        row("drag", Act::Rest, |_| {
+            crate::drag_area::area(
+                container(iced::widget::Space::new().width(160).height(64)),
+                Some((Point::new(20.0, 8.0), Point::new(120.0, 52.0))),
+                |_| (),
+            )
+        }),
+    ];
+    sheet("selection", Size::new(200.0, 80.0), &rows);
+}
+
 /// `button::dot`: a control minimised to a dot (the live controller).
 #[test]
 fn button_dot_sheet() {

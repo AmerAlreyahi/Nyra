@@ -35,7 +35,13 @@ pub enum Place {
     ViewerError,
     /// A library grid tile: the catalog's item, its id (a catalog that came in between finds it
     /// again) and the grid it is in (§3.4).
-    Tile { item: u32, id: Id, from: From },
+    Tile {
+        item: u32,
+        id: Id,
+        /// The tile's own path key (a twin copy of the asset is another tile: `select::Key`).
+        file: u64,
+        from: From,
+    },
     /// A folder's row in the Folders tree; a root's row when it has no parent (§3.6). `path` is
     /// its identity (a catalog reload renumbers the folders; roots never nest, so a folder's
     /// path names one folder), `dir` where it was last seen.
@@ -99,6 +105,8 @@ pub enum Action {
     CopyImage,
     Paste,
     SelectAll,
+    /// A library tile: start a selection with it, or toggle it.
+    Select,
     ShowInFolder,
     OpenWith,
     OpenFile,
@@ -208,6 +216,7 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::AddFavorite => v(s.m_add_favorite, None, Icon::Heart, Organise),
         Action::RemoveFavorite => v(s.m_remove_favorite, None, Icon::Heart, Organise),
         Action::Rename => v(s.v_rename, Some("F2"), Icon::Pencil, Organise),
+        Action::Select => v(s.m_select, None, Icon::CircleCheck, Organise),
         Action::MoveToTrash => v(s.v_trash, Some("Del"), Icon::Trash, Destructive),
         // (a submenu of the Organise group, beside Rename: unlike the Player's, it acts on the file)
         Action::SetWallpaper => Vocab {
@@ -323,6 +332,10 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             rows.push(Row::when(Copy, !offline));
             rows.push(Row::when(ShowInFolder, !offline));
             rows.push(Row::when(OpenWith, !offline));
+            // (the selection: Select starts or toggles it; Move to Trash acts on the selection
+            // when the tile is part of one, else on this tile alone: AC-SEL-5)
+            rows.push(Row::on(Select));
+            rows.push(Row::on(MoveToTrash));
             // (a song has its own heart in the Player, not here)
             if let Some(it) = lib
                 .catalog
@@ -415,15 +428,22 @@ impl Place {
     pub fn found(&self, state: &State) -> Option<Place> {
         let cat = state.library.catalog.as_ref();
         match self {
-            Place::Tile { item, id, from } => {
+            Place::Tile {
+                item,
+                id,
+                file,
+                from,
+            } => {
                 let cat = cat?;
+                let same = |it: &lucidra_library::Item| it.id == *id && it.file == *file;
                 let item = match cat.items.get(*item as usize) {
-                    Some(it) if it.id == *id => *item,
-                    _ => cat.items.iter().position(|it| it.id == *id)? as u32,
+                    Some(it) if same(it) => *item,
+                    _ => cat.items.iter().position(same)? as u32,
                 };
                 Some(Place::Tile {
                     item,
                     id: *id,
+                    file: *file,
                     from: *from,
                 })
             }

@@ -2,6 +2,7 @@
 //! One tile, a section head and a reflowed row.
 
 use super::*;
+use crate::select::Key;
 use iced::widget::{column, row};
 
 /// `virtual_rows` while the tiles glide (`Reflow`): each tile near the screen, in the old layout or
@@ -92,36 +93,58 @@ pub(super) fn reflow_rows<'a>(
 
 /// A day's heading row: `Today  Saturday 6 December · 7 items`.
 pub(super) fn section_head<'a>(
-    lib: &'a library::Library,
+    state: &'a State,
     which: Which,
     sec: u32,
     h: f32,
     thin: bool,
     s: &'static Strings,
 ) -> Element<'a, Message> {
+    let lib = &state.library;
     let (sections, days) = lib.sections_of(which);
     let day = days.get(sec as usize).copied().unwrap_or(0);
     let n = sections.get(sec as usize).map_or(0, |x| x.len as usize);
     let (head, line) = section_words(day, lib.today, n, s);
+    // (selecting here: "· 3 selected" and Select day / Deselect day; the counts are cached per
+    // change, so a frame counts nothing)
+    let picked = match (state.select.active_in(which), lib.catalog.as_ref()) {
+        (true, Some(cat)) => state
+            .select
+            .day_counts(
+                lib.select_stamp(),
+                which,
+                cat,
+                lib.items_of(which),
+                sections,
+            )
+            .get(sec as usize)
+            .copied(),
+        _ => None,
+    };
+    let line = match picked {
+        Some(k) => format!("{line}{}", crate::select::view::day_words(k, s)),
+        None => line,
+    };
     // (the Tiny level: a thin label)
     let (role, pad) = match thin {
         true => (Role::META_STRONG, 4.0),
         false => (SECTION_HEAD, 10.0),
     };
-    container(
-        dir::row([
-            text::text(role, head).into(),
-            text::sub(Role::NOTE, line).into(),
-        ])
-        .spacing(10)
-        .align_y(Alignment::End),
-    )
-    .height(h)
-    .width(Fill)
-    .align_x(dir::start())
-    .align_y(Alignment::End)
-    .padding(Padding::ZERO.bottom(pad))
-    .into()
+    let mut parts: Vec<Element<'a, Message>> = vec![
+        text::text(role, head).into(),
+        text::sub(Role::NOTE, line).into(),
+    ];
+    if let Some(k) = picked {
+        parts.push(Space::new().width(Fill).into());
+        parts.push(crate::select::view::day_link(sec, k, n, s));
+    }
+    container(dir::row(parts).spacing(10).align_y(Alignment::End))
+        .height(h)
+        .width(Fill)
+        .align_x(dir::start())
+        .align_y(Alignment::End)
+        .padding(Padding::ZERO.bottom(pad))
+        .into()
 }
 
 /// A section heading's role (the canvas's 17 px semibold; the kit's nearest, 16 px).
@@ -218,9 +241,20 @@ pub(super) fn tile<'a>(
     };
     // (hover: the picture zooms inside its still frame, a soft outline and, for a video or a track,
     // a play icon fade in: `Look::MEDIA`, AC-CH-3; a still tile of a gliding reflow has no hover)
+    let key = Key::of(it);
     let pic: Element<'a, Message> = {
+        // (the selection's marks: the outline, the ring and the check; a press on the disc is the
+        // tile's own toggle; a year card's cover has none, and Tiny only the outline)
+        let selecting = state.select.active();
         let r = lucidra_kit::anim::Reactive::new(pic, lucidra_kit::anim::Look::MEDIA)
-            .radius(m::TILE_RADIUS);
+            .radius(m::TILE_RADIUS)
+            .posed_if(state.select.posed(&key).then_some(1.0))
+            .pick(lucidra_kit::anim::Pick {
+                selecting,
+                selected: selecting && state.select.has(&key),
+                ring: pill && from != From::Cover,
+                press: Message::Select(crate::select::Msg::Check(item, key, from)),
+            });
         match it.kind {
             Kind::Image => r.into(),
             Kind::Video | Kind::Audio => r.play().into(),
@@ -300,13 +334,30 @@ pub(super) fn tile<'a>(
         .height(h)
         .style(|_, _| button::Style::default());
     // (the tile's frame never moves on hover or press: only its picture zooms, above)
-    let stop = focus::press(b, m::TILE_RADIUS, Some(lm(Msg::Open(item, it.id, from))));
+    // (every grid's tile sends `Message::Tile`: the one place a press is decided; its keys while
+    // it has the focus: the arrows, Space, Enter, Delete, Esc)
+    let stop = focus::press(b, m::TILE_RADIUS, Some(Message::Tile(item, key, from))).keys(
+        move |k, mods| {
+            crate::select::Act::of(k, mods)
+                .map(|a| Message::Select(crate::select::Msg::Key(item, key, from, a)))
+        },
+    );
+    // (only the keyboard's tile has an id: the arrows move the focus to it)
+    let stop = match state.select.cursor() == Some(key) {
+        true => stop.id(key.tile_id()),
+        false => stop,
+    };
     // (flow 7 §3.4: the tile's menu; while it is open the tile wears the board's 2 px accent
     // ring, AC-CTX-3)
     let id = it.id;
     let stop = lucidra_kit::context_menu::area(stop, false, move |at, key| {
         Message::Ctx(crate::context::Msg::Open(
-            crate::context::Place::Tile { item, id, from },
+            crate::context::Place::Tile {
+                item,
+                id,
+                file: it.file,
+                from,
+            },
             at,
             key,
         ))

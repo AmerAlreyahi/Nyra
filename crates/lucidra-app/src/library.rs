@@ -174,6 +174,8 @@ pub enum Msg {
     Open(u32, Id, From),
     /// The year rail: scroll the Timeline to `y`.
     Jump(f32),
+    /// The year rail dragged to this offset: the grid follows the pointer, no glide.
+    Scrub(f32),
     /// Settings / empty state / tree: the system's folder dialog; what it picked.
     PickFolder,
     Picked(Option<PathBuf>),
@@ -536,6 +538,8 @@ mod ask;
 mod catalog;
 mod dirs;
 mod files;
+#[cfg(test)]
+pub(crate) use files::patched_for_tests;
 mod music;
 mod scrolling;
 mod tasks;

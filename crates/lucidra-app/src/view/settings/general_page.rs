@@ -25,6 +25,21 @@ pub(super) fn general<'a>(
         Spot::StartPage,
         mark,
     );
+    // (Ask before moving to Trash: a plain switch until SET-GEN redraws this page, AC-SEL-5)
+    let ask = setting_row(
+        s.ask_trash,
+        s.ask_trash_d,
+        container(lucidra_kit::segmented::boolean(
+            s.ask_trash,
+            [s.off, s.on],
+            state.settings.general.ask_trash,
+            Message::AskTrash,
+        ))
+        .width(56)
+        .into(),
+        Spot::AskTrash,
+        mark,
+    );
     let sheet = setting_row(
         s.shortcuts_title,
         s.open_shortcuts_d,
@@ -55,7 +70,7 @@ pub(super) fn general<'a>(
         mark,
     );
     vec![
-        column![heading(s.sec_basics), start].spacing(4).into(),
+        column![heading(s.sec_basics), start, ask].spacing(4).into(),
         column![heading(s.sec_language), language].spacing(4).into(),
         column![heading(s.sec_help), sheet].spacing(4).into(),
     ]

@@ -197,6 +197,20 @@ pub fn view(state: &State) -> Element<'_, Message> {
         ]
         .into(),
         // (a confirm asked from the tree; from Settings it is `with_confirm`'s)
+        // (the delete card: low over the grid, centred left to right, the page dimmed)
+        Modal::Trash => stack![
+            modal::over_fading_low(
+                base,
+                || crate::select::view::trash_card(state, s),
+                Message::Select(crate::select::Msg::Cancel),
+                alpha,
+                shift,
+                ghost,
+                crate::select::view::CONFIRM_LIFT * state.window_size.height,
+            ),
+            caption_layer(state, s)
+        ]
+        .into(),
         Modal::RemoveFolder(id, _) => stack![
             modal::over_fading(
                 base,
@@ -222,8 +236,13 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let target = state.drop_over.view(state.now, None, |_| drop_target());
     let none = || Space::new().into();
     let copied = context::copied(state, s);
+    // the selection's action bar and the Undo toast stand over the page, empty at rest
+    let bar = crate::select::view::action_bar(state, s);
+    let toasts = crate::undo::view::layer(state, s);
     let window: Element<'_, Message> = stack![
         window,
+        bar,
+        toasts,
         menu.unwrap_or_else(none),
         failure.unwrap_or_else(none),
         copied.unwrap_or_else(none),

@@ -28,6 +28,7 @@ fn item(n: u8, kind: Kind, name: &str, date: i64, favorite: bool) -> Item {
         date,
         duration_ms: 0,
         favorite,
+        file: 0,
     }
 }
 
@@ -288,6 +289,7 @@ fn ac_fav_1_a_tiles_menu_toggles_photos_and_videos_not_songs() {
         Place::Tile {
             item: i as u32,
             id: cat.items[i].id,
+            file: cat.items[i].file,
             from: From::Timeline,
         }
     };

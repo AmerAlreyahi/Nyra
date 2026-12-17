@@ -17,6 +17,7 @@ fn item(n: u8, kind: Kind, dir: u32, name: &str, size: u64) -> Item {
         date: 100 - i64::from(n),
         duration_ms: 0,
         favorite: false,
+        file: 0,
     }
 }
 
@@ -139,4 +140,28 @@ fn ac_tr_3_renamed_is_the_same_item_under_a_new_name() {
     assert_eq!(c.find(Path::new("/pics/trip/b.jpg")), None);
     assert_eq!(c.items[3].id, base.items[3].id);
     assert!(base.renamed(9, OsStr::new("x")).is_none());
+}
+
+/// AC-SEL-5: a batch of trashes is ONE copy of the catalog, and it ends where the same
+/// removals one by one would.
+#[test]
+fn ac_sel_5_without_many_is_one_pass_and_equals_removing_one_by_one() {
+    let base = tree();
+    let many = base.without_many(&[4, 1, 1, 9]).unwrap();
+    let one_by_one = base.without(4).unwrap().without(1).unwrap();
+    assert_eq!(many, one_by_one);
+    assert_eq!(many.items.len(), 3);
+    assert_eq!((many.dirs[0].total, many.dirs[1].total), (3, 1));
+    assert_eq!(many.timeline, vec![0, 2]);
+    assert!(base.without_many(&[9]).is_none());
+    assert!(base.without_many(&[]).is_none());
+}
+
+/// AC-SEL-5: Favorite on a selection is one copy too.
+#[test]
+fn ac_sel_5_favored_many_marks_each_in_one_copy() {
+    let c = tree().favored_many(&[0, 3, 99], true).unwrap();
+    let marked: Vec<bool> = c.items.iter().map(|i| i.favorite).collect();
+    assert_eq!(marked, [true, false, false, true, false]);
+    assert!(tree().favored_many(&[99], true).is_none());
 }

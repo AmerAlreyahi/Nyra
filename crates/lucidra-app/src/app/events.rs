@@ -143,6 +143,13 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
                     "o" => Some(Message::Open),
                     // (a text field's own Ctrl+C copies its text: only when none has the focus)
                     "c" if free && !modifiers.shift() => Some(Message::CopyKey),
+                    // Select all and Undo (a field's own Ctrl+A / Ctrl+Z keep the key: `free`)
+                    "a" if free && !modifiers.shift() => {
+                        Some(Message::Select(crate::select::Msg::AllKey))
+                    }
+                    "z" if free && !modifiers.shift() => {
+                        Some(Message::Undo(crate::undo::Msg::Last))
+                    }
                     _ => None,
                 }
             }

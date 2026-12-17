@@ -24,6 +24,28 @@ impl Library {
         )
     }
 
+    /// ♥ `on` for every asset in `ids` (a selection): one database write per asset on the
+    /// database's thread, ONE copy of the catalog for the batch (AC-SEL-5).
+    pub fn favorite_many(&mut self, ids: &[Id], on: bool) -> Task<Msg> {
+        for id in ids {
+            self.send(Cmd::Favorite(*id, on));
+        }
+        let Some(cat) = self.catalog.clone() else {
+            return Task::none();
+        };
+        let wanted: HashSet<Id> = ids.iter().copied().collect();
+        let made_at = self.generation;
+        Task::perform(
+            crate::jobs::blocking("lucidra-library-edit", move || {
+                let items: Vec<u32> = (0..cat.items.len() as u32)
+                    .filter(|&i| wanted.contains(&cat.items[i as usize].id))
+                    .collect();
+                cat.favored_many(&items, on).map(Arc::new)
+            }),
+            move |r| Msg::Patched(made_at, r.flatten()),
+        )
+    }
+
     /// The item holding asset `id`.
     fn find_id(&self, id: &Id) -> Option<u32> {
         let cat = self.catalog.as_ref()?;
