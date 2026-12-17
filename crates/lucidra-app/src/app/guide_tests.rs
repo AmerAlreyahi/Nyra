@@ -712,7 +712,7 @@ fn ac_onboard_guard_one_confirm() {
     let mut cards = 0;
     for e in std::fs::read_dir("src/view/onboarding").unwrap().flatten() {
         let src = std::fs::read_to_string(e.path()).unwrap();
-        cards += src.matches("s.optin_a").count();
+        cards += src.matches("s.faces_ask_a").count();
     }
     assert_eq!(cards, 1, "one confirm card builder");
 }

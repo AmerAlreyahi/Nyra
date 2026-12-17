@@ -14,7 +14,7 @@ use super::{Message, g};
 use crate::i18n::Strings;
 use crate::onboarding::Msg;
 
-/// The confirm: `optin_t`, the one action with its line, and Cancel (focused, so Enter cancels).
+/// The confirm: `faces_ask_t`, the one action with its line, and Cancel (focused, so Enter cancels).
 /// Over a dim that takes the press (a press outside is Cancel).
 pub fn confirm<'a>(s: &'static Strings) -> Element<'a, Message> {
     let action = focus::press(
@@ -22,10 +22,10 @@ pub fn confirm<'a>(s: &'static Strings) -> Element<'a, Message> {
             dir::row([
                 icon::icon(Icon::Scan, 20.0).color(c().accent).into(),
                 column![
-                    container(text::text(Role::CHOICE_TITLE, s.optin_a))
+                    container(text::text(Role::CHOICE_TITLE, s.faces_ask_a))
                         .width(Fill)
                         .align_x(dir::start()),
-                    container(text::sub(Role::CHOICE_DESC, s.optin_d))
+                    container(text::sub(Role::CHOICE_DESC, s.faces_ask_d))
                         .width(Fill)
                         .align_x(dir::start()),
                 ]
@@ -48,12 +48,12 @@ pub fn confirm<'a>(s: &'static Strings) -> Element<'a, Message> {
     );
     let card = container(
         column![
-            container(text::sub(Role::CHOICE_DESC, s.optin_t))
+            container(text::sub(Role::CHOICE_DESC, s.faces_ask_t))
                 .width(Fill)
                 .align_x(dir::start()),
             action,
             dir::row([
-                text::muted(Role::CHOICE_DESC, s.optin_slow).into(),
+                text::muted(Role::CHOICE_DESC, s.faces_ask_slow).into(),
                 Space::new().width(Fill).into(),
                 kit_button::cancel(
                     kit_button::label(s.m_cancel).font(text::weight(iced::font::Weight::Semibold)),
