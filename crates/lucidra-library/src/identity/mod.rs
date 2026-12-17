@@ -27,7 +27,10 @@ pub mod missing;
 /// that references `assets(id)` and is in neither list fails the schema guard (`guard_tests`).
 pub const FORK_COPIED_TABLES: &[&str] = &[];
 /// Tables that reference `assets(id)` and are per path, not per item: a fork leaves them be.
-pub const FORK_NOT_COPIED_TABLES: &[&str] = &["asset_paths", "gone_paths"];
+/// `tags` and `ml_done` are derived from the bytes (rules and models write them when the fork's
+/// path is scanned), so a fork makes its own.
+// ponytail: tags a user makes by hand (none yet) join `FORK_COPIED_TABLES` when they exist.
+pub const FORK_NOT_COPIED_TABLES: &[&str] = &["asset_paths", "gone_paths", "tags", "ml_done"];
 
 /// Migration 5 (ADR 0024): the content id beside the item id, missing items, the OS file key, the
 /// root's volume, and the paths that went away. `asset_paths` is rebuilt so that it too deletes
@@ -181,6 +184,9 @@ pub(crate) fn put(cx: &Cx, f: &NewPath<'_>) -> rusqlite::Result<()> {
                 .prepare_cached("SELECT content_id FROM assets WHERE id = ?1")?
                 .query_row(params![p.item], |r| r.get(0))?;
             let item = if now_content.as_deref() == Some(content.as_str()) {
+                // (the same bytes, a path scanned again: its facts are read again, an edit of
+                // the metadata or a newer reader (schema 6 marks every image) shows at once)
+                set_facts(cx, &p.item, &content, f.facts)?;
                 p.item.clone()
             } else if p.by_path && !p.rekey && other_live_path(cx, &p.item, f.root, &rel)? {
                 // one copy of several was edited: it becomes an item of its own (rule 5)
@@ -319,6 +325,9 @@ macro_rules! run_with_facts {
             (Some(w), Some(h)) if h > 0 => Some(f64::from(w) / f64::from(h)),
             _ => None,
         };
+        // (the screenshot and selfie flags are an image's: NULL for the rest)
+        let is_screenshot = (f.kind == crate::Kind::Image).then_some(i64::from(f.is_screenshot));
+        let is_selfie = (f.kind == crate::Kind::Image).then_some(i64::from(f.is_selfie));
         $st.execute(params![
             $id,
             $content,
@@ -331,8 +340,12 @@ macro_rules! run_with_facts {
             f.orientation,
             f.duration_ms.map(|d| d as i64),
             f.taken_at,
+            f.taken_sub_ms,
             f.modified_at,
             f.camera,
+            f.lens,
+            is_screenshot,
+            is_selfie,
             f.title,
             f.artist,
             f.album,
@@ -377,10 +390,11 @@ fn insert_new(cx: &Cx, content: &str, f: &Facts) -> rusqlite::Result<String> {
 fn insert(cx: &Cx, id: &str, content: &str, f: &Facts) -> rusqlite::Result<()> {
     let mut st = cx.conn.prepare_cached(
         "INSERT INTO assets(id, content_id, kind, ext, size, width, height, aspect, \
-             orientation, duration_ms, taken_at, modified_at, camera_model, title, artist, album, \
-             track_no, disc_no, year, genre, audio_codec, updated_at) \
+             orientation, duration_ms, taken_at, taken_sub_ms, modified_at, camera_model, lens, \
+             is_screenshot, is_selfie, title, artist, album, track_no, disc_no, year, genre, \
+             audio_codec, updated_at) \
              VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-             ?18, ?19, ?20, ?21, ?22)",
+             ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
     )?;
     run_with_facts!(st, id, content, f, cx.now)?;
     let payload = format!("{{\"kind\":\"{}\",\"size\":{}}}", f.kind.as_str(), f.size);
@@ -389,20 +403,27 @@ fn insert(cx: &Cx, id: &str, content: &str, f: &Facts) -> rusqlite::Result<()> {
 
 /// `item`'s bytes changed: its content id and every fact are the file's now (user data stays).
 fn refresh(cx: &Cx, item: &str, content: &str, f: &Facts) -> rusqlite::Result<()> {
-    let mut st = cx.conn.prepare_cached(
-        "UPDATE assets SET content_id = ?2, kind = ?3, ext = ?4, size = ?5, width = ?6, \
-             height = ?7, aspect = ?8, orientation = ?9, duration_ms = ?10, taken_at = ?11, \
-             modified_at = ?12, camera_model = ?13, title = ?14, artist = ?15, album = ?16, \
-             track_no = ?17, disc_no = ?18, year = ?19, genre = ?20, audio_codec = ?21, \
-             updated_at = ?22 WHERE id = ?1",
-    )?;
-    run_with_facts!(st, item, content, f, cx.now)?;
+    set_facts(cx, item, content, f)?;
     cx.log(
         "asset",
         item,
         "update",
         Some(&format!("{{\"content\":\"{content}\"}}")),
     )
+}
+
+/// `item`'s facts are the file's now (its content id as given); nothing is logged.
+fn set_facts(cx: &Cx, item: &str, content: &str, f: &Facts) -> rusqlite::Result<()> {
+    let mut st = cx.conn.prepare_cached(
+        "UPDATE assets SET content_id = ?2, kind = ?3, ext = ?4, size = ?5, width = ?6, \
+             height = ?7, aspect = ?8, orientation = ?9, duration_ms = ?10, taken_at = ?11, \
+             taken_sub_ms = ?12, modified_at = ?13, camera_model = ?14, lens = ?15, \
+             is_screenshot = ?16, is_selfie = ?17, title = ?18, artist = ?19, album = ?20, \
+             track_no = ?21, disc_no = ?22, year = ?23, genre = ?24, audio_codec = ?25, \
+             updated_at = ?26 WHERE id = ?1",
+    )?;
+    run_with_facts!(st, item, content, f, cx.now)?;
+    Ok(())
 }
 
 /// The path of an edited copy gets an item of its own, with a copy of the user's data (rule 5).

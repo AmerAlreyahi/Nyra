@@ -17,6 +17,7 @@ pub(super) fn scroll_both(y: f32) -> Task<Msg> {
         to(VIDEOS_ID),
         to(RESULTS_ID),
         to(FAVORITES_ID),
+        to(CATEGORY_ID),
     ])
 }
 

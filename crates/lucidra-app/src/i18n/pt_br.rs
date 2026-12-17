@@ -893,4 +893,7 @@ pub static PT_BR: Strings = Strings {
     wn_5_d: "New versions install automatically. You choose when to restart.",
     wn_changelog: "Full changelog",
     wn_continue: "Continue",
+    cat_page_sub: "{} photos",
+    cat_empty: "No photos in this category yet",
+    cat_show_all: "Show all in {}",
 };

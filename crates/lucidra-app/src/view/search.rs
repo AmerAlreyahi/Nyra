@@ -3,10 +3,11 @@
 //! the Timeline's grid by day (its zoom levels, layout switch, year rail), the count and how long
 //! it took in the head, and "no results" with a way back. Pure.
 use iced::widget::{Space, column, responsive};
-use iced::{Center, Element, Fill};
+use iced::{Center, Element, Fill, Padding};
+use lucidra_kit::button::{self, Kind as BtnKind};
 use lucidra_kit::dir;
 use lucidra_kit::empty_state::{self, EmptyState};
-use lucidra_kit::icon::Icon;
+use lucidra_kit::icon::{self, Icon};
 use lucidra_kit::text;
 use lucidra_kit::tokens::Role;
 
@@ -14,6 +15,7 @@ use crate::app::{Message, State};
 use crate::i18n::{self, Strings};
 use crate::library::Which;
 use crate::library::search::Hits;
+use crate::route::Route;
 use crate::settings_search::results;
 
 use super::library::{dated_grid, layout_switch, page as titled};
@@ -24,12 +26,35 @@ pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let grid = state.results_grid().is_some();
     let body: Element<'a, Message> = match (grid, hits.complete) {
         (true, _) => {
-            let grid: Element<'a, Message> =
+            let mut view: Element<'a, Message> =
                 responsive(move |size| dated_grid(state, s, size, mode, Which::Search)).into();
+            if let Some(cat) = lucidra_library::categories::from_search(&hits.query) {
+                let label = i18n::fmt(s.cat_show_all, &[&cat.name(s.app_name == "نيرا")]);
+                let link = button::button(
+                    dir::row([
+                        icon::icon(Icon::Sparkles, 14.0).into(),
+                        text::text(Role::EMPTY_BODY, label).into(),
+                    ])
+                    .spacing(6)
+                    .align_y(Center),
+                    BtnKind::Quiet,
+                    Some(Message::Go(Route::Category(cat.id))),
+                );
+                let bar = iced::widget::container(link)
+                    .width(Fill)
+                    .align_x(dir::start())
+                    .padding(dir::pad(Padding {
+                        top: 8.0,
+                        right: super::library::PAD_X,
+                        bottom: 12.0,
+                        left: super::library::PAD_X,
+                    }));
+                view = column![view, bar].width(Fill).height(Fill).into();
+            }
             // (a library still being scanned: the results are what is indexed so far, and say so)
             match state.indexing_now() {
-                true => column![note(s.sr_indexing), grid].into(),
-                false => grid,
+                true => column![note(s.sr_indexing), view].into(),
+                false => view,
             }
         }
         (false, true) if hits.failed => quiet(s.sr_failed),

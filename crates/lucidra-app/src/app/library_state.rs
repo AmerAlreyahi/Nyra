@@ -32,6 +32,9 @@ impl State {
             Route::Folders => self.library.folder.map(Which::Folder),
             Route::Videos if !self.library.videos.order.is_empty() => Some(Which::Videos),
             Route::Favorites if !self.library.favorites.order.is_empty() => Some(Which::Favorites),
+            Route::Category(_) if !self.library.category.ord.order.is_empty() => {
+                Some(Which::Category)
+            }
             _ => None,
         }
     }
@@ -47,13 +50,11 @@ impl State {
         let mode = self.shape_of(which);
         let seen = which.filter(|_| self.window_size.width > 0.0).map(|w| {
             let width = crate::view::library::grid_width(self.content_width(), true).floor();
-            (
-                w,
-                self.library.generation,
-                self.library.filter,
-                mode,
-                width as u32,
-            )
+            let filter = match w {
+                Which::Category => self.library.category.filter,
+                _ => self.library.filter,
+            };
+            (w, self.library.generation, filter, mode, width as u32)
         });
         let before = std::mem::replace(&mut self.grid_seen, seen);
         let (Some(before), Some(seen)) = (before, seen) else {
@@ -98,6 +99,9 @@ impl State {
             Route::Folders => self.library.folder.map(Which::Folder),
             Route::Videos if !self.library.videos.order.is_empty() => Some(Which::Videos),
             Route::Favorites if !self.library.favorites.order.is_empty() => Some(Which::Favorites),
+            Route::Category(_) if !self.library.category.ord.order.is_empty() => {
+                Some(Which::Category)
+            }
             _ => None,
         }
     }

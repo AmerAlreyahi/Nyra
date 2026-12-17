@@ -8,6 +8,7 @@
 //! a channel when there is no work.
 pub mod albums;
 pub mod catalog;
+pub mod categories;
 pub mod db;
 pub mod edit;
 #[cfg(test)]
@@ -145,6 +146,14 @@ pub enum Event {
     Idle,
     /// A search's answer (`search::worker`): its first page, then the rest.
     Found(search::worker::Found),
+    /// A smart category page's items (`search::worker`).
+    Category {
+        generation: u64,
+        id: &'static str,
+        items: Vec<u32>,
+        complete: bool,
+        failed: bool,
+    },
     Refused(Refusal),
     /// Rows of a scan could not be written (another program holds the catalog's write lock, the
     /// disk is full; SQLite's words): that scan removes nothing, the next one tries again.
@@ -220,7 +229,7 @@ pub struct Library {
     tx: Sender<Msg>,
     cancel: Arc<Mutex<Arc<AtomicBool>>>,
     hold: Arc<gate::Gate>,
-    search: Sender<search::worker::Request>,
+    search: Sender<search::worker::Msg>,
 }
 
 impl Library {
@@ -236,7 +245,22 @@ impl Library {
         let hold = Arc::new(gate::Gate::new(options.hold));
         let events: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(events);
         let found = events.clone();
-        let search = search::worker::spawn(data.clone(), move |f| found(Event::Found(f)));
+        let search = search::worker::spawn(data.clone(), move |out| match out {
+            search::worker::Out::Found(f) => found(Event::Found(f)),
+            search::worker::Out::Category {
+                generation,
+                id,
+                items,
+                complete,
+                failed,
+            } => found(Event::Category {
+                generation,
+                id,
+                items,
+                complete,
+                failed,
+            }),
+        });
         let core = Core {
             data,
             options,
@@ -259,11 +283,24 @@ impl Library {
     /// Searches `text` among `catalog`'s items (AC-SR-5): the answers come as [`Event::Found`] of
     /// this `generation`; a newer request makes an older one stale.
     pub fn search(&self, generation: u64, text: String, catalog: Arc<Catalog>) {
-        let _ = self.search.send(search::worker::Request {
-            generation,
-            text,
-            catalog,
-        });
+        let _ = self
+            .search
+            .send(search::worker::Msg::Search(search::worker::Request {
+                generation,
+                text,
+                catalog,
+            }));
+    }
+
+    /// Loads the items matching smart category `id` among `catalog`'s items (AC-TAG-3).
+    pub fn category(&self, generation: u64, id: &'static str, catalog: Arc<Catalog>) {
+        let _ = self.search.send(search::worker::Msg::Category(
+            search::worker::CategoryRequest {
+                generation,
+                id,
+                catalog,
+            },
+        ));
     }
 
     pub fn send(&self, cmd: Cmd) {

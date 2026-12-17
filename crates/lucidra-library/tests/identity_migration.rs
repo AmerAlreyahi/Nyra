@@ -79,9 +79,10 @@ fn ac_id_migration_100k_assets_open_at_5_with_content_ids_and_favourites_intact_
         (N / 100) as i64
     );
     assert_eq!(n("SELECT count(*) FROM asset_paths"), N as i64);
+    // (schema 6 marks every image's path `rekey` too: its facts are read again; these are all images)
     assert_eq!(
         n("SELECT count(*) FROM asset_paths WHERE rekey = 1"),
-        (N / 2) as i64
+        N as i64
     );
     assert_eq!(
         n("SELECT count(*) FROM assets WHERE missing_since IS NOT NULL"),

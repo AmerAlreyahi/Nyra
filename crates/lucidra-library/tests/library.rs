@@ -94,6 +94,7 @@ impl Harness {
                     sample,
                 }) => self.unreadable.push((root, count, sample)),
                 Ok(Event::Found(f)) => self.found.push(f),
+                Ok(Event::Category { .. }) => {}
                 Ok(Event::InUse) => panic!("the catalog is in use"),
                 Ok(Event::Opened(r)) => assert!(r.is_ok(), "opened: {r:?}"),
                 Err(_) => panic!("timed out waiting for {what}"),
@@ -239,6 +240,11 @@ fn owner_2026_12_12_an_old_catalog_is_re_keyed_to_64_kib_ids_by_the_next_scan() 
              UPDATE assets SET id = '{old}';
              UPDATE asset_paths SET asset_id = '{old}';
              ALTER TABLE asset_paths DROP COLUMN rekey;
+             DROP INDEX IF EXISTS assets_camera_taken;
+             DROP INDEX IF EXISTS assets_burst;
+             DROP INDEX IF EXISTS tags_tag;
+             DROP TABLE IF EXISTS tags;
+             DROP TABLE IF EXISTS ml_done;
              DELETE FROM change_log;
              DROP TRIGGER search_fts_delete;
              DROP TABLE search_fts;

@@ -22,6 +22,7 @@ pub enum Route {
     Duplicates,
     Wallpapers,
     Trash,
+    Category(&'static str),
 }
 
 /// What a page that is not built yet will hold: its empty state says so, honestly (polish
@@ -69,11 +70,23 @@ impl Route {
             Route::Duplicates => "duplicates",
             Route::Wallpapers => "wallpapers",
             Route::Trash => "trash",
+            Route::Category(_) => "category",
+        }
+    }
+
+    /// Persistent `last_route` string (`"category:<id>"` for category pages).
+    pub fn setting_id(self) -> String {
+        match self {
+            Route::Category(id) => format!("category:{id}"),
+            _ => self.id().to_string(),
         }
     }
 
     /// The route of an id (`None`: an id this version does not know).
     pub fn of(id: &str) -> Option<Route> {
+        if let Some(cid) = id.strip_prefix("category:") {
+            return lucidra_library::categories::by_id(cid).map(|c| Route::Category(c.id));
+        }
         Route::ALL.into_iter().find(|r| r.id() == id)
     }
 
@@ -93,6 +106,7 @@ impl Route {
             Route::Duplicates => "nav-duplicates",
             Route::Wallpapers => "nav-wallpapers",
             Route::Trash => "nav-trash",
+            Route::Category(_) => "nav-smart-albums",
         }
     }
 
@@ -102,7 +116,9 @@ impl Route {
             Route::Folders => Icon::Folder,
             Route::Albums => Icon::Album,
             Route::Favorites => Icon::Heart,
-            Route::SmartAlbums | Route::Ultrawide | Route::FourK => Icon::Sparkles,
+            Route::SmartAlbums | Route::Ultrawide | Route::FourK | Route::Category(_) => {
+                Icon::Sparkles
+            }
             Route::NewSmartAlbum => Icon::Plus,
             Route::Music => Icon::Music,
             Route::Videos => Icon::Film,
@@ -127,6 +143,8 @@ impl Route {
             Route::Duplicates => s.duplicates,
             Route::Wallpapers => s.wallpapers,
             Route::Trash => s.trash,
+            Route::Category(id) => lucidra_library::categories::by_id(id)
+                .map_or(s.smart_albums, |c| c.name(s.app_name == "نيرا")),
         }
     }
 

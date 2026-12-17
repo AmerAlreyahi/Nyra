@@ -898,4 +898,7 @@ pub static AR: Strings = Strings {
     wn_5_d: "تُثبَّت الإصدارات الجديدة تلقائيًا، وأنت تختار وقت إعادة التشغيل.",
     wn_changelog: "سجل التغييرات الكامل",
     wn_continue: "متابعة",
+    cat_page_sub: "{} صورة",
+    cat_empty: "لا صور في هذه الفئة بعد",
+    cat_show_all: "عرض الكل في {}",
 };

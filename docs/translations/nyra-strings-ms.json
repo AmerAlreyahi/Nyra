@@ -887,5 +887,8 @@
   "wn_5_d": "New versions install automatically. You choose when to restart.",
   "wn_changelog": "Full changelog",
   "wn_continue": "Continue",
-  "dont_ask": "Don't ask again"
+  "dont_ask": "Don't ask again",
+  "cat_page_sub": "{} photos",
+  "cat_empty": "No photos in this category yet",
+  "cat_show_all": "Show all in {}"
 }

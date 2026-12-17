@@ -84,8 +84,12 @@ fn row(root: i64, x: &A) -> Row {
             orientation: None,
             duration_ms: x.dur,
             taken_at: x.taken,
+            taken_sub_ms: None,
             modified_at: 1_000_000,
             camera: x.camera.map(String::from),
+            lens: None,
+            is_screenshot: false,
+            is_selfie: false,
             title: x.title.map(String::from),
             artist: x.artist.map(String::from),
             album: x.album.map(String::from),
@@ -598,14 +602,16 @@ fn ac_sr_6_a_failed_query_is_told_apart_from_no_results() {
     let cat = std::sync::Arc::new(crate::catalog::load(&f.reader()).unwrap());
     let (tx, rx) = std::sync::mpsc::channel();
     let send = super::worker::spawn(f.dir.clone(), move |a| {
-        let _ = tx.send(a);
+        if let super::worker::Out::Found(found) = a {
+            let _ = tx.send(found);
+        }
     });
     let ask = |generation, text: &str| {
-        send.send(super::worker::Request {
+        send.send(super::worker::Msg::Search(super::worker::Request {
             generation,
             text: text.into(),
             catalog: cat.clone(),
-        })
+        }))
         .unwrap();
         rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap()
     };

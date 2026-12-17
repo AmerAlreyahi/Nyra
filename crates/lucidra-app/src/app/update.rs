@@ -63,6 +63,7 @@ impl State {
             (&mut self.body, Body::of(&self.library)),
             (&mut self.videos_body, Body::of_videos(&self.library)),
             (&mut self.favorites_body, Body::of_favorites(&self.library)),
+            (&mut self.category_body, Body::of_category(&self.library)),
         ] {
             if *field.value() != kind {
                 match *field.value() == Body::Waiting {
@@ -118,6 +119,7 @@ impl State {
                 if which == Which::Videos
                     || which == Which::Search
                     || which == Which::Favorites
+                    || which == Which::Category
                     || from_viewer
                     || which == Which::Timeline =>
             {
@@ -125,6 +127,7 @@ impl State {
                     Which::Videos => library::VIDEOS_ID,
                     Which::Search => library::RESULTS_ID,
                     Which::Favorites => library::FAVORITES_ID,
+                    Which::Category => library::CATEGORY_ID,
                     _ => library::TIMELINE_ID,
                 };
                 // back from the Viewer: the grid shows the photo last seen (AC-UXF-4); else
@@ -296,6 +299,9 @@ impl State {
             }
             Message::Go(to) => {
                 // (a sidebar click is leaving the search, even for the page it is on)
+                if self.modal == Modal::Search {
+                    self.modal = Modal::None;
+                }
                 self.end_search();
                 self.go(to)
             }
@@ -884,6 +890,7 @@ impl State {
                 self.body.prune(now);
                 self.videos_body.prune(now);
                 self.favorites_body.prune(now);
+                self.category_body.prune(now);
                 self.stage.prune(now);
                 if self
                     .reflow

@@ -171,6 +171,7 @@ strings! {
     tour_3_d_nopeople, tour_4_t, tour_4_d, tour_5_t, tour_5_d, tour_6_t, tour_6_d, wn_updated,
     wn_title, wn_sub, wn_version, wn_1_t, wn_1_d, wn_2_t, wn_2_d, wn_3_t, wn_3_d, wn_4_t, wn_4_d,
     wn_5_t, wn_5_d, wn_changelog, wn_continue,
+    cat_page_sub, cat_empty, cat_show_all,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

@@ -122,12 +122,48 @@ pub const MIGRATIONS: &[&str] = &[
     // 5: stable item identity (ADR 0024): the content id beside the permanent item id, missing
     // items, the OS file key, the root's volume, gone paths. No file is read.
     identity::MIGRATION,
+    // 6: TAG-RULES schema (docs/specs/tagging.md, ADR 0022).
+    r#"
+    ALTER TABLE roots ADD COLUMN smart INT NOT NULL DEFAULT 1;
+    ALTER TABLE assets ADD COLUMN is_selfie INT;
+    ALTER TABLE assets ADD COLUMN taken_sub_ms INT;
+    CREATE TABLE tags(
+        asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+        tag TEXT NOT NULL,
+        source INT NOT NULL,
+        score REAL,
+        model TEXT,
+        rejected INT NOT NULL DEFAULT 0,
+        PRIMARY KEY(asset_id, tag, source),
+        CHECK(source <> 1 OR model IS NOT NULL)) WITHOUT ROWID;
+    CREATE INDEX tags_tag ON tags(tag, asset_id) WHERE rejected = 0;
+    CREATE INDEX assets_camera_taken ON assets(camera_model, taken_at)
+        WHERE kind = 'image' AND camera_model IS NOT NULL AND taken_at IS NOT NULL;
+    CREATE INDEX assets_burst ON assets(burst_id) WHERE burst_id IS NOT NULL;
+    CREATE TABLE ml_done(
+        asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+        job INT NOT NULL,
+        model TEXT NOT NULL,
+        content_id TEXT NOT NULL,
+        at INT NOT NULL,
+        PRIMARY KEY(asset_id, job)) WITHOUT ROWID;
+    UPDATE asset_paths SET rekey = 1
+        WHERE asset_id IN (SELECT id FROM assets WHERE kind = 'image');
+    "#,
 ];
 
-/// SQL that takes a catalog back from schema 5 to 4 (tests make the catalogs of older versions
-/// with it, then set `user_version`; the next open migrates them forward).
+/// SQL that takes a catalog back to schema 4 (tests make the catalogs of older versions with it,
+/// then set `user_version`; the next open migrates them forward). Newer migrations are undone
+/// first (6: tags, ml_done, the facts columns), then 5.
 #[doc(hidden)]
 pub const UNDO_MIGRATION_5: &str = "
+    DROP TABLE ml_done;
+    DROP TABLE tags;
+    DROP INDEX assets_burst;
+    DROP INDEX assets_camera_taken;
+    ALTER TABLE assets DROP COLUMN is_selfie;
+    ALTER TABLE assets DROP COLUMN taken_sub_ms;
+    ALTER TABLE roots DROP COLUMN smart;
     DROP TABLE gone_paths;
     DROP INDEX assets_content;
     DROP INDEX assets_missing;
@@ -407,8 +443,13 @@ pub struct Facts {
     pub duration_ms: Option<u64>,
     /// When it was taken (wall clock seconds, EXIF), else `None`.
     pub taken_at: Option<i64>,
+    /// EXIF `SubSecTimeOriginal`, 0..=999.
+    pub taken_sub_ms: Option<u16>,
     pub modified_at: i64,
     pub camera: Option<String>,
+    pub lens: Option<String>,
+    pub is_screenshot: bool,
+    pub is_selfie: bool,
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
@@ -634,6 +675,8 @@ impl Writer {
             }
         }
         drop(seen);
+        let burst_changed = crate::categories::bursts::update(&tx, rows)?;
+        search::fts::reindex_all(&tx, &burst_changed)?;
         tx.commit()
     }
 
