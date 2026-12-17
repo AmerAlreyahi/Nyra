@@ -83,11 +83,12 @@ impl Viewer {
             Msg::ZoomIn | Msg::ZoomOut => {
                 let up = matches!(msg, Msg::ZoomIn);
                 let centre = Point::new(self.viewport.width / 2.0, self.viewport.height / 2.0);
-                self.glide_step(|v, image, stage, sf| v.step(up, centre, image, stage, sf));
+                self.zoom_step(zoom::StepInput::Ladder(up), centre);
                 self.menu = false;
                 return self.want();
             }
             Msg::Zoom(mode) => {
+                self.zoom_snap.reset();
                 self.snap();
                 match mode {
                     zoom::Mode::Scale(z) => {
@@ -127,30 +128,21 @@ impl Viewer {
                 // (a NaN or infinite delta would make the zoom NaN: ignored)
                 if self.turned().is_some()
                     && notches.is_finite()
+                    && notches != 0.0
                     && at.x.is_finite()
                     && at.y.is_finite()
                 {
-                    let notch = notches.abs() >= 1.0;
-                    // a trackpad's continuous zoom stays direct (no easing); a notch glides
-                    if !notch {
-                        self.take_over();
-                    }
-                    self.glide_step(|v, image, stage, sf| {
-                        let z = v.zoom(image, stage, sf);
-                        let to = match notch {
-                            true => zoom::step_from(z, notches > 0.0),
-                            false => z * 2f32.powf(notches / 2.0),
-                        };
-                        v.zoom_to(to, at, image, stage, sf);
-                    });
-                    if !notch {
-                        self.snap();
-                    }
+                    let input = match notches.abs() >= 1.0 {
+                        true => zoom::StepInput::Ladder(notches > 0.0),
+                        false => zoom::StepInput::Continuous(notches),
+                    };
+                    self.zoom_step(input, at);
                     return self.want();
                 }
             }
             Msg::Toggle(at) => {
                 if self.turned().is_some() {
+                    self.zoom_snap.reset();
                     self.glide_step(|v, image, stage, sf| v.toggle(at, image, stage, sf));
                     return self.want();
                 }
@@ -195,6 +187,7 @@ impl Viewer {
             }
             Msg::Pan(by) => {
                 self.panning = true;
+                self.zoom_snap.reset();
                 self.take_over();
                 if let Some(image) = self.turned() {
                     self.view.pan_by(by, image, self.viewport, self.scale);
@@ -202,6 +195,7 @@ impl Viewer {
             }
             Msg::Viewport(size) => {
                 if size != self.viewport && size.width > 0.0 && size.height > 0.0 {
+                    self.zoom_snap.reset();
                     self.stage_changed();
                     self.viewport = size;
                     self.anim_on_room_changed();
@@ -210,6 +204,7 @@ impl Viewer {
             }
             Msg::Scale(s) => {
                 if s.is_finite() && s > 0.0 && s != self.scale {
+                    self.zoom_snap.reset();
                     self.stage_changed();
                     self.scale = s;
                     self.anim_on_room_changed();
@@ -218,6 +213,7 @@ impl Viewer {
             }
             Msg::Rotate(cw) => {
                 if let Some(path) = self.current().cloned() {
+                    self.zoom_snap.reset();
                     // the photo turns from where it is drawn (size and place glide with the
                     // turn; instant with reduced motion and on the CPU renderer)
                     let now = Instant::now();
@@ -481,6 +477,7 @@ impl Viewer {
         self.anim_sync_current();
         // fit and fill are kept, a set zoom resets (flow 1 step 6) unless it is locked
         self.view.set(self.mode_kept(settings.lock_zoom));
+        self.zoom_snap.reset();
         self.snap(); // (next / previous is instant)
         self.menu = false;
         self.want()

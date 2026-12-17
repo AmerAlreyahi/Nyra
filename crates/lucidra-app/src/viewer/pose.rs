@@ -118,7 +118,7 @@ impl Viewer {
     pub(super) fn glide_step(&mut self, change: impl FnOnce(&mut zoom::View, Size, Size, f32)) {
         let Some(image) = self.turned() else { return };
         let (stage, sf) = (self.viewport, self.scale);
-        let now = Instant::now();
+        let now = self.now();
         let from = self.shown_view().pose(image, stage, sf);
         // ponytail: a step during a glide restarts from the drawn position only (the speed is
         // not carried over: `Glide` has one spring per step); carry it when a held key feels stepped.
@@ -127,6 +127,32 @@ impl Viewer {
         let to = self.view.pose(image, stage, sf);
         self.glide = zoom::Glide::new(from, to, now);
         self.drawn = self.glide.map(|g| zoom::View::posed(g.at(now)));
+    }
+
+    /// Runs every Viewer zoom-step input (`+`/`−`, wheel, pinch) through [`zoom::View::apply_step`],
+    /// gliding ladder steps and keeping continuous trackpad/pinch zoom direct.
+    pub(super) fn zoom_step(&mut self, input: zoom::StepInput, at: Point) {
+        let Some(image) = self.turned() else { return };
+        let (stage, sf) = (self.viewport, self.scale);
+        let now = self.now();
+        let glide = matches!(input, zoom::StepInput::Ladder(_));
+        if !glide && !self.zoom_snap.holding(input, now) {
+            self.take_over();
+        }
+        let from = self.shown_view().pose(image, stage, sf);
+        if !self
+            .view
+            .apply_step(input, &mut self.zoom_snap, at, image, stage, sf, now)
+        {
+            return;
+        }
+        if glide {
+            let to = self.view.pose(image, stage, sf);
+            self.glide = zoom::Glide::new(from, to, now);
+            self.drawn = self.glide.map(|g| zoom::View::posed(g.at(now)));
+        } else {
+            self.snap();
+        }
     }
 
     /// The pointer is hidden over the photo: only together with the controls (idle or zen), and
