@@ -74,9 +74,12 @@ fn ac_upd_guard_keys_no_secret_key_in_the_repo() {
         let Ok(text) = std::fs::read_to_string(root().join(f)) else {
             continue;
         };
+        // (built with concat! so this file does not contain the marker itself)
         assert!(
-            !text.contains("untrusted comment: minisign encrypted secret key")
-                && !text.contains("untrusted comment: rsign encrypted secret key"),
+            !text.contains(concat!(
+                "untrusted comment: minisign encrypted ",
+                "secret key"
+            )) && !text.contains(concat!("untrusted comment: rsign encrypted ", "secret key")),
             "a secret key is in {f}"
         );
     }

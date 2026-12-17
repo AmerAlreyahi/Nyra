@@ -104,7 +104,7 @@ frame never waits for the check. A staged update adds no work at start (apply is
 3. `ac_upd_guard_network_list`: a network crate in `cargo tree -p lucidra-app` requires a
    `network::FEATURES` entry (extends the existing test).
 4. `ac_upd_guard_keys`: exactly two embedded public keys, both parse; no file named `*.key` or
-   containing `untrusted comment: minisign encrypted secret key` is tracked by git.
+   containing the minisign "encrypted secret key" header line is tracked by git.
 5. `ac_upd_guard_appid`: `nyra.iss` AppId is `{3EB7365D-601B-4B45-AAB0-8370E50DE287}` (never
    changes, publishing handover §4).
 6. `update-e2e` runs in `release.yml` before the draft is made: a release whose packages can't update

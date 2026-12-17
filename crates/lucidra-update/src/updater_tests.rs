@@ -50,17 +50,6 @@ fn live_tar(dir: &Path) -> Live {
     }
 }
 
-/// Whether a thread named like the updater's is alive (Linux: `/proc/self/task/*/comm`).
-#[cfg(target_os = "linux")]
-fn updater_thread_alive() -> bool {
-    std::fs::read_dir("/proc/self/task")
-        .unwrap()
-        .flatten()
-        .any(|t| {
-            std::fs::read_to_string(t.path().join("comm")).is_ok_and(|n| n.trim() == "nyra-update")
-        })
-}
-
 /// AC-UPD-1 (d): tar.gz channel, N to N+1: check, download, verify, apply on quit; the new files
 /// are in, the old ones kept until the new version confirms, then gone.
 #[test]
@@ -228,11 +217,8 @@ fn ac_upd_3_one_check_a_day_and_no_thread_left() {
         .join()
         .unwrap();
     assert_eq!(rx.recv().unwrap(), Status::UpToDate);
-    #[cfg(target_os = "linux")]
-    assert!(
-        !updater_thread_alive(),
-        "the check's thread ended with the check"
-    );
+    // (`join` above returned: the check's thread is gone. A /proc scan by thread name was racy,
+    // since other tests spawn the same-named thread in parallel.)
     let after_first = s.requests();
     assert_eq!(after_first, 2);
     for dt in [60, HOUR, DAY - 1] {
