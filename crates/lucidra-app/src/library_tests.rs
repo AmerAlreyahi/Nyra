@@ -362,9 +362,11 @@ fn bug_a_grid_that_fits_after_a_tiny_window_asks_every_thumbnail() {
             l.scroll.insert(which, tiny);
             l.resized(iced::Size::new(1458.0, 1000.0));
             let mode = match which {
-                Which::Timeline | Which::Videos | Which::Search | Which::Favorites => {
-                    GridLayout::Justified
-                }
+                Which::Timeline
+                | Which::Videos
+                | Which::Search
+                | Which::Favorites
+                | Which::Category => GridLayout::Justified,
                 Which::Folder(_) => GridLayout::Square,
             };
             l.want(Some(which), mode, 1458.0);

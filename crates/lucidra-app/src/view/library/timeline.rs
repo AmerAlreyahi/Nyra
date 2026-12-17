@@ -74,13 +74,13 @@ pub fn layout_switch<'a>(
     )
 }
 
-/// The chips and the grid under the Timeline's title.
-pub(super) fn timeline_body<'a>(
+/// Filter chips (`All media`, `Photos`, `Videos`) padded to the grid's start edge.
+pub fn media_chips<'a>(
     state: &'a State,
     s: &'static Strings,
-    mode: GridLayout,
+    active: Filter,
+    on_pick: impl Fn(Filter) -> Msg + 'a,
 ) -> Element<'a, Message> {
-    let lib = &state.library;
     let chips = crate::lively::chips(
         state,
         &[
@@ -88,13 +88,23 @@ pub(super) fn timeline_body<'a>(
             (Filter::Photos, s.l_photos),
             (Filter::Videos, s.videos),
         ],
-        lib.filter,
-        |f| lm(Msg::Filter(f)),
+        active,
+        move |f| lm(on_pick(f)),
     );
-    let chips = container(chips)
+    container(chips)
         .width(Fill)
         .align_x(dir::start())
-        .padding([0.0, PAD_X]);
+        .padding([0.0, PAD_X])
+        .into()
+}
+
+/// The chips and the grid under the Timeline's title.
+pub(super) fn timeline_body<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    mode: GridLayout,
+) -> Element<'a, Message> {
+    let chips = media_chips(state, s, state.library.filter, Msg::Filter);
     let grid = responsive(move |size| timeline_grid(state, s, size, mode));
     column![chips, Space::new().height(8), grid]
         .width(Fill)
@@ -151,6 +161,7 @@ pub fn dated_grid<'a>(
             Which::Videos => library::VIDEOS_ID,
             Which::Search => library::RESULTS_ID,
             Which::Favorites => library::FAVORITES_ID,
+            Which::Category => library::CATEGORY_ID,
             _ => library::TIMELINE_ID,
         })
         .on_scroll(move |v| {

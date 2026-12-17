@@ -624,4 +624,7 @@ pub static MS: Strings = Strings {
     made_by_others: "Dibuat oleh pihak lain",
     made_by_others_d: "Disertakan atau digunakan di bawah lesen masing-masing",
     kw_credits: "pustaka pihak ketiga lesen kredit sumber terbuka mpv ffmpeg third party libraries licences credits open source mpv ffmpeg",
+    cat_page_sub: "{} photos",
+    cat_empty: "No photos in this category yet",
+    cat_show_all: "Show all in {}",
 };

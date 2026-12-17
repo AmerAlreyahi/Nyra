@@ -14,6 +14,7 @@ mod film_list;
 pub(crate) fn film_list_near() -> usize {
     film_list::NEAR
 }
+mod category;
 mod favorites;
 mod found;
 pub mod library;
@@ -793,6 +794,14 @@ fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, 
         };
         return card(state, route, page);
     }
+    if let Route::Category(id) = route {
+        let page = category::page(state, s, id);
+        let page = match library::notice(state, s) {
+            Some(line) => column![page, line].into(),
+            None => page,
+        };
+        return card(state, route, page);
+    }
     if matches!(route, Route::Timeline | Route::Folders) {
         let body = match route {
             Route::Timeline => library::timeline(state, s),
@@ -845,6 +854,7 @@ fn card<'a>(
         }
         Route::Videos => !lib.videos.order.is_empty(),
         Route::Favorites => !lib.favorites.order.is_empty(),
+        Route::Category(_) => !lib.category.ord.order.is_empty(),
         Route::Music => lib.catalog.as_ref().is_some_and(|c| !c.songs.is_empty()),
         _ => false,
     };

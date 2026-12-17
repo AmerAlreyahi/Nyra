@@ -8,6 +8,16 @@ impl Library {
         let mut fx = Effects::default();
         let task = match msg {
             Msg::In(Inbox::Event(Event::Found(f))) => self.found(f),
+            Msg::In(Inbox::Event(Event::Category {
+                generation,
+                id,
+                items,
+                complete,
+                failed,
+            })) => {
+                self.category_found(generation, id, items, complete, failed);
+                Task::none()
+            }
             Msg::In(Inbox::Event(e)) => {
                 self.event(e);
                 Task::none()
@@ -53,6 +63,21 @@ impl Library {
                     self.reorder();
                     self.scroll.remove(&Which::Timeline);
                     return (to_top(), fx);
+                }
+                Task::none()
+            }
+            Msg::CategoryFilter(f) => {
+                if self.category.filter != f {
+                    self.category.filter = f;
+                    self.rebuild_category();
+                    self.scroll.remove(&Which::Category);
+                    return (
+                        iced::widget::operation::scroll_to(
+                            CATEGORY_ID,
+                            iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 0.0 },
+                        ),
+                        fx,
+                    );
                 }
                 Task::none()
             }
@@ -257,7 +282,7 @@ impl Library {
             Event::Idle => self.progress = None,
             Event::Refused(r) => self.refusal = Some(r),
             // (answered in `update`: it may scroll)
-            Event::Found(_) => {}
+            Event::Found(_) | Event::Category { .. } => {}
         }
     }
 
@@ -289,6 +314,7 @@ impl Library {
                 let seq: &[u32] = match from {
                     From::Search => &self.hits.ord.order,
                     From::Favorites => &self.favorites.order,
+                    From::Category => &self.category.ord.order,
                     _ => &cat.dirs[it.dir as usize].items,
                 };
                 let songs: Vec<u32> = seq
@@ -306,6 +332,7 @@ impl Library {
                     From::Timeline => &self.order,
                     From::Search => &self.hits.ord.order,
                     From::Favorites => &self.favorites.order,
+                    From::Category => &self.category.ord.order,
                     From::Folder | From::Cover => &cat.dirs[it.dir as usize].items,
                 };
                 let photos: Vec<u32> = seq
