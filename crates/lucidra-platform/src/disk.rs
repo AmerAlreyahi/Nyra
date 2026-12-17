@@ -38,34 +38,33 @@ pub fn space(path: &Path) -> Option<Space> {
     imp::space(path)
 }
 
+/// The label a Windows path names by itself (`C:`, `\\server\share`): no OS call. `None` on
+/// macOS and Linux, where the mount point decides (a `stat` per ancestor: `volume`).
+pub fn prefix_label(path: &Path) -> Option<Label> {
+    let Some(Component::Prefix(p)) = path.components().next() else {
+        return None;
+    };
+    Some(match p.kind() {
+        Prefix::Disk(d) | Prefix::VerbatimDisk(d) => {
+            Label::Letter(format!("{}:", (d as char).to_ascii_uppercase()))
+        }
+        Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => Label::Share(format!(
+            "\\\\{}\\{}",
+            server.to_string_lossy(),
+            share.to_string_lossy()
+        )),
+        _ => Label::System,
+    })
+}
+
 /// The volume holding `path`.
 pub fn volume(path: &Path) -> Volume {
-    let mut first = path.components();
-    if let Some(Component::Prefix(p)) = first.next() {
-        return match p.kind() {
-            Prefix::Disk(d) | Prefix::VerbatimDisk(d) => {
-                let letter = format!("{}:", (d as char).to_ascii_uppercase());
-                Volume {
-                    key: PathBuf::from(&letter),
-                    label: Label::Letter(letter),
-                }
-            }
-            Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
-                let name = format!(
-                    "\\\\{}\\{}",
-                    server.to_string_lossy(),
-                    share.to_string_lossy()
-                );
-                Volume {
-                    key: PathBuf::from(&name),
-                    label: Label::Share(name),
-                }
-            }
-            _ => Volume {
-                key: PathBuf::from(p.as_os_str()),
-                label: Label::System,
-            },
+    if let Some(label) = prefix_label(path) {
+        let key = match &label {
+            Label::Letter(x) | Label::Share(x) | Label::Mount(x) => PathBuf::from(x),
+            Label::System => PathBuf::from("\\"),
         };
+        return Volume { key, label };
     }
     let key = imp::mount_point(path);
     let label = match key.file_name() {
