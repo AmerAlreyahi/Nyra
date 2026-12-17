@@ -332,46 +332,45 @@ fn ac_tag_guard_thumbs_only_the_helper_opens_no_other_file() {
     assert!(!server.contains("File::open"));
 }
 
-/// Guard `ac_tag_guard_helper_offline`: `lucidra-tag` has no path to a network crate.
+/// Guard `ac_tag_guard_helper_offline`: `lucidra-tag` has no path to a network crate. Read from
+/// `Cargo.lock` (every package with its dependency names): `cargo metadata` would have to download
+/// the crates of every platform first, which a CI runner's cache does not hold.
+// ponytail: the lock does not tell build or dev dependencies from normal ones, so this is the
+// stricter of the two: a network crate that only a build script of the helper's tree used would
+// fail it too (none does).
 #[test]
 fn ac_tag_guard_helper_offline_the_helper_crate_has_no_network_dependency() {
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-    let out = std::process::Command::new(cargo)
-        .args(["metadata", "--format-version", "1", "--locked", "--offline"])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .expect("cargo metadata runs");
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let meta: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    let nodes = meta["resolve"]["nodes"].as_array().unwrap();
-    let by_id = |id: &str| nodes.iter().find(|n| n["id"] == id).unwrap();
-    let start = nodes
-        .iter()
-        .find(|n| n["id"].as_str().unwrap().contains("lucidra-tag"))
-        .expect("lucidra-tag is in the workspace")["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let mut seen = std::collections::BTreeSet::new();
-    let mut todo = vec![start];
-    while let Some(id) = todo.pop() {
-        if !seen.insert(id.clone()) {
-            continue;
+    let lock =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock"))
+            .unwrap();
+    let mut deps: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    let (mut name, mut in_deps) = (String::new(), false);
+    for line in lock.lines() {
+        let line = line.trim();
+        if let Some(n) = line.strip_prefix("name = \"") {
+            name = n.trim_end_matches('"').to_string();
+            deps.entry(name.clone()).or_default();
+            in_deps = false;
+        } else if line == "dependencies = [" {
+            in_deps = true;
+        } else if line == "]" {
+            in_deps = false;
+        } else if in_deps {
+            // ("name" or "name version (source)")
+            let d = line.trim_matches(|c| c == '"' || c == ',');
+            let d = d.split(' ').next().unwrap_or(d);
+            deps.get_mut(&name).unwrap().push(d.to_string());
         }
-        for d in by_id(&id)["deps"].as_array().unwrap() {
-            // (build and dev dependencies do not run in the helper)
-            if d["dep_kinds"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|k| k["kind"].is_null())
-            {
-                todo.push(d["pkg"].as_str().unwrap().to_string());
-            }
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut todo = vec!["lucidra-tag".to_string()];
+    assert!(
+        deps.contains_key("lucidra-tag"),
+        "lucidra-tag is in the lock"
+    );
+    while let Some(n) = todo.pop() {
+        if seen.insert(n.clone()) {
+            todo.extend(deps.get(&n).into_iter().flatten().cloned());
         }
     }
     for net in [
@@ -384,12 +383,7 @@ fn ac_tag_guard_helper_offline_the_helper_crate_has_no_network_dependency() {
         "h2",
         "curl",
     ] {
-        assert!(
-            !seen.iter().any(|id| id.contains(&format!("/{net}#"))
-                || id.contains(&format!("#{net}@"))
-                || id.contains(&format!("/{net}@"))),
-            "lucidra-tag reaches `{net}`"
-        );
+        assert!(!seen.contains(net), "lucidra-tag reaches `{net}`");
     }
 }
 
