@@ -701,4 +701,8 @@ pub static FR: Strings = Strings {
     net_update_what: "Your IP address, as with any download",
     net_update_whither: "github.com (GitHub Releases)",
     sec_audio: "Audio",
+    trash_q: "Move to Trash?",
+    trash_action: "Move to Trash",
+    trash_action_d: "On this PC · restore for 30 days",
+    dont_ask: "Don't ask again",
 };

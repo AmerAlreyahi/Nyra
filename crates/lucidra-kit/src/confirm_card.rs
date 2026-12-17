@@ -31,12 +31,34 @@ pub struct Action<'a, Message> {
     pub on_press: Message,
 }
 
+/// "Don't ask again": a tick under the action, its label, whether it is ticked and what a press on
+/// it sends.
+pub struct Check<'a, Message> {
+    pub label: &'a str,
+    pub on: bool,
+    pub on_press: Message,
+}
+
 /// `base` under the dim with the confirm card over it. `window_h` is the window's height (UI px),
 /// `close` what a press on the dim sends (and what Cancel sends).
 pub fn over<'a, Message: Clone + 'a>(
     base: Element<'a, Message>,
     header: &'a str,
     action: Action<'a, Message>,
+    check: Option<Check<'a, Message>>,
+    cancel: &'a str,
+    window_h: f32,
+    close: Message,
+) -> Element<'a, Message> {
+    stack![base, layer(header, action, check, cancel, window_h, close)].into()
+}
+
+/// The dim and the card alone, a layer for a window's stack of layers (always there, so the
+/// widget tree's root never changes when a card comes and goes).
+pub fn layer<'a, Message: Clone + 'a>(
+    header: &'a str,
+    action: Action<'a, Message>,
+    check: Option<Check<'a, Message>>,
     cancel: &'a str,
     window_h: f32,
     close: Message,
@@ -53,9 +75,8 @@ pub fn over<'a, Message: Clone + 'a>(
         )
         .on_press(close.clone());
     stack![
-        base,
         dim,
-        placed(card(header, action, cancel, close), window_h)
+        placed(card(header, action, check, cancel, close), window_h)
     ]
     .into()
 }
@@ -80,6 +101,7 @@ fn placed<'a, Message: Clone + 'a>(
 fn card<'a, Message: Clone + 'a>(
     header: &'a str,
     action: Action<'a, Message>,
+    check: Option<Check<'a, Message>>,
     cancel: &'a str,
     close: Message,
 ) -> Element<'a, Message> {
@@ -129,14 +151,21 @@ fn card<'a, Message: Clone + 'a>(
         radius::CONTROL,
         Some(action.on_press),
     );
-    let cancel = container(super::button::cancel(
-        super::button::label(cancel).font(super::text::font(NAME)),
+    let cancel = super::button::cancel(
+        super::button::label(cancel)
+            .font(super::text::font(NAME))
+            .color(c().text),
         super::button::Kind::Quiet,
         close,
-    ))
-    .width(Fill)
-    .align_x(super::dir::end())
-    .padding([4.0, 6.0]);
+    );
+    // (the tick at the start, Cancel at the end of one line)
+    let mut foot = vec![];
+    if let Some(check) = check {
+        foot.push(tick(check));
+    }
+    foot.push(Space::new().width(Fill).into());
+    foot.push(cancel);
+    let foot = container(super::dir::row(foot).align_y(Center)).padding([4.0, 6.0]);
     container(
         column![
             container(super::text::text(HEADER, header))
@@ -145,7 +174,7 @@ fn card<'a, Message: Clone + 'a>(
                 .padding([0.0, 4.0]),
             action_row,
             super::divider::divider(),
-            cancel
+            foot
         ]
         .spacing(8),
     )
@@ -157,5 +186,37 @@ fn card<'a, Message: Clone + 'a>(
         border: Border::default().rounded(radius::CARD),
         ..container::Style::default()
     })
+    .into()
+}
+
+/// The "Don't ask again" tick: a small box (accent with a check when ticked) and its label.
+fn tick<'a, Message: Clone + 'a>(check: Check<'a, Message>) -> Element<'a, Message> {
+    let boxed = container(match check.on {
+        true => Element::from(icon::icon(Icon::Check, 11.0).color(super::themes::on(c().accent))),
+        false => Space::new().into(),
+    })
+    .center(16)
+    .style(move |_| container::Style {
+        background: check.on.then(|| c().accent.into()),
+        border: Border::default()
+            .rounded(radius::CONTROL.min(5.0))
+            .width(if check.on { 0.0 } else { 1.5 })
+            .color(c().text_sub),
+        ..container::Style::default()
+    });
+    super::focus::press(
+        button(
+            super::dir::row([
+                boxed.into(),
+                super::text::sub(Role::ROW_DESC, check.label).into(),
+            ])
+            .spacing(8)
+            .align_y(Center),
+        )
+        .padding(0)
+        .style(|_, _| button::Style::default()),
+        radius::CONTROL,
+        Some(check.on_press),
+    )
     .into()
 }

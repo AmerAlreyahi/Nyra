@@ -706,4 +706,8 @@ pub static AR: Strings = Strings {
     net_update_what: "عنوان IP الخاص بك، كما في أي تنزيل",
     net_update_whither: "github.com (إصدارات GitHub)",
     sec_audio: "الصوت",
+    trash_q: "النقل إلى سلة المهملات؟",
+    trash_action: "نقل إلى سلة المهملات",
+    trash_action_d: "على هذا الحاسوب · يمكن الاسترجاع خلال 30 يومًا",
+    dont_ask: "عدم السؤال مرة أخرى",
 };

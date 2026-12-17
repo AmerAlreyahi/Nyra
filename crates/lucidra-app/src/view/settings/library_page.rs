@@ -219,10 +219,25 @@ pub(super) fn library<'a>(
         .align_y(Center),
         marked_by(mark, Spot::ThumbCache),
     );
+    // (read-only: the Trash keeps what it takes for a fixed time, owner 2026-12-17)
+    let trash = line(
+        s.trash_keeps,
+        s.trash_keeps_d.to_string(),
+        container(text::own(
+            OPTION,
+            i18n::fmt(s.days_n, &[&lucidra_core::settings_v02::TRASH_KEEP_DAYS]),
+        ))
+        .width(lucidra_kit::tokens::size::CONTROL_COLUMN)
+        .align_x(dir::end())
+        .into(),
+        Spot::TrashDays,
+    );
     vec![
         folders.into(),
         column![heading(s.sec_scanning), skip].spacing(4).into(),
-        column![heading(s.sec_lib_storage), cache].spacing(4).into(),
+        column![heading(s.sec_lib_storage), cache, trash]
+            .spacing(4)
+            .into(),
     ]
 }
 

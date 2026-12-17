@@ -152,6 +152,7 @@ strings! {
     sec_startup, login, login_d, close_choice, close_choice_d, close_tray, close_quit, sec_files, open_in, open_in_d, ask_trash, ask_trash_d, sec_updates, upd_switch, upd_switch_d, upd_version, upd_uptodate, upd_today, upd_yesterday, upd_checking, upd_offline_t, upd_offline_d, upd_ready_t, upd_ready_d, upd_restart, upd_whats_new, upd_check_now, upd_available_t, upd_why_saver, upd_why_metered, upd_why_off, upd_download, upd_unmanaged, upd_failed_t, upd_failed_d, upd_off, sec_reset, reset_all, reset_all_d, reset_btn, reset_q, reset_action, reset_action_d, sec_playback, resume_mode, resume_mode_d, resume_ask, resume_always, resume_never, keep_awake, keep_awake_d, sec_tracks, sub_lang, sub_lang_d, audio_lang, audio_lang_d, lang_auto, lang_original, sec_browsing, keep_zoom, keep_zoom_d, opening_size, opening_size_d, trash_keeps, trash_keeps_d, days_n, kw_login, kw_close, kw_open_in, kw_ask_trash, kw_updates, kw_reset, kw_resume_mode, kw_keep_awake, kw_sub_lang, kw_audio_lang, kw_keep_zoom, kw_opening_size, kw_trash_days,
     net_update_name, net_update_what, net_update_whither,
     sec_audio,
+    trash_q, trash_action, trash_action_d, dont_ask,
     m_wallpaper, m_wp_this, m_wp_all, v_wallpaper, f_wallpaper_failed, f_wp_unsupported, f_wp_path,
 }
 

@@ -231,8 +231,10 @@ pub enum Message {
     Hwdec(bool),
     /// Settings › Player › Media keys and system controls (AC-MK-4).
     MediaKeys(bool),
-    /// Settings › Player › Keep playing music when the window is closed (AC-BG-3).
-    KeepPlaying(bool),
+    /// Settings v0.2's General, Player and Viewer choices (`prefs/`).
+    Prefs(crate::prefs::Msg),
+    /// The one update switch: General › Updates and Network & privacy both send it (AC-SET2-4).
+    UpdateCheck(bool),
     /// The tray icon or its menu (AC-BG-4, AC-BG-5).
     Tray(lucidra_platform::tray::Event),
     /// OS media keys and now-playing panel (`os_media.rs`, AC-MK-1..5).
@@ -280,6 +282,9 @@ pub struct Options {
     pub open: Vec<lucidra_platform::instance::Item>,
     /// This process is the running instance (ADR 0015): its endpoint, served once the app runs.
     pub instance: Option<std::sync::Arc<lucidra_platform::instance::Primary>>,
+    /// Started by the OS at log-in (`--tray`): no window shown, the tray (or a minimised window
+    /// where there is no tray).
+    pub tray: bool,
 }
 
 /// What start-up read: the settings, what was found, and the file (none: not saved).
@@ -404,6 +409,10 @@ pub struct State {
     pub screen: Option<(f32, f32)>,
     /// The open right-click menu (one at a time: two menus never stack).
     pub ctx: Option<context::Menu>,
+    /// Started with `--tray`: hidden (or minimised) once the window opens.
+    pub tray_start: bool,
+    /// Settings v0.2's choices: the reset card, the update row, the start-up entry (`prefs/`).
+    pub prefs: crate::prefs::Prefs,
     /// A launch from a menu that failed (Open with, Show in folder), said at the window's
     /// bottom until dismissed.
     pub ctx_failed: Option<context::Failed>,

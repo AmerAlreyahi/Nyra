@@ -544,6 +544,7 @@ mod thumb_cache;
 mod tiers_tests;
 mod update;
 
+pub use self::dirs::dir_of_file;
 use self::dirs::*;
 use self::tasks::*;
 
