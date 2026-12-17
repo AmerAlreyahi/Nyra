@@ -239,6 +239,9 @@ fn ac_tag_1_d_e_lens_edit_and_migration_rekey_preserve_favorites() {
             "PRAGMA foreign_keys = OFF;
              UPDATE assets SET is_screenshot = NULL, is_selfie = NULL, lens = NULL;
              UPDATE asset_paths SET rekey = 0;
+             DROP TABLE IF EXISTS face_rejects;
+             DROP TABLE IF EXISTS faces;
+             DROP TABLE IF EXISTS people;
              DROP INDEX IF EXISTS assets_camera_taken;
              DROP INDEX IF EXISTS assets_burst;
              DROP INDEX IF EXISTS tags_tag;

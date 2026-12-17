@@ -118,7 +118,10 @@ fn ac_id_migration_rekey_paths_resolve_to_their_own_items_at_the_next_scan() {
         hex(0xa), hex(0xb), hex(0xa), hex(0xb)
     ));
     rig.exec(
-        "DROP INDEX IF EXISTS assets_camera_taken;
+        "DROP TABLE IF EXISTS face_rejects;
+         DROP TABLE IF EXISTS faces;
+         DROP TABLE IF EXISTS people;
+         DROP INDEX IF EXISTS assets_camera_taken;
          DROP INDEX IF EXISTS assets_burst;
          DROP INDEX IF EXISTS tags_tag;
          DROP TABLE IF EXISTS tags;

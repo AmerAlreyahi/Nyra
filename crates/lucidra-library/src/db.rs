@@ -150,6 +150,8 @@ pub const MIGRATIONS: &[&str] = &[
     UPDATE asset_paths SET rekey = 1
         WHERE asset_id IN (SELECT id FROM assets WHERE kind = 'image');
     "#,
+    // 7: PEOPLE schema (docs/specs/people.md): people, faces (keyed on permanent assets.id), face_rejects.
+    crate::people::MIGRATION,
 ];
 
 /// The catalog key used by tags, bursts, and ML state for an asset.

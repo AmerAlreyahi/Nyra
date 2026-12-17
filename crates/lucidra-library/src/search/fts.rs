@@ -65,6 +65,14 @@ pub fn tags_for(
             push(c.ar);
         }
     }
+    let mut pst = conn.prepare_cached(
+        "SELECT DISTINCT p.name FROM faces f JOIN people p ON p.id = f.person_id \
+         WHERE f.asset_id = ?1 AND p.hidden = 0 AND p.name IS NOT NULL",
+    )?;
+    let mut prows = pst.query(params![id])?;
+    while let Some(r) = prows.next()? {
+        push(r.get_ref(0)?.as_str()?);
+    }
     Ok(out)
 }
 

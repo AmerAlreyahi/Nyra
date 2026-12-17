@@ -236,6 +236,9 @@ fn owner_2026_12_12_an_old_catalog_is_re_keyed_to_64_kib_ids_by_the_next_scan() 
              DROP INDEX IF EXISTS assets_camera_taken;
              DROP INDEX IF EXISTS assets_burst;
              DROP INDEX IF EXISTS tags_tag;
+             DROP TABLE IF EXISTS face_rejects;
+             DROP TABLE IF EXISTS faces;
+             DROP TABLE IF EXISTS people;
              DROP TABLE IF EXISTS tags;
              DROP TABLE IF EXISTS ml_done;
              ALTER TABLE roots DROP COLUMN smart;
