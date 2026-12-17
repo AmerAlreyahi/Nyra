@@ -13,6 +13,7 @@ pub mod edit;
 #[cfg(test)]
 mod favorites_tests;
 pub mod frames;
+pub mod gate;
 pub mod ident;
 pub mod index;
 pub mod kind;
@@ -22,6 +23,8 @@ pub mod probe;
 pub mod search;
 pub mod seek;
 pub mod thumbs;
+#[cfg(test)]
+mod hold_tests;
 #[cfg(test)]
 mod thumbs_film_tests;
 #[cfg(test)]
@@ -53,6 +56,9 @@ pub enum Cmd {
     Cancel,
     /// Marks an asset (by id) as a favourite, or not (AC-FAV-1): written on the db thread.
     Favorite(ident::Id, bool),
+    /// Holds background work for these reasons ([`gate::SAVER`], ...; replaces the earlier
+    /// bits, `0` lifts every hold): walk threads stop between files and go on where they were.
+    Hold(u8),
 }
 
 /// Why a folder was not added.
@@ -93,6 +99,8 @@ pub struct Progress {
     pub done: u64,
     /// The walk has listed every folder (`found` is final).
     pub walked: bool,
+    /// The scan waits at the hold ([`Cmd::Hold`]): Saver mode, a user Pause.
+    pub paused: bool,
 }
 
 impl Progress {
@@ -140,6 +148,9 @@ pub struct Options {
     /// How long a write waits for another connection's lock before it fails (and is retried
     /// [`RETRIES`] times).
     pub busy: Duration,
+    /// Hold reasons set from the start ([`Cmd::Hold`]'s bits): a scan the library starts by
+    /// itself already waits (Saver mode is on when Nyra starts).
+    pub hold: u8,
 }
 
 impl Default for Options {
@@ -152,6 +163,7 @@ impl Default for Options {
                 .clamp(2, 8),
             scan_on_start: true,
             busy: db::BUSY,
+            hold: 0,
         }
     }
 }
@@ -191,6 +203,7 @@ enum Msg {
 pub struct Library {
     tx: Sender<Msg>,
     cancel: Arc<Mutex<Arc<AtomicBool>>>,
+    hold: Arc<gate::Gate>,
     search: Sender<search::worker::Request>,
 }
 
@@ -204,6 +217,7 @@ impl Library {
     ) -> Library {
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(Mutex::new(Arc::new(AtomicBool::new(false))));
+        let hold = Arc::new(gate::Gate::new(options.hold));
         let events: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(events);
         let found = events.clone();
         let search = search::worker::spawn(data.clone(), move |f| found(Event::Found(f)));
@@ -213,11 +227,17 @@ impl Library {
             events,
             tx: tx.clone(),
             cancel: cancel.clone(),
+            hold: hold.clone(),
         };
         let _ = std::thread::Builder::new()
             .name("lucidra-db".into())
             .spawn(move || core.run(rx));
-        Library { tx, cancel, search }
+        Library {
+            tx,
+            cancel,
+            hold,
+            search,
+        }
     }
 
     /// Searches `text` among `catalog`'s items (AC-SR-5): the answers come as [`Event::Found`] of
@@ -233,6 +253,8 @@ impl Library {
     pub fn send(&self, cmd: Cmd) {
         if cmd == Cmd::Cancel {
             lock(&self.cancel).store(true, Ordering::Relaxed);
+            // (a scan held at the gate looks at its flag now, not when the hold is lifted)
+            self.hold.wake();
         }
         let _ = self.tx.send(Msg::Cmd(cmd));
     }
@@ -241,6 +263,8 @@ impl Library {
 impl Drop for Library {
     fn drop(&mut self) {
         lock(&self.cancel).store(true, Ordering::Relaxed);
+        // (shutdown never hangs at a held gate)
+        self.hold.close();
         let _ = self.tx.send(Msg::Shutdown);
     }
 }
@@ -256,6 +280,8 @@ struct Core {
     tx: Sender<Msg>,
     /// The running scan's flag (replaced per scan).
     cancel: Arc<Mutex<Arc<AtomicBool>>>,
+    /// The hold the walk threads wait at ([`Cmd::Hold`]).
+    hold: Arc<gate::Gate>,
 }
 
 /// The writer thread's state.
@@ -516,9 +542,11 @@ impl Core {
                     run.dirty = true;
                 }
             },
+            Cmd::Hold(bits) => self.hold.set(bits),
             Cmd::Cancel => {
                 run.queue.clear();
                 lock(&self.cancel).store(true, Ordering::Relaxed);
+                self.hold.wake();
                 self.refresh_states(run);
             }
         }
@@ -627,6 +655,7 @@ impl Core {
         let tx = self.tx.clone();
         let events = self.events.clone();
         let gate = run.gate.clone();
+        let hold = self.hold.clone();
         let data = self.data.clone();
         let (of, done_roots) = (run.round, run.round_done);
         let threads = self.options.threads;
@@ -645,6 +674,7 @@ impl Core {
                     skip_hidden,
                     cancel: &flag,
                     gate: &gate,
+                    hold: &hold,
                     tally: &tally,
                     counts: &counts,
                 };
@@ -657,6 +687,7 @@ impl Core {
                         found: tally.found.load(Ordering::Relaxed),
                         done: tally.done.load(Ordering::Relaxed),
                         walked: walked.load(Ordering::Relaxed),
+                        paused: hold.held(),
                     }))
                 };
                 let sender = Mutex::new(tx.clone());

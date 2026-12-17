@@ -3,7 +3,7 @@
 //! (a reader connection looks up its size and mtime; unchanged files are only marked seen), the
 //! facts and the quick id of new or changed files, rows sent to the writer in small batches. The
 //! in-flight rows are bounded ([`Gate`]): a slow disk for the database slows the walk, it never
-//! grows memory. Cancellable between files.
+//! grows memory. Cancellable between files, and held between files ([`crate::gate`]).
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
@@ -73,6 +73,8 @@ pub struct Scan<'a> {
     pub skip_hidden: bool,
     pub cancel: &'a AtomicBool,
     pub gate: &'a Gate,
+    /// The hold every worker asks between files (Saver mode, a user Pause).
+    pub hold: &'a crate::gate::Gate,
     pub tally: &'a Tally,
     pub counts: &'a Counts,
 }
@@ -106,6 +108,13 @@ pub fn run(scan: &Scan<'_>, send: &(impl Fn(Vec<Row>) + Sync), progress: &(impl 
             rows: Vec::with_capacity(SEND_EVERY),
         },
         |w, f| {
+            // (held: say so, then wait here, between files; nothing polls)
+            if scan.hold.held() {
+                progress();
+            }
+            if scan.hold.wait(scan.cancel) {
+                progress();
+            }
             let found = scan.tally.found.fetch_add(1, Ordering::Relaxed) + 1;
             if let Some(row) = check(scan, w, f) {
                 w.rows.push(row);
