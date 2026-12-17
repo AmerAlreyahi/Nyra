@@ -385,7 +385,14 @@ impl Video {
         for px in buf.as_chunks_mut::<4>().0 {
             px[3] = 255;
         }
-        self.cpu_frame = Some(Handle::from_rgba(width, height, buf.freeze()));
+        // ponytail: a film frame (software-render path, `Bytes` shared with the decoder's buffer), not
+        // a photo: it has no scheduler to wait for; hold it too if it ever stalls an animation.
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a film's frame, shared bytes (AC-OL-2)"
+        )]
+        let frame = Handle::from_rgba(width, height, buf.freeze());
+        self.cpu_frame = Some(frame);
     }
 
     /// A subtitle file (dropped, or picked with Load file…) is added and selected; before the

@@ -7,7 +7,6 @@ mod common;
 
 use std::time::Duration;
 
-use iced::widget::image::Handle;
 use lucidra_app::app::{Message, State};
 use lucidra_app::library::Thumb;
 use lucidra_core::settings::{Settings, ThemeMode};
@@ -65,7 +64,7 @@ fn picture(aspect: f32, tier: u32) -> Thumb {
     let px = thumb::from_bytes_fit(bytes, tier).expect("decodes");
     let (w, h) = (px.width, px.height);
     Thumb::Picture {
-        handle: Handle::from_rgba(w, h, px.pixels),
+        handle: lucidra_kit::upload::handle(w, h, px.pixels),
         w,
         h,
         final_: true,

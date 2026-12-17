@@ -161,7 +161,6 @@ fn m1_shown(s: &mut State, dir: Direction) {
 /// sliding in over the old one fading out; the old is a second, darker mock photo).
 #[test]
 fn ac_ml_8_mid_motion_chrome_and_photo_slide() {
-    use iced::advanced::image::Handle;
     use std::time::{Duration, Instant};
     lucidra_kit::fade::set_cpu(false);
     lucidra_kit::motion::set_reduced(false);
@@ -190,7 +189,7 @@ fn ac_ml_8_mid_motion_chrome_and_photo_slide() {
             p[2] /= 3;
         }
         s.viewer.ghost = Some(lucidra_app::viewer::Ghost {
-            handle: Handle::from_rgba(w, h, px),
+            handle: lucidra_kit::upload::handle(w, h, px),
             image: Size::new(4080.0, 3072.0),
             view: View::default(),
             turns: 0,

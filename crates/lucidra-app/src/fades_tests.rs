@@ -72,6 +72,7 @@ fn ac_ml_5_a_viewer_coming_up_grows_in_and_rests() {
     let mut f = Fades::new(closed, t0);
     assert!(!f.moving());
     f.follow(closed, shown, None, ms(0));
+    f.tick(ms(0)); // (the first drawn frame: the grow begins, AC-OL-4)
     assert!(f.moving() && f.hero.alpha() < 1.0, "it grows in");
     f.tick(ms(60));
     let mid = f.hero.shift(motion::HERO_ENTER, Point::ORIGIN);

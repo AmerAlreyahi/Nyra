@@ -9,9 +9,9 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::viewer::upload::send as allocate;
 use iced::Task;
 use iced::widget::image::Handle;
-use iced_runtime::image::allocate;
 use lucidra_media::image::anim::{AnimDecoder, AnimInfo, FrameStep, screen_frame_size};
 use lucidra_media::image::decode::SharedSource;
 use lucidra_media::image::{self as media, Rgba};
@@ -114,7 +114,7 @@ fn frame_entry(index: usize, mut px: Rgba, delay: Duration, flip: bool) -> Frame
     // on the GPU. Upgrade to a reusable wgpu texture when iced exposes mutable image handles.
     FrameEntry {
         index,
-        handle: Handle::from_rgba(px.width, px.height, px.pixels),
+        handle: lucidra_kit::upload::handle(px.width, px.height, px.pixels),
         width: px.width,
         height: px.height,
         delay,
@@ -612,7 +612,7 @@ impl Viewer {
                                 media::orient::mirror(&mut px, *width);
                                 mirrored.push(FrameEntry {
                                     index: f.index,
-                                    handle: Handle::from_rgba(*width, *height, px),
+                                    handle: lucidra_kit::upload::handle(*width, *height, px),
                                     width: *width,
                                     height: *height,
                                     delay: f.delay,
@@ -884,7 +884,7 @@ impl Viewer {
         let (w, h, px) = pixels;
         let entry = FrameEntry {
             index: frame_index,
-            handle: Handle::from_rgba(w, h, px),
+            handle: lucidra_kit::upload::handle(w, h, px),
             width: w,
             height: h,
             delay,

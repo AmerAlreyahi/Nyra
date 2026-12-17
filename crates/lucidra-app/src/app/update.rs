@@ -89,6 +89,9 @@ impl State {
         }
         self.fades
             .follow(fades_before, fades_now, self.ctx.as_ref(), now);
+        // (a page that starts to grow in holds the Viewer's uploads from here, before any level
+        // lands: `viewer::upload`, AC-OL-1)
+        self.viewer.set_moving(self.photo_moving());
         // the Up next card fades in (it goes at once: it is gone because the next film started
         // or the user said no)
         let _ = self
@@ -815,6 +818,9 @@ impl State {
             Message::Tick(now) => {
                 // (each animation's own state steps by the one clock, only if it moves)
                 self.fades.tick(now);
+                if self.fades.hero.moving() {
+                    crate::trace::frame(now);
+                }
                 self.pages.prune(now);
                 self.viewer.prune_slide(now);
                 self.viewer.slideshow.prune(now);
@@ -844,6 +850,9 @@ impl State {
                 self.player.list.prune(now);
                 self.current.exit.prune(now);
                 let mut tasks = Vec::new();
+                // (what the Viewer held while the page grew in or the photo slid is let go now:
+                // the photo on screen first, then a neighbour a frame, AC-OL-1)
+                tasks.push(self.viewer.pump(self.photo_moving()).map(Message::Viewer));
                 if self.viewer.gliding() {
                     tasks.push(self.update(Message::Viewer(viewer::Msg::Frame(now))));
                 }

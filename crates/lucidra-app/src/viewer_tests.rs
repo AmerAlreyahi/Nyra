@@ -6,7 +6,7 @@ use lucidra_media::image::testing::solid_jpeg;
 use std::time::Duration;
 
 /// Tests that start a pool share the one results slot: one at a time.
-fn serial() -> std::sync::MutexGuard<'static, ()> {
+pub(super) fn serial() -> std::sync::MutexGuard<'static, ()> {
     static ONE: Mutex<()> = Mutex::new(());
     ONE.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -576,7 +576,7 @@ fn ac_view_4_a_level_replaces_the_shown_one_only_when_better() {
     let generation = v.images.peek(&path).unwrap().generation;
     let preview = Level {
         stage: Stage::Preview,
-        handle: Handle::from_rgba(1, 1, vec![0; 4]),
+        handle: lucidra_kit::upload::handle(1, 1, vec![0; 4]),
         width: 1,
         height: 1,
         flipped: false,
@@ -1121,7 +1121,7 @@ fn ac_view_10_a_bad_file_shows_its_error_and_the_others_still_open() {
 fn lvl(stage: Stage, w: u32, h: u32) -> Level {
     Level {
         stage,
-        handle: Handle::from_rgba(1, 1, vec![0; 4]),
+        handle: lucidra_kit::upload::handle(1, 1, vec![0; 4]),
         width: w,
         height: h,
         flipped: false,
@@ -1486,7 +1486,7 @@ fn rereview_low_leave_full_does_not_cancel_non_raw_without_header() {
 
 fn cover(w: u32, h: u32) -> Cover {
     Cover {
-        handle: Handle::from_rgba(w, h, vec![200; (w * h * 4) as usize]),
+        handle: lucidra_kit::upload::handle(w, h, vec![200; (w * h * 4) as usize]),
         w,
         h,
     }
@@ -1524,7 +1524,14 @@ fn ac_fo_1_the_photo_opens_as_its_grid_thumbnail() {
     let mut v = v;
     let p = v.current().cloned().unwrap();
     let g = generation(&v, &p);
+    // (never by one with fewer pixels, AC-OL-5: the 160 px embedded preview waits for the screen
+    // level)
     v.allocated(&p, g, lvl(Stage::Preview, 160, 120));
+    assert_eq!(
+        v.slot().unwrap().level.as_ref().unwrap().stage,
+        Stage::Thumb
+    );
+    v.allocated(&p, g, lvl(Stage::Preview, 640, 427));
     assert_eq!(
         v.slot().unwrap().level.as_ref().unwrap().stage,
         Stage::Preview

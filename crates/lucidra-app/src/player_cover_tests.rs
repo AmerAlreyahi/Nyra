@@ -43,7 +43,7 @@ fn settle(pl: &mut Player, p: &mut settings::Player) {
             return;
         }
         for key in asked {
-            let h = image::Handle::from_rgba(1, 1, vec![0, 0, 0, 255]);
+            let h = lucidra_kit::upload::handle(1, 1, vec![0, 0, 0, 255]);
             let row = RowArt {
                 row: h.clone(),
                 tint: Color::BLACK,
@@ -123,7 +123,7 @@ fn ac_qc_5_the_music_page_returning_decodes_nothing() {
     // Recently played first (the Music page), then the song stage's queue and its covers
     let _ = pl.ask_recent_art(&p.recent.clone());
     for key in std::mem::take(&mut pl.art_asked) {
-        let h = image::Handle::from_rgba(1, 1, vec![0, 0, 0, 255]);
+        let h = lucidra_kit::upload::handle(1, 1, vec![0, 0, 0, 255]);
         let row = RowArt {
             row: h.clone(),
             tint: Color::BLACK,

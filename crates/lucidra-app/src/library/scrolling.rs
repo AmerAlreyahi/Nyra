@@ -134,7 +134,7 @@ impl Library {
                 let (w, h) = (px.width, px.height);
                 (
                     Thumb::Picture {
-                        handle: Handle::from_rgba(w, h, px.pixels),
+                        handle: lucidra_kit::upload::handle(w, h, px.pixels),
                         w,
                         h,
                         final_,
@@ -207,7 +207,7 @@ impl Library {
                 let px = Arc::try_unwrap(px).unwrap_or_else(|a| (*a).clone());
                 let (w, h) = (px.width, px.height);
                 let picture = Thumb::Picture {
-                    handle: Handle::from_rgba(w, h, px.pixels),
+                    handle: lucidra_kit::upload::handle(w, h, px.pixels),
                     w,
                     h,
                     final_: true,

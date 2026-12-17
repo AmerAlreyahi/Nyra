@@ -235,7 +235,8 @@ impl Fades {
         match (media(before), media(now_t)) {
             (false, true) => {
                 self.hero.jump(false, now);
-                let _ = self.hero.set(true, now);
+                // (the grow's clock starts at its first drawn frame, AC-OL-4)
+                let _ = self.hero.set_when_drawn(true, now);
             }
             (_, false) => self.hero.jump(false, now),
             _ => {}

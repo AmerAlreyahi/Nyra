@@ -46,7 +46,7 @@ impl Shot {
                 let r = rows.min(height - y);
                 let at = y as usize * row;
                 let bytes = rgba.slice(at..at + r as usize * row);
-                (Handle::from_rgba(width, r, bytes), r)
+                (lucidra_kit::upload::handle(width, r, bytes), r)
             })
             .collect();
         Shot {

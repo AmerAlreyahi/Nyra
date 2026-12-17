@@ -443,3 +443,35 @@ fn ac_ch_1_no_pace_overshoots() {
         }
     }
 }
+
+/// The identity of each recipe a subscription is made of (what iced compares to keep or replace it).
+fn recipes<T: 'static>(sub: iced::Subscription<T>) -> Vec<u64> {
+    use iced::advanced::subscription::{Hasher, into_recipes};
+    use std::hash::Hasher as _;
+    into_recipes(sub)
+        .into_iter()
+        .map(|r| {
+            let mut h = Hasher::default();
+            r.hash(&mut h);
+            h.finish()
+        })
+        .collect()
+}
+
+/// AC-OL-3: on a GPU the shared frame clock is the window's own redraw (the screen's refresh),
+/// not a thread that sleeps 16 ms (62.5 Hz beating against a 60 Hz panel); where there is no vsync
+/// (the CPU renderer) the thread keeps the pace so a small motion does not spin a core.
+#[test]
+fn ac_ol_3_the_frame_clock_follows_the_screen_on_a_gpu() {
+    crate::glass::assume_hardware();
+    crate::fade::set_cpu(false);
+    let screen = recipes(iced::window::frames());
+    assert_eq!(recipes(frames()), screen, "the window's frames, on a GPU");
+    crate::fade::set_cpu(true);
+    let thread = recipes(frames());
+    assert_ne!(
+        thread, screen,
+        "no vsync on the CPU renderer: the thread's beat"
+    );
+    assert_ne!(thread, recipes(beats()), "(and not the slow beat)");
+}

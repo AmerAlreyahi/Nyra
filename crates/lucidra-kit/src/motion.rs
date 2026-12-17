@@ -425,6 +425,12 @@ impl Spring {
         *self = Spring::at_rest(value, now);
     }
 
+    /// The move in flight begins at `now`, from where and how fast it was set to start: its
+    /// clock was waiting for the first drawn frame (`fade::Fader`, AC-OL-4).
+    pub fn restart(&mut self, now: Instant) {
+        self.start = now;
+    }
+
     /// The value at `now` (a spring may be past its target for a moment).
     pub fn at(&self, now: Instant) -> f32 {
         self.state(now).0
@@ -562,6 +568,11 @@ impl Shown {
         }
     }
 
+    /// The opening or closing in flight begins at `now` (see `Spring::restart`).
+    pub fn restart(&mut self, now: Instant) {
+        self.spring.restart(now);
+    }
+
     /// Opening (or open), not closing.
     pub fn is_open(&self) -> bool {
         self.open
@@ -632,14 +643,22 @@ pub fn lerp(a: f32, b: f32, k: f32) -> f32 {
 /// The frame clock's beat: 16 ms (62.5 a second; the frame budget, #23).
 pub const FRAME: Duration = Duration::from_millis(16);
 
-/// One message per `FRAME` (its time) while subscribed: the clock every motion
-/// on the overlay steps by. A thread ticks on deadlines; a tick the app is
-/// still busy with is dropped (no backlog). Not iced's `window::frames`:
-/// with no vsync on the CPU renderer every message redraws at once, so those
-/// came as fast as a frame could be drawn (500 a second for a small motion,
-/// a core busy for nothing).
+/// One message per drawn frame (its time) while subscribed: the clock every motion on the
+/// overlay steps by. On a GPU it is the window's own redraw (`iced::window::frames`), so it
+/// follows the screen's refresh (60, 120, 144 Hz) with no beat against it: a 16 ms sleeping
+/// thread ticks at 62.5 Hz, which doubles a frame about every 400 ms on a 60 Hz panel and
+/// alternates 1 and 2 refreshes on a faster one (AC-OL-3). Nothing is subscribed while nothing
+/// moves: idle costs nothing.
+///
+/// Where the renderer is the CPU (or wgpu runs on a software adapter) there is no vsync: every
+/// message redraws at once, so those frames came as fast as one could be drawn (500 a second for
+/// a small motion, a core busy for nothing). There a thread ticks on `FRAME` deadlines instead
+/// (a tick the app is still busy with is dropped, no backlog).
 pub fn frames() -> iced::Subscription<Instant> {
-    iced::Subscription::run(|| ticks(FRAME))
+    match super::fade::cpu() {
+        false => iced::window::frames(),
+        true => iced::Subscription::run(|| ticks(FRAME)),
+    }
 }
 
 /// The slow beat of a timer on screen (a recording's `00:12`, a thumbnail's 8 s).

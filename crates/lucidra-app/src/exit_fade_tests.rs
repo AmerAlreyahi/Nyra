@@ -60,6 +60,8 @@ fn song_stage(panel: bool) -> State {
     s.player.queue.set_current(0);
     let _ = s.update(Message::Go(Route::Music));
     let _ = s.update(Message::Current(current::Msg::Toggle));
+    // (a frame as the stage opens: its grow begins there, AC-OL-4)
+    let _ = s.update(Message::Tick(s.now));
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
     assert!(!s.animating());
     s

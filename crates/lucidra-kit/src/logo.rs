@@ -34,7 +34,7 @@ pub fn logo(px: u32) -> Handle {
 /// A bundled RGBA PNG as an image (decode it once: keep the handle).
 pub fn png_handle(bytes: &[u8]) -> Handle {
     let (w, h, rgba) = decode(bytes);
-    Handle::from_rgba(w, h, rgba)
+    crate::upload::handle(w, h, rgba)
 }
 
 fn decode(bytes: &[u8]) -> (u32, u32, Vec<u8>) {

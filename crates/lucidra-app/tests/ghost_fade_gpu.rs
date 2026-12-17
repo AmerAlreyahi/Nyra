@@ -146,6 +146,8 @@ fn the_song_stage_exit_never_mixes_its_words_with_the_page() {
         .add(["/m/a.flac", "/m/b.flac"].map(|p| Track::new(p.into())));
     s.player.queue.set_current(0);
     let _ = s.update(Message::Current(current::Msg::Toggle));
+    // (a frame as the stage opens: its grow begins there, AC-OL-4)
+    let _ = s.update(Message::Tick(s.now));
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
     let mut kept = Kept::default();
     let _ = draw(&mut r, &s, &mut kept);

@@ -81,7 +81,7 @@ impl Player {
                         .and_then(|bytes| lucidra_media::cover::decode(&bytes, scale))
                         .map(|c| {
                             let handle = |r: lucidra_media::cover::Rgba| {
-                                image::Handle::from_rgba(r.width, r.height, r.pixels)
+                                lucidra_kit::upload::handle(r.width, r.height, r.pixels)
                             };
                             let [r, g, b] = c.mean;
                             (

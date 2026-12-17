@@ -425,21 +425,15 @@ impl Viewer {
                     );
                     return Task::none();
                 }
-                return allocate(level.handle.clone()).map(move |result| {
-                    let mut level = level.clone();
-                    match result {
-                        Ok(a) => level.alloc = Some(a),
-                        Err(e) => eprintln!("nyra: uploading an image: {e}"),
-                    }
-                    Msg::Allocated(path.clone(), generation, level)
-                });
+                return self.upload(path, generation, level);
             }
         }
         Task::none()
     }
 
     /// A level is on the GPU: it replaces the shown one unless that is better (a late preview
-    /// never covers the screen level) or already mirrored as the view wants.
+    /// never covers the screen level, nor a smaller one a sharper one: `upload::better`) or
+    /// already mirrored as the view wants.
     pub(super) fn allocated(&mut self, path: &PathBuf, generation: u64, level: Level) {
         crate::trace::mark(format_args!(
             "{:?} level uploaded ({}x{})",
@@ -449,14 +443,7 @@ impl Viewer {
         let Some(slot) = self.live_slot(path, generation) else {
             return;
         };
-        let better = match &slot.level {
-            None => true,
-            Some(shown) => {
-                (level.flipped == want_flip && shown.flipped != want_flip)
-                    || (level.flipped == want_flip && level.stage >= shown.stage)
-            }
-        };
-        if better {
+        if upload::better(slot.level.as_ref(), &level, want_flip) {
             slot.flip_asked = false;
             let old = slot.level.replace(level);
             let now = slot.level.as_ref().expect("just put");
@@ -522,7 +509,7 @@ impl Viewer {
         let backdrop = (stage != Stage::Full).then(|| lucidra_kit::glass::backdrop_copy(&px, w, h));
         let level = Level {
             stage,
-            handle: Handle::from_rgba(w, h, px),
+            handle: lucidra_kit::upload::handle(w, h, px),
             width: w,
             height: h,
             flipped: false,
@@ -546,6 +533,31 @@ impl Viewer {
             ..Slot::default()
         };
         self.images.insert(path, slot, bytes);
+    }
+
+    /// A test: `pixels` as the level `stage` of `path`, made as the pool makes it (its histogram,
+    /// its glass copy), for the slot's generation: what `Msg::Done` carries. `None`: no such slot.
+    #[doc(hidden)]
+    pub fn decoded_level(
+        &self,
+        path: &Path,
+        stage: Stage,
+        pixels: (u32, u32, Vec<u8>),
+    ) -> Option<Done> {
+        let generation = self.images.peek(&path.to_path_buf())?.generation;
+        let (width, height, pixels) = pixels;
+        Some(level(
+            path,
+            generation,
+            stage,
+            media::Rgba {
+                width,
+                height,
+                pixels,
+            },
+            false,
+            stage != Stage::Preview,
+        ))
     }
 
     /// A test: the Flip button's effect on the shown level, at once (the pool's mirror job and the
