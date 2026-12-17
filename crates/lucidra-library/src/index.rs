@@ -256,7 +256,7 @@ fn rejoins(
         return Ok(by_path);
     };
     c.prepare_cached(
-        "SELECT 1 FROM asset_paths WHERE file_key = ?1 AND size = ?2 AND mtime = ?3 \
+        "SELECT 1 FROM asset_paths WHERE file_key = ?1 AND size = ?2 AND mtime = ?3 AND rekey = 0 \
          UNION ALL SELECT 1 FROM gone_paths WHERE file_key = ?1 AND size = ?2 AND mtime = ?3 LIMIT 1",
     )?
     .exists(params![key, size, mtime])

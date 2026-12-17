@@ -17,6 +17,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::db::{Facts, js, log_change};
 use crate::ident;
+use crate::kind::Kind;
 use crate::pathbytes;
 use crate::search;
 
@@ -25,12 +26,13 @@ pub mod missing;
 
 /// Tables with a column referencing `assets(id)` whose rows a fork copies to the new item. A table
 /// that references `assets(id)` and is in neither list fails the schema guard (`guard_tests`).
-pub const FORK_COPIED_TABLES: &[&str] = &[];
+pub const FORK_COPIED_TABLES: &[&str] = &["tags"];
 /// Tables that reference `assets(id)` and are per path, not per item: a fork leaves them be.
-/// `tags` and `ml_done` are derived from the bytes (rules and models write them when the fork's
+/// `tags`, `ml_done` and `faces` are derived from the bytes (rules and models write them when the fork's
 /// path is scanned), so a fork makes its own.
 // ponytail: tags a user makes by hand (none yet) join `FORK_COPIED_TABLES` when they exist.
-pub const FORK_NOT_COPIED_TABLES: &[&str] = &["asset_paths", "gone_paths", "tags", "ml_done"];
+pub const FORK_NOT_COPIED_TABLES: &[&str] =
+    &["asset_paths", "gone_paths", "tags", "ml_done", "faces"];
 
 /// Migration 5 (ADR 0024): the content id beside the item id, missing items, the OS file key, the
 /// root's volume, and the paths that went away. `asset_paths` is rebuilt so that it too deletes
@@ -467,6 +469,13 @@ fn fork(cx: &Cx, from: &str, content: &str, f: &Facts) -> rusqlite::Result<Strin
         .prepare_cached(
             "UPDATE assets SET favorite = o.favorite, rating = o.rating, hidden = o.hidden, \
              trashed_at = o.trashed_at FROM assets o WHERE assets.id = ?1 AND o.id = ?2",
+        )?
+        .execute(params![id, from])?;
+    cx.conn
+        .prepare_cached(
+            "INSERT INTO tags(asset_id, tag, source, score, model, rejected) \
+             SELECT ?1, tag, source, score, model, rejected FROM tags \
+             WHERE asset_id = ?2 AND source <> 1",
         )?
         .execute(params![id, from])?;
     cx.log(

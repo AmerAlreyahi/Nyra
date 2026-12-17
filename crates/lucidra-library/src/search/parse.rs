@@ -151,6 +151,7 @@ fn filter(key: &str, v: &str) -> Option<Filter> {
         "in" | "folder" => Filter::In(v.to_string()),
         "artist" => Filter::Artist(v.to_string()),
         "album" => Filter::Album(v.to_string()),
+        "person" => Filter::Person(v.to_string()),
         "duration" => Filter::Duration(cmp(
             v,
             1000.0,

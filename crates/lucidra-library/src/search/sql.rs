@@ -242,6 +242,13 @@ fn filter(f: &Filter, roots: &[Root]) -> Piece {
             "a.id IN (SELECT asset_id FROM tags WHERE tag = ? AND rejected = 0)".into(),
             vec![Value::Text(id.clone())],
         ),
+        Filter::Person(name) => (
+            "EXISTS (SELECT 1 FROM faces f JOIN people p ON p.id = f.person_id \
+             WHERE f.asset_id = a.id AND p.hidden = 0 AND p.name IS NOT NULL \
+             AND lower(p.name) = lower(?))"
+                .into(),
+            vec![Value::Text(name.clone())],
+        ),
     }
 }
 

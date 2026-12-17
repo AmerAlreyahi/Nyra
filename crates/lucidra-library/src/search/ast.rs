@@ -95,6 +95,8 @@ pub enum Filter {
     Is(Flag),
     /// A smart category id (`tag:cat` -> `"cat"`).
     Tag(String),
+    /// A person name (`person:Sara` -> `"Sara"`).
+    Person(String),
     /// A folder or a library root, as typed (`in:`, or `folder:`).
     In(String),
     Artist(String),

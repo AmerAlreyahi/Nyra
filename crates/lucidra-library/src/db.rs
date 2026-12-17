@@ -161,13 +161,19 @@ pub const MIGRATIONS: &[&str] = &[
         written_hash BLOB,
         PRIMARY KEY(root_id, rel_path, name)) WITHOUT ROWID;
     "#,
+    // 8: PEOPLE schema (docs/specs/people.md): people, faces (keyed on the permanent assets.id),
+    // face_rejects.
+    crate::people::MIGRATION,
 ];
 
 /// SQL that takes a catalog back to schema 4 (tests make the catalogs of older versions with it,
 /// then set `user_version`; the next open migrates them forward). Newer migrations are undone
-/// first (7: sidecars; 6: tags, ml_done, the facts columns), then 5.
+/// first (8: people; 7: sidecars; 6: tags, ml_done, the facts columns), then 5.
 #[doc(hidden)]
 pub const UNDO_MIGRATION_5: &str = "
+    DROP TABLE face_rejects;
+    DROP TABLE faces;
+    DROP TABLE people;
     DROP TABLE sidecars;
     DROP TABLE ml_done;
     DROP TABLE tags;
@@ -724,6 +730,8 @@ impl Writer {
                 }
             }
         }
+        let burst_changed = crate::categories::bursts::update(&tx, rows)?;
+        search::fts::reindex_all(&tx, &burst_changed)?;
         drop(seen);
         drop(stale_sidecar);
         let burst_changed = crate::categories::bursts::update(&tx, rows)?;
