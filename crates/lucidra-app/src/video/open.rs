@@ -2,6 +2,7 @@
 //! Opening and closing a film, the engine start-up and `update`.
 
 use super::*;
+use lucidra_core::settings_v02::ResumeMode;
 
 impl Video {
     /// Opens `path` in the Player (AC-VIDEO-1): the film it replaces is remembered first; a
@@ -21,11 +22,17 @@ impl Video {
         let mut fx = Effects::default();
         self.leave(settings, &mut fx);
         abloop::reset(&mut self.abloop, self.engine.as_ref());
-        let resume = settings
-            .video
+        let saved = (settings.video)
             .resume_at(&key(&path))
             .filter(|r| *r >= RESUME_FROM)
             .filter(|_| at.is_none());
+        // Resume playback (AC-SET2-6): Ask shows the card; Always starts at the remembered place
+        // with no card; Never starts at 0 (the place stays remembered in all three)
+        let (resume, at) = match (settings.video.resume_mode, saved) {
+            (ResumeMode::Ask, saved) => (saved, at),
+            (ResumeMode::Always, saved) => (None, saved.or(at)),
+            (ResumeMode::Never, _) => (None, at),
+        };
         *self = Video {
             shown: true,
             path: Some(path),
@@ -40,6 +47,7 @@ impl Video {
             window: self.window,
             viewport: self.viewport,
             awake: self.awake.take(),
+            keep_awake: settings.video.keep_awake,
             awake_refused: self.awake_refused,
             dialog: self.dialog,
             hidden: self.hidden,
@@ -238,6 +246,7 @@ impl Video {
 
     pub fn update(&mut self, msg: Msg, settings: &mut Settings) -> (Task<Msg>, Effects) {
         let mut fx = Effects::default();
+        self.keep_awake = settings.video.keep_awake;
         let had = (self.menu.is_some(), self.resume.is_some());
         // a click, key, scrub or menu action restarts the idle clock (AC-UXF-1)
         if !matches!(

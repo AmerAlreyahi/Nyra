@@ -140,7 +140,7 @@ impl State {
     /// The interface size may have changed from `before` percent: the layout's logical window
     /// follows it at once (iced sends no resize for it), Auto's percent is remembered (the next
     /// start opens at it), and the device scale goes to the Viewer and the Player.
-    pub(super) fn interface_changed(&mut self, before: u32) -> Task<Message> {
+    pub(crate) fn interface_changed(&mut self, before: u32) -> Task<Message> {
         let now = self.ui_percent();
         if let (lucidra_core::scale::InterfaceSize::Auto, Some(_)) =
             (self.settings.appearance.interface_size, self.screen)

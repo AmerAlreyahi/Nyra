@@ -226,11 +226,13 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let target = state.drop_over.view(state.now, None, |_| drop_target());
     let none = || Space::new().into();
     let copied = context::copied(state, s);
+    let trash = state.prefs.trash.as_ref().map(|t| trash_card(state, t, s));
     let window: Element<'_, Message> = stack![
         window,
         menu.unwrap_or_else(none),
         failure.unwrap_or_else(none),
         update_notice.unwrap_or_else(none),
+        trash.unwrap_or_else(none),
         copied.unwrap_or_else(none),
         target.unwrap_or_else(none),
     ]
@@ -281,6 +283,33 @@ fn drop_target<'a>() -> Element<'a, Message> {
     )
 }
 
+/// The Move to Trash confirm card (the shared card, with its "Don't ask again" tick).
+fn trash_card<'a>(
+    state: &'a State,
+    ask: &crate::prefs::TrashAsk,
+    s: &'static Strings,
+) -> Element<'a, Message> {
+    use crate::prefs::Msg as P;
+    lucidra_kit::confirm_card::layer(
+        s.trash_q,
+        lucidra_kit::confirm_card::Action {
+            glyph: lucidra_kit::icon::Icon::Trash,
+            danger: true,
+            name: s.trash_action,
+            line: s.trash_action_d,
+            on_press: Message::Prefs(P::TrashConfirm),
+        },
+        Some(lucidra_kit::confirm_card::Check {
+            label: s.dont_ask,
+            on: ask.dont_ask,
+            on_press: Message::Prefs(P::TrashTick(!ask.dont_ask)),
+        }),
+        s.m_cancel,
+        state.window_size.height,
+        Message::Prefs(P::TrashCancel),
+    )
+}
+
 /// `under` with the Remove confirm over it, when one is asked from Settings (or fading out).
 fn confirm_over<'a>(
     state: &'a State,
@@ -288,6 +317,24 @@ fn confirm_over<'a>(
     centre: Point,
     under: Element<'a, Message>,
 ) -> Element<'a, Message> {
+    // Reset all settings: the shared confirm card over Settings (AC-SET2-5)
+    if state.prefs.reset_ask && matches!(state.modal, Modal::Settings(_)) {
+        return lucidra_kit::confirm_card::over(
+            under,
+            s.reset_q,
+            lucidra_kit::confirm_card::Action {
+                glyph: lucidra_kit::icon::Icon::Refresh,
+                danger: true,
+                name: s.reset_action,
+                line: s.reset_action_d,
+                on_press: Message::Prefs(crate::prefs::Msg::ResetConfirm),
+            },
+            None,
+            s.m_cancel,
+            state.window_size.height,
+            Message::Prefs(crate::prefs::Msg::ResetCancel),
+        );
+    }
     match state.fades.confirm_look(state.modal, centre) {
         Some((Modal::RemoveFolder(id, _), a, shift, inert)) => modal::over_fading(
             under,

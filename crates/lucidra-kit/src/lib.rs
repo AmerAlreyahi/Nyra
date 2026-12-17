@@ -21,6 +21,7 @@ pub mod chrome;
 pub mod colour;
 pub mod colour_picker;
 pub mod compare_view;
+pub mod confirm_card;
 pub mod context_menu;
 pub mod dir;
 pub mod divider;

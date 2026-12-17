@@ -7,7 +7,7 @@ impl Video {
     /// What follows the state after every message: the sleep hold, the positions wanted,
     /// the subtitle lift.
     pub(super) fn sync(&mut self) {
-        let hold = self.shown && self.playing();
+        let hold = self.shown && self.playing() && self.keep_awake;
         match (hold, self.awake.is_some()) {
             // (a refused hold is not asked again on every message: once per play)
             (true, false) if !self.awake_refused => {

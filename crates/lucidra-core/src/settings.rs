@@ -473,9 +473,9 @@ pub struct Player {
     /// Settings › Player › Media keys and system controls (AC-MK-4; on by default).
     #[serde(deserialize_with = "lenient_true")]
     pub media_keys: bool,
-    /// Settings › Player › Keep playing music when the window is closed (AC-BG-3; on by default):
-    /// ✕ hides the window (tray icon) while a song is loaded; off, ✕ always quits.
-    #[serde(deserialize_with = "lenient_true")]
+    /// Legacy (v0.2 moved it to `general.close`): read once by `migrate_close`, never written
+    /// back. Nothing else reads it (guard `ac_set2_2_background_music_is_legacy`).
+    #[serde(deserialize_with = "lenient_true", skip_serializing)]
     pub background_music: bool,
     /// Settings › Player › Play the next video automatically (AC-NV-2): at a film's end the next
     /// one in its folder starts after the Up next card's 5 s. On by default.
@@ -627,6 +627,12 @@ pub struct Video {
     pub sub_lang: String,
     #[serde(deserialize_with = "lenient")]
     pub audio_lang: String,
+    /// Settings › Player › Resume playback (AC-SET2-6).
+    #[serde(deserialize_with = "lenient")]
+    pub resume_mode: crate::settings_v02::ResumeMode,
+    /// Settings › Player › Keep the screen awake while playing (AC-SET2-6; on by default).
+    #[serde(deserialize_with = "lenient_true")]
+    pub keep_awake: bool,
     /// The playback speed of the last film (0.25–4; junk reads as 1).
     #[serde(deserialize_with = "lenient_speed")]
     pub speed: f64,
@@ -639,6 +645,8 @@ impl Default for Video {
             subtitles: false,
             sub_lang: String::new(),
             audio_lang: String::new(),
+            resume_mode: Default::default(),
+            keep_awake: true,
             speed: 1.0,
         }
     }
@@ -684,12 +692,24 @@ pub struct General {
     /// "Recent searches"; stored here only, never sent anywhere).
     #[serde(deserialize_with = "lenient_searches")]
     pub recent_searches: Vec<String>,
-    /// "Check for updates automatically" (ADR 0026; on by default, owner 2026-12-17): the daily check
-    /// against GitHub Releases. Off = no network call for updates at all.
-    // ponytail: no switch row yet; Settings › Updates is not approved. Until it is, this is edited
-    // in settings.toml (`[general] update_check = false`); the Network & privacy table shows it.
+    /// Open Nyra when you log in (AC-SET2-2). The OS entry is the effect; this is the truth.
+    #[serde(deserialize_with = "lenient")]
+    pub open_at_login: bool,
+    /// When you close the window. A file from before v0.2 has no such key: `load` fills it from
+    /// the legacy `player.background_music` (`migrate_close`).
+    #[serde(deserialize_with = "lenient")]
+    pub close: crate::settings_v02::Close,
+    /// Where a photo or video opens from the file manager (AC-SET2-3).
+    #[serde(deserialize_with = "lenient")]
+    pub open_in: crate::settings_v02::OpenIn,
+    /// Check for updates automatically (ADR 0026; on by default, owner 2026-12-17): the daily
+    /// check against GitHub Releases. Off = no network call for updates at all. One setting,
+    /// shown in General › Updates and in Network & privacy.
     #[serde(deserialize_with = "lenient_true")]
     pub update_check: bool,
+    /// Ask before moving to Trash (AC-SET2-3): one flag for every confirm and its "Don't ask again".
+    #[serde(deserialize_with = "lenient_true")]
+    pub ask_trash: bool,
     /// Saver mode (docs/specs/saver-mode.md): Auto follows the OS battery saver, On / Off are
     /// the user's own word. A value that is not one of the three reads as Auto.
     #[serde(deserialize_with = "lenient")]
@@ -729,8 +749,12 @@ impl Default for General {
         General {
             start_last: true,
             recent_searches: Vec::new(),
+            open_at_login: false,
+            close: crate::settings_v02::Close::Tray,
+            open_in: Default::default(),
             update_check: true,
             saver: SaverMode::Auto,
+            ask_trash: true,
         }
     }
 }
@@ -859,15 +883,18 @@ pub fn load(path: &Path) -> (Settings, Found) {
     match toml::from_str::<Settings>(&text) {
         Ok(mut settings) => {
             settings.appearance.migrate_oled();
+            settings.migrate_close(&text);
             (settings, Found::File)
         }
         Err(e) => {
             // a key or table written twice: the last value wins and the rest stays (B7), but the
             // file is still reported corrupt so the first save keeps its copy
             let why = e.message().to_string();
-            match toml::from_str::<Settings>(&crate::settings_recover::last_wins(&text)) {
+            let text = crate::settings_recover::last_wins(&text);
+            match toml::from_str::<Settings>(&text) {
                 Ok(mut settings) => {
                     settings.appearance.migrate_oled();
+                    settings.migrate_close(&text);
                     (settings, Found::Corrupt(why))
                 }
                 Err(_) => (Settings::default(), Found::Corrupt(why)),

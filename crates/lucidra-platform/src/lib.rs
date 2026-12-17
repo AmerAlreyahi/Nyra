@@ -10,6 +10,7 @@
 //! - [`reveal`]: "Show in folder" and "Open with…" (the Viewer's error card, the right-click
 //!   menus).
 //! - [`awake`]: no sleep while a video plays (AC-VIDEO-11).
+//! - [`autostart`]: the OS's "open when you log in" entry (Settings › General).
 //! - [`clipboard`]: files and pictures on the OS clipboard (Copy, Copy image).
 //! - [`trash`], [`rename`], [`names`], [`fileop`]: move to the OS trash and put back, rename in
 //!   place, the names an OS allows, and how those fail (the Viewer's Del, F2 and Undo).
@@ -18,6 +19,7 @@
 //! - [`power`]: the OS battery saver, told to us by the OS and never polled (Saver mode, ADR 0025).
 //! - [`instance`]: one Lucidra per user and library; a second launch forwards its paths (ADR
 //!   0015).
+pub mod autostart;
 pub mod awake;
 pub mod clipboard;
 pub mod console;

@@ -206,6 +206,7 @@ impl State {
                 .enter(widget_in, panel_in, Instant::now(), reduced);
         }
         self.apply();
+        self.prefs.langs.follow(&self.settings.video);
         self.want_thumbs();
         // Recently played's covers, only while the Music page is on screen (owner 2026-12-12)
         if self.route() == Route::Music && !self.expanded() && !self.viewer.shown {
@@ -216,9 +217,13 @@ impl State {
         task
     }
 
-    pub(super) fn step(&mut self, message: Message) -> Task<Message> {
+    pub(crate) fn step(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Ctx(m) => return self.ctx_msg(m),
+            // (the Move to Trash card closes first: Esc is Cancel)
+            Message::Escape | Message::EscapeCaptured if self.prefs.trash.is_some() => {
+                self.prefs.trash = None;
+            }
             // one Esc closes one thing: an open menu (its submenu first) before anything else
             Message::Escape | Message::EscapeCaptured if self.ctx.is_some() => {
                 match self.ctx.as_mut().and_then(|m| m.sub.take()) {
@@ -535,6 +540,8 @@ impl State {
             }
             Message::Opened(id) => {
                 self.window = Some(id);
+                // (`--tray`: this window never shows; where no tray exists it minimises)
+                let hidden = std::mem::take(&mut self.tray_start).then(|| self.start_hidden(id));
                 if let Some((data, cache)) = self.library_paths.take() {
                     self.library.start(
                         data,
@@ -545,6 +552,7 @@ impl State {
                 }
                 self.video.opened_window(id);
                 return Task::batch([
+                    hidden.unwrap_or_else(Task::none),
                     crate::warm::later(crate::warm::AFTER, crate::warm::Step::Start)
                         .map(Message::Warm),
                     snap::install(id),
@@ -759,8 +767,9 @@ impl State {
                 }
                 self.remember();
             }
-            Message::KeepPlaying(on) => {
-                self.settings.player.background_music = on;
+            Message::Prefs(msg) => return self.prefs_msg(msg),
+            Message::UpdateCheck(on) => {
+                self.settings.general.update_check = on;
                 self.remember();
             }
             Message::Tray(ev) => return self.tray_event(ev),

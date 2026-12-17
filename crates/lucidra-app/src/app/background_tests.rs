@@ -130,8 +130,13 @@ fn ac_bg_2_close_with_nothing_loaded_quits() {
 #[test]
 fn ac_bg_3_switch_off_makes_close_quit_with_the_teardown() {
     let (mut s, media, _, id) = app(true);
-    let _ = s.update(Message::KeepPlaying(false));
-    assert!(!s.settings.player.background_music);
+    let _ = s.update(Message::Prefs(crate::prefs::Msg::Close(
+        lucidra_core::settings_v02::Close::Quit,
+    )));
+    assert_eq!(
+        s.settings.general.close(),
+        lucidra_core::settings_v02::Close::Quit
+    );
     let _ = s.update(Message::CloseRequested(id));
     assert!(!s.bg.hidden);
     assert!(!s.os_media.registered());
@@ -182,4 +187,34 @@ fn ac_bg_6_the_song_ending_while_hidden_keeps_the_app_running() {
         s.bg.hidden,
         "still hidden, still running (ponytail: quit from the tray)"
     );
+}
+
+/// AC-SET2-2: Keep in tray hides while a song plays; Quit always quits (and with nothing loaded
+/// Keep in tray quits too, so a staged update installs).
+#[test]
+fn ac_set2_2_close_choice_decides_the_close() {
+    use lucidra_core::settings_v02::Close;
+    let (mut s, _, _, id) = app(true);
+    assert_eq!(s.settings.general.close(), Close::Tray);
+    let _ = s.update(Message::Prefs(crate::prefs::Msg::Close(Close::Quit)));
+    let _ = s.update(Message::CloseRequested(id));
+    assert!(!s.bg.hidden, "Quit always quits");
+    let (mut s, _, _, id) = app(true);
+    let _ = s.update(Message::CloseRequested(id));
+    assert!(s.bg.hidden, "Keep in tray hides while a song is loaded");
+}
+
+/// AC-SET2-2: `--tray` (the log-in entry) starts with the window hidden behind the tray.
+#[test]
+fn ac_set2_2_a_tray_start_hides_the_window_that_opens() {
+    let mut s = State::new(lucidra_core::settings::Settings::default());
+    s.bg.pretend = true;
+    s.tray_start = true;
+    let _ = s.update(Message::Opened(window::Id::unique()));
+    assert!(s.bg.hidden && !s.tray_start);
+    // a normal start shows it
+    let mut s = State::new(lucidra_core::settings::Settings::default());
+    s.bg.pretend = true;
+    let _ = s.update(Message::Opened(window::Id::unique()));
+    assert!(!s.bg.hidden);
 }

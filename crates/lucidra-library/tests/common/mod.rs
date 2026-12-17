@@ -98,9 +98,10 @@ impl Rig {
 
     /// [`Rig::scan`], with `edit` changing what the scan saw before the sweep trusts it.
     pub fn scan_with(&mut self, id: i64, dir: &Path, edit: impl FnOnce(&mut ScanEnd)) -> Scanned {
-        let (cancel, gate, tally, counts) = (
+        let (cancel, gate, hold, tally, counts) = (
             AtomicBool::new(false),
             Gate::default(),
+            lucidra_library::gate::Gate::new(0),
             Tally::default(),
             Counts::default(),
         );
@@ -113,6 +114,7 @@ impl Rig {
             skip_hidden: true,
             cancel: &cancel,
             gate: &gate,
+            hold: &hold,
             tally: &tally,
             counts: &counts,
         };
