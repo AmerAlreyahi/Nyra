@@ -87,7 +87,13 @@ impl Harness {
                 }
                 Ok(Event::WriteFailed(e)) => self.write_failed.push(e),
                 Ok(Event::Found(f)) => self.found.push(f),
-                Ok(Event::Category { .. }) => {}
+                Ok(
+                    Event::Category { .. }
+                    | Event::SidecarProgress { .. }
+                    | Event::SidecarIdle
+                    | Event::SidecarFailed { .. }
+                    | Event::TaggedPhotos(_),
+                ) => {}
                 Ok(Event::InUse) => panic!("the catalog is in use"),
                 Ok(Event::Opened(r)) => assert!(r.is_ok(), "opened: {r:?}"),
                 Err(_) => panic!("timed out waiting for {what}"),
@@ -235,6 +241,7 @@ fn owner_2026_12_12_an_old_catalog_is_re_keyed_to_64_kib_ids_by_the_next_scan() 
              DROP INDEX IF EXISTS assets_camera_taken;
              DROP INDEX IF EXISTS assets_burst;
              DROP INDEX IF EXISTS tags_tag;
+             DROP TABLE IF EXISTS sidecars;
              DROP TABLE IF EXISTS tags;
              DROP TABLE IF EXISTS ml_done;
              ALTER TABLE roots DROP COLUMN smart;

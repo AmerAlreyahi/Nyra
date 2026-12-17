@@ -242,6 +242,7 @@ fn ac_tag_1_d_e_lens_edit_and_migration_rekey_preserve_favorites() {
              DROP INDEX IF EXISTS assets_camera_taken;
              DROP INDEX IF EXISTS assets_burst;
              DROP INDEX IF EXISTS tags_tag;
+             DROP TABLE IF EXISTS sidecars;
              DROP TABLE IF EXISTS tags;
              DROP TABLE IF EXISTS ml_done;
              ALTER TABLE roots DROP COLUMN smart;

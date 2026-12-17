@@ -15,7 +15,7 @@ This file is written by `python3 scripts/third-party.py`; do not edit it by hand
 | Inter, JetBrains Mono, Noto Sans Arabic | Fonts | OFL-1.1 |
 | libjpeg-turbo | JPEG decoding | BSD-3-Clause, IJG, Zlib |
 
-## Rust libraries (35)
+## Rust libraries (36)
 
 Every library the crates depend on directly.
 
@@ -39,6 +39,7 @@ Every library the crates depend on directly.
 | `objc2-app-kit` | MIT |
 | `objc2-foundation` | MIT |
 | `png` | MIT OR Apache-2.0 |
+| `quick-xml` | MIT |
 | `raw-window-handle` | MIT OR Apache-2.0 OR Zlib |
 | `rawler` | LGPL-2.1 |
 | `rayon` | MIT OR Apache-2.0 |

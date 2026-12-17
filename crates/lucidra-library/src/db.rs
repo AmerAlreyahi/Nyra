@@ -146,6 +146,17 @@ pub const MIGRATIONS: &[&str] = &[
     UPDATE asset_paths SET rekey = 1
         WHERE asset_id IN (SELECT id FROM assets WHERE kind = 'image');
     "#,
+    // 6: XMP sidecar tracking (docs/specs/tagging.md AC-TAG-13..17).
+    r#"
+    CREATE TABLE sidecars(
+        root_id INT NOT NULL REFERENCES roots(id) ON DELETE CASCADE,
+        rel_path BLOB NOT NULL,
+        name INT NOT NULL,
+        size INT NOT NULL,
+        mtime INT NOT NULL,
+        written_hash BLOB,
+        PRIMARY KEY(root_id, rel_path, name)) WITHOUT ROWID;
+    "#,
 ];
 
 /// The catalog key used by tags, bursts, and ML state for an asset.
@@ -451,6 +462,14 @@ pub enum Row {
         mtime: i64,
         facts: Box<Facts>,
     },
+    /// A new path whose sidecar carries `nyra:AssetId` of a missing item (AC-TAG-16 rule 3b).
+    Rejoin {
+        root: i64,
+        rel: PathBuf,
+        mtime: i64,
+        facts: Box<Facts>,
+        asset_id: String,
+    },
     /// An unchanged file: only marked as seen by this scan.
     Seen { root: i64, rel: PathBuf },
 }
@@ -628,6 +647,14 @@ impl Writer {
                  ON CONFLICT(root_id, rel_path) DO UPDATE SET asset_id = excluded.asset_id, \
                  mtime = excluded.mtime, size = excluded.size, rekey = 0",
             )?;
+            let mut stale_sidecar = tx.prepare_cached(
+                "UPDATE sidecars SET size = -1, mtime = -1 \
+                 WHERE root_id = ?1 AND rel_path = ?2 AND name = 0",
+            )?;
+            let mut find_missing = tx.prepare_cached(
+                "SELECT id FROM assets WHERE id = ?1 \
+                 AND NOT EXISTS (SELECT 1 FROM asset_paths WHERE asset_id = ?1)",
+            )?;
             let mut log = tx.prepare_cached(
                 "INSERT INTO change_log(entity, entity_id, op, payload, ts, device_id) \
                  VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
@@ -645,88 +672,139 @@ impl Writer {
                         facts: f,
                     } => {
                         let id = item_key(&f.id);
-                        let aspect = match (f.width, f.height) {
-                            (Some(w), Some(h)) if h > 0 => Some(f64::from(w) / f64::from(h)),
-                            _ => None,
-                        };
-                        let is_screenshot =
-                            (f.kind == Kind::Image).then_some(i64::from(f.is_screenshot));
-                        let is_selfie = (f.kind == Kind::Image).then_some(i64::from(f.is_selfie));
-                        let new = asset.execute(params![
-                            id,
-                            f.kind.as_str(),
-                            f.ext,
-                            f.size as i64,
-                            f.width,
-                            f.height,
-                            aspect,
-                            f.orientation,
-                            f.duration_ms.map(|d| d as i64),
-                            f.taken_at,
-                            f.taken_sub_ms,
-                            f.modified_at,
-                            f.camera,
-                            f.lens,
-                            is_screenshot,
-                            is_selfie,
-                            f.title,
-                            f.artist,
-                            f.album,
-                            f.track_no,
-                            f.disc_no,
-                            f.year,
-                            f.genre,
-                            f.audio_codec,
+                        apply_put(
+                            &tx,
+                            &mut asset,
+                            &mut update_facts,
+                            &mut path,
+                            &mut stale_sidecar,
+                            &mut seen,
+                            &mut log,
+                            device,
                             now,
-                        ])?;
-                        if new > 0 {
-                            let payload =
-                                format!("{{\"kind\":\"{}\",\"size\":{}}}", f.kind.as_str(), f.size);
-                            log.execute(params!["asset", id, "insert", payload, now, device])?;
-                        } else {
-                            // ponytail: PR #72 replaces this with identity::resolve rule 4a.
-                            update_facts.execute(params![
-                                id,
-                                f.width,
-                                f.height,
-                                aspect,
-                                f.orientation,
-                                f.duration_ms.map(|d| d as i64),
-                                f.taken_at,
-                                f.taken_sub_ms,
-                                f.modified_at,
-                                f.camera,
-                                f.lens,
-                                is_screenshot,
-                                is_selfie,
-                                f.title,
-                                f.artist,
-                                f.album,
-                                f.track_no,
-                                f.disc_no,
-                                f.year,
-                                f.genre,
-                                f.audio_codec,
-                                now,
-                            ])?;
-                        }
-                        let rel_bytes = pathbytes::to_bytes(rel);
-                        path.execute(params![id, root, rel_bytes, mtime, f.size as i64])?;
-                        // the search index row, from every path the asset has (this transaction)
-                        search::fts::reindex(&tx, &id)?;
-                        seen.execute(params![root, rel_bytes])?;
-                        let payload = format!(
-                            "{{\"root\":{root},\"path\":{}}}",
-                            js(&rel.to_string_lossy())
-                        );
-                        log.execute(params!["asset_path", id, "upsert", payload, now, device])?;
+                            *root,
+                            rel,
+                            *mtime,
+                            f,
+                            &id,
+                        )?;
+                    }
+                    Row::Rejoin {
+                        root,
+                        rel,
+                        mtime,
+                        facts: f,
+                        asset_id,
+                    } => {
+                        let missing: Option<String> = find_missing
+                            .query_row(params![asset_id], |r| r.get(0))
+                            .optional()?;
+                        let id = missing.unwrap_or_else(|| item_key(&f.id));
+                        apply_put(
+                            &tx,
+                            &mut asset,
+                            &mut update_facts,
+                            &mut path,
+                            &mut stale_sidecar,
+                            &mut seen,
+                            &mut log,
+                            device,
+                            now,
+                            *root,
+                            rel,
+                            *mtime,
+                            f,
+                            &id,
+                        )?;
                     }
                 }
             }
             let burst_changed = crate::categories::bursts::update(&tx, rows)?;
             search::fts::reindex_all(&tx, &burst_changed)?;
+            if !burst_changed.is_empty() {
+                let mut stale_by_asset = tx.prepare_cached(
+                    "UPDATE sidecars SET size = -1, mtime = -1 \
+                     WHERE name = 0 AND EXISTS (\
+                         SELECT 1 FROM asset_paths p \
+                         WHERE p.root_id = sidecars.root_id AND p.rel_path = sidecars.rel_path \
+                         AND p.asset_id = ?1)",
+                )?;
+                for id in &burst_changed {
+                    stale_by_asset.execute(params![id])?;
+                }
+            }
         }
         tx.commit()
+    }
+
+    /// Marks previously written sidecars (`name = 0`) for recheck against current tags without
+    /// discarding `written_hash`.
+    pub fn mark_sidecars_recheck(&mut self) -> rusqlite::Result<()> {
+        self.conn
+            .execute(
+                "UPDATE sidecars SET size = -1, mtime = -1 WHERE name = 0",
+                [],
+            )
+            .map(|_| ())
+    }
+
+    /// Persists a batch of XMP sidecar reads/writes (keywords, rejections, `sidecars` metadata) in
+    /// one transaction, reindexing FTS for any asset whose tags changed. Returns `true` if any
+    /// keywords or rejections changed.
+    pub fn apply_xmp(&mut self, batch: &crate::xmp::pass::DbBatch) -> rusqlite::Result<bool> {
+        let tx = self.conn.unchecked_transaction()?;
+        let mut touched = Vec::new();
+        {
+            let mut upsert = tx.prepare_cached(
+                "INSERT INTO sidecars(root_id, rel_path, name, size, mtime, written_hash) \
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6) \
+                 ON CONFLICT(root_id, rel_path, name) DO UPDATE SET \
+                 size = excluded.size, mtime = excluded.mtime, \
+                 written_hash = coalesce(excluded.written_hash, sidecars.written_hash)",
+            )?;
+            for s in &batch.sidecar_upserts {
+                let hash = s.written_hash.as_ref().map(|h| &h[..]);
+                upsert.execute(params![
+                    s.root_id, s.rel_path, s.name, s.size, s.mtime, hash
+                ])?;
+            }
+
+            let mut rej_upd =
+                tx.prepare_cached("UPDATE tags SET rejected = 1 WHERE asset_id = ?1 AND tag = ?2")?;
+            let mut rej_ins = tx.prepare_cached(
+                "INSERT OR IGNORE INTO tags(asset_id, tag, source, rejected) \
+                 VALUES(?1, ?2, 3, 1)",
+            )?;
+            for (asset_id, cats) in &batch.rejections {
+                for &cat in cats {
+                    rej_upd.execute(params![asset_id, cat])?;
+                    rej_ins.execute(params![asset_id, cat])?;
+                }
+                touched.push(asset_id.clone());
+            }
+
+            let mut del_kw = tx.prepare_cached(
+                "DELETE FROM tags WHERE asset_id = ?1 AND source = 3 AND tag LIKE 'kw:%'",
+            )?;
+            let mut ins_kw = tx.prepare_cached(
+                "INSERT OR IGNORE INTO tags(asset_id, tag, source, rejected) \
+                 VALUES(?1, ?2, 3, 0)",
+            )?;
+            for (asset_id, kws) in &batch.keyword_updates {
+                del_kw.execute(params![asset_id])?;
+                for kw in kws {
+                    ins_kw.execute(params![asset_id, format!("kw:{kw}")])?;
+                }
+                touched.push(asset_id.clone());
+            }
+        }
+        touched.sort();
+        touched.dedup();
+        if !touched.is_empty() {
+            search::fts::reindex_all(&tx, &touched)?;
+        }
+        tx.commit()?;
+        Ok(!touched.is_empty())
     }
 
     /// After a complete scan of root `id`: the paths it did not see are gone (deleted, logged),
@@ -750,6 +828,12 @@ impl Writer {
             &format!("DELETE FROM asset_paths WHERE {unseen}"),
             params![id],
         )?;
+        tx.execute(
+            "DELETE FROM sidecars WHERE root_id = ?1 \
+             AND NOT EXISTS (SELECT 1 FROM asset_paths p \
+             WHERE p.root_id = sidecars.root_id AND p.rel_path = sidecars.rel_path)",
+            params![id],
+        )?;
         tx.execute("DELETE FROM temp.seen WHERE root = ?1", params![id])?;
         search::fts::reindex_all(&tx, &touched)?;
         self.drop_orphans()?;
@@ -769,6 +853,100 @@ impl Writer {
 }
 
 /// The assets with a path where `cond` (one `?1`: the root) holds.
+#[allow(clippy::too_many_arguments)]
+fn apply_put(
+    tx: &Connection,
+    asset: &mut rusqlite::CachedStatement<'_>,
+    update_facts: &mut rusqlite::CachedStatement<'_>,
+    path: &mut rusqlite::CachedStatement<'_>,
+    stale_sidecar: &mut rusqlite::CachedStatement<'_>,
+    seen: &mut rusqlite::CachedStatement<'_>,
+    log: &mut rusqlite::CachedStatement<'_>,
+    device: &str,
+    now: i64,
+    root: i64,
+    rel: &Path,
+    mtime: i64,
+    f: &Facts,
+    id: &str,
+) -> rusqlite::Result<()> {
+    let aspect = match (f.width, f.height) {
+        (Some(w), Some(h)) if h > 0 => Some(f64::from(w) / f64::from(h)),
+        _ => None,
+    };
+    let is_screenshot = (f.kind == Kind::Image).then_some(i64::from(f.is_screenshot));
+    let is_selfie = (f.kind == Kind::Image).then_some(i64::from(f.is_selfie));
+    let new = asset.execute(params![
+        id,
+        f.kind.as_str(),
+        f.ext,
+        f.size as i64,
+        f.width,
+        f.height,
+        aspect,
+        f.orientation,
+        f.duration_ms.map(|d| d as i64),
+        f.taken_at,
+        f.taken_sub_ms,
+        f.modified_at,
+        f.camera,
+        f.lens,
+        is_screenshot,
+        is_selfie,
+        f.title,
+        f.artist,
+        f.album,
+        f.track_no,
+        f.disc_no,
+        f.year,
+        f.genre,
+        f.audio_codec,
+        now,
+    ])?;
+    if new > 0 {
+        let payload = format!("{{\"kind\":\"{}\",\"size\":{}}}", f.kind.as_str(), f.size);
+        log.execute(params!["asset", id, "insert", payload, now, device])?;
+    } else {
+        // ponytail: PR #72 replaces this with identity::resolve rule 4a.
+        update_facts.execute(params![
+            id,
+            f.width,
+            f.height,
+            aspect,
+            f.orientation,
+            f.duration_ms.map(|d| d as i64),
+            f.taken_at,
+            f.taken_sub_ms,
+            f.modified_at,
+            f.camera,
+            f.lens,
+            is_screenshot,
+            is_selfie,
+            f.title,
+            f.artist,
+            f.album,
+            f.track_no,
+            f.disc_no,
+            f.year,
+            f.genre,
+            f.audio_codec,
+            now,
+        ])?;
+    }
+    let rel_bytes = pathbytes::to_bytes(rel);
+    path.execute(params![id, root, rel_bytes, mtime, f.size as i64])?;
+    stale_sidecar.execute(params![root, rel_bytes])?;
+    // the search index row, from every path the asset has (this transaction)
+    search::fts::reindex(tx, id)?;
+    seen.execute(params![root, rel_bytes])?;
+    let payload = format!(
+        "{{\"root\":{root},\"path\":{}}}",
+        js(&rel.to_string_lossy())
+    );
+    log.execute(params!["asset_path", id, "upsert", payload, now, device])?;
+    Ok(())
+}
+
 fn asset_ids(conn: &Connection, cond: &str, root: i64) -> rusqlite::Result<Vec<String>> {
     conn.prepare(&format!(
         "SELECT DISTINCT asset_id FROM asset_paths WHERE {cond}"
