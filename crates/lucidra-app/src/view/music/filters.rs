@@ -8,10 +8,10 @@
 use iced::widget::{Space, button, column, container, pin};
 use iced::{Border, Center, Element, Fill, Length, Padding, Point, Rectangle};
 use lucidra_kit::icon::{self, Icon};
-use lucidra_kit::popover::{layers, track};
+use lucidra_kit::popover::{Behind, glass_card, layers, track};
 use lucidra_kit::themes::{c, edge};
 use lucidra_kit::tokens::{Role, radius};
-use lucidra_kit::{dir, field, focus, option_list, scale, text};
+use lucidra_kit::{dir, field, focus, scale, text};
 
 use crate::app::{Message, State};
 use crate::i18n::{self, Strings};
@@ -178,7 +178,7 @@ pub fn with_panels<'a>(
     };
     let base = m.page.get();
     let Some((panel, from)) = shown.filter(|(_, from)| from.width > 0.0 && base.width > 0.0) else {
-        return layers(page, None, None);
+        return layers(page, None, None, None);
     };
     let at = place(from, base);
     // (a press on another chip closes this list and goes on to open that chip's: one click)
@@ -190,7 +190,19 @@ pub fn with_panels<'a>(
         .open
         .is_some()
         .then(|| lucidra_kit::popover::catch(msg(Msg::Close), &others));
-    layers(page, catch, Some(pin(panel).position(at).into()))
+    // (the card is on the menus' glass over a snapshot of the window, retaken when the page
+    // under it moves: the open list is part of the stamp)
+    let behind = Behind {
+        window: state.window_size,
+        region: Rectangle::with_size(state.window_size),
+        stamp: super::super::current::page_stamp(state),
+    };
+    layers(
+        page,
+        catch,
+        Some(pin(panel).position(at).into()),
+        Some(behind),
+    )
 }
 
 /// `f`'s checklist as it drops from its chip (AC-FD-5): faded and a few px up while it opens, as
@@ -331,19 +343,7 @@ fn suggestions<'a>(sg: Suggest) -> Option<Element<'a, Message>> {
     (!rows.is_empty()).then(|| card(column(rows).into()))
 }
 
-/// The panel's frame: the dropdown's material, [`PANEL_W`] wide, 6 px in.
+/// The panel's card: the kit's dropdown card (the menus' glass), [`PANEL_W`] wide, 6 px in.
 fn card<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
-    iced::widget::opaque(
-        option_list::frame(content)
-            .padding(6)
-            .width(PANEL_W)
-            .style(|_| container::Style {
-                background: Some(c().dropdown.into()),
-                border: Border::default()
-                    .rounded(scale::half(radius::DROPDOWN))
-                    .width(1)
-                    .color(c().rim),
-                ..container::Style::default()
-            }),
-    )
+    glass_card(content, PANEL_W, 6.0)
 }

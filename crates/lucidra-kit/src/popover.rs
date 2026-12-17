@@ -122,20 +122,56 @@ fn over_with<'a, Message: Clone + 'a>(
             #[cfg(test)]
             Corner::BottomStart => iced::alignment::Vertical::Bottom,
         });
-    layers(base, Some(catch(close, &[])), Some(placed.into()))
+    layers(base, Some(catch(close, &[])), Some(placed.into()), None)
+}
+
+/// What lies behind a popover's card, for its glass: the whole `window` (captured once, retaken
+/// when `stamp` changes: the caller's fingerprint of the page and its scroll), and the `region`
+/// the card can lie in (only that band is blurred).
+#[derive(Debug, Clone, Copy)]
+pub struct Behind {
+    pub window: Size,
+    pub region: Rectangle,
+    pub stamp: u64,
 }
 
 /// The one shape of a popover host, open or closed: `base`, then the `catch` and the `card`
 /// layers, each an empty `Space` when `None` (closed). Every host goes through it (`over_with`,
 /// `anchored_with`, the Music filters' `with_panels`), so the tree never changes shape.
+///
+/// An open `card` is on the menus' glass (owner, 2026-12-17: "no real glass"): its layer
+/// captures what lies behind it (`glass::live` with `behind`, or `glass::snapshot` of the host's
+/// own area when it is `None`: a host that fills the window) for the card's [`glass_card`] to
+/// frost; a closed host captures nothing. On the CPU renderer, with Reduce transparency and in OLED
+/// the card is the menus' flat face.
 pub fn layers<'a, Message: 'a>(
     base: Element<'a, Message>,
     catch: Option<Element<'a, Message>>,
     card: Option<Element<'a, Message>>,
+    behind: Option<Behind>,
 ) -> Element<'a, Message> {
-    let layer =
-        |e: Option<Element<'a, Message>>| e.unwrap_or_else(|| iced::widget::Space::new().into());
-    stack![base, layer(catch), layer(card)].into()
+    let space = || iced::widget::Space::new().into();
+    let card = match (card, behind) {
+        (None, _) => space(),
+        (Some(card), Some(b)) => super::glass::live(b.window, b.region, b.stamp, card),
+        (Some(card), None) => super::glass::snapshot(card),
+    };
+    stack![base, catch.unwrap_or_else(space), card].into()
+}
+
+/// A dropdown's card: `content` `pad` px in, `width` wide, on the menus' surface (what a context
+/// menu over the app's own pages uses: `glass::frosted` over the layer's snapshot, else the
+/// dropdown's flat face). Put it in the card slot of [`layers`]; fade or slide it whole
+/// (`anim::Appear`) so its blur, tint and rows move together.
+pub fn glass_card<'a, Message: 'a>(
+    content: Element<'a, Message>,
+    width: f32,
+    pad: f32,
+) -> Element<'a, Message> {
+    opaque(super::glass::frosted(
+        super::scale::half(radius::DROPDOWN),
+        super::option_list::frame(content).padding(pad).width(width),
+    ))
 }
 
 /// The layer under an open card that catches a press outside it: a press sends `close` and is
@@ -335,6 +371,7 @@ fn anchored_with<'a, Message: Clone + 'a>(
         base,
         Some(catch(close, &[])),
         Some(pin(card).position(at).into()),
+        None,
     )
 }
 

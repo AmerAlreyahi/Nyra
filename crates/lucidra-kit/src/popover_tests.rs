@@ -89,7 +89,7 @@ fn host_view(h: &Host) -> Element<'_, u8> {
     .into();
     let Some(open) = h.open else {
         return match h.stable {
-            true => layers(page, None, None),
+            true => layers(page, None, None, None),
             false => page,
         };
     };
@@ -113,6 +113,7 @@ fn host_view(h: &Host) -> Element<'_, u8> {
                 .position(iced::Point::new(10.0, 50.0))
                 .into(),
         ),
+        None,
     )
 }
 
@@ -180,7 +181,7 @@ fn ac_fd_4_the_pages_scroll_survives_opening_and_closing() {
             let open = (step == 1).then_some(1u8);
             let view: Element<'static, u8> = match (open, stable) {
                 (None, false) => page(),
-                (None, true) => layers(page(), None, None),
+                (None, true) => layers(page(), None, None, None),
                 (Some(_), _) => layers(
                     page(),
                     Some(catch(9, &[])),
@@ -189,6 +190,7 @@ fn ac_fd_4_the_pages_scroll_survives_opening_and_closing() {
                             .position(iced::Point::ORIGIN)
                             .into(),
                     ),
+                    None,
                 ),
             };
             let mut ui = UserInterface::build(view, size, cache, &mut renderer);
