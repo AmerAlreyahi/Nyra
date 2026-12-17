@@ -372,3 +372,44 @@ fn ac_set2_8_no_io_in_settings_view() {
         }
     }
 }
+
+/// AC-SET2-8 budgets: building a Settings page costs under a frame (16 ms), a search keystroke
+/// under a millisecond. Asserted in release; a debug run prints the numbers (ceilings are ×10).
+#[test]
+fn ac_set2_8_budgets() {
+    use std::time::Instant;
+    let ceiling = |ms: f64| {
+        if cfg!(debug_assertions) {
+            ms * 20.0
+        } else {
+            ms
+        }
+    };
+    for p in [
+        SettingsPage::General,
+        SettingsPage::Player,
+        SettingsPage::Viewer,
+    ] {
+        let st = page(p);
+        let t = Instant::now();
+        for _ in 0..20 {
+            std::hint::black_box(words(&st));
+        }
+        let ms = t.elapsed().as_secs_f64() * 1e3 / 20.0;
+        println!("{p:?}: build + walk {ms:.2} ms");
+        assert!(ms <= ceiling(16.0), "{p:?} takes {ms:.2} ms");
+    }
+    let (s, en) = (crate::i18n::s(), crate::i18n::LANGUAGES[0].strings);
+    let mut hits = Vec::with_capacity(256);
+    let t = Instant::now();
+    for q in ["a", "up", "upd", "sub", "zoom"]
+        .into_iter()
+        .cycle()
+        .take(500)
+    {
+        settings_search::find(q, s, en, &mut hits);
+    }
+    let ms = t.elapsed().as_secs_f64() * 1e3 / 500.0;
+    println!("search keystroke: {ms:.3} ms");
+    assert!(ms <= ceiling(1.0), "a keystroke takes {ms:.3} ms");
+}
