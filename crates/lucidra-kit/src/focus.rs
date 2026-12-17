@@ -212,6 +212,9 @@ pub fn shade(renderer: &mut R, bounds: Rectangle, radius: f32, fill: Option<iced
 /// What the arrows send (`Stop::arrows`).
 type Arrows<'a, Message> = Box<dyn Fn(i32, i32) -> Option<Message> + 'a>;
 
+/// What a key sends while the stop is focused (`Stop::keys`).
+type Keys<'a, Message> = Box<dyn Fn(&keyboard::Key, keyboard::Modifiers) -> Option<Message> + 'a>;
+
 /// A focusable control: `content` and what its keys send.
 pub struct Stop<'a, Message> {
     content: Element<'a, Message>,
@@ -221,6 +224,8 @@ pub struct Stop<'a, Message> {
     /// The arrows in two dimensions (a colour square): `(dx, dy)` as seen, right and up
     /// positive, 10 with Shift; `(0, 0)` = Enter / Space.
     arrows: Option<Arrows<'a, Message>>,
+    /// Every key, with the modifiers held (a grid tile: arrows, Space, Delete, Esc).
+    keys: Option<Keys<'a, Message>>,
     up_is_on: bool,
     rtl: bool,
     id: Option<Id>,
@@ -245,6 +250,7 @@ pub fn stop<'a, Message: 'a>(
         press,
         steps: None,
         arrows: None,
+        keys: None,
         up_is_on: false,
         rtl: super::dir::rtl(),
         id: None,
@@ -274,6 +280,16 @@ impl<'a, Message: 'a> Stop<'a, Message> {
         self.arrows = Some(Box::new(arrows));
         self
     }
+    /// Any key: what it sends while this stop is focused (`None`: the key is not the stop's and
+    /// goes on). A key it takes is captured, so it never reaches the window's own key handling
+    /// (a grid tile's Space does not pause the player).
+    pub fn keys(
+        mut self,
+        keys: impl Fn(&keyboard::Key, keyboard::Modifiers) -> Option<Message> + 'a,
+    ) -> Self {
+        self.keys = Some(Box::new(keys));
+        self
+    }
     /// Up is more (a slider), not back.
     pub fn up_is_on(mut self) -> Self {
         self.up_is_on = true;
@@ -290,8 +306,8 @@ impl<'a, Message: 'a> Stop<'a, Message> {
         self.glyph = Some((glyph, px, colour));
         self
     }
-    pub fn id(mut self, id: &'static str) -> Self {
-        self.id = Some(Id::new(id));
+    pub fn id(mut self, id: impl Into<Id>) -> Self {
+        self.id = Some(id.into());
         self
     }
     /// How it answers the pointer (default `Look::STILL`: it never moves; hover and press show in its fill).
@@ -300,7 +316,10 @@ impl<'a, Message: 'a> Stop<'a, Message> {
         self
     }
     fn live(&self) -> bool {
-        self.press.is_some() || self.steps.is_some() || self.arrows.is_some()
+        self.press.is_some()
+            || self.steps.is_some()
+            || self.arrows.is_some()
+            || self.keys.is_some()
     }
 }
 
@@ -431,6 +450,19 @@ impl<Message: Clone> Widget<Message, T, R> for Stop<'_, Message> {
             super::anim::ring::frame(layout.bounds(), self.radius, shell);
         }
         if !state.focused || shell.is_event_captured() {
+            return;
+        }
+        if let (
+            Some(keys),
+            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }),
+        ) = (&self.keys, event)
+            && let Some(m) = keys(key, *modifiers)
+        {
+            lead(true);
+            hold(self.id.clone());
+            shell.publish(m);
+            shell.capture_event();
+            shell.request_redraw();
             return;
         }
         if let (Some(arrows), Some((dx, dy))) = (&self.arrows, arrow_dir(event)) {

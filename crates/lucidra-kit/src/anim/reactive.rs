@@ -23,6 +23,7 @@ use iced::{
 use super::super::fade;
 use super::super::motion::{self, Moving, Spring};
 use super::go;
+use super::pick::{self, Pick};
 
 /// How a `Reactive` answers: the picture's zoom on hover (1 = none).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -107,6 +108,8 @@ pub struct Reactive<'a, M> {
     radius: f32,
     /// Gallery and goldens: draw at this hover instead of the pointer's.
     fixed: Option<f32>,
+    /// The selection marks (`pick.rs`).
+    pick: Option<Pick<M>>,
 }
 
 impl<'a, M: 'a> Reactive<'a, M> {
@@ -118,7 +121,14 @@ impl<'a, M: 'a> Reactive<'a, M> {
             on_play: None,
             radius: 0.0,
             fixed: None,
+            pick: None,
         }
+    }
+
+    /// The tile wears the selection's marks, and a press on its disc sends `pick.press`.
+    pub fn pick(mut self, pick: Pick<M>) -> Self {
+        self.pick = Some(pick);
+        self
     }
 
     /// The outline's corner radius (the tile's).
@@ -223,6 +233,16 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Reactive<'_, M> {
             shell.capture_event();
             return;
         }
+        // (the selection's disc, while it shows: under the pointer, or in the mode)
+        if let (Some(p), Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))) =
+            (&self.pick, event)
+            && p.ring
+            && cursor.is_over(pick::disc(layout.bounds(), super::super::dir::rtl()))
+        {
+            shell.publish(p.press.clone());
+            shell.capture_event();
+            return;
+        }
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -305,6 +325,14 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Reactive<'_, M> {
             if self.play {
                 play_icon(renderer, bounds, h);
             }
+        }
+        if let Some(p) = &self.pick {
+            // (the CPU renderer has no hover fade: the ring is there while the pointer is)
+            let ring = match fade::cpu() {
+                true => f32::from(u8::from(cursor.is_over(bounds))),
+                false => h,
+            };
+            pick::draw(renderer, bounds, self.radius, super::super::dir::rtl(), p, ring);
         }
     }
     fn mouse_interaction(

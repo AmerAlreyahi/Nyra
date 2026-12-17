@@ -29,6 +29,7 @@ pub mod gallery;
 mod glide;
 pub mod glow;
 pub mod hint;
+mod pick;
 mod reactive;
 pub mod ring;
 mod slide;
@@ -36,6 +37,7 @@ mod stagger;
 mod switch;
 
 pub use appear::Appear;
+pub use pick::Pick;
 pub use bars::{Edge, from_end, shift as bar_shift};
 pub use crossfade::Crossfade;
 pub use expand::Expand;

@@ -26,6 +26,7 @@ pub mod dir;
 pub mod divider;
 pub mod dotted;
 pub mod drag;
+mod drag_area;
 pub mod dropdown;
 pub mod edge_slide;
 pub mod empty_state;
