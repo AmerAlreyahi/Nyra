@@ -137,8 +137,8 @@ pub fn view(state: &State) -> Element<'_, Message> {
         .into(),
     };
     // a dialog traps the keyboard focus: only its own content is a focus scope then; the window
-    // buttons stay over its dim. It fades in with its dim (180 ms, growing 0.98 -> 1) and out
-    // (130 ms, a drawn copy while `state.modal` is already `None`); the focus moves at once.
+    // buttons stay over its dim. It fades in with its dim (`motion::DIALOG`, growing 0.9 -> 1
+    // and rising 12 px: `DIALOG_ENTER`) and out (a drawn copy while `state.modal` is already `None`); the focus moves at once.
     let centre = Point::new(
         state.window_size.width / 2.0,
         state.window_size.height / 2.0,
@@ -152,7 +152,9 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let open = crate::fades::base_of(state.modal);
     let ghost = open == Modal::None && modal_now != Modal::None;
     // (the search window: its own fade; the page under it takes no focus while it shows)
-    let search = state.fades.search_look(state.modal);
+    let search = state
+        .fades
+        .search_look(state.modal, search_window::centre(state.window_size));
     let base = match (modal_now, open) {
         _ if search.is_some() => base,
         // (leaving: the page under it is live again)
@@ -164,7 +166,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let with_confirm = |under| confirm_over(state, s, centre, under);
     let window = match modal_now {
         Modal::None | Modal::Search => match search {
-            Some((alpha, ghost)) => search_window::over(state, s, base, alpha, ghost),
+            Some((alpha, ghost, shift)) => search_window::over(state, s, base, alpha, shift, ghost),
             None => base,
         },
         Modal::Settings(page) => stack![
