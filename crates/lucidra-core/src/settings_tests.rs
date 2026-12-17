@@ -580,12 +580,18 @@ fn ac_saver_1_saver_mode_defaults_round_trips_and_junk_is_auto() {
         s.general.saver = mode;
         let toml = toml::to_string(&s).unwrap();
         assert!(toml.contains(&format!("saver = \"{text}\"")), "{toml}");
-        assert_eq!(toml::from_str::<Settings>(&toml).unwrap().general.saver, mode);
+        assert_eq!(
+            toml::from_str::<Settings>(&toml).unwrap().general.saver,
+            mode
+        );
     }
     let junk: Settings =
         toml::from_str("[general]\nsaver = \"sometimes\"\nstart_last = false\n").unwrap();
     assert_eq!(junk.general.saver, SaverMode::Auto);
-    assert!(!junk.general.start_last, "the rest of the file still counts");
+    assert!(
+        !junk.general.start_last,
+        "the rest of the file still counts"
+    );
     let wrong_type: Settings = toml::from_str("[general]\nsaver = 3\n").unwrap();
     assert_eq!(wrong_type.general.saver, SaverMode::Auto);
 }

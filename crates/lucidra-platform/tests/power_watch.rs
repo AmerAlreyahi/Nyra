@@ -12,13 +12,17 @@ use lucidra_platform::power;
 fn ac_saver_8_watch_smoke() {
     let calls = Arc::new(AtomicUsize::new(0));
     let c = calls.clone();
-    let watcher = power::watch(move |_| {
-        c.fetch_add(1, Ordering::Relaxed);
-    });
-    // (the first report may come a moment later on another thread)
-    std::thread::sleep(Duration::from_millis(300));
-    let first = calls.load(Ordering::Relaxed);
-    assert!(first <= 1, "one report at most while nothing changes: {first}");
-    drop(watcher);
+    {
+        let _watcher = power::watch(move |_| {
+            c.fetch_add(1, Ordering::Relaxed);
+        });
+        // (the first report may come a moment later on another thread)
+        std::thread::sleep(Duration::from_millis(300));
+        let first = calls.load(Ordering::Relaxed);
+        assert!(
+            first <= 1,
+            "one report at most while nothing changes: {first}"
+        );
+    } // (the watcher is dropped here: the registration goes, nothing hangs)
     let _ = power::now();
 }

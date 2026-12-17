@@ -36,7 +36,10 @@ impl Seen {
     fn until(&mut self, what: &str, ok: impl Fn(&Seen) -> bool) {
         let end = Instant::now() + Duration::from_secs(30);
         while !ok(self) {
-            match self.rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            match self
+                .rx
+                .recv_timeout(end.saturating_duration_since(Instant::now()))
+            {
                 Ok(Event::Catalog(c)) => self.items = c.items.len(),
                 Ok(Event::Progress(p)) => {
                     self.idle = false;
@@ -63,7 +66,15 @@ fn start(data: &Path, hold: u8) -> (Library, Seen) {
             let _ = tx.send(e);
         },
     );
-    (lib, Seen { rx, items: 0, paused: false, idle: false })
+    (
+        lib,
+        Seen {
+            rx,
+            items: 0,
+            paused: false,
+            idle: false,
+        },
+    )
 }
 
 /// AC-SAVER-5: a new folder added while Saver holds starts, waits, says "paused"; `Hold(0)`

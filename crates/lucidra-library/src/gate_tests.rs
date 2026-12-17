@@ -42,7 +42,11 @@ fn ac_saver_5_a_held_gate_blocks_until_every_bit_is_cleared() {
     g.set(SAVER | 2);
     g.set(2); // Saver lifted, the other reason stays
     std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(passed.load(Ordering::SeqCst), 0, "another bit still holds it");
+    assert_eq!(
+        passed.load(Ordering::SeqCst),
+        0,
+        "another bit still holds it"
+    );
     g.set(0);
     assert!(waiter.join().unwrap(), "it reports that it had to wait");
     assert_eq!(passed.load(Ordering::SeqCst), 1);
@@ -54,9 +58,11 @@ fn ac_saver_5_cancel_wakes_a_held_wait() {
     let g = Arc::new(Gate::new(SAVER));
     let cancel = Arc::new(AtomicBool::new(false));
     let (g2, c2) = (g.clone(), cancel.clone());
-    let done = std::thread::spawn(move || returns_within(3000, move || {
-        g2.wait(&c2);
-    }));
+    let done = std::thread::spawn(move || {
+        returns_within(3000, move || {
+            g2.wait(&c2);
+        })
+    });
     std::thread::sleep(Duration::from_millis(100));
     cancel.store(true, Ordering::Relaxed);
     g.wake();
@@ -70,9 +76,11 @@ fn ac_saver_5_closing_releases_every_waiter() {
     let waiters: Vec<_> = (0..4)
         .map(|_| {
             let g = g.clone();
-            std::thread::spawn(move || returns_within(3000, move || {
-                g.wait(&AtomicBool::new(false));
-            }))
+            std::thread::spawn(move || {
+                returns_within(3000, move || {
+                    g.wait(&AtomicBool::new(false));
+                })
+            })
         })
         .collect();
     std::thread::sleep(Duration::from_millis(100));

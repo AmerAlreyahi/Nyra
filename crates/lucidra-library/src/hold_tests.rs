@@ -66,11 +66,19 @@ fn ac_saver_5_a_hold_stops_the_walk_between_files_and_lifting_it_completes_the_s
             "only the files in hand finish: {at_hold} -> {held}"
         );
         std::thread::sleep(Duration::from_millis(300));
-        assert_eq!(tally.done.load(Ordering::Relaxed), held, "nothing moves while held");
+        assert_eq!(
+            tally.done.load(Ordering::Relaxed),
+            held,
+            "nothing moves while held"
+        );
         hold.set(0);
         run.join().unwrap();
     });
-    assert_eq!(tally.done.load(Ordering::Relaxed), FILES as u64, "it resumed and finished");
+    assert_eq!(
+        tally.done.load(Ordering::Relaxed),
+        FILES as u64,
+        "it resumed and finished"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -78,7 +86,11 @@ fn ac_saver_5_a_hold_stops_the_walk_between_files_and_lifting_it_completes_the_s
 #[test]
 fn ac_saver_5_a_scan_started_while_held_waits_at_the_gate() {
     let dir = media("started-held");
-    let (cancel, rows_gate, hold) = (AtomicBool::new(false), index::Gate::default(), Gate::new(SAVER));
+    let (cancel, rows_gate, hold) = (
+        AtomicBool::new(false),
+        index::Gate::default(),
+        Gate::new(SAVER),
+    );
     let (tally, counts) = (Tally::default(), Counts::default());
     let missing = dir.join("no-catalog");
     let scan = Scan {
@@ -97,7 +109,11 @@ fn ac_saver_5_a_scan_started_while_held_waits_at_the_gate() {
     std::thread::scope(|s| {
         let run = s.spawn(|| index::run(&scan, &|rows| rows_gate.leave(rows.len()), &|| {}));
         std::thread::sleep(Duration::from_millis(400));
-        assert_eq!(tally.done.load(Ordering::Relaxed), 0, "held from the first file");
+        assert_eq!(
+            tally.done.load(Ordering::Relaxed),
+            0,
+            "held from the first file"
+        );
         hold.set(0);
         run.join().unwrap();
     });

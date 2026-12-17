@@ -10,7 +10,11 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
         if p.is_dir() {
             sources(&p, out);
         } else if p.extension().is_some_and(|x| x == "rs")
-            && !p.file_name().unwrap().to_string_lossy().ends_with("_tests.rs")
+            && !p
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .ends_with("_tests.rs")
         {
             out.push(p);
         }
@@ -35,7 +39,13 @@ fn src() -> PathBuf {
 #[test]
 fn ac_saver_8_no_polling_at_the_gate() {
     let gate = src().join("gate.rs");
-    for bad in ["sleep(", "recv_timeout(", "wait_timeout(", "motion::beats", "time::every"] {
+    for bad in [
+        "sleep(",
+        "recv_timeout(",
+        "wait_timeout(",
+        "motion::beats",
+        "time::every",
+    ] {
         assert!(
             !code(&gate).iter().any(|l| l.contains(bad)),
             "gate.rs polls: `{bad}`"
@@ -56,7 +66,10 @@ fn ac_saver_8_one_gate() {
             continue;
         }
         for l in code(&f) {
-            assert!(!l.contains("Condvar"), "{name}: a second wait/pause path: {l}");
+            assert!(
+                !l.contains("Condvar"),
+                "{name}: a second wait/pause path: {l}"
+            );
             let low = l.to_lowercase();
             assert!(
                 !(l.contains("AtomicBool") && (low.contains("pause") || low.contains("hold"))),

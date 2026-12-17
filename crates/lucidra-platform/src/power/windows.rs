@@ -60,7 +60,11 @@ pub fn now() -> Option<bool> {
     (unsafe { GetSystemPowerStatus(&mut status) } != 0).then_some(status.SystemStatusFlag != 0)
 }
 
-unsafe extern "system" fn callback(context: *const c_void, kind: u32, setting: *const c_void) -> u32 {
+unsafe extern "system" fn callback(
+    context: *const c_void,
+    kind: u32,
+    setting: *const c_void,
+) -> u32 {
     if kind != PBT_POWERSETTINGCHANGE || context.is_null() || setting.is_null() {
         return 0;
     }

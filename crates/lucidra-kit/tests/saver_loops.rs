@@ -21,9 +21,16 @@ fn ac_saver_4_ac_saver_8_every_loop_asks() {
     assert!(!motion::loops());
     let still = frames(0.0);
     for i in 0..=20 {
-        assert_eq!(frames(i as f32 / 20.0), still, "a looping widget drew a new frame");
+        assert_eq!(
+            frames(i as f32 / 20.0),
+            still,
+            "a looping widget drew a new frame"
+        );
     }
-    assert_eq!(still, 1.0, "the still logo is full opacity (reduced motion's frame)");
+    assert_eq!(
+        still, 1.0,
+        "the still logo is full opacity (reduced motion's frame)"
+    );
 
     // one-shot motion keeps playing: a spring is not a loop
     let now = std::time::Instant::now();

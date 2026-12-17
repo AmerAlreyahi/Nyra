@@ -14,6 +14,8 @@ pub mod edit;
 mod favorites_tests;
 pub mod frames;
 pub mod gate;
+#[cfg(test)]
+mod hold_tests;
 pub mod ident;
 pub mod index;
 pub mod kind;
@@ -23,8 +25,6 @@ pub mod probe;
 pub mod search;
 pub mod seek;
 pub mod thumbs;
-#[cfg(test)]
-mod hold_tests;
 #[cfg(test)]
 mod thumbs_film_tests;
 #[cfg(test)]

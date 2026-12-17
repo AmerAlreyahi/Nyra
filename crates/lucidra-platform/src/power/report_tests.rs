@@ -14,7 +14,11 @@ fn ac_saver_2_report_passes_only_changes() {
     for _ in 0..1000 {
         r.push(false);
     }
-    assert_eq!(*calls.lock().unwrap(), vec![false], "first value once, then silence");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec![false],
+        "first value once, then silence"
+    );
     r.push(true);
     r.push(true);
     r.push(false);
@@ -36,4 +40,3 @@ fn ac_saver_2_no_calls_without_a_change() {
     }
     assert_eq!(n.load(Ordering::Relaxed), after_first);
 }
-

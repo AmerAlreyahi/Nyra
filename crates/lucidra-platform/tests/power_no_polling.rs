@@ -33,5 +33,8 @@ fn ac_saver_8_no_polling_in_power() {
             assert!(!hit, "{name} polls: `{bad}`");
         }
     }
-    assert!(files >= 3, "the guard scans the power folder ({files} files)");
+    assert!(
+        files >= 3,
+        "the guard scans the power folder ({files} files)"
+    );
 }
