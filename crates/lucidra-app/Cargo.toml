@@ -45,6 +45,13 @@ iced = { version = "0.14", default-features = false }
 # ADR 0011 §5): iced re-exports it only with its `image` feature, which would also build `image`'s
 # default codecs. The same iced_runtime iced already builds: no new crate. MIT.
 iced_runtime = "0.14"
+# The model download (ADR 0022 §9, once, after consent): the one HTTP client the tree gets (the
+# updater's, same features): blocking, rustls with the bundled web roots and the ring provider (no
+# C build). MIT OR Apache-2.0 (ureq), MIT OR Apache-2.0 OR ISC (rustls). Size: docs/perf.md.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# SHA-256 of the download, while it streams. MIT OR Apache-2.0.
+sha2 = { version = "0.10", default-features = false }
 # The system's open dialog (Ctrl+O, AC-AUDIO-1). MIT. 0.17 (0.18 needs Rust 1.92 > MSRV 1.88).
 # No default features: `xdg-portal` alone — the portal over a run-time-loaded libdbus, zenity as
 # the fallback; no GTK at build or run time, no async runtime. Windows/macOS: the native dialogs

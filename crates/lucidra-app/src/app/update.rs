@@ -538,7 +538,8 @@ impl State {
             Message::Opened(id) => {
                 self.window = Some(id);
                 if let Some((data, cache)) = self.library_paths.take() {
-                    self.library.start(data, cache, &self.settings.library);
+                    self.library
+                        .start(data, cache, &self.settings.library, &self.settings.smart);
                 }
                 self.video.opened_window(id);
                 return Task::batch([

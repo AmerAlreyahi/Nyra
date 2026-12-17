@@ -8,6 +8,7 @@ pub mod covers;
 pub mod current;
 pub mod fades;
 pub mod film_frames;
+pub mod smart;
 pub mod grid;
 pub mod hover;
 pub mod i18n;

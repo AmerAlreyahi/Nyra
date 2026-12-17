@@ -133,12 +133,14 @@ mod metrics;
 mod nav;
 mod network_page;
 mod player_page;
+mod smart_page;
 mod search;
 mod shortcuts_page;
 mod widgets;
 
 use self::about_page::*;
 pub use self::appearance::glass_section;
+pub use self::smart_page::smart_section;
 use self::appearance::*;
 use self::body::*;
 use self::general_page::*;

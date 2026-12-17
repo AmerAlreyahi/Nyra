@@ -138,6 +138,9 @@ pub enum Event {
         failed: bool,
     },
     Refused(Refusal),
+    /// The library folders the user unticked in Settings › Library › Smart categories (sent once,
+    /// when the catalog opens).
+    SmartRoots(Vec<i64>),
     /// Rows of a scan could not be written (another program holds the catalog's write lock, the
     /// disk is full; SQLite's words): that scan removes nothing, the next one tries again.
     WriteFailed(String),
@@ -381,6 +384,11 @@ impl Core {
             db::Opened::Fine => None,
             db::Opened::Replaced(p) => Some(p),
         })));
+        self.emit(Event::SmartRoots(
+            db::open_reader(&self.data)
+                .and_then(|c| tagging::pending::roots_off(&c))
+                .unwrap_or_default(),
+        ));
         let mut run = Run {
             writer,
             gate: Arc::new(index::Gate::default()),
