@@ -7,7 +7,7 @@
 //! `fade::first_half` / `second_half` (`State::search_find`). The field is the ONLY place to
 //! type: the window has none.
 use iced::widget::{container, stack};
-use iced::{Element, Fill, Padding};
+use iced::{Element, Fill, Padding, Point, Size};
 use lucidra_kit::fade::Shift;
 use lucidra_kit::{floating_card, focus, modal};
 
@@ -36,6 +36,7 @@ pub fn over<'a>(
     s: &'static Strings,
     base: Element<'a, Message>,
     alpha: f32,
+    shift: Shift,
     ghost: bool,
 ) -> Element<'a, Message> {
     let blurred = modal::layered_blurred(
@@ -43,7 +44,7 @@ pub fn over<'a>(
         || focus::scope(card_layer(state, s)),
         Message::CloseModal,
         alpha,
-        Shift::NONE,
+        shift,
         ghost,
     );
     let bar = focus::scope(super::bar_layer(state, s));
@@ -57,12 +58,20 @@ pub fn over<'a>(
         .into()
 }
 
+/// The card's height in a window of `size` (the board's, shrunk to fit).
+fn card_height(size: Size) -> f32 {
+    HEIGHT.min(size.height - TOP - MARGIN).max(240.0)
+}
+
+/// The card's centre: what its open and close grow about (as Settings' about the window's).
+pub fn centre(size: Size) -> Point {
+    Point::new(size.width / 2.0, TOP + card_height(size) / 2.0)
+}
+
 /// The card, centred across the window, `TOP` px from its top (only the card takes presses: one
 /// on the dim round it closes the window).
 fn card_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
-    let height = HEIGHT
-        .min(state.window_size.height - TOP - MARGIN)
-        .max(240.0);
+    let height = card_height(state.window_size);
     let results = state.searching();
     let build = |results: &bool| -> Element<'a, Message> {
         match results {

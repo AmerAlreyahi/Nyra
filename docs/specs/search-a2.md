@@ -33,9 +33,9 @@ and the results page).
 - **AC-SA2-7 Keyboard.** ↑ / ↓ move one lit row through the chips, the recent searches and the
   actions (stopping at the ends); Enter acts on it, else keeps the typed search and shows its
   results; Esc clears the text first, then closes; a press outside the card closes.
-- **AC-SA2-8 Motion.** The window fades in over `motion::CHROME` (150 ms in, 180 ms out), with no
-  scale and no overshoot; at rest (goldens, reduced motion, the CPU renderer) it is simply
-  there.
+- **AC-SA2-8 Motion.** The window opens and closes as Settings does (owner, 2026-12-17;
+  `motion::DIALOG` and `DIALOG_ENTER`: scale 0.9 → 1, rising 12 px, about the card's centre; see
+  `fix-search-anim.md`); at rest (goldens, reduced motion, the CPU renderer) it is simply there.
 - **AC-SA2-9 Do.** Shuffle all music, Add a folder…, Show favorites, Open Settings run the
   existing messages; each shows its shortcut from `view::shortcuts::SHEET` when the sheet has
   one (only Open Settings, Ctrl ,).

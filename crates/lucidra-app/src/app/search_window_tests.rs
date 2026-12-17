@@ -155,23 +155,26 @@ fn ac_sa2_9_the_actions_do_what_they_say() {
     assert_eq!(s.modal, Modal::None, "the folder dialog is the system's");
 }
 
-/// AC-SA2-8: it fades over `CHROME` (opacity only, in 150 ms), and is at rest where nothing
-/// moves; leaving, it is a copy fading out, and a page opening over it ends it at once.
+/// AC-SA2-8 / AC-SANIM-1: it opens and closes as Settings does (`DIALOG`, `DIALOG_ENTER`); a
+/// copy fades out on a close, and a page opening over it ends it at once.
 #[test]
-fn ac_sa2_8_the_window_fades_in_150_ms_without_scale() {
+fn ac_sa2_8_the_window_opens_and_closes_as_settings_does() {
     lucidra_kit::fade::set_cpu(false);
     lucidra_kit::motion::set_reduced(false);
+    let c = Point::ORIGIN;
     let mut s = shell();
     open(&mut s);
     let t0 = Instant::now();
-    assert!(s.fades.search.moving() || s.fades.search_look(s.modal).is_some());
-    let (alpha, ghost) = s.fades.search_look(s.modal).expect("it shows");
+    assert!(s.fades.search.moving() || s.fades.search_look(s.modal, c).is_some());
+    let (alpha, ghost, shift) = s.fades.search_look(s.modal, c).expect("it shows");
     assert!(!ghost);
     assert!((0.0..1.0).contains(&alpha), "starts clear: {alpha}");
+    assert!(shift.scale < 1.0 && shift.offset.y > 0.0, "grows and rises");
     s.fades.tick(t0 + Duration::from_millis(400));
-    assert_eq!(s.fades.search_look(s.modal), Some((1.0, false)));
+    let (alpha, ghost, shift) = s.fades.search_look(s.modal, c).unwrap();
+    assert_eq!((alpha, ghost, shift.scale), (1.0, false, 1.0));
     let _ = s.update(Message::CloseModal);
-    let (_, ghost) = s.fades.search_look(s.modal).expect("a copy leaves");
+    let (_, ghost, _) = s.fades.search_look(s.modal, c).expect("a copy leaves");
     assert!(ghost);
     // a photo opened from the results: gone at once, no copy over the Viewer
     let mut v = shell();
@@ -181,8 +184,50 @@ fn ac_sa2_8_the_window_fades_in_150_ms_without_scale() {
     v.follow_search_opened(false);
     let before = crate::fades::Targets::of(&v);
     v.fades.follow(before, before, None, Instant::now());
-    assert!(v.fades.search_look(v.modal).is_none());
+    assert!(v.fades.search_look(v.modal, c).is_none());
     lucidra_kit::fade::set_cpu(true);
+}
+
+/// AC-SANIM-4 / AC-SANIM-1 / AC-SANIM-2: halfway through opening, the search card's scale and
+/// offset are Settings' at the same progress (one path: `look`), and both settle together.
+#[test]
+fn ac_sanim_4_search_opens_with_settings_motion() {
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::motion::set_reduced(false);
+    let c = Point::new(640.0, 300.0);
+    let (mut a, mut b) = (shell(), shell());
+    let _ = a.update(Message::FocusSearch);
+    let _ = b.update(Message::OpenSettings);
+    let t0 = Instant::now();
+    for ms in [60, 120, 400] {
+        let t = t0 + Duration::from_millis(ms);
+        a.fades.tick(t);
+        b.fades.tick(t);
+        let (alpha, _, ss) = a.fades.search_look(a.modal, c).unwrap();
+        let (_, da, ds) = b.fades.dialog_look(b.modal, c).unwrap();
+        // (each shell started its fader a few µs apart: equal to a hair, not bit for bit)
+        let near = |x: f32, y: f32| (x - y).abs() < 0.01;
+        assert!(
+            near(alpha, da)
+                && near(ss.scale, ds.scale)
+                && near(ss.offset.y, ds.offset.y)
+                && ss.origin == ds.origin,
+            "at {ms} ms: {ss:?} vs {ds:?}"
+        );
+        if ms == 120 {
+            assert!(ss.scale < 1.0 && ss.offset.y > 0.0, "mid-open it moves");
+        }
+    }
+    assert_eq!(a.fades.search.moving(), b.fades.dialog.moving());
+    lucidra_kit::fade::set_cpu(true);
+}
+
+/// AC-SANIM-1: the grow is about the card's centre, not the window's or the origin.
+#[test]
+fn ac_sanim_1_the_grow_is_about_the_cards_centre() {
+    let size = iced::Size::new(1280.0, 800.0);
+    let c = crate::view::search_window::centre(size);
+    assert_eq!((c.x, c.y), (640.0, 110.0 + 540.0 / 2.0));
 }
 
 /// AC-SA2-6: the sections and the results turn into each other, one after the other.
