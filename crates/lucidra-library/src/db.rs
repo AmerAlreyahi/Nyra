@@ -15,6 +15,7 @@ use crate::identity::{self, missing};
 use crate::kind::Kind;
 use crate::pathbytes;
 use crate::search;
+use crate::trash;
 
 /// SQLite's connection type (tests and tools that open the catalog as another program would).
 pub type RawConnection = Connection;
@@ -122,12 +123,15 @@ pub const MIGRATIONS: &[&str] = &[
     // 5: stable item identity (ADR 0024): the content id beside the permanent item id, missing
     // items, the OS file key, the root's volume, gone paths. No file is read.
     identity::MIGRATION,
+    // 6: Nyra's own 30-day Trash (docs/specs/trash.md): one row per file moved to the OS trash.
+    trash::MIGRATION,
 ];
 
 /// SQL that takes a catalog back from schema 5 to 4 (tests make the catalogs of older versions
 /// with it, then set `user_version`; the next open migrates them forward).
 #[doc(hidden)]
 pub const UNDO_MIGRATION_5: &str = "
+    DROP TABLE trash;
     DROP TABLE gone_paths;
     DROP INDEX assets_content;
     DROP INDEX assets_missing;

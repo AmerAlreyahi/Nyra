@@ -165,7 +165,7 @@ pub(crate) fn purge(conn: &Connection, device: &str, now: i64) -> rusqlite::Resu
 fn purge_before(conn: &Connection, device: &str, before: i64) -> rusqlite::Result<usize> {
     let old: Vec<String> = conn
         .prepare_cached(
-            "SELECT id FROM assets WHERE missing_since IS NOT NULL AND missing_since <= ?1",
+            "SELECT id FROM assets WHERE missing_since IS NOT NULL AND missing_since <= ?1 AND id NOT IN (SELECT asset_id FROM trash WHERE asset_id IS NOT NULL)",
         )?
         .query_map(params![before], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;

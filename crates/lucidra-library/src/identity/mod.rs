@@ -27,7 +27,7 @@ pub mod missing;
 /// that references `assets(id)` and is in neither list fails the schema guard (`guard_tests`).
 pub const FORK_COPIED_TABLES: &[&str] = &[];
 /// Tables that reference `assets(id)` and are per path, not per item: a fork leaves them be.
-pub const FORK_NOT_COPIED_TABLES: &[&str] = &["asset_paths", "gone_paths"];
+pub const FORK_NOT_COPIED_TABLES: &[&str] = &["asset_paths", "gone_paths", "trash"];
 
 /// Migration 5 (ADR 0024): the content id beside the item id, missing items, the OS file key, the
 /// root's volume, and the paths that went away. `asset_paths` is rebuilt so that it too deletes
