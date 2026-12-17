@@ -416,3 +416,31 @@ fn ac_act_8a_idle_asks_for_no_timer() {
     assert!(!s.activity.needs_beat());
     let _: PathBuf = PathBuf::new();
 }
+
+/// AC-ACT-6c (TRASH wire): the Storage card has a Trash row from the Trash record's summary
+/// ("3 items · 1 KB" and Empty Trash…), only while the record holds something; Empty Trash… asks
+/// first (the card), it empties nothing by itself.
+#[test]
+fn ac_act_6c_the_storage_card_has_nyras_trash_row_and_empty_trash() {
+    let mut s = state(false, SIZE);
+    let _ = s.update(Message::Activity(Msg::Toggle(Card::Storage)));
+    settle(&mut s);
+    let texts = |s: &State| lucidra_kit::testing::shot::texts(lucidra_app::view::view(s));
+    assert!(
+        !texts(&s).iter().any(|t| t == "Empty Trash…"),
+        "an empty record shows no row"
+    );
+    s.library.trash_summary = lucidra_library::trash::Summary {
+        count: 3,
+        bytes: 1024,
+    };
+    let shown = texts(&s);
+    assert!(shown.iter().any(|t| t == "Empty Trash…"), "{shown:?}");
+    assert!(shown.iter().any(|t| t.contains("3 items")), "{shown:?}");
+    let _ = s.update(Message::Trash(lucidra_app::trash::Msg::AskEmpty));
+    assert_eq!(
+        s.modal,
+        lucidra_app::app::Modal::EmptyTrash,
+        "it asks first"
+    );
+}

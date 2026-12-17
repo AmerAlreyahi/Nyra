@@ -197,12 +197,27 @@ pub fn view<'a>(state: &'a State, s: &'static Strings, content: Rectangle) -> El
         text::text(Role::META_STRONG, s.sto_own).color(c().text_sub),
         own_row(s.sto_cache, dash(l.own.cache, s), Some(clear)),
         own_row(s.sto_db, dash(l.own.db, s), None),
-        divider::divider(),
-        text::text(Role::META_STRONG, s.sto_where).color(c().text_sub),
     ]
     .spacing(12)
     .width(Fill)
     .align_x(dir::start());
+    // Nyra's own Trash (30 days): what it holds, and Empty Trash… (asks first), from the record
+    let sum = state.library.trash_summary;
+    if sum.count > 0 {
+        let empty = kbutton::button(
+            container(text::text(Role::CONTROL, s.tr_empty_btn).color(c().text))
+                .padding([5.0, 12.0]),
+            Kind::Elevated,
+            Some(Message::Trash(crate::trash::Msg::AskEmpty)),
+        );
+        col = col.push(own_row(
+            s.trash,
+            crate::trash::view::summary_of(sum, s),
+            Some(empty),
+        ));
+    }
+    col = col.push(divider::divider());
+    col = col.push(text::text(Role::META_STRONG, s.sto_where).color(c().text_sub));
     for d in &l.drives {
         col = col.push(drives::row(d, s));
     }

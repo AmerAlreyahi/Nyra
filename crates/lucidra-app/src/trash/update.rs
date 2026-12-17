@@ -151,7 +151,15 @@ impl State {
                 return self.restore_job(rows);
             }
             Msg::AskEmpty => {
-                if !self.trash.busy && !self.trash.rows.is_empty() {
+                // (from the Storage card the page is not open: its rows are asked for now, and
+                // are here before the card's answer)
+                let held = !self.trash.rows.is_empty() || self.library.trash_summary.count > 0;
+                if !self.trash.busy && held {
+                    if self.trash.rows.is_empty() {
+                        self.trash.generation += 1;
+                        self.library
+                            .send(lucidra_library::Cmd::ListTrash(self.trash.generation));
+                    }
                     self.modal = Modal::EmptyTrash;
                     return self.remember_focus();
                 }

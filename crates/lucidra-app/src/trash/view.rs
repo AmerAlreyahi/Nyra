@@ -65,13 +65,18 @@ impl State {
 
 /// "12 items · 486 MB", numbers isolated left to right.
 fn summary(t: &Trash, s: &Strings) -> String {
+    summary_of(t.summary, s)
+}
+
+/// [`summary`] of a record's size (the Storage card's Trash row says it too).
+pub fn summary_of(sum: lucidra_library::trash::Summary, s: &Strings) -> String {
     format!(
         "\u{2066}{}\u{2069}",
         i18n::fmt(
             s.tr_summary,
             &[
-                &group(t.summary.count),
-                &crate::view::library::bytes(t.summary.bytes, s)
+                &group(sum.count),
+                &crate::view::library::bytes(sum.bytes, s)
             ]
         )
     )
