@@ -295,6 +295,8 @@ struct Run {
     offline: HashSet<i64>,
     states: Vec<(i64, RootState)>,
     reload: Sender<()>,
+    /// The reader thread's queue for `Cmd::ListTrash`.
+    trash_list: Sender<u64>,
     last_reload: Instant,
     /// Settings › Library › Skip hidden and system folders (from the next scan on).
     skip_hidden: bool,
@@ -314,6 +316,7 @@ impl Core {
         // replaced below, then loaded again)
         let load_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let reload = self.reader(load_ms.clone());
+        let trash_list = self.trash_reader();
         let preloaded = self.data.join(db::FILE).exists();
         if preloaded {
             let _ = reload.send(());
@@ -351,6 +354,7 @@ impl Core {
             offline: HashSet::new(),
             states: Vec::new(),
             reload,
+            trash_list,
             last_reload: Instant::now(),
             load_ms,
             skip_hidden: self.options.skip_hidden,
@@ -408,6 +412,34 @@ impl Core {
                 let _ = run.reload.send(());
             }
         }
+    }
+
+    /// The Trash list's reader: its own read-only connection, one answer per request.
+    fn trash_reader(&self) -> Sender<u64> {
+        let (tx, rx) = mpsc::channel::<u64>();
+        let data = self.data.clone();
+        let events = self.events.clone();
+        let _ = std::thread::Builder::new()
+            .name("lucidra-trash-read".into())
+            .spawn(move || {
+                let mut conn = None;
+                while let Ok(mut generation) = rx.recv() {
+                    // (requests that pile up are one answer: the newest)
+                    while let Ok(g) = rx.try_recv() {
+                        generation = g;
+                    }
+                    if conn.is_none() {
+                        conn = db::open_reader(&data).ok();
+                    }
+                    if let Some(c) = &conn {
+                        match trash::list_rows(c) {
+                            Ok(rows) => events(Event::TrashRows(generation, rows.into())),
+                            Err(e) => eprintln!("nyra: trash list failed: {e}"),
+                        }
+                    }
+                }
+            });
+        tx
     }
 
     /// The reader thread: loads a catalog per request (requests that pile up are one load).
@@ -566,10 +598,10 @@ impl Core {
             Cmd::Untrash(keys) => {
                 self.trash_write(run, |w| w.trash_remove(&keys));
             }
-            Cmd::ListTrash(generation) => match run.writer.trash_rows() {
-                Ok(rows) => self.emit(Event::TrashRows(generation, rows.into())),
-                Err(e) => eprintln!("nyra: trash list failed: {e}"),
-            },
+            // (answered on the reader thread, off the writer's queue)
+            Cmd::ListTrash(generation) => {
+                let _ = run.trash_list.send(generation);
+            }
             Cmd::Cancel => {
                 run.queue.clear();
                 lock(&self.cancel).store(true, Ordering::Relaxed);

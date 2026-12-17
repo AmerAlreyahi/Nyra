@@ -148,19 +148,36 @@ mod imp {
 
 #[cfg(target_os = "macos")]
 mod imp {
+    use std::path::Path;
+
     use super::{Entry, Failure, PathBuf, Where};
 
-    // ponytail: the crate cannot list or restore on macOS and no handle is kept, so Restore is
-    // "Show in Trash" and expiry only forgets the row; the NSFileManager move that returns the
-    // item's URL (spec AC-TRASH-6) needs a Mac to prove.
+    // macOS: the handle is the path `trashItemAtURL:resultingItemURL:` returned (`~/.Trash/<name>`,
+    // `/Volumes/X/.Trashes/<uid>/<name>`). The crate cannot list, so a row without one stays
+    // without; restore moves the item back (never replacing). Since 10.15 `~/.Trash` is privacy
+    // protected: a refusal is `Denied`, and the page then shows the item in Finder.
     pub fn handles(paths: &[(PathBuf, i64)]) -> Vec<Option<Vec<u8>>> {
         paths.iter().map(|_| None).collect()
     }
-    pub fn restore_one(_: &Entry) -> Result<(), Failure> {
-        Err(Failure::NoRestore)
+
+    pub fn restore_one(e: &Entry) -> Result<(), Failure> {
+        let handle = PathBuf::from(String::from_utf8_lossy(&e.handle).into_owned());
+        if std::fs::symlink_metadata(&e.path).is_ok() {
+            return Err(Failure::Exists);
+        }
+        if let Some(parent) = e.path.parent() {
+            std::fs::create_dir_all(parent).map_err(|er| Failure::of_io(&er))?;
+        }
+        crate::rename::rename_back(&handle, &e.path).map(|_| ())
     }
-    pub fn state(_: &[u8]) -> Where {
-        Where::Denied
+
+    pub fn state(handle: &[u8]) -> Where {
+        let h = Path::new(std::str::from_utf8(handle).unwrap_or(""));
+        match std::fs::symlink_metadata(h) {
+            Ok(_) => Where::InTrash,
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Where::Denied,
+            Err(_) => Where::Gone,
+        }
     }
 }
 

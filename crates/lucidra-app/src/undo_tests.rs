@@ -148,3 +148,18 @@ fn ac_sel_6_viewer_and_grid_share_one_stack() {
     s.viewer.shown = false;
     assert_eq!(s.undo.len(), 3);
 }
+
+/// AC-SEL-6 / AC-TRASH-1: a handle found for an entry is kept with it (Undo restores by it, with no
+/// OS trash listing); an entry without one still goes through the one listing.
+#[test]
+fn ac_trash_1_undo_entries_keep_their_handles() {
+    let mut s = Stack::default();
+    let mut f = files(0..2);
+    f[0].at_ms = 5;
+    f[1].at_ms = 5;
+    s.push_batch(f, Instant::now());
+    s.set_handles(&[((PathBuf::from("/pics/IMG_1.heic"), 5), b"h1".to_vec())]);
+    let all = s.take_all();
+    assert_eq!(all[0].handle.as_deref(), Some(&b"h1"[..]));
+    assert_eq!(all[1].handle, None);
+}

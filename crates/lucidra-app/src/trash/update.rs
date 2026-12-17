@@ -119,6 +119,7 @@ impl State {
     pub(crate) fn trash_msg(&mut self, msg: Msg) -> Task<Message> {
         match msg {
             Msg::Handles(found) => {
+                self.undo.set_handles(&found);
                 if !found.is_empty() {
                     self.library.send(lucidra_library::Cmd::Handles(found));
                 }
@@ -301,6 +302,11 @@ impl State {
             .iter()
             .filter_map(|(_, r)| r.as_ref().err())
             .collect::<Vec<_>>();
+        let done_failed_denied: Vec<RowKey> = done
+            .iter()
+            .filter(|(_, r)| matches!(r, Err(Failure::Denied)))
+            .map(|(k, _)| k.clone())
+            .collect();
         let mut line = Vec::new();
         if !ok.is_empty() {
             line.push(crate::i18n::fmt(s.tr_restored_n, &[&ok.len()]));
@@ -322,7 +328,33 @@ impl State {
             self.library
                 .send(lucidra_library::Cmd::ListTrash(self.trash.generation));
         }
-        self.library.changed_many(&changes).map(Message::Library)
+        let shown = self.show_in_trash(&done_failed_denied);
+        Task::batch([
+            self.library.changed_many(&changes).map(Message::Library),
+            shown,
+        ])
+    }
+
+    /// macOS, moving out of the Trash refused (privacy protection): "Show in Trash" instead, the item
+    /// revealed in Finder (the user drags it out or uses Put Back).
+    fn show_in_trash(&self, denied: &[RowKey]) -> Task<Message> {
+        if !cfg!(target_os = "macos") {
+            return Task::none();
+        }
+        let Some(h) = denied
+            .first()
+            .and_then(|k| self.trash.rows.iter().find(|r| r.key == *k))
+            .and_then(|r| r.handle.clone())
+        else {
+            return Task::none();
+        };
+        Task::perform(
+            crate::jobs::blocking("lucidra-reveal", move || {
+                let p = std::path::PathBuf::from(String::from_utf8_lossy(&h).into_owned());
+                let _ = lucidra_platform::reveal::show_in_folder(&p);
+            }),
+            |_| Message::Trash(Msg::Beat(std::time::Instant::now())),
+        )
     }
 
     fn emptied(&mut self, done: Vec<(RowKey, Result<(), Failure>)>) -> Task<Message> {

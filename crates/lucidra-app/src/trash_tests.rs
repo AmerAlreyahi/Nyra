@@ -211,3 +211,57 @@ fn ac_trash_8_ten_thousand_rows() {
     let b = s.trash_grid().unwrap();
     assert!(std::rc::Rc::ptr_eq(&a, &b), "laid out once per width");
 }
+
+/// AC-TRASH-7: Arabic counts days one, two, a few and many apart ("N days left", "Deleted N days
+/// ago"), through the family of strings the library's counts use.
+#[test]
+fn ac_trash_7_arabic_plurals_for_days() {
+    let now = 100 * DAY_T;
+    let ar = crate::i18n::Lang::of("ar").language().strings;
+    let at = |n: i64| now - lucidra_library::trash::KEEP_MS + n * DAY_T;
+    let left = |n: i64| view::words(&row(0, at(n)), now, ar).1;
+    assert_eq!(left(2), "بقي يومان");
+    assert_eq!(left(5), "بقيت 5 أيام");
+    assert_eq!(left(15), "بقي 15 يومًا");
+    let ago = |d: i64| view::words(&row(0, now - d * DAY_T - 90 * 60_000), now, ar).0;
+    assert_eq!(ago(2), "حُذف قبل يومين");
+    assert_eq!(ago(4), "حُذف قبل 4 أيام");
+    assert_eq!(ago(20), "حُذف قبل 20 يومًا");
+    let en = crate::i18n::Lang::EN.language().strings;
+    assert_eq!(view::words(&row(0, at(2)), now, en).1, "2 days left");
+}
+
+const DAY_T: i64 = lucidra_library::trash::KEEP_MS / 30;
+
+/// AC-TRASH-8: reconcile of 10,000 rows and what a row costs in memory (release numbers in
+/// `docs/perf.md`; debug ceilings ×10).
+#[test]
+fn ac_trash_8_reconcile_and_memory_at_10k() {
+    let rows: Vec<Row> = (0..10_000).map(|i| row(i, 1_000 + i as i64)).collect();
+    let bytes: usize = rows
+        .iter()
+        .map(|r| {
+            std::mem::size_of::<Row>()
+                + r.key.0.as_os_str().len()
+                + r.handle.as_ref().map_or(0, Vec::len)
+        })
+        .sum();
+    let per = bytes / rows.len();
+    let t = Instant::now();
+    let got = crate::files::sweep(rows, 2_000);
+    let ms = t.elapsed().as_millis();
+    eprintln!(
+        "PERF trash 10k: reconcile {ms} ms, {per} B per row ({} KB)",
+        bytes / 1024
+    );
+    assert_eq!(
+        got.offline.len(),
+        10_000,
+        "an unreachable trash keeps every row"
+    );
+    assert!(per <= 160 + 40, "{per} B per row");
+    assert!(
+        ms <= if cfg!(debug_assertions) { 1_500 } else { 150 },
+        "{ms} ms"
+    );
+}

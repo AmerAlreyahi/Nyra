@@ -6,7 +6,6 @@ use super::handle::Entry;
 use crate::fileop::Failure;
 
 /// Whether `handle` names an item inside an OS trash folder.
-#[cfg(any(windows, all(unix, not(target_os = "macos"))))]
 pub fn inside_a_trash(handle: &[u8]) -> bool {
     let s = String::from_utf8_lossy(handle)
         .to_lowercase()
@@ -14,6 +13,9 @@ pub fn inside_a_trash(handle: &[u8]) -> bool {
     s.contains("/$recycle.bin/")
         || (s.contains("/trash/info/") && s.ends_with(".trashinfo"))
         || (s.contains(".trash-") && s.contains("/info/") && s.ends_with(".trashinfo"))
+        // macOS: `~/.Trash/<name>` and `/Volumes/X/.Trashes/<uid>/<name>`
+        || s.contains("/.trash/")
+        || s.contains("/.trashes/")
 }
 
 /// Deletes each entry's OS trash item for good. A handle outside a trash is refused. An item
@@ -35,6 +37,21 @@ fn one(e: &Entry) -> Result<(), Failure> {
 }
 
 #[cfg(target_os = "macos")]
-fn one(_: &Entry) -> Result<(), Failure> {
-    Ok(())
+fn one(e: &Entry) -> Result<(), Failure> {
+    use super::handle::{Where, state};
+    if !inside_a_trash(&e.handle) {
+        return Err(Failure::UnsafePath);
+    }
+    match state(&e.handle) {
+        Where::Gone => Ok(()),
+        // (privacy protection: Nyra cannot delete there; the row is forgotten, the item stays)
+        Where::Denied | Where::Unreachable => Ok(()),
+        Where::InTrash => {
+            let p = std::path::PathBuf::from(String::from_utf8_lossy(&e.handle).into_owned());
+            match std::fs::remove_file(&p) {
+                Err(er) if er.kind() == std::io::ErrorKind::PermissionDenied => Ok(()),
+                r => r.map_err(|er| Failure::of_io(&er)),
+            }
+        }
+    }
 }

@@ -60,8 +60,6 @@
   "soon_wallpapers_d": "Wählen Sie Fotos für Ihren Desktop aus und lassen Sie Nyra sie automatisch wechseln.",
   "soon_storage": "Die Speicherübersicht kommt bald",
   "soon_storage_d": "Sehen Sie, was in Ihrer Bibliothek Speicherplatz belegt – nach Ordner und Art.",
-  "soon_trash": "Der Papierkorb kommt bald",
-  "soon_trash_d": "Was Sie in Nyra löschen, wartet hier 30 Tage, bevor es endgültig entfernt wird.",
   "close": "Schließen",
   "settings_general": "Allgemein",
   "settings_appearance": "Erscheinungsbild",
@@ -641,7 +639,6 @@
   "un_moved": "{} in den Papierkorb verschoben",
   "un_all": "Alle rückgängig",
   "un_failed_n": "{} konnten nicht in den Papierkorb verschoben werden.",
-  "tr_summary": "{} Elemente · {}",
   "tr_restore": "Wiederherstellen",
   "tr_restore_all": "Alle wiederherstellen",
   "tr_empty_btn": "Papierkorb leeren …",
@@ -664,5 +661,9 @@
   "tr_confirm_action": "Papierkorb leeren",
   "tr_confirm_foot": "Kann nicht rückgängig gemacht werden",
   "tr_emptied_n": "{} endgültig gelöscht",
-  "tr_kept_offline_n": "{} Elemente auf einem getrennten Laufwerk bleiben, bis es wieder verbunden ist."
+  "tr_kept_offline_n": "{} Elemente auf einem getrennten Laufwerk bleiben, bis es wieder verbunden ist.",
+  "tr_left_two": "Noch 2 Tage",
+  "tr_left_few": "Noch {} Tage",
+  "tr_ago_two": "Vor 2 Tagen gelöscht",
+  "tr_ago_few": "Vor {} Tagen gelöscht"
 }

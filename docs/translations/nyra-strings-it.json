@@ -60,8 +60,6 @@
   "soon_wallpapers_d": "Scegli le foto per il desktop e lascia che Nyra le cambi per te.",
   "soon_storage": "La panoramica dell’archiviazione arriverà presto",
   "soon_storage_d": "Scopri cosa occupa spazio nella tua libreria, per cartella e per tipo.",
-  "soon_trash": "Il Cestino arriverà presto",
-  "soon_trash_d": "Ciò che elimini in Nyra resterà qui per 30 giorni prima di essere rimosso.",
   "close": "Chiudi",
   "settings_general": "Generali",
   "settings_appearance": "Aspetto",
@@ -641,7 +639,6 @@
   "un_moved": "{} spostati nel Cestino",
   "un_all": "Annulla tutto",
   "un_failed_n": "Impossibile spostare {} nel Cestino.",
-  "tr_summary": "{} elementi · {}",
   "tr_restore": "Ripristina",
   "tr_restore_all": "Ripristina tutto",
   "tr_empty_btn": "Svuota il Cestino…",
@@ -664,5 +661,9 @@
   "tr_confirm_action": "Svuota il Cestino",
   "tr_confirm_foot": "Non si può annullare",
   "tr_emptied_n": "{} eliminati definitivamente",
-  "tr_kept_offline_n": "{} elementi su un'unità disconnessa restano finché non torna."
+  "tr_kept_offline_n": "{} elementi su un'unità disconnessa restano finché non torna.",
+  "tr_left_two": "Restano 2 giorni",
+  "tr_left_few": "Restano {} giorni",
+  "tr_ago_two": "Eliminato 2 giorni fa",
+  "tr_ago_few": "Eliminato {} giorni fa"
 }
