@@ -14,3 +14,4 @@ lucidra-kit/src/theme_preview.rs | (b.x - a.x) * t | a static outline's edge cro
 lucidra-kit/src/waveform.rs | (hi - lo) * | a static bar height from a peak level
 lucidra-kit/src/button.rs | * (1.0 - fill.a) | alpha compositing in a #[cfg(test)] helper (a colour over a background), not an animation
 lucidra-kit/src/chrome.rs | CHROME_CAPSULE_LIFT | a static tint of the capsule fill (batch 1 chrome), not an animation
+lucidra-app/src/onboarding/count.rs | from_secs(3) | the welcome guide's folder count gives up after this on its own worker thread (a time budget, not a UI delay)

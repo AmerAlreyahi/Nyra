@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// The running version (What's new's rule, the header's, `last_seen_version`).
+pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 impl State {
     /// A state showing `settings` (no saving: goldens and tests).
     pub fn new(settings: Settings) -> State {
@@ -106,6 +109,10 @@ impl State {
             copied_at: None,
             serving: false,
             bg: Default::default(),
+            guide: None,
+            news: None,
+            tour: None,
+            pending_show: crate::onboarding::Show::Nothing,
             primary: None,
             fades: crate::fades::Fades::new(
                 crate::fades::Targets {
@@ -142,7 +149,14 @@ impl State {
 
     /// The app at start from what [`load`] read: the saver started, the OS theme asked for.
     pub fn start(start: Start, options: &Options) -> (State, Task<Message>) {
+        // (what shows by itself once the window is up: one bool and one string read here; a run
+        // that reads no settings, the smoke tests and `--measure-startup`, shows nothing)
+        let show = match options.no_settings {
+            true => crate::onboarding::Show::Nothing,
+            false => crate::onboarding::when::decide(&start.found, &start.settings, VERSION),
+        };
         let mut state = State::new(start.settings);
+        state.pending_show = show;
         // (the real wallpaper only here: `State::new`, which tests and goldens use, holds none)
         state.viewer.desktop = std::sync::Arc::from(lucidra_platform::wallpaper::system());
         state.measure = options.measure_startup;

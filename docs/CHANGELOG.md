@@ -6,6 +6,14 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
 
 ## [Unreleased]
 
+### Added
+- **A welcome guide, What's new and a short tour** (`docs/specs/onboarding.md`): the first launch opens
+  a six-step guide (welcome, the folders Nyra found with their counts, smart organising, a live
+  look picker, updates and privacy, ready). Nothing is saved or indexed until you press Start or
+  Skip, and Skip keeps what you already chose. After an update a What's new card lists the
+  release; a 6-mark tour points at where things are. Everything is local: the guide makes no
+  network call. Arabic and the other nine languages carry its words.
+
 ## [0.1.0] - 2026-12-16
 
 The first public release, on GitHub only (the Microsoft Store waits for 1.0.0). Nyra opens
