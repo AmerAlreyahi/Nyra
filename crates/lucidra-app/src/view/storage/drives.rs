@@ -40,7 +40,7 @@ pub fn row<'a>(d: &Drive, s: &'static Strings) -> Element<'a, Message> {
             .color(ink(false))
             .into(),
     ]);
-    let mut lines = column![line].spacing(2).width(Fill);
+    let mut lines = column![line].spacing(2).width(Fill).align_x(dir::start());
     match (&d.offline, d.space) {
         (Some(_), _) => {}
         (None, Some(sp)) => {

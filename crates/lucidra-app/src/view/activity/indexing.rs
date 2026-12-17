@@ -123,7 +123,7 @@ fn action<'a>(
 
 /// Details open: one row per stage (name, done / total, a 4 px bar).
 fn rows<'a>(i: &Indexing, s: &'static Strings) -> Element<'a, Message> {
-    let mut col = column![].spacing(10);
+    let mut col = column![].spacing(10).width(Fill).align_x(dir::start());
     for st in &i.stages {
         let figures = match st.state {
             StageState::Done => st.total.to_string(),
@@ -169,6 +169,7 @@ pub fn section_view<'a>(
             text::own(Role::META, sub).color(c().text_sub),
         ]
         .spacing(2)
+        .align_x(dir::start())
         .into(),
         Space::new().width(Fill).into(),
         text::own(
@@ -211,7 +212,10 @@ pub fn section_view<'a>(
     ])
     .align_y(Center);
     let chips = dir::row(i.stages.iter().map(|st| stage_chip(st, s))).spacing(8);
-    let mut col = column![head, bars::bar(share, Fill, 6.0)].spacing(10);
+    let mut col = column![head, bars::bar(share, Fill, 6.0)]
+        .spacing(10)
+        .width(Fill)
+        .align_x(dir::start());
     // (the notice words under the bar for the states that have one)
     match i.run {
         Run::SaverPaused => col = col.push(banner(fixed::WARN, s.act_saver_banner.to_string())),

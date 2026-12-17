@@ -45,6 +45,7 @@ fn row<'a>(n: &'a Notice, state: &'a State, s: &'static Strings) -> Element<'a, 
         ]
         .spacing(1)
         .width(Fill)
+        .align_x(dir::start())
         .into(),
     ];
     if let Some(a) = n.action {
@@ -64,7 +65,7 @@ fn row<'a>(n: &'a Notice, state: &'a State, s: &'static Strings) -> Element<'a, 
 
 /// The list of files an unreadable notice opened: LTR-isolated paths, each with "Show in folder".
 fn paths<'a>(n: &'a Notice, s: &'static Strings) -> Element<'a, Message> {
-    let mut col = column![].spacing(6);
+    let mut col = column![].spacing(6).width(Fill).align_x(dir::start());
     for p in &n.paths {
         col = col.push(
             dir::row([
@@ -99,7 +100,7 @@ pub fn view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         ),
     ])
     .align_y(Center);
-    let mut col = column![head].spacing(12);
+    let mut col = column![head].spacing(12).width(Fill).align_x(dir::start());
     for n in notices.iter() {
         col = col.push(row(n, state, s));
         if notices.expanded == Some(n.id) && !n.paths.is_empty() {

@@ -31,15 +31,17 @@ pub fn content_rect(state: &State) -> (Rectangle, Size) {
         state.window_size.height - 2.0 * rim - HEADER,
     );
     let side = RAIL + (WIDTH - RAIL) * state.side.at(state.now).clamp(0.0, 1.0);
-    let x = GUTTER + side + GUTTER;
+    // (the sidebar is at the start: left, or right in Arabic, where the card is on the left)
+    let x = match state.rtl() {
+        false => GUTTER + side + GUTTER,
+        true => GUTTER,
+    };
+    let width = (body.width - GUTTER - side - 2.0 * GUTTER).max(0.0);
     let y = super::BODY_TOP;
     (
         Rectangle::new(
             iced::Point::new(x, y),
-            Size::new(
-                (body.width - x - GUTTER).max(0.0),
-                (body.height - y - GUTTER).max(0.0),
-            ),
+            Size::new(width, (body.height - y - GUTTER).max(0.0)),
         ),
         body,
     )

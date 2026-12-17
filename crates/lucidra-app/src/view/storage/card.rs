@@ -195,7 +195,9 @@ pub fn view<'a>(state: &'a State, s: &'static Strings, content: Rectangle) -> El
         divider::divider(),
         text::text(Role::META_STRONG, s.sto_where).color(c().text_sub),
     ]
-    .spacing(12);
+    .spacing(12)
+    .width(Fill)
+    .align_x(dir::start());
     for d in &l.drives {
         col = col.push(drives::row(d, s));
     }

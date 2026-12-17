@@ -638,6 +638,7 @@ pub static AR: Strings = Strings {
     act_problems_two: "مشكلتان",
     act_problems_few: "{} مشكلات",
     act_problems_many: "{} مشكلة",
+    act_notices_one: "إشعار واحد",
     act_notices_n: "{} إشعارات",
     act_indexing: "الفهرسة",
     act_working: "قيد العمل",

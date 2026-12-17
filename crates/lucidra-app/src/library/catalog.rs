@@ -282,6 +282,12 @@ impl Library {
         self.sent.borrow().len()
     }
 
+    /// What was sent to the library, in order (the shell's unit tests).
+    #[cfg(test)]
+    pub(crate) fn sent_cmds(&self) -> Vec<Cmd> {
+        self.sent.borrow().clone()
+    }
+
     pub fn send(&self, cmd: Cmd) {
         #[cfg(test)]
         self.sent.borrow_mut().push(cmd.clone());

@@ -637,6 +637,7 @@ pub static EN: Strings = Strings {
     act_problems_two: "2 problems",
     act_problems_few: "{} problems",
     act_problems_many: "{} problems",
+    act_notices_one: "1 notice",
     act_notices_n: "{} notices",
     act_indexing: "Indexing",
     act_working: "Working",

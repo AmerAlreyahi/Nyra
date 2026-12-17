@@ -38,7 +38,10 @@ pub fn frame<'a>(
     ])
     .spacing(8)
     .align_y(iced::Center);
-    let inner = column![header, scroll(body).height(Length::Shrink)].spacing(12);
+    let inner = column![header, scroll(body).height(Length::Shrink)]
+        .spacing(12)
+        .width(Length::Fill)
+        .align_x(dir::start());
     chrome::card(
         container(inner)
             .padding(PAD)
@@ -60,7 +63,14 @@ pub fn view<'a>(state: &'a State, s: &'static Strings, content: Rectangle) -> El
     }
     let (body, width) = match sections.is_empty() {
         true => (super::empty::view(state, s), EMPTY_WIDTH),
-        false => (column(sections).spacing(18).into(), WIDTH),
+        false => (
+            column(sections)
+                .spacing(18)
+                .width(Length::Fill)
+                .align_x(dir::start())
+                .into(),
+            WIDTH,
+        ),
     };
     frame(Icon::Pulse, s.act_title, body, width, content)
 }

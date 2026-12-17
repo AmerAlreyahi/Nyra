@@ -29,6 +29,7 @@ pub fn words(state: &State, s: &'static Strings) -> String {
     match headline(a) {
         Headline::Idle => match a.notices.len() {
             0 => s.act_idle.to_string(),
+            1 => s.act_notices_one.to_string(),
             n => fmt(s.act_notices_n, &[&n]),
         },
         Headline::Indexing(_) => {

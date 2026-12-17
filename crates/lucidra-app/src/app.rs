@@ -506,3 +506,7 @@ mod tests;
 #[cfg(test)]
 #[path = "exit_fade_tests.rs"]
 mod exit_fade_tests;
+
+#[cfg(test)]
+#[path = "app/status_tests.rs"]
+mod status_tests;
