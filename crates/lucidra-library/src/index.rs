@@ -11,6 +11,7 @@ use std::sync::{Condvar, Mutex};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::db::{self, Row};
+use crate::identity;
 use crate::pathbytes;
 use crate::probe::{self, Buffers};
 use crate::walk::{self, Counts, Found};
@@ -123,9 +124,21 @@ pub fn run(scan: &Scan<'_>, send: &(impl Fn(Vec<Row>) + Sync), progress: &(impl 
     progress();
 }
 
-/// The decision for one found file: unchanged (seen), new or changed (put), or skipped (none).
+/// What `scan` saw, for [`crate::db::Writer::sweep`] to trust it (the one place that says so).
+pub fn end(scan: &Scan<'_>) -> identity::missing::ScanEnd {
+    identity::missing::ScanEnd {
+        found: scan.tally.found.load(Ordering::Relaxed),
+        volume: identity::filekey::volume(scan.root),
+        unreadable: scan.counts.partial_under(scan.root),
+    }
+}
+
+/// The decision for one found file: unchanged (seen), known under another name or place or back
+/// again (rejoin: nothing read), new or changed (put), or skipped (none).
 fn check(scan: &Scan<'_>, w: &mut Worker, f: Found) -> Option<Row> {
     let rel_bytes = pathbytes::to_bytes(&f.rel);
+    let (size, root) = (f.size as i64, scan.root_id);
+    let seen = |f: Found| Row::Seen { root, rel: f.rel };
     let known: Option<(i64, i64)> = w.reader.as_ref().and_then(|c| {
         // (a path marked `rekey` by a migration is never "unchanged": its id is made again)
         c.prepare_cached(
@@ -133,32 +146,75 @@ fn check(scan: &Scan<'_>, w: &mut Worker, f: Found) -> Option<Row> {
              WHERE root_id = ?1 AND rel_path = ?2 AND rekey = 0",
         )
         .ok()?
-        .query_row(params![scan.root_id, rel_bytes], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
+        .query_row(params![root, rel_bytes], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()
         .ok()
         .flatten()
     });
-    if known == Some((f.size as i64, f.mtime)) {
-        return Some(Row::Seen {
-            root: scan.root_id,
+    if known == Some((size, f.mtime)) {
+        return Some(seen(f));
+    }
+    // new or changed: the OS's key of the file (one stat), and whether the catalog knows this
+    // very file already (a gone path that is back, or a rename or move: same key, size and time)
+    let key = identity::filekey::of(&f.path);
+    let same = w.reader.as_ref().is_some_and(|c| {
+        rejoins(c, root, &rel_bytes, key.as_deref(), size, f.mtime).unwrap_or(false)
+    });
+    if same {
+        return Some(Row::Rejoin {
+            root,
             rel: f.rel,
+            mtime: f.mtime,
+            size: f.size,
+            key,
         });
     }
     match probe::facts(&f, &mut w.buf) {
         Ok(facts) => {
             scan.tally.changed.fetch_add(1, Ordering::Relaxed);
             Some(Row::Put {
-                root: scan.root_id,
+                root,
                 rel: f.rel,
                 mtime: f.mtime,
                 facts: Box::new(facts),
+                key,
             })
         }
         Err(_) => {
             scan.tally.skipped.fetch_add(1, Ordering::Relaxed);
-            None
+            // a file the catalog holds that cannot be read this time keeps its row: it is not
+            // gone (a file held open, a disk hiccup). An unknown one is not added.
+            let holds = w.reader.as_ref().is_some_and(|c| {
+                c.prepare_cached("SELECT 1 FROM asset_paths WHERE root_id = ?1 AND rel_path = ?2")
+                    .and_then(|mut s| s.exists(params![root, rel_bytes]))
+                    .unwrap_or(false)
+            });
+            holds.then(|| seen(f))
         }
     }
+}
+
+/// The catalog has a gone path at this place, or a path or gone path with this OS key, whose size
+/// and time are these.
+fn rejoins(
+    c: &Connection,
+    root: i64,
+    rel: &[u8],
+    key: Option<&[u8]>,
+    size: i64,
+    mtime: i64,
+) -> rusqlite::Result<bool> {
+    let by_path = c
+        .prepare_cached(
+            "SELECT 1 FROM gone_paths WHERE root_id = ?1 AND rel_path = ?2 AND size = ?3 AND mtime = ?4",
+        )?
+        .exists(params![root, rel, size, mtime])?;
+    let Some(key) = key.filter(|_| !by_path) else {
+        return Ok(by_path);
+    };
+    c.prepare_cached(
+        "SELECT 1 FROM asset_paths WHERE file_key = ?1 AND size = ?2 AND mtime = ?3 \
+         UNION ALL SELECT 1 FROM gone_paths WHERE file_key = ?1 AND size = ?2 AND mtime = ?3 LIMIT 1",
+    )?
+    .exists(params![key, size, mtime])
 }
