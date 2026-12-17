@@ -2447,6 +2447,7 @@ dependencies = [
  "lucidra-core",
  "lucidra-media",
  "rusqlite",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

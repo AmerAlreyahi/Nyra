@@ -1315,3 +1315,14 @@ Notes:
 - Frames decode off the UI thread on the existing `Viewer::pool()` decode pool and are downscaled to the screen size (`decode::halve_to`) before entering the ring; `AnimState::max_frames()` caps memory at `min(8 frames, 64 MiB / frame_bytes)` (0 → stays still if one screen-sized frame exceeds 64 MiB).
 - `iced` 0.14 allocates a fresh `Handle` id per frame (marked `ponytail:` in `viewer/anim/update.rs`); dropping evicted `FrameEntry`s releases their `Allocation` immediately so GPU texture count stays bounded by the ring.
 - Real-GPU playback smoothness and VRAM read-back on Windows/Ubuntu: pending owner manual test.
+
+## Stable item identity (ADR 0024, 2026-12-17)
+
+`cargo run --release -p lucidra-library --example index_bench -- 10000 <dir>`, three runs each, same box, before = `origin/main` a1c10cbb.
+
+| Measure | Before | After | Delta | Verdict |
+|---|---|---|---|---|
+| First index, 10,000 files | 17,067 / 18,614 / 21,932 files/s (0.46-0.59 s) | 10,790 / 12,649 / 13,719 files/s (0.73-0.93 s) | about -35 % (file key read per file, rejoin lookups) | ✅ ≥ 2,000 files/s (PLAN §2) by 5×; slower, accepted for identity, noted for review |
+| Rescan, nothing changed, 10,000 files | 214,723 / 215,635 / 277,412 files/s | 146,561 / 201,543 / 406,889 files/s | within noise | ✅ |
+| Catalog load, 10,000 items | 8.3-22.6 ms median | 12.7-34.6 ms median | within noise (box load varied) | ✅ |
+| Migration 4 → 5, 100,000 assets (`tests/identity_migration.rs`, opt-level 3) | n/a | 0.62 s (1.02 s unoptimised) | one-time, at first start after update | ✅ |

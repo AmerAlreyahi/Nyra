@@ -67,6 +67,7 @@ fn put(root: i64, rel: &str, kind: Kind, aspect: f32, taken: i64, ms: u64, n: us
             genre: None,
             audio_codec: None,
         }),
+        key: None,
     }
 }
 
@@ -161,7 +162,7 @@ fn mock_catalog(roots: bool) -> Catalog {
             .collect();
         w.apply(&rows).unwrap();
         for id in &ids {
-            w.sweep(*id).unwrap();
+            w.sweep(*id, &Default::default()).unwrap();
         }
         d
     });
@@ -577,6 +578,7 @@ fn music_catalog() -> lucidra_library::Catalog {
                     rel,
                     mtime,
                     mut facts,
+                    ..
                 } = put(
                     root,
                     &format!("{artist}/{album}/{n}.flac"),
@@ -598,11 +600,12 @@ fn music_catalog() -> lucidra_library::Catalog {
                     rel,
                     mtime,
                     facts,
+                    key: None,
                 }
             })
             .collect();
         w.apply(&rows).unwrap();
-        w.sweep(root).unwrap();
+        w.sweep(root, &Default::default()).unwrap();
         d
     });
     catalog::load(&db::open_reader(dir).unwrap()).unwrap()
