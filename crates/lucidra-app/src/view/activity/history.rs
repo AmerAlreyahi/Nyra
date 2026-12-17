@@ -22,6 +22,8 @@ pub fn mark(n: &Notice) -> (Icon, iced::Color) {
         (Severity::Error, _) => (Icon::Alert, fixed::DANGER),
         (Severity::Warning, _) => (Icon::TriangleAlert, fixed::WARN),
         (_, What::SaverOn) => (Icon::BatteryLow, fixed::WARN),
+        (_, What::UpdateReady { .. }) => (Icon::Download, c().accent),
+        (_, What::Updated { .. }) => (Icon::Check, fixed::SUCCESS),
         _ => (Icon::Copy, c().accent),
     }
 }
@@ -32,6 +34,7 @@ pub fn action_label(a: Action, s: &'static Strings) -> &'static str {
         Action::Show(_) => s.act_show,
         Action::Details => s.act_details,
         Action::TryAgain => s.act_try_again,
+        Action::RetryUpdate => s.act_retry,
     }
 }
 

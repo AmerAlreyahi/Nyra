@@ -107,6 +107,10 @@ fn ac_act_guard_one_model() {
         "activity/",
         "view/activity/",
         "app/status.rs",
+        "app/updating.rs",
+        // the updater's own driver: it reads `lucidra_update` and writes the model (AC-ACT-4)
+        "updates.rs",
+        "updates/",
         // the library's own state (it keeps `progress` for its Settings rows)
         "library.rs",
         "library/",

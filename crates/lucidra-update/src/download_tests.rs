@@ -170,7 +170,11 @@ fn ac_act_4a_progress_is_reported_from_start_to_end() {
     assert_eq!(seen.first(), Some(&(0, total)));
     assert_eq!(seen.last(), Some(&(total, total)));
     assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0), "never backwards");
-    assert!(seen.len() <= 10, "{} reports for a 0.2 s download", seen.len());
+    assert!(
+        seen.len() <= 10,
+        "{} reports for a 0.2 s download",
+        seen.len()
+    );
     assert_eq!(named.into_inner().unwrap().as_deref(), Some("0.2.0"));
 }
 

@@ -507,6 +507,7 @@ mod status;
 mod subscription;
 mod title_bar;
 mod update;
+mod updating;
 
 use self::events::*;
 pub use self::events::{drag_event, song_event};

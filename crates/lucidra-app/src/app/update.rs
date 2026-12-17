@@ -595,7 +595,7 @@ impl State {
                 self.apply();
                 self.remember();
             }
-            Message::Updates(msg) => self.updates.update(msg, self.now),
+            Message::Updates(msg) => return self.updates_msg(msg),
             Message::Focus(on) => {
                 self.focused = on;
                 // (minimised or not: the film's pictures are held back while nobody sees them)

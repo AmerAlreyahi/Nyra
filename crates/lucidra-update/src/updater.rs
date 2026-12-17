@@ -9,12 +9,12 @@ use minisign_verify::PublicKey;
 
 use crate::apply::{self, Applied, Live};
 use crate::channel::{self, Channel};
+use crate::download::{self, Hooks};
 use crate::error::Error;
 use crate::feed::{self, Found, Offer};
 use crate::net::{Http, Net};
 use crate::policy::{self, Trigger};
 use crate::state::{self, Staged, State};
-use crate::download::{self, Hooks};
 use crate::{keys, verify, version};
 
 /// What the user's settings and the connection say.

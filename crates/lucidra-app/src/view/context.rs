@@ -10,6 +10,8 @@ use lucidra_kit::option_list;
 use lucidra_kit::scale::len;
 use lucidra_kit::tokens::widget_e;
 
+use crate::activity::notices::What;
+use crate::activity::upd::Act;
 use crate::app::{Message, State};
 use crate::context::{Menu, Msg, card_size, sub_rows, vocab};
 use crate::i18n::Strings;
@@ -191,24 +193,40 @@ pub(crate) fn note_at_bottom<'a>(
         .into()
 }
 
+fn act(a: Act) -> Message {
+    Message::Activity(crate::activity::Msg::Update(a))
+}
+
 /// The "Copied" note at the window's bottom centre, for a moment (AC-UXF-7); it rises in and
 /// fades out as a copy (AC-ML-5).
 pub fn copied<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
     use lucidra_kit::toast::{self, Tone};
     Some(crate::notes::drawn(
         &state.notes.copied,
-        state.activity.notices.toast.map(|_| ()),
+        state.toast_wanted().then_some(()),
         state.now,
         |_| {
             // (the notice's own words; while it fades out it is gone: the plain "Copied")
-            let words = match state.activity.notices.toast_notice() {
+            let notice = state.activity.notices.toast_notice();
+            let words = match notice {
                 Some(n) => crate::view::activity::words::title(n, s),
                 None => s.m_copied.to_string(),
             };
-            note_at_bottom(
-                state,
-                toast::toast(words, Tone::Ok, lucidra_kit::tokens::radius::FULL),
-            )
+            let radius = lucidra_kit::tokens::radius::FULL;
+            // (R2: "Nyra 0.2.0 is ready · Restart now · Later", AC-ACT-4c)
+            let toast = match notice.map(|n| &n.what) {
+                Some(What::UpdateReady { .. }) => toast::with_actions(
+                    words,
+                    Tone::Neutral,
+                    radius,
+                    vec![
+                        (s.act_restart_now, act(Act::Restart)),
+                        (s.act_later, act(Act::Later)),
+                    ],
+                ),
+                _ => toast::toast(words, Tone::Ok, radius),
+            };
+            note_at_bottom(state, toast)
         },
     ))
 }

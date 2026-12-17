@@ -7,9 +7,11 @@ pub mod feed;
 pub mod headline;
 pub mod model;
 pub mod notices;
+pub mod upd;
 pub mod update;
 
 pub use headline::{Headline, headline};
 pub use model::{Activity, Indexing, Run, Stage, StageKind, StageState};
 pub use notices::{Action, Key, New, Notice, Notices, Severity, What};
+pub use upd::Update;
 pub use update::{Card, Msg};

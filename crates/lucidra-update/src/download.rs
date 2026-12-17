@@ -91,13 +91,7 @@ fn signature(net: &dyn Net, offer: &Offer) -> Result<String, Error> {
 }
 
 /// Appends to `part` until it is `size` bytes (a short body keeps the `.part` for the next try).
-fn receive(
-    net: &dyn Net,
-    url: &str,
-    part: &Path,
-    size: u64,
-    hooks: &Hooks,
-) -> Result<(), Error> {
+fn receive(net: &dyn Net, url: &str, part: &Path, size: u64, hooks: &Hooks) -> Result<(), Error> {
     let mut have = fs::metadata(part).map_or(0, |m| m.len());
     if have > size {
         let _ = fs::remove_file(part);

@@ -355,7 +355,7 @@ impl State {
                 .note
                 .filter(|_| self.viewer.shown)
                 .map(|(_, w)| w),
-            copied: self.activity.notices.toast.is_some(),
+            copied: self.toast_wanted(),
             volume: self.video.volume_note.map(|_| volume),
             zoom_menu: self.viewer.menu && self.viewer.shown,
             minimap: self.viewer.shown && self.viewer.minimap_shown(),

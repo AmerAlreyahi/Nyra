@@ -100,7 +100,7 @@ fn banner<'a>(ink: iced::Color, words: String) -> Element<'a, Message> {
 }
 
 /// A labelled button: an optional glyph, then the words; `primary` is the bold one.
-fn action<'a>(
+pub(super) fn action<'a>(
     glyph: Option<Icon>,
     label: &'a str,
     kind: Kind,

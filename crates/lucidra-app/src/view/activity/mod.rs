@@ -8,6 +8,7 @@ pub mod empty;
 pub mod history;
 pub mod indexing;
 pub mod pill;
+pub mod updates;
 pub mod words;
 
 use iced::{Element, Rectangle, Size};
