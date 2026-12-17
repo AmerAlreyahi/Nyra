@@ -199,10 +199,13 @@ fn ac_set2_4_one_update_switch() {
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
         &mut writers,
     );
+    // (the welcome guide's step 3 sets it too: its draft in `app/guide.rs`, applied by
+    // `onboarding/{apply,model}.rs`; the Settings switch writes it in `app/update.rs`)
+    writers.sort();
     assert_eq!(
         writers,
-        ["update.rs"],
-        "update_check is written only by the UpdateCheck handler"
+        ["apply.rs", "guide.rs", "model.rs", "update.rs"],
+        "update_check is written by the UpdateCheck handler and the welcome guide only"
     );
 }
 

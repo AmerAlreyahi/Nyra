@@ -47,14 +47,15 @@ fn ac_act_3c_pause_resume_stop_reach_the_library() {
     );
 }
 
-/// AC-ACT-3e: "Run now anyway" lets the held run go (the library is told to resume).
+/// AC-ACT-3e: "Run now anyway" lets the held run go (the library is told to resume and to lift
+/// Saver mode's hold: one gate, `lucidra_library::gate`).
 #[test]
 fn ac_act_3e_run_now_anyway_resumes() {
     let mut s = running();
     s.activity.set_saver(true);
     let _ = s.update(Message::Activity(Msg::RunAnyway));
     assert_eq!(s.activity.indexing.as_ref().unwrap().run, Run::Running);
-    assert_eq!(s.library.sent_cmds(), vec![Cmd::Resume]);
+    assert_eq!(s.library.sent_cmds(), vec![Cmd::Resume, Cmd::Hold(0)]);
 }
 
 /// AC-ACT-3f: a write failure stops the run with an Error notice; Try again answers it and scans
