@@ -40,6 +40,7 @@ struct Harness {
     progress: Option<Progress>,
     write_failed: Vec<String>,
     found: Vec<lucidra_library::search::worker::Found>,
+    unreadable: Vec<(i64, u64, Vec<PathBuf>)>,
 }
 
 impl Harness {
@@ -68,6 +69,7 @@ impl Harness {
             progress: None,
             write_failed: Vec::new(),
             found: Vec::new(),
+            unreadable: Vec::new(),
         }
     }
 
@@ -86,6 +88,11 @@ impl Harness {
                     self.progress = Some(p);
                 }
                 Ok(Event::WriteFailed(e)) => self.write_failed.push(e),
+                Ok(Event::Unreadable {
+                    root,
+                    count,
+                    sample,
+                }) => self.unreadable.push((root, count, sample)),
                 Ok(Event::Found(f)) => self.found.push(f),
                 Ok(Event::InUse) => panic!("the catalog is in use"),
                 Ok(Event::Opened(r)) => assert!(r.is_ok(), "opened: {r:?}"),
@@ -715,4 +722,91 @@ fn ac_fav_1_a_favourite_is_written_off_thread_and_survives_a_rename_and_a_restar
             .is_some_and(|c| c.items.iter().all(|i| !i.favorite))
     });
     let _ = std::fs::remove_dir_all(&base);
+}
+
+/// AC-ACT-6d: the catalog sums its bytes by kind and by root as it is built (no extra I/O).
+#[test]
+fn ac_act_6d_catalog_sizes_sum_by_kind_and_root() {
+    let base = temp("sizes");
+    let pics = base.join("Pictures");
+    media(&pics, 40);
+    let mut h = Harness::start(&base.join("data"), true);
+    h.until("first catalog", |h| h.catalog.is_some());
+    h.lib.send(Cmd::AddRoot(pics));
+    h.settle(40);
+    let cat = h.catalog.clone().unwrap();
+    let bytes: u64 = cat.items.iter().map(|i| i.size).sum();
+    assert!(bytes > 0);
+    assert_eq!(cat.sizes.by_kind, [bytes, 0, 0], "photos only");
+    assert_eq!(cat.sizes.by_root, vec![bytes]);
+    assert_eq!(cat.sizes.total(), bytes);
+}
+
+/// AC-ACT-3c: Pause holds the scan before its next file; Resume lets it go on and finish.
+#[test]
+fn ac_act_3c_pause_holds_the_scan_and_resume_lets_it_go() {
+    let base = temp("pause");
+    let pics = base.join("Pictures");
+    media(&pics, 40);
+    let mut h = Harness::start(&base.join("data"), true);
+    h.until("first catalog", |h| h.catalog.is_some());
+    h.lib.send(Cmd::Pause);
+    h.lib.send(Cmd::AddRoot(pics));
+    std::thread::sleep(Duration::from_millis(600));
+    while let Ok(e) = h.rx.try_recv() {
+        if let Event::Progress(p) = e {
+            h.progress = Some(p);
+        }
+    }
+    assert_eq!(h.items(), 0, "nothing is written while paused");
+    assert!(h.progress.as_ref().is_none_or(|p| p.done == 0));
+    h.lib.send(Cmd::Resume);
+    h.settle(40);
+}
+
+/// AC-ACT-3c: Stop while paused ends the run at once (the queue is cleared, the hold is let go).
+#[test]
+fn ac_act_3c_stop_while_paused_ends_the_run() {
+    let base = temp("stop-paused");
+    let pics = base.join("Pictures");
+    media(&pics, 40);
+    let mut h = Harness::start(&base.join("data"), true);
+    h.until("first catalog", |h| h.catalog.is_some());
+    h.lib.send(Cmd::Pause);
+    h.lib.send(Cmd::AddRoot(pics));
+    std::thread::sleep(Duration::from_millis(300));
+    let t = Instant::now();
+    h.lib.send(Cmd::Cancel);
+    h.idle = false;
+    h.until("idle after Stop", |h| h.idle);
+    assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+}
+
+/// AC-ACT-5b: a file that cannot be read is counted and sampled, once per finished scan; a
+/// scan with none reports 0 (that clears the notice).
+#[cfg(unix)]
+#[test]
+fn ac_act_5b_unreadable_files_are_reported_per_root() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = temp("unreadable");
+    let pics = base.join("Pictures");
+    media(&pics, 5);
+    let bad = pics.join("secret.jpg");
+    std::fs::write(&bad, solid_jpeg(8, 6, [1, 2, 3])).unwrap();
+    std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::File::open(&bad).is_ok() {
+        return; // running as root: nothing is unreadable
+    }
+    let mut h = Harness::start(&base.join("data"), true);
+    h.until("first catalog", |h| h.catalog.is_some());
+    h.lib.send(Cmd::AddRoot(pics));
+    h.settle(5);
+    h.until("unreadable event", |h| !h.unreadable.is_empty());
+    let (_, count, sample) = h.unreadable.last().unwrap().clone();
+    assert_eq!(count, 1);
+    assert!(
+        sample.len() == 1 && sample[0].ends_with("secret.jpg"),
+        "{sample:?}"
+    );
+    std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o644)).unwrap();
 }

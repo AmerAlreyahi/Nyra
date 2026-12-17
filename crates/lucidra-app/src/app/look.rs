@@ -179,7 +179,7 @@ impl State {
     }
 
     /// Which sidebar row is lit now (1) and which not (0), by `Route::ALL`.
-    pub(super) fn lit_target(&self) -> [f32; 14] {
+    pub(super) fn lit_target(&self) -> [f32; 13] {
         let now = self.route();
         Route::ALL.map(|r| f32::from(u8::from(r == now)))
     }
@@ -355,7 +355,7 @@ impl State {
                 .note
                 .filter(|_| self.viewer.shown)
                 .map(|(_, w)| w),
-            copied: self.copied_at.is_some(),
+            copied: self.activity.notices.toast.is_some(),
             volume: self.video.volume_note.map(|_| volume),
             zoom_menu: self.viewer.menu && self.viewer.shown,
             minimap: self.viewer.shown && self.viewer.minimap_shown(),

@@ -204,7 +204,8 @@ fn ac_oled_7_surfaces_render_exactly_black() {
         for (what, x, y) in [
             ("window (title bar)", 1000, 24),
             ("window (left gutter)", 7, 400),
-            ("sidebar card", 200, 666),
+            // (y 500: the space above the Storage row, which has its own words at the old 666)
+            ("sidebar card", 200, 500),
             ("main card", 774, 200),
         ] {
             assert_eq!(at(x, y), [0, 0, 0, 255], "{dir:?} {what} at {x},{y}");

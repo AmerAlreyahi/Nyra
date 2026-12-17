@@ -503,21 +503,26 @@ fn ac_ml_5_a_drop_in_the_other_corner_starts_the_dock_glide() {
 /// failed launch says so in the failure line.
 #[test]
 fn ac_uxf_7_copied_note_and_failure_line() {
+    use crate::activity::{Msg, notices::TOAST_FOR};
     let mut s = State::new(Settings::default());
-    assert!(s.copied_at.is_none());
+    assert!(s.activity.notices.toast.is_none());
     let _ = s.update(Message::Ctx(context::Msg::Copied(Ok(
         lucidra_platform::clipboard::Copied::Files,
     ))));
-    let at = s.copied_at.expect("a copy that worked shows the note");
-    let _ = s.update(Message::CopiedTick(at + COPIED_FOR / 2));
-    assert!(s.copied_at.is_some(), "it stays a moment");
-    let _ = s.update(Message::CopiedTick(at + COPIED_FOR));
-    assert!(s.copied_at.is_none(), "and goes");
+    let (_, at) = s
+        .activity
+        .notices
+        .toast
+        .expect("a copy that worked shows the note");
+    let _ = s.update(Message::Activity(Msg::Beat(at + TOAST_FOR / 2)));
+    assert!(s.activity.notices.toast.is_some(), "it stays a moment");
+    let _ = s.update(Message::Activity(Msg::Beat(at + TOAST_FOR)));
+    assert!(s.activity.notices.toast.is_none(), "and goes");
     // the info panel's Copy path is a copy too
     s.viewer.files = vec!["/p/a.jpg".into()];
     s.viewer.shown = true;
     let _ = s.update(Message::Viewer(viewer::Msg::CopyPath));
-    assert!(s.copied_at.is_some());
+    assert!(s.activity.notices.toast.is_some());
     // a Show in folder that did not work: the failure line, with its words
     let _ = s.update(Message::Ctx(context::Msg::Launched(
         false,
@@ -875,10 +880,10 @@ fn ac_ml_3_the_sidebar_and_its_groups_animate_and_the_clock_stops() {
     lucidra_kit::motion::set_reduced(false);
 }
 
-/// AC-ML-3: the indexing line appears with the first scan event (APPEAR), its bar glides to
-/// each share (GLIDE), the line fades out after the last and the clock stops after.
+/// AC-ML-3 / AC-ACT-1d: the pill's bar glides to each share (GLIDE) and the clock stops after;
+/// the model keeps the run until the last event, which ends it.
 #[test]
-fn ac_ml_3_the_indexing_line_appears_its_bar_glides_and_it_leaves() {
+fn ac_ml_3_the_pills_bar_glides_and_the_clock_stops() {
     use crate::library::{Inbox, Msg};
     use lucidra_library::{Event, Progress};
     lucidra_kit::fade::set_cpu(false);
@@ -891,13 +896,14 @@ fn ac_ml_3_the_indexing_line_appears_its_bar_glides_and_it_leaves() {
         done_roots: 0,
         found: 100,
         done,
+        changed: 0,
         walked: true,
     };
     let at = s.now;
     let _ = s.update(Message::Library(Msg::In(Inbox::Event(Event::Progress(p(
         0,
     ))))));
-    assert!(s.indexing.on() && s.animating(), "the line is coming in");
+    assert!(s.activity.indexing.is_some(), "the run is in the model");
     let _ = s.update(Message::Tick(at + Duration::from_secs(2)));
     assert!(!s.animating(), "at rest: no clock");
     let _ = s.update(Message::Library(Msg::In(Inbox::Event(Event::Progress(p(
@@ -910,10 +916,12 @@ fn ac_ml_3_the_indexing_line_appears_its_bar_glides_and_it_leaves() {
     let _ = s.update(Message::Tick(t + Duration::from_secs(2)));
     assert!((s.index_share.get(0, s.now) - 0.5).abs() < 0.01);
     let _ = s.update(Message::Library(Msg::In(Inbox::Event(Event::Idle))));
-    assert!(!s.indexing.on());
-    assert!(s.indexing.visible(s.now), "it fades out as a copy");
+    assert!(
+        s.activity.indexing.is_none(),
+        "nothing changed: no announcement"
+    );
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
-    assert!(!s.indexing.visible(s.now) && !s.animating());
+    assert!(!s.animating());
 }
 
 /// AC-ML-3 (GLIDE): the sidebar's open mark is handed from the row the page leaves to the row it

@@ -51,6 +51,7 @@ fn data(collapsed: bool, open: [bool; 2]) -> Sidebar<'static, Msg> {
         ],
         trash: item("Trash", false),
         settings: item("Settings", false),
+        meter: None,
         collapsed,
         toggle_label: if collapsed { "Expand" } else { "Collapse" },
         toggle_keys: "Ctrl+B",
