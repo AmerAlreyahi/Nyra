@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The OS trash handle of a file Nyra trashed (docs/specs/trash.md): learned from one listing,
 //! used to restore exactly that item without listing again, and to ask whether it is still there.
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::fileop::Failure;
 
@@ -41,22 +41,22 @@ pub fn state(handle: &[u8]) -> Where {
     imp::state(handle)
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub(super) fn to_bytes(s: &std::ffi::OsStr) -> Vec<u8> {
     use std::os::unix::ffi::OsStrExt;
     s.as_bytes().to_vec()
 }
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub(super) fn from_bytes(b: &[u8]) -> std::ffi::OsString {
     use std::os::unix::ffi::OsStringExt;
     std::ffi::OsString::from_vec(b.to_vec())
 }
 // ponytail: a Windows handle is a UTF-8 string (the parsing name); a lossy one would not match.
-#[cfg(not(unix))]
+#[cfg(windows)]
 pub(super) fn to_bytes(s: &std::ffi::OsStr) -> Vec<u8> {
     s.to_string_lossy().into_owned().into_bytes()
 }
-#[cfg(not(unix))]
+#[cfg(windows)]
 pub(super) fn from_bytes(b: &[u8]) -> std::ffi::OsString {
     String::from_utf8_lossy(b).into_owned().into()
 }
@@ -67,7 +67,9 @@ mod imp {
     use ::trash::TrashItem;
     use ::trash::os_limited::{list, restore_all};
 
-    use super::{Entry, Failure, Path, PathBuf, Where, from_bytes, to_bytes};
+    use std::path::Path;
+
+    use super::{Entry, Failure, PathBuf, Where, from_bytes, to_bytes};
     use crate::trash::failure;
 
     pub fn handles(paths: &[(PathBuf, i64)]) -> Vec<Option<Vec<u8>>> {

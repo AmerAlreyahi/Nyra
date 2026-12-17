@@ -6,6 +6,7 @@ use super::handle::Entry;
 use crate::fileop::Failure;
 
 /// Whether `handle` names an item inside an OS trash folder.
+#[cfg(any(windows, all(unix, not(target_os = "macos"))))]
 pub fn inside_a_trash(handle: &[u8]) -> bool {
     let s = String::from_utf8_lossy(handle)
         .to_lowercase()
