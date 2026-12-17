@@ -104,6 +104,8 @@ pub enum Modal {
     /// the Settings page it was asked from (Settings › Library's Remove: the dialog comes back
     /// when it closes; owner 2026-12-12).
     RemoveFolder(i64, Option<SettingsPage>),
+    /// "Write tags to sidecar files?" confirm card (AC-TAG-13).
+    ConfirmXmp(Option<SettingsPage>),
 }
 
 #[derive(Debug, Clone)]
@@ -254,6 +256,10 @@ pub enum Message {
     /// Settings › Library's Remove on a root: it asks first, as the menu row does (owner
     /// 2026-12-12).
     AskRemoveFolder(i64),
+    /// Settings › Library › Smart categories › Write tags to XMP sidecars (AC-TAG-13).
+    ToggleXmp(bool),
+    /// Confirm card accepted: enable XMP sidecars and run a pass.
+    ConfirmXmp,
     /// Ctrl+C (⌘C) with no text field focused: the Viewer's picture to the clipboard.
     // ponytail: a focused library tile's Ctrl+C (its file) needs the kit's focused-area key
     // (as Shift+F10 has); its menu row copies meanwhile.

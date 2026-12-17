@@ -187,6 +187,7 @@ pub enum Msg {
     Remove(i64),
     Rescan(i64),
     SkipHidden(bool),
+    SetXmp(bool),
     CacheSize(u8),
     ClearCache,
     /// The Folders view: show a folder; open or close it in the tree.
@@ -330,6 +331,10 @@ pub struct Library {
     pub notice: Option<String>,
     pub states: HashMap<i64, RootState>,
     pub progress: Option<Progress>,
+    /// Sidecars sync pass progress `(done, total)` while running (AC-TAG-14d).
+    pub sidecars: Option<(u64, u64)>,
+    /// Photos with active rule/model tags (shown in the XMP confirm card, AC-TAG-13).
+    pub tagged_photos: u32,
     pub refusal: Option<Refusal>,
     pub filter: Filter,
     /// The Timeline's order (items of the filter, newest first) and its day sections.
@@ -429,6 +434,8 @@ impl Default for Library {
             notice: None,
             states: HashMap::new(),
             progress: None,
+            sidecars: None,
+            tagged_photos: 0,
             refusal: None,
             filter: Filter::All,
             order: Vec::new(),

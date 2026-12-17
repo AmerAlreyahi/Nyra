@@ -259,6 +259,26 @@ impl State {
                 };
                 self.modal = Modal::RemoveFolder(id, back);
             }
+            Message::ToggleXmp(true) if !self.settings.smart.xmp => {
+                let back = match self.modal {
+                    Modal::Settings(page) => Some(page),
+                    _ => None,
+                };
+                self.modal = Modal::ConfirmXmp(back);
+            }
+            Message::ToggleXmp(true) => {}
+            Message::ToggleXmp(false) => {
+                self.settings.smart.xmp = false;
+                self.remember();
+                return self.library_msg(library::Msg::SetXmp(false));
+            }
+            Message::ConfirmXmp if !matches!(self.modal, Modal::ConfirmXmp(_)) => {}
+            Message::ConfirmXmp => {
+                let task = self.close_modal();
+                self.settings.smart.xmp = true;
+                self.remember();
+                return Task::batch([task, self.library_msg(library::Msg::SetXmp(true))]);
+            }
             Message::Go(to) => {
                 // (a sidebar click is leaving the search, even for the page it is on)
                 if self.modal == Modal::Search {
@@ -407,7 +427,7 @@ impl State {
                     return self.remember_focus();
                 }
                 Modal::Settings(_) | Modal::Search => self.modal = Modal::Shortcuts,
-                Modal::RemoveFolder(..) => {}
+                Modal::RemoveFolder(..) | Modal::ConfirmXmp(_) => {}
             },
             Message::CloseModal => return self.close_modal(),
             // Esc (AC-FP-9): the Player's own order (a menu, the resume card, full screen), then
@@ -538,7 +558,12 @@ impl State {
             Message::Opened(id) => {
                 self.window = Some(id);
                 if let Some((data, cache)) = self.library_paths.take() {
-                    self.library.start(data, cache, &self.settings.library);
+                    self.library.start(
+                        data,
+                        cache,
+                        &self.settings.library,
+                        self.settings.smart.xmp,
+                    );
                 }
                 self.video.opened_window(id);
                 return Task::batch([
