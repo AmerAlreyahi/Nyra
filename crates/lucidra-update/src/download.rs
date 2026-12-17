@@ -6,6 +6,8 @@
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use minisign_verify::PublicKey;
 
@@ -13,6 +15,30 @@ use crate::error::Error;
 use crate::feed::Offer;
 use crate::net::{Net, read_limited};
 use crate::verify;
+
+/// What the caller watches and says while a download runs (the shell's progress and Pause).
+pub struct Hooks<'a> {
+    /// The offer found, before its download starts.
+    pub on_offer: &'a dyn Fn(&Offer),
+    /// `(received, total)` bytes: at most every 1 % and every 250 ms, whichever is rarer, and
+    /// once at the start (the resumed `.part`) and at the end.
+    pub on_bytes: &'a dyn Fn(u64, u64),
+    /// Set to stop: the `.part` stays for the `Range` resume ([`Error::Cancelled`]).
+    pub cancel: &'a AtomicBool,
+}
+
+static NEVER: AtomicBool = AtomicBool::new(false);
+
+impl Hooks<'static> {
+    /// No watcher, no cancel.
+    pub fn none() -> Hooks<'static> {
+        Hooks {
+            on_offer: &|_| {},
+            on_bytes: &|_, _| {},
+            cancel: &NEVER,
+        }
+    }
+}
 
 /// Where `offer`'s file is staged.
 pub fn staged_path(updates: &Path, offer: &Offer) -> PathBuf {
@@ -33,6 +59,7 @@ pub fn fetch(
     updates: &Path,
     offer: &Offer,
     keys: &[PublicKey],
+    hooks: &Hooks,
 ) -> Result<PathBuf, Error> {
     let dest = staged_path(updates, offer);
     let sig = signature(net, offer)?;
@@ -43,7 +70,8 @@ pub fn fetch(
     fs::create_dir_all(dir)?;
     prune_others(updates, &offer.version);
     let part = dest.with_file_name(format!("{}.part", offer.asset.name));
-    receive(net, &offer.url, &part, offer.asset.size)?;
+    (hooks.on_offer)(offer);
+    receive(net, &offer.url, &part, offer.asset.size, hooks)?;
     if let Err(e) = verify::file(keys, &part, &offer.asset.sha256, &sig) {
         let _ = fs::remove_file(&part);
         return Err(e);
@@ -63,7 +91,13 @@ fn signature(net: &dyn Net, offer: &Offer) -> Result<String, Error> {
 }
 
 /// Appends to `part` until it is `size` bytes (a short body keeps the `.part` for the next try).
-fn receive(net: &dyn Net, url: &str, part: &Path, size: u64) -> Result<(), Error> {
+fn receive(
+    net: &dyn Net,
+    url: &str,
+    part: &Path,
+    size: u64,
+    hooks: &Hooks,
+) -> Result<(), Error> {
     let mut have = fs::metadata(part).map_or(0, |m| m.len());
     if have > size {
         let _ = fs::remove_file(part);
@@ -94,7 +128,13 @@ fn receive(net: &dyn Net, url: &str, part: &Path, size: u64) -> Result<(), Error
         let mut body = reply.body;
         let mut buf = vec![0u8; 64 * 1024];
         let mut got = if append { have } else { 0 };
+        let mut said = Said::new(got, size);
+        (hooks.on_bytes)(got, size);
         loop {
+            if hooks.cancel.load(Ordering::Relaxed) {
+                f.flush()?;
+                return Err(Error::Cancelled);
+            }
             let n = match body.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => n,
@@ -108,14 +148,43 @@ fn receive(net: &dyn Net, url: &str, part: &Path, size: u64) -> Result<(), Error
                 return Err(Error::Refused("size"));
             }
             f.write_all(&buf[..n])?;
+            if said.due(got) {
+                (hooks.on_bytes)(got, size);
+            }
         }
         f.flush()?;
+        (hooks.on_bytes)(got, size);
         return match got == size {
             true => Ok(()),
             false => Err(Error::Truncated),
         };
     }
     Err(Error::Truncated)
+}
+
+/// When progress is worth saying: 1 % further and 250 ms later than the last time.
+struct Said {
+    at: Instant,
+    got: u64,
+    step: u64,
+}
+
+impl Said {
+    fn new(got: u64, size: u64) -> Said {
+        Said {
+            at: Instant::now(),
+            got,
+            step: (size / 100).max(1),
+        }
+    }
+
+    fn due(&mut self, got: u64) -> bool {
+        let due = got - self.got >= self.step && self.at.elapsed() >= Duration::from_millis(250);
+        if due {
+            (self.at, self.got) = (Instant::now(), got);
+        }
+        due
+    }
 }
 
 /// `Content-Range: bytes <from>-<last>/<total>` starts at `from`.

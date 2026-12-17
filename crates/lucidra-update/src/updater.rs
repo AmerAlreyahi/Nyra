@@ -14,7 +14,8 @@ use crate::feed::{self, Found, Offer};
 use crate::net::{Http, Net};
 use crate::policy::{self, Trigger};
 use crate::state::{self, Staged, State};
-use crate::{download, keys, verify, version};
+use crate::download::{self, Hooks};
+use crate::{keys, verify, version};
 
 /// What the user's settings and the connection say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +49,8 @@ pub enum Status {
     /// The Store updates this copy.
     Store,
     Offline,
+    /// The user paused the download; the `.part` waits for "Resume".
+    Paused,
     /// Refused or failed; the string names the check.
     Failed(&'static str),
 }
@@ -137,6 +140,11 @@ impl Updater {
     /// thread. With the switch off (and not "Check now") no request is made, and anything staged
     /// is deleted.
     pub fn run(&self, trigger: Trigger, cfg: Config, now: u64) -> Status {
+        self.run_with(trigger, cfg, now, &Hooks::none())
+    }
+
+    /// [`Updater::run`] with the download's progress and cancel (AC-ACT-4a).
+    pub fn run_with(&self, trigger: Trigger, cfg: Config, now: u64, hooks: &Hooks) -> Status {
         let mut st = state::load(&self.dir);
         // (a staged update this version already is, or that no longer verifies, is dead weight)
         if st
@@ -179,14 +187,21 @@ impl Updater {
             }
             Ok(Found::Newer(offer)) => {
                 st.last_ok = now;
-                self.found(&mut st, offer, cfg, trigger)
+                self.found(&mut st, offer, cfg, trigger, hooks)
             }
         };
         let _ = state::save(&self.dir, &st);
         status
     }
 
-    fn found(&self, st: &mut State, offer: Offer, cfg: Config, trigger: Trigger) -> Status {
+    fn found(
+        &self,
+        st: &mut State,
+        offer: Offer,
+        cfg: Config,
+        trigger: Trigger,
+        hooks: &Hooks,
+    ) -> Status {
         if !self.channel.self_updates() {
             return Status::Unmanaged {
                 version: offer.version,
@@ -196,19 +211,24 @@ impl Updater {
         if held_back {
             return Status::Available(offer);
         }
-        self.stage(st, offer)
+        self.stage(st, offer, hooks)
     }
 
     /// Downloads `offer` (the user pressed "Download"), then stages it.
     pub fn install_offer(&self, offer: Offer) -> Status {
+        self.install_offer_with(offer, &Hooks::none())
+    }
+
+    /// [`Updater::install_offer`] with progress and cancel ("Download", "Resume").
+    pub fn install_offer_with(&self, offer: Offer, hooks: &Hooks) -> Status {
         let mut st = state::load(&self.dir);
-        let status = self.stage(&mut st, offer);
+        let status = self.stage(&mut st, offer, hooks);
         let _ = state::save(&self.dir, &st);
         status
     }
 
-    fn stage(&self, st: &mut State, offer: Offer) -> Status {
-        match download::fetch(&*self.net, &self.dir, &offer, &self.keys) {
+    fn stage(&self, st: &mut State, offer: Offer, hooks: &Hooks) -> Status {
+        match download::fetch(&*self.net, &self.dir, &offer, &self.keys, hooks) {
             Err(e) => failed(e),
             Ok(file) => {
                 let announce = st.toasted.as_deref() != Some(&offer.version);
@@ -334,6 +354,7 @@ fn ready_or(st: &mut State, otherwise: Status) -> Status {
 
 fn failed(e: Error) -> Status {
     match e {
+        Error::Cancelled => Status::Paused,
         Error::Offline(_) => Status::Offline,
         e => Status::Failed(e.check()),
     }
