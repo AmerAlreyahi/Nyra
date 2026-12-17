@@ -43,7 +43,7 @@ pub enum Msg {
 }
 
 /// A day, in ms: the longest a reconcile waits when nothing else asks for one.
-const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+const DAY_MS: i64 = lucidra_library::trash::KEEP_MS / 30;
 
 impl State {
     /// After every message: the summary, the page opening and closing, rows that arrived, and the
