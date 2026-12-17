@@ -111,7 +111,12 @@ fn legend<'a>(sl: &[Slice], s: &'static Strings) -> Element<'a, Message> {
             .into()
         })
         .collect();
-    iced::widget::row(items).spacing(14).wrap().into()
+    iced::widget::row(dir::order(items))
+        .spacing(14)
+        .wrap()
+        .vertical_spacing(6)
+        .align_x(dir::start())
+        .into()
 }
 
 /// "Nyra's own data": a figure at the end; a button after it where there is one.

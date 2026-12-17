@@ -720,10 +720,10 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // Take them off `HIDDEN` when the feature lands.
     // ponytail: Albums is hidden until albums exist (owner 2026-12-15: Favorites first, Albums wait); its
     // route stays so saved settings still parse. Take it off `HIDDEN`.
-    // ponytail: the Tidy up group (Duplicates, Wallpapers, Storage) is hidden too (owner 2026-12-15: the
+    // ponytail: the Tidy up group (Duplicates, Wallpapers) is hidden too (owner 2026-12-15: the
     // Organise page moves to v0.2); same routes kept, same way back.
     // (a group whose rows are all hidden is not drawn, title and all)
-    const HIDDEN: [Route; 8] = [
+    const HIDDEN: [Route; 7] = [
         Albums,
         SmartAlbums,
         Ultrawide,
@@ -731,7 +731,6 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         NewSmartAlbum,
         Duplicates,
         Wallpapers,
-        Storage,
     ];
     let collapsed = state.settings.sidebar.collapsed;
     // (every group's open/close motion goes with it by position, drawn or not)
@@ -746,10 +745,10 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                     &[Favorites, Albums, Folders],
                 ),
                 group(Group::Smart, s.g_smart, &[Ultrawide, FourK, NewSmartAlbum]),
-                group(Group::Tidy, s.g_tidy, &[Duplicates, Wallpapers, Storage]),
+                group(Group::Tidy, s.g_tidy, &[Duplicates, Wallpapers]),
             ],
             trash: item(Trash, now, s),
-            meter: Some(storage::row::meter(state, s)),
+            meter: storage::row::meter(state, s),
             settings: Item {
                 icon: Icon::Settings,
                 label: s.settings,
@@ -842,7 +841,6 @@ fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, 
         Soon::Videos => (s.soon_videos, s.soon_videos_d),
         Soon::Duplicates => (s.soon_duplicates, s.soon_duplicates_d),
         Soon::Wallpapers => (s.soon_wallpapers, s.soon_wallpapers_d),
-        Soon::Storage => (s.soon_storage, s.soon_storage_d),
         Soon::Trash => (s.soon_trash, s.soon_trash_d),
     };
     let title = container(text::line(Role::PAGE, route.title(s), c().text))

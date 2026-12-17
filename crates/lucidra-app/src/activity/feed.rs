@@ -11,7 +11,7 @@ use super::model::{Activity, Indexing, Run, StageKind, StageState};
 use super::notices::{Action, Key, New, Severity, What};
 
 /// How long "done" shows after a run that did work (ADR 0027 §6).
-pub const DONE_FOR: Duration = Duration::from_secs(5);
+pub const DONE_FOR: Duration = lucidra_kit::motion::ACTIVITY_DONE_FOR;
 
 impl Activity {
     /// A scan reported progress: the Files stage and the overall share follow it.

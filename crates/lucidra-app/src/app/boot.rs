@@ -63,7 +63,7 @@ impl State {
             index_share: lucidra_kit::anim::Glide::new([0.0], Instant::now()),
             notes: crate::notes::Notes::new(Instant::now()),
             group_x: [lucidra_kit::anim::Expand::new(true, Instant::now()); 4],
-            lit_x: lucidra_kit::anim::Glide::new([0.0; 14], Instant::now()),
+            lit_x: lucidra_kit::anim::Glide::new([0.0; 13], Instant::now()),
             thumbs: crate::lively::Thumbs::at_rest_default(Instant::now()),
             settings_pages: lucidra_kit::anim::Switch::slide(
                 SettingsPage::Appearance,

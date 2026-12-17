@@ -16,7 +16,7 @@ pub fn ltr(text: impl std::fmt::Display) -> String {
 /// `i18n::fmt` with every value as its own left-to-right run: the one way these views fill a
 /// template (the guard scans for any other).
 pub fn fmt(template: &str, args: &[&dyn std::fmt::Display]) -> String {
-    let wrapped: Vec<String> = args.iter().map(|a| ltr(a)).collect();
+    let wrapped: Vec<String> = args.iter().map(ltr).collect();
     let refs: Vec<&dyn std::fmt::Display> = wrapped.iter().map(|w| w as _).collect();
     // (a `%` right after a number belongs to its run: "59%", never "%59" in Arabic)
     i18n::fmt(template, &refs).replace("\u{2069}%", "%\u{2069}")

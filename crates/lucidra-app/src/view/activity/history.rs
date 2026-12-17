@@ -51,7 +51,7 @@ fn row<'a>(n: &'a Notice, state: &'a State, s: &'static Strings) -> Element<'a, 
     if let Some(a) = n.action {
         parts.push(kbutton::button(
             iced::widget::container(text::text(Role::CONTROL, action_label(a, s)).color(c().text))
-                .padding([5.0, 12.0]),
+                .padding([2.0, 8.0]),
             Kind::Elevated,
             Some(Message::Activity(Msg::Act(n.id))),
         ));

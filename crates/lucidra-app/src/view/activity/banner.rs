@@ -41,7 +41,7 @@ fn banner<'a>(n: &'a Notice, s: &'static Strings) -> Element<'a, Message> {
     if let Some(a) = n.action {
         parts.push(kbutton::button(
             container(text::text(Role::CONTROL, action_label(a, s)).color(c().text))
-                .padding([4.0, 12.0]),
+                .padding([1.0, 8.0]),
             Kind::Elevated,
             Some(Message::Activity(match a {
                 Action::Show(_) | Action::Details | Action::TryAgain => Msg::Act(n.id),

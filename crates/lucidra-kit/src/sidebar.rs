@@ -454,6 +454,8 @@ fn meter_style(lit: f32, status: button::Status) -> button::Style {
         background: Some(match (lit > 0.5, hot) {
             (true, _) => tint.into(),
             (false, true) => c().hover.into(),
+            // (OLED: black on black, no fill at rest; AC-OLED-4)
+            _ if themes::oled() => iced::Color::TRANSPARENT.into(),
             _ => iced::Color {
                 a: c().hover.a * 0.5,
                 ..c().hover

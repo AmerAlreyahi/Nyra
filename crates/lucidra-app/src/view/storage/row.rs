@@ -11,23 +11,21 @@ use crate::view::activity::words::fmt_raw;
 use crate::view::library::bytes;
 
 /// The library's weight as the row says it ("412 GB library").
-pub fn figure(state: &State, s: &'static Strings) -> String {
-    let total = state
-        .library
-        .catalog
-        .as_ref()
-        .map_or(0, |c| c.sizes.total());
+pub fn figure(total: u64, s: &'static Strings) -> String {
     fmt_raw(s.sto_row, &[&bytes(total, s)])
 }
 
-pub fn meter<'a>(state: &'a State, s: &'static Strings) -> Meter<'a, Message> {
-    let total = state
+/// The row; none while there is nothing to weigh (no catalog yet, or an empty library: a new
+/// user's window stays clean).
+pub fn meter<'a>(state: &'a State, s: &'static Strings) -> Option<Meter<'a, Message>> {
+    let cat = state
         .library
         .catalog
         .as_ref()
-        .map_or(0, |c| c.sizes.total());
-    let figure = figure(state, s);
-    Meter {
+        .filter(|c| !c.items.is_empty())?;
+    let total = cat.sizes.total();
+    let figure = figure(total, s);
+    Some(Meter {
         icon: Icon::Layers,
         label: s.storage,
         share: state.storage.share(total),
@@ -36,5 +34,5 @@ pub fn meter<'a>(state: &'a State, s: &'static Strings) -> Meter<'a, Message> {
         id: Card::Storage.opener(),
         tip: format!("{} · {figure}", s.storage),
         figure,
-    }
+    })
 }

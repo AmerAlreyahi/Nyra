@@ -92,7 +92,7 @@ fn banner<'a>(ink: iced::Color, words: String) -> Element<'a, Message> {
         .padding(12.0)
         .width(Fill)
         .style(move |_| container::Style {
-            background: Some(iced::Color { a: 0.13, ..ink }.into()),
+            background: Some(iced::Color { a: 0.2, ..ink }.into()),
             border: Border::default().rounded(radius::CARD),
             ..container::Style::default()
         })
@@ -211,7 +211,14 @@ pub fn section_view<'a>(
         ),
     ])
     .align_y(Center);
-    let chips = dir::row(i.stages.iter().map(|st| stage_chip(st, s))).spacing(8);
+    // (a chip row that wraps: the stopped chips carry words; in Arabic the order is reversed by hand)
+    let chips = iced::widget::row(dir::order(
+        i.stages.iter().map(|st| stage_chip(st, s)).collect(),
+    ))
+    .spacing(8)
+    .wrap()
+    .vertical_spacing(8)
+    .align_x(dir::start());
     let mut col = column![head, bars::bar(share, Fill, 6.0)]
         .spacing(10)
         .width(Fill)

@@ -36,6 +36,7 @@ pub fn surface<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> 
         content,
         Surface {
             radius: None,
+            solid: false,
             rim: false,
         },
     )
@@ -48,6 +49,7 @@ pub fn card<'a, M: 'a>(content: impl Into<Element<'a, M>>, radius: f32) -> Eleme
         content,
         Surface {
             radius: Some(radius),
+            solid: true,
             rim: false,
         },
     )
@@ -59,6 +61,7 @@ pub fn round<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
         content,
         Surface {
             radius: Some(f32::INFINITY),
+            solid: false,
             rim: false,
         },
     )
@@ -99,6 +102,10 @@ pub fn keep_rim_under_glass(keep: bool) {
 struct Surface {
     /// `None`: the standard corner; `Some(r)`: `r`, clamped to half the side.
     radius: Option<f32>,
+    /// The flat face is the theme's opaque floating-card colour (`dropdown`), not the translucent
+    /// chrome glass: a card over the app's own page, where text under a translucent face would
+    /// show through (Liquid Glass, where there is any, covers it either way).
+    solid: bool,
     /// Draw the 1 px hairline / the glass's lit rim. The floating chrome over media has none
     /// (owner 2026-12-12, AC-UXF-9: "I don't want the outer borders").
     rim: bool,
@@ -148,6 +155,10 @@ impl<M> wrap::Hook<M> for Surface {
         // and what lies under the glass where there is one (the glass covers it exactly; while
         // it fades, the glass alone, or the face would show through it)
         let (fill, rim, _) = face();
+        let fill = match self.solid {
+            true => fade::apply(themes::c().dropdown),
+            false => fill,
+        };
         // (OLED has no rim, flat or lit: AC-OLED-4, AC-OLED-6)
         let rim_on = self.rim && !themes::oled();
         let sure = glass::available(renderer);

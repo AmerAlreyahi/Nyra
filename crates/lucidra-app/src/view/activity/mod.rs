@@ -63,6 +63,23 @@ pub fn cards<'a>(
             Corner::BottomStart,
         ),
     };
+    // (Liquid Glass over the page: the card frosts a snapshot of the window, retaken when the page
+    // under it moves, as the floating player's does; over the CPU renderer, Reduce transparency,
+    // a software adapter and in Saver it is the flat face with the same shape, AC-ACT-7a)
+    let rim = state.window_size.width - window.width;
+    let region = Rectangle::new(
+        iced::Point::new(content.x + rim / 2.0, content.y + rim / 2.0 + HEADER),
+        content.size(),
+    );
+    let card = match state.activity.saver {
+        true => card,
+        false => lucidra_kit::glass::live(
+            state.window_size,
+            region,
+            super::current::backdrop_stamp(state),
+            card,
+        ),
+    };
     popover::snapped(
         body,
         card,

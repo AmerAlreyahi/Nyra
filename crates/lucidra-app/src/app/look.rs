@@ -179,7 +179,7 @@ impl State {
     }
 
     /// Which sidebar row is lit now (1) and which not (0), by `Route::ALL`.
-    pub(super) fn lit_target(&self) -> [f32; 14] {
+    pub(super) fn lit_target(&self) -> [f32; 13] {
         let now = self.route();
         Route::ALL.map(|r| f32::from(u8::from(r == now)))
     }
