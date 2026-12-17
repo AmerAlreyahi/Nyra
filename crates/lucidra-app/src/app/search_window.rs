@@ -14,7 +14,9 @@ impl State {
 
     /// The search window is up (or fading out): the live field is in its layer, not in the bar.
     pub fn search_layer(&self) -> bool {
-        self.fades.search_look(self.modal).is_some()
+        self.fades
+            .search_look(self.modal, iced::Point::ORIGIN)
+            .is_some()
     }
 
     /// The field has the keyboard and the window shows (a click on the field, Ctrl+K, Ctrl+F);
