@@ -18,6 +18,9 @@ use lucidra_media::image::natural;
 /// One indexed file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
+    /// The id of its bytes as they are now (the content id): what thumbnails, seek previews and
+    /// searches key on, so an edit makes a fresh thumbnail. The item's permanent id, which the
+    /// user's data hangs off, is [`Catalog::item_id`].
     pub id: Id,
     pub kind: Kind,
     /// Its folder (an index into [`Catalog::dirs`]).
@@ -95,9 +98,21 @@ pub struct Catalog {
     /// The songs: by artist, album, track, then title (natural order, case ignored; a song
     /// without an artist after those with one).
     pub songs: Vec<Song>,
+    /// The permanent item id of the items whose bytes have changed since they were first indexed
+    /// (their content id, [`Item::id`], is not it): by index into `items`. Sparse: an item that
+    /// was never edited has one id, so a library of 100k costs no second id per item (ADR 0024 §9).
+    pub item_ids: HashMap<u32, Id>,
 }
 
 impl Catalog {
+    /// The permanent id of `item` (what favourites, albums and tags are keyed by).
+    pub fn item_id(&self, item: u32) -> Id {
+        self.item_ids
+            .get(&item)
+            .copied()
+            .unwrap_or_else(|| self.items[item as usize].id)
+    }
+
     /// The full path of `item` (its root's path, its folders, its name).
     pub fn path(&self, item: u32) -> Option<PathBuf> {
         let it = self.items.get(item as usize)?;
@@ -185,7 +200,7 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
     let mut facts: HashMap<Id, Facts> = HashMap::new();
     {
         let mut st = conn.prepare(
-            "SELECT id, kind, width, height, taken_at, duration_ms, favorite FROM assets",
+            "SELECT id, kind, width, height, taken_at, duration_ms, favorite, content_id FROM assets",
         )?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
@@ -207,6 +222,12 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
                         .get::<_, Option<i64>>(5)?
                         .map_or(0, |d| d.clamp(0, i64::from(u32::MAX)) as u32),
                     favorite: r.get::<_, i64>(6)? != 0,
+                    // (a row with no content id yet is its own)
+                    content: r
+                        .get_ref(7)?
+                        .as_str_or_null()?
+                        .and_then(ident::parse)
+                        .unwrap_or(id),
                 },
             );
         }
@@ -317,6 +338,8 @@ struct Facts {
     taken: Option<i64>,
     duration_ms: u32,
     favorite: bool,
+    /// The content id (the item's own id until its bytes change).
+    content: Id,
 }
 
 /// Adds the item of path row `r` to folder `dir`.
@@ -332,7 +355,7 @@ fn push(
     let size = r.get::<_, i64>(2)?.max(0) as u64;
     let kind = f.kind;
     let item = Item {
-        id,
+        id: f.content,
         kind,
         dir,
         name,
@@ -349,6 +372,9 @@ fn push(
         Kind::Audio => cat.audio += 1,
     }
     let i = cat.items.len() as u32;
+    if f.content != id {
+        cat.item_ids.insert(i, id);
+    }
     if let Some(t) = &f.tags {
         cat.songs.push(Song {
             item: i,

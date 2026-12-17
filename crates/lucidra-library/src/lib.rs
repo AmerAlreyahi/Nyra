@@ -8,12 +8,14 @@
 //! a channel when there is no work.
 pub mod albums;
 pub mod catalog;
+pub mod categories;
 pub mod db;
 pub mod edit;
 #[cfg(test)]
 mod favorites_tests;
 pub mod frames;
 pub mod ident;
+pub mod identity;
 pub mod index;
 pub mod kind;
 pub mod mp4;
@@ -123,6 +125,14 @@ pub enum Event {
     Idle,
     /// A search's answer (`search::worker`): its first page, then the rest.
     Found(search::worker::Found),
+    /// A smart category page's items (`search::worker`).
+    Category {
+        generation: u64,
+        id: &'static str,
+        items: Vec<u32>,
+        complete: bool,
+        failed: bool,
+    },
     Refused(Refusal),
     /// Rows of a scan could not be written (another program holds the catalog's write lock, the
     /// disk is full; SQLite's words): that scan removes nothing, the next one tries again.
@@ -182,6 +192,8 @@ enum Msg {
         root: i64,
         stamp: i64,
         complete: bool,
+        /// What the scan saw, for the sweep to trust it ([`identity::missing::sweep`]).
+        end: identity::missing::ScanEnd,
     },
     Shutdown,
 }
@@ -191,7 +203,7 @@ enum Msg {
 pub struct Library {
     tx: Sender<Msg>,
     cancel: Arc<Mutex<Arc<AtomicBool>>>,
-    search: Sender<search::worker::Request>,
+    search: Sender<search::worker::Msg>,
 }
 
 impl Library {
@@ -206,7 +218,22 @@ impl Library {
         let cancel = Arc::new(Mutex::new(Arc::new(AtomicBool::new(false))));
         let events: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(events);
         let found = events.clone();
-        let search = search::worker::spawn(data.clone(), move |f| found(Event::Found(f)));
+        let search = search::worker::spawn(data.clone(), move |out| match out {
+            search::worker::Out::Found(f) => found(Event::Found(f)),
+            search::worker::Out::Category {
+                generation,
+                id,
+                items,
+                complete,
+                failed,
+            } => found(Event::Category {
+                generation,
+                id,
+                items,
+                complete,
+                failed,
+            }),
+        });
         let core = Core {
             data,
             options,
@@ -223,11 +250,24 @@ impl Library {
     /// Searches `text` among `catalog`'s items (AC-SR-5): the answers come as [`Event::Found`] of
     /// this `generation`; a newer request makes an older one stale.
     pub fn search(&self, generation: u64, text: String, catalog: Arc<Catalog>) {
-        let _ = self.search.send(search::worker::Request {
-            generation,
-            text,
-            catalog,
-        });
+        let _ = self
+            .search
+            .send(search::worker::Msg::Search(search::worker::Request {
+                generation,
+                text,
+                catalog,
+            }));
+    }
+
+    /// Loads the items matching smart category `id` among `catalog`'s items (AC-TAG-3).
+    pub fn category(&self, generation: u64, id: &'static str, catalog: Arc<Catalog>) {
+        let _ = self.search.send(search::worker::Msg::Category(
+            search::worker::CategoryRequest {
+                generation,
+                id,
+                catalog,
+            },
+        ));
     }
 
     pub fn send(&self, cmd: Cmd) {
@@ -274,6 +314,9 @@ struct Run {
     removed: HashSet<i64>,
     /// A write of the running scan failed: it is incomplete (no sweep).
     write_failed: bool,
+    /// Roots whose last scan found an empty folder on another volume than the recorded one: shown
+    /// Offline until their next scan finds files.
+    offline: HashSet<i64>,
     states: Vec<(i64, RootState)>,
     reload: Sender<()>,
     last_reload: Instant,
@@ -326,6 +369,7 @@ impl Core {
             round_done: 0,
             removed: HashSet::new(),
             write_failed: false,
+            offline: HashSet::new(),
             states: Vec::new(),
             reload,
             last_reload: Instant::now(),
@@ -366,9 +410,10 @@ impl Core {
                         root,
                         stamp,
                         complete,
+                        end,
                     } => {
                         self.flush(&mut run);
-                        self.done(&mut run, root, stamp, complete);
+                        self.done(&mut run, root, stamp, complete, &end);
                     }
                     Msg::Cmd(cmd) => self.command(&mut run, cmd),
                 }
@@ -421,7 +466,9 @@ impl Core {
         let removed = &run.removed;
         run.pending.extend(rows.into_iter().filter(|r| {
             let root = match r {
-                db::Row::Put { root, .. } | db::Row::Seen { root, .. } => *root,
+                db::Row::Put { root, .. }
+                | db::Row::Rejoin { root, .. }
+                | db::Row::Seen { root, .. } => *root,
             };
             !removed.contains(&root)
         }));
@@ -454,7 +501,11 @@ impl Core {
                 self.emit(Event::WriteFailed(e.to_string()));
             }
         }
-        if run.pending.iter().any(|r| matches!(r, db::Row::Put { .. })) {
+        if run
+            .pending
+            .iter()
+            .any(|r| !matches!(r, db::Row::Seen { .. }))
+        {
             run.dirty = true;
         }
         run.pending.clear();
@@ -582,7 +633,7 @@ impl Core {
             .map(|(r, online)| {
                 let s = if run.running == Some(r.id) {
                     RootState::Scanning
-                } else if !online {
+                } else if !online || run.offline.contains(&r.id) {
                     RootState::Offline
                 } else if run.queue.contains(&r.id) {
                     RootState::Queued
@@ -622,6 +673,7 @@ impl Core {
         *lock(&self.cancel) = flag.clone();
         run.running = Some(root.id);
         run.write_failed = false;
+        run.offline.remove(&root.id);
         self.set_state(run, root.id, RootState::Scanning);
         let stamp = db::now_ms();
         let tx = self.tx.clone();
@@ -671,15 +723,24 @@ impl Core {
                 progress();
                 // (the root went away during the scan: an unplugged drive must not sweep)
                 let complete = !flag.load(Ordering::Relaxed) && root.path.is_dir();
+                let end = index::end(&scan);
                 let _ = tx.send(Msg::Done {
                     root: root.id,
                     stamp,
                     complete,
+                    end,
                 });
             });
     }
 
-    fn done(&self, run: &mut Run, root: i64, stamp: i64, complete: bool) {
+    fn done(
+        &self,
+        run: &mut Run,
+        root: i64,
+        stamp: i64,
+        complete: bool,
+        end: &identity::missing::ScanEnd,
+    ) {
         if run.running == Some(root) {
             run.running = None;
         }
@@ -690,9 +751,13 @@ impl Core {
         if !complete || removed || std::mem::take(&mut run.write_failed) {
             let _ = run.writer.forget(root);
         } else {
-            match run.writer.sweep(root) {
-                Ok(n) if n > 0 => run.dirty = true,
-                Ok(_) => {}
+            match run.writer.sweep(root, end) {
+                Ok(identity::missing::Swept::Gone(n)) if n > 0 => run.dirty = true,
+                Ok(identity::missing::Swept::Gone(_)) => {}
+                // an empty mount point of a drive that is not there: nothing was swept
+                Ok(identity::missing::Swept::Offline) => {
+                    run.offline.insert(root);
+                }
                 Err(e) => {
                     eprintln!("nyra: library sweep failed: {e}");
                     // what this scan saw must not count for the next one

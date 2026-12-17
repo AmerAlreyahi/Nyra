@@ -629,4 +629,7 @@ pub static AR: Strings = Strings {
     made_by_others: "من صنع آخرين",
     made_by_others_d: "مضمّنة أو مستخدمة بتراخيصها الخاصة",
     kw_credits: "مكتبات جهات خارجية تراخيص شكر مفتوح المصدر",
+    cat_page_sub: "{} صورة",
+    cat_empty: "لا صور في هذه الفئة بعد",
+    cat_show_all: "عرض الكل في {}",
 };

@@ -66,6 +66,9 @@ pub const CLASSES: [(&str, u32); 4] = [("720p", 1280), ("1080p", 1920), ("4k", 3
 pub enum Flag {
     Favorite,
     Screenshot,
+    Selfie,
+    Burst,
+    Panorama,
 }
 
 /// A token of the query language.
@@ -88,8 +91,10 @@ pub enum Filter {
     Height(Cmp),
     Camera(String),
     Lens(String),
-    /// `is:favorite`, `is:screenshot`.
+    /// `is:favorite`, `is:screenshot`, `is:selfie`, `is:burst`, `is:panorama`.
     Is(Flag),
+    /// A smart category id (`tag:cat` -> `"cat"`).
+    Tag(String),
     /// A folder or a library root, as typed (`in:`, or `folder:`).
     In(String),
     Artist(String),

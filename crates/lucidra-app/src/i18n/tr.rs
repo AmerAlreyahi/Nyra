@@ -624,4 +624,7 @@ pub static TR: Strings = Strings {
     made_by_others: "Başkaları tarafından yapılanlar",
     made_by_others_d: "Kendi lisanslarıyla birlikte paketlenir veya kullanılır",
     kw_credits: "üçüncü taraf kütüphaneler lisanslar emeği geçenler açık kaynak mpv ffmpeg third party libraries licences credits open source mpv ffmpeg",
+    cat_page_sub: "{} photos",
+    cat_empty: "No photos in this category yet",
+    cat_show_all: "Show all in {}",
 };

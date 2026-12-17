@@ -624,4 +624,7 @@ pub static FR: Strings = Strings {
     made_by_others: "Créé par d’autres",
     made_by_others_d: "Inclus ou utilisé sous leurs propres licences",
     kw_credits: "bibliothèques tierces licences crédits open source mpv ffmpeg third party libraries licences credits open source mpv ffmpeg",
+    cat_page_sub: "{} photos",
+    cat_empty: "No photos in this category yet",
+    cat_show_all: "Show all in {}",
 };
