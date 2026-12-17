@@ -378,6 +378,8 @@ pub struct Viewer {
     images: ByteLru<PathBuf, Slot>,
     turns: HashMap<PathBuf, Turn>,
     pub view: zoom::View,
+    /// Non-blocking snap dwell state for Fit/Fill during zoom gestures.
+    pub(crate) zoom_snap: zoom::Snap,
     /// Initial zoom mode applied on each open (synced with `settings.viewer.zoom_mode`, AC-FW-3).
     pub default_mode: zoom::Mode,
     /// A zoom step gliding to `view` (AC-MR-4), and the view as drawn mid-glide; both `None` at
@@ -470,6 +472,7 @@ impl Default for Viewer {
             images: ByteLru::new(BUDGET),
             turns: HashMap::new(),
             view: zoom::View::default(),
+            zoom_snap: zoom::Snap::default(),
             default_mode: zoom::Mode::Fit,
             glide: None,
             drawn: None,

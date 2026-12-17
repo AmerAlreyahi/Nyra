@@ -160,3 +160,247 @@ fn ac_fw_1_fill_covers_the_window_with_no_bars() {
         );
     }
 }
+
+#[test]
+fn ac_zs_1_snaps_within_window_and_on_cross_for_fit_and_fill() {
+    let t0 = Instant::now();
+    let ms = |n: u64| t0 + std::time::Duration::from_millis(n);
+    let at = Point::new(640.0, 400.0);
+    let z_fit = fit(PHOTO, STAGE, 1.0);
+    let z_fill = fill(PHOTO, STAGE, 1.0);
+    assert!((z_fit - 800.0 / 3072.0).abs() < 1e-6);
+    assert!((z_fill - 1280.0 / 4080.0).abs() < 1e-6);
+
+    // Zooming in from 20%: ladder 0.25 is within ±4 % of Fit (26.04%) -> snaps to Fit.
+    let mut v = View {
+        mode: Mode::Scale(0.20),
+        pan: Vector::ZERO,
+    };
+    let mut snap = Snap::default();
+    assert!(v.apply_step(
+        StepInput::Ladder(true),
+        &mut snap,
+        at,
+        PHOTO,
+        STAGE,
+        1.0,
+        t0
+    ));
+    assert_eq!(v.mode, Mode::Fit);
+
+    // After dwell, next step crosses Fill (31.37%) toward 33% -> snaps to Fill.
+    assert!(v.apply_step(
+        StepInput::Ladder(true),
+        &mut snap,
+        at,
+        PHOTO,
+        STAGE,
+        1.0,
+        ms(120),
+    ));
+    assert_eq!(v.mode, Mode::Fill);
+
+    // After dwell, next step leaves Fill to 33%.
+    assert!(v.apply_step(
+        StepInput::Ladder(true),
+        &mut snap,
+        at,
+        PHOTO,
+        STAGE,
+        1.0,
+        ms(240),
+    ));
+    assert_eq!(v.mode, Mode::Scale(0.33));
+
+    // Zooming out continuously from 0.40 enters Fill's ±4 % window -> snaps to Fill.
+    let mut v = View {
+        mode: Mode::Scale(0.326),
+        pan: Vector::ZERO,
+    };
+    let mut snap = Snap::default();
+    assert!(v.apply_step(
+        StepInput::Continuous(-0.05),
+        &mut snap,
+        at,
+        PHOTO,
+        STAGE,
+        1.0,
+        t0,
+    ));
+    assert_eq!(v.mode, Mode::Fill);
+
+    // Matching aspect ratio: Fit == Fill -> single snap, never snaps twice.
+    let exact = Size::new(2560.0, 1600.0);
+    let mut v = View {
+        mode: Mode::Scale(0.33),
+        pan: Vector::ZERO,
+    };
+    let mut snap = Snap::default();
+    assert!(v.apply_step(
+        StepInput::Ladder(true),
+        &mut snap,
+        at,
+        exact,
+        STAGE,
+        1.0,
+        t0
+    ));
+    assert_eq!(v.mode, Mode::Fit);
+    assert!(v.apply_step(
+        StepInput::Ladder(true),
+        &mut snap,
+        at,
+        exact,
+        STAGE,
+        1.0,
+        ms(120),
+    ));
+    assert_eq!(v.mode, Mode::Scale(0.67));
+
+    // Starting at Fit or Fill with Idle snap immediately moves off it.
+    let mut v = View::default();
+    let mut snap = Snap::default();
+    assert!(v.apply_step(
+        StepInput::Continuous(-0.1),
+        &mut snap,
+        at,
+        PHOTO,
+        STAGE,
+        1.0,
+        t0,
+    ));
+    assert!(v.zoom(PHOTO, STAGE, 1.0) < z_fit);
+}
+
+#[test]
+fn ac_zs_2_dwell_holds_then_releases_and_direction_reversal_escapes() {
+    let t0 = Instant::now();
+    let ms = |n: u64| t0 + std::time::Duration::from_millis(n);
+    let at = Point::new(640.0, 400.0);
+    let z_fill = fill(PHOTO, STAGE, 1.0);
+
+    let mut v = View {
+        mode: Mode::Scale(0.34),
+        pan: Vector::ZERO,
+    };
+    let mut snap = Snap::default();
+    // Approach Fill from above with continuous zoom out.
+    assert!(v.apply_step(
+        StepInput::Continuous(-0.16),
+        &mut snap,
+        at,
+        PHOTO,
+        STAGE,
+        1.0,
+        t0,
+    ));
+    assert_eq!(v.mode, Mode::Fill);
+
+    // Continued input before 120 ms holds on Fill.
+    for elapsed in [30, 60, 119] {
+        assert!(!v.apply_step(
+            StepInput::Continuous(-0.16),
+            &mut snap,
+            at,
+            PHOTO,
+            STAGE,
+            1.0,
+            ms(elapsed),
+        ));
+        assert_eq!(v.mode, Mode::Fill);
+    }
+
+    // At 120 ms, a tiny step still inside ±4 % passes Fill and is not re-caught.
+    assert!(v.apply_step(
+        StepInput::Continuous(-0.04),
+        &mut snap,
+        at,
+        PHOTO,
+        STAGE,
+        1.0,
+        ms(120),
+    ));
+    let z1 = v.zoom(PHOTO, STAGE, 1.0);
+    assert!(z1 < z_fill, "passed Fill: {z1} < {z_fill}");
+    assert!(v.apply_step(
+        StepInput::Continuous(-0.04),
+        &mut snap,
+        at,
+        PHOTO,
+        STAGE,
+        1.0,
+        ms(136),
+    ));
+    let z2 = v.zoom(PHOTO, STAGE, 1.0);
+    assert!(z2 < z1, "not re-caught inside window: {z2} < {z1}");
+
+    // Reversing direction mid-dwell escapes immediately.
+    let mut v = View {
+        mode: Mode::Scale(0.34),
+        pan: Vector::ZERO,
+    };
+    let mut snap = Snap::default();
+    assert!(v.apply_step(
+        StepInput::Continuous(-0.16),
+        &mut snap,
+        at,
+        PHOTO,
+        STAGE,
+        1.0,
+        t0,
+    ));
+    assert_eq!(v.mode, Mode::Fill);
+    assert!(v.apply_step(
+        StepInput::Continuous(0.16),
+        &mut snap,
+        at,
+        PHOTO,
+        STAGE,
+        1.0,
+        ms(20),
+    ));
+    assert!(v.zoom(PHOTO, STAGE, 1.0) > z_fill);
+}
+
+#[test]
+fn ac_zs_3_guard_only_zoom_rs_computes_viewer_zoom_steps() {
+    let viewer_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/viewer");
+    let mut files = Vec::new();
+    fn collect(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                collect(&p, out);
+            } else if p.extension().is_some_and(|e| e == "rs") {
+                out.push(p);
+            }
+        }
+    }
+    collect(&viewer_dir, &mut files);
+    files.sort();
+    let mut bad = Vec::new();
+    for f in files {
+        let name = f.file_name().unwrap().to_string_lossy();
+        if name == "zoom.rs" || name.ends_with("_tests.rs") {
+            continue;
+        }
+        let src = std::fs::read_to_string(&f).unwrap();
+        for (i, line) in src.lines().enumerate() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("//") {
+                continue;
+            }
+            if trimmed.contains("step_from(")
+                || trimmed.contains("2f32.powf(")
+                || trimmed.contains("2.0_f32.powf(")
+            {
+                bad.push(format!("{}:{}: {}", f.display(), i + 1, trimmed));
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "viewer zoom steps must go through viewer/zoom.rs only:\n{}",
+        bad.join("\n")
+    );
+}

@@ -1673,3 +1673,133 @@ fn ac_uxf_1_pointer_activity_shows_the_pointer_and_the_controls_and_idle_hides_t
         assert!(v.pointer_hidden(), "{how}: idle hides both again");
     }
 }
+
+#[test]
+fn ac_zs_3_wheel_pinch_and_keys_all_snap_and_never_block() {
+    let _one = serial();
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::glass::assume_hardware();
+    lucidra_kit::motion::set_reduced(false);
+    let t0 = Instant::now();
+    let ms = |n: u64| t0 + Duration::from_millis(n);
+    let at = Point::new(640.0, 400.0);
+
+    // 1. Keys (+ / -): 20% -> + steps to 25% (6.25% from Fit, outside ±4%), next + snaps to Fit (26.7%),
+    // dwell holds, after 120 ms -> Fill (32%).
+    let mut v = shown(3, 0);
+    v.clock = Some(t0);
+    send(&mut v, Msg::Zoom(zoom::Mode::Scale(0.20)), false);
+    send(&mut v, Msg::Key(Key::ZoomIn), false);
+    assert_eq!(v.view.mode, zoom::Mode::Scale(0.25));
+    send(&mut v, Msg::Key(Key::ZoomIn), false);
+    assert_eq!(v.view.mode, zoom::Mode::Fit);
+    v.clock = Some(ms(60));
+    send(&mut v, Msg::Key(Key::ZoomIn), false);
+    assert_eq!(v.view.mode, zoom::Mode::Fit, "dwell holds under 120 ms");
+    v.clock = Some(ms(120));
+    send(&mut v, Msg::Key(Key::ZoomIn), false);
+    assert_eq!(v.view.mode, zoom::Mode::Fill);
+    v.clock = Some(ms(240));
+    send(&mut v, Msg::Key(Key::ZoomIn), false);
+    assert_eq!(v.view.mode, zoom::Mode::Scale(0.33));
+
+    // 2. Wheel notch out: 67% -> -1 -> 50% -> -1 (33% is within ±4% of Fill 32%) -> Fill, dwell, then Fit.
+    v.clock = Some(ms(300));
+    send(&mut v, Msg::Zoom(zoom::Mode::Scale(0.67)), false);
+    send(&mut v, Msg::Wheel { notches: -1.0, at }, false);
+    assert_eq!(v.view.mode, zoom::Mode::Scale(0.50));
+    send(&mut v, Msg::Wheel { notches: -1.0, at }, false);
+    assert_eq!(v.view.mode, zoom::Mode::Fill);
+    v.clock = Some(ms(360));
+    send(&mut v, Msg::Wheel { notches: -1.0, at }, false);
+    assert_eq!(v.view.mode, zoom::Mode::Fill);
+    v.clock = Some(ms(420));
+    send(&mut v, Msg::Wheel { notches: -1.0, at }, false);
+    assert_eq!(v.view.mode, zoom::Mode::Fit);
+
+    // 3. Continuous trackpad / pinch: snaps to Fill, direct (no glide), passes after 120 ms.
+    v.clock = Some(ms(500));
+    send(&mut v, Msg::Zoom(zoom::Mode::Scale(0.34)), false);
+    send(&mut v, Msg::Wheel { notches: -0.15, at }, false);
+    assert_eq!(v.view.mode, zoom::Mode::Fill);
+    assert!(!v.gliding(), "continuous wheel/pinch stays direct");
+    v.clock = Some(ms(550));
+    send(&mut v, Msg::Wheel { notches: -0.15, at }, false);
+    assert_eq!(v.view.mode, zoom::Mode::Fill);
+    v.clock = Some(ms(620));
+    send(&mut v, Msg::Wheel { notches: -0.15, at }, false);
+    assert!(matches!(v.view.mode, zoom::Mode::Scale(z) if z < 0.32));
+}
+
+#[test]
+fn ac_zs_4_rtl_agnostic_and_zero_timers_when_idle() {
+    let _one = serial();
+    use crate::app::{Message, State};
+    let t0 = Instant::now();
+    let ms = |n: u64| t0 + Duration::from_millis(n);
+    let at = Point::new(400.0, 300.0);
+
+    let run = |rtl: bool| {
+        let mut v = shown(2, 0);
+        v.clock = Some(t0);
+        send(&mut v, Msg::Zoom(zoom::Mode::Scale(0.20)), rtl);
+        send(&mut v, Msg::Wheel { notches: 0.9, at }, rtl);
+        let first = v.view;
+        v.clock = Some(ms(60));
+        send(&mut v, Msg::Wheel { notches: 0.3, at }, rtl);
+        let held = v.view;
+        v.clock = Some(ms(120));
+        send(&mut v, Msg::Wheel { notches: 0.3, at }, rtl);
+        (first, held, v.view)
+    };
+    assert_eq!(run(false), run(true), "zoom snap is RTL-agnostic");
+
+    // Idle after continuous snap: no frame clock / animating() is false.
+    let mut app = State::new(settings::Settings::default());
+    app.viewer.clock = Some(t0);
+    app.viewer.viewport = Size::new(1280.0, 800.0);
+    app.viewer.show_decoded(
+        vec![PathBuf::from("/p/0.jpg")],
+        0,
+        header(4000, 3000),
+        (40, 30, vec![128; 40 * 30 * 4]),
+        None,
+    );
+    let _ = app.update(Message::Viewer(Msg::Zoom(zoom::Mode::Scale(0.34))));
+    let _ = app.update(Message::Viewer(Msg::Wheel { notches: -0.15, at }));
+    assert_eq!(app.viewer.view.mode, zoom::Mode::Fill);
+    assert!(!app.viewer.gliding());
+    assert!(!app.animating(), "no timers when idle during snap dwell");
+}
+
+#[test]
+fn ac_zs_5_reduced_motion_snaps_instantly_with_no_glide() {
+    let _one = serial();
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::glass::assume_hardware();
+    lucidra_kit::motion::set_reduced(true);
+    let t0 = Instant::now();
+    let ms = |n: u64| t0 + Duration::from_millis(n);
+
+    let mut v = shown(2, 0);
+    v.clock = Some(t0);
+    send(&mut v, Msg::Zoom(zoom::Mode::Scale(0.25)), false);
+    send(&mut v, Msg::Key(Key::ZoomIn), false);
+    assert_eq!(v.view.mode, zoom::Mode::Fit);
+    assert!(!v.gliding() && v.drawn.is_none(), "reduced motion: instant");
+
+    v.clock = Some(ms(60));
+    send(&mut v, Msg::Key(Key::ZoomIn), false);
+    assert_eq!(
+        v.view.mode,
+        zoom::Mode::Fit,
+        "dwell still holds under 120 ms"
+    );
+
+    v.clock = Some(ms(120));
+    send(&mut v, Msg::Key(Key::ZoomIn), false);
+    assert_eq!(v.view.mode, zoom::Mode::Fill);
+    assert!(!v.gliding() && v.drawn.is_none(), "reduced motion: instant");
+
+    lucidra_kit::motion::set_reduced(false);
+}

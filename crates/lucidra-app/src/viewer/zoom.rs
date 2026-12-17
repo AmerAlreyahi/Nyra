@@ -6,7 +6,7 @@
 //! drawing scale in logical px is `z / scale_factor`. The pan is the image centre's offset from
 //! the stage centre in logical px. Sizes passed in are the image as shown (after its quarter
 //! turns).
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use iced::{Point, Rectangle, Size, Vector};
 use lucidra_kit::motion;
@@ -18,6 +18,176 @@ pub const LADDER: [f32; 25] = [
 ];
 pub const MIN: f32 = LADDER[0];
 pub const MAX: f32 = LADDER[LADDER.len() - 1];
+/// Snap window around Fit and Fill (±4 %, docs/specs/zoom-snap.md AC-ZS-1).
+pub const SNAP_WINDOW: f32 = 0.04;
+/// Dwell time on a snapped Fit/Fill before continued input passes (AC-ZS-2).
+pub const SNAP_DWELL: Duration = motion::ZOOM_SNAP_DWELL;
+
+/// What asks for a Viewer zoom step (AC-ZS-3: every wheel, pinch and key input uses this).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum StepInput {
+    /// `+` / `−` key, toolbar button, or discrete wheel notch (`true` = zoom in).
+    Ladder(bool),
+    /// Continuous trackpad scroll or pinch delta in fractional notches (positive = zoom in).
+    Continuous(f32),
+}
+
+impl StepInput {
+    /// Direction of the step (`Some(true)` = zoom in, `Some(false)` = zoom out, `None` = zero/invalid).
+    pub fn up(self) -> Option<bool> {
+        match self {
+            StepInput::Ladder(up) => Some(up),
+            StepInput::Continuous(n) if n.is_finite() && n != 0.0 => Some(n > 0.0),
+            StepInput::Continuous(_) => None,
+        }
+    }
+}
+
+/// Which window-relative preset a zoom step snapped onto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapTarget {
+    Fit,
+    Fill,
+}
+
+impl SnapTarget {
+    pub fn mode(self) -> Mode {
+        match self {
+            SnapTarget::Fit => Mode::Fit,
+            SnapTarget::Fill => Mode::Fill,
+        }
+    }
+
+    pub fn zoom(self, image: Size, stage: Size, sf: f32) -> f32 {
+        match self {
+            SnapTarget::Fit => fit(image, stage, sf),
+            SnapTarget::Fill => fill(image, stage, sf),
+        }
+    }
+}
+
+enum StepResult {
+    Hold,
+    Snap(SnapTarget),
+    Zoom(f32),
+}
+
+/// Non-blocking snap dwell state for Fit/Fill (docs/specs/zoom-snap.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Snap {
+    #[default]
+    Idle,
+    /// Paused gently on `target` since `at` while zooming in direction `up`.
+    Holding {
+        target: SnapTarget,
+        at: Instant,
+        up: bool,
+    },
+    /// Released past `target` in direction `up`; skips re-snapping inside its window.
+    Passed { target: SnapTarget, up: bool },
+}
+
+impl Snap {
+    /// Clears any active dwell or pass state (explicit mode pick, navigation, pan, resize, rotate).
+    pub fn reset(&mut self) {
+        *self = Snap::Idle;
+    }
+
+    /// True when `input` at `now` would remain held in an active dwell on Fit or Fill.
+    pub fn holding(self, input: StepInput, now: Instant) -> bool {
+        let Some(up) = input.up() else {
+            return false;
+        };
+        matches!(
+            self,
+            Snap::Holding {
+                at,
+                up: hold_up,
+                ..
+            } if hold_up == up && now.saturating_duration_since(at) < SNAP_DWELL
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn resolve(
+        &mut self,
+        from: f32,
+        raw_to: f32,
+        up: bool,
+        image: Size,
+        stage: Size,
+        sf: f32,
+        now: Instant,
+    ) -> StepResult {
+        let z_fit = fit(image, stage, sf);
+        let z_fill = fill(image, stage, sf);
+        let fill_distinct = (z_fill - z_fit).abs() > z_fit * 1e-3;
+        let ordered = match up {
+            true => [SnapTarget::Fit, SnapTarget::Fill],
+            false => [SnapTarget::Fill, SnapTarget::Fit],
+        };
+
+        match *self {
+            Snap::Holding {
+                target,
+                at,
+                up: hold_up,
+            } if hold_up == up => {
+                if now.saturating_duration_since(at) < SNAP_DWELL {
+                    return StepResult::Hold;
+                }
+                *self = Snap::Passed { target, up };
+            }
+            Snap::Holding { .. } => {
+                *self = Snap::Idle;
+            }
+            Snap::Passed { up: passed_up, .. } if passed_up != up => {
+                *self = Snap::Idle;
+            }
+            Snap::Passed {
+                target,
+                up: passed_up,
+            } => {
+                let tz = target.zoom(image, stage, sf);
+                let outside = match passed_up {
+                    true => from > tz * (1.0 + SNAP_WINDOW),
+                    false => from < tz * (1.0 - SNAP_WINDOW),
+                };
+                if outside {
+                    *self = Snap::Idle;
+                }
+            }
+            Snap::Idle => {}
+        }
+
+        for target in ordered {
+            if target == SnapTarget::Fill && !fill_distinct {
+                continue;
+            }
+            if matches!(*self, Snap::Passed { target: t, up: u } if t == target && u == up) {
+                continue;
+            }
+            let tz = target.zoom(image, stage, sf);
+            if !(MIN..=MAX).contains(&tz) {
+                continue;
+            }
+            let hits = match up {
+                true => from < tz * (1.0 - 1e-4) && raw_to >= tz * (1.0 - SNAP_WINDOW) - 1e-5,
+                false => from > tz * (1.0 + 1e-4) && raw_to <= tz * (1.0 + SNAP_WINDOW) + 1e-5,
+            };
+            if hits {
+                *self = Snap::Holding {
+                    target,
+                    at: now,
+                    up,
+                };
+                return StepResult::Snap(target);
+            }
+        }
+
+        StepResult::Zoom(raw_to)
+    }
+}
 
 /// How the zoom is chosen.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -120,10 +290,44 @@ impl View {
         self.pan = clamp_pan(pan, size, stage);
     }
 
-    /// One step up (`+`) or down the ladder from the zoom shown, about `at`.
-    pub fn step(&mut self, up: bool, at: Point, image: Size, stage: Size, sf: f32) {
+    /// The one place Viewer zoom steps are computed (AC-ZS-3): snaps gently to Fit/Fill within
+    /// `SNAP_WINDOW` and dwells for `SNAP_DWELL`, returning `false` while holding on the snap.
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_step(
+        &mut self,
+        input: StepInput,
+        snap: &mut Snap,
+        at: Point,
+        image: Size,
+        stage: Size,
+        sf: f32,
+        now: Instant,
+    ) -> bool {
+        let Some(up) = input.up() else {
+            return false;
+        };
         let z = self.zoom(image, stage, sf);
-        self.zoom_to(step_from(z, up), at, image, stage, sf);
+        let raw_to = match input {
+            StepInput::Ladder(up) => step_from(z, up),
+            StepInput::Continuous(notches) => z * 2f32.powf(notches / 2.0),
+        };
+        match snap.resolve(z, raw_to, up, image, stage, sf, now) {
+            StepResult::Hold => false,
+            StepResult::Snap(target) => {
+                match target {
+                    SnapTarget::Fit => self.set(Mode::Fit),
+                    SnapTarget::Fill => {
+                        self.zoom_to(target.zoom(image, stage, sf), at, image, stage, sf);
+                        self.mode = Mode::Fill;
+                    }
+                }
+                true
+            }
+            StepResult::Zoom(to) => {
+                self.zoom_to(to, at, image, stage, sf);
+                true
+            }
+        }
     }
 
     /// Fit or Fill (the pan resets).
