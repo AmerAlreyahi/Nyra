@@ -207,7 +207,9 @@ impl State {
         // went to takes the focus once it is built (after `apply`: the language is current)
         self.select.relabel(crate::i18n::s());
         let focus = self.follow_select();
-        let task = Task::batch([task, focus]);
+        self.trash.sel.relabel(crate::i18n::s());
+        let trash = self.follow_trash();
+        let task = Task::batch([task, focus, trash]);
         self.want_thumbs();
         // Recently played's covers, only while the Music page is on screen (owner 2026-12-12)
         if self.route() == Route::Music && !self.expanded() && !self.viewer.shown {
@@ -224,6 +226,7 @@ impl State {
             Message::Tile(item, key, from) => return self.tile_press(item, key, from),
             Message::Select(m) => return self.select_msg(m),
             Message::Undo(m) => return self.undo_msg(m),
+            Message::Trash(m) => return self.trash_msg(m),
             // one Esc closes one thing: an open menu (its submenu first) before anything else
             Message::Escape | Message::EscapeCaptured if self.ctx.is_some() => {
                 match self.ctx.as_mut().and_then(|m| m.sub.take()) {
@@ -409,7 +412,7 @@ impl State {
                     return self.remember_focus();
                 }
                 Modal::Settings(_) | Modal::Search => self.modal = Modal::Shortcuts,
-                Modal::RemoveFolder(..) | Modal::Trash => {}
+                Modal::RemoveFolder(..) | Modal::Trash | Modal::EmptyTrash => {}
             },
             Message::CloseModal => return self.close_modal(),
             // Esc (AC-FP-9): the Player's own order (a menu, the resume card, full screen), then

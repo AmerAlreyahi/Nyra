@@ -36,7 +36,7 @@ pub fn trash_many(paths: Vec<PathBuf>) -> Vec<(PathBuf, Result<(), Failure>)> {
     paths
         .into_iter()
         .map(|p| {
-            let r = lucidra_platform::trash::trash(&p);
+            let r = lucidra_platform::trash::trash(&p).map(|_| ());
             (p, r)
         })
         .collect()
@@ -48,6 +48,121 @@ pub fn trash_many(paths: Vec<PathBuf>) -> Vec<(PathBuf, Result<(), Failure>)> {
 pub fn restore_many(paths: Vec<PathBuf>) -> Vec<(PathBuf, Result<(), Failure>)> {
     let answers = lucidra_platform::trash::restore_many(&paths);
     paths.into_iter().zip(answers).collect()
+}
+
+/// A row of Nyra's Trash as the workers need it: its key and the OS handle, when known.
+pub type Slot = (lucidra_library::trash::Key, Option<Vec<u8>>);
+
+/// The OS handle of each key, from ONE listing for the batch (rows not found are left out).
+#[allow(clippy::disallowed_methods)]
+pub fn find_handles(
+    keys: Vec<lucidra_library::trash::Key>,
+) -> Vec<(lucidra_library::trash::Key, Vec<u8>)> {
+    let asked: Vec<(PathBuf, i64)> = keys.to_vec();
+    let found = lucidra_platform::trash::handles(&asked);
+    keys.into_iter()
+        .zip(found)
+        .filter_map(|(k, h)| h.map(|h| (k, h)))
+        .collect()
+}
+
+fn entry(k: &lucidra_library::trash::Key, h: &[u8]) -> lucidra_platform::trash::Entry {
+    lucidra_platform::trash::Entry {
+        handle: h.to_vec(),
+        path: k.0.clone(),
+        at_ms: k.1,
+    }
+}
+
+/// Puts each row back, one answer per row. A row with a handle is restored by it (no listing); the
+/// rest go through `restore_many` (one listing for all of them).
+#[allow(clippy::disallowed_methods)]
+pub fn restore_rows(rows: Vec<Slot>) -> Vec<(lucidra_library::trash::Key, Result<(), Failure>)> {
+    let mut out = Vec::with_capacity(rows.len());
+    let mut loose = Vec::new();
+    for (k, h) in rows {
+        match h {
+            Some(h) => {
+                let r = lucidra_platform::trash::restore_exact(&[entry(&k, &h)]).remove(0);
+                out.push((k, r));
+            }
+            None => loose.push(k),
+        }
+    }
+    let paths: Vec<PathBuf> = loose.iter().map(|k| k.0.clone()).collect();
+    for (k, (_, r)) in loose.into_iter().zip(restore_many(paths)) {
+        out.push((k, r));
+    }
+    out
+}
+
+/// THE purge: expiry and Empty Trash delete the OS trash items for good here, and nowhere else.
+/// A row with no handle has nothing to delete (it is forgotten by the caller).
+#[allow(clippy::disallowed_methods)]
+pub fn purge(rows: Vec<Slot>) -> Vec<(lucidra_library::trash::Key, Result<(), Failure>)> {
+    rows.into_iter()
+        .map(|(k, h)| {
+            let r = match h {
+                Some(h) => lucidra_platform::trash::purge_exact(&[entry(&k, &h)]).remove(0),
+                None => Ok(()),
+            };
+            (k, r)
+        })
+        .collect()
+}
+
+/// What one reconcile found (docs/specs/trash.md "Reconcile and expiry").
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Sweep {
+    /// Rows to forget: restored or emptied outside Nyra, or purged now.
+    pub drop: Vec<lucidra_library::trash::Key>,
+    /// Handles learned for rows that had none.
+    pub handles: Vec<(lucidra_library::trash::Key, Vec<u8>)>,
+    /// How many items were deleted for good (expired).
+    pub purged: usize,
+    /// Rows kept because their trash is out of reach (an unplugged drive, a denial).
+    pub offline: Vec<lucidra_library::trash::Key>,
+}
+
+/// Reconciles `rows` with the OS trash and deletes what is older than 30 days: on a worker, one
+/// pass, never on a timer. What it could not see is kept, never dropped.
+#[allow(clippy::disallowed_methods)]
+pub fn sweep(rows: Vec<lucidra_library::trash::Row>, now_ms: i64) -> Sweep {
+    use lucidra_platform::trash::{Where, state};
+    let mut out = Sweep::default();
+    let mut unknown = Vec::new();
+    for r in rows {
+        let expired = now_ms >= r.key.1 + lucidra_library::trash::KEEP_MS;
+        let back = std::fs::symlink_metadata(&r.key.0).is_ok();
+        match &r.handle {
+            Some(h) => match state(h) {
+                Where::InTrash if expired => {
+                    if purge(vec![(r.key.clone(), Some(h.clone()))])[0].1.is_ok() {
+                        out.purged += 1;
+                        out.drop.push(r.key);
+                    }
+                }
+                Where::InTrash => {}
+                Where::Gone => out.drop.push(r.key),
+                Where::Unreachable | Where::Denied => out.offline.push(r.key),
+            },
+            None if back => out.drop.push(r.key),
+            None => unknown.push(r.key),
+        }
+    }
+    if !unknown.is_empty() {
+        let found = find_handles(unknown.clone());
+        let on_mac = cfg!(target_os = "macos");
+        for k in unknown {
+            match found.iter().find(|(f, _)| *f == k) {
+                Some((_, h)) => out.handles.push((k, h.clone())),
+                // (macOS cannot list: not finding is not "gone")
+                None if on_mac => {}
+                None => out.drop.push(k),
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]

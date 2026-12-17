@@ -279,6 +279,7 @@ fn trashed(path: PathBuf, at: usize) -> lucidra_app::select::Target {
         path,
         asset: None,
         at,
+        ..Default::default()
     }
 }
 

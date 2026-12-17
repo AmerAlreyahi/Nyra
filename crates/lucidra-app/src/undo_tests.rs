@@ -12,6 +12,7 @@ fn files(range: std::ops::Range<u32>) -> Vec<Target> {
             asset: Some([i as u8; 32]),
             name: format!("IMG_{i}.heic"),
             at: i as usize,
+            ..Default::default()
         })
         .collect()
 }

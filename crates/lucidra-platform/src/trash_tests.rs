@@ -205,10 +205,16 @@ fn ac_trash_6_handle_round_trip_restore() {
     let a = d.file("a.jpg", "A");
     let m = trash(&a).unwrap();
     assert!(m.size == 1 && m.at_ms > 0);
-    let h = handles(&[(a.clone(), m.at_ms)]).remove(0).expect("found in the listing");
+    let h = handles(&[(a.clone(), m.at_ms)])
+        .remove(0)
+        .expect("found in the listing");
     assert_eq!(state(&h), Where::InTrash);
-    let e = Entry { handle: h.clone(), path: a.clone(), at_ms: m.at_ms };
-    assert_eq!(restore_exact(&[e.clone()]), [Ok(())]);
+    let e = Entry {
+        handle: h.clone(),
+        path: a.clone(),
+        at_ms: m.at_ms,
+    };
+    assert_eq!(restore_exact(std::slice::from_ref(&e)), [Ok(())]);
     assert_eq!(fs::read_to_string(&a).unwrap(), "A");
     assert_eq!(state(&h), Where::Gone);
     assert_eq!(restore_exact(&[e]), [Err(Failure::Exists)]);
@@ -228,13 +234,24 @@ fn ac_trash_5_purge_only_inside_trash() {
     let h = handles(&[(a.clone(), m.at_ms)]).remove(0).unwrap();
     // a handle that is a user's file is refused, and the file is untouched
     let keep = d.file("keep.txt", "K");
-    let bad = Entry { handle: keep.to_string_lossy().as_bytes().to_vec(), path: keep.clone(), at_ms: 0 };
+    let bad = Entry {
+        handle: keep.to_string_lossy().as_bytes().to_vec(),
+        path: keep.clone(),
+        at_ms: 0,
+    };
     assert_eq!(purge_exact(&[bad]), [Err(Failure::UnsafePath)]);
     assert!(keep.exists());
-    let e = Entry { handle: h.clone(), path: a.clone(), at_ms: m.at_ms };
-    assert_eq!(purge_exact(&[e.clone()]), [Ok(())]);
+    let e = Entry {
+        handle: h.clone(),
+        path: a.clone(),
+        at_ms: m.at_ms,
+    };
+    assert_eq!(purge_exact(std::slice::from_ref(&e)), [Ok(())]);
     assert_eq!(state(&h), Where::Gone);
-    assert!(restore_exact(&[e.clone()])[0].is_err(), "nothing left to restore");
+    assert!(
+        restore_exact(std::slice::from_ref(&e))[0].is_err(),
+        "nothing left to restore"
+    );
     // an item that is already gone purges as Ok (its row just goes)
     assert_eq!(purge_exact(&[e]), [Ok(())]);
 }

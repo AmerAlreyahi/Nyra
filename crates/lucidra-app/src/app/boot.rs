@@ -49,6 +49,7 @@ impl State {
             screen: None,
             select: Default::default(),
             undo: Default::default(),
+            trash: Default::default(),
             trash_ask: None,
             trash_failed: None,
             ctx: None,

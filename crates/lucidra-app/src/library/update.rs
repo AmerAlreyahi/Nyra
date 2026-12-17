@@ -258,7 +258,12 @@ impl Library {
             }
             Event::Roots(states) => self.states = states.into_iter().collect(),
             Event::Progress(p) => self.progress = Some(p),
-            Event::Idle => self.progress = None,
+            Event::Idle => {
+                self.progress = None;
+                self.idles += 1;
+            }
+            Event::Trash(sum) => self.trash_summary = sum,
+            Event::TrashRows(g, rows) => self.trash_rows = Some((g, rows)),
             Event::Refused(r) => self.refusal = Some(r),
             // (answered in `update`: it may scroll)
             Event::Found(_) => {}

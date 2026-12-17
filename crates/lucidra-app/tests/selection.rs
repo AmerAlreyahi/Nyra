@@ -75,6 +75,7 @@ fn gone(s: &State, range: std::ops::Range<usize>) -> Vec<Target> {
                 asset: Some(cat.items[i].id),
                 name: format!("IMG_{:04}.HEIC", 2036 + i),
                 at: i,
+                ..Default::default()
             }
         })
         .collect()

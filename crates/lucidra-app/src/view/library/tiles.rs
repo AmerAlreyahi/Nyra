@@ -151,7 +151,7 @@ pub(super) fn section_head<'a>(
 pub(super) const SECTION_HEAD: Role = Role::PAGE_TITLE;
 
 /// The plain tile (the kind's glyph, or nothing while a photo loads), dimmed by `opacity`.
-pub(super) fn blank<'a>(
+pub(crate) fn blank<'a>(
     w: f32,
     h: f32,
     opacity: f32,

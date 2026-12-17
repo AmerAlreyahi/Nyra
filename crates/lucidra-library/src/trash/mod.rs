@@ -61,8 +61,7 @@ pub struct Row {
 
 /// Rows whose item must not be purged or forgotten: it is in Nyra's Trash. One predicate for
 /// `identity::purge` and `forget_missing`.
-pub const KEPT_BY_TRASH: &str =
-    "id NOT IN (SELECT asset_id FROM trash WHERE asset_id IS NOT NULL)";
+pub const KEPT_BY_TRASH: &str = "id NOT IN (SELECT asset_id FROM trash WHERE asset_id IS NOT NULL)";
 
 #[cfg(test)]
 #[path = "../trash_tests.rs"]

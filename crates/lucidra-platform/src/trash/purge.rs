@@ -7,7 +7,9 @@ use crate::fileop::Failure;
 
 /// Whether `handle` names an item inside an OS trash folder.
 pub fn inside_a_trash(handle: &[u8]) -> bool {
-    let s = String::from_utf8_lossy(handle).to_lowercase().replace('\\', "/");
+    let s = String::from_utf8_lossy(handle)
+        .to_lowercase()
+        .replace('\\', "/");
     s.contains("/$recycle.bin/")
         || (s.contains("/trash/info/") && s.ends_with(".trashinfo"))
         || (s.contains(".trash-") && s.contains("/info/") && s.ends_with(".trashinfo"))
@@ -28,8 +30,7 @@ fn one(e: &Entry) -> Result<(), Failure> {
     if super::handle::state(&e.handle) == super::handle::Where::Gone {
         return Ok(());
     }
-    ::trash::os_limited::purge_all([super::handle::item_of(e)])
-        .map_err(|er| super::failure(&er))
+    ::trash::os_limited::purge_all([super::handle::item_of(e)]).map_err(|er| super::failure(&er))
 }
 
 #[cfg(target_os = "macos")]

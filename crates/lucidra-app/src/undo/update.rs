@@ -27,7 +27,7 @@ pub enum Msg {
     /// The slow beat while the toast is up.
     Beat(Instant),
     /// The worker's answer: each file, where it was in the Viewer's list, and how it went.
-    Restored(Vec<(PathBuf, usize, Result<(), Failure>)>),
+    Restored(Vec<(PathBuf, usize, i64, Result<(), Failure>)>),
 }
 
 impl State {
@@ -77,8 +77,11 @@ impl State {
         if entries.is_empty() {
             return Task::none();
         }
-        let places: Vec<(PathBuf, usize)> = entries.into_iter().map(|e| (e.path, e.at)).collect();
-        let paths: Vec<PathBuf> = places.iter().map(|(p, _)| p.clone()).collect();
+        let places: Vec<(PathBuf, usize, i64)> = entries
+            .into_iter()
+            .map(|e| (e.path, e.at, e.at_ms))
+            .collect();
+        let paths: Vec<PathBuf> = places.iter().map(|(p, ..)| p.clone()).collect();
         Task::perform(
             crate::jobs::blocking("lucidra-files-job", move || {
                 crate::files::restore_many(paths)
@@ -90,7 +93,7 @@ impl State {
                         .iter()
                         .cloned()
                         .zip(answers)
-                        .map(|((p, at), (_, result))| (p, at, result))
+                        .map(|((p, at, ms), (_, result))| (p, at, ms, result))
                         .collect(),
                 ))
             },
@@ -100,14 +103,16 @@ impl State {
     /// The files are back: the grid gets them again (the scan finds them; one catalog update for
     /// the batch), the Viewer shows the one trashed last when it is open on their folder, and a
     /// failure is said once for all of them.
-    fn restored(&mut self, each: Vec<(PathBuf, usize, Result<(), Failure>)>) -> Task<Message> {
+    fn restored(&mut self, each: Vec<(PathBuf, usize, i64, Result<(), Failure>)>) -> Task<Message> {
         let s = crate::i18n::s();
         let mut changes = Vec::new();
         let mut put_back = Vec::new();
         let mut failed: Option<Failure> = None;
-        for (path, at, result) in each {
+        let mut forget = Vec::new();
+        for (path, at, ms, result) in each {
             match result {
                 Ok(()) => {
+                    forget.push((path.clone(), ms));
                     changes.push(Change::Added(path.clone()));
                     put_back.push((path, at, Ok(())));
                 }
@@ -124,6 +129,8 @@ impl State {
             );
             self.trash_failed = Some((self.now, line));
         }
+        // (restored: Nyra's Trash forgets exactly those rows)
+        self.library.send(lucidra_library::Cmd::Untrash(forget));
         let lib = self.library.changed_many(&changes).map(Message::Library);
         let view = self.viewer.put_back(put_back).map(Message::Viewer);
         Task::batch([lib, view])

@@ -23,11 +23,11 @@ pub mod probe;
 pub mod search;
 pub mod seek;
 pub mod thumbs;
-pub mod trash;
 #[cfg(test)]
 mod thumbs_film_tests;
 #[cfg(test)]
 mod thumbs_tiers_tests;
+pub mod trash;
 pub mod walk;
 
 use std::collections::{HashSet, VecDeque};

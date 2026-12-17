@@ -23,7 +23,9 @@ impl Writer {
                 size: r.get::<_, i64>(3)?.max(0) as u64,
                 handle: r.get(4)?,
                 kind: kind.as_deref().and_then(Kind::of_str),
-                duration_ms: r.get::<_, Option<i64>>(6)?.map(|d| d.clamp(0, i64::from(u32::MAX)) as u32),
+                duration_ms: r
+                    .get::<_, Option<i64>>(6)?
+                    .map(|d| d.clamp(0, i64::from(u32::MAX)) as u32),
                 content_id: content.as_deref().and_then(ident::parse),
             })
         })?;

@@ -32,8 +32,9 @@ impl Writer {
     pub fn trash_handles(&mut self, rows: &[(Key, Vec<u8>)]) -> rusqlite::Result<()> {
         let tx = self.conn().unchecked_transaction()?;
         {
-            let mut st =
-                tx.prepare_cached("UPDATE trash SET handle = ?3 WHERE path = ?1 AND trashed_at = ?2")?;
+            let mut st = tx.prepare_cached(
+                "UPDATE trash SET handle = ?3 WHERE path = ?1 AND trashed_at = ?2",
+            )?;
             for ((p, at), h) in rows {
                 st.execute(params![pathbytes::to_bytes(p), at, h])?;
             }
@@ -45,7 +46,8 @@ impl Writer {
     pub fn trash_remove(&mut self, keys: &[Key]) -> rusqlite::Result<()> {
         let tx = self.conn().unchecked_transaction()?;
         {
-            let mut st = tx.prepare_cached("DELETE FROM trash WHERE path = ?1 AND trashed_at = ?2")?;
+            let mut st =
+                tx.prepare_cached("DELETE FROM trash WHERE path = ?1 AND trashed_at = ?2")?;
             for (p, at) in keys {
                 st.execute(params![pathbytes::to_bytes(p), at])?;
             }

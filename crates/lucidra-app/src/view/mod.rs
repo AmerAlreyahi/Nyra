@@ -211,6 +211,19 @@ pub fn view(state: &State) -> Element<'_, Message> {
             caption_layer(state, s)
         ]
         .into(),
+        Modal::EmptyTrash => stack![
+            modal::over_fading_low(
+                base,
+                || crate::trash::view::empty_card(state, s),
+                Message::Trash(crate::trash::Msg::Cancel),
+                alpha,
+                shift,
+                ghost,
+                crate::select::view::CONFIRM_LIFT * state.window_size.height,
+            ),
+            caption_layer(state, s)
+        ]
+        .into(),
         Modal::RemoveFolder(id, _) => stack![
             modal::over_fading(
                 base,
@@ -239,9 +252,13 @@ pub fn view(state: &State) -> Element<'_, Message> {
     // the selection's action bar and the Undo toast stand over the page, empty at rest
     let bar = crate::select::view::action_bar(state, s);
     let toasts = crate::undo::view::layer(state, s);
+    let pill = crate::trash::view::pill(state, s);
+    let tnote = crate::trash::view::note(state);
     let window: Element<'_, Message> = stack![
         window,
         bar,
+        pill,
+        tnote,
         toasts,
         menu.unwrap_or_else(none),
         failure.unwrap_or_else(none),
@@ -690,6 +707,13 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Music => 2,
             Videos => 3,
             Favorites => 4,
+            Trash => {
+                let n = state.trash.summary.count;
+                return Item {
+                    count: (n > 0).then_some(state.trash.count_label.as_str()),
+                    ..it
+                };
+            }
             _ => return it,
         };
         Item {
@@ -741,7 +765,7 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 group(Group::Smart, s.g_smart, &[Ultrawide, FourK, NewSmartAlbum]),
                 group(Group::Tidy, s.g_tidy, &[Duplicates, Wallpapers, Storage]),
             ],
-            trash: item(Trash, now, s),
+            trash: counted(Trash, item(Trash, now, s)),
             settings: Item {
                 icon: Icon::Settings,
                 label: s.settings,
@@ -795,6 +819,9 @@ fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, 
             None => page,
         };
         return card(state, route, page);
+    }
+    if route == Route::Trash {
+        return card(state, route, crate::trash::view::page_view(state, s));
     }
     if route == Route::Favorites {
         let page = favorites::page(state, s);

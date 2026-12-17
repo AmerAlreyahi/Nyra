@@ -327,6 +327,11 @@ pub struct Library {
     pub states: HashMap<i64, RootState>,
     pub progress: Option<Progress>,
     pub refusal: Option<Refusal>,
+    /// Nyra's Trash record: its size, the rows last listed (generation, rows) and how many times
+    /// the library went idle (the Trash sweep's trigger; `trash.rs`).
+    pub trash_summary: lucidra_library::trash::Summary,
+    pub trash_rows: Option<(u64, Arc<[lucidra_library::trash::Row]>)>,
+    pub idles: u64,
     pub filter: Filter,
     /// The Timeline's order (items of the filter, newest first) and its day sections.
     pub order: Vec<u32>,
@@ -424,6 +429,9 @@ impl Default for Library {
             states: HashMap::new(),
             progress: None,
             refusal: None,
+            trash_summary: Default::default(),
+            trash_rows: None,
+            idles: 0,
             filter: Filter::All,
             order: Vec::new(),
             sections: Vec::new(),

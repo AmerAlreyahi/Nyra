@@ -715,6 +715,11 @@ fn ac_tr_4_nothing_in_this_feature_removes_a_file() {
                 if (bad == "unlink" && unlink_ok) || (bad == "remove_file" && store) {
                     continue;
                 }
+                // (Nyra's Trash: the one purge of an OS trash item lives in `trash/purge.rs`, which
+                // the platform's own source scan holds to its trash-folder check)
+                if bad == "purge" && f.to_string_lossy().contains("lucidra-platform/src/trash") {
+                    continue;
+                }
                 assert!(!line.contains(bad), "{}:{}: {bad}", f.display(), n + 1);
             }
         }
