@@ -5,8 +5,9 @@ use std::path::Path;
 
 use crate::error::Error;
 
-/// Setup's command line. `/DIR` is the current folder (Setup's `UsePreviousAppDir=no` would
-/// otherwise install a second copy at the default folder); `/relaunch=1` makes it start Nyra again.
+/// Setup's command line. `/DIR` is the current folder: Setup reuses the previous folder anyway,
+/// this is belt and braces (never a second copy at the default folder); `/relaunch=1` makes it
+/// start Nyra again.
 pub fn args(install_dir: &Path, log: &Path, relaunch: bool) -> Vec<String> {
     let mut a: Vec<String> = [
         "/VERYSILENT",
