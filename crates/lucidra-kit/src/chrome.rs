@@ -41,6 +41,18 @@ pub fn surface<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> 
     )
 }
 
+/// `content` on the chrome surface with corners of `radius` (a card over the app: the Activity and
+/// Storage cards take the content card's corner). The same material, hairline-free.
+pub fn card<'a, M: 'a>(content: impl Into<Element<'a, M>>, radius: f32) -> Element<'a, M> {
+    wrap::wrap(
+        content,
+        Surface {
+            radius: Some(radius),
+            rim: false,
+        },
+    )
+}
+
 /// `content` on a round chrome surface (a round button: the radius is half its side).
 pub fn round<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     wrap::wrap(

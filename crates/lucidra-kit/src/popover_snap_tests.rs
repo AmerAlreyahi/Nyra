@@ -58,3 +58,46 @@ fn ac_act_2a_the_other_two_corners_mirror_the_first_two() {
         Point::new(1267.0 - 440.0, 787.0 - 300.0)
     );
 }
+
+/// AC-ACT-2a: `snapped` lays a card out flush with the same corners (layout assert, no computed
+/// point): LTR and RTL, sidebar open and collapsed.
+#[test]
+fn ac_act_2a_snapped_card_is_laid_out_on_the_corner() {
+    use crate::testing::shot;
+    let window = Size::new(1280.0, 800.0);
+    let card = || -> Element<'static, u8> {
+        container(iced::widget::text("Card"))
+            .width(CARD.width)
+            .height(CARD.height)
+            .into()
+    };
+    let rect = |rtl: bool, content: Rectangle, corner: Corner| {
+        let _scope = dir::scope(rtl);
+        let view = snapped(
+            container(iced::widget::text(""))
+                .width(Fill)
+                .height(Fill)
+                .into(),
+            card(),
+            content,
+            window,
+            corner,
+            0,
+        );
+        let texts = shot::texts_at(view, window);
+        let (at, _) = texts
+            .iter()
+            .find(|(_, t)| t == "Card")
+            .expect("card text")
+            .clone();
+        at
+    };
+    // (the text sits at the card's top-start; compare cards by their own corner)
+    let top_end = rect(false, OPEN, Corner::TopEnd);
+    assert!(top_end.y < 59.0 + 12.0 && top_end.x > OPEN.x + OPEN.width - CARD.width - 2.0);
+    let bottom_start = rect(false, RAIL, Corner::BottomStart);
+    assert!(bottom_start.x >= 89.0 && bottom_start.x < 89.0 + 12.0);
+    assert!(bottom_start.y > 787.0 - CARD.height - 2.0);
+    let rtl = rect(true, OPEN, Corner::TopEnd);
+    assert!(rtl.x < OPEN.x + 12.0, "top-end is the left in RTL: {rtl:?}");
+}

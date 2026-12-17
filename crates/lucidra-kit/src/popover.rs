@@ -185,18 +185,40 @@ pub fn snap(content: Rectangle, corner: Corner, size: Size) -> Point {
     Point::new(x, y)
 }
 
-/// `base` with `card` snapped to `corner` of `content` (see [`snap`]); a press outside the card,
-/// or `close`'s own key (the host's), closes it. The card is as it is: no frame, no X.
+/// `base` with `card` hung from `corner` of `content` (the same rule as [`snap`], for a card whose
+/// size is only known once laid out: the edges are flush by alignment, not by a computed
+/// point). `window` is the base's size. A press outside the card sends `close` and is taken; Esc
+/// is the host's. The card is as it is: no frame, no X.
 pub fn snapped<'a, Message: Clone + 'a>(
     base: Element<'a, Message>,
     card: Element<'a, Message>,
     content: Rectangle,
+    window: Size,
     corner: Corner,
-    size: Size,
     close: Message,
 ) -> Element<'a, Message> {
-    let at = snap(content, corner, size);
-    stack![base, catch(close, &[]), pin(opaque(card)).position(at)].into()
+    let end = matches!(corner, Corner::TopEnd | Corner::BottomEnd);
+    let top = matches!(corner, Corner::TopEnd | Corner::TopStart);
+    let right = end != dir::rtl();
+    let pad = Padding {
+        top: content.y,
+        left: content.x,
+        right: (window.width - content.x - content.width).max(0.0),
+        bottom: (window.height - content.y - content.height).max(0.0),
+    };
+    let placed = container(opaque(card))
+        .padding(pad)
+        .width(Fill)
+        .height(Fill)
+        .align_x(match right {
+            true => iced::alignment::Horizontal::Right,
+            false => iced::alignment::Horizontal::Left,
+        })
+        .align_y(match top {
+            true => iced::alignment::Vertical::Top,
+            false => iced::alignment::Vertical::Bottom,
+        });
+    stack![base, catch(close, &[]), placed].into()
 }
 
 /// Where a button was last drawn (window px): `track` writes it, `anchored` reads it.

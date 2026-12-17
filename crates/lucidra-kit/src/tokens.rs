@@ -282,6 +282,8 @@ pub mod fixed {
 
     /// emerald-400.
     pub const SUCCESS: Color = Color::from_rgb8(0x34, 0xd3, 0x99);
+    /// The Storage card's photos segment (violet; videos take the accent, music `SUCCESS`).
+    pub const STORAGE_PHOTOS: Color = Color::from_rgb8(0xa7, 0x8b, 0xfa);
     /// The recording red (light, dark theme) and the paused amber (R1 bar design).
     pub const REC: (Color, Color) = (
         Color::from_rgb8(0xdc, 0x26, 0x26),
