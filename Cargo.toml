@@ -8,7 +8,8 @@ exclude = ["crates/lucidra-design"]
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-rust-version = "1.89"
+# 1.91: tract-onnx 0.23.11 (the tagging helper) requires it.
+rust-version = "1.91"
 repository = "https://github.com/AmerAlreyahi/Nyra"
 
 [profile.release]
