@@ -3,15 +3,15 @@
 // (also built on the other OSes: the file logic is plain and tested on every runner)
 #![cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const LABEL: &str = "io.github.ameralreyahi.Lucidra.login";
 
 /// `~/Library/LaunchAgents`.
 #[cfg(target_os = "macos")]
-pub(super) fn dir() -> PathBuf {
+pub(super) fn dir() -> std::path::PathBuf {
     std::env::var_os("HOME")
-        .map(PathBuf::from)
+        .map(std::path::PathBuf::from)
         .unwrap_or_default()
         .join("Library/LaunchAgents")
 }
@@ -33,7 +33,7 @@ pub(super) fn text(exe: &Path) -> String {
     )
 }
 
-fn file(dir: &Path) -> PathBuf {
+fn file(dir: &Path) -> std::path::PathBuf {
     dir.join(format!("{LABEL}.plist"))
 }
 

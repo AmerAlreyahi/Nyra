@@ -3,17 +3,17 @@
 // (also built on the other OSes: the file logic is plain and tested on every runner)
 #![cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const FILE: &str = "nyra.desktop";
 
 /// `$XDG_CONFIG_HOME/autostart`, else `~/.config/autostart`.
 #[cfg(target_os = "linux")]
-pub(super) fn dir() -> PathBuf {
+pub(super) fn dir() -> std::path::PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
         .unwrap_or_default();
     base.join("autostart")
 }
