@@ -118,6 +118,7 @@ fn build(dir: &Path) -> Arc<Catalog> {
                 genre: None,
                 audio_codec: None,
             }),
+            key: None,
         });
         if rows.len() == 500 {
             w.apply(&rows).unwrap();
@@ -125,7 +126,7 @@ fn build(dir: &Path) -> Arc<Catalog> {
         }
     }
     w.apply(&rows).unwrap();
-    w.sweep(root).unwrap();
+    w.sweep(root, &Default::default()).unwrap();
     w.checkpoint().unwrap();
     drop(w);
     Arc::new(catalog::load(&db::open_reader(dir).unwrap()).unwrap())

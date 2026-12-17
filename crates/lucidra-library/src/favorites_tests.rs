@@ -39,6 +39,7 @@ fn put(root: i64, rel: &str, id: u8, kind: Kind) -> Row {
             genre: None,
             audio_codec: None,
         }),
+        key: None,
     }
 }
 
@@ -97,13 +98,13 @@ fn ac_fav_1_a_favourite_survives_a_rename_and_an_arabic_name() {
     let r = w.add_root(Path::new("/pics")).unwrap().unwrap();
     w.apply(&[put(r.id, "رحلة/صورة.jpg", 1, Kind::Image)])
         .unwrap();
-    w.sweep(r.id).unwrap();
+    w.sweep(r.id, &Default::default()).unwrap();
     assert!(w.set_favorite(&[1; 32], true).unwrap());
     // renamed (and moved into another folder): the next scan finds the same content under a new
     // path, and the old path is swept
     w.apply(&[put(r.id, "عائلة/جديد.jpg", 1, Kind::Image)])
         .unwrap();
-    w.sweep(r.id).unwrap();
+    w.sweep(r.id, &Default::default()).unwrap();
     let cat = catalog::load(&db::open_reader(&dir).unwrap()).unwrap();
     assert_eq!(cat.items.len(), 1);
     assert_eq!(names_of_favorites(&cat), ["جديد.jpg"]);

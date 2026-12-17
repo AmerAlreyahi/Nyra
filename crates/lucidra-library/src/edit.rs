@@ -50,6 +50,11 @@ impl Catalog {
         let mut c = self.clone();
         let (kind, size, mut dir) = (gone.kind, gone.size, Some(gone.dir));
         c.items.remove(item as usize);
+        c.item_ids = std::mem::take(&mut c.item_ids)
+            .into_iter()
+            .filter(|(i, _)| *i != item)
+            .map(|(i, id)| (if i > item { i - 1 } else { i }, id))
+            .collect();
         match kind {
             Kind::Image => c.images -= 1,
             Kind::Video => c.videos -= 1,
