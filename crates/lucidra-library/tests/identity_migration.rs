@@ -102,14 +102,15 @@ fn ac_id_migration_rekey_paths_resolve_to_their_own_items_at_the_next_scan() {
     // a copy of b: one item, two paths
     std::fs::copy(dir.join("b.jpg"), dir.join("b2.jpg")).unwrap();
     rig.scan(id, &dir);
-    let content_a: String = rig.sql("SELECT content_id FROM assets WHERE id = (SELECT asset_id FROM asset_paths WHERE rel_path = x'612e6a7067')");
+    let (xa, xb, xb2) = (sqlpath("a.jpg"), sqlpath("b.jpg"), sqlpath("b2.jpg"));
+    let content_a: String = rig.sql(&format!("SELECT content_id FROM assets WHERE id = (SELECT asset_id FROM asset_paths WHERE rel_path = {xa})"));
     // the catalog as schema 4 left it: ids of the old quick id, every path marked `rekey`, favourites
     rig.exec(&format!(
         "PRAGMA foreign_keys = OFF;
-         UPDATE assets SET id = '{}' WHERE id = (SELECT asset_id FROM asset_paths WHERE rel_path = x'612e6a7067');
-         UPDATE assets SET id = '{}' WHERE id = (SELECT asset_id FROM asset_paths WHERE rel_path = x'622e6a7067');
-         UPDATE asset_paths SET asset_id = (SELECT id FROM assets WHERE id = '{}') WHERE rel_path = x'612e6a7067';
-         UPDATE asset_paths SET asset_id = '{}' WHERE rel_path IN (x'622e6a7067', x'62322e6a7067');
+         UPDATE assets SET id = '{}' WHERE id = (SELECT asset_id FROM asset_paths WHERE rel_path = {xa});
+         UPDATE assets SET id = '{}' WHERE id = (SELECT asset_id FROM asset_paths WHERE rel_path = {xb});
+         UPDATE asset_paths SET asset_id = (SELECT id FROM assets WHERE id = '{}') WHERE rel_path = {xa};
+         UPDATE asset_paths SET asset_id = '{}' WHERE rel_path IN ({xb}, {xb2});
          UPDATE assets SET favorite = 1;
          UPDATE asset_paths SET rekey = 1;
          PRAGMA foreign_keys = ON;",
@@ -144,4 +145,13 @@ fn ac_id_migration_rekey_paths_resolve_to_their_own_items_at_the_next_scan() {
         rig.sql::<i64>("SELECT count(*) FROM asset_paths WHERE rekey = 1"),
         0
     );
+}
+
+/// A stored path as a SQL blob literal (the OS's own bytes: UTF-16 on Windows, so never typed by hand).
+fn sqlpath(rel: &str) -> String {
+    let hex: String = lucidra_library::pathbytes::to_bytes(std::path::Path::new(rel))
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("x'{hex}'")
 }

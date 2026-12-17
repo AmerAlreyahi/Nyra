@@ -574,7 +574,8 @@ fn a_deleted_file_is_missing_then_a_new_unrelated_file_is_a_new_item() {
     assert!(!rig.is_favorite(&rig.item(id, "c.jpg").unwrap()));
 }
 
-#[cfg(unix)]
+// macOS: APFS refuses a name that is not valid UTF-8 (EILSEQ), so the case cannot exist there.
+#[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn a_file_with_a_name_that_is_not_utf8_is_edited_and_keeps_its_item() {
     use std::ffi::OsString;
