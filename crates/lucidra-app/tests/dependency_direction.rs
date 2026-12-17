@@ -17,6 +17,7 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
                 "lucidra-platform",
                 "lucidra-sources",
                 "lucidra-ext",
+                "lucidra-update",
                 "lucidra-build-id",
             ][..],
         ),
@@ -29,6 +30,8 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("lucidra-platform", &["lucidra-core"][..]),
         ("lucidra-sources", &["lucidra-core"][..]),
         ("lucidra-ext", &["lucidra-core"][..]),
+        // The updater: feed, signatures, download, apply. A leaf (no Lucidra crate, no iced).
+        ("lucidra-update", &[][..]),
         // Static design mocks only (PLAN.md §16): never shipped, nothing depends on it.
     ])
 }

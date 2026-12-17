@@ -7,7 +7,8 @@ Nyra is local-first. These are commitments, enforced in review:
 - **No network call you did not trigger or explicitly enable.** Every network feature has a
   switch in Settings and is **off by default**. Examples of features that use the network only
   when you turn them on or use them:
-  - the update check (opt-in or clearly disclosed; never installs without your consent);
+  - the update check (on by default, one small request to github.com about once a day, switch in
+    Settings; it never installs a version that is not signed with Nyra's key);
   - map tiles (OpenStreetMap) in the map view;
   - opening a stream URL you typed;
   - connecting to your own Immich, Navidrome/OpenSubsonic or Jellyfin server;

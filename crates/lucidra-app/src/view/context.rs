@@ -170,6 +170,27 @@ fn note_bottom(state: &State) -> f32 {
     }
 }
 
+/// `note` at the window's bottom centre, over everything (the one place the notes sit: Copied, a
+/// failed launch, the updater's toast).
+pub(crate) fn note_at_bottom<'a>(
+    state: &State,
+    note: Element<'a, Message>,
+) -> Element<'a, Message> {
+    iced::widget::container(note)
+        .width(iced::Fill)
+        .height(iced::Fill)
+        .align_x(iced::alignment::Horizontal::Center)
+        .align_y(iced::alignment::Vertical::Bottom)
+        .padding(
+            iced::Padding::ZERO
+                .bottom(note_bottom(state))
+                .top(24)
+                .left(24)
+                .right(24),
+        )
+        .into()
+}
+
 /// The "Copied" note at the window's bottom centre, for a moment (AC-UXF-7); it rises in and
 /// fades out as a copy (AC-ML-5).
 pub fn copied<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Message>> {
@@ -179,23 +200,10 @@ pub fn copied<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, M
         state.copied_at.map(|_| ()),
         state.now,
         |_| {
-            iced::widget::container(toast::toast(
-                s.m_copied,
-                Tone::Ok,
-                lucidra_kit::tokens::radius::FULL,
-            ))
-            .width(iced::Fill)
-            .height(iced::Fill)
-            .align_x(iced::alignment::Horizontal::Center)
-            .align_y(iced::alignment::Vertical::Bottom)
-            .padding(
-                iced::Padding::ZERO
-                    .bottom(note_bottom(state))
-                    .top(24)
-                    .left(24)
-                    .right(24),
+            note_at_bottom(
+                state,
+                toast::toast(s.m_copied, Tone::Ok, lucidra_kit::tokens::radius::FULL),
             )
-            .into()
         },
     ))
 }
@@ -212,19 +220,5 @@ pub fn failure<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, 
         s.m_dismiss,
         cm(Msg::DismissFailure),
     );
-    Some(
-        iced::widget::container(line)
-            .width(iced::Fill)
-            .height(iced::Fill)
-            .align_x(iced::alignment::Horizontal::Center)
-            .align_y(iced::alignment::Vertical::Bottom)
-            .padding(
-                iced::Padding::ZERO
-                    .bottom(note_bottom(state))
-                    .top(24)
-                    .left(24)
-                    .right(24),
-            )
-            .into(),
-    )
+    Some(note_at_bottom(state, line))
 }

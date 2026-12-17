@@ -24,8 +24,8 @@ AppPublisher=Nyra
 VersionInfoVersion={#AppVersion}
 DefaultDirName={autopf}\Nyra
 DefaultGroupName=Nyra
-; (the folder moved from Lucidra to Nyra: never reuse the old one; [InstallDelete] removes its program files)
-UsePreviousAppDir=no
+; An upgrade (manual or silent) lands in the folder the user installed to (UsePreviousAppDir is
+; on by default); only the old Lucidra folder is not reused: see InitializeSetup/DefaultDirName below.
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
@@ -192,6 +192,19 @@ Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden skipifdoes
 Filename: "{app}\nyra.exe"; Description: "{cm:LaunchProgram,Nyra}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+// ADR 0026: the updater finds out how Nyra was installed from this file (`setup`): the next
+// version is then applied by running its Setup silently over this folder.
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    SaveStringToFile(ExpandConstant('{app}\channel'), 'setup' + #13#10, False);
+end;
+
+function IsRelaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
+
 // The pale page colour of OpenCircle's installer (#F0F7FF; TColor is $00BBGGRR).
 procedure InitializeWizard;
 var
@@ -203,4 +216,8 @@ begin
   WizardForm.FinishedPage.Color := Pale;
   WizardForm.InnerPage.Color := Pale;
   WizardForm.MainPanel.Color := Pale;
+  // Setup offers the folder of the previous install (an upgrade stays where the user put it);
+  // the old Lucidra folder is the exception: Nyra gets its own, [InstallDelete] cleans the old one.
+  if SameText(ExtractFileName(RemoveBackslash(WizardDirValue)), 'Lucidra') then
+    WizardForm.DirEdit.Text := ExpandConstant('{autopf}\Nyra');
 end;

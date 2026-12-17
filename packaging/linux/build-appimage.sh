@@ -14,6 +14,8 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 app=$(mktemp -d)/Nyra.AppDir
 mkdir -p "$app/usr/bin" "$app/usr/share/applications" "$app/usr/share/licenses/nyra"
 install -m 755 "$bin" "$app/usr/bin/nyra"
+# how Nyra was installed: the updater replaces the AppImage file itself (ADR 0026)
+echo appimage > "$app/usr/bin/channel"
 install -m 644 "$root/packaging/linux/nyra.desktop" "$app/usr/share/applications/nyra.desktop"
 install -m 644 "$root/packaging/linux/nyra.desktop" "$app/nyra.desktop"
 for s in 16 24 32 48 64 128 256 512; do
