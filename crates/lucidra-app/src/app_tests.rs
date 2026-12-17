@@ -766,11 +766,11 @@ fn ac_ml_7_the_one_frame_clock_runs_only_while_something_moves() {
     assert!(!s.animating(), "idle: no frame clock");
     let _ = s.update(Message::ToggleShortcuts);
     assert!(s.animating(), "a dialog is opening");
-    let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(2)));
+    let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
     assert!(!s.animating(), "settled: the clock stops");
     let _ = s.update(Message::ToggleShortcuts);
     assert!(s.animating(), "and it is closing");
-    let _ = s.update(Message::Tick(Instant::now() + Duration::from_secs(4)));
+    let _ = s.update(Message::Tick(s.now + Duration::from_secs(4)));
     assert!(!s.animating());
     // reduced motion: nothing ever runs
     lucidra_kit::motion::set_reduced(true);
@@ -778,6 +778,48 @@ fn ac_ml_7_the_one_frame_clock_runs_only_while_something_moves() {
     assert!(!s.animating());
     lucidra_kit::motion::set_reduced(false);
     let _ = s.subscription();
+}
+
+/// The identity of each recipe of a subscription (what iced compares to keep or replace it).
+fn recipes<T: 'static>(sub: iced::Subscription<T>) -> Vec<u64> {
+    use iced::advanced::subscription::{Hasher, into_recipes};
+    use std::hash::Hasher as _;
+    into_recipes(sub)
+        .into_iter()
+        .map(|r| {
+            let mut h = Hasher::default();
+            r.hash(&mut h);
+            h.finish()
+        })
+        .collect()
+}
+
+/// AC-OL-3: with nothing animating the app subscribes to no frame clock at all (idle CPU ~0 %,
+/// no timer, no redraw loop); while something moves it is the window's own redraw, so animations
+/// follow the screen's refresh.
+#[test]
+fn ac_ol_3_no_frame_subscription_at_rest_and_the_screens_while_moving() {
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::glass::assume_hardware();
+    lucidra_kit::motion::set_reduced(false);
+    let screen = recipes(iced::window::frames().map(Message::Tick));
+    let mut s = State::new(Settings::default());
+    assert!(!s.animating());
+    assert!(
+        !recipes(s.subscription()).contains(&screen[0]),
+        "at rest: no frame clock"
+    );
+    let _ = s.update(Message::ToggleShortcuts);
+    assert!(s.animating());
+    assert!(
+        recipes(s.subscription()).contains(&screen[0]),
+        "moving: the window's frames"
+    );
+    let _ = s.update(Message::Tick(s.now + Duration::from_secs(2)));
+    assert!(
+        !recipes(s.subscription()).contains(&screen[0]),
+        "settled: the clock is gone again"
+    );
 }
 
 /// AC-ML-3: a navigation slides the page (`PAGE`): the page on screen and the one that left it
@@ -991,6 +1033,7 @@ fn ac_ml_5_the_stage_words_crossfade_on_a_track_change() {
     s.player.queue.set_current(0);
     let _ = s.update(Message::Current(current::Msg::Toggle));
     assert!(s.song_expanded() && s.stage.value().is_some());
+    let _ = s.update(Message::Tick(s.now)); // (the grow begins at its first frame, AC-OL-4)
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
     assert!(!s.animating(), "opening: no crossfade of its own");
     s.player.queue.set_current(1);

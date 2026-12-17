@@ -310,9 +310,9 @@ impl<M> Snapshot<'_, M> {
                     iced::Point::new(x0 as f32 / k, y0 as f32 / k),
                     Size::new((x1 - x0) as f32 / k, (y1 - y0) as f32 / k),
                 );
-                (Handle::from_rgba(x1 - x0, y1 - y0, crop), at)
+                (crate::upload::handle(x1 - x0, y1 - y0, crop), at)
             }
-            None => (Handle::from_rgba(w, h, bytes), b),
+            None => (crate::upload::handle(w, h, bytes), b),
         };
         state.borrow_mut().taken = Some(Taken {
             size: b.size(),

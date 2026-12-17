@@ -105,7 +105,7 @@ fn halo_handle(colour: Color, peak: f32) -> Handle {
     match &*slot {
         Some((k, q, h)) if *k == key && *q == p => h.clone(),
         _ => {
-            let h = Handle::from_rgba(HALO, HALO, halo_pixels(colour, peak));
+            let h = crate::upload::handle(HALO, HALO, halo_pixels(colour, peak));
             *slot = Some((key, p, h.clone()));
             h
         }
@@ -189,7 +189,7 @@ fn handle() -> Handle {
     match &*slot {
         Some((k, h)) if *k == key => h.clone(),
         _ => {
-            let h = Handle::from_rgba(W, H, pixels(colour, peak));
+            let h = crate::upload::handle(W, H, pixels(colour, peak));
             *slot = Some((key, h.clone()));
             h
         }

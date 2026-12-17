@@ -110,9 +110,17 @@ impl State {
         Subscription::batch(subs)
     }
 
+    /// The Viewer's page grows in or its photo slides: no level is uploaded meanwhile
+    /// (`viewer::upload`, AC-OL-1).
+    pub fn photo_moving(&self) -> bool {
+        self.fades.hero.moving() || self.viewer.sliding(self.now)
+    }
+
     /// Some animation moves: the shared frame clock is wanted (and only then).
     pub fn animating(&self) -> bool {
         self.fades.moving()
+            // (levels held during the motion are let go a frame at a time)
+            || self.viewer.holding()
             || self.video.zoom_gliding()
             || self.viewer.gliding()
             || self.viewer.sliding(self.now)

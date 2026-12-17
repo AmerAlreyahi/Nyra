@@ -183,7 +183,7 @@ fn ac_sp_2_an_answer_from_an_earlier_film_is_dropped() {
         token: old,
         slot: 5,
         id: None,
-        outcome: Outcome::Ready(Handle::from_rgba(1, 1, vec![0; 4]), 1.0),
+        outcome: Outcome::Ready(lucidra_kit::upload::handle(1, 1, vec![0; 4]), 1.0),
     });
     assert_eq!(t.units(), 0);
     assert_eq!(v.seek.held(), 0, "the earlier film's picture is not kept");
@@ -283,7 +283,7 @@ fn ac_sp_4_an_unreadable_film_is_a_failure_not_a_crash() {
 fn ac_sp_5_at_most_64_pictures_stay_in_memory_the_least_used_leave() {
     let mut s = SeekThumbs::default();
     for slot in 0..70 {
-        s.keep(slot, Handle::from_rgba(1, 1, vec![0; 4]), 1.0);
+        s.keep(slot, lucidra_kit::upload::handle(1, 1, vec![0; 4]), 1.0);
     }
     assert_eq!(s.held(), KEPT);
     assert!(
@@ -291,7 +291,7 @@ fn ac_sp_5_at_most_64_pictures_stay_in_memory_the_least_used_leave() {
             .is_some_and(|_| s.ready.iter().all(|r| r.slot >= 6)),
         "the oldest went"
     );
-    s.keep(69, Handle::from_rgba(1, 1, vec![0; 4]), 1.0);
+    s.keep(69, lucidra_kit::upload::handle(1, 1, vec![0; 4]), 1.0);
     assert_eq!(
         s.held(),
         KEPT,

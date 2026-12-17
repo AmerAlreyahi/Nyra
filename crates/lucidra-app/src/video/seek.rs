@@ -306,7 +306,7 @@ pub fn make(
     let ready = |rgba: lucidra_media::image::Rgba| {
         let aspect = rgba.width as f32 / rgba.height.max(1) as f32;
         Outcome::Ready(
-            Handle::from_rgba(rgba.width, rgba.height, rgba.pixels),
+            lucidra_kit::upload::handle(rgba.width, rgba.height, rgba.pixels),
             aspect,
         )
     };

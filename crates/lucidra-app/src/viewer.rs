@@ -21,7 +21,7 @@ use iced::futures::channel::mpsc;
 use iced::futures::{Stream, StreamExt};
 use iced::widget::image::Handle;
 use iced::{Point, Size, Subscription, Task, Vector, window};
-use iced_runtime::image::{Allocation, allocate};
+use iced_runtime::image::Allocation;
 use lucidra_core::settings;
 use lucidra_kit::anim::Slide;
 use lucidra_kit::motion::Moving;
@@ -433,6 +433,8 @@ pub struct Viewer {
     /// The pool's channel id (the subscription's key).
     channel: u64,
     next_generation: u64,
+    /// The levels held while a page grows in or a photo slides (`upload`).
+    hold: upload::Hold,
 }
 
 impl Viewer {
@@ -502,6 +504,7 @@ impl Default for Viewer {
             to_app: None,
             channel: 0,
             next_generation: 0,
+            hold: upload::Hold::default(),
         }
     }
 }
@@ -519,6 +522,7 @@ mod open;
 mod pictures;
 mod pose;
 mod step;
+pub(crate) mod upload;
 
 pub use self::events::on_event;
 use self::events::*;

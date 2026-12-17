@@ -399,6 +399,9 @@ pub struct Fader {
     /// How open at the last `set` / `tick` (past 1 a little while a spring settles).
     pos: f32,
     at: std::time::Instant,
+    /// A move was set with `set_when_drawn` and no frame has been drawn since: its clock starts
+    /// at the next `tick` (AC-OL-4).
+    armed: bool,
 }
 
 impl Fader {
@@ -408,6 +411,7 @@ impl Fader {
             shown: super::motion::Shown::at_rest(pace, on, now),
             pos: if on { 1.0 } else { 0.0 },
             at: now,
+            armed: false,
         }
     }
 
@@ -428,13 +432,31 @@ impl Fader {
         true
     }
 
+    /// [`Self::set`] for a move that must not start before it is seen (AC-OL-4): its clock begins
+    /// at the next `tick`, the first frame drawn after the event. The click's own update, the
+    /// first frame's layout, text shaping and glass (30-60 ms, more when cold) would otherwise come
+    /// out of the move's length, and its first drawn frame would be part-way there, a jump. Used
+    /// for the open grow, whose first frame is the heaviest of the session.
+    // ponytail: only the open grow asks for it; the other faders' first frames are cheap (opacity,
+    // small shifts). Make it the default of `set` if one of them shows the same jump, and give the
+    // tests that tick right after a `set` a first tick at the event's time.
+    pub fn set_when_drawn(&mut self, on: bool, now: std::time::Instant) -> bool {
+        let moved = self.set(on, now);
+        self.armed = moved && self.moving();
+        moved
+    }
+
     /// Show or hide at once (a chosen menu item: the result is seen immediately).
     pub fn jump(&mut self, on: bool, now: std::time::Instant) {
         *self = Fader::new(self.shown.pace(), on, now);
     }
 
-    /// A frame at `now`: the opacity steps on.
+    /// A frame at `now`: the opacity steps on. The first frame after a `set_when_drawn` is where
+    /// the move begins (AC-OL-4).
     pub fn tick(&mut self, now: std::time::Instant) {
+        if std::mem::take(&mut self.armed) {
+            self.shown.restart(now);
+        }
         self.pos = self.shown.at(now);
         self.at = now;
     }

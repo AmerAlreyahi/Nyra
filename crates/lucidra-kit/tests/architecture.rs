@@ -308,7 +308,7 @@ fn every_text_names_a_bundled_face() {
 }
 
 /// Not components: the kit's data, clock and plumbing (`zoom_input` is an input hook over `wrap`).
-const KIT_DATA: [&str; 15] = [
+const KIT_DATA: [&str; 16] = [
     "drag",
     "dir",
     "fade",
@@ -321,6 +321,7 @@ const KIT_DATA: [&str; 15] = [
     "scale",
     "themes",
     "tokens",
+    "upload",
     "wrap",
     "zoom_input",
     "zoom_input_tests",

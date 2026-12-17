@@ -510,7 +510,7 @@ fn ac_ml_4_a_cover_that_arrives_fades_in() {
     lucidra_kit::fade::set_cpu(false);
     lucidra_kit::motion::set_reduced(false);
     let (mut pl, _fake, mut p) = player(1);
-    let handle = image::Handle::from_rgba(1, 1, vec![0, 0, 0, 255]);
+    let handle = lucidra_kit::upload::handle(1, 1, vec![0, 0, 0, 255]);
     let row = RowArt {
         row: handle.clone(),
         tint: Color::BLACK,
