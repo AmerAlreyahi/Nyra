@@ -144,58 +144,34 @@ fn ac_tr_4_a_failed_trash_changes_nothing_and_says_why() {
     assert_eq!(v.edits.line(), None);
 }
 
+/// AC-SEL-6: a Viewer trash goes on the app's one Undo stack (`Effects::trashed`), each with the
+/// place it had, and no Undo of the Viewer's own is offered for it.
 #[test]
-fn ac_tr_2_the_toast_shows_after_a_trash_and_counts_several_in_a_row() {
+fn ac_sel_6_a_viewer_trash_is_handed_to_the_apps_stack() {
     let mut v = viewer(6, 1);
-    trashed(&mut v, p(1));
-    assert_eq!(
-        v.edits.line(),
-        Some(Line::Undo {
-            renamed: false,
-            count: 1
-        })
-    );
-    trashed(&mut v, p(2));
-    trashed(&mut v, p(3));
-    assert_eq!(
-        v.edits.line(),
-        Some(Line::Undo {
-            renamed: false,
-            count: 3
-        })
-    );
+    let fx = trashed(&mut v, p(1));
+    assert_eq!(fx.trashed, vec![(p(1), 1)]);
+    assert!(!v.edits.undo.live(), "the Viewer keeps no Undo of a trash");
+    let fx = trashed(&mut v, p(2));
+    assert_eq!(fx.trashed.len(), 1);
 }
 
+/// AC-SEL-6: Undo (the app's) puts files back in their places and the Viewer returns to the one
+/// trashed last.
 #[test]
-fn ac_tr_2_undo_puts_every_counted_file_back_in_its_place_and_returns_to_the_last_trashed() {
+fn ac_sel_6_put_back_returns_each_file_to_its_place_and_to_the_last_trashed() {
     let mut v = viewer(6, 1);
     v.shown = true;
     trashed(&mut v, p(1));
     trashed(&mut v, p(2));
     trashed(&mut v, p(3));
     assert_eq!(v.files, vec![p(0), p(4), p(5)]);
-    let _ = send(&mut v, Act::Undo);
-    assert!(v.edits.busy, "the put-back runs off the UI thread");
-    assert!(!v.edits.undo.live(), "what Undo took is no longer offered");
-    // the job's answer: the newest trash first, as `take` hands them over
-    let fx = send(
-        &mut v,
-        Act::Done(Done::Restored(vec![
-            (p(3), 1, Ok(())),
-            (p(2), 1, Ok(())),
-            (p(1), 1, Ok(())),
-        ])),
-    );
-    // (p(3) was trashed from place 1 of [0, 4, 5]... each goes back where it was)
+    let _ = v.put_back(vec![
+        (p(3), 1, Ok(())),
+        (p(2), 1, Ok(())),
+        (p(1), 1, Ok(())),
+    ]);
     assert_eq!(v.files.len(), 6);
-    assert_eq!(
-        fx.changed,
-        vec![
-            Change::Added(p(3)),
-            Change::Added(p(2)),
-            Change::Added(p(1))
-        ]
-    );
     assert_eq!(
         v.current(),
         Some(&p(3)),
@@ -209,37 +185,25 @@ fn ac_tr_2_undo_with_the_viewer_empty_brings_the_photo_back() {
     v.shown = true;
     trashed(&mut v, p(0));
     assert!(v.files.is_empty());
-    let _ = send(&mut v, Act::Undo);
-    send(&mut v, Act::Done(Done::Restored(vec![(p(0), 0, Ok(()))])));
+    let _ = v.put_back(vec![(p(0), 0, Ok(()))]);
     assert_eq!(v.files, vec![p(0)]);
     assert_eq!(v.current(), Some(&p(0)));
 }
 
 #[test]
-fn ac_tr_2_a_failed_put_back_is_said_and_the_rest_still_come_back() {
+fn ac_tr_2_a_failed_put_back_shows_nothing_and_the_rest_still_come_back() {
     let mut v = viewer(4, 1);
     v.shown = true;
     trashed(&mut v, p(1));
     trashed(&mut v, p(2));
-    let _ = send(&mut v, Act::Undo);
-    send(
-        &mut v,
-        Act::Done(Done::Restored(vec![
-            (p(2), 1, Err(Failure::Exists)),
-            (p(1), 1, Ok(())),
-        ])),
-    );
+    let _ = v.put_back(vec![(p(2), 1, Err(Failure::Exists)), (p(1), 1, Ok(()))]);
     assert!(v.files.contains(&p(1)) && !v.files.contains(&p(2)));
-    assert_eq!(
-        v.edits.line(),
-        Some(Line::Failed(Op::Restore, Failure::Exists))
-    );
 }
 
 #[test]
 fn ac_tr_2_undo_is_gone_after_eight_seconds() {
     let mut v = viewer(3, 1);
-    trashed(&mut v, p(1));
+    renamed(&mut v, p(1), PathBuf::from("/p/new.jpg"));
     let t0 = Instant::now();
     v.edits.tick(t0 + UNDO_FOR - Duration::from_millis(500));
     assert!(v.edits.undo.live(), "still offered at 7.5 s");
@@ -254,7 +218,7 @@ fn ac_tr_2_undo_is_gone_after_eight_seconds() {
 fn ac_tr_2_undo_is_gone_when_the_viewer_closes() {
     let mut v = viewer(3, 1);
     v.shown = true;
-    trashed(&mut v, p(1));
+    renamed(&mut v, p(1), PathBuf::from("/p/new.jpg"));
     assert!(v.edits.undo.live());
     let _ = v.close();
     assert!(!v.edits.undo.live());
@@ -265,7 +229,7 @@ fn ac_tr_2_undo_is_gone_when_the_viewer_closes() {
 fn ac_tr_2_the_toast_is_a_note_with_its_own_beat() {
     let mut v = viewer(3, 1);
     assert!(!v.edits.waiting(), "idle is idle");
-    trashed(&mut v, p(1));
+    renamed(&mut v, p(1), PathBuf::from("/p/new.jpg"));
     assert!(v.edits.waiting());
 }
 
@@ -480,24 +444,18 @@ fn ac_tr_2_undo_takes_back_the_rename_only_not_the_trashes_before_it() {
             undo: true,
         }),
     );
-    // the two trashes are still on offer
-    assert_eq!(
-        v.edits.line(),
-        Some(Line::Undo {
-            renamed: false,
-            count: 2
-        })
-    );
+    // (the trashes are the app's stack, not the Viewer's: nothing is left on its offer)
+    assert_eq!(v.edits.line(), None);
 }
 
 #[test]
-fn ac_tr_2_ctrl_z_in_the_name_field_does_not_undo_a_trash() {
+fn ac_tr_2_ctrl_z_in_the_name_field_does_not_undo_a_rename() {
     let mut v = viewer(4, 1);
-    trashed(&mut v, p(1));
+    renamed(&mut v, p(1), PathBuf::from("/p/new.jpg"));
     let _ = send(&mut v, Act::Rename);
     let _ = send(&mut v, Act::Undo);
     assert!(!v.edits.busy);
-    assert!(v.edits.undo.live(), "the trash is still on offer");
+    assert!(v.edits.undo.live(), "the rename is still on offer");
 }
 
 #[test]
@@ -651,13 +609,10 @@ fn ac_tr_5_real_files_a_trash_and_an_undo_round_trip_through_the_jobs() {
     trashed_for_real(&mut v, jobs::trash(a.clone()));
     assert!(!a.exists(), "gone from its folder");
     assert_eq!(v.files, vec![b.clone()]);
-    // Undo: the job puts it back at its exact path
-    let _ = send(&mut v, Act::Undo);
-    let Done::Restored(each) = jobs::restore(vec![(a.clone(), 0)]) else {
-        panic!("restore answers Restored")
-    };
-    assert!(each[0].2.is_ok(), "{:?}", each[0].2);
-    send(&mut v, Act::Done(Done::Restored(each)));
+    // Undo (the app's): the one restore job puts it back at its exact path
+    let each = crate::files::restore_many(vec![a.clone()]);
+    assert!(each[0].1.is_ok(), "{:?}", each[0].1);
+    let _ = v.put_back(vec![(a.clone(), 0, Ok(()))]);
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "A");
     assert_eq!(v.files, vec![a.clone(), b.clone()]);
     assert!(b.exists(), "the other file was never touched");
@@ -758,6 +713,15 @@ fn ac_tr_4_nothing_in_this_feature_removes_a_file() {
                 "MOVEFILE_REPLACE_EXISTING",
             ] {
                 if (bad == "unlink" && unlink_ok) || (bad == "remove_file" && store) {
+                    continue;
+                }
+                // (Nyra's Trash: the one purge of an OS trash item lives in `trash/purge.rs`, which
+                // the platform's own source scan holds to its trash-folder check)
+                if bad == "purge"
+                    && f.to_string_lossy()
+                        .replace('\\', "/")
+                        .contains("lucidra-platform/src/trash")
+                {
                     continue;
                 }
                 assert!(!line.contains(bad), "{}:{}: {bad}", f.display(), n + 1);

@@ -521,6 +521,9 @@ pub mod media {
     pub const CARD_EDGE_LIGHT: Color = Color::from_rgba8(15, 23, 42, 0.18);
     /// `SELECT_RING` (§8.2): a 2 px `accent` ring outside a 2 px `widget` gap, round a tile of
     /// `TILE_RADIUS` (the ring's radius is the tile's + 4).
+    /// The empty ring of a selectable tile (`LibrarySelection.dc.html` line 47): a dark scrim
+    /// behind its white 2 px edge, so it reads on any picture.
+    pub const PICK_RING_FILL: Color = Color::from_rgba(0.031, 0.047, 0.094, 0.35);
     pub const SELECT_RING: f32 = 2.0;
     pub const SELECT_GAP: f32 = 2.0;
     pub const TILE_RADIUS: f32 = 6.0;

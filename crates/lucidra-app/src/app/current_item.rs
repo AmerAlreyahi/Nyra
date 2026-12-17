@@ -399,10 +399,6 @@ impl State {
     }
 
     pub(crate) fn viewer_msg(&mut self, msg: viewer::Msg) -> Task<Message> {
-        // Move to Trash asks first when Settings says so (AC-SET2-3)
-        if self.trash_asked(&msg) {
-            return Task::none();
-        }
         // Show in folder (the error card) and Copy path (the info panel) say how they went
         // (AC-UXF-7): the failure line, the Copied note
         match msg {
@@ -455,17 +451,34 @@ impl State {
         }
         let rtl = self.rtl();
         self.viewer.held = self.viewer_held();
-        let (task, fx) = self.viewer.update(msg, &mut self.settings.viewer, rtl);
+        let (task, mut fx) = self.viewer.update(msg, &mut self.settings.viewer, rtl);
         if fx.save {
             self.remember();
         }
-        // the library follows the files that left, came back or were renamed
-        let follow: Vec<_> = fx.changed.iter().map(|c| self.library.changed(c)).collect();
+        // the Viewer's trashes go on the app's one Undo stack, each its own batch (the catalog still
+        // holds the files here: their asset and name are read before the library drops them)
+        let mut record = Vec::new();
+        for (path, at) in std::mem::take(&mut fx.trashed) {
+            let t = self.target_of(path, at);
+            record.push(self.record_trashed(vec![t]));
+        }
+        // Del asked: the delete card first (or straight through)
+        let ask = match fx.ask_trash.take() {
+            Some((path, at)) => {
+                let files = vec![self.target_of(path, at)];
+                self.ask_trash(crate::select::Ask {
+                    files,
+                    viewer: true,
+                })
+            }
+            None => Task::none(),
+        };
+        // the library follows the files that left, came back or were renamed (one catalog update)
+        let follow = self.library.changed_many(&fx.changed).map(Message::Library);
         Task::batch(
-            follow
+            record
                 .into_iter()
-                .map(|t| t.map(Message::Library))
-                .chain([task.map(Message::Viewer)]),
+                .chain([follow, ask, task.map(Message::Viewer)]),
         )
     }
 }

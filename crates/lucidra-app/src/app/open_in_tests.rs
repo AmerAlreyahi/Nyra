@@ -43,6 +43,7 @@ fn library() -> Catalog {
         date: 20_400 * 86_400,
         duration_ms: 0,
         favorite: false,
+        file: 0,
     });
     cat.timeline.push(0);
     cat

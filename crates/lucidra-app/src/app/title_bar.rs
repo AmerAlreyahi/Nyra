@@ -95,7 +95,7 @@ impl State {
     }
 
     /// Notes what has the keyboard focus (a dialog opened over it).
-    pub(super) fn remember_focus(&mut self) -> Task<Message> {
+    pub(crate) fn remember_focus(&mut self) -> Task<Message> {
         self.focus_before = None;
         iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::find_focused())
             .map(Message::FocusedBefore)

@@ -354,7 +354,7 @@ fn toolbar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Icon::Trash,
             s.v_trash,
             "Del",
-            Some(vm(Msg::Files(Act::Trash))),
+            Some(vm(Msg::Files(Act::Ask))),
         ))]),
     ])
 }

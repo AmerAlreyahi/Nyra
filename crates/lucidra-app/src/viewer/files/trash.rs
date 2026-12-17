@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Move to trash (AC-TR-1): Del, the toolbar's button and the menu's row.
-use super::undo::Entry;
 use super::*;
 
 impl Viewer {
@@ -42,6 +41,8 @@ impl Viewer {
         }
         fx.changed.push(Change::Removed(path.clone()));
         let Some(at) = self.files.iter().position(|p| *p == path) else {
+            // (not in the Viewer's list: still on the stack, to be put back)
+            fx.trashed.push((path, 0));
             return Task::none();
         };
         let leaving = at == self.index;
@@ -63,9 +64,8 @@ impl Viewer {
             self.snap();
             self.menu = false;
         }
-        self.edits
-            .undo
-            .push(Entry::Trashed { path, at }, Instant::now());
+        // (the app's one Undo stack takes it: `Effects::trashed`)
+        fx.trashed.push((path, at));
         self.want()
     }
 }

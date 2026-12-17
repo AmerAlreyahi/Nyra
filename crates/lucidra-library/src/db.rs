@@ -15,6 +15,7 @@ use crate::identity::{self, missing};
 use crate::kind::Kind;
 use crate::pathbytes;
 use crate::search;
+use crate::trash;
 
 /// SQLite's connection type (tests and tools that open the catalog as another program would).
 pub type RawConnection = Connection;
@@ -164,6 +165,8 @@ pub const MIGRATIONS: &[&str] = &[
     // 8: PEOPLE schema (docs/specs/people.md): people, faces (keyed on the permanent assets.id),
     // face_rejects.
     crate::people::MIGRATION,
+    // 9: Nyra's own 30-day Trash (docs/specs/trash.md): one row per file moved to the OS trash.
+    trash::MIGRATION,
 ];
 
 /// SQL that takes a catalog back to schema 4 (tests make the catalogs of older versions with it,
@@ -171,6 +174,7 @@ pub const MIGRATIONS: &[&str] = &[
 /// first (8: people; 7: sidecars; 6: tags, ml_done, the facts columns), then 5.
 #[doc(hidden)]
 pub const UNDO_MIGRATION_5: &str = "
+    DROP TABLE trash;
     DROP TABLE face_rejects;
     DROP TABLE faces;
     DROP TABLE people;

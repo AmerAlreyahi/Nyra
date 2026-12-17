@@ -355,6 +355,11 @@ pub struct Effects {
     pub save: bool,
     /// Files that left, came back or were renamed: the library follows.
     pub changed: Vec<files::Change>,
+    /// Files the Viewer trashed and the place each had in its list: the app's one Undo stack
+    /// takes them (they stay undoable after the Viewer closes).
+    pub trashed: Vec<(std::path::PathBuf, usize)>,
+    /// Del asked to trash this photo (and its place): the app shows the delete card first.
+    pub ask_trash: Option<(std::path::PathBuf, usize)>,
 }
 
 /// The photo a step has just left, kept to be drawn while it fades and drifts out (`SLIDE`,

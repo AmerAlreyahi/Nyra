@@ -293,6 +293,11 @@ impl Grid {
         Some((items.1 - 1, frac))
     }
 
+    /// The gap between tiles of a row.
+    pub fn gap(&self) -> f32 {
+        self.gap
+    }
+
     /// The top of section `s`'s heading (or its first row).
     pub fn section_y(&self, s: u32) -> Option<f32> {
         let row = *self.heads.get(s as usize)?;

@@ -5,7 +5,15 @@
 # made from pixels, or an explicit upload, anywhere else can land mid-animation and stall frames.
 # Use `lucidra_kit::upload::handle` to make a handle and `viewer::upload::send` to upload one;
 # those two places carry the only `#[allow]`s.
+# One trash path and one undo path for the whole app (docs/specs/selection.md, "Fix once, guard
+# forever"): only `lucidra-app/src/files.rs` calls the platform's trash, with an `#[allow]`.
 disallowed-methods = [
     { path = "iced_core::image::Handle::from_rgba", reason = "make pixels a handle with `lucidra_kit::upload::handle`: uploads belong to the Viewer's scheduler (AC-OL-2)" },
     { path = "iced_runtime::image::allocate", reason = "upload through `viewer::upload::send`: the scheduler holds uploads while motion runs (AC-OL-2)" },
+    { path = "lucidra_platform::trash::trash", reason = "move files to the trash through crate::files::trash_many" },
+    { path = "lucidra_platform::trash::restore", reason = "put files back through crate::files::restore_many" },
+    { path = "lucidra_platform::trash::restore_many", reason = "put files back through crate::files::restore_many" },
+    { path = "lucidra_platform::trash::handles", reason = "handles come through crate::files::find_handles" },
+    { path = "lucidra_platform::trash::restore_exact", reason = "restore through crate::files::restore_rows" },
+    { path = "lucidra_platform::trash::purge_exact", reason = "the one purge is crate::files::purge" },
 ]

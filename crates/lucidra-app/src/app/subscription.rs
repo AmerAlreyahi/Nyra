@@ -67,6 +67,17 @@ impl State {
         if self.animating() {
             subs.push(lucidra_kit::motion::frames().map(Message::Tick));
         }
+        // (the Undo toast's clock and a failure's line: a slow beat only while one is up)
+        if self.undo.live() || self.trash_failed.is_some() {
+            subs.push(
+                lucidra_kit::motion::beats().map(|t| Message::Undo(crate::undo::Msg::Beat(t))),
+            );
+        }
+        if self.trash.note.is_some() {
+            subs.push(
+                lucidra_kit::motion::beats().map(|t| Message::Trash(crate::trash::Msg::Beat(t))),
+            );
+        }
         if self.current.needs_beat(self.song_may_hide()) {
             subs.push(
                 lucidra_kit::motion::beats().map(|t| Message::Current(current::Msg::Beat(t))),
@@ -129,6 +140,7 @@ impl State {
         self.fades.moving()
             // (levels held during the motion are let go a frame at a time)
             || self.viewer.holding()
+            || self.select.sweeping()
             || self.video.zoom_gliding()
             || self.viewer.gliding()
             || self.viewer.sliding(self.now)

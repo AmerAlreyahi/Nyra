@@ -32,6 +32,7 @@ pub mod thumbs;
 mod thumbs_film_tests;
 #[cfg(test)]
 mod thumbs_tiers_tests;
+pub mod trash;
 pub mod walk;
 pub mod xmp;
 
@@ -69,6 +70,14 @@ pub enum Cmd {
     Hold(u8),
     /// Settings › Library › Smart categories › Write tags to XMP sidecars (AC-TAG-13).
     SetXmp(bool),
+    /// Files Nyra moved to the OS trash: recorded in one batch (docs/specs/trash.md).
+    Trash(Vec<trash::New>),
+    /// The OS handles found for recorded files.
+    Handles(Vec<(trash::Key, Vec<u8>)>),
+    /// Rows forgotten (restored, expired, emptied, or gone outside Nyra).
+    Untrash(Vec<trash::Key>),
+    /// Asks for every row (answered with `Event::TrashRows` carrying this number).
+    ListTrash(u64),
 }
 
 /// Why a folder was not added.
@@ -177,6 +186,10 @@ pub enum Event {
     },
     /// Number of tagged photos in the catalog (for the XMP confirm card, AC-TAG-13).
     TaggedPhotos(u32),
+    /// The Trash record's size, after every change and once after the database opens.
+    Trash(trash::Summary),
+    /// The Trash record's rows (newest first), for `Cmd::ListTrash(generation)`.
+    TrashRows(u64, Arc<[trash::Row]>),
 }
 
 /// How the library works (Settings).
@@ -436,6 +449,9 @@ impl Core {
             db::Opened::Fine => None,
             db::Opened::Replaced(p) => Some(p),
         })));
+        if let Ok(s) = writer.trash_summary() {
+            self.emit(Event::Trash(s));
+        }
         let mut run = Run {
             writer,
             gate: Arc::new(index::Gate::default()),
@@ -564,6 +580,17 @@ impl Core {
                 }
             });
         tx
+    }
+
+    /// Runs a write of the Trash record, then tells the app its new size.
+    fn trash_write(&self, run: &mut Run, f: impl FnOnce(&mut db::Writer) -> rusqlite::Result<()>) {
+        if let Err(e) = f(&mut run.writer) {
+            eprintln!("nyra: trash write failed: {e}");
+            self.emit(Event::WriteFailed(e.to_string()));
+        }
+        if let Ok(s) = run.writer.trash_summary() {
+            self.emit(Event::Trash(s));
+        }
     }
 
     fn rows(&self, run: &mut Run, stamp: i64, rows: Vec<db::Row>) {
@@ -698,6 +725,19 @@ impl Core {
             Cmd::Hold(bits) => self.hold.set_reasons(bits),
             Cmd::Pause => self.hold.raise(gate::USER),
             Cmd::Resume => self.hold.lower(gate::USER),
+            Cmd::Trash(rows) => {
+                self.trash_write(run, |w| w.trash_add(&rows));
+            }
+            Cmd::Handles(rows) => {
+                self.trash_write(run, |w| w.trash_handles(&rows));
+            }
+            Cmd::Untrash(keys) => {
+                self.trash_write(run, |w| w.trash_remove(&keys));
+            }
+            Cmd::ListTrash(generation) => match run.writer.trash_rows() {
+                Ok(rows) => self.emit(Event::TrashRows(generation, rows.into())),
+                Err(e) => eprintln!("nyra: trash list failed: {e}"),
+            },
             Cmd::Cancel => {
                 self.hold.lower(gate::USER);
                 run.queue.clear();

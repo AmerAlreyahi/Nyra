@@ -136,7 +136,7 @@ pub(super) fn head<'a>(
     s: &'static Strings,
 ) -> Element<'a, Message> {
     match shape.grouping() {
-        Grouping::Day => section_head(&state.library, which, sec, h, shape.thin_heads(), s),
+        Grouping::Day => section_head(state, which, sec, h, shape.thin_heads(), s),
         by => crate::zoom::view::group_head(state, ord, by, sec, h, s),
     }
 }

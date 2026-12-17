@@ -7,6 +7,8 @@ use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Shell, Widget, overlay, renderer};
 use iced::{Element, Event, Point, Rectangle, Size, Vector, mouse};
 
+pub use super::drag_area::{SLOP, Sweep, area};
+
 /// What one event did to a drag; the `f32` is the thumb's wanted top, in window coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Step {

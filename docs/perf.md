@@ -1316,6 +1316,20 @@ Notes:
 - `iced` 0.14 allocates a fresh `Handle` id per frame (marked `ponytail:` in `viewer/anim/update.rs`); dropping evicted `FrameEntry`s releases their `Allocation` immediately so GPU texture count stays bounded by the ring.
 - Real-GPU playback smoothness and VRAM read-back on Windows/Ubuntu: pending owner manual test.
 
+## Selection (docs/specs/selection.md, AC-SEL-8)
+
+Command: `cargo test --release -p lucidra-app --lib ac_sel_8 -- --nocapture` (release build, Linux container, a generated 100,000-photo catalog; `select::tests::ac_sel_8_budgets_at_100k`). The same test runs in CI in a debug build with the ceilings ×10, as `grid_tests.rs:112`.
+
+| Metric | Measured | Budget |
+|---|---|---|
+| Select all, 100k items | 6 ms (first draft 18 ms: the set grew while filling, now sized once) | ≤ 50 ms |
+| Shift-range across the whole grid (item 0 → 99,999; item 10 → 90,000 in `ac_sel_2_range_crosses_unbuilt_rows`) | 3 ms | ≤ 50 ms |
+| `reconcile` (a new catalog, a filter chip or a new search with all 100k selected) | **207 ms → 5 ms** (−97.6 %, 41× faster: one lookup per shown item, the set is rebuilt only when something dropped out) | ≤ 50 ms |
+| Day counts and the bar's "N selected" | counted once per change (the cache is keyed by the selection's revision, the catalog generation, the filter and the search), formatted when the selection or the language changes: a frame counts and formats nothing (`day_counts` returns the same `Rc` twice in the test) | no per-frame allocation |
+| Idle while selecting | no timer and no frame clock: `animating()` is false with a selection open (`ac_sel_8_selecting_asks_for_no_clock`); the frame clock runs only while a rectangle is held near the grid's edge | idle CPU ~0 % |
+| Trashing 1,000 files | one worker thread, one catalog copy (`Catalog::without_many`, one pass) and one rescan per root, one OS-trash listing for Undo all (`restore_many`) | no per-file copy or listing |
+
+Not measured here: the frame time of a real GPU window while 100k tiles' worth of rows scroll with a selection open (a built tile asks one hash lookup, only while selecting), Windows and macOS.
 ## Stable item identity (ADR 0024, 2026-12-17)
 
 `cargo run --release -p lucidra-library --example index_bench -- 10000 <dir>`, three runs each, same box, before = `origin/main` a1c10cbb.

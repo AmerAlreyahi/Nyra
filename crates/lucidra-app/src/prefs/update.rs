@@ -7,24 +7,6 @@ use super::Msg;
 use crate::app::{Message, State};
 
 impl State {
-    /// Every Move to Trash comes through here first (AC-SET2-3): with "Ask before moving to Trash"
-    /// on, the confirm card opens and the move waits for its answer. `true`: asked, do not go on.
-    pub(crate) fn trash_asked(&mut self, msg: &crate::viewer::Msg) -> bool {
-        use crate::viewer::{Key, Msg as V, files::Act};
-        let trash = matches!(msg, V::Files(Act::Trash) | V::Key(Key::Trash));
-        if !trash || self.prefs.trash_go || !self.settings.general.ask_trash {
-            return false;
-        }
-        // (nothing to move, or the card is already open: the press does nothing)
-        if self.viewer.can_trash() && self.prefs.trash.is_none() {
-            self.prefs.trash = Some(super::TrashAsk {
-                msg: msg.clone(),
-                dont_ask: false,
-            });
-        }
-        true
-    }
-
     pub(crate) fn prefs_msg(&mut self, msg: Msg) -> Task<Message> {
         let s = &mut self.settings;
         match msg {
@@ -84,10 +66,7 @@ impl State {
                     self.settings.general.ask_trash = false;
                     self.remember();
                 }
-                self.prefs.trash_go = true;
-                let task = self.viewer_msg(ask.msg);
-                self.prefs.trash_go = false;
-                return task;
+                return self.trash_now(ask.ask);
             }
             Msg::Update(act) => return self.update_act(act),
         }

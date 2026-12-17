@@ -255,7 +255,7 @@ impl State {
     }
 
     /// A message for the library; what it asks of the app (open, save) is done here.
-    pub(super) fn library_msg(&mut self, msg: library::Msg) -> Task<Message> {
+    pub(crate) fn library_msg(&mut self, msg: library::Msg) -> Task<Message> {
         // (a year card's cover opens nothing: it zooms to that year's months)
         if let library::Msg::Open(item, _, library::From::Cover) = msg {
             return match self

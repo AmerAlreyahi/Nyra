@@ -47,8 +47,10 @@ pub enum Msg {
 /// A Move to Trash waiting for its answer.
 #[derive(Debug, Clone)]
 pub struct TrashAsk {
-    /// What the Viewer was asked to do, replayed on Move to Trash.
-    pub msg: crate::viewer::Msg,
+    /// What was asked to move (a selection, a tile, the Viewer's file), done on Move to Trash.
+    pub ask: crate::select::Ask,
+    /// The action's name: "Move to Trash", or "Move 5 items to Trash".
+    pub name: String,
     /// "Don't ask again" is ticked.
     pub dont_ask: bool,
 }
@@ -60,11 +62,9 @@ pub struct Prefs {
     pub reset_ask: bool,
     /// The updater's last word, drawn by General › Updates (`State::follow_updates` writes it).
     pub update_row: UpdateRow,
-    /// The Move to Trash card, while it is open. One card for every Move to Trash (the Viewer's Del
-    /// today; the grid's selection joins with SEL).
+    /// The Move to Trash card, while it is open. One card for every Move to Trash (a grid's selection,
+    /// a tile's menu, the Viewer's Del: `State::ask_trash`).
     pub trash: Option<TrashAsk>,
-    /// The card said Move to Trash: the replayed message is not asked about again.
-    pub trash_go: bool,
     /// The language dropdowns' options (`langs.rs`), kept current by `State::update`.
     pub langs: langs::Lists,
     /// Writes the OS's start-up entry (a real run only: tests and goldens touch no OS state).

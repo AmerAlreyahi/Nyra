@@ -99,7 +99,9 @@ impl Harness {
                     | Event::SidecarProgress { .. }
                     | Event::SidecarIdle
                     | Event::SidecarFailed { .. }
-                    | Event::TaggedPhotos(_),
+                    | Event::TaggedPhotos(_)
+                    | Event::Trash(_)
+                    | Event::TrashRows(..),
                 ) => {}
                 Ok(Event::InUse) => panic!("the catalog is in use"),
                 Ok(Event::Opened(r)) => assert!(r.is_ok(), "opened: {r:?}"),

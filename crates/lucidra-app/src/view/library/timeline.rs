@@ -10,7 +10,9 @@ pub fn timeline<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messag
     let title = s.timeline;
     let kind = Body::of(lib);
     let mode = state.settings.library.layout;
-    let switch = (kind == Body::Grid).then(|| layout_switch(state, s, mode));
+    let switch = (kind == Body::Grid).then(|| {
+        crate::select::view::head_end(state, s, Which::Timeline, || layout_switch(state, s, mode))
+    });
     let content = move |k: &Body| -> Element<'a, Message> {
         match k {
             Body::Waiting => Space::new().width(Fill).height(Fill).into(),
@@ -40,7 +42,8 @@ pub fn dated_page<'a>(
     empty: impl Fn() -> Element<'a, Message> + 'a,
 ) -> Element<'a, Message> {
     let mode = state.settings.library.layout;
-    let switch = (kind == Body::Grid).then(|| layout_switch(state, s, mode));
+    let switch = (kind == Body::Grid)
+        .then(|| crate::select::view::head_end(state, s, which, || layout_switch(state, s, mode)));
     let content = move |k: &Body| -> Element<'a, Message> {
         match k {
             Body::Waiting => Space::new().width(Fill).height(Fill).into(),
@@ -179,7 +182,8 @@ pub fn dated_grid<'a>(
         Zoom::Years => Space::new().width(RAIL_W).into(),
         _ => rail(state, s, &grid, which, shape, y, h),
     };
-    let body = container(dir::row([area.into(), rail])).padding(dir::pad(Padding {
+    let area = crate::select::view::sweepable(state, which, area);
+    let body = container(dir::row([area, rail])).padding(dir::pad(Padding {
         top: 0.0,
         right: RAIL_END,
         bottom: 0.0,

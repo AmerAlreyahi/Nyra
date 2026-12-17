@@ -13,6 +13,22 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
   Skip, and Skip keeps what you already chose. After an update a What's new card lists the
   release; a 6-mark tour points at where things are. Everything is local: the guide makes no
   network call. Arabic and the other nine languages carry its words.
+- **Nyra's Trash, kept 30 days:** every file Nyra moves to the OS trash is recorded, and the Trash
+  page lists them (newest first, how long ago, days left) with Restore for one, a selection or all,
+  and Empty Trash… (asks first). After 30 days Nyra deletes what it put in the OS trash for good;
+  anything else in the OS trash is never touched. A file restored or emptied outside Nyra is noticed
+  when the library goes idle, when the page opens and once a day (no polling). A trash on an
+  unplugged drive is kept, shown as Disconnected. On macOS, Restore is not available yet.
+- **Select many, in every grid** (Timeline, Folders, Videos, Search, Favorites): Ctrl/Cmd-click, the
+  check circle on a tile, Shift-click for a range, Ctrl/Cmd+A, a rectangle dragged over the empty
+  space (it scrolls the grid near the edges), or right-click › Select. Arrows, Space, Enter, Delete
+  and Esc work on the focused tile. A bar at the bottom has Favorite, Trash and clear; each day has
+  Select day. Filters and searches keep only what is still shown.
+- **Move to Trash asks first** (the new card, with "Don't ask again"; Settings › General › Ask before
+  moving to Trash brings it back), for a selection, a tile's menu and the Viewer's Del.
+- **One Undo for every delete:** "7 moved to Trash · Undo all"; the arrow opens the last five, each
+  with its own Undo; Ctrl/Cmd+Z puts back the last delete. The Viewer's deletes stay undoable after
+  it closes. Undo all reads the OS trash once, however many files.
 
 ## [0.1.0] - 2026-12-16
 

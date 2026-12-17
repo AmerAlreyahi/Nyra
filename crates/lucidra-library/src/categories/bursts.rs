@@ -6,7 +6,7 @@ use std::path::Path;
 
 use rusqlite::{Connection, params};
 
-use crate::db::{self, Row};
+use crate::db::Row;
 use crate::ident::{self, Id};
 use crate::kind::Kind;
 use crate::pathbytes;

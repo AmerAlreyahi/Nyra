@@ -65,7 +65,9 @@ pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let end = grid.then(|| {
         dir::row([
             text::sub(Role::META, count(hits, s)).into(),
-            layout_switch(state, s, mode),
+            crate::select::view::head_end(state, s, Which::Search, || {
+                layout_switch(state, s, mode)
+            }),
         ])
         .spacing(16)
         .align_y(Center)

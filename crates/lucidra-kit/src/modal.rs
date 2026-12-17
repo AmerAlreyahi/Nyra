@@ -279,6 +279,39 @@ pub fn over_fading<'a, Message: Clone + 'a>(
     )
 }
 
+/// `over_fading` with the card standing `lift` px above the window's bottom edge, centred left to
+/// right (the delete card, `docs/specs/selection.md` AC-SEL-5: over the grid's action bar, not in
+/// the middle of the photos).
+pub fn over_fading_low<'a, Message: Clone + 'a>(
+    base: Element<'a, Message>,
+    card: impl FnOnce() -> Element<'a, Message>,
+    close: Message,
+    alpha: f32,
+    shift: super::fade::Shift,
+    inert: bool,
+    lift: f32,
+) -> Element<'a, Message> {
+    layered(
+        base,
+        || {
+            container(opaque(card()))
+                .width(Fill)
+                .height(Fill)
+                .center_x(Fill)
+                .align_bottom(Fill)
+                .padding(iced::Padding {
+                    bottom: lift,
+                    ..iced::Padding::ZERO
+                })
+                .into()
+        },
+        close,
+        alpha,
+        shift,
+        inert,
+    )
+}
+
 #[cfg(test)]
 #[path = "modal_tests.rs"]
 mod tests;

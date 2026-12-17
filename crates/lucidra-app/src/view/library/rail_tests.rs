@@ -50,6 +50,7 @@ fn state() -> State {
         date: 1_650_000_000 + (3_000 - n as i64) * 86_400 / 2,
         duration_ms: 0,
         favorite: false,
+        file: 0,
     };
     let items: Vec<Item> = (0..3_000).map(item).collect();
     let cat = Catalog {

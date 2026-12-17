@@ -290,7 +290,12 @@ impl Library {
             }
             Event::Roots(states) => self.states = states.into_iter().collect(),
             Event::Progress(p) => self.progress = Some(p),
-            Event::Idle => self.progress = None,
+            Event::Idle => {
+                self.progress = None;
+                self.idles += 1;
+            }
+            Event::Trash(sum) => self.trash_summary = sum,
+            Event::TrashRows(g, rows) => self.trash_rows = Some((g, rows)),
             // (the Activity model's: `activity::feed`)
             Event::Unreadable { .. } => {}
             Event::Refused(r) => self.refusal = Some(r),
