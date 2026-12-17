@@ -54,7 +54,7 @@ fn tagged(n: u32) -> Reply {
     Reply::Tagged {
         phash: u64::from(n) + 1,
         tags: vec![Scored {
-            id: if n % 2 == 0 { "cat" } else { "dog" }.into(),
+            id: if n.is_multiple_of(2) { "cat" } else { "dog" }.into(),
             score: 0.5,
         }],
     }
@@ -495,9 +495,7 @@ fn ac_tag_5_d_a_helper_that_dies_on_one_item_makes_it_unreadable_not_the_run_fai
     assert_eq!(w.q::<i64>("SELECT count(*) FROM ml_done"), 6);
     assert_eq!(w.q::<i64>("SELECT count(*) FROM tags"), 5);
     assert_eq!(
-        w.q::<String>(&format!(
-            "SELECT model FROM ml_done ORDER BY at, asset_id LIMIT 1"
-        )),
+        w.q::<String>("SELECT model FROM ml_done ORDER BY at, asset_id LIMIT 1"),
         MODEL
     );
 }

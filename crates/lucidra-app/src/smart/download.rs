@@ -124,7 +124,11 @@ pub fn fetch(j: &Job) -> Result<PathBuf, Error> {
         if got < m.bytes {
             return Err(Error::Truncated);
         }
-        let digest: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        let digest: String = hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         if digest != m.sha256 {
             let _ = fs::remove_file(&part);
             return Err(Error::Hash);
@@ -134,6 +138,10 @@ pub fn fetch(j: &Job) -> Result<PathBuf, Error> {
     }
     Err(Error::Truncated)
 }
+
+#[cfg(test)]
+#[path = "download_tests.rs"]
+mod tests;
 
 /// `Content-Range: bytes <from>-<last>/<total>` starts at `from`.
 fn starts_at(range: Option<&str>, from: u64) -> bool {

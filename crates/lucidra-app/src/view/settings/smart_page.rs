@@ -51,7 +51,11 @@ fn row(state: &State, s: &'static Strings) -> Row {
         }
         Status::NeedsDownload => {
             r.line = i18n::fmt(s.smart_need_dl, &[&size]);
-            r.button = btn(&i18n::fmt(s.smart_download, &[&size]), SmartMsg::Download, Kind::Accent);
+            r.button = btn(
+                &i18n::fmt(s.smart_download, &[&size]),
+                SmartMsg::Download,
+                Kind::Accent,
+            );
         }
         Status::Downloading { got, total } => {
             r.line = i18n::fmt(s.smart_dl, &[&mb(got), &mb(total)]);
@@ -213,7 +217,11 @@ pub(super) fn smart<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Me
                 .map_or_else(|| root.path.to_string_lossy(), |n| n.to_string_lossy())
                 .into_owned();
             let ticked = !sm.roots_off.contains(&root.id);
-            tick(name, ticked, live.then_some(SmartMsg::Folder(root.id, !ticked)))
+            tick(
+                name,
+                ticked,
+                live.then_some(SmartMsg::Folder(root.id, !ticked)),
+            )
         })
         .collect();
     let kinds: Vec<Element<'a, Message>> = vec![

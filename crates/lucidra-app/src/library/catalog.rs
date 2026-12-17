@@ -31,8 +31,13 @@ impl Library {
                 let _ = events.unbounded_send(Inbox::Event(e));
             },
         );
-        self.smart
-            .start(data_for_smart, cache.clone(), to.clone(), handle.tag_sink(), smart);
+        self.smart.start(
+            data_for_smart,
+            cache.clone(),
+            to.clone(),
+            handle.tag_sink(),
+            smart,
+        );
         self.handle = Some(handle);
         if let Some(dir) = &cache {
             trim_later(dir.clone(), s.cache_bytes(), to.clone());

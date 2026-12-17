@@ -416,8 +416,10 @@ fn ac_tag_8_the_real_model_agrees_with_its_reference_and_tags_the_fixtures() {
         let f32s = |name: &str| -> Vec<f32> {
             std::fs::read(dir.join(name))
                 .unwrap()
-                .chunks_exact(4)
-                .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| f32::from_le_bytes(*b))
                 .collect()
         };
         let (input, want) = (
@@ -443,4 +445,57 @@ fn ac_tag_8_the_real_model_agrees_with_its_reference_and_tags_the_fixtures() {
     }
     ms.sort_by(f64::total_cmp);
     eprintln!("PERF pe_embed_median_ms={:.1}", ms[ms.len() / 2]);
+}
+
+/// AC-TAG-9, the measuring tool: reads `NYRA_EVAL_CSV` (`<image path>,<acceptable ids joined by
+/// '|'>` per line), makes the 320 px tier of each image the way the library does, tags it with the
+/// real model and prints per-category precision (a tag counts when it is among the acceptable ids).
+/// A category with at least 10 samples and precision under 0.70 is printed as "FAILS": it goes into
+/// `cats::DISABLED` (or gets a `cats.2` threshold). Scripts and the result: docs/perf.md.
+#[test]
+#[ignore = "needs the model files (NYRA_MODELS) and NYRA_EVAL_CSV"]
+fn ac_tag_9_category_precision_on_an_evaluation_set() {
+    let models = models_dir().expect("NYRA_MODELS");
+    let csv =
+        std::fs::read_to_string(std::env::var("NYRA_EVAL_CSV").expect("NYRA_EVAL_CSV")).unwrap();
+    let pe = lucidra_tag::pe::Pe::load(&models).unwrap();
+    let table = lucidra_tag::cats::table();
+    use std::collections::BTreeMap;
+    let mut per: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+    let (mut photos, mut tagged, mut hit) = (0u32, 0u32, 0u32);
+    for line in csv.lines().filter(|l| !l.trim().is_empty()) {
+        let (path, ok) = line.split_once(',').unwrap();
+        let ok: Vec<&str> = ok.split('|').collect();
+        let Ok(rgba) = thumb::make(
+            Path::new(path),
+            &lucidra_media::image::Ticket::new(),
+            |_| {},
+        ) else {
+            eprintln!("skipped {path}");
+            continue;
+        };
+        photos += 1;
+        let tags = table.score(&pe.embed(&rgba).unwrap());
+        if tags.iter().any(|t| ok.contains(&t.id.as_str())) {
+            hit += 1;
+        }
+        for t in &tags {
+            let e = per.entry(t.id.clone()).or_default();
+            e.1 += 1;
+            if ok.contains(&t.id.as_str()) {
+                e.0 += 1;
+            }
+            tagged += 1;
+        }
+    }
+    let good: u32 = per.values().map(|v| v.0).sum();
+    println!(
+        "EVAL photos={photos} tags={tagged} precision={:.3} photos_with_a_right_tag={hit}",
+        f64::from(good) / f64::from(tagged.max(1))
+    );
+    for (id, (tp, n)) in &per {
+        let p = f64::from(*tp) / f64::from(*n);
+        let verdict = if *n >= 10 && p < 0.70 { "FAILS" } else { "" };
+        println!("EVAL {id:<16} n={n:<3} precision={p:.2} {verdict}");
+    }
 }

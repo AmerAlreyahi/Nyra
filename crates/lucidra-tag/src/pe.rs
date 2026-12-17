@@ -77,7 +77,7 @@ pub fn preprocess(rgba: &Rgba) -> Result<Vec<f32>, String> {
         return Err("empty picture".into());
     }
     let mut rgb = Vec::with_capacity((w * h * 3) as usize);
-    for p in rgba.pixels.chunks_exact(4).take((w * h) as usize) {
+    for p in rgba.pixels.as_chunks::<4>().0.iter().take((w * h) as usize) {
         rgb.extend_from_slice(&p[..3]);
     }
     let img = image::RgbImage::from_raw(w, h, rgb).ok_or("bad picture")?;

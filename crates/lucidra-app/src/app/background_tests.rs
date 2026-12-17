@@ -15,15 +15,15 @@ fn ac_bg_8_on_close_decides_for_every_input() {
     use OnClose::*;
     let song = Some(Item::Song);
     // (keep, item, tray) -> action
-    assert_eq!(on_close(true, song, true), Hide);
-    assert_eq!(on_close(true, song, false), Minimise);
-    assert_eq!(on_close(false, song, true), Quit);
-    assert_eq!(on_close(false, song, false), Quit);
+    assert_eq!(on_close(true, song, true, false), Hide);
+    assert_eq!(on_close(true, song, false, false), Minimise);
+    assert_eq!(on_close(false, song, true, false), Quit);
+    assert_eq!(on_close(false, song, false, false), Quit);
     for tray in [true, false] {
-        assert_eq!(on_close(true, None, tray), Quit);
-        assert_eq!(on_close(true, Some(Item::Video), tray), Quit);
-        assert_eq!(on_close(false, Some(Item::Video), tray), Quit);
-        assert_eq!(on_close(false, None, tray), Quit);
+        assert_eq!(on_close(true, None, tray, false), Quit);
+        assert_eq!(on_close(true, Some(Item::Video), tray, false), Quit);
+        assert_eq!(on_close(false, Some(Item::Video), tray, false), Quit);
+        assert_eq!(on_close(false, None, tray, false), Quit);
     }
 }
 
@@ -182,4 +182,16 @@ fn ac_bg_6_the_song_ending_while_hidden_keeps_the_app_running() {
         s.bg.hidden,
         "still hidden, still running (ponytail: quit from the tray)"
     );
+}
+
+/// AC-TAG-11: a tagging run the user wants kept going keeps the process like a song does (the tray
+/// where there is one, a minimised window where there is not); without it, closing quits.
+#[test]
+fn ac_tag_11_close_keeps_the_process_for_a_background_run() {
+    use OnClose::*;
+    assert_eq!(on_close(false, None, true, true), Hide);
+    assert_eq!(on_close(false, None, false, true), Minimise);
+    assert_eq!(on_close(false, None, true, false), Quit);
+    assert_eq!(on_close(true, Some(Item::Video), true, false), Quit);
+    assert_eq!(on_close(true, Some(Item::Song), true, false), Hide);
 }

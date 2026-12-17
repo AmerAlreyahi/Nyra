@@ -40,7 +40,10 @@ fn grey32(rgba: &[u8], w: usize, h: usize) -> [[f32; N]; N] {
             let (x0, x1) = (x * w / N, ((x + 1) * w / N).max(x * w / N + 1).min(w));
             let mut sum = 0.0f32;
             for yy in y0..y1 {
-                for px in rgba[(yy * w + x0) * 4..(yy * w + x1) * 4].chunks_exact(4) {
+                for px in rgba[(yy * w + x0) * 4..(yy * w + x1) * 4]
+                    .as_chunks::<4>()
+                    .0
+                {
                     sum += 0.299 * f32::from(px[0])
                         + 0.587 * f32::from(px[1])
                         + 0.114 * f32::from(px[2]);

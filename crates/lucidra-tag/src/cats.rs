@@ -67,8 +67,10 @@ pub fn parse(bin: &[u8], json: &str) -> Option<Table> {
         thresholds.push(c.get("threshold")?.as_f64()? as f32);
     }
     let rows = bin[16..]
-        .chunks_exact(2)
-        .map(|b| f16(u16::from_le_bytes([b[0], b[1]])))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| f16(u16::from_le_bytes(*b)))
         .collect();
     Some(Table {
         ids,

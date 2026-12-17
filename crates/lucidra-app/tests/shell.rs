@@ -1176,7 +1176,11 @@ fn three_folders() -> lucidra_library::Catalog {
     let d = std::env::temp_dir().join(format!("lucidra-smart-golden-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     let (mut w, _) = db::open(&d, db::BUSY).unwrap();
-    for p in ["/home/amer/Pictures", "/media/amer/Phone backup", "/mnt/NAS/Media"] {
+    for p in [
+        "/home/amer/Pictures",
+        "/media/amer/Phone backup",
+        "/mnt/NAS/Media",
+    ] {
         w.add_root(std::path::Path::new(p)).unwrap();
     }
     lucidra_library::catalog::load(&db::open_reader(&d).unwrap()).unwrap()
@@ -1194,15 +1198,47 @@ fn ac_tag_12_settings_library_smart_categories() {
     }
     let update = std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some();
     let states: [(&str, Status, bool, Option<u64>); 10] = [
-        ("running", Status::Running { done: 4210, total: 12480 }, false, Some(25)),
-        ("paused", Status::Paused { done: 4210, total: 12480 }, false, None),
+        (
+            "running",
+            Status::Running {
+                done: 4210,
+                total: 12480,
+            },
+            false,
+            Some(25),
+        ),
+        (
+            "paused",
+            Status::Paused {
+                done: 4210,
+                total: 12480,
+            },
+            false,
+            None,
+        ),
         ("loading", Status::Loading, false, None),
         ("done", Status::Done { total: 12480 }, false, None),
         ("error", Status::Unreadable { files: 3 }, false, None),
-        ("saver", Status::Saver { done: 4210, total: 12480 }, false, None),
+        (
+            "saver",
+            Status::Saver {
+                done: 4210,
+                total: 12480,
+            },
+            false,
+            None,
+        ),
         ("off", Status::Off, false, None),
         ("needs-download", Status::NeedsDownload, false, None),
-        ("downloading", Status::Downloading { got: 12_000_000, total: 31_829_333 }, false, None),
+        (
+            "downloading",
+            Status::Downloading {
+                got: 12_000_000,
+                total: 31_829_333,
+            },
+            false,
+            None,
+        ),
         ("confirm-download", Status::Off, true, None),
     ];
     let mut failed = Vec::new();
@@ -1226,7 +1262,11 @@ fn ac_tag_12_settings_library_smart_categories() {
                     theme,
                     dir,
                 );
-                let n = format!("shell-settings-library-smart-{name}-{}-{}@1x", theme.id(), dir.id());
+                let n = format!(
+                    "shell-settings-library-smart-{name}-{}-{}@1x",
+                    theme.id(),
+                    dir.id()
+                );
                 let path = file(&n);
                 if update {
                     testing::write_png(&path, w, h, &px).unwrap();

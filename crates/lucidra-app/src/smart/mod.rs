@@ -30,21 +30,39 @@ pub enum Status {
     Off,
     /// On, no model on disk yet: "Needs a one-time download".
     NeedsDownload,
-    Downloading { got: u64, total: u64 },
+    Downloading {
+        got: u64,
+        total: u64,
+    },
     DownloadFailed,
     /// Nothing is running; what was done is done (before the first run and after Stop).
     Ready,
     /// The helper is starting.
     Loading,
-    Running { done: u64, total: u64 },
-    Paused { done: u64, total: u64 },
+    Running {
+        done: u64,
+        total: u64,
+    },
+    Paused {
+        done: u64,
+        total: u64,
+    },
     /// Saver mode holds the run (its own bit of the one gate, set by `Msg::Saver`).
-    Saver { done: u64, total: u64 },
-    Done { total: u64 },
+    Saver {
+        done: u64,
+        total: u64,
+    },
+    Done {
+        total: u64,
+    },
     /// Finished, but some files could not be read.
-    Unreadable { files: u64 },
+    Unreadable {
+        files: u64,
+    },
     /// Stopped by three helper deaths (nothing was lost).
-    Stopped { done: u64 },
+    Stopped {
+        done: u64,
+    },
 }
 
 /// What the user and the threads tell the controller.
@@ -84,6 +102,30 @@ pub enum Dl {
     Done(Result<(), download::Error>),
 }
 
+/// Makes an item's 320 px thumbnail when the cache has none and says where it is: the same
+/// pipeline the grid uses (RAW and film frames through their own helpers), on the driver's thread.
+pub fn make_thumb(cache: PathBuf) -> Arc<MakeThumb> {
+    Arc::new(move |item, ticket| {
+        let kind = match item.kind.as_str() {
+            "video" => Kind::Video,
+            _ => Kind::Image,
+        };
+        let id = lucidra_library::ident::parse(&item.content_id)?;
+        let made = lucidra_library::thumbs::load_or_make(
+            &cache,
+            &id,
+            &item.path,
+            kind,
+            ticket,
+            |_| {},
+            &*crate::film_frames::source(ticket),
+        );
+        let file = lucidra_library::thumbs::file(&cache, &id);
+        (matches!(made, lucidra_library::thumbs::Made::Picture(_)) && file.is_file())
+            .then_some(file)
+    })
+}
+
 /// What the controller needs from the running library.
 struct Env {
     data: PathBuf,
@@ -109,6 +151,8 @@ pub struct Smart {
     last: (u64, u64),
     /// A run is going (between `Starting` and its end).
     active: bool,
+    /// The one door to the network (a counting stand-in in the tests).
+    net: Arc<dyn net::Net>,
     /// When the first progress of this run came, and how much was done by then (the pace).
     pace: Option<(std::time::Instant, u64)>,
     /// Minutes left at the run's pace (`None` until there is a pace to say it by).
@@ -142,6 +186,7 @@ impl Default for Smart {
             dl_cancel: Arc::new(AtomicBool::new(false)),
             last: (0, 0),
             active: false,
+            net: Arc::new(net::Http::new()),
             pace: None,
             eta_min: None,
         }
@@ -149,6 +194,11 @@ impl Default for Smart {
 }
 
 impl Smart {
+    /// Tests: the network's stand-in.
+    pub fn set_net(&mut self, net: Arc<dyn net::Net>) {
+        self.net = net;
+    }
+
     /// Shows `status` (the goldens and the view tests; the controller sets it in the app).
     pub fn show(&mut self, status: Status, confirm: bool, eta_min: Option<u64>) {
         self.status = status;
@@ -182,7 +232,9 @@ impl Smart {
     /// The settings changed from outside (a reset): take them.
     pub fn apply(&mut self, cfg: &settings::Smart) {
         self.cfg = cfg.clone();
-        self.switches.categories.store(cfg.categories, Ordering::Relaxed);
+        self.switches
+            .categories
+            .store(cfg.categories, Ordering::Relaxed);
         self.switches.photos.store(cfg.photos, Ordering::Relaxed);
         self.switches.videos.store(cfg.videos, Ordering::Relaxed);
     }
@@ -229,26 +281,7 @@ impl Smart {
             .tagger
             .get_or_insert_with(|| {
                 let (to, cache) = (env.to_app.clone(), env.cache.clone());
-                let make: Arc<MakeThumb> = Arc::new(move |item, ticket| {
-                    let kind = match item.kind.as_str() {
-                        "video" => Kind::Video,
-                        _ => Kind::Image,
-                    };
-                    let id = lucidra_library::ident::parse(&item.content_id)?;
-                    // (the same pipeline the grid uses: RAW and film frames through their helpers)
-                    let made = lucidra_library::thumbs::load_or_make(
-                        &cache,
-                        &id,
-                        &item.path,
-                        kind,
-                        ticket,
-                        |_| {},
-                        &*crate::film_frames::source(ticket),
-                    );
-                    let file = lucidra_library::thumbs::file(&cache, &id);
-                    (matches!(made, lucidra_library::thumbs::Made::Picture(_)) && file.is_file())
-                        .then_some(file)
-                });
+                let make = make_thumb(cache);
                 Arc::new(Tagger::new(
                     env.data.clone(),
                     models::CATEGORIES_ID,
@@ -331,6 +364,7 @@ impl Smart {
     fn download(&mut self) {
         let Some(env) = &self.env else { return };
         self.dl_cancel = Arc::new(AtomicBool::new(false));
+        let net = self.net.clone();
         let (cancel, holds, to, dir) = (
             self.dl_cancel.clone(),
             self.holds.clone(),
@@ -345,7 +379,7 @@ impl Smart {
                 let last = std::cell::Cell::new(std::time::Instant::now());
                 let tell = to.clone();
                 let job = download::Job {
-                    net: &net::Http::new(),
+                    net: &*net,
                     url: &models::url(&models::CATEGORIES),
                     model: &models::CATEGORIES,
                     dir: &dir,
@@ -435,7 +469,8 @@ impl Smart {
             Msg::Resume => {
                 self.holds.set(USER, false);
                 self.holds.set(lucidra_library::gate::SAVER, false);
-                if let Status::Paused { done, total } | Status::Saver { done, total } = self.status {
+                if let Status::Paused { done, total } | Status::Saver { done, total } = self.status
+                {
                     self.status = Status::Running { done, total };
                 }
             }
@@ -499,6 +534,10 @@ impl Smart {
         self.roots_off = off.into_iter().collect();
     }
 }
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;
 
 impl Drop for Smart {
     fn drop(&mut self) {

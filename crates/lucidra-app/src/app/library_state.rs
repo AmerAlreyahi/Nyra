@@ -315,7 +315,10 @@ impl State {
         self.sync_indexing();
         let task = task.map(Message::Library);
         let task = if ended && self.bg.hidden && self.current_item() != Some(Item::Song) {
-            Task::batch([task, self.close(self.window.unwrap_or_else(window::Id::unique))])
+            Task::batch([
+                task,
+                self.close(self.window.unwrap_or_else(window::Id::unique)),
+            ])
         } else {
             task
         };
