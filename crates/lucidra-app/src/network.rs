@@ -13,12 +13,24 @@ pub struct Feature {
     pub what: Words,
     pub whither: Words,
     pub on: fn(&Settings) -> bool,
+    /// On in a fresh profile. Only the update check (owner exception to rule 4, 2026-12-17: ADR
+    /// 0026); every other feature is off until the user turns it on.
+    pub default_on: bool,
 }
 
-/// ponytail: empty because no network feature is built yet (the update check, map tiles, online
-/// video links and self-hosted sources are on the board `SettingsModal-Privacy` and arrive with
-/// their features, each as one entry here plus a switch row in the page).
-pub const FEATURES: [Feature; 0] = [];
+/// The update check (ADR 0026, `lucidra-update`): one request about once a day, at start-up and
+/// when a window gains the focus, switch `general.update_check`.
+///
+/// ponytail: the page shows it, no switch row yet (Settings › Updates is not approved); map tiles,
+/// online video links and self-hosted sources (board `SettingsModal-Privacy`) join with their
+/// features, each as one entry here plus a switch row in the page.
+pub const FEATURES: [Feature; 1] = [Feature {
+    name: |s| s.net_update_name,
+    what: |s| s.net_update_what,
+    whither: |s| s.net_update_whither,
+    on: |s| s.general.update_check,
+    default_on: true,
+}];
 
 #[cfg(test)]
 #[path = "network_tests.rs"]

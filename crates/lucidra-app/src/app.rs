@@ -111,6 +111,8 @@ pub enum Message {
     Go(Route),
     /// The idle warm-up of the glass pipeline (AC-FO-2).
     Warm(crate::warm::Step),
+    /// The automatic updater (ADR 0026).
+    Updates(crate::updates::Msg),
     Back,
     Forward,
     /// The mouse's Back / Forward button (`true`: Back): in the Viewer the previous / next photo
@@ -404,6 +406,8 @@ pub struct State {
     pub screen: Option<(f32, f32)>,
     /// The open right-click menu (one at a time: two menus never stack).
     pub ctx: Option<context::Menu>,
+    /// The updater: what it found, the staged version, the toast (ADR 0026).
+    pub updates: crate::updates::Updates,
     /// A launch from a menu that failed (Open with, Show in folder), said at the window's
     /// bottom until dismissed.
     pub ctx_failed: Option<context::Failed>,

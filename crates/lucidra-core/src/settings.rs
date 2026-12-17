@@ -684,6 +684,12 @@ pub struct General {
     /// "Recent searches"; stored here only, never sent anywhere).
     #[serde(deserialize_with = "lenient_searches")]
     pub recent_searches: Vec<String>,
+    /// "Update Nyra automatically" (ADR 0026; on by default, owner 2026-12-17): the daily check
+    /// against GitHub Releases. Off = no network call for updates at all.
+    // ponytail: no switch row yet; Settings › Updates is not approved. Until it is, this is edited
+    // in settings.toml (`[general] update_check = false`); the Network & privacy table shows it.
+    #[serde(deserialize_with = "lenient_true")]
+    pub update_check: bool,
 }
 
 impl General {
@@ -707,6 +713,7 @@ impl Default for General {
         General {
             start_last: true,
             recent_searches: Vec::new(),
+            update_check: true,
         }
     }
 }
