@@ -25,6 +25,7 @@ pub mod context_menu;
 pub mod dir;
 pub mod divider;
 pub mod dotted;
+pub mod drag;
 pub mod dropdown;
 pub mod edge_slide;
 pub mod empty_state;
