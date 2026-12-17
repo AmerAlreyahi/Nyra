@@ -548,8 +548,8 @@ mod tests;
 mod exit_fade_tests;
 
 #[cfg(test)]
-#[path = "app/status_tests.rs"]
-mod status_tests;
-#[cfg(test)]
 #[path = "app/guide_tests.rs"]
 mod guide_tests;
+#[cfg(test)]
+#[path = "app/status_tests.rs"]
+mod status_tests;
