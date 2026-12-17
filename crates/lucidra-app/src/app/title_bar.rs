@@ -19,7 +19,11 @@ impl State {
         if let Some(saver) = &self.saver {
             saver.flush(Duration::from_secs(1));
         }
-        window::close(id).chain(iced::exit())
+        // an update staged for this quit installs now, once the window is gone (ADR 0026 §7)
+        let install = self.updates.on_quit(&self.settings);
+        window::close(id)
+            .chain(install.unwrap_or_else(Task::none))
+            .chain(iced::exit())
     }
 
     /// The title bar and the resize edges (ADR 0009). A press on the bar's free space drags the

@@ -31,6 +31,8 @@ extend-ignore-re = [
 ]
 
 [default.extend-words]
+# "flate2" (the DEFLATE crate) splits at the digit into flate + 2 (ADR 0026, CREDITS.md)
+flate = "flate"
 # MPRIS D-Bus signal name (org.mpris.MediaPlayer2.Player.Seeked)
 Seeked = "Seeked"
 # "pre-empted" (typos splits it at the hyphen)

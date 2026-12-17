@@ -1,0 +1,39 @@
+[package]
+name = "lucidra-update"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# The automatic updater's core (ADR 0026, spec docs/specs/updates.md): feed, signatures, download,
+# per-channel apply. Blocking; no async runtime.
+
+[features]
+# Test-only overrides (feed URL, extra public key, reported version) for the N -> N+1 CI job.
+# Never in a release build (guard `ac_upd_guard_release_has_no_overrides`).
+update-e2e = []
+
+[dependencies]
+# The one HTTP client (the first network crate in the tree, ADR 0026 §1): blocking, rustls with
+# the bundled web roots; no gzip, cookies, json or async. The default `rustls` feature would pull
+# aws-lc-rs (a C + cmake build, NASM on Windows): `rustls-no-provider` plus the ring provider below
+# builds with the C compiler alone. MIT OR Apache-2.0.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+# The TLS stack ureq uses, with the ring provider (ADR 0004's ring plan; ADR 0026 §1). MIT OR
+# Apache-2.0 OR ISC.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Verifies minisign signatures (the manifest and every asset), streaming. No dependencies. MIT.
+minisign-verify = "0.3"
+# SHA-256 of every download (hex digests in the signed manifest). MIT OR Apache-2.0.
+sha2 = { version = "0.10", default-features = false }
+# The manifest and the state file; already in the tree. MIT OR Apache-2.0.
+serde = { version = "1", default-features = false, features = ["std", "derive"] }
+serde_json = "1"
+# The archive channels' payloads (tar.gz); flate2 is already in the tree. MIT OR Apache-2.0.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+tar = { version = "0.4", default-features = false }
+
+[dev-dependencies]
+# Makes the test keys and signatures (never in the binary). MIT.
+minisign = "0.7"

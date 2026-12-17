@@ -98,13 +98,7 @@ fn ac_set_5_network_page_says_what_is_kept() {
     let mut st = page(SettingsPage::Network);
     st.settings.video.remember("/a/b.mkv", Some(12.0));
     let shown = words(&st);
-    for w in [
-        s.net_banner_t,
-        s.net_banner_d,
-        s.net_local,
-        s.sec_kept,
-        s.net_none,
-    ] {
+    for w in [s.net_banner_t, s.net_banner_d, s.net_local, s.sec_kept] {
         assert!(has(&shown, w), "missing {w}");
     }
     let _ = st.update(Message::ClearResume);
@@ -120,7 +114,7 @@ fn ac_set_6_network_page_lists_every_feature() {
     let shown = words(&st);
     for f in &crate::network::FEATURES {
         assert!(has(&shown, (f.name)(s)));
-        assert!(!(f.on)(&st.settings));
+        assert_eq!((f.on)(&st.settings), f.default_on);
     }
 }
 

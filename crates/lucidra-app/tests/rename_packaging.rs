@@ -30,7 +30,14 @@ fn ac_rename_a_4_inno_upgrades_lucidra_in_place_as_nyra() {
         "OutputBaseFilename=Nyra-Setup-x64"
     );
     assert_eq!(line("UninstallDisplayName="), "UninstallDisplayName=Nyra");
-    assert_eq!(line("UsePreviousAppDir="), "UsePreviousAppDir=no");
+    // an upgrade stays in the folder the user installed to (the default); only the old Lucidra
+    // folder is replaced by the Nyra one (InitializeWizard)
+    assert_eq!(
+        line("UsePreviousAppDir="),
+        "",
+        "the default (yes) must stay"
+    );
+    assert!(iss.contains("SameText(ExtractFileName(RemoveBackslash(WizardDirValue)), 'Lucidra')"));
     assert!(iss.contains(r#"Name: "{autoprograms}\Nyra"; Filename: "{app}\nyra.exe""#));
     // the old program folder and the old shortcuts go; never anything under %APPDATA% / %LOCALAPPDATA%\lucidra
     let delete: Vec<&str> = iss
