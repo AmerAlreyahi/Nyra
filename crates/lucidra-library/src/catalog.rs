@@ -358,6 +358,23 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
     Ok(cat)
 }
 
+/// Counts photos that have at least one active rule or model/user category (for the XMP confirm card).
+pub fn tagged_photos(conn: &Connection) -> u32 {
+    conn.query_row(
+        "SELECT count(*) FROM assets WHERE kind = 'image' AND (\
+             (is_screenshot = 1 AND id NOT IN (SELECT asset_id FROM tags WHERE tag = 'screenshot' AND rejected = 1)) \
+             OR (is_selfie = 1 AND id NOT IN (SELECT asset_id FROM tags WHERE tag = 'selfie' AND rejected = 1)) \
+             OR (burst_id IS NOT NULL AND id NOT IN (SELECT asset_id FROM tags WHERE tag = 'burst' AND rejected = 1)) \
+             OR (width > 0 AND height > 0 AND width >= 2.2 * height AND id NOT IN (SELECT asset_id FROM tags WHERE tag = 'ultrawide' AND rejected = 1)) \
+             OR (width > 0 AND height > 0 AND height >= 3.4 * width AND id NOT IN (SELECT asset_id FROM tags WHERE tag = 'panorama' AND rejected = 1)) \
+             OR EXISTS (SELECT 1 FROM tags t WHERE t.asset_id = assets.id AND t.rejected = 0 AND t.source IN (1, 2))\
+         )",
+        [],
+        |r| r.get::<_, u32>(0),
+    )
+    .unwrap_or(0)
+}
+
 /// An asset's facts the views use.
 struct Facts {
     /// A song's tags (audio only).

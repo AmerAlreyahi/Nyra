@@ -244,6 +244,18 @@ pub fn view(state: &State) -> Element<'_, Message> {
             caption_layer(state, s)
         ]
         .into(),
+        Modal::ConfirmXmp(_) => stack![
+            modal::over_fading(
+                base,
+                || modal::card(confirm_xmp(state, s), REMOVE_W),
+                Message::CloseModal,
+                alpha,
+                shift,
+                ghost,
+            ),
+            caption_layer(state, s)
+        ]
+        .into(),
     };
     // The layers over the window are always there, empty and inert at rest: a layer that came and
     // went would change the root of the widget tree and reset every widget's state (a scrolled
@@ -377,6 +389,14 @@ fn confirm_over<'a>(
             shift,
             inert,
         ),
+        Some((Modal::ConfirmXmp(_), a, shift, inert)) => modal::over_fading(
+            under,
+            || modal::card(confirm_xmp(state, s), REMOVE_W),
+            Message::CloseModal,
+            a,
+            shift,
+            inert,
+        ),
         _ => under,
     }
 }
@@ -438,6 +458,31 @@ fn clear_cache<'a>(s: &'static Strings) -> Element<'a, Message> {
                 button::label(s.sto_confirm_action),
                 Kind::Elevated,
                 Some(Message::ClearCacheConfirmed),
+            ),
+        ]),
+    ])
+}
+
+/// "Write tags to sidecar files?" confirm card (AC-TAG-13).
+fn confirm_xmp<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    use lucidra_kit::button::{self, Kind};
+    let body = i18n::fmt(s.xmp_confirm_d, &[&state.library.tagged_photos]);
+    modal::pad(vec![
+        modal::header(s.xmp_confirm_t, None, Message::CloseModal),
+        container(text::sub(Role::ROW_DESC, body))
+            .width(Fill)
+            .align_x(dir::start())
+            .into(),
+        modal::buttons(vec![
+            button::cancel(
+                button::label(s.m_cancel),
+                Kind::Elevated,
+                Message::CloseModal,
+            ),
+            button::button(
+                button::label(s.xmp_confirm_a),
+                Kind::Elevated,
+                Some(Message::ConfirmXmp),
             ),
         ]),
     ])

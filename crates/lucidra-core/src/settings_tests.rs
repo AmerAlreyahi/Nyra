@@ -605,3 +605,15 @@ fn ac_saver_1_saver_mode_defaults_round_trips_and_junk_is_auto() {
     let wrong_type: Settings = toml::from_str("[general]\nsaver = 3\n").unwrap();
     assert_eq!(wrong_type.general.saver, SaverMode::Auto);
 }
+
+/// AC-TAG-13: `smart.xmp` is off by default, round-trips, and junk reads as false.
+#[test]
+fn ac_tag_13_smart_xmp_setting_defaults_off_and_is_lenient() {
+    let mut s = Settings::default();
+    assert!(!s.smart.xmp);
+    s.smart.xmp = true;
+    let back: Settings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
+    assert!(back.smart.xmp);
+    let junk: Settings = toml::from_str("[smart]\nxmp = \"yes\"\n").unwrap();
+    assert!(!junk.smart.xmp);
+}

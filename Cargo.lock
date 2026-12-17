@@ -2575,6 +2575,7 @@ dependencies = [
  "lofty",
  "lucidra-core",
  "lucidra-media",
+ "quick-xml",
  "rusqlite",
  "windows-sys 0.52.0",
 ]

@@ -150,13 +150,25 @@ pub const MIGRATIONS: &[&str] = &[
     UPDATE asset_paths SET rekey = 1
         WHERE asset_id IN (SELECT id FROM assets WHERE kind = 'image');
     "#,
+    // 7: XMP sidecar tracking (docs/specs/tagging.md AC-TAG-13..17).
+    r#"
+    CREATE TABLE sidecars(
+        root_id INT NOT NULL REFERENCES roots(id) ON DELETE CASCADE,
+        rel_path BLOB NOT NULL,
+        name INT NOT NULL,
+        size INT NOT NULL,
+        mtime INT NOT NULL,
+        written_hash BLOB,
+        PRIMARY KEY(root_id, rel_path, name)) WITHOUT ROWID;
+    "#,
 ];
 
 /// SQL that takes a catalog back to schema 4 (tests make the catalogs of older versions with it,
 /// then set `user_version`; the next open migrates them forward). Newer migrations are undone
-/// first (6: tags, ml_done, the facts columns), then 5.
+/// first (7: sidecars; 6: tags, ml_done, the facts columns), then 5.
 #[doc(hidden)]
 pub const UNDO_MIGRATION_5: &str = "
+    DROP TABLE sidecars;
     DROP TABLE ml_done;
     DROP TABLE tags;
     DROP INDEX assets_burst;
@@ -481,6 +493,17 @@ pub enum Row {
         size: u64,
         key: Option<Vec<u8>>,
     },
+    /// A new path whose sidecar carries `nyra:AssetId` of an item (AC-TAG-16 rule 3b): when that
+    /// item is missing, the path is its file again (the user's data comes back); else it is a
+    /// [`Row::Put`].
+    Claim {
+        root: i64,
+        rel: PathBuf,
+        mtime: i64,
+        facts: Box<Facts>,
+        key: Option<Vec<u8>>,
+        asset_id: String,
+    },
     /// An unchanged file: only marked as seen by this scan.
     Seen { root: i64, rel: PathBuf },
 }
@@ -637,6 +660,11 @@ impl Writer {
         };
         let mut seen =
             tx.prepare_cached("INSERT OR IGNORE INTO temp.seen(root, rel) VALUES(?1, ?2)")?;
+        // (a written file may have new tags to put in its XMP sidecar: the next pass looks again)
+        let mut stale_sidecar = tx.prepare_cached(
+            "UPDATE sidecars SET size = -1, mtime = -1 \
+             WHERE root_id = ?1 AND rel_path = ?2 AND name = 0",
+        )?;
         for row in rows {
             match row {
                 Row::Seen { root, rel } => {
@@ -660,6 +688,28 @@ impl Writer {
                         },
                     )?;
                     seen.execute(params![root, pathbytes::to_bytes(rel)])?;
+                    stale_sidecar.execute(params![root, pathbytes::to_bytes(rel)])?;
+                }
+                Row::Claim {
+                    root,
+                    rel,
+                    mtime,
+                    facts,
+                    key,
+                    asset_id,
+                } => {
+                    let new = identity::NewPath {
+                        root: *root,
+                        rel,
+                        mtime: *mtime,
+                        facts,
+                        key: key.as_deref(),
+                    };
+                    if !identity::claim(&cx, &new, asset_id)? {
+                        identity::put(&cx, &new)?;
+                    }
+                    seen.execute(params![root, pathbytes::to_bytes(rel)])?;
+                    stale_sidecar.execute(params![root, pathbytes::to_bytes(rel)])?;
                 }
                 Row::Rejoin {
                     root,
@@ -675,9 +725,93 @@ impl Writer {
             }
         }
         drop(seen);
+        drop(stale_sidecar);
         let burst_changed = crate::categories::bursts::update(&tx, rows)?;
         search::fts::reindex_all(&tx, &burst_changed)?;
+        if !burst_changed.is_empty() {
+            // (a new burst changes the keywords a file's sidecar should carry)
+            let mut stale_by_asset = tx.prepare_cached(
+                "UPDATE sidecars SET size = -1, mtime = -1 \
+                 WHERE name = 0 AND EXISTS (\
+                     SELECT 1 FROM asset_paths p \
+                     WHERE p.root_id = sidecars.root_id AND p.rel_path = sidecars.rel_path \
+                     AND p.asset_id = ?1)",
+            )?;
+            for id in &burst_changed {
+                stale_by_asset.execute(params![id])?;
+            }
+        }
         tx.commit()
+    }
+
+    /// Marks previously written sidecars (`name = 0`) for recheck against current tags without
+    /// discarding `written_hash`.
+    pub fn mark_sidecars_recheck(&mut self) -> rusqlite::Result<()> {
+        self.conn
+            .execute(
+                "UPDATE sidecars SET size = -1, mtime = -1 WHERE name = 0",
+                [],
+            )
+            .map(|_| ())
+    }
+
+    /// Persists a batch of XMP sidecar reads/writes (keywords, rejections, `sidecars` metadata) in
+    /// one transaction, reindexing FTS for any asset whose tags changed. Returns `true` if any
+    /// keywords or rejections changed.
+    pub fn apply_xmp(&mut self, batch: &crate::xmp::pass::DbBatch) -> rusqlite::Result<bool> {
+        let tx = self.conn.unchecked_transaction()?;
+        let mut touched = Vec::new();
+        {
+            let mut upsert = tx.prepare_cached(
+                "INSERT INTO sidecars(root_id, rel_path, name, size, mtime, written_hash) \
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6) \
+                 ON CONFLICT(root_id, rel_path, name) DO UPDATE SET \
+                 size = excluded.size, mtime = excluded.mtime, \
+                 written_hash = coalesce(excluded.written_hash, sidecars.written_hash)",
+            )?;
+            for s in &batch.sidecar_upserts {
+                let hash = s.written_hash.as_ref().map(|h| &h[..]);
+                upsert.execute(params![
+                    s.root_id, s.rel_path, s.name, s.size, s.mtime, hash
+                ])?;
+            }
+
+            let mut rej_upd =
+                tx.prepare_cached("UPDATE tags SET rejected = 1 WHERE asset_id = ?1 AND tag = ?2")?;
+            let mut rej_ins = tx.prepare_cached(
+                "INSERT OR IGNORE INTO tags(asset_id, tag, source, rejected) \
+                 VALUES(?1, ?2, 3, 1)",
+            )?;
+            for (asset_id, cats) in &batch.rejections {
+                for &cat in cats {
+                    rej_upd.execute(params![asset_id, cat])?;
+                    rej_ins.execute(params![asset_id, cat])?;
+                }
+                touched.push(asset_id.clone());
+            }
+
+            let mut del_kw = tx.prepare_cached(
+                "DELETE FROM tags WHERE asset_id = ?1 AND source = 3 AND tag LIKE 'kw:%'",
+            )?;
+            let mut ins_kw = tx.prepare_cached(
+                "INSERT OR IGNORE INTO tags(asset_id, tag, source, rejected) \
+                 VALUES(?1, ?2, 3, 0)",
+            )?;
+            for (asset_id, kws) in &batch.keyword_updates {
+                del_kw.execute(params![asset_id])?;
+                for kw in kws {
+                    ins_kw.execute(params![asset_id, format!("kw:{kw}")])?;
+                }
+                touched.push(asset_id.clone());
+            }
+        }
+        touched.sort();
+        touched.dedup();
+        if !touched.is_empty() {
+            search::fts::reindex_all(&tx, &touched)?;
+        }
+        tx.commit()?;
+        Ok(!touched.is_empty())
     }
 
     /// After a complete scan of root `id` (`end`: what it saw): the paths it did not see are gone
@@ -688,6 +822,13 @@ impl Writer {
         let tx = self.conn.unchecked_transaction()?;
         let now = now_ms();
         let out = missing::sweep(&tx, &self.device, id, end, now)?;
+        // (a sidecar record whose file has no path any more goes with it)
+        tx.execute(
+            "DELETE FROM sidecars WHERE root_id = ?1 \
+             AND NOT EXISTS (SELECT 1 FROM asset_paths p \
+             WHERE p.root_id = sidecars.root_id AND p.rel_path = sidecars.rel_path)",
+            params![id],
+        )?;
         if matches!(out, missing::Swept::Gone(_)) {
             tx.execute(
                 "UPDATE roots SET last_scan_at = ?2, updated_at = ?2 WHERE id = ?1",

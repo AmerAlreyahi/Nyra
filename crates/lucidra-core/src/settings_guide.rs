@@ -37,6 +37,9 @@ pub struct Smart {
     /// Keep working in the background when the window is closed.
     #[serde(deserialize_with = "lenient")]
     pub background: bool,
+    /// Write tags to XMP sidecars next to each photo (Settings › Library; AC-TAG-13; off by default).
+    #[serde(deserialize_with = "lenient")]
+    pub xmp: bool,
 }
 
 impl Default for Smart {
@@ -45,6 +48,7 @@ impl Default for Smart {
             categories: true,
             faces: false,
             background: false,
+            xmp: false,
         }
     }
 }

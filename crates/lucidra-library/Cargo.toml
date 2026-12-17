@@ -12,6 +12,8 @@ lucidra-media = { path = "../lucidra-media", default-features = false }
 rusqlite = { version = "0.41", default-features = false, features = ["bundled", "cache"] }
 blake3 = { version = "1.8", default-features = false, features = ["std"] }
 lofty = { version = "=0.22.4", default-features = false }
+# Streaming XML parser/writer for XMP sidecars (already in Cargo.lock; MIT; +0 crates).
+quick-xml = { version = "0.41", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 # O_NONBLOCK for opening files the walk found (already in the tree: lucidra-player; no size).

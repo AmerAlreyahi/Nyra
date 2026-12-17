@@ -232,9 +232,31 @@ pub(super) fn library<'a>(
         .into(),
         Spot::TrashDays,
     );
+    let smart_head = dir::row([
+        text::text(H2, s.smart_title).into(),
+        lucidra_kit::chip::tag(s.smart_new),
+    ])
+    .spacing(8)
+    .align_y(Center);
+    let smart_xmp = line(
+        s.smart_xmp,
+        s.smart_xmp_d.to_string(),
+        container(segmented::boolean(
+            s.smart_xmp,
+            [s.off, s.on],
+            state.settings.smart.xmp,
+            Message::ToggleXmp,
+        ))
+        .width(56)
+        .into(),
+        Spot::SmartXmp,
+    );
     vec![
         folders.into(),
         column![heading(s.sec_scanning), skip].spacing(4).into(),
+        column![container(smart_head).padding(MARK_PAD), smart_xmp]
+            .spacing(4)
+            .into(),
         column![heading(s.sec_lib_storage), cache, trash]
             .spacing(4)
             .into(),

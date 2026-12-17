@@ -427,7 +427,7 @@ impl State {
             return Task::none();
         }
         // (the confirm asked from Settings › Library goes back to it)
-        if let Modal::RemoveFolder(_, Some(page)) = self.modal {
+        if let Modal::RemoveFolder(_, Some(page)) | Modal::ConfirmXmp(Some(page)) = self.modal {
             self.modal = Modal::Settings(page);
             return Task::none();
         }

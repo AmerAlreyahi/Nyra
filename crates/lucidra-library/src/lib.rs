@@ -32,6 +32,7 @@ mod thumbs_film_tests;
 #[cfg(test)]
 mod thumbs_tiers_tests;
 pub mod walk;
+pub mod xmp;
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -65,6 +66,8 @@ pub enum Cmd {
     /// Holds background work for these reasons ([`gate::SAVER`], ...; replaces the earlier
     /// bits, `0` lifts every hold): walk threads stop between files and go on where they were.
     Hold(u8),
+    /// Settings › Library › Smart categories › Write tags to XMP sidecars (AC-TAG-13).
+    SetXmp(bool),
 }
 
 /// Why a folder was not added.
@@ -158,12 +161,29 @@ pub enum Event {
     /// Rows of a scan could not be written (another program holds the catalog's write lock, the
     /// disk is full; SQLite's words): that scan removes nothing, the next one tries again.
     WriteFailed(String),
+    /// Sidecar write/import pass progress (AC-TAG-14d).
+    SidecarProgress {
+        done: u64,
+        total: u64,
+    },
+    /// The sidecar pass finished (AC-TAG-14d).
+    SidecarIdle,
+    /// Sidecars in a root could not be written or parsed (AC-TAG-14d).
+    SidecarFailed {
+        root: i64,
+        count: u64,
+        details: Vec<String>,
+    },
+    /// Number of tagged photos in the catalog (for the XMP confirm card, AC-TAG-13).
+    TaggedPhotos(u32),
 }
 
 /// How the library works (Settings).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
     pub skip_hidden: bool,
+    /// Write tags to XMP sidecars (AC-TAG-13; off by default).
+    pub xmp: bool,
     /// Walk threads per scan.
     pub threads: usize,
     /// Scan every root when the library starts (the incremental rescan on start, PLAN Phase 3).
@@ -180,6 +200,7 @@ impl Default for Options {
     fn default() -> Options {
         Options {
             skip_hidden: true,
+            xmp: false,
             threads: std::thread::available_parallelism()
                 .map(|n| n.get())
                 .unwrap_or(2)
@@ -219,6 +240,13 @@ enum Msg {
         complete: bool,
         /// What the scan saw, for the sweep to trust it ([`identity::missing::sweep`]).
         end: identity::missing::ScanEnd,
+    },
+    XmpBatch {
+        stamp: u64,
+        batch: xmp::pass::DbBatch,
+    },
+    XmpDone {
+        stamp: u64,
     },
     Shutdown,
 }
@@ -278,6 +306,11 @@ impl Library {
             hold,
             search,
         }
+    }
+
+    /// The shared pause/saver gate for background work (`Gate::wait`).
+    pub fn gate(&self) -> &Arc<gate::Gate> {
+        &self.hold
     }
 
     /// Searches `text` among `catalog`'s items (AC-SR-5): the answers come as [`Event::Found`] of
@@ -361,6 +394,11 @@ struct Run {
     last_reload: Instant,
     /// Settings › Library › Skip hidden and system folders (from the next scan on).
     skip_hidden: bool,
+    xmp: bool,
+    xmp_stamp: u64,
+    xmp_cancel: Arc<AtomicBool>,
+    xmp_running: bool,
+    xmp_queued: bool,
     /// How long the last catalog load took (ms), written by the reader thread.
     load_ms: Arc<std::sync::atomic::AtomicU64>,
     dirty: bool,
@@ -414,6 +452,11 @@ impl Core {
             last_reload: Instant::now(),
             load_ms,
             skip_hidden: self.options.skip_hidden,
+            xmp: self.options.xmp,
+            xmp_stamp: 0,
+            xmp_cancel: Arc::new(AtomicBool::new(false)),
+            xmp_running: false,
+            xmp_queued: false,
             dirty: false,
         };
         if !(preloaded && fine) {
@@ -439,6 +482,8 @@ impl Core {
             while let Some(m) = msg.take() {
                 match m {
                     Msg::Shutdown => {
+                        run.xmp_cancel.store(true, Ordering::Relaxed);
+                        self.hold.close();
                         self.flush(&mut run);
                         return;
                     }
@@ -453,6 +498,28 @@ impl Core {
                     } => {
                         self.flush(&mut run);
                         self.done(&mut run, root, stamp, complete, &end);
+                    }
+                    Msg::XmpBatch { stamp, batch } => {
+                        if stamp == run.xmp_stamp {
+                            match run.writer.apply_xmp(&batch) {
+                                Ok(true) => run.dirty = true,
+                                Ok(false) => {}
+                                Err(e) => {
+                                    eprintln!("nyra: xmp db write failed: {e}");
+                                    self.emit(Event::WriteFailed(e.to_string()));
+                                }
+                            }
+                        }
+                    }
+                    Msg::XmpDone { stamp } => {
+                        if stamp == run.xmp_stamp {
+                            run.xmp_running = false;
+                            if std::mem::take(&mut run.xmp_queued) && run.xmp {
+                                self.start_xmp(&mut run);
+                            } else {
+                                self.emit(Event::SidecarIdle);
+                            }
+                        }
                     }
                     Msg::Cmd(cmd) => self.command(&mut run, cmd),
                 }
@@ -489,7 +556,9 @@ impl Core {
                         && let Ok(cat) = catalog::load(c)
                     {
                         load_ms.store(t.elapsed().as_millis() as u64, Ordering::Relaxed);
+                        let tagged = catalog::tagged_photos(c);
                         events(Event::Catalog(Arc::new(cat)));
+                        events(Event::TaggedPhotos(tagged));
                     }
                 }
             });
@@ -506,6 +575,7 @@ impl Core {
         run.pending.extend(rows.into_iter().filter(|r| {
             let root = match r {
                 db::Row::Put { root, .. }
+                | db::Row::Claim { root, .. }
                 | db::Row::Rejoin { root, .. }
                 | db::Row::Seen { root, .. } => *root,
             };
@@ -595,6 +665,24 @@ impl Core {
                 self.next_scan(run);
             }
             Cmd::SkipHidden(on) => run.skip_hidden = on,
+            Cmd::SetXmp(on) => {
+                if run.xmp != on || on {
+                    run.xmp = on;
+                    if on {
+                        let _ = run.writer.mark_sidecars_recheck();
+                        if run.running.is_none() {
+                            self.start_xmp(run);
+                        }
+                    } else {
+                        run.xmp_cancel.store(true, Ordering::Relaxed);
+                        self.hold.wake();
+                        run.xmp_queued = false;
+                        run.xmp_running = false;
+                        run.xmp_stamp += 1;
+                        self.emit(Event::SidecarIdle);
+                    }
+                }
+            }
             Cmd::Favorite(id, on) => match run.writer.set_favorite(&id, on) {
                 // (the views already show it: this load only confirms what the database holds)
                 Ok(true) => run.dirty = true,
@@ -614,6 +702,7 @@ impl Core {
                 run.queue.clear();
                 lock(&self.cancel).store(true, Ordering::Relaxed);
                 self.hold.wake();
+                run.xmp_cancel.store(true, Ordering::Relaxed);
                 self.refresh_states(run);
             }
         }
@@ -729,6 +818,7 @@ impl Core {
         let (of, done_roots) = (run.round, run.round_done);
         let threads = self.options.threads;
         let skip_hidden = run.skip_hidden;
+        let xmp = run.xmp;
         let _ = std::thread::Builder::new()
             .name("lucidra-scan".into())
             .spawn(move || {
@@ -741,6 +831,7 @@ impl Core {
                     stamp,
                     threads,
                     skip_hidden,
+                    xmp,
                     cancel: &flag,
                     gate: &gate,
                     hold: &hold,
@@ -834,6 +925,51 @@ impl Core {
         {
             eprintln!("nyra: library checkpoint failed: {e}");
         }
+        if run.running.is_none() && run.xmp {
+            self.start_xmp(run);
+        }
+    }
+
+    fn start_xmp(&self, run: &mut Run) {
+        if run.xmp_running {
+            run.xmp_cancel.store(true, Ordering::Relaxed);
+            self.hold.wake();
+            run.xmp_queued = true;
+            return;
+        }
+        run.xmp_stamp += 1;
+        let stamp = run.xmp_stamp;
+        let cancel = Arc::new(AtomicBool::new(false));
+        run.xmp_cancel = cancel.clone();
+        run.xmp_running = true;
+        run.xmp_queued = false;
+
+        let data = self.data.clone();
+        let tx = self.tx.clone();
+        let events = self.events.clone();
+        let gate = self.hold.clone();
+
+        let _ = std::thread::Builder::new()
+            .name("lucidra-xmp".into())
+            .spawn(move || {
+                let hooks = xmp::pass::Hooks {
+                    gate: &gate,
+                    cancel: &cancel,
+                    on_progress: &|done, total| {
+                        events(Event::SidecarProgress { done, total });
+                    },
+                    on_batch: &|batch| tx.send(Msg::XmpBatch { stamp, batch }).is_ok(),
+                    on_failed: &|root, count, details| {
+                        events(Event::SidecarFailed {
+                            root,
+                            count,
+                            details,
+                        });
+                    },
+                };
+                xmp::pass::run(data, &hooks);
+                let _ = tx.send(Msg::XmpDone { stamp });
+            });
     }
 }
 

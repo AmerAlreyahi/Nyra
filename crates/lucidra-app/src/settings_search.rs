@@ -55,6 +55,7 @@ pub enum Spot {
     /// Library's rows.
     LibraryFolders,
     SkipHidden,
+    SmartXmp,
     ThumbCache,
     TrashDays,
     /// General's rows.
@@ -88,7 +89,8 @@ impl Spot {
             // the page's end (the last panel); measure the real offset if a panel hides under the fold.
             Spot::Resume | Spot::Licence | Spot::Credits => 1.0,
             Spot::Shortcut(i) => i as f32 / (SHEET.len() - 1) as f32,
-            Spot::SkipHidden => 0.6,
+            Spot::SkipHidden => 0.5,
+            Spot::SmartXmp => 0.78,
             Spot::ThumbCache | Spot::TrashDays => 1.0,
             Spot::Themes => 0.2,
             // ponytail: eyeballed from the page's section heights (Glass sits between the
@@ -136,7 +138,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 52] = [
+pub static INDEX: [Entry; 53] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -261,6 +263,13 @@ pub static INDEX: [Entry; 52] = [
         |s| s.skip_hidden,
         |s| s.skip_hidden_d,
         |s| s.kw_skip_hidden,
+    ),
+    row(
+        P::Library,
+        Spot::SmartXmp,
+        |s| s.smart_xmp,
+        |s| s.smart_xmp_d,
+        |s| s.kw_smart_xmp,
     ),
     row(
         P::Library,

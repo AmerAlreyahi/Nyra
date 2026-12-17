@@ -185,6 +185,10 @@ fn filter(f: &Filter, roots: &[Root]) -> Piece {
             "a.aspect BETWEEN ? AND ?".into(),
             vec![real(c.value * 0.98), real(c.value * 1.02)],
         ),
+        Filter::Ratio(c) if c.op == Op::Ge && (c.value - 2.2).abs() < 1e-9 => (
+            "(a.aspect >= ? AND a.id NOT IN (SELECT asset_id FROM tags WHERE tag = 'ultrawide' AND rejected = 1))".into(),
+            vec![real(c.value)],
+        ),
         Filter::Ratio(c) => compare("a.aspect", *c),
         Filter::Res(c) if c.op == Op::Eq => {
             // the class up to the next one (the biggest has no next)
@@ -212,12 +216,25 @@ fn filter(f: &Filter, roots: &[Root]) -> Piece {
         Filter::Size(c) => compare("a.size", *c),
         Filter::In(v) => inside(v, roots),
         Filter::Is(Flag::Favorite) => ("a.favorite = 1".into(), vec![]),
-        Filter::Is(Flag::Screenshot) => ("a.is_screenshot = 1".into(), vec![]),
-        Filter::Is(Flag::Selfie) => ("a.is_selfie = 1".into(), vec![]),
-        Filter::Is(Flag::Burst) => ("a.burst_id IS NOT NULL".into(), vec![]),
+        Filter::Is(Flag::Screenshot) => (
+            "(a.is_screenshot = 1 AND a.id NOT IN (SELECT asset_id FROM tags WHERE tag = 'screenshot' AND rejected = 1))"
+                .into(),
+            vec![],
+        ),
+        Filter::Is(Flag::Selfie) => (
+            "(a.is_selfie = 1 AND a.id NOT IN (SELECT asset_id FROM tags WHERE tag = 'selfie' AND rejected = 1))"
+                .into(),
+            vec![],
+        ),
+        Filter::Is(Flag::Burst) => (
+            "(a.burst_id IS NOT NULL AND a.id NOT IN (SELECT asset_id FROM tags WHERE tag = 'burst' AND rejected = 1))"
+                .into(),
+            vec![],
+        ),
         Filter::Is(Flag::Panorama) => (
             "(a.kind = 'image' AND a.width > 0 AND a.height > 0 \
-             AND (a.width >= 3.4 * a.height OR a.height >= 3.4 * a.width))"
+             AND (a.width >= 3.4 * a.height OR a.height >= 3.4 * a.width) \
+             AND a.id NOT IN (SELECT asset_id FROM tags WHERE tag = 'panorama' AND rejected = 1))"
                 .into(),
             vec![],
         ),

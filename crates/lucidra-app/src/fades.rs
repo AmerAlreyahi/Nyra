@@ -70,17 +70,21 @@ fn turn(f: &mut Fader, before: (bool, bool), now: (bool, bool), t: Instant) {
     }
 }
 
-/// The base dialog of `m`: Settings under its Remove confirm, else `m`.
+/// The base dialog of `m`: Settings under its Remove/XMP confirm, else `m`.
 pub fn base_of(m: Modal) -> Modal {
     match m {
-        Modal::RemoveFolder(_, Some(page)) => Modal::Settings(page),
+        Modal::RemoveFolder(_, Some(page)) | Modal::ConfirmXmp(Some(page)) => Modal::Settings(page),
         m => m,
     }
 }
 
-/// The Remove confirm of `m` when it is asked from Settings (over it).
+/// The confirm modal of `m` when it is asked from Settings (over it).
 fn confirm_of(m: Modal) -> Option<Modal> {
-    matches!(m, Modal::RemoveFolder(_, Some(_))).then_some(m)
+    matches!(
+        m,
+        Modal::RemoveFolder(_, Some(_)) | Modal::ConfirmXmp(Some(_))
+    )
+    .then_some(m)
 }
 
 fn of_search(m: Modal) -> Option<Modal> {

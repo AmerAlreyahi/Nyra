@@ -128,9 +128,12 @@ pub fn update(tx: &Connection, rows: &[Row]) -> rusqlite::Result<Vec<String>> {
     let mut cam_times: HashMap<String, Vec<i64>> = HashMap::new();
 
     for row in rows {
-        let Row::Put {
+        let (Row::Put {
             root, rel, facts, ..
-        } = row
+        }
+        | Row::Claim {
+            root, rel, facts, ..
+        }) = row
         else {
             continue;
         };

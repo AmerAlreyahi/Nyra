@@ -139,6 +139,13 @@ impl Library {
                 self.send(Cmd::SkipHidden(on));
                 Task::none()
             }
+            Msg::SetXmp(on) => {
+                if !on {
+                    self.sidecars = None;
+                }
+                self.send(Cmd::SetXmp(on));
+                Task::none()
+            }
             Msg::CacheSize(gb) => {
                 if settings::Library::CACHE_GB.contains(&gb) {
                     settings.thumb_cache_gb = gb;
@@ -287,6 +294,14 @@ impl Library {
             // (the Activity model's: `activity::feed`)
             Event::Unreadable { .. } => {}
             Event::Refused(r) => self.refusal = Some(r),
+            Event::SidecarProgress { done, total } => {
+                self.sidecars = Some((done, total));
+            }
+            Event::SidecarIdle => self.sidecars = None,
+            Event::SidecarFailed { count, .. } => {
+                self.notice = Some(crate::i18n::fmt(crate::i18n::s().xmp_failed, &[&count]));
+            }
+            Event::TaggedPhotos(n) => self.tagged_photos = n,
             // (answered in `update`: it may scroll)
             Event::Found(_) | Event::Category { .. } => {}
         }

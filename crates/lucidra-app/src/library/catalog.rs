@@ -12,6 +12,7 @@ impl Library {
         cache: Option<PathBuf>,
         s: &settings::Library,
         hold: u8,
+        xmp: bool,
     ) {
         let (to, from) = mpsc::unbounded();
         self.channel = NEXT_CHANNEL.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
@@ -22,6 +23,7 @@ impl Library {
             data,
             lucidra_library::Options {
                 skip_hidden: s.skip_hidden,
+                xmp,
                 // the start's rescan waits for the first catalog to be shown (`event`): it never
                 // competes with the first frame and the catalog load
                 scan_on_start: false,

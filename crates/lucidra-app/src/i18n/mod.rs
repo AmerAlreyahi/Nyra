@@ -172,6 +172,8 @@ strings! {
     wn_title, wn_sub, wn_version, wn_1_t, wn_1_d, wn_2_t, wn_2_d, wn_3_t, wn_3_d, wn_4_t, wn_4_d,
     wn_5_t, wn_5_d, wn_changelog, wn_continue,
     cat_page_sub, cat_empty, cat_show_all,
+    smart_title, smart_new, smart_xmp, smart_xmp_d, kw_smart_xmp,
+    xmp_confirm_t, xmp_confirm_a, xmp_confirm_d, xmp_failed, act_stage_sidecars,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

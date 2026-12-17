@@ -38,9 +38,18 @@ pub fn tags_for(
     is_burst: bool,
 ) -> rusqlite::Result<String> {
     let rules = categories::rule_categories_for(kind, size, is_screenshot, is_selfie, is_burst);
-    let mut st =
-        conn.prepare_cached("SELECT tag FROM tags WHERE asset_id = ?1 AND rejected = 0")?;
+    let mut st = conn.prepare_cached("SELECT tag, rejected FROM tags WHERE asset_id = ?1")?;
     let mut rows = st.query(params![id])?;
+    let mut rejected = std::collections::HashSet::new();
+    let mut active_tags = Vec::new();
+    while let Some(r) = rows.next()? {
+        let tag = r.get_ref(0)?.as_str()?.to_string();
+        if r.get::<_, i64>(1)? != 0 {
+            rejected.insert(tag);
+        } else {
+            active_tags.push(tag);
+        }
+    }
     let mut out = String::new();
     let mut push = |s: &str| {
         if !s.is_empty() {
@@ -51,14 +60,16 @@ pub fn tags_for(
         }
     };
     for c in &rules {
-        push(c.en);
-        push(c.ar);
+        if !rejected.contains(c.id) {
+            push(c.en);
+            push(c.ar);
+        }
     }
-    while let Some(r) = rows.next()? {
-        let tag = r.get_ref(0)?.as_str()?;
+    for tag in &active_tags {
         if let Some(kw) = tag.strip_prefix("kw:") {
             push(kw);
         } else if let Some(c) = categories::by_id(tag)
+            && !rejected.contains(c.id)
             && !rules.iter().any(|rc| rc.id == c.id)
         {
             push(c.en);

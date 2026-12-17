@@ -112,6 +112,7 @@ impl Rig {
             stamp: 0,
             threads: 2,
             skip_hidden: true,
+            xmp: false,
             cancel: &cancel,
             gate: &gate,
             hold: &hold,

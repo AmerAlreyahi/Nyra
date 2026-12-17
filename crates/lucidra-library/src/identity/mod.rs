@@ -226,6 +226,37 @@ pub(crate) fn put(cx: &Cx, f: &NewPath<'_>) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// A new path whose sidecar names `item` (AC-TAG-16 rule 3b): when `item` is missing (it has no
+/// live path), the path becomes its file again, with its facts as the file's. `false`: no such
+/// missing item, nothing was written (the caller puts the path as any new one).
+pub(crate) fn claim(cx: &Cx, f: &NewPath<'_>, item: &str) -> rusqlite::Result<bool> {
+    let free: bool = cx
+        .conn
+        .prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM assets WHERE id = ?1 \
+             AND NOT EXISTS (SELECT 1 FROM asset_paths WHERE asset_id = ?1))",
+        )?
+        .query_row(params![item], |r| r.get(0))?;
+    if !free {
+        return Ok(false);
+    }
+    let rel = pathbytes::to_bytes(f.rel);
+    set_facts(cx, item, &ident::hex(&f.facts.id), f.facts)?;
+    revive(cx, item)?;
+    attach(
+        cx,
+        item,
+        f.root,
+        f.rel,
+        &rel,
+        f.mtime,
+        f.facts.size as i64,
+        f.key,
+    )?;
+    search::fts::reindex(cx.conn, item)?;
+    Ok(true)
+}
+
 /// A new or changed path whose file is, by size and time, the one the catalog knew under another
 /// name or place (or that came back): it joins its item and nothing is read. `false`: the catalog
 /// no longer knows it (it was purged since the scan looked): the row is dropped, the next scan
