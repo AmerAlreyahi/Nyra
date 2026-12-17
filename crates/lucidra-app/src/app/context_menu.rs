@@ -175,7 +175,9 @@ impl State {
                 });
             }
             context::Msg::Copied(Err(_)) => self.ctx_failed = Some(context::Failed::copy()),
-            context::Msg::Copied(Ok(_)) => self.copied_at = Some(Instant::now()),
+            context::Msg::Copied(Ok(_)) => {
+                self.notify(crate::activity::New::info(crate::activity::What::Copied))
+            }
             context::Msg::Launched(_, Ok(())) | context::Msg::Nothing => {}
             context::Msg::DismissFailure => self.ctx_failed = None,
         }

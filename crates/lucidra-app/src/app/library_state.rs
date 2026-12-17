@@ -251,23 +251,6 @@ impl State {
     }
 
     /// A message for the library; what it asks of the app (open, save) is done here.
-    /// The indexing line follows the library's progress: it appears with the first scan event,
-    /// its bar glides to each new share, and the line fades out when the scan is idle.
-    pub fn sync_indexing(&mut self) {
-        let now = self.now;
-        match self.library.progress.clone() {
-            Some(p) => {
-                self.index_share.set([p.share()], now);
-                match self.indexing.on() {
-                    true => self.indexing.refresh(p),
-                    false => self.indexing.show(p, now),
-                }
-            }
-            None if self.indexing.on() => self.indexing.hide(now),
-            None => {}
-        }
-    }
-
     pub(super) fn library_msg(&mut self, msg: library::Msg) -> Task<Message> {
         // (a year card's cover opens nothing: it zooms to that year's months)
         if let library::Msg::Open(item, _, library::From::Cover) = msg {
@@ -279,6 +262,18 @@ impl State {
                 None => Task::none(),
             };
         }
+        // (what the pill, the notices and the Storage row follow: fed after the library took it)
+        let event = match &msg {
+            library::Msg::In(library::Inbox::Event(
+                e @ (lucidra_library::Event::Progress(_)
+                | lucidra_library::Event::Idle
+                | lucidra_library::Event::WriteFailed(_)
+                | lucidra_library::Event::Unreadable { .. }
+                | lucidra_library::Event::Roots(_)
+                | lucidra_library::Event::Catalog(_)),
+            )) => Some(e.clone()),
+            _ => None,
+        };
         let before = (self.library.filter, self.settings.library.layout);
         let (task, mut fx) = self.library.update(msg, &mut self.settings.library);
         // (a filter or a layout change: the tiles enter again, one after another)
@@ -288,8 +283,11 @@ impl State {
         if fx.save {
             self.remember();
         }
-        self.sync_indexing();
         let task = task.map(Message::Library);
+        let status = match event {
+            Some(e) => self.feed_library(e),
+            None => Task::none(),
+        };
         let open = match fx.open {
             Some(library::Open::Photos(files, at)) => {
                 let size = self.window_size;
@@ -311,6 +309,6 @@ impl State {
             }
             None => Task::none(),
         };
-        Task::batch([task, open])
+        Task::batch([task, status, open])
     }
 }

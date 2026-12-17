@@ -25,8 +25,11 @@ impl State {
             subs.push(lucidra_kit::motion::beats().map(Message::MarkTick));
         }
         // (the Copied note: the same beat, only while it shows)
-        if self.copied_at.is_some() {
-            subs.push(lucidra_kit::motion::beats().map(Message::CopiedTick));
+        if self.activity.needs_beat() {
+            subs.push(
+                lucidra_kit::motion::beats()
+                    .map(|at| Message::Activity(crate::activity::Msg::Beat(at))),
+            );
         }
         // (the audio engine's events: a channel, only while an engine exists; no timer)
         if let Some(engine) = self.player.subscription() {
@@ -149,7 +152,6 @@ impl State {
             || lucidra_kit::motion::Moving::moving(&self.settings_pages, self.now)
             || lucidra_kit::motion::Moving::moving(&self.settings_find, self.now)
             || lucidra_kit::motion::Moving::moving(&self.search_find, self.now)
-            || lucidra_kit::motion::Moving::moving(&self.indexing, self.now)
             || lucidra_kit::motion::Moving::moving(&self.index_share, self.now)
             || self
                 .group_x
