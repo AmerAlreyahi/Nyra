@@ -15,7 +15,7 @@ This file is written by `python3 scripts/third-party.py`; do not edit it by hand
 | Inter, JetBrains Mono, Noto Sans Arabic | Fonts | OFL-1.1 |
 | libjpeg-turbo | JPEG decoding | BSD-3-Clause, IJG, Zlib |
 
-## Rust libraries (35)
+## Rust libraries (40)
 
 Every library the crates depend on directly.
 
@@ -45,14 +45,19 @@ Every library the crates depend on directly.
 | `resvg` | Apache-2.0 OR MIT |
 | `rfd` | MIT |
 | `rusqlite` | MIT |
+| `rustls` | Apache-2.0 OR ISC OR MIT |
 | `serde` | MIT OR Apache-2.0 |
+| `serde_json` | MIT OR Apache-2.0 |
+| `sha2` | MIT OR Apache-2.0 |
 | `souvlaki` | MIT |
 | `symphonia` | MPL-2.0 |
 | `tiny-skia` | BSD-3-Clause |
 | `toml` | MIT OR Apache-2.0 |
+| `tract-onnx` | MIT OR Apache-2.0 |
 | `trash` | MIT |
 | `tray-icon` | MIT OR Apache-2.0 |
 | `turbojpeg` | Unlicense OR MIT |
+| `ureq` | MIT OR Apache-2.0 |
 | `windows` | MIT OR Apache-2.0 |
 | `windows-sys` | MIT OR Apache-2.0 |
 | `zbus` | MIT |

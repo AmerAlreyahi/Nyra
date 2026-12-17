@@ -18,6 +18,7 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
                 "lucidra-sources",
                 "lucidra-ext",
                 "lucidra-build-id",
+                "lucidra-tag",
             ][..],
         ),
         ("lucidra-kit", &[][..]),
@@ -25,7 +26,15 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("lucidra-build-id", &[][..]),
         ("lucidra-media", &["lucidra-core", "lucidra-build-id"][..]),
         ("lucidra-player", &["lucidra-core", "lucidra-build-id"][..]),
-        ("lucidra-library", &["lucidra-core", "lucidra-media"][..]),
+        (
+            "lucidra-library",
+            &["lucidra-core", "lucidra-media", "lucidra-tag"][..],
+        ),
+        // The tagging helper's wire, client and (with `infer`) its own code: no network, no UI.
+        (
+            "lucidra-tag",
+            &["lucidra-core", "lucidra-build-id", "lucidra-media"][..],
+        ),
         ("lucidra-platform", &["lucidra-core"][..]),
         ("lucidra-sources", &["lucidra-core"][..]),
         ("lucidra-ext", &["lucidra-core"][..]),

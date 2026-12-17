@@ -17,3 +17,23 @@ lto = "thin"
 codegen-units = 1
 # panic stays "unwind": a worker thread's panic must not kill the app (PLAN.md §14).
 
+
+# tract's graph and ONNX code is cold (it runs once at model load); its matmul kernels
+# (tract-linalg) are the hot part and stay at the profile's level. Size over speed for the cold part:
+# the helper's linked tract was ~24 MB at opt-level 3 (docs/perf.md "Tagging helper").
+[profile.release.package.tract-core]
+opt-level = "s"
+[profile.release.package.tract-hir]
+opt-level = "s"
+[profile.release.package.tract-onnx]
+opt-level = "s"
+[profile.release.package.tract-onnx-opl]
+opt-level = "s"
+[profile.release.package.tract-nnef]
+opt-level = "s"
+[profile.release.package.tract-data]
+opt-level = "s"
+[profile.release.package.tract-extra]
+opt-level = "s"
+[profile.release.package.tract-transformers]
+opt-level = "s"

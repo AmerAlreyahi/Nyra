@@ -647,7 +647,6 @@ pub static ES: Strings = Strings {
     smart_unreadable: "Couldn't read {} files",
     smart_stopped: "Smart categories stopped. The helper closed unexpectedly. Nothing was lost: {} files are already done.",
     smart_try_again: "Try again",
-    smart_details: "Show details",
     smart_saver: "Paused by Saver mode",
     smart_run_anyway: "Resume anyway",
     smart_off_d: "Off · tags found so far stay",
@@ -661,4 +660,7 @@ pub static ES: Strings = Strings {
     smart_confirm_t: "Download smart categories?",
     smart_confirm_d: "Once, from Nyra's GitHub page. Nothing about your photos is sent.",
     sec_smart: "Smart categories",
+    net_model_name: "Smart categories model",
+    net_model_what: "A request for one model file (32 MB), only after you confirm. Nothing about your photos is sent.",
+    net_model_whither: "github.com/AmerAlreyahi/Nyra (once)",
 };

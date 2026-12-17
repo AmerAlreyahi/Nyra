@@ -652,7 +652,6 @@ pub static AR: Strings = Strings {
     smart_unreadable: "تعذّرت قراءة {} ملفات",
     smart_stopped: "توقفت الفئات الذكية. أُغلق المساعد بشكل غير متوقع. لم يضع شيء: أُنجز {} ملفًا بالفعل.",
     smart_try_again: "حاول مجددًا",
-    smart_details: "عرض التفاصيل",
     smart_saver: "أوقفه وضع التوفير مؤقتًا",
     smart_run_anyway: "استئناف على أي حال",
     smart_off_d: "متوقفة · تبقى الوسوم التي وُجدت",
@@ -666,4 +665,7 @@ pub static AR: Strings = Strings {
     smart_confirm_t: "تنزيل الفئات الذكية؟",
     smart_confirm_d: "مرة واحدة من صفحة نيرا على GitHub. لا يُرسل أي شيء عن صورك.",
     sec_smart: "الفئات الذكية",
+    net_model_name: "نموذج الفئات الذكية",
+    net_model_what: "طلب ملف نموذج واحد (32 ميغابايت) بعد تأكيدك فقط. لا يُرسل أي شيء عن صورك.",
+    net_model_whither: "github.com/AmerAlreyahi/Nyra (مرة واحدة)",
 };

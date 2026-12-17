@@ -151,7 +151,8 @@ strings! {
     m_wallpaper, m_wp_this, m_wp_all, v_wallpaper, f_wallpaper_failed, f_wp_unsupported, f_wp_path,
     cat_page_sub, cat_empty, cat_show_all,
     // Smart categories (docs/specs/tagging.md AC-TAG-12)
-    smart_title, smart_new, smart_sorting, smart_sorting_d, smart_paused, smart_paused_d, smart_switch_d, smart_what, smart_what_d, smart_folders, smart_kinds, smart_photos, smart_videos, smart_bg, smart_bg_d, smart_loading, smart_done, smart_unreadable, smart_stopped, smart_try_again, smart_details, smart_saver, smart_run_anyway, smart_off_d, smart_need_dl, smart_dl, smart_dl_fail, smart_download, smart_cancel, smart_pause, smart_resume, smart_confirm_t, smart_confirm_d, sec_smart,
+    smart_title, smart_new, smart_sorting, smart_sorting_d, smart_paused, smart_paused_d, smart_switch_d, smart_what, smart_what_d, smart_folders, smart_kinds, smart_photos, smart_videos, smart_bg, smart_bg_d, smart_loading, smart_done, smart_unreadable, smart_stopped, smart_try_again, smart_saver, smart_run_anyway, smart_off_d, smart_need_dl, smart_dl, smart_dl_fail, smart_download, smart_cancel, smart_pause, smart_resume, smart_confirm_t, smart_confirm_d, sec_smart,
+    net_model_name, net_model_what, net_model_whither,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its
