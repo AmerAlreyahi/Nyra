@@ -109,11 +109,20 @@ pub fn cut<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     full: String,
 ) -> Element<'a, Message> {
-    let pill = iced::widget::container(super::surface::tooltip_pill(full)).padding(EDGE);
+    shown(content, full, Position::Top)
+}
+
+/// `content` with a visible tooltip of `text` (made when drawn: a status that changes) on `side`.
+pub fn shown<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    text: String,
+    side: Position,
+) -> Element<'a, Message> {
+    let pill = iced::widget::container(super::surface::tooltip_pill(text)).padding(EDGE);
     iced::widget::tooltip(
         super::anim::hint::host(content),
         super::anim::hint::pill(pill.into()),
-        Position::Top,
+        side,
     )
     .gap(GAP - EDGE)
     .delay(DELAY)

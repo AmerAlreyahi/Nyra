@@ -439,7 +439,9 @@ impl State {
                 return self.favourite_shown();
             }
             viewer::Msg::CopyPath => {
-                self.copied_at = Some(Instant::now());
+                self.notify(crate::activity::New::info(
+                    crate::activity::What::PathCopied,
+                ));
                 return match self.viewer.current() {
                     Some(path) => iced::clipboard::write(path.to_string_lossy().into_owned()),
                     None => Task::none(),

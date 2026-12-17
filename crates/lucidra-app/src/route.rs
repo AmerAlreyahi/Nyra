@@ -21,7 +21,6 @@ pub enum Route {
     Videos,
     Duplicates,
     Wallpapers,
-    Storage,
     Trash,
 }
 
@@ -34,12 +33,11 @@ pub enum Soon {
     Videos,
     Duplicates,
     Wallpapers,
-    Storage,
     Trash,
 }
 
 impl Route {
-    pub const ALL: [Route; 14] = [
+    pub const ALL: [Route; 13] = [
         Route::Timeline,
         Route::Folders,
         Route::Albums,
@@ -52,7 +50,6 @@ impl Route {
         Route::Videos,
         Route::Duplicates,
         Route::Wallpapers,
-        Route::Storage,
         Route::Trash,
     ];
 
@@ -71,7 +68,6 @@ impl Route {
             Route::Videos => "videos",
             Route::Duplicates => "duplicates",
             Route::Wallpapers => "wallpapers",
-            Route::Storage => "storage",
             Route::Trash => "trash",
         }
     }
@@ -96,7 +92,6 @@ impl Route {
             Route::Videos => "nav-videos",
             Route::Duplicates => "nav-duplicates",
             Route::Wallpapers => "nav-wallpapers",
-            Route::Storage => "nav-storage",
             Route::Trash => "nav-trash",
         }
     }
@@ -113,7 +108,6 @@ impl Route {
             Route::Videos => Icon::Film,
             Route::Duplicates => Icon::Copy,
             Route::Wallpapers => Icon::Wallpaper,
-            Route::Storage => Icon::HardDrive,
             Route::Trash => Icon::Trash,
         }
     }
@@ -132,7 +126,6 @@ impl Route {
             Route::Videos => s.videos,
             Route::Duplicates => s.duplicates,
             Route::Wallpapers => s.wallpapers,
-            Route::Storage => s.storage,
             Route::Trash => s.trash,
         }
     }
@@ -144,7 +137,6 @@ impl Route {
             Route::Videos | Route::Music => Soon::Videos,
             Route::Duplicates => Soon::Duplicates,
             Route::Wallpapers => Soon::Wallpapers,
-            Route::Storage => Soon::Storage,
             Route::Trash => Soon::Trash,
             _ => Soon::Smart,
         }

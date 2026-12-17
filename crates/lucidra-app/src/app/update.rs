@@ -375,14 +375,6 @@ impl State {
                     return self.open_hit(e);
                 }
             }
-            Message::CopiedTick(now) => {
-                if self
-                    .copied_at
-                    .is_some_and(|at| now.saturating_duration_since(at) >= COPIED_FOR)
-                {
-                    self.copied_at = None;
-                }
-            }
             Message::MarkTick(now) => {
                 if let Some((_, since)) = self.mark
                     && now.duration_since(since) >= settings_search::MARK
@@ -401,9 +393,19 @@ impl State {
                     return self.remember_focus();
                 }
                 Modal::Settings(_) | Modal::Search => self.modal = Modal::Shortcuts,
-                Modal::RemoveFolder(..) => {}
+                Modal::RemoveFolder(..) | Modal::ClearCache => {}
             },
             Message::CloseModal => return self.close_modal(),
+            Message::Activity(m) => return self.activity_msg(m),
+            Message::Storage(m) => return self.storage_msg(m),
+            Message::ClearCacheConfirmed => {
+                let task = self.close_modal();
+                return Task::batch([task, self.library_msg(library::Msg::ClearCache)]);
+            }
+            // Esc closes the open card first, back to what opened it (AC-ACT-2b)
+            Message::Escape if self.card.is_some() && self.modal == Modal::None => {
+                return self.close_card();
+            }
             // Esc (AC-FP-9): the Player's own order (a menu, the resume card, full screen), then
             // the Up next panel, then the expanded player collapses to the floating player
             // Esc during a drag of the floating player: it goes back to its corner (review)
@@ -841,7 +843,6 @@ impl State {
                 self.settings_pages.prune(now);
                 self.settings_find.prune(now);
                 self.search_find.prune(now);
-                self.indexing.prune(now);
                 self.library.prune_tree(now);
                 self.player.prune_art(now);
                 self.player.list.prune(now);

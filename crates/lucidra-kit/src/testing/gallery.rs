@@ -2961,6 +2961,7 @@ fn sidebar_sheet() {
             ],
             trash: item(Icon::Trash, s(ar, "Trash", "المهملات"), None, false),
             settings: item(Icon::Settings, s(ar, "Settings", "الإعدادات"), None, false),
+            meter: None,
             collapsed,
             toggle_label: match collapsed {
                 false => s(ar, "Collapse", "طي"),

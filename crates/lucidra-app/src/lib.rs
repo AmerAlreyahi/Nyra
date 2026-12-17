@@ -2,6 +2,7 @@
 //! Lucidra's app shell: the library window (sidebar, top bar, content card), navigation with a
 //! back / forward stack, the Settings dialog, the shortcut sheet, i18n and remembered settings.
 //! The binary (`main.rs`) only parses its flags and runs [`run`].
+pub mod activity;
 pub mod app;
 pub mod context;
 pub mod covers;
@@ -25,6 +26,7 @@ pub mod reflow;
 pub mod route;
 pub mod search_window;
 pub mod settings_search;
+pub mod storage;
 pub mod trace;
 pub mod updates;
 pub mod video;

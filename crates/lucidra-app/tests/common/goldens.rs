@@ -101,6 +101,22 @@ pub fn check_in(
     themes: &[(&str, u8)],
     dirs: &[Direction],
 ) {
+    check_cropped(feature, prefix, name, make, prepare, themes, dirs, None);
+}
+
+/// `check_in`, keeping only the window's top `crop` rows when given (the title bar: a crop of a
+/// state that only changes there is a smaller golden with the same proof).
+#[allow(clippy::too_many_arguments)]
+pub fn check_cropped(
+    feature: &str,
+    prefix: &str,
+    name: &str,
+    make: impl Fn() -> State,
+    prepare: impl Fn(&mut State),
+    themes: &[(&str, u8)],
+    dirs: &[Direction],
+    crop: Option<u32>,
+) {
     if !testing::goldens_comparable() {
         return;
     }
@@ -123,9 +139,21 @@ pub fn check_in(
                 "daylight" => ThemeId::Daylight.theme(),
                 _ => ThemeId::Sapphire.theme(),
             };
-            let (w, h, px) =
-                testing::render_rgba_in(|| lucidra_app::view::view(&s), SIZE, 1.0, theme, dir);
+            // (a cropped title bar is drawn at the state's own width: the narrow window's goldens)
+            let size = match crop {
+                Some(_) => s.window_size,
+                None => SIZE,
+            };
+            let (w, h, mut px) =
+                testing::render_rgba_in(|| lucidra_app::view::view(&s), size, 1.0, theme, dir);
             lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+            let h = match crop {
+                Some(rows) => {
+                    px.truncate(w as usize * rows as usize * 4);
+                    rows.min(h)
+                }
+                None => h,
+            };
             let path = file(&format!("{prefix}-{name}-{id}-{}@1x", dir.id()));
             let label = format!("{name}-{id}-{}", dir.id());
             if let Err(e) =
@@ -136,4 +164,23 @@ pub fn check_in(
         }
     }
     assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// The title bar of `prepare`d state (`name`: a pill state), all themes and both directions.
+pub fn check_in_crop(name: &str, prepare: impl Fn(&mut State), size: Size) {
+    let all = [("daylight", 24), ("sapphire", 24), ("oled", 0)];
+    check_cropped(
+        "act",
+        "act",
+        name,
+        || {
+            let mut s = crate::common::act::state_in(false, size, false);
+            s.window_size = size;
+            s
+        },
+        prepare,
+        &all,
+        &Direction::ALL,
+        Some(58),
+    );
 }
