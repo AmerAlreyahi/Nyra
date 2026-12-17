@@ -163,14 +163,13 @@ pub fn section_view<'a>(
         _ => share.max(0.0),
     };
     let grey = matches!(i.run, Run::Paused);
+    let mut words: Vec<Element<'a, Message>> =
+        vec![text::text(Role::CARD_HEADING, title).color(c().text).into()];
+    if !sub.is_empty() {
+        words.push(text::own(Role::META, sub).color(c().text_sub).into());
+    }
     let head = dir::row([
-        column![
-            text::text(Role::CARD_HEADING, title).color(c().text),
-            text::own(Role::META, sub).color(c().text_sub),
-        ]
-        .spacing(2)
-        .align_x(dir::start())
-        .into(),
+        column(words).spacing(2).align_x(dir::start()).into(),
         Space::new().width(Fill).into(),
         text::own(
             Role {

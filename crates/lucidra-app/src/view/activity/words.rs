@@ -69,6 +69,8 @@ pub fn section(i: &Indexing, s: &Strings) -> (String, String) {
             s.act_paused_title.to_string(),
             fmt(s.act_paused_sub, &[&percent(i.share)]),
         ),
+        // (finished: "Indexing done", no estimate to give)
+        Run::Done { .. } => (s.act_done_pill.to_string(), String::new()),
         _ => (s.act_indexing.to_string(), eta(i.eta, s)),
     }
 }

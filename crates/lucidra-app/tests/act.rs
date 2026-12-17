@@ -76,6 +76,24 @@ fn field_edges(s: &State, rtl: bool) -> (usize, usize) {
     (left, right)
 }
 
+/// AC-ACT-3g: a finished run's section says "Indexing done" with its banner and its two buttons.
+#[test]
+fn ac_act_3g_the_done_section_says_so() {
+    let mut s = state(false, SIZE);
+    set_run(&mut s, run(1.0, Run::Done { at: Instant::now() }));
+    let _ = s.update(Message::Activity(Msg::Toggle(Card::Activity)));
+    settle(&mut s);
+    for word in [
+        "Indexing done",
+        "Everything is up to date. New files are indexed as they appear.",
+        "Index again",
+        "Close",
+    ] {
+        assert!(text_rect(&s, word).is_some(), "{word}");
+    }
+    assert!(text_rect(&s, "Pause").is_none(), "nothing to pause");
+}
+
 /// AC-ACT-1c: the search field's place is identical in every pill state, in both directions, at
 /// 1280, 1000 and 760 px, and it is centred on the window.
 #[test]
