@@ -70,7 +70,7 @@ sample_one() {
     echo "$(date -Iseconds),,,,,,,,GONE" >> "$CSV"
     return 1
   fi
-  local cur_ns cur_ticks dt_s d_ticks cpu_pct rss_kb rss_mb fds evfds thr helpers
+  local cur_ns cur_ticks dt_s d_ticks cpu_pct rss_kb rss_mb fds evfds threads helpers
   cur_ns=$(now_ns)
   cur_ticks=$(proc_ticks "$PID")
   if [ -z "$cur_ticks" ]; then
@@ -79,7 +79,7 @@ sample_one() {
   fi
   rss_kb=$(awk '/^VmRSS:/{print $2}' "/proc/$PID/status" 2>/dev/null || echo 0)
   rss_mb=$(awk -v k="$rss_kb" 'BEGIN{printf "%.1f", k/1024}')
-  thr=$(awk '/^Threads:/{print $2}' "/proc/$PID/status" 2>/dev/null || echo 0)
+  threads=$(awk '/^Threads:/{print $2}' "/proc/$PID/status" 2>/dev/null || echo 0)
   fds=$(ls -1 "/proc/$PID/fd" 2>/dev/null | wc -l | tr -d ' ')
   evfds=$(ls -l "/proc/$PID/fd" 2>/dev/null | grep -c 'anon_inode:\[eventfd\]' || true)
   helpers=$(pgrep -P "$PID" -a 2>/dev/null | wc -l | tr -d ' ')
@@ -92,7 +92,7 @@ sample_one() {
   PREV_TICKS="$cur_ticks"
   PREV_NS="$cur_ns"
 
-  echo "$(date -Iseconds),$el_s,$rss_mb,$cpu_pct,$fds,$evfds,$thr,$helpers,$note" >> "$CSV"
+  echo "$(date -Iseconds),$el_s,$rss_mb,$cpu_pct,$fds,$evfds,$threads,$helpers,$note" >> "$CSV"
 }
 
 END_TS=$(( $(date +%s) + DUR ))
