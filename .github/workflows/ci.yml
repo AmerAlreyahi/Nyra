@@ -403,7 +403,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $setup = (Get-Item dist\upload\Nyra-Setup-x64.exe).FullName
-          $dir = Join-Path $env:RUNNER_TEMP 'nyra upgrade check'
+          $dir = Join-Path $env:RUNNER_TEMP 'nyra-upgrade-check'
           $args1 = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/NOICONS', "/DIR=$dir")
           $p = Start-Process $setup -ArgumentList $args1 -Wait -PassThru
           if ($p.ExitCode -ne 0 -or -not (Test-Path "$dir\nyra.exe")) { throw "first install failed ($($p.ExitCode))" }
