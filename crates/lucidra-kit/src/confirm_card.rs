@@ -63,17 +63,17 @@ pub fn layer<'a, Message: Clone + 'a>(
     window_h: f32,
     close: Message,
 ) -> Element<'a, Message> {
-    let dim =
-        mouse_area(
-            container(Space::new())
-                .width(Fill)
-                .height(Fill)
-                .style(|_| container::Style {
-                    background: Some(super::fade::apply(fixed::MODAL_DIM).into()),
-                    ..container::Style::default()
-                }),
-        )
-        .on_press(close.clone());
+    let dim: Element<'a, Message> = mouse_area(
+        container(Space::new())
+            .width(Fill)
+            .height(Fill)
+            .style(|_| container::Style {
+                background: Some(super::fade::apply(fixed::MODAL_DIM).into()),
+                ..container::Style::default()
+            }),
+    )
+    .on_press(close.clone()) // mouse only: a press outside the card closes it (Esc is the host's)
+    .into();
     stack![
         dim,
         placed(card(header, action, check, cancel, close), window_h)
@@ -98,7 +98,8 @@ fn placed<'a, Message: Clone + 'a>(
         .into()
 }
 
-fn card<'a, Message: Clone + 'a>(
+/// The card alone (what the layer places; the gallery's sheet draws it).
+pub fn card<'a, Message: Clone + 'a>(
     header: &'a str,
     action: Action<'a, Message>,
     check: Option<Check<'a, Message>>,
