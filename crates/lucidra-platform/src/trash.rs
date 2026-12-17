@@ -9,10 +9,35 @@ use std::path::Path;
 
 use crate::fileop::Failure;
 
+mod handle;
+mod purge;
+
+pub use self::handle::{Entry, Where, handles, restore_exact, state};
+pub use self::purge::purge_exact;
+
+/// A file that went to the OS trash: when (unix ms, right after the move), how big it was, and the
+/// OS handle when the move told it (Windows and Linux learn it from one `handles` listing).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    pub at_ms: i64,
+    pub size: u64,
+    pub handle: Option<Vec<u8>>,
+}
+
 /// Moves `path` to the OS trash.
-pub fn trash(path: &Path) -> Result<(), Failure> {
-    std::fs::symlink_metadata(path).map_err(|e| Failure::of_io(&e))?;
-    delete(path).map_err(|e| failure(&e))
+pub fn trash(path: &Path) -> Result<Moved, Failure> {
+    let size = std::fs::symlink_metadata(path)
+        .map_err(|e| Failure::of_io(&e))?
+        .len();
+    delete(path).map_err(|e| failure(&e))?;
+    let at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    Ok(Moved {
+        at_ms,
+        size,
+        handle: None,
+    })
 }
 
 /// The OS trash call. macOS: `NSFileManager.trashItemAtURL`, not the default Finder script (no
