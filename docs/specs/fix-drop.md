@@ -1,6 +1,6 @@
 # FIX-DROP — filter dropdowns switch in one press, with a drop animation
 
-- Status: spec, owner OK 2026-12-17. Part of [v0.2](v0.2.md), step 1.
+- Status: spec, owner OK 2026-12-17. Part of v0.2, step 1.
 - Owner report: on Music, with the Folder list open, a press on Artist only closes Folder; a
   second press opens Artist. Wanted: one press closes Folder and opens Artist, and it must work
   the same in every future place that uses these dropdowns; plus "a simple drop animation".
