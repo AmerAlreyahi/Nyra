@@ -67,6 +67,7 @@ fn tree() -> Catalog {
             item: 2,
             ..Song::default()
         }],
+        item_ids: Default::default(),
     }
 }
 

@@ -89,6 +89,11 @@ impl Catalog {
             i += 1;
             !drop[i - 1]
         });
+        c.item_ids = std::mem::take(&mut c.item_ids)
+            .into_iter()
+            .filter(|(i, _)| at[*i as usize] != u32::MAX)
+            .map(|(i, id)| (at[i as usize], id))
+            .collect();
         let remap = |list: &mut Vec<u32>| {
             list.retain(|&i| at[i as usize] != u32::MAX);
             list.iter_mut().for_each(|i| *i = at[*i as usize]);

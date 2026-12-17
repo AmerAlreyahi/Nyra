@@ -1330,3 +1330,13 @@ Command: `cargo test --release -p lucidra-app --lib ac_sel_8 -- --nocapture` (re
 | Trashing 1,000 files | one worker thread, one catalog copy (`Catalog::without_many`, one pass) and one rescan per root, one OS-trash listing for Undo all (`restore_many`) | no per-file copy or listing |
 
 Not measured here: the frame time of a real GPU window while 100k tiles' worth of rows scroll with a selection open (a built tile asks one hash lookup, only while selecting), Windows and macOS.
+## Stable item identity (ADR 0024, 2026-12-17)
+
+`cargo run --release -p lucidra-library --example index_bench -- 10000 <dir>`, three runs each, same box, before = `origin/main` a1c10cbb.
+
+| Measure | Before | After | Delta | Verdict |
+|---|---|---|---|---|
+| First index, 10,000 files | 17,067 / 18,614 / 21,932 files/s (0.46-0.59 s) | 10,790 / 12,649 / 13,719 files/s (0.73-0.93 s) | about -35 % (file key read per file, rejoin lookups) | ✅ ≥ 2,000 files/s (PLAN §2) by 5×; slower, accepted for identity, noted for review |
+| Rescan, nothing changed, 10,000 files | 214,723 / 215,635 / 277,412 files/s | 146,561 / 201,543 / 406,889 files/s | within noise | ✅ |
+| Catalog load, 10,000 items | 8.3-22.6 ms median | 12.7-34.6 ms median | within noise (box load varied) | ✅ |
+| Migration 4 → 5, 100,000 assets (`tests/identity_migration.rs`, opt-level 3) | n/a | 0.62 s (1.02 s unoptimised) | one-time, at first start after update | ✅ |

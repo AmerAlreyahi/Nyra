@@ -97,7 +97,7 @@ impl State {
         };
         let items = self.select.items_in(cat, lib.items_of(which));
         let all_on = !items.is_empty() && items.iter().all(|&i| cat.items[i as usize].favorite);
-        let mut ids: Vec<Id> = items.iter().map(|&i| cat.items[i as usize].id).collect();
+        let mut ids: Vec<Id> = items.iter().map(|&i| cat.item_id(i)).collect();
         ids.sort_unstable();
         ids.dedup();
         self.library
