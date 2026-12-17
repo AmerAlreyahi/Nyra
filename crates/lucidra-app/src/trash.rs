@@ -42,7 +42,7 @@ pub struct Trash {
     /// A reconcile waits for the next list of rows.
     sweep_wanted: bool,
     seen_idles: u64,
-    last_sweep: Option<Instant>,
+    last_sweep: Option<i64>,
     /// A restore or an empty runs (the buttons are off, a second press is ignored).
     pub busy: bool,
     /// Rows kept because their trash is out of reach.

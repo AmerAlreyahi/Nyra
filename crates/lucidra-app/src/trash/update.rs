@@ -42,8 +42,8 @@ pub enum Msg {
     Beat(Instant),
 }
 
-/// A day: the longest a reconcile waits when nothing else asks for one.
-const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+/// A day, in ms: the longest a reconcile waits when nothing else asks for one.
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 impl State {
     /// After every message: the summary, the page opening and closing, rows that arrived, and the
@@ -76,7 +76,7 @@ impl State {
             let due = self
                 .trash
                 .last_sweep
-                .is_none_or(|t| self.now.saturating_duration_since(t) >= DAY);
+                .is_none_or(|t| super::now_ms() - t >= DAY_MS);
             if due && self.trash.summary.count > 0 {
                 self.trash.sweep_wanted = true;
                 asks = true;
@@ -92,7 +92,7 @@ impl State {
             if g == self.trash.generation {
                 self.set_rows(rows.clone());
                 if std::mem::take(&mut self.trash.sweep_wanted) {
-                    self.trash.last_sweep = Some(self.now);
+                    self.trash.last_sweep = Some(super::now_ms());
                     let now = super::now_ms();
                     tasks.push(Task::perform(
                         crate::jobs::blocking("lucidra-trash-sweep", move || {
