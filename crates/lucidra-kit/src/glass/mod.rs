@@ -526,7 +526,7 @@ pub fn backdrop_copy(rgba: &[u8], w: u32, h: u32) -> Handle {
             }
         }
     }
-    Handle::from_rgba(ow, oh, out)
+    crate::upload::handle(ow, oh, out)
 }
 
 #[cfg(test)]

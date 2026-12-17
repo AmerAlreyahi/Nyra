@@ -13,7 +13,6 @@ use std::sync::OnceLock;
 mod common;
 use common::floating::{film_in_card, settle, song};
 use iced::Size;
-use iced::widget::image::Handle;
 use lucidra_app::app::{Message, Modal, SettingsPage, State};
 use lucidra_app::library::{self, Msg, Thumb};
 use lucidra_app::route::Route;
@@ -785,7 +784,7 @@ fn ac_lib_6_a_thumbnail_texture_is_kept_in_a_bounded_lru() {
     let mut s = State::new(Settings::default());
     with_library(&mut s);
     assert!(s.library.thumbs.bytes() <= library::THUMB_BUDGET);
-    let h = Handle::from_rgba(1, 1, vec![0, 0, 0, 255]);
+    let h = lucidra_kit::upload::handle(1, 1, vec![0, 0, 0, 255]);
     for i in 0..10_000u32 {
         let mut id = [9u8; 32];
         id[..4].copy_from_slice(&i.to_le_bytes());
@@ -1976,7 +1975,7 @@ fn review_a_failed_thumbnail_is_not_retried_after_the_lru_forgets_it() {
         s.library.thumbs.insert(
             id,
             Thumb::Picture {
-                handle: Handle::from_rgba(1, 1, vec![0, 0, 0, 255]),
+                handle: lucidra_kit::upload::handle(1, 1, vec![0, 0, 0, 255]),
                 w: 1,
                 h: 1,
                 final_: true,

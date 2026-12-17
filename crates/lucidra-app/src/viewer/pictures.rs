@@ -34,7 +34,7 @@ pub(super) fn level(
             stage,
             width: px.width,
             height: px.height,
-            handle: Handle::from_rgba(px.width, px.height, px.pixels),
+            handle: lucidra_kit::upload::handle(px.width, px.height, px.pixels),
             flipped: flip,
             alloc: None,
             backdrop,
@@ -97,7 +97,7 @@ pub(super) fn mirrored(level: &Level) -> Option<Level> {
     ));
     Some(Level {
         stage: level.stage,
-        handle: Handle::from_rgba(px.width, px.height, px.pixels),
+        handle: lucidra_kit::upload::handle(px.width, px.height, px.pixels),
         width: px.width,
         height: px.height,
         flipped: !level.flipped,

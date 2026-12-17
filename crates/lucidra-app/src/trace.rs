@@ -12,6 +12,11 @@ static T0: Mutex<Option<Instant>> = Mutex::new(None);
 /// The handle id last drawn by the Viewer's stage, and the glass pipelines seen made.
 static DRAWN: AtomicU64 = AtomicU64::new(0);
 static PIPELINES: AtomicU64 = AtomicU64::new(0);
+/// Uploads asked for and finished (the frame lines say how many since the last frame).
+static SENT: AtomicU64 = AtomicU64::new(0);
+static BACK: AtomicU64 = AtomicU64::new(0);
+static LAST_FRAME: Mutex<Option<Instant>> = Mutex::new(None);
+static SEEN: Mutex<(u64, u64)> = Mutex::new((0, 0));
 
 pub fn on() -> bool {
     *ON.get_or_init(|| std::env::var_os("LUCIDRA_TRACE_OPEN").is_some_and(|v| v != "0"))
@@ -22,6 +27,7 @@ pub fn start(what: &str) {
     if on() {
         *T0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         DRAWN.store(0, Ordering::Relaxed);
+        *LAST_FRAME.lock().unwrap_or_else(|e| e.into_inner()) = None;
         eprintln!("open-trace    +0.0 ms  {what}");
     }
 }
@@ -78,4 +84,42 @@ pub fn warm(what: &str) {
     if on() {
         eprintln!("open-trace  warm-up: {what}");
     }
+}
+
+/// A level was sent to the GPU (counted for the frame lines).
+pub fn sent() {
+    if on() {
+        SENT.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// A level came back from the GPU.
+pub fn back() {
+    if on() {
+        BACK.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// One frame of the open grow (AC-OL-7): the gap since the last one, how late the frame message
+/// was handled after the screen asked for it (`at` is the redraw's time), and the uploads sent
+/// and back since the last line. A stutter shows as a gap of 30 ms or more lined up with uploads.
+pub fn frame(at: Instant) {
+    if !on() {
+        return;
+    }
+    let now = Instant::now();
+    let gap = LAST_FRAME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .replace(now)
+        .map(|last| now.duration_since(last).as_secs_f64() * 1e3);
+    let (sent, back) = (SENT.load(Ordering::Relaxed), BACK.load(Ordering::Relaxed));
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let (ds, db) = (sent - seen.0, back - seen.1);
+    *seen = (sent, back);
+    mark(format_args!(
+        "frame gap {} ms, handled {:.1} ms after its time, uploads sent {ds} back {db}",
+        gap.map_or("-".into(), |g| format!("{g:.1}")),
+        now.saturating_duration_since(at).as_secs_f64() * 1e3,
+    ));
 }

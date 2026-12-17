@@ -78,6 +78,7 @@ pub mod text_area;
 pub mod theme_preview;
 pub mod toast;
 pub mod tooltip;
+pub mod upload;
 pub mod waveform;
 pub mod wrap;
 pub mod zoom_input;
