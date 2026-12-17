@@ -26,6 +26,8 @@ impl State {
             Msg::Close(c) => s.general.close = c,
             Msg::OpenIn(o) => s.general.open_in = o,
             Msg::AskTrash(on) => s.general.ask_trash = on,
+            // (the flag follows at once: glass, loops and the library's hold)
+            Msg::Saver(mode) => self.set_saver_mode(mode),
             Msg::ResumeMode(m) => s.video.resume_mode = m,
             Msg::KeepAwake(on) => {
                 s.video.keep_awake = on;

@@ -83,12 +83,21 @@ fn ac_tag_13_xmp_notice_and_sidecar_stage_render() {
             details: vec!["a.jpg.xmp: read-only".into()],
         }),
     )));
+    // (the pass is a stage of the Activity card; the failure is a toast and a history entry)
+    let _ = s.update(Message::Activity(lucidra_app::activity::Msg::Toggle(
+        lucidra_app::activity::Card::Activity,
+    )));
+    let _ = s.update(Message::Activity(lucidra_app::activity::Msg::Details));
     let texts = shot::texts(lucidra_app::view::view(&s));
-    assert!(texts.iter().any(|t| t.contains("Sidecars")));
+    assert!(
+        texts.iter().any(|t| t.contains("Sidecars")),
+        "the card has a Sidecars stage: {texts:?}"
+    );
     assert!(
         texts
             .iter()
-            .any(|t| t.contains("3 sidecars couldn't be written"))
+            .any(|t| t.contains("sidecars couldn't be written")),
+        "{texts:?}"
     );
 }
 

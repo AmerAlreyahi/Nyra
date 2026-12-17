@@ -270,7 +270,7 @@ fn timeline(theme: ThemeId, dir: Direction, size: Size) -> State {
 
 /// Guard 3 (`ac_onboard_guard_anchors`): every tour target is an id of `Anchor`, set by its view;
 /// the Timeline at 1280 x 800 and 760 x 600, LTR and RTL, holds all of them but the status pill
-/// (PR #78 draws it).
+/// (its own test below).
 #[test]
 fn ac_onboard_guard_anchors() {
     let five = [
@@ -287,14 +287,16 @@ fn ac_onboard_guard_anchors() {
             for a in five {
                 assert!(found.contains(&a), "{a:?} at {size:?} {dir:?}: {found:?}");
             }
-            assert!(!found.contains(&Anchor::Pill), "the pill is PR #78's");
+            assert!(
+                found.contains(&Anchor::Pill),
+                "the status pill is an anchor"
+            );
         }
     }
 }
 
-/// AC-ONBOARD-9 (guard 3, the pill): the status pill is an anchor once PR #78 draws it.
+/// AC-ONBOARD-9 (guard 3, the pill): the status pill (ACT) is an anchor.
 #[test]
-#[ignore = "needs #78"]
 fn ac_onboard_guard_anchors_the_status_pill() {
     let s = timeline(ThemeId::Sapphire, Direction::Ltr, SIZE);
     assert!(anchors_in(&s, SIZE).contains(&Anchor::Pill));

@@ -78,8 +78,15 @@ impl Catalog {
                 Kind::Audio => c.audio -= 1,
             }
             c.dirs[it.dir as usize].bytes -= it.size;
-            c.sizes.by_kind[crate::catalog::Sizes::slot(it.kind)] -= it.size;
-            c.sizes.by_root[c.dirs[it.dir as usize].root as usize] -= it.size;
+            // ponytail: saturating: a hand-made catalog (tests) may not carry sizes; a real one does
+            let (slot, root) = (
+                crate::catalog::Sizes::slot(it.kind),
+                c.dirs[it.dir as usize].root as usize,
+            );
+            c.sizes.by_kind[slot] = c.sizes.by_kind[slot].saturating_sub(it.size);
+            if let Some(b) = c.sizes.by_root.get_mut(root) {
+                *b = b.saturating_sub(it.size);
+            }
             let mut dir = Some(it.dir);
             while let Some(d) = dir {
                 c.dirs[d as usize].total -= 1;

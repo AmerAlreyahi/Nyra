@@ -912,7 +912,6 @@
   "sel_trash": "Lixeira",
   "sel_clear": "Limpar seleção",
   "m_select": "Selecionar",
-  "m_move_trash": "Mover para a Lixeira",
   "m_move_n_trash": "Mover {} para a Lixeira",
   "un_moved": "{} movidos para a Lixeira",
   "un_all": "Desfazer tudo",
@@ -974,5 +973,15 @@
   "sec_smart": "Smart categories",
   "net_model_name": "Smart categories model",
   "net_model_what": "A request for one model file (32 MB), only after you confirm. Nothing about your photos is sent.",
-  "net_model_whither": "github.com/AmerAlreyahi/Nyra (once)"
+  "net_model_whither": "github.com/AmerAlreyahi/Nyra (once)",
+  "sec_battery": "Bateria",
+  "saver_mode": "Modo economia",
+  "saver_mode_d": "Pausa a indexação e mantém o vidro e as animações em loop parados. Auto segue a economia de bateria do sistema.",
+  "saver_auto": "Auto",
+  "kw_saver": "bateria economia energia pausar indexação vidro animações",
+  "guide_again": "Mostrar o guia de boas-vindas de novo",
+  "guide_again_d": "Rever o guia da primeira abertura",
+  "guide_again_btn": "Mostrar",
+  "kw_guide_again": "boas-vindas guia tour introdução primeira abertura de novo",
+  "about_whats_new": "Novidades"
 }

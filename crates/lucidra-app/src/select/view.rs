@@ -22,10 +22,8 @@ fn sm(m: Msg) -> Message {
 
 /// The action bar stands this far above the window's bottom edge.
 const BAR_LIFT: f32 = 20.0;
-/// The delete card's width, and how far above the window's bottom edge it stands as a share of the
-/// window's height (the approved card, owner 2026-12-17: ~25 % above the bottom bar).
+/// The Empty Trash card's width.
 pub const CARD_W: f32 = 300.0;
-pub const CONFIRM_LIFT: f32 = 0.15;
 
 /// The page head's end while this grid is selecting: the hint, Select all and Done.
 pub fn mode_bar<'a>(s: &'static Strings) -> Element<'a, Message> {

@@ -31,6 +31,9 @@ impl State {
                 count,
                 sample,
             } => self.activity.on_unreadable(root, count, sample, now),
+            Event::SidecarProgress { done, total } => self.activity.on_sidecars(done, total, now),
+            Event::SidecarIdle => self.activity.on_sidecars_idle(now),
+            Event::SidecarFailed { count, .. } => self.activity.on_sidecars_failed(count, now),
             Event::Roots(_) | Event::Catalog(_) => {
                 let states: Vec<_> = self.library.states.iter().map(|(i, s)| (*i, *s)).collect();
                 self.activity

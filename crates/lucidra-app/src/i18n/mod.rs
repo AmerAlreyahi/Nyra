@@ -67,6 +67,7 @@ strings! {
     // Settings > General, Network & privacy, About (docs/specs/settings-pages.md)
     sec_help, start_page, start_page_d, start_last, kw_start_page, open_shortcuts, open_shortcuts_d, kw_shortcuts, net_banner_t, net_banner_d, sec_leaves, col_feature, col_where, net_local_name, net_nothing, net_here, upd_done, net_local, sec_kept, kept_thumbs, kept_thumbs_d, resume_positions, resume_positions_d, kw_resume, app_name, about_tagline, about_build, about_version, about_source, about_licence_link, about_credits, about_creator, v_transparent, licence_d, kw_licence, made_by_others, made_by_others_d, kw_credits,
     grp_app, grp_library, grp_playback, grp_system,
+    sec_battery, saver_mode, saver_mode_d, saver_auto, kw_saver, guide_again, guide_again_d, guide_again_btn, kw_guide_again, about_whats_new,
     // settings search
     settings_search, search_clear, search_keys, search_results, search_none,
     results_one, results_two, results_few, results_many,
@@ -175,7 +176,7 @@ strings! {
     smart_title, smart_new, smart_xmp, smart_xmp_d, kw_smart_xmp,
     xmp_confirm_t, xmp_confirm_a, xmp_confirm_d, xmp_failed, act_stage_sidecars,
     // selection, the delete card and the Undo toast (docs/specs/selection.md)
-    sel_n, sel_hint, sel_all, sel_done, sel_day, sel_day_off, sel_favorite, sel_unfavorite, sel_trash, sel_clear, m_select, m_move_trash, m_move_n_trash, un_moved, un_all, un_failed_n,
+    sel_n, sel_hint, sel_all, sel_done, sel_day, sel_day_off, sel_favorite, sel_unfavorite, sel_trash, sel_clear, m_select, m_move_n_trash, un_moved, un_all, un_failed_n,
     // Nyra's Trash (docs/specs/trash.md)
     tr_summary, tr_restore, tr_restore_all, tr_empty_btn, tr_note, tr_note_d, tr_ago_now, tr_ago_today, tr_ago_yesterday, tr_ago_days, tr_left_days, tr_left_tomorrow, tr_left_today, tr_offline, tr_empty_title, tr_empty_d, tr_restored_n, tr_restore_failed_n, tr_confirm_title, tr_confirm_body, tr_confirm_action, tr_confirm_foot, tr_emptied_n, tr_kept_offline_n,
     smart_sorting, smart_sorting_d, smart_paused, smart_paused_d, smart_switch_d, smart_what, smart_what_d, smart_folders, smart_kinds, smart_photos, smart_videos, smart_bg, smart_bg_d, smart_loading, smart_done, smart_unreadable, smart_stopped, smart_try_again, smart_saver, smart_run_anyway, smart_off_d, smart_need_dl, smart_dl, smart_dl_fail, smart_download, smart_cancel, smart_pause, smart_resume, smart_confirm_t, smart_confirm_d, sec_smart, net_model_name, net_model_what, net_model_whither,

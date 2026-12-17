@@ -8,6 +8,7 @@ use super::*;
 use crate::prefs::Msg as Prefs;
 use crate::prefs::updates_row::{Act, UpdateRow};
 use iced::widget::column;
+use lucidra_core::settings::SaverMode;
 use lucidra_core::settings_v02::{Close, OpenIn};
 
 /// General (AC-SET-1, AC-SET-2, AC-SET2-1).
@@ -101,6 +102,32 @@ pub(super) fn general<'a>(
         ]
         .spacing(4)
         .into(),
+        Spot::Saver => line(
+            s.saver_mode,
+            s.saver_mode_d,
+            crate::lively::spread(
+                state,
+                crate::lively::Pick::Saver,
+                &[
+                    (SaverMode::Auto, s.saver_auto),
+                    (SaverMode::On, s.on),
+                    (SaverMode::Off, s.off),
+                ],
+                state.saver_mode(),
+                move |m| pm(Prefs::Saver(m)),
+            ),
+            spot,
+        ),
+        Spot::ShowWelcome => line(
+            s.guide_again,
+            s.guide_again_d,
+            control(setting_row::action(
+                s.guide_again_btn,
+                Kind::Elevated,
+                Some(Message::ShowWelcome),
+            )),
+            spot,
+        ),
         Spot::OpenShortcuts => line(
             s.shortcuts_title,
             s.open_shortcuts_d,

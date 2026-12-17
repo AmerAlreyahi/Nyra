@@ -912,7 +912,6 @@
   "sel_trash": "Corbeille",
   "sel_clear": "Effacer la sélection",
   "m_select": "Sélectionner",
-  "m_move_trash": "Mettre à la corbeille",
   "m_move_n_trash": "Mettre {} à la corbeille",
   "un_moved": "{} mis à la corbeille",
   "un_all": "Tout annuler",
@@ -974,5 +973,15 @@
   "sec_smart": "Smart categories",
   "net_model_name": "Smart categories model",
   "net_model_what": "A request for one model file (32 MB), only after you confirm. Nothing about your photos is sent.",
-  "net_model_whither": "github.com/AmerAlreyahi/Nyra (once)"
+  "net_model_whither": "github.com/AmerAlreyahi/Nyra (once)",
+  "sec_battery": "Batterie",
+  "saver_mode": "Mode économie",
+  "saver_mode_d": "Met l'indexation en pause et fige le verre et les animations en boucle. Auto suit l'économiseur de batterie du système.",
+  "saver_auto": "Auto",
+  "kw_saver": "batterie économie énergie pause indexation verre animations",
+  "guide_again": "Afficher à nouveau le guide de bienvenue",
+  "guide_again_d": "Refaire le guide du premier lancement",
+  "guide_again_btn": "Afficher",
+  "kw_guide_again": "bienvenue guide visite introduction premier lancement revoir",
+  "about_whats_new": "Nouveautés"
 }

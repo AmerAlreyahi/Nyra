@@ -143,7 +143,14 @@ fn ac_act_guard_one_model() {
 #[test]
 fn ac_act_guard_one_notify() {
     let all = app();
-    let allowed = ["view/context.rs", "view/viewer.rs", "view/current.rs"];
+    // (and the Undo stack's toasts and the Trash page's note: their own surfaces, SEL and TRASH)
+    let allowed = [
+        "view/context.rs",
+        "view/viewer.rs",
+        "view/current.rs",
+        "undo/view.rs",
+        "trash/view.rs",
+    ];
     let bad = offenders(
         &all,
         &[

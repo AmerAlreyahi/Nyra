@@ -329,14 +329,14 @@ pub(crate) fn exe() -> PathBuf {
     std::env::current_exe().unwrap_or_default()
 }
 
-fn config(settings: &Settings) -> Config {
+pub(crate) fn config(settings: &Settings) -> Config {
     Config {
         enabled: settings.general.update_check,
         // ponytail: no metered-connection source yet (ADR 0026 §6 reads Windows' connection cost
-        // and NetworkManager's `Metered`), and Saver mode's input is a seam until SAVER (PR #76)
-        // merges: the updater takes both as inputs, so wiring them later is these two lines.
+        // and NetworkManager's `Metered`): the updater takes it as an input, so wiring it later is
+        // that one line. Saver mode is the app's one flag (`saver::active`).
         metered: false,
-        saver: false,
+        saver: crate::saver::active(),
     }
 }
 

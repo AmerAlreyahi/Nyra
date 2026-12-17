@@ -23,6 +23,8 @@ pub enum Msg {
     OpenIn(OpenIn),
     /// General › Ask before moving to Trash.
     AskTrash(bool),
+    /// General › Battery › Saver mode: Auto follows the OS, On / Off are the user's word.
+    Saver(lucidra_core::settings::SaverMode),
     /// Player › Resume playback, Keep the screen awake.
     ResumeMode(ResumeMode),
     KeepAwake(bool),

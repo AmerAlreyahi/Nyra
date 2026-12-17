@@ -150,9 +150,6 @@ impl Library {
                 Task::none()
             }
             Msg::SetXmp(on) => {
-                if !on {
-                    self.sidecars = None;
-                }
                 self.send(Cmd::SetXmp(on));
                 Task::none()
             }
@@ -312,13 +309,8 @@ impl Library {
             // (the Activity model's: `activity::feed`)
             Event::Unreadable { .. } => {}
             Event::Refused(r) => self.refusal = Some(r),
-            Event::SidecarProgress { done, total } => {
-                self.sidecars = Some((done, total));
-            }
-            Event::SidecarIdle => self.sidecars = None,
-            Event::SidecarFailed { count, .. } => {
-                self.notice = Some(crate::i18n::fmt(crate::i18n::s().xmp_failed, &[&count]));
-            }
+            // (the sidecar pass is the Activity model's: `activity::feed`)
+            Event::SidecarProgress { .. } | Event::SidecarIdle | Event::SidecarFailed { .. } => {}
             Event::TaggedPhotos(n) => self.tagged_photos = n,
             // (answered in `update`: it may scroll)
             Event::Found(_) | Event::Category { .. } => {}

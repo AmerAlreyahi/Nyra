@@ -173,6 +173,11 @@ fn hero<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Message::OpenLink(LICENCE_URL),
         ),
         link(Icon::Heart, s.about_credits, Message::OpenLink(CREDITS_URL)),
+        link(
+            Icon::Sparkles,
+            s.about_whats_new,
+            Message::ShowWhatsNew(None),
+        ),
     ])
     // (24 between the links, 8 + 8 of it inside each)
     .spacing(8);

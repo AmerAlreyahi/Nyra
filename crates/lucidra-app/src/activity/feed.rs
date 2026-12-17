@@ -27,12 +27,19 @@ impl Activity {
         let of = p.of.max(1);
         i.folders = ((p.done_roots + 1).min(of), of);
         i.worked |= p.changed > 0;
-        let files = &mut i.stages[0];
-        debug_assert_eq!(files.kind, StageKind::Files);
+        // (the library says whether the scan waits at its hold: Saver mode's, as opposed to the
+        // user's Pause; "Run now anyway" lifts it, and the run goes on)
+        match (p.paused, i.run) {
+            (true, Run::Running) if self.saver => i.run = Run::SaverPaused,
+            (false, Run::SaverPaused) => i.run = Run::Running,
+            _ => {}
+        }
+        let failed = matches!(i.run, Run::Failed { .. });
+        let files = i.stage_mut(StageKind::Files);
         files.done = p.done;
         files.total = p.found.max(p.done);
         files.share = ((p.done_roots as f32 + p.share()) / of as f32).min(1.0);
-        if !matches!(i.run, Run::Failed { .. }) {
+        if !failed {
             files.state = StageState::Working;
         }
         i.refresh_share();
@@ -61,6 +68,62 @@ impl Activity {
         }
     }
 
+    /// The sidecar pass reported progress (AC-TAG-14d): its stage follows, alone when no scan runs.
+    pub fn on_sidecars(&mut self, done: u64, total: u64, now: Instant) {
+        if self.stopped {
+            return;
+        }
+        let i = match &mut self.indexing {
+            Some(i) if !matches!(i.run, Run::Done { .. }) => i,
+            slot => {
+                // (no scan: the run is the sidecar pass alone)
+                let mut fresh = Indexing::new(now);
+                fresh.stages.clear();
+                slot.insert(fresh)
+            }
+        };
+        i.worked = true;
+        let failed = matches!(i.run, Run::Failed { .. });
+        let st = i.stage_mut(StageKind::Sidecars);
+        st.done = done;
+        st.total = total.max(done);
+        st.share = match total {
+            0 => 0.0,
+            t => (done as f32 / t as f32).min(1.0),
+        };
+        if !failed {
+            st.state = StageState::Working;
+        }
+        i.refresh_share();
+        i.eta = eta::remaining(now.saturating_duration_since(i.started), i.share);
+    }
+
+    /// The sidecar pass is over: its stage is done, and a run that was only the pass is "done" too.
+    pub fn on_sidecars_idle(&mut self, now: Instant) {
+        let Some(i) = &mut self.indexing else { return };
+        let Some(st) = i.stages.iter_mut().find(|s| s.kind == StageKind::Sidecars) else {
+            return;
+        };
+        st.state = StageState::Done;
+        st.share = 1.0;
+        if i.stages.iter().all(|s| s.kind == StageKind::Sidecars) && i.run == Run::Running {
+            i.share = 1.0;
+            i.eta = None;
+            i.run = Run::Done { at: now };
+        }
+    }
+
+    /// Sidecars could not be written ("3 sidecars couldn't be written"): a toast and the history.
+    pub fn on_sidecars_failed(&mut self, count: u64, now: Instant) {
+        self.notices.notify(
+            New {
+                key: Some(Key::Sidecars),
+                ..New::info(What::SidecarsFailed { count })
+            },
+            now,
+        );
+    }
+
     /// Rows of a scan could not be written: the run stops and says so (an Error notice).
     pub fn on_write_failed(&mut self, now: Instant) {
         let i = self.indexing.get_or_insert_with(|| Indexing::new(now));
@@ -68,7 +131,7 @@ impl Activity {
         for s in &mut i.stages {
             s.state = StageState::Stopped;
         }
-        let done = i.stages[0].done;
+        let done = i.stage_mut(StageKind::Files).done;
         self.raise_stopped(done, now);
     }
 

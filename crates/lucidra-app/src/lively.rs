@@ -7,7 +7,9 @@ use std::time::Instant;
 
 use iced::Element;
 use lucidra_core::music_view::MusicView;
-use lucidra_core::settings::{GridLayout, Library, ReplayGain, SlideshowTransition, ViewerZoom};
+use lucidra_core::settings::{
+    GridLayout, Library, ReplayGain, SaverMode, SlideshowTransition, ViewerZoom,
+};
 use lucidra_core::settings_v02::{Close, OpenIn, ResumeMode};
 use lucidra_kit::anim::Thumb;
 use lucidra_kit::motion::Moving;
@@ -42,10 +44,12 @@ pub enum Pick {
     ResumeMode,
     /// Fit | Fill | Actual size (Settings › Viewer › Opening size).
     OpeningSize,
+    /// Auto | On | Off (Settings › General › Saver mode).
+    Saver,
 }
 
 impl Pick {
-    pub const ALL: [Pick; 13] = [
+    pub const ALL: [Pick; 14] = [
         Pick::Layout,
         Pick::MusicView,
         Pick::ReplayGain,
@@ -59,6 +63,7 @@ impl Pick {
         Pick::OpenIn,
         Pick::ResumeMode,
         Pick::OpeningSize,
+        Pick::Saver,
     ];
 
     /// The index of the option the state has chosen.
@@ -109,13 +114,18 @@ impl Pick {
                 ViewerZoom::Fill => 1,
                 ViewerZoom::Actual => 2,
             },
+            Pick::Saver => match s.saver_mode() {
+                SaverMode::Auto => 0,
+                SaverMode::On => 1,
+                SaverMode::Off => 2,
+            },
         }
     }
 }
 
 /// One thumb per [`Pick`].
 #[derive(Debug, Clone, Copy)]
-pub struct Thumbs([Thumb; 13]);
+pub struct Thumbs([Thumb; 14]);
 
 impl Thumbs {
     /// Every thumb at rest on what `s` has chosen.
@@ -125,7 +135,7 @@ impl Thumbs {
 
     /// Every thumb at rest on the first option (a state not yet loaded).
     pub fn at_rest_default(now: Instant) -> Thumbs {
-        Thumbs([Thumb::new(0, now); 13])
+        Thumbs([Thumb::new(0, now); 14])
     }
 
     /// Points every thumb at the state's choice (call after each message).

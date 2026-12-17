@@ -28,6 +28,7 @@ fn stage_name(k: StageKind, s: &Strings) -> &'static str {
         StageKind::Thumbnails => s.act_stage_thumbs,
         StageKind::Categories => s.act_stage_categories,
         StageKind::Faces => s.act_stage_faces,
+        StageKind::Sidecars => s.act_stage_sidecars,
     }
 }
 
@@ -188,13 +189,13 @@ pub fn section_view<'a>(
     .align_y(Center);
     let (done, total) = i.organised();
     let details = state.activity.details;
+    // (a sidecar-only run has no photos to count)
+    let counted = match total {
+        0 => String::new(),
+        _ => fmt(s.act_organised, &[&group(done), &group(total)]),
+    };
     let organised = dir::row([
-        text::own(
-            Role::META,
-            fmt(s.act_organised, &[&group(done), &group(total)]),
-        )
-        .color(c().text_sub)
-        .into(),
+        text::own(Role::META, counted).color(c().text_sub).into(),
         Space::new().width(Fill).into(),
         kbutton::button(
             text::text(

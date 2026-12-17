@@ -241,7 +241,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
                 alpha,
                 shift,
                 ghost,
-                crate::select::view::CONFIRM_LIFT * state.window_size.height,
+                lucidra_kit::confirm_card::CONFIRM_LIFT * state.window_size.height,
             ),
             caption_layer(state, s)
         ]
@@ -664,7 +664,11 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         false => window_buttons(state, s),
     };
     let end: Element<'a, Message> = dir::row([
-        activity::pill::pill(state, s),
+        // (the tour's last mark points at it)
+        crate::onboarding::anchor::anchor(
+            crate::onboarding::Anchor::Pill,
+            activity::pill::pill(state, s),
+        ),
         Space::new().width(8).into(),
         buttons,
     ])

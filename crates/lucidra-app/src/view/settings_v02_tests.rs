@@ -87,7 +87,9 @@ fn ac_set2_7_every_row_is_searchable() {
             | Spot::OpenIn
             | Spot::AskTrash
             | Spot::Updates
+            | Spot::Saver
             | Spot::OpenShortcuts
+            | Spot::ShowWelcome
             | Spot::Reset => Some(P::General),
             Spot::Hwdec
             | Spot::AutoNext
@@ -309,7 +311,7 @@ fn ac_set2_5_reset_flow() {
         assert!(shown.iter().any(|x| x == w), "the card lacks {w}");
     }
     assert!(
-        !shown.iter().any(|x| x.contains("again")),
+        !shown.iter().any(|x| x == s.dont_ask),
         "a reset never offers Don't ask again"
     );
     // Esc closes the card first, the dialog stays

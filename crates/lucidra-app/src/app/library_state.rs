@@ -293,6 +293,9 @@ impl State {
                 | lucidra_library::Event::Idle
                 | lucidra_library::Event::WriteFailed(_)
                 | lucidra_library::Event::Unreadable { .. }
+                | lucidra_library::Event::SidecarProgress { .. }
+                | lucidra_library::Event::SidecarIdle
+                | lucidra_library::Event::SidecarFailed { .. }
                 | lucidra_library::Event::Roots(_)
                 | lucidra_library::Event::Catalog(_)),
             )) => Some(e.clone()),

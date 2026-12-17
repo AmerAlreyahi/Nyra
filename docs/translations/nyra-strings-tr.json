@@ -912,7 +912,6 @@
   "sel_trash": "Çöp kutusu",
   "sel_clear": "Seçimi temizle",
   "m_select": "Seç",
-  "m_move_trash": "Çöp Kutusu'na taşı",
   "m_move_n_trash": "{} öğeyi Çöp Kutusu'na taşı",
   "un_moved": "{} Çöp Kutusu'na taşındı",
   "un_all": "Tümünü geri al",
@@ -974,5 +973,15 @@
   "sec_smart": "Smart categories",
   "net_model_name": "Smart categories model",
   "net_model_what": "A request for one model file (32 MB), only after you confirm. Nothing about your photos is sent.",
-  "net_model_whither": "github.com/AmerAlreyahi/Nyra (once)"
+  "net_model_whither": "github.com/AmerAlreyahi/Nyra (once)",
+  "sec_battery": "Pil",
+  "saver_mode": "Tasarruf modu",
+  "saver_mode_d": "Dizinlemeyi duraklatır; cam ve döngülü animasyonları sabit tutar. Otomatik, sisteminizin pil tasarrufunu izler.",
+  "saver_auto": "Otomatik",
+  "kw_saver": "pil tasarruf güç enerji duraklat dizinleme cam animasyon",
+  "guide_again": "Karşılama rehberini yeniden göster",
+  "guide_again_d": "İlk açılış rehberini bir kez daha gözden geçir",
+  "guide_again_btn": "Göster",
+  "kw_guide_again": "karşılama rehber tur giriş ilk açılış yeniden",
+  "about_whats_new": "Yenilikler"
 }

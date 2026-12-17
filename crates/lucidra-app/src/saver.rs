@@ -103,12 +103,25 @@ impl State {
         self.refresh_saver();
     }
 
+    /// Settings › General › Saver mode: the user's word (Auto, On, Off); the flag follows at once.
+    pub(crate) fn set_saver_mode(&mut self, mode: SaverMode) {
+        self.settings.general.saver = mode;
+        self.refresh_saver();
+    }
+
+    /// The mode the Settings row shows.
+    pub(crate) fn saver_mode(&self) -> SaverMode {
+        self.settings.general.saver
+    }
+
     /// Decides again from the setting and the OS, and when `active()` changed puts it to work:
     /// `apply` (glass, loops) and the library's hold. Called at start, on an OS change, and by the
     /// control that changes `general.saver` (SET2's Battery row).
     pub fn refresh_saver(&mut self) {
         let now = decide(self.settings.general.saver, self.os_saver);
         if flag::set(now) {
+            // (the Activity card and the pill say "Paused to save battery" for a running scan)
+            self.activity.set_saver(now);
             self.apply();
             self.library.send(Cmd::Hold(hold_bits()));
         }

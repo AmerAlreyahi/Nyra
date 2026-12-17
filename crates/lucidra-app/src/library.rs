@@ -339,8 +339,6 @@ pub struct Library {
     pub notice: Option<String>,
     pub states: HashMap<i64, RootState>,
     pub progress: Option<Progress>,
-    /// Sidecars sync pass progress `(done, total)` while running (AC-TAG-14d).
-    pub sidecars: Option<(u64, u64)>,
     /// Photos with active rule/model tags (shown in the XMP confirm card, AC-TAG-13).
     pub tagged_photos: u32,
     pub refusal: Option<Refusal>,
@@ -453,7 +451,6 @@ impl Default for Library {
             notice: None,
             states: HashMap::new(),
             progress: None,
-            sidecars: None,
             tagged_photos: 0,
             refusal: None,
             trash_summary: Default::default(),

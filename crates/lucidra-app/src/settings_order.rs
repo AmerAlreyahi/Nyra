@@ -10,8 +10,7 @@ pub struct Sect {
     pub rows: &'static [Spot],
 }
 
-/// General. ponytail: Battery (Saver mode) and Help's "Show the welcome guide again" join when
-/// SAVER and ONBOARD merge, each as one row here and one in the page.
+/// General.
 pub const GENERAL: &[Sect] = &[
     Sect {
         head: |s| s.sec_startup,
@@ -30,8 +29,12 @@ pub const GENERAL: &[Sect] = &[
         rows: &[Spot::Updates],
     },
     Sect {
+        head: |s| s.sec_battery,
+        rows: &[Spot::Saver],
+    },
+    Sect {
         head: |s| s.sec_help,
-        rows: &[Spot::OpenShortcuts],
+        rows: &[Spot::OpenShortcuts, Spot::ShowWelcome],
     },
     Sect {
         head: |s| s.sec_reset,

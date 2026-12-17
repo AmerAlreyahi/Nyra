@@ -912,7 +912,6 @@
   "sel_trash": "Tong sampah",
   "sel_clear": "Kosongkan pilihan",
   "m_select": "Pilih",
-  "m_move_trash": "Alih ke Tong Sampah",
   "m_move_n_trash": "Alih {} ke Tong Sampah",
   "un_moved": "{} dialihkan ke Tong Sampah",
   "un_all": "Buat asal semua",
@@ -974,5 +973,15 @@
   "sec_smart": "Smart categories",
   "net_model_name": "Smart categories model",
   "net_model_what": "A request for one model file (32 MB), only after you confirm. Nothing about your photos is sent.",
-  "net_model_whither": "github.com/AmerAlreyahi/Nyra (once)"
+  "net_model_whither": "github.com/AmerAlreyahi/Nyra (once)",
+  "sec_battery": "Bateri",
+  "saver_mode": "Mod jimat",
+  "saver_mode_d": "Menjeda pengindeksan dan mengekalkan kaca serta animasi berulang kekal tidak bergerak. Auto mengikut penjimat bateri sistem anda.",
+  "saver_auto": "Auto",
+  "kw_saver": "bateri jimat kuasa tenaga jeda pengindeksan kaca animasi",
+  "guide_again": "Tunjukkan semula panduan alu-aluan",
+  "guide_again_d": "Lalui panduan pelancaran pertama sekali lagi",
+  "guide_again_btn": "Tunjuk",
+  "kw_guide_again": "alu-aluan panduan lawatan pengenalan pelancaran pertama semula",
+  "about_whats_new": "Yang baharu"
 }

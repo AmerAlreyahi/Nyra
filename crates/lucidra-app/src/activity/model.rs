@@ -8,12 +8,14 @@ use super::notices::Notices;
 
 /// The jobs of an indexing run, in drawing order (ADR 0027 §3). A stage exists only while its job
 /// does: before the tagging helper lands the list is `[Files]` and every surface still works.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum StageKind {
     Files,
     Thumbnails,
     Categories,
     Faces,
+    /// Writing and reading XMP sidecars (AC-TAG-14d): a job of its own, not part of "organised".
+    Sidecars,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,9 +106,31 @@ impl Indexing {
     /// "N of M photos organised": the smallest `done` of the stages over the Files total (an item
     /// is organised when every stage is done for it; the stages run in order).
     pub fn organised(&self) -> (u64, u64) {
-        let total = self.stages.first().map_or(0, |s| s.total);
-        let done = self.stages.iter().map(|s| s.done).min().unwrap_or(0);
+        let total = (self.stages.iter())
+            .find(|s| s.kind == StageKind::Files)
+            .map_or(0, |s| s.total);
+        let done = (self.stages.iter())
+            .filter(|s| s.kind != StageKind::Sidecars)
+            .map(|s| s.done)
+            .min()
+            .unwrap_or(0);
         (done.min(total), total)
+    }
+
+    /// The stage of `kind`, made in drawing order when it is not there yet.
+    pub fn stage_mut(&mut self, kind: StageKind) -> &mut Stage {
+        let at = match self.stages.iter().position(|s| s.kind >= kind) {
+            Some(i) if self.stages[i].kind == kind => i,
+            Some(i) => {
+                self.stages.insert(i, Stage::new(kind));
+                i
+            }
+            None => {
+                self.stages.push(Stage::new(kind));
+                self.stages.len() - 1
+            }
+        };
+        &mut self.stages[at]
     }
 
     pub fn percent(&self) -> u32 {

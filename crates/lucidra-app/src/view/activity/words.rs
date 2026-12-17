@@ -87,6 +87,7 @@ pub fn title(n: &Notice, s: &Strings) -> String {
         What::UpdateReady { version } => fmt(s.act_ready, &[version]),
         What::Updated { version } => fmt(s.upd_done, &[version]),
         What::UpdateFailed => s.act_update_failed.to_string(),
+        What::SidecarsFailed { count } => fmt(s.xmp_failed, &[&group(*count)]),
     }
 }
 

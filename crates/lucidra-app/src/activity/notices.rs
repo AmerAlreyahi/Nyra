@@ -32,6 +32,8 @@ pub enum Key {
     Indexing,
     /// An update that could not be verified or installed.
     Update,
+    /// Sidecars that could not be written (one entry, replaced by the next pass's count).
+    Sidecars,
 }
 
 /// What happened, as data: the words are made when drawn, in the language then in use.
@@ -62,6 +64,10 @@ pub enum What {
     },
     /// The update could not be verified or installed ("Update failed · Retry").
     UpdateFailed,
+    /// XMP sidecars could not be written: how many.
+    SidecarsFailed {
+        count: u64,
+    },
 }
 
 impl What {

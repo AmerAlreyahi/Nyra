@@ -65,7 +65,9 @@ pub enum Spot {
     OpenIn,
     AskTrash,
     Updates,
+    Saver,
     OpenShortcuts,
+    ShowWelcome,
     Reset,
     /// Network & privacy's kept-here rows.
     Resume,
@@ -138,7 +140,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 53] = [
+pub static INDEX: [Entry; 55] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -427,10 +429,24 @@ pub static INDEX: [Entry; 53] = [
     ),
     row(
         P::General,
+        Spot::Saver,
+        |s| s.saver_mode,
+        |s| s.saver_mode_d,
+        |s| s.kw_saver,
+    ),
+    row(
+        P::General,
         Spot::OpenShortcuts,
         |s| s.shortcuts_title,
         |s| s.open_shortcuts_d,
         |s| s.kw_shortcuts,
+    ),
+    row(
+        P::General,
+        Spot::ShowWelcome,
+        |s| s.guide_again,
+        |s| s.guide_again_d,
+        |s| s.kw_guide_again,
     ),
     row(
         P::General,

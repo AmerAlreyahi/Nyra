@@ -42,6 +42,9 @@ pub mod video;
 pub mod view;
 pub mod viewer;
 pub mod warm;
+#[cfg(test)]
+#[path = "wire_tests.rs"]
+mod wire_tests;
 pub mod zoom;
 
 pub use app::{Message, Options, State};
