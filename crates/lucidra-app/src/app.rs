@@ -441,6 +441,8 @@ pub struct State {
     pub videos_body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
     /// The same for the Favorites page.
     pub favorites_body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
+    /// The same for a smart category page.
+    pub category_body: lucidra_kit::anim::Crossfade<crate::view::library::Body>,
     /// The song stage's cover and words: a new track fades over the old (`CROSSFADE`, AC-ML-5).
     pub stage: lucidra_kit::anim::Crossfade<Option<crate::view::song::Words>>,
     /// What `stage`'s words were made from (`view::song::words_key`): rebuilt only when it changes.

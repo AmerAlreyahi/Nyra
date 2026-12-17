@@ -84,8 +84,12 @@ fn row(root: i64, x: &A) -> Row {
             orientation: None,
             duration_ms: x.dur,
             taken_at: x.taken,
+            taken_sub_ms: None,
             modified_at: 1_000_000,
             camera: x.camera.map(String::from),
+            lens: None,
+            is_screenshot: false,
+            is_selfie: false,
             title: x.title.map(String::from),
             artist: x.artist.map(String::from),
             album: x.album.map(String::from),
@@ -456,6 +460,10 @@ fn ac_sr_5_a_catalog_made_before_the_index_gets_it_from_the_migration() {
         let c = w.conn();
         c.execute_batch(
             "DROP TRIGGER search_fts_delete; DROP TABLE search_fts; \
+             DROP INDEX IF EXISTS assets_camera_taken; DROP INDEX IF EXISTS assets_burst; \
+             DROP INDEX IF EXISTS tags_tag; DROP TABLE IF EXISTS tags; DROP TABLE IF EXISTS ml_done; \
+             ALTER TABLE roots DROP COLUMN smart; ALTER TABLE assets DROP COLUMN is_selfie; \
+             ALTER TABLE assets DROP COLUMN taken_sub_ms; \
              DELETE FROM meta WHERE key = 'fts_built'; PRAGMA user_version = 3;",
         )
         .unwrap();
@@ -596,14 +604,16 @@ fn ac_sr_6_a_failed_query_is_told_apart_from_no_results() {
     let cat = std::sync::Arc::new(crate::catalog::load(&f.reader()).unwrap());
     let (tx, rx) = std::sync::mpsc::channel();
     let send = super::worker::spawn(f.dir.clone(), move |a| {
-        let _ = tx.send(a);
+        if let super::worker::Out::Found(found) = a {
+            let _ = tx.send(found);
+        }
     });
     let ask = |generation, text: &str| {
-        send.send(super::worker::Request {
+        send.send(super::worker::Msg::Search(super::worker::Request {
             generation,
             text: text.into(),
             catalog: cat.clone(),
-        })
+        }))
         .unwrap();
         rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap()
     };

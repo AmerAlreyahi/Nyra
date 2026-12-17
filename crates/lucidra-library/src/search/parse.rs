@@ -36,6 +36,10 @@ pub fn parse(input: &str) -> Query {
 
 fn expr(t: Term) -> Option<Expr> {
     let inner = match &t.key {
+        Some(k) if k == "tag" => match crate::categories::resolve(&t.value) {
+            Some(c) => c.expr(),
+            None => text(&format!("{k}:{}", t.value), false)?,
+        },
         Some(k) => match filter(k, &t.value) {
             Some(f) => Expr::Filter(f),
             // (an unknown token, or a value it cannot read: its own text)
@@ -118,6 +122,9 @@ fn filter(key: &str, v: &str) -> Option<Filter> {
         "is" => match v.to_lowercase().as_str() {
             "favorite" | "favourite" => Filter::Is(Flag::Favorite),
             "screenshot" => Filter::Is(Flag::Screenshot),
+            "selfie" => Filter::Is(Flag::Selfie),
+            "burst" => Filter::Is(Flag::Burst),
+            "panorama" => Filter::Is(Flag::Panorama),
             "ultrawide" => Filter::Ratio(Cmp {
                 op: Op::Ge,
                 value: 2.2,

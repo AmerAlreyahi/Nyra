@@ -624,4 +624,7 @@ pub static PT_BR: Strings = Strings {
     made_by_others: "Feito por terceiros",
     made_by_others_d: "Incluído ou usado sob suas próprias licenças",
     kw_credits: "bibliotecas terceiros licenças créditos código aberto mpv ffmpeg third party libraries licences credits open source mpv ffmpeg",
+    cat_page_sub: "{} photos",
+    cat_empty: "No photos in this category yet",
+    cat_show_all: "Show all in {}",
 };

@@ -9,7 +9,7 @@ use std::path::Path;
 
 use super::decode;
 use super::format::Format;
-use super::meta::Meta;
+use super::meta::{self, Meta};
 use super::orient::Orientation;
 
 /// An image's facts (`None` fields: not in the header, or not readable from the prefix).
@@ -23,7 +23,14 @@ pub struct Probe {
     pub orientation: u8,
     /// `DateTimeOriginal` (else `DateTime`) as written: `YYYY-MM-DD HH:MM`.
     pub taken: Option<String>,
+    /// Exact `DateTimeOriginal` (else `DateTime`) in seconds since 1970-01-01 00:00.
+    pub taken_secs: Option<i64>,
+    /// EXIF `SubSecTimeOriginal` in milliseconds (`0..=999`).
+    pub taken_sub_ms: Option<u16>,
     pub camera: Option<String>,
+    pub lens: Option<String>,
+    /// EXIF `UserComment` (used at index time for screenshot rules; not stored).
+    pub user_comment: Option<String>,
 }
 
 /// The facts of an image whose first bytes are `prefix` (all of it when the file is smaller).
@@ -52,7 +59,11 @@ pub fn probe(prefix: &[u8], path: &Path) -> Option<Probe> {
             .map(|(w, h)| orientation.shown(w, h)),
         orientation: orientation.tag(),
         taken: meta.taken,
+        taken_secs: exif.as_ref().and_then(meta::exif_seconds),
+        taken_sub_ms: exif.as_ref().and_then(meta::exif_sub_ms),
         camera: meta.camera,
+        lens: meta.lens,
+        user_comment: exif.as_ref().and_then(meta::exif_user_comment),
     })
 }
 
@@ -88,10 +99,15 @@ pub fn wall_seconds(taken: &str) -> Option<i64> {
         num(11..13)?,
         num(14..16)?,
     );
+    let ss = if b.len() >= 19 && b[16] == b':' {
+        num(17..19).filter(|&s| s <= 59)?
+    } else {
+        0
+    };
     if !(1..=12).contains(&m) || !(1..=31).contains(&d) || hh > 23 || mm > 59 || y < 1 {
         return None;
     }
-    Some(days_from_civil(y, m, d) * 86_400 + hh * 3600 + mm * 60)
+    Some(days_from_civil(y, m, d) * 86_400 + hh * 3600 + mm * 60 + ss)
 }
 
 /// Days since 1970-01-01 of a proleptic Gregorian date (H. Hinnant's `days_from_civil`).

@@ -41,20 +41,6 @@ impl Meta {
     }
 
     pub fn from_exif(e: &Exif) -> Meta {
-        let text = |tag: Tag| -> Option<String> {
-            let f = e.get_field(tag, In::PRIMARY)?;
-            match &f.value {
-                Value::Ascii(parts) => {
-                    let s = parts
-                        .iter()
-                        .map(|p| String::from_utf8_lossy(p).into_owned())
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    clean_exif_text(&s)
-                }
-                _ => None,
-            }
-        };
         let real = |tag: Tag| -> Option<f64> {
             let f = e.get_field(tag, In::PRIMARY)?;
             let v = match &f.value {
@@ -64,11 +50,11 @@ impl Meta {
             };
             (v.is_finite() && v > 0.0).then_some(v)
         };
-        let taken = text(Tag::DateTimeOriginal)
-            .or_else(|| text(Tag::DateTime))
+        let taken = exif_text(e, Tag::DateTimeOriginal)
+            .or_else(|| exif_text(e, Tag::DateTime))
             .and_then(|t| exif_date(&t));
-        let camera = format_camera(text(Tag::Make), text(Tag::Model));
-        let lens = text(Tag::LensModel);
+        let camera = format_camera(exif_text(e, Tag::Make), exif_text(e, Tag::Model));
+        let lens = exif_text(e, Tag::LensModel);
         let iso = e
             .get_field(Tag::PhotographicSensitivity, In::PRIMARY)
             .and_then(|f| f.value.get_uint(0))
@@ -176,6 +162,123 @@ pub(super) fn format_camera(make: Option<String>, model: Option<String>) -> Opti
         (Some(make), None) => Some(make),
         (None, None) => None,
     }
+}
+
+/// Reads an ASCII EXIF tag and cleans it for UI/catalog use.
+pub(super) fn exif_text(e: &Exif, tag: Tag) -> Option<String> {
+    let f = e.get_field(tag, In::PRIMARY)?;
+    match &f.value {
+        Value::Ascii(parts) => {
+            let s = parts
+                .iter()
+                .map(|p| String::from_utf8_lossy(p).into_owned())
+                .collect::<Vec<_>>()
+                .join(" ");
+            clean_exif_text(&s)
+        }
+        _ => None,
+    }
+}
+
+/// EXIF `DateTimeOriginal` (else `DateTime`) as wall-clock seconds since 1970-01-01 00:00.
+pub(super) fn exif_seconds(e: &Exif) -> Option<i64> {
+    let raw = exif_text(e, Tag::DateTimeOriginal).or_else(|| exif_text(e, Tag::DateTime))?;
+    let b = raw.as_bytes();
+    if b.len() < 16 || b[4] != b':' || b[7] != b':' || b[13] != b':' {
+        return None;
+    }
+    let num = |r: std::ops::Range<usize>| raw.get(r)?.parse::<i64>().ok();
+    let (y, m, d, hh, mm) = (
+        num(0..4)?,
+        num(5..7)?,
+        num(8..10)?,
+        num(11..13)?,
+        num(14..16)?,
+    );
+    let ss = if b.len() >= 19 && b[16] == b':' {
+        num(17..19).unwrap_or(0)
+    } else {
+        0
+    };
+    if y < 1 || !(1..=12).contains(&m) || !(1..=31).contains(&d) || hh > 23 || mm > 59 || ss > 59 {
+        return None;
+    }
+    Some(super::probe::days_from_civil(y, m, d) * 86_400 + hh * 3600 + mm * 60 + ss)
+}
+
+/// EXIF `SubSecTimeOriginal` as milliseconds (`0..=999`).
+pub(super) fn exif_sub_ms(e: &Exif) -> Option<u16> {
+    let raw = exif_text(e, Tag::SubSecTimeOriginal)?;
+    let digits: String = raw
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .take(3)
+        .collect();
+    if digits.is_empty() {
+        return None;
+    }
+    let mut val = digits.parse::<u16>().ok()?;
+    for _ in digits.len()..3 {
+        val *= 10;
+    }
+    Some(val)
+}
+
+/// EXIF `UserComment` (ASCII, UTF-16 `UNICODE`, or raw bytes).
+pub(super) fn exif_user_comment(e: &Exif) -> Option<String> {
+    let f = e.get_field(Tag::UserComment, In::PRIMARY)?;
+    match &f.value {
+        Value::Ascii(parts) => {
+            let s = parts
+                .iter()
+                .map(|p| String::from_utf8_lossy(p).into_owned())
+                .collect::<Vec<_>>()
+                .join(" ");
+            clean_exif_text(&s)
+        }
+        Value::Undefined(bytes, _) | Value::Byte(bytes) => {
+            let text = if let Some(rest) = bytes.strip_prefix(b"UNICODE\0") {
+                decode_utf16(rest, e.little_endian())
+            } else if let Some(rest) = bytes
+                .strip_prefix(b"ASCII\0\0\0")
+                .or_else(|| bytes.strip_prefix(b"\0\0\0\0\0\0\0\0"))
+                .or_else(|| bytes.strip_prefix(b"JIS\0\0\0\0\0"))
+            {
+                String::from_utf8_lossy(rest).into_owned()
+            } else {
+                String::from_utf8_lossy(bytes).into_owned()
+            };
+            clean_exif_text(&text)
+        }
+        _ => None,
+    }
+}
+
+fn decode_utf16(bytes: &[u8], default_le: bool) -> String {
+    let (le, body) = if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        (false, rest)
+    } else if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        (true, rest)
+    } else if bytes.len() >= 2 && bytes[0] == 0 && bytes[1] != 0 {
+        (false, bytes)
+    } else if bytes.len() >= 2 && bytes[0] != 0 && bytes[1] == 0 {
+        (true, bytes)
+    } else {
+        (default_le, bytes)
+    };
+    let units: Vec<u16> = body
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[a, b]| {
+            if le {
+                u16::from_le_bytes([a, b])
+            } else {
+                u16::from_be_bytes([a, b])
+            }
+        })
+        .collect();
+    String::from_utf16_lossy(&units)
 }
 
 /// `2025:06:14 18:42:07` → `2025-06-14 18:42` (`None` for anything else, e.g. the all-zero date

@@ -149,6 +149,7 @@ strings! {
     // keep playing when the window is closed, and the tray's menu (docs/specs/background-music.md)
     bg_keep, bg_keep_d, kw_bg_keep, tray_show, tray_play_pause, tray_quit,
     m_wallpaper, m_wp_this, m_wp_all, v_wallpaper, f_wallpaper_failed, f_wp_unsupported, f_wp_path,
+    cat_page_sub, cat_empty, cat_show_all,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its
