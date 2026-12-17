@@ -20,6 +20,8 @@ mod settings_oled;
 mod settings_recover;
 #[cfg(test)]
 mod settings_recover_tests;
+pub mod settings_v02;
+pub mod track_lang;
 pub mod zoom;
 #[cfg(test)]
 mod zoom_tests;
