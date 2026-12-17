@@ -42,9 +42,6 @@ pub enum Msg {
     Beat(Instant),
 }
 
-/// A day, in ms: the longest a reconcile waits when nothing else asks for one.
-const DAY_MS: i64 = lucidra_library::trash::KEEP_MS / 30;
-
 impl State {
     /// After every message: the summary, the page opening and closing, rows that arrived, and the
     /// reconcile's triggers (the first idle after a scan, then once a day, and the page opening).
@@ -76,7 +73,7 @@ impl State {
             let due = self
                 .trash
                 .last_sweep
-                .is_none_or(|t| super::now_ms() - t >= DAY_MS);
+                .is_none_or(|t| super::now_ms() - t >= lucidra_library::trash::SWEEP_EVERY);
             if due && self.trash.summary.count > 0 {
                 self.trash.sweep_wanted = true;
                 asks = true;

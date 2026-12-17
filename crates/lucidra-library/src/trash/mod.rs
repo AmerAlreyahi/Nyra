@@ -13,6 +13,9 @@ mod write;
 /// How long a row waits before its OS trash item is deleted for good (fixed, no setting).
 pub const KEEP_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 
+/// The longest a reconcile waits when nothing else asks for one (a day, in unix ms).
+pub const SWEEP_EVERY: i64 = KEEP_MS / 30;
+
 pub const MIGRATION: &str = r#"
     CREATE TABLE trash(
         id INTEGER PRIMARY KEY,
