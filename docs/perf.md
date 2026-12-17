@@ -1326,3 +1326,31 @@ Notes:
 | Rescan, nothing changed, 10,000 files | 214,723 / 215,635 / 277,412 files/s | 146,561 / 201,543 / 406,889 files/s | within noise | ✅ |
 | Catalog load, 10,000 items | 8.3-22.6 ms median | 12.7-34.6 ms median | within noise (box load varied) | ✅ |
 | Migration 4 → 5, 100,000 assets (`tests/identity_migration.rs`, opt-level 3) | n/a | 0.62 s (1.02 s unoptimised) | one-time, at first start after update | ✅ |
+
+## Tagging helper (ADR 0022, TAG-HELPER, 2026-12-18)
+
+Reference machine: Intel Core Ultra 7 265KF, Linux x86-64, 1 thread, release. Real model, real
+`nyra --tag-helper`, real thumbnails (`crates/lucidra-app/tests/tag_10k.rs`, `tag_helper.rs`). The
+box was also running other builds during the 10k run, so the figures are an upper bound.
+
+| Measure | Result | Budget |
+|---|---|---|
+| 10,000 photos, categories only: wall time, whole pipeline (320 px thumbnail from a 640 x 480 JPEG, phash, PE-Core, write) | 1,471.9 s = 24.5 min, **147.2 ms per photo** | <= 25 min, <= 150 ms median (met, with little room) |
+| PE-Core embedding alone, median of 10 | 121.4 ms (tract, release) | <= 150 ms |
+| tract vs ONNX Runtime embedding, the export's reference input | cosine 1.00000000 | >= 0.9999 |
+| Helper peak RSS | 84.5 MiB (categories only) | <= 256 MiB with both packs |
+| App process RSS growth during the 10k run (test process: library, catalog, thumbnails decoded in it) | +9.2 MiB | <= +5 MB (**over**; includes the test's own catalog and decode buffers, see the PR) |
+| Index 10,000 files (small files, tagging off) | 585 ms | unchanged by this PR (the tagger starts after the scan's Idle) |
+| Unchanged rescan of 10,000 files while the helper runs vs idle | 17 ms vs 92 ms | no slowdown |
+| Helper gone after the queue ends | yes, within 1 s | <= 1 s |
+| Stripped `nyra`, release, x86-64 Linux | 36,340,248 B on `origin/main`; 60,512,792 B with tract at opt-level 3; **53,495,064 B** with tract's cold crates at opt-level "s" (embedding 121.4 ms, no slower) | <= +8 MB (**over: +17.2 MB**) |
+
+### Categories quality (AC-TAG-9)
+
+Not met as specified: the evaluation set was the 41 CC0 photos the research gathered, each with one
+acceptable category list, not the >= 400 labelled photos the spec asks for (no network to
+build it here). At the JSON thresholds, 33 of 41 photos got at least one acceptable tag and 50 % of
+all tags were acceptable; no category has 10 samples, so the rule (>= 10 samples and precision
+< 0.70 hides a category) hides none. `cats::DISABLED` is empty. The measuring tool is
+`ac_tag_9_category_precision_on_an_evaluation_set` (`NYRA_EVAL_CSV`); the owner's 500-photo run
+decides.
