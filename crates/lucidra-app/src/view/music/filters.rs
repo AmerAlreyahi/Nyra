@@ -5,10 +5,10 @@
 //! search box with its suggestions. [`bar`] is the row (a view puts it under its title);
 //! [`with_panels`] wraps the page so the checklist and the suggestions hang from where the chips and
 //! the box are drawn. Colour-only hover (owner 2026-12-15: nothing moves). Pure: no IO.
-use iced::widget::{Space, button, column, container, pin, stack};
+use iced::widget::{Space, button, column, container, pin};
 use iced::{Border, Center, Element, Fill, Length, Padding, Point, Rectangle};
 use lucidra_kit::icon::{self, Icon};
-use lucidra_kit::popover::track;
+use lucidra_kit::popover::{layers, track};
 use lucidra_kit::themes::{c, edge};
 use lucidra_kit::tokens::{Role, radius};
 use lucidra_kit::{dir, field, focus, option_list, scale, text};
@@ -169,31 +169,37 @@ pub fn with_panels<'a>(
 ) -> Element<'a, Message> {
     let m = &state.library.music;
     let page = track(page, &m.page);
-    let (panel, from) = match (m.open, m.suggest()) {
-        (Some(f), _) => (checklist(state, s, f), m.chips[f.index()].get()),
-        (None, Suggest::None) => return page,
-        (None, sg) => match suggestions(sg) {
-            Some(p) => (p, m.input.get()),
-            None => return page,
-        },
+    // (closed, or not drawn yet: the same shape with empty layers, so a press that closes a list
+    // does not rebuild the tree under its own release: `popover::layers`)
+    let shown = match (m.open, m.suggest()) {
+        (Some(f), _) => Some((dropped(state, s, f), m.chips[f.index()].get())),
+        (None, Suggest::None) => None,
+        (None, sg) => suggestions(sg).map(|p| (p, m.input.get())),
     };
     let base = m.page.get();
-    if from.width <= 0.0 || base.width <= 0.0 {
-        // (not drawn yet: the next frame has the places)
-        return page;
-    }
+    let Some((panel, from)) = shown.filter(|(_, from)| from.width > 0.0 && base.width > 0.0) else {
+        return layers(page, None, None);
+    };
     let at = place(from, base);
     // (a press on another chip closes this list and goes on to open that chip's: one click)
     let others: Vec<_> = (Field::ALL.into_iter())
         .filter(|&f| Some(f) != m.open)
         .map(|f| m.chips[f.index()].clone())
         .collect();
-    let catch = lucidra_kit::popover::catch(msg(Msg::Close), &others);
-    let mut layers = stack![page];
-    if m.open.is_some() {
-        layers = layers.push(catch);
-    }
-    layers.push(pin(panel).position(at)).into()
+    let catch = m
+        .open
+        .is_some()
+        .then(|| lucidra_kit::popover::catch(msg(Msg::Close), &others));
+    layers(page, catch, Some(pin(panel).position(at).into()))
+}
+
+/// `f`'s checklist as it drops from its chip (AC-FD-5): faded and a few px up while it opens, as
+/// built once it is in place.
+fn dropped<'a>(state: &'a State, s: &'static Strings, f: Field) -> Element<'a, Message> {
+    let m = &state.library.music;
+    m.drop()
+        .view(state.now, None, |_| checklist(state, s, f))
+        .unwrap_or_else(|| checklist(state, s, f))
 }
 
 /// Where a panel hangs, in the page's own space: under `from`, its start edge on it (its end edge

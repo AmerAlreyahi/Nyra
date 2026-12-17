@@ -313,40 +313,78 @@ fn ac_mf_3_escape_closes_the_checklist() {
     assert_eq!(s.library.music.open, None);
 }
 
-/// Owner 2026-12-15: with one checklist open, ONE press on another chip closes it and opens the
-/// clicked one (the press is not swallowed by the layer that catches outside presses); a press
-/// on the open chip itself only closes. The keyboard: Tab to the next chip, Enter, opens it.
+/// The press and release of one click on `f`'s chip, the view built again between them
+/// (`shot::click_live`: as the runtime does, AC-FD-3).
+fn live_click(s: &mut State, f: Field) {
+    let r = s.library.music.chips[f.index()].get();
+    let at = iced::Point::new(r.center_x(), r.center_y());
+    lucidra_kit::testing::shot::click_live(
+        s,
+        lucidra_app::view::view,
+        |s, m| {
+            let _ = s.update(m);
+            // (the worker's answer: the checklist's values)
+            if s.library.music.open.is_some() {
+                answer(s);
+            }
+        },
+        SIZE,
+        at,
+    );
+}
+
+/// AC-FD-1 (owner 2026-12-15, 2026-12-17): with one checklist open, ONE press and release on
+/// another chip closes it and opens the clicked one, for every pair of chips, in LTR and RTL; a
+/// press on the open chip itself only closes. The keyboard: Tab to the next chip, Enter, opens it.
 #[test]
-fn owner_2026_12_15_another_chip_switches_in_one_press() {
-    let mut s = state();
-    // (the chips are measured on a frame drawn before any list opens, as in the app)
-    warm(&s);
-    ask(&mut s, music_filter::Msg::Open(Field::Artist));
-    warm(&s);
-    assert_eq!(s.library.music.open, Some(Field::Artist));
-    let at = |s: &State, f: Field| {
-        let r = s.library.music.chips[f.index()].get();
-        iced::Point::new(r.center_x(), r.center_y())
-    };
-    // (one press and release on Genre, through the real view)
-    let msgs =
-        lucidra_kit::testing::shot::click(lucidra_app::view::view(&s), SIZE, at(&s, Field::Genre));
-    for m in msgs {
-        let _ = s.update(m);
+fn ac_fd_1_another_chip_switches_in_one_press() {
+    for rtl in [false, true] {
+        let mut s = state();
+        if rtl {
+            s.settings.appearance.language = "ar".into();
+        }
+        let _dir = lucidra_kit::dir::scope(rtl);
+        // (the chips are measured on a frame drawn before any list opens, as in the app)
+        warm(&s);
+        for from in Field::ALL {
+            for to in Field::ALL.into_iter().filter(|&t| t != from) {
+                ask(&mut s, music_filter::Msg::Open(from));
+                assert_eq!(s.library.music.open, Some(from));
+                live_click(&mut s, to);
+                assert_eq!(
+                    s.library.music.open,
+                    Some(to),
+                    "{from:?} then one press on {to:?} (rtl {rtl})"
+                );
+                // the open chip's own press closes it, and does not reopen it
+                live_click(&mut s, to);
+                assert_eq!(s.library.music.open, None, "its own chip only closes");
+            }
+        }
     }
-    assert_eq!(s.library.music.open, Some(Field::Genre), "one press");
-    // the open chip's own press closes it, and does not reopen it
-    warm(&s);
-    let msgs =
-        lucidra_kit::testing::shot::click(lucidra_app::view::view(&s), SIZE, at(&s, Field::Genre));
-    for m in msgs {
-        let _ = s.update(m);
-    }
-    assert_eq!(s.library.music.open, None, "its own chip only closes");
     // keyboard: Artist open, Tab to Album's chip, Enter: Album's list is open
+    let mut s = state();
     ask(&mut s, music_filter::Msg::Open(Field::Artist));
     ask(&mut s, music_filter::Msg::Open(Field::Album));
     assert_eq!(s.library.music.open, Some(Field::Album));
+}
+
+/// AC-FD-5, AC-FD-6: the Artist list halfway through its drop (90 ms of 220: faded in part, a few
+/// px up), Daylight, Sapphire and OLED, LTR and RTL; `music-filters-drop-<theme>-<dir>@1x.png`.
+/// The lists at rest are the goldens above, unchanged.
+#[test]
+fn ac_fd_6_golden_the_list_halfway_through_its_drop() {
+    goldens::check("music-filters", "music-filters", "drop", state, |s| {
+        warm(s);
+        ask(s, music_filter::Msg::Open(Field::Artist));
+        // (drawing on the CPU renderer says "no fades": the GPU is the one that drops)
+        lucidra_kit::fade::set_cpu(false);
+        let t0 = std::time::Instant::now();
+        s.library.music.restart_drop(t0);
+        s.now = t0 + Duration::from_millis(90);
+        assert!(s.library.music.dropping(s.now), "mid-drop");
+        warm(s);
+    });
 }
 
 /// AC-LL-6: the Music page with its filter chips and an open checklist in German (the longest

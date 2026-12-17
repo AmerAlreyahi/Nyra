@@ -8,6 +8,7 @@
 //! `view::music::filters` (the chip row and its panels).
 //!
 //! Not remembered across restarts (AC-MF-3): the state lives in memory only.
+mod drop;
 mod facet;
 #[cfg(test)]
 pub(crate) mod fixture;
