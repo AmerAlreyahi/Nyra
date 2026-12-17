@@ -1340,3 +1340,17 @@ Not measured here: the frame time of a real GPU window while 100k tiles' worth o
 | Rescan, nothing changed, 10,000 files | 214,723 / 215,635 / 277,412 files/s | 146,561 / 201,543 / 406,889 files/s | within noise | ✅ |
 | Catalog load, 10,000 items | 8.3-22.6 ms median | 12.7-34.6 ms median | within noise (box load varied) | ✅ |
 | Migration 4 → 5, 100,000 assets (`tests/identity_migration.rs`, opt-level 3) | n/a | 0.62 s (1.02 s unoptimised) | one-time, at first start after update | ✅ |
+
+## Nyra's Trash at 10,000 rows (docs/specs/trash.md, AC-TRASH-8)
+
+Commands: `cargo test --release -p lucidra-library --test trash_events -- --nocapture` and `cargo test --release -p lucidra-app --lib ac_trash_8 -- --nocapture` (release build, Linux container, generated rows). CI runs the same tests in debug with the ceilings ×10.
+
+| Metric | Measured | Budget |
+|---|---|---|
+| `Cmd::ListTrash` → `Event::TrashRows`, 10k rows, answered on the reader thread | 3-4 ms | ≤ 30 ms |
+| Reconcile (`files::sweep`) over 10k rows whose trash is unreachable (two stats per row), on a worker | 5 ms | ≤ 150 ms |
+| Select all / full Shift-range, 10k | < 1 ms each | ≤ 5 ms |
+| Memory per row (`Row` + path + handle bytes) | 190 B (1.8 MB at 10k), over the spec's 160 B by the path and handle bytes; dropped when the page closes | ≤ 160 B |
+| Idle | no timer, no watcher (`ac_trash_2_no_timer`) | ~0 % |
+
+Not measured: reconcile with 10k items really present in an OS trash (a stat per item on a real disk), Windows, macOS; restore of 1,000 files (the OS calls dominate).
