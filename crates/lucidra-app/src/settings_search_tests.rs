@@ -10,7 +10,15 @@ fn titles(query: &str, lang: usize) -> Vec<&'static str> {
 
 #[test]
 fn titles_match_first_then_the_rest_case_ignored() {
-    assert_eq!(titles("LANGUAGE", 0), ["App language", "Appearance"]);
+    assert_eq!(
+        titles("LANGUAGE", 0),
+        [
+            "App language",
+            "Preferred subtitle language",
+            "Preferred audio language",
+            "General"
+        ]
+    );
     assert_eq!(titles("  ", 0), Vec::<&str>::new());
     assert_eq!(titles("zzz", 0), Vec::<&str>::new());
     // every word, anywhere in the entry

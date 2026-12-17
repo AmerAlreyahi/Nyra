@@ -41,9 +41,14 @@ pub enum Spot {
     Volume,
     Skip,
     MediaKeys,
-    KeepPlaying,
+    ResumeMode,
+    KeepAwake,
+    SubLang,
+    AudioLang,
     /// Viewer's rows.
     LoopEnds,
+    KeepZoom,
+    OpeningSize,
     SlideshowInterval,
     SlideshowShuffle,
     SlideshowTransition,
@@ -51,9 +56,16 @@ pub enum Spot {
     LibraryFolders,
     SkipHidden,
     ThumbCache,
+    TrashDays,
     /// General's rows.
     StartPage,
+    OpenAtLogin,
+    CloseWindow,
+    OpenIn,
+    AskTrash,
+    Updates,
     OpenShortcuts,
+    Reset,
     /// Network & privacy's kept-here rows.
     Resume,
     /// About's licence and credits.
@@ -66,30 +78,19 @@ pub enum Spot {
 impl Spot {
     /// About where the row sits down its page, 0 (top) to 1 (bottom): the scroll to it.
     pub fn at(self) -> f32 {
+        // (General, Player and Viewer: from the page's own ordered list, so a row cannot drift)
+        if let Some(f) = crate::settings_order::along(self) {
+            return f;
+        }
         match self {
-            Spot::Page
-            | Spot::Mode
-            | Spot::Server(_)
-            | Spot::Hwdec
-            | Spot::LibraryFolders
-            | Spot::LoopEnds => 0.0,
-            Spot::SlideshowInterval => 0.3,
-            Spot::SlideshowShuffle => 0.65,
-            Spot::SlideshowTransition => 1.0,
-            Spot::StartPage => 0.0,
+            Spot::Page | Spot::Mode | Spot::Server(_) | Spot::LibraryFolders => 0.0,
             // ponytail: About's panels open below the card as the hit lands, so the scroll goes to
             // the page's end (the last panel); measure the real offset if a panel hides under the fold.
-            Spot::OpenShortcuts | Spot::Resume | Spot::Licence | Spot::Credits => 1.0,
+            Spot::Resume | Spot::Licence | Spot::Credits => 1.0,
             Spot::Shortcut(i) => i as f32 / (SHEET.len() - 1) as f32,
             Spot::SkipHidden => 0.6,
-            Spot::ThumbCache => 1.0,
-            Spot::AutoNext => 0.08,
-            Spot::Gapless => 0.15,
-            Spot::ReplayGain => 0.3,
-            Spot::Volume => 0.6,
-            Spot::Skip | Spot::MediaKeys | Spot::KeepPlaying => 1.0,
+            Spot::ThumbCache | Spot::TrashDays => 1.0,
             Spot::Themes => 0.2,
-            Spot::Language => 0.3,
             // ponytail: eyeballed from the page's section heights (Glass sits between the
             // motion rows and Density, as in the dialog); measure the real offsets if a row ever
             // lands below the fold.
@@ -97,6 +98,8 @@ impl Spot {
             Spot::Glass => 0.92,
             Spot::Density => 0.98,
             Spot::InterfaceSize => 1.0,
+            // (the three pages' rows: `along` found them)
+            _ => 0.0,
         }
     }
 }
@@ -133,7 +136,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 40] = [
+pub static INDEX: [Entry; 52] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -212,6 +215,20 @@ pub static INDEX: [Entry; 40] = [
     ),
     row(
         P::Viewer,
+        Spot::KeepZoom,
+        |s| s.keep_zoom,
+        |s| s.keep_zoom_d,
+        |s| s.kw_keep_zoom,
+    ),
+    row(
+        P::Viewer,
+        Spot::OpeningSize,
+        |s| s.opening_size,
+        |s| s.opening_size_d,
+        |s| s.kw_opening_size,
+    ),
+    row(
+        P::Viewer,
         Spot::SlideshowInterval,
         |s| s.ss_interval,
         |s| s.ss_interval_d,
@@ -253,6 +270,13 @@ pub static INDEX: [Entry; 40] = [
         |s| s.kw_thumb_cache,
     ),
     row(
+        P::Library,
+        Spot::TrashDays,
+        |s| s.trash_keeps,
+        |s| s.trash_keeps_d,
+        |s| s.kw_trash_days,
+    ),
+    row(
         P::Sources,
         Spot::Server(0),
         |_| SERVERS[0],
@@ -286,6 +310,34 @@ pub static INDEX: [Entry; 40] = [
         |s| s.nv_auto,
         |s| s.nv_auto_d,
         |s| s.kw_nv_auto,
+    ),
+    row(
+        P::Player,
+        Spot::ResumeMode,
+        |s| s.resume_mode,
+        |s| s.resume_mode_d,
+        |s| s.kw_resume_mode,
+    ),
+    row(
+        P::Player,
+        Spot::KeepAwake,
+        |s| s.keep_awake,
+        |s| s.keep_awake_d,
+        |s| s.kw_keep_awake,
+    ),
+    row(
+        P::Player,
+        Spot::SubLang,
+        |s| s.sub_lang,
+        |s| s.sub_lang_d,
+        |s| s.kw_sub_lang,
+    ),
+    row(
+        P::Player,
+        Spot::AudioLang,
+        |s| s.audio_lang,
+        |s| s.audio_lang_d,
+        |s| s.kw_audio_lang,
     ),
     row(
         P::Player,
@@ -323,13 +375,6 @@ pub static INDEX: [Entry; 40] = [
         |s| s.kw_media_keys,
     ),
     row(
-        P::Player,
-        Spot::KeepPlaying,
-        |s| s.bg_keep,
-        |s| s.bg_keep_d,
-        |s| s.kw_bg_keep,
-    ),
-    row(
         P::General,
         Spot::StartPage,
         |s| s.start_page,
@@ -338,10 +383,52 @@ pub static INDEX: [Entry; 40] = [
     ),
     row(
         P::General,
+        Spot::OpenAtLogin,
+        |s| s.login,
+        |s| s.login_d,
+        |s| s.kw_login,
+    ),
+    row(
+        P::General,
+        Spot::CloseWindow,
+        |s| s.close_choice,
+        |s| s.close_choice_d,
+        |s| s.kw_close,
+    ),
+    row(
+        P::General,
+        Spot::OpenIn,
+        |s| s.open_in,
+        |s| s.open_in_d,
+        |s| s.kw_open_in,
+    ),
+    row(
+        P::General,
+        Spot::AskTrash,
+        |s| s.ask_trash,
+        |s| s.ask_trash_d,
+        |s| s.kw_ask_trash,
+    ),
+    row(
+        P::General,
+        Spot::Updates,
+        |s| s.upd_switch,
+        |s| s.upd_switch_d,
+        |s| s.kw_updates,
+    ),
+    row(
+        P::General,
         Spot::OpenShortcuts,
         |s| s.shortcuts_title,
         |s| s.open_shortcuts_d,
         |s| s.kw_shortcuts,
+    ),
+    row(
+        P::General,
+        Spot::Reset,
+        |s| s.reset_all,
+        |s| s.reset_all_d,
+        |s| s.kw_reset,
     ),
     row(
         P::Network,
@@ -365,6 +452,9 @@ pub static INDEX: [Entry; 40] = [
         |s| s.kw_credits,
     ),
 ];
+
+// (hits are `u8`)
+const _: () = assert!(INDEX.len() + SHEET.len() <= 256);
 
 /// Every shortcut of the sheet as a search entry, built from the sheet itself (no second list).
 pub static SHORTCUTS: [Entry; SHEET.len()] = shortcut_entries();

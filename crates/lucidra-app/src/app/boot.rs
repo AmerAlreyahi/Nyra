@@ -32,6 +32,7 @@ impl State {
             maximise_hot: false,
             saver: None,
             measure: None,
+            tray_start: false,
             player: Player::default(),
             recent_view: None,
             recent_gen: 0,
@@ -48,6 +49,7 @@ impl State {
             os_scale: 1.0,
             screen: None,
             ctx: None,
+            prefs: Default::default(),
             ctx_failed: None,
             now: Instant::now(),
             pages: lucidra_kit::anim::Switch::page(now, Instant::now()),
@@ -146,6 +148,11 @@ impl State {
         // (the real wallpaper only here: `State::new`, which tests and goldens use, holds none)
         state.viewer.desktop = std::sync::Arc::from(lucidra_platform::wallpaper::system());
         state.measure = options.measure_startup;
+        // (the OS's start-up entry is touched by a real run only)
+        if !options.no_settings {
+            state.prefs.autostart = Some(lucidra_platform::autostart::set);
+        }
+        state.tray_start = options.tray;
         // (the endpoint's listener thread starts now: a launch that came meanwhile waited in its
         // queue)
         if let Some(primary) = &options.instance {
@@ -177,9 +184,11 @@ impl State {
         state.player = player;
         // a file from the command line: its decode starts now, before the window opens
         let opened = state.forwarded(options.open.clone());
+        let login = state.refresh_login_entry();
         (
             state,
             Task::batch([
+                login,
                 iced::system::theme().map(Message::OsTheme),
                 tags.map(Message::Player),
                 opened,

@@ -21,9 +21,11 @@ pub mod network;
 pub mod notes;
 pub mod os_media;
 pub mod player;
+pub mod prefs;
 pub mod reflow;
 pub mod route;
 pub mod search_window;
+pub mod settings_order;
 pub mod settings_search;
 pub mod trace;
 pub mod video;
@@ -52,7 +54,12 @@ pub fn run(options: Options) -> iced::Result {
             background_color: lucidra_kit::themes::c().sidebar,
             text_color: lucidra_kit::themes::c().text,
         })
-        .window(window)
+        // (`--tray`: where a tray exists the window starts hidden; elsewhere it opens and
+        // minimises, `State::start_hidden`)
+        .window(iced::window::Settings {
+            visible: !(options.tray && lucidra_platform::tray::AVAILABLE),
+            ..window
+        })
         .default_font(lucidra_kit::text::ui_font())
         .antialiasing(true)
         .run()

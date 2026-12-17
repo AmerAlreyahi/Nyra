@@ -514,17 +514,12 @@ fn ac_mk_4_media_keys_defaults_on_and_round_trips() {
     assert!(!decoded.player.media_keys);
 }
 
-/// AC-BG-3: "Keep playing music when the window is closed" is on by default, an old file reads as
-/// on, off round-trips.
+/// AC-BG-3 (moved to `general.close` by AC-SET2-2): the legacy flag is read, never written back.
 #[test]
-fn ac_bg_3_background_music_defaults_on_and_round_trips() {
-    let mut s = Settings::default();
+fn ac_bg_3_background_music_is_legacy_and_not_written() {
+    let s = Settings::default();
     assert!(s.player.background_music);
-    let old: Settings = toml::from_str("[player]\nhwdec = true\n").unwrap();
-    assert!(old.player.background_music);
-    s.player.background_music = false;
-    let back: Settings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
-    assert!(!back.player.background_music);
+    assert!(!toml::to_string(&s).unwrap().contains("background_music"));
 }
 
 /// AC-NV-2: "Play the next video automatically" is on by default, an old file without it reads

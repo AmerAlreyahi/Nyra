@@ -7,7 +7,8 @@ use std::time::Instant;
 
 use iced::Element;
 use lucidra_core::music_view::MusicView;
-use lucidra_core::settings::{GridLayout, Library, ReplayGain, SlideshowTransition};
+use lucidra_core::settings::{GridLayout, Library, ReplayGain, SlideshowTransition, ViewerZoom};
+use lucidra_core::settings_v02::{Close, OpenIn, ResumeMode};
 use lucidra_kit::anim::Thumb;
 use lucidra_kit::motion::Moving;
 use lucidra_kit::segmented;
@@ -33,10 +34,18 @@ pub enum Pick {
     SlideshowTransition,
     /// Timeline | Last page (Settings › General › Start page).
     StartPage,
+    /// Keep in tray | Quit (Settings › General › When you close the window).
+    CloseChoice,
+    /// Viewer | Library (Settings › General › Open files in).
+    OpenIn,
+    /// Ask | Always | Never (Settings › Player › Resume playback).
+    ResumeMode,
+    /// Fit | Fill | Actual size (Settings › Viewer › Opening size).
+    OpeningSize,
 }
 
 impl Pick {
-    pub const ALL: [Pick; 9] = [
+    pub const ALL: [Pick; 13] = [
         Pick::Layout,
         Pick::MusicView,
         Pick::ReplayGain,
@@ -46,6 +55,10 @@ impl Pick {
         Pick::PlayerTab,
         Pick::SlideshowTransition,
         Pick::StartPage,
+        Pick::CloseChoice,
+        Pick::OpenIn,
+        Pick::ResumeMode,
+        Pick::OpeningSize,
     ];
 
     /// The index of the option the state has chosen.
@@ -84,13 +97,25 @@ impl Pick {
                 SlideshowTransition::None => 1,
             },
             Pick::StartPage => usize::from(s.settings.general.start_last),
+            Pick::CloseChoice => usize::from(s.settings.general.close() == Close::Quit),
+            Pick::OpenIn => usize::from(s.settings.general.open_in == OpenIn::Library),
+            Pick::ResumeMode => match s.settings.video.resume_mode {
+                ResumeMode::Ask => 0,
+                ResumeMode::Always => 1,
+                ResumeMode::Never => 2,
+            },
+            Pick::OpeningSize => match s.settings.viewer.zoom_mode {
+                ViewerZoom::Fit => 0,
+                ViewerZoom::Fill => 1,
+                ViewerZoom::Actual => 2,
+            },
         }
     }
 }
 
 /// One thumb per [`Pick`].
 #[derive(Debug, Clone, Copy)]
-pub struct Thumbs([Thumb; 9]);
+pub struct Thumbs([Thumb; 13]);
 
 impl Thumbs {
     /// Every thumb at rest on what `s` has chosen.
@@ -100,7 +125,7 @@ impl Thumbs {
 
     /// Every thumb at rest on the first option (a state not yet loaded).
     pub fn at_rest_default(now: Instant) -> Thumbs {
-        Thumbs([Thumb::new(0, now); 9])
+        Thumbs([Thumb::new(0, now); 13])
     }
 
     /// Points every thumb at the state's choice (call after each message).

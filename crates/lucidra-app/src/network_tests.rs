@@ -1,13 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
 
-/// AC-SET-6: every network feature the page lists is off in a fresh settings file.
+/// AC-SET-6 / AC-UPD-4: every network feature the page lists is off in a fresh settings file,
+/// except the update check, the owner's one exception (rule 4, 2026-12-17).
 #[test]
 fn ac_set_6_every_network_switch_is_off_by_default() {
     let fresh = Settings::default();
     for f in &FEATURES {
-        assert!(!(f.on)(&fresh), "a network feature is on by default");
+        assert_eq!(
+            (f.on)(&fresh),
+            f.default_on,
+            "{}",
+            (f.name)(crate::i18n::s())
+        );
     }
+    let on: Vec<_> = FEATURES.iter().filter(|f| f.default_on).collect();
+    assert_eq!(on.len(), 1, "only the update check is on by default");
+    assert_eq!(
+        (on[0].name)(crate::i18n::s()),
+        crate::i18n::s().net_update_name
+    );
 }
 
 /// AC-SET-6: the page's list is the truth: while it is empty no network library may be a direct
