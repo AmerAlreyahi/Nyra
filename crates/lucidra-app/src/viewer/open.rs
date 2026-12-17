@@ -39,6 +39,7 @@ impl Viewer {
             mode: self.default_mode,
             pan: Vector::ZERO,
         };
+        self.zoom_snap.reset();
         self.snap();
         self.next_generation += 1;
         self.opened = self.next_generation;
@@ -134,6 +135,7 @@ impl Viewer {
 
     /// Back to the library: every job cancelled, every image let go (idle RAM, AC-VIEW-7).
     pub fn close(&mut self) -> Task<Msg> {
+        self.zoom_snap.reset();
         self.snap();
         self.spin = lucidra_kit::anim::Glide::new([0.0], Instant::now());
         self.shown = false;

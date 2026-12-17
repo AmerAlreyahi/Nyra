@@ -110,6 +110,8 @@ pub const SCROLLBAR_FADE: Duration = Duration::from_millis(300);
 // --- Behaviour timers (not animations, but time the user feels: defined once, here) ---
 /// Media chrome hides after this long without the pointer or a key (viewer, player).
 pub const IDLE: Duration = Duration::from_millis(2000);
+/// How long continued Viewer zoom input dwells on Fit or Fill before passing (docs/specs/zoom-snap.md).
+pub const ZOOM_SNAP_DWELL: Duration = Duration::from_millis(120);
 /// Pointer movement under this many px does not wake the chrome.
 pub const WAKE_SLOP: f32 = 3.0;
 /// Pointer activity: records `at` and says whether it moved far enough to wake the chrome
