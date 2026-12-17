@@ -30,7 +30,6 @@ pub enum Corner {
     /// Under the end edge (right; left in right-to-left).
     TopEnd,
     /// Over the start edge, at the bottom.
-    #[cfg(test)]
     BottomStart,
     /// Over the end edge, at the bottom (a menu that opens up from a row of buttons).
     BottomEnd,
@@ -112,14 +111,12 @@ fn over_with<'a, Message: Clone + 'a>(
         .height(Fill)
         .align_x(match corner {
             Corner::TopEnd | Corner::BottomEnd => dir::end(),
-            #[cfg(test)]
             Corner::BottomStart => dir::start(),
             Corner::TopStart => dir::start(),
         })
         .align_y(match corner {
             Corner::TopEnd | Corner::TopStart => iced::alignment::Vertical::Top,
             Corner::BottomEnd => iced::alignment::Vertical::Bottom,
-            #[cfg(test)]
             Corner::BottomStart => iced::alignment::Vertical::Bottom,
         });
     layers(base, Some(catch(close, &[])), Some(placed.into()), None)
@@ -248,6 +245,60 @@ impl<M: Clone> super::wrap::Hook<M> for Catch<M> {
             shell.capture_event();
         }
     }
+}
+
+/// Where a card of `size` sits so that it hangs from `corner` of `content` (the large rounded
+/// content card): the edges are flush with it, so the card overlaps it (AC-ACT-2). The one
+/// placement rule for every popover *card* (menus and dropdowns keep `place_in`); right-to-left
+/// mirrors start and end. The caller caps `size.width` at the content card's width.
+pub fn snap(content: Rectangle, corner: Corner, size: Size) -> Point {
+    let end = matches!(corner, Corner::TopEnd | Corner::BottomEnd);
+    let right = end != dir::rtl();
+    let x = match right {
+        true => content.x + content.width - size.width,
+        false => content.x,
+    };
+    let y = match corner {
+        Corner::TopEnd | Corner::TopStart => content.y,
+        Corner::BottomEnd | Corner::BottomStart => content.y + content.height - size.height,
+    };
+    Point::new(x, y)
+}
+
+/// `base` with `card` hung from `corner` of `content` (the same rule as [`snap`], for a card whose
+/// size is only known once laid out: the edges are flush by alignment, not by a computed
+/// point). `window` is the base's size. A press outside the card sends `close` and is taken; Esc
+/// is the host's. The card is as it is: no frame, no X.
+pub fn snapped<'a, Message: Clone + 'a>(
+    base: Element<'a, Message>,
+    card: Element<'a, Message>,
+    content: Rectangle,
+    window: Size,
+    corner: Corner,
+    close: Message,
+) -> Element<'a, Message> {
+    let end = matches!(corner, Corner::TopEnd | Corner::BottomEnd);
+    let top = matches!(corner, Corner::TopEnd | Corner::TopStart);
+    let right = end != dir::rtl();
+    let pad = Padding {
+        top: content.y,
+        left: content.x,
+        right: (window.width - content.x - content.width).max(0.0),
+        bottom: (window.height - content.y - content.height).max(0.0),
+    };
+    let placed = container(opaque(card))
+        .padding(pad)
+        .width(Fill)
+        .height(Fill)
+        .align_x(match right {
+            true => iced::alignment::Horizontal::Right,
+            false => iced::alignment::Horizontal::Left,
+        })
+        .align_y(match top {
+            true => iced::alignment::Vertical::Top,
+            false => iced::alignment::Vertical::Bottom,
+        });
+    stack![base, catch(close, &[]), placed].into()
 }
 
 /// Where a button was last drawn (window px): `track` writes it, `anchored` reads it.
@@ -402,3 +453,7 @@ fn anchored_with<'a, Message: Clone + 'a>(
 #[cfg(test)]
 #[path = "popover_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "popover_snap_tests.rs"]
+mod snap_tests;

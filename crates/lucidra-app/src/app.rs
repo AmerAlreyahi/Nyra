@@ -100,6 +100,8 @@ pub enum Modal {
     /// The search window over the blurred page (docs/specs/search-a2.md): the title bar's field
     /// stays on top and is where the query is typed.
     Search,
+    /// "Clear cache…" (the Storage card) asks first; the thumbnails are made again as you browse.
+    ClearCache,
     /// "Remove folder from library…" asks first (the root's id; its files stay on disk), and
     /// the Settings page it was asked from (Settings › Library's Remove: the dialog comes back
     /// when it closes; owner 2026-12-12).
@@ -158,8 +160,6 @@ pub enum Message {
     LookShot(u64, crate::look_fade::Shot, Instant),
     /// The slow beat while an opened setting is marked (only then).
     MarkTick(Instant),
-    /// The beat that takes the Copied note away.
-    CopiedTick(Instant),
     FocusSearch,
     /// A press on the title bar's field: the search window opens (the field keeps the press).
     OpenSearch,
@@ -229,6 +229,12 @@ pub enum Message {
     Video(video::Msg),
     /// The library (`library.rs`): its events, its pages and Settings › Library.
     Library(library::Msg),
+    /// The pill, the Activity card, notices and toasts (`activity/`, spec ACT).
+    Activity(crate::activity::Msg),
+    /// The Storage card (`storage/`).
+    Storage(crate::storage::Msg),
+    /// The Clear cache confirm said Clear cache.
+    ClearCacheConfirmed,
     /// The current media's floating player, expanded views, panel and toast (`current.rs`).
     Current(current::Msg),
     /// Settings › Player › Hardware decoding (AC-VIDEO-12).
@@ -317,10 +323,6 @@ pub fn load(options: &Options) -> Start {
         file,
     }
 }
-
-/// How long the Copied note stays.
-// motion-lively: move to motion.rs
-pub const COPIED_FOR: Duration = lucidra_kit::motion::COPIED_FOR;
 
 /// What the thumbnail requests were made for: the grid, catalog generation, scroll offset, viewport
 /// height and width, filter and layout, the search results' revision, and zoom level; and, while All songs shows, its scroll
@@ -425,9 +427,6 @@ pub struct State {
     /// A launch from a menu that failed (Open with, Show in folder), said at the window's
     /// bottom until dismissed.
     pub ctx_failed: Option<context::Failed>,
-    /// "Copied": when a copy last worked (the note goes after [`COPIED_FOR`]).
-    // ponytail: appears and goes without a fade; motion-lively animates it.
-    pub copied_at: Option<Instant>,
     /// The floating widgets' soft fades (chrome, menus, the panel), at rest unless one moves.
     pub fades: crate::fades::Fades,
     /// The app's clock for what is drawn: the time of the message being handled (a `Tick`'s own
@@ -440,13 +439,16 @@ pub struct State {
     pub side: lucidra_kit::anim::Expand,
     /// The frame's rim width and corner radius (`GLIDE`).
     pub rim: lucidra_kit::anim::Glide<2>,
-    /// The indexing line in the title bar (`Appear`) and its bar's share (`Glide`).
-    pub indexing: lucidra_kit::anim::Appear<lucidra_library::Progress>,
+    /// The status model every pill, card, banner and toast reads (ADR 0027), the card that is
+    /// open, and the pill's share gliding to each new value (`Glide`).
+    pub activity: crate::activity::Activity,
+    pub card: Option<crate::activity::Card>,
+    pub storage: crate::storage::Storage,
     pub index_share: lucidra_kit::anim::Glide<1>,
     pub group_x: [lucidra_kit::anim::Expand; 4],
     /// How lit each sidebar row's mark is, by `Route::ALL` (`GLIDE`: the mark leaves one row
     /// and reaches the next).
-    pub lit_x: lucidra_kit::anim::Glide<14>,
+    pub lit_x: lucidra_kit::anim::Glide<13>,
     /// The segmented controls' thumbs (`GLIDE`).
     pub thumbs: crate::lively::Thumbs,
     /// The Timeline's body: the empty state and the grid fade into each other (`CROSSFADE`).
@@ -506,6 +508,7 @@ mod look;
 mod open;
 mod recent;
 mod search_window;
+mod status;
 mod subscription;
 mod title_bar;
 mod update;
@@ -521,3 +524,7 @@ mod tests;
 #[cfg(test)]
 #[path = "exit_fade_tests.rs"]
 mod exit_fade_tests;
+
+#[cfg(test)]
+#[path = "app/status_tests.rs"]
+mod status_tests;

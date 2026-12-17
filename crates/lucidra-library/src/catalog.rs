@@ -102,6 +102,32 @@ pub struct Catalog {
     /// (their content id, [`Item::id`], is not it): by index into `items`. Sparse: an item that
     /// was never edited has one id, so a library of 100k costs no second id per item (ADR 0024 §9).
     pub item_ids: HashMap<u32, Id>,
+    /// Bytes by kind and by root, summed as the catalog is built (the Storage card).
+    pub sizes: Sizes,
+}
+
+/// What the library weighs: bytes by kind (photos, videos, music) and by root (an index into
+/// [`Catalog::roots`]). Missing items are not in the catalog, so they are not counted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sizes {
+    pub by_kind: [u64; 3],
+    pub by_root: Vec<u64>,
+}
+
+impl Sizes {
+    /// The slot of `kind` in `by_kind`.
+    pub fn slot(kind: Kind) -> usize {
+        match kind {
+            Kind::Image => 0,
+            Kind::Video => 1,
+            Kind::Audio => 2,
+        }
+    }
+
+    /// Every byte of the library.
+    pub fn total(&self) -> u64 {
+        self.by_kind.iter().sum()
+    }
 }
 
 impl Catalog {
@@ -179,6 +205,10 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
         .map(|(i, r)| (r.id, i as u32))
         .collect();
     let mut cat = Catalog {
+        sizes: Sizes {
+            by_kind: [0; 3],
+            by_root: vec![0; roots.len()],
+        },
         roots,
         ..Catalog::default()
     };
@@ -384,6 +414,8 @@ fn push(
     let d = &mut cat.dirs[dir as usize];
     d.items.push(i);
     d.bytes += size;
+    cat.sizes.by_kind[Sizes::slot(kind)] += size;
+    cat.sizes.by_root[d.root as usize] += size;
     cat.items.push(item);
     Ok(())
 }

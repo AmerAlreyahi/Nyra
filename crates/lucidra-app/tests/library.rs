@@ -255,11 +255,17 @@ fn indexing(s: &mut State) {
         done_roots: 1,
         found: 3470,
         done: 2914,
+        changed: 0,
         walked: true,
         paused: false,
     });
-    // (the line has come in and its bar has glided to its share)
-    s.sync_indexing();
+    // (the pill has come in and its bar has glided to its share)
+    let p = s.library.progress.clone().unwrap();
+    let _ = s.update(lucidra_app::app::Message::Library(
+        lucidra_app::library::Msg::In(lucidra_app::library::Inbox::Event(
+            lucidra_library::Event::Progress(p),
+        )),
+    ));
     let _ = s.update(lucidra_app::app::Message::Tick(
         std::time::Instant::now() + std::time::Duration::from_secs(3),
     ));

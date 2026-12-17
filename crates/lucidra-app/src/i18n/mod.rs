@@ -58,7 +58,7 @@ strings! {
     // pages not built yet: an honest heading and line each (polish 2026-12-07)
     soon_albums, soon_albums_d, soon_smart, soon_smart_d,
     soon_videos, soon_videos_d, soon_duplicates, soon_duplicates_d, soon_wallpapers,
-    soon_wallpapers_d, soon_storage, soon_storage_d, soon_trash, soon_trash_d,
+    soon_wallpapers_d, soon_trash, soon_trash_d,
     // settings modal
     close, settings_general, settings_appearance, settings_library, settings_sources,
     settings_viewer, settings_player, settings_shortcuts, settings_network, settings_about,
@@ -114,7 +114,7 @@ strings! {
     l_status_queued, l_status_new, l_no_folders, sec_scanning, skip_hidden, skip_hidden_d,
     sec_lib_storage, thumb_cache, thumb_cache_d, l_clear, gb_n, kw_library_folders, kw_skip_hidden,
     kw_thumb_cache, r_not_folder, r_duplicate, r_nested, r_failed, l_catalog_replaced,
-    l_catalog_failed, l_write_failed, l_in_use, dialog_add_folder, l_video_tile, l_photo_tile, l_audio_tile, u_gb, u_mb, u_kb, u_b,
+    l_catalog_failed, l_in_use, dialog_add_folder, l_video_tile, l_photo_tile, l_audio_tile, u_tb, u_gb, u_mb, u_kb, u_b,
     // media folders, the Music and Videos pages (docs/specs/media-folders.md)
     f_add_these, f_add_this, f_add_other, f_pictures, f_videos, f_music, f_note, v_empty_title, v_empty_body, mu_empty_title, mu_empty_body, mu_songs, mu_all_songs,
     // the Music page's views (docs/specs/music-views.md)
@@ -154,6 +154,8 @@ strings! {
     sec_audio,
     trash_q, trash_action, trash_action_d, dont_ask,
     m_wallpaper, m_wp_this, m_wp_all, v_wallpaper, f_wallpaper_failed, f_wp_unsupported, f_wp_path,
+    // the Activity pill and card, notices and the Storage row and card (docs/specs/activity-and-storage.md)
+    act_title, act_idle, act_paused_pill, act_saver_pill, act_done_pill, act_error_pill, act_problems_one, act_problems_two, act_problems_few, act_problems_many, act_notices_one, act_notices_n, act_indexing, act_working, act_eta, act_paused_title, act_paused_sub, act_stage_files, act_stage_thumbs, act_stage_categories, act_stage_faces, act_waiting, act_stopped, act_organised, act_details, act_less, act_pause, act_resume, act_stop, act_saver_banner, act_run_anyway, act_write_banner, act_try_again, act_done_banner, act_index_again, act_close, act_empty_sub, act_empty_ok, act_ago_now, act_ago_min, act_ago_hour, act_notices, act_clear_all, act_drive_off, act_drive_off_d, act_unreadable_one, act_unreadable_two, act_unreadable_few, act_unreadable_many, act_saver_on, act_path_copied, act_show, act_show_in_folder, sto_row, sto_of, sto_yours, sto_cache, sto_other, sto_own, sto_db, sto_clear, sto_where, sto_free, sto_off, sto_system, sto_off_note, sto_manage, sto_confirm_title, sto_confirm_body, sto_confirm_action,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

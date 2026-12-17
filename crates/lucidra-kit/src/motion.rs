@@ -143,6 +143,8 @@ pub const RESUME_AFTER: Duration = Duration::from_secs(8);
 pub const NEXT_AFTER: Duration = Duration::from_secs(5);
 /// The "Copied" note stays this long.
 pub const COPIED_FOR: Duration = Duration::from_millis(1500);
+/// How long a finished indexing run shows "done" in the pill and the Activity card (ADR 0027 §6).
+pub const ACTIVITY_DONE_FOR: Duration = Duration::from_secs(5);
 /// The viewer's note (zoom level, rotation) stays this long.
 pub const NOTE_FOR: Duration = Duration::from_millis(2000);
 /// The volume indicator stays this long after the last wheel notch.

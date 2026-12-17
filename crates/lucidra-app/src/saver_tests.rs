@@ -91,14 +91,14 @@ fn ac_saver_1_ac_saver_5_auto_follows_the_os_and_holds_the_library() {
     let mut s = state(Auto);
     s.refresh_saver();
     assert!(!super::active(), "Auto with the OS silent is off");
-    assert!(s.library.sent().is_empty(), "no change, no command");
+    assert!(s.library.sent_cmds().is_empty(), "no change, no command");
     s.os_saver(true);
     assert!(super::active());
     s.os_saver(true);
     s.os_saver(false);
     assert!(!super::active());
     assert_eq!(
-        s.library.sent(),
+        s.library.sent_cmds(),
         vec![Cmd::Hold(SAVER), Cmd::Hold(0)],
         "held once, released once"
     );

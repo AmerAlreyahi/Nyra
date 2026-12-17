@@ -17,6 +17,7 @@ impl Library {
         self.channel = NEXT_CHANNEL.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         *INBOX.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.channel, from));
         let events = to.clone();
+        self.data = Some(data.clone());
         self.handle = Some(lucidra_library::Library::start(
             data,
             lucidra_library::Options {
@@ -288,9 +289,9 @@ impl Library {
         self.sent.borrow().len()
     }
 
-    /// What was sent so far (other modules' unit tests).
+    /// What was sent to the library, in order (the shell's unit tests).
     #[cfg(test)]
-    pub(crate) fn sent(&self) -> Vec<Cmd> {
+    pub(crate) fn sent_cmds(&self) -> Vec<Cmd> {
         self.sent.borrow().clone()
     }
 

@@ -51,6 +51,9 @@ fn numbers_sizes_and_durations() {
     i18n::set(Lang::EN);
     assert_eq!(bytes(1_503_238_553, i18n::s()), "1.4 GB");
     assert_eq!(bytes(412 << 20, i18n::s()), "412 MB");
+    // (ACT, AC-ACT-6a: a terabyte, and a round figure without its ".0")
+    assert_eq!(bytes(1 << 40, i18n::s()), "1 TB");
+    assert_eq!(bytes(1_503_238_553_600, i18n::s()), "1.4 TB");
     assert_eq!(bytes(412 << 20, LANGUAGES[1].strings), "412 ميغابايت");
     assert_eq!(duration(42_000), "0:42");
     assert_eq!(duration(728_000), "12:08");

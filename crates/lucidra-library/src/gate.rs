@@ -9,6 +9,8 @@ use std::sync::{Condvar, Mutex};
 
 /// Saver mode's bit.
 pub const SAVER: u8 = 1;
+/// The user's Pause (Activity card): its own bit, so Saver mode lifting its hold never lifts it.
+pub const USER: u8 = 2;
 
 #[derive(Default)]
 struct State {
@@ -43,6 +45,26 @@ impl Gate {
     /// Replaces the reasons (`0`: nothing holds; every waiter goes on).
     pub fn set(&self, bits: u8) {
         self.lock().bits = bits;
+        self.changed.notify_all();
+    }
+
+    /// Replaces Saver mode's reasons (every bit but [`USER`]); the user's Pause stays as it is.
+    pub fn set_reasons(&self, bits: u8) {
+        let mut s = self.lock();
+        s.bits = (s.bits & USER) | (bits & !USER);
+        drop(s);
+        self.changed.notify_all();
+    }
+
+    /// Sets one reason.
+    pub fn raise(&self, bit: u8) {
+        self.lock().bits |= bit;
+        self.changed.notify_all();
+    }
+
+    /// Clears one reason.
+    pub fn lower(&self, bit: u8) {
+        self.lock().bits &= !bit;
         self.changed.notify_all();
     }
 

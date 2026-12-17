@@ -61,7 +61,14 @@ pub struct Tally {
     pub changed: AtomicU64,
     /// Files skipped this scan (unreadable, not media).
     pub skipped: AtomicU64,
+    /// Files that could not be read (an I/O error: permissions, a dropped network share), and
+    /// the first `UNREADABLE_SAMPLE` of their paths (the Activity card lists them).
+    pub unreadable: AtomicU64,
+    pub unreadable_sample: Mutex<Vec<std::path::PathBuf>>,
 }
+
+/// Paths kept of the files that could not be read.
+pub const UNREADABLE_SAMPLE: usize = 50;
 
 /// A scan's inputs.
 pub struct Scan<'a> {
@@ -189,8 +196,19 @@ fn check(scan: &Scan<'_>, w: &mut Worker, f: Found) -> Option<Row> {
                 key,
             })
         }
-        Err(_) => {
+        Err(e) => {
             scan.tally.skipped.fetch_add(1, Ordering::Relaxed);
+            if matches!(e, probe::Skip::Io(_)) {
+                scan.tally.unreadable.fetch_add(1, Ordering::Relaxed);
+                let mut keep = scan
+                    .tally
+                    .unreadable_sample
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                if keep.len() < UNREADABLE_SAMPLE {
+                    keep.push(f.path.clone());
+                }
+            }
             // a file the catalog holds that cannot be read this time keeps its row: it is not
             // gone (a file held open, a disk hiccup). An unknown one is not added.
             let holds = w.reader.as_ref().is_some_and(|c| {

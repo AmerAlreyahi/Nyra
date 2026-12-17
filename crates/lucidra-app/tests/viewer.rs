@@ -1014,7 +1014,9 @@ fn ac_uxf_7_copied_note() {
     check("copied", &ALL, |s, dir| {
         m1_shown(s, dir);
         s.settings.viewer.info = true;
-        s.copied_at = Some(std::time::Instant::now());
+        s.notify(lucidra_app::activity::New::info(
+            lucidra_app::activity::What::Copied,
+        ));
     });
 }
 
@@ -1024,7 +1026,11 @@ fn ac_uxf_7_the_copied_note_does_not_cover_the_toolbar() {
     let draw = |copied: bool| {
         let mut s = state(ThemeId::Sapphire, Direction::Ltr);
         m1_shown(&mut s, Direction::Ltr);
-        s.copied_at = copied.then(std::time::Instant::now);
+        if copied {
+            s.notify(lucidra_app::activity::New::info(
+                lucidra_app::activity::What::Copied,
+            ));
+        }
         let (w, _, px) = testing::render_rgba(
             || lucidra_app::view::view(&s),
             SIZE,

@@ -61,6 +61,8 @@ impl Catalog {
             Kind::Audio => c.audio -= 1,
         }
         c.dirs[gone.dir as usize].bytes -= size;
+        c.sizes.by_kind[crate::catalog::Sizes::slot(kind)] -= size;
+        c.sizes.by_root[c.dirs[gone.dir as usize].root as usize] -= size;
         while let Some(d) = dir {
             c.dirs[d as usize].total -= 1;
             dir = c.dirs[d as usize].parent;

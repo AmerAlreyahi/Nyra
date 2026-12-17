@@ -3,6 +3,7 @@
 //!
 //! - [`console::attach_parent`]: a Windows release build is a GUI program (no console window on a
 //!   double-click); started from a terminal it writes its `--version` / `PERF` lines there.
+//! - [`disk`]: free space and the volume of a path (the Storage card).
 //! - [`gpu`]: the one graphics API wgpu opens (start-up time and RAM).
 //! - [`monitors`]: the monitors' work areas before the window exists, for
 //!   `lucidra_core::placement`.
@@ -23,6 +24,7 @@ pub mod autostart;
 pub mod awake;
 pub mod clipboard;
 pub mod console;
+pub mod disk;
 pub mod fileop;
 pub mod gpu;
 pub mod instance;

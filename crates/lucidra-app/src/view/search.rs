@@ -27,7 +27,7 @@ pub fn page<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             let grid: Element<'a, Message> =
                 responsive(move |size| dated_grid(state, s, size, mode, Which::Search)).into();
             // (a library still being scanned: the results are what is indexed so far, and say so)
-            match state.library.progress.is_some() {
+            match state.indexing_now() {
                 true => column![note(s.sr_indexing), grid].into(),
                 false => grid,
             }
@@ -82,7 +82,7 @@ fn zero<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     empty_state::placed(empty_state::empty_state(EmptyState {
         glyph: Icon::Search,
         headline: &state.library.hits.headline,
-        body: match state.library.progress.is_some() {
+        body: match state.indexing_now() {
             true => s.sr_indexing,
             false => s.sr_zero_hint,
         },

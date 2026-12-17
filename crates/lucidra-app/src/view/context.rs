@@ -197,12 +197,17 @@ pub fn copied<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, M
     use lucidra_kit::toast::{self, Tone};
     Some(crate::notes::drawn(
         &state.notes.copied,
-        state.copied_at.map(|_| ()),
+        state.activity.notices.toast.map(|_| ()),
         state.now,
         |_| {
+            // (the notice's own words; while it fades out it is gone: the plain "Copied")
+            let words = match state.activity.notices.toast_notice() {
+                Some(n) => crate::view::activity::words::title(n, s),
+                None => s.m_copied.to_string(),
+            };
             note_at_bottom(
                 state,
-                toast::toast(s.m_copied, Tone::Ok, lucidra_kit::tokens::radius::FULL),
+                toast::toast(words, Tone::Ok, lucidra_kit::tokens::radius::FULL),
             )
         },
     ))

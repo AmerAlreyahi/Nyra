@@ -57,6 +57,7 @@ fn catalog() -> Catalog {
         audio: 0,
         songs: vec![],
         item_ids: Default::default(),
+        sizes: Default::default(),
     }
 }
 

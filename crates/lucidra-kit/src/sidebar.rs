@@ -80,6 +80,14 @@ const HEAD: Role = Role {
     mono: false,
 };
 const HEAD_PAD: f32 = 8.0;
+/// The meter row's height, its bar's and its label.
+const METER_H: f32 = 46.0;
+const BAR_H: f32 = 3.0;
+const META_LABEL: Role = Role {
+    size: 11.5,
+    weight: iced::font::Weight::Medium,
+    mono: false,
+};
 const CHEVRON: f32 = 14.0;
 
 /// One destination.
@@ -100,6 +108,23 @@ pub struct Item<'a, M> {
     pub on_menu: Option<Box<dyn Fn(iced::Point, bool) -> M + 'a>>,
 }
 
+/// The footer's meter row above Trash (the Storage row: its name and figure over a thin bar). In
+/// the rail it is a bare glyph tile like the rows.
+pub struct Meter<'a, M> {
+    pub icon: Icon,
+    pub label: &'a str,
+    /// At the label's end ("412 GB library").
+    pub figure: String,
+    /// The bar's fill (0..=1).
+    pub share: f32,
+    /// Its card is open: the row keeps its pressed tone.
+    pub open: bool,
+    pub on_press: M,
+    pub id: &'static str,
+    /// The rail's tooltip and the screen-reader name.
+    pub tip: String,
+}
+
 /// A titled group of rows. A group without rows is not drawn at all.
 pub struct Group<'a, M> {
     pub label: &'a str,
@@ -115,6 +140,8 @@ pub struct Sidebar<'a, M> {
     pub groups: Vec<Group<'a, M>>,
     pub trash: Item<'a, M>,
     pub settings: Item<'a, M>,
+    /// A meter row above Trash (none: no row).
+    pub meter: Option<Meter<'a, M>>,
     /// The icon rail instead of the card.
     pub collapsed: bool,
     /// The top row's name ("Collapse" / "Expand": its label in the card, its tooltip in the
@@ -207,11 +234,14 @@ fn expanded<'a, M: Clone + 'a>(s: Sidebar<'a, M>, motions: &[Option<Motion>]) ->
             _ => {}
         }
     }
-    let foot = column![
-        row(s.trash),
-        Space::new().height(ROW_SPACE),
-        row(s.settings)
-    ];
+    let mut foot = column![];
+    if let Some(m) = s.meter {
+        foot = foot.push(meter_row(m)).push(Space::new().height(ROW_SPACE));
+    }
+    let foot = foot
+        .push(row(s.trash))
+        .push(Space::new().height(ROW_SPACE))
+        .push(row(s.settings));
     card(
         column![scroll(list).height(Fill), foot].into(),
         Padding {
@@ -243,11 +273,16 @@ fn rail<'a, M: Clone + 'a>(s: Sidebar<'a, M>) -> Element<'a, M> {
             }
         }
     }
-    let foot = column![
-        railed(s.trash, Why::Icon),
-        Space::new().height(ROW_SPACE),
-        railed(s.settings, Why::Icon)
-    ];
+    let mut foot = column![];
+    if let Some(m) = s.meter {
+        foot = foot
+            .push(meter_tile(m))
+            .push(Space::new().height(ROW_SPACE));
+    }
+    let foot = foot
+        .push(railed(s.trash, Why::Icon))
+        .push(Space::new().height(ROW_SPACE))
+        .push(railed(s.settings, Why::Icon));
     card(
         column![scroll(list).height(Fill), foot].into(),
         Padding {
@@ -339,6 +374,97 @@ fn row<'a, M: Clone + 'a>(it: Item<'a, M>) -> Element<'a, M> {
         bar_lit(lit),
         with_menu(stop(b, it.on_press, it.id), it.on_menu, true),
     )
+}
+
+/// The meter row (46 high, the board's footer F2): name and figure on one line, a 3 px bar under
+/// them, in a tinted box that takes the row's hover and pressed tones.
+fn meter_row<'a, M: Clone + 'a>(m: Meter<'a, M>) -> Element<'a, M> {
+    let share = m.share.clamp(0.0, 1.0);
+    let line = dir::row([
+        text::line(META_LABEL, m.label, themes::nav_ink()),
+        Space::new().width(Fill).into(),
+        text::own(Role::ROW_DESC, m.figure.clone())
+            .color(c().text_sub)
+            .into(),
+    ])
+    .align_y(Center);
+    let portion = |v: f32| iced::Length::FillPortion((v * 1000.0).round().max(1.0) as u16);
+    let mut parts: Vec<Element<'a, M>> = Vec::new();
+    if share > 0.001 {
+        parts.push(
+            container(Space::new().height(BAR_H))
+                .width(portion(share))
+                .style(|_| {
+                    container::Style::default()
+                        .background(c().accent)
+                        .border(Border::default().rounded(radius::FULL))
+                })
+                .into(),
+        );
+    }
+    if share < 0.999 {
+        parts.push(Space::new().width(portion(1.0 - share)).into());
+    }
+    let bar = container(dir::row(parts).height(BAR_H))
+        .width(Fill)
+        .style(|_| {
+            container::Style::default()
+                .background(c().hover)
+                .border(Border::default().rounded(radius::FULL))
+        });
+    let lit = f32::from(u8::from(m.open));
+    let b = button(
+        column![line, Space::new().height(7), bar]
+            .align_x(dir::start())
+            .width(Fill),
+    )
+    .width(Fill)
+    .height(METER_H)
+    .padding(Padding {
+        top: 9.0,
+        right: 12.0,
+        bottom: 0.0,
+        left: 12.0,
+    })
+    .style(move |_, status| meter_style(lit, status));
+    lined(Space::new().into(), stop(b, m.on_press, Some(m.id)))
+}
+
+/// The meter in the rail: a glyph tile like the rows', its tooltip the figure's words.
+fn meter_tile<'a, M: Clone + 'a>(m: Meter<'a, M>) -> Element<'a, M> {
+    let lit = f32::from(u8::from(m.open));
+    let tint = match m.open {
+        true => c().accent,
+        false => c().text_sub,
+    };
+    let b = button(container(icon::icon(m.icon, GLYPH).color(tint)).center(Fill))
+        .width(RAIL_TILE)
+        .height(ROW_H)
+        .padding(0)
+        .style(move |_, status| quiet_with(lit, status));
+    let tile = super::tooltip::shown(stop(b, m.on_press, Some(m.id)), m.tip, side());
+    lined(bar_lit(lit), tile)
+}
+
+/// The meter's box: a faint tint at rest, the row's tones under the cursor and while open.
+fn meter_style(lit: f32, status: button::Status) -> button::Style {
+    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let tint = themes::selected();
+    button::Style {
+        background: Some(match (lit > 0.5, hot) {
+            (true, _) => tint.into(),
+            (false, true) => c().hover.into(),
+            // (OLED: black on black, no fill at rest; AC-OLED-4)
+            _ if themes::oled() => iced::Color::TRANSPARENT.into(),
+            _ => iced::Color {
+                a: c().hover.a * 0.5,
+                ..c().hover
+            }
+            .into(),
+        }),
+        border: Border::default().rounded(ROW_RADIUS),
+        ..button::Style::default()
+    }
 }
 
 /// The glyph, centred in its cell (the same cell in the card's row and the rail's tile).
@@ -483,3 +609,7 @@ fn quiet_with(lit: f32, status: button::Status) -> button::Style {
 #[cfg(test)]
 #[path = "sidebar_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "sidebar_meter_tests.rs"]
+mod meter_tests;

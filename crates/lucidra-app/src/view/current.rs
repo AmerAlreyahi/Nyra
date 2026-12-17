@@ -366,7 +366,7 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
 /// A fingerprint of what lies behind the floating player: the page and its scroll, the thumbnails
 /// that arrived, the theme, the window, and (while anything animates) the frame. The glass's
 /// snapshot is retaken when it changes (`glass::live`).
-fn backdrop_stamp(state: &State) -> u64 {
+pub(crate) fn backdrop_stamp(state: &State) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     page_stamp(state).hash(&mut h);

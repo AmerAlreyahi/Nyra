@@ -234,9 +234,8 @@ impl Library {
                 self.notice = Some(crate::i18n::s().l_in_use.to_string());
                 self.set_catalog(Arc::new(Catalog::default()));
             }
-            Event::WriteFailed(why) => {
-                self.notice = Some(crate::i18n::fmt(crate::i18n::s().l_write_failed, &[&why]));
-            }
+            // (the Activity model says it: an Error notice and a stopped run, `activity::feed`)
+            Event::WriteFailed(_) => {}
             Event::Catalog(c) => {
                 let first = self.catalog.is_none();
                 self.set_catalog(c);
@@ -259,6 +258,8 @@ impl Library {
             Event::Roots(states) => self.states = states.into_iter().collect(),
             Event::Progress(p) => self.progress = Some(p),
             Event::Idle => self.progress = None,
+            // (the Activity model's: `activity::feed`)
+            Event::Unreadable { .. } => {}
             Event::Refused(r) => self.refusal = Some(r),
             // (answered in `update`: it may scroll)
             Event::Found(_) => {}
