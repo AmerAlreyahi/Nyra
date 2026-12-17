@@ -25,6 +25,9 @@ pub const IN_FLIGHT: usize = 4096;
 pub struct Gate {
     n: Mutex<usize>,
     room: Condvar,
+    /// The user paused indexing (Activity card): files wait for `pause(false)` or a cancel.
+    paused: Mutex<bool>,
+    resume: Condvar,
 }
 
 impl Gate {
@@ -39,6 +42,25 @@ impl Gate {
                 .0;
         }
         *n += k;
+    }
+
+    /// Pauses (`true`) or resumes the scan: workers stop before their next file.
+    pub fn pause(&self, on: bool) {
+        *self.paused.lock().unwrap_or_else(|e| e.into_inner()) = on;
+        self.resume.notify_all();
+    }
+
+    /// Waits while paused; returns at once when `cancel` is set. Wakes every 50 ms to look at
+    /// `cancel`, so Stop and Resume both act well inside 100 ms (AC-ACT-3c).
+    pub fn hold(&self, cancel: &AtomicBool) {
+        let mut p = self.paused.lock().unwrap_or_else(|e| e.into_inner());
+        while *p && !cancel.load(Ordering::Relaxed) {
+            p = self
+                .resume
+                .wait_timeout(p, std::time::Duration::from_millis(50))
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
     }
 
     /// `k` rows are written.
@@ -60,7 +82,14 @@ pub struct Tally {
     pub changed: AtomicU64,
     /// Files skipped this scan (unreadable, not media).
     pub skipped: AtomicU64,
+    /// Files that could not be read (an I/O error: permissions, a dropped network share), and
+    /// the first `UNREADABLE_SAMPLE` of their paths (the Activity card lists them).
+    pub unreadable: AtomicU64,
+    pub unreadable_sample: Mutex<Vec<std::path::PathBuf>>,
 }
+
+/// Paths kept of the files that could not be read.
+pub const UNREADABLE_SAMPLE: usize = 50;
 
 /// A scan's inputs.
 pub struct Scan<'a> {
@@ -106,6 +135,7 @@ pub fn run(scan: &Scan<'_>, send: &(impl Fn(Vec<Row>) + Sync), progress: &(impl 
             rows: Vec::with_capacity(SEND_EVERY),
         },
         |w, f| {
+            scan.gate.hold(scan.cancel);
             let found = scan.tally.found.fetch_add(1, Ordering::Relaxed) + 1;
             if let Some(row) = check(scan, w, f) {
                 w.rows.push(row);
@@ -156,8 +186,19 @@ fn check(scan: &Scan<'_>, w: &mut Worker, f: Found) -> Option<Row> {
                 facts: Box::new(facts),
             })
         }
-        Err(_) => {
+        Err(e) => {
             scan.tally.skipped.fetch_add(1, Ordering::Relaxed);
+            if matches!(e, probe::Skip::Io(_)) {
+                scan.tally.unreadable.fetch_add(1, Ordering::Relaxed);
+                let mut keep = scan
+                    .tally
+                    .unreadable_sample
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                if keep.len() < UNREADABLE_SAMPLE {
+                    keep.push(f.path.clone());
+                }
+            }
             None
         }
     }

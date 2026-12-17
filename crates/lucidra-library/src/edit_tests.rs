@@ -66,6 +66,10 @@ fn tree() -> Catalog {
             item: 2,
             ..Song::default()
         }],
+        sizes: crate::catalog::Sizes {
+            by_kind: [140, 20, 30],
+            by_root: vec![190],
+        },
     }
 }
 

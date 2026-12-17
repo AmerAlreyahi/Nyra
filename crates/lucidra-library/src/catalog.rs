@@ -95,6 +95,32 @@ pub struct Catalog {
     /// The songs: by artist, album, track, then title (natural order, case ignored; a song
     /// without an artist after those with one).
     pub songs: Vec<Song>,
+    /// Bytes by kind and by root, summed as the catalog is built (the Storage card).
+    pub sizes: Sizes,
+}
+
+/// What the library weighs: bytes by kind (photos, videos, music) and by root (an index into
+/// [`Catalog::roots`]). Missing items are not in the catalog, so they are not counted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sizes {
+    pub by_kind: [u64; 3],
+    pub by_root: Vec<u64>,
+}
+
+impl Sizes {
+    /// The slot of `kind` in `by_kind`.
+    pub fn slot(kind: Kind) -> usize {
+        match kind {
+            Kind::Image => 0,
+            Kind::Video => 1,
+            Kind::Audio => 2,
+        }
+    }
+
+    /// Every byte of the library.
+    pub fn total(&self) -> u64 {
+        self.by_kind.iter().sum()
+    }
 }
 
 impl Catalog {
@@ -164,6 +190,10 @@ fn load_in(conn: &Connection) -> rusqlite::Result<Catalog> {
         .map(|(i, r)| (r.id, i as u32))
         .collect();
     let mut cat = Catalog {
+        sizes: Sizes {
+            by_kind: [0; 3],
+            by_root: vec![0; roots.len()],
+        },
         roots,
         ..Catalog::default()
     };
@@ -358,6 +388,8 @@ fn push(
     let d = &mut cat.dirs[dir as usize];
     d.items.push(i);
     d.bytes += size;
+    cat.sizes.by_kind[Sizes::slot(kind)] += size;
+    cat.sizes.by_root[d.root as usize] += size;
     cat.items.push(item);
     Ok(())
 }
