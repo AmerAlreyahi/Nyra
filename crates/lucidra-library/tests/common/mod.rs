@@ -163,8 +163,11 @@ impl Rig {
             .conn()
             .query_row(
                 "SELECT asset_id FROM asset_paths WHERE root_id = ?1 AND rel_path = ?2",
-                // stored as the OS's own bytes (UTF-16 on Windows), never as UTF-8
-                rusqlite::params![root, lucidra_library::pathbytes::to_bytes(Path::new(rel))],
+                // stored as the OS's own bytes (UTF-16 on Windows), with the OS's separator; `rel` uses '/'
+                rusqlite::params![
+                    root,
+                    lucidra_library::pathbytes::to_bytes(&rel.split('/').collect::<PathBuf>())
+                ],
                 |r| r.get(0),
             )
             .optional()

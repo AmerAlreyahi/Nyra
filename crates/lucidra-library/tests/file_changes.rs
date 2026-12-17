@@ -428,7 +428,10 @@ fn ac_id_7_editing_one_copy_forks_it_into_an_item_of_its_own_with_a_copied_favou
     );
     assert!(rig.is_favorite(&b), "a copied value");
     assert!(rig.is_favorite(&item));
-    assert_eq!(rig.sql::<i64>("SELECT width FROM assets WHERE id = (SELECT asset_id FROM asset_paths WHERE rel_path = x'622e6a7067')"), 20);
+    assert_eq!(
+        rig.sql::<i64>(&format!("SELECT width FROM assets WHERE id = '{b}'")),
+        20
+    );
     assert_eq!(
         rig.sql::<i64>(&format!("SELECT width FROM assets WHERE id = '{item}'")),
         8,
