@@ -164,3 +164,30 @@ fn ac_tr_2_macos_restore_does_not_guess() {
     let d = Scratch::new("macos-restore");
     assert_eq!(restore(&d.0.join("x.jpg")), Err(Failure::NoRestore));
 }
+
+/// AC-SEL-6: Undo all puts every file back from ONE listing of the OS trash.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn ac_sel_6_restore_many_puts_each_back_and_says_each_answer() {
+    let d = Scratch::new("many");
+    if !has_trash(&d) {
+        return;
+    }
+    let (a, b) = (d.file("a.jpg", "A"), d.file("b.jpg", "B"));
+    trash(&a).unwrap();
+    trash(&b).unwrap();
+    let never = a.with_file_name("never.jpg");
+    let answers = restore_many(&[a.clone(), never, b.clone()]);
+    assert_eq!(answers, [Ok(()), Err(Failure::Missing), Ok(())]);
+    assert_eq!(fs::read_to_string(&a).unwrap(), "A");
+    assert_eq!(fs::read_to_string(&b).unwrap(), "B");
+}
+
+/// AC-SEL-6 guard: the OS trash is listed in `restore_many` only (a listing per file is O(N x
+/// trash)).
+#[test]
+fn ac_sel_6_one_listing_for_undo_all() {
+    let src = include_str!("trash.rs");
+    assert_eq!(src.matches("list().map_err").count(), 1);
+    assert!(src.find("list().map_err").unwrap() > src.find("fn restore_many(paths").unwrap());
+}
