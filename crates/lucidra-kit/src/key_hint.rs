@@ -68,7 +68,7 @@ pub fn width(groups: &[Group<'_>]) -> f32 {
 }
 
 /// A keycap as wide as its key (the kit keycap fills its cell).
-pub(super) fn cap<'a, Message: 'a>(key: &str) -> Element<'a, Message> {
+pub fn cap<'a, Message: 'a>(key: &str) -> Element<'a, Message> {
     container(super::keycap::keycap(key.to_string()))
         .width(cap_width(key))
         .into()

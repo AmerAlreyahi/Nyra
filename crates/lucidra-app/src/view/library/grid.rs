@@ -23,6 +23,7 @@ pub(super) fn virtual_rows<'a>(
     out = out.push(Space::new().height(top));
     let mut bottom = top;
     let mut placed = 0usize;
+    let mut first_tile = true;
     // (a page sliding out keeps its full grid: only the grid of the page being shown brings tiles in)
     let entering = state.shown_grid() == Some(which);
     for i in shown {
@@ -63,9 +64,20 @@ pub(super) fn virtual_rows<'a>(
                                 s,
                             )
                         };
-                        match entering {
+                        let tile = match entering {
                             true => lib.stagger.view(state.now, place, build),
                             false => build(),
+                        };
+                        // (the tour's mark 4 points at the first tile on screen of the Timeline)
+                        match first_tile && r.y + r.h > y && entering && which == Which::Timeline {
+                            true => {
+                                first_tile = false;
+                                crate::onboarding::anchor::anchor(
+                                    crate::onboarding::Anchor::Tile,
+                                    tile,
+                                )
+                            }
+                            false => tile,
                         }
                     })
                     .collect();

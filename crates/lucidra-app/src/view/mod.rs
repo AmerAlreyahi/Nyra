@@ -18,6 +18,7 @@ mod favorites;
 mod found;
 pub mod library;
 mod music;
+pub mod onboarding;
 pub(crate) mod photo;
 pub mod pill;
 #[cfg(test)]
@@ -196,6 +197,23 @@ pub fn view(state: &State) -> Element<'_, Message> {
             caption_layer(state, s)
         ]
         .into(),
+        // the welcome guide and What's new: one card over the blurred page (AC-ONBOARD-2); a press
+        // on the dim does nothing, only the card's own buttons and keys close it
+        Modal::Welcome | Modal::WhatsNew => stack![
+            modal::layered_blurred(
+                base,
+                || focus::scope(match modal_now {
+                    Modal::Welcome => onboarding::guide(state, s),
+                    _ => onboarding::news(state, s),
+                }),
+                Message::Guide(crate::onboarding::Msg::Noop),
+                alpha,
+                shift,
+                ghost,
+            ),
+            caption_layer(state, s)
+        ]
+        .into(),
         // (a confirm asked from the tree; from Settings it is `with_confirm`'s)
         Modal::RemoveFolder(id, _) => stack![
             modal::over_fading(
@@ -220,6 +238,8 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let failure = context::failure(state, s);
     // the drop target while files are held over the window (it takes no press of its own)
     let target = state.drop_over.view(state.now, None, |_| drop_target());
+    // the tour's notes (always a slot, empty at rest)
+    let tour = onboarding::tour_layer(state, s);
     let none = || Space::new().into();
     let copied = context::copied(state, s);
     let window: Element<'_, Message> = stack![
@@ -228,6 +248,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
         failure.unwrap_or_else(none),
         copied.unwrap_or_else(none),
         target.unwrap_or_else(none),
+        tour.unwrap_or_else(none),
     ]
     .into();
     // a new theme, mode or language: the old frame over the whole window, its rim too (outside

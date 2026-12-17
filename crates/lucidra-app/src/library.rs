@@ -347,6 +347,8 @@ pub struct Library {
     /// those the user unticked, and whether they were looked for.
     pub found: Vec<lucidra_core::folders::Found>,
     pub unticked: HashSet<PathBuf>,
+    /// Folders the welcome guide's user unticked: never offered again (`onboarding.declined`).
+    pub declined: Vec<PathBuf>,
     found_asked: bool,
     /// The Music page's groups (albums, artists, sort orders; `None` while there is no song), the
     /// album or artist open, the song list's scroll and the Covers and Artists pages' (offset,
@@ -410,6 +412,14 @@ pub struct Library {
     sent: RefCell<Vec<Cmd>>,
 }
 
+impl Library {
+    /// What was sent to the library so far (the unit tests).
+    #[cfg(test)]
+    pub(crate) fn sent_cmds(&self) -> Vec<Cmd> {
+        self.sent.borrow().clone()
+    }
+}
+
 impl Default for Library {
     fn default() -> Library {
         Library {
@@ -434,6 +444,7 @@ impl Default for Library {
             hits: search::Hits::default(),
             found: Vec::new(),
             unticked: HashSet::new(),
+            declined: Vec::new(),
             found_asked: false,
             index: None,
             detail: None,
@@ -546,6 +557,7 @@ mod update;
 
 use self::dirs::*;
 use self::tasks::*;
+pub use self::tasks::{overlaps, pick_folder_with};
 
 #[cfg(test)]
 #[path = "library_tests.rs"]

@@ -162,7 +162,8 @@ impl Library {
                     .set(open, now);
                 Task::none()
             }
-            Msg::In(Inbox::Found(found)) => {
+            Msg::In(Inbox::Found(mut found)) => {
+                found.retain(|f| !self.declined.contains(&f.path));
                 // (only folders under the home folder start ticked)
                 self.unticked
                     .extend(found.iter().filter(|f| !f.ticked).map(|f| f.path.clone()));
