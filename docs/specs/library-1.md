@@ -127,8 +127,9 @@ or **square** (≈ 168 px cells) by the header's switch (remembered); the chips 
 · Videos** filter it. Only the rows on screen (± one screen) are built: **scrolling 100,000 items
 stays at the display's refresh with no hitch > 2 frames** (layout ≤ 1 ms per relayout, view build
 per frame measured in docs/perf.md). The year rail at the end shows the years at their places,
-the thumb at the scroll position; a click on a year jumps there. A video tile has `▶ 0:42` (bottom
-end); offline tiles are dimmed.
+the thumb at the scroll position; a click on a year jumps there, and pressing the thumb or the
+line and dragging scrubs the grid with the pointer (AC-RL-1..6, `fix-rail.md`). A video tile
+has `▶ 0:42` (bottom end); offline tiles are dimmed.
 
 **AC-LIB-11 Folders.** Given roots, then Folders (`LibraryFolders.dc.html`) shows the tree as on
 disk: per root a heading (name, path, Offline / Online), its folders with recursive counts,
@@ -176,7 +177,6 @@ is out of scope (no ≤ 50 ms claim yet); binary size delta reported. Numbers: d
 10. HiDPI thumbnails (one 320 px level for every scale), a local-time offset for files without
     EXIF (their modified time is shown as UTC).
 11. Folders view: the List mode and sort choices (Grid, date taken ↓ only).
-12. Scrubbing the year rail by dragging (click jumps).
 
 ## Dependencies
 
@@ -211,23 +211,22 @@ difference, with its reason (the owner approves them):
 5. **Video tiles**: a frame of the film with the duration pill (spec VT); the placeholder with the
    film glyph and the duration only where no frame can be made (no libmpv, no picture); MKV / WebM
    tiles have no duration (out of scope 6).
-6. **Year rail: click to jump**, no drag scrubbing (out of scope 12).
-7. **Folders: Grid only** (the List switch is not drawn) and the sort label is static (out of
+6. **Folders: Grid only** (the List switch is not drawn) and the sort label is static (out of
    scope 11); folder chips have no folder glyph (the kit's chip).
-8. **Settings › Library**: the canvas's LIBRARY FOLDERS card and the Scanning group's first switch
+7. **Settings › Library**: the canvas's LIBRARY FOLDERS card and the Scanning group's first switch
    in the app's Settings layout (ADR 0007, flat sections, as Appearance and Player); no "Watch for
    changes" (out of scope 4) and no "Trash keeps items" (out of scope 1); the cache size is a
    segmented choice (1 · 2 · 4 · 8 · 16 GB), not a slider with a free value.
-9. **Settings › Sources is unchanged** (Phase 5): its canvas board is a later PR.
-10. **Empty state**: the kit's empty state (glyph tile) instead of the canvas's stacked-photos
+8. **Settings › Sources is unchanged** (Phase 5): its canvas board is a later PR.
+9. **Empty state**: the kit's empty state (glyph tile) instead of the canvas's stacked-photos
     drawing (the kit component spec `docs/design/components/empty_state.md` is the approved part);
     the right half of the board ("Filtered to zero") belongs to search (out of scope 2).
-11. **Title-bar progress**: the line and bar sit before the window buttons, the search field
+10. **Title-bar progress**: the line and bar sit before the window buttons, the search field
     narrows while it shows (the bar's sides are 400 px instead of 208 px then).
-12. **Sidebar counts**: Timeline (photos + videos), Folders (roots), Music, Videos; Albums,
+11. **Sidebar counts**: Timeline (photos + videos), Folders (roots), Music, Videos; Albums,
     Favorites, smart albums and Trash show none (no data yet); the storage meter stays "Not
     measured yet".
-13. **No onboarding wizard** (out of scope 9).
+12. **No onboarding wizard** (out of scope 9).
 
 ## Test map
 

@@ -88,6 +88,10 @@ impl Library {
                 self.jump = Some(jump);
                 Task::none()
             }
+            Msg::Scrub(y) => {
+                self.jump = None;
+                scroll_both(y)
+            }
             Msg::PickFolder => pick_folder(),
             Msg::Picked(Some(p)) | Msg::Add(p) => {
                 self.refusal = None;
