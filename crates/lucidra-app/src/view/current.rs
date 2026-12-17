@@ -369,6 +369,19 @@ pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Option<Element<'a, Me
 fn backdrop_stamp(state: &State) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
+    page_stamp(state).hash(&mut h);
+    if state.animating() {
+        state.now.hash(&mut h);
+    }
+    h.finish()
+}
+
+/// The still part of [`backdrop_stamp`]: the page and its scroll, the thumbnails that arrived,
+/// the theme and the window. The one fingerprint of "what lies behind a floating card" for every
+/// card on glass over a page (the floating player, the Music filters' checklists).
+pub fn page_stamp(state: &State) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
     let lib = &state.library;
     (state.route(), state.searching(), lib.generation).hash(&mut h);
     lib.thumbs.len().hash(&mut h);
@@ -382,9 +395,6 @@ fn backdrop_stamp(state: &State) -> u64 {
     (w.to_bits(), hgt.to_bits()).hash(&mut h);
     let c = lucidra_kit::themes::c();
     (c.bg.r.to_bits(), c.bg.g.to_bits(), c.accent.r.to_bits()).hash(&mut h);
-    if state.animating() {
-        state.now.hash(&mut h);
-    }
     h.finish()
 }
 

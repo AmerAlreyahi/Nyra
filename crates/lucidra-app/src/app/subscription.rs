@@ -124,6 +124,7 @@ impl State {
             || lucidra_kit::motion::Moving::moving(&self.current.exit, self.now)
             || lucidra_kit::motion::Moving::moving(&self.notes, self.now)
             || self.library.fading()
+            || self.library.music.dropping(self.now)
             || self.library.tree_moving(self.now)
             || self.player.art_moving(self.now)
             || lucidra_kit::motion::Moving::moving(&self.player.list, self.now)

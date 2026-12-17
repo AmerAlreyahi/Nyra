@@ -5,13 +5,13 @@
 //! search box with its suggestions. [`bar`] is the row (a view puts it under its title);
 //! [`with_panels`] wraps the page so the checklist and the suggestions hang from where the chips and
 //! the box are drawn. Colour-only hover (owner 2026-12-15: nothing moves). Pure: no IO.
-use iced::widget::{Space, button, column, container, pin, stack};
+use iced::widget::{Space, button, column, container, pin};
 use iced::{Border, Center, Element, Fill, Length, Padding, Point, Rectangle};
 use lucidra_kit::icon::{self, Icon};
-use lucidra_kit::popover::track;
+use lucidra_kit::popover::{Behind, glass_card, glass_card_dropping, layers, track};
 use lucidra_kit::themes::{c, edge};
 use lucidra_kit::tokens::{Role, radius};
-use lucidra_kit::{dir, field, focus, option_list, scale, text};
+use lucidra_kit::{dir, field, focus, scale, text};
 
 use crate::app::{Message, State};
 use crate::i18n::{self, Strings};
@@ -169,31 +169,51 @@ pub fn with_panels<'a>(
 ) -> Element<'a, Message> {
     let m = &state.library.music;
     let page = track(page, &m.page);
-    let (panel, from) = match (m.open, m.suggest()) {
-        (Some(f), _) => (checklist(state, s, f), m.chips[f.index()].get()),
-        (None, Suggest::None) => return page,
-        (None, sg) => match suggestions(sg) {
-            Some(p) => (p, m.input.get()),
-            None => return page,
-        },
+    // (closed, or not drawn yet: the same shape with empty layers, so a press that closes a list
+    // does not rebuild the tree under its own release: `popover::layers`)
+    let shown = match (m.open, m.suggest()) {
+        (Some(f), _) => Some((dropped(state, s, f), m.chips[f.index()].get())),
+        (None, Suggest::None) => None,
+        (None, sg) => suggestions(sg).map(|p| (p, m.input.get())),
     };
     let base = m.page.get();
-    if from.width <= 0.0 || base.width <= 0.0 {
-        // (not drawn yet: the next frame has the places)
-        return page;
-    }
+    let Some((panel, from)) = shown.filter(|(_, from)| from.width > 0.0 && base.width > 0.0) else {
+        return layers(page, None, None, None);
+    };
     let at = place(from, base);
     // (a press on another chip closes this list and goes on to open that chip's: one click)
     let others: Vec<_> = (Field::ALL.into_iter())
         .filter(|&f| Some(f) != m.open)
         .map(|f| m.chips[f.index()].clone())
         .collect();
-    let catch = lucidra_kit::popover::catch(msg(Msg::Close), &others);
-    let mut layers = stack![page];
-    if m.open.is_some() {
-        layers = layers.push(catch);
-    }
-    layers.push(pin(panel).position(at)).into()
+    let catch = m
+        .open
+        .is_some()
+        .then(|| lucidra_kit::popover::catch(msg(Msg::Close), &others));
+    // (the card is on the menus' glass over a snapshot of the window, retaken when the page
+    // under it moves: the open list is part of the stamp)
+    let behind = Behind {
+        window: state.window_size,
+        region: Rectangle::with_size(state.window_size),
+        stamp: super::super::current::page_stamp(state),
+    };
+    layers(
+        page,
+        catch,
+        Some(pin(panel).position(at).into()),
+        Some(behind),
+    )
+}
+
+/// `f`'s checklist on the menus' glass, dropping from its chip (AC-FD-5): the glass at full
+/// strength from the first frame, the card a few px up and its rows faded in inside it.
+fn dropped<'a>(state: &'a State, s: &'static Strings, f: Field) -> Element<'a, Message> {
+    let m = &state.library.music;
+    let k = match m.drop().value() {
+        Some(_) => m.drop().alpha(state.now),
+        None => 1.0,
+    };
+    glass_card_dropping(k, || checklist(state, s, f), PANEL_W, 6.0)
 }
 
 /// Where a panel hangs, in the page's own space: under `from`, its start edge on it (its end edge
@@ -244,7 +264,7 @@ fn checklist<'a>(state: &'a State, s: &'static Strings, f: Field) -> Element<'a,
         ]
         .into(),
     };
-    card(column![find, Space::new().height(6), body].into())
+    column![find, Space::new().height(6), body].into()
 }
 
 /// One value: its tick, its words (cut at the row's end) and its count.
@@ -325,19 +345,7 @@ fn suggestions<'a>(sg: Suggest) -> Option<Element<'a, Message>> {
     (!rows.is_empty()).then(|| card(column(rows).into()))
 }
 
-/// The panel's frame: the dropdown's material, [`PANEL_W`] wide, 6 px in.
+/// The panel's card: the kit's dropdown card (the menus' glass), [`PANEL_W`] wide, 6 px in.
 fn card<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
-    iced::widget::opaque(
-        option_list::frame(content)
-            .padding(6)
-            .width(PANEL_W)
-            .style(|_| container::Style {
-                background: Some(c().dropdown.into()),
-                border: Border::default()
-                    .rounded(scale::half(radius::DROPDOWN))
-                    .width(1)
-                    .color(c().rim),
-                ..container::Style::default()
-            }),
-    )
+    glass_card(content, PANEL_W, 6.0)
 }
