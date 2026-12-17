@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The app's one trash path (AC-SEL-5, AC-SEL-6) on real files.
 #![allow(clippy::disallowed_methods)]
-use super::*;
-use lucidra_platform::testing::{Scratch, forget, has_trash};
 
 /// AC-SEL-5: a batch goes to the OS trash on one call, an answer per file, and a file that is not
 /// there fails alone (the rest still go).
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn ac_sel_5_trash_many_answers_each_file() {
+    use super::*;
+    use lucidra_platform::testing::{Scratch, forget, has_trash};
     let d = Scratch::new("tm");
     if !has_trash(&d) {
         return;
