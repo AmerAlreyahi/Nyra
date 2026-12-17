@@ -11,6 +11,10 @@ use lucidra_app::app::{Message, State};
 use lucidra_core::settings::Settings;
 use lucidra_kit::testing::shot;
 
+/// The window's rim as the layout draws it (none on macOS), and the body's top in window px.
+pub const RIM: f32 = lucidra_app::view::FRAME_RIM;
+pub const TOP: f32 = RIM + 48.0;
+
 pub const SIZE: Size = Size::new(1280.0, 800.0);
 
 pub fn state(rtl: bool, size: Size) -> State {
