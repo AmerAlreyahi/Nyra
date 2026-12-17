@@ -179,6 +179,8 @@ pub enum Message {
     Density(Density),
     /// The OS's light / dark preference (at start and when it changes).
     OsTheme(iced::theme::Mode),
+    /// The OS battery saver turned on or off (`saver::os_events`).
+    OsSaver(bool),
     /// The title bar (a press on its free space, a window button) or a resize edge.
     Chrome(Chrome),
     /// The window opened (its id: the title bar's drag, resize and buttons act on it).
@@ -352,6 +354,9 @@ pub struct State {
     pub history: History,
     /// The OS prefers dark (`None` until it answers, or when it does not say).
     pub os_dark: Option<bool>,
+    /// The OS battery saver is on (`None` until the OS says, or when it never does): the Auto
+    /// side of Saver mode (`saver.rs`).
+    pub os_saver: Option<bool>,
     pub modal: Modal,
     pub search: String,
     /// The Settings dialog's search.

@@ -89,7 +89,11 @@ impl State {
     /// The UI thread's theme, direction, language and motion follow the state (the kit reads
     /// them while it builds and draws).
     pub fn apply(&self) {
-        lucidra_kit::glass::set_enabled(!self.settings.appearance.reduce_transparency);
+        // (Saver mode takes the same flat path as Reduce transparency, and stills the loops; the
+        // user's own Reduce transparency value is not written)
+        let saver = crate::saver::active();
+        lucidra_kit::glass::set_enabled(!self.settings.appearance.reduce_transparency && !saver);
+        lucidra_kit::motion::set_loops(!saver);
         lucidra_kit::glass::set_style(self.kit_glass());
         themes::set(self.theme());
         lucidra_kit::media::set_chrome(self.chrome_theme());

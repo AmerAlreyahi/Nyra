@@ -16,6 +16,7 @@ impl State {
             settings,
             history: History::new(now),
             os_dark: None,
+            os_saver: None,
             modal: Modal::None,
             search: String::new(),
             find: Find::default(),
@@ -146,6 +147,13 @@ impl State {
         // (the real wallpaper only here: `State::new`, which tests and goldens use, holds none)
         state.viewer.desktop = std::sync::Arc::from(lucidra_platform::wallpaper::system());
         state.measure = options.measure_startup;
+        // (Saver mode before the first frame, so glass never flashes: Windows and macOS read the
+        // OS saver locally; Linux learns it from the watcher's first report)
+        if let Some(on) = lucidra_platform::power::now() {
+            state.os_saver(on);
+        } else {
+            state.refresh_saver();
+        }
         // (the endpoint's listener thread starts now: a launch that came meanwhile waited in its
         // queue)
         if let Some(primary) = &options.instance {

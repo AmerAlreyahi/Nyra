@@ -6,7 +6,13 @@ use super::*;
 impl Library {
     /// Starts the library: the catalog in `data`, thumbnails in `cache` (both off the UI thread
     /// from here on). Called once, from `State::start`.
-    pub fn start(&mut self, data: PathBuf, cache: Option<PathBuf>, s: &settings::Library) {
+    pub fn start(
+        &mut self,
+        data: PathBuf,
+        cache: Option<PathBuf>,
+        s: &settings::Library,
+        hold: u8,
+    ) {
         let (to, from) = mpsc::unbounded();
         self.channel = NEXT_CHANNEL.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         *INBOX.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.channel, from));
@@ -18,6 +24,7 @@ impl Library {
                 // the start's rescan waits for the first catalog to be shown (`event`): it never
                 // competes with the first frame and the catalog load
                 scan_on_start: false,
+                hold,
                 ..lucidra_library::Options::default()
             },
             move |e| {
@@ -279,6 +286,12 @@ impl Library {
     #[cfg(test)]
     pub(crate) fn sent_count(&self) -> usize {
         self.sent.borrow().len()
+    }
+
+    /// What was sent so far (other modules' unit tests).
+    #[cfg(test)]
+    pub(crate) fn sent(&self) -> Vec<Cmd> {
+        self.sent.borrow().clone()
     }
 
     pub fn send(&self, cmd: Cmd) {
