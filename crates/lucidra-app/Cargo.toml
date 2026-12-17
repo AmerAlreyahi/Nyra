@@ -65,11 +65,15 @@ winresource = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 serde_json = "1"
+# `kill(pid, 0)`: the tagging helper is really gone (tests only; already in the tree).
+libc = "0.2"
 # Font coverage of the string tables (already in the tree via cosmic-text; tests only).
 ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 # The shell's goldens draw its view headlessly (kit `testing::render_png`); never in the binary.
 lucidra-kit = { path = "../lucidra-kit", features = ["testing"] }
 # The Viewer's tests: tiny images generated in the test (never in the binary).
 lucidra-media = { path = "../lucidra-media", default-features = false, features = ["testing"] }
+# The tagging helper's test hooks (a fake model, a planted crash): the `nyra` binary the tests spawn.
+lucidra-tag = { path = "../lucidra-tag", features = ["infer", "testing"] }
 # The file operations' tests (Del, Undo, F2 on real files): a scratch folder and the trash probe.
 lucidra-platform = { path = "../lucidra-platform", features = ["testing"] }

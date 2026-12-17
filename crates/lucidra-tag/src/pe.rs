@@ -52,8 +52,12 @@ impl Pe {
 
     /// The embedding of a picture: short side to 384 (bicubic), centre crop, `(x − 0.5) / 0.5`.
     pub fn embed(&self, rgba: &Rgba) -> Result<Vec<f32>, String> {
-        let input = preprocess(rgba)?;
-        let tensor = Tensor::from_shape(&[1, 3, SIDE as usize, SIDE as usize], &input)
+        self.embed_raw(&preprocess(rgba)?)
+    }
+
+    /// The embedding of an already prepared input (`3 × 384 × 384` floats, CHW).
+    pub fn embed_raw(&self, input: &[f32]) -> Result<Vec<f32>, String> {
+        let tensor = Tensor::from_shape(&[1, 3, SIDE as usize, SIDE as usize], input)
             .map_err(|e| e.to_string())?;
         let out = self
             .plan
