@@ -52,6 +52,26 @@ pub struct Counts {
     pub folders: AtomicU64,
     /// Folders that could not be listed (permission, gone meanwhile).
     pub unreadable: AtomicU64,
+    /// The folders (absolute) not looked at in full: could not be listed, an entry of them failed,
+    /// or a file's visit panicked. A sweep leaves everything under them alone (ADR 0024 §7).
+    partial: Mutex<Vec<PathBuf>>,
+}
+
+impl Counts {
+    fn mark_partial(&self, dir: &Path) {
+        self.partial
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(dir.to_path_buf());
+    }
+
+    /// The folders the walk did not look at in full, relative to `root` (`""`: the root itself).
+    pub fn partial_under(&self, root: &Path) -> Vec<PathBuf> {
+        let dirs = self.partial.lock().unwrap_or_else(|e| e.into_inner());
+        dirs.iter()
+            .map(|d| d.strip_prefix(root).unwrap_or(d).to_path_buf())
+            .collect()
+    }
 }
 
 /// Whether a folder named `name` is skipped (`hidden`: the OS says hidden / system).
@@ -132,7 +152,10 @@ pub fn walk<S>(
                         let subdirs = catch_unwind(AssertUnwindSafe(|| {
                             list(&dir, root, skip_hidden, cancel, counts, &mut state, visit)
                         }))
-                        .unwrap_or_default();
+                        .unwrap_or_else(|_| {
+                            counts.mark_partial(&dir);
+                            Vec::new()
+                        });
                         let mut w = work.lock().unwrap_or_else(|e| e.into_inner());
                         w.busy -= 1;
                         let n = subdirs.len();
@@ -182,14 +205,23 @@ fn list<S>(
     counts.folders.fetch_add(1, Ordering::Relaxed);
     let Ok(entries) = fs::read_dir(dir) else {
         counts.unreadable.fetch_add(1, Ordering::Relaxed);
+        counts.mark_partial(dir);
         return Vec::new();
     };
     let mut subdirs = Vec::new();
-    for entry in entries.flatten() {
+    let mut partial = false;
+    for entry in entries {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
-        let Ok(ft) = entry.file_type() else { continue };
+        let Ok(entry) = entry else {
+            partial = true;
+            continue;
+        };
+        let Ok(ft) = entry.file_type() else {
+            partial = true;
+            continue;
+        };
         let path = entry.path();
         if ft.is_dir() {
             if !skip_folder(&entry.file_name(), os_hidden(&entry), skip_hidden) {
@@ -203,7 +235,10 @@ fn list<S>(
         let Some(kind) = kind::by_extension(&path) else {
             continue;
         };
-        let Ok(meta) = entry.metadata() else { continue };
+        let Ok(meta) = entry.metadata() else {
+            partial = true;
+            continue;
+        };
         if meta.len() == 0 {
             // an empty file is no media (and every empty file has the same content id: the
             // first one's kind would be every one's)
@@ -224,7 +259,11 @@ fn list<S>(
         };
         if catch_unwind(AssertUnwindSafe(|| visit(state, found))).is_err() {
             eprintln!("nyra: indexing a file panicked; skipped");
+            partial = true;
         }
+    }
+    if partial {
+        counts.mark_partial(dir);
     }
     subdirs
 }

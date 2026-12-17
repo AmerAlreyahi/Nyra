@@ -45,6 +45,10 @@ fn expr(e: &Expr, roots: &[Root]) -> Piece {
         Expr::Filter(f) => filter(f, roots),
         Expr::Not(inner) => match &**inner {
             Expr::Text(t) => (NOT_IN_FTS.into(), vec![fts(t).into()]),
+            Expr::Filter(Filter::Tag(id)) => (
+                "a.id NOT IN (SELECT asset_id FROM tags WHERE tag = ? AND rejected = 0)".into(),
+                vec![Value::Text(id.clone())],
+            ),
             // (a row without the column is not "not" it: a NULL condition counts as false first)
             other => {
                 let (c, p) = expr(other, roots);
@@ -208,8 +212,26 @@ fn filter(f: &Filter, roots: &[Root]) -> Piece {
         Filter::Size(c) => compare("a.size", *c),
         Filter::In(v) => inside(v, roots),
         Filter::Is(Flag::Favorite) => ("a.favorite = 1".into(), vec![]),
-        // ponytail: nothing sets `is_screenshot` yet (the indexer will); the chip finds none until it does.
         Filter::Is(Flag::Screenshot) => ("a.is_screenshot = 1".into(), vec![]),
+        Filter::Is(Flag::Selfie) => ("a.is_selfie = 1".into(), vec![]),
+        Filter::Is(Flag::Burst) => ("a.burst_id IS NOT NULL".into(), vec![]),
+        Filter::Is(Flag::Panorama) => (
+            "(a.kind = 'image' AND a.width > 0 AND a.height > 0 \
+             AND (a.width >= 3.4 * a.height OR a.height >= 3.4 * a.width))"
+                .into(),
+            vec![],
+        ),
+        Filter::Tag(id) => (
+            "a.id IN (SELECT asset_id FROM tags WHERE tag = ? AND rejected = 0)".into(),
+            vec![Value::Text(id.clone())],
+        ),
+        Filter::Person(name) => (
+            "EXISTS (SELECT 1 FROM faces f JOIN people p ON p.id = f.person_id \
+             WHERE f.asset_id = a.id AND p.hidden = 0 AND p.name IS NOT NULL \
+             AND lower(p.name) = lower(?))"
+                .into(),
+            vec![Value::Text(name.clone())],
+        ),
     }
 }
 
