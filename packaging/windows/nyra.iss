@@ -192,6 +192,19 @@ Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden skipifdoes
 Filename: "{app}\nyra.exe"; Description: "{cm:LaunchProgram,Nyra}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+// ADR 0026: the updater finds out how Nyra was installed from this file (`setup`): the next
+// version is then applied by running its Setup silently over this folder.
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    SaveStringToFile(ExpandConstant('{app}\channel'), 'setup' + #13#10, False);
+end;
+
+function IsRelaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
+
 // The pale page colour of OpenCircle's installer (#F0F7FF; TColor is $00BBGGRR).
 procedure InitializeWizard;
 var
