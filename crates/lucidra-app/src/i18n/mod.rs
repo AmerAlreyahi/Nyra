@@ -58,14 +58,14 @@ strings! {
     // pages not built yet: an honest heading and line each (polish 2026-12-07)
     soon_albums, soon_albums_d, soon_smart, soon_smart_d,
     soon_videos, soon_videos_d, soon_duplicates, soon_duplicates_d, soon_wallpapers,
-    soon_wallpapers_d, soon_storage, soon_storage_d, soon_trash, soon_trash_d,
+    soon_wallpapers_d, soon_trash, soon_trash_d,
     // settings modal
     close, settings_general, settings_appearance, settings_library, settings_sources,
     settings_viewer, settings_player, settings_shortcuts, settings_network, settings_about,
     page_general, page_appearance, page_library, page_sources, page_viewer, page_player,
     page_shortcuts, page_network, page_about,
     // Settings > General, Network & privacy, About (docs/specs/settings-pages.md)
-    sec_basics, sec_help, start_page, start_page_d, start_last, kw_start_page, open_shortcuts, open_shortcuts_d, kw_shortcuts, net_banner_t, net_banner_d, sec_leaves, net_none, col_feature, col_where, net_local_name, net_nothing, net_here, net_local, sec_kept, kept_thumbs, kept_thumbs_d, resume_positions, resume_positions_d, kw_resume, app_name, about_tagline, about_build, about_version, about_source, about_licence_link, about_credits, about_creator, v_transparent, licence_d, kw_licence, made_by_others, made_by_others_d, kw_credits,
+    sec_help, start_page, start_page_d, start_last, kw_start_page, open_shortcuts, open_shortcuts_d, kw_shortcuts, net_banner_t, net_banner_d, sec_leaves, col_feature, col_where, net_local_name, net_nothing, net_here, upd_done, net_local, sec_kept, kept_thumbs, kept_thumbs_d, resume_positions, resume_positions_d, kw_resume, app_name, about_tagline, about_build, about_version, about_source, about_licence_link, about_credits, about_creator, v_transparent, licence_d, kw_licence, made_by_others, made_by_others_d, kw_credits,
     grp_app, grp_library, grp_playback, grp_system,
     // settings search
     settings_search, search_clear, search_keys, search_results, search_none,
@@ -88,7 +88,7 @@ strings! {
     shortcuts_title, shortcuts_sub, k_back, k_forward, k_sidebar, k_search, k_settings,
     k_sheet, k_close,
     // the audio player (docs/specs/audio-player.md)
-    sec_audio, sec_tags, wf_bits, wf_khz, wf_gapless, wf_rg_track, wf_rg_album,
+    sec_tags, wf_bits, wf_khz, wf_gapless, wf_rg_track, wf_rg_album,
     dialog_files, dialog_folder, dialog_filter, hours_minutes, minutes, tracks_one, tracks_many, w_shuffle,
     w_previous, w_play, w_pause, w_next, w_repeat, w_mute, w_favourite, up_next,
     w_more, w_queue, unknown_artist, recently_played, recent_empty, recent_empty_d, open_music,
@@ -114,7 +114,7 @@ strings! {
     l_status_queued, l_status_new, l_no_folders, sec_scanning, skip_hidden, skip_hidden_d,
     sec_lib_storage, thumb_cache, thumb_cache_d, l_clear, gb_n, kw_library_folders, kw_skip_hidden,
     kw_thumb_cache, r_not_folder, r_duplicate, r_nested, r_failed, l_catalog_replaced,
-    l_catalog_failed, l_write_failed, l_in_use, dialog_add_folder, l_video_tile, l_photo_tile, l_audio_tile, u_gb, u_mb, u_kb, u_b,
+    l_catalog_failed, l_in_use, dialog_add_folder, l_video_tile, l_photo_tile, l_audio_tile, u_tb, u_gb, u_mb, u_kb, u_b,
     // media folders, the Music and Videos pages (docs/specs/media-folders.md)
     f_add_these, f_add_this, f_add_other, f_pictures, f_videos, f_music, f_note, v_empty_title, v_empty_body, mu_empty_title, mu_empty_body, mu_songs, mu_all_songs,
     // the Music page's views (docs/specs/music-views.md)
@@ -147,8 +147,15 @@ strings! {
     media_keys, media_keys_d, kw_media_keys,
     // set as wallpaper (docs/specs/wallpaper.md)
     // keep playing when the window is closed, and the tray's menu (docs/specs/background-music.md)
-    bg_keep, bg_keep_d, kw_bg_keep, tray_show, tray_play_pause, tray_quit,
+    tray_show, tray_play_pause, tray_quit,
+    // Settings v0.2 (docs/specs/settings-v02.md)
+    sec_startup, login, login_d, close_choice, close_choice_d, close_tray, close_quit, sec_files, open_in, open_in_d, ask_trash, ask_trash_d, sec_updates, upd_switch, upd_switch_d, upd_version, upd_uptodate, upd_today, upd_yesterday, upd_checking, upd_offline_t, upd_offline_d, upd_ready_t, upd_ready_d, upd_restart, upd_whats_new, upd_check_now, upd_available_t, upd_why_saver, upd_why_metered, upd_why_off, upd_download, upd_unmanaged, upd_failed_t, upd_failed_d, upd_off, sec_reset, reset_all, reset_all_d, reset_btn, reset_q, reset_action, reset_action_d, sec_playback, resume_mode, resume_mode_d, resume_ask, resume_always, resume_never, keep_awake, keep_awake_d, sec_tracks, sub_lang, sub_lang_d, audio_lang, audio_lang_d, lang_auto, lang_original, sec_browsing, keep_zoom, keep_zoom_d, opening_size, opening_size_d, trash_keeps, trash_keeps_d, days_n, kw_login, kw_close, kw_open_in, kw_ask_trash, kw_updates, kw_reset, kw_resume_mode, kw_keep_awake, kw_sub_lang, kw_audio_lang, kw_keep_zoom, kw_opening_size, kw_trash_days,
+    net_update_name, net_update_what, net_update_whither,
+    sec_audio,
+    trash_q, trash_action, trash_action_d, dont_ask,
     m_wallpaper, m_wp_this, m_wp_all, v_wallpaper, f_wallpaper_failed, f_wp_unsupported, f_wp_path,
+    // the Activity pill and card, notices and the Storage row and card (docs/specs/activity-and-storage.md)
+    act_title, act_idle, act_paused_pill, act_saver_pill, act_done_pill, act_error_pill, act_problems_one, act_problems_two, act_problems_few, act_problems_many, act_notices_one, act_notices_n, act_indexing, act_working, act_eta, act_paused_title, act_paused_sub, act_stage_files, act_stage_thumbs, act_stage_categories, act_stage_faces, act_waiting, act_stopped, act_organised, act_details, act_less, act_pause, act_resume, act_stop, act_saver_banner, act_run_anyway, act_write_banner, act_try_again, act_done_banner, act_index_again, act_close, act_empty_sub, act_empty_ok, act_ago_now, act_ago_min, act_ago_hour, act_notices, act_clear_all, act_drive_off, act_drive_off_d, act_unreadable_one, act_unreadable_two, act_unreadable_few, act_unreadable_many, act_saver_on, act_path_copied, act_show, act_show_in_folder, sto_row, sto_of, sto_yours, sto_cache, sto_other, sto_own, sto_db, sto_clear, sto_where, sto_free, sto_off, sto_system, sto_off_note, sto_manage, sto_confirm_title, sto_confirm_body, sto_confirm_action, act_pill_update, act_updates_line, act_downloading, act_downloading_pill, act_download_sub, act_download_part, act_release_notes, act_download_note, act_ready, act_ready_sub, act_restart_now, act_later, act_update_failed, act_retry, act_no_updates, act_update_offline,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

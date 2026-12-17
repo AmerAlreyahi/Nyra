@@ -1,148 +1,153 @@
 // Composition ported from OpenCircle (https://github.com/AmerAlreyahi/OpenCircle), src/features/settings/window.rs and pages/appearance.rs. MIT License, Copyright (c) 2026 Amer Zuher Alreyahi — see LICENSES/MIT-OpenCircle.txt. Lucidra modifications: GPL-3.0-or-later.
-//! The Player and Viewer pages.
+//! The Player and Viewer pages (docs/specs/settings-v02.md).
 
 use super::*;
-use iced::widget::column;
-use lucidra_core::settings::{SLIDESHOW_INTERVALS, SlideshowTransition};
+use crate::prefs::Msg as Prefs;
+use lucidra_core::settings::{SLIDESHOW_INTERVALS, SlideshowTransition, ViewerZoom};
+use lucidra_core::settings_v02::ResumeMode;
 
-/// Player (AC-AUDIO-8, AC-VIDEO-12): the canvas `SettingsModal-Player`'s Video group (hardware
-/// decoding) and its Audio group (gapless, ReplayGain, the volume, the skip interval), a row
-/// each.
+/// Player (`SettingsPlayer-v02`, AC-SET2-1): Playback, Video, Subtitles and audio tracks, Music,
+/// built from `settings_order::PLAYER`.
 pub(super) fn player<'a>(
     state: &'a State,
     mark: Option<(Spot, f32)>,
     s: &'static Strings,
 ) -> Vec<Element<'a, Message>> {
     let p = &state.settings.player;
+    let v = &state.settings.video;
     let pm = |m: PlayerMsg| Message::Player(m);
+    let prefs = |m: Prefs| Message::Prefs(m);
     let line = |name: &'a str, desc: &'a str, control: Element<'a, Message>, spot: Spot| {
         setting_row(name, desc, control, spot, mark)
     };
-    let gapless = line(
-        s.gapless,
-        s.gapless_d,
-        container(segmented::boolean(
-            s.gapless,
-            [s.off, s.on],
-            p.gapless,
-            move |on| pm(PlayerMsg::Gapless(on)),
-        ))
-        .width(56)
-        .into(),
-        Spot::Gapless,
-    );
-    let gain = line(
-        s.replaygain,
-        s.replaygain_d,
-        crate::lively::spread(
-            state,
-            crate::lively::Pick::ReplayGain,
-            &[
-                (ReplayGain::Off, s.off),
-                (ReplayGain::Track, s.rg_track),
-                (ReplayGain::Album, s.rg_album),
-            ],
-            p.replaygain,
-            move |rg| pm(PlayerMsg::ReplayGain(rg)),
-        ),
-        Spot::ReplayGain,
-    );
-    let volume = line(
-        s.default_volume,
-        s.default_volume_d,
-        lucidra_kit::slider::slider(0..=100, p.volume(), "%", move |v| pm(PlayerMsg::Volume(v))),
-        Spot::Volume,
-    );
-    let skip = line(
-        s.skip_interval,
-        s.skip_interval_d,
-        crate::lively::spread(
-            state,
-            crate::lively::Pick::Skip,
-            &[(5u8, s.secs_5), (10u8, s.secs_10)],
-            p.skip(),
-            move |v| pm(PlayerMsg::Skip(v)),
-        ),
-        Spot::Skip,
-    );
-    // Video (AC-VIDEO-12): hardware decoding, Auto (recommended) or Off, as the canvas's
-    // dropdown; resume, skip and keep-awake options of the canvas arrive with later PRs
-    let hwdec = line(
-        s.hwdec,
-        s.hwdec_d,
-        container(lucidra_kit::dropdown::dropdown(
-            &HWDEC,
-            Some(match p.hwdec {
-                true => Hwdec::Auto,
-                false => Hwdec::Off,
+    let langs = &state.prefs.langs;
+    sections(crate::settings_order::PLAYER, s, |spot| match spot {
+        Spot::Volume => line(
+            s.default_volume,
+            s.default_volume_d,
+            lucidra_kit::slider::slider(0..=100, p.volume(), "%", move |v| {
+                pm(PlayerMsg::Volume(v))
             }),
-            "",
-            |h| Message::Hwdec(h == Hwdec::Auto),
-        ))
-        .width(lucidra_kit::tokens::size::CONTROL_COLUMN)
-        .into(),
-        Spot::Hwdec,
-    );
-    let media_keys = line(
-        s.media_keys,
-        s.media_keys_d,
-        container(segmented::boolean(
+            spot,
+        ),
+        Spot::Skip => line(
+            s.skip_interval,
+            s.skip_interval_d,
+            crate::lively::spread(
+                state,
+                crate::lively::Pick::Skip,
+                &[(5u8, s.secs_5), (10u8, s.secs_10)],
+                p.skip(),
+                move |v| pm(PlayerMsg::Skip(v)),
+            ),
+            spot,
+        ),
+        Spot::MediaKeys => line(
             s.media_keys,
-            [s.off, s.on],
-            p.media_keys,
-            Message::MediaKeys,
-        ))
-        .width(56)
-        .into(),
-        Spot::MediaKeys,
-    );
-    // ✕ hides to the tray while a song is loaded (AC-BG-3)
-    let keep_playing = line(
-        s.bg_keep,
-        s.bg_keep_d,
-        container(segmented::boolean(
-            s.bg_keep,
-            [s.off, s.on],
-            p.background_music,
-            Message::KeepPlaying,
-        ))
-        .width(56)
-        .into(),
-        Spot::KeepPlaying,
-    );
-    // the next video starts by itself after the Up next card (AC-NV-2)
-    let auto_next = line(
-        s.nv_auto,
-        s.nv_auto_d,
-        container(segmented::boolean(
+            s.media_keys_d,
+            switch(s.media_keys, p.media_keys, s, Message::MediaKeys),
+            spot,
+        ),
+        // hardware decoding, Auto (recommended) or Off (AC-VIDEO-12)
+        Spot::Hwdec => line(
+            s.hwdec,
+            s.hwdec_d,
+            control(lucidra_kit::dropdown::dropdown(
+                &HWDEC,
+                Some(match p.hwdec {
+                    true => Hwdec::Auto,
+                    false => Hwdec::Off,
+                }),
+                "",
+                |h| Message::Hwdec(h == Hwdec::Auto),
+            )),
+            spot,
+        ),
+        // the next video starts by itself after the Up next card (AC-NV-2)
+        Spot::AutoNext => line(
             s.nv_auto,
-            [s.off, s.on],
-            p.autoplay_next,
-            |on| Message::Video(crate::video::Msg::AutoNext(on)),
-        ))
-        .width(56)
-        .into(),
-        Spot::AutoNext,
-    );
-    vec![
-        column![heading(s.sec_video), hwdec, auto_next]
-            .spacing(4)
-            .into(),
-        column![
-            heading(s.sec_audio),
-            gapless,
-            gain,
-            volume,
-            skip,
-            media_keys,
-            keep_playing
-        ]
-        .spacing(4)
-        .into(),
-    ]
+            s.nv_auto_d,
+            switch(s.nv_auto, p.autoplay_next, s, |on| {
+                Message::Video(crate::video::Msg::AutoNext(on))
+            }),
+            spot,
+        ),
+        Spot::ResumeMode => line(
+            s.resume_mode,
+            s.resume_mode_d,
+            crate::lively::spread(
+                state,
+                crate::lively::Pick::ResumeMode,
+                &[
+                    (ResumeMode::Ask, s.resume_ask),
+                    (ResumeMode::Always, s.resume_always),
+                    (ResumeMode::Never, s.resume_never),
+                ],
+                v.resume_mode,
+                move |m| prefs(Prefs::ResumeMode(m)),
+            ),
+            spot,
+        ),
+        Spot::KeepAwake => line(
+            s.keep_awake,
+            s.keep_awake_d,
+            switch(s.keep_awake, v.keep_awake, s, move |on| {
+                prefs(Prefs::KeepAwake(on))
+            }),
+            spot,
+        ),
+        Spot::SubLang => line(
+            s.sub_lang,
+            s.sub_lang_d,
+            control(lucidra_kit::dropdown::dropdown(
+                &langs.sub,
+                crate::prefs::langs::chosen(&langs.sub, &v.sub_lang),
+                "",
+                move |l| prefs(Prefs::SubLang(l.stored())),
+            )),
+            spot,
+        ),
+        Spot::AudioLang => line(
+            s.audio_lang,
+            s.audio_lang_d,
+            control(lucidra_kit::dropdown::dropdown(
+                &langs.audio,
+                crate::prefs::langs::chosen(&langs.audio, &v.audio_lang),
+                "",
+                move |l| prefs(Prefs::AudioLang(l.stored())),
+            )),
+            spot,
+        ),
+        Spot::Gapless => line(
+            s.gapless,
+            s.gapless_d,
+            switch(s.gapless, p.gapless, s, move |on| {
+                pm(PlayerMsg::Gapless(on))
+            }),
+            spot,
+        ),
+        Spot::ReplayGain => line(
+            s.replaygain,
+            s.replaygain_d,
+            crate::lively::spread(
+                state,
+                crate::lively::Pick::ReplayGain,
+                &[
+                    (ReplayGain::Off, s.off),
+                    (ReplayGain::Track, s.rg_track),
+                    (ReplayGain::Album, s.rg_album),
+                ],
+                p.replaygain,
+                move |rg| pm(PlayerMsg::ReplayGain(rg)),
+            ),
+            spot,
+        ),
+        _ => Space::new().into(),
+    })
 }
 
-/// Settings › Viewer (AC-UXF-4, AC-SS-3, AC-SS-4): Loop at folder ends and Slideshow options.
+/// Settings › Viewer (`SettingsViewer-v02`, AC-SET2-1): Browsing and Slideshow, built from
+/// `settings_order::VIEWER`.
 pub(super) fn viewer<'a>(
     state: &'a State,
     mark: Option<(Spot, f32)>,
@@ -152,61 +157,76 @@ pub(super) fn viewer<'a>(
     let line = |name: &'a str, desc: &'a str, control: Element<'a, Message>, spot: Spot| {
         setting_row(name, desc, control, spot, mark)
     };
-    let loop_ends = line(
-        s.loop_ends,
-        s.loop_ends_d,
-        container(segmented::boolean(
+    sections(crate::settings_order::VIEWER, s, |spot| match spot {
+        Spot::LoopEnds => line(
             s.loop_ends,
-            [s.off, s.on],
-            v.loop_ends,
-            Message::ViewerLoop,
-        ))
-        .width(56)
-        .into(),
-        Spot::LoopEnds,
-    );
-    let interval = line(
-        s.ss_interval,
-        s.ss_interval_d,
-        container(lucidra_kit::dropdown::dropdown(
-            &INTERVALS,
-            Some(Interval(v.slideshow_interval)),
-            "",
-            |i| Message::ViewerSlideshowInterval(i.0),
-        ))
-        .width(lucidra_kit::tokens::size::CONTROL_COLUMN)
-        .into(),
-        Spot::SlideshowInterval,
-    );
-    let shuffle = line(
-        s.ss_shuffle,
-        s.ss_shuffle_d,
-        container(segmented::boolean(
-            s.ss_shuffle,
-            [s.off, s.on],
-            v.slideshow_shuffle,
-            Message::ViewerSlideshowShuffle,
-        ))
-        .width(56)
-        .into(),
-        Spot::SlideshowShuffle,
-    );
-    let transition = line(
-        s.ss_transition,
-        s.ss_transition_d,
-        crate::lively::spread(
-            state,
-            crate::lively::Pick::SlideshowTransition,
-            &[
-                (SlideshowTransition::Fade, s.ss_fade),
-                (SlideshowTransition::None, s.ss_none),
-            ],
-            v.slideshow_transition,
-            Message::ViewerSlideshowTransition,
+            s.loop_ends_d,
+            switch(s.loop_ends, v.loop_ends, s, Message::ViewerLoop),
+            spot,
         ),
-        Spot::SlideshowTransition,
-    );
-    vec![loop_ends, interval, shuffle, transition]
+        Spot::KeepZoom => line(
+            s.keep_zoom,
+            s.keep_zoom_d,
+            switch(s.keep_zoom, v.lock_zoom, s, |on| {
+                Message::Prefs(Prefs::KeepZoom(on))
+            }),
+            spot,
+        ),
+        Spot::OpeningSize => line(
+            s.opening_size,
+            s.opening_size_d,
+            crate::lively::spread(
+                state,
+                crate::lively::Pick::OpeningSize,
+                &[
+                    (ViewerZoom::Fit, s.v_fit),
+                    (ViewerZoom::Fill, s.v_fill),
+                    (ViewerZoom::Actual, s.m_actual_size),
+                ],
+                v.zoom_mode,
+                |z| Message::Prefs(Prefs::OpeningSize(z)),
+            ),
+            spot,
+        ),
+        Spot::SlideshowInterval => line(
+            s.ss_interval,
+            s.ss_interval_d,
+            control(lucidra_kit::dropdown::dropdown(
+                &INTERVALS,
+                Some(Interval(v.slideshow_interval)),
+                "",
+                |i| Message::ViewerSlideshowInterval(i.0),
+            )),
+            spot,
+        ),
+        Spot::SlideshowShuffle => line(
+            s.ss_shuffle,
+            s.ss_shuffle_d,
+            switch(
+                s.ss_shuffle,
+                v.slideshow_shuffle,
+                s,
+                Message::ViewerSlideshowShuffle,
+            ),
+            spot,
+        ),
+        Spot::SlideshowTransition => line(
+            s.ss_transition,
+            s.ss_transition_d,
+            crate::lively::spread(
+                state,
+                crate::lively::Pick::SlideshowTransition,
+                &[
+                    (SlideshowTransition::Fade, s.ss_fade),
+                    (SlideshowTransition::None, s.ss_none),
+                ],
+                v.slideshow_transition,
+                Message::ViewerSlideshowTransition,
+            ),
+            spot,
+        ),
+        _ => Space::new().into(),
+    })
 }
 
 /// Settings › Viewer › Slideshow interval choices (AC-SS-3).

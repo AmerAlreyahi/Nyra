@@ -6,6 +6,7 @@
 //! A pure function of `State`: no IO, no clock. The 48 px bar is the window's title bar (ADR 0009):
 //! Lucidra draws it (logo, name, back / forward, the search field centred, the window buttons),
 //! drags the window from its free space and resizes it from invisible edges.
+pub mod activity;
 pub mod context;
 pub mod current;
 mod film_list;
@@ -29,6 +30,7 @@ pub mod settings;
 mod settings_mode;
 pub mod shortcuts;
 pub mod song;
+pub mod storage;
 pub(crate) mod surface;
 pub mod video;
 pub mod video_zoom;
@@ -121,7 +123,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
         // slot is always there, empty at rest, so the library's widgets keep their state)
         (false, false) => stack![
             pane(
-                column![top_bar(state, s), body(state, s)]
+                column![top_bar(state, s), activity::cards(state, s, body(state, s))]
                     .width(Fill)
                     .height(Fill),
             ),
@@ -196,6 +198,18 @@ pub fn view(state: &State) -> Element<'_, Message> {
             caption_layer(state, s)
         ]
         .into(),
+        Modal::ClearCache => stack![
+            modal::over_fading(
+                base,
+                || modal::card(clear_cache(s), REMOVE_W),
+                Message::CloseModal,
+                alpha,
+                shift,
+                ghost,
+            ),
+            caption_layer(state, s)
+        ]
+        .into(),
         // (a confirm asked from the tree; from Settings it is `with_confirm`'s)
         Modal::RemoveFolder(id, _) => stack![
             modal::over_fading(
@@ -222,10 +236,12 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let target = state.drop_over.view(state.now, None, |_| drop_target());
     let none = || Space::new().into();
     let copied = context::copied(state, s);
+    let trash = state.prefs.trash.as_ref().map(|t| trash_card(state, t, s));
     let window: Element<'_, Message> = stack![
         window,
         menu.unwrap_or_else(none),
         failure.unwrap_or_else(none),
+        trash.unwrap_or_else(none),
         copied.unwrap_or_else(none),
         target.unwrap_or_else(none),
     ]
@@ -276,6 +292,33 @@ fn drop_target<'a>() -> Element<'a, Message> {
     )
 }
 
+/// The Move to Trash confirm card (the shared card, with its "Don't ask again" tick).
+fn trash_card<'a>(
+    state: &'a State,
+    ask: &crate::prefs::TrashAsk,
+    s: &'static Strings,
+) -> Element<'a, Message> {
+    use crate::prefs::Msg as P;
+    lucidra_kit::confirm_card::layer(
+        s.trash_q,
+        lucidra_kit::confirm_card::Action {
+            glyph: lucidra_kit::icon::Icon::Trash,
+            danger: true,
+            name: s.trash_action,
+            line: s.trash_action_d,
+            on_press: Message::Prefs(P::TrashConfirm),
+        },
+        Some(lucidra_kit::confirm_card::Check {
+            label: s.dont_ask,
+            on: ask.dont_ask,
+            on_press: Message::Prefs(P::TrashTick(!ask.dont_ask)),
+        }),
+        s.m_cancel,
+        state.window_size.height,
+        Message::Prefs(P::TrashCancel),
+    )
+}
+
 /// `under` with the Remove confirm over it, when one is asked from Settings (or fading out).
 fn confirm_over<'a>(
     state: &'a State,
@@ -283,6 +326,24 @@ fn confirm_over<'a>(
     centre: Point,
     under: Element<'a, Message>,
 ) -> Element<'a, Message> {
+    // Reset all settings: the shared confirm card over Settings (AC-SET2-5)
+    if state.prefs.reset_ask && matches!(state.modal, Modal::Settings(_)) {
+        return lucidra_kit::confirm_card::over(
+            under,
+            s.reset_q,
+            lucidra_kit::confirm_card::Action {
+                glyph: lucidra_kit::icon::Icon::Refresh,
+                danger: true,
+                name: s.reset_action,
+                line: s.reset_action_d,
+                on_press: Message::Prefs(crate::prefs::Msg::ResetConfirm),
+            },
+            None,
+            s.m_cancel,
+            state.window_size.height,
+            Message::Prefs(crate::prefs::Msg::ResetCancel),
+        );
+    }
     match state.fades.confirm_look(state.modal, centre) {
         Some((Modal::RemoveFolder(id, _), a, shift, inert)) => modal::over_fading(
             under,
@@ -333,15 +394,39 @@ fn remove_folder<'a>(state: &'a State, id: i64, s: &'static Strings) -> Element<
     ])
 }
 
+/// "Clear the thumbnail cache?" asks first (the Storage card's Clear cache…): the thumbnails are
+/// made again as you browse, the photos are never touched.
+fn clear_cache<'a>(s: &'static Strings) -> Element<'a, Message> {
+    use lucidra_kit::button::{self, Kind};
+    modal::pad(vec![
+        modal::header(s.sto_confirm_title, None, Message::CloseModal),
+        container(text::sub(Role::ROW_DESC, s.sto_confirm_body))
+            .width(Fill)
+            .align_x(dir::start())
+            .into(),
+        modal::buttons(vec![
+            button::cancel(
+                button::label(s.m_cancel),
+                Kind::Elevated,
+                Message::CloseModal,
+            ),
+            button::button(
+                button::label(s.sto_confirm_action),
+                Kind::Elevated,
+                Some(Message::ClearCacheConfirmed),
+            ),
+        ]),
+    ])
+}
+
 /// Lucidra draws the window buttons (Windows, Linux); macOS keeps its native traffic lights,
 /// which float over the bar's start (`titlebar_transparent`, ADR 0009).
 const NATIVE_BUTTONS: bool = cfg!(target_os = "macos");
 /// What macOS's traffic lights take at the bar's left.
 const TRAFFIC_LIGHTS_W: f32 = 72.0;
-/// The bar's two sides are this wide, so the search field is centred on the window.
-const BAR_SIDE: f32 = 208.0;
-/// The sides while the indexing line shows (it needs ~280 px before the window buttons).
-const BAR_SIDE_INDEXING: f32 = 400.0;
+/// The bar's two sides are this wide, so the search field is centred on the window: the end side
+/// holds the widest pill state and the window buttons (the same width at every state).
+const BAR_SIDE: f32 = 232.0;
 /// Windows 11 rounds a window's corners by 8 px: the rim follows them.
 pub const WINDOW_RADIUS: f32 = 8.0;
 
@@ -480,24 +565,20 @@ fn top_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             .padding(dir::pad(Padding::ZERO.left(MARK_INSET)))
             .into(),
     };
-    let progress = library::progress(state, s);
-    // (while indexing, the line and its bar sit before the window buttons; both sides widen so
-    // the field stays centred, spec difference 11)
-    let side = match progress.is_some() {
-        true => BAR_SIDE_INDEXING,
-        false => BAR_SIDE,
-    };
+    // (the status pill sits before the window buttons; both sides are one fixed width, so no
+    // pill state moves the field: it is centred on the window, AC-ACT-1c)
     let buttons: Element<'a, Message> = match NATIVE_BUTTONS {
         true => Space::new().into(),
         false => window_buttons(state, s),
     };
-    let end: Element<'a, Message> = match progress {
-        Some(line) => dir::row([line, Space::new().width(16).into(), buttons])
-            .align_y(Center)
-            .into(),
-        None => buttons,
-    };
-    drag_space(bar_row(side, start, search, end))
+    let end: Element<'a, Message> = dir::row([
+        activity::pill::pill(state, s),
+        Space::new().width(8).into(),
+        buttons,
+    ])
+    .align_y(Center)
+    .into();
+    drag_space(bar_row(BAR_SIDE, start, search, end))
 }
 
 /// The bar's row: the two sides as wide, so the field is centred on the window.
@@ -566,19 +647,11 @@ fn search_field<'a>(state: &'a State, s: &'static Strings, in_bar: bool) -> Elem
     }
 }
 
-/// The bar's width on each side of the field (wider while the index line is there).
-fn bar_side(state: &State, s: &'static Strings) -> f32 {
-    match library::progress(state, s).is_some() {
-        true => BAR_SIDE_INDEXING,
-        false => BAR_SIDE,
-    }
-}
-
 /// Over the search window's dim: the field where the bar has it, sharp and lit (the bar's own
 /// place for it is empty then).
 fn bar_layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     bar_row(
-        bar_side(state, s),
+        BAR_SIDE,
         Space::new().into(),
         search_field(state, s, false),
         Space::new().into(),
@@ -694,10 +767,10 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // Take them off `HIDDEN` when the feature lands.
     // ponytail: Albums is hidden until albums exist (owner 2026-12-15: Favorites first, Albums wait); its
     // route stays so saved settings still parse. Take it off `HIDDEN`.
-    // ponytail: the Tidy up group (Duplicates, Wallpapers, Storage) is hidden too (owner 2026-12-15: the
+    // ponytail: the Tidy up group (Duplicates, Wallpapers) is hidden too (owner 2026-12-15: the
     // Organise page moves to v0.2); same routes kept, same way back.
     // (a group whose rows are all hidden is not drawn, title and all)
-    const HIDDEN: [Route; 8] = [
+    const HIDDEN: [Route; 7] = [
         Albums,
         SmartAlbums,
         Ultrawide,
@@ -705,7 +778,6 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         NewSmartAlbum,
         Duplicates,
         Wallpapers,
-        Storage,
     ];
     let collapsed = state.settings.sidebar.collapsed;
     // (every group's open/close motion goes with it by position, drawn or not)
@@ -720,9 +792,10 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                     &[Favorites, Albums, Folders],
                 ),
                 group(Group::Smart, s.g_smart, &[Ultrawide, FourK, NewSmartAlbum]),
-                group(Group::Tidy, s.g_tidy, &[Duplicates, Wallpapers, Storage]),
+                group(Group::Tidy, s.g_tidy, &[Duplicates, Wallpapers]),
             ],
             trash: item(Trash, now, s),
+            meter: storage::row::meter(state, s),
             settings: Item {
                 icon: Icon::Settings,
                 label: s.settings,
@@ -756,7 +829,11 @@ fn content<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     // (the layer is always there, an empty space when nothing floats: a floating player that
     // came and went would change the pages' place in the tree and reset their scroll)
     let layer = current::layer(state, s).unwrap_or_else(|| Space::new().into());
-    stack![pages, layer].width(Fill).height(Fill).into()
+    // (the notice banner over the card's top; always there, empty at rest, so the pages keep their place)
+    stack![pages, layer, activity::banner::layer(state, s)]
+        .width(Fill)
+        .height(Fill)
+        .into()
 }
 
 /// The page of `route` in its card.
@@ -811,7 +888,6 @@ fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, 
         Soon::Videos => (s.soon_videos, s.soon_videos_d),
         Soon::Duplicates => (s.soon_duplicates, s.soon_duplicates_d),
         Soon::Wallpapers => (s.soon_wallpapers, s.soon_wallpapers_d),
-        Soon::Storage => (s.soon_storage, s.soon_storage_d),
         Soon::Trash => (s.soon_trash, s.soon_trash_d),
     };
     let title = container(text::line(Role::PAGE, route.title(s), c().text))

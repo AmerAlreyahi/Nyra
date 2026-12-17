@@ -2,6 +2,7 @@
 //! Lucidra's app shell: the library window (sidebar, top bar, content card), navigation with a
 //! back / forward stack, the Settings dialog, the shortcut sheet, i18n and remembered settings.
 //! The binary (`main.rs`) only parses its flags and runs [`run`].
+pub mod activity;
 pub mod app;
 pub mod context;
 pub mod covers;
@@ -21,11 +22,15 @@ pub mod network;
 pub mod notes;
 pub mod os_media;
 pub mod player;
+pub mod prefs;
 pub mod reflow;
 pub mod route;
 pub mod search_window;
+pub mod settings_order;
 pub mod settings_search;
+pub mod storage;
 pub mod trace;
+pub mod updates;
 pub mod video;
 pub mod view;
 pub mod viewer;
@@ -37,6 +42,10 @@ pub use app::{Message, Options, State};
 /// Runs the library window until it closes.
 pub fn run(options: Options) -> iced::Result {
     // the bundled faces (Inter, Noto Sans Arabic, JetBrains Mono, the icons) into iced's font system
+    // a new version that never started well is put back before anything else (ADR 0026 §8)
+    if !options.no_settings && updates::boot(lucidra_core::paths::cache_dir()) {
+        return Ok(());
+    }
     lucidra_kit::text::load();
     let start = app::load(&options);
     let window = State::window_settings(&start.settings, &lucidra_platform::monitors::work_areas());
@@ -52,7 +61,12 @@ pub fn run(options: Options) -> iced::Result {
             background_color: lucidra_kit::themes::c().sidebar,
             text_color: lucidra_kit::themes::c().text,
         })
-        .window(window)
+        // (`--tray`: where a tray exists the window starts hidden; elsewhere it opens and
+        // minimises, `State::start_hidden`)
+        .window(iced::window::Settings {
+            visible: !(options.tray && lucidra_platform::tray::AVAILABLE),
+            ..window
+        })
         .default_font(lucidra_kit::text::ui_font())
         .antialiasing(true)
         .run()

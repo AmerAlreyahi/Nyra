@@ -56,6 +56,7 @@ fn catalog() -> Catalog {
         videos: 4,
         audio: 0,
         songs: vec![],
+        sizes: Default::default(),
     }
 }
 

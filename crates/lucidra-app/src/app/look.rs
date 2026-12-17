@@ -136,7 +136,7 @@ impl State {
     /// The interface size may have changed from `before` percent: the layout's logical window
     /// follows it at once (iced sends no resize for it), Auto's percent is remembered (the next
     /// start opens at it), and the device scale goes to the Viewer and the Player.
-    pub(super) fn interface_changed(&mut self, before: u32) -> Task<Message> {
+    pub(crate) fn interface_changed(&mut self, before: u32) -> Task<Message> {
         let now = self.ui_percent();
         if let (lucidra_core::scale::InterfaceSize::Auto, Some(_)) =
             (self.settings.appearance.interface_size, self.screen)
@@ -179,7 +179,7 @@ impl State {
     }
 
     /// Which sidebar row is lit now (1) and which not (0), by `Route::ALL`.
-    pub(super) fn lit_target(&self) -> [f32; 14] {
+    pub(super) fn lit_target(&self) -> [f32; 13] {
         let now = self.route();
         Route::ALL.map(|r| f32::from(u8::from(r == now)))
     }
@@ -355,7 +355,7 @@ impl State {
                 .note
                 .filter(|_| self.viewer.shown)
                 .map(|(_, w)| w),
-            copied: self.copied_at.is_some(),
+            copied: self.toast_wanted(),
             volume: self.video.volume_note.map(|_| volume),
             zoom_menu: self.viewer.menu && self.viewer.shown,
             minimap: self.viewer.shown && self.viewer.minimap_shown(),

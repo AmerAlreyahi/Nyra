@@ -170,3 +170,40 @@ pub(super) fn heading<'a>(words: &'a str) -> Element<'a, Message> {
         .padding(MARK_PAD)
         .into()
 }
+
+/// An on / off setting's control: the kit's switch at the row's end.
+pub(super) fn switch<'a>(
+    name: &'a str,
+    on: bool,
+    s: &'static Strings,
+    pick: impl Fn(bool) -> Message + 'a,
+) -> Element<'a, Message> {
+    container(segmented::boolean(name, [s.off, s.on], on, pick))
+        .width(56)
+        .into()
+}
+
+/// A control in the row's control column.
+pub(super) fn control<'a>(control: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(control)
+        .width(lucidra_kit::tokens::size::CONTROL_COLUMN)
+        .into()
+}
+
+/// `page`'s sections as the boards draw them: the heading, then each row in the order of the
+/// page's list (`settings_order`), built by `row`; `after` adds what follows a row without being
+/// a row of its own (the update status).
+pub(super) fn sections<'a>(
+    page: &'static [crate::settings_order::Sect],
+    s: &'static Strings,
+    row: impl Fn(Spot) -> Element<'a, Message>,
+) -> Vec<Element<'a, Message>> {
+    page.iter()
+        .map(|sect| {
+            let rows = sect.rows.iter().map(|spot| row(*spot));
+            column(std::iter::once(heading((sect.head)(s))).chain(rows))
+                .spacing(4)
+                .into()
+        })
+        .collect()
+}

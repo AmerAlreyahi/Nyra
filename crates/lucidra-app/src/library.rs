@@ -397,6 +397,8 @@ pub struct Library {
     pub rows: Thumbs,
     pool: Option<Pool>,
     cache: Option<PathBuf>,
+    /// The catalog's folder (the Storage card sizes the database in it).
+    pub data: Option<PathBuf>,
     pub cache_used: Option<u64>,
     written: u64,
     to_app: Option<mpsc::UnboundedSender<Inbox>>,
@@ -460,6 +462,7 @@ impl Default for Library {
             rows: Thumbs::new(THUMB_BUDGET),
             pool: None,
             cache: None,
+            data: None,
             cache_used: None,
             written: 0,
             to_app: None,
@@ -544,6 +547,7 @@ mod thumb_cache;
 mod tiers_tests;
 mod update;
 
+pub use self::dirs::dir_of_file;
 use self::dirs::*;
 use self::tasks::*;
 

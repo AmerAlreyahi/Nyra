@@ -175,7 +175,9 @@ impl State {
                 });
             }
             context::Msg::Copied(Err(_)) => self.ctx_failed = Some(context::Failed::copy()),
-            context::Msg::Copied(Ok(_)) => self.copied_at = Some(Instant::now()),
+            context::Msg::Copied(Ok(_)) => {
+                self.notify(crate::activity::New::info(crate::activity::What::Copied))
+            }
             context::Msg::Launched(_, Ok(())) | context::Msg::Nothing => {}
             context::Msg::DismissFailure => self.ctx_failed = None,
         }
@@ -420,6 +422,10 @@ impl State {
     }
 
     pub(super) fn close_modal(&mut self) -> Task<Message> {
+        // (the reset card sits over Settings: it closes first)
+        if std::mem::take(&mut self.prefs.reset_ask) {
+            return Task::none();
+        }
         // (the confirm asked from Settings › Library goes back to it)
         if let Modal::RemoveFolder(_, Some(page)) = self.modal {
             self.modal = Modal::Settings(page);

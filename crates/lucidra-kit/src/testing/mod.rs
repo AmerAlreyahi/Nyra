@@ -140,6 +140,37 @@ pub fn render_rgba_in<'a, Message: 'a>(
     (w, h, px)
 }
 
+/// [`render_rgba`] with the scroll area `scrolled.0` scrolled `scrolled.1` px down first (a huge
+/// number: to its end).
+pub fn render_rgba_scrolled<'a, Message: 'a>(
+    view: impl FnOnce() -> Element<'a, Message>,
+    logical_size: Size,
+    scale: f32,
+    theme: ThemeId,
+    direction: Direction,
+    scrolled: (&'static str, f32),
+) -> (u32, u32, Vec<u8>) {
+    let before = themes::base();
+    themes::set(theme.theme());
+    let _dir = super::dir::scope(direction.is_rtl());
+    let (w, h) = (
+        (logical_size.width * scale).round() as u32,
+        (logical_size.height * scale).round() as u32,
+    );
+    let mut renderer = shot::renderer();
+    let element = view();
+    let px = shot::paint_scrolled(
+        element,
+        &mut renderer,
+        (w, h),
+        scale,
+        themes::c().bg,
+        Some(scrolled),
+    );
+    themes::set(before);
+    (w, h, px)
+}
+
 /// [`render_rgba`] written to `path` as an 8-bit RGBA PNG (parent folders made).
 pub fn render_png<'a, Message: 'a>(
     view: impl FnOnce() -> Element<'a, Message>,

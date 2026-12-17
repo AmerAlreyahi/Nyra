@@ -164,6 +164,12 @@ impl Video {
         }
     }
 
+    /// Settings › Player › Keep the screen awake changed: the hold follows at once (AC-SET2-6).
+    pub fn set_keep_awake(&mut self, on: bool) {
+        self.keep_awake = on;
+        self.sync();
+    }
+
     /// The tracks' menu labels again (the tracks changed, or the language did).
     pub fn relabel(&mut self) {
         let s = crate::i18n::s();

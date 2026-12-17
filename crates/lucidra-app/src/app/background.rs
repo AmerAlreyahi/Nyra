@@ -108,7 +108,7 @@ impl State {
     /// A close request: the ✕, Alt+F4, the taskbar's Close window.
     pub(super) fn close_requested(&mut self, id: window::Id) -> Task<Message> {
         let act = on_close(
-            self.settings.player.background_music,
+            self.settings.general.close() == lucidra_core::settings_v02::Close::Tray,
             self.current_item(),
             self.bg.available(),
         );
@@ -117,6 +117,12 @@ impl State {
             OnClose::Minimise => window::minimize(id, true),
             OnClose::Hide => self.hide(id),
         }
+    }
+
+    /// `--tray` (the log-in entry): the window that just opened goes to the tray, or minimises
+    /// where there is none.
+    pub(super) fn start_hidden(&mut self, id: window::Id) -> Task<Message> {
+        self.hide(id)
     }
 
     /// Hides the window and shows the tray; without a tray the window only minimises, so it is

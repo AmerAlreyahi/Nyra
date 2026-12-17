@@ -777,6 +777,43 @@ fn option_list_sheet() {
     sheet("option_list", Size::new(200.0, 44.0), &rows);
 }
 
+/// `confirm_card`: the card at rest (Reset all settings), with the "Don't ask again" tick off and
+/// on, the action under the cursor.
+#[test]
+fn confirm_card_sheet() {
+    use super::super::confirm_card::{Action, Check, card};
+    use super::super::icon::Icon;
+    let make = |tick: Option<bool>| {
+        move |ar| {
+            let _dir = super::super::dir::scope(ar);
+            card(
+                s(ar, "Move to Trash?", "النقل إلى سلة المهملات؟"),
+                Action {
+                    glyph: Icon::Trash,
+                    danger: true,
+                    name: s(ar, "Move to Trash", "نقل إلى سلة المهملات"),
+                    line: s(ar, "On this PC · restore for 30 days", "على هذا الحاسوب"),
+                    on_press: (),
+                },
+                tick.map(|on| Check {
+                    label: s(ar, "Don't ask again", "عدم السؤال مرة أخرى"),
+                    on,
+                    on_press: (),
+                }),
+                s(ar, "Cancel", "إلغاء"),
+                (),
+            )
+        }
+    };
+    let rows = vec![
+        row("card", Act::Rest, make(None)),
+        row("card hover", Act::Hover, make(None)),
+        row("card tick off", Act::Rest, make(Some(false))),
+        row("card tick on", Act::Rest, make(Some(true))),
+    ];
+    sheet("confirm_card", Size::new(360.0, 150.0), &rows);
+}
+
 /// `spinner`: the logo at 24 px at full opacity, a quarter and half way
 /// through a pulse (half = dimmest), still (reduced motion), and the chat's thinking row.
 #[test]
@@ -2961,6 +2998,7 @@ fn sidebar_sheet() {
             ],
             trash: item(Icon::Trash, s(ar, "Trash", "المهملات"), None, false),
             settings: item(Icon::Settings, s(ar, "Settings", "الإعدادات"), None, false),
+            meter: None,
             collapsed,
             toggle_label: match collapsed {
                 false => s(ar, "Collapse", "طي"),

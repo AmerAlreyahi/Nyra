@@ -398,7 +398,11 @@ impl State {
         self.library_msg(library::Msg::Favorite(id, !on))
     }
 
-    pub(super) fn viewer_msg(&mut self, msg: viewer::Msg) -> Task<Message> {
+    pub(crate) fn viewer_msg(&mut self, msg: viewer::Msg) -> Task<Message> {
+        // Move to Trash asks first when Settings says so (AC-SET2-3)
+        if self.trash_asked(&msg) {
+            return Task::none();
+        }
         // Show in folder (the error card) and Copy path (the info panel) say how they went
         // (AC-UXF-7): the failure line, the Copied note
         match msg {
@@ -439,7 +443,9 @@ impl State {
                 return self.favourite_shown();
             }
             viewer::Msg::CopyPath => {
-                self.copied_at = Some(Instant::now());
+                self.notify(crate::activity::New::info(
+                    crate::activity::What::PathCopied,
+                ));
                 return match self.viewer.current() {
                     Some(path) => iced::clipboard::write(path.to_string_lossy().into_owned()),
                     None => Task::none(),

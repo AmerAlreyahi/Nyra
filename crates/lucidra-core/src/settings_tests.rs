@@ -514,17 +514,12 @@ fn ac_mk_4_media_keys_defaults_on_and_round_trips() {
     assert!(!decoded.player.media_keys);
 }
 
-/// AC-BG-3: "Keep playing music when the window is closed" is on by default, an old file reads as
-/// on, off round-trips.
+/// AC-BG-3 (moved to `general.close` by AC-SET2-2): the legacy flag is read, never written back.
 #[test]
-fn ac_bg_3_background_music_defaults_on_and_round_trips() {
-    let mut s = Settings::default();
+fn ac_bg_3_background_music_is_legacy_and_not_written() {
+    let s = Settings::default();
     assert!(s.player.background_music);
-    let old: Settings = toml::from_str("[player]\nhwdec = true\n").unwrap();
-    assert!(old.player.background_music);
-    s.player.background_music = false;
-    let back: Settings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
-    assert!(!back.player.background_music);
+    assert!(!toml::to_string(&s).unwrap().contains("background_music"));
 }
 
 /// AC-NV-2: "Play the next video automatically" is on by default, an old file without it reads
@@ -564,4 +559,19 @@ fn ac_sa2_4_recent_searches_are_eight_newest_first_and_remembered() {
     assert!(old.general.recent_searches.is_empty());
     let junk: Settings = toml::from_str("[general]\nrecent_searches = [\"x\", 3, \"\"]\n").unwrap();
     assert_eq!(junk.general.recent_searches, ["x"]);
+}
+
+/// AC-UPD-4: the update check is on in a fresh profile and in a file that predates it (owner
+/// exception to rule 4, 2026-12-17); only `false` turns it off, junk reads as on.
+#[test]
+fn ac_upd_4_update_check_defaults_to_on() {
+    assert!(Settings::default().general.update_check);
+    let old: Settings = toml::from_str("[general]\nstart_last = true\n").unwrap();
+    assert!(old.general.update_check);
+    let off: Settings = toml::from_str("[general]\nupdate_check = false\n").unwrap();
+    assert!(!off.general.update_check);
+    let junk: Settings = toml::from_str("[general]\nupdate_check = \"no\"\n").unwrap();
+    assert!(junk.general.update_check);
+    let back: Settings = toml::from_str(&toml::to_string(&off).unwrap()).unwrap();
+    assert!(!back.general.update_check);
 }

@@ -73,15 +73,21 @@ pub fn group(n: u64) -> String {
     out
 }
 
-/// `1.4 GB`, `412 MB`, `86 KB` (Arabic: its own unit words, so the figure stays before them in a
+/// `1.4 TB`, `412 GB`, `86 KB` (Arabic: its own unit words, so the figure stays before them in a
 /// right-to-left line).
 pub fn bytes(n: u64, s: &Strings) -> String {
-    let units = [(s.u_gb, 1u64 << 30), (s.u_mb, 1 << 20), (s.u_kb, 1 << 10)];
+    let units = [
+        (s.u_tb, 1u64 << 40),
+        (s.u_gb, 1 << 30),
+        (s.u_mb, 1 << 20),
+        (s.u_kb, 1 << 10),
+    ];
     for (unit, size) in units {
         if n >= size {
             let v = n as f64 / size as f64;
+            // ("1.0" is "1": a drive of 1 TB, as the Storage card's board says)
             let figure = match v < 10.0 {
-                true => format!("{v:.1}"),
+                true => format!("{v:.1}").trim_end_matches(".0").to_string(),
                 false => format!("{v:.0}"),
             };
             return i18n::fmt(unit, &[&figure]);

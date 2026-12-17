@@ -32,6 +32,7 @@ impl State {
             maximise_hot: false,
             saver: None,
             measure: None,
+            tray_start: false,
             player: Player::default(),
             recent_view: None,
             recent_gen: 0,
@@ -48,7 +49,9 @@ impl State {
             os_scale: 1.0,
             screen: None,
             ctx: None,
+            prefs: Default::default(),
             ctx_failed: None,
+            updates: Default::default(),
             now: Instant::now(),
             pages: lucidra_kit::anim::Switch::page(now, Instant::now()),
             nav_back: false,
@@ -57,15 +60,13 @@ impl State {
                 [crate::view::RIM, crate::view::WINDOW_RADIUS],
                 Instant::now(),
             ),
-            indexing: lucidra_kit::anim::Appear::new(
-                lucidra_kit::motion::WIDGET,
-                lucidra_kit::motion::POPOVER_ENTER,
-                Instant::now(),
-            ),
+            activity: crate::activity::Activity::default(),
+            card: None,
+            storage: crate::storage::Storage::default(),
             index_share: lucidra_kit::anim::Glide::new([0.0], Instant::now()),
             notes: crate::notes::Notes::new(Instant::now()),
             group_x: [lucidra_kit::anim::Expand::new(true, Instant::now()); 4],
-            lit_x: lucidra_kit::anim::Glide::new([0.0; 14], Instant::now()),
+            lit_x: lucidra_kit::anim::Glide::new([0.0; 13], Instant::now()),
             thumbs: crate::lively::Thumbs::at_rest_default(Instant::now()),
             settings_pages: lucidra_kit::anim::Switch::slide(
                 SettingsPage::Appearance,
@@ -103,7 +104,6 @@ impl State {
                 crate::view::library::Body::Waiting,
                 Instant::now(),
             ),
-            copied_at: None,
             serving: false,
             bg: Default::default(),
             primary: None,
@@ -146,6 +146,15 @@ impl State {
         // (the real wallpaper only here: `State::new`, which tests and goldens use, holds none)
         state.viewer.desktop = std::sync::Arc::from(lucidra_platform::wallpaper::system());
         state.measure = options.measure_startup;
+        // (the updater only in a real run: not for `--no-settings` smoke runs, perf runs and tests)
+        if !options.no_settings && options.measure_startup.is_none() {
+            state.updates = crate::updates::Updates::new(lucidra_core::paths::cache_dir());
+        }
+        // (the OS's start-up entry is touched by a real run only)
+        if !options.no_settings {
+            state.prefs.autostart = Some(lucidra_platform::autostart::set);
+        }
+        state.tray_start = options.tray;
         // (the endpoint's listener thread starts now: a launch that came meanwhile waited in its
         // queue)
         if let Some(primary) = &options.instance {
@@ -177,9 +186,11 @@ impl State {
         state.player = player;
         // a file from the command line: its decode starts now, before the window opens
         let opened = state.forwarded(options.open.clone());
+        let login = state.refresh_login_entry();
         (
             state,
             Task::batch([
+                login,
                 iced::system::theme().map(Message::OsTheme),
                 tags.map(Message::Player),
                 opened,

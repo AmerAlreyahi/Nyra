@@ -35,7 +35,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub use catalog::{Catalog, Dir, Item, Song};
+pub use catalog::{Catalog, Dir, Item, Sizes, Song};
 pub use kind::Kind;
 
 /// What the library is told.
@@ -49,8 +49,12 @@ pub enum Cmd {
     Rescan(Option<i64>),
     /// Settings › Library › Scanning changed (applies from the next scan).
     SkipHidden(bool),
-    /// Stops a running scan (the rows written so far stay).
+    /// Stops a running scan (the rows written so far stay); the queue is cleared.
     Cancel,
+    /// Holds the scan before its next file (Activity › Pause); `Resume` lets it go on. Both are
+    /// forgotten when the queue empties or `Cancel` comes.
+    Pause,
+    Resume,
     /// Marks an asset (by id) as a favourite, or not (AC-FAV-1): written on the db thread.
     Favorite(ident::Id, bool),
 }
@@ -91,6 +95,8 @@ pub struct Progress {
     /// Media files found so far and checked so far in this root.
     pub found: u64,
     pub done: u64,
+    /// New or changed files written so far (0 on an unchanged rescan: nothing to announce).
+    pub changed: u64,
     /// The walk has listed every folder (`found` is final).
     pub walked: bool,
 }
@@ -119,6 +125,13 @@ pub enum Event {
     /// Root states by root id (on every change).
     Roots(Vec<(i64, RootState)>),
     Progress(Progress),
+    /// A root's scan finished: how many files could not be read (an I/O error; 0 clears an
+    /// earlier count) and up to 50 of their paths.
+    Unreadable {
+        root: i64,
+        count: u64,
+        sample: Vec<PathBuf>,
+    },
     /// Every queued scan is done (or cancelled): the title bar's line goes.
     Idle,
     /// A search's answer (`search::worker`): its first page, then the rest.
@@ -516,7 +529,10 @@ impl Core {
                     run.dirty = true;
                 }
             },
+            Cmd::Pause => run.gate.pause(true),
+            Cmd::Resume => run.gate.pause(false),
             Cmd::Cancel => {
+                run.gate.pause(false);
                 run.queue.clear();
                 lock(&self.cancel).store(true, Ordering::Relaxed);
                 self.refresh_states(run);
@@ -599,6 +615,7 @@ impl Core {
     fn next_scan(&self, run: &mut Run) {
         while run.running.is_none() {
             let Some(id) = run.queue.pop_front() else {
+                run.gate.pause(false);
                 self.emit(Event::Idle);
                 return;
             };
@@ -656,6 +673,7 @@ impl Core {
                         done_roots,
                         found: tally.found.load(Ordering::Relaxed),
                         done: tally.done.load(Ordering::Relaxed),
+                        changed: tally.changed.load(Ordering::Relaxed),
                         walked: walked.load(Ordering::Relaxed),
                     }))
                 };
@@ -671,6 +689,18 @@ impl Core {
                 progress();
                 // (the root went away during the scan: an unplugged drive must not sweep)
                 let complete = !flag.load(Ordering::Relaxed) && root.path.is_dir();
+                if complete {
+                    events(Event::Unreadable {
+                        root: root.id,
+                        count: tally.unreadable.load(Ordering::Relaxed),
+                        sample: std::mem::take(
+                            &mut *tally
+                                .unreadable_sample
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner()),
+                        ),
+                    });
+                }
                 let _ = tx.send(Msg::Done {
                     root: root.id,
                     stamp,

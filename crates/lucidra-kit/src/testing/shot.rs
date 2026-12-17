@@ -42,12 +42,39 @@ pub fn frame_damage(
 pub fn paint<Message>(
     view: Element<'_, Message>,
     renderer: &mut iced::Renderer,
-    (width, height): (u32, u32),
+    size: (u32, u32),
     scale: f32,
     background: Color,
 ) -> Vec<u8> {
+    paint_scrolled(view, renderer, size, scale, background, None)
+}
+
+/// [`paint`] with the scroll area `scrolled.0` first scrolled to `scrolled.1` px down (past its
+/// end: its end), a page seen from its foot.
+pub fn paint_scrolled<Message>(
+    view: Element<'_, Message>,
+    renderer: &mut iced::Renderer,
+    (width, height): (u32, u32),
+    scale: f32,
+    background: Color,
+    scrolled: Option<(&'static str, f32)>,
+) -> Vec<u8> {
+    use iced::advanced::widget::{Id, operation::scrollable::scroll_to};
+    use iced::widget::scrollable::AbsoluteOffset;
     let logical = Size::new(width as f32 / scale, height as f32 / scale);
     let mut ui = UserInterface::build(view, logical, Cache::default(), renderer);
+    if let Some((id, y)) = scrolled {
+        ui.operate(
+            renderer,
+            &mut scroll_to(
+                Id::new(id),
+                AbsoluteOffset {
+                    x: Some(0.0),
+                    y: Some(y),
+                },
+            ),
+        );
+    }
     let style = renderer::Style {
         text_color: Color::WHITE,
     };

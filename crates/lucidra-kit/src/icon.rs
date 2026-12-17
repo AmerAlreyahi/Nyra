@@ -329,11 +329,14 @@ pub enum Icon {
     /// lucide "code" and "file-text" (Settings › About: Source code, Licence).
     Code,
     FileText,
+    /// lucide "activity" (the Activity card's header) and "battery-low" (Saver mode).
+    Pulse,
+    BatteryLow,
 }
 
 impl Icon {
     /// Every icon (the gallery's sheet, the subset check).
-    pub const ALL: [Icon; 164] = [
+    pub const ALL: [Icon; 166] = [
         Icon::Close,
         Icon::Download,
         Icon::Check,
@@ -498,6 +501,8 @@ impl Icon {
         Icon::AppWindow,
         Icon::Code,
         Icon::FileText,
+        Icon::Pulse,
+        Icon::BatteryLow,
     ];
 
     /// A directional icon as the layout direction reads it: Back and Forward,
@@ -679,6 +684,8 @@ impl Icon {
             Icon::AppWindow => '\u{e42a}',
             Icon::Code => '\u{e097}',
             Icon::FileText => '\u{e0d0}',
+            Icon::Pulse => '\u{e038}',
+            Icon::BatteryLow => '\u{e05a}',
         }
     }
 }

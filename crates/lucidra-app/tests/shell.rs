@@ -13,6 +13,8 @@ use lucidra_core::settings::{Settings, ThemeMode};
 use lucidra_kit::testing::{self, Direction, ThemeId};
 
 const SIZE: Size = Size::new(1280.0, 800.0);
+/// The Settings page's scroll area.
+const SETTINGS_PAGE: &str = lucidra_app::app::SETTINGS_PAGE_ID;
 
 fn state(theme: ThemeId, dir: Direction) -> State {
     let mut settings = Settings::default();
@@ -67,6 +69,19 @@ fn check_at(
     scales: &[f32],
     prepare: impl Fn(&mut State),
 ) {
+    check_scrolled(name, size, cases, scales, None, prepare);
+}
+
+/// `check_at` with the scroll area `scrolled.0` scrolled to its end first (a Settings page seen
+/// from its foot: the headless draw runs no `Task`, so the page is scrolled here).
+fn check_scrolled(
+    name: &str,
+    size: Size,
+    cases: &[(ThemeId, Direction)],
+    scales: &[f32],
+    scrolled: Option<&'static str>,
+    prepare: impl Fn(&mut State),
+) {
     if !testing::goldens_comparable() {
         return;
     }
@@ -76,8 +91,19 @@ fn check_at(
         let mut s = state(theme, dir);
         prepare(&mut s);
         for &scale in scales {
-            let (w, h, px) =
-                testing::render_rgba(|| lucidra_app::view::view(&s), size, scale, theme, dir);
+            let (w, h, px) = match scrolled {
+                None => {
+                    testing::render_rgba(|| lucidra_app::view::view(&s), size, scale, theme, dir)
+                }
+                Some(id) => testing::render_rgba_scrolled(
+                    || lucidra_app::view::view(&s),
+                    size,
+                    scale,
+                    theme,
+                    dir,
+                    (id, 1.0e6),
+                ),
+            };
             let path = file(&format!(
                 "shell-{name}-{}-{}@{scale}x",
                 theme.id(),
@@ -204,7 +230,8 @@ fn ac_oled_7_surfaces_render_exactly_black() {
         for (what, x, y) in [
             ("window (title bar)", 1000, 24),
             ("window (left gutter)", 7, 400),
-            ("sidebar card", 200, 666),
+            // (y 500: the space above the Storage row, which has its own words at the old 666)
+            ("sidebar card", 200, 500),
             ("main card", 774, 200),
         ] {
             assert_eq!(at(x, y), [0, 0, 0, 255], "{dir:?} {what} at {x},{y}");
@@ -1167,4 +1194,72 @@ fn ac_swt_5_cover_is_at_the_same_height_open_and_closed() {
             );
         }
     }
+}
+
+/// AC-SET2-8: Settings v0.2's new goldens (docs/specs/settings-v02.md): General seen from its
+/// foot, the update row in each drawn state, the reset confirm card, Player's foot, and
+/// Library's Storage. Files `shell-settings-<page>-<what>-<theme>-<dir>@1x.png`.
+#[test]
+fn ac_set2_8_settings_v02_goldens() {
+    use lucidra_app::prefs::UpdateRow;
+    use lucidra_app::prefs::updates_row::Why;
+    let page = |s: &mut State, p: SettingsPage| {
+        let _ = s.update(Message::OpenSettings);
+        let _ = s.update(Message::SettingsPage(p));
+    };
+    let all = [
+        (ThemeId::Daylight, Direction::Ltr),
+        (ThemeId::Daylight, Direction::Rtl),
+        (ThemeId::Sapphire, Direction::Ltr),
+        (ThemeId::Sapphire, Direction::Rtl),
+    ];
+    let end = Some(SETTINGS_PAGE);
+    check_scrolled("settings-general-end", SIZE, &all, &[1.0], end, |s| {
+        page(s, SettingsPage::General);
+        s.prefs.update_row = UpdateRow::UpToDate {
+            checked: 1_765_962_720,
+            now: 1_765_962_720 + 3600,
+        };
+    });
+    let rows = [
+        (
+            "ready",
+            UpdateRow::Ready {
+                version: "0.3.0".into(),
+            },
+        ),
+        ("checking", UpdateRow::Checking),
+        ("offline", UpdateRow::Offline),
+        (
+            "available",
+            UpdateRow::Available {
+                version: "0.3.0".into(),
+                mb: 48,
+                why: Why::Saver,
+            },
+        ),
+    ];
+    for (name, row) in rows {
+        check_scrolled(
+            &format!("settings-general-updates-{name}"),
+            SIZE,
+            &all,
+            &[1.0],
+            end,
+            |s| {
+                page(s, SettingsPage::General);
+                s.prefs.update_row = row.clone();
+            },
+        );
+    }
+    check_scrolled("settings-general-reset", SIZE, &all, &[1.0], end, |s| {
+        page(s, SettingsPage::General);
+        let _ = s.update(Message::Prefs(lucidra_app::prefs::Msg::ResetAsk));
+    });
+    check_scrolled("settings-player-end", SIZE, &all, &[1.0], end, |s| {
+        page(s, SettingsPage::Player)
+    });
+    check_scrolled("settings-library-end", SIZE, &all, &[1.0], end, |s| {
+        page(s, SettingsPage::Library)
+    });
 }
