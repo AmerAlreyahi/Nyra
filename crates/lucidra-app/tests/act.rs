@@ -157,18 +157,26 @@ fn ac_act_2a_content_rect_follows_the_sidebar() {
     let mut s = state_in(false, SIZE, false);
     let (r, _) = content_rect(&s);
     assert_eq!(
-        (r.x + 1.0, r.y + 49.0, r.x + r.width + 1.0),
-        (281.0, 59.0, 1267.0)
+        (r.x + RIM, r.y + TOP, r.x + r.width + RIM),
+        (RIM + 280.0, RIM + 58.0, 1280.0 - RIM - 12.0)
     );
     let _ = s.update(Message::ToggleSidebar);
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
     let (r, body) = content_rect(&s);
-    assert_eq!(r.x + 1.0, 89.0, "collapsed: 89 px from the window's start");
-    assert_eq!(r.y + r.height + 49.0, 787.0, "the card's bottom: {body:?}");
+    assert_eq!(
+        r.x + RIM,
+        RIM + 88.0,
+        "collapsed: 89 px from the window's start"
+    );
+    assert_eq!(
+        r.y + r.height + TOP,
+        800.0 - RIM - 12.0,
+        "the card's bottom: {body:?}"
+    );
     let small = state_in(false, Size::new(760.0, 600.0), false);
     let (r, _) = content_rect(&small);
-    assert_eq!(r.x + r.width + 1.0, 760.0 - 13.0);
-    assert_eq!(r.y + r.height + 49.0, 600.0 - 13.0);
+    assert_eq!(r.x + r.width + RIM, 760.0 - RIM - 12.0);
+    assert_eq!(r.y + r.height + TOP, 600.0 - RIM - 12.0);
 }
 
 /// AC-ACT-2a: laid out, the Activity card is flush with the content card's top end and the
@@ -187,7 +195,7 @@ fn ac_act_2a_cards_are_laid_out_on_the_corners() {
             settle(&mut s);
             let (c, _) = content_rect(&s);
             // (window coordinates: the body starts 49 px down and 1 px in)
-            let (cx, cy) = (c.x + 1.0, c.y + 49.0);
+            let (cx, cy) = (c.x + RIM, c.y + TOP);
             let (right, bottom) = (cx + c.width, cy + c.height);
             let tag = format!("rtl {rtl} collapsed {collapsed}");
             let _ = s.update(Message::Activity(Msg::Toggle(Card::Activity)));
@@ -247,7 +255,7 @@ fn ac_act_2c_a_tall_card_is_held_to_the_content_card() {
     );
     let (x, bottom) = (
         (c.x + c.width - 30.0) as usize,
-        (c.y + 49.0 + c.height) as usize,
+        (c.y + TOP + c.height) as usize,
     );
     let at = |y: usize| {
         let i = (y * w as usize + x) * 4;
