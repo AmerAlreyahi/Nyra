@@ -4,13 +4,7 @@
 use crate::i18n::{self, Strings};
 use crate::view::library::{civil, nth};
 
-/// Why an available update was not downloaded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Why {
-    Saver,
-    Metered,
-    SwitchOff,
-}
+pub use crate::activity::upd::{Act, Why};
 
 /// The updater's state as the row draws it.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -36,20 +30,13 @@ pub enum UpdateRow {
     Unmanaged {
         version: String,
     },
+    /// A download is running (the card has its figures).
+    Downloading {
+        version: String,
+    },
     Failed,
     /// Automatic checks are off and none was run by hand.
     Disabled,
-}
-
-/// A button of the row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Act {
-    /// "Check now" / "Try again" (`Trigger::Manual`, works with the switch off).
-    Check,
-    Download,
-    WhatsNew,
-    /// "Restart to update": settings flushed, the staged update applied, relaunch.
-    Restart,
 }
 
 /// What the row shows: the title, the line under it, and its buttons in reading order (the last
@@ -64,6 +51,31 @@ pub struct Words {
 }
 
 impl UpdateRow {
+    /// What the row says for the model's update state.
+    pub fn of(u: &crate::activity::Update) -> UpdateRow {
+        use crate::activity::Update as U;
+        match u.clone() {
+            U::None => UpdateRow::Idle,
+            U::Checking => UpdateRow::Checking,
+            // (no check yet on record: the version alone)
+            U::UpToDate { at: 0 } => UpdateRow::Idle,
+            // ponytail: UTC; the row says "today 09:12" for the day and time the check ran, and
+            // there is no local-time source in the tree yet.
+            U::UpToDate { at } => UpdateRow::UpToDate {
+                checked: at,
+                now: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(at, |d| d.as_secs() as i64),
+            },
+            U::Downloading { version, .. } => UpdateRow::Downloading { version },
+            U::Ready { version } => UpdateRow::Ready { version },
+            U::Available { version, mb, why } => UpdateRow::Available { version, mb, why },
+            U::Offline => UpdateRow::Offline,
+            U::Unmanaged { version } => UpdateRow::Unmanaged { version },
+            U::Failed => UpdateRow::Failed,
+        }
+    }
+
     /// The row's words for the running version `current`.
     pub fn words(&self, current: &str, s: &'static Strings) -> Words {
         let version = |v: &str| i18n::fmt(s.upd_version, &[&v]);
@@ -120,6 +132,12 @@ impl UpdateRow {
                 Some(s.upd_unmanaged.to_string()),
                 vec![whats_new()],
                 false,
+            ),
+            UpdateRow::Downloading { version: v } => (
+                version(current),
+                Some(i18n::fmt(s.act_downloading, &[v])),
+                vec![],
+                true,
             ),
             UpdateRow::Failed => (
                 s.upd_failed_t.to_string(),

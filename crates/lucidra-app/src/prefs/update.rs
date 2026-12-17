@@ -3,7 +3,7 @@
 //! effect, queue a save.
 use iced::Task;
 
-use super::{Msg, updates_row::Act};
+use super::Msg;
 use crate::app::{Message, State};
 
 impl State {
@@ -65,8 +65,6 @@ impl State {
                 return Task::none();
             }
             Msg::ResetConfirm => return self.reset_settings(),
-            // ponytail: the updater (PR #73) answers these four; nothing runs until it merges
-            // (the row shows them only once it fills `Prefs::update_row`).
             Msg::TrashTick(on) => {
                 if let Some(t) = &mut self.prefs.trash {
                     t.dont_ask = on;
@@ -91,8 +89,7 @@ impl State {
                 self.prefs.trash_go = false;
                 return task;
             }
-            Msg::Update(Act::WhatsNew) => return self.whats_new(),
-            Msg::Update(Act::Check | Act::Download | Act::Restart) => return Task::none(),
+            Msg::Update(act) => return self.update_act(act),
         }
         self.remember();
         Task::none()
@@ -126,18 +123,19 @@ impl State {
 
     /// "What's new": the release page of this version (opens the browser: a click, never
     /// automatic). ponytail: ONBOARD's What's new card replaces it once that exists.
-    fn whats_new(&self) -> Task<Message> {
-        let url = format!(
-            "{}/releases/tag/v{}",
-            env!("CARGO_PKG_REPOSITORY"),
-            env!("CARGO_PKG_VERSION")
-        );
+    pub(crate) fn whats_new(&self) -> Task<Message> {
+        self.open_release(env!("CARGO_PKG_VERSION"));
+        Task::none()
+    }
+
+    /// The release page of `version`, in the browser (a click's own call, on a thread).
+    pub(crate) fn open_release(&self, version: &str) {
+        let url = format!("{}/releases/tag/v{version}", env!("CARGO_PKG_REPOSITORY"));
         let _ = std::thread::Builder::new()
             .name("lucidra-open-link".into())
             .spawn(move || {
                 let _ = lucidra_platform::reveal::open_url(&url);
             });
-        Task::none()
     }
 
     /// Reset all settings (AC-SET2-5): the pure reset, then every effect that follows the new

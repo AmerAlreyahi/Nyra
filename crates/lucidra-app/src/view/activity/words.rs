@@ -84,6 +84,9 @@ pub fn title(n: &Notice, s: &Strings) -> String {
         What::SaverOn => s.act_saver_on.to_string(),
         What::Copied => s.m_copied.to_string(),
         What::PathCopied => s.act_path_copied.to_string(),
+        What::UpdateReady { version } => fmt(s.act_ready, &[version]),
+        What::Updated { version } => fmt(s.upd_done, &[version]),
+        What::UpdateFailed => s.act_update_failed.to_string(),
     }
 }
 

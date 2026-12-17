@@ -49,6 +49,8 @@ pub enum Msg {
     Reveal(PathBuf),
     /// The banner's ✕: the banner goes, the history keeps the entry.
     HideBanner(u64),
+    /// A button of the updates section or line.
+    Update(super::upd::Act),
     /// The slow beat while "done" or a toast is up.
     Beat(Instant),
 }

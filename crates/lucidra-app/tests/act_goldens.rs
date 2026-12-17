@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use iced::Size;
 use lucidra_app::activity::notices::{Action, Key, New, Severity, What};
-use lucidra_app::activity::{Card, Msg, Run};
+use lucidra_app::activity::{Card, Msg, Run, Update};
 use lucidra_app::app::{Message, State};
 
 use common::act::{error, run, set_run, settle, state_in};
@@ -122,6 +122,34 @@ fn ac_act_7f_pill_760() {
     );
 }
 
+/// The updater's states as the boards draw them (`pill-final-update`, `activity-C-update-*`).
+fn ready(s: &mut State) {
+    s.activity.update = Update::Ready {
+        version: "0.2.0".into(),
+    };
+}
+
+fn downloading(s: &mut State) {
+    s.activity.update = Update::Downloading {
+        version: "0.2.0".into(),
+        got: 38_000_000,
+        total: 90_000_000,
+        paused: false,
+        eta: Some(Duration::from_secs(50)),
+    };
+}
+
+/// AC-ACT-4: the pill with an update ready and with one downloading (its share, D8).
+#[test]
+fn ac_act_7f_pill_update() {
+    crop("pill-update", ready, SIZE);
+}
+
+#[test]
+fn ac_act_7f_pill_downloading() {
+    crop("pill-downloading", downloading, SIZE);
+}
+
 // ---- the Activity card ----
 
 #[test]
@@ -172,6 +200,46 @@ fn ac_act_7f_card_done() {
     card(
         |s| running(s, Run::Done { at: Instant::now() }, 1.0),
         "card-done",
+    );
+}
+
+/// AC-ACT-4a / 4b: the download, the ready update (R1), and both with indexing under them.
+#[test]
+fn ac_act_7f_card_downloading() {
+    card(downloading, "card-downloading");
+}
+
+#[test]
+fn ac_act_7f_card_ready() {
+    card(ready, "card-ready");
+}
+
+#[test]
+fn ac_act_7f_card_both() {
+    card(
+        |s| {
+            ready(s);
+            running(s, Run::Done { at: Instant::now() }, 1.0);
+        },
+        "card-both",
+    );
+}
+
+/// AC-ACT-4f: an update that failed: the error in the pill, "Update failed · Retry" in the card.
+#[test]
+fn ac_act_7f_card_update_failed() {
+    card(
+        |s| {
+            s.activity.update = Update::Failed;
+            s.notify(New {
+                what: What::UpdateFailed,
+                severity: Severity::Error,
+                key: Some(Key::Update),
+                action: Some(Action::RetryUpdate),
+                paths: vec![],
+            });
+        },
+        "card-update-failed",
     );
 }
 
@@ -258,6 +326,19 @@ fn ac_act_7f_banner_drive() {
         });
         s.notify(New::info(What::PathCopied));
         // (the toast's own fade-in has run)
+        settle(s);
+        settle(s);
+    });
+}
+
+/// AC-ACT-4c: R2, the one toast "Nyra 0.2.0 is ready · Restart now · Later".
+#[test]
+fn ac_act_7f_toast_ready() {
+    check(FEATURE, FEATURE, "toast-ready", base, |s| {
+        ready(s);
+        s.notify(New::info(What::UpdateReady {
+            version: "0.2.0".into(),
+        }));
         settle(s);
         settle(s);
     });

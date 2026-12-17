@@ -456,7 +456,7 @@ pub fn dot<'a, Message: Clone + 'a>(side: f32, on_press: Message) -> Element<'a,
 }
 
 /// `c` as CSS `brightness(1.1)` draws it.
-pub(crate) fn brighter(c: Color) -> Color {
+pub fn brighter(c: Color) -> Color {
     // a white fill (OLED's accent) cannot get brighter: it dims a little instead
     if c.r + c.g + c.b >= 2.97 {
         return Color {

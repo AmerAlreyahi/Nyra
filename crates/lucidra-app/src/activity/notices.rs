@@ -30,6 +30,8 @@ pub enum Key {
     DriveOffline(i64),
     Unreadable(i64),
     Indexing,
+    /// An update that could not be verified or installed.
+    Update,
 }
 
 /// What happened, as data: the words are made when drawn, in the language then in use.
@@ -50,6 +52,23 @@ pub enum What {
     SaverOn,
     Copied,
     PathCopied,
+    /// "Nyra 0.2.0 is ready · Restart now · Later": once per version (R2); stays until answered.
+    UpdateReady {
+        version: String,
+    },
+    /// "Updated to Nyra 0.2.0": after the first start of a new version.
+    Updated {
+        version: String,
+    },
+    /// The update could not be verified or installed ("Update failed · Retry").
+    UpdateFailed,
+}
+
+impl What {
+    /// A toast that stays until the user answers it, instead of leaving after `TOAST_FOR`.
+    pub fn stays(&self) -> bool {
+        matches!(self, What::UpdateReady { .. })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +78,8 @@ pub enum Action {
     /// Opens the notice's list in the card.
     Details,
     TryAgain,
+    /// Settings is not asked: the update is applied again.
+    RetryUpdate,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -87,6 +108,7 @@ pub struct Notices {
 }
 
 /// A notice to raise.
+#[derive(Debug, Clone)]
 pub struct New {
     pub what: What,
     pub severity: Severity,
@@ -225,11 +247,17 @@ impl Notices {
         self.toast.and_then(|(id, _)| self.get(id))
     }
 
+    /// The toast will leave by itself (so the beat is wanted): not one that waits for an answer.
+    pub fn toast_expires(&self) -> bool {
+        self.toast_notice().is_some_and(|n| !n.what.stays())
+    }
+
     /// Takes the toast away once it has been up for `TOAST_FOR`.
     pub fn expire(&mut self, now: Instant) {
-        if self
-            .toast
-            .is_some_and(|(_, at)| now.saturating_duration_since(at) >= TOAST_FOR)
+        if self.toast_expires()
+            && self
+                .toast
+                .is_some_and(|(_, at)| now.saturating_duration_since(at) >= TOAST_FOR)
         {
             self.toast = None;
         }

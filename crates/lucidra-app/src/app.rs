@@ -531,6 +531,7 @@ mod status;
 mod subscription;
 mod title_bar;
 mod update;
+mod updating;
 
 pub(crate) use self::boot::VERSION;
 use self::events::*;

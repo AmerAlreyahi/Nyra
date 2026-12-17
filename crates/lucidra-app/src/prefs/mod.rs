@@ -58,10 +58,7 @@ pub struct TrashAsk {
 pub struct Prefs {
     /// The reset confirm card is open.
     pub reset_ask: bool,
-    /// The updater's last word, drawn by General › Updates. ponytail: nothing fills it until PR
-    /// #73's `updates::Updates` merges; it then writes this from the check's thread (and the
-    /// row's buttons, `updates_row::Act`, call its `Updater`). Until then the row shows the
-    /// version only.
+    /// The updater's last word, drawn by General › Updates (`State::follow_updates` writes it).
     pub update_row: UpdateRow,
     /// The Move to Trash card, while it is open. One card for every Move to Trash (the Viewer's Del
     /// today; the grid's selection joins with SEL).

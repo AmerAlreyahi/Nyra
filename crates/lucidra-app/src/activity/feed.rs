@@ -190,7 +190,8 @@ impl Activity {
 
     /// Whether a timer is wanted: a finished run that will leave, or a toast that will.
     pub fn needs_beat(&self) -> bool {
-        self.notices.toast.is_some()
+        self.notices.toast_expires()
+            || self.update.moving()
             || matches!(
                 self.indexing.as_ref().map(|i| i.run),
                 Some(Run::Done { .. })

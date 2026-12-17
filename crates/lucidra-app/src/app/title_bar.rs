@@ -4,21 +4,30 @@
 use super::*;
 
 impl State {
-    /// Saves what is pending (at most a second), then closes the window and exits.
-    pub(super) fn close(&mut self, id: window::Id) -> Task<Message> {
-        // first: a launch from here on is not told "OK" and lost (it starts on its own)
+    /// First: a launch from here on is not told "OK" and lost (it starts on its own); then the tray
+    /// and the OS media session go.
+    pub(super) fn wind_down(&mut self) {
         if let Some(primary) = &self.primary {
             primary.stop();
         }
-        // where the queue and the film are, then everything pending, saved
         self.bg.drop_tray();
         self.os_media.shutdown();
+    }
+
+    /// Where the queue and the film are, then everything pending, saved (at most a second).
+    pub(super) fn save_state(&mut self) {
         self.player.remember(&mut self.settings.player);
         self.video.remember(&mut self.settings);
         self.remember();
         if let Some(saver) = &self.saver {
             saver.flush(Duration::from_secs(1));
         }
+    }
+
+    /// Saves what is pending (at most a second), then closes the window and exits.
+    pub(super) fn close(&mut self, id: window::Id) -> Task<Message> {
+        self.wind_down();
+        self.save_state();
         // an update staged for this quit installs now, once the window is gone (ADR 0026 §7)
         let install = self.updates.on_quit(&self.settings);
         window::close(id)

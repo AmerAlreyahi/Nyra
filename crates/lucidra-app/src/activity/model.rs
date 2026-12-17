@@ -122,6 +122,8 @@ pub struct Activity {
     /// Saver mode is on (SAVER, `saver::active()`): the cards fall back to the flat face.
     pub saver: bool,
     pub notices: Notices,
+    /// The updater's last word (written by `updates`; the pill and the card read it).
+    pub update: super::upd::Update,
     /// The card's Details rows are open (remembered for the session).
     pub details: bool,
     /// The last scan that finished: the empty state's "last checked".

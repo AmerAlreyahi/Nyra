@@ -134,7 +134,11 @@ impl State {
                     self.ctx_failed = Some(context::Failed::copy());
                 }
             }
-            M::Beat(at) => self.activity.tick(at),
+            M::Update(act) => return self.update_act(act),
+            M::Beat(at) => {
+                self.activity.tick(at);
+                self.pull_download(at);
+            }
         }
         Task::none()
     }
@@ -164,6 +168,7 @@ impl State {
                 self.activity.notices.expanded = Some(id);
             }
             Some(Action::TryAgain) => self.index_again(),
+            Some(Action::RetryUpdate) => return self.update_act(crate::activity::upd::Act::Check),
             None => {}
         }
         Task::none()

@@ -17,6 +17,8 @@ pub enum Error {
     Manifest(String),
     /// The download ended early (kept as a `.part` for the next try).
     Truncated,
+    /// The user paused the download (the `.part` is kept).
+    Cancelled,
     /// The install folder or file cannot be written: notify only.
     NotWritable,
     /// This channel cannot be applied on this OS (or at all: Store, unmanaged).
@@ -34,6 +36,7 @@ impl Error {
             Error::Offline(_) => "offline",
             Error::Http(_) => "http",
             Error::Truncated => "truncated",
+            Error::Cancelled => "cancelled",
             Error::NotWritable => "not-writable",
             Error::Unsupported(_) => "unsupported",
             Error::ApplyFailed(_) => "apply",
@@ -51,6 +54,7 @@ impl fmt::Display for Error {
             Error::Refused(c) => write!(f, "refused by the check '{c}'"),
             Error::Manifest(e) => write!(f, "the manifest is not valid: {e}"),
             Error::Truncated => write!(f, "the download ended early"),
+            Error::Cancelled => write!(f, "the download was paused"),
             Error::NotWritable => write!(f, "the install location is not writable"),
             Error::Unsupported(w) => write!(f, "not supported here: {w}"),
             Error::ApplyFailed(e) => write!(f, "the update did not install: {e}"),

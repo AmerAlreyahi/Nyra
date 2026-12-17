@@ -10,7 +10,7 @@ use lucidra_kit::{dir, focus, text, tooltip};
 
 use super::words::{fmt, fmt_raw, percent, problems, title};
 use crate::activity::notices::What;
-use crate::activity::{Card, Headline, Msg, headline};
+use crate::activity::{Card, Headline, Msg, Update, headline};
 use crate::app::{Message, State};
 use crate::i18n::Strings;
 
@@ -37,6 +37,16 @@ pub fn words(state: &State, s: &'static Strings) -> String {
             fmt(s.l_indexing, &[&n, &of, &pct])
         }
         Headline::Paused(_) => fmt(s.act_paused_pill, &[&pct]),
+        Headline::UpdateReady => match &a.update {
+            Update::Ready { version } => fmt(s.act_ready, &[version]),
+            _ => s.act_pill_update.to_string(),
+        },
+        Headline::Downloading(share) => match &a.update {
+            Update::Downloading { version, .. } => {
+                fmt(s.act_downloading_pill, &[version, &percent(share)])
+            }
+            _ => s.act_pill_update.to_string(),
+        },
         Headline::SaverPaused(_) => s.act_saver_pill.to_string(),
         Headline::Done => s.act_done_pill.to_string(),
         Headline::Error(n) => {
@@ -54,14 +64,11 @@ pub fn words(state: &State, s: &'static Strings) -> String {
 }
 
 /// The capsule with its words for `Headline` (no button around it).
-fn face<'a>(state: &State, h: Headline) -> Element<'a, Message> {
-    let pct = || {
+fn face<'a>(state: &State, s: &'static Strings, h: Headline) -> Element<'a, Message> {
+    let pct = |share: f32| {
         text::own(
             Role::META_STRONG,
-            super::words::ltr(format!(
-                "{} %",
-                percent(state.index_share.get(0, state.now))
-            )),
+            super::words::ltr(format!("{} %", percent(share))),
         )
         .size(12.0)
         .color(c().text)
@@ -83,17 +90,28 @@ fn face<'a>(state: &State, h: Headline) -> Element<'a, Message> {
         Headline::Idle => idle_capsule(),
         Headline::Indexing(_) => capsule(
             dir::row([
-                pct().into(),
+                pct(glided).into(),
                 super::bars::bar(glided, MINI.0.into(), MINI.1),
             ])
             .spacing(8)
             .align_y(Center)
             .into(),
         ),
+        // (the download's share: it outranks indexing, D8)
+        Headline::Downloading(share) => capsule(
+            dir::row([
+                pct(share).into(),
+                super::bars::bar(share, MINI.0.into(), MINI.1),
+            ])
+            .spacing(8)
+            .align_y(Center)
+            .into(),
+        ),
+        Headline::UpdateReady => update_capsule(s),
         Headline::Paused(_) => capsule(
             dir::row([
                 icon::icon(Icon::Pause, 12.0).color(c().text_sub).into(),
-                pct().into(),
+                pct(glided).into(),
             ])
             .spacing(6)
             .align_y(Center)
@@ -114,6 +132,37 @@ fn face<'a>(state: &State, h: Headline) -> Element<'a, Message> {
             .into(),
         ),
     }
+}
+
+/// An update waits for a restart (`pill-final-update`): an accent-tinted capsule with a 6 px dot
+/// and "Update".
+fn update_capsule<'a>(s: &'static Strings) -> Element<'a, Message> {
+    let accent = c().accent;
+    let dot = container(Space::new().width(6.0).height(6.0)).style(move |_| container::Style {
+        background: Some(accent.into()),
+        border: Border::default().rounded(radius::FULL),
+        ..container::Style::default()
+    });
+    container(
+        dir::row([
+            dot.into(),
+            text::text(Role::META_STRONG, s.act_pill_update)
+                .size(11.0)
+                .color(accent)
+                .into(),
+        ])
+        .spacing(6)
+        .align_y(Center),
+    )
+    .height(BUSY_H - 2.0)
+    .padding([0.0, 11.0])
+    .center_y(BUSY_H - 2.0)
+    .style(move |_| container::Style {
+        background: Some(iced::Color { a: 0.16, ..accent }.into()),
+        border: Border::default().rounded(radius::FULL),
+        ..container::Style::default()
+    })
+    .into()
 }
 
 /// Q1: a 14 x 6 capsule, the accent at 42 %, a faint static glow round it.
@@ -140,7 +189,7 @@ fn idle_capsule<'a>() -> Element<'a, Message> {
 pub fn pill<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let h = headline(&state.activity);
     let open = state.card == Some(Card::Activity);
-    let body = container(face(state, h)).center_y(TARGET);
+    let body = container(face(state, s, h)).center_y(TARGET);
     let b = button(body)
         .height(TARGET)
         .padding([0.0, 4.0])
