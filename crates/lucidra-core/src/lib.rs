@@ -16,6 +16,7 @@ pub mod paths;
 pub mod placement;
 pub mod scale;
 pub mod settings;
+mod settings_guide;
 mod settings_oled;
 mod settings_recover;
 #[cfg(test)]

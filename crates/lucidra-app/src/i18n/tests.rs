@@ -26,8 +26,9 @@ fn every_language_has_every_string() {
                 "{}: {key} holds a bidi control",
                 lang.code
             );
-            // ("OLED" is the mode's name in Latin letters in every language)
-            if lang.rtl && *key != "mode_oled" {
+            // ("OLED" is the mode's name in Latin letters in every language; the guide's "n / 6 · Step" is
+            // numbers and the step's own name)
+            if lang.rtl && !matches!(*key, "mode_oled" | "ob_step") {
                 assert!(
                     s.chars().any(lucidra_kit::dir::rtl_letter),
                     "{}: {key} is not translated: {s:?}",

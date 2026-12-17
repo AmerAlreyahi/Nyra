@@ -219,6 +219,36 @@ impl State {
 
     pub(crate) fn step(&mut self, message: Message) -> Task<Message> {
         match message {
+            // the guide, What's new and the tour (`onboarding`, `app/guide.rs`)
+            Message::Guide(m) => return self.guide_update(m),
+            Message::ShowWelcome => {
+                // (Settings closes; the guide opens at step 1 with the settings as they are)
+                self.modal = Modal::None;
+                return self.open_guide(false, true);
+            }
+            Message::ShowWhatsNew(from) => {
+                self.modal = Modal::None;
+                return self.open_news(from);
+            }
+            // (Esc: the guide's own order, before any other thing that is open)
+            Message::Escape | Message::EscapeCaptured
+                if self.onboarding_open() || self.tour.is_some() =>
+            {
+                return self.guide_escape();
+            }
+            // (the guide traps the keyboard: no other dialog or page opens under it)
+            Message::OpenSettings
+            | Message::ToggleShortcuts
+            | Message::FocusSearch
+            | Message::OpenSearch
+            | Message::Open
+            | Message::Go(_)
+            | Message::Back
+            | Message::Forward
+            | Message::ArrowKey(_)
+            | Message::MouseNav(_)
+            | Message::PlayerKey(_)
+                if self.onboarding_open() || self.tour.is_some() => {}
             Message::Ctx(m) => return self.ctx_msg(m),
             // (the Move to Trash card closes first: Esc is Cancel)
             Message::Escape | Message::EscapeCaptured if self.prefs.trash.is_some() => {
@@ -401,7 +431,7 @@ impl State {
                     return self.remember_focus();
                 }
                 Modal::Settings(_) | Modal::Search => self.modal = Modal::Shortcuts,
-                Modal::RemoveFolder(..) | Modal::ClearCache => {}
+                Modal::RemoveFolder(..) | Modal::ClearCache | Modal::Welcome | Modal::WhatsNew => {}
             },
             Message::CloseModal => return self.close_modal(),
             Message::Activity(m) => return self.activity_msg(m),
@@ -545,6 +575,7 @@ impl State {
                 // (`--tray`: this window never shows; where no tray exists it minimises)
                 let hidden = std::mem::take(&mut self.tray_start).then(|| self.start_hidden(id));
                 if let Some((data, cache)) = self.library_paths.take() {
+                    self.library.declined = self.declined();
                     self.library.start(
                         data,
                         cache,
@@ -562,6 +593,7 @@ impl State {
                     self.viewer.opened_window(id).map(Message::Viewer),
                     window::scale_factor(id).map(Message::Scale),
                     window::monitor_size(id).map(Message::MonitorSize),
+                    self.show_pending(),
                 ]);
             }
             // (the whole factor: the OS's is what is left of it after the interface size's)
@@ -645,7 +677,11 @@ impl State {
                 let _ = self
                     .video
                     .update(video::Msg::Viewport(size), &mut self.settings);
-                return window::is_maximized(id).map(move |m| Message::Maximized(size, m));
+                return Task::batch([
+                    window::is_maximized(id).map(move |m| Message::Maximized(size, m)),
+                    // (a tour's targets moved)
+                    self.tour_resized(),
+                ]);
             }
             Message::Maximized(size, maximized) => {
                 let w = &mut self.settings.window;

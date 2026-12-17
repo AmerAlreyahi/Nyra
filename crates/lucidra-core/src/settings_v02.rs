@@ -73,7 +73,11 @@ impl Settings {
             library,
             general,
             last_route: _,
+            // (the welcome guide's record is state: a reset does not bring the guide back)
+            onboarding: _,
+            smart,
         } = self;
+        *smart = Default::default();
         // (the language and Auto's last percent are kept)
         let Appearance {
             mode,

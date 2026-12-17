@@ -156,6 +156,20 @@ strings! {
     m_wallpaper, m_wp_this, m_wp_all, v_wallpaper, f_wallpaper_failed, f_wp_unsupported, f_wp_path,
     // the Activity pill and card, notices and the Storage row and card (docs/specs/activity-and-storage.md)
     act_title, act_idle, act_paused_pill, act_saver_pill, act_done_pill, act_error_pill, act_problems_one, act_problems_two, act_problems_few, act_problems_many, act_notices_one, act_notices_n, act_indexing, act_working, act_eta, act_paused_title, act_paused_sub, act_stage_files, act_stage_thumbs, act_stage_categories, act_stage_faces, act_waiting, act_stopped, act_organised, act_details, act_less, act_pause, act_resume, act_stop, act_saver_banner, act_run_anyway, act_write_banner, act_try_again, act_done_banner, act_index_again, act_close, act_empty_sub, act_empty_ok, act_ago_now, act_ago_min, act_ago_hour, act_notices, act_clear_all, act_drive_off, act_drive_off_d, act_unreadable_one, act_unreadable_two, act_unreadable_few, act_unreadable_many, act_saver_on, act_path_copied, act_show, act_show_in_folder, sto_row, sto_of, sto_yours, sto_cache, sto_other, sto_own, sto_db, sto_clear, sto_where, sto_free, sto_off, sto_system, sto_off_note, sto_manage, sto_confirm_title, sto_confirm_body, sto_confirm_action,
+    // the welcome guide, the tour and What's new (docs/specs/onboarding.md)
+    ob_step, ob_skip, ob_back, ob_next, ob_start, ob_hint_theme, ob_s1, ob_s2, ob_s3, ob_s4,
+    ob_s5, ob_s6, ob_photos, ob_w_title, ob_w_body, ob_w_note, ob_f_title, ob_f_body, ob_f_add,
+    ob_f_hint, ob_f_none, ob_f_none_body, ob_f_none_hint, ob_f_locked, ob_cant_read, ob_n_photos,
+    ob_n_videos, ob_n_songs, ob_n_items, ob_n_folders, ob_m_title, ob_m_body, ob_m_cat,
+    ob_m_cat_d, ob_m_bg, ob_m_bg_d, ob_m_faces, ob_m_faces_d, ob_m_note, faces_ask_t, faces_ask_a,
+    faces_ask_d, faces_ask_slow, ob_l_title, ob_l_body, ob_g_tinted, ob_g_liquid, ob_g_smoked,
+    ob_u_title, ob_u_body, ob_u_auto, ob_u_auto_d, ob_u_model, ob_u_model_d, ob_u_off,
+    ob_u_off_d, ob_u_note, ob_r_title, ob_r_body, ob_r_folders, ob_r_bg, ob_r_faces, ob_r_look,
+    ob_r_updates, ob_on, ob_off, ob_look_value, ob_r_tour_q, ob_r_tour, ob_r_reopen, tour_n,
+    tour_skip, tour_tip, tour_got, tour_1_t, tour_1_d, tour_2_t, tour_2_d, tour_3_t, tour_3_d,
+    tour_3_d_nopeople, tour_4_t, tour_4_d, tour_5_t, tour_5_d, tour_6_t, tour_6_d, wn_updated,
+    wn_title, wn_sub, wn_version, wn_1_t, wn_1_d, wn_2_t, wn_2_d, wn_3_t, wn_3_d, wn_4_t, wn_4_d,
+    wn_5_t, wn_5_d, wn_changelog, wn_continue,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

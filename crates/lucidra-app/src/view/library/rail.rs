@@ -79,6 +79,8 @@ pub(super) fn rail<'a>(
             .background(c().accent)
             .border(Border::default().rounded(3))
     });
+    // (the tour's mark 5 points at the handle)
+    let thumb = crate::onboarding::anchor::anchor(crate::onboarding::Anchor::Rail, thumb);
     let thumb = column![
         Space::new().height(thumb_y),
         container(thumb).center_x(RAIL_W)

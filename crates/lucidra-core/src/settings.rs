@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
+pub use crate::settings_guide::{Onboarding, Smart};
 use crate::zoom::Zoom;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -785,19 +786,25 @@ pub struct Settings {
     pub video: Video,
     pub library: Library,
     pub general: General,
+    /// The welcome guide's record (`settings_guide`).
+    pub onboarding: Onboarding,
+    /// Smart organising (`[smart]`, docs/specs/tagging.md): what the welcome guide's step 3 sets.
+    pub smart: Smart,
     /// The last page shown (a route id; the app ignores one it does not know).
     #[serde(deserialize_with = "lenient")]
     pub last_route: String,
 }
 
 /// A value of the wrong type is its default; the rest of the file still counts.
-fn lenient<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
+pub(crate) fn lenient<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(
+    d: D,
+) -> Result<T, D::Error> {
     let value = toml::Value::deserialize(d)?;
     Ok(T::deserialize(value).unwrap_or_default())
 }
 
 /// A flag that defaults to on (junk reads as on).
-fn lenient_true<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+pub(crate) fn lenient_true<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     let value = toml::Value::deserialize(d)?;
     Ok(bool::deserialize(value).unwrap_or(true))
 }

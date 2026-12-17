@@ -106,6 +106,10 @@ pub enum Modal {
     /// the Settings page it was asked from (Settings › Library's Remove: the dialog comes back
     /// when it closes; owner 2026-12-12).
     RemoveFolder(i64, Option<SettingsPage>),
+    /// The welcome guide (`onboarding`, state in `State::guide`).
+    Welcome,
+    /// What's new (state in `State::news`).
+    WhatsNew,
 }
 
 #[derive(Debug, Clone)]
@@ -276,6 +280,14 @@ pub enum Message {
     /// Another launch handed its paths over (ADR 0015): the window comes to the front and
     /// opens them as the command line would have.
     Forwarded(Vec<lucidra_platform::instance::Item>),
+    /// The welcome guide, What's new and the tour (`onboarding`).
+    Guide(crate::onboarding::Msg),
+    /// Settings › General › Show the welcome guide again (AC-ONBOARD-8): the guide opens at step 1
+    /// with the current settings; Settings closes.
+    ShowWelcome,
+    /// What's new opens: after an update from `Some(version)` ("Updated", the arrow), or from
+    /// Settings › About and the Activity card with `None` ("Nyra 0.1.0").
+    ShowWhatsNew(Option<String>),
 }
 
 /// Start-up options from the command line.
@@ -493,6 +505,12 @@ pub struct State {
     primary: Option<std::sync::Arc<lucidra_platform::instance::Primary>>,
     /// The tray icon and whether the window is hidden behind it (docs/specs/background-music.md).
     pub bg: background::Background,
+    /// The welcome guide while it is open (`Modal::Welcome`), What's new (`Modal::WhatsNew`) and
+    /// the tour or coach mark while one shows; what start-up decided to open (`State::start`).
+    pub guide: Option<Box<crate::onboarding::Guide>>,
+    pub news: Option<crate::onboarding::whats_new::News>,
+    pub tour: Option<crate::onboarding::Tour>,
+    pending_show: crate::onboarding::Show,
 }
 
 // One part of the shell per file (ADR 0019). The children see this file's imports and each
@@ -502,6 +520,7 @@ mod boot;
 mod context_menu;
 mod current_item;
 mod events;
+mod guide;
 mod helpers;
 mod library_state;
 mod look;
@@ -513,8 +532,10 @@ mod subscription;
 mod title_bar;
 mod update;
 
+pub(crate) use self::boot::VERSION;
 use self::events::*;
 pub use self::events::{drag_event, song_event};
+pub use self::guide::NEXT_ID;
 use self::helpers::*;
 
 #[cfg(test)]
@@ -528,3 +549,6 @@ mod exit_fade_tests;
 #[cfg(test)]
 #[path = "app/status_tests.rs"]
 mod status_tests;
+#[cfg(test)]
+#[path = "app/guide_tests.rs"]
+mod guide_tests;

@@ -163,8 +163,16 @@ impl State {
 
     /// Something remembered changed: queue a save (the saver's thread writes it, debounced).
     pub(crate) fn remember(&mut self) {
-        if let Some(saver) = &self.saver {
-            saver.save(&self.settings);
+        let Some(saver) = &self.saver else { return };
+        match &self.guide {
+            // (nothing of the welcome guide is saved until it closes: the file keeps what it had,
+            // whatever else is saved meanwhile, AC-ONBOARD-5, guard 1)
+            Some(guide) => {
+                let mut kept = self.settings.clone();
+                guide.keep.put(&mut kept);
+                saver.save(&kept);
+            }
+            None => saver.save(&self.settings),
         }
     }
 

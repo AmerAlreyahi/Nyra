@@ -16,3 +16,4 @@ lucidra-kit/src/button.rs | * (1.0 - fill.a) | alpha compositing in a #[cfg(test
 lucidra-kit/src/chrome.rs | CHROME_CAPSULE_LIFT | a static tint of the capsule fill (batch 1 chrome), not an animation
 lucidra-app/src/activity/eta.rs | MIN_ELAPSED | how long a run must have gone before an estimate is shown (a statistics threshold for "about N min left", not UI motion)
 lucidra-app/src/view/activity/mod.rs | (WIDTH - RAIL) * | the sidebar's width as its own motion has it, to hang a card from the content card's edge (reads the spring, adds none)
+lucidra-app/src/onboarding/count.rs | from_secs(3) | the welcome guide's folder count gives up after this on its own worker thread (a time budget, not a UI delay)
