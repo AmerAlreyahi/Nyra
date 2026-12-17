@@ -1,6 +1,6 @@
 # FIX-SEARCH-ANIM — the search window opens like Settings
 
-- Status: spec, owner OK 2026-12-17. Part of [v0.2](v0.2.md), step 3. Overrides AC-SA2-8
+- Status: spec, owner OK 2026-12-17. Part of v0.2, step 3. Overrides AC-SA2-8
   ("no scale") of `search-a2.md` (owner, 2026-12-17).
 - Cause (internal study `docs/research/2026-12-17-reported-bugs.md` §3): search and Settings
   share `modal::layered_blurred`, but search uses `motion::CHROME` (180 ms) and throws away the
