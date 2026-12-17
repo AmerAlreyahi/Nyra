@@ -4,6 +4,16 @@ use super::undo::Entry;
 use super::*;
 
 impl Viewer {
+    /// Del would move a photo now (one is shown, nothing runs, no slideshow): the confirm card
+    /// asks first when Settings says so (AC-SET2-3).
+    pub fn can_trash(&self) -> bool {
+        self.shown
+            && !self.slideshow.active
+            && !self.edits.busy
+            && self.edits.renaming.is_none()
+            && self.current().is_some()
+    }
+
     /// The shown photo goes to the OS trash on a thread of its own; the Viewer steps on when it
     /// is there (`trashed`). A second Del while one is running waits for its answer.
     pub(super) fn trash_shown(&mut self) -> Task<Msg> {

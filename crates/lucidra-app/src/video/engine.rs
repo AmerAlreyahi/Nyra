@@ -2,6 +2,7 @@
 //! Engine events, preferences, play / pause and seeking.
 
 use super::*;
+use lucidra_core::track_lang;
 
 impl Video {
     pub(super) fn engine_event(
@@ -150,11 +151,21 @@ impl Video {
         let subs: Vec<&Track> = self.tracks_of(TrackKind::Subtitle).collect();
         let want = match p.subtitles {
             false => None,
-            true => subs
-                .iter()
-                .find(|t| !p.sub_lang.is_empty() && t.lang.as_deref() == Some(p.sub_lang.as_str()))
-                .or(subs.first())
-                .map(|t| t.id),
+            // (Automatic, stored as "", looks for the app's own language first)
+            true => {
+                let want = match p.sub_lang.is_empty() {
+                    true => crate::i18n::current().code(),
+                    false => p.sub_lang.as_str(),
+                };
+                subs.iter()
+                    .find(|t| {
+                        t.lang
+                            .as_deref()
+                            .is_some_and(|l| track_lang::matches(want, l))
+                    })
+                    .or(subs.first())
+                    .map(|t| t.id)
+            }
         };
         let shown = subs.iter().find(|t| t.selected).map(|t| t.id);
         if want != shown && !(want.is_none() && subs.is_empty()) {
@@ -162,9 +173,9 @@ impl Video {
         }
         // audio: the preferred language when the film has it
         if !p.audio_lang.is_empty()
-            && let Some(t) = self
-                .tracks_of(TrackKind::Audio)
-                .find(|t| t.lang.as_deref() == Some(p.audio_lang.as_str()))
+            && let Some(t) = self.tracks_of(TrackKind::Audio).find(|t| {
+                (t.lang.as_deref()).is_some_and(|l| track_lang::matches(&p.audio_lang, l))
+            })
             && !t.selected
         {
             e.set_audio(Some(t.id));

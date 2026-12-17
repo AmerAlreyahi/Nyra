@@ -35,13 +35,8 @@ fn table_row<'a>(
 
 /// The banner: "No account. No telemetry." (accent tint, the board's `.banner`).
 fn banner<'a>(s: &'static Strings) -> Element<'a, Message> {
-    let tile = container(icon::icon(Icon::Shield, 20.0).color(c().accent))
-        .center(40)
-        .style(|_| container::Style {
-            background: Some(c().accent_soft.into()),
-            border: Border::default().rounded(12),
-            ..container::Style::default()
-        });
+    // (the shield sits bare: no tile behind an icon, owner 2026-12-17)
+    let tile = container(icon::icon(Icon::Shield, 24.0).color(c().accent)).center(40);
     container(
         dir::row([
             tile.into(),
@@ -93,8 +88,8 @@ pub(super) fn network<'a>(
                 lines(sub(DESC, (f.what)(s))),
                 lines(sub(DESC, (f.whither)(s))),
             ],
-            // ponytail: shown, not switched; the first feature brings its switch message
-            sub(SMALL, [s.off, s.on][usize::from(on)]).into(),
+            // (the switch: the same message wherever the setting is shown, AC-SET2-4)
+            switch((f.name)(s), on, s, f.set),
         ));
     }
     // (what runs on this computer is always listed last: it is the only row while the list is empty)
@@ -107,9 +102,6 @@ pub(super) fn network<'a>(
         text::text(SMALL, s.net_local).color(fixed::SUCCESS).into(),
     ));
     let mut leaves = column![heading(s.sec_leaves)].spacing(4);
-    if FEATURES.is_empty() {
-        leaves = leaves.push(container(lines(sub(DESC, s.net_none))).padding(MARK_PAD));
-    }
     leaves = leaves.push(container(table).padding(MARK_PAD));
 
     let lib = &state.library;

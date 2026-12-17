@@ -84,9 +84,35 @@ impl State {
                 .filter(|i| !i.folder)
                 .map(|i| i.path)
                 .collect();
-            tasks.push(self.open_paths(files, true, true));
+            match self.show_in_library(&files) {
+                Some(task) => tasks.push(task),
+                None => tasks.push(self.open_paths(files, true, true)),
+            }
         }
         Task::batch(tasks)
+    }
+
+    /// General › Open files in › Library (AC-SET2-3): an image or video the OS handed over that the
+    /// library holds is shown in the Folders page at its folder instead of the Viewer. `None`
+    /// (open as usual): the setting is Viewer, the file is not an image or video, or the library
+    /// does not hold it (or has not loaded yet: a cold start).
+    /// ponytail: the tile is not scrolled into view or focused (the focus ring is SEL's; a
+    /// cold start has no catalog yet and opens in the Viewer).
+    fn show_in_library(&mut self, files: &[std::path::PathBuf]) -> Option<Task<Message>> {
+        use lucidra_core::settings_v02::OpenIn;
+        let [file, ..] = files else {
+            return None;
+        };
+        let media =
+            lucidra_media::image::format::is_image(file) || lucidra_player::video::is_video(file);
+        if self.settings.general.open_in != OpenIn::Library || !media {
+            return None;
+        }
+        let (dir, _) = crate::library::dir_of_file(self.library.catalog.as_ref()?, file)?;
+        Some(Task::batch([
+            self.step(Message::Go(Route::Folders)),
+            self.library_msg(library::Msg::Select(dir)),
+        ]))
     }
 
     /// Opens a film, expanded (videos open the player by themselves, AC-FP-7): the music
@@ -162,3 +188,7 @@ impl State {
         task.map(Message::Player)
     }
 }
+
+#[cfg(test)]
+#[path = "open_in_tests.rs"]
+mod open_in_tests;

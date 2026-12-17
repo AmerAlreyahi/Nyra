@@ -328,6 +328,8 @@ pub struct Video {
     prefs_done: bool,
     /// The sleep hold while playing (AC-VIDEO-11).
     awake: Option<Awake>,
+    /// Settings › Player › Keep the screen awake while playing (a copy: `sync` has no settings).
+    keep_awake: bool,
     /// The OS refused the hold: not asked again until playback stops and starts again.
     awake_refused: bool,
     /// A dialog (`?`, Settings) is over the Player: the chrome stays (AC-VIDEO-3).
@@ -402,6 +404,7 @@ impl Default for Video {
             volume_note: None,
             prefs_done: false,
             awake: None,
+            keep_awake: true,
             awake_refused: false,
             dialog: false,
             queued_subtitles: Vec::new(),
@@ -474,6 +477,9 @@ use self::tracks::*;
 #[cfg(test)]
 #[path = "video/next_tests.rs"]
 mod next_tests;
+#[cfg(test)]
+#[path = "video/set2_tests.rs"]
+mod set2_tests;
 #[cfg(test)]
 #[path = "video_tests.rs"]
 pub mod tests;
