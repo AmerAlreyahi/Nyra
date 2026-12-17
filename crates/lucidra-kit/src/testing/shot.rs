@@ -457,6 +457,10 @@ pub fn damage<'a, Message: 'a>(
 }
 
 /// The messages one left click at `at` produces (press then release) in `view`.
+///
+/// Both events go to ONE built view, so a host that changes its tree between the press and the
+/// release (a list that closes on the press) looks fine here and breaks in the app (owner,
+/// 2026-12-17: Artist needed two presses). To prove such a host use [`click_live`].
 pub fn click<Message>(view: Element<'_, Message>, size: Size, at: iced::Point) -> Vec<Message> {
     use iced::advanced::clipboard;
     use iced::{Event, mouse::Button, mouse::Event as Mouse};
@@ -476,6 +480,43 @@ pub fn click<Message>(view: Element<'_, Message>, size: Size, at: iced::Point) -
         &mut messages,
     );
     messages
+}
+
+/// A left click at `at` as the runtime delivers it (AC-FD-3): the pointer moves, the press goes in,
+/// `update` applies every message it produced to `state`, the view is built again from `state` on
+/// the same `Cache` (the widgets keep their state), and only then does the release go in and
+/// its messages get applied. A host whose tree changes shape on the press loses the press here,
+/// exactly as in the app.
+pub fn click_live<S, M>(
+    state: &mut S,
+    view: impl for<'a> Fn(&'a S) -> Element<'a, M>,
+    mut update: impl FnMut(&mut S, M),
+    size: Size,
+    at: iced::Point,
+) {
+    use iced::advanced::clipboard;
+    use iced::{Event, mouse::Button, mouse::Event as Mouse};
+    let mut renderer = renderer();
+    let mut cache = Cache::default();
+    for event in [
+        Event::Mouse(Mouse::CursorMoved { position: at }),
+        Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+        Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+    ] {
+        let mut ui = UserInterface::build(view(state), size, cache, &mut renderer);
+        let mut messages = Vec::new();
+        let _ = ui.update(
+            &[event],
+            mouse::Cursor::Available(at),
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+        cache = ui.into_cache();
+        for m in messages {
+            update(state, m);
+        }
+    }
 }
 
 /// The messages the pointer produces by coming to `at` in `view` (no button).

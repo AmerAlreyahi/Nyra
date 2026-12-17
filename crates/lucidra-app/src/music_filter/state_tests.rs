@@ -241,3 +241,39 @@ fn ac_mf_5_a_typed_year_range_is_offered_with_its_count() {
     };
     assert_eq!(rows[0], ("1990-1999".into(), 3));
 }
+
+/// AC-FD-5: a list that opens drops (the frame clock is wanted while it moves, and only then); a
+/// press on another chip starts the NEW list's drop; a closed list has none.
+#[test]
+fn ac_fd_5_a_list_drops_when_it_opens_and_no_clock_runs_otherwise() {
+    use std::time::{Duration, Instant};
+    lucidra_kit::fade::set_cpu(false);
+    lucidra_kit::motion::set_reduced(false);
+    let (mut s, cat) = setup();
+    let t0 = Instant::now();
+    assert!(!s.dropping(t0), "nothing open, nothing moving");
+    let _ = s.update(Msg::Open(Field::Folder), Some(&cat));
+    s.restart_drop(t0);
+    assert!(s.dropping(t0 + Duration::from_millis(40)), "the drop moves");
+    assert!(
+        !s.dropping(t0 + Duration::from_secs(3)),
+        "settled: no frames asked"
+    );
+    // (switching: the new list starts from closed, the old one's drop is not carried over)
+    let _ = s.update(Msg::Open(Field::Artist), Some(&cat));
+    assert_eq!(s.drop().value(), Some(&Field::Artist));
+    assert!(s.dropping(Instant::now()), "the new list drops");
+    let _ = s.update(Msg::Close, Some(&cat));
+    assert!(s.drop().value().is_none() && !s.dropping(Instant::now()));
+}
+
+/// AC-FD-5: under reduced motion the list is in place at once (no slide, no clock).
+#[test]
+fn ac_fd_5_reduced_motion_has_no_drop() {
+    lucidra_kit::motion::set_reduced(true);
+    let (mut s, cat) = setup();
+    let _ = s.update(Msg::Open(Field::Genre), Some(&cat));
+    let moving = s.dropping(std::time::Instant::now());
+    lucidra_kit::motion::set_reduced(false);
+    assert!(!moving);
+}
