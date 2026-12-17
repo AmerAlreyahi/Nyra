@@ -227,6 +227,7 @@ fn owner_2026_12_12_an_old_catalog_is_re_keyed_to_64_kib_ids_by_the_next_scan() 
     // the catalog as the first slice left it: schema 2, the 1 MiB id, no `rekey` column, no search index
     {
         let c = rusqlite_conn(&data);
+        c.execute_batch(db::UNDO_MIGRATION_5).unwrap();
         c.execute_batch(&format!(
             "PRAGMA foreign_keys = OFF;
              UPDATE assets SET id = '{old}';
@@ -277,9 +278,13 @@ fn owner_2026_12_12_an_old_catalog_is_re_keyed_to_64_kib_ids_by_the_next_scan() 
         .unwrap();
     assert_eq!(
         assets,
-        vec![hex(&new_id)],
-        "the old asset is gone, the new one there"
+        vec![hex(&old_id)],
+        "the item keeps its permanent id (ADR 0024): no new asset, no lost favourite"
     );
+    let content: String = c
+        .query_row("SELECT content_id FROM assets", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(content, hex(&new_id), "its content id is the new quick id");
     let path: (String, i64, i64, i64) = c
         .query_row(
             "SELECT asset_id, root_id, mtime, rekey FROM asset_paths",
@@ -289,7 +294,7 @@ fn owner_2026_12_12_an_old_catalog_is_re_keyed_to_64_kib_ids_by_the_next_scan() 
         .unwrap();
     assert_eq!(
         path,
-        (hex(&new_id), root_before, mtime_before, 0),
+        (hex(&old_id), root_before, mtime_before, 0),
         "the path is kept"
     );
     let log: Vec<(String, String, String)> = c
@@ -304,9 +309,9 @@ fn owner_2026_12_12_an_old_catalog_is_re_keyed_to_64_kib_ids_by_the_next_scan() 
             .any(|l| (l.0.as_str(), l.1.as_str(), l.2.as_str()) == (e, id, op))
     };
     assert!(has("catalog", "quick_id", "rekey"), "{log:?}");
-    assert!(has("asset", &hex(&new_id), "insert"), "{log:?}");
-    assert!(has("asset_path", &hex(&new_id), "upsert"), "{log:?}");
-    assert!(has("asset", &hex(&old_id), "delete"), "{log:?}");
+    assert!(has("asset", &hex(&old_id), "update"), "{log:?}");
+    assert!(has("asset_path", &hex(&old_id), "upsert"), "{log:?}");
+    assert!(!has("asset", &hex(&old_id), "delete"), "{log:?}");
     assert!(db::integrity_ok(&c).unwrap());
     // and the next rescan finds it unchanged again (no re-key twice)
     let before = log.len();

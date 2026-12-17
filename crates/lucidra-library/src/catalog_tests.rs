@@ -32,6 +32,7 @@ fn put(root: i64, rel: &str, id: u8, kind: Kind, taken: Option<i64>) -> Row {
             genre: None,
             audio_codec: None,
         }),
+        key: None,
     }
 }
 
@@ -86,6 +87,7 @@ fn song(
         rel,
         mtime,
         mut facts,
+        ..
     } = put(root, rel, id, Kind::Audio, None)
     else {
         unreachable!()
@@ -99,6 +101,7 @@ fn song(
         rel,
         mtime,
         facts,
+        key: None,
     }
 }
 

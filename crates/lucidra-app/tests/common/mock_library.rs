@@ -57,6 +57,7 @@ fn put(root: i64, rel: &str, aspect: f32, taken: i64, n: usize) -> Row {
             genre: None,
             audio_codec: None,
         }),
+        key: None,
     }
 }
 
@@ -86,7 +87,7 @@ fn mock_catalog() -> Catalog {
             })
             .collect();
         w.apply(&rows).unwrap();
-        w.sweep(root).unwrap();
+        w.sweep(root, &Default::default()).unwrap();
         d
     });
     catalog::load(&db::open_reader(dir).unwrap()).unwrap()

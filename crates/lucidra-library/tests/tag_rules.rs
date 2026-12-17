@@ -247,7 +247,7 @@ fn ac_tag_1_d_e_lens_edit_and_migration_rekey_preserve_favorites() {
              ALTER TABLE roots DROP COLUMN smart;
              ALTER TABLE assets DROP COLUMN is_selfie;
              ALTER TABLE assets DROP COLUMN taken_sub_ms;
-             PRAGMA user_version = 4;",
+             PRAGMA user_version = 5;",
         )
         .unwrap();
     }
@@ -341,6 +341,7 @@ fn ac_tag_2_b_c_tags_table_fts_and_negation() {
             genre: None,
             audio_codec: None,
         }),
+        key: None,
     };
     w.apply(&[
         row(id_cat, "a.jpg"),
