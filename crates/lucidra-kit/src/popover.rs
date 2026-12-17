@@ -4,6 +4,13 @@
 //! acts). Esc is the host's (it sends the same `close`). For glance-only
 //! things (picture info, Position, Actions); big temporary tasks use
 //! `slide_over`.
+//!
+//! **Rule for every host (AC-FD-2):** a host never returns `base` alone. Open and closed have ONE
+//! tree shape, [`layers`]: `base` is always child 0 of one `Stack`, the catch and the card are
+//! `Space` while closed. A host that returns `base` alone when closed changes the root of the
+//! widget tree between a press and its release (the press closes the list), iced rebuilds the
+//! tree, and the chip under the press forgets it was pressed: a press on another chip only
+//! closed the open list (owner, 2026-12-17). The same rebuild reset the page's scroll and focus.
 use iced::advanced::layout::Layout;
 use iced::advanced::widget::Tree;
 use iced::widget::{container, opaque, pin, stack};
@@ -115,7 +122,20 @@ fn over_with<'a, Message: Clone + 'a>(
             #[cfg(test)]
             Corner::BottomStart => iced::alignment::Vertical::Bottom,
         });
-    stack![base, catch(close, &[]), placed].into()
+    layers(base, Some(catch(close, &[])), Some(placed.into()))
+}
+
+/// The one shape of a popover host, open or closed: `base`, then the `catch` and the `card`
+/// layers, each an empty `Space` when `None` (closed). Every host goes through it (`over_with`,
+/// `anchored_with`, the Music filters' `with_panels`), so the tree never changes shape.
+pub fn layers<'a, Message: 'a>(
+    base: Element<'a, Message>,
+    catch: Option<Element<'a, Message>>,
+    card: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let layer =
+        |e: Option<Element<'a, Message>>| e.unwrap_or_else(|| iced::widget::Space::new().into());
+    stack![base, layer(catch), layer(card)].into()
 }
 
 /// The layer under an open card that catches a press outside it: a press sends `close` and is
@@ -311,7 +331,11 @@ fn anchored_with<'a, Message: Clone + 'a>(
     let mut at = place_in(button, size, end, free);
     at.y += rise;
     let card = card_with(content, close.clone(), x);
-    stack![base, catch(close, &[]), pin(card).position(at)].into()
+    layers(
+        base,
+        Some(catch(close, &[])),
+        Some(pin(card).position(at).into()),
+    )
 }
 
 #[cfg(test)]
