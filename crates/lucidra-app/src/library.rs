@@ -538,6 +538,8 @@ mod ask;
 mod catalog;
 mod dirs;
 mod files;
+#[cfg(test)]
+pub(crate) use files::patched_for_tests;
 mod music;
 mod scrolling;
 mod tasks;

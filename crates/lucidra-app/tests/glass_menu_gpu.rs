@@ -134,6 +134,7 @@ fn ac_glass_snap_and_fades_on_the_gpu() {
             Place::Tile {
                 item: 3,
                 id: cat.items[3].id,
+                file: cat.items[3].file,
                 from: library::From::Timeline,
             }
         };
@@ -254,6 +255,7 @@ fn ac_glass_snap_and_fades_on_the_gpu() {
                     Place::Tile {
                         item: 3,
                         id: cat.items[3].id,
+                        file: cat.items[3].file,
                         from: library::From::Timeline,
                     }
                 },

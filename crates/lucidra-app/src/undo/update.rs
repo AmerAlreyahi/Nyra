@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The Undo toast's messages and the restore job (one OS-trash listing for any number of files).
+use std::path::PathBuf;
+use std::time::Instant;
+
+use iced::Task;
+use lucidra_platform::fileop::Failure;
+
+use super::Entry;
+use crate::app::{Message, State};
+use crate::files::Change;
+
+#[derive(Debug, Clone)]
+pub enum Msg {
+    /// A file's own Undo.
+    One(PathBuf),
+    /// "Undo all".
+    All,
+    /// Ctrl/Cmd+Z: the last batch.
+    Last,
+    /// ˄ / ˅: the list of the newest five opens or closes.
+    Toggle,
+    /// ✕.
+    Close,
+    /// The pointer came to or left the toast.
+    Hover(bool),
+    /// The slow beat while the toast is up.
+    Beat(Instant),
+    /// The worker's answer: each file, where it was in the Viewer's list, and how it went.
+    Restored(Vec<(PathBuf, usize, Result<(), Failure>)>),
+}
+
+impl State {
+    pub(crate) fn undo_msg(&mut self, msg: Msg) -> Task<Message> {
+        let now = self.now;
+        match msg {
+            Msg::One(path) => {
+                let taken: Vec<Entry> = self.undo.take_one(&path, now).into_iter().collect();
+                return self.restore(taken);
+            }
+            Msg::All => {
+                let all = self.undo.take_all();
+                return self.restore(all);
+            }
+            Msg::Last => {
+                let last = self.undo.take_last_batch(now);
+                return self.restore(last);
+            }
+            Msg::Toggle => self.undo.open = !self.undo.open && self.undo.len() > 1,
+            Msg::Close => self.undo.close(),
+            Msg::Hover(on) => {
+                self.undo.hovered = on;
+                // (the clock starts again when the pointer leaves)
+                if !on {
+                    self.undo.touch(now);
+                }
+            }
+            Msg::Beat(t) => {
+                self.undo.tick(t);
+                if self
+                    .trash_failed
+                    .as_ref()
+                    .is_some_and(|(at, _)| t.saturating_duration_since(*at) >= crate::viewer::files::FAILED_FOR)
+                {
+                    self.trash_failed = None;
+                }
+            }
+            Msg::Restored(each) => return self.restored(each),
+        }
+        Task::none()
+    }
+
+    /// Puts `entries` back from the OS trash on a worker thread, listed once.
+    fn restore(&mut self, entries: Vec<Entry>) -> Task<Message> {
+        if entries.is_empty() {
+            return Task::none();
+        }
+        let places: Vec<(PathBuf, usize)> = entries.into_iter().map(|e| (e.path, e.at)).collect();
+        let paths: Vec<PathBuf> = places.iter().map(|(p, _)| p.clone()).collect();
+        Task::perform(
+            crate::jobs::blocking("lucidra-files-job", move || crate::files::restore_many(paths)),
+            move |r| {
+                let answers = r.unwrap_or_default();
+                Message::Undo(Msg::Restored(
+                    places
+                        .iter()
+                        .cloned()
+                        .zip(answers)
+                        .map(|((p, at), (_, result))| (p, at, result))
+                        .collect(),
+                ))
+            },
+        )
+    }
+
+    /// The files are back: the grid gets them again (the scan finds them; one catalog update for
+    /// the batch), the Viewer shows the one trashed last when it is open on their folder, and a
+    /// failure is said once for all of them.
+    fn restored(&mut self, each: Vec<(PathBuf, usize, Result<(), Failure>)>) -> Task<Message> {
+        let s = crate::i18n::s();
+        let mut changes = Vec::new();
+        let mut put_back = Vec::new();
+        let mut failed: Option<Failure> = None;
+        for (path, at, result) in each {
+            match result {
+                Ok(()) => {
+                    changes.push(Change::Added(path.clone()));
+                    put_back.push((path, at, Ok(())));
+                }
+                Err(why) => {
+                    failed.get_or_insert(why);
+                }
+            }
+        }
+        if let Some(why) = failed {
+            let line = format!(
+                "{} {}",
+                s.f_undo_failed,
+                crate::viewer::files::words::failure(&why, s)
+            );
+            self.trash_failed = Some((self.now, line));
+        }
+        let lib = self.library.changed_many(&changes).map(Message::Library);
+        let view = self.viewer.put_back(put_back).map(Message::Viewer);
+        Task::batch([lib, view])
+    }
+}

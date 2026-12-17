@@ -1113,6 +1113,7 @@ fn tile(s: &State, name: &str) -> Place {
     Place::Tile {
         item,
         id,
+        file: s.library.catalog.as_ref().unwrap().items[item as usize].file,
         from: library::From::Timeline,
     }
 }
@@ -1287,6 +1288,7 @@ fn ac_ctx_1_an_offline_tile_dims_show_in_folder_and_open_with() {
     let place = Place::Tile {
         item: offline,
         id: cat.items[offline as usize].id,
+        file: cat.items[offline as usize].file,
         from: library::From::Timeline,
     };
     open_menu(&mut s, place, Point::new(10.0, 10.0));
@@ -1542,9 +1544,11 @@ fn review_ctx_menus_find_their_item_and_folder_again_after_a_reload() {
     // a tile whose position moved (the place says 0, its id is elsewhere)
     let (item, id) = item_named(&s, "IMG_2047.HEIC");
     assert_ne!(item, 0);
+    let file = s.library.catalog.as_ref().unwrap().items[item as usize].file;
     let moved = Place::Tile {
         item: 0,
         id,
+        file,
         from: library::From::Timeline,
     };
     let _ = s.update(Message::Ctx(ctx::Msg::Open(moved, Point::ORIGIN, false)));
@@ -1554,6 +1558,7 @@ fn review_ctx_menus_find_their_item_and_folder_again_after_a_reload() {
         Place::Tile {
             item,
             id,
+            file,
             from: library::From::Timeline
         }
     );

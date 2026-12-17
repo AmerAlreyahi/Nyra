@@ -182,6 +182,7 @@ fn glass_on_screen_survives_a_capture() {
         Place::Tile {
             item: 3,
             id: cat.items[3].id,
+            file: cat.items[3].file,
             from: library::From::Timeline,
         }
     };

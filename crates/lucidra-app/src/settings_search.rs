@@ -53,6 +53,7 @@ pub enum Spot {
     ThumbCache,
     /// General's rows.
     StartPage,
+    AskTrash,
     OpenShortcuts,
     /// Network & privacy's kept-here rows.
     Resume,
@@ -77,6 +78,7 @@ impl Spot {
             Spot::SlideshowShuffle => 0.65,
             Spot::SlideshowTransition => 1.0,
             Spot::StartPage => 0.0,
+            Spot::AskTrash => 0.3,
             // ponytail: About's panels open below the card as the hit lands, so the scroll goes to
             // the page's end (the last panel); measure the real offset if a panel hides under the fold.
             Spot::OpenShortcuts | Spot::Resume | Spot::Licence | Spot::Credits => 1.0,
@@ -133,7 +135,7 @@ const fn row(page: SettingsPage, spot: Spot, title: Words, desc: Words, keys: Wo
 use SettingsPage as P;
 
 /// Every page, then every setting, in the dialog's order.
-pub static INDEX: [Entry; 40] = [
+pub static INDEX: [Entry; 41] = [
     page(P::General, |s| s.settings_general, |s| s.page_general),
     page(
         P::Appearance,
@@ -335,6 +337,13 @@ pub static INDEX: [Entry; 40] = [
         |s| s.start_page,
         |s| s.start_page_d,
         |s| s.kw_start_page,
+    ),
+    row(
+        P::General,
+        Spot::AskTrash,
+        |s| s.ask_trash,
+        |s| s.ask_trash_d,
+        |s| s.kw_ask_trash,
     ),
     row(
         P::General,

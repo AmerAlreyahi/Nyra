@@ -59,6 +59,13 @@ impl State {
         if self.animating() {
             subs.push(lucidra_kit::motion::frames().map(Message::Tick));
         }
+        // (the Undo toast's clock and a failure's line: a slow beat only while one is up)
+        if self.undo.live() || self.trash_failed.is_some() {
+            subs.push(
+                lucidra_kit::motion::beats()
+                    .map(|t| Message::Undo(crate::undo::Msg::Beat(t))),
+            );
+        }
         if self.current.needs_beat(self.song_may_hide()) {
             subs.push(
                 lucidra_kit::motion::beats().map(|t| Message::Current(current::Msg::Beat(t))),
@@ -113,6 +120,7 @@ impl State {
     /// Some animation moves: the shared frame clock is wanted (and only then).
     pub fn animating(&self) -> bool {
         self.fades.moving()
+            || self.select.sweeping()
             || self.video.zoom_gliding()
             || self.viewer.gliding()
             || self.viewer.sliding(self.now)

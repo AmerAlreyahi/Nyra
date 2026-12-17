@@ -26,7 +26,12 @@ pub fn folders<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message
     let divider = container(Space::new().width(1).height(Fill))
         .style(|_| container::Style::default().background(c().divider));
     let body = dir::row([tree, divider.into(), side]).height(Fill).into();
-    page(title, None, body)
+    let end = lib
+        .folder
+        .map(Which::Folder)
+        .filter(|w| state.select.active_in(*w))
+        .map(|_| crate::select::view::mode_bar(s));
+    page(title, end, body)
 }
 
 /// The tree column: per root a heading (name, path, Offline / Online), its folders (open ones
@@ -344,7 +349,7 @@ pub(super) fn folder_grid<'a>(
     let bottom = state.clearance().max(16.0);
     let (y, h) = lib.viewport(which, grid.height + bottom, size.height);
     let rows = virtual_rows(state, s, &grid, which, shape, y, h);
-    scroll(container(rows).padding(Padding {
+    let area = scroll(container(rows).padding(Padding {
         top: 0.0,
         right: if dir::rtl() { 0.0 } else { BAR_ROOM },
         bottom,
@@ -359,6 +364,6 @@ pub(super) fn folder_grid<'a>(
         ))
     })
     .width(Fill)
-    .height(Length::Fill)
-    .into()
+    .height(Length::Fill);
+    crate::select::view::sweepable(state, which, area)
 }

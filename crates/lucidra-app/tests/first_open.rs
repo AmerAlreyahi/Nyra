@@ -176,6 +176,7 @@ fn catalog(n: usize) -> Catalog {
             date: 20_400 * 86_400 - i as i64 * 17_000,
             duration_ms: 0,
             favorite: false,
+            file: 0,
         });
         cat.dirs[0].items.push(i as u32);
         cat.timeline.push(i as u32);

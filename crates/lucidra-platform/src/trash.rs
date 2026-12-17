@@ -33,6 +33,7 @@ fn delete(path: &Path) -> Result<(), ::trash::Error> {
 /// Puts the newest trashed file that came from `path` back at `path`. `Exists` when something
 /// has taken the place since (nothing is replaced), `Missing` when the trash no longer holds it
 /// (emptied, or restored from there by hand).
+#[allow(clippy::disallowed_methods)]
 pub fn restore(path: &Path) -> Result<(), Failure> {
     restore_many(&[path.to_path_buf()]).remove(0)
 }

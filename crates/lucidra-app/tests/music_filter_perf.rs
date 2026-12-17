@@ -58,6 +58,7 @@ fn catalog(n: usize) -> Catalog {
             date: 1000,
             duration_ms: 1000,
             favorite: false,
+            file: 0,
         });
         // (one song in twenty has no tags: a folder of recordings)
         let tagged = i % 20 != 7;

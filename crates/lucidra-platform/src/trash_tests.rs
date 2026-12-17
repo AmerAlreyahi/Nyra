@@ -2,6 +2,7 @@
 //! The OS trash round trip on real files. CI's images have a trash (a desktop session or the
 //! freedesktop home trash); where one is missing a test says SKIPPED and passes, unless
 //! `LUCIDRA_REQUIRE_TRASH=1`, which makes a missing trash a failure (the CI jobs set it).
+#![allow(clippy::disallowed_methods)]
 use super::*;
 use crate::testing::{Scratch, forget, has_trash};
 #[cfg(not(target_os = "macos"))]

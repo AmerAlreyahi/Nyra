@@ -76,6 +76,7 @@ pub fn byte_names(d: &Scratch) -> bool {
 
 /// The OS has a trash these tests can use (probed by trashing a file in `d`); else the test is to
 /// be skipped (`SKIPPED` on stderr), or fails when `LUCIDRA_REQUIRE_TRASH=1` (the CI jobs set it).
+#[allow(clippy::disallowed_methods)]
 pub fn has_trash(d: &Scratch) -> bool {
     let probe = d.file("probe.txt", "probe");
     let ok = crate::trash::trash(&probe).is_ok();

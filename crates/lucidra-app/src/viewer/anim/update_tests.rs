@@ -243,16 +243,7 @@ fn review_an_1_trash_and_undo_stop_animation_and_photo_checks_path() {
     );
 
     // Undo (restored) moves index back to anim_path: stale animation on another path stops.
-    let _ = vw.step(
-        ViewerMsg::Files(Act::Done(FileDone::Restored(vec![(
-            PathBuf::from("/tmp/other.png"),
-            0,
-            Ok(()),
-        )]))),
-        &mut s,
-        false,
-        &mut fx,
-    );
+    let _ = vw.put_back(vec![(PathBuf::from("/tmp/other.png"), 0, Ok(()))]);
     assert!(
         !vw.anim.active,
         "restoring another photo must stop stale animation"

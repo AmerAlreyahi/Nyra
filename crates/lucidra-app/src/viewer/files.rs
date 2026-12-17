@@ -27,6 +27,7 @@ pub mod words;
 
 pub use self::rename::{FIELD_ID, Renaming};
 pub use self::undo::{Entry, Undo};
+pub use crate::files::Change;
 
 /// Undo stays this long after the last thing it can take back (PLAN.md §4: 8 s).
 pub const UNDO_FOR: Duration = lucidra_kit::motion::UNDO_FOR;
@@ -36,7 +37,10 @@ pub const FAILED_FOR: Duration = lucidra_kit::motion::TOAST_FOR;
 /// What the user asked (the `Msg::Files` of this feature).
 #[derive(Debug, Clone)]
 pub enum Act {
-    /// Del, the toolbar's trash and the menu's "Move to trash": the shown photo.
+    /// Del, the toolbar's trash and the menu's "Move to trash": the app asks first (the delete
+    /// card, "Don't ask again") and then sends `Trash`.
+    Ask,
+    /// The shown photo to the OS trash, now (what the card's confirm sends).
     Trash,
     /// Ctrl+Z and the toast's Undo.
     Undo,
@@ -65,8 +69,6 @@ pub enum Done {
         path: PathBuf,
         result: Result<(), Failure>,
     },
-    /// An Undo of trashes: each file (its place) put back, or why not.
-    Restored(Vec<(PathBuf, usize, Result<(), Failure>)>),
     /// `from` was renamed (the new path), or why not; `undo`: it was an Undo's rename back.
     Renamed {
         from: PathBuf,
@@ -79,28 +81,6 @@ pub enum Done {
     WallpaperBack(Result<(), Failure>),
     /// The job's thread could not start or died; what it was doing (`None`: a rename).
     Lost(Option<Op>),
-}
-
-/// What the app must follow in the library after an update (the grid and the catalog).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Change {
-    /// A file left its folder (the OS trash has it).
-    Removed(PathBuf),
-    /// A file came back.
-    Added(PathBuf),
-    Renamed {
-        from: PathBuf,
-        to: PathBuf,
-    },
-}
-
-impl Change {
-    /// The path the change is about (where the library looks for its root).
-    pub fn path(&self) -> &std::path::Path {
-        match self {
-            Change::Removed(p) | Change::Added(p) | Change::Renamed { from: p, .. } => p,
-        }
-    }
 }
 
 /// What an operation was, for the words of its failure.
@@ -173,6 +153,12 @@ impl Viewer {
         fx: &mut Effects,
     ) -> Task<Msg> {
         match act {
+            Act::Ask => {
+                if !self.edits.busy && self.edits.renaming.is_none() {
+                    fx.ask_trash = self.current().cloned().map(|p| (p, self.index));
+                }
+                Task::none()
+            }
             Act::Trash => self.trash_shown(),
             Act::Undo => self.undo(),
             Act::Wallpaper(scope, spot) => self.set_wallpaper(scope, spot),
@@ -217,7 +203,6 @@ impl Viewer {
                 }
                 Task::none()
             }
-            Done::Restored(each) => self.restored(each, fx),
             Done::Renamed { from, result, undo } => self.renamed(from, result, undo, fx),
             Done::Wallpaper(result) => self.wallpaper_set(result),
             Done::WallpaperBack(result) => {
@@ -235,12 +220,10 @@ impl Viewer {
             Done::Trashed {
                 path,
                 result: Ok(()),
-            } => fx.changed.push(Change::Removed(path)),
-            Done::Restored(each) => fx.changed.extend(
-                each.into_iter()
-                    .filter(|(.., r)| r.is_ok())
-                    .map(|(p, ..)| Change::Added(p)),
-            ),
+            } => {
+                fx.changed.push(Change::Removed(path.clone()));
+                fx.trashed.push((path, 0));
+            }
             Done::Renamed {
                 from,
                 result: Ok(to),
