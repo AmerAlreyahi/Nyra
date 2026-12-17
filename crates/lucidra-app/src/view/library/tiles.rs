@@ -110,7 +110,13 @@ pub(super) fn section_head<'a>(
     let picked = match (state.select.active_in(which), lib.catalog.as_ref()) {
         (true, Some(cat)) => state
             .select
-            .day_counts(lib.select_stamp(), which, cat, lib.items_of(which), sections)
+            .day_counts(
+                lib.select_stamp(),
+                which,
+                cat,
+                lib.items_of(which),
+                sections,
+            )
             .get(sec as usize)
             .copied(),
         _ => None,
@@ -133,12 +139,12 @@ pub(super) fn section_head<'a>(
         parts.push(crate::select::view::day_link(sec, k, n, s));
     }
     container(dir::row(parts).spacing(10).align_y(Alignment::End))
-    .height(h)
-    .width(Fill)
-    .align_x(dir::start())
-    .align_y(Alignment::End)
-    .padding(Padding::ZERO.bottom(pad))
-    .into()
+        .height(h)
+        .width(Fill)
+        .align_x(dir::start())
+        .align_y(Alignment::End)
+        .padding(Padding::ZERO.bottom(pad))
+        .into()
 }
 
 /// A section heading's role (the canvas's 17 px semibold; the kit's nearest, 16 px).
@@ -242,6 +248,7 @@ pub(super) fn tile<'a>(
         let selecting = state.select.active();
         let r = lucidra_kit::anim::Reactive::new(pic, lucidra_kit::anim::Look::MEDIA)
             .radius(m::TILE_RADIUS)
+            .posed_if(state.select.posed(&key).then_some(1.0))
             .pick(lucidra_kit::anim::Pick {
                 selecting,
                 selected: selecting && state.select.has(&key),
@@ -329,12 +336,17 @@ pub(super) fn tile<'a>(
     // (the tile's frame never moves on hover or press: only its picture zooms, above)
     // (every grid's tile sends `Message::Tile`: the one place a press is decided; its keys while
     // it has the focus: the arrows, Space, Enter, Delete, Esc)
-    let stop = focus::press(b, m::TILE_RADIUS, Some(Message::Tile(item, key, from)))
-        .id(key.tile_id())
-        .keys(move |k, mods| {
+    let stop = focus::press(b, m::TILE_RADIUS, Some(Message::Tile(item, key, from))).keys(
+        move |k, mods| {
             crate::select::Act::of(k, mods)
                 .map(|a| Message::Select(crate::select::Msg::Key(item, key, from, a)))
-        });
+        },
+    );
+    // (only the keyboard's tile has an id: the arrows move the focus to it)
+    let stop = match state.select.cursor() == Some(key) {
+        true => stop.id(key.tile_id()),
+        false => stop,
+    };
     // (flow 7 §3.4: the tile's menu; while it is open the tile wears the board's 2 px accent
     // ring, AC-CTX-3)
     let id = it.id;

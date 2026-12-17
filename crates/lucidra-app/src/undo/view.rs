@@ -31,7 +31,11 @@ fn um(m: Msg) -> Message {
 /// The layer over the window: the Undo toast and a failure's line, empty at rest.
 pub fn layer<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     let failed = state.trash_failed.as_ref().map(|(_, line)| {
-        toast::toast(line.as_str(), toast::Tone::Error, lucidra_kit::tokens::radius::CARD)
+        toast::toast(
+            line.as_str(),
+            toast::Tone::Error,
+            lucidra_kit::tokens::radius::CARD,
+        )
     });
     let stack = state.undo.live().then(|| stack(state, s));
     if failed.is_none() && stack.is_none() {
@@ -82,8 +86,18 @@ fn stacked<'a>(n: usize, open: bool, s: &'static Strings) -> Element<'a, Message
     let width = toast::size_with_actions(&words, &[s.un_all]).width + 96.0;
     let chevron = lucidra_kit::focus::press(
         iced::widget::button(
-            container(icon(if open { Icon::ChevronDown } else { Icon::ChevronUp }, 13.0).color(c().text_sub))
-                .center(28.0),
+            container(
+                icon(
+                    if open {
+                        Icon::ChevronDown
+                    } else {
+                        Icon::ChevronUp
+                    },
+                    13.0,
+                )
+                .color(c().text_sub),
+            )
+            .center(28.0),
         )
         .padding(0.0)
         .style(|_, _| iced::widget::button::Style::default()),
@@ -105,8 +119,8 @@ fn stacked<'a>(n: usize, open: bool, s: &'static Strings) -> Element<'a, Message
         // (the list is open: the plates would only crowd it)
         true => pill,
         false => column![
-            gw::plate(width - 48.0, 5.0, 0.10),
-            gw::plate(width - 24.0, 5.0, 0.16),
+            gw::plate(width - 48.0, 6.0, 0.14),
+            gw::plate(width - 24.0, 6.0, 0.22),
             pill
         ]
         .align_x(Center)
@@ -136,12 +150,10 @@ fn item<'a>(state: &'a State, e: &'a Entry, s: &'static Strings) -> Element<'a, 
 
 /// The picture of a trashed file while it is still in memory, else a plain dot.
 fn thumb<'a>(state: &'a State, e: &Entry) -> Element<'a, Message> {
-    match e
-        .asset
-        .and_then(|id| match state.library.thumbs.peek(&id) {
-            Some(Thumb::Picture { handle, .. }) => Some(handle.clone()),
-            _ => None,
-        }) {
+    match e.asset.and_then(|id| match state.library.thumbs.peek(&id) {
+        Some(Thumb::Picture { handle, .. }) => Some(handle.clone()),
+        _ => None,
+    }) {
         Some(handle) => media::clip(
             image(handle)
                 .width(THUMB)

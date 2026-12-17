@@ -30,10 +30,12 @@ pub const CONFIRM_LIFT: f32 = 0.15;
 
 /// The page head's end while this grid is selecting: the hint, Select all and Done.
 pub fn mode_bar<'a>(s: &'static Strings) -> Element<'a, Message> {
+    // (both buttons as wide as the wider word: the board's 32 px buttons)
+    let w = kb::dialog_width(&[s.sel_all, s.sel_done]);
     dir::row([
         text::sub(Role::NOTE, s.sel_hint).into(),
-        kb::button(kb::label(s.sel_all), Kind::Elevated, Some(sm(Msg::All))),
-        kb::button(kb::label(s.sel_done), Kind::Accent, Some(sm(Msg::Done))),
+        kb::dialog(s.sel_all, w, Kind::Elevated, sm(Msg::All)),
+        kb::dialog(s.sel_done, w, Kind::Accent, sm(Msg::Done)),
     ])
     .spacing(8)
     .align_y(Center)
@@ -90,7 +92,10 @@ pub fn action_bar<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Mess
 pub fn day_words(n: u32, s: &Strings) -> String {
     match n {
         0 => String::new(),
-        n => format!(" · {}", i18n::fmt(s.sel_n, &[&crate::view::library::group(u64::from(n))])),
+        n => format!(
+            " · {}",
+            i18n::fmt(s.sel_n, &[&crate::view::library::group(u64::from(n))])
+        ),
     }
 }
 
@@ -103,7 +108,9 @@ pub fn day_link<'a>(sec: u32, n: u32, len: usize, s: &'static Strings) -> Elemen
     };
     let word = text(Role::NOTE, label).color(c().accent);
     focus::press(
-        button(word).padding([2.0, 6.0]).style(|_, _| button::Style::default()),
+        button(word)
+            .padding([2.0, 6.0])
+            .style(|_, _| button::Style::default()),
         radius::CONTROL,
         Some(msg),
     )
@@ -117,11 +124,12 @@ pub fn sweepable<'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let y = state.library.scroll.get(&which).map_or(0.0, |v| v.0);
-    let rect = state
-        .select
-        .sweep
-        .as_ref()
-        .map(|sw| (Point::new(sw.from.x, sw.from.y - y), Point::new(sw.to.x, sw.to.y - y)));
+    let rect = state.select.sweep.as_ref().map(|sw| {
+        (
+            Point::new(sw.from.x, sw.from.y - y),
+            Point::new(sw.to.x, sw.to.y - y),
+        )
+    });
     lucidra_kit::drag::area(content, rect, |s| sm(Msg::Sweep(s)))
 }
 
@@ -145,9 +153,12 @@ pub fn trash_card<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Mess
     ];
     let row = focus::press(
         button(
-            dir::row([icon(Icon::Trash, 16.0).color(c().text_sub).into(), words.into()])
-                .spacing(12)
-                .align_y(Center),
+            dir::row([
+                icon(Icon::Trash, 16.0).color(c().text_sub).into(),
+                words.into(),
+            ])
+            .spacing(12)
+            .align_y(Center),
         )
         .padding([8.0, 10.0])
         .width(Fill)

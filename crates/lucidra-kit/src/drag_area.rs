@@ -56,7 +56,11 @@ type T = iced::Theme;
 
 /// `p` (window coordinates) from `bounds`' top start corner, in the reading direction.
 fn local(bounds: Rectangle, p: Point, rtl: bool) -> Point {
-    let x = if rtl { bounds.x + bounds.width - p.x } else { p.x - bounds.x };
+    let x = if rtl {
+        bounds.x + bounds.width - p.x
+    } else {
+        p.x - bounds.x
+    };
     Point::new(x, p.y - bounds.y)
 }
 
@@ -103,7 +107,11 @@ impl<Message> Widget<Message, T, R> for Area<'_, Message> {
         let bounds = layout.bounds();
         let rtl = super::dir::rtl();
         let abs = |p: Point| {
-            let x = if rtl { bounds.x + bounds.width - p.x } else { bounds.x + p.x };
+            let x = if rtl {
+                bounds.x + bounds.width - p.x
+            } else {
+                bounds.x + p.x
+            };
             Point::new(x, bounds.y + p.y)
         };
         let (a, b) = (abs(a), abs(b));
@@ -112,7 +120,9 @@ impl<Message> Widget<Message, T, R> for Area<'_, Message> {
             Size::new((a.x - b.x).abs(), (a.y - b.y).abs()),
         );
         // (never outside the area: the part of the rectangle scrolled away is cut)
-        let Some(r) = r.intersection(&bounds) else { return };
+        let Some(r) = r.intersection(&bounds) else {
+            return;
+        };
         renderer.with_layer(bounds, |renderer| {
             renderer.fill_quad(
                 renderer::Quad {
@@ -169,7 +179,9 @@ impl<Message> Widget<Message, T, R> for Area<'_, Message> {
                 *grab = cursor.position_over(bounds).map(|p| (p, false));
             }
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                let Some((from, moved)) = grab.as_mut() else { return };
+                let Some((from, moved)) = grab.as_mut() else {
+                    return;
+                };
                 let far = position.distance(*from) >= SLOP;
                 if !*moved && far {
                     *moved = true;

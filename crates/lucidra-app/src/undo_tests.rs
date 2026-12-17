@@ -28,7 +28,13 @@ fn ac_sel_6_seven_trashed_show_the_newest_five() {
     assert_eq!(s.len(), 7);
     assert_eq!(
         names(&s, LIST),
-        ["IMG_2.heic", "IMG_3.heic", "IMG_4.heic", "IMG_5.heic", "IMG_6.heic"]
+        [
+            "IMG_2.heic",
+            "IMG_3.heic",
+            "IMG_4.heic",
+            "IMG_5.heic",
+            "IMG_6.heic"
+        ]
     );
 }
 
@@ -38,14 +44,25 @@ fn ac_sel_6_seven_trashed_show_the_newest_five() {
 fn ac_sel_6_undo_one_restores_only_that_file_and_the_next_one_joins() {
     let mut s = Stack::default();
     s.push_batch(files(0..7), Instant::now());
-    let e = s.take_one(std::path::Path::new("/pics/IMG_5.heic"), Instant::now()).unwrap();
+    let e = s
+        .take_one(std::path::Path::new("/pics/IMG_5.heic"), Instant::now())
+        .unwrap();
     assert_eq!(e.name, "IMG_5.heic");
     assert_eq!(s.len(), 6);
     assert_eq!(
         names(&s, LIST),
-        ["IMG_1.heic", "IMG_2.heic", "IMG_3.heic", "IMG_4.heic", "IMG_6.heic"]
+        [
+            "IMG_1.heic",
+            "IMG_2.heic",
+            "IMG_3.heic",
+            "IMG_4.heic",
+            "IMG_6.heic"
+        ]
     );
-    assert!(s.take_one(std::path::Path::new("/nope"), Instant::now()).is_none());
+    assert!(
+        s.take_one(std::path::Path::new("/nope"), Instant::now())
+            .is_none()
+    );
 }
 
 /// AC-SEL-6: Undo all takes everything, newest first (the order to put back), and clears the
@@ -84,7 +101,10 @@ fn ac_sel_6_the_toast_goes_after_8_s_unless_open_or_hovered() {
     assert!(!s.tick(later), "with the list open it stays");
     s.open = false;
     s.touch(later);
-    assert!(!s.tick(later + Duration::from_secs(7)), "the clock starts again when it lets go");
+    assert!(
+        !s.tick(later + Duration::from_secs(7)),
+        "the clock starts again when it lets go"
+    );
     assert!(s.tick(later + Duration::from_secs(9)));
     assert!(!s.live());
     s.push_batch(files(0..2), t0);
@@ -112,7 +132,10 @@ fn ac_sel_6_viewer_and_grid_share_one_stack() {
     let a = PathBuf::from("/pics/a.jpg");
     s.viewer.files = vec![a.clone(), PathBuf::from("/pics/b.jpg")];
     s.viewer.shown = true;
-    let done = Done::Trashed { path: a, result: Ok(()) };
+    let done = Done::Trashed {
+        path: a,
+        result: Ok(()),
+    };
     let _ = s.update(Message::Viewer(crate::viewer::Msg::Files(Act::Done(done))));
     assert_eq!(s.undo.len(), 1, "the Viewer's trash is on the app's stack");
     // the grid's

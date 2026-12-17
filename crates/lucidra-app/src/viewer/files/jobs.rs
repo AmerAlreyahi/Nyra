@@ -5,8 +5,8 @@
 use std::path::{Path, PathBuf};
 
 use lucidra_platform::fileop::Failure;
-use lucidra_platform::wallpaper::{Desktop, Previous, Scope, Spot, store};
 use lucidra_platform::rename;
+use lucidra_platform::wallpaper::{Desktop, Previous, Scope, Spot, store};
 
 use super::Done;
 

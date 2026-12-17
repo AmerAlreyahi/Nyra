@@ -42,9 +42,8 @@ pub fn dated_page<'a>(
     empty: impl Fn() -> Element<'a, Message> + 'a,
 ) -> Element<'a, Message> {
     let mode = state.settings.library.layout;
-    let switch = (kind == Body::Grid).then(|| {
-        crate::select::view::head_end(state, s, which, || layout_switch(state, s, mode))
-    });
+    let switch = (kind == Body::Grid)
+        .then(|| crate::select::view::head_end(state, s, which, || layout_switch(state, s, mode)));
     let content = move |k: &Body| -> Element<'a, Message> {
         match k {
             Body::Waiting => Space::new().width(Fill).height(Fill).into(),

@@ -202,12 +202,12 @@ impl State {
             self.current
                 .enter(widget_in, panel_in, Instant::now(), reduced);
         }
+        self.apply();
         // the selection follows the grid (a new catalog, filter or page), and the tile the keyboard
-        // went to takes the focus once it is built
+        // went to takes the focus once it is built (after `apply`: the language is current)
         self.select.relabel(crate::i18n::s());
         let focus = self.follow_select();
         let task = Task::batch([task, focus]);
-        self.apply();
         self.want_thumbs();
         // Recently played's covers, only while the Music page is on screen (owner 2026-12-12)
         if self.route() == Route::Music && !self.expanded() && !self.viewer.shown {

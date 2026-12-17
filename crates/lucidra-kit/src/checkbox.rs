@@ -35,11 +35,16 @@ pub fn checkbox<'a, Message: Clone + 'a>(
             },
             ..container::Style::default()
         });
-    let row = super::dir::row([square.into(), text(Role::ROW_DESC, label).color(c().text_sub).into()])
-        .spacing(space::GAP)
-        .align_y(Center);
+    let row = super::dir::row([
+        square.into(),
+        text(Role::ROW_DESC, label).color(c().text_sub).into(),
+    ])
+    .spacing(space::GAP)
+    .align_y(Center);
     super::focus::press(
-        button(row).padding([2.0, 0.0]).style(|_, _| button::Style::default()),
+        button(row)
+            .padding([2.0, 0.0])
+            .style(|_, _| button::Style::default()),
         radius::CONTROL,
         Some(on_press),
     )

@@ -61,19 +61,16 @@ pub fn word<'a, M: Clone + 'a>(label: &'a str, tone: Tone, on_press: M) -> Eleme
 pub fn close<'a, M: Clone + 'a>(on_press: M) -> Element<'a, M> {
     let side = 34.0;
     super::focus::press(
-        button(
-            container(icon(Icon::Close, 13.0).color(c().text))
-                .center(len(side)),
-        )
-        .padding(0.0)
-        .style(move |_, status| button::Style {
-            background: Some(match status {
-                button::Status::Hovered | button::Status::Pressed => c().elevated_hover.into(),
-                _ => c().elevated.into(),
+        button(container(icon(Icon::Close, 13.0).color(c().text)).center(len(side)))
+            .padding(0.0)
+            .style(move |_, status| button::Style {
+                background: Some(match status {
+                    button::Status::Hovered | button::Status::Pressed => c().elevated_hover.into(),
+                    _ => c().elevated.into(),
+                }),
+                border: Border::default().rounded(len(side) / 2.0),
+                ..button::Style::default()
             }),
-            border: Border::default().rounded(len(side) / 2.0),
-            ..button::Style::default()
-        }),
         radius::FULL,
         Some(on_press),
     )

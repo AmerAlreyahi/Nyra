@@ -150,6 +150,12 @@ impl<'a, M: 'a> Reactive<'a, M> {
         self
     }
 
+    /// `posed`, when there is a hover to pose.
+    pub fn posed_if(mut self, hover: Option<f32>) -> Self {
+        self.fixed = hover.or(self.fixed);
+        self
+    }
+
     /// Draws at this hover (0..1) whatever the pointer does.
     pub fn posed(mut self, hover: f32) -> Self {
         self.fixed = Some(hover);
@@ -328,11 +334,17 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Reactive<'_, M> {
         }
         if let Some(p) = &self.pick {
             // (the CPU renderer has no hover fade: the ring is there while the pointer is)
-            let ring = match fade::cpu() {
-                true => f32::from(u8::from(cursor.is_over(bounds))),
-                false => h,
+            let ring = match (fade::cpu(), self.fixed) {
+                (true, None) => f32::from(u8::from(cursor.is_over(bounds))),
+                _ => h,
             };
-            pick::draw(renderer, bounds, self.radius, super::super::dir::rtl(), p, ring);
+            // (a layer of its own: iced draws a layer's quads before its images, so the marks
+            // would land under the picture)
+            if let Some(clip) = bounds.intersection(viewport) {
+                renderer.with_layer(clip, |r| {
+                    pick::draw(r, bounds, self.radius, super::super::dir::rtl(), p, ring)
+                });
+            }
         }
     }
     fn mouse_interaction(

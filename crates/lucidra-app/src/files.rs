@@ -44,6 +44,7 @@ pub fn trash_many(paths: Vec<PathBuf>) -> Vec<(PathBuf, Result<(), Failure>)> {
 
 /// Each of `paths` put back from the OS trash (newest first is the caller's order), the OS trash
 /// listed ONCE for all of them (`restore_many`).
+#[allow(clippy::disallowed_methods)]
 pub fn restore_many(paths: Vec<PathBuf>) -> Vec<(PathBuf, Result<(), Failure>)> {
     let answers = lucidra_platform::trash::restore_many(&paths);
     paths.into_iter().zip(answers).collect()

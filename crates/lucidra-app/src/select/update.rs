@@ -42,6 +42,9 @@ pub enum Msg {
     Confirm,
     DontAsk,
     Cancel,
+    /// The tile the keyboard went to takes the focus (sent once it is built, so the tree it is
+    /// found in already carries its id).
+    FocusNow(Key),
     /// The worker's answer.
     Trashed(Vec<Target>, Vec<(std::path::PathBuf, Result<(), Failure>)>),
 }
@@ -112,7 +115,8 @@ impl State {
                 if let (Some(which), Some(cat)) = (grid, self.library.catalog.as_ref()) {
                     let (sections, _) = self.library.sections_of(which);
                     if let Some(&s) = sections.get(sec as usize) {
-                        self.select.day(which, cat, self.library.items_of(which), s, on);
+                        self.select
+                            .day(which, cat, self.library.items_of(which), s, on);
                     }
                 }
             }
@@ -149,6 +153,9 @@ impl State {
                 self.trash_cancelled();
                 return self.close_modal();
             }
+            Msg::FocusNow(key) => {
+                return iced::widget::operation::focus(iced::widget::Id::from(key.tile_id()));
+            }
             Msg::Trashed(files, answers) => return self.trashed(files, answers),
         }
         Task::none()
@@ -169,7 +176,11 @@ impl State {
         match act {
             Act::Toggle => self.select.toggle(which, key),
             Act::Open => return self.open_tile(item, key, from),
-            Act::Clear => self.select.clear(),
+            // (Esc with nothing selected is the window's: it ends a search, and so on)
+            Act::Clear => match self.select.active() {
+                true => self.select.clear(),
+                false => return self.update(Message::Escape),
+            },
             Act::Trash => {
                 // (the selection when the tile is part of one, else the tile)
                 let only = (!self.select.has(&key)).then_some(key);
@@ -187,7 +198,14 @@ impl State {
 
     /// An arrow: the keyboard's tile moves (and the selection extends from the anchor with Shift);
     /// the grid scrolls to show it and it takes the focus.
-    fn move_cursor(&mut self, which: Which, from: Key, dx: i32, dy: i32, extend: bool) -> Task<Message> {
+    fn move_cursor(
+        &mut self,
+        which: Which,
+        from: Key,
+        dx: i32,
+        dy: i32,
+        extend: bool,
+    ) -> Task<Message> {
         let shape = self.shape_of(Some(which));
         let Some(w) = self.library.laid_width(which) else {
             return Task::none();
@@ -201,8 +219,14 @@ impl State {
         let Some(k) = Selection::position(cat, order, &from) else {
             return Task::none();
         };
-        let Some(j) = keys::step(&grid, k as u32, dx, dy, lucidra_kit::dir::rtl(), order.len() as u32)
-        else {
+        let Some(j) = keys::step(
+            &grid,
+            k as u32,
+            dx,
+            dy,
+            lucidra_kit::dir::rtl(),
+            order.len() as u32,
+        ) else {
             return Task::none();
         };
         let to = Key::of(&cat.items[order[j as usize] as usize]);
@@ -224,7 +248,9 @@ impl State {
         match grid.place(j) {
             Some((_, ty, _, th)) if ty < y || ty + th > y + h => {
                 let want = if ty < y { ty - 8.0 } else { ty + th - h + 8.0 };
-                self.library.scroll_to(which, want.max(0.0)).map(Message::Library)
+                self.library
+                    .scroll_to(which, want.max(0.0))
+                    .map(Message::Library)
             }
             _ => Task::none(),
         }
@@ -246,7 +272,11 @@ impl State {
             return Task::none();
         };
         let grid = self.library.layout(which, w as f32, shape);
-        let (y, h) = self.library.scroll.get(&which).map_or((0.0, 0.0), |v| (v.0, v.1));
+        let (y, h) = self
+            .library
+            .scroll
+            .get(&which)
+            .map_or((0.0, 0.0), |v| (v.0, v.1));
         let lib = &self.library;
         let Some(cat) = lib.catalog.as_ref() else {
             return Task::none();
@@ -259,7 +289,7 @@ impl State {
             return Task::none();
         }
         self.select.focus = None;
-        iced::widget::operation::focus(iced::widget::Id::from(key.tile_id()))
+        Task::done(Message::Select(Msg::FocusNow(key)))
     }
 
     /// The selection follows the grid: another page clears it; a new catalog, a filter or a new
@@ -300,7 +330,11 @@ impl State {
         let Some(which) = grid else {
             return Task::none();
         };
-        let (y, h) = self.library.scroll.get(&which).map_or((0.0, 0.0), |v| (v.0, v.1));
+        let (y, h) = self
+            .library
+            .scroll
+            .get(&which)
+            .map_or((0.0, 0.0), |v| (v.0, v.1));
         match s {
             S::Start(p) => {
                 let base: HashSet<Key> = match lucidra_kit::wrap::held().command()
@@ -335,7 +369,8 @@ impl State {
             return;
         };
         let hits = drag::touched(&grid, sw.from, sw.to);
-        let (Some(cat), order) = (self.library.catalog.as_ref(), self.library.items_of(which)) else {
+        let (Some(cat), order) = (self.library.catalog.as_ref(), self.library.items_of(which))
+        else {
             return;
         };
         let mut keys = sw.base.clone();
@@ -357,10 +392,9 @@ impl State {
         let Some(sw) = self.select.sweep.as_mut() else {
             return Task::none();
         };
-        let dt = sw
-            .last
-            .replace(now)
-            .map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f32().min(0.05));
+        let dt = sw.last.replace(now).map_or(0.0, |t| {
+            now.saturating_duration_since(t).as_secs_f32().min(0.05)
+        });
         let speed = drag::scroll_speed(sw.view.y, sw.height);
         if speed == 0.0 || dt == 0.0 {
             return Task::none();
@@ -369,7 +403,11 @@ impl State {
         let content = self
             .laid(which, shape)
             .map_or(0.0, |g| g.height + self.clearance().max(16.0));
-        let (y, h) = self.library.scroll.get(&which).map_or((0.0, 0.0), |v| (v.0, v.1));
+        let (y, h) = self
+            .library
+            .scroll
+            .get(&which)
+            .map_or((0.0, 0.0), |v| (v.0, v.1));
         let to = (y + speed * dt).clamp(0.0, (content - h).max(0.0));
         if (to - y).abs() < 0.01 {
             return Task::none();
@@ -382,7 +420,11 @@ impl State {
     }
 
     /// The grid `which` as the view last laid it out.
-    fn laid(&self, which: Which, shape: crate::zoom::shape::Shape) -> Option<std::rc::Rc<crate::grid::Grid>> {
+    fn laid(
+        &self,
+        which: Which,
+        shape: crate::zoom::shape::Shape,
+    ) -> Option<std::rc::Rc<crate::grid::Grid>> {
         let w = self.library.laid_width(which)?;
         Some(self.library.layout(which, w as f32, shape))
     }

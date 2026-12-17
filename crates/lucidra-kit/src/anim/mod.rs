@@ -37,12 +37,12 @@ mod stagger;
 mod switch;
 
 pub use appear::Appear;
-pub use pick::Pick;
 pub use bars::{Edge, from_end, shift as bar_shift};
 pub use crossfade::Crossfade;
 pub use expand::Expand;
 pub use follow::Follow;
 pub use glide::{Glide, Morph, Thumb};
+pub use pick::Pick;
 pub use reactive::{Look, Reactive, Track};
 pub use slide::{Look as SlideLook, Slide};
 pub use stagger::Stagger;

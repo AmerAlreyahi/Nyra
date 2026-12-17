@@ -64,6 +64,8 @@ pub struct Selection {
     pub(super) sweep: Option<super::drag::Sweeping>,
     /// The tile that should have the keyboard focus once it is built.
     pub(super) focus: Option<Key>,
+    /// Goldens: draw this tile as hovered (the pointer cannot be put on a still render).
+    hover_pose: Option<Key>,
     /// "N selected" (the bar's words), made once per change, not per frame.
     label: String,
     label_for: (u64, usize),
@@ -82,6 +84,17 @@ impl std::fmt::Debug for Selection {
 }
 
 impl Selection {
+    /// Goldens: tile `key` is drawn as the pointer were over it (its hover check shows).
+    #[doc(hidden)]
+    pub fn pose_hover(&mut self, key: Key) {
+        self.hover_pose = Some(key);
+    }
+
+    /// Whether `key` is the posed tile.
+    pub fn posed(&self, key: &Key) -> bool {
+        self.hover_pose.as_ref() == Some(key)
+    }
+
     /// Selection mode: something is selected (there is no separate flag: the last deselect, Done,
     /// ✕ and Esc all end it).
     pub fn active(&self) -> bool {
@@ -193,9 +206,11 @@ impl Selection {
 
     /// The position of `key` in `order` (a scan: ≤ 100k compares, on a press).
     pub fn position(cat: &Catalog, order: &[u32], key: &Key) -> Option<usize> {
-        order
-            .iter()
-            .position(|&i| cat.items.get(i as usize).is_some_and(|it| Key::of(it) == *key))
+        order.iter().position(|&i| {
+            cat.items
+                .get(i as usize)
+                .is_some_and(|it| Key::of(it) == *key)
+        })
     }
 
     /// The range of `order` from the anchor to `to` (an index of `order`), inclusive, in the grid's
@@ -214,8 +229,11 @@ impl Selection {
             self.keys.clear();
         }
         self.keys.reserve(hi - lo + 1);
-        self.keys
-            .extend(order[lo..=hi].iter().map(|&i| Key::of(&cat.items[i as usize])));
+        self.keys.extend(
+            order[lo..=hi]
+                .iter()
+                .map(|&i| Key::of(&cat.items[i as usize])),
+        );
         if self.anchor.is_none() {
             self.anchor = order.first().map(|&i| Key::of(&cat.items[i as usize]));
         }
@@ -224,14 +242,7 @@ impl Selection {
     }
 
     /// Section `s` of `sections` (a day) selected, or not (Select day / Deselect day).
-    pub fn day(
-        &mut self,
-        which: Which,
-        cat: &Catalog,
-        order: &[u32],
-        s: Section,
-        on: bool,
-    ) {
+    pub fn day(&mut self, which: Which, cat: &Catalog, order: &[u32], s: Section, on: bool) {
         self.enter(which);
         let run = order
             .iter()
@@ -254,14 +265,19 @@ impl Selection {
         if self.keys.is_empty() {
             return;
         }
-        let kept: HashSet<Key> = order
-            .iter()
-            .filter_map(|&i| cat.items.get(i as usize))
-            .map(Key::of)
-            .filter(|k| self.keys.contains(k))
-            .collect();
+        // (one lookup per shown item; the set is rebuilt only when something dropped out)
+        let mut kept: Vec<Key> = Vec::with_capacity(self.keys.len());
+        kept.extend(
+            order
+                .iter()
+                .filter_map(|&i| cat.items.get(i as usize))
+                .map(Key::of)
+                .filter(|k| self.keys.contains(k)),
+        );
         if kept.len() != self.keys.len() {
-            self.keys = kept;
+            let mut set = HashSet::with_capacity(kept.len());
+            set.extend(kept);
+            self.keys = set;
         }
         // (the anchor and the keyboard's tile may be gone)
         self.anchor = self.anchor.filter(|a| self.keys.contains(a));

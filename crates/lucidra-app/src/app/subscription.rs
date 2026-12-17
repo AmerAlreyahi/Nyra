@@ -62,8 +62,7 @@ impl State {
         // (the Undo toast's clock and a failure's line: a slow beat only while one is up)
         if self.undo.live() || self.trash_failed.is_some() {
             subs.push(
-                lucidra_kit::motion::beats()
-                    .map(|t| Message::Undo(crate::undo::Msg::Beat(t))),
+                lucidra_kit::motion::beats().map(|t| Message::Undo(crate::undo::Msg::Beat(t))),
             );
         }
         if self.current.needs_beat(self.song_may_hide()) {

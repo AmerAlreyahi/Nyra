@@ -43,6 +43,10 @@ impl State {
                 return self.restore(all);
             }
             Msg::Last => {
+                // (the Viewer's own rename or wallpaper Undo answers Ctrl+Z first)
+                if self.viewer.shown && self.viewer.edits.undo.live() {
+                    return Task::none();
+                }
                 let last = self.undo.take_last_batch(now);
                 return self.restore(last);
             }
@@ -57,11 +61,9 @@ impl State {
             }
             Msg::Beat(t) => {
                 self.undo.tick(t);
-                if self
-                    .trash_failed
-                    .as_ref()
-                    .is_some_and(|(at, _)| t.saturating_duration_since(*at) >= crate::viewer::files::FAILED_FOR)
-                {
+                if self.trash_failed.as_ref().is_some_and(|(at, _)| {
+                    t.saturating_duration_since(*at) >= crate::viewer::files::FAILED_FOR
+                }) {
                     self.trash_failed = None;
                 }
             }
@@ -78,7 +80,9 @@ impl State {
         let places: Vec<(PathBuf, usize)> = entries.into_iter().map(|e| (e.path, e.at)).collect();
         let paths: Vec<PathBuf> = places.iter().map(|(p, _)| p.clone()).collect();
         Task::perform(
-            crate::jobs::blocking("lucidra-files-job", move || crate::files::restore_many(paths)),
+            crate::jobs::blocking("lucidra-files-job", move || {
+                crate::files::restore_many(paths)
+            }),
             move |r| {
                 let answers = r.unwrap_or_default();
                 Message::Undo(Msg::Restored(

@@ -70,7 +70,9 @@ pub fn step(grid: &Grid, k: u32, dx: i32, dy: i32, rtl: bool, len: u32) -> Optio
             let here = grid.rows.partition_point(|r| r.y + r.h <= y + 0.5);
             let rows = &grid.rows;
             let there = match dy > 0 {
-                true => (here + 1..rows.len()).find(|&i| matches!(rows[i].kind, Kind::Tiles { .. })),
+                true => {
+                    (here + 1..rows.len()).find(|&i| matches!(rows[i].kind, Kind::Tiles { .. }))
+                }
                 false => (0..here)
                     .rev()
                     .find(|&i| matches!(rows[i].kind, Kind::Tiles { .. })),

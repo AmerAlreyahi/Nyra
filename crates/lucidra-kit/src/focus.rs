@@ -316,10 +316,7 @@ impl<'a, Message: 'a> Stop<'a, Message> {
         self
     }
     fn live(&self) -> bool {
-        self.press.is_some()
-            || self.steps.is_some()
-            || self.arrows.is_some()
-            || self.keys.is_some()
+        self.press.is_some() || self.steps.is_some() || self.arrows.is_some() || self.keys.is_some()
     }
 }
 
@@ -452,10 +449,8 @@ impl<Message: Clone> Widget<Message, T, R> for Stop<'_, Message> {
         if !state.focused || shell.is_event_captured() {
             return;
         }
-        if let (
-            Some(keys),
-            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }),
-        ) = (&self.keys, event)
+        if let (Some(keys), Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })) =
+            (&self.keys, event)
             && let Some(m) = keys(key, *modifiers)
         {
             lead(true);

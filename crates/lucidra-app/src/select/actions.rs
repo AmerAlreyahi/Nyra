@@ -186,7 +186,10 @@ impl State {
             self.trash_failed = Some((self.now, line));
         }
         self.select.clear();
-        let changes: Vec<Change> = done.iter().map(|t| Change::Removed(t.path.clone())).collect();
+        let changes: Vec<Change> = done
+            .iter()
+            .map(|t| Change::Removed(t.path.clone()))
+            .collect();
         let task = self.library.changed_many(&changes).map(Message::Library);
         self.undo.push_batch(done, self.now);
         task

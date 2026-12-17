@@ -237,11 +237,20 @@ impl State {
                 self.favourite_shown()
             }
             // a library tile
-            (Place::Tile { item, id, file, from }, Action::Open | Action::Play) => {
-                self.open_tile(item, crate::select::Key { asset: id, file }, from)
-            }
+            (
+                Place::Tile {
+                    item,
+                    id,
+                    file,
+                    from,
+                },
+                Action::Open | Action::Play,
+            ) => self.open_tile(item, crate::select::Key { asset: id, file }, from),
             (Place::Tile { id, file, .. }, Action::Select) => {
-                self.select_msg(crate::select::Msg::Pick(crate::select::Key { asset: id, file }))
+                self.select_msg(crate::select::Msg::Pick(crate::select::Key {
+                    asset: id,
+                    file,
+                }))
             }
             (Place::Tile { id, file, .. }, Action::MoveToTrash) => {
                 let key = crate::select::Key { asset: id, file };

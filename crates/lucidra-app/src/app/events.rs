@@ -147,7 +147,9 @@ pub(super) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
                     "a" if free && !modifiers.shift() => {
                         Some(Message::Select(crate::select::Msg::AllKey))
                     }
-                    "z" if free && !modifiers.shift() => Some(Message::Undo(crate::undo::Msg::Last)),
+                    "z" if free && !modifiers.shift() => {
+                        Some(Message::Undo(crate::undo::Msg::Last))
+                    }
                     _ => None,
                 }
             }

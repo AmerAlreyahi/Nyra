@@ -103,7 +103,11 @@ pub fn draw(
         );
         return;
     }
-    let alpha = if p.selecting { 1.0 } else { hover.clamp(0.0, 1.0) };
+    let alpha = if p.selecting {
+        1.0
+    } else {
+        hover.clamp(0.0, 1.0)
+    };
     if alpha > 0.0 {
         let c0 = d.center();
         renderer.fill_quad(
@@ -119,7 +123,7 @@ pub fn draw(
                 },
                 ..renderer::Quad::default()
             },
-            Color::from_rgba8(8, 12, 24, 0.35 * alpha),
+            m::PICK_RING_FILL.scale_alpha(alpha),
         );
     }
 }

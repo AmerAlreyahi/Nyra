@@ -1231,19 +1231,35 @@ fn ac_ctx_1_library_places_show_their_rows_in_the_group_order() {
     open_menu(&mut s, photo, Point::new(10.0, 10.0));
     assert_eq!(
         actions(&s),
-        [Open, AddFavorite, Copy, ShowInFolder, OpenWith]
+        [
+            Open,
+            Select,
+            AddFavorite,
+            Copy,
+            ShowInFolder,
+            OpenWith,
+            MoveToTrash
+        ]
     );
     let m = s.ctx.as_ref().unwrap();
     assert_eq!(
         m.breaks(),
-        [false, true, true, true, false],
-        "Favorites and Copy are groups of their own"
+        [false, true, false, true, true, false, true],
+        "Select and Favorites, Copy and Move to Trash are groups of their own"
     );
     let video = tile(&s, "PXL_20261122_0614.mp4");
     open_menu(&mut s, video, Point::new(10.0, 10.0));
     assert_eq!(
         actions(&s),
-        [Play, AddFavorite, Copy, ShowInFolder, OpenWith],
+        [
+            Play,
+            Select,
+            AddFavorite,
+            Copy,
+            ShowInFolder,
+            OpenWith,
+            MoveToTrash
+        ],
         "a video plays"
     );
     let root = root_dir(&s, 0);

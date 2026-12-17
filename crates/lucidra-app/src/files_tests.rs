@@ -41,7 +41,8 @@ fn ac_sel_5_one_trash_path_guard() {
             if p.is_dir() {
                 stack.push(p);
             } else if p.extension().is_some_and(|x| x == "rs")
-                && p.file_name().is_some_and(|n| n != "files.rs" && n != "files_tests.rs")
+                && p.file_name()
+                    .is_some_and(|n| n != "files.rs" && n != "files_tests.rs")
             {
                 let s = std::fs::read_to_string(&p).unwrap();
                 if s.contains("platform::trash::trash")

@@ -240,7 +240,15 @@ fn ac_view_11_toolbar() {
 /// viewer/trash-undo: Del moved the photo to the trash, the next one (IMG_2042.HEIC, 3 of 127)
 /// shows, and "Moved to trash · Undo" sits over the toolbar (AC-TR-2; design
 /// `design/screens/viewer-trash-undo`).
-fn trash_undo_shown(s: &mut State, _: Direction) {
+fn trash_undo_shown(s: &mut State, d: Direction) {
+    folder_shown(s, d);
+    let gone = PathBuf::from("/photos/IMG_2041.HEIC");
+    s.undo
+        .push_batch(vec![trashed(gone, 1)], std::time::Instant::now());
+}
+
+/// The Viewer on IMG_2042.HEIC of a folder of 127 (the base of the file-edit toasts).
+fn folder_shown(s: &mut State, _: Direction) {
     static PX: OnceLock<Vec<u8>> = OnceLock::new();
     let (w, h) = (1920, 1280);
     let px = PX.get_or_init(|| rgba(Scene::Sunset, w, h, 1)).clone();
@@ -252,8 +260,6 @@ fn trash_undo_shown(s: &mut State, _: Direction) {
         (w, h, px),
         None,
     );
-    let gone = PathBuf::from("/photos/IMG_2041.HEIC");
-    s.undo.push_batch(vec![trashed(gone, 1)], std::time::Instant::now());
 }
 
 #[test]
@@ -283,7 +289,8 @@ fn ac_tr_2_trash_undo_counts() {
         trash_undo_shown(s, dir);
         for i in 0..2 {
             let path = PathBuf::from(format!("/photos/gone-{i}.jpg"));
-            s.undo.push_batch(vec![trashed(path, 1)], std::time::Instant::now());
+            s.undo
+                .push_batch(vec![trashed(path, 1)], std::time::Instant::now());
         }
     });
 }
@@ -291,7 +298,7 @@ fn ac_tr_2_trash_undo_counts() {
 /// AC-WP-4, AC-WP-5: "Set as wallpaper" over the toolbar, with Undo (the OS said what it replaced)
 /// and without (it did not): no button then.
 fn wallpaper_toast(s: &mut State, dir: Direction, undo: bool) {
-    trash_undo_shown(s, dir);
+    folder_shown(s, dir);
     s.viewer.edits = Default::default();
     let previous = undo.then(|| {
         vec![(
@@ -319,7 +326,7 @@ fn ac_wp_5_wallpaper_toast_without_undo() {
 
 /// F2: the title pill's name is a field (AC-TR-3).
 fn rename_shown(s: &mut State, dir: Direction) {
-    trash_undo_shown(s, dir);
+    folder_shown(s, dir);
     s.viewer.edits = Default::default();
     s.viewer.edits.renaming = Some(Renaming {
         text: match dir {

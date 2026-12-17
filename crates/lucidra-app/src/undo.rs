@@ -89,9 +89,9 @@ impl Stack {
     pub fn tick(&mut self, now: Instant) -> bool {
         let gone = !self.open
             && !self.hovered
-            && self
-                .since
-                .is_some_and(|at| now.saturating_duration_since(at) >= crate::viewer::files::UNDO_FOR);
+            && self.since.is_some_and(|at| {
+                now.saturating_duration_since(at) >= crate::viewer::files::UNDO_FOR
+            });
         if gone {
             self.close();
         }
