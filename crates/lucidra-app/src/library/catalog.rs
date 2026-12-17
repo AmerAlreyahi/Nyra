@@ -6,7 +6,13 @@ use super::*;
 impl Library {
     /// Starts the library: the catalog in `data`, thumbnails in `cache` (both off the UI thread
     /// from here on). Called once, from `State::start`.
-    pub fn start(&mut self, data: PathBuf, cache: Option<PathBuf>, s: &settings::Library) {
+    pub fn start(
+        &mut self,
+        data: PathBuf,
+        cache: Option<PathBuf>,
+        s: &settings::Library,
+        xmp: bool,
+    ) {
         let (to, from) = mpsc::unbounded();
         self.channel = NEXT_CHANNEL.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         *INBOX.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.channel, from));
@@ -15,6 +21,7 @@ impl Library {
             data,
             lucidra_library::Options {
                 skip_hidden: s.skip_hidden,
+                xmp,
                 // the start's rescan waits for the first catalog to be shown (`event`): it never
                 // competes with the first frame and the catalog load
                 scan_on_start: false,
@@ -93,10 +100,14 @@ impl Library {
                 .filter(|&i| cat.items[i as usize].favorite),
         );
         self.carry_hits(&cat);
+        self.carry_category(&cat);
         self.catalog = Some(cat.clone());
         self.make_music(&cat);
         self.reorder();
         self.search_again();
+        if !self.category.id.is_empty() {
+            self.send_category();
+        }
         self.music_stale = true;
     }
 
@@ -122,6 +133,7 @@ impl Library {
             Which::Videos => (&self.videos.sections, &self.videos.days),
             Which::Search => (&self.hits.ord.sections, &self.hits.ord.days),
             Which::Favorites => (&self.favorites.sections, &self.favorites.days),
+            Which::Category => (&self.category.ord.sections, &self.category.ord.days),
             Which::Folder(_) => (&[], &[]),
         }
     }
@@ -176,6 +188,7 @@ impl Library {
             Which::Videos => &self.videos.order,
             Which::Search => &self.hits.ord.order,
             Which::Favorites => &self.favorites.order,
+            Which::Category => &self.category.ord.order,
             Which::Folder(d) => self
                 .catalog
                 .as_ref()
@@ -204,6 +217,7 @@ impl Library {
             Which::Videos => self.videos.regrouped(by),
             Which::Search => self.hits.ord.regrouped(by),
             Which::Favorites => self.favorites.regrouped(by),
+            Which::Category => self.category.ord.regrouped(by),
             Which::Folder(_) => Ordered::default(),
         };
         // ponytail: the day cut is a copy of the Timeline's fields (some hundred KB at 100k);
@@ -226,7 +240,14 @@ impl Library {
             return c.grid.clone();
         }
         let grid = match (&self.catalog, which) {
-            (Some(cat), Which::Timeline | Which::Videos | Which::Search | Which::Favorites) => {
+            (
+                Some(cat),
+                Which::Timeline
+                | Which::Videos
+                | Which::Search
+                | Which::Favorites
+                | Which::Category,
+            ) => {
                 let ord = self.ordered(which, shape.grouping());
                 Grid::build(
                     ord.order.len(),

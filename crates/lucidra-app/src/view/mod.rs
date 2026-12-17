@@ -14,6 +14,7 @@ mod film_list;
 pub(crate) fn film_list_near() -> usize {
     film_list::NEAR
 }
+mod category;
 mod favorites;
 mod found;
 pub mod library;
@@ -209,6 +210,18 @@ pub fn view(state: &State) -> Element<'_, Message> {
             caption_layer(state, s)
         ]
         .into(),
+        Modal::ConfirmXmp(_) => stack![
+            modal::over_fading(
+                base,
+                || modal::card(confirm_xmp(state, s), REMOVE_W),
+                Message::CloseModal,
+                alpha,
+                shift,
+                ghost,
+            ),
+            caption_layer(state, s)
+        ]
+        .into(),
     };
     // The layers over the window are always there, empty and inert at rest: a layer that came and
     // went would change the root of the widget tree and reset every widget's state (a scrolled
@@ -292,6 +305,14 @@ fn confirm_over<'a>(
             shift,
             inert,
         ),
+        Some((Modal::ConfirmXmp(_), a, shift, inert)) => modal::over_fading(
+            under,
+            || modal::card(confirm_xmp(state, s), REMOVE_W),
+            Message::CloseModal,
+            a,
+            shift,
+            inert,
+        ),
         _ => under,
     }
 }
@@ -328,6 +349,31 @@ fn remove_folder<'a>(state: &'a State, id: i64, s: &'static Strings) -> Element<
                 button::label(s.m_remove),
                 Kind::Elevated,
                 Some(Message::RemoveFolderConfirmed(id)),
+            ),
+        ]),
+    ])
+}
+
+/// "Write tags to sidecar files?" confirm card (AC-TAG-13).
+fn confirm_xmp<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    use lucidra_kit::button::{self, Kind};
+    let body = i18n::fmt(s.xmp_confirm_d, &[&state.library.tagged_photos]);
+    modal::pad(vec![
+        modal::header(s.xmp_confirm_t, None, Message::CloseModal),
+        container(text::sub(Role::ROW_DESC, body))
+            .width(Fill)
+            .align_x(dir::start())
+            .into(),
+        modal::buttons(vec![
+            button::cancel(
+                button::label(s.m_cancel),
+                Kind::Elevated,
+                Message::CloseModal,
+            ),
+            button::button(
+                button::label(s.xmp_confirm_a),
+                Kind::Elevated,
+                Some(Message::ConfirmXmp),
             ),
         ]),
     ])
@@ -793,6 +839,14 @@ fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, 
         };
         return card(state, route, page);
     }
+    if let Route::Category(id) = route {
+        let page = category::page(state, s, id);
+        let page = match library::notice(state, s) {
+            Some(line) => column![page, line].into(),
+            None => page,
+        };
+        return card(state, route, page);
+    }
     if matches!(route, Route::Timeline | Route::Folders) {
         let body = match route {
             Route::Timeline => library::timeline(state, s),
@@ -845,6 +899,7 @@ fn card<'a>(
         }
         Route::Videos => !lib.videos.order.is_empty(),
         Route::Favorites => !lib.favorites.order.is_empty(),
+        Route::Category(_) => !lib.category.ord.order.is_empty(),
         Route::Music => lib.catalog.as_ref().is_some_and(|c| !c.songs.is_empty()),
         _ => false,
     };

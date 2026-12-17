@@ -21,6 +21,7 @@ fn ac_sr_4_every_value_is_a_parameter_never_part_of_the_text() {
         "year:2024 type:video camera:\"pixel 8\" artist:x album:y lens:z",
         "ext:jpg,png w:>=3440 h:<10 res:>=4k ratio:16:9 size:>1mb duration:<2m",
         "in:\"/pics/2026\" date:2024-06..2024-08 orient:square is:ultrawide",
+        "tag:cat -tag:dog is:selfie is:burst is:panorama tag:screenshot",
         "-wadi OR rum -type:raw",
     ] {
         let s = sql(q);

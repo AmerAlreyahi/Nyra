@@ -71,6 +71,7 @@ pub struct Scan<'a> {
     pub stamp: i64,
     pub threads: usize,
     pub skip_hidden: bool,
+    pub xmp: bool,
     pub cancel: &'a AtomicBool,
     pub gate: &'a Gate,
     pub tally: &'a Tally,
@@ -149,6 +150,20 @@ fn check(scan: &Scan<'_>, w: &mut Worker, f: Found) -> Option<Row> {
     match probe::facts(&f, &mut w.buf) {
         Ok(facts) => {
             scan.tally.changed.fetch_add(1, Ordering::Relaxed);
+            if scan.xmp
+                && facts.kind == crate::kind::Kind::Image
+                && let Some(asset_id) =
+                    crate::xmp::read::asset_id_from_file(&crate::xmp::sidecar_path(&f.path))
+                && asset_id != db::item_key(&facts.id)
+            {
+                return Some(Row::Rejoin {
+                    root: scan.root_id,
+                    rel: f.rel,
+                    mtime: f.mtime,
+                    facts: Box::new(facts),
+                    asset_id,
+                });
+            }
             Some(Row::Put {
                 root: scan.root_id,
                 rel: f.rel,

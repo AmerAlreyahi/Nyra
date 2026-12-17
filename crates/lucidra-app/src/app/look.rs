@@ -301,12 +301,15 @@ impl State {
         self.end_search();
         // the page slides in from the side the navigation came from (`nav_back`: Back)
         let forward = !std::mem::take(&mut self.nav_back);
+        if let Route::Category(id) = self.route() {
+            self.library.open_category(id);
+        }
         self.pages.go(self.route(), forward, self.now);
         // (only a page with a grid has tiles to bring in: no clock for the others)
         if self.shown_grid().is_some() {
             self.library.stagger.restart(self.now);
         }
-        self.settings.last_route = self.route().id().to_string();
+        self.settings.last_route = self.route().setting_id();
         self.remember();
     }
 

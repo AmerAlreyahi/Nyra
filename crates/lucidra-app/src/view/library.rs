@@ -124,6 +124,19 @@ impl Body {
     pub fn of_favorites(lib: &library::Library) -> Body {
         Body::of_list(lib, &lib.favorites.order)
     }
+
+    /// A smart category page's: waits while loading, empty when no item belongs, grid otherwise
+    /// (keeping Timeline chips visible even if a chip filter leaves zero items).
+    pub fn of_category(lib: &library::Library) -> Body {
+        match (
+            lib.loading() || lib.category.loading,
+            lib.category.all.is_empty(),
+        ) {
+            (true, _) => Body::Waiting,
+            (false, true) => Body::Empty,
+            (false, false) => Body::Grid,
+        }
+    }
 }
 
 /// The page while the catalog is not there yet (the first frame): the title alone, no spinner,

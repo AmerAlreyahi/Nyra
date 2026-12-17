@@ -12,6 +12,10 @@ impl State {
         };
         let mut viewer = Viewer::default();
         viewer.default_mode = settings.viewer.zoom_mode.into();
+        let mut library = Library::default();
+        if let Route::Category(id) = now {
+            library.category.id = id;
+        }
         let state = State {
             settings,
             history: History::new(now),
@@ -42,7 +46,7 @@ impl State {
             current: Current::default(),
             os_media: os_media::Controller::default(),
             focused: true,
-            library: Library::default(),
+            library,
             library_paths: None,
             wanted: None,
             os_scale: 1.0,
@@ -100,6 +104,10 @@ impl State {
                 Instant::now(),
             ),
             favorites_body: lucidra_kit::anim::Crossfade::pages(
+                crate::view::library::Body::Waiting,
+                Instant::now(),
+            ),
+            category_body: lucidra_kit::anim::Crossfade::pages(
                 crate::view::library::Body::Waiting,
                 Instant::now(),
             ),

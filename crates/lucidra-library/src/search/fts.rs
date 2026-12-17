@@ -9,8 +9,10 @@
 // ever does, set `meta.fts_built` to 0 after it and the next open rebuilds the index.
 use std::path::Path;
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::categories;
+use crate::kind::Kind;
 use crate::pathbytes;
 
 /// Migration 4: the table (words match by prefix, case and accents ignored), its delete trigger,
@@ -23,6 +25,59 @@ pub const MIGRATION: &str = r#"
         BEGIN DELETE FROM search_fts WHERE rowid = old.rowid; END;
     INSERT INTO meta(key, value) VALUES('fts_built', '0');
 "#;
+
+/// Builds the FTS `tags` column text for asset `id`: EN and AR names of every category it is in
+/// (rule and non-rejected model/user tags) plus any imported XMP keywords (`kw:<word>`).
+pub fn tags_for(
+    conn: &Connection,
+    id: &str,
+    kind: Kind,
+    size: Option<(u32, u32)>,
+    is_screenshot: bool,
+    is_selfie: bool,
+    is_burst: bool,
+) -> rusqlite::Result<String> {
+    let rules = categories::rule_categories_for(kind, size, is_screenshot, is_selfie, is_burst);
+    let mut st = conn.prepare_cached("SELECT tag, rejected FROM tags WHERE asset_id = ?1")?;
+    let mut rows = st.query(params![id])?;
+    let mut rejected = std::collections::HashSet::new();
+    let mut active_tags = Vec::new();
+    while let Some(r) = rows.next()? {
+        let tag = r.get_ref(0)?.as_str()?.to_string();
+        if r.get::<_, i64>(1)? != 0 {
+            rejected.insert(tag);
+        } else {
+            active_tags.push(tag);
+        }
+    }
+    let mut out = String::new();
+    let mut push = |s: &str| {
+        if !s.is_empty() {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(s);
+        }
+    };
+    for c in &rules {
+        if !rejected.contains(c.id) {
+            push(c.en);
+            push(c.ar);
+        }
+    }
+    for tag in &active_tags {
+        if let Some(kw) = tag.strip_prefix("kw:") {
+            push(kw);
+        } else if let Some(c) = categories::by_id(tag)
+            && !rejected.contains(c.id)
+            && !rules.iter().any(|rc| rc.id == c.id)
+        {
+            push(c.en);
+            push(c.ar);
+        }
+    }
+    Ok(out)
+}
 
 /// Writes the asset's row again from the asset and every path it has now (a file kept in two
 /// folders is found by both names; a copy that is gone is no longer found by its name). An asset
@@ -45,11 +100,48 @@ pub fn reindex(conn: &Connection, id: &str) -> rusqlite::Result<()> {
     if names_.is_empty() {
         return Ok(());
     }
+    let Some((rowid, kind_s, w, h, is_ss, is_sf, is_burst, title, artist, album, camera)) = conn
+        .prepare_cached(
+            "SELECT rowid, kind, width, height, coalesce(is_screenshot, 0), \
+             coalesce(is_selfie, 0), burst_id IS NOT NULL, title, artist, album, camera_model \
+             FROM assets WHERE id = ?1",
+        )?
+        .query_row(params![id], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<u32>>(2)?,
+                r.get::<_, Option<u32>>(3)?,
+                r.get::<_, i64>(4)? != 0,
+                r.get::<_, i64>(5)? != 0,
+                r.get::<_, i64>(6)? != 0,
+                r.get::<_, Option<String>>(7)?,
+                r.get::<_, Option<String>>(8)?,
+                r.get::<_, Option<String>>(9)?,
+                r.get::<_, Option<String>>(10)?,
+            ))
+        })
+        .optional()?
+    else {
+        return Ok(());
+    };
+    let kind = Kind::of_str(&kind_s).unwrap_or(Kind::Image);
+    let tags = tags_for(conn, id, kind, w.zip(h), is_ss, is_sf, is_burst)?;
     conn.prepare_cached(
         "INSERT INTO search_fts(rowid, asset_id, filename, path, tags, title, artist, album, camera) \
-         SELECT rowid, id, ?2, ?3, '', title, artist, album, camera_model FROM assets WHERE id = ?1",
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?
-    .execute(params![id, names_.join(" "), dirs.join(" ")])?;
+    .execute(params![
+        rowid,
+        id,
+        names_.join(" "),
+        dirs.join(" "),
+        tags,
+        title,
+        artist,
+        album,
+        camera,
+    ])?;
     Ok(())
 }
 
