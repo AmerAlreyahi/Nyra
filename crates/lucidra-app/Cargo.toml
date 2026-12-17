@@ -16,6 +16,9 @@ build = "build.rs"
 default = ["turbo"]
 turbo = ["lucidra-media/turbo"]
 avif = ["lucidra-media/avif"]
+# CI's N to N+1 update test (`nyra --self-test-update`, feed / key / version overrides from the
+# environment): never in a release build.
+update-e2e = ["lucidra-update/update-e2e"]
 
 [lib]
 path = "src/lib.rs"
@@ -33,6 +36,8 @@ lucidra-library = { path = "../lucidra-library" }
 lucidra-platform = { path = "../lucidra-platform" }
 lucidra-sources = { path = "../lucidra-sources" }
 lucidra-ext = { path = "../lucidra-ext" }
+# The automatic updater (ADR 0026): feed, signature checks, download, per-installer apply.
+lucidra-update = { path = "../lucidra-update" }
 # The build's git hash (About); a crate of its own so only its readers rebuild per commit.
 lucidra-build-id = { path = "../lucidra-build-id" }
 # The UI toolkit (ADR 0001): the same iced the kit builds, with the kit's features (wgpu +

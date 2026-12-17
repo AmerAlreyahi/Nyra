@@ -26,6 +26,7 @@ pub mod route;
 pub mod search_window;
 pub mod settings_search;
 pub mod trace;
+pub mod updates;
 pub mod video;
 pub mod view;
 pub mod viewer;
@@ -37,6 +38,10 @@ pub use app::{Message, Options, State};
 /// Runs the library window until it closes.
 pub fn run(options: Options) -> iced::Result {
     // the bundled faces (Inter, Noto Sans Arabic, JetBrains Mono, the icons) into iced's font system
+    // a new version that never started well is put back before anything else (ADR 0026 §8)
+    if !options.no_settings && updates::boot(lucidra_core::paths::cache_dir()) {
+        return Ok(());
+    }
     lucidra_kit::text::load();
     let start = app::load(&options);
     let window = State::window_settings(&start.settings, &lucidra_platform::monitors::work_areas());

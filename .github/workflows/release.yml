@@ -1,0 +1,103 @@
+# Nyra release (ADR 0026 §10): run by hand by the owner with the version. Builds every package with
+# ci.yml's jobs, signs the update files in the `release` Environment (the owner approves), and makes
+# a DRAFT release. It never publishes (AGENTS.md rule 3): publishing is the moment users start
+# updating, so the owner installs the draft first.
+name: Release (draft)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. 0.2.0 (must equal the workspace version)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # The gate on all OS and the installable packages (ci.yml `app-build`), with release MSIX versions.
+  build:
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+
+  sign:
+    name: sign and collect
+    needs: build
+    runs-on: ubuntu-latest
+    # The owner is the required reviewer of this Environment, which also holds the signing secrets.
+    environment: release
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: The version is the workspace version, and not released yet
+        run: |
+          cargo_v=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' Cargo.toml)
+          [ "$cargo_v" = "$VERSION" ] || { echo "::error::input $VERSION, Cargo.toml $cargo_v"; exit 1; }
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::not a plain X.Y.Z"; exit 1; }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: nyra-*
+          path: collected
+          merge-multiple: true
+      - name: The update files and the checksums
+        run: |
+          cd collected
+          # (the test builds' README says "not a release")
+          rm -f README-run.txt
+          python3 ../scripts/update/make-manifest.py "$VERSION" .
+          cat nyra-update.json
+      - name: Sign (minisign, the owner's keys)
+        env:
+          UPDATE_MINISIGN_KEY: ${{ secrets.UPDATE_MINISIGN_KEY }}
+          UPDATE_MINISIGN_PASSWORD: ${{ secrets.UPDATE_MINISIGN_PASSWORD }}
+        run: |
+          cd collected
+          if [ -z "$UPDATE_MINISIGN_KEY" ]; then
+            echo "::warning::UPDATE_MINISIGN_KEY is not set: the draft is UNSIGNED and no copy of Nyra will accept it as an update"
+            sha256sum -- * > SHA256SUMS.txt
+            exit 0
+          fi
+          sudo apt-get install -y --no-install-recommends minisign
+          umask 077
+          key=$(mktemp)
+          printf '%s\n' "$UPDATE_MINISIGN_KEY" > "$key"
+          # every file an update downloads, and the manifest itself (the app checks both)
+          for f in Nyra-Setup-x64.exe Nyra-x64.msix nyra-windows-x64.tar.gz nyra-linux-x64.tar.gz \
+                   nyra-x86_64.AppImage Nyra-macos-arm64.app.tar.gz nyra-update.json; do
+            printf '%s\n' "$UPDATE_MINISIGN_PASSWORD" | minisign -S -s "$key" -m "$f" -x "$f.minisig" -t "nyra $VERSION"
+          done
+          rm -f "$key"
+          sha256sum -- * > SHA256SUMS.txt
+      # ponytail: the update-e2e job (spec AC-UPD-1: N to N+1 per channel on each OS) is not wired here
+      # yet; add `needs: update-e2e` to `draft` when it exists (docs/specs/updates.md "Guard" 6).
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-files
+          path: collected/
+          if-no-files-found: error
+          retention-days: 14
+
+  draft:
+    name: draft release
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-files
+          path: files
+      - name: Create the DRAFT release (never published by CI)
+        run: |
+          gh release create "v$VERSION" files/* --repo "$GITHUB_REPOSITORY" --draft \
+            --target "$GITHUB_SHA" --title "Nyra $VERSION" \
+            --notes "Draft. Install each package from this page and check it updates before publishing."

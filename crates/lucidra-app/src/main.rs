@@ -15,6 +15,9 @@
 //! - `--self-test-image <file>`: decodes `<file>` through the Viewer's pipeline (header, embedded
 //!   preview, screen level for a 2560 × 1440 stage, full level), prints `PERF` lines and exits 0
 //!   (1 when it does not decode); no window (CI's smoke, AC-VIEW-12).
+//! - `--self-test-update` (only built with the `update-e2e` feature): check, download, verify and
+//!   apply an update from the feed named in `NYRA_UPDATE_FEED` as on quit; exits 0, or non-zero
+//!   with the name of the check that refused on stderr (CI's N to N+1 job, AC-UPD-1).
 //! - `<path>`: opens an image (the Viewer, with its folder), a folder (its first image) or music
 //!   (the player). This is how the OS's "Open with" and file associations start Nyra. A
 //!   relative path is made absolute against the working directory. After `--` every argument is
@@ -94,6 +97,17 @@ fn main() -> ExitCode {
                     return ExitCode::from(2);
                 };
                 return self_test_video(std::path::Path::new(&file));
+            }
+            // CI's N to N+1 job only (feature `update-e2e`, never in a release build)
+            #[cfg(feature = "update-e2e")]
+            "--self-test-update" => {
+                return match lucidra_app::updates::self_test() {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(e) => {
+                        eprintln!("nyra: update refused or failed ({}): {e}", e.check());
+                        ExitCode::FAILURE
+                    }
+                };
             }
             "--self-test-audio" => {
                 let Some(file) = args.next() else {

@@ -49,6 +49,7 @@ impl State {
             screen: None,
             ctx: None,
             ctx_failed: None,
+            updates: Default::default(),
             now: Instant::now(),
             pages: lucidra_kit::anim::Switch::page(now, Instant::now()),
             nav_back: false,
@@ -146,6 +147,10 @@ impl State {
         // (the real wallpaper only here: `State::new`, which tests and goldens use, holds none)
         state.viewer.desktop = std::sync::Arc::from(lucidra_platform::wallpaper::system());
         state.measure = options.measure_startup;
+        // (the updater only in a real run: not for `--no-settings` smoke runs, perf runs and tests)
+        if !options.no_settings && options.measure_startup.is_none() {
+            state.updates = crate::updates::Updates::new(lucidra_core::paths::cache_dir());
+        }
         // (the endpoint's listener thread starts now: a launch that came meanwhile waited in its
         // queue)
         if let Some(primary) = &options.instance {

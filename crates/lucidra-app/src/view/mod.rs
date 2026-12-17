@@ -220,6 +220,8 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let menu = context::layer(state, lucidra_kit::context_menu::Face::Flat, s);
     // a menu's launch that failed, in words, until dismissed (no timer)
     let failure = context::failure(state, s);
+    // the updater's quiet toast (waits while a film or a slideshow covers the window)
+    let update_notice = crate::updates::view::notice(state, s);
     // the drop target while files are held over the window (it takes no press of its own)
     let target = state.drop_over.view(state.now, None, |_| drop_target());
     let none = || Space::new().into();
@@ -228,6 +230,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
         window,
         menu.unwrap_or_else(none),
         failure.unwrap_or_else(none),
+        update_notice.unwrap_or_else(none),
         copied.unwrap_or_else(none),
         target.unwrap_or_else(none),
     ]

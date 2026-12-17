@@ -542,6 +542,7 @@ impl State {
                     crate::warm::later(crate::warm::AFTER, crate::warm::Step::Start)
                         .map(Message::Warm),
                     snap::install(id),
+                    self.updates.start(&self.settings),
                     self.viewer.opened_window(id).map(Message::Viewer),
                     window::scale_factor(id).map(Message::Scale),
                     window::monitor_size(id).map(Message::MonitorSize),
@@ -587,6 +588,7 @@ impl State {
                 self.apply();
                 self.remember();
             }
+            Message::Updates(msg) => self.updates.update(msg, self.now),
             Message::Focus(on) => {
                 self.focused = on;
                 // (minimised or not: the film's pictures are held back while nobody sees them)
@@ -594,6 +596,7 @@ impl State {
                     (true, _) => {
                         self.video.set_hidden(false);
                         self.viewer.set_hidden(false);
+                        return self.updates.on_focus(&self.settings, self.now);
                     }
                     (false, Some(id)) => {
                         return window::is_minimized(id)

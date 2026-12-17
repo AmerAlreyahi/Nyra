@@ -16,6 +16,8 @@ sed -e "s/@VERSION@/$version/" -e "s/@BUILD@/$build/" "$root/packaging/macos/Inf
 plutil -lint "$app/Contents/Info.plist"
 install -m 644 "$root/packaging/icons/nyra.icns" "$app/Contents/Resources/nyra.icns"
 printf 'APPL????' > "$app/Contents/PkgInfo"
+# how Nyra was installed: the updater swaps the whole bundle (ADR 0026); before the signature below
+echo dmg > "$app/Contents/Resources/channel"
 mkdir -p "$app/Contents/Resources/LICENSES" "$stage/LICENSES"
 cp "$root"/LICENSES/* "$app/Contents/Resources/LICENSES/"
 cp "$root"/LICENSES/* "$stage/LICENSES/"
