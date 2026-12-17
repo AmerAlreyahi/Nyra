@@ -565,3 +565,15 @@ fn ac_sa2_4_recent_searches_are_eight_newest_first_and_remembered() {
     let junk: Settings = toml::from_str("[general]\nrecent_searches = [\"x\", 3, \"\"]\n").unwrap();
     assert_eq!(junk.general.recent_searches, ["x"]);
 }
+
+/// AC-TAG-13: `smart.xmp` is off by default, round-trips, and junk reads as false.
+#[test]
+fn ac_tag_13_smart_xmp_setting_defaults_off_and_is_lenient() {
+    let mut s = Settings::default();
+    assert!(!s.smart.xmp);
+    s.smart.xmp = true;
+    let back: Settings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
+    assert!(back.smart.xmp);
+    let junk: Settings = toml::from_str("[smart]\nxmp = \"yes\"\n").unwrap();
+    assert!(!junk.smart.xmp);
+}

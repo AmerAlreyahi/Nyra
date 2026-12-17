@@ -725,6 +725,15 @@ fn lenient_searches<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::E
     })
 }
 
+/// Settings › Library › Smart categories (docs/specs/tagging.md).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Smart {
+    /// Write tags to XMP sidecars next to each photo (AC-TAG-13; off by default).
+    #[serde(deserialize_with = "lenient")]
+    pub xmp: bool,
+}
+
 /// Everything Lucidra remembers between runs (global scope, spec §11).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -737,6 +746,7 @@ pub struct Settings {
     pub video: Video,
     pub library: Library,
     pub general: General,
+    pub smart: Smart,
     /// The last page shown (a route id; the app ignores one it does not know).
     #[serde(deserialize_with = "lenient")]
     pub last_route: String,
