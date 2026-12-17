@@ -1,6 +1,6 @@
 # FIX-RAIL — drag the Timeline year rail
 
-- Status: spec, owner OK 2026-12-17. Part of [v0.2](v0.2.md), step 2.
+- Status: spec, owner OK 2026-12-17. Part of v0.2, step 2.
 - Owner report: the year rail's thumb moves with the mouse wheel but cannot be dragged.
 - Cause (internal study `docs/research/2026-12-17-reported-bugs.md` §2): drag was never built
   (`library-1.md` out of scope 12 and difference 6). `lucidra-kit/src/scroll.rs` already holds the
