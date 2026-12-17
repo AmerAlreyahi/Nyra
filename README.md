@@ -14,12 +14,12 @@ beautiful, searchable library. No cloud. No import step. No account.**
 
 </div>
 
-> **Version 0.1.0, the first public release.** Download it from the
-> [latest release](https://github.com/AmerAlreyahi/Nyra/releases/latest): a Windows installer or
-> portable zip, a Linux AppImage or tarball, and a macOS disk image (Apple Silicon). The builds
-> are not code-signed yet, so Windows SmartScreen and macOS Gatekeeper will ask before the first
-> start. The self-hosted sources (Immich, Navidrome / OpenSubsonic, Jellyfin) and SIQE come next,
-> in v0.2 (see the roadmap below).
+> **Version 0.1.0, the first public release, is in the works.** It brings the viewer, player and
+> library together with smart categories, people, multi-select, Saver mode and automatic updates,
+> so every later version reaches you by itself. Builds will appear on the
+> [releases page](https://github.com/AmerAlreyahi/Nyra/releases): a Windows installer or portable
+> zip, a Linux AppImage or tarball, and a macOS disk image (Apple Silicon). Until then you can try
+> the test builds from the [CI runs](https://github.com/AmerAlreyahi/Nyra/actions/workflows/ci.yml).
 
 ## What Nyra is
 
@@ -133,9 +133,11 @@ Architecture overview: [docs/architecture.md](docs/architecture.md) · Decisions
 | Version | Content |
 |---|---|
 | v0.0 | Design system, screen designs, technical spikes |
-| **v0.1.0** (released) | Image viewer, video and audio player, library: timeline, search, albums, wallpaper |
-| v0.2 | Self-hosted sources (Immich, Navidrome / OpenSubsonic, Jellyfin) and the extension host with SIQE |
-| v0.3 | Organise: duplicates, map, batch tools |
+| **v0.1.0** (in progress) | Viewer, player and library; smart categories and people (on this PC), multi-select, Trash restore, Saver mode, onboarding, automatic updates |
+| v0.2 | Immich and cloud photo services |
+| v0.3 | Music servers (Navidrome / OpenSubsonic) and playing links |
+| v0.4 | Jellyfin |
+| v0.5 | AI features through extensions (SIQE, your own API keys) |
 | v1.0 | Signed installers on all three platforms; the Microsoft Store |
 
 Live tracking: the [milestones](https://github.com/AmerAlreyahi/Nyra/milestones) and
