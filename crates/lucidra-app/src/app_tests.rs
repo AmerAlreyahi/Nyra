@@ -892,6 +892,7 @@ fn ac_ml_3_the_indexing_line_appears_its_bar_glides_and_it_leaves() {
         found: 100,
         done,
         walked: true,
+        paused: false,
     };
     let at = s.now;
     let _ = s.update(Message::Library(Msg::In(Inbox::Event(Event::Progress(p(

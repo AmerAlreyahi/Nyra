@@ -256,6 +256,7 @@ fn indexing(s: &mut State) {
         found: 3470,
         done: 2914,
         walked: true,
+        paused: false,
     });
     // (the line has come in and its bar has glided to its share)
     s.sync_indexing();

@@ -524,6 +524,7 @@ impl State {
                     iced::theme::Mode::None => None,
                 };
             }
+            Message::OsSaver(on) => self.os_saver(on),
             Message::Chrome(event) => return self.chrome(event, Instant::now()),
             Message::Warm(step) => {
                 let busy = self.viewer.shown || self.video.covers();
@@ -532,7 +533,12 @@ impl State {
             Message::Opened(id) => {
                 self.window = Some(id);
                 if let Some((data, cache)) = self.library_paths.take() {
-                    self.library.start(data, cache, &self.settings.library);
+                    self.library.start(
+                        data,
+                        cache,
+                        &self.settings.library,
+                        crate::saver::hold_bits(),
+                    );
                 }
                 self.video.opened_window(id);
                 return Task::batch([
