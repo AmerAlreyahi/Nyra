@@ -215,6 +215,8 @@ pub enum Msg {
     /// ♥ on or off for an item (by its asset id): shown at once, written on the db thread
     /// (AC-FAV-1, AC-FAV-4).
     Favorite(Id, bool),
+    /// Settings › Library › Smart categories (the app routes it: it needs the settings).
+    Smart(crate::smart::Msg),
 }
 
 /// What the library threads send (one channel for all of it).
@@ -237,6 +239,10 @@ pub enum Inbox {
     CacheUsed(u64),
     /// The user's standard media folders that exist and hold something (`lucidra_core::folders`).
     Found(Vec<lucidra_core::folders::Found>),
+    /// The tagging run's progress or end (`lucidra_library::tagging`).
+    Tag(lucidra_library::tagging::driver::Event),
+    /// The model download's progress or end.
+    Download(crate::smart::Dl),
 }
 
 /// What the app does for the library (it owns the Viewer, the Player and the settings).
@@ -361,6 +367,8 @@ pub struct Library {
     pub favorites: Ordered,
     /// The open smart category page's state.
     pub category: category::CategoryView,
+    /// Smart categories: the status row's state and the tagging controller.
+    pub smart: crate::smart::Smart,
     /// The Search page's query and results.
     pub hits: search::Hits,
     /// The standard media folders found on this computer (offered, never added on their own),
@@ -461,6 +469,7 @@ impl Default for Library {
             videos: Ordered::default(),
             favorites: Ordered::default(),
             category: category::CategoryView::default(),
+            smart: Default::default(),
             hits: search::Hits::default(),
             found: Vec::new(),
             unticked: HashSet::new(),

@@ -15,27 +15,41 @@ pub struct Feature {
     pub whither: Words,
     pub on: fn(&Settings) -> bool,
     /// The switch in the table's state column: the message that turns the feature `on` or off
-    /// (one message per setting, however many places show it: AC-SET2-4).
-    pub set: fn(bool) -> Message,
+    /// (one message per setting, however many places show it: AC-SET2-4). `None`: it has no
+    /// setting (a download the user asks for each time).
+    pub set: Option<fn(bool) -> Message>,
     /// On in a fresh profile. Only the update check (owner exception to rule 4, 2026-12-17: ADR
     /// 0026); every other feature is off until the user turns it on.
     pub default_on: bool,
 }
 
 /// The update check (ADR 0026, `lucidra-update`): one request about once a day, at start-up and
-/// when a window gains the focus, switch `general.update_check`.
+/// when a window gains the focus, switch `general.update_check`; and the model download of Smart
+/// categories (ADR 0022 §9): one request for one file, made only when the user presses a button
+/// that names its size (AC-TAG-7a). It never runs on its own, so it is never "on" and has no
+/// switch.
 ///
 /// ponytail: map tiles, online video links and self-hosted sources (board
 /// `SettingsModal-Privacy`) join with their features, each as one entry here (its `set` message
 /// included: the page draws the switch from it).
-pub const FEATURES: [Feature; 1] = [Feature {
-    name: |s| s.net_update_name,
-    what: |s| s.net_update_what,
-    whither: |s| s.net_update_whither,
-    on: |s| s.general.update_check,
-    set: Message::UpdateCheck,
-    default_on: true,
-}];
+pub const FEATURES: [Feature; 2] = [
+    Feature {
+        name: |s| s.net_update_name,
+        what: |s| s.net_update_what,
+        whither: |s| s.net_update_whither,
+        on: |s| s.general.update_check,
+        set: Some(Message::UpdateCheck),
+        default_on: true,
+    },
+    Feature {
+        name: |s| s.net_model_name,
+        what: |s| s.net_model_what,
+        whither: |s| s.net_model_whither,
+        on: |_| false,
+        set: None,
+        default_on: false,
+    },
+];
 
 #[cfg(test)]
 #[path = "network_tests.rs"]

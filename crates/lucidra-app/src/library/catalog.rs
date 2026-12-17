@@ -13,13 +13,15 @@ impl Library {
         s: &settings::Library,
         hold: u8,
         xmp: bool,
+        smart: &settings::Smart,
     ) {
         let (to, from) = mpsc::unbounded();
         self.channel = NEXT_CHANNEL.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         *INBOX.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.channel, from));
         let events = to.clone();
         self.data = Some(data.clone());
-        self.handle = Some(lucidra_library::Library::start(
+        let data_for_smart = data.clone();
+        let handle = lucidra_library::Library::start(
             data,
             lucidra_library::Options {
                 skip_hidden: s.skip_hidden,
@@ -33,7 +35,15 @@ impl Library {
             move |e| {
                 let _ = events.unbounded_send(Inbox::Event(e));
             },
-        ));
+        );
+        self.smart.start(
+            data_for_smart,
+            cache.clone(),
+            to.clone(),
+            handle.tag_sink(),
+            smart,
+        );
+        self.handle = Some(handle);
         if let Some(dir) = &cache {
             trim_later(dir.clone(), s.cache_bytes(), to.clone());
         }

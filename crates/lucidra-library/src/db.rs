@@ -195,6 +195,12 @@ pub const UNDO_MIGRATION_5: &str = "
     ALTER TABLE roots DROP COLUMN volume;
     ALTER TABLE asset_paths DROP COLUMN file_key;";
 
+/// The catalog key of an item as text (an item id is 32 bytes; tags, bursts and ML state are keyed
+/// by it, and it never changes: ADR 0024).
+pub fn item_key(id: &Id) -> String {
+    ident::hex(id)
+}
+
 /// Why the catalog did not open.
 #[derive(Debug)]
 pub enum Error {
@@ -640,6 +646,23 @@ impl Writer {
         Ok(n)
     }
 
+    /// Writes one tagging result (all of it or nothing, ADR 0022 §6).
+    pub fn tag(&mut self, w: &crate::tagging::store::Write) -> rusqlite::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        crate::tagging::store::apply(&tx, w, now_ms())?;
+        tx.commit()
+    }
+
+    /// Whether root `id`'s files are tagged (Settings › Library › Smart categories › Folders).
+    /// Its existing tags stay either way (AC-TAG-6f).
+    pub fn set_smart_root(&self, id: i64, on: bool) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE roots SET smart = ?2, updated_at = ?3 WHERE id = ?1 AND smart != ?2",
+            params![id, i64::from(on), now_ms()],
+        )?;
+        Ok(())
+    }
+
     /// Marks item `id` as a favourite (or not), logged. Keyed by the item's permanent id, so a
     /// rename, a move or an edit keeps it (AC-FAV-1, AC-ID-1). Returns whether an asset changed.
     pub fn set_favorite(&self, id: &Id, on: bool) -> rusqlite::Result<bool> {
@@ -788,32 +811,14 @@ impl Writer {
                 ])?;
             }
 
-            let mut rej_upd =
-                tx.prepare_cached("UPDATE tags SET rejected = 1 WHERE asset_id = ?1 AND tag = ?2")?;
-            let mut rej_ins = tx.prepare_cached(
-                "INSERT OR IGNORE INTO tags(asset_id, tag, source, rejected) \
-                 VALUES(?1, ?2, 3, 1)",
-            )?;
             for (asset_id, cats) in &batch.rejections {
                 for &cat in cats {
-                    rej_upd.execute(params![asset_id, cat])?;
-                    rej_ins.execute(params![asset_id, cat])?;
+                    crate::tagging::store::reject_tag(&tx, asset_id, cat)?;
                 }
                 touched.push(asset_id.clone());
             }
-
-            let mut del_kw = tx.prepare_cached(
-                "DELETE FROM tags WHERE asset_id = ?1 AND source = 3 AND tag LIKE 'kw:%'",
-            )?;
-            let mut ins_kw = tx.prepare_cached(
-                "INSERT OR IGNORE INTO tags(asset_id, tag, source, rejected) \
-                 VALUES(?1, ?2, 3, 0)",
-            )?;
             for (asset_id, kws) in &batch.keyword_updates {
-                del_kw.execute(params![asset_id])?;
-                for kw in kws {
-                    ins_kw.execute(params![asset_id, format!("kw:{kw}")])?;
-                }
+                crate::tagging::store::replace_keywords(&tx, asset_id, kws)?;
                 touched.push(asset_id.clone());
             }
         }

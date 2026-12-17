@@ -628,6 +628,7 @@ impl State {
                         &self.settings.library,
                         crate::saver::hold_bits(),
                         self.settings.smart.xmp,
+                        &self.settings.smart,
                     );
                 }
                 self.video.opened_window(id);

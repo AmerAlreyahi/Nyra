@@ -32,6 +32,7 @@ pub mod search_window;
 pub mod select;
 pub mod settings_order;
 pub mod settings_search;
+pub mod smart;
 pub mod storage;
 pub mod trace;
 pub mod trash;

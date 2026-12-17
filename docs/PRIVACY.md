@@ -12,7 +12,11 @@ Nyra is local-first. These are commitments, enforced in review:
   - map tiles (OpenStreetMap) in the map view;
   - opening a stream URL you typed;
   - connecting to your own Immich, Navidrome/OpenSubsonic or Jellyfin server;
-  - extensions that declare network access (shown before install).
+  - extensions that declare network access (shown before install);
+  - the one-time model download of Smart categories (32 MB, from Nyra's own GitHub release,
+    checked against a fixed SHA-256): it starts only when you press a button that names its size,
+    and nothing about your photos is sent. Tagging itself runs on this computer, in a helper
+    process with no network code, and reads only Nyra's own cached thumbnails.
 - **Your library stays where it is.** Nyra indexes your folders in place; it never copies,
   uploads or moves your media unless you ask it to.
 - **Your data is yours.** The catalogue (a SQLite database) and caches live in your user data and

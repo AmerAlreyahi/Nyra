@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The one place that writes model results (guard `ac_tag_guard_one_writer`): `INSERT INTO tags`,
+//! `DELETE FROM tags` and the `ml_done` rows live here and nowhere else. Everything runs in the
+//! library writer's transaction (ENG-10), keyed by the permanent item id.
+use rusqlite::{Connection, params};
+
+use crate::search;
+
+/// `ml_done.job` of the categories.
+pub const JOB_CATEGORIES: i64 = 1;
+/// `tags.source` of a model's answer.
+pub const SOURCE_MODEL: i64 = 1;
+
+/// What the helper found for one item.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    /// The categories (best first) and the hash of the picture they were made from.
+    Tagged {
+        phash: u64,
+        tags: Vec<(String, f32)>,
+    },
+    /// Same pixels as before: the tags stay, only the content id the result is for moves.
+    Unchanged,
+    /// The item cannot be read: done, with no tags (it is not asked again until it changes).
+    Unreadable,
+}
+
+/// One result, ready to write.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Write {
+    /// The permanent item id (`assets.id`).
+    pub item: String,
+    /// The content the result is for (`assets.content_id`).
+    pub content_id: String,
+    /// The model id stored with it (`tags.model`, `ml_done.model`).
+    pub model: String,
+    pub outcome: Outcome,
+}
+
+/// Writes one result: the item's old model tags go, the new ones come (a tag the user rejected
+/// elsewhere stays rejected), `ml_done` and the picture hash are set and the search row is made
+/// again, all or nothing.
+pub fn apply(conn: &Connection, w: &Write, now: i64) -> rusqlite::Result<()> {
+    match &w.outcome {
+        Outcome::Unchanged => {}
+        Outcome::Tagged { phash, tags } => {
+            replace_tags(conn, &w.item, &w.model, tags)?;
+            conn.prepare_cached("UPDATE assets SET phash = ?2 WHERE id = ?1")?
+                .execute(params![w.item, phash.to_le_bytes().as_slice()])?;
+        }
+        Outcome::Unreadable => replace_tags(conn, &w.item, &w.model, &[])?,
+    }
+    conn.prepare_cached(
+        "INSERT INTO ml_done(asset_id, job, model, content_id, at) VALUES(?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT(asset_id, job) DO UPDATE SET model = excluded.model, \
+         content_id = excluded.content_id, at = excluded.at",
+    )?
+    .execute(params![w.item, JOB_CATEGORIES, w.model, w.content_id, now])?;
+    if w.outcome != Outcome::Unchanged {
+        search::fts::reindex(conn, &w.item)?;
+    }
+    Ok(())
+}
+
+/// `ml_done`: `job` was done on `item` (whatever job: categories here, faces in `people`). The one
+/// writer of the table besides [`apply`] (guard `ac_tag_guard_one_writer_only_store_rs_writes_model_results`).
+pub fn mark_done(
+    conn: &Connection,
+    item: &str,
+    job: i64,
+    model: &str,
+    content_id: &str,
+    at: i64,
+) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "INSERT INTO ml_done(asset_id, job, model, content_id, at) VALUES(?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT(asset_id, job) DO UPDATE SET model = excluded.model, \
+         content_id = excluded.content_id, at = excluded.at",
+    )?
+    .execute(params![item, job, model, content_id, at])?;
+    Ok(())
+}
+
+/// Forgets every `ml_done` row of `job` (its results were deleted).
+pub fn forget_job(conn: &Connection, job: i64) -> rusqlite::Result<()> {
+    conn.prepare_cached("DELETE FROM ml_done WHERE job = ?1")?
+        .execute(params![job])?;
+    Ok(())
+}
+
+/// The user rejected `tag` (in another app's sidecar): an existing row is marked, else a rejected
+/// row of source 3 (the sidecar's) is made so the tag is never put back.
+pub fn reject_tag(conn: &Connection, item: &str, tag: &str) -> rusqlite::Result<()> {
+    conn.prepare_cached("UPDATE tags SET rejected = 1 WHERE asset_id = ?1 AND tag = ?2")?
+        .execute(params![item, tag])?;
+    conn.prepare_cached(
+        "INSERT OR IGNORE INTO tags(asset_id, tag, source, rejected) VALUES(?1, ?2, 3, 1)",
+    )?
+    .execute(params![item, tag])?;
+    Ok(())
+}
+
+/// The keywords a sidecar carries are the item's `kw:` tags of source 3: the old ones go.
+pub fn replace_keywords<S: AsRef<str>>(
+    conn: &Connection,
+    item: &str,
+    keywords: &[S],
+) -> rusqlite::Result<()> {
+    conn.prepare_cached("DELETE FROM tags WHERE asset_id = ?1 AND source = 3 AND tag LIKE 'kw:%'")?
+        .execute(params![item])?;
+    let mut ins = conn.prepare_cached(
+        "INSERT OR IGNORE INTO tags(asset_id, tag, source, rejected) VALUES(?1, ?2, 3, 0)",
+    )?;
+    for kw in keywords {
+        ins.execute(params![item, format!("kw:{}", kw.as_ref())])?;
+    }
+    Ok(())
+}
+
+fn replace_tags(
+    conn: &Connection,
+    item: &str,
+    model: &str,
+    tags: &[(String, f32)],
+) -> rusqlite::Result<()> {
+    conn.prepare_cached("DELETE FROM tags WHERE asset_id = ?1 AND source = ?2 AND rejected = 0")?
+        .execute(params![item, SOURCE_MODEL])?;
+    let mut add = conn.prepare_cached(
+        "INSERT INTO tags(asset_id, tag, source, score, model) VALUES(?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT(asset_id, tag, source) DO NOTHING",
+    )?;
+    for (tag, score) in tags {
+        add.execute(params![item, tag, SOURCE_MODEL, f64::from(*score), model])?;
+    }
+    Ok(())
+}
+
+/// A fork (an edited copy gets an item of its own, ADR 0024 rule 5) keeps what the user decided
+/// (tags that are not a model's, and rejections); what a model said is made again.
+pub fn copy_user_tags(conn: &Connection, from: &str, to: &str) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "INSERT INTO tags(asset_id, tag, source, score, model, rejected) \
+         SELECT ?1, tag, source, score, model, rejected FROM tags \
+         WHERE asset_id = ?2 AND (source <> ?3 OR rejected = 1)",
+    )?
+    .execute(params![to, from, SOURCE_MODEL])?;
+    Ok(())
+}

@@ -27,6 +27,7 @@ pub mod people;
 pub mod probe;
 pub mod search;
 pub mod seek;
+pub mod tagging;
 pub mod thumbs;
 #[cfg(test)]
 mod thumbs_film_tests;
@@ -78,6 +79,8 @@ pub enum Cmd {
     Untrash(Vec<trash::Key>),
     /// Asks for every row (answered with `Event::TrashRows` carrying this number).
     ListTrash(u64),
+    /// Settings › Library › Smart categories › Folders: whether root `id` is tagged (AC-TAG-12d).
+    SmartRoot(i64, bool),
 }
 
 /// Why a folder was not added.
@@ -168,6 +171,9 @@ pub enum Event {
         failed: bool,
     },
     Refused(Refusal),
+    /// The library folders the user unticked in Settings › Library › Smart categories (sent once,
+    /// when the catalog opens).
+    SmartRoots(Vec<i64>),
     /// Rows of a scan could not be written (another program holds the catalog's write lock, the
     /// disk is full; SQLite's words): that scan removes nothing, the next one tries again.
     WriteFailed(String),
@@ -262,7 +268,21 @@ enum Msg {
     XmpDone {
         stamp: u64,
     },
+    /// A tagging result to write; answered `true` once it is in the catalog (the driver goes on
+    /// then, so a kill loses at most the item in hand).
+    Tag(tagging::store::Write, mpsc::SyncSender<bool>),
     Shutdown,
+}
+
+/// Where the tagging driver writes its results: the library's one writer thread.
+#[derive(Clone)]
+pub struct TagSink(Sender<Msg>);
+
+impl tagging::driver::Sink for TagSink {
+    fn write(&self, w: tagging::store::Write) -> bool {
+        let (ack, answer) = mpsc::sync_channel(1);
+        self.0.send(Msg::Tag(w, ack)).is_ok() && answer.recv().unwrap_or(false)
+    }
 }
 
 /// The app's handle. Dropping it stops a running scan and ends the threads (they finish the
@@ -348,6 +368,11 @@ impl Library {
                 catalog,
             },
         ));
+    }
+
+    /// Where the tagging driver writes (AC-TAG-6b).
+    pub fn tag_sink(&self) -> TagSink {
+        TagSink(self.tx.clone())
     }
 
     pub fn send(&self, cmd: Cmd) {
@@ -452,6 +477,11 @@ impl Core {
         if let Ok(s) = writer.trash_summary() {
             self.emit(Event::Trash(s));
         }
+        self.emit(Event::SmartRoots(
+            db::open_reader(&self.data)
+                .and_then(|c| tagging::pending::roots_off(&c))
+                .unwrap_or_default(),
+        ));
         let mut run = Run {
             writer,
             gate: Arc::new(index::Gate::default()),
@@ -539,6 +569,9 @@ impl Core {
                         }
                     }
                     Msg::Cmd(cmd) => self.command(&mut run, cmd),
+                    Msg::Tag(w, ack) => {
+                        let _ = ack.send(run.writer.tag(&w).is_ok());
+                    }
                 }
                 msg = rx.try_recv().ok();
             }
@@ -738,6 +771,12 @@ impl Core {
                 Ok(rows) => self.emit(Event::TrashRows(generation, rows.into())),
                 Err(e) => eprintln!("nyra: trash list failed: {e}"),
             },
+            Cmd::SmartRoot(id, on) => {
+                if let Err(e) = run.writer.set_smart_root(id, on) {
+                    eprintln!("nyra: smart folder write failed: {e}");
+                    self.emit(Event::WriteFailed(e.to_string()));
+                }
+            }
             Cmd::Cancel => {
                 self.hold.lower(gate::USER);
                 run.queue.clear();

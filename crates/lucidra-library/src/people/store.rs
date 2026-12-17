@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! SQLite persistence and user actions for people & faces (`docs/specs/people.md`).
 //!
-//! All mutations on `people`, `faces`, `face_rejects`, and `ml_done` (job 2) go through this
-//! module via [`db::Writer`]. By guard `ac_people_guard_never_merge`, `UPDATE people` and
+//! All mutations on `people`, `faces` and `face_rejects` go through this
+//! module via [`db::Writer`] (its `ml_done` rows (job 2) through `tagging::store`). By guard `ac_people_guard_never_merge`, `UPDATE people` and
 //! `merged_into` live only in this file.
 
 use std::collections::{HashMap, HashSet};
@@ -176,11 +176,7 @@ pub fn record_asset_faces(
         }
     }
 
-    tx.execute(
-        "INSERT OR REPLACE INTO ml_done(asset_id, job, model, content_id, at) \
-         VALUES(?1, ?2, ?3, ?4, ?5)",
-        params![asset_id, ML_JOB_FACES, model, content_id, now],
-    )?;
+    crate::tagging::store::mark_done(&tx, asset_id, ML_JOB_FACES, model, content_id, now)?;
     log_change(&tx, w.device(), "faces", asset_id, "record", None)?;
     tx.commit()?;
     Ok(inserted)
@@ -919,7 +915,7 @@ pub fn delete_all_face_data(w: &mut Writer) -> rusqlite::Result<()> {
         tx.execute("DELETE FROM face_rejects", [])?;
         tx.execute("DELETE FROM faces", [])?;
         tx.execute("DELETE FROM people", [])?;
-        tx.execute("DELETE FROM ml_done WHERE job = ?1", params![ML_JOB_FACES])?;
+        crate::tagging::store::forget_job(&tx, ML_JOB_FACES)?;
 
         search::fts::reindex_all(&tx, &affected)?;
         log_change(&tx, w.device(), "people", "*", "delete_all", None)?;

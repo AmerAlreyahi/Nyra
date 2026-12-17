@@ -37,6 +37,11 @@ pub struct Smart {
     /// Keep working in the background when the window is closed.
     #[serde(deserialize_with = "lenient")]
     pub background: bool,
+    /// What to index: photos, videos (Settings › Library › Smart categories).
+    #[serde(deserialize_with = "lenient_true")]
+    pub photos: bool,
+    #[serde(deserialize_with = "lenient_true")]
+    pub videos: bool,
     /// Write tags to XMP sidecars next to each photo (Settings › Library; AC-TAG-13; off by default).
     #[serde(deserialize_with = "lenient")]
     pub xmp: bool,
@@ -48,6 +53,8 @@ impl Default for Smart {
             categories: true,
             faces: false,
             background: false,
+            photos: true,
+            videos: true,
             xmp: false,
         }
     }

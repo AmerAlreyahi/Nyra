@@ -266,6 +266,26 @@ impl State {
                 None => Task::none(),
             };
         }
+        if let library::Msg::Smart(m) = msg {
+            let out = self.library.smart.update(m, &mut self.settings.smart);
+            for cmd in out.cmds {
+                self.library.send(cmd);
+            }
+            if out.save {
+                self.remember();
+            }
+            return Task::none();
+        }
+        // (a run that ends while the window is hidden for it: nothing keeps the process now)
+        let ended = matches!(
+            msg,
+            library::Msg::In(library::Inbox::Tag(
+                lucidra_library::tagging::driver::Event::Finished { .. }
+                    | lucidra_library::tagging::driver::Event::Stopped { .. }
+                    | lucidra_library::tagging::driver::Event::Failed { .. }
+                    | lucidra_library::tagging::driver::Event::ModelBad(_)
+            ))
+        );
         // (what the pill, the notices and the Storage row follow: fed after the library took it)
         let event = match &msg {
             library::Msg::In(library::Inbox::Event(
@@ -291,6 +311,14 @@ impl State {
         let status = match event {
             Some(e) => self.feed_library(e),
             None => Task::none(),
+        };
+        let task = if ended && self.bg.hidden && self.current_item() != Some(Item::Song) {
+            Task::batch([
+                task,
+                self.close(self.window.unwrap_or_else(window::Id::unique)),
+            ])
+        } else {
+            task
         };
         let open = match fx.open {
             Some(library::Open::Photos(files, at)) => {

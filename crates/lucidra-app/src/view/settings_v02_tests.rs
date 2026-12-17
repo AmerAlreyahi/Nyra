@@ -167,14 +167,15 @@ fn ac_set2_7_search_lands_on_the_right_row() {
 #[test]
 fn ac_set2_4_one_update_switch() {
     let f = &crate::network::FEATURES[0];
+    let set = f.set.expect("the update check has its switch");
     assert_eq!(
-        format!("{:?}", (f.set)(false)),
+        format!("{:?}", set(false)),
         format!("{:?}", Message::UpdateCheck(false))
     );
     let mut st = page(SettingsPage::General);
     let _ = st.update(Message::UpdateCheck(false));
     assert!(!st.settings.general.update_check);
-    let _ = st.update((f.set)(true));
+    let _ = st.update(set(true));
     assert!(st.settings.general.update_check);
     // guard: nothing else writes the setting, and the page sends the message
     let src = |p: &str| {

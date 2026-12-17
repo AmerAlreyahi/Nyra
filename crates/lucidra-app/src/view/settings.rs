@@ -135,6 +135,7 @@ mod network_page;
 mod player_page;
 mod search;
 mod shortcuts_page;
+mod smart_page;
 mod widgets;
 
 use self::about_page::*;
@@ -149,6 +150,7 @@ use self::network_page::*;
 use self::player_page::*;
 use self::search::*;
 use self::shortcuts_page::*;
+pub use self::smart_page::smart_section;
 use self::widgets::*;
 
 #[cfg(test)]

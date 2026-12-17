@@ -17,3 +17,5 @@ lucidra-kit/src/chrome.rs | CHROME_CAPSULE_LIFT | a static tint of the capsule f
 lucidra-app/src/activity/eta.rs | MIN_ELAPSED | how long a run must have gone before an estimate is shown (a statistics threshold for "about N min left", not UI motion)
 lucidra-app/src/view/activity/mod.rs | (WIDTH - RAIL) * | the sidebar's width as its own motion has it, to hang a card from the content card's edge (reads the spring, adds none)
 lucidra-app/src/onboarding/count.rs | from_secs(3) | the welcome guide's folder count gives up after this on its own worker thread (a time budget, not a UI delay)
+lucidra-app/src/smart/mod.rs | from_millis(100) | the model download's progress is told at most 10 times a second (a network throttle on a worker thread, not UI)
+lucidra-app/src/smart/net.rs | timeout_ | the model download's connect and read timeouts (network, not UI)

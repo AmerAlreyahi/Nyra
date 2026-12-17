@@ -89,7 +89,10 @@ pub(super) fn network<'a>(
                 lines(sub(DESC, (f.whither)(s))),
             ],
             // (the switch: the same message wherever the setting is shown, AC-SET2-4)
-            switch((f.name)(s), on, s, f.set),
+            match f.set {
+                Some(set) => switch((f.name)(s), on, s, set),
+                None => sub(SMALL, if on { s.on } else { s.off }).into(),
+            },
         ));
     }
     // (what runs on this computer is always listed last: it is the only row while the list is empty)

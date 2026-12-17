@@ -98,7 +98,14 @@ fn ac_set_5_network_page_says_what_is_kept() {
     let mut st = page(SettingsPage::Network);
     st.settings.video.remember("/a/b.mkv", Some(12.0));
     let shown = words(&st);
-    for w in [s.net_banner_t, s.net_banner_d, s.net_local, s.sec_kept] {
+    for w in [
+        s.net_banner_t,
+        s.net_banner_d,
+        s.net_local,
+        s.sec_kept,
+        // (the model download is the one network feature: its row, not the "none" line)
+        s.net_model_name,
+    ] {
         assert!(has(&shown, w), "missing {w}");
     }
     let _ = st.update(Message::ClearResume);

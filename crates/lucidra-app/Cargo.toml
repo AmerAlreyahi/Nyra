@@ -38,6 +38,8 @@ lucidra-sources = { path = "../lucidra-sources" }
 lucidra-ext = { path = "../lucidra-ext" }
 # The automatic updater (ADR 0026): feed, signature checks, download, per-installer apply.
 lucidra-update = { path = "../lucidra-update" }
+# The tagging helper (`nyra --tag-helper`, ADR 0022): the only crate that turns `infer` on (tract).
+lucidra-tag = { path = "../lucidra-tag", features = ["infer"] }
 # The build's git hash (About); a crate of its own so only its readers rebuild per commit.
 lucidra-build-id = { path = "../lucidra-build-id" }
 # The UI toolkit (ADR 0001): the same iced the kit builds, with the kit's features (wgpu +
@@ -48,6 +50,13 @@ iced = { version = "0.14", default-features = false }
 # ADR 0011 §5): iced re-exports it only with its `image` feature, which would also build `image`'s
 # default codecs. The same iced_runtime iced already builds: no new crate. MIT.
 iced_runtime = "0.14"
+# The model download (ADR 0022 §9, once, after consent): the one HTTP client the tree gets (the
+# updater's, same features): blocking, rustls with the bundled web roots and the ring provider (no
+# C build). MIT OR Apache-2.0 (ureq), MIT OR Apache-2.0 OR ISC (rustls). Size: docs/perf.md.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# SHA-256 of the download, while it streams. MIT OR Apache-2.0.
+sha2 = { version = "0.10", default-features = false }
 # The system's open dialog (Ctrl+O, AC-AUDIO-1). MIT. 0.17 (0.18 needs Rust 1.92 > MSRV 1.88).
 # No default features: `xdg-portal` alone — the portal over a run-time-loaded libdbus, zenity as
 # the fallback; no GTK at build or run time, no async runtime. Windows/macOS: the native dialogs
@@ -68,11 +77,15 @@ winresource = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 serde_json = "1"
+# `kill(pid, 0)`: the tagging helper is really gone (tests only; already in the tree).
+libc = "0.2"
 # Font coverage of the string tables (already in the tree via cosmic-text; tests only).
 ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 # The shell's goldens draw its view headlessly (kit `testing::render_png`); never in the binary.
 lucidra-kit = { path = "../lucidra-kit", features = ["testing"] }
 # The Viewer's tests: tiny images generated in the test (never in the binary).
 lucidra-media = { path = "../lucidra-media", default-features = false, features = ["testing"] }
+# The tagging helper's test hooks (a fake model, a planted crash): the `nyra` binary the tests spawn.
+lucidra-tag = { path = "../lucidra-tag", features = ["infer", "testing"] }
 # The file operations' tests (Del, Undo, F2 on real files): a scratch folder and the trash probe.
 lucidra-platform = { path = "../lucidra-platform", features = ["testing"] }

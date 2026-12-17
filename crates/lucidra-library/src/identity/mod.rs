@@ -184,12 +184,14 @@ pub(crate) fn put(cx: &Cx, f: &NewPath<'_>) -> rusqlite::Result<()> {
                 .conn
                 .prepare_cached("SELECT content_id FROM assets WHERE id = ?1")?
                 .query_row(params![p.item], |r| r.get(0))?;
-            let item = if now_content.as_deref() == Some(content.as_str()) {
+            let same = now_content.as_deref() == Some(content.as_str());
+            let item = if same {
                 // (the same bytes, a path scanned again: its facts are read again, an edit of
                 // the metadata or a newer reader (schema 6 marks every image) shows at once)
                 set_facts(cx, &p.item, &content, f.facts)?;
                 p.item.clone()
-            } else if p.by_path && !p.rekey && other_live_path(cx, &p.item, f.root, &rel)? {
+            } else if !same && p.by_path && !p.rekey && other_live_path(cx, &p.item, f.root, &rel)?
+            {
                 // one copy of several was edited: it becomes an item of its own (rule 5)
                 forked_from = Some(p.item.clone());
                 fork(cx, &p.item, &content, f.facts)?
@@ -435,7 +437,15 @@ fn insert(cx: &Cx, id: &str, content: &str, f: &Facts) -> rusqlite::Result<()> {
 
 /// `item`'s bytes changed: its content id and every fact are the file's now (user data stays).
 fn refresh(cx: &Cx, item: &str, content: &str, f: &Facts) -> rusqlite::Result<()> {
-    set_facts(cx, item, content, f)?;
+    let mut st = cx.conn.prepare_cached(
+        "UPDATE assets SET content_id = ?2, kind = ?3, ext = ?4, size = ?5, width = ?6, \
+             height = ?7, aspect = ?8, orientation = ?9, duration_ms = ?10, taken_at = ?11, \
+             taken_sub_ms = ?12, modified_at = ?13, camera_model = ?14, lens = ?15, \
+             is_screenshot = ?16, is_selfie = ?17, title = ?18, artist = ?19, album = ?20, \
+             track_no = ?21, disc_no = ?22, year = ?23, genre = ?24, audio_codec = ?25, \
+             updated_at = ?26 WHERE id = ?1",
+    )?;
+    run_with_facts!(st, item, content, f, cx.now)?;
     cx.log(
         "asset",
         item,
@@ -470,13 +480,8 @@ fn fork(cx: &Cx, from: &str, content: &str, f: &Facts) -> rusqlite::Result<Strin
              trashed_at = o.trashed_at FROM assets o WHERE assets.id = ?1 AND o.id = ?2",
         )?
         .execute(params![id, from])?;
-    cx.conn
-        .prepare_cached(
-            "INSERT INTO tags(asset_id, tag, source, score, model, rejected) \
-             SELECT ?1, tag, source, score, model, rejected FROM tags \
-             WHERE asset_id = ?2 AND source <> 1",
-        )?
-        .execute(params![id, from])?;
+    // what the user decided stays; what a model said is made again
+    crate::tagging::store::copy_user_tags(cx.conn, from, &id)?;
     cx.log(
         "asset",
         &id,
