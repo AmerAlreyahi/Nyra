@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! AC-SAVER-5 at the scan: the hold stops the walk between files and lifting it finishes the scan.
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::gate::{Gate, SAVER};
@@ -32,8 +32,21 @@ fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
     }
 }
 
-/// A scan of 2,000 files with the hold set after 100: at most `threads` more files are done (the
-/// ones in hand), nothing moves while held, and lifting the hold completes all 2,000.
+/// Lets a scan end whatever a test does: a failed assertion must not leave the walk blocked at the
+/// gate (a scoped thread is joined when the test unwinds, and a held walk never returns by itself).
+struct Release<'a>(&'a Gate, &'a AtomicBool);
+
+impl Drop for Release<'_> {
+    fn drop(&mut self) {
+        self.1.store(true, Ordering::Relaxed);
+        self.0.set(0);
+        self.0.wake();
+    }
+}
+
+/// A scan of 2,000 files with the hold set once 100 are done (from inside the scan, so the moment
+/// is exact): at most `threads` more files are done (the ones in hand), nothing moves while held,
+/// and lifting the hold completes all 2,000.
 #[test]
 fn ac_saver_5_a_hold_stops_the_walk_between_files_and_lifting_it_completes_the_scan() {
     let dir = media("midscan");
@@ -53,11 +66,20 @@ fn ac_saver_5_a_hold_stops_the_walk_between_files_and_lifting_it_completes_the_s
         tally: &tally,
         counts: &counts,
     };
+    let (fired, at_hold) = (AtomicBool::new(false), AtomicU64::new(u64::MAX));
+    let send = |rows: Vec<crate::db::Row>| {
+        rows_gate.leave(rows.len());
+        if tally.done.load(Ordering::Relaxed) >= 100 && !fired.swap(true, Ordering::SeqCst) {
+            hold.set(SAVER);
+            // (read after the hold is set: only the files already in hand can come after this)
+            at_hold.store(tally.done.load(Ordering::Relaxed), Ordering::SeqCst);
+        }
+    };
     std::thread::scope(|s| {
-        let run = s.spawn(|| index::run(&scan, &|rows| rows_gate.leave(rows.len()), &|| {}));
-        wait_for("100 files", || tally.done.load(Ordering::Relaxed) >= 100);
-        hold.set(SAVER);
-        let at_hold = tally.done.load(Ordering::Relaxed);
+        let _release = Release(&hold, &cancel);
+        let run = s.spawn(|| index::run(&scan, &send, &|| {}));
+        wait_for("the hold", || at_hold.load(Ordering::SeqCst) != u64::MAX);
+        let at_hold = at_hold.load(Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(400));
         let held = tally.done.load(Ordering::Relaxed);
         assert!(held < FILES as u64, "the scan stopped before the end");
@@ -107,6 +129,7 @@ fn ac_saver_5_a_scan_started_while_held_waits_at_the_gate() {
         counts: &counts,
     };
     std::thread::scope(|s| {
+        let _release = Release(&hold, &cancel);
         let run = s.spawn(|| index::run(&scan, &|rows| rows_gate.leave(rows.len()), &|| {}));
         std::thread::sleep(Duration::from_millis(400));
         assert_eq!(
