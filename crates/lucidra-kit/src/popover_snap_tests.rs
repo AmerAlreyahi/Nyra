@@ -25,15 +25,24 @@ fn at(rtl: bool, content: Rectangle, corner: Corner) -> Point {
 
 #[test]
 fn ac_act_2a_top_end_is_flush_with_the_content_cards_top_and_end() {
-    assert_eq!(at(false, OPEN, Corner::TopEnd), Point::new(1267.0 - 440.0, 59.0));
+    assert_eq!(
+        at(false, OPEN, Corner::TopEnd),
+        Point::new(1267.0 - 440.0, 59.0)
+    );
     // right-to-left: the end is the left
     assert_eq!(at(true, OPEN, Corner::TopEnd), Point::new(281.0, 59.0));
 }
 
 #[test]
 fn ac_act_2a_bottom_start_is_flush_with_the_content_cards_bottom_and_start() {
-    assert_eq!(at(false, OPEN, Corner::BottomStart), Point::new(281.0, 787.0 - 300.0));
-    assert_eq!(at(true, OPEN, Corner::BottomStart), Point::new(1267.0 - 440.0, 787.0 - 300.0));
+    assert_eq!(
+        at(false, OPEN, Corner::BottomStart),
+        Point::new(281.0, 787.0 - 300.0)
+    );
+    assert_eq!(
+        at(true, OPEN, Corner::BottomStart),
+        Point::new(1267.0 - 440.0, 787.0 - 300.0)
+    );
 }
 
 #[test]
@@ -44,5 +53,8 @@ fn ac_act_2a_collapsed_sidebar_puts_the_start_edge_89_px_in() {
 #[test]
 fn ac_act_2a_the_other_two_corners_mirror_the_first_two() {
     assert_eq!(at(false, OPEN, Corner::TopStart), Point::new(281.0, 59.0));
-    assert_eq!(at(false, OPEN, Corner::BottomEnd), Point::new(1267.0 - 440.0, 787.0 - 300.0));
+    assert_eq!(
+        at(false, OPEN, Corner::BottomEnd),
+        Point::new(1267.0 - 440.0, 787.0 - 300.0)
+    );
 }
