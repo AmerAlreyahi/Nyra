@@ -614,6 +614,23 @@ impl Writer {
         Ok(n)
     }
 
+    /// Writes one tagging result (all of it or nothing, ADR 0022 §6).
+    pub fn tag(&mut self, w: &crate::tagging::store::Write) -> rusqlite::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        crate::tagging::store::apply(&tx, w, now_ms())?;
+        tx.commit()
+    }
+
+    /// Whether root `id`'s files are tagged (Settings › Library › Smart categories › Folders).
+    /// Its existing tags stay either way (AC-TAG-6f).
+    pub fn set_smart_root(&self, id: i64, on: bool) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE roots SET smart = ?2, updated_at = ?3 WHERE id = ?1 AND smart != ?2",
+            params![id, i64::from(on), now_ms()],
+        )?;
+        Ok(())
+    }
+
     /// Marks item `id` as a favourite (or not), logged. Keyed by the item's permanent id, so a
     /// rename, a move or an edit keeps it (AC-FAV-1, AC-ID-1). Returns whether an asset changed.
     pub fn set_favorite(&self, id: &Id, on: bool) -> rusqlite::Result<bool> {

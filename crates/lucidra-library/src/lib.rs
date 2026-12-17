@@ -14,6 +14,7 @@ pub mod edit;
 #[cfg(test)]
 mod favorites_tests;
 pub mod frames;
+pub mod gate;
 pub mod ident;
 pub mod identity;
 pub mod index;
@@ -23,6 +24,7 @@ pub mod pathbytes;
 pub mod probe;
 pub mod search;
 pub mod seek;
+pub mod tagging;
 pub mod thumbs;
 #[cfg(test)]
 mod thumbs_film_tests;
@@ -55,6 +57,8 @@ pub enum Cmd {
     Cancel,
     /// Marks an asset (by id) as a favourite, or not (AC-FAV-1): written on the db thread.
     Favorite(ident::Id, bool),
+    /// Settings › Library › Smart categories › Folders: whether root `id` is tagged (AC-TAG-12d).
+    SmartRoot(i64, bool),
 }
 
 /// Why a folder was not added.
@@ -195,7 +199,21 @@ enum Msg {
         /// What the scan saw, for the sweep to trust it ([`identity::missing::sweep`]).
         end: identity::missing::ScanEnd,
     },
+    /// A tagging result to write; answered `true` once it is in the catalog (the driver goes on
+    /// then, so a kill loses at most the item in hand).
+    Tag(tagging::store::Write, mpsc::SyncSender<bool>),
     Shutdown,
+}
+
+/// Where the tagging driver writes its results: the library's one writer thread.
+#[derive(Clone)]
+pub struct TagSink(Sender<Msg>);
+
+impl tagging::driver::Sink for TagSink {
+    fn write(&self, w: tagging::store::Write) -> bool {
+        let (ack, answer) = mpsc::sync_channel(1);
+        self.0.send(Msg::Tag(w, ack)).is_ok() && answer.recv().unwrap_or(false)
+    }
 }
 
 /// The app's handle. Dropping it stops a running scan and ends the threads (they finish the
@@ -268,6 +286,11 @@ impl Library {
                 catalog,
             },
         ));
+    }
+
+    /// Where the tagging driver writes (AC-TAG-6b).
+    pub fn tag_sink(&self) -> TagSink {
+        TagSink(self.tx.clone())
     }
 
     pub fn send(&self, cmd: Cmd) {
@@ -416,6 +439,9 @@ impl Core {
                         self.done(&mut run, root, stamp, complete, &end);
                     }
                     Msg::Cmd(cmd) => self.command(&mut run, cmd),
+                    Msg::Tag(w, ack) => {
+                        let _ = ack.send(run.writer.tag(&w).is_ok());
+                    }
                 }
                 msg = rx.try_recv().ok();
             }
@@ -567,6 +593,12 @@ impl Core {
                     run.dirty = true;
                 }
             },
+            Cmd::SmartRoot(id, on) => {
+                if let Err(e) = run.writer.set_smart_root(id, on) {
+                    eprintln!("nyra: smart folder write failed: {e}");
+                    self.emit(Event::WriteFailed(e.to_string()));
+                }
+            }
             Cmd::Cancel => {
                 run.queue.clear();
                 lock(&self.cancel).store(true, Ordering::Relaxed);

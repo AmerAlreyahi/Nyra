@@ -427,14 +427,8 @@ fn fork(cx: &Cx, from: &str, content: &str, f: &Facts) -> rusqlite::Result<Strin
              trashed_at = o.trashed_at FROM assets o WHERE assets.id = ?1 AND o.id = ?2",
         )?
         .execute(params![id, from])?;
-    // what the user decided stays (own tags, rejections); what the models said is made again
-    cx.conn
-        .prepare_cached(
-            "INSERT INTO tags(asset_id, tag, source, score, model, rejected) \
-             SELECT ?1, tag, source, score, model, rejected FROM tags \
-             WHERE asset_id = ?2 AND (source <> 1 OR rejected = 1)",
-        )?
-        .execute(params![id, from])?;
+    // what the user decided stays; what a model said is made again
+    crate::tagging::store::copy_user_tags(cx.conn, from, &id)?;
     cx.log(
         "asset",
         &id,
