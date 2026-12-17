@@ -690,6 +690,22 @@ pub struct General {
     // in settings.toml (`[general] update_check = false`); the Network & privacy table shows it.
     #[serde(deserialize_with = "lenient_true")]
     pub update_check: bool,
+    /// Saver mode (docs/specs/saver-mode.md): Auto follows the OS battery saver, On / Off are
+    /// the user's own word. A value that is not one of the three reads as Auto.
+    #[serde(deserialize_with = "lenient")]
+    pub saver: SaverMode,
+}
+
+/// Settings › General › Saver mode: glass off, indexing and looping animations paused. The rule
+/// that turns this and the OS saver into one flag is `lucidra-app`'s `saver::decide`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SaverMode {
+    /// On while the OS battery saver is on.
+    #[default]
+    Auto,
+    On,
+    Off,
 }
 
 impl General {
@@ -714,6 +730,7 @@ impl Default for General {
             start_last: true,
             recent_searches: Vec::new(),
             update_check: true,
+            saver: SaverMode::Auto,
         }
     }
 }

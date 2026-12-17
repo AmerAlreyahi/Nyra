@@ -16,6 +16,7 @@ impl State {
             settings,
             history: History::new(now),
             os_dark: None,
+            os_saver: None,
             modal: Modal::None,
             search: String::new(),
             find: Find::default(),
@@ -150,6 +151,13 @@ impl State {
         // (the updater only in a real run: not for `--no-settings` smoke runs, perf runs and tests)
         if !options.no_settings && options.measure_startup.is_none() {
             state.updates = crate::updates::Updates::new(lucidra_core::paths::cache_dir());
+        }
+        // (Saver mode before the first frame, so glass never flashes: Windows and macOS read the
+        // OS saver locally; Linux learns it from the watcher's first report)
+        if let Some(on) = lucidra_platform::power::now() {
+            state.os_saver(on);
+        } else {
+            state.refresh_saver();
         }
         // (the endpoint's listener thread starts now: a launch that came meanwhile waited in its
         // queue)

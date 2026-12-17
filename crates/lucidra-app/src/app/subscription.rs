@@ -14,6 +14,11 @@ impl State {
         }
         if self.measure.is_some() {
             subs.push(window::frames().map(|_| Message::Frame));
+        } else {
+            // (the OS battery saver: a channel the OS's notification feeds, even when the mode
+            // is not Auto, so switching to Auto needs no new registration; not started for
+            // `--measure-startup`)
+            subs.push(Subscription::run(crate::saver::os_events).map(Message::OsSaver));
         }
         // (Windows: the maximise button's hover while it is the snap layouts' non-client part;
         // a channel that wakes only when the pointer comes or goes)

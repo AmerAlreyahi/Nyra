@@ -15,6 +15,7 @@
 //!   place, the names an OS allows, and how those fail (the Viewer's Del, F2 and Undo).
 //! - [`wallpaper`]: "Set as wallpaper" (this screen, all screens) and its Undo, per OS behind one
 //!   trait with a fake for tests.
+//! - [`power`]: the OS battery saver, told to us by the OS and never polled (Saver mode, ADR 0025).
 //! - [`instance`]: one Lucidra per user and library; a second launch forwards its paths (ADR
 //!   0015).
 pub mod awake;
@@ -27,6 +28,7 @@ pub mod monitors;
 pub mod names;
 pub mod noreplace;
 pub mod os_media;
+pub mod power;
 pub mod rename;
 pub mod reveal;
 pub mod snap;

@@ -210,6 +210,7 @@ fn ac_sr_6_nothing_found_says_so_with_a_way_back_and_indexing_and_no_library_are
         found: 10,
         done: 5,
         walked: false,
+        paused: false,
     });
     search(&mut s, "zzzz", Vec::new(), true);
     let _ = lucidra_app::view::view(&s);
