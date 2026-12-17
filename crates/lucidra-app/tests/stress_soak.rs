@@ -318,6 +318,7 @@ fn stress_hostile_inputs_and_offline_fuzz() {
         bomb_jpg[pos + 7..pos + 9].copy_from_slice(&16000u16.to_be_bytes());
     }
 
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut paths: Vec<PathBuf> = vec![
         dir.join("empty.jpg"),
         dir.join("empty.png"),
