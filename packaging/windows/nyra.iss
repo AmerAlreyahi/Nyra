@@ -24,8 +24,8 @@ AppPublisher=Nyra
 VersionInfoVersion={#AppVersion}
 DefaultDirName={autopf}\Nyra
 DefaultGroupName=Nyra
-; (the folder moved from Lucidra to Nyra: never reuse the old one; [InstallDelete] removes its program files)
-UsePreviousAppDir=no
+; An upgrade (manual or silent) lands in the folder the user installed to (UsePreviousAppDir is
+; on by default); only the old Lucidra folder is not reused: see InitializeSetup/DefaultDirName below.
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
@@ -216,4 +216,8 @@ begin
   WizardForm.FinishedPage.Color := Pale;
   WizardForm.InnerPage.Color := Pale;
   WizardForm.MainPanel.Color := Pale;
+  // Setup offers the folder of the previous install (an upgrade stays where the user put it);
+  // the old Lucidra folder is the exception: Nyra gets its own, [InstallDelete] cleans the old one.
+  if SameText(ExtractFileName(RemoveBackslash(WizardDirValue)), 'Lucidra') then
+    WizardForm.DirEdit.Text := ExpandConstant('{autopf}\Nyra');
 end;

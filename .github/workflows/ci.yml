@@ -397,6 +397,23 @@ jobs:
             packaging\windows\nyra.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Item dist\upload\Nyra-Setup-x64.exe
+      - name: Windows installer upgrades in place (custom folder, no /DIR the second time)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = (Get-Item dist\upload\Nyra-Setup-x64.exe).FullName
+          $dir = Join-Path $env:RUNNER_TEMP 'nyra upgrade check'
+          $args1 = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/NOICONS', "/DIR=$dir")
+          $p = Start-Process $setup -ArgumentList $args1 -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or -not (Test-Path "$dir\nyra.exe")) { throw "first install failed ($($p.ExitCode))" }
+          # the upgrade: no /DIR, as the updater runs it
+          $p = Start-Process $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "upgrade failed ($($p.ExitCode))" }
+          $copies = @(Get-ChildItem -Path $env:RUNNER_TEMP, "$env:LOCALAPPDATA\Programs" -Filter nyra.exe -Recurse -ErrorAction SilentlyContinue)
+          $copies | ForEach-Object { Write-Host $_.FullName }
+          if ($copies.Count -ne 1 -or $copies[0].DirectoryName -ne $dir) { throw 'the upgrade did not land in place (one copy, same folder)' }
+          Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
       - name: Windows MSIX (test-signed)
         if: runner.os == 'Windows'
         shell: pwsh

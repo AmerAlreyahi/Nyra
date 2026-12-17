@@ -44,7 +44,7 @@
    `verify`, `apply/{setup,msix,swap}`, `channel`, `state`). Deps: **`ureq` 3** (MIT OR Apache-2.0,
    blocking, `default-features = false`, rustls with the `ring` provider) [18] and
    **`minisign-verify` 0.3** (MIT, no dependencies, streaming verify) [19]; `flate2` (in the tree)
-   + `tar` (MIT/Apache) for the archive channels. No async runtime. Size target ≤ +1.5 MB on
+   + `tar` (MIT/Apache) for the archive channels. No async runtime. Size target ≤ +2.4 MB (owner accepted +2.34 MB, 2026-12-17) on
    `nyra.exe`, measured in the PR.
 2. **The channel is a file, not a guess.** Each package writes one line beside the binary:
    `channel` = `setup` (Inno `[Files]`), `zip`, `msix`, `tar`, `appimage` (inside the AppDir; the
@@ -97,7 +97,7 @@
    counts starts of the new version; the first frame clears it. Two starts without a frame put the
    `.old` copy back. ponytail: Setup and MSIX have no post-install rollback; the CI N→N+1 test
    and the owner's draft test cover them.
-9. **What the user sees.** Settings › General › Updates: "Update Nyra automatically" (switch, on),
+9. **What the user sees.** Settings › General › Updates: "Check for updates automatically" (switch, on),
    a status line ("Up to date · checked today 09:12", "0.3.0 ready · installs when you close
    Nyra", "Couldn't check · offline", "Updates come from your package manager"), "Check now",
    "What's new" (opens the release page: user-triggered). Network & privacy lists it as a

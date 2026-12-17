@@ -58,7 +58,7 @@ socket (Linux: `strace -f -e trace=connect` on the CI runner; all OS: an injecte
 counting calls = 0) and has no update thread alive. A window focus within 24 h makes no call; a
 focus after 24 h makes exactly one check.
 
-**AC-UPD-4 Switch off = no calls.** Given "Update Nyra automatically" off, when Nyra starts, gains
+**AC-UPD-4 Switch off = no calls.** Given "Check for updates automatically" off, when Nyra starts, gains
 focus, runs a day (injected clock) and quits, then zero requests are made and nothing staged is
 applied (a staged update from before the switch was turned off is deleted). "Check now" makes
 exactly one check and, if an update exists, shows it with "Download and install" (one click).
@@ -117,7 +117,7 @@ frame never waits for the check. A staged update adds no work at start (apply is
 | Cold start (PLAN §2 ≤ 300 ms) | unchanged within noise (±2 %), check due or not |
 | Idle CPU / threads | 0 % / no update thread after the check ends |
 | Idle RAM (≤ 80 MB) | +0 after the check ends; ≤ 1 MB while downloading (64 KiB buffer) |
-| `nyra` binary size | ≤ +1.5 MB per OS (measured in `app-build`'s size step) |
+| `nyra` binary size | ≤ +2.4 MB per OS (owner accepted +2.34 MB, 2026-12-17; measured in `app-build`'s size step) |
 | Check | 1 request ≤ 2 KB manifest + 1 signature; ≤ 1 per 24 h unless "Check now" |
 
 ## Out of scope
