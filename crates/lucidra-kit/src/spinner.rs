@@ -33,9 +33,10 @@ pub fn turn(elapsed: Duration) -> f32 {
 }
 
 /// The logo's opacity `turn` of the way through a pulse: full at 0, `DIM` at
-/// half, a sine between (never outside `DIM..=1`); `still`: full.
+/// half, a sine between (never outside `DIM..=1`); `still` (reduced motion) or Saver mode
+/// (`motion::loops()` off): full, whatever `turn` is.
 pub fn opacity(turn: f32, still: bool) -> f32 {
-    if still {
+    if still || !super::motion::loops() {
         return 1.0;
     }
     super::motion::pulse(turn, DIM)

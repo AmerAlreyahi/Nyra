@@ -751,6 +751,21 @@ pub fn prefer_reduced(on: bool) {
     }
 }
 
+/// Saver mode (docs/specs/saver-mode.md AC-SAVER-4): endless loops (the logo spinner, an
+/// indeterminate bar) are drawn still while this is false. One-shot transitions are not loops and
+/// are not affected (Reduce motion is their switch). On by default.
+static LOOPS: AtomicBool = AtomicBool::new(true);
+
+/// Saver mode turns the loops off (`false`) or back on.
+pub fn set_loops(on: bool) {
+    LOOPS.store(on, Ordering::Relaxed);
+}
+
+/// Whether endless loops may move. Every looping widget asks; nothing else does.
+pub fn loops() -> bool {
+    LOOPS.load(Ordering::Relaxed)
+}
+
 /// Reads the OS's animation setting again (when the overlay or a window opens).
 pub fn refresh() {
     let off = !os_animates();
