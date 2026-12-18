@@ -90,7 +90,7 @@ fn ac_id_migration_100k_assets_open_at_5_with_content_ids_and_favourites_intact_
     );
     assert_eq!(n("SELECT count(*) FROM pragma_foreign_key_check"), 0);
     // (a debug build's SQLite is unoptimised: the budget is for the release build, CI's too)
-    let budget = if cfg!(debug_assertions) { 10 } else { 1 };
+    let budget = if cfg!(debug_assertions) { 30 } else { 1 };
     assert!(took.as_secs_f64() <= budget as f64, "{took:?} > {budget} s");
 }
 
