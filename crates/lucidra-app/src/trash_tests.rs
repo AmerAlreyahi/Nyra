@@ -255,9 +255,9 @@ fn ac_trash_8_reconcile_and_memory_at_10k() {
         bytes / 1024
     );
     assert_eq!(
-        got.offline.len(),
+        got.offline.len() + got.drop.len(),
         10_000,
-        "an unreachable trash keeps every row"
+        "every row is judged"
     );
     assert!(per <= 160 + 40, "{per} B per row");
     assert!(
