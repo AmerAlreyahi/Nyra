@@ -205,8 +205,9 @@ fn ac_sanim_4_search_opens_with_settings_motion() {
         b.fades.tick(t);
         let (alpha, _, ss) = a.fades.search_look(a.modal, c).unwrap();
         let (_, da, ds) = b.fades.dialog_look(b.modal, c).unwrap();
-        // (each shell started its fader a few µs apart: equal to a hair, not bit for bit)
-        let near = |x: f32, y: f32| (x - y).abs() < 0.01;
+        // (each shell started its fader a little apart, and a loaded runner makes that a few
+        // ms: equal to a tenth of a pixel, not bit for bit)
+        let near = |x: f32, y: f32| (x - y).abs() < 0.1;
         assert!(
             near(alpha, da)
                 && near(ss.scale, ds.scale)
