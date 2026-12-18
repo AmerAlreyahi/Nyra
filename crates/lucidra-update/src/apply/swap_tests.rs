@@ -32,6 +32,8 @@ fn snapshot(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 fn app(dir: &Path, tag: &str) {
     std::fs::create_dir_all(dir.join("LICENSES")).unwrap();
     std::fs::write(dir.join("nyra"), format!("exe {tag}")).unwrap();
+    // (the tagging helper is its own executable beside the app: it is swapped with it)
+    std::fs::write(dir.join("nyra-tag"), format!("helper {tag}")).unwrap();
     std::fs::write(dir.join("LICENSE.txt"), format!("licence {tag}")).unwrap();
     std::fs::write(dir.join("LICENSES/a"), format!("a {tag}")).unwrap();
 }
@@ -121,4 +123,23 @@ fn ac_upd_6_file_swap_is_all_or_nothing_for_every_step() {
             }
         }
     }
+}
+
+/// AC-UPD-6 (nyra-tag): the helper beside the app is swapped with it: after an update both are the
+/// new version's, and the old helper is kept as `.old` until the new one has started well.
+#[test]
+fn ac_upd_6_the_helper_beside_the_app_is_swapped_with_it() {
+    let d = scratch("swap-helper");
+    let (live, stage) = (d.join("live"), d.join("live/.update-9"));
+    app(&live, "old");
+    app(&stage, "new");
+    let mut gate = || Ok(());
+    let done = swap_tree(&live, &stage, &mut gate).unwrap();
+    assert_eq!(std::fs::read(live.join("nyra-tag")).unwrap(), b"helper new");
+    assert_eq!(std::fs::read(live.join("nyra")).unwrap(), b"exe new");
+    assert!(
+        done.iter()
+            .any(|e| e.live.ends_with("nyra-tag") && e.old.is_some()),
+        "{done:?}"
+    );
 }

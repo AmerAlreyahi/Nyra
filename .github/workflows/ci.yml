@@ -288,6 +288,9 @@ jobs:
           "$py" scripts/test-image.py photo.jpg
       - name: Build nyra (release)
         run: cargo build --release --locked -p lucidra-app --bin nyra
+      # the tagging helper is its own executable, beside nyra in every package (ADR 0022)
+      - name: Build nyra-tag (release)
+        run: cargo build --release --locked -p lucidra-tag-helper
       - name: Version
         id: version
         shell: bash
@@ -314,6 +317,8 @@ jobs:
           d="dist/nyra-${{ matrix.name }}"
           mkdir -p "$d/LICENSES" dist/upload
           cp "target/release/${{ matrix.bin }}" "$d/"
+          helper=nyra-tag; [ "${{ runner.os }}" = Windows ] && helper=nyra-tag.exe
+          cp "target/release/$helper" "$d/"
           cp LICENSE "$d/LICENSE.txt"
           cp LICENSES/* "$d/LICENSES/"
           if [ "${{ runner.os }}" = Windows ]; then
@@ -407,6 +412,7 @@ jobs:
           $args1 = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/NOICONS', "/DIR=$dir")
           $p = Start-Process $setup -ArgumentList $args1 -Wait -PassThru
           if ($p.ExitCode -ne 0 -or -not (Test-Path "$dir\nyra.exe")) { throw "first install failed ($($p.ExitCode))" }
+          if (-not (Test-Path "$dir\nyra-tag.exe")) { throw 'Setup did not install nyra-tag.exe' }
           # the upgrade: no /DIR, as the updater runs it
           $p = Start-Process $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "upgrade failed ($($p.ExitCode))" }
@@ -455,7 +461,7 @@ jobs:
           # the package layout: the manifest's Publisher must equal the certificate's subject
           $layout = Join-Path $env:RUNNER_TEMP 'msix'
           New-Item -ItemType Directory -Force "$layout\LICENSES" | Out-Null
-          Copy-Item dist\nyra-windows-x64\nyra.exe, dist\nyra-windows-x64\LICENSE.txt $layout
+          Copy-Item dist\nyra-windows-x64\nyra.exe, dist\nyra-windows-x64\nyra-tag.exe, dist\nyra-windows-x64\LICENSE.txt $layout
           Copy-Item dist\nyra-windows-x64\libmpv-2.dll, dist\nyra-windows-x64\NOTICE-libmpv.txt $layout
           Copy-Item dist\nyra-windows-x64\LICENSES\* "$layout\LICENSES"
           Copy-Item -Recurse packaging\msix\Assets $layout
@@ -487,6 +493,7 @@ jobs:
           if (-not $p) { throw 'Nyra is not installed' }
           $p | Select-Object Name, Version, Publisher, InstallLocation | Format-List
           if (-not (Test-Path (Join-Path $p.InstallLocation 'nyra.exe'))) { throw 'no nyra.exe' }
+          if (-not (Test-Path (Join-Path $p.InstallLocation 'nyra-tag.exe'))) { throw 'no nyra-tag.exe in the MSIX' }
           if (-not (Test-Path (Join-Path $p.InstallLocation 'libmpv-2.dll'))) { throw 'no libmpv-2.dll in the MSIX' }
           Remove-AppxPackage $p.PackageFullName
       - name: Windows portable zip
@@ -498,6 +505,9 @@ jobs:
           Compress-Archive -Path dist\nyra-windows-x64 -DestinationPath dist\upload\nyra-windows-x64.zip
           # the zip channel's update payload (ADR 0026 §7): the same folder as a tar.gz
           tar -czf dist\upload\nyra-windows-x64.tar.gz -C dist nyra-windows-x64
+          # every package carries the tagging helper
+          if (-not ((& 7z l dist\upload\nyra-windows-x64.zip) -match 'nyra-tag\.exe')) { throw 'no nyra-tag.exe in the zip' }
+          if (-not ((& tar -tzf dist\upload\nyra-windows-x64.tar.gz) -match 'nyra-tag\.exe')) { throw 'no nyra-tag.exe in the tar.gz' }
           Get-ChildItem dist\upload
       # AC-AUDIO-10: the shipped copies play a tone with the libmpv they carry (no other on the runner)
       - name: Smoke (audio, from the unzipped zip and the installed Setup.exe)
@@ -548,6 +558,10 @@ jobs:
           # how Nyra was installed (ADR 0026); after the AppImage, which has its own
           echo tar > dist/nyra-linux-x64/channel
           tar -C dist -czf dist/upload/nyra-linux-x64.tar.gz nyra-linux-x64
+          # every package carries the tagging helper (the AppImage's own tree, and the tarball)
+          tar -tzf dist/upload/nyra-linux-x64.tar.gz | grep -q '/nyra-tag$'
+          ai="$PWD/dist/upload/nyra-x86_64.AppImage"
+          (cd "$RUNNER_TEMP" && rm -rf squashfs-root && "$ai" --appimage-extract usr/bin/nyra-tag >/dev/null && test -x squashfs-root/usr/bin/nyra-tag)
           ls -l dist/upload
 
       # ---- macOS: Nyra.app in a .dmg ----
@@ -558,6 +572,8 @@ jobs:
             "${{ steps.version.outputs.version }}" "${{ github.run_number }}"
           hdiutil attach -nobrowse -mountpoint /tmp/nyra-dmg dist/upload/Nyra-macos-arm64.dmg
           /tmp/nyra-dmg/Nyra.app/Contents/MacOS/nyra --version
+          # every package carries the tagging helper
+          test -x /tmp/nyra-dmg/Nyra.app/Contents/MacOS/nyra-tag
           # AC-AUDIO-10: the bundled libmpv, not Homebrew's
           out=$(env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH \
             /tmp/nyra-dmg/Nyra.app/Contents/MacOS/nyra --self-test-audio "$PWD/tone.wav")
@@ -569,6 +585,7 @@ jobs:
           /tmp/nyra-dmg/Nyra.app/Contents/MacOS/nyra --self-test-image "$PWD/photo.jpg"
           # the dmg channel's update payload (ADR 0026 §7): the signed bundle, without AppleDouble files
           COPYFILE_DISABLE=1 tar -czf dist/upload/Nyra-macos-arm64.app.tar.gz -C /tmp/nyra-dmg Nyra.app
+          tar -tzf dist/upload/Nyra-macos-arm64.app.tar.gz | grep -q 'Contents/MacOS/nyra-tag$'
           hdiutil detach /tmp/nyra-dmg
           ls -l dist/upload
 
