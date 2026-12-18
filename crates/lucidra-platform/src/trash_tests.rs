@@ -39,7 +39,7 @@ fn ac_tr_2_restore_puts_it_back_at_its_exact_path_with_its_bytes() {
     let a = d.file("a.jpg", "pixels");
     trash(&a).unwrap();
     restore(&a).unwrap();
-    assert_eq!(fs::read_to_string(&a).unwrap(), "pixels");
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "pixels");
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -286,7 +286,7 @@ fn ac_trash_6_macos_roundtrip() {
     }
     match restore_exact(std::slice::from_ref(&e)).remove(0) {
         Ok(()) => {
-            assert_eq!(fs::read_to_string(&a).unwrap(), "pixels");
+            assert_eq!(std::fs::read_to_string(&a).unwrap(), "pixels");
             eprintln!("MACOS TRASH: restore by handle works");
             // purge of a second item, and a handle outside a trash is refused
             let b = d.file("b.jpg", "B");
