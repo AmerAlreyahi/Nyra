@@ -119,7 +119,11 @@ fn ac_tag_14_a_never_writes_media_and_handles_arabic_and_non_utf8_names() {
 
     let mut h = Harness::start(&data, false);
     h.lib.send(Cmd::AddRoot(pics.clone()));
-    let expected = if cfg!(all(unix, not(target_os = "macos"))) { 2 } else { 1 };
+    let expected = if cfg!(all(unix, not(target_os = "macos"))) {
+        2
+    } else {
+        1
+    };
     h.settle(expected);
     assert!(!xmp::sidecar_path(&ar_photo).exists(), "off by default");
 
