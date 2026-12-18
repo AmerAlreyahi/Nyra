@@ -22,6 +22,16 @@ impl Library {
                 self.event(e);
                 Task::none()
             }
+            Msg::In(Inbox::Tag(e)) => {
+                self.smart.on_tag(e);
+                Task::none()
+            }
+            Msg::In(Inbox::Download(d)) => {
+                self.smart.on_download(d);
+                Task::none()
+            }
+            // (routed by the app: it needs the settings; see `State::library_msg`)
+            Msg::Smart(_) => Task::none(),
             Msg::Patched(made_at, cat) => {
                 if let (Some(cat), true) = (cat, made_at == self.generation) {
                     self.set_catalog(cat);
@@ -279,7 +289,12 @@ impl Library {
             }
             Event::Roots(states) => self.states = states.into_iter().collect(),
             Event::Progress(p) => self.progress = Some(p),
-            Event::Idle => self.progress = None,
+            Event::Idle => {
+                self.progress = None;
+                // (the scan is done: what it found is tagged now, AC-TAG-6a)
+                self.smart.on_scan_idle();
+            }
+            Event::SmartRoots(off) => self.smart.set_roots_off(off),
             Event::Refused(r) => self.refusal = Some(r),
             // (answered in `update`: it may scroll)
             Event::Found(_) | Event::Category { .. } => {}

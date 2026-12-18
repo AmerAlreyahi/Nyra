@@ -459,14 +459,9 @@ fn ac_sr_5_a_catalog_made_before_the_index_gets_it_from_the_migration() {
         .unwrap();
         // as a catalog from before migration 4: no index, version 3
         let c = w.conn();
-        c.execute_batch(db::UNDO_MIGRATION_5).unwrap();
+        c.execute_batch(db::UNDO_TO_SCHEMA_4).unwrap();
         c.execute_batch(
             "DROP TRIGGER search_fts_delete; DROP TABLE search_fts; \
-             DROP TABLE IF EXISTS face_rejects; DROP TABLE IF EXISTS faces; DROP TABLE IF EXISTS people; \
-             DROP INDEX IF EXISTS assets_camera_taken; DROP INDEX IF EXISTS assets_burst; \
-             DROP INDEX IF EXISTS tags_tag; DROP TABLE IF EXISTS tags; DROP TABLE IF EXISTS ml_done; \
-             ALTER TABLE roots DROP COLUMN smart; ALTER TABLE assets DROP COLUMN is_selfie; \
-             ALTER TABLE assets DROP COLUMN taken_sub_ms; \
              DELETE FROM meta WHERE key = 'fts_built'; PRAGMA user_version = 3;",
         )
         .unwrap();

@@ -1168,3 +1168,114 @@ fn ac_swt_5_cover_is_at_the_same_height_open_and_closed() {
         }
     }
 }
+
+/// A catalog with three library folders (the Library page lists them; the Smart categories section
+/// ticks them) and 12,480 photos' worth of nothing: the counts come from `Smart::status`.
+fn three_folders() -> lucidra_library::Catalog {
+    use lucidra_library::db;
+    let d = std::env::temp_dir().join(format!("lucidra-smart-golden-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    let (mut w, _) = db::open(&d, db::BUSY).unwrap();
+    for p in [
+        "/home/amer/Pictures",
+        "/media/amer/Phone backup",
+        "/mnt/NAS/Media",
+    ] {
+        w.add_root(std::path::Path::new(p)).unwrap();
+    }
+    lucidra_library::catalog::load(&db::open_reader(&d).unwrap()).unwrap()
+}
+
+/// AC-TAG-12a/b: Settings › Library › Smart categories in every state of its status row (and the
+/// confirm card), Daylight and Sapphire, LTR and RTL: the section on its own (the dialog scrolls, the
+/// render does not). The boards are `SettingsLibrary-SmartCategories-v02-*`; the differences are
+/// listed in the PR.
+#[test]
+fn ac_tag_12_settings_library_smart_categories() {
+    use lucidra_app::smart::Status;
+    if !testing::goldens_comparable() {
+        return;
+    }
+    let update = std::env::var_os("LUCIDRA_UPDATE_GOLDEN").is_some();
+    let states: [(&str, Status, bool, Option<u64>); 10] = [
+        (
+            "running",
+            Status::Running {
+                done: 4210,
+                total: 12480,
+            },
+            false,
+            Some(25),
+        ),
+        (
+            "paused",
+            Status::Paused {
+                done: 4210,
+                total: 12480,
+            },
+            false,
+            None,
+        ),
+        ("loading", Status::Loading, false, None),
+        ("done", Status::Done { total: 12480 }, false, None),
+        ("error", Status::Unreadable { files: 3 }, false, None),
+        (
+            "saver",
+            Status::Saver {
+                done: 4210,
+                total: 12480,
+            },
+            false,
+            None,
+        ),
+        ("off", Status::Off, false, None),
+        ("needs-download", Status::NeedsDownload, false, None),
+        (
+            "downloading",
+            Status::Downloading {
+                got: 12_000_000,
+                total: 31_829_333,
+            },
+            false,
+            None,
+        ),
+        ("confirm-download", Status::Off, true, None),
+    ];
+    let mut failed = Vec::new();
+    for (name, status, confirm, eta) in states {
+        for theme in ThemeId::ALL {
+            for dir in Direction::ALL {
+                let mut s = state(theme, dir);
+                s.library.show(three_folders());
+                s.settings.smart.categories = !matches!(status, Status::Off);
+                s.library.smart.show(status, confirm, eta);
+                let (w, h, px) = testing::render_rgba(
+                    || {
+                        iced::widget::container(lucidra_app::view::settings::smart_section(
+                            &s,
+                            lucidra_app::i18n::s(),
+                        ))
+                        .into()
+                    },
+                    Size::new(760.0, 520.0),
+                    1.0,
+                    theme,
+                    dir,
+                );
+                let n = format!(
+                    "shell-settings-library-smart-{name}-{}-{}@1x",
+                    theme.id(),
+                    dir.id()
+                );
+                let path = file(&n);
+                if update {
+                    testing::write_png(&path, w, h, &px).unwrap();
+                } else if let Err(e) = testing::golden::compare_at(&path, "shell", &n, w, h, &px) {
+                    failed.push(e.to_string());
+                }
+            }
+        }
+    }
+    lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
+    assert!(failed.is_empty(), "{failed:#?}");
+}

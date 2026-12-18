@@ -307,7 +307,7 @@ pub fn regular<'a, Message: Clone + 'a>(
 /// `text_muted` while off) and the 11 px label; lighter under the cursor, a 2
 /// px inset edge while pressed.
 pub fn switch<'a, Message: Clone + 'a>(
-    label: &'a str,
+    label: impl iced::widget::text::IntoFragment<'a>,
     on: bool,
     on_press: Message,
 ) -> Element<'a, Message> {

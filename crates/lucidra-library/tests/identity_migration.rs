@@ -117,20 +117,7 @@ fn ac_id_migration_rekey_paths_resolve_to_their_own_items_at_the_next_scan() {
          PRAGMA foreign_keys = ON;",
         hex(0xa), hex(0xb), hex(0xa), hex(0xb)
     ));
-    rig.exec(
-        "DROP TABLE IF EXISTS face_rejects;
-         DROP TABLE IF EXISTS faces;
-         DROP TABLE IF EXISTS people;
-         DROP INDEX IF EXISTS assets_camera_taken;
-         DROP INDEX IF EXISTS assets_burst;
-         DROP INDEX IF EXISTS tags_tag;
-         DROP TABLE IF EXISTS tags;
-         DROP TABLE IF EXISTS ml_done;
-         ALTER TABLE roots DROP COLUMN smart;
-         ALTER TABLE assets DROP COLUMN is_selfie;
-         ALTER TABLE assets DROP COLUMN taken_sub_ms;",
-    );
-    rig.exec(db::UNDO_MIGRATION_5);
+    rig.exec(db::UNDO_TO_SCHEMA_4);
     rig.exec("PRAGMA user_version = 4");
     let mut rig = rig.restart();
     assert_eq!(

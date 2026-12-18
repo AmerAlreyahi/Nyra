@@ -65,6 +65,8 @@ Type: files; Name: "{autodesktop}\Lucidra.lnk"
 
 [Files]
 Source: "{#Source}\nyra.exe"; DestDir: "{app}"; Flags: ignoreversion
+; the tagging helper (ADR 0022): its own executable beside nyra.exe
+Source: "{#Source}\nyra-tag.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "{#Source}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\LICENSES\*"; DestDir: "{app}\LICENSES"; Flags: ignoreversion recursesubdirs
 ; libmpv for audio and video (ADR 0010), next to nyra.exe, and its notice

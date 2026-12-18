@@ -29,10 +29,12 @@ pub enum OnClose {
 
 /// The one decision: `keep` is Settings › Player's switch, `item` what is current, `tray` whether
 /// a tray can be had here. Only a song keeps the app alive; a film or nothing quits.
-pub fn on_close(keep: bool, item: Option<Item>, tray: bool) -> OnClose {
-    match (keep, item) {
-        (true, Some(Item::Song)) if tray => OnClose::Hide,
-        (true, Some(Item::Song)) => OnClose::Minimise,
+/// `work`: the tagging run is going and the user wants it to carry on
+/// (Settings › Library › Smart categories › Keep working in the background, AC-TAG-11).
+pub fn on_close(keep: bool, item: Option<Item>, tray: bool, work: bool) -> OnClose {
+    match (keep && item == Some(Item::Song) || work, tray) {
+        (true, true) => OnClose::Hide,
+        (true, false) => OnClose::Minimise,
         _ => OnClose::Quit,
     }
 }
@@ -111,6 +113,7 @@ impl State {
             self.settings.player.background_music,
             self.current_item(),
             self.bg.available(),
+            self.library.smart.keeps_alive(),
         );
         match act {
             OnClose::Quit => self.close(id),

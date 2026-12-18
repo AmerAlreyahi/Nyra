@@ -9,6 +9,8 @@ publish = false
 [dependencies]
 lucidra-core = { path = "../lucidra-core" }
 lucidra-media = { path = "../lucidra-media", default-features = false }
+# The helper's client and wire (no tract here: `infer` stays off, ADR 0022 §10).
+lucidra-tag = { path = "../lucidra-tag" }
 rusqlite = { version = "0.41", default-features = false, features = ["bundled", "cache"] }
 blake3 = { version = "1.8", default-features = false, features = ["std"] }
 lofty = { version = "=0.22.4", default-features = false }

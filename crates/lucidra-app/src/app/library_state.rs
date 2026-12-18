@@ -283,6 +283,26 @@ impl State {
                 None => Task::none(),
             };
         }
+        if let library::Msg::Smart(m) = msg {
+            let out = self.library.smart.update(m, &mut self.settings.smart);
+            for cmd in out.cmds {
+                self.library.send(cmd);
+            }
+            if out.save {
+                self.remember();
+            }
+            return Task::none();
+        }
+        // (a run that ends while the window is hidden for it: nothing keeps the process now)
+        let ended = matches!(
+            msg,
+            library::Msg::In(library::Inbox::Tag(
+                lucidra_library::tagging::driver::Event::Finished { .. }
+                    | lucidra_library::tagging::driver::Event::Stopped { .. }
+                    | lucidra_library::tagging::driver::Event::Failed { .. }
+                    | lucidra_library::tagging::driver::Event::ModelBad(_)
+            ))
+        );
         let before = (self.library.filter, self.settings.library.layout);
         let (task, mut fx) = self.library.update(msg, &mut self.settings.library);
         // (a filter or a layout change: the tiles enter again, one after another)
@@ -294,6 +314,14 @@ impl State {
         }
         self.sync_indexing();
         let task = task.map(Message::Library);
+        let task = if ended && self.bg.hidden && self.current_item() != Some(Item::Song) {
+            Task::batch([
+                task,
+                self.close(self.window.unwrap_or_else(window::Id::unique)),
+            ])
+        } else {
+            task
+        };
         let open = match fx.open {
             Some(library::Open::Photos(files, at)) => {
                 let size = self.window_size;

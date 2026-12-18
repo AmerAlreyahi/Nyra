@@ -154,15 +154,22 @@ pub const MIGRATIONS: &[&str] = &[
     crate::people::MIGRATION,
 ];
 
-/// The catalog key used by tags, bursts, and ML state for an asset.
-pub fn item_key(id: &Id) -> String {
-    ident::hex(id)
-}
-
-/// SQL that takes a catalog back from schema 5 to 4 (tests make the catalogs of older versions
-/// with it, then set `user_version`; the next open migrates them forward).
+/// SQL that takes a catalog back from the current schema (6: tags, 5: identity) to schema 4 (tests
+/// make the catalogs of older versions with it, then set `user_version`; the next open migrates
+/// them forward).
 #[doc(hidden)]
-pub const UNDO_MIGRATION_5: &str = "
+pub const UNDO_TO_SCHEMA_4: &str = "
+    DROP TABLE IF EXISTS face_rejects;
+    DROP TABLE IF EXISTS faces;
+    DROP TABLE IF EXISTS people;
+    DROP INDEX tags_tag;
+    DROP INDEX assets_camera_taken;
+    DROP INDEX assets_burst;
+    DROP TABLE tags;
+    DROP TABLE ml_done;
+    ALTER TABLE roots DROP COLUMN smart;
+    ALTER TABLE assets DROP COLUMN is_selfie;
+    ALTER TABLE assets DROP COLUMN taken_sub_ms;
     DROP TABLE gone_paths;
     DROP INDEX assets_content;
     DROP INDEX assets_missing;
@@ -171,6 +178,12 @@ pub const UNDO_MIGRATION_5: &str = "
     ALTER TABLE assets DROP COLUMN missing_since;
     ALTER TABLE roots DROP COLUMN volume;
     ALTER TABLE asset_paths DROP COLUMN file_key;";
+
+/// The catalog key of an item as text (an item id is 32 bytes; tags, bursts and ML state are keyed
+/// by it, and it never changes: ADR 0024).
+pub fn item_key(id: &Id) -> String {
+    ident::hex(id)
+}
 
 /// Why the catalog did not open.
 #[derive(Debug)]
@@ -604,6 +617,23 @@ impl Writer {
         let n = missing::forget_missing(&tx, &self.device)?;
         tx.commit()?;
         Ok(n)
+    }
+
+    /// Writes one tagging result (all of it or nothing, ADR 0022 §6).
+    pub fn tag(&mut self, w: &crate::tagging::store::Write) -> rusqlite::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        crate::tagging::store::apply(&tx, w, now_ms())?;
+        tx.commit()
+    }
+
+    /// Whether root `id`'s files are tagged (Settings › Library › Smart categories › Folders).
+    /// Its existing tags stay either way (AC-TAG-6f).
+    pub fn set_smart_root(&self, id: i64, on: bool) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE roots SET smart = ?2, updated_at = ?3 WHERE id = ?1 AND smart != ?2",
+            params![id, i64::from(on), now_ms()],
+        )?;
+        Ok(())
     }
 
     /// Marks item `id` as a favourite (or not), logged. Keyed by the item's permanent id, so a

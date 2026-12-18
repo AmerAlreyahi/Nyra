@@ -27,7 +27,7 @@ pub mod missing;
 /// Tables with a column referencing `assets(id)` whose rows a fork copies to the new item. A table
 /// that references `assets(id)` and is in neither list fails the schema guard (`guard_tests`).
 pub const FORK_COPIED_TABLES: &[&str] = &["tags"];
-/// Tables that reference `assets(id)` and are per path, not per item: a fork leaves them be.
+/// Tables that reference `assets(id)` and are per path, or made again from the bytes (ML state): a fork leaves them be.
 pub const FORK_NOT_COPIED_TABLES: &[&str] = &["asset_paths", "gone_paths", "ml_done", "faces"];
 
 /// Migration 5 (ADR 0024): the content id beside the item id, missing items, the OS file key, the
@@ -181,9 +181,12 @@ pub(crate) fn put(cx: &Cx, f: &NewPath<'_>) -> rusqlite::Result<()> {
                 .conn
                 .prepare_cached("SELECT content_id FROM assets WHERE id = ?1")?
                 .query_row(params![p.item], |r| r.get(0))?;
-            let item = if now_content.as_deref() == Some(content.as_str()) && !p.rekey {
+            let same = now_content.as_deref() == Some(content.as_str());
+            // (a `rekey` path is read again whatever its bytes: a migration wants its facts made again)
+            let item = if same && !p.rekey {
                 p.item.clone()
-            } else if p.by_path && !p.rekey && other_live_path(cx, &p.item, f.root, &rel)? {
+            } else if !same && p.by_path && !p.rekey && other_live_path(cx, &p.item, f.root, &rel)?
+            {
                 // one copy of several was edited: it becomes an item of its own (rule 5)
                 forked_from = Some(p.item.clone());
                 fork(cx, &p.item, &content, f.facts)?
@@ -320,8 +323,7 @@ macro_rules! run_with_facts {
             (Some(w), Some(h)) if h > 0 => Some(f64::from(w) / f64::from(h)),
             _ => None,
         };
-        let is_screenshot = (f.kind == Kind::Image).then_some(i64::from(f.is_screenshot));
-        let is_selfie = (f.kind == Kind::Image).then_some(i64::from(f.is_selfie));
+        let image = f.kind == crate::kind::Kind::Image;
         $st.execute(params![
             $id,
             $content,
@@ -338,8 +340,8 @@ macro_rules! run_with_facts {
             f.modified_at,
             f.camera,
             f.lens,
-            is_screenshot,
-            is_selfie,
+            image.then_some(i64::from(f.is_screenshot)),
+            image.then_some(i64::from(f.is_selfie)),
             f.title,
             f.artist,
             f.album,
@@ -426,13 +428,8 @@ fn fork(cx: &Cx, from: &str, content: &str, f: &Facts) -> rusqlite::Result<Strin
              trashed_at = o.trashed_at FROM assets o WHERE assets.id = ?1 AND o.id = ?2",
         )?
         .execute(params![id, from])?;
-    cx.conn
-        .prepare_cached(
-            "INSERT INTO tags(asset_id, tag, source, score, model, rejected) \
-             SELECT ?1, tag, source, score, model, rejected FROM tags \
-             WHERE asset_id = ?2 AND source <> 1",
-        )?
-        .execute(params![id, from])?;
+    // what the user decided stays; what a model said is made again
+    crate::tagging::store::copy_user_tags(cx.conn, from, &id)?;
     cx.log(
         "asset",
         &id,

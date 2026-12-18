@@ -25,6 +25,7 @@ pub mod reflow;
 pub mod route;
 pub mod search_window;
 pub mod settings_search;
+pub mod smart;
 pub mod trace;
 pub mod video;
 pub mod view;

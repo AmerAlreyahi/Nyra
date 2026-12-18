@@ -53,6 +53,9 @@ allow = [
     "GPL-3.0-or-later",
     # Fonts are assets (LICENSES/OFL-*.txt); listed for font crates such as bundled Noto/Inter.
     "OFL-1.1",
+    # webpki-roots (ureq -> lucidra-update, ADR 0026): the Mozilla CA root list as data. Permissive
+    # (attribution only), no copyleft, so it can sit inside a GPL-3.0 program.
+    "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.93
 # The allow list is policy, not an inventory: a licence nobody uses today is not an error.

@@ -15,10 +15,18 @@ pub struct Feature {
     pub on: fn(&Settings) -> bool,
 }
 
-/// ponytail: empty because no network feature is built yet (the update check, map tiles, online
-/// video links and self-hosted sources are on the board `SettingsModal-Privacy` and arrive with
-/// their features, each as one entry here plus a switch row in the page).
-pub const FEATURES: [Feature; 0] = [];
+/// The model download of Smart categories (ADR 0022 §9): one request for one file, made only when
+/// the user presses a button that names its size (AC-TAG-7a). It never runs on its own, so it is
+/// never "on".
+///
+/// ponytail: the update check, map tiles, online video links and self-hosted sources (board
+/// `SettingsModal-Privacy`) arrive with their features, each as one entry here plus a switch row.
+pub const FEATURES: [Feature; 1] = [Feature {
+    name: |s| s.net_model_name,
+    what: |s| s.net_model_what,
+    whither: |s| s.net_model_whither,
+    on: |_| false,
+}];
 
 #[cfg(test)]
 #[path = "network_tests.rs"]
