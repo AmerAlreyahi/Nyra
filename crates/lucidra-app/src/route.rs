@@ -35,7 +35,6 @@ pub enum Soon {
     Duplicates,
     Wallpapers,
     Storage,
-    Trash,
 }
 
 impl Route {
@@ -145,7 +144,6 @@ impl Route {
             Route::Duplicates => Soon::Duplicates,
             Route::Wallpapers => Soon::Wallpapers,
             Route::Storage => Soon::Storage,
-            Route::Trash => Soon::Trash,
             _ => Soon::Smart,
         }
     }

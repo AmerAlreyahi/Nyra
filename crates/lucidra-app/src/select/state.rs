@@ -204,6 +204,55 @@ impl Selection {
         self.changed();
     }
 
+    /// Every key of a list that is not a catalog grid (the Trash page) selected: the same model,
+    /// keys instead of items.
+    pub fn select_all_keys(&mut self, which: Which, keys: &[Key]) {
+        self.enter(which);
+        self.keys.clear();
+        self.keys.reserve(keys.len());
+        self.keys.extend(keys.iter().copied());
+        self.anchor = keys.first().copied();
+        self.changed();
+    }
+
+    /// `range` over a list of keys (the Trash page).
+    pub fn range_keys(&mut self, which: Which, keys: &[Key], to: usize, add: bool) {
+        self.enter(which);
+        let Some(&target) = keys.get(to) else { return };
+        let from = self
+            .anchor
+            .and_then(|a| keys.iter().position(|k| *k == a))
+            .unwrap_or(0);
+        if !add {
+            self.keys.clear();
+        }
+        self.keys
+            .extend(keys[from.min(to)..=from.max(to)].iter().copied());
+        if self.anchor.is_none() {
+            self.anchor = keys.first().copied();
+        }
+        self.cursor = Some(target);
+        self.changed();
+    }
+
+    /// Only the keys of `keys` that are still selected stay (the list changed).
+    pub fn keep_keys(&mut self, keys: &[Key]) {
+        if self.keys.is_empty() {
+            return;
+        }
+        let kept: Vec<Key> = keys
+            .iter()
+            .filter(|k| self.keys.contains(k))
+            .copied()
+            .collect();
+        if kept.len() != self.keys.len() {
+            self.keys = kept.into_iter().collect();
+            self.anchor = self.anchor.filter(|a| self.keys.contains(a));
+            self.cursor = self.cursor.filter(|a| self.keys.contains(a));
+            self.changed();
+        }
+    }
+
     /// The position of `key` in `order` (a scan: ≤ 100k compares, on a press).
     pub fn position(cat: &Catalog, order: &[u32], key: &Key) -> Option<usize> {
         order.iter().position(|&i| {
@@ -299,6 +348,11 @@ impl Selection {
     /// The same selection in grid `which` (a folder renumbered by a new catalog).
     pub(super) fn retarget(&mut self, which: Which) {
         self.grid = Some(which);
+    }
+
+    /// The keyboard's tile (the Trash page).
+    pub fn set_cursor_pub(&mut self, key: Key) {
+        self.cursor = Some(key);
     }
 
     pub(super) fn set_cursor(&mut self, key: Key) {

@@ -107,6 +107,8 @@ pub enum Modal {
     /// "Move to Trash" asks first (`State::trash_ask`): the approved delete card over the grid,
     /// from the grids, their menus and the Viewer's Del (docs/specs/selection.md AC-SEL-5).
     Trash,
+    /// "Empty Trash…" asks first (Nyra's Trash page).
+    EmptyTrash,
 }
 
 #[derive(Debug, Clone)]
@@ -261,6 +263,8 @@ pub enum Message {
     Select(crate::select::Msg),
     /// The Undo toast of Move to Trash (`undo.rs`).
     Undo(crate::undo::Msg),
+    /// Nyra's Trash page (`trash.rs`).
+    Trash(crate::trash::Msg),
     /// The confirm of "Remove folder from library…" said Remove.
     RemoveFolderConfirmed(i64),
     /// Settings › Library's Remove on a root: it asks first, as the menu row does (owner
@@ -418,6 +422,8 @@ pub struct State {
     pub select: crate::select::Selection,
     /// Everything Move to Trash put in the trash that Undo can bring back (`undo.rs`).
     pub undo: crate::undo::Stack,
+    /// Nyra's Trash: the record's size, the page's rows and selection (`trash.rs`).
+    pub trash: crate::trash::Trash,
     /// A Move to Trash waiting on its confirm card.
     pub trash_ask: Option<crate::select::Ask>,
     /// A trash or an Undo that failed: when, and the line to say (a few seconds).

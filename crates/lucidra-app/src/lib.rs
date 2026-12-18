@@ -28,6 +28,7 @@ pub mod search_window;
 pub mod select;
 pub mod settings_search;
 pub mod trace;
+pub mod trash;
 pub mod undo;
 pub mod video;
 pub mod view;

@@ -14,6 +14,7 @@ pub mod edit;
 mod favorites_tests;
 pub mod frames;
 pub mod ident;
+pub mod identity;
 pub mod index;
 pub mod kind;
 pub mod mp4;
@@ -26,6 +27,7 @@ pub mod thumbs;
 mod thumbs_film_tests;
 #[cfg(test)]
 mod thumbs_tiers_tests;
+pub mod trash;
 pub mod walk;
 
 use std::collections::{HashSet, VecDeque};
@@ -53,6 +55,14 @@ pub enum Cmd {
     Cancel,
     /// Marks an asset (by id) as a favourite, or not (AC-FAV-1): written on the db thread.
     Favorite(ident::Id, bool),
+    /// Files Nyra moved to the OS trash: recorded in one batch (docs/specs/trash.md).
+    Trash(Vec<trash::New>),
+    /// The OS handles found for recorded files.
+    Handles(Vec<(trash::Key, Vec<u8>)>),
+    /// Rows forgotten (restored, expired, emptied, or gone outside Nyra).
+    Untrash(Vec<trash::Key>),
+    /// Asks for every row (answered with `Event::TrashRows` carrying this number).
+    ListTrash(u64),
 }
 
 /// Why a folder was not added.
@@ -127,6 +137,10 @@ pub enum Event {
     /// Rows of a scan could not be written (another program holds the catalog's write lock, the
     /// disk is full; SQLite's words): that scan removes nothing, the next one tries again.
     WriteFailed(String),
+    /// The Trash record's size, after every change and once after the database opens.
+    Trash(trash::Summary),
+    /// The Trash record's rows (newest first), for `Cmd::ListTrash(generation)`.
+    TrashRows(u64, Arc<[trash::Row]>),
 }
 
 /// How the library works (Settings).
@@ -182,6 +196,8 @@ enum Msg {
         root: i64,
         stamp: i64,
         complete: bool,
+        /// What the scan saw, for the sweep to trust it ([`identity::missing::sweep`]).
+        end: identity::missing::ScanEnd,
     },
     Shutdown,
 }
@@ -274,8 +290,13 @@ struct Run {
     removed: HashSet<i64>,
     /// A write of the running scan failed: it is incomplete (no sweep).
     write_failed: bool,
+    /// Roots whose last scan found an empty folder on another volume than the recorded one: shown
+    /// Offline until their next scan finds files.
+    offline: HashSet<i64>,
     states: Vec<(i64, RootState)>,
     reload: Sender<()>,
+    /// The reader thread's queue for `Cmd::ListTrash`.
+    trash_list: Sender<u64>,
     last_reload: Instant,
     /// Settings › Library › Skip hidden and system folders (from the next scan on).
     skip_hidden: bool,
@@ -295,6 +316,7 @@ impl Core {
         // replaced below, then loaded again)
         let load_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let reload = self.reader(load_ms.clone());
+        let trash_list = self.trash_reader();
         let preloaded = self.data.join(db::FILE).exists();
         if preloaded {
             let _ = reload.send(());
@@ -315,6 +337,9 @@ impl Core {
             db::Opened::Fine => None,
             db::Opened::Replaced(p) => Some(p),
         })));
+        if let Ok(s) = writer.trash_summary() {
+            self.emit(Event::Trash(s));
+        }
         let mut run = Run {
             writer,
             gate: Arc::new(index::Gate::default()),
@@ -326,8 +351,10 @@ impl Core {
             round_done: 0,
             removed: HashSet::new(),
             write_failed: false,
+            offline: HashSet::new(),
             states: Vec::new(),
             reload,
+            trash_list,
             last_reload: Instant::now(),
             load_ms,
             skip_hidden: self.options.skip_hidden,
@@ -366,9 +393,10 @@ impl Core {
                         root,
                         stamp,
                         complete,
+                        end,
                     } => {
                         self.flush(&mut run);
-                        self.done(&mut run, root, stamp, complete);
+                        self.done(&mut run, root, stamp, complete, &end);
                     }
                     Msg::Cmd(cmd) => self.command(&mut run, cmd),
                 }
@@ -384,6 +412,34 @@ impl Core {
                 let _ = run.reload.send(());
             }
         }
+    }
+
+    /// The Trash list's reader: its own read-only connection, one answer per request.
+    fn trash_reader(&self) -> Sender<u64> {
+        let (tx, rx) = mpsc::channel::<u64>();
+        let data = self.data.clone();
+        let events = self.events.clone();
+        let _ = std::thread::Builder::new()
+            .name("lucidra-trash-read".into())
+            .spawn(move || {
+                let mut conn = None;
+                while let Ok(mut generation) = rx.recv() {
+                    // (requests that pile up are one answer: the newest)
+                    while let Ok(g) = rx.try_recv() {
+                        generation = g;
+                    }
+                    if conn.is_none() {
+                        conn = db::open_reader(&data).ok();
+                    }
+                    if let Some(c) = &conn {
+                        match trash::list_rows(c) {
+                            Ok(rows) => events(Event::TrashRows(generation, rows.into())),
+                            Err(e) => eprintln!("nyra: trash list failed: {e}"),
+                        }
+                    }
+                }
+            });
+        tx
     }
 
     /// The reader thread: loads a catalog per request (requests that pile up are one load).
@@ -412,6 +468,17 @@ impl Core {
         tx
     }
 
+    /// Runs a write of the Trash record, then tells the app its new size.
+    fn trash_write(&self, run: &mut Run, f: impl FnOnce(&mut db::Writer) -> rusqlite::Result<()>) {
+        if let Err(e) = f(&mut run.writer) {
+            eprintln!("nyra: trash write failed: {e}");
+            self.emit(Event::WriteFailed(e.to_string()));
+        }
+        if let Ok(s) = run.writer.trash_summary() {
+            self.emit(Event::Trash(s));
+        }
+    }
+
     fn rows(&self, run: &mut Run, stamp: i64, rows: Vec<db::Row>) {
         let n = rows.len();
         if run.pending_stamp != stamp {
@@ -421,7 +488,9 @@ impl Core {
         let removed = &run.removed;
         run.pending.extend(rows.into_iter().filter(|r| {
             let root = match r {
-                db::Row::Put { root, .. } | db::Row::Seen { root, .. } => *root,
+                db::Row::Put { root, .. }
+                | db::Row::Rejoin { root, .. }
+                | db::Row::Seen { root, .. } => *root,
             };
             !removed.contains(&root)
         }));
@@ -454,7 +523,11 @@ impl Core {
                 self.emit(Event::WriteFailed(e.to_string()));
             }
         }
-        if run.pending.iter().any(|r| matches!(r, db::Row::Put { .. })) {
+        if run
+            .pending
+            .iter()
+            .any(|r| !matches!(r, db::Row::Seen { .. }))
+        {
             run.dirty = true;
         }
         run.pending.clear();
@@ -516,6 +589,19 @@ impl Core {
                     run.dirty = true;
                 }
             },
+            Cmd::Trash(rows) => {
+                self.trash_write(run, |w| w.trash_add(&rows));
+            }
+            Cmd::Handles(rows) => {
+                self.trash_write(run, |w| w.trash_handles(&rows));
+            }
+            Cmd::Untrash(keys) => {
+                self.trash_write(run, |w| w.trash_remove(&keys));
+            }
+            // (answered on the reader thread, off the writer's queue)
+            Cmd::ListTrash(generation) => {
+                let _ = run.trash_list.send(generation);
+            }
             Cmd::Cancel => {
                 run.queue.clear();
                 lock(&self.cancel).store(true, Ordering::Relaxed);
@@ -582,7 +668,7 @@ impl Core {
             .map(|(r, online)| {
                 let s = if run.running == Some(r.id) {
                     RootState::Scanning
-                } else if !online {
+                } else if !online || run.offline.contains(&r.id) {
                     RootState::Offline
                 } else if run.queue.contains(&r.id) {
                     RootState::Queued
@@ -622,6 +708,7 @@ impl Core {
         *lock(&self.cancel) = flag.clone();
         run.running = Some(root.id);
         run.write_failed = false;
+        run.offline.remove(&root.id);
         self.set_state(run, root.id, RootState::Scanning);
         let stamp = db::now_ms();
         let tx = self.tx.clone();
@@ -671,15 +758,24 @@ impl Core {
                 progress();
                 // (the root went away during the scan: an unplugged drive must not sweep)
                 let complete = !flag.load(Ordering::Relaxed) && root.path.is_dir();
+                let end = index::end(&scan);
                 let _ = tx.send(Msg::Done {
                     root: root.id,
                     stamp,
                     complete,
+                    end,
                 });
             });
     }
 
-    fn done(&self, run: &mut Run, root: i64, stamp: i64, complete: bool) {
+    fn done(
+        &self,
+        run: &mut Run,
+        root: i64,
+        stamp: i64,
+        complete: bool,
+        end: &identity::missing::ScanEnd,
+    ) {
         if run.running == Some(root) {
             run.running = None;
         }
@@ -690,9 +786,13 @@ impl Core {
         if !complete || removed || std::mem::take(&mut run.write_failed) {
             let _ = run.writer.forget(root);
         } else {
-            match run.writer.sweep(root) {
-                Ok(n) if n > 0 => run.dirty = true,
-                Ok(_) => {}
+            match run.writer.sweep(root, end) {
+                Ok(identity::missing::Swept::Gone(n)) if n > 0 => run.dirty = true,
+                Ok(identity::missing::Swept::Gone(_)) => {}
+                // an empty mount point of a drive that is not there: nothing was swept
+                Ok(identity::missing::Swept::Offline) => {
+                    run.offline.insert(root);
+                }
                 Err(e) => {
                     eprintln!("nyra: library sweep failed: {e}");
                     // what this scan saw must not count for the next one

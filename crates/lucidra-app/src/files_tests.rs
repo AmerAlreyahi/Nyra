@@ -64,3 +64,85 @@ fn ac_sel_5_one_trash_path_guard() {
         assert!(clippy.contains(&format!("lucidra_platform::{m}")), "{m}");
     }
 }
+
+/// AC-TRASH-1/2/5: handles from one listing; sweep keeps a row whose item is there, drops one
+/// emptied outside, purges an expired one, and the purge then restores nothing.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn ac_trash_5_sweep_purges_the_expired_and_drops_what_the_os_lost() {
+    use super::*;
+    use lucidra_library::trash::{KEEP_MS, Row};
+    use lucidra_platform::testing::{Scratch, forget, has_trash};
+    let d = Scratch::new("sweep");
+    if !has_trash(&d) {
+        return;
+    }
+    let (old, fresh) = (d.file("old.jpg", "O"), d.file("fresh.jpg", "F"));
+    let t0 = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let _ = trash_many(vec![old.clone(), fresh.clone()]);
+    let keys = vec![(old.clone(), t0), (fresh.clone(), t0)];
+    let handles = find_handles(keys.clone());
+    assert_eq!(handles.len(), 2, "one listing finds both");
+    let row = |k: &lucidra_library::trash::Key, h: Option<Vec<u8>>, at: i64| Row {
+        key: (k.0.clone(), at),
+        asset: None,
+        size: 1,
+        handle: h,
+        kind: None,
+        duration_ms: None,
+        content_id: None,
+    };
+    let h = |i: usize| Some(handles[i].1.clone());
+    // 29 days: untouched; 31 days: purged; a row whose item never existed: dropped
+    let rows = vec![
+        row(&keys[1], h(1), t0 - 29 * KEEP_MS / 30),
+        row(&keys[0], h(0), t0 - KEEP_MS - 60_000),
+    ];
+    let got = sweep(rows, t0);
+    assert_eq!(got.purged, 1);
+    assert!(
+        got.drop.iter().any(|k| k.0 == old),
+        "the expired row is forgotten"
+    );
+    assert!(!got.drop.iter().any(|k| k.0 == fresh), "29 days is kept");
+    // a row whose item the OS lost (emptied outside) is dropped at the next look; one on a missing
+    // trash folder is kept
+    let lost = sweep(vec![row(&keys[0], h(0), t0)], t0);
+    assert_eq!(lost.drop.len(), 1, "gone from the OS trash: dropped");
+    let away = sweep(
+        vec![row(
+            &keys[0],
+            Some(b"/nowhere/Trash/info/x.trashinfo".to_vec()),
+            t0,
+        )],
+        t0,
+    );
+    assert!(
+        away.drop.is_empty() && away.offline.len() == 1,
+        "unreachable: kept"
+    );
+    // the purged one is not in the OS trash any more
+    assert!(
+        restore_rows(vec![((old.clone(), t0), Some(handles[0].1.clone()))])[0]
+            .1
+            .is_err()
+    );
+    // the fresh one still restores by handle
+    assert!(
+        restore_rows(vec![((fresh.clone(), t0), Some(handles[1].1.clone()))])[0]
+            .1
+            .is_ok()
+    );
+    forget(&fresh);
+}
+
+/// AC-TRASH-2 guard: nothing here polls.
+#[test]
+fn ac_trash_2_no_timer() {
+    for src in [include_str!("files.rs"), include_str!("trash.rs")] {
+        assert!(!src.contains("iced::time::every") && !src.contains("thread::sleep"));
+    }
+}

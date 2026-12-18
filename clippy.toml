@@ -6,4 +6,7 @@ disallowed-methods = [
     { path = "lucidra_platform::trash::trash", reason = "move files to the trash through crate::files::trash_many" },
     { path = "lucidra_platform::trash::restore", reason = "put files back through crate::files::restore_many" },
     { path = "lucidra_platform::trash::restore_many", reason = "put files back through crate::files::restore_many" },
+    { path = "lucidra_platform::trash::handles", reason = "handles come through crate::files::find_handles" },
+    { path = "lucidra_platform::trash::restore_exact", reason = "restore through crate::files::restore_rows" },
+    { path = "lucidra_platform::trash::purge_exact", reason = "the one purge is crate::files::purge" },
 ]

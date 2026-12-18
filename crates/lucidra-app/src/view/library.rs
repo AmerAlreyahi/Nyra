@@ -146,6 +146,7 @@ pub use self::folders::*;
 use self::grid::*;
 pub use self::notices::*;
 use self::rail::*;
+pub(crate) use self::tiles::blank;
 use self::tiles::*;
 pub use self::timeline::*;
 pub use self::words::*;

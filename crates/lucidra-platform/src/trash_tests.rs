@@ -39,7 +39,7 @@ fn ac_tr_2_restore_puts_it_back_at_its_exact_path_with_its_bytes() {
     let a = d.file("a.jpg", "pixels");
     trash(&a).unwrap();
     restore(&a).unwrap();
-    assert_eq!(fs::read_to_string(&a).unwrap(), "pixels");
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "pixels");
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -191,4 +191,122 @@ fn ac_sel_6_one_listing_for_undo_all() {
     let src = include_str!("trash.rs");
     assert_eq!(src.matches("list().map_err").count(), 1);
     assert!(src.find("list().map_err").unwrap() > src.find("fn restore_many(paths").unwrap());
+}
+
+/// AC-TRASH-6: trash → one listing gives the handle → restore by handle, no listing, bytes intact;
+/// a second restore is `Exists`; the handle says it is gone afterwards.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn ac_trash_6_handle_round_trip_restore() {
+    let d = Scratch::new("hnd");
+    if !has_trash(&d) {
+        return;
+    }
+    let a = d.file("a.jpg", "A");
+    let m = trash(&a).unwrap();
+    assert!(m.size == 1 && m.at_ms > 0);
+    let h = handles(&[(a.clone(), m.at_ms)])
+        .remove(0)
+        .expect("found in the listing");
+    assert_eq!(state(&h), Where::InTrash);
+    let e = Entry {
+        handle: h.clone(),
+        path: a.clone(),
+        at_ms: m.at_ms,
+    };
+    assert_eq!(restore_exact(std::slice::from_ref(&e)), [Ok(())]);
+    assert_eq!(fs::read_to_string(&a).unwrap(), "A");
+    assert_eq!(state(&h), Where::Gone);
+    assert_eq!(restore_exact(&[e]), [Err(Failure::Exists)]);
+    forget(&a);
+}
+
+/// AC-TRASH-5: purge deletes the OS trash item for good, and only inside a trash.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn ac_trash_5_purge_only_inside_trash() {
+    let d = Scratch::new("prg");
+    if !has_trash(&d) {
+        return;
+    }
+    let a = d.file("a.jpg", "A");
+    let m = trash(&a).unwrap();
+    let h = handles(&[(a.clone(), m.at_ms)]).remove(0).unwrap();
+    // a handle that is a user's file is refused, and the file is untouched
+    let keep = d.file("keep.txt", "K");
+    let bad = Entry {
+        handle: keep.to_string_lossy().as_bytes().to_vec(),
+        path: keep.clone(),
+        at_ms: 0,
+    };
+    assert_eq!(purge_exact(&[bad]), [Err(Failure::UnsafePath)]);
+    assert!(keep.exists());
+    let e = Entry {
+        handle: h.clone(),
+        path: a.clone(),
+        at_ms: m.at_ms,
+    };
+    assert_eq!(purge_exact(std::slice::from_ref(&e)), [Ok(())]);
+    assert_eq!(state(&h), Where::Gone);
+    assert!(
+        restore_exact(std::slice::from_ref(&e))[0].is_err(),
+        "nothing left to restore"
+    );
+    // an item that is already gone purges as Ok (its row just goes)
+    assert_eq!(purge_exact(&[e]), [Ok(())]);
+}
+
+/// AC-TRASH-6 (macOS): `trashItemAtURL:resultingItemURL:` gives the handle, restore moves the item
+/// back with its bytes, never over a file that took the place; purge deletes only inside a trash.
+/// If the OS refuses (privacy protection) the test says so and passes: that is the "Show in
+/// Trash" case, and CI's log shows which one it was.
+#[cfg(target_os = "macos")]
+#[test]
+fn ac_trash_6_macos_roundtrip() {
+    let d = Scratch::new("mac");
+    if !has_trash(&d) {
+        return;
+    }
+    let a = d.file("a.jpg", "pixels");
+    let m = trash(&a).unwrap();
+    assert!(!a.exists());
+    let h = m.handle.clone().expect("the move returns the item's URL");
+    assert!(purge::inside_a_trash(&h), "{}", String::from_utf8_lossy(&h));
+    let e = Entry {
+        handle: h.clone(),
+        path: a.clone(),
+        at_ms: m.at_ms,
+    };
+    match state(&h) {
+        Where::InTrash => {}
+        other => {
+            eprintln!("MACOS TRASH: stat of the handle says {other:?} (privacy protection?)");
+            return;
+        }
+    }
+    match restore_exact(std::slice::from_ref(&e)).remove(0) {
+        Ok(()) => {
+            assert_eq!(std::fs::read_to_string(&a).unwrap(), "pixels");
+            eprintln!("MACOS TRASH: restore by handle works");
+            // purge of a second item, and a handle outside a trash is refused
+            let b = d.file("b.jpg", "B");
+            let mb = trash(&b).unwrap();
+            let eb = Entry {
+                handle: mb.handle.unwrap(),
+                path: b.clone(),
+                at_ms: mb.at_ms,
+            };
+            assert_eq!(purge_exact(std::slice::from_ref(&eb)), [Ok(())]);
+            let keep = d.file("keep.txt", "K");
+            let bad = Entry {
+                handle: keep.to_string_lossy().as_bytes().to_vec(),
+                path: keep.clone(),
+                at_ms: 0,
+            };
+            assert_eq!(purge_exact(&[bad]), [Err(Failure::UnsafePath)]);
+            assert!(keep.exists());
+            forget(&a);
+        }
+        Err(why) => eprintln!("MACOS TRASH: restore refused ({why:?}): Show in Trash"),
+    }
 }

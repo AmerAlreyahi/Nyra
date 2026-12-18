@@ -15,10 +15,15 @@ use crate::library::Which;
 
 /// One file on its way to the trash: where it is, what it is (its thumbnail, its name) and the
 /// place it had in the Viewer's folder list (where Undo puts it back).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Target {
     pub path: PathBuf,
     pub asset: Option<Id>,
+    /// The library item's permanent id (what Nyra's Trash record keys to).
+    pub item: Option<Id>,
+    pub size: u64,
+    /// When it was moved (unix ms): set when the move is recorded.
+    pub at_ms: i64,
     pub name: String,
     pub at: usize,
 }
@@ -55,8 +60,10 @@ impl State {
                 Some(Target {
                     path: cat.path(i)?,
                     asset: Some(it.id),
+                    item: Some(cat.item_id(i)),
+                    size: it.size,
                     name: it.name.to_string_lossy().into_owned(),
-                    at: 0,
+                    ..Target::default()
                 })
             })
             .collect()
@@ -66,13 +73,21 @@ impl State {
     /// path when the catalog does not hold it), and `at` its place in the Viewer's list.
     pub(crate) fn target_of(&self, path: PathBuf, at: usize) -> Target {
         let found = self.library.catalog.as_ref().and_then(|c| {
-            let it = c.items.get(c.find(&path)? as usize)?;
-            Some((it.id, it.name.to_string_lossy().into_owned()))
+            let i = c.find(&path)?;
+            let it = c.items.get(i as usize)?;
+            Some((
+                it.id,
+                c.item_id(i),
+                it.size,
+                it.name.to_string_lossy().into_owned(),
+            ))
         });
-        let (asset, name) = match found {
-            Some((id, n)) => (Some(id), n),
+        let (asset, item, size, name) = match found {
+            Some((id, item, size, n)) => (Some(id), Some(item), size, n),
             None => (
                 None,
+                None,
+                0,
                 path.file_name()
                     .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
             ),
@@ -80,6 +95,9 @@ impl State {
         Target {
             path,
             asset,
+            item,
+            size,
+            at_ms: 0,
             name,
             at,
         }
@@ -97,7 +115,7 @@ impl State {
         };
         let items = self.select.items_in(cat, lib.items_of(which));
         let all_on = !items.is_empty() && items.iter().all(|&i| cat.items[i as usize].favorite);
-        let mut ids: Vec<Id> = items.iter().map(|&i| cat.items[i as usize].id).collect();
+        let mut ids: Vec<Id> = items.iter().map(|&i| cat.item_id(i)).collect();
         ids.sort_unstable();
         ids.dedup();
         self.library
@@ -191,7 +209,7 @@ impl State {
             .map(|t| Change::Removed(t.path.clone()))
             .collect();
         let task = self.library.changed_many(&changes).map(Message::Library);
-        self.undo.push_batch(done, self.now);
-        task
+        let record = self.record_trashed(done);
+        Task::batch([task, record])
     }
 }

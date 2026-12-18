@@ -7,6 +7,12 @@ All notable changes to Nyra (called Lucidra before 2026-12-16) are documented he
 ## [Unreleased]
 
 ### Added
+- **Nyra's Trash, kept 30 days:** every file Nyra moves to the OS trash is recorded, and the Trash
+  page lists them (newest first, how long ago, days left) with Restore for one, a selection or all,
+  and Empty Trash… (asks first). After 30 days Nyra deletes what it put in the OS trash for good;
+  anything else in the OS trash is never touched. A file restored or emptied outside Nyra is noticed
+  when the library goes idle, when the page opens and once a day (no polling). A trash on an
+  unplugged drive is kept, shown as Disconnected. On macOS, Restore is not available yet.
 - **Select many, in every grid** (Timeline, Folders, Videos, Search, Favorites): Ctrl/Cmd-click, the
   check circle on a tile, Shift-click for a range, Ctrl/Cmd+A, a rectangle dragged over the empty
   space (it scrolls the grid near the edges), or right-click › Select. Arrows, Space, Enter, Delete

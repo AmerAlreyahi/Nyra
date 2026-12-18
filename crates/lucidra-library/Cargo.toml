@@ -17,6 +17,15 @@ lofty = { version = "=0.22.4", default-features = false }
 # O_NONBLOCK for opening files the walk found (already in the tree: lucidra-player; no size).
 libc = "0.2"
 
+[target.'cfg(windows)'.dependencies]
+# The file id and volume serial (`identity::filekey`): the 0.52 the tree already builds, one more
+# feature (`Win32_Storage_FileSystem`), no new crate.
+windows-sys = { version = "0.52", default-features = false, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+] }
+
 [dev-dependencies]
 # Tiny generated images for the tests (never in the binary).
 lucidra-media = { path = "../lucidra-media", default-features = false, features = ["testing"] }

@@ -65,6 +65,11 @@ impl State {
                 lucidra_kit::motion::beats().map(|t| Message::Undo(crate::undo::Msg::Beat(t))),
             );
         }
+        if self.trash.note.is_some() {
+            subs.push(
+                lucidra_kit::motion::beats().map(|t| Message::Trash(crate::trash::Msg::Beat(t))),
+            );
+        }
         if self.current.needs_beat(self.song_may_hide()) {
             subs.push(
                 lucidra_kit::motion::beats().map(|t| Message::Current(current::Msg::Beat(t))),

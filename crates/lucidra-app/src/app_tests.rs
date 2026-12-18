@@ -793,7 +793,7 @@ fn ac_ml_3_a_navigation_slides_the_page_and_the_clock_stops_after() {
     };
     prep();
     let mut s = State::new(Settings::default());
-    let (a, b) = (Route::Albums, Route::Trash);
+    let (a, b) = (Route::Albums, Route::Wallpapers);
     let _ = s.update(Message::Go(a));
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(1)));
     assert!(!s.animating());
@@ -847,7 +847,7 @@ fn soon(route: Route) -> &'static str {
     let s = crate::i18n::s();
     match route {
         Route::Albums => s.soon_albums,
-        _ => s.soon_trash,
+        _ => s.soon_wallpapers,
     }
 }
 

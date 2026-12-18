@@ -455,9 +455,10 @@ impl State {
         }
         // the Viewer's trashes go on the app's one Undo stack, each its own batch (the catalog still
         // holds the files here: their asset and name are read before the library drops them)
+        let mut record = Vec::new();
         for (path, at) in std::mem::take(&mut fx.trashed) {
             let t = self.target_of(path, at);
-            self.undo.push_batch(vec![t], self.now);
+            record.push(self.record_trashed(vec![t]));
         }
         // Del asked: the delete card first (or straight through)
         let ask = match fx.ask_trash.take() {
@@ -473,6 +474,10 @@ impl State {
         };
         // the library follows the files that left, came back or were renamed (one catalog update)
         let follow = self.library.changed_many(&fx.changed).map(Message::Library);
-        Task::batch([follow, ask, task.map(Message::Viewer)])
+        Task::batch(
+            record
+                .into_iter()
+                .chain([follow, ask, task.map(Message::Viewer)]),
+        )
     }
 }

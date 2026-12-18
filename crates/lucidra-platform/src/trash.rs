@@ -9,25 +9,64 @@ use std::path::Path;
 
 use crate::fileop::Failure;
 
-/// Moves `path` to the OS trash.
-pub fn trash(path: &Path) -> Result<(), Failure> {
-    std::fs::symlink_metadata(path).map_err(|e| Failure::of_io(&e))?;
-    delete(path).map_err(|e| failure(&e))
+mod handle;
+mod purge;
+
+pub use self::handle::{Entry, Where, handles, restore_exact, state};
+pub use self::purge::purge_exact;
+
+/// A file that went to the OS trash: when (unix ms, right after the move), how big it was, and the
+/// OS handle when the move told it (Windows and Linux learn it from one `handles` listing).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    pub at_ms: i64,
+    pub size: u64,
+    pub handle: Option<Vec<u8>>,
 }
 
-/// The OS trash call. macOS: `NSFileManager.trashItemAtURL`, not the default Finder script (no
-/// Automation permission, no Finder sound, paths need not be UTF-8).
+/// Moves `path` to the OS trash.
+pub fn trash(path: &Path) -> Result<Moved, Failure> {
+    let size = std::fs::symlink_metadata(path)
+        .map_err(|e| Failure::of_io(&e))?
+        .len();
+    let handle = delete(path)?;
+    let at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    Ok(Moved {
+        at_ms,
+        size,
+        handle,
+    })
+}
+
+/// The OS trash call: the handle of the item when the OS says (macOS: the URL
+/// `trashItemAtURL:resultingItemURL:error:` returns), else `None`.
 #[cfg(target_os = "macos")]
-fn delete(path: &Path) -> Result<(), ::trash::Error> {
+fn delete(path: &Path) -> Result<Option<Vec<u8>>, Failure> {
     use ::trash::macos::{DeleteMethod, TrashContextExtMacos};
-    let mut ctx = ::trash::TrashContext::default();
-    ctx.set_delete_method(DeleteMethod::NsFileManager);
-    ctx.delete(path)
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let Some(utf8) = path.to_str() else {
+        // (a name that is not UTF-8 cannot make an NSURL: the crate's call, no handle)
+        let mut ctx = ::trash::TrashContext::default();
+        ctx.set_delete_method(DeleteMethod::NsFileManager);
+        ctx.delete(path).map_err(|e| failure(&e))?;
+        return Ok(None);
+    };
+    let url = NSURL::fileURLWithPath(&NSString::from_str(utf8));
+    let mut out = None;
+    NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, Some(&mut out))
+        .map_err(|e| Failure::Failed(e.localizedDescription().to_string()))?;
+    Ok(out
+        .and_then(|u| u.path())
+        .map(|p| p.to_string().into_bytes()))
 }
 
 #[cfg(not(target_os = "macos"))]
-fn delete(path: &Path) -> Result<(), ::trash::Error> {
-    ::trash::delete(path)
+fn delete(path: &Path) -> Result<Option<Vec<u8>>, Failure> {
+    ::trash::delete(path).map_err(|e| failure(&e))?;
+    Ok(None)
 }
 
 /// Puts the newest trashed file that came from `path` back at `path`. `Exists` when something

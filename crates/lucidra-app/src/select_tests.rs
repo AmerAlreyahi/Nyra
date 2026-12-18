@@ -397,6 +397,7 @@ fn ac_sel_5_a_trash_answer_clears_the_selection_and_says_what_failed() {
             asset: Some(key(&s, i).asset),
             name: format!("IMG_{i:06}.jpg"),
             at: 0,
+            ..Default::default()
         })
         .collect();
     let answers = vec![
