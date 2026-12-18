@@ -1330,7 +1330,7 @@ Notes:
 ## Tagging helper (ADR 0022, TAG-HELPER, 2026-12-18)
 
 Reference machine: Intel Core Ultra 7 265KF, Linux x86-64, 1 thread, release. Real model, real
-`nyra --tag-helper`, real thumbnails (`crates/lucidra-app/tests/tag_10k.rs`, `tag_helper.rs`). The
+`nyra-tag`, real thumbnails (`crates/lucidra-app/tests/tag_10k.rs`, `tag_helper.rs`). The
 box was also running other builds during the 10k run, so the figures are an upper bound.
 
 | Measure | Result | Budget |
@@ -1343,7 +1343,8 @@ box was also running other builds during the 10k run, so the figures are an uppe
 | Index 10,000 files (small files, tagging off) | 585 ms | unchanged by this PR (the tagger starts after the scan's Idle) |
 | Unchanged rescan of 10,000 files while the helper runs vs idle | 17 ms vs 92 ms | no slowdown |
 | Helper gone after the queue ends | yes, within 1 s | <= 1 s |
-| Stripped `nyra`, release, x86-64 Linux | 36,340,248 B on `origin/main`; 60,512,792 B with tract at opt-level 3; **53,495,064 B** with tract's cold crates at opt-level "s" (embedding 121.4 ms, no slower) | <= +8 MB (**over: +17.2 MB**) |
+| Stripped `nyra`, release, x86-64 Linux (the helper is its own executable, `nyra-tag`) | 36,340,248 B on `origin/main` -> **38,642,328 B** (+2.30 MB: the model download's `ureq`/`rustls`, the tag client, the tag-rules and identity code); `nyra-tag` 16,746,120 B (tract's cold crates at opt-level "s"; 53.5 MB / 60.5 MB if tract were linked into `nyra`) | <= +8 MB (met) |
+| Cold start, `--measure-startup --tiny-skia`, 6 runs each | 18.6-20.1 ms on `origin/main`, 18.6-20.1 ms now | unchanged |
 
 ### Categories quality (AC-TAG-9)
 
