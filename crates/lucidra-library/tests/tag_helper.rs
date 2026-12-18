@@ -555,12 +555,13 @@ fn ac_tag_10_a_hold_stops_the_run_between_items_and_a_release_finishes_it() {
     let fake = Fake::ok();
     let t = w.tagger(fake.clone(), MODEL);
     t.start();
-    // (a slow runner needs longer than half a second to reach 100: wait for it, then for the hold)
-    let until = std::time::Instant::now() + Duration::from_secs(20);
-    while w.sink.written.load(Ordering::SeqCst) < 100 && std::time::Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(20));
+    // (a slow machine gets as long as it needs to reach the hold)
+    let until = Instant::now() + Duration::from_secs(60);
+    while w.sink.written.load(Ordering::SeqCst) < 100 {
+        assert!(Instant::now() < until, "the run never reached the hold");
+        std::thread::sleep(Duration::from_millis(5));
     }
-    std::thread::sleep(Duration::from_millis(500));
+    std::thread::sleep(Duration::from_millis(300));
     let at_hold = w.sink.written.load(Ordering::SeqCst);
     assert!(
         (100..=101).contains(&at_hold),

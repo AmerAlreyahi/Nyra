@@ -2630,7 +2630,6 @@ version = "0.1.0"
 dependencies = [
  "iced",
  "iced_runtime",
- "libc",
  "lucidra-build-id",
  "lucidra-core",
  "lucidra-ext",
@@ -2777,6 +2776,17 @@ dependencies = [
  "sha2",
  "tract-onnx",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "lucidra-tag-helper"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "lucidra-library",
+ "lucidra-media",
+ "lucidra-tag",
+ "serde_json",
 ]
 
 [[package]]

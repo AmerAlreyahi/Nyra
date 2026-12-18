@@ -146,7 +146,8 @@ fn ac_tag_1_a_e2e_probe_and_rules_index_correctly() {
             "SELECT coalesce(a.is_screenshot, 0), coalesce(a.is_selfie, 0), a.lens, a.taken_sub_ms, a.burst_id \
              FROM assets a JOIN asset_paths p ON p.asset_id = a.id \
              WHERE p.rel_path = ?1",
-            params![lucidra_library::pathbytes::to_bytes(std::path::Path::new(name))],
+            // (stored as the OS's own bytes: UTF-16 on Windows)
+            params![lucidra_library::pathbytes::to_bytes(Path::new(name))],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .unwrap()
@@ -284,9 +285,7 @@ fn ac_tag_1_d_e_lens_edit_and_migration_rekey_preserve_favorites() {
         .query_row(
             "SELECT coalesce(a.is_selfie, 0) FROM assets a \
              JOIN asset_paths p ON p.asset_id = a.id WHERE p.rel_path = ?1",
-            params![lucidra_library::pathbytes::to_bytes(std::path::Path::new(
-                "photo.jpg"
-            ))],
+            params![lucidra_library::pathbytes::to_bytes(Path::new("photo.jpg"))],
             |r| r.get(0),
         )
         .unwrap();

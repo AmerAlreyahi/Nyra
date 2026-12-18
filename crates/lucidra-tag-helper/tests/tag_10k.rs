@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The 10k-photo run (docs/specs/tagging.md "Budgets"): real library, real thumbnails, the real
-//! `nyra --tag-helper` and the real model. `#[ignore]`: it takes ~25 minutes. Run with
-//! `NYRA_MODELS=<folder> NYRA_TAG_10K_N=10000 cargo test --release -p lucidra-app --test tag_10k --
+//! `nyra-tag` and the real model. `#[ignore]`: it takes ~25 minutes. Run with
+//! `NYRA_MODELS=<folder> NYRA_TAG_10K_N=10000 cargo test --release -p lucidra-tag-helper --test tag_10k --
 //! --ignored --nocapture` and read the `PERF` lines.
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -14,6 +14,25 @@ use lucidra_library::tagging::hold::Holds;
 use lucidra_library::{Cmd, Library, Options};
 use lucidra_media::image::{Rgba, thumb};
 use lucidra_tag::models;
+
+/// The 320 px thumbnail of a photo (the grid's own pipeline), where the cache keeps it.
+fn make_thumb(cache: PathBuf) -> Arc<lucidra_library::tagging::driver::MakeThumb> {
+    Arc::new(move |item, ticket| {
+        let id = lucidra_library::ident::parse(&item.content_id)?;
+        let made = lucidra_library::thumbs::load_or_make(
+            &cache,
+            &id,
+            &item.path,
+            lucidra_library::Kind::Image,
+            ticket,
+            |_| {},
+            &lucidra_library::frames::none,
+        );
+        let file = lucidra_library::thumbs::file(&cache, &id);
+        (matches!(made, lucidra_library::thumbs::Made::Picture(_)) && file.is_file())
+            .then_some(file)
+    })
+}
 
 fn rss_kb(pid: &str, key: &str) -> u64 {
     std::fs::read_to_string(format!("/proc/{pid}/status"))
@@ -108,10 +127,7 @@ fn tag_10k_photos_with_the_real_model() {
     idle(&rx);
     let rescan_idle_ms = t.elapsed().as_secs_f64() * 1e3;
 
-    lucidra_tag::client::set_executable(
-        PathBuf::from(env!("CARGO_BIN_EXE_nyra")),
-        vec!["--tag-helper".into()],
-    );
+    lucidra_tag::client::set_executable(PathBuf::from(env!("CARGO_BIN_EXE_nyra-tag")), vec![]);
     lucidra_tag::client::configure(cache.clone(), models_dir);
     let (events, done) = mpsc::channel();
     let events = Mutex::new(events);
@@ -120,7 +136,7 @@ fn tag_10k_photos_with_the_real_model() {
         data.clone(),
         models::CATEGORIES_ID,
         Arc::new(HelperEngine),
-        lucidra_app::smart::make_thumb(cache),
+        make_thumb(cache),
         Arc::new(lib.tag_sink()),
         holds,
         Arc::new(Switches {

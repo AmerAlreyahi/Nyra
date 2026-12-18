@@ -64,14 +64,6 @@ fn main() -> ExitCode {
     {
         lucidra_player::mpv::grab::serve();
     }
-    // Hidden tagging helper subcommand (ADR 0022): tract in a child at the lowest priority, before
-    // iced, wgpu or the single-instance start. It reads cached thumbnails and its models only.
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|a| a == "--tag-helper")
-    {
-        lucidra_tag::server::serve(std::env::args().skip(2));
-    }
     let started = Instant::now();
     // mpv needs the C numeric locale; set once, before any thread exists
     lucidra_player::mpv::use_c_numeric_locale();

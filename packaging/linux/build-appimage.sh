@@ -16,6 +16,14 @@ mkdir -p "$app/usr/bin" "$app/usr/share/applications" "$app/usr/share/licenses/n
 install -m 755 "$bin" "$app/usr/bin/nyra"
 # how Nyra was installed: the updater replaces the AppImage file itself (ADR 0026)
 echo appimage > "$app/usr/bin/channel"
+# The tagging helper (ADR 0022) is its own executable, found beside nyra: build it with
+# `cargo build --release -p lucidra-tag-helper` and it sits next to <nyra binary>.
+helper="$(dirname "$bin")/nyra-tag"
+if [ -f "$helper" ]; then
+  install -m 755 "$helper" "$app/usr/bin/nyra-tag"
+else
+  echo "warning: no nyra-tag beside $bin: this AppImage cannot tag photos" >&2
+fi
 install -m 644 "$root/packaging/linux/nyra.desktop" "$app/usr/share/applications/nyra.desktop"
 install -m 644 "$root/packaging/linux/nyra.desktop" "$app/nyra.desktop"
 for s in 16 24 32 48 64 128 256 512; do

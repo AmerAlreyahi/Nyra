@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The real `nyra --tag-helper` process (docs/specs/tagging.md AC-TAG-5, 6d, guards 1 and 2, and
+//! The real `nyra-tag` process (docs/specs/tagging.md AC-TAG-5, 6d, guards 1 and 2, and
 //! the model-bound AC-TAG-8). The model itself is not needed (the helper's test hook answers from
 //! the picture's pixels); the tests that need the real files are `#[ignore]` and run with
 //! `NYRA_MODELS=<folder>`.
@@ -38,10 +38,7 @@ impl Env {
             std::env::remove_var("LUCIDRA_TAG_HANG_ON");
             std::env::remove_var("LUCIDRA_TAG_IDLE_MS");
         }
-        client::set_executable(
-            PathBuf::from(env!("CARGO_BIN_EXE_nyra")),
-            vec!["--tag-helper".into()],
-        );
+        client::set_executable(PathBuf::from(env!("CARGO_BIN_EXE_nyra-tag")), vec![]);
         client::configure(cache.clone(), models.clone());
         Env {
             _turn: turn,
@@ -332,47 +329,44 @@ fn ac_tag_guard_thumbs_only_the_helper_opens_no_other_file() {
     assert!(!server.contains("File::open"));
 }
 
-/// Guard `ac_tag_guard_helper_offline`: `lucidra-tag` has no path to a network crate. Read from
-/// `Cargo.lock` (every package with its dependency names): `cargo metadata` would have to download
-/// the crates of every platform first, which a CI runner's cache does not hold.
-// ponytail: the lock does not tell build or dev dependencies from normal ones, so this is the
-// stricter of the two: a network crate that only a build script of the helper's tree used would
-// fail it too (none does).
+/// Guard `ac_tag_guard_helper_offline`: `nyra-tag` (the helper crate) has no path to a network crate. Read from
+/// `Cargo.lock` (every dependency edge of every target, build and dev ones too: a safe
+/// over-approximation, and it needs no download, which `cargo metadata` does for other targets).
 #[test]
 fn ac_tag_guard_helper_offline_the_helper_crate_has_no_network_dependency() {
     let lock =
         std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock"))
             .unwrap();
+    // name -> dependency names
     let mut deps: std::collections::BTreeMap<String, Vec<String>> = Default::default();
     let (mut name, mut in_deps) = (String::new(), false);
     for line in lock.lines() {
-        let line = line.trim();
         if let Some(n) = line.strip_prefix("name = \"") {
             name = n.trim_end_matches('"').to_string();
             deps.entry(name.clone()).or_default();
             in_deps = false;
-        } else if line == "dependencies = [" {
+        } else if line.starts_with("dependencies = [") {
             in_deps = true;
-        } else if line == "]" {
+        } else if in_deps && line == "]" {
             in_deps = false;
         } else if in_deps {
-            // ("name" or "name version (source)")
-            let d = line.trim_matches(|c| c == '"' || c == ',');
+            // ` "name",` or ` "name 1.2.3",`
+            let d = line.trim().trim_matches(',').trim_matches('"');
             let d = d.split(' ').next().unwrap_or(d);
             deps.get_mut(&name).unwrap().push(d.to_string());
         }
     }
     let mut seen = std::collections::BTreeSet::new();
-    let mut todo = vec!["lucidra-tag".to_string()];
-    assert!(
-        deps.contains_key("lucidra-tag"),
-        "lucidra-tag is in the lock"
-    );
+    let mut todo = vec!["lucidra-tag-helper".to_string()];
     while let Some(n) = todo.pop() {
         if seen.insert(n.clone()) {
-            todo.extend(deps.get(&n).into_iter().flatten().cloned());
+            todo.extend(deps.get(&n).cloned().unwrap_or_default());
         }
     }
+    assert!(
+        seen.contains("tract-onnx") && seen.contains("lucidra-core"),
+        "the walk found the crate"
+    );
     for net in [
         "ureq",
         "rustls",
@@ -383,7 +377,7 @@ fn ac_tag_guard_helper_offline_the_helper_crate_has_no_network_dependency() {
         "h2",
         "curl",
     ] {
-        assert!(!seen.contains(net), "lucidra-tag reaches `{net}`");
+        assert!(!seen.contains(net), "nyra-tag reaches `{net}`");
     }
 }
 
