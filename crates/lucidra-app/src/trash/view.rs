@@ -123,18 +123,11 @@ pub fn page_view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messa
             .into()
         }
         false => {
-            let off = t.busy;
+            // (a press while a job runs is ignored: `busy`)
+            let w = kb::dialog_width(&[s.tr_restore_all, s.tr_empty_btn]);
             dir::row([
-                kb::button(
-                    kb::label(s.tr_restore_all),
-                    Kind::Elevated,
-                    (!off).then(|| tm(Msg::RestoreAll)),
-                ),
-                kb::button(
-                    kb::label(s.tr_empty_btn),
-                    Kind::Danger,
-                    (!off).then(|| tm(Msg::AskEmpty)),
-                ),
+                kb::dialog(s.tr_restore_all, w, Kind::Elevated, tm(Msg::RestoreAll)),
+                kb::dialog(s.tr_empty_btn, w, Kind::Danger, tm(Msg::AskEmpty)),
             ])
             .spacing(8)
             .align_y(Center)
