@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 
 use crate::catalog::Catalog;
+use crate::categories;
 use crate::db;
 use crate::ident::Id;
 
@@ -21,11 +22,36 @@ pub const DEBOUNCE: Duration = Duration::from_millis(120);
 /// The results sent first.
 pub const PAGE: usize = 300;
 
+/// Messages handled by the search worker thread.
+pub enum Msg {
+    Search(Request),
+    Category(CategoryRequest),
+}
+
 /// A search to run on `catalog`'s items (the app's current catalog: the answer is item indexes).
 pub struct Request {
     pub generation: u64,
     pub text: String,
     pub catalog: Arc<Catalog>,
+}
+
+/// A category page load to run on `catalog`'s items.
+pub struct CategoryRequest {
+    pub generation: u64,
+    pub id: &'static str,
+    pub catalog: Arc<Catalog>,
+}
+
+/// Outputs emitted by the search worker thread.
+pub enum Out {
+    Found(Found),
+    Category {
+        generation: u64,
+        id: &'static str,
+        items: Vec<u32>,
+        complete: bool,
+        failed: bool,
+    },
 }
 
 /// An answer: the matching items of the request's catalog, newest first (the Timeline's order).
@@ -96,7 +122,7 @@ pub fn items(
 }
 
 /// Starts the thread on the catalog in `data`; `emit` is called from it with each answer.
-pub fn spawn(data: PathBuf, emit: impl Fn(Found) + Send + 'static) -> Sender<Request> {
+pub fn spawn(data: PathBuf, emit: impl Fn(Out) + Send + 'static) -> Sender<Msg> {
     let (tx, rx) = mpsc::channel();
     let _ = std::thread::Builder::new()
         .name("lucidra-search".into())
@@ -104,36 +130,144 @@ pub fn spawn(data: PathBuf, emit: impl Fn(Found) + Send + 'static) -> Sender<Req
     tx
 }
 
-fn run(data: &std::path::Path, rx: &Receiver<Request>, emit: &impl Fn(Found)) {
+fn run(data: &std::path::Path, rx: &Receiver<Msg>, emit: &impl Fn(Out)) {
     let mut conn: Option<Connection> = None;
     let mut index = Index::default();
-    let mut next: Option<Request> = None;
+    let mut pending_search: Option<Request> = None;
+    let mut pending_cat: Option<CategoryRequest> = None;
+
+    let push = |m: Msg, ps: &mut Option<Request>, pc: &mut Option<CategoryRequest>| match m {
+        Msg::Search(r) => *ps = Some(r),
+        Msg::Category(c) => *pc = Some(c),
+    };
+
     loop {
-        let Some(mut req) = next.take().or_else(|| rx.recv().ok()) else {
-            return;
+        if pending_cat.is_none() && pending_search.is_none() {
+            let Ok(m) = rx.recv() else { return };
+            push(m, &mut pending_search, &mut pending_cat);
+        }
+        while let Ok(m) = rx.try_recv() {
+            push(m, &mut pending_search, &mut pending_cat);
+        }
+
+        if let Some(cat_req) = pending_cat.take() {
+            let Some(cat_def) = categories::by_id(cat_req.id) else {
+                emit(Out::Category {
+                    generation: cat_req.generation,
+                    id: cat_req.id,
+                    items: Vec::new(),
+                    complete: true,
+                    failed: false,
+                });
+                continue;
+            };
+            if conn.is_none() {
+                conn = db::open_reader(data).ok();
+            }
+            let Some(c) = conn.as_ref() else {
+                emit(Out::Category {
+                    generation: cat_req.generation,
+                    id: cat_req.id,
+                    items: Vec::new(),
+                    complete: true,
+                    failed: true,
+                });
+                continue;
+            };
+            let query = super::ast::Query {
+                expr: Some(cat_def.expr()),
+            };
+            let Ok(first) = super::run::ids(c, &query, Some(PAGE + 1)) else {
+                conn = None;
+                emit(Out::Category {
+                    generation: cat_req.generation,
+                    id: cat_req.id,
+                    items: Vec::new(),
+                    complete: true,
+                    failed: true,
+                });
+                continue;
+            };
+            let more = first.len() > PAGE;
+            let by_id = index.get(&cat_req.catalog);
+            let page = order(&cat_req.catalog, by_id, &first[..first.len().min(PAGE)]);
+            emit(Out::Category {
+                generation: cat_req.generation,
+                id: cat_req.id,
+                items: page,
+                complete: !more,
+                failed: false,
+            });
+            if !more {
+                continue;
+            }
+            while let Ok(m) = rx.try_recv() {
+                push(m, &mut pending_search, &mut pending_cat);
+            }
+            if pending_cat.is_some() {
+                continue;
+            }
+            let Ok(all) = super::run::ids(c, &query, None) else {
+                emit(Out::Category {
+                    generation: cat_req.generation,
+                    id: cat_req.id,
+                    items: Vec::new(),
+                    complete: true,
+                    failed: true,
+                });
+                continue;
+            };
+            let by_id = index.get(&cat_req.catalog);
+            emit(Out::Category {
+                generation: cat_req.generation,
+                id: cat_req.id,
+                items: order(&cat_req.catalog, by_id, &all),
+                complete: true,
+                failed: false,
+            });
+            continue;
+        }
+
+        let Some(first_req) = pending_search.take() else {
+            continue;
         };
+        let mut req = Some(first_req);
         loop {
             match rx.recv_timeout(DEBOUNCE) {
-                Ok(newer) => req = newer,
+                Ok(Msg::Search(newer)) => req = Some(newer),
+                Ok(Msg::Category(cat)) => {
+                    pending_cat = Some(cat);
+                    pending_search = req.take();
+                    break;
+                }
                 Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
+        let Some(req) = req else {
+            continue;
+        };
         if req.text.trim().is_empty() {
             continue;
         }
         let t = Instant::now();
-        let answer = |items: Vec<u32>, complete: bool, t: Instant| Found {
-            generation: req.generation,
-            items,
-            complete,
-            millis: t.elapsed().as_millis() as u32,
-            failed: false,
+        let answer = |items: Vec<u32>, complete: bool, t: Instant| {
+            Out::Found(Found {
+                generation: req.generation,
+                items,
+                complete,
+                millis: t.elapsed().as_millis() as u32,
+                failed: false,
+            })
         };
-        let failed = |t: Instant| Found {
-            complete: true,
-            failed: true,
-            ..answer(Vec::new(), true, t)
+        let failed = |t: Instant| {
+            Out::Found(Found {
+                generation: req.generation,
+                items: Vec::new(),
+                complete: true,
+                millis: t.elapsed().as_millis() as u32,
+                failed: true,
+            })
         };
         if conn.is_none() {
             conn = db::open_reader(data).ok();
@@ -158,8 +292,10 @@ fn run(data: &std::path::Path, rx: &Receiver<Request>, emit: &impl Fn(Found)) {
             continue;
         }
         // a newer request is waiting: this one is stale, its rest is not looked for
-        if let Ok(newer) = rx.try_recv() {
-            next = Some(newer);
+        while let Ok(m) = rx.try_recv() {
+            push(m, &mut pending_search, &mut pending_cat);
+        }
+        if pending_search.is_some() {
             continue;
         }
         let t = Instant::now();

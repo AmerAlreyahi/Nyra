@@ -17,7 +17,7 @@ pub fn ids(conn: &Connection, q: &Query, limit: Option<usize>) -> rusqlite::Resu
     let mut params = sql.params;
     params.push(limit.map_or(-1, |n| n as i64).into());
     let mut st = conn.prepare_cached(&format!(
-        "SELECT a.id FROM assets a WHERE {} ORDER BY {DATE} DESC, a.id LIMIT ?",
+        "SELECT coalesce(a.content_id, a.id) FROM assets a WHERE a.missing_since IS NULL AND ({}) ORDER BY {DATE} DESC, a.id LIMIT ?",
         sql.cond
     ))?;
     let mut rows = st.query(params_from_iter(params))?;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use crate::identity::missing::Swept;
 
 fn temp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("lucidra-db-{name}-{}", std::process::id()));
@@ -18,8 +19,12 @@ fn facts(id: u8) -> Box<Facts> {
         orientation: Some(1),
         duration_ms: None,
         taken_at: Some(100),
+        taken_sub_ms: None,
         modified_at: 5,
         camera: None,
+        lens: None,
+        is_screenshot: false,
+        is_selfie: false,
         title: None,
         artist: None,
         album: None,
@@ -74,12 +79,14 @@ fn ac_lib_2_every_mutation_is_logged() {
             rel: "a.jpg".into(),
             mtime: 1,
             facts: facts(1),
+            key: None,
         },
         Row::Put {
             root: root.id,
             rel: "b/c.jpg".into(),
             mtime: 1,
             facts: facts(2),
+            key: None,
         },
     ];
     w.apply(&rows).unwrap();
@@ -102,23 +109,48 @@ fn ac_lib_2_every_mutation_is_logged() {
         2
     );
     // the first scan saw both: nothing goes
-    assert_eq!(w.sweep(root.id).unwrap(), 0);
-    // a second scan sees only a.jpg: b/c.jpg is swept, its asset dropped, both logged
+    assert_eq!(
+        w.sweep(root.id, &Default::default()).unwrap(),
+        Swept::Gone(0)
+    );
+    // a second scan sees only a.jpg: b/c.jpg is swept (its path kept as gone) and its item is
+    // missing, not deleted; both logged
     w.apply(&[Row::Seen {
         root: root.id,
         rel: "a.jpg".into(),
     }])
     .unwrap();
-    assert_eq!(w.sweep(root.id).unwrap(), 1);
-    assert_eq!(count(&w, "SELECT count(*) FROM assets"), 1);
+    assert_eq!(
+        w.sweep(root.id, &Default::default()).unwrap(),
+        Swept::Gone(1)
+    );
+    assert_eq!(count(&w, "SELECT count(*) FROM assets"), 2);
+    assert_eq!(
+        count(
+            &w,
+            "SELECT count(*) FROM assets WHERE missing_since IS NOT NULL"
+        ),
+        1
+    );
     assert_eq!(
         count(&w, "SELECT count(*) FROM change_log WHERE op = 'delete'"),
-        2
+        1
+    );
+    assert_eq!(
+        count(&w, "SELECT count(*) FROM change_log WHERE op = 'missing'"),
+        1
     );
     assert!(count(&w, "SELECT last_scan_at FROM roots") > 0);
-    // removing the root removes its paths and assets, logged
+    // removing the root removes its paths and marks what only it kept as missing, logged
     w.remove_root(root.id).unwrap();
-    assert_eq!(count(&w, "SELECT count(*) FROM assets"), 0);
+    assert_eq!(count(&w, "SELECT count(*) FROM assets"), 2);
+    assert_eq!(
+        count(
+            &w,
+            "SELECT count(*) FROM assets WHERE missing_since IS NOT NULL"
+        ),
+        2
+    );
     assert_eq!(count(&w, "SELECT count(*) FROM asset_paths"), 0);
     assert_eq!(
         count(

@@ -21,6 +21,7 @@ use lucidra_library::ident::Id;
 use lucidra_library::{Catalog, Cmd, Event, Kind, Progress, Refusal, RootState, thumbs};
 use lucidra_media::image::{Pool, Rgba, Ticket, thumb};
 
+pub mod category;
 pub mod favorites;
 pub mod films;
 pub mod music_layout;
@@ -86,6 +87,8 @@ pub enum From {
     Cover,
     /// The Favorites page's items (their order).
     Favorites,
+    /// A smart category page's items (their order).
+    Category,
 }
 
 /// A grid the view and the thumbnail requests share.
@@ -99,6 +102,8 @@ pub enum Which {
     Search,
     /// The Favorites page: the favourite photos and videos, newest first, by day.
     Favorites,
+    /// A smart category page: the matching items, newest first, by day.
+    Category,
 }
 
 /// Items in a date order with their day sections (the Timeline's, the Videos page's).
@@ -168,6 +173,7 @@ pub enum Msg {
     /// The Timeline / folder grid scrolled or was laid out: offset, viewport height and width.
     Scrolled(Which, f32, f32, f32),
     Filter(Filter),
+    CategoryFilter(Filter),
     Layout(GridLayout),
     /// Open the item: an index into the catalog's items and its asset id (a catalog that came
     /// between the click's view and this message renumbered the items: the id finds it again).
@@ -206,6 +212,8 @@ pub enum Msg {
     /// ♥ on or off for an item (by its asset id): shown at once, written on the db thread
     /// (AC-FAV-1, AC-FAV-4).
     Favorite(Id, bool),
+    /// Settings › Library › Smart categories (the app routes it: it needs the settings).
+    Smart(crate::smart::Msg),
 }
 
 /// What the library threads send (one channel for all of it).
@@ -228,6 +236,10 @@ pub enum Inbox {
     CacheUsed(u64),
     /// The user's standard media folders that exist and hold something (`lucidra_core::folders`).
     Found(Vec<lucidra_core::folders::Found>),
+    /// The tagging run's progress or end (`lucidra_library::tagging`).
+    Tag(lucidra_library::tagging::driver::Event),
+    /// The model download's progress or end.
+    Download(crate::smart::Dl),
 }
 
 /// What the app does for the library (it owns the Viewer, the Player and the settings).
@@ -341,6 +353,10 @@ pub struct Library {
     pub videos: Ordered,
     /// The Favorites page's: the favourite photos and videos, newest first, by day.
     pub favorites: Ordered,
+    /// The open smart category page's state.
+    pub category: category::CategoryView,
+    /// Smart categories: the status row's state and the tagging controller.
+    pub smart: crate::smart::Smart,
     /// The Search page's query and results.
     pub hits: search::Hits,
     /// The standard media folders found on this computer (offered, never added on their own),
@@ -431,6 +447,8 @@ impl Default for Library {
             scroll: HashMap::new(),
             videos: Ordered::default(),
             favorites: Ordered::default(),
+            category: category::CategoryView::default(),
+            smart: Default::default(),
             hits: search::Hits::default(),
             found: Vec::new(),
             unticked: HashSet::new(),
@@ -493,6 +511,8 @@ pub const TIMELINE_ID: &str = "library-timeline";
 pub const VIDEOS_ID: &str = "library-videos";
 /// The Favorites page's scroll area (its rail scrolls it).
 pub const FAVORITES_ID: &str = "library-favorites";
+/// The Category page's scroll area (its rail scrolls it).
+pub const CATEGORY_ID: &str = "library-category";
 /// The Search page's scroll area (its rail scrolls it).
 pub const RESULTS_ID: &str = "library-results";
 /// The Music page's song list.

@@ -103,7 +103,8 @@ fn ac_set_5_network_page_says_what_is_kept() {
         s.net_banner_d,
         s.net_local,
         s.sec_kept,
-        s.net_none,
+        // (the model download is the one network feature: its row, not the "none" line)
+        s.net_model_name,
     ] {
         assert!(has(&shown, w), "missing {w}");
     }

@@ -17,8 +17,12 @@ fn put(root: i64, rel: &str, id: u8, kind: Kind, taken: Option<i64>) -> Row {
             orientation: None,
             duration_ms: Some(4200),
             taken_at: taken,
+            taken_sub_ms: None,
             modified_at: 1_000_000,
             camera: None,
+            lens: None,
+            is_screenshot: false,
+            is_selfie: false,
             title: None,
             artist: None,
             album: None,
@@ -28,6 +32,7 @@ fn put(root: i64, rel: &str, id: u8, kind: Kind, taken: Option<i64>) -> Row {
             genre: None,
             audio_codec: None,
         }),
+        key: None,
     }
 }
 
@@ -82,6 +87,7 @@ fn song(
         rel,
         mtime,
         mut facts,
+        ..
     } = put(root, rel, id, Kind::Audio, None)
     else {
         unreachable!()
@@ -95,6 +101,7 @@ fn song(
         rel,
         mtime,
         facts,
+        key: None,
     }
 }
 

@@ -725,6 +725,35 @@ fn lenient_searches<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::E
     })
 }
 
+/// Smart categories (docs/specs/tagging.md, `[smart]`): the on-device tagging of photos and
+/// videos. Reset all settings puts these back; it never deletes tags or models.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Smart {
+    /// Sort photos into model categories (the rule categories always run: they cost nothing).
+    #[serde(deserialize_with = "lenient_true")]
+    pub categories: bool,
+    /// Keep working in the background after the window is closed (off unless the user asks).
+    #[serde(deserialize_with = "lenient")]
+    pub background: bool,
+    /// What to index: photos, videos.
+    #[serde(deserialize_with = "lenient_true")]
+    pub photos: bool,
+    #[serde(deserialize_with = "lenient_true")]
+    pub videos: bool,
+}
+
+impl Default for Smart {
+    fn default() -> Smart {
+        Smart {
+            categories: true,
+            background: false,
+            photos: true,
+            videos: true,
+        }
+    }
+}
+
 /// Everything Lucidra remembers between runs (global scope, spec §11).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -736,6 +765,7 @@ pub struct Settings {
     pub viewer: Viewer,
     pub video: Video,
     pub library: Library,
+    pub smart: Smart,
     pub general: General,
     /// The last page shown (a route id; the app ignores one it does not know).
     #[serde(deserialize_with = "lenient")]

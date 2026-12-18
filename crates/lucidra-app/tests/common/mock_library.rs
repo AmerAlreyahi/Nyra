@@ -42,8 +42,12 @@ fn put(root: i64, rel: &str, aspect: f32, taken: i64, n: usize) -> Row {
             orientation: Some(1),
             duration_ms: None,
             taken_at: Some(taken),
+            taken_sub_ms: None,
             modified_at: taken * 1000,
             camera: None,
+            lens: None,
+            is_screenshot: false,
+            is_selfie: false,
             title: None,
             artist: None,
             album: None,
@@ -53,6 +57,7 @@ fn put(root: i64, rel: &str, aspect: f32, taken: i64, n: usize) -> Row {
             genre: None,
             audio_codec: None,
         }),
+        key: None,
     }
 }
 
@@ -82,7 +87,7 @@ fn mock_catalog() -> Catalog {
             })
             .collect();
         w.apply(&rows).unwrap();
-        w.sweep(root).unwrap();
+        w.sweep(root, &Default::default()).unwrap();
         d
     });
     catalog::load(&db::open_reader(dir).unwrap()).unwrap()

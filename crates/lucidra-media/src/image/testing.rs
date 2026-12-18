@@ -186,6 +186,7 @@ pub fn solid_jpeg(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
 #[derive(Debug, Clone, Copy)]
 pub enum ExifEntry<'a> {
     Bytes(u16, &'a [u8]),
+    Undefined(u16, &'a [u8]),
     Ascii(u16, &'a str),
     Short(u16, u16),
     Shorts(u16, &'a [u16]),
@@ -199,6 +200,7 @@ impl ExifEntry<'_> {
     fn tag(&self) -> u16 {
         match *self {
             ExifEntry::Bytes(t, _)
+            | ExifEntry::Undefined(t, _)
             | ExifEntry::Ascii(t, _)
             | ExifEntry::Short(t, _)
             | ExifEntry::Shorts(t, _)
@@ -213,6 +215,7 @@ impl ExifEntry<'_> {
     fn encoded(&self) -> (u16, u32, Vec<u8>) {
         match *self {
             ExifEntry::Bytes(_, b) => (1, b.len() as u32, b.to_vec()),
+            ExifEntry::Undefined(_, b) => (7, b.len() as u32, b.to_vec()),
             ExifEntry::Ascii(_, s) => {
                 let mut b = s.as_bytes().to_vec();
                 b.push(0);

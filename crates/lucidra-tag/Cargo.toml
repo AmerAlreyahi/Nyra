@@ -1,0 +1,48 @@
+[package]
+name = "lucidra-tag"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# On-device tagging (ADR 0022, docs/specs/tagging.md): the wire format, the model table and the
+# category scoring (no dependency beyond lucidra-core), and behind `infer` the helper process's
+# own code (tract, the thumbnail decode). The app and the library build it WITHOUT `infer` for the
+# client side; only the `nyra` binary turns it on. The helper has no network code (guard
+# `ac_tag_guard_helper_offline`).
+
+[features]
+# The helper process: tract-onnx and the cached-thumbnail decode.
+infer = ["dep:tract-onnx", "dep:image", "dep:lucidra-media"]
+# Test hooks of the helper (a fake model, a planted crash, a slow request): never in a release.
+testing = []
+
+[dependencies]
+lucidra-core = { path = "../lucidra-core" }
+lucidra-build-id = { path = "../lucidra-build-id" }
+# The categories' thresholds and names (assets/models/pe-core-categories-v1.json): already in the
+# tree. MIT OR Apache-2.0.
+serde_json = "1"
+# The ONNX runtime, pure Rust (research 2026-12-17-pe-core-export.md: PE-Core in 119.79 ms per
+# image on one thread, no unsupported op; ADR 0022 §10). `default-features = false`: no
+# multithreaded matmul, no extras. MIT OR Apache-2.0. Size: docs/perf.md "Tagging helper".
+tract-onnx = { version = "=0.23.11", default-features = false, optional = true }
+# Resizing only (`imageops`, no codec: the cached thumbnail is decoded by lucidra-media). The
+# image the tree already builds. MIT OR Apache-2.0.
+image = { version = "0.25", default-features = false, optional = true }
+lucidra-media = { path = "../lucidra-media", default-features = false, optional = true }
+
+# Lowest priority at the helper's start (`setpriority`, `ioprio_set`): already in the tree.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", default-features = false, features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+# The bundled table's hash check (never in the binary). MIT OR Apache-2.0.
+sha2 = { version = "0.10", default-features = false }

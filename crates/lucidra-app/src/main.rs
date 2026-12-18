@@ -179,6 +179,7 @@ fn main() -> ExitCode {
     };
     lucidra_media::image::raw_helper::shutdown();
     lucidra_player::mpv::grab::child::shutdown();
+    lucidra_tag::client::shutdown();
     code
 }
 
