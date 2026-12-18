@@ -74,13 +74,30 @@ const HOOKS: &[&str] = &[
 #[cfg(not(feature = "testing"))]
 const HOOKS: &[&str] = &[];
 
+/// The helper's file name (`nyra-tag`, `nyra-tag.exe`).
+pub const HELPER: &str = if cfg!(windows) {
+    "nyra-tag.exe"
+} else {
+    "nyra-tag"
+};
+
+/// Where the helper is: beside the running executable (every installer puts it there; ADR 0022).
+pub fn helper_path() -> std::io::Result<PathBuf> {
+    Ok(std::env::current_exe()?.with_file_name(HELPER))
+}
+
+/// Whether the helper can be started (it is installed beside the app, or a test points at one).
+pub fn helper_present() -> bool {
+    lock(&EXEC_OVERRIDE).is_some() || helper_path().is_ok_and(|p| p.is_file())
+}
+
 fn command() -> std::io::Result<(PathBuf, Vec<String>)> {
     let dirs = lock(&DIRS)
         .clone()
         .ok_or_else(|| std::io::Error::other("tagging helper: no folders configured"))?;
     let (exe, mut args) = match lock(&EXEC_OVERRIDE).clone() {
         Some(x) => x,
-        None => (std::env::current_exe()?, vec!["--tag-helper".to_string()]),
+        None => (helper_path()?, Vec::new()),
     };
     for (flag, dir) in [("--cache", &dirs.cache), ("--models", &dirs.models)] {
         args.push(flag.into());

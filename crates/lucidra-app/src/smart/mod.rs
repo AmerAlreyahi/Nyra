@@ -277,6 +277,11 @@ impl Smart {
         if !self.cfg.categories || !models::categories_present(&env.models) {
             return;
         }
+        // (an install without `nyra-tag` beside the app cannot tag: said once, not retried)
+        if !lucidra_tag::client::helper_present() {
+            self.status = Status::Stopped { done: 0 };
+            return;
+        }
         let tagger = self
             .tagger
             .get_or_insert_with(|| {

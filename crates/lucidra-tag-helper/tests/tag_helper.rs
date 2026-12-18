@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The real `nyra --tag-helper` process (docs/specs/tagging.md AC-TAG-5, 6d, guards 1 and 2, and
+//! The real `nyra-tag` process (docs/specs/tagging.md AC-TAG-5, 6d, guards 1 and 2, and
 //! the model-bound AC-TAG-8). The model itself is not needed (the helper's test hook answers from
 //! the picture's pixels); the tests that need the real files are `#[ignore]` and run with
 //! `NYRA_MODELS=<folder>`.
@@ -38,10 +38,7 @@ impl Env {
             std::env::remove_var("LUCIDRA_TAG_HANG_ON");
             std::env::remove_var("LUCIDRA_TAG_IDLE_MS");
         }
-        client::set_executable(
-            PathBuf::from(env!("CARGO_BIN_EXE_nyra")),
-            vec!["--tag-helper".into()],
-        );
+        client::set_executable(PathBuf::from(env!("CARGO_BIN_EXE_nyra-tag")), vec![]);
         client::configure(cache.clone(), models.clone());
         Env {
             _turn: turn,
@@ -332,7 +329,7 @@ fn ac_tag_guard_thumbs_only_the_helper_opens_no_other_file() {
     assert!(!server.contains("File::open"));
 }
 
-/// Guard `ac_tag_guard_helper_offline`: `lucidra-tag` has no path to a network crate. Read from
+/// Guard `ac_tag_guard_helper_offline`: `nyra-tag` (the helper crate) has no path to a network crate. Read from
 /// `Cargo.lock` (every dependency edge of every target, build and dev ones too: a safe
 /// over-approximation, and it needs no download, which `cargo metadata` does for other targets).
 #[test]
@@ -360,7 +357,7 @@ fn ac_tag_guard_helper_offline_the_helper_crate_has_no_network_dependency() {
         }
     }
     let mut seen = std::collections::BTreeSet::new();
-    let mut todo = vec!["lucidra-tag".to_string()];
+    let mut todo = vec!["lucidra-tag-helper".to_string()];
     while let Some(n) = todo.pop() {
         if seen.insert(n.clone()) {
             todo.extend(deps.get(&n).cloned().unwrap_or_default());
@@ -380,7 +377,7 @@ fn ac_tag_guard_helper_offline_the_helper_crate_has_no_network_dependency() {
         "h2",
         "curl",
     ] {
-        assert!(!seen.contains(net), "lucidra-tag reaches `{net}`");
+        assert!(!seen.contains(net), "nyra-tag reaches `{net}`");
     }
 }
 
