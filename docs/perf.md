@@ -1383,3 +1383,20 @@ Commands: `cargo test --release -p lucidra-library --test trash_events -- --noca
 | Idle | no timer, no watcher (`ac_trash_2_no_timer`) | ~0 % |
 
 Not measured: reconcile with 10k items really present in an OS trash (a stat per item on a real disk), Windows, macOS; restore of 1,000 files (the OS calls dominate).
+
+Update 2026-12-21 (800-photo set, 10 per category, `docs/research/2026-12-18-category-eval.md`):
+`cats::Table::score` now applies `recommended_gating` (softmax at temperature 100, a category needs
+`probability >= min_prob`). Run on the real model (320 px tier), before and after:
+
+| Gate | tags | precision | photos with a right tag | categories failing (n >= 10, < 0.70) |
+|---|---:|---:|---:|---:|
+| threshold only (before) | 1840 | 0.564 | 718 | 57 |
+| + softmax 0.05 | 1320 | 0.664 | 705 | 46 |
+| + softmax 0.10 (chosen, `HIGH_PRECISION`) | 1148 | 0.713 | 693 | 34 |
+| 0.10 + the 34 in `cats::DISABLED` | 597 | 0.839 | 435 | 0 |
+
+The 34 disabled: animal architecture art baby beach bike bridge butterfly castle child church
+cooking couple crowd desert dessert family fish fruit group_photo landscape laptop office party rain
+receipt restaurant selfie shopping snow sport swimming train wedding. Fewer photos get a model tag
+(435 of 800 have a right one): the rest are for the rules and the user's own tags; a better prompt
+table or a `cats.2` threshold can bring categories back.
