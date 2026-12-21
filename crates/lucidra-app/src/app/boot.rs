@@ -60,6 +60,7 @@ impl State {
             undo: Default::default(),
             trash: Default::default(),
             trash_failed: None,
+            trashing: false,
             ctx: None,
             prefs: Default::default(),
             ctx_failed: None,

@@ -834,8 +834,6 @@ impl Writer {
                 }
             }
         }
-        let burst_changed = crate::categories::bursts::update(&tx, rows)?;
-        search::fts::reindex_all(&tx, &burst_changed)?;
         drop(seen);
         drop(stale_sidecar);
         let burst_changed = crate::categories::bursts::update(&tx, rows)?;

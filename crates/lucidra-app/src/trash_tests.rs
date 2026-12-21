@@ -177,6 +177,27 @@ fn ac_trash_5_empty_trash_asks_first() {
     assert!(s.trash.busy, "the purge runs on a worker");
 }
 
+/// RC break M2: Empty Trash from Settings › Storage (the page closed) purges the rows it asked
+/// for, not an empty list; the rows are let go when the card closes.
+#[test]
+fn rc_m2_empty_trash_from_the_storage_card_has_its_rows() {
+    let mut s = State::new(Settings::default());
+    s.library.trash_summary.count = 3;
+    let _ = s.update(Message::Trash(Msg::AskEmpty));
+    assert_eq!(s.modal, Modal::EmptyTrash);
+    let rows: Arc<[Row]> = (0..3).map(|i| row(i, 1_000 - i as i64)).collect();
+    s.library.trash_rows = Some((s.trash.generation, rows));
+    let _ = s.update(Message::Trash(Msg::Scrolled(0.0, 0.0, 0.0)));
+    assert_eq!(s.trash.rows.len(), 3, "the card's rows are kept");
+    let _ = s.update(Message::Trash(Msg::ConfirmEmpty));
+    assert!(s.trash.busy);
+    let _ = s.update(Message::Trash(Msg::Scrolled(0.0, 0.0, 0.0)));
+    assert!(
+        s.trash.rows.is_empty(),
+        "and let go once the card is closed"
+    );
+}
+
 /// AC-TRASH-4 guard: the Trash page owns no second selection set.
 #[test]
 fn ac_trash_4_one_selection() {

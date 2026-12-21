@@ -136,7 +136,7 @@ pub fn run(db_dir: PathBuf, hooks: &Hooks<'_>) {
             current_root = Some(photo.root_id);
         }
 
-        process_photo(
+        let wrote = process_photo(
             photo,
             work.tags.get(&photo.asset_id),
             work.sidecars.get(&(photo.root_id, photo.rel_path.clone())),
@@ -145,7 +145,9 @@ pub fn run(db_dir: PathBuf, hooks: &Hooks<'_>) {
             &mut failures,
         );
 
-        if batch.len() >= BATCH_SIZE {
+        // A sidecar written is recorded with its write, never in a later batch a cancel could drop
+        // (the next pass would read our own file as another app's edit and reject categories).
+        if wrote || batch.len() >= BATCH_SIZE {
             let send = std::mem::take(&mut batch);
             if !(hooks.on_batch)(send) {
                 break;
@@ -288,10 +290,10 @@ fn process_photo(
     dir_cache: &mut HashMap<PathBuf, Option<DirIndex>>,
     batch: &mut DbBatch,
     failures: &mut HashMap<i64, (u64, Vec<String>)>,
-) {
+) -> bool {
     let full_photo = photo.root_path.join(&photo.rel);
     let Some(parent) = full_photo.parent() else {
-        return;
+        return false;
     };
     if !dir_cache.contains_key(parent) {
         // An unreadable folder (unplugged, no permission) is not "no sidecars": skip its photos
@@ -303,7 +305,7 @@ fn process_photo(
         dir_cache.insert(parent.to_path_buf(), scanned.ok());
     }
     let Some(dir_idx) = dir_cache.get(parent).and_then(Option::as_ref) else {
-        return;
+        return false;
     };
 
     let xmp0_path = sidecar_path(&full_photo);
@@ -420,28 +422,32 @@ fn process_photo(
     }
 
     if disk0_parse_failed {
-        return;
+        return false;
     }
 
+    let mut wrote = false;
     let active_en: Vec<&str> = active.iter().map(|c| c.en).collect();
     if let Some((existing_bytes, disk_hash, _edited, _first_sight)) = disk0_state {
         let known_leaves: Vec<&str> = categories::ALL.iter().map(|c| c.en).collect();
         let Ok(new_bytes) =
             write::rewrite_existing(&existing_bytes, &photo.asset_id, &active_en, &known_leaves)
         else {
-            return;
+            return false;
         };
         let new_hash = content_hash(&new_bytes);
         if new_hash != disk_hash {
             match write_and_stat(&xmp0_path, &new_bytes, Expect::Hash(disk_hash)) {
-                Ok((size, mtime)) => batch.sidecar_upserts.push(SidecarRow {
-                    root_id: photo.root_id,
-                    rel_path: photo.rel_path.clone(),
-                    name: 0,
-                    size,
-                    mtime,
-                    written_hash: Some(new_hash),
-                }),
+                Ok((size, mtime)) => {
+                    wrote = true;
+                    batch.sidecar_upserts.push(SidecarRow {
+                        root_id: photo.root_id,
+                        rel_path: photo.rel_path.clone(),
+                        name: 0,
+                        size,
+                        mtime,
+                        written_hash: Some(new_hash),
+                    })
+                }
                 // Edited by another app since we read it: not ours to overwrite; the next pass
                 // sees the new size/mtime and merges it.
                 Err(e) if write::is_changed(&e) => {}
@@ -461,19 +467,23 @@ fn process_photo(
         let new_bytes = write::render_new(&photo.asset_id, &active_en);
         let new_hash = content_hash(&new_bytes);
         match write_and_stat(&xmp0_path, &new_bytes, Expect::Absent) {
-            Ok((size, mtime)) => batch.sidecar_upserts.push(SidecarRow {
-                root_id: photo.root_id,
-                rel_path: photo.rel_path.clone(),
-                name: 0,
-                size,
-                mtime,
-                written_hash: Some(new_hash),
-            }),
+            Ok((size, mtime)) => {
+                wrote = true;
+                batch.sidecar_upserts.push(SidecarRow {
+                    root_id: photo.root_id,
+                    rel_path: photo.rel_path.clone(),
+                    name: 0,
+                    size,
+                    mtime,
+                    written_hash: Some(new_hash),
+                })
+            }
             // Another app created it meanwhile: leave it, the next pass reads it.
             Err(e) if write::is_changed(&e) => {}
             Err(e) => record_failure(failures, photo.root_id, &xmp0_path, &e.to_string()),
         }
     }
+    wrote
 }
 
 fn active_categories(photo: &PhotoRow, asset_tags: Option<&AssetTags>) -> Vec<&'static Category> {

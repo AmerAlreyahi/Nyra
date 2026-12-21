@@ -60,3 +60,25 @@ fn ac_upd_6_a_failed_journal_write_keeps_the_old_record() {
     assert_eq!(on_start(&updates), Start::RolledBack);
     assert_eq!(std::fs::read_to_string(&live).unwrap(), "old");
 }
+
+/// RC break: when a start cannot be counted (full disk, read-only folder) the new version is not
+/// left on probation for ever: the old copy comes back.
+#[cfg(unix)]
+#[test]
+fn rc_a_start_that_cannot_be_counted_rolls_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = scratch("pending-ro");
+    let updates = d.join("updates");
+    let (live, done) = swapped(&d);
+    record(&updates, done).unwrap();
+    let ro = std::fs::Permissions::from_mode(0o555);
+    std::fs::set_permissions(&updates, ro).unwrap();
+    // (root writes anyway: nothing to test there)
+    let can_write = std::fs::write(updates.join("probe"), b"x").is_ok();
+    let got = (!can_write).then(|| on_start(&updates));
+    std::fs::set_permissions(&updates, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if let Some(got) = got {
+        assert_eq!(got, Start::RolledBack);
+        assert_eq!(std::fs::read_to_string(&live).unwrap(), "old");
+    }
+}

@@ -455,6 +455,9 @@ pub struct State {
     /// A Move to Trash waiting on its confirm card.
     /// A trash or an Undo that failed: when, and the line to say (a few seconds).
     pub trash_failed: Option<(Instant, String)>,
+    /// A Move to Trash is on its worker: a second Del waits for its answer (the same files would
+    /// go twice).
+    pub trashing: bool,
     /// The open right-click menu (one at a time: two menus never stack).
     pub ctx: Option<context::Menu>,
     /// The updater: what it found, the staged version, the toast (ADR 0026).

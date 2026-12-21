@@ -25,6 +25,9 @@ pub struct Sweeping {
     pub to: Point,
     /// What was selected before (a Ctrl drag adds to it; a plain one starts from nothing).
     pub(super) base: HashSet<Key>,
+    /// What the rectangle holds now (on top of `base`; `None` before its first frame): a frame changes the selection by the
+    /// difference to this, not by copying `base` (100k items on every mouse move).
+    pub(super) swept: Option<HashSet<Key>>,
     /// The pointer in the area's own coordinates (the auto-scroll's input), and the area's height.
     pub(super) view: Point,
     pub(super) height: f32,
@@ -38,6 +41,7 @@ impl Sweeping {
             from,
             to: from,
             base,
+            swept: None,
             view,
             height,
             last: None,

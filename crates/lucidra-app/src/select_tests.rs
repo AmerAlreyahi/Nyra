@@ -414,6 +414,24 @@ fn ac_sel_5_a_trash_answer_clears_the_selection_and_says_what_failed() {
     assert!(line.starts_with("1 couldn't be moved to Trash."), "{line}");
 }
 
+/// RC break: a second Del while the first trash is on its worker starts no second job.
+#[test]
+fn rc_a_double_del_starts_one_trash_job() {
+    use crate::prefs::Msg as P;
+    let mut s = state(6);
+    let _ = s.update(Message::Prefs(P::AskTrash(false)));
+    let _ = s.update(Message::Select(Msg::All));
+    let first = s.update(Message::Select(Msg::Trash));
+    assert!(
+        s.trashing && first.units() > 0,
+        "the first press starts the job"
+    );
+    let second = s.update(Message::Select(Msg::Trash));
+    assert_eq!(second.units(), 0, "the second press waits for the answer");
+    let _ = s.update(Message::Select(Msg::Trashed(Vec::new(), Vec::new())));
+    assert!(!s.trashing);
+}
+
 /// AC-SEL-5: ♥ Favorite is one command per item (the db thread), one catalog copy for the batch;
 /// with all of them favourites it reads Unfavorite and clears them.
 #[test]
@@ -608,6 +626,53 @@ fn ac_sel_2_a_rectangle_selects_the_tiles_it_touches() {
     lucidra_kit::wrap::set_held(Modifiers::empty());
     assert_eq!(s.select.len(), 4);
     let _ = s.update(Message::Select(Msg::Sweep(Sweep::End)));
+}
+
+/// RC break (open since 12-18): a rectangle frame applies the difference to the last frame; it
+/// does not copy the selection under it. The result is what it was: the tiles it touches now plus
+/// what was selected before (Ctrl), and a tile it left is let go; a plain drag drops the old
+/// selection.
+#[test]
+fn rc_a_rectangle_frame_changes_the_selection_by_the_difference() {
+    use lucidra_kit::drag::Sweep;
+    let src = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/select/update.rs"),
+    )
+    .unwrap();
+    assert!(
+        !src.contains("base.clone()"),
+        "a frame must not copy the base selection"
+    );
+    let mut s = state(40);
+    let grid = laid(&s);
+    let order = s.library.items_of(Which::Timeline).to_vec();
+    let (x0, y0, _, h0) = grid.place(0).unwrap();
+    let (x2, _, w2, _) = grid.place(2).unwrap();
+    let from = iced::Point::new(x0 + 1.0, y0 + 1.0);
+    let wide = iced::Point::new(x2 + w2 / 2.0, y0 + h0 / 2.0);
+    // Ctrl over a tile far away as the base, then the rectangle grows and shrinks
+    press(&mut s, 30, Modifiers::COMMAND);
+    lucidra_kit::wrap::set_held(Modifiers::COMMAND);
+    let _ = s.update(Message::Select(Msg::Sweep(Sweep::Start(from))));
+    lucidra_kit::wrap::set_held(Modifiers::empty());
+    let _ = s.update(Message::Select(Msg::Sweep(Sweep::Move(wide))));
+    assert_eq!(s.select.len(), 4, "tiles 0 to 2 and the base");
+    let _ = s.update(Message::Select(Msg::Sweep(Sweep::Move(iced::Point::new(
+        x0 + 2.0,
+        y0 + 2.0,
+    )))));
+    assert_eq!(
+        s.select.len(),
+        2,
+        "tile 0 and the base: the others are let go"
+    );
+    assert!(s.select.has(&key(&s, order[30])) && s.select.has(&key(&s, order[0])));
+    let _ = s.update(Message::Select(Msg::Sweep(Sweep::End)));
+    // a plain drag starts from nothing
+    let _ = s.update(Message::Select(Msg::Sweep(Sweep::Start(from))));
+    let _ = s.update(Message::Select(Msg::Sweep(Sweep::Move(wide))));
+    assert_eq!(s.select.len(), 3);
+    assert!(!s.select.has(&key(&s, order[30])));
 }
 
 /// AC-SEL-2: near the top or bottom edge the grid scrolls (towards the edge, faster at it).

@@ -168,3 +168,22 @@ fn ac_trash_5_a_row_without_a_handle_is_not_purged_and_not_dropped_for_an_unreac
     let got = sweep(vec![row], 2_000);
     assert!(got.drop.is_empty(), "an unplugged drive is not 'emptied'");
 }
+
+/// RC break M3: the handle the OS gave at the move (all macOS has) reaches the row; it is not
+/// thrown away with the `Moved`. (The move is noted in `trash_many`; here the same note is made
+/// for a path that never touched the OS trash, so no listing could have found it.)
+#[test]
+fn rc_m3_the_handle_of_the_move_is_what_the_row_gets() {
+    use super::*;
+    let p = PathBuf::from("/nyra-rc-m3/never-trashed.jpg");
+    note_moved(&p, Some(b"/Users/x/.Trash/never-trashed.jpg".to_vec()));
+    let got = find_handles(vec![(p.clone(), 5)]);
+    assert_eq!(
+        got,
+        [(
+            (p.clone(), 5),
+            b"/Users/x/.Trash/never-trashed.jpg".to_vec()
+        )]
+    );
+    assert!(find_handles(vec![(p, 5)]).is_empty(), "taken once");
+}

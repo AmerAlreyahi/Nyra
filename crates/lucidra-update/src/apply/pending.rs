@@ -60,7 +60,13 @@ pub fn on_start(updates: &Path) -> Start {
         return Start::RolledBack;
     }
     p.starts += 1;
-    let _ = write(updates, &p);
+    // (a start that cannot be counted - a full disk - would never reach the third: fail safe,
+    // the old version comes back now)
+    if write(updates, &p).is_err() {
+        swap::rollback(&p.entries);
+        let _ = std::fs::remove_file(file(updates));
+        return Start::RolledBack;
+    }
     Start::Probation
 }
 

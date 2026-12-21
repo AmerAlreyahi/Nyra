@@ -86,18 +86,22 @@ mod imp {
             .into_iter()
             .map(|i| (canonical_spelling(&i.original_path()), i))
             .collect();
+        // (an item answers one row: two rows of one path never get the same handle)
+        let mut taken = std::collections::HashSet::new();
         Some(
             paths
                 .iter()
                 .map(|(p, at)| {
                     // (the spelling the OS filed it under, not the user's: links, short names, case)
                     let want = canonical_spelling(p);
-                    all.iter()
-                        .filter(|(o, _)| *o == want)
+                    let best = all
+                        .iter()
+                        .filter(|(o, i)| *o == want && !taken.contains(&i.id))
                         .map(|(_, i)| i)
-                        // (the same path trashed twice: the one deleted at that time, else the newest)
-                        .min_by_key(|i| (i.time_deleted * 1000 - at).abs())
-                        .map(|i| to_bytes(&i.id))
+                        // (the same path trashed twice: the one deleted in that second, else the nearest; the OS says whole seconds)
+                        .min_by_key(|i| (i.time_deleted - at / 1000).abs())?;
+                    taken.insert(best.id.clone());
+                    Some(to_bytes(&best.id))
                 })
                 .collect(),
         )

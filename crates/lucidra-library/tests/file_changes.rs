@@ -643,3 +643,29 @@ fn a_file_with_a_name_that_is_not_utf8_is_edited_and_keeps_its_item() {
     assert!(rig.is_favorite(&item));
     assert_eq!(rig.items(), 1);
 }
+
+// ---- RC break M1: a new photo under the name of a trashed one is not that item ----
+
+#[test]
+fn rc_m1_a_new_photo_saved_at_a_trashed_items_path_is_a_new_item() {
+    let (mut rig, id, dir, item) = one("trash-reuse");
+    let bytes = std::fs::read(dir.join("a.jpg")).unwrap();
+    std::fs::remove_file(dir.join("a.jpg")).unwrap(); // Del
+    rig.scan(id, &dir);
+    rig.exec(&format!(
+        "INSERT INTO trash(asset_id, path, size, trashed_at) VALUES('{item}', x'61', 1, 1)"
+    ));
+    write(&dir.join("a.jpg"), &jpeg(20, 10, 77), 30); // another photo, the same name
+    rig.scan(id, &dir);
+    let new = rig.item(id, "a.jpg").unwrap();
+    assert_ne!(new, item, "the trashed item is not taken over");
+    assert!(!rig.is_favorite(&new));
+    assert!(rig.is_favorite(&item));
+    assert_eq!(rig.sql::<i64>("SELECT count(*) FROM trash"), 1);
+    // and the trashed file's own return (same bytes) is still that item, favourite kept
+    std::fs::remove_file(dir.join("a.jpg")).unwrap();
+    rig.scan(id, &dir);
+    write(&dir.join("b.jpg"), &bytes, 10);
+    rig.scan(id, &dir);
+    assert_eq!(rig.item(id, "b.jpg"), Some(item));
+}

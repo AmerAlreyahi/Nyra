@@ -36,10 +36,23 @@ pub fn trash_many(paths: Vec<PathBuf>) -> Vec<(PathBuf, Result<(), Failure>)> {
     paths
         .into_iter()
         .map(|p| {
-            let r = lucidra_platform::trash::trash(&p).map(|_| ());
+            let r = lucidra_platform::trash::trash(&p).map(|m| note_moved(&p, m.handle));
             (p, r)
         })
         .collect()
+}
+
+/// The handles the OS gave at the move itself (macOS: `trashItemAtURL`'s result; it cannot list),
+/// by original path, until [`find_handles`] takes them for the row `record_trashed` makes.
+static MOVED: std::sync::Mutex<Vec<(PathBuf, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
+
+fn note_moved(path: &std::path::Path, handle: Option<Vec<u8>>) {
+    if let Some(h) = handle {
+        MOVED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((path.to_path_buf(), h));
+    }
 }
 
 /// Each of `paths` put back from the OS trash (newest first is the caller's order), the OS trash
@@ -58,7 +71,18 @@ pub type Slot = (lucidra_library::trash::Key, Option<Vec<u8>>);
 pub fn find_handles(
     keys: Vec<lucidra_library::trash::Key>,
 ) -> Vec<(lucidra_library::trash::Key, Vec<u8>)> {
-    listed_handles(keys).unwrap_or_default()
+    // (the move's own answer first, oldest first: two moves of one path are two rows)
+    let mut moved = MOVED.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut out, mut rest) = (Vec::new(), Vec::new());
+    for k in keys {
+        match moved.iter().position(|(p, _)| *p == k.0) {
+            Some(i) => out.push((k, moved.remove(i).1)),
+            None => rest.push(k),
+        }
+    }
+    drop(moved);
+    out.extend(listed_handles(rest).unwrap_or_default());
+    out
 }
 
 /// [`find_handles`], but `None` when the OS trash could not be listed: a key missing from a

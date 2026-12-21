@@ -233,7 +233,12 @@ impl Updates {
                 Update::Ready { version }
             }
             Status::Paused => Update::Downloading {
-                version: self.shared.offer().map_or_else(String::new, |o| o.version),
+                // (an automatic download never set `self.offer`: Resume needs it)
+                version: {
+                    let offer = self.shared.offer();
+                    self.offer = offer.clone().or(self.offer.take());
+                    offer.map_or_else(String::new, |o| o.version)
+                },
                 got,
                 total,
                 paused: true,

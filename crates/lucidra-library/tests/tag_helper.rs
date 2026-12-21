@@ -556,6 +556,18 @@ fn ac_tag_5_d_three_deaths_on_different_items_stop_the_run_with_the_error_state(
     assert!((3..=8).contains(&done), "{done}");
 }
 
+/// RC break: a helper that cannot start says nothing about the photos: the run fails and nothing is
+/// marked unreadable until its bytes change.
+#[test]
+fn rc_a_helper_that_is_unavailable_fails_the_run_and_marks_nothing() {
+    let w = World::new("tag-unavail", 6, |_| {});
+    let fake = Fake::new(|_| Err(Failed::Unavailable("missing".into())));
+    let t = w.tagger(fake, MODEL);
+    t.start();
+    assert!(matches!(w.end(), Event::Failed { .. }));
+    assert_eq!(w.q::<i64>("SELECT count(*) FROM ml_done"), 0);
+}
+
 #[test]
 fn ac_tag_7_d_a_model_that_cannot_load_ends_the_run_with_its_words() {
     let w = World::new("tag-7d", 3, |_| {});

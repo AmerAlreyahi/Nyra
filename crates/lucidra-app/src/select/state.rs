@@ -334,10 +334,32 @@ impl Selection {
         self.changed();
     }
 
-    /// Replaces the keys (a rectangle's live result); the anchor and cursor are left as they were.
-    pub(super) fn set_keys(&mut self, which: Which, keys: HashSet<Key>) {
+    /// A rectangle's live result: the tiles it touches now on top of what was selected before it.
+    /// The first frame sets the selection; after that only the difference to the last frame is
+    /// applied (no copy of the selection: 100k items on every mouse move).
+    pub(super) fn set_swept(&mut self, which: Which, hits: HashSet<Key>) {
+        if self.sweep.is_none() {
+            return;
+        }
         self.enter(which);
-        self.keys = keys;
+        let Some(sw) = self.sweep.as_mut() else {
+            return;
+        };
+        match sw.swept.replace(hits) {
+            None => {
+                self.keys = sw.base.clone();
+                self.keys.extend(sw.swept.iter().flatten().copied());
+            }
+            Some(old) => {
+                let now = sw.swept.as_ref().unwrap_or(&old);
+                for k in old.difference(now) {
+                    if !sw.base.contains(k) {
+                        self.keys.remove(k);
+                    }
+                }
+                self.keys.extend(now.difference(&old).copied());
+            }
+        }
         self.changed();
     }
 
