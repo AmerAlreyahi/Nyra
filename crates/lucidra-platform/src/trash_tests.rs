@@ -221,6 +221,52 @@ fn ac_trash_6_handle_round_trip_restore() {
     forget(&a);
 }
 
+/// RC break H2: one path trashed twice gives each row its own OS item (Linux listed every item as
+/// deleted at -1 and gave both rows the first one: Restore or the 30-day purge hit the other file).
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn rc_h2_two_trashed_twins_get_their_own_handles() {
+    let d = Scratch::new("twin-handles");
+    if !has_trash(&d) {
+        return;
+    }
+    let a = d.file("a.jpg", "one");
+    let m1 = trash(&a).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    d.file("a.jpg", "two");
+    let m2 = trash(&a).unwrap();
+    // (the listing knows when each was deleted: Linux without `jiff` says -1 for every item)
+    let times: Vec<i64> = ::trash::os_limited::list()
+        .unwrap()
+        .iter()
+        .filter(|i| i.original_path() == a)
+        .map(|i| i.time_deleted)
+        .collect();
+    assert!(
+        times.len() == 2 && times.iter().all(|t| *t > 0),
+        "{times:?}"
+    );
+    let got = handles(&[(a.clone(), m1.at_ms), (a.clone(), m2.at_ms)]);
+    let (h1, h2) = (got[0].clone().unwrap(), got[1].clone().unwrap());
+    assert_ne!(h1, h2, "one OS item for two rows");
+    // the row of the newer file purges the newer file only
+    let e2 = Entry {
+        handle: h2,
+        path: a.clone(),
+        at_ms: m2.at_ms,
+    };
+    assert_eq!(purge_exact(&[e2]), [Ok(())]);
+    assert_eq!(state(&h1), Where::InTrash, "the older item is untouched");
+    let e1 = Entry {
+        handle: h1,
+        path: a.clone(),
+        at_ms: m1.at_ms,
+    };
+    assert_eq!(restore_exact(&[e1]), [Ok(())]);
+    assert_eq!(fs::read_to_string(&a).unwrap(), "one");
+    forget(&a);
+}
+
 /// AC-TRASH-5: purge deletes the OS trash item for good, and only inside a trash.
 #[cfg(not(target_os = "macos"))]
 #[test]
