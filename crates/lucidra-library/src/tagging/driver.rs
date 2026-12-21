@@ -314,6 +314,7 @@ impl Job {
                     unreadable += self.finish(&item, Outcome::Unreadable) as u64;
                 }
                 Asked::Stop => break Event::Stopped { done, total },
+                Asked::Unavailable => break Event::Failed { done, total },
             }
             done += 1;
             if deaths.len() >= MAX_DEATHS {
@@ -351,7 +352,10 @@ impl Job {
         match self.engine.tag(thumb, item.old_phash, &cancelled) {
             Ok(r) => Asked::Got(r),
             Err(Failed::Cancelled | Failed::Stopped) => Asked::Stop,
-            Err(Failed::Died | Failed::Unavailable(_)) => {
+            // (the helper cannot start at all - missing, quarantined, swapped by an update: that
+            // says nothing about the photo, which stays pending)
+            Err(Failed::Unavailable(_)) => Asked::Unavailable,
+            Err(Failed::Died) => {
                 if !deaths.contains(&item.rowid) {
                     deaths.push(item.rowid);
                 }
@@ -364,5 +368,6 @@ impl Job {
 enum Asked {
     Got(Reply),
     Died,
+    Unavailable,
     Stop,
 }
