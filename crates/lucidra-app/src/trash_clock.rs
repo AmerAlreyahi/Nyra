@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The clock the 30-day expiry reads (RC break: a wall clock set forward, by a dead CMOS battery
 //! or a slip, must never empty Nyra's Trash at the next sweep). It follows the wall clock but
-//! moves forward at most [`MAX_STEP_MS`] between two looks, so a jump of a month is taken in as
+//! moves forward at most [`MAX_STEP`] between two looks, so a jump of a month is taken in as
 //! two days and the clock stays behind the wall by the rest: files are kept longer, never shorter.
 //! A real absence is slower to expire too, which only ever keeps a file.
 //!
 //! The pair (last wall time seen, this clock) is kept in the data folder between runs.
 use std::path::Path;
 
-/// The most one look at the wall clock moves this clock: a normal gap between runs, not a jump.
-pub const MAX_STEP_MS: i64 = 2 * 24 * 60 * 60 * 1000;
+/// (ms) The most one look at the wall clock moves this clock: a normal gap between runs, not a jump.
+pub const MAX_STEP: i64 = 2 * lucidra_library::trash::SWEEP_EVERY;
 
 const FILE: &str = "trash_clock";
 
@@ -19,7 +19,7 @@ pub fn advance(prev: Option<(i64, i64)>, wall: i64) -> (i64, i64) {
     let Some((last, clock)) = prev else {
         return (wall, wall);
     };
-    let step = (wall - last).clamp(0, MAX_STEP_MS);
+    let step = (wall - last).clamp(0, MAX_STEP);
     (wall, (clock + step).min(wall))
 }
 
