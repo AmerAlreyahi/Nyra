@@ -700,9 +700,54 @@ fn temp_sidecar_path(sidecar_path: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
+/// What the sidecar must still look like on disk when it is replaced.
+#[derive(Clone, Copy, Debug)]
+pub enum Expect {
+    /// No file there (a new sidecar).
+    Absent,
+    /// The file whose bytes hash to this (what was read and merged).
+    Hash([u8; 32]),
+}
+
+/// The sidecar changed after it was read: another app wrote it, so Nyra does not replace it.
+#[derive(Debug)]
+pub struct Changed;
+
+impl std::fmt::Display for Changed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the sidecar changed since it was read")
+    }
+}
+
+impl std::error::Error for Changed {}
+
+/// Whether `e` is the [`Changed`] refusal of [`write_atomic_sidecar`].
+pub fn is_changed(e: &std::io::Error) -> bool {
+    e.get_ref().is_some_and(|i| i.is::<Changed>())
+}
+
+/// Whether the file at `path` still matches `expect`.
+fn still_as_read(path: &Path, expect: Expect) -> std::io::Result<bool> {
+    let now = match super::read_bounded(path) {
+        Ok(b) => Some(b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    Ok(match (expect, now) {
+        (Expect::Absent, None) => true,
+        (Expect::Hash(h), Some(b)) => super::content_hash(&b) == h,
+        _ => false,
+    })
+}
+
 /// Writes `bytes` atomically to `sidecar_path` (temp file in the same folder + `flush` +
-/// `rename`). `sidecar_path` must be a `.xmp` path produced by [`super::sidecar_path`].
-pub fn write_atomic_sidecar(sidecar_path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+/// `rename`), unless the file no longer matches `expect` (then a [`Changed`] error and nothing is
+/// replaced). `sidecar_path` must be a `.xmp` path produced by [`super::sidecar_path`].
+pub fn write_atomic_sidecar(
+    sidecar_path: &Path,
+    bytes: &[u8],
+    expect: Expect,
+) -> std::io::Result<()> {
     let valid_ext = sidecar_path.file_name().is_some_and(super::is_xmp_name)
         && sidecar_path
             .as_os_str()
@@ -721,6 +766,11 @@ pub fn write_atomic_sidecar(sidecar_path: &Path, bytes: &[u8]) -> std::io::Resul
         f.write_all(bytes)?;
         f.flush()?;
         drop(f);
+        // ponytail: check-then-rename leaves a window of microseconds; closing it needs
+        // OS-level locks or link()-based create, add when a real clash is seen.
+        if !still_as_read(sidecar_path, expect)? {
+            return Err(std::io::Error::other(Changed));
+        }
         std::fs::rename(&tmp, sidecar_path)
     })();
     if res.is_err() {

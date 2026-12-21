@@ -171,7 +171,7 @@ fn ac_tag_14_a_atomic_write_leaves_no_temp_files() {
     let photo = dir.join("IMG_1.jpg");
     let sidecar = crate::xmp::sidecar_path(&photo);
     let data = render_new(&"a".repeat(64), &["Cat"]);
-    write_atomic_sidecar(&sidecar, &data).unwrap();
+    write_atomic_sidecar(&sidecar, &data, Expect::Absent).unwrap();
     assert_eq!(std::fs::read(&sidecar).unwrap(), data);
     let entries: Vec<_> = std::fs::read_dir(&dir)
         .unwrap()
@@ -179,5 +179,43 @@ fn ac_tag_14_a_atomic_write_leaves_no_temp_files() {
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
     assert_eq!(entries, vec!["IMG_1.jpg.xmp"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn scratch(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("lucidra-xmp-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// AC-TAG-14 (concurrent edit): a sidecar another app changed after Nyra read it is not replaced,
+/// and no temp file is left; one that still matches is replaced.
+#[test]
+fn ac_tag_14_a_changed_sidecar_is_not_overwritten() {
+    let dir = scratch("changed");
+    let sidecar = crate::xmp::sidecar_path(&dir.join("IMG_1.jpg"));
+    let read = render_new(&"a".repeat(64), &["Cat"]);
+    std::fs::write(&sidecar, &read).unwrap();
+    let hash = crate::xmp::content_hash(&read);
+    let theirs = render_new(&"a".repeat(64), &["Dog"]);
+    std::fs::write(&sidecar, &theirs).unwrap(); // the other app, after Nyra read it
+    let ours = render_new(&"a".repeat(64), &["Cat", "Sky"]);
+    let err = write_atomic_sidecar(&sidecar, &ours, Expect::Hash(hash)).unwrap_err();
+    assert!(is_changed(&err), "{err}");
+    assert_eq!(std::fs::read(&sidecar).unwrap(), theirs);
+    // a new sidecar must not replace a file that appeared meanwhile either
+    let err = write_atomic_sidecar(&sidecar, &ours, Expect::Absent).unwrap_err();
+    assert!(is_changed(&err));
+    assert_eq!(std::fs::read(&sidecar).unwrap(), theirs);
+    // unchanged since read: replaced
+    write_atomic_sidecar(
+        &sidecar,
+        &ours,
+        Expect::Hash(crate::xmp::content_hash(&theirs)),
+    )
+    .unwrap();
+    assert_eq!(std::fs::read(&sidecar).unwrap(), ours);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temp files");
     let _ = std::fs::remove_dir_all(&dir);
 }

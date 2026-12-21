@@ -132,7 +132,8 @@ fn replace_tags(
     for (tag, score) in tags {
         add.execute(params![item, tag, SOURCE_MODEL, f64::from(*score), model])?;
     }
-    Ok(())
+    // (the item's sidecar carries these tags: the next XMP pass rewrites it)
+    crate::db::stale_sidecars_of(conn, item)
 }
 
 /// A fork (an edited copy gets an item of its own, ADR 0024 rule 5) keeps what the user decided
@@ -144,5 +145,5 @@ pub fn copy_user_tags(conn: &Connection, from: &str, to: &str) -> rusqlite::Resu
          WHERE asset_id = ?2 AND (source <> ?3 OR rejected = 1)",
     )?
     .execute(params![to, from, SOURCE_MODEL])?;
-    Ok(())
+    crate::db::stale_sidecars_of(conn, to)
 }

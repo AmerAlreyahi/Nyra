@@ -56,6 +56,25 @@ pub fn content_hash(bytes: &[u8]) -> [u8; 32] {
     *blake3::hash(bytes).as_bytes()
 }
 
+/// Maximum sidecar file size Nyra reads (16 MiB).
+pub const MAX_SIDECAR_BYTES: u64 = 16 << 20;
+
+/// Reads a sidecar, refusing one over [`MAX_SIDECAR_BYTES`].
+pub fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let f = std::fs::File::open(path)?;
+    let meta = f.metadata()?;
+    if meta.len() > MAX_SIDECAR_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "sidecar larger than 16 MiB",
+        ));
+    }
+    let mut buf = Vec::with_capacity(meta.len() as usize);
+    f.take(MAX_SIDECAR_BYTES).read_to_end(&mut buf)?;
+    Ok(buf)
+}
+
 #[cfg(test)]
 #[path = "mod_tests.rs"]
 mod tests;
