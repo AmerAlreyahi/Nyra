@@ -114,13 +114,7 @@ fn cover(conn: &Connection, cache: &Path, face: i64) -> rusqlite::Result<Option<
 
 /// One person's page (`None`: no such person, or merged away).
 pub fn load_person(conn: &Connection, id: i64) -> rusqlite::Result<Option<PersonPage>> {
-    let name: Option<Option<String>> = conn
-        .query_row(
-            "SELECT name FROM people WHERE id = ?1 AND merged_into IS NULL",
-            params![id],
-            |r| r.get(0),
-        )
-        .optional()?;
+    let name = super::store::person_name(conn, PersonId(id))?;
     let Some(name) = name else { return Ok(None) };
     let p = person_photos(conn, PersonId(id))?;
     Ok(Some(PersonPage {

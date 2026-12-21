@@ -334,10 +334,24 @@ fn ac_tag_7_d_a_missing_or_short_model_is_an_error_not_a_crash() {
 /// (`pe.rs`) and the cached thumbnails (`thumb.rs`).
 #[test]
 fn ac_tag_guard_thumbs_only_the_helper_opens_no_other_file() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../lucidra-tag/src");
-    for e in std::fs::read_dir(src).unwrap().flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        let text = std::fs::read_to_string(e.path()).unwrap();
+    fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            match e.path().is_dir() {
+                // (the faces' parts are a folder: their models load through tract's own path
+                // reader, no `File::open` of ours)
+                true => walk(&e.path(), out),
+                false => out.push(e.path()),
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../lucidra-tag/src"),
+        &mut files,
+    );
+    for path in files {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let text = std::fs::read_to_string(&path).unwrap();
         for open in [
             "File::open",
             "fs::read(",

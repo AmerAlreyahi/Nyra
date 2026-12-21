@@ -704,9 +704,12 @@ fn ac_tag_guard_one_writer_only_store_rs_writes_model_results() {
             "delete from ml_done",
         ] {
             if flat.contains(stmt) {
+                // (the faces' `ml_done` rows, job 2, are written beside the faces by people/store.rs)
+                let faces_job =
+                    stmt.contains("ml_done") && f.ends_with(Path::new("people").join("store.rs"));
                 assert!(
-                    f.ends_with(Path::new("tagging").join("store.rs")),
-                    "{} writes `{stmt}`: only tagging/store.rs may",
+                    f.ends_with(Path::new("tagging").join("store.rs")) || faces_job,
+                    "{} writes `{stmt}`: only tagging/store.rs (and people/store.rs for job 2) may",
                     f.display()
                 );
             }

@@ -487,6 +487,19 @@ pub fn compute_assignments(
     ))
 }
 
+/// A live person's name (`None` inside: unnamed; outside: no such person, or merged away).
+pub fn person_name(
+    conn: &Connection,
+    person_id: PersonId,
+) -> rusqlite::Result<Option<Option<String>>> {
+    conn.query_row(
+        "SELECT name FROM people WHERE id = ?1 AND merged_into IS NULL",
+        params![person_id.0],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
 /// Lists people visible in the main People grid (`hidden = 0`, named or `>= min_faces` faces)
 /// or hidden people (`hidden = 1`).
 ///
