@@ -131,7 +131,12 @@ fn prior(cx: &Cx, root: i64, rel: &[u8], key: Option<&[u8]>) -> rusqlite::Result
     }
     if cx.gone {
         let gone = c
-            .prepare_cached("SELECT asset_id FROM gone_paths WHERE root_id = ?1 AND rel_path = ?2")?
+            // (not an item in Nyra's Trash: a new photo saved under its name is another photo; the
+            // item comes back by its file key or its bytes, as an Undo or a restore does)
+            .prepare_cached(
+                "SELECT asset_id FROM gone_paths WHERE root_id = ?1 AND rel_path = ?2 \
+                 AND NOT EXISTS (SELECT 1 FROM trash t WHERE t.asset_id = gone_paths.asset_id)",
+            )?
             .query_row(params![root, rel], |r| r.get(0))
             .optional()?;
         if let Some(item) = gone {
