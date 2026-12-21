@@ -3,6 +3,7 @@
 //! (`docs/specs/people.md`, `docs/research/2026-12-17-sface-thresholds.md`).
 
 pub mod cluster;
+pub mod cmd;
 pub mod embed;
 pub mod store;
 pub mod view;

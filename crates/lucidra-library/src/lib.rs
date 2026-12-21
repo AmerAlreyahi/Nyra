@@ -62,6 +62,9 @@ pub enum Cmd {
     SmartRoot(i64, bool),
     /// "Delete all face data" (AC-PEOPLE-10): faces, people, names and the faces' `ml_done`.
     DeleteFaceData,
+    /// A People action (name, merge, hide, not this person, the photo): answered by
+    /// [`Event::PeopleDone`].
+    People(people::cmd::PeopleCmd),
 }
 
 /// Why a folder was not added.
@@ -149,6 +152,8 @@ pub enum Event {
     WriteFailed(String),
     /// People or faces changed (a pass grouped faces, an action): the People pages read again.
     People(people::FaceCounts),
+    /// What a People action did (the page keeps its undo).
+    PeopleDone(people::cmd::PeopleDone),
 }
 
 /// How the library works (Settings).
@@ -422,6 +427,9 @@ impl Core {
                 .and_then(|c| tagging::pending::roots_off(&c))
                 .unwrap_or_default(),
         ));
+        // (merges that could still be undone when the last run ended are final now)
+        let mut writer = writer;
+        let _ = people::store::purge_merged(&mut writer, None);
         self.emit_people();
         let mut run = Run {
             writer,
@@ -681,6 +689,16 @@ impl Core {
                 if let Err(e) = people::store::delete_all_face_data(&mut run.writer) {
                     eprintln!("nyra: deleting face data failed: {e}");
                     self.emit(Event::WriteFailed(e.to_string()));
+                }
+                self.emit_people();
+            }
+            Cmd::People(c) => {
+                match people::cmd::run(&mut run.writer, c) {
+                    Ok(done) => self.emit(Event::PeopleDone(done)),
+                    Err(e) => {
+                        eprintln!("nyra: people action failed: {e}");
+                        self.emit(Event::WriteFailed(e.to_string()));
+                    }
                 }
                 self.emit_people();
             }

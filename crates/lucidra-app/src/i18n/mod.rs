@@ -159,6 +159,8 @@ strings! {
     people, people_sub, people_add_name, people_n_photos, people_hidden_n, people_hidden_t, people_off_t, people_off_d, people_off_btn, people_off_note, people_wait,
     // people (docs/specs/people.md)
     net_faces_name, net_faces_what, net_faces_whither,
+    // people (docs/specs/people.md)
+    people_name, people_name_m, people_merge, people_merge_with, people_hide, people_show, people_use_cover, people_not_this, people_merge_t, people_merge_a, people_merge_d, people_merge_hint, people_merged_undo, people_hidden_undo, people_rejected_undo, people_same_t, people_same_d, people_same_yes, people_same_no, people_unnamed,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

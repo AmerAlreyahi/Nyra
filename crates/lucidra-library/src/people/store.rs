@@ -500,6 +500,22 @@ pub fn person_name(
     .optional()
 }
 
+/// Another live person already named `name` (trimmed, case-insensitive): who, and the name as
+/// stored. The prompt "Same person?" asks about it (docs/specs/people.md).
+pub fn person_named(
+    conn: &Connection,
+    name: &str,
+    except: PersonId,
+) -> rusqlite::Result<Option<(PersonId, String)>> {
+    conn.query_row(
+        "SELECT id, name FROM people WHERE merged_into IS NULL AND id <> ?1 \
+         AND lower(name) = lower(?2) ORDER BY id LIMIT 1",
+        params![except.0, name.trim()],
+        |r| Ok((PersonId(r.get(0)?), r.get(1)?)),
+    )
+    .optional()
+}
+
 /// Lists people visible in the main People grid (`hidden = 0`, named or `>= min_faces` faces)
 /// or hidden people (`hidden = 1`).
 ///

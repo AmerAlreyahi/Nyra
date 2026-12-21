@@ -191,6 +191,91 @@ fn ac_people_11_golden_pages() {
     );
 }
 
+/// A person's page with `prepare` applied to the people state (naming, merge card, banners).
+fn person_with(prepare: impl Fn(&mut State) + Copy) -> impl Fn(&mut State) {
+    move |s| {
+        show_list(s, list(14, 2));
+        let _ = s.update(Message::Go(Route::Person(1)));
+        let generation = s.library.category.generation;
+        let cat = s.library.catalog.clone().unwrap();
+        let items = (0..60)
+            .filter(|i| i % 3 == 0)
+            .map(|i| cat.item_id(i))
+            .collect();
+        let page = PersonPage {
+            id: 1,
+            name: Some("Sara".into()),
+            photos: 20,
+            taken: Some((1_470_000_000, 1_750_000_000)),
+            items,
+        };
+        let _ = s.update(Message::Library(Msg::In(Inbox::Person(
+            generation,
+            1,
+            Some(Arc::new(page)),
+        ))));
+        prepare(s);
+        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+    }
+}
+
+/// AC-PEOPLE-6/7/8/9 goldens: the name field, the merge card, and the lines after an action.
+#[test]
+fn ac_people_11_golden_actions() {
+    use lucidra_app::library::people::Banner;
+    use lucidra_library::people::PersonId;
+    use lucidra_library::people::store::MergeUndo;
+    goldens::check(
+        "people",
+        "people",
+        "person-naming",
+        || state(true),
+        person_with(|s| {
+            s.library.people.naming = Some((1, "Sar".into()));
+        }),
+    );
+    goldens::check(
+        "people",
+        "people",
+        "merge",
+        || state(true),
+        person_with(|s| {
+            s.library.people.merging = Some((1, Some(3)));
+        }),
+    );
+    goldens::check(
+        "people",
+        "people",
+        "merged-undo",
+        || state(true),
+        person_with(|s| {
+            let undo = MergeUndo {
+                keep_id: PersonId(1),
+                other_id: PersonId(2),
+                adopted_other_name: false,
+                moved_faces: vec![],
+                removed_rejects: vec![],
+            };
+            s.library.people.banner = Some(Banner::Merged {
+                other: Some("Omar".into()),
+                undo,
+            });
+        }),
+    );
+    goldens::check(
+        "people",
+        "people",
+        "same-person",
+        || state(true),
+        person_with(|s| {
+            s.library.people.banner = Some(Banner::Same {
+                id: 1,
+                name: "Omar".into(),
+            });
+        }),
+    );
+}
+
 /// AC-PEOPLE-1b/10: Settings › Library › People rows: the opt-in card (with the download line), the
 /// download, Face data and its delete card; the section on its own, Daylight and Sapphire.
 #[test]

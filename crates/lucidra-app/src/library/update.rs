@@ -84,6 +84,10 @@ impl Library {
                 }
                 Task::none()
             }
+            Msg::People(m) => {
+                self.people_msg(m);
+                Task::none()
+            }
             Msg::PeopleScrolled(y, h) => {
                 self.people.scroll = (y, h);
                 Task::none()
@@ -318,6 +322,7 @@ impl Library {
             Event::Refused(r) => self.refusal = Some(r),
             // (answered in `update`: it may scroll)
             Event::Found(_) | Event::Category { .. } => {}
+            Event::PeopleDone(d) => self.people_done(d),
         }
     }
 

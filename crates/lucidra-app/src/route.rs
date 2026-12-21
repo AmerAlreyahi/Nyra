@@ -145,9 +145,7 @@ impl Route {
             Route::Wallpapers => Icon::Wallpaper,
             Route::Storage => Icon::HardDrive,
             Route::Trash => Icon::Trash,
-            // ponytail: lucide "users" is not in the kit's font subset yet (D7 of the PR); the
-            // face-like Eye stands in until the glyph is added.
-            Route::People | Route::PeopleHidden | Route::Person(_) => Icon::Eye,
+            Route::People | Route::PeopleHidden | Route::Person(_) => Icon::Users,
         }
     }
 

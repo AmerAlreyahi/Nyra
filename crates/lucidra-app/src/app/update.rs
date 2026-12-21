@@ -416,6 +416,15 @@ impl State {
             Message::Escape | Message::EscapeCaptured if self.modal == Modal::Search => {
                 return self.search_escape();
             }
+            // People: Esc closes the merge card, or ends naming (the field has the keyboard, so the
+            // captured Esc counts too)
+            Message::Escape | Message::EscapeCaptured
+                if self.library.people.naming.is_some()
+                    || self.library.people.merging.is_some() =>
+            {
+                self.library.people.naming = None;
+                self.library.people.merging = None;
+            }
             Message::Escape if self.current.drag.is_some() => self.current.drag = None,
             Message::Escape if self.modal == Modal::None && self.video.covers() => {
                 if !self.video.escape_inside() && self.settings.player.panel {

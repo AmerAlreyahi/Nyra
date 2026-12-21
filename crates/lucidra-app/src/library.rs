@@ -176,6 +176,8 @@ pub enum Msg {
     CategoryFilter(Filter),
     /// The People page's grid scrolled: offset and viewport height.
     PeopleScrolled(f32, f32),
+    /// A People action (docs/specs/people.md AC-PEOPLE-6..9).
+    People(people::PeopleMsg),
     Layout(GridLayout),
     /// Open the item: an index into the catalog's items and its asset id (a catalog that came
     /// between the click's view and this message renumbered the items: the id finds it again).

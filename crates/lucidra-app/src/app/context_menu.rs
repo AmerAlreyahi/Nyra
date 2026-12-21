@@ -2,6 +2,7 @@
 //! The context menu: what each row does (ctx_msg, ctx_act, copy, text edits).
 
 use super::*;
+use crate::library::people::PeopleMsg;
 
 impl State {
     /// Closes the dialog; the focus goes back where it was.
@@ -235,6 +236,28 @@ impl State {
             (Place::ViewerImage, Action::CopyImage) => self.copy_image(),
             (Place::ViewerImage, Action::AddFavorite | Action::RemoveFavorite) => {
                 self.favourite_shown()
+            }
+            // People (docs/specs/people.md): a person on the People page, a photo on their page
+            (Place::Person(id), Action::NamePerson) => {
+                self.go(Route::Person(id));
+                self.library_msg(library::Msg::People(PeopleMsg::StartName(id)))
+            }
+            (Place::Person(id), Action::MergePerson) => {
+                self.go(Route::Person(id));
+                self.library_msg(library::Msg::People(PeopleMsg::AskMerge(id)))
+            }
+            (Place::Person(id), Action::HidePerson | Action::ShowPerson) => self.library_msg(
+                library::Msg::People(PeopleMsg::Hide(id, action == Action::HidePerson)),
+            ),
+            (Place::Tile { item, .. }, Action::UseAsPhoto | Action::NotThisPerson) => {
+                // (the permanent item id: what the faces are keyed by)
+                match self.library.catalog.as_ref().map(|c| c.item_id(item)) {
+                    Some(id) => self.library_msg(library::Msg::People(match action {
+                        Action::UseAsPhoto => PeopleMsg::UseAsPhoto(id),
+                        _ => PeopleMsg::NotThisPerson(id),
+                    })),
+                    None => Task::none(),
+                }
             }
             // a library tile
             (Place::Tile { item, id, from }, Action::Open | Action::Play) => {

@@ -19,7 +19,7 @@ mod favorites;
 mod found;
 pub mod library;
 mod music;
-mod people;
+pub mod people;
 pub(crate) mod photo;
 pub mod pill;
 #[cfg(test)]

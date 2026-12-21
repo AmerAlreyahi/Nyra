@@ -287,6 +287,11 @@ impl State {
                 None => Task::none(),
             };
         }
+        // (naming a person: the field takes the keyboard at once)
+        if let library::Msg::People(library::people::PeopleMsg::StartName(_)) = msg {
+            self.library.update_people_only(msg);
+            return iced::widget::operation::focus(crate::view::people::NAME_FIELD);
+        }
         if let library::Msg::Smart(m) = msg {
             let out = self.library.smart.update(m, &mut self.settings.smart);
             for cmd in out.cmds {

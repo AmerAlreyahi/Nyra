@@ -18,8 +18,13 @@ use crate::app::{Message, State};
 use crate::covers::Cover;
 use crate::i18n::{self, Strings};
 use crate::library::music_layout::{ARTIST, Geo};
+use crate::library::people::{Banner, PeopleMsg};
 use crate::library::{self, songs};
 use crate::route::Route;
+
+fn pm(m: PeopleMsg) -> Message {
+    Message::Library(library::Msg::People(m))
+}
 
 /// The round picture's side in the grid (the boards' 112 px circle).
 const CIRCLE: f32 = 112.0;
@@ -52,10 +57,14 @@ pub fn page<'a>(state: &'a State, s: &'static Strings, hidden: bool) -> Element<
             .as_ref()
             .map(|(l, r)| (l.as_str(), *r)),
     );
-    column![head, responsive(move |size| grid(state, s, size))]
-        .width(Fill)
-        .height(Fill)
-        .into()
+    column![
+        head,
+        banner(state, s),
+        responsive(move |size| grid(state, s, size))
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
 }
 
 /// The title with its line, and "Hidden (N)" at the end when some people are hidden.
@@ -71,7 +80,7 @@ fn head<'a>(title: &'a str, hidden: Option<(&str, Route)>) -> Element<'a, Messag
     let mut row = vec![words.into()];
     if let Some((label, route)) = hidden {
         row.push(
-            button(text::line(Role::META, label, c().accent))
+            button(text::text(Role::META, label.to_string()).color(c().accent))
                 .padding(0)
                 .style(|_, _| button::Style::default())
                 .on_press(Message::Go(route))
@@ -91,7 +100,7 @@ fn off<'a>(s: &'static Strings, title: &'a str) -> Element<'a, Message> {
     column![
         head(title, None),
         empty_state::placed(empty_state::empty_state(EmptyState {
-            glyph: Icon::Eye,
+            glyph: Icon::Users,
             headline: s.people_off_t,
             body: s.people_off_d,
             primary: Some((s.people_off_btn, Message::OpenSettings)),
@@ -109,7 +118,7 @@ fn wait<'a>(s: &'static Strings, title: &'a str) -> Element<'a, Message> {
     column![
         head(title, None),
         empty_state::placed(empty_state::empty_state(EmptyState {
-            glyph: Icon::Eye,
+            glyph: Icon::Users,
             headline: s.people_wait,
             body: "",
             primary: None,
@@ -137,6 +146,14 @@ pub fn person<'a>(
         .style(|_, _| button::Style::default());
     let art = focus::press(art, CIRCLE / 2.0, Some(open.clone()));
     let calm = Reactive::new(art, Look::MEDIA).radius(CIRCLE / 2.0);
+    let id = p.id;
+    let calm = lucidra_kit::context_menu::area(calm, false, move |at, key| {
+        Message::Ctx(crate::context::Msg::Open(
+            crate::context::Place::Person(id),
+            at,
+            key,
+        ))
+    });
     let (name, colour) = match &p.name {
         Some(n) => (n.clone(), c().text),
         None => (s.people_add_name.to_string(), c().accent),
@@ -158,14 +175,10 @@ pub fn person<'a>(
     .padding(0)
     .style(|_, _| button::Style::default())
     .on_press(open);
-    container(
-        column![Element::from(calm), caption]
-            .align_x(Center)
-            .width(size),
-    )
-    .width(size)
-    .align_x(Center)
-    .into()
+    container(column![calm, caption].align_x(Center).width(size))
+        .width(size)
+        .align_x(Center)
+        .into()
 }
 
 fn grid<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Message> {
@@ -227,29 +240,221 @@ pub fn person_page<'a>(state: &'a State, s: &'static Strings, id: i64) -> Elemen
             false => format!("{sub} · {ya} – {yb}"),
         };
     }
-    let words = column![
-        text::line(Role::PAGE, &name, colour),
-        text::sub(Role::META, sub),
-    ]
-    .spacing(2)
-    .align_x(dir::start())
-    .width(Fill);
+    let naming = lib.people.naming.as_ref().filter(|(i, _)| *i == id);
+    let name_el: Element<'a, Message> = match naming {
+        Some((_, typed)) => lucidra_kit::field::input(s.people_add_name, typed, false, false)
+            .id(NAME_FIELD)
+            .on_input(|t| pm(PeopleMsg::NameInput(t)))
+            .on_submit(pm(PeopleMsg::NameSubmit))
+            .width(320.0)
+            .into(),
+        None => text::line(Role::PAGE, &name, colour),
+    };
+    let words = column![name_el, text::sub(Role::META, sub)]
+        .spacing(2)
+        .align_x(dir::start())
+        .width(Fill);
     let switch: Element<'a, Message> = match kind == Body::Grid {
         true => layout_switch(state, s, mode),
         false => Space::new().into(),
     };
+    let hidden_now = lib.people.list.as_ref().is_some_and(|l| l.hidden);
+    let labels = [s.people_name, s.people_merge, s.people_hide, s.people_show];
+    let w = lucidra_kit::button::dialog_width(&labels);
+    let button = |label: &'a str, m: Message| {
+        lucidra_kit::button::dialog(label, w, lucidra_kit::button::Kind::Elevated, m)
+    };
+    let actions = dir::row([
+        button(s.people_name, pm(PeopleMsg::StartName(id))),
+        button(s.people_merge, pm(PeopleMsg::AskMerge(id))),
+        button(
+            if hidden_now {
+                s.people_show
+            } else {
+                s.people_hide
+            },
+            pm(PeopleMsg::Hide(id, !hidden_now)),
+        ),
+    ])
+    .spacing(8);
     let head = dir::row([
         cover.art(CIRCLE_PAGE, CIRCLE_PAGE / 2.0),
         words.into(),
+        actions.into(),
         switch,
     ])
     .spacing(16)
     .align_y(Center)
     .padding(head_pad());
+    let head = column![head, banner(state, s), merge_card(state, s, id)];
     with_head(state, s, head.into(), kind)
 }
 
 /// The year of a `taken_at` (seconds).
 fn year(t: i64) -> i64 {
     crate::view::library::civil(t.div_euclid(86_400)).0
+}
+
+/// The text field's id (focus goes to it when naming starts).
+pub const NAME_FIELD: &str = "people-name";
+
+/// The line over the page after an action: what happened with its Undo, or "Same person?".
+fn banner<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    use lucidra_kit::toast::{self, Tone};
+    let Some(b) = state.library.people.banner.as_ref() else {
+        return Space::new().into();
+    };
+    let radius = lucidra_kit::tokens::radius::CARD;
+    let words = |t: &str| t.to_string();
+    let pill: Element<'a, Message> = match b {
+        Banner::Merged { other, .. } => {
+            let who = other
+                .clone()
+                .unwrap_or_else(|| s.people_unnamed.to_string());
+            toast::with_action(
+                i18n::fmt(s.people_merged_undo, &[&who]),
+                Tone::Neutral,
+                radius,
+                s.v_undo,
+                pm(PeopleMsg::Undo),
+            )
+        }
+        Banner::Hidden { .. } => toast::with_action(
+            words(s.people_hidden_undo),
+            Tone::Neutral,
+            radius,
+            s.v_undo,
+            pm(PeopleMsg::Undo),
+        ),
+        Banner::Rejected { person, .. } => {
+            let who = person
+                .clone()
+                .unwrap_or_else(|| s.people_unnamed.to_string());
+            toast::with_action(
+                i18n::fmt(s.people_rejected_undo, &[&who]),
+                Tone::Neutral,
+                radius,
+                s.v_undo,
+                pm(PeopleMsg::Undo),
+            )
+        }
+        Banner::Same { name, .. } => toast::with_actions(
+            format!(
+                "{} {}",
+                s.people_same_t,
+                i18n::fmt(s.people_same_d, &[name])
+            ),
+            Tone::Neutral,
+            radius,
+            vec![
+                (s.people_same_yes, pm(PeopleMsg::SameYes)),
+                (s.people_same_no, pm(PeopleMsg::SameNo)),
+            ],
+        ),
+    };
+    container(pill).padding(head_pad()).into()
+}
+
+/// The merge card (boards `people-merge`): a row of the other people to pick from, then "Merge
+/// with Omar" and Cancel.
+fn merge_card<'a>(state: &'a State, s: &'static Strings, id: i64) -> Element<'a, Message> {
+    let lib = &state.library;
+    let Some((_, picked)) = lib.people.merging.filter(|(p, _)| *p == id) else {
+        return Space::new().into();
+    };
+    let Some(list) = lib.people.list.as_ref() else {
+        return Space::new().into();
+    };
+    let me = lib.people.person.as_ref().and_then(|p| p.name.clone());
+    let title = i18n::fmt(
+        s.people_merge_t,
+        &[&me.unwrap_or_else(|| s.people_unnamed.to_string())],
+    );
+    let tiles: Vec<Element<'a, Message>> = list
+        .people
+        .iter()
+        .filter(|p| p.id != id)
+        .map(|p| {
+            let cover = Cover {
+                handle: lib.people.covers.get(&p.id).cloned(),
+                shown: 1.0,
+            };
+            let name = p
+                .name
+                .clone()
+                .unwrap_or_else(|| s.people_add_name.to_string());
+            let on = picked == Some(p.id);
+            let art = button(cover.art(56.0, 28.0))
+                .padding(0)
+                .style(|_, _| button::Style::default())
+                .on_press(pm(PeopleMsg::MergePick(p.id)));
+            container(
+                column![
+                    art,
+                    text::line(
+                        Role::META,
+                        &name,
+                        if on { c().accent } else { c().text_sub }
+                    )
+                ]
+                .spacing(4)
+                .align_x(Center)
+                .width(72.0),
+            )
+            .into()
+        })
+        .collect();
+    let row = iced::widget::scrollable(dir::row(tiles).spacing(8))
+        .direction(iced::widget::scrollable::Direction::Horizontal(
+            iced::widget::scrollable::Scrollbar::new()
+                .width(4)
+                .scroller_width(4),
+        ))
+        .width(Fill);
+    let row = container(row).padding(Padding::ZERO.bottom(12));
+    let other_name = picked.and_then(|o| {
+        list.people.iter().find(|p| p.id == o).map(|p| {
+            p.name
+                .clone()
+                .unwrap_or_else(|| s.people_unnamed.to_string())
+        })
+    });
+    let mut actions: Vec<Element<'a, Message>> = Vec::new();
+    let w = lucidra_kit::button::dialog_width(&[s.smart_cancel]);
+    if let Some(n) = &other_name {
+        // (an owned label: the word is made per frame, never kept)
+        actions.push(
+            container(lucidra_kit::button::button(
+                lucidra_kit::button::label(i18n::fmt(s.people_merge_a, &[n])),
+                lucidra_kit::button::Kind::Accent,
+                Some(pm(PeopleMsg::MergeDo)),
+            ))
+            .width(w.max(190.0))
+            .into(),
+        );
+    }
+    actions.push(lucidra_kit::button::dialog(
+        s.smart_cancel,
+        w,
+        lucidra_kit::button::Kind::Elevated,
+        pm(PeopleMsg::MergeCancel),
+    ));
+    let card = container(
+        column![
+            text::line(Role::PAGE_TITLE, &title, c().text),
+            row,
+            text::sub(Role::META, s.people_merge_d),
+            text::sub(Role::META, s.people_merge_hint),
+            dir::row(actions).spacing(8),
+        ]
+        .spacing(10)
+        .align_x(dir::start()),
+    )
+    .padding(16)
+    .style(|_| container::Style {
+        background: Some(lucidra_kit::themes::control().into()),
+        border: iced::Border::default().rounded(lucidra_kit::tokens::radius::CARD),
+        ..container::Style::default()
+    });
+    container(card).padding(head_pad()).into()
 }
