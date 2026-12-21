@@ -32,7 +32,7 @@ impl State {
             Route::Folders => self.library.folder.map(Which::Folder),
             Route::Videos if !self.library.videos.order.is_empty() => Some(Which::Videos),
             Route::Favorites if !self.library.favorites.order.is_empty() => Some(Which::Favorites),
-            Route::Category(_) if !self.library.category.ord.order.is_empty() => {
+            Route::Category(_) | Route::Person(_) if !self.library.category.ord.order.is_empty() => {
                 Some(Which::Category)
             }
             _ => None,
@@ -99,7 +99,7 @@ impl State {
             Route::Folders => self.library.folder.map(Which::Folder),
             Route::Videos if !self.library.videos.order.is_empty() => Some(Which::Videos),
             Route::Favorites if !self.library.favorites.order.is_empty() => Some(Which::Favorites),
-            Route::Category(_) if !self.library.category.ord.order.is_empty() => {
+            Route::Category(_) | Route::Person(_) if !self.library.category.ord.order.is_empty() => {
                 Some(Which::Category)
             }
             _ => None,

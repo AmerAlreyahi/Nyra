@@ -34,6 +34,8 @@ pub struct PeopleList {
     pub people: Vec<Person>,
     /// How many people are hidden (the "Hidden (N)" link).
     pub hidden_n: usize,
+    /// The people shown, as the sidebar counts them (formatted once per load).
+    pub count: String,
     /// Each picture, by person id.
     pub covers: Vec<(i64, Rgba)>,
 }
@@ -64,8 +66,10 @@ pub fn load_list(conn: &Connection, cache: &Path, hidden: bool) -> rusqlite::Res
             covers.push((p.id.0, c));
         }
     }
+    let count = rows.len().to_string();
     Ok(PeopleList {
         hidden,
+        count,
         people: rows
             .into_iter()
             .map(|p| Person {

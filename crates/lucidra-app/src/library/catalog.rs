@@ -18,6 +18,7 @@ impl Library {
         *INBOX.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.channel, from));
         let events = to.clone();
         let data_for_smart = data.clone();
+        self.data = Some(data.clone());
         let handle = lucidra_library::Library::start(
             data,
             lucidra_library::Options {

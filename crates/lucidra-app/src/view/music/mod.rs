@@ -17,7 +17,7 @@ use crate::i18n::Strings;
 use crate::route::Route;
 
 mod artists;
-mod covers;
+pub(in crate::view) mod covers;
 mod detail;
 mod filters;
 mod recent;

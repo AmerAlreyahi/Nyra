@@ -124,7 +124,8 @@ impl Route {
             Route::Storage => "nav-storage",
             Route::Trash => "nav-trash",
             Route::Category(_) => "nav-smart-albums",
-            Route::People | Route::PeopleHidden | Route::Person(_) => "nav-people",
+            Route::People | Route::Person(_) => "nav-people",
+            Route::PeopleHidden => "nav-people-hidden",
         }
     }
 

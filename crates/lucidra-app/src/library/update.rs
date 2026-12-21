@@ -22,6 +22,14 @@ impl Library {
                 self.event(e);
                 Task::none()
             }
+            Msg::In(Inbox::People(generation, list)) => {
+                self.people_loaded(generation, list);
+                Task::none()
+            }
+            Msg::In(Inbox::Person(generation, _, page)) => {
+                self.person_loaded(generation, page);
+                Task::none()
+            }
             Msg::In(Inbox::Tag(e)) => {
                 self.smart.on_tag(e);
                 Task::none()
@@ -74,6 +82,10 @@ impl Library {
                     self.scroll.remove(&Which::Timeline);
                     return (to_top(), fx);
                 }
+                Task::none()
+            }
+            Msg::PeopleScrolled(y, h) => {
+                self.people.scroll = (y, h);
                 Task::none()
             }
             Msg::CategoryFilter(f) => {
@@ -296,7 +308,13 @@ impl Library {
             }
             Event::SmartRoots(off) => self.smart.set_roots_off(off),
             // ponytail: the People pages read the catalog when they open; live refresh comes with them.
-            Event::People(counts) => self.smart.face_counts = counts,
+            Event::People(counts) => {
+                self.smart.face_counts = counts;
+                // (the People page and the sidebar's count read again: on a thread of their own)
+                if self.smart.cfg.faces {
+                    self.open_people(self.people.hidden);
+                }
+            }
             Event::Refused(r) => self.refusal = Some(r),
             // (answered in `update`: it may scroll)
             Event::Found(_) | Event::Category { .. } => {}

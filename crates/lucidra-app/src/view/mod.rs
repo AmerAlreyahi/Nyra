@@ -19,6 +19,7 @@ mod favorites;
 mod found;
 pub mod library;
 mod music;
+mod people;
 pub(crate) mod photo;
 pub mod pill;
 #[cfg(test)]
@@ -672,6 +673,17 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
             Music => 2,
             Videos => 3,
             Favorites => 4,
+            People => {
+                return Item {
+                    count: lib
+                        .people
+                        .list
+                        .as_ref()
+                        .filter(|l| !l.hidden)
+                        .map(|l| l.count.as_str()),
+                    ..it
+                };
+            }
             _ => return it,
         };
         Item {
@@ -686,7 +698,7 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         on_toggle: Message::ToggleGroup(g),
         items: routes
             .iter()
-            .filter(|r| !HIDDEN.contains(r))
+            .filter(|r| !HIDDEN.contains(r) && (**r != People || state.settings.smart.faces))
             .map(|r| counted(*r, item(*r, now, s)))
             .collect(),
     };
@@ -718,7 +730,7 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 group(
                     Group::Collections,
                     s.g_collections,
-                    &[Favorites, Albums, Folders],
+                    &[Favorites, Albums, Folders, People],
                 ),
                 group(Group::Smart, s.g_smart, &[Ultrawide, FourK, NewSmartAlbum]),
                 group(Group::Tidy, s.g_tidy, &[Duplicates, Wallpapers, Storage]),
@@ -794,6 +806,14 @@ fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, 
         };
         return card(state, route, page);
     }
+    // People, the hidden people and one person (docs/specs/people.md)
+    if matches!(route, Route::People | Route::PeopleHidden | Route::Person(_)) {
+        let page = match route {
+            Route::Person(id) => people::person_page(state, s, id),
+            r => people::page(state, s, r == Route::PeopleHidden),
+        };
+        return card(state, route, page);
+    }
     if let Route::Category(id) = route {
         let page = category::page(state, s, id);
         let page = match library::notice(state, s) {
@@ -854,7 +874,8 @@ fn card<'a>(
         }
         Route::Videos => !lib.videos.order.is_empty(),
         Route::Favorites => !lib.favorites.order.is_empty(),
-        Route::Category(_) => !lib.category.ord.order.is_empty(),
+        Route::Category(_) | Route::Person(_) => !lib.category.ord.order.is_empty(),
+        Route::People | Route::PeopleHidden => lib.people.list.as_ref().is_some_and(|l| !l.people.is_empty()),
         Route::Music => lib.catalog.as_ref().is_some_and(|c| !c.songs.is_empty()),
         _ => false,
     };
