@@ -51,6 +51,38 @@ fn ac_tag_8_a_scoring_uses_cosine_threshold_and_the_top_three() {
     assert!(t.score(&vec![0.0; DIM]).is_empty());
 }
 
+/// AC-TAG-9 (gating): a category over its own cosine threshold but with a softmax probability
+/// under `recommended_gating.softmax_min_prob` is not emitted. The `cat` row sits over the
+/// thresholds of its near neighbours, yet only `cat` carries the probability mass.
+#[test]
+fn ac_tag_9_softmax_gate_drops_categories_with_a_low_probability() {
+    let t = table();
+    let ci = t.ids.iter().position(|i| i == "cat").unwrap();
+    let mut e = vec![0.0; DIM];
+    for (d, slot) in e.iter_mut().enumerate() {
+        let mut unit = vec![0.0f32; DIM];
+        unit[d] = 1.0;
+        *slot = t.cosines(&unit)[ci];
+    }
+    let cos = t.cosines(&e);
+    let over = (0..cos.len())
+        .filter(|&i| cos[i] >= t.thresholds[i])
+        .count();
+    assert!(
+        over > 1,
+        "precondition: neighbours over their threshold ({over})"
+    );
+    let probs = t.probs(&cos);
+    assert!((probs.iter().sum::<f32>() - 1.0).abs() < 1e-4);
+    let got: Vec<_> = t.score(&e).into_iter().map(|s| s.id).collect();
+    for id in &got {
+        let i = t.ids.iter().position(|x| x == id).unwrap();
+        assert!(probs[i] >= t.min_prob, "{id} {} < {}", probs[i], t.min_prob);
+    }
+    assert!(got.len() < over, "the gate dropped some: {got:?} of {over}");
+    assert_eq!(got.first().map(String::as_str), Some("cat"));
+}
+
 /// AC-TAG-9: a switched-off category is never emitted.
 #[test]
 fn ac_tag_9_a_disabled_category_is_never_emitted() {
