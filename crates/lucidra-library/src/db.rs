@@ -167,13 +167,47 @@ pub const MIGRATIONS: &[&str] = &[
     crate::people::MIGRATION,
     // 9: Nyra's own 30-day Trash (docs/specs/trash.md): one row per file moved to the OS trash.
     trash::MIGRATION,
+    // 10: a stored sort date (search perf): `catalog::DATE_SQL` was an expression with a subquery, so
+    // every search sorted the whole table before LIMIT (100k: 50 ms). Kept by triggers, read by an index.
+    r#"
+    ALTER TABLE assets ADD COLUMN sort_date INT;
+    UPDATE assets SET sort_date = coalesce(assets.taken_at, m.mt / 1000, assets.modified_at / 1000)
+        FROM (SELECT asset_id, min(mtime) AS mt FROM asset_paths GROUP BY asset_id) AS m
+        WHERE m.asset_id = assets.id;
+    UPDATE assets SET sort_date = coalesce(taken_at, modified_at / 1000) WHERE sort_date IS NULL;
+    CREATE INDEX assets_sort ON assets(sort_date DESC, id) WHERE missing_since IS NULL;
+    CREATE INDEX assets_kind_sort ON assets(kind, sort_date DESC, id) WHERE missing_since IS NULL;
+    CREATE TRIGGER assets_sort_ins AFTER INSERT ON assets BEGIN
+        UPDATE assets SET sort_date = coalesce(NEW.taken_at, (SELECT min(p.mtime) FROM asset_paths p
+            WHERE p.asset_id = NEW.id) / 1000, NEW.modified_at / 1000) WHERE id = NEW.id; END;
+    CREATE TRIGGER assets_sort_upd AFTER UPDATE OF taken_at, modified_at ON assets BEGIN
+        UPDATE assets SET sort_date = coalesce(NEW.taken_at, (SELECT min(p.mtime) FROM asset_paths p
+            WHERE p.asset_id = NEW.id) / 1000, NEW.modified_at / 1000) WHERE id = NEW.id; END;
+    CREATE TRIGGER paths_sort_ins AFTER INSERT ON asset_paths BEGIN
+        UPDATE assets SET sort_date = coalesce(taken_at, (SELECT min(p.mtime) FROM asset_paths p
+            WHERE p.asset_id = assets.id) / 1000, modified_at / 1000) WHERE id = NEW.asset_id; END;
+    CREATE TRIGGER paths_sort_upd AFTER UPDATE OF mtime, asset_id ON asset_paths BEGIN
+        UPDATE assets SET sort_date = coalesce(taken_at, (SELECT min(p.mtime) FROM asset_paths p
+            WHERE p.asset_id = assets.id) / 1000, modified_at / 1000) WHERE id IN (NEW.asset_id, OLD.asset_id); END;
+    CREATE TRIGGER paths_sort_del AFTER DELETE ON asset_paths BEGIN
+        UPDATE assets SET sort_date = coalesce(taken_at, (SELECT min(p.mtime) FROM asset_paths p
+            WHERE p.asset_id = assets.id) / 1000, modified_at / 1000) WHERE id = OLD.asset_id; END;
+    "#,
 ];
 
 /// SQL that takes a catalog back to schema 4 (tests make the catalogs of older versions with it,
 /// then set `user_version`; the next open migrates them forward). Newer migrations are undone
-/// first (8: people; 7: sidecars; 6: tags, ml_done, the facts columns), then 5.
+/// first (10: sort_date; 9: trash; 8: people; 7: sidecars; 6: tags, ml_done, the facts columns), then 5.
 #[doc(hidden)]
 pub const UNDO_MIGRATION_5: &str = "
+    DROP TRIGGER paths_sort_del;
+    DROP TRIGGER paths_sort_upd;
+    DROP TRIGGER paths_sort_ins;
+    DROP TRIGGER assets_sort_upd;
+    DROP TRIGGER assets_sort_ins;
+    DROP INDEX assets_kind_sort;
+    DROP INDEX assets_sort;
+    ALTER TABLE assets DROP COLUMN sort_date;
     DROP TABLE trash;
     DROP TABLE face_rejects;
     DROP TABLE faces;

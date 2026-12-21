@@ -320,3 +320,52 @@ fn ac_mf_5_songs_carry_genre_and_year() {
     assert_eq!(by_title("t4").year, 9999, "clamped, never wrapped");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Search perf guard: the stored `sort_date` always equals the date expression (taken_at, else the
+/// earliest path mtime, else modified_at) through inserts, edits, moves and deletes, and a search's
+/// first page walks the `assets_sort` index instead of sorting the whole table (a TEMP B-TREE).
+#[test]
+fn perf_guard_search_sorts_on_the_stored_date_index() {
+    let dir = std::env::temp_dir().join(format!("lucidra-sortdate-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (mut w, _) = db::open(&dir, db::BUSY).unwrap();
+    let r = w.add_root(Path::new("/pics")).unwrap().unwrap();
+    w.apply(&[
+        put(r.id, "a.jpg", 1, Kind::Image, Some(300)),
+        put(r.id, "b.mp4", 2, Kind::Video, None),
+        put(r.id, "c/b-copy.mp4", 2, Kind::Video, None),
+    ])
+    .unwrap();
+    let c = db::open_reader(&dir).unwrap();
+    let check = |c: &rusqlite::Connection| {
+        let bad: i64 = c
+            .query_row(
+                "SELECT count(*) FROM assets WHERE sort_date IS NOT coalesce(taken_at, \
+                 (SELECT min(p.mtime) FROM asset_paths p WHERE p.asset_id = assets.id) / 1000, modified_at / 1000)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(bad, 0, "sort_date out of step with the date expression");
+    };
+    check(&c);
+    w.conn().execute("UPDATE asset_paths SET mtime = 5000 WHERE rel_path = CAST('b.mp4' AS BLOB)", []).unwrap();
+    check(&c);
+    w.conn().execute("UPDATE assets SET taken_at = 77 WHERE taken_at = 300", []).unwrap();
+    check(&c);
+    w.conn().execute("DELETE FROM asset_paths WHERE rel_path = CAST('c/b-copy.mp4' AS BLOB)", []).unwrap();
+    check(&c);
+    let plan: Vec<String> = c
+        .prepare(&format!(
+            "EXPLAIN QUERY PLAN SELECT a.id FROM assets a WHERE a.missing_since IS NULL AND (a.kind = 'image') \
+             ORDER BY {DATE_SQL} DESC, a.id LIMIT 200"
+        ))
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(3))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(plan.iter().any(|p| p.contains("_sort")), "{plan:?}");
+    assert!(!plan.iter().any(|p| p.contains("TEMP B-TREE")), "{plan:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

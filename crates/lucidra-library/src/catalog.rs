@@ -190,8 +190,9 @@ pub fn item_date(taken: Option<i64>, mtime_s: i64) -> i64 {
 }
 
 /// [`item_date`] on `assets a` and its path rows (a file kept in two places: the earliest).
-pub const DATE_SQL: &str = "coalesce(a.taken_at, (SELECT min(p.mtime) FROM asset_paths p \
-     WHERE p.asset_id = a.id) / 1000, a.modified_at / 1000)";
+/// Stored in `assets.sort_date` by triggers (migration 10) so searches walk an index; the triggers
+/// compute exactly this: `coalesce(taken_at, min(path mtime) / 1000, modified_at / 1000)`.
+pub const DATE_SQL: &str = "a.sort_date";
 
 pub fn load(conn: &Connection) -> rusqlite::Result<Catalog> {
     let tx = conn.unchecked_transaction()?;
