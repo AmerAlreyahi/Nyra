@@ -440,6 +440,8 @@ struct Run {
     xmp_cancel: Arc<AtomicBool>,
     xmp_running: bool,
     xmp_queued: bool,
+    /// The pass threads still to be joined at quit (a pass that was cancelled may be mid-write).
+    xmp_threads: Vec<std::thread::JoinHandle<()>>,
     /// How long the last catalog load took (ms), written by the reader thread.
     load_ms: Arc<std::sync::atomic::AtomicU64>,
     dirty: bool,
@@ -508,6 +510,7 @@ impl Core {
             xmp_cancel: Arc::new(AtomicBool::new(false)),
             xmp_running: false,
             xmp_queued: false,
+            xmp_threads: Vec::new(),
             dirty: false,
         };
         if !(preloaded && fine) {
@@ -535,6 +538,15 @@ impl Core {
                     Msg::Shutdown => {
                         run.xmp_cancel.store(true, Ordering::Relaxed);
                         self.hold.close();
+                        // the passes finish the file in hand; what they wrote is recorded
+                        for t in std::mem::take(&mut run.xmp_threads) {
+                            let _ = t.join();
+                        }
+                        while let Ok(m) = rx.try_recv() {
+                            if let Msg::XmpBatch { stamp, batch } = m {
+                                self.xmp_batch(&mut run, stamp, batch);
+                            }
+                        }
                         self.flush(&mut run);
                         return;
                     }
@@ -551,16 +563,7 @@ impl Core {
                         self.done(&mut run, root, stamp, complete, &end);
                     }
                     Msg::XmpBatch { stamp, batch } => {
-                        if stamp == run.xmp_stamp {
-                            match run.writer.apply_xmp(&batch) {
-                                Ok(true) => run.dirty = true,
-                                Ok(false) => {}
-                                Err(e) => {
-                                    eprintln!("nyra: xmp db write failed: {e}");
-                                    self.emit(Event::WriteFailed(e.to_string()));
-                                }
-                            }
-                        }
+                        self.xmp_batch(&mut run, stamp, batch);
                     }
                     Msg::XmpDone { stamp } => {
                         if stamp == run.xmp_stamp {
@@ -1044,8 +1047,8 @@ impl Core {
 
     fn start_xmp(&self, run: &mut Run) {
         if run.xmp_running {
-            run.xmp_cancel.store(true, Ordering::Relaxed);
-            self.hold.wake();
+            // (never cancelled by a scan's end: a pass that restarts from photo 0 on every Del
+            // never finishes; it runs once more after this one)
             run.xmp_queued = true;
             return;
         }
@@ -1061,7 +1064,8 @@ impl Core {
         let events = self.events.clone();
         let gate = self.hold.clone();
 
-        let _ = std::thread::Builder::new()
+        run.xmp_threads.retain(|t| !t.is_finished());
+        let thread = std::thread::Builder::new()
             .name("lucidra-xmp".into())
             .spawn(move || {
                 let hooks = xmp::pass::Hooks {
@@ -1082,6 +1086,25 @@ impl Core {
                 xmp::pass::run(data, &hooks);
                 let _ = tx.send(Msg::XmpDone { stamp });
             });
+        run.xmp_threads.extend(thread);
+    }
+
+    /// A batch from a pass. The rows of a sidecar it wrote are applied whatever pass sent them
+    /// (they say what is on disk now); what it read (keywords, rejections) only while it is the
+    /// current pass.
+    fn xmp_batch(&self, run: &mut Run, stamp: u64, mut batch: xmp::pass::DbBatch) {
+        if stamp != run.xmp_stamp {
+            batch.keyword_updates.clear();
+            batch.rejections.clear();
+        }
+        match run.writer.apply_xmp(&batch) {
+            Ok(true) => run.dirty = true,
+            Ok(false) => {}
+            Err(e) => {
+                eprintln!("nyra: xmp db write failed: {e}");
+                self.emit(Event::WriteFailed(e.to_string()));
+            }
+        }
     }
 }
 
