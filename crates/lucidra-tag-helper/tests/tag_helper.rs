@@ -116,16 +116,17 @@ fn ac_tag_5_c_a_path_outside_the_cache_is_refused() {
     let e = Env::new("refuse");
     let original = e.base.join("original.jpg");
     std::fs::write(&original, thumb::encode(&picture(1.0, 0)).unwrap()).unwrap();
-    let refused = |p: &Path| match client::tag(p, None, lucidra_tag::wire::WANT_CATEGORIES, None, &never) {
-        Ok(Reply::Err {
-            code: Code::Refused,
-            ..
-        }) => true,
-        other => {
-            eprintln!("{p:?}: {other:?}");
-            false
-        }
-    };
+    let refused =
+        |p: &Path| match client::tag(p, None, lucidra_tag::wire::WANT_CATEGORIES, None, &never) {
+            Ok(Reply::Err {
+                code: Code::Refused,
+                ..
+            }) => true,
+            other => {
+                eprintln!("{p:?}: {other:?}");
+                false
+            }
+        };
     assert!(refused(&original), "a planted original");
     assert!(
         refused(&e.cache.join("thumbs/320-v2/aa/../../../../original.jpg")),
@@ -158,17 +159,38 @@ fn ac_tag_5_d_a_crash_is_one_request_and_the_next_one_gets_a_new_helper() {
     let fine = e.thumb("fine", &picture(1.0, 0));
     let bomb = e.thumb("crashme", &picture(0.9, 0));
     assert!(matches!(
-        client::tag(&fine, None, lucidra_tag::wire::WANT_CATEGORIES, None, &never),
+        client::tag(
+            &fine,
+            None,
+            lucidra_tag::wire::WANT_CATEGORIES,
+            None,
+            &never
+        ),
         Ok(Reply::Tagged { .. })
     ));
     let first = client::pid().expect("running");
     // SAFETY: serialised, see Env::new. The child gets the hook from its start.
     unsafe { std::env::set_var("LUCIDRA_TAG_CRASH_ON", "crashme") };
     client::shutdown();
-    assert_eq!(client::tag(&bomb, None, lucidra_tag::wire::WANT_CATEGORIES, None, &never), Err(Failed::Died));
+    assert_eq!(
+        client::tag(
+            &bomb,
+            None,
+            lucidra_tag::wire::WANT_CATEGORIES,
+            None,
+            &never
+        ),
+        Err(Failed::Died)
+    );
     unsafe { std::env::remove_var("LUCIDRA_TAG_CRASH_ON") };
     assert!(matches!(
-        client::tag(&fine, None, lucidra_tag::wire::WANT_CATEGORIES, None, &never),
+        client::tag(
+            &fine,
+            None,
+            lucidra_tag::wire::WANT_CATEGORIES,
+            None,
+            &never
+        ),
         Ok(Reply::Tagged { .. })
     ));
     assert_ne!(client::pid(), Some(first));
@@ -179,7 +201,14 @@ fn ac_tag_5_d_a_crash_is_one_request_and_the_next_one_gets_a_new_helper() {
 #[test]
 fn ac_tag_5_e_no_helper_process_exists_a_second_after_shutdown() {
     let e = Env::new("gone");
-    client::tag(&e.thumb("a", &picture(1.0, 0)), None, lucidra_tag::wire::WANT_CATEGORIES, None, &never).unwrap();
+    client::tag(
+        &e.thumb("a", &picture(1.0, 0)),
+        None,
+        lucidra_tag::wire::WANT_CATEGORIES,
+        None,
+        &never,
+    )
+    .unwrap();
     let pid = client::pid().expect("running") as i32;
     client::shutdown();
     let until = Instant::now() + Duration::from_secs(1);
@@ -217,7 +246,9 @@ fn ac_tag_5_e_an_idle_helper_exits_and_the_next_request_starts_a_new_one() {
 fn ac_tag_6_d_a_resaved_picture_is_unchanged_and_a_cropped_one_is_tagged_again() {
     let e = Env::new("phash");
     let a = e.thumb("a", &picture(1.0, 0));
-    let Ok(Reply::Tagged { phash, .. }) = client::tag(&a, None, lucidra_tag::wire::WANT_CATEGORIES, None, &never) else {
+    let Ok(Reply::Tagged { phash, .. }) =
+        client::tag(&a, None, lucidra_tag::wire::WANT_CATEGORIES, None, &never)
+    else {
         panic!("first tagging")
     };
     // re-saved: other bytes (a lifted channel stands for a re-encode), the same picture
@@ -225,7 +256,13 @@ fn ac_tag_6_d_a_resaved_picture_is_unchanged_and_a_cropped_one_is_tagged_again()
     let t = Instant::now();
     assert!(
         matches!(
-            client::tag(&b, Some(phash), lucidra_tag::wire::WANT_CATEGORIES, None, &never),
+            client::tag(
+                &b,
+                Some(phash),
+                lucidra_tag::wire::WANT_CATEGORIES,
+                None,
+                &never
+            ),
             Ok(Reply::Unchanged { .. })
         ),
         "a re-saved photo keeps its tags"
@@ -235,7 +272,13 @@ fn ac_tag_6_d_a_resaved_picture_is_unchanged_and_a_cropped_one_is_tagged_again()
     let c = e.thumb("c", &picture(0.8, 0));
     assert!(
         matches!(
-            client::tag(&c, Some(phash), lucidra_tag::wire::WANT_CATEGORIES, None, &never),
+            client::tag(
+                &c,
+                Some(phash),
+                lucidra_tag::wire::WANT_CATEGORIES,
+                None,
+                &never
+            ),
             Ok(Reply::Tagged { .. })
         ),
         "a cropped photo is tagged again"

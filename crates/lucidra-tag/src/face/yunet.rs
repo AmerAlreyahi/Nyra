@@ -95,10 +95,16 @@ impl Yunet {
         let mut dets = Vec::new();
         for stride in [8usize, 16, 32] {
             let (cls, obj) = (get(format!("cls_{stride}"))?, get(format!("obj_{stride}"))?);
-            let (bbox, kps) = (get(format!("bbox_{stride}"))?, get(format!("kps_{stride}"))?);
+            let (bbox, kps) = (
+                get(format!("bbox_{stride}"))?,
+                get(format!("kps_{stride}"))?,
+            );
             let n = SIDE / stride;
             let s = stride as f32;
-            if cls.len() < n * n || obj.len() < n * n || bbox.len() < n * n * 4 || kps.len() < n * n * 10
+            if cls.len() < n * n
+                || obj.len() < n * n
+                || bbox.len() < n * n * 4
+                || kps.len() < n * n * 10
             {
                 return Err("unexpected detector output".into());
             }

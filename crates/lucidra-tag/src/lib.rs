@@ -11,9 +11,9 @@
 //!   file reader besides the models), [`phash`].
 pub mod cats;
 pub mod client;
-pub mod models;
 #[cfg(feature = "infer")]
 pub mod face;
+pub mod models;
 #[cfg(feature = "infer")]
 pub mod pe;
 pub mod phash;

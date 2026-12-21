@@ -412,13 +412,33 @@ fn ac_people_3_margin_leaves_a_coin_toss_between_named_people_unassigned() {
     bridge[2] = (1.0f32 - 0.70 * 0.70 - 0.69 * 0.69).sqrt();
     let enc = |v: &Embedding| decode_f16_words(&encode_f16_le(v)).unwrap();
     let assigned = vec![
-        AssignedF16 { id: FaceId(1), person_id: PersonId(10), embedding: enc(&basis_vec(0)) },
-        AssignedF16 { id: FaceId(2), person_id: PersonId(11), embedding: enc(&basis_vec(1)) },
+        AssignedF16 {
+            id: FaceId(1),
+            person_id: PersonId(10),
+            embedding: enc(&basis_vec(0)),
+        },
+        AssignedF16 {
+            id: FaceId(2),
+            person_id: PersonId(11),
+            embedding: enc(&basis_vec(1)),
+        },
     ];
-    let face = |emb| Unassigned { id: FaceId(9), px: 96, score: 0.95, embedding: emb };
-    let cfg = Config { min_faces: 1, ..Config::default() };
+    let face = |emb| Unassigned {
+        id: FaceId(9),
+        px: 96,
+        score: 0.95,
+        embedding: emb,
+    };
+    let cfg = Config {
+        min_faces: 1,
+        ..Config::default()
+    };
     let named: HashSet<_> = [PersonId(10), PersonId(11)].into();
-    let extras = Extras { named: named.clone(), margin: 0.03, no_seed: HashSet::new() };
+    let extras = Extras {
+        named: named.clone(),
+        margin: 0.03,
+        no_seed: HashSet::new(),
+    };
     let out = assign_with(&assigned, &[face(bridge)], &[], &cfg, &extras);
     assert!(out.is_empty(), "within the margin: unassigned, got {out:?}");
     // the plain rule joins the closer one
@@ -438,10 +458,18 @@ fn ac_people_3_a_face_on_a_trashed_photo_never_seeds() {
     let mut rng = Rng(7);
     let c = basis_vec(3);
     let faces: Vec<Unassigned> = (1..=4)
-        .map(|i| Unassigned { id: FaceId(i), px: 64, score: 0.95, embedding: rng.vec_at_sim(&c, 0.95) })
+        .map(|i| Unassigned {
+            id: FaceId(i),
+            px: 64,
+            score: 0.95,
+            embedding: rng.vec_at_sim(&c, 0.95),
+        })
         .collect();
     let cfg = Config::default();
     assert!(!assign_with(&[], &faces, &[], &cfg, &Extras::default()).is_empty());
-    let extras = Extras { no_seed: (1..=4).map(FaceId).collect(), ..Extras::default() };
+    let extras = Extras {
+        no_seed: (1..=4).map(FaceId).collect(),
+        ..Extras::default()
+    };
     assert!(assign_with(&[], &faces, &[], &cfg, &extras).is_empty());
 }

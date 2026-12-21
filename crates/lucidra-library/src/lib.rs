@@ -483,7 +483,10 @@ impl Core {
                             .name("lucidra-cluster".into())
                             .spawn(move || {
                                 let found = db::open_reader(&data).and_then(|c| {
-                                    people::store::compute_assignments(&c, &people::Config::default())
+                                    people::store::compute_assignments(
+                                        &c,
+                                        &people::Config::default(),
+                                    )
                                 });
                                 match found {
                                     Ok(a) => {

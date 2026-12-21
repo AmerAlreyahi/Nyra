@@ -77,7 +77,11 @@ pub fn categories_present(models: &Path) -> bool {
 
 /// The faces pack's size in MB, as the screens say it ("39 MB").
 pub fn faces_mb() -> u64 {
-    FACES.iter().map(|m| m.bytes).sum::<u64>().div_ceil(1_000_000)
+    FACES
+        .iter()
+        .map(|m| m.bytes)
+        .sum::<u64>()
+        .div_ceil(1_000_000)
 }
 
 /// Whether the faces pack is on disk, whole (sizes only, as [`categories_present`]).

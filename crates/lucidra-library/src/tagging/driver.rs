@@ -344,8 +344,8 @@ impl Job {
                 done += 1;
                 continue;
             };
-            let want = u8::from(item.need_cats) * wire::WANT_CATEGORIES
-                | u8::from(item.need_faces) * wire::WANT_FACES;
+            let want = (u8::from(item.need_cats) * wire::WANT_CATEGORIES)
+                | (u8::from(item.need_faces) * wire::WANT_FACES);
             let mut reply = self.ask(&thumb, &item, want, &mut deaths);
             // the helper died on this item once: it is tried again, then it is unreadable
             if matches!(reply, Asked::Died) && !self.stopped() {
@@ -359,7 +359,10 @@ impl Job {
                     }
                     if item.need_faces {
                         new_faces += faces.len();
-                        self.finish_faces(&item, FaceOutcome::Found(faces.iter().map(face).collect()));
+                        self.finish_faces(
+                            &item,
+                            FaceOutcome::Found(faces.iter().map(face).collect()),
+                        );
                     }
                 }
                 Asked::Got(Reply::Unchanged { .. }) => {

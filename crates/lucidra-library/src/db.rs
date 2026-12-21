@@ -634,10 +634,14 @@ impl Writer {
                 crate::people::store::record_asset_faces(self, &w.item, &w.model, &w.content_id, f)
                     .map(|_| ())
             }
-            FaceOutcome::Unreadable => {
-                crate::people::store::record_asset_faces(self, &w.item, &w.model, &w.content_id, &[])
-                    .map(|_| ())
-            }
+            FaceOutcome::Unreadable => crate::people::store::record_asset_faces(
+                self,
+                &w.item,
+                &w.model,
+                &w.content_id,
+                &[],
+            )
+            .map(|_| ()),
             FaceOutcome::Unchanged => {
                 crate::people::store::faces_unchanged(self, &w.item, &w.model, &w.content_id)
             }

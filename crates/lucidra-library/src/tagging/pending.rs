@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use rusqlite::{Connection, OptionalExtension};
 
 use super::store::JOB_CATEGORIES;
-use crate::people::ML_JOB_FACES;
 use crate::pathbytes;
+use crate::people::ML_JOB_FACES;
 
 /// Which kinds are indexed (Settings › Library › Smart categories › Kinds).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,9 +79,7 @@ const DONE_FACES: &str = "EXISTS(SELECT 1 FROM ml_done d WHERE d.asset_id = a.id
 const PENDING: &str = "((?5 AND NOT {C}) OR (?6 AND NOT {F}))";
 
 fn pending_sql() -> String {
-    PENDING
-        .replace("{C}", DONE_CATS)
-        .replace("{F}", DONE_FACES)
+    PENDING.replace("{C}", DONE_CATS).replace("{F}", DONE_FACES)
 }
 
 fn binds(jobs: Jobs<'_>) -> [rusqlite::types::Value; 6] {
@@ -141,8 +139,8 @@ pub fn next(
         let same_faces: Option<bool> = r.get(10)?;
         // the pixels decide (AC-TAG-6d, AC-PEOPLE-2d) only when every job needed was made by
         // the same model for other bytes
-        let reusable = (!need_cats || same_cats == Some(true))
-            && (!need_faces || same_faces == Some(true));
+        let reusable =
+            (!need_cats || same_cats == Some(true)) && (!need_faces || same_faces == Some(true));
         Ok(Item {
             rowid: r.get(0)?,
             item: r.get(1)?,

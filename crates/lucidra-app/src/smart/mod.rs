@@ -300,19 +300,22 @@ impl Smart {
             .get_or_insert_with(|| {
                 let (to, cache) = (env.to_app.clone(), env.cache.clone());
                 let (make, hi) = (make_thumb(cache.clone()), hi_tier(cache));
-                Arc::new(Tagger::new(
-                    env.data.clone(),
-                    models::CATEGORIES_ID,
-                    models::FACES_ID,
-                    Arc::new(HelperEngine),
-                    make,
-                    Arc::new(env.sink.clone()),
-                    self.holds.clone(),
-                    self.switches.clone(),
-                    move |e| {
-                        let _ = to.unbounded_send(Inbox::Tag(e));
-                    },
-                ).with_hi_tier(hi))
+                Arc::new(
+                    Tagger::new(
+                        env.data.clone(),
+                        models::CATEGORIES_ID,
+                        models::FACES_ID,
+                        Arc::new(HelperEngine),
+                        make,
+                        Arc::new(env.sink.clone()),
+                        self.holds.clone(),
+                        self.switches.clone(),
+                        move |e| {
+                            let _ = to.unbounded_send(Inbox::Tag(e));
+                        },
+                    )
+                    .with_hi_tier(hi),
+                )
             })
             .clone();
         if tagger.start() {

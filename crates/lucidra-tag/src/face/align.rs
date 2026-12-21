@@ -15,7 +15,10 @@ const DST: [[f64; 2]; 5] = [
 /// `[a, -b, tx, b, a, ty]` mapping the landmarks `src` onto the template.
 pub fn similarity(src: &[[f32; 2]; 5]) -> [f64; 6] {
     let mean = |f: &dyn Fn(usize) -> f64| (0..5).map(f).sum::<f64>() / 5.0;
-    let (smx, smy) = (mean(&|i| f64::from(src[i][0])), mean(&|i| f64::from(src[i][1])));
+    let (smx, smy) = (
+        mean(&|i| f64::from(src[i][0])),
+        mean(&|i| f64::from(src[i][1])),
+    );
     let (dmx, dmy) = (mean(&|i| DST[i][0]), mean(&|i| DST[i][1]));
     let (mut den, mut na, mut nb) = (0.0, 0.0, 0.0);
     for i in 0..5 {
@@ -29,7 +32,14 @@ pub fn similarity(src: &[[f32; 2]; 5]) -> [f64; 6] {
         return [1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
     }
     let (a, b) = (na / den, nb / den);
-    [a, -b, dmx - (a * smx - b * smy), b, a, dmy - (b * smx + a * smy)]
+    [
+        a,
+        -b,
+        dmx - (a * smx - b * smy),
+        b,
+        a,
+        dmy - (b * smx + a * smy),
+    ]
 }
 
 /// The aligned face as `3 x 112 x 112` floats, RGB 0-255, CHW.
@@ -54,7 +64,12 @@ pub fn crop_112(img: &Rgba, kps: &[[f32; 2]; 5]) -> Vec<f32> {
             let (sx, sy) = (i00 * ux + i01 * uy, i10 * ux + i11 * uy);
             let (x0, y0) = (sx.floor() as isize, sy.floor() as isize);
             let (fx, fy) = ((sx - x0 as f64) as f32, (sy - y0 as f64) as f32);
-            let (p00, p10, p01, p11) = (at(x0, y0), at(x0 + 1, y0), at(x0, y0 + 1), at(x0 + 1, y0 + 1));
+            let (p00, p10, p01, p11) = (
+                at(x0, y0),
+                at(x0 + 1, y0),
+                at(x0, y0 + 1),
+                at(x0 + 1, y0 + 1),
+            );
             for c in 0..3 {
                 let v = p00[c] * (1.0 - fx) * (1.0 - fy)
                     + p10[c] * fx * (1.0 - fy)

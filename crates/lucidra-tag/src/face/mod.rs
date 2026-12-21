@@ -72,7 +72,11 @@ impl Faces {
 /// picture gives the same faces; a flat picture none.
 #[cfg(feature = "testing")]
 pub fn fake(pixels: &[u8]) -> Vec<Face> {
-    let n = pixels.iter().take(256).map(|&b| usize::from(b)).sum::<usize>();
+    let n = pixels
+        .iter()
+        .take(256)
+        .map(|&b| usize::from(b))
+        .sum::<usize>();
     if n % 4 == 0 {
         return Vec::new();
     }

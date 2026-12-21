@@ -9,7 +9,9 @@ use lucidra_media::image::thumb;
 use lucidra_tag::face::{Faces, MIN_FACE_PX};
 
 fn load(name: &str) -> lucidra_media::image::Rgba {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
     thumb::decode_cached_at(&std::fs::read(p).unwrap(), 320).unwrap()
 }
 
@@ -44,5 +46,8 @@ fn ac_people_2_faces_are_found_and_the_same_person_matches() {
     for _ in 0..10 {
         f.find(&load("astronaut-320.jpg"), None).unwrap();
     }
-    eprintln!("find (1 face): {:.1} ms/image", t.elapsed().as_secs_f64() * 100.0);
+    eprintln!(
+        "find (1 face): {:.1} ms/image",
+        t.elapsed().as_secs_f64() * 100.0
+    );
 }

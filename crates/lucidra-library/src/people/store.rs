@@ -277,7 +277,8 @@ pub fn load_cluster_snapshot(conn: &Connection) -> rusqlite::Result<ClusterSnaps
     }
 
     let named = {
-        let mut st = conn.prepare("SELECT id FROM people WHERE name IS NOT NULL AND merged_into IS NULL")?;
+        let mut st =
+            conn.prepare("SELECT id FROM people WHERE name IS NOT NULL AND merged_into IS NULL")?;
         let ids = st.query_map([], |r| Ok(PersonId(r.get(0)?)))?;
         ids.collect::<rusqlite::Result<HashSet<_>>>()?
     };
@@ -305,20 +306,31 @@ pub fn apply_cluster_assignments(
     // its own short transaction, so the writer is free for other work between them
     let mut total = ClusterApplyReport::default();
     let mut batch: Vec<(FaceId, PersonRef)> = Vec::new();
-    let mut flush = |w: &mut Writer, batch: &mut Vec<(FaceId, PersonRef)>| -> rusqlite::Result<()> {
-        let r = apply_batch(w, batch, min_faces_for_new)?;
-        total.applied += r.applied;
-        total.skipped_cas += r.skipped_cas;
-        total.created_people += r.created_people;
-        batch.clear();
-        Ok(())
-    };
+    let mut flush =
+        |w: &mut Writer, batch: &mut Vec<(FaceId, PersonRef)>| -> rusqlite::Result<()> {
+            let r = apply_batch(w, batch, min_faces_for_new)?;
+            total.applied += r.applied;
+            total.skipped_cas += r.skipped_cas;
+            total.created_people += r.created_people;
+            batch.clear();
+            Ok(())
+        };
     let mut ordered = assignments.to_vec();
     // (existing-person assignments first, then each new person's faces together)
-    ordered.sort_by_key(|(f, p)| (matches!(p, PersonRef::New(_)), if let PersonRef::New(n) = p { *n } else { 0 }, *f));
+    ordered.sort_by_key(|(f, p)| {
+        (
+            matches!(p, PersonRef::New(_)),
+            if let PersonRef::New(n) = p { *n } else { 0 },
+            *f,
+        )
+    });
     let mut last_new: Option<u32> = None;
     for a in ordered {
-        let key = if let PersonRef::New(n) = a.1 { Some(n) } else { None };
+        let key = if let PersonRef::New(n) = a.1 {
+            Some(n)
+        } else {
+            None
+        };
         if batch.len() >= APPLY_BATCH && key != last_new {
             flush(w, &mut batch)?;
         }

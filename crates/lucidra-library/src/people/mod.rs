@@ -7,9 +7,8 @@ pub mod embed;
 pub mod store;
 
 pub use cluster::{
-    Extras, assign_with,
-    Assigned, AssignedF16, Config, FaceId, MATCH_SIM, MAX_DISTANCE, MIN_FACE_PX, MIN_FACES,
-    PersonId, PersonRef, SEED_PX, SEED_SCORE, Unassigned, assign, assign_f16,
+    Assigned, AssignedF16, Config, Extras, FaceId, MATCH_SIM, MAX_DISTANCE, MIN_FACE_PX, MIN_FACES,
+    PersonId, PersonRef, SEED_PX, SEED_SCORE, Unassigned, assign, assign_f16, assign_with,
 };
 pub use embed::{BLOB_BYTES, DIM, Embedding, EmbeddingF16};
 pub use store::{
