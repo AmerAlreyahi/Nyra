@@ -445,6 +445,40 @@ fn ac_id_7_editing_one_copy_forks_it_into_an_item_of_its_own_with_a_copied_favou
     );
 }
 
+#[test]
+fn ac_id_4_moved_favourite_and_another_photo_put_at_its_old_path_in_one_scan() {
+    // `a.jpg` is moved into `sub/` and a different photo is put at `a.jpg` before the next scan:
+    // the favourite stays with the moved file whichever path the scan reaches first.
+    let (mut rig, id, dir, item) = one("moved-and-replaced");
+    let old = std::fs::read(dir.join("a.jpg")).unwrap();
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    std::fs::rename(dir.join("a.jpg"), dir.join("sub").join("a.jpg")).unwrap();
+    write(&dir.join("a.jpg"), &jpeg(20, 20, 9), 40);
+    rig.scan(id, &dir);
+    assert_eq!(
+        rig.item(id, "sub/a.jpg"),
+        Some(item.clone()),
+        "the moved file keeps its item"
+    );
+    let new = rig.item(id, "a.jpg").unwrap();
+    assert_ne!(new, item, "the other photo is a new item");
+    assert!(rig.is_favorite(&item));
+    assert!(
+        !rig.is_favorite(&new),
+        "no favourite copied onto another photo"
+    );
+    assert_eq!(
+        rig.sql::<i64>(&format!("SELECT width FROM assets WHERE id = '{new}'")),
+        20
+    );
+    assert_eq!(
+        rig.sql::<i64>(&format!("SELECT width FROM assets WHERE id = '{item}'")),
+        8
+    );
+    assert_eq!(rig.missing(), 0);
+    assert_eq!(std::fs::read(dir.join("sub").join("a.jpg")).unwrap(), old);
+}
+
 // ---- AC-ID-8: purge after 30 days, never before ----
 
 fn gone_one(name: &str) -> (Rig, i64, std::path::PathBuf, String) {
@@ -474,6 +508,19 @@ fn ac_id_8_an_item_missing_for_29_days_23_hours_is_kept_and_at_30_days_purged_wi
     assert_eq!(rig.items(), 0, "30 days: purged");
     assert_eq!(rig.sql::<i64>("SELECT count(*) FROM gone_paths"), 0);
     assert!(rig.log_has("asset", "purge"));
+}
+
+#[test]
+fn ac_trash_1_gone_paths_of_an_item_in_nyras_trash_outlive_the_grace_period() {
+    let (mut rig, id, dir, item) = gone_one("trash-keeps-paths");
+    let then = lucidra_library::db::now_ms() - 40 * DAY_MS;
+    rig.exec(&format!(
+        "UPDATE gone_paths SET gone_at = {then};
+         INSERT INTO trash(asset_id, path, size, trashed_at) VALUES('{item}', x'61', 1, {then});"
+    ));
+    rig.scan(id, &dir);
+    assert_eq!(rig.sql::<i64>("SELECT count(*) FROM gone_paths"), 1);
+    assert_eq!(rig.items(), 1, "the trashed item is kept too");
 }
 
 #[test]

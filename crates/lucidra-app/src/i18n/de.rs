@@ -941,6 +941,7 @@ pub static DE: Strings = Strings {
     tr_confirm_action: "Papierkorb leeren",
     tr_confirm_foot: "Kann nicht rückgängig gemacht werden",
     tr_emptied_n: "{} endgültig gelöscht",
+    tr_empty_failed_n: "{} konnten nicht gelöscht werden und bleiben im Papierkorb.",
     tr_kept_offline_n: "{} Elemente auf einem getrennten Laufwerk bleiben, bis es wieder verbunden ist.",
     smart_sorting: "Sorting your library",
     smart_sorting_d: "{} of {} photos · about {} min left",

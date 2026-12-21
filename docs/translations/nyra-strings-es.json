@@ -936,6 +936,7 @@
   "tr_confirm_action": "Vaciar la Papelera",
   "tr_confirm_foot": "No se puede deshacer",
   "tr_emptied_n": "{} eliminados definitivamente",
+  "tr_empty_failed_n": "No se pudieron eliminar {}; siguen en la papelera.",
   "tr_kept_offline_n": "{} elementos en una unidad desconectada se quedan hasta que vuelva.",
   "smart_sorting": "Sorting your library",
   "smart_sorting_d": "{} of {} photos · about {} min left",

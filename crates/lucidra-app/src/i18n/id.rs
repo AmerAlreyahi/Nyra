@@ -941,6 +941,7 @@ pub static ID: Strings = Strings {
     tr_confirm_action: "Kosongkan Tempat Sampah",
     tr_confirm_foot: "Tidak dapat dibatalkan",
     tr_emptied_n: "{} dihapus permanen",
+    tr_empty_failed_n: "{} tidak dapat dihapus dan tetap di Tempat Sampah.",
     tr_kept_offline_n: "{} item di drive yang terputus tetap ada sampai tersambung kembali.",
     smart_sorting: "Sorting your library",
     smart_sorting_d: "{} of {} photos · about {} min left",

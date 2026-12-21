@@ -173,8 +173,26 @@ fn prior(cx: &Cx, root: i64, rel: &[u8], key: Option<&[u8]>) -> rusqlite::Result
     .optional()
 }
 
+/// Whether the file at this known path is another file than the catalog's row says (the OS keys
+/// of both are known and differ), so its changed content may be a *different photo* put where the
+/// old one was moved from, not an edit (an editor's save-through-a-temp-file looks the same).
+fn key_changed(cx: &Cx, root: i64, rel: &[u8], key: Option<&[u8]>) -> rusqlite::Result<bool> {
+    let Some(key) = key else { return Ok(false) };
+    let old: Option<Option<Vec<u8>>> = cx
+        .conn
+        .prepare_cached("SELECT file_key FROM asset_paths WHERE root_id = ?1 AND rel_path = ?2")?
+        .query_row(params![root, rel], |r| r.get(0))
+        .optional()?;
+    Ok(matches!(old, Some(Some(o)) if o != key))
+}
+
 /// A new or changed path was scanned: gives it its item, and makes the item's facts as the file's.
-pub(crate) fn put(cx: &Cx, f: &NewPath<'_>) -> rusqlite::Result<()> {
+/// `settled`: the scan has seen every path (the sweep is running). Until then a changed file whose
+/// OS key changed too and whose item has no other path is left alone (`false` is returned and
+/// nothing is written): the item's old file may be turned up at another path later in the scan
+/// (moved, with another photo put in its place), and then the new file is an item of its own; if
+/// it never turns up, it was an edit and the item is refreshed (AC-ID-1, bug 1).
+pub(crate) fn put(cx: &Cx, f: &NewPath<'_>, settled: bool) -> rusqlite::Result<bool> {
     let rel = pathbytes::to_bytes(f.rel);
     let content = ident::hex(&f.facts.id);
     let mut forked_from = None;
@@ -190,11 +208,17 @@ pub(crate) fn put(cx: &Cx, f: &NewPath<'_>) -> rusqlite::Result<()> {
                 // the metadata or a newer reader (schema 6 marks every image) shows at once)
                 set_facts(cx, &p.item, &content, f.facts)?;
                 p.item.clone()
-            } else if !same && p.by_path && !p.rekey && other_live_path(cx, &p.item, f.root, &rel)?
-            {
-                // one copy of several was edited: it becomes an item of its own (rule 5)
+            } else if p.by_path && !p.rekey && other_live_path(cx, &p.item, f.root, &rel)? {
                 forked_from = Some(p.item.clone());
-                fork(cx, &p.item, &content, f.facts)?
+                if settled {
+                    // the old file is elsewhere now: this is another photo, with none of its data
+                    insert_new(cx, &content, f.facts)?
+                } else {
+                    // one copy of several was edited: it becomes an item of its own (rule 5)
+                    fork(cx, &p.item, &content, f.facts)?
+                }
+            } else if !settled && p.by_path && !p.rekey && key_changed(cx, f.root, &rel, f.key)? {
+                return Ok(false);
             } else {
                 refresh(cx, &p.item, &content, f.facts)?;
                 p.item.clone()
@@ -226,7 +250,7 @@ pub(crate) fn put(cx: &Cx, f: &NewPath<'_>) -> rusqlite::Result<()> {
     if let Some(old) = forked_from {
         search::fts::reindex(cx.conn, &old)?;
     }
-    Ok(())
+    Ok(true)
 }
 
 /// A new path whose sidecar names `item` (AC-TAG-16 rule 3b): when `item` is missing (it has no

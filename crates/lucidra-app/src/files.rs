@@ -58,12 +58,23 @@ pub type Slot = (lucidra_library::trash::Key, Option<Vec<u8>>);
 pub fn find_handles(
     keys: Vec<lucidra_library::trash::Key>,
 ) -> Vec<(lucidra_library::trash::Key, Vec<u8>)> {
+    listed_handles(keys).unwrap_or_default()
+}
+
+/// [`find_handles`], but `None` when the OS trash could not be listed: a key missing from a
+/// `Some` is then positively not in the OS trash, and from a `None` it proves nothing.
+#[allow(clippy::disallowed_methods)]
+fn listed_handles(
+    keys: Vec<lucidra_library::trash::Key>,
+) -> Option<Vec<(lucidra_library::trash::Key, Vec<u8>)>> {
     let asked: Vec<(PathBuf, i64)> = keys.to_vec();
-    let found = lucidra_platform::trash::handles(&asked);
-    keys.into_iter()
-        .zip(found)
-        .filter_map(|(k, h)| h.map(|h| (k, h)))
-        .collect()
+    let found = lucidra_platform::trash::listing(&asked)?;
+    Some(
+        keys.into_iter()
+            .zip(found)
+            .filter_map(|(k, h)| h.map(|h| (k, h)))
+            .collect(),
+    )
 }
 
 fn entry(k: &lucidra_library::trash::Key, h: &[u8]) -> lucidra_platform::trash::Entry {
@@ -97,14 +108,15 @@ pub fn restore_rows(rows: Vec<Slot>) -> Vec<(lucidra_library::trash::Key, Result
 }
 
 /// THE purge: expiry and Empty Trash delete the OS trash items for good here, and nowhere else.
-/// A row with no handle has nothing to delete (it is forgotten by the caller).
+/// A row with no handle cannot be deleted here, so it is an error and the row stays (never
+/// "emptied" while its item may still sit in the OS trash).
 #[allow(clippy::disallowed_methods)]
 pub fn purge(rows: Vec<Slot>) -> Vec<(lucidra_library::trash::Key, Result<(), Failure>)> {
     rows.into_iter()
         .map(|(k, h)| {
             let r = match h {
                 Some(h) => lucidra_platform::trash::purge_exact(&[entry(&k, &h)]).remove(0),
-                None => Ok(()),
+                None => Err(Failure::Failed("no OS trash handle".into())),
             };
             (k, r)
         })
@@ -151,14 +163,16 @@ pub fn sweep(rows: Vec<lucidra_library::trash::Row>, now_ms: i64) -> Sweep {
         }
     }
     if !unknown.is_empty() {
-        let found = find_handles(unknown.clone());
-        let on_mac = cfg!(target_os = "macos");
-        for k in unknown {
-            match found.iter().find(|(f, _)| *f == k) {
-                Some((_, h)) => out.handles.push((k, h.clone())),
-                // (macOS cannot list: not finding is not "gone")
-                None if on_mac => {}
-                None => out.drop.push(k),
+        // A row is dropped only when the OS trash was listed and the item is positively not in
+        // it: no listing (an error, macOS) or a folder that is not there (an unplugged drive)
+        // proves nothing, and the row stays.
+        if let Some(found) = listed_handles(unknown.clone()) {
+            for k in unknown {
+                match found.iter().find(|(f, _)| *f == k) {
+                    Some((_, h)) => out.handles.push((k, h.clone())),
+                    None if k.0.parent().is_some_and(std::path::Path::exists) => out.drop.push(k),
+                    None => out.offline.push(k),
+                }
             }
         }
     }

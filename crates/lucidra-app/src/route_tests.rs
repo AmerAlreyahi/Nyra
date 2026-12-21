@@ -39,9 +39,10 @@ fn ac_polish_8_pages_not_built_yet_say_what_comes() {
         }
         heads.sort();
         heads.dedup();
+        // (5 since Storage (#78) and Trash (#86) became real pages: one per `Soon` arm above)
         assert_eq!(
             heads.len(),
-            6,
+            5,
             "{}: one heading per kind of page",
             lang.code
         );

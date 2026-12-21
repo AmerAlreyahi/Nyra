@@ -211,6 +211,8 @@ impl State {
                 return self.trash_msg(Msg::Restore);
             }
             Act::Trash => {}
+            // (an empty page has nothing to move over: `clamp(0, -1)` would panic)
+            Act::Move { .. } if n == 0 => {}
             Act::Move { dx, dy, extend } => {
                 let cols = self.trash_columns().max(1) as i32;
                 let rtl = lucidra_kit::dir::rtl();
@@ -374,6 +376,15 @@ impl State {
             .map(|(k, _)| k.clone())
             .collect();
         let mut line = vec![crate::i18n::fmt(s.tr_emptied_n, &[&gone.len()])];
+        // what could not be deleted keeps its row (the Trash page still lists it), and is said
+        let failed: Vec<&Failure> = done.iter().filter_map(|(_, r)| r.as_ref().err()).collect();
+        if let Some(why) = failed.first() {
+            line.push(format!(
+                "{} {}",
+                crate::i18n::fmt(s.tr_empty_failed_n, &[&failed.len()]),
+                crate::viewer::files::words::failure(why, s)
+            ));
+        }
         if !self.trash.offline.is_empty() {
             line.push(crate::i18n::fmt(
                 s.tr_kept_offline_n,

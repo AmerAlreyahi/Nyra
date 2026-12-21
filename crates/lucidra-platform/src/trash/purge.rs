@@ -19,8 +19,8 @@ pub fn inside_a_trash(handle: &[u8]) -> bool {
 }
 
 /// Deletes each entry's OS trash item for good. A handle outside a trash is refused. An item
-/// that is already gone is `Ok` (the row just goes). macOS has nothing to delete here: `Ok`, the
-/// caller forgets the row only.
+/// that is already gone is `Ok` (the row just goes). What could not be deleted (macOS privacy
+/// protection, an unreachable trash) is an `Err`: the caller keeps the row and says so.
 pub fn purge_exact(entries: &[Entry]) -> Vec<Result<(), Failure>> {
     entries.iter().map(one).collect()
 }
@@ -44,14 +44,12 @@ fn one(e: &Entry) -> Result<(), Failure> {
     }
     match state(&e.handle) {
         Where::Gone => Ok(()),
-        // (privacy protection: Nyra cannot delete there; the row is forgotten, the item stays)
-        Where::Denied | Where::Unreachable => Ok(()),
+        // (privacy protection / no drive: the item stays, so the row stays too)
+        Where::Denied => Err(Failure::Denied),
+        Where::Unreachable => Err(Failure::NoTrash),
         Where::InTrash => {
             let p = std::path::PathBuf::from(String::from_utf8_lossy(&e.handle).into_owned());
-            match std::fs::remove_file(&p) {
-                Err(er) if er.kind() == std::io::ErrorKind::PermissionDenied => Ok(()),
-                r => r.map_err(|er| Failure::of_io(&er)),
-            }
+            std::fs::remove_file(&p).map_err(|er| Failure::of_io(&er))
         }
     }
 }

@@ -936,6 +936,7 @@
   "tr_confirm_action": "Vider la corbeille",
   "tr_confirm_foot": "Action irréversible",
   "tr_emptied_n": "{} supprimés définitivement",
+  "tr_empty_failed_n": "Impossible de supprimer {} : ils restent dans la corbeille.",
   "tr_kept_offline_n": "{} éléments sur un disque déconnecté restent jusqu'à son retour.",
   "smart_sorting": "Sorting your library",
   "smart_sorting_d": "{} of {} photos · about {} min left",

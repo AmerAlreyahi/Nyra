@@ -941,6 +941,7 @@ pub static TR: Strings = Strings {
     tr_confirm_action: "Çöp Kutusu'nu boşalt",
     tr_confirm_foot: "Geri alınamaz",
     tr_emptied_n: "{} kalıcı olarak silindi",
+    tr_empty_failed_n: "{} silinemedi ve Çöp Kutusu'nda kaldı.",
     tr_kept_offline_n: "{} öğe, bağlı olmayan bir sürücüde kalır ve sürücü gelene kadar bekler.",
     smart_sorting: "Sorting your library",
     smart_sorting_d: "{} of {} photos · about {} min left",

@@ -146,3 +146,25 @@ fn ac_trash_2_no_timer() {
         assert!(!src.contains("iced::time::every") && !src.contains("thread::sleep"));
     }
 }
+
+/// AC-TRASH-5: Empty Trash never reports a row it could not delete as deleted, and a sweep never
+/// forgets a row because the OS trash could not be looked into.
+#[test]
+fn ac_trash_5_a_row_without_a_handle_is_not_purged_and_not_dropped_for_an_unreachable_folder() {
+    use super::*;
+    use lucidra_library::trash::Row;
+    let key = (PathBuf::from("/no-such-drive-nyra/pics/a.jpg"), 1_000);
+    let done = purge(vec![(key.clone(), None)]);
+    assert!(done[0].1.is_err(), "nothing was deleted: the row stays");
+    let row = Row {
+        key: key.clone(),
+        asset: None,
+        size: 1,
+        handle: None,
+        kind: None,
+        duration_ms: None,
+        content_id: None,
+    };
+    let got = sweep(vec![row], 2_000);
+    assert!(got.drop.is_empty(), "an unplugged drive is not 'emptied'");
+}

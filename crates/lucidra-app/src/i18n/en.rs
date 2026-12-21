@@ -947,6 +947,7 @@ pub static EN: Strings = Strings {
     tr_confirm_action: "Empty Trash",
     tr_confirm_foot: "Can't be undone",
     tr_emptied_n: "{} deleted for good",
+    tr_empty_failed_n: "{} couldn't be deleted and stay in the Trash.",
     tr_kept_offline_n: "{} items on a disconnected drive stay until it is back.",
     smart_sorting: "Sorting your library",
     smart_sorting_d: "{} of {} photos · about {} min left",

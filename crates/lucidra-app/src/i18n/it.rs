@@ -941,6 +941,7 @@ pub static IT: Strings = Strings {
     tr_confirm_action: "Svuota il Cestino",
     tr_confirm_foot: "Non si può annullare",
     tr_emptied_n: "{} eliminati definitivamente",
+    tr_empty_failed_n: "Impossibile eliminare {}: restano nel Cestino.",
     tr_kept_offline_n: "{} elementi su un'unità disconnessa restano finché non torna.",
     smart_sorting: "Sorting your library",
     smart_sorting_d: "{} of {} photos · about {} min left",

@@ -27,6 +27,13 @@ pub enum Where {
 /// The handle of each `(original path, time)` in the OS trash, from ONE listing for the batch
 /// (the newest item of that path at or after the time). `None`: not found (or macOS: no listing).
 pub fn handles(paths: &[(PathBuf, i64)]) -> Vec<Option<Vec<u8>>> {
+    listing(paths).unwrap_or_else(|| paths.iter().map(|_| None).collect())
+}
+
+/// [`handles`], but `None` when the OS trash could not be listed (an error, or macOS, which
+/// cannot): then a path "not found" means nothing, and no row may be dropped for it. In a `Some`,
+/// a `None` entry is an item the listing positively does not have.
+pub fn listing(paths: &[(PathBuf, i64)]) -> Option<Vec<Option<Vec<u8>>>> {
     imp::handles(paths)
 }
 
@@ -71,21 +78,29 @@ mod imp {
 
     use super::{Entry, Failure, PathBuf, Where, from_bytes, to_bytes};
     use crate::trash::failure;
+    use crate::trash::imp::canonical_spelling;
 
-    pub fn handles(paths: &[(PathBuf, i64)]) -> Vec<Option<Vec<u8>>> {
-        let Ok(all) = list() else {
-            return paths.iter().map(|_| None).collect();
-        };
-        paths
-            .iter()
-            .map(|(p, at)| {
-                all.iter()
-                    .filter(|i| i.original_path() == *p)
-                    // (the same path trashed twice: the one deleted at that time, else the newest)
-                    .min_by_key(|i| (i.time_deleted * 1000 - at).abs())
-                    .map(|i| to_bytes(&i.id))
-            })
-            .collect()
+    pub fn handles(paths: &[(PathBuf, i64)]) -> Option<Vec<Option<Vec<u8>>>> {
+        let all: Vec<_> = list()
+            .ok()?
+            .into_iter()
+            .map(|i| (canonical_spelling(&i.original_path()), i))
+            .collect();
+        Some(
+            paths
+                .iter()
+                .map(|(p, at)| {
+                    // (the spelling the OS filed it under, not the user's: links, short names, case)
+                    let want = canonical_spelling(p);
+                    all.iter()
+                        .filter(|(o, _)| *o == want)
+                        .map(|(_, i)| i)
+                        // (the same path trashed twice: the one deleted at that time, else the newest)
+                        .min_by_key(|i| (i.time_deleted * 1000 - at).abs())
+                        .map(|i| to_bytes(&i.id))
+                })
+                .collect(),
+        )
     }
 
     fn item(e: &Entry) -> TrashItem {
@@ -156,8 +171,8 @@ mod imp {
     // `/Volumes/X/.Trashes/<uid>/<name>`). The crate cannot list, so a row without one stays
     // without; restore moves the item back (never replacing). Since 10.15 `~/.Trash` is privacy
     // protected: a refusal is `Denied`, and the page then shows the item in Finder.
-    pub fn handles(paths: &[(PathBuf, i64)]) -> Vec<Option<Vec<u8>>> {
-        paths.iter().map(|_| None).collect()
+    pub fn handles(_: &[(PathBuf, i64)]) -> Option<Vec<Option<Vec<u8>>>> {
+        None
     }
 
     pub fn restore_one(e: &Entry) -> Result<(), Failure> {

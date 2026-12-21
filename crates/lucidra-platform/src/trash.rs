@@ -12,7 +12,7 @@ use crate::fileop::Failure;
 mod handle;
 mod purge;
 
-pub use self::handle::{Entry, Where, handles, restore_exact, state};
+pub use self::handle::{Entry, Where, handles, listing, restore_exact, state};
 pub use self::purge::purge_exact;
 
 /// A file that went to the OS trash: when (unix ms, right after the move), how big it was, and the
@@ -109,7 +109,7 @@ mod imp {
     /// `path` with its folder resolved (links, 8.3 short names, case) and without the `\\?\` prefix
     /// Windows' `canonicalize` adds: the crate files an item under the folder's canonical name, and
     /// the user's path may run through a link or a short name. Compared as lower case on Windows.
-    fn canonical_spelling(path: &Path) -> std::path::PathBuf {
+    pub(super) fn canonical_spelling(path: &Path) -> std::path::PathBuf {
         let p = path
             .parent()
             .and_then(|p| p.canonicalize().ok())
