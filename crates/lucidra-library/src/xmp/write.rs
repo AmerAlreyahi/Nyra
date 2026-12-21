@@ -765,6 +765,8 @@ pub fn write_atomic_sidecar(
         let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
         f.write_all(bytes)?;
         f.flush()?;
+        // (data on disk before the rename: a power cut must not leave an empty sidecar over the user's)
+        f.sync_all()?;
         drop(f);
         // ponytail: check-then-rename leaves a window of microseconds; closing it needs
         // OS-level locks or link()-based create, add when a real clash is seen.
