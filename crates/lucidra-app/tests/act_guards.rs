@@ -143,8 +143,10 @@ fn ac_act_guard_one_model() {
 #[test]
 fn ac_act_guard_one_notify() {
     let all = app();
-    // (and the Undo stack's toasts and the Trash page's note: their own surfaces, SEL and TRASH)
+    // (and the Undo stack's toasts and the Trash page's note: their own surfaces, SEL and TRASH;
+    // People's undo banner (merged / hidden / removed, with Undo) is an undo toast of its own)
     let allowed = [
+        "view/people.rs",
         "view/context.rs",
         "view/viewer.rs",
         "view/current.rs",

@@ -53,6 +53,8 @@ pub enum Place {
     FloatPlayer,
     /// A sidebar entry (§3.11).
     Sidebar(Route),
+    /// A person on the People page (docs/specs/people.md AC-PEOPLE-4c).
+    Person(i64),
     /// A text field and what it had selected (§3.13).
     Text(Field, Selection),
 }
@@ -128,6 +130,14 @@ pub enum Action {
     RemoveFavorite,
     /// The Viewer's photo as the wallpaper: a submenu, This screen / All screens (docs/specs/wallpaper.md).
     SetWallpaper,
+    /// People: name, merge, hide or show a person; on a person's photo, the cover and "Not this
+    /// person".
+    NamePerson,
+    MergePerson,
+    HidePerson,
+    ShowPerson,
+    UseAsPhoto,
+    NotThisPerson,
 }
 
 /// An action's one label, key, icon and group.
@@ -215,6 +225,13 @@ pub fn vocab(a: Action, s: &'static Strings) -> Vocab {
         Action::RemoveFolder => v(s.m_remove_folder, None, Icon::FolderMinus, Destructive),
         Action::AddFavorite => v(s.m_add_favorite, None, Icon::Heart, Organise),
         Action::RemoveFavorite => v(s.m_remove_favorite, None, Icon::Heart, Organise),
+        Action::NamePerson => v(s.people_name_m, None, Icon::Pencil, Primary),
+        Action::MergePerson => v(s.people_merge_with, None, Icon::Copy, Organise),
+        Action::HidePerson => v(s.people_hide, None, Icon::EyeOff, Organise),
+        Action::ShowPerson => v(s.people_show, None, Icon::Eye, Organise),
+        // (the label names the person: the menu fills it in, see `label_of`)
+        Action::UseAsPhoto => v(s.people_use_cover, None, Icon::Picture, Organise),
+        Action::NotThisPerson => v(s.people_not_this, None, Icon::Close, Destructive),
         Action::Rename => v(s.v_rename, Some("F2"), Icon::Pencil, Organise),
         Action::Select => v(s.m_select, None, Icon::CircleCheck, Organise),
         Action::MoveToTrash => v(s.v_trash, Some("Del"), Icon::Trash, Destructive),
@@ -345,6 +362,11 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             {
                 rows.push(Row::on(favorite_action(it.favorite)));
             }
+            // (a person's page: this photo as their picture, or not them at all)
+            if matches!(state.route(), Route::Person(_)) {
+                rows.push(Row::on(UseAsPhoto));
+                rows.push(Row::on(NotThisPerson));
+            }
             // ponytail: a tile's Move to Trash and Rename (the Viewer's are built, TR; the grid's
             // need the selection and the grid's own Undo, owner 2026-12-12), Info, tags and rating
             // are hidden until SEL, INFO-LIB, TAG and RATE land (owner 2026-12-07: hidden, not
@@ -386,6 +408,19 @@ pub fn rows(place: &Place, state: &State) -> Vec<Row> {
             ],
             None => vec![],
         },
+        Place::Person(id) => {
+            let hidden = state
+                .library
+                .people
+                .list
+                .as_ref()
+                .is_some_and(|l| l.hidden && l.people.iter().any(|p| p.id == *id));
+            vec![
+                Row::on(NamePerson),
+                Row::on(MergePerson),
+                Row::on(if hidden { ShowPerson } else { HidePerson }),
+            ]
+        }
         Place::Sidebar(route) => {
             let mut rows = vec![Row::on(CollapseSidebar)];
             if matches!(route, Route::Timeline | Route::Folders) {
@@ -477,7 +512,7 @@ pub fn alive(place: &Place, state: &State) -> bool {
         Place::Tile { .. } | Place::Folder { .. } => page,
         Place::QueueRow(i) => state.modal == Modal::None && state.player.queue.get(*i).is_some(),
         Place::FloatPlayer => state.modal == Modal::None && state.float_shown().is_some(),
-        Place::Sidebar(_) | Place::Text(Field::Search, _) => page,
+        Place::Sidebar(_) | Place::Person(_) | Place::Text(Field::Search, _) => page,
         Place::Text(Field::SettingsSearch, _) => matches!(state.modal, Modal::Settings(_)),
     }
 }

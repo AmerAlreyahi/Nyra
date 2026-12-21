@@ -38,7 +38,7 @@ pub const MIGRATION: &str = r#"
         person_id INTEGER REFERENCES people(id) ON DELETE SET NULL,
         by_user INT NOT NULL DEFAULT 0);
     CREATE INDEX faces_asset ON faces(asset_id);
-    CREATE INDEX faces_person ON faces(person_id);
+    CREATE INDEX faces_person ON faces(person_id) WHERE person_id IS NOT NULL;
     CREATE TABLE face_rejects(
         face_id INTEGER NOT NULL REFERENCES faces(id) ON DELETE CASCADE,
         person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
@@ -49,7 +49,7 @@ pub const MIGRATION: &str = r#"
 pub const ML_JOB_FACES: i64 = 2;
 
 /// One detected face submitted for an asset (`embedding` is 128-D `f32`, L2-normalised on store).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct NewFace {
     pub x: f32,
     pub y: f32,
@@ -95,7 +95,15 @@ pub struct ClusterSnapshot {
     pub assigned: Vec<AssignedF16>,
     pub unassigned: Vec<Unassigned>,
     pub rejects: Vec<(FaceId, PersonId)>,
+    /// Named people, and faces on trashed or missing photos (they never start a person).
+    pub extras: cluster::Extras,
 }
+
+/// How close two named people's best matches may be before the face stays unassigned (PhotoPrism
+/// `FACE_MATCH_MARGIN`; calibrated on LFW, see docs/perf.md "Faces calibration").
+pub const MATCH_MARGIN: f32 = 0.03;
+/// Assignments written per transaction (the writer is free between batches).
+pub const APPLY_BATCH: usize = 256;
 
 /// Counts from [`apply_cluster_assignments`] / [`cluster_unassigned`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -182,6 +190,23 @@ pub fn record_asset_faces(
     Ok(inserted)
 }
 
+/// The pixels are the ones the faces were found in (a metadata-only edit): the faces and their
+/// people stay, only the content id the result is for moves (`AC-PEOPLE-2d`).
+pub fn faces_unchanged(
+    w: &mut Writer,
+    asset_id: &str,
+    model: &str,
+    content_id: &str,
+) -> rusqlite::Result<()> {
+    w.conn().execute(
+        "INSERT INTO ml_done(asset_id, job, model, content_id, at) VALUES(?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT(asset_id, job) DO UPDATE SET model = excluded.model, \
+         content_id = excluded.content_id, at = excluded.at",
+        params![asset_id, ML_JOB_FACES, model, content_id, now_ms()],
+    )?;
+    Ok(())
+}
+
 /// Loads the read-only clustering snapshot (`assigned` as `f16` words, `unassigned` as `f32`, and
 /// `face_rejects`), excluding merged-away people and including hidden people (`people.md`).
 pub fn load_cluster_snapshot(conn: &Connection) -> rusqlite::Result<ClusterSnapshot> {
@@ -210,9 +235,13 @@ pub fn load_cluster_snapshot(conn: &Connection) -> rusqlite::Result<ClusterSnaps
     }
 
     let mut unassigned = Vec::new();
+    let mut no_seed = HashSet::new();
     {
         let mut st = conn.prepare(
-            "SELECT id, px, score, embedding FROM faces WHERE person_id IS NULL ORDER BY id",
+            "SELECT f.id, f.px, f.score, f.embedding, \
+                    a.missing_since IS NOT NULL OR a.trashed_at IS NOT NULL OR a.id IS NULL \
+             FROM faces f LEFT JOIN assets a ON a.id = f.asset_id \
+             WHERE f.person_id IS NULL ORDER BY f.id",
         )?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
@@ -220,6 +249,9 @@ pub fn load_cluster_snapshot(conn: &Connection) -> rusqlite::Result<ClusterSnaps
             let px: i32 = r.get(1)?;
             let score: f64 = r.get(2)?;
             let blob = r.get_ref(3)?.as_blob()?;
+            if r.get::<_, bool>(4)? {
+                no_seed.insert(id);
+            }
             if let Some(embedding) = decode_f16_le(blob) {
                 unassigned.push(Unassigned {
                     id,
@@ -240,10 +272,21 @@ pub fn load_cluster_snapshot(conn: &Connection) -> rusqlite::Result<ClusterSnaps
         }
     }
 
+    let named = {
+        let mut st =
+            conn.prepare("SELECT id FROM people WHERE name IS NOT NULL AND merged_into IS NULL")?;
+        let ids = st.query_map([], |r| Ok(PersonId(r.get(0)?)))?;
+        ids.collect::<rusqlite::Result<HashSet<_>>>()?
+    };
     Ok(ClusterSnapshot {
         assigned,
         unassigned,
         rejects,
+        extras: cluster::Extras {
+            named,
+            margin: MATCH_MARGIN,
+            no_seed,
+        },
     })
 }
 
@@ -251,6 +294,50 @@ pub fn load_cluster_snapshot(conn: &Connection) -> rusqlite::Result<ClusterSnaps
 /// compare-and-set semantics so concurrent user edits (names, rejects, manual assignments, merges)
 /// between snapshot and apply always win (`AC-PEOPLE-3c`).
 pub fn apply_cluster_assignments(
+    w: &mut Writer,
+    assignments: &[(FaceId, PersonRef)],
+    min_faces_for_new: usize,
+) -> rusqlite::Result<ClusterApplyReport> {
+    // batches of APPLY_BATCH assignments, a new person's faces always in one batch: each batch is
+    // its own short transaction, so the writer is free for other work between them
+    let mut total = ClusterApplyReport::default();
+    let mut batch: Vec<(FaceId, PersonRef)> = Vec::new();
+    let mut flush =
+        |w: &mut Writer, batch: &mut Vec<(FaceId, PersonRef)>| -> rusqlite::Result<()> {
+            let r = apply_batch(w, batch, min_faces_for_new)?;
+            total.applied += r.applied;
+            total.skipped_cas += r.skipped_cas;
+            total.created_people += r.created_people;
+            batch.clear();
+            Ok(())
+        };
+    let mut ordered = assignments.to_vec();
+    // (existing-person assignments first, then each new person's faces together)
+    ordered.sort_by_key(|(f, p)| {
+        (
+            matches!(p, PersonRef::New(_)),
+            if let PersonRef::New(n) = p { *n } else { 0 },
+            *f,
+        )
+    });
+    let mut last_new: Option<u32> = None;
+    for a in ordered {
+        let key = if let PersonRef::New(n) = a.1 {
+            Some(n)
+        } else {
+            None
+        };
+        if batch.len() >= APPLY_BATCH && key != last_new {
+            flush(w, &mut batch)?;
+        }
+        last_new = key;
+        batch.push(a);
+    }
+    flush(w, &mut batch)?;
+    Ok(total)
+}
+
+fn apply_batch(
     w: &mut Writer,
     assignments: &[(FaceId, PersonRef)],
     min_faces_for_new: usize,
@@ -373,12 +460,56 @@ pub fn apply_cluster_assignments(
 /// Runs a full incremental clustering pass: loads snapshot, calls [`cluster::assign_f16`], and
 /// applies assignments with compare-and-set.
 pub fn cluster_unassigned(w: &mut Writer, cfg: &Config) -> rusqlite::Result<ClusterApplyReport> {
-    let snap = load_cluster_snapshot(w.conn())?;
-    if snap.unassigned.is_empty() {
-        return Ok(ClusterApplyReport::default());
-    }
-    let assignments = cluster::assign_f16(&snap.assigned, &snap.unassigned, &snap.rejects, cfg);
+    let assignments = compute_assignments(w.conn(), cfg)?;
     apply_cluster_assignments(w, &assignments, cfg.min_faces)
+}
+
+/// The grouping of the faces without a person, from a snapshot read on `conn` (a reader: the
+/// writer is not held while this runs).
+pub fn compute_assignments(
+    conn: &Connection,
+    cfg: &Config,
+) -> rusqlite::Result<Vec<(FaceId, PersonRef)>> {
+    let snap = load_cluster_snapshot(conn)?;
+    if snap.unassigned.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(cluster::assign_with(
+        &snap.assigned,
+        &snap.unassigned,
+        &snap.rejects,
+        cfg,
+        &snap.extras,
+    ))
+}
+
+/// A live person's name (`None` inside: unnamed; outside: no such person, or merged away).
+pub fn person_name(
+    conn: &Connection,
+    person_id: PersonId,
+) -> rusqlite::Result<Option<Option<String>>> {
+    conn.query_row(
+        "SELECT name FROM people WHERE id = ?1 AND merged_into IS NULL",
+        params![person_id.0],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+/// Another live person already named `name` (trimmed, case-insensitive): who, and the name as
+/// stored. The prompt "Same person?" asks about it (docs/specs/people.md).
+pub fn person_named(
+    conn: &Connection,
+    name: &str,
+    except: PersonId,
+) -> rusqlite::Result<Option<(PersonId, String)>> {
+    conn.query_row(
+        "SELECT id, name FROM people WHERE merged_into IS NULL AND id <> ?1 \
+         AND lower(name) = lower(?2) ORDER BY id LIMIT 1",
+        params![except.0, name.trim()],
+        |r| Ok((PersonId(r.get(0)?), r.get(1)?)),
+    )
+    .optional()
 }
 
 /// Lists people visible in the main People grid (`hidden = 0`, named or `>= min_faces` faces)
@@ -388,23 +519,27 @@ pub fn cluster_unassigned(w: &mut Writer, cfg: &Config) -> rusqlite::Result<Clus
 /// count descending, then by `id` ascending.
 pub fn list_people(conn: &Connection, hidden: bool) -> rusqlite::Result<Vec<PersonSummary>> {
     let hidden_i = i64::from(hidden);
+    // one aggregate over the faces of live photos (not one sub-query per person), then the cover
     let mut st = conn.prepare(
-        "SELECT p.id, p.name, \
-                coalesce( \
-                    (SELECT f.id FROM faces f WHERE f.id = p.cover_face AND f.person_id = p.id), \
-                    (SELECT f.id FROM faces f WHERE f.person_id = p.id ORDER BY f.px DESC, f.score DESC, f.id ASC LIMIT 1) \
-                ) AS cover_face_id, \
-                p.hidden, \
-                (SELECT count(*) FROM faces f WHERE f.person_id = p.id) AS face_count, \
-                (SELECT count(DISTINCT a.id) \
-                 FROM faces f \
-                 JOIN assets a ON a.id = f.asset_id \
-                 WHERE f.person_id = p.id AND a.missing_since IS NULL) AS photo_count \
+        "WITH live AS ( \
+             SELECT f.person_id AS pid, count(*) AS faces, count(DISTINCT f.asset_id) AS photos \
+             FROM faces f JOIN assets a ON a.id = f.asset_id \
+             WHERE f.person_id IS NOT NULL AND a.missing_since IS NULL AND a.trashed_at IS NULL \
+             GROUP BY f.person_id), \
+         best AS ( \
+             SELECT id, person_id, row_number() OVER ( \
+                 PARTITION BY person_id ORDER BY px DESC, score DESC, id ASC) AS rn \
+             FROM faces WHERE person_id IS NOT NULL) \
+         SELECT p.id, p.name, \
+                coalesce((SELECT f.id FROM faces f WHERE f.id = p.cover_face AND f.person_id = p.id), \
+                         b.id), \
+                p.hidden, live.faces, live.photos \
          FROM people p \
-         WHERE p.merged_into IS NULL \
-           AND p.hidden = ?1 \
-           AND (?1 = 1 OR p.name IS NOT NULL OR (SELECT count(*) FROM faces f WHERE f.person_id = p.id) >= ?2) \
-         ORDER BY (p.name IS NOT NULL) DESC, photo_count DESC, p.id ASC",
+         JOIN live ON live.pid = p.id \
+         LEFT JOIN best b ON b.person_id = p.id AND b.rn = 1 \
+         WHERE p.merged_into IS NULL AND p.hidden = ?1 \
+           AND (?1 = 1 OR p.name IS NOT NULL OR live.faces >= ?2) \
+         ORDER BY (p.name IS NOT NULL) DESC, live.photos DESC, p.id ASC",
     )?;
     let rows = st.query_map(params![hidden_i, MIN_FACES as i64], |r| {
         Ok(PersonSummary {
@@ -498,14 +633,14 @@ pub fn rename_person(
     }
     let assets = person_asset_ids(&tx, person_id)?;
     search::fts::reindex_all(&tx, &assets)?;
-    let payload = name.as_deref().map(|s| format!("{{\"name\":{}}}", js(s)));
+    // (the id only: the log never holds a person's name, so deleting face data leaves none)
     log_change(
         &tx,
         w.device(),
         "person",
         &person_id.0.to_string(),
         "rename",
-        payload.as_deref(),
+        None,
     )?;
     tx.commit()?;
     Ok(true)
@@ -915,6 +1050,11 @@ pub fn delete_all_face_data(w: &mut Writer) -> rusqlite::Result<()> {
         tx.execute("DELETE FROM face_rejects", [])?;
         tx.execute("DELETE FROM faces", [])?;
         tx.execute("DELETE FROM people", [])?;
+        // (nothing of a person stays in the change log either)
+        tx.execute(
+            "DELETE FROM change_log WHERE entity IN ('person', 'people', 'faces', 'face')",
+            [],
+        )?;
         crate::tagging::store::forget_job(&tx, ML_JOB_FACES)?;
 
         search::fts::reindex_all(&tx, &affected)?;
@@ -924,10 +1064,17 @@ pub fn delete_all_face_data(w: &mut Writer) -> rusqlite::Result<()> {
 
     // Compact and purge any residual pages/freelist from the main database file, then rebuild
     // `search_fts` in case `VACUUM` renumbered any `assets.rowid`, and truncate the WAL.
-    conn.execute_batch("VACUUM;")?;
-    conn.execute("UPDATE meta SET value = '0' WHERE key = 'fts_built'", [])?;
-    search::fts::backfill(conn)?;
-    w.checkpoint()?;
+    // (a failed VACUUM, say the disk is nearly full, must not skip the checkpoint: the WAL still
+    // holds the deleted rows' pages until it is truncated)
+    let vacuumed = conn.execute_batch("VACUUM;");
+    let rebuilt = conn
+        .execute("UPDATE meta SET value = '0' WHERE key = 'fts_built'", [])
+        .map(|_| ())
+        .and_then(|()| search::fts::backfill(conn));
+    let checkpointed = w.checkpoint();
+    vacuumed?;
+    rebuilt?;
+    checkpointed?;
     Ok(())
 }
 

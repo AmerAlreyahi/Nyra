@@ -247,3 +247,54 @@ fn ac_tag_11_background_keeps_the_process_only_while_a_run_goes() {
         "off by default: closing the window stops the run"
     );
 }
+
+/// AC-PEOPLE-1a/1b + guard `ac_people_guard_off_is_off`: face grouping is off by default and
+/// nothing is downloaded (start-up, a scan's end, a reset); turning it on only opens the card,
+/// Cancel leaves it off, and only the card's action flips it and starts the faces download.
+#[test]
+fn ac_people_1_face_grouping_is_off_until_the_card_is_confirmed() {
+    let mut r = rig("faces-opt_in", settings::Smart::default());
+    assert!(!r.cfg.faces && !r.smart.switches.faces.load(Ordering::Relaxed));
+    r.smart.on_scan_idle();
+    r.smart.apply(&settings::Smart::default());
+    assert_eq!(
+        r.calls.load(Ordering::SeqCst),
+        0,
+        "no download without a press"
+    );
+    let out = r.smart.update(Msg::Faces(true), &mut r.cfg);
+    assert!(r.smart.faces_confirm && !out.save && !r.cfg.faces);
+    r.smart.update(Msg::CancelFacesConfirm, &mut r.cfg);
+    assert!(!r.smart.faces_confirm && !r.cfg.faces);
+    assert_eq!(r.calls.load(Ordering::SeqCst), 0);
+    r.smart.update(Msg::Faces(true), &mut r.cfg);
+    let out = r.smart.update(Msg::ConfirmFaces, &mut r.cfg);
+    assert!(
+        out.save && r.cfg.faces && r.smart.faces_dl.is_some(),
+        "the action is the consent"
+    );
+    // (the faces pack is not on disk, so the driver is still not asked for faces)
+    assert!(!r.smart.switches.faces.load(Ordering::Relaxed));
+    r.smart.update(Msg::Faces(false), &mut r.cfg);
+    assert!(!r.cfg.faces);
+}
+
+/// AC-PEOPLE-10: Delete asks first, then turns grouping off and asks the library to delete.
+#[test]
+fn ac_people_10_delete_all_face_data_asks_then_turns_grouping_off() {
+    let mut r = rig(
+        "faces-delete",
+        settings::Smart {
+            faces: true,
+            ..Default::default()
+        },
+    );
+    r.smart.update(Msg::AskDeleteFaces, &mut r.cfg);
+    assert!(r.smart.delete_confirm && r.cfg.faces);
+    let out = r.smart.update(Msg::CancelDeleteFaces, &mut r.cfg);
+    assert!(out.cmds.is_empty() && r.cfg.faces && !r.smart.delete_confirm);
+    r.smart.update(Msg::AskDeleteFaces, &mut r.cfg);
+    let out = r.smart.update(Msg::DeleteFaces, &mut r.cfg);
+    assert_eq!(out.cmds, vec![Cmd::DeleteFaceData]);
+    assert!(!r.cfg.faces && out.save);
+}

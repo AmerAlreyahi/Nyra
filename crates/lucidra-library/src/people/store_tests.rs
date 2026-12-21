@@ -114,7 +114,7 @@ fn ac_people_3_c_compare_and_set_apply_user_action_wins() {
         &ident::hex(&[1; 32]),
         "m",
         "c",
-        &[face(48, 0.95, basis(0))],
+        &[face(96, 0.95, basis(0))],
     )
     .unwrap()[0];
     w.conn()
@@ -136,7 +136,7 @@ fn ac_people_3_c_compare_and_set_apply_user_action_wins() {
         &ident::hex(&[2; 32]),
         "m",
         "c",
-        &[face(48, 0.95, basis(0))],
+        &[face(96, 0.95, basis(0))],
     )
     .unwrap()[0];
     let f3 = record_asset_faces(
@@ -144,7 +144,7 @@ fn ac_people_3_c_compare_and_set_apply_user_action_wins() {
         &ident::hex(&[3; 32]),
         "m",
         "c",
-        &[face(48, 0.95, basis(0))],
+        &[face(96, 0.95, basis(0))],
     )
     .unwrap()[0];
 
@@ -226,7 +226,7 @@ fn ac_people_4_5_6_grid_person_photos_name_and_search() {
         &ident::hex(&[1; 32]),
         "m",
         "c",
-        &[face(36, 0.91, basis(0)), face(64, 0.99, basis(0))],
+        &[face(36, 0.91, basis(0)), face(128, 0.99, basis(0))],
     )
     .unwrap();
     for b in [2u8, 3, 4] {
@@ -235,7 +235,7 @@ fn ac_people_4_5_6_grid_person_photos_name_and_search() {
             &ident::hex(&[b; 32]),
             "m",
             "c",
-            &[face(48, 0.92, basis(0))],
+            &[face(96, 0.92, basis(0))],
         )
         .unwrap();
     }
@@ -244,9 +244,9 @@ fn ac_people_4_5_6_grid_person_photos_name_and_search() {
         // Note: p4 gets a second face (person B)
         let mut faces = Vec::new();
         if b == 4 {
-            faces.push(face(48, 0.92, basis(0)));
+            faces.push(face(96, 0.92, basis(0)));
         }
-        faces.push(face(50, 0.95, basis(1)));
+        faces.push(face(100, 0.95, basis(1)));
         record_asset_faces(&mut w, &ident::hex(&[b; 32]), "m", "c", &faces).unwrap();
     }
 
@@ -260,7 +260,7 @@ fn ac_people_4_5_6_grid_person_photos_name_and_search() {
     assert_eq!(grid[0].photo_count, 4);
     assert_eq!(grid[0].face_count, 5);
     assert_eq!(grid[1].photo_count, 3);
-    // Cover face of Person A is the 64px 0.99 face
+    // Cover face of Person A is the 128px 0.99 face
     let cover_px: i32 = reader
         .query_row(
             "SELECT px FROM faces WHERE id = ?1",
@@ -268,7 +268,7 @@ fn ac_people_4_5_6_grid_person_photos_name_and_search() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(cover_px, 64);
+    assert_eq!(cover_px, 128);
 
     // Person page: distinct items & years from taken_at
     let pp = person_photos(&reader, grid[0].id).unwrap();
@@ -332,7 +332,7 @@ fn ac_people_7_8_9_merge_undo_hide_reject_and_cover() {
             &ident::hex(&[b; 32]),
             "m",
             "c",
-            &[face(48, 0.95, basis(0))],
+            &[face(96, 0.95, basis(0))],
         )
         .unwrap();
     }
@@ -342,7 +342,7 @@ fn ac_people_7_8_9_merge_undo_hide_reject_and_cover() {
             &ident::hex(&[b; 32]),
             "m",
             "c",
-            &[face(48, 0.95, basis(1))],
+            &[face(96, 0.95, basis(1))],
         )
         .unwrap();
     }
@@ -461,7 +461,7 @@ fn ac_people_guard_secure_delete() {
             &ident::hex(&[b; 32]),
             "m",
             "c",
-            &[face(48, 0.95, marker)],
+            &[face(96, 0.95, marker)],
         )
         .unwrap();
     }
@@ -529,6 +529,118 @@ fn ac_people_guard_secure_delete() {
                 .any(|win| expected_blob.windows(32).any(|chunk| win == chunk)),
             "WAL file must not contain any 32-byte slice of deleted embedding"
         );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// AC-PEOPLE-4/5 (data side): the list counts only live photos, and a person's page lists each
+/// photo once.
+#[test]
+fn ac_people_4_the_list_and_a_person_page_read_live_photos_only() {
+    let dir = temp("view");
+    let (mut w, _) = db::open(&dir, db::BUSY).unwrap();
+    let r = w.add_root(Path::new("/pics")).unwrap().unwrap();
+    w.apply(&[
+        put_photo(r.id, "a.jpg", 1, Some(1_500_000_000)),
+        put_photo(r.id, "b.jpg", 2, Some(1_600_000_000)),
+        put_photo(r.id, "c.jpg", 3, Some(1_700_000_000)),
+    ])
+    .unwrap();
+    let (a, b, c) = (
+        ident::hex(&[1; 32]),
+        ident::hex(&[2; 32]),
+        ident::hex(&[3; 32]),
+    );
+    record_asset_faces(
+        &mut w,
+        &a,
+        "m",
+        "c",
+        &[face(96, 0.95, basis(0)), face(96, 0.95, basis(0))],
+    )
+    .unwrap();
+    record_asset_faces(&mut w, &b, "m", "c", &[face(96, 0.95, basis(0))]).unwrap();
+    record_asset_faces(&mut w, &c, "m", "c", &[face(96, 0.95, basis(0))]).unwrap();
+    cluster_unassigned(&mut w, &Config::default()).unwrap();
+    let reader = open_reader(&dir).unwrap();
+    let list = crate::people::view::load_list(&reader, &dir, false).unwrap();
+    assert_eq!(list.people.len(), 1);
+    assert_eq!(list.people[0].photos, 3, "three photos, four faces");
+    let page = crate::people::view::load_person(&reader, list.people[0].id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.items.len(), 3);
+    assert_eq!(page.taken, Some((1_500_000_000, 1_700_000_000)));
+    assert!(
+        crate::people::view::load_person(&reader, 999)
+            .unwrap()
+            .is_none()
+    );
+    // a photo gone missing leaves the list's count
+    w.conn()
+        .execute(
+            "UPDATE assets SET missing_since = 1 WHERE id = ?1",
+            params![b],
+        )
+        .unwrap();
+    let list = crate::people::view::load_list(&open_reader(&dir).unwrap(), &dir, false).unwrap();
+    assert_eq!(list.people[0].photos, 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// AC-PEOPLE-10: after "Delete all face data" no row of any table, the change log included, still
+/// holds a person's name.
+#[test]
+fn ac_people_10_a_name_does_not_survive_delete_all_face_data() {
+    let dir = temp("name-gone");
+    let (mut w, _) = db::open(&dir, db::BUSY).unwrap();
+    let r = w.add_root(Path::new("/pics")).unwrap().unwrap();
+    w.apply(&[
+        put_photo(r.id, "a.jpg", 1, Some(1_700_000_000)),
+        put_photo(r.id, "b.jpg", 2, Some(1_700_000_100)),
+        put_photo(r.id, "c.jpg", 3, Some(1_700_000_200)),
+    ])
+    .unwrap();
+    for b in 1u8..=3 {
+        record_asset_faces(
+            &mut w,
+            &ident::hex(&[b; 32]),
+            "m",
+            "c",
+            &[face(96, 0.95, basis(0))],
+        )
+        .unwrap();
+    }
+    cluster_unassigned(&mut w, &Config::default()).unwrap();
+    let p = list_people(w.conn(), false).unwrap()[0].id;
+    rename_person(&mut w, p, Some("Zzyzx Quillfeather")).unwrap();
+    delete_all_face_data(&mut w).unwrap();
+    let conn = w.conn();
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    for t in tables {
+        let cols: Vec<String> = conn
+            .prepare(&format!("SELECT name FROM pragma_table_info('{t}')"))
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        for c in cols {
+            let n: i64 = conn
+                .query_row(
+                    &format!("SELECT count(*) FROM \"{t}\" WHERE CAST(\"{c}\" AS TEXT) LIKE '%Quillfeather%'"),
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0);
+            assert_eq!(n, 0, "{t}.{c} still holds the name");
+        }
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

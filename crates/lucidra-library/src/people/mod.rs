@@ -3,12 +3,14 @@
 //! (`docs/specs/people.md`, `docs/research/2026-12-17-sface-thresholds.md`).
 
 pub mod cluster;
+pub mod cmd;
 pub mod embed;
 pub mod store;
+pub mod view;
 
 pub use cluster::{
-    Assigned, AssignedF16, Config, FaceId, MATCH_SIM, MAX_DISTANCE, MIN_FACE_PX, MIN_FACES,
-    PersonId, PersonRef, SEED_PX, SEED_SCORE, Unassigned, assign, assign_f16,
+    Assigned, AssignedF16, Config, Extras, FaceId, MATCH_SIM, MAX_DISTANCE, MIN_FACE_PX, MIN_FACES,
+    PersonId, PersonRef, SEED_PX, SEED_SCORE, Unassigned, assign, assign_f16, assign_with,
 };
 pub use embed::{BLOB_BYTES, DIM, Embedding, EmbeddingF16};
 pub use store::{

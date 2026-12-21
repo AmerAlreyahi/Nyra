@@ -174,6 +174,10 @@ pub enum Msg {
     Scrolled(Which, f32, f32, f32),
     Filter(Filter),
     CategoryFilter(Filter),
+    /// The People page's grid scrolled: offset and viewport height.
+    PeopleScrolled(f32, f32),
+    /// A People action (docs/specs/people.md AC-PEOPLE-6..9).
+    People(people::PeopleMsg),
     Layout(GridLayout),
     /// Open the item: an index into the catalog's items and its asset id (a catalog that came
     /// between the click's view and this message renumbered the items: the id finds it again).
@@ -239,6 +243,14 @@ pub enum Inbox {
     CacheUsed(u64),
     /// The user's standard media folders that exist and hold something (`lucidra_core::folders`).
     Found(Vec<lucidra_core::folders::Found>),
+    /// The People page's list (the request it answers), read off the UI thread.
+    People(u64, Arc<lucidra_library::people::view::PeopleList>),
+    /// A person's page (the request, the person; none: gone or merged away).
+    Person(
+        u64,
+        i64,
+        Option<Arc<lucidra_library::people::view::PersonPage>>,
+    ),
     /// The tagging run's progress or end (`lucidra_library::tagging`).
     Tag(lucidra_library::tagging::driver::Event),
     /// The model download's progress or end.
@@ -365,6 +377,8 @@ pub struct Library {
     pub favorites: Ordered,
     /// The open smart category page's state.
     pub category: category::CategoryView,
+    /// The People page and the open person's header.
+    pub people: people::PeopleView,
     /// Smart categories: the status row's state and the tagging controller.
     pub smart: crate::smart::Smart,
     /// The Search page's query and results.
@@ -425,7 +439,7 @@ pub struct Library {
     pub rows: Thumbs,
     pool: Option<Pool>,
     cache: Option<PathBuf>,
-    /// The catalog's folder (the Storage card sizes the database in it).
+    /// The catalog's folder (the Storage card sizes the database in it; the People pages read it).
     pub data: Option<PathBuf>,
     pub cache_used: Option<u64>,
     written: u64,
@@ -466,6 +480,7 @@ impl Default for Library {
             videos: Ordered::default(),
             favorites: Ordered::default(),
             category: category::CategoryView::default(),
+            people: people::PeopleView::default(),
             smart: Default::default(),
             hits: search::Hits::default(),
             found: Vec::new(),
@@ -579,6 +594,7 @@ mod files;
 #[cfg(test)]
 pub(crate) use files::patched_for_tests;
 mod music;
+pub mod people;
 mod scrolling;
 mod tasks;
 mod thumb_cache;

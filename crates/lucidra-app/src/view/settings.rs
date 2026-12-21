@@ -150,7 +150,7 @@ use self::network_page::*;
 use self::player_page::*;
 use self::search::*;
 use self::shortcuts_page::*;
-pub use self::smart_page::smart_section;
+pub use self::smart_page::{people_confirm, smart_section};
 use self::widgets::*;
 
 #[cfg(test)]

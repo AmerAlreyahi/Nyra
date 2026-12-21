@@ -181,6 +181,14 @@ strings! {
     tr_restore, tr_restore_all, tr_empty_btn, tr_note, tr_note_d, tr_ago_now, tr_ago_today, tr_ago_yesterday, tr_ago_days, tr_left_days, tr_left_tomorrow, tr_left_today, tr_offline, tr_empty_title, tr_empty_d, tr_restored_n, tr_restore_failed_n, tr_confirm_title, tr_confirm_body, tr_confirm_action, tr_confirm_foot, tr_emptied_n, tr_empty_failed_n, tr_kept_offline_n,
     smart_sorting, smart_sorting_d, smart_paused, smart_paused_d, smart_switch_d, smart_what, smart_what_d, smart_folders, smart_kinds, smart_photos, smart_videos, smart_bg, smart_bg_d, smart_loading, smart_done, smart_unreadable, smart_stopped, smart_try_again, smart_saver, smart_run_anyway, smart_off_d, smart_need_dl, smart_dl, smart_dl_fail, smart_download, smart_cancel, smart_pause, smart_resume, smart_confirm_t, smart_confirm_d, sec_smart, net_model_name, net_model_what, net_model_whither,
     tr_left_two, tr_left_few, tr_ago_two, tr_ago_few,
+    // people (docs/specs/people.md)
+    people_switch, people_switch_d, opt_in_t, opt_in_a, opt_in_d, opt_in_dl, opt_in_foot, people_dl, face_data, face_data_none, face_data_n, face_delete, face_delete_t, face_delete_a, face_delete_d, cant_undo,
+    // people (docs/specs/people.md)
+    people, people_sub, people_add_name, people_n_photos, people_hidden_n, people_hidden_t, people_off_t, people_off_d, people_off_btn, people_off_note, people_wait,
+    // people (docs/specs/people.md)
+    net_faces_name, net_faces_what, net_faces_whither,
+    // people (docs/specs/people.md)
+    people_name, people_name_m, people_merge, people_merge_with, people_hide, people_show, people_use_cover, people_not_this, people_merge_t, people_merge_a, people_merge_d, people_merge_hint, people_merged_undo, people_hidden_undo, people_rejected_undo, people_same_t, people_same_d, people_same_yes, people_same_no, people_unnamed,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

@@ -22,8 +22,29 @@ pub const CATEGORIES: Model = Model {
     sha256: "9999c2d25f250e56b8843dda7d74d8ac969200d8cee33dbf1291d2823288e08e",
 };
 
-/// Every file of every pack (faces join with PEOPLE).
-pub const ALL: &[Model] = &[CATEGORIES];
+/// The faces pack, file 1: YuNet 2023mar with a static 320 x 320 input (OpenCV Zoo, MIT; the
+/// graph's hard-coded 640 shapes cleared, research 2026-12-17-faces-tract.md).
+pub const YUNET: Model = Model {
+    file: "yunet_2023mar_320.onnx",
+    bytes: 232_557,
+    sha256: "beb05bf2378aee45cd7c41056da07265b7bb91041ed1b06f923819a9c744ec36",
+};
+
+/// The faces pack, file 2: SFace 2021dec fp32 (OpenCV Zoo, Apache-2.0), unmodified.
+pub const SFACE: Model = Model {
+    file: "face_recognition_sface_2021dec.onnx",
+    bytes: 38_696_353,
+    sha256: "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
+};
+
+/// The faces pack.
+pub const FACES: &[Model] = &[YUNET, SFACE];
+
+/// Every file of every pack.
+pub const ALL: &[Model] = &[CATEGORIES, YUNET, SFACE];
+
+/// The id stored with every face result (`faces.model`, `ml_done.model`): the two models.
+pub const FACES_ID: &str = "yunet-320.1/sface-2021dec.1";
 
 /// The id stored with every category result (`tags.model`, `ml_done.model`): the model and the
 /// category table. A new one makes every item pending again (AC-TAG-6e).
@@ -54,6 +75,22 @@ pub fn categories_present(models: &Path) -> bool {
     std::fs::metadata(path(models, &CATEGORIES)).is_ok_and(|m| m.len() == CATEGORIES.bytes)
 }
 
+/// The faces pack's size in MB, as the screens say it ("39 MB").
+pub fn faces_mb() -> u64 {
+    FACES
+        .iter()
+        .map(|m| m.bytes)
+        .sum::<u64>()
+        .div_ceil(1_000_000)
+}
+
+/// Whether the faces pack is on disk, whole (sizes only, as [`categories_present`]).
+pub fn faces_present(models: &Path) -> bool {
+    FACES
+        .iter()
+        .all(|m| std::fs::metadata(path(models, m)).is_ok_and(|f| f.len() == m.bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -77,5 +114,6 @@ mod tests {
             assert!(!url(m).contains("latest"));
         }
         assert_eq!(categories_mb(), 32);
+        assert_eq!(faces_mb(), 39);
     }
 }

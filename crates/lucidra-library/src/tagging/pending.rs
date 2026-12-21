@@ -4,10 +4,11 @@
 //! not in the trash) whose `ml_done` row is absent, is for another model, or is for other bytes.
 use std::path::PathBuf;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension};
 
 use super::store::JOB_CATEGORIES;
 use crate::pathbytes;
+use crate::people::ML_JOB_FACES;
 
 /// Which kinds are indexed (Settings › Library › Smart categories › Kinds).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +50,9 @@ pub struct Item {
     /// The hash its last tags were made from, when they were made by this model for other bytes
     /// (then the pixels decide whether to run the model again, AC-TAG-6d).
     pub old_phash: Option<u64>,
+    /// Which results it lacks (the switched-on jobs without one for these bytes).
+    pub need_cats: bool,
+    pub need_faces: bool,
 }
 
 fn eligible(kinds: Kinds) -> String {
@@ -60,16 +64,44 @@ fn eligible(kinds: Kinds) -> String {
     )
 }
 
-const DONE: &str = "EXISTS(SELECT 1 FROM ml_done d WHERE d.asset_id = a.id AND d.job = ?1 \
-                    AND d.model = ?2 AND d.content_id = a.content_id)";
+/// Which jobs a run does, each with the model id its results carry (`None`: switched off).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Jobs<'a> {
+    pub cats: Option<&'a str>,
+    pub faces: Option<&'a str>,
+}
 
-/// `(done, total)` of the eligible items for `model`.
-pub fn counts(conn: &Connection, model: &str, kinds: Kinds) -> rusqlite::Result<(u64, u64)> {
+const DONE_CATS: &str = "EXISTS(SELECT 1 FROM ml_done d WHERE d.asset_id = a.id AND d.job = ?1 \
+                         AND d.model = ?2 AND d.content_id = a.content_id)";
+const DONE_FACES: &str = "EXISTS(SELECT 1 FROM ml_done d WHERE d.asset_id = a.id AND d.job = ?3 \
+                          AND d.model = ?4 AND d.content_id = a.content_id)";
+/// An item is pending while a switched-on job has no result for its bytes.
+const PENDING: &str = "((?5 AND NOT {C}) OR (?6 AND NOT {F}))";
+
+fn pending_sql() -> String {
+    PENDING.replace("{C}", DONE_CATS).replace("{F}", DONE_FACES)
+}
+
+fn binds(jobs: Jobs<'_>) -> [rusqlite::types::Value; 6] {
+    use rusqlite::types::Value::{Integer, Text};
+    [
+        Integer(JOB_CATEGORIES),
+        Text(jobs.cats.unwrap_or("").into()),
+        Integer(ML_JOB_FACES),
+        Text(jobs.faces.unwrap_or("").into()),
+        Integer(i64::from(jobs.cats.is_some())),
+        Integer(i64::from(jobs.faces.is_some())),
+    ]
+}
+
+/// `(done, total)` of the eligible items for `jobs`.
+pub fn counts(conn: &Connection, jobs: Jobs<'_>, kinds: Kinds) -> rusqlite::Result<(u64, u64)> {
     let sql = format!(
-        "SELECT count(*), coalesce(sum({DONE}), 0) FROM assets a WHERE {}",
+        "SELECT count(*), coalesce(sum(NOT {}), 0) FROM assets a WHERE {}",
+        pending_sql(),
         eligible(kinds)
     );
-    conn.query_row(&sql, params![JOB_CATEGORIES, model], |r| {
+    conn.query_row(&sql, rusqlite::params_from_iter(binds(jobs)), |r| {
         Ok((r.get::<_, i64>(1)? as u64, r.get::<_, i64>(0)? as u64))
     })
 }
@@ -77,7 +109,7 @@ pub fn counts(conn: &Connection, model: &str, kinds: Kinds) -> rusqlite::Result<
 /// The next item after `cursor` (a rowid) that needs a result.
 pub fn next(
     conn: &Connection,
-    model: &str,
+    jobs: Jobs<'_>,
     kinds: Kinds,
     cursor: i64,
 ) -> rusqlite::Result<Option<Item>> {
@@ -87,15 +119,28 @@ pub fn next(
                 (SELECT r.path FROM asset_paths p JOIN roots r ON r.id = p.root_id \
                    WHERE p.asset_id = a.id ORDER BY (r.smart = 1) DESC, p.root_id, p.rel_path LIMIT 1), \
                 (SELECT p.rel_path FROM asset_paths p JOIN roots r ON r.id = p.root_id \
-                   WHERE p.asset_id = a.id ORDER BY (r.smart = 1) DESC, p.root_id, p.rel_path LIMIT 1) \
-         FROM assets a WHERE a.rowid > ?3 AND {} AND NOT {DONE} ORDER BY a.rowid LIMIT 1",
-        eligible(kinds)
+                   WHERE p.asset_id = a.id ORDER BY (r.smart = 1) DESC, p.root_id, p.rel_path LIMIT 1), \
+                (?5 AND NOT {c}), (?6 AND NOT {f}), \
+                (SELECT d.model = ?4 FROM ml_done d WHERE d.asset_id = a.id AND d.job = ?3) \
+         FROM assets a WHERE a.rowid > ?7 AND {} AND {} ORDER BY a.rowid LIMIT 1",
+        eligible(kinds),
+        pending_sql(),
+        c = DONE_CATS,
+        f = DONE_FACES,
     );
-    conn.query_row(&sql, params![JOB_CATEGORIES, model, cursor], |r| {
+    let mut values = binds(jobs).to_vec();
+    values.push(rusqlite::types::Value::Integer(cursor));
+    conn.query_row(&sql, rusqlite::params_from_iter(values), |r| {
         let phash: Option<Vec<u8>> = r.get(4)?;
-        let same_model: Option<bool> = r.get(5)?;
+        let same_cats: Option<bool> = r.get(5)?;
         let root: Vec<u8> = r.get(6)?;
         let rel: Vec<u8> = r.get(7)?;
+        let (need_cats, need_faces): (bool, bool) = (r.get(8)?, r.get(9)?);
+        let same_faces: Option<bool> = r.get(10)?;
+        // the pixels decide (AC-TAG-6d, AC-PEOPLE-2d) only when every job needed was made by
+        // the same model for other bytes
+        let reusable =
+            (!need_cats || same_cats == Some(true)) && (!need_faces || same_faces == Some(true));
         Ok(Item {
             rowid: r.get(0)?,
             item: r.get(1)?,
@@ -103,8 +148,10 @@ pub fn next(
             kind: r.get(3)?,
             path: pathbytes::from_bytes(&root).join(pathbytes::from_bytes(&rel)),
             old_phash: phash
-                .filter(|_| same_model == Some(true))
+                .filter(|_| reusable)
                 .and_then(|b| Some(u64::from_le_bytes(b.try_into().ok()?))),
+            need_cats,
+            need_faces,
         })
     })
     .optional()

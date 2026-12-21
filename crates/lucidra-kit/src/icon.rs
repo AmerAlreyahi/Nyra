@@ -170,6 +170,8 @@ pub enum Icon {
     Bookmark,
     /// lucide "heart".
     Heart,
+    /// lucide "users" (People).
+    Users,
     // Navigation (Lucidra). `directed()` swaps the pair in RTL.
     /// lucide "chevron-left".
     ChevronLeft,
@@ -336,7 +338,7 @@ pub enum Icon {
 
 impl Icon {
     /// Every icon (the gallery's sheet, the subset check).
-    pub const ALL: [Icon; 166] = [
+    pub const ALL: [Icon; 167] = [
         Icon::Close,
         Icon::Download,
         Icon::Check,
@@ -423,6 +425,7 @@ impl Icon {
         Icon::ListVideo,
         Icon::Bookmark,
         Icon::Heart,
+        Icon::Users,
         Icon::ChevronLeft,
         Icon::ChevronRight,
         Icon::ZoomIn,
@@ -606,6 +609,7 @@ impl Icon {
             Icon::ListVideo => '\u{e2e1}',
             Icon::Bookmark => '\u{e064}',
             Icon::Heart => '\u{e0f5}',
+            Icon::Users => '\u{e1a3}',
             Icon::ChevronLeft => '\u{e072}',
             Icon::ChevronRight => '\u{e073}',
             Icon::ZoomIn => '\u{e1b5}',

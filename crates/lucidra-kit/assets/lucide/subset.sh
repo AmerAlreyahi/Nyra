@@ -198,6 +198,7 @@ ICONS=$(printf '%s,' \
   U+E3E1 `# text-select (Lucidra: Select all)` \
   U+E038 `# activity (Lucidra: the Activity card's pulse)` \
   U+E05A `# battery-low (Lucidra: Saver mode)` \
+  U+E1A3 `# users (Lucidra: People)` \
 )
 ${PYFTSUBSET:-uvx --from fonttools pyftsubset} "$tmp/lucide.ttf" --unicodes="${ICONS%,}" \
   --output-file=lucide-subset.ttf --no-hinting --layout-features='' --name-IDs='*'

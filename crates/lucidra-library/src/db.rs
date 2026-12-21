@@ -707,6 +707,28 @@ impl Writer {
         tx.commit()
     }
 
+    /// Writes one faces result (one transaction per item, `people::store`).
+    pub fn tag_faces(&mut self, w: &crate::tagging::store::FaceWrite) -> rusqlite::Result<()> {
+        use crate::tagging::store::FaceOutcome;
+        match &w.outcome {
+            FaceOutcome::Found(f) => {
+                crate::people::store::record_asset_faces(self, &w.item, &w.model, &w.content_id, f)
+                    .map(|_| ())
+            }
+            FaceOutcome::Unreadable => crate::people::store::record_asset_faces(
+                self,
+                &w.item,
+                &w.model,
+                &w.content_id,
+                &[],
+            )
+            .map(|_| ()),
+            FaceOutcome::Unchanged => {
+                crate::people::store::faces_unchanged(self, &w.item, &w.model, &w.content_id)
+            }
+        }
+    }
+
     /// Whether root `id`'s files are tagged (Settings › Library › Smart categories › Folders).
     /// Its existing tags stay either way (AC-TAG-6f).
     pub fn set_smart_root(&self, id: i64, on: bool) -> rusqlite::Result<()> {

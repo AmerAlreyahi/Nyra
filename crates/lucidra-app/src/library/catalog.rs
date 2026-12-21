@@ -21,6 +21,7 @@ impl Library {
         let events = to.clone();
         self.data = Some(data.clone());
         let data_for_smart = data.clone();
+        self.data = Some(data.clone());
         let handle = lucidra_library::Library::start(
             data,
             lucidra_library::Options {

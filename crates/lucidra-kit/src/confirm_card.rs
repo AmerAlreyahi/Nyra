@@ -6,6 +6,8 @@
 //! bottom edge, over the kit's dialog dim. Inside: a header, one action row (a bare glyph, the
 //! action's name, what it keeps), a hairline and Cancel. Cancel takes the keyboard first
 //! (`focus::CANCEL`), so Enter cancels; Esc and a press on the dim close it (the host's `close`).
+use std::borrow::Cow;
+
 use iced::widget::{Space, button, column, container, mouse_area, stack};
 use iced::{Border, Center, Element, Fill, Length, Padding};
 
@@ -26,8 +28,8 @@ const ACTION_PAD: [f32; 2] = [10.0, 12.0];
 pub struct Action<'a, Message> {
     pub glyph: Icon,
     pub danger: bool,
-    pub name: &'a str,
-    pub line: &'a str,
+    pub name: Cow<'a, str>,
+    pub line: Cow<'a, str>,
     pub on_press: Message,
 }
 

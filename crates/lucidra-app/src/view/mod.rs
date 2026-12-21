@@ -21,6 +21,7 @@ mod found;
 pub mod library;
 mod music;
 pub mod onboarding;
+pub mod people;
 pub(crate) mod photo;
 pub mod pill;
 #[cfg(test)]
@@ -363,8 +364,8 @@ fn trash_card<'a>(
         lucidra_kit::confirm_card::Action {
             glyph: lucidra_kit::icon::Icon::Trash,
             danger: true,
-            name: &ask.name,
-            line: s.trash_action_d,
+            name: ask.name.as_str().into(),
+            line: s.trash_action_d.into(),
             on_press: Message::Prefs(P::TrashConfirm),
         },
         Some(lucidra_kit::confirm_card::Check {
@@ -393,8 +394,8 @@ fn confirm_over<'a>(
             lucidra_kit::confirm_card::Action {
                 glyph: lucidra_kit::icon::Icon::Refresh,
                 danger: true,
-                name: s.reset_action,
-                line: s.reset_action_d,
+                name: s.reset_action.into(),
+                line: s.reset_action_d.into(),
                 on_press: Message::Prefs(crate::prefs::Msg::ResetConfirm),
             },
             None,
@@ -402,6 +403,12 @@ fn confirm_over<'a>(
             state.window_size.height,
             Message::Prefs(crate::prefs::Msg::ResetCancel),
         );
+    }
+    // People's opt-in and Delete all face data: the same card (AC-PEOPLE-1b, 10)
+    if matches!(state.modal, Modal::Settings(_))
+        && let Some(card) = settings::people_confirm(state, s)
+    {
+        return stack![under, card].into();
     }
     match state.fades.confirm_look(state.modal, centre) {
         Some((Modal::RemoveFolder(id, _), a, shift, inert)) => modal::over_fading(
@@ -847,6 +854,17 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                     ..it
                 };
             }
+            People => {
+                return Item {
+                    count: lib
+                        .people
+                        .list
+                        .as_ref()
+                        .filter(|l| !l.hidden)
+                        .map(|l| l.count.as_str()),
+                    ..it
+                };
+            }
             _ => return it,
         };
         Item {
@@ -861,7 +879,7 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         on_toggle: Message::ToggleGroup(g),
         items: routes
             .iter()
-            .filter(|r| !HIDDEN.contains(r))
+            .filter(|r| !HIDDEN.contains(r) && (**r != People || state.settings.smart.faces))
             .map(|r| counted(*r, item(*r, now, s)))
             .collect(),
     };
@@ -892,7 +910,7 @@ fn nav<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 group(
                     Group::Collections,
                     s.g_collections,
-                    &[Favorites, Albums, Folders],
+                    &[Favorites, Albums, Folders, People],
                 ),
                 group(Group::Smart, s.g_smart, &[Ultrawide, FourK, NewSmartAlbum]),
                 group(Group::Tidy, s.g_tidy, &[Duplicates, Wallpapers]),
@@ -976,6 +994,17 @@ fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, 
         };
         return card(state, route, page);
     }
+    // People, the hidden people and one person (docs/specs/people.md)
+    if matches!(
+        route,
+        Route::People | Route::PeopleHidden | Route::Person(_)
+    ) {
+        let page = match route {
+            Route::Person(id) => people::person_page(state, s, id),
+            r => people::page(state, s, r == Route::PeopleHidden),
+        };
+        return card(state, route, page);
+    }
     if let Route::Category(id) = route {
         let page = category::page(state, s, id);
         let page = match library::notice(state, s) {
@@ -1034,7 +1063,12 @@ fn card<'a>(
         }
         Route::Videos => !lib.videos.order.is_empty(),
         Route::Favorites => !lib.favorites.order.is_empty(),
-        Route::Category(_) => !lib.category.ord.order.is_empty(),
+        Route::Category(_) | Route::Person(_) => !lib.category.ord.order.is_empty(),
+        Route::People | Route::PeopleHidden => lib
+            .people
+            .list
+            .as_ref()
+            .is_some_and(|l| !l.people.is_empty()),
         Route::Music => lib.catalog.as_ref().is_some_and(|c| !c.songs.is_empty()),
         _ => false,
     };

@@ -1400,3 +1400,49 @@ cooking couple crowd desert dessert family fish fruit group_photo landscape lapt
 receipt restaurant selfie shopping snow sport swimming train wedding. Fewer photos get a model tag
 (435 of 800 have a right one): the rest are for the rules and the user's own tags; a better prompt
 table or a `cats.2` threshold can bring categories back.
+## Faces (People, 2026-12-22)
+
+Measured on an Intel Core Ultra 7 265KF, Linux x86-64, release build, one thread, models YuNet static
+320 and SFace fp32 (tract 0.23.11), a public-domain 320 px portrait (`crates/lucidra-tag/tests/faces_real.rs`).
+
+| Measure | Budget | Measured |
+|---|---|---|
+| YuNet detect, 320 thumbnail, no face | <= 6 ms / image | 4.9 ms |
+| Align + SFace per face | <= 28 ms / face | 22.8 ms |
+| One image with one face, end to end in the helper (without the JPEG decode of the app side) | - | 27.8 ms, about 2,100 images a minute on one thread |
+| Helper peak RSS with both models loaded | - | 117 MB (`VmHWM`, 119,660 kB) |
+| Grouping pass: 1,000 new faces against 100,000 stored | <= 2 s | 1.61 s (`people_perf`, reader thread; the writer applies in batches of 256) |
+| People page, 1,000 people: the whole frame (layout and draw) in the offscreen software renderer: open / scrolling p50 / p99 | <= 16 ms | 10.2 ms / 3.4 ms / 7.4 ms (`ac_people_budget_page_open_and_scroll_with_1000_people`; the element tree alone is 0.06 ms) |
+
+The detector reads the 320 thumbnail; with a cached 640 or 1280 rendition the face is aligned and embedded from
+that one (no extra detection). Calibration values still to measure on LFW and on family photos: the match margin
+(0.03) and the seed size (64 px), see `docs/specs/people.md`.
+
+### Faces calibration (2026-12-22)
+
+Labeled Faces in the Wild (research use, downloaded for this run, never committed), the 423 people with
+5 or more pictures (5,985 pictures). Embeddings made offline with the same models (ONNX Runtime, YuNet 320, SFace
+fp32, 70 % score); each picture is kept at one of four sizes (250, 120, 80 and 60 px square, put in the 320 canvas
+without scaling up, so the face is 125, 60, 40 and 30 px: median 39 px, p90 98 px). The grouping rule is the
+library's own `assign_with` (`tests/people_calibrate.rs`, `LFW_EMB=<file> cargo test --release -p lucidra-library
+--test people_calibrate -- --ignored --nocapture`).
+
+Seed size (nothing named; pairwise precision / recall over the faces grouped, people made, faces grouped):
+
+| SEED_PX | precision | recall | people | faces grouped |
+|---|---|---|---|---|
+| 24 | 0.9999 | 0.9296 | 502 | 5,260 |
+| 32 | 0.9999 | 0.9934 | 457 | 5,239 |
+| 48 | 0.9990 | 0.9954 | 399 | 5,037 |
+| **64 (kept)** | 0.9990 | 0.9961 | 370 | 4,899 |
+| 80 | 0.9990 | 0.9962 | 368 | 4,894 |
+| 96 | 0.9686 | 0.9986 | 288 | 4,375 |
+
+423 real people: below 48 px a person is cut in pieces (502 people at 24 px), 64 px gives the fewest wrong
+joins with 93 % of the faces grouped; 96 px starts to lose people and precision. 64 stays.
+
+Match margin (127 people with 12 or more pictures are named from their first 4 pictures; the other 5,477 faces
+are placed): 3,111 are put with the right person and 2 with a wrong one (0.06 %) at every margin from 0 to
+0.12, and the same 441 stay unassigned. LFW holds no two different people close enough for the margin to
+matter, so it cannot be calibrated on it: 0.03 costs nothing here and stays as the safety net; look-alike
+relatives are the family-photo manual test.

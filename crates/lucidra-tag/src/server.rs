@@ -10,6 +10,7 @@ use std::time::Duration;
 use lucidra_core::helper::server::{self as shared, Spec};
 
 use crate::cats;
+use crate::face::Faces;
 use crate::pe::Pe;
 use crate::phash;
 use crate::thumb::{self, Refusal};
@@ -134,6 +135,7 @@ pub fn serve(args: impl Iterator<Item = String>) -> ! {
         on_exit: || {},
     };
     let mut pe: Option<Pe> = None;
+    let mut fm: Option<Faces> = None;
     shared::serve(&spec, move |buf: &[u8], _w: &mut dyn Write| {
         let Some(req) = wire::decode_request(buf) else {
             return wire::encode_reply(
@@ -150,14 +152,17 @@ pub fn serve(args: impl Iterator<Item = String>) -> ! {
                 thumb,
                 old_phash,
                 want,
+                hi,
             } => tag(
                 root.as_deref(),
                 models_dir.as_deref(),
                 &mut pe,
+                &mut fm,
                 req.id,
                 &thumb,
                 old_phash,
                 want,
+                hi,
             ),
         };
         wire::encode_reply(req.id, &reply)
@@ -171,14 +176,17 @@ fn err(code: Code, message: impl Into<String>) -> Reply {
     }
 }
 
+#[allow(clippy::too_many_arguments)] // (one request's parts, as the server hands them over)
 fn tag(
     root: Option<&std::path::Path>,
     models_dir: Option<&std::path::Path>,
     pe: &mut Option<Pe>,
+    fm: &mut Option<Faces>,
     id: u64,
     path: &std::path::Path,
     old_phash: Option<u64>,
     want: u8,
+    hi: Option<(PathBuf, u32)>,
 ) -> Reply {
     let Some(root) = root else {
         return err(Code::Refused, "no cache folder");
@@ -194,41 +202,69 @@ fn tag(
     if old_phash.is_some_and(|old| phash::distance(old, phash) <= phash::SAME_WITHIN) {
         return Reply::Unchanged { phash };
     }
-    if want & wire::WANT_CATEGORIES == 0 {
-        return Reply::Tagged {
-            phash,
-            tags: Vec::new(),
-        };
-    }
     if shared::cancelled(id) {
         return err(Code::Unreadable, "cancelled");
     }
+    let mut tags = Vec::new();
+    let mut faces = Vec::new();
     #[cfg(feature = "testing")]
-    if hook("LUCIDRA_TAG_FAKE").is_some() {
-        return Reply::Tagged {
-            phash,
-            tags: fake(&rgba.pixels),
-        };
-    }
-    if pe.is_none() {
-        let Some(dir) = models_dir else {
-            return err(Code::Model, "no models folder");
-        };
-        match Pe::load(dir) {
-            Ok(m) => *pe = Some(m),
-            Err(m) => return err(Code::Model, m),
+    let fake_on = hook("LUCIDRA_TAG_FAKE").is_some();
+    #[cfg(not(feature = "testing"))]
+    let fake_on = false;
+    if want & wire::WANT_CATEGORIES != 0 {
+        if fake_on {
+            #[cfg(feature = "testing")]
+            {
+                tags = fake(&rgba.pixels);
+            }
+        } else {
+            if pe.is_none() {
+                let Some(dir) = models_dir else {
+                    return err(Code::Model, "no models folder");
+                };
+                match Pe::load(dir) {
+                    Ok(m) => *pe = Some(m),
+                    Err(m) => return err(Code::Model, m),
+                }
+            }
+            let Some(pe) = pe.as_ref() else {
+                return err(Code::Model, "model not loaded");
+            };
+            match pe.embed(&rgba) {
+                Ok(e) => tags = cats::table().score(&e),
+                Err(m) => return err(Code::Unreadable, m),
+            }
         }
     }
-    let Some(pe) = pe.as_ref() else {
-        return err(Code::Model, "model not loaded");
-    };
-    match pe.embed(&rgba) {
-        Ok(e) => Reply::Tagged {
-            phash,
-            tags: cats::table().score(&e),
-        },
-        Err(m) => err(Code::Unreadable, m),
+    if want & wire::WANT_FACES != 0 {
+        if fake_on {
+            #[cfg(feature = "testing")]
+            {
+                faces = crate::face::fake(&rgba.pixels);
+            }
+        } else {
+            if fm.is_none() {
+                let Some(dir) = models_dir else {
+                    return err(Code::Model, "no models folder");
+                };
+                match Faces::load(dir) {
+                    Ok(m) => *fm = Some(m),
+                    // ("faces: " tells the driver which pack to ask for again)
+                    Err(m) => return err(Code::Model, format!("faces: {m}")),
+                }
+            }
+            let Some(f) = fm.as_ref() else {
+                return err(Code::Model, "model not loaded");
+            };
+            // (a larger cached rendition, when there is one, is where faces are aligned from)
+            let big = hi.and_then(|(p, side)| thumb::read_at(root, &p, side).ok());
+            match f.find(&rgba, big.as_ref()) {
+                Ok(v) => faces = v,
+                Err(m) => return err(Code::Unreadable, m),
+            }
+        }
     }
+    Reply::Tagged { phash, tags, faces }
 }
 
 /// A made-up answer from the picture's first pixels (the test hooks' fake model): the same

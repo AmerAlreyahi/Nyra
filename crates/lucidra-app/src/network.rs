@@ -32,7 +32,7 @@ pub struct Feature {
 /// ponytail: map tiles, online video links and self-hosted sources (board
 /// `SettingsModal-Privacy`) join with their features, each as one entry here (its `set` message
 /// included: the page draws the switch from it).
-pub const FEATURES: [Feature; 2] = [
+pub const FEATURES: [Feature; 3] = [
     Feature {
         name: |s| s.net_update_name,
         what: |s| s.net_update_what,
@@ -45,6 +45,15 @@ pub const FEATURES: [Feature; 2] = [
         name: |s| s.net_model_name,
         what: |s| s.net_model_what,
         whither: |s| s.net_model_whither,
+        on: |_| false,
+        set: None,
+        default_on: false,
+    },
+    // the faces pack (docs/specs/people.md AC-PEOPLE-1b): the opt-in card's action is the consent
+    Feature {
+        name: |s| s.net_faces_name,
+        what: |s| s.net_faces_what,
+        whither: |s| s.net_faces_whither,
         on: |_| false,
         set: None,
         default_on: false,

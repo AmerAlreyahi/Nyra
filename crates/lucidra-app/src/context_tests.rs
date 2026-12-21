@@ -344,3 +344,24 @@ fn ac_ctx_1_the_edit_menu_cuts_and_pastes_on_char_boundaries() {
     assert_eq!(s.search, "beach", "Cut");
     assert!(s.ctx.is_none());
 }
+
+/// AC-PEOPLE-4c/9: a person's menu names, merges and hides (or shows); a photo on a person's page
+/// adds the cover and "Not this person" to the Timeline's rows.
+#[test]
+fn ac_people_4_the_person_menu_and_a_person_pages_photo_rows() {
+    let s = State::new(Settings::default());
+    let acts = |place: &Place, s: &State| {
+        rows(place, s)
+            .into_iter()
+            .map(|r| r.action)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        acts(&Place::Person(3), &s),
+        [Action::NamePerson, Action::MergePerson, Action::HidePerson]
+    );
+    assert_eq!(
+        vocab(Action::NotThisPerson, crate::i18n::s()).group,
+        Group::Destructive
+    );
+}

@@ -41,7 +41,18 @@ pub fn page<'a>(state: &'a State, s: &'static Strings, id: &'static str) -> Elem
         .spacing(16)
         .align_y(Center)
         .padding(head_pad());
+    with_head(state, s, head.into(), kind)
+}
 
+/// A page of the category grid under `head`: the Timeline's chips and justified dated grid, or the
+/// empty state (a person's page uses it with its own head).
+pub fn with_head<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    head: Element<'a, Message>,
+    kind: Body,
+) -> Element<'a, Message> {
+    let mode = state.settings.library.layout;
     let content = move |k: &Body| -> Element<'a, Message> {
         match k {
             Body::Waiting => Space::new().width(Fill).height(Fill).into(),

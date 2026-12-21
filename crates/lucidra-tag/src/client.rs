@@ -172,17 +172,20 @@ fn call(op: Op, cancelled: &dyn Fn() -> bool) -> Result<Reply, Failed> {
     }
 }
 
-/// Tags the cached thumbnail at `thumb`.
+/// Tags the cached thumbnail at `thumb` (`want`: the `wire::WANT_*` bits).
 pub fn tag(
     thumb: &Path,
     old_phash: Option<u64>,
+    want: u8,
+    hi: Option<(&Path, u32)>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Reply, Failed> {
     call(
         Op::Tag {
             thumb: thumb.to_path_buf(),
             old_phash,
-            want: wire::WANT_CATEGORIES,
+            want,
+            hi: hi.map(|(p, s)| (p.to_path_buf(), s)),
         },
         cancelled,
     )

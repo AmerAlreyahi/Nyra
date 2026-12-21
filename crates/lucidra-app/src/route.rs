@@ -23,6 +23,11 @@ pub enum Route {
     Wallpapers,
     Trash,
     Category(&'static str),
+    /// The People page (docs/specs/people.md AC-PEOPLE-4), and the hidden people's page.
+    People,
+    PeopleHidden,
+    /// One person's page (a permanent `people.id`).
+    Person(i64),
 }
 
 /// What a page that is not built yet will hold: its empty state says so, honestly (polish
@@ -37,7 +42,7 @@ pub enum Soon {
 }
 
 impl Route {
-    pub const ALL: [Route; 13] = [
+    pub const ALL: [Route; 15] = [
         Route::Timeline,
         Route::Folders,
         Route::Albums,
@@ -51,6 +56,8 @@ impl Route {
         Route::Duplicates,
         Route::Wallpapers,
         Route::Trash,
+        Route::People,
+        Route::PeopleHidden,
     ];
 
     /// Its id in the settings file (`last_route`): stable, never shown.
@@ -70,6 +77,9 @@ impl Route {
             Route::Wallpapers => "wallpapers",
             Route::Trash => "trash",
             Route::Category(_) => "category",
+            Route::People => "people",
+            Route::PeopleHidden => "people-hidden",
+            Route::Person(_) => "person",
         }
     }
 
@@ -77,6 +87,8 @@ impl Route {
     pub fn setting_id(self) -> String {
         match self {
             Route::Category(id) => format!("category:{id}"),
+            // (a person page is not come back to: the People page is)
+            Route::Person(_) => Route::People.id().to_string(),
             _ => self.id().to_string(),
         }
     }
@@ -106,6 +118,8 @@ impl Route {
             Route::Wallpapers => "nav-wallpapers",
             Route::Trash => "nav-trash",
             Route::Category(_) => "nav-smart-albums",
+            Route::People | Route::Person(_) => "nav-people",
+            Route::PeopleHidden => "nav-people-hidden",
         }
     }
 
@@ -124,6 +138,7 @@ impl Route {
             Route::Duplicates => Icon::Copy,
             Route::Wallpapers => Icon::Wallpaper,
             Route::Trash => Icon::Trash,
+            Route::People | Route::PeopleHidden | Route::Person(_) => Icon::Users,
         }
     }
 
@@ -144,6 +159,8 @@ impl Route {
             Route::Trash => s.trash,
             Route::Category(id) => lucidra_library::categories::by_id(id)
                 .map_or(s.smart_albums, |c| c.name(s.app_name == "نيرا")),
+            Route::People | Route::Person(_) => s.people,
+            Route::PeopleHidden => s.people_hidden_t,
         }
     }
 

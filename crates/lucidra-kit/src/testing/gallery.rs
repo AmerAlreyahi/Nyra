@@ -791,8 +791,8 @@ fn confirm_card_sheet() {
                 Action {
                     glyph: Icon::Trash,
                     danger: true,
-                    name: s(ar, "Move to Trash", "نقل إلى سلة المهملات"),
-                    line: s(ar, "On this PC · restore for 30 days", "على هذا الحاسوب"),
+                    name: s(ar, "Move to Trash", "نقل إلى سلة المهملات").into(),
+                    line: s(ar, "On this PC · restore for 30 days", "على هذا الحاسوب").into(),
                     on_press: (),
                 },
                 tick.map(|on| Check {

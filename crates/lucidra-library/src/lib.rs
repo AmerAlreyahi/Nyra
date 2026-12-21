@@ -81,6 +81,11 @@ pub enum Cmd {
     ListTrash(u64),
     /// Settings › Library › Smart categories › Folders: whether root `id` is tagged (AC-TAG-12d).
     SmartRoot(i64, bool),
+    /// "Delete all face data" (AC-PEOPLE-10): faces, people, names and the faces' `ml_done`.
+    DeleteFaceData,
+    /// A People action (name, merge, hide, not this person, the photo): answered by
+    /// [`Event::PeopleDone`].
+    People(people::cmd::PeopleCmd),
 }
 
 /// Why a folder was not added.
@@ -196,6 +201,10 @@ pub enum Event {
     Trash(trash::Summary),
     /// The Trash record's rows (newest first), for `Cmd::ListTrash(generation)`.
     TrashRows(u64, Arc<[trash::Row]>),
+    /// People or faces changed (a pass grouped faces, an action): the People pages read again.
+    People(people::FaceCounts),
+    /// What a People action did (the page keeps its undo).
+    PeopleDone(people::cmd::PeopleDone),
 }
 
 /// How the library works (Settings).
@@ -271,6 +280,15 @@ enum Msg {
     /// A tagging result to write; answered `true` once it is in the catalog (the driver goes on
     /// then, so a kill loses at most the item in hand).
     Tag(tagging::store::Write, mpsc::SyncSender<bool>),
+    /// A faces result to write, answered like [`Msg::Tag`].
+    Faces(tagging::store::FaceWrite, mpsc::SyncSender<bool>),
+    /// Group the faces without a person (AC-PEOPLE-3), answered `true` once applied.
+    Cluster(mpsc::SyncSender<bool>),
+    /// The grouping computed from a snapshot (off the writer), to apply in short batches.
+    ClusterApply(
+        Vec<(people::FaceId, people::PersonRef)>,
+        mpsc::SyncSender<bool>,
+    ),
     Shutdown,
 }
 
@@ -282,6 +300,16 @@ impl tagging::driver::Sink for TagSink {
     fn write(&self, w: tagging::store::Write) -> bool {
         let (ack, answer) = mpsc::sync_channel(1);
         self.0.send(Msg::Tag(w, ack)).is_ok() && answer.recv().unwrap_or(false)
+    }
+
+    fn write_faces(&self, w: tagging::store::FaceWrite) -> bool {
+        let (ack, answer) = mpsc::sync_channel(1);
+        self.0.send(Msg::Faces(w, ack)).is_ok() && answer.recv().unwrap_or(false)
+    }
+
+    fn cluster(&self) -> bool {
+        let (ack, answer) = mpsc::sync_channel(1);
+        self.0.send(Msg::Cluster(ack)).is_ok() && answer.recv().unwrap_or(false)
     }
 }
 
@@ -450,6 +478,15 @@ impl Core {
         (self.events)(e);
     }
 
+    /// Tells the app how many faces and people there are now (Settings › Face data, the People
+    /// pages read again).
+    fn emit_people(&self) {
+        let counts = db::open_reader(&self.data)
+            .and_then(|c| people::store::face_counts(&c))
+            .unwrap_or_default();
+        self.emit(Event::People(counts));
+    }
+
     fn run(self, rx: Receiver<Msg>) {
         // the catalog the last run left loads while the writer checks the file (an existing
         // catalog shows ~100 ms sooner at 100k items; a damaged one fails to load and is
@@ -485,6 +522,10 @@ impl Core {
                 .and_then(|c| tagging::pending::roots_off(&c))
                 .unwrap_or_default(),
         ));
+        // (merges that could still be undone when the last run ended are final now)
+        let mut writer = writer;
+        let _ = people::store::purge_merged(&mut writer, None);
+        self.emit_people();
         let mut run = Run {
             writer,
             gate: Arc::new(index::Gate::default()),
@@ -575,6 +616,42 @@ impl Core {
                     Msg::Cmd(cmd) => self.command(&mut run, cmd),
                     Msg::Tag(w, ack) => {
                         let _ = ack.send(run.writer.tag(&w).is_ok());
+                    }
+                    Msg::Faces(w, ack) => {
+                        let _ = ack.send(run.writer.tag_faces(&w).is_ok());
+                    }
+                    Msg::Cluster(ack) => {
+                        // the snapshot and the grouping run on a reader, not on this thread: the
+                        // writer stays free (scans, user actions) until the answer comes back
+                        let (data, tx) = (self.data.clone(), self.tx.clone());
+                        let spawned = std::thread::Builder::new()
+                            .name("lucidra-cluster".into())
+                            .spawn(move || {
+                                let found = db::open_reader(&data).and_then(|c| {
+                                    people::store::compute_assignments(
+                                        &c,
+                                        &people::Config::default(),
+                                    )
+                                });
+                                match found {
+                                    Ok(a) => {
+                                        let _ = tx.send(Msg::ClusterApply(a, ack));
+                                    }
+                                    Err(_) => {
+                                        let _ = ack.send(false);
+                                    }
+                                }
+                            });
+                        let _ = spawned;
+                    }
+                    Msg::ClusterApply(assignments, ack) => {
+                        let done = people::store::apply_cluster_assignments(
+                            &mut run.writer,
+                            &assignments,
+                            people::MIN_FACES,
+                        );
+                        let _ = ack.send(done.is_ok());
+                        self.emit_people();
                     }
                 }
                 msg = rx.try_recv().ok();
@@ -808,6 +885,23 @@ impl Core {
                     eprintln!("nyra: smart folder write failed: {e}");
                     self.emit(Event::WriteFailed(e.to_string()));
                 }
+            }
+            Cmd::DeleteFaceData => {
+                if let Err(e) = people::store::delete_all_face_data(&mut run.writer) {
+                    eprintln!("nyra: deleting face data failed: {e}");
+                    self.emit(Event::WriteFailed(e.to_string()));
+                }
+                self.emit_people();
+            }
+            Cmd::People(c) => {
+                match people::cmd::run(&mut run.writer, c) {
+                    Ok(done) => self.emit(Event::PeopleDone(done)),
+                    Err(e) => {
+                        eprintln!("nyra: people action failed: {e}");
+                        self.emit(Event::WriteFailed(e.to_string()));
+                    }
+                }
+                self.emit_people();
             }
             Cmd::Cancel => {
                 self.hold.lower(gate::USER);
