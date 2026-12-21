@@ -201,6 +201,41 @@ fn ac_tag_14_d_read_only_folder_skipped_and_counted_one_notice_per_root() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// AC-TAG-14d (unreadable is not empty): a folder that cannot be listed (unplugged, no access) is
+/// skipped and reported once; no write is attempted into it (before: one failed write per photo).
+#[cfg(unix)]
+#[test]
+fn ac_tag_14_d_unreadable_folder_is_skipped_not_treated_as_empty() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = temp("unreadable");
+    let pics = base.join("pics");
+    let hidden = pics.join("hidden");
+    let data = base.join("data");
+    std::fs::create_dir_all(&hidden).unwrap();
+    std::fs::write(hidden.join("a.png"), png(344, 100)).unwrap();
+    std::fs::write(hidden.join("b.png"), png(344, 100)).unwrap();
+
+    let mut h = Harness::start(&data, false);
+    h.lib.send(Cmd::AddRoot(pics.clone()));
+    h.settle(2);
+
+    let set = |m| std::fs::set_permissions(&hidden, std::fs::Permissions::from_mode(m)).unwrap();
+    set(0o000);
+    let listable = std::fs::read_dir(&hidden).is_ok(); // running as root
+    h.sidecar_idle = false;
+    h.lib.send(Cmd::SetXmp(true));
+    h.settle_sidecars();
+    set(0o755);
+
+    if !listable {
+        assert_eq!(h.sidecar_failed.len(), 1, "one notice per root");
+        assert_eq!(h.sidecar_failed[0].1, 1, "the folder, once, not each photo");
+        assert!(h.sidecar_failed[0].2[0].contains("hidden"));
+    }
+    assert!(!xmp::sidecar_path(&hidden.join("a.png")).exists());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn ac_tag_14_e_moved_photo_gets_new_sidecar_and_old_is_never_deleted() {
     let base = temp("move");
@@ -511,7 +546,7 @@ fn ac_tag_17_sidecar_write_median_under_2ms() {
     for i in 0..1000 {
         let p = xmp::sidecar_path(&dir.join(format!("IMG_{i:04}.jpg")));
         let t0 = Instant::now();
-        xmp::write::write_atomic_sidecar(&p, &bytes).unwrap();
+        xmp::write::write_atomic_sidecar(&p, &bytes, xmp::write::Expect::Absent).unwrap();
         times.push(t0.elapsed());
     }
     times.sort();

@@ -15,10 +15,11 @@ use crate::gate::Gate;
 use crate::kind::{self, Kind};
 use crate::pathbytes;
 
-use super::{content_hash, is_xmp_name, read, sidecar_path, stem_sidecar_path, write};
+use super::write::Expect;
+use super::{
+    content_hash, is_xmp_name, read, read_bounded, sidecar_path, stem_sidecar_path, write,
+};
 
-/// Maximum sidecar file size Nyra reads during a pass (16 MiB).
-const MAX_SIDECAR_BYTES: u64 = 16 << 20;
 /// Maximum DB updates buffered before flushing to `lucidra-db`.
 const BATCH_SIZE: usize = 256;
 /// Minimum interval between UI progress callbacks (~10 updates/s).
@@ -115,7 +116,7 @@ pub fn run(db_dir: PathBuf, hooks: &Hooks<'_>) {
     }
     (hooks.on_progress)(0, total);
 
-    let mut dir_cache: HashMap<PathBuf, DirIndex> = HashMap::new();
+    let mut dir_cache: HashMap<PathBuf, Option<DirIndex>> = HashMap::new();
     let mut current_root: Option<i64> = None;
     let mut batch = DbBatch::default();
     let mut failures: HashMap<i64, (u64, Vec<String>)> = HashMap::new();
@@ -284,7 +285,7 @@ fn process_photo(
     photo: &PhotoRow,
     asset_tags: Option<&AssetTags>,
     db_entry: Option<&[Option<DbSidecar>; 2]>,
-    dir_cache: &mut HashMap<PathBuf, DirIndex>,
+    dir_cache: &mut HashMap<PathBuf, Option<DirIndex>>,
     batch: &mut DbBatch,
     failures: &mut HashMap<i64, (u64, Vec<String>)>,
 ) {
@@ -292,9 +293,18 @@ fn process_photo(
     let Some(parent) = full_photo.parent() else {
         return;
     };
-    let dir_idx = dir_cache
-        .entry(parent.to_path_buf())
-        .or_insert_with(|| scan_dir(parent));
+    if !dir_cache.contains_key(parent) {
+        // An unreadable folder (unplugged, no permission) is not "no sidecars": skip its photos
+        // and report it once, so nothing is written there on a wrong picture of the folder.
+        let scanned = scan_dir(parent);
+        if let Err(e) = &scanned {
+            record_failure(failures, photo.root_id, parent, &e.to_string());
+        }
+        dir_cache.insert(parent.to_path_buf(), scanned.ok());
+    }
+    let Some(dir_idx) = dir_cache.get(parent).and_then(Option::as_ref) else {
+        return;
+    };
 
     let xmp0_path = sidecar_path(&full_photo);
     let xmp0_name = xmp0_path.file_name().map(norm_os_key);
@@ -423,7 +433,7 @@ fn process_photo(
         };
         let new_hash = content_hash(&new_bytes);
         if new_hash != disk_hash {
-            match write_and_stat(&xmp0_path, &new_bytes) {
+            match write_and_stat(&xmp0_path, &new_bytes, Expect::Hash(disk_hash)) {
                 Ok((size, mtime)) => batch.sidecar_upserts.push(SidecarRow {
                     root_id: photo.root_id,
                     rel_path: photo.rel_path.clone(),
@@ -432,6 +442,9 @@ fn process_photo(
                     mtime,
                     written_hash: Some(new_hash),
                 }),
+                // Edited by another app since we read it: not ours to overwrite; the next pass
+                // sees the new size/mtime and merges it.
+                Err(e) if write::is_changed(&e) => {}
                 Err(e) => record_failure(failures, photo.root_id, &xmp0_path, &e.to_string()),
             }
         } else if let Some((sz0, mt0)) = disk_0 {
@@ -447,7 +460,7 @@ fn process_photo(
     } else if disk_0.is_none() && !active_en.is_empty() {
         let new_bytes = write::render_new(&photo.asset_id, &active_en);
         let new_hash = content_hash(&new_bytes);
-        match write_and_stat(&xmp0_path, &new_bytes) {
+        match write_and_stat(&xmp0_path, &new_bytes, Expect::Absent) {
             Ok((size, mtime)) => batch.sidecar_upserts.push(SidecarRow {
                 root_id: photo.root_id,
                 rel_path: photo.rel_path.clone(),
@@ -456,6 +469,8 @@ fn process_photo(
                 mtime,
                 written_hash: Some(new_hash),
             }),
+            // Another app created it meanwhile: leave it, the next pass reads it.
+            Err(e) if write::is_changed(&e) => {}
             Err(e) => record_failure(failures, photo.root_id, &xmp0_path, &e.to_string()),
         }
     }
@@ -482,8 +497,12 @@ fn active_categories(photo: &PhotoRow, asset_tags: Option<&AssetTags>) -> Vec<&'
     out
 }
 
-fn write_and_stat(sidecar_path: &Path, bytes: &[u8]) -> std::io::Result<(i64, i64)> {
-    write::write_atomic_sidecar(sidecar_path, bytes)?;
+fn write_and_stat(
+    sidecar_path: &Path,
+    bytes: &[u8],
+    expect: Expect,
+) -> std::io::Result<(i64, i64)> {
+    write::write_atomic_sidecar(sidecar_path, bytes, expect)?;
     let meta = fs::metadata(sidecar_path)?;
     let mtime = meta
         .modified()
@@ -493,27 +512,10 @@ fn write_and_stat(sidecar_path: &Path, bytes: &[u8]) -> std::io::Result<(i64, i6
     Ok((meta.len() as i64, mtime))
 }
 
-fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
-    use std::io::Read;
-    let f = fs::File::open(path)?;
-    let meta = f.metadata()?;
-    if meta.len() > MAX_SIDECAR_BYTES {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "sidecar larger than 16 MiB",
-        ));
-    }
-    let mut buf = Vec::with_capacity(meta.len() as usize);
-    f.take(MAX_SIDECAR_BYTES).read_to_end(&mut buf)?;
-    Ok(buf)
-}
-
-fn scan_dir(dir: &Path) -> DirIndex {
+fn scan_dir(dir: &Path) -> std::io::Result<DirIndex> {
     let mut idx = DirIndex::default();
-    let Ok(entries) = fs::read_dir(dir) else {
-        return idx;
-    };
-    for entry in entries.flatten() {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
         let Ok(ft) = entry.file_type() else { continue };
         if !ft.is_file() {
             continue;
@@ -538,7 +540,7 @@ fn scan_dir(dir: &Path) -> DirIndex {
             *idx.stems.entry(norm_os_key(stem)).or_insert(0) += 1;
         }
     }
-    idx
+    Ok(idx)
 }
 
 fn norm_os_key(s: &OsStr) -> OsString {
