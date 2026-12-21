@@ -102,6 +102,39 @@ pub fn row_from_thumb(thumb: &crate::image::Rgba, side: u32) -> Option<crate::im
     })
 }
 
+/// A person's picture (docs/specs/people.md AC-PEOPLE-4): the square around a face box (`x y w h`,
+/// shares 0..1 of the picture) with some of its surroundings, `side` px (never scaled up). `None`
+/// for an empty picture or box.
+pub fn face_from_thumb(
+    thumb: &crate::image::Rgba,
+    face: [f32; 4],
+    side: u32,
+) -> Option<crate::image::Rgba> {
+    let src = image::RgbaImage::from_raw(thumb.width, thumb.height, thumb.pixels.clone())?;
+    let (w, h) = (thumb.width as f32, thumb.height as f32);
+    let [fx, fy, fw, fh] = face;
+    if w < 1.0 || h < 1.0 || fw <= 0.0 || fh <= 0.0 {
+        return None;
+    }
+    // a square 1.5 x the face's long side, centred on the face, kept inside the picture
+    let edge = (fw * w).max(fh * h) * 1.5;
+    let edge = edge.min(w).min(h).max(1.0);
+    let cx = (fx + fw / 2.0) * w;
+    let cy = (fy + fh / 2.0) * h;
+    let x0 = (cx - edge / 2.0).clamp(0.0, w - edge);
+    let y0 = (cy - edge / 2.0).clamp(0.0, h - edge);
+    let e = edge.round().max(1.0) as u32;
+    let crop = image::imageops::crop_imm(&src, x0.round() as u32, y0.round() as u32, e, e)
+        .to_image();
+    let side = side.min(e);
+    let out = image::imageops::resize(&crop, side, side, FilterType::Triangle);
+    Some(crate::image::Rgba {
+        width: side,
+        height: side,
+        pixels: out.into_raw(),
+    })
+}
+
 /// The mean RGB of RGBA pixels.
 fn mean(px: &[u8]) -> [u8; 3] {
     let n = (px.len() / 4).max(1) as u64;

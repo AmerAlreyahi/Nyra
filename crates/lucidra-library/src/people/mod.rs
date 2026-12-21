@@ -5,6 +5,7 @@
 pub mod cluster;
 pub mod embed;
 pub mod store;
+pub mod view;
 
 pub use cluster::{
     Assigned, AssignedF16, Config, Extras, FaceId, MATCH_SIM, MAX_DISTANCE, MIN_FACE_PX, MIN_FACES,

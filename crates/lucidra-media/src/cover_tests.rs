@@ -40,3 +40,21 @@ fn ac_audio_5_junk_and_other_formats_give_nothing() {
     cut.truncate(cut.len() / 2);
     assert_eq!(decode(&cut, 1.0), None);
 }
+
+/// AC-PEOPLE-4b: the person's picture is a square around the face, inside the picture, never
+/// larger than asked; an empty box is none.
+#[test]
+fn ac_people_4_face_from_thumb_is_a_square_around_the_face() {
+    let px: Vec<u8> = (0..320 * 240).flat_map(|_| [10u8, 20, 30, 255]).collect();
+    let thumb = crate::image::Rgba { width: 320, height: 240, pixels: px };
+    let out = face_from_thumb(&thumb, [0.4, 0.3, 0.2, 0.3], 96).unwrap();
+    assert_eq!((out.width, out.height), (96, 96));
+    assert_eq!(out.pixels.len(), 96 * 96 * 4);
+    // a face at the very edge still gives a square inside the picture
+    assert!(face_from_thumb(&thumb, [0.0, 0.0, 0.1, 0.1], 112).is_some());
+    assert!(face_from_thumb(&thumb, [0.9, 0.9, 0.1, 0.1], 112).is_some());
+    assert!(face_from_thumb(&thumb, [0.4, 0.3, 0.0, 0.3], 112).is_none());
+    // a small thumbnail is never scaled up
+    let small = face_from_thumb(&thumb, [0.4, 0.4, 0.05, 0.05], 112).unwrap();
+    assert!(small.width < 112);
+}

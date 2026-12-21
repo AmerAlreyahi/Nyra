@@ -24,6 +24,11 @@ pub enum Route {
     Storage,
     Trash,
     Category(&'static str),
+    /// The People page (docs/specs/people.md AC-PEOPLE-4), and the hidden people's page.
+    People,
+    PeopleHidden,
+    /// One person's page (a permanent `people.id`).
+    Person(i64),
 }
 
 /// What a page that is not built yet will hold: its empty state says so, honestly (polish
@@ -40,7 +45,7 @@ pub enum Soon {
 }
 
 impl Route {
-    pub const ALL: [Route; 14] = [
+    pub const ALL: [Route; 16] = [
         Route::Timeline,
         Route::Folders,
         Route::Albums,
@@ -55,6 +60,8 @@ impl Route {
         Route::Wallpapers,
         Route::Storage,
         Route::Trash,
+        Route::People,
+        Route::PeopleHidden,
     ];
 
     /// Its id in the settings file (`last_route`): stable, never shown.
@@ -75,6 +82,9 @@ impl Route {
             Route::Storage => "storage",
             Route::Trash => "trash",
             Route::Category(_) => "category",
+            Route::People => "people",
+            Route::PeopleHidden => "people-hidden",
+            Route::Person(_) => "person",
         }
     }
 
@@ -82,6 +92,8 @@ impl Route {
     pub fn setting_id(self) -> String {
         match self {
             Route::Category(id) => format!("category:{id}"),
+            // (a person page is not come back to: the People page is)
+            Route::Person(_) => Route::People.id().to_string(),
             _ => self.id().to_string(),
         }
     }
@@ -112,6 +124,7 @@ impl Route {
             Route::Storage => "nav-storage",
             Route::Trash => "nav-trash",
             Route::Category(_) => "nav-smart-albums",
+            Route::People | Route::PeopleHidden | Route::Person(_) => "nav-people",
         }
     }
 
@@ -131,6 +144,9 @@ impl Route {
             Route::Wallpapers => Icon::Wallpaper,
             Route::Storage => Icon::HardDrive,
             Route::Trash => Icon::Trash,
+            // ponytail: lucide "users" is not in the kit's font subset yet (D7 of the PR); the
+            // face-like Eye stands in until the glyph is added.
+            Route::People | Route::PeopleHidden | Route::Person(_) => Icon::Eye,
         }
     }
 
@@ -152,6 +168,8 @@ impl Route {
             Route::Trash => s.trash,
             Route::Category(id) => lucidra_library::categories::by_id(id)
                 .map_or(s.smart_albums, |c| c.name(s.app_name == "نيرا")),
+            Route::People | Route::Person(_) => s.people,
+            Route::PeopleHidden => s.people_hidden_t,
         }
     }
 
