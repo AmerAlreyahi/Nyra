@@ -79,8 +79,8 @@ fn pairs_prf(truth: &[i32], got: &[Option<usize>]) -> (f64, f64, usize) {
 fn enc(e: &[f32; DIM]) -> [u16; DIM] {
     let b = encode_f16_le(e);
     let mut w = [0u16; DIM];
-    for (i, c) in b.chunks_exact(2).enumerate() {
-        w[i] = u16::from_le_bytes([c[0], c[1]]);
+    for (i, c) in b.as_chunks::<2>().0.iter().enumerate() {
+        w[i] = u16::from_le_bytes(*c);
     }
     w
 }

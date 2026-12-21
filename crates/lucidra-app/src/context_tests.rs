@@ -349,7 +349,6 @@ fn ac_ctx_1_the_edit_menu_cuts_and_pastes_on_char_boundaries() {
 /// adds the cover and "Not this person" to the Timeline's rows.
 #[test]
 fn ac_people_4_the_person_menu_and_a_person_pages_photo_rows() {
-    use crate::route::Route;
     let s = State::new(Settings::default());
     let acts = |place: &Place, s: &State| {
         rows(place, s)

@@ -276,12 +276,10 @@ impl Library {
             _ => None,
         };
         // (the page shows the new state: the open person's photos, and the list, are read again)
-        match (
-            self.category.id == PERSON,
-            self.people.person.as_ref().map(|p| p.id),
-        ) {
-            (true, Some(id)) => self.open_person(id),
-            _ => {}
+        if self.category.id == PERSON
+            && let Some(id) = self.people.person.as_ref().map(|p| p.id)
+        {
+            self.open_person(id);
         }
     }
 }
