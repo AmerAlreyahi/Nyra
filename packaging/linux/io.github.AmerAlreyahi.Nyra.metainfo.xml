@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright Nyra contributors -->
+<component type="desktop-application">
+  <id>io.github.AmerAlreyahi.Nyra</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Nyra</name>
+  <summary>Photos, videos and music, fast and offline</summary>
+  <summary xml:lang="ar">الصور والفيديو والموسيقى، بسرعة ودون اتصال</summary>
+  <developer id="io.github.ameralreyahi">
+    <name>AmerAlreyahi</name>
+  </developer>
+  <description>
+    <p>Open any photo, video or song instantly, and turn the folders you already have into a fast, searchable
+      library. No cloud, no import step, no account.</p>
+    <ul>
+      <li>Viewer for JPEG, PNG, WebP, AVIF, JPEG XL, HEIC, GIF, SVG and RAW</li>
+      <li>Hardware-decoded video and audio with subtitles, chapters and gapless music</li>
+      <li>A timeline and instant search over your own folders, without copying files</li>
+      <li>Smart categories and optional face grouping, computed on your PC</li>
+      <li>Select many with one Undo, and a 30-day Trash</li>
+      <li>Saver mode, automatic updates, Arabic and English with right-to-left layout</li>
+    </ul>
+    <p>No telemetry and no network use you didn't ask for; the update check can be switched off.</p>
+  </description>
+  <launchable type="desktop-id">nyra.desktop</launchable>
+  <url type="homepage">https://github.com/AmerAlreyahi/Nyra</url>
+  <url type="bugtracker">https://github.com/AmerAlreyahi/Nyra/issues</url>
+  <url type="vcs-browser">https://github.com/AmerAlreyahi/Nyra</url>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <screenshots>
+    <screenshot type="default"><caption>Your whole library on one timeline</caption><image>https://raw.githubusercontent.com/AmerAlreyahi/Nyra/main/docs/screenshots/01-timeline-dark.png</image></screenshot>
+    <screenshot><caption>Photos open in milliseconds</caption><image>https://raw.githubusercontent.com/AmerAlreyahi/Nyra/main/docs/screenshots/02-viewer-dark.png</image></screenshot>
+    <screenshot><caption>Gapless music with Up next</caption><image>https://raw.githubusercontent.com/AmerAlreyahi/Nyra/main/docs/screenshots/06-song-upnext-dark.png</image></screenshot>
+    <screenshot><caption>Video player</caption><image>https://raw.githubusercontent.com/AmerAlreyahi/Nyra/main/docs/screenshots/08-player-dark.png</image></screenshot>
+    <screenshot><caption>Instant search</caption><image>https://raw.githubusercontent.com/AmerAlreyahi/Nyra/main/docs/screenshots/09-search-dark.png</image></screenshot>
+    <screenshot><caption>Arabic, right to left</caption><image>https://raw.githubusercontent.com/AmerAlreyahi/Nyra/main/docs/screenshots/20-timeline-arabic-dark.png</image></screenshot>
+  </screenshots>
+  <releases>
+    <release version="0.1.0" date="2026-12-24">
+      <description>
+        <p>The first public release: smart categories, optional People, select many with one Undo, a 30-day Trash,
+          Saver mode, a new Settings layout, a welcome guide and automatic updates.</p>
+      </description>
+    </release>
+  </releases>
+</component>
