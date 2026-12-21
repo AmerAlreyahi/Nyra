@@ -661,6 +661,7 @@
   "tr_confirm_action": "Esvaziar a Lixeira",
   "tr_confirm_foot": "Não pode ser desfeito",
   "tr_emptied_n": "{} excluídos permanentemente",
+  "tr_empty_failed_n": "Não foi possível excluir {}; continuam na Lixeira.",
   "tr_kept_offline_n": "{} itens em uma unidade desconectada ficam até ela voltar.",
   "tr_left_two": "Restam 2 dias",
   "tr_left_few": "Restam {} dias",

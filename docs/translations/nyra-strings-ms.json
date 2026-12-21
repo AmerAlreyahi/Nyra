@@ -661,6 +661,7 @@
   "tr_confirm_action": "Kosongkan Tong Sampah",
   "tr_confirm_foot": "Tidak boleh dibuat asal",
   "tr_emptied_n": "{} dipadam selama-lamanya",
+  "tr_empty_failed_n": "{} tidak dapat dipadam dan kekal dalam Tong Sampah.",
   "tr_kept_offline_n": "{} item pada pemacu terputus kekal sehingga ia kembali.",
   "tr_left_two": "Tinggal 2 hari",
   "tr_left_few": "Tinggal {} hari",
