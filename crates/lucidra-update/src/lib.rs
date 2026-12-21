@@ -7,6 +7,7 @@
 //! Nothing is installed that is not signed with a key in [`keys`]; any failure deletes the staged
 //! file and leaves the installed files as they were.
 pub mod apply;
+pub(crate) mod atomic_file;
 pub mod channel;
 pub mod download;
 pub mod error;

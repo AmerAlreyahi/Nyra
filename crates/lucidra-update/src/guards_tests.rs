@@ -117,3 +117,14 @@ fn ac_upd_1_every_installer_writes_its_channel_file() {
         assert!(ci.contains(line), "ci.yml: {line}");
     }
 }
+
+/// Guard: the journal and the state file are replaced through `crate::atomic_file`, never
+/// `std::fs::write` (it truncates first: a crash or a full disk would lose the rollback state).
+#[test]
+fn ac_upd_guard_state_files_are_written_atomically() {
+    for f in ["src/apply/pending.rs", "src/state.rs"] {
+        let src = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(f)).unwrap();
+        assert!(src.contains("atomic_file::write"), "{f}");
+        assert!(!src.contains("fs::write("), "{f} truncates in place");
+    }
+}
