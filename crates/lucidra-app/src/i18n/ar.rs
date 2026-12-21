@@ -673,6 +673,7 @@ pub static AR: Strings = Strings {
     tr_confirm_action: "إفراغ المهملات",
     tr_confirm_foot: "لا يمكن التراجع",
     tr_emptied_n: "حُذف {} نهائيًا",
+    tr_empty_failed_n: "تعذّر حذف {} وبقيت في سلة المهملات.",
     tr_kept_offline_n: "تبقى {} عناصر على قرص غير متصل حتى يعود.",
     tr_left_two: "بقي يومان",
     tr_left_few: "بقيت {} أيام",

@@ -477,6 +477,19 @@ fn ac_id_8_an_item_missing_for_29_days_23_hours_is_kept_and_at_30_days_purged_wi
 }
 
 #[test]
+fn ac_trash_1_gone_paths_of_an_item_in_nyras_trash_outlive_the_grace_period() {
+    let (mut rig, id, dir, item) = gone_one("trash-keeps-paths");
+    let then = lucidra_library::db::now_ms() - 40 * DAY_MS;
+    rig.exec(&format!(
+        "UPDATE gone_paths SET gone_at = {then};
+         INSERT INTO trash(asset_id, path, size, trashed_at) VALUES('{item}', x'61', 1, {then});"
+    ));
+    rig.scan(id, &dir);
+    assert_eq!(rig.sql::<i64>("SELECT count(*) FROM gone_paths"), 1);
+    assert_eq!(rig.items(), 1, "the trashed item is kept too");
+}
+
+#[test]
 fn ac_id_8_forget_missing_purges_at_once_and_only_the_missing() {
     let (mut rig, id, dir, _item) = gone_one("forget");
     write(&dir.join("live.jpg"), &jpeg(8, 6, 5), 10);

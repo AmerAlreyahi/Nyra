@@ -174,8 +174,12 @@ fn purge_before(conn: &Connection, device: &str, before: i64) -> rusqlite::Resul
         conn.prepare_cached("DELETE FROM assets WHERE id = ?1")?
             .execute(params![id])?;
     }
-    conn.prepare_cached("DELETE FROM gone_paths WHERE gone_at <= ?1")?
-        .execute(params![before])?;
+    // (the old paths of an item Nyra's Trash still keeps stay: restoring finds its item by them)
+    conn.prepare_cached(
+        "DELETE FROM gone_paths WHERE gone_at <= ?1 \
+         AND asset_id NOT IN (SELECT asset_id FROM trash WHERE asset_id IS NOT NULL)",
+    )?
+    .execute(params![before])?;
     Ok(old.len())
 }
 

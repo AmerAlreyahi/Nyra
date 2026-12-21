@@ -151,7 +151,7 @@ strings! {
     // selection, the delete card and the Undo toast (docs/specs/selection.md)
     sel_n, sel_hint, sel_all, sel_done, sel_day, sel_day_off, sel_favorite, sel_unfavorite, sel_trash, sel_clear, m_select, m_move_trash, m_move_n_trash, tr_items_n, tr_sub, tr_dont_ask, ask_trash, ask_trash_d, kw_ask_trash, un_moved, un_all, un_failed_n,
     // Nyra's Trash (docs/specs/trash.md)
-    tr_restore, tr_restore_all, tr_empty_btn, tr_note, tr_note_d, tr_ago_now, tr_ago_today, tr_ago_yesterday, tr_ago_days, tr_left_days, tr_left_tomorrow, tr_left_today, tr_offline, tr_empty_title, tr_empty_d, tr_restored_n, tr_restore_failed_n, tr_confirm_title, tr_confirm_body, tr_confirm_action, tr_confirm_foot, tr_emptied_n, tr_kept_offline_n,
+    tr_restore, tr_restore_all, tr_empty_btn, tr_note, tr_note_d, tr_ago_now, tr_ago_today, tr_ago_yesterday, tr_ago_days, tr_left_days, tr_left_tomorrow, tr_left_today, tr_offline, tr_empty_title, tr_empty_d, tr_restored_n, tr_restore_failed_n, tr_confirm_title, tr_confirm_body, tr_confirm_action, tr_confirm_foot, tr_emptied_n, tr_empty_failed_n, tr_kept_offline_n,
     tr_left_two, tr_left_few, tr_ago_two, tr_ago_few,
 }
 

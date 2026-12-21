@@ -666,6 +666,7 @@ pub static FR: Strings = Strings {
     tr_confirm_action: "Vider la corbeille",
     tr_confirm_foot: "Action irréversible",
     tr_emptied_n: "{} supprimés définitivement",
+    tr_empty_failed_n: "Impossible de supprimer {} : ils restent dans la corbeille.",
     tr_kept_offline_n: "{} éléments sur un disque déconnecté restent jusqu'à son retour.",
     tr_left_two: "2 jours restants",
     tr_left_few: "{} jours restants",
