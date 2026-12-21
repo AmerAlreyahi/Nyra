@@ -95,9 +95,13 @@ impl State {
                 self.set_rows(rows.clone());
                 if std::mem::take(&mut self.trash.sweep_wanted) {
                     self.trash.last_sweep = Some(super::now_ms());
-                    let now = super::now_ms();
+                    let wall = super::now_ms();
                     tasks.push(Task::perform(
                         crate::jobs::blocking("lucidra-trash-sweep", move || {
+                            // (the expiry reads the trash clock, not the wall: a jump forward
+                            // must not empty the Trash)
+                            let now = lucidra_core::paths::data_dir()
+                                .map_or(wall, |d| crate::trash_clock::now(&d, wall));
                             files::sweep(rows.to_vec(), now)
                         }),
                         |r| Message::Trash(Msg::Swept(r.unwrap_or_default())),

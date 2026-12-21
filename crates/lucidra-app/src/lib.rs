@@ -36,6 +36,7 @@ pub mod smart;
 pub mod storage;
 pub mod trace;
 pub mod trash;
+pub mod trash_clock;
 pub mod undo;
 pub mod updates;
 pub mod video;
