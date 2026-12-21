@@ -253,3 +253,29 @@ fn ac_people_1_golden_settings_rows() {
     lucidra_kit::themes::set(&lucidra_kit::themes::SAPPHIRE);
     assert!(failed.is_empty(), "{failed:#?}");
 }
+
+/// Budget (docs/specs/people.md): the People page with 1,000 people builds its first frame in
+/// 16 ms and scrolls without building more than the rows near the screen. A measurement, not a
+/// gate on a slow machine: run with `--release --ignored --nocapture`.
+#[test]
+#[ignore = "a release-mode measurement"]
+fn ac_people_budget_page_open_and_scroll_with_1000_people() {
+    let mut s = state(true);
+    show_list(&mut s, list(1000, 2));
+    let time = |s: &State, n: u32| {
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            std::hint::black_box(lucidra_app::view::view(s));
+        }
+        t.elapsed().as_secs_f64() * 1000.0 / f64::from(n)
+    };
+    let top = time(&s, 50);
+    let mut worst: f64 = 0.0;
+    for k in 0..40 {
+        s.library.people.scroll = (k as f32 * 1500.0, 800.0);
+        worst = worst.max(time(&s, 3));
+    }
+    eprintln!(
+        "people page, 1000 people: view build {top:.2} ms at the top, {worst:.2} ms worst over 40 scroll offsets"
+    );
+}

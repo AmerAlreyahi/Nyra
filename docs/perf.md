@@ -1355,3 +1355,21 @@ all tags were acceptable; no category has 10 samples, so the rule (>= 10 samples
 < 0.70 hides a category) hides none. `cats::DISABLED` is empty. The measuring tool is
 `ac_tag_9_category_precision_on_an_evaluation_set` (`NYRA_EVAL_CSV`); the owner's 500-photo run
 decides.
+
+## Faces (People, 2026-12-22)
+
+Measured on an Intel Core Ultra 7 265KF, Linux x86-64, release build, one thread, models YuNet static
+320 and SFace fp32 (tract 0.23.11), a public-domain 320 px portrait (`crates/lucidra-tag/tests/faces_real.rs`).
+
+| Measure | Budget | Measured |
+|---|---|---|
+| YuNet detect, 320 thumbnail, no face | <= 6 ms / image | 4.9 ms |
+| Align + SFace per face | <= 28 ms / face | 22.8 ms |
+| One image with one face, end to end in the helper (without the JPEG decode of the app side) | - | 27.8 ms, about 2,100 images a minute on one thread |
+| Helper peak RSS with both models loaded | - | 117 MB (`VmHWM`, 119,660 kB) |
+| Grouping pass: 1,000 new faces against 100,000 stored | <= 2 s | 1.61 s (`people_perf`, reader thread; the writer applies in batches of 256) |
+| People page, 1,000 people: element tree for the first frame / worst of 40 scroll offsets | <= 16 ms | 0.13 ms / 0.03 ms (only the rows near the screen are built; layout and draw are not in this number) |
+
+The detector reads the 320 thumbnail; with a cached 640 or 1280 rendition the face is aligned and embedded from
+that one (no extra detection). Calibration values still to measure on LFW and on family photos: the match margin
+(0.03) and the seed size (64 px), see `docs/specs/people.md`.

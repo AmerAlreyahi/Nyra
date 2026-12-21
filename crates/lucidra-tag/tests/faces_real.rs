@@ -41,13 +41,31 @@ fn ac_people_2_faces_are_found_and_the_same_person_matches() {
     assert!((n - 1.0).abs() < 1e-3);
     let s = cos(&a[0].embedding, &b[0].embedding);
     assert!(s >= 0.56, "same person similarity {s}");
-    // timing for docs/perf.md
-    let t = std::time::Instant::now();
-    for _ in 0..10 {
-        f.find(&load("astronaut-320.jpg"), None).unwrap();
-    }
+    // numbers for docs/perf.md: a picture with no face is the detector alone; the difference to a
+    // picture with one face is the alignment and SFace
+    let img = load("astronaut-320.jpg");
+    let blank = lucidra_media::image::Rgba {
+        width: 320,
+        height: 320,
+        pixels: vec![128; 320 * 320 * 4],
+    };
+    let time = |im: &lucidra_media::image::Rgba| {
+        let t = std::time::Instant::now();
+        for _ in 0..20 {
+            f.find(im, None).unwrap();
+        }
+        t.elapsed().as_secs_f64() * 50.0
+    };
+    let (none, one) = (time(&blank), time(&img));
+    let rss = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("VmHWM"))
+                .map(str::to_string)
+        });
     eprintln!(
-        "find (1 face): {:.1} ms/image",
-        t.elapsed().as_secs_f64() * 100.0
+        "faces: detect only {none:.2} ms/image; with 1 face {one:.2} ms; per face {:.2} ms; {rss:?}",
+        one - none
     );
 }

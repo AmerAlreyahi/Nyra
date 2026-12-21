@@ -621,14 +621,14 @@ pub fn rename_person(
     }
     let assets = person_asset_ids(&tx, person_id)?;
     search::fts::reindex_all(&tx, &assets)?;
-    let payload = name.as_deref().map(|s| format!("{{\"name\":{}}}", js(s)));
+    // (the id only: the log never holds a person's name, so deleting face data leaves none)
     log_change(
         &tx,
         w.device(),
         "person",
         &person_id.0.to_string(),
         "rename",
-        payload.as_deref(),
+        None,
     )?;
     tx.commit()?;
     Ok(true)
@@ -1038,6 +1038,11 @@ pub fn delete_all_face_data(w: &mut Writer) -> rusqlite::Result<()> {
         tx.execute("DELETE FROM face_rejects", [])?;
         tx.execute("DELETE FROM faces", [])?;
         tx.execute("DELETE FROM people", [])?;
+        // (nothing of a person stays in the change log either)
+        tx.execute(
+            "DELETE FROM change_log WHERE entity IN ('person', 'people', 'faces', 'face')",
+            [],
+        )?;
         tx.execute("DELETE FROM ml_done WHERE job = ?1", params![ML_JOB_FACES])?;
 
         search::fts::reindex_all(&tx, &affected)?;

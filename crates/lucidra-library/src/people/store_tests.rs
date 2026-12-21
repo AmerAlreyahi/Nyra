@@ -587,3 +587,60 @@ fn ac_people_4_the_list_and_a_person_page_read_live_photos_only() {
     assert_eq!(list.people[0].photos, 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// AC-PEOPLE-10: after "Delete all face data" no row of any table, the change log included, still
+/// holds a person's name.
+#[test]
+fn ac_people_10_a_name_does_not_survive_delete_all_face_data() {
+    let dir = temp("name-gone");
+    let (mut w, _) = db::open(&dir, db::BUSY).unwrap();
+    let r = w.add_root(Path::new("/pics")).unwrap().unwrap();
+    w.apply(&[
+        put_photo(r.id, "a.jpg", 1, Some(1_700_000_000)),
+        put_photo(r.id, "b.jpg", 2, Some(1_700_000_100)),
+        put_photo(r.id, "c.jpg", 3, Some(1_700_000_200)),
+    ])
+    .unwrap();
+    for b in 1u8..=3 {
+        record_asset_faces(
+            &mut w,
+            &ident::hex(&[b; 32]),
+            "m",
+            "c",
+            &[face(96, 0.95, basis(0))],
+        )
+        .unwrap();
+    }
+    cluster_unassigned(&mut w, &Config::default()).unwrap();
+    let p = list_people(w.conn(), false).unwrap()[0].id;
+    rename_person(&mut w, p, Some("Zzyzx Quillfeather")).unwrap();
+    delete_all_face_data(&mut w).unwrap();
+    let conn = w.conn();
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    for t in tables {
+        let cols: Vec<String> = conn
+            .prepare(&format!("SELECT name FROM pragma_table_info('{t}')"))
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        for c in cols {
+            let n: i64 = conn
+                .query_row(
+                    &format!("SELECT count(*) FROM \"{t}\" WHERE CAST(\"{c}\" AS TEXT) LIKE '%Quillfeather%'"),
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0);
+            assert_eq!(n, 0, "{t}.{c} still holds the name");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
