@@ -46,7 +46,7 @@ pub fn load(updates: &Path) -> State {
 /// Saves `state` (temp file, fsync, rename: never half a file).
 pub fn save(updates: &Path, state: &State) -> std::io::Result<()> {
     std::fs::create_dir_all(updates)?;
-    lucidra_core::atomic_file::write(
+    crate::atomic_file::write(
         &file(updates),
         &serde_json::to_vec(state).map_err(std::io::Error::other)?,
     )

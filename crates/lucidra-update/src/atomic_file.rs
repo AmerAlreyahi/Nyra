@@ -2,7 +2,7 @@
 //! Replace a small state file without ever leaving half of it: write a temp file next to it,
 //! flush it to the disk, rename it over the old one. A crash or a full disk leaves the old file
 //! (or the new one), never a truncated one. The one place for it (`std::fs::write` truncates
-//! first); journals and state files use this.
+//! first); the journal and state files use this.
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
