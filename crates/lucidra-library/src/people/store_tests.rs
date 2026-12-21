@@ -114,7 +114,7 @@ fn ac_people_3_c_compare_and_set_apply_user_action_wins() {
         &ident::hex(&[1; 32]),
         "m",
         "c",
-        &[face(48, 0.95, basis(0))],
+        &[face(96, 0.95, basis(0))],
     )
     .unwrap()[0];
     w.conn()
@@ -136,7 +136,7 @@ fn ac_people_3_c_compare_and_set_apply_user_action_wins() {
         &ident::hex(&[2; 32]),
         "m",
         "c",
-        &[face(48, 0.95, basis(0))],
+        &[face(96, 0.95, basis(0))],
     )
     .unwrap()[0];
     let f3 = record_asset_faces(
@@ -144,7 +144,7 @@ fn ac_people_3_c_compare_and_set_apply_user_action_wins() {
         &ident::hex(&[3; 32]),
         "m",
         "c",
-        &[face(48, 0.95, basis(0))],
+        &[face(96, 0.95, basis(0))],
     )
     .unwrap()[0];
 
@@ -226,7 +226,7 @@ fn ac_people_4_5_6_grid_person_photos_name_and_search() {
         &ident::hex(&[1; 32]),
         "m",
         "c",
-        &[face(36, 0.91, basis(0)), face(64, 0.99, basis(0))],
+        &[face(36, 0.91, basis(0)), face(128, 0.99, basis(0))],
     )
     .unwrap();
     for b in [2u8, 3, 4] {
@@ -235,7 +235,7 @@ fn ac_people_4_5_6_grid_person_photos_name_and_search() {
             &ident::hex(&[b; 32]),
             "m",
             "c",
-            &[face(48, 0.92, basis(0))],
+            &[face(96, 0.92, basis(0))],
         )
         .unwrap();
     }
@@ -244,9 +244,9 @@ fn ac_people_4_5_6_grid_person_photos_name_and_search() {
         // Note: p4 gets a second face (person B)
         let mut faces = Vec::new();
         if b == 4 {
-            faces.push(face(48, 0.92, basis(0)));
+            faces.push(face(96, 0.92, basis(0)));
         }
-        faces.push(face(50, 0.95, basis(1)));
+        faces.push(face(100, 0.95, basis(1)));
         record_asset_faces(&mut w, &ident::hex(&[b; 32]), "m", "c", &faces).unwrap();
     }
 
@@ -260,7 +260,7 @@ fn ac_people_4_5_6_grid_person_photos_name_and_search() {
     assert_eq!(grid[0].photo_count, 4);
     assert_eq!(grid[0].face_count, 5);
     assert_eq!(grid[1].photo_count, 3);
-    // Cover face of Person A is the 64px 0.99 face
+    // Cover face of Person A is the 128px 0.99 face
     let cover_px: i32 = reader
         .query_row(
             "SELECT px FROM faces WHERE id = ?1",
@@ -268,7 +268,7 @@ fn ac_people_4_5_6_grid_person_photos_name_and_search() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(cover_px, 64);
+    assert_eq!(cover_px, 128);
 
     // Person page: distinct items & years from taken_at
     let pp = person_photos(&reader, grid[0].id).unwrap();
@@ -332,7 +332,7 @@ fn ac_people_7_8_9_merge_undo_hide_reject_and_cover() {
             &ident::hex(&[b; 32]),
             "m",
             "c",
-            &[face(48, 0.95, basis(0))],
+            &[face(96, 0.95, basis(0))],
         )
         .unwrap();
     }
@@ -342,7 +342,7 @@ fn ac_people_7_8_9_merge_undo_hide_reject_and_cover() {
             &ident::hex(&[b; 32]),
             "m",
             "c",
-            &[face(48, 0.95, basis(1))],
+            &[face(96, 0.95, basis(1))],
         )
         .unwrap();
     }
@@ -461,7 +461,7 @@ fn ac_people_guard_secure_delete() {
             &ident::hex(&[b; 32]),
             "m",
             "c",
-            &[face(48, 0.95, marker)],
+            &[face(96, 0.95, marker)],
         )
         .unwrap();
     }

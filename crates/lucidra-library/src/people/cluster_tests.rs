@@ -68,7 +68,7 @@ fn ac_people_3_a_three_synthetic_clusters_plus_noise() {
             let emb = rng.vec_at_sim(center, 0.85);
             unassigned.push(Unassigned {
                 id: FaceId(fid),
-                px: 48,
+                px: 96,
                 score: 0.95,
                 embedding: emb,
             });
@@ -80,7 +80,7 @@ fn ac_people_3_a_three_synthetic_clusters_plus_noise() {
     for k in 10..13 {
         unassigned.push(Unassigned {
             id: FaceId(fid),
-            px: 48,
+            px: 96,
             score: 0.95,
             embedding: basis_vec(k),
         });
@@ -135,25 +135,25 @@ fn ac_people_3_a_near_boundary_pairs_and_sface_thresholds() {
     let unassigned = vec![
         Unassigned {
             id: FaceId(2),
-            px: 48,
+            px: 96,
             score: 0.95,
             embedding: f_inside,
         },
         Unassigned {
             id: FaceId(3),
-            px: 48,
+            px: 96,
             score: 0.95,
             embedding: f_just_out,
         },
         Unassigned {
             id: FaceId(4),
-            px: 48,
+            px: 96,
             score: 0.95,
             embedding: f_436,
         },
         Unassigned {
             id: FaceId(5),
-            px: 48,
+            px: 96,
             score: 0.95,
             embedding: f_impostor,
         },
@@ -193,21 +193,21 @@ fn ac_people_3_a_named_people_never_merge_and_rejects_hold() {
         // Joins more similar person (200) without merging 100 and 200
         Unassigned {
             id: FaceId(3),
-            px: 40,
+            px: 80,
             score: 0.9,
             embedding: bridge,
         },
         // Rejected from 200 -> still joins 100 (since sim(bridge, p_a) = 0.62 >= 0.56)
         Unassigned {
             id: FaceId(4),
-            px: 40,
+            px: 80,
             score: 0.9,
             embedding: bridge,
         },
         // Rejected from 100 and only similar to 100 -> stays unassigned
         Unassigned {
             id: FaceId(5),
-            px: 40,
+            px: 80,
             score: 0.9,
             embedding: rng.vec_at_sim(&p_a, 0.80),
         },
@@ -229,11 +229,11 @@ fn ac_people_3_a_small_or_low_score_faces_cannot_seed_only_join() {
     let mut rng = Rng(1234);
     let c = basis_vec(3);
 
-    // 3 small (26 px < SEED_PX 32) faces cannot seed a new person on their own.
+    // 3 small (40 px < SEED_PX 64) faces cannot seed a new person on their own.
     let small_only: Vec<Unassigned> = (1..=3)
         .map(|id| Unassigned {
             id: FaceId(id),
-            px: 26,
+            px: 40,
             score: 0.95,
             embedding: rng.vec_at_sim(&c, 0.90),
         })
@@ -244,7 +244,7 @@ fn ac_people_3_a_small_or_low_score_faces_cannot_seed_only_join() {
     let mut mixed = small_only;
     mixed.push(Unassigned {
         id: FaceId(4),
-        px: 40,
+        px: 80,
         score: 0.92,
         embedding: c,
     });
@@ -274,7 +274,7 @@ fn ac_people_3_a_input_order_invariance() {
         let base = basis_vec((id as usize) % 4);
         unassigned.push(Unassigned {
             id: FaceId(id),
-            px: if id % 3 == 0 { 28 } else { 44 },
+            px: if id % 3 == 0 { 40 } else { 88 },
             score: 0.90,
             embedding: rng.vec_at_sim(&base, 0.80),
         });
@@ -332,9 +332,9 @@ fn ac_people_3_b_proptest_256_cases_never_merges_or_drops_people() {
             let c = &centers[(rng.next_u64() as usize) % centers.len()];
             let sim = 0.35 + 0.60 * rng.next_f32().abs();
             let px = if rng.next_u64().is_multiple_of(4) {
-                26
+                40
             } else {
-                42
+                88
             };
             let score = if rng.next_u64().is_multiple_of(5) {
                 0.75
@@ -415,7 +415,7 @@ fn ac_people_3_margin_leaves_a_coin_toss_between_named_people_unassigned() {
         AssignedF16 { id: FaceId(1), person_id: PersonId(10), embedding: enc(&basis_vec(0)) },
         AssignedF16 { id: FaceId(2), person_id: PersonId(11), embedding: enc(&basis_vec(1)) },
     ];
-    let face = |emb| Unassigned { id: FaceId(9), px: 48, score: 0.95, embedding: emb };
+    let face = |emb| Unassigned { id: FaceId(9), px: 96, score: 0.95, embedding: emb };
     let cfg = Config { min_faces: 1, ..Config::default() };
     let named: HashSet<_> = [PersonId(10), PersonId(11)].into();
     let extras = Extras { named: named.clone(), margin: 0.03, no_seed: HashSet::new() };

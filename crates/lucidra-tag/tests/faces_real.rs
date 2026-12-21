@@ -30,8 +30,8 @@ fn ac_people_2_faces_are_found_and_the_same_person_matches() {
         eprintln!("LUCIDRA_FACE_MODELS not set: real-model test skipped");
         return;
     };
-    let a = f.find(&load("astronaut-320.jpg")).unwrap();
-    let b = f.find(&load("astronaut-crop-320.jpg")).unwrap();
+    let a = f.find(&load("astronaut-320.jpg"), None).unwrap();
+    let b = f.find(&load("astronaut-crop-320.jpg"), None).unwrap();
     assert_eq!(a.len(), 1, "one face in the portrait");
     assert_eq!(b.len(), 1);
     assert!(a[0].px >= MIN_FACE_PX);
@@ -42,7 +42,7 @@ fn ac_people_2_faces_are_found_and_the_same_person_matches() {
     // timing for docs/perf.md
     let t = std::time::Instant::now();
     for _ in 0..10 {
-        f.find(&load("astronaut-320.jpg")).unwrap();
+        f.find(&load("astronaut-320.jpg"), None).unwrap();
     }
     eprintln!("find (1 face): {:.1} ms/image", t.elapsed().as_secs_f64() * 100.0);
 }

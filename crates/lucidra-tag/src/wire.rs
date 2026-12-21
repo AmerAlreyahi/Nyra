@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The tagging helper's frames (ADR 0022 §4; the framing, hello and cancel are
-//! `lucidra_core::helper::wire`). Protocol 2.
+//! `lucidra_core::helper::wire`). Protocol 3.
 //!
 //! Request: `[id u64][op u8]…`. `OP_TAG`: `[thumb path][old phash: u8 0 | 1 + u64][want u8]`.
 //! `OP_INFO`: nothing. Reply: `[id][STATUS_OK][kind u8]…` (a tagged reply ends with the faces:
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use lucidra_core::helper::wire::{self, Decoder, Encoder, STATUS_ERR, STATUS_OK};
 
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 /// The largest frame either side accepts (a request is a path, a reply a few tags).
 pub const MAX_FRAME: usize = 1 << 20;
 
@@ -49,6 +49,9 @@ pub enum Op {
         /// The perceptual hash the item's tags were made from (`assets.phash`).
         old_phash: Option<u64>,
         want: u8,
+        /// A larger cached rendition (its path and long side) to align and embed faces from; the
+        /// detector still reads `thumb` (docs/research/2026-12-22-feature-study.md, People).
+        hi: Option<(PathBuf, u32)>,
     },
     Info,
 }
@@ -125,6 +128,7 @@ pub fn encode_request(r: &Request) -> Vec<u8> {
             thumb,
             old_phash,
             want,
+            hi,
         } => {
             e.u8(OP_TAG);
             e.path(thumb);
@@ -136,6 +140,14 @@ pub fn encode_request(r: &Request) -> Vec<u8> {
                 None => e.u8(0),
             }
             e.u8(*want);
+            match hi {
+                Some((path, side)) => {
+                    e.u8(1);
+                    e.path(path);
+                    e.u32(*side);
+                }
+                None => e.u8(0),
+            }
         }
         Op::Info => e.u8(OP_INFO),
     }
@@ -153,10 +165,17 @@ pub fn decode_request(buf: &[u8]) -> Option<Request> {
                 1 => Some(d.u64()?),
                 _ => return None,
             };
+            let want = d.u8()?;
+            let hi = match d.u8()? {
+                0 => None,
+                1 => Some((d.path()?, d.u32()?)),
+                _ => return None,
+            };
             Op::Tag {
                 thumb,
                 old_phash,
-                want: d.u8()?,
+                want,
+                hi,
             }
         }
         OP_INFO => Op::Info,

@@ -8,7 +8,8 @@ fn a_request_and_every_reply_round_trip() {
         op: Op::Tag {
             thumb: "/c/thumbs/aa/bb".into(),
             old_phash: Some(0xdead_beef_0000_1111),
-            want: WANT_CATEGORIES,
+            want: WANT_CATEGORIES | WANT_FACES,
+            hi: Some(("/c/thumbs/640/aa/bb".into(), 640)),
         },
     };
     assert_eq!(decode_request(&encode_request(&r)), Some(r));
@@ -18,6 +19,7 @@ fn a_request_and_every_reply_round_trip() {
             thumb: "x".into(),
             old_phash: None,
             want: 1,
+            hi: None,
         },
     };
     assert_eq!(decode_request(&encode_request(&none)), Some(none));

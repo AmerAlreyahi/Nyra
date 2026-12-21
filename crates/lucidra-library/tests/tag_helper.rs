@@ -67,6 +67,7 @@ impl Engine for Fake {
         thumb: &Path,
         old: Option<u64>,
         _want: u8,
+        _hi: Option<(&Path, u32)>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Reply, Failed> {
         if cancelled() {

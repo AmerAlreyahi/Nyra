@@ -70,6 +70,7 @@ pub trait Engine: Send + Sync {
         thumb: &Path,
         old_phash: Option<u64>,
         want: u8,
+        hi: Option<(&Path, u32)>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Reply, Failed>;
     /// Ends the helper (stdin closed, killed if it does not go): none is left.
@@ -85,9 +86,10 @@ impl Engine for HelperEngine {
         thumb: &Path,
         old_phash: Option<u64>,
         want: u8,
+        hi: Option<(&Path, u32)>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Reply, Failed> {
-        lucidra_tag::client::tag(thumb, old_phash, want, cancelled)
+        lucidra_tag::client::tag(thumb, old_phash, want, hi, cancelled)
     }
 
     fn close(&self) {
@@ -111,6 +113,10 @@ pub trait Sink: Send + Sync {
 /// Makes the 320 px thumbnail of an item when the cache has none, and says where it is (`None`:
 /// there is none to give, the item cannot be read).
 pub type MakeThumb = dyn Fn(&Item, &Ticket) -> Option<PathBuf> + Send + Sync;
+
+/// The largest rendition of an item already in the cache (path and long side), for aligning
+/// faces from. Never makes one and never opens an original.
+pub type HiTier = dyn Fn(&Item) -> Option<(PathBuf, u32)> + Send + Sync;
 
 /// What the user switched (Settings › Library › Smart categories).
 pub struct Switches {
@@ -152,6 +158,7 @@ pub struct Tagger {
     faces_id: &'static str,
     engine: Arc<dyn Engine>,
     make_thumb: Arc<MakeThumb>,
+    hi_tier: Option<Arc<HiTier>>,
     sink: Arc<dyn Sink>,
     holds: Arc<Holds>,
     switches: Arc<Switches>,
@@ -185,6 +192,7 @@ impl Tagger {
             faces_id,
             engine,
             make_thumb,
+            hi_tier: None,
             sink,
             holds,
             switches,
@@ -192,6 +200,12 @@ impl Tagger {
             run: Mutex::new(None),
             epoch: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    /// Faces are aligned and embedded from the largest cached rendition `f` finds.
+    pub fn with_hi_tier(mut self, f: Arc<HiTier>) -> Tagger {
+        self.hi_tier = Some(f);
+        self
     }
 
     /// Whether a run is going (also while it is paused).
@@ -221,6 +235,7 @@ impl Tagger {
             faces_id: self.faces_id,
             engine: self.engine.clone(),
             make_thumb: self.make_thumb.clone(),
+            hi_tier: self.hi_tier.clone(),
             sink: self.sink.clone(),
             holds: self.holds.clone(),
             switches: self.switches.clone(),
@@ -265,6 +280,7 @@ struct Job {
     faces_id: &'static str,
     engine: Arc<dyn Engine>,
     make_thumb: Arc<MakeThumb>,
+    hi_tier: Option<Arc<HiTier>>,
     sink: Arc<dyn Sink>,
     holds: Arc<Holds>,
     switches: Arc<Switches>,
@@ -433,7 +449,12 @@ impl Job {
 
     fn ask(&self, thumb: &Path, item: &Item, want: u8, deaths: &mut Vec<i64>) -> Asked {
         let cancelled = || self.stopped();
-        match self.engine.tag(thumb, item.old_phash, want, &cancelled) {
+        let hi = item
+            .need_faces
+            .then(|| self.hi_tier.as_ref().and_then(|f| f(item)))
+            .flatten();
+        let hi = hi.as_ref().map(|(p, side)| (p.as_path(), *side));
+        match self.engine.tag(thumb, item.old_phash, want, hi, &cancelled) {
             Ok(r) => Asked::Got(r),
             Err(Failed::Cancelled | Failed::Stopped) => Asked::Stop,
             Err(Failed::Died | Failed::Unavailable(_)) => {

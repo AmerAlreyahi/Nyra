@@ -34,21 +34,32 @@ impl Faces {
     }
 
     /// The faces of an upright thumbnail, in the detector's order (best first).
-    pub fn find(&self, rgba: &Rgba) -> Result<Vec<Face>, String> {
+    ///
+    /// Detection reads the 320 thumbnail; `big` (a larger cached rendition of the same picture)
+    /// is where each face is aligned and embedded from, and its `px` is the face's real size
+    /// there (study 2026-12-22: a person is only started by a face big enough to be sure of).
+    pub fn find(&self, rgba: &Rgba, big: Option<&Rgba>) -> Result<Vec<Face>, String> {
         let (w, h) = (rgba.width as f32, rgba.height as f32);
+        let src = big.filter(|b| b.width > 0 && b.height > 0).unwrap_or(rgba);
+        let (kx, ky) = (src.width as f32 / w, src.height as f32 / h);
         let mut out = Vec::new();
         for d in self.yunet.detect(rgba)? {
             let px = d.w.min(d.h).floor().max(0.0) as u32;
             if px < MIN_FACE_PX {
                 continue;
             }
-            let crop = align::crop_112(rgba, &d.kps);
+            let mut kps = d.kps;
+            for k in &mut kps {
+                *k = [k[0] * kx, k[1] * ky];
+            }
+            let crop = align::crop_112(src, &kps);
+            let real = (d.w * kx).min(d.h * ky).floor().max(0.0) as u32;
             out.push(Face {
                 x: (d.x / w).clamp(0.0, 1.0),
                 y: (d.y / h).clamp(0.0, 1.0),
                 w: (d.w / w).clamp(0.0, 1.0),
                 h: (d.h / h).clamp(0.0, 1.0),
-                px,
+                px: real,
                 score: d.score,
                 embedding: self.sface.embed(&crop)?,
             });

@@ -37,7 +37,7 @@ pub const MIN_FACES: usize = 3;
 /// Minimum face box short side (px in the cached thumbnail) stored in `faces`.
 pub const MIN_FACE_PX: i32 = 24;
 /// Minimum face size (px) required to seed a new unnamed person (smaller faces can still join).
-pub const SEED_PX: i32 = 32;
+pub const SEED_PX: i32 = 64;
 /// Minimum detection score required to seed a new unnamed person.
 pub const SEED_SCORE: f32 = 0.85;
 

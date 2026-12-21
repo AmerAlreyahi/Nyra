@@ -126,6 +126,18 @@ pub fn make_thumb(cache: PathBuf) -> Arc<MakeThumb> {
     })
 }
 
+/// The largest rendition already cached (1280, then 640) for aligning faces from: it only looks
+/// at what is there, it never makes one and never opens an original.
+pub fn hi_tier(cache: PathBuf) -> Arc<driver::HiTier> {
+    Arc::new(move |item| {
+        let id = lucidra_library::ident::parse(&item.content_id)?;
+        [1280u32, 640].into_iter().find_map(|side| {
+            let f = lucidra_library::thumbs::file_at(&cache, &id, side);
+            f.is_file().then_some((f, side))
+        })
+    })
+}
+
 /// What the controller needs from the running library.
 struct Env {
     data: PathBuf,
@@ -287,7 +299,7 @@ impl Smart {
             .tagger
             .get_or_insert_with(|| {
                 let (to, cache) = (env.to_app.clone(), env.cache.clone());
-                let make = make_thumb(cache);
+                let (make, hi) = (make_thumb(cache.clone()), hi_tier(cache));
                 Arc::new(Tagger::new(
                     env.data.clone(),
                     models::CATEGORIES_ID,
@@ -300,7 +312,7 @@ impl Smart {
                     move |e| {
                         let _ = to.unbounded_send(Inbox::Tag(e));
                     },
-                ))
+                ).with_hi_tier(hi))
             })
             .clone();
         if tagger.start() {

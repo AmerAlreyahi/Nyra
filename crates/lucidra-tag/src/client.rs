@@ -177,6 +177,7 @@ pub fn tag(
     thumb: &Path,
     old_phash: Option<u64>,
     want: u8,
+    hi: Option<(&Path, u32)>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Reply, Failed> {
     call(
@@ -184,6 +185,7 @@ pub fn tag(
             thumb: thumb.to_path_buf(),
             old_phash,
             want,
+            hi: hi.map(|(p, s)| (p.to_path_buf(), s)),
         },
         cancelled,
     )

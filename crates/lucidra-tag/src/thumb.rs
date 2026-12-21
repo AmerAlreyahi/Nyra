@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use lucidra_media::image::{Rgba, thumb};
 
 /// A thumbnail is a few tens of KB; a file over this is not one.
-const MAX_BYTES: u64 = 4 << 20;
+const MAX_BYTES: u64 = 8 << 20;
 
 /// Why a thumbnail was not given.
 #[derive(Debug)]
@@ -27,6 +27,11 @@ pub fn root(cache: &Path) -> Option<PathBuf> {
 
 /// Reads and decodes the thumbnail at `requested`, which must be inside `root`.
 pub fn read(root: &Path, requested: &Path) -> Result<Rgba, Refusal> {
+    read_at(root, requested, thumb::SIDE)
+}
+
+/// [`read`] for a file of tier `side` (320, 640 or 1280).
+pub fn read_at(root: &Path, requested: &Path, side: u32) -> Result<Rgba, Refusal> {
     requested.to_str().ok_or(Refusal::Outside)?;
     let real = std::fs::canonicalize(requested).map_err(|e| Refusal::Unreadable(e.to_string()))?;
     if !real.starts_with(root) {
@@ -40,5 +45,5 @@ pub fn read(root: &Path, requested: &Path) -> Result<Rgba, Refusal> {
     if bytes.len() as u64 > MAX_BYTES {
         return Err(Refusal::Unreadable("too large".into()));
     }
-    thumb::decode_cached_at(&bytes, thumb::SIDE).map_err(|e| Refusal::Unreadable(e.to_string()))
+    thumb::decode_cached_at(&bytes, side).map_err(|e| Refusal::Unreadable(e.to_string()))
 }

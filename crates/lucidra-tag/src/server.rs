@@ -152,6 +152,7 @@ pub fn serve(args: impl Iterator<Item = String>) -> ! {
                 thumb,
                 old_phash,
                 want,
+                hi,
             } => tag(
                 root.as_deref(),
                 models_dir.as_deref(),
@@ -161,6 +162,7 @@ pub fn serve(args: impl Iterator<Item = String>) -> ! {
                 &thumb,
                 old_phash,
                 want,
+                hi,
             ),
         };
         wire::encode_reply(req.id, &reply)
@@ -174,6 +176,7 @@ fn err(code: Code, message: impl Into<String>) -> Reply {
     }
 }
 
+#[allow(clippy::too_many_arguments)] // (one request's parts, as the server hands them over)
 fn tag(
     root: Option<&std::path::Path>,
     models_dir: Option<&std::path::Path>,
@@ -183,6 +186,7 @@ fn tag(
     path: &std::path::Path,
     old_phash: Option<u64>,
     want: u8,
+    hi: Option<(PathBuf, u32)>,
 ) -> Reply {
     let Some(root) = root else {
         return err(Code::Refused, "no cache folder");
@@ -252,7 +256,9 @@ fn tag(
             let Some(f) = fm.as_ref() else {
                 return err(Code::Model, "model not loaded");
             };
-            match f.find(&rgba) {
+            // (a larger cached rendition, when there is one, is where faces are aligned from)
+            let big = hi.and_then(|(p, side)| thumb::read_at(root, &p, side).ok());
+            match f.find(&rgba, big.as_ref()) {
                 Ok(v) => faces = v,
                 Err(m) => return err(Code::Unreadable, m),
             }

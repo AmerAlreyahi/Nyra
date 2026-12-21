@@ -36,7 +36,7 @@ fn ac_people_id_faces_survive_edit_rename_move_and_cascade_on_purge() {
         y: 0.1,
         w: 0.25,
         h: 0.25,
-        px: 48,
+        px: 96,
         score: 0.96,
         embedding: basis(0),
     };
@@ -121,13 +121,13 @@ fn ac_people_budget_100k_faces_query_smoke() {
     let unassigned = vec![
         Unassigned {
             id: FaceId(200_001),
-            px: 48,
+            px: 96,
             score: 0.95,
             embedding: basis(7),
         },
         Unassigned {
             id: FaceId(200_002),
-            px: 48,
+            px: 96,
             score: 0.95,
             embedding: basis(99),
         },
