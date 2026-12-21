@@ -362,6 +362,34 @@ fn ac_people_budget_page_open_and_scroll_with_1000_people() {
         s.library.people.scroll = (k as f32 * 1500.0, 800.0);
         worst = worst.max(time(&s, 3));
     }
+    // the whole frame, layout and draw included, in the offscreen (software) renderer: an upper
+    // bound for the GPU path's CPU side
+    let draw = |s: &State| {
+        let t = std::time::Instant::now();
+        let _ = testing::render_rgba_in(
+            || lucidra_app::view::view(s),
+            SIZE,
+            1.0,
+            ThemeId::Sapphire.theme(),
+            Direction::Ltr,
+        );
+        t.elapsed().as_secs_f64() * 1000.0
+    };
+    s.library.people.scroll = (0.0, 800.0);
+    let _ = draw(&s);
+    let open = draw(&s);
+    let mut frames: Vec<f64> = (0..30)
+        .map(|k| {
+            s.library.people.scroll = (k as f32 * 2400.0, 800.0);
+            draw(&s)
+        })
+        .collect();
+    frames.sort_by(f64::total_cmp);
+    eprintln!(
+        "people page, 1000 people, full offscreen frame: open {open:.1} ms; scrolling p50 {:.1} ms, p99 {:.1} ms",
+        frames[frames.len() / 2],
+        frames[frames.len() - 1]
+    );
     eprintln!(
         "people page, 1000 people: view build {top:.2} ms at the top, {worst:.2} ms worst over 40 scroll offsets"
     );
