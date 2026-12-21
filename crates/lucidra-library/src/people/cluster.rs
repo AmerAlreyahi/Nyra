@@ -189,11 +189,62 @@ fn better_candidate(cand: Candidate, cur: Option<Candidate>) -> Candidate {
     }
 }
 
+/// What the stored data adds to the rule (all optional; [`Extras::default`] is the plain rule).
+#[derive(Debug, Clone, Default)]
+pub struct Extras {
+    /// People who have a name: a face two of them both accept within `margin` stays unassigned
+    /// (PhotoPrism `FACE_MATCH_MARGIN`: "recoverable, where a wrong assignment is not").
+    pub named: HashSet<PersonId>,
+    pub margin: f32,
+    /// Faces that may join a person but never start one (on a trashed or missing photo).
+    pub no_seed: HashSet<FaceId>,
+}
+
+/// [`assign_f16`] with [`Extras`].
+pub fn assign_with(
+    assigned: &[AssignedF16],
+    unassigned: &[Unassigned],
+    rejects: &[(FaceId, PersonId)],
+    cfg: &Config,
+    extras: &Extras,
+) -> Vec<(FaceId, PersonRef)> {
+    assign_core(assigned, unassigned, rejects, cfg, extras)
+}
+
 fn assign_impl<A: StoredAssigned>(
     assigned: &[A],
     unassigned: &[Unassigned],
     rejects: &[(FaceId, PersonId)],
     cfg: &Config,
+) -> Vec<(FaceId, PersonRef)> {
+    assign_core(assigned, unassigned, rejects, cfg, &Extras::default())
+}
+
+/// The two best distinct named people for a face: `(similarity, person)`, best first.
+type NamedTop = [Option<(f32, PersonId)>; 2];
+
+fn note_named(top: &mut NamedTop, sim: f32, pid: PersonId) {
+    match top {
+        [Some((s, p)), _] if *p == pid => *s = s.max(sim),
+        [_, Some((s, p))] if *p == pid => *s = s.max(sim),
+        [None, _] => top[0] = Some((sim, pid)),
+        [Some(_), None] => top[1] = Some((sim, pid)),
+        [Some(_), Some((s1, _))] if sim > *s1 => top[1] = Some((sim, pid)),
+        _ => {}
+    }
+    if let [Some((a, _)), Some((b, _))] = top
+        && b > a
+    {
+        top.swap(0, 1);
+    }
+}
+
+fn assign_core<A: StoredAssigned>(
+    assigned: &[A],
+    unassigned: &[Unassigned],
+    rejects: &[(FaceId, PersonId)],
+    cfg: &Config,
+    extras: &Extras,
 ) -> Vec<(FaceId, PersonRef)> {
     if unassigned.is_empty() {
         return Vec::new();
@@ -222,6 +273,7 @@ fn assign_impl<A: StoredAssigned>(
     // evaluates 4 unassigned queries per stored face, and avoids re-scanning `assigned` in Pass 2.
     let mut assigned_neighbours: Vec<usize> = vec![0; m];
     let mut assigned_best: Vec<Option<Candidate>> = vec![None; m];
+    let mut named_top: Vec<NamedTop> = vec![[None; 2]; m];
     if !assigned.is_empty() {
         const TILE: usize = 256;
         let mut tile: Vec<(FaceId, PersonId, Embedding)> = Vec::with_capacity(TILE);
@@ -251,6 +303,9 @@ fn assign_impl<A: StoredAssigned>(
                         if sim >= cfg.match_sim && !is_rejected(ids[lane], pid) {
                             let idx = i + lane;
                             assigned_neighbours[idx] += 1;
+                            if extras.named.contains(&pid) {
+                                note_named(&mut named_top[idx], sim, pid);
+                            }
                             assigned_best[idx] = Some(better_candidate(
                                 Candidate {
                                     sim,
@@ -271,6 +326,9 @@ fn assign_impl<A: StoredAssigned>(
                     let sim = dot_128(u_emb, emb);
                     if sim >= cfg.match_sim && !is_rejected(uid, pid) {
                         assigned_neighbours[idx] += 1;
+                        if extras.named.contains(&pid) {
+                            note_named(&mut named_top[idx], sim, pid);
+                        }
                         assigned_best[idx] = Some(better_candidate(
                             Candidate {
                                 sim,
@@ -285,6 +343,11 @@ fn assign_impl<A: StoredAssigned>(
         }
     }
 
+    // two named people within the margin: not a coin toss, the face stays unassigned
+    let ambiguous: Vec<bool> = named_top
+        .iter()
+        .map(|t| matches!(t, [Some((a, _)), Some((b, _))] if a - b <= extras.margin))
+        .collect();
     let mut u_assigned: Vec<Option<PersonRef>> = vec![None; m];
     let mut pass1_assigned: Vec<usize> = Vec::new();
     let mut deferred: Vec<usize> = Vec::new();
@@ -323,11 +386,17 @@ fn assign_impl<A: StoredAssigned>(
             }
         }
 
+        if ambiguous[i] {
+            continue;
+        }
         if neighbours >= min_other {
             if let Some(c) = best {
                 u_assigned[i] = Some(c.person);
                 pass1_assigned.push(i);
-            } else if u.px >= cfg.seed_px && u.score >= cfg.seed_score {
+            } else if u.px >= cfg.seed_px
+                && u.score >= cfg.seed_score
+                && !extras.no_seed.contains(&u.id)
+            {
                 let pref = PersonRef::New(next_new);
                 next_new += 1;
                 u_assigned[i] = Some(pref);
@@ -342,6 +411,9 @@ fn assign_impl<A: StoredAssigned>(
 
     // Pass 2: deferred non-core faces attach only to pre-existing or Pass-1 faces (no chaining).
     for i in deferred {
+        if ambiguous[i] {
+            continue;
+        }
         let u = sorted_u[i];
         let u_emb = &u_norms[i];
         let mut best: Option<Candidate> = assigned_best[i];

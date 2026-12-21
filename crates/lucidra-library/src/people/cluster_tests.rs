@@ -401,3 +401,47 @@ fn ac_people_3_b_proptest_256_cases_never_merges_or_drops_people() {
         }
     }
 }
+
+/// Study item 3 (PhotoPrism `FACE_MATCH_MARGIN`): a face two named people accept almost equally
+/// stays unassigned; a clear winner still gets the face.
+#[test]
+fn ac_people_3_margin_leaves_a_coin_toss_between_named_people_unassigned() {
+    let mut bridge = [0.0f32; DIM];
+    bridge[0] = 0.70;
+    bridge[1] = 0.69;
+    bridge[2] = (1.0f32 - 0.70 * 0.70 - 0.69 * 0.69).sqrt();
+    let enc = |v: &Embedding| decode_f16_words(&encode_f16_le(v)).unwrap();
+    let assigned = vec![
+        AssignedF16 { id: FaceId(1), person_id: PersonId(10), embedding: enc(&basis_vec(0)) },
+        AssignedF16 { id: FaceId(2), person_id: PersonId(11), embedding: enc(&basis_vec(1)) },
+    ];
+    let face = |emb| Unassigned { id: FaceId(9), px: 48, score: 0.95, embedding: emb };
+    let cfg = Config { min_faces: 1, ..Config::default() };
+    let named: HashSet<_> = [PersonId(10), PersonId(11)].into();
+    let extras = Extras { named: named.clone(), margin: 0.03, no_seed: HashSet::new() };
+    let out = assign_with(&assigned, &[face(bridge)], &[], &cfg, &extras);
+    assert!(out.is_empty(), "within the margin: unassigned, got {out:?}");
+    // the plain rule joins the closer one
+    assert_eq!(assign_f16(&assigned, &[face(bridge)], &[], &cfg).len(), 1);
+    // a clear winner (0.9 vs 0.3) is assigned despite two named people
+    let mut clear = [0.0f32; DIM];
+    clear[0] = 0.9;
+    clear[1] = 0.3;
+    clear[2] = (1.0f32 - 0.81 - 0.09).sqrt();
+    let out = assign_with(&assigned, &[face(clear)], &[], &cfg, &extras);
+    assert_eq!(out, vec![(FaceId(9), PersonRef::Existing(PersonId(10)))]);
+}
+
+/// Study item 3 (Immich): a face on a trashed or missing photo never starts a person.
+#[test]
+fn ac_people_3_a_face_on_a_trashed_photo_never_seeds() {
+    let mut rng = Rng(7);
+    let c = basis_vec(3);
+    let faces: Vec<Unassigned> = (1..=4)
+        .map(|i| Unassigned { id: FaceId(i), px: 64, score: 0.95, embedding: rng.vec_at_sim(&c, 0.95) })
+        .collect();
+    let cfg = Config::default();
+    assert!(!assign_with(&[], &faces, &[], &cfg, &Extras::default()).is_empty());
+    let extras = Extras { no_seed: (1..=4).map(FaceId).collect(), ..Extras::default() };
+    assert!(assign_with(&[], &faces, &[], &cfg, &extras).is_empty());
+}

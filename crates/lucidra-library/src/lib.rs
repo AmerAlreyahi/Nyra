@@ -212,6 +212,11 @@ enum Msg {
     Faces(tagging::store::FaceWrite, mpsc::SyncSender<bool>),
     /// Group the faces without a person (AC-PEOPLE-3), answered `true` once applied.
     Cluster(mpsc::SyncSender<bool>),
+    /// The grouping computed from a snapshot (off the writer), to apply in short batches.
+    ClusterApply(
+        Vec<(people::FaceId, people::PersonRef)>,
+        mpsc::SyncSender<bool>,
+    ),
     Shutdown,
 }
 
@@ -471,12 +476,33 @@ impl Core {
                         let _ = ack.send(run.writer.tag_faces(&w).is_ok());
                     }
                     Msg::Cluster(ack) => {
-                        let done = people::store::cluster_unassigned(
+                        // the snapshot and the grouping run on a reader, not on this thread: the
+                        // writer stays free (scans, user actions) until the answer comes back
+                        let (data, tx) = (self.data.clone(), self.tx.clone());
+                        let spawned = std::thread::Builder::new()
+                            .name("lucidra-cluster".into())
+                            .spawn(move || {
+                                let found = db::open_reader(&data).and_then(|c| {
+                                    people::store::compute_assignments(&c, &people::Config::default())
+                                });
+                                match found {
+                                    Ok(a) => {
+                                        let _ = tx.send(Msg::ClusterApply(a, ack));
+                                    }
+                                    Err(_) => {
+                                        let _ = ack.send(false);
+                                    }
+                                }
+                            });
+                        let _ = spawned;
+                    }
+                    Msg::ClusterApply(assignments, ack) => {
+                        let done = people::store::apply_cluster_assignments(
                             &mut run.writer,
-                            &people::Config::default(),
+                            &assignments,
+                            people::MIN_FACES,
                         );
                         let _ = ack.send(done.is_ok());
-                        // (people appeared: the app asks the library again)
                         (self.events)(Event::People);
                     }
                 }
