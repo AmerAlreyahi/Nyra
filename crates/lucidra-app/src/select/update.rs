@@ -359,14 +359,13 @@ impl State {
         else {
             return;
         };
-        let mut keys = sw.base.clone();
-        keys.extend(
-            hits.iter()
-                .filter_map(|&k| order.get(k as usize))
-                .filter_map(|&i| cat.items.get(i as usize))
-                .map(Key::of),
-        );
-        self.select.set_keys(which, keys);
+        let hits: HashSet<Key> = hits
+            .iter()
+            .filter_map(|&k| order.get(k as usize))
+            .filter_map(|&i| cat.items.get(i as usize))
+            .map(Key::of)
+            .collect();
+        self.select.set_swept(which, hits);
     }
 
     /// While the rectangle is held near the top or bottom edge the grid scrolls, and the
