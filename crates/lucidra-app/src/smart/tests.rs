@@ -253,7 +253,7 @@ fn ac_tag_11_background_keeps_the_process_only_while_a_run_goes() {
 /// Cancel leaves it off, and only the card's action flips it and starts the faces download.
 #[test]
 fn ac_people_1_face_grouping_is_off_until_the_card_is_confirmed() {
-    let mut r = rig("faces-optin", settings::Smart::default());
+    let mut r = rig("faces-opt_in", settings::Smart::default());
     assert!(!r.cfg.faces && !r.smart.switches.faces.load(Ordering::Relaxed));
     r.smart.on_scan_idle();
     r.smart.apply(&settings::Smart::default());

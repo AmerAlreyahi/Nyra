@@ -249,13 +249,13 @@ impl Smart {
     /// Shows the People rows in a state (the goldens and the view tests).
     pub fn show_faces(
         &mut self,
-        optin: bool,
+        opt_in: bool,
         delete: bool,
         dl: Option<u64>,
         faces: usize,
         people: usize,
     ) {
-        self.faces_confirm = optin;
+        self.faces_confirm = opt_in;
         self.delete_confirm = delete;
         self.faces_dl = dl;
         self.face_counts = lucidra_library::people::FaceCounts { faces, people };

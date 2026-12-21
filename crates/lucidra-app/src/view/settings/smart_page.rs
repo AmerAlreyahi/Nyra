@@ -281,16 +281,16 @@ fn people<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         .into()
     };
     let switch: Element<'a, Message> = if sm.faces_confirm {
-        let mut card = column![text::text(CHOICE, s.optin_t), lines(sub(DESC, s.optin_d)),]
+        let mut card = column![text::text(CHOICE, s.opt_in_t), lines(sub(DESC, s.opt_in_d)),]
             .spacing(6)
             .align_x(dir::start());
         if !sm.have_faces() {
-            card = card.push(lines(sub(DESC, i18n::fmt(s.optin_dl, &[&size]))));
+            card = card.push(lines(sub(DESC, i18n::fmt(s.opt_in_dl, &[&size]))));
         }
-        card = card.push(lines(sub(DESC, s.optin_foot))).push(
+        card = card.push(lines(sub(DESC, s.opt_in_foot))).push(
             dir::row([
                 button(
-                    s.optin_a.to_string(),
+                    s.opt_in_a.to_string(),
                     Kind::Accent,
                     SmartMsg::ConfirmFaces,
                     190.0,

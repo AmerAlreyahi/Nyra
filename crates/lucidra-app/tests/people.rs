@@ -202,7 +202,7 @@ fn ac_people_1_golden_settings_rows() {
     // (name, faces switch on, opt-in card, delete card, downloading, faces stored)
     let states = [
         ("off", false, false, false, None, (0, 0)),
-        ("optin-confirm", false, true, false, None, (0, 0)),
+        ("opt-in-confirm", false, true, false, None, (0, 0)),
         (
             "downloading",
             true,
@@ -215,7 +215,7 @@ fn ac_people_1_golden_settings_rows() {
         ("delete-confirm", true, false, true, None, (1240, 38)),
     ];
     let mut failed = Vec::new();
-    for (name, on, optin, delete, dl, (faces, people)) in states {
+    for (name, on, opt_in, delete, dl, (faces, people)) in states {
         for theme in ThemeId::ALL {
             for dir in Direction::ALL {
                 let mut s = state(on);
@@ -224,7 +224,9 @@ fn ac_people_1_golden_settings_rows() {
                 } else {
                     "en".into()
                 };
-                s.library.smart.show_faces(optin, delete, dl, faces, people);
+                s.library
+                    .smart
+                    .show_faces(opt_in, delete, dl, faces, people);
                 let (w, h, px) = testing::render_rgba(
                     || {
                         iced::widget::container(lucidra_app::view::settings::smart_section(
