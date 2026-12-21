@@ -43,13 +43,11 @@ pub fn load(updates: &Path) -> State {
         .unwrap_or_default()
 }
 
-/// Saves `state` (write to a temp file, then rename: never half a file).
+/// Saves `state` (temp file, fsync, rename: never half a file).
 pub fn save(updates: &Path, state: &State) -> std::io::Result<()> {
     std::fs::create_dir_all(updates)?;
-    let tmp = updates.join("state.json.tmp");
-    std::fs::write(
-        &tmp,
-        serde_json::to_vec(state).map_err(std::io::Error::other)?,
-    )?;
-    std::fs::rename(tmp, file(updates))
+    lucidra_core::atomic_file::write(
+        &file(updates),
+        &serde_json::to_vec(state).map_err(std::io::Error::other)?,
+    )
 }

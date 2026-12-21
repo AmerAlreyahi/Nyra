@@ -28,7 +28,11 @@ pub fn wait_after(status: &crate::Status) -> std::time::Duration {
 
 /// Whether a check is due `now`.
 pub fn due(state: &State, now: u64) -> bool {
-    now >= state.last_ok.saturating_add(DAY) && now >= state.last_fail.saturating_add(HOUR)
+    // (a stamp after `now` is a clock that was set back: it is no evidence of a recent check, or
+    // checks freeze until the old future arrives)
+    let past = |t: u64| if t > now { 0 } else { t };
+    let (ok, fail) = (past(state.last_ok), past(state.last_fail));
+    now >= ok.saturating_add(DAY) && now >= fail.saturating_add(HOUR)
 }
 
 /// Whether to call the network for `trigger`.

@@ -45,3 +45,21 @@ fn ac_upd_4_switch_off_checks_only_when_asked() {
     }
     assert!(should_check(false, Trigger::Manual, &st(now, now), now));
 }
+
+/// AC-UPD-3: a last-check stamp in the future (the clock was set back) does not freeze checks.
+#[test]
+fn ac_upd_3_a_stamp_in_the_future_does_not_freeze_checks() {
+    let now = 10 * DAY;
+    assert!(should_check(
+        true,
+        Trigger::Focus,
+        &st(now + 5 * DAY, 0),
+        now
+    ));
+    assert!(should_check(
+        true,
+        Trigger::Focus,
+        &st(0, now + 5 * DAY),
+        now
+    ));
+}
