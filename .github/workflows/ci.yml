@@ -139,7 +139,10 @@ jobs:
       # AC-HC-6: the 12 MP HEIC open times (docs/perf.md), printed in the log and the job summary
       - name: HEIC timings (macOS, Ubuntu)
         if: runner.os != 'Windows' && matrix.os != 'ubuntu-22.04'
-        run: cargo test --release -p lucidra-media --lib perf_of_a_12 -- --nocapture
+        # (the debug build of the tests above is done with: the runner's disk holds one build at a time)
+        run: |
+          rm -rf target/debug
+          cargo test --release -p lucidra-media --lib perf_of_a_12 -- --nocapture
       - name: Upload golden diffs on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
