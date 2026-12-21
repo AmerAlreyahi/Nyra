@@ -38,7 +38,7 @@ pub const MIGRATION: &str = r#"
         person_id INTEGER REFERENCES people(id) ON DELETE SET NULL,
         by_user INT NOT NULL DEFAULT 0);
     CREATE INDEX faces_asset ON faces(asset_id);
-    CREATE INDEX faces_person ON faces(person_id);
+    CREATE INDEX faces_person ON faces(person_id) WHERE person_id IS NOT NULL;
     CREATE TABLE face_rejects(
         face_id INTEGER NOT NULL REFERENCES faces(id) ON DELETE CASCADE,
         person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
@@ -482,23 +482,27 @@ pub fn compute_assignments(
 /// count descending, then by `id` ascending.
 pub fn list_people(conn: &Connection, hidden: bool) -> rusqlite::Result<Vec<PersonSummary>> {
     let hidden_i = i64::from(hidden);
+    // one aggregate over the faces of live photos (not one sub-query per person), then the cover
     let mut st = conn.prepare(
-        "SELECT p.id, p.name, \
-                coalesce( \
-                    (SELECT f.id FROM faces f WHERE f.id = p.cover_face AND f.person_id = p.id), \
-                    (SELECT f.id FROM faces f WHERE f.person_id = p.id ORDER BY f.px DESC, f.score DESC, f.id ASC LIMIT 1) \
-                ) AS cover_face_id, \
-                p.hidden, \
-                (SELECT count(*) FROM faces f WHERE f.person_id = p.id) AS face_count, \
-                (SELECT count(DISTINCT a.id) \
-                 FROM faces f \
-                 JOIN assets a ON a.id = f.asset_id \
-                 WHERE f.person_id = p.id AND a.missing_since IS NULL) AS photo_count \
+        "WITH live AS ( \
+             SELECT f.person_id AS pid, count(*) AS faces, count(DISTINCT f.asset_id) AS photos \
+             FROM faces f JOIN assets a ON a.id = f.asset_id \
+             WHERE f.person_id IS NOT NULL AND a.missing_since IS NULL AND a.trashed_at IS NULL \
+             GROUP BY f.person_id), \
+         best AS ( \
+             SELECT id, person_id, row_number() OVER ( \
+                 PARTITION BY person_id ORDER BY px DESC, score DESC, id ASC) AS rn \
+             FROM faces WHERE person_id IS NOT NULL) \
+         SELECT p.id, p.name, \
+                coalesce((SELECT f.id FROM faces f WHERE f.id = p.cover_face AND f.person_id = p.id), \
+                         b.id), \
+                p.hidden, live.faces, live.photos \
          FROM people p \
-         WHERE p.merged_into IS NULL \
-           AND p.hidden = ?1 \
-           AND (?1 = 1 OR p.name IS NOT NULL OR (SELECT count(*) FROM faces f WHERE f.person_id = p.id) >= ?2) \
-         ORDER BY (p.name IS NOT NULL) DESC, photo_count DESC, p.id ASC",
+         JOIN live ON live.pid = p.id \
+         LEFT JOIN best b ON b.person_id = p.id AND b.rn = 1 \
+         WHERE p.merged_into IS NULL AND p.hidden = ?1 \
+           AND (?1 = 1 OR p.name IS NOT NULL OR live.faces >= ?2) \
+         ORDER BY (p.name IS NOT NULL) DESC, live.photos DESC, p.id ASC",
     )?;
     let rows = st.query_map(params![hidden_i, MIN_FACES as i64], |r| {
         Ok(PersonSummary {
@@ -1018,10 +1022,17 @@ pub fn delete_all_face_data(w: &mut Writer) -> rusqlite::Result<()> {
 
     // Compact and purge any residual pages/freelist from the main database file, then rebuild
     // `search_fts` in case `VACUUM` renumbered any `assets.rowid`, and truncate the WAL.
-    conn.execute_batch("VACUUM;")?;
-    conn.execute("UPDATE meta SET value = '0' WHERE key = 'fts_built'", [])?;
-    search::fts::backfill(conn)?;
-    w.checkpoint()?;
+    // (a failed VACUUM, say the disk is nearly full, must not skip the checkpoint: the WAL still
+    // holds the deleted rows' pages until it is truncated)
+    let vacuumed = conn.execute_batch("VACUUM;");
+    let rebuilt = conn
+        .execute("UPDATE meta SET value = '0' WHERE key = 'fts_built'", [])
+        .map(|_| ())
+        .and_then(|()| search::fts::backfill(conn));
+    let checkpointed = w.checkpoint();
+    vacuumed?;
+    rebuilt?;
+    checkpointed?;
     Ok(())
 }
 
