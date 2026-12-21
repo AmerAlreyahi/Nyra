@@ -86,6 +86,16 @@ pub enum Msg {
     Background(bool),
     /// Saver mode's hold (its bit of the one gate) and "Resume anyway".
     Saver(bool),
+    /// The People switch (docs/specs/people.md AC-PEOPLE-1): turning it on asks first.
+    Faces(bool),
+    /// The opt-in card's action: also the consent to download the faces pack.
+    ConfirmFaces,
+    CancelFacesConfirm,
+    CancelFacesDownload,
+    /// Settings › Face data › Delete all face data… (asks first).
+    AskDeleteFaces,
+    CancelDeleteFaces,
+    DeleteFaces,
 }
 
 /// What a message asks of the app.
@@ -100,6 +110,9 @@ pub struct Out {
 pub enum Dl {
     Progress(u64),
     Done(Result<(), download::Error>),
+    /// The faces pack (both files): bytes so far over the pack, and the end.
+    FacesProgress(u64),
+    FacesDone(Result<(), download::Error>),
 }
 
 /// Makes an item's 320 px thumbnail when the cache has none and says where it is: the same
@@ -154,6 +167,15 @@ pub struct Smart {
     pub roots_off: HashSet<i64>,
     /// The confirm card for the first download is open.
     pub confirm: bool,
+    /// The opt-in card for face grouping is open (AC-PEOPLE-1b).
+    pub faces_confirm: bool,
+    /// The "Delete all face data?" card is open (AC-PEOPLE-10).
+    pub delete_confirm: bool,
+    /// Faces and people stored now (Settings › Face data).
+    pub face_counts: lucidra_library::people::FaceCounts,
+    /// The faces pack is downloading: bytes so far, and whether the last try failed.
+    pub faces_dl: Option<u64>,
+    pub faces_failed: bool,
     env: Option<Env>,
     tagger: Option<Arc<Tagger>>,
     holds: Arc<Holds>,
@@ -187,6 +209,11 @@ impl Default for Smart {
             cfg: settings::Smart::default(),
             roots_off: HashSet::new(),
             confirm: false,
+            faces_confirm: false,
+            delete_confirm: false,
+            face_counts: Default::default(),
+            faces_dl: None,
+            faces_failed: false,
             env: None,
             tagger: None,
             holds: Arc::new(Holds::new(Arc::new(Gate::new(0)))),
@@ -245,9 +272,13 @@ impl Smart {
     /// The settings changed from outside (a reset): take them.
     pub fn apply(&mut self, cfg: &settings::Smart) {
         self.cfg = cfg.clone();
+        // (a job whose pack is not on disk is not asked of the helper)
         self.switches
             .categories
-            .store(cfg.categories, Ordering::Relaxed);
+            .store(cfg.categories && self.have_model(), Ordering::Relaxed);
+        self.switches
+            .faces
+            .store(cfg.faces && self.have_faces(), Ordering::Relaxed);
         self.switches.photos.store(cfg.photos, Ordering::Relaxed);
         self.switches.videos.store(cfg.videos, Ordering::Relaxed);
     }
@@ -257,6 +288,13 @@ impl Smart {
         self.env
             .as_ref()
             .is_some_and(|e| models::categories_present(&e.models))
+    }
+
+    /// Whether the faces pack is on disk.
+    pub fn have_faces(&self) -> bool {
+        self.env
+            .as_ref()
+            .is_some_and(|e| models::faces_present(&e.models))
     }
 
     /// Whether a run is going (also while paused): the window's close asks.
@@ -279,7 +317,7 @@ impl Smart {
 
     /// A scan finished (`Event::Idle`): the pending items are tagged now (AC-TAG-6a).
     pub fn on_scan_idle(&mut self) {
-        if self.cfg.categories && self.have_model() {
+        if (self.cfg.categories && self.have_model()) || (self.cfg.faces && self.have_faces()) {
             self.run();
         }
     }
@@ -287,7 +325,9 @@ impl Smart {
     /// Starts a run unless one is going.
     fn run(&mut self) {
         let Some(env) = &self.env else { return };
-        if !self.cfg.categories || !models::categories_present(&env.models) {
+        let cats = self.cfg.categories && models::categories_present(&env.models);
+        let faces = self.cfg.faces && models::faces_present(&env.models);
+        if !cats && !faces {
             return;
         }
         // (an install without `nyra-tag` beside the app cannot tag: said once, not retried)
@@ -432,9 +472,73 @@ impl Smart {
             });
     }
 
+    /// Downloads the faces pack, one file after the other, as one progress (the consent was the
+    /// opt-in card's action, AC-PEOPLE-1b).
+    fn download_faces(&mut self) {
+        let Some(env) = &self.env else { return };
+        self.dl_cancel = Arc::new(AtomicBool::new(false));
+        self.faces_failed = false;
+        self.faces_dl = Some(0);
+        let net = self.net.clone();
+        let (cancel, holds, to, dir) = (
+            self.dl_cancel.clone(),
+            self.holds.clone(),
+            env.to_app.clone(),
+            env.models.clone(),
+        );
+        let _ = std::thread::Builder::new()
+            .name("lucidra-faces-dl".into())
+            .spawn(move || {
+                let last = std::cell::Cell::new(std::time::Instant::now());
+                let mut before = 0u64;
+                let mut result = Ok(());
+                for m in models::FACES {
+                    let tell = to.clone();
+                    let job = download::Job {
+                        net: &*net,
+                        url: &models::url(m),
+                        model: m,
+                        dir: &dir,
+                        cancel: &cancel,
+                        wait: &|| {
+                            holds.gate().wait(&cancel);
+                        },
+                        progress: &|got| {
+                            if last.get().elapsed() >= std::time::Duration::from_millis(100) {
+                                last.set(std::time::Instant::now());
+                                let _ = tell.unbounded_send(Inbox::Download(Dl::FacesProgress(
+                                    before + got,
+                                )));
+                            }
+                        },
+                    };
+                    if let Err(e) = download::fetch(&job) {
+                        result = Err(e);
+                        break;
+                    }
+                    before += m.bytes;
+                }
+                let _ = to.unbounded_send(Inbox::Download(Dl::FacesDone(result)));
+            });
+    }
+
     /// The download thread's word.
     pub fn on_download(&mut self, d: Dl) {
         match d {
+            Dl::FacesProgress(got) => {
+                if self.faces_dl.is_some() {
+                    self.faces_dl = Some(got);
+                }
+            }
+            Dl::FacesDone(r) => {
+                self.faces_dl = None;
+                self.faces_failed = matches!(r, Err(ref e) if *e != download::Error::Cancelled);
+                if r.is_ok() {
+                    let cfg = self.cfg.clone();
+                    self.apply(&cfg);
+                    self.run();
+                }
+            }
             Dl::Progress(got) => {
                 if matches!(self.status, Status::Downloading { .. }) {
                     self.status = Status::Downloading {
@@ -517,6 +621,49 @@ impl Smart {
                     self.download();
                 } else {
                     self.stop();
+                    self.run();
+                }
+            }
+            Msg::Faces(true) => self.faces_confirm = true,
+            Msg::Faces(false) => {
+                cfg.faces = false;
+                out.save = true;
+                self.faces_confirm = false;
+                self.apply(cfg);
+                self.poke(false);
+            }
+            Msg::ConfirmFaces => {
+                self.faces_confirm = false;
+                cfg.faces = true;
+                out.save = true;
+                self.apply(cfg);
+                if self.have_faces() {
+                    self.poke(true);
+                } else {
+                    self.download_faces();
+                }
+            }
+            Msg::CancelFacesConfirm => self.faces_confirm = false,
+            Msg::CancelFacesDownload => {
+                self.dl_cancel.store(true, Ordering::Relaxed);
+                // (a first download that is cancelled leaves the switch off again)
+                cfg.faces = false;
+                out.save = true;
+                self.apply(cfg);
+            }
+            Msg::AskDeleteFaces => self.delete_confirm = true,
+            Msg::CancelDeleteFaces => self.delete_confirm = false,
+            Msg::DeleteFaces => {
+                self.delete_confirm = false;
+                cfg.faces = false;
+                out.save = true;
+                self.apply(cfg);
+                // ponytail: the face result in hand when this runs may still land after the
+                // delete (it is one item); the helper is closed first so none follows it.
+                let was = self.active;
+                self.stop();
+                out.cmds.push(Cmd::DeleteFaceData);
+                if was && cfg.categories {
                     self.run();
                 }
             }

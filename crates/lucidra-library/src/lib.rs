@@ -60,6 +60,8 @@ pub enum Cmd {
     Favorite(ident::Id, bool),
     /// Settings › Library › Smart categories › Folders: whether root `id` is tagged (AC-TAG-12d).
     SmartRoot(i64, bool),
+    /// "Delete all face data" (AC-PEOPLE-10): faces, people, names and the faces' `ml_done`.
+    DeleteFaceData,
 }
 
 /// Why a folder was not added.
@@ -146,7 +148,7 @@ pub enum Event {
     /// disk is full; SQLite's words): that scan removes nothing, the next one tries again.
     WriteFailed(String),
     /// People or faces changed (a pass grouped faces, an action): the People pages read again.
-    People,
+    People(people::FaceCounts),
 }
 
 /// How the library works (Settings).
@@ -380,6 +382,15 @@ impl Core {
         (self.events)(e);
     }
 
+    /// Tells the app how many faces and people there are now (Settings › Face data, the People
+    /// pages read again).
+    fn emit_people(&self) {
+        let counts = db::open_reader(&self.data)
+            .and_then(|c| people::store::face_counts(&c))
+            .unwrap_or_default();
+        self.emit(Event::People(counts));
+    }
+
     fn run(self, rx: Receiver<Msg>) {
         // the catalog the last run left loads while the writer checks the file (an existing
         // catalog shows ~100 ms sooner at 100k items; a damaged one fails to load and is
@@ -411,6 +422,7 @@ impl Core {
                 .and_then(|c| tagging::pending::roots_off(&c))
                 .unwrap_or_default(),
         ));
+        self.emit_people();
         let mut run = Run {
             writer,
             gate: Arc::new(index::Gate::default()),
@@ -506,7 +518,7 @@ impl Core {
                             people::MIN_FACES,
                         );
                         let _ = ack.send(done.is_ok());
-                        (self.events)(Event::People);
+                        self.emit_people();
                     }
                 }
                 msg = rx.try_recv().ok();
@@ -664,6 +676,13 @@ impl Core {
                     eprintln!("nyra: smart folder write failed: {e}");
                     self.emit(Event::WriteFailed(e.to_string()));
                 }
+            }
+            Cmd::DeleteFaceData => {
+                if let Err(e) = people::store::delete_all_face_data(&mut run.writer) {
+                    eprintln!("nyra: deleting face data failed: {e}");
+                    self.emit(Event::WriteFailed(e.to_string()));
+                }
+                self.emit_people();
             }
             Cmd::Cancel => {
                 run.queue.clear();

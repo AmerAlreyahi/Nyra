@@ -296,7 +296,7 @@ impl Library {
             }
             Event::SmartRoots(off) => self.smart.set_roots_off(off),
             // ponytail: the People pages read the catalog when they open; live refresh comes with them.
-            Event::People => {}
+            Event::People(counts) => self.smart.face_counts = counts,
             Event::Refused(r) => self.refusal = Some(r),
             // (answered in `update`: it may scroll)
             Event::Found(_) | Event::Category { .. } => {}

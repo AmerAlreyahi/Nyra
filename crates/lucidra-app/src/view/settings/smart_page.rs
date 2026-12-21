@@ -259,5 +259,127 @@ pub(super) fn smart<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Me
         Spot::SkipHidden,
         None,
     );
-    column![head, status, switch, what, bg].spacing(4).into()
+    column![head, status, switch, what, bg, people(state, s)]
+        .spacing(4)
+        .into()
+}
+
+/// The People switch with its opt-in card, the faces pack's download, and the Face data row with
+/// its Delete (docs/specs/people.md AC-PEOPLE-1, 10). The cards replace their row until answered
+/// (the same inline pattern as the categories' download card).
+fn people<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
+    let sm = &state.library.smart;
+    let on = state.settings.smart.faces;
+    let size = mb(lucidra_tag::models::FACES.iter().map(|m| m.bytes).sum());
+    let button = |label: String, kind, m: SmartMsg, w: f32| -> Element<'a, Message> {
+        container(setting_row::action_with(
+            lucidra_kit::button::label(label),
+            kind,
+            Some(msg(m)),
+        ))
+        .width(w)
+        .into()
+    };
+    let switch: Element<'a, Message> = if sm.faces_confirm {
+        let mut card = column![
+            text::text(CHOICE, s.optin_t),
+            lines(sub(DESC, s.optin_d)),
+        ]
+        .spacing(6)
+        .align_x(dir::start());
+        if !sm.have_faces() {
+            card = card.push(lines(sub(DESC, i18n::fmt(s.optin_dl, &[&size]))));
+        }
+        card = card.push(lines(sub(DESC, s.optin_foot))).push(
+            dir::row([
+                button(s.optin_a.to_string(), Kind::Accent, SmartMsg::ConfirmFaces, 190.0),
+                button(s.smart_cancel.to_string(), Kind::Elevated, SmartMsg::CancelFacesConfirm, 110.0),
+            ])
+            .spacing(8),
+        );
+        markable(card, 0.0)
+    } else if let Some(got) = sm.faces_dl {
+        let total: u64 = lucidra_tag::models::FACES.iter().map(|m| m.bytes).sum();
+        markable(
+            column![
+                dir::row([
+                    column![
+                        text::text(CHOICE, s.people_switch),
+                        lines(sub(DESC, i18n::fmt(s.people_dl, &[&mb(got), &mb(total)]))),
+                    ]
+                    .spacing(2)
+                    .width(Fill)
+                    .align_x(dir::start())
+                    .into(),
+                    button(s.smart_cancel.to_string(), Kind::Elevated, SmartMsg::CancelFacesDownload, 110.0),
+                ])
+                .spacing(16)
+                .align_y(Center),
+                progress::bar(got as f32 / total.max(1) as f32),
+            ]
+            .spacing(8),
+            0.0,
+        )
+    } else if sm.faces_failed {
+        markable(
+            dir::row([
+                column![
+                    text::text(CHOICE, s.smart_dl_fail),
+                    lines(sub(DESC, s.people_switch_d)),
+                ]
+                .spacing(2)
+                .width(Fill)
+                .align_x(dir::start())
+                .into(),
+                button(s.smart_try_again.to_string(), Kind::Accent, SmartMsg::ConfirmFaces, 150.0),
+            ])
+            .spacing(16)
+            .align_y(Center),
+            0.0,
+        )
+    } else {
+        setting_row(
+            s.people_switch,
+            s.people_switch_d,
+            lucidra_kit::button::toggle(on, Some(msg(SmartMsg::Faces(!on)))),
+            Spot::SkipHidden,
+            None,
+        )
+    };
+    // Face data: what is stored, and the one way to delete all of it
+    let c = sm.face_counts;
+    let data: Element<'a, Message> = if sm.delete_confirm {
+        markable(
+            column![
+                text::text(CHOICE, s.face_delete_t),
+                lines(sub(DESC, i18n::fmt(s.face_delete_d, &[&c.people]))),
+                lines(sub(DESC, s.cant_undo)),
+                dir::row([
+                    button(s.face_delete_a.to_string(), Kind::Danger, SmartMsg::DeleteFaces, 190.0),
+                    button(s.smart_cancel.to_string(), Kind::Elevated, SmartMsg::CancelDeleteFaces, 110.0),
+                ])
+                .spacing(8),
+            ]
+            .spacing(6)
+            .align_x(dir::start()),
+            0.0,
+        )
+    } else {
+        let line = match c.faces {
+            0 => s.face_data_none.to_string(),
+            n => i18n::fmt(s.face_data_n, &[&crate::view::library::group(n as u64), &c.people]),
+        };
+        setting_row(
+            s.face_data,
+            line,
+            setting_row::action_with(
+                lucidra_kit::button::label(format!("{}…", s.face_delete)),
+                Kind::Elevated,
+                (c.faces > 0).then_some(msg(SmartMsg::AskDeleteFaces)),
+            ),
+            Spot::SkipHidden,
+            None,
+        )
+    };
+    column![switch, data].spacing(4).into()
 }
