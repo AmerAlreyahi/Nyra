@@ -129,6 +129,27 @@ fn ac_act_4a_progress_and_pause() {
     assert!(!u.busy && u.raise.is_empty(), "a pause is not a failure");
 }
 
+/// RC break (open since 12-18): after Pause on an automatic download Resume has the offer to go on
+/// with (only a held-back "Download" ever set it).
+#[test]
+fn rc_resume_after_pausing_an_automatic_download_has_its_offer() {
+    let mut u = Updates::new(Some(PathBuf::from("/nonexistent")));
+    let offer = lucidra_update::feed::Offer {
+        version: "0.2.0".into(),
+        notes: String::new(),
+        asset: lucidra_update::manifest::Asset {
+            name: "n".into(),
+            size: 90_000_000,
+            sha256: String::new(),
+        },
+        url: String::new(),
+    };
+    *u.shared.offer.lock().unwrap() = Some(offer.clone());
+    assert!(u.offer.is_none());
+    step(&mut u, checked(Status::Paused, false));
+    assert_eq!(u.offer, Some(offer));
+}
+
 /// AC-ACT-4f: a download or install that failed says "Update failed" (the card and an Error notice
 /// for the pill); a check that failed before anything was found says nothing unless it was asked
 /// for with Check now.
