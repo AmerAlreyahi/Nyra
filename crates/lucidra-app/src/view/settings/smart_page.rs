@@ -281,19 +281,26 @@ fn people<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
         .into()
     };
     let switch: Element<'a, Message> = if sm.faces_confirm {
-        let mut card = column![
-            text::text(CHOICE, s.optin_t),
-            lines(sub(DESC, s.optin_d)),
-        ]
-        .spacing(6)
-        .align_x(dir::start());
+        let mut card = column![text::text(CHOICE, s.optin_t), lines(sub(DESC, s.optin_d)),]
+            .spacing(6)
+            .align_x(dir::start());
         if !sm.have_faces() {
             card = card.push(lines(sub(DESC, i18n::fmt(s.optin_dl, &[&size]))));
         }
         card = card.push(lines(sub(DESC, s.optin_foot))).push(
             dir::row([
-                button(s.optin_a.to_string(), Kind::Accent, SmartMsg::ConfirmFaces, 190.0),
-                button(s.smart_cancel.to_string(), Kind::Elevated, SmartMsg::CancelFacesConfirm, 110.0),
+                button(
+                    s.optin_a.to_string(),
+                    Kind::Accent,
+                    SmartMsg::ConfirmFaces,
+                    190.0,
+                ),
+                button(
+                    s.smart_cancel.to_string(),
+                    Kind::Elevated,
+                    SmartMsg::CancelFacesConfirm,
+                    110.0,
+                ),
             ])
             .spacing(8),
         );
@@ -311,7 +318,12 @@ fn people<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                     .width(Fill)
                     .align_x(dir::start())
                     .into(),
-                    button(s.smart_cancel.to_string(), Kind::Elevated, SmartMsg::CancelFacesDownload, 110.0),
+                    button(
+                        s.smart_cancel.to_string(),
+                        Kind::Elevated,
+                        SmartMsg::CancelFacesDownload,
+                        110.0
+                    ),
                 ])
                 .spacing(16)
                 .align_y(Center),
@@ -331,7 +343,12 @@ fn people<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 .width(Fill)
                 .align_x(dir::start())
                 .into(),
-                button(s.smart_try_again.to_string(), Kind::Accent, SmartMsg::ConfirmFaces, 150.0),
+                button(
+                    s.smart_try_again.to_string(),
+                    Kind::Accent,
+                    SmartMsg::ConfirmFaces,
+                    150.0,
+                ),
             ])
             .spacing(16)
             .align_y(Center),
@@ -355,8 +372,18 @@ fn people<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
                 lines(sub(DESC, i18n::fmt(s.face_delete_d, &[&c.people]))),
                 lines(sub(DESC, s.cant_undo)),
                 dir::row([
-                    button(s.face_delete_a.to_string(), Kind::Danger, SmartMsg::DeleteFaces, 190.0),
-                    button(s.smart_cancel.to_string(), Kind::Elevated, SmartMsg::CancelDeleteFaces, 110.0),
+                    button(
+                        s.face_delete_a.to_string(),
+                        Kind::Danger,
+                        SmartMsg::DeleteFaces,
+                        190.0
+                    ),
+                    button(
+                        s.smart_cancel.to_string(),
+                        Kind::Elevated,
+                        SmartMsg::CancelDeleteFaces,
+                        110.0
+                    ),
                 ])
                 .spacing(8),
             ]
@@ -367,7 +394,10 @@ fn people<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Message> {
     } else {
         let line = match c.faces {
             0 => s.face_data_none.to_string(),
-            n => i18n::fmt(s.face_data_n, &[&crate::view::library::group(n as u64), &c.people]),
+            n => i18n::fmt(
+                s.face_data_n,
+                &[&crate::view::library::group(n as u64), &c.people],
+            ),
         };
         setting_row(
             s.face_data,

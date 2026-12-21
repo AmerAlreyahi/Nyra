@@ -241,7 +241,11 @@ pub enum Inbox {
     /// The People page's list (the request it answers), read off the UI thread.
     People(u64, Arc<lucidra_library::people::view::PeopleList>),
     /// A person's page (the request, the person; none: gone or merged away).
-    Person(u64, i64, Option<Arc<lucidra_library::people::view::PersonPage>>),
+    Person(
+        u64,
+        i64,
+        Option<Arc<lucidra_library::people::view::PersonPage>>,
+    ),
     /// The tagging run's progress or end (`lucidra_library::tagging`).
     Tag(lucidra_library::tagging::driver::Event),
     /// The model download's progress or end.

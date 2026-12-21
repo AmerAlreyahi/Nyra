@@ -257,7 +257,11 @@ fn ac_people_1_face_grouping_is_off_until_the_card_is_confirmed() {
     assert!(!r.cfg.faces && !r.smart.switches.faces.load(Ordering::Relaxed));
     r.smart.on_scan_idle();
     r.smart.apply(&settings::Smart::default());
-    assert_eq!(r.calls.load(Ordering::SeqCst), 0, "no download without a press");
+    assert_eq!(
+        r.calls.load(Ordering::SeqCst),
+        0,
+        "no download without a press"
+    );
     let out = r.smart.update(Msg::Faces(true), &mut r.cfg);
     assert!(r.smart.faces_confirm && !out.save && !r.cfg.faces);
     r.smart.update(Msg::CancelFacesConfirm, &mut r.cfg);
@@ -265,7 +269,10 @@ fn ac_people_1_face_grouping_is_off_until_the_card_is_confirmed() {
     assert_eq!(r.calls.load(Ordering::SeqCst), 0);
     r.smart.update(Msg::Faces(true), &mut r.cfg);
     let out = r.smart.update(Msg::ConfirmFaces, &mut r.cfg);
-    assert!(out.save && r.cfg.faces && r.smart.faces_dl.is_some(), "the action is the consent");
+    assert!(
+        out.save && r.cfg.faces && r.smart.faces_dl.is_some(),
+        "the action is the consent"
+    );
     // (the faces pack is not on disk, so the driver is still not asked for faces)
     assert!(!r.smart.switches.faces.load(Ordering::Relaxed));
     r.smart.update(Msg::Faces(false), &mut r.cfg);
@@ -275,7 +282,13 @@ fn ac_people_1_face_grouping_is_off_until_the_card_is_confirmed() {
 /// AC-PEOPLE-10: Delete asks first, then turns grouping off and asks the library to delete.
 #[test]
 fn ac_people_10_delete_all_face_data_asks_then_turns_grouping_off() {
-    let mut r = rig("faces-delete", settings::Smart { faces: true, ..Default::default() });
+    let mut r = rig(
+        "faces-delete",
+        settings::Smart {
+            faces: true,
+            ..Default::default()
+        },
+    );
     r.smart.update(Msg::AskDeleteFaces, &mut r.cfg);
     assert!(r.smart.delete_confirm && r.cfg.faces);
     let out = r.smart.update(Msg::CancelDeleteFaces, &mut r.cfg);

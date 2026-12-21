@@ -807,7 +807,10 @@ fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, 
         return card(state, route, page);
     }
     // People, the hidden people and one person (docs/specs/people.md)
-    if matches!(route, Route::People | Route::PeopleHidden | Route::Person(_)) {
+    if matches!(
+        route,
+        Route::People | Route::PeopleHidden | Route::Person(_)
+    ) {
         let page = match route {
             Route::Person(id) => people::person_page(state, s, id),
             r => people::page(state, s, r == Route::PeopleHidden),
@@ -875,7 +878,11 @@ fn card<'a>(
         Route::Videos => !lib.videos.order.is_empty(),
         Route::Favorites => !lib.favorites.order.is_empty(),
         Route::Category(_) | Route::Person(_) => !lib.category.ord.order.is_empty(),
-        Route::People | Route::PeopleHidden => lib.people.list.as_ref().is_some_and(|l| !l.people.is_empty()),
+        Route::People | Route::PeopleHidden => lib
+            .people
+            .list
+            .as_ref()
+            .is_some_and(|l| !l.people.is_empty()),
         Route::Music => lib.catalog.as_ref().is_some_and(|c| !c.songs.is_empty()),
         _ => false,
     };

@@ -28,7 +28,10 @@ pub struct PeopleView {
 }
 
 impl Library {
-    fn people_thread(&self, make: impl FnOnce(&std::path::Path, &std::path::Path) -> Option<Inbox> + Send + 'static) {
+    fn people_thread(
+        &self,
+        make: impl FnOnce(&std::path::Path, &std::path::Path) -> Option<Inbox> + Send + 'static,
+    ) {
         let (Some(data), Some(cache), Some(to)) =
             (self.data.clone(), self.cache.clone(), self.to_app.clone())
         else {

@@ -695,4 +695,7 @@ pub static AR: Strings = Strings {
     people_off_btn: "التفعيل من الإعدادات...",
     people_off_note: "تتم مطابقة الوجوه على هذا الحاسوب. لا شيء يُرفع.",
     people_wait: "جارٍ البحث عن الوجوه...",
+    net_faces_name: "نموذج تجميع الوجوه",
+    net_faces_what: "طلب لملفَّي نموذج (39 ميغابايت)، فقط بعد تأكيدك. لا يُرسل أي شيء عن صورك.",
+    net_faces_whither: "github.com/AmerAlreyahi/Nyra (مرة واحدة)",
 };

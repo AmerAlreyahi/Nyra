@@ -546,8 +546,19 @@ fn ac_people_4_the_list_and_a_person_page_read_live_photos_only() {
         put_photo(r.id, "c.jpg", 3, Some(1_700_000_000)),
     ])
     .unwrap();
-    let (a, b, c) = (ident::hex(&[1; 32]), ident::hex(&[2; 32]), ident::hex(&[3; 32]));
-    record_asset_faces(&mut w, &a, "m", "c", &[face(96, 0.95, basis(0)), face(96, 0.95, basis(0))]).unwrap();
+    let (a, b, c) = (
+        ident::hex(&[1; 32]),
+        ident::hex(&[2; 32]),
+        ident::hex(&[3; 32]),
+    );
+    record_asset_faces(
+        &mut w,
+        &a,
+        "m",
+        "c",
+        &[face(96, 0.95, basis(0)), face(96, 0.95, basis(0))],
+    )
+    .unwrap();
     record_asset_faces(&mut w, &b, "m", "c", &[face(96, 0.95, basis(0))]).unwrap();
     record_asset_faces(&mut w, &c, "m", "c", &[face(96, 0.95, basis(0))]).unwrap();
     cluster_unassigned(&mut w, &Config::default()).unwrap();
@@ -555,13 +566,22 @@ fn ac_people_4_the_list_and_a_person_page_read_live_photos_only() {
     let list = crate::people::view::load_list(&reader, &dir, false).unwrap();
     assert_eq!(list.people.len(), 1);
     assert_eq!(list.people[0].photos, 3, "three photos, four faces");
-    let page = crate::people::view::load_person(&reader, list.people[0].id).unwrap().unwrap();
+    let page = crate::people::view::load_person(&reader, list.people[0].id)
+        .unwrap()
+        .unwrap();
     assert_eq!(page.items.len(), 3);
     assert_eq!(page.taken, Some((1_500_000_000, 1_700_000_000)));
-    assert!(crate::people::view::load_person(&reader, 999).unwrap().is_none());
+    assert!(
+        crate::people::view::load_person(&reader, 999)
+            .unwrap()
+            .is_none()
+    );
     // a photo gone missing leaves the list's count
     w.conn()
-        .execute("UPDATE assets SET missing_since = 1 WHERE id = ?1", params![b])
+        .execute(
+            "UPDATE assets SET missing_since = 1 WHERE id = ?1",
+            params![b],
+        )
         .unwrap();
     let list = crate::people::view::load_list(&open_reader(&dir).unwrap(), &dir, false).unwrap();
     assert_eq!(list.people[0].photos, 2);

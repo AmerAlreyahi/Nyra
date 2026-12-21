@@ -21,12 +21,21 @@ pub struct Feature {
 ///
 /// ponytail: the update check, map tiles, online video links and self-hosted sources (board
 /// `SettingsModal-Privacy`) arrive with their features, each as one entry here plus a switch row.
-pub const FEATURES: [Feature; 1] = [Feature {
-    name: |s| s.net_model_name,
-    what: |s| s.net_model_what,
-    whither: |s| s.net_model_whither,
-    on: |_| false,
-}];
+pub const FEATURES: [Feature; 2] = [
+    Feature {
+        name: |s| s.net_model_name,
+        what: |s| s.net_model_what,
+        whither: |s| s.net_model_whither,
+        on: |_| false,
+    },
+    // the faces pack (docs/specs/people.md AC-PEOPLE-1b): the opt-in card's action is the consent
+    Feature {
+        name: |s| s.net_faces_name,
+        what: |s| s.net_faces_what,
+        whither: |s| s.net_faces_whither,
+        on: |_| false,
+    },
+];
 
 #[cfg(test)]
 #[path = "network_tests.rs"]

@@ -690,4 +690,7 @@ pub static FR: Strings = Strings {
     people_off_btn: "Turn on in Settings...",
     people_off_note: "Faces are matched on this PC. Nothing is uploaded.",
     people_wait: "Looking for faces...",
+    net_faces_name: "Face grouping model",
+    net_faces_what: "A request for two model files (39 MB), only after you confirm. Nothing about your photos is sent.",
+    net_faces_whither: "github.com/AmerAlreyahi/Nyra (once)",
 };

@@ -18,7 +18,6 @@ use lucidra_media::image::Rgba;
 
 use common::goldens::{self, SIZE, TODAY, fill};
 
-
 fn state(faces: bool) -> State {
     common::gpu();
     let mut settings = Settings::default();
@@ -34,9 +33,20 @@ fn state(faces: bool) -> State {
 
 /// A round picture's mock: a flat tone per person.
 fn cover(i: usize) -> Rgba {
-    let tone = [[196u8, 140, 120], [120, 150, 196], [150, 196, 130], [196, 170, 110]][i % 4];
-    let pixels = (0..112 * 112).flat_map(|_| [tone[0], tone[1], tone[2], 255]).collect();
-    Rgba { width: 112, height: 112, pixels }
+    let tone = [
+        [196u8, 140, 120],
+        [120, 150, 196],
+        [150, 196, 130],
+        [196, 170, 110],
+    ][i % 4];
+    let pixels = (0..112 * 112)
+        .flat_map(|_| [tone[0], tone[1], tone[2], 255])
+        .collect();
+    Rgba {
+        width: 112,
+        height: 112,
+        pixels,
+    }
 }
 
 fn list(n: usize, hidden_n: usize) -> PeopleList {
@@ -58,7 +68,10 @@ fn list(n: usize, hidden_n: usize) -> PeopleList {
 fn show_list(s: &mut State, l: PeopleList) {
     let _ = s.update(Message::Go(Route::People));
     let generation = s.library.people.generation;
-    let _ = s.update(Message::Library(Msg::In(Inbox::People(generation, Arc::new(l)))));
+    let _ = s.update(Message::Library(Msg::In(Inbox::People(
+        generation,
+        Arc::new(l),
+    ))));
     let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
 }
 
@@ -96,32 +109,86 @@ fn ac_people_4_the_page_and_a_person_page_draw() {
     let _ = s.update(Message::Go(Route::Person(1)));
     let generation = s.library.category.generation;
     let cat = s.library.catalog.clone().unwrap();
-    let items = (0..60).filter(|i| i % 4 == 0).map(|i| cat.item_id(i)).collect();
-    let page = PersonPage { id: 1, name: Some("Sara".into()), photos: 15, taken: Some((1_500_000_000, 1_750_000_000)), items };
-    let _ = s.update(Message::Library(Msg::In(Inbox::Person(generation, 1, Some(Arc::new(page))))));
-    assert_eq!(s.library.category.ord.order.len(), 15, "the person's photos, each once");
+    let items = (0..60)
+        .filter(|i| i % 4 == 0)
+        .map(|i| cat.item_id(i))
+        .collect();
+    let page = PersonPage {
+        id: 1,
+        name: Some("Sara".into()),
+        photos: 15,
+        taken: Some((1_500_000_000, 1_750_000_000)),
+        items,
+    };
+    let _ = s.update(Message::Library(Msg::In(Inbox::Person(
+        generation,
+        1,
+        Some(Arc::new(page)),
+    ))));
+    assert_eq!(
+        s.library.category.ord.order.len(),
+        15,
+        "the person's photos, each once"
+    );
     let _ = lucidra_app::view::view(&s);
 }
 
 /// The goldens of the People page and a person's page, in the three themes, LTR and RTL.
 #[test]
 fn ac_people_11_golden_pages() {
-    goldens::check("people", "people", "grid", || state(true), |s| show_list(s, list(14, 2)));
-    goldens::check("people", "people", "empty-wait", || state(true), |s| show_list(s, list(0, 0)));
-    goldens::check("people", "people", "empty-off", || state(false), |s| {
-        let _ = s.update(Message::Go(Route::People));
-        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
-    });
-    goldens::check("people", "people", "person", || state(true), |s| {
-        show_list(s, list(14, 2));
-        let _ = s.update(Message::Go(Route::Person(1)));
-        let generation = s.library.category.generation;
-        let cat = s.library.catalog.clone().unwrap();
-        let items = (0..60).filter(|i| i % 3 == 0).map(|i| cat.item_id(i)).collect();
-        let page = PersonPage { id: 1, name: Some("Sara".into()), photos: 20, taken: Some((1_470_000_000, 1_750_000_000)), items };
-        let _ = s.update(Message::Library(Msg::In(Inbox::Person(generation, 1, Some(Arc::new(page))))));
-        let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
-    });
+    goldens::check(
+        "people",
+        "people",
+        "grid",
+        || state(true),
+        |s| show_list(s, list(14, 2)),
+    );
+    goldens::check(
+        "people",
+        "people",
+        "empty-wait",
+        || state(true),
+        |s| show_list(s, list(0, 0)),
+    );
+    goldens::check(
+        "people",
+        "people",
+        "empty-off",
+        || state(false),
+        |s| {
+            let _ = s.update(Message::Go(Route::People));
+            let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        },
+    );
+    goldens::check(
+        "people",
+        "people",
+        "person",
+        || state(true),
+        |s| {
+            show_list(s, list(14, 2));
+            let _ = s.update(Message::Go(Route::Person(1)));
+            let generation = s.library.category.generation;
+            let cat = s.library.catalog.clone().unwrap();
+            let items = (0..60)
+                .filter(|i| i % 3 == 0)
+                .map(|i| cat.item_id(i))
+                .collect();
+            let page = PersonPage {
+                id: 1,
+                name: Some("Sara".into()),
+                photos: 20,
+                taken: Some((1_470_000_000, 1_750_000_000)),
+                items,
+            };
+            let _ = s.update(Message::Library(Msg::In(Inbox::Person(
+                generation,
+                1,
+                Some(Arc::new(page)),
+            ))));
+            let _ = s.update(Message::Tick(s.now + Duration::from_secs(5)));
+        },
+    );
 }
 
 /// AC-PEOPLE-1b/10: Settings › Library › People rows: the opt-in card (with the download line), the
@@ -136,7 +203,14 @@ fn ac_people_1_golden_settings_rows() {
     let states = [
         ("off", false, false, false, None, (0, 0)),
         ("optin-confirm", false, true, false, None, (0, 0)),
-        ("downloading", true, false, false, Some(18_000_000u64), (0, 0)),
+        (
+            "downloading",
+            true,
+            false,
+            false,
+            Some(18_000_000u64),
+            (0, 0),
+        ),
         ("on", true, false, false, None, (1240, 38)),
         ("delete-confirm", true, false, true, None, (1240, 38)),
     ];
@@ -145,7 +219,11 @@ fn ac_people_1_golden_settings_rows() {
         for theme in ThemeId::ALL {
             for dir in Direction::ALL {
                 let mut s = state(on);
-                s.settings.appearance.language = if dir == Direction::Rtl { "ar".into() } else { "en".into() };
+                s.settings.appearance.language = if dir == Direction::Rtl {
+                    "ar".into()
+                } else {
+                    "en".into()
+                };
                 s.library.smart.show_faces(optin, delete, dl, faces, people);
                 let (w, h, px) = testing::render_rgba(
                     || {

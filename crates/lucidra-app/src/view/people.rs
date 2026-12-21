@@ -45,7 +45,13 @@ pub fn page<'a>(state: &'a State, s: &'static Strings, hidden: bool) -> Element<
         return wait(s, title);
     }
     let hidden_n = (!hidden && list.hidden_n > 0).then_some(list.hidden_n);
-    let head = head(title, hidden_n.map(|n| (i18n::fmt(s.people_hidden_n, &[&n]), Route::PeopleHidden)).as_ref().map(|(l, r)| (l.as_str(), *r)));
+    let head = head(
+        title,
+        hidden_n
+            .map(|n| (i18n::fmt(s.people_hidden_n, &[&n]), Route::PeopleHidden))
+            .as_ref()
+            .map(|(l, r)| (l.as_str(), *r)),
+    );
     column![head, responsive(move |size| grid(state, s, size))]
         .width(Fill)
         .height(Fill)
@@ -115,7 +121,12 @@ fn wait<'a>(s: &'static Strings, title: &'a str) -> Element<'a, Message> {
 }
 
 /// One person as a round picture over the name (or "Add a name") and the photo count.
-pub fn person<'a>(state: &'a State, s: &'static Strings, p: &'a Person, size: f32) -> Element<'a, Message> {
+pub fn person<'a>(
+    state: &'a State,
+    s: &'static Strings,
+    p: &'a Person,
+    size: f32,
+) -> Element<'a, Message> {
     let cover = Cover {
         handle: state.library.people.covers.get(&p.id).cloned(),
         shown: 1.0,
@@ -147,10 +158,14 @@ pub fn person<'a>(state: &'a State, s: &'static Strings, p: &'a Person, size: f3
     .padding(0)
     .style(|_, _| button::Style::default())
     .on_press(open);
-    container(column![Element::from(calm), caption].align_x(Center).width(size))
-        .width(size)
-        .align_x(Center)
-        .into()
+    container(
+        column![Element::from(calm), caption]
+            .align_x(Center)
+            .width(size),
+    )
+    .width(size)
+    .align_x(Center)
+    .into()
 }
 
 fn grid<'a>(state: &'a State, s: &'static Strings, size: Size) -> Element<'a, Message> {
@@ -201,7 +216,10 @@ pub fn person_page<'a>(state: &'a State, s: &'static Strings, id: i64) -> Elemen
         Some(n) => (n.clone(), c().text),
         None => (s.people_add_name.to_string(), c().accent),
     };
-    let mut sub = i18n::fmt(s.people_n_photos, &[&group(lib.category.ord.order.len() as u64)]);
+    let mut sub = i18n::fmt(
+        s.people_n_photos,
+        &[&group(lib.category.ord.order.len() as u64)],
+    );
     if let Some((a, b)) = who.and_then(|p| p.taken) {
         let (ya, yb) = (year(a), year(b));
         sub = match ya == yb {
@@ -220,10 +238,14 @@ pub fn person_page<'a>(state: &'a State, s: &'static Strings, id: i64) -> Elemen
         true => layout_switch(state, s, mode),
         false => Space::new().into(),
     };
-    let head = dir::row([cover.art(CIRCLE_PAGE, CIRCLE_PAGE / 2.0), words.into(), switch])
-        .spacing(16)
-        .align_y(Center)
-        .padding(head_pad());
+    let head = dir::row([
+        cover.art(CIRCLE_PAGE, CIRCLE_PAGE / 2.0),
+        words.into(),
+        switch,
+    ])
+    .spacing(16)
+    .align_y(Center)
+    .padding(head_pad());
     with_head(state, s, head.into(), kind)
 }
 

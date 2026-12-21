@@ -157,6 +157,8 @@ strings! {
     people_switch, people_switch_d, optin_t, optin_a, optin_d, optin_dl, optin_foot, people_dl, face_data, face_data_none, face_data_n, face_delete, face_delete_t, face_delete_a, face_delete_d, cant_undo,
     // people (docs/specs/people.md)
     people, people_sub, people_add_name, people_n_photos, people_hidden_n, people_hidden_t, people_off_t, people_off_d, people_off_btn, people_off_note, people_wait,
+    // people (docs/specs/people.md)
+    net_faces_name, net_faces_what, net_faces_whither,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

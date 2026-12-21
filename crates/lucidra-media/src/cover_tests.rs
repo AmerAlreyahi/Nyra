@@ -46,7 +46,11 @@ fn ac_audio_5_junk_and_other_formats_give_nothing() {
 #[test]
 fn ac_people_4_face_from_thumb_is_a_square_around_the_face() {
     let px: Vec<u8> = (0..320 * 240).flat_map(|_| [10u8, 20, 30, 255]).collect();
-    let thumb = crate::image::Rgba { width: 320, height: 240, pixels: px };
+    let thumb = crate::image::Rgba {
+        width: 320,
+        height: 240,
+        pixels: px,
+    };
     let out = face_from_thumb(&thumb, [0.4, 0.3, 0.2, 0.3], 96).unwrap();
     assert_eq!((out.width, out.height), (96, 96));
     assert_eq!(out.pixels.len(), 96 * 96 * 4);

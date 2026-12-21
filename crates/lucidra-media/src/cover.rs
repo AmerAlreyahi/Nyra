@@ -124,8 +124,8 @@ pub fn face_from_thumb(
     let x0 = (cx - edge / 2.0).clamp(0.0, w - edge);
     let y0 = (cy - edge / 2.0).clamp(0.0, h - edge);
     let e = edge.round().max(1.0) as u32;
-    let crop = image::imageops::crop_imm(&src, x0.round() as u32, y0.round() as u32, e, e)
-        .to_image();
+    let crop =
+        image::imageops::crop_imm(&src, x0.round() as u32, y0.round() as u32, e, e).to_image();
     let side = side.min(e);
     let out = image::imageops::resize(&crop, side, side, FilterType::Triangle);
     Some(crate::image::Rgba {
