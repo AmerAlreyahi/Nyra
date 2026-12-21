@@ -39,3 +39,24 @@ fn ac_upd_1_confirm_deletes_the_old_copies() {
     assert_eq!(std::fs::read_to_string(&live).unwrap(), "new");
     assert_eq!(on_start(&updates), Start::Normal);
 }
+
+/// A failed journal write (full disk, crash) keeps the old record: the rollback still works.
+#[test]
+fn ac_upd_6_a_failed_journal_write_keeps_the_old_record() {
+    let d = scratch("pending-atomic");
+    let updates = d.join("updates");
+    let (live, done) = swapped(&d);
+    record(&updates, done).unwrap();
+    // the next write dies half way
+    let err = lucidra_core::atomic_file::write_with(&file(&updates), |f| {
+        use std::io::Write;
+        f.write_all(b"{\"entries\":[")?;
+        Err(std::io::Error::other("disk full"))
+    });
+    assert!(err.is_err());
+    assert_eq!(read(&updates).unwrap().starts, 0, "the record is whole");
+    assert_eq!(on_start(&updates), Start::Probation);
+    assert_eq!(on_start(&updates), Start::Probation);
+    assert_eq!(on_start(&updates), Start::RolledBack);
+    assert_eq!(std::fs::read_to_string(&live).unwrap(), "old");
+}
