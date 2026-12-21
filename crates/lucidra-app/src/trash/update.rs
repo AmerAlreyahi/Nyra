@@ -65,6 +65,11 @@ impl State {
                 self.trash.sel.clear();
                 *self.trash.grid.borrow_mut() = None;
             }
+            // (rows asked for by Empty Trash on the Storage card stay while its card is open)
+            (false, false) if self.modal != Modal::EmptyTrash && !self.trash.rows.is_empty() => {
+                self.trash.rows = Arc::from(Vec::new());
+                self.trash.keys.clear();
+            }
             _ => {}
         }
         // the first idle after the start's scan, and one a day
@@ -106,8 +111,8 @@ impl State {
     }
 
     fn set_rows(&mut self, rows: Arc<[Row]>) {
-        // (a sweep without the page: nothing is kept for drawing)
-        if !self.trash.open {
+        // (a sweep without the page: nothing is kept for drawing; Empty Trash's card keeps them)
+        if !self.trash.open && self.modal != Modal::EmptyTrash {
             return;
         }
         self.trash.keys = rows.iter().map(Trash::key_of).collect();
