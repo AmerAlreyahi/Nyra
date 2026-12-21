@@ -35,6 +35,8 @@ pub struct Entry {
     pub at: usize,
     /// When it was moved (unix ms): with the path, its row in Nyra's Trash.
     pub at_ms: i64,
+    /// The OS trash handle once the one listing found it (Undo then restores with no listing).
+    pub handle: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Default)]
@@ -65,6 +67,7 @@ impl Stack {
             name: t.name,
             at: t.at,
             at_ms: t.at_ms,
+            handle: None,
         }));
         self.since = Some(now);
     }
@@ -139,6 +142,15 @@ impl Stack {
         out.reverse();
         self.after(now);
         out
+    }
+
+    /// Handles found for entries (by path and time).
+    pub fn set_handles(&mut self, found: &[((PathBuf, i64), Vec<u8>)]) {
+        for e in &mut self.entries {
+            if let Some((_, h)) = found.iter().find(|(k, _)| k.0 == e.path && k.1 == e.at_ms) {
+                e.handle = Some(h.clone());
+            }
+        }
     }
 
     /// Drops the entries for these paths (restored from the Trash page).

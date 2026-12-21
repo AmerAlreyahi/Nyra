@@ -62,8 +62,6 @@ pub static EN: Strings = Strings {
     soon_duplicates_d: "Nyra will find copies of the same photo or video so you can free up space. Nothing is deleted without you.",
     soon_wallpapers: "Wallpapers are coming soon",
     soon_wallpapers_d: "Pick photos for your desktop and let Nyra change them for you.",
-    soon_trash: "Trash is coming soon",
-    soon_trash_d: "What you delete in Nyra will wait here for 30 days before it is gone.",
     close: "Close",
     settings_general: "General",
     settings_appearance: "Appearance",
@@ -927,7 +925,6 @@ pub static EN: Strings = Strings {
     un_all: "Undo all",
     un_failed_n: "{} couldn't be moved to Trash.",
     // Nyra's Trash (docs/specs/trash.md)
-    tr_summary: "{} items · {}",
     tr_restore: "Restore",
     tr_restore_all: "Restore all",
     tr_empty_btn: "Empty Trash…",
@@ -995,4 +992,8 @@ pub static EN: Strings = Strings {
     guide_again_btn: "Show",
     kw_guide_again: "welcome guide tour intro onboarding first run again reopen",
     about_whats_new: "What's new",
+    tr_left_two: "2 days left",
+    tr_left_few: "{} days left",
+    tr_ago_two: "Deleted 2 days ago",
+    tr_ago_few: "Deleted {} days ago",
 };

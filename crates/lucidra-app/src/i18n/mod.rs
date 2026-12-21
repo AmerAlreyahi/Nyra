@@ -58,7 +58,7 @@ strings! {
     // pages not built yet: an honest heading and line each (polish 2026-12-07)
     soon_albums, soon_albums_d, soon_smart, soon_smart_d,
     soon_videos, soon_videos_d, soon_duplicates, soon_duplicates_d, soon_wallpapers,
-    soon_wallpapers_d, soon_trash, soon_trash_d,
+    soon_wallpapers_d,
     // settings modal
     close, settings_general, settings_appearance, settings_library, settings_sources,
     settings_viewer, settings_player, settings_shortcuts, settings_network, settings_about,
@@ -178,8 +178,9 @@ strings! {
     // selection, the delete card and the Undo toast (docs/specs/selection.md)
     sel_n, sel_hint, sel_all, sel_done, sel_day, sel_day_off, sel_favorite, sel_unfavorite, sel_trash, sel_clear, m_select, m_move_n_trash, un_moved, un_all, un_failed_n,
     // Nyra's Trash (docs/specs/trash.md)
-    tr_summary, tr_restore, tr_restore_all, tr_empty_btn, tr_note, tr_note_d, tr_ago_now, tr_ago_today, tr_ago_yesterday, tr_ago_days, tr_left_days, tr_left_tomorrow, tr_left_today, tr_offline, tr_empty_title, tr_empty_d, tr_restored_n, tr_restore_failed_n, tr_confirm_title, tr_confirm_body, tr_confirm_action, tr_confirm_foot, tr_emptied_n, tr_kept_offline_n,
+    tr_restore, tr_restore_all, tr_empty_btn, tr_note, tr_note_d, tr_ago_now, tr_ago_today, tr_ago_yesterday, tr_ago_days, tr_left_days, tr_left_tomorrow, tr_left_today, tr_offline, tr_empty_title, tr_empty_d, tr_restored_n, tr_restore_failed_n, tr_confirm_title, tr_confirm_body, tr_confirm_action, tr_confirm_foot, tr_emptied_n, tr_kept_offline_n,
     smart_sorting, smart_sorting_d, smart_paused, smart_paused_d, smart_switch_d, smart_what, smart_what_d, smart_folders, smart_kinds, smart_photos, smart_videos, smart_bg, smart_bg_d, smart_loading, smart_done, smart_unreadable, smart_stopped, smart_try_again, smart_saver, smart_run_anyway, smart_off_d, smart_need_dl, smart_dl, smart_dl_fail, smart_download, smart_cancel, smart_pause, smart_resume, smart_confirm_t, smart_confirm_d, sec_smart, net_model_name, net_model_what, net_model_whither,
+    tr_left_two, tr_left_few, tr_ago_two, tr_ago_few,
 }
 
 /// A UI language: its code (settings file), its name in itself (the language list), its

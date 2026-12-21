@@ -1002,7 +1002,6 @@ fn page<'a>(state: &'a State, s: &'static Strings, route: Route) -> Element<'a, 
         Soon::Videos => (s.soon_videos, s.soon_videos_d),
         Soon::Duplicates => (s.soon_duplicates, s.soon_duplicates_d),
         Soon::Wallpapers => (s.soon_wallpapers, s.soon_wallpapers_d),
-        Soon::Trash => (s.soon_trash, s.soon_trash_d),
     };
     let title = container(text::line(Role::PAGE, route.title(s), c().text))
         .width(Fill)

@@ -77,23 +77,29 @@ impl State {
         if entries.is_empty() {
             return Task::none();
         }
+        // (by the handle the one listing found: no OS trash listing here; an entry whose handle is
+        // not known yet goes through `restore_rows`' one listing for all of them)
         let places: Vec<(PathBuf, usize, i64)> = entries
-            .into_iter()
-            .map(|e| (e.path, e.at, e.at_ms))
+            .iter()
+            .map(|e| (e.path.clone(), e.at, e.at_ms))
             .collect();
-        let paths: Vec<PathBuf> = places.iter().map(|(p, ..)| p.clone()).collect();
+        let slots: Vec<crate::files::Slot> = entries
+            .into_iter()
+            .map(|e| ((e.path, e.at_ms), e.handle))
+            .collect();
         Task::perform(
             crate::jobs::blocking("lucidra-files-job", move || {
-                crate::files::restore_many(paths)
+                crate::files::restore_rows(slots)
             }),
             move |r| {
                 let answers = r.unwrap_or_default();
                 Message::Undo(Msg::Restored(
                     places
                         .iter()
-                        .cloned()
-                        .zip(answers)
-                        .map(|((p, at, ms), (_, result))| (p, at, ms, result))
+                        .filter_map(|(p, at, ms)| {
+                            let (_, res) = answers.iter().find(|(k, _)| k.0 == *p && k.1 == *ms)?;
+                            Some((p.clone(), *at, *ms, res.clone()))
+                        })
                         .collect(),
                 ))
             },

@@ -6,9 +6,16 @@ use crate::kind::Kind;
 use crate::pathbytes;
 
 impl Writer {
-    /// Every row, newest first, joined with the item's kind, length and content id.
     pub fn trash_rows(&self) -> rusqlite::Result<Vec<Row>> {
-        let mut st = self.conn().prepare_cached(
+        rows(self.conn())
+    }
+}
+
+/// Every row, newest first, joined with the item's kind, length and content id (any connection:
+/// the reader thread answers `Cmd::ListTrash`).
+pub fn rows(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<Row>> {
+    {
+        let mut st = conn.prepare_cached(
             "SELECT t.path, t.trashed_at, t.asset_id, t.size, t.handle, a.kind, a.duration_ms, a.content_id \
              FROM trash t LEFT JOIN assets a ON a.id = t.asset_id ORDER BY t.trashed_at DESC, t.id DESC",
         )?;

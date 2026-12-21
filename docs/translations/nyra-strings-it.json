@@ -58,8 +58,6 @@
   "soon_duplicates_d": "Nyra troverà le copie della stessa foto o video così potrai liberare spazio. Nulla viene eliminato senza di te.",
   "soon_wallpapers": "Gli sfondi arriveranno presto",
   "soon_wallpapers_d": "Scegli le foto per il desktop e lascia che Nyra le cambi per te.",
-  "soon_trash": "Il Cestino arriverà presto",
-  "soon_trash_d": "Ciò che elimini in Nyra resterà qui per 30 giorni prima di essere rimosso.",
   "close": "Chiudi",
   "settings_general": "Generali",
   "settings_appearance": "Aspetto",
@@ -916,7 +914,6 @@
   "un_moved": "{} spostati nel Cestino",
   "un_all": "Annulla tutto",
   "un_failed_n": "Impossibile spostare {} nel Cestino.",
-  "tr_summary": "{} elementi · {}",
   "tr_restore": "Ripristina",
   "tr_restore_all": "Ripristina tutto",
   "tr_empty_btn": "Svuota il Cestino…",
@@ -983,5 +980,9 @@
   "guide_again_d": "Ripercorri la guida del primo avvio",
   "guide_again_btn": "Mostra",
   "kw_guide_again": "benvenuto guida tour introduzione primo avvio di nuovo",
-  "about_whats_new": "Novità"
+  "about_whats_new": "Novità",
+  "tr_left_two": "Restano 2 giorni",
+  "tr_left_few": "Restano {} giorni",
+  "tr_ago_two": "Eliminato 2 giorni fa",
+  "tr_ago_few": "Eliminato {} giorni fa"
 }

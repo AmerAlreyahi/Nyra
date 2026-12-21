@@ -58,8 +58,6 @@
   "soon_duplicates_d": "Nyra, yer açabilmeniz için aynı fotoğraf veya videonun kopyalarını bulacak. Siz olmadan hiçbir şey silinmez.",
   "soon_wallpapers": "Duvar kâğıtları yakında geliyor",
   "soon_wallpapers_d": "Masaüstünüz için fotoğraflar seçin, Nyra bunları sizin için değiştirsin.",
-  "soon_trash": "Çöp kutusu yakında geliyor",
-  "soon_trash_d": "Nyra’da sildiğiniz öğeler kalıcı olarak silinmeden önce burada 30 gün bekler.",
   "close": "Kapat",
   "settings_general": "Genel",
   "settings_appearance": "Görünüm",
@@ -916,7 +914,6 @@
   "un_moved": "{} Çöp Kutusu'na taşındı",
   "un_all": "Tümünü geri al",
   "un_failed_n": "{} öğe Çöp Kutusu'na taşınamadı.",
-  "tr_summary": "{} öğe · {}",
   "tr_restore": "Geri yükle",
   "tr_restore_all": "Tümünü geri yükle",
   "tr_empty_btn": "Çöp Kutusu'nu boşalt…",
@@ -983,5 +980,9 @@
   "guide_again_d": "İlk açılış rehberini bir kez daha gözden geçir",
   "guide_again_btn": "Göster",
   "kw_guide_again": "karşılama rehber tur giriş ilk açılış yeniden",
-  "about_whats_new": "Yenilikler"
+  "about_whats_new": "Yenilikler",
+  "tr_left_two": "2 gün kaldı",
+  "tr_left_few": "{} gün kaldı",
+  "tr_ago_two": "2 gün önce silindi",
+  "tr_ago_few": "{} gün önce silindi"
 }

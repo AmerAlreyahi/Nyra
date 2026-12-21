@@ -1369,3 +1369,17 @@ all tags were acceptable; no category has 10 samples, so the rule (>= 10 samples
 < 0.70 hides a category) hides none. `cats::DISABLED` is empty. The measuring tool is
 `ac_tag_9_category_precision_on_an_evaluation_set` (`NYRA_EVAL_CSV`); the owner's 500-photo run
 decides.
+
+## Nyra's Trash at 10,000 rows (docs/specs/trash.md, AC-TRASH-8)
+
+Commands: `cargo test --release -p lucidra-library --test trash_events -- --nocapture` and `cargo test --release -p lucidra-app --lib ac_trash_8 -- --nocapture` (release build, Linux container, generated rows). CI runs the same tests in debug with the ceilings ×10.
+
+| Metric | Measured | Budget |
+|---|---|---|
+| `Cmd::ListTrash` → `Event::TrashRows`, 10k rows, answered on the reader thread | 3-4 ms | ≤ 30 ms |
+| Reconcile (`files::sweep`) over 10k rows whose trash is unreachable (two stats per row), on a worker | 5 ms | ≤ 150 ms |
+| Select all / full Shift-range, 10k | < 1 ms each | ≤ 5 ms |
+| Memory per row (`Row` + path + handle bytes) | 190 B (1.8 MB at 10k), over the spec's 160 B by the path and handle bytes; dropped when the page closes | ≤ 160 B |
+| Idle | no timer, no watcher (`ac_trash_2_no_timer`) | ~0 % |
+
+Not measured: reconcile with 10k items really present in an OS trash (a stat per item on a real disk), Windows, macOS; restore of 1,000 files (the OS calls dominate).

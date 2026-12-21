@@ -8,6 +8,7 @@ use crate::ident::Id;
 use crate::kind::Kind;
 
 mod read;
+pub use read::rows as list_rows;
 mod write;
 
 /// How long a row waits before its OS trash item is deleted for good (fixed, no setting).

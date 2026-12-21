@@ -58,8 +58,6 @@
   "soon_duplicates_d": "Nyra trouvera les copies d’une même photo ou vidéo pour libérer de l’espace. Rien n’est supprimé sans vous.",
   "soon_wallpapers": "Les fonds d’écran arrivent bientôt",
   "soon_wallpapers_d": "Choisissez des photos pour votre bureau et laissez Nyra les changer automatiquement.",
-  "soon_trash": "La corbeille arrive bientôt",
-  "soon_trash_d": "Les éléments supprimés dans Nyra resteront ici 30 jours avant d’être effacés.",
   "close": "Fermer",
   "settings_general": "Général",
   "settings_appearance": "Apparence",
@@ -916,7 +914,6 @@
   "un_moved": "{} mis à la corbeille",
   "un_all": "Tout annuler",
   "un_failed_n": "Impossible de mettre {} à la corbeille.",
-  "tr_summary": "{} éléments · {}",
   "tr_restore": "Restaurer",
   "tr_restore_all": "Tout restaurer",
   "tr_empty_btn": "Vider la corbeille…",
@@ -983,5 +980,9 @@
   "guide_again_d": "Refaire le guide du premier lancement",
   "guide_again_btn": "Afficher",
   "kw_guide_again": "bienvenue guide visite introduction premier lancement revoir",
-  "about_whats_new": "Nouveautés"
+  "about_whats_new": "Nouveautés",
+  "tr_left_two": "2 jours restants",
+  "tr_left_few": "{} jours restants",
+  "tr_ago_two": "Supprimé il y a 2 jours",
+  "tr_ago_few": "Supprimé il y a {} jours"
 }

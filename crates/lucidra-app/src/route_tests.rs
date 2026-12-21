@@ -15,7 +15,6 @@ fn ac_polish_8_pages_not_built_yet_say_what_comes() {
         Route::Videos,
         Route::Duplicates,
         Route::Wallpapers,
-        Route::Trash,
     ];
     for lang in &LANGUAGES {
         let s = lang.strings;
@@ -25,7 +24,6 @@ fn ac_polish_8_pages_not_built_yet_say_what_comes() {
             Soon::Videos => (s.soon_videos, s.soon_videos_d),
             Soon::Duplicates => (s.soon_duplicates, s.soon_duplicates_d),
             Soon::Wallpapers => (s.soon_wallpapers, s.soon_wallpapers_d),
-            Soon::Trash => (s.soon_trash, s.soon_trash_d),
         };
         let mut heads = Vec::new();
         for r in placeholders {

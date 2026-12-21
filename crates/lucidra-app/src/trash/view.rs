@@ -63,7 +63,8 @@ impl State {
     }
 }
 
-/// "12 items · 486 MB", numbers isolated left to right.
+/// "12 items · 486 MB" (Arabic counts one, two, a few and many apart: `words::items`), numbers
+/// isolated left to right.
 fn summary(t: &Trash, s: &Strings) -> String {
     summary_of(t.summary, s)
 }
@@ -71,31 +72,34 @@ fn summary(t: &Trash, s: &Strings) -> String {
 /// [`summary`] of a record's size (the Storage card's Trash row says it too).
 pub fn summary_of(sum: lucidra_library::trash::Summary, s: &Strings) -> String {
     format!(
-        "\u{2066}{}\u{2069}",
-        i18n::fmt(
-            s.tr_summary,
-            &[
-                &group(sum.count),
-                &crate::view::library::bytes(sum.bytes, s)
-            ]
-        )
+        "\u{2066}{} · {}\u{2069}",
+        crate::view::library::items(sum.count as usize, s),
+        crate::view::library::bytes(sum.bytes, s)
     )
 }
 
 /// How long ago, and how many days are left (the warning colour at 3 or fewer).
-fn words(row: &lucidra_library::trash::Row, now: i64, s: &Strings) -> (String, String, bool) {
+pub(crate) fn words(
+    row: &lucidra_library::trash::Row,
+    now: i64,
+    s: &Strings,
+) -> (String, String, bool) {
     let ago = Trash::days_ago(row.key.1, now);
     let hours = (now - row.key.1).max(0) / 3_600_000;
     let ago = match (ago, hours) {
         (0, 0) => s.tr_ago_now.to_string(),
         (0, _) => s.tr_ago_today.to_string(),
         (1, _) => s.tr_ago_yesterday.to_string(),
+        (2, _) => s.tr_ago_two.to_string(),
+        (n @ 3..=10, _) => i18n::fmt(s.tr_ago_few, &[&n]),
         (n, _) => i18n::fmt(s.tr_ago_days, &[&n]),
     };
     let left = Trash::days_left(row.key.1, now);
     let line = match left {
         0 => s.tr_left_today.to_string(),
         1 => s.tr_left_tomorrow.to_string(),
+        2 => s.tr_left_two.to_string(),
+        n @ 3..=10 => i18n::fmt(s.tr_left_few, &[&n]),
         n => i18n::fmt(s.tr_left_days, &[&n]),
     };
     (ago, line, left <= 3)
@@ -124,18 +128,11 @@ pub fn page_view<'a>(state: &'a State, s: &'static Strings) -> Element<'a, Messa
             .into()
         }
         false => {
-            let off = t.busy;
+            // (a press while a job runs is ignored: `busy`)
+            let w = kb::dialog_width(&[s.tr_restore_all, s.tr_empty_btn]);
             dir::row([
-                kb::button(
-                    kb::label(s.tr_restore_all),
-                    Kind::Elevated,
-                    (!off).then(|| tm(Msg::RestoreAll)),
-                ),
-                kb::button(
-                    kb::label(s.tr_empty_btn),
-                    Kind::Danger,
-                    (!off).then(|| tm(Msg::AskEmpty)),
-                ),
+                kb::dialog(s.tr_restore_all, w, Kind::Elevated, tm(Msg::RestoreAll)),
+                kb::dialog(s.tr_empty_btn, w, Kind::Danger, tm(Msg::AskEmpty)),
             ])
             .spacing(8)
             .align_y(Center)
