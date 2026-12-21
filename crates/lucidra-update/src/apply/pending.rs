@@ -27,7 +27,7 @@ fn read(updates: &Path) -> Option<Pending> {
 }
 
 fn write(updates: &Path, p: &Pending) -> std::io::Result<()> {
-    lucidra_core::atomic_file::write(
+    crate::atomic_file::write(
         &file(updates),
         &serde_json::to_vec(p).map_err(std::io::Error::other)?,
     )

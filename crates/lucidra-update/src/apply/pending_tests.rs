@@ -48,7 +48,7 @@ fn ac_upd_6_a_failed_journal_write_keeps_the_old_record() {
     let (live, done) = swapped(&d);
     record(&updates, done).unwrap();
     // the next write dies half way
-    let err = lucidra_core::atomic_file::write_with(&file(&updates), |f| {
+    let err = crate::atomic_file::write_with(&file(&updates), |f| {
         use std::io::Write;
         f.write_all(b"{\"entries\":[")?;
         Err(std::io::Error::other("disk full"))

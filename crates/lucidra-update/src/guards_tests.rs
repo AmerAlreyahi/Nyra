@@ -118,7 +118,7 @@ fn ac_upd_1_every_installer_writes_its_channel_file() {
     }
 }
 
-/// Guard: the journal and the state file are replaced through `lucidra_core::atomic_file`, never
+/// Guard: the journal and the state file are replaced through `crate::atomic_file`, never
 /// `std::fs::write` (it truncates first: a crash or a full disk would lose the rollback state).
 #[test]
 fn ac_upd_guard_state_files_are_written_atomically() {
