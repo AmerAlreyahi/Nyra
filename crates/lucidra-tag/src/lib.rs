@@ -13,6 +13,8 @@ pub mod cats;
 pub mod client;
 pub mod models;
 #[cfg(feature = "infer")]
+pub mod face;
+#[cfg(feature = "infer")]
 pub mod pe;
 pub mod phash;
 #[cfg(feature = "infer")]

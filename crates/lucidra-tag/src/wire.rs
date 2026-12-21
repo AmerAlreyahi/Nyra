@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The tagging helper's frames (ADR 0022 §4; the framing, hello and cancel are
-//! `lucidra_core::helper::wire`). Protocol 1.
+//! `lucidra_core::helper::wire`). Protocol 2.
 //!
 //! Request: `[id u64][op u8]…`. `OP_TAG`: `[thumb path][old phash: u8 0 | 1 + u64][want u8]`.
-//! `OP_INFO`: nothing. Reply: `[id][STATUS_OK][kind u8]…` or `[id][STATUS_ERR][code u8][message]`.
+//! `OP_INFO`: nothing. Reply: `[id][STATUS_OK][kind u8]…` (a tagged reply ends with the faces:
+//! `[n u32]` × `[x y w h f32][px u32][score f32][128 × f32]`) or `[id][STATUS_ERR][code u8][message]`.
 use std::path::{Path, PathBuf};
 
 use lucidra_core::helper::wire::{self, Decoder, Encoder, STATUS_ERR, STATUS_OK};
 
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 /// The largest frame either side accepts (a request is a path, a reply a few tags).
 pub const MAX_FRAME: usize = 1 << 20;
 
@@ -17,6 +18,7 @@ pub const OP_INFO: u8 = 2;
 
 /// `want` bits.
 pub const WANT_CATEGORIES: u8 = 1;
+pub const WANT_FACES: u8 = 2;
 
 const R_TAGGED: u8 = 1;
 const R_UNCHANGED: u8 = 2;
@@ -58,12 +60,30 @@ pub struct Scored {
     pub score: f32,
 }
 
+/// One face found in the 320 thumbnail (AC-PEOPLE-2): the box as shares of the upright picture,
+/// its short side in thumbnail pixels, the detector's score and the L2-normalised SFace embedding.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Face {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub px: u32,
+    pub score: f32,
+    pub embedding: Vec<f32>,
+}
+
+/// The length of a face embedding.
+pub const FACE_DIM: usize = 128;
+
 /// What the helper answers.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
     Tagged {
         phash: u64,
         tags: Vec<Scored>,
+        /// Only when `WANT_FACES` was asked (empty: none found).
+        faces: Vec<Face>,
     },
     /// The pixels are the ones the tags were made from (within 4 bits): nothing was run.
     Unchanged {
@@ -149,7 +169,7 @@ pub fn encode_reply(id: u64, r: &Reply) -> Vec<u8> {
     let mut e = Encoder::new();
     e.u64(id);
     match r {
-        Reply::Tagged { phash, tags } => {
+        Reply::Tagged { phash, tags, faces } => {
             e.u8(STATUS_OK);
             e.u8(R_TAGGED);
             e.u64(*phash);
@@ -157,6 +177,17 @@ pub fn encode_reply(id: u64, r: &Reply) -> Vec<u8> {
             for t in tags {
                 e.bytes(t.id.as_bytes());
                 e.u32(t.score.to_bits());
+            }
+            e.u32(faces.len() as u32);
+            for f in faces {
+                for v in [f.x, f.y, f.w, f.h] {
+                    e.u32(v.to_bits());
+                }
+                e.u32(f.px);
+                e.u32(f.score.to_bits());
+                for v in f.embedding.iter().take(FACE_DIM) {
+                    e.u32(v.to_bits());
+                }
             }
         }
         Reply::Unchanged { phash } => {
@@ -200,7 +231,27 @@ pub fn decode_reply(id: u64, buf: &[u8]) -> Option<Reply> {
                         score: f32::from_bits(d.u32()?),
                     });
                 }
-                Some(Reply::Tagged { phash, tags })
+                let nf = d.u32()? as usize;
+                let mut faces = Vec::with_capacity(nf.min(256));
+                for _ in 0..nf {
+                    let mut f = || Some(f32::from_bits(d.u32()?));
+                    let (x, y, w, h) = (f()?, f()?, f()?, f()?);
+                    let px = d.u32()?;
+                    let score = f32::from_bits(d.u32()?);
+                    let embedding = (0..FACE_DIM)
+                        .map(|_| Some(f32::from_bits(d.u32()?)))
+                        .collect::<Option<Vec<_>>>()?;
+                    faces.push(Face {
+                        x,
+                        y,
+                        w,
+                        h,
+                        px,
+                        score,
+                        embedding,
+                    });
+                }
+                Some(Reply::Tagged { phash, tags, faces })
             }
             R_UNCHANGED => Some(Reply::Unchanged { phash: d.u64()? }),
             R_INFO => Some(Reply::Info(Info {

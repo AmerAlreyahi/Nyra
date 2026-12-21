@@ -741,6 +741,9 @@ pub struct Smart {
     pub photos: bool,
     #[serde(deserialize_with = "lenient_true")]
     pub videos: bool,
+    /// Group photos by face (docs/specs/people.md AC-PEOPLE-1): off until the user turns it on.
+    #[serde(deserialize_with = "lenient")]
+    pub faces: bool,
 }
 
 impl Default for Smart {
@@ -750,6 +753,7 @@ impl Default for Smart {
             background: false,
             photos: true,
             videos: true,
+            faces: false,
         }
     }
 }

@@ -91,3 +91,23 @@ pub fn copy_user_tags(conn: &Connection, from: &str, to: &str) -> rusqlite::Resu
     .execute(params![to, from, SOURCE_MODEL])?;
     Ok(())
 }
+
+/// What the helper found for one item's faces.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FaceOutcome {
+    /// The faces (possibly none) found in the thumbnail.
+    Found(Vec<crate::people::NewFace>),
+    /// Same pixels as before: the faces stay, only the content id moves.
+    Unchanged,
+    /// The item cannot be read: done, with no faces.
+    Unreadable,
+}
+
+/// One faces result, ready to write (written by `people::store`, the one writer of faces).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FaceWrite {
+    pub item: String,
+    pub content_id: String,
+    pub model: String,
+    pub outcome: FaceOutcome,
+}

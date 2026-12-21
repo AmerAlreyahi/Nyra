@@ -145,6 +145,8 @@ pub enum Event {
     /// Rows of a scan could not be written (another program holds the catalog's write lock, the
     /// disk is full; SQLite's words): that scan removes nothing, the next one tries again.
     WriteFailed(String),
+    /// People or faces changed (a pass grouped faces, an action): the People pages read again.
+    People,
 }
 
 /// How the library works (Settings).
@@ -206,6 +208,10 @@ enum Msg {
     /// A tagging result to write; answered `true` once it is in the catalog (the driver goes on
     /// then, so a kill loses at most the item in hand).
     Tag(tagging::store::Write, mpsc::SyncSender<bool>),
+    /// A faces result to write, answered like [`Msg::Tag`].
+    Faces(tagging::store::FaceWrite, mpsc::SyncSender<bool>),
+    /// Group the faces without a person (AC-PEOPLE-3), answered `true` once applied.
+    Cluster(mpsc::SyncSender<bool>),
     Shutdown,
 }
 
@@ -217,6 +223,16 @@ impl tagging::driver::Sink for TagSink {
     fn write(&self, w: tagging::store::Write) -> bool {
         let (ack, answer) = mpsc::sync_channel(1);
         self.0.send(Msg::Tag(w, ack)).is_ok() && answer.recv().unwrap_or(false)
+    }
+
+    fn write_faces(&self, w: tagging::store::FaceWrite) -> bool {
+        let (ack, answer) = mpsc::sync_channel(1);
+        self.0.send(Msg::Faces(w, ack)).is_ok() && answer.recv().unwrap_or(false)
+    }
+
+    fn cluster(&self) -> bool {
+        let (ack, answer) = mpsc::sync_channel(1);
+        self.0.send(Msg::Cluster(ack)).is_ok() && answer.recv().unwrap_or(false)
     }
 }
 
@@ -450,6 +466,18 @@ impl Core {
                     Msg::Cmd(cmd) => self.command(&mut run, cmd),
                     Msg::Tag(w, ack) => {
                         let _ = ack.send(run.writer.tag(&w).is_ok());
+                    }
+                    Msg::Faces(w, ack) => {
+                        let _ = ack.send(run.writer.tag_faces(&w).is_ok());
+                    }
+                    Msg::Cluster(ack) => {
+                        let done = people::store::cluster_unassigned(
+                            &mut run.writer,
+                            &people::Config::default(),
+                        );
+                        let _ = ack.send(done.is_ok());
+                        // (people appeared: the app asks the library again)
+                        (self.events)(Event::People);
                     }
                 }
                 msg = rx.try_recv().ok();

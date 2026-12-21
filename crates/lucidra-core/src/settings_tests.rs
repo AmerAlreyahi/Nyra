@@ -565,3 +565,18 @@ fn ac_sa2_4_recent_searches_are_eight_newest_first_and_remembered() {
     let junk: Settings = toml::from_str("[general]\nrecent_searches = [\"x\", 3, \"\"]\n").unwrap();
     assert_eq!(junk.general.recent_searches, ["x"]);
 }
+
+/// AC-PEOPLE-1a: face grouping is off by default, an old file without the key reads it as off,
+/// junk reads as off, and a saved "on" round-trips.
+#[test]
+fn ac_people_1a_face_grouping_is_off_by_default_and_old_files_read_off() {
+    assert!(!Settings::default().smart.faces);
+    let old: Settings = toml::from_str("[smart]\ncategories = true\n").unwrap();
+    assert!(!old.smart.faces);
+    let junk: Settings = toml::from_str("[smart]\nfaces = \"yes\"\n").unwrap();
+    assert!(!junk.smart.faces);
+    let mut on = Settings::default();
+    on.smart.faces = true;
+    let back: Settings = toml::from_str(&toml::to_string(&on).unwrap()).unwrap();
+    assert!(back.smart.faces);
+}

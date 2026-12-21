@@ -38,6 +38,15 @@ fn a_request_and_every_reply_round_trip() {
                 id: "cat".into(),
                 score: 0.42,
             }],
+            faces: vec![Face {
+                x: 0.1,
+                y: 0.2,
+                w: 0.3,
+                h: 0.4,
+                px: 77,
+                score: 0.91,
+                embedding: (0..FACE_DIM).map(|i| i as f32 / 128.0).collect(),
+            }],
         },
         Reply::Unchanged { phash: 6 },
         Reply::Info(Info {

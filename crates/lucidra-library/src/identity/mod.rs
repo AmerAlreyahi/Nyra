@@ -17,7 +17,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::db::{Facts, js, log_change};
 use crate::ident;
-use crate::kind::Kind;
 use crate::pathbytes;
 use crate::search;
 

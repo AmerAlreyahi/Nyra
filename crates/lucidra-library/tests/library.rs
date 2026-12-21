@@ -87,7 +87,7 @@ impl Harness {
                 }
                 Ok(Event::WriteFailed(e)) => self.write_failed.push(e),
                 Ok(Event::Found(f)) => self.found.push(f),
-                Ok(Event::Category { .. } | Event::SmartRoots(_)) => {}
+                Ok(Event::Category { .. } | Event::SmartRoots(_) | Event::People) => {}
                 Ok(Event::InUse) => panic!("the catalog is in use"),
                 Ok(Event::Opened(r)) => assert!(r.is_ok(), "opened: {r:?}"),
                 Err(_) => panic!("timed out waiting for {what}"),

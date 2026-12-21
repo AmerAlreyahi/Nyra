@@ -57,6 +57,7 @@ fn tagged(n: u32) -> Reply {
             id: if n.is_multiple_of(2) { "cat" } else { "dog" }.into(),
             score: 0.5,
         }],
+        faces: Vec::new(),
     }
 }
 
@@ -65,6 +66,7 @@ impl Engine for Fake {
         &self,
         thumb: &Path,
         old: Option<u64>,
+        _want: u8,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Reply, Failed> {
         if cancelled() {
@@ -141,6 +143,7 @@ impl World {
             holds: Arc::new(Holds::new(Arc::new(Gate::new(0)))),
             switches: Arc::new(Switches {
                 categories: AtomicBool::new(true),
+                faces: AtomicBool::new(false),
                 photos: AtomicBool::new(true),
                 videos: AtomicBool::new(true),
             }),
@@ -157,6 +160,7 @@ impl World {
         Arc::new(Tagger::new(
             self.data.clone(),
             model,
+            lucidra_tag::models::FACES_ID,
             engine,
             make,
             self.sink.clone(),
@@ -302,9 +306,7 @@ fn ac_tag_6_d_a_changed_file_sends_its_old_hash_and_unchanged_keeps_its_tags() {
         rig.scan(w.root, &w.dir);
     }
     assert_eq!(
-        pending::counts(
-            &lucidra_library::db::open_reader(&w.data).unwrap(),
-            MODEL,
+        pending::counts(&lucidra_library::db::open_reader(&w.data).unwrap(), pending::Jobs { cats: Some(MODEL), faces: None },
             Kinds {
                 photos: true,
                 videos: true
@@ -349,6 +351,7 @@ fn ac_tag_6_d_a_changed_file_sends_its_old_hash_and_unchanged_keeps_its_tags() {
                 id: "bird".into(),
                 score: 0.6,
             }],
+            faces: Vec::new(),
         })
     });
     let t3 = w.tagger(crop, MODEL);
@@ -389,8 +392,8 @@ fn ac_tag_6_e_a_new_model_id_re_does_every_item_and_replaces_its_rows() {
         photos: true,
         videos: true,
     };
-    assert_eq!(pending::counts(&c, MODEL, all).unwrap(), (10, 10));
-    assert_eq!(pending::counts(&c, next, all).unwrap(), (0, 10));
+    assert_eq!(pending::counts(&c, pending::Jobs { cats: Some(MODEL), faces: None }, all).unwrap(), (10, 10));
+    assert_eq!(pending::counts(&c, pending::Jobs { cats: Some(next), faces: None }, all).unwrap(), (0, 10));
     let fake = Fake::ok();
     let t2 = w.tagger(fake.clone(), next);
     t2.start();
@@ -442,9 +445,7 @@ fn ac_tag_6_f_unticked_folders_and_kinds_are_not_pending_and_keep_their_tags() {
         .unwrap();
     let c = lucidra_library::db::open_reader(&w.data).unwrap();
     assert_eq!(
-        pending::counts(
-            &c,
-            MODEL,
+        pending::counts(&c, pending::Jobs { cats: Some(MODEL), faces: None },
             Kinds {
                 photos: true,
                 videos: true
@@ -455,9 +456,7 @@ fn ac_tag_6_f_unticked_folders_and_kinds_are_not_pending_and_keep_their_tags() {
     );
     // photos switched off: nothing is pending
     assert_eq!(
-        pending::counts(
-            &c,
-            MODEL,
+        pending::counts(&c, pending::Jobs { cats: Some(MODEL), faces: None },
             Kinds {
                 photos: false,
                 videos: true

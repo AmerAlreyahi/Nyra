@@ -180,6 +180,7 @@ impl Default for Smart {
             holds: Arc::new(Holds::new(Arc::new(Gate::new(0)))),
             switches: Arc::new(Switches {
                 categories: AtomicBool::new(false),
+                faces: AtomicBool::new(false),
                 photos: AtomicBool::new(true),
                 videos: AtomicBool::new(true),
             }),
@@ -290,6 +291,7 @@ impl Smart {
                 Arc::new(Tagger::new(
                     env.data.clone(),
                     models::CATEGORIES_ID,
+                    models::FACES_ID,
                     Arc::new(HelperEngine),
                     make,
                     Arc::new(env.sink.clone()),
@@ -354,6 +356,16 @@ impl Smart {
             E::Failed { done, .. } => {
                 self.active = false;
                 self.status = Status::Stopped { done };
+            }
+            E::FacesModelBad(_) => {
+                // (the faces pack is deleted; face grouping asks to download again)
+                self.active = false;
+                if let Some(env) = &self.env {
+                    for m in models::FACES {
+                        let _ = std::fs::remove_file(models::path(&env.models, m));
+                    }
+                }
+                self.status = self.idle_status();
             }
             E::ModelBad(_) => {
                 // (AC-TAG-7d: the file is deleted, the status asks to download again, once)

@@ -49,7 +49,7 @@ pub const MIGRATION: &str = r#"
 pub const ML_JOB_FACES: i64 = 2;
 
 /// One detected face submitted for an asset (`embedding` is 128-D `f32`, L2-normalised on store).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct NewFace {
     pub x: f32,
     pub y: f32,
@@ -184,6 +184,23 @@ pub fn record_asset_faces(
     log_change(&tx, w.device(), "faces", asset_id, "record", None)?;
     tx.commit()?;
     Ok(inserted)
+}
+
+/// The pixels are the ones the faces were found in (a metadata-only edit): the faces and their
+/// people stay, only the content id the result is for moves (`AC-PEOPLE-2d`).
+pub fn faces_unchanged(
+    w: &mut Writer,
+    asset_id: &str,
+    model: &str,
+    content_id: &str,
+) -> rusqlite::Result<()> {
+    w.conn().execute(
+        "INSERT INTO ml_done(asset_id, job, model, content_id, at) VALUES(?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT(asset_id, job) DO UPDATE SET model = excluded.model, \
+         content_id = excluded.content_id, at = excluded.at",
+        params![asset_id, ML_JOB_FACES, model, content_id, now_ms()],
+    )?;
+    Ok(())
 }
 
 /// Loads the read-only clustering snapshot (`assigned` as `f16` words, `unassigned` as `f32`, and

@@ -135,12 +135,14 @@ fn tag_10k_photos_with_the_real_model() {
     let tagger = Tagger::new(
         data.clone(),
         models::CATEGORIES_ID,
+        models::FACES_ID,
         Arc::new(HelperEngine),
         make_thumb(cache),
         Arc::new(lib.tag_sink()),
         holds,
         Arc::new(Switches {
             categories: AtomicBool::new(true),
+            faces: AtomicBool::new(false),
             photos: AtomicBool::new(true),
             videos: AtomicBool::new(true),
         }),
