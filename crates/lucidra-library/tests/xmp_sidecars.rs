@@ -107,19 +107,20 @@ fn ac_tag_14_a_never_writes_media_and_handles_arabic_and_non_utf8_names() {
     let ar_mtime = std::fs::metadata(&ar_photo).unwrap().modified().unwrap();
 
     // 2. Non-UTF-8 filename on Linux (also ultrawide)
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     let raw_photo = {
         use std::os::unix::ffi::OsStrExt;
         let p = pics.join(std::ffi::OsStr::from_bytes(b"shot_\xff_\xfe.png"));
         std::fs::write(&p, &ar_bytes).unwrap();
         p
     };
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     let raw_mtime = std::fs::metadata(&raw_photo).unwrap().modified().unwrap();
 
     let mut h = Harness::start(&data, false);
     h.lib.send(Cmd::AddRoot(pics.clone()));
-    let expected = if cfg!(unix) { 2 } else { 1 };
+    // (macOS and Windows file systems refuse a name that is not valid text)
+    let expected = if cfg!(target_os = "linux") { 2 } else { 1 };
     h.settle(expected);
     assert!(!xmp::sidecar_path(&ar_photo).exists(), "off by default");
 
@@ -144,7 +145,7 @@ fn ac_tag_14_a_never_writes_media_and_handles_arabic_and_non_utf8_names() {
             .contains(&"Ultrawide".to_string())
     );
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     {
         let raw_xmp = xmp::sidecar_path(&raw_photo);
         assert!(raw_xmp.exists(), "non-UTF-8 sidecar must be written");
