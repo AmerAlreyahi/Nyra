@@ -264,6 +264,7 @@ pub fn open(dir: &Path, busy: Duration) -> Result<(Writer, Opened), Error> {
             conn,
             device,
             _lock: lock,
+            held: Vec::new(),
         },
         opened,
     ))
@@ -450,6 +451,9 @@ pub struct Writer {
     device: String,
     /// The single-instance guard (unlocked when the writer is dropped).
     _lock: File,
+    /// Changed files [`identity::put`] held back until the scan has seen every path (settled by
+    /// [`Writer::sweep`]; dropped by [`Writer::forget`], the next scan reads them again).
+    held: Vec<Row>,
 }
 
 /// A JSON string literal of `s` (the change log's payloads; no serde_json in the binary).
@@ -508,6 +512,8 @@ impl Writer {
 
     /// Forgets what a scan of root `id` saw (it was cancelled: nothing is swept).
     pub fn forget(&mut self, id: i64) -> rusqlite::Result<()> {
+        self.held
+            .retain(|r| !matches!(r, Row::Put { root, .. } if *root == id));
         self.conn
             .execute("DELETE FROM temp.seen WHERE root = ?1", params![id])
             .map(|_| ())
@@ -596,6 +602,7 @@ impl Writer {
         };
         let mut seen =
             tx.prepare_cached("INSERT OR IGNORE INTO temp.seen(root, rel) VALUES(?1, ?2)")?;
+        let mut held = Vec::new();
         for row in rows {
             match row {
                 Row::Seen { root, rel } => {
@@ -608,16 +615,16 @@ impl Writer {
                     facts,
                     key,
                 } => {
-                    identity::put(
-                        &cx,
-                        &identity::NewPath {
-                            root: *root,
-                            rel,
-                            mtime: *mtime,
-                            facts,
-                            key: key.as_deref(),
-                        },
-                    )?;
+                    let new = identity::NewPath {
+                        root: *root,
+                        rel,
+                        mtime: *mtime,
+                        facts,
+                        key: key.as_deref(),
+                    };
+                    if !identity::put(&cx, &new, false)? {
+                        held.push(row.clone());
+                    }
                     seen.execute(params![root, pathbytes::to_bytes(rel)])?;
                 }
                 Row::Rejoin {
@@ -634,7 +641,9 @@ impl Writer {
             }
         }
         drop(seen);
-        tx.commit()
+        tx.commit()?;
+        self.held.extend(held);
+        Ok(())
     }
 
     /// After a complete scan of root `id` (`end`: what it saw): the paths it did not see are gone
@@ -644,6 +653,35 @@ impl Writer {
     pub fn sweep(&mut self, id: i64, end: &missing::ScanEnd) -> rusqlite::Result<missing::Swept> {
         let tx = self.conn.unchecked_transaction()?;
         let now = now_ms();
+        let cx = identity::Cx {
+            conn: &tx,
+            device: &self.device,
+            now,
+            gone: identity::has_gone(&tx)?,
+        };
+        let (mine, rest) = std::mem::take(&mut self.held)
+            .into_iter()
+            .partition(|r| matches!(r, Row::Put { root, .. } if *root == id));
+        self.held = rest;
+        for row in mine {
+            if let Row::Put {
+                root,
+                rel,
+                mtime,
+                facts,
+                key,
+            } = &row
+            {
+                let new = identity::NewPath {
+                    root: *root,
+                    rel,
+                    mtime: *mtime,
+                    facts,
+                    key: key.as_deref(),
+                };
+                identity::put(&cx, &new, true)?;
+            }
+        }
         let out = missing::sweep(&tx, &self.device, id, end, now)?;
         if matches!(out, missing::Swept::Gone(_)) {
             tx.execute(
