@@ -160,6 +160,9 @@ impl State {
         if ask.viewer {
             return self.viewer_msg(crate::viewer::Msg::Files(crate::viewer::files::Act::Trash));
         }
+        if std::mem::replace(&mut self.trashing, true) {
+            return Task::none();
+        }
         let paths: Vec<PathBuf> = ask.files.iter().map(|t| t.path.clone()).collect();
         let files = ask.files;
         Task::perform(
@@ -175,6 +178,7 @@ impl State {
         files: Vec<Target>,
         answers: Vec<(PathBuf, Result<(), Failure>)>,
     ) -> Task<Message> {
+        self.trashing = false;
         let mut done = Vec::new();
         let mut failed: Vec<Failure> = Vec::new();
         for (t, (_, result)) in files.into_iter().zip(answers) {

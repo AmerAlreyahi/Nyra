@@ -414,6 +414,24 @@ fn ac_sel_5_a_trash_answer_clears_the_selection_and_says_what_failed() {
     assert!(line.starts_with("1 couldn't be moved to Trash."), "{line}");
 }
 
+/// RC break: a second Del while the first trash is on its worker starts no second job.
+#[test]
+fn rc_a_double_del_starts_one_trash_job() {
+    use crate::prefs::Msg as P;
+    let mut s = state(6);
+    let _ = s.update(Message::Prefs(P::AskTrash(false)));
+    let _ = s.update(Message::Select(Msg::All));
+    let first = s.update(Message::Select(Msg::Trash));
+    assert!(
+        s.trashing && first.units() > 0,
+        "the first press starts the job"
+    );
+    let second = s.update(Message::Select(Msg::Trash));
+    assert_eq!(second.units(), 0, "the second press waits for the answer");
+    let _ = s.update(Message::Select(Msg::Trashed(Vec::new(), Vec::new())));
+    assert!(!s.trashing);
+}
+
 /// AC-SEL-5: ♥ Favorite is one command per item (the db thread), one catalog copy for the batch;
 /// with all of them favourites it reads Unfavorite and clears them.
 #[test]
