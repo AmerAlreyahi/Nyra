@@ -49,9 +49,7 @@ fn one(e: &Entry) -> Result<(), Failure> {
         Where::Unreachable => Err(Failure::NoTrash),
         Where::InTrash => {
             let p = std::path::PathBuf::from(String::from_utf8_lossy(&e.handle).into_owned());
-            match std::fs::remove_file(&p) {
-                r => r.map_err(|er| Failure::of_io(&er)),
-            }
+            std::fs::remove_file(&p).map_err(|er| Failure::of_io(&er))
         }
     }
 }
