@@ -246,6 +246,14 @@ impl Smart {
         self.eta_min = eta_min;
     }
 
+    /// Shows the People rows in a state (the goldens and the view tests).
+    pub fn show_faces(&mut self, optin: bool, delete: bool, dl: Option<u64>, faces: usize, people: usize) {
+        self.faces_confirm = optin;
+        self.delete_confirm = delete;
+        self.faces_dl = dl;
+        self.face_counts = lucidra_library::people::FaceCounts { faces, people };
+    }
+
     /// Called once when the library starts: where things live, and what the settings say.
     pub fn start(
         &mut self,

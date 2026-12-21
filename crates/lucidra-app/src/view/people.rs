@@ -72,7 +72,12 @@ fn head<'a>(title: &'a str, hidden: Option<(&str, Route)>) -> Element<'a, Messag
                 .into(),
         );
     }
-    dir::row(row).spacing(16).align_y(Center).padding(head_pad()).into()
+    dir::row(row)
+        .spacing(16)
+        .align_y(Center)
+        .width(Fill)
+        .padding(head_pad())
+        .into()
 }
 
 /// Face grouping is off: the board's empty-off state.
@@ -136,6 +141,7 @@ pub fn person<'a>(state: &'a State, s: &'static Strings, p: &'a Person, size: f3
             .align_x(Center),
         )
         .width(size)
+        .align_x(Center)
         .padding(Padding::ZERO.top(8)),
     )
     .padding(0)

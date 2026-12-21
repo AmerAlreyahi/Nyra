@@ -1257,7 +1257,7 @@ fn ac_tag_12_settings_library_smart_categories() {
                         ))
                         .into()
                     },
-                    Size::new(760.0, 520.0),
+                    Size::new(760.0, 640.0),
                     1.0,
                     theme,
                     dir,
